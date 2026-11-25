@@ -15,6 +15,7 @@ import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
+import { FootDirt } from "./footDirt";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { Figure, DeathFX } from "./figures";
@@ -53,7 +54,8 @@ let world = createWorld(scene, seed());
 let navigation = new Navigation(world.clear);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
-scene.add(hero.root);
+const footDirt = new FootDirt(hero.root);
+scene.add(hero.root, footDirt.mesh);
 type Mode = "ready" | "playing" | "paused" | "dead";
 type Enemy = {
   fig: Figure;
@@ -695,6 +697,7 @@ function updateHero(dt: number) {
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
   hero.animate(clock, stride, swing, side, hurt, gait);
+  footDirt.update(dt, velocity, motion, gait);
   if (cutting) bladeContacts(dt);
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   trail();
@@ -793,6 +796,7 @@ function advanceWave(dt: number) {
 }
 function reset() {
   fighterBlood.reset();
+  footDirt.reset();
   wounds.clear();
   health = 100;
   kills = 0;

@@ -28,7 +28,7 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 | Turn the camera | Drag across the battlefield | Drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
 
-Holding the movement stick out builds from a walk to a sprint. A tight turn costs speed. A forward cleave carries that run into the cut, while a strike across or against your momentum takes a longer plant. A standing swing has its own windup and shorter step. Aim more than 60 degrees away from your facing to spin into the strike. Both hands stay on the hilt as the blade crosses the target and settles on the opposite side.
+Holding the movement stick out builds from a walk to a sprint. A tight turn costs speed. Boot push-offs throw dirt backward with each stride, and the outside foot sprays grit outward when it plants for a sharp turn. A forward cleave carries that run into the cut, while a strike across or against your momentum takes a longer plant. A standing swing has its own windup and shorter step. Aim more than 60 degrees away from your facing to spin into the strike. Both hands stay on the hilt as the blade crosses the target and settles on the opposite side.
 
 Enemies telegraph their attacks. Step out of reach during the windup, then close the distance as the blade swings. Clearing a wave restores 12 health. Later waves bring larger packs, quicker pursuit, and tougher beasts.
 

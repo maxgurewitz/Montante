@@ -1,0 +1,185 @@
+import * as T from "three";
+import { groundY } from "./world";
+import { stanceFraction, sprintSpeed, type RunPose } from "./motion";
+
+const capacity = 160;
+const tau = Math.PI * 2;
+
+// World-space launches keep old dust hanging over the ground when the player turns.
+export class FootDirt {
+  readonly mesh: T.Mesh;
+  private launch = new T.InstancedBufferAttribute(
+    new Float32Array(capacity * 4),
+    4,
+  ).setUsage(T.DynamicDrawUsage);
+  private velocity = new T.InstancedBufferAttribute(
+    new Float32Array(capacity * 3),
+    3,
+  ).setUsage(T.DynamicDrawUsage);
+  private shape = new T.InstancedBufferAttribute(
+    new Float32Array(capacity * 3),
+    3,
+  ).setUsage(T.DynamicDrawUsage);
+  private index = 0;
+  private time = 0;
+  private drawnUntil = 0;
+  private wasPushing = [false, false];
+  private wasPlanting = false;
+  private plantFired = false;
+  private entrySpeed = 0;
+  private shear = new T.Vector2();
+  private prevV = new T.Vector2();
+  private reaction = new T.Vector2();
+  private direction = new T.Vector2();
+  private toe = new T.Vector3();
+  private boots: T.Object3D[];
+  constructor(root: T.Group) {
+    this.boots = ["foot-left", "foot-right"].map(
+      (name) => root.getObjectByName(name)!,
+    );
+    const geom = new T.InstancedBufferGeometry();
+    geom.setIndex([0, 1, 2, 0, 2, 3]);
+    geom.setAttribute(
+      "position",
+      new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
+    );
+    geom.setAttribute("launch", this.launch);
+    geom.setAttribute("v0", this.velocity);
+    geom.setAttribute("shape", this.shape);
+    geom.instanceCount = capacity;
+    const material = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { now: { value: 0 }, floorY: { value: groundY } },
+      vertexShader: `
+        attribute vec4 launch;attribute vec3 v0;attribute vec3 shape;
+        uniform float now,floorY;
+        varying vec2 uvD;varying vec3 tone;varying float dust,alpha;
+        void main(){
+          float t=now-launch.w;dust=step(.5,shape.z);float life=mix(.48+.24*shape.y,.58+.35*shape.y,dust);
+          if(t<0.||t>life){gl_Position=vec4(2.,2.,2.,1.);return;}
+          vec3 p=launch.xyz;
+          float drag=mix(1.5,4.2,dust);
+          p.xz+=v0.xz*(1.-exp(-drag*t))/drag;
+          p.y+=mix(v0.y*t-6.3*t*t,v0.y*(1.-exp(-3.3*t))/3.3+.05*t,dust);
+          p.y=max(p.y,floorY+.008);
+          vec4 eye=viewMatrix*vec4(p,1.);
+          float size=shape.x*mix(1.-.25*t/life,1.+2.5*t/life,dust);
+          float a=shape.y*13.+t*(1.-dust)*7.;
+          uvD=position.xy;eye.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*(uvD*vec2(1.,mix(.63,.85,dust))*size);
+          gl_Position=projectionMatrix*eye;
+          tone=mix(vec3(.085,.055,.035),vec3(.28,.20,.13),shape.y*.75+.24*dust);
+          alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
+        }`,
+      fragmentShader: `
+        varying vec2 uvD;varying vec3 tone;varying float dust,alpha;
+        void main(){
+          float r=length(uvD);
+          float w=mix(1.-smoothstep(.68,.93,r+.12*uvD.x*uvD.y),exp(-3.4*r*r)*(1.-smoothstep(.68,1.,r)),dust);
+          if(w*alpha<.014)discard;
+          gl_FragColor=vec4(tone*mix(.84+.26*(uvD.y-uvD.x),1.,dust),alpha*w);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new T.Mesh(geom, material);
+    this.mesh.frustumCulled = false;
+    this.reset();
+  }
+  reset() {
+    for (let i = 0; i < capacity; i++) this.launch.setW(i, -10);
+    this.launch.needsUpdate = true;
+    this.index = 0;
+    this.time = 0;
+    this.drawnUntil = 0;
+    this.wasPushing.fill(false);
+    this.wasPlanting = false;
+    this.plantFired = false;
+    this.prevV.set(0, 0);
+    this.reaction.set(0, 0);
+    this.mesh.visible = false;
+  }
+  private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
+    this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
+    if (this.toe.y > groundY + 0.22) return;
+    const count = Math.round(2 + strength * (skid ? 17 : 10));
+    for (let n = 0; n < count; n++) {
+      const dust = n % 3 === 0,
+        seed = Math.random(),
+        side = (Math.random() - 0.5) * (skid ? 1.9 : 1.25);
+      const speed = (0.23 + strength * 2.9) * (0.5 + seed * 0.75);
+      const i = this.index;
+      this.index = (i + 1) % capacity;
+      this.launch.setXYZW(
+        i,
+        this.toe.x + (Math.random() - 0.5) * 0.08,
+        groundY + 0.03,
+        this.toe.z + (Math.random() - 0.5) * 0.08,
+        this.time,
+      );
+      this.velocity.setXYZ(
+        i,
+        (dir.x - dir.y * side) * speed,
+        (dust ? 0.36 : 0.74) +
+          strength * (dust ? 0.95 : 2) * (0.45 + Math.random() * 0.7),
+        (dir.y + dir.x * side) * speed,
+      );
+      this.shape.setXYZ(
+        i,
+        (dust ? 0.047 : 0.019) * (1 + strength) * (0.68 + seed * 0.7),
+        seed,
+        dust ? 1 : 0,
+      );
+    }
+    this.launch.needsUpdate =
+      this.velocity.needsUpdate =
+      this.shape.needsUpdate =
+        true;
+    this.drawnUntil = this.time + 1;
+  }
+  update(dt: number, v: T.Vector2, input: T.Vector2, gait: RunPose) {
+    this.time += dt;
+    const speed = Math.min(1, v.length() / sprintSpeed),
+      plant = gait.plant;
+    // Soil gets the opposite impulse to the runner. Keep the incoming
+    // heading until the outside boot has actually taken the turn's load.
+    if (plant && !this.wasPlanting) {
+      this.entrySpeed = this.prevV.length() / sprintSpeed;
+      this.shear
+        .copy(this.prevV)
+        .normalize()
+        .sub(this.direction.copy(input).normalize())
+        .normalize();
+      this.plantFired = false;
+    }
+    if (plant && !this.plantFired && plant.weight > 0.7) {
+      this.burst(plant.foot, this.shear, Math.min(1, this.entrySpeed), true);
+      this.plantFired = true;
+    }
+    this.reaction.lerp(
+      this.direction
+        .copy(this.prevV)
+        .sub(v)
+        .multiplyScalar(1 / Math.max(0.001, dt)),
+      1 - Math.exp(-dt * 12),
+    );
+    for (let foot = 0; foot < 2; foot++) {
+      const cycle = (gait.phase / tau + foot * 0.5) % 1;
+      const contact = stanceFraction(speed);
+      const pushing = cycle >= contact * 0.74 && cycle < contact;
+      if (pushing && !this.wasPushing[foot] && !plant && speed > 0.055) {
+        this.direction
+          .copy(v)
+          .multiplyScalar(-1)
+          .addScaledVector(this.reaction, 0.35)
+          .normalize();
+        this.burst(foot, this.direction, speed, false);
+      }
+      this.wasPushing[foot] = pushing;
+    }
+    this.wasPlanting = !!plant;
+    this.prevV.copy(v);
+    (this.mesh.material as T.ShaderMaterial).uniforms.now.value = this.time;
+    this.mesh.visible = this.time < this.drawnUntil;
+  }
+}

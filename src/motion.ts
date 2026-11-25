@@ -67,16 +67,16 @@ export function stepFrequency(speed: number) {
   return 5.2 + 5.8 * Math.sqrt(speed);
 }
 
+export function stanceFraction(speed: number) {
+  return MathUtils.lerp(0.58, 0.34, MathUtils.smoothstep(speed, 0.14, 0.9));
+}
+
 // One cycle starts at touchdown. During stance the ankle travels backward
 // exactly as far as the character advances. The shorter sprint contact
 // creates a flight interval between push-off and the opposite touchdown.
 export function runningFoot(cycle: number, speed: number) {
   const phase = cycle - Math.floor(cycle);
-  const contact = MathUtils.lerp(
-    0.58,
-    0.34,
-    MathUtils.smoothstep(speed, 0.14, 0.9),
-  );
+  const contact = stanceFraction(speed);
   const span =
     (sprintSpeed * speed * 2 * Math.PI * contact) / stepFrequency(speed);
   const front = span * 0.43;
