@@ -13,6 +13,7 @@ import {
 } from "./motion";
 import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
+import { BladeWind } from "./bladeWind";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
 import { FootDirt } from "./footDirt";
@@ -295,7 +296,6 @@ function strike(x: number, z: number) {
   updateAttackTiming();
   swing = 0;
   struck.clear();
-  ribbonCount = 0;
   return true;
 }
 function updateAttackTiming() {
@@ -375,54 +375,7 @@ window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");
 });
 
-const ribbonGeo = new T.BufferGeometry();
-const ribbonBuffer = new Float32Array(14 * 6 * 3);
-ribbonGeo.setAttribute(
-  "position",
-  new T.BufferAttribute(ribbonBuffer, 3).setUsage(T.DynamicDrawUsage),
-);
-const ribbon = new T.Mesh(
-  ribbonGeo,
-  new T.MeshBasicMaterial({
-    color: 0xffd2a3,
-    transparent: true,
-    opacity: 0.21,
-    side: T.DoubleSide,
-    depthWrite: false,
-    blending: T.AdditiveBlending,
-  }),
-);
-ribbon.frustumCulled = false;
-scene.add(ribbon);
-let ribbonCount = 0;
-const tip = new T.Vector3(),
-  heel = new T.Vector3(),
-  oldTip = new T.Vector3(),
-  oldHeel = new T.Vector3();
-function trail() {
-  if (swing < cutStart || swing > cutEnd + 0.04) {
-    ribbon.visible = false;
-    ribbonCount = 0;
-    return;
-  }
-  if (ribbonCount === 0) ribbon.position.copy(player);
-  hero.bladeTip.getWorldPosition(tip).sub(ribbon.position);
-  hero.bladeHeel.getWorldPosition(heel).sub(ribbon.position);
-  if (ribbonCount > 0) {
-    if (ribbonCount > 14) ribbonBuffer.copyWithin(0, 18);
-    let offset = Math.min(ribbonCount - 1, 13) * 18;
-    for (const p of [oldHeel, oldTip, tip, oldHeel, tip, heel]) {
-      p.toArray(ribbonBuffer, offset);
-      offset += 3;
-    }
-    ribbonGeo.attributes.position.needsUpdate = true;
-    ribbonGeo.setDrawRange(0, Math.min(ribbonCount, 14) * 6);
-    ribbon.visible = true;
-  }
-  oldTip.copy(tip);
-  oldHeel.copy(heel);
-  ribbonCount++;
-}
+const wind = new BladeWind();
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
   fighterBlood.hit(blow, e.hp <= 0);
@@ -700,7 +653,7 @@ function updateHero(dt: number) {
   footDirt.update(dt, velocity, motion, gait);
   if (cutting) bladeContacts(dt);
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
-  trail();
+  wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
 }
 function updateEnemies(dt: number) {
   for (const e of [...enemies]) {
@@ -828,7 +781,7 @@ function reset() {
   player.set(0, 0, 3);
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
-  ribbon.visible = false;
+  wind.reset();
   el("notice").style.opacity = "0";
   el("impact").style.opacity = "0";
   nextWave(true);
@@ -940,5 +893,5 @@ renderer.setAnimationLoop((now: number) => {
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
   shadows.update(hero, enemies);
-  resolve.render(scene, camera);
+  resolve.render(scene, camera, wind);
 });

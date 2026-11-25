@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { BladeWind } from "./bladeWind";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -81,7 +82,11 @@ export class SplatResolve {
     this.screen.add(triangle);
   }
 
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  render(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    wind?: BladeWind,
+  ) {
     this.renderer.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x, this.size.y);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
@@ -89,5 +94,15 @@ export class SplatResolve {
     this.renderer.render(scene, camera);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);
+    if (wind?.visible) {
+      const uniforms = wind.material.uniforms;
+      uniforms.sceneColor.value = this.target.texture;
+      uniforms.sceneDepth.value = this.target.depthTexture;
+      uniforms.dimensions.value.copy(this.size);
+      const clear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
+      this.renderer.render(wind.scene, camera);
+      this.renderer.autoClear = clear;
+    }
   }
 }
