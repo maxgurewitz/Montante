@@ -23,7 +23,12 @@ export function steer(
   );
   const effort = Math.min(1, speed / sprintSpeed);
   const reversal = Math.abs(error) > 2.25 && speed > 0.65;
-  const turnRate = MathUtils.lerp(15, 2.9, effort);
+  // At a sprint the boots can only supply so much lateral acceleration.
+  // As speed falls, the runner can carve a progressively tighter arc.
+  const turnRate = Math.min(
+    15,
+    MathUtils.lerp(18, 6.8, effort) / Math.max(0.1, speed),
+  );
   const turn =
     !pressure || reversal
       ? 0

@@ -415,6 +415,7 @@ let turnPlant:
       elapsed: number;
       duration: number;
       entrySpeed: number;
+      entryHeading: number;
       exitSpeed: number;
       slide: boolean;
       sign: number;
@@ -445,12 +446,12 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
       const anchor = player.clone();
       anchor.x += forward.x * 0.34 - forward.y * outside * 0.18;
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
-      const slide = speed > sprintSpeed * 0.84 && magnitude > 1.0;
       turnPlant = {
-        slide,
+        slide: false,
         elapsed: 0,
-        duration: (slide ? 0.49 : 0.34) + 0.17 * severity,
+        duration: 0.34 + 0.17 * severity,
         entrySpeed: speed,
+        entryHeading: angle(velocity.x, velocity.y),
         exitSpeed: speed * (0.47 - 0.42 * severity),
         sign,
         foot: outside < 0 ? 0 : 1,
@@ -459,11 +460,35 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
     }
   }
   if (!turnPlant) return freeLimit;
+  // Follow a rolling thumb through the first quarter-second of the plant.
+  // Keep the loaded boot and incoming bearing as the turn deepens.
+  if (
+    turnPlant.elapsed < 0.25 &&
+    turnPlant.entrySpeed > sprintSpeed * 0.67 &&
+    motion.lengthSq() > 0.12
+  ) {
+    const angleChange = Math.abs(
+      delta(turnPlant.entryHeading, angle(motion.x, motion.y)),
+    );
+    if (angleChange > 0.72) {
+      const severity = T.MathUtils.clamp(
+        (angleChange - 0.62) / (Math.PI - 0.62),
+        0,
+        1,
+      );
+      turnPlant.slide = true;
+      turnPlant.duration = Math.max(turnPlant.duration, 0.87 + 0.39 * severity);
+      turnPlant.exitSpeed = Math.min(
+        turnPlant.exitSpeed,
+        turnPlant.entrySpeed * (0.27 - 0.245 * severity),
+      );
+    }
+  }
   const t = turnPlant.elapsed / turnPlant.duration;
   const cap = T.MathUtils.lerp(
     turnPlant.entrySpeed,
     turnPlant.exitSpeed,
-    T.MathUtils.smoothstep(t, 0, turnPlant.slide ? 0.66 : 0.49),
+    T.MathUtils.smoothstep(t, 0, turnPlant.slide ? 0.78 : 0.49),
   );
   turnPlant.elapsed += dt;
   if (t >= 1) turnPlant = undefined;
@@ -550,12 +575,12 @@ function updateHero(dt: number) {
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const cap = turnLimit(dt, speedBefore, limit);
   const sliding =
-    turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.68;
+    turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
   if (sliding) {
     // Boots skid under the runner before they regain lateral grip. Retain
     // the incoming velocity, spending it on friction even on a reversal.
-    const grip = 1 - Math.exp(-dt * 0.85);
+    const grip = 1 - Math.exp(-dt * 0.34);
     velocity
       .multiplyScalar(1 - grip)
       .addScaledVector(motion, grip * Math.min(speedBefore, cap))
@@ -580,7 +605,7 @@ function updateHero(dt: number) {
       T.MathUtils.smoothstep(t, 0, 0.16) *
       (1 - T.MathUtils.smoothstep(t, 0.63, 1));
     if (turnPlant.slide) {
-      const slip = 1 - T.MathUtils.smoothstep(t, 0.62, 0.94);
+      const slip = 1 - T.MathUtils.smoothstep(t, 0.72, 0.96);
       turnPlant.anchor.x += (player.x - oldX) * slip;
       turnPlant.anchor.z += (player.z - oldZ) * slip;
       gait.skid = weight * slip;
@@ -605,7 +630,7 @@ function updateHero(dt: number) {
             1.35,
           )
         : 0;
-    face(hero, travel + lead, dt * 14);
+    face(hero, travel + lead, dt * (sliding ? 3.8 : 14));
   }
   if (unwinding) {
     swing = Math.max(0, swing - (dt * cutStart) / 0.14);
