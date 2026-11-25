@@ -64,6 +64,17 @@ export function armArc(move: RunPose["special"]) {
   return move === "airSweep" ? backstepArc.airSweep : undefined;
 }
 export interface RunPose {
+  impact?: {
+    x: number;
+    z: number;
+    recoil: number;
+    catch: number;
+    lift: number;
+    foot: number;
+    supportX: number;
+    supportZ: number;
+    grounded: boolean;
+  };
   armAim?: number;
   phase: number;
   lean: number;

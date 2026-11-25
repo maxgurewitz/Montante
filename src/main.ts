@@ -725,6 +725,80 @@ function bladeContacts(dt: number) {
     wounds.get(e)?.blow.sweep.push(bladeStart.clone(), bladeFinish.clone());
   }
 }
+let stagger:
+  | {
+      direction: T.Vector2;
+      strength: number;
+      duration: number;
+      age: number;
+      foot: number;
+      support: T.Vector3;
+    }
+  | undefined;
+
+function receiveImpact(enemy: Enemy) {
+  const source = enemy.fig.root.position,
+    yaw = enemy.fig.root.rotation.y;
+  const direction = new T.Vector2(player.x - source.x, player.z - source.z);
+  if (direction.lengthSq() < 0.0001)
+    direction.set(-Math.sin(yaw), -Math.cos(yaw));
+  direction.normalize();
+  const strength = [1, 0.84, 0.92, 0.83, 0.62][enemy.fig.form];
+  const localX =
+    direction.x * Math.cos(hero.root.rotation.y) -
+    direction.y * Math.sin(hero.root.rotation.y);
+  const foot =
+    Math.abs(localX) > 0.25
+      ? Number(localX > 0)
+      : Number(Math.sin(gait.phase) > 0);
+  const support = hero.root
+    .getObjectByName(foot === 1 ? "foot-left" : "foot-right")!
+    .getWorldPosition(new T.Vector3());
+  stagger = {
+    direction,
+    strength,
+    duration: 0.34 + 0.14 * strength,
+    age: 0,
+    foot,
+    support,
+  };
+  velocity.multiplyScalar(1 - 0.45 * strength);
+  turnPlant = undefined;
+  hurt = 1;
+}
+
+function poseImpact() {
+  if (!stagger) {
+    gait.impact = undefined;
+    return;
+  }
+  const { age, duration, strength, direction, foot, support } = stagger;
+  const t = age / duration,
+    yaw = hero.root.rotation.y,
+    c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  const dx = support.x - player.x,
+    dz = support.z - player.z;
+  gait.impact = {
+    x: direction.x * c - direction.y * s,
+    z: direction.x * s + direction.y * c,
+    recoil:
+      strength *
+      (0.27 + 0.73 * T.MathUtils.smoothstep(t, 0, 0.16)) *
+      (1 - T.MathUtils.smoothstep(t, 0.18, 0.82)),
+    catch:
+      strength *
+      T.MathUtils.smoothstep(t, 0.08, 0.55) *
+      (1 - T.MathUtils.smoothstep(t, 0.6, 1)),
+    lift:
+      strength * Math.sin(Math.PI * T.MathUtils.clamp((t - 0.06) / 0.52, 0, 1)),
+    foot,
+    supportX: dx * c - dz * s,
+    supportZ: dx * s + dz * c,
+    grounded: !flight && player.y < 0.08,
+  };
+}
+
 function updateHero(dt: number) {
   let cutting = false;
   if (swing >= 0 && swing < cutEnd) {
@@ -754,7 +828,14 @@ function updateHero(dt: number) {
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const airborne = flight;
-  const cap = flight ? limit : turnLimit(dt, speedBefore, limit);
+  const recovery = stagger
+    ? T.MathUtils.smoothstep(stagger.age / stagger.duration, 0.12, 0.88)
+    : 1;
+  const cap = flight
+    ? limit
+    : stagger
+      ? limit * (0.36 + 0.64 * recovery)
+      : turnLimit(dt, speedBefore, limit);
   const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
   gait.air = 0;
@@ -874,6 +955,18 @@ function updateHero(dt: number) {
     oldZ = player.z;
   move(hero, velocity.x * dt, velocity.y * dt);
   if (dt > 0) velocity.set((player.x - oldX) / dt, (player.z - oldZ) / dt);
+  if (stagger) {
+    // Integrate a short external impulse independently of stick velocity so
+    // steering cannot erase the knockback or turn the player to face away.
+    const end = Math.min(stagger.duration, stagger.age + dt);
+    const travel =
+      0.88 *
+      stagger.strength *
+      (Math.exp(-8 * stagger.age) - Math.exp(-8 * end));
+    move(hero, stagger.direction.x * travel, stagger.direction.y * travel);
+    stagger.age = end;
+    if (end >= stagger.duration) stagger = undefined;
+  }
   if (airborne && !flight)
     velocity.multiplyScalar(airborne.kind === "back" ? 0 : 0.94);
   const speed = velocity.length();
@@ -1028,6 +1121,7 @@ function updateHero(dt: number) {
       0.55,
     );
   }
+  poseImpact();
   hero.animate(clock, stride, swing, side, hurt, gait);
   groundDirt.update(dt, velocity, motion, gait);
   if (airborne && !flight) groundDirt.land(airborne.vx, airborne.vz);
@@ -1197,9 +1291,11 @@ function updateEnemies(dt: number) {
               );
               flash = 0.8;
               shake = 0.12;
-              hurt = 1;
+              receiveImpact(e);
               hud();
               if (health === 0) {
+                poseImpact();
+                hero.animate(clock, stride, swing, side, hurt, gait);
                 ui("dead");
                 return;
               }
@@ -1275,6 +1371,8 @@ function reset() {
   shake = 0;
   freeze = 0;
   hurt = 0;
+  stagger = undefined;
+  gait.impact = undefined;
   stride = 0;
   noticeTime = 0;
   cameraYaw = 0;

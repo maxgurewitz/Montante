@@ -754,7 +754,7 @@ export class Figure {
         0.55 * crouch -
         drive * 0.27 -
         bodyLoad * (0.34 + 0.18 * carry) +
-        hurt * 0.21 +
+        (gait?.impact ? 0 : hurt * 0.21) +
         0.2 * gather -
         0.18 * catchWeight,
       0.074 +
@@ -776,6 +776,20 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    const impact = gait?.impact;
+    if (impact) {
+      const { x, z, recoil, catch: braceStep } = impact;
+      hip.position.x += x * (0.11 * recoil - 0.045 * braceStep);
+      hip.position.z += z * (0.12 * recoil - 0.045 * braceStep);
+      hip.position.y -= 0.065 * recoil + 0.14 * braceStep;
+      hip.rotation.x += z * (0.18 * recoil - 0.1 * braceStep);
+      hip.rotation.z -= x * (0.18 * recoil - 0.1 * braceStep);
+      this.spine.node.rotation.x += z * (0.41 * recoil - 0.22 * braceStep);
+      this.spine.node.rotation.z -= x * (0.43 * recoil - 0.24 * braceStep);
+      this.spine.node.rotation.y -= 0.22 * x * recoil;
+      this.head.node.rotation.x += z * 0.18 * recoil;
+      this.head.node.rotation.z -= x * 0.2 * recoil;
+    }
     const feet = this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
@@ -866,6 +880,27 @@ export class Figure {
         );
         feet[i].pitch *= 1 - skid;
         target.z += -0.16 * pivot.weight + 0.44 * skid;
+      }
+      if (impact?.grounded) {
+        if (i === impact.foot) {
+          target.x += impact.x * 0.4 * impact.catch;
+          target.z += impact.z * 0.4 * impact.catch;
+          target.y += 0.21 * impact.lift;
+          feet[i].pitch -= 0.32 * impact.lift;
+        } else {
+          const grip = impact.recoil * (1 - 0.7 * impact.catch);
+          target.x = THREE.MathUtils.lerp(
+            target.x,
+            clamp(impact.supportX, -0.48, 0.48),
+            grip,
+          );
+          target.z = THREE.MathUtils.lerp(
+            target.z,
+            clamp(impact.supportZ, -0.54, 0.54),
+            grip,
+          );
+          target.y = THREE.MathUtils.lerp(target.y, body.ankleY, grip);
+        }
       }
       const socket = thigh.node.position
         .clone()
