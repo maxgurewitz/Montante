@@ -1,6 +1,7 @@
 import * as T from "three";
 import "./style.css";
 import {
+  riposteTravel,
   armArc,
   steer,
   stepFrequency,
@@ -730,8 +731,12 @@ function updateHero(dt: number) {
   // thumb lifts. Active countersteering can still brake the approach.
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
+  const riposteTime = attackTime - attack.windup;
+  const drivingRiposte =
+    gait.special === "riposte" && !unwinding && riposteTime + dt > 0;
   const airborne = flight;
-  const cap = flight ? limit : turnLimit(dt, speedBefore, limit);
+  const cap =
+    flight || drivingRiposte ? limit : turnLimit(dt, speedBefore, limit);
   const sliding =
     turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
@@ -830,6 +835,11 @@ function updateHero(dt: number) {
         };
       flight = undefined;
     }
+  } else if (drivingRiposte) {
+    const travel = riposteTravel(riposteTime + dt) - riposteTravel(riposteTime);
+    velocity
+      .set(-Math.sin(spinStart), -Math.cos(spinStart))
+      .multiplyScalar(dt > 0 ? travel / dt : 0);
   } else if (sliding) {
     // Boots skid under the runner before they regain lateral grip. Retain
     // the incoming velocity, spending it on friction even on a reversal.
@@ -851,6 +861,15 @@ function updateHero(dt: number) {
   const acceleration =
     dt > 0 ? T.MathUtils.clamp((speed - speedBefore) / (dt * 7), -1, 1) : 0;
   gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
+  gait.riposteSlide =
+    drivingRiposte && speed > 0.05
+      ? {
+          foot: backLead,
+          weight:
+            T.MathUtils.smoothstep(riposteTime + dt, 0, 0.08) *
+            (1 - T.MathUtils.smoothstep(riposteTime + dt, 0.19, 0.34)),
+        }
+      : undefined;
   gait.plant = undefined;
   gait.skid = 0;
   let bankTarget = turn * 0.53;
@@ -1166,6 +1185,7 @@ function reset() {
   landing = undefined;
   gait.special = undefined;
   gait.air = 0;
+  gait.riposteSlide = undefined;
   gait.launchPose = undefined;
   forwardLanding = -Infinity;
   backLanding = -Infinity;

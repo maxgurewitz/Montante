@@ -555,6 +555,7 @@ export class Figure {
     const twist = evade?.lead === 0 ? -1 : 1;
     const planted = launch?.weight ?? 0,
       crouch = launch?.crouch ?? 0;
+    const lunge = gait?.riposteSlide?.weight ?? 0;
     const skid = gait?.skid ?? 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const run =
@@ -562,7 +563,8 @@ export class Figure {
       (1 - bodyLoad) *
       (1 - 0.82 * skid) *
       (1 - planted) *
-      (1 - evadeWeight);
+      (1 - evadeWeight) *
+      (1 - lunge);
     const forward = Math.max(0, Math.cos(travel));
     const drive = run * forward;
     const plantWeight = gait?.plant?.weight ?? 0;
@@ -578,7 +580,8 @@ export class Figure {
         0.36 * crouch -
         0.16 * gather -
         0.085 * catchWeight -
-        0.19 * absorb,
+        0.19 * absorb -
+        0.15 * lunge,
       body.pelvisZ - drive * 0.052 + 0.12 * crouch + 0.13 * gather,
     );
     hip.rotation.set(
@@ -588,7 +591,8 @@ export class Figure {
         0.32 * skid -
         0.26 * crouch +
         0.33 * gather -
-        0.2 * absorb,
+        0.2 * absorb -
+        0.24 * lunge,
       -0.052 + d * bodyLoad * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
       -0.014 - d * bodyLoad * 0.08 + 0.36 * bank + 0.023 * stride,
     );
@@ -686,6 +690,22 @@ export class Figure {
         target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
         target.z += air * (i === 0 ? -0.26 : 0.28);
         feet[i].pitch -= Math.abs(air) * 0.46;
+      }
+      if (lunge) {
+        const front = i === gait!.riposteSlide!.foot;
+        target.lerp(
+          new THREE.Vector3(
+            sign * 0.16,
+            body.ankleY + (front ? 0 : 0.04),
+            front ? -0.37 : 0.31,
+          ),
+          lunge,
+        );
+        feet[i].pitch = THREE.MathUtils.lerp(
+          feet[i].pitch,
+          front ? 0 : -0.39,
+          lunge,
+        );
       }
       const spin = gait?.spin ?? 0;
       if (spin) {

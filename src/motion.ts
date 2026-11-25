@@ -67,8 +67,19 @@ export function armArc(move: RunPose["special"]) {
     ? backstepArc[move]
     : undefined;
 }
+// Integrated forward speed: push off over 85 ms, then coast against boot friction.
+export function riposteTravel(time: number) {
+  const push = 0.085,
+    brake = 0.255,
+    peak = 5.8;
+  const t = MathUtils.clamp(time, 0, push + brake);
+  if (t <= push) return (0.5 * peak * t * t) / push;
+  const coast = t - push;
+  return 0.5 * peak * push + peak * coast * (1 - (0.5 * coast) / brake);
+}
 export interface RunPose {
   armAim?: number;
+  riposteSlide?: { foot: number; weight: number };
   phase: number;
   lean: number;
   bank: number;

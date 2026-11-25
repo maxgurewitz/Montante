@@ -31,6 +31,7 @@ export class GroundDirt {
   private plantFired = false;
   private entrySpeed = 0;
   private scrapeDistance = 0;
+  private riposteScrape = 0;
   private shear = new T.Vector2();
   private prevV = new T.Vector2();
   private reaction = new T.Vector2();
@@ -261,6 +262,15 @@ export class GroundDirt {
   }
   update(dt: number, v: T.Vector2, input: T.Vector2, gait: RunPose) {
     this.time += dt;
+    const slide = gait.riposteSlide;
+    if (slide && slide.weight > 0.25) {
+      this.riposteScrape += v.length() * dt;
+      if (this.riposteScrape >= 0.19) {
+        this.riposteScrape %= 0.19;
+        this.direction.copy(v).normalize().negate();
+        this.burst(slide.foot, this.direction, 0.4, false);
+      }
+    } else this.riposteScrape = 0;
     const speed = Math.min(1, v.length() / sprintSpeed),
       plant = gait.plant;
     // Soil gets the opposite impulse to the runner. Keep the incoming
@@ -297,7 +307,13 @@ export class GroundDirt {
       const cycle = (gait.phase / tau + foot * 0.5) % 1;
       const contact = stanceFraction(speed);
       const pushing = cycle >= contact * 0.74 && cycle < contact;
-      if (pushing && !this.wasPushing[foot] && !plant && speed > 0.055) {
+      if (
+        pushing &&
+        !this.wasPushing[foot] &&
+        !plant &&
+        !slide &&
+        speed > 0.055
+      ) {
         this.direction
           .copy(v)
           .multiplyScalar(-1)
