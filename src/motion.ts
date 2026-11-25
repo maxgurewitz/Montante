@@ -11,6 +11,7 @@ export function steer(
   input: Vector2,
   speedLimit: number,
   dt: number,
+  planting = false,
 ) {
   const speed = velocity.length(),
     pressure = input.length();
@@ -33,9 +34,16 @@ export function steer(
     : speedLimit *
       pressure *
       Math.max(0.18, 1 - (Math.abs(error) / Math.PI) * effort);
-  const rate = target < speed ? 10.5 : MathUtils.lerp(5.5, 3.6, effort);
-  const nextSpeed =
-    speed + MathUtils.clamp(target - speed, -rate * dt, rate * dt);
+  const rate =
+    target < speed ? (planting ? 28 : 12) : MathUtils.lerp(5.5, 3.6, effort);
+  // Turning spends momentum even on a curved stick path that never
+  // crosses the abrupt-turn threshold in a single update.
+  const nextSpeed = Math.max(
+    0,
+    speed +
+      MathUtils.clamp(target - speed, -rate * dt, rate * dt) -
+      speed * Math.abs(turn) * 0.65 * effort,
+  );
   velocity.set(
     Math.sin(nextHeading) * nextSpeed,
     Math.cos(nextHeading) * nextSpeed,
@@ -48,13 +56,54 @@ export interface RunPose {
   lean: number;
   bank: number;
   travelAngle: number;
+  plant?: { foot: number; weight: number; x: number; z: number };
   carry: number;
   brace: number;
 }
 
 export function stepFrequency(speed: number) {
   // Radians per second for a complete left/right gait cycle.
-  return 6.4 + 8.8 * Math.sqrt(speed);
+  return 5.2 + 5.8 * Math.sqrt(speed);
+}
+
+// One cycle starts at touchdown. During stance the ankle travels backward
+// exactly as far as the character advances. The shorter sprint contact
+// creates a flight interval between push-off and the opposite touchdown.
+export function runningFoot(cycle: number, speed: number) {
+  const phase = cycle - Math.floor(cycle);
+  const contact = MathUtils.lerp(
+    0.58,
+    0.34,
+    MathUtils.smoothstep(speed, 0.14, 0.9),
+  );
+  const span =
+    (sprintSpeed * speed * 2 * Math.PI * contact) / stepFrequency(speed);
+  const front = span * 0.43;
+  if (phase < contact) {
+    const t = phase / contact;
+    const toeOff = MathUtils.smoothstep(t, 0.63, 1) * speed;
+    return {
+      reach: front - span * t,
+      lift: toeOff * 0.116,
+      pitch: -toeOff * 0.73,
+    };
+  }
+  const t = (phase - contact) / (1 - contact);
+  // Fold the heel behind the thigh early, drive the knee through, then
+  // extend the shin to meet the ground ahead of the next support phase.
+  const swing = MathUtils.smootherstep(t, 0.12, 0.94);
+  const fold = Math.sin(Math.PI * Math.pow(t, 0.72));
+  const lift =
+    speed * (0.116 * (1 - t) ** 3 + (0.15 + 0.31 * speed) * fold * fold);
+  const pitch =
+    speed *
+    (-0.73 * (1 - t) ** 2 - 0.58 * fold + 0.3 * Math.sin(Math.PI * t) ** 2);
+  return {
+    reach:
+      front - span * (1 - swing) - 0.085 * speed * Math.sin(Math.PI * 2 * t),
+    lift,
+    pitch,
+  };
 }
 
 export function swingTiming(speed: number, alignment: number) {

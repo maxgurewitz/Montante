@@ -425,6 +425,63 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
     if (deaths.length > 14) deaths.shift()!.dispose();
   } else move(e.fig, dir.x * 0.48, dir.z * 0.48);
 }
+// World-space contact survives changes in heading while the runner pivots.
+let turnPlant:
+  | {
+      elapsed: number;
+      duration: number;
+      entrySpeed: number;
+      exitSpeed: number;
+      sign: number;
+      foot: number;
+      anchor: T.Vector3;
+    }
+  | undefined;
+function turnLimit(dt: number, speed: number, freeLimit: number) {
+  if (swing >= 0) {
+    turnPlant = undefined;
+    return freeLimit;
+  }
+  if (!turnPlant && speed > sprintSpeed * 0.49 && motion.lengthSq() > 0.12) {
+    const change = delta(
+      angle(velocity.x, velocity.y),
+      angle(motion.x, motion.y),
+    );
+    const magnitude = Math.abs(change);
+    if (magnitude > 0.62) {
+      const severity = T.MathUtils.clamp(
+        (magnitude - 0.62) / (Math.PI - 0.62),
+        0,
+        1,
+      );
+      const sign = Math.sign(change);
+      const forward = velocity.clone().normalize();
+      const outside = sign; // a left turn loads the right boot
+      const anchor = player.clone();
+      anchor.x += forward.x * 0.34 - forward.y * outside * 0.18;
+      anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
+      turnPlant = {
+        elapsed: 0,
+        duration: 0.34 + 0.17 * severity,
+        entrySpeed: speed,
+        exitSpeed: speed * (0.47 - 0.42 * severity),
+        sign,
+        foot: outside < 0 ? 0 : 1,
+        anchor,
+      };
+    }
+  }
+  if (!turnPlant) return freeLimit;
+  const t = turnPlant.elapsed / turnPlant.duration;
+  const cap = T.MathUtils.lerp(
+    turnPlant.entrySpeed,
+    turnPlant.exitSpeed,
+    T.MathUtils.smoothstep(t, 0, 0.49),
+  );
+  turnPlant.elapsed += dt;
+  if (t >= 1) turnPlant = undefined;
+  return Math.min(cap, freeLimit);
+}
 function updateHero(dt: number) {
   recovery = Math.max(0, recovery - dt);
   const keys = controls.keys;
@@ -451,7 +508,13 @@ function updateHero(dt: number) {
   if (swing < 0 && recovery <= 0) startStrike();
   const speedBefore = velocity.length();
   const limit = swing < 0 ? sprintSpeed : 1.2 + 3.7 * attack.carry;
-  const turn = steer(velocity, motion, limit, dt);
+  const turn = steer(
+    velocity,
+    motion,
+    turnLimit(dt, speedBefore, limit),
+    dt,
+    !!turnPlant,
+  );
   const oldX = player.x,
     oldZ = player.z;
   move(hero, velocity.x * dt, velocity.y * dt);
@@ -462,9 +525,19 @@ function updateHero(dt: number) {
   const acceleration =
     dt > 0 ? T.MathUtils.clamp((speed - speedBefore) / (dt * 7), -1, 1) : 0;
   gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
-  gait.bank += (turn * 0.24 - gait.bank) * response;
+  gait.plant = undefined;
+  let bankTarget = turn * 0.53;
+  if (turnPlant) {
+    const t = turnPlant.elapsed / turnPlant.duration;
+    const weight =
+      T.MathUtils.smoothstep(t, 0, 0.16) *
+      (1 - T.MathUtils.smoothstep(t, 0.63, 1));
+    bankTarget = turnPlant.sign * 0.58 * weight;
+    gait.plant = { foot: turnPlant.foot, weight, x: 0, z: 0 };
+  }
+  gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   gait.phase =
-    (gait.phase + dt * stepFrequency(stride) * Math.min(1, stride * 10)) %
+    (gait.phase + (stride > 0 ? dt * stepFrequency(stride) : 0)) %
     (Math.PI * 2);
   if (swing >= 0) {
     // Let the thumb settle during the windup. Once the blade is live, the
@@ -512,6 +585,13 @@ function updateHero(dt: number) {
     stride > 0.01
       ? delta(hero.root.rotation.y, angle(velocity.x, velocity.y))
       : 0;
+  if (turnPlant && gait.plant) {
+    const dx = turnPlant.anchor.x - player.x,
+      dz = turnPlant.anchor.z - player.z;
+    const yaw = hero.root.rotation.y;
+    gait.plant.x = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    gait.plant.z = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+  }
   hero.animate(clock, stride, swing, side, hurt, gait);
   trail();
 }
@@ -621,6 +701,8 @@ function reset() {
   noticeTime = 0;
   cameraYaw = 0;
   velocity.set(0, 0);
+  turnPlant = undefined;
+  gait.plant = undefined;
   Object.assign(gait, {
     phase: 0,
     lean: 0,
