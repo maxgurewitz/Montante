@@ -8,6 +8,7 @@ export type EnemyPart =
   | "hip"
   | "spine"
   | "head"
+  | "neck"
   | "jaw"
   | "arm"
   | "forearm"
@@ -30,12 +31,12 @@ export function beastDimensions(part: EnemyPart, form: number): V {
       case "jaw":
         return wolf ? [0.9, 0.91, 1.52] : [1.06, 1.05, 1.12];
       case "spine":
-        return wolf ? [0.91, 1.55, 0.8] : [1.14, 1.34, 0.97];
+        return wolf ? [0.91, 1.55, 0.8] : [1.23, 1.42, 0.91];
       case "hip":
         return wolf ? [0.69, 1, 0.76] : [0.71, 0.9, 0.7];
       case "arm":
       case "forearm":
-        return wolf ? [0.75, 1.62, 0.8] : [0.86, 1.65, 0.89];
+        return wolf ? [0.7, 1.79, 0.75] : [0.86, 1.65, 0.89];
       case "thigh":
       case "shin":
         return wolf ? [0.79, 1.46, 0.78] : [0.78, 1.13, 0.78];
@@ -53,7 +54,7 @@ export function beastDimensions(part: EnemyPart, form: number): V {
       return [brute ? 0.83 : 0.78, 0.89, goat ? 1.18 : 1.32];
     case "spine":
       return [
-        brute ? 1.17 : goat ? 0.82 : 0.91,
+        brute ? 1.34 : goat ? 0.82 : 0.91,
         goat ? 1.57 : 1.38,
         brute ? 1.06 : 0.81,
       ];
@@ -62,7 +63,7 @@ export function beastDimensions(part: EnemyPart, form: number): V {
     case "arm":
       return [brute ? 1 : 0.72, goat ? 1.69 : 1.39, 0.82];
     case "forearm":
-      return [brute ? 0.92 : 0.72, goat ? 1.68 : 1.46, 0.79];
+      return [brute ? 1.14 : 0.72, goat ? 1.68 : 1.46, 0.79];
     case "thigh":
       return [brute ? 0.88 : 0.72, goat ? 1.48 : 1.3, 0.85];
     case "shin":
@@ -336,6 +337,100 @@ export function buildEnemyPart(
           }
         }
       }
+    }
+    // Build each dorsal silhouette in large planes that survive the overhead camera.
+    for (const side of [-1, 1]) {
+      if (form === 0) {
+        p.loft(
+          [
+            [side * 0.14, 0.28, 0.13, 0.08, 0.08],
+            [side * 0.24, 0.47, 0.16, 0.19, 0.19],
+            [side * 0.22, 0.65, 0.065, 0.17, 0.16],
+            [side * 0.09, 0.77, -0.09, 0.09, 0.09],
+            [side * 0.065, 0.71, -0.17, 0.035, 0.05],
+          ],
+          muscle,
+          12,
+          10,
+        );
+      } else if (wolf || hyena) {
+        const count = wolf ? 7 : 5;
+        for (let i = 0; i < count; i++) {
+          const t = i / (count - 1);
+          const x = side * (wolf ? 0.16 + 0.27 * t : 0.04 + 0.13 * t);
+          const height = hyena ? 0.85 + 0.1 * side - 0.16 * t : 0.72 - 0.12 * t;
+          p.loft(
+            [
+              [x * 0.74, height - 0.16, 0.02, 0.065, 0.075],
+              [x, height, 0.12, 0.07, 0.065],
+              [
+                x + side * 0.045,
+                height - (wolf ? 0.14 : 0.06),
+                0.25,
+                0.05,
+                0.045,
+              ],
+              [
+                x + side * (wolf ? 0.11 : 0.04),
+                height - (wolf ? 0.36 : 0.14),
+                0.35 - 0.04 * t,
+                0.004,
+                0.004,
+              ],
+            ],
+            i % 3 === 0 ? (wolf ? 0x666672 : 0x634838) : fur,
+            7,
+            5,
+          );
+        }
+      } else if (goat) {
+        // Hanging fleece tapers below the bony shoulder blades.
+        for (let i = 0; i < 4; i++) {
+          const x = side * (0.24 + i * 0.035),
+            y = 0.54 - 0.025 * i;
+          p.loft(
+            [
+              [x, y, 0.12, 0.065, 0.075],
+              [x + side * 0.032, y - 0.14, 0.16, 0.063, 0.05],
+              [x + side * 0.04, y - 0.32 - 0.04 * (i % 2), 0.19, 0.004, 0.004],
+            ],
+            i % 2 ? 0x594742 : 0x806554,
+            7,
+            5,
+          );
+        }
+      }
+    }
+  } else if (part === "neck") {
+    p.loft(
+      [
+        [0, -0.08, 0.035, 0.16, 0.14],
+        [0, 0.07, 0.018, 0.146, 0.145],
+        [0, 0.23, -0.03, 0.116, 0.13],
+        [0, 0.34, -0.12, 0.125, 0.115],
+      ],
+      (angle, t) =>
+        Math.sin(angle) > 0.13
+          ? Math.cos(t * 34) > 0.54
+            ? 0x80765e
+            : 0xb9a480
+          : muscle(angle, t),
+      16,
+      20,
+    );
+    for (let i = 0; i < 3; i++) {
+      const y = 0.05 + i * 0.09,
+        z = 0.14 - i * 0.034;
+      p.loft(
+        [
+          [0, y, z, 0.05, 0.04],
+          [0, y + 0.035, z + 0.048, 0.039, 0.03],
+          [0, y + 0.071, z + 0.082, 0.004, 0.004],
+        ],
+        0x535d51,
+        7,
+        4,
+      );
     }
   } else if (part === "head") {
     if (goat || wolf || hyena) {

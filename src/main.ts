@@ -1110,17 +1110,30 @@ function updateEnemies(dt: number) {
         }
       } else {
         const last = e.cycle;
-        e.cycle += dt / bestiary[e.fig.form].attackTime;
-        if (e.cycle < 0.38) face(e.fig, angle(dx, dz), dt * 7);
+        const species = bestiary[e.fig.form];
+        e.cycle += dt / species.attackTime;
+        if (e.cycle < species.releaseAt) face(e.fig, angle(dx, dz), dt * 7);
         const surge = Math.min(
           Math.max(0, d - 0.72),
-          bestiary[e.fig.form].lunge *
-            (T.MathUtils.smootherstep(e.cycle, 0.38, 0.57) -
-              T.MathUtils.smootherstep(last, 0.38, 0.57)),
+          species.lunge *
+            (T.MathUtils.smootherstep(
+              e.cycle,
+              species.releaseAt,
+              species.contactAt,
+            ) -
+              T.MathUtils.smootherstep(
+                last,
+                species.releaseAt,
+                species.contactAt,
+              )),
         );
         const yaw = e.fig.root.rotation.y;
         move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
-        if (e.cycle >= 0.49 && last <= 0.63 && !e.hit) {
+        if (
+          e.cycle >= species.contactAt &&
+          last <= species.recoverAt &&
+          !e.hit
+        ) {
           if (
             Math.hypot(player.x - p.x, player.z - p.z) < 1.77 &&
             Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 1.05

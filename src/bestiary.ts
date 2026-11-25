@@ -1,6 +1,9 @@
 export const bestiary = [
   {
     species: "bull",
+    releaseAt: 0.52,
+    contactAt: 0.67,
+    recoverAt: 0.76,
     pace: 2.05,
     stride: 0.95,
     hip: 1.32,
@@ -10,6 +13,9 @@ export const bestiary = [
   },
   {
     species: "crocodile",
+    releaseAt: 0.44,
+    contactAt: 0.54,
+    recoverAt: 0.62,
     pace: 2.54,
     stride: 1.08,
     hip: 1.16,
@@ -19,6 +25,9 @@ export const bestiary = [
   },
   {
     species: "goat",
+    releaseAt: 0.42,
+    contactAt: 0.58,
+    recoverAt: 0.68,
     pace: 2.43,
     stride: 1.18,
     hip: 1.57,
@@ -28,6 +37,9 @@ export const bestiary = [
   },
   {
     species: "wolf",
+    releaseAt: 0.32,
+    contactAt: 0.54,
+    recoverAt: 0.64,
     pace: 3.08,
     stride: 1.26,
     hip: 1.39,
@@ -37,6 +49,9 @@ export const bestiary = [
   },
   {
     species: "hyena",
+    releaseAt: 0.27,
+    contactAt: 0.41,
+    recoverAt: 0.54,
     pace: 2.66,
     stride: 0.85,
     hip: 1.14,

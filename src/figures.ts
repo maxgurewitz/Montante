@@ -115,6 +115,7 @@ export class Figure {
   private readonly reptile: boolean;
   private readonly spine: Bone;
   private readonly head: Bone;
+  private neck?: Bone;
   private jaw?: Bone;
   cloth?: CapeCloth;
   private weapon?: Bone;
@@ -190,11 +191,16 @@ export class Figure {
     const chinSocket: V = beast
       ? [0, 0.64, -0.13]
       : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
-    this.head = add("head", 0, this.spine, chinSocket, [
+    const neckTip: V = [0, 0.34, -0.12];
+    if (this.reptile)
+      this.neck = add("neck", 0, this.spine, chinSocket, neckTip);
+    this.head = add(
+      "head",
       0,
-      beast ? 0.3 : body.skullY - body.chinY,
-      -0.02,
-    ]);
+      this.neck ?? this.spine,
+      this.neck ? neckTip : chinSocket,
+      [0, beast ? 0.3 : body.skullY - body.chinY, -0.02],
+    );
     if (beast)
       this.jaw = add(
         "jaw",
@@ -338,8 +344,11 @@ export class Figure {
       phase = this.beastStep + this.phase / (2 * Math.PI);
     const sway = Math.sin(2 * Math.PI * phase) * gait;
     const smooth = THREE.MathUtils.smootherstep;
-    const wind = smooth(a, 0, 0.38) * (1 - smooth(a, 0.38, 0.55));
-    const release = smooth(a, 0.38, 0.56) * (1 - smooth(a, 0.64, 1));
+    const { releaseAt, contactAt, recoverAt } = species;
+    const wind =
+      smooth(a, 0, releaseAt) * (1 - smooth(a, releaseAt, contactAt));
+    const release =
+      smooth(a, releaseAt, contactAt) * (1 - smooth(a, recoverAt, 1));
     const brace = Math.max(wind, release);
     const hip = this.bones[0].node;
     const breath = Math.sin(time * 3.4 + this.phase);
@@ -348,7 +357,9 @@ export class Figure {
       ? Math.cos(beat - 0.76)
       : Math.cos(2 * beat + (hyena ? 0.98 : 0.48));
     const flight = smooth(gait, 0.38, 0.9);
-    const snap = smooth(a, 0.46, 0.55) * (1 - smooth(a, 0.64, 0.95));
+    const snap =
+      smooth(a, (releaseAt + contactAt) / 2, contactAt) *
+      (1 - smooth(a, recoverAt, 0.95));
     this.jaw!.node.rotation.x = -(
       0.23 +
       0.09 * breath +
@@ -357,20 +368,26 @@ export class Figure {
       0.3 * release -
       0.55 * snap
     );
-    // Thrust the muzzle out of the shoulders just before the jaws close.
-    this.head.node.position.z =
-      (-0.13 - 0.075 * gait - 0.13 * release) *
-      beastDimensions("spine", this.form)[2];
+    const recoil =
+      smooth(a, contactAt, recoverAt) * (1 - smooth(a, recoverAt, 1));
+    if (this.neck) {
+      this.neck.node.rotation.set(
+        0.28 + 0.7 * wind - 0.88 * release,
+        -0.24 * sway + side * (0.48 * wind - 0.22 * release),
+        0,
+      );
+    }
     hip.position.set(
-      0.016 * sway,
+      (bull ? 0.065 : 0.03) * sway +
+        side * ((hyena ? 0.15 : 0.075) * wind - 0.06 * release),
       species.hip -
         0.12 * gait +
         (0.042 + 0.065 * flight) * gait * gather -
-        0.09 * wind -
+        (wolf ? 0.31 : goat ? 0.18 : bull ? 0.17 : 0.09) * wind -
         0.046 * release +
         0.008 * breath +
         (wolf ? 0.23 : goat ? 0.15 : 0.015) * release,
-      0.065 * gait * gather,
+      0.065 * gait * gather + 0.11 * wind - 0.14 * release,
     );
     this.spine.node.rotation.set(
       species.pitch -
@@ -393,12 +410,20 @@ export class Figure {
       0.04 * sway,
     );
     // The skull leads a horn toss, a downward butt, or a bite-and-shake.
+    if (this.neck)
+      this.head.node.rotation.x -= 0.81 * this.neck.node.rotation.x;
+    if (goat) this.spine.node.rotation.x += 0.42 * wind - 0.26 * release;
+    if (hyena)
+      this.spine.node.rotation.z +=
+        0.16 * sway + side * (0.28 * wind - 0.34 * release);
+    if (bull) this.spine.node.rotation.x += -0.27 * wind + 0.37 * recoil;
+    if (wolf) this.head.node.rotation.x -= 0.19 + 0.12 * gait;
     if (bull) this.head.node.rotation.x += -0.77 * wind + 0.68 * release;
     if (goat) this.head.node.rotation.x += 0.14 * wind - 0.88 * release;
     if (wolf) this.spine.node.rotation.x += 0.22 * wind - 0.23 * release;
     if (hyena)
       this.head.node.rotation.y +=
-        side * 0.74 * Math.sin(16 * (a - 0.46)) * snap;
+        side * 0.74 * Math.sin(20 * (a - contactAt)) * snap;
     for (let i = 0; i < this.tail.length; i++)
       this.tail[i].node.rotation.set(
         (wolf ? 0.09 : hyena ? 0.18 : -0.055) +
@@ -429,7 +454,8 @@ export class Figure {
         sign * ((goat ? 0.1 : 0.14) + 0.065 * brace) - hip.position.x,
         0.223 +
           lift +
-          (wolf ? 0.17 : goat ? 0.12 : 0) * release -
+          (wolf ? 0.31 : goat ? 0.17 : 0) * release +
+          (sign === side ? (goat ? 0.42 : bull ? 0.2 : 0.12) * wind : 0) -
           hip.position.y,
         -hip.position.z -
           reach * stepBlend +
@@ -457,20 +483,38 @@ export class Figure {
       );
       const armDrive = -Math.cos(2 * Math.PI * (phase + i * 0.5 - 0.05)) * gait;
       const attacking = sign === side;
-      const raise = attacking
-        ? goat
-          ? 1.35
-          : reptile
-            ? 0.78
-            : 2.65
-        : reptile
-          ? 0.62
-          : 0.53;
+      this.arms[i].node.position.z =
+        (wolf ? 0.16 : reptile ? 0.095 : 0.055) * armDrive -
+        (attacking ? 0.11 : -0.055) * release;
+      const raise = bull
+        ? 0.56
+        : hyena
+          ? attacking
+            ? 0.75
+            : 0.35
+          : attacking
+            ? goat
+              ? 1.35
+              : reptile
+                ? 0.78
+                : 2.65
+            : reptile
+              ? 0.62
+              : 0.53;
       this.arms[i].node.rotation.set(
         0.12 +
           0.87 * armDrive +
           raise * wind +
-          (attacking ? 1.62 : reptile ? 1.45 : -0.48) * release,
+          (bull
+            ? 0.72
+            : reptile
+              ? -0.28
+              : hyena
+                ? 0.42
+                : attacking
+                  ? 1.62
+                  : -0.48) *
+            release,
         sign * (attacking ? -0.32 * wind + 0.68 * release : 0.13 * release),
         sign *
           ((goat ? 0.34 : 0.22) +
@@ -488,7 +532,7 @@ export class Figure {
       // During pursuit the low hunters vault over a foreclaw, then fold it
       // hard under the chest. Blend out the ground contact into the attack.
       const plantMix =
-        (reptile || hyena ? 1 : goat ? 0 : wolf ? 0.56 : 0.75) *
+        (reptile || hyena ? 1 : goat ? 0 : wolf ? 0.9 : 0.75) *
         smooth(gait, 0.08, 0.55) *
         (1 - smooth(brace, 0, 0.65));
       if (plantMix > 0) {
@@ -501,7 +545,7 @@ export class Figure {
             i * (wolf ? 0.29 : 0.5) +
             (reptile ? 0.54 : hyena ? 0.44 : 0.63)) %
           1;
-        const support = 0.46;
+        const support = bull ? 0.6 : reptile ? 0.54 : wolf ? 0.36 : 0.43;
         const liftT = clamp((handT - support) / (1 - support), 0, 1);
         const sweep =
           handT < support ? handT / support : 1 - smooth(liftT, 0, 1);
