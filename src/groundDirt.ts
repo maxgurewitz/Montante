@@ -127,6 +127,26 @@ export class GroundDirt {
       );
     }
   }
+  slam(point: T.Vector3) {
+    for (let i = 0; i < 80; i++) {
+      const az = Math.random() * tau,
+        power = Math.random(),
+        r = 0.04 + 0.25 * power;
+      const x = Math.cos(az),
+        z = Math.sin(az),
+        dust = i % 3 !== 0;
+      this.scatter(
+        point.x + x * r,
+        point.z + z * r,
+        x * (1.8 + 6 * power),
+        1.4 + Math.random() * (dust ? 3.8 : 5.2),
+        z * (1.8 + 6 * power),
+        dust ? 0.11 + 0.1 * power : 0.025 + 0.025 * power,
+        Math.random(),
+        dust ? 2 : 0,
+      );
+    }
+  }
   private scatter(
     x: number,
     z: number,

@@ -178,6 +178,27 @@ small,
   justify-content: space-between;
   pointer-events: none;
 }
+#leap {
+  position: absolute;
+  right: calc(clamp(80px, 14vh, 134px) + 12px);
+  bottom: 32px;
+  width: 52px;
+  height: 52px;
+  border: 1px solid #e9cfaa99;
+  border-radius: 50%;
+  background: #231d2180;
+  color: #ead7ba;
+  font:
+    600 11px Georgia,
+    serif;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  pointer-events: auto;
+  touch-action: none;
+}
+#leap:active {
+  background: #7f6252aa;
+}
 .control {
   display: grid;
   justify-items: center;

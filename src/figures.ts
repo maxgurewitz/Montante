@@ -1,3 +1,4 @@
+import { groundY } from "./world";
 import { bestiary } from "./bestiary";
 import * as THREE from "three";
 import {
@@ -605,6 +606,10 @@ export class Figure {
           Math.cos(travel) * reach +
           sign * d * plant,
       );
+      const air = gait?.air ?? 0;
+      target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
+      target.z += air * (i === 0 ? -0.26 : 0.28);
+      feet[i].pitch -= Math.abs(air) * 0.46;
       const spin = gait?.spin ?? 0;
       if (spin) {
         const crossing = i === (spin > 0 ? 0 : 1);
@@ -694,13 +699,19 @@ export class Figure {
       Math.sin(pitch),
       -Math.cos(yaw) * Math.cos(pitch),
     );
-    const width = new THREE.Vector3()
-      .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
-      .normalize();
-    const face = new THREE.Vector3().crossVectors(width, blade);
-    const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(width, blade, face),
-    );
+    const special = gait?.special;
+    const lift = THREE.MathUtils.smootherstep(a, 0, cutStart);
+    const moveWeight = lift * (1 - settle);
+    if (special) {
+      const elevation =
+        special === "slam" ? 1.78 - 2.52 * cut : 0.3 - 0.21 * cut;
+      const path = new THREE.Vector3(
+        special === "riposte" ? d * 0.12 * (1 - cut) : 0,
+        Math.sin(elevation),
+        -Math.cos(elevation),
+      );
+      blade.lerp(path, moveWeight).normalize();
+    }
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -718,6 +729,13 @@ export class Figure {
       ),
       grasp,
     );
+    if (special)
+      wrist.lerp(
+        special === "slam"
+          ? new THREE.Vector3(0.005, 0.64 - 0.52 * cut, -0.16 - 0.23 * cut)
+          : new THREE.Vector3(0.04, 0.18 + 0.11 * cut, -0.13 - 0.47 * cut),
+        moveWeight,
+      );
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
     const leftReach = this.arms[0].node.position
       .clone()
@@ -731,6 +749,36 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
+    if (special === "slam" && a >= cutStart && blade.y < 0) {
+      const handHeight =
+        this.root.position.y +
+        hip.position.y +
+        this.spine.node.position.clone().applyQuaternion(hip.quaternion).y +
+        wrist.clone().applyQuaternion(torso).y;
+      const floorSlope = clamp(
+        (groundY - handHeight) / this.bladeTip.position.y,
+        -1,
+        0,
+      );
+      if (blade.y < floorSlope) {
+        const flat = Math.hypot(blade.x, blade.z) || 1;
+        const span = Math.sqrt(1 - floorSlope * floorSlope);
+        blade.set((blade.x * span) / flat, floorSlope, (blade.z * span) / flat);
+        bladeInChest.copy(blade).applyQuaternion(inChest);
+      }
+    }
+    const width = new THREE.Vector3()
+      .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
+      .normalize();
+    if (special === "slam") {
+      const edge = new THREE.Vector3(1, 0, 0).cross(blade).normalize();
+      if (edge.dot(width) < 0) edge.negate();
+      width.lerp(edge, moveWeight).normalize();
+    }
+    const face = new THREE.Vector3().crossVectors(width, blade);
+    const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(width, blade, face),
+    );
     const hand = this.weapon!.node.position;
     const rightElbow = new THREE.Vector3(0.42, -0.94, 0.16).lerp(
       new THREE.Vector3(1, -0.38, 0.44),

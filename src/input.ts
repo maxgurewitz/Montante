@@ -13,6 +13,7 @@ export class Controls {
     strike: (x: number, z: number) => boolean,
     refineAim: (x: number, z: number) => void,
     cancel: () => void,
+    leap: () => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -83,6 +84,16 @@ export class Controls {
     };
     stick("move", this.move, false);
     stick("blade", this.blade, true);
+    const button = document.getElementById("leap")!;
+    button.onpointerdown = (event) => {
+      if (active()) {
+        event.preventDefault();
+        leap();
+      }
+    };
+    button.onclick = (event) => {
+      if (event.detail === 0 && active()) leap();
+    };
     const aim = new Map<string, [number, number]>([
       ["ArrowLeft", [-1, 0]],
       ["ArrowRight", [1, 0]],
@@ -101,6 +112,11 @@ export class Controls {
           document.activeElement?.tagName !== "BUTTON"
         )
           start();
+        return;
+      }
+      if (event.code === "KeyE") {
+        event.preventDefault();
+        if (!event.repeat) leap();
         return;
       }
       if (event.code === "ShiftLeft" || event.code === "ShiftRight") {

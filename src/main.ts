@@ -22,7 +22,7 @@ import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { bestiary } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
-import { createWorld } from "./world";
+import { createWorld, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
 const action = el("action") as HTMLButtonElement;
@@ -162,8 +162,8 @@ const face = (figure: Figure, target: number, t: number) => {
     delta(figure.root.rotation.y, target) * Math.min(t, 1);
 };
 const hint = matchMedia("(pointer:coarse)").matches
-  ? "Right stick to strike · Slide back to center to cancel · Left stick to move"
-  : "WASD to move · Arrows or Space to strike · Shift to cancel";
+  ? "Left stick to move · Right stick to strike · Leap to evade or vault"
+  : "WASD to move · E to leap · Arrows or Space to strike · Shift to cancel";
 const ui = (state: Mode) => {
   mode = state;
   controls.reset();
@@ -285,8 +285,70 @@ function nextWave(staged = false) {
   }
   hud();
 }
+type LeapKind = "back" | "forward";
+let flight:
+  | {
+      kind: LeapKind;
+      elapsed: number;
+      duration: number;
+      height: number;
+      vx: number;
+      vz: number;
+    }
+  | undefined;
+let landing: { kind: LeapKind; until: number } | undefined;
+let nextLeap = 0,
+  invincibleUntil = 0,
+  slamImpact = false,
+  rebound = false;
+function leap() {
+  if (
+    mode !== "playing" ||
+    flight ||
+    clock < nextLeap ||
+    (swing >= 0 && swing < cutEnd)
+  )
+    return;
+  if (swing >= 0) {
+    swing = -1;
+    side *= -1;
+  }
+  const speed = velocity.length(),
+    forward = speed >= sprintSpeed * 0.34;
+  const duration = forward ? 0.64 + (0.28 * speed) / sprintSpeed : 0.47;
+  const distance = forward ? 1.04 * speed : 1.82;
+  const dir = forward
+    ? velocity.clone().normalize()
+    : new T.Vector2(
+        Math.sin(hero.root.rotation.y),
+        Math.cos(hero.root.rotation.y),
+      );
+  flight = {
+    kind: forward ? "forward" : "back",
+    elapsed: 0,
+    duration,
+    height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.61,
+    vx: (dir.x * distance) / duration,
+    vz: (dir.y * distance) / duration,
+  };
+  landing = undefined;
+  gait.special = undefined;
+  rebound = false;
+  unwinding = false;
+  leavingFollowThrough = false;
+  turnPlant = undefined;
+  invincibleUntil = clock + duration * 0.83;
+  nextLeap = clock + duration + 0.18;
+}
 function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0) return false;
+  if (flight?.kind === "back") return false;
+  const follow =
+    flight?.kind ??
+    (landing && clock <= landing.until ? landing.kind : undefined);
+  gait.special =
+    follow === "forward" ? "slam" : follow === "back" ? "riposte" : undefined;
+  landing = undefined;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
   if (directional) {
@@ -308,6 +370,23 @@ function strike(x: number, z: number) {
   entryVelocity.copy(velocity);
   attackTime = 0;
   updateAttackTiming();
+  rebound = gait.special === "slam" && !flight;
+  slamImpact = false;
+  if (gait.special) {
+    const slam = gait.special === "slam";
+    attack = {
+      carry: slam ? 1 : 0.65,
+      brace: 0,
+      damage: slam ? 5 : 2.5,
+      windup: slam
+        ? Math.max(0.22, (flight ? flight.duration - flight.elapsed : 0) - 0.15)
+        : 0.105,
+      cut: slam ? 0.22 : 0.18,
+      follow: slam ? 0.3 : 0.19,
+    };
+    gait.carry = attack.carry;
+    gait.brace = 0;
+  }
   swing = 0;
   struck.clear();
   groundDirt.beginCut();
@@ -362,6 +441,7 @@ const controls = new Controls(
   strike,
   refineAim,
   cancelStrike,
+  leap,
 );
 action.onclick = launch;
 pause.onclick = toggle;
@@ -531,6 +611,15 @@ function bladeContacts(dt: number) {
       );
       if (!hit) continue;
       const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
+      if (gait.special === "slam") {
+        // The overhead strike travels in the vertical plane of the fighter.
+        // Keep that plane at the contact point even as the wrist settles.
+        const yaw = hero.root.rotation.y;
+        blow.plane.setFromNormalAndCoplanarPoint(
+          new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)),
+          hit.point,
+        );
+      }
       const edgeAxis = new T.Vector3(1, 0, 0).applyQuaternion(
         hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
       );
@@ -571,7 +660,8 @@ function updateHero(dt: number) {
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
-  if (!unwinding && swing >= 0 && swing < spinLock) updateAttackTiming();
+  if (!gait.special && !unwinding && swing >= 0 && swing < spinLock)
+    updateAttackTiming();
   const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
   const speedBefore = velocity.length();
   const limit = freeToMove
@@ -581,11 +671,27 @@ function updateHero(dt: number) {
   // thumb lifts. Active countersteering can still brake the approach.
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
-  const cap = turnLimit(dt, speedBefore, limit);
+  const airborne = flight;
+  const cap = flight ? limit : turnLimit(dt, speedBefore, limit);
   const sliding =
     turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
-  if (sliding) {
+  gait.air = 0;
+  if (flight) {
+    const elapsed = flight.elapsed;
+    flight.elapsed = Math.min(flight.duration, flight.elapsed + dt);
+    const t = flight.elapsed / flight.duration,
+      arc = 4 * t * (1 - t);
+    velocity
+      .set(flight.vx, flight.vz)
+      .multiplyScalar(dt > 0 ? (flight.elapsed - elapsed) / dt : 0);
+    player.y = flight.height * arc;
+    gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
+    if (t >= 1) {
+      if (!gait.special) landing = { kind: flight.kind, until: clock + 0.38 };
+      flight = undefined;
+    }
+  } else if (sliding) {
     // Boots skid under the runner before they regain lateral grip. Retain
     // the incoming velocity, spending it on friction even on a reversal.
     const grip = 1 - Math.exp(-dt * 0.34);
@@ -598,6 +704,8 @@ function updateHero(dt: number) {
     oldZ = player.z;
   move(hero, velocity.x * dt, velocity.y * dt);
   if (dt > 0) velocity.set((player.x - oldX) / dt, (player.z - oldZ) / dt);
+  if (airborne && !flight)
+    velocity.multiplyScalar(airborne.kind === "back" ? 0 : 0.7);
   const speed = velocity.length();
   stride = Math.min(1, speed / sprintSpeed);
   const response = 1 - Math.exp(-dt * 9);
@@ -628,7 +736,16 @@ function updateHero(dt: number) {
         ? dt * stepFrequency(stride) * (1 - 0.88 * (gait.skid ?? 0))
         : 0)) %
     (Math.PI * 2);
-  if (freeToMove && stride > 0.04) {
+  if (
+    freeToMove &&
+    stride > 0.04 &&
+    !flight &&
+    !(
+      landing?.kind === "back" &&
+      clock < landing.until &&
+      motion.lengthSq() < 0.01
+    )
+  ) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -663,7 +780,7 @@ function updateHero(dt: number) {
     const previous = swing;
     attackTime += dt;
     swing = Math.max(previous, swingPhase(attackTime, attack));
-    if (previous < spinLock && swing >= spinLock) {
+    if (!gait.special && previous < spinLock && swing >= spinLock) {
       const turn = delta(spinStart, aimAngle);
       if (Math.abs(turn) > Math.PI / 3) {
         // Rotate with the loaded edge. If the target is on the trailing side,
@@ -688,12 +805,21 @@ function updateHero(dt: number) {
         end,
       );
       hero.root.rotation.y = spinStart + (spinTravel * progress) / center;
-    } else if (swing >= spinLock && (!freeToMove || spinTravel)) {
+    } else if (
+      (swing >= spinLock || gait.special) &&
+      (!freeToMove || spinTravel)
+    ) {
       face(hero, aimAngle, dt * 14);
     }
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
-      (0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
+      (gait.special === "riposte"
+        ? 1.65
+        : gait.special === "slam"
+          ? flight
+            ? 0
+            : 0.32
+          : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
     move(
       hero,
       -Math.sin(aimAngle) * stepDistance,
@@ -722,6 +848,15 @@ function updateHero(dt: number) {
       ? Math.sign(spinTravel) *
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
+  if (rebound && !flight) {
+    const t = T.MathUtils.clamp(swing / cutEnd, 0, 1);
+    player.y = 0.52 * Math.sin(Math.PI * t);
+    gait.air = player.y / 0.7;
+  }
+  if (swing < 0) {
+    gait.special = undefined;
+    rebound = false;
+  }
   hero.animate(clock, stride, swing, side, hurt, gait);
   groundDirt.update(dt, velocity, motion, gait);
   if (cutting) {
@@ -736,6 +871,22 @@ function updateHero(dt: number) {
       bladeFinish.b,
       dt,
     );
+    if (
+      gait.special === "slam" &&
+      !slamImpact &&
+      bladeStart.c.y <= groundY + 0.04
+    ) {
+      const tip = bladeStart.c,
+        heel = bladeFinish.c;
+      const t = T.MathUtils.clamp(
+        (heel.y - groundY) / Math.max(0.001, heel.y - tip.y),
+        0,
+        1,
+      );
+      groundDirt.slam(heel.clone().lerp(tip, t));
+      shake = Math.max(shake, 0.23);
+      slamImpact = true;
+    }
     bladeContacts(dt);
   }
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
@@ -814,14 +965,16 @@ function updateEnemies(dt: number) {
             Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 1.05
           ) {
             e.hit = true;
-            health = Math.max(0, health - e.damage);
-            flash = 0.8;
-            shake = 0.12;
-            hurt = 1;
-            hud();
-            if (health === 0) {
-              ui("dead");
-              return;
+            if (clock >= invincibleUntil) {
+              health = Math.max(0, health - e.damage);
+              flash = 0.8;
+              shake = 0.12;
+              hurt = 1;
+              hud();
+              if (health === 0) {
+                ui("dead");
+                return;
+              }
             }
           }
         }
@@ -856,6 +1009,14 @@ function reset() {
   fighterBlood.reset();
   groundDirt.reset();
   wounds.clear();
+  flight = undefined;
+  landing = undefined;
+  gait.special = undefined;
+  gait.air = 0;
+  nextLeap = 0;
+  invincibleUntil = 0;
+  slamImpact = false;
+  rebound = false;
   health = 100;
   kills = 0;
   wave = 0;
@@ -997,11 +1158,25 @@ renderer.setAnimationLoop((now: number) => {
     cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
     camera.lookAt(cameraTarget);
   }
+  const follow =
+    flight?.kind === "forward"
+      ? "forward"
+      : landing && clock <= landing.until
+        ? landing.kind
+        : undefined;
   const strikeLabel =
     swing < 0
-      ? "Strike"
+      ? follow === "forward"
+        ? "Slam"
+        : follow === "back"
+          ? "Riposte"
+          : "Strike"
       : swing < cutEnd && !unwinding
-        ? "Swinging"
+        ? gait.special === "slam"
+          ? "Slamming"
+          : gait.special === "riposte"
+            ? "Riposte"
+            : "Swinging"
         : "Recovering";
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
