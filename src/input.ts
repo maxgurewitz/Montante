@@ -11,6 +11,7 @@ export class Controls {
     pause: () => void,
     start: () => void,
     strike: (x: number, z: number) => void,
+    refineAim: (x: number, z: number) => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -38,6 +39,8 @@ export class Controls {
         if (sword && value.length() > 0.38 && !engaged) {
           strike(value.x, value.y);
           engaged = true;
+        } else if (sword && engaged && value.length() > 0.38) {
+          refineAim(value.x, value.y);
         }
         if (value.length() < 0.25) engaged = false;
       };

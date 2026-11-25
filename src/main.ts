@@ -69,6 +69,28 @@ let recovery = 0,
   spawnDelay = 0,
   noticeTime = 0;
 let cameraYaw = 0;
+let bufferedStrike: { heading: number; directional: boolean } | null = null;
+const aimRay = new T.Raycaster();
+const aimOrigin = new T.Vector3(),
+  aimPoint = new T.Vector3();
+const aimScreen = new T.Vector2();
+const aimPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+
+// Unproject a screen direction at the player's feet using the camera that
+// actually drew the last frame, including follow lag and ground foreshortening.
+function stickHeading(x: number, y: number) {
+  aimOrigin.copy(player).project(camera);
+  const length = Math.hypot(x, y);
+  aimScreen.set(
+    aimOrigin.x + (0.04 * x) / (length * camera.aspect),
+    aimOrigin.y - (0.04 * y) / length,
+  );
+  aimRay.setFromCamera(aimScreen, camera);
+  aimPlane.constant = -player.y;
+  if (aimRay.ray.intersectPlane(aimPlane, aimPoint))
+    return angle(aimPoint.x - player.x, aimPoint.z - player.z);
+  return hero.root.rotation.y;
+}
 let aimAngle = 0,
   hurt = 0,
   stride = 0;
@@ -108,6 +130,7 @@ const hint = matchMedia("(pointer:coarse)").matches
   : "WASD to move · Arrow keys to strike · Space to cleave · Drag to look";
 const ui = (state: Mode) => {
   mode = state;
+  bufferedStrike = null;
   controls.reset();
   el("overlay").hidden = state === "playing";
   pause.disabled = state === "ready" || state === "dead";
@@ -219,25 +242,30 @@ function nextWave(staged = false) {
   hud();
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || recovery > 0) return;
+  if (mode !== "playing") return;
   const directional = Math.hypot(x, z) >= 0.2;
-  if (!directional) {
+  let heading = hero.root.rotation.y;
+  if (directional) {
+    heading = stickHeading(x, z);
+  } else {
     let best = 3.6;
     for (const e of enemies) {
       const p = e.fig.root.position,
-        d = p.distanceTo(player);
-      if (d < best) {
-        best = d;
-        x = p.x - player.x;
-        z = p.z - player.z;
+        distance = p.distanceTo(player);
+      if (distance < best) {
+        best = distance;
+        heading = angle(p.x - player.x, p.z - player.z);
       }
     }
   }
-  aimAngle =
-    Math.hypot(x, z) > 0.1
-      ? angle(x, z) + (directional ? cameraYaw : 0)
-      : hero.root.rotation.y;
-  side *= -1;
+  bufferedStrike = { heading, directional };
+}
+function startStrike() {
+  if (!bufferedStrike) return;
+  aimAngle = bufferedStrike.heading;
+  side = bufferedStrike.directional ? 1 : -side;
+  bufferedStrike = null;
+  hero.root.rotation.y = aimAngle;
   swing = 0;
   struck.clear();
   ribbonCount = 0;
@@ -262,7 +290,18 @@ function toggle() {
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
-const controls = new Controls(() => mode === "playing", toggle, launch, strike);
+function refineAim(x: number, z: number) {
+  const heading = stickHeading(x, z);
+  if (bufferedStrike?.directional) bufferedStrike.heading = heading;
+  else if (swing >= 0 && swing < 0.17) aimAngle = heading;
+}
+const controls = new Controls(
+  () => mode === "playing",
+  toggle,
+  launch,
+  strike,
+  refineAim,
+);
 action.onclick = launch;
 pause.onclick = toggle;
 let lookPointer = -1,
@@ -367,7 +406,7 @@ function updateHero(dt: number) {
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
-  if (swing < 0) {
+  if (swing < 0 && recovery <= 0 && !bufferedStrike) {
     if (controls.blade.length() > 0.38)
       strike(controls.blade.x, controls.blade.y);
     else if (keys.has("Space")) strike(0, 0);
@@ -377,6 +416,7 @@ function updateHero(dt: number) {
       if (x || z) strike(x, z);
     }
   }
+  if (swing < 0 && recovery <= 0) startStrike();
   velocity.lerp(
     motion.multiplyScalar(swing >= 0 ? 2.25 : 4.9),
     1 - Math.exp(-dt * 13),
@@ -384,8 +424,12 @@ function updateHero(dt: number) {
   move(hero, velocity.x * dt, velocity.y * dt);
   stride = velocity.length() / 4.9;
   if (swing >= 0) {
+    // Let the thumb settle during the windup. Once the blade is live, the
+    // rendered cut, lunge and damage sector keep the same world bearing.
+    if (swing < 0.17 && !bufferedStrike && controls.blade.length() > 0.38)
+      aimAngle = stickHeading(controls.blade.x, controls.blade.y);
+    hero.root.rotation.y = aimAngle;
     swing += dt / 0.56;
-    face(hero, aimAngle, dt * 23);
     if (swing > 0.2 && swing < 0.55)
       move(
         hero,

@@ -383,7 +383,7 @@ export class Figure {
       0.34 + 0.022 * Math.abs(stride),
       0.72 - 0.027 * stride,
     );
-    const azimuth = d * (1.94 - 3.7 * cut);
+    const azimuth = d * (1 - 2 * cut) * 1.13;
     blade
       .lerp(
         new THREE.Vector3(
