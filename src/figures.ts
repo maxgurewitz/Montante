@@ -980,7 +980,12 @@ export class Figure {
   }
 }
 
-type Particle = { p: THREE.Vector3; previous: THREE.Vector3; radius: number };
+type Particle = {
+  p: THREE.Vector3;
+  previous: THREE.Vector3;
+  mass: number;
+  radius: number;
+};
 type Link = { a: Particle; b: Particle; length: number };
 type Fragment = {
   node: THREE.Group;
@@ -991,6 +996,21 @@ type Fragment = {
   axis: THREE.Vector3;
   rotation: THREE.Quaternion;
 };
+
+const segmentMass: Record<string, number> = {
+  hip: 13,
+  spine: 25,
+  head: 6,
+  neck: 3,
+  jaw: 1.5,
+  arm: 4,
+  forearm: 3,
+  thigh: 8,
+  shin: 4,
+  foot: 2,
+  tail: 1.1,
+};
+const ragdollStep = 1 / 60;
 
 export class DeathFX {
   private age = 0;
@@ -1007,23 +1027,24 @@ export class DeathFX {
     private fig: Figure,
     scene: THREE.Scene,
     blow: Blow,
+    incoming = new THREE.Vector3(),
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     this.blood = new BloodSpill(scene, blow, true);
-    const push = blow.travel;
-    const speed = clamp(blow.speed * 0.1, 0.7, 3.8);
+    const massScale = [1.55, 1.06, 0.91, 0.98, 0.72][fig.form];
     const byBone = new Map<Bone, Fragment[]>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
     const particle = (
       p: THREE.Vector3,
-      vel: THREE.Vector3,
+      mass: number,
       radius: number,
     ): Particle => {
       const pt = {
         p,
-        previous: p.clone().addScaledVector(vel, -1 / 60),
+        previous: p.clone(),
+        mass,
         radius,
       };
       this.points.push(pt);
@@ -1072,22 +1093,12 @@ export class DeathFX {
           startPos = center.clone().addScaledVector(axis, -halfLength);
           endPos = center.clone().addScaledVector(axis, halfLength);
         }
-        const center = startPos.clone().lerp(endPos, 0.5);
-        const distance = center.distanceTo(blow.point);
-        const kick = speed / (1 + distance * distance * 2);
-        const half = sign || Math.sign(blow.plane.distanceToPoint(center));
-        const upper = half * (blow.plane.normal.y >= 0 ? 1 : -1) > 0;
-        const vel = push
-          .clone()
-          .multiplyScalar(kick * (upper ? 1.65 : 0.42))
-          .addScaledVector(blow.plane.normal, half * kick * 0.65);
-        vel.y += 0.28;
-        const start = particle(startPos, vel, 0.09),
-          end = particle(
-            endPos,
-            vel.clone().addScaledVector(push, 0.22 * kick),
-            0.07,
-          );
+        const kind = bone.node.name.split("-")[0];
+        const fraction = split ? split.fractions[sign < 0 ? 0 : 1] : 1;
+        const mass = 0.5 * segmentMass[kind] * massScale * fraction;
+        const girth = clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
+        const start = particle(startPos, mass, girth),
+          end = particle(endPos, mass, girth * 0.85);
         const f = {
           node,
           start,
@@ -1121,6 +1132,7 @@ export class DeathFX {
         }
       }
     }
+    this.applyImpact(blow, incoming);
     for (const f of this.fragments) scene.attach(f.node);
     fig.root.removeFromParent();
     // An uncut parent may already have been reparented into the scene.
@@ -1129,16 +1141,88 @@ export class DeathFX {
       if (pieces.length === 2) bone.node.removeFromParent();
     this.update(0);
   }
+  private applyImpact(blow: Blow, incoming: THREE.Vector3) {
+    // Transfer momentum once per connected piece so the joint solver cannot
+    // average away a kick at the blade contact across a chain of resting limbs.
+    const neighbors = new Map(this.points.map((p) => [p, [] as Particle[]]));
+    for (const { a, b } of this.links) {
+      neighbors.get(a)!.push(b);
+      neighbors.get(b)!.push(a);
+    }
+    const seen = new Set<Particle>();
+    const bodies = [];
+    for (const root of this.points) {
+      if (seen.has(root)) continue;
+      const points = [root],
+        center = new THREE.Vector3();
+      let mass = 0,
+        nearest = Infinity;
+      seen.add(root);
+      for (const p of points) {
+        mass += p.mass;
+        center.addScaledVector(p.p, p.mass);
+        nearest = Math.min(nearest, p.p.distanceToSquared(blow.point));
+        for (const next of neighbors.get(p)!)
+          if (!seen.has(next)) {
+            seen.add(next);
+            points.push(next);
+          }
+      }
+      center.divideScalar(mass);
+      const share = Math.pow(mass, 0.61) / (1 + 1.8 * nearest);
+      bodies.push({ points, center, mass, share });
+    }
+    const totalShare = bodies.reduce((s, b) => s + b.share, 0);
+    const impulse = clamp(blow.speed * 13, 45, 570);
+    for (const { points, center, mass, share } of bodies) {
+      const dv = Math.min(11, (impulse * share) / (totalShare * mass));
+      const kick = blow.travel.clone().multiplyScalar(dv);
+      if (bodies.length > 1) {
+        const side = Math.sign(blow.plane.distanceToPoint(center));
+        kick.addScaledVector(
+          blow.plane.normal,
+          side * Math.min(1.65, 0.23 * dv),
+        );
+      }
+      const lever = blow.point.clone().sub(center);
+      const torque = lever.cross(kick);
+      const axis = torque.clone().normalize();
+      const arm = new THREE.Vector3();
+      let inertia = 0.035 * mass;
+      for (const p of points) {
+        arm.subVectors(p.p, center).cross(axis);
+        inertia += p.mass * arm.lengthSq();
+      }
+      const spin = torque.multiplyScalar(mass / inertia).clampLength(0, 12);
+      for (const p of points) {
+        const velocity = arm
+          .subVectors(p.p, center)
+          .cross(spin)
+          .negate()
+          .add(kick)
+          .add(incoming);
+        p.previous.copy(p.p).addScaledVector(velocity, -ragdollStep);
+      }
+    }
+  }
   private simulate() {
-    const h = 1 / 60;
+    const h = ragdollStep;
     for (const pt of this.points) {
-      const delta = pt.p
-        .clone()
-        .sub(pt.previous)
-        .multiplyScalar(pt.p.y <= this.floor + pt.radius + 0.006 ? 0.69 : 0.99);
+      const delta = pt.p.clone().sub(pt.previous).multiplyScalar(0.997);
+      if (pt.p.y <= this.floor + pt.radius + 0.003) {
+        const slip = Math.hypot(delta.x, delta.z);
+        const friction = Math.max(
+          0,
+          1 -
+            (0.75 * 15 * h * h + 0.44 * Math.max(0, -delta.y)) /
+              Math.max(0.00001, slip),
+        );
+        delta.x *= friction;
+        delta.z *= friction;
+      }
       pt.previous.copy(pt.p);
       pt.p.add(delta);
-      pt.p.y -= 12 * h * h;
+      pt.p.y -= 15 * h * h;
     }
     const delta = new THREE.Vector3();
     for (let i = 0; i < 5; i++) {
@@ -1146,9 +1230,9 @@ export class DeathFX {
         delta.subVectors(l.b.p, l.a.p);
         const n = delta.length();
         if (n < 0.00001) continue;
-        delta.multiplyScalar(((n - l.length) / n) * 0.5);
-        l.a.p.add(delta);
-        l.b.p.sub(delta);
+        delta.multiplyScalar((n - l.length) / (n * (l.a.mass + l.b.mass)));
+        l.a.p.addScaledVector(delta, l.b.mass);
+        l.b.p.addScaledVector(delta, -l.a.mass);
       }
       for (const p of this.points)
         p.p.y = Math.max(this.floor + p.radius, p.p.y);

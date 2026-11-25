@@ -24,13 +24,12 @@ export function bladeBlow(
     1,
   );
   edge.normalize();
-  const travel = b.b
-    .clone()
-    .sub(a.b)
-    .add(b.c.clone().sub(a.a))
-    .multiplyScalar(0.5);
+  // Interpolate the heel and tip velocities at the actual point on the edge.
+  const heelStep = b.c.clone().sub(a.a),
+    tipStep = b.b.clone().sub(a.b);
+  const travel = heelStep.lerp(tipStep, edgeFraction);
   const speed = travel.length() / Math.max(dt, 0.001);
-  travel.addScaledVector(edge, -edge.dot(travel)).normalize();
+  travel.normalize();
   const normal = new T.Vector3().crossVectors(edge, travel).normalize();
   return {
     point,
@@ -179,5 +178,5 @@ export function section(mesh: T.Mesh, blow: Blow) {
   const cap = new T.BufferGeometry();
   cap.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
   cap.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-  return { plane, means, cap };
+  return { plane, means, cap, fractions: counts.map((n) => n / centers.count) };
 }

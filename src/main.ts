@@ -72,6 +72,7 @@ type Enemy = {
   stun: number;
   pace: number;
   pursuit: number;
+  velocity: T.Vector3;
   attackSide: number;
 };
 let mode: Mode = "ready",
@@ -265,6 +266,7 @@ function spawn(staged: boolean) {
     hit: false,
     stun: 0,
     pursuit: 0,
+    velocity: new T.Vector3(),
     attackSide: variant % 2 ? 1 : -1,
     pace: Math.min(
       4.15,
@@ -549,7 +551,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   shake = 0.095 + 0.06 * attack.carry;
   const dir = new T.Vector3(dx / Math.max(0.01, d), 0, dz / Math.max(0.01, d));
   if (e.hp <= 0) {
-    deaths.push(new DeathFX(e.fig, scene, blow));
+    deaths.push(new DeathFX(e.fig, scene, blow, e.velocity));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -1064,6 +1066,8 @@ function updateEnemies(dt: number) {
       queued++;
       continue;
     }
+    const lastX = p.x,
+      lastZ = p.z;
     let distance = 0;
     e.stun = Math.max(0, e.stun - dt);
     e.timer -= dt;
@@ -1149,6 +1153,7 @@ function updateEnemies(dt: number) {
         }
       }
     }
+    if (dt > 0) e.velocity.set((p.x - lastX) / dt, 0, (p.z - lastZ) / dt);
     if (!distance) e.pursuit = T.MathUtils.damp(e.pursuit, 0, 12, dt);
     e.fig.advanceBeastFeet(distance, dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, e.stun * 2);
