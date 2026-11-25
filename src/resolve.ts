@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { BladeWind } from "./bladeWind";
+import type { AirWake } from "./airWake";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -85,7 +85,7 @@ export class SplatResolve {
   render(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
-    wind?: BladeWind,
+    ...wakes: AirWake[]
   ) {
     this.renderer.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x, this.size.y);
@@ -94,7 +94,8 @@ export class SplatResolve {
     this.renderer.render(scene, camera);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);
-    if (wind?.visible) {
+    for (const wind of wakes) {
+      if (!wind.visible) continue;
       const uniforms = wind.material.uniforms;
       uniforms.sceneColor.value = this.target.texture;
       uniforms.sceneDepth.value = this.target.depthTexture;

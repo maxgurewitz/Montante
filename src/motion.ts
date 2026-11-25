@@ -1,6 +1,6 @@
 import { MathUtils, Vector2 } from "three";
 
-export const sprintSpeed = 5.4;
+export const sprintSpeed = 7.5;
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
 
@@ -57,6 +57,7 @@ export interface RunPose {
   bank: number;
   travelAngle: number;
   plant?: { foot: number; weight: number; x: number; z: number };
+  skid?: number;
   spin?: number;
   carry: number;
   brace: number;
@@ -64,7 +65,7 @@ export interface RunPose {
 
 export function stepFrequency(speed: number) {
   // Radians per second for a complete left/right gait cycle.
-  return 5.2 + 5.8 * Math.sqrt(speed);
+  return 5.2 + 5.8 * Math.sqrt(speed) + 2.8 * speed * speed;
 }
 
 export function stanceFraction(speed: number) {

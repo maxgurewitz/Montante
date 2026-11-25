@@ -27,6 +27,7 @@ export class FootDirt {
   private wasPlanting = false;
   private plantFired = false;
   private entrySpeed = 0;
+  private scrapeDistance = 0;
   private shear = new T.Vector2();
   private prevV = new T.Vector2();
   private reaction = new T.Vector2();
@@ -151,10 +152,18 @@ export class FootDirt {
         .sub(this.direction.copy(input).normalize())
         .normalize();
       this.plantFired = false;
+      this.scrapeDistance = 0;
     }
     if (plant && !this.plantFired && plant.weight > 0.7) {
       this.burst(plant.foot, this.shear, Math.min(1, this.entrySpeed), true);
       this.plantFired = true;
+    }
+    if (plant && this.plantFired && (gait.skid ?? 0) > 0.55) {
+      this.scrapeDistance += v.length() * dt;
+      if (this.scrapeDistance >= 0.32) {
+        this.scrapeDistance %= 0.32;
+        this.burst(plant.foot, this.shear, 0.32 * speed, false);
+      }
     }
     this.reaction.lerp(
       this.direction

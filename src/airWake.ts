@@ -9,11 +9,9 @@ type Sample = {
 };
 const life = 0.19,
   limit = 28;
-// Separate wakes shed from three points on the cutting edge. Nothing spans
-// the area from the guard to the tip.
-const lanes = [0.56, 0.81, 0.98];
+// Each lane samples a separate strand between or beyond the attachment points.
 
-export class BladeWind {
+export class AirWake {
   readonly scene = new T.Scene();
   readonly material: T.ShaderMaterial;
   private geometry = new T.BufferGeometry();
@@ -26,7 +24,10 @@ export class BladeWind {
   private readonly position: T.BufferAttribute;
   private readonly axis: T.BufferAttribute;
   private readonly data: T.BufferAttribute;
-  constructor() {
+  constructor(
+    private lanes: readonly number[],
+    private fullStrengthSpeed = 14,
+  ) {
     const count = lanes.length * limit * 2;
     const attr = (name: string, size: number) => {
       const a = new T.BufferAttribute(
@@ -113,7 +114,14 @@ export class BladeWind {
     out.y += age * age * 0.1 + age * 0.025 * Math.sin(42 * s.time + lane * 15);
     return out;
   }
-  update(dt: number, active: boolean, heel: T.Object3D, tip: T.Object3D) {
+  update(
+    dt: number,
+    active: boolean,
+    heel: T.Object3D,
+    tip: T.Object3D,
+    intensity = 1,
+  ) {
+    const lanes = this.lanes;
     this.time += dt;
     while (this.samples.length && this.time - this.samples[0].time > life)
       this.samples.shift();
@@ -138,7 +146,9 @@ export class BladeWind {
           tip: p,
           drift,
           time: this.time,
-          strength: T.MathUtils.smoothstep(speed, 2, 14),
+          strength:
+            intensity *
+            T.MathUtils.smoothstep(speed, 2, this.fullStrengthSpeed),
         });
       }
     }

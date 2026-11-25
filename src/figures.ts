@@ -352,7 +352,11 @@ export class Figure {
     const travel = gait?.travelAngle ?? 0;
     // Fold at both pelvis and rib cage; the neck counter-rotates to keep
     // the gaze downrange. Blend the run out as the sword takes the weight.
-    const run = THREE.MathUtils.smoothstep(speed, 0.1, 0.92) * (1 - load);
+    const skid = gait?.skid ?? 0;
+    const run =
+      THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
+      (1 - load) *
+      (1 - 0.82 * skid);
     const forward = Math.max(0, Math.cos(travel));
     const drive = run * forward;
     const plantWeight = gait?.plant?.weight ?? 0;
@@ -362,12 +366,13 @@ export class Figure {
       body.pelvisY -
         load * (0.15 + 0.08 * brace) -
         run * 0.2 -
-        0.16 * plantWeight +
+        0.16 * plantWeight -
+        0.1 * skid +
         0.028 * speed * Math.cos(phase * 2),
       body.pelvisZ - drive * 0.052,
     );
     hip.rotation.set(
-      0.006 - drive * 0.39,
+      0.006 - drive * 0.39 + 0.32 * skid,
       -0.052 + d * load * (0.23 - 0.5 * cut),
       -0.014 - d * load * 0.08 + 0.36 * bank + 0.023 * stride,
     );
@@ -425,8 +430,14 @@ export class Figure {
         target.y = THREE.MathUtils.lerp(target.y, body.ankleY, pivot.weight);
         feet[i].pitch *= 1 - pivot.weight;
       } else if (pivot) {
-        target.y += 0.14 * pivot.weight;
-        target.z -= 0.16 * pivot.weight;
+        target.x += sign * 0.15 * skid;
+        target.y = THREE.MathUtils.lerp(
+          target.y + 0.14 * pivot.weight,
+          body.ankleY + 0.025,
+          skid,
+        );
+        feet[i].pitch *= 1 - skid;
+        target.z += -0.16 * pivot.weight + 0.44 * skid;
       }
       const socket = thigh.node.position
         .clone()

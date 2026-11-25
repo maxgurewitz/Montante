@@ -13,7 +13,7 @@ import {
 } from "./motion";
 import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
-import { BladeWind } from "./bladeWind";
+import { AirWake } from "./airWake";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
 import { FootDirt } from "./footDirt";
@@ -375,7 +375,11 @@ window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");
 });
 
-const wind = new BladeWind();
+const wind = new AirWake([0.56, 0.81, 0.98]);
+const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
+const shoulders = ["arm-left", "arm-right"].map(
+  (name) => hero.root.getObjectByName(name)!,
+);
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
   fighterBlood.hit(blow, e.hp <= 0);
@@ -403,6 +407,7 @@ let turnPlant:
       duration: number;
       entrySpeed: number;
       exitSpeed: number;
+      slide: boolean;
       sign: number;
       foot: number;
       anchor: T.Vector3;
@@ -431,9 +436,11 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
       const anchor = player.clone();
       anchor.x += forward.x * 0.34 - forward.y * outside * 0.18;
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
+      const slide = speed > sprintSpeed * 0.84 && magnitude > 1.0;
       turnPlant = {
+        slide,
         elapsed: 0,
-        duration: 0.34 + 0.17 * severity,
+        duration: (slide ? 0.49 : 0.34) + 0.17 * severity,
         entrySpeed: speed,
         exitSpeed: speed * (0.47 - 0.42 * severity),
         sign,
@@ -447,7 +454,7 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   const cap = T.MathUtils.lerp(
     turnPlant.entrySpeed,
     turnPlant.exitSpeed,
-    T.MathUtils.smoothstep(t, 0, 0.49),
+    T.MathUtils.smoothstep(t, 0, turnPlant.slide ? 0.66 : 0.49),
   );
   turnPlant.elapsed += dt;
   if (t >= 1) turnPlant = undefined;
@@ -529,18 +536,26 @@ function updateHero(dt: number) {
   if (!unwinding && swing >= 0 && swing < spinLock) updateAttackTiming();
   const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
   const speedBefore = velocity.length();
-  const limit = freeToMove ? sprintSpeed : 1.2 + 3.7 * attack.carry;
+  const limit = freeToMove
+    ? sprintSpeed
+    : 1.2 + (sprintSpeed - 1.7) * attack.carry;
   // An aligned charge carries the approach through the windup when the
   // thumb lifts. Active countersteering can still brake the approach.
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
-  const turn = steer(
-    velocity,
-    motion,
-    turnLimit(dt, speedBefore, limit),
-    dt,
-    !!turnPlant,
-  );
+  const cap = turnLimit(dt, speedBefore, limit);
+  const sliding =
+    turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.68;
+  let turn = 0;
+  if (sliding) {
+    // Boots skid under the runner before they regain lateral grip. Retain
+    // the incoming velocity, spending it on friction even on a reversal.
+    const grip = 1 - Math.exp(-dt * 0.85);
+    velocity
+      .multiplyScalar(1 - grip)
+      .addScaledVector(motion, grip * Math.min(speedBefore, cap))
+      .clampLength(0, cap);
+  } else turn = steer(velocity, motion, cap, dt, !!turnPlant);
   const oldX = player.x,
     oldZ = player.z;
   move(hero, velocity.x * dt, velocity.y * dt);
@@ -552,21 +567,41 @@ function updateHero(dt: number) {
     dt > 0 ? T.MathUtils.clamp((speed - speedBefore) / (dt * 7), -1, 1) : 0;
   gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
   gait.plant = undefined;
+  gait.skid = 0;
   let bankTarget = turn * 0.53;
   if (turnPlant) {
     const t = turnPlant.elapsed / turnPlant.duration;
     const weight =
       T.MathUtils.smoothstep(t, 0, 0.16) *
       (1 - T.MathUtils.smoothstep(t, 0.63, 1));
-    bankTarget = turnPlant.sign * 0.58 * weight;
+    if (turnPlant.slide) {
+      const slip = 1 - T.MathUtils.smoothstep(t, 0.62, 0.94);
+      turnPlant.anchor.x += (player.x - oldX) * slip;
+      turnPlant.anchor.z += (player.z - oldZ) * slip;
+      gait.skid = weight * slip;
+    }
+    bankTarget = turnPlant.sign * (turnPlant.slide ? 0.76 : 0.58) * weight;
     gait.plant = { foot: turnPlant.foot, weight, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   gait.phase =
-    (gait.phase + (stride > 0 ? dt * stepFrequency(stride) : 0)) %
+    (gait.phase +
+      (stride > 0
+        ? dt * stepFrequency(stride) * (1 - 0.88 * (gait.skid ?? 0))
+        : 0)) %
     (Math.PI * 2);
-  if (freeToMove && stride > 0.04)
-    face(hero, angle(velocity.x, velocity.y), dt * 14);
+  if (freeToMove && stride > 0.04) {
+    const travel = angle(velocity.x, velocity.y);
+    const lead =
+      sliding && motion.lengthSq() > 0.01
+        ? T.MathUtils.clamp(
+            delta(travel, angle(motion.x, motion.y)),
+            -1.35,
+            1.35,
+          )
+        : 0;
+    face(hero, travel + lead, dt * 14);
+  }
   if (unwinding) {
     swing = Math.max(0, swing - (dt * cutStart) / 0.14);
     if (swing === 0) {
@@ -654,6 +689,14 @@ function updateHero(dt: number) {
   if (cutting) bladeContacts(dt);
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
+  const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
+  sprintWind.update(
+    dt,
+    breeze > 0 && freeToMove,
+    shoulders[0],
+    shoulders[1],
+    0.78 * breeze,
+  );
 }
 function updateEnemies(dt: number) {
   for (const e of [...enemies]) {
@@ -782,6 +825,8 @@ function reset() {
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
+  sprintWind.reset();
+  gait.skid = 0;
   el("notice").style.opacity = "0";
   el("impact").style.opacity = "0";
   nextWave(true);
@@ -893,5 +938,5 @@ renderer.setAnimationLoop((now: number) => {
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
   shadows.update(hero, enemies);
-  resolve.render(scene, camera, wind);
+  resolve.render(scene, camera, wind, sprintWind);
 });
