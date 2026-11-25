@@ -17,6 +17,7 @@ import { AirWake } from "./airWake";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
 import { GroundDirt } from "./groundDirt";
+import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { Figure, DeathFX } from "./figures";
@@ -116,6 +117,7 @@ let aimAngle = 0,
   stride = 0;
 const enemies: Enemy[] = [],
   deaths: DeathFX[] = [];
+const hitSprays: BloodSpill[] = [];
 const struck = new Set<Enemy>();
 const motion = new T.Vector2(),
   velocity = new T.Vector2(),
@@ -397,6 +399,8 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
     hud();
     if (deaths.length > 14) deaths.shift()!.dispose();
   } else {
+    hitSprays.push(new BloodSpill(scene, blow, false));
+    if (hitSprays.length > 8) hitSprays.shift()!.dispose();
     const shove = 0.48 + 0.65 * attack.carry;
     move(e.fig, dir.x * shove, dir.z * shove);
   }
@@ -801,6 +805,8 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  for (const spray of hitSprays) spray.dispose();
+  hitSprays.length = 0;
   fighterBlood.reset();
   groundDirt.reset();
   wounds.clear();
@@ -906,6 +912,12 @@ renderer.setAnimationLoop((now: number) => {
         updateHero(step);
         updateEnemies(step);
         if (mode === "playing") advanceWave(step);
+        for (let i = hitSprays.length - 1; i >= 0; i--) {
+          if (!hitSprays[i].update(step)) {
+            hitSprays[i].dispose();
+            hitSprays.splice(i, 1);
+          }
+        }
         for (let i = deaths.length - 1; i >= 0; i--) {
           if (!deaths[i].update(step)) {
             deaths[i].dispose();

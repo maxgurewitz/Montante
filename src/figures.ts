@@ -7,16 +7,14 @@ import {
   type RunPose,
 } from "./motion";
 import { CapeCloth } from "./cape";
-import { groundY } from "./world";
-import { BloodFilm, wetCutFace } from "./blood";
-import { bloodDroplets, cloud, type Splat } from "./splats";
+import { BloodSpill, wetCutFace } from "./blood";
+import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { buildEnemyPart, type EnemyPart } from "./enemySurface";
 
 type V = [number, number, number];
-const up = new THREE.Vector3(0, 1, 0);
 const v = (a: V) => new THREE.Vector3(...a);
 const clamp = THREE.MathUtils.clamp;
 
@@ -591,12 +589,7 @@ export class DeathFX {
   private readonly points: Particle[] = [];
   private readonly links: Link[] = [];
   private readonly fragments: Fragment[] = [];
-  private readonly spray: THREE.Mesh[] = [];
-  private readonly velocities: THREE.Vector3[] = [];
-  private stain: BloodFilm;
-  private readonly poolCenter: THREE.Vector3;
-  private readonly poolDelay: number;
-  private spots = 0;
+  private readonly blood: BloodSpill;
   private readonly floor: number;
   private readonly cutNodes: THREE.Group[] = [];
   private readonly caps: THREE.BufferGeometry[] = [];
@@ -608,7 +601,7 @@ export class DeathFX {
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
-    const rng = generator(Math.floor(Math.random() * 0xffffffff));
+    this.blood = new BloodSpill(scene, blow, true);
     const push = blow.travel;
     const speed = clamp(blow.speed * 0.1, 0.7, 3.8);
     const byBone = new Map<Bone, Fragment[]>();
@@ -662,6 +655,7 @@ export class DeathFX {
             new THREE.Mesh(split.cap, face),
           );
           this.cutNodes.push(node);
+          this.blood.addWound(node, split.cap);
           const center = bone.node.localToWorld(
             split.means[sign < 0 ? 0 : 1].clone(),
           );
@@ -724,37 +718,6 @@ export class DeathFX {
     // Remove the original unsliced render nodes wherever they ended up.
     for (const [bone, pieces] of byBone)
       if (pieces.length === 2) bone.node.removeFromParent();
-    const source = blow.point;
-    for (let i = 0; i < 10; i++) {
-      const drops: Splat[] = [];
-      const radius = 0.011 + rng() * 0.013;
-      // A filament trails into progressively smaller beads as it breaks up.
-      for (let j = 0; j < 4; j++) {
-        const size = radius * (1 - j * 0.2);
-        drops.push({
-          p: [(rng() - 0.5) * size, -j * (0.028 + radius), 0],
-          s: [size, size * (j === 0 ? 2.5 : 1.2), size],
-          c: 0x681322,
-        });
-      }
-      const mesh = bloodDroplets(drops);
-      mesh.position.copy(source);
-      scene.add(mesh);
-      this.spray.push(mesh);
-      this.velocities.push(
-        push
-          .clone()
-          .multiplyScalar(1 + rng() * 3.2)
-          .add(
-            new THREE.Vector3(rng() * 4 - 2, 1.2 + rng() * 3, rng() * 4 - 2),
-          ),
-      );
-    }
-    this.stain = new BloodFilm(this.spray.length + 1);
-    this.poolCenter = new THREE.Vector3(source.x, groundY + 0.002, source.z);
-    this.poolDelay = Math.sqrt((2 * Math.max(0, source.y - this.floor)) / 9.8);
-    this.stain.spot(0, this.poolCenter, 0, 0, 0);
-    scene.add(this.stain);
     this.update(0);
   }
   private simulate() {
@@ -801,30 +764,7 @@ export class DeathFX {
         .add(f.start.p);
       f.node.position.y -= sink;
     }
-    this.stain.material.uniforms.age.value = this.age;
-    const spread = 1 - Math.exp(-Math.max(0, this.age - this.poolDelay) * 2.2);
-    this.stain.spot(0, this.poolCenter, 0.59 * spread, 0.4 * spread, 0.5);
-    for (let i = 0; i < this.spray.length; i++) {
-      const m = this.spray[i],
-        vel = this.velocities[i];
-      if (!m.visible) continue;
-      vel.y -= dt * 9.8;
-      m.position.addScaledVector(vel, dt);
-      m.quaternion.setFromUnitVectors(up, vel.clone().normalize());
-      m.scale.y = 0.55 + Math.min(1.4, vel.length() * 0.18);
-      if (m.position.y <= groundY + 0.003) {
-        m.visible = false;
-        m.position.y = groundY + 0.003;
-        const lateral = Math.hypot(vel.x, vel.z);
-        this.stain.spot(
-          ++this.spots,
-          m.position,
-          0.045 + 0.008 * lateral,
-          0.06 + 0.023 * lateral,
-          Math.atan2(vel.x, vel.z),
-        );
-      }
-    }
+    this.blood.update(dt);
     return true;
   }
   dispose() {
@@ -832,10 +772,6 @@ export class DeathFX {
     for (const cap of this.caps) cap.dispose();
     for (const material of this.cutMaterials) material.dispose();
     this.fig.dispose();
-    this.stain.dispose();
-    for (const m of [...this.spray, this.stain]) {
-      m.removeFromParent();
-      disposeMesh(m);
-    }
+    this.blood.dispose();
   }
 }

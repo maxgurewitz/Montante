@@ -1,5 +1,8 @@
 import * as T from "three";
+import { groundY } from "./world";
+import type { Blow } from "./sever";
 import {
+  bloodDroplets,
   brazierCenters,
   skyReflectionShader,
   bloodLightingShader,
@@ -117,5 +120,206 @@ export class BloodFilm extends T.InstancedMesh<
     this.setMatrixAt(index, this.pose.matrix);
     this.count = Math.max(this.count, index + 1);
     this.instanceMatrix.needsUpdate = true;
+  }
+}
+
+type BleedPoint = {
+  node: T.Group;
+  rim: T.BufferAttribute;
+  radius: number;
+  credit: number;
+};
+type Drop = { p: T.Vector3; v: T.Vector3; radius: number; deposit: number };
+type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
+
+// A single splat draw carries the initial fan, its satellite droplets and
+// the later gravity-driven drips. Each landed drip feeds a world-space pool.
+export class BloodSpill {
+  readonly outlets: BleedPoint[] = [];
+  private drops: Drop[] = [];
+  private pools: Pool[] = [];
+  private film = new BloodFilm(104);
+  private spray: T.Mesh;
+  private age = 0;
+  private spots = 0;
+  private readonly firstPool: number;
+  private point = new T.Vector3();
+  private temp = new T.Vector3();
+  private orient = new T.Quaternion();
+  private up = new T.Vector3(0, 1, 0);
+  constructor(scene: T.Scene, blow: Blow, lethal: boolean) {
+    const count = lethal ? 22 : 10;
+    this.firstPool = count * 3;
+    // Drains can start pooling before all impact droplets have landed.
+    for (let i = 0; i < this.firstPool; i++)
+      this.film.spot(i, blow.point, 0, 0, 0);
+    const speed = T.MathUtils.clamp(blow.speed * 0.115, 1, 4.2);
+    for (let i = 0; i < count; i++) {
+      const sideways = (Math.random() - 0.5) * 3.4;
+      const jet = blow.travel
+        .clone()
+        .multiplyScalar(0.9 + speed * (0.32 + Math.random() * 0.84))
+        .addScaledVector(blow.plane.normal, sideways);
+      jet.y += 0.65 + Math.random() * 2.75;
+      jet.x += (Math.random() - 0.5) * 1.8;
+      jet.z += (Math.random() - 0.5) * 1.8;
+      const radius = 0.019 + Math.random() * 0.019;
+      for (let j = 0; j < 3; j++) {
+        const p = blow.point
+          .clone()
+          .addScaledVector(blow.travel, (Math.random() - 0.5) * 0.14);
+        const v = jet.clone().multiplyScalar(1 - 0.14 * j);
+        v.y += (Math.random() - 0.5) * 0.45;
+        this.drops.push({ p, v, radius: radius * (1 - 0.24 * j), deposit: 0 });
+      }
+    }
+    this.spray = bloodDroplets(
+      Array.from({ length: 96 }, () => ({
+        p: [0, 0, 0],
+        s: [0.015, 0.025, 0.015],
+        c: 0x8e1422,
+      })),
+    );
+    this.spray.frustumCulled = false;
+    for (const attr of ["center", "radii", "rotation"])
+      (
+        this.spray.geometry.getAttribute(attr) as T.InstancedBufferAttribute
+      ).setUsage(T.DynamicDrawUsage);
+    scene.add(this.spray, this.film);
+    this.draw();
+  }
+  addWound(node: T.Group, cap: T.BufferGeometry) {
+    cap.computeBoundingSphere();
+    this.outlets.push({
+      node,
+      rim: cap.getAttribute("position") as T.BufferAttribute,
+      radius: Math.min(0.4, cap.boundingSphere!.radius),
+      credit: Math.random(),
+    });
+    this.outlets.sort((a, b) => b.radius - a.radius);
+    if (this.outlets.length > 6) this.outlets.pop();
+  }
+  private land(d: Drop) {
+    d.p.y = groundY + 0.003;
+    if (d.deposit === 0) {
+      const lateral = Math.hypot(d.v.x, d.v.z);
+      const w = d.radius * (2.2 + 0.28 * lateral);
+      this.film.spot(
+        this.spots++,
+        d.p,
+        w,
+        w * (1 + 0.15 * lateral),
+        Math.atan2(d.v.x, d.v.z),
+      );
+      return;
+    }
+    let pool: Pool | undefined,
+      closest = Infinity;
+    for (const other of this.pools) {
+      const dist = other.p.distanceToSquared(d.p);
+      if (dist < closest) {
+        closest = dist;
+        pool = other;
+      }
+    }
+    if (!pool || (closest > 0.4 ** 2 && this.pools.length < 32)) {
+      pool = {
+        p: d.p.clone(),
+        area: 0,
+        shown: 0,
+        yaw: Math.random() * Math.PI,
+      };
+      this.pools.push(pool);
+    }
+    pool.area += d.deposit;
+  }
+  private draw() {
+    const geom = this.spray.geometry as T.InstancedBufferGeometry;
+    const centers = geom.getAttribute("center"),
+      scales = geom.getAttribute("radii"),
+      rot = geom.getAttribute("rotation");
+    for (let i = 0; i < this.drops.length; i++) {
+      const d = this.drops[i],
+        speed = d.v.length();
+      this.orient.setFromUnitVectors(this.up, this.temp.copy(d.v).normalize());
+      centers.setXYZ(i, d.p.x, d.p.y, d.p.z);
+      scales.setXYZ(
+        i,
+        d.radius,
+        d.radius * (1 + Math.min(3.3, speed * 0.58)),
+        d.radius,
+      );
+      rot.setXYZW(
+        i,
+        this.orient.x,
+        this.orient.y,
+        this.orient.z,
+        this.orient.w,
+      );
+    }
+    geom.instanceCount = this.drops.length;
+    this.spray.visible = this.drops.length > 0;
+    centers.needsUpdate = scales.needsUpdate = rot.needsUpdate = true;
+  }
+  update(dt: number) {
+    this.age += dt;
+    if (this.age > 12) return false;
+    for (const w of this.outlets) {
+      if (this.age < 0.18 || this.age > 9.5) break;
+      const flow = Math.exp(-this.age * 0.23);
+      w.credit += dt * (5 + 17 * w.radius) * flow;
+      if (w.credit < 1) continue;
+      w.credit -= 1;
+      // Find the lowest point on the rotating cut lip, including when the
+      // ragdoll has settled sideways or the limb has landed away from it.
+      w.node.updateWorldMatrix(true, false);
+      this.point.y = Infinity;
+      for (let j = 1; j < w.rim.count; j += 3) {
+        this.temp
+          .fromBufferAttribute(w.rim, j)
+          .applyMatrix4(w.node.matrixWorld);
+        if (this.temp.y < this.point.y) this.point.copy(this.temp);
+      }
+      const d = {
+        p: this.point.clone(),
+        v: new T.Vector3(
+          (Math.random() - 0.5) * 0.13,
+          -0.14,
+          (Math.random() - 0.5) * 0.13,
+        ),
+        radius: 0.018 + w.radius * 0.043,
+        deposit: 0.007 + w.radius * 0.12,
+      };
+      if (d.p.y <= groundY + 0.025) this.land(d);
+      else if (this.drops.length < 96) this.drops.push(d);
+    }
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      d.p.addScaledVector(d.v, dt);
+      d.p.y -= 4.9 * dt * dt;
+      d.v.y -= 9.8 * dt;
+      if (d.p.y <= groundY + 0.003) {
+        this.land(d);
+        this.drops.splice(i, 1);
+      }
+    }
+    this.film.material.uniforms.age.value = this.age;
+    for (let i = 0; i < this.pools.length; i++) {
+      const pool = this.pools[i];
+      pool.shown += (pool.area - pool.shown) * (1 - Math.exp(-dt * 3));
+      const r = Math.sqrt(pool.shown);
+      this.film.spot(this.firstPool + i, pool.p, r, r * 0.73, pool.yaw);
+    }
+    this.draw();
+    return true;
+  }
+  dispose() {
+    this.spray.removeFromParent();
+    this.spray.geometry.dispose();
+    (this.spray.material as T.Material).dispose();
+    this.film.removeFromParent();
+    this.film.dispose();
+    this.film.geometry.dispose();
+    this.film.material.dispose();
   }
 }
