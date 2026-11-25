@@ -75,11 +75,30 @@ export function attackTravel(form: number, cycle: number) {
     form === 0 || form === 3 || form === 2
       ? species.recoverAt
       : species.contactAt + 0.05;
-  const t = Math.max(
-    0,
-    Math.min(1, (phase - species.releaseAt) / (end - species.releaseAt)),
-  );
-  // Leaps carry horizontal speed through the apex. Ground rushes accelerate into contact.
-  const drive = form === 2 || form === 3 ? t : t * t * (3 - 2 * t);
+  const leap = form === 2 || form === 3;
+  let drive: number;
+  if (leap) {
+    // Integrate a short grounded push, constant airborne velocity, then
+    // braking over the landing foot. Position and speed agree at liftoff.
+    const push = 0.065,
+      brake = 0.09,
+      flight = end - species.releaseAt;
+    const time = phase - species.releaseAt;
+    const ramp = Math.min(push, Math.max(0, time + push));
+    const coast = Math.min(flight, Math.max(0, time));
+    const settle = Math.min(brake, Math.max(0, time - flight));
+    drive =
+      ((ramp * ramp) / (2 * push) +
+        coast +
+        settle -
+        (settle * settle) / (2 * brake)) /
+      (push * 0.5 + flight + brake * 0.5);
+  } else {
+    const t = Math.max(
+      0,
+      Math.min(1, (phase - species.releaseAt) / (end - species.releaseAt)),
+    );
+    drive = t * t * (3 - 2 * t);
+  }
   return (beat + drive) / count;
 }

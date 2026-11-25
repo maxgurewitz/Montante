@@ -57,6 +57,12 @@ export class FigureShadows {
     for (const bone of fig.bones) {
       this.a.setFromMatrixPosition(bone.node.matrixWorld);
       this.b.fromArray(bone.tip).applyMatrix4(bone.node.matrixWorld);
+      if (fig.beast && bone.node.name.startsWith("foot-")) {
+        // The foot bone starts at the ankle. Project the heel and toe pads
+        // so the contact shadow meets the ground underneath the loaded paw.
+        this.a.set(0, -0.05, 0.05).applyMatrix4(bone.node.matrixWorld);
+        this.b.set(0, -0.19, -0.23).applyMatrix4(bone.node.matrixWorld);
+      }
       const radius = Math.min(
         0.34,
         Math.max(0.11, this.a.distanceTo(this.b) * 0.5),
