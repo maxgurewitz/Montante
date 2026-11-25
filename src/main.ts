@@ -323,7 +323,11 @@ function leap() {
   }
   const speed = velocity.length(),
     forward = speed >= sprintSpeed * 0.34;
-  const duration = forward ? 0.64 + (0.28 * speed) / sprintSpeed : 0.56;
+  const height = forward
+    ? 0.83 + 0.65 * Math.min(1, speed / sprintSpeed)
+    : 0.94;
+  // Ballistic flight with the same strong downward acceleration for both jumps.
+  const duration = 2 * Math.sqrt((2 * height) / 38);
   const distance = forward ? 1.04 * speed : 3.2;
   const dir = forward
     ? velocity.clone().normalize()
@@ -333,8 +337,12 @@ function leap() {
       );
   // Run through the last contact. Split the existing range between the board
   // stride and the airborne arc so takeoff speed scales with the approach.
-  const plantTime = forward ? 0.12 : 0;
-  const airSpeed = (distance - speed * plantTime) / duration;
+  const plantTime = forward ? 0.14 : 0.1;
+  const entrySpeed = forward ? speed : 1.0;
+  // The last 60% of ground contact ramps from entry speed to 120% of
+  // average flight speed. Integrate that push when budgeting leap distance.
+  const airSpeed =
+    (distance - 0.7 * entrySpeed * plantTime) / (duration + 0.36 * plantTime);
   const boots = ["foot-left", "foot-right"].map((name) =>
     hero.root.getObjectByName(name)!.getWorldPosition(new T.Vector3()),
   );
@@ -352,11 +360,11 @@ function leap() {
     kind: forward ? "forward" : "back",
     elapsed: 0,
     plantTime,
-    approachRatio: speed / airSpeed,
+    approachRatio: entrySpeed / airSpeed,
     foot,
     contact,
     duration,
-    height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.94,
+    height,
     vx: dir.x * airSpeed,
     vz: dir.y * airSpeed,
   };
@@ -432,7 +440,10 @@ function strike(x: number, z: number) {
               0.15,
           )
         : flight
-          ? Math.min(0.09, (flight.duration - flight.elapsed) * 0.25)
+          ? Math.min(
+              0.09,
+              (flight.plantTime + flight.duration - flight.elapsed) * 0.25,
+            )
           : 0.09,
       cut: slam ? 0.22 : 0.2,
       follow: slam ? 0.3 : 0.18,
@@ -749,7 +760,7 @@ function updateHero(dt: number) {
     sinceLanding < 0.36
       ? {
           weight: 0,
-          crouch: 0.32 * Math.sin(Math.PI * Math.min(sinceLanding / 0.23, 1)),
+          crouch: 0.55 * Math.sin(Math.PI * Math.min(sinceLanding / 0.18, 1)),
           overhead: 1 - T.MathUtils.smootherstep(sinceLanding, 0.09, 0.36),
         }
       : undefined;
@@ -762,27 +773,31 @@ function updateHero(dt: number) {
     const airtime = Math.max(0, flight.elapsed - flight.plantTime);
     const t = Math.min(1, airtime / flight.duration);
     const arc = 4 * t * (1 - t);
-    const airborneDt = airtime - Math.max(0, previous - flight.plantTime);
-    const groundedDt =
-      Math.min(flight.elapsed, flight.plantTime) -
-      Math.min(previous, flight.plantTime);
-    const landingDt =
-      flight.kind === "forward" ? Math.max(0, dt - airborneDt - groundedDt) : 0;
+    const prevT = T.MathUtils.clamp(
+      (previous - flight.plantTime) / flight.duration,
+      0,
+      1,
+    );
+    const plant = Math.min(1, flight.elapsed / flight.plantTime);
+    const prevPlant = Math.min(1, previous / flight.plantTime);
+    // Difference of integrated speeds, so a long frame crossing liftoff
+    // samples exactly the same trajectory as several short frames.
+    const approach = flight.approachRatio;
+    const groundTravel = (u: number) =>
+      approach * u + ((1.2 - approach) * Math.max(0, u - 0.4) ** 2) / 1.2;
+    const groundStep =
+      flight.plantTime * (groundTravel(plant) - groundTravel(prevPlant));
+    const airStep = flight.duration * (t - prevT) * (1.2 - 0.2 * (t + prevT));
+    const residual =
+      flight.kind === "forward"
+        ? Math.max(0, dt - (flight.elapsed - previous))
+        : 0;
     velocity
       .set(flight.vx, flight.vz)
       .multiplyScalar(
-        dt > 0
-          ? (airborneDt +
-              groundedDt * flight.approachRatio +
-              landingDt * 0.94) /
-              dt
-          : 0,
+        dt > 0 ? (groundStep + airStep + 0.8 * residual) / dt : 0,
       );
-    if (
-      flight.kind === "back"
-        ? previous === 0
-        : previous < flight.plantTime && flight.elapsed >= flight.plantTime
-    )
+    if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
       groundDirt.pushOff(
         flight.kind === "back" ? backLead : flight.foot,
         flight.vx,
@@ -791,7 +806,6 @@ function updateHero(dt: number) {
     player.y = flight.height * arc;
     gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
     if (flight.kind === "forward") {
-      const plant = Math.min(1, flight.elapsed / flight.plantTime);
       gait.launchPose = {
         weight:
           T.MathUtils.smoothstep(plant, 0, 0.24) *
@@ -804,13 +818,23 @@ function updateHero(dt: number) {
           T.MathUtils.smoothstep(plant, 0, 1) *
           (1 - T.MathUtils.smoothstep(t, 0.52, 1)),
         crouch:
-          0.33 *
-          T.MathUtils.smootherstep(plant, 0, 0.56) *
-          (1 - T.MathUtils.smootherstep(plant, 0.66, 1)),
+          0.7 *
+          T.MathUtils.smootherstep(plant, 0, 0.43) *
+          (1 - T.MathUtils.smootherstep(plant, 0.5, 1)),
         overhead: T.MathUtils.smootherstep(t, 0, 0.28),
       };
     }
     if (flight.kind === "back") {
+      gait.launchPose = {
+        weight:
+          T.MathUtils.smoothstep(plant, 0, 0.35) *
+          (1 - T.MathUtils.smoothstep(t, 0, 0.15)),
+        overhead: 0,
+        crouch:
+          0.75 *
+          T.MathUtils.smootherstep(plant, 0, 0.46) *
+          (1 - T.MathUtils.smootherstep(plant, 0.52, 1)),
+      };
       gait.evadePose = {
         phase: t,
         weight: T.MathUtils.smoothstep(t, 0, 0.14),

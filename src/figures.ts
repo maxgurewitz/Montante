@@ -579,14 +579,14 @@ export class Figure {
         0.16 * gather -
         0.085 * catchWeight -
         0.19 * absorb,
-      body.pelvisZ - drive * 0.052 + 0.12 * crouch + 0.13 * gather,
+      body.pelvisZ - drive * 0.052 + 0.2 * crouch + 0.13 * gather,
     );
     hip.rotation.set(
       0.006 -
         0.17 * (launch?.drive ?? 0) -
         drive * 0.39 +
         0.32 * skid -
-        0.26 * crouch +
+        0.42 * crouch +
         0.33 * gather -
         0.2 * absorb,
       -0.052 + d * bodyLoad * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
@@ -595,7 +595,7 @@ export class Figure {
     this.spine.node.rotation.set(
       -0.028 -
         lean * Math.cos(travel) * (1 - planted) -
-        0.42 * crouch -
+        0.55 * crouch -
         drive * 0.27 -
         bodyLoad * (0.34 + 0.18 * carry) +
         hurt * 0.21 +
@@ -615,7 +615,8 @@ export class Figure {
         lean * 0.48 * Math.cos(travel) +
         drive * 0.43 +
         bodyLoad * 0.2 -
-        0.37 * gather,
+        0.37 * gather +
+        0.3 * crouch,
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
