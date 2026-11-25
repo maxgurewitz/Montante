@@ -2,6 +2,8 @@ import { groundY } from "./world";
 import { bestiary } from "./bestiary";
 import * as THREE from "three";
 import {
+  armArc,
+  backstepArc,
   cutProgress,
   cutStart,
   cutEnd,
@@ -554,9 +556,10 @@ export class Figure {
     const planted = launch?.weight ?? 0,
       crouch = launch?.crouch ?? 0;
     const skid = gait?.skid ?? 0;
+    const bodyLoad = armArc(gait?.special) ? 0 : load;
     const run =
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
-      (1 - load) *
+      (1 - bodyLoad) *
       (1 - 0.82 * skid) *
       (1 - planted) *
       (1 - evadeWeight);
@@ -565,9 +568,9 @@ export class Figure {
     const plantWeight = gait?.plant?.weight ?? 0;
     const hip = this.bones[0].node;
     hip.position.set(
-      -0.006 - d * load * (0.09 - 0.18 * cut),
+      -0.006 - d * bodyLoad * (0.09 - 0.18 * cut),
       body.pelvisY -
-        load * (0.15 + 0.08 * brace) -
+        bodyLoad * (0.15 + 0.08 * brace) -
         run * 0.2 -
         0.16 * plantWeight -
         0.1 * skid +
@@ -586,32 +589,32 @@ export class Figure {
         0.26 * crouch +
         0.33 * gather -
         0.2 * absorb,
-      -0.052 + d * load * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
-      -0.014 - d * load * 0.08 + 0.36 * bank + 0.023 * stride,
+      -0.052 + d * bodyLoad * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
+      -0.014 - d * bodyLoad * 0.08 + 0.36 * bank + 0.023 * stride,
     );
     this.spine.node.rotation.set(
       -0.028 -
         lean * Math.cos(travel) * (1 - planted) -
         0.42 * crouch -
         drive * 0.27 -
-        load * (0.34 + 0.18 * carry) +
+        bodyLoad * (0.34 + 0.18 * carry) +
         hurt * 0.21 +
         0.2 * gather -
         0.18 * catchWeight,
       0.074 +
-        d * load * (0.82 - 1.38 * cut) +
+        d * bodyLoad * (0.82 - 1.38 * cut) +
         stride * 0.075 -
         twist * 0.38 * gather,
       0.014 +
         0.7 * bank +
         lean * Math.sin(travel) -
-        d * load * (0.1 + 0.09 * brace),
+        d * bodyLoad * (0.1 + 0.09 * brace),
     );
     this.head.node.rotation.set(
       0.021 +
         lean * 0.48 * Math.cos(travel) +
         drive * 0.43 +
-        load * 0.2 -
+        bodyLoad * 0.2 -
         0.37 * gather,
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
@@ -624,14 +627,14 @@ export class Figure {
     const ankleTargets = this.thighs.map((thigh, i) => {
       const sign = i === 0 ? -1 : 1;
       const { reach, lift } = feet[i];
-      const plant = load * (0.07 + 0.08 * brace + 0.1 * carry);
+      const plant = bodyLoad * (0.07 + 0.08 * brace + 0.1 * carry);
       const track = THREE.MathUtils.lerp(
         0.202,
         0.056,
-        THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - load),
+        THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - bodyLoad),
       );
       const target = new THREE.Vector3(
-        sign * (track + load * (0.055 + 0.07 * brace)) -
+        sign * (track + bodyLoad * (0.055 + 0.07 * brace)) -
           Math.sin(travel) * reach,
         body.ankleY + lift,
         -0.014 -
@@ -784,7 +787,11 @@ export class Figure {
         .lerp(new THREE.Vector3(guardSide * 0.68, 0.59, -0.43), evadeWeight)
         .normalize();
     if (special === "airSweep") {
-      const azimuth = d * (1.37 - 2.74 * cut);
+      const azimuth =
+        (gait?.armAim ?? 0) +
+        d *
+          (backstepArc.airSweep.reach - backstepArc.airSweep.aim) *
+          (1 - 2 * cut);
       blade
         .lerp(
           new THREE.Vector3(Math.sin(azimuth), 0.025, -Math.cos(azimuth)),
@@ -795,9 +802,12 @@ export class Figure {
       const elevation =
         special === "slam" ? 1.78 - 2.52 * cut : 0.3 - 0.21 * cut;
       const path = new THREE.Vector3(
-        special === "riposte" ? d * 0.12 * (1 - cut) : 0,
+        special === "riposte"
+          ? Math.sin(gait?.armAim ?? 0) * Math.cos(elevation)
+          : 0,
         Math.sin(elevation),
-        -Math.cos(elevation),
+        -Math.cos(elevation) *
+          (special === "riposte" ? Math.cos(gait?.armAim ?? 0) : 1),
       );
       blade.lerp(path, moveWeight).normalize();
     }
@@ -820,7 +830,10 @@ export class Figure {
     );
     wrist.lerp(new THREE.Vector3(0.034, 0.947, -0.115), overhead);
     if (evade)
-      wrist.lerp(new THREE.Vector3(-guardSide * 0.09, 0.41, -0.32), evadeWeight);
+      wrist.lerp(
+        new THREE.Vector3(-guardSide * 0.09, 0.41, -0.32),
+        evadeWeight,
+      );
     if (special)
       wrist.lerp(
         special === "slam"

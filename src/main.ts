@@ -1,6 +1,7 @@
 import * as T from "three";
 import "./style.css";
 import {
+  armArc,
   steer,
   stepFrequency,
   swingTiming,
@@ -376,8 +377,25 @@ function leapStrike(): RunPose["special"] {
   if (landing && clock <= landing.until)
     return landing.kind === "back" ? "riposte" : "slam";
 }
+function setStrikeHeading(heading: number) {
+  const arc = armArc(gait.special);
+  const offset = arc
+    ? T.MathUtils.clamp(delta(spinStart, heading), -arc.aim, arc.aim)
+    : 0;
+  gait.armAim = -offset; // Local blade +X is negative world yaw.
+  aimAngle = arc ? spinStart + offset : heading;
+}
+function withinArmReach(point: T.Vector3) {
+  const arc = armArc(gait.special);
+  if (!arc) return true;
+  return (
+    Math.abs(delta(spinStart, angle(point.x - player.x, point.z - player.z))) <=
+    arc.reach
+  );
+}
 function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0) return false;
+  spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
   landing = undefined;
   const directional = Math.hypot(x, z) >= 0.2;
@@ -389,14 +407,13 @@ function strike(x: number, z: number) {
     for (const e of enemies) {
       const p = e.fig.root.position,
         distance = p.distanceTo(player);
-      if (distance < best) {
+      if (distance < best && withinArmReach(p)) {
         best = distance;
         heading = angle(p.x - player.x, p.z - player.z);
       }
     }
   }
-  aimAngle = heading;
-  spinStart = hero.root.rotation.y;
+  setStrikeHeading(heading);
   spinTravel = 0;
   entryVelocity.copy(velocity);
   attackTime = 0;
@@ -466,7 +483,7 @@ function toggle() {
 }
 function refineAim(x: number, z: number) {
   if (!unwinding && swing >= 0 && swing < spinLock)
-    aimAngle = stickHeading(x, z);
+    setStrikeHeading(stickHeading(x, z));
 }
 function cancelStrike() {
   if (swing >= 0 && swing < cutStart) unwinding = true;
@@ -638,7 +655,11 @@ function finishWounds(dt: number, endOfCut: boolean) {
 }
 function bladeContacts(dt: number) {
   for (const e of [...enemies]) {
-    if (struck.has(e) || e.fig.root.position.distanceToSquared(player) > 16)
+    if (
+      struck.has(e) ||
+      e.fig.root.position.distanceToSquared(player) > 16 ||
+      !withinArmReach(e.fig.root.position)
+    )
       continue;
     e.fig.root.updateWorldMatrix(true, true);
     for (const bone of e.fig.bones) {
@@ -647,7 +668,7 @@ function bladeContacts(dt: number) {
         bladeStart,
         bladeFinish,
       );
-      if (!hit) continue;
+      if (!hit || !withinArmReach(hit.point)) continue;
       const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
       if (gait.special === "slam") {
         // The overhead strike travels in the vertical plane of the fighter.
@@ -796,7 +817,10 @@ function updateHero(dt: number) {
       if (flight.kind === "back") backLanding = clock;
       if (flight.kind === "forward") forwardLanding = clock;
       if (!gait.special || gait.special === "airSweep")
-        landing = { kind: flight.kind, until: clock + 0.38 };
+        landing = {
+          kind: flight.kind,
+          until: clock + (flight.kind === "back" ? 1.1 : 0.38),
+        };
       flight = undefined;
     }
   } else if (sliding) {
@@ -846,6 +870,7 @@ function updateHero(dt: number) {
     (Math.PI * 2);
   if (
     freeToMove &&
+    !armArc(gait.special) &&
     stride > 0.04 &&
     !flight &&
     !(
@@ -914,6 +939,7 @@ function updateHero(dt: number) {
       );
       hero.root.rotation.y = spinStart + (spinTravel * progress) / center;
     } else if (
+      !armArc(gait.special) &&
       (swing >= spinLock || gait.special) &&
       (!freeToMove || spinTravel)
     ) {
@@ -921,15 +947,13 @@ function updateHero(dt: number) {
     }
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
-      (gait.special === "airSweep"
+      (armArc(gait.special)
         ? 0
-        : gait.special === "riposte"
-          ? 1.65
-          : gait.special === "slam"
-            ? flight
-              ? 0
-              : 0.32
-            : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
+        : gait.special === "slam"
+          ? flight
+            ? 0
+            : 0.32
+          : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
     move(
       hero,
       -Math.sin(aimAngle) * stepDistance,

@@ -56,7 +56,19 @@ export function steer(
   return dt > 0 ? MathUtils.clamp(turn / dt / 3, -1, 1) * effort : 0;
 }
 
+// Radians from the facing direction. The sweep spends part of its arc
+// traveling across the body; the thrust can aim throughout its narrow cone.
+export const backstepArc = {
+  airSweep: { aim: Math.PI / 10, reach: Math.PI / 3 },
+  riposte: { aim: Math.PI / 7.2, reach: Math.PI / 7.2 },
+};
+export function armArc(move: RunPose["special"]) {
+  return move === "airSweep" || move === "riposte"
+    ? backstepArc[move]
+    : undefined;
+}
 export interface RunPose {
+  armAim?: number;
   phase: number;
   lean: number;
   bank: number;
