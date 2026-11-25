@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#171316" />
+    <link rel="author" href="./art-credits.txt" title="Art credits" />
+    <title>Ashen Vigil</title>
+  </head>
+  <body>
+    <main id="game">
+      <canvas id="field" aria-label="Third person battlefield"></canvas>
+      <div class="vignette"></div>
+      <div id="impact"></div>
+      <header>
+        <section class="vitals">
+          <div class="sigil" aria-hidden="true"><i></i><b></b></div>
+          <div>
+            <div class="eyebrow">
+              Vitality <strong id="health">100 / 100</strong>
+            </div>
+            <div
+              class="bar"
+              role="meter"
+              aria-label="Health"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="100"
+            >
+              <i id="fill"></i>
+            </div>
+          </div>
+        </section>
+        <div class="wave">
+          <span class="rule"></span><span id="wave">Wave I</span
+          ><span class="rule"></span>
+        </div>
+        <section class="tally">
+          <span class="eyebrow">Slain</span><strong id="kills">00</strong
+          ><button id="pause" aria-label="Pause game" title="Pause (Esc)">
+            Ⅱ
+          </button>
+        </section>
+      </header>
+      <div id="notice" role="status"></div>
+      <div id="pads">
+        <div class="control">
+          <div class="pad" id="move" aria-label="Movement stick">
+            <div class="cross"></div>
+            <i></i>
+          </div>
+          <span>Move</span>
+        </div>
+        <div class="control">
+          <div class="pad" id="blade" aria-label="Directional strike stick">
+            <div class="cross"></div>
+            <i></i>
+          </div>
+          <span>Strike</span>
+        </div>
+      </div>
+      <div id="overlay">
+        <div class="menu">
+          <div class="ornament" aria-hidden="true">◆</div>
+          <h1>Ashen Vigil</h1>
+          <p id="subtitle">The ruined abbey</p>
+          <button id="action">Enter battle</button><small id="hint"></small>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

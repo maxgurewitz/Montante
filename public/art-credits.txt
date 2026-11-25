@@ -1,0 +1,18 @@
+Ashen Vigil — art credits
+
+The facial surface incorporates Infinite, 3D Head Scan by Lee Perry-Smith,
+based on work at Triplegangers / Infinite-Realities, under CC BY 3.0.
+https://creativecommons.org/licenses/by/3.0/
+https://triplegangers.com/
+https://www.ir-ltd.net/
+https://github.com/mrdoob/three.js/tree/r180/examples/models/gltf/LeePerrySmith
+
+The derivative reshapes the head and changes the pigmentation, eye and scars.
+Geometry, normals and color are resampled into a compact Gaussian surface.
+
+Body anatomy and rig measurements are adapted from MakeHuman HM08 and its
+adult male morph, released as CC0 by the MakeHuman project.
+https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
+
+Berserk by Kentaro Miura is the visual reference for the swordsman and beasts.
+Manga reference images and their publisher sources are listed in the repository.

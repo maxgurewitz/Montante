@@ -1,0 +1,657 @@
+import * as THREE from "three";
+import { cloud, type Splat } from "./splats";
+import { humanFit as body } from "./humanFit";
+import { buildHeroPart, type HeroPart } from "./heroSurface";
+import { buildEnemyPart, type EnemyPart } from "./enemySurface";
+
+type V = [number, number, number];
+const up = new THREE.Vector3(0, 1, 0);
+const v = (a: V) => new THREE.Vector3(...a);
+const clamp = THREE.MathUtils.clamp;
+
+function disposeMesh(m: THREE.Mesh) {
+  m.geometry.dispose();
+  for (const material of Array.isArray(m.material) ? m.material : [m.material])
+    material.dispose();
+}
+function generator(seed: number) {
+  let x = seed >>> 0;
+  return () => {
+    x = (Math.imul(1664525, x) + 1013904223) >>> 0;
+    return x / 4294967296;
+  };
+}
+
+interface Bone {
+  node: THREE.Group;
+  parent?: Bone;
+  tip: V;
+  geometryKey: string;
+}
+const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
+function acquire(key: string, draw: () => Splat[]) {
+  let part = parts.get(key);
+  if (!part) {
+    part = { mesh: cloud(draw(), true), users: 0 };
+    parts.set(key, part);
+  }
+  part.users++;
+  return part.mesh.clone();
+}
+function release(key: string) {
+  const part = parts.get(key);
+  if (part && --part.users === 0) {
+    disposeMesh(part.mesh);
+    parts.delete(key);
+  }
+}
+
+// Solve in the joint parent's space. The pole determines which side the elbow
+// or knee occupies; the two rest vectors retain each limb's authored lengths.
+function solveLimb(
+  upper: Bone,
+  lower: Bone,
+  end: THREE.Vector3,
+  target: THREE.Vector3,
+  pole: THREE.Vector3,
+) {
+  const base = upper.node.position,
+    bindUpper = lower.node.position;
+  const u = target.clone().sub(base);
+  const a = bindUpper.length(),
+    b = end.length();
+  const distance = clamp(u.length(), Math.abs(a - b) + 0.0001, a + b - 0.0001);
+  u.normalize();
+  const along = (a * a - b * b + distance * distance) / (2 * distance);
+  const height = Math.sqrt(Math.max(0, a * a - along * along));
+  const transverse = pole.addScaledVector(u, -pole.dot(u)).normalize();
+  const elbow = u
+    .clone()
+    .multiplyScalar(along)
+    .addScaledVector(transverse, height);
+  const fore = u.multiplyScalar(distance).sub(elbow);
+  upper.node.quaternion.setFromUnitVectors(
+    bindUpper.clone().normalize(),
+    elbow.normalize(),
+  );
+  lower.node.quaternion
+    .copy(upper.node.quaternion)
+    .invert()
+    .multiply(
+      new THREE.Quaternion().setFromUnitVectors(
+        end.clone().normalize(),
+        fore.normalize(),
+      ),
+    );
+}
+
+export class Figure {
+  readonly root = new THREE.Group();
+  readonly bones: Bone[] = [];
+  readonly bladeTip = new THREE.Object3D();
+  readonly bladeHeel = new THREE.Object3D();
+  readonly beast: boolean;
+  private readonly phase: number;
+  private readonly reptile: boolean;
+  private readonly spine: Bone;
+  private readonly head: Bone;
+  private cape?: Bone;
+  private weapon?: Bone;
+  private readonly arms: Bone[] = [];
+  private readonly forearms: Bone[] = [];
+  private readonly thighs: Bone[] = [];
+  private readonly shins: Bone[] = [];
+  private readonly tail: Bone[] = [];
+  private readonly feet: Bone[] = [];
+  private gone = false;
+
+  constructor(beast: boolean, variant: number) {
+    this.beast = beast;
+    const form = Math.abs(Math.floor(variant)) % 3;
+    this.reptile = beast && form === 1;
+    this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
+    const add = (
+      kind: HeroPart | EnemyPart,
+      side: number,
+      parent: Bone | undefined,
+      pos: V,
+      tip: V,
+      index = 0,
+    ): Bone => {
+      const node = new THREE.Group();
+      node.position.set(...pos);
+      node.name = kind + (side === 0 ? "" : side < 0 ? "-left" : "-right");
+      const geometryKey = [
+        beast ? "enemy" + form : "hero",
+        kind,
+        side,
+        index,
+      ].join("/");
+      node.add(
+        acquire(geometryKey, () =>
+          beast
+            ? buildEnemyPart(kind as EnemyPart, side, form, index)
+            : buildHeroPart(kind as HeroPart, side),
+        ),
+      );
+      (parent?.node ?? this.root).add(node);
+      const bone = { node, parent, tip, geometryKey };
+      this.bones.push(bone);
+      return bone;
+    };
+    const hip = add(
+      "hip",
+      0,
+      undefined,
+      beast ? [0, 1.13, 0] : [0, body.pelvisY, body.pelvisZ],
+      [0, 0.21, 0],
+    );
+    const spineSocket: V = beast
+      ? [0, 0.12, 0]
+      : [0, body.spineY - body.pelvisY, body.spineZ - body.pelvisZ];
+    this.spine = add("spine", 0, hip, spineSocket, [
+      0,
+      beast ? 0.7 : body.chinY - body.spineY,
+      0,
+    ]);
+    const chinSocket: V = beast
+      ? [0, 0.64, -0.13]
+      : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
+    this.head = add("head", 0, this.spine, chinSocket, [
+      0,
+      beast ? 0.3 : body.skullY - body.chinY,
+      -0.02,
+    ]);
+    if (this.reptile) {
+      let parent = hip;
+      for (let i = 0; i < 5; i++) {
+        parent = add(
+          "tail",
+          0,
+          parent,
+          i === 0 ? [0, -0.049, 0.133] : [0, -0.042, 0.32],
+          [0, -0.042, 0.32],
+          i,
+        );
+        this.tail.push(parent);
+      }
+    }
+    for (const side of [-1, 1]) {
+      const upperLength = beast ? (this.reptile ? 0.5 : 0.38) : body.upperArm;
+      const shoulder: V = beast
+        ? [side * 0.345, 0.51, 0]
+        : [
+            side * body.shoulderHalfWidth,
+            body.shoulderY - body.spineY,
+            body.shoulderZ - body.spineZ,
+          ];
+      const elbow: V = [beast ? side * 0.06 : 0, -upperLength, 0];
+      const grip: V = beast
+        ? [0, this.reptile ? -0.53 : -0.43, -0.029]
+        : [0, -body.gripBelowElbow, body.gripForward];
+      const arm = add("arm", side, this.spine, shoulder, elbow);
+      this.arms.push(arm);
+      this.forearms.push(add("forearm", side, arm, elbow, grip));
+      const knee: V = [0, beast ? -0.55 : -body.thigh, 0];
+      const ankle: V = beast ? [0, -0.47, -0.046] : [0, -body.shin, 0];
+      const thigh = add(
+        "thigh",
+        side,
+        hip,
+        [side * (beast ? 0.151 : body.hipHalfWidth), 0, 0],
+        knee,
+      );
+      this.thighs.push(thigh);
+      const shin = add("shin", side, thigh, knee, ankle);
+      this.shins.push(shin);
+      if (!beast) this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
+    }
+    if (!beast) {
+      this.cape = add(
+        "cape",
+        0,
+        this.spine,
+        [0, 1.556 - body.spineY, 0.07 - body.spineZ],
+        [0, -0.91, 0.27],
+      );
+      this.weapon = add(
+        "weapon",
+        0,
+        this.forearms[1],
+        [0, -body.gripBelowElbow, body.gripForward],
+        [0, 2.4, 0],
+      );
+    }
+    this.bladeHeel.position.y = 0.295;
+    this.bladeTip.position.y = 2.4;
+    (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
+    this.animate(0, 0, -1, 1, 0);
+  }
+
+  animate(
+    time: number,
+    speed: number,
+    swing: number,
+    side: number,
+    hurt: number,
+  ) {
+    speed = clamp(speed, 0, 1);
+    const phase = time * (this.beast ? 8.5 : 10) + this.phase,
+      stride = Math.sin(phase) * speed;
+    const a = clamp(swing, 0, 1),
+      d = side < 0 ? -1 : 1;
+    const cut = THREE.MathUtils.smootherstep(a, 0.17, 0.72);
+    const load = swing < 0 ? 0 : Math.sin(Math.PI * a);
+    if (!this.beast) {
+      this.swordsmanPose(time, speed, phase, stride, a, d, cut, load, hurt);
+      return;
+    }
+    const hip = this.bones[0].node;
+    hip.position.y =
+      (this.reptile ? 1.02 : 1.13) +
+      Math.abs(stride) * 0.055 +
+      Math.sin(time * 2 + this.phase) * 0.012;
+    hip.rotation.z = 0.04 * stride;
+    this.spine.node.rotation.set(
+      (this.reptile ? -0.58 : -0.28) - speed * 0.13 + 0.2 * hurt,
+      d * load * (0.8 - 1.75 * cut) + stride * 0.08,
+      -d * load * 0.1,
+    );
+    this.head.node.rotation.set(
+      this.reptile ? 0.48 : 0.13,
+      0.09 * Math.sin(time * 0.83 + this.phase) -
+        this.spine.node.rotation.y * 0.26,
+      0,
+    );
+    for (let i = 0; i < this.tail.length; i++)
+      this.tail[i].node.rotation.set(
+        -0.035 + i * 0.013,
+        0.16 +
+          0.25 * Math.sin(time * 2.7 + this.phase - i * 0.57) +
+          stride * 0.11,
+        0,
+      );
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? -1 : 1,
+        step = stride * sign;
+      this.thighs[i].node.rotation.set(
+        0.105 + step * 0.74 + (this.reptile ? 0.39 : 0),
+        0,
+        sign * 0.074,
+      );
+      this.shins[i].node.rotation.x = -(
+        0.15 +
+        Math.max(0, step) * 0.95 +
+        (this.reptile ? 0.63 : 0)
+      );
+      this.arms[i].node.rotation.set(
+        this.reptile
+          ? -0.26 - step * 0.47 + load * 0.92
+          : 0.39 - step * 0.46 + load * 0.65,
+        -sign * 0.06,
+        sign * (0.17 + load * 0.2),
+      );
+      this.forearms[i].node.rotation.set(
+        this.reptile ? 1.15 + step * 0.2 - load * 0.68 : 0.31,
+        0,
+        -sign * 0.09,
+      );
+    }
+  }
+  private swordsmanPose(
+    time: number,
+    speed: number,
+    phase: number,
+    stride: number,
+    a: number,
+    d: number,
+    cut: number,
+    load: number,
+    hurt: number,
+  ) {
+    const hip = this.bones[0].node;
+    hip.position.set(
+      -0.006 - d * load * (0.09 - 0.18 * cut),
+      body.pelvisY - load * 0.173 + 0.015 * Math.abs(stride),
+      body.pelvisZ,
+    );
+    hip.rotation.set(
+      0.006,
+      -0.052 + d * load * (0.23 - 0.5 * cut),
+      -0.014 - d * load * 0.08 + 0.023 * stride,
+    );
+    this.spine.node.rotation.set(
+      -0.028 - speed * 0.135 - load * 0.42 + hurt * 0.21,
+      0.074 + d * load * (0.82 - 1.38 * cut) + stride * 0.075,
+      0.014 - d * load * 0.1,
+    );
+    this.head.node.rotation.set(
+      0.021 + load * 0.2,
+      -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
+      -0.011,
+    );
+    // Lower the pelvis to keep the planted leg within reach during a long stride.
+    const ankleTargets = this.thighs.map((thigh, i) => {
+      const sign = i === 0 ? -1 : 1,
+        step = sign * Math.sin(phase);
+      const lift = speed * 0.17 * Math.max(0, sign * Math.cos(phase));
+      const target = new THREE.Vector3(
+        sign * (0.202 + load * 0.08),
+        body.ankleY + lift,
+        -0.014 - sign * 0.041 - step * speed * 0.245 + sign * d * load * 0.072,
+      );
+      const socket = thigh.node.position
+        .clone()
+        .applyQuaternion(hip.quaternion);
+      const x = target.x - hip.position.x - socket.x,
+        z = target.z - hip.position.z - socket.z;
+      const extension = body.thigh + body.shin - 0.0007;
+      const vertical = Math.sqrt(
+        Math.max(0, extension * extension - x * x - z * z),
+      );
+      hip.position.y = Math.min(hip.position.y, target.y + vertical - socket.y);
+      return target;
+    });
+    for (let i = 0; i < 2; i++) {
+      const sign = i === 0 ? -1 : 1,
+        target = ankleTargets[i];
+      target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
+      solveLimb(
+        this.thighs[i],
+        this.shins[i],
+        this.feet[i].node.position,
+        target,
+        new THREE.Vector3(sign * 0.22, 0, -1),
+      );
+      this.feet[i].node.quaternion
+        .copy(hip.quaternion)
+        .multiply(this.thighs[i].node.quaternion)
+        .multiply(this.shins[i].node.quaternion)
+        .invert()
+        .multiply(new THREE.Quaternion().setFromAxisAngle(up, -sign * 0.12));
+    }
+    const lash = Math.sin(Math.PI * clamp((a - 0.13) / 0.87, 0, 1));
+    this.cape!.node.rotation.set(
+      -0.1 - speed * 0.28 + 0.031 * Math.sin(phase) - lash * 0.77,
+      stride * 0.067 + d * lash * (0.78 - 1.58 * cut),
+      -stride * 0.045 + d * lash * 0.29,
+    );
+    // The slab clears the swordsman's head and lies over his outer right pauldron.
+    // Its tip trails the hand as the hips turn through the walking cycle.
+    const blade = new THREE.Vector3(
+      0.61 + 0.032 * stride,
+      0.34 + 0.022 * Math.abs(stride),
+      0.72 - 0.027 * stride,
+    );
+    const azimuth = d * (1.94 - 3.7 * cut);
+    blade
+      .lerp(
+        new THREE.Vector3(
+          Math.sin(azimuth),
+          0.53 - 0.85 * cut,
+          -Math.cos(azimuth),
+        ),
+        Math.min(1, load * 2.15),
+      )
+      .normalize();
+    const width = new THREE.Vector3()
+      .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
+      .normalize();
+    const face = new THREE.Vector3().crossVectors(width, blade);
+    const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(width, blade, face),
+    );
+    const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
+    const inChest = torso.clone().invert();
+    const bladeInChest = blade.clone().applyQuaternion(inChest);
+    const grasp = THREE.MathUtils.smootherstep(load, 0.02, 0.63);
+    const wrist = new THREE.Vector3(
+      body.shoulderHalfWidth + 0.032 + 0.014 * stride,
+      body.shoulderY - body.spineY - 0.044 + 0.011 * Math.sin(phase) * speed,
+      -0.217 - 0.017 * stride,
+    );
+    wrist.lerp(
+      new THREE.Vector3(
+        0.012 + d * (0.138 - 0.235 * cut),
+        0.24 + 0.074 * (1 - cut),
+        -0.278 - 0.094 * cut,
+      ),
+      grasp,
+    );
+    // In a two-hand grip the hilt has to sit inside both arm reach spheres.
+    const leftReach = this.arms[0].node.position
+      .clone()
+      .addScaledVector(bladeInChest, 0.181);
+    const reach = body.upperArm + body.gripBelowElbow - 0.018;
+    for (let i = 0; i < 3; i++) {
+      const supportDelta = wrist.clone().sub(leftReach);
+      if (supportDelta.length() > reach)
+        wrist.lerp(supportDelta.setLength(reach).add(leftReach), grasp);
+      const leadDelta = wrist.clone().sub(this.arms[1].node.position);
+      if (leadDelta.length() > reach)
+        wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
+    }
+    const hand = this.weapon!.node.position;
+    const rightElbow = new THREE.Vector3(0.42, -0.94, 0.16).lerp(
+      new THREE.Vector3(1, -0.38, 0.44),
+      grasp,
+    );
+    solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
+    const support = new THREE.Vector3(
+      -body.shoulderHalfWidth - 0.028,
+      -0.184 + 0.019 * Math.abs(stride),
+      0.004 + 0.115 * stride,
+    );
+    support.lerp(wrist.clone().addScaledVector(bladeInChest, -0.181), grasp);
+    solveLimb(
+      this.arms[0],
+      this.forearms[0],
+      hand,
+      support,
+      new THREE.Vector3(-1, -0.39, 0.3),
+    );
+    const native = torso
+      .multiply(this.arms[1].node.quaternion)
+      .multiply(this.forearms[1].node.quaternion);
+    this.weapon!.node.quaternion.copy(native.invert().multiply(swordBasis));
+  }
+  dispose() {
+    if (this.gone) return;
+    this.gone = true;
+    for (const bone of this.bones) {
+      release(bone.geometryKey);
+      bone.node.removeFromParent();
+    }
+    this.root.removeFromParent();
+  }
+}
+
+type Particle = { p: THREE.Vector3; previous: THREE.Vector3; radius: number };
+type Link = { a: Particle; b: Particle; length: number };
+type Fragment = {
+  bone: Bone;
+  start: Particle;
+  end: Particle;
+  axis: THREE.Vector3;
+  rotation: THREE.Quaternion;
+};
+
+export class DeathFX {
+  private age = 0;
+  private accumulator = 0;
+  private readonly points: Particle[] = [];
+  private readonly links: Link[] = [];
+  private readonly fragments: Fragment[] = [];
+  private readonly spray: THREE.Mesh[] = [];
+  private readonly velocities: THREE.Vector3[] = [];
+  private stain: THREE.Mesh;
+  private readonly floor: number;
+  constructor(
+    private fig: Figure,
+    scene: THREE.Scene,
+    direction: THREE.Vector3,
+  ) {
+    fig.root.updateWorldMatrix(true, true);
+    this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
+    const rng = generator(Math.floor(Math.random() * 0xffffffff));
+    const push = direction.clone().setY(0).normalize();
+    const armIndex = rng() < 0.5 ? 0 : 1;
+    // The first arm or its forearm breaks free; all remaining joints stay connected.
+    const sever = fig.bones.filter(
+      (b) =>
+        b.parent?.parent === fig.bones[0] && Math.abs(b.node.position.x) > 0.25,
+    )[armIndex];
+    const cut =
+      sever && rng() < 0.55 ? fig.bones.find((b) => b.parent === sever) : sever;
+    const byBone = new Map<Bone, Fragment>();
+    const connect = (a: Particle, b: Particle) =>
+      this.links.push({ a, b, length: a.p.distanceTo(b.p) });
+    const particle = (
+      p: THREE.Vector3,
+      vel: THREE.Vector3,
+      radius: number,
+    ): Particle => {
+      const pt = {
+        p,
+        previous: p.clone().addScaledVector(vel, -1 / 60),
+        radius,
+      };
+      this.points.push(pt);
+      return pt;
+    };
+    for (const bone of fig.bones) {
+      const origin = bone.node.getWorldPosition(new THREE.Vector3()),
+        tip = bone.node.localToWorld(v(bone.tip));
+      const vel = push.clone().multiplyScalar(1.7 + rng() * 1.2);
+      vel.y = 0.7 + rng() * 1.1;
+      if (bone === cut)
+        vel.add(new THREE.Vector3(rng() * 4 - 2, 2, rng() * 4 - 2));
+      const start = particle(origin, vel, 0.1);
+      const end = particle(
+        tip,
+        vel.clone().add(new THREE.Vector3(rng() * 2 - 1, rng(), rng() * 2 - 1)),
+        0.075,
+      );
+      const f = {
+        bone,
+        start,
+        end,
+        axis: tip.clone().sub(origin).normalize(),
+        rotation: bone.node.getWorldQuaternion(new THREE.Quaternion()),
+      };
+      byBone.set(bone, f);
+      this.fragments.push(f);
+      connect(start, end);
+      const parent = bone.parent && byBone.get(bone.parent);
+      if (parent && bone !== cut) {
+        connect(parent.end, start);
+        connect(parent.start, start);
+      }
+    }
+    for (const { bone } of this.fragments) scene.attach(bone.node);
+    fig.root.removeFromParent();
+    const source =
+      (cut && byBone.get(cut)?.start.p) || this.fragments[1]!.start.p;
+    for (let i = 0; i < 10; i++) {
+      const drops: Splat[] = [];
+      for (let j = 0; j < 3; j++)
+        drops.push({
+          p: [rng() * 0.08, rng() * 0.1, rng() * 0.08],
+          s: [0.024, 0.051 + rng() * 0.05, 0.027],
+          c: i % 3 === 0 ? 0xa43132 : 0x621e26,
+        });
+      const mesh = cloud(drops);
+      mesh.position.copy(source);
+      scene.add(mesh);
+      this.spray.push(mesh);
+      this.velocities.push(
+        push
+          .clone()
+          .multiplyScalar(1 + rng() * 3.2)
+          .add(
+            new THREE.Vector3(rng() * 4 - 2, 1.2 + rng() * 3, rng() * 4 - 2),
+          ),
+      );
+    }
+    this.stain = cloud(
+      Array.from({ length: 12 }, () => ({
+        p: [(rng() - 0.5) * 0.77, 0, (rng() - 0.5) * 0.65] as V,
+        s: [0.12 + rng() * 0.2, 0.014, 0.13 + rng() * 0.18] as V,
+        c: 0x552129,
+      })),
+    );
+    this.stain.position.set(source.x, this.floor + 0.018, source.z);
+    this.stain.scale.setScalar(0.1);
+    scene.add(this.stain);
+  }
+  private simulate() {
+    const h = 1 / 60;
+    for (const pt of this.points) {
+      const delta = pt.p
+        .clone()
+        .sub(pt.previous)
+        .multiplyScalar(pt.p.y <= this.floor + pt.radius + 0.006 ? 0.69 : 0.99);
+      pt.previous.copy(pt.p);
+      pt.p.add(delta);
+      pt.p.y -= 12 * h * h;
+    }
+    const delta = new THREE.Vector3();
+    for (let i = 0; i < 5; i++) {
+      for (const l of this.links) {
+        delta.subVectors(l.b.p, l.a.p);
+        const n = delta.length();
+        if (n < 0.00001) continue;
+        delta.multiplyScalar(((n - l.length) / n) * 0.5);
+        l.a.p.add(delta);
+        l.b.p.sub(delta);
+      }
+      for (const p of this.points)
+        p.p.y = Math.max(this.floor + p.radius, p.p.y);
+    }
+  }
+  update(dt: number): boolean {
+    this.age += dt;
+    if (this.age > 12) return false;
+    this.accumulator += Math.min(dt, 0.08);
+    while (this.accumulator >= 1 / 60) {
+      if (this.age < 4) this.simulate();
+      this.accumulator -= 1 / 60;
+    }
+    const axis = new THREE.Vector3(),
+      sink = Math.max(0, this.age - 10) * 0.5;
+    for (const f of this.fragments) {
+      f.bone.node.position.copy(f.start.p);
+      f.bone.node.position.y -= sink;
+      axis.subVectors(f.end.p, f.start.p).normalize();
+      f.bone.node.quaternion
+        .setFromUnitVectors(f.axis, axis)
+        .multiply(f.rotation);
+    }
+    this.stain.scale.setScalar(
+      Math.min(1, 0.16 + this.age * 1.1) * clamp(12 - this.age, 0, 1),
+    );
+    for (let i = 0; i < this.spray.length; i++) {
+      const m = this.spray[i]!,
+        vel = this.velocities[i]!;
+      if (m.position.y > this.floor + 0.028) {
+        vel.y -= dt * 9.8;
+        m.position.addScaledVector(vel, dt);
+        m.quaternion.setFromUnitVectors(up, vel.clone().normalize());
+        if (m.position.y <= this.floor + 0.028) {
+          m.position.y = this.floor + 0.021;
+          m.quaternion.identity();
+          m.scale.set(1.9, 0.21, 1.9);
+        }
+      }
+      m.visible = this.age < 5;
+    }
+    return true;
+  }
+  dispose() {
+    this.fig.dispose();
+    for (const m of [...this.spray, this.stain]) {
+      m.removeFromParent();
+      disposeMesh(m);
+    }
+  }
+}

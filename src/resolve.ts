@@ -1,0 +1,93 @@
+import * as THREE from "three";
+
+// Resolve the lit splats in linear color. Neighboring samples contribute across
+// a brush-width, with depth rejection to preserve the shape of a moving limb.
+export class SplatResolve {
+  private readonly size = new THREE.Vector2();
+  private readonly target: THREE.WebGLRenderTarget;
+  private readonly screen = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly material: THREE.ShaderMaterial;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    this.target = new THREE.WebGLRenderTarget(1, 1, {
+      type: renderer.extensions.has("EXT_color_buffer_float")
+        ? THREE.HalfFloatType
+        : THREE.UnsignedByteType,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+    });
+    this.material = new THREE.ShaderMaterial({
+      uniforms: {
+        colorMap: { value: this.target.texture },
+        depthMap: { value: this.target.depthTexture },
+        dimensions: { value: this.size },
+        clipRange: { value: new THREE.Vector2() },
+      },
+      vertexShader: `
+        varying vec2 uvScreen;
+        void main() {
+          uvScreen = position.xy * 0.5 + 0.5;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D colorMap, depthMap;
+        uniform vec2 dimensions, clipRange;
+        varying vec2 uvScreen;
+        float eyeDepth(vec2 uv) {
+          float n = clipRange.x, f = clipRange.y;
+          return (n*f) / max(.00001, f - texture2D(depthMap, uv).r * (f-n));
+        }
+        void main() {
+          vec2 pixel = 1.0 / dimensions;
+          float centerZ = eyeDepth(uvScreen);
+          vec3 center = texture2D(colorMap, uvScreen).rgb;
+          float coverage = 1.0, occlusion = 0.0;
+          vec3 color = center;
+          // Perspective-scaled sampling keeps contact shadows in the folds of
+          // the armor and underneath overhangs at either camera distance.
+          float radius = clamp(dimensions.y * .065 / max(centerZ,.2), 1.6, 9.);
+          float softness = max(centerZ * .011, .025);
+          for (int i=0; i<8; i++) {
+            float a = float(i)*2.399963;
+            vec2 axis = vec2(cos(a), sin(a));
+            float u = (float(i)+.5)/8.;
+            vec2 closeUV = uvScreen + axis*pixel*(.6+1.35*u);
+            float closeZ = eyeDepth(closeUV);
+            float weight = exp(-1.6*u) * exp(-abs(closeZ-centerZ)/softness) * .43;
+            color += texture2D(colorMap, closeUV).rgb * weight;
+            coverage += weight;
+
+            float dz = centerZ - eyeDepth(uvScreen + axis*pixel*radius*(.55+.8*u));
+            occlusion += smoothstep(.016,.15,dz) * (1.-smoothstep(.16,.65,dz));
+          }
+          color /= coverage;
+          color *= 1.-occlusion*.060;
+          gl_FragColor = vec4(color,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+    );
+    const triangle = new THREE.Mesh(geometry, this.material);
+    triangle.frustumCulled = false;
+    this.screen.add(triangle);
+  }
+
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    this.renderer.getDrawingBufferSize(this.size);
+    this.target.setSize(this.size.x, this.size.y);
+    this.material.uniforms.clipRange.value.set(camera.near, camera.far);
+    this.renderer.setRenderTarget(this.target);
+    this.renderer.render(scene, camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.screen, this.camera);
+  }
+}

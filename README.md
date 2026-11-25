@@ -1,0 +1,36 @@
+# Ashen Vigil
+
+A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman fights horned beasts among the ruins of an abbey under an eclipse.
+
+[Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
+
+The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
+
+## Play locally
+
+Use Node.js 22.12 or later and pnpm 10.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the network URL and turn the phone to landscape. WebGL 2 is required. To type-check and bundle the game, run `pnpm build`. Use `pnpm preview` to serve the bundle.
+
+## Controls
+
+| Action | Touch | Keyboard and mouse |
+| --- | --- | --- |
+| Move | Left stick | WASD |
+| Aim and swing | Push the right stick toward the target | Arrow keys |
+| Repeat swings | Hold the right stick | Hold a directional arrow, or hold Space to cleave toward a nearby enemy |
+| Turn the camera | Drag across the battlefield | Drag across the battlefield |
+| Pause or resume | Top-right button | Escape |
+
+Enemies telegraph their attacks. Step out of reach during the windup, then close the distance as the blade swings. Clearing a wave restores 12 health. Later waves bring larger packs, quicker pursuit, and tougher beasts.
+
+## World and rendering
+
+The abbey is the starting landmark. Walk in any direction to explore the seeded landscape. Nearby terrain streams as you travel, and returning to a location reproduces its scenery. Set the terrain seed with a URL such as `/?seed=848`.
+
+Characters, architecture, vegetation and blood are built from procedural anisotropic Gaussian primitives. A custom shader projects each ellipsoid into screen space, evaluates the Gaussian footprint and shades it under the eclipse. The sky and ground use procedural shaders. Deaths transfer the animated skeleton to a constrained particle ragdoll with a severed limb. The swordsman's joints and armor are fitted to a 1.90 m adult MakeHuman body. Exposed arm surfaces come from the same body mesh, and the face uses a compact adaptation of a credited head scan. The game makes no external asset requests at runtime. The [visual references](references/README.md) include two publisher samples of Berserk's interior artwork and five covers.

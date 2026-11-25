@@ -1,0 +1,633 @@
+import * as T from "three";
+import "./style.css";
+import { FigureShadows } from "./shadows";
+import { Navigation } from "./navigation";
+import { SplatResolve } from "./resolve";
+import { Controls } from "./input";
+import { Figure, DeathFX } from "./figures";
+import { createWorld } from "./world";
+
+const el = (id: string) => document.getElementById(id)!;
+const action = el("action") as HTMLButtonElement;
+const pause = el("pause") as HTMLButtonElement;
+const canvas = el("field") as HTMLCanvasElement;
+let renderer: T.WebGLRenderer;
+try {
+  renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: false,
+    powerPreference: "high-performance",
+  });
+} catch (error) {
+  el("subtitle").textContent = "WebGL 2 is required to enter the abbey";
+  action.hidden = true;
+  throw error;
+}
+
+const resolve = new SplatResolve(renderer);
+const scene = new T.Scene();
+scene.fog = new T.FogExp2(0x57484a, 0.017);
+const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
+const cameraHeight = 12.5,
+  cameraBack = 8.4,
+  lookAhead = 1.1;
+const querySeed = new URLSearchParams(location.search).get("seed");
+const seed = () =>
+  querySeed === null
+    ? crypto.getRandomValues(new Uint32Array(1))[0]
+    : Number(querySeed) >>> 0;
+let world = createWorld(scene, seed());
+let navigation = new Navigation(world.clear);
+const hero = new Figure(false, 0);
+scene.add(hero.root);
+type Mode = "ready" | "playing" | "paused" | "dead";
+type Enemy = {
+  fig: Figure;
+  hp: number;
+  damage: number;
+  phase: number;
+  timer: number;
+  cycle: number;
+  hit: boolean;
+  stun: number;
+  pace: number;
+};
+let mode: Mode = "ready",
+  health = 100,
+  kills = 0,
+  wave = 0,
+  phase = 0,
+  clock = 0,
+  swing = -1,
+  side = 1;
+let recovery = 0,
+  flash = 0,
+  shake = 0,
+  freeze = 0,
+  intermission = 0,
+  queued = 0,
+  spawnDelay = 0,
+  noticeTime = 0;
+let cameraYaw = 0;
+let aimAngle = 0,
+  hurt = 0,
+  stride = 0;
+const enemies: Enemy[] = [],
+  deaths: DeathFX[] = [];
+const struck = new Set<Enemy>();
+const motion = new T.Vector2(),
+  velocity = new T.Vector2(),
+  cameraTarget = new T.Vector3();
+const player = hero.root.position;
+const shadows = new FigureShadows(scene);
+const romans = (n: number) => {
+  let s = "";
+  for (const [v, c] of [
+    [10, "X"],
+    [9, "IX"],
+    [5, "V"],
+    [4, "IV"],
+    [1, "I"],
+  ] as const) {
+    while (n >= v) {
+      s += c;
+      n -= v;
+    }
+  }
+  return s;
+};
+const angle = (x: number, z: number) => Math.atan2(-x, -z);
+const delta = (a: number, b: number) =>
+  Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const face = (figure: Figure, target: number, t: number) => {
+  figure.root.rotation.y +=
+    delta(figure.root.rotation.y, target) * Math.min(t, 1);
+};
+const hint = matchMedia("(pointer:coarse)").matches
+  ? "Left stick to move · Right stick to strike · Drag the field to look"
+  : "WASD to move · Arrow keys to strike · Space to cleave · Drag to look";
+const ui = (state: Mode) => {
+  mode = state;
+  controls.reset();
+  el("overlay").hidden = state === "playing";
+  pause.disabled = state === "ready" || state === "dead";
+  pause.textContent = state === "paused" ? "▷" : "Ⅱ";
+  pause.setAttribute(
+    "aria-label",
+    state === "paused" ? "Resume game" : "Pause game",
+  );
+  if (state === "playing") {
+    action.blur();
+    return;
+  }
+  document.querySelector("h1")!.textContent =
+    state === "dead"
+      ? "You fell"
+      : state === "paused"
+        ? "Vigil paused"
+        : "Ashen Vigil";
+  el("subtitle").textContent =
+    state === "dead"
+      ? "Wave " + romans(wave) + " · " + kills + " slain"
+      : "The ruined abbey";
+  action.textContent =
+    state === "dead"
+      ? "Rise again"
+      : state === "paused"
+        ? "Resume battle"
+        : "Enter battle";
+  el("hint").textContent = hint;
+};
+function hud() {
+  el("health").textContent = health + " / 100";
+  el("fill").style.transform = "scaleX(" + health / 100 + ")";
+  document
+    .querySelector("[role=meter]")!
+    .setAttribute("aria-valuenow", String(health));
+  el("kills").textContent = String(kills).padStart(2, "0");
+  el("wave").textContent = "Wave " + romans(wave);
+}
+function notify(message: string) {
+  el("notice").textContent = message;
+  el("notice").style.opacity = "1";
+  noticeTime = 1.8;
+}
+function move(fig: Figure, x: number, z: number) {
+  const p = fig.root.position;
+  if (world.clear(p.x + x, p.z, 0.42)) p.x += x;
+  if (world.clear(p.x, p.z + z, 0.42)) p.z += z;
+}
+function spawn(staged: boolean) {
+  let x = 0,
+    z = -5,
+    ok = false;
+  for (let i = 0; i < 100; i++) {
+    const a = staged
+      ? (enemies.length - 1) * 0.52
+      : Math.random() * Math.PI * 2;
+    const d = staged ? 6 + enemies.length * 0.6 : 7 + Math.random() * 5;
+    x = player.x + Math.sin(a) * d;
+    z = player.z - Math.cos(a) * d;
+    if (
+      world.clear(x, z, 0.55) &&
+      !enemies.some(
+        (e) =>
+          Math.hypot(e.fig.root.position.x - x, e.fig.root.position.z - z) < 1,
+      )
+    ) {
+      ok = true;
+      break;
+    }
+    staged = false;
+  }
+  if (!ok) return false;
+  const variant = Math.floor(Math.random() * 1000);
+  const fig = new Figure(true, variant);
+  fig.root.position.set(x, 0, z);
+  fig.root.rotation.y = angle(player.x - x, player.z - z);
+  scene.add(fig.root);
+  enemies.push({
+    fig,
+    hp:
+      wave < 3
+        ? 1
+        : Math.min(
+            5,
+            1 + Math.floor((wave - 1) / 3) + (variant % 4 === 0 ? 1 : 0),
+          ),
+    damage: Math.min(32, 9 + wave * 2),
+    phase: variant * 0.7,
+    timer: 0.65 + Math.random(),
+    cycle: -1,
+    hit: false,
+    stun: 0,
+    pace: Math.min(3.5, 1.35 + wave * 0.12 + Math.random() * 0.25),
+  });
+  return true;
+}
+function nextWave(staged = false) {
+  wave++;
+  queued = 3 + 2 * (wave - 1);
+  spawnDelay = 0.4;
+  intermission = 0;
+  for (let i = 0, n = Math.min(queued, 3); i < n; i++)
+    if (spawn(staged)) queued--;
+  if (!staged) {
+    health = Math.min(100, health + 12);
+    notify("Wave " + romans(wave));
+  }
+  hud();
+}
+function strike(x: number, z: number) {
+  if (mode !== "playing" || swing >= 0 || recovery > 0) return;
+  const directional = Math.hypot(x, z) >= 0.2;
+  if (!directional) {
+    let best = 3.6;
+    for (const e of enemies) {
+      const p = e.fig.root.position,
+        d = p.distanceTo(player);
+      if (d < best) {
+        best = d;
+        x = p.x - player.x;
+        z = p.z - player.z;
+      }
+    }
+  }
+  aimAngle =
+    Math.hypot(x, z) > 0.1
+      ? angle(x, z) + (directional ? cameraYaw : 0)
+      : hero.root.rotation.y;
+  side *= -1;
+  swing = 0;
+  struck.clear();
+  ribbonCount = 0;
+}
+function launch() {
+  if (mode === "dead") {
+    for (const e of enemies) {
+      scene.remove(e.fig.root);
+      e.fig.dispose();
+    }
+    enemies.length = 0;
+    for (const d of deaths) d.dispose();
+    deaths.length = 0;
+    world.dispose();
+    world = createWorld(scene, seed());
+    navigation = new Navigation(world.clear);
+    reset();
+  }
+  if (mode === "ready" || mode === "dead" || mode === "paused") ui("playing");
+}
+function toggle() {
+  if (mode === "playing") ui("paused");
+  else if (mode === "paused") launch();
+}
+const controls = new Controls(() => mode === "playing", toggle, launch, strike);
+action.onclick = launch;
+pause.onclick = toggle;
+let lookPointer = -1,
+  lookX = 0;
+canvas.onpointerdown = (e) => {
+  if (mode === "playing" && lookPointer === -1) {
+    lookPointer = e.pointerId;
+    lookX = e.clientX;
+    canvas.setPointerCapture(e.pointerId);
+  }
+};
+canvas.onpointermove = (e) => {
+  if (mode === "playing" && e.pointerId === lookPointer) {
+    cameraYaw -= (e.clientX - lookX) * 0.008;
+    lookX = e.clientX;
+  }
+};
+canvas.onlostpointercapture = () => {
+  lookPointer = -1;
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && mode === "playing") ui("paused");
+});
+window.addEventListener("blur", () => {
+  if (mode === "playing") ui("paused");
+});
+
+const ribbonGeo = new T.BufferGeometry();
+const ribbonBuffer = new Float32Array(14 * 6 * 3);
+ribbonGeo.setAttribute(
+  "position",
+  new T.BufferAttribute(ribbonBuffer, 3).setUsage(T.DynamicDrawUsage),
+);
+const ribbon = new T.Mesh(
+  ribbonGeo,
+  new T.MeshBasicMaterial({
+    color: 0xffd2a3,
+    transparent: true,
+    opacity: 0.21,
+    side: T.DoubleSide,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  }),
+);
+ribbon.frustumCulled = false;
+scene.add(ribbon);
+let ribbonCount = 0;
+const tip = new T.Vector3(),
+  heel = new T.Vector3(),
+  oldTip = new T.Vector3(),
+  oldHeel = new T.Vector3();
+function trail() {
+  if (swing < 0.17 || swing > 0.84) {
+    ribbon.visible = false;
+    ribbonCount = 0;
+    return;
+  }
+  if (ribbonCount === 0) ribbon.position.copy(player);
+  hero.bladeTip.getWorldPosition(tip).sub(ribbon.position);
+  hero.bladeHeel.getWorldPosition(heel).sub(ribbon.position);
+  if (ribbonCount > 0) {
+    if (ribbonCount > 14) ribbonBuffer.copyWithin(0, 18);
+    let offset = Math.min(ribbonCount - 1, 13) * 18;
+    for (const p of [oldHeel, oldTip, tip, oldHeel, tip, heel]) {
+      p.toArray(ribbonBuffer, offset);
+      offset += 3;
+    }
+    ribbonGeo.attributes.position.needsUpdate = true;
+    ribbonGeo.setDrawRange(0, Math.min(ribbonCount, 14) * 6);
+    ribbon.visible = true;
+  }
+  oldTip.copy(tip);
+  oldHeel.copy(heel);
+  ribbonCount++;
+}
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
+  e.hp--;
+  e.stun = 0.4;
+  e.cycle = -1;
+  e.timer = 0.65;
+  freeze = 0.045;
+  shake = 0.095;
+  const dir = new T.Vector3(dx / Math.max(0.01, d), 0, dz / Math.max(0.01, d));
+  if (e.hp <= 0) {
+    deaths.push(new DeathFX(e.fig, scene, dir));
+    enemies.splice(enemies.indexOf(e), 1);
+    kills++;
+    hud();
+    if (deaths.length > 14) deaths.shift()!.dispose();
+  } else move(e.fig, dir.x * 0.48, dir.z * 0.48);
+}
+function updateHero(dt: number) {
+  recovery = Math.max(0, recovery - dt);
+  const keys = controls.keys;
+  motion.copy(controls.move);
+  motion.x += Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
+  motion.y += Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
+  motion.clampLength(0, 1);
+  const mx = motion.x,
+    mz = motion.y;
+  motion.set(
+    mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
+    -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
+  );
+  if (swing < 0) {
+    if (controls.blade.length() > 0.38)
+      strike(controls.blade.x, controls.blade.y);
+    else if (keys.has("Space")) strike(0, 0);
+    else {
+      const x = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft")),
+        z = Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp"));
+      if (x || z) strike(x, z);
+    }
+  }
+  velocity.lerp(
+    motion.multiplyScalar(swing >= 0 ? 2.25 : 4.9),
+    1 - Math.exp(-dt * 13),
+  );
+  move(hero, velocity.x * dt, velocity.y * dt);
+  stride = velocity.length() / 4.9;
+  if (swing >= 0) {
+    swing += dt / 0.56;
+    face(hero, aimAngle, dt * 23);
+    if (swing > 0.2 && swing < 0.55)
+      move(
+        hero,
+        -Math.sin(aimAngle) * dt * 3.5,
+        -Math.cos(aimAngle) * dt * 3.5,
+      );
+    if (swing >= 0.28 && swing <= 0.79) {
+      for (const e of [...enemies]) {
+        const dx = e.fig.root.position.x - player.x,
+          dz = e.fig.root.position.z - player.z,
+          d = Math.hypot(dx, dz);
+        if (
+          !struck.has(e) &&
+          d < 3.05 &&
+          Math.abs(delta(aimAngle, angle(dx, dz))) < 1.31
+        ) {
+          struck.add(e);
+          damageEnemy(e, dx, dz, d);
+        }
+      }
+    }
+    if (swing >= 1) {
+      swing = -1;
+      recovery = 0.12;
+    }
+  } else if (stride > 0.04) face(hero, angle(velocity.x, velocity.y), dt * 14);
+  hurt = Math.max(0, hurt - dt * 3);
+  hero.animate(clock, stride, swing, side, hurt);
+  trail();
+}
+function updateEnemies(dt: number) {
+  for (const e of [...enemies]) {
+    const p = e.fig.root.position,
+      dx = player.x - p.x,
+      dz = player.z - p.z,
+      d = Math.max(0.01, Math.hypot(dx, dz));
+    if (d > 35) {
+      e.fig.dispose();
+      enemies.splice(enemies.indexOf(e), 1);
+      queued++;
+      continue;
+    }
+    let speed = 0;
+    e.stun = Math.max(0, e.stun - dt);
+    e.timer -= dt;
+    if (e.stun <= 0) {
+      if (e.cycle < 0) {
+        face(e.fig, angle(dx, dz), dt * 4);
+        if (d < 1.7 && e.timer <= 0) {
+          e.cycle = 0;
+          e.hit = false;
+        } else if (d > 1.38) {
+          const route = navigation.direction(p.x, p.z, player.x, player.z);
+          let vx = route.x,
+            vz = route.y;
+          for (const other of enemies) {
+            if (other === e) continue;
+            const q = other.fig.root.position,
+              ax = p.x - q.x,
+              az = p.z - q.z,
+              gap = Math.max(0.025, Math.hypot(ax, az));
+            if (gap < 1.3) {
+              vx += (ax / gap) * (1.3 - gap) * 2;
+              vz += (az / gap) * (1.3 - gap) * 2;
+            }
+          }
+          const step = e.pace * dt,
+            bx = p.x,
+            bz = p.z;
+          move(e.fig, vx * step, vz * step);
+          if (Math.hypot(bx - p.x, bz - p.z) < step * 0.2)
+            move(e.fig, -vz * step, vx * step);
+          speed = 0.64;
+        }
+      } else {
+        e.cycle += dt / 1.02;
+        if (e.cycle > 0.55 && !e.hit) {
+          e.hit = true;
+          if (
+            d < 2.15 &&
+            Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 1.05
+          ) {
+            health = Math.max(0, health - e.damage);
+            flash = 0.8;
+            shake = 0.12;
+            hurt = 1;
+            hud();
+            if (health === 0) {
+              ui("dead");
+              return;
+            }
+          }
+        }
+        if (e.cycle >= 1) {
+          e.cycle = -1;
+          e.timer = 0.55 + Math.random() * 0.6;
+        }
+      }
+    }
+    e.fig.animate(
+      clock + e.phase,
+      speed,
+      e.cycle,
+      Math.sin(e.phase) > 0 ? 1 : -1,
+      e.stun * 2,
+    );
+  }
+}
+function advanceWave(dt: number) {
+  if (queued > 0) {
+    spawnDelay -= dt;
+    if (spawnDelay <= 0 && enemies.length < Math.min(9, wave + 3)) {
+      if (spawn(false)) queued--;
+      spawnDelay = 0.8;
+    }
+    return;
+  }
+  if (enemies.length) return;
+  if (intermission === 0) notify("Wave cleared");
+  intermission += dt;
+  if (intermission > 2.8) nextWave();
+}
+function reset() {
+  health = 100;
+  kills = 0;
+  wave = 0;
+  swing = -1;
+  recovery = 0;
+  flash = 0;
+  shake = 0;
+  freeze = 0;
+  hurt = 0;
+  stride = 0;
+  noticeTime = 0;
+  cameraYaw = 0;
+  velocity.set(0, 0);
+  player.set(0, 0, 3);
+  hero.root.rotation.y = 0;
+  hero.animate(0, 0, -1, 1, 0);
+  ribbon.visible = false;
+  el("notice").style.opacity = "0";
+  el("impact").style.opacity = "0";
+  nextWave(true);
+  camera.position.set(player.x, cameraHeight, player.z + cameraBack);
+  cameraTarget.set(player.x, 0.5, player.z - lookAhead);
+  camera.lookAt(cameraTarget);
+}
+let renderScale = 1;
+let redraw = true;
+function resize() {
+  redraw = true;
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight;
+  renderer.setPixelRatio(
+    renderScale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))),
+  );
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+reset();
+ui("ready");
+const desired = new T.Vector3();
+let last = performance.now();
+let sampleSeconds = 0,
+  sampleFrames = 0;
+renderer.setAnimationLoop((now: number) => {
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.2, elapsed);
+  last = now;
+  if (mode === "paused" || mode === "dead") {
+    if (!redraw) return;
+  } else if (elapsed < 2) {
+    sampleSeconds += elapsed;
+    sampleFrames++;
+    if (sampleSeconds >= 2) {
+      const average = sampleSeconds / sampleFrames;
+      const next =
+        average > 0.032
+          ? Math.max(0.58, renderScale - 0.1)
+          : average < 0.019
+            ? Math.min(1, renderScale + 0.05)
+            : renderScale;
+      if (next !== renderScale) {
+        renderScale = next;
+        resize();
+      }
+      sampleSeconds = 0;
+      sampleFrames = 0;
+    }
+  }
+  redraw = false;
+  if (mode === "playing" || mode === "ready") {
+    phase += dt;
+    world.update(dt, player.x, player.z);
+    if (mode === "playing") {
+      // Substep long frames so a phone under load still processes the sword's
+      // hit window, enemy windups and collision checks at their intended pace.
+      const ticks = Math.max(1, Math.ceil(dt * 45));
+      const realStep = dt / ticks;
+      for (let tick = 0; tick < ticks && mode === "playing"; tick++) {
+        const step = freeze > 0 ? realStep * 0.12 : realStep;
+        freeze = Math.max(0, freeze - realStep);
+        clock += step;
+        updateHero(step);
+        updateEnemies(step);
+        if (mode === "playing") advanceWave(step);
+        for (let i = deaths.length - 1; i >= 0; i--) {
+          if (!deaths[i].update(step)) {
+            deaths[i].dispose();
+            deaths.splice(i, 1);
+          }
+        }
+      }
+      flash = Math.max(0, flash - dt * 1.8);
+      shake = Math.max(0, shake - dt * 0.55);
+      el("impact").style.opacity = String(flash);
+      if (noticeTime > 0 && (noticeTime -= dt) <= 0)
+        el("notice").style.opacity = "0";
+    } else {
+      clock += dt;
+      hero.animate(clock, 0, -1, 1, 0);
+      for (const e of enemies) e.fig.animate(clock + e.phase, 0, -1, 1, 0);
+    }
+    const cos = Math.cos(cameraYaw),
+      sin = Math.sin(cameraYaw);
+    desired.set(
+      player.x + cameraBack * sin,
+      cameraHeight,
+      player.z + cameraBack * cos,
+    );
+    camera.position.lerp(desired, 1 - Math.exp(-dt * 7));
+    desired.set(
+      player.x - lookAhead * sin + Math.sin(phase * 43) * shake,
+      0.5 + Math.cos(phase * 56) * shake,
+      player.z - lookAhead * cos,
+    );
+    cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
+    camera.lookAt(cameraTarget);
+  }
+  shadows.update(hero, enemies);
+  resolve.render(scene, camera);
+});
