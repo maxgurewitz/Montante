@@ -1,7 +1,6 @@
 import * as T from "three";
 import "./style.css";
 import {
-  riposteTravel,
   armArc,
   steer,
   stepFrequency,
@@ -302,7 +301,7 @@ let flight:
       vz: number;
     }
   | undefined;
-let landing: { kind: LeapKind; until: number } | undefined;
+let slamUntil = -Infinity;
 let forwardLanding = -Infinity,
   backLanding = -Infinity,
   backLead = 0;
@@ -361,7 +360,7 @@ function leap() {
     vx: dir.x * airSpeed,
     vz: dir.y * airSpeed,
   };
-  landing = undefined;
+  slamUntil = -Infinity;
   forwardLanding = -Infinity;
   backLanding = -Infinity;
   gait.evadePose = undefined;
@@ -375,8 +374,7 @@ function leap() {
 }
 function leapStrike(): RunPose["special"] {
   if (flight) return flight.kind === "back" ? "airSweep" : "slam";
-  if (landing && clock <= landing.until)
-    return landing.kind === "back" ? "riposte" : "slam";
+  if (clock <= slamUntil) return "slam";
 }
 function setStrikeHeading(heading: number) {
   const arc = armArc(gait.special);
@@ -398,7 +396,7 @@ function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0) return false;
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
-  landing = undefined;
+  slamUntil = -Infinity;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
   if (directional) {
@@ -423,22 +421,21 @@ function strike(x: number, z: number) {
   slamImpact = false;
   if (gait.special) {
     const slam = gait.special === "slam";
-    const sweep = gait.special === "airSweep";
     attack = {
       carry: slam ? 1 : 0.65,
       brace: 0,
-      damage: slam ? 5 : sweep ? 1.75 : 2.5,
+      damage: slam ? 5 : 1.75,
       windup: slam
         ? Math.max(
             0.22,
             (flight ? flight.plantTime + flight.duration - flight.elapsed : 0) -
               0.15,
           )
-        : sweep && flight
+        : flight
           ? Math.min(0.09, (flight.duration - flight.elapsed) * 0.25)
-          : 0.105,
-      cut: slam ? 0.22 : sweep ? 0.2 : 0.18,
-      follow: slam ? 0.3 : sweep ? 0.18 : 0.19,
+          : 0.09,
+      cut: slam ? 0.22 : 0.2,
+      follow: slam ? 0.3 : 0.18,
     };
     gait.carry = attack.carry;
     gait.brace = 0;
@@ -731,12 +728,8 @@ function updateHero(dt: number) {
   // thumb lifts. Active countersteering can still brake the approach.
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
-  const riposteTime = attackTime - attack.windup;
-  const drivingRiposte =
-    gait.special === "riposte" && !unwinding && riposteTime + dt > 0;
   const airborne = flight;
-  const cap =
-    flight || drivingRiposte ? limit : turnLimit(dt, speedBefore, limit);
+  const cap = flight ? limit : turnLimit(dt, speedBefore, limit);
   const sliding =
     turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
@@ -828,18 +821,9 @@ function updateHero(dt: number) {
     if (flight.elapsed >= flight.plantTime + flight.duration) {
       if (flight.kind === "back") backLanding = clock;
       if (flight.kind === "forward") forwardLanding = clock;
-      if (!gait.special || gait.special === "airSweep")
-        landing = {
-          kind: flight.kind,
-          until: clock + (flight.kind === "back" ? 1.1 : 0.38),
-        };
+      if (flight.kind === "forward" && !gait.special) slamUntil = clock + 0.38;
       flight = undefined;
     }
-  } else if (drivingRiposte) {
-    const travel = riposteTravel(riposteTime + dt) - riposteTravel(riposteTime);
-    velocity
-      .set(-Math.sin(spinStart), -Math.cos(spinStart))
-      .multiplyScalar(dt > 0 ? travel / dt : 0);
   } else if (sliding) {
     // Boots skid under the runner before they regain lateral grip. Retain
     // the incoming velocity, spending it on friction even on a reversal.
@@ -861,15 +845,6 @@ function updateHero(dt: number) {
   const acceleration =
     dt > 0 ? T.MathUtils.clamp((speed - speedBefore) / (dt * 7), -1, 1) : 0;
   gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
-  gait.riposteSlide =
-    drivingRiposte && speed > 0.05
-      ? {
-          foot: backLead,
-          weight:
-            T.MathUtils.smoothstep(riposteTime + dt, 0, 0.08) *
-            (1 - T.MathUtils.smoothstep(riposteTime + dt, 0.19, 0.34)),
-        }
-      : undefined;
   gait.plant = undefined;
   gait.skid = 0;
   let bankTarget = turn * 0.53;
@@ -894,17 +869,7 @@ function updateHero(dt: number) {
         ? dt * stepFrequency(stride) * (1 - 0.88 * (gait.skid ?? 0))
         : 0)) %
     (Math.PI * 2);
-  if (
-    freeToMove &&
-    !armArc(gait.special) &&
-    stride > 0.04 &&
-    !flight &&
-    !(
-      landing?.kind === "back" &&
-      clock < landing.until &&
-      motion.lengthSq() < 0.01
-    )
-  ) {
+  if (freeToMove && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -1182,10 +1147,9 @@ function reset() {
   groundDirt.reset();
   wounds.clear();
   flight = undefined;
-  landing = undefined;
+  slamUntil = -Infinity;
   gait.special = undefined;
   gait.air = 0;
-  gait.riposteSlide = undefined;
   gait.launchPose = undefined;
   forwardLanding = -Infinity;
   backLanding = -Infinity;
@@ -1337,7 +1301,6 @@ renderer.setAnimationLoop((now: number) => {
   }
   const moveLabels = {
     slam: "Slam",
-    riposte: "Riposte",
     airSweep: "Sweep",
   } as const;
   const special = swing < 0 ? leapStrike() : gait.special;

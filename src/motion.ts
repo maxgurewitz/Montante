@@ -56,30 +56,15 @@ export function steer(
   return dt > 0 ? MathUtils.clamp(turn / dt / 3, -1, 1) * effort : 0;
 }
 
-// Radians from the facing direction. The sweep spends part of its arc
-// traveling across the body; the thrust can aim throughout its narrow cone.
+// Horizontal limits relative to the fighter's facing during a backstep sweep.
 export const backstepArc = {
   airSweep: { aim: Math.PI / 10, reach: Math.PI / 3 },
-  riposte: { aim: Math.PI / 7.2, reach: Math.PI / 7.2 },
 };
 export function armArc(move: RunPose["special"]) {
-  return move === "airSweep" || move === "riposte"
-    ? backstepArc[move]
-    : undefined;
-}
-// Integrated forward speed: push off over 85 ms, then coast against boot friction.
-export function riposteTravel(time: number) {
-  const push = 0.085,
-    brake = 0.255,
-    peak = 5.8;
-  const t = MathUtils.clamp(time, 0, push + brake);
-  if (t <= push) return (0.5 * peak * t * t) / push;
-  const coast = t - push;
-  return 0.5 * peak * push + peak * coast * (1 - (0.5 * coast) / brake);
+  return move === "airSweep" ? backstepArc.airSweep : undefined;
 }
 export interface RunPose {
   armAim?: number;
-  riposteSlide?: { foot: number; weight: number };
   phase: number;
   lean: number;
   bank: number;
@@ -98,7 +83,7 @@ export interface RunPose {
   };
   evadePose?: { phase: number; weight: number; settle: number; lead: number };
   air?: number; // Signed tuck amount: negative when evading backwards.
-  special?: "riposte" | "slam" | "airSweep";
+  special?: "slam" | "airSweep";
   spin?: number;
   carry: number;
   brace: number;
