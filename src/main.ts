@@ -1165,7 +1165,8 @@ function updateEnemies(dt: number) {
         const beat = strikeBeat(e.fig.form, e.cycle),
           previous = strikeBeat(e.fig.form, last);
         if (beat.beat !== previous.beat) e.hit = false;
-        if (beat.phase < species.releaseAt)
+        // Commit the heading before launch so the last part of the tell is dodgeable.
+        if (beat.phase < species.releaseAt * 0.7)
           face(e.fig, angle(dx, dz), dt * (beat.beat ? 4 : 7));
         const surge =
           e.attackDistance *
