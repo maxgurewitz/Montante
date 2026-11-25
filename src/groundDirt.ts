@@ -128,8 +128,42 @@ export class GroundDirt {
     }
   }
   pushOff(foot: number, vx: number, vz: number) {
-    this.direction.set(-vx, -vz).normalize();
-    this.burst(foot, this.direction, 1.22, false);
+    this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
+    this.leapDust(vx, vz, false);
+  }
+  land(vx: number, vz: number) {
+    // The backstep catches on its rear boot; a running leap can land on either.
+    this.boots[0].localToWorld(this.toe.set(0, -0.045, -0.11));
+    this.boots[1].localToWorld(this.to.set(0, -0.045, -0.11));
+    if (this.to.y < this.toe.y) this.toe.copy(this.to);
+    this.leapDust(vx, vz, true);
+  }
+  private leapDust(vx: number, vz: number, landing: boolean) {
+    const strength =
+      0.75 + 0.35 * Math.min(1, Math.hypot(vx, vz) / sprintSpeed);
+    this.direction.set(vx, vz).normalize();
+    const count = landing ? 42 : 28;
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * tau,
+        x = Math.cos(angle),
+        z = Math.sin(angle);
+      const seed = Math.random(),
+        dust = i % 4 !== 0,
+        radius = 0.05 + seed * (landing ? 0.29 : 0.14);
+      const spread =
+        (landing ? 3.8 : 1.65) * (0.35 + Math.random() * 0.8) * strength;
+      const drift = (landing ? 0.8 : -3.0) * strength;
+      this.scatter(
+        this.toe.x + x * radius,
+        this.toe.z + z * radius,
+        x * spread + this.direction.x * drift,
+        (dust ? 0.85 : 1.6) + Math.random() * (landing ? 2.0 : 1.55),
+        z * spread + this.direction.y * drift,
+        (dust ? 0.085 : 0.022) * (0.8 + seed * 0.7) * strength,
+        seed,
+        dust ? 2 : 0,
+      );
+    }
   }
   slam(point: T.Vector3) {
     for (let i = 0; i < 80; i++) {

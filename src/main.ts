@@ -780,6 +780,16 @@ function updateHero(dt: number) {
               dt
           : 0,
       );
+    if (
+      flight.kind === "back"
+        ? previous === 0
+        : previous < flight.plantTime && flight.elapsed >= flight.plantTime
+    )
+      groundDirt.pushOff(
+        flight.kind === "back" ? backLead : flight.foot,
+        flight.vx,
+        flight.vz,
+      );
     player.y = flight.height * arc;
     gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
     if (flight.kind === "forward") {
@@ -801,8 +811,6 @@ function updateHero(dt: number) {
           (1 - T.MathUtils.smootherstep(plant, 0.66, 1)),
         overhead: T.MathUtils.smootherstep(t, 0, 0.28),
       };
-      if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
-        groundDirt.pushOff(flight.foot, flight.vx, flight.vz);
     }
     if (flight.kind === "back") {
       gait.evadePose = {
@@ -811,7 +819,6 @@ function updateHero(dt: number) {
         settle: 0,
         lead: backLead,
       };
-      if (previous === 0) groundDirt.pushOff(backLead, flight.vx, flight.vz);
     }
     if (flight.elapsed >= flight.plantTime + flight.duration) {
       if (flight.kind === "back") backLanding = clock;
@@ -1004,6 +1011,7 @@ function updateHero(dt: number) {
   }
   hero.animate(clock, stride, swing, side, hurt, gait);
   groundDirt.update(dt, velocity, motion, gait);
+  if (airborne && !flight) groundDirt.land(airborne.vx, airborne.vz);
   if (cutting) {
     hero.bladeTip.getWorldPosition(bladeStart.c);
     bladeFinish.a.copy(bladeStart.a);
