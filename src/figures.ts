@@ -101,6 +101,9 @@ export class Figure {
   readonly bladeHeel = new THREE.Object3D();
   readonly beast: boolean;
   private readonly phase: number;
+  readonly form: number;
+  private beastStep = 0;
+  private gaitWeight = 0;
   private readonly reptile: boolean;
   private readonly spine: Bone;
   private readonly head: Bone;
@@ -117,6 +120,7 @@ export class Figure {
   constructor(beast: boolean, variant: number) {
     this.beast = beast;
     const form = Math.abs(Math.floor(variant)) % 3;
+    this.form = form;
     this.reptile = beast && form === 1;
     this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
     const add = (
@@ -213,7 +217,7 @@ export class Figure {
       this.thighs.push(thigh);
       const shin = add("shin", side, thigh, knee, ankle);
       this.shins.push(shin);
-      if (!beast) this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
+      this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
     }
     if (!beast) {
       const cape = add(
@@ -261,7 +265,7 @@ export class Figure {
       stride = Math.sin(phase) * speed;
     const a = clamp(swing, 0, 1),
       d = side < 0 ? -1 : 1;
-    const cut = THREE.MathUtils.smootherstep(a, 0.17, 0.72);
+
     const load = swing < 0 ? 0 : Math.sin(Math.PI * a);
     if (!this.beast) {
       this.swordsmanPose(
@@ -279,55 +283,136 @@ export class Figure {
       this.cloth!.update(time);
       return;
     }
+    this.monsterPose(time, a, d, hurt);
+  }
+
+  advanceBeastFeet(distance: number, dt: number) {
+    const velocity = distance / Math.max(0.001, dt);
+    this.gaitWeight = THREE.MathUtils.damp(
+      this.gaitWeight,
+      clamp(velocity / 2.8, 0, 1),
+      14,
+      dt,
+    );
+    this.beastStep += distance / (this.stepLength() * 2);
+  }
+  private stepLength() {
+    return (
+      (0.29 + 0.38 * this.gaitWeight) *
+      (this.reptile ? 1.13 : this.form === 2 ? 0.92 : 1)
+    );
+  }
+  private monsterPose(time: number, a: number, side: number, hurt: number) {
+    const reptile = this.reptile,
+      stalker = this.form === 2;
+    const gait = this.gaitWeight,
+      phase = this.beastStep + this.phase / (2 * Math.PI);
+    const sway = Math.sin(2 * Math.PI * phase) * gait;
+    const smooth = THREE.MathUtils.smootherstep;
+    const wind = smooth(a, 0, 0.38) * (1 - smooth(a, 0.38, 0.55));
+    const release = smooth(a, 0.38, 0.56) * (1 - smooth(a, 0.64, 1));
+    const brace = Math.max(wind, release);
     const hip = this.bones[0].node;
-    hip.position.y =
-      (this.reptile ? 1.02 : 1.13) +
-      Math.abs(stride) * 0.055 +
-      Math.sin(time * 2 + this.phase) * 0.012;
-    hip.rotation.z = 0.04 * stride;
+    const breath = Math.sin(time * 2.6 + this.phase);
+    hip.position.set(
+      0.035 * sway,
+      (reptile ? 0.89 : stalker ? 0.985 : 0.95) -
+        0.065 * gait +
+        0.036 * gait * Math.cos(4 * Math.PI * phase) -
+        0.09 * wind -
+        0.046 * release +
+        0.008 * breath,
+      0,
+    );
     this.spine.node.rotation.set(
-      (this.reptile ? -0.58 : -0.28) - speed * 0.13 + 0.2 * hurt,
-      d * load * (0.8 - 1.75 * cut) + stride * 0.08,
-      -d * load * 0.1,
+      (reptile ? -0.68 : stalker ? -0.33 : -0.24) -
+        0.23 * gait +
+        (reptile ? -0.12 : 0.24) * wind -
+        (reptile ? 0.45 : 0.31) * release +
+        0.2 * hurt,
+      sway * 0.19 +
+        side *
+          ((stalker ? 1.22 : 0.73) * wind - (stalker ? 1.04 : 0.57) * release),
+      -0.07 * sway + side * (0.12 * wind - 0.16 * release),
     );
     this.head.node.rotation.set(
-      this.reptile ? 0.48 : 0.13,
-      0.09 * Math.sin(time * 0.83 + this.phase) -
-        this.spine.node.rotation.y * 0.26,
-      0,
+      (reptile ? 0.5 : 0.19) + 0.11 * gait - 0.14 * wind + 0.12 * release,
+      -0.49 * this.spine.node.rotation.y + 0.055 * breath,
+      0.04 * sway,
     );
     for (let i = 0; i < this.tail.length; i++)
       this.tail[i].node.rotation.set(
-        -0.035 + i * 0.013,
-        0.16 +
-          0.25 * Math.sin(time * 2.7 + this.phase - i * 0.57) +
-          stride * 0.11,
+        -0.055 + 0.012 * i,
+        0.06 +
+          0.14 * Math.sin(2 * Math.PI * phase - i * 0.56) +
+          0.042 * Math.sin(time * 2 - i * 0.5) -
+          0.15 * side * release,
         0,
       );
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
-        step = stride * sign;
-      this.thighs[i].node.rotation.set(
-        0.105 + step * 0.74 + (this.reptile ? 0.39 : 0),
-        0,
-        sign * 0.074,
+        t = (phase + i * 0.5) % 1,
+        stance = 0.58;
+      const swingT = clamp((t - stance) / (1 - stance), 0, 1);
+      const span = this.stepLength() * stance;
+      const reach =
+        t < stance
+          ? span * (1 - (2 * t) / stance)
+          : span * (2 * smooth(swingT, 0, 1) - 1);
+      const stepBlend = smooth(gait, 0, 0.23) * (1 - brace);
+      const lift =
+        Math.pow(Math.sin(Math.PI * swingT), 1.4) *
+        (0.13 + 0.19 * gait) *
+        stepBlend;
+      const aim = new THREE.Vector3(
+        sign * (0.163 + 0.055 * brace) - hip.position.x,
+        0.085 + lift - hip.position.y,
+        -reach * stepBlend +
+          sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
-      this.shins[i].node.rotation.x = -(
-        0.15 +
-        Math.max(0, step) * 0.95 +
-        (this.reptile ? 0.63 : 0)
+      const ankle = this.feet[i].node.position;
+      solveLimb(
+        this.thighs[i],
+        this.shins[i],
+        ankle,
+        aim,
+        new THREE.Vector3(sign * 0.13, 0, -1),
       );
+      const foot = this.feet[i].node;
+      foot.quaternion
+        .copy(this.thighs[i].node.quaternion)
+        .multiply(this.shins[i].node.quaternion)
+        .invert();
+      foot.rotateX(-0.49 * Math.sin(2 * Math.PI * swingT) * stepBlend);
+      const armDrive = -Math.cos(2 * Math.PI * (phase + i * 0.5 - 0.05)) * gait;
+      const attacking = sign === side;
+      const raise = attacking
+        ? stalker
+          ? 1.35
+          : reptile
+            ? 0.78
+            : 2.65
+        : reptile
+          ? 0.62
+          : 0.53;
       this.arms[i].node.rotation.set(
-        this.reptile
-          ? -0.26 - step * 0.47 + load * 0.92
-          : 0.39 - step * 0.46 + load * 0.65,
-        -sign * 0.06,
-        sign * (0.17 + load * 0.2),
+        0.12 +
+          0.87 * armDrive +
+          raise * wind +
+          (attacking ? 1.62 : reptile ? 1.45 : -0.48) * release,
+        sign * (attacking ? -0.32 * wind + 0.68 * release : 0.13 * release),
+        sign *
+          ((stalker ? 0.34 : 0.22) +
+            (attacking ? 0.79 : 0.16) * wind -
+            (attacking ? 0.44 : 0.08) * release),
       );
       this.forearms[i].node.rotation.set(
-        this.reptile ? 1.15 + step * 0.2 - load * 0.68 : 0.31,
+        (reptile ? 0.94 : stalker ? 0.63 : 0.48) -
+          0.31 * armDrive +
+          0.66 * wind -
+          (attacking ? 0.42 : 0.23) * release,
         0,
-        -sign * 0.09,
+        -sign * 0.12,
       );
     }
   }

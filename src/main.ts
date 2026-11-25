@@ -69,6 +69,8 @@ type Enemy = {
   hit: boolean;
   stun: number;
   pace: number;
+  pursuit: number;
+  attackSide: number;
 };
 let mode: Mode = "ready",
   health = 100,
@@ -256,6 +258,8 @@ function spawn(staged: boolean) {
     cycle: -1,
     hit: false,
     stun: 0,
+    pursuit: 0,
+    attackSide: variant % 2 ? 1 : -1,
     pace: Math.min(3.5, 1.35 + wave * 0.12 + Math.random() * 0.25),
   });
   return true;
@@ -724,14 +728,15 @@ function updateEnemies(dt: number) {
       queued++;
       continue;
     }
-    let speed = 0;
+    let distance = 0;
     e.stun = Math.max(0, e.stun - dt);
     e.timer -= dt;
     if (e.stun <= 0) {
       if (e.cycle < 0) {
-        face(e.fig, angle(dx, dz), dt * 4);
+        if (d < 1.7) face(e.fig, angle(dx, dz), dt * 8);
         if (d < 1.7 && e.timer <= 0) {
           e.cycle = 0;
+          e.attackSide *= -1;
           e.hit = false;
         } else if (d > 1.38) {
           const route = navigation.direction(p.x, p.z, player.x, player.z);
@@ -748,22 +753,35 @@ function updateEnemies(dt: number) {
               vz += (az / gap) * (1.3 - gap) * 2;
             }
           }
-          const step = e.pace * dt,
+          e.pursuit = T.MathUtils.damp(e.pursuit, e.pace, 4, dt);
+          const step = (e.pursuit * dt) / Math.max(1, Math.hypot(vx, vz)),
             bx = p.x,
             bz = p.z;
           move(e.fig, vx * step, vz * step);
           if (Math.hypot(bx - p.x, bz - p.z) < step * 0.2)
             move(e.fig, -vz * step, vx * step);
-          speed = 0.64;
+          distance = Math.hypot(p.x - bx, p.z - bz);
+          if (distance > 0.0001) face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
         }
       } else {
-        e.cycle += dt / 1.02;
-        if (e.cycle > 0.55 && !e.hit) {
-          e.hit = true;
+        const last = e.cycle;
+        e.cycle +=
+          dt / (e.fig.form === 0 ? 1.18 : e.fig.form === 1 ? 0.96 : 1.04);
+        if (e.cycle < 0.38) face(e.fig, angle(dx, dz), dt * 7);
+        const surge = Math.min(
+          Math.max(0, d - 0.72),
+          (e.fig.form === 1 ? 0.86 : 0.57) *
+            (T.MathUtils.smootherstep(e.cycle, 0.38, 0.57) -
+              T.MathUtils.smootherstep(last, 0.38, 0.57)),
+        );
+        const yaw = e.fig.root.rotation.y;
+        move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
+        if (e.cycle >= 0.49 && last <= 0.63 && !e.hit) {
           if (
-            d < 2.15 &&
+            Math.hypot(player.x - p.x, player.z - p.z) < 1.77 &&
             Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 1.05
           ) {
+            e.hit = true;
             health = Math.max(0, health - e.damage);
             flash = 0.8;
             shake = 0.12;
@@ -781,13 +799,9 @@ function updateEnemies(dt: number) {
         }
       }
     }
-    e.fig.animate(
-      clock + e.phase,
-      speed,
-      e.cycle,
-      Math.sin(e.phase) > 0 ? 1 : -1,
-      e.stun * 2,
-    );
+    if (!distance) e.pursuit = T.MathUtils.damp(e.pursuit, 0, 12, dt);
+    e.fig.advanceBeastFeet(distance, dt);
+    e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, e.stun * 2);
   }
 }
 function advanceWave(dt: number) {
