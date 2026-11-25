@@ -567,7 +567,11 @@ export class Figure {
       body.pelvisZ - drive * 0.052 + 0.12 * crouch,
     );
     hip.rotation.set(
-      0.006 - drive * 0.39 + 0.32 * skid - 0.26 * crouch,
+      0.006 -
+        0.17 * (launch?.drive ?? 0) -
+        drive * 0.39 +
+        0.32 * skid -
+        0.26 * crouch,
       -0.052 + d * load * (0.23 - 0.5 * cut),
       -0.014 - d * load * 0.08 + 0.36 * bank + 0.023 * stride,
     );
@@ -612,17 +616,32 @@ export class Figure {
           Math.cos(travel) * reach +
           sign * d * plant,
       );
-      if (planted) {
-        target.lerp(
-          new THREE.Vector3(sign * 0.205, body.ankleY, -0.012 + sign * 0.035),
+      const air = gait?.air ?? 0;
+      if (launch?.pushFoot !== undefined) {
+        const pushing = i === launch.pushFoot;
+        const knee = launch.drive ?? 0;
+        const contact = pushing ? (launch.contactWeight ?? 0) : 0;
+        const bound = new THREE.Vector3(
+          sign * 0.13,
+          body.ankleY + (pushing ? 0.17 : 0.41) * knee,
+          pushing ? 0.34 * knee : -0.4 * knee,
+        );
+        if (contact)
+          bound.lerp(
+            new THREE.Vector3(launch.contactX, body.ankleY, launch.contactZ),
+            contact,
+          );
+        target.lerp(bound, planted);
+        feet[i].pitch = THREE.MathUtils.lerp(
+          feet[i].pitch,
+          pushing ? -0.65 * knee * (1 - contact) : 0.14 * knee,
           planted,
         );
-        feet[i].pitch *= 1 - planted;
+      } else {
+        target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
+        target.z += air * (i === 0 ? -0.26 : 0.28);
+        feet[i].pitch -= Math.abs(air) * 0.46;
       }
-      const air = gait?.air ?? 0;
-      target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
-      target.z += air * (i === 0 ? -0.26 : 0.28);
-      feet[i].pitch -= Math.abs(air) * 0.46;
       const spin = gait?.spin ?? 0;
       if (spin) {
         const crossing = i === (spin > 0 ? 0 : 1);

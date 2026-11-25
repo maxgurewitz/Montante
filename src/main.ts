@@ -292,6 +292,9 @@ let flight:
       elapsed: number;
       duration: number;
       plantTime: number;
+      approachRatio: number;
+      foot: number;
+      contact: T.Vector3;
       height: number;
       vx: number;
       vz: number;
@@ -325,14 +328,33 @@ function leap() {
         Math.sin(hero.root.rotation.y),
         Math.cos(hero.root.rotation.y),
       );
+  // Run through the last contact. Split the existing range between the board
+  // stride and the airborne arc so takeoff speed scales with the approach.
+  const plantTime = forward ? 0.12 : 0;
+  const airSpeed = (distance - speed * plantTime) / duration;
+  const boots = ["foot-left", "foot-right"].map((name) =>
+    hero.root.getObjectByName(name)!.getWorldPosition(new T.Vector3()),
+  );
+  const foot =
+    (boots[1].x - boots[0].x) * dir.x + (boots[1].z - boots[0].z) * dir.y > 0
+      ? 1
+      : 0;
+  const contact = boots[foot];
+  const ahead = (contact.x - player.x) * dir.x + (contact.z - player.z) * dir.y;
+  const placement = speed * plantTime * 0.44 - ahead;
+  contact.x += dir.x * placement;
+  contact.z += dir.y * placement;
   flight = {
     kind: forward ? "forward" : "back",
     elapsed: 0,
-    plantTime: forward ? 0.245 : 0,
+    plantTime,
+    approachRatio: speed / airSpeed,
+    foot,
+    contact,
     duration,
     height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.61,
-    vx: (dir.x * distance) / duration,
-    vz: (dir.y * distance) / duration,
+    vx: dir.x * airSpeed,
+    vz: dir.y * airSpeed,
   };
   landing = undefined;
   forwardLanding = -Infinity;
@@ -689,8 +711,8 @@ function updateHero(dt: number) {
   gait.launchPose =
     sinceLanding < 0.36
       ? {
-          weight: 1 - T.MathUtils.smoothstep(sinceLanding, 0.07, 0.27),
-          crouch: 0.58 * Math.sin(Math.PI * Math.min(sinceLanding / 0.23, 1)),
+          weight: 0,
+          crouch: 0.32 * Math.sin(Math.PI * Math.min(sinceLanding / 0.23, 1)),
           overhead: 1 - T.MathUtils.smootherstep(sinceLanding, 0.09, 0.36),
         }
       : undefined;
@@ -704,22 +726,44 @@ function updateHero(dt: number) {
     const t = Math.min(1, airtime / flight.duration);
     const arc = 4 * t * (1 - t);
     const airborneDt = airtime - Math.max(0, previous - flight.plantTime);
+    const groundedDt =
+      Math.min(flight.elapsed, flight.plantTime) -
+      Math.min(previous, flight.plantTime);
+    const landingDt =
+      flight.kind === "forward" ? Math.max(0, dt - airborneDt - groundedDt) : 0;
     velocity
       .set(flight.vx, flight.vz)
-      .multiplyScalar(dt > 0 ? airborneDt / dt : 0);
+      .multiplyScalar(
+        dt > 0
+          ? (airborneDt +
+              groundedDt * flight.approachRatio +
+              landingDt * 0.94) /
+              dt
+          : 0,
+      );
     player.y = flight.height * arc;
     gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
     if (flight.kind === "forward") {
       const plant = Math.min(1, flight.elapsed / flight.plantTime);
       gait.launchPose = {
-        weight: T.MathUtils.smoothstep(plant, 0, 0.2),
+        weight:
+          T.MathUtils.smoothstep(plant, 0, 0.24) *
+          (1 - T.MathUtils.smoothstep(t, 0.72, 1)),
+        pushFoot: flight.foot,
+        contactWeight: 1 - T.MathUtils.smoothstep(t, 0, 0.14),
+        contactX: 0,
+        contactZ: 0,
+        drive:
+          T.MathUtils.smoothstep(plant, 0, 1) *
+          (1 - T.MathUtils.smoothstep(t, 0.52, 1)),
         crouch:
+          0.33 *
           T.MathUtils.smootherstep(plant, 0, 0.56) *
           (1 - T.MathUtils.smootherstep(plant, 0.66, 1)),
         overhead: T.MathUtils.smootherstep(t, 0, 0.28),
       };
       if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
-        groundDirt.pushOff(flight.vx, flight.vz);
+        groundDirt.pushOff(flight.foot, flight.vx, flight.vz);
     }
     if (flight.elapsed >= flight.plantTime + flight.duration) {
       if (flight.kind === "forward") forwardLanding = clock;
@@ -740,7 +784,7 @@ function updateHero(dt: number) {
   move(hero, velocity.x * dt, velocity.y * dt);
   if (dt > 0) velocity.set((player.x - oldX) / dt, (player.z - oldZ) / dt);
   if (airborne && !flight)
-    velocity.multiplyScalar(airborne.kind === "back" ? 0 : 0.7);
+    velocity.multiplyScalar(airborne.kind === "back" ? 0 : 0.94);
   const speed = velocity.length();
   stride = Math.min(1, speed / sprintSpeed);
   const response = 1 - Math.exp(-dt * 9);
@@ -891,6 +935,17 @@ function updateHero(dt: number) {
   if (swing < 0) {
     gait.special = undefined;
     rebound = false;
+  }
+  if (airborne && gait.launchPose?.contactWeight) {
+    const dx = airborne.contact.x - player.x,
+      dz = airborne.contact.z - player.z;
+    const yaw = hero.root.rotation.y;
+    gait.launchPose.contactX = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    gait.launchPose.contactZ = T.MathUtils.clamp(
+      dx * Math.sin(yaw) + dz * Math.cos(yaw),
+      -0.55,
+      0.55,
+    );
   }
   hero.animate(clock, stride, swing, side, hurt, gait);
   groundDirt.update(dt, velocity, motion, gait);
