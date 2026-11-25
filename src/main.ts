@@ -301,7 +301,9 @@ let flight:
     }
   | undefined;
 let landing: { kind: LeapKind; until: number } | undefined;
-let forwardLanding = -Infinity;
+let forwardLanding = -Infinity,
+  backLanding = -Infinity,
+  backLead = 0;
 let nextLeap = 0,
   invincibleUntil = 0,
   slamImpact = false,
@@ -320,8 +322,8 @@ function leap() {
   }
   const speed = velocity.length(),
     forward = speed >= sprintSpeed * 0.34;
-  const duration = forward ? 0.64 + (0.28 * speed) / sprintSpeed : 0.47;
-  const distance = forward ? 1.04 * speed : 1.82;
+  const duration = forward ? 0.64 + (0.28 * speed) / sprintSpeed : 0.56;
+  const distance = forward ? 1.04 * speed : 3.2;
   const dir = forward
     ? velocity.clone().normalize()
     : new T.Vector2(
@@ -339,6 +341,7 @@ function leap() {
     (boots[1].x - boots[0].x) * dir.x + (boots[1].z - boots[0].z) * dir.y > 0
       ? 1
       : 0;
+  if (!forward) backLead = 1 - foot; // Direction of travel is behind the fighter.
   const contact = boots[foot];
   const ahead = (contact.x - player.x) * dir.x + (contact.z - player.z) * dir.y;
   const placement = speed * plantTime * 0.44 - ahead;
@@ -352,12 +355,14 @@ function leap() {
     foot,
     contact,
     duration,
-    height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.61,
+    height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.94,
     vx: dir.x * airSpeed,
     vz: dir.y * airSpeed,
   };
   landing = undefined;
   forwardLanding = -Infinity;
+  backLanding = -Infinity;
+  gait.evadePose = undefined;
   gait.special = undefined;
   rebound = false;
   unwinding = false;
@@ -707,6 +712,16 @@ function updateHero(dt: number) {
     turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
   gait.air = 0;
+  const backAge = clock - backLanding;
+  gait.evadePose =
+    backAge < 0.31
+      ? {
+          phase: 1,
+          lead: backLead,
+          weight: 1 - T.MathUtils.smootherstep(backAge, 0.055, 0.31),
+          settle: Math.sin(Math.PI * Math.min(1, backAge / 0.24)),
+        }
+      : undefined;
   const sinceLanding = clock - forwardLanding;
   gait.launchPose =
     sinceLanding < 0.36
@@ -765,7 +780,17 @@ function updateHero(dt: number) {
       if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
         groundDirt.pushOff(flight.foot, flight.vx, flight.vz);
     }
+    if (flight.kind === "back") {
+      gait.evadePose = {
+        phase: t,
+        weight: T.MathUtils.smoothstep(t, 0, 0.14),
+        settle: 0,
+        lead: backLead,
+      };
+      if (previous === 0) groundDirt.pushOff(backLead, flight.vx, flight.vz);
+    }
     if (flight.elapsed >= flight.plantTime + flight.duration) {
+      if (flight.kind === "back") backLanding = clock;
       if (flight.kind === "forward") forwardLanding = clock;
       if (!gait.special) landing = { kind: flight.kind, until: clock + 0.38 };
       flight = undefined;
@@ -1105,6 +1130,8 @@ function reset() {
   gait.air = 0;
   gait.launchPose = undefined;
   forwardLanding = -Infinity;
+  backLanding = -Infinity;
+  gait.evadePose = undefined;
   nextLeap = 0;
   invincibleUntil = 0;
   slamImpact = false;

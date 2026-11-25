@@ -543,6 +543,14 @@ export class Figure {
     // Fold at both pelvis and rib cage; the neck counter-rotates to keep
     // the gaze downrange. Blend the run out as the sword takes the weight.
     const launch = gait?.launchPose;
+    const evade = gait?.evadePose;
+    const evadeWeight = evade?.weight ?? 0;
+    const gather = evade ? Math.sin(Math.PI * evade.phase) * evadeWeight : 0;
+    const catchWeight = evade
+      ? THREE.MathUtils.smoothstep(evade.phase, 0.57, 0.98) * evadeWeight
+      : 0;
+    const absorb = (evade?.settle ?? 0) * evadeWeight;
+    const twist = evade?.lead === 0 ? -1 : 1;
     const planted = launch?.weight ?? 0,
       crouch = launch?.crouch ?? 0;
     const skid = gait?.skid ?? 0;
@@ -550,7 +558,8 @@ export class Figure {
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
       (1 - load) *
       (1 - 0.82 * skid) *
-      (1 - planted);
+      (1 - planted) *
+      (1 - evadeWeight);
     const forward = Math.max(0, Math.cos(travel));
     const drive = run * forward;
     const plantWeight = gait?.plant?.weight ?? 0;
@@ -563,16 +572,21 @@ export class Figure {
         0.16 * plantWeight -
         0.1 * skid +
         0.028 * speed * Math.cos(phase * 2) * (1 - planted) -
-        0.36 * crouch,
-      body.pelvisZ - drive * 0.052 + 0.12 * crouch,
+        0.36 * crouch -
+        0.16 * gather -
+        0.085 * catchWeight -
+        0.19 * absorb,
+      body.pelvisZ - drive * 0.052 + 0.12 * crouch + 0.13 * gather,
     );
     hip.rotation.set(
       0.006 -
         0.17 * (launch?.drive ?? 0) -
         drive * 0.39 +
         0.32 * skid -
-        0.26 * crouch,
-      -0.052 + d * load * (0.23 - 0.5 * cut),
+        0.26 * crouch +
+        0.33 * gather -
+        0.2 * absorb,
+      -0.052 + d * load * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
       -0.014 - d * load * 0.08 + 0.36 * bank + 0.023 * stride,
     );
     this.spine.node.rotation.set(
@@ -581,15 +595,24 @@ export class Figure {
         0.42 * crouch -
         drive * 0.27 -
         load * (0.34 + 0.18 * carry) +
-        hurt * 0.21,
-      0.074 + d * load * (0.82 - 1.38 * cut) + stride * 0.075,
+        hurt * 0.21 +
+        0.2 * gather -
+        0.18 * catchWeight,
+      0.074 +
+        d * load * (0.82 - 1.38 * cut) +
+        stride * 0.075 -
+        twist * 0.38 * gather,
       0.014 +
         0.7 * bank +
         lean * Math.sin(travel) -
         d * load * (0.1 + 0.09 * brace),
     );
     this.head.node.rotation.set(
-      0.021 + lean * 0.48 * Math.cos(travel) + drive * 0.43 + load * 0.2,
+      0.021 +
+        lean * 0.48 * Math.cos(travel) +
+        drive * 0.43 +
+        load * 0.2 -
+        0.37 * gather,
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
@@ -636,6 +659,25 @@ export class Figure {
           feet[i].pitch,
           pushing ? -0.65 * knee * (1 - contact) : 0.14 * knee,
           planted,
+        );
+      } else if (evade) {
+        // Fold the front knee toward the chest. The other boot sweeps behind
+        // the hips, then reaches down to catch the backward landing first.
+        const front = i === evade.lead;
+        const tuck = Math.sin(Math.PI * evade.phase);
+        const reach = THREE.MathUtils.smootherstep(evade.phase, 0.46, 0.92);
+        const bound = new THREE.Vector3(
+          sign * (front ? 0.13 : 0.2),
+          body.ankleY +
+            (front ? 0.49 : 0.29) * tuck +
+            (front ? 0.1 : 0) * reach * (1 - evade.settle),
+          front ? -0.43 * tuck - 0.23 * reach : 0.38 * tuck + 0.35 * reach,
+        );
+        target.lerp(bound, evadeWeight);
+        feet[i].pitch = THREE.MathUtils.lerp(
+          feet[i].pitch,
+          front ? 0.39 * tuck : -0.75 * tuck + 0.12 * reach,
+          evadeWeight,
         );
       } else {
         target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
@@ -737,6 +779,10 @@ export class Figure {
     const overhead = launch?.overhead ?? 0;
     // Carry the slab back over the crown. Its weight trails the hands on ascent.
     blade.lerp(new THREE.Vector3(d * 0.1, 0.82, 0.56), overhead).normalize();
+    if (evade)
+      blade
+        .lerp(new THREE.Vector3(d * 0.68, 0.59, -0.43), evadeWeight)
+        .normalize();
     if (special) {
       const elevation =
         special === "slam" ? 1.78 - 2.52 * cut : 0.3 - 0.21 * cut;
@@ -765,6 +811,8 @@ export class Figure {
       grasp,
     );
     wrist.lerp(new THREE.Vector3(0.034, 0.947, -0.115), overhead);
+    if (evade)
+      wrist.lerp(new THREE.Vector3(-d * 0.09, 0.41, -0.32), evadeWeight);
     if (special)
       wrist.lerp(
         special === "slam"

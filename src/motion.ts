@@ -73,6 +73,7 @@ export interface RunPose {
     contactZ?: number;
     drive?: number;
   };
+  evadePose?: { phase: number; weight: number; settle: number; lead: number };
   air?: number; // Signed tuck amount: negative when evading backwards.
   special?: "riposte" | "slam";
   spin?: number;
