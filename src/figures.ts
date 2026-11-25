@@ -6,6 +6,7 @@ import {
   runningFoot,
   type RunPose,
 } from "./motion";
+import { CapeCloth } from "./cape";
 import { groundY } from "./world";
 import { BloodFilm, wetCutFace } from "./blood";
 import { bloodDroplets, cloud, type Splat } from "./splats";
@@ -105,7 +106,7 @@ export class Figure {
   private readonly reptile: boolean;
   private readonly spine: Bone;
   private readonly head: Bone;
-  private cape?: Bone;
+  cloth?: CapeCloth;
   private weapon?: Bone;
   private readonly arms: Bone[] = [];
   private readonly forearms: Bone[] = [];
@@ -217,7 +218,7 @@ export class Figure {
       if (!beast) this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
     }
     if (!beast) {
-      this.cape = add(
+      const cape = add(
         "cape",
         0,
         this.spine,
@@ -231,6 +232,17 @@ export class Figure {
         [0, -body.gripBelowElbow, body.gripForward],
         [0, 2.4, 0],
       );
+      this.cloth = new CapeCloth(cape.node, [
+        [hip.node, this.head.node, 0.21],
+        ...this.thighs.map(
+          (thigh, i): [THREE.Object3D, THREE.Object3D, number] => [
+            thigh.node,
+            this.shins[i].node,
+            0.115,
+          ],
+        ),
+        [this.bladeHeel, this.bladeTip, 0.075],
+      ]);
     }
     this.bladeHeel.position.y = 0.295;
     this.bladeTip.position.y = 2.4;
@@ -266,6 +278,7 @@ export class Figure {
         hurt,
         gait,
       );
+      this.cloth!.update(time);
       return;
     }
     const hip = this.bones[0].node;
@@ -449,14 +462,6 @@ export class Figure {
           ),
         );
     }
-    const lash = Math.sin(Math.PI * clamp((a - 0.13) / 0.87, 0, 1));
-    this.cape!.node.rotation.set(
-      -0.1 - speed * 0.51 + 0.031 * Math.sin(phase) - lash * 0.77,
-      stride * 0.067 -
-        (gait?.spin ?? 0) * 0.55 +
-        d * lash * (0.78 - 1.58 * cut),
-      -stride * 0.045 + d * lash * 0.29,
-    );
     // The slab clears the swordsman's head and lies over his outer right pauldron.
     // Its tip trails the hand as the hips turn through the walking cycle.
     const blade = new THREE.Vector3(
@@ -548,6 +553,7 @@ export class Figure {
   dispose() {
     if (this.gone) return;
     this.gone = true;
+    this.cloth?.dispose();
     for (const bone of this.bones) {
       release(bone.geometryKey);
       bone.node.removeFromParent();

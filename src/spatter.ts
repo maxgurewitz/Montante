@@ -27,6 +27,8 @@ export class FighterBlood {
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
       material.uniforms.brazierCenters = original.uniforms.brazierCenters;
+      if (original.uniforms.capeBones)
+        material.uniforms.capeBones = original.uniforms.capeBones;
       material.uniforms.bloodMarks = { value: marks };
       mesh.traverse((n) => {
         if (n instanceof T.Mesh) n.material = material;
@@ -102,10 +104,13 @@ export class FighterBlood {
         ray.direction.normalize();
         for (const { mesh, inverse } of parts) {
           localRay.copy(ray).applyMatrix4(inverse);
-          if (!localRay.intersectsBox(mesh.geometry.boundingBox!)) continue;
+          const cloth = mesh.parent?.name === "cape" ? g.cloth : undefined;
+          if (!cloth && !localRay.intersectsBox(mesh.geometry.boundingBox!))
+            continue;
           const samples = mesh.geometry.getAttribute("center");
           for (let j = 0; j < samples.count; j += 2) {
             p.fromBufferAttribute(samples, j);
+            cloth?.sample(p);
             if (localRay.distanceSqToPoint(p) > width * width) continue;
             const along = p.sub(localRay.origin).dot(localRay.direction);
             if (along > 0 && along < nearest) {

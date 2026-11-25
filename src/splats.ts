@@ -51,9 +51,28 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+#ifdef CAPE_CLOTH
+uniform mat4 capeBones[40];
+mat4 clothFrame(vec3 p){
+  float t=clamp((.018-p.y)/1.14,0.,1.);
+  vec2 uv=vec2(clamp(((p.x+.11*t*t)/(.18+.20*t)+1.)*2.,0.,4.),t*7.);
+  ivec2 cell=min(ivec2(uv),ivec2(3,6));
+  vec2 f=uv-vec2(cell);
+  int i=cell.y*5+cell.x;
+  return (1.-f.y)*((1.-f.x)*capeBones[i]+f.x*capeBones[i+1])
+    + f.y*((1.-f.x)*capeBones[i+5]+f.x*capeBones[i+6]);
+}
+#endif
 void main() {
-  vec3 c = (modelViewMatrix * vec4(center, 1.0)).xyz;
+  vec3 posed=center;
+  #ifdef CAPE_CLOTH
+    mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
+  #endif
+  vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
   mat3 modelView = mat3(modelViewMatrix);
+  #ifdef CAPE_CLOTH
+    modelView=modelView*mat3(skin);
+  #endif
   mat3 axes = modelView * mat3(
     rotateBy(rotation, vec3(radii.x, 0., 0.)),
     rotateBy(rotation, vec3(0., radii.y, 0.)),
@@ -61,7 +80,7 @@ void main() {
   );
   inverseAxes = inverse(axes);
   baseColor = pigment;
-  vec3 worldCenter = (modelMatrix * vec4(center,1.)).xyz;
+  vec3 worldCenter = (modelMatrix * vec4(posed,1.)).xyz;
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
   // primitive, choosing the nearest since the four light pools do not overlap.
