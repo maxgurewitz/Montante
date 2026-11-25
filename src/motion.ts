@@ -63,6 +63,7 @@ export interface RunPose {
   travelAngle: number;
   plant?: { foot: number; weight: number; x: number; z: number };
   skid?: number;
+  launchPose?: { weight: number; crouch: number; overhead: number };
   air?: number; // Signed tuck amount: negative when evading backwards.
   special?: "riposte" | "slam";
   spin?: number;

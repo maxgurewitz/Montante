@@ -127,6 +127,11 @@ export class GroundDirt {
       );
     }
   }
+  pushOff(vx: number, vz: number) {
+    this.direction.set(-vx, -vz).normalize();
+    this.burst(0, this.direction, 1.22, false);
+    this.burst(1, this.direction, 1.22, false);
+  }
   slam(point: T.Vector3) {
     for (let i = 0; i < 80; i++) {
       const az = Math.random() * tau,

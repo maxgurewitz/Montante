@@ -291,12 +291,14 @@ let flight:
       kind: LeapKind;
       elapsed: number;
       duration: number;
+      plantTime: number;
       height: number;
       vx: number;
       vz: number;
     }
   | undefined;
 let landing: { kind: LeapKind; until: number } | undefined;
+let forwardLanding = -Infinity;
 let nextLeap = 0,
   invincibleUntil = 0,
   slamImpact = false,
@@ -326,19 +328,21 @@ function leap() {
   flight = {
     kind: forward ? "forward" : "back",
     elapsed: 0,
+    plantTime: forward ? 0.245 : 0,
     duration,
     height: forward ? 0.83 + (0.65 * speed) / sprintSpeed : 0.61,
     vx: (dir.x * distance) / duration,
     vz: (dir.y * distance) / duration,
   };
   landing = undefined;
+  forwardLanding = -Infinity;
   gait.special = undefined;
   rebound = false;
   unwinding = false;
   leavingFollowThrough = false;
   turnPlant = undefined;
-  invincibleUntil = clock + duration * 0.83;
-  nextLeap = clock + duration + 0.18;
+  invincibleUntil = clock + flight.plantTime + duration * 0.83;
+  nextLeap = clock + flight.plantTime + duration + 0.18;
 }
 function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0) return false;
@@ -379,7 +383,11 @@ function strike(x: number, z: number) {
       brace: 0,
       damage: slam ? 5 : 2.5,
       windup: slam
-        ? Math.max(0.22, (flight ? flight.duration - flight.elapsed : 0) - 0.15)
+        ? Math.max(
+            0.22,
+            (flight ? flight.plantTime + flight.duration - flight.elapsed : 0) -
+              0.15,
+          )
         : 0.105,
       cut: slam ? 0.22 : 0.18,
       follow: slam ? 0.3 : 0.19,
@@ -677,17 +685,44 @@ function updateHero(dt: number) {
     turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
   gait.air = 0;
+  const sinceLanding = clock - forwardLanding;
+  gait.launchPose =
+    sinceLanding < 0.36
+      ? {
+          weight: 1 - T.MathUtils.smoothstep(sinceLanding, 0.07, 0.27),
+          crouch: 0.58 * Math.sin(Math.PI * Math.min(sinceLanding / 0.23, 1)),
+          overhead: 1 - T.MathUtils.smootherstep(sinceLanding, 0.09, 0.36),
+        }
+      : undefined;
   if (flight) {
-    const elapsed = flight.elapsed;
-    flight.elapsed = Math.min(flight.duration, flight.elapsed + dt);
-    const t = flight.elapsed / flight.duration,
-      arc = 4 * t * (1 - t);
+    const previous = flight.elapsed;
+    flight.elapsed = Math.min(
+      flight.plantTime + flight.duration,
+      previous + dt,
+    );
+    const airtime = Math.max(0, flight.elapsed - flight.plantTime);
+    const t = Math.min(1, airtime / flight.duration);
+    const arc = 4 * t * (1 - t);
+    const airborneDt = airtime - Math.max(0, previous - flight.plantTime);
     velocity
       .set(flight.vx, flight.vz)
-      .multiplyScalar(dt > 0 ? (flight.elapsed - elapsed) / dt : 0);
+      .multiplyScalar(dt > 0 ? airborneDt / dt : 0);
     player.y = flight.height * arc;
     gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
-    if (t >= 1) {
+    if (flight.kind === "forward") {
+      const plant = Math.min(1, flight.elapsed / flight.plantTime);
+      gait.launchPose = {
+        weight: T.MathUtils.smoothstep(plant, 0, 0.2),
+        crouch:
+          T.MathUtils.smootherstep(plant, 0, 0.56) *
+          (1 - T.MathUtils.smootherstep(plant, 0.66, 1)),
+        overhead: T.MathUtils.smootherstep(t, 0, 0.28),
+      };
+      if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
+        groundDirt.pushOff(flight.vx, flight.vz);
+    }
+    if (flight.elapsed >= flight.plantTime + flight.duration) {
+      if (flight.kind === "forward") forwardLanding = clock;
       if (!gait.special) landing = { kind: flight.kind, until: clock + 0.38 };
       flight = undefined;
     }
@@ -1013,6 +1048,8 @@ function reset() {
   landing = undefined;
   gait.special = undefined;
   gait.air = 0;
+  gait.launchPose = undefined;
+  forwardLanding = -Infinity;
   nextLeap = 0;
   invincibleUntil = 0;
   slamImpact = false;
