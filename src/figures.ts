@@ -135,6 +135,18 @@ export class Figure {
   private readonly thighs: Bone[] = [];
   private readonly shins: Bone[] = [];
   private readonly tail: Bone[] = [];
+  private readonly tailBends: {
+    yaw: number;
+    pitch: number;
+    yawSpeed: number;
+    pitchSpeed: number;
+  }[] = [];
+  private tailTime = NaN;
+  private readonly tailBase = new THREE.Vector3();
+  private readonly tailDir = new THREE.Vector3();
+  private readonly tailBind = new THREE.Vector3();
+  private readonly tailFrame = new THREE.Quaternion();
+  private readonly tailInverse = new THREE.Quaternion();
   private readonly feet: Bone[] = [];
   private gone = false;
 
@@ -232,9 +244,9 @@ export class Figure {
         [0, 0.012, -0.028],
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
-    if (beast && (this.reptile || form >= 3)) {
+    if (beast) {
       let parent = hip;
-      for (let i = 0; i < (form === 4 ? 3 : 5); i++) {
+      for (let i = 0; i < bestiary[form].tailSegments; i++) {
         parent = add(
           "tail",
           0,
@@ -244,6 +256,7 @@ export class Figure {
           i,
         );
         this.tail.push(parent);
+        this.tailBends.push({ yaw: 0, pitch: 0, yawSpeed: 0, pitchSpeed: 0 });
       }
     }
     for (const side of [-1, 1]) {
@@ -506,17 +519,6 @@ export class Figure {
     if (hyena)
       this.head.node.rotation.y +=
         side * 0.74 * Math.sin(20 * (a - contactAt)) * snap;
-    for (let i = 0; i < this.tail.length; i++)
-      this.tail[i].node.rotation.set(
-        (wolf ? 0.09 : hyena ? 0.18 : -0.055) +
-          0.012 * i +
-          (wolf ? 0.08 * gather : 0),
-        0.06 +
-          0.14 * Math.sin(2 * Math.PI * phase - i * 0.56) +
-          0.042 * Math.sin(time * 2 - i * 0.5) -
-          0.15 * side * release,
-        0,
-      );
     // Sink onto the braking leg as the trunk continues over it. The paws
     // stay planted while the ribs and head finish the motion above them.
     if (!leaping) {
@@ -549,6 +551,7 @@ export class Figure {
       this.head.node.rotation.y -= hit.x * 0.3 * flinch;
       this.head.node.rotation.x += hit.z * 0.17 * flinch;
     }
+    this.poseTail(time, beat, gait, arc, wind, side * release);
     const hipInverse = hip.quaternion.clone().invert();
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
@@ -751,6 +754,119 @@ export class Figure {
         arm.node.quaternion.slerp(poseArm, 1 - plantMix);
         fore.node.quaternion.slerp(poseFore, 1 - plantMix);
       } else this.pawContacts[2 + i] = undefined;
+    }
+  }
+  private poseTail(
+    time: number,
+    beat: number,
+    gait: number,
+    air: number,
+    load: number,
+    strike: number,
+  ) {
+    const elapsed = time - this.tailTime;
+    const reset = !Number.isFinite(elapsed) || elapsed < 0 || elapsed > 0.2;
+    this.tailTime = time;
+    const bull = this.form === 0,
+      croc = this.reptile,
+      goat = this.form === 2,
+      wolf = this.form === 3;
+    const hip = this.bones[0].node,
+      frame = hip.getWorldQuaternion(this.tailFrame);
+    const dir = this.tailDir.set(0, 0, 1).applyQuaternion(frame);
+    const heading = Math.atan2(dir.x, dir.z);
+    let y = this.tail[0].node.getWorldPosition(this.tailBase).y;
+    const dt = reset ? 0 : elapsed,
+      steps = Math.max(1, Math.ceil(dt * 120)),
+      h = dt / steps;
+    const flick =
+      Math.max(0, Math.sin(time * 1.38 + this.phase)) ** 9 *
+      Math.sin(time * 7.1 + this.phase);
+    let parentYaw = heading;
+    for (let i = 0; i < this.tail.length; i++) {
+      const t = i / (this.tail.length - 1),
+        state = this.tailBends[i];
+      const stride = Math.sin(beat - (croc ? 2.2 : 1.1) * t) * gait;
+      // Absolute inclinations from horizontal. A crocodile's heavy distal
+      // tail rests on the ground; a wolf carries its brush out behind a bound.
+      let pitch: number, yaw: number;
+      if (croc) {
+        pitch = 1.03 - 0.74 * t - 0.12 * gait;
+        yaw = 0.18 * stride - 0.21 * strike;
+      } else if (bull) {
+        pitch = 1.14 + 0.32 * t - 0.24 * gait;
+        yaw = 0.19 * stride + (0.21 + 0.38 * t) * flick;
+      } else if (goat) {
+        pitch = -0.79 - 0.27 * t + 0.12 * stride - 0.19 * load;
+        yaw = 0.15 * stride + 0.28 * flick;
+      } else if (wolf) {
+        pitch = 0.7 - 0.49 * gait - 0.48 * air - 0.23 * t + 0.15 * load;
+        yaw = 0.14 * stride - 0.26 * strike;
+      } else {
+        pitch = 0.9 + 0.13 * t - 0.43 * gait - 0.5 * load;
+        yaw = 0.19 * stride - 0.32 * strike;
+      }
+      yaw -= this.stepSide * gait * (croc ? 0.31 : 0.18);
+      yaw -=
+        (this.recoil?.x ?? 0) *
+        (this.recoil?.strength ?? 0) *
+        (1 - (this.recoil?.phase ?? 0)) *
+        0.27;
+      const anchorYaw =
+        heading +
+        Math.atan2(
+          Math.sin(parentYaw - heading),
+          Math.cos(parentYaw - heading),
+        ) *
+          (i ? 0.68 : 0);
+      const targetYaw = anchorYaw + yaw;
+      const omega = (goat ? 23 : croc ? 13 : bull ? 16 : 19) * (1 - 0.42 * t);
+      if (reset) {
+        state.yaw = targetYaw;
+        state.pitch = pitch;
+        state.yawSpeed = state.pitchSpeed = 0;
+      }
+      for (let j = 0; j < steps; j++) {
+        const error = Math.atan2(
+          Math.sin(targetYaw - state.yaw),
+          Math.cos(targetYaw - state.yaw),
+        );
+        state.yawSpeed +=
+          (omega * omega * error - 1.7 * omega * state.yawSpeed) * h;
+        state.pitchSpeed +=
+          (omega * omega * (pitch - state.pitch) -
+            1.7 * omega * state.pitchSpeed) *
+          h;
+        state.yaw += state.yawSpeed * h;
+        state.pitch += state.pitchSpeed * h;
+      }
+      // Bound the bend at each vertebra, even during an abrupt about-face.
+      const offset = Math.atan2(
+        Math.sin(state.yaw - parentYaw),
+        Math.cos(state.yaw - parentYaw),
+      );
+      state.yaw = parentYaw + clamp(offset, i ? -0.57 : -1.02, i ? 0.57 : 1.02);
+      const bone = this.tail[i],
+        bind = this.tailBind.fromArray(bone.tip);
+      const length = bind.length() * this.root.scale.x;
+      const clearance =
+        groundY + (croc ? 0.045 + 0.09 * (1 - t) : 0.045) * this.root.scale.x;
+      const maxPitch = Math.asin(clamp((y - clearance) / length, -1, 1));
+      if (state.pitch > maxPitch) {
+        state.pitch = maxPitch;
+        state.pitchSpeed = Math.min(0, state.pitchSpeed);
+      }
+      const flat = Math.cos(state.pitch);
+      dir.set(
+        Math.sin(state.yaw) * flat,
+        -Math.sin(state.pitch),
+        Math.cos(state.yaw) * flat,
+      );
+      y += dir.y * length;
+      dir.applyQuaternion(this.tailInverse.copy(frame).invert());
+      bone.node.quaternion.setFromUnitVectors(bind.normalize(), dir);
+      frame.multiply(bone.node.quaternion);
+      parentYaw = state.yaw;
     }
   }
   private swordsmanPose(

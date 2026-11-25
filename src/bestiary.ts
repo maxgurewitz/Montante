@@ -1,6 +1,7 @@
 export const bestiary = [
   {
     species: "bull",
+    tailSegments: 5,
     size: 1.48,
     health: 5,
     damage: 25,
@@ -18,6 +19,7 @@ export const bestiary = [
   },
   {
     species: "crocodile",
+    tailSegments: 8,
     size: 1.16,
     health: 3,
     damage: 18,
@@ -35,6 +37,7 @@ export const bestiary = [
   },
   {
     species: "goat",
+    tailSegments: 2,
     size: 1.0,
     health: 2,
     damage: 15,
@@ -52,6 +55,7 @@ export const bestiary = [
   },
   {
     species: "wolf",
+    tailSegments: 5,
     size: 0.95,
     health: 2,
     damage: 12,
@@ -69,6 +73,7 @@ export const bestiary = [
   },
   {
     species: "hyena",
+    tailSegments: 3,
     size: 0.79,
     health: 1,
     damage: 6,

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { bestiary } from "./bestiary";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
@@ -49,6 +50,8 @@ export function beastDimensions(part: EnemyPart, form: number): V {
     }
   }
   switch (part) {
+    case "tail":
+      return brute ? [1, 1, 0.69] : goat ? [0.87, 0.87, 0.52] : [1, 1, 1];
     case "head":
     case "jaw":
       return [brute ? 0.83 : 0.78, 0.89, goat ? 1.18 : 1.32];
@@ -1096,19 +1099,55 @@ export function buildEnemyPart(
         );
       }
   } else if (part === "tail") {
-    const w = 0.15 * (1 - index / 5),
-      endW = 0.15 * (1 - (index + 1) / 5);
+    const count = bestiary[form].tailSegments,
+      t = index / count;
+    const width = (u: number) =>
+      Math.max(
+        0.005,
+        (form === 0
+          ? 0.045
+          : goat
+            ? 0.092
+            : hyena
+              ? 0.093
+              : reptile
+                ? 0.215
+                : 0.13) *
+          (1 - u) ** 0.76,
+      );
+    const w = width(t),
+      end = width((index + 1) / count);
+    const tuft = form === 0 && index === count - 1;
     p.loft(
       [
-        [0, 0.007, -0.042, w * 0.98, w * 0.95],
-        [0, -0.004, 0.009, w, w],
-        [0, -0.018, 0.163, (w + endW) * 0.5, (w + endW) * 0.5],
-        [0, -0.043, 0.341, Math.max(0.003, endW), Math.max(0.003, endW)],
+        [0, 0.005, -0.018, w, w],
+        [0, -0.006, 0.04, w * (tuft ? 1.8 : 1), w],
+        [
+          0,
+          -0.021,
+          0.177,
+          tuft ? 0.06 : (w + end) * 0.5,
+          tuft ? 0.055 : (w + end) * 0.5,
+        ],
+        [0, -0.042, 0.333, end, end],
       ],
-      (a) => (Math.sin(a) > 0.4 ? 0x85836a : flesh),
+      reptile ? muscle : tuft ? fur : flesh,
       10,
       7,
     );
+    if (reptile) {
+      for (const side of [-1, 1])
+        p.loft(
+          [
+            [side * w * 0.5, w * 0.6, 0.06, w * 0.23, w * 0.27],
+            [side * w * 0.54, w * 1.22, 0.12, w * 0.16, w * 0.18],
+            [side * w * 0.55, w * 1.38, 0.17, 0.002, 0.003],
+          ],
+          0x596354,
+          6,
+          3,
+        );
+    }
   }
   if (part === "tail" && (wolf || hyena)) {
     const width = (wolf ? 0.15 : 0.105) * (1 - index / (wolf ? 5 : 3));
@@ -1166,7 +1205,12 @@ export function buildEnemyPart(
       "tail",
     ].includes(part)
   ) {
-    p.groom(part, form);
+    if (
+      part !== "tail" ||
+      form !== 0 ||
+      index === bestiary[form].tailSegments - 1
+    )
+      p.groom(part, form);
     if (part !== "head")
       for (const sample of p.splats)
         if (!sample.fiber && !sample.skin && sample.c !== ivory)
