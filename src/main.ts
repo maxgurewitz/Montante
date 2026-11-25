@@ -219,28 +219,45 @@ function move(fig: Figure, x: number, z: number) {
   if (world.clear(p.x, p.z + z, 0.42)) p.z += z;
 }
 const spawnBag: number[] = [];
-function spawn(staged: boolean) {
+const spawnFrustum = new T.Frustum();
+const viewProjection = new T.Matrix4();
+// Includes the tallest horns, the crocodile's tail and a margin for the
+// first step into view. Test the whole monster, not just its ground position.
+const spawnBounds = new T.Sphere(new T.Vector3(), 3.6);
+function spawn() {
+  camera.updateMatrixWorld();
+  spawnFrustum.setFromProjectionMatrix(
+    viewProjection.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    ),
+  );
   let x = 0,
-    z = -5,
+    z = 0,
     ok = false;
-  for (let i = 0; i < 100; i++) {
-    const a = staged
-      ? (enemies.length - 1) * 0.52
-      : Math.random() * Math.PI * 2;
-    const d = staged ? 6 + enemies.length * 0.6 : 7 + Math.random() * 5;
-    x = player.x + Math.sin(a) * d;
-    z = player.z - Math.cos(a) * d;
-    if (
-      world.clear(x, z, 0.55) &&
-      !enemies.some(
-        (e) =>
-          Math.hypot(e.fig.root.position.x - x, e.fig.root.position.z - z) < 1,
-      )
-    ) {
-      ok = true;
-      break;
+  for (let attempt = 0; attempt < 32 && !ok; attempt++) {
+    const bearing = Math.random() * Math.PI * 2,
+      dx = Math.sin(bearing),
+      dz = Math.cos(bearing);
+    // Walk outwards until this bearing leaves the current viewport. Stay
+    // inside the 35-unit despawn range even on ultrawide screens.
+    for (let distance = 7 + Math.random() * 2; distance < 32; distance += 1.5) {
+      x = player.x + distance * dx;
+      z = player.z + distance * dz;
+      spawnBounds.center.set(x, 1.4, z);
+      if (spawnFrustum.intersectsSphere(spawnBounds)) continue;
+      if (
+        world.clear(x, z, 0.55) &&
+        !enemies.some(
+          (e) =>
+            Math.hypot(e.fig.root.position.x - x, e.fig.root.position.z - z) <
+            1,
+        )
+      ) {
+        ok = true;
+        break;
+      }
     }
-    staged = false;
   }
   if (!ok) return false;
   if (!spawnBag.length) spawnBag.push(...bestiary.map((_, i) => i));
@@ -282,8 +299,7 @@ function nextWave(staged = false) {
   queued = 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
-  for (let i = 0, n = Math.min(queued, 3); i < n; i++)
-    if (spawn(staged)) queued--;
+  for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
     health = Math.min(100, health + 12);
     notify("Wave " + romans(wave));
@@ -1217,7 +1233,7 @@ function advanceWave(dt: number) {
   if (queued > 0) {
     spawnDelay -= dt;
     if (spawnDelay <= 0 && enemies.length < Math.min(9, wave + 3)) {
-      if (spawn(false)) queued--;
+      if (spawn()) queued--;
       spawnDelay = 0.8;
     }
     return;
@@ -1280,10 +1296,10 @@ function reset() {
   gait.skid = 0;
   el("notice").style.opacity = "0";
   el("impact").style.opacity = "0";
-  nextWave(true);
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, 0.5, player.z - lookAhead);
   camera.lookAt(cameraTarget);
+  nextWave(true);
 }
 let renderScale = 1;
 let redraw = true;
@@ -1335,6 +1351,7 @@ renderer.setAnimationLoop((now: number) => {
   if (mode === "playing" || mode === "ready") {
     phase += dt;
     world.update(dt, player.x, player.z);
+    let waveDt = 0;
     if (mode === "playing") {
       // Substep long frames so a phone under load still processes the sword's
       // hit window, enemy windups and collision checks at their intended pace.
@@ -1346,7 +1363,7 @@ renderer.setAnimationLoop((now: number) => {
         clock += step;
         updateHero(step);
         updateEnemies(step);
-        if (mode === "playing") advanceWave(step);
+        waveDt += step;
         for (let i = hitSprays.length - 1; i >= 0; i--) {
           if (!hitSprays[i].update(step)) {
             hitSprays[i].dispose();
@@ -1385,6 +1402,7 @@ renderer.setAnimationLoop((now: number) => {
     );
     cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
     camera.lookAt(cameraTarget);
+    if (mode === "playing") advanceWave(waveDt);
   }
   const moveLabels = {
     slam: "Slam",
