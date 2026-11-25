@@ -152,7 +152,7 @@ export const skyReflectionShader = `vec3 skyReflection(vec3 r, float roughness) 
 `;
 
 export const bloodLightingShader = `
-vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled) {
   vec3 reflected = reflect(-view,n);
   float nv = clamp(dot(n,view),0.,1.);
   float fresnel = .025 + .975*pow(1.-nv,5.);
@@ -160,12 +160,17 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
   // Longer optical paths absorb the green and blue first. Reflection
   // comes from the clear interface and retains the light source's colour.
   vec3 body = vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
+  // The settled pigment gives deep pools a burgundy base in overhead light.
+  body += pooled*vec3(.145,.0018,.005);
   body *= .48 + .73*max(0.,dot(n,key)) + .18*fireEnergy*max(0.,dot(n,fireDir));
-  vec3 env = skyReflection(reflected,.085);
+  vec3 env = skyReflection(reflected,.085)*mix(1.,.23,pooled);
   float sun = max(0.,dot(reflected,key));
   float flame = max(0.,dot(reflected,fireDir));
   env += vec3(22.,16.,10.)*pow(sun,72.) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
   return body*(1.-fresnel) + env*fresnel;
+}
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
+  return wetBlood(n,view,thickness,fireDir,fireEnergy,0.);
 }
 `;
 

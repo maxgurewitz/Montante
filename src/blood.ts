@@ -94,7 +94,7 @@ export class BloodFilm extends T.InstancedMesh<
           slope += .045*vec2(sin(world.x*12.+world.z*7.),cos(world.z*10.-world.x*8.));
           vec3 n=normalize(vec3(slope.x,1.,-slope.y));
           vec3 fire;float power;nearestFire(world,fire,power);
-          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power);
+          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip));
           float coverage=smoothstep(-aa,aa,inward)*mix(.48,.97,body)*(1.-smoothstep(11.,12.,age));
           gl_FragColor=vec4(c,coverage);
           #include <tonemapping_fragment>
