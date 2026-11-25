@@ -15,6 +15,7 @@ import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
+import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { Figure, DeathFX } from "./figures";
 import { createWorld } from "./world";
@@ -51,6 +52,7 @@ const seed = () =>
 let world = createWorld(scene, seed());
 let navigation = new Navigation(world.clear);
 const hero = new Figure(false, 0);
+const fighterBlood = new FighterBlood(hero);
 scene.add(hero.root);
 type Mode = "ready" | "playing" | "paused" | "dead";
 type Enemy = {
@@ -421,6 +423,7 @@ function trail() {
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
+  fighterBlood.hit(blow, e.hp <= 0);
   e.stun = 0.4 + 0.24 * attack.carry;
   e.cycle = -1;
   e.timer = 0.65;
@@ -528,6 +531,10 @@ function bladeContacts(dt: number) {
       );
       if (!hit) continue;
       const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
+      const edgeAxis = new T.Vector3(1, 0, 0).applyQuaternion(
+        hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
+      );
+      blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis));
       if (e.hp > attack.damage) {
         const dx = e.fig.root.position.x - player.x,
           dz = e.fig.root.position.z - player.z;
@@ -785,6 +792,7 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  fighterBlood.reset();
   wounds.clear();
   health = 100;
   kills = 0;

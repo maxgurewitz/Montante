@@ -196,7 +196,10 @@ float paintField(vec3 p) {
 }
 
 ${skyReflectionShader}
-#ifdef LIQUID_BLOOD
+#ifdef FIGHTER_BLOOD
+uniform vec4 bloodMarks[8];
+#endif
+#if defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD)
 ${bloodLightingShader}
 #endif
 
@@ -279,6 +282,29 @@ void main() {
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
     lit = mix(lit,baseColor*(.22+.30*sunlight) + reflection*tint*polished,metal);
   }
+  #ifdef FIGHTER_BLOOD
+    float stain=0.;
+    for(int i=0;i<8;i++){
+      vec4 mark=bloodMarks[i];
+      if(mark.w<=0.)continue;
+      vec3 offset=surface-mark.xyz;
+      #ifdef BLADE_BLOOD
+        offset*=vec3(1.,.45,.58);
+      #endif
+      float dist=length(offset)/mark.w;
+      if(dist<1.45){
+        float grain=paintField(surface*83.+mark.xyz*29.);
+        float irregular=dist + .55*(grain-.5);
+        float core=1.-smoothstep(.65,1.,irregular);
+        float fleck=smoothstep(.55,.78,grain)*(1.-smoothstep(1.,1.45,dist));
+        stain=max(stain,max(core,fleck));
+      }
+    }
+    if(stain>.001){
+      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w);
+      lit=mix(lit,coating,.91*stain);
+    }
+  #endif
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);

@@ -7,6 +7,8 @@ export interface Blow {
   sweep: T.Triangle[];
   travel: T.Vector3;
   speed: number;
+  edgeFraction: number;
+  edgeSide: number;
 }
 
 export function bladeBlow(
@@ -16,6 +18,11 @@ export function bladeBlow(
   dt: number,
 ): Blow {
   const edge = b.b.clone().sub(b.c);
+  const edgeFraction = T.MathUtils.clamp(
+    point.clone().sub(b.c).dot(edge) / Math.max(0.001, edge.lengthSq()),
+    0,
+    1,
+  );
   edge.normalize();
   const travel = b.b
     .clone()
@@ -31,6 +38,8 @@ export function bladeBlow(
     sweep: [],
     travel,
     speed,
+    edgeFraction,
+    edgeSide: 0,
   };
 }
 
