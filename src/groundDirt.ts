@@ -6,7 +6,7 @@ const capacity = 160;
 const tau = Math.PI * 2;
 
 // World-space launches keep old dust hanging over the ground when the player turns.
-export class FootDirt {
+export class GroundDirt {
   readonly mesh: T.Mesh;
   private launch = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 4),
@@ -21,6 +21,9 @@ export class FootDirt {
     3,
   ).setUsage(T.DynamicDrawUsage);
   private index = 0;
+  private readonly sweepCarry = [0, 0, 0];
+  private readonly from = new T.Vector3();
+  private readonly to = new T.Vector3();
   private time = 0;
   private drawnUntil = 0;
   private wasPushing = [false, false];
@@ -63,6 +66,7 @@ export class FootDirt {
           float drag=mix(1.5,4.2,dust);
           p.xz+=v0.xz*(1.-exp(-drag*t))/drag;
           p.y+=mix(v0.y*t-6.3*t*t,v0.y*(1.-exp(-3.3*t))/3.3+.05*t,dust);
+          if(shape.z>1.5)p.y-=.48*t*t;
           p.y=max(p.y,floorY+.008);
           vec4 eye=viewMatrix*vec4(p,1.);
           float size=shape.x*mix(1.-.25*t/life,1.+2.5*t/life,dust);
@@ -94,6 +98,7 @@ export class FootDirt {
     this.time = 0;
     this.drawnUntil = 0;
     this.wasPushing.fill(false);
+    this.sweepCarry.fill(0);
     this.wasPlanting = false;
     this.plantFired = false;
     this.prevV.set(0, 0);
@@ -109,34 +114,92 @@ export class FootDirt {
         seed = Math.random(),
         side = (Math.random() - 0.5) * (skid ? 1.9 : 1.25);
       const speed = (0.23 + strength * 2.9) * (0.5 + seed * 0.75);
-      const i = this.index;
-      this.index = (i + 1) % capacity;
-      this.launch.setXYZW(
-        i,
+      this.scatter(
         this.toe.x + (Math.random() - 0.5) * 0.08,
-        groundY + 0.03,
         this.toe.z + (Math.random() - 0.5) * 0.08,
-        this.time,
-      );
-      this.velocity.setXYZ(
-        i,
         (dir.x - dir.y * side) * speed,
         (dust ? 0.36 : 0.74) +
           strength * (dust ? 0.95 : 2) * (0.45 + Math.random() * 0.7),
         (dir.y + dir.x * side) * speed,
-      );
-      this.shape.setXYZ(
-        i,
         (dust ? 0.047 : 0.019) * (1 + strength) * (0.68 + seed * 0.7),
         seed,
         dust ? 1 : 0,
       );
     }
+  }
+  private scatter(
+    x: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+    seed: number,
+    kind: number,
+  ) {
+    const i = this.index;
+    this.index = (i + 1) % capacity;
+    this.launch.setXYZW(i, x, groundY + 0.03, z, this.time);
+    this.velocity.setXYZ(i, vx, vy, vz);
+    this.shape.setXYZ(i, size, seed, kind);
     this.launch.needsUpdate =
       this.velocity.needsUpdate =
       this.shape.needsUpdate =
         true;
-    this.drawnUntil = this.time + 1;
+    this.drawnUntil = this.time + 1.2;
+    this.mesh.visible = true;
+  }
+  // Project the moving blade onto the ground. Accumulate swept distance so
+  // faster frame rates produce the same amount of grit along the same arc.
+  bladeSweep(
+    oldHeel: T.Vector3,
+    oldTip: T.Vector3,
+    heel: T.Vector3,
+    tip: T.Vector3,
+    dt: number,
+  ) {
+    for (let lane = 0; lane < this.sweepCarry.length; lane++) {
+      const along = 0.48 + 0.25 * lane;
+      const a = this.from.lerpVectors(oldHeel, oldTip, along);
+      const b = this.to.lerpVectors(heel, tip, along);
+      const dx = b.x - a.x,
+        dz = b.z - a.z,
+        travel = Math.hypot(dx, dz);
+      if (travel < 0.0001) continue;
+      const height = Math.max(0, (a.y + b.y) * 0.5 - groundY);
+      const pressure =
+        (1 - T.MathUtils.smoothstep(height, 0.35, 1.95)) *
+        T.MathUtils.smoothstep(travel / dt, 2.2, 14);
+      const density = travel * pressure * 5.5;
+      if (density <= 0) continue;
+      const carried = this.sweepCarry[lane],
+        count = Math.floor(carried + density);
+      this.sweepCarry[lane] = carried + density - count;
+      const tx = dx / travel,
+        tz = dz / travel;
+      for (let j = 0; j < count; j++) {
+        const u = (1 - carried + j) / density;
+        const seed = Math.random(),
+          cross = (Math.random() - 0.5) * (0.3 + 0.34 * pressure);
+        const x = a.x + dx * u - tz * cross,
+          z = a.z + dz * u + tx * cross;
+        const speed = (0.75 + 2.5 * pressure) * (0.62 + 0.65 * seed);
+        const dust = Math.random() < 0.56;
+        this.scatter(
+          x,
+          z,
+          (tx - tz * cross) * speed,
+          (dust ? 0.55 : 0.9) + pressure * (0.85 + seed),
+          (tz + tx * cross) * speed,
+          (dust ? 0.085 : 0.023) * (0.65 + 0.75 * seed) * (1 + 0.5 * pressure),
+          seed,
+          dust ? 2 : 0,
+        );
+      }
+    }
+  }
+  beginCut() {
+    this.sweepCarry.fill(0);
   }
   update(dt: number, v: T.Vector2, input: T.Vector2, gait: RunPose) {
     this.time += dt;

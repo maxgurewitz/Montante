@@ -16,7 +16,7 @@ import { Navigation } from "./navigation";
 import { AirWake } from "./airWake";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
-import { FootDirt } from "./footDirt";
+import { GroundDirt } from "./groundDirt";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { Figure, DeathFX } from "./figures";
@@ -55,8 +55,8 @@ let world = createWorld(scene, seed());
 let navigation = new Navigation(world.clear);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
-const footDirt = new FootDirt(hero.root);
-scene.add(hero.root, footDirt.mesh);
+const groundDirt = new GroundDirt(hero.root);
+scene.add(hero.root, groundDirt.mesh);
 type Mode = "ready" | "playing" | "paused" | "dead";
 type Enemy = {
   fig: Figure;
@@ -296,6 +296,7 @@ function strike(x: number, z: number) {
   updateAttackTiming();
   swing = 0;
   struck.clear();
+  groundDirt.beginCut();
   return true;
 }
 function updateAttackTiming() {
@@ -477,10 +478,6 @@ function finishWounds(dt: number, endOfCut: boolean) {
   }
 }
 function bladeContacts(dt: number) {
-  hero.bladeTip.getWorldPosition(bladeStart.c);
-  bladeFinish.a.copy(bladeStart.a);
-  bladeFinish.b.copy(bladeStart.c);
-  hero.bladeHeel.getWorldPosition(bladeFinish.c);
   for (const e of [...enemies]) {
     if (struck.has(e) || e.fig.root.position.distanceToSquared(player) > 16)
       continue;
@@ -685,8 +682,21 @@ function updateHero(dt: number) {
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
   hero.animate(clock, stride, swing, side, hurt, gait);
-  footDirt.update(dt, velocity, motion, gait);
-  if (cutting) bladeContacts(dt);
+  groundDirt.update(dt, velocity, motion, gait);
+  if (cutting) {
+    hero.bladeTip.getWorldPosition(bladeStart.c);
+    bladeFinish.a.copy(bladeStart.a);
+    bladeFinish.b.copy(bladeStart.c);
+    hero.bladeHeel.getWorldPosition(bladeFinish.c);
+    groundDirt.bladeSweep(
+      bladeStart.a,
+      bladeStart.b,
+      bladeFinish.c,
+      bladeFinish.b,
+      dt,
+    );
+    bladeContacts(dt);
+  }
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
@@ -792,7 +802,7 @@ function advanceWave(dt: number) {
 }
 function reset() {
   fighterBlood.reset();
-  footDirt.reset();
+  groundDirt.reset();
   wounds.clear();
   health = 100;
   kills = 0;
