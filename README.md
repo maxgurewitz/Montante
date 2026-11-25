@@ -23,7 +23,8 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 | --- | --- | --- |
 | Move | Left stick | WASD |
 | Aim and swing | Push the right stick toward the target | Arrow keys |
-| Repeat swings | Hold the right stick | Hold a directional arrow, or hold Space to cleave toward a nearby enemy |
+| Cancel a windup | Slide the right stick back to center before the cut | Shift |
+| Strike again | Flick again once the sword is ready | Press an arrow or Space again once ready |
 | Turn the camera | Drag across the battlefield | Drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
 

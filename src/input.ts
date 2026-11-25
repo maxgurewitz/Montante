@@ -12,6 +12,7 @@ export class Controls {
     start: () => void,
     strike: (x: number, z: number) => void,
     refineAim: (x: number, z: number) => void,
+    cancel: () => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -42,7 +43,10 @@ export class Controls {
         } else if (sword && engaged && value.length() > 0.38) {
           refineAim(value.x, value.y);
         }
-        if (value.length() < 0.25) engaged = false;
+        if (engaged && value.length() < 0.25) {
+          engaged = false;
+          cancel();
+        }
       };
       pad.onpointerdown = (event) => {
         if (!active() || pointer !== null) return;
@@ -81,6 +85,10 @@ export class Controls {
           document.activeElement?.tagName !== "BUTTON"
         )
           start();
+        return;
+      }
+      if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
+        if (!event.repeat) cancel();
         return;
       }
       if (

@@ -80,7 +80,8 @@ let recovery = 0,
   spawnDelay = 0,
   noticeTime = 0;
 let cameraYaw = 0;
-let bufferedStrike: { heading: number; directional: boolean } | null = null;
+let unwinding = false,
+  leavingFollowThrough = false;
 const aimRay = new T.Raycaster();
 const aimOrigin = new T.Vector3(),
   aimPoint = new T.Vector3();
@@ -148,11 +149,10 @@ const face = (figure: Figure, target: number, t: number) => {
     delta(figure.root.rotation.y, target) * Math.min(t, 1);
 };
 const hint = matchMedia("(pointer:coarse)").matches
-  ? "Left stick to move · Right stick to strike · Drag the field to look"
-  : "WASD to move · Arrow keys to strike · Space to cleave · Drag to look";
+  ? "Right stick to strike · Slide back to center to cancel · Left stick to move"
+  : "WASD to move · Arrows or Space to strike · Shift to cancel";
 const ui = (state: Mode) => {
   mode = state;
-  bufferedStrike = null;
   controls.reset();
   el("overlay").hidden = state === "playing";
   pause.disabled = state === "ready" || state === "dead";
@@ -264,7 +264,7 @@ function nextWave(staged = false) {
   hud();
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing") return;
+  if (mode !== "playing" || swing >= 0 || recovery > 0) return;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
   if (directional) {
@@ -280,12 +280,7 @@ function strike(x: number, z: number) {
       }
     }
   }
-  bufferedStrike = { heading, directional };
-}
-function startStrike() {
-  if (!bufferedStrike) return;
-  aimAngle = bufferedStrike.heading;
-  bufferedStrike = null;
+  aimAngle = heading;
   entryVelocity.copy(velocity);
   attackTime = 0;
   updateAttackTiming();
@@ -328,9 +323,10 @@ function toggle() {
   else if (mode === "paused") launch();
 }
 function refineAim(x: number, z: number) {
-  const heading = stickHeading(x, z);
-  if (bufferedStrike?.directional) bufferedStrike.heading = heading;
-  else if (swing >= 0 && swing < 0.17) aimAngle = heading;
+  if (!unwinding && swing >= 0 && swing < 0.17) aimAngle = stickHeading(x, z);
+}
+function cancelStrike() {
+  if (swing >= 0 && swing < cutStart) unwinding = true;
 }
 const controls = new Controls(
   () => mode === "playing",
@@ -338,6 +334,7 @@ const controls = new Controls(
   launch,
   strike,
   refineAim,
+  cancelStrike,
 );
 action.onclick = launch;
 pause.onclick = toggle;
@@ -446,7 +443,7 @@ let turnPlant:
     }
   | undefined;
 function turnLimit(dt: number, speed: number, freeLimit: number) {
-  if (swing >= 0) {
+  if (!unwinding && swing >= 0 && swing < cutEnd) {
     turnPlant = undefined;
     return freeLimit;
   }
@@ -538,32 +535,13 @@ function updateHero(dt: number) {
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
-  if (swing < 0 && recovery <= 0 && !bufferedStrike) {
-    if (controls.blade.length() > 0.38)
-      strike(controls.blade.x, controls.blade.y);
-    else if (keys.has("Space")) strike(0, 0);
-    else {
-      const x = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft")),
-        z = Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp"));
-      if (x || z) strike(x, z);
-    }
-  }
-  if (swing < 0 && recovery <= 0) startStrike();
-  if (swing >= 0 && swing < 0.17) {
-    if (!bufferedStrike && controls.blade.length() > 0.38)
-      aimAngle = stickHeading(controls.blade.x, controls.blade.y);
-    updateAttackTiming();
-  }
+  if (!unwinding && swing >= 0 && swing < 0.17) updateAttackTiming();
+  const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
   const speedBefore = velocity.length();
-  const limit = swing < 0 ? sprintSpeed : 1.2 + 3.7 * attack.carry;
+  const limit = freeToMove ? sprintSpeed : 1.2 + 3.7 * attack.carry;
   // An aligned charge carries the approach through the windup when the
   // thumb lifts. Active countersteering can still brake the approach.
-  if (
-    swing >= 0 &&
-    swing < cutEnd &&
-    motion.lengthSq() < 0.01 &&
-    speedBefore > 0.01
-  )
+  if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const turn = steer(
     velocity,
@@ -596,16 +574,43 @@ function updateHero(dt: number) {
   gait.phase =
     (gait.phase + (stride > 0 ? dt * stepFrequency(stride) : 0)) %
     (Math.PI * 2);
-  if (swing >= 0) {
+  if (freeToMove && stride > 0.04)
+    face(hero, angle(velocity.x, velocity.y), dt * 14);
+  if (unwinding) {
+    swing = Math.max(0, swing - (dt * cutStart) / 0.14);
+    if (swing === 0) {
+      swing = -1;
+      unwinding = false;
+      recovery = 0.1;
+    }
+  } else if (
+    swing >= cutEnd &&
+    (leavingFollowThrough || motion.lengthSq() > 0.06)
+  ) {
+    leavingFollowThrough = true;
+    // Locomotion interrupts the follow-through. Blend into the far guard
+    // and keep the weapon's original ready time.
+    recovery =
+      Math.max(0, attack.windup + attack.cut + attack.follow - attackTime) +
+      attack.cooldown;
+    swing = Math.min(1, swing + (dt * (1 - cutEnd)) / 0.13);
+    attackTime += dt;
+    if (swing >= 1) {
+      swing = -1;
+      leavingFollowThrough = false;
+      side *= -1;
+    }
+  } else if (swing >= 0) {
     const previous = swing;
     const remaining = delta(hero.root.rotation.y, aimAngle);
     const maxTurn = (4.3 + 1.2 * attack.brace) * dt;
-    hero.root.rotation.y += T.MathUtils.clamp(remaining, -maxTurn, maxTurn);
+    if (!freeToMove)
+      hero.root.rotation.y += T.MathUtils.clamp(remaining, -maxTurn, maxTurn);
     attackTime += dt;
     // Finish the pivot before releasing the loaded blade across the aim line.
     if (previous < cutStart && Math.abs(remaining) > maxTurn)
       attackTime = Math.min(attackTime, attack.windup * 0.999);
-    swing = swingPhase(attackTime, attack);
+    swing = Math.max(previous, swingPhase(attackTime, attack));
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
       (0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
@@ -620,7 +625,7 @@ function updateHero(dt: number) {
       recovery = attack.cooldown;
       side *= -1;
     }
-  } else if (stride > 0.04) face(hero, angle(velocity.x, velocity.y), dt * 14);
+  }
   hurt = Math.max(0, hurt - dt * 3);
   gait.travelAngle =
     stride > 0.01
@@ -735,6 +740,8 @@ function reset() {
   wave = 0;
   swing = -1;
   side = 1;
+  unwinding = false;
+  leavingFollowThrough = false;
   recovery = 0;
   flash = 0;
   shake = 0;
