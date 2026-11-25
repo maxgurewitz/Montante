@@ -797,6 +797,16 @@ export class Figure {
       -Math.cos(yaw) * Math.cos(pitch),
     );
     const special = gait?.special;
+    const sweepTime = THREE.MathUtils.clamp(
+      (a - cutStart) / (cutEnd - cutStart),
+      0,
+      1,
+    );
+    // The elbows start the pull before the blade unloads. Leave some
+    // travel after contact so the arms brake the slab on the far side.
+    const ease = THREE.MathUtils.smootherstep;
+    const handPull = special === "airSweep" ? ease(sweepTime, -0.12, 0.79) : 0;
+
     const lift = THREE.MathUtils.smootherstep(a, 0, cutStart);
     const moveWeight = lift * (1 - settle);
     const overhead = launch?.overhead ?? 0;
@@ -807,11 +817,15 @@ export class Figure {
         .lerp(new THREE.Vector3(guardSide * 0.68, 0.59, -0.43), evadeWeight)
         .normalize();
     if (special === "airSweep") {
+      const bladeTravel =
+        0.12 * ease(sweepTime, 0, 0.55) +
+        0.76 * ease(sweepTime, 0.3, 0.78) +
+        0.12 * ease(sweepTime, 0.59, 1);
       const azimuth =
         (gait?.armAim ?? 0) +
         d *
           (backstepArc.airSweep.reach - backstepArc.airSweep.aim) *
-          (1 - 2 * cut);
+          (1 - 2 * bladeTravel);
       blade
         .lerp(
           new THREE.Vector3(Math.sin(azimuth), 0.025, -Math.cos(azimuth)),
@@ -860,9 +874,9 @@ export class Figure {
           ? new THREE.Vector3(0.005, 0.947 - 0.827 * cut, -0.16 - 0.23 * cut)
           : special === "airSweep"
             ? new THREE.Vector3(
-                d * (0.21 - 0.42 * cut),
-                0.28,
-                -0.26 - 0.13 * Math.sin(Math.PI * cut),
+                d * (0.25 - 0.48 * handPull),
+                0.31 - 0.06 * handPull,
+                -0.16 - 0.23 * Math.sin(Math.PI * handPull) - 0.08 * handPull,
               )
             : new THREE.Vector3(0.04, 0.18 + 0.11 * cut, -0.13 - 0.47 * cut),
         moveWeight,

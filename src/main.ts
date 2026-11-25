@@ -435,10 +435,10 @@ function strike(x: number, z: number) {
               0.15,
           )
         : sweep && flight
-          ? Math.min(0.065, (flight.duration - flight.elapsed) * 0.22)
+          ? Math.min(0.09, (flight.duration - flight.elapsed) * 0.25)
           : 0.105,
       cut: slam ? 0.22 : sweep ? 0.2 : 0.18,
-      follow: slam ? 0.3 : sweep ? 0.13 : 0.19,
+      follow: slam ? 0.3 : sweep ? 0.18 : 0.19,
     };
     gait.carry = attack.carry;
     gait.brace = 0;
