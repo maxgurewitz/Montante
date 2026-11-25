@@ -49,7 +49,7 @@ const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
 function acquire(key: string, draw: () => Splat[]) {
   let part = parts.get(key);
   if (!part) {
-    part = { mesh: cloud(draw(), true), users: 0 };
+    part = { mesh: cloud(draw(), true, key.startsWith("enemy")), users: 0 };
     parts.set(key, part);
   }
   part.users++;
@@ -172,6 +172,17 @@ export class Figure {
             : buildHeroPart(kind as HeroPart, side),
         ),
       );
+      if (beast) {
+        const mat = (node.children[0] as THREE.Mesh)
+          .material as THREE.ShaderMaterial;
+        mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
+        mat.uniforms.faceSpec.value.set(
+          [0.355, 0.465, 0.36, 0.43, 0.34][form],
+          form === 0 ? -0.219 : form === 1 ? -0.203 : -0.188,
+          form === 0 ? 0.184 : form === 1 ? 0.202 : 0.182,
+          form,
+        );
+      }
       (parent?.node ?? this.root).add(node);
       const bone = { node, parent, tip, geometryKey };
       this.bones.push(bone);
@@ -416,8 +427,8 @@ export class Figure {
       smooth(a, (releaseAt + contactAt) / 2, contactAt) *
       (1 - smooth(a, recoverAt, 0.95));
     this.jaw!.node.rotation.x = -(
-      0.23 +
-      0.09 * breath +
+      0.095 +
+      0.045 * breath +
       0.14 * gait +
       0.66 * wind +
       0.3 * release -
@@ -1235,6 +1246,10 @@ export class DeathFX {
           mat.uniforms.brazierCenters = (
             mesh.material as THREE.ShaderMaterial
           ).uniforms.brazierCenters;
+          for (const name of ["guardHair", "beastHide", "beastFront"])
+            mat.uniforms[name].value = (
+              mesh.material as THREE.ShaderMaterial
+            ).uniforms[name].value;
           const face = wetCutFace();
           this.cutMaterials.push(mat, face);
           node.add(

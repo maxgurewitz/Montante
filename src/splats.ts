@@ -7,7 +7,31 @@ export type Splat = {
   q?: THREE.Quaternion;
   m?: number;
   rough?: number;
+  fiber?: boolean;
+  skin?: "face" | "undercoat" | "scales" | "chin";
 };
+
+// The atlases are shared by every enemy and retained while the game is open.
+let guardHair: THREE.Texture | undefined,
+  beastHide: THREE.Texture | undefined,
+  beastFront: THREE.Texture | undefined;
+function beastTextures() {
+  const loader = new THREE.TextureLoader();
+  guardHair ??= loader.load(new URL("./guard-hair.webp", import.meta.url).href);
+  beastHide ??= loader.load(new URL("./beast-hide.webp", import.meta.url).href);
+  beastFront ??= loader.load(
+    new URL("./beast-front.webp", import.meta.url).href,
+  );
+  beastFront.colorSpace = THREE.SRGBColorSpace;
+  beastHide.colorSpace = THREE.SRGBColorSpace;
+  return {
+    guardHair: { value: guardHair },
+    beastHide: { value: beastHide },
+    beastFront: { value: beastFront },
+    headScale: { value: new THREE.Vector3(1, 1, 1) },
+    faceSpec: { value: new THREE.Vector4() },
+  };
+}
 
 export const brazierCenters = Array.from(
   { length: 4 },
@@ -188,6 +212,11 @@ flat varying vec4 splatRotation;
 varying float centerDepth;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
+#ifdef BEAST_SURFACE
+uniform sampler2D guardHair, beastHide, beastFront;
+uniform vec3 headScale;
+uniform vec4 faceSpec;
+#endif
 #ifdef CUT_SECTION
 uniform vec4 cutPlane;
 #endif
@@ -264,6 +293,16 @@ void main() {
     planeNormal *= dot(planeNormal,vec3(-cameraSlope,1.)) < 0. ? -1. : 1.;
     normal = normalize(mix(normal,planeNormal,.94*(1.-smoothstep(.08,.21,flatness))));
   }
+  #ifdef BEAST_SURFACE
+  // Curved skin beneath the coat and across a muzzle rolls into shadow
+  // continuously, including between adjacent oriented surface samples.
+  if(flatness<.36 && materialFinish.x!=-1.){
+    vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
+    float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
+    vec3 curved=vec3(unitSurface.xy*.30,side);
+    normal=normalize(transpose(inverseAxes)*(curved*splatRadii));
+  }
+  #endif
   vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
   vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
   vec3 key = normalize(vec3(.30,.45,-1.));
@@ -286,6 +325,53 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef BEAST_SURFACE
+  if(metal < -1.5 && metal > -2.5){
+    vec3 h=surface/headScale;
+    float u=mix(.055,.64,clamp((h.z+faceSpec.x+.023)/(faceSpec.y+faceSpec.x+.023),0.,1.));
+    u+=.35*clamp((h.z-faceSpec.y)/(.13-faceSpec.y),0.,1.);
+    float v=clamp(.64+(h.y-faceSpec.z)*2.65-.12*(1.-smoothstep(.06,.64,u)),.025,.978);
+    vec3 hide=texture2D(beastHide,vec2((faceSpec.w+u)/5.,v)).rgb;
+    // Front and lateral reference plates meet behind the orbital arch.
+    float halfWidth=faceSpec.w==1.? .245 : faceSpec.w==0.? .215:.194;
+    float across=h.x/halfWidth;
+    float frontU=clamp(.50+.46*across,.014,.986);
+    float frontV=clamp(.665+2.10*(h.y-faceSpec.z)+.58*(h.z-faceSpec.y),.032,.986);
+    vec3 front=texture2D(beastFront,vec2((faceSpec.w+frontU)/5.,frontV)).rgb;
+    float temple=smoothstep(faceSpec.y+.015,faceSpec.y+.17,h.z)*smoothstep(.40,.92,abs(across));
+    hide=mix(front,hide,temple);
+    vec3 fill=vec3(.53,.57,.64)+sunlight*vec3(.69,.52,.38)+.42*emberColor*fireDiffuse;
+    lit=hide*fill;
+    float eye=1.-smoothstep(.045,.105,length((vec2(u,v)-vec2(.64,.64))*vec2(1.,1.35)));
+    lit+=vec3(.13,.105,.073)*eye*pow(max(dot(reflect(-viewDirection,normalWorld),key),0.),32.);
+  }else if(metal < -4.5){
+    vec3 h=surface/headScale;
+    vec2 uv=vec2(clamp(.5+h.x*2.4,.03,.97),clamp(.12+1.4*h.y+.1*h.z,.025,.25));
+    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(.5+.34*sky+.46*sunlight);
+  }else if(metal < -3.5){
+    vec2 uv=fract(vec2(surface.z*4.+surface.x*4.1,surface.y*5.));
+    vec3 hide=texture2D(beastHide,vec2((1.+.10+uv.x*.26)/5.,.47+uv.y*.26)).rgb;
+    lit=mix(lit,hide*(.65+.48*sunlight+.32*sky),.66);
+  }else if(metal < -2.5){
+    // Mirror at boundaries to keep the dye and grain continuous across splats.
+    vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
+    float grain=texture2D(guardHair,vec2(.12+.76*uv.x,.10+.72*uv.y)).r;
+    vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
+    vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
+    lit=mix(lit,pelt*(.62+.60*sunlight+.18*sky+.25*emberColor),.67)*(.74+.48*grain);
+  }else if(metal<0.){
+    float t=clamp(.5+.5*unitSurface.y,0.,1.);
+    float seed=fract(dot(splatCenter,vec3(31.7,29.1,51.3)));
+    float u=.5+.5*unitSurface.x;
+    vec4 fiber=texture2D(guardHair,vec2(mix(u,1.-u,step(.5,seed)),t));
+    if(fiber.a<.24)discard;
+    opacity*=fiber.a;
+    vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
+    float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
+    lit=baseColor*(.50+.58*sky+.45*sunlight+.22*sheen)*(.39+1.30*fiber.r)
+      +baseColor*emberColor*.23;
+  }
+  #endif
   if (metal > .01) {
     float small = paintField(brush*2.41 + vec3(12.7,5.1,8.3));
     // Filter fine brush relief when a fragment spans several marks.
@@ -306,6 +392,13 @@ void main() {
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
     lit = mix(lit,baseColor*(.22+.30*sunlight) + reflection*tint*polished,metal);
   }
+  #ifdef BEAST_SURFACE
+  if(metal==0.){
+    float fine=paintField(surface*vec3(116.,90.,123.));
+    float visible=1.-smoothstep(.006,.033,length(fwidth(surface)));
+    lit*=1.+(fine-.5)*.30*visible;
+  }
+  #endif
   #ifdef FIGHTER_BLOOD
     float stain=0.;
     for(int i=0;i<8;i++){
@@ -429,10 +522,23 @@ function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
   const color = new THREE.Color();
   const box = new THREE.Box3();
   const bound = new THREE.Vector3();
-  splats.forEach(({ p, s, c, q, m = 0, rough = 0.82 }, i) => {
+  splats.forEach(({ p, s, c, q, m = 0, rough = 0.82, fiber, skin }, i) => {
     centers.set(p, i * 3);
     finishes.set(
-      [THREE.MathUtils.clamp(m, 0, 1), THREE.MathUtils.clamp(rough, 0.06, 1)],
+      [
+        fiber
+          ? -1
+          : skin === "face"
+            ? -2
+            : skin === "undercoat"
+              ? -3
+              : skin === "chin"
+                ? -5
+                : skin === "scales"
+                  ? -4
+                  : THREE.MathUtils.clamp(m, 0, 1),
+        THREE.MathUtils.clamp(rough, 0.06, 1),
+      ],
       i * 2,
     );
     const size = Math.max(0.001, ...s) * 1.12;
@@ -487,6 +593,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
   for (const sample of source) {
     const [a, b, c] = sample.s;
     if (
+      sample.fiber ||
       !sample.q ||
       c > Math.min(a, b) * 0.36 ||
       Math.min(a, b) > spacing * 1.7
@@ -515,7 +622,9 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
       "/" +
       direction +
       "/" +
-      finish;
+      finish +
+      "/" +
+      (sample.skin ?? "");
     const members = cells.get(key);
     if (members) members.push(sample);
     else cells.set(key, [sample]);
@@ -580,28 +689,35 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
       c: finalColor.clone().multiplyScalar(1 / weight),
       m: metal / weight,
       rough: roughness / weight,
+      skin: members[0].skin,
     });
   }
   return result;
 }
 
-export function cloud(source: Splat[], character = false): THREE.Mesh {
+export function cloud(
+  source: Splat[],
+  character = false,
+  beast = false,
+): THREE.Mesh {
   const splats = metalBrushwork(source);
   const geometry = splatGeometry(splats);
   const material = new THREE.ShaderMaterial({
     vertexShader,
     fragmentShader,
+    defines: beast ? { BEAST_SURFACE: 1 } : {},
     fog: true,
     transparent: true,
     depthWrite: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      ...(beast ? beastTextures() : {}),
       brazierCenters: { value: brazierCenters },
     },
   });
   const mesh = new THREE.Mesh(geometry, material);
   if (!character || splats.length < 160) return mesh;
-  const reduced = reduceSurface(splats, 0.071);
+  const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
   if (reduced.length > splats.length * 0.87) return mesh;
   const coarse = splatGeometry(reduced);
   // The template owns both buffers. Three's native LOD clones only the mesh
