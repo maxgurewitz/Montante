@@ -72,8 +72,7 @@ let mode: Mode = "ready",
   clock = 0,
   swing = -1,
   side = 1;
-let recovery = 0,
-  flash = 0,
+let flash = 0,
   shake = 0,
   freeze = 0,
   intermission = 0,
@@ -268,7 +267,7 @@ function nextWave(staged = false) {
   hud();
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || recovery > 0) return false;
+  if (mode !== "playing" || swing >= 0) return false;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
   if (directional) {
@@ -554,7 +553,6 @@ function updateHero(dt: number) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     hero.bladeTip.getWorldPosition(bladeStart.b);
   }
-  recovery = Math.max(0, recovery - dt);
   const keys = controls.keys;
   motion.copy(controls.move);
   motion.x += Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
@@ -612,18 +610,13 @@ function updateHero(dt: number) {
     if (swing === 0) {
       swing = -1;
       unwinding = false;
-      recovery = 0.1;
     }
   } else if (
     swing >= cutEnd &&
     (leavingFollowThrough || motion.lengthSq() > 0.06)
   ) {
     leavingFollowThrough = true;
-    // Locomotion interrupts the follow-through. Blend into the far guard
-    // and keep the weapon's original ready time.
-    recovery =
-      Math.max(0, attack.windup + attack.cut + attack.follow - attackTime) +
-      attack.cooldown;
+    // Blend back into the opposite guard while resuming locomotion.
     swing = Math.min(1, swing + (dt * (1 - cutEnd)) / 0.13);
     attackTime += dt;
     if (swing >= 1) {
@@ -674,7 +667,6 @@ function updateHero(dt: number) {
     cutting = swing >= cutStart && previous < cutEnd;
     if (swing >= 1) {
       swing = -1;
-      recovery = attack.cooldown;
       side *= -1;
     }
   }
@@ -803,7 +795,6 @@ function reset() {
   gait.spin = 0;
   unwinding = false;
   leavingFollowThrough = false;
-  recovery = 0;
   flash = 0;
   shake = 0;
   freeze = 0;
@@ -929,9 +920,9 @@ renderer.setAnimationLoop((now: number) => {
     camera.lookAt(cameraTarget);
   }
   const strikeLabel =
-    swing < 0 && recovery <= 0
+    swing < 0
       ? "Strike"
-      : swing >= 0 && !leavingFollowThrough
+      : swing < cutEnd && !unwinding
         ? "Swinging"
         : "Recovering";
   if (bladeLabel.textContent !== strikeLabel)

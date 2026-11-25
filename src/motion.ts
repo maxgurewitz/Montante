@@ -114,10 +114,9 @@ export function swingTiming(speed: number, alignment: number) {
     carry,
     brace,
     damage: 1 + 1.5 * carry,
-    cooldown: 0.69 + 0.14 * brace,
     windup: 0.78 - 0.39 * carry + 0.16 * brace,
     cut: 0.3 - 0.14 * carry + 0.04 * brace,
-    follow: 0.42 + 0.12 * carry + 0.08 * brace,
+    follow: 0.25 + 0.07 * carry + 0.05 * brace,
   };
 }
 export function swingPhase(
