@@ -123,6 +123,85 @@ export class BloodFilm extends T.InstancedMesh<
   }
 }
 
+// A short-lived fan of suspended mist. Drag arrests the fine spray while the
+// liquid droplets continue along their ballistic paths.
+function bloodMist(blow: Blow, speed: number, lethal: boolean) {
+  const count = lethal ? 19 : 10;
+  const geometry = new T.InstancedBufferGeometry();
+  const quad = new T.PlaneGeometry(2, 2);
+  geometry.index = quad.index;
+  geometry.setAttribute("position", quad.getAttribute("position"));
+  const impulses = new Float32Array(count * 3);
+  const shapes = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const impulse = blow.travel
+      .clone()
+      .multiplyScalar((1.5 + speed) * (0.55 + Math.random()))
+      .addScaledVector(blow.plane.normal, (Math.random() - 0.5) * 3.6);
+    impulse.x += (Math.random() - 0.5) * 2.4;
+    impulse.z += (Math.random() - 0.5) * 2.4;
+    impulse.y += 0.9 + Math.random() * 2;
+    impulse.toArray(impulses, i * 3);
+    shapes.set(
+      [
+        Math.random() * 6.28,
+        0.23 + Math.random() * 0.23,
+        0.45 + Math.random() * 0.46,
+      ],
+      i * 3,
+    );
+  }
+  geometry.setAttribute("impulse", new T.InstancedBufferAttribute(impulses, 3));
+  geometry.setAttribute("shape", new T.InstancedBufferAttribute(shapes, 3));
+  geometry.instanceCount = count;
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      age: { value: 0 },
+      floorY: { value: groundY },
+      brazierCenters: { value: brazierCenters },
+    },
+    vertexShader: `
+      attribute vec3 impulse,shape;
+      uniform float age, floorY;
+      uniform vec3 brazierCenters[4];
+      varying vec2 at;
+      varying float fade, phase, warmth;
+      ${nearestFireShader}
+      void main(){
+        float t=clamp(age/shape.z,0.,1.);
+        vec3 center=modelMatrix[3].xyz+impulse*(1.-exp(-3.8*age))/3.8;
+        center.y=max(floorY+.07,center.y+.18*age-.32*age*age);
+        vec3 fire; nearestFire(center,fire,warmth);
+        vec4 eye=viewMatrix*vec4(center,1.);
+        float radius=shape.y*(.2+1.65*sqrt(t));
+        eye.xy+=position.xy*radius;
+        at=position.xy; phase=shape.x;
+        fade=(1.-smoothstep(.12,1.,t))*.32;
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader: `
+      varying vec2 at;
+      varying float fade, phase, warmth;
+      void main(){
+        vec2 q=at+.09*vec2(sin(at.y*6.+phase),cos(at.x*5.-phase));
+        float density=exp(-3.*dot(q,q))*(1.-smoothstep(.68,1.,length(at)));
+        float alpha=fade*density;
+        if(alpha<.004) discard;
+        vec3 tint=mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
+        gl_FragColor=vec4(tint,alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mist = new T.Mesh(geometry, material);
+  mist.position.copy(blow.point);
+  mist.frustumCulled = false;
+  mist.renderOrder = 2;
+  return mist;
+}
+
 type BleedPoint = {
   node: T.Group;
   rim: T.BufferAttribute;
@@ -140,6 +219,7 @@ export class BloodSpill {
   private pools: Pool[] = [];
   private film = new BloodFilm(104);
   private spray: T.Mesh;
+  private mist: ReturnType<typeof bloodMist> | undefined;
   private age = 0;
   private spots = 0;
   private readonly firstPool: number;
@@ -185,7 +265,8 @@ export class BloodSpill {
       (
         this.spray.geometry.getAttribute(attr) as T.InstancedBufferAttribute
       ).setUsage(T.DynamicDrawUsage);
-    scene.add(this.spray, this.film);
+    this.mist = bloodMist(blow, speed, lethal);
+    scene.add(this.spray, this.film, this.mist);
     this.draw();
   }
   addWound(node: T.Group, cap: T.BufferGeometry) {
@@ -263,6 +344,10 @@ export class BloodSpill {
   }
   update(dt: number) {
     this.age += dt;
+    if (this.mist) {
+      this.mist.material.uniforms.age.value = this.age;
+      if (this.age >= 0.91) this.clearMist();
+    }
     if (this.age > 12) return false;
     for (const w of this.outlets) {
       if (this.age < 0.18 || this.age > 9.5) break;
@@ -313,7 +398,15 @@ export class BloodSpill {
     this.draw();
     return true;
   }
+  private clearMist() {
+    if (!this.mist) return;
+    this.mist.removeFromParent();
+    this.mist.geometry.dispose();
+    this.mist.material.dispose();
+    this.mist = undefined;
+  }
   dispose() {
+    this.clearMist();
     this.spray.removeFromParent();
     this.spray.geometry.dispose();
     (this.spray.material as T.Material).dispose();
