@@ -72,7 +72,12 @@ type Enemy = {
   timer: number;
   cycle: number;
   hit: boolean;
-  stun: number;
+  stagger?: {
+    age: number;
+    duration: number;
+    distance: number;
+    direction: T.Vector2;
+  };
   pace: number;
   pursuit: number;
   attackDistance: number;
@@ -288,7 +293,6 @@ function spawn() {
     timer: 0.65 + Math.random(),
     cycle: -1,
     hit: false,
-    stun: 0,
     pursuit: 0,
     attackDistance: 0,
     velocity: new T.Vector3(),
@@ -568,12 +572,8 @@ const shoulders = ["arm-left", "arm-right"].map(
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
   fighterBlood.hit(blow, e.hp <= 0);
-  e.stun = 0.4 + 0.24 * attack.carry;
-  e.cycle = -1;
-  e.timer = 0.65;
   freeze = 0.045;
   shake = 0.095 + 0.06 * attack.carry;
-  const dir = new T.Vector3(dx / Math.max(0.01, d), 0, dz / Math.max(0.01, d));
   if (e.hp <= 0) {
     deaths.push(new DeathFX(e.fig, scene, blow, e.velocity));
     enemies.splice(enemies.indexOf(e), 1);
@@ -583,9 +583,49 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   } else {
     hitSprays.push(new BloodSpill(scene, blow, false));
     if (hitSprays.length > 8) hitSprays.shift()!.dispose();
-    const shove =
-      (0.48 + 0.65 * attack.carry) / Math.sqrt(bestiary[e.fig.form].mass);
-    move(e.fig, dir.x * shove, dir.z * shove);
+    const mass = bestiary[e.fig.form].mass;
+    const force =
+      0.87 +
+      0.48 * attack.carry +
+      0.23 * T.MathUtils.clamp(blow.speed / 30, 0, 1);
+    const response = force / Math.pow(mass, 0.78);
+    const direction = new T.Vector2(blow.travel.x, blow.travel.z);
+    // A descending blow primarily buckles the knees; its small horizontal
+    // component pushes away from the attacker rather than following noise.
+    const lateral = Math.min(1, direction.length());
+    const outward = new T.Vector2(dx, dz);
+    if (d < 0.001)
+      outward.set(
+        -Math.sin(hero.root.rotation.y),
+        -Math.cos(hero.root.rotation.y),
+      );
+    direction
+      .multiplyScalar(lateral)
+      .addScaledVector(outward.normalize(), 0.28 + 0.72 * (1 - lateral))
+      .normalize();
+    const yaw = e.fig.root.rotation.y,
+      c = Math.cos(yaw),
+      s = Math.sin(yaw);
+    e.fig.recoil = {
+      x: direction.x * c - direction.y * s,
+      z: direction.x * s + direction.y * c,
+      strength: Math.min(1.6, response),
+      phase: 0,
+      drop: Math.max(0, -blow.travel.y),
+      air: Math.max(
+        0,
+        e.fig.bones[0].node.position.y - bestiary[e.fig.form].hip,
+      ),
+    };
+    e.stagger = {
+      age: 0,
+      duration: 0.12 + 0.4 * response,
+      distance: 0.74 * response * (0.45 + 0.55 * lateral),
+      direction,
+    };
+    e.cycle = -1;
+    e.pursuit = 0;
+    e.timer = e.stagger.duration + 0.18;
   }
 }
 // World-space contact survives changes in heading while the runner pivots.
@@ -1188,9 +1228,20 @@ function updateEnemies(dt: number) {
     const lastX = p.x,
       lastZ = p.z;
     let distance = 0;
-    e.stun = Math.max(0, e.stun - dt);
     e.timer -= dt;
-    if (e.stun <= 0) {
+    if (e.stagger) {
+      const hit = e.stagger,
+        prev = hit.age / hit.duration;
+      hit.age = Math.min(hit.duration, hit.age + dt);
+      const phase = hit.age / hit.duration;
+      const slide = hit.distance * ((1 - prev) ** 3 - (1 - phase) ** 3);
+      move(e.fig, hit.direction.x * slide, hit.direction.y * slide);
+      e.fig.recoil!.phase = phase;
+      if (phase >= 1) {
+        e.stagger = undefined;
+        e.fig.recoil = undefined;
+      }
+    } else {
       if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
         const range = species.lunge + species.size;
@@ -1333,7 +1384,7 @@ function updateEnemies(dt: number) {
           distance
         : 1;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
-    e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, e.stun * 2);
+    e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
   }
 }
 function advanceWave(dt: number) {

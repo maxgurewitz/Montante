@@ -104,6 +104,14 @@ function solveLimb(
 
 export class Figure {
   readonly root = new THREE.Group();
+  recoil?: {
+    x: number;
+    z: number;
+    strength: number;
+    phase: number;
+    drop: number;
+    air: number;
+  };
   readonly bones: Bone[] = [];
   readonly bladeTip = new THREE.Object3D();
   readonly bladeHeel = new THREE.Object3D();
@@ -516,6 +524,31 @@ export class Figure {
       hip.position.z -= (bull ? 0.16 : 0.1) * recoil;
       this.spine.node.rotation.x -= (bull ? 0.19 : 0.13) * recoil;
     }
+    const hit = this.recoil;
+    const flinch = hit
+      ? hit.strength *
+        (0.28 + 0.72 * smooth(hit.phase, 0, 0.14)) *
+        (1 - smooth(hit.phase, 0.19, 0.85))
+      : 0;
+    const catchStep = hit
+      ? hit.strength *
+        smooth(hit.phase, 0.1, 0.48) *
+        (1 - smooth(hit.phase, 0.62, 1))
+      : 0;
+    if (hit) {
+      const bend = 0.44 * flinch - 0.18 * catchStep;
+      hip.position.x += hit.x * (0.12 * flinch - 0.035 * catchStep);
+      hip.position.z += hit.z * (0.12 * flinch - 0.035 * catchStep);
+      hip.position.y +=
+        hit.air * (1 - smooth(hit.phase, 0, 0.49)) -
+        (0.1 + 0.14 * hit.drop) * flinch -
+        0.11 * catchStep;
+      hip.rotation.z -= hit.x * 0.19 * flinch;
+      this.spine.node.rotation.x += hit.z * bend - 0.22 * hit.drop * flinch;
+      this.spine.node.rotation.z -= hit.x * bend;
+      this.head.node.rotation.y -= hit.x * 0.3 * flinch;
+      this.head.node.rotation.x += hit.z * 0.17 * flinch;
+    }
     const hipInverse = hip.quaternion.clone().invert();
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
@@ -551,7 +584,21 @@ export class Figure {
         leaping && a >= releaseAt && a < recoverAt
           ? 0
           : Math.max(inStance, sign !== side || leaping ? preload : 0, landing);
-      this.plantPaw(i, aim, a > 0 ? stanceGrip : 0, 0.63);
+      const catching = hit && i === (hit.x >= 0 ? 1 : 0);
+      if (hit && catching) {
+        aim.x += hit.x * 0.37 * catchStep;
+        aim.z += hit.z * 0.37 * catchStep;
+        aim.y +=
+          0.23 *
+          hit.strength *
+          Math.sin(Math.PI * clamp((hit.phase - 0.04) / 0.55, 0, 1));
+      }
+      this.plantPaw(
+        i,
+        aim,
+        hit && !catching ? Math.min(1, flinch) : a > 0 ? stanceGrip : 0,
+        0.63,
+      );
       aim.sub(hip.position).applyQuaternion(hipInverse);
       const ankle = this.feet[i].node.position;
       solveLimb(
@@ -622,6 +669,11 @@ export class Figure {
         0,
         -sign * 0.12,
       );
+      if (hit) {
+        this.arms[i].node.rotation.z +=
+          sign * (0.34 * flinch + 0.16 * catchStep);
+        this.forearms[i].node.rotation.x += 0.32 * flinch;
+      }
       if (bull || reptile) {
         // Horns and jaws carry these strikes. Brace with the near forelimb
         // and draw the far elbow beside the ribs as the chest passes over it.
