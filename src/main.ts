@@ -267,7 +267,7 @@ function nextWave(staged = false) {
   hud();
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || recovery > 0) return;
+  if (mode !== "playing" || swing >= 0 || recovery > 0) return false;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
   if (directional) {
@@ -292,6 +292,7 @@ function strike(x: number, z: number) {
   swing = 0;
   struck.clear();
   ribbonCount = 0;
+  return true;
 }
 function updateAttackTiming() {
   const speed = entryVelocity.length();
@@ -334,6 +335,7 @@ function refineAim(x: number, z: number) {
 function cancelStrike() {
   if (swing >= 0 && swing < cutStart) unwinding = true;
 }
+const bladeLabel = el("blade-label");
 const controls = new Controls(
   () => mode === "playing",
   toggle,
@@ -901,6 +903,14 @@ renderer.setAnimationLoop((now: number) => {
     cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
     camera.lookAt(cameraTarget);
   }
+  const strikeLabel =
+    swing < 0 && recovery <= 0
+      ? "Strike"
+      : swing >= 0 && !leavingFollowThrough
+        ? "Swinging"
+        : "Recovering";
+  if (bladeLabel.textContent !== strikeLabel)
+    bladeLabel.textContent = strikeLabel;
   shadows.update(hero, enemies);
   resolve.render(scene, camera);
 });

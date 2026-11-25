@@ -202,6 +202,15 @@ small,
   touch-action: none;
   cursor: crosshair;
 }
+.pad > * {
+  pointer-events: none;
+}
+#blade::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+}
 .pad i {
   position: absolute;
   left: 33%;

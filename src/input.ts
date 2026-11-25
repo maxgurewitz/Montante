@@ -10,7 +10,7 @@ export class Controls {
     active: () => boolean,
     pause: () => void,
     start: () => void,
-    strike: (x: number, z: number) => void,
+    strike: (x: number, z: number) => boolean,
     refineAim: (x: number, z: number) => void,
     cancel: () => void,
   ) {
@@ -19,8 +19,12 @@ export class Controls {
       const knob = pad.querySelector("i")!;
       let pointer: number | null = null;
       let engaged = false;
+      let ownsWindup = false;
+      let crossed = false;
       const reset = () => {
         pointer = null;
+        ownsWindup = false;
+        crossed = false;
         engaged = false;
         value.set(0, 0);
         knob.style.transform = "";
@@ -38,14 +42,16 @@ export class Controls {
         knob.style.transform =
           "translate(" + value.x * r + "px," + value.y * r + "px)";
         if (sword && value.length() > 0.38 && !engaged) {
-          strike(value.x, value.y);
+          crossed = true;
+          ownsWindup = strike(value.x, value.y);
           engaged = true;
-        } else if (sword && engaged && value.length() > 0.38) {
+        } else if (sword && ownsWindup && engaged && value.length() > 0.38) {
           refineAim(value.x, value.y);
         }
         if (engaged && value.length() < 0.25) {
           engaged = false;
-          cancel();
+          if (ownsWindup) cancel();
+          ownsWindup = false;
         }
       };
       pad.onpointerdown = (event) => {
@@ -56,14 +62,24 @@ export class Controls {
         drag(event);
       };
       pad.onpointermove = (event) => {
-        if (event.pointerId === pointer) drag(event);
+        if (event.pointerId !== pointer) return;
+        if (sword) {
+          for (const sample of event.getCoalescedEvents?.() ?? []) drag(sample);
+        }
+        drag(event);
       };
-      pad.onlostpointercapture =
-        pad.onpointercancel =
-        pad.onpointerup =
-          (event) => {
-            if (event.pointerId === pointer) reset();
-          };
+      pad.onpointerup = (event) => {
+        if (event.pointerId !== pointer) return;
+        // A fast flick can reach the rim on the release sample alone.
+        if (sword && !crossed) drag(event);
+        reset();
+      };
+      pad.onpointercancel = (event) => {
+        if (event.pointerId === pointer) reset();
+      };
+      pad.onlostpointercapture = (event) => {
+        if (event.target === pad && event.pointerId === pointer) reset();
+      };
     };
     stick("move", this.move, false);
     stick("blade", this.blade, true);
