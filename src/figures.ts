@@ -455,12 +455,15 @@ export class Figure {
     );
     const restYaw = Math.atan2(blade.x, -blade.z);
     const restPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
-    const yawDelta = bladeAzimuth(a, d, carry) - restYaw;
-    const engagement =
-      THREE.MathUtils.smootherstep(a, 0, cutStart) *
-      (1 - THREE.MathUtils.smootherstep(a, cutEnd, 1));
+    // A completed cut parks the blade on the far side. That guard is the
+    // starting pose for the return cut, even after movement or a long pause.
+    const wind = THREE.MathUtils.smootherstep(a, 0, cutStart);
+    const settle = THREE.MathUtils.smootherstep(a, cutEnd, 1);
+    const engagement = wind * (1 - settle);
+    const guardSide = d * (1 - 2 * settle);
     const yaw =
-      restYaw + engagement * Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
+      d * restYaw * (1 - wind - settle) +
+      engagement * bladeAzimuth(a, d, carry);
     const attackPitch = Math.atan(
       0.53 + 0.21 * carry - (0.85 + 0.39 * carry) * cut + 0.08 * brace,
     );
@@ -482,7 +485,7 @@ export class Figure {
     const bladeInChest = blade.clone().applyQuaternion(inChest);
     const grasp = THREE.MathUtils.smootherstep(load, 0.02, 0.63);
     const wrist = new THREE.Vector3(
-      body.shoulderHalfWidth + 0.032 + 0.014 * stride,
+      0.03 + guardSide * (body.shoulderHalfWidth + 0.002) + 0.014 * stride,
       body.shoulderY - body.spineY - 0.044 + 0.011 * Math.sin(phase) * speed,
       -0.217 + drive * 0.19 - 0.017 * stride,
     );

@@ -5,7 +5,6 @@ import {
   stepFrequency,
   swingTiming,
   swingPhase,
-  bladeAzimuth,
   cutProgress,
   cutStart,
   cutEnd,
@@ -121,6 +120,7 @@ const gait: RunPose = {
   carry: 0,
   brace: 0,
 };
+const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const shadows = new FigureShadows(scene);
@@ -285,22 +285,27 @@ function strike(x: number, z: number) {
 function startStrike() {
   if (!bufferedStrike) return;
   aimAngle = bufferedStrike.heading;
-  side = bufferedStrike.directional ? 1 : -side;
   bufferedStrike = null;
-  const speed = velocity.length();
-  const alignment =
-    speed > 0
-      ? (-Math.sin(aimAngle) * velocity.x - Math.cos(aimAngle) * velocity.y) /
-        speed
-      : 0;
-  attack = swingTiming(Math.min(1, speed / sprintSpeed), alignment);
+  entryVelocity.copy(velocity);
   attackTime = 0;
-  gait.carry = attack.carry;
-  gait.brace = attack.brace;
-  hero.root.rotation.y = aimAngle;
+  updateAttackTiming();
   swing = 0;
   struck.clear();
   ribbonCount = 0;
+}
+function updateAttackTiming() {
+  const speed = entryVelocity.length();
+  const alignment = speed
+    ? (-Math.sin(aimAngle) * entryVelocity.x -
+        Math.cos(aimAngle) * entryVelocity.y) /
+      speed
+    : 0;
+  const next = swingTiming(Math.min(1, speed / sprintSpeed), alignment);
+  // Refining aim preserves the amount of windup already animated.
+  attackTime *= next.windup / attack.windup;
+  attack = next;
+  gait.carry = attack.carry;
+  gait.brace = attack.brace;
 }
 function launch() {
   if (mode === "dead") {
@@ -410,12 +415,12 @@ function trail() {
   ribbonCount++;
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
-  e.hp--;
-  e.stun = 0.4;
+  e.hp -= attack.damage;
+  e.stun = 0.4 + 0.24 * attack.carry;
   e.cycle = -1;
   e.timer = 0.65;
   freeze = 0.045;
-  shake = 0.095;
+  shake = 0.095 + 0.06 * attack.carry;
   const dir = new T.Vector3(dx / Math.max(0.01, d), 0, dz / Math.max(0.01, d));
   if (e.hp <= 0) {
     deaths.push(new DeathFX(e.fig, scene, dir));
@@ -423,7 +428,10 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
     kills++;
     hud();
     if (deaths.length > 14) deaths.shift()!.dispose();
-  } else move(e.fig, dir.x * 0.48, dir.z * 0.48);
+  } else {
+    const shove = 0.48 + 0.65 * attack.carry;
+    move(e.fig, dir.x * shove, dir.z * shove);
+  }
 }
 // World-space contact survives changes in heading while the runner pivots.
 let turnPlant:
@@ -482,7 +490,42 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (t >= 1) turnPlant = undefined;
   return Math.min(cap, freeLimit);
 }
+// Sweep the blade visible on screen between animation samples. Enemies have
+// upright collision volumes, so contact is measured on the ground plane.
+const bladeStart = new T.Triangle(),
+  bladeFinish = new T.Triangle();
+const contactTarget = new T.Vector3(),
+  closest = new T.Vector3();
+function bladeContacts() {
+  hero.bladeTip.getWorldPosition(bladeStart.c).y = 0;
+  bladeFinish.a.copy(bladeStart.a);
+  bladeFinish.b.copy(bladeStart.c);
+  hero.bladeHeel.getWorldPosition(bladeFinish.c).y = 0;
+  for (const e of [...enemies]) {
+    if (struck.has(e)) continue;
+    contactTarget.copy(e.fig.root.position).y = 0;
+    const distance = Math.min(
+      bladeStart
+        .closestPointToPoint(contactTarget, closest)
+        .distanceToSquared(contactTarget),
+      bladeFinish
+        .closestPointToPoint(contactTarget, closest)
+        .distanceToSquared(contactTarget),
+    );
+    if (distance <= 0.48 ** 2) {
+      struck.add(e);
+      const dx = contactTarget.x - player.x,
+        dz = contactTarget.z - player.z;
+      damageEnemy(e, dx, dz, Math.hypot(dx, dz));
+    }
+  }
+}
 function updateHero(dt: number) {
+  let cutting = false;
+  if (swing >= 0 && swing < cutEnd) {
+    hero.bladeHeel.getWorldPosition(bladeStart.a).y = 0;
+    hero.bladeTip.getWorldPosition(bladeStart.b).y = 0;
+  }
   recovery = Math.max(0, recovery - dt);
   const keys = controls.keys;
   motion.copy(controls.move);
@@ -506,8 +549,22 @@ function updateHero(dt: number) {
     }
   }
   if (swing < 0 && recovery <= 0) startStrike();
+  if (swing >= 0 && swing < 0.17) {
+    if (!bufferedStrike && controls.blade.length() > 0.38)
+      aimAngle = stickHeading(controls.blade.x, controls.blade.y);
+    updateAttackTiming();
+  }
   const speedBefore = velocity.length();
   const limit = swing < 0 ? sprintSpeed : 1.2 + 3.7 * attack.carry;
+  // An aligned charge carries the approach through the windup when the
+  // thumb lifts. Active countersteering can still brake the approach.
+  if (
+    swing >= 0 &&
+    swing < cutEnd &&
+    motion.lengthSq() < 0.01 &&
+    speedBefore > 0.01
+  )
+    motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const turn = steer(
     velocity,
     motion,
@@ -540,13 +597,14 @@ function updateHero(dt: number) {
     (gait.phase + (stride > 0 ? dt * stepFrequency(stride) : 0)) %
     (Math.PI * 2);
   if (swing >= 0) {
-    // Let the thumb settle during the windup. Once the blade is live, the
-    // rendered cut, lunge and damage sector keep the same world bearing.
-    if (swing < 0.17 && !bufferedStrike && controls.blade.length() > 0.38)
-      aimAngle = stickHeading(controls.blade.x, controls.blade.y);
-    hero.root.rotation.y = aimAngle;
     const previous = swing;
+    const remaining = delta(hero.root.rotation.y, aimAngle);
+    const maxTurn = (4.3 + 1.2 * attack.brace) * dt;
+    hero.root.rotation.y += T.MathUtils.clamp(remaining, -maxTurn, maxTurn);
     attackTime += dt;
+    // Finish the pivot before releasing the loaded blade across the aim line.
+    if (previous < cutStart && Math.abs(remaining) > maxTurn)
+      attackTime = Math.min(attackTime, attack.windup * 0.999);
     swing = swingPhase(attackTime, attack);
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
@@ -556,28 +614,11 @@ function updateHero(dt: number) {
       -Math.sin(aimAngle) * stepDistance,
       -Math.cos(aimAngle) * stepDistance,
     );
-    if (swing >= cutStart && previous < cutEnd) {
-      const from = -bladeAzimuth(previous, side, attack.carry),
-        to = -bladeAzimuth(swing, side, attack.carry);
-      const sectorCenter = aimAngle + (from + to) * 0.5,
-        sectorRadius = Math.abs(to - from) * 0.5 + 0.21;
-      for (const e of [...enemies]) {
-        const dx = e.fig.root.position.x - player.x,
-          dz = e.fig.root.position.z - player.z,
-          d = Math.hypot(dx, dz);
-        if (
-          !struck.has(e) &&
-          d < 3.05 &&
-          Math.abs(delta(sectorCenter, angle(dx, dz))) < sectorRadius
-        ) {
-          struck.add(e);
-          damageEnemy(e, dx, dz, d);
-        }
-      }
-    }
+    cutting = swing >= cutStart && previous < cutEnd;
     if (swing >= 1) {
       swing = -1;
-      recovery = 0.09 + 0.06 * attack.brace;
+      recovery = attack.cooldown;
+      side *= -1;
     }
   } else if (stride > 0.04) face(hero, angle(velocity.x, velocity.y), dt * 14);
   hurt = Math.max(0, hurt - dt * 3);
@@ -593,6 +634,7 @@ function updateHero(dt: number) {
     gait.plant.z = dx * Math.sin(yaw) + dz * Math.cos(yaw);
   }
   hero.animate(clock, stride, swing, side, hurt, gait);
+  if (cutting) bladeContacts();
   trail();
 }
 function updateEnemies(dt: number) {
@@ -692,6 +734,7 @@ function reset() {
   kills = 0;
   wave = 0;
   swing = -1;
+  side = 1;
   recovery = 0;
   flash = 0;
   shake = 0;
