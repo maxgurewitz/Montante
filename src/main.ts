@@ -569,26 +569,26 @@ let turnPlant:
       entrySpeed: number;
       entryHeading: number;
       exitSpeed: number;
-      slide: boolean;
       sign: number;
       foot: number;
       anchor: T.Vector3;
     }
   | undefined;
+const skidAngle = T.MathUtils.degToRad(70);
 function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (!unwinding && swing >= 0 && swing < cutEnd) {
     turnPlant = undefined;
     return freeLimit;
   }
-  if (!turnPlant && speed > sprintSpeed * 0.49 && motion.lengthSq() > 0.12) {
+  if (!turnPlant && speed > sprintSpeed * 0.64 && motion.lengthSq() > 0.12) {
     const change = delta(
       angle(velocity.x, velocity.y),
       angle(motion.x, motion.y),
     );
     const magnitude = Math.abs(change);
-    if (magnitude > 0.62) {
+    if (magnitude >= skidAngle) {
       const severity = T.MathUtils.clamp(
-        (magnitude - 0.62) / (Math.PI - 0.62),
+        (magnitude - skidAngle) / (Math.PI - skidAngle),
         0,
         1,
       );
@@ -599,12 +599,11 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
       anchor.x += forward.x * 0.34 - forward.y * outside * 0.18;
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
       turnPlant = {
-        slide: false,
         elapsed: 0,
-        duration: 0.34 + 0.17 * severity,
+        duration: 0.72 + 0.54 * severity,
         entrySpeed: speed,
         entryHeading: angle(velocity.x, velocity.y),
-        exitSpeed: speed * (0.47 - 0.42 * severity),
+        exitSpeed: speed * (0.4 - 0.375 * severity),
         sign,
         foot: outside < 0 ? 0 : 1,
         anchor,
@@ -614,25 +613,20 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (!turnPlant) return freeLimit;
   // Follow a rolling thumb through the first quarter-second of the plant.
   // Keep the loaded boot and incoming bearing as the turn deepens.
-  if (
-    turnPlant.elapsed < 0.25 &&
-    turnPlant.entrySpeed > sprintSpeed * 0.67 &&
-    motion.lengthSq() > 0.12
-  ) {
+  if (turnPlant.elapsed < 0.25 && motion.lengthSq() > 0.12) {
     const angleChange = Math.abs(
       delta(turnPlant.entryHeading, angle(motion.x, motion.y)),
     );
-    if (angleChange > 0.72) {
+    if (angleChange > skidAngle) {
       const severity = T.MathUtils.clamp(
-        (angleChange - 0.62) / (Math.PI - 0.62),
+        (angleChange - skidAngle) / (Math.PI - skidAngle),
         0,
         1,
       );
-      turnPlant.slide = true;
-      turnPlant.duration = Math.max(turnPlant.duration, 0.87 + 0.39 * severity);
+      turnPlant.duration = Math.max(turnPlant.duration, 0.72 + 0.54 * severity);
       turnPlant.exitSpeed = Math.min(
         turnPlant.exitSpeed,
-        turnPlant.entrySpeed * (0.27 - 0.245 * severity),
+        turnPlant.entrySpeed * (0.4 - 0.375 * severity),
       );
     }
   }
@@ -640,7 +634,7 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   const cap = T.MathUtils.lerp(
     turnPlant.entrySpeed,
     turnPlant.exitSpeed,
-    T.MathUtils.smoothstep(t, 0, turnPlant.slide ? 0.78 : 0.49),
+    T.MathUtils.smoothstep(t, 0, 0.78),
   );
   turnPlant.elapsed += dt;
   if (t >= 1) turnPlant = undefined;
@@ -741,8 +735,7 @@ function updateHero(dt: number) {
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const airborne = flight;
   const cap = flight ? limit : turnLimit(dt, speedBefore, limit);
-  const sliding =
-    turnPlant?.slide && turnPlant.elapsed < turnPlant.duration * 0.78;
+  const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * 0.78;
   let turn = 0;
   gait.air = 0;
   const backAge = clock - backLanding;
@@ -877,13 +870,11 @@ function updateHero(dt: number) {
     const weight =
       T.MathUtils.smoothstep(t, 0, 0.16) *
       (1 - T.MathUtils.smoothstep(t, 0.63, 1));
-    if (turnPlant.slide) {
-      const slip = 1 - T.MathUtils.smoothstep(t, 0.72, 0.96);
-      turnPlant.anchor.x += (player.x - oldX) * slip;
-      turnPlant.anchor.z += (player.z - oldZ) * slip;
-      gait.skid = weight * slip;
-    }
-    bankTarget = turnPlant.sign * (turnPlant.slide ? 0.76 : 0.58) * weight;
+    const slip = 1 - T.MathUtils.smoothstep(t, 0.72, 0.96);
+    turnPlant.anchor.x += (player.x - oldX) * slip;
+    turnPlant.anchor.z += (player.z - oldZ) * slip;
+    gait.skid = weight * slip;
+    bankTarget = turnPlant.sign * 0.76 * weight;
     gait.plant = { foot: turnPlant.foot, weight, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));

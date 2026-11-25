@@ -38,7 +38,7 @@ export function steer(
     ? 0
     : speedLimit *
       pressure *
-      Math.max(0.18, 1 - (Math.abs(error) / Math.PI) * effort);
+      Math.max(0.18, 1 - (1 - Math.cos(error)) * 0.46 * effort);
   const rate =
     target < speed ? (planting ? 28 : 12) : MathUtils.lerp(5.5, 3.6, effort);
   // Turning spends momentum even on a curved stick path that never
@@ -47,13 +47,13 @@ export function steer(
     0,
     speed +
       MathUtils.clamp(target - speed, -rate * dt, rate * dt) -
-      speed * Math.abs(turn) * 0.65 * effort,
+      speed * Math.abs(turn) * 0.17 * effort,
   );
   velocity.set(
     Math.sin(nextHeading) * nextSpeed,
     Math.cos(nextHeading) * nextSpeed,
   );
-  return dt > 0 ? MathUtils.clamp(turn / dt / 3, -1, 1) * effort : 0;
+  return dt > 0 ? MathUtils.clamp(((turn / dt) * speed) / 9, -1, 1) : 0;
 }
 
 // Horizontal limits relative to the fighter's facing during a backstep sweep.
