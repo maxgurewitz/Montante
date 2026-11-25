@@ -1,4 +1,13 @@
 import * as THREE from "three";
+import {
+  bladeAzimuth,
+  cutProgress,
+  cutStart,
+  cutEnd,
+  stepFrequency,
+  sprintSpeed,
+  type RunPose,
+} from "./motion";
 import { cloud, type Splat } from "./splats";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
@@ -234,16 +243,28 @@ export class Figure {
     swing: number,
     side: number,
     hurt: number,
+    gait?: RunPose,
   ) {
     speed = clamp(speed, 0, 1);
-    const phase = time * (this.beast ? 8.5 : 10) + this.phase,
+    const phase = gait?.phase ?? time * (this.beast ? 8.5 : 10) + this.phase,
       stride = Math.sin(phase) * speed;
     const a = clamp(swing, 0, 1),
       d = side < 0 ? -1 : 1;
     const cut = THREE.MathUtils.smootherstep(a, 0.17, 0.72);
     const load = swing < 0 ? 0 : Math.sin(Math.PI * a);
     if (!this.beast) {
-      this.swordsmanPose(time, speed, phase, stride, a, d, cut, load, hurt);
+      this.swordsmanPose(
+        time,
+        speed,
+        phase,
+        stride,
+        a,
+        d,
+        cutProgress(a),
+        load,
+        hurt,
+        gait,
+      );
       return;
     }
     const hip = this.bones[0].node;
@@ -308,11 +329,20 @@ export class Figure {
     cut: number,
     load: number,
     hurt: number,
+    gait?: RunPose,
   ) {
+    const carry = gait?.carry ?? 0,
+      brace = gait?.brace ?? 0;
+    const bank = gait?.bank ?? 0,
+      lean = gait?.lean ?? speed * 0.32;
+    const travel = gait?.travelAngle ?? 0;
     const hip = this.bones[0].node;
     hip.position.set(
       -0.006 - d * load * (0.09 - 0.18 * cut),
-      body.pelvisY - load * 0.173 + 0.015 * Math.abs(stride),
+      body.pelvisY -
+        load * (0.15 + 0.08 * brace) -
+        speed * 0.038 +
+        0.032 * Math.abs(stride),
       body.pelvisZ,
     );
     hip.rotation.set(
@@ -321,24 +351,34 @@ export class Figure {
       -0.014 - d * load * 0.08 + 0.023 * stride,
     );
     this.spine.node.rotation.set(
-      -0.028 - speed * 0.135 - load * 0.42 + hurt * 0.21,
+      -0.028 -
+        lean * Math.cos(travel) -
+        load * (0.34 + 0.18 * carry) +
+        hurt * 0.21,
       0.074 + d * load * (0.82 - 1.38 * cut) + stride * 0.075,
-      0.014 - d * load * 0.1,
+      0.014 + bank + lean * Math.sin(travel) - d * load * (0.1 + 0.09 * brace),
     );
     this.head.node.rotation.set(
-      0.021 + load * 0.2,
+      0.021 + lean * 0.48 * Math.cos(travel) + load * 0.2,
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    const amplitude =
+      (Math.PI * speed * sprintSpeed) / (2 * stepFrequency(speed));
     // Lower the pelvis to keep the planted leg within reach during a long stride.
     const ankleTargets = this.thighs.map((thigh, i) => {
       const sign = i === 0 ? -1 : 1,
         step = sign * Math.sin(phase);
-      const lift = speed * 0.17 * Math.max(0, sign * Math.cos(phase));
+      const lift =
+        (0.09 * speed + 0.22 * speed * speed) *
+        Math.max(0, sign * Math.cos(phase));
+      const reach = amplitude * (2 / Math.PI) * Math.asin(step);
+      const plant = load * (0.07 + 0.08 * brace + 0.1 * carry);
       const target = new THREE.Vector3(
-        sign * (0.202 + load * 0.08),
+        sign * (0.202 + load * (0.055 + 0.07 * brace)) -
+          Math.sin(travel) * reach,
         body.ankleY + lift,
-        -0.014 - sign * 0.041 - step * speed * 0.245 + sign * d * load * 0.072,
+        -0.014 - sign * 0.041 - Math.cos(travel) * reach + sign * d * plant,
       );
       const socket = thigh.node.position
         .clone()
@@ -372,7 +412,7 @@ export class Figure {
     }
     const lash = Math.sin(Math.PI * clamp((a - 0.13) / 0.87, 0, 1));
     this.cape!.node.rotation.set(
-      -0.1 - speed * 0.28 + 0.031 * Math.sin(phase) - lash * 0.77,
+      -0.1 - speed * 0.51 + 0.031 * Math.sin(phase) - lash * 0.77,
       stride * 0.067 + d * lash * (0.78 - 1.58 * cut),
       -stride * 0.045 + d * lash * 0.29,
     );
@@ -383,17 +423,23 @@ export class Figure {
       0.34 + 0.022 * Math.abs(stride),
       0.72 - 0.027 * stride,
     );
-    const azimuth = d * (1 - 2 * cut) * 1.13;
-    blade
-      .lerp(
-        new THREE.Vector3(
-          Math.sin(azimuth),
-          0.53 - 0.85 * cut,
-          -Math.cos(azimuth),
-        ),
-        Math.min(1, load * 2.15),
-      )
-      .normalize();
+    const restYaw = Math.atan2(blade.x, -blade.z);
+    const restPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
+    const yawDelta = bladeAzimuth(a, d, carry) - restYaw;
+    const engagement =
+      THREE.MathUtils.smootherstep(a, 0, cutStart) *
+      (1 - THREE.MathUtils.smootherstep(a, cutEnd, 1));
+    const yaw =
+      restYaw + engagement * Math.atan2(Math.sin(yawDelta), Math.cos(yawDelta));
+    const attackPitch = Math.atan(
+      0.53 + 0.21 * carry - (0.85 + 0.39 * carry) * cut + 0.08 * brace,
+    );
+    const pitch = THREE.MathUtils.lerp(restPitch, attackPitch, engagement);
+    blade.set(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
+    );
     const width = new THREE.Vector3()
       .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
       .normalize();
@@ -440,7 +486,7 @@ export class Figure {
     const support = new THREE.Vector3(
       -body.shoulderHalfWidth - 0.028,
       -0.184 + 0.019 * Math.abs(stride),
-      0.004 + 0.115 * stride,
+      0.004 + (0.115 + 0.12 * speed) * stride,
     );
     support.lerp(wrist.clone().addScaledVector(bladeInChest, -0.181), grasp);
     solveLimb(

@@ -1,5 +1,17 @@
 import * as T from "three";
 import "./style.css";
+import {
+  steer,
+  stepFrequency,
+  swingTiming,
+  swingPhase,
+  bladeAzimuth,
+  cutProgress,
+  cutStart,
+  cutEnd,
+  sprintSpeed,
+  type RunPose,
+} from "./motion";
 import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
 import { SplatResolve } from "./resolve";
@@ -101,6 +113,16 @@ const motion = new T.Vector2(),
   velocity = new T.Vector2(),
   cameraTarget = new T.Vector3();
 const player = hero.root.position;
+const gait: RunPose = {
+  phase: 0,
+  lean: 0,
+  bank: 0,
+  travelAngle: 0,
+  carry: 0,
+  brace: 0,
+};
+let attackTime = 0,
+  attack = swingTiming(0, 0);
 const shadows = new FigureShadows(scene);
 const romans = (n: number) => {
   let s = "";
@@ -265,6 +287,16 @@ function startStrike() {
   aimAngle = bufferedStrike.heading;
   side = bufferedStrike.directional ? 1 : -side;
   bufferedStrike = null;
+  const speed = velocity.length();
+  const alignment =
+    speed > 0
+      ? (-Math.sin(aimAngle) * velocity.x - Math.cos(aimAngle) * velocity.y) /
+        speed
+      : 0;
+  attack = swingTiming(Math.min(1, speed / sprintSpeed), alignment);
+  attackTime = 0;
+  gait.carry = attack.carry;
+  gait.brace = attack.brace;
   hero.root.rotation.y = aimAngle;
   swing = 0;
   struck.clear();
@@ -354,7 +386,7 @@ const tip = new T.Vector3(),
   oldTip = new T.Vector3(),
   oldHeel = new T.Vector3();
 function trail() {
-  if (swing < 0.17 || swing > 0.84) {
+  if (swing < cutStart || swing > cutEnd + 0.04) {
     ribbon.visible = false;
     ribbonCount = 0;
     return;
@@ -417,26 +449,45 @@ function updateHero(dt: number) {
     }
   }
   if (swing < 0 && recovery <= 0) startStrike();
-  velocity.lerp(
-    motion.multiplyScalar(swing >= 0 ? 2.25 : 4.9),
-    1 - Math.exp(-dt * 13),
-  );
+  const speedBefore = velocity.length();
+  const limit = swing < 0 ? sprintSpeed : 1.2 + 3.7 * attack.carry;
+  const turn = steer(velocity, motion, limit, dt);
+  const oldX = player.x,
+    oldZ = player.z;
   move(hero, velocity.x * dt, velocity.y * dt);
-  stride = velocity.length() / 4.9;
+  if (dt > 0) velocity.set((player.x - oldX) / dt, (player.z - oldZ) / dt);
+  const speed = velocity.length();
+  stride = Math.min(1, speed / sprintSpeed);
+  const response = 1 - Math.exp(-dt * 9);
+  const acceleration =
+    dt > 0 ? T.MathUtils.clamp((speed - speedBefore) / (dt * 7), -1, 1) : 0;
+  gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
+  gait.bank += (turn * 0.24 - gait.bank) * response;
+  gait.phase =
+    (gait.phase + dt * stepFrequency(stride) * Math.min(1, stride * 10)) %
+    (Math.PI * 2);
   if (swing >= 0) {
     // Let the thumb settle during the windup. Once the blade is live, the
     // rendered cut, lunge and damage sector keep the same world bearing.
     if (swing < 0.17 && !bufferedStrike && controls.blade.length() > 0.38)
       aimAngle = stickHeading(controls.blade.x, controls.blade.y);
     hero.root.rotation.y = aimAngle;
-    swing += dt / 0.56;
-    if (swing > 0.2 && swing < 0.55)
-      move(
-        hero,
-        -Math.sin(aimAngle) * dt * 3.5,
-        -Math.cos(aimAngle) * dt * 3.5,
-      );
-    if (swing >= 0.28 && swing <= 0.79) {
+    const previous = swing;
+    attackTime += dt;
+    swing = swingPhase(attackTime, attack);
+    const stepDistance =
+      (cutProgress(swing) - cutProgress(previous)) *
+      (0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
+    move(
+      hero,
+      -Math.sin(aimAngle) * stepDistance,
+      -Math.cos(aimAngle) * stepDistance,
+    );
+    if (swing >= cutStart && previous < cutEnd) {
+      const from = -bladeAzimuth(previous, side, attack.carry),
+        to = -bladeAzimuth(swing, side, attack.carry);
+      const sectorCenter = aimAngle + (from + to) * 0.5,
+        sectorRadius = Math.abs(to - from) * 0.5 + 0.21;
       for (const e of [...enemies]) {
         const dx = e.fig.root.position.x - player.x,
           dz = e.fig.root.position.z - player.z,
@@ -444,7 +495,7 @@ function updateHero(dt: number) {
         if (
           !struck.has(e) &&
           d < 3.05 &&
-          Math.abs(delta(aimAngle, angle(dx, dz))) < 1.31
+          Math.abs(delta(sectorCenter, angle(dx, dz))) < sectorRadius
         ) {
           struck.add(e);
           damageEnemy(e, dx, dz, d);
@@ -453,11 +504,15 @@ function updateHero(dt: number) {
     }
     if (swing >= 1) {
       swing = -1;
-      recovery = 0.12;
+      recovery = 0.09 + 0.06 * attack.brace;
     }
   } else if (stride > 0.04) face(hero, angle(velocity.x, velocity.y), dt * 14);
   hurt = Math.max(0, hurt - dt * 3);
-  hero.animate(clock, stride, swing, side, hurt);
+  gait.travelAngle =
+    stride > 0.01
+      ? delta(hero.root.rotation.y, angle(velocity.x, velocity.y))
+      : 0;
+  hero.animate(clock, stride, swing, side, hurt, gait);
   trail();
 }
 function updateEnemies(dt: number) {
@@ -566,6 +621,14 @@ function reset() {
   noticeTime = 0;
   cameraYaw = 0;
   velocity.set(0, 0);
+  Object.assign(gait, {
+    phase: 0,
+    lean: 0,
+    bank: 0,
+    travelAngle: 0,
+    carry: 0,
+    brace: 0,
+  });
   player.set(0, 0, 3);
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
