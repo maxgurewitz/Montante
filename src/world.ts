@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { cloud, setSplatBrazierLights, type Splat } from "./splats";
 
+export const groundY = -0.035;
+
 type Triple = [number, number, number];
 type Obstacle = { x: number; z: number; radius: number };
 
@@ -611,7 +613,7 @@ export function createWorld(scene: THREE.Scene, seed: number) {
     groundMaterial(seed, fires),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.035;
+  ground.position.y = groundY;
   ground.renderOrder = -80;
   root.add(ground);
 
@@ -850,7 +852,7 @@ export function createWorld(scene: THREE.Scene, seed: number) {
       }
     const gx = cx * chunkSize,
       gz = cz * chunkSize;
-    ground.position.set(gx, -0.035, gz);
+    ground.position.set(gx, groundY, gz);
     const uniforms = ground.material.uniforms;
     uniforms.tileOffset.value.set(gx % 12288, gz % 12288);
     uniforms.abbeyOffset.value.set(gx, gz);

@@ -9,7 +9,7 @@ export type Splat = {
   rough?: number;
 };
 
-const brazierCenters = Array.from(
+export const brazierCenters = Array.from(
   { length: 4 },
   () => new THREE.Vector3(0, -1000, 0),
 );
@@ -116,6 +116,40 @@ void main() {
 }
 `;
 
+export const skyReflectionShader = `vec3 skyReflection(vec3 r, float roughness) {
+  // Three broad sources: dusk sky, a cold cloud break, and golden horizon.
+  // Rough surfaces integrate a wider, dimmer angular footprint.
+  float upperSky = smoothstep(-.08, .68, r.y);
+  vec3 reflection = mix(vec3(.028,.022,.026), vec3(.13,.17,.24), upperSky);
+  float silver = dot(r, normalize(vec3(-.52,.81,.25)));
+  reflection += vec3(1.58,1.63,1.72) * smoothstep(.79-.20*roughness,.975,silver);
+  float crown = dot(r, normalize(vec3(.27,.88,-.38)));
+  reflection += vec3(1.12,1.04,.87) * smoothstep(.62-.16*roughness,.95,crown);
+  float horizon = exp(-abs(r.y-.17) / (.09+.18*roughness));
+  float sunset = smoothstep(-.22,.91,dot(r.xz,normalize(vec2(.30,-1.))));
+  reflection += vec3(2.58,1.19,.34) * horizon * (.12+.88*sunset);
+  return reflection * (1.-.38*roughness);
+}
+`;
+
+export const bloodLightingShader = `
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
+  vec3 reflected = reflect(-view,n);
+  float nv = clamp(dot(n,view),0.,1.);
+  float fresnel = .025 + .975*pow(1.-nv,5.);
+  vec3 key = normalize(vec3(.30,.45,-1.));
+  // Longer optical paths absorb the green and blue first. Reflection
+  // comes from the clear interface and retains the light source's colour.
+  vec3 body = vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
+  body *= .48 + .73*max(0.,dot(n,key)) + .18*fireEnergy*max(0.,dot(n,fireDir));
+  vec3 env = skyReflection(reflected,.085);
+  float sun = max(0.,dot(reflected,key));
+  float flame = max(0.,dot(reflected,fireDir));
+  env += vec3(22.,16.,10.)*pow(sun,72.) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
+  return body*(1.-fresnel) + env*fresnel;
+}
+`;
+
 const fragmentShader = /* glsl */ `
 varying vec3 localPlane;
 varying vec3 localRay;
@@ -161,20 +195,10 @@ float paintField(vec3 p) {
   return mix(rows.x, rows.y, t.y);
 }
 
-vec3 skyReflection(vec3 r, float roughness) {
-  // Three broad sources: dusk sky, a cold cloud break, and golden horizon.
-  // Rough surfaces integrate a wider, dimmer angular footprint.
-  float upperSky = smoothstep(-.08, .68, r.y);
-  vec3 reflection = mix(vec3(.028,.022,.026), vec3(.13,.17,.24), upperSky);
-  float silver = dot(r, normalize(vec3(-.52,.81,.25)));
-  reflection += vec3(1.58,1.63,1.72) * smoothstep(.79-.20*roughness,.975,silver);
-  float crown = dot(r, normalize(vec3(.27,.88,-.38)));
-  reflection += vec3(1.12,1.04,.87) * smoothstep(.62-.16*roughness,.95,crown);
-  float horizon = exp(-abs(r.y-.17) / (.09+.18*roughness));
-  float sunset = smoothstep(-.22,.91,dot(r.xz,normalize(vec2(.30,-1.))));
-  reflection += vec3(2.58,1.19,.34) * horizon * (.12+.88*sunset);
-  return reflection * (1.-.38*roughness);
-}
+${skyReflectionShader}
+#ifdef LIQUID_BLOOD
+${bloodLightingShader}
+#endif
 
 void main() {
   // In unit-covariance coordinates, the squared distance of closest
@@ -255,6 +279,10 @@ void main() {
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
     lit = mix(lit,baseColor*(.22+.30*sunlight) + reflection*tint*polished,metal);
   }
+  #ifdef LIQUID_BLOOD
+    vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
+    lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
+  #endif
   #ifdef USE_FOG
     #ifdef FOG_EXP2
       float fogAmount = 1. - exp(-fogDensity * fogDensity * depth * depth);
@@ -536,5 +564,11 @@ export function cloud(source: Splat[], character = false): THREE.Mesh {
   mesh.layers.disableAll();
   mesh.add(levels);
   geometry.addEventListener("dispose", () => coarse.dispose());
+  return mesh;
+}
+
+export function bloodDroplets(samples: Splat[]) {
+  const mesh = cloud(samples);
+  (mesh.material as THREE.ShaderMaterial).defines = { LIQUID_BLOOD: 1 };
   return mesh;
 }
