@@ -21,7 +21,7 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
-import { bestiary } from "./bestiary";
+import { bestiary, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { createWorld, groundY } from "./world";
 
@@ -72,6 +72,7 @@ type Enemy = {
   stun: number;
   pace: number;
   pursuit: number;
+  attackDistance: number;
   velocity: T.Vector3;
   attackSide: number;
 };
@@ -266,6 +267,7 @@ function spawn(staged: boolean) {
     hit: false,
     stun: 0,
     pursuit: 0,
+    attackDistance: 0,
     velocity: new T.Vector3(),
     attackSide: variant % 2 ? 1 : -1,
     pace: Math.min(
@@ -1073,15 +1075,51 @@ function updateEnemies(dt: number) {
     e.timer -= dt;
     if (e.stun <= 0) {
       if (e.cycle < 0) {
-        if (d < 1.7) face(e.fig, angle(dx, dz), dt * 8);
-        if (d < 1.7 && e.timer <= 0) {
+        const species = bestiary[e.fig.form];
+        const range = species.lunge + 1;
+        const occupied =
+          enemies.filter((other) => other !== e && other.cycle >= 0).length >=
+          2;
+        const close = d < range + 1.4;
+        const path = navigation.direction(p.x, p.z, player.x, player.z);
+        const clearLine = (path.x * dx + path.y * dz) / d > 0.96;
+        // The smaller hunters give an active sword cut room, then punish its recovery.
+        const evading =
+          (e.fig.form === 3 || e.fig.form === 4) &&
+          swing >= 0 &&
+          swing < cutEnd &&
+          d < 3.15;
+        if (close) face(e.fig, angle(dx, dz), dt * 8);
+        if (
+          d < range &&
+          e.timer <= 0 &&
+          !occupied &&
+          !evading &&
+          clearLine &&
+          Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
+        ) {
+          e.attackDistance = Math.min(
+            species.lunge,
+            Math.max(0.65, d - (e.fig.form === 4 ? 0.12 : 0.42)),
+          );
           e.cycle = 0;
           e.attackSide *= -1;
           e.hit = false;
-        } else if (d > 1.38) {
-          const route = navigation.direction(p.x, p.z, player.x, player.z);
-          let vx = route.x,
-            vz = route.y;
+        } else {
+          let vx = path.x,
+            vz = path.y;
+          if (close && clearLine) {
+            // Work around the player while a packmate has the opening. After
+            // striking, back out far enough to make another running approach.
+            const radial = evading
+              ? -1
+              : T.MathUtils.clamp((d - range * 0.78) * 0.95, -1, 1);
+            const flank =
+              e.attackSide *
+              (e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
+            vx = (dx * radial - dz * flank) / d;
+            vz = (dz * radial + dx * flank) / d;
+          }
           for (const other of enemies) {
             if (other === e) continue;
             const q = other.fig.root.position,
@@ -1101,41 +1139,45 @@ function updateEnemies(dt: number) {
           if (Math.hypot(bx - p.x, bz - p.z) < step * 0.2)
             move(e.fig, -vz * step, vx * step);
           distance = Math.hypot(p.x - bx, p.z - bz);
-          if (distance > 0.0001) face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
+          if (!close && distance > 0.0001)
+            face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
         }
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
         e.cycle += dt / species.attackTime;
-        if (e.cycle < species.releaseAt) face(e.fig, angle(dx, dz), dt * 7);
-        const surge = Math.min(
-          Math.max(0, d - 0.72),
-          species.lunge *
-            (T.MathUtils.smootherstep(
-              e.cycle,
-              species.releaseAt,
-              species.contactAt,
-            ) -
-              T.MathUtils.smootherstep(
-                last,
-                species.releaseAt,
-                species.contactAt,
-              )),
-        );
+        const beat = strikeBeat(e.fig.form, e.cycle),
+          previous = strikeBeat(e.fig.form, last);
+        if (beat.beat !== previous.beat) e.hit = false;
+        if (beat.phase < species.releaseAt)
+          face(e.fig, angle(dx, dz), dt * (beat.beat ? 4 : 7));
+        const surge =
+          e.attackDistance *
+          (attackTravel(e.fig.form, e.cycle) - attackTravel(e.fig.form, last));
         const yaw = e.fig.root.rotation.y;
         move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
         if (
-          e.cycle >= species.contactAt &&
-          last <= species.recoverAt &&
+          beat.phase >= species.contactAt &&
+          (beat.beat !== previous.beat ||
+            previous.phase <= species.recoverAt) &&
           !e.hit
         ) {
           if (
             Math.hypot(player.x - p.x, player.z - p.z) < 1.77 &&
-            Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 1.05
+            Math.abs(
+              delta(
+                e.fig.root.rotation.y,
+                angle(player.x - p.x, player.z - p.z),
+              ),
+            ) < 1.05
           ) {
             e.hit = true;
             if (clock >= invincibleUntil) {
-              health = Math.max(0, health - e.damage);
+              health = Math.max(
+                0,
+                health -
+                  (e.fig.form === 4 ? Math.ceil(e.damage * 0.5) : e.damage),
+              );
               flash = 0.8;
               shake = 0.12;
               hurt = 1;
@@ -1149,13 +1191,25 @@ function updateEnemies(dt: number) {
         }
         if (e.cycle >= 1) {
           e.cycle = -1;
-          e.timer = 0.55 + Math.random() * 0.6;
+          e.timer = 1.05 + Math.random() * 0.95;
         }
       }
     }
     if (dt > 0) e.velocity.set((p.x - lastX) / dt, 0, (p.z - lastZ) / dt);
     if (!distance) e.pursuit = T.MathUtils.damp(e.pursuit, 0, 12, dt);
-    e.fig.advanceBeastFeet(distance, dt);
+    const yaw = e.fig.root.rotation.y;
+    if (e.cycle >= 0) distance = Math.hypot(p.x - lastX, p.z - lastZ);
+    const localX =
+      distance > 0
+        ? ((p.x - lastX) * Math.cos(yaw) - (p.z - lastZ) * Math.sin(yaw)) /
+          distance
+        : 0;
+    const forward =
+      distance > 0
+        ? (-(p.x - lastX) * Math.sin(yaw) - (p.z - lastZ) * Math.cos(yaw)) /
+          distance
+        : 1;
+    e.fig.advanceBeastFeet(distance, dt, localX, forward);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, e.stun * 2);
   }
 }
