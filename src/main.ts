@@ -371,14 +371,14 @@ function leap() {
   invincibleUntil = clock + flight.plantTime + duration * 0.83;
   nextLeap = clock + flight.plantTime + duration + 0.18;
 }
+function leapStrike(): RunPose["special"] {
+  if (flight) return flight.kind === "back" ? "airSweep" : "slam";
+  if (landing && clock <= landing.until)
+    return landing.kind === "back" ? "riposte" : "slam";
+}
 function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0) return false;
-  if (flight?.kind === "back") return false;
-  const follow =
-    flight?.kind ??
-    (landing && clock <= landing.until ? landing.kind : undefined);
-  gait.special =
-    follow === "forward" ? "slam" : follow === "back" ? "riposte" : undefined;
+  gait.special = leapStrike();
   landing = undefined;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
@@ -405,19 +405,22 @@ function strike(x: number, z: number) {
   slamImpact = false;
   if (gait.special) {
     const slam = gait.special === "slam";
+    const sweep = gait.special === "airSweep";
     attack = {
       carry: slam ? 1 : 0.65,
       brace: 0,
-      damage: slam ? 5 : 2.5,
+      damage: slam ? 5 : sweep ? 1.75 : 2.5,
       windup: slam
         ? Math.max(
             0.22,
             (flight ? flight.plantTime + flight.duration - flight.elapsed : 0) -
               0.15,
           )
-        : 0.105,
-      cut: slam ? 0.22 : 0.18,
-      follow: slam ? 0.3 : 0.19,
+        : sweep && flight
+          ? Math.min(0.065, (flight.duration - flight.elapsed) * 0.22)
+          : 0.105,
+      cut: slam ? 0.22 : sweep ? 0.2 : 0.18,
+      follow: slam ? 0.3 : sweep ? 0.13 : 0.19,
     };
     gait.carry = attack.carry;
     gait.brace = 0;
@@ -792,7 +795,8 @@ function updateHero(dt: number) {
     if (flight.elapsed >= flight.plantTime + flight.duration) {
       if (flight.kind === "back") backLanding = clock;
       if (flight.kind === "forward") forwardLanding = clock;
-      if (!gait.special) landing = { kind: flight.kind, until: clock + 0.38 };
+      if (!gait.special || gait.special === "airSweep")
+        landing = { kind: flight.kind, until: clock + 0.38 };
       flight = undefined;
     }
   } else if (sliding) {
@@ -917,13 +921,15 @@ function updateHero(dt: number) {
     }
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
-      (gait.special === "riposte"
-        ? 1.65
-        : gait.special === "slam"
-          ? flight
-            ? 0
-            : 0.32
-          : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
+      (gait.special === "airSweep"
+        ? 0
+        : gait.special === "riposte"
+          ? 1.65
+          : gait.special === "slam"
+            ? flight
+              ? 0
+              : 0.32
+            : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
     move(
       hero,
       -Math.sin(aimAngle) * stepDistance,
@@ -1277,26 +1283,20 @@ renderer.setAnimationLoop((now: number) => {
     cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
     camera.lookAt(cameraTarget);
   }
-  const follow =
-    flight?.kind === "forward"
-      ? "forward"
-      : landing && clock <= landing.until
-        ? landing.kind
-        : undefined;
+  const moveLabels = {
+    slam: "Slam",
+    riposte: "Riposte",
+    airSweep: "Sweep",
+  } as const;
+  const special = swing < 0 ? leapStrike() : gait.special;
   const strikeLabel =
-    swing < 0
-      ? follow === "forward"
-        ? "Slam"
-        : follow === "back"
-          ? "Riposte"
-          : "Strike"
-      : swing < cutEnd && !unwinding
-        ? gait.special === "slam"
-          ? "Slamming"
-          : gait.special === "riposte"
-            ? "Riposte"
-            : "Swinging"
-        : "Recovering";
+    swing >= cutEnd || unwinding
+      ? "Recovering"
+      : special
+        ? moveLabels[special]
+        : swing < 0
+          ? "Strike"
+          : "Swinging";
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
   shadows.update(hero, enemies);

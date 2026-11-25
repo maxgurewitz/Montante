@@ -75,7 +75,7 @@ export interface RunPose {
   };
   evadePose?: { phase: number; weight: number; settle: number; lead: number };
   air?: number; // Signed tuck amount: negative when evading backwards.
-  special?: "riposte" | "slam";
+  special?: "riposte" | "slam" | "airSweep";
   spin?: number;
   carry: number;
   brace: number;

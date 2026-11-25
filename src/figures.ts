@@ -781,9 +781,17 @@ export class Figure {
     blade.lerp(new THREE.Vector3(d * 0.1, 0.82, 0.56), overhead).normalize();
     if (evade)
       blade
-        .lerp(new THREE.Vector3(d * 0.68, 0.59, -0.43), evadeWeight)
+        .lerp(new THREE.Vector3(guardSide * 0.68, 0.59, -0.43), evadeWeight)
         .normalize();
-    if (special) {
+    if (special === "airSweep") {
+      const azimuth = d * (1.37 - 2.74 * cut);
+      blade
+        .lerp(
+          new THREE.Vector3(Math.sin(azimuth), 0.025, -Math.cos(azimuth)),
+          moveWeight,
+        )
+        .normalize();
+    } else if (special) {
       const elevation =
         special === "slam" ? 1.78 - 2.52 * cut : 0.3 - 0.21 * cut;
       const path = new THREE.Vector3(
@@ -812,12 +820,18 @@ export class Figure {
     );
     wrist.lerp(new THREE.Vector3(0.034, 0.947, -0.115), overhead);
     if (evade)
-      wrist.lerp(new THREE.Vector3(-d * 0.09, 0.41, -0.32), evadeWeight);
+      wrist.lerp(new THREE.Vector3(-guardSide * 0.09, 0.41, -0.32), evadeWeight);
     if (special)
       wrist.lerp(
         special === "slam"
           ? new THREE.Vector3(0.005, 0.947 - 0.827 * cut, -0.16 - 0.23 * cut)
-          : new THREE.Vector3(0.04, 0.18 + 0.11 * cut, -0.13 - 0.47 * cut),
+          : special === "airSweep"
+            ? new THREE.Vector3(
+                d * (0.21 - 0.42 * cut),
+                0.28,
+                -0.26 - 0.13 * Math.sin(Math.PI * cut),
+              )
+            : new THREE.Vector3(0.04, 0.18 + 0.11 * cut, -0.13 - 0.47 * cut),
         moveWeight,
       );
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
@@ -860,6 +874,10 @@ export class Figure {
       width
         .lerp(edge, Math.max(overhead, special === "slam" ? moveWeight : 0))
         .normalize();
+    }
+    if (special === "airSweep") {
+      const edge = new THREE.Vector3(0, 1, 0).cross(blade).normalize();
+      width.lerp(edge.multiplyScalar(d), moveWeight).normalize();
     }
     const face = new THREE.Vector3().crossVectors(width, blade);
     const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
