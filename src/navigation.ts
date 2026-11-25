@@ -4,7 +4,7 @@ const size = 35;
 const half = Math.floor(size / 2);
 const spacing = 1;
 
-// One local distance field serves the whole wave. Terrain outside its window
+// Enemies of the same size share a local distance field. Terrain outside its window
 // can stream freely while enemies take the shortest available route around ruins.
 export class Navigation {
   private readonly distance = new Int16Array(size * size);
@@ -15,6 +15,7 @@ export class Navigation {
 
   constructor(
     private readonly clear: (x: number, z: number, r: number) => boolean,
+    private readonly radius: number,
   ) {}
 
   private rebuild(cx: number, cz: number) {
@@ -25,7 +26,7 @@ export class Navigation {
         this.distance[z * size + x] = this.clear(
           (this.originX + x) * spacing,
           (this.originZ + z) * spacing,
-          0.47,
+          this.radius,
         )
           ? -1
           : -2;

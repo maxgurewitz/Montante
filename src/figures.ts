@@ -134,6 +134,7 @@ export class Figure {
     this.beast = beast;
     const form = Math.abs(Math.floor(variant)) % bestiary.length;
     this.form = form;
+    if (beast) this.root.scale.setScalar(bestiary[form].size);
     this.reptile = beast && form === 1;
     this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
     const add = (
@@ -333,7 +334,7 @@ export class Figure {
       14,
       dt,
     );
-    this.beastStep += distance / (this.stepLength() * 2);
+    this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
   }
   private stepLength() {
     return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
@@ -352,11 +353,19 @@ export class Figure {
     }
     const world = this.root.localToWorld(target.clone());
     const anchor = this.pawContacts[index] ?? world.clone();
-    anchor.y = this.root.position.y + groundY + (index < 2 ? 0.223 : 0.2);
+    anchor.y =
+      this.root.position.y +
+      (groundY + (index < 2 ? 0.223 : 0.2)) * this.root.scale.y;
     this.pawContacts[index] = anchor;
     const drift = Math.hypot(anchor.x - world.x, anchor.z - world.z);
     const grip =
-      weight * (1 - THREE.MathUtils.smoothstep(drift, reach * 0.72, reach));
+      weight *
+      (1 -
+        THREE.MathUtils.smoothstep(
+          drift / this.root.scale.x,
+          reach * 0.72,
+          reach,
+        ));
     target.lerp(this.root.worldToLocal(anchor.clone()), grip);
   }
   private monsterPose(time: number, a: number, side: number, hurt: number) {
@@ -1179,7 +1188,7 @@ export class DeathFX {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     this.blood = new BloodSpill(scene, blow, true);
-    const massScale = [1.55, 1.06, 0.91, 0.98, 0.72][fig.form];
+    const massScale = bestiary[fig.form].mass;
     const byBone = new Map<Bone, Fragment[]>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
@@ -1213,6 +1222,7 @@ export class DeathFX {
           endPos = tip.clone();
         if (split) {
           node = new THREE.Group();
+          bone.node.getWorldScale(node.scale);
           node.name = bone.node.name + (sign < 0 ? "-below-cut" : "-above-cut");
           const mat = (mesh.material as THREE.ShaderMaterial).clone();
           mat.defines = { ...mat.defines, CUT_SECTION: 1 };

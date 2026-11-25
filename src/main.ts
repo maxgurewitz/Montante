@@ -55,7 +55,10 @@ const seed = () =>
     ? crypto.getRandomValues(new Uint32Array(1))[0]
     : Number(querySeed) >>> 0;
 let world = createWorld(scene, seed());
-let navigation = new Navigation(world.clear);
+function makeNavigation() {
+  return bestiary.map((s) => new Navigation(world.clear, 0.47 * s.size));
+}
+let navigation = makeNavigation();
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
@@ -215,8 +218,9 @@ function notify(message: string) {
 }
 function move(fig: Figure, x: number, z: number) {
   const p = fig.root.position;
-  if (world.clear(p.x + x, p.z, 0.42)) p.x += x;
-  if (world.clear(p.x, p.z + z, 0.42)) p.z += z;
+  const radius = 0.42 * fig.root.scale.x;
+  if (world.clear(p.x + x, p.z, radius)) p.x += x;
+  if (world.clear(p.x, p.z + z, radius)) p.z += z;
 }
 const spawnBag: number[] = [];
 const spawnFrustum = new T.Frustum();
@@ -225,6 +229,14 @@ const viewProjection = new T.Matrix4();
 // first step into view. Test the whole monster, not just its ground position.
 const spawnBounds = new T.Sphere(new T.Vector3(), 3.6);
 function spawn() {
+  if (!spawnBag.length) {
+    for (const [form, species] of bestiary.entries())
+      for (let i = 0; i < species.frequency; i++) spawnBag.push(form);
+  }
+  const slot = Math.floor(Math.random() * spawnBag.length);
+  const form = spawnBag[slot];
+  const species = bestiary[form];
+  spawnBounds.radius = 3.6 * species.size;
   camera.updateMatrixWorld();
   spawnFrustum.setFromProjectionMatrix(
     viewProjection.multiplyMatrices(
@@ -244,14 +256,14 @@ function spawn() {
     for (let distance = 7 + Math.random() * 2; distance < 32; distance += 1.5) {
       x = player.x + distance * dx;
       z = player.z + distance * dz;
-      spawnBounds.center.set(x, 1.4, z);
+      spawnBounds.center.set(x, 1.4 * species.size, z);
       if (spawnFrustum.intersectsSphere(spawnBounds)) continue;
       if (
-        world.clear(x, z, 0.55) &&
+        world.clear(x, z, 0.55 * species.size) &&
         !enemies.some(
           (e) =>
             Math.hypot(e.fig.root.position.x - x, e.fig.root.position.z - z) <
-            1,
+            0.5 * (species.size + e.fig.root.scale.x),
         )
       ) {
         ok = true;
@@ -260,24 +272,18 @@ function spawn() {
     }
   }
   if (!ok) return false;
-  if (!spawnBag.length) spawnBag.push(...bestiary.map((_, i) => i));
-  const slot = Math.floor(Math.random() * spawnBag.length);
-  const species = spawnBag.splice(slot, 1)[0];
-  const variant = species + bestiary.length * Math.floor(Math.random() * 200);
+  spawnBag.splice(slot, 1);
+  const variant = form + bestiary.length * Math.floor(Math.random() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
   fig.root.rotation.y = angle(player.x - x, player.z - z);
   scene.add(fig.root);
   enemies.push({
     fig,
-    hp:
-      wave < 3
-        ? 1
-        : Math.min(
-            5,
-            1 + Math.floor((wave - 1) / 3) + (variant % 4 === 0 ? 1 : 0),
-          ),
-    damage: Math.min(32, 9 + wave * 2),
+    hp: species.health + Math.min(5, Math.floor(Math.max(0, wave - 1) / 3)),
+    damage: Math.round(
+      species.damage * (1 + Math.min(0.8, Math.max(0, wave - 1) * 0.06)),
+    ),
     phase: variant * 0.7,
     timer: 0.65 + Math.random(),
     cycle: -1,
@@ -501,7 +507,7 @@ function launch() {
     deaths.length = 0;
     world.dispose();
     world = createWorld(scene, seed());
-    navigation = new Navigation(world.clear);
+    navigation = makeNavigation();
     reset();
   }
   if (mode === "ready" || mode === "dead" || mode === "paused") ui("playing");
@@ -577,7 +583,8 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   } else {
     hitSprays.push(new BloodSpill(scene, blow, false));
     if (hitSprays.length > 8) hitSprays.shift()!.dispose();
-    const shove = 0.48 + 0.65 * attack.carry;
+    const shove =
+      (0.48 + 0.65 * attack.carry) / Math.sqrt(bestiary[e.fig.form].mass);
     move(e.fig, dir.x * shove, dir.z * shove);
   }
 }
@@ -1186,12 +1193,17 @@ function updateEnemies(dt: number) {
     if (e.stun <= 0) {
       if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
-        const range = species.lunge + 1;
+        const range = species.lunge + species.size;
         const occupied =
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
         const close = d < range + 1.4;
-        const path = navigation.direction(p.x, p.z, player.x, player.z);
+        const path = navigation[e.fig.form].direction(
+          p.x,
+          p.z,
+          player.x,
+          player.z,
+        );
         const clearLine = (path.x * dx + path.y * dz) / d > 0.96;
         // The smaller hunters give an active sword cut room, then punish its recovery.
         const evading =
@@ -1210,7 +1222,7 @@ function updateEnemies(dt: number) {
         ) {
           e.attackDistance = Math.min(
             species.lunge,
-            Math.max(0.65, d - (e.fig.form === 4 ? 0.12 : 0.42)),
+            Math.max(0.65, d - species.size * (e.fig.form === 4 ? 0.12 : 0.42)),
           );
           e.cycle = 0;
           e.attackSide *= -1;
@@ -1236,9 +1248,10 @@ function updateEnemies(dt: number) {
               ax = p.x - q.x,
               az = p.z - q.z,
               gap = Math.max(0.025, Math.hypot(ax, az));
-            if (gap < 1.3) {
-              vx += (ax / gap) * (1.3 - gap) * 2;
-              vz += (az / gap) * (1.3 - gap) * 2;
+            const spacing = 0.65 * (species.size + other.fig.root.scale.x);
+            if (gap < spacing) {
+              vx += (ax / gap) * (spacing - gap) * 2;
+              vz += (az / gap) * (spacing - gap) * 2;
             }
           }
           e.pursuit = T.MathUtils.damp(e.pursuit, e.pace, 4, dt);
@@ -1274,7 +1287,8 @@ function updateEnemies(dt: number) {
           !e.hit
         ) {
           if (
-            Math.hypot(player.x - p.x, player.z - p.z) < 1.77 &&
+            Math.hypot(player.x - p.x, player.z - p.z) <
+              0.55 + 1.22 * species.size &&
             Math.abs(
               delta(
                 e.fig.root.rotation.y,
@@ -1284,11 +1298,7 @@ function updateEnemies(dt: number) {
           ) {
             e.hit = true;
             if (clock >= invincibleUntil) {
-              health = Math.max(
-                0,
-                health -
-                  (e.fig.form === 4 ? Math.ceil(e.damage * 0.5) : e.damage),
-              );
+              health = Math.max(0, health - e.damage);
               flash = 0.8;
               shake = 0.12;
               receiveImpact(e);
@@ -1361,6 +1371,7 @@ function reset() {
   health = 100;
   kills = 0;
   wave = 0;
+  spawnBag.length = 0;
   swing = -1;
   side = 1;
   spinTravel = 0;
