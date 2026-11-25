@@ -20,6 +20,7 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
+import { bestiary } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { createWorld } from "./world";
 
@@ -214,6 +215,7 @@ function move(fig: Figure, x: number, z: number) {
   if (world.clear(p.x + x, p.z, 0.42)) p.x += x;
   if (world.clear(p.x, p.z + z, 0.42)) p.z += z;
 }
+const spawnBag: number[] = [];
 function spawn(staged: boolean) {
   let x = 0,
     z = -5,
@@ -238,7 +240,10 @@ function spawn(staged: boolean) {
     staged = false;
   }
   if (!ok) return false;
-  const variant = Math.floor(Math.random() * 1000);
+  if (!spawnBag.length) spawnBag.push(...bestiary.map((_, i) => i));
+  const slot = Math.floor(Math.random() * spawnBag.length);
+  const species = spawnBag.splice(slot, 1)[0];
+  const variant = species + bestiary.length * Math.floor(Math.random() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
   fig.root.rotation.y = angle(player.x - x, player.z - z);
@@ -260,7 +265,10 @@ function spawn(staged: boolean) {
     stun: 0,
     pursuit: 0,
     attackSide: variant % 2 ? 1 : -1,
-    pace: Math.min(3.5, 1.35 + wave * 0.12 + Math.random() * 0.25),
+    pace: Math.min(
+      4.15,
+      bestiary[fig.form].pace + wave * 0.115 + Math.random() * 0.25,
+    ),
   });
   return true;
 }
@@ -790,12 +798,11 @@ function updateEnemies(dt: number) {
         }
       } else {
         const last = e.cycle;
-        e.cycle +=
-          dt / (e.fig.form === 0 ? 1.18 : e.fig.form === 1 ? 0.96 : 1.04);
+        e.cycle += dt / bestiary[e.fig.form].attackTime;
         if (e.cycle < 0.38) face(e.fig, angle(dx, dz), dt * 7);
         const surge = Math.min(
           Math.max(0, d - 0.72),
-          (e.fig.form === 1 ? 0.86 : 0.57) *
+          bestiary[e.fig.form].lunge *
             (T.MathUtils.smootherstep(e.cycle, 0.38, 0.57) -
               T.MathUtils.smootherstep(last, 0.38, 0.57)),
         );

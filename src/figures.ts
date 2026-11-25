@@ -1,3 +1,4 @@
+import { bestiary } from "./bestiary";
 import * as THREE from "three";
 import {
   cutProgress,
@@ -12,7 +13,11 @@ import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
-import { buildEnemyPart, type EnemyPart } from "./enemySurface";
+import {
+  beastDimensions,
+  buildEnemyPart,
+  type EnemyPart,
+} from "./enemySurface";
 
 type V = [number, number, number];
 const v = (a: V) => new THREE.Vector3(...a);
@@ -107,6 +112,7 @@ export class Figure {
   private readonly reptile: boolean;
   private readonly spine: Bone;
   private readonly head: Bone;
+  private jaw?: Bone;
   cloth?: CapeCloth;
   private weapon?: Bone;
   private readonly arms: Bone[] = [];
@@ -119,7 +125,7 @@ export class Figure {
 
   constructor(beast: boolean, variant: number) {
     this.beast = beast;
-    const form = Math.abs(Math.floor(variant)) % 3;
+    const form = Math.abs(Math.floor(variant)) % bestiary.length;
     this.form = form;
     this.reptile = beast && form === 1;
     this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
@@ -132,7 +138,18 @@ export class Figure {
       index = 0,
     ): Bone => {
       const node = new THREE.Group();
-      node.position.set(...pos);
+      const parentKind = parent?.node.name.split("-")[0] as EnemyPart;
+      const socketScale =
+        beast && parent ? beastDimensions(parentKind, form) : [1, 1, 1];
+      node.position.set(
+        pos[0] * socketScale[0],
+        pos[1] * socketScale[1],
+        pos[2] * socketScale[2],
+      );
+      if (beast)
+        tip = v(tip)
+          .multiply(v(beastDimensions(kind as EnemyPart, form)))
+          .toArray();
       node.name = kind + (side === 0 ? "" : side < 0 ? "-left" : "-right");
       const geometryKey = [
         beast ? "enemy" + form : "hero",
@@ -175,9 +192,17 @@ export class Figure {
       beast ? 0.3 : body.skullY - body.chinY,
       -0.02,
     ]);
-    if (this.reptile) {
+    if (beast)
+      this.jaw = add(
+        "jaw",
+        0,
+        this.head,
+        [0, 0.012, -0.028],
+        [0, -0.03, form === 1 ? -0.46 : -0.32],
+      );
+    if (beast && (this.reptile || form >= 3)) {
       let parent = hip;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < (form === 4 ? 3 : 5); i++) {
         parent = add(
           "tail",
           0,
@@ -297,14 +322,15 @@ export class Figure {
     this.beastStep += distance / (this.stepLength() * 2);
   }
   private stepLength() {
-    return (
-      (0.29 + 0.38 * this.gaitWeight) *
-      (this.reptile ? 1.13 : this.form === 2 ? 0.92 : 1)
-    );
+    return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
   }
   private monsterPose(time: number, a: number, side: number, hurt: number) {
     const reptile = this.reptile,
-      stalker = this.form === 2;
+      goat = this.form === 2,
+      bull = this.form === 0,
+      wolf = this.form === 3,
+      hyena = this.form === 4;
+    const species = bestiary[this.form];
     const gait = this.gaitWeight,
       phase = this.beastStep + this.phase / (2 * Math.PI);
     const sway = Math.sin(2 * Math.PI * phase) * gait;
@@ -313,36 +339,68 @@ export class Figure {
     const release = smooth(a, 0.38, 0.56) * (1 - smooth(a, 0.64, 1));
     const brace = Math.max(wind, release);
     const hip = this.bones[0].node;
-    const breath = Math.sin(time * 2.6 + this.phase);
+    const breath = Math.sin(time * 3.4 + this.phase);
+    const beat = 2 * Math.PI * phase;
+    const gather = wolf
+      ? Math.cos(beat - 0.76)
+      : Math.cos(2 * beat + (hyena ? 0.98 : 0.48));
+    const flight = smooth(gait, 0.38, 0.9);
+    const snap = smooth(a, 0.46, 0.55) * (1 - smooth(a, 0.64, 0.95));
+    this.jaw!.node.rotation.x = -(
+      0.23 +
+      0.09 * breath +
+      0.14 * gait +
+      0.66 * wind +
+      0.3 * release -
+      0.55 * snap
+    );
+    // Thrust the muzzle out of the shoulders just before the jaws close.
+    this.head.node.position.z =
+      (-0.13 - 0.075 * gait - 0.13 * release) *
+      beastDimensions("spine", this.form)[2];
     hip.position.set(
-      0.035 * sway,
-      (reptile ? 0.89 : stalker ? 0.985 : 0.95) -
-        0.065 * gait +
-        0.036 * gait * Math.cos(4 * Math.PI * phase) -
+      0.016 * sway,
+      species.hip -
+        0.12 * gait +
+        (0.042 + 0.065 * flight) * gait * gather -
         0.09 * wind -
         0.046 * release +
-        0.008 * breath,
-      0,
+        0.008 * breath +
+        (wolf ? 0.23 : goat ? 0.15 : 0.015) * release,
+      0.065 * gait * gather,
     );
     this.spine.node.rotation.set(
-      (reptile ? -0.68 : stalker ? -0.33 : -0.24) -
-        0.23 * gait +
+      species.pitch -
+        0.28 * gait +
+        0.105 * gait * gather +
         (reptile ? -0.12 : 0.24) * wind -
         (reptile ? 0.45 : 0.31) * release +
         0.2 * hurt,
-      sway * 0.19 +
-        side *
-          ((stalker ? 1.22 : 0.73) * wind - (stalker ? 1.04 : 0.57) * release),
+      sway * (reptile ? 0.33 : 0.23) +
+        side * ((goat ? 1.22 : 0.73) * wind - (goat ? 1.04 : 0.57) * release),
       -0.07 * sway + side * (0.12 * wind - 0.16 * release),
     );
     this.head.node.rotation.set(
-      (reptile ? 0.5 : 0.19) + 0.11 * gait - 0.14 * wind + 0.12 * release,
+      (reptile ? 0.79 : goat ? 0.31 : 0.43) +
+        0.24 * gait -
+        0.1 * gait * gather +
+        0.37 * wind -
+        0.3 * release,
       -0.49 * this.spine.node.rotation.y + 0.055 * breath,
       0.04 * sway,
     );
+    // The skull leads a horn toss, a downward butt, or a bite-and-shake.
+    if (bull) this.head.node.rotation.x += -0.77 * wind + 0.68 * release;
+    if (goat) this.head.node.rotation.x += 0.14 * wind - 0.88 * release;
+    if (wolf) this.spine.node.rotation.x += 0.22 * wind - 0.23 * release;
+    if (hyena)
+      this.head.node.rotation.y +=
+        side * 0.74 * Math.sin(16 * (a - 0.46)) * snap;
     for (let i = 0; i < this.tail.length; i++)
       this.tail[i].node.rotation.set(
-        -0.055 + 0.012 * i,
+        (wolf ? 0.09 : hyena ? 0.18 : -0.055) +
+          0.012 * i +
+          (wolf ? 0.08 * gather : 0),
         0.06 +
           0.14 * Math.sin(2 * Math.PI * phase - i * 0.56) +
           0.042 * Math.sin(time * 2 - i * 0.5) -
@@ -351,8 +409,8 @@ export class Figure {
       );
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
-        t = (phase + i * 0.5) % 1,
-        stance = 0.58;
+        t = (phase + i * (wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
+        stance = 0.62 - 0.22 * flight;
       const swingT = clamp((t - stance) / (1 - stance), 0, 1);
       const span = this.stepLength() * stance;
       const reach =
@@ -362,12 +420,16 @@ export class Figure {
       const stepBlend = smooth(gait, 0, 0.23) * (1 - brace);
       const lift =
         Math.pow(Math.sin(Math.PI * swingT), 1.4) *
-        (0.13 + 0.19 * gait) *
+        (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait) *
         stepBlend;
       const aim = new THREE.Vector3(
-        sign * (0.163 + 0.055 * brace) - hip.position.x,
-        0.085 + lift - hip.position.y,
-        -reach * stepBlend +
+        sign * ((goat ? 0.1 : 0.14) + 0.065 * brace) - hip.position.x,
+        0.223 +
+          lift +
+          (wolf ? 0.17 : goat ? 0.12 : 0) * release -
+          hip.position.y,
+        -hip.position.z -
+          reach * stepBlend +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
       const ankle = this.feet[i].node.position;
@@ -383,11 +445,17 @@ export class Figure {
         .copy(this.thighs[i].node.quaternion)
         .multiply(this.shins[i].node.quaternion)
         .invert();
-      foot.rotateX(-0.49 * Math.sin(2 * Math.PI * swingT) * stepBlend);
+      foot.rotateX(
+        (-0.72 * Math.sin(2 * Math.PI * swingT) +
+          0.26 *
+            smooth(t, stance * 0.65, stance) *
+            (1 - smooth(swingT, 0, 0.45))) *
+          stepBlend,
+      );
       const armDrive = -Math.cos(2 * Math.PI * (phase + i * 0.5 - 0.05)) * gait;
       const attacking = sign === side;
       const raise = attacking
-        ? stalker
+        ? goat
           ? 1.35
           : reptile
             ? 0.78
@@ -402,18 +470,56 @@ export class Figure {
           (attacking ? 1.62 : reptile ? 1.45 : -0.48) * release,
         sign * (attacking ? -0.32 * wind + 0.68 * release : 0.13 * release),
         sign *
-          ((stalker ? 0.34 : 0.22) +
+          ((goat ? 0.34 : 0.22) +
             (attacking ? 0.79 : 0.16) * wind -
             (attacking ? 0.44 : 0.08) * release),
       );
       this.forearms[i].node.rotation.set(
-        (reptile ? 0.94 : stalker ? 0.63 : 0.48) -
+        (reptile ? 0.94 : goat ? 0.63 : 0.48) -
           0.31 * armDrive +
           0.66 * wind -
           (attacking ? 0.42 : 0.23) * release,
         0,
         -sign * 0.12,
       );
+      // During pursuit the low hunters vault over a foreclaw, then fold it
+      // hard under the chest. Blend out the ground contact into the attack.
+      const plantMix =
+        (reptile || hyena ? 1 : goat ? 0 : wolf ? 0.56 : 0.75) *
+        smooth(gait, 0.08, 0.55) *
+        (1 - smooth(brace, 0, 0.65));
+      if (plantMix > 0) {
+        const arm = this.arms[i],
+          fore = this.forearms[i];
+        const poseArm = arm.node.quaternion.clone(),
+          poseFore = fore.node.quaternion.clone();
+        const handT =
+          (phase +
+            i * (wolf ? 0.29 : 0.5) +
+            (reptile ? 0.54 : hyena ? 0.44 : 0.63)) %
+          1;
+        const support = 0.46;
+        const liftT = clamp((handT - support) / (1 - support), 0, 1);
+        const sweep =
+          handT < support ? handT / support : 1 - smooth(liftT, 0, 1);
+        const target = new THREE.Vector3(
+          sign * (reptile ? 0.31 : 0.39) - hip.position.x,
+          0.21 + 0.48 * Math.sin(Math.PI * liftT) - hip.position.y,
+          -0.98 + 2 * this.stepLength() * support * sweep - hip.position.z,
+        );
+        target
+          .sub(this.spine.node.position)
+          .applyQuaternion(this.spine.node.quaternion.clone().invert());
+        solveLimb(
+          arm,
+          fore,
+          v(fore.tip),
+          target,
+          new THREE.Vector3(sign * 0.72, 0.16, 1),
+        );
+        arm.node.quaternion.slerp(poseArm, 1 - plantMix);
+        fore.node.quaternion.slerp(poseFore, 1 - plantMix);
+      }
     }
   }
   private swordsmanPose(
