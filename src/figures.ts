@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import {
-  bladeAzimuth,
   cutProgress,
   cutStart,
   cutEnd,
@@ -396,6 +395,13 @@ export class Figure {
           Math.cos(travel) * reach +
           sign * d * plant,
       );
+      const spin = gait?.spin ?? 0;
+      if (spin) {
+        const crossing = i === (spin > 0 ? 0 : 1);
+        target.y += (crossing ? 0.21 : 0.025) * Math.abs(spin);
+        target.z += (crossing ? -0.18 : 0.11) * Math.abs(spin);
+        feet[i].pitch -= (crossing ? 0.35 : 0.58) * Math.abs(spin);
+      }
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
         target.x = THREE.MathUtils.lerp(target.x, pivot.x, pivot.weight);
@@ -443,7 +449,9 @@ export class Figure {
     const lash = Math.sin(Math.PI * clamp((a - 0.13) / 0.87, 0, 1));
     this.cape!.node.rotation.set(
       -0.1 - speed * 0.51 + 0.031 * Math.sin(phase) - lash * 0.77,
-      stride * 0.067 + d * lash * (0.78 - 1.58 * cut),
+      stride * 0.067 -
+        (gait?.spin ?? 0) * 0.55 +
+        d * lash * (0.78 - 1.58 * cut),
       -stride * 0.045 + d * lash * 0.29,
     );
     // The slab clears the swordsman's head and lies over his outer right pauldron.
@@ -461,9 +469,14 @@ export class Figure {
     const settle = THREE.MathUtils.smootherstep(a, cutEnd, 1);
     const engagement = wind * (1 - settle);
     const guardSide = d * (1 - 2 * settle);
+    // One continuous arc: coil beyond the shoulder, accelerate through
+    // contact, then let the tip overshoot before settling in the far guard.
+    const sweep = THREE.MathUtils.smootherstep(a, 0.11, 0.85);
+    const coil = Math.sin(Math.PI * wind);
+    const overshoot = Math.sin(Math.PI * settle);
     const yaw =
-      d * restYaw * (1 - wind - settle) +
-      engagement * bladeAzimuth(a, d, carry);
+      d * (restYaw * (1 - 2 * sweep) + 0.24 * coil - 0.24 * overshoot);
+
     const attackPitch = Math.atan(
       0.53 + 0.21 * carry - (0.85 + 0.39 * carry) * cut + 0.08 * brace,
     );
@@ -487,7 +500,7 @@ export class Figure {
     const wrist = new THREE.Vector3(
       0.03 + guardSide * (body.shoulderHalfWidth + 0.002) + 0.014 * stride,
       body.shoulderY - body.spineY - 0.044 + 0.011 * Math.sin(phase) * speed,
-      -0.217 + drive * 0.19 - 0.017 * stride,
+      -0.217 + drive * 0.07 - 0.017 * stride,
     );
     wrist.lerp(
       new THREE.Vector3(
@@ -505,7 +518,7 @@ export class Figure {
     for (let i = 0; i < 3; i++) {
       const supportDelta = wrist.clone().sub(leftReach);
       if (supportDelta.length() > reach)
-        wrist.lerp(supportDelta.setLength(reach).add(leftReach), grasp);
+        wrist.copy(supportDelta.setLength(reach).add(leftReach));
       const leadDelta = wrist.clone().sub(this.arms[1].node.position);
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
@@ -516,12 +529,7 @@ export class Figure {
       grasp,
     );
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
-    const support = new THREE.Vector3(
-      -body.shoulderHalfWidth - 0.028,
-      -0.184 + drive * 0.12 + 0.019 * Math.abs(stride),
-      -0.15 * drive + (0.115 + 0.19 * speed) * stride,
-    );
-    support.lerp(wrist.clone().addScaledVector(bladeInChest, -0.181), grasp);
+    const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     solveLimb(
       this.arms[0],
       this.forearms[0],

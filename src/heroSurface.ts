@@ -651,99 +651,29 @@ function beltArm(
   );
 }
 function forearm(s: Surface, d: number) {
-  const ironHand = d < 0;
-  if (ironHand) {
-    s.loft(
-      [
-        [0.016, 0.068, 0.072],
-        [-0.037, 0.094, 0.089],
-        [-0.111, 0.09, 0.077],
-        [-0.181, 0.069, 0.067],
-        [-0.229, 0.055, 0.053],
-      ],
-      blueSteel,
-      iron,
-      21,
-      10,
-    );
-    for (let k = 0; k < 3; k++)
-      belt(
-        s,
-        -0.045 - k * 0.068,
-        0.087 - k * 0.011,
-        0.085 - k * 0.012,
-        0.011,
-        k === 0 ? 0x77716a : 0x524338,
-        k === 0 ? iron : hide,
+  // Short duelling cuff leaves the proximal flexor mass exposed.
+  s.loft(
+    [
+      [-0.128, 0.083, 0.077],
+      [-0.152, 0.079, 0.072],
+      [-0.218, 0.06, 0.057],
+    ],
+    leather,
+    hide,
+    19,
+    5,
+  );
+  for (let i = 0; i < 3; i++) {
+    const fn = (t: number) => {
+      const a = t * tau;
+      const r = 0.082 - i * 0.008;
+      return vector(
+        Math.sin(a) * r,
+        -0.139 - i * 0.031 + (t - 0.5) * 0.016,
+        -Math.cos(a) * r * 0.95,
       );
-    s.box([0, -0.11, 0.078], 0.058, 0.134, 0.043, 0x5c4a38, hide);
-    for (const side of [-1, 1]) {
-      s.box(
-        [side * 0.059, -0.114, 0.094],
-        0.01,
-        0.138,
-        0.034,
-        paleSteel,
-        steel,
-      );
-      s.seam(
-        [
-          [0, -0.257, 0.097],
-          [side * 0.085, -0.265, 0.102],
-          [side * 0.129, -0.25, 0.112],
-          [side * 0.158, -0.208, 0.129],
-        ],
-        0.011,
-        0x777f7c,
-        steel,
-      );
-      s.seam(
-        [
-          [side * 0.158, -0.208, 0.129],
-          [0, -0.119, 0.135],
-        ],
-        0.0034,
-        0xb8a380,
-        hide,
-      );
-    }
-    for (let i = -1; i <= 1; i++)
-      s.seam(
-        [
-          [i * 0.024, 0.037, 0.118],
-          [i * 0.024, -0.22, 0.122],
-        ],
-        0.005,
-        0x99856a,
-        brass,
-      );
-    for (const y of [-0.019, -0.194])
-      s.box([0, y, 0.111], 0.07, 0.009, 0.016, ochre, brass);
-  } else {
-    // Short duelling cuff leaves the proximal flexor mass exposed.
-    s.loft(
-      [
-        [-0.128, 0.083, 0.077],
-        [-0.152, 0.079, 0.072],
-        [-0.218, 0.06, 0.057],
-      ],
-      leather,
-      hide,
-      19,
-      5,
-    );
-    for (let i = 0; i < 3; i++) {
-      const fn = (t: number) => {
-        const a = t * tau;
-        const r = 0.082 - i * 0.008;
-        return vector(
-          Math.sin(a) * r,
-          -0.139 - i * 0.031 + (t - 0.5) * 0.016,
-          -Math.cos(a) * r * 0.95,
-        );
-      };
-      s.seam(lineAt(fn), 0.0045, 0x98775a, hide);
-    }
+    };
+    s.seam(lineAt(fn), 0.0045, 0x98775a, hide);
   }
   s.loft(
     [
@@ -751,8 +681,8 @@ function forearm(s: Surface, d: number) {
       [-0.262, 0.065, 0.057, 0, -0.023],
       [-0.305, 0.052, 0.052, 0, -0.036],
     ],
-    ironHand ? 0x535d62 : 0x56423a,
-    ironHand ? steel : hide,
+    0x56423a,
+    hide,
     16,
     6,
     0.6,
@@ -768,15 +698,10 @@ function forearm(s: Surface, d: number) {
         [x, y - 0.049, -0.039],
       ],
       0.013,
-      ironHand ? 0x7c898e : 0x745844,
-      ironHand ? steel : hide,
+      0x745844,
+      hide,
     );
-    s.stud(
-      vector(x, y - 0.021, -0.077),
-      0.012,
-      ironHand ? paleSteel : 0x93755c,
-      ironHand ? steel : hide,
-    );
+    s.stud(vector(x, y - 0.021, -0.077), 0.012, 0x93755c, hide);
   }
   s.seam(
     [
@@ -785,8 +710,8 @@ function forearm(s: Surface, d: number) {
       [d * 0.037, -0.291, -0.078],
     ],
     0.016,
-    ironHand ? 0x606e76 : 0x705342,
-    ironHand ? steel : hide,
+    0x705342,
+    hide,
   );
 }
 
@@ -1074,10 +999,7 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
   fitClothing(kind, side, surface.items);
   if (kind === "arm") return surface.items.concat(bodySurface("arm", side));
   if (kind === "forearm")
-    return surface.items.concat(
-      side > 0 ? bodySurface("forearm", side) : [],
-      elbowWrap(side),
-    );
+    return surface.items.concat(bodySurface("forearm", side), elbowWrap(side));
   if (kind === "head") return surface.items.concat(bodySurface("neck", 0));
   return surface.items;
 }

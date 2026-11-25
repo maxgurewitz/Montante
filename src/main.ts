@@ -80,6 +80,9 @@ let recovery = 0,
   spawnDelay = 0,
   noticeTime = 0;
 let cameraYaw = 0;
+let spinStart = 0,
+  spinTravel = 0;
+const spinLock = 0.12;
 let unwinding = false,
   leavingFollowThrough = false;
 const aimRay = new T.Raycaster();
@@ -281,6 +284,8 @@ function strike(x: number, z: number) {
     }
   }
   aimAngle = heading;
+  spinStart = hero.root.rotation.y;
+  spinTravel = 0;
   entryVelocity.copy(velocity);
   attackTime = 0;
   updateAttackTiming();
@@ -323,7 +328,8 @@ function toggle() {
   else if (mode === "paused") launch();
 }
 function refineAim(x: number, z: number) {
-  if (!unwinding && swing >= 0 && swing < 0.17) aimAngle = stickHeading(x, z);
+  if (!unwinding && swing >= 0 && swing < spinLock)
+    aimAngle = stickHeading(x, z);
 }
 function cancelStrike() {
   if (swing >= 0 && swing < cutStart) unwinding = true;
@@ -535,7 +541,7 @@ function updateHero(dt: number) {
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
-  if (!unwinding && swing >= 0 && swing < 0.17) updateAttackTiming();
+  if (!unwinding && swing >= 0 && swing < spinLock) updateAttackTiming();
   const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
   const speedBefore = velocity.length();
   const limit = freeToMove ? sprintSpeed : 1.2 + 3.7 * attack.carry;
@@ -602,15 +608,36 @@ function updateHero(dt: number) {
     }
   } else if (swing >= 0) {
     const previous = swing;
-    const remaining = delta(hero.root.rotation.y, aimAngle);
-    const maxTurn = (4.3 + 1.2 * attack.brace) * dt;
-    if (!freeToMove)
-      hero.root.rotation.y += T.MathUtils.clamp(remaining, -maxTurn, maxTurn);
     attackTime += dt;
-    // Finish the pivot before releasing the loaded blade across the aim line.
-    if (previous < cutStart && Math.abs(remaining) > maxTurn)
-      attackTime = Math.min(attackTime, attack.windup * 0.999);
     swing = Math.max(previous, swingPhase(attackTime, attack));
+    if (previous < spinLock && swing >= spinLock) {
+      const turn = delta(spinStart, aimAngle);
+      if (Math.abs(turn) > Math.PI / 3) {
+        // Rotate with the loaded edge. If the target is on the trailing side,
+        // carry the blade around the back before it crosses the target.
+        spinTravel = turn * side < 0 ? turn + side * 2 * Math.PI : turn;
+        if (Math.abs(spinTravel) < Math.PI * 0.75)
+          spinTravel += side * Math.PI * 2;
+        // Give a full revolution time to read. Preserve the current pose
+        // when extending its windup so a running entry cannot skip frames.
+        const windup = Math.max(attack.windup, Math.abs(spinTravel) * 0.135);
+        attackTime *= windup / attack.windup;
+        attack.windup = windup;
+      }
+    }
+    if (spinTravel && previous < cutEnd) {
+      const begin = (attack.windup * spinLock) / cutStart;
+      const end = attack.windup + attack.cut;
+      const progress = T.MathUtils.smootherstep(attackTime, begin, end);
+      const center = T.MathUtils.smootherstep(
+        attack.windup + 0.5 * attack.cut,
+        begin,
+        end,
+      );
+      hero.root.rotation.y = spinStart + (spinTravel * progress) / center;
+    } else if (swing >= spinLock && (!freeToMove || spinTravel)) {
+      face(hero, aimAngle, dt * 14);
+    }
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
       (0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
@@ -638,6 +665,11 @@ function updateHero(dt: number) {
     gait.plant.x = dx * Math.cos(yaw) - dz * Math.sin(yaw);
     gait.plant.z = dx * Math.sin(yaw) + dz * Math.cos(yaw);
   }
+  gait.spin =
+    spinTravel && swing > spinLock && swing < cutEnd
+      ? Math.sign(spinTravel) *
+        Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
+      : 0;
   hero.animate(clock, stride, swing, side, hurt, gait);
   if (cutting) bladeContacts();
   trail();
@@ -740,6 +772,8 @@ function reset() {
   wave = 0;
   swing = -1;
   side = 1;
+  spinTravel = 0;
+  gait.spin = 0;
   unwinding = false;
   leavingFollowThrough = false;
   recovery = 0;

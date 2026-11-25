@@ -57,6 +57,7 @@ export interface RunPose {
   bank: number;
   travelAngle: number;
   plant?: { foot: number; weight: number; x: number; z: number };
+  spin?: number;
   carry: number;
   brace: number;
 }
@@ -134,7 +135,4 @@ export function swingPhase(
 }
 export function cutProgress(phase: number) {
   return MathUtils.smootherstep(phase, cutStart, cutEnd);
-}
-export function bladeAzimuth(phase: number, side: number, carry: number) {
-  return side * (1 - 2 * cutProgress(phase)) * (1.13 + 0.13 * carry);
 }
