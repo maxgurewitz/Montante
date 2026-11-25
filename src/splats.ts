@@ -130,6 +130,9 @@ flat varying vec4 splatRotation;
 varying float centerDepth;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
+#ifdef CUT_SECTION
+uniform vec4 cutPlane;
+#endif
 #ifdef USE_FOG
   uniform vec3 fogColor;
   #ifdef FOG_EXP2
@@ -216,6 +219,9 @@ void main() {
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #ifdef CUT_SECTION
+  if (dot(vec4(surface,1.),cutPlane)<0.) discard;
+  #endif
   // The same brush coordinates span adjacent splats within an articulated part.
   vec3 brush = vec3(surface.x*11. + surface.y*2.2, surface.y*8. - surface.z*1.8, surface.z*10. + surface.x*2.);
   float coarse = paintField(brush);

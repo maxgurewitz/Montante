@@ -7,6 +7,7 @@ import {
   type RunPose,
 } from "./motion";
 import { cloud, type Splat } from "./splats";
+import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
 import { buildEnemyPart, type EnemyPart } from "./enemySurface";
@@ -556,7 +557,9 @@ export class Figure {
 type Particle = { p: THREE.Vector3; previous: THREE.Vector3; radius: number };
 type Link = { a: Particle; b: Particle; length: number };
 type Fragment = {
-  bone: Bone;
+  node: THREE.Group;
+  offset: THREE.Vector3;
+  side: number;
   start: Particle;
   end: Particle;
   axis: THREE.Vector3;
@@ -573,24 +576,20 @@ export class DeathFX {
   private readonly velocities: THREE.Vector3[] = [];
   private stain: THREE.Mesh;
   private readonly floor: number;
+  private readonly cutNodes: THREE.Group[] = [];
+  private readonly caps: THREE.BufferGeometry[] = [];
+  private readonly cutMaterials: THREE.Material[] = [];
   constructor(
     private fig: Figure,
     scene: THREE.Scene,
-    direction: THREE.Vector3,
+    blow: Blow,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     const rng = generator(Math.floor(Math.random() * 0xffffffff));
-    const push = direction.clone().setY(0).normalize();
-    const armIndex = rng() < 0.5 ? 0 : 1;
-    // The first arm or its forearm breaks free; all remaining joints stay connected.
-    const sever = fig.bones.filter(
-      (b) =>
-        b.parent?.parent === fig.bones[0] && Math.abs(b.node.position.x) > 0.25,
-    )[armIndex];
-    const cut =
-      sever && rng() < 0.55 ? fig.bones.find((b) => b.parent === sever) : sever;
-    const byBone = new Map<Bone, Fragment>();
+    const push = blow.travel;
+    const speed = clamp(blow.speed * 0.1, 0.7, 3.8);
+    const byBone = new Map<Bone, Fragment[]>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
     const particle = (
@@ -607,38 +606,106 @@ export class DeathFX {
       return pt;
     };
     for (const bone of fig.bones) {
-      const origin = bone.node.getWorldPosition(new THREE.Vector3()),
-        tip = bone.node.localToWorld(v(bone.tip));
-      const vel = push.clone().multiplyScalar(1.7 + rng() * 1.2);
-      vel.y = 0.7 + rng() * 1.1;
-      if (bone === cut)
-        vel.add(new THREE.Vector3(rng() * 4 - 2, 2, rng() * 4 - 2));
-      const start = particle(origin, vel, 0.1);
-      const end = particle(
-        tip,
-        vel.clone().add(new THREE.Vector3(rng() * 2 - 1, rng(), rng() * 2 - 1)),
-        0.075,
-      );
-      const f = {
-        bone,
-        start,
-        end,
-        axis: tip.clone().sub(origin).normalize(),
-        rotation: bone.node.getWorldQuaternion(new THREE.Quaternion()),
-      };
-      byBone.set(bone, f);
-      this.fragments.push(f);
-      connect(start, end);
+      const mesh = bone.node.children[0] as THREE.Mesh;
+      const split = section(mesh, blow);
+      const rotation = bone.node.getWorldQuaternion(new THREE.Quaternion());
+      const origin = bone.node.getWorldPosition(new THREE.Vector3());
+      const tip = bone.node.localToWorld(v(bone.tip));
+      const axis = tip.clone().sub(origin).normalize();
+      const pieces: Fragment[] = [];
+      byBone.set(bone, pieces);
+      if (split) this.caps.push(split.cap);
+      for (const sign of split ? [-1, 1] : [0]) {
+        let node = bone.node,
+          startPos = origin.clone(),
+          endPos = tip.clone();
+        if (split) {
+          node = new THREE.Group();
+          node.name = bone.node.name + (sign < 0 ? "-below-cut" : "-above-cut");
+          const mat = (mesh.material as THREE.ShaderMaterial).clone();
+          mat.defines = { ...mat.defines, CUT_SECTION: 1 };
+          mat.uniforms.cutPlane = {
+            value: new THREE.Vector4(
+              ...split.plane.normal.toArray(),
+              split.plane.constant,
+            ).multiplyScalar(sign),
+          };
+          mat.uniforms.brazierCenters = (
+            mesh.material as THREE.ShaderMaterial
+          ).uniforms.brazierCenters;
+          const face = new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            side: THREE.DoubleSide,
+          });
+          this.cutMaterials.push(mat, face);
+          node.add(
+            new THREE.Mesh(mesh.geometry, mat),
+            new THREE.Mesh(split.cap, face),
+          );
+          this.cutNodes.push(node);
+          const center = bone.node.localToWorld(
+            split.means[sign < 0 ? 0 : 1].clone(),
+          );
+          const halfLength = Math.max(0.045, origin.distanceTo(tip) * 0.16);
+          startPos = center.clone().addScaledVector(axis, -halfLength);
+          endPos = center.clone().addScaledVector(axis, halfLength);
+        }
+        const center = startPos.clone().lerp(endPos, 0.5);
+        const distance = center.distanceTo(blow.point);
+        const kick = speed / (1 + distance * distance * 2);
+        const half = sign || Math.sign(blow.plane.distanceToPoint(center));
+        const upper = half * (blow.plane.normal.y >= 0 ? 1 : -1) > 0;
+        const vel = push
+          .clone()
+          .multiplyScalar(kick * (upper ? 1.65 : 0.42))
+          .addScaledVector(blow.plane.normal, half * kick * 0.65);
+        vel.y += 0.28;
+        const start = particle(startPos, vel, 0.09),
+          end = particle(
+            endPos,
+            vel.clone().addScaledVector(push, 0.22 * kick),
+            0.07,
+          );
+        const f = {
+          node,
+          start,
+          end,
+          axis,
+          rotation,
+          side: sign,
+          offset: origin
+            .clone()
+            .sub(startPos)
+            .applyQuaternion(rotation.clone().invert()),
+        };
+        pieces.push(f);
+        this.fragments.push(f);
+        connect(start, end);
+      }
       const parent = bone.parent && byBone.get(bone.parent);
-      if (parent && bone !== cut) {
-        connect(parent.end, start);
-        connect(parent.start, start);
+      if (parent) {
+        // Reattach each anatomical socket to the material that surrounds it.
+        // Never bridge a wound with a joint from the opposite half.
+        const d = blow.plane.distanceToPoint(origin);
+        const sides =
+          parent.length === 2 && pieces.length === 2 && Math.abs(d) < 0.08
+            ? [-1, 1]
+            : [d < 0 ? -1 : 1];
+        for (const sign of sides) {
+          const child = pieces.find((f) => f.side === sign) ?? pieces[0];
+          const base = parent.find((f) => f.side === sign) ?? parent[0];
+          connect(base.end, child.start);
+          connect(base.start, child.start);
+        }
       }
     }
-    for (const { bone } of this.fragments) scene.attach(bone.node);
+    for (const f of this.fragments) scene.attach(f.node);
     fig.root.removeFromParent();
-    const source =
-      (cut && byBone.get(cut)?.start.p) || this.fragments[1]!.start.p;
+    // An uncut parent may already have been reparented into the scene.
+    // Remove the original unsliced render nodes wherever they ended up.
+    for (const [bone, pieces] of byBone)
+      if (pieces.length === 2) bone.node.removeFromParent();
+    const source = blow.point;
     for (let i = 0; i < 10; i++) {
       const drops: Splat[] = [];
       for (let j = 0; j < 3; j++)
@@ -670,6 +737,7 @@ export class DeathFX {
     this.stain.position.set(source.x, this.floor + 0.018, source.z);
     this.stain.scale.setScalar(0.1);
     scene.add(this.stain);
+    this.update(0);
   }
   private simulate() {
     const h = 1 / 60;
@@ -707,12 +775,13 @@ export class DeathFX {
     const axis = new THREE.Vector3(),
       sink = Math.max(0, this.age - 10) * 0.5;
     for (const f of this.fragments) {
-      f.bone.node.position.copy(f.start.p);
-      f.bone.node.position.y -= sink;
       axis.subVectors(f.end.p, f.start.p).normalize();
-      f.bone.node.quaternion
-        .setFromUnitVectors(f.axis, axis)
-        .multiply(f.rotation);
+      f.node.quaternion.setFromUnitVectors(f.axis, axis).multiply(f.rotation);
+      f.node.position
+        .copy(f.offset)
+        .applyQuaternion(f.node.quaternion)
+        .add(f.start.p);
+      f.node.position.y -= sink;
     }
     this.stain.scale.setScalar(
       Math.min(1, 0.16 + this.age * 1.1) * clamp(12 - this.age, 0, 1),
@@ -735,6 +804,9 @@ export class DeathFX {
     return true;
   }
   dispose() {
+    for (const node of this.cutNodes) node.removeFromParent();
+    for (const cap of this.caps) cap.dispose();
+    for (const material of this.cutMaterials) material.dispose();
     this.fig.dispose();
     for (const m of [...this.spray, this.stain]) {
       m.removeFromParent();

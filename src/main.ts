@@ -15,6 +15,7 @@ import { FigureShadows } from "./shadows";
 import { Navigation } from "./navigation";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
+import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { Figure, DeathFX } from "./figures";
 import { createWorld } from "./world";
 
@@ -419,7 +420,7 @@ function trail() {
   oldHeel.copy(heel);
   ribbonCount++;
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
   e.stun = 0.4 + 0.24 * attack.carry;
   e.cycle = -1;
@@ -428,7 +429,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number) {
   shake = 0.095 + 0.06 * attack.carry;
   const dir = new T.Vector3(dx / Math.max(0.01, d), 0, dz / Math.max(0.01, d));
   if (e.hp <= 0) {
-    deaths.push(new DeathFX(e.fig, scene, dir));
+    deaths.push(new DeathFX(e.fig, scene, blow));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -495,41 +496,63 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (t >= 1) turnPlant = undefined;
   return Math.min(cap, freeLimit);
 }
-// Sweep the blade visible on screen between animation samples. Enemies have
-// upright collision volumes, so contact is measured on the ground plane.
 const bladeStart = new T.Triangle(),
   bladeFinish = new T.Triangle();
-const contactTarget = new T.Vector3(),
-  closest = new T.Vector3();
-function bladeContacts() {
-  hero.bladeTip.getWorldPosition(bladeStart.c).y = 0;
+// Give the edge a few contact samples to enter the body before choosing the
+// lethal section. The first contact on a broad sweep is often an outer arm.
+const wounds = new Map<Enemy, { blow: Blow; score: number; age: number }>();
+function finishWounds(dt: number, endOfCut: boolean) {
+  for (const [e, wound] of wounds) {
+    wound.age += dt;
+    if (!endOfCut && wound.age < 0.085) continue;
+    wounds.delete(e);
+    struck.add(e);
+    const dx = e.fig.root.position.x - player.x,
+      dz = e.fig.root.position.z - player.z;
+    damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow);
+  }
+}
+function bladeContacts(dt: number) {
+  hero.bladeTip.getWorldPosition(bladeStart.c);
   bladeFinish.a.copy(bladeStart.a);
   bladeFinish.b.copy(bladeStart.c);
-  hero.bladeHeel.getWorldPosition(bladeFinish.c).y = 0;
+  hero.bladeHeel.getWorldPosition(bladeFinish.c);
   for (const e of [...enemies]) {
-    if (struck.has(e)) continue;
-    contactTarget.copy(e.fig.root.position).y = 0;
-    const distance = Math.min(
-      bladeStart
-        .closestPointToPoint(contactTarget, closest)
-        .distanceToSquared(contactTarget),
-      bladeFinish
-        .closestPointToPoint(contactTarget, closest)
-        .distanceToSquared(contactTarget),
-    );
-    if (distance <= 0.48 ** 2) {
-      struck.add(e);
-      const dx = contactTarget.x - player.x,
-        dz = contactTarget.z - player.z;
-      damageEnemy(e, dx, dz, Math.hypot(dx, dz));
+    if (struck.has(e) || e.fig.root.position.distanceToSquared(player) > 16)
+      continue;
+    e.fig.root.updateWorldMatrix(true, true);
+    for (const bone of e.fig.bones) {
+      const hit = bladeContact(
+        bone.node.children[0] as T.Mesh,
+        bladeStart,
+        bladeFinish,
+      );
+      if (!hit) continue;
+      const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
+      if (e.hp > attack.damage) {
+        const dx = e.fig.root.position.x - player.x,
+          dz = e.fig.root.position.z - player.z;
+        struck.add(e);
+        damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow);
+        break;
+      }
+      const score =
+        hit.depth *
+        (bone.node.name === "spine" || bone.node.name === "hip" ? 1.6 : 1);
+      const prior = wounds.get(e);
+      if (!prior || score > prior.score) {
+        if (prior) blow.sweep = prior.blow.sweep;
+        wounds.set(e, { blow, score, age: prior?.age ?? 0 });
+      }
     }
+    wounds.get(e)?.blow.sweep.push(bladeStart.clone(), bladeFinish.clone());
   }
 }
 function updateHero(dt: number) {
   let cutting = false;
   if (swing >= 0 && swing < cutEnd) {
-    hero.bladeHeel.getWorldPosition(bladeStart.a).y = 0;
-    hero.bladeTip.getWorldPosition(bladeStart.b).y = 0;
+    hero.bladeHeel.getWorldPosition(bladeStart.a);
+    hero.bladeTip.getWorldPosition(bladeStart.b);
   }
   recovery = Math.max(0, recovery - dt);
   const keys = controls.keys;
@@ -673,7 +696,8 @@ function updateHero(dt: number) {
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
   hero.animate(clock, stride, swing, side, hurt, gait);
-  if (cutting) bladeContacts();
+  if (cutting) bladeContacts(dt);
+  if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   trail();
 }
 function updateEnemies(dt: number) {
@@ -769,6 +793,7 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  wounds.clear();
   health = 100;
   kills = 0;
   wave = 0;
