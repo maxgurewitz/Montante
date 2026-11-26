@@ -1,3 +1,10 @@
+import { FurSpring } from "./fur";
+import {
+  beastBind,
+  bindSculpt,
+  sculptLayout,
+  sculptSamples,
+} from "./creatureSculpt";
 import { groundY } from "./world";
 import { bestiary, strikeBeat } from "./bestiary";
 import * as THREE from "three";
@@ -149,6 +156,7 @@ export class Figure {
   private readonly tailInverse = new THREE.Quaternion();
   private readonly feet: Bone[] = [];
   private gone = false;
+  private readonly fur: FurSpring[] = [];
 
   constructor(beast: boolean, variant: number) {
     this.beast = beast;
@@ -185,16 +193,27 @@ export class Figure {
         side,
         index,
       ].join("/");
+      const layout = beast
+        ? sculptLayout(
+            form,
+            kind as EnemyPart,
+            side,
+            beastDimensions(kind as EnemyPart, form),
+          )
+        : undefined;
       node.add(
         acquire(geometryKey, () =>
-          beast
-            ? buildEnemyPart(kind as EnemyPart, side, form, index)
-            : buildHeroPart(kind as HeroPart, side),
+          layout
+            ? sculptSamples(layout)
+            : beast
+              ? buildEnemyPart(kind as EnemyPart, form, index)
+              : buildHeroPart(kind as HeroPart, side),
         ),
       );
       if (beast) {
         const mat = (node.children[0] as THREE.Mesh)
           .material as THREE.ShaderMaterial;
+        if (layout) bindSculpt(mat, layout);
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
           [0.355, 0.465, 0.36, 0.43, 0.34][form],
@@ -204,6 +223,14 @@ export class Figure {
         );
       }
       (parent?.node ?? this.root).add(node);
+      if (beast && form !== 1 && (kind === "spine" || kind === "head"))
+        this.fur.push(
+          new FurSpring(
+            node,
+            kind === "head" ? v([0, 0.28, -0.28]) : v([0.13, 0.63, 0.21]),
+            kind === "head" ? 16 : 20,
+          ),
+        );
       const bone = { node, parent, tip, geometryKey };
       this.bones.push(bone);
       return bone;
@@ -224,7 +251,11 @@ export class Figure {
       0,
     ]);
     const chinSocket: V = beast
-      ? [0, 0.64, -0.13]
+      ? [
+          0,
+          beastBind[form].neck / beastDimensions("spine", form)[1],
+          beastBind[form].nose / beastDimensions("spine", form)[2],
+        ]
       : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
     const neckTip: V = [0, 0.34, -0.12];
     if (this.reptile)
@@ -262,7 +293,12 @@ export class Figure {
     for (const side of [-1, 1]) {
       const upperLength = beast ? (this.reptile ? 0.5 : 0.38) : body.upperArm;
       const shoulder: V = beast
-        ? [side * 0.345, 0.51, 0]
+        ? [
+            (side * beastBind[form].shoulder) /
+              beastDimensions("spine", form)[0],
+            beastBind[form].chest / beastDimensions("spine", form)[1],
+            0,
+          ]
         : [
             side * body.shoulderHalfWidth,
             body.shoulderY - body.spineY,
@@ -281,7 +317,14 @@ export class Figure {
         "thigh",
         side,
         hip,
-        [side * (beast ? 0.151 : body.hipHalfWidth), 0, 0],
+        [
+          side *
+            (beast
+              ? beastBind[form].pelvis / beastDimensions("hip", form)[0]
+              : body.hipHalfWidth),
+          0,
+          0,
+        ],
         knee,
       );
       this.thighs.push(thigh);
@@ -354,6 +397,7 @@ export class Figure {
       return;
     }
     this.monsterPose(time, a, d, hurt);
+    for (const spring of this.fur) spring.update(time);
   }
 
   advanceBeastFeet(distance: number, dt: number, lateral = 0, forward = 1) {
@@ -512,7 +556,9 @@ export class Figure {
       this.spine.node.rotation.z +=
         0.16 * sway + side * (0.28 * wind - 0.34 * release);
     if (bull) this.spine.node.rotation.x += -0.27 * wind + 0.37 * recoil;
-    if (wolf) this.head.node.rotation.x -= 0.19 + 0.12 * gait;
+    if (wolf) this.head.node.rotation.x += 0.31 - 0.1 * gait;
+    if (hyena) this.head.node.rotation.x += 0.19;
+    if (reptile) hip.position.y -= 0.18;
     if (bull) this.head.node.rotation.x += -0.58 * wind + 0.62 * follow;
     if (goat) this.head.node.rotation.x += 0.14 * wind - 0.72 * follow;
     if (wolf) this.spine.node.rotation.x += 0.22 * wind - 0.23 * release;
@@ -599,7 +645,9 @@ export class Figure {
         (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait) *
         stepBlend;
       const aim = new THREE.Vector3(
-        sign * ((goat ? 0.1 : 0.14) + 0.065 * brace) +
+        sign *
+          ((bull ? 0.28 : reptile ? 0.24 : wolf ? 0.185 : hyena ? 0.17 : 0.15) +
+            0.065 * brace) +
           reach * stepBlend * this.stepSide,
         groundY +
           0.223 +
@@ -1421,6 +1469,7 @@ export class DeathFX {
   private readonly blood: BloodSpill;
   private readonly floor: number;
   private readonly cutNodes: THREE.Group[] = [];
+  private readonly fur: FurSpring[] = [];
   private readonly caps: THREE.BufferGeometry[] = [];
   private readonly cutMaterials: THREE.Material[] = [];
   constructor(
@@ -1479,7 +1528,12 @@ export class DeathFX {
           mat.uniforms.brazierCenters = (
             mesh.material as THREE.ShaderMaterial
           ).uniforms.brazierCenters;
-          for (const name of ["guardHair", "beastHide", "beastFront"])
+          for (const name of [
+            "guardHair",
+            "beastHide",
+            "beastFront",
+            "creaturePlate",
+          ].filter((name) => mat.uniforms[name]))
             mat.uniforms[name].value = (
               mesh.material as THREE.ShaderMaterial
             ).uniforms[name].value;
@@ -1499,6 +1553,14 @@ export class DeathFX {
           endPos = center.clone().addScaledVector(axis, halfLength);
         }
         const kind = bone.node.name.split("-")[0];
+        if (fig.form !== 1 && (kind === "spine" || kind === "head"))
+          this.fur.push(
+            new FurSpring(
+              node,
+              kind === "head" ? v([0, 0.28, -0.28]) : v([0.13, 0.63, 0.21]),
+              18,
+            ),
+          );
         const fraction = split ? split.fractions[sign < 0 ? 0 : 1] : 1;
         const mass = 0.5 * segmentMass[kind] * massScale * fraction;
         const girth = clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
@@ -1662,6 +1724,7 @@ export class DeathFX {
         .add(f.start.p);
       f.node.position.y -= sink;
     }
+    for (const spring of this.fur) spring.update(this.age);
     this.blood.update(dt);
     return true;
   }

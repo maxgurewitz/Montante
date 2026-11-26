@@ -87,8 +87,24 @@ mat4 clothFrame(vec3 p){
     + f.y*((1.-f.x)*capeBones[i+5]+f.x*capeBones[i+6]);
 }
 #endif
+#ifdef REBUILT_CREATURE
+uniform vec3 furLag;
+#endif
 void main() {
   vec3 posed=center;
+  vec4 posedRotation=rotation;
+  #ifdef REBUILT_CREATURE
+    if(finish.x == -1.){
+      vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
+      vec3 lateral=furLag-rest*dot(furLag,rest);
+      vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
+      // Rotate around the strand root, keeping its length under acceleration.
+      vec4 swing=normalize(vec4(cross(rest,bent),1.+dot(rest,bent)));
+      posedRotation=vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
+                         swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
+      posed+=(bent-rest)*radii.y;
+    }
+  #endif
   #ifdef CAPE_CLOTH
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
   #endif
@@ -98,9 +114,9 @@ void main() {
     modelView=modelView*mat3(skin);
   #endif
   mat3 axes = modelView * mat3(
-    rotateBy(rotation, vec3(radii.x, 0., 0.)),
-    rotateBy(rotation, vec3(0., radii.y, 0.)),
-    rotateBy(rotation, vec3(0., 0., radii.z))
+    rotateBy(posedRotation, vec3(radii.x, 0., 0.)),
+    rotateBy(posedRotation, vec3(0., radii.y, 0.)),
+    rotateBy(posedRotation, vec3(0., 0., radii.z))
   );
   inverseAxes = inverse(axes);
   baseColor = pigment;
@@ -213,6 +229,15 @@ varying float centerDepth;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 #ifdef BEAST_SURFACE
+#ifdef REBUILT_CREATURE
+uniform sampler2D creaturePlate;
+uniform mat4 partToPlate;
+uniform float plateRow;
+vec4 studyView(float column, vec2 uv) {
+  uv=clamp(uv,vec2(.008),vec2(.992));
+  return texture2D(creaturePlate,vec2((column+uv.x)/3.,1.-(plateRow+uv.y)/4.));
+}
+#endif
 uniform sampler2D guardHair, beastHide, beastFront;
 uniform vec3 headScale;
 uniform vec4 faceSpec;
@@ -326,6 +351,20 @@ void main() {
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
   #ifdef BEAST_SURFACE
+  #ifdef REBUILT_CREATURE
+  if(metal>=0.){
+    vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
+    vec3 nz=vec3(0.,0.,1.);
+    vec3 normalLocal=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
+    float back=smoothstep(.39,.65,coord.z+.48*normalLocal.z);
+    float side=smoothstep(.27,.90,abs(normalLocal.x)-.30*abs(normalLocal.z));
+    vec4 front=studyView(0.,coord.xy), profile=studyView(1.,coord.zy), rear=studyView(2.,vec2(1.-coord.x,coord.y));
+    vec3 weights=vec3((1.-side)*(1.-back),side,(1.-side)*back)+.0001;
+    weights*=vec3(front.a,profile.a,rear.a);
+    vec3 pigment=(front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/max(.0001,dot(weights,vec3(1.)));
+    lit=pigment*(vec3(.67,.70,.76)+.20*sky+.51*sunlight*vec3(1.,.87,.74)+emberColor*(.16+.50*fireDiffuse));
+  } else
+  #endif
   if(metal < -1.5 && metal > -2.5){
     vec3 h=surface/headScale;
     float u=mix(.055,.64,clamp((h.z+faceSpec.x+.023)/(faceSpec.y+faceSpec.x+.023),0.,1.));
@@ -366,6 +405,18 @@ void main() {
     vec4 fiber=texture2D(guardHair,vec2(mix(u,1.-u,step(.5,seed)),t));
     if(fiber.a<.24)discard;
     opacity*=fiber.a;
+    #ifdef REBUILT_CREATURE
+      // A guard-hair tuft tapers to separated filaments. Integrate thin
+      // strands at distance so turning the head does not produce a shimmer.
+      float across=unitSurface.x-.12*sin(4.*t+seed*6.)*t;
+      float envelope=1.-smoothstep(.78,1.,abs(across)/max(.09,1.-.83*t));
+      float lane=(across+.14*t*t)*4.6+seed;
+      float width=min(.5,fwidth(lane));
+      float filament=1.-smoothstep(.19-width*.28,.46+width*.28,abs(fract(lane)-.5));
+      filament=mix(filament,.56,smoothstep(.19,.47,width));
+      opacity*=envelope*(.24+.70*filament);
+      if(opacity<.085)discard;
+    #endif
     vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
     float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
     lit=baseColor*(.50+.58*sky+.45*sunlight+.22*sheen)*(.39+1.30*fiber.r)

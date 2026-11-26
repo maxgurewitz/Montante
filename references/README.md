@@ -32,3 +32,15 @@ The JPEG filenames correspond to the volume numbers. The publisher's distributor
 | [22](https://www.penguinrandomhouse.com/books/244927/berserk-volume-22-by-kentaro-miura/) | Rear view of layered armor, cloak and sword |
 | [32](https://www.penguinrandomhouse.com/books/245473/berserk-volume-32-by-kentaro-miura/paperback/) | Zodd's prominent horn, shorn opposite horn and deep-set eyes |
 | [34](https://www.penguinrandomhouse.com/books/245413/berserk-volume-34-by-kentaro-miura/) | Zodd's feline muzzle, pointed ears and mane |
+
+## Creature reconstructions
+
+The five gameplay bodies use original front, left-profile and back studies of the head, trunk, forelimb and hind limb. Each WebP in `src/creatures` contains those twelve registered views. Run `python3 tools/bake_creatures.py` with Pillow and NumPy installed to regenerate the quantized splat surfaces from the checked-in atlases. The game binds them to the articulated body and simulates the longer areas of coat independently for each actor.
+
+| Creature | Combat and silhouette reference |
+| --- | --- |
+| Bull | [Taurus Demon, Dark Souls](https://www.youtube.com/watch?v=VA6KzJ2A9LU) |
+| Crocodile | [Sulyvahn’s Beast, Dark Souls III](https://www.youtube.com/watch?v=0GeCvTRR1WY) |
+| Goat | [Capra Demon, Dark Souls](https://www.youtube.com/watch?v=LN74ocuBark) |
+| Wolf | [Scourge Beast, Bloodborne](https://www.youtube.com/watch?v=ztv-XGEDDLE) |
+| Hyena | [Beastman of Farum Azula, Elden Ring](https://www.youtube.com/watch?v=d5xQFZ684c4) |
