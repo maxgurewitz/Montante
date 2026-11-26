@@ -526,6 +526,34 @@ export class Figure {
       hip.position.z -= (bull ? 0.16 : 0.1) * recoil;
       this.spine.node.rotation.x -= (bull ? 0.19 : 0.13) * recoil;
     }
+    const braking = smooth(a, contactAt, 1);
+    const brakeStep = Math.sin(braking * Math.PI * 2);
+    if (bull) {
+      // Load the hind hoof with one horn low. The skull rolls up through
+      // contact while the chest continues travelling over the leading hoof.
+      hip.position.z += 0.24 * wind - 0.18 * release;
+      hip.position.x +=
+        side * (0.13 * wind - 0.17 * follow + 0.075 * brakeStep);
+      this.spine.node.rotation.z += side * (0.33 * wind - 0.41 * follow);
+      this.head.node.rotation.z += side * (0.24 * wind - 0.22 * release);
+    } else if (reptile) {
+      this.neck!.node.rotation.y += side * (0.51 * wind - 0.76 * twist);
+      this.head.node.rotation.y += side * (0.4 * wind - 0.52 * twist);
+      this.spine.node.rotation.y += side * (0.22 * wind - 0.72 * follow);
+      hip.rotation.y -= side * 0.42 * recoil;
+      hip.position.y -= 0.12 * gait + 0.09 * wind;
+    } else if (goat) {
+      this.spine.node.rotation.x += 0.73 * wind - 0.47 * follow;
+      hip.position.y += 0.19 * wind;
+    } else if (wolf) {
+      hip.position.z += 0.26 * preload - 0.21 * arc;
+      this.spine.node.rotation.x -= 0.46 * preload;
+      this.spine.node.rotation.z += side * (0.26 * arc - 0.33 * landing);
+    } else if (hyena) {
+      hip.position.x += side * (0.14 * wind - 0.22 * follow);
+      this.spine.node.rotation.y += side * (0.25 * wind - 0.39 * follow);
+      this.head.node.rotation.y -= side * 0.32 * follow;
+    }
     const hit = this.recoil;
     const flinch = hit
       ? hit.strength *
@@ -582,9 +610,18 @@ export class Figure {
           arc * (sign === side ? -0.45 : 0.6) +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
+      if (bull && a >= contactAt) {
+        const footBeat = clamp(braking * 2 - (sign === side ? 0 : 1), 0, 1);
+        aim.y += 0.29 * Math.sin(Math.PI * footBeat);
+        aim.z -= 0.31 * Math.sin(2 * Math.PI * footBeat);
+      }
       const inStance = t < stance ? 1 - smooth(t, stance * 0.82, stance) : 0;
-      const stanceGrip =
-        leaping && a >= releaseAt && a < recoverAt
+      const brakingHoof = bull && a >= contactAt;
+      const stanceGrip = brakingHoof
+        ? braking < 0.5 === (sign !== side)
+          ? 1
+          : 0
+        : leaping && a >= releaseAt && a < recoverAt
           ? 0
           : Math.max(inStance, sign !== side || leaping ? preload : 0, landing);
       const catching = hit && i === (hit.x >= 0 ? 1 : 0);
@@ -704,15 +741,43 @@ export class Figure {
           arc * (wolf ? 1.05 : -0.63) - 0.58 * landing;
         this.arms[i].node.rotation.z += sign * (0.49 * arc - 0.16 * landing);
       }
+      if (goat) {
+        // Both hands clear the skull, with one elbow leading. Hold at the
+        // apex until gravity pulls the chest and hooked claws down together.
+        const lift = smooth(a, 0.04, releaseAt - 0.09);
+        const chop = smooth(a, releaseAt + 0.035, contactAt);
+        const weight = lift * (1 - smooth(a, recoverAt, 1));
+        const arm = this.arms[i].node.rotation;
+        arm.x = THREE.MathUtils.lerp(
+          arm.x,
+          (attacking ? 2.91 : 2.58) - 2.0 * chop,
+          weight,
+        );
+        arm.z = THREE.MathUtils.lerp(
+          arm.z,
+          sign * (0.44 - 0.23 * chop),
+          weight,
+        );
+        this.forearms[i].node.rotation.x *= 1 - 0.76 * weight;
+      } else if (wolf && attacking) {
+        this.arms[i].node.rotation.y += sign * (0.63 * arc - 0.91 * follow);
+        this.arms[i].node.rotation.x += 0.73 * arc - 0.56 * landing;
+      } else if (hyena) {
+        this.arms[i].node.position.z += attacking
+          ? 0.15 * wind - 0.24 * follow
+          : 0.13 * follow;
+      }
       // During pursuit the low hunters vault over a foreclaw, then fold it
       // hard under the chest. Blend out the ground contact into the attack.
       const walkingHand =
-        (reptile || hyena ? 1 : goat ? 0 : wolf ? 0.9 : 0.75) *
+        (reptile ? 1 : hyena ? 0.43 : wolf ? 0.96 : 0) *
         smooth(gait, 0.08, 0.55) *
         (1 - smooth(brace, 0, 0.65));
-      const catchWeight = wolf ? landing : 0;
+      const catchWeight = wolf && !attacking ? Math.max(landing, preload) : 0;
       const supportHand = reptile
-        ? 0.92 * preload
+        ? attacking
+          ? 0.27 * preload
+          : Math.max(0.98 * preload, 0.95 * release)
         : hyena && !attacking
           ? 0.85 * preload
           : 0;

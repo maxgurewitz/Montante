@@ -566,8 +566,8 @@ window.addEventListener("blur", () => {
 
 const wind = new AirWake([0.56, 0.81, 0.98]);
 const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
-const shoulders = ["arm-left", "arm-right"].map(
-  (name) => hero.root.getObjectByName(name)!,
+const shoulders = ["arm-left", "arm-right"].map((name) =>
+  hero.root.getObjectByName(name)!,
 );
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
@@ -1337,12 +1337,27 @@ function updateEnemies(dt: number) {
             previous.phase <= species.recoverAt) &&
           !e.hit
         ) {
+          // The jaw continues across the front of the braced shoulder as the
+          // bite closes. Keep its contact sector on the same side as the pose.
+          const biteSweep =
+            e.fig.form === 1
+              ? -e.attackSide *
+                T.MathUtils.lerp(
+                  0.36,
+                  0.94,
+                  T.MathUtils.smoothstep(
+                    beat.phase,
+                    species.contactAt,
+                    species.recoverAt,
+                  ),
+                )
+              : 0;
           if (
             Math.hypot(player.x - p.x, player.z - p.z) <
               0.55 + 1.22 * species.size &&
             Math.abs(
               delta(
-                e.fig.root.rotation.y,
+                e.fig.root.rotation.y + biteSweep,
                 angle(player.x - p.x, player.z - p.z),
               ),
             ) < 1.05

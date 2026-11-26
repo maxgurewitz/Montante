@@ -358,7 +358,7 @@ void main() {
     float grain=texture2D(guardHair,vec2(.12+.76*uv.x,.10+.72*uv.y)).r;
     vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
     vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
-    lit=mix(lit,pelt*(.62+.60*sunlight+.18*sky+.25*emberColor),.67)*(.74+.48*grain);
+    lit=mix(lit,pelt*illumination,.32)*(.78+.44*grain);
   }else if(metal<0.){
     float t=clamp(.5+.5*unitSurface.y,0.,1.);
     float seed=fract(dot(splatCenter,vec3(31.7,29.1,51.3)));

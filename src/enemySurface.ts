@@ -30,14 +30,14 @@ export function beastDimensions(part: EnemyPart, form: number): V {
     switch (part) {
       case "head":
       case "jaw":
-        return wolf ? [0.9, 0.91, 1.52] : [1.06, 1.05, 1.12];
+        return wolf ? [1.02, 1.04, 1.49] : [1.28, 1.03, 1.12];
       case "spine":
-        return wolf ? [0.91, 1.55, 0.8] : [1.23, 1.42, 0.91];
+        return wolf ? [1.05, 1.66, 0.97] : [1.12, 1.34, 0.93];
       case "hip":
         return wolf ? [0.69, 1, 0.76] : [0.71, 0.9, 0.7];
       case "arm":
       case "forearm":
-        return wolf ? [0.7, 1.79, 0.75] : [0.86, 1.65, 0.89];
+        return wolf ? [0.85, 1.91, 0.79] : [0.94, 1.53, 0.84];
       case "thigh":
       case "shin":
         return wolf ? [0.79, 1.46, 0.78] : [0.78, 1.13, 0.78];
@@ -54,12 +54,16 @@ export function beastDimensions(part: EnemyPart, form: number): V {
       return brute ? [1, 1, 0.69] : goat ? [0.87, 0.87, 0.52] : [1, 1, 1];
     case "head":
     case "jaw":
-      return [brute ? 0.83 : 0.78, 0.89, goat ? 1.18 : 1.32];
+      return brute
+        ? [1.23, 1.08, 1.34]
+        : goat
+          ? [0.86, 1.13, 1.22]
+          : [1.22, 0.9, 1.72];
     case "spine":
       return [
-        brute ? 1.34 : goat ? 0.82 : 0.91,
+        brute ? 1.48 : goat ? 0.85 : 1.14,
         goat ? 1.57 : 1.38,
-        brute ? 1.06 : 0.81,
+        brute ? 1.25 : goat ? 0.85 : 0.95,
       ];
     case "hip":
       return [brute ? 0.9 : 0.74, 1, 0.78];
@@ -100,16 +104,31 @@ class Sculpt {
       "catmullrom",
       0.26,
     );
+    // Transport the section basis along the curve. Switching guide axes
+    // mid-horn rotates the ring abruptly and stretches a surfel across it.
+    const steps = along * 2;
+    const frames: THREE.Vector3[] = [];
+    const turn = new THREE.Quaternion();
+    let previous = centerline.getTangent(0).normalize();
+    const guide =
+      Math.abs(previous.x) > 0.8 ? new THREE.Vector3(0, 1, 0) : axisX;
+    let widthAxis = guide
+      .clone()
+      .addScaledVector(previous, -guide.dot(previous))
+      .normalize();
+    for (let i = 0; i <= steps; i++) {
+      const tangent = centerline.getTangent(i / steps).normalize();
+      widthAxis = widthAxis
+        .clone()
+        .applyQuaternion(turn.setFromUnitVectors(previous, tangent));
+      frames.push(widthAxis);
+      previous = tangent;
+    }
     const sample = (t: number, a: number) => {
       t = THREE.MathUtils.clamp(t, 0, 1);
       const center = centerline.getPoint(t),
         tangent = centerline.getTangent(t).normalize();
-      const guide =
-        Math.abs(tangent.x) > 0.92 ? new THREE.Vector3(0, 1, 0) : axisX;
-      const u = guide
-        .clone()
-        .addScaledVector(tangent, -guide.dot(tangent))
-        .normalize();
+      const u = frames[Math.round(t * steps)];
       const w = new THREE.Vector3().crossVectors(tangent, u);
       const r = contour.getPoint(t);
       return center
@@ -119,6 +138,31 @@ class Sculpt {
     };
     for (let j = 0; j <= along; j++) {
       const t = j / along;
+      // Back the thin skin with recessed solid sections. Oblique fur, teeth
+      // and surface samples may cover less than a pixel at the gameplay zoom.
+      if (around >= 10 && j > 0 && j < along && j % 2 === 1) {
+        const center = centerline.getPoint(t).multiply(this.scale);
+        const u = sample(t, 0).sub(center);
+        const v = sample(t, Math.PI / 2).sub(center);
+        const width = u.length(),
+          depth = v.length();
+        const axis = centerline.getTangent(t).multiply(this.scale).normalize();
+        u.addScaledVector(axis, -u.dot(axis)).normalize();
+        v.crossVectors(axis, u).normalize();
+        const step = centerline
+          .getPoint(Math.min(1, t + 1 / along))
+          .sub(centerline.getPoint(Math.max(0, t - 1 / along)))
+          .multiply(this.scale)
+          .length();
+        this.splats.push({
+          p: center.toArray(),
+          s: [width * 0.88, depth * 0.88, Math.max(0.004, step * 0.87)],
+          q: new THREE.Quaternion().setFromRotationMatrix(
+            new THREE.Matrix4().makeBasis(u, v, axis),
+          ),
+          c: typeof tint === "function" ? tint(0, t) : tint,
+        });
+      }
       for (let i = 0; i < around; i++) {
         const a = ((i + (j % 2) * 0.32) * tau) / around;
         const p = sample(t, a);
@@ -143,7 +187,7 @@ class Sculpt {
           s: [
             Math.max(0.003, span * 0.92),
             Math.max(0.003, step * 0.99),
-            Math.max(0.002, Math.min(span, step) * 0.1),
+            Math.max(0.002, Math.min(span, step) * 0.16),
           ],
           q,
           c: typeof tint === "function" ? tint(a, t) : tint,
@@ -170,6 +214,7 @@ class Sculpt {
       if (!head) return true;
       // Leave the nose leather, orbital skin, ears' rims and horn sheaths bare.
       return (
+        !!s.skin &&
         z > -0.135 * this.scale.z &&
         y < 0.32 * this.scale.y &&
         Math.abs(x) < 0.28 * this.scale.x
@@ -349,21 +394,89 @@ export function buildEnemyPart(
       14,
     );
   } else if (part === "spine") {
-    p.loft(
+    // Width, depth and center of the rib cage in transverse sections from
+    // pelvis to nape. The shoulder socket sits at the penultimate wide section.
+    const sections = [
       [
-        [0, -0.084, 0.018, 0.18, 0.141],
-        [0, 0.034, 0, 0.239, 0.18],
-        [0, 0.171, 0, 0.235, 0.172],
-        [0, 0.313, -0.008, 0.307, 0.208],
-        [0, 0.427, -0.022, 0.41, 0.256],
-        [0, 0.512, 0.015, 0.422, 0.218],
-        [0, 0.6, 0.008, 0.285, 0.173],
-        [0, 0.692, -0.052, 0.153, 0.15],
+        [0.19, 0.16, 0.02],
+        [0.23, 0.22, 0.03],
+        [0.32, 0.27, 0.02],
+        [0.39, 0.32, 0.03],
+        [0.44, 0.35, 0.03],
+        [0.43, 0.33, 0.06],
+        [0.38, 0.3, 0.06],
+        [0.24, 0.23, -0.03],
       ],
+      [
+        [0.19, 0.15, 0.01],
+        [0.27, 0.17, 0.02],
+        [0.32, 0.19, 0.04],
+        [0.36, 0.2, 0.04],
+        [0.39, 0.21, 0.03],
+        [0.37, 0.19, 0.02],
+        [0.27, 0.16, -0.01],
+        [0.18, 0.15, -0.07],
+      ],
+      [
+        [0.16, 0.13, 0.04],
+        [0.17, 0.12, 0.05],
+        [0.18, 0.13, 0.03],
+        [0.27, 0.2, 0.01],
+        [0.36, 0.24, -0.01],
+        [0.4, 0.2, 0.01],
+        [0.23, 0.13, 0.03],
+        [0.12, 0.11, -0.06],
+      ],
+      [
+        [0.15, 0.11, 0.04],
+        [0.16, 0.13, 0.06],
+        [0.19, 0.17, 0.04],
+        [0.28, 0.23, 0.01],
+        [0.4, 0.25, 0.01],
+        [0.43, 0.21, 0.04],
+        [0.31, 0.18, 0.07],
+        [0.16, 0.13, -0.04],
+      ],
+      [
+        [0.14, 0.13, 0.04],
+        [0.18, 0.15, 0.04],
+        [0.24, 0.18, 0.05],
+        [0.29, 0.24, 0.08],
+        [0.37, 0.29, 0.09],
+        [0.38, 0.26, 0.09],
+        [0.3, 0.21, 0.08],
+        [0.17, 0.16, -0.03],
+      ],
+    ][form];
+    const levels = [-0.084, 0.034, 0.171, 0.313, 0.427, 0.512, 0.6, 0.692];
+    p.loft(
+      sections.map(
+        ([width, depth, z], i) => [0, levels[i], z, width, depth] as TubeRing,
+      ),
       muscle,
       18,
       19,
     );
+    if (reptile) {
+      // Paired osteoderms catch grazing light over the entire armored back.
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const y = 0.07 + i * 0.095,
+            x = side * (0.09 + 0.018 * i);
+          p.loft(
+            [
+              [x, y - 0.06, 0.18, 0.043, 0.035],
+              [x, y, 0.235, 0.082, 0.056],
+              [x, y + 0.055, 0.275, 0.039, 0.034],
+              [x, y + 0.08, 0.29, 0.006, 0.008],
+            ],
+            i % 2 ? 0x666856 : 0x78765f,
+            8,
+            5,
+          );
+        }
+      }
+    }
     if (reptile) {
       // Broad ventral scutes fold over the abdomen in graduated intervals.
       for (let i = 0; i < 7; i++) {
@@ -458,7 +571,9 @@ export function buildEnemyPart(
         for (let i = 0; i < count; i++) {
           const t = i / (count - 1);
           const x = side * (wolf ? 0.16 + 0.27 * t : 0.04 + 0.13 * t);
-          const height = hyena ? 0.85 + 0.1 * side - 0.16 * t : 0.72 - 0.12 * t;
+          const height = hyena
+            ? 0.94 + 0.025 * side - 0.22 * t
+            : 0.72 - 0.12 * t;
           p.loft(
             [
               [x * 0.74, height - 0.16, 0.02, 0.065, 0.075],
@@ -473,7 +588,7 @@ export function buildEnemyPart(
               [
                 x + side * (wolf ? 0.11 : 0.04),
                 height - (wolf ? 0.36 : 0.14),
-                0.35 - 0.04 * t,
+                (wolf ? 0.48 : 0.32) - 0.04 * t,
                 0.004,
                 0.004,
               ],
@@ -599,10 +714,10 @@ export function buildEnemyPart(
             [
               [side * 0.113, 0.233, 0.021, 0.072, 0.08],
               [side * 0.145, 0.414, 0.07, 0.071, 0.069],
-              [side * 0.198, 0.547, 0.218, 0.054, 0.058],
-              [side * 0.238, 0.527, 0.355, 0.036, 0.039],
-              [side * 0.256, 0.433, 0.458, 0.014, 0.017],
-              [side * 0.252, 0.368, 0.471, 0.003, 0.003],
+              [side * 0.29, 0.58, 0.218, 0.054, 0.058],
+              [side * 0.38, 0.565, 0.355, 0.036, 0.039],
+              [side * 0.4, 0.46, 0.485, 0.014, 0.017],
+              [side * 0.365, 0.37, 0.515, 0.003, 0.003],
             ],
             (_a, t) =>
               new THREE.Color(0x65584c).lerp(
@@ -881,6 +996,32 @@ export function buildEnemyPart(
         ny = reptile ? 0.109 : 0.083;
       const nz = reptile ? -0.422 : -muzzle - 0.038;
       p.dot([nx, ny, nz], [0.015, 0.006, 0.009], 0x201b1b);
+      if (!reptile) {
+        // A projecting brow shades a recessed lid; expose the glint on the
+        // side as well as the front when the skull turns away from the camera.
+        p.dot([x, eyeY, eyeZ], [0.042, 0.028, 0.037], 0x211d1c);
+        p.dot(
+          [x + side * 0.011, eyeY, eyeZ - 0.019],
+          [0.026, 0.015, 0.023],
+          goat ? 0xb4a377 : 0xc09353,
+        );
+        p.dot(
+          [x + side * 0.018, eyeY, eyeZ - 0.034],
+          [goat ? 0.014 : 0.008, 0.007, 0.008],
+          0x1e1918,
+        );
+        p.loft(
+          [
+            [x - side * 0.073, eyeY + 0.018, eyeZ - 0.014, 0.021, 0.023],
+            [x, eyeY + 0.034, eyeZ + 0.002, 0.038, 0.033],
+            [x + side * 0.047, eyeY + 0.026, eyeZ + 0.055, 0.032, 0.035],
+            [x + side * 0.034, eyeY + 0.008, eyeZ + 0.105, 0.011, 0.016],
+          ],
+          goat ? 0xc2b69f : flesh,
+          8,
+          6,
+        );
+      }
       if (reptile) {
         const orbitalX = side * 0.183;
         p.dot([orbitalX, 0.193, -0.194], [0.038, 0.025, 0.029], 0x464334);
