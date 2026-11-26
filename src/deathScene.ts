@@ -62,7 +62,7 @@ export class DeathScene {
     hip.rotation.set(0, 0, 0);
     hip.position.y = humanFit.thigh * 0.95 + 0.035;
     joint("spine").rotation.set(-1.53, 0.02, -0.04);
-    this.head.rotation.set(0.48, 0, 0.045);
+    this.head.rotation.set(0.90, 0, 0.045);
     for (const [i, side] of ["left", "right"].entries()) {
       joint("thigh-" + side).rotation.set(
         0.28 + i * 0.06,
@@ -122,8 +122,9 @@ export class DeathScene {
     this.hero.bones[0].node.position.y -= 0.024 * impact;
     const sag = ease(t, 1.05, 3.15);
     const release = ease(t, 2.85, 3.85);
-    this.head.rotateX(-0.14 * impact - 0.36 * sag - 0.28 * release);
-    this.head.rotateZ(0.12 * release);
+    this.head.rotateX(-0.14 * impact - 0.19 * sag - 0.13 * release);
+    this.head.rotateY(0.46 * sag);
+    this.head.rotateZ(0.17 * release);
     if (t >= .53) {
       if (!this.dropStart) {
         this.hero.root.attach(this.weapon);
@@ -159,11 +160,11 @@ export class DeathScene {
     const zoom = Math.abs(startRadius-endRadius) > .001
       ? (startRadius-radius)/(startRadius-endRadius) : beat;
     const yaw0 = Math.atan2(this.from.x - root.x, this.from.z - root.z);
-    const yaw1 = this.hero.root.rotation.y + Math.PI + 0.1;
+    const yaw1 = this.hero.root.rotation.y + Math.PI + 0.67;
     const yaw = yaw0 + Math.atan2(Math.sin(yaw1-yaw0), Math.cos(yaw1-yaw0))*beat;
     this.camera.position.set(
       lerp(root.x, this.target.x, zoom) + radius * Math.sin(yaw),
-      lerp(this.from.y, this.target.y + 0.85, zoom),
+      lerp(this.from.y, this.target.y + 0.47, zoom),
       lerp(root.z, this.target.z, zoom) + radius * Math.cos(yaw),
     );
     this.target.y -= 0.10 * zoom;
