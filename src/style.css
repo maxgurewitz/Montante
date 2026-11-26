@@ -389,6 +389,12 @@ small {
   display: none;
 }
 
+@font-face {
+  font-family: Creepster;
+  src: url("/fonts/Creepster-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-display: swap;
+}
 #death-title {
   position: absolute;
   top: max(3vh, env(safe-area-inset-top));
@@ -397,9 +403,9 @@ small {
   text-align: center;
   pointer-events: none;
   z-index: 2;
-  font: 600 clamp(27px, 10vh, 76px)/1 Georgia, serif;
+  font: 400 clamp(34px, 13vh, 88px)/1 Creepster, fantasy;
   letter-spacing: .06em;
-  color: #bc2730;
+  color: #d82c32;
   text-shadow: 0 1px #590811, 0 2px 6px #180109;
   animation: death-lettering .55s ease-out both;
 }

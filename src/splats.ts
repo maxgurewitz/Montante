@@ -548,20 +548,30 @@ void main() {
     float side = step(0., surface.x);
     float down = innerCorner.y - surface.y;
     float flow = max(0.,eyeBleedTime - side*.18);
-    float reach = mix(.099,.086,side)*(1.-exp(-1.05*flow));
-    float path = innerCorner.x + .013*smoothstep(0.,.048,down)
-      + .0018*sin(down*104.+side)*smoothstep(0.,.016,down);
-    float width = mix(.0017,.0036,smoothstep(0.,.013,down))
-      - .0014*smoothstep(.022,.09,down);
+    float reach = mix(.149,.137,side)*(1.-exp(-1.58*flow));
+    float path = innerCorner.x + .016*smoothstep(0.,.055,down)
+      + .003*sin(down*85.+side)*smoothstep(0.,.022,down);
+    float load = smoothstep(0.,.6,flow);
+    float width = mix(.0028,.0098,smoothstep(0.,.023,down))
+      - .0036*smoothstep(.07,.14,down);
+    width *= .83 + .17*load + .08*sin(flow*5.-down*72.+side);
     float across = (abs(surface.x)-path)/width;
+    // Overflow spreads over the cheekbone and separates into a second rivulet.
+    float fork = smoothstep(.020,.072,down);
+    float outer = (abs(surface.x)-path-.018*fork)/mix(.0045,.0028,fork);
+    float edge = abs(across) + .12*(paintField(surface*320.)-.5);
     float feather = clamp(fwidth(across),.12,.65);
-    float film = (1.-smoothstep(.83-feather,1.+feather,abs(across)))
-      * smoothstep(0.,.0012,down)*(1.-smoothstep(reach-.003,reach+.001,down))
-      * (1.-smoothstep(-.081,-.065,surface.z))*smoothstep(0.,.18,flow);
+    float film = (1.-smoothstep(.84-feather,1.+feather,edge))
+      * (1.-smoothstep(reach-.004,reach+.001,down));
+    float branchReach = max(0.,reach*.85-.007);
+    float branch = (1.-smoothstep(.64,1.24,abs(outer))) * fork
+      * (1.-smoothstep(branchReach-.004,branchReach,down));
+    film = max(film,branch) * smoothstep(0.,.0012,down)
+      * (1.-smoothstep(-.06,-.031,surface.z))*smoothstep(0.,.12,flow);
     if(film>.001){
       vec3 ridge = transpose(mat3(viewMatrix))*mat3(modelViewMatrix)*vec3(sign(surface.x),0.,0.);
       vec3 n = normalize(normalWorld + normalize(ridge)*clamp(across,-1.,1.)*.23);
-      vec3 liquid = wetBlood(n,viewDirection,.24,emberLight.xyz,emberLight.w);
+      vec3 liquid = wetBlood(n,viewDirection,.30,emberLight.xyz,emberLight.w,.48);
       lit = mix(lit,liquid,film*.96);
     }
   #endif
