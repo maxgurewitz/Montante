@@ -108,8 +108,8 @@ export class OrganSpill {
           samples.push({
             p: [0, 0, 0],
             s: [this.radius, this.radius, this.radius],
-            c: i % 7 === 0 ? 0x995553 : 0xb87572,
-            m: 0.13,
+            c: i % 7 === 0 ? 0x42141c : 0x601c25,
+            m: 0.065,
             rough: 0.23,
           });
       } else {
