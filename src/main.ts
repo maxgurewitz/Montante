@@ -26,6 +26,21 @@ import { Figure, DeathFX } from "./figures";
 import { createWorld, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
+const game = el("game");
+// Safari exposes pinch separately from the pointer events used by both sticks.
+for (const name of ["gesturestart", "gesturechange", "gestureend"]) {
+  game.addEventListener(name, (event) => event.preventDefault(), {
+    passive: false,
+  });
+}
+game.addEventListener(
+  "wheel",
+  (event) => {
+    if (event.ctrlKey) event.preventDefault();
+  },
+  { passive: false },
+);
+
 const action = el("action") as HTMLButtonElement;
 const pause = el("pause") as HTMLButtonElement;
 const canvas = el("field") as HTMLCanvasElement;
