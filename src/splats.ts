@@ -8,6 +8,7 @@ export type Splat = {
   m?: number;
   rough?: number;
   fiber?: boolean;
+  hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin";
 };
 
@@ -91,7 +92,8 @@ mat4 clothFrame(vec3 p){
 uniform vec3 furLag;
 #endif
 #ifdef FLOWING_HAIR
-uniform vec3 hairLag[6];
+attribute vec2 hairGuide;
+uniform vec3 hairOffsets[120];
 #endif
 #ifdef PLANAR_SHADOW
 uniform vec2 shadowOrigin;
@@ -115,17 +117,17 @@ void main() {
     }
   #endif
   #ifdef FLOWING_HAIR
-    float lengthWeight = smoothstep(0.,1.,clamp((.16-center.y)/.295,0.,1.));
-    float angle = atan(abs(center.x), -center.z);
-    float section = clamp((angle-.62)/1.08,0.,1.999);
-    int index = (center.x < 0. ? 0 : 3) + int(section);
-    vec3 lag = mix(hairLag[index],hairLag[index+1],fract(section));
-    vec2 radial = normalize(vec2(center.x,center.z)+vec2(.00001));
-    vec2 drift = lag.xz*.73;
-    drift -= radial*min(0.,dot(drift,radial))*.96;
-    drift *= min(1.,.16/max(length(drift),.001));
-    posed.xz += drift*lengthWeight;
-    posed.y += (length(drift)*.41+clamp(lag.y,-.018,.048))*lengthWeight;
+    float link = clamp(hairGuide.y*3.,0.,2.9999);
+    int index = 4*int(hairGuide.x)+int(link);
+    vec3 bend = hairOffsets[index+1]-hairOffsets[index];
+    if(hairGuide.y >= 0.) {
+      posed += mix(hairOffsets[index],hairOffsets[index+1],fract(link));
+      vec3 rest = vec3(0.,-1.,0.);
+      vec3 tangent = normalize(rest + bend/.09);
+      vec4 swing = normalize(vec4(cross(rest,tangent),max(.0001,1.+dot(rest,tangent))));
+      posedRotation = vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
+                           swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
+    }
   #endif
   #ifdef CAPE_CLOTH
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
@@ -703,6 +705,10 @@ function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
+  if (splats.some(s => s.hairGuide)) {
+    geometry.setAttribute("hairGuide",new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s => s.hairGuide ?? [0,-1])),2));
+  }
   geometry.instanceCount = splats.length;
   geometry.setAttribute(
     "center",
@@ -869,7 +875,7 @@ export function cloud(
     },
   });
   const mesh = new THREE.Mesh(geometry, material);
-  if (!character || splats.length < 160) return mesh;
+  if (!character || geometry.hasAttribute("hairGuide") || splats.length < 160) return mesh;
   const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
   if (reduced.length > splats.length * 0.87) return mesh;
   const coarse = splatGeometry(reduced);

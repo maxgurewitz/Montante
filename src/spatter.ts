@@ -27,7 +27,7 @@ export class FighterBlood {
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
       material.uniforms.brazierCenters = original.uniforms.brazierCenters;
-      if (original.uniforms.hairLag) material.uniforms.hairLag = original.uniforms.hairLag;
+      if (original.uniforms.hairOffsets) material.uniforms.hairOffsets = original.uniforms.hairOffsets;
       if (original.uniforms.capeBones)
         material.uniforms.capeBones = original.uniforms.capeBones;
       material.uniforms.bloodMarks = { value: marks };

@@ -511,8 +511,8 @@ function face(s: Surface) {
 function hair(s: Surface) {
   // Each ribbon starts beside the sagittal part, rolls over the skull,
   // then falls past the jaw. Adjacent ribbons overlap until their tapered tips.
-  const locks = 21;
-  const finish = { m: 0.06, rough: 0.54 };
+  const locks = 15;
+  const finish = { m: 0, rough: 0.89 };
   const crown = (z: number) => .291 - .083 * (z/.15)**2;
   s.seam(lineAt(t => {
     const z = mix(-.144,.123,t);
@@ -521,11 +521,11 @@ function hair(s: Surface) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < locks; i++) {
       const ribbon: Sheet = (u,v) => {
-        const taper = 1 - .94*T.MathUtils.smoothstep(v,.72,1);
+        const taper = 1 - .95*T.MathUtils.smoothstep(v,.51,1);
         const band = (i + .5 + (u-.5)*1.32*taper)/locks;
         const z = mix(-.145,.144,band);
         const a = mix(.48,Math.PI+.025,band);
-        const lift = Math.sin(Math.PI*u)*.0038;
+        const lift = Math.sin(Math.PI*u)*.002;
         const radius = 1 + .024*Math.sin(i*4.76) + lift*6;
         const x = side*.147*Math.sin(a)*radius;
         const outerZ = -.158*Math.cos(a)*radius;
@@ -543,11 +543,32 @@ function hair(s: Surface) {
           mix(rim,-.153+.029*Math.sin(i*5.3+side)+.022*Math.cos(a),t),
           outerZ + (.039+.021*Math.cos(a))*sweep + wave);
       };
-      s.sheet(ribbon, 5, 30, (u,v) => {
-        const shine = .48+.25*Math.cos(u*14+i)+.19*Math.sin(i*2.7+v*3);
+      const first = s.items.length;
+      s.sheet(ribbon, 5, 29, (u,v) => {
+        const shine = .40+.22*Math.cos(u*20+i)+.15*Math.sin(i*2.7+v*3);
         const k = Math.round(25+shine*32);
         return (k<<16)|((k-2)<<8)|(k+1);
-      }, finish, .0021);
+      }, finish, .0013);
+      // Fine, uneven filaments break up the grouped silhouette and hang
+      // from the same guides as their parent lock.
+      for (let strand=0; strand<3; strand++) {
+        const u = .16 + .32*strand;
+        const line = lineAt(t => {
+          const p = ribbon(u,.31+.69*t);
+          const curl = Math.sin(t*6+i*3.1+strand)*t*t;
+          p.x += side*(.0015 + curl*.011);
+          p.z += curl*.014;
+          p.y -= (.009+.014*strand)*t*t;
+          return p;
+        },18);
+        s.seam(line,.0016,strand===1 ? 0x443b38 : 0x211e20,finish);
+      }
+      const id = i+(side>0 ? locks : 0);
+      const startY = ribbon(.5,.46).y, tipY = ribbon(.5,1).y;
+      for (let j=first;j<s.items.length;j++) {
+        const t = (startY-s.items[j].p[1])/(startY-tipY);
+        s.items[j].hairGuide = [id, t<-.045 ? -1 : clamp(t)];
+      }
     }
   }
 }

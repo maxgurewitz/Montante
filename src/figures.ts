@@ -1,6 +1,7 @@
 import { openedOrgan, OrganSpill } from "./organSpill";
 import { exposedBone } from "./exposedBone";
 import { EnemyWounds } from "./enemyWounds";
+import { HairDynamics } from "./hair";
 import { FurSpring } from "./fur";
 import {
   beastBind,
@@ -140,7 +141,7 @@ export class Figure {
   private neck?: Bone;
   private jaw?: Bone;
   cloth?: CapeCloth;
-  private hairSprings: FurSpring[] = [];
+  private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
   private weapon?: Bone;
   private readonly arms: Bone[] = [];
@@ -342,15 +343,9 @@ export class Figure {
       const hair = add("hair", 0, this.head, [0,0,0], [0,-.13,.05]);
       const mesh = hair.node.children[0] as THREE.Mesh;
       const material = (mesh.material as THREE.ShaderMaterial).clone();
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 3; i++) {
-          const angle = .62 + i*1.08;
-          const tip = v([side*.124*Math.sin(angle), -.118, -.13*Math.cos(angle)+.035]);
-          this.hairSprings.push(new FurSpring(hair.node, tip, 11.5+i, false));
-        }
-      }
+      this.hair = new HairDynamics(hair.node, mesh.geometry, this.spine.node);
       material.defines.FLOWING_HAIR = 1;
-      material.uniforms.hairLag = {value: this.hairSprings.map(s => s.lag)};
+      material.uniforms.hairOffsets = {value: this.hair.offsets};
       material.uniforms.brazierCenters = (mesh.material as THREE.ShaderMaterial).uniforms.brazierCenters;
       mesh.traverse(n => {
         if (n instanceof THREE.Mesh) { n.material = material; n.frustumCulled = false; }
@@ -399,7 +394,7 @@ export class Figure {
   }
 
   updateHair(time: number) {
-    for (const spring of this.hairSprings) spring.update(time);
+    this.hair?.update(time);
   }
 
   animate(

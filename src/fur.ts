@@ -17,9 +17,7 @@ export class FurSpring {
     private node: T.Object3D,
     private probe: T.Vector3,
     private frequency: number,
-    bindFur = true,
   ) {
-    if (!bindFur) return;
     const surface = node.children[0];
     surface.traverse((child) => {
       if (!(child as T.Mesh).isMesh) return;
