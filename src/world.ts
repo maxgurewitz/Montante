@@ -33,9 +33,9 @@ function soil() {
       const shade = 37 * layers[0](x,y) + 24 * layers[1](x,y) +
         19 * layers[2](x,y) + 22 * grit + (grit > .978 ? 21 : 0);
       const i = 4 * (n * y + x);
-      pixels[i] = 34 + shade;
-      pixels[i+1] = 29 + shade * .79;
-      pixels[i+2] = 29 + shade * .61;
+      pixels[i] = 22 + shade * .80;
+      pixels[i+1] = 12 + shade * .56;
+      pixels[i+2] = 8 + shade * .38;
       pixels[i+3] = 255;
     }
   }

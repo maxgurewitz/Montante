@@ -73,7 +73,7 @@ export class GroundDirt {
           float a=shape.y*13.+t*(1.-dust)*7.;
           uvD=position.xy;eye.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*(uvD*vec2(1.,mix(.63,.85,dust))*size);
           gl_Position=projectionMatrix*eye;
-          tone=mix(vec3(.085,.055,.035),vec3(.28,.20,.13),shape.y*.75+.24*dust);
+          tone=mix(vec3(.040,.018,.009),vec3(.15,.079,.039),shape.y*.75+.24*dust);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
         }`,
       fragmentShader: `
