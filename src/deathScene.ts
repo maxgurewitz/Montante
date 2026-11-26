@@ -97,7 +97,7 @@ export class DeathScene {
     // so the acceleration reads through the camera's change of magnification.
     const beat = .86 * ease(t, 1.05, 2.78) + .14 * ease(t, 2.0, 3.62);
     const startRadius = Math.hypot(this.from.x - root.x, this.from.z - root.z);
-    const endRadius = .97;
+    const endRadius = 3.15;
     const radius = Math.exp(lerp(Math.log(Math.max(.001,startRadius)), Math.log(endRadius), beat));
     const zoom = Math.abs(startRadius-endRadius) > .001
       ? (startRadius-radius)/(startRadius-endRadius) : beat;
@@ -106,9 +106,10 @@ export class DeathScene {
     const yaw = yaw0 + Math.atan2(Math.sin(yaw1-yaw0), Math.cos(yaw1-yaw0))*beat;
     this.camera.position.set(
       lerp(root.x, this.target.x, zoom) + radius * Math.sin(yaw),
-      lerp(this.from.y, this.target.y + 0.04, zoom),
+      lerp(this.from.y, this.target.y + 0.43, zoom),
       lerp(root.z, this.target.z, zoom) + radius * Math.cos(yaw),
     );
+    this.target.y -= 0.38 * zoom;
     this.camera.lookAt(this.target.lerp(this.aim, 1 - zoom));
     this.bleedingFace.uniforms.eyeBleedTime.value = Math.max(0, t - 2.12);
     return t >= 4.75;
