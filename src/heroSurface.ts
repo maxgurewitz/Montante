@@ -898,23 +898,23 @@ function foot(s: Surface) {
 function greatsword(s: Surface) {
   s.loft(
     [
-      [-0.315, 0.031, 0.03],
+      [-0.32, 0.042, 0.039],
       [-0.29, 0.044, 0.041],
       [0.213, 0.042, 0.039],
-      [0.247, 0.054, 0.05],
+      [0.30, 0.042, 0.039],
     ],
     0x59453a,
     hide,
     15,
     19,
   );
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 11; i++) {
     s.seam(
       lineAt((t) => {
         const a = t * tau;
         return vector(
           0.044 * Math.sin(a),
-          -0.291 + 0.055 * (i + t),
+          -0.32 + 0.055 * (i + t),
           0.042 * Math.cos(a),
         );
       }, 12),
@@ -923,26 +923,12 @@ function greatsword(s: Surface) {
       hide,
     );
   }
-  s.loft(
-    [
-      [-0.361, 0.031, 0.032],
-      [-0.329, 0.065, 0.056],
-      [-0.298, 0.062, 0.051],
-      [-0.281, 0.038, 0.035],
-    ],
-    0x778083,
-    steel,
-    16,
-    6,
-    0.62,
-  );
-  s.box([0, 0.25, 0], 0.094, 0.031, 0.062, 0x697579, steel);
-  s.box([0, 0.293, 0], 0.069, 0.032, 0.05, 0x545d60, iron);
+  s.sheet((u,v) => vector(.042*v*Math.cos(u*tau), -.32, .039*v*Math.sin(u*tau)),
+    15, 4, 0x49392f, hide);
   // A black forged slab with planar faces, two long ground bevels and a
   // displaced chisel point. All strips share their boundary vertices.
   const halfWidth = (y: number) => {
-    if (y < 0.405) return mix(0.12, 0.228, clamp((y - 0.295) / 0.11));
-    if (y < 1.96) return 0.228 - (0.009 * (y - 0.405)) / 1.555;
+    if (y < 1.96) return 0.228 - (0.009 * (y - 0.295)) / 1.665;
     return mix(0.219, 0.0006, clamp((y - 1.96) / 0.44));
   };
   const center = (y: number) => (y > 1.96 ? (0.035 * (y - 1.96)) / 0.44 : 0);
@@ -977,8 +963,14 @@ function greatsword(s: Surface) {
           s.seam(mark, 0.0015, 0x626969, iron);
         }
     }
-  for (const d of [-1, 1])
-    s.stud(vector(0, 0.355, d * 0.049), 0.018, 0x9b9c8f, steel);
+  // Close the flat heel across the full blade width where the grip enters it.
+  for (let k=0; k<sections.length-1; k++) {
+    s.sheet((u,v) => vector(
+      halfWidth(.295)*mix(sections[k],sections[k+1],u),
+      .295,
+      (2*v-1)*mix(depths[k],depths[k+1],u),
+    ), 6, 4, 0x42484a, forged);
+  }
 }
 
 export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
