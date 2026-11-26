@@ -1,3 +1,4 @@
+import { DeathScene } from "./deathScene";
 import * as T from "three";
 import "./style.css";
 import {
@@ -68,7 +69,8 @@ const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 scene.add(hero.root, groundDirt.mesh);
-type Mode = "ready" | "playing" | "paused" | "dead";
+type Mode = "ready" | "playing" | "paused" | "dying" | "dead";
+let deathScene: DeathScene | undefined;
 type Enemy = {
   fig: Figure;
   hp: number;
@@ -182,15 +184,16 @@ const hint = matchMedia("(pointer:coarse)").matches
   : "WASD to move · E to leap · Arrows or Space to strike · Shift to cancel";
 const ui = (state: Mode) => {
   mode = state;
+  game.dataset.mode = state;
   controls.reset();
-  el("overlay").hidden = state === "playing";
-  pause.disabled = state === "ready" || state === "dead";
+  el("overlay").hidden = state === "playing" || state === "dying";
+  pause.disabled = state !== "playing" && state !== "paused";
   pause.textContent = state === "paused" ? "▷" : "Ⅱ";
   pause.setAttribute(
     "aria-label",
     state === "paused" ? "Resume game" : "Pause game",
   );
-  if (state === "playing") {
+  if (state === "playing" || state === "dying") {
     action.blur();
     return;
   }
@@ -206,11 +209,11 @@ const ui = (state: Mode) => {
       : "Survive the waves";
   action.textContent =
     state === "dead"
-      ? "Rise again"
+      ? "Play again?"
       : state === "paused"
         ? "Resume battle"
         : "Enter battle";
-  el("hint").textContent = hint;
+  el("hint").textContent = state === "dead" ? "" : hint;
 };
 function hud() {
   el("health").textContent = health + " / 100";
@@ -1371,7 +1374,10 @@ function updateEnemies(dt: number) {
               if (health === 0) {
                 poseImpact();
                 hero.animate(clock, stride, swing, side, hurt, gait);
-                ui("dead");
+                deathScene = new DeathScene(hero, camera, cameraTarget, clock);
+                ui("dying");
+                el("notice").style.opacity = "0";
+                el("impact").style.opacity = "0";
                 return;
               }
             }
@@ -1416,6 +1422,8 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  deathScene?.dispose();
+  deathScene = undefined;
   for (const spray of hitSprays) spray.dispose();
   hitSprays.length = 0;
   fighterBlood.reset();
@@ -1501,7 +1509,7 @@ renderer.setAnimationLoop((now: number) => {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.2, elapsed);
   last = now;
-  if (mode === "paused" || mode === "dead") {
+  if (mode === "paused") {
     if (!redraw) return;
   } else if (elapsed < 2) {
     sampleSeconds += elapsed;
@@ -1578,6 +1586,11 @@ renderer.setAnimationLoop((now: number) => {
     cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
     camera.lookAt(cameraTarget);
     if (mode === "playing") advanceWave(waveDt);
+  }
+  if (deathScene && (mode === "dying" || mode === "dead")) {
+    if (deathScene.update(dt, canvas.height) && mode === "dying") ui("dead");
+    for (const { fig } of enemies)
+      fig.root.visible = !deathScene.occludesFace(fig.root.position, 1.15 * fig.root.scale.x);
   }
   const moveLabels = {
     slam: "Slam",

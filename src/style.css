@@ -384,3 +384,7 @@ small {
     max-width: 80vw;
   }
 }
+
+#game:is([data-mode="dying"], [data-mode="dead"]) :is(header, #pads) {
+  display: none;
+}
