@@ -1,3 +1,4 @@
+import { EnemyWounds } from "./enemyWounds";
 import { FurSpring } from "./fur";
 import {
   beastBind,
@@ -110,6 +111,7 @@ function solveLimb(
 }
 
 export class Figure {
+  readonly wounds = new EnemyWounds();
   readonly root = new THREE.Group();
   recoil?: {
     x: number;
@@ -1420,6 +1422,7 @@ export class Figure {
     if (this.gone) return;
     this.gone = true;
     this.cloth?.dispose();
+    this.wounds.dispose();
     for (const bone of this.bones) {
       release(bone.geometryKey);
       bone.node.removeFromParent();

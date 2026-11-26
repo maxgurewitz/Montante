@@ -274,10 +274,13 @@ float paintField(vec3 p) {
 }
 
 ${skyReflectionShader}
+#ifdef ENEMY_WOUNDS
+uniform vec4 cutCenters[6],cutAxes[6],cutWidths[6];
+#endif
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
 #endif
-#if defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD)
+#if defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
 ${bloodLightingShader}
 #endif
 
@@ -449,6 +452,29 @@ void main() {
     float visible=1.-smoothstep(.006,.033,length(fwidth(surface)));
     lit*=1.+(fine-.5)*.30*visible;
   }
+  #endif
+  #ifdef ENEMY_WOUNDS
+    for(int i=0;i<6;i++){
+      vec4 mark=cutCenters[i];
+      if(mark.w<=0.)continue;
+      vec3 offset=surface-mark.xyz;
+      vec4 axis=cutAxes[i],width=cutWidths[i];
+      float along=dot(offset,axis.xyz)/axis.w;
+      float depth=abs(dot(offset,cross(axis.xyz,width.xyz)))/mark.w;
+      if(abs(along)>1.18 || depth>=1.)continue;
+      float grain=paintField(surface*67.+mark.xyz*11.);
+      float taper=sqrt(max(.01,1.-along*along));
+      float flank=abs(dot(offset,width.xyz)/width.w+.26*sin(8.*along)+.36*(grain-.5));
+      float edge=(flank+.22*depth)/taper;
+      float endMask=(1.-smoothstep(.85,1.06,abs(along)))*(1.-smoothstep(.70,1.,depth));
+      float smear=(1.-smoothstep(.9,2.8,edge))*endMask;
+      if(smear<=.001)continue;
+      vec3 wet=wetBlood(normalWorld,viewDirection,.18,emberLight.xyz,emberLight.w);
+      lit=mix(lit,.55*wet+vec3(.11,.003,.005),smear*.80);
+      float opening=(1.-smoothstep(.49,1.00,edge))*endMask;
+      vec3 tissue=mix(vec3(.064,.002,.004),vec3(.41,.023,.025),smoothstep(.07,.62,edge));
+      lit=mix(lit,tissue*(.76+.32*sunlight+.23*grain)+wet*.19,opening);
+    }
   #endif
   #ifdef FIGHTER_BLOOD
     float stain=0.;

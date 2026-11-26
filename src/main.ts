@@ -756,6 +756,13 @@ function bladeContacts(dt: number) {
       if (e.hp > attack.damage) {
         const dx = e.fig.root.position.x - player.x,
           dz = e.fig.root.position.z - player.z;
+        e.fig.wounds.slash(
+          bone.node.children[0] as T.Mesh,
+          blow,
+          bladeStart,
+          bladeFinish,
+          attack.damage,
+        );
         struck.add(e);
         damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow);
         break;
