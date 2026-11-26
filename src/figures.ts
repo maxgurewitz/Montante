@@ -388,6 +388,16 @@ export class Figure {
     this.animate(0, 0, -1, 1, 0);
   }
 
+  braceOnHands() {
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      const wrist = new THREE.Vector3(side*.25, groundY+.038, -.48+i*.035);
+      this.root.localToWorld(wrist);
+      solveLimb(this.arms[i], this.forearms[i], v([0,-body.forearm,0]),
+        this.spine.node.worldToLocal(wrist), v([side,.35,.7]));
+    }
+  }
+
   updateHair(time: number) {
     for (const spring of this.hairSprings) spring.update(time);
   }

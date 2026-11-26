@@ -694,6 +694,25 @@ function forearm(s: Surface, d: number) {
   );
 }
 
+// Open gloved hand in its weight-bearing pose. The wrist is the origin;
+// fingers point forward with their pads and the heel of the palm on the soil.
+export function plantedHand(side: number) {
+  const s = new Surface();
+  s.loft([
+    [-.035,.032,.041,0,-.042],[-.027,.048,.055,0,-.045],
+    [-.010,.047,.055,0,-.044],[.012,.026,.027,0,-.012],
+  ],0x654a39,hide,18,6);
+  for (let i=0;i<4;i++) {
+    const x = side*(i-1.5)*.020, length = [.064,.076,.071,.053][i];
+    s.seam([[x,-.018,-.077],[x*1.12,-.021,-.090],
+      [x*1.30,-.029,-.082-length*.68],[x*1.44,-.030,-.08-length]],
+      .010,0x795c47,hide);
+  }
+  s.seam([[-side*.027,-.012,-.030],[-side*.052,-.024,-.051],
+    [-side*.066,-.03,-.073]],.013,0x705342,hide);
+  return s.items;
+}
+
 function elbowWrap(side: number) {
   // Overlapping arming leather closes the elbow as the forearm rotates. The
   // steel couter lies on the olecranon, leaving the inside free to flex.
