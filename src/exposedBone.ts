@@ -23,13 +23,13 @@ export function exposedBone(
     end.y = bounds.max.y;
   }
   const axis = end.clone().sub(start).normalize();
-  const radius = Math.min(size.x, size.y, size.z) * (vertebra ? 0.17 : 0.145);
+  const shaftRadius = Math.min(size.x, size.y, size.z) * (vertebra ? 0.17 : 0.145);
   const da = plane.distanceToPoint(start),
     db = plane.distanceToPoint(end);
   const t =
     Math.abs(db - da) > 1e-6 ? T.MathUtils.clamp(-da / (db - da), 0, 1) : 0.5;
   const anchor = start.clone().lerp(end, t);
-  if (Math.abs(plane.distanceToPoint(anchor)) > radius) return;
+  if (Math.abs(plane.distanceToPoint(anchor)) > shaftRadius) return;
   plane.projectPoint(anchor, anchor);
   const face = cap.getAttribute("position"),
     tri = new T.Triangle();
@@ -44,6 +44,7 @@ export function exposedBone(
     }
   }
   if (!inside) return;
+  const radius = shaftRadius * 0.6;
   const outward = plane.normal.clone().multiplyScalar(-retainedSide);
   if (axis.dot(outward) < 0) axis.negate();
   // Even for a lengthwise split, the chipped edge stands proud of the flesh.
