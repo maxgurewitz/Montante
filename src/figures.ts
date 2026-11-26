@@ -140,6 +140,8 @@ export class Figure {
   private neck?: Bone;
   private jaw?: Bone;
   cloth?: CapeCloth;
+  private hairSprings: FurSpring[] = [];
+  private hairMaterial?: THREE.ShaderMaterial;
   private weapon?: Bone;
   private readonly arms: Bone[] = [];
   private readonly forearms: Bone[] = [];
@@ -337,6 +339,23 @@ export class Figure {
       this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
     }
     if (!beast) {
+      const hair = add("hair", 0, this.head, [0,0,0], [0,-.13,.05]);
+      const mesh = hair.node.children[0] as THREE.Mesh;
+      const material = (mesh.material as THREE.ShaderMaterial).clone();
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 3; i++) {
+          const angle = .62 + i*1.08;
+          const tip = v([side*.124*Math.sin(angle), -.118, -.13*Math.cos(angle)+.035]);
+          this.hairSprings.push(new FurSpring(hair.node, tip, 11.5+i, false));
+        }
+      }
+      material.defines.FLOWING_HAIR = 1;
+      material.uniforms.hairLag = {value: this.hairSprings.map(s => s.lag)};
+      material.uniforms.brazierCenters = (mesh.material as THREE.ShaderMaterial).uniforms.brazierCenters;
+      mesh.traverse(n => {
+        if (n instanceof THREE.Mesh) { n.material = material; n.frustumCulled = false; }
+      });
+      this.hairMaterial = material;
       const cape = add(
         "cape",
         0,
@@ -369,6 +388,10 @@ export class Figure {
     this.animate(0, 0, -1, 1, 0);
   }
 
+  updateHair(time: number) {
+    for (const spring of this.hairSprings) spring.update(time);
+  }
+
   animate(
     time: number,
     speed: number,
@@ -398,6 +421,7 @@ export class Figure {
         gait,
       );
       this.cloth!.update(time);
+      this.updateHair(time);
       return;
     }
     this.monsterPose(time, a, d, hurt);
@@ -1424,6 +1448,7 @@ export class Figure {
     if (this.gone) return;
     this.gone = true;
     this.cloth?.dispose();
+    this.hairMaterial?.dispose();
     this.wounds.dispose();
     for (const bone of this.bones) {
       release(bone.geometryKey);

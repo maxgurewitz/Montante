@@ -86,6 +86,7 @@ export class DeathScene {
     this.hero.bones[0].node.position.y -= 0.024 * impact;
     this.head.rotateX(-0.23 * impact + 0.12 * ease(t, 1, 2.2));
     this.hero.cloth?.update(this.clock + t);
+    this.hero.updateHair(this.clock + t);
     this.head.localToWorld(this.target.set(0, 0.122, -0.094));
     const zoom = ease(t, 1.04, 3.15),
       root = this.hero.root.position;

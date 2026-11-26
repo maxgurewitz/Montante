@@ -6,6 +6,7 @@ import { bodySurface, fitClothing } from "./fittedAnatomy";
 export type HeroPart =
   | "hip"
   | "spine"
+  | "hair"
   | "head"
   | "arm"
   | "forearm"
@@ -505,71 +506,49 @@ function face(s: Surface) {
     0x9b6c5c,
     skin,
   );
-  hair(s);
 }
 
 function hair(s: Surface) {
-  // A side part and coarse, swept locks break up the crown in silhouette.
-  const scalp: Sheet = (u, v) => {
-    const a = u * tau,
-      base = 0.129 + 0.053 * Math.cos(a) + 0.008 * Math.cos(a * 3);
-    const r = Math.sqrt(Math.max(0.0005, 1 - v ** 3.1));
-    return vector(
-      0.135 * r * Math.sin(a) - 0.007 * v,
-      mix(base, 0.286, v),
-      -0.147 * r * Math.cos(a) + 0.003 * v,
-    );
-  };
-  s.sheet(scalp, 30, 10, 0x25262c, cloth);
-  for (let i = 0; i < 40; i++) {
-    const a = i * 2.399963,
-      r = Math.sqrt((i + 0.6) / 40),
-      x = Math.sin(a) * r * 0.118,
-      z = Math.cos(a) * r * 0.105;
-    const y = 0.283 - 0.038 * r * r,
-      side = vector(Math.cos(a), 0, -Math.sin(a));
-    const start = vector(x, y, z + 0.013),
-      tip = vector(
-        x * 1.19 - 0.023,
-        y + 0.05 + 0.041 * (0.5 + 0.5 * Math.sin(i * 53.7)),
-        z + 0.06 + 0.023 * r,
-      );
-    const ridge = vector(Math.sin(a) * 0.019, 0.01, Math.cos(a) * 0.019);
-    for (const sign of [-1, 1]) {
-      s.sheet(
-        (u, v) =>
-          start
-            .clone()
-            .addScaledVector(side, sign * u * 0.028)
-            .addScaledVector(ridge, 1 - u)
-            .lerp(tip, v),
-        2,
-        4,
-        sign > 0 ? 0x32343a : 0x202228,
-        cloth,
-        0.001,
-      );
+  // Each ribbon starts beside the sagittal part, rolls over the skull,
+  // then falls past the jaw. Adjacent ribbons overlap until their tapered tips.
+  const locks = 21;
+  const finish = { m: 0.06, rough: 0.54 };
+  const crown = (z: number) => .291 - .083 * (z/.15)**2;
+  s.seam(lineAt(t => {
+    const z = mix(-.144,.123,t);
+    return vector(0,crown(z)-.003,z);
+  }, 32), .0062, 0x634b40, skin);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < locks; i++) {
+      const ribbon: Sheet = (u,v) => {
+        const taper = 1 - .94*T.MathUtils.smoothstep(v,.72,1);
+        const band = (i + .5 + (u-.5)*1.32*taper)/locks;
+        const z = mix(-.145,.144,band);
+        const a = mix(.48,Math.PI+.025,band);
+        const lift = Math.sin(Math.PI*u)*.0038;
+        const radius = 1 + .024*Math.sin(i*4.76) + lift*6;
+        const x = side*.147*Math.sin(a)*radius;
+        const outerZ = -.158*Math.cos(a)*radius;
+        const rim = .143 + .025*Math.cos(a);
+        if (v < .46) {
+          const arc = v/.46*Math.PI*.5;
+          return vector(side*.0048 + x*Math.sin(arc),
+            rim + (crown(z)-rim+lift)*Math.cos(arc) + .013*Math.sin(2*arc),
+            mix(z,outerZ,Math.sin(arc)) - .010*Math.sin(2*arc)*Math.cos(a));
+        }
+        const t = (v-.46)/.54;
+        const wave = Math.sin(t*6.2+band*5)*.009*t;
+        const sweep = Math.sin(t*Math.PI*.65);
+        return vector(x*(1+.12*sweep)+side*(wave+.016*t),
+          mix(rim,-.153+.029*Math.sin(i*5.3+side)+.022*Math.cos(a),t),
+          outerZ + (.039+.021*Math.cos(a))*sweep + wave);
+      };
+      s.sheet(ribbon, 5, 30, (u,v) => {
+        const shine = .48+.25*Math.cos(u*14+i)+.19*Math.sin(i*2.7+v*3);
+        const k = Math.round(25+shine*32);
+        return (k<<16)|((k-2)<<8)|(k+1);
+      }, finish, .0021);
     }
-  }
-  for (let i = -3; i <= 3; i++) {
-    const x = i * 0.029,
-      top = vector(x, 0.223, -0.148 + 0.037 * (i / 3) ** 2);
-    const end = vector(
-      x + 0.011,
-      0.151 + (0.027 * Math.abs(i)) / 3,
-      -0.146 + 0.038 * (i / 3) ** 2,
-    );
-    s.sheet(
-      (u, v) =>
-        top
-          .clone()
-          .add(vector((u - 0.5) * 0.036, 0, -0.006 * Math.sin(u * Math.PI)))
-          .lerp(end, v),
-      3,
-      5,
-      0x25262b,
-      cloth,
-    );
   }
 }
 
@@ -970,6 +949,9 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
       break;
     case "spine":
       torso(surface);
+      break;
+    case "hair":
+      hair(surface);
       break;
     case "head":
       face(surface);

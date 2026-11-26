@@ -90,6 +90,9 @@ mat4 clothFrame(vec3 p){
 #ifdef REBUILT_CREATURE
 uniform vec3 furLag;
 #endif
+#ifdef FLOWING_HAIR
+uniform vec3 hairLag[6];
+#endif
 #ifdef PLANAR_SHADOW
 uniform vec2 shadowOrigin;
 uniform float shadowSpan;
@@ -110,6 +113,19 @@ void main() {
                          swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
       posed+=(bent-rest)*radii.y;
     }
+  #endif
+  #ifdef FLOWING_HAIR
+    float lengthWeight = smoothstep(0.,1.,clamp((.16-center.y)/.295,0.,1.));
+    float angle = atan(abs(center.x), -center.z);
+    float section = clamp((angle-.62)/1.08,0.,1.999);
+    int index = (center.x < 0. ? 0 : 3) + int(section);
+    vec3 lag = mix(hairLag[index],hairLag[index+1],fract(section));
+    vec2 radial = normalize(vec2(center.x,center.z)+vec2(.00001));
+    vec2 drift = lag.xz*.73;
+    drift -= radial*min(0.,dot(drift,radial))*.96;
+    drift *= min(1.,.16/max(length(drift),.001));
+    posed.xz += drift*lengthWeight;
+    posed.y += (length(drift)*.41+clamp(lag.y,-.018,.048))*lengthWeight;
   #endif
   #ifdef CAPE_CLOTH
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;

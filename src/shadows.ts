@@ -67,7 +67,7 @@ export class FigureShadows {
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;
       let material = this.rigid;
-      if (shader.defines.CAPE_CLOTH || shader.defines.REBUILT_CREATURE) {
+      if (shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.REBUILT_CREATURE) {
         const cached = this.materials.get(shader);
         if (cached) material = cached;
         else {

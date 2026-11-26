@@ -122,7 +122,7 @@ function patternAt(key: Section, y: number) {
 
 function fitPoint(kind: HeroPart, side: number, p: T.Vector3) {
   const { x, y, z } = p;
-  if (kind === "head") {
+  if (kind === "head" || kind === "hair") {
     const aboveSkull = Math.max(0, y - 0.273);
     return p.set(
       x * 0.745,
