@@ -120,7 +120,41 @@ function patternAt(key: Section, y: number) {
   ];
 }
 
+// Sculpt the measured arm surface in cross-section. The offset works on
+// garment vertices too, so the straps sit on the larger muscle bellies.
+function shapeArm(part: "arm" | "forearm", side: number, p: T.Vector3) {
+  const upper = part === "arm";
+  const t = -p.y / (upper ? human.upperArm : human.forearm);
+  if (t <= 0 || t >= 1) return p;
+  const [, , cx, cz] = envelope(part, p.y);
+  const x = p.x * side - cx, z = p.z - cz;
+  const radius = Math.hypot(x,z);
+  if (radius < .001) return p;
+  const outward = x/radius, front = -z/radius;
+  const belly = (center: number, spread: number) => Math.exp(-((t-center)**2)/(spread*spread));
+  const lobe = (direction: number) => Math.max(0,direction)**2;
+  const displacement = upper
+    ? .025*belly(.53,.26)*lobe(front)                  // biceps
+      + .025*belly(.45,.31)*lobe(-front)               // triceps
+      + .018*belly(.65,.21)*lobe(outward)              // brachialis
+      + .011*belly(.23,.18)*lobe(outward)
+      + .007*belly(.47,.34)
+    : .021*belly(.31,.23)*lobe(outward*.89+front*.45) // brachioradialis
+      + .018*belly(.35,.27)*lobe(front*.80-outward*.60)
+      + .011*belly(.42,.29)*lobe(-front)
+      + .005*belly(.36,.30);
+  const taper = T.MathUtils.smoothstep(t,0,.13)*(1-T.MathUtils.smoothstep(t,.78,.98));
+  p.x += side*outward*displacement*taper;
+  p.z -= front*displacement*taper;
+  return p;
+}
+
 function fitPoint(kind: HeroPart, side: number, p: T.Vector3) {
+  const fitted = fitGarmentPoint(kind, side, p);
+  return kind === "arm" || kind === "forearm" ? shapeArm(kind, side, fitted) : fitted;
+}
+
+function fitGarmentPoint(kind: HeroPart, side: number, p: T.Vector3) {
   const { x, y, z } = p;
   if (kind === "head" || kind === "hair") {
     const aboveSkull = Math.max(0, y - 0.273);
@@ -258,6 +292,7 @@ export function bodySurface(
         xyz[i + 2],
       ).divideScalar(32767),
     );
+    if (part === "arm" || part === "forearm") shapeArm(part, side, points[points.length-1]);
     normals.push(new T.Vector3());
   }
   for (let i = 0; i < faces.length; i += 3) {
