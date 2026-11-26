@@ -302,7 +302,10 @@ uniform vec4 cutCenters[6],cutAxes[6],cutWidths[6];
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
 #endif
-#if defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
+#ifdef EYE_BLOOD
+uniform float eyeBleedTime;
+#endif
+#if defined(EYE_BLOOD) || defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
 ${bloodLightingShader}
 #endif
 
@@ -519,6 +522,28 @@ void main() {
     if(stain>.001){
       vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w);
       lit=mix(lit,coating,.91*stain);
+    }
+  #endif
+  #ifdef EYE_BLOOD
+    // Evaluate a continuous film on the visible skin in head-local space.
+    // Each lower lid feeds a narrow runnel that widens over the cheekbone.
+    float side = step(0., surface.x);
+    float down = .141 + .0015*side - surface.y;
+    float flow = max(0.,eyeBleedTime - side*.18);
+    float reach = mix(.099,.086,side)*(1.-exp(-1.05*flow));
+    float path = .035 + .012*smoothstep(0.,.041,down)
+      + .0018*sin(down*104.+side)*smoothstep(0.,.016,down);
+    float width = mix(.0053,.0022,smoothstep(.012,.094,down));
+    float across = (abs(surface.x)-path)/width;
+    float feather = clamp(fwidth(across),.12,.65);
+    float film = (1.-smoothstep(.83-feather,1.+feather,abs(across)))
+      * smoothstep(-.002,.001,down)*(1.-smoothstep(reach-.003,reach+.001,down))
+      * (1.-smoothstep(-.081,-.065,surface.z))*smoothstep(0.,.18,flow);
+    if(film>.001){
+      vec3 ridge = transpose(mat3(viewMatrix))*mat3(modelViewMatrix)*vec3(sign(surface.x),0.,0.);
+      vec3 n = normalize(normalWorld + normalize(ridge)*clamp(across,-1.,1.)*.23);
+      vec3 liquid = wetBlood(n,viewDirection,.24,emberLight.xyz,emberLight.w);
+      lit = mix(lit,liquid,film*.96);
     }
   #endif
   #ifdef LIQUID_BLOOD

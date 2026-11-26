@@ -1,7 +1,6 @@
 import * as T from "three";
 import { Figure } from "./figures";
 import { humanFit } from "./humanFit";
-import { cloud, type Splat } from "./splats";
 
 const ease = T.MathUtils.smootherstep;
 const lerp = T.MathUtils.lerp;
@@ -9,8 +8,9 @@ const lerp = T.MathUtils.lerp;
 export class DeathScene {
   private age = 0;
   private head: T.Object3D;
-  private blood: T.Mesh;
-  private vapor: T.Points;
+  private face: T.Mesh;
+  private originalFace: T.ShaderMaterial;
+  private bleedingFace: T.ShaderMaterial;
   private from: T.Vector3;
   private aim: T.Vector3;
   private target = new T.Vector3();
@@ -61,55 +61,19 @@ export class DeathScene {
       b.node.quaternion.copy(b.from);
       b.node.position.copy(b.start);
     }
-    // Follow the contours of the scanned eyelids and upper cheeks.
-    const drops: Splat[] = [];
-    for (const side of [-1, 1])
-      for (let i = 0; i < 8; i++) {
-        const t = i / 7;
-        drops.push({
-          p: [
-            side * (0.047 + 0.008 * t),
-            0.145 - 0.064 * t,
-            -0.123 - 0.013 * Math.sin(t * Math.PI),
-          ],
-          s: [0.006 - 0.002 * t, 0.008, 0.004],
-          c: i % 3 ? 0x681120 : 0x891825,
-          m: 0.12,
-          rough: 0.15,
-        });
-      }
-    this.blood = cloud(drops);
-    this.head.add(this.blood);
-    this.blood.visible = false;
-    const geom = new T.BufferGeometry();
-    geom.setAttribute(
-      "position",
-      new T.Float32BufferAttribute(new Float32Array(40 * 3), 3),
-    );
-    const mat = new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      uniforms: { time: { value: 0 }, height: { value: 400 } },
-      vertexShader: `uniform float time,height;varying float fade;
-      void main(){float id=float(gl_VertexID), side=mod(id,2.)*2.-1.;
-        float age=fract(time*.59+floor(id*.5)/20.);
-        float seed=id*2.39996;float drift=sin(age*6.+side+time*.8);
-        vec3 p=vec3(side*.048+age*(side*.035+drift*.039+sin(seed)*.015),
-          .145+age*.26,-.13-.035*age+cos(seed+age*5.)*age*.026);
-        vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-        gl_PointSize=clamp((.009+.049*age)*height*projectionMatrix[1][1]/(-2.*mv.z),1.,72.);
-        fade=(1.-smoothstep(.38,1.,age))*smoothstep(0.,.5,time)*.48;}`,
-      fragmentShader: `varying float fade;void main(){float r=length(gl_PointCoord-.5)*2.;
-        if(r>1.)discard;gl_FragColor=vec4(.30,.018,.04,fade*(1.-smoothstep(.08,1.,r)));
-        #include <colorspace_fragment>
-      }`,
+    this.face = this.head.children[0] as T.Mesh;
+    this.originalFace = this.face.material as T.ShaderMaterial;
+    this.bleedingFace = this.originalFace.clone();
+    this.bleedingFace.defines.EYE_BLOOD = 1;
+    this.bleedingFace.uniforms = {
+      ...this.originalFace.uniforms,
+      eyeBleedTime: { value: 0 },
+    };
+    this.face.traverse(node => {
+      if (node instanceof T.Mesh) node.material = this.bleedingFace;
     });
-    this.vapor = new T.Points(geom, mat);
-    this.vapor.frustumCulled = false;
-    this.vapor.visible = false;
-    this.head.add(this.vapor);
   }
-  update(dt: number, height: number) {
+  update(dt: number) {
     this.age += dt;
     const t = this.age,
       k = ease(t, 0, 1.05);
@@ -140,10 +104,7 @@ export class DeathScene {
       lerp(root.z, this.target.z, zoom) + radius * Math.cos(yaw),
     );
     this.camera.lookAt(this.target.lerp(this.aim, 1 - zoom));
-    this.vapor.visible = this.blood.visible = t > 2.12;
-    const u = (this.vapor.material as T.ShaderMaterial).uniforms;
-    u.time.value = Math.max(0, t - 2.12);
-    u.height.value = height;
+    this.bleedingFace.uniforms.eyeBleedTime.value = Math.max(0, t - 2.12);
     return t >= 4.75;
   }
   occludesFace(position: T.Vector3, radius: number) {
@@ -156,10 +117,9 @@ export class DeathScene {
     return sightHeight < position.y + radius * 3 && Math.hypot(x - dx * along, z - dz * along) < radius;
   }
   dispose() {
-    for (const mesh of [this.vapor, this.blood]) {
-      mesh.removeFromParent();
-      mesh.geometry.dispose();
-      (mesh.material as T.Material).dispose();
-    }
+    this.face.traverse(node => {
+      if (node instanceof T.Mesh) node.material = this.originalFace;
+    });
+    this.bleedingFace.dispose();
   }
 }

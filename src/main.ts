@@ -1589,7 +1589,7 @@ renderer.setAnimationLoop((now: number) => {
     if (mode === "playing") advanceWave(waveDt);
   }
   if (deathScene && (mode === "dying" || mode === "dead")) {
-    if (deathScene.update(dt, canvas.height) && mode === "dying") ui("dead");
+    if (deathScene.update(dt) && mode === "dying") ui("dead");
     for (const { fig } of enemies)
       fig.root.visible = !deathScene.occludesFace(fig.root.position, 1.15 * fig.root.scale.x);
   }
