@@ -388,3 +388,36 @@ small {
 #game:is([data-mode="dying"], [data-mode="dead"]) :is(header, #pads) {
   display: none;
 }
+
+#death-title {
+  position: absolute;
+  top: max(3vh, env(safe-area-inset-top));
+  inset-inline: 0;
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+  z-index: 2;
+  font: 600 clamp(27px, 10vh, 76px)/1 Georgia, serif;
+  letter-spacing: .06em;
+  color: #bc2730;
+  text-shadow: 0 1px #590811, 0 2px 6px #180109;
+  animation: death-lettering .55s ease-out both;
+}
+#death-title i { position: relative; font-style: normal; }
+#death-title i::after {
+  content: "";
+  position: absolute;
+  top: .79em;
+  left: 43%;
+  width: .052em;
+  height: .26em;
+  background: linear-gradient(#a31b26, #730916);
+  border-radius: 30% 45% 50% 50%;
+  transform-origin: top;
+  animation: death-drip 1.55s ease-out both;
+}
+#death-title i:nth-child(2)::after { left: 73%; height: .37em; }
+#death-title i:last-child::after { left: 64%; height: .18em; }
+@keyframes death-lettering { from { opacity: 0; } to { opacity: 1; } }
+@keyframes death-drip { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
+#game[data-mode="dead"] .menu :is(h1, .ornament) { display: none; }

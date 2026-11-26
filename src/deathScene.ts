@@ -73,6 +73,9 @@ export class DeathScene {
       if (node instanceof T.Mesh) node.material = this.bleedingFace;
     });
   }
+  get showTitle() {
+    return this.age >= 3.05;
+  }
   update(dt: number) {
     this.age += dt;
     const t = this.age,
@@ -88,17 +91,19 @@ export class DeathScene {
     this.hero.cloth?.update(this.clock + t);
     this.hero.updateHair(this.clock + t);
     this.head.localToWorld(this.target.set(0, 0.122, -0.094));
-    const zoom = ease(t, 1.04, 3.15),
-      root = this.hero.root.position;
+    const root = this.hero.root.position;
+    // Ease in from the knee impact, sweep past the shoulder, then spend the
+    // last beat drifting into the portrait. Interpolate distance in log space
+    // so the acceleration reads through the camera's change of magnification.
+    const beat = .86 * ease(t, 1.05, 2.78) + .14 * ease(t, 2.0, 3.62);
+    const startRadius = Math.hypot(this.from.x - root.x, this.from.z - root.z);
+    const endRadius = .97;
+    const radius = Math.exp(lerp(Math.log(Math.max(.001,startRadius)), Math.log(endRadius), beat));
+    const zoom = Math.abs(startRadius-endRadius) > .001
+      ? (startRadius-radius)/(startRadius-endRadius) : beat;
     const yaw0 = Math.atan2(this.from.x - root.x, this.from.z - root.z);
     const yaw1 = this.hero.root.rotation.y + Math.PI + 0.1;
-    const yaw =
-      yaw0 + Math.atan2(Math.sin(yaw1 - yaw0), Math.cos(yaw1 - yaw0)) * zoom;
-    const radius = lerp(
-      Math.hypot(this.from.x - root.x, this.from.z - root.z),
-      0.65,
-      zoom,
-    );
+    const yaw = yaw0 + Math.atan2(Math.sin(yaw1-yaw0), Math.cos(yaw1-yaw0))*beat;
     this.camera.position.set(
       lerp(root.x, this.target.x, zoom) + radius * Math.sin(yaw),
       lerp(this.from.y, this.target.y + 0.04, zoom),

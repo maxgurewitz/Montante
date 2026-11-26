@@ -186,6 +186,7 @@ const hint = matchMedia("(pointer:coarse)").matches
 const ui = (state: Mode) => {
   mode = state;
   game.dataset.mode = state;
+  if (state !== "dead") el("death-title").hidden = true;
   controls.reset();
   el("overlay").hidden = state === "playing" || state === "dying";
   pause.disabled = state !== "playing" && state !== "paused";
@@ -1590,6 +1591,7 @@ renderer.setAnimationLoop((now: number) => {
   }
   if (deathScene && (mode === "dying" || mode === "dead")) {
     if (deathScene.update(dt) && mode === "dying") ui("dead");
+    el("death-title").hidden = !deathScene.showTitle;
     for (const { fig } of enemies)
       fig.root.visible = !deathScene.occludesFace(fig.root.position, 1.15 * fig.root.scale.x);
   }
