@@ -13,7 +13,6 @@ import {
   type RunPose,
 } from "./motion";
 import { FigureShadows } from "./shadows";
-import { Navigation } from "./navigation";
 import { AirWake } from "./airWake";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
@@ -23,7 +22,7 @@ import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { bestiary, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
-import { createWorld, groundY } from "./world";
+import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
@@ -52,7 +51,7 @@ try {
     powerPreference: "high-performance",
   });
 } catch (error) {
-  el("subtitle").textContent = "WebGL 2 is required to enter the abbey";
+  el("subtitle").textContent = "WebGL 2 is required to play";
   action.hidden = true;
   throw error;
 }
@@ -64,16 +63,7 @@ const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
 const cameraHeight = 12.5,
   cameraBack = 8.4,
   lookAhead = 1.1;
-const querySeed = new URLSearchParams(location.search).get("seed");
-const seed = () =>
-  querySeed === null
-    ? crypto.getRandomValues(new Uint32Array(1))[0]
-    : Number(querySeed) >>> 0;
-let world = createWorld(scene, seed());
-function makeNavigation() {
-  return bestiary.map((s) => new Navigation(world.clear, 0.47 * s.size));
-}
-let navigation = makeNavigation();
+const ground = createGround(scene);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
@@ -213,7 +203,7 @@ const ui = (state: Mode) => {
   el("subtitle").textContent =
     state === "dead"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
-      : "The ruined abbey";
+      : "Survive the waves";
   action.textContent =
     state === "dead"
       ? "Rise again"
@@ -238,9 +228,8 @@ function notify(message: string) {
 }
 function move(fig: Figure, x: number, z: number) {
   const p = fig.root.position;
-  const radius = 0.42 * fig.root.scale.x;
-  if (world.clear(p.x + x, p.z, radius)) p.x += x;
-  if (world.clear(p.x, p.z + z, radius)) p.z += z;
+  p.x += x;
+  p.z += z;
 }
 const spawnBag: number[] = [];
 const spawnFrustum = new T.Frustum();
@@ -279,7 +268,6 @@ function spawn() {
       spawnBounds.center.set(x, 1.4 * species.size, z);
       if (spawnFrustum.intersectsSphere(spawnBounds)) continue;
       if (
-        world.clear(x, z, 0.55 * species.size) &&
         !enemies.some(
           (e) =>
             Math.hypot(e.fig.root.position.x - x, e.fig.root.position.z - z) <
@@ -524,9 +512,6 @@ function launch() {
     enemies.length = 0;
     for (const d of deaths) d.dispose();
     deaths.length = 0;
-    world.dispose();
-    world = createWorld(scene, seed());
-    navigation = makeNavigation();
     reset();
   }
   if (mode === "ready" || mode === "dead" || mode === "paused") ui("playing");
@@ -1271,13 +1256,6 @@ function updateEnemies(dt: number) {
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
         const close = d < range + 1.4;
-        const path = navigation[e.fig.form].direction(
-          p.x,
-          p.z,
-          player.x,
-          player.z,
-        );
-        const clearLine = (path.x * dx + path.y * dz) / d > 0.96;
         // The smaller hunters give an active sword cut room, then punish its recovery.
         const evading =
           (e.fig.form === 3 || e.fig.form === 4) &&
@@ -1290,7 +1268,6 @@ function updateEnemies(dt: number) {
           e.timer <= 0 &&
           !occupied &&
           !evading &&
-          clearLine &&
           Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
         ) {
           e.attackDistance = Math.min(
@@ -1301,9 +1278,9 @@ function updateEnemies(dt: number) {
           e.attackSide *= -1;
           e.hit = false;
         } else {
-          let vx = path.x,
-            vz = path.y;
-          if (close && clearLine) {
+          let vx = dx / d,
+            vz = dz / d;
+          if (close) {
             // Work around the player while a packmate has the opening. After
             // striking, back out far enough to make another running approach.
             const radial = evading
@@ -1548,7 +1525,7 @@ renderer.setAnimationLoop((now: number) => {
   redraw = false;
   if (mode === "playing" || mode === "ready") {
     phase += dt;
-    world.update(dt, player.x, player.z);
+    ground.position.set(player.x, groundY, player.z);
     let waveDt = 0;
     if (mode === "playing") {
       // Substep long frames so a phone under load still processes the sword's
