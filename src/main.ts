@@ -1608,6 +1608,6 @@ renderer.setAnimationLoop((now: number) => {
           : "Swinging";
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
-  shadows.update(hero, enemies);
+  shadows.update(renderer, hero, enemies);
   resolve.render(scene, camera, wind, sprintWind);
 });

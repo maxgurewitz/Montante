@@ -1,87 +1,117 @@
 import * as THREE from "three";
 import type { Figure } from "./figures";
+import { splatVertexShader } from "./splats";
 
-// Flatten each posed bone along the eclipse light. A soft capsule covers the
-// projected joint span, including the blade as it swings over the ground.
 export class FigureShadows {
-  private readonly a = new THREE.Vector3();
-  private readonly b = new THREE.Vector3();
-  private readonly pose = new THREE.Object3D();
-  private readonly mesh: THREE.InstancedMesh;
-  private count = 0;
+  private readonly mask = new THREE.WebGLRenderTarget(1024, 1024, {
+    depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+  });
+  private readonly casters = new THREE.Scene();
+  private readonly identityView = new THREE.Camera();
+  private readonly uniforms = {
+    shadowOrigin: { value: new THREE.Vector2() },
+    shadowSpan: { value: 64 },
+    shadowSlope: { value: new THREE.Vector2(-0.30 / 0.45, 1 / 0.45) },
+  };
+  private readonly rigid = this.material();
+  private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
+  private readonly actors = new Map<Figure, THREE.Mesh[]>();
+
+  private material(source?: THREE.ShaderMaterial) {
+    return new THREE.ShaderMaterial({
+      defines: { PLANAR_SHADOW: 1, ...source?.defines },
+      uniforms: { ...source?.uniforms, ...this.uniforms },
+      vertexShader: splatVertexShader,
+      fragmentShader: 'varying vec2 disc;void main(){if(dot(disc,disc)>1.)discard;gl_FragColor=vec4(1.);}',
+      depthTest: false, depthWrite: false,
+    });
+  }
 
   constructor(scene: THREE.Scene) {
-    const material = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      vertexShader: `varying vec2 local;
-        void main(){local=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec2 local;
-        void main(){
-          float fade=1.-smoothstep(.18,1.,dot(local,local));
-          gl_FragColor=vec4(.017,.012,.025,.35*fade);
-        }`,
-    });
-    const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    this.mesh = new THREE.InstancedMesh(plane, material, 320);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.renderOrder = -1;
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
+    this.casters.background = new THREE.Color(0);
+    for (const name of ["ground", "dead grass"]) {
+      const mesh = scene.getObjectByName(name) as THREE.Mesh;
+      const material = mesh.material as THREE.MeshBasicMaterial;
+      material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, this.uniforms, { figureMask: { value: this.mask.texture } });
+        shader.vertexShader = 'varying vec3 shadowWorld;\n' + shader.vertexShader.replace(
+          '#include <project_vertex>', `#include <project_vertex>
+          vec4 receiver = vec4(transformed,1.);
+          #ifdef USE_INSTANCING
+            receiver = instanceMatrix * receiver;
+          #endif
+          shadowWorld = (modelMatrix * receiver).xyz;`);
+        shader.fragmentShader = `varying vec3 shadowWorld;
+          uniform vec2 shadowOrigin,shadowSlope; uniform float shadowSpan;
+          uniform sampler2D figureMask;\n` + shader.fragmentShader.replace(
+          '#include <opaque_fragment>', `
+          vec2 uvShadow = (shadowWorld.xz + shadowWorld.y*shadowSlope - shadowOrigin)/shadowSpan + .5;
+          vec2 texel = vec2(1./1024.);
+          float coverage = .4 * texture2D(figureMask, uvShadow).r;
+          for(int i=0;i<4;i++){
+            vec2 delta = vec2((i==0||i==1)?1.:-1.,(i==1||i==2)?1.:-1.)*texel*.8;
+            coverage += .15*texture2D(figureMask,uvShadow+delta).r;
+          }
+          vec2 edge = min(uvShadow,1.-uvShadow);
+          coverage *= smoothstep(0.,.025,min(edge.x,edge.y));
+          outgoingLight *= mix(vec3(1.),vec3(.34,.38,.46),coverage);
+          #include <opaque_fragment>`);
+      };
+    }
   }
 
-  private project(p: THREE.Vector3) {
-    p.x -= this.mesh.position.x + 0.57 * p.y;
-    p.z -= this.mesh.position.z - 1.37 * p.y;
-  }
-
-  private segment(radius: number) {
-    if (this.count >= this.mesh.instanceMatrix.count) return;
-    this.project(this.a);
-    this.project(this.b);
-    const dx = this.b.x - this.a.x,
-      dz = this.b.z - this.a.z;
-    this.pose.position.set(
-      (this.a.x + this.b.x) / 2,
-      0.028,
-      (this.a.z + this.b.z) / 2,
-    );
-    this.pose.rotation.y = Math.atan2(dx, dz);
-    this.pose.scale.set(radius * 2, 1, Math.hypot(dx, dz) + radius * 1.75);
-    this.pose.updateMatrix();
-    this.mesh.setMatrixAt(this.count++, this.pose.matrix);
-  }
-
-  private figure(fig: Figure) {
-    fig.root.updateWorldMatrix(true, true);
-    for (const bone of fig.bones) {
-      this.a.setFromMatrixPosition(bone.node.matrixWorld);
-      this.b.fromArray(bone.tip).applyMatrix4(bone.node.matrixWorld);
-      if (fig.beast && bone.node.name.startsWith("foot-")) {
-        // The foot bone starts at the ankle. Project the heel and toe pads
-        // so the contact shadow meets the ground underneath the loaded paw.
-        this.a.set(0, -0.05, 0.05).applyMatrix4(bone.node.matrixWorld);
-        this.b.set(0, -0.19, -0.23).applyMatrix4(bone.node.matrixWorld);
+  private add(fig: Figure) {
+    const proxies = fig.bones.map(({node}) => {
+      const source = node.children[0] as THREE.Mesh;
+      const lod = source.children.find(c => c instanceof THREE.LOD) as THREE.LOD | undefined;
+      const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
+      const shader = source.material as THREE.ShaderMaterial;
+      let material = this.rigid;
+      if (shader.defines.CAPE_CLOTH || shader.defines.REBUILT_CREATURE) {
+        const cached = this.materials.get(shader);
+        if (cached) material = cached;
+        else {
+          material = this.material(shader);
+          this.materials.set(shader, material);
+          shader.addEventListener("dispose", () => material.dispose());
+        }
       }
-      const radius = Math.min(
-        0.34,
-        Math.max(0.11, this.a.distanceTo(this.b) * 0.5),
-      );
-      this.segment(radius);
-    }
-    if (!fig.beast) {
-      this.a.setFromMatrixPosition(fig.bladeHeel.matrixWorld);
-      this.b.setFromMatrixPosition(fig.bladeTip.matrixWorld);
-      this.segment(0.23);
-    }
+      const mesh = new THREE.Mesh(coarse?.geometry ?? source.geometry, material);
+      mesh.onBeforeRender = source.onBeforeRender;
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      this.casters.add(mesh);
+      return mesh;
+    });
+    this.actors.set(fig, proxies);
+    return proxies;
   }
 
-  update(hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>) {
-    this.count = 0;
-    this.mesh.position.set(hero.root.position.x, 0, hero.root.position.z);
-    this.figure(hero);
-    for (const enemy of enemies) this.figure(enemy.fig);
-    this.mesh.count = this.count;
-    this.mesh.instanceMatrix.needsUpdate = true;
+  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>) {
+    const origin = this.uniforms.shadowOrigin.value;
+    const cell = this.uniforms.shadowSpan.value / this.mask.width;
+    origin.set(Math.round(hero.root.position.x/cell)*cell, Math.round(hero.root.position.z/cell)*cell);
+    const active = new Set([hero, ...enemies.map(e => e.fig)]);
+    for (const [fig, meshes] of this.actors) {
+      if (!active.has(fig)) {
+        this.casters.remove(...meshes);
+        this.actors.delete(fig);
+      }
+    }
+    for (const fig of active) {
+      const proxies = this.actors.get(fig) ?? this.add(fig);
+      fig.root.updateWorldMatrix(true, true);
+      for (let i = 0; i < proxies.length; i++) {
+        const node = fig.bones[i].node;
+        const proxy = proxies[i];
+        proxy.visible = fig.root.visible && node.visible;
+        proxy.matrix.copy(node.children[0].matrixWorld);
+        proxy.matrixWorldNeedsUpdate = true;
+      }
+    }
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.mask);
+    renderer.render(this.casters, this.identityView);
+    renderer.setRenderTarget(previous);
   }
 }

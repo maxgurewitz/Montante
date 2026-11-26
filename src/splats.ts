@@ -51,7 +51,7 @@ export function setSplatBrazierLights(
 
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
-const vertexShader = /* glsl */ `
+export const splatVertexShader = /* glsl */ `
 attribute vec3 center;
 attribute vec3 radii;
 attribute vec4 rotation;
@@ -90,6 +90,12 @@ mat4 clothFrame(vec3 p){
 #ifdef REBUILT_CREATURE
 uniform vec3 furLag;
 #endif
+#ifdef PLANAR_SHADOW
+uniform vec2 shadowOrigin;
+uniform float shadowSpan;
+uniform vec2 shadowSlope;
+varying vec2 disc;
+#endif
 void main() {
   vec3 posed=center;
   vec4 posedRotation=rotation;
@@ -118,6 +124,22 @@ void main() {
     rotateBy(posedRotation, vec3(0., radii.y, 0.)),
     rotateBy(posedRotation, vec3(0., 0., radii.z))
   );
+  #ifdef PLANAR_SHADOW
+    // This pass uses an identity view. Project the three world-space axes
+    // onto the soil, then factor the 2D covariance into an oriented ellipse.
+    vec3 u = vec3(axes[0].x, axes[1].x, axes[2].x);
+    vec3 v = vec3(axes[0].z, axes[1].z, axes[2].z);
+    vec3 h = vec3(axes[0].y, axes[1].y, axes[2].y);
+    u += shadowSlope.x*h;
+    v += shadowSlope.y*h;
+    float width = max(length(u), .0001);
+    float shear = dot(u,v)/width;
+    vec2 offset = vec2(width*position.x, shear*position.x + sqrt(max(.00000001,dot(v,v)-shear*shear))*position.y);
+    vec2 shadow = c.xz + c.y*shadowSlope - shadowOrigin + offset;
+    gl_Position = vec4(shadow * (2./shadowSpan), 0., 1.);
+    disc = position.xy;
+    return;
+  #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
   vec3 worldCenter = (modelMatrix * vec4(posed,1.)).xyz;
@@ -780,7 +802,7 @@ export function cloud(
   const splats = metalBrushwork(source);
   const geometry = splatGeometry(splats);
   const material = new THREE.ShaderMaterial({
-    vertexShader,
+    vertexShader: splatVertexShader,
     fragmentShader,
     defines: beast ? { BEAST_SURFACE: 1 } : {},
     fog: true,
