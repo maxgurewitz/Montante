@@ -1,3 +1,4 @@
+import { exposedBone } from "./exposedBone";
 import { EnemyWounds } from "./enemyWounds";
 import { FurSpring } from "./fur";
 import {
@@ -1471,6 +1472,7 @@ export class DeathFX {
   private readonly fragments: Fragment[] = [];
   private readonly blood: BloodSpill;
   private readonly floor: number;
+  private readonly fractures: THREE.Mesh[] = [];
   private readonly cutNodes: THREE.Group[] = [];
   private readonly fur: FurSpring[] = [];
   private readonly caps: THREE.BufferGeometry[] = [];
@@ -1546,6 +1548,18 @@ export class DeathFX {
             new THREE.Mesh(mesh.geometry, mat),
             new THREE.Mesh(split.cap, face),
           );
+          const exposed = exposedBone(
+            bone.node.name.split("-")[0],
+            v(bone.tip),
+            mesh.geometry.boundingBox!,
+            split.plane,
+            split.cap,
+            sign,
+          );
+          if (exposed) {
+            node.add(exposed);
+            this.fractures.push(exposed);
+          }
           this.cutNodes.push(node);
           this.blood.addWound(node, split.cap);
           const center = bone.node.localToWorld(
@@ -1732,6 +1746,7 @@ export class DeathFX {
     return true;
   }
   dispose() {
+    for (const bone of this.fractures) disposeMesh(bone);
     for (const node of this.cutNodes) node.removeFromParent();
     for (const cap of this.caps) cap.dispose();
     for (const material of this.cutMaterials) material.dispose();
