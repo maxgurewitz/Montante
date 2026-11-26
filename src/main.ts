@@ -1424,6 +1424,8 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  camera.zoom = Math.max(1, camera.aspect);
+  camera.updateProjectionMatrix();
   deathScene?.dispose();
   deathScene = undefined;
   for (const spray of hitSprays) spray.dispose();
@@ -1497,6 +1499,9 @@ function resize() {
   );
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  // Use the long edge as the portrait reference so rotating the phone
+  // crops the view vertically without shrinking the fighters.
+  camera.zoom = Math.max(1, camera.aspect);
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);

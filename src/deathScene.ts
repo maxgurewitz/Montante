@@ -154,6 +154,11 @@ export class DeathScene {
     // last beat drifting into the portrait. Interpolate distance in log space
     // so the acceleration reads through the camera's change of magnification.
     const beat = .86 * ease(t, 1.05, 2.78) + .14 * ease(t, 2.0, 3.62);
+    const lens = lerp(Math.max(1, this.camera.aspect), 1, beat);
+    if (this.camera.zoom !== lens) {
+      this.camera.zoom = lens;
+      this.camera.updateProjectionMatrix();
+    }
     const startRadius = Math.hypot(this.from.x - root.x, this.from.z - root.z);
     const endRadius = 3.15;
     const radius = Math.exp(lerp(Math.log(Math.max(.001,startRadius)), Math.log(endRadius), beat));
