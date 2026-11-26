@@ -117,21 +117,22 @@ export class OrganSpill {
         samples.push({
           p: [0, 0, 0],
           s: [r * 1.23, r, r * 0.91],
-          c: 0xa06363,
-          m: 0.09,
+          c: 0x5a1620,
+          m: 0,
           rough: 0.3,
         });
         for (let j = 0; j < 7; j++)
           samples.push({
             p: [0, 0, 0],
             s: [r * 0.33, r * 0.61, r * 0.41],
-            c: j % 3 ? 0xc68b85 : 0xba7b78,
-            m: 0.11,
+            c: j % 3 ? 0x9b4543 : 0x853137,
+            m: 0,
             rough: 0.24,
           });
       }
     }
     this.mesh = cloud(samples);
+    if (!gut) (this.mesh.material as T.ShaderMaterial).defines.BLOODIED_TISSUE = 1;
     this.mesh.name = type === "gut" ? "intestinal-coil" : "brain-fragments";
     this.mesh.frustumCulled = false;
     this.mesh.position.copy(this.origin);

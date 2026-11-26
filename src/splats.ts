@@ -323,7 +323,7 @@ uniform vec4 bloodMarks[8];
 #ifdef EYE_BLOOD
 uniform float eyeBleedTime;
 #endif
-#if defined(EYE_BLOOD) || defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
+#if defined(BLOODIED_TISSUE) || defined(EYE_BLOOD) || defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
 ${bloodLightingShader}
 #endif
 
@@ -576,6 +576,13 @@ void main() {
       vec3 liquid = wetBlood(n,viewDirection,.30,emberLight.xyz,emberLight.w,.48);
       lit = mix(lit,liquid,film*.96);
     }
+  #endif
+  #ifdef BLOODIED_TISSUE
+    // Keep the marbling attached to each piece as it tumbles.
+    float marble = paintField(unitSurface*3.2 + splatRadii*109.);
+    float coating = .30 + .58*smoothstep(.28,.70,marble-.12*unitSurface.y);
+    vec3 bloodFilm = wetBlood(normalWorld,viewDirection,.38,emberLight.xyz,emberLight.w,.36);
+    lit = mix(lit,bloodFilm,coating);
   #endif
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
