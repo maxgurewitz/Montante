@@ -542,18 +542,21 @@ void main() {
   #endif
   #ifdef EYE_BLOOD
     // Evaluate a continuous film on the visible skin in head-local space.
-    // Each lower lid feeds a narrow runnel that widens over the cheekbone.
+    // The nose-side endpoint in bake_face.py is (.023, .1422) in
+    // absolute scan coordinates. Apply the head fit and mirror for the shut eye.
+    const vec2 innerCorner = vec2(.01714, .12944);
     float side = step(0., surface.x);
-    float down = .141 + .0015*side - surface.y;
+    float down = innerCorner.y - surface.y;
     float flow = max(0.,eyeBleedTime - side*.18);
     float reach = mix(.099,.086,side)*(1.-exp(-1.05*flow));
-    float path = .035 + .012*smoothstep(0.,.041,down)
+    float path = innerCorner.x + .013*smoothstep(0.,.048,down)
       + .0018*sin(down*104.+side)*smoothstep(0.,.016,down);
-    float width = mix(.0053,.0022,smoothstep(.012,.094,down));
+    float width = mix(.0017,.0036,smoothstep(0.,.013,down))
+      - .0014*smoothstep(.022,.09,down);
     float across = (abs(surface.x)-path)/width;
     float feather = clamp(fwidth(across),.12,.65);
     float film = (1.-smoothstep(.83-feather,1.+feather,abs(across)))
-      * smoothstep(-.002,.001,down)*(1.-smoothstep(reach-.003,reach+.001,down))
+      * smoothstep(0.,.0012,down)*(1.-smoothstep(reach-.003,reach+.001,down))
       * (1.-smoothstep(-.081,-.065,surface.z))*smoothstep(0.,.18,flow);
     if(film>.001){
       vec3 ridge = transpose(mat3(viewMatrix))*mat3(modelViewMatrix)*vec3(sign(surface.x),0.,0.);
