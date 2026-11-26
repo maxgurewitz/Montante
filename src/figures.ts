@@ -1,3 +1,4 @@
+import { openedOrgan, OrganSpill } from "./organSpill";
 import { exposedBone } from "./exposedBone";
 import { EnemyWounds } from "./enemyWounds";
 import { FurSpring } from "./fur";
@@ -1472,6 +1473,7 @@ export class DeathFX {
   private readonly fragments: Fragment[] = [];
   private readonly blood: BloodSpill;
   private readonly floor: number;
+  private readonly organs: OrganSpill[] = [];
   private readonly fractures: THREE.Mesh[] = [];
   private readonly cutNodes: THREE.Group[] = [];
   private readonly fur: FurSpring[] = [];
@@ -1504,6 +1506,7 @@ export class DeathFX {
       this.points.push(pt);
       return pt;
     };
+    const opened = new Set<string>();
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
       const split = section(mesh, blow);
@@ -1513,6 +1516,9 @@ export class DeathFX {
       const axis = tip.clone().sub(origin).normalize();
       const pieces: Fragment[] = [];
       byBone.set(bone, pieces);
+      const organ =
+        split &&
+        openedOrgan(bone.node.name, mesh, split.cap, split.plane, fig.form);
       if (split) this.caps.push(split.cap);
       for (const sign of split ? [-1, 1] : [0]) {
         let node = bone.node,
@@ -1559,6 +1565,29 @@ export class DeathFX {
           if (exposed) {
             node.add(exposed);
             this.fractures.push(exposed);
+          }
+          if (organ && organ.side === sign && !opened.has(organ.type)) {
+            opened.add(organ.type);
+            const exit = split.plane.normal
+              .clone()
+              .multiplyScalar(-sign)
+              .transformDirection(mesh.matrixWorld);
+            const velocity = incoming
+              .clone()
+              .addScaledVector(blow.travel, Math.min(4, blow.speed * 0.14));
+            this.organs.push(
+              new OrganSpill(
+                scene,
+                organ.type,
+                node,
+                organ.anchor,
+                mesh.matrixWorld,
+                exit,
+                velocity,
+                fig.root.scale.x,
+                this.floor,
+              ),
+            );
           }
           this.cutNodes.push(node);
           this.blood.addWound(node, split.cap);
@@ -1742,10 +1771,12 @@ export class DeathFX {
       f.node.position.y -= sink;
     }
     for (const spring of this.fur) spring.update(this.age);
+    for (const organ of this.organs) organ.update(dt);
     this.blood.update(dt);
     return true;
   }
   dispose() {
+    for (const organ of this.organs) organ.dispose();
     for (const bone of this.fractures) disposeMesh(bone);
     for (const node of this.cutNodes) node.removeFromParent();
     for (const cap of this.caps) cap.dispose();
