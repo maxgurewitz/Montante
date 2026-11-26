@@ -64,7 +64,8 @@ const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
 const cameraHeight = 12.5,
   cameraBack = 8.4,
   lookAhead = 1.1;
-const ground = createGround(scene);
+const updateGround = createGround(scene);
+updateGround(0, 0);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
@@ -1533,7 +1534,7 @@ renderer.setAnimationLoop((now: number) => {
   redraw = false;
   if (mode === "playing" || mode === "ready") {
     phase += dt;
-    ground.position.set(player.x, groundY, player.z);
+    updateGround(player.x, player.z);
     let waveDt = 0;
     if (mode === "playing") {
       // Substep long frames so a phone under load still processes the sword's
