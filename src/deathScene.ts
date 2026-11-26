@@ -45,7 +45,7 @@ export class DeathScene {
     hip.rotation.set(0, 0, 0);
     hip.position.y = humanFit.thigh * 0.95 + 0.035;
     joint("spine").rotation.set(-0.22, 0.02, -0.04);
-    this.head.rotation.set(0.12, 0, 0.045);
+    this.head.rotation.set(-0.06, 0, 0.045);
     for (const [i, side] of ["left", "right"].entries()) {
       joint("thigh-" + side).rotation.set(
         0.28 + i * 0.06,
@@ -87,7 +87,10 @@ export class DeathScene {
       b.node.quaternion.slerpQuaternions(b.from, b.to, k);
     }
     this.hero.bones[0].node.position.y -= 0.024 * impact;
-    this.head.rotateX(-0.23 * impact + 0.12 * ease(t, 1, 2.2));
+    const sag = ease(t, 1.05, 3.15);
+    const release = ease(t, 2.85, 3.85);
+    this.head.rotateX(-0.14 * impact - 0.36 * sag - 0.28 * release);
+    this.head.rotateZ(0.12 * release);
     this.hero.cloth?.update(this.clock + t);
     this.hero.updateHair(this.clock + t);
     this.head.localToWorld(this.target.set(0, 0.122, -0.094));
