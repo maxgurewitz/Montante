@@ -1281,7 +1281,9 @@ export class Figure {
     // A completed cut parks the blade on the far side. That guard is the
     // starting pose for the return cut, even after movement or a long pause.
     const wind = THREE.MathUtils.smootherstep(a, 0, cutStart);
-    const settle = THREE.MathUtils.smootherstep(a, cutEnd, 1);
+    // On a slam the weight stays on the tip briefly before the hands haul it free.
+    const liftOff = gait?.special ? cutEnd + .16 * (1 - cutEnd) : cutEnd;
+    const settle = THREE.MathUtils.smootherstep(a, liftOff, 1);
     const engagement = wind * (1 - settle);
     const guardSide = d * (1 - 2 * settle);
     // One continuous arc: coil beyond the shoulder, accelerate through
@@ -1362,7 +1364,7 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
-    if (special && a >= cutStart && blade.y < 0) {
+    if (special && a >= cutStart) {
       const handHeight =
         this.root.position.y +
         hip.position.y +
@@ -1373,10 +1375,15 @@ export class Figure {
         -1,
         0,
       );
-      if (blade.y < floorSlope) {
+      // Lift from the actual contact angle. Blending the opposite guards alone
+      // can rotate through the floor and pin the blade until the last frame.
+      const liftSlope = settle > 0
+        ? Math.sin(THREE.MathUtils.lerp(Math.asin(floorSlope), restPitch, settle))
+        : floorSlope;
+      if (blade.y < liftSlope || settle > 0) {
         const flat = Math.hypot(blade.x, blade.z) || 1;
-        const span = Math.sqrt(1 - floorSlope * floorSlope);
-        blade.set((blade.x * span) / flat, floorSlope, (blade.z * span) / flat);
+        const span = Math.sqrt(1 - liftSlope * liftSlope);
+        blade.set((blade.x * span) / flat, liftSlope, (blade.z * span) / flat);
         bladeInChest.copy(blade).applyQuaternion(inChest);
       }
     }

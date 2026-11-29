@@ -347,12 +347,16 @@ let nextLeap = 0,
   invincibleUntil = 0,
   slamImpact = false,
   rebound = false;
+// A grounded slab has to clear the dirt before a dodge or movement cancel.
+function recoveryExitPhase() {
+  return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
+}
 function leap() {
   if (
     mode !== "playing" ||
     flight ||
     clock < nextLeap ||
-    (swing >= 0 && swing < cutEnd)
+    (swing >= 0 && swing < recoveryExitPhase())
   )
     return;
   if (swing >= 0) {
@@ -474,7 +478,7 @@ function strike(x: number, z: number) {
       damage: 5,
       windup: backSlam ? Math.max(.28, remainingFlight - .12) : Math.max(.22, remainingFlight - .15),
       cut: backSlam ? .16 : .22,
-      follow: 0.3,
+      follow: 0.50,
     };
     gait.carry = attack.carry;
     gait.brace = 0;
@@ -1065,12 +1069,12 @@ function updateHero(dt: number) {
       unwinding = false;
     }
   } else if (
-    swing >= cutEnd &&
+    swing >= recoveryExitPhase() &&
     (leavingFollowThrough || motion.lengthSq() > 0.06)
   ) {
     leavingFollowThrough = true;
     // Blend back into the opposite guard while resuming locomotion.
-    swing = Math.min(1, swing + (dt * (1 - cutEnd)) / 0.13);
+    swing = Math.min(1, swing + (dt * (1 - cutEnd)) / (gait.special ? .30 : .13));
     attackTime += dt;
     if (swing >= 1) {
       swing = -1;
