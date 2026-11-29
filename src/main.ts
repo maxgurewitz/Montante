@@ -419,7 +419,7 @@ function leap() {
   nextLeap = clock + flight.plantTime + duration + 0.18;
 }
 function leapStrike(): RunPose["special"] {
-  if (flight) return flight.kind === "back" ? "airSweep" : "slam";
+  if (flight) return flight.kind === "back" ? "backSlam" : "slam";
   if (clock <= slamUntil) return "slam";
 }
 function setStrikeHeading(heading: number) {
@@ -466,25 +466,14 @@ function strike(x: number, z: number) {
   rebound = gait.special === "slam" && !flight;
   slamImpact = false;
   if (gait.special) {
-    const slam = gait.special === "slam";
+    const remainingFlight = flight ? flight.plantTime + flight.duration - flight.elapsed : 0;
     attack = {
-      carry: slam ? 1 : 0.65,
+      carry: 1,
       brace: 0,
-      damage: slam ? 5 : 1.75,
-      windup: slam
-        ? Math.max(
-            0.22,
-            (flight ? flight.plantTime + flight.duration - flight.elapsed : 0) -
-              0.15,
-          )
-        : flight
-          ? Math.min(
-              0.09,
-              (flight.plantTime + flight.duration - flight.elapsed) * 0.25,
-            )
-          : 0.09,
-      cut: slam ? 0.22 : 0.2,
-      follow: slam ? 0.3 : 0.18,
+      damage: 5,
+      windup: Math.max(0.22, remainingFlight - 0.15),
+      cut: 0.22,
+      follow: 0.3,
     };
     gait.carry = attack.carry;
     gait.brace = 0;
@@ -745,10 +734,10 @@ function bladeContacts(dt: number) {
       );
       if (!hit || !withinArmReach(hit.point)) continue;
       const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
-      if (gait.special === "slam") {
+      if (gait.special) {
         // The overhead strike travels in the vertical plane of the fighter.
         // Keep that plane at the contact point even as the wrist settles.
-        const yaw = hero.root.rotation.y;
+        const yaw = hero.root.rotation.y - (gait.armAim ?? 0);
         blow.plane.setFromNormalAndCoplanarPoint(
           new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)),
           hit.point,
@@ -1197,7 +1186,7 @@ function updateHero(dt: number) {
       dt,
     );
     if (
-      gait.special === "slam" &&
+      gait.special &&
       !slamImpact &&
       bladeStart.c.y <= groundY + 0.04
     ) {
@@ -1602,7 +1591,7 @@ renderer.setAnimationLoop((now: number) => {
   }
   const moveLabels = {
     slam: "Slam",
-    airSweep: "Sweep",
+    backSlam: "Slam",
   } as const;
   const special = swing < 0 ? leapStrike() : gait.special;
   const strikeLabel =

@@ -14,7 +14,6 @@ import { bestiary, strikeBeat } from "./bestiary";
 import * as THREE from "three";
 import {
   armArc,
-  backstepArc,
   cutProgress,
   cutStart,
   cutEnd,
@@ -1303,16 +1302,7 @@ export class Figure {
       -Math.cos(yaw) * Math.cos(pitch),
     );
     const special = gait?.special;
-    const sweepTime = THREE.MathUtils.clamp(
-      (a - cutStart) / (cutEnd - cutStart),
-      0,
-      1,
-    );
-    // The elbows start the pull before the blade unloads. Leave some
-    // travel after contact so the arms brake the slab on the far side.
-    const ease = THREE.MathUtils.smootherstep;
-    const handPull = special === "airSweep" ? ease(sweepTime, -0.12, 0.79) : 0;
-
+    const armAim = special === "backSlam" ? gait?.armAim ?? 0 : 0;
     const lift = THREE.MathUtils.smootherstep(a, 0, cutStart);
     const moveWeight = lift * (1 - settle);
     const overhead = launch?.overhead ?? 0;
@@ -1322,28 +1312,12 @@ export class Figure {
       blade
         .lerp(new THREE.Vector3(guardSide * 0.68, 0.59, -0.43), evadeWeight)
         .normalize();
-    if (special === "airSweep") {
-      const bladeTravel =
-        0.12 * ease(sweepTime, 0, 0.55) +
-        0.76 * ease(sweepTime, 0.3, 0.78) +
-        0.12 * ease(sweepTime, 0.59, 1);
-      const azimuth =
-        (gait?.armAim ?? 0) +
-        d *
-          (backstepArc.airSweep.reach - backstepArc.airSweep.aim) *
-          (1 - 2 * bladeTravel);
-      blade
-        .lerp(
-          new THREE.Vector3(Math.sin(azimuth), 0.025, -Math.cos(azimuth)),
-          moveWeight,
-        )
-        .normalize();
-    } else if (special) {
+    if (special) {
       const elevation = 1.78 - 2.52 * cut;
       const path = new THREE.Vector3(
-        0,
+        Math.sin(armAim)*Math.cos(elevation),
         Math.sin(elevation),
-        -Math.cos(elevation),
+        -Math.cos(armAim)*Math.cos(elevation),
       );
       blade.lerp(path, moveWeight).normalize();
     }
@@ -1372,13 +1346,7 @@ export class Figure {
       );
     if (special)
       wrist.lerp(
-        special === "slam"
-          ? new THREE.Vector3(0.005, 0.947 - 0.827 * cut, -0.16 - 0.23 * cut)
-          : new THREE.Vector3(
-              d * (0.25 - 0.48 * handPull),
-              0.31 - 0.06 * handPull,
-              -0.16 - 0.23 * Math.sin(Math.PI * handPull) - 0.08 * handPull,
-            ),
+        new THREE.Vector3(0.005, 0.947 - 0.827 * cut, -0.16 - 0.23 * cut),
         moveWeight,
       );
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
@@ -1394,7 +1362,7 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
-    if (special === "slam" && a >= cutStart && blade.y < 0) {
+    if (special && a >= cutStart && blade.y < 0) {
       const handHeight =
         this.root.position.y +
         hip.position.y +
@@ -1415,16 +1383,12 @@ export class Figure {
     const width = new THREE.Vector3()
       .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
       .normalize();
-    if (special === "slam" || overhead > 0) {
-      const edge = new THREE.Vector3(1, 0, 0).cross(blade).normalize();
+    if (special || overhead > 0) {
+      const edge = new THREE.Vector3(Math.cos(armAim), 0, Math.sin(armAim)).cross(blade).normalize();
       if (edge.dot(width) < 0) edge.negate();
       width
-        .lerp(edge, Math.max(overhead, special === "slam" ? moveWeight : 0))
+        .lerp(edge, Math.max(overhead, special ? moveWeight : 0))
         .normalize();
-    }
-    if (special === "airSweep") {
-      const edge = new THREE.Vector3(0, 1, 0).cross(blade).normalize();
-      width.lerp(edge.multiplyScalar(d), moveWeight).normalize();
     }
     const face = new THREE.Vector3().crossVectors(width, blade);
     const swordBasis = new THREE.Quaternion().setFromRotationMatrix(

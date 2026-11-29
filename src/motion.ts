@@ -56,12 +56,10 @@ export function steer(
   return dt > 0 ? MathUtils.clamp(((turn / dt) * speed) / 9, -1, 1) : 0;
 }
 
-// Horizontal limits relative to the fighter's facing during a backstep sweep.
-export const backstepArc = {
-  airSweep: { aim: Math.PI / 10, reach: Math.PI / 3 },
-};
+// Limit aim while backward momentum locks the fighter’s facing.
+const backstepArc = { aim: Math.PI / 10, reach: Math.PI / 3 };
 export function armArc(move: RunPose["special"]) {
-  return move === "airSweep" ? backstepArc.airSweep : undefined;
+  return move === "backSlam" ? backstepArc : undefined;
 }
 export interface RunPose {
   impact?: {
@@ -94,7 +92,7 @@ export interface RunPose {
   };
   evadePose?: { phase: number; weight: number; settle: number; lead: number };
   air?: number; // Signed tuck amount: negative when evading backwards.
-  special?: "slam" | "airSweep";
+  special?: "slam" | "backSlam";
   spin?: number;
   carry: number;
   brace: number;
