@@ -419,7 +419,7 @@ export class Figure {
         stride,
         a,
         d,
-        cutProgress(a),
+        cutProgress(a, gait?.special),
         load,
         hurt,
         gait,
@@ -1303,7 +1303,7 @@ export class Figure {
     );
     const special = gait?.special;
     const armAim = special === "backSlam" ? gait?.armAim ?? 0 : 0;
-    const lift = THREE.MathUtils.smootherstep(a, 0, cutStart);
+    const lift = special === "backSlam" ? wind ** 1.45 : wind;
     const moveWeight = lift * (1 - settle);
     const overhead = launch?.overhead ?? 0;
     // Carry the slab back over the crown. Its weight trails the hands on ascent.

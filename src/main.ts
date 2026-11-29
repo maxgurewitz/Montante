@@ -466,13 +466,14 @@ function strike(x: number, z: number) {
   rebound = gait.special === "slam" && !flight;
   slamImpact = false;
   if (gait.special) {
+    const backSlam = gait.special === "backSlam";
     const remainingFlight = flight ? flight.plantTime + flight.duration - flight.elapsed : 0;
     attack = {
       carry: 1,
       brace: 0,
       damage: 5,
-      windup: Math.max(0.22, remainingFlight - 0.15),
-      cut: 0.22,
+      windup: backSlam ? Math.max(.28, remainingFlight - .12) : Math.max(.22, remainingFlight - .15),
+      cut: backSlam ? .16 : .22,
       follow: 0.3,
     };
     gait.carry = attack.carry;

@@ -168,6 +168,11 @@ export function swingPhase(
     cutEnd + ((1 - cutEnd) * (time - timing.cut)) / timing.follow,
   );
 }
-export function cutProgress(phase: number) {
+export function cutProgress(phase: number, special?: RunPose["special"]) {
+  if (special === "backSlam") {
+    const t = (phase-cutStart)/(cutEnd-cutStart);
+    // Tip the blade off balance, then let its weight drive the cut to contact.
+    return .07*MathUtils.smootherstep(t,0,.40) + .93*MathUtils.smootherstep(t,.29,.96);
+  }
   return MathUtils.smootherstep(phase, cutStart, cutEnd);
 }
