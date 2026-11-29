@@ -427,3 +427,11 @@ small {
 @keyframes death-lettering { from { opacity: 0; } to { opacity: 1; } }
 @keyframes death-drip { from { transform: scaleY(.15); } to { transform: scaleY(1); } }
 #game[data-mode="dead"] .menu :is(h1, .ornament) { display: none; }
+
+#boss-hud { position:absolute; bottom:max(3vh,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  width:min(260px,44vw); pointer-events:none; text-align:center; color:#f1dfc1;
+  text-shadow:0 1px 4px #100a09; font:small-caps 16px Georgia,serif; }
+#boss-hud span { display:block; font:10px Georgia,serif; letter-spacing:.12em; margin:2px 0; }
+#boss-hud .bar { width:100%; }
+#boss-health { display:block; width:100%; height:100%; background:#a93f32; transform-origin:left; }
+#game:not([data-mode="playing"]) #boss-hud { display:none; }

@@ -2,6 +2,8 @@ import * as THREE from "three";
 import type { Figure } from "./figures";
 import { splatVertexShader } from "./splats";
 
+type Caster = {root: THREE.Group; bones: {node: THREE.Group}[]};
+
 export class FigureShadows {
   private readonly mask = new THREE.WebGLRenderTarget(1024, 1024, {
     depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
@@ -15,7 +17,7 @@ export class FigureShadows {
   };
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
-  private readonly actors = new Map<Figure, THREE.Mesh[]>();
+  private readonly actors = new Map<Caster, THREE.Mesh[]>();
 
   private material(source?: THREE.ShaderMaterial) {
     return new THREE.ShaderMaterial({
@@ -60,7 +62,7 @@ export class FigureShadows {
     }
   }
 
-  private add(fig: Figure) {
+  private add(fig: Caster) {
     const proxies = fig.bones.map(({node}) => {
       const source = node.children[0] as THREE.Mesh;
       const lod = source.children.find(c => c instanceof THREE.LOD) as THREE.LOD | undefined;
@@ -87,11 +89,12 @@ export class FigureShadows {
     return proxies;
   }
 
-  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>) {
+  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>, boss?: Caster) {
     const origin = this.uniforms.shadowOrigin.value;
     const cell = this.uniforms.shadowSpan.value / this.mask.width;
     origin.set(Math.round(hero.root.position.x/cell)*cell, Math.round(hero.root.position.z/cell)*cell);
-    const active = new Set([hero, ...enemies.map(e => e.fig)]);
+    const active = new Set<Caster>([hero, ...enemies.map(e => e.fig)]);
+    if(boss) active.add(boss);
     for (const [fig, meshes] of this.actors) {
       if (!active.has(fig)) {
         this.casters.remove(...meshes);
@@ -99,12 +102,19 @@ export class FigureShadows {
       }
     }
     for (const fig of active) {
-      const proxies = this.actors.get(fig) ?? this.add(fig);
+      let proxies = this.actors.get(fig);
+      if (proxies && proxies.length !== fig.bones.length) {
+        this.casters.remove(...proxies);
+        proxies = undefined;
+      }
+      proxies ??= this.add(fig);
       fig.root.updateWorldMatrix(true, true);
       for (let i = 0; i < proxies.length; i++) {
         const node = fig.bones[i].node;
         const proxy = proxies[i];
         proxy.visible = fig.root.visible && node.visible;
+        if (fig === boss && node.parent === boss?.root.parent)
+          node.children[0].updateWorldMatrix(true,false);
         proxy.matrix.copy(node.children[0].matrixWorld);
         proxy.matrixWorldNeedsUpdate = true;
       }

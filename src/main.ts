@@ -1,3 +1,4 @@
+import { Chimera } from "./chimera";
 import { DeathScene } from "./deathScene";
 import * as T from "three";
 import "./style.css";
@@ -156,6 +157,9 @@ const gait: RunPose = {
 const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
+const bossPreview = new URLSearchParams(location.search).get("boss") === "chimera";
+let boss: Chimera | undefined;
+let bossHeadHit = false, bossBodyHit = false;
 const shadows = new FigureShadows(scene);
 const romans = (n: number) => {
   let s = "";
@@ -224,6 +228,12 @@ function hud() {
     .querySelector("[role=meter]")!
     .setAttribute("aria-valuenow", String(health));
   el("kills").textContent = String(kills).padStart(2, "0");
+  const bossHud=el("boss-hud");
+  bossHud.hidden=!boss || boss.phase>=3;
+  if(boss && boss.phase<3){
+    el("boss-head").textContent=boss.name+" · "+romans(boss.phase+1)+" / III";
+    el("boss-health").style.transform="scaleX("+boss.hp/boss.maximum+")";
+  }
   el("wave").textContent = "Wave " + romans(wave);
 }
 function notify(message: string) {
@@ -313,14 +323,30 @@ function spawn() {
   return true;
 }
 function nextWave(staged = false) {
+  boss?.dispose();
+  boss=undefined;
   wave++;
   queued = 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
+  if(wave%5===0){
+    queued=0;
+    boss=new Chimera();
+    scene.add(boss.root);
+    camera.updateMatrixWorld();
+    spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const distanceCheck=new T.Sphere(new T.Vector3(),4);
+    for(let distance=9;distance<=100;distance+=3){
+      boss.root.position.set(player.x-Math.sin(cameraYaw)*distance,0,player.z-Math.cos(cameraYaw)*distance);
+      distanceCheck.center.copy(boss.root.position);
+      if(!spawnFrustum.intersectsSphere(distanceCheck)) break;
+    }
+    boss.root.rotation.y=cameraYaw+Math.PI;
+  }
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
     health = Math.min(100, health + 12);
-    notify("Wave " + romans(wave));
+    notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
   hud();
 }
@@ -453,6 +479,9 @@ function strike(x: number, z: number) {
     heading = stickHeading(x, z);
   } else {
     let best = 3.6;
+    const head = boss?.activeHeadPosition(new T.Vector3());
+    if(head && player.distanceTo(head)<best && withinArmReach(head))
+      heading=angle(head.x-player.x,head.z-player.z);
     for (const e of enemies) {
       const p = e.fig.root.position,
         distance = p.distanceTo(player);
@@ -485,6 +514,7 @@ function strike(x: number, z: number) {
   }
   swing = 0;
   struck.clear();
+  bossHeadHit=bossBodyHit=false;
   groundDirt.beginCut();
   return true;
 }
@@ -723,6 +753,24 @@ function finishWounds(dt: number, endOfCut: boolean) {
   }
 }
 function bladeContacts(dt: number) {
+  if(boss && !bossHeadHit && player.distanceToSquared(boss.root.position)<49){
+    const hit=boss.contact(bladeStart,bladeFinish);
+    if(hit && (hit.head||!bossBodyHit) && withinArmReach(hit.point)){
+      const blow=bladeBlow(bladeStart,bladeFinish,hit.point,dt);
+      boss.markCut(hit.mesh,blow);
+      const previous=boss.name;
+      if(hit.head)bossHeadHit=true;else bossBodyHit=true;
+      const severed=boss.wound(hit.head,attack.damage,blow);
+      hitSprays.push(new BloodSpill(scene,blow,severed));
+      if(hitSprays.length>8)hitSprays.shift()!.dispose();
+      fighterBlood.hit(blow,severed);
+      freeze=severed ? .065 : .027;
+      shake=severed ? .18 : .08;
+      if(severed)notify(boss.phase===3?"Chimera slain":previous+" head severed");
+      if(severed && boss.phase===3)kills++;
+      hud();
+    }
+  }
   for (const e of [...enemies]) {
     if (
       struck.has(e) ||
@@ -789,14 +837,11 @@ let stagger:
     }
   | undefined;
 
-function receiveImpact(enemy: Enemy) {
-  const source = enemy.fig.root.position,
-    yaw = enemy.fig.root.rotation.y;
+function receiveImpact(source:T.Vector3, yaw:number, strength:number) {
   const direction = new T.Vector2(player.x - source.x, player.z - source.z);
   if (direction.lengthSq() < 0.0001)
     direction.set(-Math.sin(yaw), -Math.cos(yaw));
   direction.normalize();
-  const strength = [1, 0.84, 0.92, 0.83, 0.62][enemy.fig.form];
   const localX =
     direction.x * Math.cos(hero.root.rotation.y) -
     direction.y * Math.sin(hero.root.rotation.y);
@@ -1219,7 +1264,24 @@ function updateHero(dt: number) {
     0.78 * breeze,
   );
 }
+function hurtHero(damage:number,source:T.Object3D,strength:number){
+  if(clock<invincibleUntil)return;
+  health=Math.max(0,health-damage);
+  flash=.8;shake=.12;
+  receiveImpact(source.position,source.rotation.y,strength);
+  hud();
+  if(health===0){
+    poseImpact();hero.animate(clock,stride,swing,side,hurt,gait);
+    deathScene=new DeathScene(hero,camera,cameraTarget,clock);
+    ui("dying");el("notice").style.opacity="0";el("impact").style.opacity="0";
+  }
+}
 function updateEnemies(dt: number) {
+  if(boss){
+    const damage=boss.update(dt,player);
+    if(damage)hurtHero(damage,boss.root,1.15);
+    return;
+  }
   for (const e of [...enemies]) {
     const p = e.fig.root.position,
       dx = player.x - p.x,
@@ -1362,20 +1424,8 @@ function updateEnemies(dt: number) {
           ) {
             e.hit = true;
             if (clock >= invincibleUntil) {
-              health = Math.max(0, health - e.damage);
-              flash = 0.8;
-              shake = 0.12;
-              receiveImpact(e);
-              hud();
-              if (health === 0) {
-                poseImpact();
-                hero.animate(clock, stride, swing, side, hurt, gait);
-                deathScene = new DeathScene(hero, camera, cameraTarget, clock);
-                ui("dying");
-                el("notice").style.opacity = "0";
-                el("impact").style.opacity = "0";
-                return;
-              }
+              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62][e.fig.form]);
+              if(mode==="dying")return;
             }
           }
         }
@@ -1412,8 +1462,8 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (enemies.length) return;
-  if (intermission === 0) notify("Wave cleared");
+  if (enemies.length || (boss && boss.phase<3)) return;
+  if (intermission === 0 && !boss) notify("Wave cleared");
   intermission += dt;
   if (intermission > 2.8) nextWave();
 }
@@ -1441,7 +1491,7 @@ function reset() {
   rebound = false;
   health = 100;
   kills = 0;
-  wave = 0;
+  wave = bossPreview ? 4 : 0;
   spawnBag.length = 0;
   swing = -1;
   side = 1;
@@ -1609,6 +1659,6 @@ renderer.setAnimationLoop((now: number) => {
           : "Swinging";
   if (bladeLabel.textContent !== strikeLabel)
     bladeLabel.textContent = strikeLabel;
-  shadows.update(renderer, hero, enemies);
+  shadows.update(renderer, hero, enemies,boss);
   resolve.render(scene, camera, wind, sprintWind);
 });
