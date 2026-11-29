@@ -435,3 +435,11 @@ small {
 #boss-hud .bar { width:100%; }
 #boss-health { display:block; width:100%; height:100%; background:#a93f32; transform-origin:left; }
 #game:not([data-mode="playing"]) #boss-hud { display:none; }
+
+#fixture-picker { display: block; margin: 0 auto 10px; color: #dbc6a9; font-size: 13px; }
+#fixture, #fixture-start {
+  pointer-events: auto; cursor: pointer; color: #f1e0c4;
+  background: #251c1b; border: 1px solid #ab8e69; font: inherit; padding: 8px 12px;
+}
+#fixture { margin-inline-start: 5px; }
+#fixture-picker[hidden], #fixture-start[hidden] { display: none; }

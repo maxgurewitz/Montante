@@ -17,6 +17,12 @@ pnpm dev
 
 Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the network URL and turn the phone to landscape. WebGL 2 is required. To type-check and bundle the game, run `pnpm build`. Use `pnpm preview` to serve the bundle.
 
+## QA fixtures
+
+On the development start screen, choose **Chimera boss** under **QA fixture** and enter battle to start at wave five with full health. From pause, **Restart scenario** starts the selected preset fresh. **Normal game** starts at wave one.
+
+For a bundled mobile QA session, run `pnpm build` followed by `pnpm build:qa`, serve `dist`, and open `/qa/`. The production entry page omits the picker.
+
 ## Controls
 
 | Action | Touch | Keyboard and mouse |

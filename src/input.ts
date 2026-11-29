@@ -109,7 +109,7 @@ export class Controls {
         if (
           event.code === "Enter" &&
           !event.repeat &&
-          document.activeElement?.tagName !== "BUTTON"
+          !document.activeElement?.matches("button, select, option")
         )
           start();
         return;

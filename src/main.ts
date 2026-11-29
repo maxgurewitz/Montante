@@ -157,7 +157,22 @@ const gait: RunPose = {
 const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
-const bossPreview = new URLSearchParams(location.search).get("boss") === "chimera";
+const fixtures = [
+  { id: "chimera", label: "Chimera boss", wave: 5 },
+];
+const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
+const query = new URLSearchParams(location.search);
+const fixtureSelect = el("fixture") as HTMLSelectElement;
+const requestedFixture = (devFixtures && query.get("fixture")) ||
+  (query.get("boss") === "chimera" ? "chimera" : undefined);
+let fixture = fixtures.find(f => f.id === requestedFixture);
+if (devFixtures) {
+  for (const f of fixtures) fixtureSelect.add(new Option(f.label, f.id));
+  fixtureSelect.value = fixture?.id ?? "";
+}
+function selectFixture() {
+  if (devFixtures) fixture = fixtures.find(f => f.id === fixtureSelect.value);
+}
 let boss: Chimera | undefined;
 let bossHeadHit = false, bossBodyHit = false;
 const shadows = new FigureShadows(scene);
@@ -192,6 +207,8 @@ const ui = (state: Mode) => {
   game.dataset.mode = state;
   if (state !== "dead") el("death-title").hidden = true;
   controls.reset();
+  el("fixture-picker").hidden = !devFixtures || !["ready", "paused", "dead"].includes(state);
+  el("fixture-start").hidden = !devFixtures || state !== "paused";
   el("overlay").hidden = state === "playing" || state === "dying";
   pause.disabled = state !== "playing" && state !== "paused";
   pause.textContent = state === "paused" ? "▷" : "Ⅱ";
@@ -533,14 +550,8 @@ function updateAttackTiming() {
   gait.brace = attack.brace;
 }
 function launch() {
-  if (mode === "dead") {
-    for (const e of enemies) {
-      scene.remove(e.fig.root);
-      e.fig.dispose();
-    }
-    enemies.length = 0;
-    for (const d of deaths) d.dispose();
-    deaths.length = 0;
+  if (mode === "dead" || (mode === "ready" && devFixtures && fixtureSelect.value !== (fixture?.id ?? ""))) {
+    selectFixture();
     reset();
   }
   if (mode === "ready" || mode === "dead" || mode === "paused") ui("playing");
@@ -567,6 +578,12 @@ const controls = new Controls(
   leap,
 );
 action.onclick = launch;
+el("fixture-start").onclick = () => {
+  if (!devFixtures || mode !== "paused") return;
+  selectFixture();
+  reset();
+  ui("playing");
+};
 pause.onclick = toggle;
 let lookPointer = -1,
   lookX = 0;
@@ -1468,6 +1485,15 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  for (const { fig } of enemies) {
+    scene.remove(fig.root);
+    fig.dispose();
+  }
+  enemies.length = 0;
+  for (const d of deaths) d.dispose();
+  deaths.length = 0;
+  struck.clear();
+  bossHeadHit = bossBodyHit = false;
   camera.zoom = Math.max(1, camera.aspect);
   camera.updateProjectionMatrix();
   deathScene?.dispose();
@@ -1491,7 +1517,7 @@ function reset() {
   rebound = false;
   health = 100;
   kills = 0;
-  wave = bossPreview ? 4 : 0;
+  wave = (fixture?.wave ?? 1) - 1;
   spawnBag.length = 0;
   swing = -1;
   side = 1;
