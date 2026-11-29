@@ -43,6 +43,7 @@ game.addEventListener(
 );
 
 const action = el("action") as HTMLButtonElement;
+const replaceDialog = el("replace-run") as HTMLDialogElement;
 const pause = el("pause") as HTMLButtonElement;
 const canvas = el("field") as HTMLCanvasElement;
 let renderer: T.WebGLRenderer;
@@ -71,7 +72,7 @@ const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 scene.add(hero.root, groundDirt.mesh);
-type Mode = "ready" | "playing" | "paused" | "dying" | "dead";
+type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
   fig: Figure;
@@ -207,8 +208,11 @@ const ui = (state: Mode) => {
   game.dataset.mode = state;
   if (state !== "dead") el("death-title").hidden = true;
   controls.reset();
-  el("fixture-picker").hidden = !devFixtures || !["ready", "paused", "dead"].includes(state);
-  el("fixture-start").hidden = !devFixtures || state !== "paused";
+  el("fixture-picker").hidden = !devFixtures || !["ready", "menu", "paused", "dead"].includes(state);
+  const newRun = el("new-run");
+  newRun.hidden = state !== "menu" && !(devFixtures && state === "paused");
+  newRun.textContent = state === "paused" ? "Restart scenario" : "New game";
+  el("main-menu").hidden = state !== "paused" && state !== "dead";
   el("overlay").hidden = state === "playing" || state === "dying";
   pause.disabled = state !== "playing" && state !== "paused";
   pause.textContent = state === "paused" ? "▷" : "Ⅱ";
@@ -227,15 +231,15 @@ const ui = (state: Mode) => {
         ? "Vigil paused"
         : "Ashen Vigil";
   el("subtitle").textContent =
-    state === "dead"
+    state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
       : "Survive the waves";
   action.textContent =
     state === "dead"
       ? "Play again?"
-      : state === "paused"
-        ? "Resume battle"
-        : "Enter battle";
+      : state === "paused" || state === "menu"
+        ? "Resume game"
+        : "New game";
   el("hint").textContent = state === "dead" ? "" : hint;
 };
 function hud() {
@@ -550,13 +554,15 @@ function updateAttackTiming() {
   gait.brace = attack.brace;
 }
 function launch() {
+  if (replaceDialog.open) return;
   if (mode === "dead" || (mode === "ready" && devFixtures && fixtureSelect.value !== (fixture?.id ?? ""))) {
     selectFixture();
     reset();
   }
-  if (mode === "ready" || mode === "dead" || mode === "paused") ui("playing");
+  if (mode === "ready" || mode === "dead" || mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
+  if (replaceDialog.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -578,8 +584,24 @@ const controls = new Controls(
   leap,
 );
 action.onclick = launch;
-el("fixture-start").onclick = () => {
-  if (!devFixtures || mode !== "paused") return;
+el("main-menu").onclick = () => {
+  if (mode === "paused") ui("menu");
+  else if (mode === "dead") {
+    reset();
+    ui("ready");
+  }
+};
+el("new-run").onclick = () => {
+  if (mode !== "paused" && mode !== "menu") return;
+  const scenario = devFixtures ? fixtures.find(f => f.id === fixtureSelect.value) : fixture;
+  el("replace-message").textContent = "Starting " + (scenario ? "the " + scenario.label + " fixture" : "a new game") +
+    " will overwrite your current run on wave " + romans(wave) + ".";
+  replaceDialog.returnValue = "cancel";
+  replaceDialog.showModal();
+};
+replaceDialog.onkeydown = e => e.stopPropagation();
+replaceDialog.onclose = () => {
+  if (replaceDialog.returnValue !== "replace" || (mode !== "menu" && mode !== "paused")) return;
   selectFixture();
   reset();
   ui("playing");
@@ -1586,7 +1608,7 @@ renderer.setAnimationLoop((now: number) => {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.2, elapsed);
   last = now;
-  if (mode === "paused") {
+  if (mode === "paused" || mode === "menu") {
     if (!redraw) return;
   } else if (elapsed < 2) {
     sampleSeconds += elapsed;

@@ -75,10 +75,22 @@
           <label id="fixture-picker" hidden>QA fixture
             <select id="fixture"><option value="">Normal game</option></select>
           </label>
-          <button id="fixture-start" hidden>Restart scenario</button>
-          <button id="action">Enter battle</button><small id="hint"></small>
+          <div class="menu-actions">
+            <button id="action">New game</button>
+            <button id="new-run" hidden>New game</button>
+            <button id="main-menu" hidden>Main menu</button>
+          </div>
+          <small id="hint"></small>
         </div>
       </div>
+      <dialog id="replace-run" aria-labelledby="replace-title" aria-describedby="replace-message">
+        <h2 id="replace-title">Replace current game?</h2>
+        <p id="replace-message"></p>
+        <form method="dialog" class="menu-actions">
+          <button value="cancel" autofocus>Cancel</button>
+          <button id="confirm-new" value="replace">Replace and start</button>
+        </form>
+      </dialog>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

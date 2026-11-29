@@ -19,7 +19,7 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 
 ## QA fixtures
 
-On the development start screen, choose **Chimera boss** under **QA fixture** and enter battle to start at wave five with full health. From pause, **Restart scenario** starts the selected preset fresh. **Normal game** starts at wave one.
+On the development start screen, choose **Chimera boss** under **QA fixture** and enter battle to start at wave five with full health. From pause, **Main menu** keeps the run suspended in the current tab. **Resume game** continues it. **New game** starts the selected scenario after confirming replacement of an active run. **Normal game** starts at wave one.
 
 For a bundled mobile QA session, run `pnpm build` followed by `pnpm build:qa`, serve `dist`, and open `/qa/`. The production entry page omits the picker.
 

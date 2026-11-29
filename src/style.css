@@ -437,9 +437,19 @@ small {
 #game:not([data-mode="playing"]) #boss-hud { display:none; }
 
 #fixture-picker { display: block; margin: 0 auto 10px; color: #dbc6a9; font-size: 13px; }
-#fixture, #fixture-start {
+#fixture {
   pointer-events: auto; cursor: pointer; color: #f1e0c4;
   background: #251c1b; border: 1px solid #ab8e69; font: inherit; padding: 8px 12px;
 }
 #fixture { margin-inline-start: 5px; }
-#fixture-picker[hidden], #fixture-start[hidden] { display: none; }
+#fixture-picker[hidden] { display: none; }
+
+.menu-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+.menu-actions button { pointer-events:auto; cursor:pointer; min-height:44px; padding:9px 16px;
+  border:1px solid #ab8e69; background:#251c1bea; color:#f1e0c4; font:inherit; }
+.menu-actions button[hidden] { display:none; }
+#replace-run { max-width:min(370px,86vw); padding:22px; border:1px solid #ab8e69;
+  background:#231b1b; color:#f1e0c4; text-align:center; }
+#replace-run::backdrop { background:#0b080bba; }
+#replace-run h2 { font:normal 26px Georgia,serif; margin:0; }
+#replace-run p { margin:12px 0 18px; }
