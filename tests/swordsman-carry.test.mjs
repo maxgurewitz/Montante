@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Texture, TextureLoader, Vector3 } from "three";
+import { createServer } from "vite";
+
+let server, Figure;
+before(async () => {
+  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({Figure} = await server.ssrLoadModule("/src/figures.ts"));
+});
+after(async () => { await server?.close(); });
+
+test("the sprint carry keeps the right elbow below the shoulder and both hands on the hilt", t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0);
+  const world=bone=>bone.node.getWorldPosition(new Vector3());
+  try {
+    for (const side of [-1,1]) for (let i=0;i<32;i++) {
+      const phase=i*Math.PI/16;
+      figure.animate(i/60,1,-1,side,0,{phase,lean:.42,bank:0,travelAngle:0,carry:0,brace:0});
+      const elbow=world(figure.forearms[1]), shoulder=world(figure.arms[1]);
+      assert.ok(shoulder.y-elbow.y>.16);
+      assert.ok(Math.abs(shoulder.x-elbow.x)<.13);
+      const lead=world(figure.weapon);
+      const support=figure.forearms[0].node.localToWorld(figure.weapon.node.position.clone());
+      const pommel=figure.weapon.node.localToWorld(new Vector3(0,-.181,0));
+      assert.ok(lead.distanceTo(support)>.16 && support.distanceTo(pommel)<.008);
+    }
+  } finally {figure.dispose();}
+});
+
+test("the cloak overlaps the back collar and its hem can swing independently during a turn", t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0), cloth=figure.cloth;
+  try {
+    const geometry=cloth.node.children[0].geometry;
+    const centers=geometry.getAttribute("center"), collar=[];
+    for(let i=0;i<centers.count;i++){
+      const p=new Vector3().fromBufferAttribute(centers,i);
+      if(Math.abs(p.x)<.05 && p.y>.065) collar.push(p);
+    }
+    assert.ok(collar.length>5);
+    // The rear collar projects 10.6 cm behind the cloak socket at this height.
+    assert.ok(collar.every(p=>p.z>.11));
+    let hemTravel=0;
+    for(let i=1;i<=75;i++){
+      figure.root.position.z-=.09;
+      figure.root.rotation.y=.8*Math.sin(i/15);
+      figure.animate(i/60,1,-1,1,0,{phase:i/4,lean:.42,bank:.15,travelAngle:0,carry:0,brace:0});
+      for(const p of collar) assert.ok(cloth.sample(p.clone()).distanceTo(p)<.0001);
+      const hem=new Vector3(0,-.92,.38);
+      hemTravel=Math.max(hemTravel,cloth.sample(hem.clone()).distanceTo(hem));
+    }
+    assert.ok(hemTravel>.12);
+  } finally {figure.dispose();}
+});
+
+test("loose locks clear the moving mantle and trail sustained running wind", () => {
+  const figure=new Figure(false,0), hair=figure.hair;
+  let time=0;
+  function advance(speed) {
+    for(let i=0;i<72;i++) {
+      figure.root.position.z-=speed/60;
+      time+=1/60;
+      figure.animate(time,speed/7.5,-1,1,0,{phase:time*13,lean:.41*speed/7.5,bank:0,travelAngle:0,carry:0,brace:0});
+    }
+    const tips=hair.offsets.filter((_,i)=>i%4===3);
+    for(let i=0;i<hair.offsets.length;i++){
+      const offset=hair.offsets[i];
+      if(i%4===0) assert.equal(offset.lengthSq(),0);
+      else if(hair.rest[i].z>.06) {
+        const p=hair.rest[i].clone().add(offset), projected=p.clone();
+        hair.cape.project(projected);
+        assert.ok(p.distanceTo(projected)<.001);
+      }
+    }
+    return tips.reduce((n,v)=>n+v.z,0)/tips.length;
+  }
+  try {
+    const rest=advance(0), sprint=advance(7.5), stopped=advance(0);
+    assert.ok(sprint>rest+.060);
+    assert.ok(Math.abs(stopped-rest)<.018);
+  } finally {figure.dispose();}
+});

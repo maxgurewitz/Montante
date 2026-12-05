@@ -158,6 +158,12 @@ export function exposedBone(
     }
   }
   const mesh = cloud(splats);
+  const material = mesh.material as T.ShaderMaterial;
+  material.defines.BLOODIED_BONE = 1;
+  // In this frame the cut is at z=0 and the fractured tip is near z=1.
+  // Keeping it local lets the blood turn with the severed piece.
+  material.uniforms.boneFromPart = { value: new T.Matrix4().compose(anchor, q,
+    new T.Vector3(radius, radius, radius * length)).invert() };
   mesh.name = vertebra ? "exposed-vertebrae" : "exposed-shaft";
   return mesh;
 }

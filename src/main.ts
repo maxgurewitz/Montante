@@ -1,10 +1,14 @@
-import { Chimera } from "./chimera";
+import { Chimera, type ChimeraHead } from "./chimera";
+import { advanceAttack, heavyAttacks, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
+import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
+import { ObstacleStumble } from "./stumble";
 import * as T from "three";
 import "./style.css";
 import {
   armArc,
   steer,
+  turnSkid,
   stepFrequency,
   swingTiming,
   swingPhase,
@@ -14,16 +18,21 @@ import {
   sprintSpeed,
   type RunPose,
 } from "./motion";
+import { Fairy } from "./fairy";
 import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
+import { enemyImageLoads } from "./enemyAtlases";
 import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
+import { ChimeraWake } from "./chimeraWake";
 import { GroundDirt } from "./groundDirt";
 import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { bestiary, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
+import { ImpactPrograms } from "./impactPrograms";
+import { TreeField } from "./trees";
 import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -54,9 +63,9 @@ try {
     powerPreference: "high-performance",
   });
 } catch (error) {
-  el("subtitle").textContent = "WebGL 2 is required to play";
-  action.hidden = true;
-  throw error;
+  const failure = new Error("Could not create the WebGL 2 renderer", { cause: error });
+  failure.name = "WebGLStartupError";
+  throw failure;
 }
 
 const resolve = new SplatResolve(renderer);
@@ -66,12 +75,16 @@ const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
 const cameraHeight = 12.5,
   cameraBack = 8.4,
   lookAhead = 1.1;
-const updateGround = createGround(scene);
+const query = new URLSearchParams(location.search);
+const worldSeed = Number(query.get("seed") ?? 7189);
+const fairy = new Fairy();
+const updateGround = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position);
+const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
-scene.add(hero.root, groundDirt.mesh);
+scene.add(hero.root, groundDirt.mesh, fairy.root);
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
@@ -93,6 +106,8 @@ type Enemy = {
   attackDistance: number;
   velocity: T.Vector3;
   attackSide: number;
+  ordinaryBeforeHeavy: number;
+  heavy?: HeavyAttack;
 };
 let mode: Mode = "ready",
   health = 100,
@@ -104,7 +119,6 @@ let mode: Mode = "ready",
   side = 1;
 let flash = 0,
   shake = 0,
-  freeze = 0,
   intermission = 0,
   queued = 0,
   spawnDelay = 0,
@@ -160,23 +174,40 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
+  { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
-const query = new URLSearchParams(location.search);
-const fixtureSelect = el("fixture") as HTMLSelectElement;
+const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
+let pendingFixture: typeof fixture;
 if (devFixtures) {
-  for (const f of fixtures) fixtureSelect.add(new Option(f.label, f.id));
-  fixtureSelect.value = fixture?.id ?? "";
-}
-function selectFixture() {
-  if (devFixtures) fixture = fixtures.find(f => f.id === fixtureSelect.value);
+  for (const scenario of [undefined, ...fixtures]) {
+    const button = document.createElement("button");
+    button.textContent = scenario?.label ?? "Normal game";
+    button.autofocus = scenario === fixture;
+    button.onclick = () => {
+      scenarioDialog.close();
+      chooseScenario(scenario);
+    };
+    el("scenario-options").append(button);
+  }
 }
 let boss: Chimera | undefined;
-let bossHeadHit = false, bossBodyHit = false;
-const shadows = new FigureShadows(scene);
+let brushingBoss: Chimera | undefined;
+let bossHit = false;
+let fatalBossCut: {blow: Blow; mesh: T.Mesh; age: number} | undefined;
+const bossHeadsHit = new Set<ChimeraHead>();
+const jostledHeads = new Set<number>();
+const shadows = new FigureShadows(scene,trees.slots);
+const impactPrograms = new ImpactPrograms(resolve,scene,camera);
+let bossPrograms: Promise<unknown> | undefined;
+function finishShaderPreparation() {
+  // Three defers link diagnostics and uniform lookups until first use, even
+  // after compileAsync resolves. Pay that driver cost before the hit frame.
+  for (const program of renderer.info.programs ?? []) program.getUniforms();
+}
 const romans = (n: number) => {
   let s = "";
   for (const [v, c] of [
@@ -200,15 +231,38 @@ const face = (figure: Figure, target: number, t: number) => {
   figure.root.rotation.y +=
     delta(figure.root.rotation.y, target) * Math.min(t, 1);
 };
-const hint = matchMedia("(pointer:coarse)").matches
-  ? "Left stick to move · Right stick to strike · Leap to evade or vault"
-  : "WASD to move · E to leap · Arrows or Space to strike · Shift to cancel";
+const primaryTouch = matchMedia("(pointer: coarse)");
+let sprintView = 0;
+function gameplayZoom() {
+  const longEdge = Math.max(1,camera.aspect);
+  const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
+  return base * (1 - .085*sprintView);
+}
+game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
+function selectControls(touch: boolean) {
+  const scheme = touch ? "touch" : "desktop";
+  if (scheme === game.dataset.controls) return;
+  controls.reset();
+  lookPointer = mouseStrikePointer = -1;
+  game.dataset.controls = scheme;
+}
+primaryTouch.addEventListener("change", e => { selectControls(e.matches); resize(); });
+game.addEventListener("pointerdown", e => selectControls(e.pointerType !== "mouse"), true);
+window.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input,textarea,select"))) return;
+  if (e.key.toLowerCase() === "r") {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(e.code)) selectControls(false);
+}, true);
 const ui = (state: Mode) => {
   mode = state;
   game.dataset.mode = state;
-  if (state !== "dead") el("death-title").hidden = true;
   controls.reset();
-  el("fixture-picker").hidden = !devFixtures || !["ready", "menu", "paused", "dead"].includes(state);
+  lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
   newRun.hidden = state !== "menu" && !(devFixtures && state === "paused");
   newRun.textContent = state === "paused" ? "Restart scenario" : "New game";
@@ -224,12 +278,7 @@ const ui = (state: Mode) => {
     action.blur();
     return;
   }
-  document.querySelector("h1")!.textContent =
-    state === "dead"
-      ? "You fell"
-      : state === "paused"
-        ? "Vigil paused"
-        : "Ashen Vigil";
+  document.querySelector("h1")!.textContent = state === "paused" ? "Vigil paused" : "Ashen Vigil";
   el("subtitle").textContent =
     state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
@@ -240,19 +289,20 @@ const ui = (state: Mode) => {
       : state === "paused" || state === "menu"
         ? "Resume game"
         : "New game";
-  el("hint").textContent = state === "dead" ? "" : hint;
 };
 function hud() {
   el("health").textContent = health + " / 100";
   el("fill").style.transform = "scaleX(" + health / 100 + ")";
   document
-    .querySelector("[role=meter]")!
+    .querySelector('[role=meter][aria-label="Health"]')!
     .setAttribute("aria-valuenow", String(health));
   el("kills").textContent = String(kills).padStart(2, "0");
   const bossHud=el("boss-hud");
-  bossHud.hidden=!boss || boss.phase>=3;
-  if(boss && boss.phase<3){
-    el("boss-head").textContent=boss.name+" · "+romans(boss.phase+1)+" / III";
+  bossHud.hidden=!boss || boss.dead;
+  if(boss) {
+    const meter=el("boss-meter");
+    meter.setAttribute("aria-valuemax",String(boss.maximum));
+    meter.setAttribute("aria-valuenow",String(boss.hp));
     el("boss-health").style.transform="scaleX("+boss.hp/boss.maximum+")";
   }
   el("wave").textContent = "Wave " + romans(wave);
@@ -262,10 +312,16 @@ function notify(message: string) {
   el("notice").style.opacity = "1";
   noticeTime = 1.8;
 }
+function livingBossBody() {
+  return boss && !boss.dead ? boss.solid : undefined;
+}
+
 function move(fig: Figure, x: number, z: number) {
   const p = fig.root.position;
   p.x += x;
   p.z += z;
+  trees.slide(p,fig.beast ? .48*fig.root.scale.x : .24);
+  if (fig === hero && livingBossBody()?.separate(p)) trees.slide(p, .24);
 }
 const spawnBag: number[] = [];
 const spawnFrustum = new T.Frustum();
@@ -273,13 +329,17 @@ const viewProjection = new T.Matrix4();
 // Includes the tallest horns, the crocodile's tail and a margin for the
 // first step into view. Test the whole monster, not just its ground position.
 const spawnBounds = new T.Sphere(new T.Vector3(), 3.6);
+function minotaurFixture() {
+  return fixture?.id==="minotaur" && wave===fixture.wave;
+}
 function spawn() {
-  if (!spawnBag.length) {
+  const drill=minotaurFixture();
+  if (!drill && !spawnBag.length) {
     for (const [form, species] of bestiary.entries())
       for (let i = 0; i < species.frequency; i++) spawnBag.push(form);
   }
   const slot = Math.floor(Math.random() * spawnBag.length);
-  const form = spawnBag[slot];
+  const form = drill ? 0 : spawnBag[slot];
   const species = bestiary[form];
   spawnBounds.radius = 3.6 * species.size;
   camera.updateMatrixWorld();
@@ -293,7 +353,7 @@ function spawn() {
     z = 0,
     ok = false;
   for (let attempt = 0; attempt < 32 && !ok; attempt++) {
-    const bearing = Math.random() * Math.PI * 2,
+    const bearing = drill ? Math.PI : Math.random() * Math.PI * 2,
       dx = Math.sin(bearing),
       dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves the current viewport. Stay
@@ -316,7 +376,7 @@ function spawn() {
     }
   }
   if (!ok) return false;
-  spawnBag.splice(slot, 1);
+  if (!drill) spawnBag.splice(slot, 1);
   const variant = form + bestiary.length * Math.floor(Math.random() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
@@ -336,6 +396,7 @@ function spawn() {
     attackDistance: 0,
     velocity: new T.Vector3(),
     attackSide: variant % 2 ? 1 : -1,
+    ordinaryBeforeHeavy: drill ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
       bestiary[fig.form].pace + wave * 0.115 + Math.random() * 0.25,
@@ -344,19 +405,22 @@ function spawn() {
   return true;
 }
 function nextWave(staged = false) {
+  brushingBoss = undefined;
   boss?.dispose();
   boss=undefined;
   wave++;
-  queued = 3 + 2 * (wave - 1);
+  queued = minotaurFixture() ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
   if(wave%5===0){
     queued=0;
-    boss=new Chimera();
+    boss=new Chimera(groundDirt.pawContact.bind(groundDirt));
     scene.add(boss.root);
+    bossPrograms=Promise.all([impactPrograms.prepareBoss(boss.bones),shadows.prepareBoss(renderer,boss)])
+      .then(finishShaderPreparation);
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const distanceCheck=new T.Sphere(new T.Vector3(),4);
+    const distanceCheck=new T.Sphere(new T.Vector3(),4*boss.size);
     for(let distance=9;distance<=100;distance+=3){
       boss.root.position.set(player.x-Math.sin(cameraYaw)*distance,0,player.z-Math.cos(cameraYaw)*distance);
       distanceCheck.center.copy(boss.root.position);
@@ -367,6 +431,7 @@ function nextWave(staged = false) {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
     health = Math.min(100, health + 12);
+    hero.injuries!.setHealth(health);
     notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
   hud();
@@ -399,17 +464,21 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function leap() {
+  const windingUp = swing >= 0 && swing < cutStart && !gait.special;
   if (
     mode !== "playing" ||
+    offBalance() ||
     flight ||
     clock < nextLeap ||
-    (swing >= 0 && swing < recoveryExitPhase())
+    (swing >= 0 && !windingUp && swing < recoveryExitPhase())
   )
     return;
   if (swing >= 0) {
     swing = -1;
-    side *= -1;
+    spinTravel = 0;
+    if (!windingUp) side *= -1;
   }
+  if (stagger?.obstacle) stagger = undefined;
   const speed = velocity.length(),
     forward = speed >= sprintSpeed * 0.34;
   const height = forward
@@ -490,7 +559,7 @@ function withinArmReach(point: T.Vector3) {
   );
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0) return false;
+  if (mode !== "playing" || swing >= 0 || offBalance()) return false;
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
   slamUntil = -Infinity;
@@ -500,9 +569,11 @@ function strike(x: number, z: number) {
     heading = stickHeading(x, z);
   } else {
     let best = 3.6;
-    const head = boss?.activeHeadPosition(new T.Vector3());
-    if(head && player.distanceTo(head)<best && withinArmReach(head))
-      heading=angle(head.x-player.x,head.z-player.z);
+    const target=boss?.aimPoint(player,best,withinArmReach);
+    if(target) {
+      best=player.distanceTo(target);
+      heading=angle(target.x-player.x,target.z-player.z);
+    }
     for (const e of enemies) {
       const p = e.fig.root.position,
         distance = p.distanceTo(player);
@@ -535,8 +606,11 @@ function strike(x: number, z: number) {
   }
   swing = 0;
   struck.clear();
-  bossHeadHit=bossBodyHit=false;
+  jostledHeads.clear();
+  bossHit=false;
+  bossHeadsHit.clear();
   groundDirt.beginCut();
+  trees.beginCut();
   return true;
 }
 function updateAttackTiming() {
@@ -553,16 +627,34 @@ function updateAttackTiming() {
   gait.carry = attack.carry;
   gait.brace = attack.brace;
 }
-function launch() {
-  if (replaceDialog.open) return;
-  if (mode === "dead" || (mode === "ready" && devFixtures && fixtureSelect.value !== (fixture?.id ?? ""))) {
-    selectFixture();
-    reset();
+function startRun(scenario: typeof fixture) {
+  const needsReset = mode !== "ready" || scenario !== fixture;
+  fixture = scenario;
+  if (needsReset) reset();
+  ui("playing");
+}
+function chooseScenario(scenario: typeof fixture) {
+  if (mode === "menu" || mode === "paused") {
+    pendingFixture = scenario;
+    el("replace-message").textContent = "Starting " + (scenario ? "the " + scenario.label + " fixture" : "a new game") +
+      " will overwrite your current run on wave " + romans(wave) + ".";
+    replaceDialog.returnValue = "cancel";
+    replaceDialog.showModal();
+  } else {
+    startRun(scenario);
   }
-  if (mode === "ready" || mode === "dead" || mode === "paused" || mode === "menu") ui("playing");
+}
+function requestNewGame() {
+  if (devFixtures) scenarioDialog.showModal();
+  else chooseScenario(fixture);
+}
+function launch() {
+  if (replaceDialog.open || scenarioDialog.open) return;
+  if (mode === "ready" || mode === "dead") requestNewGame();
+  else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
-  if (replaceDialog.open) return;
+  if (replaceDialog.open || scenarioDialog.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -570,17 +662,15 @@ function refineAim(x: number, z: number) {
   if (!unwinding && swing >= 0 && swing < spinLock)
     setStrikeHeading(stickHeading(x, z));
 }
-function cancelStrike() {
-  if (swing >= 0 && swing < cutStart) unwinding = true;
+function interruptWindup() {
+  if (!gait.special && swing >= 0 && swing < cutStart) unwinding = true;
 }
-const bladeLabel = el("blade-label");
 const controls = new Controls(
   () => mode === "playing",
   toggle,
   launch,
   strike,
   refineAim,
-  cancelStrike,
   leap,
 );
 action.onclick = launch;
@@ -591,39 +681,54 @@ el("main-menu").onclick = () => {
     ui("ready");
   }
 };
-el("new-run").onclick = () => {
-  if (mode !== "paused" && mode !== "menu") return;
-  const scenario = devFixtures ? fixtures.find(f => f.id === fixtureSelect.value) : fixture;
-  el("replace-message").textContent = "Starting " + (scenario ? "the " + scenario.label + " fixture" : "a new game") +
-    " will overwrite your current run on wave " + romans(wave) + ".";
-  replaceDialog.returnValue = "cancel";
-  replaceDialog.showModal();
-};
+el("new-run").onclick = requestNewGame;
+el("cancel-scenario").onclick = () => scenarioDialog.close();
+scenarioDialog.onkeydown = e => e.stopPropagation();
 replaceDialog.onkeydown = e => e.stopPropagation();
 replaceDialog.onclose = () => {
-  if (replaceDialog.returnValue !== "replace" || (mode !== "menu" && mode !== "paused")) return;
-  selectFixture();
-  reset();
-  ui("playing");
+  if (replaceDialog.returnValue === "replace" && (mode === "menu" || mode === "paused")) startRun(pendingFixture);
+  pendingFixture = undefined;
 };
 pause.onclick = toggle;
 let lookPointer = -1,
-  lookX = 0;
+  lookX = 0, mouseStrikePointer = -1;
+const cursorAim = new T.Vector2();
+function mouseDirection(e: PointerEvent) {
+  const rect = canvas.getBoundingClientRect();
+  aimOrigin.copy(player).project(camera);
+  return cursorAim.set(
+    e.clientX - rect.left - (aimOrigin.x + 1) * .5 * rect.width,
+    e.clientY - rect.top - (1 - aimOrigin.y) * .5 * rect.height,
+  ).normalize();
+}
+canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  if (mode === "playing" && lookPointer === -1) {
+  if (mode !== "playing") return;
+  if (e.pointerType === "mouse" && e.button === 0) {
+    const dir = mouseDirection(e);
+    if (strike(dir.x, dir.y)) {
+      mouseStrikePointer = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+    }
+  } else if ((e.pointerType !== "mouse" || e.button === 2) && lookPointer === -1) {
     lookPointer = e.pointerId;
     lookX = e.clientX;
     canvas.setPointerCapture(e.pointerId);
   }
 };
 canvas.onpointermove = (e) => {
-  if (mode === "playing" && e.pointerId === lookPointer) {
+  if (mode !== "playing") return;
+  if (e.pointerId === mouseStrikePointer && (e.buttons & 1)) {
+    const dir = mouseDirection(e);
+    if (dir.lengthSq() > 0) refineAim(dir.x,dir.y);
+  } else if (e.pointerId === lookPointer) {
     cameraYaw -= (e.clientX - lookX) * 0.008;
     lookX = e.clientX;
   }
 };
-canvas.onlostpointercapture = () => {
-  lookPointer = -1;
+canvas.onlostpointercapture = (e) => {
+  if (lookPointer === e.pointerId) lookPointer = -1;
+  if (mouseStrikePointer === e.pointerId) mouseStrikePointer = -1;
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
@@ -633,6 +738,7 @@ window.addEventListener("blur", () => {
 });
 
 const wind = new AirWake([0.56, 0.81, 0.98]);
+const chimeraWake=new ChimeraWake();
 const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
 const shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
@@ -640,14 +746,16 @@ const shoulders = ["arm-left", "arm-right"].map((name) =>
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= attack.damage;
   fighterBlood.hit(blow, e.hp <= 0);
-  freeze = 0.045;
   shake = 0.095 + 0.06 * attack.carry;
   if (e.hp <= 0) {
     deaths.push(new DeathFX(e.fig, scene, blow, e.velocity));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
-    if (deaths.length > 14) deaths.shift()!.dispose();
+    if (deaths.length > 14) {
+      const oldest = deaths.findIndex(corpse => !corpse.caster);
+      if (oldest >= 0) deaths.splice(oldest, 1)[0].dispose();
+    }
   } else {
     hitSprays.push(new BloodSpill(scene, blow, false));
     if (hitSprays.length > 8) hitSprays.shift()!.dispose();
@@ -692,6 +800,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
       direction,
     };
     e.cycle = -1;
+    e.heavy = undefined;
     e.pursuit = 0;
     e.timer = e.stagger.duration + 0.18;
   }
@@ -701,6 +810,7 @@ let turnPlant:
   | {
       elapsed: number;
       duration: number;
+      load: number;
       entrySpeed: number;
       entryHeading: number;
       exitSpeed: number;
@@ -709,24 +819,18 @@ let turnPlant:
       anchor: T.Vector3;
     }
   | undefined;
-const skidAngle = T.MathUtils.degToRad(70);
 function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (!unwinding && swing >= 0 && swing < cutEnd) {
     turnPlant = undefined;
     return freeLimit;
   }
-  if (!turnPlant && speed > sprintSpeed * 0.64 && motion.lengthSq() > 0.12) {
+  if (!turnPlant && motion.lengthSq() > 0.12) {
     const change = delta(
       angle(velocity.x, velocity.y),
       angle(motion.x, motion.y),
     );
-    const magnitude = Math.abs(change);
-    if (magnitude >= skidAngle) {
-      const severity = T.MathUtils.clamp(
-        (magnitude - skidAngle) / (Math.PI - skidAngle),
-        0,
-        1,
-      );
+    const skid = turnSkid(speed, Math.abs(change));
+    if (skid) {
       const sign = Math.sign(change);
       const forward = velocity.clone().normalize();
       const outside = sign; // a left turn loads the right boot
@@ -735,10 +839,9 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
       turnPlant = {
         elapsed: 0,
-        duration: 0.72 + 0.54 * severity,
+        ...skid,
         entrySpeed: speed,
         entryHeading: angle(velocity.x, velocity.y),
-        exitSpeed: speed * (0.4 - 0.375 * severity),
         sign,
         foot: outside < 0 ? 0 : 1,
         anchor,
@@ -748,21 +851,14 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
   if (!turnPlant) return freeLimit;
   // Follow a rolling thumb through the first quarter-second of the plant.
   // Keep the loaded boot and incoming bearing as the turn deepens.
-  if (turnPlant.elapsed < 0.25 && motion.lengthSq() > 0.12) {
+  if (turnPlant.elapsed < Math.min(.25,turnPlant.duration*.45) && motion.lengthSq() > 0.12) {
     const angleChange = Math.abs(
       delta(turnPlant.entryHeading, angle(motion.x, motion.y)),
     );
-    if (angleChange > skidAngle) {
-      const severity = T.MathUtils.clamp(
-        (angleChange - skidAngle) / (Math.PI - skidAngle),
-        0,
-        1,
-      );
-      turnPlant.duration = Math.max(turnPlant.duration, 0.72 + 0.54 * severity);
-      turnPlant.exitSpeed = Math.min(
-        turnPlant.exitSpeed,
-        turnPlant.entrySpeed * (0.4 - 0.375 * severity),
-      );
+    const skid = turnSkid(turnPlant.entrySpeed,angleChange);
+    if (skid) {
+      turnPlant.duration = Math.max(turnPlant.duration, skid.duration);
+      turnPlant.exitSpeed = Math.min(turnPlant.exitSpeed, skid.exitSpeed);
     }
   }
   const t = turnPlant.elapsed / turnPlant.duration;
@@ -791,25 +887,47 @@ function finishWounds(dt: number, endOfCut: boolean) {
     damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow);
   }
 }
+function swordBlow(point:T.Vector3, dt:number) {
+  const blow=bladeBlow(bladeStart,bladeFinish,point,dt);
+  if(gait.special) {
+    const yaw=hero.root.rotation.y-(gait.armAim ?? 0);
+    blow.plane.setFromNormalAndCoplanarPoint(new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),point);
+  }
+  return blow;
+}
+
 function bladeContacts(dt: number) {
-  if(boss && !bossHeadHit && player.distanceToSquared(boss.root.position)<49){
-    const hit=boss.contact(bladeStart,bladeFinish);
-    if(hit && (hit.head||!bossBodyHit) && withinArmReach(hit.point)){
-      const blow=bladeBlow(bladeStart,bladeFinish,hit.point,dt);
-      boss.markCut(hit.mesh,blow);
-      const previous=boss.name;
-      if(hit.head)bossHeadHit=true;else bossBodyHit=true;
-      const severed=boss.wound(hit.head,attack.damage,blow);
-      hitSprays.push(new BloodSpill(scene,blow,severed));
-      if(hitSprays.length>8)hitSprays.shift()!.dispose();
-      fighterBlood.hit(blow,severed);
-      freeze=severed ? .065 : .027;
-      shake=severed ? .18 : .08;
-      if(severed)notify(boss.phase===3?"Chimera slain":previous+" head severed");
-      if(severed && boss.phase===3)kills++;
+  const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt), withinArmReach);
+  if (wood) {
+    shake = Math.max(shake, wood === "felled" ? .12 : .045);
+  }
+  if(boss && !boss.dead && player.distanceToSquared(boss.root.position)<(4*boss.size+3)**2) {
+    boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach);
+    for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach)) {
+      const blow=swordBlow(hit.point,dt);
+      const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,!bossHit);
+      bossHit=true;
+      if(hit.head!==undefined) bossHeadsHit.add(hit.head);
+      const lethal=boss.dead || fallen!==undefined;
+      if (!boss.dead) {
+        hitSprays.push(new BloodSpill(scene,blow,lethal));
+        if(hitSprays.length>8)hitSprays.shift()!.dispose();
+      }
+      fighterBlood.hit(blow,lethal);
+      shake=Math.max(shake,lethal ? .18 : .08);
+      if(fallen!==undefined && hit.head!==undefined) jostledHeads.add(hit.head);
+      if(boss.dead) kills++;
       hud();
+      if(boss.dead) {
+        fatalBossCut={blow,mesh:hit.mesh,age:0};
+        notify("Chimera slain");
+        break;
+      }
+      if(fallen) notify(fallen+" head falls limp");
     }
   }
+  // Keep the follow-through so slicing tests see the blade cross the body.
+  if (fatalBossCut) fatalBossCut.blow.sweep.push(bladeStart.clone(),bladeFinish.clone());
   for (const e of [...enemies]) {
     if (
       struck.has(e) ||
@@ -825,16 +943,7 @@ function bladeContacts(dt: number) {
         bladeFinish,
       );
       if (!hit || !withinArmReach(hit.point)) continue;
-      const blow = bladeBlow(bladeStart, bladeFinish, hit.point, dt);
-      if (gait.special) {
-        // The overhead strike travels in the vertical plane of the fighter.
-        // Keep that plane at the contact point even as the wrist settles.
-        const yaw = hero.root.rotation.y - (gait.armAim ?? 0);
-        blow.plane.setFromNormalAndCoplanarPoint(
-          new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)),
-          hit.point,
-        );
-      }
+      const blow = swordBlow(hit.point,dt);
       const edgeAxis = new T.Vector3(1, 0, 0).applyQuaternion(
         hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
       );
@@ -865,6 +974,7 @@ function bladeContacts(dt: number) {
     wounds.get(e)?.blow.sweep.push(bladeStart.clone(), bladeFinish.clone());
   }
 }
+let knockdown: PlayerKnockdown | undefined;
 let stagger:
   | {
       direction: T.Vector2;
@@ -873,14 +983,19 @@ let stagger:
       age: number;
       foot: number;
       support: T.Vector3;
+      heavy?: HeavyStumble;
+      obstacle?: ObstacleStumble;
     }
   | undefined;
 
-function receiveImpact(source:T.Vector3, yaw:number, strength:number) {
-  const direction = new T.Vector2(player.x - source.x, player.z - source.z);
-  if (direction.lengthSq() < 0.0001)
-    direction.set(-Math.sin(yaw), -Math.cos(yaw));
-  direction.normalize();
+function offBalance() {
+  if (knockdown) return true;
+  if (!stagger) return false;
+  if (stagger.heavy) return stagger.age < stagger.duration * .86;
+  return !!stagger.obstacle?.planted && stagger.age < stagger.duration * .38;
+}
+
+function catchFoot(direction: T.Vector2) {
   const localX =
     direction.x * Math.cos(hero.root.rotation.y) -
     direction.y * Math.sin(hero.root.rotation.y);
@@ -891,17 +1006,155 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number) {
   const support = hero.root
     .getObjectByName(foot === 1 ? "foot-left" : "foot-right")!
     .getWorldPosition(new T.Vector3());
+  return {foot, support};
+}
+
+function followObstacle(obstacle: ObstacleStumble, distance: number, speed: number) {
+  const step = obstacle.advance(distance);
+  move(hero, step.x, step.y);
+  velocity.copy(obstacle.heading).multiplyScalar(speed);
+}
+
+function followObstacleInFlight(obstacle: ObstacleStumble, airborne: NonNullable<typeof flight>,
+  dt: number, speed: number, retained = 1) {
+  const flightSpeed = Math.hypot(airborne.vx,airborne.vz)*retained;
+  followObstacle(obstacle, dt*speed, speed);
+  airborne.vx = obstacle.heading.x*flightSpeed;
+  airborne.vz = obstacle.heading.y*flightSpeed;
+}
+
+// Returns the time left after an impact so the first catch starts at the
+// actual contact, even when the runner crosses the surface between two ticks.
+function moveRunner(x: number, z: number, dt: number, airborne = flight) {
+  if (airborne && stagger?.obstacle) {
+    followObstacleInFlight(stagger.obstacle, airborne, dt, velocity.length());
+    return 0;
+  }
+  const radius = .24;
+  trees.slide(player, radius);
+  const body = livingBossBody();
+  if (body?.separate(player)) trees.slide(player, radius);
+  const treeHit = trees.firstImpact(player, x, z, radius);
+  const bodyHit = body?.firstImpact(player, x, z);
+  const hit = bodyHit && bodyHit.fraction < (treeHit?.fraction ?? Infinity) ? bodyHit : treeHit;
+  if (!hit || dt <= 0) {
+    player.x += x;
+    player.z += z;
+    return dt;
+  }
+  const {fraction, normal} = hit;
+  player.x += x * fraction;
+  player.z += z * fraction;
+  const remaining = dt * (1 - fraction);
+  const incoming = new T.Vector2(x/dt, z/dt);
+  const obstacle = !stagger?.heavy && ObstacleStumble.fromImpact(incoming, normal, hit.radius, motion);
+  if (!obstacle) {
+    // A near-stationary push uses only the tangent, so holding the stick
+    // into bark cannot repeatedly trigger a fresh stumble.
+    incoming.addScaledVector(normal, -incoming.dot(normal));
+    move(hero, incoming.x * remaining, incoming.y * remaining);
+    velocity.addScaledVector(normal, -Math.min(0, velocity.dot(normal)));
+    return dt;
+  }
+  if (hit === treeHit) trees.bump(treeHit.slot, normal, -incoming.dot(normal));
+  else brushingBoss = boss;
+  startObstacleCatch(obstacle, normal, !!airborne);
+  if (airborne) {
+    followObstacleInFlight(obstacle, airborne, remaining, obstacle.entrySpeed, obstacle.entrySpeed/incoming.length());
+    return 0;
+  }
+  return remaining;
+}
+
+function startObstacleCatch(obstacle: ObstacleStumble, normal: T.Vector2, airborne: boolean) {
+  interruptWindup();
+  turnPlant = undefined;
+  const {foot, support} = catchFoot(obstacle.heading);
+  stagger = {obstacle, foot, support, direction: normal, age: 0,
+    strength: obstacle.strength, duration: obstacle.duration};
+  velocity.copy(obstacle.heading).multiplyScalar(obstacle.entrySpeed);
+  if (!airborne) obstacle.startCatch(hero.root, foot);
+}
+
+function advanceObstacleCatch(dt: number, landingSpeed?: number) {
+  const hit = stagger, obstacle = hit?.obstacle;
+  if (!hit || !obstacle || flight) return;
+  if (!obstacle.planted) obstacle.startCatch(hero.root, hit.foot, landingSpeed);
+  const from = hit.age / hit.duration;
+  hit.age = Math.min(hit.duration, hit.age + dt);
+  const to = hit.age / hit.duration;
+  const travel = obstacle.distance(to) - obstacle.distance(from);
+  followObstacle(obstacle, travel, obstacle.speedAt(to));
+  if (to >= 1) stagger = undefined;
+  return obstacle.touchdown(from, to);
+}
+
+function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDirection?:T.Vector2, attackWeight?:StaggerImpact) {
+  hurt = 1;
+  const fatal = health === 0;
+  // A fresh launch can catch the fighter on the ground or halfway through rising.
+  // Lighter follow-ups deal damage while the current fall continues.
+  if (!fatal && knockdown && !attackWeight?.launch) return;
+  if (!fatal && !attackWeight && stagger?.heavy && offBalance()) return;
+
+  const direction = strikeDirection?.clone() ?? (attackWeight
+    ? new T.Vector2(-Math.sin(yaw), -Math.cos(yaw))
+    : new T.Vector2(player.x - source.x, player.z - source.z));
+  if (direction.lengthSq() < 0.0001)
+    direction.set(-Math.sin(yaw), -Math.cos(yaw));
+  direction.normalize();
+
+  let heavy: HeavyStumble | undefined;
+  if (attackWeight || fatal) {
+    if (swing >= cutEnd) side *= -1;
+    const launch = fatal ? lethalLaunch(strength, attackWeight) : attackWeight?.launch;
+    if (launch) {
+      const carried = knockdown?.pelvisVelocity();
+      const leapSpeed = flight && flight.elapsed >= flight.plantTime
+        ? 4 * flight.height / flight.duration * (1 - 2 * (flight.elapsed - flight.plantTime) / flight.duration)
+        : 0;
+      knockdown = new PlayerKnockdown(hero, direction, launch,
+        carried ? new T.Vector2(carried.x, carried.z) : velocity,
+        carried?.y ?? leapSpeed, attackWeight?.recovery ?? 0, side, fatal, fatal ? carried : undefined);
+      if (fatal) deathScene = new DeathScene(hero, scene);
+    } else if (attackWeight) {
+      heavy = new HeavyStumble(attackWeight, hero.bladeTip, hero.bladeHeel, hero.root);
+    }
+    swing = -1;
+    spinTravel = 0;
+    unwinding = leavingFollowThrough = false;
+    if (rebound && !flight && !knockdown) player.y = 0;
+    rebound = false;
+    gait.special = undefined;
+    slamUntil = -Infinity;
+    velocity.set(0, 0);
+  } else interruptWindup();
+  turnPlant = undefined;
+  if (knockdown) {
+    stagger = undefined;
+    flight = undefined;
+    backLanding = forwardLanding = -Infinity;
+    gait.launchPose = undefined;
+    gait.evadePose = undefined;
+    gait.impact = undefined;
+    gait.plant = undefined;
+    gait.air = gait.spin = gait.skid = 0;
+    gait.lean = gait.bank = stride = 0;
+    motion.set(0, 0);
+    return;
+  }
+  const {foot, support} = catchFoot(direction);
+  if (!flight) heavy?.plant(hero.root, direction, foot);
   stagger = {
+    heavy,
     direction,
     strength,
-    duration: 0.34 + 0.14 * strength,
+    duration: attackWeight?.recovery ?? (0.34 + 0.14 * strength),
     age: 0,
     foot,
     support,
   };
   velocity.multiplyScalar(1 - 0.45 * strength);
-  turnPlant = undefined;
-  hurt = 1;
 }
 
 function poseImpact() {
@@ -909,22 +1162,28 @@ function poseImpact() {
     gait.impact = undefined;
     return;
   }
-  const { age, duration, strength, direction, foot, support } = stagger;
+  const { age, duration, strength, foot, support, heavy, obstacle } = stagger;
+  const direction = obstacle?.heading ?? stagger.direction;
   const t = age / duration,
     yaw = hero.root.rotation.y,
     c = Math.cos(yaw),
     s = Math.sin(yaw);
   const dx = support.x - player.x,
     dz = support.z - player.z;
+  const footwork = heavy ?? obstacle;
+  const steps = footwork?.planted ? footwork.feet(t,hero.root) : undefined;
   gait.impact = {
+    steps,
+    guard: heavy && { blade: heavy.blade, grip: heavy.grip, entry: 1-T.MathUtils.smootherstep(t,0,.24),
+      weight: 1-T.MathUtils.smootherstep(t,.70,.97) },
     x: direction.x * c - direction.y * s,
     z: direction.x * s + direction.y * c,
     recoil:
-      strength *
+      strength * (heavy ? 1.48 : 1) *
       (0.27 + 0.73 * T.MathUtils.smoothstep(t, 0, 0.16)) *
       (1 - T.MathUtils.smoothstep(t, 0.18, 0.82)),
     catch:
-      strength *
+      strength * (heavy ? 1.15 : 1) *
       T.MathUtils.smoothstep(t, 0.08, 0.55) *
       (1 - T.MathUtils.smoothstep(t, 0.6, 1)),
     lift:
@@ -937,7 +1196,24 @@ function poseImpact() {
 }
 
 function updateHero(dt: number) {
+  hurt = Math.max(0, hurt - dt * 3);
+  if (knockdown) {
+    const wasGrounded = knockdown.landed;
+    const finished = knockdown.update(dt, clock);
+    if (!wasGrounded && knockdown.landed) {
+      const direction = knockdown.direction;
+      groundDirt.pawContact(knockdown.landingPoint, "land", angle(direction.x, direction.y), 5);
+      shake = Math.max(shake, .16);
+    }
+    if (wounds.size) finishWounds(dt, true);
+    groundDirt.update(dt, velocity, motion, gait);
+    wind.update(dt, false, hero.bladeHeel, hero.bladeTip);
+    sprintWind.update(dt, false, shoulders[0], shoulders[1], 0);
+    if (finished) knockdown = undefined;
+    return;
+  }
   let cutting = false;
+  let catchingFoot: number | undefined;
   if (swing >= 0 && swing < cutEnd) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     hero.bladeTip.getWorldPosition(bladeStart.b);
@@ -965,15 +1241,16 @@ function updateHero(dt: number) {
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const airborne = flight;
+  const regain = stagger?.heavy ? T.MathUtils.smoothstep(stagger.age/stagger.duration,.76,.98) : 1;
   const recovery = stagger
     ? T.MathUtils.smoothstep(stagger.age / stagger.duration, 0.12, 0.88)
     : 1;
   const cap = flight
     ? limit
     : stagger
-      ? limit * (0.36 + 0.64 * recovery)
+      ? limit * (stagger.heavy ? regain : 0.36 + 0.64 * recovery)
       : turnLimit(dt, speedBefore, limit);
-  const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * 0.78;
+  const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * T.MathUtils.lerp(.18,.78,turnPlant.load) ? turnPlant : undefined;
   let turn = 0;
   gait.air = 0;
   const backAge = clock - backLanding;
@@ -1079,32 +1356,43 @@ function updateHero(dt: number) {
       if (flight.kind === "forward" && !gait.special) slamUntil = clock + 0.38;
       flight = undefined;
     }
+  } else if (stagger?.obstacle || (stagger?.heavy && regain===0)) {
+    velocity.set(0,0);
   } else if (sliding) {
     // Boots skid under the runner before they regain lateral grip. Retain
     // the incoming velocity, spending it on friction even on a reversal.
-    const grip = 1 - Math.exp(-dt * 0.34);
+    const grip = 1 - Math.exp(-dt * T.MathUtils.lerp(1.65, .34, sliding.load));
     velocity
       .multiplyScalar(1 - grip)
       .addScaledVector(motion, grip * Math.min(speedBefore, cap))
       .clampLength(0, cap);
-  } else turn = steer(velocity, motion, cap, dt, !!turnPlant);
+  } else turn = steer(velocity, motion, cap, dt, turnPlant?.load);
   const oldX = player.x,
     oldZ = player.z;
-  move(hero, velocity.x * dt, velocity.y * dt);
-  if (dt > 0) velocity.set((player.x - oldX) / dt, (player.z - oldZ) / dt);
-  if (stagger) {
+  const catchTime = moveRunner(velocity.x * dt, velocity.y * dt, dt, airborne);
+  if (stagger?.obstacle) {
+    catchingFoot = airborne && !flight
+      ? advanceObstacleCatch(0, .8 * Math.hypot(airborne.vx, airborne.vz))
+      : advanceObstacleCatch(catchTime);
+  } else if (stagger) {
     // Integrate a short external impulse independently of stick velocity so
     // steering cannot erase the knockback or turn the player to face away.
-    const end = Math.min(stagger.duration, stagger.age + dt);
-    const travel =
+    const heavy=stagger.heavy;
+    if (heavy && !heavy.planted && !flight) {
+      heavy.plant(hero.root,stagger.direction,stagger.foot);
+      velocity.set(0,0);
+    }
+    const end = Math.min(stagger.duration, stagger.age + (heavy && !heavy.planted ? 0 : dt));
+    const travel = heavy ? heavy.distance(end/stagger.duration)-heavy.distance(stagger.age/stagger.duration) :
       0.88 *
       stagger.strength *
       (Math.exp(-8 * stagger.age) - Math.exp(-8 * end));
+    catchingFoot=heavy?.touchdown(stagger.age/stagger.duration,end/stagger.duration);
     move(hero, stagger.direction.x * travel, stagger.direction.y * travel);
     stagger.age = end;
     if (end >= stagger.duration) stagger = undefined;
   }
-  if (airborne && !flight)
+  if (airborne && !flight && !stagger?.obstacle)
     velocity.multiplyScalar(airborne.kind === "back" ? 0 : 0.94);
   const speed = velocity.length();
   stride = Math.min(1, speed / sprintSpeed);
@@ -1114,18 +1402,18 @@ function updateHero(dt: number) {
   gait.lean += (stride * 0.42 + acceleration * 0.16 - gait.lean) * response;
   gait.plant = undefined;
   gait.skid = 0;
-  let bankTarget = turn * 0.53;
+  let bankTarget = turn * (.18 + .35 * stride);
   if (turnPlant) {
     const t = turnPlant.elapsed / turnPlant.duration;
     const weight =
-      T.MathUtils.smoothstep(t, 0, 0.16) *
+      turnPlant.load * T.MathUtils.smoothstep(t, 0, 0.16) *
       (1 - T.MathUtils.smoothstep(t, 0.63, 1));
     const slip = 1 - T.MathUtils.smoothstep(t, 0.72, 0.96);
     turnPlant.anchor.x += (player.x - oldX) * slip;
     turnPlant.anchor.z += (player.z - oldZ) * slip;
     gait.skid = weight * slip;
     bankTarget = turnPlant.sign * 0.76 * weight;
-    gait.plant = { foot: turnPlant.foot, weight, x: 0, z: 0 };
+    gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   gait.phase =
@@ -1134,7 +1422,7 @@ function updateHero(dt: number) {
         ? dt * stepFrequency(stride) * (1 - 0.88 * (gait.skid ?? 0))
         : 0)) %
     (Math.PI * 2);
-  if (freeToMove && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -1144,7 +1432,7 @@ function updateHero(dt: number) {
             1.35,
           )
         : 0;
-    face(hero, travel + lead, dt * (sliding ? 3.8 : 14));
+    face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
   }
   if (unwinding) {
     swing = Math.max(0, swing - (dt * cutStart) / 0.14);
@@ -1210,18 +1498,16 @@ function updateHero(dt: number) {
             ? 0
             : 0.32
           : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
-    move(
-      hero,
-      -Math.sin(aimAngle) * stepDistance,
-      -Math.cos(aimAngle) * stepDistance,
-    );
+    if (stepDistance && !stagger?.obstacle) {
+      const left = moveRunner(-Math.sin(aimAngle) * stepDistance, -Math.cos(aimAngle) * stepDistance, dt);
+      if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
+    }
     cutting = swing >= cutStart && previous < cutEnd;
     if (swing >= 1) {
       swing = -1;
       side *= -1;
     }
   }
-  hurt = Math.max(0, hurt - dt * 3);
   gait.travelAngle =
     stride > 0.01
       ? delta(hero.root.rotation.y, angle(velocity.x, velocity.y))
@@ -1260,6 +1546,9 @@ function updateHero(dt: number) {
   }
   poseImpact();
   hero.animate(clock, stride, swing, side, hurt, gait);
+  if (catchingFoot!==undefined && stagger)
+    groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
+      (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait);
   if (airborne && !flight) groundDirt.land(airborne.vx, airborne.vz);
   if (cutting) {
@@ -1303,22 +1592,60 @@ function updateHero(dt: number) {
     0.78 * breeze,
   );
 }
-function hurtHero(damage:number,source:T.Object3D,strength:number){
-  if(clock<invincibleUntil)return;
+function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
+  if(health===0 || clock<invincibleUntil)return;
   health=Math.max(0,health-damage);
-  flash=.8;shake=.12;
-  receiveImpact(source.position,source.rotation.y,strength);
+  hero.injuries!.setHealth(health,source);
+  flash=.8;shake=Math.max(shake,weight ? .21 : .12);
+  // Resolve any contact the sword already made before it leaves the fighter's hands.
+  if (health === 0 && wounds.size) finishWounds(0,true);
+  receiveImpact(source.position,source.rotation.y,strength,strikeDirection,weight);
   hud();
   if(health===0){
-    poseImpact();hero.animate(clock,stride,swing,side,hurt,gait);
-    deathScene=new DeathScene(hero,camera,cameraTarget,clock);
     ui("dying");el("notice").style.opacity="0";el("impact").style.opacity="0";
   }
 }
+// Attack volumes resolve first. A body check can displace the fighter during
+// a dodge or stagger, while the ram and jaws retain their own hit reactions.
+function resolveMovingBoss(actor: Chimera, dt: number) {
+  if (knockdown) {
+    knockdown.separateFrom(actor.solid);
+    return;
+  }
+  if (brushingBoss === actor && !actor.solid.touching(player, .10)) brushingBoss = undefined;
+  const hit = actor.solid.separate(player);
+  if (!hit) return;
+  trees.slide(player, .24);
+  if (dt <= 0 || brushingBoss === actor || stagger?.heavy || stagger?.obstacle) return;
+  const surface = hit.surfaceTravel.multiplyScalar(1 / dt);
+  const relative = velocity.clone().sub(surface);
+  const obstacle = ObstacleStumble.fromImpact(relative, hit.normal, hit.radius, motion, surface);
+  if (!obstacle) return;
+  brushingBoss = actor;
+  startObstacleCatch(obstacle, hit.normal, !!flight);
+  if (flight) {
+    flight.vx = velocity.x;
+    flight.vz = velocity.y;
+  }
+}
+
 function updateEnemies(dt: number) {
   if(boss){
-    const damage=boss.update(dt,player);
-    if(damage)hurtHero(damage,boss.root,1.15);
+    if (fatalBossCut) {
+      fatalBossCut.age += dt;
+      if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
+        deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh));
+        fatalBossCut=undefined;
+        boss=undefined;
+      }
+      return;
+    }
+    const posture=swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
+    boss.solid.capturePose();
+    const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
+    if(hit)hurtHero(hit.damage,boss.root,1.15,hit.direction,hit.impact);
+    if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
+    else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
     return;
   }
   for (const e of [...enemies]) {
@@ -1349,7 +1676,10 @@ function updateEnemies(dt: number) {
         e.fig.recoil = undefined;
       }
     } else {
-      if (e.cycle < 0) {
+      if (e.cycle < 0 && health === 0) {
+        // The killer finishes its committed motion. An idle pack stays downrange.
+        e.pursuit = 0;
+      } else if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
         const range = species.lunge + species.size;
         const occupied =
@@ -1374,6 +1704,14 @@ function updateEnemies(dt: number) {
             species.lunge,
             Math.max(0.65, d - species.size * (e.fig.form === 4 ? 0.12 : 0.42)),
           );
+          // Pick once on commitment. A heavy is always separated from the next
+          // by at least one ordinary attack, even if the player interrupts it.
+          if (e.fig.form===0 || e.fig.form===1) {
+            if (e.ordinaryBeforeHeavy===0) {
+              e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
+              e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
+            } else e.ordinaryBeforeHeavy--;
+          }
           e.cycle = 0;
           e.attackSide *= -1;
           e.hit = false;
@@ -1418,7 +1756,7 @@ function updateEnemies(dt: number) {
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
-        e.cycle += dt / species.attackTime;
+        e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
         const beat = strikeBeat(e.fig.form, e.cycle),
           previous = strikeBeat(e.fig.form, last);
         if (beat.beat !== previous.beat) e.hit = false;
@@ -1462,14 +1800,14 @@ function updateEnemies(dt: number) {
             ) < 1.05
           ) {
             e.hit = true;
-            if (clock >= invincibleUntil) {
-              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62][e.fig.form]);
-              if(mode==="dying")return;
+            if (health > 0 && clock >= invincibleUntil) {
+              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62][e.fig.form],undefined,e.heavy);
             }
           }
         }
         if (e.cycle >= 1) {
           e.cycle = -1;
+          e.heavy = undefined;
           e.timer = 1.05 + Math.random() * 0.95;
         }
       }
@@ -1489,7 +1827,20 @@ function updateEnemies(dt: number) {
           distance
         : 1;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
+    e.fig.heavyLoad = !!e.heavy;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+  }
+}
+function prepareHeat() {
+  const heat = resolve.heat;
+  heat.begin();
+  if (mode==="dead" || mode==="dying") return;
+  boss?.emitHeat(heat);
+  for (const e of enemies) {
+    if (!e.heavy || e.cycle<0 || !e.fig.roarMouth) continue;
+    const {releaseAt,contactAt,size}=bestiary[e.fig.form];
+    heat.add(e.fig.roarMouth, .84*size,
+      e.cycle/releaseAt, (e.cycle-releaseAt)/(contactAt-releaseAt));
   }
 }
 function advanceWave(dt: number) {
@@ -1501,8 +1852,8 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (enemies.length || (boss && boss.phase<3)) return;
-  if (intermission === 0 && !boss) notify("Wave cleared");
+  if (enemies.length || (boss && !boss.dead)) return;
+  if (intermission === 0 && wave % 5 !== 0) notify("Wave cleared");
   intermission += dt;
   if (intermission > 2.8) nextWave();
 }
@@ -1515,8 +1866,12 @@ function reset() {
   for (const d of deaths) d.dispose();
   deaths.length = 0;
   struck.clear();
-  bossHeadHit = bossBodyHit = false;
-  camera.zoom = Math.max(1, camera.aspect);
+  jostledHeads.clear();
+  bossHit=false;
+  bossHeadsHit.clear();
+  fatalBossCut=undefined;
+  sprintView=0;
+  camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
   deathScene?.dispose();
   deathScene = undefined;
@@ -1524,6 +1879,7 @@ function reset() {
   hitSprays.length = 0;
   fighterBlood.reset();
   groundDirt.reset();
+  trees.reset();
   wounds.clear();
   flight = undefined;
   slamUntil = -Infinity;
@@ -1538,6 +1894,7 @@ function reset() {
   slamImpact = false;
   rebound = false;
   health = 100;
+  hero.injuries!.setHealth(health);
   kills = 0;
   wave = (fixture?.wave ?? 1) - 1;
   spawnBag.length = 0;
@@ -1549,8 +1906,8 @@ function reset() {
   leavingFollowThrough = false;
   flash = 0;
   shake = 0;
-  freeze = 0;
   hurt = 0;
+  knockdown = undefined;
   stagger = undefined;
   gait.impact = undefined;
   stride = 0;
@@ -1568,10 +1925,13 @@ function reset() {
     brace: 0,
   });
   player.set(0, 0, 3);
+  fairy.reset(player);
+  trees.update(player);
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
   sprintWind.reset();
+  chimeraWake.reset();
   gait.skid = 0;
   el("notice").style.opacity = "0";
   el("impact").style.opacity = "0";
@@ -1582,29 +1942,52 @@ function reset() {
 }
 let renderScale = 1;
 let redraw = true;
+// A texture can finish while the paused battlefield is still visible.
+enemyImageLoads.onProgress = () => { redraw = true; };
 function resize() {
   redraw = true;
-  const w = canvas.clientWidth,
-    h = canvas.clientHeight;
+  const w = Math.max(1, canvas.clientWidth),
+    h = Math.max(1, canvas.clientHeight);
   renderer.setPixelRatio(
     renderScale * Math.min(devicePixelRatio, 1.4, Math.sqrt(1100000 / (w * h))),
   );
   renderer.setSize(w, h, false);
+  const aspectChanged = camera.aspect !== w / h;
   camera.aspect = w / h;
-  // Use the long edge as the portrait reference so rotating the phone
-  // crops the view vertically without shrinking the fighters.
-  camera.zoom = Math.max(1, camera.aspect);
+  if (!deathScene || aspectChanged) camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
 resize();
 reset();
-ui("ready");
 const desired = new T.Vector3();
 let last = performance.now();
 let sampleSeconds = 0,
   sampleFrames = 0;
-renderer.setAnimationLoop((now: number) => {
+function updateGameplayCamera(dt: number) {
+  const speed = velocity.length();
+  const effort = knockdown || stagger ? 0 : flight ? sprintView : T.MathUtils.smootherstep(speed/sprintSpeed,.65,1);
+  sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
+  const lens = gameplayZoom();
+  if (Math.abs(camera.zoom-lens)>.0001) {
+    camera.zoom=lens;
+    camera.updateProjectionMatrix();
+  }
+  const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
+  const back = cameraBack + 1.35*sprintView;
+  desired.set(player.x + back*sin,cameraHeight - .35*sprintView,player.z + back*cos);
+  camera.position.lerp(desired,1-Math.exp(-dt*7));
+  // Keep the user's orbit and lead the runner in the direction of travel.
+  const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
+  desired.set(
+    player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
+    .5 + Math.cos(phase*56)*shake,
+    player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
+  );
+  cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
+  camera.lookAt(cameraTarget);
+}
+function renderFrame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const dt = Math.min(0.2, elapsed);
   last = now;
@@ -1630,21 +2013,22 @@ renderer.setAnimationLoop((now: number) => {
     }
   }
   redraw = false;
-  if (mode === "playing" || mode === "ready") {
+  if (mode === "playing" || mode === "ready" || deathScene) {
     phase += dt;
     updateGround(player.x, player.z);
     let waveDt = 0;
-    if (mode === "playing") {
+    if (mode !== "ready") {
       // Substep long frames so a phone under load still processes the sword's
       // hit window, enemy windups and collision checks at their intended pace.
       const ticks = Math.max(1, Math.ceil(dt * 45));
-      const realStep = dt / ticks;
-      for (let tick = 0; tick < ticks && mode === "playing"; tick++) {
-        const step = freeze > 0 ? realStep * 0.12 : realStep;
-        freeze = Math.max(0, freeze - realStep);
+      const step = dt / ticks;
+      for (let tick = 0; tick < ticks; tick++) {
         clock += step;
         updateHero(step);
         updateEnemies(step);
+        chimeraWake.update(step,boss,groundDirt);
+        if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
+        trees.tick(step);
         waveDt += step;
         for (let i = hitSprays.length - 1; i >= 0; i--) {
           if (!hitSprays[i].update(step)) {
@@ -1661,7 +2045,7 @@ renderer.setAnimationLoop((now: number) => {
       }
       flash = Math.max(0, flash - dt * 1.8);
       shake = Math.max(0, shake - dt * 0.55);
-      el("impact").style.opacity = String(flash);
+      el("impact").style.opacity = deathScene ? "0" : String(flash);
       if (noticeTime > 0 && (noticeTime -= dt) <= 0)
         el("notice").style.opacity = "0";
     } else {
@@ -1669,44 +2053,22 @@ renderer.setAnimationLoop((now: number) => {
       hero.animate(clock, 0, -1, 1, 0);
       for (const e of enemies) e.fig.animate(clock + e.phase, 0, -1, 1, 0);
     }
-    const cos = Math.cos(cameraYaw),
-      sin = Math.sin(cameraYaw);
-    desired.set(
-      player.x + cameraBack * sin,
-      cameraHeight,
-      player.z + cameraBack * cos,
-    );
-    camera.position.lerp(desired, 1 - Math.exp(-dt * 7));
-    desired.set(
-      player.x - lookAhead * sin + Math.sin(phase * 43) * shake,
-      0.5 + Math.cos(phase * 56) * shake,
-      player.z - lookAhead * cos,
-    );
-    cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
-    camera.lookAt(cameraTarget);
+    if (deathScene) {
+      deathScene.follow(camera,cameraTarget,dt);
+      if (deathScene.showReplay && mode === "dying") ui("dead");
+    } else updateGameplayCamera(dt);
+    fairy.update(dt, player, velocity, health <= 0);
     if (mode === "playing") advanceWave(waveDt);
   }
-  if (deathScene && (mode === "dying" || mode === "dead")) {
-    if (deathScene.update(dt) && mode === "dying") ui("dead");
-    el("death-title").hidden = !deathScene.showTitle;
-    for (const { fig } of enemies)
-      fig.root.visible = !deathScene.occludesFace(fig.root.position, 1.15 * fig.root.scale.x);
-  }
-  const moveLabels = {
-    slam: "Slam",
-    backSlam: "Slam",
-  } as const;
-  const special = swing < 0 ? leapStrike() : gait.special;
-  const strikeLabel =
-    swing >= cutEnd || unwinding
-      ? "Recovering"
-      : special
-        ? moveLabels[special]
-        : swing < 0
-          ? "Strike"
-          : "Swinging";
-  if (bladeLabel.textContent !== strikeLabel)
-    bladeLabel.textContent = strikeLabel;
-  shadows.update(renderer, hero, enemies,boss);
-  resolve.render(scene, camera, wind, sprintWind);
-});
+  trees.update(player);
+  shadows.update(renderer, hero, enemies,boss,deaths);
+  prepareHeat();
+  resolve.render(scene, camera, wind, sprintWind, chimeraWake.air);
+}
+
+// Finish the first draw before the launcher uncovers the canvas and controls.
+renderFrame(performance.now());
+ui("ready");
+export const combatReady = Promise.all([impactPrograms.prepareBattlefield(hero,trees),bossPrograms])
+  .then(finishShaderPreparation);
+renderer.setAnimationLoop(renderFrame);

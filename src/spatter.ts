@@ -14,6 +14,8 @@ export class FighterBlood {
       next: number;
     }
   >();
+  private clothPoints = new Float32Array(0);
+  private readonly clothBounds = new T.Box3();
   constructor(private figure: Figure) {}
   private mark(mesh: T.Mesh, p: T.Vector3, r: number, blade = false) {
     let patch = this.patches.get(mesh);
@@ -27,7 +29,11 @@ export class FighterBlood {
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
       material.uniforms.brazierCenters = original.uniforms.brazierCenters;
-      if (original.uniforms.hairOffsets) material.uniforms.hairOffsets = original.uniforms.hairOffsets;
+      if (original.uniforms.injuryState) material.uniforms.injuryState = original.uniforms.injuryState;
+      if (original.uniforms.hairOffsets) {
+        material.uniforms.hairOffsets = original.uniforms.hairOffsets;
+        material.uniforms.hairMantleDepth = original.uniforms.hairMantleDepth;
+      }
       if (original.uniforms.capeBones)
         material.uniforms.capeBones = original.uniforms.capeBones;
       material.uniforms.bloodMarks = { value: marks };
@@ -68,17 +74,30 @@ export class FighterBlood {
     if (distance > reach) return;
     // Trace a fan of returning drops. The first skin, cloth or plate along
     // each ray catches the drop and shields the surfaces behind it.
+    const p = new T.Vector3();
     const parts = g.bones
       .filter((b) => b.node !== weapon)
       .map((b) => {
         const mesh = b.node.children[0] as T.Mesh;
-        return { mesh, inverse: mesh.matrixWorld.clone().invert() };
+        const cloth = b.node.name === "cape" ? g.cloth : undefined;
+        if (cloth) {
+          // All returning drops see the same cloth pose for this impact.
+          const samples = mesh.geometry.getAttribute("center");
+          if (this.clothPoints.length < 3*samples.count) this.clothPoints = new Float32Array(3*samples.count);
+          this.clothBounds.makeEmpty();
+          for (let j=0;j<samples.count;j+=2) {
+            cloth.sample(p.fromBufferAttribute(samples,j));
+            p.toArray(this.clothPoints,3*j);
+            this.clothBounds.expandByPoint(p);
+          }
+          this.clothBounds.expandByScalar(.05);
+        }
+        return { mesh, inverse: mesh.matrixWorld.clone().invert(), cloth };
       });
     const sprayCount = Math.ceil(
       (lethal ? 11 : 6) * (1 - (0.5 * distance) / reach),
     );
-    const p = new T.Vector3(),
-      point = new T.Vector3(),
+    const point = new T.Vector3(),
       localRay = new T.Ray();
     for (let i = 0; i < sprayCount; i++) {
       const direction = target
@@ -103,15 +122,14 @@ export class FighterBlood {
         ray.direction.subVectors(stop, ray.origin);
         let nearest = ray.direction.length();
         ray.direction.normalize();
-        for (const { mesh, inverse } of parts) {
+        for (const { mesh, inverse, cloth } of parts) {
           localRay.copy(ray).applyMatrix4(inverse);
-          const cloth = mesh.parent?.name === "cape" ? g.cloth : undefined;
-          if (!cloth && !localRay.intersectsBox(mesh.geometry.boundingBox!))
+          if (!localRay.intersectsBox(cloth ? this.clothBounds : mesh.geometry.boundingBox!))
             continue;
           const samples = mesh.geometry.getAttribute("center");
           for (let j = 0; j < samples.count; j += 2) {
-            p.fromBufferAttribute(samples, j);
-            cloth?.sample(p);
+            if (cloth) p.fromArray(this.clothPoints,3*j);
+            else p.fromBufferAttribute(samples,j);
             if (localRay.distanceSqToPoint(p) > width * width) continue;
             const along = p.sub(localRay.origin).dot(localRay.direction);
             if (along > 0 && along < nearest) {

@@ -2,10 +2,12 @@ import * as T from "three";
 import { groundY } from "./world";
 import { stanceFraction, sprintSpeed, type RunPose } from "./motion";
 
-const capacity = 160;
+const capacity = 256;
 const tau = Math.PI * 2;
 
 // World-space launches keep old dust hanging over the ground when the player turns.
+export type PawContact = "step" | "push" | "land";
+
 export class GroundDirt {
   readonly mesh: T.Mesh;
   private launch = new T.InstancedBufferAttribute(
@@ -108,6 +110,9 @@ export class GroundDirt {
   private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
     this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
     if (this.toe.y > groundY + 0.22) return;
+    this.stepDust(dir,strength,skid);
+  }
+  private stepDust(dir: T.Vector2, strength: number, skid: boolean, scale = 1) {
     const count = Math.round(2 + strength * (skid ? 17 : 10));
     for (let n = 0; n < count; n++) {
       const dust = n % 3 === 0,
@@ -121,11 +126,14 @@ export class GroundDirt {
         (dust ? 0.36 : 0.74) +
           strength * (dust ? 0.95 : 2) * (0.45 + Math.random() * 0.7),
         (dir.y + dir.x * side) * speed,
-        (dust ? 0.047 : 0.019) * (1 + strength) * (0.68 + seed * 0.7),
+        (dust ? 0.047 : 0.019) * scale * (1 + strength) * (0.68 + seed * 0.7),
         seed,
         dust ? 1 : 0,
       );
     }
+  }
+  catchStep(foot: number, direction: T.Vector2, weight: number) {
+    this.burst(foot,direction,.19+.40*weight,false);
   }
   pushOff(foot: number, vx: number, vz: number) {
     this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
@@ -138,7 +146,23 @@ export class GroundDirt {
     if (this.to.y < this.toe.y) this.toe.copy(this.to);
     this.leapDust(vx, vz, true);
   }
-  private leapDust(vx: number, vz: number, landing: boolean) {
+  pawContact(point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
+    this.toe.copy(point);
+    const x = Math.sin(yaw), z = Math.cos(yaw);
+    if (kind === "step") {
+      this.direction.set(x,z);
+      this.stepDust(this.direction,0.44+0.55*Math.min(1,pace/6),false,1.75);
+    } else {
+      // Each planted paw gets its own burst from the shared particle pool.
+      this.leapDust(-x*pace,-z*pace,kind === "land",1.65);
+    }
+  }
+  fangStrike(at:T.Vector3, previous:T.Vector3){
+    this.toe.copy(at);
+    this.direction.set(at.x-previous.x,at.z-previous.z).normalize();
+    this.stepDust(this.direction,.98,true,1.7);
+  }
+  private leapDust(vx: number, vz: number, landing: boolean, scale = 1) {
     const strength =
       0.75 + 0.35 * Math.min(1, Math.hypot(vx, vz) / sprintSpeed);
     this.direction.set(vx, vz).normalize();
@@ -149,7 +173,7 @@ export class GroundDirt {
         z = Math.sin(angle);
       const seed = Math.random(),
         dust = i % 4 !== 0,
-        radius = 0.05 + seed * (landing ? 0.29 : 0.14);
+        radius = scale*(0.05 + seed * (landing ? 0.29 : 0.14));
       const spread =
         (landing ? 3.8 : 1.65) * (0.35 + Math.random() * 0.8) * strength;
       const drift = (landing ? 0.8 : -3.0) * strength;
@@ -159,7 +183,7 @@ export class GroundDirt {
         x * spread + this.direction.x * drift,
         (dust ? 0.85 : 1.6) + Math.random() * (landing ? 2.0 : 1.55),
         z * spread + this.direction.y * drift,
-        (dust ? 0.085 : 0.022) * (0.8 + seed * 0.7) * strength,
+        (dust ? 0.085 : 0.022) * (0.8 + seed * 0.7) * strength * scale,
         seed,
         dust ? 2 : 0,
       );
@@ -215,8 +239,10 @@ export class GroundDirt {
     heel: T.Vector3,
     tip: T.Vector3,
     dt: number,
+    carry=this.sweepCarry,
+    scale=1,
   ) {
-    for (let lane = 0; lane < this.sweepCarry.length; lane++) {
+    for (let lane = 0; lane < carry.length; lane++) {
       const along = 0.48 + 0.25 * lane;
       const a = this.from.lerpVectors(oldHeel, oldTip, along);
       const b = this.to.lerpVectors(heel, tip, along);
@@ -226,13 +252,13 @@ export class GroundDirt {
       if (travel < 0.0001) continue;
       const height = Math.max(0, (a.y + b.y) * 0.5 - groundY);
       const pressure =
-        (1 - T.MathUtils.smoothstep(height, 0.35, 1.95)) *
+        (1 - T.MathUtils.smoothstep(height, 0.35*scale, 1.95*scale)) *
         T.MathUtils.smoothstep(travel / dt, 2.2, 14);
-      const density = travel * pressure * 5.5;
+      const density = travel * pressure * 5.5*scale;
       if (density <= 0) continue;
-      const carried = this.sweepCarry[lane],
+      const carried = carry[lane],
         count = Math.floor(carried + density);
-      this.sweepCarry[lane] = carried + density - count;
+      carry[lane] = carried + density - count;
       const tx = dx / travel,
         tz = dz / travel;
       for (let j = 0; j < count; j++) {
@@ -275,8 +301,8 @@ export class GroundDirt {
       this.plantFired = false;
       this.scrapeDistance = 0;
     }
-    if (plant && !this.plantFired && plant.weight > 0.7) {
-      this.burst(plant.foot, this.shear, Math.min(1, this.entrySpeed), true);
+    if (plant && !this.plantFired && plant.weight > .7 * plant.load) {
+      this.burst(plant.foot, this.shear, Math.min(1, this.entrySpeed) * plant.load, true);
       this.plantFired = true;
     }
     if (plant && this.plantFired && (gait.skid ?? 0) > 0.55) {

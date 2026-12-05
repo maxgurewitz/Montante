@@ -1,4 +1,5 @@
 import * as T from "three";
+import { enemyAtlas, type AtlasUniform } from "./enemyAtlases";
 import bull from "./creatures/bull.json";
 import crocodile from "./creatures/crocodile.json";
 import goat from "./creatures/goat.json";
@@ -9,12 +10,7 @@ import type { Splat } from "./splats";
 
 type V = [number, number, number];
 const studies = [bull, crocodile, goat, wolf, hyena];
-const plates = import.meta.glob("./creatures/*.webp", {
-  eager: true,
-  import: "default",
-}) as Record<string, string>;
-const names = ["bull", "crocodile", "goat", "wolf", "hyena"];
-const textures: T.Texture[] = [];
+const names = ["bull", "crocodile", "goat", "wolf", "hyena"] as const;
 // Width of shoulder and hip sockets, chest height at shoulders and neck,
 // forward offset of the neck. All measurements are in actor-space metres.
 export const beastBind = [
@@ -133,28 +129,20 @@ export function sculptLayout(
   }
   return { row, study, local, start, end, part, form };
 }
-type Layout = NonNullable<ReturnType<typeof sculptLayout>>;
+export type SculptLayout = NonNullable<ReturnType<typeof sculptLayout>>;
 
-export function bindSculpt(material: T.ShaderMaterial, layout: Layout) {
+export function bindSculpt(material: T.ShaderMaterial, layout: SculptLayout, atlas?: AtlasUniform) {
   if (material.defines.REBUILT_CREATURE) return;
   const { form, row, local } = layout;
-  if (!textures[form]) {
-    const tex = new T.TextureLoader().load(
-      plates["./creatures/" + names[form] + ".webp"],
-    );
-    tex.colorSpace = T.SRGBColorSpace;
-    tex.anisotropy = 4;
-    textures[form] = tex;
-  }
   material.defines.REBUILT_CREATURE = 1;
-  material.uniforms.creaturePlate = { value: textures[form] };
+  material.uniforms.creaturePlate = atlas ?? enemyAtlas(`./creatures/${names[form]}.webp`);
   material.uniforms.partToPlate = { value: local.clone().invert() };
   material.uniforms.plateRow = { value: row };
   material.uniforms.furLag = { value: new T.Vector3() };
   material.needsUpdate = true;
 }
 
-export function sculptSamples(layout: Layout): Splat[] {
+export function sculptSamples(layout: SculptLayout): Splat[] {
   const { local, study, start, end, form, row, part } = layout;
   const packed = atob(study.data);
   const normalMatrix = new T.Matrix3().getNormalMatrix(local);
@@ -178,7 +166,7 @@ export function sculptSamples(layout: Layout): Splat[] {
       y = packed.charCodeAt(i + 1) / 255,
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
-    if (row === 0) {
+    if (form < studies.length && row === 0) {
       // Separate only the lower muzzle ahead of the jaw hinge. The throat,
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
@@ -218,7 +206,7 @@ export function sculptSamples(layout: Layout): Splat[] {
       s: [a * 1.02, b * 1.02, Math.min(a, b) * 0.22],
       c: 0xa89983,
     });
-    if (form === 1 || (part !== "head" && part !== "spine")) continue;
+    if (form >= studies.length || form === 1 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
       y < 0.72 &&

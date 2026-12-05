@@ -1,0 +1,591 @@
+import assert from "node:assert/strict";
+import { after, before, mock, test } from "node:test";
+import { Box3, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
+import { createServer } from "vite";
+
+let server, Chimera, LionContact;
+before(async () => {
+  // Load the actual actor, including its skeleton and contact solver.
+  // These tests advance combat without drawing or reading texture pixels.
+  mock.method(TextureLoader.prototype, "load", () => new Texture());
+  server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: "custom" });
+  ({ Chimera } = await server.ssrLoadModule("/src/chimera.ts"));
+  ({ LionContact } = await server.ssrLoadModule("/src/chimeraSweep.ts"));
+});
+after(async () => { mock.restoreAll(); await server?.close(); });
+
+function duel(range, seconds) {
+  const boss = new Chimera();
+  const player = new Vector3(0, 0, -range);
+  const radial = new Vector3(), impulse = new Vector3();
+  const hits = [], bounds = [];
+  const dt = 1 / 45;
+  let previousLeap;
+  try {
+    for (let frame = 0; frame < seconds / dt; frame++) {
+      // Hold ground and swing. Keep the displacement from each real contact,
+      // since that displacement used to set up the next retreat and charge.
+      player.addScaledVector(impulse, -Math.expm1(-5 * dt) / 5);
+      impulse.multiplyScalar(Math.exp(-5 * dt));
+      radial.subVectors(player, boss.root.position).normalize();
+      const beat = (frame * dt) % 1.4;
+      const posture = beat < .57 ? "windup" : beat < .77 ? "cut" : beat < .99 ? "recovery" : "idle";
+      const hit = boss.update(dt, player, posture, Math.atan2(radial.x, radial.z));
+      const leap = boss.locomotionLeap;
+      if (leap && leap !== previousLeap) {
+        bounds.push({ kind: leap.kind, sideways: leap.direction.x * radial.z - leap.direction.z * radial.x });
+      }
+      previousLeap = leap;
+      if (hit) {
+        const head = boss.attackHead;
+        hits.push(head === 0 ? boss.lionMove : head === 1 ? "charge" : "serpent");
+        impulse.set(hit.direction.x, 0, hit.direction.y)
+          .multiplyScalar(5 * hit.impact.knockback);
+      }
+    }
+    return { hits, bounds };
+  } finally { boss.dispose(); }
+}
+
+test("a swordsman holding ground gets lion contacts and lateral bounds in both directions", () => {
+  const { hits, bounds } = duel(4.2, 48);
+  assert.ok(hits.includes("bite"), hits.join(", "));
+  assert.ok(hits.includes("swipe") || hits.includes("sweep"), hits.join(", "));
+  const lateral = bounds.filter(b => b.kind === "sidestep");
+  assert.ok(lateral.some(b => b.sideways < -.65));
+  assert.ok(lateral.some(b => b.sideways > .65));
+});
+
+test("the lion's upper and lower canines occupy separate volumes and occlude on the bite", () => {
+  const boss = new Chimera();
+  try {
+    const skull = boss.heads[0].mesh, mandible = boss.jaws.get(0).mesh;
+    function canine(mesh, upper) {
+      const {center, finish} = mesh.geometry.attributes;
+      const bounds = new Box3();
+      const tip = new Vector3();
+      for (let i = 0; i < center.count; i++) {
+        if (finish.getX(i) !== -8 || finish.getY(i) >= .20 || center.getX(i) < 0) continue;
+        const point = new Vector3().fromBufferAttribute(center, i);
+        if (bounds.isEmpty() || (upper ? point.y < tip.y : point.y > tip.y)) tip.copy(point);
+        bounds.expandByPoint(point);
+      }
+      const size = bounds.getSize(new Vector3());
+      assert.ok(size.x > .02 && size.y > .07 && size.z > .035, "a canine has depth around a long crown");
+      return tip;
+    }
+    const upper = canine(skull,true), lower = canine(mandible,false);
+    const lowerInSkull = () => skull.worldToLocal(mandible.localToWorld(lower.clone()));
+    boss.attackHead = 0;
+    boss.lionMove = "bite";
+    boss.state = "wind";
+    boss.pose(1/60,0,1,0);
+    const open = lowerInSkull();
+    boss.state = "rush";
+    boss.pose(1/60,0,0,.69);
+    const shut = lowerInSkull();
+    assert.ok(open.y < upper.y-.11 && shut.y > upper.y, "the fangs pass each other during the snap");
+    assert.ok(Math.abs(shut.x-upper.x) > .014, "the lower fang passes inside the upper fang");
+  } finally { boss.dispose(); }
+});
+
+test("the ram can open at range and the lion fights after the gap closes", () => {
+  const { hits } = duel(10, 32);
+  assert.equal(hits[0], "charge");
+  assert.ok(hits.slice(1).some(hit => ["swipe", "sweep", "bite"].includes(hit)), hits.join(", "));
+});
+
+test("every chimera contact carries its stagger tier and a world-space attack direction", async () => {
+  const { bossStagger, heavyAttacks } = await server.ssrLoadModule("/src/heavyAttack.ts");
+  const { Figure } = await server.ssrLoadModule("/src/figures.ts");
+  const { PlayerKnockdown } = await server.ssrLoadModule("/src/playerKnockdown.ts");
+  for (const [move, side, range, expected] of [
+    ["charge", 0, 10, heavyAttacks.charge], ["bite", 0, 6.3, heavyAttacks.pounce],
+    ["swipe", 0, 1.55, bossStagger], ["sweep", 1.7, 3, bossStagger], ["serpent", 0, -3, bossStagger],
+  ]) {
+    const boss = new Chimera(), player = new Vector3(side, 0, -range);
+    try {
+      // Rotate the entire encounter to catch impulses accidentally expressed in local space.
+      boss.root.rotation.y = .81;
+      player.applyAxisAngle(new Vector3(0, 1, 0), boss.root.rotation.y);
+      boss.timer = .8;
+      if (move === "serpent") boss.headHp[0] = boss.headHp[1] = 0;
+      let contact;
+      for (let tick = 0; !contact && tick < 300; tick++) contact = boss.update(1/60, player);
+      assert.ok(contact, move);
+      assert.equal(boss.attackHead === 0 ? boss.lionMove : boss.attackHead === 1 ? "charge" : "serpent", move);
+      assert.equal(contact.impact, expected, move);
+      assert.ok(Math.abs(contact.direction.length() - 1) < 1e-5, move);
+      if (!expected.launch) continue;
+      const forward = new Vector2(-Math.sin(boss.root.rotation.y), -Math.cos(boss.root.rotation.y));
+      assert.ok(contact.direction.dot(forward) > .97, move);
+      for (const hz of [30, 60, 120]) {
+        const hero = new Figure(false);
+        try {
+          hero.root.position.copy(player);
+          hero.root.rotation.y = boss.root.rotation.y + Math.PI;
+          const fall = new PlayerKnockdown(hero, contact.direction, contact.impact.launch, new Vector2(), 0,
+            contact.impact.recovery, 1);
+          let apex = 0, lowestHead = Infinity, landed = 0, rising = 0, finished = 0;
+          const head = hero.root.getObjectByName("head"), sample = new Vector3();
+          for (let frame = 1; frame <= 5 * hz; frame++) {
+            const t = frame / hz, done = fall.update(1 / hz, t);
+            apex = Math.max(apex, hero.root.position.y);
+            lowestHead = Math.min(lowestHead, head.getWorldPosition(sample).y);
+            if (!landed && fall.landed) landed = t;
+            if (!rising && fall.gettingUp) rising = t;
+            if (done) { finished = t; break; }
+          }
+          const travel = new Vector2(hero.root.position.x - player.x, hero.root.position.z - player.z);
+          assert.ok(apex > .5 && travel.dot(forward) > 4, move);
+          assert.ok(landed > .4 && rising - landed >= .38 && lowestHead < .45, move);
+          assert.ok(finished - rising >= expected.recovery - 1/hz, move);
+          assert.ok(hero.root.position.y === 0 && head.getWorldPosition(sample).y > 1.45, move);
+        } finally { hero.dispose(); }
+      }
+    } finally { boss.dispose(); }
+  }
+});
+
+function cut(boss, mesh, head, damage = 1, newSwing = true) {
+  const point = mesh.getWorldPosition(new Vector3());
+  const triangle = new Triangle(point, point.clone().add(new Vector3(.12, 0, 0)), point.clone().add(new Vector3(0, .12, .03)));
+  const blow = { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), travel: new Vector3(0, 0, 1), speed: 14 };
+  boss.wound({ point, mesh, head }, damage, blow, triangle, triangle, newSwing);
+}
+
+test("the ram tracks across a stationary shoulder, keeps its poll seated and yields to a landing", async () => {
+  const { ramJoint, ramHeadCenter, ramLip } = await server.ssrLoadModule("/src/chimeraRam.ts");
+  for (const hz of [30,120]) {
+    const boss = new Chimera();
+    try {
+      assert.equal(boss.maximum,44.8);
+      assert.deepEqual(boss.headHp,[15.4,18.2,11.2]);
+      const neck=boss.necks[1].node, skull=boss.heads[1].node;
+      const at=new Vector3(-5,0,-4), socket=ramJoint.clone().sub(ramHeadCenter);
+      const pose=()=>{
+        boss.time+=1/hz;
+        boss.pose(1/hz,0,0,0,at);
+        assert.ok(neck.localToWorld(ramJoint.clone()).distanceTo(skull.localToWorld(socket.clone()))<1e-6);
+      };
+      for(let i=0;i<hz;i++)pose();
+      const from=skull.localToWorld(ramLip.clone()), yaw=neck.rotation.y;
+      at.x=5;
+      for(let i=0;i<hz;i++)pose();
+      assert.ok(skull.localToWorld(ramLip.clone()).x-from.x>1.1);
+      assert.ok(yaw-neck.rotation.y>.5);
+
+      // The target and shoulder translate together, so only inertia changes this pose.
+      const before=neck.rotation.x;
+      for(let i=0;i<Math.round(hz*.12);i++) {
+        boss.root.position.y-=4/hz;
+        at.y-=4/hz;
+        pose();
+      }
+      const falling=neck.rotation.x;
+      for(let i=0;i<Math.round(hz*.14);i++)pose();
+      assert.ok(falling>before+.025 && neck.rotation.x<falling-.035);
+      cut(boss,boss.heads[1].mesh,1,18.2);
+      assert.ok(boss.hanging.has(1) && !boss.dead);
+      assert.equal(boss.headHp[1],0);
+    } finally { boss.dispose(); }
+  }
+});
+
+test("left and right bounds keep their landing and paw contacts when the target reverses", () => {
+  for (const hz of [30, 60, 120]) for (const side of [-1, 1]) {
+    const contacts = [];
+    const boss = new Chimera((_p, kind) => contacts.push(kind));
+    const target = new Vector3(0, 0, -5.1);
+    try {
+      let leap, crossing, landed = false;
+      for (let i = 0; i < 3 * hz; i++) {
+        target.x += (leap ? -side : side) * 3.6 / hz;
+        assert.equal(boss.update(1 / hz, target), undefined);
+        if (!leap && boss.locomotionLeap) {
+          leap = boss.locomotionLeap;
+          crossing = leap.direction.x * side;
+          assert.equal(leap.kind, "sidestep");
+          assert.ok(boss.root.position.distanceTo(leap.start) < .01);
+        } else if (leap && !boss.locomotionLeap) {
+          assert.ok(boss.root.position.distanceTo(leap.end) < .001);
+          landed = true;
+          break;
+        }
+      }
+      assert.ok(landed && crossing < -.7);
+      assert.equal(contacts.filter(k => k === "push").length, 2);
+      assert.equal(contacts.filter(k => k === "land").length, 2);
+    } finally { boss.dispose(); }
+  }
+});
+
+test("repeated blows still force a retreat, and losing the lion changes the available follow-up", () => {
+  for (const disableLion of [false, true]) {
+    const boss = new Chimera(), player = new Vector3(0, 0, -3.7);
+    try {
+      boss.update(1 / 60, player);
+      if (disableLion) cut(boss, boss.heads[0].mesh, 0, boss.headHp[0]);
+      cut(boss, boss.torso, undefined);
+      cut(boss, boss.torso, undefined);
+      let leap, follow;
+      for (let i = 0; i < 600; i++) {
+        boss.update(1 / 60, player);
+        if (boss.locomotionLeap) leap = boss.locomotionLeap;
+        if (leap && boss.state === "rush") { follow = boss.attackHead; break; }
+      }
+      assert.equal(leap?.kind, "retreat");
+      assert.ok(leap.end.distanceTo(player) > (disableLion ? 7.5 : 5));
+      assert.equal(follow, disableLion ? 1 : 0);
+    } finally { boss.dispose(); }
+  }
+});
+
+test("a braced claw withstands one light swing and still has interruptible openings", () => {
+  for (const breaker of ["second swing", "loaded paw", "heavy blow", "head loss", "follow through"]) {
+    const boss = new Chimera(), player = new Vector3(0, 0, -3.5);
+    function waitForTell() {
+      for (let i = 0; i < 240; i++) {
+        boss.update(1 / 60, player);
+        if (boss.state === "wind" && boss.timer > .27) return;
+      }
+      assert.fail("no claw windup");
+    }
+    try {
+      waitForTell();
+      cut(boss, boss.torso);
+      assert.equal(boss.state, "stalk");
+      waitForTell();
+      assert.ok(boss.bracedClaw);
+      if (breaker === "second swing" || breaker === "follow through") {
+        const hp = boss.hp;
+        cut(boss, boss.heads[0].mesh, 0);
+        cut(boss, boss.heads[1].mesh, 1, 1, false);
+        assert.equal(boss.hp, hp - 1);
+        assert.equal(boss.state, "wind");
+        if (breaker === "follow through") {
+          for (let i = 0; i < 120 && boss.state === "wind"; i++) boss.update(1 / 60, player);
+          assert.equal(boss.state, "rush");
+          continue;
+        }
+        cut(boss, boss.torso);
+      } else if (breaker === "loaded paw") {
+        const paw = boss.legs.find(leg => !leg.rear && Math.sign(leg.hip.position.x) === boss.lead).paw;
+        cut(boss, paw.children[0]);
+      } else if (breaker === "head loss") {
+        boss.headHp[0] = 1;
+        cut(boss, boss.heads[0].mesh, 0);
+        assert.equal(boss.headHp[0], 0);
+      } else cut(boss, boss.torso, undefined, 3);
+      assert.equal(boss.state, "stalk", breaker);
+      assert.ok(boss.stagger > 0, breaker);
+    } finally { boss.dispose(); }
+  }
+});
+
+function firstLionAttack(range, side, move, motion, hz) {
+  const boss = new Chimera(), player = new Vector3(side, 0, -range);
+  const dt = 1 / hz, hits = [];
+  let yawAtTakeoff, committed = false;
+  try {
+    boss.timer = .8;
+    for (let frame = 0; frame < hz * 4; frame++) {
+      if (committed) motion(player, dt, boss.state);
+      const hit = boss.update(dt, player);
+      if (boss.state === "wind") {
+        assert.equal(boss.attackHead, 0);
+        assert.equal(boss.lionMove, move);
+        committed = true;
+      }
+      if (boss.state === "rush") {
+        yawAtTakeoff ??= boss.root.rotation.y;
+        assert.equal(boss.root.rotation.y, yawAtTakeoff, "changed lane after release");
+      }
+      if (hit) {
+        assert.equal(boss.state, "rush");
+        hits.push(hit.damage);
+      }
+      if (committed && boss.state === "rest") break;
+    }
+    assert.ok(yawAtTakeoff !== undefined, "attack never released");
+    return hits;
+  } finally { boss.dispose(); }
+}
+
+test("the lion places its short swipe under its chest and leads walking targets with either paw and its jaws", () => {
+  const hold = () => {};
+  assert.deepEqual(firstLionAttack(1.55, 0, "swipe", hold, 60), [21]);
+  for (const hz of [30, 60, 120]) for (const side of [-1, 1]) {
+    const walk = (p, dt) => { p.x += side * 1.45 * dt; };
+    assert.deepEqual(firstLionAttack(4.25, side * .6, "swipe", walk, hz), [21]);
+    assert.deepEqual(firstLionAttack(3, side * 1.7, "sweep", walk, hz), [26]);
+    assert.deepEqual(firstLionAttack(6.3, side * 1.3, "bite", walk, hz), [21]);
+  }
+});
+
+test("pounces adapt to approach and retreat, and a late sidestep can clear all three releases", () => {
+  for (const speed of [-1.5, 1.2]) {
+    assert.deepEqual(firstLionAttack(6.3, 0, "bite", (p, dt) => { p.z += speed * dt; }, 60), [21]);
+  }
+  const dodge = (p, dt, state) => { if (state === "rush") p.x += 8 * dt; };
+  for (const [range, side, move] of [[4.25, 0, "swipe"], [3, 1.7, "sweep"], [6.3, 0, "bite"]]) {
+    assert.deepEqual(firstLionAttack(range, side, move, dodge, 60), []);
+  }
+});
+
+test("contacts between frames require a live attack and overlap with the player's capsule", () => {
+  const contact = new LionContact(), player = new Vector3();
+  const jaw = new Vector3(0, 1.25, 0), other = new Vector3(0, 3, -4);
+  function cross(from, to, height) {
+    contact.reset();
+    player.set(-1.2, height, 0);
+    assert.equal(contact.advance("bite", jaw, other, player, from), false);
+    player.x = 1.2;
+    return contact.advance("bite", jaw, other, player, to);
+  }
+  assert.equal(cross(.55, .60, 0), true);
+  assert.equal(cross(.30, .44, 0), false, "crossed before the jaws closed");
+  assert.equal(cross(.83, .98, 0), false, "crossed during recovery");
+  assert.equal(cross(.55, .60, 2), false, "cleared the upper jaw");
+});
+
+test("the full serpent shares one head pool, including neck seams and follow-through hits", () => {
+  const boss = new Chimera();
+  const serpent = 2;
+  function sweep(mesh, x, z) {
+    const at = (dx, dy) => mesh.localToWorld(new Vector3(x + dx, dy, z));
+    const a = new Triangle(at(-.045, -.036), at(.045, -.036), at(.045, .036));
+    const b = new Triangle(a.a, a.c, at(-.045, .036));
+    const contacts = (bodyHit, heads) => boss.contacts(a, b, bodyHit, heads, () => true);
+    return { a, b, contacts };
+  }
+  try {
+    boss.update(1 / 60, new Vector3(2, 0, 3));
+    const hp = boss.hp, heads = [...boss.headHp];
+    const headsHit = new Set();
+    for (const [i, part] of boss.tail.entries()) {
+      const radius = .185 - i * .006;
+      for (const z of [0, -.153]) {
+        const { a, b, contacts } = sweep(part.mesh, .85 * radius, z);
+        const hits = contacts(false, new Set());
+        const serpents = hits.filter(h => h.head === serpent);
+        assert.equal(serpents.length, 1, `link ${i} at z=${z}`);
+        const hit = serpents[0];
+        const blow = { point: hit.point, plane: a.getPlane(new Plane()), travel: new Vector3(1, 0, 0), speed: 15 };
+        if (!headsHit.has(serpent)) {
+          boss.wound(hit, 2, blow, a, b, true);
+          headsHit.add(serpent);
+        }
+        assert.equal(contacts(true, headsHit).some(h => h.head === serpent), false);
+        assert.equal(contacts(true, new Set()).some(h => h.head === serpent), true, "a prior torso hit swallowed a neck contact");
+      }
+    }
+    assert.equal(boss.hp, hp - 2);
+    assert.deepEqual(boss.headHp, [heads[0], heads[1], heads[2] - 2]);
+    const { a, b, contacts } = sweep(boss.tail[4].mesh, 0, 0);
+    const hit = contacts(false, new Set()).find(h => h.head === serpent);
+    const blow = { point: hit.point, plane: a.getPlane(new Plane()), travel: new Vector3(0, -1, 0), speed: 25 };
+    const damage = boss.headHp[serpent];
+    assert.equal(boss.wound(hit, damage, blow, a, b, true), "Serpent");
+    assert.deepEqual(boss.headHp, [heads[0], heads[1], 0]);
+    assert.equal(boss.hp, hp - heads[2]);
+    assert.equal(boss.dead, false);
+    assert.ok(contacts(false, new Set()).some(h => h.head === undefined), "a limp tail still belongs to the body");
+    assert.ok(contacts(false, new Set()).every(h => h.head !== serpent));
+  } finally { boss.dispose(); }
+});
+
+test("a physical bend travels both ways from the cut and settles with its root planted", async () => {
+  const { SerpentSpine } = await server.ssrLoadModule("/src/chimeraDynamics.ts");
+  for (const hz of [30, 60, 120]) for (const sign of [-1, 1]) {
+    const spine = new SerpentSpine(12, .6);
+    spine.goals.forEach((p, i) => p.set(i * .6, 2, 0));
+    spine.reset();
+    spine.strike(5, new Vector3(3.54, 2, 0), new Vector3(0, 0, sign), .85);
+    const arrival = spine.points.map(() => Infinity);
+    let peak = 0;
+    for (let frame = 1; frame <= hz * 2; frame++) {
+      spine.advance(1 / hz, 48, 5.4, 0);
+      for (let i = 1; i < spine.points.length; i++) {
+        const displacement = spine.points[i].z * sign;
+        if (displacement > .05) arrival[i] = Math.min(arrival[i], frame / hz);
+        peak = Math.max(peak, displacement);
+        assert.ok(Math.abs(spine.points[i].distanceTo(spine.points[i - 1]) - .6) < .012);
+      }
+    }
+    assert.ok(peak > .20 && peak < .85, `peak displacement ${peak}`);
+    for (const i of [2, 10]) {
+      assert.ok(arrival[6] < .08 && arrival[i] - arrival[6] > .10 && arrival[i] < .36,
+        `at ${hz}Hz, center reached ${arrival[6]} and joint ${i} reached ${arrival[i]}`);
+    }
+    assert.deepEqual(spine.points[0].toArray(), [0, 2, 0]);
+    assert.ok(spine.points.every((p, i) => p.distanceTo(spine.goals[i]) < .02));
+  }
+});
+
+test("a lethal chimera cut keeps its ragdoll pieces in the arena until they sink", () => {
+  for (const target of ["tail", "torso", "jaw", "leg"]) {
+    const scene = new Scene(), actor = new Chimera();
+    scene.add(actor.root);
+    actor.root.position.set(23, 0, -6);
+    actor.update(1 / 60, new Vector3(25, 0, -4));
+    const mesh = target === "tail" ? actor.tail[5].mesh : target === "jaw" ? actor.jaws.get(0).mesh :
+      target === "leg" ? actor.legs[2].hip.children[0] : actor.torso;
+    const at = (x, y, z) => mesh.localToWorld(new Vector3(x, y, z));
+    const point = mesh.localToWorld(mesh.geometry.boundingBox.getCenter(new Vector3()));
+    const normal = new Vector3(0, 0, 1).transformDirection(mesh.matrixWorld);
+    const a = new Triangle(at(-.30, -.28, 0), at(.30, -.28, 0), at(.30, .28, 0));
+    const b = new Triangle(a.a, a.c, at(-.30, .28, 0));
+    const blow = { point, plane: new Plane().setFromNormalAndCoplanarPoint(normal, point), sweep:[a,b],
+      travel:new Vector3(1, -.16, 0).normalize(), speed:24, edgeSide:1, edgeFraction:.7 };
+    actor.wound({ point,mesh }, actor.hp, blow, a, b, true);
+    assert.ok(actor.dead);
+    const corpse = actor.createCorpse(scene, blow, mesh);
+    try {
+      assert.ok(corpse.caps.length > 0, target);
+      assert.ok(corpse.blood.outlets.length >= 2);
+      const halves = corpse.fragments.filter(f => f.side && f.node.children[0].geometry === mesh.geometry);
+      assert.equal(halves.length, 2, target);
+      const first = halves.map(f => f.start.p.clone());
+      for (let i=0; i<240; i++) assert.ok(corpse.update(1/60));
+      assert.ok(halves.some((f,i) => f.start.p.distanceTo(first[i])>.2), target);
+      assert.ok(corpse.points.every(p=>p.p.y>=0 && Number.isFinite(p.p.lengthSq())));
+      assert.ok(corpse.caster.root.parent === scene, "corpse survived the wave intermission");
+      const height = () => new Box3().setFromObject(corpse.caster.root).max.y;
+      const settled = height();
+      corpse.update(6);
+      assert.ok(Math.abs(height()-settled)<.001);
+      corpse.update(1);
+      assert.ok(height() < settled-.35);
+      corpse.update(.99);
+      assert.ok(height() < 0, "visible geometry remained at cleanup");
+      assert.equal(corpse.update(.02), false);
+    } finally { corpse.dispose(); }
+    assert.equal(scene.children.length, 0);
+  }
+});
+
+test("ordinary enemy remains still use the finite sword sweep and release their scene objects", async () => {
+  const {Figure, DeathFX} = await server.ssrLoadModule("/src/figures.ts");
+  const scene = new Scene(), wolf = new Figure(true, 3);
+  scene.add(wolf.root);
+  wolf.root.updateWorldMatrix(true, true);
+  const mesh = wolf.head.node.children[0];
+  const center = mesh.geometry.boundingBox.getCenter(new Vector3());
+  const at = (x,y) => mesh.localToWorld(center.clone().add(new Vector3(x,y,0)));
+  const a = new Triangle(at(-.85,-.85), at(.85,-.85), at(.85,.85));
+  const b = new Triangle(a.a,a.c,at(-.85,.85));
+  const point = mesh.localToWorld(center),plane = a.getPlane(new Plane());
+  const corpse = new DeathFX(wolf, scene, {point,plane,sweep:[a,b],travel:new Vector3(1,0,0),speed:18});
+  try {
+    assert.equal(corpse.caster, undefined);
+    assert.ok(corpse.fragments.some(f=>f.side && f.node.children[0].geometry===mesh.geometry));
+    for(let i=0;i<120;i++) assert.ok(corpse.update(1/60));
+    assert.ok(corpse.points.every(p=>Number.isFinite(p.p.lengthSq())));
+  } finally {corpse.dispose();}
+  assert.equal(scene.children.length,0);
+});
+
+test("the posed chimera blocks a swept fighter at both flanks and lets a leap clear its body", () => {
+  const boss = new Chimera();
+  try {
+    for (const yaw of [0, .78, Math.PI]) {
+      boss.root.position.set(37, 0, -65);
+      boss.root.rotation.y = yaw;
+      const right = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const rear = new Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      for (const side of [-1, 1]) {
+        const start = boss.root.position.clone().addScaledVector(right, 5 * side);
+        const motion = right.clone().multiplyScalar(-10 * side).addScaledVector(rear, 1.8);
+        const hit = boss.solid.firstImpact(start, motion.x, motion.z);
+        assert.ok(hit && hit.fraction > .24 && hit.fraction < .48);
+        assert.ok((right.x * hit.normal.x + right.z * hit.normal.y) * side > .65);
+        const at = start.clone().addScaledVector(motion, hit.fraction);
+        assert.equal(boss.solid.separate(at.clone()), undefined);
+        assert.ok(boss.solid.separate(at.clone().addScaledVector(motion, .01)));
+        const step = motion.clone().multiplyScalar(.02);
+        let crossing;
+        for (let i = 0; i < 50 && !crossing; i++) {
+          const p = start.clone().addScaledVector(step, i);
+          const part = boss.solid.firstImpact(p, step.x, step.z);
+          if (part) crossing = p.addScaledVector(step, part.fraction);
+        }
+        assert.ok(crossing && crossing.distanceTo(at) < .00001);
+        start.y = 8;
+        assert.equal(boss.solid.firstImpact(start, motion.x, motion.z), undefined);
+      }
+    }
+
+    // With the torso overhead, a player can pass beneath it. Crouching or
+    // landing restores contact at the actual pose, including an initial overlap.
+    boss.root.position.set(0, 4, 0);
+    const p = new Vector3(-.35, 0, 0);
+    assert.equal(boss.solid.separate(p), undefined);
+    boss.root.position.y = 0;
+    const contact = boss.solid.separate(p);
+    assert.ok(contact && contact.distance > .5 && Number.isFinite(contact.radius));
+    assert.equal(boss.solid.separate(p), undefined);
+  } finally { boss.dispose(); }
+});
+
+test("each living eye follows the fighter in skull space, and a killed head holds its last gaze", () => {
+  const boss = new Chimera();
+  boss.root.position.set(14,0,-31);
+  boss.root.rotation.y = 1.25;
+  const snapshot = i => boss.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>q.toArray());
+  const looks = i => boss.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>new Vector3(0,0,1).applyQuaternion(q));
+  for(const {mesh} of boss.heads){
+    const {finish,radii}=mesh.geometry.attributes;
+    const globes=Array.from({length:finish.count},(_,i)=>i).filter(i=>finish.getX(i)===-6);
+    assert.equal(globes.length,2);
+    for(const i of globes)assert.ok(radii.getZ(i)>=radii.getX(i)*.98 && radii.getZ(i)>.055);
+  }
+  function approach(i, side) {
+    const skull = boss.heads[i].node;
+    for(let j=0;j<24;j++) {
+      const target=skull.localToWorld(new Vector3(side*3,.15,-2.3));
+      target.y-=1.36;
+      boss.update(1/60,target);
+    }
+  }
+  try {
+    for (let head=0;head<3;head++) {
+      approach(head,-1);
+      assert.ok(looks(head).every(dir=>dir.x<-.11));
+      approach(head,1);
+      assert.ok(looks(head).every(dir=>dir.x>.11));
+    }
+    const head=1, mesh=boss.heads[head].mesh, point=mesh.getWorldPosition(new Vector3());
+    const tri=new Triangle(point,point.clone().add(new Vector3(.15,0,0)),point.clone().add(new Vector3(0,.18,0)));
+    boss.wound({point,mesh,head},boss.headHp[head],{point,plane:tri.getPlane(new Plane()),
+      travel:new Vector3(1,0,0),speed:12},tri,tri,true);
+    const last=snapshot(head), other=snapshot(0);
+    approach(0,-1);
+    assert.deepEqual(snapshot(head),last);
+    assert.equal(mesh.material.uniforms.eyeLife.value,0);
+    assert.notDeepEqual(snapshot(0),other);
+  } finally { boss.dispose(); }
+});
+
+test("the upper legs and torso share one deforming coat through a stride", () => {
+  const boss=new Chimera(), target=new Vector3(-4,0,-8);
+  const bind=boss.legs.map(l=>l.hip.position.clone());
+  try {
+    for(let i=0;i<36;i++)boss.update(1/60,target);
+    boss.root.updateWorldMatrix(true,true);
+    for(const [i,leg] of boss.legs.entries()){
+      const upper=leg.hip.children[0], torso=boss.torso;
+      const point=bind[i].clone().add(new Vector3(Math.sign(bind[i].x)*.05,-.18,.015));
+      const legPoint=point.clone().sub(bind[i]);
+      const world=(mesh,p)=>mesh.localToWorld(p.clone().applyMatrix4(boss.pelt.deformation(mesh,p,z=>boss.spineFrame(z))));
+      assert.ok(world(upper,legPoint).distanceTo(world(torso,point))<.00001);
+    }
+    const samples=boss.torso.geometry.attributes.center;
+    const widthAt=z=>{
+      let w=0;
+      for(let i=0;i<samples.count;i++)if(Math.abs(samples.getZ(i)-z)<.045)w=Math.max(w,Math.abs(samples.getX(i)));
+      return w;
+    };
+    assert.ok(widthAt(.90)<.72*widthAt(-.64));
+  } finally {boss.dispose();}
+});

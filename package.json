@@ -6,8 +6,10 @@
   "packageManager": "pnpm@10.33.2",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "test": "node --test tests/*.test.mjs",
     "build": "tsc --noEmit && vite build",
-    "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist/qa",
+    "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist-qa",
+    "preview:qa": "vite preview --base=/qa/ --outDir dist-qa",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {

@@ -101,12 +101,12 @@ export function bladeContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle) {
 
 // The held geometry remains shared. Only a cut part needs two materials
 // and a wound face. Both halves use the identical bone-local section.
-export function section(mesh: T.Mesh, blow: Blow) {
+export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
   const plane = blow.plane
     .clone()
     .applyMatrix4(mesh.matrixWorld.clone().invert());
   const bounds = mesh.geometry.boundingBox!;
-  if (!plane.intersectsBox(bounds)) return;
+  if (!finalContact && !plane.intersectsBox(bounds)) return;
   const centers = mesh.geometry.getAttribute("center");
   const p = new T.Vector3(),
     world = new T.Vector3();
@@ -114,6 +114,18 @@ export function section(mesh: T.Mesh, blow: Blow) {
     means = [new T.Vector3(), new T.Vector3()];
   const counts = [0, 0];
   const closest = new T.Vector3();
+  if (finalContact) {
+    // On a grazing finisher the first contact may be tangent to the skin.
+    // Keep the blade angle and put the cut just inside the struck surface.
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < centers.count; i++) {
+      const d = p.fromBufferAttribute(centers, i).dot(plane.normal);
+      low = Math.min(low, d);
+      high = Math.max(high, d);
+    }
+    const inset = (high - low) * .12;
+    plane.constant = -T.MathUtils.clamp(-plane.constant, low + inset, high - inset);
+  }
   let reached = 0;
   for (let i = 0; i < centers.count; i++) {
     p.fromBufferAttribute(centers, i);
@@ -136,7 +148,7 @@ export function section(mesh: T.Mesh, blow: Blow) {
   if (
     Math.min(...counts) < Math.max(3, centers.count * 0.035) ||
     rim.length < 4 ||
-    reached < rim.length * 0.55
+    (!finalContact && reached < rim.length * 0.55)
   )
     return;
   means.forEach((m, i) => m.divideScalar(counts[i]));

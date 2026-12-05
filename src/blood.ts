@@ -125,36 +125,8 @@ export class BloodFilm extends T.InstancedMesh<
 
 // A short-lived fan of suspended mist. Drag arrests the fine spray while the
 // liquid droplets continue along their ballistic paths.
-function bloodMist(blow: Blow, speed: number, lethal: boolean) {
-  const count = lethal ? 19 : 10;
-  const geometry = new T.InstancedBufferGeometry();
-  const quad = new T.PlaneGeometry(2, 2);
-  geometry.index = quad.index;
-  geometry.setAttribute("position", quad.getAttribute("position"));
-  const impulses = new Float32Array(count * 3);
-  const shapes = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    const impulse = blow.travel
-      .clone()
-      .multiplyScalar((1.5 + speed) * (0.55 + Math.random()))
-      .addScaledVector(blow.plane.normal, (Math.random() - 0.5) * 3.6);
-    impulse.x += (Math.random() - 0.5) * 2.4;
-    impulse.z += (Math.random() - 0.5) * 2.4;
-    impulse.y += 0.9 + Math.random() * 2;
-    impulse.toArray(impulses, i * 3);
-    shapes.set(
-      [
-        Math.random() * 6.28,
-        0.23 + Math.random() * 0.23,
-        0.45 + Math.random() * 0.46,
-      ],
-      i * 3,
-    );
-  }
-  geometry.setAttribute("impulse", new T.InstancedBufferAttribute(impulses, 3));
-  geometry.setAttribute("shape", new T.InstancedBufferAttribute(shapes, 3));
-  geometry.instanceCount = count;
-  const material = new T.ShaderMaterial({
+export function bloodMistMaterial() {
+  return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
@@ -195,7 +167,38 @@ function bloodMist(blow: Blow, speed: number, lethal: boolean) {
         #include <colorspace_fragment>
       }`,
   });
-  const mist = new T.Mesh(geometry, material);
+}
+
+function bloodMist(blow: Blow, speed: number, lethal: boolean) {
+  const count = lethal ? 19 : 10;
+  const geometry = new T.InstancedBufferGeometry();
+  const quad = new T.PlaneGeometry(2, 2);
+  geometry.index = quad.index;
+  geometry.setAttribute("position", quad.getAttribute("position"));
+  const impulses = new Float32Array(count * 3);
+  const shapes = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const impulse = blow.travel
+      .clone()
+      .multiplyScalar((1.5 + speed) * (0.55 + Math.random()))
+      .addScaledVector(blow.plane.normal, (Math.random() - 0.5) * 3.6);
+    impulse.x += (Math.random() - 0.5) * 2.4;
+    impulse.z += (Math.random() - 0.5) * 2.4;
+    impulse.y += 0.9 + Math.random() * 2;
+    impulse.toArray(impulses, i * 3);
+    shapes.set(
+      [
+        Math.random() * 6.28,
+        0.23 + Math.random() * 0.23,
+        0.45 + Math.random() * 0.46,
+      ],
+      i * 3,
+    );
+  }
+  geometry.setAttribute("impulse", new T.InstancedBufferAttribute(impulses, 3));
+  geometry.setAttribute("shape", new T.InstancedBufferAttribute(shapes, 3));
+  geometry.instanceCount = count;
+  const mist = new T.Mesh(geometry, bloodMistMaterial());
   mist.position.copy(blow.point);
   mist.frustumCulled = false;
   mist.renderOrder = 2;

@@ -9,9 +9,26 @@
     <meta name="theme-color" content="#171316" />
     <link rel="author" href="./art-credits.txt" title="Art credits" />
     <title>Ashen Vigil</title>
+    <style>
+      /* The title and retry link must paint even if the game bundle never arrives. */
+      html { background: #1d1818; color: #efe1c3; }
+      #game[data-boot] > :not(#overlay), #game[data-boot] #action { visibility: hidden; }
+      #game[data-boot] #overlay {
+        position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem;
+        background: #1d1818; text-align: center; font-family: Georgia, serif;
+      }
+      #game[data-boot] .menu-actions { display: none; }
+      #game[data-boot] .ornament { display: none; }
+      #game[data-boot] h1 { font-size: clamp(38px, 7vw, 70px); font-weight: normal; margin: 0; }
+      #game[data-boot] #subtitle { margin: 1rem 0; }
+      #reload-game { color: #efe1c3; pointer-events: auto; }
+      #game:not([data-boot]) #reload-game { display: none; }
+      #game[data-boot="loading"] #reload-game { animation: show-retry 0s 10s both; }
+      @keyframes show-retry { from { visibility: hidden; } to { visibility: visible; } }
+    </style>
   </head>
   <body>
-    <main id="game">
+    <main id="game" data-boot="loading">
       <canvas id="field" aria-label="Third person battlefield"></canvas>
       <div class="vignette"></div>
       <div id="impact"></div>
@@ -45,10 +62,24 @@
           </button>
         </section>
       </header>
-      <div id="boss-hud" hidden><strong>The Hollow Chimera</strong><span id="boss-head"></span><div class="bar"><i id="boss-health"></i></div></div>
+      <div id="combat-footer">
+        <div id="boss-hud" hidden>
+          <strong id="boss-name">The Hollow Chimera</strong>
+          <div id="boss-meter" class="bar" role="meter" aria-labelledby="boss-name" aria-valuemin="0">
+            <i id="boss-health"></i>
+          </div>
+        </div>
+        <div id="desktop-controls" aria-label="Keyboard and mouse controls">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Left click</kbd> Attack</span>
+          <span><kbd>Space</kbd> Leap</span>
+          <span><kbd>Right drag</kbd> Orbit</span>
+          <span><kbd>Esc</kbd> Pause</span>
+        </div>
+      </div>
       <div id="notice" role="status"></div>
       <div id="pads">
-        <button id="leap" type="button" aria-label="Leap" title="Leap (E)">
+        <button id="leap" type="button" aria-label="Leap" title="Leap (Space)">
           Leap
         </button>
         <div class="control">
@@ -59,31 +90,33 @@
           <span>Move</span>
         </div>
         <div class="control">
-          <div class="pad" id="blade" aria-label="Directional strike stick">
+          <div class="pad" id="blade" aria-label="Directional attack stick">
             <div class="cross"></div>
             <i></i>
           </div>
-          <span id="blade-label">Strike</span>
+          <span>Attack</span>
         </div>
       </div>
-      <h2 id="death-title" hidden aria-label="YOU’RE DEAD"><span aria-hidden="true"><i>Y</i>OU’RE <i>D</i>EA<i>D</i></span></h2>
       <div id="overlay">
         <div class="menu">
           <div class="ornament" aria-hidden="true">◆</div>
           <h1>Ashen Vigil</h1>
-          <p id="subtitle">Survive the waves</p>
-          <label id="fixture-picker" hidden>QA fixture
-            <select id="fixture"><option value="">Normal game</option></select>
-          </label>
+          <p id="subtitle" role="status">Loading the battlefield…</p>
+          <a id="reload-game" href="">Reload game</a>
           <div class="menu-actions">
             <button id="action">New game</button>
             <button id="new-run" hidden>New game</button>
             <button id="main-menu" hidden>Main menu</button>
           </div>
-          <small id="hint"></small>
+          <small id="hint"><span class="touch-hint">Left stick to move · Right stick to attack · Leap to evade or vault</span><span class="desktop-hint">WASD to move · Aim with the mouse and left-click to attack · Space to leap</span></small>
         </div>
       </div>
-      <dialog id="replace-run" aria-labelledby="replace-title" aria-describedby="replace-message">
+      <dialog class="game-dialog" id="scenario-dialog" aria-labelledby="scenario-title">
+        <h2 id="scenario-title">Choose a scenario</h2>
+        <div class="menu-actions" id="scenario-options"></div>
+        <div class="menu-actions"><button id="cancel-scenario">Cancel</button></div>
+      </dialog>
+      <dialog class="game-dialog" id="replace-run" aria-labelledby="replace-title" aria-describedby="replace-message">
         <h2 id="replace-title">Replace current game?</h2>
         <p id="replace-message"></p>
         <form method="dialog" class="menu-actions">
@@ -92,6 +125,6 @@
         </form>
       </dialog>
     </main>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

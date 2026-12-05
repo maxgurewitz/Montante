@@ -1,9 +1,24 @@
 import * as T from "three";
 import type { Blow } from "./sever";
 
-const capacity = 6;
+export const woundCapacity = 6;
+
+// A single linked program handles the first wound, a severed surface and a
+// wounded part that is subsequently severed. The neutral plane keeps it whole.
+export const injuryDefines = { ENEMY_WOUNDS: 1, CUT_SECTION: 1 };
+
+export function enableInjury(material: T.ShaderMaterial) {
+  Object.assign(material.defines, injuryDefines);
+  material.uniforms.cutPlane ??= {value:new T.Vector4(0,0,0,1)};
+  for (const name of ["cutCenters", "cutAxes", "cutWidths"])
+    material.uniforms[name] ??= { value: Array.from({length:woundCapacity}, () => new T.Vector4(0,0,0,0)) };
+  material.uniforms.cutSlopes ??= {value:new Float32Array(woundCapacity)};
+  material.needsUpdate = true;
+}
 
 export class EnemyWounds {
+  constructor(private readonly exclusiveMaterials = false) {}
+
   private readonly patches = new Map<
     T.Mesh,
     { material: T.ShaderMaterial; next: number }
@@ -68,14 +83,10 @@ export class EnemyWounds {
     let patch = this.patches.get(mesh);
     if (!patch) {
       const original = mesh.material as T.ShaderMaterial;
-      const material = original.clone();
+      const material = this.exclusiveMaterials ? original : original.clone();
       // Share atlas/light uniforms, while each injured part owns its cuts.
       material.uniforms = { ...original.uniforms };
-      for (const name of ["cutCenters", "cutAxes", "cutWidths"])
-        material.uniforms[name] = {
-          value: Array.from({ length: capacity }, () => new T.Vector4(0, 0, 0, 0)),
-        };
-      material.defines = { ...original.defines, ENEMY_WOUNDS: 1 };
+      enableInjury(material);
       mesh.traverse((node) => {
         if ((node as T.Mesh).isMesh) (node as T.Mesh).material = material;
       });
@@ -84,24 +95,24 @@ export class EnemyWounds {
     }
     const u = patch.material.uniforms,
       i = patch.next;
-    const force = T.MathUtils.clamp(blow.speed / 32 + power * 0.12, 0, 1);
-    u.cutCenters.value[i].set(
-      anchor.x,
-      anchor.y,
-      anchor.z,
-      0.15 + 0.12 * force,
+    const force = T.MathUtils.clamp(
+      0.64 * (1 - Math.exp(-Math.max(0, blow.speed) / 16)) + 0.09 * power, 0, 1,
     );
-    u.cutAxes.value[i].set(axis.x, axis.y, axis.z, 0.28 + 0.26 * force);
-    u.cutWidths.value[i].set(
-      across.x,
-      across.y,
-      across.z,
-      0.033 + 0.028 * force,
-    );
-    patch.next = (i + 1) % capacity;
+    // A blade can open the flank more deeply than a thin wrist or snout.
+    const size = mesh.geometry.boundingBox!.getSize(new T.Vector3());
+    const thickness = Math.abs(normal.x) * size.x + Math.abs(normal.y) * size.y + Math.abs(normal.z) * size.z;
+    const depth = Math.min(0.026 + 0.102 * force, thickness * 0.28);
+    u.cutCenters.value[i].set(anchor.x, anchor.y, anchor.z, depth);
+    u.cutAxes.value[i].set(axis.x, axis.y, axis.z, 0.24 + 0.31 * force);
+    u.cutWidths.value[i].set(across.x, across.y, across.z, 0.032 + 0.068 * force);
+    const lateral = plane.normal.dot(across);
+    u.cutSlopes.value[i] = Math.abs(lateral) > 0.18
+      ? T.MathUtils.clamp(plane.normal.dot(normal) / lateral, -0.75, 0.75)
+      : 0;
+    patch.next = (i + 1) % woundCapacity;
   }
   dispose() {
-    for (const p of this.patches.values()) p.material.dispose();
+    if (!this.exclusiveMaterials) for (const p of this.patches.values()) p.material.dispose();
     this.patches.clear();
   }
 }

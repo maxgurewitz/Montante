@@ -1,8 +1,22 @@
-import { MathUtils, Vector2 } from "three";
+import { MathUtils, Vector2, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
+
+// Faster turns overload the outside boot at a shallower angle. Keep the
+// entry speed for the whole catch so braking cannot shorten it mid-step.
+export function turnSkid(speed: number, angle: number) {
+  const load = MathUtils.smoothstep(speed/sprintSpeed, .63, 1);
+  const threshold = MathUtils.degToRad(MathUtils.lerp(123, 70, load));
+  if (load <= .02 || angle < threshold) return;
+  const severity = MathUtils.clamp((angle-threshold)/(Math.PI-threshold), 0, 1);
+  return {
+    load,
+    duration: MathUtils.lerp(.26, .72 + .54*severity, load),
+    exitSpeed: speed * (.4 - .375*severity),
+  };
+}
 
 // The velocity vector keeps its heading through a plant or skid. A reversal
 // first spends the old momentum, then accelerates on the new heading.
@@ -11,7 +25,7 @@ export function steer(
   input: Vector2,
   speedLimit: number,
   dt: number,
-  planting = false,
+  plantLoad = 0,
 ) {
   const speed = velocity.length(),
     pressure = input.length();
@@ -22,12 +36,12 @@ export function steer(
     Math.cos(desired - heading),
   );
   const effort = Math.min(1, speed / sprintSpeed);
-  const reversal = Math.abs(error) > 2.25 && speed > 0.65;
+  const reversal = Math.abs(error) > 2.25 && speed >= 0.1;
   // At a sprint the boots can only supply so much lateral acceleration.
   // As speed falls, the runner can carve a progressively tighter arc.
   const turnRate = Math.min(
     15,
-    MathUtils.lerp(18, 6.8, effort) / Math.max(0.1, speed),
+    MathUtils.lerp(25, 6.8, MathUtils.smoothstep(effort,.62,1)) / Math.max(0.1, speed),
   );
   const turn =
     !pressure || reversal
@@ -39,8 +53,8 @@ export function steer(
     : speedLimit *
       pressure *
       Math.max(0.18, 1 - (1 - Math.cos(error)) * 0.46 * effort);
-  const rate =
-    target < speed ? (planting ? 28 : 12) : MathUtils.lerp(5.5, 3.6, effort);
+  const braking = MathUtils.lerp(24 - 12 * effort * effort, 28, plantLoad);
+  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, effort);
   // Turning spends momentum even on a curved stick path that never
   // crosses the abrupt-turn threshold in a single update.
   const nextSpeed = Math.max(
@@ -72,13 +86,15 @@ export interface RunPose {
     supportX: number;
     supportZ: number;
     grounded: boolean;
+    steps?: { ankles: Vector3[]; foot: number; lift: number; weight: number };
+    guard?: { blade: Vector3; grip: Vector3; entry: number; weight: number };
   };
   armAim?: number;
   phase: number;
   lean: number;
   bank: number;
   travelAngle: number;
-  plant?: { foot: number; weight: number; x: number; z: number };
+  plant?: { foot: number; weight: number; load: number; x: number; z: number };
   skid?: number;
   launchPose?: {
     weight: number;

@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import { enemyAtlas } from "./enemyAtlases";
+import { woundShader } from "./woundShader";
+import { fighterInjuryShader } from "./fighterInjuries";
+import { chimeraEyeShader } from "./chimeraEyes";
+import { treeShading } from "./treeSurface";
 
 export type Splat = {
   p: [number, number, number];
@@ -9,26 +14,14 @@ export type Splat = {
   rough?: number;
   fiber?: boolean;
   hairGuide?: [number, number];
-  skin?: "face" | "undercoat" | "scales" | "chin";
+  skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
 };
 
-// The atlases are shared by every enemy and retained while the game is open.
-let guardHair: THREE.Texture | undefined,
-  beastHide: THREE.Texture | undefined,
-  beastFront: THREE.Texture | undefined;
 function beastTextures() {
-  const loader = new THREE.TextureLoader();
-  guardHair ??= loader.load(new URL("./guard-hair.webp", import.meta.url).href);
-  beastHide ??= loader.load(new URL("./beast-hide.webp", import.meta.url).href);
-  beastFront ??= loader.load(
-    new URL("./beast-front.webp", import.meta.url).href,
-  );
-  beastFront.colorSpace = THREE.SRGBColorSpace;
-  beastHide.colorSpace = THREE.SRGBColorSpace;
   return {
-    guardHair: { value: guardHair },
-    beastHide: { value: beastHide },
-    beastFront: { value: beastFront },
+    guardHair: enemyAtlas("./guard-hair.webp"),
+    beastHide: enemyAtlas("./beast-hide.webp"),
+    beastFront: enemyAtlas("./beast-front.webp"),
     headScale: { value: new THREE.Vector3(1, 1, 1) },
     faceSpec: { value: new THREE.Vector4() },
   };
@@ -53,9 +46,42 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
+#if defined(PLANAR_SHADOW) && defined(CUT_SECTION)
+uniform vec4 cutPlane;
+#endif
+#ifdef TREE_FLEX
+uniform vec4 treeFlex;
+#endif
+#ifdef TREE_BOTANY
+attribute vec4 treeSurface;
+flat varying vec4 botany;
+#endif
+#ifdef TREE_SHED
+attribute float leafOrder;
+uniform float releasedLeaves;
+#endif
+#ifdef CHIMERA_GAZE
+uniform vec4 eyeRotation[2];
+#endif
+#ifdef LION_PAW
+uniform vec2 pawLoad;
+#endif
+#ifdef FAIRY_LIGHT
+attribute float fairyJoint;
+uniform mat4 fairyBones[13];
+#endif
+#ifdef LION_LIMB
+attribute vec4 coatChart;
+uniform vec4 jointReturn;
+flat varying vec4 hairUV;
+#endif
 attribute vec3 center;
 attribute vec3 radii;
 attribute vec4 rotation;
+#ifdef CHIMERA_RAM
+attribute vec3 ramMap;
+flat varying vec3 ramSample;
+#endif
 attribute vec3 pigment;
 attribute vec2 finish;
 uniform vec3 brazierCenters[4];
@@ -76,6 +102,31 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+#ifdef CHIMERA_SERPENT
+uniform vec3 tangentA,tangentB;
+#endif
+#ifdef CHIMERA_RAM_NECK
+uniform mat4 collarInNeck;
+#endif
+#ifdef CHIMERA_SPINE
+uniform mat4 spineFrames[3];
+#ifdef LION_SKIN
+uniform mat4 limbFrames[4],bodyToSkin;
+uniform vec3 bindOffset;
+float smoothSlope(float lo,float hi,float x){
+  float t=clamp((x-lo)/(hi-lo),0.,1.);
+  return 6.*t*(1.-t)/(hi-lo);
+}
+#endif
+mat4 spineFrame(float z) {
+  if(z<0.){
+    float t=smoothstep(-.72,0.,z);
+    return (1.-t)*spineFrames[0]+t*spineFrames[1];
+  }
+  float t=smoothstep(0.,.77,z);
+  return (1.-t)*spineFrames[1]+t*spineFrames[2];
+}
+#endif
 #ifdef CAPE_CLOTH
 uniform mat4 capeBones[40];
 mat4 clothFrame(vec3 p){
@@ -84,15 +135,33 @@ mat4 clothFrame(vec3 p){
   ivec2 cell=min(ivec2(uv),ivec2(3,6));
   vec2 f=uv-vec2(cell);
   int i=cell.y*5+cell.x;
-  return (1.-f.y)*((1.-f.x)*capeBones[i]+f.x*capeBones[i+1])
+  mat4 drape=(1.-f.y)*((1.-f.x)*capeBones[i]+f.x*capeBones[i+1])
     + f.y*((1.-f.x)*capeBones[i+5]+f.x*capeBones[i+6]);
+  // The shoulder yoke is sewn over the gorget. Release the cloth gradually
+  // below it so a turn cannot pull the neckline through the cuirass.
+  float freedom=smoothstep(.025,.23,-p.y);
+  return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
 #ifdef REBUILT_CREATURE
 uniform vec3 furLag;
 #endif
+#ifdef LION_MANE
+attribute vec3 maneGuide;
+uniform vec3 maneOffsets[96];
+vec3 maneOffset(int joint){
+  int a=int(floor(maneGuide.x))%12;
+  int b=(a+1)%12;
+  float w=fract(maneGuide.x);
+  vec3 cheek=mix(maneOffsets[a*4+joint],maneOffsets[b*4+joint],w);
+  vec3 nape=mix(maneOffsets[48+a*4+joint],maneOffsets[48+b*4+joint],w);
+  return mix(cheek,nape,maneGuide.y);
+}
+#endif
 #ifdef FLOWING_HAIR
 attribute vec2 hairGuide;
+attribute vec3 hairRestLink;
+uniform sampler2D hairMantleDepth;
 uniform vec3 hairOffsets[120];
 #endif
 #ifdef PLANAR_SHADOW
@@ -102,8 +171,42 @@ uniform vec2 shadowSlope;
 varying vec2 disc;
 #endif
 void main() {
+  #ifdef LION_LIMB
+  hairUV=coatChart;
+  #endif
   vec3 posed=center;
   vec4 posedRotation=rotation;
+  #ifdef LION_LIMB
+    float cuff=smoothstep(-.16,.08,center.y);
+    #ifdef LION_PAW
+      cuff*=smoothstep(-.085,.052,center.z)*.53;
+    #endif
+    vec4 fold=normalize(mix(vec4(0.,0.,0.,1.),jointReturn,cuff*.88));
+    posed=rotateBy(fold,posed);
+    posedRotation=vec4(fold.w*rotation.xyz+rotation.w*fold.xyz+cross(fold.xyz,rotation.xyz),
+                       fold.w*rotation.w-dot(fold.xyz,rotation.xyz));
+  #endif
+  #ifdef CHIMERA_GAZE
+    if(finish.x == -6.) posedRotation=eyeRotation[center.x>0.?1:0];
+  #endif
+  #ifdef LION_PAW
+    float toes=smoothstep(.06,.24,-center.z);
+    posed.x*=1.+toes*(.11*pawLoad.x+.15*pawLoad.y);
+    posed.y-=max(0.,center.y+.043)*pawLoad.x*.16;
+    if(finish.y<.4) posed.z-=.048*pawLoad.y*toes;
+  #endif
+  #ifdef TREE_BOTANY
+    botany=treeSurface;
+  #endif
+  #ifdef TREE_SHED
+    if(leafOrder>0. && leafOrder<=releasedLeaves){gl_Position=vec4(2.,2.,2.,1.);return;}
+  #endif
+  #ifdef TREE_FLEX
+    float treeHeight=max(0.,center.y-.35)*.17, reach=min(1.25,length(center.xz)*.49);
+    vec2 flex=treeFlex.xy+treeFlex.zw*reach;
+    posed.xz+=flex*treeHeight*treeHeight;
+    posed.y-=dot(center.xz,flex)*.34*treeHeight;
+  #endif
   #ifdef REBUILT_CREATURE
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
@@ -116,26 +219,98 @@ void main() {
       posed+=(bent-rest)*radii.y;
     }
   #endif
+  #ifdef LION_MANE
+  if(maneGuide.z>.001){
+    float link=min(2.9999,maneGuide.z*3.);
+    int j=int(link);
+    vec3 root=maneOffset(j), tip=maneOffset(j+1);
+    posed+=mix(root,tip,fract(link))*(finish.x<0.?1.:.75);
+    float angle=maneGuide.x*.5235988;
+    vec3 rest=normalize(vec3(.21*cos(angle),.13*sin(angle)-.25*maneGuide.z,.45));
+    vec3 bent=normalize(rest+(tip-root)/.20);
+    vec4 swing=normalize(vec4(cross(rest,bent),max(.001,1.+dot(rest,bent))));
+    posedRotation=vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
+                       swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
+  }
+  #endif
   #ifdef FLOWING_HAIR
     float link = clamp(hairGuide.y*3.,0.,2.9999);
     int index = 4*int(hairGuide.x)+int(link);
     vec3 bend = hairOffsets[index+1]-hairOffsets[index];
     if(hairGuide.y >= 0.) {
       posed += mix(hairOffsets[index],hairOffsets[index+1],fract(link));
-      vec3 rest = vec3(0.,-1.,0.);
-      vec3 tangent = normalize(rest + bend/.09);
+      // Interpolate the animated mantle between guide contacts too. A curved
+      // fold can pass through the middle of a ribbon while its ends are clear.
+      vec2 uv=(vec2(posed.x,.8*posed.y-.6*posed.z)/.023+18.5)/37.;
+      vec4 mantle=texture2D(hairMantleDepth,uv);
+      if(mantle.a>.12 && all(greaterThan(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))) {
+        float lift=max(0.,mantle.r/mantle.a-.5+.015-dot(posed.yz,vec2(.6,.8)));
+        posed.yz+=vec2(.6,.8)*lift*smoothstep(.003,.035,center.z)*smoothstep(.015,.23,hairGuide.y);
+      }
+      vec3 rest = normalize(hairRestLink);
+      vec3 tangent = normalize(hairRestLink + bend);
       vec4 swing = normalize(vec4(cross(rest,tangent),max(.0001,1.+dot(rest,tangent))));
       posedRotation = vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
                            swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
     }
   #endif
+  #ifdef CHIMERA_SERPENT
+  // Hermite centerline and shared joint tangents round the skin across links.
+  float s=clamp(.5-center.z/.32,0.,1.), t2=s*s;
+  vec3 a=vec3(0.,0.,.16), b=-a;
+  vec3 mid=mix(a,b,t2*(3.-2.*s))+.32*(s*(1.-s)*(1.-s)*tangentA+t2*(s-1.)*tangentB);
+  vec3 dir=normalize((b-a)*(6.*s*(1.-s))+.32*((1.-4.*s+3.*t2)*tangentA+(3.*t2-2.*s)*tangentB));
+  vec4 curve=normalize(vec4(cross(vec3(0.,0.,-1.),dir),max(.001,1.-dir.z)));
+  posed=mid+rotateBy(curve,vec3(center.xy,center.z-(.16-.32*s)));
+  posedRotation=vec4(curve.w*rotation.xyz+rotation.w*curve.xyz+cross(curve.xyz,rotation.xyz),
+                     curve.w*rotation.w-dot(curve.xyz,rotation.xyz));
+  #endif
   #ifdef CAPE_CLOTH
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
   #endif
+  #ifdef CHIMERA_SPINE
+    #ifdef LION_SKIN
+    vec3 bind=center+bindOffset;
+    float longitudinal=abs(bind.z)-.76;
+    float drop=1.-smoothstep(-.40,.24,bind.y),reach=1.-smoothstep(.14,.37,abs(longitudinal));
+    float across=smoothstep(.069,.226,abs(bind.x)),weight=drop*reach*across;
+    int limb=(bind.z>0.?2:0)+(bind.x>0.?1:0);
+    mat4 backbone=spineFrame(bind.z),upper=limbFrames[limb];
+    mat4 skin=bodyToSkin*((1.-weight)*backbone+weight*upper);
+    vec4 restPoint=vec4(bind,1.);
+    posed=(skin*restPoint).xyz;
+    // Stretch and tilt each surface patch along with its neighbours through
+    // the axilla. Moving only their centres leaves slits on a reaching leg.
+    vec3 gradient=vec3(drop*reach*sign(bind.x)*smoothSlope(.069,.226,abs(bind.x)),
+      -across*reach*smoothSlope(-.40,.24,bind.y),
+      -drop*across*sign(longitudinal)*sign(bind.z)*smoothSlope(.14,.37,abs(longitudinal)));
+    vec3 limbShear=((upper-backbone)*restPoint).xyz;
+    vec3 spineShear=bind.z<0. ? ((spineFrames[1]-spineFrames[0])*restPoint).xyz*smoothSlope(-.72,0.,bind.z)
+      : ((spineFrames[2]-spineFrames[1])*restPoint).xyz*smoothSlope(0.,.77,bind.z);
+    mat3 coatAxes=mat3(skin)+mat3(bodyToSkin)*(outerProduct(limbShear,gradient)
+      +outerProduct((1.-weight)*spineShear,vec3(0.,0.,1.)));
+    #else
+    mat4 skin=spineFrame(center.z);posed=(skin*vec4(posed,1.)).xyz;
+    #endif
+  #endif
+  #ifdef CHIMERA_RAM_NECK
+    float upper=smoothstep(.045,.68,center.y);
+    mat4 skin=(1.-upper)*collarInNeck+upper*mat4(1.);
+    posed=(skin*vec4(posed,1.)).xyz;
+  #endif
+  #ifdef FAIRY_LIGHT
+    mat4 fairyFrame=fairyBones[int(fairyJoint)];
+    posed=(fairyFrame*vec4(posed,1.)).xyz;
+  #endif
   vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
   mat3 modelView = mat3(modelViewMatrix);
-  #ifdef CAPE_CLOTH
+  #ifdef LION_SKIN
+    modelView*=coatAxes;
+  #elif defined(CAPE_CLOTH) || defined(CHIMERA_SPINE) || defined(CHIMERA_RAM_NECK)
     modelView=modelView*mat3(skin);
+  #endif
+  #ifdef FAIRY_LIGHT
+    modelView*=mat3(fairyFrame);
   #endif
   mat3 axes = modelView * mat3(
     rotateBy(posedRotation, vec3(radii.x, 0., 0.)),
@@ -148,6 +323,11 @@ void main() {
     vec3 u = vec3(axes[0].x, axes[1].x, axes[2].x);
     vec3 v = vec3(axes[0].z, axes[1].z, axes[2].z);
     vec3 h = vec3(axes[0].y, axes[1].y, axes[2].y);
+    if(c.y + length(h) < -.035
+      #ifdef CUT_SECTION
+        || dot(vec4(center,1.),cutPlane) < 0.
+      #endif
+    ) { gl_Position=vec4(2.,2.,2.,1.); return; }
     u += shadowSlope.x*h;
     v += shadowSlope.y*h;
     float width = max(length(u), .0001);
@@ -160,6 +340,9 @@ void main() {
   #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
+  #ifdef CHIMERA_RAM
+  ramSample=ramMap;
+  #endif
   vec3 worldCenter = (modelMatrix * vec4(posed,1.)).xyz;
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
@@ -184,6 +367,9 @@ void main() {
   splatCenter = center;
   splatRadii = radii;
   splatRotation = rotation;
+  #ifdef CHIMERA_GAZE
+    if(finish.x == -6.) splatRotation=posedRotation;
+  #endif
   centerDepth = -c.z;
 
   // The support radius includes the feathered shoulder of the Gaussian.
@@ -255,6 +441,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef CHIMERA_RAM
+flat varying vec3 ramSample;
+#endif
 varying vec3 localPlane;
 varying vec3 localRay;
 varying mat3 inverseAxes;
@@ -268,12 +457,53 @@ flat varying vec4 splatRotation;
 varying float centerDepth;
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
+#ifdef TREE_SIGHTLINE
+uniform vec3 treeViewer;
+#endif
+#ifdef TREE_BOTANY
+uniform sampler2D barkScan, leafScan;
+flat varying vec4 botany;
+#endif
+#ifdef TREE_GOUGES
+uniform vec4 woodCuts[3];
+uniform vec3 woodNormals[3];
+#endif
+#if defined(CHIMERA_HIDE) || defined(CHIMERA_COAT)
+uniform sampler2D bossHide;
+#endif
+#ifdef LION_LIMB
+flat varying vec4 hairUV;
+#endif
+#if defined(LION_LIMB) || defined(LION_SKIN)
+uniform sampler2D limbFur;
+vec3 lionCoat(vec2 uv,vec2 tile){
+  vec2 mirrored=1.-abs(mod(uv,2.)-1.);
+  return texture2D(limbFur,.5*(tile+.015+.97*mirrored)).rgb;
+}
+#endif
+#ifdef CHIMERA_HIDE
+uniform float hideTile;
+#endif
 #ifdef BEAST_SURFACE
 #ifdef REBUILT_CREATURE
 uniform sampler2D creaturePlate;
 uniform mat4 partToPlate;
 uniform float plateRow;
+#ifdef LION_MOUTH
+uniform mat4 modelMatrix;
+uniform float lionLowerJaw;
+#endif
 vec4 studyView(float column, vec2 uv) {
+  #ifdef LION_MOUTH
+  // Remove the old open-mouth impression from both projections. The
+  // cavity, lip edges and dentition now occupy their own physical depths.
+  if(column<1.5){
+    float side=column<.5?abs(uv.x-.5):uv.x;
+    float cheek=column<.5?1.-smoothstep(.105,.157,side):1.-smoothstep(.195,.250,side);
+    float lips=smoothstep(.579,.605,uv.y)*(1.-smoothstep(.797,.828,uv.y));
+    uv.y=mix(uv.y,.852+.09*(uv.y-.69),cheek*lips);
+  }
+  #endif
   uv=clamp(uv,vec2(.008),vec2(.992));
   return texture2D(creaturePlate,vec2((column+uv.x)/3.,1.-(plateRow+uv.y)/4.));
 }
@@ -314,17 +544,22 @@ float paintField(vec3 p) {
 }
 
 ${skyReflectionShader}
-#ifdef ENEMY_WOUNDS
-uniform vec4 cutCenters[6],cutAxes[6],cutWidths[6];
-#endif
+${chimeraEyeShader}
+${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
+#endif
+#ifdef BLOODIED_BONE
+uniform mat4 boneFromPart;
 #endif
 #ifdef EYE_BLOOD
 uniform float eyeBleedTime;
 #endif
-#if defined(BLOODIED_TISSUE) || defined(EYE_BLOOD) || defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
+#if defined(BLOODIED_TISSUE) || defined(BLOODIED_BONE) || defined(EYE_BLOOD) || defined(LIQUID_BLOOD) || defined(FIGHTER_BLOOD) || defined(ENEMY_WOUNDS)
 ${bloodLightingShader}
+#endif
+#ifdef ENEMY_WOUNDS
+${woundShader}
 #endif
 
 void main() {
@@ -344,10 +579,15 @@ void main() {
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
   float depth = centerDepth + closest - surfaceOffset;
   if (depth <= 0.) discard;
-  float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
-  if (abs(ndcZ) > 1.) discard;
-  gl_FragDepth = ndcZ * 0.5 + 0.5;
-
+  #ifdef TREE_SIGHTLINE
+    // Open a small sightline through foreground foliage around the fighter.
+    vec3 viewerEye=(viewMatrix*vec4(treeViewer,1.)).xyz;
+    if(depth < -viewerEye.z) {
+      float gap=length(cameraSlope*(-viewerEye.z)-viewerEye.xy);
+      float coverage=smoothstep(.65,1.30,gap);
+      if(coverage<1. && coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403)))) discard;
+    }
+  #endif
   vec3 unitSurface = foot - surfaceOffset * localRay;
   // Sample curvature in small, partially softened brush-sized patches.
   // Using the ellipsoid's own coordinates keeps the marks on animated limbs.
@@ -396,18 +636,229 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  ${treeShading}
+  #ifdef TREE_GOUGES
+    for(int i=0;i<3;i++){
+      vec4 cut=woodCuts[i];
+      if(cut.w<=0.)continue;
+      vec3 offset=surface-cut.xyz;
+      float span=length(offset)/cut.w;
+      float lip=max(.0,1.-span*span);
+      float across=dot(offset,woodNormals[i]);
+      float grain=paintField(vec3(surface.x*138.,surface.y*24.,surface.z*138.));
+      float width=.070*lip+.012*(grain-.5);
+      float band=1.-smoothstep(width-.009,width+.006,abs(across));
+      float groove=1.-smoothstep(.0,.032*lip+.001,abs(across));
+      vec3 torn=mix(vec3(.36,.195,.084),vec3(.54,.34,.17),grain)
+        *mix(.60,1.08,smoothstep(-.012,.022,across));
+      lit=mix(lit,torn*illumination*(1.-.66*groove),band*(1.-smoothstep(.83,1.,span)));
+    }
+  #endif
+  #ifdef LION_LIMB
+    // Skin coordinates run around the leg and down the tendon, avoiding
+    // the folding and bullseyes of a planar projection on round toes.
+    vec2 uv=hairUV.xy+unitSurface.xy*hairUV.zw;
+    vec2 tile=vec2(1.,1.);
+    #ifdef LION_PAW
+      tile=roughness>.8?vec2(0.):vec2(1.,0.);
+    #endif
+    vec3 fur=lionCoat(uv,tile);
+    #ifndef LION_PAW
+      vec3 upper=lionCoat(uv,vec2(0.,1.));
+      fur=mix(fur,upper,.64*smoothstep(.56,.99,hairUV.y));
+    #endif
+    vec3 pigment=roughness>.8?mix(baseColor,fur*vec3(.75,.72,.68),.82):
+      roughness>.5?mix(baseColor,fur,.61):baseColor;
+    float light=max(dot(normalWorld,key),0.);
+    lit=pigment*(vec3(.57,.56,.57)+sky*.19+light*vec3(.79,.69,.58)+fireDiffuse*emberColor*.25);
+  #endif
+  #ifdef CHIMERA_HIDE
+  vec2 hideUV=1.-abs(mod(vec2(surface.x+.63*surface.z,surface.y+.31*surface.z)*1.85,2.)-1.);
+  vec2 tile=vec2(mod(hideTile,2.),1.-floor(hideTile*.5));
+  vec3 coat=texture2D(bossHide,(tile+.02+.96*hideUV)*.5).rgb;
+  lit=mix(baseColor,coat,.78)*illumination;
+  #endif
   #ifdef BEAST_SURFACE
   #ifdef REBUILT_CREATURE
+  #ifdef LION_MOUTH
+  if(metal==-8.){
+    float exposure=smoothstep(.13,.47,-surface.z);
+    float grain=paintField(surface*vec3(177.,119.,162.));
+    vec3 pigment=baseColor;
+    vec3 nz=vec3(0.,0.,1.);
+    vec3 localN=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
+    if(roughness<.20){
+      // Reconstruct the enamel normal across adjacent splats from the
+      // canine's curved centerline. The highlight follows the full tooth.
+      float side=sign(surface.x);
+      float lengthY=mix(.119,.077,lionLowerJaw)*(side<0.?.97:1.);
+      float down=mix(-1.,1.,lionLowerJaw);
+      float t=clamp((surface.y-mix(-.115,-.243,lionLowerJaw))*down/lengthY,0.,.998);
+      vec2 radius=mix(vec2(.0185,.027),vec2(.0135,.0195),lionLowerJaw);
+      float hook=mix(.039,.014,lionLowerJaw);
+      vec2 center=vec2(side*(mix(.115,.082,lionLowerJaw)-.115*lengthY*t*t),
+        mix(-.444,-.442,lionLowerJaw)+hook*t*(.18+.82*t));
+      vec2 radial=normalize((surface.xz-center)/(radius*radius));
+      vec2 slope=vec2(-side*.23*lengthY*t,hook*(.18+1.64*t));
+      localN=normalize(vec3(radial.x,down*(.12-dot(radial,slope)/lengthY),radial.y));
+      float stain=1.-smoothstep(.03,.35,t+.045*(grain-.5));
+      float angle=atan(radial.y,radial.x);
+      float flute=.5+.5*cos(7.*angle+.8*sin(angle)-2.3*t);
+      pigment*=mix(vec3(1.02,1.03,1.01),vec3(.49,.36,.24),stain);
+      pigment*=(.96+.08*grain)*(1.-.09*flute*flute*(1.-t));
+    }
+    vec3 n=normalize(mat3(modelMatrix)*localN);
+    if(dot(n,viewDirection)<0.) n=-n;
+    vec3 lamp=normalize(vec3(-.54,.76,-.36));
+    float diffuse=max(0.,dot(n,lamp));
+    float sheen=pow(max(0.,dot(n,normalize(lamp+viewDirection))),roughness<.3?42.:25.);
+    if(roughness>.75){
+      vec3 plate=(partToPlate*vec4(surface,1.)).xyz;
+      float furY=roughness>.85?clamp(.833+(-surface.y-.238)*.83,.826,.913)
+                              :clamp(plate.y-.045,.48,.576);
+      vec4 face=studyView(0.,vec2(plate.x,furY)),side=studyView(1.,vec2(plate.z,furY));
+      float weight=smoothstep(.27,.88,abs(localN.x));
+      pigment=mix(pigment,mix(face.rgb,side.rgb,weight*side.a),.80);
+      lit=pigment*(vec3(.53,.55,.60)+.52*diffuse+.20*sky);
+    }else{
+      float enamel=1.-smoothstep(.29,.40,roughness);
+      float cavity=mix(.23,1.,exposure)*mix(.84,1.,enamel);
+      vec3 light=vec3(.28,.28,.30)+.20*max(n.y,0.)+vec3(.89,.81,.71)*diffuse
+        +emberColor*.28*fireDiffuse;
+      lit=pigment*light*cavity*(.91+.14*grain);
+      lit+=vec3(.20,.18,.16)*sheen*cavity*mix(.27,1.,enamel);
+      if(enamel>.5){
+        // Broad reflected sky and a narrow catchlight roll over polished enamel.
+        vec3 reflection=reflect(-viewDirection,n);
+        float band=reflection.y-.29;
+        float skyband=exp(-18.*band*band)*smoothstep(-.6,.6,-reflection.z);
+        lit+=vec3(.084,.084,.079)*skyband*cavity;
+      }else if(abs(roughness-.49)<.003){
+        float papillae=paintField(surface*vec3(426.,178.,341.));
+        lit*=.87+.26*papillae;
+        lit+=vec3(.027,.020,.022)*pow(max(0.,1.-abs(dot(n,viewDirection))),3.)*cavity;
+      }
+    }
+  }else
+  #endif
+  #ifdef CHIMERA_GAZE
+  if(metal==-6.){
+    if(rr>=1.)discard;
+    vec3 pos=orbitSpace(surface);
+    if(pos.z<.08)discard;
+    vec3 n=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
+    lit=eyeball(unitSurface,n,viewDirection,key,sky,emberLight);
+  }else if(metal==-7.){
+    vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
+    vec3 front=orbitalStudy(0.,coord.xy,sign(surface.x)).rgb;
+    vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
+    vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
+    lit=mix(skin,baseColor,.16*(1.-smoothstep(.75,.95,roughness)))*
+      (vec3(.67,.70,.76)+.20*sky+.51*sunlight*vec3(1.,.87,.74)+emberColor*(.16+.50*fireDiffuse));
+  }else
+  #endif
   if(metal>=0.){
+    #ifdef CHIMERA_GAZE
+      vec3 pos=orbitSpace(surface);
+      if(pos.z>-.8 && pos.z<2.1 && dot(pos.xy/vec2(1.06,.71),pos.xy/vec2(1.06,.71))<1.) discard;
+    #endif
     vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
     vec3 nz=vec3(0.,0.,1.);
     vec3 normalLocal=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
+    #ifdef CHIMERA_RAM
+    vec3 pigment;
+    if(ramSample.z<.5){
+      #ifdef CHIMERA_GAZE
+      float eyeSide=surface.x>=0.?1.:-1.;
+      vec4 sideView=orbitalStudy(1.,coord.zy,eyeSide);
+      vec4 faceView=orbitalStudy(0.,coord.xy,eyeSide);
+      #else
+      vec4 sideView=studyView(1.,coord.zy),faceView=studyView(0.,coord.xy);
+      #endif
+      float side=smoothstep(.29,.80,abs(normalLocal.x)-.32*abs(normalLocal.z));
+      pigment=mix(mix(baseColor*.45,faceView.rgb,faceView.a),sideView.rgb,side*sideView.a);
+      float poll=smoothstep(.55,.72,coord.z);
+      vec4 wool=studyView(2.,vec2(.5+(coord.x-.5)*.67,.30+.48*coord.y));
+      pigment=mix(pigment,wool.rgb,poll*wool.a);
+    }else{
+      vec3 localOffset=surface-splatCenter;
+      vec2 uv=ramSample.xy+vec2(.45*localOffset.x,-.43*localOffset.y);
+      if(ramSample.z<1.5){
+        vec3 fiber=studyView(2.,uv).rgb;
+        float collar=smoothstep(1.07,1.21,ramSample.z+.023*(coarse-.5));
+        vec3 underwool=mix(vec3(.037,.028,.023),vec3(.22,.108,.052),collar);
+        pigment=underwool*(.63+3.2*fiber)+fiber*.49;
+      }else if(ramSample.z<2.5){
+        uv=ramSample.xy+vec2(localOffset.z/1.10,-localOffset.y/1.06)*.68;
+        vec4 horn=studyView(1.,uv);
+        vec3 keratin=mix(vec3(.16,.111,.065),horn.rgb*vec3(.78,.72,.61),.88*horn.a);
+        pigment=keratin*(.94+.85*(ramSample.z-2.));
+        pigment+=vec3(.027,.024,.019)*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
+      }else{
+        vec4 detail=studyView(0.,uv);
+        pigment=mix(baseColor*.45,detail.rgb,detail.a);
+      }
+    }
+    #else
     float back=smoothstep(.39,.65,coord.z+.48*normalLocal.z);
     float side=smoothstep(.27,.90,abs(normalLocal.x)-.30*abs(normalLocal.z));
-    vec4 front=studyView(0.,coord.xy), profile=studyView(1.,coord.zy), rear=studyView(2.,vec2(1.-coord.x,coord.y));
+    #ifdef CHIMERA_GAZE
+    float eyeSide=surface.x>=0.?1.:-1.;
+    vec4 front=orbitalStudy(0.,coord.xy,eyeSide),profile=orbitalStudy(1.,coord.zy,eyeSide);
+    #else
+    vec4 front=studyView(0.,coord.xy),profile=studyView(1.,coord.zy);
+    #endif
+    vec4 rear=studyView(2.,vec2(1.-coord.x,coord.y));
     vec3 weights=vec3((1.-side)*(1.-back),side,(1.-side)*back)+.0001;
     weights*=vec3(front.a,profile.a,rear.a);
-    vec3 pigment=(front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/max(.0001,dot(weights,vec3(1.)));
+    float coverage=dot(weights,vec3(1.));
+    vec3 pigment=coverage>.0001
+      ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
+      : baseColor*.45;
+    #ifdef CHIMERA_COAT
+    // The front/profile/rear studies have no view of the crown or spine.
+    // Project short coat along the torso and lay mane fibers across the ruff.
+    bool torso = plateRow > 2.5;
+    float dorsal = smoothstep(.22,.67,abs(normalLocal.y))*(1.-smoothstep(.34,.61,coord.y));
+    dorsal = max(dorsal,1.-smoothstep(.09,.31,coord.y));
+    vec2 furUV = vec2(surface.x,surface.z);
+    if(torso){
+      float flank=smoothstep(.25,.66,abs(normalLocal.x))*smoothstep(.07,.21,coord.z)*(1.-smoothstep(.78,.97,coord.z));
+      pigment=mix(pigment,profile.rgb,flank*profile.a);
+      vec2 uv=vec2(.53,.77)+vec2(coord.x,coord.z)*vec2(.29,.21);
+      vec3 grain=texture2D(bossHide,uv).rgb;
+      vec3 average=textureLod(bossHide,uv,4.).rgb;
+      vec3 undercoat=vec3(.18,.093,.048)*clamp((grain+.025)/(average+.025),.63,1.52);
+      undercoat*=.82+.18*smoothstep(.05,.42,coord.z);
+      pigment=mix(pigment,undercoat,dorsal);
+      #ifdef LION_SKIN
+      // A continuous coat across the flank, scapula and haunch. Use the
+      // common rest coordinates on both sides of every moving joint.
+      vec3 bodyP=(coord-.5)*vec3(-1.24,-1.30,2.55);
+      vec2 groom=vec2(.87*bodyP.x+1.38*bodyP.z,1.21*bodyP.y-.40*bodyP.z+.44*abs(bodyP.x));
+      vec3 fur=lionCoat(groom,vec2(0.,1.))*vec3(.82,.81,.81);
+      float under=smoothstep(.45,.95,coord.y);
+      fur=mix(fur,lionCoat(groom,vec2(1.,1.))*.70,.32*under);
+      float neck=1.-smoothstep(.055,.26,coord.z);
+      pigment=mix(fur,pigment,.17+.64*neck);
+      #endif
+      // The ram collar grows through the left withers. Shorter brown wool
+      // follows the shoulder into the lion coat in an irregular oval.
+      vec2 atCollar=(surface.xz-vec2(-.24,-.11))/vec2(.46,.69);
+      float roots=(1.-smoothstep(.38,1.14,length(atCollar)+.15*(coarse-.5)))
+                  *smoothstep(.18,.36,surface.y);
+      pigment=mix(pigment,vec3(.066,.042,.029)*clamp((grain+.025)/(average+.025),.55,1.55),roots*.89);
+    }else{
+      float ruff=smoothstep(.23,.52,coord.z);
+      vec2 uv=.5-.5*cos(vec2(surface.x*3.1,(surface.z-.38*abs(surface.x))*2.5)*3.14159);
+      vec3 mane=texture2D(bossHide,vec2(.015,.52)+uv*vec2(.47,.46)).rgb;
+      pigment=mix(pigment,mane,dorsal*ruff);
+    }
+    #endif
+    #ifdef CHIMERA_STUDY
+    if(baseColor.g < .012 && baseColor.r > .10) pigment=baseColor;
+    #endif
+    #endif
     lit=pigment*(vec3(.67,.70,.76)+.20*sky+.51*sunlight*vec3(1.,.87,.74)+emberColor*(.16+.50*fireDiffuse));
   } else
   #endif
@@ -496,28 +947,25 @@ void main() {
     lit*=1.+(fine-.5)*.30*visible;
   }
   #endif
+  #ifdef FIGHTER_INJURY
+    shadeFighterInjury(surface,normalWorld,viewDirection,key,lit);
+  #endif
   #ifdef ENEMY_WOUNDS
-    for(int i=0;i<6;i++){
-      vec4 mark=cutCenters[i];
-      if(mark.w<=0.)continue;
-      vec3 offset=surface-mark.xyz;
-      vec4 axis=cutAxes[i],width=cutWidths[i];
-      float along=dot(offset,axis.xyz)/axis.w;
-      float depth=abs(dot(offset,cross(axis.xyz,width.xyz)))/mark.w;
-      if(abs(along)>1.18 || depth>=1.)continue;
-      float grain=paintField(surface*67.+mark.xyz*11.);
-      float taper=sqrt(max(.01,1.-along*along));
-      float flank=abs(dot(offset,width.xyz)/width.w+.26*sin(8.*along)+.36*(grain-.5));
-      float edge=(flank+.22*depth)/taper;
-      float endMask=(1.-smoothstep(.85,1.06,abs(along)))*(1.-smoothstep(.70,1.,depth));
-      float smear=(1.-smoothstep(.9,2.8,edge))*endMask;
-      if(smear<=.001)continue;
-      vec3 wet=wetBlood(normalWorld,viewDirection,.18,emberLight.xyz,emberLight.w);
-      lit=mix(lit,.55*wet+vec3(.11,.003,.005),smear*.80);
-      float opening=(1.-smoothstep(.49,1.00,edge))*endMask;
-      vec3 tissue=mix(vec3(.064,.002,.004),vec3(.41,.023,.025),smoothstep(.07,.62,edge));
-      lit=mix(lit,tissue*(.76+.32*sunlight+.23*grain)+wet*.19,opening);
-    }
+    shadeWounds(surface,normalWorld,viewDirection,key,lit,depth);
+  #endif
+  #ifdef BLOODIED_BONE
+    vec3 fracture=(boneFromPart*vec4(surface,1.)).xyz;
+    // Axial streaks carry the wet edge of the stump up only part of the shaft.
+    // The recessed marrow can hold blood beyond that edge.
+    vec3 grain=vec3(fracture.xy*2.8,fracture.z*.85)+boneFromPart[3].xyz;
+    float streak=paintField(grain);
+    float edge=.18+.60*streak+.13*(paintField(grain*2.7)-.5);
+    float aa=clamp(fwidth(fracture.z),.05,.20);
+    float coating=1.-smoothstep(edge-aa,edge+aa,fracture.z);
+    float marrow=(1.-smoothstep(.48,.84,length(fracture.xy)))*smoothstep(.56,.82,fracture.z);
+    coating=max(coating,marrow);
+    vec3 blood=wetBlood(normalWorld,viewDirection,.14+.25*coating,emberLight.xyz,emberLight.w,.32);
+    lit=mix(lit,blood,.97*coating);
   #endif
   #ifdef FIGHTER_BLOOD
     float stain=0.;
@@ -588,6 +1036,15 @@ void main() {
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
   #endif
+  #ifdef FAIRY_LIGHT
+    float rim = 1. - max(0.,dot(normalWorld,viewDirection));
+    float moon = max(0.,dot(normalWorld,normalize(vec3(-.42,.75,-.50))));
+    lit = baseColor * (.67 + .23*sky + .49*moon) + vec3(.012,.043,.084)*rim*rim;
+  #endif
+  float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
+  if (abs(ndcZ) > 1.) discard;
+  gl_FragDepth = ndcZ * 0.5 + 0.5;
+
   #ifdef USE_FOG
     #ifdef FOG_EXP2
       float fogAmount = 1. - exp(-fogDensity * fogDensity * depth * depth);
@@ -666,7 +1123,7 @@ function metalBrushwork(splats: Splat[]): Splat[] {
   return strokes.length ? [...splats, ...strokes] : splats;
 }
 
-function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
+export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
   geometry.setAttribute(
@@ -690,7 +1147,7 @@ function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
       [
         fiber
           ? -1
-          : skin === "face"
+          : skin === "mouth" ? -8 : skin === "eye" ? -6 : skin === "orbit" ? -7 : skin === "face"
             ? -2
             : skin === "undercoat"
               ? -3

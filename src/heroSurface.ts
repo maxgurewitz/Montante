@@ -416,15 +416,18 @@ function cloak(s: Surface) {
       wave = w * 12.4 + t * 0.8 + Math.sin(w * 4.1 + t * 2.5) * 0.85;
     const width = 0.252 + t * 0.225;
     const drag = t * t;
+    const yoke = 1 - T.MathUtils.smoothstep(t, 0, .26);
     return vector(
       w * width - 0.165 * drag + 0.041 * Math.sin(t * 4.8 + w * 2) * t,
-      0.027 - t * hem(w) - 0.047 * (1 - t) * (1 - w * w),
+      0.027 - t * hem(w) - 0.047 * (1 - t) * (1 - w * w)
+        + yoke * (.014 + .108 * (1 - w * w)),
       0.045 +
         0.251 * t +
         0.206 * drag +
         0.054 * (1 - w * w) +
         (0.016 + t * 0.051) * Math.cos(wave) +
-        0.035 * t * Math.sin(t * 5 + w * 5),
+        0.035 * t * Math.sin(t * 5 + w * 5) +
+        yoke * (.025 + .037 * (1 - w * w)),
     );
   };
   // Single flowing surface with a scalloped, torn hem and broad woven folds.
@@ -513,6 +516,8 @@ function hair(s: Surface) {
   // then falls past the jaw. Adjacent ribbons overlap until their tapered tips.
   const locks = 15;
   const finish = { m: 0, rough: 0.89 };
+  const tint = new T.Color();
+  const variation = (seed: number) => T.MathUtils.euclideanModulo(Math.sin(seed * 127.1 + 311.7) * 43758.5453, 1);
   const crown = (z: number) => .291 - .083 * (z/.15)**2;
   s.seam(lineAt(t => {
     const z = mix(-.144,.123,t);
@@ -520,6 +525,19 @@ function hair(s: Surface) {
   }, 32), .0062, 0x634b40, skin);
   for (const side of [-1, 1]) {
     for (let i = 0; i < locks; i++) {
+      const id = i + (side > 0 ? locks : 0);
+      const temple = Math.exp(-.5 * ((i - (side < 0 ? 3.2 : 4)) / 2.1) ** 2);
+      const greyFraction = .13 + .48 * temple + .09 * variation(id);
+      // Pigment belongs to the follicle. Keep each group continuous from the
+      // part to the loose tip, even where the ribbon folds over the temple.
+      const strands = Array.from({length: 5}, (_, lane) => {
+        const seed = 5 * id + lane;
+        const grey = variation(seed + 71) < greyFraction;
+        const bright = variation(seed + 231) < .32 + .28 * temple;
+        const base = grey ? (bright ? 0x74797a : 0x53595a) : (bright ? 0x383635 : 0x252426);
+        const edge = grey ? (bright ? 0xb8bec0 : 0x92999a) : (bright ? 0x504d49 : 0x343234);
+        return {base, edge, u: (lane + .25 + .5 * variation(seed + 171)) / 5};
+      });
       const ribbon: Sheet = (u,v) => {
         const taper = 1 - .95*T.MathUtils.smoothstep(v,.51,1);
         const band = (i + .5 + (u-.5)*1.32*taper)/locks;
@@ -545,25 +563,26 @@ function hair(s: Surface) {
       };
       const first = s.items.length;
       s.sheet(ribbon, 5, 29, (u,v) => {
-        const shine = .40+.22*Math.cos(u*20+i)+.15*Math.sin(i*2.7+v*3);
-        const k = Math.round(25+shine*32);
-        return (k<<16)|((k-2)<<8)|(k+1);
+        const strand = strands[Math.floor(u * strands.length)];
+        const shade = .78 + .15 * T.MathUtils.smoothstep(v, 0, .23) + .07 * Math.cos(u * 20 + i + v * 3);
+        return tint.setHex(strand.base).multiplyScalar(shade).getHex();
       }, finish, .0013);
       // Fine, uneven filaments break up the grouped silhouette and hang
       // from the same guides as their parent lock.
-      for (let strand=0; strand<3; strand++) {
-        const u = .16 + .32*strand;
+      for (const [strand, {u, edge}] of strands.entries()) {
         const line = lineAt(t => {
-          const p = ribbon(u,.31+.69*t);
+          const along = .025 + .975 * t;
+          const p = ribbon(u,along);
           const curl = Math.sin(t*6+i*3.1+strand)*t*t;
-          p.x += side*(.0015 + curl*.011);
+          const over = T.MathUtils.smoothstep(along,0,.46);
+          p.y += .0025 * (1-over);
+          p.x += side*(.0025*over + curl*.011);
           p.z += curl*.014;
-          p.y -= (.009+.014*strand)*t*t;
+          p.y -= (.009+.007*strand)*t*t;
           return p;
-        },18);
-        s.seam(line,.0016,strand===1 ? 0x443b38 : 0x211e20,finish);
+        },24);
+        s.seam(line,.0012,edge,finish);
       }
-      const id = i+(side>0 ? locks : 0);
       const startY = ribbon(.5,.46).y, tipY = ribbon(.5,1).y;
       for (let j=first;j<s.items.length;j++) {
         const t = (startY-s.items[j].p[1])/(startY-tipY);

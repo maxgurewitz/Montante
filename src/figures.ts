@@ -1,14 +1,17 @@
 import { openedOrgan, OrganSpill } from "./organSpill";
 import { exposedBone } from "./exposedBone";
-import { EnemyWounds } from "./enemyWounds";
+import { EnemyWounds, enableInjury } from "./enemyWounds";
+import { FighterInjuries } from "./fighterInjuries";
 import { HairDynamics } from "./hair";
 import { FurSpring } from "./fur";
+import { RoarMouth } from "./heatHaze";
 import {
   beastBind,
   bindSculpt,
   sculptLayout,
   sculptSamples,
 } from "./creatureSculpt";
+import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
 import { bestiary, strikeBeat } from "./bestiary";
 import * as THREE from "three";
@@ -49,10 +52,27 @@ function generator(seed: number) {
   };
 }
 
-interface Bone {
+export interface CorpseBone {
   node: THREE.Group;
-  parent?: Bone;
+  parent?: CorpseBone;
   tip: V;
+  base?: V;
+  kind?: string;
+  radius?: number;
+  // A third contact lets a broad rib cage roll onto its flank.
+  rib?: V;
+}
+
+interface CorpseRig {
+  root: THREE.Group;
+  bones: CorpseBone[];
+  form?: number;
+  massScale: number;
+  dispose(): void;
+}
+
+interface Bone extends CorpseBone {
+  parent?: Bone;
   geometryKey: string;
 }
 const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
@@ -127,8 +147,11 @@ export class Figure {
   readonly bladeTip = new THREE.Object3D();
   readonly bladeHeel = new THREE.Object3D();
   readonly beast: boolean;
+  heavyLoad = false;
+  readonly roarMouth?: RoarMouth;
   private readonly phase: number;
   readonly form: number;
+  get massScale() { return bestiary[this.form].mass; }
   private beastStep = 0;
   private gaitWeight = 0;
   private readonly pawContacts: (THREE.Vector3 | undefined)[] = [];
@@ -140,6 +163,7 @@ export class Figure {
   private neck?: Bone;
   private jaw?: Bone;
   cloth?: CapeCloth;
+  readonly injuries?:FighterInjuries;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
   private weapon?: Bone;
@@ -273,7 +297,7 @@ export class Figure {
       this.neck ? neckTip : chinSocket,
       [0, beast ? 0.3 : body.skullY - body.chinY, -0.02],
     );
-    if (beast)
+    if (beast) {
       this.jaw = add(
         "jaw",
         0,
@@ -281,7 +305,10 @@ export class Figure {
         [0, 0.012, -0.028],
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
-    if (beast) {
+      if (form === 0 || this.reptile) {
+        const lip = this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
+        this.roarMouth = new RoarMouth(this.head.node, lip, this.jaw.node);
+      }
       let parent = hip;
       for (let i = 0; i < bestiary[form].tailSegments; i++) {
         parent = add(
@@ -342,9 +369,7 @@ export class Figure {
       const hair = add("hair", 0, this.head, [0,0,0], [0,-.13,.05]);
       const mesh = hair.node.children[0] as THREE.Mesh;
       const material = (mesh.material as THREE.ShaderMaterial).clone();
-      this.hair = new HairDynamics(hair.node, mesh.geometry, this.spine.node);
       material.defines.FLOWING_HAIR = 1;
-      material.uniforms.hairOffsets = {value: this.hair.offsets};
       material.uniforms.brazierCenters = (mesh.material as THREE.ShaderMaterial).uniforms.brazierCenters;
       mesh.traverse(n => {
         if (n instanceof THREE.Mesh) { n.material = material; n.frustumCulled = false; }
@@ -366,6 +391,8 @@ export class Figure {
       );
       this.cloth = new CapeCloth(cape.node, [
         [hip.node, this.head.node, 0.21],
+        ...this.arms.map((arm,i): [THREE.Object3D, THREE.Object3D, number] =>
+          [arm.node,this.forearms[i].node,.104]),
         ...this.thighs.map(
           (thigh, i): [THREE.Object3D, THREE.Object3D, number] => [
             thigh.node,
@@ -375,6 +402,11 @@ export class Figure {
         ),
         [this.bladeHeel, this.bladeTip, 0.075],
       ]);
+      this.hair = new HairDynamics(hair.node, mesh.geometry, this.root, this.spine.node,
+        this.arms.map(arm=>arm.node), cape.node, this.cloth);
+      material.uniforms.hairOffsets = {value:this.hair.offsets};
+      material.uniforms.hairMantleDepth = {value:this.hair.mantleDepth};
+      this.injuries = new FighterInjuries(this);
     }
     this.bladeHeel.position.y = 0.295;
     this.bladeTip.position.y = 2.4;
@@ -390,6 +422,28 @@ export class Figure {
       solveLimb(this.arms[i], this.forearms[i], v([0,-body.forearm,0]),
         this.spine.node.worldToLocal(wrist), v([side,.35,.7]));
     }
+  }
+
+  standingGuard(time:number,side:number) {
+    this.swordsmanPose(time,0,0,0,0,side<0 ? -1 : 1,0,0,0);
+  }
+
+  // Targets are in the root frame so planted boots and the supporting hand
+  // can hold the ground while the pelvis and shoulders push upward.
+  plantGetUpLimbs(boots:THREE.Vector3[], soles:THREE.Quaternion[], hands:THREE.Vector3[], blade:THREE.Quaternion) {
+    const hip=this.bones[0].node, weapon=this.weapon!.node;
+    const rootRotation=this.root.getWorldQuaternion(new THREE.Quaternion());
+    const inParent=(p:THREE.Vector3,parent:THREE.Object3D)=>parent.worldToLocal(this.root.localToWorld(p.clone()));
+    const orient=(node:THREE.Object3D,rotation:THREE.Quaternion)=>{
+      node.quaternion.copy(node.parent!.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(rootRotation).multiply(rotation);
+    };
+    for(let i=0;i<2;i++){
+      const sign=i ? 1 : -1;
+      solveLimb(this.thighs[i],this.shins[i],this.feet[i].node.position,inParent(boots[i],hip),v([sign*.21,0,-1]));
+      orient(this.feet[i].node,soles[i]);
+      solveLimb(this.arms[i],this.forearms[i],weapon.position,inParent(hands[i],this.spine.node),v([sign,-.26,.52]));
+    }
+    orient(weapon,blade);
   }
 
   updateHair(time: number) {
@@ -424,7 +478,7 @@ export class Figure {
         hurt,
         gait,
       );
-      this.cloth!.update(time);
+      this.cloth!.update(time,speed);
       this.updateHair(time);
       return;
     }
@@ -631,6 +685,15 @@ export class Figure {
       hip.position.x += side * (0.14 * wind - 0.22 * follow);
       this.spine.node.rotation.y += side * (0.25 * wind - 0.39 * follow);
       this.head.node.rotation.y -= side * 0.32 * follow;
+    }
+    if (this.heavyLoad) {
+      // The bull sits into the hind hoof before driving its horns forward.
+      // The crocodile winds its jaw and throwing shoulder to the biting side.
+      hip.position.y-=wind*(bull ? .15 : .10);
+      hip.position.z+=.12*wind-.10*release;
+      this.spine.node.rotation.x-=.19*wind;
+      this.head.node.rotation.x+=bull ? -.20*wind+.16*follow : .10*wind;
+      this.spine.node.rotation.y+=side*(bull ? .12 : .23)*(wind-follow);
     }
     const hit = this.recoil;
     const flinch = hit
@@ -1028,14 +1091,16 @@ export class Figure {
   ) {
     const carry = gait?.carry ?? 0,
       brace = gait?.brace ?? 0;
-    const bank = gait?.bank ?? 0,
-      lean = gait?.lean ?? speed * 0.32;
+    const bank = gait?.bank ?? 0;
     const travel = gait?.travelAngle ?? 0;
     // Fold at both pelvis and rib cage; the neck counter-rotates to keep
     // the gaze downrange. Blend the run out as the sword takes the weight.
     const launch = gait?.launchPose;
     const evade = gait?.evadePose;
     const evadeWeight = evade?.weight ?? 0;
+    // A backstep carries the body backward in the air. Its landing can stop
+    // that velocity in one frame, while the chest continues through the slam.
+    const lean = (gait?.lean ?? speed * 0.32) * (1 - evadeWeight);
     const gather = evade ? Math.sin(Math.PI * evade.phase) * evadeWeight : 0;
     const catchWeight = evade
       ? THREE.MathUtils.smoothstep(evade.phase, 0.57, 0.98) * evadeWeight
@@ -1109,6 +1174,20 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    if (gait?.special === "backSlam") {
+      // Open the chest under the raised blade. The pelvis starts the throw,
+      // then the shoulders whip over it with the accelerating edge.
+      const stroke = (a-cutStart)/(cutEnd-cutStart);
+      const coil = THREE.MathUtils.smootherstep(a,0,cutStart)*(1-cut);
+      const plantedWeight = 1-THREE.MathUtils.smootherstep(a,cutEnd+.05,1);
+      const hipDrive = THREE.MathUtils.smootherstep(stroke,.12,.86)*plantedWeight;
+      const shoulderDrive = cut*plantedWeight;
+      hip.rotation.x += .08*coil - .43*hipDrive;
+      this.spine.node.rotation.x += .13*coil - .76*shoulderDrive;
+      hip.position.z += .105*hipDrive;
+      hip.position.y -= .115*hipDrive;
+      this.head.node.rotation.x += .18*shoulderDrive - .055*coil;
+    }
     const impact = gait?.impact;
     if (impact) {
       const { x, z, recoil, catch: braceStep } = impact;
@@ -1122,6 +1201,14 @@ export class Figure {
       this.spine.node.rotation.y -= 0.22 * x * recoil;
       this.head.node.rotation.x += z * 0.18 * recoil;
       this.head.node.rotation.z -= x * 0.2 * recoil;
+      if (impact.steps) {
+        const step=impact.steps;
+        const rock=(step.foot ? -1 : 1)*step.lift*step.weight;
+        hip.position.x+=.061*rock;
+        hip.position.y-=.075*step.weight*(1-step.lift);
+        this.spine.node.rotation.z+=.15*rock;
+        this.spine.node.rotation.y-=.17*rock;
+      }
     }
     const feet = this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
@@ -1214,7 +1301,11 @@ export class Figure {
         feet[i].pitch *= 1 - skid;
         target.z += -0.16 * pivot.weight + 0.44 * skid;
       }
-      if (impact?.grounded) {
+      if (impact?.grounded && impact.steps) {
+        const step=impact.steps;
+        target.lerp(step.ankles[i],step.weight);
+        feet[i].pitch=THREE.MathUtils.lerp(feet[i].pitch,step.foot===i ? -.29*step.lift : 0,step.weight);
+      } else if (impact?.grounded) {
         if (i === impact.foot) {
           target.x += impact.x * 0.4 * impact.catch;
           target.z += impact.z * 0.4 * impact.catch;
@@ -1323,6 +1414,11 @@ export class Figure {
       );
       blade.lerp(path, moveWeight).normalize();
     }
+    const guard=impact?.guard;
+    if (guard) {
+      blade.lerp(new THREE.Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
+      blade.lerp(guard.blade,guard.entry).normalize();
+    }
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -1332,6 +1428,16 @@ export class Figure {
       body.shoulderY - body.spineY - 0.044 + 0.011 * Math.sin(phase) * speed,
       -0.217 + drive * 0.07 - 0.017 * stride,
     );
+    // During a sprint the chest pitches almost horizontal. Carry the hilt
+    // below and ahead of the shoulder so the folded arm clears the backplate.
+    const sprintCarry = drive * (1 - (gait?.impact?.recoil ?? 0));
+    if (sprintCarry > 0) {
+      const runningGrip = new THREE.Vector3(
+        .012 + (guardSide - 1) * .15, -.19 + .012 * Math.cos(phase),
+        -.235 - .018 * stride,
+      ).applyQuaternion(inChest).add(this.arms[1].node.position);
+      wrist.lerp(runningGrip, sprintCarry);
+    }
     wrist.lerp(
       new THREE.Vector3(
         0.012 + d * (0.138 - 0.235 * cut),
@@ -1351,6 +1457,9 @@ export class Figure {
         new THREE.Vector3(0.005, 0.947 - 0.827 * cut, -0.16 - 0.23 * cut),
         moveWeight,
       );
+    if (guard) {
+      wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
+    }
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
     const leftReach = this.arms[0].node.position
       .clone()
@@ -1406,6 +1515,8 @@ export class Figure {
       new THREE.Vector3(1, -0.38, 0.44),
       grasp,
     );
+    if (sprintCarry > 0)
+      rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     solveLimb(
@@ -1423,7 +1534,9 @@ export class Figure {
   dispose() {
     if (this.gone) return;
     this.gone = true;
+    this.injuries?.dispose();
     this.cloth?.dispose();
+    this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
     this.wounds.dispose();
     for (const bone of this.bones) {
@@ -1434,13 +1547,6 @@ export class Figure {
   }
 }
 
-type Particle = {
-  p: THREE.Vector3;
-  previous: THREE.Vector3;
-  mass: number;
-  radius: number;
-};
-type Link = { a: Particle; b: Particle; length: number };
 type Fragment = {
   node: THREE.Group;
   offset: THREE.Vector3;
@@ -1449,6 +1555,7 @@ type Fragment = {
   end: Particle;
   axis: THREE.Vector3;
   rotation: THREE.Quaternion;
+  rib?: { point: Particle; rest: THREE.Vector3 };
 };
 
 const segmentMass: Record<string, number> = {
@@ -1464,7 +1571,7 @@ const segmentMass: Record<string, number> = {
   foot: 2,
   tail: 1.1,
 };
-const ragdollStep = 1 / 60;
+
 
 export class DeathFX {
   private age = 0;
@@ -1472,6 +1579,9 @@ export class DeathFX {
   private readonly points: Particle[] = [];
   private readonly links: Link[] = [];
   private readonly fragments: Fragment[] = [];
+  private readonly remains = new THREE.Group();
+  readonly caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
+  private sinkDepth = 1;
   private readonly blood: BloodSpill;
   private readonly floor: number;
   private readonly organs: OrganSpill[] = [];
@@ -1481,16 +1591,19 @@ export class DeathFX {
   private readonly caps: THREE.BufferGeometry[] = [];
   private readonly cutMaterials: THREE.Material[] = [];
   constructor(
-    private fig: Figure,
+    private fig: CorpseRig,
     scene: THREE.Scene,
     blow: Blow,
     incoming = new THREE.Vector3(),
+    finalContact?: THREE.Mesh,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     this.blood = new BloodSpill(scene, blow, true);
-    const massScale = bestiary[fig.form].mass;
-    const byBone = new Map<Bone, Fragment[]>();
+    const massScale = fig.massScale;
+    scene.add(this.remains);
+    if (finalContact) this.caster = {root: this.remains, bones: this.fragments};
+    const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
     const particle = (
@@ -1510,45 +1623,42 @@ export class DeathFX {
     const opened = new Set<string>();
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
-      const split = section(mesh, blow);
-      const rotation = bone.node.getWorldQuaternion(new THREE.Quaternion());
-      const origin = bone.node.getWorldPosition(new THREE.Vector3());
+      const kind = bone.kind ?? bone.node.name.split("-")[0];
+      const split = section(mesh, blow, mesh === finalContact);
+      const frame = split ? mesh : bone.node;
+      const rotation = frame.getWorldQuaternion(new THREE.Quaternion());
+      const origin = frame.getWorldPosition(new THREE.Vector3());
+      const socket = bone.node.localToWorld(bone.base ? v(bone.base) : new THREE.Vector3());
       const tip = bone.node.localToWorld(v(bone.tip));
-      const axis = tip.clone().sub(origin).normalize();
+      const axis = tip.clone().sub(socket).normalize();
       const pieces: Fragment[] = [];
-      byBone.set(bone, pieces);
+      const plane = split?.plane.clone().applyMatrix4(mesh.matrixWorld);
+      byBone.set(bone, {pieces,plane});
       const organ =
         split &&
-        openedOrgan(bone.node.name, mesh, split.cap, split.plane, fig.form);
+        openedOrgan(kind, mesh, split.cap, split.plane, fig.form ?? 0);
       if (split) this.caps.push(split.cap);
       for (const sign of split ? [-1, 1] : [0]) {
         let node = bone.node,
-          startPos = origin.clone(),
+          startPos = socket.clone(),
           endPos = tip.clone();
         if (split) {
           node = new THREE.Group();
-          bone.node.getWorldScale(node.scale);
-          node.name = bone.node.name + (sign < 0 ? "-below-cut" : "-above-cut");
+          mesh.getWorldScale(node.scale);
+          node.name = (bone.node.name || kind) + (sign < 0 ? "-below-cut" : "-above-cut");
           const mat = (mesh.material as THREE.ShaderMaterial).clone();
-          mat.defines = { ...mat.defines, CUT_SECTION: 1 };
+          enableInjury(mat);
           mat.uniforms.cutPlane = {
             value: new THREE.Vector4(
               ...split.plane.normal.toArray(),
               split.plane.constant,
             ).multiplyScalar(sign),
           };
-          mat.uniforms.brazierCenters = (
-            mesh.material as THREE.ShaderMaterial
-          ).uniforms.brazierCenters;
-          for (const name of [
-            "guardHair",
-            "beastHide",
-            "beastFront",
-            "creaturePlate",
-          ].filter((name) => mat.uniforms[name]))
-            mat.uniforms[name].value = (
-              mesh.material as THREE.ShaderMaterial
-            ).uniforms[name].value;
+          // Retain the actor's atlases and frozen skin pose on both cut faces.
+          const source = (mesh.material as THREE.ShaderMaterial).uniforms;
+          for (const [name, uniform] of Object.entries(source)) {
+            if (uniform.value?.isTexture || name === "brazierCenters") mat.uniforms[name] = uniform;
+          }
           const face = wetCutFace();
           this.cutMaterials.push(mat, face);
           node.add(
@@ -1556,7 +1666,7 @@ export class DeathFX {
             new THREE.Mesh(split.cap, face),
           );
           const exposed = exposedBone(
-            bone.node.name.split("-")[0],
+            kind,
             v(bone.tip),
             mesh.geometry.boundingBox!,
             split.plane,
@@ -1592,15 +1702,14 @@ export class DeathFX {
           }
           this.cutNodes.push(node);
           this.blood.addWound(node, split.cap);
-          const center = bone.node.localToWorld(
+          const center = mesh.localToWorld(
             split.means[sign < 0 ? 0 : 1].clone(),
           );
-          const halfLength = Math.max(0.045, origin.distanceTo(tip) * 0.16);
+          const halfLength = Math.max(0.045, socket.distanceTo(tip) * 0.16);
           startPos = center.clone().addScaledVector(axis, -halfLength);
           endPos = center.clone().addScaledVector(axis, halfLength);
         }
-        const kind = bone.node.name.split("-")[0];
-        if (fig.form !== 1 && (kind === "spine" || kind === "head"))
+        if (fig.form !== undefined && fig.form !== 1 && (kind === "spine" || kind === "head"))
           this.fur.push(
             new FurSpring(
               node,
@@ -1610,10 +1719,10 @@ export class DeathFX {
           );
         const fraction = split ? split.fractions[sign < 0 ? 0 : 1] : 1;
         const mass = 0.5 * segmentMass[kind] * massScale * fraction;
-        const girth = clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
+        const girth = bone.radius ? bone.radius * Math.cbrt(fraction) : clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
         const start = particle(startPos, mass, girth),
           end = particle(endPos, mass, girth * 0.85);
-        const f = {
+        const f: Fragment = {
           node,
           start,
           end,
@@ -1628,30 +1737,38 @@ export class DeathFX {
         pieces.push(f);
         this.fragments.push(f);
         connect(start, end);
+        if (bone.rib) {
+          const lateral = bone.node.localToWorld(v(bone.rib)).sub(socket).multiplyScalar(Math.cbrt(fraction));
+          const rib = particle(startPos.clone().add(lateral), mass * .65, girth * .8);
+          connect(start, rib);
+          connect(end, rib);
+          f.rib = { point: rib, rest: lateral };
+        }
       }
       const parent = bone.parent && byBone.get(bone.parent);
       if (parent) {
         // Reattach each anatomical socket to the material that surrounds it.
         // Never bridge a wound with a joint from the opposite half.
-        const d = blow.plane.distanceToPoint(origin);
-        const sides =
-          parent.length === 2 && pieces.length === 2 && Math.abs(d) < 0.08
-            ? [-1, 1]
-            : [d < 0 ? -1 : 1];
+        const parentDepth = parent.plane?.distanceToPoint(socket) ?? 0;
+        const childDepth = plane?.distanceToPoint(socket) ?? 0;
+        const crossesBoth = parent.plane && plane && Math.abs(parentDepth) < .08 && Math.abs(childDepth) < .08;
+        const sides = crossesBoth ? [-1, 1] : [parentDepth < 0 ? -1 : 1];
         for (const sign of sides) {
-          const child = pieces.find((f) => f.side === sign) ?? pieces[0];
-          const base = parent.find((f) => f.side === sign) ?? parent[0];
+          const childSide = crossesBoth ? sign : childDepth < 0 ? -1 : 1;
+          const child = pieces.find(f => f.side === childSide) ?? pieces[0];
+          const base = parent.pieces.find(f => f.side === sign) ?? parent.pieces[0];
           connect(base.end, child.start);
           connect(base.start, child.start);
+          if (base.rib) connect(base.rib.point, child.start);
         }
       }
     }
     this.applyImpact(blow, incoming);
-    for (const f of this.fragments) scene.attach(f.node);
+    for (const f of this.fragments) this.remains.attach(f.node);
     fig.root.removeFromParent();
     // An uncut parent may already have been reparented into the scene.
     // Remove the original unsliced render nodes wherever they ended up.
-    for (const [bone, pieces] of byBone)
+    for (const [bone, {pieces}] of byBone)
       if (pieces.length === 2) bone.node.removeFromParent();
     this.update(0);
   }
@@ -1719,58 +1836,36 @@ export class DeathFX {
       }
     }
   }
-  private simulate() {
-    const h = ragdollStep;
-    for (const pt of this.points) {
-      const delta = pt.p.clone().sub(pt.previous).multiplyScalar(0.997);
-      if (pt.p.y <= this.floor + pt.radius + 0.003) {
-        const slip = Math.hypot(delta.x, delta.z);
-        const friction = Math.max(
-          0,
-          1 -
-            (0.75 * 15 * h * h + 0.44 * Math.max(0, -delta.y)) /
-              Math.max(0.00001, slip),
-        );
-        delta.x *= friction;
-        delta.z *= friction;
-      }
-      pt.previous.copy(pt.p);
-      pt.p.add(delta);
-      pt.p.y -= 15 * h * h;
-    }
-    const delta = new THREE.Vector3();
-    for (let i = 0; i < 5; i++) {
-      for (const l of this.links) {
-        delta.subVectors(l.b.p, l.a.p);
-        const n = delta.length();
-        if (n < 0.00001) continue;
-        delta.multiplyScalar((n - l.length) / (n * (l.a.mass + l.b.mass)));
-        l.a.p.addScaledVector(delta, l.b.mass);
-        l.b.p.addScaledVector(delta, -l.a.mass);
-      }
-      for (const p of this.points)
-        p.p.y = Math.max(this.floor + p.radius, p.p.y);
-    }
-  }
   update(dt: number): boolean {
     this.age += dt;
     if (this.age > 12) return false;
     this.accumulator += Math.min(dt, 0.08);
     while (this.accumulator >= 1 / 60) {
-      if (this.age < 4) this.simulate();
+      if (this.age < 4) stepRagdoll(this.points,this.links,this.floor);
       this.accumulator -= 1 / 60;
     }
-    const axis = new THREE.Vector3(),
-      sink = Math.max(0, this.age - 10) * 0.5;
+    const axis = new THREE.Vector3();
     for (const f of this.fragments) {
       axis.subVectors(f.end.p, f.start.p).normalize();
-      f.node.quaternion.setFromUnitVectors(f.axis, axis).multiply(f.rotation);
+      const turn = f.node.quaternion.setFromUnitVectors(f.axis, axis);
+      if (f.rib) {
+        const from = f.rib.rest.clone().applyQuaternion(turn).projectOnPlane(axis).normalize();
+        const to = f.rib.point.p.clone().sub(f.start.p).projectOnPlane(axis).normalize();
+        const roll = Math.atan2(from.clone().cross(to).dot(axis), from.dot(to));
+        turn.premultiply(new THREE.Quaternion().setFromAxisAngle(axis, roll));
+      }
+      turn.multiply(f.rotation);
       f.node.position
         .copy(f.offset)
         .applyQuaternion(f.node.quaternion)
         .add(f.start.p);
-      f.node.position.y -= sink;
     }
+    if (this.caster && this.age >= 10 && this.age - dt < 10) {
+      // A horn or raised paw can protrude far above a settled quadruped.
+      const bounds = new THREE.Box3().setFromObject(this.remains);
+      this.sinkDepth = Math.max(1, bounds.max.y - this.floor + .2);
+    }
+    this.remains.position.y = -this.sinkDepth * clamp((this.age - 10) / 2, 0, 1);
     for (const spring of this.fur) spring.update(this.age);
     for (const organ of this.organs) organ.update(dt);
     this.blood.update(dt);
@@ -1782,6 +1877,7 @@ export class DeathFX {
     for (const node of this.cutNodes) node.removeFromParent();
     for (const cap of this.caps) cap.dispose();
     for (const material of this.cutMaterials) material.dispose();
+    this.remains.removeFromParent();
     this.fig.dispose();
     this.blood.dispose();
   }

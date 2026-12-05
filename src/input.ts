@@ -12,7 +12,6 @@ export class Controls {
     start: () => void,
     strike: (x: number, z: number) => boolean,
     refineAim: (x: number, z: number) => void,
-    cancel: () => void,
     leap: () => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
@@ -51,12 +50,11 @@ export class Controls {
         }
         if (engaged && value.length() < 0.25) {
           engaged = false;
-          if (ownsWindup) cancel();
           ownsWindup = false;
         }
       };
       pad.onpointerdown = (event) => {
-        if (!active() || pointer !== null) return;
+        if (!active() || pointer !== null || event.pointerType === "mouse") return;
         event.preventDefault();
         pointer = event.pointerId;
         pad.setPointerCapture(pointer);
@@ -86,7 +84,7 @@ export class Controls {
     stick("blade", this.blade, true);
     const button = document.getElementById("leap")!;
     button.onpointerdown = (event) => {
-      if (active()) {
+      if (active() && event.pointerType !== "mouse") {
         event.preventDefault();
         leap();
       }
@@ -114,17 +112,13 @@ export class Controls {
           start();
         return;
       }
-      if (event.code === "KeyE") {
+      if (event.code === "Space") {
         event.preventDefault();
         if (!event.repeat) leap();
         return;
       }
-      if (event.code === "ShiftLeft" || event.code === "ShiftRight") {
-        if (!event.repeat) cancel();
-        return;
-      }
       if (
-        !["KeyW", "KeyA", "KeyS", "KeyD", "Space", ...aim.keys()].includes(
+        !["KeyW", "KeyA", "KeyS", "KeyD", ...aim.keys()].includes(
           event.code,
         )
       )
@@ -134,7 +128,6 @@ export class Controls {
       if (event.repeat) return;
       const dir = aim.get(event.code);
       if (dir) strike(...dir);
-      if (event.code === "Space") strike(0, 0);
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
   }

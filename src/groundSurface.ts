@@ -1,0 +1,279 @@
+import * as T from "three";
+
+const span = 128;
+const mask = span - 1;
+const smooth = (x: number) => x * x * (3 - 2 * x);
+const lerp = T.MathUtils.lerp;
+
+function hash(x: number, z: number, seed: number) {
+  let h = Math.imul(x, 0x1a9757) ^ Math.imul(z, 0x64d987) ^ seed;
+  h = Math.imul(h ^ h >>> 16, 0x21f0aaad);
+  h = Math.imul(h ^ h >>> 15, 0x735a2d97);
+  return ((h ^ h >>> 15) >>> 0) / 4294967296;
+}
+
+function noise(x: number, z: number, seed: number) {
+  const i = Math.floor(x), j = Math.floor(z);
+  const u = smooth(x-i), v = smooth(z-j);
+  return lerp(lerp(hash(i,j,seed), hash(i+1,j,seed), u),
+    lerp(hash(i,j+1,seed), hash(i+1,j+1,seed), u), v);
+}
+
+// A moving window of world samples. Only the strips exposed by travel need new noise.
+class GroundCover {
+  readonly data = new Uint8Array(span * span * 4);
+  readonly texture = new T.DataTexture(this.data, span, span);
+  private left = Infinity;
+  private bottom = Infinity;
+
+  constructor(private seed: number) {
+    this.texture.magFilter = this.texture.minFilter = T.LinearFilter;
+    this.texture.wrapS = this.texture.wrapT = T.RepeatWrapping;
+  }
+
+  private write(x: number, z: number) {
+    const seed = this.seed;
+    const wx = x + 6 * noise(x/13, z/13, seed+13);
+    const wz = z + 6 * noise(x/13, z/13, seed+17);
+    const sod = .54*noise(wx/8, wz/8, seed+29) + .31*noise(wx/3.8, wz/3.8, seed+31)
+      + .15*noise(wx/1.8, wz/1.8, seed+37);
+    const shale = .66*noise(wx/6.5, wz/6.5, seed+41) + .34*noise(x/2.8, z/2.8, seed+43);
+    const i = ((z & mask)*span + (x & mask))*4;
+    // Both the ground shader and the standing tufts grow from this field.
+    this.data[i] = Math.round(Math.max(0,sod-.085) * 255);
+    this.data[i+1] = Math.round(shale * 255);
+    this.data[i+2] = Math.round(noise(x/5,z/5,seed+53)*255);
+    this.data[i+3] = 255;
+  }
+
+  update(x: number, z: number) {
+    const left = x-span/2, bottom = z-span/2;
+    for (let j=bottom; j<bottom+span; j++) {
+      if (j<this.bottom || j>=this.bottom+span) {
+        for (let i=left; i<left+span; i++) this.write(i,j);
+      } else {
+        for (let i=left; i<Math.min(left+span,this.left); i++) this.write(i,j);
+        for (let i=Math.max(left,this.left+span); i<left+span; i++) this.write(i,j);
+      }
+    }
+    this.left = left;
+    this.bottom = bottom;
+    this.texture.needsUpdate = true;
+  }
+
+  tuftDensity(x: number, z: number) {
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const sample = (ox: number, oz: number) => {
+      const i = (((iz+oz)&mask)*span + ((ix+ox)&mask))*4;
+      return this.data[i]/255 - .24*Math.max(0,this.data[i+1]/255-.46);
+    };
+    const u=x-ix, v=z-iz;
+    const turf = lerp(lerp(sample(0,0),sample(1,0),u),lerp(sample(0,1),sample(1,1),u),v);
+    return .035 + .965*T.MathUtils.smoothstep(turf,.41,.60);
+  }
+}
+
+const texels = 256;
+const bedPeriod = 3.9, shalePeriod = 6.3; // metres across one detail tile
+const heightRange = .16, slopeRange = 2;
+const index = (x: number,y: number) => 4*((y & (texels-1))*texels + (x & (texels-1)));
+
+function tile(pixels: Uint8Array) {
+  const texture = new T.DataTexture(pixels,texels,texels);
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.magFilter = T.LinearFilter;
+  texture.minFilter = T.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function makeDetail() {
+  // Bed RG holds the colours of soil and turf; BA holds their heights. The
+  // separate gradient map lets the GPU filter subpixel blades as it zooms out.
+  const bed = new Uint8Array(texels*texels*4);
+  const slopes = new Uint8Array(bed.length);
+  const shale = new Uint8Array(bed.length); // colour, height, two slopes
+  const heightByte = 255 / heightRange;
+  let state = 2381491;
+  const rand = () => ((state = (Math.imul(state,1664525)+1013904223)>>>0) / 4294967296);
+  const lattice = Float32Array.from({length:32*32},rand);
+  const grain = (x: number, y: number, cell: number) => {
+    const i = Math.floor(x/cell), j = Math.floor(y/cell), n = texels/cell;
+    const at = (a: number,b: number) => lattice[(b & (n-1))*32 + (a & (n-1))];
+    return lerp(lerp(at(i,j),at(i+1,j),smooth(x/cell-i)),lerp(at(i,j+1),at(i+1,j+1),smooth(x/cell-i)),smooth(y/cell-j));
+  };
+  for (let y=0; y<texels; y++) for (let x=0; x<texels; x++) {
+    const i=index(x,y), grit=rand(), hollow=grain(x,y,32);
+    // Warp the grain and cross two directions so clods have irregular outlines.
+    const u=x+14*(grain(x+29,y-13,32)-.5), v=y+13*(grain(x-43,y+27,32)-.5);
+    const clod=.56*grain(u,v,8)+.44*grain(u+v, v-u+37,16);
+    const seam=(1-T.MathUtils.smoothstep(Math.abs(grain(u-11,v+27,16)-.49),.012,.067))*
+      T.MathUtils.smoothstep(hollow,.36,.70);
+    bed[i]=22+83*clod+62*hollow+59*grit+(grit>.966?28:0)-17*seam;
+    const dirt=.008+.016*hollow+.036*T.MathUtils.smoothstep(clod,.24,.83)+.005*grit**3-.010*seam;
+    bed[i+2]=heightByte*dirt;
+    bed[i+3]=bed[i+2];
+  }
+  for (let clump=0;clump<1150;clump++) {
+    const cx=rand()*texels, cy=rand()*texels, lay=rand()*Math.PI*2;
+    const growth=T.MathUtils.smoothstep(grain(cx,cy,32),.22,.57);
+    for (let blade=0; blade<8; blade++) {
+      const a=lay+(rand()-.5)*1.8, dx=Math.cos(a), dy=Math.sin(a);
+      const x=cx+(rand()-.5)*8, y=cy+(rand()-.5)*8;
+      const len=4+rand()*13, curl=(rand()-.5)*4, value=rand()<.3?36:106+rand()*133;
+      const arch=heightByte*(.012+.022*rand());
+      for (let s=0; s<len; s+=.8) {
+        const t=s/len, bend=curl*t*t;
+        const u=x+s*dx-bend*dy, v=y+s*dy+bend*dx;
+        const ix=Math.floor(u), iy=Math.floor(v);
+        const lift=arch*(.32+.68*Math.sin(Math.PI*t));
+        // A tapered, arched blade has height even when its pigment is dark.
+        for(let oy=0;oy<2;oy++) for(let ox=0;ox<2;ox++) {
+          const i=index(ix+ox,iy+oy);
+          const cover=growth*Math.max(0,1-Math.hypot(ix+ox-u,iy+oy-v)/(1.3-.46*t));
+          bed[i+1]=lerp(bed[i+1],value,.90*cover);
+          bed[i+3]=Math.max(bed[i+3],bed[i+2]+cover*lift);
+        }
+      }
+    }
+  }
+  for (let p=0;p<1250;p++) {
+    const cx=rand()*texels, cy=rand()*texels;
+    const r=1.2+5.8*rand()**2.8, aspect=.43+.45*rand(), angle=rand()*Math.PI*2;
+    const c=Math.cos(angle), s=Math.sin(angle), skew=(rand()-.5)*.55, tone=.26+.59*rand();
+    const thickness=r*shalePeriod/texels*(.24+.30*rand());
+    const tilt=(rand()-.5)*.5;
+    for(let y=Math.floor(cy-r-2);y<=cy+r+2;y++) for(let x=Math.floor(cx-r-2);x<=cx+r+2;x++) {
+      const dx=x-cx, dy=y-cy;
+      const u=(dx*c+dy*s)/r, v=(-dx*s+dy*c)/(r*aspect);
+      const edge=Math.max(Math.abs(u)*.87,Math.abs(v+skew*u)*.83,(Math.abs(u)+Math.abs(v))*.66);
+      const bevel=T.MathUtils.clamp((1-edge)*2.7,0,1);
+      const h=Math.round(thickness*heightByte*bevel*(.83+.13*u+tilt*v-.12*Math.abs(u-.31)));
+      const i=index(x,y);
+      if(h<=shale[i+1]) continue;
+      shale[i]=255*(tone+.060*u);
+      shale[i+1]=h;
+    }
+  }
+
+  // Differentiate in metres, with wrapped neighbours even at the tile edges.
+  function slope(data: Uint8Array, channel: number, x: number, y: number, dx: number, dy: number, period: number) {
+    const rise=(data[index(x+dx,y+dy)+channel]-data[index(x-dx,y-dy)+channel])/heightByte;
+    return Math.round(127.5*(1+T.MathUtils.clamp(rise*texels/(2*period*slopeRange),-1,1)));
+  }
+  for(let y=0;y<texels;y++) for(let x=0;x<texels;x++) {
+    const i=index(x,y);
+    for(let axis=0;axis<2;axis++) {
+      const dx=1-axis, dy=axis;
+      slopes[i+axis]=slope(bed,2,x,y,dx,dy,bedPeriod);
+      slopes[i+2+axis]=slope(bed,3,x,y,dx,dy,bedPeriod);
+      shale[i+2+axis]=slope(shale,1,x,y,dx,dy,shalePeriod);
+    }
+  }
+  return {bed:tile(bed),slopes:tile(slopes),shale:tile(shale)};
+}
+
+const reliefShader = /* glsl */`
+varying vec3 terrainWorld;
+uniform vec3 fairyPosition;
+uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
+const mat2 shaleTurn=mat2(.8,.6,-.6,.8);
+const float bedPeriod=${bedPeriod}, shalePeriod=${shalePeriod}, heightRange=${heightRange};
+
+struct GroundUV {
+  vec2 bed, shale, bedDx, bedDy, shaleDx, shaleDy;
+};
+vec2 shaleOffset(vec2 offset) { return shaleTurn*offset/shalePeriod; }
+vec4 bedAt(GroundUV uv,vec2 offset) {
+  return textureGrad(groundBed,uv.bed+offset/bedPeriod,uv.bedDx,uv.bedDy);
+}
+vec4 shaleAt(GroundUV uv,vec2 offset) {
+  return textureGrad(groundShale,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy);
+}
+float reliefHeight(vec4 bed,vec4 shale,float turf,float stones) {
+  return (mix(bed.b,bed.a,turf)+shale.g*stones)*heightRange;
+}
+float heightAt(GroundUV uv,vec2 offset,float turf,float stones) {
+  return reliefHeight(bedAt(uv,offset),shaleAt(uv,offset),turf,stones);
+}
+
+// March from above the tallest chips down to the walking plane. Interpolate
+// the crossing between layers so orbiting the camera doesn't reveal steps.
+vec2 parallax(GroundUV uv,vec2 ray,float turf,float stones) {
+  float top=.086+.074*stones, stepHeight=top*.25, previousGap=stepHeight;
+  for(int i=1;i<=4;i++) {
+    float level=top-float(i)*stepHeight;
+    float gap=level-heightAt(uv,ray*level,turf,stones);
+    if(gap<=0.) return ray*(level+stepHeight*(-gap)/max(.0001,previousGap-gap));
+    previousGap=gap;
+  }
+  return vec2(0.);
+}
+
+vec3 groundColor() {
+  vec2 pos=terrainWorld.xz;
+  vec3 field=texture2D(groundCover,(pos+.5)/${span}.).rgb;
+  GroundUV uv;
+  uv.bed=pos/bedPeriod+field.b*vec2(.19,-.13);
+  uv.shale=shaleOffset(pos)+field.bb*.17;
+  uv.bedDx=dFdx(uv.bed); uv.bedDy=dFdy(uv.bed);
+  uv.shaleDx=dFdx(uv.shale); uv.shaleDy=dFdy(uv.shale);
+  float grain=bedAt(uv,vec2(0.)).r;
+  float gravel=smoothstep(.49,.68,field.g+(grain-.5)*.18);
+  float turf=smoothstep(.41,.57,field.r-gravel*.13+(grain-.5)*.24);
+  float stones=smoothstep(.37,.72,field.g+(grain-.5)*.16)*(1.-.89*turf);
+  vec3 view=cameraPosition-terrainWorld;
+  float footprint=max(length(dFdx(pos)),length(dFdy(pos)));
+  float resolved=1.-smoothstep(.045,.14,footprint);
+  vec2 ray=view.xz/max(.01,max(view.y,.48*length(view.xz))) * resolved;
+  vec2 offset=vec2(0.);
+  if(resolved>.015) offset=parallax(uv,ray,turf,stones);
+
+  vec4 bed=bedAt(uv,offset), shale=shaleAt(uv,offset);
+  vec4 grad=textureGrad(groundSlopes,uv.bed+offset/bedPeriod,uv.bedDx,uv.bedDy);
+  vec2 slope=mix(grad.rg,grad.ba,turf)-.5;
+  slope+=transpose(shaleTurn)*(shale.ba-.5)*stones;
+  slope *= ${(2*slopeRange).toFixed(1)};
+  vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
+  float rock=smoothstep(.002,.013,shale.g*heightRange*stones)*stones;
+  vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
+  vec3 straw=mix(vec3(.100,.090,.053),vec3(.190,.147,.085),field.b);
+  vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
+  // The blade channel is zero on bare soil, including gaps inside a grass patch.
+  float bladeCover=turf*min(1.,bed.g*1.65);
+  vec3 color=mix(mix(soil,gravelBed,gravel),straw,bladeCover);
+  color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
+
+  // Use the same low key light as the fighter and its projected shadow.
+  vec3 sun=normalize(vec3(.30,.45,-1.));
+  float rise=heightAt(uv,offset+normalize(sun.xz)*.055,turf,stones)-reliefHeight(bed,shale,turf,stones);
+  float shadow=smoothstep(.014,.040,rise)*resolved;
+  float direct=max(dot(normal,sun),0.)*(1.-.78*shadow);
+  vec3 toFairy=fairyPosition-terrainWorld;
+  float distanceSq=dot(toFairy,toFairy);
+  float bounce=max(0.,dot(normal,toFairy))*inversesqrt(max(.06,distanceSq));
+  float glow=bounce*(1.-smoothstep(.0,9.,distanceSq))/(.38+distanceSq);
+  return color*((.53+1.19*direct)*(.81+.36*field.b)+vec3(.11,.65,1.72)*glow);
+}
+`;
+
+export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0)) {
+  const cover = new GroundCover(seed), detail = makeDetail();
+  const material = new T.MeshBasicMaterial();
+  material.customProgramCacheKey = () => "ground-relief-v1";
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms,{
+      fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
+      groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
+    });
+    shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
+      '#include <worldpos_vertex>', '#include <worldpos_vertex>\n terrainWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
+    shader.fragmentShader = reliefShader + shader.fragmentShader.replace(
+      '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= groundColor();');
+  };
+  material.addEventListener("dispose",()=>{
+    detail.bed.dispose(); detail.slopes.dispose(); detail.shale.dispose(); cover.texture.dispose();
+  });
+  return { material, cover };
+}

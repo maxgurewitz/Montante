@@ -44,3 +44,16 @@ The five gameplay bodies use original front, left-profile and back studies of th
 | Goat | [Capra Demon, Dark Souls](https://www.youtube.com/watch?v=LN74ocuBark) |
 | Wolf | [Scourge Beast, Bloodborne](https://www.youtube.com/watch?v=ztv-XGEDDLE) |
 | Hyena | [Beastman of Farum Azula, Elden Ring](https://www.youtube.com/watch?v=d5xQFZ684c4) |
+
+## Chimera faces
+
+The lion, ram and serpent share the heavy brow, exposed sclera and tired lower lids seen in Neville Page’s Tuunbaq design for *The Terror*. Each skull has its own modeled orbital structure and eye movement. [Designer interview and concept gallery](https://dramaticopeningshot.com/interviews/press-interviews/the-terror-concept-designer-neville-page-on-bringing-the-tuunbaq-to-terrifying-life/)
+
+The built-in image generator supplied the skin detail for the revised [chimera study](../src/chimera-study.webp). The face regions were registered against the existing front and profile studies before baking the splat geometry.
+
+<details>
+<summary>Image generation prompt</summary>
+
+Precise object edit for a registered 3D game albedo atlas. Edit target is the supplied 3-column by 4-row orthographic creature texture sheet. Keep the 3:4 composition, individual square cells, scale, gaze level, front and left-profile angles, and occupied silhouette of every cell. No lettering, borders, or labels. Change ONLY the facial structure and surface in the front and profile cells of the lion (row 1), ram (row 2) and serpent (row 3). These animals have unsettlingly human faces inspired by the intelligent, exhausted stare of the Tuunbaq in The Terror. Develop realistic gaunt human orbital rims, creased drooping upper lids, a raised furrowed human brow, a fleshy bridge and broad nasal wings, sunken cheeks and folded skin around the mouth, subtly asymmetric. The eyes should be a little too large, wet human eyes, ivory sclera and round brown pupils, with pale thin bloodshot lids. Keep each original pair of eyes in the same location on the sheet. The lion's mane frames a grief-stricken human-browed feline face with leonine muzzle and long fangs; the ram's bony nose and tired human eyelids are under its two great spiral horns, the chin still bearded; the viper's narrow human nasal ridge, tired fleshy periorbital creases and human eyes emerge from its reptilian scales above its fanged open jaw. Coherent per-animal skin and fur colors, weathered tactile dark fantasy naturalism. Heavy realistic anatomy and high-detail natural pigment in soft neutral light. Keep jaws open on the lion and serpent exactly like the source. Preserve rear-view cells and the entire fourth row (headless torso). Front and profile must still match exactly. Transparent outside the figures.
+
+</details>

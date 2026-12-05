@@ -1,0 +1,127 @@
+import * as T from "three";
+import { FairyFigure } from "./fairyFigure";
+
+// Two separately hinged membranes share the same wing root in the drawing.
+// The forewing has a long leading edge; the rounder hindwing ends in a swallowtail.
+function wingMaterial(hind: boolean) {
+  const canvas=document.createElement("canvas");
+  canvas.width=256; canvas.height=256;
+  const ctx=canvas.getContext("2d")!;
+  const shape=new Path2D(hind
+    ? "M 8 128 C 48 127 100 125 164 114 C 179 129 196 146 182 159 Q 193 179 170 184 Q 175 201 151 204 C 149 225 150 242 140 249 Q 133 247 129 213 Q 102 223 93 208 Q 68 217 63 194 Q 43 200 34 177 Q 19 165 8 128 Z"
+    : "M 8 135 C 18 98 71 41 133 21 C 163 11 212 4 245 8 C 242 27 233 53 219 63 Q 223 75 202 89 Q 203 105 179 113 Q 174 131 146 135 Q 127 150 106 142 C 68 152 31 140 8 135 Z");
+  ctx.save();ctx.clip(shape);
+  const g=ctx.createLinearGradient(10,138,202,hind?219:15);
+  g.addColorStop(0,"#456c9f");g.addColorStop(.25,"#8ec9e9");g.addColorStop(.53,hind?"#8ebade":"#c6f5ff");
+  g.addColorStop(.81,"#76a9d9");g.addColorStop(.95,"#47618e");g.addColorStop(1,"#abccf4");
+  ctx.fillStyle=g;ctx.fillRect(0,0,256,256);
+  const veins = hind ? [
+    "M9 130 Q43 150 70 171 T95 211", "M9 130 Q67 166 115 185 L139 233",
+    "M10 131 Q81 153 121 159 Q143 162 170 184", "M10 131 Q69 141 125 138 L184 155",
+    "M67 155 Q95 161 113 181", "M117 159 Q144 162 164 177",
+  ] : [
+    "M7 135 Q50 84 123 52 T243 9","M8 135 Q49 97 101 85 Q142 75 218 58",
+    "M8 135 Q59 109 105 108 Q135 107 178 114","M8 135 Q63 124 106 142",
+    "M63 100 Q81 68 132 23","M100 85 Q123 70 146 44","M103 108 Q141 94 201 88",
+    "M135 105 Q155 112 157 131",
+  ];
+  ctx.strokeStyle="#477caa";ctx.lineWidth=2.8;
+  for(const v of veins) ctx.stroke(new Path2D(v));
+  ctx.strokeStyle="#45618b";ctx.lineWidth=9;ctx.stroke(shape);
+  const spots=hind?[[164,153,7],[157,176,5],[137,194,6],[110,199,4],[83,190,3]]
+    :[[225,27,8],[213,45,5],[199,63,7],[184,78,5],[170,91,4],[145,119,4]];
+  for(const [x,y,r] of spots) {
+    ctx.fillStyle="#defaff";ctx.beginPath();ctx.ellipse(x,y,r,r*.53,-.64,0,Math.PI*2);ctx.fill();
+  }
+  ctx.strokeStyle="#ccf4ff";ctx.lineWidth=2.4;ctx.stroke(shape);
+  ctx.restore();
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  return new T.MeshBasicMaterial({map,side:T.DoubleSide,transparent:true,depthWrite:false,alphaTest:.04});
+}
+
+function aura() {
+  const canvas=document.createElement("canvas"); canvas.width=canvas.height=64;
+  const ctx=canvas.getContext("2d")!, g=ctx.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,"rgba(192,240,255,.35)"); g.addColorStop(.26,"rgba(137,202,255,.18)");
+  g.addColorStop(.60,"rgba(96,164,249,.075)"); g.addColorStop(1,"rgba(75,142,245,0)");
+  ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const sprite=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false}));
+  sprite.scale.setScalar(1.18);sprite.renderOrder=3;
+  return sprite;
+}
+
+export class Fairy {
+  readonly root=new T.Group();
+  private readonly body=new T.Group();
+  private readonly figure=new FairyFigure();
+  private acceleration=0;
+  private readonly wings: {pivot:T.Group;side:number;hind:boolean}[]=[];
+  private readonly speed=new T.Vector3();
+  private readonly target=new T.Vector3();
+  private time=0;
+  private wingPhase=0;
+  private yaw=0;
+
+  constructor() {
+    this.root.name="Fairy companion";
+    this.root.scale.setScalar(.70);
+    this.root.add(this.body,aura());
+    this.body.add(this.figure.mesh);
+    const plane=new T.PlaneGeometry(.46,.51).rotateX(-Math.PI/2).translate(.46*(.5-8/256),0,0);
+    for(const hind of [true,false]) {
+      const material=wingMaterial(hind);
+      for(const side of [-1,1]) {
+        const pivot=new T.Group(), mesh=new T.Mesh(plane,material);
+        mesh.scale.x=side;
+        mesh.renderOrder=hind?1:2;
+        pivot.position.set(side*.023,.088+(hind?-.006:.006),.026);
+        pivot.add(mesh);this.body.add(pivot);
+        this.wings.push({pivot,side,hind});
+      }
+    }
+  }
+
+  reset(player: T.Vector3) {
+    this.time=this.wingPhase=this.yaw=0;
+    this.root.position.copy(player).add(new T.Vector3(1.42,1.71,-.30));
+    this.speed.set(0,0,0);
+    this.root.rotation.y=this.acceleration=0;
+    this.body.rotation.set(0,0,0);
+    this.figure.pose(0,0,0,0,0,0,false,1);
+  }
+
+  update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean) {
+    this.time+=dt;
+    const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);
+    const a=t*.76+.57*Math.sin(t*.43);
+    this.target.set(player.x+1.45*Math.cos(a)+travel.x*.17,
+      player.y+(fallen?.92:1.67)+.21*Math.sin(t*2.9)+.12*Math.sin(t*1.33+.4),
+      player.z+.93*Math.sin(a)-.30+travel.y*.17);
+    // An analytic damped spring makes the fairy trail a turn and catch up without teleporting.
+    const pos=this.root.position, k=4.1+stride*.9, decay=Math.exp(-k*dt);
+    const previousSpeed=Math.hypot(this.speed.x,this.speed.z);
+    this.target.sub(pos);
+    pos.addScaledVector(this.target,1-(1+k*dt)*decay).addScaledVector(this.speed,dt*decay);
+    this.speed.multiplyScalar((1-k*dt)*decay).addScaledVector(this.target,k*k*dt*decay);
+    const dx=this.speed.x, dz=this.speed.z;
+    const pace=Math.hypot(dx,dz);
+    const heading=pace>.14?Math.atan2(-dx,-dz):this.yaw;
+    const turn=Math.atan2(Math.sin(heading-this.yaw),Math.cos(heading-this.yaw));
+    this.yaw+=turn*(-Math.expm1(-dt*4.4));
+    this.acceleration=T.MathUtils.damp(this.acceleration,(pace-previousSpeed)/Math.max(dt,.001),6,dt);
+    const cruise=T.MathUtils.smoothstep(pace,.7,6.2);
+    const toPlayer=Math.atan2(pos.x-player.x,pos.z-player.z)-this.yaw;
+    const look=Math.atan2(Math.sin(toPlayer),Math.cos(toPlayer));
+    this.root.rotation.y=this.yaw;
+    this.body.rotation.z=T.MathUtils.damp(this.body.rotation.z,T.MathUtils.clamp(turn*.53,-.72,.72),6,dt);
+    this.body.rotation.x=T.MathUtils.damp(this.body.rotation.x,-.08-.77*cruise-.014*this.acceleration+.10*this.speed.y,7,dt);
+    this.figure.pose(t,pace,this.speed.y,turn,this.acceleration,look,fallen,dt);
+    this.wingPhase+=dt*(22+5*cruise+2.4*Math.max(0,this.speed.y)+1.5*Math.sin(t*1.7));
+    for(const {pivot,side,hind} of this.wings) {
+      const beat=Math.sin(this.wingPhase-(hind?.45:0));
+      pivot.rotation.z=side*(.43+(.61+.10*side*Math.sin(turn))*beat);
+      pivot.rotation.x=(hind?.16:.06) + .12*Math.cos(this.wingPhase);
+    }
+  }
+}

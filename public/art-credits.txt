@@ -10,6 +10,12 @@ https://github.com/mrdoob/three.js/tree/r180/examples/models/gltf/LeePerrySmith
 The derivative reshapes the head and changes the pigmentation, eye and scars.
 Geometry, normals and color are resampled into a compact Gaussian surface.
 
+The trees use the grain and surface normals from Rob Tuytel's Bark Brown 01
+and individual leaf silhouettes and veins from Poly Haven's Island Tree 01.
+Both source assets are CC0. The branching, root flares and autumn colors are procedural.
+https://polyhaven.com/a/bark_brown_01
+https://polyhaven.com/a/island_tree_01
+
 Body anatomy and rig measurements are adapted from MakeHuman HM08 and its
 adult male morph, released as CC0 by the MakeHuman project.
 https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data

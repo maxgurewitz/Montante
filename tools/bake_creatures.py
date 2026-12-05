@@ -60,9 +60,83 @@ def axis_distance(scan, coords):
     return field
 
 
-def surface(atlas, species, row):
-    size=np.array(SIZE[species][row])
-    counts=np.maximum(9,np.ceil(size/(.025 if row==0 else .043)).astype(int))
+def lion_torso_field(x, y, z):
+    # Sections run from brisket to tail socket. Width and depth are in
+    # normalized atlas space; y increases from withers toward the ground.
+    stations = np.array([
+        # z, half-width, dorsal edge, ventral edge
+        [0.00, 0.00, .49, .49], [.07, .32, .14, .82],
+        [.18, .45, .06, .94], [.32, .46, .11, .97],
+        [.46, .398, .17, .85], [.60, .295, .20, .71],
+        [.68, .263, .20, .63], [.78, .278, .20, .64],
+        [.86, .267, .22, .66], [.94, .184, .30, .59],
+        [1.0, 0.00, .44, .44],
+    ])
+    depth = (stations[:, 3]-stations[:, 2])/2
+    center = (stations[:, 3]+stations[:, 2])/2
+
+    def profile(values):
+        # Cubic sections join with a shared tangent. Interpolating squared
+        # radii gives the closed chest and rump rounded endcaps.
+        axis = stations[:, 0]
+        slopes = np.gradient(values, axis)
+        i = np.clip(np.searchsorted(axis, z)-1, 0, len(axis)-2)
+        span = axis[i+1]-axis[i]
+        t = np.clip((z-axis[i])/span, 0, 1)
+        return ((1+2*t)*(1-t)**2*values[i] + t*(1-t)**2*span*slopes[i]
+                + t*t*(3-2*t)*values[i+1] + t*t*(t-1)*span*slopes[i+1])
+
+    mid = profile(center)
+    radius_y = np.sqrt(np.maximum(.00001, profile(depth**2)))
+    height = (y-mid)/radius_y
+    radius_x = np.sqrt(np.maximum(.00001, profile(stations[:, 1]**2)))
+    # Oblique ribs wrap the lateral wall, underneath the scapula and short
+    # of the tucked flank. The sternum is narrower than the upper barrel.
+    ribs = np.zeros_like(height)
+    for rib_z in (.27, .323, .378, .434, .491, .55):
+        arc = rib_z - .055*height - .023*height**2
+        ribs += np.exp(-((z-arc)/.014)**2)
+    flank = np.exp(-((height-.04)/.69)**4)
+    width = radius_x*(1-.16*np.maximum(height, 0).clip(0, 1)) + .022*ribs*flank
+    shoulder = np.exp(-((z-.21-.055*height)/.055)**2 - ((height+.30)/.48)**2)
+    hip = np.exp(-((z-.825)/.077)**2 - ((height+.35)/.45)**2)
+    width += .018*shoulder + .009*hip
+    field = 1-((x-.5)/width)**2-height**2
+    # One signed surface includes the breast, scapula, haunch and upper
+    # limbs. A smooth union removes the facing surfaces inside each joint.
+    field = np.where((z>0)&(z<1), field*.22, -3.0)
+    px, py, pz = abs(x-.5)*1.24, (.5-y)*1.30, (z-.5)*2.55
+    for rear in (False, True):
+        origin_x, origin_z = (.232,.76) if rear else (.315,-.76)
+        # Elbow points caudally; stifle carries the quadriceps cranially.
+        # The narrow proximal tip is buried inside the existing rib cage.
+        sections = np.array([
+            # height in torso space, center x offset, z offset, width, depth
+            [-.596,-.005,-.020,.015,.020],[-.548,.006,-.035,.084,.100],
+            [-.464,.023,-.04,.106,.141],[-.30,.026,-.022,.131,.168],
+            [-.12,.020,.011,.144,.199],[.065,.006,.038,.134,.214],
+            [.230,-.029,.040,.101,.171],[.365,-.060,.037,.023,.060]
+        ] if rear else [
+            [-.513,-.004,.014,.018,.025],[-.468,.003,.032,.081,.101],
+            [-.392,.010,.055,.105,.123],[-.245,.020,.035,.125,.158],
+            [-.092,.025,-.020,.143,.188],[.060,.024,-.043,.145,.197],
+            [.225,-.008,.007,.122,.180],[.395,-.058,.115,.077,.117],
+            [.454,-.093,.146,.017,.025]
+        ])
+        cx, cz, w, d = [np.interp(py,sections[:,0],sections[:,j]) for j in range(1,5)]
+        limb = (1.-np.sqrt(((px-origin_x-cx)/w)**2+((pz-origin_z-cz)/d)**2))*np.minimum(w,d)
+        limb = np.minimum(limb,np.minimum(py-sections[0,0],sections[-1,0]-py))
+        blend = .096 if rear else .109
+        h = np.maximum(blend-abs(field-limb),0.)/blend
+        field = np.maximum(field,limb) + .25*blend*h*h
+    return field
+
+
+def surface(atlas, species, row, dimensions=None):
+    size=np.array(SIZE[species][row] if dimensions is None else dimensions)
+    lion_torso = species == 5 and row == 3
+    spacing = .025 if row == 0 or lion_torso or (species == 5 and row == 2) else .043
+    counts=np.maximum(9,np.ceil(size/spacing).astype(int))
     coords=[np.linspace(-1/n,1+1/n,n+3) for n in counts]
     x,y,z=coords
     # Individual flyaway hairs belong to the strand layer. A one-pixel gap
@@ -72,7 +146,9 @@ def surface(atlas, species, row):
     masks=np.asarray(alpha.filter(ImageFilter.GaussianBlur(1.6)))>120
     masks=np.stack([masks[:,:TILE],masks[:,TILE:2*TILE]])
     field=np.full(tuple(map(len,coords)), -3.)
-    for j,v in enumerate(y):
+    if lion_torso:
+        field = np.maximum(-3, lion_torso_field(x[:,None,None], y[None,:,None], z[None,None,:]))
+    for j,v in enumerate([] if lion_torso else y):
         if not 0<=v<=1: continue
         iy=min(TILE-1,int(v*TILE))
         ax=axis_distance(masks[0,iy],x)[:,None]
@@ -109,7 +185,31 @@ def surface(atlas, species, row):
                 radius=(a[3]+t*(b[3]-a[3]))*size[0]
                 dist2=((xx-a[0]-t*(b[0]-a[0]))*size[0])**2+((v-a[1]-t*(b[1]-a[1]))*size[1])**2+((z-a[2]-t*(b[2]-a[2]))*size[2])**2
                 f=np.maximum(f,1-dist2/radius**2)
+        if species == 5 and row in (0, 2):
+            # Model the shelf over the orbit, its hollow, the zygoma and the
+            # nasal bridge in the same space as the two photographic studies.
+            eye_x, eye_y = (.119, .359) if row == 0 else (.222, .287)
+            lateral = abs(x[:, None] - .5)
+            def relief(cx, cy, rx, ry):
+                return np.exp(-((lateral-cx)/rx)**2 - ((v-cy)/ry)**2)
+            brow = relief(eye_x, eye_y-.083+.13*lateral, .098, .043)
+            orbit = relief(eye_x, eye_y, .068, .035)
+            cheek = relief(eye_x+.042, eye_y+.113, .087, .052)
+            bridge = relief(0, eye_y+.058, .036, .153)
+            hollow = relief(eye_x+.024, eye_y+.188, .068, .058)
+            front = np.clip((.56-z[None,:])/.34, 0, 1)
+            f += front**2 * (.57*brow - .35*orbit + .32*cheek + .37*bridge - .21*hollow)
         field[:,j,:]=np.maximum(-3,f)
+    if species == 5 and row in (0, 2):
+        # Smooth the visual hull across neighbouring scanlines; whiskers and
+        # stray mane hairs in a silhouette must not cut shelves into the face.
+        for axis in range(3):
+            pad = [(0,0)]*3
+            pad[axis] = (2,2)
+            padded = np.pad(field, pad, mode="edge")
+            taps = np.moveaxis(padded, axis, 0)
+            blended = (taps[:-4]+4*taps[1:-3]+6*taps[2:-2]+4*taps[3:-1]+taps[4:])/16
+            field = np.moveaxis(blended, 0, axis)
     # Surface nets: one oriented sample at the mean edge crossing of each
     # boundary voxel, including the underside and overhanging surfaces.
     corners=np.array([[i,j,k] for i in (0,1) for j in (0,1) for k in (0,1)])
@@ -143,13 +243,23 @@ def surface(atlas, species, row):
     return dict(size=size.tolist(),grid=counts.tolist(),centers=centers,data=base64.b64encode(packed.tobytes()).decode())
 
 
-OUT.mkdir(exist_ok=True)
-for i,name in enumerate(SPECIES):
-    path=OUT/(name+".webp")
-    if len(sys.argv)>1:
-        atlas=make_plate(Path(sys.argv[1])/(name+".png"),ROWS[i])
-        atlas.save(path,quality=92,method=6,exact=True)
-    atlas=Image.open(path).convert("RGBA")
-    parts=[surface(atlas,i,r) for r in range(4)]
-    (OUT/(name+".json")).write_text(json.dumps(parts,separators=(',',':'))+'\n')
-    print(name,[len(p['data'])//8 for p in parts],flush=True)
+if __name__ == '__main__':
+    OUT.mkdir(exist_ok=True)
+    if sys.argv[1:] == ['chimera']:
+        atlas = Image.open(OUT.parent/'chimera-study.webp').convert('RGBA')
+        # The ram uses its own anatomical lofts and helical horns. Row 1
+        # supplies their albedo only.
+        dimensions = {"lion":(0,(1.15,1.13,1.12)), "serpent":(2,(.60,.35,.69)),
+                      "torso":(3,(1.24,1.30,2.55))}
+        parts = {name:surface(atlas,5,row,size) for name,(row,size) in dimensions.items()}
+        (OUT.parent/'chimera-study.json').write_text(json.dumps(parts,separators=(',',':'))+'\n')
+        sys.exit(0)
+    for i,name in enumerate(SPECIES):
+        path=OUT/(name+".webp")
+        if len(sys.argv)>1:
+            atlas=make_plate(Path(sys.argv[1])/(name+".png"),ROWS[i])
+            atlas.save(path,quality=92,method=6,exact=True)
+        atlas=Image.open(path).convert("RGBA")
+        parts=[surface(atlas,i,r) for r in range(4)]
+        (OUT/(name+".json")).write_text(json.dumps(parts,separators=(',',':'))+'\n')
+        print(name,[len(p['data'])//8 for p in parts],flush=True)

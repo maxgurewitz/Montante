@@ -115,8 +115,9 @@ export class CapeCloth {
   }
   private rotation = new T.Quaternion();
   private one = new T.Vector3(1, 1, 1);
-  update(time: number) {
+  update(time: number, run = 0) {
     this.node.updateWorldMatrix(true, false);
+    this.inverse.copy(this.node.matrixWorld).invert();
     this.anchor.setFromMatrixPosition(this.node.matrixWorld);
     const dt = time - this.previousTime;
     this.previousTime = time;
@@ -141,6 +142,8 @@ export class CapeCloth {
         b.getWorldPosition(cap.b);
         cap.r = r;
       }
+      const slipstream = T.MathUtils.smoothstep(run,.36,.94);
+      const chin = this.capsules[0].b.y;
       while (this.remainder >= step) {
         this.remainder -= step;
         for (let i = 0; i < this.pos.length; i++) {
@@ -179,13 +182,26 @@ export class CapeCloth {
             if (!fixedA) a.add(v);
             if (!fixedB) b.sub(v);
           }
-          for (let i = columns; i < this.pos.length; i++)
+          for (let i = columns; i < this.pos.length; i++) {
             this.collide(this.pos[i]);
+            if (i < columns*3) {
+              const p = this.pos[i], local = this.scratch.copy(p).applyMatrix4(this.inverse);
+              const clearance = this.rest[i].z - .022;
+              if (local.z < clearance) {
+                local.z = clearance;
+                p.copy(local).applyMatrix4(this.node.matrixWorld);
+              }
+            }
+            // The collar is sewn to the shoulders. Once the fighter leans
+            // into a sprint, the free fabric streams below the nape.
+            const p = this.pos[i], lower = Math.floor(i/columns)/(rows-1);
+            const ceiling = chin-.052-.12*lower;
+            if (p.y>ceiling) p.y-=(p.y-ceiling)*slipstream;
+          }
         }
       }
     }
     this.lastAnchor.copy(this.anchor);
-    this.inverse.copy(this.node.matrixWorld).invert();
     for (let i = 0; i < this.pos.length; i++)
       this.local[i].copy(this.pos[i]).applyMatrix4(this.inverse);
     for (let i = 0; i < columns; i++) this.local[i].copy(this.rest[i]);
@@ -202,6 +218,7 @@ export class CapeCloth {
     }
   }
   sample(p: T.Vector3) {
+    const freedom = T.MathUtils.smoothstep(-p.y,.025,.23);
     const t = clamp((0.018 - p.y) / 1.14, 0, 1),
       x = clamp(((p.x + 0.11 * t * t) / (0.18 + 0.2 * t) + 1) * 2, 0, 4),
       y = t * 7;
@@ -217,7 +234,7 @@ export class CapeCloth {
           this.scratch.copy(src).applyMatrix4(this.bones[(j + v) * 5 + i + u]),
           (u ? dx : 1 - dx) * (v ? dy : 1 - dy),
         );
-    return p;
+    return p.lerp(src,1-freedom);
   }
   dispose() {
     this.material.dispose();

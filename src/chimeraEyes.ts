@@ -1,0 +1,162 @@
+import * as T from "three";
+import type { Splat } from "./splats";
+
+const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const up=v(0,1,0);
+const specs=[
+  {place:[.140,.153,-.376],normal:[.42,.26,-.87],radius:.096,front:[.118,.363,.051,.026],side:[.218,.356,.039,.026],mid:.501},
+  {place:[.149,.147,-.185],normal:[.72,.31,-.62],radius:.090,front:[.107,.366,.049,.025],side:[.253,.364,.041,.024],mid:.505},
+  {place:[.132,.075,-.203],normal:[.37,.67,-.64],radius:.066,front:[.223,.290,.099,.043],side:[.332,.282,.075,.042],mid:.501},
+];
+
+function socket(kind:number, side:number) {
+  const s=specs[kind], center=v(...s.place), axis=v(...s.normal).normalize();
+  center.x*=side;
+  axis.x*=side;
+  const right=up.clone().cross(axis).normalize(), vertical=axis.clone().cross(right);
+  const rest=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(right,vertical,axis));
+  return {center,right,vertical,axis,rest,r:s.radius};
+}
+
+// A globe, a hooded upper lid, and a lower lid carried by the cheek shelf.
+// They are part of the skull's splat geometry so a severing plane cuts them too.
+export function orbitalSculpt(kind:number,skull:Splat[]) {
+  const samples:Splat[]=[];
+  for(const side of [-1,1]){
+    const {center,right,vertical,axis,rest,r}=socket(kind,side);
+    samples.push({p:center.toArray(),s:[r,r,r*1.028],q:rest,c:0x9c8277,skin:"eye",rough:.10});
+    // Fit the outer seam to the animal's actual skin rather than the tangent
+    // plane of the socket. The temple falls away sharply behind the ram eye.
+    const skin=skull.flatMap(sample=>{
+      if(sample.fiber || sample.skin || !sample.q)return [];
+      const d=v(...sample.p).sub(center),x=d.dot(right)/r,y=d.dot(vertical)/r,z=d.dot(axis)/r;
+      if(Math.abs(x)>2.8 || Math.abs(y)>2.6 || Math.abs(z)>2.5)return [];
+      const n=v(0,0,1).applyQuaternion(sample.q),slope=n.dot(axis);
+      if(Math.abs(slope)<.23)return [];
+      return [{x,y,z,dx:-n.dot(right)/slope,dy:-n.dot(vertical)/slope}];
+    });
+    const rimDepth=Array.from({length:64},(_,i)=>{
+      const a=i*2*Math.PI/64,c=Math.cos(a),s=Math.sin(a);
+      const x=1.80*c,y=s*(s>0?1.63:1.455)*(1-.22*c*c)-.095*side*c;
+      const close=skin.map(p=>({p,d:(x-p.x)**2+(y-p.y)**2})).sort((a,b)=>a.d-b.d).slice(0,4);
+      let sum=0,weights=0;
+      for(const {p,d} of close){
+        const w=1/(.012+d);
+        sum+=w*(p.z+T.MathUtils.clamp(p.dx*(x-p.x)+p.dy*(y-p.y),-.65,.65));weights+=w;
+      }
+      return weights?T.MathUtils.clamp(sum/weights-.28,-2.4,1.25):-.9;
+    });
+    function lid(a:number,t:number) {
+      const c=Math.cos(a), s=Math.sin(a), upper=Math.max(s,0), lower=Math.max(-s,0);
+      const smooth=T.MathUtils.smoothstep;
+      const x=c*(.92+.88*t), y=s*((s>0?.51:.415)+(s>0?1.12:1.04)*t)*(1-.22*c*c)-.095*side*c;
+      const edge=Math.sqrt(Math.max(.02,1-x*x-y*y));
+      // The fleshy lid clears the cornea. Above the crease a heavy brow grows
+      // into the bridge; below, the malar arch rises toward the temple.
+      const crease=Math.exp(-(((t-.36)/.13)**2));
+      const ridge=Math.exp(-(((t-.58)/.25)**2));
+      const seam=(a/(2*Math.PI)*64+128)%64,lo=Math.floor(seam);
+      const skinDepth=T.MathUtils.lerp(rimDepth[lo],rimDepth[(lo+1)%64],seam-lo);
+      const relief=edge+.060+.088*Math.exp(-((t/.12)**2))-.17*crease*(upper+.45*lower)
+        +ridge*(.49*upper+.24*lower+.12*(1-side*c));
+      const depth=T.MathUtils.lerp(relief,skinDepth,smooth(t,.50,1));
+      return center.clone().addScaledVector(right,x*r).addScaledVector(vertical,y*r).addScaledVector(axis,depth*r);
+    }
+    const around=48, rings=11;
+    for(let j=0;j<rings;j++)for(let i=0;i<around;i++){
+      const a=2*Math.PI*(i+.5+.20*(j%2))/around,t=(j+.5)/rings;
+      const du=lid(a+Math.PI/around,t).sub(lid(a-Math.PI/around,t));
+      const dv=lid(a,t+.5/rings).sub(lid(a,t-.5/rings));
+      const w=du.length(),h=dv.length();
+      const normal=dv.clone().cross(du).normalize(),u=du.normalize();
+      const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(u,normal.clone().cross(u),normal));
+      const pigment=new T.Color(t<.12 ? 0x87605a : 0x796352);
+      samples.push({p:lid(a,t).toArray(),s:[.76*w,.80*h,.0022],q,c:pigment,rough:.54+.41*t,skin:"orbit"});
+    }
+  }
+  return samples;
+}
+
+export class ChimeraEyes {
+  private readonly sockets;
+  private readonly rotations:T.Quaternion[];
+  private readonly target=v();
+  private readonly direction=v();
+  private readonly turn=new T.Quaternion();
+  private readonly local=new T.Euler(0,0,0,"YXZ");
+  private readonly life={value:1};
+
+  constructor(private readonly skull:T.Group, mesh:T.Mesh, kind:number) {
+    this.sockets=[socket(kind,-1),socket(kind,1)];
+    this.rotations=this.sockets.map(s=>s.rest.clone());
+    const spec=specs[kind],material=mesh.material as T.ShaderMaterial;
+    material.defines.CHIMERA_GAZE=1;
+    Object.assign(material.uniforms,{
+      eyeRotation:{value:this.rotations},eyeLife:this.life,
+      orbitFront:{value:new T.Vector4(...spec.front)},orbitSide:{value:new T.Vector4(...spec.side)},
+      orbitMid:{value:spec.mid},orbitRadius:{value:spec.radius},orbitCenter:{value:this.sockets[1].center},
+      orbitAxis:{value:this.sockets[1].axis},orbitRight:{value:this.sockets[1].right},orbitUp:{value:this.sockets[1].vertical},
+    });
+  }
+  stop(){this.life.value=0;}
+  track(player:T.Vector3,dt:number){
+    if(!this.life.value)return;
+    this.target.copy(player).y+=1.36;
+    this.skull.worldToLocal(this.target);
+    const follow=-Math.expm1(-dt*18);
+    for(let i=0;i<2;i++){
+      const s=this.sockets[i],dir=this.direction.subVectors(this.target,s.center);
+      const x=dir.dot(s.right), y=dir.dot(s.vertical), z=dir.dot(s.axis);
+      if(dir.lengthSq()<1e-10)continue;
+      const yaw=T.MathUtils.clamp(Math.atan2(x,Math.max(.0001,z)),-.98,.98);
+      const pitch=T.MathUtils.clamp(Math.atan2(y,Math.hypot(x,z)),-.76,.69);
+      this.turn.setFromEuler(this.local.set(-pitch,yaw,0)).premultiply(s.rest);
+      this.rotations[i].slerp(this.turn,follow);
+    }
+  }
+}
+
+export const chimeraEyeShader = /* glsl */`
+#ifdef CHIMERA_GAZE
+uniform vec4 orbitFront,orbitSide;
+uniform float orbitMid,orbitRadius,eyeLife;
+uniform vec3 orbitCenter,orbitAxis,orbitRight,orbitUp;
+vec3 orbitSpace(vec3 p) {
+  p.x=abs(p.x);
+  vec3 d=(p-orbitCenter)/orbitRadius;
+  return vec3(dot(d,orbitRight),dot(d,orbitUp),dot(d,orbitAxis));
+}
+// Remove the photographed cornea from both projection plates. Preserve skin
+// folds outside the opening, including on surfaces seen edge-on.
+vec4 orbitalStudy(float column,vec2 uv,float side){
+  vec4 shape=column>.5?orbitSide:orbitFront;
+  vec2 c=vec2(column>.5?shape.x:orbitMid-side*shape.x,shape.y);
+  vec2 p=(uv-c)/shape.zw;
+  vec4 skin=studyView(column,uv);
+  float mask=1.-smoothstep(.92,1.55,length(p*vec2(.86,.92)));
+  if(mask>0.) {
+    vec4 fold=studyView(column,vec2(uv.x,c.y+shape.w*(1.65+.22*p.y)));
+    skin.rgb=mix(skin.rgb,fold.rgb,mask);
+  }
+  return skin;
+}
+vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
+  vec3 q=normalize(sphere);
+  float radial=length(q.xy),r=radial/.57;
+  float a=atan(q.y,q.x+.00001);
+  float fiber=.5+.5*sin(51.*a+4.1*sin(13.*a)+7.*r);
+  float light=clamp(dot(n,key),0.,1.);
+  vec3 iris=mix(vec3(.082,.043,.023),vec3(.26,.154,.074),fiber*(.58+.22*cos(12.*r)));
+  iris*=1.-.72*smoothstep(.75,.98,r);
+  iris=mix(vec3(.006,.004,.004),iris,smoothstep(.37,.49,r));
+  vec3 sclera=mix(vec3(.43,.366,.285),vec3(.22,.135,.103),smoothstep(.38,.96,radial));
+  float vein=sin(a*17.+5.*sin(6.*a+q.y*7.)+radial*19.);
+  sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
+  vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
+  vec3 h=normalize(key+viewDir);
+  float wet=pow(max(0.,dot(n,h)),82.);
+  float glint=fire.w*pow(max(0.,dot(n,normalize(fire.xyz+viewDir))),40.);
+  return pigment*(.47+.40*sky+.55*light)+(.42*wet+vec3(.24,.085,.032)*glint)*(.30+.70*eyeLife);
+}
+#endif
+`;

@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
 export class SplatResolve {
+  readonly heat = new HeatHaze();
   private readonly size = new THREE.Vector2();
   private readonly target: THREE.WebGLRenderTarget;
   private readonly screen = new THREE.Scene();
@@ -21,6 +23,7 @@ export class SplatResolve {
     });
     this.material = new THREE.ShaderMaterial({
       uniforms: {
+        ...this.heat.uniforms,
         colorMap: { value: this.target.texture },
         depthMap: { value: this.target.depthTexture },
         dimensions: { value: this.size },
@@ -40,10 +43,12 @@ export class SplatResolve {
           float n = clipRange.x, f = clipRange.y;
           return (n*f) / max(.00001, f - texture2D(depthMap, uv).r * (f-n));
         }
+        ${pulseRefraction}
         void main() {
           vec2 pixel = 1.0 / dimensions;
-          float centerZ = eyeDepth(uvScreen);
-          vec3 center = texture2D(colorMap, uvScreen).rgb;
+          vec2 uv = refractPulses(uvScreen, pixel);
+          float centerZ = eyeDepth(uv);
+          vec3 center = texture2D(colorMap, uv).rgb;
           float coverage = 1.0, occlusion = 0.0;
           vec3 color = center;
           // Perspective-scaled sampling keeps contact shadows in the folds of
@@ -54,13 +59,13 @@ export class SplatResolve {
             float a = float(i)*2.399963;
             vec2 axis = vec2(cos(a), sin(a));
             float u = (float(i)+.5)/8.;
-            vec2 closeUV = uvScreen + axis*pixel*(.6+1.35*u);
+            vec2 closeUV = uv + axis*pixel*(.6+1.35*u);
             float closeZ = eyeDepth(closeUV);
             float weight = exp(-1.6*u) * exp(-abs(closeZ-centerZ)/softness) * .43;
             color += texture2D(colorMap, closeUV).rgb * weight;
             coverage += weight;
 
-            float dz = centerZ - eyeDepth(uvScreen + axis*pixel*radius*(.55+.8*u));
+            float dz = centerZ - eyeDepth(uv + axis*pixel*radius*(.55+.8*u));
             occlusion += smoothstep(.016,.15,dz) * (1.-smoothstep(.16,.65,dz));
           }
           color /= coverage;
@@ -82,16 +87,25 @@ export class SplatResolve {
     this.screen.add(triangle);
   }
 
+  prepare(objects: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera) {
+    // The offscreen color space participates in Three's program cache key.
+    const previous = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.target);
+    try { return this.renderer.compileAsync(objects,camera,scene); }
+    finally { this.renderer.setRenderTarget(previous); }
+  }
+
   render(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
-    ...wakes: AirWake[]
+    ...wakes: Pick<AirWake, "visible" | "scene" | "material">[]
   ) {
     this.renderer.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x, this.size.y);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);
+    this.heat.project(camera, this.size);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);
     for (const wind of wakes) {

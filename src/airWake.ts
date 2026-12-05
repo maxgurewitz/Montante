@@ -17,6 +17,8 @@ export class AirWake {
   private geometry = new T.BufferGeometry();
   private samples: Sample[] = [];
   private time = 0;
+  private readonly heelPos=new T.Vector3();
+  private readonly tipPos=new T.Vector3();
   private cutting = false;
   private readonly point = new T.Vector3();
   private readonly next = new T.Vector3();
@@ -121,14 +123,20 @@ export class AirWake {
     tip: T.Object3D,
     intensity = 1,
   ) {
+    if(active){
+      heel.getWorldPosition(this.heelPos);
+      tip.getWorldPosition(this.tipPos);
+    }
+    this.updatePoints(dt,active,this.heelPos,this.tipPos,intensity);
+  }
+  updatePoints(dt:number,active:boolean,heel:T.Vector3,tip:T.Vector3,intensity=1){
     const lanes = this.lanes;
     this.time += dt;
     while (this.samples.length && this.time - this.samples[0].time > life)
       this.samples.shift();
     if (active) {
       if (!this.cutting) this.samples.length = 0;
-      const h = heel.getWorldPosition(new T.Vector3()),
-        p = tip.getWorldPosition(new T.Vector3());
+      const h=heel.clone(),p=tip.clone();
       const last = this.samples[this.samples.length - 1];
       // Bound sampling by time even on high refresh-rate phones.
       if (!last || this.time - last.time >= 1 / 180) {
