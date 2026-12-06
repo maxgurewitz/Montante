@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Triangle, Vector3 } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, SwordHitbox, BladeVolume, bladeLength, bladeContact, ramContact, trunkContact;
@@ -99,24 +99,58 @@ test("fitting the point extends ordinary, boss and tree contact, including the s
   }
 });
 
-test("whirlwind sweeps the extra quarter of either blade and leaves targets beyond the tip untouched", async () => {
+test("Gale gloves sweep a quarter beyond the bare blade", async () => {
   const {whirlwindBladeScale}=await server.ssrLoadModule("/src/whirlwind.ts");
   const volume=new SwordHitbox();
-  for(const hasPoint of [false,true]){
-    const length=bladeLength*(hasPoint ? 1.5 : 1);
-    // Lay the sword horizontally and move it past a target between frames.
-    const pose=z=>new Matrix4().makeRotationZ(-Math.PI/2).setPosition(4,1,z);
-    const near=target(4+1.20*length,1,0), far=target(4+1.25*(length+.18)+.08,1,0);
-    for(const spinning of [false,true,false]){
-      const from=pose(-.25), to=pose(.25);
-      if(spinning){from.scale(whirlwindBladeScale);to.scale(whirlwindBladeScale);}
-      const {a,b}=sweep(from,to,hasPoint,volume);
-      assert.equal(volume.contains(near.position),spinning);
-      assert.equal(!!bladeContact(near,a,b,volume),spinning);
-      assert.equal(!!bladeContact(far,a,b,volume),false);
-    }
-    for(const mesh of [near,far]){mesh.geometry.dispose();mesh.material.dispose();}
+  // Lay the sword horizontally and move it past a target between frames.
+  const pose=z=>new Matrix4().makeRotationZ(-Math.PI/2).setPosition(4,1,z);
+  const near=target(4+1.20*bladeLength,1,0), far=target(4+1.25*(bladeLength+.18)+.08,1,0);
+  for(const spinning of [false,true,false]){
+    const from=pose(-.25), to=pose(.25);
+    if(spinning){from.scale(whirlwindBladeScale);to.scale(whirlwindBladeScale);}
+    const {a,b}=sweep(from,to,false,volume);
+    assert.equal(!!bladeContact(near,a,b,volume),spinning);
+    assert.equal(!!bladeContact(far,a,b,volume),false);
   }
+  for(const mesh of [near,far]){mesh.geometry.dispose();mesh.material.dispose();}
+});
+
+test("the fitted Whirlwind blade, its bloodied steel and its hitbox extend and retract together", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
+  const hero=new Figure(false,0), blood=new FighterBlood(hero), volume=new SwordHitbox();
+  const weapon=hero.bladeHeel.parent;
+  const pointAt=ratio=>weapon.localToWorld(new Vector3(.035,hero.bladeHeel.position.y+ratio*bladeLength,0));
+  try {
+    hero.setSwordPoint(true);
+    const mesh=hero.pointCaster.bones[0].node;
+    const stretch=mesh.material.uniforms.bladeStretch;
+    for(const weight of [0,.5,1,.5,0]) {
+      hero.setWhirlwindBlade(weight);
+      const heel=hero.bladeHeel.getWorldPosition(new Vector3());
+      const tip=hero.bladeTip.getWorldPosition(new Vector3());
+      const length=1.5*(1+.5*weight)*bladeLength;
+      assert.ok(Math.abs(heel.distanceTo(tip)-length)<1e-6);
+      assert.equal(mesh.material.uniforms.bladeStretch,stretch);
+      assert.equal(stretch.value,1+.5*weight);
+      volume.sweep(hero.bladeHeel.matrixWorld,hero.bladeHeel.matrixWorld,true);
+      assert.ok(volume.contains(tip));
+      assert.equal(volume.contains(pointAt(2.1)),weight===1);
+      assert.ok(!volume.contains(pointAt(2.45)));
+      if(weight===1) {
+        blood.hit({point:pointAt(15),edgeFraction:.95,edgeSide:1,speed:12},false);
+        assert.equal(mesh.material,weapon.children[0].material);
+        assert.ok(Math.abs(mesh.material.uniforms.bloodMarks.value[0].y -
+          (hero.bladeHeel.position.y+.95*1.5*bladeLength))<1e-6);
+      }
+    }
+    hero.setSwordPoint(false);
+    hero.setWhirlwindBlade(1);
+    assert.equal(stretch.value,1);
+    assert.ok(!mesh.visible);
+    assert.equal(hero.restingBladeLength,bladeLength);
+  } finally {blood.reset();hero.dispose();}
 });
 
 test("the falling slam sweeps a height-scaled damage core inside the stagger ring", async () => {

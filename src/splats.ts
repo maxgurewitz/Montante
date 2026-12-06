@@ -9,6 +9,7 @@ import { chimeraEyeShader } from "./chimeraEyes";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
+import { greatsword } from "./greatsword";
 
 export type Splat = {
   p: [number, number, number];
@@ -57,6 +58,9 @@ export const splatVertexShader = /* glsl */ `
 uniform mat4 worldToLift;
 flat varying float cabinLight;
 ${liftLighting}
+#endif
+#ifdef SWORD_BLADE
+uniform float bladeStretch;
 #endif
 #if defined(PLANAR_SHADOW) && defined(CUT_SECTION)
 uniform vec4 cutPlane;
@@ -415,8 +419,14 @@ void main() {
     mat4 fairyFrame=fairyBones[int(fairyJoint)];
     posed=(fairyFrame*vec4(posed,1.)).xyz;
   #endif
-  vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
   mat3 modelView = mat3(modelViewMatrix);
+  #ifdef SWORD_BLADE
+    if (center.y >= ${greatsword.heel}) {
+      posed.y = ${greatsword.heel} + (posed.y - ${greatsword.heel}) * bladeStretch;
+      modelView[1] *= bladeStretch;
+    }
+  #endif
+  vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
   #ifdef LION_SKIN
     modelView*=coatAxes;
   #elif defined(CHIMERA_RAM_NECK)

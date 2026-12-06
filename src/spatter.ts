@@ -39,7 +39,10 @@ export class FighterBlood {
         FIGHTER_BLOOD: 1,
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
-      if (blade) material.uniforms.cuttingLength = original.uniforms.cuttingLength;
+      if (blade) {
+        material.uniforms.cuttingLength = original.uniforms.cuttingLength;
+        material.uniforms.bladeStretch = original.uniforms.bladeStretch;
+      }
       material.uniforms.brazierCenters = original.uniforms.brazierCenters;
       if (original.uniforms.fairyHealing) {
         material.uniforms.fairyHealing = original.uniforms.fairyHealing;
@@ -67,12 +70,10 @@ export class FighterBlood {
     g.root.updateWorldMatrix(true, true);
     const weapon = g.bladeHeel.parent!;
     const blade = weapon.children[0] as T.Mesh;
-    const height = T.MathUtils.lerp(
-      g.bladeHeel.position.y,
-      g.bladeTip.position.y,
-      blow.edgeFraction,
-    );
-    const x = Math.min(0.14, (g.bladeTip.position.y - height) * 0.36) * (blow.edgeSide || 1);
+    // Marks live in the steel's rest coordinates as the spinning blade extends.
+    const restTip = g.bladeHeel.position.y + g.restingBladeLength;
+    const height = T.MathUtils.lerp(g.bladeHeel.position.y, restTip, blow.edgeFraction);
+    const x = Math.min(0.14, (restTip - height) * 0.36) * (blow.edgeSide || 1);
     const rand = Math.random;
     this.mark(blade, new T.Vector3(x, height, 0), lethal ? 0.17 : 0.13, true);
     this.mark(

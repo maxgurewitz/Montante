@@ -462,6 +462,8 @@ export class Figure {
       blade.material.defines.SWORD_BLADE = 1;
       blade.material.uniforms.killPulse=killFlash.uniform;
       blade.material.uniforms.cuttingLength=this.cuttingLength;
+      blade.material.uniforms.bladeStretch=this.bladeStretch;
+      blade.traverse(node => { if (node instanceof THREE.Mesh) node.frustumCulled=false; });
       this.cloth = new CapeCloth(cape.node, [
         [hip.node, this.head.node, 0.21],
         ...this.arms.map((arm,i): [THREE.Object3D, THREE.Object3D, number] =>
@@ -491,6 +493,16 @@ export class Figure {
   // A bloodied material can be installed before or after the point is fitted.
   pointCaster?: {root:THREE.Group; bones:{node:THREE.Mesh}[]};
   private readonly cuttingLength = {value:bladeLength};
+  private readonly bladeStretch = {value:1};
+  get restingBladeLength() { return this.cuttingLength.value; }
+
+  setWhirlwindBlade(weight:number) {
+    const stretch = this.pointCaster?.bones[0].node.visible ? 1 + .5 * weight : 1;
+    this.bladeStretch.value = stretch;
+    // The heel frame transforms the rest profile for all blade contacts.
+    this.bladeHeel.scale.y = stretch;
+    this.bladeTip.position.y = greatsword.heel + this.restingBladeLength * stretch;
+  }
 
   setSwordPoint(enabled:boolean) {
     const weapon=this.weapon!.node, base=weapon.children[0] as THREE.Mesh;
@@ -499,12 +511,13 @@ export class Figure {
       (point.material as THREE.Material).dispose();
       point.material=base.material;
       point.name="Grafted point";
+      point.frustumCulled=false;
       base.add(point);
       this.pointCaster={root:weapon,bones:[{node:point}]};
     }
     if(this.pointCaster)this.pointCaster.bones[0].node.visible=enabled;
-    this.bladeTip.position.y=enabled ? swordPoint.tip : greatsword.tip;
-    this.cuttingLength.value=this.bladeTip.position.y-greatsword.heel;
+    this.cuttingLength.value=(enabled ? swordPoint.tip : greatsword.tip) - greatsword.heel;
+    this.setWhirlwindBlade(0);
   }
 
   braceOnHands() {
@@ -1383,6 +1396,7 @@ export class Figure {
     const stride = Math.sin(phase) * speed * groundWeight;
     const skid = gait?.skid ?? 0;
     const whirl=gait?.whirl, orbit=whirl?.stance ?? 0;
+    this.setWhirlwindBlade(whirl?.weight ?? 0);
     const entry=gait?.galeEntry;
     entry?.frame(time,this.root.rotation.y,whirl?.entryAge);
     if (whirl) whirl.feet.update(this.root,whirl.age,whirl.angle,whirl.direction);

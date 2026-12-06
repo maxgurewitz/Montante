@@ -29,7 +29,7 @@ Choose **Jackal greatbow** to practice against a lone wave-six archer. Watch for
 
 Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped and ready. Leap backward and attack in the air to throw the first volley. [Open the Cinder bombs combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=cinder-bombs).
 
-Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=gale-gloves).
+Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=gale-gloves). To try the longer blade immediately, choose [Gale gloves + Grafted point](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=grafted-whirlwind).
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take 15, 30, and 45 damage within the same rage window to hear each battle cry and see the steam. Evade further hits for ten seconds to reset the bonus. [Open the combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=berserker-armbands) · [Test the pickup and fitting animation](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=berserker-armbands).
 
@@ -56,7 +56,7 @@ Four Cinder bombs hang in a tied cluster from a single ring on the fighter’s l
 
 The fighter fastens the gold Berserker armbands one at a time. They increase attack speed by 10%, from windup through recovery. After losing 15, 30, and 45 vitality in combat, the bonus rises to 16%, 23%, and 30% respectively. Each new tier triggers a battle cry and a burst of steam from his head. Ten seconds without taking damage clears the accumulated rage. [Preview the armbands on the keeper’s canvas](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=berserker-armbands).
 
-With the Gale gloves equipped, trace one quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. Keep circling in the same direction to sustain Whirlwind for up to 7.5 seconds. Release or stop circling to wind down early. You can steer while spinning, and the sword reaches 25% farther. Enemy hits still deal damage, and heavy blows interrupt Whirlwind. The fighter stumbles briefly as the spin ends. The attack ring refills over the next 5 seconds.
+With the Gale gloves equipped, trace one quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. Keep circling in the same direction to sustain Whirlwind for up to 7.5 seconds. Release or stop circling to wind down early. You can steer while spinning, and the sword reaches 25% farther. With the Grafted point fitted, the blade itself stretches another 50% as the spin gathers speed, reaching 2.25 times its original cutting length. It retracts as the spin winds down. Enemy hits still deal damage, and heavy blows interrupt Whirlwind. The fighter stumbles briefly as the spin ends. The attack ring refills over the next 5 seconds.
 
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.
 

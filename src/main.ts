@@ -261,12 +261,13 @@ const gait: RunPose = {
 const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
-const fixtures: { id: string; label: string; wave: number; startingReward?: RewardId }[] = [
+const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
-  { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingReward: "cinder-bombs" },
-  { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingReward: "gale-gloves" },
-  { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, startingReward: "berserker-armbands" },
+  { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingRewards: ["cinder-bombs"] },
+  { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingRewards: ["gale-gloves"] },
+  { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, startingRewards: ["gale-gloves", "grafted-point"] },
+  { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, startingRewards: ["berserker-armbands"] },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },
@@ -1176,6 +1177,7 @@ function stopWhirlwind(dizzy:boolean) {
   if(!whirlwind.active)return;
   attackCircle.reset();
   whirlwind.stop(clock);
+  hero.setWhirlwindBlade(0);
   gait.whirl=undefined;
   if(!dizzy || stagger?.obstacle || stagger?.heavy)return;
   const yaw=hero.root.rotation.y, sign=whirlwind.direction;
@@ -2370,12 +2372,12 @@ function updateHero(dt: number) {
   if (cutting) {
     hero.bladeHeel.getWorldPosition(bladeFinish.c);
     currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
-    if (whirlwind.active) {
+    if (whirlwind.active && !ownedRewards.has("grafted-point")) {
       previousBladeHeel.scale(whirlwindBladeScale);
       currentBladeHeel.scale(whirlwindBladeScale);
     }
     // Both cutting triangles and the padded hitbox follow the same two blade poses.
-    const length = hero.bladeTip.position.y - hero.bladeHeel.position.y;
+    const length = hero.restingBladeLength;
     bladeStart.b.set(0,length,0).applyMatrix4(previousBladeHeel);
     bladeStart.c.set(0,length,0).applyMatrix4(currentBladeHeel);
     bladeFinish.a.copy(bladeStart.a);
@@ -2987,9 +2989,9 @@ function reset() {
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, cameraAimHeight, player.z - lookAhead);
   camera.lookAt(cameraTarget);
-  if (fixture?.startingReward) {
-    ownedRewards.add(fixture.startingReward);
-    equipReward(fixture.startingReward);
+  for (const id of fixture?.startingRewards ?? []) {
+    ownedRewards.add(id);
+    equipReward(id);
   }
   nextWave(true);
 }
