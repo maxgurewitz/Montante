@@ -522,7 +522,8 @@ small {
 #fairy-speech {
   position:absolute; z-index:4; pointer-events:none;
   width:max-content; max-width:min(30ch,calc(100% - 20px)); padding:5px 10px;
-  font:italic clamp(14px,1.6vw,17px)/1.25 Georgia,serif;
+  /* Size speech by the shorter edge so rotating a phone keeps it readable. */
+  font:italic clamp(1.0625rem,calc(1.375rem - .7vmin),1.25rem)/1.3 Georgia,serif;
   color:#e3f4ff; background:rgba(22,30,40,.94);
   border:1px solid #92b2c7; border-radius:5px;
   box-shadow:0 2px 7px #070b1080;
