@@ -23,6 +23,7 @@ import {
 } from "./motion";
 import { featherCloak } from "./featherCloak";
 import { SlamWave } from "./slamWave";
+import { BossCamera, gameplayFar } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
@@ -85,7 +86,8 @@ try {
 
 const scene = new T.Scene();
 scene.fog = new T.FogExp2(0x57484a, 0.017);
-const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
+const camera = new T.PerspectiveCamera(46, 1, 0.12, gameplayFar);
+const bossCamera = new BossCamera();
 const cameraHeight = 12.5,
   cameraBack = 8.4,
   lookAhead = 1.1;
@@ -314,10 +316,14 @@ const face = (figure: Figure, target: number, t: number) => {
 };
 const primaryTouch = matchMedia("(pointer: coarse)");
 let sprintView = 0;
+let bossView = 0;
 function gameplayZoom() {
   const longEdge = Math.max(1,camera.aspect);
   const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
-  return base * (1 - .085*sprintView);
+  const zoom = base * (1 - .085*sprintView);
+  // Open the lens as well as pulling back. A narrow landscape phone lens
+  // would otherwise push a distant opponent deep into the scene fog.
+  return T.MathUtils.lerp(zoom,Math.min(1.12,.86*zoom),bossView);
 }
 game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
 function selectControls(touch: boolean) {
@@ -390,6 +396,7 @@ function hud() {
   el("kills").textContent = String(kills).padStart(2, "0");
   const bossHud=el("boss-hud");
   bossHud.hidden=!boss || boss.dead;
+  el("orbit-hint").hidden=!bossHud.hidden;
   if(boss) {
     const meter=el("boss-meter");
     meter.setAttribute("aria-valuemax",String(boss.maximum));
@@ -405,6 +412,10 @@ function notify(message: string) {
 }
 function livingBossBody() {
   return boss && !boss.dead ? boss.solid : undefined;
+}
+
+function cameraOpponent() {
+  return mode === "playing" && boss && !boss.dead ? boss : undefined;
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -1019,7 +1030,7 @@ canvas.onpointerdown = (e) => {
       mouseStrikePointer = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
     }
-  } else if ((e.pointerType !== "mouse" || e.button === 2) && lookPointer === -1) {
+  } else if (!cameraOpponent() && (e.pointerType !== "mouse" || e.button === 2) && lookPointer === -1) {
     lookPointer = e.pointerId;
     lookX = e.clientX;
     canvas.setPointerCapture(e.pointerId);
@@ -1031,7 +1042,7 @@ canvas.onpointermove = (e) => {
     const dir = mouseDirection(e);
     if (dir.lengthSq() > 0) refineAim(dir.x,dir.y);
   } else if (e.pointerId === lookPointer) {
-    cameraYaw -= (e.clientX - lookX) * 0.008;
+    if (!cameraOpponent()) cameraYaw -= (e.clientX - lookX) * 0.008;
     lookX = e.clientX;
   }
 };
@@ -2331,6 +2342,8 @@ function reset() {
   bossHeadsHit.clear();
   fatalBossCut=undefined;
   sprintView=0;
+  bossView=0;
+  camera.far = gameplayFar;
   camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
   deathScene?.dispose();
@@ -2438,10 +2451,18 @@ function updateGameplayCamera(dt: number) {
   const speed = velocity.length();
   const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
   sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
+  const opponent = cameraOpponent();
+  bossView = T.MathUtils.damp(bossView,opponent ? 1 : 0,4,dt);
   const lens = gameplayZoom();
-  if (Math.abs(camera.zoom-lens)>.0001) {
+  if (Math.abs(camera.zoom-lens)>.0001 || (!opponent && camera.far!==gameplayFar)) {
     camera.zoom=lens;
+    if (!opponent) camera.far=gameplayFar;
     camera.updateProjectionMatrix();
+  }
+  if (opponent) {
+    cameraYaw = bossCamera.follow(camera,cameraTarget,player,opponent,sprintView,
+      Math.sin(phase*43)*shake,Math.cos(phase*56)*shake,dt);
+    return;
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
   const back = cameraBack + 1.35*sprintView;

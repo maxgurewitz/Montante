@@ -151,6 +151,10 @@ export class Chimera {
   private readonly massVelocity = [v(),v()];
   private readonly sampleMass = v();
   private mane!:LionMane;
+  cameraLandmarks(torso:T.Vector3, heads:T.Vector3[]) {
+    this.body.getWorldPosition(torso);
+    for (const i of headIds) this.heads[i].node.getWorldPosition(heads[i]);
+  }
   aimPoint(from:T.Vector3,reach:number,inArc:(point:T.Vector3)=>boolean) {
     if(this.dead) return;
     let best=reach*reach, target:T.Vector3|undefined;

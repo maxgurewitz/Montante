@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
-import { Box3, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
+import { Box3, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Chimera, LionContact;
@@ -13,6 +13,39 @@ before(async () => {
   ({ LionContact } = await server.ssrLoadModule("/src/chimeraSweep.ts"));
 });
 after(async () => { mock.restoreAll(); await server?.close(); });
+
+test("boss lock frames the fighter and animated heads through flanks, leaps and retreats", async () => {
+  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const boss=new Chimera(), lock=new BossCamera(), player=new Vector3(8,0,-3);
+  const torso=new Vector3(), heads=[new Vector3(),new Vector3(),new Vector3()];
+  try {
+    for(const aspect of [844/390,390/844,16/9]){
+      const camera=new PerspectiveCamera(46,aspect,.12,200);
+      camera.zoom=Math.max(1,aspect);camera.updateProjectionMatrix();
+      const target=player.clone().add(new Vector3(0,.5,-1.1));
+      camera.position.copy(player).add(new Vector3(0,12.5,8.4));
+      let yaw=0;
+      for (const [x,y,z] of [[0,0,-28],[4,0,1],[-4,2.8,3],[0,0,21]]) {
+        boss.root.position.set(player.x+x,y,player.z+z);
+        for(let i=0;i<180;i++){
+          const next=lock.follow(camera,target,player,boss,0,0,0,1/60);
+          const turn=Math.atan2(Math.sin(next-yaw),Math.cos(next-yaw));
+          assert.ok(Math.abs(turn)<=3.1/60+1e-8);
+          yaw=next;
+        }
+        boss.cameraLandmarks(torso,heads);
+        const aim=Math.atan2(player.x-torso.x,player.z-torso.z);
+        assert.ok(Math.cos(yaw-aim)>.999);
+        assert.ok(camera.position.distanceTo(target)>19);
+        camera.updateMatrixWorld();
+        for(const point of [player,player.clone().add(new Vector3(0,2,0)),torso,...heads]){
+          const ndc=point.clone().project(camera);
+          assert.ok(Math.abs(ndc.x)<.85 && Math.abs(ndc.y)<.76 && Math.abs(ndc.z)<1);
+        }
+      }
+    }
+  } finally {boss.dispose();}
+});
 
 function duel(range, seconds) {
   const boss = new Chimera();
