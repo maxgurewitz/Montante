@@ -3,6 +3,7 @@ import { bombModel, bombModelScale, wickTip } from "./cinderBombModel";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
 import { BombBelt } from "./bombBelt";
+import { CinderBurst } from "./cinderBurst";
 
 export const bombCooldown = 15;
 export const bombDamage = 2;
@@ -65,26 +66,28 @@ export class CinderBombs {
   readonly root=new T.Group();
   readonly belt:BombBelt;
   readonly hand=bombModel();
+  readonly burst=new CinderBurst(lanes.length);
   private readyAt=-Infinity;
   private volley=0;
   private thrown=0;
   private time=0;
   private readonly previousPalm=new T.Vector3();
   private readonly releasePoint=new T.Vector3();
-  private readonly projectiles=lanes.map(()=>{
+  private readonly projectiles=lanes.map((_,slot)=>{
     const shell=this.hand.clone(), flare=emberFlare();
     this.root.add(shell,flare);
-    return {shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
+    return {slot,shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
   });
 
   constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void) {
     this.belt=new BombBelt(this.hand,thigh);
-    this.root.add(this.hand);
+    this.root.add(this.hand,this.burst.smoke,this.burst.shards);
     this.reset();
   }
   reset() {
     this.readyAt=-Infinity;
     this.belt.reset();
+    this.burst.reset();
     this.endCast();
     for(const p of this.projectiles)p.live=p.shell.visible=p.flare.visible=false;
   }
@@ -165,12 +168,14 @@ export class CinderBombs {
         p.shell.visible=false;
         p.flare.position.copy(p.target);
         p.flare.position.y+=.16;
+        this.burst.burst(p.slot,p.target,p.releasedAt+p.duration);
         impact(p.target,this.volley);
       }
       const fade=Math.min(1,(age-p.duration)/.37);
       p.flare.material.uniforms.age.value=fade;
       if(fade===1)p.flare.visible=p.live=false;
     }
+    this.burst.update(now);
   }
 }
 

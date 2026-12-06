@@ -128,6 +128,53 @@ test("pausing holds the volley and an interruption only cancels grenades still i
   assert.equal(kit.remaining(3),12);
 });
 
+test("smoke and shrapnel start at each landing and can outlive the grenade flash",()=>{
+  const kit=new bombs.CinderBombs(), palm=new Vector3(-17,1.8,48);
+  const {smoke,shards}=kit.burst, hits=[];
+  let clock=8;
+  const step=now=>{
+    kit.update(now-clock,p=>hits.push(p.clone()),now);
+    clock=now;
+  };
+  const targets=Array.from({length:4},(_,i)=>bombs.bombLanding(palm,.8,i,()=>.5));
+  const times=[];
+  let release=8;
+  for(const target of targets){
+    const duration=.46+.055*palm.distanceTo(target);
+    times.push(release+duration);
+    release+=duration*.5;
+  }
+  kit.release(palm,.8,8,3,()=>.5);
+  step(times[0]-.001);
+  assert.ok(!smoke.visible && !shards.visible);
+  for(const [i,time] of times.entries()){
+    step(time+.012);
+    assert.equal(hits.length,i+1);
+    for(const mesh of [smoke,shards]){
+      assert.ok(mesh.visible);
+      const hit=mesh.material.uniforms.impacts.value[i];
+      assert.ok(new Vector3(hit.x,hit.y,hit.z).distanceTo(hits[i])<1e-8);
+      assert.ok(Math.abs(hit.w-time)<1e-8);
+    }
+  }
+  const finish=times.at(-1);
+  step(finish+.65);
+  assert.ok(smoke.visible && shards.visible);
+  step(finish+1.4);
+  assert.ok(smoke.visible && !shards.visible);
+  step(finish+2);
+  assert.ok(!smoke.visible && !shards.visible);
+  assert.equal(hits.length,4);
+  kit.release(palm,0,24,4,()=>.5);
+  step(25);
+  assert.ok(smoke.visible && shards.visible);
+  kit.reset();
+  clock=0;
+  step(0);
+  assert.ok(!smoke.visible && !shards.visible);
+  assert.ok(smoke.material.uniforms.impacts.value.every(p=>p.w<0));
+});
+
 test("a blast can graze a posed extremity, with one outward hit per target",()=>{
   const subject=new Group(), display=bombs.displayCinderBombs();
   subject.position.set(14,0,6);subject.rotation.y=Math.PI/2;
