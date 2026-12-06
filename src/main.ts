@@ -262,17 +262,20 @@ const attackCircle=new AttackCircle();
 const whirlwind=new Whirlwind();
 let equippedGloves:T.Mesh[] | undefined;
 let bombCast: {start:number; windup:number; heading:number; released:boolean} | undefined;
-function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number) {
-  const state=remaining>0 ? "charging" : "ready";
+const chargeLabels={bombs:el("bomb-charge"),whirlwind:el("whirlwind-charge")};
+function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number, active=false) {
+  const state=active || remaining>0 ? "charging" : "ready";
   if(state==="ready" && game.dataset[key]===state)return;
   if(game.dataset[key]!==state)game.dataset[key]=state;
-  const progress=1-Math.min(1,remaining/duration);
+  const progress=active ? 0 : 1-Math.min(1,remaining/duration);
   game.style.setProperty(fill,progress+"turn");
+  const label=active ? "Active" : remaining>0 ? Math.ceil(Math.min(remaining,duration))+"s" : "Ready";
+  if(chargeLabels[key].textContent!==label)chargeLabels[key].textContent=label;
 }
 function updateChargeRings() {
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
-    whirlwind.active ? whirlwindCooldown : whirlwind.remaining(clock),whirlwindCooldown);
+    whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
 }
 let equippedGem: T.Mesh | undefined;
 const gemFlash = {value:0};
@@ -588,8 +591,7 @@ function equipReward(id:RewardId){
   }
   if(id==="cinder-bombs"){
     bombs.belt.visible=true;
-    game.dataset.bombs="ready";
-    game.style.setProperty("--bomb-fill","1turn");
+    updateChargeRings();
     return;
   }
   if(id==="grafted-point"){
