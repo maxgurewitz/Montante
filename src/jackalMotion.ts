@@ -1,68 +1,91 @@
 import * as T from "three";
-import { greatbow, jackalMelee, type JackalMove } from "./bestiary";
+import { bestiary, greatbow, jackalForm, jackalMelee, type JackalMelee, type JackalMove } from "./bestiary";
 
 const ease = T.MathUtils.smootherstep;
 const pulse = (t:number,a:number,b:number,c:number,d:number) => ease(t,a,b)*(1-ease(t,c,d));
+const tau=2*Math.PI;
+
+// The rear leg drives before contact. A smaller second displacement lets the
+// body run onto the catching paw instead of stopping when the hand or foot hits.
+export function jackalMeleeTravel(move:JackalMelee,t:number) {
+  return move==="backhand"
+    ? .73*ease(t,.29,.54)+.27*ease(t,.48,.77)
+    : .30*ease(t,.12,.44)+.70*ease(t,.51,.72);
+}
 
 export function jackalGesture(move:JackalMove|undefined,t:number) {
   const bow=move==="bow" ? t : 0, foot=move==="stomp" ? t : 0, slap=move==="backhand" ? t : 0;
   const release=greatbow.release, impact=jackalMelee.stomp.contact;
-  const set=pulse(bow,0,.20,.84,1);
-  // The first pull takes up slack. The hunter catches its breath under load
-  // before pushing the stave away and squeezing out the last part of the draw.
-  const pull=.60*ease(bow,.18,.44)+.31*ease(bow,.43,.64)+.09*ease(bow,.63,release);
-  const loose=ease(bow,release,release+.042);
-  const strain=pulse(bow,.35,.68,release,release+.05);
-  return {set, pull, tension:pull*(1-ease(bow,release,release+.015)), strain,
-    tremor:strain*(.64*Math.sin(bow*121)+.36*Math.sin(bow*176+.9)),
-    follow:loose*(1-ease(bow,.86,1)),
-    braceStep:pulse(bow,.02,.20,.86,1), braceLift:Math.sin(Math.PI*set),
-    weight:pulse(foot,.015,.22,.53,impact), knee:pulse(foot,.16,.48,.55,impact),
-    plant:pulse(foot,.52,impact, .78,1), absorb:pulse(foot,.59,.70,.73,.94),
-    coil:pulse(slap,0,.39,.42,.61), sweep:pulse(slap,.42,.67,.76,1),
-    sweepThrough:ease(slap,.42,.68), slapWeight:pulse(slap,0,.36,.77,1)};
+  const set=pulse(bow,.015,.29,.81,.995);
+  // Overlap taking up slack with the long pull through the shoulders. The
+  // last few inches slow under tension, but the nock never stops en route.
+  const pull=.50*ease(bow,.13,.51)+.38*ease(bow,.29,.67)+.12*ease(bow,.47,release);
+  const strain=pulse(bow,.28,.71,release,release+.064);
+  // The paw is still accelerating when the floor arrests it. The knees
+  // and pelvis continue down through the contact and take up the impact.
+  const drop=T.MathUtils.clamp((foot-.505)/(impact-.505),0,1);
+  return {set,pull,tension:pull*(1-ease(bow,release,release+.016)),strain,
+    tremor:strain*(.64*Math.sin(bow*103)+.36*Math.sin(bow*147+.9)),
+    drawLoad:pulse(bow,.03,.28,.28,.72),press:pulse(bow,.28,.74,release,.94),
+    follow:pulse(bow,release,release+.05,release+.065,.98),
+    bowSettle:pulse(bow,release+.038,.88,.89,1),
+    braceStep:pulse(bow,.025,.205,.86,.998),
+    braceLift:pulse(bow,.02,.09,.105,.207)+.75*pulse(bow,.856,.91,.924,1),
+    weight:pulse(foot,0,.235,.49,impact+.01),knee:ease(foot,.14,.485)*(1-drop*drop),
+    stompGrip:foot>=impact ? 1-ease(foot,.80,.87) : 0,
+    plant:pulse(foot,.47,impact,.81,1),absorb:pulse(foot,impact-.018,impact+.075,.755,.965),
+    stompTravel:pulse(foot,.41,.665,.765,1),stompRecover:pulse(foot,.79,.885,.90,1),
+    coil:pulse(slap,.015,.33,.33,.57),hipTurn:pulse(slap,.30,.54,.64,.94),
+    sweep:pulse(slap,.37,.62,.705,.975),sweepThrough:ease(slap,.425,.682),
+    catchStep:pulse(slap,.22,.49,.805,1),slapWeight:pulse(slap,.04,.36,.737,.98),
+    backStep:pulse(slap,.59,.80,.84,1),
+    footLift:pulse(slap,.19,.30,.35,.50)+.62*pulse(slap,.80,.88,.91,1)};
 }
 export type JackalGesture=ReturnType<typeof jackalGesture>;
 
-export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,
+export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,
   hip:T.Group,spine:T.Group,head:T.Group,jaw:T.Group) {
-  const shift=Math.sin(beat)*gait, push=Math.cos(beat)*gait;
-  const breath=Math.sin(time*2.05+.5*Math.sin(time*.81))*(1-.8*g.strain);
-  hip.position.x+=.064*shift-.22*g.weight+.10*g.plant-.14*g.coil+.13*g.sweep+.11*g.set-.18*g.follow;
-  hip.position.y+=.018*breath-.065*gait-.12*g.set-.085*g.tension-.14*g.weight+.20*g.knee
-    -.32*g.absorb-.23*g.coil-.31*g.sweep;
-  hip.position.z+=.16*g.tension-.13*g.follow+.13*g.weight-.20*g.plant+.18*g.coil-.23*g.sweep;
-  hip.rotation.set(.07*push-.12*g.coil+.13*g.sweep,
-    -.17*push-.34*g.set-.15*g.tension+.45*g.coil-.66*g.sweep,
-    .092*shift-.15*g.weight+.10*g.plant+.07*g.set-.12*g.sweep);
-  spine.rotation.x+=-.12-.15*gait+.034*breath+.24*g.tension-.18*g.follow-.21*g.weight
-    +.30*g.knee-.45*g.absorb+.13*g.coil-.39*g.sweep;
-  spine.rotation.y+=.17*push-.43*g.set-.48*g.tension+.20*g.follow+.72*g.coil-.91*g.sweep;
-  spine.rotation.z+=-.09*shift+.15*g.tension+.017*g.tremor-.12*g.follow+.24*g.weight-.18*g.plant-.26*g.coil+.26*g.sweep;
-  // Counter-turn the skull so the muzzle stays on the target as the back opens.
-  head.rotation.x+=-.18+.11*gait-.18*g.tension+.14*g.follow-.20*g.knee+.14*g.absorb;
-  head.rotation.y+=-.12*push+.69*g.set+.56*g.tension-.27*g.follow-.72*g.coil+.84*g.sweep;
-  head.rotation.z+=.06*shift-.13*g.tension-.21*g.weight+.17*g.plant;
-  jaw.rotation.x=-(.021+.024*(1+breath)+.11*gait+.11*g.tension-.08*g.strain+.18*g.follow+.38*g.weight+.30*g.coil);
+  // Left supports the body during the first half of the stride. The pelvis
+  // crosses onto that paw, compresses on contact and rises over midstance.
+  const support=-Math.sin(beat+.16)*gait, stride=Math.cos(beat)*gait;
+  const carry=Math.sin(2*beat-.68)*gait;
+  const breath=Math.sin(time*2.05+.5*Math.sin(time*.81))*(1-.72*g.strain);
+  hip.position.set(.105*support+.052*sideways*gait+.11*g.drawLoad-.11*g.press-.06*g.follow
+      -.22*g.weight+.09*g.stompTravel+.16*g.coil-.22*g.hipTurn,
+    bestiary[jackalForm].hip-.06+.012*breath-.055*gait-.060*carry
+      -.08*g.set-.075*g.drawLoad+.07*g.press-.06*g.bowSettle
+      -.16*g.weight+.20*g.knee-.17*g.plant-.24*g.absorb-.18*g.coil-.19*g.catchStep+.13*g.hipTurn,
+    .062*carry+.12*g.drawLoad-.105*g.press+.085*g.follow+.11*g.weight-.25*g.stompTravel
+      +.13*g.coil-.26*g.hipTurn-.06*g.sweep);
+  hip.rotation.set(-.055*gait-.055*carry-.08*g.drawLoad+.09*g.press+.10*g.knee-.15*g.absorb-.13*g.coil+.13*g.hipTurn,
+    -.21*stride-.30*g.set-.16*g.press+.11*g.follow+.53*g.coil-.80*g.hipTurn,
+    -.095*support-.17*g.weight+.14*g.plant+.07*g.drawLoad-.12*g.press+.12*g.coil-.17*g.hipTurn);
+  const ribStride=Math.cos(beat-.32)*gait;
+  spine.rotation.set(-.21-.17*gait+.052*carry+.034*breath-.22*g.drawLoad+.21*g.press-.19*g.follow+.08*g.bowSettle
+      -.21*g.weight+.29*g.knee-.46*g.absorb+.16*g.coil-.34*g.sweep,
+    .34*ribStride-.43*g.set-.48*g.tension+.24*g.follow+.64*g.coil-.92*g.sweep,
+    .12*support-.08*sideways*gait+.17*g.tension+.013*g.tremor-.14*g.follow
+      +.28*g.weight-.25*g.absorb-.25*g.coil+.28*g.sweep);
+  head.rotation.set(.28+.15*gait-.043*Math.sin(2*beat-.98)*gait-.19*g.press+.15*g.follow
+      -.23*g.knee+.23*g.absorb+.09*g.coil+.13*g.sweep,
+    -.19*ribStride+.67*g.set+.55*g.tension-.26*g.follow-.81*g.coil+1.07*g.sweep,
+    -.055*support-.14*g.tension-.21*g.weight+.19*g.plant+.11*g.coil-.16*g.sweep);
+  jaw.rotation.x=-(.025+.027*(1+breath)+.09*gait+.10*g.tension-.08*g.strain+.21*g.follow+.33*g.weight+.28*g.coil);
 }
 
-export function placeJackalPaw(aim:T.Vector3,side:number,g:JackalGesture,move:JackalMove|undefined,stance:number) {
+export function placeJackalPaw(aim:T.Vector3,side:number,g:JackalGesture,stance:number) {
   aim.z+=side*.095;
-  aim.x+=side*(.05+.10*g.set+.16*g.sweep);
-  if (side<0) {
-    aim.x-=.19*g.braceStep;
-    aim.y+=.24*g.braceLift;
-    aim.z-=.42*g.braceStep+.12*g.coil+.24*g.sweep;
-  } else {
-    aim.z+=.22*g.set+.29*g.coil-.11*g.sweep-.65*g.knee-.48*g.plant;
-    aim.y+=1.02*g.knee;
+  if(side<0){
+    const lift=.26*g.braceLift+.29*g.footLift;
+    aim.x-=.25*g.braceStep+.18*g.catchStep;
+    aim.z-=.46*g.braceStep+.48*g.catchStep;
+    aim.y+=lift;
+    return Math.max(ease(g.braceStep,.94,1),ease(g.catchStep,.95,1),g.weight+g.plant*(1-g.weight),
+      stance*(1-ease(lift,0,.04)));
   }
-  // A planted support point persists in world space until it is unloaded.
-  // Free the stepping paw completely so it can establish a new anchor.
-  switch (move) {
-    case "bow": return side>0 ? g.set : ease(g.braceStep,.92,1);
-    case "stomp": return side<0 ? g.weight : ease(g.plant,.94,1);
-    case "backhand": return side>0 ? g.coil : g.sweep;
-    default: return stance;
-  }
+  const lift=1.03*g.knee+.23*g.stompRecover+.20*Math.sin(Math.PI*g.backStep);
+  aim.z+=.15*g.coil-.32*g.backStep-.54*g.knee-.59*g.plant;
+  aim.x+=.10*g.plant;
+  aim.y+=lift;
+  return Math.max(g.set,g.stompGrip,g.coil,stance*(1-ease(lift,0,.04)));
 }

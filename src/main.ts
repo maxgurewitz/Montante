@@ -52,6 +52,7 @@ import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
+import { jackalMeleeTravel } from "./jackalMotion";
 import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
@@ -2631,8 +2632,10 @@ function updateEnemies(dt: number) {
         archer.fist.getWorldPosition(previousFist);
         e.cycle=Math.min(1,previous+dt/timing.duration);
         if (previous<.42) face(e.fig,angle(dx,dz),dt*6);
-        const step=(moveType==="stomp" ? .42 : e.attackDistance)*
-          (T.MathUtils.smootherstep(e.cycle,.28,.61)-T.MathUtils.smootherstep(previous,.28,.61));
+        const travel=moveType==="stomp" ? .42 : e.attackDistance;
+        const step=travel*(travel<0
+          ? T.MathUtils.smootherstep(e.cycle,.03,.32)-T.MathUtils.smootherstep(previous,.03,.32)
+          : jackalMeleeTravel(moveType,e.cycle)-jackalMeleeTravel(moveType,previous));
         const yaw=e.fig.root.rotation.y;
         move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
         if (previous<.38 && e.cycle>=.38) sound.beast(jackalForm,true,p);

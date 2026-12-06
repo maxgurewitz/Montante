@@ -16,7 +16,7 @@ import {
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
 import { JackalArcher } from "./greatbow";
-import { jackalGesture, placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
+import { placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { throwStoneModel } from "./enemyProjectiles";
 import { bestiary, jackalForm, monkeyForm, monkeyThrow, strikeBeat } from "./bestiary";
 import * as THREE from "three";
@@ -556,7 +556,7 @@ export class Figure {
       this.updateHair(time);
       return;
     }
-    if (this.archer) this.archer.phase=a;
+    this.archer?.beginPose(time,a);
     this.monsterPose(time, this.throwPhase >= 0 || this.archer ? 0 : a, d, hurt);
     if (this.archer) this.poseArcher(time,this.archer);
     if (this.handStone) {
@@ -567,8 +567,25 @@ export class Figure {
   }
 
   advanceBeastFeet(distance: number, dt: number, lateral = 0, forward = 1) {
-    this.stepSide = lateral;
-    this.stepForward = forward;
+    if (this.archer) {
+      // A committed attack has its own stepping pattern. Driving the walk
+      // cycle from the lunge as well makes the feet shuffle through contact.
+      const bow=this.archer, yaw=this.root.rotation.y;
+      const yawDelta=yaw-(bow.stepYaw ?? yaw);
+      bow.stepYaw=yaw;
+      const arc=clamp(Math.atan2(Math.sin(yawDelta),Math.cos(yawDelta)),-5*dt,5*dt)*.34*this.root.scale.x;
+      const pawTravel=bow.move ? 0 : Math.hypot(distance,arc);
+      if(pawTravel>0){
+        const turn=-Math.expm1(-11*dt);
+        this.stepSide+=(lateral*distance/pawTravel-this.stepSide)*turn;
+        this.stepForward+=(forward*distance/pawTravel-this.stepForward)*turn;
+        bow.pivotStride+=(arc/pawTravel-bow.pivotStride)*turn;
+      }
+      distance=pawTravel;
+    } else {
+      this.stepSide = lateral;
+      this.stepForward = forward;
+    }
     const velocity = distance / Math.max(0.001, dt);
     this.gaitWeight = THREE.MathUtils.damp(
       this.gaitWeight,
@@ -579,6 +596,7 @@ export class Figure {
     this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
   }
   private stepLength() {
+    if(this.archer)return .55+.49*this.gaitWeight;
     return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
   }
   // Keep a loaded paw in world space while the pelvis translates and turns.
@@ -778,8 +796,7 @@ export class Figure {
     }
     const archer=this.archer;
     if (archer) {
-      archer.gesture=jackalGesture(archer.move,archer.phase);
-      poseJackalTrunk(archer.gesture,time,beat,gait,hip,this.spine.node,this.head.node,this.jaw!.node);
+      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,hip,this.spine.node,this.head.node,this.jaw!.node);
     }
     const hit = this.recoil;
     const flinch = hit
@@ -826,7 +843,7 @@ export class Figure {
       const sign = i === 0 ? -1 : 1,
         t = (phase + i * (wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
         // A charging bull or crawling crocodile keeps a rear foot in contact.
-        stance = bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
+        stance = archer ? .68-.105*flight : bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
       const swingT = clamp((t - stance) / (1 - stance), 0, 1);
       const span = this.stepLength() * stance;
       const reach =
@@ -849,7 +866,7 @@ export class Figure {
           lift +
           arc * (height + (sign === side ? 0.34 : 0.18)) +
           (sign === side && !leaping ? 0.11 * wind : 0),
-        -reach * stepBlend * this.stepForward +
+        -reach * stepBlend * (this.stepForward + sign*(archer?.pivotStride ?? 0)) +
           arc * (sign === side ? -0.45 : 0.6) +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
@@ -880,7 +897,7 @@ export class Figure {
           hit.strength *
           Math.sin(Math.PI * clamp((hit.phase - 0.04) / 0.55, 0, 1));
       }
-      const archerPlant=archer && placeJackalPaw(aim,sign,archer.gesture,archer.move,inStance*stepBlend);
+      const archerPlant=archer && placeJackalPaw(aim,sign,archer.gesture,inStance*stepBlend);
       this.plantPaw(
         i,
         aim,
@@ -890,7 +907,10 @@ export class Figure {
       const foot=this.feet[i].node, pastern=this.pasterns[i]?.node;
       const roll=(-.72*Math.sin(2*Math.PI*swingT)+.26*smooth(t,stance*.65,stance)*
         (1-smooth(swingT,0,.45)))*stepBlend;
-      const heelPitch=archer ? .18+.86*roll+.62*archer.gesture.knee*(i===1 ? 1 : 0)-.21*archer.gesture.absorb : 0;
+      // The hock yields on contact and extends at toe-off before the paw folds.
+      const hock=archer ? smooth(t,0,.13)*(1-smooth(t,.16,.37))*stepBlend : 0;
+      const heelPitch=archer ? .12+.92*roll+.29*hock+.56*archer.gesture.knee*(i===1 ? 1 : 0)
+        -.19*archer.gesture.absorb+(i===1 ? -.29*archer.gesture.hipTurn : .15*archer.gesture.catchStep) : 0;
       if (pastern) {
         // Place the toes first. Subtract the raised hock-to-toes link, then
         // solve the stifle against that hock so the planted paw can bear weight.
@@ -1076,13 +1096,14 @@ export class Figure {
     }
   }
   private poseArcher(time:number,bow:JackalArcher) {
-    const g=bow.gesture, stride=this.gaitWeight*Math.cos(2*Math.PI*this.beastStep+this.phase);
+    const g=bow.gesture, beat=2*Math.PI*this.beastStep+this.phase;
+    const stride=this.gaitWeight*Math.cos(beat-.36);
     for (let i=0;i<2;i++) {
       const sign=i===0 ? -1 : 1;
       const shoulder=this.arms[i].node;
-      shoulder.position.z=sign*(.11*stride+.13*g.tension-.085*g.follow);
-      shoulder.position.y=beastBind[this.form].chest+.027*sign*stride+
-        (i===0 ? .055*g.set-.035*g.strain : .105*g.strain+.016*g.tremor-.085*g.follow);
+      shoulder.position.z=sign*(.075*stride+.15*g.tension-.11*g.follow+.13*g.coil-.18*g.sweep);
+      shoulder.position.y=beastBind[this.form].chest+.047*sign*this.gaitWeight*Math.sin(beat-.48)+
+        (i===0 ? .06*g.drawLoad-.045*g.press : .10*g.strain+.014*g.tremor-.10*g.follow+.10*g.coil-.11*g.sweep);
     }
     for (const [i,ear] of this.ears.entries()) {
       const sign=i===0 ? -1 : 1;
@@ -1091,13 +1112,8 @@ export class Figure {
         sign*(.11+.35*listen-.16*g.strain+.21*g.absorb),-sign*(.04+.18*g.strain+.15*g.sweep));
     }
     bow.pose(this.spine.node,this.head.node,this.arms[0].node,time,stride,this.gaitWeight);
-    const right=bow.drawHand.clone();
-    if(bow.move==="backhand"){
-      const angle=-1.12+2.52*g.sweepThrough;
-      right.lerp(v([1.24*Math.sin(angle),1.13+.15*Math.cos(2*angle),-.46-1.06*Math.cos(angle)]),g.slapWeight);
-    }
     for(const i of [0,1]){
-      const hand=i===0 ? bow.hand.clone() : right;
+      const hand=(i===0 ? bow.hand : bow.drawHand).clone();
       this.spine.node.worldToLocal(this.root.localToWorld(hand));
       const pole=i===0 ? v([-.80,-.12-.26*g.tension,.70]) : v([.48+.52*g.set+.52*g.slapWeight,-.43+.52*g.set+.71*g.tension+.28*g.follow,.80]);
       if (i===1 && bow.move==="bow") {

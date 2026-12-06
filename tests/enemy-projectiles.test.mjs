@@ -4,11 +4,11 @@ import { Group, Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
-let jackalForm, waveSpawnBag, jackalAttack, greatbow, bestiary;
+let jackalForm, waveSpawnBag, jackalAttack, jackalMelee, greatbow, bestiary;
 before(async () => {
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({EnemyProjectiles,fighterContact}=await server.ssrLoadModule("/src/enemyProjectiles.ts"));
-  ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,greatbow,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
+  ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,jackalMelee,greatbow,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
   ({steer,sprintSpeed}=await server.ssrLoadModule("/src/motion.ts"));
 });
 after(()=>server?.close());
@@ -101,6 +101,16 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
         assert.ok(a.drawHand.distanceTo(a.hand)>atDraw+.15,"release hand followed the string forward");
       }
     }
+    const cutTime=greatbow.duration*1.7;
+    for(let i=0;i<=70;i++)f.animate(greatbow.duration*(1+i/100),0,i/100,1,0);
+    const grip=a.hand.clone(), fingers=a.drawHand.clone(), angle=a.bow.quaternion.clone();
+    a.move=undefined;
+    f.animate(cutTime+.016,0,-1,1,0);
+    assert.ok(!a.nocked.visible);
+    assert.ok(a.hand.distanceTo(grip)<.01 && a.drawHand.distanceTo(fingers)<.01);
+    assert.ok(a.bow.quaternion.angleTo(angle)<.02,"an interrupted draw snapped the bow around");
+    f.animate(cutTime+.23,0,-1,1,0);
+    assert.ok(a.drawHand.distanceTo(fingers)>.2,"the cancelled draw stayed pinned to the cheek");
   } finally { f.dispose(); }
 });
 
@@ -113,6 +123,38 @@ test("jackals commit their aim before release and can switch to two distinct mel
   assert.equal(jackalAttack(1.6,"backhand"),"stomp");
   assert.ok(greatbow.duration*greatbow.release>2.5);
   assert.ok(greatbow.duration*(greatbow.release-greatbow.aimLock)>.5);
+});
+
+test("the jackal steps through a pivot and catches its weight after the stomping paw lands",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const f=new Figure(true,jackalForm), hip=f.bones[0].node;
+  const at=bone=>bone.getWorldPosition(new Vector3());
+  try{
+    f.archer.move="stomp";
+    const pose=phase=>{
+      f.animate(phase*jackalMelee.stomp.duration,0,phase,1,0);
+      return {foot:at(f.archer.stampingFoot),support:at(f.feet[0].node),pelvis:at(hip)};
+    };
+    const base=pose(0), loaded=pose(.20), raised=pose(.49), descending=pose(.615);
+    const landing=pose(jackalMelee.stomp.contact), catchWeight=pose(.745);
+    assert.ok(loaded.pelvis.x<base.pelvis.x-.15 && loaded.pelvis.y<base.pelvis.y-.1);
+    assert.ok(raised.foot.y>base.foot.y+1 && descending.foot.y>landing.foot.y+.3);
+    assert.ok(Math.abs(landing.foot.y-base.foot.y)<.025);
+    assert.ok(landing.support.distanceTo(loaded.support)<.035);
+    assert.ok(catchWeight.pelvis.y<landing.pelvis.y-.17 && catchWeight.foot.distanceTo(landing.foot)<.04);
+    pose(1);f.archer.move=undefined;
+    const high=[0,0],low=[Infinity,Infinity];
+    for(let i=0;i<150;i++){
+      f.root.rotation.y+=2/60;
+      f.advanceBeastFeet(0,1/60);
+      f.animate(3+i/60,0,-1,1,0);
+      f.feet.forEach((paw,side)=>{
+        const y=at(paw.node).y;high[side]=Math.max(high[side],y);low[side]=Math.min(low[side],y);
+      });
+    }
+    assert.ok(high.every((y,side)=>y-low[side]>.14),"turning rotated both paws flat on the ground");
+  }finally{f.dispose();}
 });
 
 test("greatarrows punish a stationary target and allow a sidestep after release",()=>{
