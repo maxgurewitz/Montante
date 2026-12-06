@@ -266,6 +266,7 @@ const fixtures: { id: string; label: string; wave: number; startingReward?: Rewa
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingReward: "cinder-bombs" },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingReward: "gale-gloves" },
+  { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, startingReward: "berserker-armbands" },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },

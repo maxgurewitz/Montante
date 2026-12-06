@@ -31,6 +31,8 @@ Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped
 
 Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=gale-gloves).
 
+Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take 15, 30, and 45 damage within the same rage window to hear each battle cry and see the steam. Evade further hits for ten seconds to reset the bonus. [Open the combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=berserker-armbands) · [Test the pickup and fitting animation](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=berserker-armbands).
+
 The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs reward preview](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves reward preview](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
