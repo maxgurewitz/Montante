@@ -91,7 +91,7 @@ function studyGeometry(row:0|2|3) {
   const [w,h,d] = study.size;
   const local = new T.Matrix4().makeScale(-w,-h,d);
   local.setPosition(w/2,h/2,-d/2);
-  const layout: SculptLayout = { study, row, local, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
+  const layout: SculptLayout = { study, row, local, boss: true, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
   const skull: Splat[] = [], mandible: Splat[] = [];
   for (const sample of sculptSamples(layout)) {
     const [x,y,z] = sample.p;

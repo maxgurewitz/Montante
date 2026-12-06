@@ -14,7 +14,8 @@ import {
 } from "./creatureSculpt";
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
-import { bestiary, strikeBeat } from "./bestiary";
+import { throwStoneModel } from "./enemyProjectiles";
+import { bestiary, monkeyForm, monkeyThrow, strikeBeat } from "./bestiary";
 import * as THREE from "three";
 import {
   armArc,
@@ -152,6 +153,8 @@ export class Figure {
   readonly bladeHeel = new THREE.Object3D();
   readonly beast: boolean;
   heavyLoad = false;
+  throwPhase = -1;
+  readonly handStone?: THREE.Mesh;
   readonly roarMouth?: RoarMouth;
   private readonly phase: number;
   readonly form: number;
@@ -250,7 +253,7 @@ export class Figure {
         if (layout) bindSculpt(mat, layout);
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
-          [0.355, 0.465, 0.36, 0.43, 0.34][form],
+          [0.355, 0.465, 0.36, 0.43, 0.34, .32][form],
           form === 0 ? -0.219 : form === 1 ? -0.203 : -0.188,
           form === 0 ? 0.184 : form === 1 ? 0.202 : 0.182,
           form,
@@ -368,6 +371,12 @@ export class Figure {
       const shin = add("shin", side, thigh, knee, ankle);
       this.shins.push(shin);
       this.feet.push(add("foot", side, shin, ankle, [0, 0, -0.17]));
+    }
+    if (beast && form === monkeyForm) {
+      this.handStone = throwStoneModel();
+      this.handStone.scale.setScalar(1 / this.root.scale.x);
+      this.handStone.position.fromArray(this.forearms[1].tip);
+      this.forearms[1].node.add(this.handStone);
     }
     if (!beast) {
       const hair = add("hair", 0, this.head, [0,0,0], [0,-.13,.05]);
@@ -512,7 +521,11 @@ export class Figure {
       this.updateHair(time);
       return;
     }
-    this.monsterPose(time, a, d, hurt);
+    this.monsterPose(time, this.throwPhase >= 0 ? 0 : a, d, hurt);
+    if (this.handStone) {
+      this.handStone.visible = this.throwPhase >= .14 && this.throwPhase < monkeyThrow.release;
+      if (this.throwPhase >= 0) this.poseStoneThrow(this.throwPhase);
+    }
     for (const spring of this.fur) spring.update(time);
   }
 
@@ -565,7 +578,8 @@ export class Figure {
       goat = this.form === 2,
       bull = this.form === 0,
       wolf = this.form === 3,
-      hyena = this.form === 4;
+      hyena = this.form === 4,
+      monkey = this.form === monkeyForm;
     const species = bestiary[this.form];
     const beatPose = strikeBeat(this.form, a);
     a = beatPose.phase;
@@ -751,6 +765,19 @@ export class Figure {
       this.head.node.rotation.x += hit.z * 0.17 * flinch;
     }
     this.poseTail(time, beat, gait, arc, wind, side * release);
+    const throwStance = smooth(this.throwPhase,.08,.37)*(1-smooth(this.throwPhase,.76,1));
+    if (monkey) {
+      const shift = throwStance*(1-2*smooth(this.throwPhase,.52,.71));
+      hip.position.x += .085*shift;
+      hip.position.z += .08*shift;
+      hip.rotation.y += .25*shift;
+      const scoop = smooth(this.throwPhase,0,.16) * (1-smooth(this.throwPhase,.17,.44));
+      hip.position.y -= .23*scoop + .14*wind;
+      this.spine.node.rotation.x -= .29*scoop + .27*gait;
+      this.spine.node.rotation.y += side*(.40*wind-.73*follow);
+      this.head.node.rotation.x += .20*gait-.28*follow;
+      this.jaw!.node.rotation.x -= .26*wind;
+    }
     const hipInverse = hip.quaternion.clone().invert();
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
@@ -783,6 +810,10 @@ export class Figure {
           arc * (sign === side ? -0.45 : 0.6) +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
+      if (throwStance>0) {
+        aim.x += sign*.10*throwStance;
+        aim.z += sign*.26*throwStance;
+      }
       if (bull && a >= contactAt) {
         const footBeat = clamp(braking * 2 - (sign === side ? 0 : 1), 0, 1);
         aim.y += 0.29 * Math.sin(Math.PI * footBeat);
@@ -935,6 +966,10 @@ export class Figure {
       } else if (wolf && attacking) {
         this.arms[i].node.rotation.y += sign * (0.63 * arc - 0.91 * follow);
         this.arms[i].node.rotation.x += 0.73 * arc - 0.56 * landing;
+      } else if (monkey && attacking) {
+        this.arms[i].node.rotation.z += sign*(.78*wind-.54*follow);
+        this.arms[i].node.rotation.y += sign*(.25*wind-.92*follow);
+        this.forearms[i].node.rotation.x += .51*wind-.43*release;
       } else if (hyena) {
         this.arms[i].node.position.z += attacking
           ? 0.15 * wind - 0.24 * follow
@@ -943,7 +978,7 @@ export class Figure {
       // During pursuit the low hunters vault over a foreclaw, then fold it
       // hard under the chest. Blend out the ground contact into the attack.
       const walkingHand =
-        (reptile ? 1 : hyena ? 0.43 : wolf ? 0.96 : 0) *
+        (reptile || monkey ? 1 : hyena ? 0.43 : wolf ? 0.96 : 0) *
         smooth(gait, 0.08, 0.55) *
         (1 - smooth(brace, 0, 0.65));
       const catchWeight = wolf && !attacking ? Math.max(landing, preload) : 0;
@@ -994,6 +1029,31 @@ export class Figure {
       } else this.pawContacts[2 + i] = undefined;
     }
   }
+  private poseStoneThrow(t: number) {
+    const smooth = THREE.MathUtils.smootherstep;
+    const scoop = smooth(t,0,.16);
+    const cock = smooth(t,.16,.50), snap = smooth(t,.52,.72);
+    const follow = smooth(t,.68,.81), recover = 1-smooth(t,.81,1);
+    const twist = (cock*.63 - snap*1.12)*recover;
+    this.spine.node.rotation.y += twist;
+    this.spine.node.rotation.x += (.46*cock-.72*snap)*recover;
+    this.head.node.rotation.y -= .73*twist;
+    this.head.node.rotation.x -= (.29*cock-.39*snap)*recover;
+    for (const i of [0,1]) {
+      const right = i === 1, arm=this.arms[i], fore=this.forearms[i];
+      const idleArm=arm.node.quaternion.clone(), idleFore=fore.node.quaternion.clone();
+      // All four positions are measured from the shoulder. The left arm
+      // counterbalances the rock as the throwing elbow leads the wrist.
+      const hand = right ? v([.13,-.96,-.21]) : v([-.18,-.73,-.38]);
+      hand.lerp(right ? v([.39,.45,.53]) : v([-.25,.08,-.85]),cock);
+      hand.lerp(right ? v([.14,.47,-.96]) : v([-.43,-.38,.46]),snap);
+      hand.lerp(right ? v([-.33,-.26,-.78]) : v([-.26,-.49,.39]),follow);
+      solveLimb(arm,fore,v(fore.tip),hand.add(arm.node.position),v([right ? 1 : -1,.31,.42]));
+      const weight=scoop*recover;
+      arm.node.quaternion.slerp(idleArm,1-weight);
+      fore.node.quaternion.slerp(idleFore,1-weight);
+    }
+  }
   private poseTail(
     time: number,
     beat: number,
@@ -1037,6 +1097,9 @@ export class Figure {
       } else if (goat) {
         pitch = -0.79 - 0.27 * t + 0.12 * stride - 0.19 * load;
         yaw = 0.15 * stride + 0.28 * flick;
+      } else if (this.form === monkeyForm) {
+        pitch = -.19 - 1.02*Math.sin(t*2.2) + .22*stride;
+        yaw = .30*Math.sin(beat-2.5*t)*gait + .20*t + .16*flick;
       } else if (wolf) {
         pitch = 0.7 - 0.49 * gait - 0.48 * air - 0.23 * t + 0.15 * load;
         yaw = 0.14 * stride - 0.26 * strike;

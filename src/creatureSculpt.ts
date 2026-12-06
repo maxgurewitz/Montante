@@ -5,12 +5,13 @@ import crocodile from "./creatures/crocodile.json";
 import goat from "./creatures/goat.json";
 import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
+import monkey from "./creatures/monkey.json";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
-const studies = [bull, crocodile, goat, wolf, hyena];
-const names = ["bull", "crocodile", "goat", "wolf", "hyena"] as const;
+const studies = [bull, crocodile, goat, wolf, hyena, monkey];
+const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey"] as const;
 // Width of shoulder and hip sockets, chest height at shoulders and neck,
 // forward offset of the neck. All measurements are in actor-space metres.
 export const beastBind = [
@@ -19,6 +20,7 @@ export const beastBind = [
   { shoulder: 0.36, pelvis: 0.12, chest: 0.86, neck: 1.04, nose: -0.11 },
   { shoulder: 0.46, pelvis: 0.135, chest: 0.85, neck: 1.04, nose: -0.19 },
   { shoulder: 0.43, pelvis: 0.145, chest: 0.74, neck: 0.91, nose: -0.21 },
+  { shoulder: .27, pelvis: .14, chest: .61, neck: .77, nose: -.11 },
 ];
 export function sculptLayout(
   form: number,
@@ -129,7 +131,7 @@ export function sculptLayout(
   }
   return { row, study, local, start, end, part, form };
 }
-export type SculptLayout = NonNullable<ReturnType<typeof sculptLayout>>;
+export type SculptLayout = NonNullable<ReturnType<typeof sculptLayout>> & { boss?: boolean };
 
 export function bindSculpt(material: T.ShaderMaterial, layout: SculptLayout, atlas?: AtlasUniform) {
   if (material.defines.REBUILT_CREATURE) return;
@@ -166,12 +168,12 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       y = packed.charCodeAt(i + 1) / 255,
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
-    if (form < studies.length && row === 0) {
+    if (!layout.boss && row === 0) {
       // Separate only the lower muzzle ahead of the jaw hinge. The throat,
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
       const lower =
-        y > [0.66, 0.66, 0.58, 0.66, 0.65][form] + 0.16 * z &&
+        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form] + 0.16 * z &&
         z < hinge &&
         Math.abs(x - 0.5) < (form === 1 ? 0.45 : 0.31);
       if (lower !== (part === "jaw")) continue;
@@ -206,7 +208,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       s: [a * 1.02, b * 1.02, Math.min(a, b) * 0.22],
       c: 0xa89983,
     });
-    if (form >= studies.length || form === 1 || (part !== "head" && part !== "spine")) continue;
+    if (layout.boss || form === 1 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
       y < 0.72 &&
@@ -248,6 +250,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
         [0x332c28, 0x51483c],
         [0x545558, 0x777674],
         [0x554230, 0x81613d],
+        [0x76563f, 0xa99678],
       ][form][random() < 0.65 ? 0 : 1],
     });
   }

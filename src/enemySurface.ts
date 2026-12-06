@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { bestiary } from "./bestiary";
+import { bestiary, monkeyForm } from "./bestiary";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
@@ -25,6 +25,14 @@ const tau = 2 * Math.PI;
 export function beastDimensions(part: EnemyPart, form: number): V {
   const brute = form === 0,
     goat = form === 2;
+  if (form === monkeyForm) {
+    switch (part) {
+      case "arm": case "forearm": return [.74,1.39,.72];
+      case "thigh": case "shin": return [.77,1,.8];
+      case "tail": return [.59,.65,.81];
+      default: return [1,1,1];
+    }
+  }
   if (form === 3 || form === 4) {
     const wolf = form === 3;
     switch (part) {
@@ -229,7 +237,7 @@ class Sculpt {
       out = new THREE.Vector3(),
       base = new THREE.Vector3(),
       matrix = new THREE.Matrix4();
-    const colors = wolf
+    const colors = form === monkeyForm ? [0x4f4131,0x6a5944,0x87735a,0xa18c70] : wolf
       ? [0x22272a, 0x424548, 0x676666, 0x817c70]
       : hyena
         ? [0x372a24, 0x66503a, 0x98784e, 0xb59a70]
@@ -262,6 +270,7 @@ class Sculpt {
         -1,
         sweep + 0.23 * random(),
       );
+      if (form === monkeyForm && part === "tail") flow.set(.08*(random()-.5),-.18,1);
       flow
         .addScaledVector(n, -flow.dot(n))
         .addScaledVector(n, 0.3 + 0.32 * random())
@@ -273,7 +282,7 @@ class Sculpt {
       const long =
         0.57 *
         (mane ? 0.12 : 0.068) *
-        (wolf ? 1.45 : hyena ? 0.94 : 1) *
+        (wolf ? 1.45 : hyena ? 0.94 : form === monkeyForm ? .55 : 1) *
         (0.65 + random());
       const width = (mane ? 0.013 : 0.009) * (0.62 + 0.72 * random());
       const band =
@@ -306,7 +315,7 @@ export function buildEnemyPart(
     goat = form === 2;
   const wolf = form === 3,
     hyena = form === 4;
-  const flesh = wolf
+  const flesh = form === monkeyForm ? 0x725b43 : wolf
       ? 0x323843
       : hyena
         ? 0x926e43
@@ -445,8 +454,10 @@ export function buildEnemyPart(
   if (part === "tail" && !reptile) {
     if (form !== 0 || index === bestiary[form].tailSegments - 1)
       p.groom(part, form);
-    for (const sample of p.splats)
-      if (!sample.fiber && !sample.skin) sample.skin = "undercoat";
+    for (const sample of p.splats) {
+      if (form === monkeyForm) delete sample.skin; // The macaque tail uses its own warm coat.
+      else if (!sample.fiber && !sample.skin) sample.skin = "undercoat";
+    }
   }
   if (reptile)
     for (const sample of p.splats)

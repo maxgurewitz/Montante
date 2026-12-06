@@ -91,7 +91,36 @@ export const bestiary = [
     attackTime: 3.9,
     lunge: 3.5,
   },
+  {
+    species: "monkey",
+    tailSegments: 7,
+    size: .60,
+    sizeClass: "small",
+    damage: 9,
+    frequency: 3,
+    mass: .46,
+    releaseAt: .43,
+    contactAt: .69,
+    recoverAt: .80,
+    pace: 2.95,
+    stride: .83,
+    hip: 1.03,
+    pitch: -.61,
+    attackTime: 1.11,
+    lunge: 1.9,
+  },
 ] as const;
+
+export const monkeyForm = bestiary.findIndex(entry => entry.species === "monkey");
+
+export const monkeyThrow = {
+  meleeRange: 2.9, throwRange: 9.5, preferredRange: 6.5,
+  duration: 1.32, aimLock: .53, release: .69,
+} as const;
+export function monkeyAttack(distance: number) {
+  if (distance <= monkeyThrow.meleeRange) return "melee";
+  if (distance <= monkeyThrow.throwRange) return "throw";
+}
 
 // The hyena takes three alternating steps through its combination. Movement,
 // poses and contact windows read the same local beat.

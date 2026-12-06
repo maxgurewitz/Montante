@@ -167,6 +167,11 @@ export class GroundDirt {
       this.leapDust(-x*pace,-z*pace,kind === "land",1.65);
     }
   }
+  stoneImpact(point:T.Vector3, travel:T.Vector3) {
+    this.toe.copy(point);
+    this.direction.set(travel.x,travel.z).normalize();
+    this.stepDust(this.direction,.45,false,.9);
+  }
   fangStrike(at:T.Vector3, previous:T.Vector3){
     this.toe.copy(at);
     this.direction.set(at.x-previous.x,at.z-previous.z).normalize();

@@ -1,7 +1,7 @@
 """Bake original orthographic creature studies into articulated Gaussian surfaces.
 
-Pass a directory containing bull.png, crocodile.png, goat.png, wolf.png and
-hyena.png to prepare the plates. Without arguments rebake from the game atlases.
+Pass a directory containing bull.png, crocodile.png, goat.png, wolf.png, hyena.png
+and monkey.png to prepare the plates. Without arguments rebake from the game atlases.
 Requires Pillow and numpy. Alpha is the silhouette, RGB is the projected albedo.
 """
 from pathlib import Path
@@ -12,10 +12,10 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "creatures"
-SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena"]
+SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey"]
 # Separations between head, thorax, brachium and hind limb in the source studies.
 ROWS = [[0,267,536,814,1086], [0,214,516,816,1086], [0,233,539,811,1086],
-        [0,270,540,817,1086], [0,250,526,815,1086]]
+        [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448]]
 TILE = 288
 # Approximate model-space width, height, depth for choosing sampling density.
 SIZE = [
@@ -23,7 +23,8 @@ SIZE = [
     [(.84,.57,1.46),(1.10,1.32,.78),(.36,1.5,.52),(.39,1.57,.72)],
     [(1.21,.92,1.15),(.88,1.47,.52),(.32,1.66,.43),(.32,1.8,.54)],
     [(.81,.84,1.04),(1.09,1.52,.78),(.39,1.82,.51),(.39,1.7,.65)],
-    [(.78,.71,.92),(1.03,1.35,.81),(.34,1.49,.44),(.33,1.35,.58)]
+    [(.78,.71,.92),(1.03,1.35,.81),(.34,1.49,.44),(.33,1.35,.58)],
+    [(.78,.63,.68),(.66,1.02,.53),(.26,1.21,.34),(.28,1.04,.42)]
 ]
 
 
@@ -134,8 +135,8 @@ def lion_torso_field(x, y, z):
 
 def surface(atlas, species, row, dimensions=None):
     size=np.array(SIZE[species][row] if dimensions is None else dimensions)
-    lion_torso = species == 5 and row == 3
-    spacing = .025 if row == 0 or lion_torso or (species == 5 and row == 2) else .043
+    lion_torso = species == -1 and row == 3
+    spacing = .025 if row == 0 or lion_torso or (species == -1 and row == 2) else .043
     counts=np.maximum(9,np.ceil(size/spacing).astype(int))
     coords=[np.linspace(-1/n,1+1/n,n+3) for n in counts]
     x,y,z=coords
@@ -185,7 +186,7 @@ def surface(atlas, species, row, dimensions=None):
                 radius=(a[3]+t*(b[3]-a[3]))*size[0]
                 dist2=((xx-a[0]-t*(b[0]-a[0]))*size[0])**2+((v-a[1]-t*(b[1]-a[1]))*size[1])**2+((z-a[2]-t*(b[2]-a[2]))*size[2])**2
                 f=np.maximum(f,1-dist2/radius**2)
-        if species == 5 and row in (0, 2):
+        if species == -1 and row in (0, 2):
             # Model the shelf over the orbit, its hollow, the zygoma and the
             # nasal bridge in the same space as the two photographic studies.
             eye_x, eye_y = (.119, .359) if row == 0 else (.222, .287)
@@ -200,7 +201,7 @@ def surface(atlas, species, row, dimensions=None):
             front = np.clip((.56-z[None,:])/.34, 0, 1)
             f += front**2 * (.57*brow - .35*orbit + .32*cheek + .37*bridge - .21*hollow)
         field[:,j,:]=np.maximum(-3,f)
-    if species == 5 and row in (0, 2):
+    if species == -1 and row in (0, 2):
         # Smooth the visual hull across neighbouring scanlines; whiskers and
         # stray mane hairs in a silhouette must not cut shelves into the face.
         for axis in range(3):
@@ -251,7 +252,7 @@ if __name__ == '__main__':
         # supplies their albedo only.
         dimensions = {"lion":(0,(1.15,1.13,1.12)), "serpent":(2,(.60,.35,.69)),
                       "torso":(3,(1.24,1.30,2.55))}
-        parts = {name:surface(atlas,5,row,size) for name,(row,size) in dimensions.items()}
+        parts = {name:surface(atlas,-1,row,size) for name,(row,size) in dimensions.items()}
         (OUT.parent/'chimera-study.json').write_text(json.dumps(parts,separators=(',',':'))+'\n')
         sys.exit(0)
     for i,name in enumerate(SPECIES):

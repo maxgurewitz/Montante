@@ -151,5 +151,15 @@
   "grassHit": [125.34359, 0.40578],
   "rockHit": [125.80938, 0.36244],
   "skidRock": [126.23181, 0.89],
-  "skidGrass": [127.18181, 0.89]
+  "skidGrass": [127.18181, 0.89],
+  "monkeyStalk0": [128.13181, 0.547],
+  "monkeyStalk1": [128.73881, 0.88],
+  "monkeyStalk2": [129.67881, 1.213],
+  "monkeyStalk3": [130.95181, 0.547],
+  "monkeyStalk4": [131.55881, 0.88],
+  "monkeyAttack0": [132.49881, 0.392],
+  "monkeyAttack1": [132.95081, 0.63],
+  "monkeyAttack2": [133.64081, 0.868],
+  "monkeyAttack3": [134.56881, 0.392],
+  "monkeyAttack4": [135.02081, 0.63]
 }

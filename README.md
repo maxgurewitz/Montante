@@ -23,6 +23,8 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
+Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. Once the stone leaves its hand, a sideways step can carry you clear. [Open the monkey fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=monkey).
+
 The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
 
 Add `hour` to a development or QA URL to start the cycle at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.

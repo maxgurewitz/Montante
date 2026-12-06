@@ -1,3 +1,4 @@
+import { bestiary, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -17,7 +18,7 @@ const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
 const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
 const cuts = ["cut0", "cut1", "cut2"] as const;
-const beastNames=["bull","crocodile","goat","wolf","hyena"] as const;
+const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 type Family = "Stalk" | "Attack" | "Warning";
@@ -278,6 +279,14 @@ export class GameSound {
   cut(at: Point, force: number, lethal: boolean) {
     this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
     this.play(cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
+  }
+  stoneThrow(at: Point) {
+    this.beast(monkeyForm,true,at);
+    this.play("swing",at,.31,1.7);
+  }
+  stoneImpact(at: Point, wood: boolean) {
+    if (wood) this.play("barkBump",at,.43,1.47);
+    else this.contact(impacts,at,.44,1.48);
   }
   wood(at: Point, felled: boolean) { this.play(felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
   hurt(heavy: boolean, launched: boolean) {

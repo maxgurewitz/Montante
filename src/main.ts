@@ -48,7 +48,8 @@ import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
-import { bestiary, hitsBySize, attackTravel, strikeBeat } from "./bestiary";
+import { EnemyProjectiles } from "./enemyProjectiles";
+import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -113,7 +114,12 @@ const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
 const bombs = new CinderBombs();
-scene.add(bombs.root);
+const enemyProjectiles = new EnemyProjectiles();
+const playerBeforeStep = new T.Vector3();
+const rockRelease = new T.Vector3();
+const rockOrientation = new T.Quaternion();
+const monkeyScreen = new T.Vector3();
+scene.add(bombs.root,enemyProjectiles.root);
 hero.bones[0].node.add(bombs.belt);
 scene.add(hero.root, groundDirt.mesh, fairy.root, healing.sparks, slamWave.mesh);
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
@@ -135,6 +141,7 @@ type Enemy = {
   pace: number;
   pursuit: number;
   attackDistance: number;
+  rockAim?: T.Vector3;
   velocity: T.Vector3;
   attackSide: number;
   ordinaryBeforeHeavy: number;
@@ -236,6 +243,7 @@ const fixtures = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
+  { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
@@ -468,17 +476,19 @@ const viewProjection = new T.Matrix4();
 // Includes the tallest horns, the crocodile's tail and a margin for the
 // first step into view. Test the whole monster, not just its ground position.
 const spawnBounds = new T.Sphere(new T.Vector3(), 3.6);
-function minotaurFixture() {
-  return fixture?.id==="minotaur" && wave===fixture.wave;
+function drillForm() {
+  if (!fixture || wave!==fixture.wave) return;
+  if (fixture.id==="minotaur") return 0;
+  if (fixture.id==="monkey") return monkeyForm;
 }
 function spawn() {
-  const drill=minotaurFixture();
-  if (!drill && !spawnBag.length) {
+  const drill=drillForm();
+  if (drill===undefined && !spawnBag.length) {
     for (const [form, species] of bestiary.entries())
       for (let i = 0; i < species.frequency; i++) spawnBag.push(form);
   }
   const slot = Math.floor(Math.random() * spawnBag.length);
-  const form = drill ? 0 : spawnBag[slot];
+  const form = drill ?? spawnBag[slot];
   const species = bestiary[form];
   spawnBounds.radius = 3.6 * species.size;
   camera.updateMatrixWorld();
@@ -492,7 +502,7 @@ function spawn() {
     z = 0,
     ok = false;
   for (let attempt = 0; attempt < 32 && !ok; attempt++) {
-    const bearing = drill ? Math.PI : Math.random() * Math.PI * 2,
+    const bearing = drill!==undefined ? Math.PI : Math.random() * Math.PI * 2,
       dx = Math.sin(bearing),
       dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves the current viewport. Stay
@@ -515,7 +525,7 @@ function spawn() {
     }
   }
   if (!ok) return false;
-  if (!drill) spawnBag.splice(slot, 1);
+  if (drill===undefined) spawnBag.splice(slot, 1);
   const variant = form + bestiary.length * Math.floor(Math.random() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
@@ -534,9 +544,9 @@ function spawn() {
     pursuit: 0,
     attackDistance: 0,
     velocity: new T.Vector3(),
-    attackSide: variant % 2 ? 1 : -1,
+    attackSide: Math.random()<.5 ? 1 : -1,
     voiceIn: .75 + Math.random()*3.1,
-    ordinaryBeforeHeavy: drill ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
+    ordinaryBeforeHeavy: drill===0 ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
       bestiary[fig.form].pace + wave * 0.115 + Math.random() * 0.25,
@@ -552,7 +562,7 @@ function nextWave(staged = false) {
   boss?.dispose();
   boss=undefined;
   wave++;
-  queued = minotaurFixture() ? 1 : 3 + 2 * (wave - 1);
+  queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
   if(wave%5===0){
@@ -1266,6 +1276,7 @@ function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number
     direction,
   };
   e.cycle = -1;
+  e.rockAim = undefined;
   e.heavy = undefined;
   e.pursuit = 0;
   e.timer = e.stagger.duration + 0.18;
@@ -2278,6 +2289,15 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   }
 }
 
+const rockBlock = trees.projectileContact.bind(trees);
+function rockImpact(kind:"fighter"|"tree"|"ground",stone:T.Mesh,travel:T.Vector3,damage:number) {
+  if (kind==="fighter") {
+    hurtHero(damage,stone,.50,new T.Vector2(travel.x,travel.z).normalize());
+  } else {
+    sound.stoneImpact(stone.position,kind==="tree");
+    if (kind==="ground") groundDirt.stoneImpact(stone.position,travel);
+  }
+}
 function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
@@ -2313,6 +2333,7 @@ function updateEnemies(dt: number) {
     const lastX = p.x,
       lastZ = p.z;
     let distance = 0;
+    let releaseRock = false;
     e.timer -= dt;
     e.voiceIn-=dt;
     if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && d<17 && health>0){
@@ -2336,11 +2357,19 @@ function updateEnemies(dt: number) {
         e.pursuit = 0;
       } else if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
-        const range = species.lunge + species.size;
+        const monkey = e.fig.form===monkeyForm;
+        const choice = monkey ? monkeyAttack(d) : undefined;
+        // Approach from off screen before throwing, especially on narrow phone displays.
+        if (monkey) {
+          monkeyScreen.copy(p).y+=.9;
+          monkeyScreen.project(camera);
+        }
+        const visible = !monkey || (Math.abs(monkeyScreen.x)<.87 && Math.abs(monkeyScreen.y)<.74 && Math.abs(monkeyScreen.z)<1);
+        const range = monkey ? monkeyThrow.throwRange : species.lunge + species.size;
         const occupied =
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
-        const close = d < range + 1.4;
+        const close = visible && d < range + 1.4;
         // The smaller hunters give an active sword cut room, then punish its recovery.
         const evading =
           (e.fig.form === 3 || e.fig.form === 4) &&
@@ -2348,7 +2377,7 @@ function updateEnemies(dt: number) {
           d < 3.15;
         if (close) face(e.fig, angle(dx, dz), dt * 8);
         if (
-          d < range &&
+          d <= range && (visible || choice==="melee") &&
           e.timer <= 0 &&
           !occupied &&
           !evading &&
@@ -2366,6 +2395,10 @@ function updateEnemies(dt: number) {
               e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
             } else e.ordinaryBeforeHeavy--;
           }
+          if (choice==="throw") {
+            e.rockAim = player.clone();
+            e.rockAim.y += .95;
+          }
           e.cycle = 0;
           e.attackSide *= -1;
           e.hit = false;
@@ -2377,7 +2410,7 @@ function updateEnemies(dt: number) {
             // striking, back out far enough to make another running approach.
             const radial = evading
               ? -1
-              : T.MathUtils.clamp((d - range * 0.78) * 0.95, -1, 1);
+              : T.MathUtils.clamp((d - (monkey ? monkeyThrow.preferredRange : range*.78))*.95,-1,1);
             const flank =
               e.attackSide *
               (e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
@@ -2406,6 +2439,20 @@ function updateEnemies(dt: number) {
           distance = Math.hypot(p.x - bx, p.z - bz);
           if (!close && distance > 0.0001)
             face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
+        }
+      } else if (e.rockAim) {
+        const previous=e.cycle;
+        e.cycle=Math.min(1,previous+dt/monkeyThrow.duration);
+        if (previous < monkeyThrow.aimLock) {
+          face(e.fig,angle(dx,dz),dt*9);
+          e.rockAim.copy(player).y+=.95;
+        }
+        if (e.cycle < .30 && d < monkeyThrow.meleeRange) {
+          e.cycle=-1; e.rockAim=undefined; e.timer=.08;
+        } else if (previous < monkeyThrow.release && e.cycle >= monkeyThrow.release) {
+          releaseRock=true;
+        } else if (e.cycle >= 1) {
+          e.cycle=-1; e.rockAim=undefined; e.timer=1.3+Math.random()*.85;
         }
       } else {
         const last = e.cycle;
@@ -2458,7 +2505,7 @@ function updateEnemies(dt: number) {
           ) {
             e.hit = true;
             if (health > 0 && clock >= invincibleUntil) {
-              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62][e.fig.form],undefined,e.heavy);
+              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62,.55][e.fig.form],undefined,e.heavy);
             }
           }
         }
@@ -2485,7 +2532,14 @@ function updateEnemies(dt: number) {
         : 1;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
     e.fig.heavyLoad = !!e.heavy;
+    e.fig.throwPhase = e.rockAim ? e.cycle : -1;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+    if (releaseRock && e.rockAim && e.fig.handStone) {
+      e.fig.handStone.getWorldPosition(rockRelease);
+      e.fig.handStone.getWorldQuaternion(rockOrientation);
+      enemyProjectiles.throwRock(rockRelease,e.rockAim,e.damage,rockOrientation);
+      sound.stoneThrow(p);
+    }
   }
 }
 function prepareHeat() {
@@ -2527,7 +2581,7 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (enemies.length || (boss && !boss.dead)) return;
+  if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
     notify("Wave cleared");
     healing.start(health, Math.min(maxHealth, health + 12), .85);
@@ -2540,7 +2594,7 @@ function reset() {
   dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
   syncWorldLighting();
   clearReward();ownedRewards.clear();
-  clearBombCast();bombs.reset();
+  clearBombCast();bombs.reset();enemyProjectiles.clear();
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
   delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");
@@ -2761,7 +2815,11 @@ function renderFrame(now: number) {
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
+        playerBeforeStep.copy(player);
         updateHero(step);
+        if (enemyProjectiles.active) {
+          enemyProjectiles.advance(step,playerBeforeStep,player,rockBlock,rockImpact);
+        }
         advanceSlamWave(step);
         bombs.update(step,detonateBomb);
         if(reward)reward.update(step);

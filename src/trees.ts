@@ -396,6 +396,40 @@ export class TreeField {
     for(const slot of this.slots){slot.key="";slot.canopy.reset(0);slot.release?.();slot.release=undefined;}
   }
 
+  private readonly shotRay = new T.Ray();
+  private readonly shotSphere = new T.Sphere();
+  private readonly shotLocal = new T.Matrix4();
+  private readonly shotEnd = v();
+  private readonly shotContact = v();
+
+  projectileContact(from:T.Vector3,to:T.Vector3,radius:number) {
+    let earliest=Infinity;
+    const ray=this.shotRay, sphere=this.shotSphere;
+    for (const {key,top,mesh,model,placement} of this.slots) {
+      if (!key || top) continue;
+      const margin=2*mesh.scale.x+radius;
+      if (mesh.position.x<Math.min(from.x,to.x)-margin || mesh.position.x>Math.max(from.x,to.x)+margin ||
+          mesh.position.z<Math.min(from.z,to.z)-margin || mesh.position.z>Math.max(from.z,to.z)+margin) continue;
+      this.shotLocal.copy(placement).invert();
+      ray.origin.copy(from).applyMatrix4(this.shotLocal);
+      this.shotEnd.copy(to).applyMatrix4(this.shotLocal);
+      ray.direction.subVectors(this.shotEnd,ray.origin);
+      const length=ray.direction.length();
+      if (!length) continue;
+      ray.direction.multiplyScalar(1/length);
+      for (const ring of model.rings) {
+        sphere.center.copy(ring.center);
+        sphere.radius=ring.radius+radius/mesh.scale.x;
+        if (sphere.containsPoint(ray.origin)) return 0;
+        if (ray.intersectSphere(sphere,this.shotContact)) {
+          const t=ray.origin.distanceTo(this.shotContact)/length;
+          if (t<=1 && t<earliest) earliest=t;
+        }
+      }
+    }
+    return earliest;
+  }
+
   firstImpact(position:T.Vector3,dx:number,dz:number,bodyRadius:number){
     const span=dx*dx+dz*dz;
     if(span<1e-14)return;

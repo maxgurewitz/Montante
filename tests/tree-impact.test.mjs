@@ -12,6 +12,18 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
+test("a thrown stone meets the standing trunk at flight height and clears its crown", () => {
+  trees.update(new Vector3());
+  const {placement,model}=trees.slots[4];
+  const ring=model.rings[Math.floor(model.rings.length/2)];
+  const target=ring.center.clone().applyMatrix4(placement);
+  const start=target.clone().add(new Vector3(-2,0,0)), end=target.clone().add(new Vector3(2,0,0));
+  const hit=trees.projectileContact(start,end,.135);
+  assert.ok(hit>0 && hit<.5);
+  start.y=end.y=target.y+8;
+  assert.equal(trees.projectileContact(start,end,.135),Infinity);
+});
+
 test("a swept player finds the same side of a trunk on a long frame as on short frames", () => {
   for (const region of [new Vector3(), new Vector3(-2500, 0, 720)]) {
     trees.update(region);
