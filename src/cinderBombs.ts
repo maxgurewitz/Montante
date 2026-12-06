@@ -97,7 +97,7 @@ export class CinderBombs {
     this.thrown=0;
     this.hand.visible=false;
   }
-  throwPose(now:number, windupPhase:number) {
+  throwPose(now:number, windupPhase:number, attackRate=1) {
     const ease=T.MathUtils.smootherstep;
     if (!this.thrown) {
       const reach=ease(windupPhase,.49,1);
@@ -105,14 +105,16 @@ export class CinderBombs {
     }
     const last=this.projectiles[this.thrown-1], age=now-last.releasedAt;
     if (this.thrown===lanes.length) {
-      if (age>=.25) return;
-      return {draw:0,reach:1-ease(age,.045,.25),holding:false,angle:lanes[this.thrown-1]};
+      if (age*attackRate>=.25) return;
+      return {draw:0,reach:1-ease(age*attackRate,.045,.25),holding:false,angle:lanes[this.thrown-1]};
     }
     const phase=age/(last.duration*.5);
-    const draw=ease(phase,.06,.48)*(1-ease(phase,.55,.95));
-    const reach=1-ease(phase,.04,.39)+ease(phase,.55,1);
+    // Recover faster and hold the next pot drawn until its release beat.
+    const recover=phase*attackRate, cast=1-(1-phase)*attackRate;
+    const draw=ease(recover,.06,.48)*(1-ease(cast,.55,.95));
+    const reach=1-ease(recover,.04,.39)+ease(cast,.55,1);
     const angle=T.MathUtils.lerp(lanes[this.thrown-1],lanes[this.thrown],ease(phase,.15,.83));
-    return {draw,reach,holding:phase>=.43 && phase<1,angle};
+    return {draw,reach,holding:recover>=.43 && phase<1,angle};
   }
   release(origin:T.Vector3, heading:number, now:number, strike:number, random=Math.random) {
     if(this.remaining(now)>0)return false;

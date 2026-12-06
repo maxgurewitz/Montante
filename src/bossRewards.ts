@@ -1,6 +1,6 @@
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
-import { buildSwordPoint, galeGlove } from "./heroSurface";
+import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
 import { pointCenter } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
@@ -36,12 +36,23 @@ function displayGaleGloves(){
   }
   return pair;
 }
+function displayBerserkerArmbands(){
+  const pair=new T.Group();
+  for(const side of [-1,1]){
+    const band=cloud(berserkerArmband(side));
+    band.rotation.y=side*.38;
+    band.position.set(side*.115,.134,side*.024);
+    pair.add(band);
+  }
+  return pair;
+}
 export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", effect:"You’ll sprint faster and take tighter turns.", model:displayBoots, footprint:[.52,.44]},
   {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher and jump twice. Hold Leap to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and keep circling the fighter with your mouse. You can spin for ten seconds!", touchEffect:"Circle the attack stick and keep it turning. You can spin for ten seconds!", model:displayGaleGloves, footprint:[.53,.48]},
   {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a back leap to throw four bombs.", model:displayCinderBombs, footprint:[.35,.33]},
+  {id:"berserker-armbands", name:"Berserker armbands", effect:"You’ll attack 10% faster. Each hit you take adds 5%, up to 30%. Ten seconds without a hit brings you back to 10%.", model:displayBerserkerArmbands, footprint:[.49,.28]},
   {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];

@@ -17,7 +17,7 @@ before(async () => {
 after(async () => { await server?.close(); });
 
 test("each boss offers up to three distinct unclaimed rewards", () => {
-  const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
+  const ids = ["berserker-armbands","gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
   for(const id of ids){
     const choices=drawRewards(new Set(),id).map(r=>r.id);
     assert.equal(choices.length,3);assert.equal(new Set(choices).size,3);
@@ -28,6 +28,21 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
     assert.ok(!later.includes(id));
   }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
+});
+
+test("Berserker armbands gain five points per hit and expire ten seconds after the latest hit", () => {
+  const bands=new motion.BerserkerArmbands();
+  assert.equal(bands.attackRate(0),1.10);
+  for(const [time,rate] of [[1,1.15],[3,1.20],[9,1.25],[17,1.30],[25,1.30]]){
+    bands.takeHit(time);
+    assert.equal(bands.attackRate(time),rate);
+  }
+  assert.equal(bands.attackRate(34.999),1.30);
+  assert.equal(bands.attackRate(35),1.10);
+  bands.takeHit(35);
+  assert.equal(bands.attackRate(35),1.15);
+  bands.takeHit(100);
+  assert.equal(bands.attackRate(100),1.15);
 });
 
 function mockEncounterArt(t){
@@ -44,7 +59,7 @@ function mockEncounterArt(t){
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves"]);
+  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves","berserker-armbands"]);
   const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;

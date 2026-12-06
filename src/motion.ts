@@ -224,6 +224,20 @@ export function runningFoot(cycle: number, speed: number) {
   };
 }
 
+export class BerserkerArmbands {
+  private hits = 0;
+  private expiresAt = -Infinity;
+
+  private activeHits(now: number) { return now < this.expiresAt ? this.hits : 0; }
+
+  takeHit(now: number) {
+    this.hits = Math.min(4, this.activeHits(now) + 1);
+    this.expiresAt = now + 10;
+  }
+
+  attackRate(now: number) { return (110 + 5 * this.activeHits(now)) / 100; }
+}
+
 export function swingTiming(speed: number, alignment: number) {
   const carry = speed * Math.max(0, alignment);
   const brace = speed * (1 - Math.max(0, alignment));

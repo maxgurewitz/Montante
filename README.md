@@ -52,6 +52,8 @@ At the start of a normal run and after each boss, choose one of the lift keeper�
 
 Four Cinder bombs hang in a tied cluster from a single ring on the fighter’s left hip. Attack during a backward leap to throw four bombs across a fan, releasing each when the previous bomb is halfway to its landing spot. Each blast deals two ordinary sword hits within 1.5 units. Enemies between 1.5 and 3 units away take no damage but stagger, with lighter enemies pushed farther. While the bombs recharge, a back-leap attack performs the usual sword slam. The ring on Leap fills and flashes when the next volley is ready.
 
+The gold Berserker armbands increase attack speed by 10%, from windup through recovery. Each damaging hit you take adds five percentage points, up to 30%. Ten seconds after the last hit, the bonus returns to 10%. [Preview the armbands on the keeper’s canvas](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=berserker-armbands).
+
 With the Gale gloves equipped, trace one quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. Keep circling in the same direction to sustain Whirlwind for up to 10 seconds. Release or stop circling to wind down early. You can steer while spinning, and the sword reaches 25% farther. Enemy hits still deal damage, and heavy blows interrupt Whirlwind. The fighter stumbles briefly as the spin ends. The attack ring refills over the next 5 seconds.
 
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.

@@ -1375,7 +1375,7 @@ export class Figure {
     const skid = gait?.skid ?? 0;
     const whirl=gait?.whirl, orbit=whirl?.stance ?? 0;
     const entry=gait?.galeEntry;
-    entry?.frame(time,this.root.rotation.y,whirl?.age);
+    entry?.frame(time,this.root.rotation.y,whirl?.entryAge);
     if (whirl) whirl.feet.update(this.root,whirl.age,whirl.angle,whirl.direction);
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
@@ -1653,11 +1653,11 @@ export class Figure {
         }
       }
       if (entry) entry.point(entry.ankles[i],target);
-      if (whirl && whirl.supportFoot===i && whirl.age<.20) {
+      if (whirl && whirl.supportFoot===i && whirl.entryAge<.20) {
         const anchor=this.root.worldToLocal(whirl.plant.clone());
         const grounded=1-THREE.MathUtils.smoothstep(anchor.y-body.ankleY,.025,.12);
         const reach=1-THREE.MathUtils.smoothstep(target.distanceTo(anchor),.14,.38);
-        target.lerp(anchor,grounded*reach*(1-THREE.MathUtils.smoothstep(whirl.age,.05,.20)));
+        target.lerp(anchor,grounded*reach*(1-THREE.MathUtils.smoothstep(whirl.entryAge,.05,.20)));
       }
       const socket = thigh.node.position
         .clone()

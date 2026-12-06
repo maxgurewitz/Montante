@@ -737,6 +737,30 @@ function forearm(s: Surface, d: number) {
   );
 }
 
+// A hammered gold sleeve, with polished wire rims and a chevron frieze.
+export function berserkerArmband(side: number) {
+  const s = new Surface();
+  const gold = {m:.76, rough:.32};
+  const point = (u: number, v: number, relief = 0) => {
+    const a = tau*u;
+    const radius = mix(.115,.103,v) + relief;
+    return vector(side*.059 + Math.sin(a)*radius, -.169-.063*v, -Math.cos(a)*radius);
+  };
+  s.sheet((u,v)=>point(u,v),48,8,(u,v)=>
+    Math.sin(u*tau*12+Math.sin(v*8))>.45 ? 0xc28c38 : 0xb58132, gold);
+  s.sheet((u,v)=>point(u,v,-.009),40,4,0x775026,brass);
+  for (const edge of [0,1]) {
+    s.sheet((u,v)=>point(u,edge,-.009*v),48,2,0xe0b763,gold);
+    s.seam(lineAt(u=>point(u,edge,.001),48),.0045,0xf2c96d,gold);
+  }
+  for (let i=0;i<12;i++) {
+    const chevron = lineAt(t=>point((i+t)/12,.27+.46*(1-Math.abs(2*t-1)),.002),6);
+    s.seam(chevron,.0033,0xe4b657,gold);
+  }
+  fitClothing("arm",side,s.items);
+  return s.items;
+}
+
 // Silver channels wind through the blue-steel cuffs and across the knuckle plates.
 export function galeGlove(side:number) {
   const s=new Surface();

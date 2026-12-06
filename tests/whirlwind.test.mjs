@@ -25,6 +25,23 @@ test("one quick rim circle triggers once in either direction across different sa
     assert.deepEqual(trace(ring,2.9,2.9+sign*Math.PI*2,0,615,n),[sign]);
   }
 });
+test("armbands speed up the whirlwind draw and blade without spending its sustained duration",()=>{
+  const plain=new Whirlwind(), buffed=new Whirlwind();
+  plain.start(0,1);buffed.start(0,1,undefined,1.30);
+  plain.advance(.1);buffed.advance(.1);
+  assert.ok(buffed.weight>plain.weight && buffed.angle>plain.angle);
+  for(let i=0;i<990;i++){
+    plain.sustain();buffed.sustain();
+    const normal=plain.advance(.01), rate=i<240 ? 1.30 : 1.10;
+    const boosted=buffed.advance(.01,rate);
+    if(i>20 && i<950) assert.ok(Math.abs(boosted-normal*rate)<1e-10);
+  }
+  plain.advance(.001);buffed.advance(.001);
+  assert.ok(plain.finished && buffed.finished);
+  assert.equal(buffed.age,whirlwindDuration);
+  assert.ok(buffed.pass>plain.pass);
+});
+
 test("ordinary aiming, reversals, separate drags and slow turns never add up to a whirlwind",()=>{
   const ring=new AttackCircle();
   for(let i=0;i<8;i++)

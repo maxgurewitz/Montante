@@ -65,17 +65,21 @@ export class Whirlwind {
   private readyAt=-Infinity;
   private brakeAt=0;
   private released=false;
-  get finished() { return this.age >= this.brakeAt + brake; }
+  private entryRate=1;
+  private get gatherTime() { return gather/this.entryRate; }
+  private get brakeTime() { return brake/this.entryRate; }
+  get entryAge() { return this.age*this.entryRate; }
+  get finished() { return this.age >= this.brakeAt + this.brakeTime; }
   get weight() {
-    return MathUtils.smoothstep(Math.min(this.age,this.brakeAt),0,gather) *
-      (1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+brake));
+    return MathUtils.smoothstep(Math.min(this.age,this.brakeAt),0,this.gatherTime) * this.stance;
   }
-  get stance() { return 1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+brake); }
+  get stance() { return 1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+this.brakeTime); }
   get pass() { return Math.floor(this.angle/turn); }
   remaining(now:number) { return Math.max(0,this.readyAt-now); }
-  start(now:number, direction:number, root?: Object3D) {
+  start(now:number, direction:number, root?: Object3D, attackRate=1) {
     if(this.active || this.remaining(now)>0)return false;
     this.active=true;
+    this.entryRate=attackRate;
     this.direction=direction;
     const blade = new Vector3(0,1,0).applyQuaternion(this.entryPose.sword.last);
     const bladeBearing = Math.atan2(blade.x,-blade.z);
@@ -97,27 +101,29 @@ export class Whirlwind {
   }
   sustain() {
     if (this.active && !this.released && this.age < this.brakeAt)
-      this.brakeAt = Math.min(whirlwindDuration - brake, this.age + inputGrace);
+      this.brakeAt = Math.min(whirlwindDuration - this.brakeTime, this.age + inputGrace);
   }
   release() {
     if (!this.active || this.released) return;
     this.released=true;
     // Even a circle completed on pointer-up carries the blade out of its guard.
-    this.brakeAt=Math.min(this.brakeAt, Math.max(this.age, gather * .6));
+    this.brakeAt=Math.min(this.brakeAt, Math.max(this.age, this.gatherTime * .6));
   }
-  advance(dt:number) {
-    const before=this.angle;
+  private travelAt(age:number) {
+    const driving=Math.min(age,this.brakeAt), ramp=Math.min(driving,this.gatherTime);
+    const drive=.5*ramp*ramp/this.gatherTime + driving-ramp;
+    const coast=age-driving, exitSpeed=Math.min(1,this.brakeAt/this.gatherTime);
+    return angularSpeed*(drive + exitSpeed*coast*(1-.5*coast/this.brakeTime));
+  }
+  advance(dt:number, attackRate=this.entryRate) {
     const previousAge=this.age;
-    this.age=Math.min(this.brakeAt+brake,this.age+dt);
-    const driving=Math.min(this.age,this.brakeAt);
-    const ramp=Math.min(driving,gather);
-    const drivenAngle=angularSpeed*(.5*ramp*ramp/gather + driving-ramp);
-    // Decelerate from the speed reached when the gesture ended, even mid-windup.
-    const coasting=this.age-driving;
-    const exitSpeed=angularSpeed*Math.min(1,this.brakeAt/gather);
-    this.angle=drivenAngle + exitSpeed*coasting*(1-.5*coasting/brake);
+    this.age=Math.min(this.brakeAt+this.brakeTime,this.age+dt);
+    // Integrate only the new travel at the current rate. Expiring rage must
+    // neither rewind the blade nor shorten the ten-second input window.
+    const travel=(this.travelAt(this.age)-this.travelAt(previousAge))*attackRate;
+    this.angle+=travel;
     this.carryStep = WhirlwindEntry.carry(this.age) - WhirlwindEntry.carry(previousAge);
-    return this.direction*(this.angle-before) + this.incomingYawSpeed * this.carryStep;
+    return this.direction*travel + this.incomingYawSpeed * this.carryStep;
   }
   stop(now:number) {
     if(!this.active)return;

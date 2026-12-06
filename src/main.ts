@@ -13,6 +13,7 @@ import {
   steer,
   turnSkid,
   SkidApproach,
+  BerserkerArmbands,
   stepFrequency,
   swingTiming,
   swingPhase,
@@ -25,7 +26,7 @@ import {
 } from "./motion";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
-import { galeGlove } from "./heroSurface";
+import { berserkerArmband, galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
@@ -291,7 +292,9 @@ const attackCircle=new AttackCircle();
 const whirlwind=new Whirlwind();
 const cutLungeVelocity=new T.Vector2();
 let equippedGloves:T.Mesh[] | undefined;
-let bombCast: {start:number; windup:number; heading:number; released:boolean} | undefined;
+let equippedArmbands:T.Mesh[] | undefined;
+let berserker:BerserkerArmbands | undefined;
+let bombCast: {elapsed:number; windup:number; heading:number; released:boolean} | undefined;
 const chargeLabels={bombs:el("bomb-charge"),whirlwind:el("whirlwind-charge")};
 function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number, active=false) {
   const state=active || remaining>0 ? "charging" : "ready";
@@ -636,6 +639,18 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
+  if(id==="berserker-armbands"){
+    equippedArmbands??=[-1,1].map(side=>{
+      const band=cloud(berserkerArmband(side));
+      band.name="Berserker armband";
+      hero.root.getObjectByName(side<0 ? "arm-left" : "arm-right")!.add(band);
+      healing.bind(band);
+      return band;
+    });
+    for(const band of equippedArmbands)band.visible=true;
+    berserker??=new BerserkerArmbands();
+    return;
+  }
   if(id==="gale-gloves"){
     equippedGloves??=[-1,1].map(sign=>{
       const glove=cloud(galeGlove(sign));
@@ -892,6 +907,7 @@ let flight:
     }
   | undefined;
 let slamUntil = -Infinity, lastLeapPeak = 0;
+const slamCutLead = { slam: .15, backSlam: .12 };
 let forwardLanding = -Infinity,
   backLanding = -Infinity,
   backLead = 0;
@@ -1047,7 +1063,7 @@ function strike(x: number, z: number) {
   if (attackLesson && !dialogue.tutorialPromptShown) dialogue.say(attackLesson, "fairyExplain", true);
   if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
     const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
-    bombCast={start:clock,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
+    bombCast={elapsed:0,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
     gait.special=undefined;
     return true;
   }
@@ -1064,7 +1080,7 @@ function strike(x: number, z: number) {
       carry: 1,
       brace: 0,
       damage: 5,
-      windup: backSlam ? Math.max(.28, remainingFlight - .12) : Math.max(.22, remainingFlight - .15),
+      windup: Math.max(backSlam ? .28 : .22, remainingFlight - slamCutLead[gait.special]),
       cut: backSlam ? .16 : .22,
       follow: 0.50,
     };
@@ -1096,7 +1112,7 @@ function traceAttack(x:number,y:number,time:number) {
     return;
   }
   const direction=attackCircle.sample(x,y,time);
-  if(!direction || !whirlwind.start(clock,-direction,hero.root))return;
+  if(!direction || !whirlwind.start(clock,-direction,hero.root,berserker?.attackRate(clock)))return;
   if (swing < 0) cutLungeVelocity.set(0,0);
   if(wounds.size)finishWounds(0,true);
   swing=-1;
@@ -2108,9 +2124,11 @@ function updateHero(dt: number) {
         : 0;
     face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
   }
+  const attackRate = berserker?.attackRate(clock) ?? 1;
+  const attackDt = dt * attackRate;
   if (whirlwind.active) {
     const pass=whirlwind.pass;
-    hero.root.rotation.y+=whirlwind.advance(dt);
+    hero.root.rotation.y+=whirlwind.advance(dt,attackRate);
     if (whirlwind.carryStep && cutLungeVelocity.lengthSq() && !stagger?.obstacle) {
       const left = moveRunner(cutLungeVelocity.x * whirlwind.carryStep,cutLungeVelocity.y * whirlwind.carryStep,dt);
       if (stagger?.obstacle) {
@@ -2125,7 +2143,7 @@ function updateHero(dt: number) {
     }
     cutting=whirlwind.weight>.16;
   } else if (unwinding) {
-    swing = Math.max(0, swing - (dt * cutStart) / 0.14);
+    swing = Math.max(0, swing - (attackDt * cutStart) / 0.14);
     if (swing === 0) {
       swing = -1;
       unwinding = false;
@@ -2136,8 +2154,8 @@ function updateHero(dt: number) {
   ) {
     leavingFollowThrough = true;
     // Blend back into the opposite guard while resuming locomotion.
-    swing = Math.min(1, swing + (dt * (1 - cutEnd)) / (gait.special ? .30 : .13));
-    attackTime += dt;
+    swing = Math.min(1, swing + (attackDt * (1 - cutEnd)) / (gait.special ? .30 : .13));
+    attackTime += attackDt;
     if (swing >= 1) {
       swing = -1;
       leavingFollowThrough = false;
@@ -2145,7 +2163,14 @@ function updateHero(dt: number) {
     }
   } else if (swing >= 0) {
     const previous = swing;
-    attackTime += dt;
+    attackTime += attackDt;
+    // A faster lift reaches the overhead pose sooner. Hold there until the
+    // accelerated downstroke can meet the ground on this leap's descent.
+    if(flight && gait.special && attackRate>1 && previous<=cutStart && attackTime>=attack.windup){
+      const remaining=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
+      const cutTime=Math.max(0,slamCutLead[gait.special]-remaining*attackRate);
+      attackTime=Math.min(attackTime,attack.windup+cutTime);
+    }
     swing = Math.max(previous, swingPhase(attackTime, attack));
     if (!gait.special && previous < spinLock && swing >= spinLock) {
       const turn = delta(spinStart, aimAngle);
@@ -2177,7 +2202,7 @@ function updateHero(dt: number) {
       (swing >= spinLock || gait.special) &&
       (!freeToMove || spinTravel)
     ) {
-      face(hero, aimAngle, dt * 14);
+      face(hero, aimAngle, attackDt * 14);
     }
     const stepDistance =
       (cutProgress(swing) - cutProgress(previous)) *
@@ -2241,7 +2266,8 @@ function updateHero(dt: number) {
   }
   poseImpact();
   if(bombCast){
-    const pose=bombs.throwPose(clock,(clock-bombCast.start)/bombCast.windup);
+    bombCast.elapsed+=attackDt;
+    const pose=bombs.throwPose(clock,bombCast.elapsed/bombCast.windup,attackRate);
     if(pose){
       gait.bombCast={draw:pose.draw,reach:pose.reach,aim:-delta(hero.root.rotation.y,bombCast.heading+pose.angle)};
       bombs.hand.visible=pose.holding;
@@ -2250,7 +2276,7 @@ function updateHero(dt: number) {
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(bombCast){
     hero.supportPalm(bombs.hand.position);
-    if(!bombCast.released && clock-bombCast.start>=bombCast.windup){
+    if(!bombCast.released && bombCast.elapsed>=bombCast.windup){
       bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
     }
   }
@@ -2372,6 +2398,7 @@ function updateHero(dt: number) {
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
   healing.finish();
+  if(damage>0)berserker?.takeHit(clock);
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
   sound.hurt(!!weight, !!weight?.launch);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
@@ -2807,6 +2834,8 @@ function reset() {
   dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
   syncWorldLighting();
   clearReward();ownedRewards.clear();
+  berserker=undefined;
+  for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();bombs.reset();enemyProjectiles.clear();
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
