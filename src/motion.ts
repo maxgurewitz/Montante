@@ -1,7 +1,7 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
-export const wingedSprintSpeed = 15.75;
+export const wingedSprintSpeed = 13.125;
 const wingedAccelerationTaperSpeed = 10.5;
 export function sprintCameraEffort(speed:number, winged:boolean) {
   return MathUtils.smootherstep(speed/sprintSpeed,.65,1)
