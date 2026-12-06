@@ -30,11 +30,11 @@ test("armbands speed up the whirlwind draw and blade without spending its sustai
   plain.start(0,1);buffed.start(0,1,undefined,1.30);
   plain.advance(.1);buffed.advance(.1);
   assert.ok(buffed.weight>plain.weight && buffed.angle>plain.angle);
-  for(let i=0;i<990;i++){
+  for(let i=0;i<Math.ceil((whirlwindDuration-.1)/.01);i++){
     plain.sustain();buffed.sustain();
     const normal=plain.advance(.01), rate=i<240 ? 1.30 : 1.10;
     const boosted=buffed.advance(.01,rate);
-    if(i>20 && i<950) assert.ok(Math.abs(boosted-normal*rate)<1e-10);
+    if(i>20 && plain.age<whirlwindDuration-.4) assert.ok(Math.abs(boosted-normal*rate)<1e-10);
   }
   plain.advance(.001);buffed.advance(.001);
   assert.ok(plain.finished && buffed.finished);
@@ -59,7 +59,7 @@ test("ordinary aiming, reversals, separate drags and slow turns never add up to 
   assert.deepEqual(trace(ring,0,Math.PI*2,1000,320),[1]);
 });
 
-test("keeping the same orbit extends each pass through ten seconds at different frame rates",()=>{
+test("keeping the same orbit sustains Whirlwind for 7.5 seconds at different frame rates",()=>{
   for(const dt of [1/120,1/45,.129])for(const sign of [-1,1]){
     const whirl=new Whirlwind();
     assert.ok(whirl.start(10,sign));assert.ok(!whirl.start(11,sign));
@@ -68,13 +68,14 @@ test("keeping the same orbit extends each pass through ten seconds at different 
       whirl.sustain();
       const delta=whirl.advance(dt);assert.ok(delta*sign>=-1e-9);yaw+=delta;
     }
-    assert.equal(whirl.age,10);assert.equal(whirl.age,whirlwindDuration);
-    assert.equal(whirl.weight,0);assert.equal(whirl.pass,16);
+    assert.equal(whirl.age,7.5);assert.equal(whirl.age,whirlwindDuration);
+    assert.equal(whirl.weight,0);assert.equal(whirl.pass,12);
     assert.ok(Math.abs(yaw-sign*whirl.angle)<1e-8);
     whirl.sustain();assert.equal(Math.abs(whirl.advance(dt)),0);
-    whirl.stop(20);assert.equal(whirl.remaining(20),5);
-    assert.ok(!whirl.start(24.99,sign));assert.ok(whirl.start(25,sign));
-    whirl.advance(.1);whirl.stop(25.1);assert.equal(whirl.remaining(25.1),5);
+    const end=10+whirl.age;
+    whirl.stop(end);assert.equal(whirl.remaining(end),5);
+    assert.ok(!whirl.start(end+4.99,sign));assert.ok(whirl.start(end+5,sign));
+    whirl.advance(.1);whirl.stop(end+5.1);assert.equal(whirl.remaining(end+5.1),5);
   }
 });
 

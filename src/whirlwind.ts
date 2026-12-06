@@ -4,7 +4,7 @@ import { WhirlwindEntry } from "./whirlwindEntry";
 import { WhirlwindSteps } from "./whirlwindSteps";
 
 const turn = 2*Math.PI;
-export const whirlwindDuration = 10;
+export const whirlwindDuration = 7.5;
 export const whirlwindCooldown = 5;
 export const whirlwindBladeScale = new Vector3(1, 1.25, 1);
 const gather = .22, brake = .22, inputGrace = .27;
@@ -119,7 +119,7 @@ export class Whirlwind {
     const previousAge=this.age;
     this.age=Math.min(this.brakeAt+this.brakeTime,this.age+dt);
     // Integrate only the new travel at the current rate. Expiring rage must
-    // neither rewind the blade nor shorten the ten-second input window.
+    // neither rewind the blade nor shorten the real-time input window.
     const travel=(this.travelAt(this.age)-this.travelAt(previousAge))*attackRate;
     this.angle+=travel;
     this.carryStep = WhirlwindEntry.carry(this.age) - WhirlwindEntry.carry(previousAge);
