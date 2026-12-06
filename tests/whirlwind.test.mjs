@@ -42,22 +42,57 @@ test("ordinary aiming, reversals, separate drags and slow turns never add up to 
   assert.deepEqual(trace(ring,0,Math.PI*2,1000,320),[1]);
 });
 
-test("four physical turns ease in and out, and recharge starts on completion or interruption",()=>{
+test("keeping the same orbit extends each pass through ten seconds at different frame rates",()=>{
   for(const dt of [1/120,1/45,.129])for(const sign of [-1,1]){
-    const whirl=new Whirlwind();assert.ok(whirl.start(10,sign));assert.ok(!whirl.start(11,sign));
-    let yaw=0;const passes=new Set();
-    while(whirl.age<whirlwindDuration){
-      const delta=whirl.advance(dt);assert.ok(delta*sign>=0);yaw+=delta;
-      passes.add(whirl.pass);
+    const whirl=new Whirlwind();
+    assert.ok(whirl.start(10,sign));assert.ok(!whirl.start(11,sign));
+    let yaw=0;
+    while(!whirl.finished){
+      whirl.sustain();
+      const delta=whirl.advance(dt);assert.ok(delta*sign>=-1e-9);yaw+=delta;
     }
-    assert.ok(Math.abs(yaw-sign*8*Math.PI)<1e-8);
-    assert.equal(passes.size,4);assert.equal(whirl.weight,0);
-    const end=10+whirlwindDuration;
-    whirl.stop(end);assert.ok(Math.abs(whirl.remaining(end)-5)<1e-9);
-    assert.ok(!whirl.start(end+4.99,sign));assert.ok(whirl.start(end+5,sign));
-    const gather=whirl.advance(.1);
-    whirl.advance(.3);assert.ok(Math.abs(whirl.advance(.1))>2*Math.abs(gather));
-    whirl.stop(end+5.5);assert.ok(Math.abs(whirl.remaining(end+5.5)-5)<1e-9);
-    whirl.reset();assert.ok(whirl.start(0,-sign));
+    assert.equal(whirl.age,10);assert.equal(whirl.age,whirlwindDuration);
+    assert.equal(whirl.weight,0);assert.equal(whirl.pass,16);
+    assert.ok(Math.abs(yaw-sign*whirl.angle)<1e-8);
+    whirl.sustain();assert.equal(Math.abs(whirl.advance(dt)),0);
+    whirl.stop(20);assert.equal(whirl.remaining(20),5);
+    assert.ok(!whirl.start(24.99,sign));assert.ok(whirl.start(25,sign));
+    whirl.advance(.1);whirl.stop(25.1);assert.equal(whirl.remaining(25.1),5);
+  }
+});
+
+test("angular progress sustains the spin on sparse and coalesced events, while holding and jitter expire",()=>{
+  for(const sign of [-1,1])for(const hz of [15,120]){
+    const detector=new AttackCircle(), whirl=new Whirlwind();
+    let angle=sign*(Math.PI*2), time=600;
+    assert.deepEqual(trace(detector,0,angle,0,time),[sign]);
+    whirl.start(0,-sign);
+    for(let i=0;i<hz*4;i++){
+      time+=1000/hz;angle+=sign*6/hz;
+      for(let duplicate=0;duplicate<2;duplicate++){
+        if(detector.sample(Math.cos(angle),Math.sin(angle),time,sign))whirl.sustain();
+      }
+      whirl.advance(1/hz);
+    }
+    assert.ok(whirl.age>3.99 && whirl.weight>.99 && whirl.pass>=6);
+    for(let i=0;i<hz;i++){
+      time+=1000/hz;
+      const jitter=angle+sign*(i%2)*.035;
+      if(detector.sample(Math.cos(jitter),Math.sin(jitter),time,sign))whirl.sustain();
+      whirl.advance(1/hz);
+    }
+    assert.ok(whirl.finished && whirl.age<4.51);
+  }
+});
+
+test("release gives one short follow-through, can finish mid-windup, and cannot be extended during braking",()=>{
+  for(const releaseAt of [0,.06,1.4,7]){
+    const whirl=new Whirlwind();whirl.start(0,1);
+    for(let i=0;i<Math.round(releaseAt*100);i++){whirl.sustain();whirl.advance(.01);}
+    const before=whirl.angle;whirl.release();
+    for(let i=0;i<50;i++){whirl.sustain();whirl.release();assert.ok(whirl.advance(.01)>=-1e-9);}
+    assert.ok(whirl.finished && whirl.age-releaseAt<.36);
+    assert.ok(whirl.angle>before);assert.equal(whirl.weight,0);
+    whirl.stop(whirl.age);assert.ok(Math.abs(whirl.remaining(whirl.age)-5)<1e-9);
   }
 });

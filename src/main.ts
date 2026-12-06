@@ -24,7 +24,7 @@ import {
   type RunPose,
 } from "./motion";
 import { featherCloak } from "./featherCloak";
-import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown, whirlwindDuration } from "./whirlwind";
+import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
 import { galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
@@ -1079,8 +1079,12 @@ function beginBladePass() {
   trees.beginCut();
 }
 function traceAttack(x:number,y:number,time:number) {
-  if(mode!=="playing" || !ownedRewards.has("gale-gloves") || whirlwind.active || whirlwind.remaining(clock)>0 ||
-      flight || gait.special || bombCast || offBalance() || pickup){
+  if (mode !== "playing" || !ownedRewards.has("gale-gloves")) return;
+  if (whirlwind.active) {
+    if (attackCircle.sample(x,y,time,-whirlwind.direction)) whirlwind.sustain();
+    return;
+  }
+  if(whirlwind.remaining(clock)>0 || flight || gait.special || bombCast || offBalance() || pickup){
     attackCircle.reset();
     return;
   }
@@ -1103,8 +1107,13 @@ function traceAttack(x:number,y:number,time:number) {
   sound.swing(false,.82,direction);
   updateChargeRings();
 }
+function releaseAttackCircle() {
+  attackCircle.reset();
+  whirlwind.release();
+}
 function stopWhirlwind(dizzy:boolean) {
   if(!whirlwind.active)return;
+  attackCircle.reset();
   whirlwind.stop(clock);
   gait.whirl=undefined;
   if(!dizzy || stagger?.obstacle || stagger?.heavy)return;
@@ -1184,6 +1193,7 @@ const controls = new Controls(
   refineAim,
   leap,
   traceAttack,
+  releaseAttackCircle,
 );
 action.onclick = launch;
 el("main-menu").onclick = () => {
@@ -1251,11 +1261,13 @@ canvas.onpointerup = e => {
   if(e.pointerId===mouseStrikePointer && e.button===0){
     const dir=mouseOffset(e);
     traceAttack(dir.x/40,dir.y/40,e.timeStamp);
+    mouseStrikePointer = -1;
+    releaseAttackCircle();
   }
 };
-canvas.onlostpointercapture = (e) => {
+canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
   if (lookPointer === e.pointerId) lookPointer = -1;
-  if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; attackCircle.reset(); }
+  if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; releaseAttackCircle(); }
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
@@ -2309,7 +2321,7 @@ function updateHero(dt: number) {
     }
   }
   if (wounds.size) finishWounds(dt, whirlwind.active ? !cutting : swing >= cutEnd || swing < 0);
-  if (whirlwind.active && whirlwind.age>=whirlwindDuration) stopWhirlwind(true);
+  if (whirlwind.active && whirlwind.finished) stopWhirlwind(true);
   wind.updatePoints(dt, cutting && !galeSpin, bladeFinish.c, bladeFinish.b);
   galeWind.updatePoints(dt, galeSpin !== 0, bladeFinish.c, bladeFinish.b, 1.42 * Math.abs(galeSpin));
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);

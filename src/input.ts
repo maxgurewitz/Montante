@@ -59,6 +59,7 @@ export class Controls {
     refineAim: (x: number, z: number) => void,
     leap: () => void,
     traceAttack: (x:number,y:number,time:number)=>void,
+    releaseAttackCircle: () => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -68,7 +69,7 @@ export class Controls {
       let ownsWindup = false;
       let crossed = false;
       const reset = () => {
-        if(sword)traceAttack(0,0,0);
+        if(sword)releaseAttackCircle();
         pointer = null;
         ownsWindup = false;
         crossed = false;
