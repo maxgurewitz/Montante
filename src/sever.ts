@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { BladeVolume } from "./swordHitbox";
 
 // The two triangles are one finite patch swept by the live blade this tick.
 export interface Blow {
@@ -46,7 +47,11 @@ const broadSphere = new T.Sphere();
 const broadPoint = new T.Vector3();
 
 // Test the swept surface against each posed part in its own ellipsoid space.
-export function bladeContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle) {
+export function bladeContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle, volume?: BladeVolume) {
+  return centerlineContact(mesh, a, b) ?? volume?.skinContact(mesh);
+}
+
+function centerlineContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle) {
   broadSphere
     .copy(mesh.geometry.boundingSphere!)
     .applyMatrix4(mesh.matrixWorld);

@@ -2,6 +2,7 @@
 // its overlapping horn, cheek and beard silhouettes are never used as solid geometry.
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
+import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
 
@@ -347,18 +348,20 @@ export function ramCollarFrame(rest:T.Vector3,frames:readonly T.Matrix4[],out:T.
   return out;
 }
 
-export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:readonly T.Matrix4[]) {
+export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:readonly T.Matrix4[],volume?:BladeVolume) {
   const inverse=mesh.matrixWorld.clone().invert();
   const local=(t:T.Triangle)=>new T.Triangle(t.a.clone().applyMatrix4(inverse),
     t.b.clone().applyMatrix4(inverse),t.c.clone().applyMatrix4(inverse));
   const first=local(a), second=local(b);
   const bounds=new T.Box3().setFromPoints([first.a,first.b,first.c,second.a,second.b,second.c]).expandByScalar(.046);
+  if(volume) bounds.union(volume.bounds.clone().applyMatrix4(inverse));
   const skin=mesh.geometry.boundingBox!.clone();
   if(collar) for(const frame of collar)skin.union(mesh.geometry.boundingBox!.clone().applyMatrix4(frame));
   if(!skin.intersectsBox(bounds)) return;
   const positions=mesh.geometry.getAttribute("center"), finish=mesh.geometry.getAttribute("finish");
-  const rest=v(), posed=v(), nearest=v(), frame=new T.Matrix4();
+  const rest=v(), posed=v(), nearest=v(), world=v(), frame=new T.Matrix4();
   let index=-1, gap=.046**2;
+  let graze=-1, grazeGap=Infinity;
   for(let i=0;i<positions.count;i++) {
     if(finish.getX(i)<0) continue;
     rest.fromBufferAttribute(positions,i);
@@ -368,7 +371,11 @@ export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:read
     const d=Math.min(first.closestPointToPoint(posed,nearest).distanceToSquared(posed),
       second.closestPointToPoint(posed,nearest).distanceToSquared(posed));
     if(d<gap) {gap=d;index=i;}
+    else if(index<0 && volume && d<grazeGap && volume.contains(world.copy(posed).applyMatrix4(mesh.matrixWorld))) {
+      grazeGap=d;graze=i;
+    }
   }
+  if(index<0) index=graze;
   if(index<0) return;
   rest.fromBufferAttribute(positions,index);
   posed.copy(rest);

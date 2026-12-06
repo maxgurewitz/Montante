@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Blow } from "./sever";
+import type { BladeVolume } from "./swordHitbox";
 import { splatGeometry, type Splat } from "./splats";
 
 const up = new T.Vector3(0, 1, 0);
@@ -13,12 +14,14 @@ export type Fracture = {
 
 // Sample only the load-bearing stem, using the same finite heel-to-tip sweep
 // as a creature hit. Leaves and the empty space under the crown can't take damage.
-export function trunkContact(rings: TrunkRing[], a: T.Triangle, b: T.Triangle) {
+export function trunkContact(rings: TrunkRing[], a: T.Triangle, b: T.Triangle, volume?: BladeVolume) {
   const closest = new T.Vector3(), radial = new T.Vector3();
+  const surfaces = volume ? [volume] : [a, b];
   let best = 1, hit: { point: T.Vector3; ring: TrunkRing } | undefined;
   for (const ring of rings) {
-    for (const tri of [a, b]) {
-      tri.closestPointToPoint(ring.center, closest);
+    if (volume && volume.bounds.distanceToPoint(ring.center) >= ring.radius) continue;
+    for (const surface of surfaces) {
+      surface.closestPointToPoint(ring.center, closest);
       const gap = closest.distanceToSquared(ring.center) / (ring.radius ** 2);
       if (!(gap < best)) continue;
       best = gap;

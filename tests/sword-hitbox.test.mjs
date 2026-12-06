@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Sphere, Triangle, Vector3 } from "three";
+import { createServer } from "vite";
+
+let server, SwordHitbox, bladeContact, ramContact, trunkContact;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
+  ({ SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts"));
+  ({ bladeContact } = await server.ssrLoadModule("/src/sever.ts"));
+  ({ ramContact } = await server.ssrLoadModule("/src/chimeraRam.ts"));
+  ({ trunkContact } = await server.ssrLoadModule("/src/treeBreak.ts"));
+});
+after(() => server?.close());
+
+function sweep(from, to) {
+  const endpoint = (matrix, y) => new Vector3(0, y, 0).applyMatrix4(matrix);
+  const a = new Triangle(endpoint(from, 0), endpoint(from, 2.105), endpoint(to, 2.105));
+  const b = new Triangle(a.a, a.c, endpoint(to, 0));
+  const volume = new SwordHitbox();
+  volume.sweep(from, to);
+  return { a, b, volume };
+}
+
+test("the blade's rotating local profile extends at both edges and the tip, and tapers above the heel", () => {
+  const pose = new Matrix4().makeRotationZ(-1.3).multiply(new Matrix4().makeRotationY(.8)).setPosition(641, 2.1, -80);
+  const {volume} = sweep(pose, pose);
+  const inside = (x, y, z = 0) => volume.contains(new Vector3(x, y, z).applyMatrix4(pose));
+  for (const sign of [-1, 1]) {
+    assert.ok(inside(sign*.29, 1.4));
+    assert.ok(!inside(sign*.32, 1.4));
+    assert.ok(!inside(sign*.24, 2.2));
+  }
+  assert.ok(inside(.035, 2.27));
+  assert.ok(!inside(.035, 2.30));
+  assert.ok(!inside(0, -.02));
+  assert.ok(!inside(0, 1, .075));
+});
+
+// Give the posed part one known skin sample, so a positive contact can't
+// come from its bounding box overlapping an empty corner of the sweep.
+function target(x, y, z) {
+  const geo = new BufferGeometry();
+  geo.setAttribute("center", new Float32BufferAttribute([0,0,0], 3));
+  geo.setAttribute("finish", new Float32BufferAttribute([0], 1));
+  geo.boundingBox = new Box3(new Vector3(-.012,-.012,-.012), new Vector3(.012,.012,.012));
+  geo.boundingSphere = new Sphere(new Vector3(), .021);
+  const mesh = new Mesh(geo);
+  mesh.position.set(x, y, z);
+  mesh.scale.set(1.2, .7, .9);
+  mesh.updateMatrixWorld();
+  return mesh;
+}
+
+test("between-frame edge and tip grazes hit enemy skin, the ram and bark in either swing direction", () => {
+  for (const direction of [-1, 1]) {
+    const frame = z => new Matrix4().makeTranslation(0, 0, z * direction);
+    const {a, b, volume} = sweep(frame(-.4), frame(.4));
+    for (const [x, y, expected] of [[-.28,1,true], [.28,1,true], [.035,2.25,true],
+      [.36,1,false], [.035,2.33,false], [.24,2.22,false]]) {
+      const mesh = target(x, y, 0);
+      const ring = {center:mesh.position, radius:.012};
+      assert.equal(bladeContact(mesh, a, b), undefined);
+      assert.equal(ramContact(mesh, a, b), undefined);
+      assert.equal(trunkContact([ring], a, b), undefined);
+      const hit = bladeContact(mesh, a, b, volume);
+      const ram = ramContact(mesh, a, b, undefined, volume);
+      assert.equal(!!hit, expected);
+      assert.equal(!!ram, expected);
+      assert.equal(!!trunkContact([ring], a, b, volume), expected);
+      if (expected) {
+        assert.ok(hit.point.distanceTo(mesh.position) < 1e-8);
+        assert.ok(ram.point.distanceTo(mesh.position) < 1e-8);
+      }
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
+});

@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Blow } from "./sever";
+import { BladeVolume } from "./swordHitbox";
 import { CanopyMotion, FallingLeaves, numberLeaves } from "./treeCanopy";
 import { breakTrunk, endGrain, poseFallenTree, stumpSection, trunkContact, WoodChips, type Fracture, type Gouge, type TrunkRing } from "./treeBreak";
 import { dressTree } from "./treeSurface";
@@ -247,10 +248,11 @@ export class TreeField {
 
   beginCut() { this.struck.clear(); }
 
+  private readonly localBlade = new BladeVolume();
   strike(a:T.Triangle, b:T.Triangle, damage:number, makeBlow:(point:T.Vector3)=>Blow,
-    withinReach:(p:T.Vector3)=>boolean, onCut?:(point:T.Vector3, felled:boolean)=>void) {
+    withinReach:(p:T.Vector3)=>boolean, onCut?:(point:T.Vector3, felled:boolean)=>void, volume?:BladeVolume) {
     let result: "cut" | "felled" | undefined;
-    const bounds=new T.Box3().setFromPoints([a.a,a.b,a.c,b.c]).expandByScalar(.8);
+    const bounds=(volume?.bounds.clone() ?? new T.Box3().setFromPoints([a.a,a.b,a.c,b.c])).expandByScalar(.8);
     for(const slot of this.slots){
       const {mesh, key, model}=slot;
       if(slot.top || this.struck.has(key))continue;
@@ -259,7 +261,9 @@ export class TreeField {
       const inverse=mesh.matrix.clone().invert();
       const local=(tri:T.Triangle)=>new T.Triangle(tri.a.clone().applyMatrix4(inverse),
         tri.b.clone().applyMatrix4(inverse),tri.c.clone().applyMatrix4(inverse));
-      const hit=trunkContact(model.rings,local(a),local(b));
+      const scratch=v();
+      const localVolume=volume && this.localBlade.mapFrom(volume,p=>scratch.copy(p).applyMatrix4(inverse));
+      const hit=trunkContact(model.rings,local(a),local(b),localVolume);
       if(!hit)continue;
       const point=hit.point.clone().applyMatrix4(mesh.matrix);
       if(!withinReach(point))continue;

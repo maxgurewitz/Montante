@@ -30,6 +30,7 @@ import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
+import { greatsword } from "./greatsword";
 import {
   beastDimensions,
   buildEnemyPart,
@@ -389,7 +390,7 @@ export class Figure {
         0,
         this.forearms[1],
         [0, -body.gripBelowElbow, body.gripForward],
-        [0, 2.4, 0],
+        [0, greatsword.tip, 0],
       );
       const blade = this.weapon.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
       blade.material.defines.SWORD_BLADE = 1;
@@ -413,8 +414,8 @@ export class Figure {
       material.uniforms.hairMantleDepth = {value:this.hair.mantleDepth};
       this.injuries = new FighterInjuries(this);
     }
-    this.bladeHeel.position.y = 0.295;
-    this.bladeTip.position.y = 2.4;
+    this.bladeHeel.position.y = greatsword.heel;
+    this.bladeTip.position.y = greatsword.tip;
     (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
     this.animate(0, 0, -1, 1, 0);
   }

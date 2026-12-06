@@ -35,6 +35,7 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
+import { SwordHitbox } from "./swordHitbox";
 import { bestiary, hitsBySize, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
@@ -1072,6 +1073,8 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
 }
 const bladeStart = new T.Triangle(),
   bladeFinish = new T.Triangle();
+const previousBladeHeel = new T.Matrix4();
+const swordHitbox = new SwordHitbox();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
 const wounds = new Map<Enemy, { blow: Blow; score: number; age: number }>();
@@ -1096,14 +1099,15 @@ function swordBlow(point:T.Vector3, dt:number) {
 }
 
 function bladeContacts(dt: number) {
+  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld);
   const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt),
-    withinArmReach, (point, felled) => sound.wood(point, felled));
+    withinArmReach, (point, felled) => sound.wood(point, felled), swordHitbox);
   if (wood) {
     shake = Math.max(shake, wood === "felled" ? .12 : .045);
   }
   if(boss && !boss.dead && player.distanceToSquared(boss.root.position)<(4*boss.size+3)**2) {
-    boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach);
-    for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach)) {
+    boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach,swordHitbox);
+    for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach,swordHitbox)) {
       const blow=swordBlow(hit.point,dt);
       const firstContact = !bossHit;
       const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,!bossHit);
@@ -1135,8 +1139,7 @@ function bladeContacts(dt: number) {
   for (const e of [...enemies]) {
     if (
       struck.has(e) ||
-      e.fig.root.position.distanceToSquared(player) > 16 ||
-      !withinArmReach(e.fig.root.position)
+      swordHitbox.bounds.distanceToPoint(e.fig.root.position) > 3 * e.fig.root.scale.x
     )
       continue;
     e.fig.root.updateWorldMatrix(true, true);
@@ -1145,6 +1148,7 @@ function bladeContacts(dt: number) {
         bone.node.children[0] as T.Mesh,
         bladeStart,
         bladeFinish,
+        swordHitbox,
       );
       if (!hit || !withinArmReach(hit.point)) continue;
       const blow = swordBlow(hit.point,dt);
@@ -1424,6 +1428,7 @@ function updateHero(dt: number) {
   let catchingFoot: number | undefined;
   if (swing >= 0 && swing < cutEnd) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
+    previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
     hero.bladeTip.getWorldPosition(bladeStart.b);
   }
   controls.movement(motion);

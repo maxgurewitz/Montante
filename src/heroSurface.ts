@@ -2,6 +2,7 @@ import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
 import { bodySurface, fitClothing } from "./fittedAnatomy";
+import { greatsword as bladeShape } from "./greatsword";
 
 export type HeroPart =
   | "hip"
@@ -946,21 +947,22 @@ function greatsword(s: Surface) {
     15, 4, 0x49392f, hide);
   // A black forged slab with planar faces, two long ground bevels and a
   // displaced chisel point. All strips share their boundary vertices.
+  const {heel, taperStart, tip, heelHalfWidth, taperHalfWidth, tipHalfWidth, tipOffset} = bladeShape;
+  const tipFraction = (y: number) => clamp((y - taperStart) / (tip - taperStart));
   const halfWidth = (y: number) => {
-    if (y < 1.96) return 0.228 - (0.009 * (y - 0.295)) / 1.665;
-    return mix(0.219, 0.0006, clamp((y - 1.96) / 0.44));
+    if (y < taperStart) return mix(heelHalfWidth, taperHalfWidth, (y - heel) / (taperStart - heel));
+    return mix(taperHalfWidth, tipHalfWidth, tipFraction(y));
   };
-  const center = (y: number) => (y > 1.96 ? (0.035 * (y - 1.96)) / 0.44 : 0);
   const sections = [-1, -0.77, -0.08, 0.8, 1],
     depths = [0.002, 0.034, 0.045, 0.033, 0.002];
   const forged = { m: 0.085, rough: 0.71 };
   for (const side of [-1, 1])
     for (let k = 0; k < 4; k++) {
       const blade: Sheet = (u, v) => {
-        const y = 0.295 + 2.105 * v;
-        const taper = y < 1.96 ? 1 : Math.max(0.06, (2.4 - y) / 0.44);
+        const y = mix(heel, tip, v);
+        const taper = Math.max(.06, 1 - tipFraction(y));
         return vector(
-          center(y) + mix(sections[k], sections[k + 1], u) * halfWidth(y),
+          tipOffset * tipFraction(y) + mix(sections[k], sections[k + 1], u) * halfWidth(y),
           y,
           side * mix(depths[k], depths[k + 1], u) * taper,
         );
@@ -985,8 +987,8 @@ function greatsword(s: Surface) {
   // Close the flat heel across the full blade width where the grip enters it.
   for (let k=0; k<sections.length-1; k++) {
     s.sheet((u,v) => vector(
-      halfWidth(.295)*mix(sections[k],sections[k+1],u),
-      .295,
+      heelHalfWidth*mix(sections[k],sections[k+1],u),
+      heel,
       (2*v-1)*mix(depths[k],depths[k+1],u),
     ), 6, 4, 0x42484a, forged);
   }

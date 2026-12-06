@@ -6,6 +6,7 @@ import { ChimeraImpact, impactPulse, type HitRegion } from "./chimeraImpact";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
+import { BladeVolume } from "./swordHitbox";
 
 import { HangingHead, SerpentSpine, TrunkContact } from "./chimeraDynamics";
 import { ChimeraEyes } from "./chimeraEyes";
@@ -70,6 +71,7 @@ const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAt
 
 export class Chimera {
   readonly size = 1.8;
+  private readonly bindVolume = new BladeVolume();
   root = new T.Group();
   bones: { node: T.Group }[] = [];
   private readonly headHp = headProfiles.map(profile=>profile.hp);
@@ -1230,7 +1232,7 @@ export class Chimera {
   }
 
   contacts(a:T.Triangle,b:T.Triangle,bodyHit:boolean,headsHit:ReadonlySet<ChimeraHead>,
-    inReach:(point:T.Vector3)=>boolean) {
+    inReach:(point:T.Vector3)=>boolean,volume?:BladeVolume) {
     if(this.dead) return [];
     this.root.updateWorldMatrix(true,true);
     const edge=new T.Line3(a.a,a.b), nearest=v();
@@ -1243,9 +1245,15 @@ export class Chimera {
       const head=part!==undefined && this.headHp[part]>0 ? part : undefined;
       if(head===undefined ? bodyHit : headsHit.has(head)) continue;
       const trunk=this.pelt.has(mesh), collar=mesh===this.necks[Ram].mesh;
-      const hit=collar || mesh===this.heads[Ram].mesh
-        ? ramContact(mesh,a,b,collar ? this.ramCollar : undefined)
-        : trunk ? bladeContact(mesh,this.bindTriangle(mesh,a),this.bindTriangle(mesh,b)) : bladeContact(mesh,a,b);
+      let hit: Pick<BossContact,"point"|"rest"> | undefined;
+      if(collar || mesh===this.heads[Ram].mesh) {
+        hit=ramContact(mesh,a,b,collar ? this.ramCollar : undefined,volume);
+      } else if(trunk) {
+        hit=bladeContact(mesh,this.bindTriangle(mesh,a),this.bindTriangle(mesh,b));
+        if(!hit && volume) hit=this.bindVolume.mapFrom(volume,p=>this.bindPoint(mesh,p)).skinContact(mesh);
+      } else {
+        hit=bladeContact(mesh,a,b,volume);
+      }
       if(!hit) continue;
       if(trunk) {
         mesh.worldToLocal(hit.point);
@@ -1254,18 +1262,18 @@ export class Chimera {
       if(!inReach(hit.point)) continue;
       const distance=edge.closestPointToPoint(hit.point,true,nearest).distanceToSquared(hit.point);
       if(distance<(best.get(head)?.distance ?? Infinity))
-        best.set(head,{distance,contact:{mesh,point:hit.point,head,rest:"rest" in hit ? hit.rest : undefined}});
+        best.set(head,{distance,contact:{mesh,point:hit.point,head,rest:hit.rest}});
     }
     if(best.size>1) best.delete(undefined);
     return [...best.values()].sort((a,b)=>a.distance-b.distance).map(entry=>entry.contact);
   }
 
-  jostleHeads(a:T.Triangle,b:T.Triangle,dt:number,touched:Set<number>,inReach:(p:T.Vector3)=>boolean) {
+  jostleHeads(a:T.Triangle,b:T.Triangle,dt:number,touched:Set<number>,inReach:(p:T.Vector3)=>boolean,volume?:BladeVolume) {
     for(const [i,head] of this.hanging) {
       if(touched.has(i)) continue;
       const mesh=this.heads[i].mesh;
       mesh.updateWorldMatrix(true,false);
-      const hit=i===1 ? ramContact(mesh,a,b) : bladeContact(mesh,a,b);
+      const hit=i===Ram ? ramContact(mesh,a,b,undefined,volume) : bladeContact(mesh,a,b,volume);
       if(!hit || !inReach(hit.point)) continue;
       touched.add(i);
       const blow=bladeBlow(a,b,hit.point,dt);
