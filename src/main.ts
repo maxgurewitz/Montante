@@ -31,7 +31,7 @@ import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { RageSteam } from "./rageSteam";
-import { ArmbandFitting, bothBandsFastened, fittingFinished } from "./armbandFitting";
+import { PairedFitting, CloakFitting, BeltFitting, type RewardFitting } from "./rewardFitting";
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
@@ -341,7 +341,7 @@ let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
 const keeperCameraOffset = new T.Vector3();
 let keeperReturnTime = 0;
-let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number;bands?:ArmbandFitting} | undefined;
+let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number;fitting?:RewardFitting} | undefined;
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
@@ -653,6 +653,38 @@ function fighterArmbands(){
       return band;
   });
 }
+function fighterGloves(){
+  return equippedGloves??=[-1,1].map(sign=>{
+    const glove=cloud(galeGlove(sign));
+    hero.root.getObjectByName(sign<0 ? "forearm-left" : "forearm-right")!.add(glove);
+    glove.visible=false;
+    healing.bind(glove);
+    return glove;
+  });
+}
+function fighterBoots(){
+  return equippedBoots??=["foot-left","foot-right"].map((name,i)=>{
+    const boot=moccasin(i===0?-1:1);
+    boot.visible=false;
+    healing.bind(boot);
+    hero.root.getObjectByName(name)!.add(boot);
+    return boot;
+  });
+}
+function fighterCloak(){
+  if(!equippedCloak){
+    const cape=hero.root.getObjectByName("cape")!;
+    equippedCloak=featherCloak(false);
+    const material=equippedCloak.material as T.ShaderMaterial;
+    material.defines.CAPE_CLOTH=1;
+    material.uniforms.capeBones={value:hero.cloth!.bones};
+    equippedCloak.frustumCulled=false;
+    equippedCloak.visible=false;
+    healing.bind(equippedCloak);
+    cape.add(equippedCloak);
+  }
+  return equippedCloak;
+}
 function equipReward(id:RewardId){
   if(id==="berserker-armbands"){
     for(const band of fighterArmbands())band.visible=true;
@@ -660,13 +692,7 @@ function equipReward(id:RewardId){
     return;
   }
   if(id==="gale-gloves"){
-    equippedGloves??=[-1,1].map(sign=>{
-      const glove=cloud(galeGlove(sign));
-      hero.root.getObjectByName(sign<0 ? "forearm-left" : "forearm-right")!.add(glove);
-      healing.bind(glove);
-      return glove;
-    });
-    for(const glove of equippedGloves)glove.visible=true;
+    for(const glove of fighterGloves())glove.visible=true;
     gait.galeEntry=whirlwind.entryPose;
     hero.animate(clock,stride,swing,side,hurt,gait);
     updateChargeRings();
@@ -692,30 +718,14 @@ function equipReward(id:RewardId){
     return;
   }
   if(id==="feather-cloak"){
-    if(!equippedCloak){
-      const cape=hero.root.getObjectByName("cape")!;
-      equippedCloak=featherCloak(false);
-      const material=equippedCloak.material as T.ShaderMaterial;
-      material.defines.CAPE_CLOTH=1;
-      material.uniforms.capeBones={value:hero.cloth!.bones};
-      equippedCloak.frustumCulled=false;
-      healing.bind(equippedCloak);
-      cape.add(equippedCloak);
-    }
-    equippedCloak.visible=true;
+    fighterCloak().visible=true;
     el("cloak-hint").hidden=false;
     return;
   }
-  if(!equippedBoots)equippedBoots=["foot-left","foot-right"].map((name,i)=>{
-    const boot=moccasin(i===0?-1:1);
-    healing.bind(boot);
-    hero.root.getObjectByName(name)!.add(boot);
-    return boot;
-  });
-  for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
+  for(const boot of fighterBoots()){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
 function clearReward(){
-  if(pickup?.bands)endBandFitting();
+  if(pickup?.fitting)endFitting();
   cancelRewardPress();
   dialogue.dismissInvitation();
   pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;rewardPending=undefined;
@@ -783,6 +793,18 @@ function describeReward(item:typeof rewards[number]){
   const effect=game.dataset.controls==="touch" && "touchEffect" in item ? item.touchEffect : item.effect;
   dialogue.explain(item.name+"! "+effect);
 }
+function wearableFitting(slot:RewardSlot):RewardFitting|undefined {
+  switch(slot.id){
+    case "berserker-armbands": return new PairedFitting(slot,fighterArmbands(),slot.id);
+    case "gale-gloves": return new PairedFitting(slot,fighterGloves(),slot.id);
+    case "feathered-moccasins": return new PairedFitting(slot,fighterBoots(),slot.id);
+    case "cinder-bombs": return new BeltFitting(slot,bombs.belt);
+    case "feather-cloak": return new CloakFitting(slot,fighterCloak());
+    // The sword fittings use the blade's socket and the pommel as their targets.
+    case "sanguine-amethyst": case "grafted-point": return undefined;
+    default: return slot.id satisfies never;
+  }
+}
 function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
   if(mode!=="playing" || !reward?.selectable || pickup || button.hidden)return;
   const slot=reward.slots.find(slot=>slot.id===button.dataset.item);
@@ -800,7 +822,7 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
     Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
     trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
   pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
-  if(slot.id==="berserker-armbands")pickup.bands=new ArmbandFitting(slot,fighterArmbands());
+  pickup.fitting=wearableFitting(slot);
   dialogue.dismissInvitation();
   game.dataset.reward="collecting";button.hidden=true;
   hud();
@@ -814,16 +836,15 @@ function claimPickup(){
     describeReward(item);
   }
 }
-function endBandFitting(){
-  pickup?.bands?.finish(ownedRewards.has("berserker-armbands"));
+function endFitting(){
+  if(pickup?.fitting)pickup.fitting.finish(ownedRewards.has(pickup.slot.id));
   hero.restoreSwordHand();
 }
 function cancelPickup(){
   if(!pickup)return;
-  if(pickup.bands)endBandFitting();
+  if(pickup.fitting)endFitting();
   const {slot}=pickup;
-  if(ownedRewards.has(slot.id) || (slot.inHand && slot.id!=="sanguine-amethyst")){
-    if(!ownedRewards.has(slot.id))claimPickup();
+  if(ownedRewards.has(slot.id)){
     pickup=undefined;gait.pickup=undefined;
     return;
   }
@@ -850,9 +871,9 @@ function approachPickup(dt:number){
   if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
   pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
   const t=pickup.elapsed;
-  if(pickup.bands){
-    const p=pickup.bands.sample(t);
-    gait.pickup={target:p.target,weight:p.crouch,armbands:p};
+  if(pickup.fitting){
+    const p=pickup.fitting.sample(t);
+    gait.pickup={target:p.target,weight:p.crouch,dressing:p};
     return;
   }
   if(slot.id==="grafted-point"){
@@ -2300,16 +2321,17 @@ function updateHero(dt: number) {
       bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
     }
   }
-  if(reward && pickup?.bands && pickup.elapsed>=0){
-    pickup.bands.update(pickup.elapsed,hero);
-    if(pickup.elapsed>=bothBandsFastened && !ownedRewards.has(pickup.slot.id))claimPickup();
-    if(pickup.elapsed>=fittingFinished){
-      endBandFitting();pickup=undefined;gait.pickup=undefined;
+  if(reward && pickup?.fitting && pickup.elapsed>=0){
+    const fit=pickup.fitting;
+    fit.update(pickup.elapsed,hero);
+    if(pickup.elapsed>=fit.claimAt && !ownedRewards.has(pickup.slot.id))claimPickup();
+    if(pickup.elapsed>=fit.doneAt){
+      endFitting();pickup=undefined;gait.pickup=undefined;
     }
   } else if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
     const gem=slot.id==="sanguine-amethyst", point=slot.id==="grafted-point";
-    const claimAt=point ? 1.30 : gem ? 1.33 : 1.07;
+    const claimAt=point ? 1.30 : 1.33;
     if(!point && !ownedRewards.has(slot.id)){
       reward.carry(slot,hero.supportPalm(pickupHand));
       if(gem){
@@ -2319,7 +2341,7 @@ function updateHero(dt: number) {
       }
     }
     if(!ownedRewards.has(slot.id) && elapsed>=claimAt)claimPickup();
-    if(elapsed>=(point ? 2.08 : gem ? 1.65 : 1.07)){pickup=undefined;gait.pickup=undefined;}
+    if(elapsed>=(point ? 2.08 : 1.65)){pickup=undefined;gait.pickup=undefined;}
   }
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.

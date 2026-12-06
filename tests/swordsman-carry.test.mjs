@@ -161,7 +161,7 @@ test("the pickup plants the feet and brings the free hand to the item", t => {
 
 test("both cuffs travel from the cloth in the opposite hand before seating on the upper arms", async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {ArmbandFitting,armbandClasp,fittingFinished}=await server.ssrLoadModule("/src/armbandFitting.ts");
+  const {PairedFitting}=await server.ssrLoadModule("/src/rewardFitting.ts");
   const hero=new Figure(false,0), model=new Group();
   t.after(()=>hero.dispose());
   model.position.set(-.02,.12,-.43);
@@ -169,19 +169,19 @@ test("both cuffs travel from the cloth in the opposite hand before seating on th
     const cloth=new Object3D();cloth.position.set(side*.115,.134,side*.024);model.add(cloth);
     const band=new Object3D();band.visible=false;hero.arms[i].node.add(band);return band;
   });
-  const fit=new ArmbandFitting({model},worn);
+  const fit=new PairedFitting({model},worn,"berserker-armbands");
   const pos=new Vector3(), wrist=new Vector3(), blade=new Vector3(), last=new Vector3();
-  for(let i=0;i<=Math.ceil(fittingFinished*90);i++){
+  for(let i=0;i<=Math.ceil(fit.doneAt*90);i++){
     const time=i/90, p=fit.sample(time), age=time-(p.holder===0 ? 1.8 : 0);
     hero.animate(time,0,-1,1,0,{phase:0,lean:0,bank:0,travelAngle:0,
-      pickup:{weight:p.crouch,target:p.target,armbands:p}});
+      pickup:{weight:p.crouch,target:p.target,dressing:p}});
     fit.update(time,hero);
     hero.bladeHeel.getWorldPosition(blade);
     if(i)assert.ok(blade.distanceTo(last)<.14,"sword jumped between hands");
     last.copy(blade);
     if(age>.66 && age<1.33){
       assert.ok(worn[p.holder].visible && !model.children[p.holder].visible);
-      const clasp=worn[p.holder].localToWorld(pos.copy(armbandClasp));
+      const clasp=worn[p.holder].localToWorld(pos.copy(p.grip));
       assert.ok(hero.palmAt(1-p.holder,wrist).distanceTo(clasp)<.025);
     }
     if(time>1.4 && time<1.8)assert.ok(worn[1].visible&&!worn[0].visible&&model.children[0].visible);
@@ -190,6 +190,121 @@ test("both cuffs travel from the cloth in the opposite hand before seating on th
   assert.equal(hero.weapon.node.parent.name,"forearm-right");
   fit.finish(false);
   assert.ok(worn.every(b=>!b.visible) && model.children.every(b=>b.visible));
+});
+
+test("both gloves slide on with the blade planted, and each moccasin goes onto a raised foot", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {PairedFitting}=await server.ssrLoadModule("/src/rewardFitting.ts");
+  const {rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  // Exercise translated and turned rigs. The canvas and the worn items use different frames.
+  const world=new Group();world.position.set(8,.1,4);world.rotation.y=.68;world.add(hero.root);
+  for(const kind of ["gale-gloves","feathered-moccasins"]){
+    const shoes=kind==="feathered-moccasins", model=rewards.find(r=>r.id===kind).model();
+    world.add(model);model.position.set(-.05,.14,-.43);
+    const limbs=shoes ? hero.feet : hero.forearms;
+    const worn=limbs.map(b=>{const m=new Object3D();b.node.add(m);m.visible=false;return m;});
+    const slot={model,inHand:false},fit=new PairedFitting(slot,worn,kind);
+    const blade=new Vector3(),planted=new Vector3(),palm=new Vector3(),point=new Vector3();
+    let heldSamples=0,onOneFoot=0;
+    for(let i=0;i<=Math.ceil(fit.doneAt*60);i++){
+      const time=i/60,p=fit.sample(time);
+      hero.animate(time,0,-1,1,0,{phase:0,lean:0,bank:0,travelAngle:0,pickup:{target:p.target,weight:p.crouch,dressing:p}});
+      fit.update(time,hero);
+      if(!shoes && p.parkSword===1){
+        hero.bladeTip.getWorldPosition(blade);
+        if(heldSamples++===0)planted.copy(blade);
+        assert.ok(planted.distanceTo(blade)<.004,"the planted tip moved while a glove was being fitted");
+      }
+      if(shoes && p.footLift>.94){
+        const raised=limbs[p.holder].node.getWorldPosition(point).y;
+        const support=limbs[1-p.holder].node.getWorldPosition(point).y;
+        assert.ok(raised-support>.35);
+        onOneFoot++;
+      }
+      if(p.lift>.30 && p.lift<.92 && p.reach>.98){
+        assert.ok(worn[p.holder].visible && !model.children[p.holder].visible);
+        worn[p.holder].localToWorld(point.copy(p.grip));
+        assert.ok(hero.palmAt(1-p.holder,palm).distanceTo(point)<.034);
+      }
+    }
+    assert.ok(shoes ? onOneFoot>20 : heldSamples>120);
+    assert.ok(worn.every(m=>m.visible && m.position.length()===0));
+    fit.finish(false);
+    assert.ok(worn.every(m=>!m.visible) && model.children.every(m=>m.visible) && !slot.inHand);
+    if(shoes)assert.ok(limbs.every(b=>b.node.children[0].visible));
+    hero.restoreSwordHand();
+    assert.equal(hero.weapon.node.parent,hero.forearms[1].node);
+  }
+});
+
+test("the feather collar follows the lifting palm and its feather rows settle onto the live cape", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {CloakFitting}=await server.ssrLoadModule("/src/rewardFitting.ts");
+  const {featherCloak,foldedFeatherCloak}=await server.ssrLoadModule("/src/featherCloak.ts");
+  const hero=new Figure(false,0),worn=featherCloak(false),model=foldedFeatherCloak();
+  t.after(()=>hero.dispose());
+  hero.cloth.node.add(worn);worn.visible=false;
+  model.position.set(-.04,.14,-.43);
+  const slot={model,inHand:false};
+  for(const complete of [false,true]){
+    const fit=new CloakFitting(slot,worn);
+    const folded=model.children[0], uniforms=worn.material.uniforms;
+    assert.equal(worn.geometry.getAttribute("center").count,folded.geometry.getAttribute("center").count);
+    for(const time of [.51,.83,1.06,1.6,fit.claimAt]){
+      const p=fit.sample(time);
+      hero.animate(time,0,-1,1,0,{phase:0,lean:0,bank:0,travelAngle:0,pickup:{target:p.target,weight:p.crouch,dressing:p}});
+      fit.update(time,hero);
+      assert.ok(!folded.visible && worn.visible && slot.inHand);
+      if(time===1.06){
+        const clasp=new Vector3(-.11,.055,-.285).applyMatrix4(uniforms.heldCloth.value);
+        assert.ok(worn.localToWorld(clasp).distanceTo(hero.supportPalm(new Vector3()))<1e-5);
+        assert.equal(uniforms.draped.value,0);
+        if(!complete)break;
+      }
+      if(time===1.6)assert.ok(uniforms.draped.value>0 && uniforms.draped.value<1);
+      if(time===fit.claimAt)assert.equal(uniforms.draped.value,1);
+    }
+    fit.finish(complete);
+    assert.ok(folded.visible && !slot.inHand);
+    assert.equal(worn.visible,complete);
+    assert.equal(worn.material.defines.FITTING_CLOAK,undefined);
+  }
+});
+
+test("the four pots gather on their cords before transferring to the swinging hip bundle", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {BeltFitting}=await server.ssrLoadModule("/src/rewardFitting.ts");
+  const {CinderBombs,displayCinderBombs}=await server.ssrLoadModule("/src/cinderBombs.ts");
+  const hero=new Figure(false,0), kit=new CinderBombs(), belt=kit.belt, model=displayCinderBombs();
+  t.after(()=>hero.dispose());
+  hero.bones[0].node.add(belt);belt.reset();model.position.set(-.04,.14,-.43);
+  const home=model.children.map(m=>m.position.clone()), slot={model,inHand:false};
+  for(const complete of [false,true]){
+    const fit=new BeltFitting(slot,belt);
+    for(const time of [.51,.89,1.58,fit.claimAt-.001,fit.claimAt]){
+      const p=fit.sample(time);
+      hero.animate(time,0,-1,1,0,{phase:0,lean:0,bank:0,travelAngle:0,pickup:{target:p.target,weight:p.crouch,dressing:p}});
+      fit.update(time,hero);
+      if(time===.89){
+        assert.ok(belt.visible && !belt.loop.visible && belt.pots.every(m=>!m.visible));
+        assert.ok(belt.cords.scale.x>0 && belt.cords.scale.x<1);
+        if(!complete)break;
+      }
+      if(time===1.58)assert.ok(model.children.every((pot,i)=>pot.position.distanceTo(home[i])>.2));
+      if(time===fit.claimAt-.001){
+        for(const [i,pot] of model.children.entries()){
+          assert.ok(pot.getWorldPosition(new Vector3()).distanceTo(belt.pots[i].getWorldPosition(new Vector3()))<.002);
+        }
+      }
+    }
+    fit.finish(complete);
+    assert.ok(belt.pots.every(m=>m.visible) && belt.loop.visible);
+    assert.equal(belt.visible,complete);
+    assert.ok(!slot.inHand && model.children.every((pot,i)=>pot.position.distanceTo(home[i])===0));
+    assert.equal(belt.cords.position.length(),0);
+  }
 });
 
 test("Whirlwind inherits the moving cut and boot contact before either direction of pivot", async t => {

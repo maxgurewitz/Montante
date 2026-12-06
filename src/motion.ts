@@ -1,7 +1,7 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
-import type { ArmbandFitting } from "./armbandFitting";
+import type { DressingPose } from "./rewardFitting";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -141,7 +141,7 @@ export interface RunPose {
   glide?: number;
   landingReach?: number;
   airKick?: number;
-  pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion}; armbands?:ArmbandFitting["pose"] };
+  pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion}; dressing?:DressingPose };
   impact?: {
     x: number;
     z: number;

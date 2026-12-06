@@ -86,6 +86,8 @@ export function featherCloak(folded: boolean) {
 
 export function foldedFeatherCloak() {
   const bundle=new T.Group();
-  bundle.add(featherCloak(true));
+  const folded=featherCloak(true);
+  folded.rotation.y=Math.PI; // The clasp faces the approaching fighter.
+  bundle.add(folded);
   return bundle;
 }

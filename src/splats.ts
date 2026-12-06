@@ -195,6 +195,13 @@ mat4 spineFrame(float z) {
   return (1.-t)*spineFrames[1]+t*spineFrames[2];
 }
 #endif
+#ifdef FITTING_CLOAK
+attribute vec3 folded_center, folded_radii;
+attribute vec4 folded_rotation;
+uniform mat4 heldCloth;
+uniform vec4 heldTurn;
+uniform float draped;
+#endif
 #if defined(CAPE_CLOTH) || defined(KEEPER_CLOTH)
 uniform mat4 capeBones[40];
 mat4 clothFrame(vec3 p){
@@ -249,6 +256,7 @@ void main() {
   hairUV=coatChart;
   #endif
   vec3 posed=center;
+  vec3 size=radii;
   vec4 posedRotation=rotation;
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -351,6 +359,18 @@ void main() {
   #endif
   #if defined(CAPE_CLOTH) || defined(KEEPER_CLOTH)
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
+    #ifdef FITTING_CLOAK
+      // The collar lands first. The longer feathers follow, then join the live cloth.
+      float fall=clamp(-center.y,0.,1.);
+      float seat=smoothstep(.24*fall,.82+.18*fall,draped);
+      posed=mix((heldCloth*vec4(folded_center,1.)).xyz,posed,seat);
+      vec4 held=vec4(heldTurn.w*folded_rotation.xyz+folded_rotation.w*heldTurn.xyz
+        +cross(heldTurn.xyz,folded_rotation.xyz),heldTurn.w*folded_rotation.w-dot(heldTurn.xyz,folded_rotation.xyz));
+      if(dot(held,rotation)<0.)held=-held;
+      posedRotation=normalize(mix(held,rotation,seat));
+      size=mix(folded_radii,radii,seat);
+      skin=(1.-seat)*mat4(1.)+seat*skin;
+    #endif
   #endif
   #ifdef CHIMERA_SPINE
     #ifdef LION_SKIN
@@ -408,9 +428,9 @@ void main() {
     modelView*=mat3(fairyFrame);
   #endif
   mat3 axes = modelView * mat3(
-    rotateBy(posedRotation, vec3(radii.x, 0., 0.)),
-    rotateBy(posedRotation, vec3(0., radii.y, 0.)),
-    rotateBy(posedRotation, vec3(0., 0., radii.z))
+    rotateBy(posedRotation, vec3(size.x, 0., 0.)),
+    rotateBy(posedRotation, vec3(0., size.y, 0.)),
+    rotateBy(posedRotation, vec3(0., 0., size.z))
   );
   #ifdef PLANAR_SHADOW
     // This pass uses an identity view. Project the three world-space axes

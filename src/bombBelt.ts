@@ -23,7 +23,7 @@ function braid(pieces: Splat[], start: T.Vector3, end: T.Vector3, radius: number
 }
 
 function grenadeBundle(shell: T.Mesh) {
-  const bundle=new T.Group(), bindings:Splat[]=[];
+  const bundle=new T.Group(), bindings:Splat[]=[], pots:T.Mesh[]=[];
   const knot=new T.Vector3(0,.132,0);
   braid(bindings,new T.Vector3(0,tetherLength,0),knot,.0055);
   // Two close turns cinch the four short neck ties to the single suspension cord.
@@ -39,7 +39,7 @@ function grenadeBundle(shell: T.Mesh) {
     pot.scale.multiplyScalar(.75);
     pot.quaternion.setFromUnitVectors(up,new T.Vector3(-x*.8,.18,-z*.7).normalize());
     pot.rotateY(yaw);
-    bundle.add(pot);
+    bundle.add(pot);pots.push(pot);
     const neck=new T.Vector3(0,.115*pot.scale.y,0).applyQuaternion(pot.quaternion).add(pot.position);
     const nearKnot=knot.clone().sub(neck).applyQuaternion(pot.quaternion.clone().invert());
     const first=Math.atan2(nearKnot.z,nearKnot.x);
@@ -50,10 +50,11 @@ function grenadeBundle(shell: T.Mesh) {
       if(i===0)braid(bindings,knot,p,.0032);
     }
   }
-  bundle.add(cloud(bindings));
+  const cords=cloud(bindings);
+  bundle.add(cords);
   bundle.name="Grenade bundle";
   bundle.position.y=-tetherLength;
-  return bundle;
+  return {bundle,pots,cords};
 }
 
 // Keep a unit tether direction on the outside of a contact plane without stretching the cord.
@@ -70,7 +71,10 @@ function limitDirection(dir: T.Vector3, normal: T.Vector3, minimum: number) {
 }
 
 export class BombBelt extends T.Group {
-  private readonly pivot = new T.Group();
+  readonly hanger = new T.Group();
+  readonly pots:T.Mesh[];
+  readonly cords:T.Mesh;
+  readonly loop:T.Mesh;
   private initialized = false;
   private readonly frame = new T.Quaternion();
   private readonly delta = new T.Vector3();
@@ -94,16 +98,18 @@ export class BombBelt extends T.Group {
 
   constructor(shell: T.Mesh, private readonly thigh?: T.Object3D) {
     super();
-    this.pivot.name="Grenade hanger";
-    this.pivot.position.set(-.242,.099,.012);
-    this.pivot.add(grenadeBundle(shell));
+    this.hanger.name="Grenade hanger";
+    this.hanger.position.set(-.242,.099,.012);
+    const {bundle,pots,cords}=grenadeBundle(shell);
+    this.pots=pots;this.cords=cords;this.hanger.add(bundle);
     const fitting:Splat[]=[];
     for(let i=0;i<20;i++){
-      const a=i*Math.PI/10, p=this.pivot.position;
+      const a=i*Math.PI/10, p=this.hanger.position;
       fitting.push({p:[p.x,p.y+.019*(1-Math.cos(a)),p.z+.017*Math.sin(a)],
         s:[.006,.006,.006],c:0x9f8053,m:.67});
     }
-    this.add(cloud(fitting),this.pivot);
+    this.loop=cloud(fitting);
+    this.add(this.loop,this.hanger);
   }
 
   reset() { this.visible = this.initialized = false; }
@@ -117,7 +123,7 @@ export class BombBelt extends T.Group {
     if (!this.visible || (dt <= 0 && this.initialized)) return;
     this.updateWorldMatrix(true, false);
     this.getWorldQuaternion(this.frame);
-    this.anchor.copy(this.pivot.position).applyMatrix4(this.matrixWorld);
+    this.anchor.copy(this.hanger.position).applyMatrix4(this.matrixWorld);
     this.normal.set(-1,0,0).applyQuaternion(this.frame);
     const reset = !this.initialized || dt > .25 || this.lastAnchor.distanceTo(this.anchor) > 1 + 16*dt;
     if (this.thigh) {
@@ -169,7 +175,7 @@ export class BombBelt extends T.Group {
       if(h>0)this.velocity.subVectors(this.bob,this.lastBob).multiplyScalar(1/h);
     }
     this.delta.subVectors(this.bob,this.anchor).normalize().applyQuaternion(this.frame.invert());
-    this.pivot.quaternion.setFromUnitVectors(down,this.delta);
+    this.hanger.quaternion.setFromUnitVectors(down,this.delta);
     this.lastAnchor.copy(this.anchor);
     this.lastNormal.copy(this.normal);
     this.lastThighTop.copy(this.thighTop);
