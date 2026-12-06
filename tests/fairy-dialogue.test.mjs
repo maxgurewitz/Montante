@@ -22,14 +22,14 @@ function scene() {
 
 test("spoken events retain their reading time, follow the fairy and play their voices once",()=>{
   const {dialogue,bubble,calls,fairy,tick}=scene();
-  dialogue.say("Wave II! Here they come!","fairyAlert");
+  dialogue.say("I hear more of them coming!","fairyAlert");
   dialogue.say("The ram head has fallen limp!","fairyRelief");
   tick(.016);
   const left=bubble.style.left;
   fairy.position.x=1;
   tick(1);
   assert.ok(parseFloat(bubble.style.left)>parseFloat(left));
-  assert.equal(bubble.textContent,"Wave II! Here they come!");
+  assert.equal(bubble.textContent,"I hear more of them coming!");
   assert.deepEqual(calls,["fairyAlert"]);
   tick(3);
   assert.equal(bubble.textContent,"The ram head has fallen limp!");
@@ -49,7 +49,7 @@ test("picking an item dismisses the invitation without silencing its explanation
   dialogue.dismissInvitation();
   assert.equal(bubble.hidden,false);
   assert.deepEqual(calls,["fairyInvite","fairyExplain"]);
-  dialogue.say("Wave VI! Here they come!","fairyAlert");
+  dialogue.say("Listen. Something’s coming.","fairyAlert");
   dialogue.clear();
   tick(.1);
   assert.ok(bubble.hidden);

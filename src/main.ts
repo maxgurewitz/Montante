@@ -461,7 +461,7 @@ function announceWave() {
     dialogue.clear();
     dialogue.say("Look out! The Hollow Chimera!", "fairyAlert");
   } else {
-    dialogue.say("Wave " + romans(wave) + "! Here they come!", "fairyAlert");
+    dialogue.say(wave === 1 ? "Listen. Something’s coming." : "I hear more of them coming!", "fairyAlert");
   }
 }
 function livingBossBody() {
@@ -2720,7 +2720,7 @@ function advanceWave(dt: number) {
   }
   if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
-    dialogue.say("That was the last of this wave.", "fairyRelief");
+    dialogue.say("It’s quiet. Catch your breath.", "fairyRelief");
     healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
   intermission += dt;
