@@ -507,6 +507,9 @@ function spawn() {
   });
   return true;
 }
+function spawnFirstPack() {
+  for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
+}
 function nextWave(staged = false) {
   brushingBoss = undefined;
   boss?.dispose();
@@ -531,7 +534,8 @@ function nextWave(staged = false) {
     boss.root.rotation.y=cameraYaw+Math.PI;
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
   }
-  for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
+  // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
+  if (!staged || fixture) spawnFirstPack();
   if (!staged) {
     notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
@@ -591,9 +595,8 @@ function clearReward(){
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
-function beginReward(corpse:T.Vector3){
-  // Keep the lift, its approach, away from trunks
-  // and the falling body. The encounter can occur anywhere in the world.
+function beginReward(corpse?:T.Vector3){
+  // Keep the lift and the walk to the canvas clear of trees and any fallen boss.
   let best=-Infinity;
   const spot=new T.Vector3();
   const ahead=new T.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
@@ -606,7 +609,7 @@ function beginReward(corpse:T.Vector3){
     const screen=roof.clone().project(camera);
     const sightline=new T.Line3(camera.position,roof);
     const nearest=new T.Vector3();
-    let clear=Math.min(p.distanceTo(corpse)-2,6);
+    let clear=corpse ? Math.min(p.distanceTo(corpse)-2,6) : 6;
     const fitting=p.clone().addScaledVector(ahead,-pointStandZ);
     let fittingSpace=Infinity;
     for(const tree of trees.slots)if(!tree.top){
@@ -951,6 +954,7 @@ function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   fixture = scenario;
   if (needsReset) reset();
+  if (!scenario) beginReward();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -2300,7 +2304,18 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if (fatalBossCut || reward) return;
+  if (fatalBossCut) return;
+  if (reward) {
+    if (reward.finished) {
+      clearReward();
+      intermission=0;
+      if (!fixture && wave===1) {
+        spawnFirstPack();
+        notify("Wave I");
+      }
+    }
+    return;
+  }
   if (rewardPending) {
     if(health>0)beginReward(rewardPending);
     return;
@@ -2560,7 +2575,6 @@ function renderFrame(now: number) {
       liftOpening.w=reward.soilRise;
       clothClearing.z=1.55*reward.canvasCoverage;
       updateRewardChoice();
-      if(reward.finished){clearReward();intermission=0;}
     }
     if (mode === "playing") {
       advanceWave(waveDt);
