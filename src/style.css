@@ -509,7 +509,10 @@ small {
 .settings { width:min(300px,80vw); }
 .settings label { display:flex; justify-content:space-between; gap:20px; margin-top:18px; }
 .settings output { font-variant-numeric:tabular-nums; color:#ddbb88; }
-.settings input { width:100%; accent-color:#c5a06b; margin:10px 0; }
+.settings input { accent-color:#c5a06b; }
+.settings input[type="range"] { width:100%; margin:10px 0; }
+.settings .tutorial-option { align-items:center; cursor:pointer; }
+.tutorial-option input { width:1.2rem; height:1.2rem; margin:0; }
 .settings .menu-actions { margin-top:12px; }
 
 #reward-choices { position:absolute; inset:0; pointer-events:none; z-index:4; }

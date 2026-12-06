@@ -85,3 +85,82 @@ test("inspecting another gift immediately replaces the fairy’s description",()
   tick(.1);
   assert.ok(bubble.hidden);
 });
+
+test("pinned lessons survive reading time and inspection without repeating their voice",()=>{
+  const {dialogue,bubble,calls,tick}=scene();
+  dialogue.setTutorialPrompt("Push the left stick to move.");
+  tick(.016); tick(60);
+  assert.match(bubble.textContent,/left stick/);
+  dialogue.setTutorialPrompt("Tap a gift on the cloth to take it.");
+  tick(.016);
+  dialogue.explain("Feather cloak! You can jump twice.");
+  tick(.016);assert.match(bubble.textContent,/Feather cloak/);
+  tick(8);tick(60);
+  assert.match(bubble.textContent,/Tap a gift/);
+  assert.equal(calls.length,3);
+  dialogue.setTutorialPrompt(undefined);tick(.016);
+  assert.ok(bubble.hidden);
+});
+
+test("disabling the tutorial removes its current, queued and pinned lines while preserving normal speech",()=>{
+  const {dialogue,bubble,tick}=scene();
+  dialogue.say("They hunt in packs.","fairyExplain",true);
+  dialogue.setTutorialPrompt("Aim and swing.");
+  tick(.016);
+  assert.match(bubble.textContent,/packs/);
+  dialogue.say("Keep moving.","fairyExplain",true);
+  dialogue.say("Look out!","fairyAlert");
+  dialogue.clearTutorial();tick(.016);
+  assert.equal(bubble.textContent,"Look out!");
+  tick(20);assert.ok(bubble.hidden);
+  tick(.016,true);assert.match(bubble.textContent,/choose a gift/);
+});
+
+test("fairy lessons follow the opening actions and the first three packs on both controls", async()=>{
+  const {FairyTutorial}=await server.ssrLoadModule("/src/fairyTutorial.ts");
+  for(const touch of [false,true]){
+    const tutorial=new FairyTutorial({getItem:()=>null,setItem(){}});
+    tutorial.reset(true);
+    const move=touch?/left stick/:/WASD/, gift=touch?/Tap a gift/:/Click a gift/;
+    assert.match(tutorial.prompt(touch,false),move);
+    assert.match(tutorial.prompt(touch,true),gift);
+    assert.match(tutorial.prompt(touch,true),move);
+    tutorial.moved();
+    assert.match(tutorial.prompt(touch,true),gift);
+    assert.equal(tutorial.prompt(touch,false),undefined);
+    assert.equal(tutorial.attacked(touch),undefined);
+    tutorial.enterWave(1);
+    assert.match(tutorial.waveLesson(touch),/whole pack.*heal/i);
+    const attack=tutorial.prompt(touch,false);
+    assert.match(attack,touch?/right stick/:/left-click/);
+    assert.equal(tutorial.attacked(touch),attack);
+    assert.equal(tutorial.attacked(touch),undefined);
+    assert.equal(tutorial.prompt(touch,false),undefined);
+    tutorial.enterWave(2);
+    assert.match(tutorial.waveLesson(touch),/moving as you swing/);
+    tutorial.enterWave(3);
+    assert.match(tutorial.waveLesson(touch),touch?/Tap Leap.*right stick/:/Space.*left-click/);
+    assert.equal(tutorial.prompt(touch,false),undefined);
+    tutorial.enterWave(4);
+    assert.equal(tutorial.waveLesson(touch),undefined);
+  }
+});
+
+test("tutorial preferences survive reloads and only the first boss victory switches them off",async()=>{
+  const {FairyTutorial}=await server.ssrLoadModule("/src/fairyTutorial.ts");
+  let value=null;
+  const store={getItem:()=>value,setItem:(_key,data)=>{value=data;}};
+  let tutorial=new FairyTutorial(store);
+  assert.ok(tutorial.enabled);
+  tutorial.setEnabled(false);
+  tutorial=new FairyTutorial(store);
+  assert.equal(tutorial.enabled,false);
+  tutorial.reset(true);tutorial.enterWave(1);
+  assert.equal(tutorial.waveLesson(false),undefined);
+  assert.equal(tutorial.prompt(false,true),undefined);
+  tutorial.setEnabled(true);assert.match(tutorial.prompt(false,true),/gift/);
+  tutorial.bossDefeated();
+  tutorial=new FairyTutorial(store);assert.equal(tutorial.enabled,false);
+  tutorial.setEnabled(true);tutorial.reset(true);tutorial.enterWave(5);tutorial.bossDefeated();
+  assert.equal(new FairyTutorial(store).enabled,true);
+});

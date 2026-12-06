@@ -1,3 +1,4 @@
+import { FairyTutorial } from "./fairyTutorial";
 import { FairyDialogue } from "./fairyDialogue";
 import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
@@ -334,6 +335,15 @@ const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
 const dialogue=new FairyDialogue(el("fairy-speech"),sound);
+const tutorial = new FairyTutorial();
+const tutorialToggle = el("tutorial-enabled") as HTMLInputElement;
+tutorialToggle.checked = tutorial.enabled;
+tutorialToggle.onchange = () => {
+  tutorial.setEnabled(tutorialToggle.checked);
+  dialogue.clearTutorial();
+  const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
+  if (lesson) dialogue.say(lesson, "fairyExplain", true);
+};
 const cancelRewardPress=bindRewardChoices(choicesUI,handleRewardChoice);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
 let strikeNumber=0;
@@ -467,9 +477,13 @@ function hud() {
   el("wave").textContent = "Wave " + romans(wave);
 }
 function announceWave() {
+  tutorial.enterWave(wave);
+  const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
   if (boss) {
     dialogue.clear();
     dialogue.say("Look out! The Hollow Chimera!", "fairyAlert");
+  } else if (lesson) {
+    dialogue.say(lesson, "fairyExplain", true);
   } else {
     dialogue.say(wave === 1 ? "Listen. Something’s coming." : "I hear more of them coming!", "fairyAlert");
   }
@@ -1020,6 +1034,10 @@ function strike(x: number, z: number) {
     }
   }
   setStrikeHeading(heading);
+  const attackLesson = tutorial.attacked(game.dataset.controls === "touch");
+  // A swing during the pack introduction earns credit. Still explain the
+  // controls once, for the normal reading time, without asking for another swing.
+  if (attackLesson && !dialogue.tutorialPromptShown) dialogue.say(attackLesson, "fairyExplain", true);
   if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
     const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
     bombCast={start:clock,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
@@ -1449,6 +1467,8 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|unde
   const lethal=actor.dead || fallen!==undefined;
   shake=Math.max(shake,lethal ? .18 : .08);
   if(actor.dead) {
+    tutorial.bossDefeated();
+    tutorialToggle.checked = tutorial.enabled;
     kills++;
     const pulse=killFlash.trigger(strike);
     actor.wounds.highlight(pulse);
@@ -1987,6 +2007,7 @@ function updateHero(dt: number) {
   const oldX = player.x,
     oldZ = player.z;
   const catchTime = moveRunner(velocity.x * dt, velocity.y * dt, dt, airborne);
+  if (!pickup && !airborne && !stagger && mx*mx + mz*mz > .01 && (player.x !== oldX || player.z !== oldZ)) tutorial.moved();
   if (stagger?.obstacle) {
     catchingFoot = airborne && !flight
       ? advanceObstacleCatch(0, .8 * airborne.travel.length())
@@ -2812,6 +2833,7 @@ function reset() {
   gait.impact = undefined;
   stride = 0;
   dialogue.clear();
+  tutorial.reset(!fixture);
   cameraYaw = 0;
   velocity.set(0, 0);
   releaseTurnPlant();
@@ -3019,7 +3041,8 @@ function renderFrame(now: number) {
     if (mode === "playing") {
       advanceWave(waveDt);
       updateChargeRings();
-      dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!!reward?.fairySpeaking && !pickup);
+      dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));
+      dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!tutorial.enabled && !!reward?.fairySpeaking && !pickup);
     }
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;

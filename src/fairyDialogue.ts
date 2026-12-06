@@ -4,13 +4,16 @@ import type { FairyVoice, GameSound } from "./gameSound";
 interface Line {
   text: string;
   voice: FairyVoice;
+  tutorial?: boolean;
 }
 
 const invitation: Line = {text: "Go on, choose a gift!", voice: "fairyInvite"};
 
 export class FairyDialogue {
   private readonly anchor = new Vector3();
-  private readonly pending: Line[] = [];
+  private pending: Line[] = [];
+  private prompt?: Line;
+  private promptSpoken = false;
   private current?: Line;
   private explanation?: Line;
   private remaining = 0;
@@ -18,9 +21,10 @@ export class FairyDialogue {
 
   constructor(private readonly bubble: HTMLElement, private readonly sound: GameSound) {}
 
-  say(text: string, voice: FairyVoice) {
+  say(text: string, voice: FairyVoice, tutorial = false) {
     this.dismissInvitation();
-    this.pending.push({text, voice});
+    if (this.current && this.current === this.prompt) this.finishLine();
+    this.pending.push({text, voice, tutorial});
   }
 
   explain(text: string) {
@@ -39,7 +43,24 @@ export class FairyDialogue {
     if (this.current === invitation) this.finishLine();
   }
 
+  get tutorialPromptShown() { return this.promptSpoken; }
+
+  setTutorialPrompt(text?: string) {
+    if (text === this.prompt?.text) return;
+    if (this.current && (this.current === this.prompt || this.current === invitation)) this.finishLine();
+    this.prompt = text ? {text, voice: "fairyExplain", tutorial: true} : undefined;
+    this.promptSpoken = false;
+  }
+
+  clearTutorial() {
+    this.setTutorialPrompt(undefined);
+    this.pending = this.pending.filter(line => !line.tutorial);
+    if (this.current?.tutorial) this.finishLine();
+  }
+
   clear() {
+    this.prompt = undefined;
+    this.promptSpoken = false;
     this.pending.length = 0;
     this.explanation = undefined;
     this.invitationSpoken = false;
@@ -50,11 +71,11 @@ export class FairyDialogue {
     if (!inviting) this.invitationSpoken = false;
     if (this.current === invitation) {
       if (!inviting) this.finishLine();
-    } else if (this.current) {
+    } else if (this.current && this.current !== this.prompt) {
       this.remaining -= dt;
       if (this.remaining <= 0) this.finishLine();
     }
-    if (!this.current && !this.explanation && !this.pending.length && (!inviting || this.invitationSpoken)) return;
+    if (!this.current && !this.explanation && !this.pending.length && !this.prompt && (!inviting || this.invitationSpoken)) return;
 
     camera.updateMatrixWorld();
     fairy.getWorldPosition(this.anchor);
@@ -71,13 +92,14 @@ export class FairyDialogue {
     const y = (1 - MathUtils.clamp(this.anchor.y, -1, 1)) * height * .5;
 
     if (!this.current) {
-      this.current = this.explanation ?? this.pending.shift() ?? invitation;
+      this.current = this.explanation ?? this.pending.shift() ?? this.prompt ?? invitation;
       this.explanation = undefined;
       if (this.current === invitation) this.invitationSpoken = true;
       this.remaining = Math.max(2.25, .8 + this.current.text.length / 16);
       this.bubble.hidden = false;
       this.bubble.textContent = this.current.text;
-      this.sound.fairyLine(this.current.voice, screenX);
+      if (this.current !== this.prompt || !this.promptSpoken) this.sound.fairyLine(this.current.voice, screenX);
+      if (this.current === this.prompt) this.promptSpoken = true;
     }
 
     const box = this.bubble.offsetWidth, h = this.bubble.offsetHeight;
