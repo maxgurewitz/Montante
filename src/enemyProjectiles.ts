@@ -2,6 +2,8 @@ import * as T from "three";
 import { cloud, type Splat } from "./splats";
 import { arrowFlightTime, arrowGravity, greatArrowLength, greatArrowModel, pointArrow } from "./greatbow";
 import { groundY } from "./world";
+import { AirWake } from "./airWake";
+import type { GroundDirt } from "./groundDirt";
 
 const gravity = 13;
 const rockRadius = .135;
@@ -68,31 +70,42 @@ export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,afte
 }
 
 export type ProjectileKind = "rock" | "greatarrow";
-type Shot = { kind:ProjectileKind; mesh:T.Mesh; shadow:T.Mesh; velocity:T.Vector3; damage:number; embeddedFor:number };
+type Shot = { kind:ProjectileKind; mesh:T.Mesh; shadow:T.Mesh; velocity:T.Vector3; damage:number; embeddedFor:number;
+  wake?:AirWake; distance:number };
 type Impact = "fighter" | "ground" | "tree";
 type Blocker = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
 type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number,projectile:ProjectileKind)=>void;
 
 export class EnemyProjectiles {
   readonly root = new T.Group();
+  readonly arrowWakes:AirWake[] = [];
   private readonly shots:Shot[] = [];
+  private readonly previous = new T.Vector3();
   private readonly next = new T.Vector3();
   private readonly axis = new T.Vector3();
+  private readonly left = new T.Vector3();
+  private readonly right = new T.Vector3();
   private readonly shadowGeometry = new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   private readonly shadowMaterial = new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     vertexShader:`varying vec2 p; void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p; void main(){gl_FragColor=vec4(.035,.026,.025,.42*(1.-smoothstep(.15,1.,length(p))));}`,
   });
+  constructor(private readonly dirt?:GroundDirt) {}
   get active() {return this.shots.some(shot=>shot.mesh.visible && shot.embeddedFor===0);}
   private acquire(kind:ProjectileKind,from:T.Vector3,damage:number) {
-    let shot=this.shots.find(s=>s.kind===kind && !s.mesh.visible);
+    let shot=this.shots.find(s=>s.kind===kind && !s.mesh.visible && !s.wake?.visible);
     if (!shot) {
       shot={kind,mesh:kind==="rock"?throwStoneModel():greatArrowModel(),shadow:new T.Mesh(this.shadowGeometry,this.shadowMaterial),
-        velocity:new T.Vector3(),damage,embeddedFor:0};
+        velocity:new T.Vector3(),damage,embeddedFor:0,distance:0};
+      if(kind==="greatarrow"){
+        shot.wake=new AirWake([0,1],10,.31,.8);
+        this.arrowWakes.push(shot.wake);
+      }
       this.shots.push(shot); this.root.add(shot.shadow,shot.mesh);
     }
-    shot.damage=damage; shot.embeddedFor=0;
+    shot.damage=damage; shot.embeddedFor=0; shot.distance=0;
+    shot.wake?.reset();
     shot.mesh.position.copy(from);shot.mesh.visible=shot.shadow.visible=true;
     return shot;
   }
@@ -109,7 +122,15 @@ export class EnemyProjectiles {
     const time=arrowFlightTime(Math.hypot(v.x,v.z));
     v.multiplyScalar(1/time);v.y+=.5*arrowGravity*time;
     pointArrow(shot.mesh,v,this.axis);
+    this.traceArrow(shot,0);
     this.placeShadow(shot);
+  }
+  private traceArrow(shot:Shot, dt:number) {
+    // Two strands peel away from opposite sides of the shaft behind the broadhead.
+    const angle=2.1*shot.distance, x=.26*Math.cos(angle), y=.26*Math.sin(angle);
+    this.left.set(x,y,.68).applyQuaternion(shot.mesh.quaternion).add(shot.mesh.position);
+    this.right.set(-x,-y,.82).applyQuaternion(shot.mesh.quaternion).add(shot.mesh.position);
+    shot.wake!.updatePoints(dt,true,this.left,this.right,1.35);
   }
   private placeShadow({shadow,mesh,kind,velocity}:Shot) {
     shadow.position.set(mesh.position.x,groundY+.014,mesh.position.z);
@@ -121,8 +142,8 @@ export class EnemyProjectiles {
   }
   advance(dt:number,before:T.Vector3,after:T.Vector3,block:Blocker,onImpact:OnImpact) {
     for(const shot of this.shots) {
-      if (!shot.mesh.visible) continue;
-      if (shot.embeddedFor>0) {
+      if (!shot.mesh.visible || shot.embeddedFor>0) {
+        if(shot.wake?.visible)shot.wake.updatePoints(dt,false,this.left,this.right);
         shot.embeddedFor=Math.max(0,shot.embeddedFor-dt);
         if (!shot.embeddedFor) shot.mesh.visible=false;
         continue;
@@ -134,9 +155,16 @@ export class EnemyProjectiles {
       const treeHit=block(p,this.next,radius), floor=groundY+(arrow?0:radius);
       const groundHit=this.next.y<=floor && this.next.y<p.y ? Math.max(0,(floor-p.y)/(this.next.y-p.y)) : Infinity;
       const t=Math.min(groundHit,treeHit,playerHit), fraction=Math.min(1,t);
+      if(arrow)this.previous.copy(p);
       p.lerp(this.next,fraction); v.y-=g*dt*fraction;
-      if (arrow) pointArrow(shot.mesh,v,this.axis);
-      else shot.mesh.rotateX(12*dt*fraction).rotateZ(4*dt*fraction);
+      if (arrow) {
+        pointArrow(shot.mesh,v,this.axis);
+        const start=shot.distance;
+        shot.distance+=Math.hypot(p.x-this.previous.x,p.z-this.previous.z);
+        this.dirt?.arrowPass(this.previous,p,start,shot.distance);
+        this.traceArrow(shot,dt*fraction);
+        if(fraction<1)shot.wake!.updatePoints(dt*(1-fraction),false,this.left,this.right);
+      } else shot.mesh.rotateX(12*dt*fraction).rotateZ(4*dt*fraction);
       this.placeShadow(shot);
       if(t<=1) {
         const impact=t===treeHit ? "tree" : t===groundHit ? "ground" : "fighter";
@@ -149,5 +177,5 @@ export class EnemyProjectiles {
       }
     }
   }
-  clear() {for(const shot of this.shots) {shot.mesh.visible=shot.shadow.visible=false;shot.embeddedFor=0;}}
+  clear() {for(const shot of this.shots) {shot.mesh.visible=shot.shadow.visible=false;shot.embeddedFor=0;shot.wake?.reset();}}
 }

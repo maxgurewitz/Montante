@@ -119,7 +119,7 @@ const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
-const enemyProjectiles = new EnemyProjectiles();
+const enemyProjectiles = new EnemyProjectiles(groundDirt);
 const playerBeforeStep = new T.Vector3();
 const shotOrigin = new T.Vector3();
 const rockOrientation = new T.Quaternion();
@@ -2414,7 +2414,7 @@ function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Ve
   } else {
     if (arrow) sound.arrowHit(mesh.position);
     else sound.stoneImpact(mesh.position,kind==="tree");
-    if (kind==="ground") groundDirt.stoneImpact(mesh.position,travel);
+    if (kind==="ground") groundDirt.projectileImpact(mesh.position,travel,arrow);
   }
 }
 // A tall bowman entering from the far edge of a phone screen can reach
@@ -3095,7 +3095,7 @@ function renderFrame(now: number) {
   trees.update(player);
   shadows.update(renderer, hero, enemies,boss,deaths,reward?.keeper);
   prepareHeat();
-  resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air);
+  resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
 }
 
 async function prepareCombat() {

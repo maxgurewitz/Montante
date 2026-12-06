@@ -175,10 +175,31 @@ export class GroundDirt {
       this.leapDust(-x*pace,-z*pace,kind === "land",1.65);
     }
   }
-  stoneImpact(point:T.Vector3, travel:T.Vector3) {
+  arrowPass(from:T.Vector3, to:T.Vector3, start:number, end:number) {
+    const spacing=.38, reach=1.9, distance=end-start;
+    if(distance<=0 || Math.min(from.y,to.y)>=groundY+reach)return;
+    const dx=to.x-from.x, dz=to.z-from.z, tx=dx/distance, tz=dz/distance;
+    // Sample by distance so each arrow leaves its own continuous track at any frame rate.
+    for(let i=Math.floor(start/spacing)+1;i<=Math.floor(end/spacing);i++){
+      const t=(i*spacing-start)/distance;
+      const height=T.MathUtils.lerp(from.y,to.y,t)-groundY;
+      const pressure=1-T.MathUtils.smoothstep(height,.24,reach);
+      if(pressure<.07)continue;
+      for(const side of [-1,1]){
+        const seed=Math.random(), spread=side*(.06+.15*seed);
+        const lateral=side*(.7+1.8*pressure)*(.7+.5*seed);
+        const dust=(i+side)%5!==0;
+        this.scatter(from.x+t*dx-tz*spread,from.z+t*dz+tx*spread,
+          tx*1.25-tz*lateral,(.45+seed)*pressure, tz*1.25+tx*lateral,
+          (dust ? .14 : .034)*pressure*(.85+.4*seed),seed,dust ? 2 : 0);
+      }
+    }
+  }
+  projectileImpact(point:T.Vector3, travel:T.Vector3, arrow:boolean) {
     this.toe.copy(point);
     this.direction.set(travel.x,travel.z).normalize();
-    this.stepDust(this.direction,.45,false,.9);
+    const strength=arrow ? .95+T.MathUtils.clamp(-travel.y*.06,0,.55) : .45;
+    this.stepDust(this.direction,strength,arrow,arrow ? 1.65 : .9);
   }
   fangStrike(at:T.Vector3, previous:T.Vector3){
     this.toe.copy(at);

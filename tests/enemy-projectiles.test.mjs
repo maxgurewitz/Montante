@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Texture, TextureLoader, Vector2, Vector3 } from "three";
+import { Group, Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
@@ -148,4 +148,37 @@ test("a tree stops a greatarrow, which stays embedded briefly without holding up
   for(let i=0;i<120;i++)step();
   assert.equal(arrow.visible,false);assert.ok(arrow.position.equals(stopped));
   fire();assert.equal(shots.active,true);shots.clear();assert.equal(shots.active,false);
+});
+
+test("greatarrow wakes stop at contact and each low pass lifts dirt along its own path",async()=>{
+  const {GroundDirt}=await server.ssrLoadModule("/src/groundDirt.ts");
+  const counts=[];
+  for(const hz of [30,120]){
+    const dirt=new GroundDirt(new Group()), shots=new EnemyProjectiles(dirt);
+    const away=new Vector3(-30,0,0), impacts=[];
+    const advance=()=>shots.advance(1/hz,away,away,
+      (a,b)=>a.z<5 && b.z>=5 ? (5-a.z)/(b.z-a.z) : Infinity,kind=>impacts.push(kind));
+    shots.shootArrow(new Vector3(2,.8,0),new Vector3(2,.8,8),30);
+    shots.shootArrow(new Vector3(-2,5,0),new Vector3(-2,5,8),30);
+    for(let i=0;i<hz*.2;i++)advance();
+    assert.equal(shots.arrowWakes.length,2);
+    assert.ok(shots.arrowWakes.every(w=>w.visible));
+    for(let i=0;i<hz && shots.active;i++)advance();
+    assert.deepEqual(impacts,["tree","tree"]);
+    assert.ok(dirt.index>12);
+    counts.push(dirt.index);
+    for(let i=0;i<dirt.index;i++){
+      assert.ok(Math.abs(dirt.launch.getX(i)-2)<.25,"the high shot disturbed the ground");
+      assert.ok(dirt.launch.getZ(i)>0 && dirt.launch.getZ(i)<=5,"dust crossed the blocker");
+    }
+    for(let i=0;i<hz*3;i++)advance();
+    assert.ok(shots.arrowWakes.every(w=>!w.visible));
+    assert.equal(dirt.index,counts.at(-1),"embedded arrows kept stirring up dirt");
+    shots.shootArrow(new Vector3(0,2,0),new Vector3(0,0,10),30);
+    for(let i=0;i<hz*.1;i++)advance();
+    assert.ok(shots.arrowWakes[0].visible);
+    shots.clear();
+    assert.ok(shots.arrowWakes.every(w=>!w.visible));
+  }
+  assert.equal(counts[0],counts[1]);
 });
