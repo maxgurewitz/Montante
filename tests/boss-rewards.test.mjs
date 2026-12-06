@@ -337,12 +337,21 @@ test("the winged sprint accelerates quicker, widens the camera beyond a normal s
   assert.ok(winged.length() > base.length()*1.4);
   for(let i=0;i<200;i++)run();
   assert.equal(base.length(),7.5);
-  assert.equal(winged.length(),10.5);
+  assert.equal(winged.length(),15.75);
   assert.ok(motion.sprintCameraEffort(winged.length(),true)>1.8);
   assert.equal(motion.sprintCameraEffort(base.length(),true),motion.sprintCameraEffort(base.length(),false));
   assert.ok(motion.turnSkid(7.5,Math.PI/2));
-  assert.equal(motion.turnSkid(10.5,Math.PI/2,true),undefined);
-  assert.ok(motion.turnSkid(10.5,Math.PI*.85,true));
+  assert.equal(motion.turnSkid(winged.length(),Math.PI/2,true),undefined);
+  assert.ok(motion.turnSkid(winged.length(),Math.PI*.85,true));
+});
+
+test("the moccasins keep their acceleration curve up to 10.5 m/s and sustain its final rate above it", () => {
+  const forward = new Vector2(0, 1);
+  for (const [speed, acceleration] of [[0, 8.91], [5.25, 7.371], [10.5, 5.832], [14, 5.832]]) {
+    const velocity = new Vector2(0, speed);
+    motion.steer(velocity, forward, motion.wingedSprintSpeed, 1/60, 0, true);
+    assert.ok(Math.abs((velocity.y - speed)*60 - acceleration) < 1e-9);
+  }
 });
 
 test("sharp sprint turns keep their approach momentum through a thumb sweep or a key change", () => {

@@ -1,7 +1,8 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
-export const wingedSprintSpeed = 10.5;
+export const wingedSprintSpeed = 15.75;
+const wingedAccelerationTaperSpeed = 10.5;
 export function sprintCameraEffort(speed:number, winged:boolean) {
   return MathUtils.smootherstep(speed/sprintSpeed,.65,1)
     + (winged ? .92*MathUtils.smootherstep(speed,sprintSpeed,wingedSprintSpeed) : 0);
@@ -103,7 +104,8 @@ export function steer(
       pressure *
       Math.max(0.18, 1 - (1 - Math.cos(error)) * 0.46 * effort);
   const braking = MathUtils.lerp(24 - 12 * effort * effort, 28, plantLoad);
-  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, effort)*(winged ? 1.62 : 1);
+  const accelerationEffort = winged ? Math.min(1, speed / wingedAccelerationTaperSpeed) : effort;
+  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, accelerationEffort)*(winged ? 1.62 : 1);
   // Turning spends momentum even on a curved stick path that never
   // crosses the abrupt-turn threshold in a single update.
   const nextSpeed = Math.max(
