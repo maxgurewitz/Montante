@@ -75,30 +75,34 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
   const {greatArrowLength}=await server.ssrLoadModule("/src/greatbow.ts");
   const f=new Figure(true,jackalForm), a=f.archer;
   try {
-    const palm=arm=>arm.node.localToWorld(new Vector3(...arm.tip));
+    const contact=marker=>marker.getWorldPosition(new Vector3());
     a.aim=new Vector3(1,1,-9); a.move="bow";
-    let cordLength, startingPaw, planted, atDraw;
+    let cordLength, startingPaw, planted, atDraw, fingerAtDraw;
+    const fingertips=f.root.getObjectByName("fingertips-right"), palm=f.root.getObjectByName("hand-right");
+    const fingerReach=()=>palm.worldToLocal(fingertips.localToWorld(new Vector3(-.074,-.012,.06))).length();
     for(let i=0;i<=100;i++){
       const phase=i/100;
       f.animate(phase*greatbow.duration,0,phase,1,0);
       startingPaw??=f.feet[0].node.getWorldPosition(new Vector3());
-      assert.ok(palm(f.forearms[0]).distanceTo(f.root.localToWorld(a.hand.clone()))<.005);
+      assert.ok(contact(a.gripContact).distanceTo(f.root.localToWorld(a.hand.clone()))<.005);
       for(const string of a.strings){
         cordLength??=string.scale.y;
         assert.ok(Math.abs(string.scale.y-cordLength)<.0001,"string stretched");
       }
       if(phase>=.37 && phase<greatbow.release){
         const notch=a.nocked.localToWorld(new Vector3(0,0,greatArrowLength));
-        assert.ok(palm(f.forearms[1]).distanceTo(notch)<.008,"drawing fingers left the arrow");
+        assert.ok(contact(a.fist).distanceTo(notch)<.008,"drawing fingers left the arrow");
         const foot=f.feet[0].node.getWorldPosition(new Vector3());
         planted??=foot;
         assert.ok(foot.distanceTo(startingPaw)>.32,"lead paw never stepped out to brace");
         assert.ok(foot.distanceTo(planted)<.035,"lead paw slid during the pull");
         atDraw=a.drawHand.distanceTo(a.hand);
+        fingerAtDraw=fingerReach();
       }
       if(i===82){
         assert.ok(!a.nocked.visible);
         assert.ok(a.drawHand.distanceTo(a.hand)>atDraw+.15,"release hand followed the string forward");
+        assert.ok(fingerReach()>fingerAtDraw+.08,"the fingers stayed hooked after release");
       }
     }
     const cutTime=greatbow.duration*1.7;
@@ -112,6 +116,27 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
     f.animate(cutTime+.23,0,-1,1,0);
     assert.ok(a.drawHand.distanceTo(fingers)>.2,"the cancelled draw stayed pinned to the cheek");
   } finally { f.dispose(); }
+});
+
+test("the jackal's brush lags a turn on either side and settles behind the hips",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  for(const hz of [30,120])for(const sign of [-1,1]){
+    const f=new Figure(true,jackalForm);
+    try{
+      f.archer.move="bow";f.archer.aim=new Vector3(0,1,-8);
+      const last=f.tail.at(-1);
+      const tip=()=>f.root.worldToLocal(last.node.localToWorld(new Vector3(...last.tip)));
+      for(let i=0;i<=2*hz;i++){
+        const time=i/hz;
+        f.root.rotation.y=sign*Math.min(1,Math.max(0,(time-1)*4));
+        f.animate(time,0,.72,1,0);
+        if(i===Math.round(1.25*hz))assert.ok(sign*tip().x<-.45,"the tip spun with the pelvis");
+      }
+      const settled=tip();
+      assert.ok(Math.abs(settled.x)<.20 && settled.z>.95,"the brush failed to settle");
+    }finally{f.dispose();}
+  }
 });
 
 test("jackals commit their aim before release and can switch to two distinct melee attacks",()=>{

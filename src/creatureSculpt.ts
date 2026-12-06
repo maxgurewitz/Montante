@@ -8,6 +8,7 @@ import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
 import jackal from "./creatures/jackal.json";
 import { jackalForm } from "./bestiary";
+import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
@@ -33,7 +34,7 @@ export function sculptLayout(
   side: number,
   scale: V,
 ) {
-  if (part === "neck" || part === "tail") return;
+  if (part === "neck" || part === "tail" || (form===jackalForm && isJackalExtremity(part))) return;
   const bind = beastBind[form];
   const row =
     part === "head" || part === "jaw" || part === "ear"
@@ -56,7 +57,7 @@ export function sculptLayout(
     hip: [trunk, 1],
     spine: [0, trunk],
     arm: [0, elbow],
-    forearm: [elbow, 1],
+    forearm: [elbow, form===jackalForm ? .70 : 1],
     thigh: [0, knee],
     shin: [knee, ankle],
     pastern: [ankle, .88],
@@ -85,17 +86,17 @@ export function sculptLayout(
       yBottom = -(form === 1 ? 0.5 : 0.38) * scale[1];
       break;
     case "forearm":
-      yBottom = -(form === 1 ? 0.57 : 0.55) * scale[1];
+      yBottom = -(form===jackalForm ? .43 : form === 1 ? 0.57 : 0.55) * scale[1];
       break;
     case "thigh":
       yTop = 0.08;
       yBottom = (form===jackalForm ? -.46 : -.55) * scale[1];
       break;
     case "shin":
-      yBottom = (form===jackalForm ? -.345 : -.47) * scale[1];
+      yBottom = (form===jackalForm ? jackalHock[1] : -.47) * scale[1];
       break;
     case "pastern":
-      yBottom = -.34;
+      yBottom = jackalAnkle[1];
       break;
     case "foot":
       yBottom = form===jackalForm ? -.155 : -.218;
@@ -106,14 +107,14 @@ export function sculptLayout(
   const landmark = (t: number) => study.centers[Math.round(32 * t)];
   const [ax, az] = row < 2 ? [0.5, 0.5] : landmark(start + 0.025);
   const [bx, bz] =
-    row < 2 || part === "foot" || part === "forearm"
+    row < 2 || part === "foot" || (part === "forearm" && form!==jackalForm)
       ? [ax, az]
       : landmark(end - 0.02);
   const sx = (row >= 2 && side < 0 ? 1 : -1) * width;
   const span = end - start;
   const dx =
     ((ax - bx) * sx + (part === "arm" ? side * 0.06 * scale[0] : 0)) / span;
-  const endZ=part==="shin" ? (form===jackalForm ? .24 : -.046)*scale[2] : part==="pastern" ? -.18 : 0;
+  const endZ=part==="shin" ? (form===jackalForm ? jackalHock[2] : -.046)*scale[2] : part==="pastern" ? jackalAnkle[2] : part==="forearm" && form===jackalForm ? -.029*scale[2] : 0;
   const dz=((az-bz)*depth+endZ)/span;
   const dy = (yBottom - yTop) / span;
   let zoff = row === 0 ? -(form === 1 ? 0.36 : 0.14) : 0;
@@ -176,6 +177,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
   );
   const support = (dir: T.Vector3) =>
     Math.hypot(...steps.map((step) => step.dot(dir)));
+  const cuff=form===jackalForm && (part==="forearm" || part==="pastern" || part==="shin");
   let seed = 1751 + form * 31 + row;
   const random = () =>
     (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -211,6 +213,14 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       const radius = Math.sqrt(1 - t * t);
       p.x = center[0] + (x - center[0]) * radius;
       p.z = center[1] + (z - center[1]) * radius;
+    }
+    if(cuff){
+      // Close the coat just past the pivot. A long end cap sticks through the
+      // palm or ankle as soon as it bends away from the furred limb.
+      const taper=1-.30*T.MathUtils.smoothstep(y,end-.075,end);
+      const center=study.centers[Math.round(32*Math.min(y,end))];
+      p.x=center[0]+(p.x-center[0])*taper;p.z=center[1]+(p.z-center[1])*taper;
+      if(y>end)p.y=end+.20*(y-end);
     }
     p.applyMatrix4(local);
     n.set(

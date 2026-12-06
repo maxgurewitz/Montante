@@ -1,6 +1,6 @@
 import * as T from "three";
 import { greatbow, type JackalMove } from "./bestiary";
-import { jackalGesture, type JackalGesture } from "./jackalMotion";
+import { JackalTail, jackalGesture, type JackalGesture } from "./jackalMotion";
 import { cloud, type Splat } from "./splats";
 
 const vec = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -79,6 +79,15 @@ export class JackalArcher {
   readonly nocked=greatArrowModel();
   readonly releaseTip=new T.Object3D();
   readonly fist=new T.Object3D();
+  readonly gripContact=new T.Object3D();
+  readonly wristAngles=new T.Euler();
+  readonly wristFrame=new T.Quaternion();
+  readonly parentFrame=new T.Quaternion();
+  readonly wristOffset=vec();
+  readonly palmAxis=vec();
+  readonly foreAxis=vec();
+  readonly wristCorrection=new T.Quaternion();
+  readonly tail=new JackalTail();
   readonly stampingFoot=new T.Object3D();
   move?:JackalMove;
   aim?:T.Vector3;

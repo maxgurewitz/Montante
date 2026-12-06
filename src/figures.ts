@@ -16,6 +16,7 @@ import {
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
 import { JackalArcher } from "./greatbow";
+import { jackalAnkle, jackalHock, jackalWrist, jackalKnuckles, jackalFingerJoint, jackalThumbJoint, jackalToeJoint } from "./jackalAnatomy";
 import { placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { throwStoneModel } from "./enemyProjectiles";
 import { bestiary, jackalForm, monkeyForm, monkeyThrow, strikeBeat } from "./bestiary";
@@ -199,6 +200,11 @@ export class Figure {
   private readonly ears: Bone[] = [];
   private readonly arms: Bone[] = [];
   private readonly forearms: Bone[] = [];
+  private readonly hands: Bone[] = [];
+  private readonly thumbs: Bone[] = [];
+  private readonly fingers: Bone[] = [];
+  private readonly fingertips: Bone[] = [];
+  private readonly toes: Bone[] = [];
   private readonly thighs: Bone[] = [];
   private readonly shins: Bone[] = [];
   private readonly pasterns: Bone[] = [];
@@ -267,7 +273,7 @@ export class Figure {
           layout
             ? sculptSamples(layout)
             : beast
-              ? buildEnemyPart(kind as EnemyPart, form, index)
+              ? buildEnemyPart(kind as EnemyPart, form, index, side)
               : buildHeroPart(kind as HeroPart, side),
         ),
       );
@@ -376,8 +382,18 @@ export class Figure {
       this.arms.push(arm);
       this.forearms.push(add("forearm", side, arm, elbow, grip));
       const jackal=beast && form===jackalForm;
+      if(jackal){
+        const knuckle=v(jackalKnuckles(side)), knuckles=knuckle.clone().sub(v(jackalWrist(side))).toArray();
+        const joint=v(jackalFingerJoint(side)).sub(knuckle).toArray();
+        const hand=add("hand",side,this.forearms.at(-1)!,grip,knuckles);
+        this.hands.push(hand);
+        this.thumbs.push(add("thumb",side,hand,v(jackalThumbJoint(side)).sub(v(jackalWrist(side))).toArray(),[-side*.096,.041,-.094]));
+        const fingers=add("fingers",side,hand,knuckles,joint);
+        this.fingers.push(fingers);
+        this.fingertips.push(add("fingertips",side,fingers,joint,[-side*.074,-.012,.06]));
+      }
       const knee: V = [0, jackal ? -.46 : beast ? -.55 : -body.thigh, 0];
-      const ankle: V = jackal ? [0,-.345,.24] : beast ? [0, -0.47, -0.046] : [0, -body.shin, 0];
+      const ankle: V = jackal ? jackalHock : beast ? [0, -0.47, -0.046] : [0, -body.shin, 0];
       const thigh = add(
         "thigh",
         side,
@@ -395,16 +411,19 @@ export class Figure {
       this.thighs.push(thigh);
       const shin = add("shin", side, thigh, knee, ankle);
       this.shins.push(shin);
-      const toes:V=[0,-.34,-.18];
-      const pastern=jackal ? add("pastern",side,shin,ankle,toes) : undefined;
+      const pastern=jackal ? add("pastern",side,shin,ankle,jackalAnkle) : undefined;
       if(pastern)this.pasterns.push(pastern);
-      this.feet.push(add("foot",side,pastern ?? shin,pastern ? toes : ankle,[0,0,-.17]));
+      const foot=add("foot",side,pastern ?? shin,pastern ? jackalAnkle : ankle,jackal ? jackalToeJoint : [0,0,-.17]);
+      this.feet.push(foot);
+      if(jackal)this.toes.push(add("toes",side,foot,jackalToeJoint,[-side*.083,-.015,-.176]));
     }
     if (beast && form === jackalForm) {
       for (const sign of [-1,1]) this.ears.push(add("ear",sign,this.head,jackalEarSocket(sign),[sign*.06,.36,0]));
       this.archer = new JackalArcher(this.root);
-      this.archer.fist.position.fromArray(this.forearms[1].tip);
-      this.forearms[1].node.add(this.archer.fist);
+      [this.archer.gripContact,this.archer.fist].forEach((contact,i)=>{
+        contact.position.fromArray(jackalWrist(i===0 ? -1 : 1)).negate();
+        this.hands[i].node.add(contact);
+      });
       this.feet[1].node.add(this.archer.stampingFoot);
     }
     if (beast && form === monkeyForm) {
@@ -852,6 +871,8 @@ export class Figure {
           : span * (2 * smooth(swingT, 0, 1) - 1);
       const stepBlend =
         smooth(gait, 0, 0.23) * (1 - brace * (bull || hyena ? 0.18 : 1));
+      const toeOff=archer ? stepBlend*(1-Math.max(archer.gesture.set,archer.gesture.weight,archer.gesture.coil))
+        *smooth(t,.61*stance,stance)*(1-smooth(swingT,0,.34)) : 0;
       const lift =
         Math.pow(Math.sin(Math.PI * swingT), 1.4) *
         (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait) *
@@ -862,7 +883,7 @@ export class Figure {
             0.065 * brace) +
           reach * stepBlend * this.stepSide,
         groundY +
-          (archer ? .155 : .223) +
+          (archer ? .155-jackalToeJoint[2]*Math.sin(.41*toeOff) : .223) +
           lift +
           arc * (height + (sign === side ? 0.34 : 0.18)) +
           (sign === side && !leaping ? 0.11 * wind : 0),
@@ -926,8 +947,9 @@ export class Figure {
         pastern.quaternion.copy(foot.quaternion);
         pastern.rotateX(heelPitch);
         const g=archer.gesture;
-        foot.rotation.set(-heelPitch+.62*roll+(i===1 ? -.76*g.knee : -.24*g.braceLift),
+        foot.rotation.set(-heelPitch+.62*roll-.41*toeOff+(i===1 ? -.76*g.knee : -.24*g.braceLift),
           sign*(.14*g.set+.27*g.sweep),0);
+        this.toes[i].node.rotation.x=.48*toeOff+(i===1 ? .18*g.knee : 0);
         continue; // Hands and shoulders are solved against the stave after the feet settle.
       }
       foot.rotateX(roll);
@@ -1113,7 +1135,16 @@ export class Figure {
     }
     bow.pose(this.spine.node,this.head.node,this.arms[0].node,time,stride,this.gaitWeight);
     for(const i of [0,1]){
-      const hand=(i===0 ? bow.hand : bow.drawHand).clone();
+      const contact=i===0 ? bow.gripContact : bow.fist, wrist=bow.wristFrame;
+      if(i===0)wrist.copy(bow.bow.quaternion);
+      else{
+        bow.wristAngles.set(-1.18+.20*stride+.42*g.knee+.69*g.sweep,
+          -.12+.21*stride+1.12*g.coil-.94*g.sweep,-.29+.85*g.sweep,"YXZ");
+        wrist.setFromEuler(bow.wristAngles).slerp(bow.bow.quaternion,g.set);
+      }
+      const target=i===0 ? bow.hand : bow.drawHand;
+      const hand=target.clone();
+      hand.sub(bow.wristOffset.copy(contact.position).applyQuaternion(wrist));
       this.spine.node.worldToLocal(this.root.localToWorld(hand));
       const pole=i===0 ? v([-.80,-.12-.26*g.tension,.70]) : v([.48+.52*g.set+.52*g.slapWeight,-.43+.52*g.set+.71*g.tension+.28*g.follow,.80]);
       if (i===1 && bow.move==="bow") {
@@ -1122,7 +1153,31 @@ export class Figure {
       }
       const swell=(i===1 ? .10 : .055)*g.strain;
       this.arms[i].node.children[0].scale.set(1+swell,1,1+swell);
+      const freeWrist=i===1 ? 1-g.set*(1-g.follow) : 0;
+      if(freeWrist>.001){
+        // First locate the elbow. As the fingers leave the string the palm
+        // follows the forearm, with a small relaxed bend at the wrist.
+        solveLimb(this.arms[i],this.forearms[i],v(this.forearms[i].tip),hand,pole.clone());
+        const fore=this.forearms[i].node;
+        const foreAxis=bow.foreAxis.fromArray(this.forearms[i].tip).normalize()
+          .applyQuaternion(fore.getWorldQuaternion(bow.parentFrame))
+          .applyQuaternion(this.root.getWorldQuaternion(bow.parentFrame).invert());
+        const palmAxis=bow.palmAxis.set(0,0,-1).applyQuaternion(wrist);
+        const bend=palmAxis.angleTo(foreAxis);
+        if(bend>.45){
+          bow.parentFrame.setFromUnitVectors(palmAxis,foreAxis);
+          wrist.premultiply(bow.wristCorrection.identity().slerp(bow.parentFrame,freeWrist*(1-.45/bend)));
+          hand.copy(target).sub(bow.wristOffset.copy(contact.position).applyQuaternion(wrist));
+          this.spine.node.worldToLocal(this.root.localToWorld(hand));
+        }
+      }
       solveLimb(this.arms[i],this.forearms[i],v(this.forearms[i].tip),hand,pole);
+      this.hands[i].node.quaternion.copy(this.forearms[i].node.getWorldQuaternion(bow.parentFrame)).invert()
+        .multiply(this.root.getWorldQuaternion(bow.parentFrame)).multiply(wrist);
+      this.fingers[i].node.rotation.y=i===0 ? -.07*g.press : -.53*(1-g.set)-.77*g.follow-.30*g.sweep;
+      this.fingertips[i].node.rotation.y=i===0 ? -.04*g.press : -1.06*(1-g.set)-1.42*g.follow-.54*g.sweep;
+      const fan=i===0 ? 0 : Math.min(1,.64*(1-g.set)+g.follow+.42*g.sweep);
+      this.thumbs[i].node.rotation.set(.34*fan,-.20*fan,-1.12*fan);
     }
   }
 
@@ -1174,10 +1229,12 @@ export class Figure {
     const dt = reset ? 0 : elapsed,
       steps = Math.max(1, Math.ceil(dt * 120)),
       h = dt / steps;
+    const archer=this.archer;
+    archer?.tail.advance(this.tailBase,this.root.rotation.y,this.root.scale.x,elapsed);
     const flick =
       Math.max(0, Math.sin(time * 1.38 + this.phase)) ** 9 *
       Math.sin(time * 7.1 + this.phase);
-    let parentYaw = heading;
+    let parentYaw = heading, pitchLag = 0;
     for (let i = 0; i < this.tail.length; i++) {
       const t = i / (this.tail.length - 1),
         state = this.tailBends[i];
@@ -1194,9 +1251,14 @@ export class Figure {
       } else if (goat) {
         pitch = -0.79 - 0.27 * t + 0.12 * stride - 0.19 * load;
         yaw = 0.15 * stride + 0.28 * flick;
-      } else if (this.archer) {
-        pitch=.82-.49*gait-.38*t-.17*load-.11*stride;
-        yaw=.32*stride-.46*strike+.17*t*flick;
+      } else if (archer) {
+        const g=archer.gesture, drive=archer.tail, distal=.22+.78*t;
+        const pad=Math.sin(beat-1.85*t)*gait;
+        const idle=Math.sin(1.84*time+this.phase-1.95*t)*(1-.86*g.set)*(1-.74*gait);
+        pitch=.88-.76*t-.58*gait-.21*g.set-.45*g.knee+.39*g.absorb+.26*g.coil
+          -.39*g.sweep+.23*pad+.10*idle+distal*(.52*drive.lift-.28*g.follow)+.58*pitchLag;
+        yaw=.29*pad+.25*idle+.14*t*flick+.34*g.weight-.34*g.plant+.47*g.coil-.61*g.sweep
+          +.32*g.press-.53*g.follow+distal*(.74*drive.turn+.67*drive.lateral);
       } else if (this.form === monkeyForm) {
         pitch = -.19 - 1.02*Math.sin(t*2.2) + .22*stride;
         yaw = .30*Math.sin(beat-2.5*t)*gait + .20*t + .16*flick;
@@ -1221,7 +1283,8 @@ export class Figure {
         ) *
           (i ? 0.68 : 0);
       const targetYaw = anchorYaw + yaw;
-      const omega = (goat ? 23 : croc ? 13 : bull ? 16 : 19) * (1 - 0.42 * t);
+      const omega = archer ? 21-11.5*t : (goat ? 23 : croc ? 13 : bull ? 16 : 19) * (1 - 0.42 * t);
+      const damping=archer ? 1.52-.17*t : 1.7;
       if (reset) {
         state.yaw = targetYaw;
         state.pitch = pitch;
@@ -1233,10 +1296,10 @@ export class Figure {
           Math.cos(targetYaw - state.yaw),
         );
         state.yawSpeed +=
-          (omega * omega * error - 1.7 * omega * state.yawSpeed) * h;
+          (omega * omega * error - damping * omega * state.yawSpeed) * h;
         state.pitchSpeed +=
           (omega * omega * (pitch - state.pitch) -
-            1.7 * omega * state.pitchSpeed) *
+            damping * omega * state.pitchSpeed) *
           h;
         state.yaw += state.yawSpeed * h;
         state.pitch += state.pitchSpeed * h;
@@ -1268,6 +1331,7 @@ export class Figure {
       bone.node.quaternion.setFromUnitVectors(bind.normalize(), dir);
       frame.multiply(bone.node.quaternion);
       parentYaw = state.yaw;
+      pitchLag = state.pitch-pitch;
     }
   }
   private swordsmanPose(
@@ -1871,10 +1935,15 @@ const segmentMass: Record<string, number> = {
   ear: .22,
   arm: 4,
   forearm: 3,
+  hand: .68,
+  thumb: .07,
+  fingers: .15,
+  fingertips: .08,
   thigh: 8,
   shin: 4,
   pastern: 1.7,
   foot: 2,
+  toes: .30,
   tail: 1.1,
 };
 

@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { bestiary, jackalForm, monkeyForm } from "./bestiary";
+import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
-type TubeRing = [number, number, number, number, number];
+export type TubeRing = [number, number, number, number, number];
 type Shade = (angle: number, t: number) => THREE.ColorRepresentation;
 export type EnemyPart =
   | "hip"
@@ -14,10 +15,10 @@ export type EnemyPart =
   | "jaw"
   | "arm"
   | "forearm"
+  | JackalExtremity
   | "thigh"
   | "shin"
   | "pastern"
-  | "foot"
   | "tail";
 const axisX = new THREE.Vector3(1, 0, 0);
 const tau = 2 * Math.PI;
@@ -31,7 +32,7 @@ export function beastDimensions(part: EnemyPart, form: number): V {
     switch (part) {
       case "arm": case "forearm": return [.90,1.64,.92];
       case "thigh": case "shin": return [.90,1.48,.94];
-      case "tail": return [.75,.75,.66];
+      case "tail": return [.87,.87,.78];
       default: return [1,1,1];
     }
   }
@@ -99,7 +100,7 @@ export function beastDimensions(part: EnemyPart, form: number): V {
       return [1, 1, 1];
   }
 }
-class Sculpt {
+export class Sculpt {
   constructor(private scale: THREE.Vector3) {}
   readonly splats: Splat[] = [];
   // Sections contain the center and two cross-sectional radii. Their swept surface
@@ -280,7 +281,7 @@ class Sculpt {
         -1,
         sweep + 0.23 * random(),
       );
-      if (form === monkeyForm && part === "tail") flow.set(.08*(random()-.5),-.18,1);
+      if ((form === monkeyForm || form === jackalForm) && part === "tail") flow.set(.08*(random()-.5),-.18,1);
       flow
         .addScaledVector(n, -flow.dot(n))
         .addScaledVector(n, 0.3 + 0.32 * random())
@@ -318,6 +319,7 @@ export function buildEnemyPart(
   part: EnemyPart,
   form: number,
   index = 0,
+  side = 1,
 ): Splat[] {
   const scale = new THREE.Vector3(...beastDimensions(part, form));
   const p = new Sculpt(scale),
@@ -325,6 +327,10 @@ export function buildEnemyPart(
     goat = form === 2;
   const wolf = form === 3,
     hyena = form === 4;
+  if(form===jackalForm && isJackalExtremity(part)){
+    sculptJackalExtremity(p,part,side);
+    return p.splats;
+  }
   const flesh = form === jackalForm ? 0x403a36 : form === monkeyForm ? 0x725b43 : wolf
       ? 0x323843
       : hyena
@@ -408,8 +414,12 @@ export function buildEnemyPart(
                 : 0.13) *
           (1 - u) ** 0.76,
       );
-    const w = width(t),
-      end = width((index + 1) / count);
+    // A jackal's brush broadens through the middle, then tapers to a dark point.
+    const profile=form===jackalForm
+      ? (u:number)=>.009+.10*(1-u)+.101*Math.sin(Math.PI*u)**1.15
+      : width;
+    const w = profile(t),
+      end = profile((index + 1) / count);
     const tuft = form === 0 && index === count - 1;
     p.loft(
       [
@@ -424,7 +434,7 @@ export function buildEnemyPart(
         ],
         [0, -0.042, 0.333, end, end],
       ],
-      reptile ? muscle : tuft ? fur : flesh,
+      reptile ? muscle : form===jackalForm ? (index>=count-2 ? 0x29282d : 0x454149) : tuft ? fur : flesh,
       10,
       7,
     );
@@ -442,8 +452,8 @@ export function buildEnemyPart(
         );
     }
   }
-  if (part === "tail" && (wolf || hyena || form===jackalForm)) {
-    const width = form===jackalForm ? .115*Math.sin(.28+.74*Math.PI*index/4) : (wolf ? 0.15 : 0.105)*(1-index/(wolf ? 5 : 3));
+  if (part === "tail" && (wolf || hyena)) {
+    const width = (wolf ? 0.15 : 0.105)*(1-index/(wolf ? 5 : 3));
     for (let i = 0; i < 7; i++) {
       const a = (i * tau) / 7,
         x = width * Math.cos(a),
@@ -455,7 +465,7 @@ export function buildEnemyPart(
           [x * 1.08, y * 1.08, 0.29, 0.045, 0.041],
           [x * 0.91, y * 0.92, 0.4, 0.003, 0.004],
         ],
-        form===jackalForm ? (index>2 ? 0x25262a : 0x45434a) : index >= 2 ? fur : wolf ? 0x686e75 : 0x785d44,
+        index >= 2 ? fur : wolf ? 0x686e75 : 0x785d44,
         6,
         5,
       );

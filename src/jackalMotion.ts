@@ -43,6 +43,37 @@ export function jackalGesture(move:JackalMove|undefined,t:number) {
 }
 export type JackalGesture=ReturnType<typeof jackalGesture>;
 
+// Measure the motion of the tail socket in world space. The brush lags a
+// braking or sidestepping pelvis even in between strides or after a hit.
+export class JackalTail {
+  turn=0;
+  lateral=0;
+  lift=0;
+  private previous=new T.Vector3();
+  private velocity=new T.Vector3();
+  private sample=new T.Vector3();
+  private heading=NaN;
+  advance(base:T.Vector3,heading:number,scale:number,dt:number) {
+    const step=this.sample.subVectors(base,this.previous).divideScalar(scale);
+    this.previous.copy(base);
+    const angle=heading-this.heading;
+    this.heading=heading;
+    if(!Number.isFinite(angle) || !(dt>0 && dt<=.2) || step.lengthSq()>1){
+      if(dt===0 && Number.isFinite(angle) && step.lengthSq()===0)return;
+      this.velocity.set(0,0,0);this.turn=this.lateral=this.lift=0;return;
+    }
+    const blend=-Math.expm1(-12*dt), c=Math.cos(heading), s=Math.sin(heading);
+    step.divideScalar(dt);
+    // The difference from the trailing mean velocity picks out acceleration.
+    const dx=step.x-this.velocity.x, dy=step.y-this.velocity.y, dz=step.z-this.velocity.z;
+    this.velocity.lerp(step,-Math.expm1(-5*dt));
+    this.lateral+=(T.MathUtils.clamp(-.40*(dx*c-dz*s),-1,1)-this.lateral)*blend;
+    this.lift+=(T.MathUtils.clamp(.31*dy+.18*(dx*s+dz*c),-.8,.8)-this.lift)*blend;
+    const yawSpeed=Math.atan2(Math.sin(angle),Math.cos(angle))/dt;
+    this.turn+=(T.MathUtils.clamp(-yawSpeed*.23,-1,1)-this.turn)*blend;
+  }
+}
+
 export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,
   hip:T.Group,spine:T.Group,head:T.Group,jaw:T.Group) {
   // Left supports the body during the first half of the stride. The pelvis
