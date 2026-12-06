@@ -367,9 +367,31 @@ phrase = [
     (.88,  .83, .20, (325,389,361), "ea", (.062,4100,.52)),
     (1.07, .94, .32, (364,349,280), "ou", (.029,1700,.09)),
 ]
-fairy = layer(*[(start,volume,fairy_syllable(length,pitches,vowels,breath))
-                for start,volume,length,pitches,vowels,breath in phrase])
-add("fairyInvite", layer((0,1,fairy),(.032,.06,fairy)))
+def fairy_line(name, syllables):
+    voice = layer(*[(start,volume,fairy_syllable(length,pitches,vowels,breath))
+                    for start,volume,length,pitches,vowels,breath in syllables])
+    add(name, layer((0,1,voice),(.032,.06,voice)))
+
+fairy_line("fairyInvite", phrase)
+# Clipped rising warning, descending sigh of relief, and a longer explanation.
+fairy_line("fairyAlert", [
+    (0,    .89, .12, (355,450,480), "ai", (.024,4900,.40)),
+    (.19,  .94, .19, (403,472,445), "ea", (.023,1900,.12)),
+    (.37,  .73, .17, (417,391,350), "io", (.040,4500,.29)),
+])
+fairy_line("fairyRelief", [
+    (0,    .72, .23, (330,395,380), "oe", (.040,2100,.19)),
+    (.26,  .79, .14, (366,348,324), "ia", (.025,3300,.21)),
+    (.39,  .60, .31, (330,301,263), "au", (.035,1700,.11)),
+])
+fairy_line("fairyExplain", [
+    (0,    .70, .17, (309,361,353), "ei", (.031,2700,.23)),
+    (.16,  .77, .25, (351,398,362), "oa", (.020,1900,.09)),
+    (.53,  .68, .13, (330,345,332), "iu", (.029,4600,.36)),
+    (.66,  .79, .19, (321,369,381), "ae", (.026,2100,.18)),
+    (.88,  .60, .12, (378,358,337), "ei", (.023,3900,.32)),
+    (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
+])
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

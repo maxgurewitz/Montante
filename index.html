@@ -81,7 +81,6 @@
           <span><kbd>Esc</kbd> Pause</span>
         </div>
       </div>
-      <div id="notice" role="status"></div>
       <div id="pads">
         <button id="leap" type="button" aria-label="Leap" title="Leap (Space)">
           Leap
@@ -117,7 +116,7 @@
         </div>
       </div>
       <div id="reward-choices" aria-label="Boss rewards"></div>
-      <div id="fairy-speech" role="status" aria-label="Fairy" hidden>Go on, choose a gift!</div>
+      <div id="fairy-speech" role="status" aria-label="Fairy" aria-atomic="true" hidden></div>
       <dialog class="game-dialog settings" id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>
         <label for="volume-game">Game volume <output for="volume-game"></output></label>

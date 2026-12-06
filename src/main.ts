@@ -1,3 +1,4 @@
+import { FairyDialogue } from "./fairyDialogue";
 import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
 import { advanceAttack, heavyAttacks, greatarrowStagger, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
@@ -164,8 +165,7 @@ let flash = 0,
   shake = 0,
   intermission = 0,
   queued = 0,
-  spawnDelay = 0,
-  noticeTime = 0;
+  spawnDelay = 0;
 let cameraYaw = 0;
 let spinStart = 0,
   spinTravel = 0;
@@ -318,7 +318,7 @@ let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
-const fairySpeech=el("fairy-speech");
+const dialogue=new FairyDialogue(el("fairy-speech"),sound);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
 let strikeNumber=0;
 let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
@@ -449,10 +449,13 @@ function hud() {
   }
   el("wave").textContent = "Wave " + romans(wave);
 }
-function notify(message: string) {
-  el("notice").textContent = message;
-  el("notice").style.opacity = "1";
-  noticeTime = 1.8;
+function announceWave() {
+  if (boss) {
+    dialogue.clear();
+    dialogue.say("Look out! The Hollow Chimera!", "fairyAlert");
+  } else {
+    dialogue.say("Wave " + romans(wave) + "! Here they come!", "fairyAlert");
+  }
 }
 function livingBossBody() {
   return boss && !boss.dead ? boss.solid : undefined;
@@ -581,9 +584,7 @@ function nextWave(staged = false) {
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   if (!staged || fixture) spawnFirstPack();
-  if (!staged) {
-    notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
-  }
+  if (!staged) announceWave();
   hud();
 }
 function stageBossAftermath(actor:Chimera){
@@ -651,7 +652,7 @@ function equipReward(id:RewardId){
   for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
 function clearReward(){
-  hideFairySpeech();
+  dialogue.dismissInvitation();
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
@@ -717,7 +718,7 @@ function beginReward(corpse?:T.Vector3){
         Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
         trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
       pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
-      hideFairySpeech();
+      dialogue.dismissInvitation();
       game.dataset.reward="collecting";button.hidden=true;
     };
     choicesUI.append(button);
@@ -729,11 +730,8 @@ function claimPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.id==="gale-gloves" ? (game.dataset.controls==="touch" ? "Gale gloves · Circle the attack stick" : "Gale gloves · Hold attack and circle the fighter") :
-      item.id==="cinder-bombs" ? "Cinder bombs · Attack during a back leap" :
-      item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
-      item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
-      item.id==="feather-cloak" ? "Leap again · Hold to glide and steer" : item.name+" equipped");
+    const effect=game.dataset.controls==="touch" && "touchEffect" in item ? item.touchEffect : item.effect;
+    dialogue.say(item.name + "! " + effect,"fairyExplain");
   }
 }
 function cancelPickup(){
@@ -780,33 +778,13 @@ function approachPickup(dt:number){
   gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07)),
     fitGem:slot.id==="sanguine-amethyst" ? T.MathUtils.smootherstep(t,.58,1.24)*(1-T.MathUtils.smootherstep(t,1.33,1.65)) : 0};
 }
-function hideFairySpeech(){
-  if(fairySpeech.hidden)return;
-  fairySpeech.hidden=true;
-  sound.stopFairyVoice();
-}
 function updateRewardChoice(){
   if(!reward)return;
   if(reward.empty && reward.guiding && game.dataset.reward==="arriving"){
-    game.dataset.reward="empty";notify("All rewards claimed");
+    game.dataset.reward="empty";dialogue.say("You’ve claimed every gift he carries.", "fairyRelief");
   }
   camera.updateMatrixWorld();
   const width=canvas.clientWidth,height=canvas.clientHeight;
-  if(reward.fairySpeaking && !pickup && mode==="playing"){
-    fairy.root.getWorldPosition(marker);
-    marker.y+=.16;
-    marker.project(camera);
-    if(fairySpeech.hidden){
-      fairySpeech.hidden=false;
-      sound.fairyInvite(marker.x);
-    }
-    const x=(1+marker.x)*width*.5, y=(1-marker.y)*height*.5;
-    const box=fairySpeech.offsetWidth;
-    const left=T.MathUtils.clamp(x-box*.5,10,width-box-10);
-    fairySpeech.style.left=left+"px";
-    fairySpeech.style.top=Math.max(8,y-fairySpeech.offsetHeight-10)+"px";
-    fairySpeech.style.setProperty("--tail",T.MathUtils.clamp(x-left,8,box-8)+"px");
-  } else hideFairySpeech();
   for(const [i,slot] of reward.slots.entries()){
     const button=choicesUI.querySelector<HTMLButtonElement>(`button[data-item="${slot.id}"]`)!;
     button.hidden=!reward.selectable || !!pickup || mode!=="playing";
@@ -1100,6 +1078,8 @@ function startRun(scenario: typeof fixture) {
   fixture = scenario;
   if (needsReset) reset();
   if (!scenario) beginReward();
+  else if (fatalBossCut) dialogue.say("The Chimera is slain!", "fairyRelief");
+  else announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1427,11 +1407,12 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|unde
     const pulse=killFlash.trigger(strike);
     actor.wounds.highlight(pulse);
     fatalBossCut={blow,mesh,age:0,pulse};
-    notify("Chimera slain");
+    dialogue.clear();
+    dialogue.say("The Chimera is slain!", "fairyRelief");
   } else {
     hitSprays.push(new BloodSpill(scene,blow,lethal,actor.wounds.blood));
     if(hitSprays.length>8)hitSprays.shift()!.dispose();
-    if(fallen)notify(fallen+" head falls limp");
+    if(fallen)dialogue.say("The "+fallen.toLowerCase()+" head has fallen limp!", "fairyRelief");
   }
   hud();
 }
@@ -2286,7 +2267,7 @@ function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirectio
   receiveImpact(source.position,source.rotation.y,strength,strikeDirection,weight);
   hud();
   if(health===0){
-    ui("dying");el("notice").style.opacity="0";el("impact").style.opacity="0";
+    ui("dying");dialogue.clear();el("impact").style.opacity="0";
   }
 }
 // Attack volumes resolve first. A body check can displace the fighter during
@@ -2677,7 +2658,7 @@ function advanceWave(dt: number) {
       intermission=0;
       if (!fixture && wave===1) {
         spawnFirstPack();
-        notify("Wave I");
+        announceWave();
       }
     }
     return;
@@ -2696,7 +2677,7 @@ function advanceWave(dt: number) {
   }
   if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
-    notify("Wave cleared");
+    dialogue.say("That was the last of this wave.", "fairyRelief");
     healing.start(health, Math.min(maxHealth, health + 12), .85);
   }
   intermission += dt;
@@ -2778,7 +2759,7 @@ function reset() {
   stagger = undefined;
   gait.impact = undefined;
   stride = 0;
-  noticeTime = 0;
+  dialogue.clear();
   cameraYaw = 0;
   velocity.set(0, 0);
   releaseTurnPlant();
@@ -2800,7 +2781,6 @@ function reset() {
   sprintWind.reset();bootWind.reset();
   chimeraWake.reset();
   gait.skid = 0;
-  el("notice").style.opacity = "0";
   el("impact").style.opacity = "0";
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, 0.5, player.z - lookAhead);
@@ -2955,8 +2935,6 @@ function renderFrame(now: number) {
       flash = Math.max(0, flash - dt * 1.8);
       shake = Math.max(0, shake - dt * 0.55);
       el("impact").style.opacity = deathScene ? "0" : String(flash);
-      if (noticeTime > 0 && (noticeTime -= dt) <= 0)
-        el("notice").style.opacity = "0";
     } else {
       clock += dt;
       hero.animate(clock, 0, -1, 1, 0);
@@ -2980,6 +2958,7 @@ function renderFrame(now: number) {
     if (mode === "playing") {
       advanceWave(waveDt);
       updateChargeRings();
+      dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!!reward?.fairySpeaking && !pickup);
     }
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;

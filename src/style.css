@@ -72,8 +72,7 @@ header {
 .control span,
 .menu p,
 button,
-small,
-#notice {
+small {
   font:
     600 11px/1.3 system-ui,
     sans-serif;
@@ -418,18 +417,6 @@ small {
   color: #e1d6c7;
   margin: 10px auto 0;
 }
-#notice {
-  position: absolute;
-  top: 18%;
-  text-align: center;
-  width: 100%;
-  font-family: Georgia;
-  font-size: 24px;
-  font-weight: normal;
-  pointer-events: none;
-  text-shadow: 0 2px 5px #000;
-  transition: opacity 0.4s;
-}
 @media (max-height: 500px) {
   header {
     top: max(12px, env(safe-area-inset-top));
@@ -530,7 +517,7 @@ small {
 #game:not([data-mode="playing"]) #reward-choices { display:none; }
 #fairy-speech {
   position:absolute; z-index:4; pointer-events:none;
-  width:max-content; max-width:calc(100% - 20px); padding:5px 10px;
+  width:max-content; max-width:min(30ch,calc(100% - 20px)); padding:5px 10px;
   font:italic clamp(14px,1.6vw,17px)/1.25 Georgia,serif;
   color:#e3f4ff; background:rgba(22,30,40,.94);
   border:1px solid #92b2c7; border-radius:5px;
@@ -541,5 +528,6 @@ small {
   width:7px; height:7px; transform:translateX(-50%) rotate(45deg);
   background:#202a35; border:solid #92b2c7; border-width:0 1px 1px 0;
 }
+#fairy-speech.below::after { top:-5px; bottom:auto; border-width:1px 0 0 1px; }
 #game:not([data-mode="playing"]) #fairy-speech { display:none; }
 #game[data-reward] :is(header,#pads) { z-index:5; }

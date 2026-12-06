@@ -7,6 +7,7 @@ import type { ChimeraAttack } from "./chimera";
 type Point = { x: number; z: number };
 export type VolumeChannel = "game" | "effects";
 type Clip = keyof typeof clips;
+export type FairyVoice = "fairyInvite" | "fairyAlert" | "fairyRelief" | "fairyExplain";
 const walks = ["walk0", "walk1", "walk2", "walk3"] as const;
 const runs = ["run0", "run1", "run2", "run3"] as const;
 const surfaces=["dirt","rock","grass"] as const;
@@ -247,9 +248,9 @@ export class GameSound {
   machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
     this.play(cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
   }
-  fairyInvite(screenX:number){
-    // The camera stays with the keeper and fairy even if the fighter runs away.
-    this.fairyVoice=this.play("fairyInvite",this.listener,.54,1,screenX*.72);
+  fairyLine(voice:FairyVoice,screenX:number){
+    this.stopFairyVoice();
+    this.fairyVoice=this.play(voice,this.listener,.54,1,screenX*.72);
   }
   stopFairyVoice(){
     if(this.fairyVoice)this.stopVoice(this.fairyVoice);

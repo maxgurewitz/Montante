@@ -37,12 +37,12 @@ function displayGaleGloves(){
   return pair;
 }
 export const rewards=[
-  {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
-  {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
-  {id:"sanguine-amethyst", name:"Sanguine amethyst", model:displayAmethyst, footprint:[.25,.28]},
-  {id:"gale-gloves", name:"Gale gloves", model:displayGaleGloves, footprint:[.53,.48]},
-  {id:"cinder-bombs", name:"Cinder bombs", model:displayCinderBombs, footprint:[.53,.50]},
-  {id:"grafted-point", name:"Grafted point", model:displaySwordPoint, footprint:[.43,1.38]},
+  {id:"feathered-moccasins", name:"Feathered moccasins", effect:"You’ll sprint faster and take tighter turns.", model:displayBoots, footprint:[.52,.44]},
+  {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher and jump twice. Hold Leap to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
+  {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
+  {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and circle the fighter with your mouse to spin!", touchEffect:"Circle the attack stick to spin!", model:displayGaleGloves, footprint:[.53,.48]},
+  {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a back leap to throw four bombs. They recharge in 30 seconds.", model:displayCinderBombs, footprint:[.53,.50]},
+  {id:"grafted-point", name:"Grafted point", effect:"Your blade now reaches 50% farther.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
