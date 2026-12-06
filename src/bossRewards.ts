@@ -4,7 +4,7 @@ import { buildSwordPoint, galeGlove } from "./heroSurface";
 import { pointCenter } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
-import { bombCooldown, displayCinderBombs } from "./cinderBombs";
+import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
@@ -41,7 +41,7 @@ export const rewards=[
   {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher and jump twice. Hold Leap to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and keep circling the fighter with your mouse. You can spin for ten seconds!", touchEffect:"Circle the attack stick and keep it turning. You can spin for ten seconds!", model:displayGaleGloves, footprint:[.53,.48]},
-  {id:"cinder-bombs", name:"Cinder bombs", effect:`Strike during a back leap to throw four bombs. They recharge in ${bombCooldown} seconds.`, model:displayCinderBombs, footprint:[.35,.33]},
+  {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a back leap to throw four bombs.", model:displayCinderBombs, footprint:[.35,.33]},
   {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
