@@ -117,8 +117,9 @@ type Enemy = {
   voiceIn: number;
   heavy?: HeavyAttack;
 };
+const maxHealth = 100;
 let mode: Mode = "ready",
-  health = 100,
+  health = maxHealth,
   kills = 0,
   wave = 0,
   phase = 0,
@@ -236,6 +237,7 @@ const ownedRewards=new Set<RewardId>();
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
+let bossHeal: { from: number; start: number } | undefined;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
 const pickupHand=new T.Vector3();
 
@@ -339,12 +341,26 @@ const ui = (state: Mode) => {
         ? "Resume game"
         : "New game";
 };
+const healthLabel = el("health");
+const healthFill = el("fill");
+const healthMeter = healthFill.parentElement!;
+function setHealth(value: number, attacker?: T.Object3D) {
+  health = value;
+  hero.injuries!.setHealth(health, attacker);
+  const shown = Math.floor(health);
+  healthLabel.textContent = shown + " / " + maxHealth;
+  healthMeter.setAttribute("aria-valuenow", String(shown));
+  // While healing, the game clock drives the bar, including across a pause.
+  healthFill.style.transitionDuration = bossHeal ? "0s" : "";
+  healthFill.style.transform = "scaleX(" + health / maxHealth + ")";
+}
+function updateBossHeal() {
+  if (!bossHeal) return;
+  const progress = T.MathUtils.smoothstep(clock - bossHeal.start, 0, 1);
+  setHealth(T.MathUtils.lerp(bossHeal.from, maxHealth, progress));
+  if (progress === 1) bossHeal = undefined;
+}
 function hud() {
-  el("health").textContent = health + " / 100";
-  el("fill").style.transform = "scaleX(" + health / 100 + ")";
-  document
-    .querySelector('[role=meter][aria-label="Health"]')!
-    .setAttribute("aria-valuenow", String(health));
   el("kills").textContent = String(kills).padStart(2, "0");
   const bossHud=el("boss-hud");
   bossHud.hidden=!boss || boss.dead;
@@ -480,8 +496,7 @@ function nextWave(staged = false) {
   }
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
-    health = Math.min(100, health + 12);
-    hero.injuries!.setHealth(health);
+    setHealth(Math.min(maxHealth, health + 12));
     notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
   hud();
@@ -489,6 +504,7 @@ function nextWave(staged = false) {
 function stageBossAftermath(actor:Chimera){
   actor.root.position.copy(player).add(new T.Vector3(-3.9,0,-2.6));
   actor.hp=0; kills=1;
+  setHealth(35); // Give the post-boss fixture a visible refill.
   const point=actor.root.position.clone().add(new T.Vector3(.18,1.8,0));
   const normal=new T.Vector3(.9,.22,.12).normalize();
   const blow:Blow={point,plane:new T.Plane().setFromNormalAndCoplanarPoint(normal,point),
@@ -1822,9 +1838,9 @@ function updateHero(dt: number) {
 }
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
-  health=Math.max(0,health-damage);
+  bossHeal = undefined;
+  setHealth(Math.max(0,health-damage),source);
   sound.hurt(!!weight, !!weight?.launch);
-  hero.injuries!.setHealth(health,source);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
   // Resolve any contact the sword already made before it leaves the fighter's hands.
   if (health === 0 && wounds.size) finishWounds(0,true);
@@ -1864,6 +1880,7 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
+        if (health > 0 && health < maxHealth) bossHeal = {from:health, start:clock};
         rewardPending=boss.root.position.clone();
         deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
         fatalBossCut=undefined;
@@ -2138,8 +2155,8 @@ function reset() {
   invincibleUntil = 0;
   slamImpact = false;
   rebound = false;
-  health = 100;
-  hero.injuries!.setHealth(health);
+  bossHeal = undefined;
+  setHealth(maxHealth);
   kills = 0;
   killFlash.reset();
   wave = (fixture?.wave ?? 1) - 1;
@@ -2315,7 +2332,10 @@ function renderFrame(now: number) {
       updateRewardChoice();
       if(reward.finished){clearReward();intermission=0;}
     }
-    if (mode === "playing") advanceWave(waveDt);
+    if (mode === "playing") {
+      updateBossHeal();
+      advanceWave(waveDt);
+    }
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
