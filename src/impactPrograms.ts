@@ -28,7 +28,7 @@ export class ImpactPrograms {
     group.add(mesh);
   }
 
-  prepareBattlefield(hero: Figure, trees: TreeField) {
+  prepareBattlefield(hero: Figure, trees: TreeField, slamWave: T.Mesh) {
     const group = this.battlefield;
     for (const {node} of hero.bones) {
       const base = (node.children[0] as T.Mesh).material as T.ShaderMaterial;
@@ -50,6 +50,9 @@ export class ImpactPrograms {
     const timber = trees.slots[0].model.material;
     this.splat(group,{...timber.defines,...struckTreeDefines});
     this.splat(group,endGrainDefines);
+    const pressureFront = slamWave.clone(false);
+    pressureFront.visible = true;
+    group.add(pressureFront);
     for (const mesh of trees.particleMeshes) group.add(mesh.clone(false));
     group.add(new BloodFilm(1),new T.Mesh(this.sample.geometry,bloodMistMaterial()),
       new T.Mesh(this.sample.geometry,wetCutFace()));

@@ -398,39 +398,41 @@ function torso(s: Surface) {
   }
 }
 
+function cloakHem(w: number) {
+  const tear = (x: number, width: number, depth: number) =>
+    depth * Math.max(0, 1 - Math.abs(w - x) / width);
+  return (
+    1.09 -
+    0.17 * Math.abs(w) +
+    0.064 * Math.sin(w * 9) +
+    0.045 * Math.sin(w * 18.6) -
+    tear(-0.68, 0.055, 0.105) -
+    tear(0.17, 0.09, 0.128) -
+    tear(0.63, 0.06, 0.089)
+  );
+}
+export const cloakSurface: Sheet = (u, t) => {
+  const w = 2 * u - 1,
+    wave = w * 12.4 + t * 0.8 + Math.sin(w * 4.1 + t * 2.5) * 0.85;
+  const width = 0.252 + t * 0.225;
+  const drag = t * t;
+  const yoke = 1 - T.MathUtils.smoothstep(t, 0, .26);
+  return vector(
+    w * width - 0.165 * drag + 0.041 * Math.sin(t * 4.8 + w * 2) * t,
+    0.027 - t * cloakHem(w) - 0.047 * (1 - t) * (1 - w * w)
+      + yoke * (.014 + .108 * (1 - w * w)),
+    0.045 +
+      0.251 * t +
+      0.206 * drag +
+      0.054 * (1 - w * w) +
+      (0.016 + t * 0.051) * Math.cos(wave) +
+      0.035 * t * Math.sin(t * 5 + w * 5) +
+      yoke * (.025 + .037 * (1 - w * w)),
+  );
+};
+
 function cloak(s: Surface) {
-  const hem = (w: number) => {
-    const tear = (x: number, width: number, depth: number) =>
-      depth * Math.max(0, 1 - Math.abs(w - x) / width);
-    return (
-      1.09 -
-      0.17 * Math.abs(w) +
-      0.064 * Math.sin(w * 9) +
-      0.045 * Math.sin(w * 18.6) -
-      tear(-0.68, 0.055, 0.105) -
-      tear(0.17, 0.09, 0.128) -
-      tear(0.63, 0.06, 0.089)
-    );
-  };
-  const sheet: Sheet = (u, t) => {
-    const w = 2 * u - 1,
-      wave = w * 12.4 + t * 0.8 + Math.sin(w * 4.1 + t * 2.5) * 0.85;
-    const width = 0.252 + t * 0.225;
-    const drag = t * t;
-    const yoke = 1 - T.MathUtils.smoothstep(t, 0, .26);
-    return vector(
-      w * width - 0.165 * drag + 0.041 * Math.sin(t * 4.8 + w * 2) * t,
-      0.027 - t * hem(w) - 0.047 * (1 - t) * (1 - w * w)
-        + yoke * (.014 + .108 * (1 - w * w)),
-      0.045 +
-        0.251 * t +
-        0.206 * drag +
-        0.054 * (1 - w * w) +
-        (0.016 + t * 0.051) * Math.cos(wave) +
-        0.035 * t * Math.sin(t * 5 + w * 5) +
-        yoke * (.025 + .037 * (1 - w * w)),
-    );
-  };
+  const sheet = cloakSurface;
   // Single flowing surface with a scalloped, torn hem and broad woven folds.
   s.sheet(
     sheet,

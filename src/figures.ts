@@ -488,7 +488,7 @@ export class Figure {
         hurt,
         gait,
       );
-      this.cloth!.update(time,speed);
+      this.cloth!.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
     }
@@ -1184,6 +1184,10 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    const glide = gait?.glide ?? 0, kick = gait?.airKick ?? 0;
+    hip.rotation.x -= .24*glide + .14*kick;
+    this.spine.node.rotation.x -= .19*glide;
+    this.head.node.rotation.x += .27*glide;
     const pickup=gait?.pickup;
     if(pickup){
       const w=pickup.weight;
@@ -1298,6 +1302,9 @@ export class Figure {
         target.z += air * (i === 0 ? -0.26 : 0.28);
         feet[i].pitch -= Math.abs(air) * 0.46;
       }
+      target.y += (i===0 ? .19 : .06)*kick + .06*glide;
+      target.z += (i===0 ? -.23 : .20)*kick + (.17+i*.12)*glide;
+      feet[i].pitch -= .31*glide;
       const spin = gait?.spin ?? 0;
       if (spin) {
         const crossing = i === (spin > 0 ? 0 : 1);

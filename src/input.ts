@@ -3,6 +3,8 @@ import { Vector2 } from "three";
 export class Controls {
   readonly move = new Vector2();
   readonly blade = new Vector2();
+  private leapPointer: number | null = null;
+  get jumpHeld() { return this.leapPointer !== null || this.keys.has("Space"); }
   readonly keys = new Set<string>();
   private readonly resetPads: Array<() => void> = [];
 
@@ -84,10 +86,15 @@ export class Controls {
     stick("blade", this.blade, true);
     const button = document.getElementById("leap")!;
     button.onpointerdown = (event) => {
-      if (active() && event.pointerType !== "mouse") {
+      if (active() && event.pointerType !== "mouse" && this.leapPointer === null) {
         event.preventDefault();
+        this.leapPointer = event.pointerId;
+        button.setPointerCapture(event.pointerId);
         leap();
       }
+    };
+    button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
+      if (event.pointerId === this.leapPointer) this.leapPointer = null;
     };
     button.onclick = (event) => {
       if (event.detail === 0 && active()) leap();
@@ -114,7 +121,7 @@ export class Controls {
       }
       if (event.code === "Space") {
         event.preventDefault();
-        if (!event.repeat) leap();
+        if (!event.repeat) { this.keys.add("Space"); leap(); }
         return;
       }
       if (
@@ -139,6 +146,7 @@ export class Controls {
   }
   reset() {
     this.keys.clear();
+    this.leapPointer = null;
     for (const reset of this.resetPads) reset();
   }
 }

@@ -147,7 +147,23 @@ export class GameSound {
     this.voices.clear();
   }
 
-  private play(clip: Clip, at: Point, volume: number, rate = 1, panOffset = 0) {
+  private waveAir?: AudioBuffer;
+  private pressureSound(ctx:AudioContext) {
+    const rate=16000, buffer=ctx.createBuffer(1,Math.ceil(rate*.85),rate);
+    const data=buffer.getChannelData(0);
+    let low=0, mid=0, seed=71;
+    for(let i=0;i<data.length;i++){
+      const t=i/rate;
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const noise=seed/2147483648-1;
+      low+=(noise-low)*(1-Math.exp(-(2*Math.PI*(200+900*Math.exp(-6*t)))/rate));
+      mid+=(noise-mid)*(1-Math.exp(-(2*Math.PI*(600+2300*Math.exp(-7*t)))/rate));
+      const envelope=(1-Math.exp(-38*t))*Math.exp(-4.5*t)*(1-t/.85);
+      data[i]=envelope*(2.3*low+.75*(mid-low)+.38*Math.sin(2*Math.PI*(39*t+3.2*(1-Math.exp(-12*t)))));
+    }
+    return buffer;
+  }
+  private play(clip: Clip | "shockwaveWind", at: Point, volume: number, rate = 1, panOffset = 0) {
     const ctx = this.context;
     if (!this.active || this.muted || !this.bank || !this.effects || ctx?.state !== "running") return;
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
@@ -156,8 +172,8 @@ export class GameSound {
     const yaw = this.viewYaw();
     const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
-    const [offset, duration] = clips[clip];
-    source.buffer = this.bank;
+    source.buffer = clip==="shockwaveWind" ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
+    const [offset, duration] = clip==="shockwaveWind" ? [0,source.buffer.duration] : clips[clip];
     source.playbackRate.value = rate*(.965 + Math.random()*.07);
     gain.gain.value = volume / Math.sqrt(1 + (distance/6)**2);
     stereo.pan.value = Math.max(-.85, Math.min(.85, .78*pan + panOffset));
@@ -235,13 +251,19 @@ export class GameSound {
     this.contact(pushes,at,forward ? .60+.16*effort : .53,rate);
     this.play(forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
   }
+  featherBeat(at: Point) {
+    this.play("springForward",at,.36,.86);
+    this.play("swing",at,.34,1.15);
+  }
   landed(at: Point, force: number) {
     const rate=1.04-.15*force;
     this.contact(impacts,at,.43+.29*force,rate);
     this.play("land",at,.19+.14*force,rate);
   }
-  slam(at: Point) {
-    this.play("groundSlam",at,.96);
+  slam(at: Point, radius = 0) {
+    const power=Math.min(1,radius/7);
+    this.play("groundSlam",at,.96,1-.18*power);
+    if(radius) this.play("shockwaveWind",at,.70+.40*power,1.18-.32*power);
     this.contact(impacts,at,.82,.80);
   }
 

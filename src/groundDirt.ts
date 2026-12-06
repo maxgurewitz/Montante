@@ -216,6 +216,16 @@ export class GroundDirt {
       );
     }
   }
+  waveCrest(center: T.Vector3, radius: number, limit: number) {
+    const count = Math.ceil(6 + 2.4 * radius), turn = Math.random() * tau;
+    for (let i=0;i<count;i++) {
+      const az = turn + (i + Math.random()*.55)*tau/count, x=Math.cos(az), z=Math.sin(az);
+      const speed = 1.2 + 2.6 * (1-radius/limit) + Math.random();
+      const grit = i%4===0, r = radius + (Math.random()-.5)*.16;
+      this.scatter(center.x+x*r,center.z+z*r,x*speed,.40+Math.random()*1.85,z*speed,
+        grit ? .027 : .12+.13*Math.random(), Math.random(),grit ? 0 : 2);
+    }
+  }
   private scatter(
     x: number,
     z: number,

@@ -16,13 +16,12 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-test("feathered moccasins leave the pool as soon as the runner owns them", () => {
-  const owned = new Set();
-  const offered = drawRewards(owned);
-  assert.deepEqual(offered.map(r=>r.id), ["feathered-moccasins"]);
-  owned.add(offered[0].id);
-  assert.deepEqual(drawRewards(owned), []);
-  assert.equal(drawRewards(new Set()).length, 1);
+test("each boss offers the unclaimed rewards and a new run restores both choices", () => {
+  const ids = ["feather-cloak","feathered-moccasins"];
+  assert.deepEqual(drawRewards(new Set()).map(r=>r.id).sort(),ids);
+  for (const id of ids)
+    assert.deepEqual(drawRewards(new Set([id])).map(r=>r.id),ids.filter(item=>item!==id));
+  assert.deepEqual(drawRewards(new Set(ids)),[]);
 });
 
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
@@ -38,7 +37,7 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   const terrain=new MeshBasicMaterial(), owned=new Set();
   const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
-  const [slot]=stage.slots, {model,shadow}=slot;
+  const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;
   // Track both shoes in a translated and rotated encounter. The plane seen
   // by each shoe's splats must follow the roller in the canvas frame.
   const rest=model.children.map(shoe=>shoe.getWorldPosition(new Vector3()));
@@ -71,6 +70,11 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   assert.equal(shadow.visible,false);
   assert.ok(stage.select(slot.id,owned));stage.update(1/30);
   assert.equal(model.visible,false);
+  const cloak=stage.slots.find(item=>item.id==="feather-cloak");
+  assert.ok(cloak.model.visible && !stage.select(cloak.id,owned));
+  for (let i=0;i<160;i++)stage.update(1/60);
+  assert.equal(cloak.model.visible,false);
+  assert.deepEqual(drawRewards(owned).map(r=>r.id),["feather-cloak"]);
 });
 
 test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {

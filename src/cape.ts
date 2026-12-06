@@ -60,7 +60,7 @@ export class CapeCloth {
     }
     p.y = Math.max(p.y, groundY + 0.035);
   }
-  update(time: number, run = 0) {
+  update(time: number, run = 0, glide = 0) {
     this.node.updateWorldMatrix(true, false);
     this.inverse.copy(this.node.matrixWorld).invert();
     this.anchor.setFromMatrixPosition(this.node.matrixWorld);
@@ -106,6 +106,12 @@ export class CapeCloth {
           p.add(vel);
           p.addScaledVector(target.sub(p), 9 * step * step);
           p.y -= 9.81 * step * step;
+          if (glide) {
+            const span = (i % columns) / (columns - 1) * 2 - 1;
+            const lift = glide * Math.floor(i / columns) / (rows - 1);
+            this.vy.set(span * .65, .85, 1.25).transformDirection(this.node.matrixWorld);
+            p.addScaledVector(this.vy, 53 * lift * step * step);
+          }
         }
         for (let pass = 0; pass < 5; pass++) {
           this.grid.constrain();

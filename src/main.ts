@@ -21,6 +21,9 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
+import { featherCloak } from "./featherCloak";
+import { SlamWave } from "./slamWave";
+import { LeapArc, normalLeapCeiling, slamRadius } from "./leapArc";
 import { BossRewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
 import { moccasin } from "./rewardModels";
@@ -93,7 +96,8 @@ updateGround(0, 0);
 const hero = new Figure(false, 0);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
-scene.add(hero.root, groundDirt.mesh, fairy.root);
+const slamWave = new SlamWave();
+scene.add(hero.root, groundDirt.mesh, fairy.root, slamWave.mesh);
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
@@ -237,6 +241,7 @@ let boss: Chimera | undefined;
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
 const ownedRewards=new Set<RewardId>();
+let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
@@ -515,7 +520,20 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
-  if(id!=="feathered-moccasins")return;
+  if(id==="feather-cloak"){
+    if(!equippedCloak){
+      const cape=hero.root.getObjectByName("cape")!;
+      equippedCloak=featherCloak(false);
+      const material=equippedCloak.material as T.ShaderMaterial;
+      material.defines.CAPE_CLOTH=1;
+      material.uniforms.capeBones={value:hero.cloth!.bones};
+      equippedCloak.frustumCulled=false;
+      cape.add(equippedCloak);
+    }
+    equippedCloak.visible=true;
+    el("cloak-hint").hidden=false;
+    return;
+  }
   if(!equippedBoots)equippedBoots=["foot-left","foot-right"].map((name,i)=>{
     const boot=moccasin(i===0?-1:1);
     hero.root.getObjectByName(name)!.add(boot);
@@ -587,7 +605,7 @@ function finishPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.name+" equipped");
+    notify(item.id==="feather-cloak" ? "Leap again · Hold to glide" : item.name+" equipped");
   }
   pickup=undefined;gait.pickup=undefined;
 }
@@ -639,17 +657,16 @@ let flight:
   | {
       kind: LeapKind;
       elapsed: number;
-      duration: number;
+      arc: LeapArc;
       plantTime: number;
       approachRatio: number;
       foot: number;
       contact: T.Vector3;
-      height: number;
       vx: number;
       vz: number;
     }
   | undefined;
-let slamUntil = -Infinity;
+let slamUntil = -Infinity, lastLeapPeak = 0;
 let forwardLanding = -Infinity,
   backLanding = -Infinity,
   backLead = 0;
@@ -662,11 +679,13 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function leap() {
+  if (mode !== "playing" || offBalance()) return;
+  if (flight) {
+    if (swing < 0 && flight.arc.boost()) sound.featherBeat(player);
+    return;
+  }
   const windingUp = swing >= 0 && swing < cutStart && !gait.special;
   if (
-    mode !== "playing" ||
-    offBalance() ||
-    flight ||
     clock < nextLeap ||
     (swing >= 0 && !windingUp && swing < recoveryExitPhase())
   )
@@ -680,12 +699,12 @@ function leap() {
   cancelPickup();
   const speed = velocity.length(),
     forward = speed >= sprintSpeed * 0.34;
-  const height = forward
-    ? 0.83 + 0.65 * Math.min(1, speed / sprintSpeed)
-    : 0.94;
+  const feathered = ownedRewards.has("feather-cloak");
+  const baseHeight = forward ? .83 + (normalLeapCeiling - .83) * Math.min(1, speed / sprintSpeed) : .94;
+  const arc = new LeapArc(baseHeight * (feathered ? 1.82 : 1), feathered);
   // Ballistic flight with the same strong downward acceleration for both jumps.
-  const duration = 2 * Math.sqrt((2 * height) / 38);
-  const distance = forward ? 1.04 * speed : 3.2;
+  const duration = arc.duration;
+  const distance = (forward ? 1.04 * speed : 3.2) * (feathered ? 1.40 : 1);
   const dir = forward
     ? velocity.clone().normalize()
     : new T.Vector2(
@@ -720,8 +739,7 @@ function leap() {
     approachRatio: entrySpeed / airSpeed,
     foot,
     contact,
-    duration,
-    height,
+    arc,
     vx: dir.x * airSpeed,
     vz: dir.y * airSpeed,
   };
@@ -734,8 +752,8 @@ function leap() {
   unwinding = false;
   leavingFollowThrough = false;
   releaseTurnPlant();
-  invincibleUntil = clock + flight.plantTime + duration * 0.83;
-  nextLeap = clock + flight.plantTime + duration + 0.18;
+  lastLeapPeak = 0;
+  invincibleUntil = clock + plantTime + duration * .83;
 }
 function leapStrike(): RunPose["special"] {
   if (flight) return flight.kind === "back" ? "backSlam" : "slam";
@@ -792,7 +810,7 @@ function strike(x: number, z: number) {
   slamImpact = false;
   if (gait.special) {
     const backSlam = gait.special === "backSlam";
-    const remainingFlight = flight ? flight.plantTime + flight.duration - flight.elapsed : 0;
+    const remainingFlight = flight ? Math.max(0, flight.plantTime - flight.elapsed) + flight.arc.remaining() : 0;
     attack = {
       carry: 1,
       brace: 0,
@@ -983,31 +1001,59 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
       .multiplyScalar(lateral)
       .addScaledVector(outward.normalize(), 0.28 + 0.72 * (1 - lateral))
       .normalize();
-    const yaw = e.fig.root.rotation.y,
-      c = Math.cos(yaw),
-      s = Math.sin(yaw);
-    e.fig.recoil = {
-      x: direction.x * c - direction.y * s,
-      z: direction.x * s + direction.y * c,
-      strength: Math.min(1.6, response),
-      phase: 0,
-      drop: Math.max(0, -blow.travel.y),
-      air: Math.max(
-        0,
-        e.fig.bones[0].node.position.y - bestiary[e.fig.form].hip,
-      ),
-    };
-    e.stagger = {
-      age: 0,
-      duration: 0.12 + 0.4 * response,
-      distance: 0.74 * response * (0.45 + 0.55 * lateral),
-      direction,
-    };
-    e.cycle = -1;
-    e.heavy = undefined;
-    e.pursuit = 0;
-    e.timer = e.stagger.duration + 0.18;
+    staggerEnemy(e,direction,response,lateral,Math.max(0,-blow.travel.y));
   }
+}
+
+function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number,drop:number) {
+  const yaw = e.fig.root.rotation.y,
+    c = Math.cos(yaw),
+    s = Math.sin(yaw);
+  e.fig.recoil = {
+    x: direction.x * c - direction.y * s,
+    z: direction.x * s + direction.y * c,
+    strength: Math.min(1.6, response),
+    phase: 0,
+    drop,
+    air: Math.max(
+      0,
+      e.fig.bones[0].node.position.y - bestiary[e.fig.form].hip,
+    ),
+  };
+  e.stagger = {
+    age: 0,
+    duration: 0.12 + 0.4 * response,
+    distance: 0.74 * response * (0.45 + 0.55 * lateral),
+    direction,
+  };
+  e.cycle = -1;
+  e.heavy = undefined;
+  e.pursuit = 0;
+  e.timer = e.stagger.duration + 0.18;
+}
+
+const waveStruck=new Set<Enemy | Chimera>();
+function advanceSlamWave(dt:number) {
+  if(!slamWave.mesh.visible)return;
+  const previous=slamWave.front;
+  slamWave.advance(dt);
+  // Emit at fixed travel intervals so the dust follows the front at any frame rate.
+  const spacing=.37;
+  for(let i=Math.floor(previous/spacing)+1;i<=Math.floor(slamWave.front/spacing);i++)
+    groundDirt.waveCrest(slamWave.center,i*spacing,slamWave.radius);
+  for(const e of enemies){
+    if(waveStruck.has(e))continue;
+    const p=e.fig.root.position, dx=p.x-slamWave.center.x, dz=p.z-slamWave.center.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance>slamWave.front+.22 || distance<previous-.48)continue;
+    const force=(.7+.90*(1-Math.min(1,distance/slamWave.radius)))/bestiary[e.fig.form].mass;
+    const direction=distance>.001 ? new T.Vector2(dx/distance,dz/distance) : new T.Vector2(0,1);
+    staggerEnemy(e,direction,force,1,.10);
+    waveStruck.add(e);
+  }
+  if(boss && !boss.dead && !waveStruck.has(boss) && boss.catchGroundWave(slamWave.center,previous,slamWave.front))
+    waveStruck.add(boss);
+  if(!slamWave.mesh.visible)waveStruck.clear();
 }
 const skidApproach = new SkidApproach();
 // World-space contact survives changes in heading while the runner pivots.
@@ -1322,7 +1368,7 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
     if (launch) {
       const carried = knockdown?.pelvisVelocity();
       const leapSpeed = flight && flight.elapsed >= flight.plantTime
-        ? 4 * flight.height / flight.duration * (1 - 2 * (flight.elapsed - flight.plantTime) / flight.duration)
+        ? flight.arc.vy
         : 0;
       knockdown = new PlayerKnockdown(hero, direction, launch,
         carried ? new T.Vector2(carried.x, carried.z) : velocity,
@@ -1469,7 +1515,7 @@ function updateHero(dt: number) {
       : turnLimit(dt, limit, winged);
   const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * T.MathUtils.lerp(.18,.78,turnPlant.load) ? turnPlant : undefined;
   let turn = 0;
-  gait.air = 0;
+  gait.glide = gait.airKick = gait.air = 0;
   const backAge = clock - backLanding;
   gait.evadePose =
     backAge < 0.31
@@ -1491,18 +1537,17 @@ function updateHero(dt: number) {
       : undefined;
   if (flight) {
     const previous = flight.elapsed;
-    flight.elapsed = Math.min(
-      flight.plantTime + flight.duration,
-      previous + dt,
-    );
-    const airtime = Math.max(0, flight.elapsed - flight.plantTime);
-    const t = Math.min(1, airtime / flight.duration);
-    const arc = 4 * t * (1 - t);
-    const prevT = T.MathUtils.clamp(
-      (previous - flight.plantTime) / flight.duration,
-      0,
-      1,
-    );
+    const arc = flight.arc;
+    const hold = controls.jumpHeld && !gait.special;
+    const groundTime = Math.min(dt, Math.max(0, flight.plantTime - previous));
+    const oldAir = arc.age;
+    const airTime = dt > groundTime ? arc.advance(dt - groundTime, hold) : 0;
+    flight.elapsed += groundTime + airTime;
+    const t = arc.doubled ? .23 + .77 * arc.phase : arc.phase;
+    lastLeapPeak = arc.peak;
+    // Protect the first 83% of this trajectory, including any added airtime.
+    invincibleUntil = clock + Math.max(0, flight.plantTime - flight.elapsed)
+      + .83 * arc.remaining(hold) - .17 * arc.age;
     const plant = Math.min(1, flight.elapsed / flight.plantTime);
     const prevPlant = Math.min(1, previous / flight.plantTime);
     // Difference of integrated speeds, so a long frame crossing liftoff
@@ -1512,7 +1557,11 @@ function updateHero(dt: number) {
       approach * u + ((1.2 - approach) * Math.max(0, u - 0.4) ** 2) / 1.2;
     const groundStep =
       flight.plantTime * (groundTravel(plant) - groundTravel(prevPlant));
-    const airStep = flight.duration * (t - prevT) * (1.2 - 0.2 * (t + prevT));
+    const airTravel = (age: number) => {
+      const brisk = Math.min(age, arc.duration);
+      return brisk * (1.2 - .2 * brisk / arc.duration) + .8 * (age - brisk);
+    };
+    const airStep = airTravel(arc.age) - airTravel(oldAir);
     const residual =
       flight.kind === "forward"
         ? Math.max(0, dt - (flight.elapsed - previous))
@@ -1530,8 +1579,10 @@ function updateHero(dt: number) {
       );
       sound.takeoff(flight.kind === "forward",Math.hypot(flight.vx,flight.vz),contact);
     }
-    player.y = flight.height * arc;
-    gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
+    player.y = arc.height;
+    gait.air = (flight.kind === "forward" ? 1 : -1) * Math.min(1, arc.height / arc.rise);
+    gait.glide = arc.glide;
+    gait.airKick = arc.kickAge < .36 ? Math.sin(Math.PI * arc.kickAge / .36) : 0;
     if (flight.kind === "forward") {
       gait.launchPose = {
         weight:
@@ -1569,7 +1620,8 @@ function updateHero(dt: number) {
         lead: backLead,
       };
     }
-    if (flight.elapsed >= flight.plantTime + flight.duration) {
+    if (arc.age > 0 && arc.height === 0) {
+      nextLeap = clock + .18;
       if (flight.kind === "back") backLanding = clock;
       if (flight.kind === "forward") forwardLanding = clock;
       if (flight.kind === "forward" && !gait.special) slamUntil = clock + 0.38;
@@ -1813,9 +1865,14 @@ function updateHero(dt: number) {
         1,
       );
       const contact = heel.clone().lerp(tip, t);
+      const radius=slamRadius(lastLeapPeak);
+      if(radius){
+        waveStruck.clear();
+        slamWave.start(contact,radius);
+      }
       groundDirt.slam(contact);
-      sound.slam(contact);
-      shake = Math.max(shake, 0.23);
+      sound.slam(contact,radius);
+      shake = Math.max(shake, .23 + .018*radius);
       slamImpact = true;
     }
     bladeContacts(dt);
@@ -2123,6 +2180,8 @@ function advanceWave(dt: number) {
 }
 function reset() {
   clearReward();ownedRewards.clear();
+  if(equippedCloak)equippedCloak.visible=false;
+  el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
   for (const { fig } of enemies) {
     scene.remove(fig.root);
@@ -2145,6 +2204,7 @@ function reset() {
   hitSprays.length = 0;
   fighterBlood.reset();
   groundDirt.reset();
+  slamWave.reset();waveStruck.clear();
   trees.reset();
   wounds.clear();
   flight = undefined;
@@ -2155,6 +2215,8 @@ function reset() {
   forwardLanding = -Infinity;
   backLanding = -Infinity;
   gait.evadePose = undefined;
+  lastLeapPeak = 0;
+  gait.airKick = gait.glide = 0;
   nextLeap = 0;
   invincibleUntil = 0;
   slamImpact = false;
@@ -2248,13 +2310,14 @@ function updateGameplayCamera(dt: number) {
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
   const back = cameraBack + 1.35*sprintView;
-  desired.set(player.x + back*sin,cameraHeight - .35*sprintView,player.z + back*cos);
+  const lift = flight?.arc.feathered ? .94*Math.max(0,player.y-.95) : 0;
+  desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
   camera.position.lerp(desired,1-Math.exp(-dt*7));
   // Keep the user's orbit and lead the runner in the direction of travel.
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   desired.set(
     player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
-    .5 + Math.cos(phase*56)*shake,
+    .5 + lift + Math.cos(phase*56)*shake,
     player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
@@ -2298,6 +2361,7 @@ function renderFrame(now: number) {
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
         updateHero(step);
+        advanceSlamWave(step);
         if(reward)reward.update(step);
         else if(!rewardPending)updateEnemies(step);
         chimeraWake.update(step,boss,groundDirt);
@@ -2355,7 +2419,7 @@ async function prepareCombat() {
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;
   await Promise.all([
-    impactPrograms.prepareBattlefield(hero,trees),
+    impactPrograms.prepareBattlefield(hero,trees,slamWave.mesh),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
   ]);

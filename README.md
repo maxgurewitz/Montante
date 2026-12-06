@@ -36,6 +36,8 @@ For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The 
 | Turn the camera | Drag across the battlefield | Right-drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
 
+After each boss, choose one of the lift keeper’s unclaimed rewards. Feathered moccasins improve sprinting. The feather cloak gives higher, longer leaps. Press Leap (Space on desktop) again in the air for a second jump, or hold it to glide on descent. A sword slam from above the ordinary sprint-jump apex sends out a dust ring that knocks nearby beasts back. Its reach scales with the highest point of the jump.
+
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.
 
 Holding the movement stick out builds from a walk to a 7.5 m/s sprint. Short wind wisps form at the shoulders near top speed. A sharp change of direction at speed sends the runner into a low skid before the boots regain traction. Boot push-offs throw dirt backward with each stride, and the outside foot sprays grit outward when it plants for a sharp turn. A forward cleave carries that run into the cut, while a strike across or against your momentum takes a longer plant. A standing swing has its own windup and shorter step. Aim more than 60 degrees away from your facing to spin into the strike. Both hands stay on the hilt as the blade crosses the target and settles on the opposite side. Fast cuts close to the ground lift dust and grit along the path of the blade, even from a standstill.

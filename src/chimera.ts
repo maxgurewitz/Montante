@@ -1282,7 +1282,20 @@ export class Chimera {
     }
   }
 
-  private flinch(node: T.Group, blow: Blow, strength: number) {
+  catchGroundWave(center:T.Vector3, previous:number, front:number) {
+    for(const leg of this.legs) {
+      const point=leg.paw.getWorldPosition(v());
+      const distance=Math.hypot(point.x-center.x,point.z-center.z);
+      if(point.y>.55 || distance>front+.20 || distance<previous-.36)continue;
+      const travel=v(point.x-center.x,.24,point.z-center.z).normalize();
+      this.flinch(leg.hip,{point,travel},.54);
+      this.flinch(leg.rear ? this.pelvis : this.shoulders,{point,travel},.26);
+      return true;
+    }
+    return false;
+  }
+
+  private flinch(node: T.Group, blow: Pick<Blow,"point"|"travel">, strength: number) {
     const prior = this.flinches.get(node);
     const inverse = node.matrixWorld.clone().invert();
     const direction = blow.travel.clone().transformDirection(inverse);

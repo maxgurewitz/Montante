@@ -154,6 +154,11 @@ function fitPoint(kind: HeroPart, side: number, p: T.Vector3) {
   return kind === "arm" || kind === "forearm" ? shapeArm(kind, side, fitted) : fitted;
 }
 
+export function fittedCapePoint(p: T.Vector3) {
+  const width = T.MathUtils.lerp(.71,.8,T.MathUtils.clamp(-p.y,0,1));
+  return p.set(p.x * width, p.y * .96, p.z * .83);
+}
+
 function fitGarmentPoint(kind: HeroPart, side: number, p: T.Vector3) {
   const { x, y, z } = p;
   if (kind === "head" || kind === "hair") {
@@ -165,10 +170,7 @@ function fitGarmentPoint(kind: HeroPart, side: number, p: T.Vector3) {
       z * 0.8,
     );
   }
-  if (kind === "cape") {
-    const width = T.MathUtils.lerp(0.71, 0.8, T.MathUtils.clamp(-y, 0, 1));
-    return p.set(x * width, y * 0.96, z * 0.83);
-  }
+  if (kind === "cape") return fittedCapePoint(p);
   if (kind === "foot")
     return p.set(
       (x * (fit.foot.halfWidth + 0.004)) / 0.093,

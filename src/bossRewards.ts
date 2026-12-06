@@ -1,5 +1,6 @@
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
+import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRoof } from "./keeperLift";
 import { groundY } from "./world";
 
@@ -11,7 +12,10 @@ function displayBoots(){
   }
   return pair;
 }
-export const rewards=[{id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots}] as const;
+export const rewards=[
+  {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
+  {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
+] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>){
@@ -104,6 +108,7 @@ export class BossRewards {
   private age=0;
   private retreat=-1;
   private offered=false;
+  private claimed?:RewardId;
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
   private readonly panelLight:T.DirectionalLight;
@@ -157,7 +162,7 @@ export class BossRewards {
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
     for(const [i,choice] of this.choices.entries()){
       const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
-      const shadow=add(this.root,new T.PlaneGeometry(.52,.44),shade,offset,.084,1.11);
+      const shadow=add(this.root,new T.PlaneGeometry(...choice.footprint),shade,offset,.084,1.11);
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
       model.position.set(offset,.142,1.08);
@@ -189,7 +194,7 @@ export class BossRewards {
   }
   select(id:RewardId,owned:Set<RewardId>){
     if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
-    owned.add(id);this.retreat=0;return true;
+    owned.add(id);this.claimed=id;this.retreat=0;return true;
   }
   update(dt:number){
     const before=this.age,back=this.retreat;
@@ -249,8 +254,8 @@ export class BossRewards {
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
       this.keeperFloor,b>=0);
-    for(const {model,shadow,inHand,reveal} of this.slots){
-      model.visible=b<0 && this.cloth.visible;
+    for(const {id,model,shadow,inHand,reveal} of this.slots){
+      model.visible=id!==this.claimed && this.cloth.visible;
       shadow.visible=model.visible && !inHand;
       if(model.visible && !inHand)reveal(this.roll.position.x);
     }
