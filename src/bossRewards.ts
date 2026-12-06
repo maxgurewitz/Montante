@@ -42,7 +42,7 @@ export const rewards=[
   {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and circle the fighter with your mouse to spin!", touchEffect:"Circle the attack stick to spin!", model:displayGaleGloves, footprint:[.53,.48]},
   {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a back leap to throw four bombs. They recharge in 30 seconds.", model:displayCinderBombs, footprint:[.53,.50]},
-  {id:"grafted-point", name:"Grafted point", effect:"Your blade now reaches 50% farther.", model:displaySwordPoint, footprint:[.43,1.38]},
+  {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
@@ -80,7 +80,7 @@ function rewardSpill(contact:T.Texture, glow:T.IUniform<number>, contactScale:T.
         vec4 shade=texture2D(contact,.5+p*contactScale);
         float r2=4.*dot(p,p);
         float halo=exp(-2.4*r2)*(1.-smoothstep(.55,1.,r2));
-        gl_FragColor=vec4(shade.rgb*shade.a+vec3(offerGlow*halo),shade.a);
+        gl_FragColor=vec4(shade.rgb*shade.a+vec3(.14*offerGlow*halo),shade.a);
       }`,
   });
 }
@@ -233,7 +233,7 @@ export class BossRewards {
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
       const [width,length]=choice.footprint;
       // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
-      const haloWidth=width+.42, haloLength=length+.42;
+      const haloWidth=width+.22, haloLength=length+.22;
       const spill=rewardSpill(shadowTex,this.glow,new T.Vector2(haloWidth/width,haloLength/length));
       const shadow=add(this.root,new T.PlaneGeometry(haloWidth,haloLength),spill,offset,.084,centerZ+.03);
       shadow.rotation.x=-Math.PI/2;
@@ -285,7 +285,7 @@ export class BossRewards {
     // Fade the invitation during the walk to collect an item, or back in if interrupted.
     const showing=this.age>=5.56 && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
     this.glowFade=T.MathUtils.damp(this.glowFade,showing ? 1 : 0,12,dt);
-    const pulse=.56+.14*Math.sin((this.age-5.56)*2.9);
+    const pulse=.39+.045*Math.sin((this.age-5.56)*2.9);
     this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);

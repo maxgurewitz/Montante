@@ -511,7 +511,7 @@ small {
 #reward-choices { position:absolute; inset:0; pointer-events:none; z-index:4; }
 #reward-choices button {
   position:absolute; transform:translate(-50%,-50%); border:0; padding:0; background:transparent;
-  color:#ffeac4; font:inherit; cursor:pointer; pointer-events:auto; touch-action:manipulation;
+  color:#ffeac4; font:inherit; cursor:pointer; pointer-events:auto; touch-action:none;
 }
 #reward-choices button:focus-visible { outline:1px solid #edce8c; outline-offset:4px; }
 #game:not([data-mode="playing"]) #reward-choices { display:none; }

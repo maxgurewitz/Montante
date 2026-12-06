@@ -1,5 +1,48 @@
 import { Vector2 } from "three";
 
+/** A short release takes the gift. A stationary hold asks the fairy about it. */
+export function bindRewardChoices(container: HTMLElement,
+  activate: (button: HTMLButtonElement, action: "inspect" | "equip") => void) {
+  const holdMs = 500;
+  let press: {button: HTMLButtonElement; id: number; x: number; y: number; started: number; timer: number} | undefined;
+  function reset() {
+    if (press) window.clearTimeout(press.timer);
+    press = undefined;
+  }
+  function finish(x: number, y: number, action: "inspect" | "equip") {
+    if (!press) return;
+    const {button} = press;
+    reset();
+    if (document.elementFromPoint(x, y) === button) activate(button, action);
+  }
+  container.onpointerdown = e => {
+    const button = e.target;
+    if (e.button !== 0 || press || !(button instanceof HTMLButtonElement) || button.hidden) return;
+    button.setPointerCapture(e.pointerId);
+    const timer = window.setTimeout(() => finish(e.clientX, e.clientY, "inspect"), holdMs);
+    press = {button, id:e.pointerId, x:e.clientX, y:e.clientY, started:e.timeStamp, timer};
+  };
+  const movedAway = (e: PointerEvent) => !!press && Math.hypot(e.clientX-press.x, e.clientY-press.y) > 10;
+  container.onpointermove = e => {
+    if (press?.id === e.pointerId && (movedAway(e) || document.elementFromPoint(e.clientX, e.clientY) !== press.button)) reset();
+  };
+  container.onpointerup = e => {
+    if (press?.id !== e.pointerId) return;
+    if (movedAway(e)) reset();
+    else finish(e.clientX, e.clientY, e.timeStamp-press.started >= holdMs ? "inspect" : "equip");
+  };
+  container.onpointercancel = container.onlostpointercapture = e => {
+    if (press?.id === e.pointerId) reset();
+  };
+  container.oncontextmenu = e => e.preventDefault();
+  // Pointer activation is handled on release. Keep native keyboard and assistive clicks.
+  container.onclick = e => {
+    if (e.detail === 0 && !("pointerType" in e && e.pointerType) && e.target instanceof HTMLButtonElement)
+      activate(e.target, "equip");
+  };
+  return reset;
+}
+
 export class Controls {
   readonly move = new Vector2();
   readonly blade = new Vector2();

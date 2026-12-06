@@ -67,3 +67,21 @@ test("a nearby announcement can take over a reminder without replaying its voice
   assert.ok(bubble.hidden);
   assert.deepEqual(calls,["fairyInvite","fairyRelief"]);
 });
+
+test("inspecting another gift immediately replaces the fairy’s description",()=>{
+  const {dialogue,bubble,calls,tick}=scene();
+  tick(.1,true);
+  dialogue.explain("Feather cloak! You can leap higher.");
+  tick(.1,true);
+  assert.match(bubble.textContent,/Feather cloak/);
+  dialogue.explain("Grafted point! It extends your blade’s reach.");
+  tick(.1,true);
+  assert.match(bubble.textContent,/Grafted point/);
+  dialogue.explain(bubble.textContent);
+  tick(.1);
+  assert.deepEqual(calls,["fairyInvite","fairyExplain","fairyExplain"]);
+  dialogue.explain("Gale gloves!");
+  dialogue.clear();
+  tick(.1);
+  assert.ok(bubble.hidden);
+});

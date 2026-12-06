@@ -12,6 +12,7 @@ export class FairyDialogue {
   private readonly anchor = new Vector3();
   private readonly pending: Line[] = [];
   private current?: Line;
+  private explanation?: Line;
   private remaining = 0;
   private invitationSpoken = false;
 
@@ -20,6 +21,12 @@ export class FairyDialogue {
   say(text: string, voice: FairyVoice) {
     this.dismissInvitation();
     this.pending.push({text, voice});
+  }
+
+  explain(text: string) {
+    if (this.current?.voice === "fairyExplain" && this.current.text === text) return;
+    if (this.current) this.finishLine();
+    this.explanation = {text, voice: "fairyExplain"};
   }
 
   private finishLine() {
@@ -34,6 +41,7 @@ export class FairyDialogue {
 
   clear() {
     this.pending.length = 0;
+    this.explanation = undefined;
     this.invitationSpoken = false;
     this.finishLine();
   }
@@ -46,7 +54,7 @@ export class FairyDialogue {
       this.remaining -= dt;
       if (this.remaining <= 0) this.finishLine();
     }
-    if (!this.current && !this.pending.length && (!inviting || this.invitationSpoken)) return;
+    if (!this.current && !this.explanation && !this.pending.length && (!inviting || this.invitationSpoken)) return;
 
     camera.updateMatrixWorld();
     fairy.getWorldPosition(this.anchor);
@@ -63,7 +71,8 @@ export class FairyDialogue {
     const y = (1 - MathUtils.clamp(this.anchor.y, -1, 1)) * height * .5;
 
     if (!this.current) {
-      this.current = this.pending.shift() ?? invitation;
+      this.current = this.explanation ?? this.pending.shift() ?? invitation;
+      this.explanation = undefined;
       if (this.current === invitation) this.invitationSpoken = true;
       this.remaining = Math.max(2.25, .8 + this.current.text.length / 16);
       this.bubble.hidden = false;

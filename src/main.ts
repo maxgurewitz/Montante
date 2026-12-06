@@ -41,7 +41,7 @@ import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
 import { enemyImageLoads } from "./enemyAtlases";
 import { SplatResolve } from "./resolve";
-import { Controls } from "./input";
+import { bindRewardChoices, Controls } from "./input";
 import { ChimeraWake } from "./chimeraWake";
 import { GroundDirt } from "./groundDirt";
 import { BloodSpill, type BloodReceiver } from "./blood";
@@ -319,6 +319,7 @@ const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
 const dialogue=new FairyDialogue(el("fairy-speech"),sound);
+const cancelRewardPress=bindRewardChoices(choicesUI,handleRewardChoice);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
 let strikeNumber=0;
 let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
@@ -390,6 +391,7 @@ window.addEventListener("keydown", e => {
   if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(e.code)) selectControls(false);
 }, true);
 const ui = (state: Mode) => {
+  cancelRewardPress();
   mode = state;
   sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
   game.dataset.mode = state;
@@ -652,6 +654,7 @@ function equipReward(id:RewardId){
   for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
 function clearReward(){
+  cancelRewardPress();
   dialogue.dismissInvitation();
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
   choicesUI.replaceChildren();
@@ -707,22 +710,32 @@ function beginReward(corpse?:T.Vector3){
     const button=document.createElement("button");button.type="button";button.hidden=true;button.dataset.item=slot.id;
     const item=reward.choices.find(item=>item.id===slot.id)!;
     button.setAttribute("aria-label","Equip "+item.name);
-    button.onclick=()=>{
-      if(mode!=="playing" || !reward?.selectable || pickup)return;
-      const stand=slot.id==="grafted-point"
-        ? new T.Vector3(slot.offset-.075,0,pointStandZ)
-        : new T.Vector3(slot.offset+.12,0,1.51);
-      reward.root.localToWorld(stand);
-      const opening=reward.opening;
-      const route=new Navigation((x,z,r)=>
-        Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
-        trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
-      pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
-      dialogue.dismissInvitation();
-      game.dataset.reward="collecting";button.hidden=true;
-    };
     choicesUI.append(button);
   }
+}
+function describeReward(item:typeof rewards[number]){
+  const effect=game.dataset.controls==="touch" && "touchEffect" in item ? item.touchEffect : item.effect;
+  dialogue.explain(item.name+"! "+effect);
+}
+function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
+  if(mode!=="playing" || !reward?.selectable || pickup || button.hidden)return;
+  const slot=reward.slots.find(slot=>slot.id===button.dataset.item);
+  if(!slot)return;
+  if(action==="inspect"){
+    describeReward(reward.choices.find(item=>item.id===slot.id)!);
+    return;
+  }
+  const stand=slot.id==="grafted-point"
+    ? new T.Vector3(slot.offset-.075,0,pointStandZ)
+    : new T.Vector3(slot.offset+.12,0,1.51);
+  reward.root.localToWorld(stand);
+  const opening=reward.opening;
+  const route=new Navigation((x,z,r)=>
+    Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
+    trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
+  pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
+  dialogue.dismissInvitation();
+  game.dataset.reward="collecting";button.hidden=true;
 }
 function claimPickup(){
   if(!pickup || !reward)return;
@@ -730,8 +743,7 @@ function claimPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    const effect=game.dataset.controls==="touch" && "touchEffect" in item ? item.touchEffect : item.effect;
-    dialogue.say(item.name + "! " + effect,"fairyExplain");
+    describeReward(item);
   }
 }
 function cancelPickup(){
