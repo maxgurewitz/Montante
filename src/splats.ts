@@ -1283,7 +1283,7 @@ void main() {
   #endif
   #ifdef OFFER_GLOW
     float edgeLight=1.-clamp(dot(normalWorld,viewDirection),0.,1.);
-    lit+=vec3(.095,.45,1.)*offerGlow*(.46+.54*edgeLight*edgeLight);
+    lit+=vec3(offerGlow*(.17+1.65*edgeLight*edgeLight));
   #endif
   #ifdef LIFT_OCCUPANT
     lit *= cabinLight;

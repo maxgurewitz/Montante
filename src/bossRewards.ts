@@ -62,25 +62,25 @@ const tau=2*Math.PI;
 const hatchZ=-1.53;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 const offerReadyAt=7.09, reminderDelay=30;
-const glowFootprint=1.45;
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
-function rewardSpill(contact:T.Texture, glow:T.IUniform<number>){
+function rewardSpill(contact:T.Texture, glow:T.IUniform<number>, contactScale:T.Vector2){
   // Add light over the cloth and darken the smaller contact shadow in one draw.
   return new T.ShaderMaterial({
     transparent:true,depthWrite:false,premultipliedAlpha:true,
-    uniforms:{contact:{value:contact},offerGlow:glow},
+    uniforms:{contact:{value:contact},contactScale:{value:contactScale},offerGlow:glow},
     vertexShader:`varying vec2 clothUV;
       void main(){clothUV=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`uniform sampler2D contact;
+      uniform vec2 contactScale;
       uniform float offerGlow;
       varying vec2 clothUV;
       void main(){
         vec2 p=clothUV-.5;
-        vec4 shade=texture2D(contact,.5+p*${glowFootprint});
+        vec4 shade=texture2D(contact,.5+p*contactScale);
         float r2=4.*dot(p,p);
-        float halo=exp(-2.8*r2)*(1.-smoothstep(.55,1.,r2));
-        gl_FragColor=vec4(shade.rgb*shade.a+vec3(.095,.45,1.)*offerGlow*halo,shade.a);
+        float halo=exp(-2.4*r2)*(1.-smoothstep(.55,1.,r2));
+        gl_FragColor=vec4(shade.rgb*shade.a+vec3(offerGlow*halo),shade.a);
       }`,
   });
 }
@@ -228,13 +228,14 @@ export class BossRewards {
     pen.fillStyle=gradient;pen.fillRect(0,0,64,64);
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
-    let spill:T.ShaderMaterial | undefined;
     for(const [i,choice] of this.choices.entries()){
       const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
       const [width,length]=choice.footprint;
-      spill??=rewardSpill(shadowTex,this.glow);
-      const shadow=add(this.root,new T.PlaneGeometry(width*glowFootprint,length*glowFootprint),spill,offset,.084,centerZ+.03);
+      // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
+      const haloWidth=width+.42, haloLength=length+.42;
+      const spill=rewardSpill(shadowTex,this.glow,new T.Vector2(haloWidth/width,haloLength/length));
+      const shadow=add(this.root,new T.PlaneGeometry(haloWidth,haloLength),spill,offset,.084,centerZ+.03);
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
       model.position.set(offset,.142,centerZ);
@@ -284,7 +285,7 @@ export class BossRewards {
     // Fade the invitation during the walk to collect an item, or back in if interrupted.
     const showing=this.age>=5.56 && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
     this.glowFade=T.MathUtils.damp(this.glowFade,showing ? 1 : 0,12,dt);
-    const pulse=.16+.085*Math.sin((this.age-5.56)*2.9);
+    const pulse=.56+.14*Math.sin((this.age-5.56)*2.9);
     this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
