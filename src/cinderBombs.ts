@@ -1,5 +1,5 @@
 import * as T from "three";
-import { cloud, type Splat } from "./splats";
+import { bombModel, bombModelScale, wickTip } from "./cinderBombModel";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
 import { BombBelt } from "./bombBelt";
@@ -7,34 +7,18 @@ import { BombBelt } from "./bombBelt";
 export const bombCooldown = 15;
 export const bombDamage = 2;
 export const blastRadius = 1.50;
-const bombModelScale = 2 / 3;
 const lanes = [-.69, -.23, .23, .69];
 
-function bombModel() {
-  const pieces:Splat[] = [{p:[0,0,0], s:[.094,.104,.094], c:0xcc652b, m:.38, rough:.21}];
-  // Dark iron ribs leave the glowing amber visible in narrow windows.
-  for (let rib=0; rib<6; rib++) {
-    for (let j=0; j<13; j++) {
-      const t=j*Math.PI/12, yaw=rib*Math.PI/3+.34*Math.cos(t);
-      const x=Math.sin(t)*Math.cos(yaw), z=Math.sin(t)*Math.sin(yaw);
-      pieces.push({p:[.092*x,.103*Math.cos(t),.092*z],s:[.013,.021,.013],c:j%4===0?0xa99a76:0x56473a,m:.78});
-    }
-  }
-  pieces.push({p:[0,.105,0],s:[.043,.019,.043],c:0x99744b,m:.78},
-    {p:[0,.127,0],s:[.019,.026,.019],c:0xffcb80,rough:.20});
-  const mesh=cloud(pieces);
-  mesh.name="Cinder bomb";
-  mesh.scale.setScalar(bombModelScale);
-  return mesh;
-}
-
 export function displayCinderBombs() {
-  const bundle=new T.Group();
+  const bundle=new T.Group(), first=bombModel();
   for (const [x,z,tilt] of [[-.11,-.08,-.21],[.092,-.09,.25],[-.095,.115,.32],[.117,.096,-.43]]) {
-    const bomb=bombModel();
+    const bomb=bundle.children.length ? first.clone() : first;
+    // The rolling canvas clips each pot in its own frame.
+    if (bomb!==first) bomb.material=(first.material as T.ShaderMaterial).clone();
     // Scale the cluster around its contact with the canvas.
     bomb.position.set(x*bombModelScale,-.075+.12*bombModelScale,z*bombModelScale);
     bomb.rotation.z=tilt;
+    bomb.rotation.y=bundle.children.length*2.4;
     bundle.add(bomb);
   }
   return bundle;
@@ -55,7 +39,7 @@ function emberFlare() {
       void main(){
         coord=position.xy*2.;
         vec4 eye=modelViewMatrix*vec4(0.,0.,0.,1.);
-        eye.xy+=coord*(age<0. ? .23 : .20+1.72*(1.-pow(1.-age,3.)));
+        eye.xy+=coord*(age<0. ? .034 : .20+1.72*(1.-pow(1.-age,3.)));
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader:`varying vec2 coord; uniform float age;
@@ -70,6 +54,11 @@ function emberFlare() {
   const mesh=new T.Mesh(new T.PlaneGeometry(),material);
   mesh.frustumCulled=false;
   return mesh;
+}
+
+function positionEmber(shell:T.Mesh, flare:T.Mesh) {
+  shell.updateMatrix();
+  flare.position.copy(wickTip).applyMatrix4(shell.matrix);
 }
 
 export class CinderBombs {
@@ -107,7 +96,8 @@ export class CinderBombs {
       p.age=0;
       p.duration=.46+.055*origin.distanceTo(p.target)+(random()-.5)*.12;
       p.shell.position.copy(origin);
-      p.flare.position.copy(origin);
+      p.shell.rotation.set(0,i*2.4,0);
+      positionEmber(p.shell,p.flare);
       p.flare.material.uniforms.age.value=-1;
       p.live=p.shell.visible=p.flare.visible=true;
     });
@@ -123,7 +113,7 @@ export class CinderBombs {
         p.shell.position.lerpVectors(p.origin,p.target,t);
         p.shell.position.y+=.5*13*p.duration*p.duration*t*(1-t);
         p.shell.rotation.z+=dt*9;
-        p.flare.position.copy(p.shell.position);
+        positionEmber(p.shell,p.flare);
         continue;
       }
       if(p.shell.visible){

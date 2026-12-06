@@ -21,7 +21,7 @@ function knottedCord(length: number) {
   }
   for (let i = 0; i < 24; i++) {
     const a = i * Math.PI / 6;
-    pieces.push({p:[.021*Math.cos(a), -neck+.004-i*.00036, .021*Math.sin(a)],
+    pieces.push({p:[.017*Math.cos(a), -neck+.004-i*.00036, .017*Math.sin(a)],
       s:[.007,.005,.007], c:0xa2855d, rough:.87});
   }
   return cloud(pieces);
@@ -71,6 +71,7 @@ export class BombBelt extends T.Group {
       }
       const carried = shell.clone();
       carried.position.y = -length;
+      carried.rotation.y = angle + .65;
       carried.scale.multiplyScalar(.75);
       pivot.name = "Grenade cord";
       pivot.add(knottedCord(length), carried);

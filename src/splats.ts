@@ -759,12 +759,25 @@ void main() {
     normal=normalize(transpose(inverseAxes)*(curved*splatRadii));
   }
   #endif
-  vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
   vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
   vec3 key = daylight.direction;
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #ifdef CINDER_VESSEL
+    if(materialFinish.x>0.){
+      // Carry the turned profile's normal across each plate, including its curved rim.
+      vec3 axis = vec3(0.,0.,1.);
+      vec3 face = axis + 2.*cross(splatRotation.xyz,cross(splatRotation.xyz,axis)+splatRotation.w*axis);
+      float radial = length(face.xz);
+      vec2 ring = surface.xz/max(.00001,length(surface.xz));
+      float rise = face.y + (materialFinish.x<.1 ? mix(7.,18.,smoothstep(-.04,.05,surface.y)) : 0.)*(surface.y-splatCenter.y)*radial;
+      normal = normalize(mat3(modelViewMatrix)*vec3(ring.x*radial,rise,ring.y*radial));
+      if(dot(normal,vec3(-cameraSlope,1.)) < -.08) discard;
+      opacity=max(opacity,1.-smoothstep(1.07,1.2544,rr));
+    }
+  #endif
+  vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
   #ifdef CUT_SECTION
   if (dot(vec4(surface,1.),cutPlane)<0.) discard;
   #endif
@@ -781,6 +794,20 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef CINDER_VESSEL
+    if(metal>0.){
+      // Weathering spans the entire curved surface. Fine flecks fade into the
+      // olive finish at gameplay distance so turning pots don't sparkle.
+      float mottle=paintField(surface*37.)*.65+paintField(surface*89.+4.)*.35;
+      float detail=1.-smoothstep(.45,1.5,length(fwidth(surface))*530.);
+      float grain=paintField(surface*530.+13.);
+      float pock=smoothstep(.71,.91,grain)*detail;
+      vec3 patina=baseColor*mix(.68,1.20,mottle)*mix(.74,1.,smoothstep(-.105,.015,surface.y));
+      patina+=vec3(.15,.13,.066)*pock;
+      float sheen=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),13.);
+      lit=patina*illumination+daylight.direct*sheen*(.067+.045*mottle)*(1.-.65*pock);
+    }
+  #endif
   #ifdef REWARD_SURFACE
     #ifdef KEEPER_TEXTILE
     vec2 cutUV=textile.xy+unitSurface.xy*clothUVStep;
