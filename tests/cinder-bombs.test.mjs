@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Group, Vector3 } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Sphere, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, bombs, groundY;
@@ -189,9 +189,37 @@ test("a blast can graze a posed extremity, with one outward hit per target",()=>
   const center=tip.clone().add(new Vector3(-1.1,0,0));
   const hit=bombs.blastContact(bones,center);
   assert.equal(hit.mesh,bones[2].node.children[0]);
+  assert.ok(hit.damaging);
   const {blow}=bombs.blastBlow(center,hit.point);
   assert.ok(blow.travel.x>.8 && blow.travel.y>0);
   assert.ok(Math.abs(blow.plane.distanceToPoint(hit.point))<1e-6);
   assert.equal(bombs.blastContact(bones,center.add(new Vector3(-4,0,0))),undefined);
   assert.equal(bombs.bombDamage,2);
+});
+
+test("each grenade resolves the nearest body part once across both blast radii",()=>{
+  const geometry=new BufferGeometry();
+  geometry.setAttribute("center",new Float32BufferAttribute([0,0,0],3));
+  geometry.boundingSphere=new Sphere(new Vector3(),0);
+  const bone=x=>{
+    const node=new Group();
+    node.position.x=x;
+    node.add(new Mesh(geometry));
+    return {node};
+  };
+  const center=new Vector3(), core=bone(bombs.blastRadius), rim=bone(bombs.blastStaggerRadius);
+  assert.equal(bombs.blastStaggerRadius,2*bombs.blastRadius);
+  for(const order of [[rim,core],[core,rim]]){
+    const hit=bombs.blastContact(order,center);
+    assert.ok(hit.damaging);
+    assert.equal(hit.mesh,core.node.children[0]);
+  }
+  core.node.position.x+=.001;
+  const near=bombs.blastContact([core],center), far=bombs.blastContact([rim],center);
+  assert.equal(near.damaging,false);
+  assert.equal(far.damaging,false);
+  assert.ok(near.pressure>far.pressure && far.pressure>0);
+  rim.node.position.x+=.001;
+  assert.equal(bombs.blastContact([rim],center),undefined);
+  geometry.dispose();
 });

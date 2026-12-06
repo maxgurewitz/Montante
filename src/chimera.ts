@@ -1366,6 +1366,58 @@ export class Chimera {
     }
   }
 
+  reactToImpact(hit:BossContact, travel:T.Vector3, force:number, brace?:"hold"|"spend") {
+    const {mesh}=hit;
+    const struck = mesh.parent as T.Group;
+    const leg = this.legs.find(l=>l.hip===struck || l.knee===struck || l.ankle===struck || l.paw===struck);
+    const point=this.root.worldToLocal(hit.point.clone());
+    const direction=travel.clone().transformDirection(this.root.matrixWorld.clone().invert());
+    if(direction.lengthSq()<0.01) direction.set(-Math.sign(point.x)||1,-0.2,0).normalize();
+    const onSnake=this.headParts.get(mesh)===Serpent;
+    const face=this.heads.findIndex((h,i)=>h.node===struck || this.necks[i]?.node===struck || this.jaws.get(i)?.node===struck);
+    const region:HitRegion=leg ? (leg.rear ? "hindleg" : "foreleg") :
+      onSnake ? "serpent" : face>=0 ? "muzzle" : "barrel";
+    const strikingLeg=leg && !leg.rear && Math.sign(leg.hip.position.x)===this.lead;
+    const bracedContact=brace && this.bracedClaw && !strikingLeg &&
+      ((this.state==="wind" && this.timer>.16) || this.state==="rush");
+    const airborne=this.inPounce || (!!this.locomotionLeap && this.timer>=this.locomotionLeap.takeoff && this.timer<this.locomotionLeap.touchdown);
+    const frames=airborne ? [] : [this.body,this.shoulders,this.ribs,this.pelvis,...this.necks.map(n=>n.node),this.heads[1].node,this.jaws.get(0)!.node,
+      ...this.legs.map(l=>l.paw)];
+    const loaded=leg ? 1-ease(leg.paw.getWorldPosition(v()).y,0.16,0.68) : 1;
+    const impact=new ChimeraImpact(region,point,direction,force*(0.65+0.35*loaded),frames,face,leg?.hip);
+    this.impact=impact;
+    // The barrel already flexes on its three spine frames. A second rigid
+    // kick to its parent would drag all four planted paws sideways.
+    if(onSnake) {
+      const link=this.tail.findIndex(part=>part.mesh===mesh);
+      this.snake.strike(link,hit.point,travel,force);
+    } else if(mesh!==this.torso && !this.deadBones.has(mesh)) this.flinch(struck,{point:hit.point,travel},(leg ? 0.82-0.21*loaded : 0.78)*force);
+    const duration=impact.duration;
+    this.staggerSpeed.multiplyScalar(this.stagger>0 ? 0.55 : 0)
+      .addScaledVector(travel,1.9*impact.force).setY(0).clampLength(0,4.5);
+    this.staggerSpeed.addScaledVector(v(0,0,-1).applyQuaternion(this.root.quaternion),
+      Math.min(this.movingSpeed,6)*0.60);
+    if(airborne) {
+      this.landingStagger=duration;
+      for(const foot of this.legs) foot.brace=undefined;
+    } else if (bracedContact) {
+      // One sword swing can touch several heads. Each part still takes
+      // its wound and recoils; spend the brace once for the whole swing.
+      if(brace==="spend") this.absorbedCounterHit=true;
+    } else {
+      if(this.state==="wind" || this.state==="rush") this.counterUntil=this.time+5.8;
+      this.bracedClaw=false;
+      this.locomotionLeap=undefined;
+      this.landingStagger=0;
+      this.planBrace(impact);
+      this.stagger=duration;
+      this.state="stalk";
+      this.timer=0;
+      this.hit=true;
+      this.approachSpeed=this.turnRate=0;
+    }
+  }
+
   wound(hit:BossContact, damage:number, blow:Blow, a:T.Triangle, b:T.Triangle, sharedDamage:boolean) {
     if(this.dead) return;
     const {head,mesh}=hit;
@@ -1381,57 +1433,10 @@ export class Chimera {
       this.wounds.slash(mesh,{...blow,point:mesh.localToWorld(hit.rest.clone()),plane:blow.plane.clone().applyMatrix4(inverse),
         travel:blow.travel.clone().transformDirection(inverse)},bind(a),bind(b),damage);
     } else this.wounds.slash(mesh,blow,a,b,damage);
-    const struck = mesh.parent as T.Group;
-    const leg = this.legs.find(l=>l.hip===struck || l.knee===struck || l.ankle===struck || l.paw===struck);
     const force=T.MathUtils.clamp(0.20+damage*0.16+blow.speed*0.012,0.34,1.35);
-    const point=this.root.worldToLocal(blow.point.clone());
-    const direction=blow.travel.clone().transformDirection(this.root.matrixWorld.clone().invert());
-    if(direction.lengthSq()<0.01) direction.set(-Math.sign(point.x)||1,-0.2,0).normalize();
-    const onSnake=this.headParts.get(mesh)===Serpent;
-    const face=this.heads.findIndex((h,i)=>h.node===struck || this.necks[i]?.node===struck || this.jaws.get(i)?.node===struck);
-    const region:HitRegion=leg ? (leg.rear ? "hindleg" : "foreleg") :
-      onSnake ? "serpent" : face>=0 ? "muzzle" : "barrel";
-    const strikingLeg=leg && !leg.rear && Math.sign(leg.hip.position.x)===this.lead;
     const dropsHead=head!==undefined && this.headHp[head]>0 && this.headHp[head]<=damage;
-    const bracedContact=this.bracedClaw && !dropsHead && !strikingLeg && damage<1.85 &&
-      (!this.absorbedCounterHit || !sharedDamage) &&
-      ((this.state==="wind" && this.timer>.16) || this.state==="rush");
-    const airborne=this.inPounce || (!!this.locomotionLeap && this.timer>=this.locomotionLeap.takeoff && this.timer<this.locomotionLeap.touchdown);
-    const frames=airborne ? [] : [this.body,this.shoulders,this.ribs,this.pelvis,...this.necks.map(n=>n.node),this.heads[1].node,this.jaws.get(0)!.node,
-      ...this.legs.map(l=>l.paw)];
-    const loaded=leg ? 1-ease(leg.paw.getWorldPosition(v()).y,0.16,0.68) : 1;
-    const impact=new ChimeraImpact(region,point,direction,force*(0.65+0.35*loaded),frames,face,leg?.hip);
-    this.impact=impact;
-    // The barrel already flexes on its three spine frames. A second rigid
-    // kick to its parent would drag all four planted paws sideways.
-    if(onSnake) {
-      const link=this.tail.findIndex(part=>part.mesh===mesh);
-      this.snake.strike(link,hit.point,blow.travel,force);
-    } else if(mesh!==this.torso && !this.deadBones.has(mesh)) this.flinch(struck,blow,(leg ? 0.82-0.21*loaded : 0.78)*force);
-    const duration=impact.duration;
-    this.staggerSpeed.multiplyScalar(this.stagger>0 ? 0.55 : 0)
-      .addScaledVector(blow.travel,1.9*impact.force).setY(0).clampLength(0,4.5);
-    this.staggerSpeed.addScaledVector(v(0,0,-1).applyQuaternion(this.root.quaternion),
-      Math.min(this.movingSpeed,6)*0.60);
-    if(airborne) {
-      this.landingStagger=duration;
-      for(const foot of this.legs) foot.brace=undefined;
-    } else if (bracedContact) {
-      // One sword swing can touch several heads. Each part still takes
-      // its wound and recoils; spend the brace once for the whole swing.
-      if(sharedDamage) this.absorbedCounterHit=true;
-    } else {
-      if(this.state==="wind" || this.state==="rush") this.counterUntil=this.time+5.8;
-      this.bracedClaw=false;
-      this.locomotionLeap=undefined;
-      this.landingStagger=0;
-      this.planBrace(impact);
-      this.stagger=duration;
-      this.state="stalk";
-      this.timer=0;
-      this.hit=true;
-      this.approachSpeed=this.turnRate=0;
-    }
+    const canBrace=!dropsHead && damage<1.85 && (!this.absorbedCounterHit || !sharedDamage);
+    this.reactToImpact(hit,blow.travel,force,canBrace ? (sharedDamage ? "spend" : "hold") : undefined);
     if(sharedDamage) {
       this.hp=Math.max(0,this.hp-damage);
       this.tactics.wounded();

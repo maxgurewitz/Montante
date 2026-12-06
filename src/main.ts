@@ -27,7 +27,7 @@ import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
 import { galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
-import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
+import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
@@ -1497,20 +1497,33 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|unde
 
 function detonateBomb(center:T.Vector3, strike:number) {
   groundDirt.waveCrest(center,.60,blastRadius);
+  groundDirt.waveCrest(center,blastStaggerRadius,blastStaggerRadius);
   groundDirt.pawContact(center,"land",0,4);
   sound.burstBomb(center);
   if(health<=0 || reward || rewardPending)return;
   for (const e of [...enemies]) {
     const hit=blastContact(e.fig.bones,center);
     if(!hit)continue;
+    const dx=e.fig.root.position.x-center.x, dz=e.fig.root.position.z-center.z;
+    if(!hit.damaging){
+      const direction=new T.Vector2(dx,dz);
+      if(direction.lengthSq()<1e-6)direction.set(hit.point.x-center.x,hit.point.z-center.z);
+      if(direction.lengthSq()<1e-6)direction.set(0,1);
+      staggerEnemy(e,direction.normalize(),hit.pressure / bestiary[e.fig.form].mass**.78,1,0);
+      continue;
+    }
     const {blow,patch}=blastBlow(center,hit.point);
     if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
-    const dx=e.fig.root.position.x-center.x, dz=e.fig.root.position.z-center.z;
     damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,strike);
   }
   if(boss && !boss.dead){
     const hit=blastContact(boss.bones,center);
     if(!hit)return;
+    if(!hit.damaging){
+      const travel=hit.point.clone().sub(center).normalize();
+      boss.reactToImpact(hit,travel,.52*hit.pressure);
+      return;
+    }
     const {blow,patch}=blastBlow(center,hit.point);
     const fallen=boss.wound({...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true);
     finishBossHit(boss,hit.mesh,blow,fallen,strike);

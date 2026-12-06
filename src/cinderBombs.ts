@@ -8,6 +8,7 @@ import { CinderBurst } from "./cinderBurst";
 export const bombCooldown = 12.5;
 export const bombDamage = 2;
 export const blastRadius = 1.50;
+export const blastStaggerRadius = blastRadius * 2;
 const lanes = [-.69, -.23, .23, .69];
 
 export function displayCinderBombs() {
@@ -182,7 +183,7 @@ export class CinderBombs {
 // Check the posed surface, so blasts can graze a paw or the end of the serpent.
 export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3) {
   const sphere=new T.Sphere(), sample=new T.Vector3();
-  let nearest=blastRadius*blastRadius, hit:{mesh:T.Mesh;point:T.Vector3}|undefined;
+  let nearest=blastStaggerRadius**2, hit:{mesh:T.Mesh;point:T.Vector3}|undefined;
   for(const {node} of bones){
     const mesh=node.children[0] as T.Mesh;
     const geom=mesh.geometry;
@@ -200,7 +201,10 @@ export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3) 
       hit.point.copy(sample);
     }
   }
-  return hit;
+  if(!hit)return;
+  const distance=Math.sqrt(nearest);
+  return {...hit, damaging:distance<=blastRadius,
+    pressure:1.15-.55*T.MathUtils.smoothstep(distance,blastRadius,blastStaggerRadius)};
 }
 
 export function blastBlow(center:T.Vector3, point:T.Vector3) {
