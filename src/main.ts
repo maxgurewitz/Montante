@@ -243,10 +243,11 @@ const gait: RunPose = {
 const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
-const fixtures = [
+const fixtures: { id: string; label: string; wave: number; startingReward?: RewardId }[] = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
-  { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3 },
+  { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingReward: "cinder-bombs" },
+  { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingReward: "gale-gloves" },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },
@@ -2827,9 +2828,9 @@ function reset() {
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, 0.5, player.z - lookAhead);
   camera.lookAt(cameraTarget);
-  if (fixture?.id === "cinder-bombs") {
-    ownedRewards.add("cinder-bombs");
-    equipReward("cinder-bombs");
+  if (fixture?.startingReward) {
+    ownedRewards.add(fixture.startingReward);
+    equipReward(fixture.startingReward);
   }
   nextWave(true);
 }
