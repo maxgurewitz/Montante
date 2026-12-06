@@ -13,7 +13,7 @@ export class SplatResolve {
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly fighter: THREE.Object3D) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: renderer.extensions.has("EXT_color_buffer_float")
         ? THREE.HalfFloatType
@@ -26,6 +26,7 @@ export class SplatResolve {
       uniforms: {
         ...this.heat.uniforms,
         killPulse: killFlash.uniform,
+        killFrame: killFlash.frame,
         colorMap: { value: this.target.texture },
         depthMap: { value: this.target.depthTexture },
         dimensions: { value: this.size },
@@ -121,6 +122,7 @@ export class SplatResolve {
   ) {
     this.renderer.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x, this.size.y);
+    killFlash.project(this.fighter, camera, this.size);
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);

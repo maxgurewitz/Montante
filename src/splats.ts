@@ -1,4 +1,4 @@
-import { unaccented, killGrade } from "./killFlash";
+import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
@@ -1555,7 +1555,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       ...(beast ? beastTextures() : {}),
-      killPulse: unaccented,
+      killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },
     },
   });

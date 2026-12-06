@@ -50,6 +50,7 @@ export class AirWake {
       side: T.DoubleSide,
       uniforms: {
         killPulse: killFlash.uniform,
+        killFrame: killFlash.frame,
         sceneColor: { value: null },
         sceneDepth: { value: null },
         dimensions: { value: new T.Vector2() },

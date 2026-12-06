@@ -80,7 +80,6 @@ try {
   throw failure;
 }
 
-const resolve = new SplatResolve(renderer);
 const scene = new T.Scene();
 scene.fog = new T.FogExp2(0x57484a, 0.017);
 const camera = new T.PerspectiveCamera(46, 1, 0.12, 200);
@@ -95,6 +94,7 @@ const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
+const resolve = new SplatResolve(renderer, hero.root.getObjectByName("spine")!);
 const healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);

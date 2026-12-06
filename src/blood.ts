@@ -1,4 +1,4 @@
-import { unaccented, killGrade } from "./killFlash";
+import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as T from "three";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
@@ -24,7 +24,7 @@ export function wetCutFace() {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
-    uniforms: { killPulse: unaccented, brazierCenters: { value: brazierCenters } },
+    uniforms: { killFrame: killFlash.frame, killPulse: unaccented, brazierCenters: { value: brazierCenters } },
     vertexShader: `
       varying vec3 world; varying vec3 local; varying float thickness;
       void main(){
@@ -64,7 +64,7 @@ export class BloodFilm extends T.InstancedMesh<
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { killPulse: unaccented,
+      uniforms: { killFrame: killFlash.frame, killPulse: unaccented,
         brazierCenters: { value: brazierCenters },
         age: { value: 0 },
       },
@@ -132,7 +132,7 @@ export function bloodMistMaterial() {
   return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { killPulse: unaccented,
+    uniforms: { killFrame: killFlash.frame, killPulse: unaccented,
       age: { value: 0 },
       floorY: { value: groundY },
       brazierCenters: { value: brazierCenters },

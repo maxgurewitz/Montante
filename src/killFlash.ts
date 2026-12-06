@@ -1,3 +1,5 @@
+import { Vector3, type Camera, type Object3D, type Vector2 } from "three";
+
 // Three preserves a plain xy object when cloning uniforms. Each fatal strike
 // owns one such object for its victims, while the blade and scene share another.
 export const unaccented = { value: { x: 0, y: 0 } };
@@ -13,6 +15,10 @@ function smoothstep(t: number) {
 
 export class KillFlash {
   readonly uniform: KillPulse = { value: { x: 0, y: 0 } };
+  // All materials, including cloned wound materials, need the same screen-space
+  // framing to undo the local grade on fresh blood and the sword.
+  readonly frame = { value: { x: 0, y: 0, z: 0 } };
+  private readonly projected = new Vector3();
   private age = Infinity;
   private onset = 0;
   private blood?: KillPulse;
@@ -44,6 +50,16 @@ export class KillFlash {
     Object.assign(this.blood.value, this.uniform.value);
   }
 
+  project(fighter: Object3D, camera: Camera, size: Vector2) {
+    if (this.uniform.value.x <= 0) return;
+    camera.updateWorldMatrix(true, false);
+    fighter.getWorldPosition(this.projected).project(camera);
+    const frame = this.frame.value;
+    frame.x = (.5 + .5 * this.projected.x) * size.x;
+    frame.y = (.5 + .5 * this.projected.y) * size.y;
+    frame.z = 1 / Math.max(1, Math.min(size.x, size.y));
+  }
+
   private releaseBlood() {
     if (this.blood) this.blood.value.x = this.blood.value.y = 0;
     this.blood = undefined;
@@ -59,6 +75,14 @@ export class KillFlash {
 export const killFlash = new KillFlash();
 export const killGrade = /* glsl */`
 uniform vec2 killPulse;
+uniform vec3 killFrame;
+vec2 killExposureChroma(float pulse){
+  float radius=length(gl_FragCoord.xy-killFrame.xy)*killFrame.z;
+  // Soft shoulders between three concentric fields keep the center readable.
+  float rings=.35*smoothstep(.16,.33,radius)+.43*smoothstep(.36,.59,radius)
+    +.22*smoothstep(.64,.94,radius);
+  return vec2(1.)-pulse*(vec2(.36,.65)+rings*vec2(.42,.18));
+}
 vec3 gradeChroma(vec3 c,float exponent){
   const vec3 luma=vec3(.2126,.7152,.0722);
   float peak=max(c.r,max(c.g,c.b));
@@ -69,12 +93,14 @@ vec3 gradeChroma(vec3 c,float exponent){
 vec3 gradeScene(vec3 c){
   float p=killPulse.x;
   if(p<=.0001)return c;
-  return (1.-.36*p)*gradeChroma(c,1.-.65*p);
+  vec2 grade=killExposureChroma(p);
+  return grade.x*gradeChroma(c,grade.y);
 }
 // Reverse the resolve grade for the selected pigment, then lift its exposure.
 vec3 gradeAccent(vec3 c){
   float p=killPulse.x;
   if(p<=.0001)return c;
-  return ((1.+1.7*p)/(1.-.36*p))*gradeChroma(c,(1.+.72*p)/(1.-.65*p));
+  vec2 grade=killExposureChroma(p);
+  return ((1.+1.7*p)/grade.x)*gradeChroma(c,(1.+.72*p)/grade.y);
 }
 `;

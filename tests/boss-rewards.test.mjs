@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Group, MeshBasicMaterial, Object3D, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
+import { Group, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
 import { createServer } from "vite";
 
 let server, motion, GroundDirt, KillFlash, drawRewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
@@ -339,6 +339,29 @@ test("a kill sweeps the blade once and fades on long and short render frames", (
   }
 });
 
+
+test("kill framing follows the fighter through camera movement and a screen rotation", () => {
+  const flash = new KillFlash();
+  const copy = UniformsUtils.clone({ killFrame: flash.frame });
+  const camera = new PerspectiveCamera(90, 2, .1, 50);
+  const root = new Group(), torso = new Object3D();
+  root.add(torso);
+  root.position.set(2, 0, -4);
+  torso.position.y = 1;
+  flash.trigger(1);
+  flash.update(.035);
+  flash.project(torso, camera, new Vector2(800, 400));
+  const near = (a,b) => assert.ok(Math.abs(a-b)<1e-6, a+" vs "+b);
+  const frame = copy.killFrame.value;
+  near(frame.x, 500); near(frame.y, 250); near(frame.z, 1/400);
+
+  camera.position.x = 1;
+  camera.aspect = .5;
+  camera.updateProjectionMatrix();
+  root.position.y = -1;
+  flash.project(torso, camera, new Vector2(400, 800));
+  near(frame.x, 300); near(frame.y, 400); near(frame.z, 1/400);
+});
 
 test("the kill grade rises in 35 ms, holds until 120 ms, and fades in 85 ms",()=>{
   const flash=new KillFlash(),pulse=flash.trigger(1);
