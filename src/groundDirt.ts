@@ -196,10 +196,23 @@ export class GroundDirt {
     }
   }
   projectileImpact(point:T.Vector3, travel:T.Vector3, arrow:boolean) {
-    this.toe.copy(point);
-    this.direction.set(travel.x,travel.z).normalize();
-    const strength=arrow ? .95+T.MathUtils.clamp(-travel.y*.06,0,.55) : .45;
-    this.stepDust(this.direction,strength,arrow,arrow ? 1.65 : .9);
+    if(arrow){
+      this.toe.copy(point);
+      this.direction.set(travel.x,travel.z).normalize();
+      this.stepDust(this.direction,.95+T.MathUtils.clamp(-travel.y*.06,0,.55),true,1.65);
+      return;
+    }
+    // A blunt landing lifts earth around the contact patch and carries it downrange.
+    const fall=T.MathUtils.clamp(-travel.y/8,0,1);
+    const count=14+Math.round(6*fall), turn=Math.random()*tau;
+    for(let i=0;i<count;i++){
+      const seed=Math.random(), angle=turn+tau*(i+Math.random()*.6)/count;
+      const x=Math.cos(angle), z=Math.sin(angle), dust=i%3!==0;
+      const radius=.025+.085*seed, spread=(.85+1.2*fall)*(.6+.8*seed);
+      this.scatter(point.x+x*radius,point.z+z*radius,
+        x*spread+travel.x*.09,(dust ? 1.05 : 1.8)+fall*(.75+seed),z*spread+travel.z*.09,
+        dust ? .14+.075*seed : .027+.018*seed,seed,dust ? 2 : 0,dust ? .8*z : 0);
+    }
   }
   fangStrike(at:T.Vector3, previous:T.Vector3){
     this.toe.copy(at);
