@@ -313,7 +313,6 @@ let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
-let watchingKeeper = false;
 let keeperReturnTime = 0;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
 const pickupHand=new T.Vector3();
@@ -463,7 +462,7 @@ function cameraOpponent() {
 }
 
 function cameraLocked() {
-  return !!boss || !!rewardPending || watchingKeeper;
+  return !!boss || !!rewardPending || !!reward;
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -652,7 +651,6 @@ function equipReward(id:RewardId){
 }
 function clearReward(){
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
-  watchingKeeper=false;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
@@ -698,10 +696,10 @@ function beginReward(corpse?:T.Vector3){
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview,lampUniforms);
-  watchingKeeper=corpse!==undefined;
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
+  hud();
   for(const slot of reward.slots){
     const button=document.createElement("button");button.type="button";button.hidden=true;button.dataset.item=slot.id;
     const item=reward.choices.find(item=>item.id===slot.id)!;
@@ -809,13 +807,11 @@ function updateRewardChoice(){
       }
     }
     let left=x-w*.5, right=x+w*.5;
-    if (watchingKeeper) {
-      // Rows face the locked camera. Share the space between items equally
-      // when the wide duel lens puts their mobile touch targets close together.
-      const previous=reward.slots[i-1], next=reward.slots[i+1];
-      if (previous) left=Math.max(left,x+(choiceEdge.copy(previous.mark).project(camera).x-marker.x)*width*.25);
-      if (next) right=Math.min(right,x+(choiceEdge.copy(next.mark).project(camera).x-marker.x)*width*.25);
-    }
+    // The cloth faces the locked camera. Divide overlapping touch targets at
+    // the projected midpoints so every item can be selected.
+    const previous=reward.slots[i-1], next=reward.slots[i+1];
+    if (previous) left=Math.max(left,x+(choiceEdge.copy(previous.mark).project(camera).x-marker.x)*width*.25);
+    if (next) right=Math.min(right,x+(choiceEdge.copy(next.mark).project(camera).x-marker.x)*width*.25);
     button.style.left=(left+right)*.5+"px";
     button.style.width=(right-left)+"px";
     button.style.height=h+"px";
@@ -2652,7 +2648,7 @@ function advanceWave(dt: number) {
   if (fatalBossCut) return;
   if (reward) {
     if (reward.finished) {
-      if (watchingKeeper) keeperReturnTime=1;
+      keeperReturnTime=1;
       clearReward();
       hud();
       intermission=0;
@@ -2821,11 +2817,11 @@ let sampleSeconds = 0,
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || rewardPending) return;
-  if (watchingKeeper && reward) {
+  if (reward) {
     reward.keeper.root.getWorldPosition(desired);
     desired.y = Math.max(reward.opening.y + .4, desired.y + .75);
-    // Pan the whole rig together so the duel's viewing angle and scale carry
-    // through the reveal. The focus stays above the soil as the lift sinks.
+    // Pan the whole rig together to preserve the incoming angle and scale.
+    // The focus stays above the soil as the lift sinks.
     desired.sub(cameraTarget).multiplyScalar(-Math.expm1(-4 * dt));
     camera.position.add(desired);
     cameraTarget.add(desired);
@@ -2947,7 +2943,7 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else updateGameplayCamera(dt);
-    const groundCenter = watchingKeeper || keeperReturnTime > 0 ? cameraTarget : player;
+    const groundCenter = reward || keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
