@@ -1,5 +1,6 @@
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, Vector3, type Object3D } from "three";
 import { StumbleSteps } from "./stumble";
+import { WhirlwindEntry } from "./whirlwindEntry";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 10;
@@ -48,8 +49,13 @@ export class AttackCircle {
 }
 
 export class Whirlwind {
-  readonly entryBlade=new Vector3();
-  readonly entryGrip=new Vector3();
+  readonly entryPose = new WhirlwindEntry();
+  flank = 1;
+  bearing = 1.25;
+  supportFoot = 1;
+  readonly plant = new Vector3();
+  carryStep = 0;
+  private incomingYawSpeed = 0;
   active=false;
   direction=1;
   age=0;
@@ -62,13 +68,25 @@ export class Whirlwind {
     return MathUtils.smoothstep(Math.min(this.age,this.brakeAt),0,gather) *
       (1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+brake));
   }
-  get entry() { return 1-MathUtils.smootherstep(this.age,0,gather); }
+  get stance() { return 1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+brake); }
   get pass() { return Math.floor(this.angle/turn); }
   remaining(now:number) { return Math.max(0,this.readyAt-now); }
-  start(now:number, direction:number) {
+  start(now:number, direction:number, root?: Object3D) {
     if(this.active || this.remaining(now)>0)return false;
     this.active=true;
     this.direction=direction;
+    const blade = new Vector3(0,1,0).applyQuaternion(this.entryPose.sword.last);
+    const bladeBearing = Math.atan2(blade.x,-blade.z);
+    // Extend along the flank already carrying the blade. A reversed circle
+    // changes the pivot direction without hauling the sword across the chest.
+    this.flank = Math.abs(Math.sin(bladeBearing)) > .10 ? Math.sign(bladeBearing) : -direction;
+    this.bearing = this.flank * MathUtils.clamp(Math.abs(bladeBearing), .90, 1.65);
+    this.incomingYawSpeed = MathUtils.clamp(this.entryPose.yawSpeed,-14,14);
+    const [left,right] = this.entryPose.ankles;
+    this.supportFoot = Math.abs(left.last.y-right.last.y) > .015
+      ? Number(right.last.y < left.last.y) : Number(direction > 0);
+    this.plant.copy(this.entryPose.ankles[this.supportFoot].last);
+    root?.localToWorld(this.plant);
     this.age=this.angle=0;
     this.released=false;
     this.brakeAt=inputGrace;
@@ -86,6 +104,7 @@ export class Whirlwind {
   }
   advance(dt:number) {
     const before=this.angle;
+    const previousAge=this.age;
     this.age=Math.min(this.brakeAt+brake,this.age+dt);
     const driving=Math.min(this.age,this.brakeAt);
     const ramp=Math.min(driving,gather);
@@ -94,14 +113,15 @@ export class Whirlwind {
     const coasting=this.age-driving;
     const exitSpeed=angularSpeed*Math.min(1,this.brakeAt/gather);
     this.angle=drivenAngle + exitSpeed*coasting*(1-.5*coasting/brake);
-    return this.direction*(this.angle-before);
+    this.carryStep = WhirlwindEntry.carry(this.age) - WhirlwindEntry.carry(previousAge);
+    return this.direction*(this.angle-before) + this.incomingYawSpeed * this.carryStep;
   }
   stop(now:number) {
     if(!this.active)return;
     this.active=false;
     this.readyAt=now+whirlwindCooldown;
   }
-  reset() { this.active=false;this.age=this.angle=0;this.readyAt=-Infinity; }
+  reset() { this.active=false;this.age=this.angle=0;this.readyAt=-Infinity;this.entryPose.reset(); }
 }
 
 export class DizzySteps extends StumbleSteps {

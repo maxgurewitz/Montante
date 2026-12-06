@@ -1,4 +1,6 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
+import type { Whirlwind } from "./whirlwind";
+import type { WhirlwindEntry } from "./whirlwindEntry";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -132,7 +134,8 @@ export function armArc(move: RunPose["special"]) {
   return move === "backSlam" ? backstepArc : undefined;
 }
 export interface RunPose {
-  whirl?: { angle:number; direction:number; weight:number; entry:number; entryBlade:Vector3; entryGrip:Vector3 };
+  whirl?: Whirlwind;
+  galeEntry?: WhirlwindEntry;
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
   landingReach?: number;

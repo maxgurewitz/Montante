@@ -141,6 +141,22 @@ function solveLimb(
     );
 }
 
+function bladeFrame(blade: THREE.Vector3, orbit: number, overhead: number, aim: number) {
+  const width = blade.clone().cross(new THREE.Vector3(0,.44,1)).normalize();
+  if (orbit > 0) {
+    const edge = blade.clone().cross(new THREE.Vector3(0,1,.12)).normalize();
+    if (edge.dot(width) < 0) edge.negate();
+    width.lerp(edge,orbit).normalize();
+  }
+  if (overhead > 0) {
+    const edge = new THREE.Vector3(Math.cos(aim),0,Math.sin(aim)).cross(blade).normalize();
+    if (edge.dot(width) < 0) edge.negate();
+    width.lerp(edge,overhead).normalize();
+  }
+  const face = new THREE.Vector3().crossVectors(width,blade);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(width,blade,face));
+}
+
 export class Figure {
   readonly wounds = new EnemyWounds();
   readonly root = new THREE.Group();
@@ -1271,7 +1287,9 @@ export class Figure {
     const groundWeight = (1 - planted) * (1 - evadeWeight);
     const stride = Math.sin(phase) * speed * groundWeight;
     const skid = gait?.skid ?? 0;
-    const whirl=gait?.whirl, orbit=whirl?.weight ?? 0;
+    const whirl=gait?.whirl, orbit=whirl?.stance ?? 0;
+    const entry=gait?.galeEntry;
+    entry?.frame(time,this.root.rotation.y,whirl?.age);
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const run =
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
@@ -1400,6 +1418,12 @@ export class Figure {
         this.spine.node.rotation.y-=.17*rock;
       }
     }
+    if (entry) {
+      entry.point(entry.pelvis,hip.position);
+      entry.rotation(entry.hips,hip.quaternion);
+      entry.rotation(entry.chest,this.spine.node.quaternion);
+      entry.rotation(entry.head,this.head.node.quaternion);
+    }
     const feet = this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
@@ -1424,7 +1448,7 @@ export class Figure {
           sign * d * plant,
       );
       if(whirl){
-        const beat=whirl.angle+i*Math.PI, lift=Math.max(0,Math.sin(beat));
+        const beat=whirl.angle+(i+1-whirl.supportFoot)*Math.PI, lift=Math.max(0,Math.sin(beat));
         const pivot=new THREE.Vector3(sign*.17+whirl.direction*.07*Math.sin(beat),
           body.ankleY+.19*lift,-.035+whirl.direction*.22*Math.cos(beat));
         target.lerp(pivot,orbit);
@@ -1531,6 +1555,13 @@ export class Figure {
           target.y = THREE.MathUtils.lerp(target.y, body.ankleY, grip);
         }
       }
+      if (entry) entry.point(entry.ankles[i],target);
+      if (whirl && whirl.supportFoot===i && whirl.age<.20) {
+        const anchor=this.root.worldToLocal(whirl.plant.clone());
+        const grounded=1-THREE.MathUtils.smoothstep(anchor.y-body.ankleY,.025,.12);
+        const reach=1-THREE.MathUtils.smoothstep(target.distanceTo(anchor),.14,.38);
+        target.lerp(anchor,grounded*reach*(1-THREE.MathUtils.smoothstep(whirl.age,.05,.20)));
+      }
       const socket = thigh.node.position
         .clone()
         .applyQuaternion(hip.quaternion);
@@ -1547,23 +1578,25 @@ export class Figure {
       const sign = i === 0 ? -1 : 1,
         target = ankleTargets[i];
       target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
+      const kneePole=new THREE.Vector3(sign * (0.22 - 0.205 * run), 0, -1);
+      if (entry) entry.point(entry.kneePoles[i],kneePole);
       solveLimb(
         this.thighs[i],
         this.shins[i],
         this.feet[i].node.position,
         target,
-        new THREE.Vector3(sign * (0.22 - 0.205 * run), 0, -1),
+        kneePole,
       );
+      const sole = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(feet[i].pitch, -sign * 0.12 * (1 - run), 0, "YXZ"),
+      );
+      if (entry) entry.rotation(entry.soles[i],sole);
       this.feet[i].node.quaternion
         .copy(hip.quaternion)
         .multiply(this.thighs[i].node.quaternion)
         .multiply(this.shins[i].node.quaternion)
         .invert()
-        .multiply(
-          new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(feet[i].pitch, -sign * 0.12 * (1 - run), 0, "YXZ"),
-          ),
-        );
+        .multiply(sole);
     }
     // The slab clears the swordsman's head and lies over his outer right pauldron.
     // Its tip trails the hand as the hips turn through the walking cycle.
@@ -1621,8 +1654,7 @@ export class Figure {
     }
     if(whirl){
       const pitch=-.12+.13*Math.sin(whirl.angle);
-      blade.lerp(new THREE.Vector3(-whirl.direction*.63,pitch,-.77).normalize(),orbit).normalize();
-      blade.lerp(whirl.entryBlade,whirl.entry).normalize();
+      blade.lerp(new THREE.Vector3(Math.sin(whirl.bearing),pitch,-Math.cos(whirl.bearing)).normalize(),orbit).normalize();
     }
     if(cast)blade.lerp(new THREE.Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
     const guard=impact?.guard;
@@ -1636,6 +1668,13 @@ export class Figure {
     if (fitGem) blade.lerp(new THREE.Vector3(-.46,.81,-.36).normalize(),fitGem).normalize();
     const dockRotation=dock && this.root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(dock.rotation);
     if(dockRotation)blade.lerp(new THREE.Vector3(0,1,0).applyQuaternion(dockRotation),dockWeight).normalize();
+    // Resolve the entire orientation before placing either hand. This carries
+    // the blade's roll as well as its tip through the change of attack.
+    const orbitBasis = whirl ? bladeFrame(blade,orbit,0,0) : undefined;
+    if (orbitBasis && entry) {
+      entry.rotation(entry.sword,orbitBasis);
+      blade.set(0,1,0).applyQuaternion(orbitBasis);
+    }
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -1678,11 +1717,11 @@ export class Figure {
       wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
     }
     if(whirl){
-      wrist.lerp(new THREE.Vector3(-whirl.direction*.12,.12+.045*Math.sin(whirl.angle),-.39),orbit);
-      wrist.lerp(whirl.entryGrip,whirl.entry);
+      wrist.lerp(new THREE.Vector3(whirl.flank*.12,.12+.045*Math.sin(whirl.angle),-.39),orbit);
     }
     if (fitGem) wrist.lerp(new THREE.Vector3(.095,.12,-.21),fitGem);
     if(dock)wrist.lerp(this.spine.node.worldToLocal(dock.grip.clone()),dockWeight);
+    if (entry) entry.point(entry.grip,wrist);
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
     const leftReach = this.arms[0].node.position
       .clone()
@@ -1719,27 +1758,9 @@ export class Figure {
         bladeInChest.copy(blade).applyQuaternion(inChest);
       }
     }
-    const width = new THREE.Vector3()
-      .crossVectors(blade, new THREE.Vector3(0, 0.44, 1))
-      .normalize();
-    if(whirl && orbit>0){
-      // Present the cutting edge to the tangential velocity as the blade circles the waist.
-      const edge=blade.clone().cross(new THREE.Vector3(0,1,.12)).normalize();
-      if(edge.dot(width)<0)edge.negate();
-      width.lerp(edge,orbit).normalize();
-    }
-    if (special || overhead > 0) {
-      const edge = new THREE.Vector3(Math.cos(armAim), 0, Math.sin(armAim)).cross(blade).normalize();
-      if (edge.dot(width) < 0) edge.negate();
-      width
-        .lerp(edge, Math.max(overhead, special ? moveWeight : 0))
-        .normalize();
-    }
-    const face = new THREE.Vector3().crossVectors(width, blade);
-    const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(width, blade, face),
-    );
+    const swordBasis = orbitBasis ?? bladeFrame(blade,0,Math.max(overhead,special ? moveWeight : 0),armAim);
     if(dockRotation)swordBasis.slerp(dockRotation,dockWeight);
+    if (entry && !whirl) entry.rotation(entry.sword,swordBasis);
     const hand = this.weapon!.node.position;
     const rightElbow = new THREE.Vector3(0.42, -0.94, 0.16).lerp(
       new THREE.Vector3(1, -0.38, 0.44),
@@ -1747,6 +1768,7 @@ export class Figure {
     );
     if (sprintCarry > 0)
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
+    if (entry) entry.point(entry.elbow,rightElbow);
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);

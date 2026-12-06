@@ -287,6 +287,7 @@ let bossHit = false;
 const ownedRewards=new Set<RewardId>();
 const attackCircle=new AttackCircle();
 const whirlwind=new Whirlwind();
+const cutLungeVelocity=new T.Vector2();
 let equippedGloves:T.Mesh[] | undefined;
 let bombCast: {start:number; windup:number; heading:number; released:boolean} | undefined;
 const chargeLabels={bombs:el("bomb-charge"),whirlwind:el("whirlwind-charge")};
@@ -641,6 +642,8 @@ function equipReward(id:RewardId){
       return glove;
     });
     for(const glove of equippedGloves)glove.visible=true;
+    gait.galeEntry=whirlwind.entryPose;
+    hero.animate(clock,stride,swing,side,hurt,gait);
     updateChargeRings();
     return;
   }
@@ -1089,14 +1092,11 @@ function traceAttack(x:number,y:number,time:number) {
     return;
   }
   const direction=attackCircle.sample(x,y,time);
-  if(!direction || !whirlwind.start(clock,-direction))return;
-  // Carry the actual hand and edge into the first turn, even halfway through an ordinary swing.
-  const heel=hero.bladeHeel.getWorldPosition(new T.Vector3());
-  hero.bladeTip.getWorldPosition(whirlwind.entryBlade).sub(heel).normalize()
-    .applyAxisAngle(new T.Vector3(0,1,0),-hero.root.rotation.y);
-  fighterTorso.worldToLocal(hero.bladeHeel.parent!.getWorldPosition(whirlwind.entryGrip));
+  if(!direction || !whirlwind.start(clock,-direction,hero.root))return;
+  if (swing < 0) cutLungeVelocity.set(0,0);
   if(wounds.size)finishWounds(0,true);
   swing=-1;
+  side=whirlwind.flank;
   spinTravel=0;
   unwinding=leavingFollowThrough=false;
   releaseTurnPlant();
@@ -1840,6 +1840,7 @@ function updateHero(dt: number) {
     return;
   }
   let cutting = false;
+  if (!whirlwind.active) cutLungeVelocity.set(0,0);
   let pivotFoot:number|undefined;
   let catchingFoot: number | undefined;
   if (whirlwind.active || (swing >= 0 && swing < cutEnd)) {
@@ -2094,7 +2095,15 @@ function updateHero(dt: number) {
   if (whirlwind.active) {
     const pass=whirlwind.pass, halfTurn=Math.floor(whirlwind.angle/Math.PI);
     hero.root.rotation.y+=whirlwind.advance(dt);
-    if(Math.floor(whirlwind.angle/Math.PI)!==halfTurn && whirlwind.weight>.2)pivotFoot=halfTurn%2;
+    if (whirlwind.carryStep && cutLungeVelocity.lengthSq() && !stagger?.obstacle) {
+      const left = moveRunner(cutLungeVelocity.x * whirlwind.carryStep,cutLungeVelocity.y * whirlwind.carryStep,dt);
+      if (stagger?.obstacle) {
+        cutLungeVelocity.set(0,0);
+        catchingFoot=advanceObstacleCatch(left);
+      }
+    }
+    if(Math.floor(whirlwind.angle/Math.PI)!==halfTurn && whirlwind.weight>.2)
+      pivotFoot=(halfTurn+1-whirlwind.supportFoot)%2;
     if(whirlwind.pass!==pass){
       finishWounds(0,true);
       beginBladePass();
@@ -2166,7 +2175,10 @@ function updateHero(dt: number) {
             : 0.32
           : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
     if (stepDistance && !stagger?.obstacle) {
+      const oldX=player.x, oldZ=player.z;
       const left = moveRunner(-Math.sin(aimAngle) * stepDistance, -Math.cos(aimAngle) * stepDistance, dt);
+      if (gait.galeEntry && !gait.special && dt>0 && !stagger?.obstacle)
+        cutLungeVelocity.set((player.x-oldX)/dt,(player.z-oldZ)/dt).clampLength(0,10);
       if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
     }
     if (previous < cutStart && swing >= cutStart)
@@ -2779,7 +2791,7 @@ function reset() {
   syncWorldLighting();
   clearReward();ownedRewards.clear();
   clearBombCast();bombs.reset();enemyProjectiles.clear();
-  attackCircle.reset();whirlwind.reset();gait.whirl=undefined;
+  attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
   delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");
   delete game.dataset.bombs;

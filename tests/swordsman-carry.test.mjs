@@ -158,3 +158,55 @@ test("the pickup plants the feet and brings the free hand to the item", t => {
     }
   } finally {figure.dispose();}
 });
+
+test("Whirlwind inherits the moving cut and boot contact before either direction of pivot", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
+  const hero=new Figure(false,0);
+  const bones=["hip","spine","head","arm-left","arm-right","forearm-left","forearm-right",
+    "shin-left","shin-right","foot-left","foot-right","weapon"].map(name=>hero.root.getObjectByName(name));
+  const positions=()=>[...bones,hero.bladeTip].map(node=>node.getWorldPosition(new Vector3()));
+  const dt=1/120;
+  try {
+    for(const phase of [.18,.43,.79])for(const side of [-1,1])for(const direction of [-1,1]){
+      const whirl=new Whirlwind();
+      const gait={phase:1.1,lean:.19,bank:.05,travelAngle:.2,carry:.65,brace:.12,spin:.28,galeEntry:whirl.entryPose};
+      const phaseSpeed=phase<.3 ? .42 : 1.2;
+      const facingSpeed=direction===side ? 3.2 : -4;
+      hero.root.rotation.y=.41-facingSpeed*dt;
+      hero.animate(1-dt,.56,phase-phaseSpeed*dt,side,0,gait);
+      const before=positions();
+      hero.root.rotation.y=.41;
+      hero.animate(1,.56,phase,side,0,gait);
+      const outgoing=positions();
+      const blade=hero.weapon.node.getWorldQuaternion(hero.weapon.node.quaternion.clone());
+      assert.ok(whirl.start(1,direction,hero.root));
+      Object.assign(gait,{whirl,carry:0,brace:0,spin:0});
+      hero.animate(1,.56,-1,whirl.flank,0,gait);
+      const entry=positions();
+      assert.ok(entry.every((p,i)=>p.distanceTo(outgoing[i])<.0001),"a joint snapped on recognition");
+      assert.ok(blade.angleTo(hero.weapon.node.getWorldQuaternion(blade.clone()))<1e-5,"blade roll snapped");
+      const incoming=outgoing.at(-1).clone().sub(before.at(-1));
+      const boot=hero.feet[whirl.supportFoot].node;
+      const origin=boot.getWorldPosition(new Vector3());
+      let previousBlade=blade;
+      for(let i=1;i<=48;i++){
+        whirl.sustain();
+        hero.root.rotation.y+=whirl.advance(dt);
+        hero.animate(1+i*dt,.56,-1,whirl.flank,0,gait);
+        if(i===1){
+          const first=hero.bladeTip.getWorldPosition(new Vector3()).sub(entry.at(-1));
+          assert.ok(first.angleTo(incoming)<.2 && Math.abs(first.length()/incoming.length()-1)<.20,`lost the tip's incoming momentum at phase ${phase}`);
+        }
+        if(i<=5 && origin.y<.104)
+          assert.ok(boot.getWorldPosition(new Vector3()).distanceTo(origin)<.012,"planted boot slid");
+        const orientation=hero.weapon.node.getWorldQuaternion(blade.clone());
+        assert.ok(orientation.angleTo(previousBlade)<.29,`blade flipped during takeover at ${phase}/${side}/${direction} frame ${i}`);
+        previousBlade=orientation;
+        const pommel=hero.weapon.node.localToWorld(new Vector3(0,-.181,0));
+        assert.ok(hero.supportPalm(new Vector3()).distanceTo(pommel)<.009,"support hand lost the hilt");
+      }
+      assert.ok(whirl.angle>2 && whirl.weight===1);
+    }
+  } finally {hero.dispose();}
+});
