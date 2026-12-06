@@ -27,7 +27,7 @@ import { galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
-import { BossCamera, gameplayFar } from "./bossCamera";
+import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
@@ -355,7 +355,7 @@ function gameplayZoom() {
   const zoom = base * (1 - .085*sprintView);
   // Open the lens as well as pulling back. A narrow landscape phone lens
   // would otherwise push a distant opponent deep into the scene fog.
-  return T.MathUtils.lerp(zoom,Math.min(1.12,.86*zoom),bossView);
+  return T.MathUtils.lerp(zoom,bossZoom(zoom),bossView);
 }
 game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
 function selectControls(touch: boolean) {
@@ -561,13 +561,7 @@ function nextWave(staged = false) {
     scene.add(boss.root);
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const distanceCheck=new T.Sphere(new T.Vector3(),4*boss.size);
-    for(let distance=9;distance<=100;distance+=3){
-      boss.root.position.set(player.x-Math.sin(cameraYaw)*distance,0,player.z-Math.cos(cameraYaw)*distance);
-      distanceCheck.center.copy(boss.root.position);
-      if(!spawnFrustum.intersectsSphere(distanceCheck)) break;
-    }
-    boss.root.rotation.y=cameraYaw+Math.PI;
+    boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size);
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
@@ -2568,7 +2562,6 @@ function reset() {
   sprintView=0;
   bossView=0;
   keeperReturnTime=0;
-  camera.far = gameplayFar;
   camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
   deathScene?.dispose();
@@ -2691,9 +2684,8 @@ function updateGameplayCamera(dt: number) {
   const opponent = cameraOpponent();
   bossView = T.MathUtils.damp(bossView,opponent ? 1 : 0,4,dt);
   const lens = gameplayZoom();
-  if (Math.abs(camera.zoom-lens)>.0001 || (!opponent && camera.far!==gameplayFar)) {
+  if (Math.abs(camera.zoom-lens)>.0001) {
     camera.zoom=lens;
-    if (!opponent) camera.far=gameplayFar;
     camera.updateProjectionMatrix();
   }
   if (opponent) {

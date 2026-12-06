@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
-import { Box3, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
+import { Box3, Frustum, Matrix4, PerspectiveCamera, Plane, Scene, Sphere, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Chimera, LionContact;
@@ -15,13 +15,13 @@ before(async () => {
 after(async () => { mock.restoreAll(); await server?.close(); });
 
 test("boss lock frames the fighter and animated heads through flanks, leaps and retreats", async () => {
-  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
   const boss=new Chimera(), lock=new BossCamera(), player=new Vector3(8,0,-3);
   const torso=new Vector3(), heads=[new Vector3(),new Vector3(),new Vector3()];
   try {
     for(const aspect of [844/390,390/844,16/9]){
       const camera=new PerspectiveCamera(46,aspect,.12,200);
-      camera.zoom=Math.max(1,aspect);camera.updateProjectionMatrix();
+      camera.zoom=bossZoom(Math.max(1,aspect));camera.updateProjectionMatrix();
       const target=player.clone().add(new Vector3(0,.5,-1.1));
       camera.position.copy(player).add(new Vector3(0,12.5,8.4));
       let yaw=0;
@@ -40,11 +40,58 @@ test("boss lock frames the fighter and animated heads through flanks, leaps and 
         camera.updateMatrixWorld();
         for(const point of [player,player.clone().add(new Vector3(0,2,0)),torso,...heads]){
           const ndc=point.clone().project(camera);
-          assert.ok(Math.abs(ndc.x)<.85 && Math.abs(ndc.y)<.76 && Math.abs(ndc.z)<1);
+          assert.ok(Math.abs(ndc.x)<.85 && Math.abs(ndc.y)<.76 && Math.abs(ndc.z)<1,
+            `landmark at ${ndc.toArray()} for aspect ${aspect}, boss offset ${[x,y,z]}`);
         }
       }
     }
   } finally {boss.dispose();}
+});
+
+test("boss lock keeps a sprinting fighter readable as the gap grows and the phone rotates", async () => {
+  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const boss=new Chimera(), lock=new BossCamera(), player=new Vector3(480,0,-260);
+  const camera=new PerspectiveCamera(46,390/678,.12,200);
+  const target=player.clone().add(new Vector3(0,.5,-1.1));
+  camera.position.copy(player).add(new Vector3(0,12.5,8.4));
+  boss.root.position.copy(player).z-=55;
+  try {
+    for (let i=0;i<600;i++) {
+      const dt=i%3===0 ? 1/30 : 1/60;
+      if (i===200) camera.aspect=844/390;
+      if (i===400) camera.aspect=390/844;
+      camera.zoom=bossZoom(Math.max(1,camera.aspect)*.84);camera.updateProjectionMatrix();
+      player.x+=15.75*dt;
+      lock.follow(camera,target,player,boss,1.9,0,0,dt);
+      camera.updateMatrixWorld();
+      const feet=player.clone().project(camera);
+      const head=player.clone().add(new Vector3(0,1.9,0)).project(camera);
+      for(const p of [feet,head]) assert.ok(Math.abs(p.x)<.82 && Math.abs(p.y)<.82 && Math.abs(p.z)<1);
+      const height=Math.hypot((head.x-feet.x)*camera.aspect,head.y-feet.y)/2;
+      assert.ok(height>.033,"fighter should occupy at least 3.3% of the viewport height");
+      assert.ok(camera.position.distanceTo(target)<=26.001);
+    }
+  } finally {boss.dispose();}
+});
+
+test("a boss enters just outside the view when a sprint opens up the ground ahead", async () => {
+  const {placeBossOffscreen}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const player=new Vector3(480,0,-260), entry=new Vector3(), radius=7.2;
+  for(const aspect of [390/678,844/390,16/9]){
+    const camera=new PerspectiveCamera(46,aspect,.12,200);
+    camera.zoom=Math.max(1,aspect)*.84;camera.updateProjectionMatrix();
+    for(const yaw of [0,1.63,-2.1]){
+      const behind=new Vector3(Math.sin(yaw),0,Math.cos(yaw));
+      camera.position.copy(player).addScaledVector(behind,11).y=12;
+      camera.lookAt(player.clone().addScaledVector(behind,-4));camera.updateMatrixWorld();
+      const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      const facing=placeBossOffscreen(entry,player,yaw,frustum,radius);
+      assert.ok(!frustum.intersectsSphere(new Sphere(entry,radius)));
+      assert.ok(entry.distanceTo(player)<=30);
+      const toPlayer=player.clone().sub(entry).normalize();
+      assert.ok(toPlayer.dot(new Vector3(-Math.sin(facing),0,-Math.cos(facing)))>.999);
+    }
+  }
 });
 
 function duel(range, seconds) {

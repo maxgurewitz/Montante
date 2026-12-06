@@ -1,8 +1,38 @@
-import { MathUtils, PerspectiveCamera, Vector3 } from "three";
+import { Frustum, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Chimera } from "./chimera";
 
 export const gameplayFar = 200;
-const pitch = MathUtils.degToRad(49);
+const duelPitch = MathUtils.degToRad(49);
+const approachPitch = MathUtils.degToRad(26);
+const maxRange = 26;
+
+export function bossZoom(gameplayZoom: number) {
+  return Math.min(1.12, .86 * gameplayZoom);
+}
+
+export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number) {
+  const flank = Math.random() < .5 ? 1 : -1;
+  const bearings = [0, flank*Math.PI/4, -flank*Math.PI/4, flank*Math.PI/2, -flank*Math.PI/2];
+  const origin = new Vector3(player.x, 0, player.z), direction = new Vector3();
+  let nearest = Infinity, heading = yaw;
+  // Find where the entire boss clears a frustum plane on each approach.
+  // Sprinting or gliding can expose much more ground ahead than to the sides.
+  for (const bearing of bearings) {
+    const candidate = yaw + bearing;
+    direction.set(-Math.sin(candidate), 0, -Math.cos(candidate));
+    for (const plane of frustum.planes) {
+      const outward = -plane.normal.dot(direction);
+      if (outward <= 0) continue;
+      const distance = Math.max(12, (plane.distanceToPoint(origin) + radius + .25) / outward);
+      if (distance < nearest) {
+        nearest = distance;
+        heading = candidate;
+      }
+    }
+  }
+  entry.set(player.x - Math.sin(heading)*nearest, 0, player.z - Math.cos(heading)*nearest);
+  return heading + Math.PI;
+}
 
 export class BossCamera {
   private readonly torso = new Vector3();
@@ -19,7 +49,7 @@ export class BossCamera {
     boss.cameraLandmarks(this.torso, this.heads);
     this.fighter.copy(player).y += 1;
     this.offset.subVectors(camera.position, target);
-    const distance = this.offset.length();
+    const distance = Math.min(this.offset.length(), maxRange);
     let yaw = Math.atan2(this.offset.x, this.offset.z);
     const dx = player.x-this.torso.x, dz = player.z-this.torso.z;
     const separation = Math.hypot(dx,dz);
@@ -28,21 +58,33 @@ export class BossCamera {
     const turn = Math.atan2(dx,dz)-yaw;
     const step = Math.atan2(Math.sin(turn),Math.cos(turn)) * -Math.expm1(-6*dt);
     yaw += MathUtils.clamp(step,-3.1*dt,3.1*dt) * MathUtils.smoothstep(separation,.8,2.6);
+    const tangent = Math.tan(MathUtils.degToRad(camera.fov/2))/camera.zoom;
+    // Keep the upper edge of wide phone lenses on the ground during a chase.
+    const pursuitPitch = MathUtils.clamp(Math.atan(tangent) + MathUtils.degToRad(4),approachPitch,duelPitch);
+    const pitch = MathUtils.lerp(duelPitch,pursuitPitch,MathUtils.smoothstep(separation,8,23));
     const tilt = MathUtils.damp(Math.atan2(this.offset.y,Math.hypot(this.offset.x,this.offset.z)),pitch,4,dt);
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     this.back.set(sin*Math.cos(tilt),Math.sin(tilt),cos*Math.cos(tilt));
     this.right.set(cos,0,-sin);
     this.up.crossVectors(this.back,this.right);
 
-    this.focus.lerpVectors(this.fighter,this.torso,.54);
+    // Frame both at fighting distance. At long range, look along the ground
+    // toward the boss while keeping the action around the fighter readable.
+    this.offset.subVectors(this.torso,this.fighter).multiplyScalar(.54).clampLength(0,8);
+    this.focus.copy(this.fighter).add(this.offset);
     this.focus.x += shakeX;
     this.focus.y += shakeY;
     target.lerp(this.focus,-Math.expm1(-7*dt));
 
-    // Fit both actors inside the playable part of the screen. For each
-    // frustum side, a sphere needs its radius in clearance along the normal.
-    const tangent = Math.tan(MathUtils.degToRad(camera.fov/2))/camera.zoom;
     const horizontal = tangent*camera.aspect*.85, vertical = tangent*.76;
+    // Limit the pan on the narrow screen axis even while the orbit is turning.
+    // Depth to the fighter is range + offset·back. Solve for the range that
+    // would put the fighter on the edge of the inner framing area.
+    this.offset.subVectors(target,this.fighter);
+    const playerFit = Math.max(Math.abs(this.offset.dot(this.right))/(horizontal*.76),
+      Math.abs(this.offset.dot(this.up))/(vertical*.61)) - this.offset.dot(this.back);
+    if (playerFit > distance) target.copy(this.fighter).addScaledVector(this.offset,distance/playerFit);
+    // For each frustum side, a sphere needs its radius in clearance along the normal.
     const hPad = Math.hypot(1,horizontal), vPad = Math.hypot(1,vertical);
     const fit = (point: Vector3, radius: number) => {
       const offset = this.offset.subVectors(point,target);
@@ -53,11 +95,10 @@ export class BossCamera {
     };
     let wanted = Math.max(19.5+1.5*sprint, fit(this.fighter,1.18), fit(this.torso,1.35*boss.size));
     for (const head of this.heads) wanted = Math.max(wanted,fit(head,.68*boss.size));
+    wanted = Math.min(wanted,maxRange);
     const range = MathUtils.damp(distance,wanted,wanted>distance ? 5.5 : 2.4,dt);
     camera.position.copy(target).addScaledVector(this.back,range);
     camera.lookAt(target);
-    const far = Math.max(gameplayFar,50*Math.ceil((range+separation+12)/50));
-    if (camera.far!==far) { camera.far=far; camera.updateProjectionMatrix(); }
     return yaw;
   }
 }
