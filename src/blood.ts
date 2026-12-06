@@ -215,7 +215,14 @@ type BleedPoint = {
   radius: number;
   credit: number;
 };
-type Drop = { p: T.Vector3; v: T.Vector3; radius: number; deposit: number };
+export type BloodReceiver = { torso:T.Object3D; alive:()=>boolean; absorb:(health:number)=>void };
+type ReturnArc = {
+  start:T.Vector3; control:T.Vector3; curl:T.Vector3; turnAt:number; duration:number;
+  radius:number; heal:number;
+};
+const dropsPerJet = 3;
+const returningJets = 4;
+type Drop = { p:T.Vector3; v:T.Vector3; radius:number; deposit:number; arc?:ReturnArc };
 type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 
 // A single splat draw carries the initial fan, its satellite droplets and
@@ -229,14 +236,17 @@ export class BloodSpill {
   private mist: ReturnType<typeof bloodMist> | undefined;
   private age = 0;
   private spots = 0;
+  private receiver?: BloodReceiver;
+  private returning = 0;
+  private readonly chest = new T.Vector3();
   private readonly firstPool: number;
   private point = new T.Vector3();
   private temp = new T.Vector3();
   private orient = new T.Quaternion();
   private up = new T.Vector3(0, 1, 0);
-  constructor(scene: T.Scene, blow: Blow, lethal: boolean,pulse=unaccented) {
+  constructor(scene: T.Scene, blow: Blow, private readonly lethal: boolean,pulse=unaccented) {
     const count = lethal ? 22 : 10;
-    this.firstPool = count * 3;
+    this.firstPool = count * dropsPerJet;
     // Drains can start pooling before all impact droplets have landed.
     for (let i = 0; i < this.firstPool; i++)
       this.film.spot(i, blow.point, 0, 0, 0);
@@ -251,7 +261,7 @@ export class BloodSpill {
       jet.x += (Math.random() - 0.5) * 1.8;
       jet.z += (Math.random() - 0.5) * 1.8;
       const radius = 0.019 + Math.random() * 0.019;
-      for (let j = 0; j < 3; j++) {
+      for (let j = 0; j < dropsPerJet; j++) {
         const p = blow.point
           .clone()
           .addScaledVector(blow.travel, (Math.random() - 0.5) * 0.14);
@@ -277,6 +287,48 @@ export class BloodSpill {
     scene.add(this.spray, this.film, this.mist);
     this.draw();
   }
+  recall(receiver: BloodReceiver) {
+    if (!this.lethal || this.receiver || this.age > 0 || !receiver.alive()) return;
+    this.receiver = receiver;
+    // Draw four jets out of the fatal fan. Their satellite drops follow a
+    // moment later. The rest of the cut still lands and feeds the blood film.
+    const jets = this.drops.length / dropsPerJet;
+    for (let lane = 0; lane < returningJets; lane++) {
+      const first = dropsPerJet * Math.floor(lane * jets / returningJets);
+      const jet = this.drops[first].v;
+      const sideways = new T.Vector3(-jet.z, 0, jet.x);
+      if (sideways.lengthSq() < .01) sideways.set(1, 0, 0);
+      sideways.normalize().multiplyScalar((lane % 2 ? -1 : 1) * (.62 + .12 * lane));
+      sideways.y = .58 + .13 * lane;
+      for (let j = 0; j < dropsPerJet; j++) {
+        const drop = this.drops[first + j];
+        const turnAt = .14 + .022 * lane + .014 * j, duration = .54 + .091 * lane + .027 * j;
+        drop.v.y = Math.max(drop.v.y, 2.6 + .23 * lane);
+        drop.p.y = Math.max(drop.p.y, groundY + .05);
+        drop.radius = Math.max(.033, drop.radius * 1.43);
+        const start = drop.p.clone().addScaledVector(drop.v, turnAt);
+        start.y -= 4.9 * turnAt * turnAt;
+        const tangent = drop.v.clone();
+        tangent.y -= 9.8 * turnAt;
+        const control = start.clone().addScaledVector(tangent, duration / 3);
+        drop.arc = { start, control, curl: sideways, turnAt, duration, radius: drop.radius, heal: j === 0 ? 1 : 0 };
+        this.returning++;
+      }
+    }
+  }
+
+  private followArc(drop: Drop, arc: ReturnArc, dt: number) {
+    const t = Math.min(1, (this.age - arc.turnAt) / arc.duration), u = 1 - t;
+    // Preserve the outward jet's velocity at the turn. The other end of the
+    // cubic moves with the chest, even when the fighter sprints or jumps.
+    this.temp.copy(arc.start).multiplyScalar(u * u * u).addScaledVector(arc.control, 3 * u * u * t)
+      .addScaledVector(arc.curl, 3 * u * t * t).addScaledVector(this.chest, t * t * (3 - 2 * t));
+    if (dt > 0) drop.v.subVectors(this.temp, drop.p).divideScalar(dt);
+    drop.p.copy(this.temp);
+    drop.radius = arc.radius * (1 - .76 * T.MathUtils.smoothstep(t, .84, 1));
+    return t === 1;
+  }
+
   addWound(node: T.Group, cap: T.BufferGeometry) {
     cap.computeBoundingSphere();
     this.outlets.push({
@@ -386,8 +438,24 @@ export class BloodSpill {
       if (d.p.y <= groundY + 0.025) this.land(d);
       else if (this.drops.length < 96) this.drops.push(d);
     }
+    if(this.receiver){
+      if(this.receiver.alive())this.receiver.torso.localToWorld(this.chest.set(0,.16,-.025));
+      else {
+        for(const drop of this.drops)drop.arc=undefined;
+        this.receiver=undefined;
+        this.returning=0;
+      }
+    }
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
+      if(d.arc && this.age>=d.arc.turnAt){
+        if(this.followArc(d,d.arc,dt)){
+          if(d.arc.heal)this.receiver!.absorb(d.arc.heal);
+          if(--this.returning===0)this.receiver=undefined;
+          this.drops.splice(i,1);
+        }
+        continue;
+      }
       d.p.addScaledVector(d.v, dt);
       d.p.y -= 4.9 * dt * dt;
       d.v.y -= 9.8 * dt;

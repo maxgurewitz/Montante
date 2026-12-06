@@ -1,5 +1,6 @@
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
+import { displayAmethyst } from "./swordAmethyst";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRoof } from "./keeperLift";
 import { groundY } from "./world";
@@ -15,6 +16,7 @@ function displayBoots(){
 export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
   {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
+  {id:"sanguine-amethyst", name:"Sanguine amethyst", model:displayAmethyst, footprint:[.25,.28]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};

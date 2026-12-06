@@ -100,6 +100,15 @@ export class FairyHealing {
     this.fairy.beginHealing(this.shoulders);
   }
 
+  // Blood can arrive while the fairy is healing the last kill of a wave.
+  // Shift the refill by the vitality already received so neither source is lost.
+  credit(amount: number) {
+    if (this.refill) {
+      this.refill.from += amount;
+      this.refill.to += amount;
+    }
+  }
+
   update(contactSeconds: number): number | undefined {
     const refill = this.refill;
     if (!refill || contactSeconds <= 0) return;

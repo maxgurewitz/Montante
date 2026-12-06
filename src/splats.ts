@@ -542,6 +542,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef SWORD_AMETHYST
+uniform float amethystPulse;
+#endif
 #ifdef FAIRY_HEAL
 uniform float fairyHealing;
 uniform vec3 fairyContact;
@@ -1228,6 +1231,20 @@ void main() {
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
+  #endif
+  #ifdef SWORD_AMETHYST
+    if(metal<.1){
+      vec3 facetNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
+      facetNormal=faceforward(facetNormal,-viewDirection,facetNormal);
+      float glint=pow(max(0.,dot(reflect(-key,facetNormal),viewDirection)),18.);
+      float skyFacet=.5+.5*dot(facetNormal,normalize(vec3(-.55,.76,-.37)));
+      float grazing=pow(1.-clamp(dot(facetNormal,viewDirection),0.,1.),3.);
+      vec3 skyGlint=skyReflection(reflect(-viewDirection,facetNormal),.095);
+      float zoning=.5+.5*cos(114.*surface.y+51.*surface.x+5.*paintField(surface*31.));
+      lit=baseColor*(.48+.96*skyFacet)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
+        +skyGlint*(.058+.30*grazing)+vec3(.62,.51,.79)*glint;
+      lit+=amethystPulse*vec3(.24,.045,.42);
+    }
   #endif
   #ifdef FAIRY_HEAL
     if(fairyHealing>0.){

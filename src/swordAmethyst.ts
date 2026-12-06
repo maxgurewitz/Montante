@@ -1,0 +1,70 @@
+import * as T from "three";
+import { cloud, type Splat } from "./splats";
+
+// A through-set stone at the iron heel, clear of the two gripping hands.
+export const amethystSeat = new T.Vector3(0, .286, 0);
+export const amethystOnCloth = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2);
+const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
+
+export function swordAmethyst() {
+  const samples: Splat[] = [];
+  const sides = 8, axis = v(0, 1, 0);
+  const colors = [0x7742ad, 0x43206b, 0x9455ca, 0x693296, 0xb680da, 0x512076, 0x8053b9, 0x4c296d];
+  function ring(i: number, scale: number, depth: number, twist = 0) {
+    const a = (i + twist) * 2 * Math.PI / sides;
+    return v(.080 * scale * Math.cos(a), .105 * scale * Math.sin(a), depth);
+  }
+  function facet(a: T.Vector3, b: T.Vector3, c: T.Vector3, color: number) {
+    // Each cut has one plane normal. Smaller, overlapping splats along the
+    // rim keep its polygonal outline legible as the blade changes angle.
+    const u = b.clone().sub(a).normalize();
+    const n = u.clone().cross(c.clone().sub(a)).normalize();
+    const tangent = n.clone().cross(u);
+    const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(u, tangent, n));
+    for (let row = 0; row < 6; row++) {
+      const t = (row + .28) / 6, left = a.clone().lerp(c, t), right = b.clone().lerp(c, t);
+      const columns = 6 - row;
+      for (let j = 0; j < columns; j++) {
+        const p = left.clone().lerp(right, (j + .5) / columns);
+        samples.push({
+          p: p.toArray(), q, s: [.80 * left.distanceTo(right) / columns,
+          Math.max(.002, .14 * Math.abs(tangent.dot(c.clone().sub(a)))), .0018], c: color, rough: .14
+        });
+      }
+    }
+  }
+  function silver(a: T.Vector3, b: T.Vector3, r: number) {
+    const d = b.clone().sub(a);
+    samples.push({
+      p: a.clone().lerp(b, .5).toArray(), q: new T.Quaternion().setFromUnitVectors(axis, d.clone().normalize()),
+      s: [r, .52 * d.length(), r], c: 0x887969, m: .73, rough: .36
+    });
+  }
+  for (const side of [-1, 1]) for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    const a = ring(i, 1, side * .021), b = ring(j, 1, side * .021);
+    const crown = ring(i, .63, side * .065, .42), next = ring(j, .63, side * .065, .42);
+    facet(a, b, crown, colors[i]); facet(b, next, crown, colors[(i + 3) % sides]);
+    facet(crown, next, v(0, .009, side * .077), colors[(i + 5) % sides]);
+    if (side === 1) {
+      const lowerA = ring(i, 1, -.021), lowerB = ring(j, 1, -.021);
+      facet(a, b, lowerA, 0x522969);
+      facet(b, lowerB, lowerA, 0x633680);
+    }
+    silver(a, b, .005);
+    if (i % 2 === 0) silver(ring(i, 1.045, side * .013), ring(i, .90, side * .037), .007);
+  }
+  const mesh = cloud(samples);
+  mesh.name = "Sanguine amethyst";
+  const mat = mesh.material as T.ShaderMaterial;
+  mat.defines.SWORD_AMETHYST = 1;
+  mat.uniforms.amethystPulse = { value: 0 };
+  return mesh;
+}
+
+export function displayAmethyst() {
+  const group = new T.Group(), gem = swordAmethyst();
+  gem.quaternion.copy(amethystOnCloth);
+  group.add(gem);
+  return group;
+}

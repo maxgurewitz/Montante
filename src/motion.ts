@@ -127,7 +127,7 @@ export function armArc(move: RunPose["special"]) {
 export interface RunPose {
   glide?: number;
   airKick?: number;
-  pickup?: { target:Vector3; weight:number };
+  pickup?: { target:Vector3; weight:number; fitGem?:number };
   impact?: {
     x: number;
     z: number;

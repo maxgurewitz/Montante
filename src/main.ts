@@ -26,6 +26,7 @@ import { SlamWave } from "./slamWave";
 import { LeapArc, normalLeapCeiling, slamRadius } from "./leapArc";
 import { BossRewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
+import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
 import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
 import { FairyHealing } from "./fairyHealing";
@@ -36,7 +37,7 @@ import { SplatResolve } from "./resolve";
 import { Controls } from "./input";
 import { ChimeraWake } from "./chimeraWake";
 import { GroundDirt } from "./groundDirt";
-import { BloodSpill } from "./blood";
+import { BloodSpill, type BloodReceiver } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { SwordHitbox } from "./swordHitbox";
@@ -94,7 +95,8 @@ const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
-const resolve = new SplatResolve(renderer, hero.root.getObjectByName("spine")!);
+const fighterTorso = hero.root.getObjectByName("spine")!;
+const resolve = new SplatResolve(renderer, fighterTorso);
 const healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
@@ -244,6 +246,22 @@ let boss: Chimera | undefined;
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
 const ownedRewards=new Set<RewardId>();
+let equippedGem: T.Mesh | undefined;
+const gemFlash = {value:0};
+const gemOrientation = new T.Quaternion(), canvasOrientation = new T.Quaternion();
+const bloodReceiver: BloodReceiver = {
+  torso: fighterTorso,
+  alive: () => health > 0,
+  absorb(points) {
+    if(health<=0)return;
+    gemFlash.value=1;
+    const gain=Math.min(maxHealth-health,points);
+    if(gain>0){
+      healing.credit(gain);
+      setHealth(health+gain);
+    }
+  },
+};
 let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
@@ -355,7 +373,8 @@ const healthLabel = el("health");
 const healthFill = el("fill");
 const healthMeter = healthFill.parentElement!;
 function setHealth(value: number, attacker?: T.Object3D) {
-  health = value;
+  health = Math.min(maxHealth,value);
+  if (health===maxHealth && healing.active) healing.finish();
   hero.injuries!.setHealth(health, attacker);
   const shown = health > 0 ? Math.max(1, Math.floor(health)) : 0;
   healthLabel.textContent = shown + " / " + maxHealth;
@@ -515,6 +534,17 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
+  if(id==="sanguine-amethyst"){
+    if(!equippedGem){
+      equippedGem=swordAmethyst();
+      equippedGem.position.copy(amethystSeat);
+      (equippedGem.material as T.ShaderMaterial).uniforms.amethystPulse=gemFlash;
+      hero.bladeHeel.parent!.add(equippedGem);
+    }
+    equippedGem.visible=true;
+    gemFlash.value=1;
+    return;
+  }
   if(id==="feather-cloak"){
     if(!equippedCloak){
       const cape=hero.root.getObjectByName("cape")!;
@@ -596,20 +626,30 @@ function beginReward(corpse:T.Vector3){
     choicesUI.append(button);
   }
 }
-function finishPickup(){
+function claimPickup(){
   if(!pickup || !reward)return;
   const item=reward.choices.find(item=>item.id===pickup!.slot.id)!;
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.id==="feather-cloak" ? "Leap again · Hold to glide" : item.name+" equipped");
+    notify(item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
+      item.id==="feather-cloak" ? "Leap again · Hold to glide" : item.name+" equipped");
   }
-  pickup=undefined;gait.pickup=undefined;
 }
 function cancelPickup(){
   if(!pickup)return;
-  if(pickup.slot.inHand)finishPickup();
-  else {pickup=undefined;gait.pickup=undefined;game.dataset.reward="offering";}
+  const {slot}=pickup;
+  if(ownedRewards.has(slot.id) || (slot.inHand && slot.id!=="sanguine-amethyst")){
+    if(!ownedRewards.has(slot.id))claimPickup();
+    pickup=undefined;gait.pickup=undefined;
+    return;
+  }
+  if(slot.inHand && reward){
+    reward.root.worldToLocal(slot.model.position.copy(slot.mark));
+    slot.model.children[0].quaternion.copy(amethystOnCloth);
+    slot.inHand=false;
+  }
+  pickup=undefined;gait.pickup=undefined;game.dataset.reward="offering";
 }
 function approachPickup(dt:number){
   if(!pickup || !reward)return;
@@ -626,7 +666,8 @@ function approachPickup(dt:number){
   if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
   pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
   const t=pickup.elapsed;
-  gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07))};
+  gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07)),
+    fitGem:slot.id==="sanguine-amethyst" ? T.MathUtils.smootherstep(t,.58,1.24)*(1-T.MathUtils.smootherstep(t,1.33,1.65)) : 0};
 }
 function updateRewardChoice(){
   if(!reward)return;
@@ -962,12 +1003,16 @@ const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
 const shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
 );
+function addCorpse(corpse:DeathFX){
+  if(ownedRewards.has("sanguine-amethyst"))corpse.blood.recall(bloodReceiver);
+  deaths.push(corpse);
+}
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
   e.hp -= 1;
   fighterBlood.hit(blow, e.hp <= 0);
   shake = 0.095 + 0.06 * attack.carry;
   if (e.hp <= 0) {
-    deaths.push(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(strikeNumber)));
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(strikeNumber)));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -1818,8 +1863,18 @@ function updateHero(dt: number) {
   poseImpact();
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(reward && pickup && pickup.elapsed>=.50){
-    reward.carry(pickup.slot,hero.supportPalm(pickupHand));
-    if(pickup.elapsed>=1.07)finishPickup();
+    const {slot,elapsed}=pickup;
+    const gem=slot.id==="sanguine-amethyst";
+    if(!ownedRewards.has(slot.id)){
+      reward.carry(slot,hero.supportPalm(pickupHand));
+      if(gem){
+        reward.root.getWorldQuaternion(canvasOrientation).invert();
+        hero.bladeHeel.parent!.getWorldQuaternion(gemOrientation).premultiply(canvasOrientation);
+        slot.model.children[0].quaternion.copy(amethystOnCloth).slerp(gemOrientation,gait.pickup?.fitGem ?? 0);
+      }
+      if(elapsed>=(gem ? 1.33 : 1.07))claimPickup();
+    }
+    if(elapsed>=(gem ? 1.65 : 1.07)){pickup=undefined;gait.pickup=undefined;}
   }
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.
@@ -1940,7 +1995,7 @@ function updateEnemies(dt: number) {
       if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
         healing.start(health, maxHealth, 1);
         rewardPending=boss.root.position.clone();
-        deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
+        addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
         fatalBossCut=undefined;
         boss=undefined;
       }
@@ -2180,6 +2235,8 @@ function advanceWave(dt: number) {
 }
 function reset() {
   clearReward();ownedRewards.clear();
+  if(equippedGem)equippedGem.visible=false;
+  gemFlash.value=0;
   if(equippedCloak)equippedCloak.visible=false;
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
@@ -2360,6 +2417,7 @@ function renderFrame(now: number) {
       const step = dt / ticks;
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
+        gemFlash.value=Math.max(0,gemFlash.value-step*4);
         updateHero(step);
         advanceSlamWave(step);
         if(reward)reward.update(step);

@@ -16,11 +16,11 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-test("each boss offers the unclaimed rewards and a new run restores both choices", () => {
-  const ids = ["feather-cloak","feathered-moccasins"];
+test("each boss offers the unclaimed rewards and a new run restores all three choices", () => {
+  const ids = ["feather-cloak","feathered-moccasins","sanguine-amethyst"];
   assert.deepEqual(drawRewards(new Set()).map(r=>r.id).sort(),ids);
   for (const id of ids)
-    assert.deepEqual(drawRewards(new Set([id])).map(r=>r.id),ids.filter(item=>item!==id));
+    assert.deepEqual(drawRewards(new Set([id])).map(r=>r.id).sort(),ids.filter(item=>item!==id));
   assert.deepEqual(drawRewards(new Set(ids)),[]);
 });
 
@@ -74,7 +74,7 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   assert.ok(cloak.model.visible && !stage.select(cloak.id,owned));
   for (let i=0;i<160;i++)stage.update(1/60);
   assert.equal(cloak.model.visible,false);
-  assert.deepEqual(drawRewards(owned).map(r=>r.id),["feather-cloak"]);
+  assert.deepEqual(drawRewards(owned).map(r=>r.id).sort(),["feather-cloak","sanguine-amethyst"]);
 });
 
 test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {
@@ -458,4 +458,53 @@ test("an equipped top-speed runner lifts a continuous plume and keeps the entry 
 test("common enemy durability follows size",()=>{
   assert.deepEqual(Object.fromEntries(bestiary.map(s=>[s.species,hitsBySize[s.sizeClass]])),
     {bull:3,crocodile:2,goat:2,wolf:1,hyena:1});
+});
+
+test("fatal spray curls back to a moving torso and pays four vitality on contact", async () => {
+  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const blow = { point: new Vector3(1, 1, -.5), travel: new Vector3(1, 0, 0), plane: new Plane(new Vector3(0, 0, 1), 0), speed: 10 };
+  for (const hz of [30, 120]) {
+    const torso = new Group(), earnt = [];
+    const spill = new BloodSpill(new Scene(), blow, true);
+    try {
+      spill.recall({ torso, alive: () => true, absorb: amount => earnt.push(amount) });
+      const jets = spill.drops.filter(drop => drop.arc);
+      const leading = jets.filter(drop => drop.arc.heal);
+      assert.equal(leading.length, 4);
+      assert.ok(jets.length < spill.drops.length);
+      const outward = leading[0].p.x;
+      const at = new Vector3();
+      for (let i = 1; i <= hz * 1.3; i++) {
+        torso.position.set(-i / hz * 6, .45 * Math.sin(i / hz * 4), i / hz * 3);
+        const last = earnt.length;
+        spill.update(1 / hz);
+        if (i === Math.round(.1 * hz)) assert.ok(leading[0].p.x > outward + .05);
+        if (i / hz < .65) assert.equal(earnt.length, 0);
+        if (earnt.length > last) {
+          torso.localToWorld(at.set(0, .16, -.025));
+          assert.ok(leading.some(drop => drop.p.distanceTo(at) < 1e-7));
+        }
+      }
+      assert.deepEqual(earnt, [1, 1, 1, 1]);
+      assert.ok(spill.spots > 0);
+      assert.ok(jets.every(d => !spill.drops.includes(d)));
+    } finally { spill.dispose(); }
+  }
+});
+
+test("ordinary wounds and an interrupted return cannot award vitality", async () => {
+  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const blow = { point: new Vector3(1, 1, 0), travel: new Vector3(1, 0, 0), plane: new Plane(new Vector3(0, 0, 1), 0), speed: 10 };
+  for (const lethal of [false, true]) {
+    let alive = true;
+    const spill = new BloodSpill(new Scene(), blow, lethal);
+    try {
+      spill.recall({ torso: new Group(), alive: () => alive, absorb: () => assert.fail("unexpected healing") });
+      assert.equal(spill.drops.some(d => d.arc), lethal);
+      spill.update(.1);
+      alive = false;
+      for (let i = 0; i < 100; i++)spill.update(1 / 60);
+      assert.ok(spill.drops.every(d => !d.arc));
+    } finally { spill.dispose(); }
+  }
 });

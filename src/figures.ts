@@ -30,6 +30,7 @@ import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, type HeroPart } from "./heroSurface";
+import { amethystSeat } from "./swordAmethyst";
 import { greatsword } from "./greatsword";
 import {
   beastDimensions,
@@ -1447,6 +1448,8 @@ export class Figure {
       blade.lerp(guard.blade,guard.entry).normalize();
     }
     if(pickup)blade.lerp(new THREE.Vector3(.48,.81,.32),pickup.weight).normalize();
+    const fitGem = pickup?.fitGem ?? 0;
+    if (fitGem) blade.lerp(new THREE.Vector3(-.46,.81,-.36).normalize(),fitGem).normalize();
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -1488,6 +1491,7 @@ export class Figure {
     if (guard) {
       wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
     }
+    if (fitGem) wrist.lerp(new THREE.Vector3(.095,.12,-.21),fitGem);
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
     const leftReach = this.arms[0].node.position
       .clone()
@@ -1548,6 +1552,10 @@ export class Figure {
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
+    if(fitGem) {
+      const socket=amethystSeat.clone().applyQuaternion(swordBasis).applyQuaternion(inChest).add(wrist);
+      support.lerp(socket,fitGem);
+    }
     solveLimb(
       this.arms[0],
       this.forearms[0],
@@ -1611,7 +1619,7 @@ export class DeathFX {
   private readonly remains = new THREE.Group();
   readonly caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
   private sinkDepth = 1;
-  private readonly blood: BloodSpill;
+  readonly blood: BloodSpill;
   private readonly floor: number;
   private readonly organs: OrganSpill[] = [];
   private readonly fractures: THREE.Mesh[] = [];
