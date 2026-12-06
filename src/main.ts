@@ -2720,7 +2720,7 @@ function advanceWave(dt: number) {
   if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
-  const hour = devFixtures && query.has("hour") ? Number(query.get("hour")) : startingHour;
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : startingHour;
   dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
   syncWorldLighting();
   clearReward();ownedRewards.clear();

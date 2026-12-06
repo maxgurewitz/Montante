@@ -1,7 +1,7 @@
 import * as T from "three";
 
 export const daySeconds = 240;
-export const startingHour = 16;
+export const startingHour = 7.5;
 
 function skyStop(hour: number, key: number, power: number, fill: number, bounce: number,
   horizon: number, zenith: number, diffusion: number, fog: number) {

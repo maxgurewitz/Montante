@@ -31,7 +31,7 @@ Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped
 
 The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs reward preview](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
 
-Add `hour` to a development or QA URL to start the cycle at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
+Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
@@ -60,7 +60,7 @@ Enemies telegraph their attacks. Step out of reach during the windup, then close
 
 ## World and rendering
 
-A day lasts four minutes of play. Runs begin in late afternoon. Low sunlight casts long shadows west at sunrise and east at sunset. Midday brings shorter, sharper shadows, and moonlight gives the terrain and steel a cool cast at night. The sky clock pauses with the game and continues across waves.
+A day lasts four minutes of play. New runs begin at 7:30 a.m., with the sun already above the eastern horizon. Low sunlight casts long shadows west at sunrise and east at sunset. Midday brings shorter, sharper shadows, and moonlight gives the terrain and steel a cool cast at night. The sky clock pauses with the game and continues across waves.
 
 The flat landscape extends in every direction. Irregular beds of matted grass, brown soil and chipped shale are sampled in world coordinates, so patches reappear when you retrace your steps. A small blue-white fairy circles the fighter and banks into turns as it follows. Set the terrain seed with a URL such as `/?seed=848`.
 

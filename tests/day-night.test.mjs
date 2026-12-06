@@ -11,6 +11,13 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
+test("a new run opens at 7:30 in the morning with the sun above the eastern horizon", () => {
+  const cycle = new DayNightCycle();
+  const {solar} = cycle.uniform.value;
+  assert.equal(cycle.hour, 7.5);
+  assert.ok(solar.x > 0 && solar.y > 0);
+});
+
 test("the sky and shadows cross midnight continuously at different frame rates", () => {
   for (const hz of [20, 60, 120]) {
     const cycle = new DayNightCycle();
@@ -21,9 +28,9 @@ test("the sky and shadows cross midnight continuously at different frame rates",
     assert.ok(cycle.uniform.value.direction.distanceTo(initial)<1e-8);
   }
   const cycle = new DayNightCycle();
-  let before = cycle.uniform.value.direction.clone();
+  const start = cycle.hour, before = cycle.uniform.value.direction.clone();
   for (let i=0;i<1440;i++) {
-    cycle.setHour(16+i/60);
+    cycle.setHour(start+i/60);
     const {direction,diffusion,shadowStrength}=cycle.uniform.value;
     assert.ok(before.angleTo(direction)<.13);
     assert.ok(Math.abs(direction.length()-1)<1e-8 && direction.y>0);
@@ -35,6 +42,7 @@ test("the sky and shadows cross midnight continuously at different frame rates",
 test("dawn and dusk cast opposing long shadows, and moonlit material clones keep following the clock", () => {
   const geometry = new BufferGeometry(), original=splatMesh(geometry).material, copy=original.clone();
   const light=copy.uniforms.daylight.value;
+  const originalHour=dayNight.hour;
   try {
     assert.equal(light,dayNight.uniform.value);
     assert.equal(copy.uniforms.companion.value,original.uniforms.companion.value);
@@ -51,7 +59,7 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
     assert.ok(light.solar.y<0 && light.lunar.y>0 && light.direct.b>light.direct.r);
     assert.ok(light.direct.r<noon*.3 && light.ambient.b>light.ambient.r);
   } finally {
-    dayNight.setHour(16);
+    dayNight.setHour(originalHour);
     original.dispose(); copy.dispose(); geometry.dispose();
   }
 });
