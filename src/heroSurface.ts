@@ -2,7 +2,7 @@ import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
 import { bodySurface, fitClothing } from "./fittedAnatomy";
-import { greatsword as bladeShape } from "./greatsword";
+import { greatsword as bladeShape, swordPoint } from "./greatsword";
 
 export type HeroPart =
   | "hip"
@@ -994,6 +994,42 @@ function greatsword(s: Surface) {
       (2*v-1)*mix(depths[k],depths[k+1],u),
     ), 6, 4, 0x42484a, forged);
   }
+}
+
+// The open socket jackets the old chisel point. Both versions use weapon
+// coordinates so blood marks and the reflected kill flash run across the joint.
+export function buildSwordPoint(): Splat[] {
+  const s = new Surface();
+  const { socket, taperStart, halfWidth, tip } = swordPoint;
+  const sections = [-1, -.77, -.08, .8, 1], depths = [.003, .038, .049, .037, .003];
+  const rows = [
+    [socket, .177, 1.08, .009], [socket + .037, .178, 1.08, .009],
+    [socket + .057, .173, 1, .009], [taperStart, halfWidth, .83, .011],
+    [tip, bladeShape.tipHalfWidth, .043, bladeShape.tipOffset],
+  ];
+  for (const side of [-1, 1]) {
+    for (let r = 1; r < rows.length; r++) {
+      const a = rows[r-1], b = rows[r];
+      for (let k = 0; k < sections.length-1; k++) {
+        const bevel = k === 0 || k === 3;
+        const facet: Sheet = (u,t) => vector(
+          mix(a[3],b[3],t) + mix(a[1],b[1],t) * mix(sections[k],sections[k+1],u),
+          mix(a[0],b[0],t),
+          side * mix(depths[k],depths[k+1],u) * mix(a[2],b[2],t),
+        );
+        const color = r < 3 ? (bevel ? 0xa4a49d : 0x514e49) :
+          bevel ? (k === 0 ? 0x879599 : 0xc6c8bb) : (k === 1 ? 0x41484c : 0x333a3e);
+        s.sheet(facet, bevel ? 3 : 6, Math.max(2,Math.ceil((b[0]-a[0])*28)), color, bevel ? silver : blackened);
+      }
+    }
+    // The dark hollow at the mouth slips over the old blade. Leave it open
+    // between the lips so the socket reads as a fitting on the cloth.
+    s.sheet((u,t) => vector(.009+(u*2-1)*.17,socket,side*mix(.028,.045,t)*(1-.6*Math.abs(2*u-1))),
+      22, 3, 0x888681, iron);
+    for (const x of [-.085,.09])
+      s.stud(vector(x,socket+.092,side*.044),.013,0x979286,steel);
+  }
+  return s.items;
 }
 
 export function buildHeroPart(kind: HeroPart, side: number): Splat[] {

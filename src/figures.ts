@@ -29,9 +29,9 @@ import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
-import { buildHeroPart, type HeroPart } from "./heroSurface";
+import { buildHeroPart, buildSwordPoint, type HeroPart } from "./heroSurface";
 import { amethystSeat } from "./swordAmethyst";
-import { greatsword } from "./greatsword";
+import { greatsword, swordPoint, bladeLength } from "./greatsword";
 import {
   beastDimensions,
   buildEnemyPart,
@@ -396,6 +396,7 @@ export class Figure {
       const blade = this.weapon.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
       blade.material.defines.SWORD_BLADE = 1;
       blade.material.uniforms.killPulse=killFlash.uniform;
+      blade.material.uniforms.cuttingLength=this.cuttingLength;
       this.cloth = new CapeCloth(cape.node, [
         [hip.node, this.head.node, 0.21],
         ...this.arms.map((arm,i): [THREE.Object3D, THREE.Object3D, number] =>
@@ -419,6 +420,26 @@ export class Figure {
     this.bladeTip.position.y = greatsword.tip;
     (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
     this.animate(0, 0, -1, 1, 0);
+  }
+
+  // Keep the graft in the same local space and material as the original blade.
+  // A bloodied material can be installed before or after the point is fitted.
+  pointCaster?: {root:THREE.Group; bones:{node:THREE.Mesh}[]};
+  private readonly cuttingLength = {value:bladeLength};
+
+  setSwordPoint(enabled:boolean) {
+    const weapon=this.weapon!.node, base=weapon.children[0] as THREE.Mesh;
+    if(enabled && !this.pointCaster){
+      const point=cloud(buildSwordPoint());
+      (point.material as THREE.Material).dispose();
+      point.material=base.material;
+      point.name="Grafted point";
+      base.add(point);
+      this.pointCaster={root:weapon,bones:[{node:point}]};
+    }
+    if(this.pointCaster)this.pointCaster.bones[0].node.visible=enabled;
+    this.bladeTip.position.y=enabled ? swordPoint.tip : greatsword.tip;
+    this.cuttingLength.value=this.bladeTip.position.y-greatsword.heel;
   }
 
   braceOnHands() {
@@ -1447,9 +1468,12 @@ export class Figure {
       blade.lerp(new THREE.Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
       blade.lerp(guard.blade,guard.entry).normalize();
     }
-    if(pickup)blade.lerp(new THREE.Vector3(.48,.81,.32),pickup.weight).normalize();
+    const dock=pickup?.fitPoint, dockWeight=dock ? pickup!.weight : 0;
+    if(pickup && !dock)blade.lerp(new THREE.Vector3(.48,.81,.32),pickup.weight).normalize();
     const fitGem = pickup?.fitGem ?? 0;
     if (fitGem) blade.lerp(new THREE.Vector3(-.46,.81,-.36).normalize(),fitGem).normalize();
+    const dockRotation=dock && this.root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(dock.rotation);
+    if(dockRotation)blade.lerp(new THREE.Vector3(0,1,0).applyQuaternion(dockRotation),dockWeight).normalize();
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -1492,6 +1516,7 @@ export class Figure {
       wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
     }
     if (fitGem) wrist.lerp(new THREE.Vector3(.095,.12,-.21),fitGem);
+    if(dock)wrist.lerp(this.spine.node.worldToLocal(dock.grip.clone()),dockWeight);
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
     const leftReach = this.arms[0].node.position
       .clone()
@@ -1542,6 +1567,7 @@ export class Figure {
     const swordBasis = new THREE.Quaternion().setFromRotationMatrix(
       new THREE.Matrix4().makeBasis(width, blade, face),
     );
+    if(dockRotation)swordBasis.slerp(dockRotation,dockWeight);
     const hand = this.weapon!.node.position;
     const rightElbow = new THREE.Vector3(0.42, -0.94, 0.16).lerp(
       new THREE.Vector3(1, -0.38, 0.44),
@@ -1551,7 +1577,7 @@ export class Figure {
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
-    if(pickup)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
+    if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     if(fitGem) {
       const socket=amethystSeat.clone().applyQuaternion(swordBasis).applyQuaternion(inChest).add(wrist);
       support.lerp(socket,fitGem);
@@ -1576,6 +1602,7 @@ export class Figure {
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
     this.wounds.dispose();
+    this.pointCaster?.bones[0].node.geometry.dispose();
     for (const bone of this.bones) {
       release(bone.geometryKey);
       bone.node.removeFromParent();

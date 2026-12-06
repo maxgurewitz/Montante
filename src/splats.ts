@@ -542,6 +542,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef SWORD_BLADE
+uniform float cuttingLength;
+#endif
 #ifdef SWORD_AMETHYST
 uniform float amethystPulse;
 #endif
@@ -1281,7 +1284,7 @@ void main() {
   #endif
   #ifdef SWORD_BLADE
     if(surface.y>=.295 && killPulse.x>.0001){
-      float along=(surface.y-.295)/2.105 + surface.x*.34;
+      float along=(surface.y-.295)/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;
       lit+=vec3(1.28,1.46,1.65)*killPulse.x*(exp(-band*band)+.17*exp(-.14*band*band));
       accent=1.;

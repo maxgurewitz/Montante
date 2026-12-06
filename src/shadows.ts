@@ -146,6 +146,7 @@ export class FigureShadows {
       proxy.visible=Math.abs(slot.mesh.position.x-origin.x)<38 && Math.abs(slot.mesh.position.z-origin.y)<49;
     }
     const active = new Set<Caster>([hero, ...enemies.map(e => e.fig)]);
+    if(hero.pointCaster?.bones[0].node.visible)active.add(hero.pointCaster);
     if(boss) active.add(boss);
     if(keeper?.root.visible) active.add(keeper);
     for(const corpse of remains) if(corpse.caster) active.add(corpse.caster);

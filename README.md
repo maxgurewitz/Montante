@@ -23,6 +23,8 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to start on wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
+The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**.
+
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
 ## Controls
@@ -36,7 +38,7 @@ For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The 
 | Turn the camera | Drag across the battlefield | Right-drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
 
-After each boss, choose one of the lift keeper’s unclaimed rewards. Feathered moccasins improve sprinting. The feather cloak gives higher, longer leaps. Press Leap (Space on desktop) again in the air for a second jump, or hold it to glide on descent. A sword slam from above the ordinary sprint-jump apex sends out a dust ring that knocks nearby beasts back. Its reach scales with the highest point of the jump. The Sanguine amethyst fits into the sword’s hilt. Four streams of blood curl back from each slain enemy and restore one vitality each as they reach the fighter.
+After each boss, choose one of the lift keeper’s unclaimed rewards. Feathered moccasins improve sprinting. The feather cloak gives higher, longer leaps. Press Leap (Space on desktop) again in the air for a second jump, or hold it to glide on descent. A sword slam from above the ordinary sprint-jump apex sends out a dust ring that knocks nearby beasts back. Its reach scales with the highest point of the jump. The Sanguine amethyst fits into the sword’s hilt. Four streams of blood curl back from each slain enemy and restore one vitality each as they reach the fighter. The Grafted point sleeves over the sword tip and extends the cutting edge and its reach by 50%.
 
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.
 

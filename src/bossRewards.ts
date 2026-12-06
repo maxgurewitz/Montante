@@ -1,5 +1,8 @@
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
+import { buildSwordPoint } from "./heroSurface";
+import { pointCenter } from "./greatsword";
+import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRoof } from "./keeperLift";
@@ -13,19 +16,30 @@ function displayBoots(){
   }
   return pair;
 }
+function displaySwordPoint(){
+  const group=new T.Group(), point=cloud(buildSwordPoint());
+  point.rotation.x=-Math.PI/2;
+  point.position.z=pointCenter;
+  group.add(point);
+  return group;
+}
 export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
   {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", model:displayAmethyst, footprint:[.25,.28]},
+  {id:"grafted-point", name:"Grafted point", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
-export function drawRewards(owned:ReadonlySet<RewardId>){
+export function drawRewards(owned:ReadonlySet<RewardId>, preview?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
   }
-  return remaining.slice(0,3);
+  const offer=remaining.slice(0,3);
+  const requested=preview && remaining.find(item=>item.id===preview);
+  if(requested && !offer.includes(requested))offer[2]=requested;
+  return offer;
 }
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
@@ -119,8 +133,8 @@ export class BossRewards {
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
 
-  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise){
-    this.choices=drawRewards(owned);
+  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId){
+    this.choices=drawRewards(owned,preview);
     this.root.name="The lift keeper";this.root.position.copy(position);this.root.position.y=groundY;this.root.rotation.y=yaw;
     const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});
     const iron=new T.MeshStandardMaterial({color:0x393838,roughness:.81,metalness:.22});
@@ -164,10 +178,11 @@ export class BossRewards {
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
     for(const [i,choice] of this.choices.entries()){
       const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
-      const shadow=add(this.root,new T.PlaneGeometry(...choice.footprint),shade,offset,.084,1.11);
+      const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
+      const shadow=add(this.root,new T.PlaneGeometry(...choice.footprint),shade,offset,.084,centerZ+.03);
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
-      model.position.set(offset,.142,1.08);
+      model.position.set(offset,.142,centerZ);
       const reveal=canvasReveal(model,shadow);
       this.root.add(model);
       this.slots.push({id:choice.id,mark:this.root.localToWorld(model.position.clone()),offset,model,shadow,inHand:false,reveal});

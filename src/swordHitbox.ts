@@ -1,26 +1,37 @@
 import { Box3, Matrix4, Mesh, Triangle, Vector3 } from "three";
 import { ConvexHull } from "three/addons/math/ConvexHull.js";
-import { greatsword } from "./greatsword";
+import { greatsword, swordPoint } from "./greatsword";
 
 // Sweep the padded cross-sections from one animated heel pose to the next.
 const edgeAllowance = .08, tipAllowance = .18;
-const profile: Vector3[] = [];
-for (const [height, center, halfWidth, thickness] of [
-  [0, 0, greatsword.heelHalfWidth, .05],
-  [greatsword.taperStart - greatsword.heel, 0, greatsword.taperHalfWidth, .05],
-  [greatsword.tip - greatsword.heel + tipAllowance, greatsword.tipOffset, greatsword.tipHalfWidth, .025],
-]) {
-  for (const side of [-1, 1]) for (const face of [-1, 1])
-    profile.push(new Vector3(center + side * (halfWidth + edgeAllowance), height, face * thickness));
+function bladeProfile(extended: boolean) {
+  const sections = [
+    [greatsword.heel, 0, greatsword.heelHalfWidth, .05],
+    [greatsword.taperStart, 0, greatsword.taperHalfWidth, .05],
+  ];
+  if (extended) sections.push([swordPoint.taperStart, .011, swordPoint.halfWidth, .05]);
+  sections.push([(extended ? swordPoint.tip : greatsword.tip) + tipAllowance,
+    greatsword.tipOffset, greatsword.tipHalfWidth, .025]);
+  const points: Vector3[] = [];
+  for (const [height, center, halfWidth, thickness] of sections)
+    for (const side of [-1, 1]) for (const face of [-1, 1])
+      points.push(new Vector3(center + side*(halfWidth+edgeAllowance), height-greatsword.heel, face*thickness));
+  return points;
 }
+const ordinary = bladeProfile(false), extended = bladeProfile(true);
 
 export class BladeVolume {
   readonly bounds = new Box3();
-  protected readonly corners = Array.from({ length: profile.length * 2 }, () => new Vector3());
+  protected readonly corners: Vector3[] = [];
   private readonly hull = new ConvexHull();
   private readonly targetBounds = new Box3();
   private readonly sample = new Vector3();
   private readonly face = new Triangle();
+
+  protected sizeCorners(count: number) {
+    while (this.corners.length < count) this.corners.push(new Vector3());
+    this.corners.length = count;
+  }
 
   protected build() {
     this.bounds.setFromPoints(this.corners);
@@ -28,6 +39,7 @@ export class BladeVolume {
   }
 
   mapFrom(source: BladeVolume, transform: (p: Vector3) => Vector3) {
+    this.sizeCorners(source.corners.length);
     this.corners.forEach((p, i) => p.copy(transform(source.corners[i])));
     this.build();
     return this;
@@ -61,7 +73,9 @@ export class BladeVolume {
 }
 
 export class SwordHitbox extends BladeVolume {
-  sweep(previousHeel: Matrix4, currentHeel: Matrix4) {
+  sweep(previousHeel: Matrix4, currentHeel: Matrix4, hasPoint = false) {
+    const profile = hasPoint ? extended : ordinary;
+    this.sizeCorners(2 * profile.length);
     profile.forEach((p, i) => {
       this.corners[i].copy(p).applyMatrix4(previousHeel);
       this.corners[i + profile.length].copy(p).applyMatrix4(currentHeel);

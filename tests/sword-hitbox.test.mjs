@@ -3,22 +3,23 @@ import { after, before, test } from "node:test";
 import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Sphere, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, SwordHitbox, bladeContact, ramContact, trunkContact;
+let server, SwordHitbox, BladeVolume, bladeLength, bladeContact, ramContact, trunkContact;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts"));
+  ({ SwordHitbox, BladeVolume } = await server.ssrLoadModule("/src/swordHitbox.ts"));
+  ({ bladeLength } = await server.ssrLoadModule("/src/greatsword.ts"));
   ({ bladeContact } = await server.ssrLoadModule("/src/sever.ts"));
   ({ ramContact } = await server.ssrLoadModule("/src/chimeraRam.ts"));
   ({ trunkContact } = await server.ssrLoadModule("/src/treeBreak.ts"));
 });
 after(() => server?.close());
 
-function sweep(from, to) {
+function sweep(from, to, extended = false, volume = new SwordHitbox()) {
+  const reach = bladeLength * (extended ? 1.5 : 1);
   const endpoint = (matrix, y) => new Vector3(0, y, 0).applyMatrix4(matrix);
-  const a = new Triangle(endpoint(from, 0), endpoint(from, 2.105), endpoint(to, 2.105));
+  const a = new Triangle(endpoint(from, 0), endpoint(from, reach), endpoint(to, reach));
   const b = new Triangle(a.a, a.c, endpoint(to, 0));
-  const volume = new SwordHitbox();
-  volume.sweep(from, to);
+  volume.sweep(from, to, extended);
   return { a, b, volume };
 }
 
@@ -74,6 +75,26 @@ test("between-frame edge and tip grazes hit enemy skin, the ram and bark in eith
       }
       mesh.geometry.dispose();
       mesh.material.dispose();
+    }
+  }
+});
+
+test("fitting the point extends ordinary, boss and tree contact, including the swept bevel", () => {
+  const volume = new SwordHitbox(), local = new BladeVolume();
+  const from = new Matrix4().makeTranslation(0,0,-.3), to = new Matrix4().makeTranslation(0,0,.3);
+  const transform = new Matrix4().makeRotationZ(1.2).setPosition(7,-2,3);
+  for (const extended of [false, true, false]) {
+    const {a,b} = sweep(from, to, extended, volume);
+    local.mapFrom(volume,p=>p.clone().applyMatrix4(transform));
+    const length = extended ? 1.5*bladeLength : bladeLength;
+    assert.ok(Math.abs(volume.bounds.max.y-length-.18)<1e-8);
+    for (const [x,y,expected] of [[.17,2.7,extended],[.035,3.28,extended],[.035,3.36,false],[.34,2.7,false]]) {
+      const mesh = target(x,y,0);
+      assert.equal(!!bladeContact(mesh,a,b,volume),expected);
+      assert.equal(!!ramContact(mesh,a,b,undefined,volume),expected);
+      assert.equal(!!trunkContact([{center:mesh.position,radius:.008}],a,b,volume),expected);
+      assert.equal(local.contains(mesh.position.clone().applyMatrix4(transform)),expected);
+      mesh.geometry.dispose();mesh.material.dispose();
     }
   }
 });

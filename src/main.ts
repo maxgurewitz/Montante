@@ -24,7 +24,7 @@ import {
 import { featherCloak } from "./featherCloak";
 import { SlamWave } from "./slamWave";
 import { LeapArc, normalLeapCeiling, slamRadius } from "./leapArc";
-import { BossRewards, type RewardId, type RewardSlot } from "./bossRewards";
+import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
 import { moccasin } from "./rewardModels";
@@ -40,6 +40,7 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill, type BloodReceiver } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
+import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
 import { bestiary, hitsBySize, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
@@ -270,7 +271,7 @@ let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
-const marker=new T.Vector3();
+const marker=new T.Vector3(), choiceEdge=new T.Vector3();
 let strikeNumber=0;
 let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
 const bossHeadsHit = new Set<ChimeraHead>();
@@ -534,6 +535,10 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
+  if(id==="grafted-point"){
+    hero.setSwordPoint(true);
+    return;
+  }
   if(id==="sanguine-amethyst"){
     if(!equippedGem){
       equippedGem=swordAmethyst();
@@ -589,8 +594,16 @@ function beginReward(corpse:T.Vector3){
     const sightline=new T.Line3(camera.position,roof);
     const nearest=new T.Vector3();
     let clear=Math.min(p.distanceTo(corpse)-2,6);
+    const fitting=p.clone().addScaledVector(ahead,-pointStandZ);
+    let fittingSpace=Infinity;
     for(const tree of trees.slots)if(!tree.top){
       const trunk=tree.mesh.position;
+      // Allow for the three positions along the cloth and the fighter's radius.
+      if(!ownedRewards.has("grafted-point")){
+        const width=T.MathUtils.clamp(right.dot(trunk.clone().sub(fitting)),-.85,.85);
+        const stand=fitting.clone().addScaledVector(right,width);
+        fittingSpace=Math.min(fittingSpace,stand.distanceTo(trunk)-.60-.34*tree.mesh.scale.x);
+      }
       const crown=trunk.clone();crown.y+=3.4*tree.mesh.scale.y;
       sightline.closestPointToPoint(crown,true,nearest);
       clear=Math.min(clear,p.distanceTo(trunk)-2,nearest.distanceTo(crown)-2.8*tree.mesh.scale.x);
@@ -601,11 +614,13 @@ function beginReward(corpse:T.Vector3){
       corner.y=back?2.54:.06;corner.project(camera);
       outside=Math.max(outside,Math.abs(corner.x)-.91,corner.y-.74,-corner.y-.87);
     }
-    const score=Math.min(3,clear)-distance*.14-Math.abs(screen.x)*.75-16*outside;
+    const score=Math.min(3,clear)+32*Math.min(0,fittingSpace)-distance*.14-Math.abs(screen.x)*.75-16*outside;
     if(score>best){best=score;spot.copy(p);}
   }
   rewardPending=undefined;
-  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down));
+  const preview=devFixtures && fixture?.id==="boss-reward"
+    ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
+  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview);
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,1.55);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,1.19);
   game.dataset.reward="arriving";
@@ -615,7 +630,10 @@ function beginReward(corpse:T.Vector3){
     button.setAttribute("aria-label","Equip "+item.name);
     button.onclick=()=>{
       if(mode!=="playing" || !reward?.selectable || pickup)return;
-      const stand=reward.root.localToWorld(new T.Vector3(slot.offset+.12,0,1.51));
+      const stand=slot.id==="grafted-point"
+        ? new T.Vector3(slot.offset-.075,0,pointStandZ)
+        : new T.Vector3(slot.offset+.12,0,1.51);
+      reward.root.localToWorld(stand);
       const opening=reward.opening;
       const route=new Navigation((x,z,r)=>
         Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
@@ -632,7 +650,8 @@ function claimPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
+    notify(item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
+      item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
       item.id==="feather-cloak" ? "Leap again · Hold to glide" : item.name+" equipped");
   }
 }
@@ -666,6 +685,17 @@ function approachPickup(dt:number){
   if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
   pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
   const t=pickup.elapsed;
+  if(slot.id==="grafted-point"){
+    // Brace the loose socket on the cloth. Keeping both hands on the grip,
+    // feed the last stretch of the original point inside, then lift the blade.
+    const lower=T.MathUtils.smootherstep(t,0,.72);
+    const lift=1-T.MathUtils.smootherstep(t,1.34,2.08);
+    const rotation=slot.model.children[0].getWorldQuaternion(new T.Quaternion());
+    const leadIn=.23*(1-T.MathUtils.smootherstep(t,.75,1.25));
+    const grip=new T.Vector3(0,-pointCenter-leadIn,0).applyQuaternion(rotation).add(slot.mark);
+    gait.pickup={target:slot.mark,weight:lower*lift,fitPoint:{grip,rotation}};
+    return;
+  }
   gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07)),
     fitGem:slot.id==="sanguine-amethyst" ? T.MathUtils.smootherstep(t,.58,1.24)*(1-T.MathUtils.smootherstep(t,1.33,1.65)) : 0};
 }
@@ -686,8 +716,20 @@ function updateRewardChoice(){
     button.style.left=((marker.x+1)*width*.5)+"px";
     button.style.top=((1-marker.y)*height*.5)+"px";
     const unit=.5*height*camera.zoom/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.position.distanceTo(slot.mark));
-    button.style.width=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit)+"px";
-    button.style.height=Math.max(46,.70*unit)+"px";
+    let w=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit), h=Math.max(46,.70*unit);
+    if(slot.id==="grafted-point"){
+      const point=slot.model.children[0];
+      for(const y of [swordPoint.socket,swordPoint.taperStart,swordPoint.tip]){
+        for(const side of [-1,1]){
+          const halfWidth=y===swordPoint.tip ? .025 : .18;
+          point.localToWorld(choiceEdge.set(side*halfWidth,y,0)).project(camera);
+          w=Math.max(w,Math.abs(choiceEdge.x-marker.x)*width+6);
+          h=Math.max(h,Math.abs(choiceEdge.y-marker.y)*height+6);
+        }
+      }
+    }
+    button.style.width=w+"px";
+    button.style.height=h+"px";
   }
 }
 type LeapKind = "back" | "forward";
@@ -824,7 +866,7 @@ function strike(x: number, z: number) {
   if (directional) {
     heading = stickHeading(x, z);
   } else {
-    let best = 3.6;
+    let best = 3.6 + (hero.bladeTip.position.y - greatsword.tip);
     const target=boss?.aimPoint(player,best,withinArmReach);
     if(target) {
       best=player.distanceTo(target);
@@ -1188,13 +1230,13 @@ function swordBlow(point:T.Vector3, dt:number) {
 }
 
 function bladeContacts(dt: number) {
-  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld);
+  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld, ownedRewards.has("grafted-point"));
   const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt),
     withinArmReach, (point, felled) => sound.wood(point, felled), swordHitbox);
   if (wood) {
     shake = Math.max(shake, wood === "felled" ? .12 : .045);
   }
-  if(boss && !boss.dead && player.distanceToSquared(boss.root.position)<(4*boss.size+3)**2) {
+  if(boss && !boss.dead && player.distanceToSquared(boss.root.position)<(4*boss.size+.6+hero.bladeTip.position.y)**2) {
     boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach,swordHitbox);
     for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach,swordHitbox)) {
       const blow=swordBlow(hit.point,dt);
@@ -1864,17 +1906,18 @@ function updateHero(dt: number) {
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
-    const gem=slot.id==="sanguine-amethyst";
-    if(!ownedRewards.has(slot.id)){
+    const gem=slot.id==="sanguine-amethyst", point=slot.id==="grafted-point";
+    const claimAt=point ? 1.30 : gem ? 1.33 : 1.07;
+    if(!point && !ownedRewards.has(slot.id)){
       reward.carry(slot,hero.supportPalm(pickupHand));
       if(gem){
         reward.root.getWorldQuaternion(canvasOrientation).invert();
         hero.bladeHeel.parent!.getWorldQuaternion(gemOrientation).premultiply(canvasOrientation);
         slot.model.children[0].quaternion.copy(amethystOnCloth).slerp(gemOrientation,gait.pickup?.fitGem ?? 0);
       }
-      if(elapsed>=(gem ? 1.33 : 1.07))claimPickup();
     }
-    if(elapsed>=(gem ? 1.65 : 1.07)){pickup=undefined;gait.pickup=undefined;}
+    if(!ownedRewards.has(slot.id) && elapsed>=claimAt)claimPickup();
+    if(elapsed>=(point ? 2.08 : gem ? 1.65 : 1.07)){pickup=undefined;gait.pickup=undefined;}
   }
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.
@@ -2235,6 +2278,7 @@ function advanceWave(dt: number) {
 }
 function reset() {
   clearReward();ownedRewards.clear();
+  hero.setSwordPoint(false);
   if(equippedGem)equippedGem.visible=false;
   gemFlash.value=0;
   if(equippedCloak)equippedCloak.visible=false;

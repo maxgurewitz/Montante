@@ -16,11 +16,14 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-test("each boss offers the unclaimed rewards and a new run restores all three choices", () => {
-  const ids = ["feather-cloak","feathered-moccasins","sanguine-amethyst"];
-  assert.deepEqual(drawRewards(new Set()).map(r=>r.id).sort(),ids);
-  for (const id of ids)
-    assert.deepEqual(drawRewards(new Set([id])).map(r=>r.id).sort(),ids.filter(item=>item!==id));
+test("each boss offers up to three distinct unclaimed rewards", () => {
+  const ids = ["feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
+  for(const id of ids){
+    const choices=drawRewards(new Set(),id).map(r=>r.id);
+    assert.equal(choices.length,3);assert.equal(new Set(choices).size,3);
+    assert.ok(choices.includes(id) && choices.every(item=>ids.includes(item)));
+    assert.deepEqual(drawRewards(new Set([id]),id).map(r=>r.id).sort(),ids.filter(item=>item!==id));
+  }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
 });
 
@@ -34,7 +37,7 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   globalThis.document={createElement:()=>({getContext:()=>context})};
   t.after(()=>{delete globalThis.document});
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const terrain=new MeshBasicMaterial(), owned=new Set();
+  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point"]);
   const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;

@@ -1,4 +1,4 @@
-import { MathUtils, Vector2, type Vector3 } from "three";
+import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 10.5;
@@ -127,7 +127,7 @@ export function armArc(move: RunPose["special"]) {
 export interface RunPose {
   glide?: number;
   airKick?: number;
-  pickup?: { target:Vector3; weight:number; fitGem?:number };
+  pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion} };
   impact?: {
     x: number;
     z: number;
