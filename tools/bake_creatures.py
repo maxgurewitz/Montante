@@ -1,7 +1,7 @@
 """Bake original orthographic creature studies into articulated Gaussian surfaces.
 
-Pass a directory containing bull.png, crocodile.png, goat.png, wolf.png, hyena.png
-and monkey.png to prepare the plates. Without arguments rebake from the game atlases.
+Pass a directory containing bull.png, crocodile.png, goat.png, wolf.png, hyena.png,
+monkey.png and jackal.png to prepare the plates. Without arguments rebake from the game atlases.
 Requires Pillow and numpy. Alpha is the silhouette, RGB is the projected albedo.
 """
 from pathlib import Path
@@ -12,10 +12,10 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 OUT = Path(__file__).resolve().parents[1] / "src" / "creatures"
-SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey"]
+SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal"]
 # Separations between head, thorax, brachium and hind limb in the source studies.
 ROWS = [[0,267,536,814,1086], [0,214,516,816,1086], [0,233,539,811,1086],
-        [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448]]
+        [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448], [0,362,724,1086,1448]]
 TILE = 288
 # Approximate model-space width, height, depth for choosing sampling density.
 SIZE = [
@@ -24,7 +24,8 @@ SIZE = [
     [(1.21,.92,1.15),(.88,1.47,.52),(.32,1.66,.43),(.32,1.8,.54)],
     [(.81,.84,1.04),(1.09,1.52,.78),(.39,1.82,.51),(.39,1.7,.65)],
     [(.78,.71,.92),(1.03,1.35,.81),(.34,1.49,.44),(.33,1.35,.58)],
-    [(.78,.63,.68),(.66,1.02,.53),(.26,1.21,.34),(.28,1.04,.42)]
+    [(.78,.63,.68),(.66,1.02,.53),(.26,1.21,.34),(.28,1.04,.42)],
+    [(.66,1.00,.95),(.95,1.36,.59),(.33,1.57,.37),(.38,1.62,.59)]
 ]
 
 

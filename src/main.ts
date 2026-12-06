@@ -1,6 +1,6 @@
 import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
-import { advanceAttack, heavyAttacks, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
+import { advanceAttack, heavyAttacks, greatarrowStagger, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
 import { ObstacleStumble } from "./stumble";
@@ -48,8 +48,8 @@ import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
-import { EnemyProjectiles } from "./enemyProjectiles";
-import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow } from "./bestiary";
+import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
+import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -116,9 +116,10 @@ const slamWave = new SlamWave();
 const bombs = new CinderBombs();
 const enemyProjectiles = new EnemyProjectiles();
 const playerBeforeStep = new T.Vector3();
-const rockRelease = new T.Vector3();
+const shotOrigin = new T.Vector3();
 const rockOrientation = new T.Quaternion();
-const monkeyScreen = new T.Vector3();
+const rangedScreen = new T.Vector3();
+const previousFist=new T.Vector3(), meleePoint=new T.Vector3();
 scene.add(bombs.root,enemyProjectiles.root);
 hero.bones[0].node.add(bombs.belt);
 scene.add(hero.root, groundDirt.mesh, fairy.root, healing.sparks, slamWave.mesh);
@@ -141,7 +142,8 @@ type Enemy = {
   pace: number;
   pursuit: number;
   attackDistance: number;
-  rockAim?: T.Vector3;
+  aimPoint?: T.Vector3;
+  lastJackalMelee?: JackalMelee;
   velocity: T.Vector3;
   attackSide: number;
   ordinaryBeforeHeavy: number;
@@ -244,6 +246,7 @@ const fixtures = [
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
+  { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
@@ -480,12 +483,12 @@ function drillForm() {
   if (!fixture || wave!==fixture.wave) return;
   if (fixture.id==="minotaur") return 0;
   if (fixture.id==="monkey") return monkeyForm;
+  if (fixture.id==="jackal") return jackalForm;
 }
 function spawn() {
   const drill=drillForm();
   if (drill===undefined && !spawnBag.length) {
-    for (const [form, species] of bestiary.entries())
-      for (let i = 0; i < species.frequency; i++) spawnBag.push(form);
+    spawnBag.push(...waveSpawnBag(wave));
   }
   const slot = Math.floor(Math.random() * spawnBag.length);
   const form = drill ?? spawnBag[slot];
@@ -562,6 +565,7 @@ function nextWave(staged = false) {
   boss?.dispose();
   boss=undefined;
   wave++;
+  if (wave===jackalFirstWave) spawnBag.length=0;
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1276,7 +1280,8 @@ function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number
     direction,
   };
   e.cycle = -1;
-  e.rockAim = undefined;
+  e.aimPoint = undefined;
+  if(e.fig.archer) e.fig.archer.move=undefined;
   e.heavy = undefined;
   e.pursuit = 0;
   e.timer = e.stagger.duration + 0.18;
@@ -2289,15 +2294,43 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   }
 }
 
-const rockBlock = trees.projectileContact.bind(trees);
-function rockImpact(kind:"fighter"|"tree"|"ground",stone:T.Mesh,travel:T.Vector3,damage:number) {
+const projectileBlock = trees.projectileContact.bind(trees);
+function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind) {
+  const arrow=projectile==="greatarrow";
   if (kind==="fighter") {
-    hurtHero(damage,stone,.50,new T.Vector2(travel.x,travel.z).normalize());
+    hurtHero(damage,mesh,arrow ? 1.1 : .50,new T.Vector2(travel.x,travel.z).normalize(),arrow ? greatarrowStagger : undefined);
   } else {
-    sound.stoneImpact(stone.position,kind==="tree");
-    if (kind==="ground") groundDirt.stoneImpact(stone.position,travel);
+    if (arrow) sound.arrowHit(mesh.position);
+    else sound.stoneImpact(mesh.position,kind==="tree");
+    if (kind==="ground") groundDirt.stoneImpact(mesh.position,travel);
   }
 }
+// A tall bowman entering from the far edge of a phone screen can reach
+// melee distance before its hands come into view. Work around the fighter
+// toward the clearer side of the screen while preserving a shooting lane.
+const laneMotion=new T.Vector2();
+function archerLane(px:number,pz:number,distance:number,side:number) {
+  const bearing=Math.atan2(pz,px);
+  let best=Infinity, turn=0;
+  let chosenRadius:number=greatbow.preferredRange;
+  for (const radius of [greatbow.preferredRange,6.3,4.5]) {
+    for (let i=0;i<16;i++) {
+      // Anchor candidates to the camera. Rotating a symmetric set of samples
+      // with the approaching archer can make its chosen flank flip each step.
+      const a=i*Math.PI/8-cameraYaw;
+      const offset=delta(bearing,a);
+      rangedScreen.set(player.x+radius*Math.cos(a),2.7,player.z+radius*Math.sin(a)).project(camera);
+      const border=Math.max(Math.abs(rangedScreen.x)/.87,Math.abs(rangedScreen.y)/.74);
+      const preference=offset*side<0 ? .05 : 0;
+      const cost=12*Math.max(0,border-.90)+.10*(greatbow.preferredRange-radius)+.32*Math.abs(offset)+preference;
+      if (cost<best) {best=cost;chosenRadius=radius;turn=offset;}
+    }
+  }
+  const radial=T.MathUtils.clamp((chosenRadius-distance)*.9,-1,1);
+  const tangent=T.MathUtils.clamp(turn*2,-1,1);
+  return laneMotion.set((px*radial-pz*tangent)/distance,(pz*radial+px*tangent)/distance);
+}
+
 function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
@@ -2333,7 +2366,10 @@ function updateEnemies(dt: number) {
     const lastX = p.x,
       lastZ = p.z;
     let distance = 0;
-    let releaseRock = false;
+    let releaseShot = false;
+    let stampContact = false;
+    let slapContact = false;
+    const archer=e.fig.archer;
     e.timer -= dt;
     e.voiceIn-=dt;
     if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && d<17 && health>0){
@@ -2358,14 +2394,15 @@ function updateEnemies(dt: number) {
       } else if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
         const monkey = e.fig.form===monkeyForm;
-        const choice = monkey ? monkeyAttack(d) : undefined;
+        const choice = archer ? jackalAttack(d,e.lastJackalMelee) : monkey ? monkeyAttack(d) : undefined;
+        const ranged = archer ? greatbow : monkey ? monkeyThrow : undefined;
         // Approach from off screen before throwing, especially on narrow phone displays.
-        if (monkey) {
-          monkeyScreen.copy(p).y+=.9;
-          monkeyScreen.project(camera);
+        if (ranged) {
+          rangedScreen.copy(p).y+=archer ? 2.7 : .9;
+          rangedScreen.project(camera);
         }
-        const visible = !monkey || (Math.abs(monkeyScreen.x)<.87 && Math.abs(monkeyScreen.y)<.74 && Math.abs(monkeyScreen.z)<1);
-        const range = monkey ? monkeyThrow.throwRange : species.lunge + species.size;
+        const visible = !ranged || (Math.abs(rangedScreen.x)<.87 && Math.abs(rangedScreen.y)<.74 && Math.abs(rangedScreen.z)<1);
+        const range = archer ? greatbow.range : monkey ? monkeyThrow.throwRange : species.lunge + species.size;
         const occupied =
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
@@ -2377,7 +2414,7 @@ function updateEnemies(dt: number) {
           d < 3.15;
         if (close) face(e.fig, angle(dx, dz), dt * 8);
         if (
-          d <= range && (visible || choice==="melee") &&
+          d <= range && (visible || choice==="melee" || choice==="backhand" || choice==="stomp") &&
           e.timer <= 0 &&
           !occupied &&
           !evading &&
@@ -2395,9 +2432,17 @@ function updateEnemies(dt: number) {
               e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
             } else e.ordinaryBeforeHeavy--;
           }
-          if (choice==="throw") {
-            e.rockAim = player.clone();
-            e.rockAim.y += .95;
+          if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
+            archer.move=choice;
+            if (choice==="bow") sound.bowDraw(p);
+            else {
+              e.lastJackalMelee=choice;
+              if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
+            }
+          }
+          if (choice==="throw" || choice==="bow") {
+            e.aimPoint = player.clone();
+            e.aimPoint.y += .95;
           }
           e.cycle = 0;
           e.attackSide *= -1;
@@ -2410,12 +2455,19 @@ function updateEnemies(dt: number) {
             // striking, back out far enough to make another running approach.
             const radial = evading
               ? -1
-              : T.MathUtils.clamp((d - (monkey ? monkeyThrow.preferredRange : range*.78))*.95,-1,1);
+              : T.MathUtils.clamp((d - (ranged?.preferredRange ?? range*.78))*.95,-1,1);
             const flank =
               e.attackSide *
-              (e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
+              (archer ? .32 : e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
             vx = (dx * radial - dz * flank) / d;
             vz = (dz * radial + dx * flank) / d;
+          }
+          if (archer && visible && choice==="bow" && !occupied) {
+            // Plant the feet and finish turning before raising the greatbow.
+            vx=vz=0;
+          } else if (archer && !visible && d>greatbow.meleeRange && d<greatbow.range) {
+            const lane=archerLane(-dx,-dz,d,e.attackSide);
+            vx=lane.x; vz=lane.y;
           }
           for (const other of enemies) {
             if (other === e) continue;
@@ -2440,20 +2492,36 @@ function updateEnemies(dt: number) {
           if (!close && distance > 0.0001)
             face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
         }
-      } else if (e.rockAim) {
-        const previous=e.cycle;
-        e.cycle=Math.min(1,previous+dt/monkeyThrow.duration);
-        if (previous < monkeyThrow.aimLock) {
-          face(e.fig,angle(dx,dz),dt*9);
-          e.rockAim.copy(player).y+=.95;
+      } else if (e.aimPoint) {
+        const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
+        e.cycle=Math.min(1,previous+dt/shot.duration);
+        if (previous < shot.aimLock) {
+          face(e.fig,angle(dx,dz),dt*(archer ? 4.5 : 9));
+          e.aimPoint.copy(player).y+=.95;
         }
-        if (e.cycle < .30 && d < monkeyThrow.meleeRange) {
-          e.cycle=-1; e.rockAim=undefined; e.timer=.08;
-        } else if (previous < monkeyThrow.release && e.cycle >= monkeyThrow.release) {
-          releaseRock=true;
+        if (archer && previous<.40 && e.cycle>=.40) sound.bowDraw(p);
+        if (e.cycle < (archer ? shot.aimLock : .30) && d < shot.meleeRange) {
+          e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
+          if (archer) archer.move=undefined;
+        } else if (previous < shot.release && e.cycle >= shot.release) {
+          releaseShot=true;
         } else if (e.cycle >= 1) {
-          e.cycle=-1; e.rockAim=undefined; e.timer=1.3+Math.random()*.85;
+          e.cycle=-1; e.aimPoint=undefined; e.timer=1.3+Math.random()*.85;
+          if (archer) archer.move=undefined;
         }
+      } else if (archer && (archer.move==="stomp" || archer.move==="backhand")) {
+        const moveType=archer.move, timing=jackalMelee[moveType], previous=e.cycle;
+        archer.fist.getWorldPosition(previousFist);
+        e.cycle=Math.min(1,previous+dt/timing.duration);
+        if (previous<.42) face(e.fig,angle(dx,dz),dt*6);
+        const step=(moveType==="stomp" ? .42 : e.attackDistance)*
+          (T.MathUtils.smootherstep(e.cycle,.28,.61)-T.MathUtils.smootherstep(previous,.28,.61));
+        const yaw=e.fig.root.rotation.y;
+        move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
+        if (previous<.38 && e.cycle>=.38) sound.beast(jackalForm,true,p);
+        stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
+        slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
+        if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+Math.random()*.55;}
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
@@ -2505,7 +2573,7 @@ function updateEnemies(dt: number) {
           ) {
             e.hit = true;
             if (health > 0 && clock >= invincibleUntil) {
-              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62,.55][e.fig.form],undefined,e.heavy);
+              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62,.55,1][e.fig.form],undefined,e.heavy);
             }
           }
         }
@@ -2532,12 +2600,35 @@ function updateEnemies(dt: number) {
         : 1;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
     e.fig.heavyLoad = !!e.heavy;
-    e.fig.throwPhase = e.rockAim ? e.cycle : -1;
+    if (archer) archer.aim=e.aimPoint;
+    e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
-    if (releaseRock && e.rockAim && e.fig.handStone) {
-      e.fig.handStone.getWorldPosition(rockRelease);
+    if (stampContact && archer) {
+      archer.stampingFoot.getWorldPosition(meleePoint);
+      meleePoint.y=groundY;
+      sound.stomp(meleePoint);
+      groundDirt.pawContact(meleePoint,"land",yaw,5.5);
+      const distance=Math.hypot(meleePoint.x-player.x,meleePoint.z-player.z);
+      shake=Math.max(shake,.13*Math.max(0,1-distance/5));
+      if (distance<1.95 && player.y<.68)
+        hurtHero(e.damage,e.fig.root,1,undefined,stompStagger);
+    }
+    if (slapContact && archer) {
+      archer.fist.getWorldPosition(meleePoint);
+      if (fighterContact(previousFist,meleePoint,playerBeforeStep,player,.31)<=1) {
+        e.hit=true;
+        const dir=new T.Vector2(meleePoint.x-previousFist.x,meleePoint.z-previousFist.z).normalize();
+        hurtHero(Math.round(e.damage*.78),e.fig.root,.85,dir);
+      }
+    }
+    if (releaseShot && e.aimPoint && archer) {
+      archer.releaseTip.getWorldPosition(shotOrigin);
+      enemyProjectiles.shootArrow(shotOrigin,e.aimPoint,Math.round(e.damage*greatbow.damageMultiplier));
+      sound.bowLoose(p);
+    } else if (releaseShot && e.aimPoint && e.fig.handStone) {
+      e.fig.handStone.getWorldPosition(shotOrigin);
       e.fig.handStone.getWorldQuaternion(rockOrientation);
-      enemyProjectiles.throwRock(rockRelease,e.rockAim,e.damage,rockOrientation);
+      enemyProjectiles.throwRock(shotOrigin,e.aimPoint,e.damage,rockOrientation);
       sound.stoneThrow(p);
     }
   }
@@ -2548,6 +2639,9 @@ function prepareHeat() {
   if (mode==="dead" || mode==="dying") return;
   boss?.emitHeat(heat);
   for (const e of enemies) {
+    if (e.fig.archer?.move==="stomp" && e.fig.roarMouth) {
+      heat.add(e.fig.roarMouth,.92,e.cycle/.49,(e.cycle-.49)/.17);
+    }
     if (!e.heavy || e.cycle<0 || !e.fig.roarMouth) continue;
     const {releaseAt,contactAt,size}=bestiary[e.fig.form];
     heat.add(e.fig.roarMouth, .84*size,
@@ -2817,9 +2911,7 @@ function renderFrame(now: number) {
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
         updateHero(step);
-        if (enemyProjectiles.active) {
-          enemyProjectiles.advance(step,playerBeforeStep,player,rockBlock,rockImpact);
-        }
+        enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb);
         if(reward)reward.update(step);

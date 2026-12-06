@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { bestiary, monkeyForm } from "./bestiary";
+import { bestiary, jackalForm, monkeyForm } from "./bestiary";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
@@ -25,6 +25,14 @@ const tau = 2 * Math.PI;
 export function beastDimensions(part: EnemyPart, form: number): V {
   const brute = form === 0,
     goat = form === 2;
+  if (form === jackalForm) {
+    switch (part) {
+      case "arm": case "forearm": return [.90,1.64,.92];
+      case "thigh": case "shin": return [.90,1.48,.94];
+      case "tail": return [.75,.75,.66];
+      default: return [1,1,1];
+    }
+  }
   if (form === monkeyForm) {
     switch (part) {
       case "arm": case "forearm": return [.74,1.39,.72];
@@ -315,7 +323,7 @@ export function buildEnemyPart(
     goat = form === 2;
   const wolf = form === 3,
     hyena = form === 4;
-  const flesh = form === monkeyForm ? 0x725b43 : wolf
+  const flesh = form === jackalForm ? 0x403a36 : form === monkeyForm ? 0x725b43 : wolf
       ? 0x323843
       : hyena
         ? 0x926e43
@@ -455,7 +463,7 @@ export function buildEnemyPart(
     if (form !== 0 || index === bestiary[form].tailSegments - 1)
       p.groom(part, form);
     for (const sample of p.splats) {
-      if (form === monkeyForm) delete sample.skin; // The macaque tail uses its own warm coat.
+      if (form === monkeyForm || form === jackalForm) delete sample.skin;
       else if (!sample.fiber && !sample.skin) sample.skin = "undercoat";
     }
   }

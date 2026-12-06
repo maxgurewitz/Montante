@@ -161,5 +161,18 @@
   "monkeyAttack1": [132.95081, 0.63],
   "monkeyAttack2": [133.64081, 0.868],
   "monkeyAttack3": [134.56881, 0.392],
-  "monkeyAttack4": [135.02081, 0.63]
+  "monkeyAttack4": [135.02081, 0.63],
+  "jackalStalk0": [135.71081, 1.14984],
+  "jackalStalk1": [136.92066, 1.26397],
+  "jackalStalk2": [138.24463, 1.10091],
+  "jackalStalk3": [139.40553, 1.08978],
+  "jackalStalk4": [140.55531, 1.21753],
+  "jackalAttack0": [141.83284, 1.00491],
+  "jackalAttack1": [142.89775, 1.18887],
+  "jackalAttack2": [144.14663, 1.05209],
+  "jackalAttack3": [145.25872, 1.11247],
+  "jackalAttack4": [146.43119, 1.27909],
+  "bowDraw": [147.77028, 0.57972],
+  "bowLoose": [148.41, 0.43],
+  "greatarrowHit": [148.9, 0.252]
 }

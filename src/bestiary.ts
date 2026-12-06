@@ -109,6 +109,24 @@ export const bestiary = [
     attackTime: 1.11,
     lunge: 1.9,
   },
+  {
+    species: "jackal",
+    tailSegments: 5,
+    size: 1.41,
+    sizeClass: "large",
+    damage: 24,
+    frequency: 1,
+    mass: 2.05,
+    releaseAt: .46,
+    contactAt: .65,
+    recoverAt: .78,
+    pace: 1.95,
+    stride: 1.12,
+    hip: 1.49,
+    pitch: -.12,
+    attackTime: 1.65,
+    lunge: 1.32,
+  },
 ] as const;
 
 export const monkeyForm = bestiary.findIndex(entry => entry.species === "monkey");
@@ -120,6 +138,34 @@ export const monkeyThrow = {
 export function monkeyAttack(distance: number) {
   if (distance <= monkeyThrow.meleeRange) return "melee";
   if (distance <= monkeyThrow.throwRange) return "throw";
+}
+
+export const jackalForm = bestiary.findIndex(entry => entry.species === "jackal");
+export const jackalFirstWave = 6;
+
+export function waveSpawnBag(wave: number) {
+  const bag: number[] = [];
+  for (const [form, species] of bestiary.entries()) {
+    if (form === jackalForm && wave < jackalFirstWave) continue;
+    for (let i = 0; i < species.frequency; i++) bag.push(form);
+  }
+  return bag;
+}
+
+export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,
+  duration:3.35, aimLock:.59, release:.77, damageMultiplier:1.65} as const;
+export const jackalMelee = {
+  stomp: {duration:1.95, contact:.66},
+  backhand: {duration:1.60, contact:.55},
+} as const;
+export type JackalMelee = keyof typeof jackalMelee;
+export type JackalMove = JackalMelee | "bow";
+
+export function jackalAttack(distance:number, last?:JackalMelee):JackalMove | undefined {
+  if (distance > greatbow.range) return;
+  if (distance > greatbow.meleeRange) return "bow";
+  if (distance > 2.45 || last === "stomp") return "backhand";
+  return "stomp";
 }
 
 // The hyena takes three alternating steps through its combination. Movement,

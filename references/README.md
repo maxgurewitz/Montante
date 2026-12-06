@@ -61,3 +61,14 @@ The built-in image generator supplied the skin detail for the revised [chimera s
 Precise object edit for a registered 3D game albedo atlas. Edit target is the supplied 3-column by 4-row orthographic creature texture sheet. Keep the 3:4 composition, individual square cells, scale, gaze level, front and left-profile angles, and occupied silhouette of every cell. No lettering, borders, or labels. Change ONLY the facial structure and surface in the front and profile cells of the lion (row 1), ram (row 2) and serpent (row 3). These animals have unsettlingly human faces inspired by the intelligent, exhausted stare of the Tuunbaq in The Terror. Develop realistic gaunt human orbital rims, creased drooping upper lids, a raised furrowed human brow, a fleshy bridge and broad nasal wings, sunken cheeks and folded skin around the mouth, subtly asymmetric. The eyes should be a little too large, wet human eyes, ivory sclera and round brown pupils, with pale thin bloodshot lids. Keep each original pair of eyes in the same location on the sheet. The lion's mane frames a grief-stricken human-browed feline face with leonine muzzle and long fangs; the ram's bony nose and tired human eyelids are under its two great spiral horns, the chin still bearded; the viper's narrow human nasal ridge, tired fleshy periorbital creases and human eyes emerge from its reptilian scales above its fanged open jaw. Coherent per-animal skin and fur colors, weathered tactile dark fantasy naturalism. Heavy realistic anatomy and high-detail natural pigment in soft neutral light. Keep jaws open on the lion and serpent exactly like the source. Preserve rear-view cells and the entire fourth row (headless torso). Front and profile must still match exactly. Transparent outside the figures.
 
 </details>
+
+## Jackal greatbow archer
+
+The built-in image generator supplied the [jackal atlas](../src/creatures/jackal.webp). Its front, profile and rear silhouettes were baked into [articulated splat geometry](../src/creatures/jackal.json). The greatbow, string and arrows are procedural.
+
+<details>
+<summary>Image generation prompt</summary>
+
+A transparent 3-column, 4-row anatomical texture atlas of one towering Egyptian jackal archer. Front, left-facing profile, rear in each row. Isolate the head, torso, single arm, and single leg in that row order. Align the twelve complete pieces in evenly spaced cells with clear transparent gutters. Weathered charcoal jackal fur, tall erect pointed ears, long narrow black muzzle, amber eyes, broad tarnished gold and lapis collar, pale pleated linen kilt, bronze wrist and ankle cuffs, long sinewy arms with clawed humanoid hands, digitigrade legs and jackal paws. Realistic dark-fantasy creature study in neutral diffuse light. Torso runs from neck to hips without limbs. Arm and leg hang vertically. No text, weapons, floor, blood, scenery or extra figures.
+
+</details>

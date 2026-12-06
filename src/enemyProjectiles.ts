@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
+import { arrowFlightTime, arrowGravity, greatArrowLength, greatArrowModel, pointArrow } from "./greatbow";
 import { groundY } from "./world";
 
 const gravity = 13;
@@ -47,10 +48,10 @@ export function launchVelocity(from:T.Vector3, target:T.Vector3, out:T.Vector3) 
 
 // Time of first overlap on a segment, in the moving fighter's frame. Clip
 // both horizontal and vertical intervals so a vault can pass above a stone.
-export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,after:T.Vector3) {
+export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,after:T.Vector3,projectileRadius=rockRadius) {
   const x=from.x-before.x, z=from.z-before.z, y=from.y-before.y;
   const dx=to.x-after.x-x, dz=to.z-after.z-z, dy=to.y-after.y-y;
-  const radius=.32+rockRadius, a=dx*dx+dz*dz, c=x*x+z*z-radius*radius;
+  const radius=.32+projectileRadius, a=dx*dx+dz*dz, c=x*x+z*z-radius*radius;
   let enter=0, leave=1;
   if (a>1e-12) {
     const b=x*dx+z*dz, disc=b*b-a*c;
@@ -58,7 +59,7 @@ export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,afte
     const root=Math.sqrt(disc);
     enter=Math.max(enter,(-b-root)/a); leave=Math.min(leave,(-b+root)/a);
   } else if(c>0) return Infinity;
-  const low=.09-rockRadius, high=1.79+rockRadius;
+  const low=.09-projectileRadius, high=1.79+projectileRadius;
   if (Math.abs(dy)>1e-8) {
     const t0=(low-y)/dy, t1=(high-y)/dy;
     enter=Math.max(enter,Math.min(t0,t1)); leave=Math.min(leave,Math.max(t0,t1));
@@ -66,60 +67,87 @@ export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,afte
   return enter<=leave ? enter : Infinity;
 }
 
-type Shot = { stone:T.Mesh; shadow:T.Mesh; velocity:T.Vector3; damage:number };
+export type ProjectileKind = "rock" | "greatarrow";
+type Shot = { kind:ProjectileKind; mesh:T.Mesh; shadow:T.Mesh; velocity:T.Vector3; damage:number; embeddedFor:number };
 type Impact = "fighter" | "ground" | "tree";
 type Blocker = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
-type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number)=>void;
+type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number,projectile:ProjectileKind)=>void;
 
 export class EnemyProjectiles {
   readonly root = new T.Group();
   private readonly shots:Shot[] = [];
   private readonly next = new T.Vector3();
+  private readonly axis = new T.Vector3();
   private readonly shadowGeometry = new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
   private readonly shadowMaterial = new T.ShaderMaterial({
     transparent:true,depthWrite:false,
     vertexShader:`varying vec2 p; void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p; void main(){gl_FragColor=vec4(.035,.026,.025,.42*(1.-smoothstep(.15,1.,length(p))));}`,
   });
-  get active() {return this.shots.some(shot=>shot.stone.visible);}
-  throwRock(from:T.Vector3,target:T.Vector3,damage:number,orientation?:T.Quaternion) {
-    let shot = this.shots.find(s=>!s.stone.visible);
+  get active() {return this.shots.some(shot=>shot.mesh.visible && shot.embeddedFor===0);}
+  private acquire(kind:ProjectileKind,from:T.Vector3,damage:number) {
+    let shot=this.shots.find(s=>s.kind===kind && !s.mesh.visible);
     if (!shot) {
-      shot = {stone:throwStoneModel(),shadow:new T.Mesh(this.shadowGeometry,this.shadowMaterial),velocity:new T.Vector3(),damage};
-      this.shots.push(shot); this.root.add(shot.shadow,shot.stone);
+      shot={kind,mesh:kind==="rock"?throwStoneModel():greatArrowModel(),shadow:new T.Mesh(this.shadowGeometry,this.shadowMaterial),
+        velocity:new T.Vector3(),damage,embeddedFor:0};
+      this.shots.push(shot); this.root.add(shot.shadow,shot.mesh);
     }
-    shot.damage=damage;
-    if (orientation) shot.stone.quaternion.copy(orientation);
-    else shot.stone.quaternion.identity();
-    shot.stone.position.copy(from);
+    shot.damage=damage; shot.embeddedFor=0;
+    shot.mesh.position.copy(from);shot.mesh.visible=shot.shadow.visible=true;
+    return shot;
+  }
+  throwRock(from:T.Vector3,target:T.Vector3,damage:number,orientation?:T.Quaternion) {
+    const shot=this.acquire("rock",from,damage);
+    if (orientation) shot.mesh.quaternion.copy(orientation);
+    else shot.mesh.quaternion.identity();
     launchVelocity(from,target,shot.velocity);
-    shot.stone.visible=shot.shadow.visible=true;
     this.placeShadow(shot);
   }
-  private placeShadow({shadow,stone}:Shot) {
-    shadow.position.set(stone.position.x,groundY+.014,stone.position.z);
-    shadow.scale.setScalar(.29+.055*Math.min(4,stone.position.y));
+  shootArrow(from:T.Vector3,target:T.Vector3,damage:number) {
+    const shot=this.acquire("greatarrow",from,damage);
+    const v=shot.velocity.subVectors(target,from);
+    const time=arrowFlightTime(Math.hypot(v.x,v.z));
+    v.multiplyScalar(1/time);v.y+=.5*arrowGravity*time;
+    pointArrow(shot.mesh,v,this.axis);
+    this.placeShadow(shot);
+  }
+  private placeShadow({shadow,mesh,kind,velocity}:Shot) {
+    shadow.position.set(mesh.position.x,groundY+.014,mesh.position.z);
+    if (kind==="greatarrow") {
+      const axis=this.axis.copy(velocity).normalize();
+      shadow.position.x-=greatArrowLength*.5*axis.x; shadow.position.z-=greatArrowLength*.5*axis.z;
+      shadow.rotation.y=Math.atan2(axis.x,axis.z);shadow.scale.set(.17,1,greatArrowLength);
+    } else shadow.scale.setScalar(.29+.055*Math.min(4,mesh.position.y));
   }
   advance(dt:number,before:T.Vector3,after:T.Vector3,block:Blocker,onImpact:OnImpact) {
     for(const shot of this.shots) {
-      if (!shot.stone.visible) continue;
-      const p=shot.stone.position, v=shot.velocity;
-      this.next.copy(p).addScaledVector(v,dt);
-      this.next.y-=.5*gravity*dt*dt;
-      const playerHit=fighterContact(p,this.next,before,after);
-      const treeHit=block(p,this.next,rockRadius);
-      const floor=groundY+rockRadius;
+      if (!shot.mesh.visible) continue;
+      if (shot.embeddedFor>0) {
+        shot.embeddedFor=Math.max(0,shot.embeddedFor-dt);
+        if (!shot.embeddedFor) shot.mesh.visible=false;
+        continue;
+      }
+      const arrow=shot.kind==="greatarrow", radius=arrow ? .092 : rockRadius, g=arrow ? arrowGravity : gravity;
+      const p=shot.mesh.position, v=shot.velocity;
+      this.next.copy(p).addScaledVector(v,dt);this.next.y-=.5*g*dt*dt;
+      const playerHit=fighterContact(p,this.next,before,after,radius);
+      const treeHit=block(p,this.next,radius), floor=groundY+(arrow?0:radius);
       const groundHit=this.next.y<=floor && this.next.y<p.y ? Math.max(0,(floor-p.y)/(this.next.y-p.y)) : Infinity;
-      const t=Math.min(groundHit,treeHit,playerHit);
-      const fraction=Math.min(1,t);
-      p.lerp(this.next,fraction); v.y-=gravity*dt*fraction;
-      shot.stone.rotateX(12*dt*fraction).rotateZ(4*dt*fraction);
+      const t=Math.min(groundHit,treeHit,playerHit), fraction=Math.min(1,t);
+      p.lerp(this.next,fraction); v.y-=g*dt*fraction;
+      if (arrow) pointArrow(shot.mesh,v,this.axis);
+      else shot.mesh.rotateX(12*dt*fraction).rotateZ(4*dt*fraction);
       this.placeShadow(shot);
       if(t<=1) {
-        onImpact(t===treeHit ? "tree" : t===groundHit ? "ground" : "fighter",shot.stone,v,shot.damage);
-        shot.stone.visible=shot.shadow.visible=false;
+        const impact=t===treeHit ? "tree" : t===groundHit ? "ground" : "fighter";
+        onImpact(impact,shot.mesh,v,shot.damage,shot.kind);
+        shot.shadow.visible=false;
+        if (arrow && impact!=="fighter") {
+          p.addScaledVector(this.axis.copy(v).normalize(),.13);
+          shot.embeddedFor=2.2;
+        } else shot.mesh.visible=false;
       }
     }
   }
-  clear() {for(const {stone,shadow} of this.shots) stone.visible=shadow.visible=false;}
+  clear() {for(const shot of this.shots) {shot.mesh.visible=shot.shadow.visible=false;shot.embeddedFor=0;}}
 }

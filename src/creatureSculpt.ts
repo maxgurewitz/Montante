@@ -6,12 +6,13 @@ import goat from "./creatures/goat.json";
 import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
+import jackal from "./creatures/jackal.json";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
-const studies = [bull, crocodile, goat, wolf, hyena, monkey];
-const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey"] as const;
+const studies = [bull, crocodile, goat, wolf, hyena, monkey, jackal];
+const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal"] as const;
 // Width of shoulder and hip sockets, chest height at shoulders and neck,
 // forward offset of the neck. All measurements are in actor-space metres.
 export const beastBind = [
@@ -21,6 +22,7 @@ export const beastBind = [
   { shoulder: 0.46, pelvis: 0.135, chest: 0.85, neck: 1.04, nose: -0.19 },
   { shoulder: 0.43, pelvis: 0.145, chest: 0.74, neck: 0.91, nose: -0.21 },
   { shoulder: .27, pelvis: .14, chest: .61, neck: .77, nose: -.11 },
+  { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
 ];
 export function sculptLayout(
   form: number,
@@ -173,7 +175,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
       const lower =
-        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form] + 0.16 * z &&
+        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65, .69][form] + 0.16 * z &&
         z < hinge &&
         Math.abs(x - 0.5) < (form === 1 ? 0.45 : 0.31);
       if (lower !== (part === "jaw")) continue;
@@ -208,7 +210,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       s: [a * 1.02, b * 1.02, Math.min(a, b) * 0.22],
       c: 0xa89983,
     });
-    if (layout.boss || form === 1 || (part !== "head" && part !== "spine")) continue;
+    if (layout.boss || form === 1 || form === 6 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
       y < 0.72 &&

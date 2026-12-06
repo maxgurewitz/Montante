@@ -280,6 +280,10 @@ export class GameSound {
     this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
     this.play(cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
   }
+  bowDraw(at:Point) {this.play("bowDraw",at,.69);}
+  bowLoose(at:Point) {this.play("bowLoose",at,.92);}
+  arrowHit(at:Point) {this.play("greatarrowHit",at,.8);}
+  stomp(at:Point) {this.play("groundSlam",at,.58,1.24);this.contact(impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);
     this.play("swing",at,.31,1.7);

@@ -550,7 +550,7 @@ test("an equipped top-speed runner lifts a continuous plume and keeps the entry 
 
 test("common enemy durability follows size",()=>{
   assert.deepEqual(Object.fromEntries(bestiary.map(s=>[s.species,hitsBySize[s.sizeClass]])),
-    {bull:3,crocodile:2,goat:2,wolf:1,hyena:1,monkey:1});
+    {bull:3,crocodile:2,goat:2,wolf:1,hyena:1,monkey:1,jackal:3});
 });
 
 test("four returning blood jets restore three vitality in total as they reach the moving fighter", async () => {

@@ -4,10 +4,11 @@ import { Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
+let jackalForm, waveSpawnBag, jackalAttack, greatbow, bestiary;
 before(async () => {
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({EnemyProjectiles,fighterContact}=await server.ssrLoadModule("/src/enemyProjectiles.ts"));
-  ({monkeyAttack}=await server.ssrLoadModule("/src/bestiary.ts"));
+  ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,greatbow,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
   ({steer,sprintSpeed}=await server.ssrLoadModule("/src/motion.ts"));
 });
 after(()=>server?.close());
@@ -55,4 +56,61 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   assert.deepEqual(impacts,["tree"]);
   shots.throwRock(from,to,8);shots.clear();
   assert.equal(shots.active,false);
+});
+
+test("the jackal joins the large-enemy pool only after the first boss",()=>{
+  const bull = bestiary.findIndex(species=>species.species==="bull");
+  assert.equal(bestiary[jackalForm].sizeClass,"large");
+  for (const wave of [1,2,3,4,5]) assert.ok(!waveSpawnBag(wave).includes(jackalForm));
+  for (const wave of [6,9,11,26]) {
+    const bag=waveSpawnBag(wave);
+    assert.equal(bag.filter(form=>form===jackalForm).length,1);
+    assert.equal(bag.filter(form=>form===bull).length,1);
+  }
+});
+
+test("jackals commit their aim before release and can switch to two distinct melee attacks",()=>{
+  assert.equal(jackalAttack(15),undefined);
+  assert.equal(jackalAttack(10),"bow");
+  assert.equal(jackalAttack(3),"backhand");
+  assert.equal(jackalAttack(1.6),"stomp");
+  assert.equal(jackalAttack(1.6,"stomp"),"backhand");
+  assert.equal(jackalAttack(1.6,"backhand"),"stomp");
+  assert.ok(greatbow.duration*greatbow.release>2.5);
+  assert.ok(greatbow.duration*(greatbow.release-greatbow.aimLock)>.5);
+});
+
+test("greatarrows punish a stationary target and allow a sidestep after release",()=>{
+  for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
+    const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2();
+    const target=feet.clone();target.y=.95;
+    shots.shootArrow(new Vector3(0,2.45,0),target,51);
+    target.x=20;
+    const contacts=[];
+    for(let i=0;i<2*hz;i++) {
+      const before=feet.clone();
+      if(dodge){steer(speed,new Vector2(1,0),sprintSpeed,dt);feet.x+=speed.x*dt;}
+      shots.advance(dt,before,feet,()=>Infinity,(kind,mesh,direction,damage,projectile)=>{
+        assert.equal(projectile,"greatarrow");assert.equal(damage,51);assert.ok(direction.z>0);
+        contacts.push(kind);
+      });
+    }
+    assert.deepEqual(contacts,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
+    assert.equal(shots.active,false);
+  }
+});
+
+test("a tree stops a greatarrow, which stays embedded briefly without holding up the wave",()=>{
+  const shots=new EnemyProjectiles(),player=new Vector3(0,0,8),contacts=[];
+  const fire=()=>shots.shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
+  const block=(a,b)=>a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity;
+  let arrow;
+  const step=()=>shots.advance(1/60,player,player,block,(kind,mesh)=>{contacts.push(kind);arrow=mesh;});
+  fire();
+  for(let i=0;i<60;i++)step();
+  assert.deepEqual(contacts,["tree"]);assert.equal(shots.active,false);assert.ok(arrow.visible);
+  const stopped=arrow.position.clone();
+  for(let i=0;i<120;i++)step();
+  assert.equal(arrow.visible,false);assert.ok(arrow.position.equals(stopped));
+  fire();assert.equal(shots.active,true);shots.clear();assert.equal(shots.active,false);
 });

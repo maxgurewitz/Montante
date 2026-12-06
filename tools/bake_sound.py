@@ -322,6 +322,18 @@ for attacking in (False, True):
         family = "Attack" if attacking else "Stalk"
         add("monkey"+family+str(take_id),layer(*notes))
 
+# The sentinel's low jackal calls layer a narrow canid bark over a deeper chest resonance.
+for family in ("Stalk","Attack"):
+    for variation, gesture in enumerate(gestures[family]):
+        phrasing("jackal","dog",.67,[.15,.38,.58,.87,1.02,1.22,1.35],"bull",family,variation,gesture)
+add("bowDraw",layer((0,.55,take("creak2",0,.40,.69,.08,.12)),(.03,.24,take("beltHandle2",0,.19,.78))))
+t=np.arange(round(.43*RATE))/RATE
+string=np.sin(2*np.pi*(96*t+3*(1-np.exp(-23*t))))+.43*np.sin(2*np.pi*271*t)
+string*=np.minimum(1,t/.004)*np.exp(-11*t)
+add("bowLoose",layer((0,.79,string),(.015,.36,take("swish",.04,.26,1.52))))
+add("greatarrowHit",layer((0,.72,take("chop",0,.18,.85)),
+                         (.012,.55,weight(.24,122,47))))
+
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
                 "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",
