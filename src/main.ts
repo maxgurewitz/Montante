@@ -301,6 +301,8 @@ let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
+let watchingKeeper = false;
+let keeperReturnTime = 0;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
 const pickupHand=new T.Vector3();
 
@@ -426,7 +428,7 @@ function hud() {
   el("kills").textContent = String(kills).padStart(2, "0");
   const bossHud=el("boss-hud");
   bossHud.hidden=!boss || boss.dead;
-  el("orbit-hint").hidden=!bossHud.hidden;
+  el("orbit-hint").hidden=cameraLocked();
   if(boss) {
     const meter=el("boss-meter");
     meter.setAttribute("aria-valuemax",String(boss.maximum));
@@ -446,6 +448,10 @@ function livingBossBody() {
 
 function cameraOpponent() {
   return mode === "playing" && boss && !boss.dead ? boss : undefined;
+}
+
+function cameraLocked() {
+  return !!boss || !!rewardPending || watchingKeeper;
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -637,6 +643,7 @@ function equipReward(id:RewardId){
 }
 function clearReward(){
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
+  watchingKeeper=false;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
@@ -682,6 +689,7 @@ function beginReward(corpse?:T.Vector3){
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview,lampUniforms);
+  watchingKeeper=corpse!==undefined;
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
@@ -769,14 +777,14 @@ function updateRewardChoice(){
   }
   camera.updateMatrixWorld();
   const width=canvas.clientWidth,height=canvas.clientHeight;
-  for(const slot of reward.slots){
+  for(const [i,slot] of reward.slots.entries()){
     const button=choicesUI.querySelector<HTMLButtonElement>(`button[data-item="${slot.id}"]`)!;
     button.hidden=!reward.selectable || !!pickup || mode!=="playing";
     if(button.hidden)continue;
     game.dataset.reward="offering";
     marker.copy(slot.mark).project(camera);
     if(Math.abs(marker.x)>1 || Math.abs(marker.y)>1 || marker.z< -1 || marker.z>1){button.hidden=true;continue;}
-    button.style.left=((marker.x+1)*width*.5)+"px";
+    const x=(marker.x+1)*width*.5;
     button.style.top=((1-marker.y)*height*.5)+"px";
     const unit=.5*height*camera.zoom/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.position.distanceTo(slot.mark));
     let w=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit), h=Math.max(46,.70*unit);
@@ -791,7 +799,16 @@ function updateRewardChoice(){
         }
       }
     }
-    button.style.width=w+"px";
+    let left=x-w*.5, right=x+w*.5;
+    if (watchingKeeper) {
+      // Rows face the locked camera. Share the space between items equally
+      // when the wide duel lens puts their mobile touch targets close together.
+      const previous=reward.slots[i-1], next=reward.slots[i+1];
+      if (previous) left=Math.max(left,x+(choiceEdge.copy(previous.mark).project(camera).x-marker.x)*width*.25);
+      if (next) right=Math.min(right,x+(choiceEdge.copy(next.mark).project(camera).x-marker.x)*width*.25);
+    }
+    button.style.left=(left+right)*.5+"px";
+    button.style.width=(right-left)+"px";
     button.style.height=h+"px";
   }
 }
@@ -1138,7 +1155,7 @@ canvas.onpointerdown = (e) => {
       mouseStrikePointer = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
     }
-  } else if (!cameraOpponent() && (e.pointerType !== "mouse" || e.button === 2) && lookPointer === -1) {
+  } else if (!cameraLocked() && (e.pointerType !== "mouse" || e.button === 2) && lookPointer === -1) {
     lookPointer = e.pointerId;
     lookX = e.clientX;
     canvas.setPointerCapture(e.pointerId);
@@ -1156,7 +1173,7 @@ canvas.onpointermove = (e) => {
     dir.normalize();
     if (dir.lengthSq() > 0) refineAim(dir.x,dir.y);
   } else if (e.pointerId === lookPointer) {
-    if (!cameraOpponent()) cameraYaw -= (e.clientX - lookX) * 0.008;
+    if (!cameraLocked()) cameraYaw -= (e.clientX - lookX) * 0.008;
     lookX = e.clientX;
   }
 };
@@ -2491,7 +2508,9 @@ function advanceWave(dt: number) {
   if (fatalBossCut) return;
   if (reward) {
     if (reward.finished) {
+      if (watchingKeeper) keeperReturnTime=1;
       clearReward();
+      hud();
       intermission=0;
       if (!fixture && wave===1) {
         spawnFirstPack();
@@ -2548,6 +2567,7 @@ function reset() {
   fatalBossCut=undefined;
   sprintView=0;
   bossView=0;
+  keeperReturnTime=0;
   camera.far = gameplayFar;
   camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
@@ -2653,6 +2673,18 @@ let last = performance.now();
 let sampleSeconds = 0,
   sampleFrames = 0;
 function updateGameplayCamera(dt: number) {
+  // Hold the fatal blow's framing until the lift has a place in the world.
+  if (fatalBossCut || rewardPending) return;
+  if (watchingKeeper && reward) {
+    reward.keeper.root.getWorldPosition(desired);
+    desired.y = Math.max(reward.opening.y + .4, desired.y + .75);
+    // Pan the whole rig together so the duel's viewing angle and scale carry
+    // through the reveal. The focus stays above the soil as the lift sinks.
+    desired.sub(cameraTarget).multiplyScalar(-Math.expm1(-4 * dt));
+    camera.position.add(desired);
+    cameraTarget.add(desired);
+    return;
+  }
   const speed = velocity.length();
   const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
   sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
@@ -2673,7 +2705,14 @@ function updateGameplayCamera(dt: number) {
   const back = cameraBack + 1.35*sprintView;
   const lift = flight?.arc.feathered ? .94*Math.max(0,player.y-.95) : 0;
   desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
-  camera.position.lerp(desired,1-Math.exp(-dt*7));
+  let followRate = 7, aimRate = 10;
+  if (keeperReturnTime > 0) {
+    // The fighter can run a long way during packing. Ease out of the held
+    // shot and carry the eye and its target back at the same rate.
+    keeperReturnTime = Math.max(0, keeperReturnTime - dt);
+    followRate = aimRate = 7 * T.MathUtils.smoothstep(1 - keeperReturnTime, 0, .45);
+  }
+  camera.position.lerp(desired,-Math.expm1(-dt*followRate));
   // Keep the user's orbit and lead the runner in the direction of travel.
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   desired.set(
@@ -2681,7 +2720,7 @@ function updateGameplayCamera(dt: number) {
     .5 + lift + Math.cos(phase*56)*shake,
     player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
   );
-  cameraTarget.lerp(desired, 1 - Math.exp(-dt * 10));
+  cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
   camera.lookAt(cameraTarget);
 }
 function renderFrame(now: number) {
@@ -2712,7 +2751,6 @@ function renderFrame(now: number) {
   redraw = false;
   if (mode === "playing" || mode === "ready" || deathScene) {
     phase += dt;
-    updateGround(player.x, player.z);
     let waveDt = 0;
     if (mode !== "ready") {
       // Substep long frames so a phone under load still processes the sword's
@@ -2758,6 +2796,8 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else updateGameplayCamera(dt);
+    const groundCenter = watchingKeeper || keeperReturnTime > 0 ? cameraTarget : player;
+    updateGround(groundCenter.x, groundCenter.z);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
     const vitality = healing.update(touchSeconds);
