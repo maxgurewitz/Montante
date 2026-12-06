@@ -738,6 +738,7 @@ type LeapKind = "back" | "forward";
 let flight:
   | {
       kind: LeapKind;
+      backPoseAtKick?: RunPose["evadePose"];
       elapsed: number;
       arc: LeapArc;
       plantTime: number;
@@ -762,7 +763,16 @@ function recoveryExitPhase() {
 function leap() {
   if (mode !== "playing" || offBalance()) return;
   if (flight) {
-    if (swing < 0 && flight.arc.boost()) sound.featherBeat(player);
+    if (swing < 0 && flight.arc.boost()) {
+      if (flight.kind === "back") {
+        const yaw = hero.root.rotation.y, speed = flight.travel.length();
+        flight.travel.set(-Math.sin(yaw)*speed, -Math.cos(yaw)*speed);
+        flight.kind = "forward";
+        flight.backPoseAtKick = gait.evadePose;
+        if (stagger?.obstacle) stagger = undefined;
+      }
+      sound.featherBeat(player);
+    }
     return;
   }
   const windingUp = swing >= 0 && swing < cutStart && !gait.special;
@@ -1675,22 +1685,27 @@ function updateHero(dt: number) {
     gait.glide = arc.glide;
     gait.airKick = arc.kickAge < .36 ? Math.sin(Math.PI * arc.kickAge / .36) : 0;
     if (flight.kind === "forward") {
+      // The impulse changes course on the press. Give the hips, knees and
+      // sword a few frames to follow through from the airborne backstep.
+      const kickBlend = flight.backPoseAtKick ? T.MathUtils.smootherstep(arc.kickAge, 0, .15) : 1;
+      if (flight.backPoseAtKick && kickBlend < 1)
+        gait.evadePose = {...flight.backPoseAtKick, weight: flight.backPoseAtKick.weight*(1-kickBlend)};
       gait.launchPose = {
         weight:
-          T.MathUtils.smoothstep(plant, 0, 0.24) *
+          kickBlend * T.MathUtils.smoothstep(plant, 0, 0.24) *
           (1 - T.MathUtils.smoothstep(t, 0.72, 1)),
         pushFoot: flight.foot,
         contactWeight: 1 - T.MathUtils.smoothstep(t, 0, 0.14),
         contactX: 0,
         contactZ: 0,
         drive:
-          T.MathUtils.smoothstep(plant, 0, 1) *
+          kickBlend * T.MathUtils.smoothstep(plant, 0, 1) *
           (1 - T.MathUtils.smoothstep(t, 0.52, 1)),
         crouch:
           0.7 *
           T.MathUtils.smootherstep(plant, 0, 0.43) *
           (1 - T.MathUtils.smootherstep(plant, 0.5, 1)),
-        overhead: T.MathUtils.smootherstep(t, 0, 0.28),
+        overhead: kickBlend * T.MathUtils.smootherstep(t, 0, 0.28),
       };
     }
     if (flight.kind === "back") {

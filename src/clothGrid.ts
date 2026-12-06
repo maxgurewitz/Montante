@@ -14,7 +14,7 @@ export class ClothGrid {
   private readonly restRotation: T.Quaternion[] = [];
   private readonly scratch = new T.Vector3();
   private readonly rotation = new T.Quaternion();
-  private readonly one = new T.Vector3(1,1,1);
+  private readonly scale = new T.Vector3(1,1,1);
 
   constructor(readonly columns:number, readonly rows:number, surface:(u:number,t:number)=>T.Vector3) {
     for (let y = 0; y < rows; y++)
@@ -45,11 +45,15 @@ export class ClothGrid {
       this.restRotation.push(this.frame(this.rest, i, q).clone().invert());
   }
 
-  reset(matrix:T.Matrix4) {
+  reset(matrix:T.Matrix4, shape: readonly T.Vector3[] = this.rest) {
     for(let i=0;i<this.pos.length;i++) {
-      this.pos[i].copy(this.rest[i]).applyMatrix4(matrix);
+      this.pos[i].copy(shape[i]).applyMatrix4(matrix);
       this.prev[i].copy(this.pos[i]);
     }
+  }
+
+  setLinkLengths(shape: readonly T.Vector3[]) {
+    for (const link of this.links) link.length = shape[link.a].distanceTo(shape[link.b]);
   }
 
   constrain() {
@@ -94,20 +98,28 @@ export class ClothGrid {
     );
   }
 
-  updateBones(inverse:T.Matrix4) {
+  updateBones(inverse:T.Matrix4, opened = 0) {
     for (let i = 0; i < this.pos.length; i++)
       this.local[i].copy(this.pos[i]).applyMatrix4(inverse);
     for (let i = 0; i < this.columns; i++) this.local[i].copy(this.rest[i]);
     for (let i = 0; i < this.pos.length; i++) {
+      // As pleats open the skinned surface between columns widens. Scale the
+      // splat footprints with their spacing so the cloth stays continuous.
+      if (opened) {
+        const a = i % this.columns === 0 ? i : i-1;
+        const b = i % this.columns === this.columns-1 ? i : i+1;
+        const stretch = this.local[a].distanceTo(this.local[b])/this.rest[a].distanceTo(this.rest[b]);
+        this.scale.x = T.MathUtils.lerp(1,stretch,opened);
+      } else this.scale.x = 1;
       const q = this.frame(this.local, i, this.rotation).multiply(
         this.restRotation[i],
       );
       const translation = this.scratch
-        .copy(this.rest[i])
+        .copy(this.rest[i]).multiply(this.scale)
         .applyQuaternion(q)
         .negate()
         .add(this.local[i]);
-      this.bones[i].compose(translation, q, this.one);
+      this.bones[i].compose(translation, q, this.scale);
     }
   }
 }

@@ -1300,7 +1300,8 @@ export class Figure {
           pushing ? -0.65 * knee * (1 - contact) : 0.14 * knee,
           planted,
         );
-      } else if (evade) {
+      }
+      if (evade) {
         // Fold the front knee toward the chest. The other boot sweeps behind
         // the hips, then reaches down to catch the backward landing first.
         const front = i === evade.lead;
@@ -1319,7 +1320,7 @@ export class Figure {
           front ? 0.39 * tuck : -0.75 * tuck + 0.12 * reach,
           evadeWeight,
         );
-      } else {
+      } else if (launch?.pushFoot === undefined) {
         target.y += Math.abs(air) * (i === 0 ? 0.32 : 0.19);
         target.z += air * (i === 0 ? -0.26 : 0.28);
         feet[i].pitch -= Math.abs(air) * 0.46;

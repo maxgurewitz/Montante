@@ -55,6 +55,36 @@ test("the cloak overlaps the back collar and its hem can swing independently dur
   } finally {figure.dispose();}
 });
 
+test("gliding fans out the cloak beneath its fixed collar and releasing it gathers the hem", t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0), cloth=figure.cloth;
+  const collar=new Vector3(.13,.018,.10);
+  const hem=()=>cloth.sample(new Vector3(-.49,-1.12,.47)).distanceTo(cloth.sample(new Vector3(.27,-1.12,.47)));
+  try {
+    for(const hz of [30,60,120]){
+      let time=0;
+      figure.root.position.set(0,3,0);
+      const pose={phase:0,lean:.24,bank:0,travelAngle:0,glide:0};
+      figure.animate(time,.7,-1,1,0,pose);
+      const fly=(seconds,glide)=>{
+        pose.glide=glide;
+        for(let i=0;i<Math.round(seconds*hz);i++){
+          time+=1/hz;
+          figure.root.position.z-=6/hz;
+          figure.animate(time,.7,-1,1,0,pose);
+        }
+      };
+      fly(.30,0);
+      const folded=hem();assert.ok(folded<.9);
+      fly(.65,1);
+      assert.ok(hem()>1.9 && hem()>2.4*folded);
+      assert.ok(cloth.sample(collar.clone()).distanceTo(collar)<1e-6);
+      fly(.65,0);
+      assert.ok(Math.abs(hem()-folded)<.13);
+    }
+  } finally {figure.dispose();}
+});
+
 test("loose locks clear the moving mantle and trail sustained running wind", () => {
   const figure=new Figure(false,0), hair=figure.hair;
   let time=0;

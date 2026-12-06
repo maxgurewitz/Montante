@@ -13,6 +13,19 @@ export class CapeCloth {
     const u=2*s-1;
     return new T.Vector3(u*(.18+.2*t)-.11*t*t,.018-1.14*t,.08+.3*t+.09*t*t);
   });
+  // Open into a swept fan. The outer primaries reach sideways and sit
+  // higher than the longer train down the middle. Both share the sewn yoke.
+  private readonly fan = this.grid.rest.map((_, i) => {
+    const u = 2*(i%columns)/(columns-1)-1, t = Math.floor(i/columns)/(rows-1);
+    return new T.Vector3(
+      u*(.18+.95*Math.sin(t*Math.PI*.55))-.035*t*t,
+      .018-t*(.46-.31*u*u)+.11*Math.sin(Math.PI*t)*(1-u*u),
+      .08+t*(1.21-.52*u*u),
+    );
+  });
+  private readonly shape = this.grid.rest.map(p => p.clone());
+  private spread = 0;
+  private collarStep = new T.Vector3();
   readonly bones=this.grid.bones;
   private previousTime = NaN;
   private remainder = 0;
@@ -66,14 +79,22 @@ export class CapeCloth {
     this.anchor.setFromMatrixPosition(this.node.matrixWorld);
     const dt = time - this.previousTime;
     this.previousTime = time;
-    if (
+    const reset =
       !Number.isFinite(dt) ||
       dt < 0 ||
       time === 0 ||
       dt > 0.2 ||
-      this.anchor.distanceToSquared(this.lastAnchor) > 4
-    ) {
-      this.grid.reset(this.node.matrixWorld);
+      this.anchor.distanceToSquared(this.lastAnchor) > 4;
+    let spread = reset ? glide : T.MathUtils.lerp(this.spread,glide,-Math.expm1(-18*dt));
+    if (Math.abs(spread-glide)<.001) spread=glide;
+    if (spread !== this.spread) {
+      this.spread=spread;
+      for (let i=0;i<this.shape.length;i++)
+        this.shape[i].lerpVectors(this.grid.rest[i],this.fan[i],spread);
+      this.grid.setLinkLengths(this.shape);
+    }
+    if (reset) {
+      this.grid.reset(this.node.matrixWorld,this.shape);
       this.remainder = 0;
     } else {
       this.remainder += dt;
@@ -86,13 +107,14 @@ export class CapeCloth {
       }
       const slipstream = T.MathUtils.smoothstep(run,.36,.94);
       const chin = this.capsules[0].b.y;
+      this.collarStep.subVectors(this.anchor,this.lastAnchor).multiplyScalar(dt>0 ? step/dt : 0);
       while (this.remainder >= step) {
         this.remainder -= step;
         for (let i = 0; i < this.grid.pos.length; i++) {
           const p = this.grid.pos[i],
             previous = this.grid.prev[i];
           const target = this.scratch
-            .copy(this.grid.rest[i])
+            .copy(this.shape[i])
             .applyMatrix4(this.node.matrixWorld);
           if (i < columns) {
             p.copy(target);
@@ -102,16 +124,11 @@ export class CapeCloth {
           // Air resistance slows the cloth in world space. The weak restoring
           // force represents bending stiffness in the folded heavy fabric.
           const vel = this.vx.subVectors(p, previous).multiplyScalar(0.978);
+          if (spread) vel.lerp(this.collarStep,.075*spread);
           previous.copy(p);
           p.add(vel);
-          p.addScaledVector(target.sub(p), 9 * step * step);
+          p.addScaledVector(target.sub(p), (9+155*spread) * step * step);
           p.y -= 9.81 * step * step;
-          if (glide) {
-            const span = (i % columns) / (columns - 1) * 2 - 1;
-            const lift = glide * Math.floor(i / columns) / (rows - 1);
-            this.vy.set(span * .65, .85, 1.25).transformDirection(this.node.matrixWorld);
-            p.addScaledVector(this.vy, 53 * lift * step * step);
-          }
         }
         for (let pass = 0; pass < 5; pass++) {
           this.grid.constrain();
@@ -135,7 +152,7 @@ export class CapeCloth {
       }
     }
     this.lastAnchor.copy(this.anchor);
-    this.grid.updateBones(this.inverse);
+    this.grid.updateBones(this.inverse,this.spread);
   }
   sample(p: T.Vector3) {
     const freedom = T.MathUtils.smoothstep(-p.y,.025,.23);
