@@ -544,7 +544,7 @@ test("common enemy durability follows size",()=>{
     {bull:3,crocodile:2,goat:2,wolf:1,hyena:1});
 });
 
-test("fatal spray curls back to a moving torso and pays four vitality on contact", async () => {
+test("four returning blood jets restore three vitality in total as they reach the moving fighter", async () => {
   const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
   const blow = { point: new Vector3(1, 1, -.5), travel: new Vector3(1, 0, 0), plane: new Plane(new Vector3(0, 0, 1), 0), speed: 10 };
   for (const hz of [30, 120]) {
@@ -569,7 +569,7 @@ test("fatal spray curls back to a moving torso and pays four vitality on contact
           assert.ok(leading.some(drop => drop.p.distanceTo(at) < 1e-7));
         }
       }
-      assert.deepEqual(earnt, [1, 1, 1, 1]);
+      assert.deepEqual(earnt, [.75, .75, .75, .75]);
       assert.ok(spill.spots > 0);
       assert.ok(jets.every(d => !spill.drops.includes(d)));
     } finally { spill.dispose(); }

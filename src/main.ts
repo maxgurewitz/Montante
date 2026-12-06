@@ -600,13 +600,12 @@ function equipReward(id:RewardId){
   }
   if(id==="sanguine-amethyst"){
     if(!equippedGem){
-      equippedGem=swordAmethyst();
+      equippedGem=swordAmethyst(gemFlash);
       equippedGem.position.copy(amethystSeat);
-      (equippedGem.material as T.ShaderMaterial).uniforms.amethystPulse=gemFlash;
       hero.bladeHeel.parent!.add(equippedGem);
     }
     equippedGem.visible=true;
-    gemFlash.value=1;
+    gemFlash.value=.16;
     return;
   }
   if(id==="feather-cloak"){

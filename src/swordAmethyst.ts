@@ -6,7 +6,34 @@ export const amethystSeat = new T.Vector3(0, .286, 0);
 export const amethystOnCloth = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -Math.PI / 2);
 const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
 
-export function swordAmethyst() {
+function absorptionGlow(pulse:{value:number}) {
+  // A soft, depth-tested glow keeps the small stone legible at the gameplay zoom.
+  const material=new T.ShaderMaterial({
+    uniforms:{pulse}, transparent:true, depthWrite:false, blending:T.AdditiveBlending,
+    vertexShader:`
+      uniform float pulse;
+      varying vec2 offset;
+      void main(){
+        offset=position.xy*2.;
+        vec4 eye=modelViewMatrix*vec4(0.,0.,0.,1.);
+        eye.xy+=offset*.40*sqrt(pulse);
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader:`
+      uniform float pulse;
+      varying vec2 offset;
+      void main(){
+        float r2=dot(offset,offset);
+        float glow=exp(-3.8*r2)*(1.-smoothstep(.65,1.,r2));
+        gl_FragColor=vec4(.49,.022,1.,pulse*glow);
+      }`
+  });
+  const halo=new T.Mesh(new T.PlaneGeometry(),material);
+  halo.renderOrder=3;
+  return halo;
+}
+
+export function swordAmethyst(absorption?:{value:number}) {
   const samples: Splat[] = [];
   const sides = 8, axis = v(0, 1, 0);
   const colors = [0x7742ad, 0x43206b, 0x9455ca, 0x693296, 0xb680da, 0x512076, 0x8053b9, 0x4c296d];
@@ -58,7 +85,8 @@ export function swordAmethyst() {
   mesh.name = "Sanguine amethyst";
   const mat = mesh.material as T.ShaderMaterial;
   mat.defines.SWORD_AMETHYST = 1;
-  mat.uniforms.amethystPulse = { value: 0 };
+  mat.uniforms.amethystPulse = absorption ?? { value: 0 };
+  if(absorption)mesh.add(absorptionGlow(absorption));
   return mesh;
 }
 

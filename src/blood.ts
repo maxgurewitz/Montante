@@ -222,6 +222,7 @@ type ReturnArc = {
 };
 const dropsPerJet = 3;
 const returningJets = 4;
+const vitalityPerKill = 3;
 type Drop = { p:T.Vector3; v:T.Vector3; radius:number; deposit:number; arc?:ReturnArc };
 type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 
@@ -311,7 +312,7 @@ export class BloodSpill {
         const tangent = drop.v.clone();
         tangent.y -= 9.8 * turnAt;
         const control = start.clone().addScaledVector(tangent, duration / 3);
-        drop.arc = { start, control, curl: sideways, turnAt, duration, radius: drop.radius, heal: j === 0 ? 1 : 0 };
+        drop.arc = { start, control, curl: sideways, turnAt, duration, radius: drop.radius, heal: j === 0 ? vitalityPerKill / returningJets : 0 };
         this.returning++;
       }
     }

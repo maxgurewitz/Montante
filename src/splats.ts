@@ -1250,7 +1250,7 @@ void main() {
       float zoning=.5+.5*cos(114.*surface.y+51.*surface.x+5.*paintField(surface*31.));
       lit=baseColor*(.48+.96*skyFacet)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
         +skyGlint*(.058+.30*grazing)+vec3(.62,.51,.79)*glint;
-      lit+=amethystPulse*vec3(.24,.045,.42);
+      lit+=amethystPulse*(.74+.26*skyFacet)*vec3(.66,.028,1.85);
     }
   #endif
   #ifdef FAIRY_HEAL
