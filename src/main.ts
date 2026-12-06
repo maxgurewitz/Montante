@@ -2313,7 +2313,7 @@ function renderFrame(now: number) {
   sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(player);
-  shadows.update(renderer, hero, enemies,boss,deaths);
+  shadows.update(renderer, hero, enemies,boss,deaths,reward?.keeper);
   prepareHeat();
   resolve.render(scene, camera, wind, sprintWind, bootWind, chimeraWake.air);
 }

@@ -25,23 +25,36 @@ test("feathered moccasins leave the pool as soon as the runner owns them", () =>
   assert.equal(drawRewards(new Set()).length, 1);
 });
 
-test("the keeper's middle hands and boots plant through the crawl in both directions", async t => {
+test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
   const keeper=new LiftKeeper(), {root}=keeper;
   try{
     const sides=["left","right"];
     const get=name=>root.getObjectByName(name);
-    const contacts=sides.flatMap(side=>[get(side+" middle hand"),get(side+" keeper boot")]);
+    const contacts=sides.flatMap(side=>[get(side+" lower hand"),get(side+" keeper boot")]);
     const shoulders=sides.map(side=>get(side+" upper shoulder")), raised=sides.map(side=>get(side+" upper hand"));
+    const hands=[];root.traverse(node=>{if(node.name.endsWith(" hand"))hands.push(node)});
+    assert.equal(hands.length,4);
+    const chains=sides.flatMap(side=>["upper","lower"].map(pair=>{
+      const links=["shoulder","elbow","second elbow","hand"].map(j=>get(side+" "+pair+" "+j));
+      return {links,lengths:pair==="upper"?[.455,.495,.525]:[.41,.435,.462],min:[Infinity,Infinity],max:[0,0]};
+    }));
     const last=contacts.map(()=>undefined), lifts=contacts.map(()=>0);
     for(let frame=0;frame<=480;frame++){
       const walk=1-Math.abs(frame/240-1), distance=keeperTravel*walk;
       root.position.set(0,0,distance);
       keeper.pose(frame/60,distance,0,0,0,1,()=>0);
       root.updateMatrixWorld(true);
-      assert.ok(shoulders.every(mesh=>mesh.position.y>.98));
-      assert.ok(raised.every(mesh=>mesh.position.y>.85));
+      assert.ok(shoulders.every(mesh=>mesh.position.y>.74));
+      assert.ok(raised.every(mesh=>mesh.position.y>.60));
+      for(const chain of chains){
+        const axes=chain.links.slice(1).map((node,i)=>node.position.clone().sub(chain.links[i].position));
+        axes.forEach((axis,i)=>assert.ok(Math.abs(axis.length()-chain.lengths[i])<1e-5));
+        for(const i of [0,1]){
+          const bend=axes[i].angleTo(axes[i+1]);chain.min[i]=Math.min(chain.min[i],bend);chain.max[i]=Math.max(chain.max[i],bend);
+        }
+      }
       let count=0;
       for(const [i,contact] of contacts.entries()){
         const point=contact.getWorldPosition(new Vector3()),gap=point.y-(i%2?-.005:.024);
@@ -56,11 +69,17 @@ test("the keeper's middle hands and boots plant through the crawl in both direct
       }
       assert.ok(count>=2);
     }
-    assert.ok(lifts.every(n=>n===6));
+    assert.ok(lifts.every(n=>n===4));
+    for(const chain of chains)assert.ok(chain.min.every((min,i)=>chain.max[i]-min>.25));
+
     for(const [work,roll,present] of [[1,0,0],[1,.5,0],[1,1,0],[1,1,1]]){
       keeper.pose(10,keeperTravel,work,roll,present,1,()=>0);
       for(const [i,contact] of contacts.entries())assert.ok(Math.abs(contact.position.y-(i%2?-.005:.024))<.001);
-      assert.ok(raised.every(hand=>hand.position.y>.85));
+      if(present)assert.ok(raised.every(hand=>hand.position.y>.47));
+      else{
+        const spindle=new Vector3((roll-.5)*2.60,.175+.057*(1-roll),.364);
+        assert.ok(raised.some(hand=>hand.position.distanceTo(spindle)<.05));
+      }
     }
   }finally{
     root.traverse(obj=>{if(obj.isMesh){obj.geometry.dispose();obj.material.dispose();}});

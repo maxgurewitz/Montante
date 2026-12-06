@@ -110,6 +110,41 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND)
+vec4 followedBy(vec4 first,vec4 second){
+  return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
+              second.w*first.w-dot(second.xyz,first.xyz));
+}
+#endif
+#ifdef KEEPER_SLEEVE
+uniform vec4 armOrient[3];
+uniform vec3 armStart[3],armLengths;
+// Ease the cloth around either elbow. The same circular cross-section
+// continues across the joint when the arm folds or bears weight.
+void poseSleeve(vec3 rest,inout vec3 p,inout vec4 q){
+  float elbow=armLengths.x, next=elbow+armLengths.y;
+  int link=rest.y<elbow?0:(rest.y<next?1:2);
+  int bend=rest.y<(elbow+next)*.5?0:1;
+  float at=bend==0?elbow:next;
+  float halfWidth=bend==0?.132:.109;
+  float local=rest.y-(link==0?0.:(link==1?elbow:next));
+  vec4 turn=armOrient[link];
+  vec3 axis=vec3(0.,1.,0.);
+  vec3 spine=armStart[link]+rotateBy(turn,axis*local);
+  if(abs(rest.y-at)<halfWidth){
+    float t=.5+.5*(rest.y-at)/halfWidth;
+    vec4 a=armOrient[bend],b=armOrient[bend+1];
+    if(dot(a,b)<0.)b=-b;
+    turn=normalize(mix(a,b,t));
+    spine=armStart[bend+1]+halfWidth*(rotateBy(b,axis)*t*t-rotateBy(a,axis)*(1.-t)*(1.-t));
+  }
+  p=spine+rotateBy(turn,vec3(rest.x,0.,rest.z));
+  q=followedBy(q,turn);
+}
+#endif
+#ifdef KEEPER_HAND
+uniform float keeperGrip;
+#endif
 #ifdef CHIMERA_SERPENT
 uniform vec3 tangentA,tangentB;
 #endif
@@ -187,6 +222,16 @@ void main() {
   #endif
   vec3 posed=center;
   vec4 posedRotation=rotation;
+  #ifdef KEEPER_SLEEVE
+    poseSleeve(center,posed,posedRotation);
+  #endif
+  #ifdef KEEPER_HAND
+    float finger=max(0.,center.z-.075);
+    float curl=keeperGrip*1.63*smoothstep(.0,.095,finger);
+    vec4 turn=vec4(sin(curl*.5),0.,0.,cos(curl*.5));
+    posed.xyz+=rotateBy(turn,vec3(0.,center.y,finger))-vec3(0.,center.y,finger);
+    posedRotation=followedBy(posedRotation,turn);
+  #endif
   #ifdef LION_LIMB
     float cuff=smoothstep(-.16,.08,center.y);
     #ifdef LION_PAW

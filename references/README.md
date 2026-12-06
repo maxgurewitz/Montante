@@ -45,6 +45,10 @@ The five gameplay bodies use original front, left-profile and back studies of th
 | Wolf | [Scourge Beast, Bloodborne](https://www.youtube.com/watch?v=ztv-XGEDDLE) |
 | Hyena | [Beastman of Farum Azula, Elden Ring](https://www.youtube.com/watch?v=d5xQFZ684c4) |
 
+## Lift keeper
+
+Kamajī's forward-set head, broad whiskers and folded sleeves informed the keeper's silhouette. The boiler-room sequence also informed the handoff between the two working hands while the lower pair carries the body. [Studio Ghibli film still](https://www.ghibli.jp/gallery/chihiro013.jpg) · [Boiler-room shot sequence, page 12](https://normandieimages.fr/images/lyceensaucinema/20202021/DossierEnseignantLeVoyagedeChihirodeHayaoMiyazaki.pdf#page=14)
+
 ## Chimera faces
 
 The lion, ram and serpent share the heavy brow, exposed sclera and tired lower lids seen in Neville Page’s Tuunbaq design for *The Terror*. Each skull has its own modeled orbital structure and eye movement. [Designer interview and concept gallery](https://dramaticopeningshot.com/interviews/press-interviews/the-terror-concept-designer-neville-page-on-bringing-the-tuunbaq-to-terrifying-life/)

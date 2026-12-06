@@ -25,6 +25,7 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53, radius=1.19;
+const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
 function clothTexture(){
@@ -82,7 +83,7 @@ export class BossRewards {
   private readonly panelLight:T.DirectionalLight;
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
   get guiding(){return this.retreat<0 && this.age>5.25;}
-  get finished(){return this.retreat>=5.98;}
+  get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
 
   constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise){
@@ -154,7 +155,7 @@ export class BossRewards {
   }
   select(id:RewardId,owned:Set<RewardId>){
     if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
-    owned.add(id);this.retreat=0;this.noise("canvas",this.itemMark,true);return true;
+    owned.add(id);this.retreat=0;return true;
   }
   update(dt:number){
     const before=this.age,back=this.retreat;
@@ -162,15 +163,16 @@ export class BossRewards {
     if(this.retreat>=0)this.retreat+=dt;
     else if(this.age>=7.09){
       this.offered=true;
-      if(this.empty && this.age>8.38){this.retreat=0;this.noise("canvas",this.itemMark,true);}
+      if(this.empty && this.age>8.38){this.retreat=0;}
     }
-    const moving=this.retreat>=0 ? this.retreat>3.82 && this.retreat<5.64 : this.age>.13 && this.age<2.49;
+    const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
     if(moving && beat!==this.lastWinch){this.lastWinch=beat;this.noise("winch",this.opening,this.retreat>=0);}
-    if((before<2.50 && this.age>=2.50)||(back<5.77 && this.retreat>=5.77))this.noise("latch",this.opening,this.retreat>=0);
+    if((before<2.50 && this.age>=2.50)||(back<packing.buried && this.retreat>=packing.buried))this.noise("latch",this.opening,this.retreat>=0);
     if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
-    if((before<2.72 && this.age>=2.72)||(back<2.85 && this.retreat>=2.85))this.noise("door",this.opening,this.retreat>=0);
-    if(before<5.42 && this.age>=5.42)this.noise("canvas",this.itemMark,false);
+    if((before<2.72 && this.age>=2.72)||(back<packing.close && this.retreat>=packing.close))this.noise("door",this.opening,this.retreat>=0);
+    if(before<5.56 && this.age>=5.56)this.noise("canvas",this.itemMark,false);
+    if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
     this.pose();
   }
   private readonly keeperFloor=(x:number,z:number)=>{
@@ -185,17 +187,20 @@ export class BossRewards {
   };
   private pose(){
     const a=this.age,b=this.retreat;
-    const lift=ease(a,.32,2.51)*(1-ease(b,3.80,5.79));
-    const open=ease(a,2.72,3.60)*(1-ease(b,2.85,3.69));
-    const walk=ease(a,3.24,5.54)*(1-ease(b,.85,2.79));
-    const sheet=ease(a,5.37,6.85)*(1-ease(b,.09,1.30));
-    const working=ease(a,5.15,6.22)*(1-ease(b,.85,1.58));
+    const lift=ease(a,.32,2.51)*(1-ease(b,packing.descend,packing.buried));
+    const open=ease(a,2.72,3.60)*(1-ease(b,packing.close,packing.shut));
+    const traverse=ease(a,3.24,5.54)*(1-ease(b,packing.back,packing.inside));
+    // Two long pulls: the carriage slows for each weight transfer, then the
+    // planted limbs propel the body through. Contacts share this displacement.
+    const walk=traverse-.034*Math.sin(traverse*tau*2);
+    const sheet=ease(a,5.56,6.87)*(1-ease(b,packing.grip,packing.rolled));
+    const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.back+.35));
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
-    this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<3.6);
+    this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<packing.shut);
     this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
       hatchZ-.21+walk*keeperTravel);
     this.keeper.root.visible=lift>.94;
-    const unfold=ease(a,3.0,3.97)*(1-ease(b,2.35,2.87));
+    const unfold=ease(a,3.0,3.97)*(1-ease(b,packing.inside-.60,packing.inside+.04));
     // Columns settle behind the roller without stretching the weave.
     const geo=this.cloth.geometry,attr=geo.getAttribute("position");
     for(let j=0;j<=24;j++)for(let i=0;i<=42;i++){
@@ -209,8 +214,8 @@ export class BossRewards {
     const r=.050+.082*Math.sqrt(1-sheet);
     this.roll.position.set((sheet-.5)*2.60,.06+r,.98);
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
-    this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,.23)),
-      unfold,this.keeperFloor);
+    this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
+      unfold,this.keeperFloor,b>=0);
     const place=ease(a,6.43,7.06);
     for(const {model,shadow,offset,inHand} of this.slots){
       model.visible=b<0 && place>.001;
@@ -221,7 +226,7 @@ export class BossRewards {
       model.rotation.y=(1-place)*-.65;
     }
     let count=0;
-    const dustTime=b>=0?b-4.89:a-.10;
+    const dustTime=b>=0?b-(packing.descend+1.06):a-.10;
     for(const seed of this.seeds){
       const t=dustTime-seed.delay*(b>=0?.72:2.16);
       if(t<=0 || t>1.23)continue;

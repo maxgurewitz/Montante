@@ -3,7 +3,10 @@ import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
 import { splatVertexShader } from "./splats";
 
-type Caster = {root: THREE.Group; bones: {node: THREE.Group}[]};
+type Caster = {root: THREE.Group; bones: {node: THREE.Object3D}[]};
+function casterMesh(node:THREE.Object3D):THREE.Mesh{
+  return node instanceof THREE.Mesh ? node : node.children[0] as THREE.Mesh;
+}
 
 export class FigureShadows {
   private readonly mask = new THREE.WebGLRenderTarget(1024, 1024, {
@@ -22,7 +25,7 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","CUT_SECTION"])
+    for (const name of ["REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
       if (source?.defines[name]) defines[name]=1;
     return new THREE.ShaderMaterial({
       defines,
@@ -84,7 +87,7 @@ export class FigureShadows {
   prepareBoss(renderer: THREE.WebGLRenderer, boss: Caster) {
     const group = new THREE.Group(), geometry = new THREE.BufferGeometry();
     for (const {node} of boss.bones) {
-      const source = (node.children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+      const source = casterMesh(node).material as THREE.ShaderMaterial;
       for (const cut of [false,true]) {
         const material = this.material(source);
         if (cut) material.defines.CUT_SECTION=1;
@@ -104,12 +107,12 @@ export class FigureShadows {
 
   private add(fig: Caster) {
     const proxies = fig.bones.map(({node}) => {
-      const source = node.children[0] as THREE.Mesh;
+      const source = casterMesh(node);
       const lod = source.children.find(c => c instanceof THREE.LOD) as THREE.LOD | undefined;
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;
       let material = this.rigid;
-      if (shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.REBUILT_CREATURE) {
+      if (shader.defines.KEEPER_SLEEVE || shader.defines.KEEPER_HAND || shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.REBUILT_CREATURE) {
         const cached = this.materials.get(shader);
         if (cached) material = cached;
         else {
@@ -129,7 +132,7 @@ export class FigureShadows {
     return proxies;
   }
 
-  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>, boss?: Caster, remains: readonly DeathFX[] = []) {
+  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>, boss?: Caster, remains: readonly DeathFX[] = [], keeper?: Caster) {
     const origin = this.uniforms.shadowOrigin.value;
     const cell = this.uniforms.shadowSpan.value / this.mask.width;
     origin.set(Math.round(hero.root.position.x/cell)*cell, Math.round(hero.root.position.z/cell)*cell);
@@ -144,6 +147,7 @@ export class FigureShadows {
     }
     const active = new Set<Caster>([hero, ...enemies.map(e => e.fig)]);
     if(boss) active.add(boss);
+    if(keeper?.root.visible) active.add(keeper);
     for(const corpse of remains) if(corpse.caster) active.add(corpse.caster);
     for (const [fig, meshes] of this.actors) {
       if (!active.has(fig)) {
@@ -163,9 +167,9 @@ export class FigureShadows {
         const node = fig.bones[i].node;
         const proxy = proxies[i];
         proxy.visible = fig.root.visible && node.visible;
-        if (fig === boss && node.parent === boss?.root.parent)
-          node.children[0].updateWorldMatrix(true,false);
-        proxy.matrix.copy(node.children[0].matrixWorld);
+        const mesh=casterMesh(node);
+        if (fig === boss && node.parent === boss?.root.parent) mesh.updateWorldMatrix(true,false);
+        proxy.matrix.copy(mesh.matrixWorld);
         proxy.matrixWorldNeedsUpdate = true;
       }
     }
