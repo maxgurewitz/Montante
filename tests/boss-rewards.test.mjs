@@ -141,6 +141,46 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
   }
 });
 
+test("the lift carries the original terrain footprint and seats it flush at both ends of travel", async () => {
+  const { KeeperLift, liftRadius, liftRoof }=await server.ssrLoadModule("/src/keeperLift.ts");
+  const { groundY }=await server.ssrLoadModule("/src/world.ts");
+  const { Vector4, ShaderLib }=await import("three");
+  const opening=new Vector4(-17,8,liftRadius,0), {material}=groundSurface(109,undefined,opening);
+  const lift=new KeeperLift(material), well=new Group();
+  well.position.set(opening.x,groundY,opening.y);well.rotation.y=1.47;well.add(lift.root);
+  try{
+    const roof=lift.root.getObjectByName("Lifted terrain"), rim=roof.geometry.getAttribute("position");
+    const shaderFor=mat=>{
+      const shader={uniforms:{},vertexShader:ShaderLib.basic.vertexShader,fragmentShader:ShaderLib.basic.fragmentShader};
+      mat.onBeforeCompile(shader);return shader;
+    };
+    const field=shaderFor(material), patch=shaderFor(roof.material);
+    for(const key of ["groundCover","groundBed","groundSlopes","groundShale","fairyPosition"])
+      assert.equal(patch.uniforms[key].value,field.uniforms[key].value);
+    assert.equal(field.uniforms.liftOpening.value,opening);
+    assert.equal(patch.uniforms.liftOpening.value.w,0);
+    assert.equal(patch.vertexShader,field.vertexShader);
+    assert.equal(patch.fragmentShader,field.fragmentShader);
+    const fixed=new Vector3().fromBufferAttribute(rim,17).applyQuaternion(well.quaternion).add(well.position);
+    for(const [travel,rattle] of [[0,0],[.16,.005],[1,0],[.37,-.008],[0,0]]){
+      lift.pose(travel,0,rattle,false);
+      const sample=roof.localToWorld(new Vector3().fromBufferAttribute(rim,17));
+      assert.ok(Math.abs(sample.x-fixed.x)<1e-8 && Math.abs(sample.z-fixed.z)<1e-8);
+      assert.ok(Math.abs(sample.y-groundY-lift.soilRise)<1e-6);
+      assert.equal(lift.soilRise,liftRoof*travel+rattle);
+      assert.equal(lift.root.visible,lift.soilRise>0);
+    }
+    const edge=new Vector3().fromBufferAttribute(rim,1).lerp(new Vector3().fromBufferAttribute(rim,2),.5);
+    assert.ok(Math.abs(edge.length()-liftRadius)<1e-6);
+    assert.ok(roof.children[0].geometry.getAttribute("position").getY(4)<-.12);
+  } finally {
+    const materials=new Set();
+    lift.root.traverse(o=>{if(o.isMesh){o.geometry.dispose();materials.add(o.material);}});
+    for(const m of materials)m.dispose();
+    material.dispose();
+  }
+});
+
 test("the keeper fits through the ironwork on the way out and back", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const { KeeperLift } = await server.ssrLoadModule("/src/keeperLift.ts");

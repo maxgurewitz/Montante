@@ -24,6 +24,7 @@ import {
 import { featherCloak } from "./featherCloak";
 import { SlamWave } from "./slamWave";
 import { LeapArc, normalLeapCeiling, slamRadius } from "./leapArc";
+import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
@@ -91,7 +92,8 @@ const cameraHeight = 12.5,
 const query = new URLSearchParams(location.search);
 const worldSeed = Number(query.get("seed") ?? 7189);
 const fairy = new Fairy();
-const liftOpening=new T.Vector3(), clothClearing=new T.Vector3();
+// World XZ, cut radius and vertical displacement of the turf over the lift.
+const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
 const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
@@ -576,7 +578,7 @@ function equipReward(id:RewardId){
 function clearReward(){
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
   choicesUI.replaceChildren();
-  delete game.dataset.reward;liftOpening.z=0;clothClearing.z=0;
+  delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
 function beginReward(corpse:T.Vector3){
   // Keep the lift, its approach, away from trunks
@@ -621,8 +623,8 @@ function beginReward(corpse:T.Vector3){
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview);
-  const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,1.55);
-  scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,1.19);
+  const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
+  scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
   for(const slot of reward.slots){
     const button=document.createElement("button");button.type="button";button.hidden=true;button.dataset.item=slot.id;
@@ -2506,6 +2508,8 @@ function renderFrame(now: number) {
     const vitality = healing.update(touchSeconds);
     if (vitality !== undefined) setHealth(vitality);
     if(reward){
+      liftOpening.w=reward.soilRise;
+      clothClearing.z=1.55*reward.canvasCoverage;
       updateRewardChoice();
       if(reward.finished){clearReward();intermission=0;}
     }

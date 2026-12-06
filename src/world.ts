@@ -36,7 +36,7 @@ function grassTuft() {
   return g;
 }
 
-export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3, hatch = new THREE.Vector3(), canvasClearing = new THREE.Vector3()) {
+export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3, hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
   const { material, cover, sampleSurface } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
@@ -48,8 +48,18 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
   }), (2*reach+1)**2 * maxTufts);
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
-    shader.vertexShader='uniform vec3 liftOpening,canvasClearing;\n'+shader.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\n if(liftOpening.z>0. && (distance(instanceMatrix[3].xz,liftOpening.xy)<liftOpening.z+.05 || distance(instanceMatrix[3].xz,canvasClearing.xy)<canvasClearing.z))gl_Position=vec4(2.,2.,2.,1.);');
+    // Keep tuft origins, orientation and scale in their seeded instances.
+    // A tuft rooted inside the cut rides the same vertical stroke as the soil.
+    shader.vertexShader='uniform vec4 liftOpening;\nuniform vec3 canvasClearing;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec2 rootXZ=instanceMatrix[3].xz;
+      if(liftOpening.w>0. && distance(rootXZ,liftOpening.xy)<liftOpening.z){
+        transformed.y+=liftOpening.w/length(instanceMatrix[1].xyz);
+      }else if(canvasClearing.z>0.){
+        float stand=smoothstep(canvasClearing.z-.18,canvasClearing.z,distance(rootXZ,canvasClearing.xy));
+        transformed.y=transformed.y*stand-.035*(1.-stand);
+      }
+    `);
   };
   grass.name = "dead grass";
   grass.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

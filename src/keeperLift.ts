@@ -6,7 +6,61 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 const tau = Math.PI*2;
 const shellRadius = 1.00;
 const opening = .65;
-export const liftRoof = 2.54;
+export const liftRadius = 1.19;
+export const liftRoof = 2.68;
+const soilSegments = 96;
+// Circumscribe the round opening so even the chords cover its edge at touchdown.
+const soilRadius = liftRadius / Math.cos(Math.PI / soilSegments);
+
+function cutEarth(map?:T.Texture){
+  const positions:number[]=[],colors:number[]=[],uv:number[]=[],indices:number[]=[];
+  for(let i=0;i<=soilSegments;i++){
+    const a=tau*i/soilSegments, x=Math.cos(a), z=Math.sin(a);
+    const fault=.5+.27*Math.sin(7*a+.6)+.15*Math.sin(17*a)+.08*Math.cos(31*a);
+    const grain=.5+.5*Math.cos(23*a+.8*Math.sin(9*a));
+    const depth=.145+.09*fault;
+    // A dark root mat over a lighter fracture face and a ragged lower edge.
+    const layers=[
+      [soilRadius, 0, .61], [soilRadius-.011, -.033-.018*fault, .43],
+      [soilRadius-.023, -.069-.020*grain, .84], [soilRadius-.043, -depth+.031, .65],
+      [soilRadius-.077-.023*grain, -depth, .40],
+    ];
+    for(const [j,[r,y,light]] of layers.entries()){
+      positions.push(x*r,y,z*r);
+      const value=light*(.78+.32*grain);
+      colors.push(value,.90*value,.78*value);
+      uv.push(10*i/soilSegments,-y*1.35);
+      if(i && j){
+        const d=i*layers.length+j, c=d-1, b=d-layers.length, a=b-1;
+        indices.push(a,c,b,b,c,d);
+      }
+    }
+  }
+  // Broken shale and ochre inclusions interrupt the fracture face. Embed
+  // their edges in the wall so the thin chips read in profile as well.
+  let seed=3017;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  for(let i=0;i<74;i++){
+    const a=(i+rand())*tau/74, along=.012+.036*rand(), thick=.004+.011*rand();
+    const y=-.048-.088*rand(), r=soilRadius-.010+.15*y;
+    const tilt=(rand()-.5)*.8, base=positions.length/3, shale=rand()>.4;
+    const tone=.70+rand()*.66;
+    for(const [u,v,out,shade] of [[-1,0,0,.64],[-.32,.88,0,.85],[.89,.40,0,.79],
+      [1,-.15,0,.54],[-.20,-1,0,.48],[.12,.10,.015,1.18]]){
+      const dx=along*u, h=y+v*thick+dx*tilt;
+      positions.push((r+out)*Math.cos(a)-dx*Math.sin(a),h,(r+out)*Math.sin(a)+dx*Math.cos(a));
+      colors.push(tone*shade*(shale?.94:1.12),tone*shade*(shale?1.08:.84),tone*shade*(shale?1.18:.64));
+      uv.push(10*a/tau+dx*1.35,-h*1.35);
+    }
+    for(let j=0;j<5;j++)indices.push(base+j,base+(j+1)%5,base+5);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
+  geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
+  return new T.Mesh(geometry,new T.MeshStandardMaterial({map:map ?? null,bumpMap:map ?? null,bumpScale:.012,vertexColors:true,roughness:1}));
+}
 
 // Sample the assembled panel in car-local coordinates so corrosion neither
 // stretches over narrow trim nor slides over the steel as the elevator moves.
@@ -56,10 +110,9 @@ export class KeeperLift {
   readonly lightUniforms = {worldToLift:{value:new T.Matrix4()},liftDoorOpen:{value:0}};
   private readonly leaves = [new T.Group(), new T.Group()];
   private readonly roofSoil:T.Mesh;
-  private readonly shed={value:0};
-  private readonly restFrame = new T.Matrix4();
+  soilRise=0;
   private readonly indicator = new T.MeshStandardMaterial({color:0xb69e71,emissive:0xad5313});
-  constructor(terrain:T.Material) {
+  constructor(terrain:T.Material, earthMap?:T.Texture) {
     this.root.name="Buried iron elevator";
     const steel=(color:number,roughness=.66,metalness=.49,side:T.Side=T.FrontSide)=>
       new T.MeshStandardMaterial({color,roughness,metalness,side});
@@ -110,8 +163,7 @@ export class KeeperLift {
       const x=i*.12, length=2*Math.sqrt(.91**2-x*x);
       place(this.root,new T.BoxGeometry(.025,.012,length),rib,x,.13);
     }
-    // An iron rose covers the shaft. Seen from above, each petal is a pair
-    // of curved bars over a recessed dark well with open space between ribs.
+    // A rolled iron lip supports the packed earth above the car.
     const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
     const polar=(a:number,r:number,y:number)=>v(Math.sin(a)*r,y,Math.cos(a)*r);
     const bar=(parent:T.Group,points:T.Vector3[],thick:number,m:T.Material)=>{
@@ -124,18 +176,10 @@ export class KeeperLift {
     drum(1.056,.10,2.20,dark);
     panel(this.root,1.083,2.20,2.44,0,tau,skin);
     collar(1.07,2.29,.043,edge);collar(1.105,2.43,.049,rib);
-    collar(.974,2.465,.028,edge);collar(.258,2.48,.025,trim);
+    drum(1.145,.085,2.493,dark);
     for(let i=0;i<10;i++){
       const a=tau*i/10;
-      for(const d of [-1,1]){
-        bar(this.root,[polar(a,.23,2.47),polar(a+d*.16,.53,2.502),
-          polar(a+d*.117,.79,2.483),polar(a,.99,2.451)],.026,rib);
-      }
       bar(this.root,[polar(a,.99,2.455),polar(a,1.10,2.39),polar(a,1.035,2.27)],.040,edge);
-    }
-    for(let i=-2;i<=2;i++){
-      const x=i*.081;
-      place(this.root,new T.BoxGeometry(.021,.026,2*Math.sqrt(.248**2-x*x)),rib,x,2.454);
     }
     for(let bay=0;bay<8;bay++){
       const a=opening+(bay+.5)*(tau-2*opening)/8, half=(tau-2*opening)/16;
@@ -144,22 +188,18 @@ export class KeeperLift {
           polar(a+side*half*.75,1.058,1.76),polar(a,1.048,2.04)],.029,edge);
       }
     }
+    // The car travels vertically. Its world XZ is the original footprint,
+    // while its actual Y keeps parallax, fairy light and shadows at roof height.
     const soil=terrain.clone();
-    soil.customProgramCacheKey=()=>"elevator-soil-roof";
+    soil.customProgramCacheKey=()=>terrain.customProgramCacheKey();
     soil.onBeforeCompile=(shader,renderer)=>{
       terrain.onBeforeCompile(shader,renderer);
-      shader.uniforms.liftOpening={value:new T.Vector3()};
-      shader.uniforms.liftRestFrame={value:this.restFrame};
-      shader.uniforms.shed=this.shed;
-      shader.fragmentShader="uniform float shed;\n"+shader.fragmentShader.replace("void main() {",`
-        void main() {
-          float crust=.48+.19*sin(terrainWorld.x*9.2+sin(terrainWorld.z*5.))+.17*cos(terrainWorld.z*12.)+.12*sin(dot(terrainWorld.xz,vec2(21.3,28.6)));
-          if(crust<shed)discard;
-      `);
-      shader.vertexShader="uniform mat4 liftRestFrame;\n"+shader.vertexShader.replace("terrainWorld=(modelMatrix*","terrainWorld=(liftRestFrame*");
+      shader.uniforms.liftOpening={value:new T.Vector4(0,0,0,0)};
     };
-    this.roofSoil=new T.Mesh(new T.CircleGeometry(1.168,64).rotateX(-Math.PI/2),soil);
-    this.roofSoil.position.y=liftRoof;this.root.add(this.roofSoil);
+    this.roofSoil=new T.Mesh(new T.CircleGeometry(soilRadius,soilSegments).rotateX(-Math.PI/2),soil);
+    this.roofSoil.name="Lifted terrain";
+    this.roofSoil.position.y=liftRoof;
+    this.roofSoil.add(cutEarth(earthMap));this.root.add(this.roofSoil);
     const lintel=1.82;
     panel(this.root,1.009,lintel,2.22,-opening,opening,skin);
     strap(this.root,1.044,lintel,.067,-opening,opening,edge);
@@ -191,14 +231,10 @@ export class KeeperLift {
       parent.add(new T.Mesh(geo,mat));
     }
   }
-  captureRestingSoil(){
-    this.roofSoil.updateWorldMatrix(true,false);
-    this.restFrame.copy(this.roofSoil.matrixWorld);
-  }
   pose(height:number,door:number,rattle:number,arrived:boolean){
-    this.shed.value=T.MathUtils.smoothstep(height,.055,.83);
-    this.roofSoil.visible=height<.84;
-    this.root.position.y=(height-1)*liftRoof+rattle;
+    this.soilRise=Math.max(0,height*liftRoof+rattle);
+    this.root.position.y=this.soilRise-liftRoof;
+    this.root.visible=this.soilRise>0;
     this.root.updateWorldMatrix(true,false);
     this.lightUniforms.worldToLift.value.copy(this.root.matrixWorld).invert();
     this.lightUniforms.liftDoorOpen.value=door;

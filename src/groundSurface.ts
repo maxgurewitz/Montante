@@ -285,7 +285,7 @@ vec3 groundColor() {
 }
 `;
 
-export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0), hatch=new T.Vector3()) {
+export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0), hatch=new T.Vector4(0,0,0,0)) {
   const cover = new GroundCover(seed), detail = makeDetail();
   const material = new T.MeshBasicMaterial();
   material.customProgramCacheKey = () => "ground-relief-v1";
@@ -296,8 +296,8 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
     });
     shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
       '#include <worldpos_vertex>', '#include <worldpos_vertex>\n terrainWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
-    shader.fragmentShader = 'uniform vec3 liftOpening;\n' + reliefShader + shader.fragmentShader.replace('void main() {',
-      'void main() { if(liftOpening.z>0. && distance(terrainWorld.xz,liftOpening.xy)<liftOpening.z) discard;').replace(
+    shader.fragmentShader = 'uniform vec4 liftOpening;\n' + reliefShader + shader.fragmentShader.replace('void main() {',
+      'void main() { if(liftOpening.w>0. && distance(terrainWorld.xz,liftOpening.xy)<liftOpening.z) discard;').replace(
       '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= groundColor();');
   };
   material.addEventListener("dispose",()=>{

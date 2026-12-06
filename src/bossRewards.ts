@@ -5,7 +5,7 @@ import { pointCenter } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { foldedFeatherCloak } from "./featherCloak";
-import { KeeperLift, liftRoof } from "./keeperLift";
+import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
 import { groundY } from "./world";
 
 function displayBoots(){
@@ -44,7 +44,7 @@ export function drawRewards(owned:ReadonlySet<RewardId>, preview?:RewardId){
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
-const hatchZ=-1.53, radius=1.19;
+const hatchZ=-1.53;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
@@ -104,7 +104,8 @@ function earthTexture(){
     im.data.set([75+grain,53+grain*.80,40+grain*.65,255],i*4);
   }
   c.putImageData(im,0,0);
-  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;return tex;
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
+  tex.wrapS=tex.wrapT=T.RepeatWrapping;return tex;
 }
 
 export class BossRewards {
@@ -128,6 +129,8 @@ export class BossRewards {
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
   private readonly panelLight:T.DirectionalLight;
+  get soilRise(){return this.lift.soilRise;}
+  get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
   get guiding(){return this.retreat<0 && this.age>5.25;}
   get finished(){return this.retreat>=packing.buried+.18;}
@@ -151,11 +154,10 @@ export class BossRewards {
     const cyl=(parent:T.Object3D,r:number,h:number,x:number,y:number,z:number,m:T.Material|T.Material[])=>add(parent,new T.CylinderGeometry(r,r,h,48),m,x,y,z);
     const well=new T.Group();well.position.z=hatchZ;this.root.add(well);
     const wall=new T.MeshStandardMaterial({color:0x3b3430,side:T.BackSide,roughness:.89});
-    add(well,new T.CylinderGeometry(radius,radius,2.8,56,1,true),wall,0,-1.38,0);
-    cyl(well,radius,.07,0,-2.74,0,dark);
-    ring(well,radius,.051,0,.028,0,iron);ring(well,radius-.065,.018,0,-.10,0,bronze);
-    this.lift=new KeeperLift(terrain);well.add(this.lift.root);
-    this.lift.pose(0,0,0,false);this.lift.captureRestingSoil();
+    add(well,new T.CylinderGeometry(liftRadius,liftRadius,2.8,64,1,true),wall,0,-1.405,0);
+    cyl(well,liftRadius,.07,0,-2.74,0,dark);
+    ring(well,liftRadius-.043,.041,0,-.055,0,iron);ring(well,liftRadius-.065,.018,0,-.12,0,bronze);
+    this.lift=new KeeperLift(terrain,earthMap);well.add(this.lift.root);
     for(const {node} of this.keeper.bones){
       const material=node.material as T.ShaderMaterial;
       material.defines.LIFT_OCCUPANT=1;
@@ -235,11 +237,9 @@ export class BossRewards {
     const footZ=this.keeper.root.position.z+z;
     const radius=Math.hypot(x,footZ-hatchZ);
     const deck=this.lift.root.position.y+.136*(1-ease(radius,.97,1.14));
-    // The fixed iron rim bridges the few centimetres between the car and soil.
-    const rim=.079*(1-ease(Math.abs(radius-1.19),.018,.063));
     const onCloth=this.cloth.visible && x>=-1.30 && x<=this.roll.position.x
       && footZ>=this.cloth.position.z && footZ<=this.cloth.position.z+1.20;
-    return Math.max(deck,rim,onCloth ? .061 : 0)-this.keeper.root.position.y;
+    return Math.max(0,deck,onCloth ? .061 : 0)-this.keeper.root.position.y;
   };
   private pose(){
     const a=this.age,b=this.retreat;
@@ -277,11 +277,11 @@ export class BossRewards {
       if(model.visible && !inHand)reveal(this.roll.position.x);
     }
     let count=0;
-    const dustTime=b>=0?b-(packing.descend+1.06):a-.10;
+    const dustTime=b>=0?b-(packing.descend+.80):a-.10;
     for(const seed of this.seeds){
       const t=dustTime-seed.delay*(b>=0?.72:2.16);
       if(t<=0 || t>1.23)continue;
-      const radiusNow=radius*(.77+.23*seed.delay)+t*seed.speed;
+      const radiusNow=liftRadius*(.77+.23*seed.delay)+t*seed.speed;
       const releaseHeight=b<0?liftRoof*ease(.10+seed.delay*2.16,.32,2.51):0;
       const y=.08+releaseHeight+(1.0+seed.speed*.78)*t-5.3*t*t;
       if(y<0)continue;
