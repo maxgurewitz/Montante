@@ -30,6 +30,7 @@ export class AirWake {
     private lanes: readonly number[],
     private fullStrengthSpeed = 14,
     private readonly life = .19,
+    private readonly billow = 0,
   ) {
     const count = lanes.length * limit * 2;
     const attr = (name: string, size: number) => {
@@ -54,10 +55,11 @@ export class AirWake {
         sceneColor: { value: null },
         sceneDepth: { value: null },
         dimensions: { value: new T.Vector2() },
+        billow: { value: billow },
       },
       vertexShader: `
         attribute vec3 axis;attribute vec4 wake;
-        uniform vec2 dimensions;
+        uniform vec2 dimensions;uniform float billow;
         varying float across,age,strength,phase;varying vec2 bend;
         void main(){
           vec4 eye=modelViewMatrix*vec4(position,1.);
@@ -67,25 +69,26 @@ export class AirWake {
           bend=normalize(vec2(-projected.y,projected.x)+vec2(.00001));
           across=wake.x;age=wake.y;strength=wake.z;phase=wake.w;
           float width=clamp(dimensions.y*projectionMatrix[1][1]*.027/max(.2,-eye.z),1.1,5.5);
+          width*=1.+billow*(1.2+.6*age);
           clip.xy+=bend*wake.x*width*(.68+.65*age)*clip.w*2./dimensions;
           gl_Position=clip;
         }`,
       fragmentShader: `
         ${killGrade}
-        uniform sampler2D sceneColor,sceneDepth;uniform vec2 dimensions;
+        uniform sampler2D sceneColor,sceneDepth;uniform vec2 dimensions;uniform float billow;
         varying float across,age,strength,phase;varying vec2 bend;
         void main(){
           vec2 uv=gl_FragCoord.xy/dimensions;
           if(gl_FragCoord.z>texture2D(sceneDepth,uv).r+.00002)discard;
           float fade=smoothstep(0.,.12,age)*(1.-smoothstep(.28,1.,age));
           float wisps=smoothstep(-.58,.50,sin(phase+age*3.)+.40*sin(phase*1.73));
-          float air=(1.-smoothstep(.08,1.,abs(across)))*fade*strength*wisps;
+          float air=(1.-smoothstep(.08,1.,abs(across)))*fade*strength*mix(wisps,.25+.75*wisps,billow);
           if(air<.025)discard;
-          vec2 warped=uv+bend*(.4+2.1*air)*sin(across*2.9+phase*.32)/dimensions;
+          vec2 warped=uv+bend*(.4+(2.1+3.4*billow)*air)*sin(across*2.9+phase*.32)/dimensions;
           if(texture2D(sceneDepth,warped).r+.00002<gl_FragCoord.z)warped=uv;
           vec3 c=texture2D(sceneColor,warped).rgb;
           float crest=exp(-22.*(across-.27)*(across-.27));
-          c+=vec3(.14,.16,.17)*crest*air;
+          c+=vec3(.14,.16,.17)*(crest+billow*(.16+.75*crest))*air;
           gl_FragColor=vec4(gradeScene(c),air*.78);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -114,10 +117,15 @@ export class AirWake {
   }
   private at(s: Sample, lane: number, out: T.Vector3) {
     const age = (this.time - s.time) / this.life;
+    const flare = this.billow * age;
     out
-      .lerpVectors(s.heel, s.tip, lane)
+      .lerpVectors(s.heel, s.tip, lane + flare * (.12 + .18 * lane))
       .addScaledVector(s.drift, 0.034 * age * (0.5 + lane));
     out.y += age * age * 0.1 + age * 0.025 * Math.sin(42 * s.time + lane * 15);
+    if (this.billow) {
+      const ripple = Math.sin(s.time * 18 + lane * 9);
+      out.y += flare * (.18 * ripple + age * (.27 + .65 * lane));
+    }
     return out;
   }
   update(
@@ -143,7 +151,7 @@ export class AirWake {
       const h=heel.clone(),p=tip.clone();
       const last = this.samples[this.samples.length - 1];
       // Bound sampling by time even on high refresh-rate phones.
-      if (!last || this.time - last.time >= 1 / 180) {
+      if (!last || this.time - last.time >= Math.max(1 / 180, this.life / (limit - 1))) {
         const drift = last
           ? p
               .clone()

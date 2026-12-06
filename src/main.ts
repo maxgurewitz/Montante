@@ -1266,6 +1266,7 @@ window.addEventListener("blur", () => {
 });
 
 const wind = new AirWake([0.56, 0.81, 0.98]);
+const galeWind = new AirWake([.42, .68, .90, 1.04], 14, .46, 1);
 const chimeraWake=new ChimeraWake();
 const bootWind = new AirWake([-.06,1.06], wingedSprintSpeed*.87, .34);
 const windLeft=new T.Vector3(),windRight=new T.Vector3();
@@ -1820,6 +1821,7 @@ function updateHero(dt: number) {
     if (wounds.size) finishWounds(dt, true);
     groundDirt.update(dt, velocity, motion, gait, false);
     wind.update(dt, false, hero.bladeHeel, hero.bladeTip);
+    galeWind.updatePoints(dt, false, bladeFinish.c, bladeFinish.b);
     sprintWind.update(dt, false, shoulders[0], shoulders[1], 0);
     bootWind.updatePoints(dt,false,windLeft,windRight);
     if (finished) knockdown = undefined;
@@ -2251,6 +2253,7 @@ function updateHero(dt: number) {
     const contact=groundDirt.land(airborne.travel.x, airborne.travel.y);
     sound.landed(contact, Math.min(1, airborne.travel.length()/12));
   }
+  const galeSpin = cutting && whirlwind.active ? whirlwind.direction * whirlwind.weight : 0;
   if (cutting) {
     hero.bladeHeel.getWorldPosition(bladeFinish.c);
     currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
@@ -2270,6 +2273,7 @@ function updateHero(dt: number) {
       bladeFinish.c,
       bladeFinish.b,
       dt,
+      galeSpin,
     );
     const radius = gait.special && !slamImpact ? slamRadius(lastLeapPeak) : 0;
     const slamReach = radius * slamDamageFraction;
@@ -2306,7 +2310,8 @@ function updateHero(dt: number) {
   }
   if (wounds.size) finishWounds(dt, whirlwind.active ? !cutting : swing >= cutEnd || swing < 0);
   if (whirlwind.active && whirlwind.age>=whirlwindDuration) stopWhirlwind(true);
-  wind.updatePoints(dt, cutting, bladeFinish.c, bladeFinish.b);
+  wind.updatePoints(dt, cutting && !galeSpin, bladeFinish.c, bladeFinish.b);
+  galeWind.updatePoints(dt, galeSpin !== 0, bladeFinish.c, bladeFinish.b, 1.42 * Math.abs(galeSpin));
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
   const boostedWake=winged && !airborne && freeToMove && !gait.plant
     ? T.MathUtils.smootherstep(speed,sprintSpeed*1.06,wingedSprintSpeed) : 0;
@@ -2852,6 +2857,7 @@ function reset() {
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
+  galeWind.reset();
   sprintWind.reset();bootWind.reset();
   chimeraWake.reset();
   gait.skid = 0;
@@ -3051,7 +3057,7 @@ function renderFrame(now: number) {
   trees.update(player);
   shadows.update(renderer, hero, enemies,boss,deaths,reward?.keeper);
   prepareHeat();
-  resolve.render(scene, camera, wind, sprintWind, bootWind, chimeraWake.air);
+  resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air);
 }
 
 async function prepareCombat() {

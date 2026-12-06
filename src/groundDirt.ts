@@ -20,8 +20,8 @@ export class GroundDirt {
     3,
   ).setUsage(T.DynamicDrawUsage);
   private shape = new T.InstancedBufferAttribute(
-    new Float32Array(capacity * 3),
-    3,
+    new Float32Array(capacity * 4),
+    4,
   ).setUsage(T.DynamicDrawUsage);
   private index = 0;
   private readonly sweepCarry = [0, 0, 0];
@@ -60,15 +60,21 @@ export class GroundDirt {
       uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY } },
       vertexShader: `
         ${daylightShader}
-        attribute vec4 launch;attribute vec3 v0;attribute vec3 shape;
+        attribute vec4 launch,shape;attribute vec3 v0;
         uniform float now,floorY;
-        varying vec2 uvD;varying vec3 tone;varying float dust,alpha;
+        varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
         void main(){
           float t=now-launch.w;dust=step(.5,shape.z);float life=mix(.48+.24*shape.y,.58+.35*shape.y,dust);
           if(t<0.||t>life){gl_Position=vec4(2.,2.,2.,1.);return;}
           vec3 p=launch.xyz;
           float drag=mix(1.5,4.2,dust);
-          p.xz+=v0.xz*(1.-exp(-drag*t))/drag;
+          vec2 drift=v0.xz*(1.-exp(-drag*t))/drag;
+          eddy=min(1.,abs(shape.w));
+          if(shape.w!=0.){
+            float turn=shape.w*t;
+            drift=cos(turn)*drift+sin(turn)*vec2(drift.y,-drift.x);
+          }
+          p.xz+=drift;
           p.y+=mix(v0.y*t-6.3*t*t,v0.y*(1.-exp(-3.3*t))/3.3+.05*t,dust);
           if(shape.z>1.5)p.y-=.48*t*t;
           p.y=max(p.y,floorY+.008);
@@ -78,13 +84,15 @@ export class GroundDirt {
           uvD=position.xy;eye.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*(uvD*vec2(1.,mix(.63,.85,dust))*size);
           gl_Position=projectionMatrix*eye;
           tone=mix(vec3(.040,.018,.009),vec3(.15,.079,.039),shape.y*.75+.24*dust);
+          tone+=abs(shape.w)*vec3(.066,.054,.038)*dust;
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
         }`,
       fragmentShader: `
-        varying vec2 uvD;varying vec3 tone;varying float dust,alpha;
+        varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
         void main(){
           float r=length(uvD);
+          if(eddy>0.)r+=eddy*.11*sin(7.*uvD.x+3.*uvD.y)*sin(5.*uvD.y-2.*uvD.x);
           float w=mix(1.-smoothstep(.68,.93,r+.12*uvD.x*uvD.y),exp(-3.4*r*r)*(1.-smoothstep(.68,1.,r)),dust);
           if(w*alpha<.014)discard;
           gl_FragColor=vec4(tone*mix(.84+.26*(uvD.y-uvD.x),1.,dust),alpha*w);
@@ -243,12 +251,13 @@ export class GroundDirt {
     size: number,
     seed: number,
     kind: number,
+    curl = 0,
   ) {
     const i = this.index;
     this.index = (i + 1) % capacity;
     this.launch.setXYZW(i, x, groundY + 0.03, z, this.time);
     this.velocity.setXYZ(i, vx, vy, vz);
-    this.shape.setXYZ(i, size, seed, kind);
+    this.shape.setXYZW(i, size, seed, kind, curl);
     this.launch.needsUpdate =
       this.velocity.needsUpdate =
       this.shape.needsUpdate =
@@ -264,9 +273,14 @@ export class GroundDirt {
     heel: T.Vector3,
     tip: T.Vector3,
     dt: number,
+    spin = 0,
     carry=this.sweepCarry,
     scale=1,
   ) {
+    const gale = Math.abs(spin);
+    // The revolving edge draws soil along its path and fans it away from the grip.
+    const radialX = tip.x - heel.x, radialZ = tip.z - heel.z;
+    const outward = gale / Math.max(.01, Math.hypot(radialX, radialZ));
     for (let lane = 0; lane < carry.length; lane++) {
       const along = 0.48 + 0.25 * lane;
       const a = this.from.lerpVectors(oldHeel, oldTip, along);
@@ -277,9 +291,11 @@ export class GroundDirt {
       if (travel < 0.0001) continue;
       const height = Math.max(0, (a.y + b.y) * 0.5 - groundY);
       const pressure =
-        (1 - T.MathUtils.smoothstep(height, 0.35*scale, 1.95*scale)) *
+        (1 - T.MathUtils.smoothstep(height, 0.35*scale + gale, 1.95*scale + 1.3*gale)) *
         T.MathUtils.smoothstep(travel / dt, 2.2, 14);
-      const density = travel * pressure * 5.5*scale;
+      const swept = travel * pressure * scale;
+      // Reserve room in the shared pool for footfalls and simultaneous impacts.
+      const density = T.MathUtils.lerp(swept * 5.5, Math.min(swept * 10.5, 120 * dt), gale);
       if (density <= 0) continue;
       const carried = carry[lane],
         count = Math.floor(carried + density);
@@ -289,20 +305,22 @@ export class GroundDirt {
       for (let j = 0; j < count; j++) {
         const u = (1 - carried + j) / density;
         const seed = Math.random(),
-          cross = (Math.random() - 0.5) * (0.3 + 0.34 * pressure);
+          cross = (Math.random() - 0.5) * (0.3 + 0.34 * pressure + .9 * gale);
         const x = a.x + dx * u - tz * cross,
           z = a.z + dz * u + tx * cross;
-        const speed = (0.75 + 2.5 * pressure) * (0.62 + 0.65 * seed);
-        const dust = Math.random() < 0.56;
+        const speed = (0.75 + 2.5 * pressure + 2.8 * gale) * (0.62 + 0.65 * seed);
+        const dust = Math.random() < 0.56 + .18 * gale;
+        const fan = outward * (1.4 + 2.4 * seed);
         this.scatter(
           x,
           z,
-          (tx - tz * cross) * speed,
-          (dust ? 0.55 : 0.9) + pressure * (0.85 + seed),
-          (tz + tx * cross) * speed,
-          (dust ? 0.085 : 0.023) * (0.65 + 0.75 * seed) * (1 + 0.5 * pressure),
+          (tx - tz * cross) * speed + radialX * fan,
+          (dust ? 0.55 : 0.9) + pressure * (0.85 + seed) + gale * (1.2 + 2.3 * seed),
+          (tz + tx * cross) * speed + radialZ * fan,
+          (dust ? 0.085 + .12 * gale : 0.023 + .008 * gale) * (0.65 + 0.75 * seed) * (1 + 0.5 * pressure),
           seed,
           dust ? 2 : 0,
+          dust ? spin * (.7 + .55 * seed) : 0,
         );
       }
     }

@@ -30,7 +30,7 @@ export class ChimeraWake {
     this.air.updatePoints(dt,!!trace,this.base,this.tip);
     if(trace){
       if(kind===this.last && kind!=="charge"){
-        dirt.bladeSweep(this.lastBase,this.lastTip,this.base,this.tip,dt,this.carry,1.38);
+        dirt.bladeSweep(this.lastBase,this.lastTip,this.base,this.tip,dt,0,this.carry,1.38);
       }
       if(kind==="fang" && trace.progress>=.60 && !this.struck){
         // The snake lunges at torso level; the pressure burst lands below
