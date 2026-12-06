@@ -542,6 +542,10 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef FAIRY_HEAL
+uniform float fairyHealing;
+uniform vec3 fairyContact;
+#endif
 #ifdef LIFT_OCCUPANT
 flat varying float cabinLight;
 #endif
@@ -1217,6 +1221,16 @@ void main() {
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
+  #endif
+  #ifdef FAIRY_HEAL
+    if(fairyHealing>0.){
+      vec3 toHand=(viewMatrix*vec4(fairyContact,1.)).xyz-depth*vec3(cameraSlope,-1.);
+      float d2=dot(toHand,toHand);
+      float wrap=.55+.45*dot(normal,toHand*inversesqrt(max(d2,.0001)));
+      float rim=1.-clamp(dot(normalWorld,viewDirection),0.,1.);
+      float light=(.13+1.35*wrap/(1.+6.*d2))*(.36+.64*rim*rim);
+      lit+=fairyHealing*light*vec3(.095,.45,1.);
+    }
   #endif
   #ifdef FAIRY_LIGHT
     float rim = 1. - max(0.,dot(normalWorld,viewDirection));

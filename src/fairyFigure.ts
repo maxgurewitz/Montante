@@ -108,7 +108,12 @@ export class FairyFigure {
     torso.updateMatrixWorld(true);
   }
 
-  pose(t:number,speed:number,climb:number,turn:number,accel:number,look:number,fallen:boolean,dt:number,presenting=false){
+  fingertips(out:T.Vector3) {
+    this.limbs[1].elbow.localToWorld(out.set(0,-.081,-.009));
+    return this.mesh.localToWorld(out);
+  }
+
+  pose(t:number,speed:number,climb:number,turn:number,accel:number,look:number,fallen:boolean,dt:number,presenting=false,reach=0){
     const cruise=T.MathUtils.smoothstep(speed,.7,6.2),brake=clamp(-accel*.08,0,1),push=clamp(accel*.08,0,1);
     const bank=clamp(turn,-1,1),rise=clamp(climb,-1,1),idle=1-cruise;
     const follow=-Math.expm1(-dt*10);
@@ -119,7 +124,10 @@ export class FairyFigure {
     aim(this.skirt,-.34*cruise-.23*push+.18*brake,.12*bank,-.23*bank,-Math.expm1(-dt*5));
     for(const {side,shoulder,elbow,hip,knee,foot} of this.limbs){
       const bob=Math.sin(t*2.15+side*1.35),outside=side*bank;
-      if(presenting && side===1){
+      if(reach>0 && side===1){
+        aim(shoulder,T.MathUtils.lerp(-.20+.16*bob,1.32,reach),-.08*reach,.71-.75*reach);
+        aim(elbow,T.MathUtils.lerp(.91+.16*bob,.32,reach),0,-.09);
+      } else if(presenting && side===1){
         const wave=.5+.5*Math.sin(t*5.2);
         aim(shoulder,.72+.37*wave,-.28,.76-.26*wave);
         aim(elbow,.25+.77*wave,.16,-.18-.22*wave);

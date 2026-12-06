@@ -51,6 +51,16 @@ function aura() {
   return sprite;
 }
 
+interface HealingTouch {
+  surface:T.Mesh;
+  torso:T.Object3D;
+  side:number;
+  offset:T.Vector3;
+  start:T.Vector3;
+  duration:number;
+  age:number;
+}
+
 const vHover=new T.Vector3();
 export class Fairy {
   readonly root=new T.Group();
@@ -63,6 +73,11 @@ export class Fairy {
   private time=0;
   private wingPhase=0;
   private yaw=0;
+  private touch?:HealingTouch;
+  readonly contactPoint=new T.Vector3();
+  private readonly hand=new T.Vector3();
+  private readonly outward=new T.Vector3();
+  private readonly previous=new T.Vector3();
 
   constructor() {
     this.root.name="Fairy companion";
@@ -84,6 +99,7 @@ export class Fairy {
   }
 
   reset(player: T.Vector3) {
+    this.endHealing();
     this.time=this.wingPhase=this.yaw=0;
     this.root.position.copy(player).add(new T.Vector3(1.42,1.71,-.30));
     this.speed.set(0,0,0);
@@ -92,8 +108,62 @@ export class Fairy {
     this.figure.pose(0,0,0,0,0,0,false,1);
   }
 
+  beginHealing(shoulders: T.Object3D[]) {
+    let nearest = Infinity;
+    for (const shoulder of shoulders) {
+      const side = shoulder.name === "arm-left" ? -1 : 1;
+      const mesh = shoulder.children[0] as T.Mesh;
+      const centers = mesh.geometry.getAttribute("center");
+      const offset = new T.Vector3();
+      // Find the outer surface of the pauldron in its own moving frame.
+      let outer = -Infinity;
+      for (let i = 0; i < centers.count; i++) {
+        const y = centers.getY(i);
+        if (y < -.06) continue;
+        const score = side * centers.getX(i) + .65 * y;
+        if (score > outer) { outer = score; offset.fromBufferAttribute(centers, i); }
+      }
+      offset.x += side * .014;
+      mesh.localToWorld(this.contactPoint.copy(offset));
+      const start = this.root.position.clone().sub(this.contactPoint);
+      const distance = start.length();
+      if (distance >= nearest) continue;
+      nearest = distance;
+      this.touch = { surface: mesh, torso: shoulder.parent!, side, offset, start, duration: T.MathUtils.clamp(.36 + .13 * distance, .38, .78), age: 0 };
+    }
+  }
+
+  endHealing() { this.touch = undefined; }
+
+  private touchShoulder(dt: number) {
+    const touch = this.touch!;
+    const before = touch.age;
+    touch.age += dt;
+    const progress = T.MathUtils.smootherstep(touch.age, 0, touch.duration);
+    touch.surface.localToWorld(this.contactPoint.copy(touch.offset));
+    this.outward.setFromMatrixColumn(touch.torso.matrixWorld, 0).multiplyScalar(touch.side);
+    const heading = Math.atan2(this.outward.x, this.outward.z);
+    const turn = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
+    this.yaw += turn * (-Math.expm1(-dt * 12));
+    this.root.rotation.y = this.yaw;
+    this.body.rotation.x = T.MathUtils.damp(this.body.rotation.x, -.12, 10, dt);
+    this.body.rotation.z = T.MathUtils.damp(this.body.rotation.z, 0, 10, dt);
+    this.figure.pose(this.time, 0, 0, 0, 0, 0, false, dt, false, progress);
+    // Solve the flight position around the posed fingertips so the hand stays
+    // planted even as the fighter runs, turns, or raises the sword.
+    this.figure.fingertips(this.hand).sub(this.root.position).negate();
+    this.previous.copy(this.root.position);
+    this.root.position.copy(touch.start).lerp(this.hand, progress).add(this.contactPoint);
+    this.root.position.y += .19 * Math.sin(Math.PI * progress);
+    if (dt > 0) this.speed.subVectors(this.root.position, this.previous).divideScalar(dt).clampLength(0, 18);
+    this.acceleration = 0;
+    this.flap(dt, 0, turn);
+    return Math.max(0, touch.age - touch.duration) - Math.max(0, before - touch.duration);
+  }
+
   update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean, gift?:T.Vector3, hover?:T.Vector3) {
     this.time+=dt;
+    if(this.touch)return this.touchShoulder(dt);
     const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);
     const a=t*.76+.57*Math.sin(t*.43);
     this.target.set(player.x+1.45*Math.cos(a)+travel.x*.17,
@@ -119,7 +189,12 @@ export class Fairy {
     this.body.rotation.z=T.MathUtils.damp(this.body.rotation.z,T.MathUtils.clamp(turn*.53,-.72,.72),6,dt);
     this.body.rotation.x=T.MathUtils.damp(this.body.rotation.x,-.08-.77*cruise-.014*this.acceleration+.10*this.speed.y,7,dt);
     this.figure.pose(t,pace,this.speed.y,turn,this.acceleration,look,fallen,dt,!!gift);
-    this.wingPhase+=dt*(22+5*cruise+2.4*Math.max(0,this.speed.y)+1.5*Math.sin(t*1.7));
+    this.flap(dt,cruise,turn);
+    return 0;
+  }
+
+  private flap(dt:number,cruise:number,turn:number) {
+    this.wingPhase+=dt*(22+5*cruise+2.4*Math.max(0,this.speed.y)+1.5*Math.sin(this.time*1.7));
     for(const {pivot,side,hind} of this.wings) {
       const beat=Math.sin(this.wingPhase-(hind?.45:0));
       pivot.rotation.z=side*(.43+(.61+.10*side*Math.sin(turn))*beat);

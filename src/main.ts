@@ -28,6 +28,7 @@ import { BossRewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
 import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
+import { FairyHealing } from "./fairyHealing";
 import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
 import { enemyImageLoads } from "./enemyAtlases";
@@ -94,10 +95,12 @@ const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
+const healing = new FairyHealing(fairy, hero.root);
+for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
-scene.add(hero.root, groundDirt.mesh, fairy.root, slamWave.mesh);
+scene.add(hero.root, groundDirt.mesh, fairy.root, healing.sparks, slamWave.mesh);
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
@@ -245,7 +248,6 @@ let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
-let bossHeal: { from: number; start: number } | undefined;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
 const pickupHand=new T.Vector3();
 
@@ -359,14 +361,8 @@ function setHealth(value: number, attacker?: T.Object3D) {
   healthLabel.textContent = shown + " / " + maxHealth;
   healthMeter.setAttribute("aria-valuenow", String(shown));
   // While healing, the game clock drives the bar, including across a pause.
-  healthFill.style.transitionDuration = bossHeal ? "0s" : "";
+  healthFill.style.transitionDuration = attacker ? "" : "0s";
   healthFill.style.transform = "scaleX(" + health / maxHealth + ")";
-}
-function updateBossHeal() {
-  if (!bossHeal) return;
-  const progress = T.MathUtils.smoothstep(clock - bossHeal.start, 0, 1);
-  setHealth(T.MathUtils.lerp(bossHeal.from, maxHealth, progress));
-  if (progress === 1) bossHeal = undefined;
 }
 function hud() {
   el("kills").textContent = String(kills).padStart(2, "0");
@@ -504,7 +500,6 @@ function nextWave(staged = false) {
   }
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
-    setHealth(Math.min(maxHealth, health + 12));
     notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
   hud();
@@ -528,6 +523,7 @@ function equipReward(id:RewardId){
       material.defines.CAPE_CLOTH=1;
       material.uniforms.capeBones={value:hero.cloth!.bones};
       equippedCloak.frustumCulled=false;
+      healing.bind(equippedCloak);
       cape.add(equippedCloak);
     }
     equippedCloak.visible=true;
@@ -536,6 +532,7 @@ function equipReward(id:RewardId){
   }
   if(!equippedBoots)equippedBoots=["foot-left","foot-right"].map((name,i)=>{
     const boot=moccasin(i===0?-1:1);
+    healing.bind(boot);
     hero.root.getObjectByName(name)!.add(boot);
     return boot;
   });
@@ -1899,7 +1896,7 @@ function updateHero(dt: number) {
 }
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
-  bossHeal = undefined;
+  healing.finish();
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
   sound.hurt(!!weight, !!weight?.launch);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
@@ -1941,7 +1938,7 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
-        if (health > 0 && health < maxHealth) bossHeal = {from:health, start:clock};
+        healing.start(health, maxHealth, 1);
         rewardPending=boss.root.position.clone();
         deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
         fatalBossCut=undefined;
@@ -2174,7 +2171,10 @@ function advanceWave(dt: number) {
     return;
   }
   if (enemies.length || (boss && !boss.dead)) return;
-  if (intermission === 0 && wave % 5 !== 0) notify("Wave cleared");
+  if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
+    notify("Wave cleared");
+    healing.start(health, Math.min(maxHealth, health + 12), .85);
+  }
   intermission += dt;
   if (intermission > 2.8) nextWave();
 }
@@ -2221,7 +2221,7 @@ function reset() {
   invincibleUntil = 0;
   slamImpact = false;
   rebound = false;
-  bossHeal = undefined;
+  healing.finish();
   setHealth(maxHealth);
   kills = 0;
   killFlash.reset();
@@ -2395,13 +2395,15 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else updateGameplayCamera(dt);
-    fairy.update(dt, player, velocity, health <= 0,reward?.guiding?reward.itemMark:undefined,reward?.guiding?reward.fairyMark:undefined);
+    const guiding = reward?.guiding ? reward : undefined;
+    const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
+    const vitality = healing.update(touchSeconds);
+    if (vitality !== undefined) setHealth(vitality);
     if(reward){
       updateRewardChoice();
       if(reward.finished){clearReward();intermission=0;}
     }
     if (mode === "playing") {
-      updateBossHeal();
       advanceWave(waveDt);
     }
   }
@@ -2419,7 +2421,7 @@ async function prepareCombat() {
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;
   await Promise.all([
-    impactPrograms.prepareBattlefield(hero,trees,slamWave.mesh),
+    impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
   ]);

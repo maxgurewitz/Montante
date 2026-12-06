@@ -29,6 +29,10 @@ export class FighterBlood {
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
       material.uniforms.brazierCenters = original.uniforms.brazierCenters;
+      if (original.uniforms.fairyHealing) {
+        material.uniforms.fairyHealing = original.uniforms.fairyHealing;
+        material.uniforms.fairyContact = original.uniforms.fairyContact;
+      }
       if (original.uniforms.injuryState) material.uniforms.injuryState = original.uniforms.injuryState;
       if (original.uniforms.hairOffsets) {
         material.uniforms.hairOffsets = original.uniforms.hairOffsets;
