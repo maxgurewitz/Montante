@@ -9,6 +9,7 @@ export const normalLeapCeiling = 1.48;
 export function slamRadius(peak: number) {
   return peak > normalLeapCeiling + 1e-6 ? peak * 1.65 : 0;
 }
+export const slamDamageFraction = .5;
 
 export class LeapArc {
   height = 0;

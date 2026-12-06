@@ -23,7 +23,7 @@ import {
 } from "./motion";
 import { featherCloak } from "./featherCloak";
 import { SlamWave } from "./slamWave";
-import { LeapArc, normalLeapCeiling, slamRadius } from "./leapArc";
+import { LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
@@ -1239,16 +1239,21 @@ function swordBlow(point:T.Vector3, dt:number) {
   return blow;
 }
 
-function bladeContacts(dt: number) {
-  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld, ownedRewards.has("grafted-point"));
+function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
+  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld, ownedRewards.has("grafted-point"), slamReach, impact);
+  // Backsteps still aim through the fighter's limited arm arc. At touchdown
+  // the pressure spreads to either side of the point where the blade landed.
+  const inReach = impact && slamReach > 0
+    ? (p:T.Vector3) => withinArmReach(p) || Math.hypot(p.x-impact.x,p.z-impact.z) <= slamReach
+    : withinArmReach;
   const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt),
-    withinArmReach, (point, felled) => sound.wood(point, felled), swordHitbox);
+    inReach, (point, felled) => sound.wood(point, felled), swordHitbox);
   if (wood) {
     shake = Math.max(shake, wood === "felled" ? .12 : .045);
   }
-  if(boss && !boss.dead && player.distanceToSquared(boss.root.position)<(4*boss.size+.6+hero.bladeTip.position.y)**2) {
-    boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach,swordHitbox);
-    for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach,swordHitbox)) {
+  if(boss && !boss.dead && swordHitbox.bounds.distanceToPoint(boss.root.position)<4*boss.size+.6) {
+    boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,inReach,swordHitbox);
+    for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,inReach,swordHitbox)) {
       const blow=swordBlow(hit.point,dt);
       const firstContact = !bossHit;
       const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,!bossHit);
@@ -1291,7 +1296,7 @@ function bladeContacts(dt: number) {
         bladeFinish,
         swordHitbox,
       );
-      if (!hit || !withinArmReach(hit.point)) continue;
+      if (!hit || !inReach(hit.point)) continue;
       const blow = swordBlow(hit.point,dt);
       const edgeAxis = new T.Vector3(1, 0, 0).applyQuaternion(
         hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
@@ -1969,6 +1974,9 @@ function updateHero(dt: number) {
       bladeFinish.b,
       dt,
     );
+    const radius = gait.special && !slamImpact ? slamRadius(lastLeapPeak) : 0;
+    const slamReach = radius * slamDamageFraction;
+    let contact: T.Vector3 | undefined;
     if (
       gait.special &&
       !slamImpact &&
@@ -1981,18 +1989,23 @@ function updateHero(dt: number) {
         0,
         1,
       );
-      const contact = heel.clone().lerp(tip, t);
-      const radius=slamRadius(lastLeapPeak);
+      contact = heel.clone().lerp(tip, t);
       if(radius){
         waveStruck.clear();
         slamWave.start(contact,radius);
       }
-      groundDirt.slam(contact);
+      groundDirt.slam(contact,slamReach);
       sound.slam(contact,radius);
       shake = Math.max(shake, .23 + .018*radius);
       slamImpact = true;
     }
-    bladeContacts(dt);
+    bladeContacts(dt,slamReach,contact);
+    if (gait.special && slamImpact && slamWave.mesh.visible) {
+      // A target already hit by the blade keeps its stronger hit reaction.
+      for (const e of struck) waveStruck.add(e);
+      for (const e of wounds.keys()) waveStruck.add(e);
+      if (boss && bossHit) waveStruck.add(boss);
+    }
   }
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);

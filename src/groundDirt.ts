@@ -196,11 +196,11 @@ export class GroundDirt {
       );
     }
   }
-  slam(point: T.Vector3) {
+  slam(point: T.Vector3, damageRadius = 0) {
     for (let i = 0; i < 80; i++) {
       const az = Math.random() * tau,
         power = Math.random(),
-        r = 0.04 + 0.25 * power;
+        r = damageRadius > 0 && i % 3 === 0 ? damageRadius * Math.sqrt(power) : 0.04 + 0.25 * power;
       const x = Math.cos(az),
         z = Math.sin(az),
         dust = i % 3 !== 0;

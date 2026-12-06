@@ -14,12 +14,12 @@ before(async () => {
 });
 after(() => server?.close());
 
-function sweep(from, to, extended = false, volume = new SwordHitbox()) {
+function sweep(from, to, extended = false, volume = new SwordHitbox(), slamReach = 0) {
   const reach = bladeLength * (extended ? 1.5 : 1);
   const endpoint = (matrix, y) => new Vector3(0, y, 0).applyMatrix4(matrix);
   const a = new Triangle(endpoint(from, 0), endpoint(from, reach), endpoint(to, reach));
   const b = new Triangle(a.a, a.c, endpoint(to, 0));
-  volume.sweep(from, to, extended);
+  volume.sweep(from, to, extended, slamReach);
   return { a, b, volume };
 }
 
@@ -96,5 +96,31 @@ test("fitting the point extends ordinary, boss and tree contact, including the s
       assert.equal(local.contains(mesh.position.clone().applyMatrix4(transform)),expected);
       mesh.geometry.dispose();mesh.material.dispose();
     }
+  }
+});
+
+test("the falling slam sweeps a height-scaled damage core inside the stagger ring", async () => {
+  const {slamRadius,slamDamageFraction,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts");
+  const volume=new SwordHitbox();
+  for (const extended of [false,true]) {
+    const length=bladeLength*(extended ? 1.5 : 1);
+    const frame=y=>new Matrix4().makeRotationX(Math.PI).setPosition(14,length+y,-9);
+    const from=frame(2.3), to=frame(.03);
+    const lower=slamRadius(1.9), higher=slamRadius(3.8);
+    const probe=target(14+lower*.68,1.16,-9);
+    for(const [ring,expected] of [[lower,false],[higher,true],[slamRadius(normalLeapCeiling),false]]){
+      const {a,b}=sweep(from,to,extended,volume,ring*slamDamageFraction);
+      assert.equal(!!bladeContact(probe,a,b,volume),expected);
+      assert.equal(!!ramContact(probe,a,b,undefined,volume),expected);
+      if(ring){
+        for(const angle of [0,.54,1.74,3.01,4.2,5.68]){
+          const p=r=>new Vector3(14+r*Math.cos(angle),1.16,-9+r*Math.sin(angle));
+          assert.ok(volume.contains(p(ring*slamDamageFraction*.96)));
+          assert.ok(!volume.contains(p(ring*.8)));
+        }
+        assert.ok(!volume.contains(new Vector3(14+.6,-.7,-9)));
+      }
+    }
+    probe.geometry.dispose();probe.material.dispose();
   }
 });

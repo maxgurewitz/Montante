@@ -19,6 +19,12 @@ function bladeProfile(extended: boolean) {
   return points;
 }
 const ordinary = bladeProfile(false), extended = bladeProfile(true);
+// Horizontal pressure around the falling edge. Keeping these rings in world
+// space lets the blow pass over a target until the steel actually drops to it.
+const pressureRim = Array.from({length:16}, (_, i) => {
+  const angle = i * Math.PI / 8;
+  return new Vector3(Math.cos(angle), 0, Math.sin(angle));
+});
 
 export class BladeVolume {
   readonly bounds = new Box3();
@@ -73,13 +79,25 @@ export class BladeVolume {
 }
 
 export class SwordHitbox extends BladeVolume {
-  sweep(previousHeel: Matrix4, currentHeel: Matrix4, hasPoint = false) {
+  private readonly tip = new Vector3();
+
+  sweep(previousHeel: Matrix4, currentHeel: Matrix4, hasPoint = false, slamReach = 0, groundContact?: Vector3) {
     const profile = hasPoint ? extended : ordinary;
-    this.sizeCorners(2 * profile.length);
+    let index = 2 * profile.length;
+    this.sizeCorners(index + (slamReach > 0 ? 2 * pressureRim.length : 0));
     profile.forEach((p, i) => {
       this.corners[i].copy(p).applyMatrix4(previousHeel);
       this.corners[i + profile.length].copy(p).applyMatrix4(currentHeel);
     });
+    if (slamReach > 0) {
+      const length = (hasPoint ? swordPoint.tip : greatsword.tip) - greatsword.heel;
+      for (let pose = 0; pose < 2; pose++) {
+        if (pose === 1 && groundContact) this.tip.copy(groundContact);
+        else this.tip.set(0,length,0).applyMatrix4(pose === 0 ? previousHeel : currentHeel);
+        for (const offset of pressureRim)
+          this.corners[index++].copy(this.tip).addScaledVector(offset,slamReach);
+      }
+    }
     this.build();
   }
 }
