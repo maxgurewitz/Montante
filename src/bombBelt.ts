@@ -5,26 +5,55 @@ import { groundY } from "./world";
 
 const down = new T.Vector3(0, -1, 0);
 const up = new T.Vector3(0, 1, 0);
-const shellRadius = .052;
+const tetherLength = .235;
+const bundleRadius = .14;
 
-function knottedCord(length: number) {
-  const pieces: Splat[] = [];
-  const neck = length - .055;
-  // Two plies meet a binding around the neck of the grenade.
-  const stitches = Math.ceil(neck / .009);
-  for (let i = 0; i <= stitches; i++) {
-    const t = i / stitches, angle = neck * t * 155;
-    for (const side of [-1, 1]) {
-      pieces.push({p:[side*.004*Math.cos(angle), -neck*t, side*.004*Math.sin(angle)],
-        s:[.006,.010,.006], c:side > 0 ? 0xb19568 : 0x68543b, rough:.91});
+function braid(pieces: Splat[], start: T.Vector3, end: T.Vector3, radius: number) {
+  const axis=end.clone().sub(start), length=axis.length();
+  const turn=new T.Quaternion().setFromUnitVectors(up,axis.normalize());
+  const steps=Math.ceil(length/.007);
+  for(let i=0;i<=steps;i++){
+    const t=i/steps, angle=length*t*220;
+    for(const side of [-1,1]){
+      const p=new T.Vector3(side*radius*Math.cos(angle),length*t,side*radius*Math.sin(angle));
+      pieces.push({p:p.applyQuaternion(turn).add(start).toArray(),s:[radius*1.4,.007,radius*1.4],
+        q:turn,c:side>0 ? 0xac9067 : 0x72583c,rough:.92});
     }
   }
-  for (let i = 0; i < 24; i++) {
-    const a = i * Math.PI / 6;
-    pieces.push({p:[.017*Math.cos(a), -neck+.004-i*.00036, .017*Math.sin(a)],
-      s:[.007,.005,.007], c:0xa2855d, rough:.87});
+}
+
+function grenadeBundle(shell: T.Mesh) {
+  const bundle=new T.Group(), bindings:Splat[]=[];
+  const knot=new T.Vector3(0,.132,0);
+  braid(bindings,new T.Vector3(0,tetherLength,0),knot,.0055);
+  // Two close turns cinch the four short neck ties to the single suspension cord.
+  for(let i=0;i<32;i++){
+    const a=i*Math.PI/8;
+    bindings.push({p:[.010*Math.cos(a),knot.y+.004-i*.00035,.010*Math.sin(a)],
+      s:[.005,.004,.005],c:0x967751,rough:.93});
   }
-  return cloud(pieces);
+  for(const [x,y,z,yaw] of [[.035,.024,-.050,.7],[.033,.014,.052,-1.4],
+    [-.058,0,-.018,-2.1],[-.041,-.057,.061,1.8]]){
+    const pot=shell.clone();
+    pot.position.set(x,y,z);
+    pot.scale.multiplyScalar(.75);
+    pot.quaternion.setFromUnitVectors(up,new T.Vector3(-x*.8,.18,-z*.7).normalize());
+    pot.rotateY(yaw);
+    bundle.add(pot);
+    const neck=new T.Vector3(0,.115*pot.scale.y,0).applyQuaternion(pot.quaternion).add(pot.position);
+    const nearKnot=knot.clone().sub(neck).applyQuaternion(pot.quaternion.clone().invert());
+    const first=Math.atan2(nearKnot.z,nearKnot.x);
+    for(let i=0;i<=24;i++){
+      const a=first+i*Math.PI/6;
+      const p=new T.Vector3(.016*Math.cos(a),.004-i*.00031,.016*Math.sin(a)).applyQuaternion(pot.quaternion).add(neck);
+      bindings.push({p:p.toArray(),s:[.0045,.004,.0045],c:0x9f8057,rough:.9});
+      if(i===0)braid(bindings,knot,p,.0032);
+    }
+  }
+  bundle.add(cloud(bindings));
+  bundle.name="Grenade bundle";
+  bundle.position.y=-tetherLength;
+  return bundle;
 }
 
 // Keep a unit tether direction on the outside of a contact plane without stretching the cord.
@@ -41,11 +70,20 @@ function limitDirection(dir: T.Vector3, normal: T.Vector3, minimum: number) {
 }
 
 export class BombBelt extends T.Group {
-  private readonly pendants;
+  private readonly pivot = new T.Group();
   private initialized = false;
   private readonly frame = new T.Quaternion();
-  private readonly inverse = new T.Quaternion();
   private readonly delta = new T.Vector3();
+  private readonly anchor = new T.Vector3();
+  private readonly lastAnchor = new T.Vector3();
+  private readonly mount = new T.Vector3();
+  private readonly mountVelocity = new T.Vector3();
+  private readonly normal = new T.Vector3();
+  private readonly lastNormal = new T.Vector3();
+  private readonly stepNormal = new T.Vector3();
+  private readonly bob = new T.Vector3();
+  private readonly lastBob = new T.Vector3();
+  private readonly velocity = new T.Vector3();
   private readonly thighTop = new T.Vector3();
   private readonly thighAxis = new T.Vector3();
   private readonly lastThighTop = new T.Vector3();
@@ -56,32 +94,16 @@ export class BombBelt extends T.Group {
 
   constructor(shell: T.Mesh, private readonly thigh?: T.Object3D) {
     super();
-    const fittings: Splat[] = [];
-    // Four separate rings follow the belt from the front to the back of the left hip.
-    this.pendants = [[-.99,.205],[-.31,.265],[.34,.197],[1.00,.24]].map(([angle,length]) => {
-      const pivot = new T.Group();
-      pivot.position.set(-.242*Math.cos(angle), .099, .177*Math.sin(angle));
-      const outward = new T.Vector3(-Math.cos(angle)/.242, 0, Math.sin(angle)/.177).normalize();
-      const tangent = new T.Vector3(outward.z, 0, -outward.x);
-      for (let i = 0; i < 16; i++) {
-        const a = i * Math.PI / 8;
-        const point = pivot.position.clone().addScaledVector(tangent, .016*Math.sin(a));
-        point.y += .019*(1-Math.cos(a));
-        fittings.push({p:[point.x,point.y,point.z], s:[.006,.006,.006], c:0x9f8053, m:.67});
-      }
-      const carried = shell.clone();
-      carried.position.y = -length;
-      carried.rotation.y = angle + .65;
-      carried.scale.multiplyScalar(.75);
-      pivot.name = "Grenade cord";
-      pivot.add(knottedCord(length), carried);
-      this.add(pivot);
-      return {pivot, length, outward, normal:new T.Vector3(), lastNormal:new T.Vector3(),
-        stepNormal:new T.Vector3(), anchor:new T.Vector3(),
-        lastAnchor:new T.Vector3(), mount:new T.Vector3(), mountVelocity:new T.Vector3(),
-        bob:new T.Vector3(), lastBob:new T.Vector3(), velocity:new T.Vector3()};
-    });
-    this.add(cloud(fittings));
+    this.pivot.name="Grenade hanger";
+    this.pivot.position.set(-.242,.099,.012);
+    this.pivot.add(grenadeBundle(shell));
+    const fitting:Splat[]=[];
+    for(let i=0;i<20;i++){
+      const a=i*Math.PI/10, p=this.pivot.position;
+      fitting.push({p:[p.x,p.y+.019*(1-Math.cos(a)),p.z+.017*Math.sin(a)],
+        s:[.006,.006,.006],c:0x9f8053,m:.67});
+    }
+    this.add(cloud(fitting),this.pivot);
   }
 
   reset() { this.visible = this.initialized = false; }
@@ -95,84 +117,61 @@ export class BombBelt extends T.Group {
     if (!this.visible || (dt <= 0 && this.initialized)) return;
     this.updateWorldMatrix(true, false);
     this.getWorldQuaternion(this.frame);
-    this.inverse.copy(this.frame).invert();
-    let reset = !this.initialized || dt > .25;
-    for (const p of this.pendants) {
-      p.anchor.copy(p.pivot.position).applyMatrix4(this.matrixWorld);
-      p.normal.copy(p.outward).applyQuaternion(this.frame);
-      if (p.lastAnchor.distanceTo(p.anchor) > 1 + 16*dt) reset = true;
-    }
+    this.anchor.copy(this.pivot.position).applyMatrix4(this.matrixWorld);
+    this.normal.set(-1,0,0).applyQuaternion(this.frame);
+    const reset = !this.initialized || dt > .25 || this.lastAnchor.distanceTo(this.anchor) > 1 + 16*dt;
     if (this.thigh) {
       this.thigh.updateWorldMatrix(true, false);
       this.thighTop.setFromMatrixPosition(this.thigh.matrixWorld);
       this.thighAxis.set(0,-humanFit.thigh,0).applyMatrix4(this.thigh.matrixWorld).sub(this.thighTop);
-      if (reset) {
-        this.lastThighTop.copy(this.thighTop);
-        this.lastThighAxis.copy(this.thighAxis);
-      }
     }
-    for (const p of this.pendants) {
-      if (reset) {
-        p.lastAnchor.copy(p.anchor);
-        p.lastNormal.copy(p.normal);
-        p.bob.copy(p.anchor).addScaledVector(down, p.length);
-        p.velocity.set(0,0,0);
-      }
-      p.mountVelocity.subVectors(p.anchor, p.lastAnchor).multiplyScalar(reset ? 0 : 1/dt);
+    if (reset) {
+      this.lastAnchor.copy(this.anchor);
+      this.lastNormal.copy(this.normal);
+      this.lastThighTop.copy(this.thighTop);
+      this.lastThighAxis.copy(this.thighAxis);
+      this.bob.copy(this.anchor).addScaledVector(down,tetherLength);
+      this.velocity.set(0,0,0);
     }
-    // Integrate in world space so a braking or turning hip can move ahead of its load.
+    this.mountVelocity.subVectors(this.anchor,this.lastAnchor).multiplyScalar(reset ? 0 : 1/dt);
+    // The tied load shares one center of mass. Braking or turning moves the hip ahead of it.
     const steps = reset ? 1 : Math.ceil(dt*120), h = reset ? 0 : dt/steps;
     const damping = -Math.expm1(-3.6*h);
     for (let step = 1; step <= steps; step++) {
       const t = step/steps;
-      this.stepThighTop.lerpVectors(this.lastThighTop, this.thighTop, t);
-      this.stepThighAxis.lerpVectors(this.lastThighAxis, this.thighAxis, t);
+      this.mount.lerpVectors(this.lastAnchor,this.anchor,t);
+      this.stepNormal.lerpVectors(this.lastNormal,this.normal,t).normalize();
+      this.stepThighTop.lerpVectors(this.lastThighTop,this.thighTop,t);
+      this.stepThighAxis.lerpVectors(this.lastThighAxis,this.thighAxis,t);
       const thighLengthSq = this.stepThighAxis.lengthSq();
-      for (const p of this.pendants) {
-        p.mount.lerpVectors(p.lastAnchor, p.anchor, t);
-        p.stepNormal.lerpVectors(p.lastNormal, p.normal, t).normalize();
-        p.lastBob.copy(p.bob);
-        p.velocity.lerp(p.mountVelocity, damping);
-        p.velocity.y -= 9.81*h;
-        p.bob.addScaledVector(p.velocity, h);
-      }
-      // Alternate shell contacts with the taut cord constraint when the cluster bunches up.
-      for (let pass = 0; pass < 3; pass++) {
-        for (let i = 0; i < this.pendants.length; i++) {
-          const p = this.pendants[i];
-          for (let j = 0; j < i; j++) {
-            const q = this.pendants[j];
-            this.delta.subVectors(p.bob, q.bob);
-            const gap = this.delta.length();
-            if (gap > 1e-8 && gap < 2*shellRadius) {
-              this.delta.multiplyScalar((shellRadius - .5*gap)/gap);
-              p.bob.add(this.delta); q.bob.sub(this.delta);
-            }
+      this.lastBob.copy(this.bob);
+      this.velocity.lerp(this.mountVelocity,damping);
+      this.velocity.y -= 9.81*h;
+      this.bob.addScaledVector(this.velocity,h);
+      for(let pass=0;pass<3;pass++){
+        if (thighLengthSq > 1e-8) {
+          this.delta.subVectors(this.bob,this.stepThighTop);
+          const along=T.MathUtils.clamp(this.delta.dot(this.stepThighAxis)/thighLengthSq,0,1);
+          this.closest.copy(this.stepThighTop).addScaledVector(this.stepThighAxis,along);
+          this.delta.subVectors(this.bob,this.closest);
+          const clearance=.115+bundleRadius;
+          if(this.delta.lengthSq()<clearance**2){
+            if(this.delta.lengthSq()<1e-10)this.delta.copy(this.stepNormal);
+            this.bob.copy(this.closest).add(this.delta.setLength(clearance));
           }
         }
-        for (const p of this.pendants) {
-          if (thighLengthSq > 1e-8) {
-            this.delta.subVectors(p.bob, this.stepThighTop);
-            const along = T.MathUtils.clamp(this.delta.dot(this.stepThighAxis)/thighLengthSq, 0, 1);
-            this.closest.copy(this.stepThighTop).addScaledVector(this.stepThighAxis, along);
-            this.delta.subVectors(p.bob, this.closest);
-            if (this.delta.lengthSq() < .17**2) p.bob.copy(this.closest).add(this.delta.setLength(.17));
-          }
-          this.delta.subVectors(p.bob, p.mount).normalize();
-          limitDirection(this.delta, p.stepNormal, .32);
-          const floor = (groundY + shellRadius - p.mount.y)/p.length;
-          if (floor > -1) limitDirection(this.delta, up, Math.min(1,floor));
-          p.bob.copy(p.mount).addScaledVector(this.delta, p.length);
-        }
+        this.delta.subVectors(this.bob,this.mount).normalize();
+        limitDirection(this.delta,this.stepNormal,.32);
+        const floor=(groundY+bundleRadius-this.mount.y)/tetherLength;
+        if(floor>-1)limitDirection(this.delta,up,Math.min(1,floor));
+        this.bob.copy(this.mount).addScaledVector(this.delta,tetherLength);
       }
-      if (h > 0) for (const p of this.pendants) p.velocity.subVectors(p.bob, p.lastBob).multiplyScalar(1/h);
+      if(h>0)this.velocity.subVectors(this.bob,this.lastBob).multiplyScalar(1/h);
     }
-    for (const p of this.pendants) {
-      this.delta.subVectors(p.bob, p.anchor).normalize().applyQuaternion(this.inverse);
-      p.pivot.quaternion.setFromUnitVectors(down, this.delta);
-      p.lastAnchor.copy(p.anchor);
-      p.lastNormal.copy(p.normal);
-    }
+    this.delta.subVectors(this.bob,this.anchor).normalize().applyQuaternion(this.frame.invert());
+    this.pivot.quaternion.setFromUnitVectors(down,this.delta);
+    this.lastAnchor.copy(this.anchor);
+    this.lastNormal.copy(this.normal);
     this.lastThighTop.copy(this.thighTop);
     this.lastThighAxis.copy(this.thighAxis);
     this.initialized = true;

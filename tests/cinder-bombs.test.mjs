@@ -11,38 +11,54 @@ before(async () => {
 });
 after(async()=>{ await server?.close(); });
 
-test("hip cords keep their length as the shells lag, swing past a stop, and settle",()=>{
+test("the belt bundle swings past a stop and holds all four pots together through a turn",()=>{
   for (const hz of [20,60,120]) {
     const hip=new Group(), thigh=new Group(), kit=new bombs.CinderBombs(thigh);
     hip.position.y=1; thigh.position.x=-.119;
     hip.add(thigh,kit.belt); kit.belt.equip();
-    const cords=kit.belt.children.filter(p=>p.name==="Grenade cord");
-    assert.equal(cords.length,4);
-    const offsets=()=>cords.map(p=>{
-      const shell=p.getObjectByName("Cinder bomb");
-      const offset=shell.getWorldPosition(new Vector3()).sub(p.getWorldPosition(new Vector3()));
-      assert.ok(Math.abs(offset.length()+shell.position.y)<1e-7);
-      return offset;
-    });
-    const step=(seconds, speed)=>{
+    const bundle=kit.belt.getObjectByName("Grenade bundle"), pivot=bundle.parent;
+    const pots=bundle.children.filter(p=>p.name==="Cinder bomb");
+    assert.equal(pots.length,4);
+    assert.equal(kit.belt.children.filter(node=>node.isGroup).length,1);
+    const pairs=[];
+    for(const [i,pot] of pots.entries())for(const other of pots.slice(0,i)){
+      const length=pot.position.distanceTo(other.position);
+      assert.ok(length>.09 && length<.17);
+      pairs.push([pot,other,length]);
+    }
+    const offset=()=>{
+      const center=bundle.getWorldPosition(new Vector3());
+      assert.ok(center.y-.14>=groundY-1e-6);
+      const dir=center.sub(pivot.getWorldPosition(new Vector3()));
+      assert.ok(Math.abs(dir.length()+bundle.position.y)<1e-7);
+      for(const [a,b,length] of pairs){
+        const gap=a.getWorldPosition(new Vector3()).distanceTo(b.getWorldPosition(new Vector3()));
+        assert.ok(Math.abs(gap-length)<1e-7);
+      }
+      return dir;
+    };
+    const step=(seconds,speed,turnRate=0)=>{
       for(let i=0;i<Math.round(seconds*hz);i++){
-        hip.position.z-=speed/hz;
+        hip.rotation.y+=turnRate/hz;
+        hip.translateZ(-speed/hz);
         kit.belt.update(1/hz);
-        offsets();
+        offset();
       }
     };
     step(1,0);
-    const rest=offsets();
+    const rest=offset();
     step(.2,4);
-    assert.ok(offsets().filter((v,i)=>v.z>rest[i].z+.06).length>=3);
+    assert.ok(offset().z>rest.z+.06);
     step(.8,4); step(.2,0);
-    assert.ok(offsets().filter((v,i)=>v.z<rest[i].z-.06).length>=3);
+    assert.ok(offset().z<rest.z-.06);
     step(4,0);
-    offsets().forEach((v,i)=>assert.ok(v.distanceTo(rest[i])<.008));
+    assert.ok(offset().distanceTo(rest)<.008);
+    step(.5,4,Math.PI);
     kit.reset();
-    hip.position.set(-23,1,82); hip.rotation.y=Math.PI/2;
-    kit.belt.equip(); step(1,0);
-    offsets().forEach((v,i)=>assert.ok(v.distanceTo(rest[i].applyQuaternion(hip.quaternion))<.008));
+    assert.ok(!kit.belt.visible);
+    hip.position.set(-23,1,82);hip.rotation.y=Math.PI/2;
+    kit.belt.equip();step(1,0);
+    assert.ok(offset().distanceTo(rest.applyQuaternion(hip.quaternion))<.008);
   }
 });
 
