@@ -1,4 +1,4 @@
-import { Vector2 } from "three";
+import { MathUtils, Vector2 } from "three";
 
 // Vertical flight in metres. The cloak catches air on descent, so opening it
 // late brakes an existing fall and releasing it restores ordinary gravity.
@@ -97,5 +97,10 @@ export class LeapArc {
   get phase() {
     if (this.vy > 0) return .5 * (1 - this.vy / this.launchSpeed);
     return .5 + .5 * Math.sqrt(Math.max(0, 1 - this.height / Math.max(.0001, this.peak)));
+  }
+
+  // Reach for the ground within a leg's length, regardless of glide duration.
+  get landingReach() {
+    return this.vy < 0 ? 1 - MathUtils.smootherstep(this.height, 0, .75) : 0;
   }
 }

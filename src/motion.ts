@@ -130,6 +130,7 @@ export interface RunPose {
   whirl?: { angle:number; direction:number; weight:number; entry:number; entryBlade:Vector3; entryGrip:Vector3 };
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
+  landingReach?: number;
   airKick?: number;
   pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion} };
   impact?: {

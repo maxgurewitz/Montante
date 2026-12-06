@@ -85,6 +85,36 @@ test("gliding fans out the cloak beneath its fixed collar and releasing it gathe
   } finally {figure.dispose();}
 });
 
+test("either foot can lead a low glide and meet the ground on its heel", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {LeapArc} = await server.ssrLoadModule("/src/leapArc.ts");
+  const {humanFit} = await server.ssrLoadModule("/src/humanFit.ts");
+  const figure = new Figure(false,0);
+  try {
+    for (const pushFoot of [0,1]) {
+      const lead = 1 - pushFoot;
+      const arc = new LeapArc(3.7,true);
+      const gait = {phase:lead*Math.PI,lean:.42,bank:0,travelAngle:0,
+        launchPose:{pushFoot,weight:1,drive:0},glide:0,landingReach:0};
+      arc.advance(arc.duration / 2,true);
+      do {
+        arc.advance(1/60,true);
+        gait.glide = arc.glide;
+        gait.landingReach = arc.landingReach;
+        figure.root.position.y = arc.height;
+        figure.animate(arc.age,1,-1,1,0,gait);
+        if (arc.height > 1.15) continue;
+        const boots = figure.feet.map(foot => foot.node.getWorldPosition(new Vector3()));
+        assert.ok(boots[lead].z < boots[pushFoot].z);
+        if (arc.height === 0) {
+          assert.ok(Math.abs(boots[lead].y - humanFit.ankleY) < .004);
+          assert.ok(boots[pushFoot].y > boots[lead].y + .2);
+        }
+      } while (arc.height > 0);
+    }
+  } finally { figure.dispose(); }
+});
+
 test("loose locks clear the moving mantle and trail sustained running wind", () => {
   const figure=new Figure(false,0), hair=figure.hair;
   let time=0;

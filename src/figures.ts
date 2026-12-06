@@ -453,7 +453,7 @@ export class Figure {
   }
 
   standingGuard(time:number,side:number) {
-    this.swordsmanPose(time,0,0,0,0,side<0 ? -1 : 1,0,0,0);
+    this.swordsmanPose(time,0,0,0,side<0 ? -1 : 1,0,0,0);
   }
 
   // Targets are in the root frame so planted boots and the supporting hand
@@ -491,8 +491,7 @@ export class Figure {
     gait?: RunPose,
   ) {
     speed = clamp(speed, 0, 1);
-    const phase = gait?.phase ?? time * (this.beast ? 8.5 : 10) + this.phase,
-      stride = Math.sin(phase) * speed;
+    const phase = gait?.phase ?? time * (this.beast ? 8.5 : 10) + this.phase;
     const a = clamp(swing, 0, 1),
       d = side < 0 ? -1 : 1;
 
@@ -502,7 +501,6 @@ export class Figure {
         time,
         speed,
         phase,
-        stride,
         a,
         d,
         cutProgress(a, gait?.special),
@@ -1113,7 +1111,6 @@ export class Figure {
     time: number,
     speed: number,
     phase: number,
-    stride: number,
     a: number,
     d: number,
     cut: number,
@@ -1141,6 +1138,8 @@ export class Figure {
     const twist = evade?.lead === 0 ? -1 : 1;
     const planted = launch?.weight ?? 0,
       crouch = launch?.crouch ?? 0;
+    const groundWeight = (1 - planted) * (1 - evadeWeight);
+    const stride = Math.sin(phase) * speed * groundWeight;
     const skid = gait?.skid ?? 0;
     const whirl=gait?.whirl, orbit=whirl?.weight ?? 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
@@ -1148,8 +1147,7 @@ export class Figure {
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
       (1 - bodyLoad) * (1 - orbit) *
       (1 - 0.82 * skid) *
-      (1 - planted) *
-      (1 - evadeWeight);
+      groundWeight;
     const forward = Math.max(0, Math.cos(travel));
     const drive = run * forward;
     const plantWeight = gait?.plant?.weight ?? 0;
@@ -1161,7 +1159,7 @@ export class Figure {
         run * 0.2 -
         0.16 * plantWeight -
         0.1 * skid +
-        0.028 * speed * Math.cos(phase * 2) * (1 - planted) -
+        0.028 * speed * Math.cos(phase * 2) * groundWeight -
         0.36 * crouch -
         0.16 * gather -
         0.085 * catchWeight -
@@ -1207,7 +1205,8 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
-    const glide = gait?.glide ?? 0, kick = gait?.airKick ?? 0;
+    const reachGround = gait?.landingReach ?? 0;
+    const glide = (gait?.glide ?? 0) * (1 - reachGround), kick = gait?.airKick ?? 0;
     hip.rotation.x -= .24*glide + .14*kick;
     this.spine.node.rotation.x -= .19*glide;
     this.head.node.rotation.x += .27*glide;
@@ -1316,11 +1315,14 @@ export class Figure {
             new THREE.Vector3(launch.contactX, body.ankleY, launch.contactZ),
             contact,
           );
-        target.lerp(bound, planted);
+        // Lower the leading heel into its first stance while the other leg
+        // stays gathered. The hips transfer weight only after contact.
+        const boundWeight = planted * (1 - reachGround);
+        target.lerp(bound, boundWeight);
         feet[i].pitch = THREE.MathUtils.lerp(
           feet[i].pitch,
           pushing ? -0.65 * knee * (1 - contact) : 0.14 * knee,
-          planted,
+          boundWeight,
         );
       }
       if (evade) {
@@ -1347,9 +1349,10 @@ export class Figure {
         target.z += air * (i === 0 ? -0.26 : 0.28);
         feet[i].pitch -= Math.abs(air) * 0.46;
       }
-      target.y += (i===0 ? .19 : .06)*kick + .06*glide;
-      target.z += (i===0 ? -.23 : .20)*kick + (.17+i*.12)*glide;
-      feet[i].pitch -= .31*glide;
+      const trailing = launch?.pushFoot !== undefined ? i === launch.pushFoot : i !== evade?.lead;
+      target.y += (i===0 ? .19 : .06)*kick + (trailing ? .19 : .12)*glide;
+      target.z += (i===0 ? -.23 : .20)*kick + (trailing ? .32 : .04)*glide;
+      feet[i].pitch -= (trailing ? .44 : .16)*glide;
       const spin = gait?.spin ?? 0;
       if (spin) {
         const crossing = i === (spin > 0 ? 0 : 1);

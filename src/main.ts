@@ -1789,7 +1789,7 @@ function updateHero(dt: number) {
       : turnLimit(dt, limit, winged);
   const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * T.MathUtils.lerp(.18,.78,turnPlant.load) ? turnPlant : undefined;
   let turn = 0;
-  gait.glide = gait.airKick = gait.air = 0;
+  gait.glide = gait.airKick = gait.air = gait.landingReach = 0;
   const backAge = clock - backLanding;
   gait.evadePose =
     backAge < 0.31
@@ -1804,7 +1804,7 @@ function updateHero(dt: number) {
   gait.launchPose =
     sinceLanding < 0.36
       ? {
-          weight: 0,
+          weight: 1 - T.MathUtils.smootherstep(sinceLanding, 0, .16),
           crouch: 0.55 * Math.sin(Math.PI * Math.min(sinceLanding / 0.18, 1)),
           overhead: 1 - T.MathUtils.smootherstep(sinceLanding, 0.09, 0.36),
         }
@@ -1864,6 +1864,7 @@ function updateHero(dt: number) {
     player.y = arc.height;
     gait.air = (flight.kind === "forward" ? 1 : -1) * Math.min(1, arc.height / arc.rise);
     gait.glide = arc.glide;
+    gait.landingReach = arc.landingReach;
     gait.airKick = arc.kickAge < .36 ? Math.sin(Math.PI * arc.kickAge / .36) : 0;
     if (flight.kind === "forward") {
       // The impulse changes course on the press. Give the hips, knees and
@@ -1872,9 +1873,7 @@ function updateHero(dt: number) {
       if (flight.backPoseAtKick && kickBlend < 1)
         gait.evadePose = {...flight.backPoseAtKick, weight: flight.backPoseAtKick.weight*(1-kickBlend)};
       gait.launchPose = {
-        weight:
-          kickBlend * T.MathUtils.smoothstep(plant, 0, 0.24) *
-          (1 - T.MathUtils.smoothstep(t, 0.72, 1)),
+        weight: kickBlend * T.MathUtils.smoothstep(plant, 0, 0.24),
         pushFoot: flight.foot,
         contactWeight: 1 - T.MathUtils.smoothstep(t, 0, 0.14),
         contactX: 0,
@@ -1976,12 +1975,14 @@ function updateHero(dt: number) {
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   const previousGait = gait.phase;
-  gait.phase =
-    (gait.phase +
-      (stride > 0
-        ? dt * stepFrequency(stride) * (1+.32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed)) * (1 - 0.88 * (gait.skid ?? 0))
-        : 0)) %
-    (Math.PI * 2);
+  if (airborne && airborne.arc.age > 0) {
+    // The opposite heel catches a forward leap. Hold its contact phase
+    // throughout flight so horizontal travel can't cycle the legs in midair.
+    if (airborne.kind === "forward") gait.phase = (1 - airborne.foot) * Math.PI;
+  } else if (stride > 0) {
+    const cadence = stepFrequency(stride) * (1 + .32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed));
+    gait.phase = (gait.phase + dt * cadence * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
+  }
   if (!whirlwind.active && freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
@@ -2586,7 +2587,7 @@ function reset() {
   backLanding = -Infinity;
   gait.evadePose = undefined;
   lastLeapPeak = 0;
-  gait.airKick = gait.glide = 0;
+  gait.airKick = gait.glide = gait.landingReach = 0;
   nextLeap = 0;
   invincibleUntil = 0;
   slamImpact = false;
