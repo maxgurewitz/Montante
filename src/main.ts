@@ -120,6 +120,7 @@ type Enemy = {
   heavy?: HeavyAttack;
 };
 const maxHealth = 100;
+const incomingDamageScale = 3 / 4; // A full vitality bar absorbs 133⅓ points of incoming damage.
 let mode: Mode = "ready",
   health = maxHealth,
   kills = 0,
@@ -349,7 +350,7 @@ const healthMeter = healthFill.parentElement!;
 function setHealth(value: number, attacker?: T.Object3D) {
   health = value;
   hero.injuries!.setHealth(health, attacker);
-  const shown = Math.floor(health);
+  const shown = health > 0 ? Math.max(1, Math.floor(health)) : 0;
   healthLabel.textContent = shown + " / " + maxHealth;
   healthMeter.setAttribute("aria-valuenow", String(shown));
   // While healing, the game clock drives the bar, including across a pause.
@@ -1842,7 +1843,7 @@ function updateHero(dt: number) {
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
   bossHeal = undefined;
-  setHealth(Math.max(0,health-damage),source);
+  setHealth(Math.max(0, health - damage * incomingDamageScale), source);
   sound.hurt(!!weight, !!weight?.launch);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
   // Resolve any contact the sword already made before it leaves the fighter's hands.
