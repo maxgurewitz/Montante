@@ -6,6 +6,7 @@ const gravity = 38, glideGravity = 8, glideSink = 1.9, glideBrake = 30;
 const glideTurnRate = Math.PI, stickDeadZone = .10;
 const origin = new Vector2();
 export const normalLeapCeiling = 1.48;
+export const featherJump = { heightMultiplier: 2.5, secondRise: 2.4 } as const;
 export function slamRadius(peak: number) {
   return peak > normalLeapCeiling + 1e-6 ? peak * 1.65 : 0;
 }
@@ -32,7 +33,7 @@ export class LeapArc {
     if (!this.feathered || this.doubled || this.height <= 0) return false;
     this.doubled = true;
     this.glideSeconds = 0;
-    this.vy = this.launchSpeed = Math.sqrt(2 * gravity * 1.72);
+    this.vy = this.launchSpeed = Math.sqrt(2 * gravity * featherJump.secondRise);
     this.kickAge = 0;
     return true;
   }

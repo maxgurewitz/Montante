@@ -23,7 +23,7 @@ import {
 } from "./motion";
 import { featherCloak } from "./featherCloak";
 import { SlamWave } from "./slamWave";
-import { LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
+import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { Navigation } from "./navigation";
@@ -792,7 +792,7 @@ function leap() {
     forward = speed >= sprintSpeed * 0.34;
   const feathered = ownedRewards.has("feather-cloak");
   const baseHeight = forward ? .83 + (normalLeapCeiling - .83) * Math.min(1, speed / sprintSpeed) : .94;
-  const arc = new LeapArc(baseHeight * (feathered ? 1.82 : 1), feathered);
+  const arc = new LeapArc(baseHeight * (feathered ? featherJump.heightMultiplier : 1), feathered);
   // Ballistic flight with the same strong downward acceleration for both jumps.
   const duration = arc.duration;
   const distance = (forward ? 1.04 * speed : 3.2) * (feathered ? 1.40 : 1);

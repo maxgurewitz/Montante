@@ -3,10 +3,10 @@ import { before,after,test } from "node:test";
 import { createServer } from "vite";
 import { Vector2 } from "three";
 
-let server, LeapArc, slamRadius, normalLeapCeiling;
+let server, featherJump, LeapArc, slamRadius, normalLeapCeiling;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({LeapArc,slamRadius,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts"));
+  ({featherJump,LeapArc,slamRadius,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts"));
 });
 after(()=>server?.close());
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+" vs "+b);
@@ -18,9 +18,10 @@ test("ordinary leaps stay ballistic, cloaked leaps can take a second impulse at 
     base.advance(.12,true);assert.equal(base.boost(),false);
     while(base.height>0)base.advance(dt,true);
     near(base.age,expected);near(base.peak,normalLeapCeiling);assert.equal(slamRadius(base.peak),0);
-    const feather=new LeapArc(1.82*normalLeapCeiling,true);
+    const feather=new LeapArc(featherJump.heightMultiplier*normalLeapCeiling,true);
     feather.advance(feather.duration/2,false);
     const apex=feather.height;
+    near(apex,3.70);
     assert.ok(feather.boost());near(feather.height,apex);
     assert.equal(feather.boost(),false);
     const glideTime=feather.remaining(true);
@@ -28,7 +29,7 @@ test("ordinary leaps stay ballistic, cloaked leaps can take a second impulse at 
     assert.ok(glideTime>2*ballisticTime);
     const start=feather.age;
     while(feather.height>0)feather.advance(dt,true);
-    near(feather.age-start,glideTime);near(feather.peak,apex+1.72);
+    near(feather.age-start,glideTime);near(feather.peak,6.10);
     near(slamRadius(feather.peak)/slamRadius(apex),feather.peak/apex);
   }
 });
