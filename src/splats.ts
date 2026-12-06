@@ -5,6 +5,7 @@ import { woundShader } from "./woundShader";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { treeShading } from "./treeSurface";
+import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
 
 export type Splat = {
@@ -542,6 +543,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef REWARD_LAMP
+${rewardLampShader}
+#endif
 #ifdef SWORD_BLADE
 uniform float cuttingLength;
 #endif
@@ -1268,6 +1272,14 @@ void main() {
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;
 
+  #ifdef REWARD_LAMP
+    vec3 hitWorld = cameraPosition + transpose(mat3(viewMatrix)) * (depth*vec3(cameraSlope,-1.));
+    vec4 lamp = lampAt(hitWorld);
+    float diffuse = max(0.,dot(normalWorld,lamp.xyz));
+    float gloss = pow(max(0.,dot(reflect(-lamp.xyz,normalWorld),viewDirection)),mix(76.,12.,roughness));
+    vec3 pigment = mix(lit,baseColor,.25);
+    lit += lampColor*lamp.w*(.42*pigment*diffuse + gloss*(.025+.28*max(0.,metal)));
+  #endif
   #ifdef LIFT_OCCUPANT
     lit *= cabinLight;
   #endif

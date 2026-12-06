@@ -94,7 +94,7 @@ const worldSeed = Number(query.get("seed") ?? 7189);
 const fairy = new Fairy();
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
-const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
+const {update:updateGround,sampleSurface,lampUniforms} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
@@ -622,7 +622,7 @@ function beginReward(corpse:T.Vector3){
   rewardPending=undefined;
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
-  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview);
+  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview,lampUniforms);
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";

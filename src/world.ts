@@ -37,7 +37,7 @@ function grassTuft() {
 }
 
 export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3, hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
-  const { material, cover, sampleSurface } = groundSurface(seed,fairyPosition,hatch);
+  const { material, cover, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
   ground.name = "ground";
@@ -99,5 +99,5 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
     grass.count = count;
     grass.instanceMatrix.needsUpdate = true;
   }
-  return {update,sampleSurface};
+  return {update,sampleSurface,lampUniforms};
 }

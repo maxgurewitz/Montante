@@ -1,4 +1,5 @@
 import * as T from "three";
+import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 const span = 128;
 const mask = span - 1;
@@ -202,6 +203,7 @@ const stoneHeight=[.002,.013] as const;
 const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 
 const reliefShader = /* glsl */`
+${rewardLampShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
@@ -281,16 +283,22 @@ vec3 groundColor() {
   float distanceSq=dot(toFairy,toFairy);
   float bounce=max(0.,dot(normal,toFairy))*inversesqrt(max(.06,distanceSq));
   float glow=bounce*(1.-smoothstep(.0,9.,distanceSq))/(.38+distanceSq);
-  return color*((.53+1.19*direct)*(.81+.36*field.b)+vec3(.11,.65,1.72)*glow);
+  vec3 light=vec3((.53+1.19*direct)*(.81+.36*field.b))+vec3(.11,.65,1.72)*glow;
+  if(lampSource.w>0.){
+    vec4 lamp=lampAt(terrainWorld);
+    light+=lampColor*lamp.w*max(0.,dot(normal,lamp.xyz))*.31831;
+  }
+  return color*light;
 }
 `;
 
 export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0), hatch=new T.Vector4(0,0,0,0)) {
   const cover = new GroundCover(seed), detail = makeDetail();
+  const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
   material.customProgramCacheKey = () => "ground-relief-v1";
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,{
+    Object.assign(shader.uniforms,lampUniforms,{
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });
@@ -328,5 +336,5 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
     out.dirt=Math.max(0,1-out.grass-out.rock);
     return out;
   }
-  return { material, cover, sampleSurface };
+  return { material, cover, sampleSurface, lampUniforms };
 }

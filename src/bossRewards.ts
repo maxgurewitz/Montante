@@ -6,6 +6,7 @@ import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
+import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
 import { groundY } from "./world";
 
 function displayBoots(){
@@ -48,7 +49,7 @@ const hatchZ=-1.53;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
-function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>) {
+function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>, lamp:RewardLamp) {
   // Before parenting to the encounter, these matrices map each shoe to canvas
   // coordinates. Keep the splats on the exposed side of the roller's axle.
   model.updateMatrixWorld(true);
@@ -58,6 +59,8 @@ function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>) {
     const m=part.matrixWorld.elements;
     const plane=new T.Vector4(-m[0],-m[4],-m[8],0);
     part.material.defines.CUT_SECTION=1;
+    part.material.defines.REWARD_LAMP=1;
+    Object.assign(part.material.uniforms,lamp.uniforms);
     part.material.uniforms.cutPlane={value:plane};
     cuts.push({plane,originX:m[12]});
   });
@@ -129,6 +132,7 @@ export class BossRewards {
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
   private readonly panelLight:T.DirectionalLight;
+  private readonly lamp:RewardLamp;
   get soilRise(){return this.lift.soilRise;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
@@ -136,7 +140,7 @@ export class BossRewards {
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
 
-  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId){
+  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
     this.choices=drawRewards(owned,preview);
     this.root.name="The lift keeper";this.root.position.copy(position);this.root.position.y=groundY;this.root.rotation.y=yaw;
     const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});
@@ -158,16 +162,20 @@ export class BossRewards {
     cyl(well,liftRadius,.07,0,-2.74,0,dark);
     ring(well,liftRadius-.043,.041,0,-.055,0,iron);ring(well,liftRadius-.065,.018,0,-.12,0,bronze);
     this.lift=new KeeperLift(terrain,earthMap);well.add(this.lift.root);
+    const clothLength=1.20, clothZ=.38;
+    this.lamp=new RewardLamp(v(0,.10,clothZ+.5*clothLength-hatchZ),lampUniforms);
+    this.lift.root.add(this.lamp.root);
     for(const {node} of this.keeper.bones){
       const material=node.material as T.ShaderMaterial;
       material.defines.LIFT_OCCUPANT=1;
-      Object.assign(material.uniforms,this.lift.lightUniforms);
+      material.defines.REWARD_LAMP=1;
+      Object.assign(material.uniforms,this.lift.lightUniforms,lampUniforms);
     }
     this.root.add(this.keeper.root);
-    const clothGeo=new T.PlaneGeometry(2.6,1.20,42,24);
+    const clothGeo=new T.PlaneGeometry(2.6,clothLength,42,24);
     clothGeo.rotateX(-Math.PI/2);
     this.cloth=new T.Mesh(clothGeo,clothMat);this.cloth.frustumCulled=false;
-    this.cloth.position.set(0,.060,.38);this.root.add(this.cloth,this.roll);
+    this.cloth.position.set(0,.060,clothZ);this.root.add(this.cloth,this.roll);
     const roller=add(this.roll,new T.CylinderGeometry(1,1,1.21,24),clothMat,0,0,0);roller.rotation.x=Math.PI/2;
     for(const side of [-1,1]){
       const pin=add(this.roll,new T.CylinderGeometry(.61,.61,.095,18),bronze,0,0,side*.62);pin.rotation.x=Math.PI/2;
@@ -185,7 +193,7 @@ export class BossRewards {
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
       model.position.set(offset,.142,centerZ);
-      const reveal=canvasReveal(model,shadow);
+      const reveal=canvasReveal(model,shadow,this.lamp);
       this.root.add(model);
       this.slots.push({id:choice.id,mark:this.root.localToWorld(model.position.clone()),offset,model,shadow,inHand:false,reveal});
     }
@@ -253,6 +261,7 @@ export class BossRewards {
     const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.back+.35));
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
     this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<packing.shut);
+    this.lamp.setLit(lift===1);
     this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
       hatchZ+keeperCabinZ+walk*keeperTravel);
     this.keeper.root.visible=lift>.94;
@@ -293,6 +302,8 @@ export class BossRewards {
     this.clods.count=count;this.clods.instanceMatrix.needsUpdate=true;
   }
   dispose(){
+    this.lamp.setLit(false);
+    this.lamp.light.dispose();
     this.root.removeFromParent();
     const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>();
     this.root.traverse(o=>{if(o instanceof T.Mesh){

@@ -27,7 +27,7 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
   assert.deepEqual(drawRewards(new Set(ids)),[]);
 });
 
-test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
+function mockEncounterArt(t){
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const context={
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
@@ -36,6 +36,10 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   };
   globalThis.document={createElement:()=>({getContext:()=>context})};
   t.after(()=>{delete globalThis.document});
+}
+
+test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
+  mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point"]);
   const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
@@ -78,6 +82,40 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   for (let i=0;i<160;i++)stage.update(1/60);
   assert.equal(cloak.model.visible,false);
   assert.deepEqual(drawRewards(owned).map(r=>r.id).sort(),["feather-cloak","sanguine-amethyst"]);
+});
+
+test("the canopy spotlight switches at full extension and covers the reward slots in world space", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {material,lampUniforms}=groundSurface(109);
+  const owned=new Set(),stage=new BossRewards(owned,new Vector3(-11,0,22),2.17,material,()=>{},undefined,lampUniforms);
+  t.after(()=>{stage.dispose();material.dispose()});
+  const {root,light}=stage.lamp;
+  stage.update(2.50);
+  assert.equal(light.intensity,0);
+  assert.equal(lampUniforms.lampSource.value.w,0);
+  stage.update(.02);
+  const origin=light.getWorldPosition(new Vector3());
+  const direction=light.target.getWorldPosition(new Vector3()).sub(origin).normalize();
+  assert.ok(root.parent===stage.lift.root && direction.y<-.7);
+  assert.ok(origin.distanceTo(new Vector3().copy(lampUniforms.lampSource.value))<1e-6);
+  assert.ok(direction.distanceTo(lampUniforms.lampAxis.value)<1e-6);
+  assert.equal(lampUniforms.lampSource.value.w,light.intensity);
+  assert.ok(light.intensity>0 && !stage.cloth.visible);
+  for(const slot of stage.slots){
+    const ray=slot.mark.clone().sub(origin);
+    assert.ok(ray.length()<light.distance && ray.normalize().dot(direction)>Math.cos(light.angle));
+    slot.model.traverse(part=>{
+      if(!part.isMesh)return;
+      assert.equal(part.material.defines.REWARD_LAMP,1);
+      assert.equal(part.material.uniforms.lampSource,lampUniforms.lampSource);
+    });
+  }
+  stage.update(5);
+  assert.ok(stage.select(stage.slots[0].id,owned));
+  stage.update(4.6);assert.ok(light.intensity>0);
+  stage.update(.2);assert.equal(light.intensity,0);
+  assert.equal(lampUniforms.lampSource.value.w,0);
 });
 
 test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {
