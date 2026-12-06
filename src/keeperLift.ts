@@ -1,5 +1,6 @@
 import * as T from "three";
 import { enemyAtlas } from "./enemyAtlases";
+import { liftLighting } from "./liftLighting";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const tau = Math.PI*2;
@@ -9,11 +10,13 @@ export const liftRoof = 2.54;
 
 // Sample the assembled panel in car-local coordinates so corrosion neither
 // stretches over narrow trim nor slides over the steel as the elevator moves.
-function weatherMetal(material:T.MeshStandardMaterial){
+function weatherMetal(material:T.MeshStandardMaterial, doorOpen:T.IUniform<number>){
   material.onBeforeCompile=(shader)=>{
     shader.uniforms.forgePlate=enemyAtlas("./keeper-materials.webp");
+    shader.uniforms.liftDoorOpen=doorOpen;
     shader.vertexShader="varying vec3 forgedAt;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nforgedAt=position;");
     shader.fragmentShader=`
+      ${liftLighting}
       uniform sampler2D forgePlate;
       varying vec3 forgedAt;
       float forgeHash(vec3 p){p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
@@ -34,7 +37,15 @@ function weatherMetal(material:T.MeshStandardMaterial){
       diffuseColor.rgb=mix(diffuseColor.rgb,plate*1.37,.53);
       diffuseColor.rgb*=.56+.49*damp+.45*pits;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.051,.029)*(.49+.68*pits),rust*.77);
-    `).replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+.18*rust+.13*(pits-.5),.2,1.);");
+    `).replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+.18*rust+.13*(pits-.5),.2,1.);")
+      .replace("#include <opaque_fragment>",`
+        // The lining is at radius .87; the door leaves and exterior ribs
+        // sit beyond it. End the enclosure at the underside of the roof.
+        float enclosed = (1. - smoothstep(.875, .93, length(forgedAt.xz)))
+                       * (1. - smoothstep(2.15, 2.22, forgedAt.y));
+        outgoingLight *= mix(1., liftDaylight(forgedAt), enclosed);
+        #include <opaque_fragment>
+      `);
   };
 }
 
@@ -42,6 +53,7 @@ function weatherMetal(material:T.MeshStandardMaterial){
 // retracts concentrically behind the fixed cylinder, preserving its silhouette.
 export class KeeperLift {
   readonly root = new T.Group();
+  readonly lightUniforms = {worldToLift:{value:new T.Matrix4()},liftDoorOpen:{value:0}};
   private readonly leaves = [new T.Group(), new T.Group()];
   private readonly roofSoil:T.Mesh;
   private readonly shed={value:0};
@@ -55,7 +67,7 @@ export class KeeperLift {
       dark=steel(0x242825,.85,.25,T.DoubleSide),edge=steel(0x85816a,.53,.60),
       door=steel(0x59615b,.66,.47,T.DoubleSide),trim=steel(0x857453,.58,.52),
       throat=steel(0x343936,.94,.16,T.DoubleSide);
-    for(const mat of [skin,rib,dark,edge,door,trim,throat])weatherMetal(mat);
+    for(const mat of [skin,rib,dark,edge,door,trim,throat])weatherMetal(mat,this.lightUniforms.liftDoorOpen);
     const buckets=new Map<T.Group,Map<T.Material,T.BufferGeometry[]>>();
     const place=(parent:T.Group,g:T.BufferGeometry,m:T.Material,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{
       const pose=new T.Object3D();pose.position.set(x,y,z);pose.rotation.set(rx,ry,rz);pose.updateMatrix();
@@ -187,6 +199,9 @@ export class KeeperLift {
     this.shed.value=T.MathUtils.smoothstep(height,.055,.83);
     this.roofSoil.visible=height<.84;
     this.root.position.y=(height-1)*liftRoof+rattle;
+    this.root.updateWorldMatrix(true,false);
+    this.lightUniforms.worldToLift.value.copy(this.root.matrixWorld).invert();
+    this.lightUniforms.liftDoorOpen.value=door;
     this.leaves[0].rotation.y=-door*(opening+.045);
     this.leaves[1].rotation.y=door*(opening+.045);
     this.indicator.emissiveIntensity=arrived?1.40:.048;

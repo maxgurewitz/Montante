@@ -5,6 +5,7 @@ import { woundShader } from "./woundShader";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { treeShading } from "./treeSurface";
+import { liftLighting } from "./liftLighting";
 
 export type Splat = {
   p: [number, number, number];
@@ -49,6 +50,11 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
+#ifdef LIFT_OCCUPANT
+uniform mat4 worldToLift;
+flat varying float cabinLight;
+${liftLighting}
+#endif
 #if defined(PLANAR_SHADOW) && defined(CUT_SECTION)
 uniform vec4 cutPlane;
 #endif
@@ -430,6 +436,9 @@ void main() {
   ramSample=ramMap;
   #endif
   vec3 worldCenter = (modelMatrix * vec4(posed,1.)).xyz;
+  #ifdef LIFT_OCCUPANT
+    cabinLight = liftDaylight((worldToLift * vec4(worldCenter,1.)).xyz);
+  #endif
   emberLight = vec4(0.);
   // Only the starting abbey contains braziers. Evaluate their falloff once per
   // primitive, choosing the nearest since the four light pools do not overlap.
@@ -533,6 +542,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef LIFT_OCCUPANT
+flat varying float cabinLight;
+#endif
 #ifdef CHIMERA_RAM
 flat varying vec3 ramSample;
 #endif
@@ -1215,6 +1227,9 @@ void main() {
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;
 
+  #ifdef LIFT_OCCUPANT
+    lit *= cabinLight;
+  #endif
   #ifdef USE_FOG
     #ifdef FOG_EXP2
       float fogAmount = 1. - exp(-fogDensity * fogDensity * depth * depth);

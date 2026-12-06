@@ -135,6 +135,11 @@ export class BossRewards {
     ring(well,radius,.051,0,.028,0,iron);ring(well,radius-.065,.018,0,-.10,0,bronze);
     this.lift=new KeeperLift(terrain);well.add(this.lift.root);
     this.lift.pose(0,0,0,false);this.lift.captureRestingSoil();
+    for(const {node} of this.keeper.bones){
+      const material=node.material as T.ShaderMaterial;
+      material.defines.LIFT_OCCUPANT=1;
+      Object.assign(material.uniforms,this.lift.lightUniforms);
+    }
     this.root.add(this.keeper.root);
     const clothGeo=new T.PlaneGeometry(2.6,1.20,42,24);
     clothGeo.rotateX(-Math.PI/2);
