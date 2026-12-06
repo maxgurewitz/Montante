@@ -22,6 +22,7 @@ import {
   type RunPose,
 } from "./motion";
 import { featherCloak } from "./featherCloak";
+import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { BossCamera, gameplayFar } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
@@ -107,6 +108,9 @@ for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
+const bombs = new CinderBombs();
+scene.add(bombs.root);
+hero.bones[0].node.add(bombs.belt);
 scene.add(hero.root, groundDirt.mesh, fairy.root, healing.sparks, slamWave.mesh);
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
@@ -251,6 +255,18 @@ let boss: Chimera | undefined;
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
 const ownedRewards=new Set<RewardId>();
+let bombCast: {start:number; windup:number; heading:number; released:boolean} | undefined;
+function updateBombRing() {
+  if (!ownedRewards.has("cinder-bombs")) return;
+  const remaining=bombs.remaining(clock);
+  if(remaining>0){
+    if(game.dataset.bombs!=="charging")game.dataset.bombs="charging";
+    game.style.setProperty("--bomb-fill", (1-remaining/bombCooldown)+"turn");
+  } else if(game.dataset.bombs==="charging"){
+    game.dataset.bombs="ready";
+    game.style.setProperty("--bomb-fill","1turn");
+  }
+}
 let equippedGem: T.Mesh | undefined;
 const gemFlash = {value:0};
 const gemOrientation = new T.Quaternion(), canvasOrientation = new T.Quaternion();
@@ -552,6 +568,12 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
+  if(id==="cinder-bombs"){
+    bombs.belt.visible=true;
+    game.dataset.bombs="ready";
+    game.style.setProperty("--bomb-fill","1turn");
+    return;
+  }
   if(id==="grafted-point"){
     hero.setSwordPoint(true);
     return;
@@ -666,7 +688,8 @@ function claimPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
+    notify(item.id==="cinder-bombs" ? "Cinder bombs · Attack during a back leap" :
+      item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
       item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
       item.id==="feather-cloak" ? "Leap again · Hold to glide and steer" : item.name+" equipped");
   }
@@ -777,7 +800,7 @@ function recoveryExitPhase() {
 function leap() {
   if (mode !== "playing" || offBalance()) return;
   if (flight) {
-    if (swing < 0 && flight.arc.boost()) {
+    if (swing < 0 && !bombCast && flight.arc.boost()) {
       if (flight.kind === "back") {
         const yaw = hero.root.rotation.y, speed = flight.travel.length();
         flight.travel.set(-Math.sin(yaw)*speed, -Math.cos(yaw)*speed);
@@ -880,7 +903,7 @@ function withinArmReach(point: T.Vector3) {
   );
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || offBalance()) return false;
+  if (mode !== "playing" || swing >= 0 || bombCast || offBalance()) return false;
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
@@ -906,6 +929,12 @@ function strike(x: number, z: number) {
     }
   }
   setStrikeHeading(heading);
+  if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
+    const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
+    bombCast={start:clock,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
+    gait.special=undefined;
+    return true;
+  }
   spinTravel = 0;
   entryVelocity.copy(velocity);
   attackTime = 0;
@@ -935,6 +964,11 @@ function strike(x: number, z: number) {
   groundDirt.beginCut();
   trees.beginCut();
   return true;
+}
+function clearBombCast() {
+  bombCast=undefined;
+  gait.bombCast=undefined;
+  bombs.hand.visible=false;
 }
 function updateAttackTiming() {
   const speed = entryVelocity.length();
@@ -1074,12 +1108,14 @@ function addCorpse(corpse:DeathFX){
   if(ownedRewards.has("sanguine-amethyst"))corpse.blood.recall(bloodReceiver);
   deaths.push(corpse);
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
-  e.hp -= 1;
-  fighterBlood.hit(blow, e.hp <= 0);
-  shake = 0.095 + 0.06 * attack.carry;
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
+  const ranged=bombStrike!==undefined, carry=ranged ? 1 : attack.carry;
+  e.hp = Math.max(0, e.hp - (ranged ? bombDamage : 1));
+  if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
+  shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(strikeNumber)));
+    wounds.delete(e);
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber)));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -1093,7 +1129,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
     const mass = bestiary[e.fig.form].mass;
     const force =
       0.87 +
-      0.48 * attack.carry +
+      0.48 * carry +
       0.23 * T.MathUtils.clamp(blow.speed / 30, 0, 1);
     const response = force / Math.pow(mass, 0.78);
     const direction = new T.Vector2(blow.travel.x, blow.travel.z);
@@ -1254,6 +1290,45 @@ function swordBlow(point:T.Vector3, dt:number) {
   return blow;
 }
 
+function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|undefined, strike:number) {
+  const lethal=actor.dead || fallen!==undefined;
+  shake=Math.max(shake,lethal ? .18 : .08);
+  if(actor.dead) {
+    kills++;
+    const pulse=killFlash.trigger(strike);
+    actor.wounds.highlight(pulse);
+    fatalBossCut={blow,mesh,age:0,pulse};
+    notify("Chimera slain");
+  } else {
+    hitSprays.push(new BloodSpill(scene,blow,lethal,actor.wounds.blood));
+    if(hitSprays.length>8)hitSprays.shift()!.dispose();
+    if(fallen)notify(fallen+" head falls limp");
+  }
+  hud();
+}
+
+function detonateBomb(center:T.Vector3, strike:number) {
+  groundDirt.waveCrest(center,.60,blastRadius);
+  groundDirt.pawContact(center,"land",0,4);
+  sound.burstBomb(center);
+  if(health<=0 || reward || rewardPending)return;
+  for (const e of [...enemies]) {
+    const hit=blastContact(e.fig.bones,center);
+    if(!hit)continue;
+    const {blow,patch}=blastBlow(center,hit.point);
+    if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
+    const dx=e.fig.root.position.x-center.x, dz=e.fig.root.position.z-center.z;
+    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,strike);
+  }
+  if(boss && !boss.dead){
+    const hit=blastContact(boss.bones,center);
+    if(!hit)return;
+    const {blow,patch}=blastBlow(center,hit.point);
+    const fallen=boss.wound({...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true);
+    finishBossHit(boss,hit.mesh,blow,fallen,strike);
+  }
+}
+
 function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
   swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld, ownedRewards.has("grafted-point"), slamReach, impact);
   // Backsteps still aim through the fighter's limited arm arc. At touchdown
@@ -1276,23 +1351,10 @@ function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
       if(hit.head!==undefined) bossHeadsHit.add(hit.head);
       const lethal=boss.dead || fallen!==undefined;
       if (firstContact) sound.cut(hit.point, Math.min(1, blow.speed/16), lethal);
-      if (!boss.dead) {
-        hitSprays.push(new BloodSpill(scene,blow,lethal,boss.wounds.blood));
-        if(hitSprays.length>8)hitSprays.shift()!.dispose();
-      }
       fighterBlood.hit(blow,lethal);
-      shake=Math.max(shake,lethal ? .18 : .08);
       if(fallen!==undefined && hit.head!==undefined) jostledHeads.add(hit.head);
-      if(boss.dead)kills++;
-      hud();
-      if(boss.dead) {
-        const pulse = killFlash.trigger(strikeNumber);
-        boss.wounds.highlight(pulse);
-        fatalBossCut={blow,mesh:hit.mesh,age:0,pulse};
-        notify("Chimera slain");
-        break;
-      }
-      if(fallen) notify(fallen+" head falls limp");
+      finishBossHit(boss,hit.mesh,blow,fallen,strikeNumber);
+      if(boss.dead)break;
     }
   }
   // Keep the follow-through so slicing tests see the blade cross the body.
@@ -1461,6 +1523,7 @@ function advanceObstacleCatch(dt: number, landingSpeed?: number) {
 
 function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDirection?:T.Vector2, attackWeight?:StaggerImpact) {
   hurt = 1;
+  clearBombCast();
   const fatal = health === 0;
   // A fresh launch can catch the fighter on the ground or halfway through rising.
   // Lighter follow-ups deal damage while the current fall continues.
@@ -1945,7 +2008,25 @@ function updateHero(dt: number) {
     );
   }
   poseImpact();
+  if(bombCast){
+    const age=clock-bombCast.start, t=age/bombCast.windup;
+    const reach=T.MathUtils.smootherstep(t,.49,1)*(1-T.MathUtils.smootherstep(age-bombCast.windup,.075,.25));
+    gait.bombCast={draw:T.MathUtils.smootherstep(t,0,.48)*(1-reach)*(1-T.MathUtils.smoothstep(t,1,1.1)),
+      reach,aim:-delta(hero.root.rotation.y,bombCast.heading)};
+  }
   hero.animate(clock, stride, swing, side, hurt, gait);
+  if(bombCast){
+    const age=clock-bombCast.start;
+    if(!bombCast.released){
+      hero.supportPalm(bombs.hand.position);
+      bombs.hand.visible=true;
+      if(age>=bombCast.windup){
+        bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
+        sound.castBombs(bombs.hand.position);
+      }
+    }
+    if(age>=bombCast.windup+.25)clearBombCast();
+  }
   if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
     const gem=slot.id==="sanguine-amethyst", point=slot.id==="grafted-point";
@@ -2338,6 +2419,9 @@ function advanceWave(dt: number) {
 }
 function reset() {
   clearReward();ownedRewards.clear();
+  clearBombCast();bombs.reset();
+  delete game.dataset.bombs;
+  game.style.removeProperty("--bomb-fill");
   hero.setSwordPoint(false);
   if(equippedGem)equippedGem.visible=false;
   gemFlash.value=0;
@@ -2534,6 +2618,7 @@ function renderFrame(now: number) {
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         updateHero(step);
         advanceSlamWave(step);
+        bombs.update(step,detonateBomb);
         if(reward)reward.update(step);
         else if(!rewardPending)updateEnemies(step);
         chimeraWake.update(step,boss,groundDirt);
@@ -2578,6 +2663,7 @@ function renderFrame(now: number) {
     }
     if (mode === "playing") {
       advanceWave(waveDt);
+      updateBombRing();
     }
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;

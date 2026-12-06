@@ -1238,6 +1238,10 @@ export class Chimera {
     return new T.Triangle(this.bindPoint(mesh,tri.a),this.bindPoint(mesh,tri.b),this.bindPoint(mesh,tri.c));
   }
 
+  livingHeadAt(mesh:T.Mesh) {
+    const part=this.headParts.get(mesh);
+    return part!==undefined && this.headHp[part]>0 ? part : undefined;
+  }
   contacts(a:T.Triangle,b:T.Triangle,bodyHit:boolean,headsHit:ReadonlySet<ChimeraHead>,
     inReach:(point:T.Vector3)=>boolean,volume?:BladeVolume) {
     if(this.dead) return [];
@@ -1248,8 +1252,7 @@ export class Chimera {
     const best=new Map<ChimeraHead|undefined,{distance:number; contact:BossContact}>();
     for(const bone of this.bones) {
       const mesh=bone.node.children[0] as T.Mesh;
-      const part=this.headParts.get(mesh);
-      const head=part!==undefined && this.headHp[part]>0 ? part : undefined;
+      const head=this.livingHeadAt(mesh);
       if(head===undefined ? bodyHit : headsHit.has(head)) continue;
       const trunk=this.pelt.has(mesh), collar=mesh===this.necks[Ram].mesh;
       let hit: Pick<BossContact,"point"|"rest"> | undefined;

@@ -251,6 +251,14 @@ export class GameSound {
     this.contact(pushes,at,forward ? .60+.16*effort : .53,rate);
     this.play(forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
   }
+  castBombs(at:Point) {
+    this.play("swing",at,.42,1.46);
+    this.play("bell",at,.17,1.85);
+  }
+  burstBomb(at:Point) {
+    this.play("groundSlam",at,.40,1.42);
+    this.play("shockwaveWind",at,.30,1.53);
+  }
   featherBeat(at: Point) {
     this.play("springForward",at,.36,.86);
     this.play("swing",at,.34,1.15);

@@ -1234,6 +1234,12 @@ export class Figure {
       hip.position.y -= .115*hipDrive;
       this.head.node.rotation.x += .18*shoulderDrive - .055*coil;
     }
+    const cast = gait?.bombCast;
+    if (cast) {
+      hip.rotation.y += .14*cast.draw - .19*cast.reach;
+      this.spine.node.rotation.y += .34*cast.draw - .41*cast.reach;
+      this.spine.node.rotation.x -= .17*cast.reach;
+    }
     const impact = gait?.impact;
     if (impact) {
       const { x, z, recoil, catch: braceStep } = impact;
@@ -1464,6 +1470,7 @@ export class Figure {
       );
       blade.lerp(path, moveWeight).normalize();
     }
+    if(cast)blade.lerp(new THREE.Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
     const guard=impact?.guard;
     if (guard) {
       blade.lerp(new THREE.Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
@@ -1579,6 +1586,13 @@ export class Figure {
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
+    if(cast){
+      // The left palm comes off the grip, scoops at the belt and opens downrange.
+      support.lerp(new THREE.Vector3(-.25,-.11,-.08),cast.draw);
+      const reach=new THREE.Vector3(-.14+.52*Math.sin(cast.aim),.06,-.58*Math.cos(cast.aim))
+        .applyQuaternion(inChest).add(this.arms[0].node.position);
+      support.lerp(reach,cast.reach);
+    }
     if(fitGem) {
       const socket=amethystSeat.clone().applyQuaternion(swordBasis).applyQuaternion(inChest).add(wrist);
       support.lerp(socket,fitGem);

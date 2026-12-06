@@ -23,7 +23,7 @@ Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the ne
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
-The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**.
+The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
@@ -39,6 +39,8 @@ For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The 
 | Pause or resume | Top-right button | Escape |
 
 At the start of a normal run and after each boss, choose one of the lift keeper’s unclaimed rewards. Wave one begins when his elevator returns underground. Feathered moccasins improve sprinting. The feather cloak gives higher, longer leaps. Press Leap (Space on desktop) again in the air for a second jump, or hold it to glide on descent. Steer the open cloak with the left stick or WASD. Releasing Leap carries you along your last heading. A sword slam from above the ordinary sprint-jump apex sends out a dust ring that knocks nearby beasts back. Its reach scales with the highest point of the jump. The Sanguine amethyst fits into the sword’s hilt. Four streams of blood curl back from each slain enemy and restore one vitality each as they reach the fighter. The Grafted point sleeves over the sword tip and extends the cutting edge and its reach by 50%.
+
+Cinder bombs hang from the fighter’s belt. Attack during a backward leap to cast four bombs in a fan. Each blast deals two ordinary sword hits to enemies within reach. During the 30-second recharge, a back-leap attack performs the usual sword slam. The ring on Leap fills and flashes when the next volley is ready.
 
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.
 

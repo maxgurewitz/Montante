@@ -4,6 +4,7 @@ import { buildSwordPoint } from "./heroSurface";
 import { pointCenter } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
+import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
@@ -28,6 +29,7 @@ export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
   {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", model:displayAmethyst, footprint:[.25,.28]},
+  {id:"cinder-bombs", name:"Cinder bombs", model:displayCinderBombs, footprint:[.53,.50]},
   {id:"grafted-point", name:"Grafted point", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
