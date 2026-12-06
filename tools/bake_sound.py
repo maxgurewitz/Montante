@@ -22,6 +22,7 @@ SOURCES = {
     "reptile": "527/527844_11431915", "dog": "270/270590_3094998",
     "throat": "483/483816_9961300", "bull": "827/827111_15895934",
     "hyena": "680/680846_9938123", "ram": "784/784193_2479206", "snake": "706/706977_14781925",
+    "warBark": "623/623441_13749321", "kinglyYell": "623/623449_13749321", "warCry": "621/621343_13749321",
 }
 
 
@@ -393,62 +394,32 @@ fairy_line("fairyExplain", [
     (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
 ])
 
-# A short bark, a clenched bellow and a sustained roar. Keep the recorded
-# consonant and exhausted release, shortening only the steady held vowel.
-war_voices = {
-    "warBark": "623/623441_13749321", "kinglyYell": "623/623449_13749321",
-    "warCry": "621/621343_13749321",
-}
-for name, asset in war_voices.items():
-    waves[name] = pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+asset+"-hq.mp3"))
-giants = zipfile.ZipFile(io.BytesIO(download("ogre-rpg.zip",
-    "https://opengameart.org/sites/default/files/rpg_sound_pack.zip")))
+# One dry human voice for all three tiers. A modest, fixed transposition
+# keeps the actor's pitch breaks, breath and increasing strain intact.
+def rage_shout(name, start, end, shorten=None):
+    voice = waves[name][round(start*RATE):round(end*RATE)]
+    if shorten:
+        # Retain the full onset and exhale. Join two similar cycles inside
+        # the sustained vowel to keep the splice from attenuating the voice.
+        first, last = (round((t-start)*RATE) for t in shorten)
+        overlap = round(.035*RATE)
+        exit_cycle = voice[first-overlap:first]
+        search = voice[last:last+overlap+round(.012*RATE)]
+        matches = np.correlate(search, exit_cycle, mode="valid")
+        energy = np.convolve(search**2, np.ones(overlap), mode="valid")
+        last += np.argmax(matches/np.sqrt(energy+1e-12))
+        mix = .5-.5*np.cos(np.linspace(0, np.pi, overlap))
+        join = (1-mix)*exit_cycle + mix*voice[last:last+overlap]
+        voice = np.concatenate((voice[:first-overlap], join, voice[last+overlap:]))
+    pitch = 2**(-4.5/12)
+    voice = np.interp(np.arange(0, len(voice), pitch), np.arange(len(voice)), voice)
+    t = np.arange(len(voice))/RATE
+    return voice*np.minimum(1,t/.008)*np.minimum(1,(len(voice)/RATE-t)/.025)
 
 
-def bellow(name, onset, release, duration):
-    voice = waves[name]
-    start, end = (round(t*RATE) for t in onset)
-    vowel = voice[start:end]
-    if release:
-        start, end = (round(t*RATE) for t in release)
-        tail = voice[start:end]
-        overlap = round(.070*RATE)
-        blend = np.linspace(0, 1, overlap)
-        vowel = np.concatenate((vowel[:-overlap], (1-blend)*vowel[-overlap:]+blend*tail[:overlap], tail[overlap:]))
-    # Open the throat into the accented vowel, then drop in register as the
-    # breath runs out. Moving along the recording also lowers its formants.
-    t = np.linspace(0, 1, round(duration*RATE))
-    phase = np.cumsum(np.interp(t, [0,.14,.36,.74,1], [.90,1.10,1.06,.97,.77]))
-    phase = (phase-phase[0])*(len(vowel)-1)/(phase[-1]-phase[0])
-    return np.interp(phase, np.arange(len(vowel)), vowel)
-
-
-for tier, (name, onset, release, duration, giant_id, rasp, rasp_start) in enumerate([
-    ("warBark", (.263, .569), None, .70, 4, "throat", .08),
-    ("kinglyYell", (.48, .86), (3.64, 3.935), 1.24, 5, "lion", 11.98),
-    ("warCry", (.96, 1.44), (4.45, 4.875), 1.72, 2, "lion", 19.49),
-], 1):
-    voice = bellow(name, onset, release, duration)
-    voice /= np.max(np.abs(voice))
-    # Let the underlying snarl follow the actor's breath and pauses so the
-    # layers come from one throat. Keep the rasp audible above a phone's bass cutoff.
-    rms_window = np.ones(round(.032*RATE))
-    pressure = np.sqrt(np.convolve(voice**2, rms_window / len(rms_window), mode="same"))
-    pressure = np.minimum(1, pressure/max(np.percentile(pressure, 85), .001))
-    chest = pcm(giants.read(f"RPG Sound Pack/NPC/giant/giant{giant_id}.wav"),
-                "highpass=f=65,lowpass=f=1550")
-    chest = np.interp(np.linspace(0,len(chest)-1,len(voice)), np.arange(len(chest)), chest)
-    fry = waves[rasp][round(rasp_start*RATE):round(rasp_start*RATE)+len(voice)]
-    freq = np.fft.rfftfreq(len(voice), 1/RATE)
-    grit_band = freq**2/(freq**2+440**2) * 2100**2/(freq**2+2100**2)
-    fry = np.fft.irfft(np.fft.rfft(fry)*grit_band, n=len(voice))
-    call = voice + pressure*(.62*chest/np.max(np.abs(chest)) + (.18+.07*tier)*fry/np.max(np.abs(fry)))
-    call = np.tanh(1.65*call)
-    db = np.interp(freq, [0,55,100,260,460,920,1700,3400,8000], [-35,-6,3,2,-1,2,-1,-5,-15])
-    call = np.fft.irfft(np.fft.rfft(call)*10**(db/20), n=len(call))
-    t = np.arange(len(call))/RATE
-    call *= np.minimum(t/.012, 1)*np.minimum((duration-t)/.058, 1)
-    add("rageYell"+str(tier), call)
+add("rageYell1", rage_shout("warBark", .245, .595))
+add("rageYell2", rage_shout("kinglyYell", .45, 4.01, (.96, 3.53)))
+add("rageYell3", rage_shout("warCry", .90, 4.94, (1.62, 4.24)))
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
