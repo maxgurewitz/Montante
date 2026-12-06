@@ -546,12 +546,15 @@ test("kill framing follows the fighter through camera movement and a screen rota
   near(frame.x, 300); near(frame.y, 400); near(frame.z, 1/400);
 });
 
-test("the kill grade rises in 35 ms, holds until 120 ms, and fades in 85 ms",()=>{
+test("the kill flash lasts 255 ms and the blade sheen crosses in 240 ms",()=>{
   const flash=new KillFlash(),pulse=flash.trigger(1);
-  flash.update(.035);assert.equal(pulse.value.x,1);
-  flash.update(.085);assert.equal(pulse.value.x,1);
-  flash.update(.0425);assert.ok(Math.abs(pulse.value.x-.5)<.001);
-  flash.update(.043);assert.equal(pulse.value.x,0);
+  flash.update(.030);assert.equal(pulse.value.x,.5);
+  flash.update(.030);assert.equal(pulse.value.x,1);
+  flash.update(.060);assert.equal(pulse.value.y,.5);
+  flash.update(.025);assert.equal(pulse.value.x,1);
+  flash.update(.055);assert.ok(Math.abs(pulse.value.x-.5)<.001);
+  flash.update(.040);assert.equal(pulse.value.y,1);assert.ok(pulse.value.x>0);
+  flash.update(.016);assert.equal(pulse.value.x,0);
 });
 test("one cleave groups its victims and a new killing strike releases the previous blood",()=>{
   const flash=new KillFlash(),first=flash.trigger(1);flash.update(.03);
@@ -570,13 +573,13 @@ test("only spills belonging to victims of the current strike receive its pigment
   const spills=actors.map(owner=>new BloodSpill(scene,blow,false,owner.blood));
   const strengths=spill=>[spill.film,spill.spray,spill.mist].map(mesh=>mesh.material.uniforms.killPulse.value.x);
   try{
-    actors[0].highlight(flash.trigger(1));flash.update(.035);
+    actors[0].highlight(flash.trigger(1));flash.update(.060);
     assert.deepEqual(strengths(spills[0]),[1,1,1]);
-    actors[1].highlight(flash.trigger(2));flash.update(.035);
+    actors[1].highlight(flash.trigger(2));flash.update(.060);
     assert.deepEqual(spills.map(strengths),[[0,0,0],[1,1,1],[0,0,0]]);
     actors[2].highlight(flash.trigger(2));
     assert.deepEqual(strengths(spills[2]),[1,1,1]);
-    flash.update(.18);
+    flash.update(.2);
     assert.deepEqual(spills.map(strengths),[[0,0,0],[0,0,0],[0,0,0]]);
   } finally {for(const spill of spills)spill.dispose();}
 });

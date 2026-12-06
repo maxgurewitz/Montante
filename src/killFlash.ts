@@ -5,9 +5,11 @@ import { Vector3, type Camera, type Object3D, type Vector2 } from "three";
 export const unaccented = { value: { x: 0, y: 0 } };
 export type KillPulse = typeof unaccented;
 
-const riseTime = .035;
-const fadeStart = .12;
-const fadeTime = .085;
+// Timings in seconds. Split three extra 60 Hz frames between the two transitions.
+const riseTime = .060;
+const fadeStart = riseTime + .085;
+const fadeTime = .110;
+const sheenTime = .240;
 function smoothstep(t: number) {
   const x = Math.min(1, Math.max(0, t));
   return x*x*(3-2*x);
@@ -46,7 +48,7 @@ export class KillFlash {
     const rise = smoothstep(this.age / riseTime);
     const fade = smoothstep((this.age - fadeStart) / fadeTime);
     this.uniform.value.x = (this.onset + (1-this.onset)*rise) * (1-fade);
-    this.uniform.value.y = smoothstep(this.age / .19);
+    this.uniform.value.y = smoothstep(this.age / sheenTime);
     Object.assign(this.blood.value, this.uniform.value);
   }
 
