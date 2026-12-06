@@ -99,6 +99,7 @@ const camera = new T.PerspectiveCamera(46, 1, 0.12, gameplayFar);
 const bossCamera = new BossCamera();
 const cameraHeight = 12.5,
   cameraBack = 8.4,
+  cameraAimHeight = .5,
   lookAhead = 1.1;
 const query = new URLSearchParams(location.search);
 const worldSeed = Number(query.get("seed") ?? 7189);
@@ -739,7 +740,9 @@ function beginReward(corpse?:T.Vector3){
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=rewardStage;
   reward.open(ownedRewards,spot,cameraYaw,preview);
-  keeperCameraOffset.subVectors(camera.position,cameraTarget);
+  // Frame the keeper at the fighter's resting distance and pitch on this bearing.
+  keeperCameraOffset.copy(ahead).multiplyScalar(-(cameraBack + lookAhead));
+  keeperCameraOffset.y = cameraHeight - cameraAimHeight;
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
@@ -2898,7 +2901,7 @@ function reset() {
   gait.skid = 0;
   el("impact").style.opacity = "0";
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
-  cameraTarget.set(player.x, 0.5, player.z - lookAhead);
+  cameraTarget.set(player.x, cameraAimHeight, player.z - lookAhead);
   camera.lookAt(cameraTarget);
   if (fixture?.startingReward) {
     ownedRewards.add(fixture.startingReward);
@@ -2943,6 +2946,16 @@ function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || rewardPending) return;
   const encounter = keeperCameraSubject();
+  const speed = velocity.length();
+  const effort = encounter || knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
+  sprintView = T.MathUtils.damp(sprintView,effort,encounter ? 4 : effort>sprintView ? 2.6 : 1.8,dt);
+  const opponent = cameraOpponent();
+  bossView = T.MathUtils.damp(bossView,opponent ? 1 : 0,4,dt);
+  const lens = gameplayZoom();
+  if (Math.abs(camera.zoom-lens)>.0001) {
+    camera.zoom=lens;
+    camera.updateProjectionMatrix();
+  }
   if (encounter) {
     keeperReturnTime = 1;
     cameraYaw = encounter.root.rotation.y;
@@ -2954,16 +2967,6 @@ function updateGameplayCamera(dt: number) {
     camera.position.lerp(desired.add(keeperCameraOffset),blend);
     camera.lookAt(cameraTarget);
     return;
-  }
-  const speed = velocity.length();
-  const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
-  sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
-  const opponent = cameraOpponent();
-  bossView = T.MathUtils.damp(bossView,opponent ? 1 : 0,4,dt);
-  const lens = gameplayZoom();
-  if (Math.abs(camera.zoom-lens)>.0001) {
-    camera.zoom=lens;
-    camera.updateProjectionMatrix();
   }
   if (opponent) {
     cameraYaw = bossCamera.follow(camera,cameraTarget,player,opponent,sprintView,
@@ -2985,7 +2988,7 @@ function updateGameplayCamera(dt: number) {
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   desired.set(
     player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
-    .5 + lift + Math.cos(phase*56)*shake,
+    cameraAimHeight + lift + Math.cos(phase*56)*shake,
     player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
