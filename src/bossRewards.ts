@@ -41,7 +41,7 @@ export const rewards=[
   {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher and jump twice. Hold Leap to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and circle the fighter with your mouse to spin!", touchEffect:"Circle the attack stick to spin!", model:displayGaleGloves, footprint:[.53,.48]},
-  {id:"cinder-bombs", name:"Cinder bombs", effect:`Strike during a back leap to throw four bombs. They recharge in ${bombCooldown} seconds.`, model:displayCinderBombs, footprint:[.53,.50]},
+  {id:"cinder-bombs", name:"Cinder bombs", effect:`Strike during a back leap to throw four bombs. They recharge in ${bombCooldown} seconds.`, model:displayCinderBombs, footprint:[.35,.33]},
   {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];

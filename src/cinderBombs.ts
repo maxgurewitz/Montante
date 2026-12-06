@@ -6,6 +6,7 @@ import type { Blow } from "./sever";
 export const bombCooldown = 15;
 export const bombDamage = 2;
 export const blastRadius = 1.50;
+const bombModelScale = 2 / 3;
 const lanes = [-.69, -.23, .23, .69];
 
 function bombModel() {
@@ -22,6 +23,7 @@ function bombModel() {
     {p:[0,.127,0],s:[.019,.026,.019],c:0xffcb80,rough:.20});
   const mesh=cloud(pieces);
   mesh.name="Cinder bomb";
+  mesh.scale.setScalar(bombModelScale);
   return mesh;
 }
 
@@ -29,7 +31,8 @@ export function displayCinderBombs() {
   const bundle=new T.Group();
   for (const [x,z,tilt] of [[-.11,-.08,-.21],[.092,-.09,.25],[-.095,.115,.32],[.117,.096,-.43]]) {
     const bomb=bombModel();
-    bomb.position.set(x,.045,z);
+    // Scale the cluster around its contact with the canvas.
+    bomb.position.set(x*bombModelScale,-.075+.12*bombModelScale,z*bombModelScale);
     bomb.rotation.z=tilt;
     bundle.add(bomb);
   }
