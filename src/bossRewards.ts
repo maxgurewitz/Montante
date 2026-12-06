@@ -1,6 +1,6 @@
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
-import { buildSwordPoint } from "./heroSurface";
+import { buildSwordPoint, galeGlove } from "./heroSurface";
 import { pointCenter } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
@@ -25,10 +25,22 @@ function displaySwordPoint(){
   group.add(point);
   return group;
 }
+function displayGaleGloves(){
+  const pair=new T.Group();
+  for(const side of [-1,1]){
+    const glove=cloud(galeGlove(side));
+    glove.rotation.order="YXZ";
+    glove.rotation.set(Math.PI/2,side*.22,0);
+    glove.position.set(side*.105,.022,.23);
+    pair.add(glove);
+  }
+  return pair;
+}
 export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots, footprint:[.52,.44]},
   {id:"feather-cloak", name:"Feather cloak", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", model:displayAmethyst, footprint:[.25,.28]},
+  {id:"gale-gloves", name:"Gale gloves", model:displayGaleGloves, footprint:[.53,.48]},
   {id:"cinder-bombs", name:"Cinder bombs", model:displayCinderBombs, footprint:[.53,.50]},
   {id:"grafted-point", name:"Grafted point", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;

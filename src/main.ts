@@ -22,6 +22,9 @@ import {
   type RunPose,
 } from "./motion";
 import { featherCloak } from "./featherCloak";
+import { AttackCircle, DizzySteps, Whirlwind, whirlwindCooldown, whirlwindDuration } from "./whirlwind";
+import { galeGlove } from "./heroSurface";
+import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { BossCamera, gameplayFar } from "./bossCamera";
@@ -255,17 +258,21 @@ let boss: Chimera | undefined;
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
 const ownedRewards=new Set<RewardId>();
+const attackCircle=new AttackCircle();
+const whirlwind=new Whirlwind();
+let equippedGloves:T.Mesh[] | undefined;
 let bombCast: {start:number; windup:number; heading:number; released:boolean} | undefined;
-function updateBombRing() {
-  if (!ownedRewards.has("cinder-bombs")) return;
-  const remaining=bombs.remaining(clock);
-  if(remaining>0){
-    if(game.dataset.bombs!=="charging")game.dataset.bombs="charging";
-    game.style.setProperty("--bomb-fill", (1-remaining/bombCooldown)+"turn");
-  } else if(game.dataset.bombs==="charging"){
-    game.dataset.bombs="ready";
-    game.style.setProperty("--bomb-fill","1turn");
-  }
+function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number) {
+  const state=remaining>0 ? "charging" : "ready";
+  if(state==="ready" && game.dataset[key]===state)return;
+  if(game.dataset[key]!==state)game.dataset[key]=state;
+  const progress=1-Math.min(1,remaining/duration);
+  game.style.setProperty(fill,progress+"turn");
+}
+function updateChargeRings() {
+  if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
+  if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
+    whirlwind.active ? whirlwindCooldown : whirlwind.remaining(clock),whirlwindCooldown);
 }
 let equippedGem: T.Mesh | undefined;
 const gemFlash = {value:0};
@@ -568,6 +575,17 @@ function stageBossAftermath(actor:Chimera){
   fatalBossCut={blow,age:1};
 }
 function equipReward(id:RewardId){
+  if(id==="gale-gloves"){
+    equippedGloves??=[-1,1].map(sign=>{
+      const glove=cloud(galeGlove(sign));
+      hero.root.getObjectByName(sign<0 ? "forearm-left" : "forearm-right")!.add(glove);
+      healing.bind(glove);
+      return glove;
+    });
+    for(const glove of equippedGloves)glove.visible=true;
+    updateChargeRings();
+    return;
+  }
   if(id==="cinder-bombs"){
     bombs.belt.visible=true;
     game.dataset.bombs="ready";
@@ -688,7 +706,8 @@ function claimPickup(){
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
     game.dataset.reward="departing";
-    notify(item.id==="cinder-bombs" ? "Cinder bombs · Attack during a back leap" :
+    notify(item.id==="gale-gloves" ? (game.dataset.controls==="touch" ? "Gale gloves · Circle the attack stick" : "Gale gloves · Hold attack and circle the fighter") :
+      item.id==="cinder-bombs" ? "Cinder bombs · Attack during a back leap" :
       item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
       item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
       item.id==="feather-cloak" ? "Leap again · Hold to glide and steer" : item.name+" equipped");
@@ -798,7 +817,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function leap() {
-  if (mode !== "playing" || offBalance()) return;
+  if (mode !== "playing" || whirlwind.active || offBalance()) return;
   if (flight) {
     if (swing < 0 && !bombCast && flight.arc.boost()) {
       if (flight.kind === "back") {
@@ -903,7 +922,7 @@ function withinArmReach(point: T.Vector3) {
   );
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || bombCast || offBalance()) return false;
+  if (mode !== "playing" || swing >= 0 || bombCast || whirlwind.active || offBalance()) return false;
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
@@ -955,15 +974,57 @@ function strike(x: number, z: number) {
     gait.carry = attack.carry;
     gait.brace = 0;
   }
-  swing = 0;strikeNumber++;
+  swing = 0;
   sound.windup();
+  beginBladePass();
+  return true;
+}
+function beginBladePass() {
+  strikeNumber++;
   struck.clear();
   jostledHeads.clear();
   bossHit=false;
   bossHeadsHit.clear();
   groundDirt.beginCut();
   trees.beginCut();
-  return true;
+}
+function traceAttack(x:number,y:number,time:number) {
+  if(mode!=="playing" || !ownedRewards.has("gale-gloves") || whirlwind.active || whirlwind.remaining(clock)>0 ||
+      flight || gait.special || bombCast || offBalance() || pickup){
+    attackCircle.reset();
+    return;
+  }
+  const direction=attackCircle.sample(x,y,time);
+  if(!direction || !whirlwind.start(clock,-direction))return;
+  // Carry the actual hand and edge into the first turn, even halfway through an ordinary swing.
+  const heel=hero.bladeHeel.getWorldPosition(new T.Vector3());
+  hero.bladeTip.getWorldPosition(whirlwind.entryBlade).sub(heel).normalize()
+    .applyAxisAngle(new T.Vector3(0,1,0),-hero.root.rotation.y);
+  fighterTorso.worldToLocal(hero.bladeHeel.parent!.getWorldPosition(whirlwind.entryGrip));
+  if(wounds.size)finishWounds(0,true);
+  swing=-1;
+  spinTravel=0;
+  unwinding=leavingFollowThrough=false;
+  releaseTurnPlant();
+  attack=swingTiming(0,0);
+  gait.carry=gait.brace=0;
+  gait.whirl=whirlwind;
+  beginBladePass();
+  sound.swing(false,.82,direction);
+  updateChargeRings();
+}
+function stopWhirlwind(dizzy:boolean) {
+  if(!whirlwind.active)return;
+  whirlwind.stop(clock);
+  gait.whirl=undefined;
+  if(!dizzy || stagger?.obstacle || stagger?.heavy)return;
+  const yaw=hero.root.rotation.y, sign=whirlwind.direction;
+  const dir=new T.Vector2(sign*Math.cos(yaw),-sign*Math.sin(yaw)).addScaledVector(velocity,.33).normalize();
+  const steps=new DizzySteps(.55+.065*velocity.length());
+  const {foot,support}=catchFoot(dir);
+  steps.plant(hero.root,dir,foot);
+  stagger={direction:dir,foot,support,strength:.74,duration:.8,age:0,dizzy:steps};
+  velocity.multiplyScalar(.28);
 }
 function clearBombCast() {
   bombCast=undefined;
@@ -1030,6 +1091,7 @@ const controls = new Controls(
   strike,
   refineAim,
   leap,
+  traceAttack,
 );
 action.onclick = launch;
 el("main-menu").onclick = () => {
@@ -1051,20 +1113,23 @@ pause.onclick = toggle;
 let lookPointer = -1,
   lookX = 0, mouseStrikePointer = -1;
 const cursorAim = new T.Vector2();
-function mouseDirection(e: PointerEvent) {
+function mouseOffset(e: PointerEvent) {
   const rect = canvas.getBoundingClientRect();
   aimOrigin.copy(player).project(camera);
   return cursorAim.set(
     e.clientX - rect.left - (aimOrigin.x + 1) * .5 * rect.width,
     e.clientY - rect.top - (1 - aimOrigin.y) * .5 * rect.height,
-  ).normalize();
+  );
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
   if (mode !== "playing") return;
   if (e.pointerType === "mouse" && e.button === 0) {
-    const dir = mouseDirection(e);
-    if (strike(dir.x, dir.y)) {
+    const dir = mouseOffset(e);
+    attackCircle.reset();
+    traceAttack(dir.x/40,dir.y/40,e.timeStamp);
+    dir.normalize();
+    if (strike(dir.x, dir.y) || ownedRewards.has("gale-gloves")) {
       mouseStrikePointer = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
     }
@@ -1077,16 +1142,28 @@ canvas.onpointerdown = (e) => {
 canvas.onpointermove = (e) => {
   if (mode !== "playing") return;
   if (e.pointerId === mouseStrikePointer && (e.buttons & 1)) {
-    const dir = mouseDirection(e);
+    for(const sample of e.getCoalescedEvents?.() ?? []){
+      const dir=mouseOffset(sample);
+      traceAttack(dir.x/40,dir.y/40,sample.timeStamp);
+    }
+    const dir=mouseOffset(e);
+    traceAttack(dir.x/40,dir.y/40,e.timeStamp);
+    dir.normalize();
     if (dir.lengthSq() > 0) refineAim(dir.x,dir.y);
   } else if (e.pointerId === lookPointer) {
     if (!cameraOpponent()) cameraYaw -= (e.clientX - lookX) * 0.008;
     lookX = e.clientX;
   }
 };
+canvas.onpointerup = e => {
+  if(e.pointerId===mouseStrikePointer && e.button===0){
+    const dir=mouseOffset(e);
+    traceAttack(dir.x/40,dir.y/40,e.timeStamp);
+  }
+};
 canvas.onlostpointercapture = (e) => {
   if (lookPointer === e.pointerId) lookPointer = -1;
-  if (mouseStrikePointer === e.pointerId) mouseStrikePointer = -1;
+  if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; attackCircle.reset(); }
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
@@ -1417,12 +1494,14 @@ let stagger:
       support: T.Vector3;
       heavy?: HeavyStumble;
       obstacle?: ObstacleStumble;
+      dizzy?: DizzySteps;
     }
   | undefined;
 
 function offBalance() {
   if (knockdown) return true;
   if (!stagger) return false;
+  if (stagger.dizzy) return stagger.age < stagger.duration * .70;
   if (stagger.heavy) return stagger.age < stagger.duration * .86;
   return !!stagger.obstacle?.planted && stagger.age < stagger.duration * .38;
 }
@@ -1539,6 +1618,7 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
 
   let heavy: HeavyStumble | undefined;
   if (attackWeight || fatal) {
+    stopWhirlwind(false);
     if (swing >= cutEnd) side *= -1;
     const launch = fatal ? lethalLaunch(strength, attackWeight) : attackWeight?.launch;
     if (launch) {
@@ -1603,7 +1683,7 @@ function poseImpact() {
     s = Math.sin(yaw);
   const dx = support.x - player.x,
     dz = support.z - player.z;
-  const footwork = heavy ?? obstacle;
+  const footwork = heavy ?? obstacle ?? stagger.dizzy;
   const steps = footwork?.planted ? footwork.feet(t,hero.root) : undefined;
   gait.impact = {
     steps,
@@ -1648,8 +1728,9 @@ function updateHero(dt: number) {
     return;
   }
   let cutting = false;
+  let pivotFoot:number|undefined;
   let catchingFoot: number | undefined;
-  if (swing >= 0 && swing < cutEnd) {
+  if (whirlwind.active || (swing >= 0 && swing < cutEnd)) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
     hero.bladeTip.getWorldPosition(bladeStart.b);
@@ -1672,7 +1753,7 @@ function updateHero(dt: number) {
   const speedBefore = velocity.length();
   const winged=ownedRewards.has("feathered-moccasins");
   const topSpeed=winged?wingedSprintSpeed:sprintSpeed;
-  const limit = freeToMove
+  const limit = whirlwind.active ? topSpeed*.68 : freeToMove
     ? topSpeed
     : 1.2 + (topSpeed - 1.7) * attack.carry;
   // An aligned charge carries the approach through the windup when the
@@ -1687,7 +1768,7 @@ function updateHero(dt: number) {
   const cap = flight
     ? limit
     : stagger
-      ? limit * (stagger.heavy ? regain : 0.36 + 0.64 * recovery)
+      ? limit * (stagger.dizzy ? T.MathUtils.smoothstep(recovery,.58,1) : stagger.heavy ? regain : 0.36 + 0.64 * recovery)
       : turnLimit(dt, limit, winged);
   const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * T.MathUtils.lerp(.18,.78,turnPlant.load) ? turnPlant : undefined;
   let turn = 0;
@@ -1843,11 +1924,12 @@ function updateHero(dt: number) {
       velocity.set(0,0);
     }
     const end = Math.min(stagger.duration, stagger.age + (heavy && !heavy.planted ? 0 : dt));
-    const travel = heavy ? heavy.distance(end/stagger.duration)-heavy.distance(stagger.age/stagger.duration) :
+    const steps=heavy ?? stagger.dizzy;
+    const travel = steps ? steps.distance(end/stagger.duration)-steps.distance(stagger.age/stagger.duration) :
       0.88 *
       stagger.strength *
       (Math.exp(-8 * stagger.age) - Math.exp(-8 * end));
-    catchingFoot=heavy?.touchdown(stagger.age/stagger.duration,end/stagger.duration);
+    catchingFoot=steps?.touchdown(stagger.age/stagger.duration,end/stagger.duration);
     move(hero, stagger.direction.x * travel, stagger.direction.y * travel);
     stagger.age = end;
     if (end >= stagger.duration) stagger = undefined;
@@ -1883,7 +1965,7 @@ function updateHero(dt: number) {
         ? dt * stepFrequency(stride) * (1+.32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed)) * (1 - 0.88 * (gait.skid ?? 0))
         : 0)) %
     (Math.PI * 2);
-  if (freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!whirlwind.active && freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -1895,7 +1977,17 @@ function updateHero(dt: number) {
         : 0;
     face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
   }
-  if (unwinding) {
+  if (whirlwind.active) {
+    const pass=whirlwind.pass, halfTurn=Math.floor(whirlwind.angle/Math.PI);
+    hero.root.rotation.y+=whirlwind.advance(dt);
+    if(Math.floor(whirlwind.angle/Math.PI)!==halfTurn && whirlwind.weight>.2)pivotFoot=halfTurn%2;
+    if(whirlwind.pass!==pass){
+      finishWounds(0,true);
+      beginBladePass();
+      sound.swing(false,.82,whirlwind.direction);
+    }
+    cutting=whirlwind.weight>.16;
+  } else if (unwinding) {
     swing = Math.max(0, swing - (dt * cutStart) / 0.14);
     if (swing === 0) {
       swing = -1;
@@ -2045,7 +2137,13 @@ function updateHero(dt: number) {
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.
   if (catchingFoot !== undefined && stagger) sound.step(.42, catchingFoot,groundDirt.bootContact(catchingFoot));
-  else if (!airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
+  else if(pivotFoot!==undefined){
+    const sole=groundDirt.bootContact(pivotFoot);
+    const tangent=new T.Vector2(sole.z-player.z,player.x-sole.x).normalize().multiplyScalar(whirlwind.direction);
+    sound.step(.68,pivotFoot,sole);
+    groundDirt.catchStep(pivotFoot,tangent,.46);
+  }
+  else if (!whirlwind.active && !airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
       Math.floor(previousGait/Math.PI) !== Math.floor(gait.phase/Math.PI)) {
     const foot=gait.phase < Math.PI ? 0 : 1;
     sound.step(speed/sprintSpeed,foot,groundDirt.bootContact(foot));
@@ -2103,7 +2201,8 @@ function updateHero(dt: number) {
       if (boss && bossHit) waveStruck.add(boss);
     }
   }
-  if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
+  if (wounds.size) finishWounds(dt, whirlwind.active ? !cutting : swing >= cutEnd || swing < 0);
+  if (whirlwind.active && whirlwind.age>=whirlwindDuration) stopWhirlwind(true);
   wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
   const boostedWake=winged && !airborne && freeToMove && !gait.plant
@@ -2165,7 +2264,7 @@ function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
       fatalBossCut.age += dt;
-      if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
+      if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || swing >= cutEnd))) {
         healing.start(health, maxHealth, 1);
         rewardPending=boss.root.position.clone();
         addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
@@ -2174,7 +2273,7 @@ function updateEnemies(dt: number) {
       }
       return;
     }
-    const posture=swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
+    const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
     boss.solid.capturePose();
     const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
     if(hit)hurtHero(hit.damage,boss.root,1.15,hit.direction,hit.impact);
@@ -2227,8 +2326,7 @@ function updateEnemies(dt: number) {
         // The smaller hunters give an active sword cut room, then punish its recovery.
         const evading =
           (e.fig.form === 3 || e.fig.form === 4) &&
-          swing >= 0 &&
-          swing < cutEnd &&
+          (whirlwind.active || (swing >= 0 && swing < cutEnd)) &&
           d < 3.15;
         if (close) face(e.fig, angle(dx, dz), dt * 8);
         if (
@@ -2420,6 +2518,9 @@ function advanceWave(dt: number) {
 function reset() {
   clearReward();ownedRewards.clear();
   clearBombCast();bombs.reset();
+  attackCircle.reset();whirlwind.reset();gait.whirl=undefined;
+  for(const glove of equippedGloves ?? [])glove.visible=false;
+  delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");
   delete game.dataset.bombs;
   game.style.removeProperty("--bomb-fill");
   hero.setSwordPoint(false);
@@ -2663,7 +2764,7 @@ function renderFrame(now: number) {
     }
     if (mode === "playing") {
       advanceWave(waveDt);
-      updateBombRing();
+      updateChargeRings();
     }
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;

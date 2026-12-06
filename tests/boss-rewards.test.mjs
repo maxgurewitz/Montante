@@ -17,7 +17,7 @@ before(async () => {
 after(async () => { await server?.close(); });
 
 test("each boss offers up to three distinct unclaimed rewards", () => {
-  const ids = ["cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
+  const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
   for(const id of ids){
     const choices=drawRewards(new Set(),id).map(r=>r.id);
     assert.equal(choices.length,3);assert.equal(new Set(choices).size,3);
@@ -44,7 +44,7 @@ function mockEncounterArt(t){
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs"]);
+  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves"]);
   const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;

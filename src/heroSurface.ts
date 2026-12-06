@@ -737,6 +737,29 @@ function forearm(s: Surface, d: number) {
   );
 }
 
+// Silver channels wind through the blue-steel cuffs and across the knuckle plates.
+export function galeGlove(side:number) {
+  const s=new Surface();
+  s.loft([[-.083,.093,.086],[-.106,.095,.087],[-.153,.088,.082],
+    [-.205,.071,.067],[-.232,.059,.056]], 0x536a70, iron);
+  s.loft([[-.218,.057,.055,0,-.012],[-.261,.071,.063,0,-.023],[-.305,.059,.056,0,-.038]],
+    0x3a4446,hide,20,7,.62);
+  for(let strand=0;strand<3;strand++){
+    s.seam(lineAt(t=>{
+      const a=side*(t*2.8+strand*tau/3);
+      return vector(Math.sin(a)*mix(.097,.062,t),-.099-.125*t,-Math.cos(a)*mix(.090,.058,t));
+    }),.005,0xbfd8d4,silver);
+  }
+  for(let i=0;i<4;i++){
+    const x=(i-1.5)*.027, y=-.276-Math.abs(i-1.5)*.004;
+    s.seam([[x,y,-.070],[x,y-.026,-.085],[x,y-.047,-.066],[x,y-.050,-.045]],.015,0x819395,steel);
+    s.stud(vector(x,y-.020,-.087),.011,0xc7c9b1,silver);
+  }
+  s.seam([[side*.056,-.249,-.035],[side*.077,-.273,-.052],[side*.045,-.298,-.083]],.017,0x657779,iron);
+  fitClothing("forearm",side,s.items);
+  return s.items;
+}
+
 // Open gloved hand in its weight-bearing pose. The wrist is the origin;
 // fingers point forward with their pads and the heel of the palm on the soil.
 export function plantedHand(side: number) {

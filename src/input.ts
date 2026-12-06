@@ -15,6 +15,7 @@ export class Controls {
     strike: (x: number, z: number) => boolean,
     refineAim: (x: number, z: number) => void,
     leap: () => void,
+    traceAttack: (x:number,y:number,time:number)=>void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -24,6 +25,7 @@ export class Controls {
       let ownsWindup = false;
       let crossed = false;
       const reset = () => {
+        if(sword)traceAttack(0,0,0);
         pointer = null;
         ownsWindup = false;
         crossed = false;
@@ -43,6 +45,7 @@ export class Controls {
           .clampLength(0, 1);
         knob.style.transform =
           "translate(" + value.x * r + "px," + value.y * r + "px)";
+        if (sword)traceAttack(value.x,value.y,event.timeStamp);
         if (sword && value.length() > 0.38 && !engaged) {
           crossed = true;
           ownsWindup = strike(value.x, value.y);
@@ -72,7 +75,7 @@ export class Controls {
       pad.onpointerup = (event) => {
         if (event.pointerId !== pointer) return;
         // A fast flick can reach the rim on the release sample alone.
-        if (sword && !crossed) drag(event);
+        if (sword && (!crossed || engaged)) drag(event);
         reset();
       };
       pad.onpointercancel = (event) => {

@@ -125,6 +125,7 @@ export function armArc(move: RunPose["special"]) {
   return move === "backSlam" ? backstepArc : undefined;
 }
 export interface RunPose {
+  whirl?: { angle:number; direction:number; weight:number; entry:number; entryBlade:Vector3; entryGrip:Vector3 };
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
   airKick?: number;
