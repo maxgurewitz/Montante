@@ -7,8 +7,8 @@ const urls = import.meta.glob<string>(
   ["./creatures/*.webp", "./chimera-*.webp", "./beast-*.webp", "./guard-hair.webp", "./keeper-materials.webp", "./tailor-materials.webp"],
   { eager: true, import: "default", query: "?url" },
 );
-export const enemyImageLoads = new T.LoadingManager();
-const loader = new T.TextureLoader(enemyImageLoads);
+export const enemyImageLoads: { onUpgrade?: (path:AtlasPath, texture:T.Texture)=>void } = {};
+const loader = new T.TextureLoader(new T.LoadingManager());
 const atlases = new Map<AtlasPath, AtlasUniform>();
 
 export function enemyAtlas(path: AtlasPath): AtlasUniform {
@@ -45,6 +45,7 @@ export function enemyAtlas(path: AtlasPath): AtlasUniform {
       if (path.startsWith("./creatures/") || path.startsWith("./chimera-")) full.anisotropy = 4;
       uniform.value = full;
       preview.dispose();
+      enemyImageLoads.onUpgrade?.(path,full);
     }, undefined, () => {
       if (navigator.onLine === false) {
         window.addEventListener("online", request, { once: true });

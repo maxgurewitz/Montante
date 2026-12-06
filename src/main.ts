@@ -247,7 +247,10 @@ const bossHeadsHit = new Set<ChimeraHead>();
 const jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
 const impactPrograms = new ImpactPrograms(resolve,scene,camera);
-let bossPrograms: Promise<unknown> | undefined;
+function createChimera() {
+  return new Chimera(groundDirt.pawContact.bind(groundDirt),sound.boss.bind(sound),sound.bossBreath.bind(sound));
+}
+let preparedBoss:Chimera | undefined;
 function finishShaderPreparation() {
   // Three defers link diagnostics and uniform lookups until first use, even
   // after compileAsync resolves. Pay that driver cost before the hit frame.
@@ -461,10 +464,9 @@ function nextWave(staged = false) {
   intermission = 0;
   if(wave%5===0){
     queued=0;
-    boss=new Chimera(groundDirt.pawContact.bind(groundDirt), sound.boss.bind(sound),sound.bossBreath.bind(sound));
+    boss=preparedBoss ?? createChimera();
+    preparedBoss=undefined;
     scene.add(boss.root);
-    bossPrograms=Promise.all([impactPrograms.prepareBoss(boss.bones),shadows.prepareBoss(renderer,boss)])
-      .then(finishShaderPreparation);
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const distanceCheck=new T.Sphere(new T.Vector3(),4*boss.size);
@@ -829,12 +831,12 @@ function requestNewGame() {
   else chooseScenario(fixture);
 }
 function launch() {
-  if (replaceDialog.open || scenarioDialog.open || settings.open) return;
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
-  if (replaceDialog.open || scenarioDialog.open || settings.open) return;
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -2187,7 +2189,12 @@ function reset() {
 let renderScale = 1;
 let redraw = true;
 // A texture can finish while the paused battlefield is still visible.
-enemyImageLoads.onProgress = () => { redraw = true; };
+enemyImageLoads.onUpgrade = (path,texture) => {
+  // A slow connection can deliver the full coat after the loading screen.
+  // Upload on arrival so entering view never has to upload the boss atlases.
+  if (path.startsWith("./chimera-")) renderer.initTexture(texture);
+  redraw = true;
+};
 function resize() {
   redraw = true;
   const w = Math.max(1, canvas.clientWidth),
@@ -2203,6 +2210,7 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 resize();
+preparedBoss=createChimera();
 reset();
 const desired = new T.Vector3();
 let last = performance.now();
@@ -2318,9 +2326,21 @@ function renderFrame(now: number) {
   resolve.render(scene, camera, wind, sprintWind, bootWind, chimeraWake.air);
 }
 
-// Finish the first draw before the launcher uncovers the canvas and controls.
-renderFrame(performance.now());
-ui("ready");
-export const combatReady = Promise.all([impactPrograms.prepareBattlefield(hero,trees),bossPrograms])
-  .then(finishShaderPreparation);
-renderer.setAnimationLoop(renderFrame);
+async function prepareCombat() {
+  // A boss fixture already owns the staged rig. In a normal run it stays out
+  // of the world until wave five takes it, with no AI, audio or HUD activity.
+  const actor = boss ?? preparedBoss!;
+  await Promise.all([
+    impactPrograms.prepareBattlefield(hero,trees),
+    impactPrograms.prepareBoss(actor.bones),
+    shadows.prepareBoss(renderer,actor),
+  ]);
+  finishShaderPreparation();
+  resolve.primeMeshes(actor.bones.map(({node})=>node.children[0] as T.Mesh),scene,camera);
+  shadows.update(renderer,hero,enemies,actor);
+  last=performance.now();
+  renderFrame(last);
+  ui("ready");
+  renderer.setAnimationLoop(renderFrame);
+}
+export const combatReady = prepareCombat();

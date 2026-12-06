@@ -162,6 +162,33 @@ function cut(boss, mesh, head, damage = 1, newSwing = true) {
   boss.wound({ point, mesh, head }, damage, blow, triangle, triangle, newSwing);
 }
 
+test("later Chimeras reuse the uploaded skin and start with their own intact rig", () => {
+  const first = new Chimera();
+  const surfaces = first.bones.map(({node}) => node.children[0]);
+  const disposed = [];
+  const observe = event => disposed.push(event.target);
+  for (const mesh of surfaces) mesh.geometry.addEventListener("dispose", observe);
+  try {
+    cut(first, first.heads[0].mesh, 0, first.headHp[0]);
+    assert.equal(first.headHp[0], 0);
+    const second = new Chimera();
+    try {
+      for (const [i, {node}] of second.bones.entries()) {
+        assert.equal(node.children[0].geometry, surfaces[i].geometry);
+        assert.notEqual(node.children[0].material, surfaces[i].material);
+      }
+      assert.equal(second.hp, second.maximum);
+      assert.equal(second.heads[0].mesh.material.defines.ENEMY_WOUNDS, undefined);
+      assert.notEqual(second.legs[0].load, first.legs[0].load);
+      assert.notEqual(second.mane.offsets[0], first.mane.offsets[0]);
+    } finally { second.dispose(); }
+  } finally {
+    first.dispose();
+    for (const mesh of surfaces) mesh.geometry.removeEventListener("dispose", observe);
+  }
+  assert.equal(disposed.length, 0, "retiring either rig must leave the GPU buffers resident");
+});
+
 test("the ram tracks across a stationary shoulder, keeps its poll seated and yields to a landing", async () => {
   const { ramJoint, ramHeadCenter, ramLip } = await server.ssrLoadModule("/src/chimeraRam.ts");
   for (const hz of [30,120]) {

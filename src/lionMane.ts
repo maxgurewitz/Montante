@@ -75,7 +75,7 @@ export class LionMane {
     return new Float32Array(maps);
   }
 
-  constructor(node:T.Object3D,mesh:T.Mesh,map:Float32Array,scale:number) {
+  constructor(node:T.Object3D,mesh:T.Mesh,scale:number) {
     this.node=node;
     for(let layer=0;layer<2;layer++) for(let i=0;i<sectors;i++) {
       const path=Array.from({length:4},(_,j)=>strand(tau*i/sectors,layer,j/3));
@@ -89,11 +89,9 @@ export class LionMane {
       this.guides.push(chain); this.rest.push(path);
       this.offsets.push(v(),v(),v(),v());
     }
-    mesh.geometry.setAttribute("maneGuide",new T.InstancedBufferAttribute(map,3));
     const material=mesh.material as T.ShaderMaterial;
     material.defines.LION_MANE=1;
     material.uniforms.maneOffsets={value:this.offsets};
-    mesh.geometry.boundingSphere!.radius+=.26;
   }
 
   private contact=(p:T.Vector3,i:number)=>{

@@ -3,7 +3,7 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import type { AtlasUniform } from "./enemyAtlases";
-import { cloud, type Splat } from "./splats";
+import { splatGeometry, splatMesh, type Splat } from "./splats";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const tau = Math.PI*2;
@@ -156,15 +156,19 @@ class RamCoat {
         q,s:[width,length.length()*0.55,0.004],fiber:true,c:new T.Color(colors[Math.floor(this.random()*colors.length)]).lerp(new T.Color(0x977656),rootTone?.(t) ?? 0).getHex()});
     }
   }
-  mesh(plate:AtlasUniform) {
-    const mesh=cloud(this.samples,false,true);
-    mesh.geometry.setAttribute("ramMap",new T.InstancedBufferAttribute(new Float32Array(this.maps),3));
-    const material=mesh.material as T.ShaderMaterial;
-    Object.assign(material.defines,{REBUILT_CREATURE:1,CHIMERA_RAM:1});
-    Object.assign(material.uniforms,{creaturePlate:plate,partToPlate:{value:plateFromHead},
-      plateRow:{value:1},furLag:{value:v()}});
-    return mesh;
+  geometry() {
+    const geometry=splatGeometry(this.samples);
+    geometry.setAttribute("ramMap",new T.InstancedBufferAttribute(new Float32Array(this.maps),3));
+    return geometry;
   }
+}
+
+export function ramMesh(geometry:T.BufferGeometry,plate:AtlasUniform) {
+  const mesh=splatMesh(geometry,true), material=mesh.material;
+  Object.assign(material.defines,{REBUILT_CREATURE:1,CHIMERA_RAM:1});
+  Object.assign(material.uniforms,{creaturePlate:plate,partToPlate:{value:plateFromHead},
+    plateRow:{value:1},furLag:{value:v()}});
+  return mesh;
 }
 
 function upperNeck():Surface {
@@ -235,7 +239,7 @@ function witherSkin(torso:T.BufferGeometry):Surface{
   };
 }
 
-export function ramNeckMesh(plate:AtlasUniform,torso:T.BufferGeometry) {
+export function ramNeckGeometry(torso:T.BufferGeometry) {
   const coat=new RamCoat(),neck=witherSkin(torso);
   coat.skin(neck,43,62);
   coat.wool(neck,2450,(a,t)=>{
@@ -244,7 +248,7 @@ export function ramNeckMesh(plate:AtlasUniform,torso:T.BufferGeometry) {
     const along=neck(a,Math.max(0,t-.009)).p.sub(neck(a,Math.min(1,t+.009)).p).normalize();
     return along.multiplyScalar(.037+.057*T.MathUtils.smoothstep(t,.20,.84)+.019*Math.max(0,-Math.sin(a)));
   },(a,t)=>t>.20+.10*Math.sin(3*a),t=>1-T.MathUtils.smoothstep(t,.27,.69));
-  return coat.mesh(plate);
+  return coat.geometry();
 }
 
 function skullSkin():Surface {
@@ -309,7 +313,7 @@ function earSkin(side:number):Surface {
   };
 }
 
-export function ramHeadMesh(plate:AtlasUniform) {
+export function ramHeadGeometry() {
   const coat=new RamCoat(),skull=skullSkin();
   coat.skin(skull,54,46);
   coat.sockets();
@@ -329,7 +333,7 @@ export function ramHeadMesh(plate:AtlasUniform) {
   coat.wool(beard,560,(a,t)=>v(.015*Math.cos(a),-.048-.046*(1-t),.016),()=>true);
   coat.wool(skull,1800,(a,t)=>v(-.015*Math.cos(a),-.042-.038*t,.036),
     (a,t)=>Math.sin(a)>.30 && t>.35 && t<.92);
-  return coat.mesh(plate);
+  return coat.geometry();
 }
 
 // Query the visible skin directly. A horn loop contains empty space, and a

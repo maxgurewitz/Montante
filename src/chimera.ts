@@ -1,6 +1,6 @@
 import { unaccented } from "./killFlash";
 import * as T from "three";
-import { cloud, type Splat } from "./splats";
+import { splatMesh } from "./splats";
 import type { GroundDirt } from "./groundDirt";
 import { ChimeraImpact, impactPulse, type HitRegion } from "./chimeraImpact";
 import { EnemyWounds } from "./enemyWounds";
@@ -8,7 +8,7 @@ import { DeathFX, type CorpseBone } from "./figures";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 
 import { HangingHead, SerpentSpine, TrunkContact } from "./chimeraDynamics";
-import { ChimeraEyes, orbitalSculpt } from "./chimeraEyes";
+import { ChimeraEyes } from "./chimeraEyes";
 import { ChimeraBody } from "./chimeraBody";
 import { sampleSweep, LionContact, type LionMove, wideSweep } from "./chimeraSweep";
 import { ChimeraTactics, ChimeraLeap, type LeapKind, type SwordPosture } from "./chimeraTactics";
@@ -16,12 +16,11 @@ import { bossStagger, heavyAttacks } from "./heavyAttack";
 import { RoarMouth, type HeatHaze } from "./heatHaze";
 import { LionSkin, lionMounts } from "./lionSkin";
 import { lionLimb } from "./lionLimbs";
-import { keepLionCheek, sculptLionMouth } from "./lionMouth";
+import { chimeraModel, serpentSections, type ChimeraStudy } from "./chimeraModel";
 import { LionMane } from "./lionMane";
 import { FurSpring } from "./fur";
-import { RamNeckMotion, ramCollarFrame, ramContact, ramHeadCenter, ramHeadMesh, ramLip, ramJoint, ramJointAxis, ramNeckMesh, ramShoulder } from "./chimeraRam";
-import studies from "./chimera-study.json";
-import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
+import { RamNeckMotion, ramCollarFrame, ramContact, ramHeadCenter, ramMesh, ramLip, ramJoint, ramJointAxis, ramShoulder } from "./chimeraRam";
+import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -68,77 +67,6 @@ const headProfiles = [
 
 const lionBite = { ...headProfiles[Lion], wind: headProfiles[Lion].wind + heavyAttacks.pounce.windupExtra };
 const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAttacks.charge.windupExtra };
-
-// Lay tangent splats over curved skins, then comb individual mane locks through them.
-class Sculpt {
-  samples: Splat[] = [];
-  seed = 48271;
-  rand() {
-    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
-    return this.seed / 4294967296;
-  }
-  sheet(
-    fn: (a: number, t: number) => T.Vector3,
-    color: number,
-    cols: number,
-    rows: number,
-    rough = 0.8,
-  ) {
-    const base = new T.Color(color);
-    for (let j = 0; j < rows; j++)
-      for (let i = 0; i < cols; i++) {
-        const a = (tau * (i + 0.5 + 0.24 * (j % 2))) / cols,
-          t = (j + 0.5) / rows;
-        const p = fn(a, t),
-          du = fn(a + (tau * 0.45) / cols, t).sub(
-            fn(a - (tau * 0.45) / cols, t),
-          );
-        const dv = fn(a, t + 0.45 / rows).sub(fn(a, t - 0.45 / rows));
-        const w = du.length(),
-          h = dv.length();
-        if (w < 0.00001 || h < 0.00001) continue;
-        du.normalize();
-        const normal = du.clone().cross(dv).normalize();
-        const q = new T.Quaternion().setFromRotationMatrix(
-          new T.Matrix4().makeBasis(du, normal.clone().cross(du), normal),
-        );
-        this.samples.push({
-          p: p.toArray(),
-          s: [w * 0.85, h * 0.85, 0.008],
-          q,
-          c: base.clone().multiplyScalar(0.76 + 0.42 * this.rand()),
-          rough,
-        });
-      }
-  }
-  tube(
-    points: T.Vector3[],
-    radius: (t: number) => number,
-    c: number,
-    rows = 15,
-    cols = 12,
-    ridged = false,
-  ) {
-    const curve = new T.CatmullRomCurve3(points);
-    this.sheet(
-      (a, t) => {
-        const p = curve.getPoint(t),
-          dir = curve.getTangent(t);
-        const axis = v(1, 0, 0);
-        if (Math.abs(dir.x) > 0.9) axis.set(0, 0, 1);
-        axis.addScaledVector(dir, -axis.dot(dir)).normalize();
-        const r = radius(t) * (ridged ? 1 + 0.055 * Math.cos(t * 74) : 1);
-        return p
-          .addScaledVector(axis, r * Math.cos(a))
-          .addScaledVector(dir.clone().cross(axis), r * Math.sin(a));
-      },
-      c,
-      cols,
-      rows,
-    );
-  }
-
-}
 
 export class Chimera {
   readonly size = 1.8;
@@ -212,7 +140,7 @@ export class Chimera {
   private readonly torsoToNeck = new T.Matrix4();
   private readonly collarRest = new T.Matrix4().makeTranslation(ramShoulder.x,ramShoulder.y,ramShoulder.z);
   private tail: Part[] = [];
-  private readonly snake = new SerpentSpine(12, .334*this.size);
+  private readonly snake = new SerpentSpine(serpentSections, .334*this.size);
   private readonly trunkContact = new TrunkContact();
   readonly solid: ChimeraBody;
   private readonly hanging = new Map<number,HangingHead>();
@@ -283,42 +211,22 @@ export class Chimera {
     rotation: T.Quaternion; offset: T.Vector3;
     residualRotation:T.Quaternion; residualOffset:T.Vector3;
   }>();
-  private part(
-    parent: T.Object3D,
-    p: T.Vector3,
-    draw: (s: Sculpt) => void,
-    tile = 1,
-  ): Part {
-    const s = new Sculpt();
-    draw(s);
-    const mesh = cloud(s.samples);
-    const material = mesh.material as T.ShaderMaterial;
-    material.defines.CHIMERA_HIDE = 1;
-    material.uniforms.bossHide = enemyAtlas("./chimera-hide.webp");
-    material.uniforms.hideTile = { value: tile };
-    return this.attach(parent, p, mesh);
+  private hide(parent:T.Object3D, p:T.Vector3, geometry:T.BufferGeometry, tile:number):Part {
+    const mesh = splatMesh(geometry);
+    mesh.material.defines.CHIMERA_HIDE = 1;
+    mesh.material.uniforms.bossHide = enemyAtlas("./chimera-hide.webp");
+    mesh.material.uniforms.hideTile = {value:tile};
+    return this.attach(parent,p,mesh);
   }
-  private study(parent: T.Object3D, p: T.Vector3, row: 0 | 2 | 3): Part {
-    const study = studies[row === 0 ? "lion" : row === 2 ? "serpent" : "torso"];
-    const [w,h,d] = study.size;
-    const local = new T.Matrix4().makeScale(-w,-h,d);
-    local.setPosition(w/2,h/2,-d/2);
-    const layout: SculptLayout = { study, row, local, form: 5, part: row === 3 ? "spine" : "head", start: 0, end: 1 };
-    const skull: Splat[] = [], mandible: Splat[] = [];
-    for (const sample of sculptSamples(layout)) {
-      const [x,y,z] = sample.p;
-      if(row===0 && !keepLionCheek(sample.p))continue;
-      const lowerJaw = row===2 && z < -d*0.04 && y < -h*(0.15+0.09*z/d) && Math.abs(x) < w*.44;
-      (lowerJaw ? mandible : skull).push(sample);
-    }
-    const makeMesh = (samples: Splat[]) => {
-      const mesh = cloud(samples, false, true);
-      const material = mesh.material as T.ShaderMaterial;
+  private study(parent:T.Object3D, p:T.Vector3, surface:ChimeraStudy):Part {
+    const {layout,pieces,jaw} = surface, {row} = layout;
+    const makeMesh = (geometry:T.BufferGeometry) => {
+      const mesh = splatMesh(geometry,true), material = mesh.material;
       bindSculpt(material, layout, enemyAtlas("./chimera-study.webp"));
       material.defines.CHIMERA_STUDY = 1;
       if(row===0){
         material.defines.LION_MOUTH=1;
-        material.uniforms.lionLowerJaw={value:samples===mandible?1:0};
+        material.uniforms.lionLowerJaw={value:geometry===jaw?1:0};
       }
       if (row === 0 || row === 3) {
         material.defines.CHIMERA_COAT = 1;
@@ -326,18 +234,17 @@ export class Chimera {
       }
       return mesh;
     };
-    if(row!==3) skull.push(...orbitalSculpt(row,skull));
-    if(row===0) sculptLionMouth(skull,mandible);
-    const maneMap=row===0 ? LionMane.dress(skull) : undefined;
+    const meshes = pieces.map(makeMesh);
     const result = this.attach(parent,p,row===3
-      ? this.pelt.partition(skull,makeMesh,[this.shoulders.matrix,this.ribs.matrix,this.pelvis.matrix])
-      : makeMesh(skull));
-    if(maneMap) this.mane=new LionMane(result.node,result.mesh,maneMap,this.size);
-    if (mandible.length) {
-      const hinge = v(0,-h*0.16,-d*0.04);
-      const jaw = this.attach(result.node,hinge,makeMesh(mandible));
-      jaw.mesh.position.copy(hinge).negate();
-      this.jaws.set(row,jaw);
+      ? this.pelt.attach(meshes,[this.shoulders.matrix,this.ribs.matrix,this.pelvis.matrix])
+      : meshes[0]);
+    if(row===0) this.mane=new LionMane(result.node,result.mesh,this.size);
+    if (jaw) {
+      const [,h,d] = layout.study.size;
+      const hinge = v(0,-h*.16,-d*.04);
+      const part = this.attach(result.node,hinge,makeMesh(jaw));
+      part.mesh.position.copy(hinge).negate();
+      this.jaws.set(row,part);
     }
     return result;
   }
@@ -355,8 +262,8 @@ export class Chimera {
     private readonly onAttack?: (attack:ChimeraAttack, stage:"windup"|"release", at:T.Vector3,actor:T.Object3D)=>void,
     private readonly onBreath?:(head:ChimeraHead,at:T.Vector3,actor:T.Object3D)=>void) {
     this.root.scale.setScalar(this.size);
-    const mane=0x352d2a;
-    const trunk = this.study(this.root, v(0,1.2,0), 3);
+    const model=chimeraModel();
+    const trunk = this.study(this.root, v(0,1.2,0), model.torso);
     this.body = trunk.node;
     this.torso = trunk.mesh;
     this.body.add(this.shoulders,this.ribs,this.pelvis);
@@ -365,9 +272,9 @@ export class Chimera {
         const i=this.legs.length;
         const hip=this.attach(rear?this.pelvis:this.shoulders,lionMounts[i],this.pelt.upper[i]).node;
         const shin=rear?.62:.65, pastern=rear?.34:.22;
-        const knee=this.attach(hip,v(0,-(rear?.64:.565),0),lionLimb("lower",rear,d)).node;
-        const ankle=this.attach(knee,v(0,-shin,0),lionLimb("ankle",rear,d)).node;
-        const foot=lionLimb("paw",rear,d);
+        const knee=this.attach(hip,v(0,-(rear?.64:.565),0),lionLimb(model.legs[i].lower,"lower")).node;
+        const ankle=this.attach(knee,v(0,-shin,0),lionLimb(model.legs[i].ankle,"ankle")).node;
+        const foot=lionLimb(model.legs[i].paw,"paw");
         const paw=this.attach(ankle,v(0,-pastern,0),foot).node;
         const load=(foot.material as T.ShaderMaterial).uniforms.pawLoad.value as T.Vector2;
         this.legs.push({
@@ -375,19 +282,17 @@ export class Chimera {
           planted:v(),from:v(),to:v(),previousCycle:0,stepping:false,initialized:false,
         });
       }
-    const lionNeck=this.part(this.shoulders,lionShoulder,s=>{
-      s.tube([v(),v(0,0.12,-0.18),v(0,0.18,-0.44)],t=>0.39*(1-0.20*t),mane,20,22);
-    },0);
+    const lionNeck=this.hide(this.shoulders,lionShoulder,model.lionNeck,0);
     const ramPlate=enemyAtlas("./chimera-study.webp");
-    const ramNeck=this.attach(this.shoulders,ramShoulder,ramNeckMesh(ramPlate,this.torso.geometry));
+    const ramNeck=this.attach(this.shoulders,ramShoulder,ramMesh(model.ramNeck,ramPlate));
     const collarMaterial=ramNeck.mesh.material as T.ShaderMaterial;
     collarMaterial.defines.CHIMERA_RAM_NECK=1;
     collarMaterial.uniforms.collarFrames={value:this.ramCollar};
     collarMaterial.uniforms.ramMount={value:ramShoulder};
     collarMaterial.uniforms.limbFur=enemyAtlas("./chimera-lion-coat.webp");
     this.necks.push(lionNeck,ramNeck);
-    this.heads.push(this.study(lionNeck.node,v(0,0.18,-0.49),0),
-      this.attach(ramNeck.node,ramHeadCenter,ramHeadMesh(ramPlate)));
+    this.heads.push(this.study(lionNeck.node,v(0,0.18,-0.49),model.lion),
+      this.attach(ramNeck.node,ramHeadCenter,ramMesh(model.ramHead,ramPlate)));
     this.lionMouth=new RoarMouth(this.heads[Lion].node,v(0,-.13,-.49),this.jaws.get(Lion)!.node);
     this.ramMouth=new RoarMouth(this.heads[Ram].node,ramLip);
     this.ramMotion=new RamNeckMotion(ramNeck.node,this.heads[Ram].node);
@@ -395,20 +300,14 @@ export class Chimera {
     this.snake.minBendDot=.57;
     // Each section spans the full distance between two points on the animated spine.
     for (let i=0; i<this.snake.lengths.length; i++) {
-      const radius = 0.185 - i*0.006;
-      this.tail.push(this.part(this.root,v(),s => {
-        s.sheet((a,t) => {
-          const r = radius-0.006*t;
-          return v(Math.cos(a)*r,Math.sin(a)*r*0.86,(0.5-t)*0.35);
-        },0x817a58,16,8,0.46);
-      },3));
+      this.tail.push(this.hide(this.root,v(),model.tail[i],3));
       this.headParts.set(this.tail[i].mesh,Serpent);
       const shader=this.tail[i].mesh.material as T.ShaderMaterial;
       shader.defines.CHIMERA_SERPENT=1;
       shader.uniforms.tangentA={value:v(0,0,-1)};
       shader.uniforms.tangentB={value:v(0,0,-1)};
     }
-    this.heads.push(this.study(this.root,v(),2));
+    this.heads.push(this.study(this.root,v(),model.serpent));
     this.eyes = this.heads.map(({node,mesh},i)=>new ChimeraEyes(node,mesh,i));
     this.solid = new ChimeraBody(this.shoulders, this.pelvis, this.heads[Lion].node, this.heads[Ram].node);
     for(const i of headIds) {
@@ -1574,7 +1473,6 @@ export class Chimera {
     this.flinches.clear();
     for (const { node } of this.bones) {
       const m = node.children[0] as T.Mesh;
-      m.geometry.dispose();
       (m.material as T.Material).dispose();
     }
     this.root.removeFromParent();

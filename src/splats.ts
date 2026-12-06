@@ -1453,13 +1453,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
   return result;
 }
 
-export function cloud(
-  source: Splat[],
-  character = false,
-  beast = false,
-): THREE.Mesh {
-  const splats = metalBrushwork(source);
-  const geometry = splatGeometry(splats);
+export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
   const material = new THREE.ShaderMaterial({
     vertexShader: splatVertexShader,
     fragmentShader,
@@ -1474,7 +1468,18 @@ export function cloud(
       brazierCenters: { value: brazierCenters },
     },
   });
-  const mesh = new THREE.Mesh(geometry, material);
+  return new THREE.Mesh(geometry, material);
+}
+
+export function cloud(
+  source: Splat[],
+  character = false,
+  beast = false,
+): THREE.Mesh {
+  const splats = metalBrushwork(source);
+  const geometry = splatGeometry(splats);
+  const mesh = splatMesh(geometry, beast);
+  const material = mesh.material;
   if (!character || geometry.hasAttribute("hairGuide") || splats.length < 160) return mesh;
   const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
   if (reduced.length > splats.length * 0.87) return mesh;

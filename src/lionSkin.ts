@@ -21,7 +21,7 @@ export class LionSkin {
 
   // Partition the single baked surface only to keep the original hit zones
   // and corpse bones. Neighbours on either side get the same deformation.
-  partition(samples:Splat[],make:(s:Splat[])=>T.Mesh,spine:T.Matrix4[]){
+  static partition(samples:Splat[]){
     const sets:Splat[][]=[[],[],[],[],[]],p=new T.Vector3();
     for(const sample of samples){
       p.fromArray(sample.p);
@@ -29,15 +29,17 @@ export class LionSkin {
       if(i>=0)sample.p=p.sub(lionMounts[i]).toArray();
       sets[i+1].push(sample);
     }
-    const pieces=sets.map((s,i)=>{
-      const mesh=make(s),mat=mesh.material as T.ShaderMaterial;
+    return sets;
+  }
+  attach(pieces:T.Mesh[],spine:T.Matrix4[]){
+    pieces.forEach((mesh,i)=>{
+      const mat=mesh.material as T.ShaderMaterial;
       const offset=i?lionMounts[i-1]:new T.Vector3(),fromBody=i?this.inverse[i-1]:new T.Matrix4();
       this.attachments.set(mesh,{offset,fromBody});
       Object.assign(mat.defines,{CHIMERA_SPINE:1,LION_SKIN:1});
       Object.assign(mat.uniforms,{limbFur:enemyAtlas("./chimera-lion-coat.webp"),spineFrames:{value:spine},limbFrames:{value:this.frames},
         bodyToSkin:{value:fromBody},bindOffset:{value:offset}});
       mat.uniforms.partToPlate.value.multiply(new T.Matrix4().makeTranslation(offset.x,offset.y,offset.z));
-      return mesh;
     });
     this.upper.push(...pieces.slice(1));return pieces[0];
   }

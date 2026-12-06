@@ -1,6 +1,6 @@
 import * as T from "three";
 import { enemyAtlas } from "./enemyAtlases";
-import { cloud, type Splat } from "./splats";
+import { splatGeometry, splatMesh, type Splat } from "./splats";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const tau=2*Math.PI;
@@ -110,11 +110,16 @@ function foot(coat:Coat,rear:boolean,side:number){
   if(!rear)claw(coat,-side*width*.64,.089,-.015,.043,-side);
 }
 
-export function lionLimb(kind:Piece,rear:boolean,side:number){
+export function lionLimbGeometry(kind:Piece,rear:boolean,side:number){
   const coat=new Coat();
   if(kind==="paw")foot(coat,rear,side);else shaft(coat,kind,rear,side);
-  const mesh=cloud(coat.samples), material=mesh.material as T.ShaderMaterial;
-  mesh.geometry.setAttribute("coatChart",new T.InstancedBufferAttribute(Float32Array.from(coat.uv),4));
+  const geometry=splatGeometry(coat.samples);
+  geometry.setAttribute("coatChart",new T.InstancedBufferAttribute(Float32Array.from(coat.uv),4));
+  return geometry;
+}
+
+export function lionLimb(geometry:T.BufferGeometry,kind:Piece){
+  const mesh=splatMesh(geometry), material=mesh.material;
   material.defines.LION_LIMB=1;
   material.uniforms.limbFur=enemyAtlas("./chimera-lion-coat.webp");
   material.uniforms.jointReturn={value:new T.Quaternion()};

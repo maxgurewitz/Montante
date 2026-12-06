@@ -98,6 +98,22 @@ export class SplatResolve {
     finally { this.renderer.setRenderTarget(previous); }
   }
 
+  // compileAsync links shaders, but Three uploads attributes and builds vertex
+  // arrays only on a draw. Use the 1x1 color target before the first game frame.
+  primeMeshes(meshes: readonly THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera) {
+    const staging = new THREE.Scene();
+    staging.fog = scene.fog;
+    for (const mesh of meshes) {
+      const proxy = new THREE.Mesh(mesh.geometry,mesh.material);
+      proxy.frustumCulled = false;
+      staging.add(proxy);
+    }
+    const previous = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.target);
+    try { this.renderer.render(staging,camera); }
+    finally { this.renderer.setRenderTarget(previous); }
+  }
+
   render(
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
