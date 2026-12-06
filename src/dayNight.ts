@@ -11,10 +11,10 @@ function skyStop(hour: number, key: number, power: number, fill: number, bounce:
 
 // Light colors interpolate in linear space. The two horizons have distinct
 // palettes so dawn lingers in rose mist and sunset cools through copper and plum.
-const midnight = skyStop(0, 0xa1c2ff,.55, 0x99b5ec,.40, 0x3b4662,0x141c32,.48,.019);
+const midnight = skyStop(0, 0xa9c9ff,1.10, 0xacbfeb,.82, 0x485572,0x1c2640,.48,.019);
 const sky = [
   midnight,
-  skyStop(4.7, 0xa2bbef,.36, 0xaeb3d7,.40, 0x54526e,0x242b48,.72,.023),
+  skyStop(4.7, 0xabbff0,.81, 0xb9badb,.71, 0x5e5c78,0x2a314f,.72,.023),
   skyStop(5.8, 0xffb8a1,.69, 0xd1b3ce,.61, 0xd493a1,0x555779,.85,.021),
   skyStop(6.8, 0xffc09b,1.78, 0xdfc4cf,.69, 0xdba7ad,0x727a91,.51,.0165),
   skyStop(9,   0xffe1bc,1.52, 0xd4dfed,.73, 0xb3a69c,0x657c96,.24,.015),
@@ -22,8 +22,8 @@ const sky = [
   skyStop(16,  0xffcf98,1.56, 0xd6cfce,.67, 0xac9185,0x626d82,.27,.015),
   skyStop(17.65,0xff9c63,1.82, 0xc7a8a5,.69, 0xcd825e,0x665771,.51,.016),
   skyStop(18.35,0xff8264,.86, 0xc59bad,.59, 0xb46963,0x514865,.78,.019),
-  skyStop(19.4,0xb0a8d7,.32, 0xacacd3,.44, 0x65556c,0x2c314d,.84,.022),
-  skyStop(21,  0xa9c4ff,.48, 0x9bb6e5,.40, 0x444b65,0x1b2339,.56,.019),
+  skyStop(19.4,0xb0acdf,.70, 0xb6b6d9,.69, 0x6e5e77,0x313751,.84,.022),
+  skyStop(21,  0xacc9ff,.98, 0xaabee7,.76, 0x4e5977,0x222c44,.56,.019),
   { ...midnight, hour:24 },
 ];
 

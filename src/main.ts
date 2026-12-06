@@ -36,6 +36,7 @@ import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
 import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
+import { fairyLight } from "./fairyLight";
 import { FairyHealing } from "./fairyHealing";
 import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
@@ -101,6 +102,7 @@ const cameraHeight = 12.5,
 const query = new URLSearchParams(location.search);
 const worldSeed = Number(query.get("seed") ?? 7189);
 const fairy = new Fairy();
+fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
 const {update:updateGround,sampleSurface,lampUniforms} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);

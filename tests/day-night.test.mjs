@@ -37,6 +37,7 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
   const light=copy.uniforms.daylight.value;
   try {
     assert.equal(light,dayNight.uniform.value);
+    assert.equal(copy.uniforms.companion.value,original.uniforms.companion.value);
     dayNight.setHour(6.5);
     const dawnSoftness=light.diffusion, dawnBlue=light.direct.b/light.direct.r;
     assert.ok(dayNight.shadowSlope.x < -2);

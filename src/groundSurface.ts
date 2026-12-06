@@ -1,5 +1,6 @@
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
+import { fairyLightShader } from "./fairyLight";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 const span = 128;
@@ -206,6 +207,7 @@ const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 const reliefShader = /* glsl */`
 ${rewardLampShader}
 ${daylightShader}
+${fairyLightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
@@ -281,11 +283,8 @@ vec3 groundColor() {
   float rise=heightAt(uv,offset+normalize(sun.xz)*.055,turf,stones)-reliefHeight(bed,shale,turf,stones);
   float shadow=smoothstep(.010,.036,rise-.025*sun.y)*resolved;
   float direct=skyDiffuse(dot(normal,sun))*(1.-(.82-.43*daylight.diffusion)*shadow);
-  vec3 toFairy=fairyPosition-terrainWorld;
-  float distanceSq=dot(toFairy,toFairy);
-  float bounce=max(0.,dot(normal,toFairy))*inversesqrt(max(.06,distanceSq));
-  float glow=bounce*(1.-smoothstep(.0,9.,distanceSq))/(.38+distanceSq);
-  vec3 light=(daylight.ambient+daylight.direct*direct)*(.81+.36*field.b)+vec3(.11,.65,1.72)*glow;
+  vec3 light=(daylight.ambient+daylight.direct*direct)*(.81+.36*field.b)
+    +fairyIrradiance(fairyPosition-terrainWorld,normal);
   if(lampSource.w>0.){
     vec4 lamp=lampAt(terrainWorld);
     light+=lampColor*lamp.w*max(0.,dot(normal,lamp.xyz))*.31831;

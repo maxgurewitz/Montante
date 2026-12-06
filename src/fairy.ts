@@ -40,14 +40,15 @@ function wingMaterial(hind: boolean) {
 }
 
 function aura() {
-  const canvas=document.createElement("canvas"); canvas.width=canvas.height=64;
-  const ctx=canvas.getContext("2d")!, g=ctx.createRadialGradient(32,32,0,32,32,32);
-  g.addColorStop(0,"rgba(192,240,255,.35)"); g.addColorStop(.26,"rgba(137,202,255,.18)");
-  g.addColorStop(.60,"rgba(96,164,249,.075)"); g.addColorStop(1,"rgba(75,142,245,0)");
-  ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+  const canvas=document.createElement("canvas"); canvas.width=canvas.height=128;
+  const ctx=canvas.getContext("2d")!, g=ctx.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0,"rgba(215,244,255,.55)"); g.addColorStop(.13,"rgba(184,230,255,.44)");
+  g.addColorStop(.32,"rgba(145,205,255,.25)"); g.addColorStop(.53,"rgba(117,184,255,.115)");
+  g.addColorStop(.75,"rgba(98,167,252,.036)"); g.addColorStop(1,"rgba(90,158,250,0)");
+  ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
   const sprite=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false}));
-  sprite.scale.setScalar(1.18);sprite.renderOrder=3;
+  sprite.scale.setScalar(2.5);sprite.renderOrder=3;
   return sprite;
 }
 

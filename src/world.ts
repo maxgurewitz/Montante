@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { dayNight, daylightShader } from "./dayNight";
+import { fairyLightShader } from "./fairyLight";
 import { groundSurface } from "./groundSurface";
 
 export const groundY = -0.035;
@@ -38,7 +39,7 @@ function grassTuft() {
   return g;
 }
 
-export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3, hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
+export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
   const { material, cover, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
@@ -50,13 +51,15 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
   }), (2*reach+1)**2 * maxTufts);
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.daylight=dayNight.uniform;
+    shader.uniforms.fairyPosition={value:fairyPosition};
     // The tuft geometry has baked crease shading. Use its blade orientation
     // for two-sided transmission as the light passes across the field.
-    shader.fragmentShader=daylightShader+'\nvarying vec3 tuftNormal;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader=daylightShader+'\nvarying vec3 tuftNormal, tuftGlow;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb*=daylight.ambient+daylight.direct*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))));`);
-    shader.vertexShader='varying vec3 tuftNormal;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      diffuseColor.rgb*=daylight.ambient+daylight.direct*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow;`);
+    shader.vertexShader=fairyLightShader+'\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       tuftNormal=normalize(mat3(instanceMatrix)*normal);
+      tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
       #include <project_vertex>`);
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
     // Keep tuft origins, orientation and scale in their seeded instances.

@@ -1,4 +1,5 @@
 import { dayNight, daylightShader } from "./dayNight";
+import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
@@ -684,6 +685,9 @@ float paintField(vec3 p) {
 }
 
 ${skyReflectionShader}
+${fairyLightShader}
+struct FairyLight { vec3 position; };
+uniform FairyLight companion;
 ${chimeraEyeShader}
 ${killGrade}
 ${fighterInjuryShader}
@@ -1268,6 +1272,9 @@ void main() {
     float rim = 1. - max(0.,dot(normalWorld,viewDirection));
     float moon = max(0.,dot(normalWorld,normalize(vec3(-.42,.75,-.50))));
     lit = baseColor * (.67 + .23*sky + .49*moon) + vec3(.012,.043,.084)*rim*rim;
+  #else
+    vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
+    lit+=baseColor*fairyIrradiance(toCompanion,normal);
   #endif
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
@@ -1592,6 +1599,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       daylight:dayNight.uniform,
+      companion:fairyLight,
       ...(beast ? beastTextures() : {}),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },
