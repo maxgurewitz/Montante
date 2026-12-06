@@ -1,6 +1,10 @@
+import { Vector2 } from "three";
+
 // Vertical flight in metres. The cloak catches air on descent, so opening it
 // late brakes an existing fall and releasing it restores ordinary gravity.
 const gravity = 38, glideGravity = 8, glideSink = 1.9, glideBrake = 30;
+const glideTurnRate = Math.PI, stickDeadZone = .10;
+const origin = new Vector2();
 export const normalLeapCeiling = 1.48;
 export function slamRadius(peak: number) {
   return peak > normalLeapCeiling + 1e-6 ? peak * 1.65 : 0;
@@ -12,6 +16,7 @@ export class LeapArc {
   age = 0;
   doubled = false;
   glide = 0;
+  glideSeconds = 0;
   kickAge = Infinity;
   vy: number;
   readonly duration: number;
@@ -25,6 +30,7 @@ export class LeapArc {
   boost() {
     if (!this.feathered || this.doubled || this.height <= 0) return false;
     this.doubled = true;
+    this.glideSeconds = 0;
     this.vy = this.launchSpeed = Math.sqrt(2 * gravity * 1.72);
     this.kickAge = 0;
     return true;
@@ -53,6 +59,7 @@ export class LeapArc {
   }
 
   advance(dt: number, hold: boolean) {
+    this.glideSeconds = 0;
     const up = Math.min(dt, Math.max(0, this.vy / gravity));
     this.height += up * (this.vy - .5 * gravity * up);
     if (up > 0) this.vy = Math.max(0, this.vy - gravity * up);
@@ -62,6 +69,7 @@ export class LeapArc {
       const fall = this.descent(hold, dt - up);
       this.height = fall.dt >= fall.landing ? 0 : this.height - fall.drop;
       this.vy = -fall.speed;
+      if (this.feathered && hold) this.glideSeconds = fall.dt;
       used += fall.dt;
     }
     const open = this.feathered && hold && this.vy <= 0 && this.height > 0;
@@ -69,6 +77,19 @@ export class LeapArc {
     this.age += used;
     this.kickAge += used;
     return used;
+  }
+
+  // Turn the horizontal flight vector only for the part of this step spent
+  // descending under the open cloak. The visual glide blend outlasts release.
+  steerGlide(travel: Vector2, input: Vector2) {
+    const pressure = input.length();
+    if (!this.glideSeconds || pressure <= stickDeadZone || !travel.lengthSq()) return 0;
+    const error = Math.atan2(input.cross(travel), input.dot(travel));
+    const limit = glideTurnRate * this.glideSeconds * (pressure-stickDeadZone)/(1-stickDeadZone);
+    const yaw = Math.max(-limit, Math.min(limit, error));
+    // World yaw turns +Z toward +X, clockwise in the horizontal Vector2.
+    travel.rotateAround(origin, -yaw);
+    return yaw;
   }
 
   get phase() {

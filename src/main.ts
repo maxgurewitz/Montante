@@ -652,7 +652,7 @@ function claimPickup(){
     game.dataset.reward="departing";
     notify(item.id==="grafted-point" ? "Grafted point · Blade reach +50%" :
       item.id==="sanguine-amethyst" ? "Sanguine amethyst · Blood restores vitality" :
-      item.id==="feather-cloak" ? "Leap again · Hold to glide" : item.name+" equipped");
+      item.id==="feather-cloak" ? "Leap again · Hold to glide and steer" : item.name+" equipped");
   }
 }
 function cancelPickup(){
@@ -742,8 +742,7 @@ let flight:
       approachRatio: number;
       foot: number;
       contact: T.Vector3;
-      vx: number;
-      vz: number;
+      travel: T.Vector2;
     }
   | undefined;
 let slamUntil = -Infinity, lastLeapPeak = 0;
@@ -820,8 +819,7 @@ function leap() {
     foot,
     contact,
     arc,
-    vx: dir.x * airSpeed,
-    vz: dir.y * airSpeed,
+    travel: dir.multiplyScalar(airSpeed),
   };
   slamUntil = -Infinity;
   forwardLanding = -Infinity;
@@ -1357,10 +1355,9 @@ function followObstacle(obstacle: ObstacleStumble, distance: number, speed: numb
 
 function followObstacleInFlight(obstacle: ObstacleStumble, airborne: NonNullable<typeof flight>,
   dt: number, speed: number, retained = 1) {
-  const flightSpeed = Math.hypot(airborne.vx,airborne.vz)*retained;
+  const flightSpeed = airborne.travel.length()*retained;
   followObstacle(obstacle, dt*speed, speed);
-  airborne.vx = obstacle.heading.x*flightSpeed;
-  airborne.vz = obstacle.heading.y*flightSpeed;
+  airborne.travel.copy(obstacle.heading).multiplyScalar(flightSpeed);
 }
 
 // Returns the time left after an impact so the first catch starts at the
@@ -1650,18 +1647,26 @@ function updateHero(dt: number) {
       flight.kind === "forward"
         ? Math.max(0, dt - (flight.elapsed - previous))
         : 0;
-    velocity
-      .set(flight.vx, flight.vz)
-      .multiplyScalar(
-        dt > 0 ? (groundStep + airStep + 0.8 * residual) / dt : 0,
-      );
+    const step = groundStep + airStep + .8 * residual;
+    velocity.copy(flight.travel);
+    const yaw = airTime > 0 && !stagger ? arc.steerGlide(flight.travel, motion) : 0;
+    if (yaw) {
+      // Only the gliding portion curves through the old and new headings.
+      // A tick can also contain straight ascent before it or carry after landing.
+      const glideStep = airTravel(arc.age) - airTravel(arc.age - arc.glideSeconds);
+      velocity.lerp(flight.travel, (.5 * glideStep + .8 * residual) / step);
+      hero.root.rotation.y += yaw;
+      const bank = T.MathUtils.clamp(yaw * flight.travel.length() / (9 * dt), -1, 1);
+      turn = flight.kind === "back" ? -bank : bank;
+    }
+    velocity.multiplyScalar(dt > 0 ? step / dt : 0);
     if (previous < flight.plantTime && flight.elapsed >= flight.plantTime) {
       const contact=groundDirt.pushOff(
         flight.kind === "back" ? backLead : flight.foot,
-        flight.vx,
-        flight.vz,
+        flight.travel.x,
+        flight.travel.y,
       );
-      sound.takeoff(flight.kind === "forward",Math.hypot(flight.vx,flight.vz),contact);
+      sound.takeoff(flight.kind === "forward",flight.travel.length(),contact);
     }
     player.y = arc.height;
     gait.air = (flight.kind === "forward" ? 1 : -1) * Math.min(1, arc.height / arc.rise);
@@ -1727,7 +1732,7 @@ function updateHero(dt: number) {
   const catchTime = moveRunner(velocity.x * dt, velocity.y * dt, dt, airborne);
   if (stagger?.obstacle) {
     catchingFoot = airborne && !flight
-      ? advanceObstacleCatch(0, .8 * Math.hypot(airborne.vx, airborne.vz))
+      ? advanceObstacleCatch(0, .8 * airborne.travel.length())
       : advanceObstacleCatch(catchTime);
   } else if (stagger) {
     // Integrate a short external impulse independently of stick velocity so
@@ -1932,8 +1937,8 @@ function updateHero(dt: number) {
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
   if (airborne && !flight) {
-    const contact=groundDirt.land(airborne.vx, airborne.vz);
-    sound.landed(contact, Math.min(1, Math.hypot(airborne.vx, airborne.vz)/12));
+    const contact=groundDirt.land(airborne.travel.x, airborne.travel.y);
+    sound.landed(contact, Math.min(1, airborne.travel.length()/12));
   }
   if (cutting) {
     hero.bladeTip.getWorldPosition(bladeStart.c);
@@ -2026,8 +2031,7 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   sound.bump(false, obstacle.strength);
   startObstacleCatch(obstacle, hit.normal, !!flight);
   if (flight) {
-    flight.vx = velocity.x;
-    flight.vz = velocity.y;
+    flight.travel.copy(velocity);
   }
 }
 

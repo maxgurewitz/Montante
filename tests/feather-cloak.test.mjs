@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before,after,test } from "node:test";
 import { createServer } from "vite";
+import { Vector2 } from "three";
 
 let server, LeapArc, slamRadius, normalLeapCeiling;
 before(async()=>{
@@ -38,4 +39,69 @@ test("opening the cloak brakes an existing fall, and releasing it resumes gravit
   assert.ok(arc.vy>downward && arc.vy<0);
   const before=arc.vy;arc.advance(.04,false);near(arc.vy,before-38*.04);
   assert.ok(arc.boost());assert.equal(arc.doubled,true);
+});
+
+test("only the held, descending part of a cloaked jump can redirect flight",()=>{
+  const travel=new Vector2(0,-9), right=new Vector2(1,0), left=new Vector2(-1,0);
+  const plain=new LeapArc(2,false);
+  plain.advance(plain.duration*.75,true);
+  near(plain.steerGlide(travel,right),0);
+  const arc=new LeapArc(2,true);
+  arc.advance(arc.duration*.5-.015,true);
+  near(arc.steerGlide(travel,right),0);
+  near(travel.x,0);
+  arc.advance(.035,true); // Only the last 20 ms of this tick are gliding.
+  near(arc.glideSeconds,.020);
+  near(arc.steerGlide(travel,right),-.020*Math.PI);
+  const turned=travel.clone();
+  arc.advance(.1,false);
+  assert.ok(arc.glide>0);
+  near(arc.steerGlide(travel,left),0);
+  assert.deepEqual(travel,turned);
+  arc.advance(.1,true);
+  assert.ok(arc.steerGlide(travel,left)>0);
+  assert.ok(arc.boost());
+  near(arc.steerGlide(travel,right),0);
+  arc.advance(.12,true);
+  near(arc.steerGlide(travel,right),0);
+  arc.advance(.30,false);
+  near(arc.steerGlide(travel,right),0);
+  arc.advance(.05,true);
+  assert.ok(arc.steerGlide(travel,right)<0);
+  near(travel.length(),9);
+});
+
+test("glide turns preserve speed, respond to stick pressure and stop at the intended bearing",()=>{
+  for (const hz of [30,60,120]){
+    const dt=1/hz;
+    for (const start of [1,-1]) {
+      const arc=new LeapArc(2.5,true), travel=new Vector2(0,8*start);
+      const right=new Vector2(1,0);
+      arc.advance(arc.duration*.5,true);
+      arc.advance(dt,true);
+      near(arc.steerGlide(travel,new Vector2(.07,0)),0);
+      arc.advance(dt,true);
+      const half=arc.steerGlide(travel,new Vector2(.55,0));
+      near(half,start*dt*Math.PI*.5);
+      // Turning all the way back from either launch direction remains continuous.
+      const reverse=travel.clone().negate().normalize();
+      let yaw=0;
+      for(let i=0;i<hz;i++){
+        arc.advance(dt,true);
+        const step=arc.steerGlide(travel,reverse);
+        assert.ok(Math.abs(step)<=dt*Math.PI+1e-10);yaw+=step;
+        near(travel.length(),8);
+      }
+      near(Math.abs(yaw),Math.PI);
+      assert.ok(travel.clone().normalize().dot(reverse)>.99999);
+      arc.advance(dt,true);
+      near(arc.steerGlide(travel,reverse),0);
+      const remaining=arc.remaining(true);
+      arc.advance(remaining+.2,true);
+      near(arc.glideSeconds,remaining);
+      near(arc.height,0);
+      arc.advance(dt,true);
+      near(arc.steerGlide(travel,right),0);
+    }
+  }
 });
