@@ -61,6 +61,7 @@ export class GameSound {
   private readonly calls=new VoiceDeck();
   private readonly registers=new WeakMap<object,number>();
   private readonly voices = new Map<AudioBufferSourceNode,GainNode>();
+  private fairyVoice?: AudioBufferSourceNode;
 
   constructor(private readonly listener: Point, private readonly viewYaw: () => number,
     private readonly sampleSurface:(x:number,z:number,out:GroundMix)=>GroundMix) {
@@ -140,12 +141,16 @@ export class GameSound {
   private stopAll() {
     this.stopSlide();
     this.nextPackCall = 0;
-    const now=this.context?.currentTime??0;
-    for (const [voice,gain] of this.voices){
-      gain.gain.setTargetAtTime(0,now,.009);
-      voice.stop(now+.046);
-    }
-    this.voices.clear();
+    for (const voice of this.voices.keys())this.stopVoice(voice);
+    this.fairyVoice=undefined;
+  }
+  private stopVoice(voice:AudioBufferSourceNode) {
+    const gain=this.voices.get(voice);
+    if(!gain || !this.context)return;
+    const now=this.context.currentTime;
+    gain.gain.setTargetAtTime(0,now,.009);
+    voice.stop(now+.046);
+    this.voices.delete(voice);
   }
 
   private waveAir?: AudioBuffer;
@@ -185,6 +190,7 @@ export class GameSound {
       source.disconnect(); gain.disconnect(); stereo.disconnect();
     };
     source.start(0, offset, duration);
+    return source;
   }
 
   private contact(table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
@@ -240,6 +246,14 @@ export class GameSound {
   }
   machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
     this.play(cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
+  }
+  fairyInvite(screenX:number){
+    // The camera stays with the keeper and fairy even if the fighter runs away.
+    this.fairyVoice=this.play("fairyInvite",this.listener,.54,1,screenX*.72);
+  }
+  stopFairyVoice(){
+    if(this.fairyVoice)this.stopVoice(this.fairyVoice);
+    this.fairyVoice=undefined;
   }
   windup() { this.play("windup", this.listener, .19); }
   swing(slam: boolean, carry: number, side: number) {

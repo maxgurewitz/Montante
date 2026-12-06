@@ -61,6 +61,7 @@ const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
+const offerReadyAt=7.09, reminderDelay=30;
 const glowFootprint=1.45;
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
@@ -165,6 +166,8 @@ export class BossRewards {
   private age=0;
   private retreat=-1;
   private offered=false;
+  private reminderDue=offerReadyAt+reminderDelay;
+  private reminderUntil=0;
   private claimed?:RewardId;
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
@@ -174,6 +177,7 @@ export class BossRewards {
   get soilRise(){return this.lift.soilRise;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
+  get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
   get guiding(){return this.retreat<0 && this.age>5.25;}
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
@@ -265,9 +269,16 @@ export class BossRewards {
     const before=this.age,back=this.retreat;
     this.age+=dt;
     if(this.retreat>=0)this.retreat+=dt;
-    else if(this.age>=7.09){
+    else if(this.age>=offerReadyAt){
       this.offered=true;
       if(this.empty && this.age>8.38){this.retreat=0;}
+    }
+    if (collecting) {
+      this.reminderUntil=0;
+      if(Number.isFinite(this.reminderDue))this.reminderDue=this.age+reminderDelay;
+    } else if (this.selectable && this.age>=this.reminderDue) {
+      this.reminderDue=Infinity;
+      this.reminderUntil=this.age+4.5;
     }
     // The roller clips both the luminous surface and its spill onto the cloth.
     // Fade the invitation during the walk to collect an item, or back in if interrupted.

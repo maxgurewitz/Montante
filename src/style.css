@@ -528,4 +528,18 @@ small {
 }
 #reward-choices button:focus-visible { outline:1px solid #edce8c; outline-offset:4px; }
 #game:not([data-mode="playing"]) #reward-choices { display:none; }
+#fairy-speech {
+  position:absolute; z-index:4; pointer-events:none;
+  width:max-content; max-width:calc(100% - 20px); padding:5px 10px;
+  font:italic clamp(14px,1.6vw,17px)/1.25 Georgia,serif;
+  color:#e3f4ff; background:rgba(22,30,40,.94);
+  border:1px solid #92b2c7; border-radius:5px;
+  box-shadow:0 2px 7px #070b1080;
+}
+#fairy-speech::after {
+  content:""; position:absolute; bottom:-5px; left:var(--tail);
+  width:7px; height:7px; transform:translateX(-50%) rotate(45deg);
+  background:#202a35; border:solid #92b2c7; border-width:0 1px 1px 0;
+}
+#game:not([data-mode="playing"]) #fairy-speech { display:none; }
 #game[data-reward] :is(header,#pads) { z-index:5; }

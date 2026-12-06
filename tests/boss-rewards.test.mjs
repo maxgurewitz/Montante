@@ -113,6 +113,41 @@ test("rewards pulse on the open canvas, dim during pickup and relight after a ca
   assert.equal(light.value,0);
 });
 
+test("the fairy invites a choice once, after thirty playable seconds with the canvas open", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), stage=new BossRewards(new Set(),new Vector3(),0,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  stage.update(7.1);
+  assert.ok(stage.selectable);
+  stage.update(29.97);
+  assert.equal(stage.fairySpeaking,false);
+  stage.update(.03);
+  assert.ok(stage.fairySpeaking);
+  stage.update(4);
+  assert.ok(stage.fairySpeaking);
+  stage.update(.6);
+  assert.equal(stage.fairySpeaking,false);
+  stage.update(35);
+  assert.equal(stage.fairySpeaking,false);
+});
+
+test("an interrupted pickup starts a fresh wait and a claimed reward dismisses the fairy", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set(), stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  stage.update(36.9);
+  stage.update(4,true);
+  assert.equal(stage.fairySpeaking,false);
+  stage.update(29.99);
+  assert.equal(stage.fairySpeaking,false);
+  stage.update(.02);
+  assert.ok(stage.fairySpeaking);
+  assert.ok(stage.select(stage.slots[0].id,owned));
+  assert.equal(stage.fairySpeaking,false);
+});
+
 test("the canopy spotlight switches at full extension and covers the reward slots in world space", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

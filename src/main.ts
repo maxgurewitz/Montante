@@ -318,6 +318,7 @@ let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
+const fairySpeech=el("fairy-speech");
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
 let strikeNumber=0;
 let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
@@ -650,6 +651,7 @@ function equipReward(id:RewardId){
   for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
 function clearReward(){
+  hideFairySpeech();
   pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
@@ -715,6 +717,7 @@ function beginReward(corpse?:T.Vector3){
         Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
         trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
       pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
+      hideFairySpeech();
       game.dataset.reward="collecting";button.hidden=true;
     };
     choicesUI.append(button);
@@ -777,6 +780,11 @@ function approachPickup(dt:number){
   gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07)),
     fitGem:slot.id==="sanguine-amethyst" ? T.MathUtils.smootherstep(t,.58,1.24)*(1-T.MathUtils.smootherstep(t,1.33,1.65)) : 0};
 }
+function hideFairySpeech(){
+  if(fairySpeech.hidden)return;
+  fairySpeech.hidden=true;
+  sound.stopFairyVoice();
+}
 function updateRewardChoice(){
   if(!reward)return;
   if(reward.empty && reward.guiding && game.dataset.reward==="arriving"){
@@ -784,6 +792,21 @@ function updateRewardChoice(){
   }
   camera.updateMatrixWorld();
   const width=canvas.clientWidth,height=canvas.clientHeight;
+  if(reward.fairySpeaking && !pickup && mode==="playing"){
+    fairy.root.getWorldPosition(marker);
+    marker.y+=.16;
+    marker.project(camera);
+    if(fairySpeech.hidden){
+      fairySpeech.hidden=false;
+      sound.fairyInvite(marker.x);
+    }
+    const x=(1+marker.x)*width*.5, y=(1-marker.y)*height*.5;
+    const box=fairySpeech.offsetWidth;
+    const left=T.MathUtils.clamp(x-box*.5,10,width-box-10);
+    fairySpeech.style.left=left+"px";
+    fairySpeech.style.top=Math.max(8,y-fairySpeech.offsetHeight-10)+"px";
+    fairySpeech.style.setProperty("--tail",T.MathUtils.clamp(x-left,8,box-8)+"px");
+  } else hideFairySpeech();
   for(const [i,slot] of reward.slots.entries()){
     const button=choicesUI.querySelector<HTMLButtonElement>(`button[data-item="${slot.id}"]`)!;
     button.hidden=!reward.selectable || !!pickup || mode!=="playing";
