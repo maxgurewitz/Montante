@@ -175,13 +175,14 @@ export class GameSound {
     if (!this.active || this.muted || !this.bank || !this.effects || ctx?.state !== "running") return;
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > 32 || (this.voices.size >= 18 && !clip.startsWith("rageYell"))) return;
+    const rageShout = clip.startsWith("rageYell");
+    if (distance > 32 || (this.voices.size >= 18 && !rageShout)) return;
     const yaw = this.viewYaw();
     const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
     source.buffer = clip==="shockwaveWind" ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = clip==="shockwaveWind" ? [0,source.buffer.duration] : clips[clip];
-    source.playbackRate.value = rate*(.965 + Math.random()*.07);
+    source.playbackRate.value = rageShout ? 1 : rate*(.965 + Math.random()*.07);
     gain.gain.value = volume / Math.sqrt(1 + (distance/6)**2);
     stereo.pan.value = Math.max(-.85, Math.min(.85, .78*pan + panOffset));
     source.connect(gain).connect(stereo).connect(this.effects);

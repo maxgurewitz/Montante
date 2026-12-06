@@ -22,7 +22,7 @@ SOURCES = {
     "reptile": "527/527844_11431915", "dog": "270/270590_3094998",
     "throat": "483/483816_9961300", "bull": "827/827111_15895934",
     "hyena": "680/680846_9938123", "ram": "784/784193_2479206", "snake": "706/706977_14781925",
-    "warBark": "623/623441_13749321", "kinglyYell": "623/623449_13749321", "warCry": "621/621343_13749321",
+    "filmEfforts": "481/481737_2524442",
 }
 
 
@@ -67,12 +67,13 @@ def weight(length, high, low):
     return np.sin(omega)*np.exp(-5*t/length)*np.minimum(t/.004, 1)
 
 
-def add(name, sample):
+def add(name, sample, *, clean_peak=None):
     start = sum(map(len, chunks))
     peak = np.max(np.abs(sample))
     assert peak > .01
     # Only round off the loudest transients; retain the space between footfalls.
-    chunks.extend([np.tanh(sample*1.25/peak)*.88, np.zeros(round(.060*RATE))])
+    mastered = np.tanh(sample*1.25/peak)*.88 if clean_peak is None else sample*(clean_peak/peak)
+    chunks.extend([mastered, np.zeros(round(.060*RATE))])
     cues[name] = [round(start/RATE, 5), round(len(sample)/RATE, 5)]
 
 
@@ -394,32 +395,15 @@ fairy_line("fairyExplain", [
     (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
 ])
 
-# One dry human voice for all three tiers. A modest, fixed transposition
-# keeps the actor's pitch breaks, breath and increasing strain intact.
-def rage_shout(name, start, end, shorten=None):
-    voice = waves[name][round(start*RATE):round(end*RATE)]
-    if shorten:
-        # Retain the full onset and exhale. Join two similar cycles inside
-        # the sustained vowel to keep the splice from attenuating the voice.
-        first, last = (round((t-start)*RATE) for t in shorten)
-        overlap = round(.035*RATE)
-        exit_cycle = voice[first-overlap:first]
-        search = voice[last:last+overlap+round(.012*RATE)]
-        matches = np.correlate(search, exit_cycle, mode="valid")
-        energy = np.convolve(search**2, np.ones(overlap), mode="valid")
-        last += np.argmax(matches/np.sqrt(energy+1e-12))
-        mix = .5-.5*np.cos(np.linspace(0, np.pi, overlap))
-        join = (1-mix)*exit_cycle + mix*voice[last:last+overlap]
-        voice = np.concatenate((voice[:first-overlap], join, voice[last+overlap:]))
-    pitch = 2**(-4.5/12)
-    voice = np.interp(np.arange(0, len(voice), pitch), np.arange(len(voice)), voice)
-    t = np.arange(len(voice))/RATE
-    return voice*np.minimum(1,t/.008)*np.minimum(1,(len(voice)/RATE-t)/.025)
-
-
-add("rageYell1", rage_shout("warBark", .245, .595))
-add("rageYell2", rage_shout("kinglyYell", .45, 4.01, (.96, 3.53)))
-add("rageYell3", rage_shout("warCry", .90, 4.94, (1.62, 4.24)))
+# Whole exertions from one performance, with the original breath, pitch and
+# release. The second builds under strain and the third opens into a shout.
+for tier, (start, end, peak) in enumerate([
+    (1.32, 1.88, .78),
+    (11.40, 12.30, .82),
+    (5.68, 6.48, .84),
+], 1):
+    voice = take("filmEfforts", start, end-start, attack=.012, release=.045)
+    add("rageYell"+str(tier), voice, clean_peak=peak)
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
