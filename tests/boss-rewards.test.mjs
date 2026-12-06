@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Group, Object3D, Plane, Scene, Texture, TextureLoader, Vector2, Vector3, UniformsUtils } from "three";
+import { Group, MeshBasicMaterial, Object3D, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
 import { createServer } from "vite";
 
 let server, motion, GroundDirt, KillFlash, drawRewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
@@ -44,7 +44,7 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
     for(let frame=0;frame<=480;frame++){
       const walk=1-Math.abs(frame/240-1), distance=keeperTravel*walk;
       root.position.set(0,0,distance);
-      keeper.pose(frame/60,distance,0,0,0,1,()=>0);
+      keeper.pose(frame/60,distance,0,0,0,()=>0,frame>240);
       root.updateMatrixWorld(true);
       assert.ok(shoulders.every(mesh=>mesh.position.y>.74));
       assert.ok(raised.every(mesh=>mesh.position.y>.60));
@@ -73,7 +73,7 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
     for(const chain of chains)assert.ok(chain.min.every((min,i)=>chain.max[i]-min>.25));
 
     for(const [work,roll,present] of [[1,0,0],[1,.5,0],[1,1,0],[1,1,1]]){
-      keeper.pose(10,keeperTravel,work,roll,present,1,()=>0);
+      keeper.pose(10,keeperTravel,work,roll,present,()=>0);
       for(const [i,contact] of contacts.entries())assert.ok(Math.abs(contact.position.y-(i%2?-.005:.024))<.001);
       if(present)assert.ok(raised.every(hand=>hand.position.y>.47));
       else{
@@ -86,13 +86,75 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
   }
 });
 
+test("the keeper fits through the ironwork on the way out and back", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const { KeeperLift } = await server.ssrLoadModule("/src/keeperLift.ts");
+  const { LiftKeeper, keeperCabinZ, keeperTravel } = await server.ssrLoadModule("/src/rewardModels.ts");
+  const lift = new KeeperLift(new MeshBasicMaterial()), keeper = new LiftKeeper();
+  // Index the actual car and door triangles in their own frames. Keep the
+  // walking deck out of the wall check so hands and boots can bear weight.
+  const cell = n => Math.floor(n / .20);
+  const parts = [lift.root, ...lift.leaves].map(parent => {
+    const cells = new Map();
+    for (const mesh of parent.children.filter(o => o.isMesh && o !== lift.roofSoil)) {
+      const pos = mesh.geometry.getAttribute("position");
+      for (let i=0; i<pos.count; i+=3) {
+        const points = [0,1,2].map(j => new Vector3().fromBufferAttribute(pos,i+j));
+        if (Math.max(...points.map(p=>p.y)) <= .14 || Math.min(...points.map(p=>p.y)) > 1.8) continue;
+        const face = new Triangle(...points);
+        const xs = points.map(p=>p.x), zs = points.map(p=>p.z);
+        for (let x=cell(Math.min(...xs)-.11); x<=cell(Math.max(...xs)+.11); x++)
+          for (let z=cell(Math.min(...zs)-.11); z<=cell(Math.max(...zs)+.11); z++) {
+            const key=x+","+z;
+            if (!cells.has(key)) cells.set(key,[]);
+            cells.get(key).push(face);
+          }
+      }
+    }
+    return {parent,cells};
+  });
+  const local=new Vector3(), nearest=new Vector3();
+  function clear(point,radius,label) {
+    for (const {parent,cells} of parts) {
+      parent.worldToLocal(local.copy(point));
+      for (const face of cells.get(cell(local.x)+","+cell(local.z)) ?? []) {
+        face.closestPointToPoint(local,nearest);
+        assert.ok(local.distanceToSquared(nearest)>radius**2,label+" touched the ironwork");
+      }
+    }
+  }
+  try {
+    for (let frame=0; frame<=240; frame++) {
+      const progress=1-Math.abs(frame/120-1), distance=keeperTravel*progress;
+      lift.pose(1,Math.min(1,progress*12),0,true);
+      keeper.root.position.set(0,.136,keeperCabinZ+distance);
+      keeper.pose(frame/30,distance,0,0,0,()=>0,frame>120);
+      for (const {working,support,leg} of keeper.sides) {
+        for (const arm of [working,support]) {
+          const chain=[...arm.links,arm.hand].map(j=>j.getWorldPosition(new Vector3()));
+          for (let i=0; i<3; i++) for (let j=0; j<=8; j++)
+            clear(new Vector3().lerpVectors(chain[i],chain[i+1],j/8),[.10,.084,.059][i],arm.links[i].name);
+          clear(arm.hand.localToWorld(new Vector3(0,0,.17)),.045,arm.hand.name);
+        }
+        clear(leg.lower.getWorldPosition(new Vector3()),.085,"trouser knee");
+        clear(leg.end.localToWorld(new Vector3(0,.02,-.055)),.055,leg.end.name);
+      }
+      for (const {grid,mesh} of keeper.cloth.panels) for (const point of grid.pos) clear(point,.02,mesh.name);
+    }
+  } finally {
+    for (const root of [keeper.root,lift.root]) root.traverse(o=>{
+      if(o.isMesh){o.geometry.dispose();o.material.dispose();}
+    });
+  }
+});
+
 test("the keeper's woven coat stays sewn at the seams while its hems swing and settle", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
   for(const hz of [30,120]){
     const keeper=new LiftKeeper(), floor=()=>0;
     try {
-      keeper.pose(0,keeperTravel,0,1,1,1,floor);
+      keeper.pose(0,keeperTravel,0,1,1,floor);
       const panels=keeper.cloth.panels;
       assert.equal(panels.length,3);
       const hem=()=>panels.map(({grid})=>grid.rest.slice(-grid.columns).map((p,j)=>

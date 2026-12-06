@@ -394,9 +394,12 @@ function keeperBoot(){
     return v(w*Math.cos(a),.026+Math.sin(a)*(Math.sin(a)>0?.075*(1-.54*t):.019),z);},22,19,0x4c3b32);
   return s.mesh();
 }
-export const keeperTravel = 1.70;
+// Measured along +Z from the center of the car. Leave room for the rear
+// boot and coat hem in the folded pose while keeping the roller within reach.
+export const keeperCabinZ = -.10;
+export const keeperTravel = 1.49 - keeperCabinZ;
 const stride = keeperTravel / 2;
-const stanceFraction = .72;
+const stanceFraction = .66;
 
 // During stance, the wrist or ankle moves backward in keeper space by exactly
 // the distance the body travels. Reversing the lift journey retraces each step.
@@ -408,8 +411,8 @@ function crawlContact(distance:number, offset:number, side:number, hand:boolean,
   const z=(hand ? .36 : -.245)+(stanceFraction*.5-phase+advance)*stride;
   // The fingers and knees clear the narrow door before the stance widens.
   // Derive the width from the landing position so a planted hand cannot drift.
-  const outside=T.MathUtils.smootherstep(distance+z,.88,1.53);
-  const width=hand ? .375+.235*outside : .175+.045*outside;
+  const outside=T.MathUtils.smootherstep(keeperCabinZ+distance+z,1.06,1.47);
+  const width=hand ? .30+.31*outside : .175+.045*outside;
   const x=side*(width+.024*lift);
   const pitch=lift*Math.cos(Math.PI*t);
   const height=hand ? .024 : -.005;
@@ -452,27 +455,31 @@ export class LiftKeeper {
     this.root.traverse(node=>{if(node instanceof T.Mesh)this.bones.push({node});});
   }
 
-  pose(time:number,distance:number,work:number,roll:number,presenting:number,unfold:number,
+  pose(time:number,distance:number,work:number,roll:number,presenting:number,
        floor:(x:number,z:number)=>number, retreating=false){
     const progress=distance/keeperTravel, moving=Math.sin(Math.PI*progress);
+    const carZ=keeperCabinZ+distance;
+    const spread=T.MathUtils.smootherstep(carZ,.99,1.49);
+    const tucked=1-spread;
+    const shoulderLead=tucked*T.MathUtils.smootherstep(carZ,-.08,.54);
     const cycle=tau*distance/stride, transfer=Math.sin(cycle+.35)*moving;
     const labor=work*(1-presenting), direction=retreating?-1:1;
     const load=(.5-.5*Math.cos(2*cycle+.45))*moving;
     // Hips give under the newly planted palm, then travel past it. Counter-
     // rotation keeps the head watching the work through the shoulder swing.
-    this.trunk.position.set(.081*transfer+(roll-.5)*.47*labor,
-      .451-.032*(1-unfold)-.056*load-.037*labor+.007*Math.sin(2.1*time),
+    this.trunk.position.set((.081-.043*tucked)*transfer+(roll-.5)*.47*labor,
+      .451-(.056-.035*tucked)*load-.037*labor+.007*Math.sin(2.1*time),
       -.113+.053*load*direction+.094*labor);
-    this.trunk.rotation.set(.13+.17*load+.20*labor+.055*(1-unfold),
-      -.17*transfer+(roll-.5)*.66*labor,-.094*transfer-(roll-.5)*.11*labor);
+    this.trunk.rotation.set(.13+.17*load+.20*labor+.10*shoulderLead,
+      -.17*transfer+(roll-.5)*.66*labor+.34*shoulderLead,-.094*transfer-(roll-.5)*.11*labor-.055*shoulderLead);
     this.trunk.updateMatrix();
     this.head.position.set(.011*transfer,.620,.240);
     this.head.rotation.set(-.11-.106*load+.32*labor+.023*Math.sin(1.51*time),
-      .13*transfer+(roll-.5)*.73*labor+.12*presenting*Math.sin(.66*time),.046*transfer);
+      .13*transfer+(roll-.5)*.73*labor+.12*presenting*Math.sin(.66*time)-.23*shoulderLead,.046*transfer);
 
     for(const {side,leg,support,working} of this.sides){
       const right=side===1;
-      const foot=crawlContact(distance,right ? .18 : .68,side,false,floor);
+      const foot=crawlContact(distance,right ? .15 : .65,side,false,floor);
       const hip=v(side*.128+.050*transfer+(roll-.5)*.15*labor,
         this.trunk.position.y+.009,-.126+.020*load);
       poseLimb(leg,hip,foot.contact,v(side*.69,.10,.93));
@@ -482,15 +489,19 @@ export class LiftKeeper {
       const mount=v(side*.238,.235,-.070).applyMatrix4(this.trunk.matrix);
       // A high outer elbow opens at load; the second joint recoils toward
       // the wrist as the hand releases. Only the fingers curl during transfer.
-      support.pose(mount,palm.contact,v(side*(.25+.78*unfold),.83,-.60),
-        v(side*.85,-.26,.68),1.14+.68*palm.lift+.14*side*transfer,.48*palm.lift);
+      support.pose(mount,palm.contact,v(side*1.03,.83,-.60),
+        v(side*.85,-.26,.68),1.14+.68*palm.lift+.14*side*transfer,.48*palm.lift,tucked);
       support.hand.rotation.set(-.42*palm.pitch*direction,side*(.14+.16*palm.lift),side*.07*palm.lift);
 
       const socket=v(side*.305,.432,.014).applyMatrix4(this.trunk.matrix);
       // One hand gathers near the vest as the opposite wrist sweeps forward.
       const look=.5+.5*Math.sin(time*.85+.6), swing=Math.sin(cycle-.67)*moving*direction;
-      const rest=right?v(.20+.12*unfold,.464-.031*look,.45+.137*swing):
+      const rest=right?v(.32,.464-.031*look,.45+.137*swing):
         v(.062+.065*look,.42+.090*look,.39-.12*swing);
+      // Draw one wrist against the waistcoat and send the other through
+      // first, leaving space for the lower palms to take the keeper's weight.
+      rest.lerp(v(side*(right ? .22 : .18),right ? .49 : .50,
+        (right ? .37 : .55+.08*shoulderLead)+.046*side*swing),tucked);
       const hand=rest.applyMatrix4(this.trunk.matrix);
       if(presenting){
         const show=.5+.5*Math.sin(time*.80-.43);
@@ -506,13 +517,14 @@ export class LiftKeeper {
       const waiting=right?v(.34,.46,.43):v(-.39,.30,.41);
       hand.lerp(waiting.lerp(canvasHand,contact),labor);
       const lead=.13*side*swing;
-      working.pose(socket,hand,v(side*(.78+.28*unfold),-.48+lead,-.31),
-        v(-side*.16,-.61,.86),1.94-.58*labor*contact+.23*side*swing+.13*look,
-        .34+.21*(right?look:1-look)+.34*labor*contact-.26*presenting*(right?1:0));
+      working.pose(socket,hand,v(side*1.06,-.48+lead,-.31),
+        v(-side*.16*spread,-.61,.86),1.94-.58*labor*contact+.23*side*swing+.13*look,
+        .34+.21*(right?look:1-look)+.34*labor*contact-.26*presenting*(right?1:0),-tucked);
       // The hand continues the diagonal of the final forearm. It pronates
       // to grip the spindle and opens sideways to present the reward.
       const forearm=hand.clone().sub(working.links[2].position).normalize();
       const aim=v(-side*.32,-.13+.29*presenting,.84).lerp(forearm,.58-.37*labor*contact).normalize();
+      aim.lerp(v(side*.10,-.16,1),.72*tucked).normalize();
       const back=v(side*(.40+.70*presenting),1-.76*presenting*(right?1:0),.04);
       const across=back.clone().cross(aim).normalize();
       working.hand.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across,aim.clone().cross(across),aim));

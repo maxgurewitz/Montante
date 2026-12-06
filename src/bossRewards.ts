@@ -1,5 +1,5 @@
 import * as T from "three";
-import { keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
+import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
 import { KeeperLift, liftRoof } from "./keeperLift";
 import { groundY } from "./world";
 
@@ -192,15 +192,14 @@ export class BossRewards {
     const traverse=ease(a,3.24,5.54)*(1-ease(b,packing.back,packing.inside));
     // Two long pulls: the carriage slows for each weight transfer, then the
     // planted limbs propel the body through. Contacts share this displacement.
-    const walk=traverse-.034*Math.sin(traverse*tau*2);
+    const walk=traverse-.018*Math.sin(traverse*tau*2);
     const sheet=ease(a,5.56,6.87)*(1-ease(b,packing.grip,packing.rolled));
     const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.back+.35));
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
     this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<packing.shut);
     this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
-      hatchZ-.21+walk*keeperTravel);
+      hatchZ+keeperCabinZ+walk*keeperTravel);
     this.keeper.root.visible=lift>.94;
-    const unfold=ease(a,3.0,3.97)*(1-ease(b,packing.inside-.60,packing.inside+.04));
     // Columns settle behind the roller without stretching the weave.
     const geo=this.cloth.geometry,attr=geo.getAttribute("position");
     for(let j=0;j<=24;j++)for(let i=0;i<=42;i++){
@@ -215,7 +214,7 @@ export class BossRewards {
     this.roll.position.set((sheet-.5)*2.60,.06+r,.98);
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
-      unfold,this.keeperFloor,b>=0);
+      this.keeperFloor,b>=0);
     const place=ease(a,6.43,7.06);
     for(const {model,shadow,offset,inHand} of this.slots){
       model.visible=b<0 && place>.001;
