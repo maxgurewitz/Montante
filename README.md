@@ -27,7 +27,9 @@ Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside 
 
 Choose **Jackal greatbow** to practice against a lone wave-six archer. Watch for the long draw, then step across its line of fire or put a tree between you and the arrow. Closing the distance during the draw can provoke a stomp or a backhand. [Open the jackal fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=jackal).
 
-The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
+Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped and ready. Leap backward and attack in the air to throw the first volley. [Open the Cinder bombs combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=cinder-bombs).
+
+The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs reward preview](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
 
 Add `hour` to a development or QA URL to start the cycle at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 

@@ -244,6 +244,7 @@ let attackTime = 0,
 const fixtures = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
+  { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3 },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },
@@ -2818,6 +2819,10 @@ function reset() {
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, 0.5, player.z - lookAhead);
   camera.lookAt(cameraTarget);
+  if (fixture?.id === "cinder-bombs") {
+    ownedRewards.add("cinder-bombs");
+    equipReward("cinder-bombs");
+  }
   nextWave(true);
 }
 let renderScale = 1;

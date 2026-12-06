@@ -483,6 +483,10 @@ small {
 .game-dialog p { margin:12px 0 18px; }
 
 #scenario-options { display:grid; margin:16px 0 10px; }
+@media (orientation:landscape) and (max-height:520px) {
+  #scenario-dialog { width: min(540px,92vw); max-width: 92vw; padding: 14px; }
+  #scenario-options { grid-template-columns: repeat(2,minmax(0,1fr)); margin: 8px 0; gap: 6px; }
+}
 
 .menu-preferences button {
   display: block;
