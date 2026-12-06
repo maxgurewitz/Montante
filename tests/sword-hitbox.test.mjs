@@ -135,8 +135,8 @@ test("the falling slam sweeps a height-scaled damage core inside the stagger rin
       if(ring){
         for(const angle of [0,.54,1.74,3.01,4.2,5.68]){
           const p=r=>new Vector3(14+r*Math.cos(angle),1.16,-9+r*Math.sin(angle));
-          assert.ok(volume.contains(p(ring*slamDamageFraction*.96)));
-          assert.ok(!volume.contains(p(ring*.8)));
+          assert.ok(volume.contains(p(ring*.36)));
+          assert.ok(!volume.contains(p(ring*.39)));
         }
         assert.ok(!volume.contains(new Vector3(14+.6,-.7,-9)));
       }
