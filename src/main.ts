@@ -201,6 +201,16 @@ let aimAngle = 0,
 const enemies: Enemy[] = [],
   deaths: DeathFX[] = [];
 const hitSprays: BloodSpill[] = [];
+const spareSprays = Array.from({length:8}, () => new BloodSpill(scene));
+function sprayHit(blow: Blow, lethal: boolean, pulse: KillPulse) {
+  const spill = spareSprays.pop() ?? hitSprays.shift()!;
+  spill.begin(blow, lethal, pulse);
+  hitSprays.push(spill);
+}
+function recycleSpray(spill: BloodSpill) {
+  spill.detach();
+  spareSprays.push(spill);
+}
 const struck = new Set<Enemy>();
 const motion = new T.Vector2(),
   velocity = new T.Vector2(),
@@ -665,7 +675,7 @@ function equipReward(id:RewardId){
 function clearReward(){
   cancelRewardPress();
   dialogue.dismissInvitation();
-  pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
+  pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;rewardPending=undefined;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
@@ -710,7 +720,8 @@ function beginReward(corpse?:T.Vector3){
   rewardPending=undefined;
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
-  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview,lampUniforms);
+  reward=rewardStage;
+  reward.open(ownedRewards,spot,cameraYaw,preview);
   keeperCameraOffset.subVectors(camera.position,cameraTarget);
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
@@ -1264,8 +1275,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
       if (oldest >= 0) deaths.splice(oldest, 1)[0].dispose();
     }
   } else {
-    hitSprays.push(new BloodSpill(scene, blow, false, e.fig.wounds.blood));
-    if (hitSprays.length > 8) hitSprays.shift()!.dispose();
+    sprayHit(blow, false, e.fig.wounds.blood);
     const mass = bestiary[e.fig.form].mass;
     const force =
       0.87 +
@@ -1446,8 +1456,7 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|unde
     dialogue.clear();
     dialogue.say("The Chimera is slain!", "fairyRelief");
   } else {
-    hitSprays.push(new BloodSpill(scene,blow,lethal,actor.wounds.blood));
-    if(hitSprays.length>8)hitSprays.shift()!.dispose();
+    sprayHit(blow, lethal, actor.wounds.blood);
     if(fallen)dialogue.say("The "+fallen.toLowerCase()+" head has fallen limp!", "fairyRelief");
   }
   hud();
@@ -2762,7 +2771,7 @@ function reset() {
   camera.updateProjectionMatrix();
   deathScene?.dispose();
   deathScene = undefined;
-  for (const spray of hitSprays) spray.dispose();
+  for (const spray of hitSprays) recycleSpray(spray);
   hitSprays.length = 0;
   fighterBlood.reset();
   groundDirt.reset();
@@ -2858,6 +2867,9 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 resize();
+const rewardStage=new BossRewards(new Set(rewards.map(item=>item.id)),new T.Vector3(),0,
+  (scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,
+  (cue,p,down)=>sound.machinery(cue,p,down),undefined,lampUniforms);
 preparedBoss=createChimera();
 reset();
 const desired = new T.Vector3();
@@ -2970,7 +2982,7 @@ function renderFrame(now: number) {
         waveDt += step;
         for (let i = hitSprays.length - 1; i >= 0; i--) {
           if (!hitSprays[i].update(step)) {
-            hitSprays[i].dispose();
+            recycleSpray(hitSprays[i]);
             hitSprays.splice(i, 1);
           }
         }
@@ -3028,8 +3040,12 @@ async function prepareCombat() {
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
   ]);
+  // The lift adds a spotlight, which also changes the world materials' programs.
+  scene.add(rewardStage.root);
+  try { await resolve.prepare(scene,scene,camera); }
+  finally { rewardStage.close(); }
   finishShaderPreparation();
-  resolve.primeMeshes(actor.bones.map(({node})=>node.children[0] as T.Mesh),scene,camera);
+  resolve.primeMeshes(actor.bones.map(({node})=>node.children[0] as T.Mesh),scene,camera,spareSprays.flatMap(spill=>spill.meshes));
   shadows.update(renderer,hero,enemies,actor);
   last=performance.now();
   renderFrame(last);

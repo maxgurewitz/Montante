@@ -3,6 +3,7 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import { dorsalLocks } from "./lionMane";
+import { skinCells } from "./skinCells";
 import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
@@ -368,18 +369,33 @@ export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:read
   const rest=v(), posed=v(), nearest=v(), world=v(), frame=new T.Matrix4();
   let index=-1, gap=.046**2;
   let graze=-1, grazeGap=Infinity;
-  for(let i=0;i<positions.count;i++) {
-    if(finish.getX(i)<0) continue;
+  const consider=(i:number)=>{
+    if(finish.getX(i)<0) return;
     rest.fromBufferAttribute(positions,i);
     posed.copy(rest);
     if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
-    if(!bounds.containsPoint(posed)) continue;
+    if(!bounds.containsPoint(posed)) return;
     const d=Math.min(first.closestPointToPoint(posed,nearest).distanceToSquared(posed),
       second.closestPointToPoint(posed,nearest).distanceToSquared(posed));
-    if(d<gap) {gap=d;index=i;}
-    else if(index<0 && volume && d<grazeGap && volume.contains(world.copy(posed).applyMatrix4(mesh.matrixWorld))) {
+    if(d<gap || (index>=0 && d===gap && i<index)) {gap=d;index=i;}
+    else if(index<0 && (d<grazeGap || (d===grazeGap && i<graze)) && volume &&
+      volume.contains(world.copy(posed).applyMatrix4(mesh.matrixWorld))) {
       grazeGap=d;graze=i;
     }
+  };
+  const cells=skinCells(mesh.geometry);
+  if(cells) {
+    const posedCell=new T.Box3(), frameBounds=new T.Box3();
+    for(const cell of cells) {
+      posedCell.copy(cell.bounds);
+      // The collar blends identity and the three spine transforms. Their
+      // union encloses every blended point even at full neck extension.
+      if(collar && !posedCell.intersectsBox(bounds))
+        for(const bone of collar) posedCell.union(frameBounds.copy(cell.bounds).applyMatrix4(bone));
+      if(posedCell.intersectsBox(bounds)) for(const i of cell.indices) consider(i);
+    }
+  } else {
+    for(let i=0;i<positions.count;i++) consider(i);
   }
   if(index<0) index=graze;
   if(index<0) return;

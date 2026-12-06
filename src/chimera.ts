@@ -6,9 +6,10 @@ import { ChimeraImpact, impactPulse, type HitRegion } from "./chimeraImpact";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
+import { prepareSkinCells } from "./skinCells";
 import { BladeVolume } from "./swordHitbox";
 
-import { HangingHead, SerpentSpine, TrunkContact } from "./chimeraDynamics";
+import { HangingHead, SerpentSpine, TrunkContact, skullGroundSamples } from "./chimeraDynamics";
 import { ChimeraEyes } from "./chimeraEyes";
 import { ChimeraBody } from "./chimeraBody";
 import { sampleSweep, LionContact, type LionMove, wideSweep } from "./chimeraSweep";
@@ -71,6 +72,8 @@ const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAt
 export class Chimera {
   readonly size = 1.8;
   private readonly bindVolume = new BladeVolume();
+  private readonly strikeBounds = new T.Box3();
+  private readonly peltBounds = new T.Box3();
   root = new T.Group();
   bones: { node: T.Group }[] = [];
   private readonly headHp = headProfiles.map(profile=>profile.hp);
@@ -146,6 +149,7 @@ export class Chimera {
   readonly solid: ChimeraBody;
   private readonly hanging = new Map<number,HangingHead>();
   private readonly deadBones = new Set<T.Object3D>();
+  private readonly skullSupports:T.Vector3[][];
   private readonly massCenters = [v(0,-.16,-.30),v(0,-.025,-.16)];
   private readonly lastMass = [v(),v()];
   private readonly massVelocity = [v(),v()];
@@ -254,6 +258,7 @@ export class Chimera {
     return result;
   }
   private attach(parent: T.Object3D, p: T.Vector3, mesh: T.Mesh): Part {
+    prepareSkinCells(mesh.geometry);
     const node = new T.Group();
     node.position.copy(p);
     node.add(mesh);
@@ -298,6 +303,7 @@ export class Chimera {
     this.necks.push(lionNeck,ramNeck);
     this.heads.push(this.study(lionNeck.node,v(0,0.18,-0.49),model.lion),
       this.attach(ramNeck.node,ramHeadCenter,ramMesh(model.ramHead,ramPlate)));
+    this.skullSupports=this.heads.map(head=>skullGroundSamples(head.mesh.geometry));
     this.lionMouth=new RoarMouth(this.heads[Lion].node,v(0,-.13,-.49),this.jaws.get(Lion)!.node);
     this.ramMouth=new RoarMouth(this.heads[Ram].node,ramLip);
     this.ramMotion=new RamNeckMotion(ramNeck.node,this.heads[Ram].node);
@@ -1246,6 +1252,8 @@ export class Chimera {
     inReach:(point:T.Vector3)=>boolean,volume?:BladeVolume) {
     if(this.dead) return [];
     this.root.updateWorldMatrix(true,true);
+    this.strikeBounds.setFromPoints([a.a,a.b,a.c,b.a,b.b,b.c]);
+    if(volume)this.strikeBounds.union(volume.bounds);
     const edge=new T.Line3(a.a,a.b), nearest=v();
     // The skull, jaw and all neck links share their animal’s damage pool.
     // A broad cut can reach several heads but only enters each damage pool once.
@@ -1259,6 +1267,8 @@ export class Chimera {
       if(collar || mesh===this.heads[Ram].mesh) {
         hit=ramContact(mesh,a,b,collar ? this.ramCollar : undefined,volume);
       } else if(trunk) {
+        const posed=this.pelt.posedBounds(mesh,[this.shoulders.matrix,this.ribs.matrix,this.pelvis.matrix],this.peltBounds);
+        if(!posed.intersectsBox(this.strikeBounds)) continue;
         hit=bladeContact(mesh,this.bindTriangle(mesh,a),this.bindTriangle(mesh,b));
         if(!hit && volume) hit=this.bindVolume.mapFrom(volume,p=>this.bindPoint(mesh,p)).skinContact(mesh);
       } else {
@@ -1455,7 +1465,7 @@ export class Chimera {
       this.hanging.set(index,new HangingHead(neck,skull,index===1 ? ramJoint : v(0,.18,-.38),
         this.massCenters[index],index===1,this.size,this.trunkContact,this.massVelocity[index],
         blow.travel.clone().multiplyScalar(2.4*force),this.jaws.get(index)?.node,
-        index===0 ? lionShoulder : neck.position));
+        index===0 ? lionShoulder : neck.position,this.skullSupports[index]));
     } else {
       this.jaws.get(2)!.node.rotation.x=-.33;
     }

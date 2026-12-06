@@ -17,6 +17,9 @@ export class LionSkin {
   private readonly bind=lionMounts.map(p=>new T.Matrix4().makeTranslation(-p.x,-p.y,-p.z));
   private readonly inverse=lionMounts.map(()=>new T.Matrix4());
   private readonly attachments=new Map<T.Mesh,{offset:T.Vector3,fromBody:T.Matrix4}>();
+  private readonly bindBounds = new T.Box3();
+  private readonly frameBounds = new T.Box3();
+  private readonly worldFrame = new T.Matrix4();
   readonly upper:T.Mesh[]=[];
 
   // Partition the single baked surface only to keep the original hit zones
@@ -53,6 +56,17 @@ export class LionSkin {
     }
   }
   has(mesh:T.Mesh){return this.attachments.has(mesh);}
+  posedBounds(mesh:T.Mesh,spine:readonly T.Matrix4[],out:T.Box3) {
+    const {offset,fromBody}=this.attachments.get(mesh)!;
+    const bind=this.bindBounds.copy(mesh.geometry.boundingBox!).translate(offset);
+    out.makeEmpty();
+    // Each skin sample is a convex blend of a spine and a hip transform.
+    for(const frames of [spine,this.frames]) for(const frame of frames) {
+      this.worldFrame.multiplyMatrices(mesh.matrixWorld,fromBody).multiply(frame);
+      out.union(this.frameBounds.copy(bind).applyMatrix4(this.worldFrame));
+    }
+    return out;
+  }
   deformation(mesh:T.Mesh,p:T.Vector3,spine:(z:number)=>T.Matrix4){
     const {offset,fromBody}=this.attachments.get(mesh)!;
     const bind=p.clone().add(offset),a=spine(bind.z),b=this.frames[indexAt(bind)],w=weightAt(bind);

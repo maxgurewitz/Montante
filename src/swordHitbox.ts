@@ -1,5 +1,6 @@
 import { Box3, Matrix4, Mesh, Triangle, Vector3 } from "three";
 import { ConvexHull } from "three/addons/math/ConvexHull.js";
+import { skinCells } from "./skinCells";
 import { greatsword, swordPoint } from "./greatsword";
 
 // Sweep the padded cross-sections from one animated heel pose to the next.
@@ -31,6 +32,7 @@ export class BladeVolume {
   protected readonly corners: Vector3[] = [];
   private readonly hull = new ConvexHull();
   private readonly targetBounds = new Box3();
+  private readonly localFromWorld = new Matrix4();
   private readonly sample = new Vector3();
   private readonly face = new Triangle();
 
@@ -71,9 +73,21 @@ export class BladeVolume {
     this.targetBounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
     if (!this.bounds.intersectsBox(this.targetBounds)) return;
     const skin = mesh.geometry.getAttribute("center");
-    for (let i = 0; i < skin.count; i++) {
-      this.sample.fromBufferAttribute(skin, i).applyMatrix4(mesh.matrixWorld);
-      if (this.contains(this.sample)) return { point: this.sample.clone(), depth: 0 };
+    const inside = (i: number) => this.contains(this.sample.fromBufferAttribute(skin, i).applyMatrix4(mesh.matrixWorld));
+    const cells = skinCells(mesh.geometry);
+    if (cells) {
+      this.targetBounds.copy(this.bounds).applyMatrix4(this.localFromWorld.copy(mesh.matrixWorld).invert());
+      let first = Infinity;
+      for (const cell of cells) {
+        if (cell.indices[0] >= first || !cell.bounds.intersectsBox(this.targetBounds)) continue;
+        for (const i of cell.indices) {
+          if (i >= first) break;
+          if (inside(i)) { first = i; break; }
+        }
+      }
+      if (Number.isFinite(first)) return {point: new Vector3().fromBufferAttribute(skin, first).applyMatrix4(mesh.matrixWorld), depth: 0};
+    } else {
+      for (let i = 0; i < skin.count; i++) if (inside(i)) return {point: this.sample.clone(), depth: 0};
     }
   }
 }

@@ -175,14 +175,22 @@ export function bloodMistMaterial() {
   });
 }
 
-function bloodMist(blow: Blow, speed: number, lethal: boolean) {
-  const count = lethal ? 19 : 10;
+function bloodMist() {
   const geometry = new T.InstancedBufferGeometry();
   const quad = new T.PlaneGeometry(2, 2);
   geometry.index = quad.index;
   geometry.setAttribute("position", quad.getAttribute("position"));
-  const impulses = new Float32Array(count * 3);
-  const shapes = new Float32Array(count * 3);
+  for (const name of ["impulse", "shape"])
+    geometry.setAttribute(name, new T.InstancedBufferAttribute(new Float32Array(19 * 3), 3).setUsage(T.DynamicDrawUsage));
+  const mist = new T.Mesh(geometry, bloodMistMaterial());
+  mist.frustumCulled = false;
+  mist.renderOrder = 2;
+  return mist;
+}
+
+function launchMist(mist:ReturnType<typeof bloodMist>, blow:Blow, speed:number, lethal:boolean) {
+  const count = lethal ? 19 : 10;
+  const impulses = mist.geometry.getAttribute("impulse"), shapes = mist.geometry.getAttribute("shape");
   for (let i = 0; i < count; i++) {
     const impulse = blow.travel
       .clone()
@@ -191,24 +199,14 @@ function bloodMist(blow: Blow, speed: number, lethal: boolean) {
     impulse.x += (Math.random() - 0.5) * 2.4;
     impulse.z += (Math.random() - 0.5) * 2.4;
     impulse.y += 0.9 + Math.random() * 2;
-    impulse.toArray(impulses, i * 3);
-    shapes.set(
-      [
-        Math.random() * 6.28,
-        0.23 + Math.random() * 0.23,
-        0.45 + Math.random() * 0.46,
-      ],
-      i * 3,
-    );
+    impulses.setXYZ(i, impulse.x, impulse.y, impulse.z);
+    shapes.setXYZ(i, Math.random() * 6.28, 0.23 + Math.random() * 0.23, 0.45 + Math.random() * 0.46);
   }
-  geometry.setAttribute("impulse", new T.InstancedBufferAttribute(impulses, 3));
-  geometry.setAttribute("shape", new T.InstancedBufferAttribute(shapes, 3));
-  geometry.instanceCount = count;
-  const mist = new T.Mesh(geometry, bloodMistMaterial());
+  impulses.needsUpdate = shapes.needsUpdate = true;
+  mist.geometry.instanceCount = count;
   mist.position.copy(blow.point);
-  mist.frustumCulled = false;
-  mist.renderOrder = 2;
-  return mist;
+  mist.visible = true;
+  mist.material.uniforms.age.value = 0;
 }
 
 type BleedPoint = {
@@ -236,23 +234,48 @@ export class BloodSpill {
   private pools: Pool[] = [];
   private film = new BloodFilm(104);
   private spray: T.Mesh;
-  private mist: ReturnType<typeof bloodMist> | undefined;
+  private readonly mist = bloodMist();
+  readonly meshes: T.Mesh[];
   private age = 0;
   private spots = 0;
   private receiver?: BloodReceiver;
   private returning = 0;
   private readonly chest = new T.Vector3();
-  private readonly firstPool: number;
+  private firstPool = 0;
+  private lethal = false;
   private point = new T.Vector3();
   private temp = new T.Vector3();
   private orient = new T.Quaternion();
   private up = new T.Vector3(0, 1, 0);
-  constructor(scene: T.Scene, blow: Blow, private readonly lethal: boolean,pulse=unaccented) {
+  constructor(private readonly scene: T.Scene, blow?: Blow, lethal = false, pulse=unaccented) {
+    this.spray = bloodDroplets(
+      Array.from({ length: 96 }, () => ({
+        p: [0, 0, 0],
+        s: [0.015, 0.025, 0.015],
+        c: 0x8e1422,
+      })),
+    );
+    this.spray.frustumCulled = false;
+    for (const attr of ["center", "radii", "rotation"])
+      (
+        this.spray.geometry.getAttribute(attr) as T.InstancedBufferAttribute
+      ).setUsage(T.DynamicDrawUsage);
+    this.film.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.meshes = [this.spray, this.film, this.mist];
+    if (blow) this.begin(blow, lethal, pulse);
+  }
+
+  begin(blow: Blow, lethal: boolean, pulse=unaccented) {
+    this.lethal = lethal;
+    this.age = this.spots = this.returning = 0;
+    this.outlets.length = this.drops.length = this.pools.length = 0;
+    this.receiver = undefined;
     const count = lethal ? 22 : 10;
     this.firstPool = count * dropsPerJet;
-    // Drains can start pooling before all impact droplets have landed.
-    for (let i = 0; i < this.firstPool; i++)
-      this.film.spot(i, blow.point, 0, 0, 0);
+    // Draining wounds may need pool slots before the airborne drops land.
+    this.film.instanceMatrix.array.fill(0, 0, 16*this.firstPool);
+    this.film.count = 0;
+    this.film.material.uniforms.age.value = 0;
     const speed = T.MathUtils.clamp(blow.speed * 0.115, 1, 4.2);
     for (let i = 0; i < count; i++) {
       const sideways = (Math.random() - 0.5) * 3.4;
@@ -273,21 +296,9 @@ export class BloodSpill {
         this.drops.push({ p, v, radius: radius * (1 - 0.24 * j), deposit: 0 });
       }
     }
-    this.spray = bloodDroplets(
-      Array.from({ length: 96 }, () => ({
-        p: [0, 0, 0],
-        s: [0.015, 0.025, 0.015],
-        c: 0x8e1422,
-      })),
-    );
-    this.spray.frustumCulled = false;
-    for (const attr of ["center", "radii", "rotation"])
-      (
-        this.spray.geometry.getAttribute(attr) as T.InstancedBufferAttribute
-      ).setUsage(T.DynamicDrawUsage);
-    this.mist = bloodMist(blow, speed, lethal);
-    for(const mesh of [this.spray,this.film,this.mist])(mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
-    scene.add(this.spray, this.film, this.mist);
+    launchMist(this.mist, blow, speed, lethal);
+    for(const mesh of this.meshes) (mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
+    if (!this.spray.parent) this.scene.add(...this.meshes);
     this.draw();
   }
   recall(receiver: BloodReceiver) {
@@ -407,9 +418,9 @@ export class BloodSpill {
   }
   update(dt: number) {
     this.age += dt;
-    if (this.mist) {
+    if (this.mist.visible) {
       this.mist.material.uniforms.age.value = this.age;
-      if (this.age >= 0.91) this.clearMist();
+      if (this.age >= 0.91) this.mist.visible = false;
     }
     if (this.age > 12) return false;
     for (const w of this.outlets) {
@@ -477,19 +488,15 @@ export class BloodSpill {
     this.draw();
     return true;
   }
-  private clearMist() {
-    if (!this.mist) return;
-    this.mist.removeFromParent();
-    this.mist.geometry.dispose();
-    this.mist.material.dispose();
-    this.mist = undefined;
+  detach() {
+    for(const mesh of this.meshes) mesh.removeFromParent();
   }
   dispose() {
-    this.clearMist();
-    this.spray.removeFromParent();
+    this.detach();
+    this.mist.geometry.dispose();
+    this.mist.material.dispose();
     this.spray.geometry.dispose();
     (this.spray.material as T.Material).dispose();
-    this.film.removeFromParent();
     this.film.dispose();
     this.film.geometry.dispose();
     this.film.material.dispose();

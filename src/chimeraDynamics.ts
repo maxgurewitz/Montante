@@ -220,6 +220,30 @@ function setVertical(direction:T.Vector3,y:number) {
   direction.y=y;
 }
 
+const skullSupports = new WeakMap<T.BufferGeometry,T.Vector3[]>();
+
+// The extremal points on a sculpt never change. Only the jaw and the skull's
+// pose depend on the blow that makes this head go limp.
+export function skullGroundSamples(geometry:T.BufferGeometry) {
+  let probes=skullSupports.get(geometry);
+  if(!probes) {
+    probes=[];
+    const centers=geometry.getAttribute("center");
+    for(let j=0;j<96;j++) {
+      const y=1-2*(j+.5)/96, radius=Math.sqrt(1-y*y);
+      const x=radius*Math.cos(j*2.399963),z=radius*Math.sin(j*2.399963);
+      let best=-Infinity, index=0;
+      for(let i=0;i<centers.count;i+=2) {
+        const d=x*centers.getX(i)+y*centers.getY(i)+z*centers.getZ(i);
+        if(d>best){best=d;index=i;}
+      }
+      probes.push(vec().fromBufferAttribute(centers,index));
+    }
+    skullSupports.set(geometry,probes);
+  }
+  return probes;
+}
+
 export class HangingHead {
   readonly chain:SecondaryChain;
   private readonly mount:T.Vector3;
@@ -248,7 +272,7 @@ export class HangingHead {
 
   constructor(private neck:T.Group,private skull:T.Group,private joint:T.Vector3,
     private mass:T.Vector3,private ram:boolean,private scale:number,private trunk:TrunkContact,
-    inherited:T.Vector3,impulse:T.Vector3,private jaw:T.Group|undefined,mount:T.Vector3) {
+    inherited:T.Vector3,impulse:T.Vector3,private jaw:T.Group|undefined,mount:T.Vector3,support:readonly T.Vector3[]) {
     this.mount=mount.clone();
     const pivot=neck.localToWorld(joint.clone());
     this.skullSocket=skull.worldToLocal(pivot.clone());
@@ -263,19 +287,7 @@ export class HangingHead {
     this.chain.reset();
     for(let i=1;i<=2;i++) this.chain.velocities[i].copy(inherited).addScaledVector(impulse,i===1?.32:.77);
     this.jawPitch=jaw?.rotation.x ?? 0;
-    // Support the actual horn, chin and muzzle when the head brushes the
-    // ground. These extremal samples are taken from this head's own sculpt.
-    const centers=(skull.children[0] as T.Mesh).geometry.getAttribute("center");
-    for(let j=0;j<96;j++) {
-      const y=1-2*(j+.5)/96, radius=Math.sqrt(1-y*y);
-      const x=radius*Math.cos(j*2.399963),z=radius*Math.sin(j*2.399963);
-      let best=-Infinity, index=0;
-      for(let i=0;i<centers.count;i+=2) {
-        const d=x*centers.getX(i)+y*centers.getY(i)+z*centers.getZ(i);
-        if(d>best){best=d;index=i;}
-      }
-      this.groundProbes.push(vec().fromBufferAttribute(centers,index).sub(mass));
-    }
+    for(const p of support) this.groundProbes.push(p.clone().sub(mass));
     if(!ram && jaw) {
       jaw.updateMatrix();
       const mesh=jaw.children[0] as T.Mesh, bounds=mesh.geometry.boundingBox!;

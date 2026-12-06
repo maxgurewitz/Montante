@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Sphere, Triangle, Vector3 } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, SwordHitbox, BladeVolume, bladeLength, bladeContact, ramContact, trunkContact;
@@ -142,5 +142,41 @@ test("the falling slam sweeps a height-scaled damage core inside the stagger rin
       }
     }
     probe.geometry.dispose();probe.material.dispose();
+  }
+});
+
+test("indexed skin returns the same hits and wound anchors across a flexed ram collar", async () => {
+  const {prepareSkinCells} = await server.ssrLoadModule("/src/skinCells.ts");
+  const {EnemyWounds} = await server.ssrLoadModule("/src/enemyWounds.ts");
+  const {splatGeometry,splatMesh} = await server.ssrLoadModule("/src/splats.ts");
+  const samples = Array.from({length:1024}, (_,i) => {
+    const a = 2*Math.PI*(i%32)/32, y = Math.floor(i/32)/31;
+    return {p:[.32*Math.cos(a), y, .34*Math.sin(a)], s:[.025,.025,.025], c:0x463626};
+  });
+  const mesh=splatMesh(splatGeometry(samples)), indexed=splatMesh(mesh.geometry.clone());
+  prepareSkinCells(indexed.geometry);
+  const frames=[-.45,.1,.67].map(a=>new Matrix4().makeRotationZ(a).setPosition(0,.04,a*.28));
+  const from=new Matrix4(), to=new Matrix4();
+  const wounds=new EnemyWounds(true);
+  let hits=0, misses=0;
+  try {
+    for(const target of [mesh,indexed]){
+      target.rotation.y=.31; target.scale.set(1.1,.84,1.2); target.updateMatrixWorld();
+    }
+    for(const x of [-1.2,-.55,-.31,0,.24,.51,1.2]) {
+      const {a,b,volume}=sweep(from.makeTranslation(x,-.3,-.13),to.makeTranslation(x+.03,-.25,.14));
+      for(const query of [m=>volume.skinContact(m),m=>bladeContact(m,a,b,volume),m=>ramContact(m,a,b,frames,volume)]) {
+        const exhaustive=query(mesh), fast=query(indexed);
+        assert.deepEqual(fast?.point.toArray(),exhaustive?.point.toArray());
+        if(fast) hits++; else misses++;
+      }
+      const point=new Vector3(x,.27,0), blow={point,plane:a.getPlane(new Plane()),travel:new Vector3(0,0,1),speed:14};
+      for(const m of [mesh,indexed]) wounds.slash(m,blow,a,b,1);
+      assert.deepEqual(indexed.material.uniforms.cutCenters.value,mesh.material.uniforms.cutCenters.value);
+    }
+    assert.ok(hits && misses);
+  } finally {
+    for(const m of [mesh,indexed]) { m.geometry.dispose(); m.material.dispose(); }
+    wounds.dispose();
   }
 });

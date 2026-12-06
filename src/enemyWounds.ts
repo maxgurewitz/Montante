@@ -1,5 +1,6 @@
 import * as T from "three";
 import { unaccented, type KillPulse } from "./killFlash";
+import { skinCells } from "./skinCells";
 import type { Blow } from "./sever";
 
 export const woundCapacity = 6;
@@ -58,22 +59,38 @@ export class EnemyWounds {
     // The broad-phase contact can be under the hide. Pick the skin sample on
     // the swept blade nearest that contact, excluding projecting guard hairs.
     const finish = mesh.geometry.getAttribute("finish");
-    for (let i = 0; i < centers.count; i++) {
-      if (finish.getX(i) === -1) continue;
+    const consider = (i: number) => {
+      if (finish.getX(i) === -1) return;
       sample.fromBufferAttribute(centers, i);
       const near = sample.distanceToSquared(point);
-      if (near >= best) continue;
+      if (near > best) return;
       const gap = Math.min(
-        ...sweep.map((t) =>
-          t.closestPointToPoint(sample, nearest).distanceToSquared(sample),
-        ),
+        sweep[0].closestPointToPoint(sample, nearest).distanceToSquared(sample),
+        sweep[1].closestPointToPoint(sample, nearest).distanceToSquared(sample),
       );
       const score = near + gap * 12;
-      if (score < best) {
+      if (score < best || (score === best && i < index)) {
         best = score;
         index = i;
         anchor.copy(sample);
       }
+    };
+    const cells = skinCells(mesh.geometry);
+    if (cells) {
+      // Start on the contact, then use the best score as an exact lower-bound
+      // rejection. A better anchor must be within that distance of the blow.
+      let closest = cells[0], distance = Infinity;
+      for (const cell of cells) {
+        const d = cell.bounds.distanceToPoint(point);
+        if (d < distance) { closest = cell; distance = d; }
+      }
+      for (const i of closest.indices) consider(i);
+      for (const cell of cells) {
+        if (cell === closest || cell.bounds.distanceToPoint(point) ** 2 > best) continue;
+        for (const i of cell.indices) consider(i);
+      }
+    } else {
+      for (let i = 0; i < centers.count; i++) consider(i);
     }
     if (!Number.isFinite(best)) return;
     const orient = new T.Quaternion(

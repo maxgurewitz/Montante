@@ -101,7 +101,8 @@ export class SplatResolve {
 
   // compileAsync links shaders, but Three uploads attributes and builds vertex
   // arrays only on a draw. Use the 1x1 color target before the first game frame.
-  primeMeshes(meshes: readonly THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera) {
+  primeMeshes(meshes: readonly THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera,
+    standby: readonly THREE.Mesh[]) {
     const staging = new THREE.Scene();
     staging.fog = scene.fog;
     for (const mesh of meshes) {
@@ -109,10 +110,15 @@ export class SplatResolve {
       proxy.frustumCulled = false;
       staging.add(proxy);
     }
+    // Use the actual idle effects so instanced attributes and VAOs are resident before impact.
+    staging.add(...standby);
     const previous = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target);
     try { this.renderer.render(staging,camera); }
-    finally { this.renderer.setRenderTarget(previous); }
+    finally {
+      staging.remove(...standby);
+      this.renderer.setRenderTarget(previous);
+    }
   }
 
   render(

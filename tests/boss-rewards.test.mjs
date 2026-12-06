@@ -717,3 +717,59 @@ test("ordinary wounds and an interrupted return cannot award vitality", async ()
     } finally { spill.dispose(); }
   }
 });
+
+test("a recycled hit spray keeps its GPU resources and starts clean for the next target", async () => {
+  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const scene=new Scene(), spill=new BloodSpill(scene);
+  const blow={point:new Vector3(0,.25,0),travel:new Vector3(1,0,0),plane:new Plane(new Vector3(0,0,1)),speed:18};
+  const flash=new KillFlash(), first=flash.trigger(1), next=flash.trigger(2);
+  const resources=spill.meshes.map(m=>[m.geometry,m.material]);
+  try {
+    spill.begin(blow,true,first);
+    spill.recall({torso:new Group(),alive:()=>true,absorb:()=>{}});
+    for(let i=0;i<65;i++) spill.update(1/60);
+    assert.ok(spill.film.count>0);
+    assert.equal(spill.mist.visible,false);
+    spill.detach();
+    assert.equal(scene.children.length,0);
+    blow.point.set(15,2,3);
+    spill.begin(blow,false,next);
+    assert.equal(scene.children.length,3);
+    assert.equal(spill.mist.visible,true);
+    assert.deepEqual(spill.mist.position,blow.point);
+    assert.equal(spill.mist.geometry.instanceCount,10);
+    assert.equal(spill.spray.geometry.instanceCount,30);
+    assert.equal(spill.film.count,0);
+    assert.ok(spill.drops.every(d=>!d.arc && d.p.distanceTo(blow.point)<.08));
+    for(const [i,m] of spill.meshes.entries()) {
+      assert.equal(m.geometry,resources[i][0]); assert.equal(m.material,resources[i][1]);
+      assert.equal(m.material.uniforms.killPulse,next);
+    }
+  } finally { spill.dispose(); }
+});
+
+test("the prepared lift reopens at the new boss with a fresh offer and pickup pose", async t => {
+  mockEncounterArt(t);
+  const {BossRewards,rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{},"sanguine-amethyst");
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const gem=stage.slots.find(s=>s.id==="sanguine-amethyst"), keeper=stage.keeper;
+  const initialRotation=gem.model.children[0].quaternion.clone();
+  stage.update(8); stage.carry(gem,new Vector3(2,2,1));
+  gem.model.children[0].rotateZ(.9);
+  assert.ok(stage.select(gem.id,owned));
+  stage.close();
+  const nextSite=new Vector3(18,0,-20);
+  stage.open(owned,nextSite,.7);
+  assert.equal(stage.keeper,keeper);
+  assert.ok(!stage.guiding && !stage.selectable && !stage.claimedItem && !gem.model.visible);
+  assert.ok(stage.slots.every(s=>!owned.has(s.id)));
+  stage.open(new Set(rewards.filter(r=>r.id!==gem.id).map(r=>r.id)),nextSite,-1);
+  assert.deepEqual(stage.slots,[gem]);
+  assert.equal(gem.offset,0); assert.ok(!gem.inHand);
+  assert.ok(gem.mark.distanceTo(gem.model.getWorldPosition(new Vector3()))<1e-6);
+  assert.ok(gem.model.children[0].quaternion.equals(initialRotation));
+  stage.update(8);
+  assert.ok(gem.model.visible && gem.shadow.visible && stage.selectable);
+});

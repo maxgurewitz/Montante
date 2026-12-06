@@ -1,3 +1,4 @@
+import { skinCells } from "./skinCells";
 import * as T from "three";
 import type { BladeVolume } from "./swordHitbox";
 
@@ -45,6 +46,7 @@ export function bladeBlow(
 
 const broadSphere = new T.Sphere();
 const broadPoint = new T.Vector3();
+const cutBounds = new T.Box3();
 
 // Test the swept surface against each posed part in its own ellipsoid space.
 export function bladeContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle, volume?: BladeVolume) {
@@ -88,10 +90,20 @@ function centerlineContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle) {
     // Reject contacts in the empty corners of a horn, tapered limb or tail.
     // A deep internal contact may already lie beneath the sampled skin.
     let touched = depth > 0.58;
-    for (let i = 0; !touched && i < samples.count; i += 2) {
-      p.fromBufferAttribute(samples, i);
-      touched =
-        local.closestPointToPoint(p, onBlade).distanceToSquared(p) < 0.055 ** 2;
+    if (!touched) {
+      cutBounds.setFromPoints([local.a, local.b, local.c]).expandByScalar(.055);
+      const onEdge = (i: number) => {
+        p.fromBufferAttribute(samples, i);
+        return cutBounds.containsPoint(p) &&
+          local.closestPointToPoint(p, onBlade).distanceToSquared(p) < .055 ** 2;
+      };
+      const cells = skinCells(mesh.geometry);
+      if (cells) {
+        touched = cells.some(cell => cell.bounds.intersectsBox(cutBounds) &&
+          cell.indices.some(i => i % 2 === 0 && onEdge(i)));
+      } else {
+        for (let i = 0; !touched && i < samples.count; i += 2) touched = onEdge(i);
+      }
     }
     if (touched)
       return {
@@ -112,6 +124,13 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
     .applyMatrix4(mesh.matrixWorld.clone().invert());
   const bounds = mesh.geometry.boundingBox!;
   if (!finalContact && !plane.intersectsBox(bounds)) return;
+  if (!finalContact) {
+    // A plane extends through the whole animal. Only parts within reach of
+    // one of the swept triangles can contribute enough rim points to split.
+    const worldBounds = bounds.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(.14);
+    const patchBounds = new T.Box3();
+    if (!blow.sweep.some(t => patchBounds.setFromPoints([t.a,t.b,t.c]).intersectsBox(worldBounds))) return;
+  }
   const centers = mesh.geometry.getAttribute("center");
   const p = new T.Vector3(),
     world = new T.Vector3();
@@ -139,15 +158,11 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
     means[side].add(p);
     counts[side]++;
     if (Math.abs(d) > 0.055) continue;
-    world.copy(p).applyMatrix4(mesh.matrixWorld);
-    if (
-      blow.sweep.some(
-        (patch) =>
-          patch.closestPointToPoint(world, closest).distanceToSquared(world) <
-          0.14 ** 2,
-      )
-    )
-      reached++;
+    if (!finalContact) {
+      world.copy(p).applyMatrix4(mesh.matrixWorld);
+      if (blow.sweep.some(patch => patch.closestPointToPoint(world, closest).distanceToSquared(world) < .14 ** 2))
+        reached++;
+    }
     rim.push(plane.projectPoint(p, new T.Vector3()));
   }
   if (
@@ -170,7 +185,7 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
   const v = new T.Vector3().crossVectors(plane.normal, u);
   const bins: (T.Vector3 | undefined)[] = Array(24);
   for (const point of rim) {
-    const rel = point.clone().sub(center);
+    const rel = world.subVectors(point, center);
     const slot = Math.min(
       23,
       Math.floor(

@@ -1,4 +1,6 @@
 import * as T from "three";
+import { prepareSkinCells, skinCells } from "./skinCells";
+import type { CapeCloth } from "./cape";
 import type { Figure } from "./figures";
 import type { Blow } from "./sever";
 
@@ -16,7 +18,16 @@ export class FighterBlood {
   >();
   private clothPoints = new Float32Array(0);
   private readonly clothBounds = new T.Box3();
-  constructor(private figure: Figure) {}
+  private readonly parts: {mesh:T.Mesh; inverse:T.Matrix4; cloth?:CapeCloth}[];
+  constructor(private figure: Figure) {
+    this.parts = figure.bones.filter(b => b.node !== figure.bladeHeel.parent).map(({node}) => {
+      const mesh = node.children[0] as T.Mesh;
+      const cloth = node.name === "cape" ? figure.cloth : undefined;
+      if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
+      else prepareSkinCells(mesh.geometry);
+      return {mesh, inverse:new T.Matrix4(), cloth};
+    });
+  }
   private mark(mesh: T.Mesh, p: T.Vector3, r: number, blade = false) {
     let patch = this.patches.get(mesh);
     if (!patch) {
@@ -80,29 +91,23 @@ export class FighterBlood {
     // Trace a fan of returning drops. The first skin, cloth or plate along
     // each ray catches the drop and shields the surfaces behind it.
     const p = new T.Vector3();
-    const parts = g.bones
-      .filter((b) => b.node !== weapon)
-      .map((b) => {
-        const mesh = b.node.children[0] as T.Mesh;
-        const cloth = b.node.name === "cape" ? g.cloth : undefined;
-        if (cloth) {
-          // All returning drops see the same cloth pose for this impact.
-          const samples = mesh.geometry.getAttribute("center");
-          if (this.clothPoints.length < 3*samples.count) this.clothPoints = new Float32Array(3*samples.count);
-          this.clothBounds.makeEmpty();
-          for (let j=0;j<samples.count;j+=2) {
-            cloth.sample(p.fromBufferAttribute(samples,j));
-            p.toArray(this.clothPoints,3*j);
-            this.clothBounds.expandByPoint(p);
-          }
-          this.clothBounds.expandByScalar(.05);
-        }
-        return { mesh, inverse: mesh.matrixWorld.clone().invert(), cloth };
-      });
+    let clothPosed = false;
+    const bounds = new T.Box3();
+    for (const {mesh,inverse,cloth} of this.parts) {
+      inverse.copy(mesh.matrixWorld).invert();
+      if (cloth) {
+        // Defer posing the individual splats until a drop reaches the cape.
+        // Its bilinear skin lies within the union of these grid transforms.
+        const rest = mesh.geometry.boundingBox!;
+        this.clothBounds.copy(rest);
+        for (const frame of cloth.bones) this.clothBounds.union(bounds.copy(rest).applyMatrix4(frame));
+        this.clothBounds.expandByScalar(.05);
+      }
+    }
     const sprayCount = Math.ceil(
       (lethal ? 11 : 6) * (1 - (0.5 * distance) / reach),
     );
-    const point = new T.Vector3(),
+    const segmentEnd = new T.Vector3(), point = new T.Vector3(),
       localRay = new T.Ray();
     for (let i = 0; i < sprayCount; i++) {
       const direction = target
@@ -127,21 +132,36 @@ export class FighterBlood {
         ray.direction.subVectors(stop, ray.origin);
         let nearest = ray.direction.length();
         ray.direction.normalize();
-        for (const { mesh, inverse, cloth } of parts) {
+        for (const { mesh, inverse, cloth } of this.parts) {
           localRay.copy(ray).applyMatrix4(inverse);
           if (!localRay.intersectsBox(cloth ? this.clothBounds : mesh.geometry.boundingBox!))
             continue;
           const samples = mesh.geometry.getAttribute("center");
-          for (let j = 0; j < samples.count; j += 2) {
+          if (cloth && !clothPosed) {
+            for (let j=0;j<samples.count;j+=2) {
+              cloth.sample(p.fromBufferAttribute(samples,j)).toArray(this.clothPoints,3*j);
+            }
+            clothPosed = true;
+          }
+          const consider = (j:number) => {
             if (cloth) p.fromArray(this.clothPoints,3*j);
             else p.fromBufferAttribute(samples,j);
-            if (localRay.distanceSqToPoint(p) > width * width) continue;
+            if (localRay.distanceSqToPoint(p) > width * width) return;
             const along = p.sub(localRay.origin).dot(localRay.direction);
             if (along > 0 && along < nearest) {
               nearest = along;
               receiver = mesh;
               point.fromBufferAttribute(samples, j);
             }
+          };
+          const cells = cloth ? undefined : skinCells(mesh.geometry);
+          if (cells) {
+            bounds.setFromPoints([localRay.origin,localRay.at(nearest,segmentEnd)]).expandByScalar(width);
+            for (const cell of cells) if (cell.bounds.intersectsBox(bounds)) {
+              for (const j of cell.indices) if (j % 2 === 0) consider(j);
+            }
+          } else {
+            for (let j=0;j<samples.count;j+=2) consider(j);
           }
         }
         if (receiver) break;

@@ -45,7 +45,7 @@ export const rewards=[
   {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
-export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
+export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>, preview?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
@@ -104,13 +104,14 @@ function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>, lamp:Reward
   });
   const width=shadow.geometry.parameters.width, left=shadow.position.x-width/2;
   const uv=shadow.geometry.getAttribute("uv");
-  return (edge:number)=>{
+  return (roller:number,offset:number)=>{
+    const edge=roller-offset;
     for (const {plane,originX} of cuts) plane.w=edge-originX;
     // Crop the contact shadow along the same edge, preserving its footprint.
     const exposed=T.MathUtils.clamp((edge-left)/width,0,1);
     if (shadow.scale.x===exposed) return;
     shadow.scale.x=exposed;
-    shadow.position.x=left+width*exposed/2;
+    shadow.position.x=offset+left+width*exposed/2;
     uv.setX(1,exposed);uv.setX(3,exposed);uv.needsUpdate=true;
   };
 }
@@ -154,7 +155,8 @@ export class BossRewards {
   readonly fairyMark=v();
   readonly itemMark=v();
   readonly opening=v();
-  readonly choices:ReturnType<typeof drawRewards>;
+  choices:ReturnType<typeof drawRewards>=[];
+  private readonly inventory=new Map<RewardId,{slot:RewardSlot;rotation:T.Quaternion}>();
   readonly keeper=new LiftKeeper();
   private readonly lift:KeeperLift;
   readonly slots:RewardSlot[]=[];
@@ -184,8 +186,7 @@ export class BossRewards {
   get empty(){return this.choices.length===0;}
 
   constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
-    this.choices=drawRewards(owned,preview);
-    this.root.name="The lift keeper";this.root.position.copy(position);this.root.position.y=groundY;this.root.rotation.y=yaw;
+    this.root.name="The lift keeper";
     const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});
     const iron=new T.MeshStandardMaterial({color:0x393838,roughness:.81,metalness:.22});
     const dark=new T.MeshBasicMaterial({color:0x171314});
@@ -229,20 +230,20 @@ export class BossRewards {
     pen.fillStyle=gradient;pen.fillRect(0,0,64,64);
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
-    for(const [i,choice] of this.choices.entries()){
-      const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
+    for(const choice of rewards){
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
       const [width,length]=choice.footprint;
       // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
       const haloWidth=width+.22, haloLength=length+.22;
       const spill=rewardSpill(shadowTex,this.glow,new T.Vector2(haloWidth/width,haloLength/length));
-      const shadow=add(this.root,new T.PlaneGeometry(haloWidth,haloLength),spill,offset,.084,centerZ+.03);
+      const shadow=add(this.root,new T.PlaneGeometry(haloWidth,haloLength),spill,0,.084,centerZ+.03);
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
-      model.position.set(offset,.142,centerZ);
+      model.position.set(0,.142,centerZ);
       const reveal=canvasReveal(model,shadow,this.lamp,this.glow);
       this.root.add(model);
-      this.slots.push({id:choice.id,mark:this.root.localToWorld(model.position.clone()),offset,model,shadow,inHand:false,reveal});
+      const slot={id:choice.id,mark:v(),offset:0,model,shadow,inHand:false,reveal};
+      this.inventory.set(choice.id,{slot,rotation:model.children[0].quaternion.clone()});
     }
     const underKeeper=add(this.keeper.root,new T.PlaneGeometry(2.7,1.85),shade,0,.017,.05);
     underKeeper.rotation.x=-Math.PI/2;
@@ -252,6 +253,29 @@ export class BossRewards {
       this.seeds.push({angle:i*2.39996,speed:.36+fract(i*.427)*1.15,size:.019+.052*fract(i*.619+.23),delay:fract(i*.753+.161)});
     }
     this.root.add(this.clods);
+    this.open(owned,position,yaw,preview);
+  }
+  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,preview?:RewardId) {
+    this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
+    this.retreat=this.lastWinch=-1;
+    this.offered=false;
+    this.claimed=undefined;
+    this.reminderDue=offerReadyAt+reminderDelay;
+    this.root.position.set(position.x,groundY,position.z);
+    this.root.rotation.y=yaw;
+    this.choices=drawRewards(owned,preview);
+    this.slots.length=0;
+    for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
+    for(const [i,choice] of this.choices.entries()) {
+      const {slot,rotation}=this.inventory.get(choice.id)!;
+      slot.offset=(i+.5-this.choices.length/2)*2.24/this.choices.length;
+      slot.inHand=false;
+      slot.model.position.set(slot.offset,.142,choice.id==="grafted-point" ? .98 : 1.08);
+      slot.model.children[0].quaternion.copy(rotation);
+      slot.shadow.scale.x=-1; // Recompute the cropped quad at its new canvas position.
+      this.root.localToWorld(slot.mark.copy(slot.model.position));
+      this.slots.push(slot);
+    }
     this.root.updateMatrixWorld(true);
     this.root.localToWorld(this.opening.set(0,0,hatchZ));
     this.root.localToWorld(this.itemMark.set(0,.15,1.08));
@@ -337,10 +361,10 @@ export class BossRewards {
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
       this.keeperFloor,b>=0);
-    for(const {id,model,shadow,inHand,reveal} of this.slots){
+    for(const {id,model,shadow,inHand,reveal,offset} of this.slots){
       model.visible=id!==this.claimed && this.cloth.visible;
       shadow.visible=model.visible && !inHand;
-      if(model.visible && !inHand)reveal(this.roll.position.x);
+      if(model.visible && !inHand)reveal(this.roll.position.x,offset);
     }
     let count=0;
     const dustTime=b>=0?b-(packing.descend+.80):a-.10;
@@ -358,10 +382,13 @@ export class BossRewards {
     }
     this.clods.count=count;this.clods.instanceMatrix.needsUpdate=true;
   }
-  dispose(){
+  close(){
     this.lamp.setLit(false);
-    this.lamp.light.dispose();
     this.root.removeFromParent();
+  }
+  dispose(){
+    this.close();
+    this.lamp.light.dispose();
     const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>();
     this.root.traverse(o=>{if(o instanceof T.Mesh){
       geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);
