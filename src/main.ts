@@ -280,19 +280,23 @@ function updateChargeRings() {
 let equippedGem: T.Mesh | undefined;
 const gemFlash = {value:0};
 const gemOrientation = new T.Quaternion(), canvasOrientation = new T.Quaternion();
-const bloodReceiver: BloodReceiver = {
-  torso: fighterTorso,
-  alive: () => health > 0,
-  absorb(points) {
-    if(health<=0)return;
-    gemFlash.value=1;
-    const gain=Math.min(maxHealth-health,points);
-    if(gain>0){
-      healing.credit(gain);
-      setHealth(health+gain);
-    }
-  },
-};
+function amethystReceiver(source: "enemy" | "boss"): BloodReceiver {
+  return {
+    torso: fighterTorso,
+    alive: () => health > 0,
+    absorb(points) {
+      if (health <= 0) return;
+      if (source === "enemy") gemFlash.value = 1;
+      const gain = Math.min(maxHealth - health, points);
+      if (gain > 0) {
+        healing.credit(gain);
+        setHealth(health + gain);
+      }
+    },
+  };
+}
+const enemyBloodReceiver = amethystReceiver("enemy");
+const bossBloodReceiver = amethystReceiver("boss");
 let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
@@ -1182,8 +1186,8 @@ const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
 const shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
 );
-function addCorpse(corpse:DeathFX){
-  if(ownedRewards.has("sanguine-amethyst"))corpse.blood.recall(bloodReceiver);
+function addCorpse(corpse:DeathFX, receiver:BloodReceiver){
+  if(ownedRewards.has("sanguine-amethyst"))corpse.blood.recall(receiver);
   deaths.push(corpse);
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
@@ -1193,7 +1197,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
     wounds.delete(e);
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber)));
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -2268,7 +2272,7 @@ function updateEnemies(dt: number) {
       if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || swing >= cutEnd))) {
         healing.start(health, maxHealth, 1);
         rewardPending=boss.root.position.clone();
-        addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
+        addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse), bossBloodReceiver);
         fatalBossCut=undefined;
         boss=undefined;
       }
