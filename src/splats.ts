@@ -15,6 +15,7 @@ export type Splat = {
   rough?: number;
   fiber?: boolean;
   rewardChart?: [number, number, number];
+  clothFootprint?: [number, number];
   hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
 };
@@ -103,7 +104,11 @@ flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
 varying float centerDepth;
 
-#ifdef REWARD_SURFACE
+#ifdef KEEPER_TEXTILE
+attribute vec2 clothFootprint;
+flat varying vec2 clothUVStep;
+#endif
+#if defined(REWARD_SURFACE) || defined(KEEPER_CLOTH)
 attribute vec3 rewardChart;
 #endif
 vec3 rotateBy(vec4 q, vec3 v) {
@@ -131,14 +136,22 @@ void poseSleeve(vec3 rest,inout vec3 p,inout vec4 q){
   vec4 turn=armOrient[link];
   vec3 axis=vec3(0.,1.,0.);
   vec3 spine=armStart[link]+rotateBy(turn,axis*local);
+  vec3 crossSection=vec3(rest.x,0.,rest.z);
   if(abs(rest.y-at)<halfWidth){
     float t=.5+.5*(rest.y-at)/halfWidth;
     vec4 a=armOrient[bend],b=armOrient[bend+1];
     if(dot(a,b)<0.)b=-b;
     turn=normalize(mix(a,b,t));
-    spine=armStart[bend+1]+halfWidth*(rotateBy(b,axis)*t*t-rotateBy(a,axis)*(1.-t)*(1.-t));
+    vec3 incoming=rotateBy(a,axis),outgoing=rotateBy(b,axis);
+    spine=armStart[bend+1]+halfWidth*(outgoing*t*t-incoming*(1.-t)*(1.-t));
+    // The inside compresses into folds; a straight or stretched sleeve lies flat.
+    vec3 radial=crossSection/max(.001,length(crossSection));
+    float gather=max(0.,dot(rotateBy(turn,radial),outgoing-incoming))*4.*t*(1.-t);
+    float pleat=112.*(rest.y-at)+1.2*radial.z;
+    crossSection*=1.+.075*gather*cos(pleat);
+    spine+=rotateBy(turn,axis)*(.004*gather*sin(pleat));
   }
-  p=spine+rotateBy(turn,vec3(rest.x,0.,rest.z));
+  p=spine+rotateBy(turn,crossSection);
   q=followedBy(q,turn);
 }
 #endif
@@ -173,19 +186,25 @@ mat4 spineFrame(float z) {
   return (1.-t)*spineFrames[1]+t*spineFrames[2];
 }
 #endif
-#ifdef CAPE_CLOTH
+#if defined(CAPE_CLOTH) || defined(KEEPER_CLOTH)
 uniform mat4 capeBones[40];
 mat4 clothFrame(vec3 p){
-  float t=clamp((.018-p.y)/1.14,0.,1.);
-  vec2 uv=vec2(clamp(((p.x+.11*t*t)/(.18+.20*t)+1.)*2.,0.,4.),t*7.);
-  ivec2 cell=min(ivec2(uv),ivec2(3,6));
+  #ifdef KEEPER_CLOTH
+    const int cols=8, rows=5;
+    vec2 chart=clamp(rewardChart.xy,0.,1.);
+    float freedom=smoothstep(.02,.30,chart.y);
+  #else
+    const int cols=5, rows=8;
+    float t=clamp((.018-p.y)/1.14,0.,1.);
+    vec2 chart=vec2(clamp(((p.x+.11*t*t)/(.18+.20*t)+1.)*.5,0.,1.),t);
+    float freedom=smoothstep(.025,.23,-p.y);
+  #endif
+  vec2 uv=chart*vec2(cols-1,rows-1);
+  ivec2 cell=min(ivec2(uv),ivec2(cols-2,rows-2));
   vec2 f=uv-vec2(cell);
-  int i=cell.y*5+cell.x;
+  int i=cell.y*cols+cell.x;
   mat4 drape=(1.-f.y)*((1.-f.x)*capeBones[i]+f.x*capeBones[i+1])
-    + f.y*((1.-f.x)*capeBones[i+5]+f.x*capeBones[i+6]);
-  // The shoulder yoke is sewn over the gorget. Release the cloth gradually
-  // below it so a turn cannot pull the neckline through the cuirass.
-  float freedom=smoothstep(.025,.23,-p.y);
+    + f.y*((1.-f.x)*capeBones[i+cols]+f.x*capeBones[i+cols+1]);
   return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
@@ -321,7 +340,7 @@ void main() {
   posedRotation=vec4(curve.w*rotation.xyz+rotation.w*curve.xyz+cross(curve.xyz,rotation.xyz),
                      curve.w*rotation.w-dot(curve.xyz,rotation.xyz));
   #endif
-  #ifdef CAPE_CLOTH
+  #if defined(CAPE_CLOTH) || defined(KEEPER_CLOTH)
     mat4 skin=clothFrame(center);posed=(skin*vec4(center,1.)).xyz;
   #endif
   #ifdef CHIMERA_SPINE
@@ -373,7 +392,7 @@ void main() {
     modelView*=coatAxes;
   #elif defined(CHIMERA_RAM_NECK)
     modelView*=collarAxes;
-  #elif defined(CAPE_CLOTH) || defined(CHIMERA_SPINE)
+  #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE)
     modelView=modelView*mat3(skin);
   #endif
   #ifdef FAIRY_LIGHT
@@ -434,6 +453,9 @@ void main() {
   splatCenter = center;
   #ifdef REWARD_SURFACE
   textile=rewardChart;
+  #endif
+  #ifdef KEEPER_TEXTILE
+  clothUVStep=clothFootprint;
   #endif
   splatRadii = radii;
   splatRotation = rotation;
@@ -530,6 +552,10 @@ flat varying vec4 splatRotation;
 varying float centerDepth;
 #ifdef REWARD_SURFACE
 uniform sampler2D rewardAtlas,tailorAtlas;
+#endif
+#ifdef KEEPER_TEXTILE
+uniform vec2 clothCutSize;
+flat varying vec2 clothUVStep;
 #endif
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
@@ -724,18 +750,43 @@ void main() {
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
   #ifdef REWARD_SURFACE
-    if(textile.z==13.){
-      vec2 woolUV=1.-abs(mod(vec2(surface.x*6.+surface.y*.91,surface.z*6.+surface.y*4.),2.)-1.);
-      float weave=texture2D(rewardAtlas,(vec2(.02)+woolUV*.96)/vec2(3.,2.)).r;
-      lit*=.81+1.35*sqrt(weave);
-    }else if(textile.z>=7.){
+    #ifdef KEEPER_TEXTILE
+    vec2 cutUV=textile.xy+unitSurface.xy*clothUVStep;
+    if(textile.z>=13.){
+      // Cut the weave in garment space. Splat footprints carry it across the
+      // moving surface; fine yarn averages out as it approaches a screen pixel.
+      vec2 loom=cutUV*clothCutSize;
+      vec2 uv=1.-abs(mod(loom*2.7,2.)-1.);
+      vec3 fibers=texture2D(rewardAtlas,(vec2(.025)+uv*.95)/vec2(3.,2.)).rgb;
+      float nap=sqrt(dot(fibers,vec3(.26,.56,.18)));
+      float chevron=abs(fract(loom.x/.060)-.5)*.060;
+      float yarn=(loom.y+chevron)/.0105;
+      float twill=cos(6.28318*yarn)*(1.-smoothstep(.16,.62,fwidth(yarn)));
+      float rib=cos(6.28318*loom.x/.060)*(1.-smoothstep(.18,.66,fwidth(loom.x/.060)));
+      float grazing=pow(1.-abs(dot(normalWorld,viewDirection)),3.);
+      vec3 wool=baseColor*(.65+2.3*nap+.14*twill+.105*rib);
+      if(textile.z==14.){
+        float line=loom.x/.044, width=max(.045,.5*fwidth(line));
+        float stripe=(1.-smoothstep(.035,.035+width,abs(fract(line+.5)-.5)))*(1.-smoothstep(.25,.7,width));
+        wool=mix(wool,vec3(.156,.137,.130),.60*stripe);
+      }
+      lit=wool*(illumination+vec3(.29,.27,.27)*grazing)+baseColor*.16*grazing;
+    }else
+    #else
+    vec2 cutUV=textile.xy+.012*unitSurface.xy;
+    #endif
+    if(textile.z>=7.){
       float tile=textile.z-7.;
-      vec2 uv=textile.xy+.012*unitSurface.xy;
+      vec2 uv=cutUV;
       if(tile==2.)uv=vec2(.5+.5*(surface.x-textile.y)/textile.x,(surface.z+.234)/.307);
       if(tile==3. || tile==5.)uv=1.-abs(mod(vec2(surface.x*6.9+surface.y*4.1,surface.z*4.1+surface.y*1.7),2.)-1.);
       vec2 cell=vec2(mod(tile,3.),1.-floor(tile/3.));
       vec3 scan=texture2D(tailorAtlas,(cell+clamp(uv,.015,.985))/vec2(3.,2.)).rgb;
-      lit=mix(lit,scan*(.58+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
+      if(tile==0.){
+        float pile=sqrt(dot(scan,vec3(.35,.52,.13)));
+        float rim=pow(1.-abs(dot(normalWorld,viewDirection)),2.);
+        lit=baseColor*(.65+2.8*pile)*(illumination+vec3(.52,.38,.39)*rim);
+      }else lit=mix(lit,scan*(.58+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
     }else if(textile.z>=0.){
       float tile=textile.z;
       vec2 uv=textile.xy;
@@ -1300,6 +1351,10 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
+  if(splats.some(s=>s.clothFootprint)){
+    geometry.setAttribute("clothFootprint",new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>s.clothFootprint??[0,0])),2));
+  }
   if(splats.some(s=>s.rewardChart)){
     geometry.setAttribute("rewardChart",new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>s.rewardChart??[0,0,-1])),3));

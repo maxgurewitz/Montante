@@ -86,6 +86,48 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
   }
 });
 
+test("the keeper's woven coat stays sewn at the seams while its hems swing and settle", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
+  for(const hz of [30,120]){
+    const keeper=new LiftKeeper(), floor=()=>0;
+    try {
+      keeper.pose(0,keeperTravel,0,1,1,1,floor);
+      const panels=keeper.cloth.panels;
+      assert.equal(panels.length,3);
+      const hem=()=>panels.map(({grid})=>grid.rest.slice(-grid.columns).map((p,j)=>
+        p.clone().applyMatrix4(grid.bones[grid.rest.length-grid.columns+j]).sub(p)));
+      const apart=(a,b)=>a.map((row,i)=>Math.max(...row.map((p,j)=>p.distanceTo(b[i][j]))));
+      let still, advancing, reversing;
+      for(let frame=1;frame<=4*hz;frame++){
+        const time=frame/hz;
+        // Keep the underlying pose fixed to isolate inertia from the gait.
+        keeper.root.position.z=1.4*(Math.min(Math.max(time-.8,0),.65)-Math.min(Math.max(time-2.6,0),.65));
+        keeper.cloth.update(time,keeper.root,keeper.trunk,floor);
+        if(frame===Math.round(.8*hz))still=hem();
+        if(frame===Math.round(1.35*hz))advancing=hem();
+        if(frame===Math.round(3.16*hz))reversing=hem();
+        for(const {grid} of panels){
+          for(let j=0;j<grid.columns;j++){
+            const pin=grid.rest[j];
+            assert.ok(pin.distanceTo(pin.clone().applyMatrix4(grid.bones[j]))<1e-5);
+          }
+          assert.ok(grid.pos.every(p=>p.y>=0 && Number.isFinite(p.lengthSq())));
+        }
+      }
+      assert.ok(apart(advancing,reversing).every(d=>d>.005),"each panel changes direction");
+      assert.ok(apart(still,hem()).every(d=>d<.005),"heavy cloth settles after the return");
+      for(const {mesh} of panels){
+        const chart=mesh.geometry.getAttribute("clothFootprint");
+        assert.equal(chart.count,mesh.geometry.getAttribute("center").count);
+        assert.ok(chart.getX(0)>0 && chart.getY(0)>0);
+      }
+    } finally {
+      keeper.root.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
+    }
+  }
+});
+
 test("the winged sprint accelerates quicker, widens the camera beyond a normal sprint and carves steeper turns", () => {
   const direction = new Vector2(0,1);
   const base = new Vector2(), winged = new Vector2();

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { scannedFace } from "./scannedFace";
+import { CoatPanel, KeeperCloth } from "./keeperCloth";
 import { KeeperArm } from "./keeperArm";
 import { enemyAtlas } from "./enemyAtlases";
 import { cloud, type Splat } from "./splats";
@@ -12,7 +13,7 @@ type Dye=(a:number,t:number)=>number;
 // All the samples of a rigid part share a draw call, including its seams,
 // rivets and individual hairs. The thin axis of each surface follows its normal.
 class Sculpture {
-  constructor(private tile=-1,private readonly samples:Splat[]=[]){}
+  constructor(private tile=-1,private readonly samples:Splat[]=[],private readonly clothSize?:[number,number]){}
   oval(p:T.Vector3, r:T.Vector3, c:number, m=0, q?:T.Quaternion){
     this.samples.push({p:p.toArray(),s:r.toArray(),c,m,q,rough:m>.4?.32:.8});
   }
@@ -25,7 +26,7 @@ class Sculpture {
   line(points:T.Vector3[],w:number,c:number,metal=0){
     for(let i=1;i<points.length;i++)this.stroke(points[i-1],points[i],w,c,w,metal);
   }
-  sheet(shape:Shape,cols:number,rows:number,color:number|Dye,metal=0,tile=this.tile,chart?:(p:T.Vector3,t:number)=>[number,number,number]){
+  sheet(shape:Shape,cols:number,rows:number,color:number|Dye,metal=0,tile=this.tile,chart?:(p:T.Vector3,t:number,u:number)=>[number,number,number]){
     for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
       const a=(i+.5)/cols,t=(j+.5)/rows,p=shape(a,t);
       const du=shape(a+.48/cols,t).sub(shape(a-.48/cols,t));
@@ -34,8 +35,15 @@ class Sculpture {
       if(n.lengthSq()<1e-14)continue;
       du.normalize();n.normalize();
       const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(du,n.clone().cross(du),n));
-      this.oval(p,v(.86*w,.86*h,Math.max(.001,.14*Math.min(w,h))),typeof color==="number"?color:color(a,t),metal,q);
-      this.samples[this.samples.length-1].rewardChart=chart?chart(p,t):[a,t,tile===6?(Math.sin(tau*a)>.18?0:5):tile];
+      const thickness=(this.clothSize ? .065 : .14)*Math.min(w,h);
+      this.oval(p,v(.86*w,.86*h,Math.max(.001,thickness)),typeof color==="number"?color:color(a,t),metal,q);
+      const sample=this.samples[this.samples.length-1];
+      const uv=sample.rewardChart=chart?chart(p,t,a):[a,t,tile===6?(Math.sin(tau*a)>.18?0:5):tile];
+      if(this.clothSize){
+        const du=chart?chart(p,t,a+1/cols)[0]-uv[0]:1/cols;
+        const dv=chart?chart(p,t+1/rows,a)[1]-uv[1]:1/rows;
+        sample.clothFootprint=[.86*du,.86*dv];
+      }
     }
   }
   mesh(){
@@ -43,13 +51,17 @@ class Sculpture {
     if(mesh.geometry.hasAttribute("rewardChart")){
       const mat=mesh.material as T.ShaderMaterial;
       mat.defines.REWARD_SURFACE=1;mat.uniforms.rewardAtlas=enemyAtlas("./keeper-materials.webp");
+      if(this.clothSize){
+        mat.defines.KEEPER_TEXTILE=1;
+        mat.uniforms.clothCutSize={value:new T.Vector2(...this.clothSize)};
+      }
       mat.uniforms.tailorAtlas=enemyAtlas("./tailor-materials.webp");
     }
     return mesh;
   }
 }
 
-const textile={velvet:7,damask:8,deerskin:10,linen:11,calf:12} as const;
+const textile={velvet:7,damask:8,deerskin:10,linen:11,calf:12,wool:13,stripe:14} as const;
 
 export function moccasin(side:number){
   const s=new Sculpture(textile.deerskin);
@@ -92,8 +104,9 @@ export function moccasin(side:number){
 const curve=(points:number[][])=>new T.CatmullRomCurve3(points.map(([x,y,z])=>v(x,y,z)));
 const wool=0x413a3c, lapel=0x534448, fob=0xa18b59, ivory=0xd9cdb7;
 const gaussian=(x:number)=>Math.exp(-x*x);
-function torso(){
-  const s=new Sculpture(13);
+function keeperCoat(){
+  const panels:CoatPanel[]=[];
+  const s=new Sculpture(textile.wool,[],[1.65,.625]);
   // Half breadth, front depth and back depth, from the coat waist to the neck.
   const cut=curve([[.208,.161,.161],[.236,.204,.204],[.25,.205,.248],[.28,.194,.28],
     [.325,.177,.296],[.344,.151,.261],[.288,.124,.205],[.098,.095,.093]]);
@@ -109,13 +122,18 @@ function torso(){
   for(const side of [-1,1]){
     const tail=(u:number,t:number)=>{
       const a=side*(.47+u*(Math.PI-.493)+.70*t*(1-u));
-      const p=body(a,0), pleat=.019*t*Math.cos(a*10-.42)*Math.sin(Math.PI*u);
+      const p=body(a,0), pleat=.032*t*Math.cos(a*9-.42)*Math.sin(Math.PI*u);
       return p.add(v(Math.sin(a)*(.075*t+pleat),-t*(.22+.190*u)+.048*t*t,
         Math.cos(a)*(.081*t+pleat)-.131*t*t));
     };
-    s.sheet(tail,29,18,wool);
-    s.sheet((u,t)=>tail(.008+.045*u,t).add(v(-side*.003,0,.004)),4,16,0x593139,0,textile.velvet);
-    s.line(Array.from({length:21},(_,i)=>tail(i/20,1)),.0045,0x5a5259);
+    const skirt=new Sculpture(textile.wool,[],[.68,.37]);
+    skirt.sheet(tail,32,22,wool);
+    skirt.sheet((u,t)=>tail(.008+.045*u,t).add(v(-side*.003,0,.004)),4,18,0x593139,0,textile.velvet,
+      (_p,t,u)=>[.008+.045*u,t,textile.velvet]);
+    skirt.sheet((u,t)=>tail(u,.974+.026*t).add(v(side*.002,0,-.002)),32,2,0x625456,0,-1,
+      (_p,t,u)=>[u,.974+.026*t,-1]);
+    const panel=skirt.mesh();panel.name=(side<0?"Left":"Right")+" coat tail";
+    panels.push(new CoatPanel(panel,tail,false));
     s.line(Array.from({length:18},(_,i)=>body(side*(Math.PI-.49-.19*i/17),.13+.71*i/17,.004)),.0026,0x595153);
   }
   // A short Inverness cape falls from the neck over the upper back. Its
@@ -123,17 +141,24 @@ function torso(){
   const cape=(u:number,t:number)=>{
     const a=.61+u*(tau-1.22), rear=(1-Math.cos(a))*.5;
     const h=1-t*(.44+.22*rear);
-    const p=body(a,h,.011+(.028+.037*rear)*Math.sin(Math.PI*t*.8));
+    const fluting=.020*Math.cos(9*a+.74*t)*t*t;
+    const p=body(a,h,.014+(.030+.037*rear)*Math.sin(Math.PI*t*.8)+fluting);
     p.y+=.112*rear*Math.sin(Math.PI*t)+.012*t*Math.cos(12*a);
     p.z-=.034*rear*t;
     return p;
   };
-  s.sheet(cape,64,18,0x50434a);
-  s.line(Array.from({length:57},(_,i)=>cape(i/56,1)),.0045,0x75646a);
-  for(const d of [-1,1]){
-    const edge=d<0?0:1;
-    s.line(Array.from({length:20},(_,i)=>cape(edge,i/19)),.0041,0x58454a);
+  const capelet=new Sculpture(textile.wool,[],[1.68,.38]);
+  capelet.sheet(cape,64,23,0x51484d);
+  const binding=(u:number,t:number)=>{
+    const p=cape(u,t), a=.61+u*(tau-1.22);
+    return p.add(v(.004*Math.sin(a),.001,.004*Math.cos(a)));
+  };
+  capelet.sheet((u,t)=>binding(u,.968+.032*t),64,3,0x715e5c,0,-1,(_p,t,u)=>[u,.968+.032*t,-1]);
+  for(const edge of [0,.992]){
+    capelet.sheet((u,t)=>binding(edge+.008*u,t),3,23,0x5b4850,0,-1,(_p,t,u)=>[edge+.008*u,t,-1]);
   }
+  const mantle=capelet.mesh();mantle.name="Inverness capelet";
+  panels.push(new CoatPanel(mantle,cape,true));
   const vest=(u:number,h:number)=>body((u-.5)*(.98+.26*h),.05+.83*h,.005)
     .add(v(0,-.048*(1-Math.abs(2*u-1))*(1-h)**3,0));
   s.sheet(vest,29,28,0x846348,0,textile.damask);
@@ -143,7 +168,7 @@ function torso(){
       const a=.055+.31*h+u*(.18+.28*Math.sin(Math.PI*h)-notch);
       return body(side*a,.20+.77*h,.013+.010*Math.sin(Math.PI*u));
     };
-    s.sheet(lap,13,28,lapel);
+    s.sheet(lap,13,28,lapel,0,textile.velvet);
     s.line(Array.from({length:27},(_,i)=>lap(1,i/26)),.0033,0x726169);
     const pocket=Array.from({length:8},(_,i)=>body(side*(.27+.39*i/7),.22+.033*i/7,.014));
     s.line(pocket,.006,0x3a3033);
@@ -155,7 +180,9 @@ function torso(){
   for(let i=0;i<4;i++)s.oval(body(.02,.11+i*.132,.018),v(.008,.009,.006),fob,.46);
   s.line(Array.from({length:22},(_,i)=>body(.03+.53*i/21,.40-.135*Math.sin(Math.PI*i/21),.021)),.0039,fob,.68);
   s.sheet((u,h)=>{const a=tau*u;return body(a,1,.005).add(v(0,h*.060,0));},32,5,ivory,0,textile.linen);
-  return s.mesh();
+  const trunk=s.mesh();
+  trunk.add(...panels.map(p=>p.mesh));
+  return {trunk,cloth:new KeeperCloth(panels)};
 }
 function keeperHead(){
   const scan=scannedFace();
@@ -304,7 +331,7 @@ function poseLimb(limb:Limb,base:T.Vector3,goal:T.Vector3,pole:T.Vector3){
   }
 }
 function trouser(length:number,r0:number,r1:number){
-  const s=new Sculpture(13);
+  const s=new Sculpture(textile.stripe,[],[tau*(r0+r1)/2,length]);
   const surface=(u:number,t:number)=>{
     const a=tau*u;
     const drape=.005*Math.cos(a*5+t*2)+.004*Math.sin(24*t+a*1.6)*Math.sin(Math.PI*t);
@@ -312,12 +339,13 @@ function trouser(length:number,r0:number,r1:number){
     const round=Math.sqrt(Math.max(0,1-(Math.max(0,Math.abs(2*t-1)-.82)/.18)**2));
     return v(Math.cos(a)*r*round,t*(length+.064)-.032,Math.sin(a)*r*.87*round);
   };
-  s.sheet(surface,24,19,u=>Math.cos(u*tau*13)>.89?0x675c5c:0x50474c);
+  s.sheet(surface,24,19,0x50474c);
   s.line(Array.from({length:14},(_,i)=>surface(.25,i/13)),.0026,0x716669);
   return s.mesh();
 }
 function tailoredSleeve(lengths:readonly [number,number,number],support:boolean){
-  const s=new Sculpture(13),[a,b,c]=lengths, length=a+b+c;
+  const [a,b,c]=lengths, length=a+b+c;
+  const s=new Sculpture(textile.wool,[],[support ? .36 : .40,length]);
   const shape=(u:number,t:number)=>{
     const angle=tau*u,y=-.035+(length+.038)*t;
     const taper=T.MathUtils.lerp(support ? .077 : .089,.037,t**.72);
@@ -393,10 +421,13 @@ type KeeperSide={side:number;leg:Limb;support:KeeperArm;working:KeeperArm};
 export class LiftKeeper {
   readonly root=new T.Group();
   readonly bones:{node:T.Mesh}[]=[];
-  private readonly trunk=torso();
+  private readonly trunk:T.Mesh;
+  private readonly cloth:KeeperCloth;
   private readonly head=keeperHead();
   private readonly sides:KeeperSide[]=[];
   constructor(){
+    const {trunk,cloth}=keeperCoat();
+    this.trunk=trunk;this.cloth=cloth;
     this.root.name="Lift keeper";
     this.trunk.name="Keeper coat";this.head.name="Keeper head";
     this.head.scale.setScalar(.66);
@@ -411,6 +442,12 @@ export class LiftKeeper {
         new KeeperArm(this.root,name+" "+pair,tailoredSleeve(lengths,support),keeperHand(side),lengths);
       this.sides.push({side,leg,support:arm("lower",[.41,.435,.462],true),
         working:arm("upper",[.455,.495,.525],false)});
+    }
+    for(const {leg,support,working} of this.sides){
+      this.cloth.addLimb(leg.upper,leg.lower,.104);
+      this.cloth.addLimb(leg.lower,leg.end,.072);
+      this.cloth.addLimb(support.links[0],support.links[1],.085);
+      this.cloth.addLimb(working.links[0],working.links[1],.10);
     }
     this.root.traverse(node=>{if(node instanceof T.Mesh)this.bones.push({node});});
   }
@@ -480,5 +517,6 @@ export class LiftKeeper {
       const across=back.clone().cross(aim).normalize();
       working.hand.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across,aim.clone().cross(across),aim));
     }
+    this.cloth.update(time,this.root,this.trunk,floor);
   }
 }
