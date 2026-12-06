@@ -17,7 +17,7 @@ import { bossStagger, heavyAttacks } from "./heavyAttack";
 import { RoarMouth, type HeatHaze } from "./heatHaze";
 import { LionSkin, lionMounts } from "./lionSkin";
 import { lionLimb } from "./lionLimbs";
-import { chimeraModel, serpentSections, type ChimeraStudy } from "./chimeraModel";
+import { chimeraModel, lionShoulder, serpentSections, type ChimeraStudy } from "./chimeraModel";
 import { LionMane } from "./lionMane";
 import { FurSpring } from "./fur";
 import { RamNeckMotion, ramCollarFrame, ramContact, ramHeadCenter, ramMesh, ramLip, ramJoint, ramJointAxis, ramShoulder } from "./chimeraRam";
@@ -25,7 +25,6 @@ import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
-const lionShoulder = v(.12,.24,-.90);
 const identityRotation = new T.Quaternion();
 const up = v(0, 1, 0),
   tau = Math.PI * 2,
@@ -136,7 +135,7 @@ export class Chimera {
   private readonly eyes: ChimeraEyes[];
   private jaws = new Map<number,Part>();
   private necks: Part[] = [];
-  private ramFur: FurSpring[];
+  private readonly furSprings: FurSpring[];
   private readonly ramMotion: RamNeckMotion;
   private readonly ramCollar = [new T.Matrix4(),new T.Matrix4(),new T.Matrix4()];
   private readonly torsoToNeck = new T.Matrix4();
@@ -214,7 +213,7 @@ export class Chimera {
     residualRotation:T.Quaternion; residualOffset:T.Vector3;
   }>();
   private hide(parent:T.Object3D, p:T.Vector3, geometry:T.BufferGeometry, tile:number):Part {
-    const mesh = splatMesh(geometry);
+    const mesh = splatMesh(geometry, tile === 0); // The lion nape also carries textured guard hairs.
     mesh.material.defines.CHIMERA_HIDE = 1;
     mesh.material.uniforms.bossHide = enemyAtlas("./chimera-hide.webp");
     mesh.material.uniforms.hideTile = {value:tile};
@@ -298,7 +297,11 @@ export class Chimera {
     this.lionMouth=new RoarMouth(this.heads[Lion].node,v(0,-.13,-.49),this.jaws.get(Lion)!.node);
     this.ramMouth=new RoarMouth(this.heads[Ram].node,ramLip);
     this.ramMotion=new RamNeckMotion(ramNeck.node,this.heads[Ram].node);
-    this.ramFur=[new FurSpring(ramNeck.node,ramJoint,28),new FurSpring(this.heads[1].node,v(0,-.24,-.31),24)];
+    this.furSprings = [
+      new FurSpring(this.body, v(.04,.49,.20), 30),
+      new FurSpring(ramNeck.node, ramJoint, 28),
+      new FurSpring(this.heads[Ram].node, v(0,-.24,-.31), 24),
+    ];
     this.snake.minBendDot=.57;
     // Each section spans the full distance between two points on the animated spine.
     for (let i=0; i<this.snake.lengths.length; i++) {
@@ -830,7 +833,7 @@ export class Chimera {
     for(const head of this.hanging.values()) head.update(dt);
     this.updateCollar();
     this.mane.update(dt);
-    for(const spring of this.ramFur) spring.update(this.time);
+    for(const spring of this.furSprings) spring.update(this.time);
     this.observeHeads(dt);
   }
 

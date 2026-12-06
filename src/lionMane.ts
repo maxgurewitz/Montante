@@ -27,6 +27,74 @@ function binding(p:T.Vector3) {
   return [angle*sectors/tau,layer,length];
 }
 
+// Strand placement uses the actual coat on each moving part. The same track in
+// torso bind space carries the ruff over the neck seam, around the ram's
+// shoulder and back onto the midline above the hindquarters.
+export function dorsalLocks(skin: readonly Splat[], mount: T.Vector3): Splat[] {
+  const locks: Splat[] = [];
+  let seed = 84463;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const colors = [0x302823, 0x3d312b, 0x49382f, 0x584539, 0x6a5445];
+  const roots = [0x292222, 0x302625, 0x392e29, 0x40322c];
+  const point = v(), normal = v(), flow = v(), across = v(), root = v(), direction = v();
+  const basis = new T.Matrix4(), u = v(), face = v(), centerPoint = v();
+  function addStrand(width: number, thickness: number, color: number, guardHair: boolean) {
+    const halfLength = direction.length() * .5;
+    centerPoint.copy(root).addScaledVector(direction, .5);
+    direction.normalize();
+    u.crossVectors(direction, normal).normalize();
+    const q = new T.Quaternion().setFromRotationMatrix(basis.makeBasis(u, direction, face.crossVectors(u, direction)));
+    locks.push({ p: centerPoint.toArray(), q, c: color, s: [width, halfLength, thickness],
+      ...(guardHair ? { fiber: true } : { skin: "undercoat" }) });
+  }
+  for (const sample of skin) {
+    if (sample.fiber || !sample.q) continue;
+    point.fromArray(sample.p).add(mount);
+    if (point.z < -1.36 || point.z > 1.09 || point.y < .19) continue;
+    const along = smooth(point.z, -1.10, 1.09);
+    const shoulder = Math.exp(-((point.z + .20) ** 2) / .24);
+    const center = .12 * (1 - along) + .096 * shoulder;
+    const width = (.19 - .082 * along) * (1 - .85 * smooth(point.z, .68, 1.12));
+    const acrossTrack = (point.x - center) / width;
+    if (Math.abs(acrossTrack) > 1.08) continue;
+    normal.set(0, 0, 1).applyQuaternion(sample.q);
+    if (normal.y < .38) continue;
+    const edge = 1 - smooth(Math.abs(acrossTrack), .58, 1.08);
+    const crest = (1 - .64 * along) * edge;
+    // Count follicles by covered area so the densely sampled collar and the
+    // more widely spaced torso plates grow hair at the same density.
+    const density = 1120 * sample.s[0] * sample.s[1] * (.24 + .76 * edge);
+    const count = Math.floor(density + random());
+    flow.set(.25 * acrossTrack - .11 * along, 0, 1);
+    flow.addScaledVector(normal, -flow.dot(normal)).normalize();
+    across.crossVectors(flow, normal).normalize();
+    for (let j = 0; j < count; j++) {
+      root.fromArray(sample.p)
+        .addScaledVector(across, (random() - .5) * sample.s[0])
+        .addScaledVector(flow, (random() - .5) * sample.s[1])
+        .addScaledVector(normal, -.008);
+      const sweep = .10 + .12 * crest + .045 * random();
+      const lift = (.024 + .096 * crest) * (.75 + .44 * random());
+      const splay = (random() - .5) * .043 + .028 * acrossTrack;
+      const shade = Math.floor(random() * 4);
+      // A coat of short overlapping locks gives the long, translucent guard
+      // hairs a dark bed. Break it into smaller, lower locks at the margins.
+      direction.copy(flow).multiplyScalar(sweep * .75)
+        .addScaledVector(across, splay * .6).addScaledVector(normal, lift * .38);
+      addStrand(.012 + .013 * crest, .006 + .008 * crest, roots[shade], false);
+      for (let hair = 0; hair < 3; hair++) {
+        const fan = hair - 1, length = .78 + .32 * random();
+        direction.copy(flow).multiplyScalar(sweep * length)
+          .addScaledVector(normal, lift * length)
+          .addScaledVector(across, splay + fan * (.010 + .022 * random()));
+        const color = colors[shade + (fan && random() < .32 ? 1 : 0)];
+        addStrand((.011 + .007 * crest) * (fan ? .65 : 1), .004, color, true);
+      }
+    }
+  }
+  return locks;
+}
+
 export class LionMane {
   private readonly rest:T.Vector3[][]=[];
   readonly guides:SecondaryChain[]=[];

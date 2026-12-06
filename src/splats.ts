@@ -358,7 +358,7 @@ void main() {
     int limb=(bind.z>0.?2:0)+(bind.x>0.?1:0);
     mat4 backbone=spineFrame(bind.z),upper=limbFrames[limb];
     mat4 skin=bodyToSkin*((1.-weight)*backbone+weight*upper);
-    vec4 restPoint=vec4(bind,1.);
+    vec4 restPoint=vec4(posed+bindOffset,1.);
     posed=(skin*restPoint).xyz;
     // Stretch and tilt each surface patch along with its neighbours through
     // the axilla. Moving only their centres leaves slits on a reaching leg.
@@ -1074,9 +1074,16 @@ void main() {
     // Mirror at boundaries to keep the dye and grain continuous across splats.
     vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
     float grain=texture2D(guardHair,vec2(.12+.76*uv.x,.10+.72*uv.y)).r;
+    #if defined(CHIMERA_COAT) || defined(CHIMERA_RAM) || defined(CHIMERA_HIDE)
+    // Short interlocking locks support the sparse, light-catching guard hairs.
+    vec2 strandUV=.5+.5*unitSurface.xy;
+    vec3 strands=texture2D(guardHair,strandUV).rgb;
+    lit=baseColor*(.60+.29*sky+.50*sunlight+.26*emberColor)*(.63+.58*grain+.63*strands.r);
+    #else
     vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
     vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
     lit=mix(lit,pelt*illumination,.32)*(.78+.44*grain);
+    #endif
   }else if(metal<0.){
     float t=clamp(.5+.5*unitSurface.y,0.,1.);
     float seed=fract(dot(splatCenter,vec3(31.7,29.1,51.3)));

@@ -3,7 +3,7 @@ import { orbitalSculpt } from "./chimeraEyes";
 import { ramHeadGeometry, ramNeckGeometry } from "./chimeraRam";
 import { sculptSamples, type SculptLayout } from "./creatureSculpt";
 import { lionLimbGeometry } from "./lionLimbs";
-import { LionMane } from "./lionMane";
+import { dorsalLocks, LionMane } from "./lionMane";
 import { keepLionCheek, sculptLionMouth } from "./lionMouth";
 import { LionSkin } from "./lionSkin";
 import { splatGeometry, type Splat } from "./splats";
@@ -12,6 +12,7 @@ import studies from "./chimera-study.json";
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const tau = Math.PI*2;
 export const serpentSections = 12;
+export const lionShoulder = v(.12,.24,-.90);
 
 // Lay tangent splats over curved skins, then comb individual mane locks through them.
 class Sculpt {
@@ -101,6 +102,7 @@ function studyGeometry(row:0|2|3) {
   if(row!==3) skull.push(...orbitalSculpt(row,skull));
   if(row===0) sculptLionMouth(skull,mandible);
   const maneMap=row===0 ? LionMane.dress(skull) : undefined;
+  if (row===3) skull.push(...dorsalLocks(skull, v()));
   const pieces = (row===3 ? LionSkin.partition(skull) : [skull]).map(splatGeometry);
   if (maneMap) {
     pieces[0].setAttribute("maneGuide",new T.InstancedBufferAttribute(maneMap,3));
@@ -113,6 +115,7 @@ function buildModel() {
   const torso = studyGeometry(3);
   const neck = new Sculpt();
   neck.tube([v(),v(0,.12,-.18),v(0,.18,-.44)],t=>.39*(1-.20*t),0x352d2a,20,22);
+  neck.samples.push(...dorsalLocks(neck.samples, lionShoulder));
   const tail = Array.from({length:serpentSections},(_,i)=>{
     const segment = new Sculpt();
     segment.sheet((a,t)=>{

@@ -2,6 +2,7 @@
 // its overlapping horn, cheek and beard silhouettes are never used as solid geometry.
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
+import { dorsalLocks } from "./lionMane";
 import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
@@ -157,6 +158,9 @@ class RamCoat {
         q,s:[width,length.length()*0.55,0.004],fiber:true,c:new T.Color(colors[Math.floor(this.random()*colors.length)]).lerp(new T.Color(0x977656),rootTone?.(t) ?? 0).getHex()});
     }
   }
+  growLionRuff() {
+    for (const lock of dorsalLocks(this.samples, ramShoulder)) this.add(lock);
+  }
   geometry() {
     const geometry=splatGeometry(this.samples);
     geometry.setAttribute("ramMap",new T.InstancedBufferAttribute(new Float32Array(this.maps),3));
@@ -196,10 +200,11 @@ function upperNeck():Surface {
 // bind pose. Azimuth follows its cross-section, so the outside of the collar
 // can run down the scapula while the inside crosses the ridge of the spine.
 function witherContour(torso:T.BufferGeometry, radius:number) {
+  const finish=torso.getAttribute("finish");
   const centers=torso.getAttribute("center"), angles:number[]=[],zs:number[]=[],rs:number[]=[];
   for(let i=0;i<centers.count;i++){
     const x=centers.getX(i),y=centers.getY(i),z=centers.getZ(i);
-    if(y<-.10 || z< -1.16 || z>.70)continue;
+    if(finish.getX(i)<0 || y<-.10 || z< -1.16 || z>.70)continue;
     angles.push(Math.atan2(-x,y));zs.push(z);rs.push(Math.hypot(x,y));
   }
   const ring:T.Vector3[]=[];
@@ -249,6 +254,7 @@ export function ramNeckGeometry(torso:T.BufferGeometry) {
     const along=neck(a,Math.max(0,t-.009)).p.sub(neck(a,Math.min(1,t+.009)).p).normalize();
     return along.multiplyScalar(.037+.057*T.MathUtils.smoothstep(t,.20,.84)+.019*Math.max(0,-Math.sin(a)));
   },(a,t)=>t>.20+.10*Math.sin(3*a),t=>1-T.MathUtils.smoothstep(t,.27,.69));
+  coat.growLionRuff();
   return coat.geometry();
 }
 
