@@ -67,8 +67,8 @@ Precise object edit for a registered 3D game albedo atlas. Edit target is the su
 The built-in image generator supplied the [jackal atlas](../src/creatures/jackal.webp). Its front, profile and rear silhouettes were baked into [articulated splat geometry](../src/creatures/jackal.json). The greatbow, string and arrows are procedural.
 
 <details>
-<summary>Image generation prompt</summary>
+<summary>Art direction</summary>
 
-A transparent 3-column, 4-row anatomical texture atlas of one towering Egyptian jackal archer. Front, left-facing profile, rear in each row. Isolate the head, torso, single arm, and single leg in that row order. Align the twelve complete pieces in evenly spaced cells with clear transparent gutters. Weathered charcoal jackal fur, tall erect pointed ears, long narrow black muzzle, amber eyes, broad tarnished gold and lapis collar, pale pleated linen kilt, bronze wrist and ankle cuffs, long sinewy arms with clawed humanoid hands, digitigrade legs and jackal paws. Realistic dark-fantasy creature study in neutral diffuse light. Torso runs from neck to hips without limbs. Arm and leg hang vertically. No text, weapons, floor, blood, scenery or extra figures.
+A bare-furred Egyptian jackal with an obsidian coat, cool graphite guard hairs, amber eyes, upright blade-shaped ears and a long tapered muzzle. The front, left profile and rear views register the skull, rib cage, arms and digitigrade legs. The model carries its greatbow in the left hand. Its ears, hocks and paws articulate separately.
 
 </details>

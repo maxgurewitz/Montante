@@ -2501,8 +2501,13 @@ function updateEnemies(dt: number) {
             vz = (dz * radial + dx * flank) / d;
           }
           if (archer && visible && choice==="bow" && !occupied) {
-            // Plant the feet and finish turning before raising the greatbow.
-            vx=vz=0;
+            // Circle to the next firing position and ease onto the lead paw
+            // before the draw. The gait is driven by the actual distance moved.
+            const travel=T.MathUtils.smoothstep(e.timer,.16,.64);
+            const flank=.76*e.attackSide*travel;
+            const approach=T.MathUtils.clamp((d-greatbow.preferredRange)*.35,-.38,.38)*travel;
+            vx=(dx*approach-dz*flank)/d;
+            vz=(dz*approach+dx*flank)/d;
           } else if (archer && !visible && d>greatbow.meleeRange && d<greatbow.range) {
             const lane=archerLane(-dx,-dz,d,e.attackSide);
             vx=lane.x; vz=lane.y;

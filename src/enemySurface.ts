@@ -9,12 +9,14 @@ export type EnemyPart =
   | "hip"
   | "spine"
   | "head"
+  | "ear"
   | "neck"
   | "jaw"
   | "arm"
   | "forearm"
   | "thigh"
   | "shin"
+  | "pastern"
   | "foot"
   | "tail";
 const axisX = new THREE.Vector3(1, 0, 0);
@@ -245,7 +247,7 @@ class Sculpt {
       out = new THREE.Vector3(),
       base = new THREE.Vector3(),
       matrix = new THREE.Matrix4();
-    const colors = form === monkeyForm ? [0x4f4131,0x6a5944,0x87735a,0xa18c70] : wolf
+    const colors = form === jackalForm ? [0x23232a,0x303039,0x434349,0x666568] : form === monkeyForm ? [0x4f4131,0x6a5944,0x87735a,0xa18c70] : wolf
       ? [0x22272a, 0x424548, 0x676666, 0x817c70]
       : hyena
         ? [0x372a24, 0x66503a, 0x98784e, 0xb59a70]
@@ -440,8 +442,8 @@ export function buildEnemyPart(
         );
     }
   }
-  if (part === "tail" && (wolf || hyena)) {
-    const width = (wolf ? 0.15 : 0.105) * (1 - index / (wolf ? 5 : 3));
+  if (part === "tail" && (wolf || hyena || form===jackalForm)) {
+    const width = form===jackalForm ? .115*Math.sin(.28+.74*Math.PI*index/4) : (wolf ? 0.15 : 0.105)*(1-index/(wolf ? 5 : 3));
     for (let i = 0; i < 7; i++) {
       const a = (i * tau) / 7,
         x = width * Math.cos(a),
@@ -453,7 +455,7 @@ export function buildEnemyPart(
           [x * 1.08, y * 1.08, 0.29, 0.045, 0.041],
           [x * 0.91, y * 0.92, 0.4, 0.003, 0.004],
         ],
-        index >= 2 ? fur : wolf ? 0x686e75 : 0x785d44,
+        form===jackalForm ? (index>2 ? 0x25262a : 0x45434a) : index >= 2 ? fur : wolf ? 0x686e75 : 0x785d44,
         6,
         5,
       );

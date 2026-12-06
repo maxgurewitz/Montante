@@ -39,7 +39,8 @@ export class ImpactPrograms {
       }
       this.splat(group,{...base.defines,FIGHTER_BLOOD:1,...(blade ? {BLADE_BLOOD:1} : {})});
     }
-    for (const base of [{BEAST_SURFACE:1},{BEAST_SURFACE:1,REBUILT_CREATURE:1}]) {
+    for (const base of [{BEAST_SURFACE:1},{BEAST_SURFACE:1,REBUILT_CREATURE:1},
+      {BEAST_SURFACE:1,REBUILT_CREATURE:1,JACKAL_COAT:1}]) {
       this.splat(group,base);
       this.splat(group,{...base,...injuryDefines});
     }

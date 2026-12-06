@@ -1048,6 +1048,27 @@ void main() {
     vec3 pigment=coverage>.0001
       ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
       : baseColor*.45;
+    #ifdef JACKAL_COAT
+    if(plateRow<.5){
+      // Register both views of each almond-shaped eye on one orbital plane.
+      // Blending the two eyes painted at different depths gives a second iris.
+      float sideSign=coord.x<.5 ? 1. : -1.;
+      vec2 orbital=vec2(abs(coord.x-.5)*.66-.164,(coord.z-.34)*.95);
+      float along=dot(orbital,vec2(.77,.638));
+      float height=.617-coord.y;
+      float orbitalWeight=(1.-smoothstep(.095,.154,abs(along)))*
+        (1.-smoothstep(.046,.102,abs(height)))*(1.-smoothstep(.47,.56,coord.z));
+      vec2 uv=vec2((sideSign>0. ? .316 : .705)-sideSign*along/.79,.628-height+.075*along);
+      vec4 orbit=studyView(0.,uv);
+      pigment=mix(pigment,orbit.rgb,orbitalWeight*orbit.a);
+      // The nose sits higher in profile than in the frontal plate. Bring
+      // the frontal nose leather onto the tip, then follow the lips in profile.
+      float muzzle=smoothstep(.68,.78,coord.y)*(1.-smoothstep(.22,.39,coord.z));
+      vec4 nose=studyView(0.,vec2(coord.x,coord.y+.085));
+      vec3 snout=mix(nose.rgb,profile.rgb,side*profile.a);
+      pigment=mix(pigment,snout,muzzle*max(nose.a,side*profile.a));
+    }
+    #endif
     #ifdef CHIMERA_COAT
     // The front/profile/rear studies have no view of the crown or spine.
     // Project short coat along the torso and lay mane fibers across the ruff.
@@ -1270,6 +1291,13 @@ void main() {
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
+  #endif
+  #ifdef JACKAL_COAT
+    // On black fur even a partly transparent depth-writing strand reveals
+    // the bright sky behind the animal. Resolve subpixel coverage before depth.
+    float coverage=materialFinish.x==-1. ? opacity : 1.-smoothstep(.91,1.2544,rr);
+    if(coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403))))discard;
+    opacity=1.;
   #endif
   #ifdef SWORD_AMETHYST
     if(metal<.1){

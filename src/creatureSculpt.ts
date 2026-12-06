@@ -7,6 +7,7 @@ import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
 import jackal from "./creatures/jackal.json";
+import { jackalForm } from "./bestiary";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
@@ -24,6 +25,8 @@ export const beastBind = [
   { shoulder: .27, pelvis: .14, chest: .61, neck: .77, nose: -.11 },
   { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
 ];
+export function jackalEarSocket(side:number):V { return [side*.175,.405,.020]; }
+
 export function sculptLayout(
   form: number,
   part: EnemyPart,
@@ -33,7 +36,7 @@ export function sculptLayout(
   if (part === "neck" || part === "tail") return;
   const bind = beastBind[form];
   const row =
-    part === "head" || part === "jaw"
+    part === "head" || part === "jaw" || part === "ear"
       ? 0
       : part === "hip" || part === "spine"
         ? 1
@@ -43,19 +46,21 @@ export function sculptLayout(
   const study = studies[form][row];
   const [width, height, depth] = study.size;
   const elbow = form === 2 ? 0.44 : 0.43,
-    knee = form === 1 ? 0.44 : 0.42,
-    ankle = 0.815;
+    knee = form === jackalForm ? .39 : form === 1 ? .44 : .42,
+    ankle = form === jackalForm ? .655 : .815;
   const trunk = 0.8;
   const spans: Record<string, [number, number]> = {
     head: [0, 1],
     jaw: [0, 1],
+    ear: [0, 1],
     hip: [trunk, 1],
     spine: [0, trunk],
     arm: [0, elbow],
     forearm: [elbow, 1],
     thigh: [0, knee],
     shin: [knee, ankle],
-    foot: [ankle, 1],
+    pastern: [ankle, .88],
+    foot: [form===jackalForm ? .88 : ankle, 1],
   };
   const [start, end] = spans[part];
   let yTop = 0,
@@ -63,6 +68,7 @@ export function sculptLayout(
   switch (part) {
     case "head":
     case "jaw":
+    case "ear":
       yTop = height * (form === 2 ? 0.77 : 0.8);
       yBottom = yTop - height;
       break;
@@ -83,13 +89,16 @@ export function sculptLayout(
       break;
     case "thigh":
       yTop = 0.08;
-      yBottom = -0.55 * scale[1];
+      yBottom = (form===jackalForm ? -.46 : -.55) * scale[1];
       break;
     case "shin":
-      yBottom = -0.47 * scale[1];
+      yBottom = (form===jackalForm ? -.345 : -.47) * scale[1];
+      break;
+    case "pastern":
+      yBottom = -.34;
       break;
     case "foot":
-      yBottom = -0.218;
+      yBottom = form===jackalForm ? -.155 : -.218;
       break;
   }
   // Registration uses the centers of both photographed joints, so a crooked
@@ -104,11 +113,11 @@ export function sculptLayout(
   const span = end - start;
   const dx =
     ((ax - bx) * sx + (part === "arm" ? side * 0.06 * scale[0] : 0)) / span;
-  const dz =
-    ((az - bz) * depth + (part === "shin" ? -0.046 * scale[2] : 0)) / span;
+  const endZ=part==="shin" ? (form===jackalForm ? .24 : -.046)*scale[2] : part==="pastern" ? -.18 : 0;
+  const dz=((az-bz)*depth+endZ)/span;
   const dy = (yBottom - yTop) / span;
   let zoff = row === 0 ? -(form === 1 ? 0.36 : 0.14) : 0;
-  if (part === "foot") zoff -= 0.055;
+  if (part === "foot" && form!==jackalForm) zoff -= 0.055;
   const local = new T.Matrix4().set(
     sx,
     dx,
@@ -131,7 +140,11 @@ export function sculptLayout(
     local.elements[13] -= 0.012 * scale[1];
     local.elements[14] += 0.028 * scale[2];
   }
-  return { row, study, local, start, end, part, form };
+  if (part==="ear") {
+    const [x,y,z]=jackalEarSocket(side);
+    local.elements[12]-=x; local.elements[13]-=y; local.elements[14]-=z;
+  }
+  return { row, study, local, start, end, part, form, ...(part==="ear" ? {earSide:side} : {}) };
 }
 export type SculptLayout = NonNullable<ReturnType<typeof sculptLayout>> & { boss?: boolean };
 
@@ -139,6 +152,7 @@ export function bindSculpt(material: T.ShaderMaterial, layout: SculptLayout, atl
   if (material.defines.REBUILT_CREATURE) return;
   const { form, row, local } = layout;
   material.defines.REBUILT_CREATURE = 1;
+  if(form===jackalForm && !layout.boss)material.defines.JACKAL_COAT=1;
   material.uniforms.creaturePlate = atlas ?? enemyAtlas(`./creatures/${names[form]}.webp`);
   material.uniforms.partToPlate = { value: local.clone().invert() };
   material.uniforms.plateRow = { value: row };
@@ -171,11 +185,18 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
     if (!layout.boss && row === 0) {
+      if (form===jackalForm) {
+        // The outside root sits lower than the crown between the ears.
+        const root=.312+.22*Math.abs(x-.5);
+        if (part==="ear") {
+          if (y>root+.014 || (x<.5 ? 1 : -1)!==layout.earSide) continue;
+        } else if (y<root-.014) continue;
+      }
       // Separate only the lower muzzle ahead of the jaw hinge. The throat,
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
       const lower =
-        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65, .69][form] + 0.16 * z &&
+        y > (form===jackalForm ? .862-.205*z : [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form]+.16*z) &&
         z < hinge &&
         Math.abs(x - 0.5) < (form === 1 ? 0.45 : 0.31);
       if (lower !== (part === "jaw")) continue;
@@ -207,10 +228,10 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
     result.push({
       p: p.toArray(),
       q: q.clone(),
-      s: [a * 1.02, b * 1.02, Math.min(a, b) * 0.22],
+      s: [a*(form===jackalForm ? 1.14 : 1.02),b*(form===jackalForm ? 1.14 : 1.02),Math.min(a,b)*.22],
       c: 0xa89983,
     });
-    if (layout.boss || form === 1 || form === 6 || (part !== "head" && part !== "spine")) continue;
+    if (layout.boss || form === 1 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
       y < 0.72 &&
@@ -223,9 +244,11 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       (form === 2
         ? Math.abs(x - 0.5) < 0.32
         : Math.abs(x - 0.5) > 0.2 || z > 0.55);
-    if (!(mane || beard) || random() > 0.73) continue;
+    const jackal=form===jackalForm;
+    const guard=jackal && part==="head" ? y>.56 && z>.55 : beard;
+    if (!(mane || guard) || random() > (jackal ? .22 : .73)) continue;
     const length =
-      (form === 2 ? 0.245 : form === 3 ? 0.19 : form === 0 ? 0.15 : 0.115) *
+      (jackal ? .065 : form === 2 ? 0.245 : form === 3 ? 0.19 : form === 0 ? 0.15 : 0.115) *
       (0.65 + 0.7 * random());
     const axis = new T.Vector3(
       n.x * 0.54,
@@ -241,7 +264,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       p: root.addScaledVector(axis, length * 0.5).toArray(),
       q: new T.Quaternion().setFromRotationMatrix(basis.makeBasis(u, axis, v)),
       s: [
-        (0.01 + random() * 0.012) * (form === 2 ? 0.85 : 1),
+        (0.01 + random() * 0.012) * (jackal ? .48 : form === 2 ? .85 : 1),
         length * 0.5,
         0.007,
       ],
@@ -253,6 +276,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
         [0x545558, 0x777674],
         [0x554230, 0x81613d],
         [0x76563f, 0xa99678],
+        [0x25262c, 0x35353b],
       ][form][random() < 0.65 ? 0 : 1],
     });
   }

@@ -15,7 +15,7 @@ OUT = Path(__file__).resolve().parents[1] / "src" / "creatures"
 SPECIES = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal"]
 # Separations between head, thorax, brachium and hind limb in the source studies.
 ROWS = [[0,267,536,814,1086], [0,214,516,816,1086], [0,233,539,811,1086],
-        [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448], [0,362,724,1086,1448]]
+        [0,270,540,817,1086], [0,250,526,815,1086], [0,302,658,1078,1448], [0,292,652,1033,1448]]
 TILE = 288
 # Approximate model-space width, height, depth for choosing sampling density.
 SIZE = [
@@ -138,6 +138,8 @@ def surface(atlas, species, row, dimensions=None):
     size=np.array(SIZE[species][row] if dimensions is None else dimensions)
     lion_torso = species == -1 and row == 3
     spacing = .025 if row == 0 or lion_torso or (species == -1 and row == 2) else .043
+    if species == SPECIES.index("jackal"):
+        spacing = .018 if row == 0 else .031
     counts=np.maximum(9,np.ceil(size/spacing).astype(int))
     coords=[np.linspace(-1/n,1+1/n,n+3) for n in counts]
     x,y,z=coords
@@ -167,6 +169,32 @@ def surface(atlas, species, row, dimensions=None):
                 outer=np.clip((abs(x-.5)-.225)/.09,0,1)[:,None]
                 horn_z=(.47-.24*(1-v)) if species==0 else (.59+.33*v)
                 f-=outer*((z[None,:]-horn_z)/(.17 if species==0 else .16))**2
+        if species == SPECIES.index("jackal") and row == 0 and v < .49:
+            # The profile contains two overlapping ears. Intersecting *both*
+            # silhouettes with each front ear produced four tips and a shelf
+            # at the crown. Give each leaf a curved rim and a recessed concha.
+            lateral = abs(x[:,None]-.497)
+            half_width = np.interp(v,[0,.06,.19,.31,.40,.49],[.008,.039,.107,.161,.190,.177])
+            center = np.interp(v,[0,.17,.35,.49],[.257,.275,.255,.217])
+            across = (lateral-center)/half_width
+            ear_z = .555+.062*v+.052*np.minimum(1.,across**2)+.036*across
+            thickness = np.interp(v,[0,.12,.27,.39,.49],[.013,.033,.046,.070,.112])
+            ear = 1.-across**2-((z[None,:]-ear_z)/thickness)**2
+            # Skull dome rises between the ears and blends into their roots.
+            cap = 1.-((x[:,None]-.497)/.455)**2-((z[None,:]-.615)/.219)**2-((v-.55)/.197)**2
+            rooted = np.maximum(ear,cap)
+            join = np.clip((v-.415)/.075,0.,1.)
+            f = rooted*(1.-join)+f*join
+        if species == SPECIES.index("jackal") and row == 0 and v > .74:
+            # The atlas ends in a flat neck crop. Tuck its last rings inside
+            # the moving thorax so a turned head retains a furred throat.
+            tuck = np.clip((v-.74)/.26,0.,1.)
+            tuck = tuck*tuck*(3.-2.*tuck)
+            nx = .5+(x-.5)/(1.-.69*tuck)
+            nz = .74+(z-.74)/(1.-.52*tuck)
+            neck = 1.-axis_distance(masks[0,iy],nx)[:,None]**2-axis_distance(masks[1,iy],nz)[None,:]**2
+            blend = np.clip((z-.45)/.075,0.,1.)
+            f = f*(1.-blend)+neck*blend
         # Register the prominent horn ridges across the two views. At a horn
         # root the front silhouette merges with the forehead, while in profile
         # it merges with the mane; silhouette intersection alone loses that arc.
@@ -202,7 +230,7 @@ def surface(atlas, species, row, dimensions=None):
             front = np.clip((.56-z[None,:])/.34, 0, 1)
             f += front**2 * (.57*brow - .35*orbit + .32*cheek + .37*bridge - .21*hollow)
         field[:,j,:]=np.maximum(-3,f)
-    if species == -1 and row in (0, 2):
+    if (species == -1 and row in (0, 2)) or (species == SPECIES.index("jackal") and row == 0):
         # Smooth the visual hull across neighbouring scanlines; whiskers and
         # stray mane hairs in a silhouette must not cut shelves into the face.
         for axis in range(3):

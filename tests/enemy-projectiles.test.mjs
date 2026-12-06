@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Vector2, Vector3 } from "three";
+import { Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
@@ -67,6 +67,41 @@ test("the jackal joins the large-enemy pool only after the first boss",()=>{
     assert.equal(bag.filter(form=>form===jackalForm).length,1);
     assert.equal(bag.filter(form=>form===bull).length,1);
   }
+});
+
+test("the jackal braces on its lead paw and draws a taut greatbow to its cheek before release",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {greatArrowLength}=await server.ssrLoadModule("/src/greatbow.ts");
+  const f=new Figure(true,jackalForm), a=f.archer;
+  try {
+    const palm=arm=>arm.node.localToWorld(new Vector3(...arm.tip));
+    a.aim=new Vector3(1,1,-9); a.move="bow";
+    let cordLength, startingPaw, planted, atDraw;
+    for(let i=0;i<=100;i++){
+      const phase=i/100;
+      f.animate(phase*greatbow.duration,0,phase,1,0);
+      startingPaw??=f.feet[0].node.getWorldPosition(new Vector3());
+      assert.ok(palm(f.forearms[0]).distanceTo(f.root.localToWorld(a.hand.clone()))<.005);
+      for(const string of a.strings){
+        cordLength??=string.scale.y;
+        assert.ok(Math.abs(string.scale.y-cordLength)<.0001,"string stretched");
+      }
+      if(phase>=.37 && phase<greatbow.release){
+        const notch=a.nocked.localToWorld(new Vector3(0,0,greatArrowLength));
+        assert.ok(palm(f.forearms[1]).distanceTo(notch)<.008,"drawing fingers left the arrow");
+        const foot=f.feet[0].node.getWorldPosition(new Vector3());
+        planted??=foot;
+        assert.ok(foot.distanceTo(startingPaw)>.32,"lead paw never stepped out to brace");
+        assert.ok(foot.distanceTo(planted)<.035,"lead paw slid during the pull");
+        atDraw=a.drawHand.distanceTo(a.hand);
+      }
+      if(i===82){
+        assert.ok(!a.nocked.visible);
+        assert.ok(a.drawHand.distanceTo(a.hand)>atDraw+.15,"release hand followed the string forward");
+      }
+    }
+  } finally { f.dispose(); }
 });
 
 test("jackals commit their aim before release and can switch to two distinct melee attacks",()=>{
