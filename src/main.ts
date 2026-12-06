@@ -10,6 +10,7 @@ import {
   armArc,
   steer,
   turnSkid,
+  SkidApproach,
   stepFrequency,
   swingTiming,
   swingPhase,
@@ -730,7 +731,7 @@ function leap() {
   rebound = false;
   unwinding = false;
   leavingFollowThrough = false;
-  turnPlant = undefined;
+  releaseTurnPlant();
   invincibleUntil = clock + flight.plantTime + duration * 0.83;
   nextLeap = clock + flight.plantTime + duration + 0.18;
 }
@@ -1006,6 +1007,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
     e.timer = e.stagger.duration + 0.18;
   }
 }
+const skidApproach = new SkidApproach();
 // World-space contact survives changes in heading while the runner pivots.
 let turnPlant:
   | {
@@ -1020,30 +1022,26 @@ let turnPlant:
       anchor: T.Vector3;
     }
   | undefined;
-function turnLimit(dt: number, speed: number, freeLimit: number) {
+function releaseTurnPlant() {
+  turnPlant = undefined;
+  skidApproach.reset();
+}
+function turnLimit(dt: number, freeLimit: number, winged: boolean) {
   if (!unwinding && swing >= 0 && swing < cutEnd) {
-    turnPlant = undefined;
+    releaseTurnPlant();
     return freeLimit;
   }
-  if (!turnPlant && motion.lengthSq() > 0.12) {
-    const change = delta(
-      angle(velocity.x, velocity.y),
-      angle(motion.x, motion.y),
-    );
-    const skid = turnSkid(speed, Math.abs(change),ownedRewards.has("feathered-moccasins"));
+  if (!turnPlant) {
+    const skid = skidApproach.update(clock, velocity, motion, winged);
     if (skid) {
-      const sign = Math.sign(change);
       const forward = velocity.clone().normalize();
-      const outside = sign; // a left turn loads the right boot
+      const outside = skid.sign; // a left turn loads the right boot
       const anchor = player.clone();
       anchor.x += forward.x * 0.34 - forward.y * outside * 0.18;
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
       turnPlant = {
         elapsed: 0,
         ...skid,
-        entrySpeed: speed,
-        entryHeading: angle(velocity.x, velocity.y),
-        sign,
         foot: outside < 0 ? 0 : 1,
         anchor,
       };
@@ -1056,7 +1054,7 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
     const angleChange = Math.abs(
       delta(turnPlant.entryHeading, angle(motion.x, motion.y)),
     );
-    const skid = turnSkid(turnPlant.entrySpeed,angleChange,ownedRewards.has("feathered-moccasins"));
+    const skid = turnSkid(turnPlant.entrySpeed, angleChange, winged);
     if (skid) {
       turnPlant.duration = Math.max(turnPlant.duration, skid.duration);
       turnPlant.exitSpeed = Math.min(turnPlant.exitSpeed, skid.exitSpeed);
@@ -1276,7 +1274,7 @@ function moveRunner(x: number, z: number, dt: number, airborne = flight) {
 
 function startObstacleCatch(obstacle: ObstacleStumble, normal: T.Vector2, airborne: boolean) {
   interruptWindup();
-  turnPlant = undefined;
+  releaseTurnPlant();
   const {foot, support} = catchFoot(obstacle.heading);
   stagger = {obstacle, foot, support, direction: normal, age: 0,
     strength: obstacle.strength, duration: obstacle.duration};
@@ -1337,7 +1335,7 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
     slamUntil = -Infinity;
     velocity.set(0, 0);
   } else interruptWindup();
-  turnPlant = undefined;
+  releaseTurnPlant();
   if (knockdown) {
     stagger = undefined;
     flight = undefined;
@@ -1462,7 +1460,7 @@ function updateHero(dt: number) {
     ? limit
     : stagger
       ? limit * (stagger.heavy ? regain : 0.36 + 0.64 * recovery)
-      : turnLimit(dt, speedBefore, limit);
+      : turnLimit(dt, limit, winged);
   const sliding = turnPlant && turnPlant.elapsed < turnPlant.duration * T.MathUtils.lerp(.18,.78,turnPlant.load) ? turnPlant : undefined;
   let turn = 0;
   gait.air = 0;
@@ -1628,7 +1626,7 @@ function updateHero(dt: number) {
     turnPlant.anchor.z += (player.z - oldZ) * slip;
     gait.skid = weight * slip;
     bankTarget = turnPlant.sign * 0.76 * weight;
-    gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, x: 0, z: 0 };
+    gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, entrySpeed: turnPlant.entrySpeed, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   const previousGait = gait.phase;
@@ -2177,7 +2175,7 @@ function reset() {
   noticeTime = 0;
   cameraYaw = 0;
   velocity.set(0, 0);
-  turnPlant = undefined;
+  releaseTurnPlant();
   gait.plant = undefined;
   Object.assign(gait, {
     phase: 0,

@@ -300,7 +300,7 @@ export class GroundDirt {
     // Soil gets the opposite impulse to the runner. Keep the incoming
     // heading until the outside boot has actually taken the turn's load.
     if (plant && !this.wasPlanting) {
-      this.entrySpeed = this.prevV.length() / sprintSpeed;
+      this.entrySpeed = plant.entrySpeed / sprintSpeed;
       this.shear
         .copy(this.prevV)
         .normalize()

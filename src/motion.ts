@@ -23,6 +23,52 @@ export function turnSkid(speed: number, angle: number, winged = false) {
   };
 }
 
+const signedTurn = (from: number, to: number) =>
+  Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+function skidFrom(speed: number, heading: number, change: number, winged: boolean) {
+  const skid = turnSkid(speed, Math.abs(change), winged);
+  if (skid) return { ...skid, entrySpeed: speed, entryHeading: heading, sign: Math.sign(change) };
+}
+
+export class SkidApproach {
+  private speed = 0;
+  private heading = 0;
+  private expires = -Infinity;
+
+  reset() { this.expires = -Infinity; }
+
+  update(now: number, velocity: Vector2, input: Vector2, winged: boolean) {
+    const speed = velocity.length();
+    const top = winged ? wingedSprintSpeed : sprintSpeed;
+    if (speed < 0.5 * top) {
+      this.reset();
+      return;
+    }
+    const pressure = input.length();
+    if (pressure <= 0.35) return;
+
+    const heading = Math.atan2(-velocity.x, -velocity.y);
+    const aim = Math.atan2(-input.x, -input.y);
+    const change = signedTurn(heading, aim);
+    // Steering has already slowed and redirected the runner by the time a
+    // thumb sweeps around the rim or crosses the center of the stick.
+    const recent = now <= this.expires
+      ? skidFrom(this.speed, this.heading, signedTurn(this.heading, aim), winged)
+      : undefined;
+    const skid = recent ?? skidFrom(speed, heading, change, winged);
+    if (skid) {
+      this.reset();
+      return skid;
+    }
+    if (Math.abs(change) < 0.28 && pressure * top >= speed - 0.06) {
+      this.speed = speed;
+      this.heading = heading;
+      this.expires = now + 0.3;
+    }
+  }
+}
+
 // The velocity vector keeps its heading through a plant or skid. A reversal
 // first spends the old momentum, then accelerates on the new heading.
 export function steer(
@@ -37,10 +83,7 @@ export function steer(
     pressure = input.length();
   const heading = Math.atan2(velocity.x, velocity.y);
   const desired = Math.atan2(input.x, input.y);
-  const error = Math.atan2(
-    Math.sin(desired - heading),
-    Math.cos(desired - heading),
-  );
+  const error = signedTurn(heading, desired);
   const effort = Math.min(1, speed / (winged ? wingedSprintSpeed : sprintSpeed));
   const reversal = Math.abs(error) > (winged ? 2.66 : 2.25) && speed >= 0.1;
   // At a sprint the boots can only supply so much lateral acceleration.
@@ -101,7 +144,7 @@ export interface RunPose {
   lean: number;
   bank: number;
   travelAngle: number;
-  plant?: { foot: number; weight: number; load: number; x: number; z: number };
+  plant?: { foot: number; weight: number; load: number; entrySpeed: number; x: number; z: number };
   skid?: number;
   launchPose?: {
     weight: number;

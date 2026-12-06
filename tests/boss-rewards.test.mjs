@@ -147,6 +147,46 @@ test("the winged sprint accelerates quicker, widens the camera beyond a normal s
   assert.ok(motion.turnSkid(10.5,Math.PI*.85,true));
 });
 
+test("sharp sprint turns keep their approach momentum through a thumb sweep or a key change", () => {
+  function turn(hz, degrees, duration, { chord = false, gap = 0, winged = false, speed } = {}) {
+    const top = winged ? motion.wingedSprintSpeed : motion.sprintSpeed;
+    const velocity = new Vector2(0, -(speed ?? top));
+    const input = new Vector2(0, -1);
+    const approach = new motion.SkidApproach();
+    approach.update(0, velocity, input, winged);
+    const dt = 1 / hz, angle = degrees * Math.PI / 180;
+    for (let frame = 1; frame <= Math.ceil((gap + duration + 0.5) * hz); frame++) {
+      const now = frame * dt;
+      const t = Math.min(1, Math.max(0, (now - gap) / duration));
+      if (now <= gap) input.set(0, 0);
+      else if (chord) input.set(t * Math.sin(angle), -1 + t * (1 - Math.cos(angle)));
+      else input.set(Math.sin(t * angle), -Math.cos(t * angle));
+      const skid = approach.update(now, velocity, input, winged);
+      if (skid) return skid;
+      motion.steer(velocity, input, top, dt, 0, winged);
+    }
+  }
+  for (const hz of [30, 60, 120]) {
+    for (const sign of [-1, 1]) {
+      for (const skid of [
+        turn(hz, sign * 90, 0.2),
+        turn(hz, sign * 110, 0.27, { chord: true }),
+        turn(hz, sign * 90, 0.01, { gap: 0.1 }),
+      ]) {
+        assert.ok(skid && skid.load > 0.95 && skid.entrySpeed > 0.95 * motion.sprintSpeed);
+        assert.equal(skid.sign, -sign);
+      }
+    }
+    assert.ok(turn(hz, 180, 0.3, { chord: true })?.load > 0.95);
+    assert.ok(turn(hz, 145, 0.3, { winged: true })?.entrySpeed > motion.sprintSpeed);
+    assert.equal(turn(hz, 90, 0.2, { winged: true }), undefined);
+    assert.equal(turn(hz, 45, 0.1), undefined);
+    assert.equal(turn(hz, 140, 1.42), undefined);
+    assert.equal(turn(hz, 180, 0.1, { speed: 2.2 }), undefined);
+    assert.equal(turn(hz, 90, 0.01, { gap: 0.4 }), undefined);
+  }
+});
+
 test("each planted step throws progressively more soil through the winged top speed", () => {
   const root=new Group();
   for(const name of ["foot-left","foot-right"]){
@@ -269,7 +309,7 @@ test("an equipped top-speed runner lifts a continuous plume and keeps the entry 
     input.y=-1;
     for(let i=0;i<15;i++){
       v.y=speed*(1-i/18);
-      dirt.update(1/60,v,input,{phase:0,skid:1,plant:{foot:0,load:1,weight:1}},true,powered);
+      dirt.update(1/60,v,input,{phase:0,skid:1,plant:{foot:0,load:1,weight:1,entrySpeed:speed}},true,powered);
     }
     return {running,skid:(dirt.index-running+384)%384};
   }
