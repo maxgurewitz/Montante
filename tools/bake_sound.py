@@ -393,20 +393,62 @@ fairy_line("fairyExplain", [
     (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
 ])
 
-# Three shouts by one performer. Trim the lead-in so the expelled breath
-# coincides with the steam, and keep the strained release of each vowel.
-yells = zipfile.ZipFile(io.BytesIO(download("yelling.zip", "https://opengameart.org/sites/default/files/yelling%20sounds.zip")))
-for tier, take_id in enumerate([5, 2, 9], start=1):
-    voice = pcm(yells.read(f"yelling sounds/3yell{take_id}.wav"),
-                "highpass=f=95,equalizer=f=1800:t=q:w=1:g=2")
-    active = np.flatnonzero(np.abs(voice) > .064*np.max(np.abs(voice)))
-    start = max(0, active[0]-round(.018*RATE))
-    voice = voice[start:active[-1]+round(.055*RATE)].copy()
-    t = np.arange(len(voice))/RATE
-    voice *= np.clip(t/.009,0,1)*np.clip((len(voice)/RATE-t)/.035,0,1)
+# A short bark, a clenched bellow and a sustained roar. Keep the recorded
+# consonant and exhausted release, shortening only the steady held vowel.
+war_voices = {
+    "warBark": "623/623441_13749321", "kinglyYell": "623/623449_13749321",
+    "warCry": "621/621343_13749321",
+}
+for name, asset in war_voices.items():
+    waves[name] = pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+asset+"-hq.mp3"))
+giants = zipfile.ZipFile(io.BytesIO(download("ogre-rpg.zip",
+    "https://opengameart.org/sites/default/files/rpg_sound_pack.zip")))
+
+
+def bellow(name, onset, release, duration):
+    voice = waves[name]
+    start, end = (round(t*RATE) for t in onset)
+    vowel = voice[start:end]
+    if release:
+        start, end = (round(t*RATE) for t in release)
+        tail = voice[start:end]
+        overlap = round(.070*RATE)
+        blend = np.linspace(0, 1, overlap)
+        vowel = np.concatenate((vowel[:-overlap], (1-blend)*vowel[-overlap:]+blend*tail[:overlap], tail[overlap:]))
+    # Open the throat into the accented vowel, then drop in register as the
+    # breath runs out. Moving along the recording also lowers its formants.
+    t = np.linspace(0, 1, round(duration*RATE))
+    phase = np.cumsum(np.interp(t, [0,.14,.36,.74,1], [.90,1.10,1.06,.97,.77]))
+    phase = (phase-phase[0])*(len(vowel)-1)/(phase[-1]-phase[0])
+    return np.interp(phase, np.arange(len(vowel)), vowel)
+
+
+for tier, (name, onset, release, duration, giant_id, rasp, rasp_start) in enumerate([
+    ("warBark", (.263, .569), None, .70, 4, "throat", .08),
+    ("kinglyYell", (.48, .86), (3.64, 3.935), 1.24, 5, "lion", 11.98),
+    ("warCry", (.96, 1.44), (4.45, 4.875), 1.72, 2, "lion", 19.49),
+], 1):
+    voice = bellow(name, onset, release, duration)
     voice /= np.max(np.abs(voice))
-    add("rageYell"+str(tier), layer((0,1,voice),(.042,.075,voice),
-        (0,.10+.025*tier,weight(.16+.035*tier,135,56))))
+    # Let the underlying snarl follow the actor's breath and pauses so the
+    # layers come from one throat. Keep the rasp audible above a phone's bass cutoff.
+    rms_window = np.ones(round(.032*RATE))
+    pressure = np.sqrt(np.convolve(voice**2, rms_window / len(rms_window), mode="same"))
+    pressure = np.minimum(1, pressure/max(np.percentile(pressure, 85), .001))
+    chest = pcm(giants.read(f"RPG Sound Pack/NPC/giant/giant{giant_id}.wav"),
+                "highpass=f=65,lowpass=f=1550")
+    chest = np.interp(np.linspace(0,len(chest)-1,len(voice)), np.arange(len(chest)), chest)
+    fry = waves[rasp][round(rasp_start*RATE):round(rasp_start*RATE)+len(voice)]
+    freq = np.fft.rfftfreq(len(voice), 1/RATE)
+    grit_band = freq**2/(freq**2+440**2) * 2100**2/(freq**2+2100**2)
+    fry = np.fft.irfft(np.fft.rfft(fry)*grit_band, n=len(voice))
+    call = voice + pressure*(.62*chest/np.max(np.abs(chest)) + (.18+.07*tier)*fry/np.max(np.abs(fry)))
+    call = np.tanh(1.65*call)
+    db = np.interp(freq, [0,55,100,260,460,920,1700,3400,8000], [-35,-6,3,2,-1,2,-1,-5,-15])
+    call = np.fft.irfft(np.fft.rfft(call)*10**(db/20), n=len(call))
+    t = np.arange(len(call))/RATE
+    call *= np.minimum(t/.012, 1)*np.minimum((duration-t)/.058, 1)
+    add("rageYell"+str(tier), call)
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
