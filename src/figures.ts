@@ -419,7 +419,7 @@ export class Figure {
     }
     if (beast && form === jackalForm) {
       for (const sign of [-1,1]) this.ears.push(add("ear",sign,this.head,jackalEarSocket(sign),[sign*.06,.36,0]));
-      this.archer = new JackalArcher(this.root);
+      this.archer = new JackalArcher(this.root,this.forearms[0].node.position.length()+v(this.forearms[0].tip).length());
       [this.archer.gripContact,this.archer.fist].forEach((contact,i)=>{
         contact.position.fromArray(jackalWrist(i===0 ? -1 : 1)).negate();
         this.hands[i].node.add(contact);
@@ -1147,6 +1147,11 @@ export class Figure {
       hand.sub(bow.wristOffset.copy(contact.position).applyQuaternion(wrist));
       this.spine.node.worldToLocal(this.root.localToWorld(hand));
       const pole=i===0 ? v([-.80,-.12-.26*g.tension,.70]) : v([.48+.52*g.set+.52*g.slapWeight,-.43+.52*g.set+.71*g.tension+.28*g.follow,.80]);
+      if(i===0){
+        const outside=bow.palmAxis.set(-1,-.20,.18).applyQuaternion(bow.bow.getWorldQuaternion(bow.parentFrame))
+          .applyQuaternion(this.spine.node.getWorldQuaternion(bow.parentFrame).invert());
+        pole.lerp(outside,.83);
+      }
       if (i===1 && bow.move==="bow") {
         const inLine=this.spine.node.worldToLocal(this.root.localToWorld(bow.drawElbow.clone()));
         pole.lerp(inLine.sub(this.arms[i].node.position).normalize(),g.set);

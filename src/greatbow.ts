@@ -1,6 +1,7 @@
 import * as T from "three";
 import { greatbow, type JackalMove } from "./bestiary";
 import { JackalTail, jackalGesture, type JackalGesture } from "./jackalMotion";
+import { jackalWrist } from "./jackalAnatomy";
 import { cloud, type Splat } from "./splats";
 
 const vec = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -96,9 +97,14 @@ export class JackalArcher {
   pivotStride=0;
   gesture=jackalGesture(undefined,0);
   private lastMove?:JackalMove;
-  private interrupted?:{at:number;gesture:JackalGesture;grip:T.Vector3;draw:T.Vector3;rotation:T.Quaternion};
+  private interrupted?:{at:number;gesture:JackalGesture;grip:T.Vector3;draw:T.Vector3;rotation:T.Quaternion;head:boolean;from:T.Matrix4};
+  private readonly headFrame=new T.Matrix4();
+  private readonly chestFrame=new T.Matrix4();
+  private readonly poseDelta=new T.Matrix4();
+  private readonly poseRotation=new T.Quaternion();
   private exitWeight=0;
   private readonly shoulder=vec();
+  private readonly gripToWrist=vec(...jackalWrist(-1));
   private readonly cheek=vec();
   private readonly axis=vec();
   private readonly limbs:T.Group[]=[];
@@ -110,7 +116,7 @@ export class JackalArcher {
   private readonly carriedGrip=vec();
   private readonly carryVelocity=vec();
   private readonly carryOffset=vec();
-  constructor(private readonly root:T.Group) {
+  constructor(private readonly root:T.Group,private readonly armReach:number) {
     bowTemplates.inner??=limb(false); bowTemplates.outer??=limb(true);
     bowTemplates.cord??=cloud([{p:[0,0,0],s:[.012,.52,.012],c:0xd5bd8f}]);
     bowTemplates.grip??=cloud(Array.from({length:15},(_,i)=>({p:[0,(i-7)*.019,0],s:[.078,.023,.064],c:i%3===0?0xa77c45:0x3e2a24})));
@@ -131,8 +137,10 @@ export class JackalArcher {
 
   beginPose(time:number,phase:number) {
     if(this.lastMove && this.lastMove!==this.move && this.phase>0 && this.phase<.975){
+      const head=this.lastMove==="bow" && this.phase>=.25 && this.phase<greatbow.release+.08;
       this.interrupted={at:time,gesture:this.gesture,grip:this.hand.clone(),
-        draw:this.drawHand.clone(),rotation:this.bow.quaternion.clone()};
+        draw:this.drawHand.clone(),rotation:this.bow.quaternion.clone(),head,
+        from:(head ? this.headFrame : this.chestFrame).clone().invert()};
     }
     this.lastMove=this.move;
     this.phase=phase;
@@ -152,9 +160,14 @@ export class JackalArcher {
     const ready=shooting ? ease(t,.045,.36)*(1-ease(t,.85,1)) : 0;
     const breath=Math.sin(time*2.05), carried=1-ready;
     this.root.worldToLocal(leftShoulder.getWorldPosition(this.shoulder));
-    this.hand.copy(this.shoulder).add(this.scratch.set(-.18-.27*g.weight-.34*g.coil,
-      -.73+.10*stride-.12*g.drawLoad+.33*g.knee-.18*g.absorb+.30*g.sweep,
-      -.38+.34*stride+.34*g.sweep+.17*g.stompTravel));
+    const rootInverse=this.poseDelta.copy(this.root.matrixWorld).invert();
+    head.updateWorldMatrix(true,false);
+    this.headFrame.multiplyMatrices(rootInverse,head.matrixWorld);
+    this.chestFrame.multiplyMatrices(rootInverse,spine.matrixWorld);
+    this.hand.copy(this.shoulder).add(this.scratch.set(-.28-.18*g.weight-.24*g.coil,
+      -.73+.10*stride-.12*g.drawLoad+.33*g.knee+.34*g.plant-.09*g.absorb+.30*g.sweep,
+      -.48+.30*stride+.10*g.sweep+.12*g.stompTravel));
+    this.hand.x=Math.min(this.hand.x,-.88-.19*gait-.14*g.sweep);
     // Let the hanging stave lag the shoulder in world space. A planted bow
     // hand takes over from this spring as the string comes under tension.
     const target=this.root.localToWorld(this.scratch.copy(this.hand));
@@ -172,13 +185,15 @@ export class JackalArcher {
     this.carryOffset.copy(this.carriedGrip);
     this.root.worldToLocal(this.carryOffset).sub(this.hand).clampLength(0,.19);
     this.hand.add(this.carryOffset);
-    const carryYaw=-.36+.15*stride+.95*this.carryOffset.x-.24*g.coil+.38*g.sweep;
-    this.bow.rotation.set(.18+.14*stride+1.4*this.carryOffset.z,carryYaw,
-      -.78+.17*stride+this.carryOffset.y-.47*g.weight+.32*g.plant-.33*g.coil,"YXZ");
+    // Carry the stave outside the left shoulder and cant the lower limb
+    // away from the leading knee while the gripping elbow swings.
+    const carryYaw=1.05+.08*stride+.35*this.carryOffset.x-.07*g.coil+.08*g.sweep;
+    this.bow.rotation.set(-.12+.08*stride+.48*this.carryOffset.z,carryYaw,
+      -.52+.09*stride+this.carryOffset.y+.08*g.weight-.09*g.plant+.07*g.coil,"YXZ");
     if (shooting && this.aim) {
       // Fix the rear anchor at the cheek. The bow hand drives *away* from it
       // as the string hand draws back, so both shoulders work against the stave.
-      this.cheek.set(.145,.11,-.18);
+      this.cheek.set(.46,.045,-.24);
       this.root.worldToLocal(head.localToWorld(this.cheek));
       this.axis.copy(this.aim);
       this.root.worldToLocal(this.axis).sub(this.cheek);
@@ -190,15 +205,34 @@ export class JackalArcher {
       const roll=-.14-.15*g.drawLoad+.06*g.press+.022*g.tremor+.16*g.follow-.08*g.bowSettle;
       this.bow.rotation.set(T.MathUtils.lerp(this.bow.rotation.x,pitch,ready),
         T.MathUtils.lerp(carryYaw,yaw,ready),T.MathUtils.lerp(this.bow.rotation.z,roll,ready),"YXZ");
-      this.scratch.copy(this.cheek).addScaledVector(this.axis,.74+(fullDraw-.74)*g.pull+.055*g.follow);
+      const fromShoulder=this.scratch.subVectors(this.cheek,this.shoulder);
+      const along=fromShoulder.dot(this.axis), crossSq=Math.max(0,fromShoulder.lengthSq()-along*along);
+      const reach=Math.sqrt(Math.max(0,this.armReach**2-crossSq))-along;
+      this.scratch.copy(this.cheek).addScaledVector(this.axis,Math.min(reach,.74+(fullDraw-.74)*g.pull+.055*g.follow));
       this.scratch.x+=.013*g.tremor;
-      this.scratch.sub(this.shoulder).clampLength(0,1.27).add(this.shoulder);
       this.hand.lerp(this.scratch,ready);
+      const liftArc=Math.sin(Math.PI*ready);
+      this.hand.z-=.72*liftArc;
+      this.hand.x-=.39*liftArc;
     }
     if(this.interrupted){
-      this.hand.lerp(this.interrupted.grip,this.exitWeight);
-      this.bow.quaternion.slerp(this.interrupted.rotation,this.exitWeight);
+      // A hit moves the head and shoulders while the bow is being lowered.
+      // Keep the outgoing contact in its moving frame through that recoil.
+      const saved=this.interrupted;
+      this.poseDelta.multiplyMatrices(saved.head ? this.headFrame : this.chestFrame,saved.from);
+      this.hand.lerp(this.scratch.copy(saved.grip).applyMatrix4(this.poseDelta),this.exitWeight);
+      const arc=Math.sqrt(saved.gesture.set)*Math.sin(Math.PI*this.exitWeight);
+      this.hand.z-=.93*arc;
+      this.hand.x-=.43*arc;
+      this.hand.y+=.12*arc;
+      this.poseRotation.copy(saved.rotation);
+      if(saved.head)this.poseRotation.premultiply(this.parentFrame.setFromRotationMatrix(this.poseDelta));
+      this.bow.quaternion.slerp(this.poseRotation,this.exitWeight);
     }
+    // Fit the entire bow to the reachable wrist before deriving either string
+    // endpoint, the arrow or the drawing hand from the grip transform.
+    const offset=this.scratch.copy(this.gripToWrist).applyQuaternion(this.bow.quaternion);
+    this.hand.add(offset).sub(this.shoulder).clampLength(0,this.armReach-.001).add(this.shoulder).sub(offset);
     this.bow.position.copy(this.hand);
     const sinceRelease=(t-greatbow.release)*greatbow.duration;
     const vibration=shooting && sinceRelease>0 ? .10*Math.exp(-13*sinceRelease)*Math.sin(58*sinceRelease) : 0;
@@ -222,21 +256,39 @@ export class JackalArcher {
     this.releaseTip.position.set(.016,0,fullDraw-localLength);
     // The fingers open at release; their momentum carries the hand past the
     // jaw while the string is already on its way back to the brace height.
-    this.drawHand.set(.016+.22*g.follow+.18*g.bowSettle,-.06*g.follow-.35*g.bowSettle,
-      (t<greatbow.release ? nock : fullDraw)+.30*g.follow);
+    const loose=shooting && t>=greatbow.release;
+    this.drawHand.set(.016+.29*g.follow,-.04*g.follow,loose ? fullDraw+.32*g.follow : nock);
     this.root.worldToLocal(this.bow.localToWorld(this.drawHand));
+    if(loose){
+      // Once the string is loose the hand follows the jaw, independently of
+      // the lowering bow. Lead out past the cheek before opening the fingers.
+      this.scratch.copy(this.cheek).addScaledVector(this.axis,-.27*g.follow);
+      this.scratch.x+=.045+.25*g.follow+.30*g.bowSettle;
+      this.scratch.y-=.07*g.follow+.33*g.bowSettle;
+      this.drawHand.lerp(this.scratch,ease(t,greatbow.release+.045,.875));
+    }
     if (!shooting || ready<1) {
-      const idle=this.scratch.set(.47+.045*gait+.16*g.knee,-.23+.034*breath-.14*stride+.83*g.knee-.24*g.absorb,
+      const idle=this.scratch.set(.59+.065*gait+.16*g.knee,-.23+.034*breath-.14*stride+.83*g.knee-.24*g.absorb,
         -.29-.48*stride-.32*g.knee+.33*g.absorb);
       this.root.worldToLocal(spine.localToWorld(idle));
+      idle.x=Math.max(idle.x,.67+.075*gait);
       this.drawHand.lerp(idle,carried);
+      if(shooting){
+        const arc=Math.sin(Math.PI*ready);
+        this.drawHand.x+=.25*arc;
+        if(t<greatbow.release)this.drawHand.z-=.40*arc;
+      }
     }
     if(this.move==="backhand"){
       const angle=-1.24+2.72*g.sweepThrough, radius=.81+.48*g.sweep;
       this.drawHand.lerp(this.scratch.set(radius*Math.sin(angle),1.02+.23*g.coil+.11*Math.cos(angle)+.15*g.sweepThrough,
         -.48-radius*Math.cos(angle)),g.slapWeight);
+      this.drawHand.z-=.14*Math.sin(Math.PI*g.slapWeight);
     }
-    if(this.interrupted)this.drawHand.lerp(this.interrupted.draw,this.exitWeight);
+    if(this.interrupted){
+      this.drawHand.lerp(this.scratch.copy(this.interrupted.draw).applyMatrix4(this.poseDelta),this.exitWeight);
+      this.drawHand.x+=.37*this.interrupted.gesture.set*Math.sin(Math.PI*this.exitWeight);
+    }
     this.drawElbow.copy(this.drawHand).addScaledVector(this.axis,-.73);
     this.drawElbow.x+=.11;
     this.drawElbow.y+=.025;
