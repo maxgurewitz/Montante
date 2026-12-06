@@ -1,9 +1,11 @@
+export const hitsBySize = { small: 1, medium: 2, large: 3 } as const;
+
 export const bestiary = [
   {
     species: "bull",
     tailSegments: 5,
     size: 1.48,
-    health: 5,
+    sizeClass: "large",
     damage: 25,
     frequency: 1,
     mass: 2.2,
@@ -21,7 +23,7 @@ export const bestiary = [
     species: "crocodile",
     tailSegments: 8,
     size: 1.16,
-    health: 3,
+    sizeClass: "medium",
     damage: 18,
     frequency: 3,
     mass: 1.32,
@@ -39,7 +41,7 @@ export const bestiary = [
     species: "goat",
     tailSegments: 2,
     size: 1.0,
-    health: 2,
+    sizeClass: "medium",
     damage: 15,
     frequency: 4,
     mass: 0.96,
@@ -57,7 +59,7 @@ export const bestiary = [
     species: "wolf",
     tailSegments: 5,
     size: 0.95,
-    health: 2,
+    sizeClass: "small",
     damage: 12,
     frequency: 5,
     mass: 0.91,
@@ -75,7 +77,7 @@ export const bestiary = [
     species: "hyena",
     tailSegments: 3,
     size: 0.79,
-    health: 1,
+    sizeClass: "small",
     damage: 6,
     frequency: 7,
     mass: 0.59,

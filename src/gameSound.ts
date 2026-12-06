@@ -1,0 +1,280 @@
+import type { GroundMix } from "./groundSurface";
+import clips from "./combat-foley.json";
+import bankURL from "./combat-foley.mp3?url";
+import type { ChimeraAttack } from "./chimera";
+
+type Point = { x: number; z: number };
+export type VolumeChannel = "game" | "effects";
+type Clip = keyof typeof clips;
+const walks = ["walk0", "walk1", "walk2", "walk3"] as const;
+const runs = ["run0", "run1", "run2", "run3"] as const;
+const surfaces=["dirt","rock","grass"] as const;
+type Surface = typeof surfaces[number];
+type GroundClips = Record<Surface, readonly Clip[]>;
+const walkClips:GroundClips={dirt:walks,rock:["rockWalk0","rockWalk1","rockWalk2","rockWalk3"],grass:["grassWalk0","grassWalk1","grassWalk2","grassWalk3"]};
+const runClips:GroundClips={dirt:runs,rock:["rockRun0","rockRun1","rockRun2","rockRun3"],grass:["grassRun0","grassRun1","grassRun2","grassRun3"]};
+const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"]};
+const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
+const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
+const cuts = ["cut0", "cut1", "cut2"] as const;
+const beastNames=["bull","crocodile","goat","wolf","hyena"] as const;
+const headNames=["lionHead","ramHead","serpentHead"] as const;
+type Voice = typeof beastNames[number] | typeof headNames[number];
+type Family = "Stalk" | "Attack" | "Warning";
+const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
+
+// Each animal works through its own repertoire. Also avoid another member
+// of the pack answering with the same take when there is a choice.
+export class VoiceDeck {
+  private decks=new WeakMap<object,Map<Family,{remaining:number[];last:number}>>();
+  private lastHeard=new Map<string,number>();
+  pick(actor:object,voice:Voice,family:Family):Clip {
+    let families=this.decks.get(actor);
+    if(!families)this.decks.set(actor,families=new Map());
+    let deck=families.get(family);
+    if(!deck)families.set(family,deck={remaining:[],last:-1});
+    if(!deck.remaining.length)deck.remaining.push(0,1,2,3,4);
+    const key=voice+family;
+    const eligible=deck.remaining.filter(i=>i!==deck.last && i!==this.lastHeard.get(key));
+    const pool=eligible.length?eligible:deck.remaining;
+    const chosen=pool[Math.floor(Math.random()*pool.length)];
+    deck.remaining.splice(deck.remaining.indexOf(chosen),1);
+    deck.last=chosen;this.lastHeard.set(key,chosen);
+    return (key+chosen) as Clip;
+  }
+}
+export class GameSound {
+  private context?: AudioContext;
+  private master?: GainNode;
+  private effects?: GainNode;
+  readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100};
+  private bank?: AudioBuffer;
+  private loading?: Promise<void>;
+  private active = false;
+  private muted = false;
+  private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
+  private readonly mix:GroundMix={dirt:1,rock:0,grass:0};
+  private lastFoot = -1;
+  private lastCut = -1;
+  private nextPackCall = 0;
+  private readonly calls=new VoiceDeck();
+  private readonly registers=new WeakMap<object,number>();
+  private readonly voices = new Map<AudioBufferSourceNode,GainNode>();
+
+  constructor(private readonly listener: Point, private readonly viewYaw: () => number,
+    private readonly sampleSurface:(x:number,z:number,out:GroundMix)=>GroundMix) {
+    try { this.muted = localStorage.getItem("ashen-vigil-muted") === "1"; } catch { /* Optional storage. */ }
+    for (const channel of ["game", "effects"] as const) {
+      try {
+        const value = localStorage.getItem("ashen-vigil-volume-" + channel);
+        if (value !== null && Number.isFinite(Number(value))) this.volume[channel] = Math.min(100, Math.max(0, Number(value)));
+      } catch { /* Optional storage. */ }
+    }
+    this.prepare();
+  }
+
+  setVolume(channel: VolumeChannel, value: number) {
+    if (!Number.isFinite(value)) return;
+    const percent = Math.round(Math.min(100, Math.max(0, value)));
+    this.volume[channel] = percent;
+    const bus = channel === "game" ? this.master : this.effects;
+    if (bus && this.context) bus.gain.setTargetAtTime(channel==="game" && this.muted?0:percent/100, this.context.currentTime, .012);
+    try { localStorage.setItem("ashen-vigil-volume-"+channel, String(percent)); } catch { /* Optional storage. */ }
+  }
+
+  private prepare() {
+    if (this.muted || this.bank || this.loading) return;
+    // Decode during model and shader preparation, without opening an audio
+    // device. A quick first attack can then use the freshly unlocked mixer.
+    this.loading = fetch(bankURL).then(async response => {
+      if (!response.ok) throw new Error("Sound bank unavailable");
+      const decoder = this.context ?? new OfflineAudioContext(1, 1, 32000);
+      this.bank = await decoder.decodeAudioData(await response.arrayBuffer());
+    }).catch(() => {}).finally(() => { this.loading = undefined; });
+  }
+
+  get enabled() { return !this.muted; }
+
+  toggle() {
+    this.muted = !this.muted;
+    try { localStorage.setItem("ashen-vigil-muted", this.muted ? "1" : "0"); } catch { /* Optional storage. */ }
+    if(this.master && this.context)this.master.gain.setTargetAtTime(this.muted?0:this.volume.game/100,this.context.currentTime,.012);
+    if (this.muted) this.stopAll();
+    else this.unlock();
+  }
+
+  // Called inside a user gesture, including touchend/click on mobile. Only
+  // decoded audio is retained. A missed cue never plays later, out of sync.
+  unlock() {
+    if (this.muted) return;
+    try {
+      if (!this.context) {
+        const ctx = new AudioContext({ latencyHint: "interactive" });
+        const master = ctx.createGain(), limiter = ctx.createDynamicsCompressor();
+        const effects = ctx.createGain(), trim = ctx.createGain();
+        effects.gain.value = this.volume.effects / 100;
+        master.gain.value = this.volume.game / 100;
+        trim.gain.value = .78;
+        limiter.threshold.value = -12;
+        limiter.knee.value = 9;
+        limiter.ratio.value = 5;
+        limiter.attack.value = .002;
+        limiter.release.value = .11;
+        effects.connect(trim).connect(limiter).connect(master).connect(ctx.destination);
+        this.effects = effects;
+        this.context = ctx;
+        this.master = master;
+      }
+      const ctx = this.context;
+      if (ctx.state !== "running") void ctx.resume().catch(() => {});
+      this.prepare();
+    } catch { /* Browsers without audio can still run the game. */ }
+  }
+
+  setActive(active: boolean) {
+    this.active = active;
+    if (!active) this.stopAll();
+  }
+
+  private stopAll() {
+    this.stopSlide();
+    this.nextPackCall = 0;
+    const now=this.context?.currentTime??0;
+    for (const [voice,gain] of this.voices){
+      gain.gain.setTargetAtTime(0,now,.009);
+      voice.stop(now+.046);
+    }
+    this.voices.clear();
+  }
+
+  private play(clip: Clip, at: Point, volume: number, rate = 1, panOffset = 0) {
+    const ctx = this.context;
+    if (!this.active || this.muted || !this.bank || !this.effects || ctx?.state !== "running") return;
+    const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > 32 || this.voices.size >= 18) return;
+    const yaw = this.viewYaw();
+    const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
+    const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
+    const [offset, duration] = clips[clip];
+    source.buffer = this.bank;
+    source.playbackRate.value = rate*(.965 + Math.random()*.07);
+    gain.gain.value = volume / Math.sqrt(1 + (distance/6)**2);
+    stereo.pan.value = Math.max(-.85, Math.min(.85, .78*pan + panOffset));
+    source.connect(gain).connect(stereo).connect(this.effects);
+    this.voices.set(source,gain);
+    source.onended = () => {
+      this.voices.delete(source);
+      source.disconnect(); gain.disconnect(); stereo.disconnect();
+    };
+    source.start(0, offset, duration);
+  }
+
+  private contact(table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
+    if(!this.active || this.muted || !this.bank)return;
+    this.sampleSurface(at.x,at.z,this.mix);
+    for(const surface of surfaces){
+      const fraction=this.mix[surface];
+      if(fraction>.035)this.play(table[surface][index],at,volume*Math.sqrt(fraction),rate,pan);
+    }
+  }
+
+  step(speed: number, foot: number, at:Point) {
+    // Choose a different recorded contact each time, including at a steady run.
+    this.lastFoot = (this.lastFoot + 1 + Math.floor(Math.random()*3)) % 4;
+    const samples = speed < .48 ? walkClips : runClips;
+    const effort=Math.min(1,speed), over=Math.max(0,Math.min(.4,speed-1));
+    this.contact(samples,at,.14 + .19*effort + .12*over,
+      .90 + .18*effort + .10*over,this.lastFoot,foot ? .09 : -.09);
+  }
+
+  private stopSlide() {
+    if(!this.slide || !this.context)return;
+    const now=this.context.currentTime;
+    for(const {source,gain} of this.slide){
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setTargetAtTime(0,now,.010);
+      source.stop(now+.045);
+    }
+    this.slide=undefined;
+  }
+  skid(weight:number, speed:number, at?:Point){
+    const ctx=this.context, bank=this.bank, effects=this.effects;
+    if(!at || weight<=.025 || !ctx || ctx.state!=="running" || !this.active || this.muted || !bank || !effects){
+      this.stopSlide();return;
+    }
+    this.sampleSurface(at.x,at.z,this.mix);
+    if(!this.slide){
+      this.slide=surfaces.map(surface=>{
+        const [start,duration]=clips[scrapes[surface]];
+        const source=ctx.createBufferSource(),gain=ctx.createGain();
+        source.buffer=bank;source.loop=true;source.loopStart=start;source.loopEnd=start+duration;
+        gain.gain.value=0;source.connect(gain).connect(effects);
+        source.onended=()=>{source.disconnect();gain.disconnect();};
+        source.start(0,start+Math.random()*duration*.65);
+        return {surface,source,gain};
+      });
+    }
+    const pace=Math.min(1.4,speed), volume=weight*(.17+.38*pace);
+    for(const {surface,source,gain} of this.slide){
+      gain.gain.setTargetAtTime(volume*Math.sqrt(this.mix[surface]),ctx.currentTime,.035);
+      source.playbackRate.setTargetAtTime(.69+.38*pace,ctx.currentTime,.045);
+    }
+  }
+  machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
+    this.play(cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
+  }
+  windup() { this.play("windup", this.listener, .19); }
+  swing(slam: boolean, carry: number, side: number) {
+    this.play(slam ? "downstroke" : "swing", this.listener, slam ? .87 : .66+.17*carry,
+      slam ? .96 : .91+.20*carry, slam ? 0 : .15*side);
+  }
+  takeoff(forward: boolean, speed: number, at:Point) {
+    const effort = Math.min(1, speed / 14);
+    const rate=forward ? .94+.10*effort : 1.04;
+    this.contact(pushes,at,forward ? .60+.16*effort : .53,rate);
+    this.play(forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
+  }
+  landed(at: Point, force: number) {
+    const rate=1.04-.15*force;
+    this.contact(impacts,at,.43+.29*force,rate);
+    this.play("land",at,.19+.14*force,rate);
+  }
+  slam(at: Point) {
+    this.play("groundSlam",at,.96);
+    this.contact(impacts,at,.82,.80);
+  }
+
+  cut(at: Point, force: number, lethal: boolean) {
+    this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
+    this.play(cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
+  }
+  wood(at: Point, felled: boolean) { this.play(felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
+  hurt(heavy: boolean, launched: boolean) {
+    this.play(heavy ? "heavyArmor" : "armor", this.listener, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
+  }
+  bump(wood: boolean, force: number) {
+    this.play(wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
+  }
+  private vocal(actor:object,name:Voice,family:Family,at:Point,level:number,rate=1){
+    let register=this.registers.get(actor);
+    if(register===undefined){register=.93+Math.random()*.14;this.registers.set(actor,register);}
+    this.play(this.calls.pick(actor,name,family),at,level,rate*register);
+  }
+  beast(form:number, attacking:boolean, at:Point, heavy=false) {
+    const ctx=this.context;
+    if(!ctx || !this.active || (!attacking && ctx.currentTime<this.nextPackCall))return;
+    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
+    this.nextPackCall=ctx.currentTime+(attacking?.35:.95);
+  }
+  bossBreath(head:number,at:Point,actor:object){
+    this.vocal(actor,headNames[head],"Stalk",at,.47);
+  }
+  boss(attack:ChimeraAttack,stage:"windup"|"release",at:Point,actor:object){
+    const name=attack==="charge"?"ramHead":attack==="fang"?"serpentHead":"lionHead";
+    const wind=stage==="windup";
+    const level=wind && (attack==="swipe" || attack==="sweep")?.66:.92;
+    this.vocal(actor,name,wind?"Warning":"Attack",at,level,attack==="sweep"?.93:1);
+    if(!wind)this.play(releaseFoley[attack],at,.64,attack==="sweep"?.83:1);
+  }
+}

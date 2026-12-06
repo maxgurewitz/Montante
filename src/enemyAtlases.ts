@@ -4,7 +4,7 @@ import previews from "./enemy-atlas-previews.json";
 type AtlasPath = keyof typeof previews;
 export type AtlasUniform = T.IUniform<T.Texture>;
 const urls = import.meta.glob<string>(
-  ["./creatures/*.webp", "./chimera-*.webp", "./beast-*.webp", "./guard-hair.webp"],
+  ["./creatures/*.webp", "./chimera-*.webp", "./beast-*.webp", "./guard-hair.webp", "./keeper-materials.webp", "./tailor-materials.webp"],
   { eager: true, import: "default", query: "?url" },
 );
 export const enemyImageLoads = new T.LoadingManager();

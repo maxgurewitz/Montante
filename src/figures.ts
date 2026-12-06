@@ -1,3 +1,4 @@
+import { killFlash, unaccented } from "./killFlash";
 import { openedOrgan, OrganSpill } from "./organSpill";
 import { exposedBone } from "./exposedBone";
 import { EnemyWounds, enableInjury } from "./enemyWounds";
@@ -64,6 +65,7 @@ export interface CorpseBone {
 }
 
 interface CorpseRig {
+  wounds?: EnemyWounds;
   root: THREE.Group;
   bones: CorpseBone[];
   form?: number;
@@ -389,6 +391,9 @@ export class Figure {
         [0, -body.gripBelowElbow, body.gripForward],
         [0, 2.4, 0],
       );
+      const blade = this.weapon.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+      blade.material.defines.SWORD_BLADE = 1;
+      blade.material.uniforms.killPulse=killFlash.uniform;
       this.cloth = new CapeCloth(cape.node, [
         [hip.node, this.head.node, 0.21],
         ...this.arms.map((arm,i): [THREE.Object3D, THREE.Object3D, number] =>
@@ -444,6 +449,10 @@ export class Figure {
       solveLimb(this.arms[i],this.forearms[i],weapon.position,inParent(hands[i],this.spine.node),v([sign,-.26,.52]));
     }
     orient(weapon,blade);
+  }
+
+  supportPalm(out:THREE.Vector3){
+    return this.forearms[0].node.localToWorld(out.copy(this.weapon!.node.position));
   }
 
   updateHair(time: number) {
@@ -1174,6 +1183,16 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    const pickup=gait?.pickup;
+    if(pickup){
+      const w=pickup.weight;
+      hip.position.y-=.57*w;
+      hip.position.z+=.065*w;
+      hip.rotation.x-=.55*w;
+      this.spine.node.rotation.x-=.82*w;
+      this.spine.node.rotation.y+=.19*w;
+      this.head.node.rotation.x-=.23*w;
+    }
     if (gait?.special === "backSlam") {
       // Open the chest under the raised blade. The pelvis starts the throw,
       // then the shoulders whip over it with the accelerating edge.
@@ -1419,6 +1438,7 @@ export class Figure {
       blade.lerp(new THREE.Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
       blade.lerp(guard.blade,guard.entry).normalize();
     }
+    if(pickup)blade.lerp(new THREE.Vector3(.48,.81,.32),pickup.weight).normalize();
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
@@ -1519,6 +1539,7 @@ export class Figure {
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
+    if(pickup)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     solveLimb(
       this.arms[0],
       this.forearms[0],
@@ -1596,10 +1617,12 @@ export class DeathFX {
     blow: Blow,
     incoming = new THREE.Vector3(),
     finalContact?: THREE.Mesh,
+    pulse=unaccented,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
-    this.blood = new BloodSpill(scene, blow, true);
+    fig.wounds?.highlight(pulse);
+    this.blood = new BloodSpill(scene, blow, true, pulse);
     const massScale = fig.massScale;
     scene.add(this.remains);
     if (finalContact) this.caster = {root: this.remains, bones: this.fragments};
@@ -1659,7 +1682,8 @@ export class DeathFX {
           for (const [name, uniform] of Object.entries(source)) {
             if (uniform.value?.isTexture || name === "brazierCenters") mat.uniforms[name] = uniform;
           }
-          const face = wetCutFace();
+          mat.uniforms.killPulse=pulse;
+          const face = wetCutFace();face.uniforms.killPulse=pulse;
           this.cutMaterials.push(mat, face);
           node.add(
             new THREE.Mesh(mesh.geometry, mat),
@@ -1674,6 +1698,7 @@ export class DeathFX {
             sign,
           );
           if (exposed) {
+            (exposed.material as THREE.ShaderMaterial).uniforms.killPulse=pulse;
             node.add(exposed);
             this.fractures.push(exposed);
           }
@@ -1696,7 +1721,7 @@ export class DeathFX {
                 exit,
                 velocity,
                 fig.root.scale.x,
-                this.floor,
+                this.floor,pulse,
               ),
             );
           }

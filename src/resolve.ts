@@ -1,3 +1,4 @@
+import { killFlash, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
@@ -24,6 +25,7 @@ export class SplatResolve {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         ...this.heat.uniforms,
+        killPulse: killFlash.uniform,
         colorMap: { value: this.target.texture },
         depthMap: { value: this.target.depthTexture },
         dimensions: { value: this.size },
@@ -44,6 +46,7 @@ export class SplatResolve {
           return (n*f) / max(.00001, f - texture2D(depthMap, uv).r * (f-n));
         }
         ${pulseRefraction}
+        ${killGrade}
         void main() {
           vec2 pixel = 1.0 / dimensions;
           vec2 uv = refractPulses(uvScreen, pixel);
@@ -70,7 +73,7 @@ export class SplatResolve {
           }
           color /= coverage;
           color *= 1.-occlusion*.060;
-          gl_FragColor = vec4(color,1.);
+          gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

@@ -1,3 +1,4 @@
+import { killFlash, killGrade } from "./killFlash";
 import * as T from "three";
 
 type Sample = {
@@ -7,8 +8,7 @@ type Sample = {
   time: number;
   strength: number;
 };
-const life = 0.19,
-  limit = 28;
+const limit = 48;
 // Each lane samples a separate strand between or beyond the attachment points.
 
 export class AirWake {
@@ -29,6 +29,7 @@ export class AirWake {
   constructor(
     private lanes: readonly number[],
     private fullStrengthSpeed = 14,
+    private readonly life = .19,
   ) {
     const count = lanes.length * limit * 2;
     const attr = (name: string, size: number) => {
@@ -48,6 +49,7 @@ export class AirWake {
       depthWrite: false,
       side: T.DoubleSide,
       uniforms: {
+        killPulse: killFlash.uniform,
         sceneColor: { value: null },
         sceneDepth: { value: null },
         dimensions: { value: new T.Vector2() },
@@ -68,6 +70,7 @@ export class AirWake {
           gl_Position=clip;
         }`,
       fragmentShader: `
+        ${killGrade}
         uniform sampler2D sceneColor,sceneDepth;uniform vec2 dimensions;
         varying float across,age,strength,phase;varying vec2 bend;
         void main(){
@@ -82,7 +85,7 @@ export class AirWake {
           vec3 c=texture2D(sceneColor,warped).rgb;
           float crest=exp(-22.*(across-.27)*(across-.27));
           c+=vec3(.14,.16,.17)*crest*air;
-          gl_FragColor=vec4(c,air*.78);
+          gl_FragColor=vec4(gradeScene(c),air*.78);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -109,7 +112,7 @@ export class AirWake {
     return this.geometry.drawRange.count > 0;
   }
   private at(s: Sample, lane: number, out: T.Vector3) {
-    const age = (this.time - s.time) / life;
+    const age = (this.time - s.time) / this.life;
     out
       .lerpVectors(s.heel, s.tip, lane)
       .addScaledVector(s.drift, 0.034 * age * (0.5 + lane));
@@ -132,7 +135,7 @@ export class AirWake {
   updatePoints(dt:number,active:boolean,heel:T.Vector3,tip:T.Vector3,intensity=1){
     const lanes = this.lanes;
     this.time += dt;
-    while (this.samples.length && this.time - this.samples[0].time > life)
+    while (this.samples.length && this.time - this.samples[0].time > this.life)
       this.samples.shift();
     if (active) {
       if (!this.cutting) this.samples.length = 0;
@@ -171,7 +174,7 @@ export class AirWake {
       for (let k = 0; k < lanes.length; k++) {
         const s = this.samples[j],
           lane = lanes[k],
-          age = (this.time - s.time) / life;
+          age = (this.time - s.time) / this.life;
         this.at(s, lane, this.point);
         this.at(this.samples[j < n - 1 ? j + 1 : j - 1], lane, this.next);
         this.tangent

@@ -103,7 +103,13 @@ test("every chimera contact carries its stagger tier and a world-space attack di
     ["charge", 0, 10, heavyAttacks.charge], ["bite", 0, 6.3, heavyAttacks.pounce],
     ["swipe", 0, 1.55, bossStagger], ["sweep", 1.7, 3, bossStagger], ["serpent", 0, -3, bossStagger],
   ]) {
-    const boss = new Chimera(), player = new Vector3(side, 0, -range);
+    const cues = [];
+    const boss = new Chimera(undefined, (attack, stage, point) => {
+      const head = boss.heads[boss.attackHead].node.getWorldPosition(new Vector3());
+      assert.ok(head.distanceTo(point)<1e-5);
+      cues.push([attack, stage]);
+    });
+    const player = new Vector3(side, 0, -range);
     try {
       // Rotate the entire encounter to catch impulses accidentally expressed in local space.
       boss.root.rotation.y = .81;
@@ -114,6 +120,8 @@ test("every chimera contact carries its stagger tier and a world-space attack di
       for (let tick = 0; !contact && tick < 300; tick++) contact = boss.update(1/60, player);
       assert.ok(contact, move);
       assert.equal(boss.attackHead === 0 ? boss.lionMove : boss.attackHead === 1 ? "charge" : "serpent", move);
+      const cue = move === "serpent" ? "fang" : move;
+      assert.deepEqual(cues, [[cue, "windup"], [cue, "release"]]);
       assert.equal(contact.impact, expected, move);
       assert.ok(Math.abs(contact.direction.length() - 1) < 1e-5, move);
       if (!expected.launch) continue;
@@ -588,4 +596,53 @@ test("the upper legs and torso share one deforming coat through a stride", () =>
     };
     assert.ok(widthAt(.90)<.72*widthAt(-.64));
   } finally {boss.dispose();}
+});
+
+test("the ram's flared neck root follows the same shoulder and rib poses as the lion coat", async () => {
+  const {ramShoulder,ramCollarFrame}=await server.ssrLoadModule("/src/chimeraRam.ts");
+  const boss=new Chimera(),collar=boss.necks[1].mesh,frame=collar.matrix.clone();
+  const mesh=collar.geometry.attributes.center,torso=boss.torso.geometry.attributes.center;
+  const roots=[], local=new Vector3(), point=new Vector3();
+  // The first ring is the edge that meets the surrounding pelt.
+  for(let i=0;i<62;i+=3){
+    const p=local.fromBufferAttribute(mesh,i).clone(),bind=p.clone().add(ramShoulder);
+    let gap=Infinity;
+    for(let j=0;j<torso.count;j++)gap=Math.min(gap,bind.distanceTo(point.fromBufferAttribute(torso,j)));
+    assert.ok(gap<.065,`exposed rim is ${gap} from the torso`);
+    roots.push(p);
+  }
+  try {
+    const bounds=new Box3().setFromPoints(roots);
+    assert.ok(bounds.max.z-bounds.min.z>1.32 && bounds.max.x-bounds.min.x>.69);
+    for(const posture of ["stalk","wind","rush"]){
+      boss.state=posture;boss.attackHead=1;
+      for(let i=0;i<24;i++){
+        boss.timer=.75*boss.attackProfile.wind;
+        boss.time+=1/60;boss.pose(1/60,0,0,0,new Vector3(4,0,-3));
+      }
+      boss.root.updateWorldMatrix(true,true);
+      for(const p of roots){
+        const body=p.clone().add(ramShoulder);
+        const reference=boss.torso.localToWorld(body.clone().applyMatrix4(boss.pelt.deformation(boss.torso,body,z=>boss.spineFrame(z))));
+        const actual=collar.localToWorld(p.clone().applyMatrix4(ramCollarFrame(p,boss.ramCollar,frame)));
+        assert.ok(reference.distanceTo(actual)<.025,`collar drifted from the ${posture} pose`);
+      }
+    }
+  }finally{boss.dispose();}
+});
+
+test("quiet chimera calls rotate between surviving mouths",()=>{
+  const calls=[];
+  const boss=new Chimera(undefined,undefined,(head,at,node)=>{
+    assert.equal(node,boss.heads[head].node);
+    assert.ok(at.distanceTo(node.getWorldPosition(new Vector3()))<1e-6);
+    calls.push(head);
+  });
+  try{
+    const target=new Vector3(0,0,-24);
+    const breathe=()=>{boss.state="stalk";boss.timer=0;boss.breathWait=0;boss.update(1/60,target);};
+    breathe();breathe();breathe();assert.deepEqual(calls,[0,1,2]);
+    boss.headHp[0]=0;breathe();breathe();assert.deepEqual(calls.slice(3),[1,2]);
+    boss.hp=0;breathe();assert.equal(calls.length,5);
+  }finally{boss.dispose();}
 });

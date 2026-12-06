@@ -36,8 +36,8 @@ function grassTuft() {
   return g;
 }
 
-export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3) {
-  const { material, cover } = groundSurface(seed,fairyPosition);
+export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THREE.Vector3, hatch = new THREE.Vector3(), canvasClearing = new THREE.Vector3()) {
+  const { material, cover, sampleSurface } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
   ground.name = "ground";
@@ -46,13 +46,18 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
   const grass = new THREE.InstancedMesh(grassTuft(), new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide,
   }), (2*reach+1)**2 * maxTufts);
+  grass.material.onBeforeCompile = shader => {
+    shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
+    shader.vertexShader='uniform vec3 liftOpening,canvasClearing;\n'+shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n if(liftOpening.z>0. && (distance(instanceMatrix[3].xz,liftOpening.xy)<liftOpening.z+.05 || distance(instanceMatrix[3].xz,canvasClearing.xy)<canvasClearing.z))gl_Position=vec4(2.,2.,2.,1.);');
+  };
   grass.name = "dead grass";
   grass.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grass.frustumCulled = false;
   scene.add(ground, grass);
   let lastX = Infinity, lastZ = Infinity;
   const tuft = new THREE.Object3D();
-  return (x: number, z: number) => {
+  function update(x: number, z: number) {
     const cx = Math.floor(x/cell), cz = Math.floor(z/cell);
     if (cx === lastX && cz === lastZ) return;
     lastX = cx; lastZ = cz;
@@ -83,5 +88,6 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
     }
     grass.count = count;
     grass.instanceMatrix.needsUpdate = true;
-  };
+  }
+  return {update,sampleSurface};
 }

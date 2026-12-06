@@ -7,7 +7,7 @@ from PIL import Image
 
 src = Path(__file__).resolve().parents[1] / "src"
 atlases = sorted((*src.glob("chimera-*.webp"), *src.glob("beast-*.webp"),
-                  src / "guard-hair.webp", *(src / "creatures").glob("*.webp")))
+                  src / "guard-hair.webp", src / "keeper-materials.webp", src / "tailor-materials.webp", *(src / "creatures").glob("*.webp")))
 previews = {}
 for path in atlases:
     with Image.open(path) as original:
@@ -15,6 +15,8 @@ for path in atlases:
     # Keep all three views and four body regions aligned to whole texels.
     if path.parent.name == "creatures" or path.stem == "chimera-study":
         size = (60, 80)
+    elif path.stem in ("keeper-materials","tailor-materials"):
+        size = (72, 48)
     elif path.stem.startswith("beast-"):
         size = (100, 32)
     else:

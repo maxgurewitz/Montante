@@ -45,6 +45,7 @@ export class ImpactPrograms {
     }
     this.splat(group,{LIQUID_BLOOD:1});
     this.splat(group,{BLOODIED_TISSUE:1});
+    this.splat(group,{EXPOSED_ORGAN:1});
     this.splat(group,{BLOODIED_BONE:1});
     const timber = trees.slots[0].model.material;
     this.splat(group,{...timber.defines,...struckTreeDefines});

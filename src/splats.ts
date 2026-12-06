@@ -1,3 +1,4 @@
+import { unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
@@ -13,6 +14,7 @@ export type Splat = {
   m?: number;
   rough?: number;
   fiber?: boolean;
+  rewardChart?: [number, number, number];
   hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
 };
@@ -94,10 +96,16 @@ varying vec2 cameraSlope;
 flat varying vec4 emberLight;
 flat varying vec2 materialFinish;
 flat varying vec3 splatCenter;
+#ifdef REWARD_SURFACE
+flat varying vec3 textile;
+#endif
 flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
 varying float centerDepth;
 
+#ifdef REWARD_SURFACE
+attribute vec3 rewardChart;
+#endif
 vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
@@ -105,18 +113,21 @@ vec3 rotateBy(vec4 q, vec3 v) {
 #ifdef CHIMERA_SERPENT
 uniform vec3 tangentA,tangentB;
 #endif
+#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN)
+float smoothSlope(float lo,float hi,float x){
+  float t=clamp((x-lo)/(hi-lo),0.,1.);
+  return 6.*t*(1.-t)/(hi-lo);
+}
+#endif
 #ifdef CHIMERA_RAM_NECK
-uniform mat4 collarInNeck;
+uniform mat4 collarFrames[3];
+uniform vec3 ramMount;
 #endif
 #ifdef CHIMERA_SPINE
 uniform mat4 spineFrames[3];
 #ifdef LION_SKIN
 uniform mat4 limbFrames[4],bodyToSkin;
 uniform vec3 bindOffset;
-float smoothSlope(float lo,float hi,float x){
-  float t=clamp((x-lo)/(hi-lo),0.,1.);
-  return 6.*t*(1.-t)/(hi-lo);
-}
 #endif
 mat4 spineFrame(float z) {
   if(z<0.){
@@ -294,9 +305,18 @@ void main() {
     #endif
   #endif
   #ifdef CHIMERA_RAM_NECK
-    float upper=smoothstep(.045,.68,center.y);
-    mat4 skin=(1.-upper)*collarInNeck+upper*mat4(1.);
+    float z=center.z+ramMount.z,upper=smoothstep(.25,.73,center.y);
+    float longitudinal=z<0.?smoothstep(-.72,0.,z):smoothstep(0.,.77,z);
+    mat4 base=z<0.?collarFrames[0]:collarFrames[1];
+    mat4 span=(z<0.?collarFrames[1]:collarFrames[2])-base;
+    mat4 back=base+longitudinal*span;
+    mat4 skin=(1.-upper)*back+upper*mat4(1.);
+    vec4 rest=vec4(center,1.);
     posed=(skin*vec4(posed,1.)).xyz;
+    float collarSlope=z<0.?smoothSlope(-.72,0.,z):smoothSlope(0.,.77,z);
+    mat3 collarAxes=mat3(skin)
+      +outerProduct(center-(back*rest).xyz,vec3(0.,smoothSlope(.25,.73,center.y),0.))
+      +outerProduct((span*rest).xyz,vec3(0.,0.,(1.-upper)*collarSlope));
   #endif
   #ifdef FAIRY_LIGHT
     mat4 fairyFrame=fairyBones[int(fairyJoint)];
@@ -306,7 +326,9 @@ void main() {
   mat3 modelView = mat3(modelViewMatrix);
   #ifdef LION_SKIN
     modelView*=coatAxes;
-  #elif defined(CAPE_CLOTH) || defined(CHIMERA_SPINE) || defined(CHIMERA_RAM_NECK)
+  #elif defined(CHIMERA_RAM_NECK)
+    modelView*=collarAxes;
+  #elif defined(CAPE_CLOTH) || defined(CHIMERA_SPINE)
     modelView=modelView*mat3(skin);
   #endif
   #ifdef FAIRY_LIGHT
@@ -365,6 +387,9 @@ void main() {
   }
   materialFinish = finish;
   splatCenter = center;
+  #ifdef REWARD_SURFACE
+  textile=rewardChart;
+  #endif
   splatRadii = radii;
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
@@ -452,9 +477,15 @@ varying vec2 cameraSlope;
 flat varying vec4 emberLight;
 flat varying vec2 materialFinish;
 flat varying vec3 splatCenter;
+#ifdef REWARD_SURFACE
+flat varying vec3 textile;
+#endif
 flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
 varying float centerDepth;
+#ifdef REWARD_SURFACE
+uniform sampler2D rewardAtlas,tailorAtlas;
+#endif
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 #ifdef TREE_SIGHTLINE
@@ -474,11 +505,21 @@ uniform sampler2D bossHide;
 #ifdef LION_LIMB
 flat varying vec4 hairUV;
 #endif
-#if defined(LION_LIMB) || defined(LION_SKIN)
+#ifdef CHIMERA_RAM_NECK
+uniform vec3 ramMount;
+#endif
+#if defined(LION_LIMB) || defined(LION_SKIN) || defined(CHIMERA_RAM_NECK)
 uniform sampler2D limbFur;
 vec3 lionCoat(vec2 uv,vec2 tile){
   vec2 mirrored=1.-abs(mod(uv,2.)-1.);
   return texture2D(limbFur,.5*(tile+.015+.97*mirrored)).rgb;
+}
+#endif
+#if defined(LION_SKIN) || defined(CHIMERA_RAM_NECK)
+vec3 lionBodyFur(vec3 p,float depth){
+  vec2 groom=vec2(.87*p.x+1.38*p.z,1.21*p.y-.40*p.z+.44*abs(p.x));
+  vec3 fur=lionCoat(groom,vec2(0.,1.))*vec3(.82,.81,.81);
+  return mix(fur,lionCoat(groom,vec2(1.,1.))*.70,.32*smoothstep(.45,.95,depth));
 }
 #endif
 #ifdef CHIMERA_HIDE
@@ -545,6 +586,7 @@ float paintField(vec3 p) {
 
 ${skyReflectionShader}
 ${chimeraEyeShader}
+${killGrade}
 ${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
@@ -636,6 +678,37 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef REWARD_SURFACE
+    if(textile.z==13.){
+      vec2 woolUV=1.-abs(mod(vec2(surface.x*6.+surface.y*.91,surface.z*6.+surface.y*4.),2.)-1.);
+      float weave=texture2D(rewardAtlas,(vec2(.02)+woolUV*.96)/vec2(3.,2.)).r;
+      lit*=.81+1.35*sqrt(weave);
+    }else if(textile.z>=7.){
+      float tile=textile.z-7.;
+      vec2 uv=textile.xy+.012*unitSurface.xy;
+      if(tile==2.)uv=vec2(.5+.5*(surface.x-textile.y)/textile.x,(surface.z+.234)/.307);
+      if(tile==3. || tile==5.)uv=1.-abs(mod(vec2(surface.x*6.9+surface.y*4.1,surface.z*4.1+surface.y*1.7),2.)-1.);
+      vec2 cell=vec2(mod(tile,3.),1.-floor(tile/3.));
+      vec3 scan=texture2D(tailorAtlas,(cell+clamp(uv,.015,.985))/vec2(3.,2.)).rgb;
+      lit=mix(lit,scan*(.58+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
+    }else if(textile.z>=0.){
+      float tile=textile.z;
+      vec2 uv=textile.xy;
+      if(tile<.5){
+        uv=clamp(vec2(.5+surface.x/.42,(surface.y+.245)/.58),.015,.985);
+      }else if(abs(tile-4.)>.5){
+        uv=1.-abs(mod(vec2(surface.x*3.8+surface.z*2.9,surface.y*3.4+surface.z*1.3),2.)-1.);
+      }else{
+        uv=vec2(.5+(uv.x-.5)*sin(3.14159*uv.y)*.48,.055+.89*uv.y);
+      }
+      vec2 offset=vec2(mod(tile,3.),1.-floor(tile/3.));
+      vec3 albedo=texture2D(rewardAtlas,(offset+clamp(uv,.015,.985))/vec2(3.,2.)).rgb;
+      float exposure=tile<.5?1.64:tile==3.?2.65:tile==2.?2.30:1.52;
+      vec3 dyed=albedo*exposure*(vec3(.53)+.47*illumination);
+      if(tile==2.)dyed=lit*(.64+3.4*sqrt(dot(albedo,vec3(.26,.55,.19))));
+      lit=mix(lit,dyed,tile<.5?.94:tile==4.?.80:.67);
+    }
+  #endif
   ${treeShading}
   #ifdef TREE_GOUGES
     for(int i=0;i<3;i++){
@@ -788,6 +861,12 @@ void main() {
         float collar=smoothstep(1.07,1.21,ramSample.z+.023*(coarse-.5));
         vec3 underwool=mix(vec3(.037,.028,.023),vec3(.22,.108,.052),collar);
         pigment=underwool*(.63+3.2*fiber)+fiber*.49;
+        #ifdef CHIMERA_RAM_NECK
+        vec3 bodyP=surface+ramMount;
+        vec3 shortFur=lionBodyFur(bodyP,.5-bodyP.y/1.30);
+        float roots=smoothstep(1.13,1.33,ramSample.z+.026*(coarse-.5));
+        pigment=mix(pigment,mix(shortFur,vec3(.18,.093,.048),.15),roots);
+        #endif
       }else if(ramSample.z<2.5){
         uv=ramSample.xy+vec2(localOffset.z/1.10,-localOffset.y/1.06)*.68;
         vec4 horn=studyView(1.,uv);
@@ -835,19 +914,10 @@ void main() {
       // A continuous coat across the flank, scapula and haunch. Use the
       // common rest coordinates on both sides of every moving joint.
       vec3 bodyP=(coord-.5)*vec3(-1.24,-1.30,2.55);
-      vec2 groom=vec2(.87*bodyP.x+1.38*bodyP.z,1.21*bodyP.y-.40*bodyP.z+.44*abs(bodyP.x));
-      vec3 fur=lionCoat(groom,vec2(0.,1.))*vec3(.82,.81,.81);
-      float under=smoothstep(.45,.95,coord.y);
-      fur=mix(fur,lionCoat(groom,vec2(1.,1.))*.70,.32*under);
+      vec3 fur=lionBodyFur(bodyP,coord.y);
       float neck=1.-smoothstep(.055,.26,coord.z);
       pigment=mix(fur,pigment,.17+.64*neck);
       #endif
-      // The ram collar grows through the left withers. Shorter brown wool
-      // follows the shoulder into the lion coat in an irregular oval.
-      vec2 atCollar=(surface.xz-vec2(-.24,-.11))/vec2(.46,.69);
-      float roots=(1.-smoothstep(.38,1.14,length(atCollar)+.15*(coarse-.5)))
-                  *smoothstep(.18,.36,surface.y);
-      pigment=mix(pigment,vec3(.066,.042,.029)*clamp((grain+.025)/(average+.025),.55,1.55),roots*.89);
     }else{
       float ruff=smoothstep(.23,.52,coord.z);
       vec2 uv=.5-.5*cos(vec2(surface.x*3.1,(surface.z-.38*abs(surface.x))*2.5)*3.14159);
@@ -947,11 +1017,12 @@ void main() {
     lit*=1.+(fine-.5)*.30*visible;
   }
   #endif
+  float accent=0.;
   #ifdef FIGHTER_INJURY
-    shadeFighterInjury(surface,normalWorld,viewDirection,key,lit);
+    shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
   #endif
   #ifdef ENEMY_WOUNDS
-    shadeWounds(surface,normalWorld,viewDirection,key,lit,depth);
+    shadeWounds(surface,normalWorld,viewDirection,key,lit,depth,accent);
   #endif
   #ifdef BLOODIED_BONE
     vec3 fracture=(boneFromPart*vec4(surface,1.)).xyz;
@@ -966,6 +1037,7 @@ void main() {
     coating=max(coating,marrow);
     vec3 blood=wetBlood(normalWorld,viewDirection,.14+.25*coating,emberLight.xyz,emberLight.w,.32);
     lit=mix(lit,blood,.97*coating);
+    accent=max(accent,coating);
   #endif
   #ifdef FIGHTER_BLOOD
     float stain=0.;
@@ -988,6 +1060,7 @@ void main() {
     if(stain>.001){
       vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w);
       lit=mix(lit,coating,.91*stain);
+      accent=max(accent,stain);
     }
   #endif
   #ifdef EYE_BLOOD
@@ -1023,6 +1096,7 @@ void main() {
       vec3 n = normalize(normalWorld + normalize(ridge)*clamp(across,-1.,1.)*.23);
       vec3 liquid = wetBlood(n,viewDirection,.30,emberLight.xyz,emberLight.w,.48);
       lit = mix(lit,liquid,film*.96);
+      accent=max(accent,film);
     }
   #endif
   #ifdef BLOODIED_TISSUE
@@ -1053,6 +1127,18 @@ void main() {
     #endif
     lit = mix(lit, fogColor, fogAmount);
   #endif
+  #if defined(LIQUID_BLOOD) || defined(BLOODIED_TISSUE) || defined(EXPOSED_ORGAN)
+    accent=1.;
+  #endif
+  #ifdef SWORD_BLADE
+    if(surface.y>=.295 && killPulse.x>.0001){
+      float along=(surface.y-.295)/2.105 + surface.x*.34;
+      float band=(along-mix(-.13,1.15,killPulse.y))/.081;
+      lit+=vec3(1.28,1.46,1.65)*killPulse.x*(exp(-band*band)+.17*exp(-.14*band*band));
+      accent=1.;
+    }
+  #endif
+  if(accent>.001 && killPulse.x>.0001)lit=mix(lit,gradeAccent(lit),clamp(accent,0.,1.));
   gl_FragColor = vec4(lit, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1169,6 +1255,10 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
+  if(splats.some(s=>s.rewardChart)){
+    geometry.setAttribute("rewardChart",new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>s.rewardChart??[0,0,-1])),3));
+  }
   if (splats.some(s => s.hairGuide)) {
     geometry.setAttribute("hairGuide",new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s => s.hairGuide ?? [0,-1])),2));
@@ -1335,6 +1425,7 @@ export function cloud(
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       ...(beast ? beastTextures() : {}),
+      killPulse: unaccented,
       brazierCenters: { value: brazierCenters },
     },
   });

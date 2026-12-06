@@ -108,9 +108,19 @@
             <button id="new-run" hidden>New game</button>
             <button id="main-menu" hidden>Main menu</button>
           </div>
+          <div class="menu-preferences"><button type="button" id="settings-open">Settings</button><button type="button" id="sound-toggle" aria-label="Sound effects" aria-pressed="true">Sound on</button></div>
           <small id="hint"><span class="touch-hint">Left stick to move · Right stick to attack · Leap to evade or vault</span><span class="desktop-hint">WASD to move · Aim with the mouse and left-click to attack · Space to leap</span></small>
         </div>
       </div>
+      <div id="reward-choices" aria-label="Boss rewards"></div>
+      <dialog class="game-dialog settings" id="settings" aria-labelledby="settings-title">
+        <h2 id="settings-title">Settings</h2>
+        <label for="volume-game">Game volume <output for="volume-game"></output></label>
+        <input id="volume-game" type="range" min="0" max="100" step="1">
+        <label for="volume-effects">Effects volume <output for="volume-effects"></output></label>
+        <input id="volume-effects" type="range" min="0" max="100" step="1">
+        <form method="dialog" class="menu-actions"><button autofocus>Done</button></form>
+      </dialog>
       <dialog class="game-dialog" id="scenario-dialog" aria-labelledby="scenario-title">
         <h2 id="scenario-title">Choose a scenario</h2>
         <div class="menu-actions" id="scenario-options"></div>

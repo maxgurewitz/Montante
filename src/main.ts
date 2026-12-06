@@ -1,3 +1,4 @@
+import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
 import { advanceAttack, heavyAttacks, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown } from "./playerKnockdown";
@@ -16,8 +17,12 @@ import {
   cutStart,
   cutEnd,
   sprintSpeed,
+  wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
+import { BossRewards, type RewardId, type RewardSlot } from "./bossRewards";
+import { Navigation } from "./navigation";
+import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
 import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
@@ -29,10 +34,11 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
-import { bestiary, attackTravel, strikeBeat } from "./bestiary";
+import { bestiary, hitsBySize, attackTravel, strikeBeat } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
+import { GameSound } from "./gameSound";
 import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -78,7 +84,8 @@ const cameraHeight = 12.5,
 const query = new URLSearchParams(location.search);
 const worldSeed = Number(query.get("seed") ?? 7189);
 const fairy = new Fairy();
-const updateGround = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position);
+const liftOpening=new T.Vector3(), clothClearing=new T.Vector3();
+const {update:updateGround,sampleSurface} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
@@ -107,6 +114,7 @@ type Enemy = {
   velocity: T.Vector3;
   attackSide: number;
   ordinaryBeforeHeavy: number;
+  voiceIn: number;
   heavy?: HeavyAttack;
 };
 let mode: Mode = "ready",
@@ -161,6 +169,32 @@ const motion = new T.Vector2(),
   velocity = new T.Vector2(),
   cameraTarget = new T.Vector3();
 const player = hero.root.position;
+const sound = new GameSound(player, () => cameraYaw, sampleSurface);
+const soundToggle = el("sound-toggle") as HTMLButtonElement;
+function showSoundPreference() {
+  soundToggle.textContent = sound.enabled ? "Sound on" : "Sound off";
+  soundToggle.setAttribute("aria-pressed", String(sound.enabled));
+}
+soundToggle.onclick = () => { sound.toggle(); showSoundPreference(); };
+showSoundPreference();
+const settings = el("settings") as HTMLDialogElement;
+el("settings-open").onclick = () => settings.showModal();
+settings.onkeydown = e => e.stopPropagation();
+for (const channel of ["game", "effects"] as const) {
+  const control = el("volume-"+channel) as HTMLInputElement;
+  const output = settings.querySelector('output[for="'+control.id+'"]') as HTMLOutputElement;
+  control.value = String(sound.volume[channel]);
+  output.value = control.value+"%";
+  control.oninput = () => {
+    sound.setVolume(channel, control.valueAsNumber);
+    output.value = control.value+"%";
+  };
+}
+// Touch activation arrives on release. Keyboard entry and a browser-generated
+// accessible button click can unlock the same mixer.
+for (const gesture of ["pointerup", "keydown", "click"]) {
+  window.addEventListener(gesture, () => sound.unlock(), { capture: true, passive: true });
+}
 const gait: RunPose = {
   phase: 0,
   lean: 0,
@@ -174,6 +208,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
+  { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
@@ -197,7 +232,17 @@ if (devFixtures) {
 let boss: Chimera | undefined;
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
-let fatalBossCut: {blow: Blow; mesh: T.Mesh; age: number} | undefined;
+const ownedRewards=new Set<RewardId>();
+let equippedBoots: T.Mesh[] | undefined;
+let reward: BossRewards | undefined;
+let rewardPending: T.Vector3 | undefined;
+let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
+const pickupHand=new T.Vector3();
+
+const choicesUI=el("reward-choices");
+const marker=new T.Vector3();
+let strikeNumber=0;
+let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
 const bossHeadsHit = new Set<ChimeraHead>();
 const jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
@@ -260,6 +305,7 @@ window.addEventListener("keydown", e => {
 }, true);
 const ui = (state: Mode) => {
   mode = state;
+  sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
   game.dataset.mode = state;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
@@ -384,7 +430,7 @@ function spawn() {
   scene.add(fig.root);
   enemies.push({
     fig,
-    hp: species.health + Math.min(5, Math.floor(Math.max(0, wave - 1) / 3)),
+    hp: hitsBySize[species.sizeClass],
     damage: Math.round(
       species.damage * (1 + Math.min(0.8, Math.max(0, wave - 1) * 0.06)),
     ),
@@ -396,6 +442,7 @@ function spawn() {
     attackDistance: 0,
     velocity: new T.Vector3(),
     attackSide: variant % 2 ? 1 : -1,
+    voiceIn: .75 + Math.random()*3.1,
     ordinaryBeforeHeavy: drill ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
@@ -414,7 +461,7 @@ function nextWave(staged = false) {
   intermission = 0;
   if(wave%5===0){
     queued=0;
-    boss=new Chimera(groundDirt.pawContact.bind(groundDirt));
+    boss=new Chimera(groundDirt.pawContact.bind(groundDirt), sound.boss.bind(sound),sound.bossBreath.bind(sound));
     scene.add(boss.root);
     bossPrograms=Promise.all([impactPrograms.prepareBoss(boss.bones),shadows.prepareBoss(renderer,boss)])
       .then(finishShaderPreparation);
@@ -427,6 +474,7 @@ function nextWave(staged = false) {
       if(!spawnFrustum.intersectsSphere(distanceCheck)) break;
     }
     boss.root.rotation.y=cameraYaw+Math.PI;
+    if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
   }
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
   if (!staged) {
@@ -435,6 +483,135 @@ function nextWave(staged = false) {
     notify(boss ? "The Hollow Chimera" : "Wave " + romans(wave));
   }
   hud();
+}
+function stageBossAftermath(actor:Chimera){
+  actor.root.position.copy(player).add(new T.Vector3(-3.9,0,-2.6));
+  actor.hp=0; kills=1;
+  const point=actor.root.position.clone().add(new T.Vector3(.18,1.8,0));
+  const normal=new T.Vector3(.9,.22,.12).normalize();
+  const blow:Blow={point,plane:new T.Plane().setFromNormalAndCoplanarPoint(normal,point),
+    sweep:[],travel:new T.Vector3(-.92,.16,-.24).normalize(),speed:8,edgeFraction:.72,edgeSide:1};
+  fatalBossCut={blow,age:1};
+}
+function equipReward(id:RewardId){
+  if(id!=="feathered-moccasins")return;
+  if(!equippedBoots)equippedBoots=["foot-left","foot-right"].map((name,i)=>{
+    const boot=moccasin(i===0?-1:1);
+    hero.root.getObjectByName(name)!.add(boot);
+    return boot;
+  });
+  for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
+}
+function clearReward(){
+  pickup=undefined;gait.pickup=undefined;reward?.dispose();reward=undefined;rewardPending=undefined;
+  choicesUI.replaceChildren();
+  delete game.dataset.reward;liftOpening.z=0;clothClearing.z=0;
+}
+function beginReward(corpse:T.Vector3){
+  // Keep the lift, its approach, away from trunks
+  // and the falling body. The encounter can occur anywhere in the world.
+  let best=-Infinity;
+  const spot=new T.Vector3();
+  const ahead=new T.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
+  const right=new T.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
+  camera.updateMatrixWorld();
+  for(const distance of [1.25,2.4,3.6,5])for(const lateral of [0,1.8,-1.8,3.3,-3.3]){
+    if(distance<2 && Math.abs(lateral)<1.5)continue;
+    const p=player.clone().addScaledVector(ahead,distance).addScaledVector(right,lateral);
+    const roof=p.clone().addScaledVector(ahead,1.5);roof.y=2.54;
+    const screen=roof.clone().project(camera);
+    const sightline=new T.Line3(camera.position,roof);
+    const nearest=new T.Vector3();
+    let clear=Math.min(p.distanceTo(corpse)-2,6);
+    for(const tree of trees.slots)if(!tree.top){
+      const trunk=tree.mesh.position;
+      const crown=trunk.clone();crown.y+=3.4*tree.mesh.scale.y;
+      sightline.closestPointToPoint(crown,true,nearest);
+      clear=Math.min(clear,p.distanceTo(trunk)-2,nearest.distanceTo(crown)-2.8*tree.mesh.scale.x);
+    }
+    let outside=0;
+    for(const side of [-1,1])for(const back of [true,false]){
+      const corner=p.clone().addScaledVector(ahead,back?2.63:-1.58).addScaledVector(right,side*1.3);
+      corner.y=back?2.54:.06;corner.project(camera);
+      outside=Math.max(outside,Math.abs(corner.x)-.91,corner.y-.74,-corner.y-.87);
+    }
+    const score=Math.min(3,clear)-distance*.14-Math.abs(screen.x)*.75-16*outside;
+    if(score>best){best=score;spot.copy(p);}
+  }
+  rewardPending=undefined;
+  reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down));
+  const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,1.55);
+  scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,1.19);
+  game.dataset.reward="arriving";
+  for(const slot of reward.slots){
+    const button=document.createElement("button");button.type="button";button.hidden=true;button.dataset.item=slot.id;
+    const item=reward.choices.find(item=>item.id===slot.id)!;
+    button.setAttribute("aria-label","Equip "+item.name);
+    button.onclick=()=>{
+      if(mode!=="playing" || !reward?.selectable || pickup)return;
+      const stand=reward.root.localToWorld(new T.Vector3(slot.offset+.12,0,1.51));
+      const opening=reward.opening;
+      const route=new Navigation((x,z,r)=>
+        Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
+        trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
+      pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
+      game.dataset.reward="collecting";button.hidden=true;
+    };
+    choicesUI.append(button);
+  }
+}
+function finishPickup(){
+  if(!pickup || !reward)return;
+  const item=reward.choices.find(item=>item.id===pickup!.slot.id)!;
+  if(reward.select(item.id,ownedRewards)){
+    equipReward(item.id);
+    game.dataset.reward="departing";
+    notify(item.name+" equipped");
+  }
+  pickup=undefined;gait.pickup=undefined;
+}
+function cancelPickup(){
+  if(!pickup)return;
+  if(pickup.slot.inHand)finishPickup();
+  else {pickup=undefined;gait.pickup=undefined;game.dataset.reward="offering";}
+}
+function approachPickup(dt:number){
+  if(!pickup || !reward)return;
+  const {stand,slot,route}=pickup;
+  const distance=Math.hypot(stand.x-player.x,stand.z-player.z);
+  if(pickup.elapsed<0 && (distance>.075 || velocity.length()>.18)){
+    const direction=route.direction(player.x,player.z,stand.x,stand.z);
+    motion.copy(direction).multiplyScalar(Math.min(1.48,distance*5)/sprintSpeed);
+    return;
+  }
+  motion.set(0,0);
+  const heading=angle(slot.mark.x-player.x,slot.mark.z-player.z);
+  face(hero,heading,1-Math.exp(-dt*14));
+  if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
+  pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
+  const t=pickup.elapsed;
+  gait.pickup={target:slot.mark,weight:T.MathUtils.smootherstep(t,0,.50)*(1-T.MathUtils.smootherstep(t,.58,1.07))};
+}
+function updateRewardChoice(){
+  if(!reward)return;
+  if(reward.empty && reward.guiding && game.dataset.reward==="arriving"){
+    game.dataset.reward="empty";notify("All rewards claimed");
+  }
+  camera.updateMatrixWorld();
+  const width=canvas.clientWidth,height=canvas.clientHeight;
+  for(const slot of reward.slots){
+    const button=choicesUI.querySelector<HTMLButtonElement>(`button[data-item="${slot.id}"]`)!;
+    button.hidden=!reward.selectable || !!pickup || mode!=="playing";
+    if(button.hidden)continue;
+    game.dataset.reward="offering";
+    marker.copy(slot.mark).project(camera);
+    if(Math.abs(marker.x)>1 || Math.abs(marker.y)>1 || marker.z< -1 || marker.z>1){button.hidden=true;continue;}
+    button.style.left=((marker.x+1)*width*.5)+"px";
+    button.style.top=((1-marker.y)*height*.5)+"px";
+    const unit=.5*height*camera.zoom/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.position.distanceTo(slot.mark));
+    button.style.width=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit)+"px";
+    button.style.height=Math.max(46,.70*unit)+"px";
+  }
 }
 type LeapKind = "back" | "forward";
 let flight:
@@ -479,6 +656,7 @@ function leap() {
     if (!windingUp) side *= -1;
   }
   if (stagger?.obstacle) stagger = undefined;
+  cancelPickup();
   const speed = velocity.length(),
     forward = speed >= sprintSpeed * 0.34;
   const height = forward
@@ -560,6 +738,7 @@ function withinArmReach(point: T.Vector3) {
 }
 function strike(x: number, z: number) {
   if (mode !== "playing" || swing >= 0 || offBalance()) return false;
+  cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
   slamUntil = -Infinity;
@@ -604,7 +783,8 @@ function strike(x: number, z: number) {
     gait.carry = attack.carry;
     gait.brace = 0;
   }
-  swing = 0;
+  swing = 0;strikeNumber++;
+  sound.windup();
   struck.clear();
   jostledHeads.clear();
   bossHit=false;
@@ -649,12 +829,12 @@ function requestNewGame() {
   else chooseScenario(fixture);
 }
 function launch() {
-  if (replaceDialog.open || scenarioDialog.open) return;
+  if (replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
-  if (replaceDialog.open || scenarioDialog.open) return;
+  if (replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -732,6 +912,7 @@ canvas.onlostpointercapture = (e) => {
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
+  else if (mode === "dying") sound.setActive(!document.hidden);
 });
 window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");
@@ -739,16 +920,18 @@ window.addEventListener("blur", () => {
 
 const wind = new AirWake([0.56, 0.81, 0.98]);
 const chimeraWake=new ChimeraWake();
+const bootWind = new AirWake([-.06,1.06], wingedSprintSpeed*.87, .34);
+const windLeft=new T.Vector3(),windRight=new T.Vector3();
 const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
 const shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
 );
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
-  e.hp -= attack.damage;
+  e.hp -= 1;
   fighterBlood.hit(blow, e.hp <= 0);
   shake = 0.095 + 0.06 * attack.carry;
   if (e.hp <= 0) {
-    deaths.push(new DeathFX(e.fig, scene, blow, e.velocity));
+    deaths.push(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(strikeNumber)));
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -757,7 +940,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow) {
       if (oldest >= 0) deaths.splice(oldest, 1)[0].dispose();
     }
   } else {
-    hitSprays.push(new BloodSpill(scene, blow, false));
+    hitSprays.push(new BloodSpill(scene, blow, false, e.fig.wounds.blood));
     if (hitSprays.length > 8) hitSprays.shift()!.dispose();
     const mass = bestiary[e.fig.form].mass;
     const force =
@@ -829,7 +1012,7 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
       angle(velocity.x, velocity.y),
       angle(motion.x, motion.y),
     );
-    const skid = turnSkid(speed, Math.abs(change));
+    const skid = turnSkid(speed, Math.abs(change),ownedRewards.has("feathered-moccasins"));
     if (skid) {
       const sign = Math.sign(change);
       const forward = velocity.clone().normalize();
@@ -855,7 +1038,7 @@ function turnLimit(dt: number, speed: number, freeLimit: number) {
     const angleChange = Math.abs(
       delta(turnPlant.entryHeading, angle(motion.x, motion.y)),
     );
-    const skid = turnSkid(turnPlant.entrySpeed,angleChange);
+    const skid = turnSkid(turnPlant.entrySpeed,angleChange,ownedRewards.has("feathered-moccasins"));
     if (skid) {
       turnPlant.duration = Math.max(turnPlant.duration, skid.duration);
       turnPlant.exitSpeed = Math.min(turnPlant.exitSpeed, skid.exitSpeed);
@@ -897,7 +1080,8 @@ function swordBlow(point:T.Vector3, dt:number) {
 }
 
 function bladeContacts(dt: number) {
-  const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt), withinArmReach);
+  const wood = trees.strike(bladeStart, bladeFinish, attack.damage, point => swordBlow(point,dt),
+    withinArmReach, (point, felled) => sound.wood(point, felled));
   if (wood) {
     shake = Math.max(shake, wood === "felled" ? .12 : .045);
   }
@@ -905,21 +1089,25 @@ function bladeContacts(dt: number) {
     boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,withinArmReach);
     for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,withinArmReach)) {
       const blow=swordBlow(hit.point,dt);
+      const firstContact = !bossHit;
       const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,!bossHit);
       bossHit=true;
       if(hit.head!==undefined) bossHeadsHit.add(hit.head);
       const lethal=boss.dead || fallen!==undefined;
+      if (firstContact) sound.cut(hit.point, Math.min(1, blow.speed/16), lethal);
       if (!boss.dead) {
-        hitSprays.push(new BloodSpill(scene,blow,lethal));
+        hitSprays.push(new BloodSpill(scene,blow,lethal,boss.wounds.blood));
         if(hitSprays.length>8)hitSprays.shift()!.dispose();
       }
       fighterBlood.hit(blow,lethal);
       shake=Math.max(shake,lethal ? .18 : .08);
       if(fallen!==undefined && hit.head!==undefined) jostledHeads.add(hit.head);
-      if(boss.dead) kills++;
+      if(boss.dead)kills++;
       hud();
       if(boss.dead) {
-        fatalBossCut={blow,mesh:hit.mesh,age:0};
+        const pulse = killFlash.trigger(strikeNumber);
+        boss.wounds.highlight(pulse);
+        fatalBossCut={blow,mesh:hit.mesh,age:0,pulse};
         notify("Chimera slain");
         break;
       }
@@ -948,7 +1136,8 @@ function bladeContacts(dt: number) {
         hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
       );
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis));
-      if (e.hp > attack.damage) {
+      if (!wounds.has(e)) sound.cut(hit.point, Math.min(1, blow.speed/16), e.hp<=1);
+      if (e.hp > 1) {
         const dx = e.fig.root.position.x - player.x,
           dz = e.fig.root.position.z - player.z;
         e.fig.wounds.slash(
@@ -1058,6 +1247,7 @@ function moveRunner(x: number, z: number, dt: number, airborne = flight) {
   }
   if (hit === treeHit) trees.bump(treeHit.slot, normal, -incoming.dot(normal));
   else brushingBoss = boss;
+  sound.bump(hit === treeHit, obstacle.strength);
   startObstacleCatch(obstacle, normal, !!airborne);
   if (airborne) {
     followObstacleInFlight(obstacle, airborne, remaining, obstacle.entrySpeed, obstacle.entrySpeed/incoming.length());
@@ -1203,12 +1393,14 @@ function updateHero(dt: number) {
     if (!wasGrounded && knockdown.landed) {
       const direction = knockdown.direction;
       groundDirt.pawContact(knockdown.landingPoint, "land", angle(direction.x, direction.y), 5);
+      sound.landed(knockdown.landingPoint, 1);
       shake = Math.max(shake, .16);
     }
     if (wounds.size) finishWounds(dt, true);
-    groundDirt.update(dt, velocity, motion, gait);
+    groundDirt.update(dt, velocity, motion, gait, false);
     wind.update(dt, false, hero.bladeHeel, hero.bladeTip);
     sprintWind.update(dt, false, shoulders[0], shoulders[1], 0);
+    bootWind.updatePoints(dt,false,windLeft,windRight);
     if (finished) knockdown = undefined;
     return;
   }
@@ -1218,24 +1410,27 @@ function updateHero(dt: number) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     hero.bladeTip.getWorldPosition(bladeStart.b);
   }
-  const keys = controls.keys;
-  motion.copy(controls.move);
-  motion.x += Number(keys.has("KeyD")) - Number(keys.has("KeyA"));
-  motion.y += Number(keys.has("KeyS")) - Number(keys.has("KeyW"));
-  motion.clampLength(0, 1);
+  controls.movement(motion);
+  if(pickup){
+    if(motion.lengthSq()<.025)pickup.heldMove.set(0,0);
+    else if(motion.distanceToSquared(pickup.heldMove)>.09)cancelPickup();
+  }
   const mx = motion.x,
     mz = motion.y;
   motion.set(
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
+  if(pickup && !flight && !stagger && swing<0)approachPickup(dt);
   if (!gait.special && !unwinding && swing >= 0 && swing < spinLock)
     updateAttackTiming();
   const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
   const speedBefore = velocity.length();
+  const winged=ownedRewards.has("feathered-moccasins");
+  const topSpeed=winged?wingedSprintSpeed:sprintSpeed;
   const limit = freeToMove
-    ? sprintSpeed
-    : 1.2 + (sprintSpeed - 1.7) * attack.carry;
+    ? topSpeed
+    : 1.2 + (topSpeed - 1.7) * attack.carry;
   // An aligned charge carries the approach through the windup when the
   // thumb lifts. Active countersteering can still brake the approach.
   if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
@@ -1305,12 +1500,14 @@ function updateHero(dt: number) {
       .multiplyScalar(
         dt > 0 ? (groundStep + airStep + 0.8 * residual) / dt : 0,
       );
-    if (previous < flight.plantTime && flight.elapsed >= flight.plantTime)
-      groundDirt.pushOff(
+    if (previous < flight.plantTime && flight.elapsed >= flight.plantTime) {
+      const contact=groundDirt.pushOff(
         flight.kind === "back" ? backLead : flight.foot,
         flight.vx,
         flight.vz,
       );
+      sound.takeoff(flight.kind === "forward",Math.hypot(flight.vx,flight.vz),contact);
+    }
     player.y = flight.height * arc;
     gait.air = (flight.kind === "forward" ? 1 : -1) * arc;
     if (flight.kind === "forward") {
@@ -1366,7 +1563,7 @@ function updateHero(dt: number) {
       .multiplyScalar(1 - grip)
       .addScaledVector(motion, grip * Math.min(speedBefore, cap))
       .clampLength(0, cap);
-  } else turn = steer(velocity, motion, cap, dt, turnPlant?.load);
+  } else turn = steer(velocity, motion, cap, dt, turnPlant?.load,winged);
   const oldX = player.x,
     oldZ = player.z;
   const catchTime = moveRunner(velocity.x * dt, velocity.y * dt, dt, airborne);
@@ -1416,10 +1613,11 @@ function updateHero(dt: number) {
     gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
+  const previousGait = gait.phase;
   gait.phase =
     (gait.phase +
       (stride > 0
-        ? dt * stepFrequency(stride) * (1 - 0.88 * (gait.skid ?? 0))
+        ? dt * stepFrequency(stride) * (1+.32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed)) * (1 - 0.88 * (gait.skid ?? 0))
         : 0)) %
     (Math.PI * 2);
   if (freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
@@ -1502,6 +1700,8 @@ function updateHero(dt: number) {
       const left = moveRunner(-Math.sin(aimAngle) * stepDistance, -Math.cos(aimAngle) * stepDistance, dt);
       if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
     }
+    if (previous < cutStart && swing >= cutStart)
+      sound.swing(!!gait.special, attack.carry, side);
     cutting = swing >= cutStart && previous < cutEnd;
     if (swing >= 1) {
       swing = -1;
@@ -1546,11 +1746,26 @@ function updateHero(dt: number) {
   }
   poseImpact();
   hero.animate(clock, stride, swing, side, hurt, gait);
+  if(reward && pickup && pickup.elapsed>=.50){
+    reward.carry(pickup.slot,hero.supportPalm(pickupHand));
+    if(pickup.elapsed>=1.07)finishPickup();
+  }
+  // runningFoot puts each heel down as its half-cycle starts. Use the
+  // animated phase so skids, jumps and planted combat stances stay quiet.
+  if (catchingFoot !== undefined && stagger) sound.step(.42, catchingFoot,groundDirt.bootContact(catchingFoot));
+  else if (!airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
+      Math.floor(previousGait/Math.PI) !== Math.floor(gait.phase/Math.PI)) {
+    const foot=gait.phase < Math.PI ? 0 : 1;
+    sound.step(speed/sprintSpeed,foot,groundDirt.bootContact(foot));
+  }
   if (catchingFoot!==undefined && stagger)
     groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
-  groundDirt.update(dt, velocity, motion, gait);
-  if (airborne && !flight) groundDirt.land(airborne.vx, airborne.vz);
+  groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
+  if (airborne && !flight) {
+    const contact=groundDirt.land(airborne.vx, airborne.vz);
+    sound.landed(contact, Math.min(1, Math.hypot(airborne.vx, airborne.vz)/12));
+  }
   if (cutting) {
     hero.bladeTip.getWorldPosition(bladeStart.c);
     bladeFinish.a.copy(bladeStart.a);
@@ -1575,7 +1790,9 @@ function updateHero(dt: number) {
         0,
         1,
       );
-      groundDirt.slam(heel.clone().lerp(tip, t));
+      const contact = heel.clone().lerp(tip, t);
+      groundDirt.slam(contact);
+      sound.slam(contact);
       shake = Math.max(shake, 0.23);
       slamImpact = true;
     }
@@ -1584,17 +1801,27 @@ function updateHero(dt: number) {
   if (wounds.size) finishWounds(dt, swing >= cutEnd || swing < 0);
   wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
+  const boostedWake=winged && !airborne && freeToMove && !gait.plant
+    ? T.MathUtils.smootherstep(speed,sprintSpeed*1.06,wingedSprintSpeed) : 0;
+  if(boostedWake){
+    const dx=velocity.x/speed,dz=velocity.y/speed;
+    const sway=.035*Math.sin(gait.phase);
+    windLeft.set(player.x-.23*dz-.16*dx,groundY+.30+sway,player.z+.23*dx-.16*dz);
+    windRight.set(player.x+.23*dz-.16*dx,groundY+.30-sway,player.z-.23*dx-.16*dz);
+  }
+  bootWind.updatePoints(dt,boostedWake>0,windLeft,windRight,boostedWake*1.32);
   sprintWind.update(
     dt,
     breeze > 0 && freeToMove,
     shoulders[0],
     shoulders[1],
-    0.78 * breeze,
+    (.78+.45*boostedWake)*breeze,
   );
 }
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
   health=Math.max(0,health-damage);
+  sound.hurt(!!weight, !!weight?.launch);
   hero.injuries!.setHealth(health,source);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
   // Resolve any contact the sword already made before it leaves the fighter's hands.
@@ -1622,6 +1849,7 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   const obstacle = ObstacleStumble.fromImpact(relative, hit.normal, hit.radius, motion, surface);
   if (!obstacle) return;
   brushingBoss = actor;
+  sound.bump(false, obstacle.strength);
   startObstacleCatch(obstacle, hit.normal, !!flight);
   if (flight) {
     flight.vx = velocity.x;
@@ -1634,7 +1862,8 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || swing < 0 || swing >= cutEnd) {
-        deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh));
+        rewardPending=boss.root.position.clone();
+        deaths.push(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse));
         fatalBossCut=undefined;
         boss=undefined;
       }
@@ -1663,6 +1892,10 @@ function updateEnemies(dt: number) {
       lastZ = p.z;
     let distance = 0;
     e.timer -= dt;
+    e.voiceIn-=dt;
+    if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && d<17 && health>0){
+      sound.beast(e.fig.form,false,p);e.voiceIn=3.6+Math.random()*4.8;
+    }
     if (e.stagger) {
       const hit = e.stagger,
         prev = hit.age / hit.duration;
@@ -1757,6 +1990,9 @@ function updateEnemies(dt: number) {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
         e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
+        if(last<species.releaseAt && e.cycle>=species.releaseAt){
+          sound.beast(e.fig.form,true,p,!!e.heavy);e.voiceIn=3.2+Math.random()*3;
+        }
         const beat = strikeBeat(e.fig.form, e.cycle),
           previous = strikeBeat(e.fig.form, last);
         if (beat.beat !== previous.beat) e.hit = false;
@@ -1844,6 +2080,11 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
+  if (fatalBossCut || reward) return;
+  if (rewardPending) {
+    if(health>0)beginReward(rewardPending);
+    return;
+  }
   if (queued > 0) {
     spawnDelay -= dt;
     if (spawnDelay <= 0 && enemies.length < Math.min(9, wave + 3)) {
@@ -1858,6 +2099,8 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  clearReward();ownedRewards.clear();
+  for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
   for (const { fig } of enemies) {
     scene.remove(fig.root);
     fig.dispose();
@@ -1896,6 +2139,7 @@ function reset() {
   health = 100;
   hero.injuries!.setHealth(health);
   kills = 0;
+  killFlash.reset();
   wave = (fixture?.wave ?? 1) - 1;
   spawnBag.length = 0;
   swing = -1;
@@ -1930,7 +2174,7 @@ function reset() {
   hero.root.rotation.y = 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
-  sprintWind.reset();
+  sprintWind.reset();bootWind.reset();
   chimeraWake.reset();
   gait.skid = 0;
   el("notice").style.opacity = "0";
@@ -1966,7 +2210,7 @@ let sampleSeconds = 0,
   sampleFrames = 0;
 function updateGameplayCamera(dt: number) {
   const speed = velocity.length();
-  const effort = knockdown || stagger ? 0 : flight ? sprintView : T.MathUtils.smootherstep(speed/sprintSpeed,.65,1);
+  const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
   sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
   const lens = gameplayZoom();
   if (Math.abs(camera.zoom-lens)>.0001) {
@@ -2025,7 +2269,8 @@ function renderFrame(now: number) {
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
         updateHero(step);
-        updateEnemies(step);
+        if(reward)reward.update(step);
+        else if(!rewardPending)updateEnemies(step);
         chimeraWake.update(step,boss,groundDirt);
         if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
         trees.tick(step);
@@ -2057,13 +2302,20 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else updateGameplayCamera(dt);
-    fairy.update(dt, player, velocity, health <= 0);
+    fairy.update(dt, player, velocity, health <= 0,reward?.guiding?reward.itemMark:undefined,reward?.guiding?reward.fairyMark:undefined);
+    if(reward){
+      updateRewardChoice();
+      if(reward.finished){clearReward();intermission=0;}
+    }
     if (mode === "playing") advanceWave(waveDt);
   }
+  const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;
+  sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
+  if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(player);
   shadows.update(renderer, hero, enemies,boss,deaths);
   prepareHeat();
-  resolve.render(scene, camera, wind, sprintWind, chimeraWake.air);
+  resolve.render(scene, camera, wind, sprintWind, bootWind, chimeraWake.air);
 }
 
 // Finish the first draw before the launcher uncovers the canvas and controls.

@@ -248,7 +248,7 @@ export class TreeField {
   beginCut() { this.struck.clear(); }
 
   strike(a:T.Triangle, b:T.Triangle, damage:number, makeBlow:(point:T.Vector3)=>Blow,
-    withinReach:(p:T.Vector3)=>boolean) {
+    withinReach:(p:T.Vector3)=>boolean, onCut?:(point:T.Vector3, felled:boolean)=>void) {
     let result: "cut" | "felled" | undefined;
     const bounds=new T.Box3().setFromPoints([a.a,a.b,a.c,b.c]).expandByScalar(.8);
     for(const slot of this.slots){
@@ -283,6 +283,7 @@ export class TreeField {
       if(push.lengthSq()<.04) {push.subVectors(hit.ring.center,hit.point); push.y=0;}
       const strength=.50+.24*Math.min(damage,2)+.20*Math.min(1,blow.speed/15)+(state.cut ? .30 : 0);
       this.shake(slot,state,push.normalize(),strength,state.cut?54:Math.round(22+6*strength));
+      onCut?.(point, !!state.cut);
       if(state.cut)result="felled"; else result??="cut";
     }
     return result;

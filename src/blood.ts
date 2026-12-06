@@ -1,3 +1,4 @@
+import { unaccented, killGrade } from "./killFlash";
 import * as T from "three";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
@@ -23,7 +24,7 @@ export function wetCutFace() {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
-    uniforms: { brazierCenters: { value: brazierCenters } },
+    uniforms: { killPulse: unaccented, brazierCenters: { value: brazierCenters } },
     vertexShader: `
       varying vec3 world; varying vec3 local; varying float thickness;
       void main(){
@@ -32,6 +33,7 @@ export function wetCutFace() {
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
     fragmentShader: `
+      ${killGrade}
       varying vec3 world; varying vec3 local; varying float thickness;
       uniform vec3 brazierCenters[4];
       ${skyReflectionShader}
@@ -45,7 +47,7 @@ export function wetCutFace() {
         vec3 tangent=vec3(.7,.3,-.4);
         n=normalize(n+.08*grain*(tangent-n*dot(n,tangent)));
         vec3 fire;float power;nearestFire(world,fire,power);
-        gl_FragColor=vec4(wetBlood(n,view,thickness+.08*grain,fire,power),1.);
+        gl_FragColor=vec4(gradeAccent(wetBlood(n,view,thickness+.08*grain,fire,power)),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -62,7 +64,7 @@ export class BloodFilm extends T.InstancedMesh<
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: {
+      uniforms: { killPulse: unaccented,
         brazierCenters: { value: brazierCenters },
         age: { value: 0 },
       },
@@ -76,6 +78,7 @@ export class BloodFilm extends T.InstancedMesh<
           gl_Position=projectionMatrix*viewMatrix*p;
         }`,
       fragmentShader: `
+      ${killGrade}
         varying vec2 at; varying vec3 world; varying float seed;
         uniform vec3 brazierCenters[4]; uniform float age;
         ${skyReflectionShader}
@@ -96,7 +99,7 @@ export class BloodFilm extends T.InstancedMesh<
           vec3 fire;float power;nearestFire(world,fire,power);
           vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip));
           float coverage=smoothstep(-aa,aa,inward)*mix(.48,.97,body)*(1.-smoothstep(11.,12.,age));
-          gl_FragColor=vec4(c,coverage);
+          gl_FragColor=vec4(gradeAccent(c),coverage);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -129,7 +132,7 @@ export function bloodMistMaterial() {
   return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: {
+    uniforms: { killPulse: unaccented,
       age: { value: 0 },
       floorY: { value: groundY },
       brazierCenters: { value: brazierCenters },
@@ -154,6 +157,7 @@ export function bloodMistMaterial() {
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader: `
+      ${killGrade}
       varying vec2 at;
       varying float fade, phase, warmth;
       void main(){
@@ -162,7 +166,7 @@ export function bloodMistMaterial() {
         float alpha=fade*density;
         if(alpha<.004) discard;
         vec3 tint=mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
-        gl_FragColor=vec4(tint,alpha);
+        gl_FragColor=vec4(gradeAccent(tint),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -230,7 +234,7 @@ export class BloodSpill {
   private temp = new T.Vector3();
   private orient = new T.Quaternion();
   private up = new T.Vector3(0, 1, 0);
-  constructor(scene: T.Scene, blow: Blow, lethal: boolean) {
+  constructor(scene: T.Scene, blow: Blow, lethal: boolean,pulse=unaccented) {
     const count = lethal ? 22 : 10;
     this.firstPool = count * 3;
     // Drains can start pooling before all impact droplets have landed.
@@ -269,6 +273,7 @@ export class BloodSpill {
         this.spray.geometry.getAttribute(attr) as T.InstancedBufferAttribute
       ).setUsage(T.DynamicDrawUsage);
     this.mist = bloodMist(blow, speed, lethal);
+    for(const mesh of [this.spray,this.film,this.mist])(mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
     scene.add(this.spray, this.film, this.mist);
     this.draw();
   }

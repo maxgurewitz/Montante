@@ -55,7 +55,7 @@ float nick(vec2 p,vec2 a,vec2 b,float width,float grain) {
   return 1.-smoothstep(radius*.35,radius+aa,length(p-center));
 }
 
-void shadeFighterInjury(vec3 p,vec3 normal,vec3 viewDir,vec3 key,inout vec3 lit) {
+void shadeFighterInjury(vec3 p,vec3 normal,vec3 viewDir,vec3 key,inout vec3 lit,inout float accent) {
   float damage=injuryState.x;
   if(damage<=.001) return;
   float first=smoothstep(0.,.22,damage),mid=smoothstep(.18,.65,damage),late=smoothstep(.55,.97,damage);
@@ -100,6 +100,7 @@ void shadeFighterInjury(vec3 p,vec3 normal,vec3 viewDir,vec3 key,inout vec3 lit)
   vec3 bruised=lit*mix(vec3(.81,.47,.45),vec3(.47,.32,.48),mid);
   lit=mix(lit,bruised,clamp(bruise*(.78+.2*grain),0.,1.));
   float light=.62+.38*max(0.,dot(normal,key));
+  accent=max(accent,clamp(max(cut,smear),0.,1.));
   vec3 dried=vec3(.098,.014,.014)*light+lit*.12;
   lit=mix(lit,dried,clamp(smear,0.,.94));
   float glint=pow(max(0.,dot(reflect(-viewDir,normal),key)),24.);

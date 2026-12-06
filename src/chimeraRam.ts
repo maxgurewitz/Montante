@@ -137,7 +137,7 @@ class RamCoat {
       this.add({p:p.toArray(),s:[w*0.93,h*0.97,Math.max(0.002,Math.min(w,h)*0.17)],q,c:0x958270},map);
     }
   }
-  wool(shape:Surface,count:number,flow:(a:number,t:number)=>T.Vector3,patch:(a:number,t:number)=>boolean) {
+  wool(shape:Surface,count:number,flow:(a:number,t:number)=>T.Vector3,patch:(a:number,t:number)=>boolean, rootTone?:(t:number)=>number) {
     for(let i=0;i<count;i++) {
       const a=tau*this.random(), t=this.random();
       if(!patch(a,t)) continue;
@@ -153,7 +153,7 @@ class RamCoat {
       const width=0.0038+0.0052*this.random();
       const colors=[0x3c332e,0x4e4038,0x52463e,0x67594d,0x483b32];
       this.add({p:p.addScaledVector(n,-0.012).addScaledVector(length,0.5).toArray(),
-        q,s:[width,length.length()*0.55,0.004],fiber:true,c:colors[Math.floor(this.random()*colors.length)]});
+        q,s:[width,length.length()*0.55,0.004],fiber:true,c:new T.Color(colors[Math.floor(this.random()*colors.length)]).lerp(new T.Color(0x977656),rootTone?.(t) ?? 0).getHex()});
     }
   }
   mesh(plate:AtlasUniform) {
@@ -167,7 +167,7 @@ class RamCoat {
   }
 }
 
-function neckSkin():Surface {
+function upperNeck():Surface {
   const spine=curve([v(0.16,-0.25,0.17),v(0.06,0.035,0.21),v(-0.13,0.36,0.13),
     v(-0.25,0.67,-0.097),ramJoint]);
   // Width, throat-to-nape depth, and crest. The section fans into the withers,
@@ -187,13 +187,63 @@ function neckSkin():Surface {
   };
 }
 
-export function ramNeckMesh(plate:AtlasUniform) {
-  const coat=new RamCoat(), neck=neckSkin();
-  coat.skin(neck,33,42);
-  coat.wool(neck,2100,(a,t)=>{
-    const throat=(1-Math.sin(a))*.5;
-    return v(.022*Math.cos(a),-.028-.052*throat*t,.043+.039*(1-t));
-  },(_a,t)=>t>.16);
+// Recover two closed contours directly from the photographed torso in its
+// bind pose. Azimuth follows its cross-section, so the outside of the collar
+// can run down the scapula while the inside crosses the ridge of the spine.
+function witherContour(torso:T.BufferGeometry, radius:number) {
+  const centers=torso.getAttribute("center"), angles:number[]=[],zs:number[]=[],rs:number[]=[];
+  for(let i=0;i<centers.count;i++){
+    const x=centers.getX(i),y=centers.getY(i),z=centers.getZ(i);
+    if(y<-.10 || z< -1.16 || z>.70)continue;
+    angles.push(Math.atan2(-x,y));zs.push(z);rs.push(Math.hypot(x,y));
+  }
+  const ring:T.Vector3[]=[];
+  for(let i=0;i<64;i++){
+    const a=tau*i/64,front=Math.max(0,-Math.sin(a));
+    const phi=.51-(1.04-.10*front)*Math.cos(a)*radius;
+    const z=-.25+(.75+.075*Math.cos(a))*Math.sin(a)*radius;
+    let sum=0,area=0;
+    for(let k=0;k<zs.length;k++){
+      const dz=(zs[k]-z)/.073,da=(angles[k]-phi)/.14;
+      const d=dz*dz+da*da;if(d>=5)continue;
+      const weight=Math.exp(-d);sum+=rs[k]*weight;area+=weight;
+    }
+    const r=sum/area;
+    if(!Number.isFinite(r))throw new Error("Ram shoulder contour missed the torso");
+    ring.push(v(-r*Math.sin(phi),r*Math.cos(phi),z).sub(ramShoulder));
+  }
+  return new T.CatmullRomCurve3(ring,true,"catmullrom",.5);
+}
+
+function witherSkin(torso:T.BufferGeometry):Surface{
+  const rim=witherContour(torso,1),inside=witherContour(torso,.78),neck=upperNeck(),join=.66;
+  return (angle,t)=>{
+    const a=((angle/tau)%1+1)%1;
+    if(t>=join)return neck(angle,t);
+    const root=rim.getPoint(a),toward=inside.getPoint(a).sub(root).multiplyScalar(2.65);
+    // Start one splat deep. The initial tangent is the same as the fur under
+    // it, not a circular wall protruding at right angles to the back.
+    root.y-=.026;
+    const end=neck(angle,join),upperTangent=neck(angle,join+.002).p.sub(neck(angle,join-.002).p).multiplyScalar(join/.004);
+    const u=t/join,k=u*u*(3-2*u);
+    const p=root.clone().lerp(end.p,k).addScaledVector(toward,u*(1-u)*(1-u)).addScaledVector(upperTangent,u*u*(u-1));
+    // Two long extensor ridges converge under the poll. Leave the throat soft.
+    const s=Math.sin(angle),c=Math.cos(angle),ridge=.046*Math.sin(Math.PI*u)**2*(.20+.80*c*c)*(.7+.3*s);
+    p.addScaledVector(end.radial.clone().normalize(),ridge);
+    const radial=v(-Math.sin(.51-1.04*c),Math.cos(.51-1.04*c),.21*s).lerp(end.radial.clone().normalize(),k).normalize();
+    return {p,radial,map:v(.50+.105*c+.016*Math.sin(2*angle+t),.32+.43*(1-t)+.03*s,1+.38*(1-t)+.025*Math.sin(7*angle+t))};
+  };
+}
+
+export function ramNeckMesh(plate:AtlasUniform,torso:T.BufferGeometry) {
+  const coat=new RamCoat(),neck=witherSkin(torso);
+  coat.skin(neck,43,62);
+  coat.wool(neck,2450,(a,t)=>{
+    // Hair changes direction with the skin. It lies along the back at the
+    // root and combs down from the poll at the top of the living neck.
+    const along=neck(a,Math.max(0,t-.009)).p.sub(neck(a,Math.min(1,t+.009)).p).normalize();
+    return along.multiplyScalar(.037+.057*T.MathUtils.smoothstep(t,.20,.84)+.019*Math.max(0,-Math.sin(a)));
+  },(a,t)=>t>.20+.10*Math.sin(3*a),t=>1-T.MathUtils.smoothstep(t,.27,.69));
   return coat.mesh(plate);
 }
 
@@ -284,23 +334,32 @@ export function ramHeadMesh(plate:AtlasUniform) {
 
 // Query the visible skin directly. A horn loop contains empty space, and a
 // deeply flexed collar can have two different rest heights on the same ray.
-export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:T.Matrix4) {
+export function ramCollarFrame(rest:T.Vector3,frames:readonly T.Matrix4[],out:T.Matrix4){
+  const z=rest.z+ramShoulder.z, front=z<0;
+  const a=frames[front?0:1].elements,b=frames[front?1:2].elements;
+  const spine=front?T.MathUtils.smoothstep(z,-.72,0):T.MathUtils.smoothstep(z,0,.77);
+  const upper=T.MathUtils.smoothstep(rest.y,.25,.73);
+  for(let j=0;j<16;j++)out.elements[j]=T.MathUtils.lerp(T.MathUtils.lerp(a[j],b[j],spine),j%5===0?1:0,upper);
+  return out;
+}
+
+export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:readonly T.Matrix4[]) {
   const inverse=mesh.matrixWorld.clone().invert();
   const local=(t:T.Triangle)=>new T.Triangle(t.a.clone().applyMatrix4(inverse),
     t.b.clone().applyMatrix4(inverse),t.c.clone().applyMatrix4(inverse));
   const first=local(a), second=local(b);
   const bounds=new T.Box3().setFromPoints([first.a,first.b,first.c,second.a,second.b,second.c]).expandByScalar(.046);
   const skin=mesh.geometry.boundingBox!.clone();
-  if(collar) skin.union(skin.clone().applyMatrix4(collar));
+  if(collar) for(const frame of collar)skin.union(mesh.geometry.boundingBox!.clone().applyMatrix4(frame));
   if(!skin.intersectsBox(bounds)) return;
   const positions=mesh.geometry.getAttribute("center"), finish=mesh.geometry.getAttribute("finish");
-  const rest=v(), posed=v(), nearest=v();
+  const rest=v(), posed=v(), nearest=v(), frame=new T.Matrix4();
   let index=-1, gap=.046**2;
   for(let i=0;i<positions.count;i++) {
     if(finish.getX(i)<0) continue;
     rest.fromBufferAttribute(positions,i);
     posed.copy(rest);
-    if(collar) posed.applyMatrix4(collar).lerp(rest,T.MathUtils.smoothstep(rest.y,.045,.68));
+    if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
     if(!bounds.containsPoint(posed)) continue;
     const d=Math.min(first.closestPointToPoint(posed,nearest).distanceToSquared(posed),
       second.closestPointToPoint(posed,nearest).distanceToSquared(posed));
@@ -309,6 +368,6 @@ export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:T.Ma
   if(index<0) return;
   rest.fromBufferAttribute(positions,index);
   posed.copy(rest);
-  if(collar) posed.applyMatrix4(collar).lerp(rest,T.MathUtils.smoothstep(rest.y,.045,.68));
+  if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
   return {point:mesh.localToWorld(posed),rest};
 }

@@ -1,14 +1,19 @@
 import { MathUtils, Vector2, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
+export const wingedSprintSpeed = 10.5;
+export function sprintCameraEffort(speed:number, winged:boolean) {
+  return MathUtils.smootherstep(speed/sprintSpeed,.65,1)
+    + (winged ? .92*MathUtils.smootherstep(speed,sprintSpeed,wingedSprintSpeed) : 0);
+}
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
 
 // Faster turns overload the outside boot at a shallower angle. Keep the
 // entry speed for the whole catch so braking cannot shorten it mid-step.
-export function turnSkid(speed: number, angle: number) {
-  const load = MathUtils.smoothstep(speed/sprintSpeed, .63, 1);
-  const threshold = MathUtils.degToRad(MathUtils.lerp(123, 70, load));
+export function turnSkid(speed: number, angle: number, winged = false) {
+  const load = MathUtils.smoothstep(speed/(winged ? wingedSprintSpeed : sprintSpeed), .63, 1);
+  const threshold = MathUtils.degToRad(MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load));
   if (load <= .02 || angle < threshold) return;
   const severity = MathUtils.clamp((angle-threshold)/(Math.PI-threshold), 0, 1);
   return {
@@ -26,6 +31,7 @@ export function steer(
   speedLimit: number,
   dt: number,
   plantLoad = 0,
+  winged = false,
 ) {
   const speed = velocity.length(),
     pressure = input.length();
@@ -35,13 +41,13 @@ export function steer(
     Math.sin(desired - heading),
     Math.cos(desired - heading),
   );
-  const effort = Math.min(1, speed / sprintSpeed);
-  const reversal = Math.abs(error) > 2.25 && speed >= 0.1;
+  const effort = Math.min(1, speed / (winged ? wingedSprintSpeed : sprintSpeed));
+  const reversal = Math.abs(error) > (winged ? 2.66 : 2.25) && speed >= 0.1;
   // At a sprint the boots can only supply so much lateral acceleration.
   // As speed falls, the runner can carve a progressively tighter arc.
   const turnRate = Math.min(
-    15,
-    MathUtils.lerp(25, 6.8, MathUtils.smoothstep(effort,.62,1)) / Math.max(0.1, speed),
+    winged ? 21 : 15,
+    MathUtils.lerp(winged ? 37 : 25, winged ? 17 : 6.8, MathUtils.smoothstep(effort,.62,1)) / Math.max(0.1, speed),
   );
   const turn =
     !pressure || reversal
@@ -54,14 +60,14 @@ export function steer(
       pressure *
       Math.max(0.18, 1 - (1 - Math.cos(error)) * 0.46 * effort);
   const braking = MathUtils.lerp(24 - 12 * effort * effort, 28, plantLoad);
-  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, effort);
+  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, effort)*(winged ? 1.62 : 1);
   // Turning spends momentum even on a curved stick path that never
   // crosses the abrupt-turn threshold in a single update.
   const nextSpeed = Math.max(
     0,
     speed +
       MathUtils.clamp(target - speed, -rate * dt, rate * dt) -
-      speed * Math.abs(turn) * 0.17 * effort,
+      speed * Math.abs(turn) * (winged ? .098 : .17) * effort,
   );
   velocity.set(
     Math.sin(nextHeading) * nextSpeed,
@@ -76,6 +82,7 @@ export function armArc(move: RunPose["special"]) {
   return move === "backSlam" ? backstepArc : undefined;
 }
 export interface RunPose {
+  pickup?: { target:Vector3; weight:number };
   impact?: {
     x: number;
     z: number;

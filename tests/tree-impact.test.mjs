@@ -107,10 +107,14 @@ test("the finite blade chips one trunk once per stroke, drops two passable piece
   const geometry = slot.mesh.geometry, shadow = slot.shadow;
   const chips = slot.mesh.parent.getObjectByName("Wood splinters");
   const {x,z} = slot.mesh.position;
+  const contacts = [];
   const cut = (height, damage=1, allowed=true) => {
     const a = new Triangle(new Vector3(x-.7,height,z-.8),new Vector3(x+.65,height,z-.8),new Vector3(x+.65,height,z+.8));
     const b = new Triangle(a.a.clone(),a.c.clone(),new Vector3(x-.7,height,z+.8));
-    return trees.strike(a,b,damage,p=>bladeBlow(a,b,p,1/60),()=>allowed);
+    return trees.strike(a,b,damage,p=>bladeBlow(a,b,p,1/60),()=>allowed,(point,felled)=>{
+      assert.ok(Math.abs(point.y-height)<.01);
+      contacts.push(felled);
+    });
   };
   const sweep = (p, radius) => trees.firstImpact(new Vector3(p.x,0,p.z+2),0,-4,radius);
   const assertPassable = (p) => {
@@ -138,6 +142,7 @@ test("the finite blade chips one trunk once per stroke, drops two passable piece
   assert.ok(sweep(footprint,.24));
   trees.beginCut();
   assert.equal(cut(1.12),"felled");
+  assert.deepEqual(contacts,[false,false,true]);
   assert.ok(chips.count-2*first>first);
   assert.ok(slot.top);
   assert.ok(slot.mesh.geometry.instanceCount<geometry.instanceCount*.4);

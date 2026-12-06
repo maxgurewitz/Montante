@@ -1,3 +1,4 @@
+import { unaccented } from "./killFlash";
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
 
@@ -70,6 +71,7 @@ export class OrganSpill {
     velocity: T.Vector3,
     scale: number,
     private floor: number,
+    pulse=unaccented,
   ) {
     this.origin = anchor.clone().applyMatrix4(matrix);
     const gut = type === "gut",
@@ -132,7 +134,8 @@ export class OrganSpill {
       }
     }
     this.mesh = cloud(samples);
-    if (!gut) (this.mesh.material as T.ShaderMaterial).defines.BLOODIED_TISSUE = 1;
+    (this.mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
+    (this.mesh.material as T.ShaderMaterial).defines[gut ? "EXPOSED_ORGAN" : "BLOODIED_TISSUE"] = 1;
     this.mesh.name = type === "gut" ? "intestinal-coil" : "brain-fragments";
     this.mesh.frustumCulled = false;
     this.mesh.position.copy(this.origin);

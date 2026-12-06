@@ -1,3 +1,4 @@
+import { unaccented } from "./killFlash";
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
 import type { GroundDirt } from "./groundDirt";
@@ -18,7 +19,7 @@ import { lionLimb } from "./lionLimbs";
 import { keepLionCheek, sculptLionMouth } from "./lionMouth";
 import { LionMane } from "./lionMane";
 import { FurSpring } from "./fur";
-import { RamNeckMotion, ramContact, ramHeadCenter, ramHeadMesh, ramLip, ramJoint, ramJointAxis, ramNeckMesh, ramShoulder } from "./chimeraRam";
+import { RamNeckMotion, ramCollarFrame, ramContact, ramHeadCenter, ramHeadMesh, ramLip, ramJoint, ramJointAxis, ramNeckMesh, ramShoulder } from "./chimeraRam";
 import studies from "./chimera-study.json";
 import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
@@ -31,6 +32,7 @@ const up = v(0, 1, 0),
   ease = T.MathUtils.smootherstep;
 type Part = { node: T.Group; mesh: T.Mesh };
 export enum ChimeraHead { Lion, Ram, Serpent }
+export type ChimeraAttack = LionMove | "charge" | "fang";
 const { Lion, Ram, Serpent } = ChimeraHead;
 const headIds = [Lion,Ram,Serpent] as const;
 type BossContact = {point:T.Vector3; head?:ChimeraHead; mesh:T.Mesh; rest?:T.Vector3};
@@ -206,7 +208,8 @@ export class Chimera {
   private necks: Part[] = [];
   private ramFur: FurSpring[];
   private readonly ramMotion: RamNeckMotion;
-  private readonly ramCollar = new T.Matrix4();
+  private readonly ramCollar = [new T.Matrix4(),new T.Matrix4(),new T.Matrix4()];
+  private readonly torsoToNeck = new T.Matrix4();
   private readonly collarRest = new T.Matrix4().makeTranslation(ramShoulder.x,ramShoulder.y,ramShoulder.z);
   private tail: Part[] = [];
   private readonly snake = new SerpentSpine(12, .334*this.size);
@@ -264,7 +267,7 @@ export class Chimera {
   private time = 0;
   private sink = 0;
   private standingHeight=.155;
-  private readonly wounds = new EnemyWounds(true);
+  readonly wounds = new EnemyWounds(true);
   private stagger = 0;
   private landingStagger = 0;
   private get inPounce() {
@@ -346,7 +349,11 @@ export class Chimera {
     this.bones.push({ node });
     return { node, mesh };
   }
-  constructor(private readonly pawContact?: GroundDirt["pawContact"]) {
+  private breathWait=1.7;
+  private breathHead=0;
+  constructor(private readonly pawContact?: GroundDirt["pawContact"],
+    private readonly onAttack?: (attack:ChimeraAttack, stage:"windup"|"release", at:T.Vector3,actor:T.Object3D)=>void,
+    private readonly onBreath?:(head:ChimeraHead,at:T.Vector3,actor:T.Object3D)=>void) {
     this.root.scale.setScalar(this.size);
     const mane=0x352d2a;
     const trunk = this.study(this.root, v(0,1.2,0), 3);
@@ -372,10 +379,12 @@ export class Chimera {
       s.tube([v(),v(0,0.12,-0.18),v(0,0.18,-0.44)],t=>0.39*(1-0.20*t),mane,20,22);
     },0);
     const ramPlate=enemyAtlas("./chimera-study.webp");
-    const ramNeck=this.attach(this.shoulders,ramShoulder,ramNeckMesh(ramPlate));
+    const ramNeck=this.attach(this.shoulders,ramShoulder,ramNeckMesh(ramPlate,this.torso.geometry));
     const collarMaterial=ramNeck.mesh.material as T.ShaderMaterial;
     collarMaterial.defines.CHIMERA_RAM_NECK=1;
-    collarMaterial.uniforms.collarInNeck={value:this.ramCollar};
+    collarMaterial.uniforms.collarFrames={value:this.ramCollar};
+    collarMaterial.uniforms.ramMount={value:ramShoulder};
+    collarMaterial.uniforms.limbFur=enemyAtlas("./chimera-lion-coat.webp");
     this.necks.push(lionNeck,ramNeck);
     this.heads.push(this.study(lionNeck.node,v(0,0.18,-0.49),0),
       this.attach(ramNeck.node,ramHeadCenter,ramHeadMesh(ramPlate)));
@@ -991,6 +1000,7 @@ export class Chimera {
   }
 
   update(dt: number, player: T.Vector3, posture:SwordPosture="idle", playerYaw?:number, targetAlive=true) {
+    let attackCue: "windup" | "release" | undefined;
     this.time += dt;
     this.timer += dt;
     if (this.impact) {
@@ -1108,6 +1118,7 @@ export class Chimera {
         this.absorbedCounterHit=false;
         if(this.bracedClaw) this.counterUntil=-Infinity;
         this.state = "wind";
+        attackCue = "windup";
         this.timer = 0;
         this.hit = false;
       }
@@ -1136,6 +1147,7 @@ export class Chimera {
       }
       this.tactics.attackReleased(driver===Lion && this.lionMove==="bite");
       this.state = "rush";
+      attackCue = "release";
       this.timer = 0;
     } else if (this.state === "rush") {
       const progress = Math.min(1,this.timer/def.rush);
@@ -1197,7 +1209,26 @@ export class Chimera {
     this.updatePelt();
     this.settleHeads(dt);
     if (targetAlive && !this.dead) for (const eyes of this.eyes) eyes.track(player,dt);
-    if(!targetAlive || this.dead || this.locomotionLeap || this.headHp[this.attackHead]===0) return;
+    if(!targetAlive || this.dead)return;
+    this.breathWait-=dt;
+    if(attackCue)this.breathWait=Math.max(this.breathWait,1.1);
+    if(this.onBreath && this.breathWait<=0 && (this.state==="stalk" || this.state==="rest")){
+      for(const offset of headIds){
+        const id=headIds[(this.breathHead+offset)%3];
+        if(this.headHp[id]<=0)continue;
+        const node=this.heads[id].node;
+        this.onBreath(id,node.getWorldPosition(this.contactBase),node);
+        this.breathHead=(id+1)%3;
+        break;
+      }
+      this.breathWait=3.5+Math.random()*2.5;
+    }
+    if(this.locomotionLeap || this.headHp[this.attackHead]===0) return;
+    if (attackCue && this.onAttack) {
+      const move = this.attackHead===Ram ? "charge" : this.attackHead===Serpent ? "fang" : this.lionMove;
+      const node=this.heads[this.attackHead].node;
+      this.onAttack(move,attackCue,node.getWorldPosition(this.contactBase),node);
+    }
     if (this.attackHead===Lion) {
       if (this.hit || (this.state!=="wind" && this.state!=="rush")) return;
       if (this.lionMove==="bite") {
@@ -1279,14 +1310,12 @@ export class Chimera {
   private updateCollar() {
     const joint=this.necks[1].node;
     joint.updateMatrix();
-    this.ramCollar.copy(joint.matrix).invert().multiply(this.collarRest);
-  }
-
-  private collarFrame(height:number) {
-    const weight=T.MathUtils.smoothstep(height,0.045,0.68);
-    const frame=this.ramCollar.clone();
-    for(let i=0;i<16;i++) frame.elements[i]=T.MathUtils.lerp(frame.elements[i],i%5===0?1:0,weight);
-    return frame;
+    this.torsoToNeck.multiplyMatrices(this.shoulders.matrix,joint.matrix).invert();
+    // The root spans shoulder, ribs and back. All three references stay in
+    // neck-local space so wounds, shadow and coat agree when the joint rolls.
+    for(const [i,bone] of [this.shoulders,this.ribs,this.pelvis].entries()){
+      this.ramCollar[i].multiplyMatrices(this.torsoToNeck,bone.matrix).multiply(this.collarRest);
+    }
   }
   private bindPoint(mesh:T.Mesh,world:T.Vector3) {
     const local=mesh.worldToLocal(world.clone());
@@ -1407,7 +1436,7 @@ export class Chimera {
       this.wounds.slash(mesh,{...blow,point,plane:blow.plane.clone().applyMatrix4(inverse),
         travel:blow.travel.clone().transformDirection(inverse)},this.bindTriangle(mesh,a),this.bindTriangle(mesh,b),damage);
     } else if(mesh===this.necks[1].mesh && hit.rest) {
-      const inverse=mesh.matrixWorld.clone().multiply(this.collarFrame(hit.rest.y).invert()).multiply(mesh.matrixWorld.clone().invert());
+      const inverse=mesh.matrixWorld.clone().multiply(ramCollarFrame(hit.rest,this.ramCollar,new T.Matrix4()).invert()).multiply(mesh.matrixWorld.clone().invert());
       const bind=(t:T.Triangle)=>new T.Triangle(t.a.clone().applyMatrix4(inverse),t.b.clone().applyMatrix4(inverse),t.c.clone().applyMatrix4(inverse));
       this.wounds.slash(mesh,{...blow,point:mesh.localToWorld(hit.rest.clone()),plane:blow.plane.clone().applyMatrix4(inverse),
         travel:blow.travel.clone().transformDirection(inverse)},bind(a),bind(b),damage);
@@ -1501,7 +1530,7 @@ export class Chimera {
       this.jaws.get(2)!.node.rotation.x=-.33;
     }
   }
-  createCorpse(scene:T.Scene, blow:Blow, contact:T.Mesh) {
+  createCorpse(scene:T.Scene, blow:Blow, contact:T.Mesh=this.torso,pulse=unaccented) {
     const bones:CorpseBone[]=[];
     const limb=(node:T.Group, kind:string, tip:T.Vector3, radius:number, parent?:CorpseBone) => {
       const bone:CorpseBone={node,kind,tip:tip.toArray(),radius:radius*this.size,parent};
@@ -1536,8 +1565,8 @@ export class Chimera {
       previous=link;
     }
     withHead(Serpent,previous);
-    return new DeathFX({root:this.root,bones,massScale:4.8,dispose:()=>this.dispose()},
-      scene,blow,this.bodyVelocity,contact);
+    return new DeathFX({root:this.root,bones,wounds:this.wounds,massScale:4.8,dispose:()=>this.dispose()},
+      scene,blow,this.bodyVelocity,contact,pulse);
   }
 
   dispose() {

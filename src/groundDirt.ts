@@ -2,7 +2,7 @@ import * as T from "three";
 import { groundY } from "./world";
 import { stanceFraction, sprintSpeed, type RunPose } from "./motion";
 
-const capacity = 256;
+const capacity = 384;
 const tau = Math.PI * 2;
 
 // World-space launches keep old dust hanging over the ground when the player turns.
@@ -32,6 +32,7 @@ export class GroundDirt {
   private wasPlanting = false;
   private plantFired = false;
   private entrySpeed = 0;
+  private plumeDistance = 0;
   private scrapeDistance = 0;
   private shear = new T.Vector2();
   private prevV = new T.Vector2();
@@ -102,13 +103,17 @@ export class GroundDirt {
     this.wasPushing.fill(false);
     this.sweepCarry.fill(0);
     this.wasPlanting = false;
+    this.plumeDistance=0;
     this.plantFired = false;
     this.prevV.set(0, 0);
     this.reaction.set(0, 0);
     this.mesh.visible = false;
   }
+  bootContact(foot:number){
+    return this.boots[foot].localToWorld(this.toe.set(0,-.045,-.11));
+  }
   private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
-    this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
+    this.bootContact(foot);
     if (this.toe.y > groundY + 0.22) return;
     this.stepDust(dir,strength,skid);
   }
@@ -136,8 +141,9 @@ export class GroundDirt {
     this.burst(foot,direction,.19+.40*weight,false);
   }
   pushOff(foot: number, vx: number, vz: number) {
-    this.boots[foot].localToWorld(this.toe.set(0, -0.045, -0.11));
+    this.bootContact(foot);
     this.leapDust(vx, vz, false);
+    return this.toe;
   }
   land(vx: number, vz: number) {
     // The backstep catches on its rear boot; a running leap can land on either.
@@ -145,6 +151,7 @@ export class GroundDirt {
     this.boots[1].localToWorld(this.to.set(0, -0.045, -0.11));
     if (this.to.y < this.toe.y) this.toe.copy(this.to);
     this.leapDust(vx, vz, true);
+    return this.toe;
   }
   pawContact(point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
     this.toe.copy(point);
@@ -285,9 +292,10 @@ export class GroundDirt {
   beginCut() {
     this.sweepCarry.fill(0);
   }
-  update(dt: number, v: T.Vector2, input: T.Vector2, gait: RunPose) {
+  update(dt: number, v: T.Vector2, input: T.Vector2, gait: RunPose, grounded = true, winged = false) {
     this.time += dt;
-    const speed = Math.min(1, v.length() / sprintSpeed),
+    const pace = v.length() / sprintSpeed;
+    const speed = Math.min(1, pace),
       plant = gait.plant;
     // Soil gets the opposite impulse to the runner. Keep the incoming
     // heading until the outside boot has actually taken the turn's load.
@@ -301,15 +309,17 @@ export class GroundDirt {
       this.plantFired = false;
       this.scrapeDistance = 0;
     }
-    if (plant && !this.plantFired && plant.weight > .7 * plant.load) {
-      this.burst(plant.foot, this.shear, Math.min(1, this.entrySpeed) * plant.load, true);
+    const slideBoost=winged ? T.MathUtils.smootherstep(this.entrySpeed,1.03,1.4) : 0;
+    if (grounded && plant && !this.plantFired && plant.weight > .7 * plant.load) {
+      this.burst(plant.foot, this.shear, (Math.min(1, this.entrySpeed)+1.10*slideBoost) * plant.load, true);
       this.plantFired = true;
     }
-    if (plant && this.plantFired && (gait.skid ?? 0) > 0.55) {
+    if (grounded && plant && this.plantFired && (gait.skid ?? 0) > 0.35) {
       this.scrapeDistance += v.length() * dt;
-      if (this.scrapeDistance >= 0.32) {
-        this.scrapeDistance %= 0.32;
-        this.burst(plant.foot, this.shear, 0.32 * speed, false);
+      const spacing=.32-.13*slideBoost;
+      if (this.scrapeDistance >= spacing) {
+        this.scrapeDistance %= spacing;
+        this.burst(plant.foot, this.shear, .32*speed+.70*slideBoost*(gait.skid??0), false);
       }
     }
     this.reaction.lerp(
@@ -323,16 +333,34 @@ export class GroundDirt {
       const cycle = (gait.phase / tau + foot * 0.5) % 1;
       const contact = stanceFraction(speed);
       const pushing = cycle >= contact * 0.74 && cycle < contact;
-      if (pushing && !this.wasPushing[foot] && !plant && speed > 0.055) {
+      if (grounded && pushing && !this.wasPushing[foot] && !plant && speed > 0.055) {
         this.direction
           .copy(v)
           .multiplyScalar(-1)
           .addScaledVector(this.reaction, 0.35)
           .normalize();
-        this.burst(foot, this.direction, speed, false);
+        const sprint = T.MathUtils.smoothstep(pace,.70,1);
+        const excess = T.MathUtils.smoothstep(pace,1,1.40);
+        this.burst(foot, this.direction, speed + .43*sprint + .69*excess, false);
       }
       this.wasPushing[foot] = pushing;
     }
+    const overdrive=winged && grounded && !plant ? T.MathUtils.smootherstep(pace,1.04,1.4) : 0;
+    if(overdrive){
+      this.plumeDistance+=v.length()*dt*overdrive;
+      if(this.plumeDistance>=.24){
+        this.plumeDistance%=.24;
+        const foot=(gait.phase%tau)<Math.PI?0:1;
+        this.bootContact(foot);
+        const dx=v.x/v.length(),dz=v.y/v.length();
+        for(let i=0;i<4;i++){
+          const seed=Math.random(),spread=(Math.random()-.5)*1.7;
+          this.scatter(this.toe.x-.12*dx,this.toe.z-.12*dz,
+            -dx*(1.6+2.6*seed)+dz*spread,.43+.83*seed,
+            -dz*(1.6+2.6*seed)-dx*spread,(.08+.067*seed)*overdrive,seed,1);
+        }
+      }
+    } else this.plumeDistance=0;
     this.wasPlanting = !!plant;
     this.prevV.copy(v);
     (this.mesh.material as T.ShaderMaterial).uniforms.now.value = this.time;

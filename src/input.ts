@@ -131,6 +131,12 @@ export class Controls {
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
   }
+  movement(out:Vector2){
+    out.copy(this.move);
+    out.x+=Number(this.keys.has("KeyD"))-Number(this.keys.has("KeyA"));
+    out.y+=Number(this.keys.has("KeyS"))-Number(this.keys.has("KeyW"));
+    return out.clampLength(0,1);
+  }
   reset() {
     this.keys.clear();
     for (const reset of this.resetPads) reset();

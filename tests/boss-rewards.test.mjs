@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { before, after, test } from "node:test";
+import { Group, Object3D, Plane, Scene, Texture, TextureLoader, Vector2, Vector3, UniformsUtils } from "three";
+import { createServer } from "vite";
+
+let server, motion, GroundDirt, KillFlash, drawRewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
+before(async () => {
+  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({VoiceDeck}=await server.ssrLoadModule("/src/gameSound.ts"));
+  ({groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts"));
+  ({hitsBySize,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
+  motion = await server.ssrLoadModule("/src/motion.ts");
+  ({ GroundDirt } = await server.ssrLoadModule("/src/groundDirt.ts"));
+  ({ KillFlash } = await server.ssrLoadModule("/src/killFlash.ts"));
+  ({ drawRewards } = await server.ssrLoadModule("/src/bossRewards.ts"));
+});
+after(async () => { await server?.close(); });
+
+test("feathered moccasins leave the pool as soon as the runner owns them", () => {
+  const owned = new Set();
+  const offered = drawRewards(owned);
+  assert.deepEqual(offered.map(r=>r.id), ["feathered-moccasins"]);
+  owned.add(offered[0].id);
+  assert.deepEqual(drawRewards(owned), []);
+  assert.equal(drawRewards(new Set()).length, 1);
+});
+
+test("the keeper's middle hands and boots plant through the crawl in both directions", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
+  const keeper=new LiftKeeper(), {root}=keeper;
+  try{
+    const sides=["left","right"];
+    const get=name=>root.getObjectByName(name);
+    const contacts=sides.flatMap(side=>[get(side+" middle hand"),get(side+" keeper boot")]);
+    const shoulders=sides.map(side=>get(side+" upper shoulder")), raised=sides.map(side=>get(side+" upper hand"));
+    const last=contacts.map(()=>undefined), lifts=contacts.map(()=>0);
+    for(let frame=0;frame<=480;frame++){
+      const walk=1-Math.abs(frame/240-1), distance=keeperTravel*walk;
+      root.position.set(0,0,distance);
+      keeper.pose(frame/60,distance,0,0,0,1,()=>0);
+      root.updateMatrixWorld(true);
+      assert.ok(shoulders.every(mesh=>mesh.position.y>.98));
+      assert.ok(raised.every(mesh=>mesh.position.y>.85));
+      let count=0;
+      for(const [i,contact] of contacts.entries()){
+        const point=contact.getWorldPosition(new Vector3()),gap=point.y-(i%2?-.005:.024);
+        assert.ok(gap>=-.0001);
+        if(gap<.0001){
+          if(last[i])assert.ok(point.distanceTo(last[i])<.001);
+          count++;last[i]=point;
+        }else{
+          if(last[i])lifts[i]++;
+          last[i]=undefined;
+        }
+      }
+      assert.ok(count>=2);
+    }
+    assert.ok(lifts.every(n=>n===6));
+    for(const [work,roll,present] of [[1,0,0],[1,.5,0],[1,1,0],[1,1,1]]){
+      keeper.pose(10,keeperTravel,work,roll,present,1,()=>0);
+      for(const [i,contact] of contacts.entries())assert.ok(Math.abs(contact.position.y-(i%2?-.005:.024))<.001);
+      assert.ok(raised.every(hand=>hand.position.y>.85));
+    }
+  }finally{
+    root.traverse(obj=>{if(obj.isMesh){obj.geometry.dispose();obj.material.dispose();}});
+  }
+});
+
+test("the winged sprint accelerates quicker, widens the camera beyond a normal sprint and carves steeper turns", () => {
+  const direction = new Vector2(0,1);
+  const base = new Vector2(), winged = new Vector2();
+  const run = () => {
+    motion.steer(base, direction, motion.sprintSpeed, 1/60);
+    motion.steer(winged, direction, motion.wingedSprintSpeed, 1/60, 0, true);
+  };
+  for(let i=0;i<30;i++)run();
+  assert.ok(winged.length() > base.length()*1.4);
+  for(let i=0;i<200;i++)run();
+  assert.equal(base.length(),7.5);
+  assert.equal(winged.length(),10.5);
+  assert.ok(motion.sprintCameraEffort(winged.length(),true)>1.8);
+  assert.equal(motion.sprintCameraEffort(base.length(),true),motion.sprintCameraEffort(base.length(),false));
+  assert.ok(motion.turnSkid(7.5,Math.PI/2));
+  assert.equal(motion.turnSkid(10.5,Math.PI/2,true),undefined);
+  assert.ok(motion.turnSkid(10.5,Math.PI*.85,true));
+});
+
+test("each planted step throws progressively more soil through the winged top speed", () => {
+  const root=new Group();
+  for(const name of ["foot-left","foot-right"]){
+    const foot=new Object3D();foot.name=name;foot.position.y=.07;root.add(foot);
+  }
+  const dirt=new GroundDirt(root);
+  function particles(speed,grounded){
+    dirt.reset();
+    const v=new Vector2(0,speed),input=new Vector2(0,1);
+    for(let i=0;i<60;i++)dirt.update(1/60,v,input,{phase:Math.PI*2*i/60},grounded);
+    return dirt.index;
+  }
+  const walk=particles(2,true),sprint=particles(7.5,true),overdrive=particles(10.5,true);
+  assert.ok(walk>0 && sprint>2*walk && overdrive>sprint*1.3);
+  assert.equal(particles(10.5,false),0);
+});
+
+test("a kill sweeps the blade once and fades on long and short render frames", () => {
+  for (const dt of [1/120, 1/60, 1/30, .15]) {
+    const flash=new KillFlash();
+    const copy=UniformsUtils.clone({killPulse:flash.uniform});
+    flash.trigger();flash.update(dt);
+    assert.equal(copy.killPulse.value,flash.uniform.value);
+    assert.ok(flash.uniform.value.x>0 && flash.uniform.value.x<=1);
+    let progress=flash.uniform.value.y,previous=flash.uniform.value.x,falling=false;
+    flash.trigger(); // Another death in the same cleave shares the flash.
+    for (let i=0;i<75 && flash.uniform.value.x>0;i++) {
+      flash.update(dt);
+      const {x,y}=flash.uniform.value;
+      if(x>0)assert.ok(y>=progress);
+      if(falling)assert.ok(x<=previous);
+      if(x<previous)falling=true;
+      progress=y;previous=x;
+    }
+    assert.ok(falling);assert.equal(flash.uniform.value.x,0);
+  }
+});
+
+
+test("the kill grade rises in 35 ms, holds until 120 ms, and fades in 85 ms",()=>{
+  const flash=new KillFlash(),pulse=flash.trigger(1);
+  flash.update(.035);assert.equal(pulse.value.x,1);
+  flash.update(.085);assert.equal(pulse.value.x,1);
+  flash.update(.0425);assert.ok(Math.abs(pulse.value.x-.5)<.001);
+  flash.update(.043);assert.equal(pulse.value.x,0);
+});
+test("one cleave groups its victims and a new killing strike releases the previous blood",()=>{
+  const flash=new KillFlash(),first=flash.trigger(1);flash.update(.03);
+  assert.equal(flash.trigger(1),first);
+  const next=flash.trigger(2);assert.notEqual(next,first);
+  flash.update(.02);assert.equal(first.value.x,0);assert.ok(next.value.x>0);
+  flash.reset();assert.equal(next.value.x,0);
+});
+
+test("only spills belonging to victims of the current strike receive its pigment boost", async () => {
+  const {EnemyWounds}=await server.ssrLoadModule("/src/enemyWounds.ts");
+  const {BloodSpill}=await server.ssrLoadModule("/src/blood.ts");
+  const scene=new Scene(), flash=new KillFlash();
+  const blow={point:new Vector3(0,.8,0),travel:new Vector3(1,0,0),plane:new Plane(new Vector3(0,0,1),0),speed:8};
+  const actors=Array.from({length:3},()=>new EnemyWounds());
+  const spills=actors.map(owner=>new BloodSpill(scene,blow,false,owner.blood));
+  const strengths=spill=>[spill.film,spill.spray,spill.mist].map(mesh=>mesh.material.uniforms.killPulse.value.x);
+  try{
+    actors[0].highlight(flash.trigger(1));flash.update(.035);
+    assert.deepEqual(strengths(spills[0]),[1,1,1]);
+    actors[1].highlight(flash.trigger(2));flash.update(.035);
+    assert.deepEqual(spills.map(strengths),[[0,0,0],[1,1,1],[0,0,0]]);
+    actors[2].highlight(flash.trigger(2));
+    assert.deepEqual(strengths(spills[2]),[1,1,1]);
+    flash.update(.18);
+    assert.deepEqual(spills.map(strengths),[[0,0,0],[0,0,0],[0,0,0]]);
+  } finally {for(const spill of spills)spill.dispose();}
+});
+
+test("every creature and head cycles through its vocal takes, including across refills",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const clips=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const decks=new VoiceDeck(),offsets=new Set();
+  for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
+    for(const family of voice.endsWith("Head")?["Stalk","Warning","Attack"]:["Stalk","Attack"]){
+      const actors=[{},{}],last=[],picks=[new Set(),new Set()];
+      for(let n=0;n<20;n++){
+        for(const [i,actor] of actors.entries()){
+          const cue=decks.pick(actor,voice,family);
+          assert.ok(cue.startsWith(voice+family));assert.ok(clips[cue][1]>.25);
+          assert.notEqual(cue,last[i]);last[i]=cue;picks[i].add(cue);offsets.add(clips[cue][0]);
+          if(n%5===4){assert.equal(picks[i].size,5);picks[i].clear();}
+        }
+      }
+    }
+  }
+  assert.equal(offsets.size,95);
+});
+
+test("ground contact weights follow the same patch when the terrain window moves",()=>{
+  const {material,cover,sampleSurface}=groundSurface(109);
+  const peaks={dirt:0,grass:0,rock:0};
+  const at=(x,z)=>sampleSurface(x,z,{dirt:0,grass:0,rock:0});
+  cover.update(-60,22);
+  for(let x=-90;x<-30;x+=.87)for(let z=0;z<45;z+=.96){
+    const mix=at(x,z);
+    assert.ok(Math.abs(mix.grass+mix.dirt+mix.rock-1)<1e-8);
+    for(const surface of Object.keys(peaks))peaks[surface]=Math.max(peaks[surface],mix[surface]);
+  }
+  for(const peak of Object.values(peaks))assert.ok(peak>.54);
+  const local=at(-46.35,18.8);cover.update(234,318);
+  assert.deepEqual(at(-46.35,18.8),local);
+  material.dispose();
+});
+
+test("an equipped top-speed runner lifts a continuous plume and keeps the entry speed in a skid",()=>{
+  const root=new Group();
+  for(const name of ["foot-left","foot-right"]){
+    const foot=new Object3D();foot.name=name;foot.position.y=.07;root.add(foot);
+  }
+  function run(speed,powered){
+    const dirt=new GroundDirt(root),v=new Vector2(0,speed),input=new Vector2(0,1);
+    for(let i=0;i<20;i++)dirt.update(1/60,v,input,{phase:0},true,powered);
+    const running=dirt.index;
+    input.y=-1;
+    for(let i=0;i<15;i++){
+      v.y=speed*(1-i/18);
+      dirt.update(1/60,v,input,{phase:0,skid:1,plant:{foot:0,load:1,weight:1}},true,powered);
+    }
+    return {running,skid:(dirt.index-running+384)%384};
+  }
+  assert.equal(run(7.5,true).running,0);assert.equal(run(10.5,false).running,0);
+  const top=run(10.5,true);
+  assert.ok(top.running>20);assert.ok(top.skid>run(7.5,false).skid*1.8);
+});
+
+test("common enemy durability follows size",()=>{
+  assert.deepEqual(Object.fromEntries(bestiary.map(s=>[s.species,hitsBySize[s.sizeClass]])),
+    {bull:3,crocodile:2,goat:2,wolf:1,hyena:1});
+});

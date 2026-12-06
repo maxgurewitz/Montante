@@ -4,9 +4,11 @@ import type { Splat } from "./splats";
 
 // Infinite, 3D Head Scan by Lee Perry-Smith, CC BY 3.0. The local derivative
 // reshapes the face, changes the albedo and eyes, and samples it as surfels.
-export function scannedFace(): Splat[] {
+type FaceSample = Splat & { c: number };
+
+export function scannedFace(): FaceSample[] {
   const bytes = atob(encoded.trim());
-  const samples: Splat[] = [];
+  const samples: FaceSample[] = [];
   const n = new THREE.Vector3();
   const axis = new THREE.Vector3(0, 0, 1);
   for (let i = 0; i < bytes.length; i += 8) {

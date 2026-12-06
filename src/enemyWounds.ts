@@ -1,4 +1,5 @@
 import * as T from "three";
+import { unaccented, type KillPulse } from "./killFlash";
 import type { Blow } from "./sever";
 
 export const woundCapacity = 6;
@@ -18,6 +19,14 @@ export function enableInjury(material: T.ShaderMaterial) {
 
 export class EnemyWounds {
   constructor(private readonly exclusiveMaterials = false) {}
+
+  // Wounded skin and still-visible spills keep this actor's uniform throughout
+  // their lifetime. The fatal strike supplies the envelope they should follow.
+  readonly blood: KillPulse = { value: unaccented.value };
+
+  highlight(pulse: KillPulse) {
+    this.blood.value = pulse.value;
+  }
 
   private readonly patches = new Map<
     T.Mesh,
@@ -85,7 +94,7 @@ export class EnemyWounds {
       const original = mesh.material as T.ShaderMaterial;
       const material = this.exclusiveMaterials ? original : original.clone();
       // Share atlas/light uniforms, while each injured part owns its cuts.
-      material.uniforms = { ...original.uniforms };
+      material.uniforms = { ...original.uniforms, killPulse: this.blood };
       enableInjury(material);
       mesh.traverse((node) => {
         if ((node as T.Mesh).isMesh) (node as T.Mesh).material = material;

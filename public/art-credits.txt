@@ -7,7 +7,8 @@ https://triplegangers.com/
 https://www.ir-ltd.net/
 https://github.com/mrdoob/three.js/tree/r180/examples/models/gltf/LeePerrySmith
 
-The derivative reshapes the head and changes the pigmentation, eye and scars.
+The swordsman and lift keeper reshape this scan with distinct facial proportions,
+pigmentation, eyes and hair.
 Geometry, normals and color are resampled into a compact Gaussian surface.
 
 The trees use the grain and surface normals from Rob Tuytel's Bark Brown 01
@@ -22,3 +23,41 @@ https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
 
 Berserk by Kentaro Miura is the visual reference for the swordsman and beasts.
 Manga reference images and their publisher sources are listed in the repository.
+
+Combat sounds
+Edited and layered from these CC0 recordings and sound effects.
+Kenney — RPG Audio. Cloth, belts, blade, wood and metal.
+https://opengameart.org/content/50-rpg-sound-effects
+Fission9 — Hiking Boot Footsteps on Gravel
+https://freesound.org/s/521588/
+aglinder — Footsteps Dirt 01
+https://freesound.org/s/264469/
+Sadiquecat — Stick - Whoosh 4 (typical stick swing)
+https://freesound.org/s/802462/
+Kinoton — Face Punch, Body Impact, 4x
+https://freesound.org/s/503277/
+Bini_trns — few small branches snapping, close up, high frequency,H6.wav
+https://freesound.org/s/354103/
+GJ55GB — Lion.wav
+https://freesound.org/s/488348/
+stinky_ox — Ram noises
+https://freesound.org/s/784193/
+JesterWhoo — Angry snake hissing. OWI.wav
+https://freesound.org/s/706977/
+
+Fission9 — Hiking Boot Footsteps on Grass
+https://freesound.org/s/521587/
+TinyWorlds — Different Steps on Wood, Stone, Leaves, Gravel and Mud
+https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+
+Enemy vocal layers use the following CC0 recordings.
+D.jones — Alligator Growls 02
+https://freesound.org/s/527844/
+michorvath — Small Dog Snarl and Bark
+https://freesound.org/s/270590/
+Joao_Janz — Creature Throat Growl 2_1
+https://freesound.org/s/483816/
+TheKingOfGeeks360 — Loud Bellow from Hereford Bull
+https://freesound.org/s/827111/
+sounagix — HyenaLaugh3
+https://freesound.org/s/680846/

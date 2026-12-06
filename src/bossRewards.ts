@@ -1,0 +1,250 @@
+import * as T from "three";
+import { keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
+import { KeeperLift, liftRoof } from "./keeperLift";
+import { groundY } from "./world";
+
+function displayBoots(){
+  const pair=new T.Group();
+  for(const side of [-1,1]){
+    const shoe=moccasin(side);shoe.position.set(-side*.086,0,side*.026);shoe.rotation.y=Math.PI+side*.12;
+    pair.add(shoe);
+  }
+  return pair;
+}
+export const rewards=[{id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots}] as const;
+export type RewardId=typeof rewards[number]["id"];
+export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean};
+export function drawRewards(owned:ReadonlySet<RewardId>){
+  const remaining=rewards.filter(item=>!owned.has(item.id));
+  for(let i=remaining.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
+  }
+  return remaining.slice(0,3);
+}
+const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
+const tau=2*Math.PI;
+const hatchZ=-1.53, radius=1.19;
+type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
+
+function clothTexture(){
+  const canvas=document.createElement("canvas");canvas.width=384;canvas.height=320;
+  const c=canvas.getContext("2d")!,w=canvas.width,h=canvas.height;
+  c.fillStyle="#696253";c.fillRect(0,0,w,h);
+  let seed=10711;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223|0)>>>0)/4294967296;
+  for(let i=0;i<13000;i++){
+    c.fillStyle=rand()>.47?"rgba(215,200,158,.20)":"rgba(31,33,30,.26)";
+    c.fillRect(rand()*w,rand()*h,rand()*3+.4,rand()*1.3+.4);
+  }
+  for(let i=0;i<w;i+=3){c.fillStyle=i%2?"#473f322b":"#d4c6a72b";c.fillRect(i,0,1,h);}
+  for(let i=0;i<h;i+=3){c.fillStyle="#29262330";c.fillRect(0,i,w,1);}
+  for(const [n,col,line] of [[9,"#534c3e",5],[14,"#bda979",2],[22,"#a48c60",2]] as const){
+    c.strokeStyle=col;c.lineWidth=line;c.strokeRect(n,n,w-2*n,h-2*n);
+  }
+  c.setLineDash([5,3]);c.strokeStyle="#c1b693";c.lineWidth=1;c.strokeRect(6,6,w-12,h-12);c.setLineDash([]);
+  for(const [x,y] of [[30,30],[w-30,30],[30,h-30],[w-30,h-30]]){
+    c.save();c.translate(x,y);c.rotate(Math.PI/4);c.strokeStyle="#ab925e";c.strokeRect(-5,-5,10,10);c.restore();
+  }
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
+}
+
+function earthTexture(){
+  const canvas=document.createElement("canvas");canvas.width=canvas.height=192;
+  const c=canvas.getContext("2d")!,im=c.createImageData(192,192);let seed=14;
+  for(let i=0;i<192*192;i++){
+    seed=Math.imul(seed,1664525)+1013904223|0;
+    const x=i%192,y=Math.floor(i/192),grain=((seed>>>0)/4294967296-.5)*30+5*Math.sin(x*.11+Math.sin(y*.07)*3)+6*Math.cos(y*.13+x*.03);
+    im.data.set([75+grain,53+grain*.80,40+grain*.65,255],i*4);
+  }
+  c.putImageData(im,0,0);
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;return tex;
+}
+
+export class BossRewards {
+  readonly root=new T.Group();
+  readonly fairyMark=v();
+  readonly itemMark=v();
+  readonly opening=v();
+  readonly choices:ReturnType<typeof drawRewards>;
+  readonly keeper=new LiftKeeper();
+  private readonly lift:KeeperLift;
+  readonly slots:RewardSlot[]=[];
+  private readonly roll=new T.Group();
+  private readonly cloth:T.Mesh<T.PlaneGeometry,T.MeshStandardMaterial>;
+  private readonly clods:T.InstancedMesh;
+  private readonly seeds:{angle:number;speed:number;size:number;delay:number}[]=[];
+  private readonly dummy=new T.Object3D();
+  private age=0;
+  private retreat=-1;
+  private offered=false;
+  private lastWinch=-1;
+  private readonly textures:T.Texture[]=[];
+  private readonly panelLight:T.DirectionalLight;
+  get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
+  get guiding(){return this.retreat<0 && this.age>5.25;}
+  get finished(){return this.retreat>=5.98;}
+  get empty(){return this.choices.length===0;}
+
+  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise){
+    this.choices=drawRewards(owned);
+    this.root.name="The lift keeper";this.root.position.copy(position);this.root.position.y=groundY;this.root.rotation.y=yaw;
+    const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});
+    const iron=new T.MeshStandardMaterial({color:0x393838,roughness:.81,metalness:.22});
+    const dark=new T.MeshBasicMaterial({color:0x171314});
+    const earthMap=earthTexture(), fabric=clothTexture();this.textures.push(earthMap,fabric);
+    const soil=new T.MeshStandardMaterial({map:earthMap,color:0xddc7b4,roughness:1});
+    const clothMat=new T.MeshStandardMaterial({map:fabric,color:0xf3e9d6,side:T.DoubleSide,roughness:1});
+    const add=(parent:T.Object3D,g:T.BufferGeometry,m:T.Material|T.Material[],x:number,y:number,z:number)=>{
+      const mesh=new T.Mesh(g,m);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+    };
+    const ring=(parent:T.Object3D,r:number,tube:number,x:number,y:number,z:number,m:T.Material)=>{
+      const mesh=add(parent,new T.TorusGeometry(r,tube,8,56),m,x,y,z);mesh.rotation.x=-Math.PI/2;return mesh;
+    };
+    const cyl=(parent:T.Object3D,r:number,h:number,x:number,y:number,z:number,m:T.Material|T.Material[])=>add(parent,new T.CylinderGeometry(r,r,h,48),m,x,y,z);
+    const well=new T.Group();well.position.z=hatchZ;this.root.add(well);
+    const wall=new T.MeshStandardMaterial({color:0x3b3430,side:T.BackSide,roughness:.89});
+    add(well,new T.CylinderGeometry(radius,radius,2.8,56,1,true),wall,0,-1.38,0);
+    cyl(well,radius,.07,0,-2.74,0,dark);
+    ring(well,radius,.051,0,.028,0,iron);ring(well,radius-.065,.018,0,-.10,0,bronze);
+    this.lift=new KeeperLift(terrain);well.add(this.lift.root);
+    this.lift.pose(0,0,0,false);this.lift.captureRestingSoil();
+    this.root.add(this.keeper.root);
+    const clothGeo=new T.PlaneGeometry(2.6,1.20,42,24);
+    clothGeo.rotateX(-Math.PI/2);
+    this.cloth=new T.Mesh(clothGeo,clothMat);this.cloth.frustumCulled=false;
+    this.cloth.position.set(0,.060,.38);this.root.add(this.cloth,this.roll);
+    const roller=add(this.roll,new T.CylinderGeometry(1,1,1.21,24),clothMat,0,0,0);roller.rotation.x=Math.PI/2;
+    for(const side of [-1,1]){
+      const pin=add(this.roll,new T.CylinderGeometry(.61,.61,.095,18),bronze,0,0,side*.62);pin.rotation.x=Math.PI/2;
+    }
+    const shadeCanvas=document.createElement("canvas");shadeCanvas.width=shadeCanvas.height=64;
+    const pen=shadeCanvas.getContext("2d")!, gradient=pen.createRadialGradient(32,32,2,32,32,32);
+    gradient.addColorStop(0,"rgba(21,15,12,.59)");gradient.addColorStop(.55,"rgba(21,15,12,.33)");gradient.addColorStop(1,"rgba(21,15,12,0)");
+    pen.fillStyle=gradient;pen.fillRect(0,0,64,64);
+    const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
+    const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
+    for(const [i,choice] of this.choices.entries()){
+      const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
+      const shadow=add(this.root,new T.PlaneGeometry(.52,.44),shade,offset,.084,1.11);
+      shadow.rotation.x=-Math.PI/2;
+      const model=choice.model();this.root.add(model);
+      this.slots.push({id:choice.id,mark:this.root.localToWorld(v(offset,.15,1.08)),offset,model,shadow,inHand:false});
+    }
+    const underKeeper=add(this.keeper.root,new T.PlaneGeometry(2.7,1.85),shade,0,.017,.05);
+    underKeeper.rotation.x=-Math.PI/2;
+    this.clods=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),soil,110);this.clods.frustumCulled=false;
+    for(let i=0;i<this.clods.count;i++){
+      const fract=(n:number)=>n-Math.floor(n);
+      this.seeds.push({angle:i*2.39996,speed:.36+fract(i*.427)*1.15,size:.019+.052*fract(i*.619+.23),delay:fract(i*.753+.161)});
+    }
+    this.root.add(this.clods);
+    this.root.add(new T.HemisphereLight(0xe6e9f0,0x574739,1.10));
+    this.panelLight=new T.DirectionalLight(0xe8ddc0,1.8);
+    this.panelLight.position.set(-3,5,3);this.root.add(this.panelLight,this.panelLight.target);
+    this.root.updateMatrixWorld(true);
+    this.root.localToWorld(this.opening.set(0,0,hatchZ));
+    this.root.localToWorld(this.itemMark.set(0,.15,1.08));
+    this.root.localToWorld(this.fairyMark.set(.68,1.09,1.12));
+    this.pose();
+  }
+  carry(slot:RewardSlot,hand:T.Vector3){
+    slot.inHand=true;
+    this.root.worldToLocal(slot.model.position.copy(hand));
+    slot.shadow.visible=false;
+  }
+  select(id:RewardId,owned:Set<RewardId>){
+    if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
+    owned.add(id);this.retreat=0;this.noise("canvas",this.itemMark,true);return true;
+  }
+  update(dt:number){
+    const before=this.age,back=this.retreat;
+    this.age+=dt;
+    if(this.retreat>=0)this.retreat+=dt;
+    else if(this.age>=7.09){
+      this.offered=true;
+      if(this.empty && this.age>8.38){this.retreat=0;this.noise("canvas",this.itemMark,true);}
+    }
+    const moving=this.retreat>=0 ? this.retreat>3.82 && this.retreat<5.64 : this.age>.13 && this.age<2.49;
+    const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
+    if(moving && beat!==this.lastWinch){this.lastWinch=beat;this.noise("winch",this.opening,this.retreat>=0);}
+    if((before<2.50 && this.age>=2.50)||(back<5.77 && this.retreat>=5.77))this.noise("latch",this.opening,this.retreat>=0);
+    if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
+    if((before<2.72 && this.age>=2.72)||(back<2.85 && this.retreat>=2.85))this.noise("door",this.opening,this.retreat>=0);
+    if(before<5.42 && this.age>=5.42)this.noise("canvas",this.itemMark,false);
+    this.pose();
+  }
+  private readonly keeperFloor=(x:number,z:number)=>{
+    const footZ=this.keeper.root.position.z+z;
+    const radius=Math.hypot(x,footZ-hatchZ);
+    const deck=this.lift.root.position.y+.136*(1-ease(radius,.97,1.14));
+    // The fixed iron rim bridges the few centimetres between the car and soil.
+    const rim=.079*(1-ease(Math.abs(radius-1.19),.018,.063));
+    const onCloth=this.cloth.visible && x>=-1.30 && x<=this.roll.position.x
+      && footZ>=this.cloth.position.z && footZ<=this.cloth.position.z+1.20;
+    return Math.max(deck,rim,onCloth ? .061 : 0)-this.keeper.root.position.y;
+  };
+  private pose(){
+    const a=this.age,b=this.retreat;
+    const lift=ease(a,.32,2.51)*(1-ease(b,3.80,5.79));
+    const open=ease(a,2.72,3.60)*(1-ease(b,2.85,3.69));
+    const walk=ease(a,3.24,5.54)*(1-ease(b,.85,2.79));
+    const sheet=ease(a,5.37,6.85)*(1-ease(b,.09,1.30));
+    const working=ease(a,5.15,6.22)*(1-ease(b,.85,1.58));
+    const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
+    this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<3.6);
+    this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
+      hatchZ-.21+walk*keeperTravel);
+    this.keeper.root.visible=lift>.94;
+    const unfold=ease(a,3.0,3.97)*(1-ease(b,2.35,2.87));
+    // Columns settle behind the roller without stretching the weave.
+    const geo=this.cloth.geometry,attr=geo.getAttribute("position");
+    for(let j=0;j<=24;j++)for(let i=0;i<=42;i++){
+      const u=Math.min(i/42,sheet),t=j/24;
+      const wrinkle=.008*Math.sin(u*39+t*6)+.010*Math.sin(t*12+u*8)**2;
+      attr.setXYZ(j*43+i,(u-.5)*2.60,wrinkle,t*1.20);
+    }
+    attr.needsUpdate=true;
+    this.cloth.visible=sheet>.008;
+    this.roll.visible=walk>.94;
+    const r=.050+.082*Math.sqrt(1-sheet);
+    this.roll.position.set((sheet-.5)*2.60,.06+r,.98);
+    this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
+    this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,.23)),
+      unfold,this.keeperFloor);
+    const place=ease(a,6.43,7.06);
+    for(const {model,shadow,offset,inHand} of this.slots){
+      model.visible=b<0 && place>.001;
+      shadow.visible=model.visible && !inHand;
+      if(inHand)continue;
+      model.position.set(offset-.12*(1-place),.142+.26*(1-place),.43+.65*place);
+
+      model.rotation.y=(1-place)*-.65;
+    }
+    let count=0;
+    const dustTime=b>=0?b-4.89:a-.10;
+    for(const seed of this.seeds){
+      const t=dustTime-seed.delay*(b>=0?.72:2.16);
+      if(t<=0 || t>1.23)continue;
+      const radiusNow=radius*(.77+.23*seed.delay)+t*seed.speed;
+      const releaseHeight=b<0?liftRoof*ease(.10+seed.delay*2.16,.32,2.51):0;
+      const y=.08+releaseHeight+(1.0+seed.speed*.78)*t-5.3*t*t;
+      if(y<0)continue;
+      this.dummy.position.set(Math.sin(seed.angle)*radiusNow,y,hatchZ+Math.cos(seed.angle)*radiusNow);
+      this.dummy.rotation.set(t*seed.speed*6,seed.angle+t*7,seed.angle*.6);
+      this.dummy.scale.set(seed.size,seed.size*.62,seed.size*.84);
+      this.dummy.updateMatrix();this.clods.setMatrixAt(count++,this.dummy.matrix);
+    }
+    this.clods.count=count;this.clods.instanceMatrix.needsUpdate=true;
+  }
+  dispose(){
+    this.root.removeFromParent();
+    const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>();
+    this.root.traverse(o=>{if(o instanceof T.Mesh){
+      geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);
+    }});
+    for(const geo of geometries)geo.dispose();
+    for(const mat of materials)mat.dispose();
+    for(const tex of this.textures)tex.dispose();
+    this.clods.dispose();
+  }
+}

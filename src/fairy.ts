@@ -51,6 +51,7 @@ function aura() {
   return sprite;
 }
 
+const vHover=new T.Vector3();
 export class Fairy {
   readonly root=new T.Group();
   private readonly body=new T.Group();
@@ -91,13 +92,14 @@ export class Fairy {
     this.figure.pose(0,0,0,0,0,0,false,1);
   }
 
-  update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean) {
+  update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean, gift?:T.Vector3, hover?:T.Vector3) {
     this.time+=dt;
     const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);
     const a=t*.76+.57*Math.sin(t*.43);
     this.target.set(player.x+1.45*Math.cos(a)+travel.x*.17,
       player.y+(fallen?.92:1.67)+.21*Math.sin(t*2.9)+.12*Math.sin(t*1.33+.4),
       player.z+.93*Math.sin(a)-.30+travel.y*.17);
+    if (hover) this.target.copy(hover).add(vHover.set(.075*Math.sin(t*2.3),.070*Math.sin(t*3.3),.052*Math.cos(t*2.3)));
     // An analytic damped spring makes the fairy trail a turn and catch up without teleporting.
     const pos=this.root.position, k=4.1+stride*.9, decay=Math.exp(-k*dt);
     const previousSpeed=Math.hypot(this.speed.x,this.speed.z);
@@ -106,7 +108,7 @@ export class Fairy {
     this.speed.multiplyScalar((1-k*dt)*decay).addScaledVector(this.target,k*k*dt*decay);
     const dx=this.speed.x, dz=this.speed.z;
     const pace=Math.hypot(dx,dz);
-    const heading=pace>.14?Math.atan2(-dx,-dz):this.yaw;
+    const heading=gift?Math.atan2(pos.x-gift.x,pos.z-gift.z):pace>.14?Math.atan2(-dx,-dz):this.yaw;
     const turn=Math.atan2(Math.sin(heading-this.yaw),Math.cos(heading-this.yaw));
     this.yaw+=turn*(-Math.expm1(-dt*4.4));
     this.acceleration=T.MathUtils.damp(this.acceleration,(pace-previousSpeed)/Math.max(dt,.001),6,dt);
@@ -116,7 +118,7 @@ export class Fairy {
     this.root.rotation.y=this.yaw;
     this.body.rotation.z=T.MathUtils.damp(this.body.rotation.z,T.MathUtils.clamp(turn*.53,-.72,.72),6,dt);
     this.body.rotation.x=T.MathUtils.damp(this.body.rotation.x,-.08-.77*cruise-.014*this.acceleration+.10*this.speed.y,7,dt);
-    this.figure.pose(t,pace,this.speed.y,turn,this.acceleration,look,fallen,dt);
+    this.figure.pose(t,pace,this.speed.y,turn,this.acceleration,look,fallen,dt,!!gift);
     this.wingPhase+=dt*(22+5*cruise+2.4*Math.max(0,this.speed.y)+1.5*Math.sin(t*1.7));
     for(const {pivot,side,hind} of this.wings) {
       const beat=Math.sin(this.wingPhase-(hind?.45:0));

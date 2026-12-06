@@ -82,3 +82,19 @@ test("loose locks clear the moving mantle and trail sustained running wind", () 
     assert.ok(Math.abs(stopped-rest)<.018);
   } finally {figure.dispose();}
 });
+
+test("the pickup plants the feet and brings the free hand to the item", t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const figure = new Figure(false,0);
+  try {
+    const pose = {phase:0, lean:0, bank:0, travelAngle:0};
+    figure.animate(0,0,-1,1,0,pose);
+    const feet = figure.feet.map(foot=>foot.node.getWorldPosition(new Vector3()));
+    const target = new Vector3(-.04,.115,-.44);
+    figure.animate(1,0,-1,1,0,{...pose,pickup:{target,weight:1}});
+    assert.ok(figure.supportPalm(new Vector3()).distanceTo(target)<.015);
+    for(const [i,foot] of figure.feet.entries()){
+      assert.ok(foot.node.getWorldPosition(new Vector3()).distanceTo(feet[i])<.035);
+    }
+  } finally {figure.dispose();}
+});

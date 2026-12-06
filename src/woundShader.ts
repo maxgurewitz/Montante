@@ -25,7 +25,7 @@ float woundWallExit(float a, float b, float c) {
 }
 
 void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
-                 inout vec3 lit, inout float eyeDepth) {
+                 inout vec3 lit, inout float eyeDepth,inout float accent) {
   vec3 bindRay = woundRotate(splatRotation, localRay*splatRadii);
   vec3 sampleNormal = woundRotate(splatRotation, vec3(0.,0.,1.));
   bool fur = materialFinish.x == -1.;
@@ -110,6 +110,7 @@ void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
     lit = mix(original,original*vec3(.42,.13,.16)+min(wetEdge,vec3(.26))*.22,stain*.90);
   }
   lit = mix(lit,wallColor,coverage);
+  accent=max(accent,max(stain,coverage));
   eyeDepth += furthest*coverage;
 }
 `;
