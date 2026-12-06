@@ -5,7 +5,7 @@ import type { Blow } from "./sever";
 import { BombBelt } from "./bombBelt";
 import { CinderBurst } from "./cinderBurst";
 
-export const bombCooldown = 15;
+export const bombCooldown = 12.5;
 export const bombDamage = 2;
 export const blastRadius = 1.50;
 const lanes = [-.69, -.23, .23, .69];

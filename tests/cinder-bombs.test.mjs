@@ -77,7 +77,8 @@ test("the next grenade leaves the moving palm halfway through the previous fligh
     const shells=kit.root.children.filter(p=>p!==kit.hand && p.name==="Cinder bomb");
     let draws=0;
     assert.ok(kit.release(origin,0,10,41,()=>{const n=draws++; return n%3===2 ? offsets[Math.floor(n/3)] : .5;}));
-    assert.equal(kit.remaining(10),15);
+    assert.equal(kit.remaining(10),12.5);
+    assert.equal(kit.remaining(16.25),6.25);
     assert.deepEqual(shells.map(p=>p.visible),[true,false,false,false]);
     let start=0;
     const schedule=offsets.map((offset,i)=>{
@@ -104,11 +105,11 @@ test("the next grenade leaves the moving palm halfway through the previous fligh
     thrown.forEach((p,i)=>assert.ok(p.distanceTo(schedule[i].palm)<1e-8));
     assert.equal(impacts.length,4);
     for(let i=0;i<4;i++)assert.ok(impacts.some(p=>p.distanceTo(bombs.bombLanding(origin,0,i,()=>.5))<1e-8));
-    assert.ok(!kit.release(origin,0,24.99,42));
-    assert.ok(kit.release(origin,0,25,42));
+    assert.ok(!kit.release(origin,0,22.499,42));
+    assert.ok(kit.release(origin,0,22.5,42));
     kit.reset();
     kit.update(2,()=>assert.fail("old bomb survived a reset"));
-    assert.equal(kit.remaining(25),0);
+    assert.equal(kit.remaining(22.5),0);
   }
 });
 
@@ -125,7 +126,7 @@ test("pausing holds the volley and an interruption only cancels grenades still i
   kit.update(3,p=>hits.push(p.clone()));
   assert.equal(sounds.length,2);
   assert.equal(hits.length,2);
-  assert.equal(kit.remaining(3),12);
+  assert.equal(kit.remaining(3),9.5);
 });
 
 test("smoke and shrapnel start at each landing and can outlive the grenade flash",()=>{

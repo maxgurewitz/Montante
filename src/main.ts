@@ -297,7 +297,7 @@ function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, dura
   if(game.dataset[key]!==state)game.dataset[key]=state;
   const progress=active ? 0 : 1-Math.min(1,remaining/duration);
   game.style.setProperty(fill,progress+"turn");
-  const label=active ? "Active" : remaining>0 ? Math.ceil(Math.min(remaining,duration))+"s" : "Ready";
+  const label=active ? "Active" : remaining>0 ? Math.min(duration,Math.ceil(remaining))+"s" : "Ready";
   if(chargeLabels[key].textContent!==label)chargeLabels[key].textContent=label;
 }
 function updateChargeRings() {
