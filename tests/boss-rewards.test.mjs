@@ -87,6 +87,32 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   assert.deepEqual(drawRewards(owned).map(r=>r.id).sort(),["feather-cloak","sanguine-amethyst"]);
 });
 
+test("rewards pulse on the open canvas, dim during pickup and relight after a cancelled approach", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const [first]=stage.slots, light=first.model.children[0].material.uniforms.offerGlow;
+  for(const slot of stage.slots){
+    assert.equal(slot.shadow.material.uniforms.offerGlow,light);
+    slot.model.traverse(part=>{if(part.isMesh)assert.equal(part.material.uniforms.offerGlow,light);});
+  }
+  stage.update(4);
+  assert.equal(light.value,0);
+  stage.update(3.1);
+  const dim=light.value;
+  stage.update(1);
+  assert.ok(light.value>dim);
+  stage.update(.8,true);
+  assert.equal(light.value,0);
+  stage.update(.8);
+  assert.ok(light.value>0);
+  assert.ok(stage.select(first.id,owned));
+  stage.update(.8);
+  assert.equal(light.value,0);
+});
+
 test("the canopy spotlight switches at full extension and covers the reward slots in world space", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

@@ -542,6 +542,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#ifdef OFFER_GLOW
+uniform float offerGlow;
+#endif
 #ifdef REWARD_LAMP
 ${rewardLampShader}
 #endif
@@ -1277,6 +1280,10 @@ void main() {
     float gloss = pow(max(0.,dot(reflect(-lamp.xyz,normalWorld),viewDirection)),mix(76.,12.,roughness));
     vec3 pigment = mix(lit,baseColor,.25);
     lit += lampColor*lamp.w*(.42*pigment*diffuse + gloss*(.025+.28*max(0.,metal)));
+  #endif
+  #ifdef OFFER_GLOW
+    float edgeLight=1.-clamp(dot(normalWorld,viewDirection),0.,1.);
+    lit+=vec3(.095,.45,1.)*offerGlow*(.46+.54*edgeLight*edgeLight);
   #endif
   #ifdef LIFT_OCCUPANT
     lit *= cabinLight;

@@ -61,9 +61,30 @@ const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
+const glowFootprint=1.45;
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
 
-function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>, lamp:RewardLamp) {
+function rewardSpill(contact:T.Texture, glow:T.IUniform<number>){
+  // Add light over the cloth and darken the smaller contact shadow in one draw.
+  return new T.ShaderMaterial({
+    transparent:true,depthWrite:false,premultipliedAlpha:true,
+    uniforms:{contact:{value:contact},offerGlow:glow},
+    vertexShader:`varying vec2 clothUV;
+      void main(){clothUV=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform sampler2D contact;
+      uniform float offerGlow;
+      varying vec2 clothUV;
+      void main(){
+        vec2 p=clothUV-.5;
+        vec4 shade=texture2D(contact,.5+p*${glowFootprint});
+        float r2=4.*dot(p,p);
+        float halo=exp(-2.8*r2)*(1.-smoothstep(.55,1.,r2));
+        gl_FragColor=vec4(shade.rgb*shade.a+vec3(.095,.45,1.)*offerGlow*halo,shade.a);
+      }`,
+  });
+}
+
+function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>, lamp:RewardLamp, glow:T.IUniform<number>) {
   // Before parenting to the encounter, these matrices map each shoe to canvas
   // coordinates. Keep the splats on the exposed side of the roller's axle.
   model.updateMatrixWorld(true);
@@ -74,6 +95,8 @@ function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>, lamp:Reward
     const plane=new T.Vector4(-m[0],-m[4],-m[8],0);
     part.material.defines.CUT_SECTION=1;
     part.material.defines.REWARD_LAMP=1;
+    part.material.defines.OFFER_GLOW=1;
+    part.material.uniforms.offerGlow=glow;
     Object.assign(part.material.uniforms,lamp.uniforms);
     part.material.uniforms.cutPlane={value:plane};
     cuts.push({plane,originX:m[12]});
@@ -146,6 +169,8 @@ export class BossRewards {
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
   private readonly lamp:RewardLamp;
+  private readonly glow={value:0};
+  private glowFade=0;
   get soilRise(){return this.lift.soilRise;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
@@ -199,14 +224,17 @@ export class BossRewards {
     pen.fillStyle=gradient;pen.fillRect(0,0,64,64);
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
+    let spill:T.ShaderMaterial | undefined;
     for(const [i,choice] of this.choices.entries()){
       const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
-      const shadow=add(this.root,new T.PlaneGeometry(...choice.footprint),shade,offset,.084,centerZ+.03);
+      const [width,length]=choice.footprint;
+      spill??=rewardSpill(shadowTex,this.glow);
+      const shadow=add(this.root,new T.PlaneGeometry(width*glowFootprint,length*glowFootprint),spill,offset,.084,centerZ+.03);
       shadow.rotation.x=-Math.PI/2;
       const model=choice.model();
       model.position.set(offset,.142,centerZ);
-      const reveal=canvasReveal(model,shadow,this.lamp);
+      const reveal=canvasReveal(model,shadow,this.lamp,this.glow);
       this.root.add(model);
       this.slots.push({id:choice.id,mark:this.root.localToWorld(model.position.clone()),offset,model,shadow,inHand:false,reveal});
     }
@@ -233,7 +261,7 @@ export class BossRewards {
     if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
     owned.add(id);this.claimed=id;this.retreat=0;return true;
   }
-  update(dt:number){
+  update(dt:number,collecting=false){
     const before=this.age,back=this.retreat;
     this.age+=dt;
     if(this.retreat>=0)this.retreat+=dt;
@@ -241,6 +269,12 @@ export class BossRewards {
       this.offered=true;
       if(this.empty && this.age>8.38){this.retreat=0;}
     }
+    // The roller clips both the luminous surface and its spill onto the cloth.
+    // Fade the invitation during the walk to collect an item, or back in if interrupted.
+    const showing=this.age>=5.56 && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
+    this.glowFade=T.MathUtils.damp(this.glowFade,showing ? 1 : 0,12,dt);
+    const pulse=.16+.085*Math.sin((this.age-5.56)*2.9);
+    this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
     if(moving && beat!==this.lastWinch){this.lastWinch=beat;this.noise("winch",this.opening,this.retreat>=0);}

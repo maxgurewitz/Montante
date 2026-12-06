@@ -2910,7 +2910,7 @@ function renderFrame(now: number) {
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb);
-        if(reward)reward.update(step);
+        if(reward)reward.update(step,!!pickup);
         else if(!rewardPending)updateEnemies(step);
         chimeraWake.update(step,boss,groundDirt);
         if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
