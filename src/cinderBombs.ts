@@ -3,7 +3,7 @@ import { cloud, type Splat } from "./splats";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
 
-export const bombCooldown = 30;
+export const bombCooldown = 15;
 export const bombDamage = 2;
 export const blastRadius = 1.50;
 const lanes = [-.69, -.23, .23, .69];

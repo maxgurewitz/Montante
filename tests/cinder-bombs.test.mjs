@@ -38,7 +38,7 @@ test("one cast arcs from the palm and detonates once per bomb regardless of tick
   for(const dt of [1/120,.18,1.5]){
     const kit=new bombs.CinderBombs(), impacts=[];
     assert.ok(kit.release(origin,0,10,41,()=>.5));
-    assert.equal(kit.remaining(10),30);
+    assert.equal(kit.remaining(10),15);
     kit.update(.10,()=>assert.fail("burst during ascent"));
     const shells=kit.root.children.filter(p=>p.visible && p.name==="Cinder bomb");
     assert.equal(shells.length,4);
@@ -46,11 +46,11 @@ test("one cast arcs from the palm and detonates once per bomb regardless of tick
     for(let t=0;t<2;t+=dt)kit.update(dt,(p,id)=>{assert.equal(id,41);impacts.push(p.clone())});
     assert.equal(impacts.length,4);
     for(let i=0;i<4;i++)assert.ok(impacts.some(p=>p.distanceTo(bombs.bombLanding(origin,0,i,()=>.5))<1e-8));
-    assert.ok(!kit.release(origin,0,39.99,42));
-    assert.ok(kit.release(origin,0,40,42));
+    assert.ok(!kit.release(origin,0,24.99,42));
+    assert.ok(kit.release(origin,0,25,42));
     kit.reset();
     kit.update(2,()=>assert.fail("old bomb survived a reset"));
-    assert.equal(kit.remaining(40),0);
+    assert.equal(kit.remaining(25),0);
   }
 });
 
