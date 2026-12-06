@@ -1,5 +1,7 @@
 # Ashen Vigil
 
+[Play Ashen Vigil](https://maxgurewitz.github.io/ashen-vigil/) · [Open the QA fixture picker](https://maxgurewitz.github.io/ashen-vigil/qa/)
+
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman fights horned beasts among the ruins of an abbey under an eclipse.
 
 [Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
