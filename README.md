@@ -48,7 +48,7 @@ At the start of a normal run and after each boss, choose one of the lift keeperâ
 
 Cinder bombs hang from the fighterâ€™s belt. Attack during a backward leap to cast four bombs in a fan. Each blast deals two ordinary sword hits to enemies within reach. During the 15-second recharge, a back-leap attack performs the usual sword slam. The ring on Leap fills and flashes when the next volley is ready.
 
-With the Gale gloves equipped, trace one quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. The sword makes four turns over 2.6 seconds while you steer. Enemy hits still deal damage, and heavy blows interrupt the whirlwind. The fighter stumbles briefly as the spin ends. The attack ring refills over the next 15 seconds.
+With the Gale gloves equipped, trace one quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. The sword makes four turns over 2.6 seconds while you steer, and its cutting reach extends by 25% during the spin. Enemy hits still deal damage, and heavy blows interrupt the whirlwind. The fighter stumbles briefly as the spin ends. The attack ring refills over the next 5 seconds.
 
 Leaping interrupts a grounded windup. A stagger or a stumble against an obstacle can also interrupt it. Moving during the follow-through brings the fighter back into stride.
 

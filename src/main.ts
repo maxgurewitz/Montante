@@ -23,7 +23,7 @@ import {
   type RunPose,
 } from "./motion";
 import { featherCloak } from "./featherCloak";
-import { AttackCircle, DizzySteps, Whirlwind, whirlwindCooldown, whirlwindDuration } from "./whirlwind";
+import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown, whirlwindDuration } from "./whirlwind";
 import { galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastContact, blastBlow } from "./cinderBombs";
@@ -1398,6 +1398,7 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
 const bladeStart = new T.Triangle(),
   bladeFinish = new T.Triangle();
 const previousBladeHeel = new T.Matrix4();
+const currentBladeHeel = new T.Matrix4();
 const swordHitbox = new SwordHitbox();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
@@ -1463,7 +1464,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
 }
 
 function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
-  swordHitbox.sweep(previousBladeHeel, hero.bladeHeel.matrixWorld, ownedRewards.has("grafted-point"), slamReach, impact);
+  swordHitbox.sweep(previousBladeHeel, currentBladeHeel, ownedRewards.has("grafted-point"), slamReach, impact);
   // Backsteps still aim through the fighter's limited arm arc. At touchdown
   // the pressure spreads to either side of the point where the blade landed.
   const inReach = impact && slamReach > 0
@@ -1789,7 +1790,6 @@ function updateHero(dt: number) {
   if (whirlwind.active || (swing >= 0 && swing < cutEnd)) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
-    hero.bladeTip.getWorldPosition(bladeStart.b);
   }
   controls.movement(motion);
   if(pickup){
@@ -2214,10 +2214,18 @@ function updateHero(dt: number) {
     sound.landed(contact, Math.min(1, airborne.travel.length()/12));
   }
   if (cutting) {
-    hero.bladeTip.getWorldPosition(bladeStart.c);
+    hero.bladeHeel.getWorldPosition(bladeFinish.c);
+    currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
+    if (whirlwind.active) {
+      previousBladeHeel.scale(whirlwindBladeScale);
+      currentBladeHeel.scale(whirlwindBladeScale);
+    }
+    // Both cutting triangles and the padded hitbox follow the same two blade poses.
+    const length = hero.bladeTip.position.y - hero.bladeHeel.position.y;
+    bladeStart.b.set(0,length,0).applyMatrix4(previousBladeHeel);
+    bladeStart.c.set(0,length,0).applyMatrix4(currentBladeHeel);
     bladeFinish.a.copy(bladeStart.a);
     bladeFinish.b.copy(bladeStart.c);
-    hero.bladeHeel.getWorldPosition(bladeFinish.c);
     groundDirt.bladeSweep(
       bladeStart.a,
       bladeStart.b,
@@ -2260,7 +2268,7 @@ function updateHero(dt: number) {
   }
   if (wounds.size) finishWounds(dt, whirlwind.active ? !cutting : swing >= cutEnd || swing < 0);
   if (whirlwind.active && whirlwind.age>=whirlwindDuration) stopWhirlwind(true);
-  wind.update(dt, cutting, hero.bladeHeel, hero.bladeTip);
+  wind.updatePoints(dt, cutting, bladeFinish.c, bladeFinish.b);
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
   const boostedWake=winged && !airborne && freeToMove && !gait.plant
     ? T.MathUtils.smootherstep(speed,sprintSpeed*1.06,wingedSprintSpeed) : 0;

@@ -99,6 +99,26 @@ test("fitting the point extends ordinary, boss and tree contact, including the s
   }
 });
 
+test("whirlwind sweeps the extra quarter of either blade and leaves targets beyond the tip untouched", async () => {
+  const {whirlwindBladeScale}=await server.ssrLoadModule("/src/whirlwind.ts");
+  const volume=new SwordHitbox();
+  for(const hasPoint of [false,true]){
+    const length=bladeLength*(hasPoint ? 1.5 : 1);
+    // Lay the sword horizontally and move it past a target between frames.
+    const pose=z=>new Matrix4().makeRotationZ(-Math.PI/2).setPosition(4,1,z);
+    const near=target(4+1.20*length,1,0), far=target(4+1.25*(length+.18)+.08,1,0);
+    for(const spinning of [false,true,false]){
+      const from=pose(-.25), to=pose(.25);
+      if(spinning){from.scale(whirlwindBladeScale);to.scale(whirlwindBladeScale);}
+      const {a,b}=sweep(from,to,hasPoint,volume);
+      assert.equal(volume.contains(near.position),spinning);
+      assert.equal(!!bladeContact(near,a,b,volume),spinning);
+      assert.equal(!!bladeContact(far,a,b,volume),false);
+    }
+    for(const mesh of [near,far]){mesh.geometry.dispose();mesh.material.dispose();}
+  }
+});
+
 test("the falling slam sweeps a height-scaled damage core inside the stagger ring", async () => {
   const {slamRadius,slamDamageFraction,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts");
   const volume=new SwordHitbox();

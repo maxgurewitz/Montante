@@ -53,11 +53,11 @@ test("four physical turns ease in and out, and recharge starts on completion or 
     assert.ok(Math.abs(yaw-sign*8*Math.PI)<1e-8);
     assert.equal(passes.size,4);assert.equal(whirl.weight,0);
     const end=10+whirlwindDuration;
-    whirl.stop(end);assert.ok(Math.abs(whirl.remaining(end)-15)<1e-9);
-    assert.ok(!whirl.start(end+14.99,sign));assert.ok(whirl.start(end+15,sign));
+    whirl.stop(end);assert.ok(Math.abs(whirl.remaining(end)-5)<1e-9);
+    assert.ok(!whirl.start(end+4.99,sign));assert.ok(whirl.start(end+5,sign));
     const gather=whirl.advance(.1);
     whirl.advance(.3);assert.ok(Math.abs(whirl.advance(.1))>2*Math.abs(gather));
-    whirl.stop(end+15.5);assert.ok(Math.abs(whirl.remaining(end+15.5)-15)<1e-9);
+    whirl.stop(end+5.5);assert.ok(Math.abs(whirl.remaining(end+5.5)-5)<1e-9);
     whirl.reset();assert.ok(whirl.start(0,-sign));
   }
 });

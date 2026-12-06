@@ -3,7 +3,8 @@ import { StumbleSteps } from "./stumble";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 2.6;
-export const whirlwindCooldown = 15;
+export const whirlwindCooldown = 5;
+export const whirlwindBladeScale = new Vector3(1, 1.25, 1);
 const gather = .22, brake = .30, revolutions = 4;
 
 // Count signed travel in a sliding time window. Opposite arcs undo each other.
