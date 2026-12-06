@@ -8,10 +8,10 @@ const origin = new Vector2();
 export const normalLeapCeiling = 1.48;
 export const featherJump = { heightMultiplier: 2.5, secondRise: 2.4 } as const;
 export function slamRadius(peak: number) {
-  return peak > normalLeapCeiling + 1e-6 ? peak * 1.65 : 0;
+  return peak > normalLeapCeiling + 1e-6 ? peak * .825 : 0;
 }
-// The falling blade deals damage within three eighths of the stagger ring's radius.
-export const slamDamageFraction = .375;
+// The inner three quarters deal damage. The outer quarter staggers.
+export const slamDamageFraction = .75;
 
 export class LeapArc {
   height = 0;

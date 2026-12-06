@@ -22,6 +22,7 @@ test("ordinary leaps stay ballistic, cloaked leaps can take a second impulse at 
     feather.advance(feather.duration/2,false);
     const apex=feather.height;
     near(apex,3.70);
+    near(slamRadius(apex),3.0525);
     assert.ok(feather.boost());near(feather.height,apex);
     assert.equal(feather.boost(),false);
     const glideTime=feather.remaining(true);
@@ -30,6 +31,7 @@ test("ordinary leaps stay ballistic, cloaked leaps can take a second impulse at 
     const start=feather.age;
     while(feather.height>0)feather.advance(dt,true);
     near(feather.age-start,glideTime);near(feather.peak,6.10);
+    near(slamRadius(feather.peak),5.0325);
     near(slamRadius(feather.peak)/slamRadius(apex),feather.peak/apex);
   }
 });
