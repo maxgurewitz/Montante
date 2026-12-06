@@ -62,6 +62,7 @@ export class RoarMouth {
 
 export class HeatHaze {
   private readonly origins = Array.from({ length: capacity }, () => new T.Vector3());
+  private readonly lip = new T.Vector3();
   private readonly eye = new T.Vector3();
   private count = 0;
   readonly uniforms = {
@@ -75,11 +76,17 @@ export class HeatHaze {
   add(mouth: RoarMouth, radius: number, windup: number, release: number) {
     const strength = heavyHeat(windup, release);
     if (strength <= 0 || this.count === capacity) return;
-    const i = this.count++;
-    mouth.worldCenter(this.origins[i]);
+    mouth.worldCenter(this.lip);
     // Attack-local time lets every windup start with a pulse at its source.
     const cycles = 1.85 * Math.min(windup, 1) + 1.05 * Math.max(release, 0);
-    this.uniforms.pulseShapes.value[i].set(cycles, strength, radius);
+    this.pulseAt(this.lip,radius,cycles,strength);
+  }
+
+  pulseAt(origin:T.Vector3,radius:number,cycles:number,strength:number){
+    if(this.count===capacity)return;
+    const i=this.count++;
+    this.origins[i].copy(origin);
+    this.uniforms.pulseShapes.value[i].set(cycles,strength,radius);
   }
 
   project(camera: T.PerspectiveCamera, size: T.Vector2) {

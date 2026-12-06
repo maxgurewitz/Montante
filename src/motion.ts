@@ -1,6 +1,7 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
+import type { ArmbandFitting } from "./armbandFitting";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -140,7 +141,7 @@ export interface RunPose {
   glide?: number;
   landingReach?: number;
   airKick?: number;
-  pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion} };
+  pickup?: { target:Vector3; weight:number; fitGem?:number; fitPoint?:{grip:Vector3;rotation:Quaternion}; armbands?:ArmbandFitting["pose"] };
   impact?: {
     x: number;
     z: number;
@@ -155,6 +156,7 @@ export interface RunPose {
     guard?: { blade: Vector3; grip: Vector3; entry: number; weight: number };
   };
   armAim?: number;
+  rage?: number;
   phase: number;
   lean: number;
   bank: number;
@@ -224,18 +226,32 @@ export function runningFoot(cycle: number, speed: number) {
   };
 }
 
+const rageRates = [1.10, 1.16, 1.23, 1.30] as const;
 export class BerserkerArmbands {
-  private hits = 0;
+  private damage = 0;
+  private tier = 0;
+  private announced = 0;
+  private nextCry = -Infinity;
   private expiresAt = -Infinity;
 
-  private activeHits(now: number) { return now < this.expiresAt ? this.hits : 0; }
-
-  takeHit(now: number) {
-    this.hits = Math.min(4, this.activeHits(now) + 1);
+  takeHit(now: number, lostVitality: number) {
+    if (!(lostVitality > 0)) return;
+    if (now >= this.expiresAt) this.damage = this.announced = 0;
+    this.damage = Math.min(45, this.damage + lostVitality);
+    this.tier = Math.floor(this.damage / 15);
     this.expiresAt = now + 10;
   }
 
-  attackRate(now: number) { return (110 + 5 * this.activeHits(now)) / 100; }
+  attackRate(now: number) { return rageRates[now < this.expiresAt ? this.tier : 0]; }
+
+  // A heavy hit can cross two thresholds at once. Give each cry its own beat
+  // while granting the full attack rate on the hit itself.
+  takeTierCue(now: number) {
+    if (now >= this.expiresAt || now < this.nextCry || this.announced >= this.tier) return;
+    const tier = ++this.announced as 1 | 2 | 3;
+    this.nextCry = now + (tier === 1 ? .85 : 1.40);
+    return tier;
+  }
 }
 
 export function swingTiming(speed: number, alignment: number) {

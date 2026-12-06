@@ -737,12 +737,12 @@ function forearm(s: Surface, d: number) {
   );
 }
 
-// A hammered gold sleeve, with polished wire rims and a chevron frieze.
+// An open-backed gold cuff can be pressed onto the upper arm with one hand.
 export function berserkerArmband(side: number) {
   const s = new Surface();
   const gold = {m:.76, rough:.32};
   const point = (u: number, v: number, relief = 0) => {
-    const a = tau*u;
+    const a = tau*(.595+.81*u);
     const radius = mix(.115,.103,v) + relief;
     return vector(side*.059 + Math.sin(a)*radius, -.169-.063*v, -Math.cos(a)*radius);
   };
@@ -752,6 +752,8 @@ export function berserkerArmband(side: number) {
   for (const edge of [0,1]) {
     s.sheet((u,v)=>point(u,edge,-.009*v),48,2,0xe0b763,gold);
     s.seam(lineAt(u=>point(u,edge,.001),48),.0045,0xf2c96d,gold);
+    s.sheet((u,v)=>point(edge,v,-.009*u),2,6,0xb98b48,gold);
+    s.seam(lineAt(v=>point(edge,v),8),.0045,0xe4b657,gold);
   }
   for (let i=0;i<12;i++) {
     const chevron = lineAt(t=>point((i+t)/12,.27+.46*(1-Math.abs(2*t-1)),.002),6);

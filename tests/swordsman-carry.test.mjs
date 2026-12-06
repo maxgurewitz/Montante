@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Texture, TextureLoader, Vector3 } from "three";
+import { Group, Object3D, Texture, TextureLoader, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Figure;
@@ -157,6 +157,39 @@ test("the pickup plants the feet and brings the free hand to the item", t => {
       assert.ok(foot.node.getWorldPosition(new Vector3()).distanceTo(feet[i])<.035);
     }
   } finally {figure.dispose();}
+});
+
+test("both cuffs travel from the cloth in the opposite hand before seating on the upper arms", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {ArmbandFitting,armbandClasp,fittingFinished}=await server.ssrLoadModule("/src/armbandFitting.ts");
+  const hero=new Figure(false,0), model=new Group();
+  t.after(()=>hero.dispose());
+  model.position.set(-.02,.12,-.43);
+  const worn=[-1,1].map((side,i)=>{
+    const cloth=new Object3D();cloth.position.set(side*.115,.134,side*.024);model.add(cloth);
+    const band=new Object3D();band.visible=false;hero.arms[i].node.add(band);return band;
+  });
+  const fit=new ArmbandFitting({model},worn);
+  const pos=new Vector3(), wrist=new Vector3(), blade=new Vector3(), last=new Vector3();
+  for(let i=0;i<=Math.ceil(fittingFinished*90);i++){
+    const time=i/90, p=fit.sample(time), age=time-(p.holder===0 ? 1.8 : 0);
+    hero.animate(time,0,-1,1,0,{phase:0,lean:0,bank:0,travelAngle:0,
+      pickup:{weight:p.crouch,target:p.target,armbands:p}});
+    fit.update(time,hero);
+    hero.bladeHeel.getWorldPosition(blade);
+    if(i)assert.ok(blade.distanceTo(last)<.14,"sword jumped between hands");
+    last.copy(blade);
+    if(age>.66 && age<1.33){
+      assert.ok(worn[p.holder].visible && !model.children[p.holder].visible);
+      const clasp=worn[p.holder].localToWorld(pos.copy(armbandClasp));
+      assert.ok(hero.palmAt(1-p.holder,wrist).distanceTo(clasp)<.025);
+    }
+    if(time>1.4 && time<1.8)assert.ok(worn[1].visible&&!worn[0].visible&&model.children[0].visible);
+  }
+  assert.ok(worn.every(b=>b.visible && b.position.length()===0));
+  assert.equal(hero.weapon.node.parent.name,"forearm-right");
+  fit.finish(false);
+  assert.ok(worn.every(b=>!b.visible) && model.children.every(b=>b.visible));
 });
 
 test("Whirlwind inherits the moving cut and boot contact before either direction of pivot", async t => {

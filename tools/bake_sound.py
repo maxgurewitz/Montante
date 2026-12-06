@@ -393,6 +393,21 @@ fairy_line("fairyExplain", [
     (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
 ])
 
+# Three shouts by one performer. Trim the lead-in so the expelled breath
+# coincides with the steam, and keep the strained release of each vowel.
+yells = zipfile.ZipFile(io.BytesIO(download("yelling.zip", "https://opengameart.org/sites/default/files/yelling%20sounds.zip")))
+for tier, take_id in enumerate([5, 2, 9], start=1):
+    voice = pcm(yells.read(f"yelling sounds/3yell{take_id}.wav"),
+                "highpass=f=95,equalizer=f=1800:t=q:w=1:g=2")
+    active = np.flatnonzero(np.abs(voice) > .064*np.max(np.abs(voice)))
+    start = max(0, active[0]-round(.018*RATE))
+    voice = voice[start:active[-1]+round(.055*RATE)].copy()
+    t = np.arange(len(voice))/RATE
+    voice *= np.clip(t/.009,0,1)*np.clip((len(voice)/RATE-t)/.035,0,1)
+    voice /= np.max(np.abs(voice))
+    add("rageYell"+str(tier), layer((0,1,voice),(.042,.075,voice),
+        (0,.10+.025*tier,weight(.16+.035*tier,135,56))))
+
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
                 "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",

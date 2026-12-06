@@ -30,6 +30,8 @@ import { berserkerArmband, galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
+import { RageSteam } from "./rageSteam";
+import { ArmbandFitting, bothBandsFastened, fittingFinished } from "./armbandFitting";
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
@@ -113,6 +115,8 @@ const {update:updateGround,sampleSurface,lampUniforms} = createGround(scene, Num
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
+const rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
+scene.add(rageSteam.mesh);
 const fighterTorso = hero.root.getObjectByName("spine")!;
 const resolve = new SplatResolve(renderer, fighterTorso);
 const healing = new FairyHealing(fairy, hero.root);
@@ -336,7 +340,7 @@ let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
 const keeperCameraOffset = new T.Vector3();
 let keeperReturnTime = 0;
-let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
+let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number;bands?:ArmbandFitting} | undefined;
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
@@ -638,16 +642,19 @@ function stageBossAftermath(actor:Chimera){
     sweep:[],travel:new T.Vector3(-.92,.16,-.24).normalize(),speed:8,edgeFraction:.72,edgeSide:1};
   fatalBossCut={blow,age:1};
 }
-function equipReward(id:RewardId){
-  if(id==="berserker-armbands"){
-    equippedArmbands??=[-1,1].map(side=>{
+function fighterArmbands(){
+  return equippedArmbands??=[-1,1].map(side=>{
       const band=cloud(berserkerArmband(side));
       band.name="Berserker armband";
+      band.visible=false;
       hero.root.getObjectByName(side<0 ? "arm-left" : "arm-right")!.add(band);
       healing.bind(band);
       return band;
-    });
-    for(const band of equippedArmbands)band.visible=true;
+  });
+}
+function equipReward(id:RewardId){
+  if(id==="berserker-armbands"){
+    for(const band of fighterArmbands())band.visible=true;
     berserker??=new BerserkerArmbands();
     return;
   }
@@ -707,6 +714,7 @@ function equipReward(id:RewardId){
   for(const boot of equippedBoots){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
 function clearReward(){
+  if(pickup?.bands)endBandFitting();
   cancelRewardPress();
   dialogue.dismissInvitation();
   pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;rewardPending=undefined;
@@ -791,6 +799,7 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
     Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
     trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
   pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
+  if(slot.id==="berserker-armbands")pickup.bands=new ArmbandFitting(slot,fighterArmbands());
   dialogue.dismissInvitation();
   game.dataset.reward="collecting";button.hidden=true;
   hud();
@@ -804,8 +813,13 @@ function claimPickup(){
     describeReward(item);
   }
 }
+function endBandFitting(){
+  pickup?.bands?.finish(ownedRewards.has("berserker-armbands"));
+  hero.restoreSwordHand();
+}
 function cancelPickup(){
   if(!pickup)return;
+  if(pickup.bands)endBandFitting();
   const {slot}=pickup;
   if(ownedRewards.has(slot.id) || (slot.inHand && slot.id!=="sanguine-amethyst")){
     if(!ownedRewards.has(slot.id))claimPickup();
@@ -835,6 +849,11 @@ function approachPickup(dt:number){
   if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
   pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
   const t=pickup.elapsed;
+  if(pickup.bands){
+    const p=pickup.bands.sample(t);
+    gait.pickup={target:p.target,weight:p.crouch,armbands:p};
+    return;
+  }
   if(slot.id==="grafted-point"){
     // Brace the loose socket on the cloth. Keeping both hands on the grip,
     // feed the last stretch of the original point inside, then lift the blade.
@@ -2280,7 +2299,13 @@ function updateHero(dt: number) {
       bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
     }
   }
-  if(reward && pickup && pickup.elapsed>=.50){
+  if(reward && pickup?.bands && pickup.elapsed>=0){
+    pickup.bands.update(pickup.elapsed,hero);
+    if(pickup.elapsed>=bothBandsFastened && !ownedRewards.has(pickup.slot.id))claimPickup();
+    if(pickup.elapsed>=fittingFinished){
+      endBandFitting();pickup=undefined;gait.pickup=undefined;
+    }
+  } else if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
     const gem=slot.id==="sanguine-amethyst", point=slot.id==="grafted-point";
     const claimAt=point ? 1.30 : gem ? 1.33 : 1.07;
@@ -2398,8 +2423,9 @@ function updateHero(dt: number) {
 function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
   if(health===0 || clock<invincibleUntil)return;
   healing.finish();
-  if(damage>0)berserker?.takeHit(clock);
+  const before=health;
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
+  if(health>0)berserker?.takeHit(clock,before-health);
   sound.hurt(!!weight, !!weight?.launch);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
   // Resolve any contact the sword already made before it leaves the fighter's hands.
@@ -2784,6 +2810,7 @@ function prepareHeat() {
   const heat = resolve.heat;
   heat.begin();
   if (mode==="dead" || mode==="dying") return;
+  rageSteam.heat(heat,clock);
   boss?.emitHeat(heat);
   for (const e of enemies) {
     if (e.fig.archer?.move==="stomp" && e.fig.roarMouth) {
@@ -2835,6 +2862,8 @@ function reset() {
   syncWorldLighting();
   clearReward();ownedRewards.clear();
   berserker=undefined;
+  rageSteam.reset();
+  gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();bombs.reset();enemyProjectiles.clear();
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
@@ -3068,12 +3097,16 @@ function renderFrame(now: number) {
         clock += step;
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
+        gait.rage=health>0 ? rageSteam.effort(clock) : 0;
         updateHero(step);
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
         if(reward)reward.update(step,!!pickup);
         else if(!rewardPending)updateEnemies(step);
+        const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
+        if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}
+        rageSteam.update(step,clock);
         chimeraWake.update(step,boss,groundDirt);
         if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
         trees.tick(step);
@@ -3135,7 +3168,7 @@ async function prepareCombat() {
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;
   await Promise.all([
-    impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards),
+    impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, rageSteam.mesh),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
   ]);

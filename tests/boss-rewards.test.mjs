@@ -30,19 +30,58 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
   assert.deepEqual(drawRewards(new Set(ids)),[]);
 });
 
-test("Berserker armbands gain five points per hit and expire ten seconds after the latest hit", () => {
+test("rage accumulates lost vitality in tiers and gives every crossed threshold its own cry", () => {
   const bands=new motion.BerserkerArmbands();
   assert.equal(bands.attackRate(0),1.10);
-  for(const [time,rate] of [[1,1.15],[3,1.20],[9,1.25],[17,1.30],[25,1.30]]){
-    bands.takeHit(time);
-    assert.equal(bands.attackRate(time),rate);
+  bands.takeHit(0,14.75);
+  assert.equal(bands.takeTierCue(0),undefined);
+  assert.equal(bands.attackRate(0),1.10);
+  bands.takeHit(2,.25);
+  assert.equal(bands.attackRate(2),1.16);
+  assert.equal(bands.takeTierCue(2),1);
+  bands.takeHit(3,15);
+  assert.equal(bands.attackRate(3),1.23);
+  assert.equal(bands.takeTierCue(3),2);
+  bands.takeHit(4,17);
+  assert.equal(bands.attackRate(4),1.30);
+  assert.equal(bands.takeTierCue(4.5),3);
+  bands.takeHit(8,4);
+  assert.equal(bands.takeTierCue(9),undefined);
+  bands.takeHit(16,0);
+  assert.equal(bands.attackRate(17.999),1.30);
+  assert.equal(bands.attackRate(18),1.10);
+  bands.takeHit(19,46);
+  assert.equal(bands.attackRate(19),1.30);
+  assert.equal(bands.takeTierCue(19),1);
+  assert.equal(bands.takeTierCue(19.1),undefined);
+  assert.equal(bands.takeTierCue(20),2);
+  assert.equal(bands.takeTierCue(22),3);
+  bands.takeHit(30,2);
+  assert.equal(bands.attackRate(30),1.10);
+  assert.equal(bands.takeTierCue(30),undefined);
+});
+
+test("steam bursts from the posed head and leaves world-space vapor behind a turning fighter", async ()=>{
+  const {RageSteam}=await server.ssrLoadModule("/src/rageSteam.ts");
+  const skull=new Object3D(), steam=new RageSteam(skull), dt=1/60;
+  skull.position.set(10,2,-3);
+  steam.burst(3,0,new Vector2(8,0));
+  const births=steam.mesh.geometry.getAttribute("birth"), impulses=steam.mesh.geometry.getAttribute("impulse");
+  const initial=steam.count;
+  const origin=new Vector3().fromBufferAttribute(births,0);
+  assert.ok(initial>5 && origin.distanceTo(skull.position)<.25);
+  for(let i=1;i<=30;i++){
+    if(i<=15)skull.position.x+=8*dt;
+    else skull.position.z-=8*dt;
+    steam.update(dt,i*dt);
   }
-  assert.equal(bands.attackRate(34.999),1.30);
-  assert.equal(bands.attackRate(35),1.10);
-  bands.takeHit(35);
-  assert.equal(bands.attackRate(35),1.15);
-  bands.takeHit(100);
-  assert.equal(bands.attackRate(100),1.15);
+  assert.equal(origin.distanceTo(new Vector3().fromBufferAttribute(births,0)),0);
+  const latest=steam.count-1;
+  assert.ok(Math.abs(births.getX(latest)-skull.position.x)<.08);
+  assert.ok(births.getZ(latest)<origin.z-1.7 && impulses.getZ(latest)<-1);
+  steam.update(dt,2);assert.ok(!steam.mesh.visible);
+  steam.reset();assert.ok(births.getW(0)<0);
+  steam.mesh.geometry.dispose();steam.mesh.material.dispose();
 });
 
 function mockEncounterArt(t){

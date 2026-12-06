@@ -36,6 +36,7 @@ import { section, type Blow } from "./sever";
 import { humanFit as body } from "./humanFit";
 import { buildHeroPart, buildSwordPoint, type HeroPart } from "./heroSurface";
 import { amethystSeat } from "./swordAmethyst";
+import { armbandClasp } from "./armbandFitting";
 import { greatsword, swordPoint, bladeLength } from "./greatsword";
 import {
   beastDimensions,
@@ -538,7 +539,14 @@ export class Figure {
   }
 
   supportPalm(out:THREE.Vector3){
-    return this.forearms[0].node.localToWorld(out.copy(this.weapon!.node.position));
+    return this.palmAt(0,out);
+  }
+  palmAt(i:number,out:THREE.Vector3){
+    return this.forearms[i].node.localToWorld(out.copy(this.weapon!.node.position));
+  }
+  restoreSwordHand(){
+    const sword=this.weapon!.node;
+    if(sword.parent===this.forearms[0].node)this.forearms[1].node.add(sword);
   }
 
   updateHair(time: number) {
@@ -1447,15 +1455,26 @@ export class Figure {
     hip.rotation.x -= .24*glide + .14*kick;
     this.spine.node.rotation.x -= .19*glide;
     this.head.node.rotation.x += .27*glide;
+    if(gait?.rage){
+      this.spine.node.rotation.x+=.075*gait.rage;
+      this.head.node.rotation.x+=.29*gait.rage;
+    }
     const pickup=gait?.pickup;
+    const fitting=pickup?.armbands;
     if(pickup){
       const w=pickup.weight;
-      hip.position.y-=.57*w;
+      hip.position.y-=(fitting ? .68 : .57)*w;
       hip.position.z+=.065*w;
-      hip.rotation.x-=.55*w;
-      this.spine.node.rotation.x-=.82*w;
+      hip.rotation.x-=(fitting ? .36 : .55)*w;
+      this.spine.node.rotation.x-=(fitting ? .61 : .82)*w;
       this.spine.node.rotation.y+=.19*w;
       this.head.node.rotation.x-=.23*w;
+      if(fitting){
+        const toward=fitting.holder ? -1 : 1;
+        this.spine.node.rotation.z-=toward*.16*w;
+        this.spine.node.rotation.y+=toward*.19*fitting.reach*fitting.lift;
+        this.head.node.rotation.y+=toward*.36*fitting.reach*fitting.lift;
+      }
     }
     if (gait?.special === "backSlam") {
       // Open the chest under the raised blade. The pelvis starts the throw,
@@ -1764,6 +1783,7 @@ export class Figure {
     if(pickup && !dock)blade.lerp(new THREE.Vector3(.48,.81,.32),pickup.weight).normalize();
     const fitGem = pickup?.fitGem ?? 0;
     if (fitGem) blade.lerp(new THREE.Vector3(-.46,.81,-.36).normalize(),fitGem).normalize();
+    if(fitting)blade.lerp(new THREE.Vector3(.83,.56,-.08).normalize(),fitting.engage).normalize();
     const dockRotation=dock && this.root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(dock.rotation);
     if(dockRotation)blade.lerp(new THREE.Vector3(0,1,0).applyQuaternion(dockRotation),dockWeight).normalize();
     // Resolve the entire orientation before placing either hand. This carries
@@ -1877,6 +1897,23 @@ export class Figure {
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if (entry) entry.point(entry.elbow,rightElbow);
+    if(fitting && fitting.engage>0){
+      const h=fitting.holder, free=1-h, sign=h ? 1 : -1, weapon=this.weapon!.node;
+      if(weapon.parent!==this.forearms[h].node)this.forearms[h].node.add(weapon);
+      // Present the sword arm across the chest. Both palms meet at the hilt
+      // between cuffs, so the next fetching hand can leave it behind.
+      const grip=wrist.clone().lerp(v([sign*.055*fitting.reach,.16,-.31]),fitting.engage);
+      solveLimb(this.arms[h],this.forearms[h],hand,grip,v([sign*.62,-.76,.12]));
+      const contact=this.spine.node.worldToLocal(this.arms[h].node.localToWorld(armbandClasp.clone()));
+      const destination=this.spine.node.worldToLocal(fitting.target.clone()).lerp(contact,fitting.lift);
+      destination.z-=.10*Math.sin(Math.PI*fitting.lift);
+      const support=grip.clone().addScaledVector(bladeInChest,-.181*(1-fitting.engage))
+        .lerp(destination,fitting.reach);
+      solveLimb(this.arms[free],this.forearms[free],hand,support,v([-sign*.83,-.58,.15]));
+      const native=torso.multiply(this.arms[h].node.quaternion).multiply(this.forearms[h].node.quaternion);
+      weapon.quaternion.copy(native.invert().multiply(swordBasis));
+      return;
+    }
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);

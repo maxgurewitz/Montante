@@ -175,7 +175,7 @@ export class GameSound {
     if (!this.active || this.muted || !this.bank || !this.effects || ctx?.state !== "running") return;
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
     const distance = Math.hypot(dx, dz);
-    if (distance > 32 || this.voices.size >= 18) return;
+    if (distance > 32 || (this.voices.size >= 18 && !clip.startsWith("rageYell"))) return;
     const yaw = this.viewYaw();
     const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
@@ -310,6 +310,10 @@ export class GameSound {
   wood(at: Point, felled: boolean) { this.play(felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
   hurt(heavy: boolean, launched: boolean) {
     this.play(heavy ? "heavyArmor" : "armor", this.listener, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
+  }
+  rage(tier: 1 | 2 | 3) {
+    const cry = (["rageYell1","rageYell2","rageYell3"] as const)[tier-1];
+    this.play(cry, this.listener, .80 + .065*tier);
   }
   bump(wood: boolean, force: number) {
     this.play(wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
