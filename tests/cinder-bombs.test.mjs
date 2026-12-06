@@ -68,17 +68,40 @@ test("the four landing lanes rotate with aim and never cross under scatter",()=>
   }
 });
 
-test("one cast arcs from the palm and detonates once per bomb regardless of tick size",()=>{
+test("the next grenade leaves the moving palm halfway through the previous flight, even on long frames",()=>{
   const origin=new Vector3(8,2.1,-13);
+  const travel=new Vector3(.85,-.4,1.1), offsets=[0,.25,.75,1];
   for(const dt of [1/120,.18,1.5]){
-    const kit=new bombs.CinderBombs(), impacts=[];
-    assert.ok(kit.release(origin,0,10,41,()=>.5));
+    const thrown=[], impacts=[];
+    const kit=new bombs.CinderBombs(undefined,p=>thrown.push(p.clone()));
+    const shells=kit.root.children.filter(p=>p!==kit.hand && p.name==="Cinder bomb");
+    let draws=0;
+    assert.ok(kit.release(origin,0,10,41,()=>{const n=draws++; return n%3===2 ? offsets[Math.floor(n/3)] : .5;}));
     assert.equal(kit.remaining(10),15);
-    kit.update(.10,()=>assert.fail("burst during ascent"));
-    const shells=kit.root.children.filter(p=>p.visible && p.name==="Cinder bomb");
-    assert.equal(shells.length,4);
-    assert.ok(shells.every(p=>p.position.y>origin.y));
-    for(let t=0;t<2;t+=dt)kit.update(dt,(p,id)=>{assert.equal(id,41);impacts.push(p.clone())});
+    assert.deepEqual(shells.map(p=>p.visible),[true,false,false,false]);
+    let start=0;
+    const schedule=offsets.map((offset,i)=>{
+      const at=start, palm=origin.clone().addScaledVector(travel,at);
+      const target=bombs.bombLanding(origin,0,i,()=>.5);
+      const duration=.46+.055*palm.distanceTo(target)+(offset-.5)*.12;
+      start+=duration*.5;
+      return {at,palm,target,duration};
+    });
+    for(let tick=1;tick<=Math.ceil(2.4/dt);tick++){
+      const t=tick*dt;
+      kit.hand.position.copy(origin).addScaledVector(travel,t);
+      kit.update(dt,(p,id)=>{assert.equal(id,41);impacts.push(p.clone())});
+      assert.equal(thrown.length,schedule.filter(({at})=>at<=t).length);
+      for(const [i,{at,palm,target,duration}] of schedule.entries()){
+        const u=(t-at)/duration;
+        assert.equal(shells[i].visible,u>=0 && u<1);
+        if(u<0 || u>=1)continue;
+        const expected=palm.clone().lerp(target,u);
+        expected.y+=.5*13*duration**2*u*(1-u);
+        assert.ok(shells[i].position.distanceTo(expected)<1e-8);
+      }
+    }
+    thrown.forEach((p,i)=>assert.ok(p.distanceTo(schedule[i].palm)<1e-8));
     assert.equal(impacts.length,4);
     for(let i=0;i<4;i++)assert.ok(impacts.some(p=>p.distanceTo(bombs.bombLanding(origin,0,i,()=>.5))<1e-8));
     assert.ok(!kit.release(origin,0,24.99,42));
@@ -87,6 +110,22 @@ test("one cast arcs from the palm and detonates once per bomb regardless of tick
     kit.update(2,()=>assert.fail("old bomb survived a reset"));
     assert.equal(kit.remaining(25),0);
   }
+});
+
+test("pausing holds the volley and an interruption only cancels grenades still in hand",()=>{
+  const origin=new Vector3(0,2,0), sounds=[], hits=[];
+  const kit=new bombs.CinderBombs(undefined,p=>sounds.push(p.clone()));
+  kit.release(origin,0,0,9,()=>.5);
+  kit.update(.4,p=>hits.push(p.clone()));
+  assert.equal(sounds.length,2);
+  const phase=kit.throwPose(.4,1);
+  kit.update(0,p=>hits.push(p.clone()));
+  assert.deepEqual(kit.throwPose(.4,1),phase);
+  kit.endCast();
+  kit.update(3,p=>hits.push(p.clone()));
+  assert.equal(sounds.length,2);
+  assert.equal(hits.length,2);
+  assert.equal(kit.remaining(3),12);
 });
 
 test("a blast can graze a posed extremity, with one outward hit per target",()=>{

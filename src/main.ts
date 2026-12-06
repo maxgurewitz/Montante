@@ -116,7 +116,7 @@ for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
-const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"));
+const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
 const enemyProjectiles = new EnemyProjectiles();
 const playerBeforeStep = new T.Vector3();
 const shotOrigin = new T.Vector3();
@@ -873,7 +873,8 @@ function recoveryExitPhase() {
 function leap() {
   if (mode !== "playing" || whirlwind.active || offBalance()) return;
   if (flight) {
-    if (swing < 0 && !bombCast && flight.arc.boost()) {
+    if (swing < 0 && (!bombCast || bombCast.released) && flight.arc.boost()) {
+      if (bombCast) clearBombCast();
       if (flight.kind === "back") {
         const yaw = hero.root.rotation.y, speed = flight.travel.length();
         flight.travel.set(-Math.sin(yaw)*speed, -Math.cos(yaw)*speed);
@@ -896,6 +897,7 @@ function leap() {
     spinTravel = 0;
     if (!windingUp) side *= -1;
   }
+  if (bombCast) clearBombCast();
   if (stagger?.obstacle) stagger = undefined;
   cancelPickup();
   const speed = velocity.length(),
@@ -976,7 +978,11 @@ function withinArmReach(point: T.Vector3) {
   );
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || bombCast || whirlwind.active || offBalance()) return false;
+  if (mode !== "playing" || swing >= 0 || whirlwind.active || offBalance()) return false;
+  if (bombCast) {
+    if (flight || !bombCast.released) return false;
+    clearBombCast();
+  }
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
@@ -1083,7 +1089,7 @@ function stopWhirlwind(dizzy:boolean) {
 function clearBombCast() {
   bombCast=undefined;
   gait.bombCast=undefined;
-  bombs.hand.visible=false;
+  bombs.endCast();
 }
 function updateAttackTiming() {
   const speed = entryVelocity.length();
@@ -2164,23 +2170,18 @@ function updateHero(dt: number) {
   }
   poseImpact();
   if(bombCast){
-    const age=clock-bombCast.start, t=age/bombCast.windup;
-    const reach=T.MathUtils.smootherstep(t,.49,1)*(1-T.MathUtils.smootherstep(age-bombCast.windup,.075,.25));
-    gait.bombCast={draw:T.MathUtils.smootherstep(t,0,.48)*(1-reach)*(1-T.MathUtils.smoothstep(t,1,1.1)),
-      reach,aim:-delta(hero.root.rotation.y,bombCast.heading)};
+    const pose=bombs.throwPose(clock,(clock-bombCast.start)/bombCast.windup);
+    if(pose){
+      gait.bombCast={draw:pose.draw,reach:pose.reach,aim:-delta(hero.root.rotation.y,bombCast.heading+pose.angle)};
+      bombs.hand.visible=pose.holding;
+    } else clearBombCast();
   }
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(bombCast){
-    const age=clock-bombCast.start;
-    if(!bombCast.released){
-      hero.supportPalm(bombs.hand.position);
-      bombs.hand.visible=true;
-      if(age>=bombCast.windup){
-        bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
-        sound.castBombs(bombs.hand.position);
-      }
+    hero.supportPalm(bombs.hand.position);
+    if(!bombCast.released && clock-bombCast.start>=bombCast.windup){
+      bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
     }
-    if(age>=bombCast.windup+.25)clearBombCast();
   }
   if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
@@ -2954,7 +2955,7 @@ function renderFrame(now: number) {
         updateHero(step);
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
-        bombs.update(step,detonateBomb);
+        bombs.update(step,detonateBomb,clock);
         if(reward)reward.update(step,!!pickup);
         else if(!rewardPending)updateEnemies(step);
         chimeraWake.update(step,boss,groundDirt);

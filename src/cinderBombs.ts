@@ -67,13 +67,17 @@ export class CinderBombs {
   readonly hand=bombModel();
   private readyAt=-Infinity;
   private volley=0;
+  private thrown=0;
+  private time=0;
+  private readonly previousPalm=new T.Vector3();
+  private readonly releasePoint=new T.Vector3();
   private readonly projectiles=lanes.map(()=>{
     const shell=this.hand.clone(), flare=emberFlare();
     this.root.add(shell,flare);
-    return {shell,flare,origin:new T.Vector3(),target:new T.Vector3(),age:0,duration:0,live:false};
+    return {shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
   });
 
-  constructor(thigh?:T.Object3D) {
+  constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void) {
     this.belt=new BombBelt(this.hand,thigh);
     this.root.add(this.hand);
     this.reset();
@@ -81,38 +85,79 @@ export class CinderBombs {
   reset() {
     this.readyAt=-Infinity;
     this.belt.reset();
-    this.hand.visible=false;
+    this.endCast();
     for(const p of this.projectiles)p.live=p.shell.visible=p.flare.visible=false;
   }
   remaining(now:number) { return Math.max(0,this.readyAt-now); }
+  endCast() {
+    this.thrown=0;
+    this.hand.visible=false;
+  }
+  throwPose(now:number, windupPhase:number) {
+    const ease=T.MathUtils.smootherstep;
+    if (!this.thrown) {
+      const reach=ease(windupPhase,.49,1);
+      return {draw:ease(windupPhase,0,.48)*(1-reach),reach,holding:windupPhase>=.30,angle:lanes[0]};
+    }
+    const last=this.projectiles[this.thrown-1], age=now-last.releasedAt;
+    if (this.thrown===lanes.length) {
+      if (age>=.25) return;
+      return {draw:0,reach:1-ease(age,.045,.25),holding:false,angle:lanes[this.thrown-1]};
+    }
+    const phase=age/(last.duration*.5);
+    const draw=ease(phase,.06,.48)*(1-ease(phase,.55,.95));
+    const reach=1-ease(phase,.04,.39)+ease(phase,.55,1);
+    const angle=T.MathUtils.lerp(lanes[this.thrown-1],lanes[this.thrown],ease(phase,.15,.83));
+    return {draw,reach,holding:phase>=.43 && phase<1,angle};
+  }
   release(origin:T.Vector3, heading:number, now:number, strike:number, random=Math.random) {
     if(this.remaining(now)>0)return false;
     this.readyAt=now+bombCooldown;
     this.volley=strike;
-    this.hand.visible=false;
+    this.time=now;
+    this.thrown=0;
+    this.previousPalm.copy(origin);
+    this.hand.position.copy(origin);
     this.projectiles.forEach((p,i)=>{
-      p.origin.copy(origin);
+      // Keep the spread aimed where the player selected, even as the throwing hand moves.
       p.target.copy(bombLanding(origin,heading,i,random));
-      p.age=0;
-      p.duration=.46+.055*origin.distanceTo(p.target)+(random()-.5)*.12;
-      p.shell.position.copy(origin);
-      p.shell.rotation.set(0,i*2.4,0);
-      positionEmber(p.shell,p.flare);
-      p.flare.material.uniforms.age.value=-1;
-      p.live=p.shell.visible=p.flare.visible=true;
+      p.jitter=(random()-.5)*.12;
     });
+    this.throwNext(origin,now);
     return true;
   }
-  update(dt:number, impact:(point:T.Vector3, strike:number)=>void) {
+  private throwNext(origin:T.Vector3, at:number) {
+    const index=this.thrown++, p=this.projectiles[index];
+    p.origin.copy(origin);
+    p.releasedAt=at;
+    p.duration=.46+.055*origin.distanceTo(p.target)+p.jitter;
+    p.shell.position.copy(origin);
+    p.shell.rotation.set(0,index*2.4,0);
+    positionEmber(p.shell,p.flare);
+    p.flare.material.uniforms.age.value=-1;
+    p.live=p.shell.visible=p.flare.visible=true;
+    this.hand.visible=false;
+    this.onThrow?.(p.origin);
+  }
+  update(dt:number, impact:(point:T.Vector3, strike:number)=>void, now=this.time+dt) {
     this.belt.update(dt);
+    while(this.thrown>0 && this.thrown<lanes.length) {
+      const last=this.projectiles[this.thrown-1], at=last.releasedAt+last.duration*.5;
+      if(at>now || now<=this.time) break;
+      // A long frame can cross several midpoints. Sample the palm at each crossing.
+      this.releasePoint.lerpVectors(this.previousPalm,this.hand.position,(at-this.time)/(now-this.time));
+      this.throwNext(this.releasePoint,at);
+    }
+    this.previousPalm.copy(this.hand.position);
+    this.time=now;
     for(const p of this.projectiles){
       if(!p.live)continue;
-      p.age+=dt;
-      if(p.age<p.duration){
-        const t=p.age/p.duration;
+      const age=now-p.releasedAt;
+      if(age<p.duration){
+        const t=age/p.duration;
         p.shell.position.lerpVectors(p.origin,p.target,t);
         p.shell.position.y+=.5*13*p.duration*p.duration*t*(1-t);
-        p.shell.rotation.z+=dt*9;
+        p.shell.rotation.z=age*9;
         positionEmber(p.shell,p.flare);
         continue;
       }
@@ -122,7 +167,7 @@ export class CinderBombs {
         p.flare.position.y+=.16;
         impact(p.target,this.volley);
       }
-      const fade=Math.min(1,(p.age-p.duration)/.37);
+      const fade=Math.min(1,(age-p.duration)/.37);
       p.flare.material.uniforms.age.value=fade;
       if(fade===1)p.flare.visible=p.live=false;
     }
