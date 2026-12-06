@@ -25,6 +25,54 @@ test("feathered moccasins leave the pool as soon as the runner owns them", () =>
   assert.equal(drawRewards(new Set()).length, 1);
 });
 
+test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const context={
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+    createRadialGradient:()=>({addColorStop(){}}),
+    fillRect(){},strokeRect(){},setLineDash(){},save(){},translate(){},rotate(){},restore(){},putImageData(){},
+  };
+  globalThis.document={createElement:()=>({getContext:()=>context})};
+  t.after(()=>{delete globalThis.document});
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const [slot]=stage.slots, {model,shadow}=slot;
+  // Track both shoes in a translated and rotated encounter. The plane seen
+  // by each shoe's splats must follow the roller in the canvas frame.
+  const rest=model.children.map(shoe=>shoe.getWorldPosition(new Vector3()));
+  let partial=false;
+  for (let i=0;i<8*90;i++) {
+    stage.update(1/90);
+    if (!model.visible) continue;
+    const signs=[];
+    model.children.forEach((shoe,j)=>{
+      assert.ok(shoe.getWorldPosition(new Vector3()).distanceTo(rest[j])<1e-6);
+      const cut=shoe.material.uniforms.cutPlane.value;
+      for (const x of [-.04,.04]) {
+        const p=new Vector3(x,-.045,-.12);
+        const side=cut.x*p.x+cut.y*p.y+cut.z*p.z+cut.w;
+        const canvasX=stage.root.worldToLocal(shoe.localToWorld(p)).x;
+        assert.ok(Math.abs(side-(stage.roll.position.x-canvasX))<1e-6);
+        signs.push(side>=0);
+      }
+    });
+    partial ||= signs.includes(true) && signs.includes(false);
+    if (shadow.scale.x>0)
+      assert.ok(shadow.position.x+shadow.geometry.parameters.width*shadow.scale.x/2<=stage.roll.position.x+1e-6);
+  }
+  assert.ok(partial && stage.selectable);
+  assert.equal(shadow.scale.x,1);
+  assert.ok(slot.mark.distanceTo(model.getWorldPosition(new Vector3()))<1e-6);
+  const hand=slot.mark.clone().add(new Vector3(.12,.45,.06));
+  stage.carry(slot,hand);stage.update(1/30);
+  assert.ok(model.getWorldPosition(new Vector3()).distanceTo(hand)<1e-6);
+  assert.equal(shadow.visible,false);
+  assert.ok(stage.select(slot.id,owned));stage.update(1/30);
+  assert.equal(model.visible,false);
+});
+
 test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");

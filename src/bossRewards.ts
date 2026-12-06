@@ -13,7 +13,7 @@ function displayBoots(){
 }
 export const rewards=[{id:"feathered-moccasins", name:"Feathered moccasins", model:displayBoots}] as const;
 export type RewardId=typeof rewards[number]["id"];
-export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean};
+export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>){
   const remaining=rewards.filter(item=>!owned.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
@@ -27,6 +27,32 @@ const tau=2*Math.PI;
 const hatchZ=-1.53, radius=1.19;
 const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
+
+function canvasReveal(model:T.Group, shadow:T.Mesh<T.PlaneGeometry>) {
+  // Before parenting to the encounter, these matrices map each shoe to canvas
+  // coordinates. Keep the splats on the exposed side of the roller's axle.
+  model.updateMatrixWorld(true);
+  const cuts:{plane:T.Vector4;originX:number}[]=[];
+  model.traverse(part=>{
+    if (!(part instanceof T.Mesh) || !(part.material instanceof T.ShaderMaterial)) return;
+    const m=part.matrixWorld.elements;
+    const plane=new T.Vector4(-m[0],-m[4],-m[8],0);
+    part.material.defines.CUT_SECTION=1;
+    part.material.uniforms.cutPlane={value:plane};
+    cuts.push({plane,originX:m[12]});
+  });
+  const width=shadow.geometry.parameters.width, left=shadow.position.x-width/2;
+  const uv=shadow.geometry.getAttribute("uv");
+  return (edge:number)=>{
+    for (const {plane,originX} of cuts) plane.w=edge-originX;
+    // Crop the contact shadow along the same edge, preserving its footprint.
+    const exposed=T.MathUtils.clamp((edge-left)/width,0,1);
+    if (shadow.scale.x===exposed) return;
+    shadow.scale.x=exposed;
+    shadow.position.x=left+width*exposed/2;
+    uv.setX(1,exposed);uv.setX(3,exposed);uv.needsUpdate=true;
+  };
+}
 
 function clothTexture(){
   const canvas=document.createElement("canvas");canvas.width=384;canvas.height=320;
@@ -95,7 +121,7 @@ export class BossRewards {
     const earthMap=earthTexture(), fabric=clothTexture();this.textures.push(earthMap,fabric);
     const soil=new T.MeshStandardMaterial({map:earthMap,color:0xddc7b4,roughness:1});
     const clothMat=new T.MeshStandardMaterial({map:fabric,color:0xf3e9d6,side:T.DoubleSide,roughness:1});
-    const add=(parent:T.Object3D,g:T.BufferGeometry,m:T.Material|T.Material[],x:number,y:number,z:number)=>{
+    const add=<G extends T.BufferGeometry>(parent:T.Object3D,g:G,m:T.Material|T.Material[],x:number,y:number,z:number)=>{
       const mesh=new T.Mesh(g,m);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
     };
     const ring=(parent:T.Object3D,r:number,tube:number,x:number,y:number,z:number,m:T.Material)=>{
@@ -128,8 +154,11 @@ export class BossRewards {
       const spacing=2.24/this.choices.length, offset=(i+.5-this.choices.length/2)*spacing;
       const shadow=add(this.root,new T.PlaneGeometry(.52,.44),shade,offset,.084,1.11);
       shadow.rotation.x=-Math.PI/2;
-      const model=choice.model();this.root.add(model);
-      this.slots.push({id:choice.id,mark:this.root.localToWorld(v(offset,.15,1.08)),offset,model,shadow,inHand:false});
+      const model=choice.model();
+      model.position.set(offset,.142,1.08);
+      const reveal=canvasReveal(model,shadow);
+      this.root.add(model);
+      this.slots.push({id:choice.id,mark:this.root.localToWorld(model.position.clone()),offset,model,shadow,inHand:false,reveal});
     }
     const underKeeper=add(this.keeper.root,new T.PlaneGeometry(2.7,1.85),shade,0,.017,.05);
     underKeeper.rotation.x=-Math.PI/2;
@@ -215,14 +244,10 @@ export class BossRewards {
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
       this.keeperFloor,b>=0);
-    const place=ease(a,6.43,7.06);
-    for(const {model,shadow,offset,inHand} of this.slots){
-      model.visible=b<0 && place>.001;
+    for(const {model,shadow,inHand,reveal} of this.slots){
+      model.visible=b<0 && this.cloth.visible;
       shadow.visible=model.visible && !inHand;
-      if(inHand)continue;
-      model.position.set(offset-.12*(1-place),.142+.26*(1-place),.43+.65*place);
-
-      model.rotation.y=(1-place)*-.65;
+      if(model.visible && !inHand)reveal(this.roll.position.x);
     }
     let count=0;
     const dustTime=b>=0?b-(packing.descend+1.06):a-.10;
