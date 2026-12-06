@@ -2373,7 +2373,7 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || swing >= cutEnd))) {
-        healing.start(health, maxHealth, 1);
+        healing.start(health, maxHealth, "boss");
         rewardPending=boss.root.position.clone();
         addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse), bossBloodReceiver);
         fatalBossCut=undefined;
@@ -2714,10 +2714,10 @@ function advanceWave(dt: number) {
   if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
     dialogue.say("That was the last of this wave.", "fairyRelief");
-    healing.start(health, Math.min(maxHealth, health + 12), .85);
+    healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
   intermission += dt;
-  if (intermission > 2.8) nextWave();
+  if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
   const hour = devFixtures && query.has("hour") ? Number(query.get("hour")) : startingHour;

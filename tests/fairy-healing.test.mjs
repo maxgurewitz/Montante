@@ -40,12 +40,15 @@ function rig() {
 }
 
 test("wave and boss refills begin at fingertip contact and stay attached to a turning, moving fighter", () => {
-  for (const [hp, target, duration, hz] of [[38, 50, .85, 30], [96, 100, .85, 60], [35, 100, 1, 60], [25, 100, 1, 15]]) {
+  for (const [encounter, hp, target, duration, hz] of [
+    ["wave", 38, 50, 2.125, 30], ["wave", 96, 100, 2.125, 60],
+    ["boss", 35, 100, 2.5, 60], ["boss", 25, 100, 2.5, 15],
+  ]) {
     const { root, torso, fairy, healing } = rig();
-    healing.start(hp, target, duration);
+    healing.start(hp, target, encounter);
     const dt = 1 / hz, travel = new Vector2(6, 1), tip = new Vector3();
     let current = hp, approach = 0, contact = 0, frames = 0, peakLight = 0;
-    while (healing.active && frames++ < 3 * hz) {
+    while (healing.active && frames++ < 5 * hz) {
       root.position.x += travel.x * dt; root.position.z += travel.y * dt;
       root.rotation.y += 1.7 * dt; torso.rotation.z = .19 * Math.sin(frames * dt * 9);
       const seconds = fairy.update(dt, root.position, travel, false);
@@ -63,7 +66,7 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
         peakLight = Math.max(peakLight, healing.sparks.material.uniforms.light.value);
       }
     }
-    assert.ok(approach > .30 && approach < .8);
+    assert.ok(Math.abs(approach - 1.26) < dt + .01);
     assert.ok(contact >= duration && contact < duration + dt);
     assert.equal(current, target);
     assert.equal(peakLight, 1);
@@ -75,11 +78,11 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
 test("full vitality, death, and interrupted healing leave no pending refill or light", () => {
   const { root, fairy, healing } = rig(), travel = new Vector2();
   for (const hp of [0, 100]) {
-    healing.start(hp, 100, 1);
+    healing.start(hp, 100, "boss");
     assert.equal(healing.active, false);
   }
-  healing.start(40, 52, .85);
-  for (let i = 0; i < 10; i++)healing.update(fairy.update(.09, root.position, travel, false));
+  healing.start(40, 52, "wave");
+  for (let i = 0; i < 20; i++)healing.update(fairy.update(.09, root.position, travel, false));
   assert.equal(healing.sparks.visible, true);
   healing.finish();
   assert.equal(fairy.update(.15, root.position, travel, false), 0);

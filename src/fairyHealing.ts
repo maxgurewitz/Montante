@@ -2,6 +2,8 @@ import * as T from "three";
 import type { Fairy } from "./fairy";
 
 type GlintAnchor = { joint: T.Object3D; offset: T.Vector3 };
+const healingTimeScale = 2.5;
+const refillSeconds = { wave: .85 * healingTimeScale, boss: 1 * healingTimeScale };
 
 // The first glint stays on her fingertips. The others travel from there to
 // points on the animated fighter, catching on his armor before lifting away.
@@ -94,10 +96,10 @@ export class FairyHealing {
 
   get active() { return !!this.refill; }
 
-  start(from: number, to: number, duration: number) {
+  start(from: number, to: number, encounter: keyof typeof refillSeconds) {
     if (from <= 0 || from >= to || this.active) return;
-    this.refill = { from, to, duration, elapsed: 0 };
-    this.fairy.beginHealing(this.shoulders);
+    this.refill = { from, to, duration: refillSeconds[encounter], elapsed: 0 };
+    this.fairy.beginHealing(this.shoulders, healingTimeScale);
   }
 
   // Blood can arrive while the fairy is healing the last kill of a wave.
