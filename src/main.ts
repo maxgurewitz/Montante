@@ -116,7 +116,7 @@ for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
 const slamWave = new SlamWave();
-const bombs = new CinderBombs();
+const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"));
 const enemyProjectiles = new EnemyProjectiles();
 const playerBeforeStep = new T.Vector3();
 const shotOrigin = new T.Vector3();
@@ -620,7 +620,7 @@ function equipReward(id:RewardId){
     return;
   }
   if(id==="cinder-bombs"){
-    bombs.belt.visible=true;
+    bombs.belt.equip();
     updateChargeRings();
     return;
   }

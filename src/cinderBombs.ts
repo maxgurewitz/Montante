@@ -2,6 +2,7 @@ import * as T from "three";
 import { cloud, type Splat } from "./splats";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
+import { BombBelt } from "./bombBelt";
 
 export const bombCooldown = 15;
 export const bombDamage = 2;
@@ -73,7 +74,7 @@ function emberFlare() {
 
 export class CinderBombs {
   readonly root=new T.Group();
-  readonly belt=displayCinderBombs();
+  readonly belt:BombBelt;
   readonly hand=bombModel();
   private readyAt=-Infinity;
   private volley=0;
@@ -83,16 +84,15 @@ export class CinderBombs {
     return {shell,flare,origin:new T.Vector3(),target:new T.Vector3(),age:0,duration:0,live:false};
   });
 
-  constructor() {
-    this.belt.scale.setScalar(.75);
-    this.belt.position.set(-.23,.04,-.07);
-    this.belt.rotation.z=1.17;
+  constructor(thigh?:T.Object3D) {
+    this.belt=new BombBelt(this.hand,thigh);
     this.root.add(this.hand);
     this.reset();
   }
   reset() {
     this.readyAt=-Infinity;
-    this.belt.visible=this.hand.visible=false;
+    this.belt.reset();
+    this.hand.visible=false;
     for(const p of this.projectiles)p.live=p.shell.visible=p.flare.visible=false;
   }
   remaining(now:number) { return Math.max(0,this.readyAt-now); }
@@ -114,6 +114,7 @@ export class CinderBombs {
     return true;
   }
   update(dt:number, impact:(point:T.Vector3, strike:number)=>void) {
+    this.belt.update(dt);
     for(const p of this.projectiles){
       if(!p.live)continue;
       p.age+=dt;

@@ -11,6 +11,41 @@ before(async () => {
 });
 after(async()=>{ await server?.close(); });
 
+test("hip cords keep their length as the shells lag, swing past a stop, and settle",()=>{
+  for (const hz of [20,60,120]) {
+    const hip=new Group(), thigh=new Group(), kit=new bombs.CinderBombs(thigh);
+    hip.position.y=1; thigh.position.x=-.119;
+    hip.add(thigh,kit.belt); kit.belt.equip();
+    const cords=kit.belt.children.filter(p=>p.name==="Grenade cord");
+    assert.equal(cords.length,4);
+    const offsets=()=>cords.map(p=>{
+      const shell=p.getObjectByName("Cinder bomb");
+      const offset=shell.getWorldPosition(new Vector3()).sub(p.getWorldPosition(new Vector3()));
+      assert.ok(Math.abs(offset.length()+shell.position.y)<1e-7);
+      return offset;
+    });
+    const step=(seconds, speed)=>{
+      for(let i=0;i<Math.round(seconds*hz);i++){
+        hip.position.z-=speed/hz;
+        kit.belt.update(1/hz);
+        offsets();
+      }
+    };
+    step(1,0);
+    const rest=offsets();
+    step(.2,4);
+    assert.ok(offsets().filter((v,i)=>v.z>rest[i].z+.06).length>=3);
+    step(.8,4); step(.2,0);
+    assert.ok(offsets().filter((v,i)=>v.z<rest[i].z-.06).length>=3);
+    step(4,0);
+    offsets().forEach((v,i)=>assert.ok(v.distanceTo(rest[i])<.008));
+    kit.reset();
+    hip.position.set(-23,1,82); hip.rotation.y=Math.PI/2;
+    kit.belt.equip(); step(1,0);
+    offsets().forEach((v,i)=>assert.ok(v.distanceTo(rest[i].applyQuaternion(hip.quaternion))<.008));
+  }
+});
+
 test("the four landing lanes rotate with aim and never cross under scatter",()=>{
   const origin=new Vector3(108,2.4,-80);
   for(const yaw of [0,-.93,2.88]){
