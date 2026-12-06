@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+import { BufferGeometry } from "three";
+
+let server, DayNightCycle, daySeconds, dayNight, splatMesh;
+before(async () => {
+  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({DayNightCycle, daySeconds, dayNight} = await server.ssrLoadModule("/src/dayNight.ts"));
+  ({splatMesh} = await server.ssrLoadModule("/src/splats.ts"));
+});
+after(async () => { await server?.close(); });
+
+test("the sky and shadows cross midnight continuously at different frame rates", () => {
+  for (const hz of [20, 60, 120]) {
+    const cycle = new DayNightCycle();
+    cycle.setHour(23.9);
+    const initial = cycle.uniform.value.direction.clone();
+    for (let i=0;i<daySeconds*hz;i++) cycle.advance(1/hz);
+    assert.ok(Math.abs(cycle.hour-23.9)<1e-8);
+    assert.ok(cycle.uniform.value.direction.distanceTo(initial)<1e-8);
+  }
+  const cycle = new DayNightCycle();
+  let before = cycle.uniform.value.direction.clone();
+  for (let i=0;i<1440;i++) {
+    cycle.setHour(16+i/60);
+    const {direction,diffusion,shadowStrength}=cycle.uniform.value;
+    assert.ok(before.angleTo(direction)<.13);
+    assert.ok(Math.abs(direction.length()-1)<1e-8 && direction.y>0);
+    assert.ok(cycle.shadowSlope.length()<3.71 && diffusion>0 && shadowStrength>0 && shadowStrength<1);
+    before.copy(direction);
+  }
+});
+
+test("dawn and dusk cast opposing long shadows, and moonlit material clones keep following the clock", () => {
+  const geometry = new BufferGeometry(), original=splatMesh(geometry).material, copy=original.clone();
+  const light=copy.uniforms.daylight.value;
+  try {
+    assert.equal(light,dayNight.uniform.value);
+    dayNight.setHour(6.5);
+    const dawnSoftness=light.diffusion, dawnBlue=light.direct.b/light.direct.r;
+    assert.ok(dayNight.shadowSlope.x < -2);
+    dayNight.setHour(17.8);
+    assert.ok(dayNight.shadowSlope.x > 2);
+    assert.ok(light.direct.b/light.direct.r < dawnBlue);
+    dayNight.setHour(12);
+    assert.ok(dayNight.shadowSlope.length()<.7 && light.diffusion<dawnSoftness);
+    const noon=light.direct.r;
+    dayNight.setHour(0);
+    assert.ok(light.solar.y<0 && light.lunar.y>0 && light.direct.b>light.direct.r);
+    assert.ok(light.direct.r<noon*.3 && light.ambient.b>light.ambient.r);
+  } finally {
+    dayNight.setHour(16);
+    original.dispose(); copy.dispose(); geometry.dispose();
+  }
+});

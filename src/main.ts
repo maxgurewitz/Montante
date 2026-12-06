@@ -53,6 +53,7 @@ import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
+import { addWorldLighting, dayNight, startingHour } from "./dayNight";
 import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -89,7 +90,7 @@ try {
 }
 
 const scene = new T.Scene();
-scene.fog = new T.FogExp2(0x57484a, 0.017);
+const syncWorldLighting = addWorldLighting(scene);
 const camera = new T.PerspectiveCamera(46, 1, 0.12, gameplayFar);
 const bossCamera = new BossCamera();
 const cameraHeight = 12.5,
@@ -2534,6 +2535,9 @@ function advanceWave(dt: number) {
   if (intermission > 2.8) nextWave();
 }
 function reset() {
+  const hour = devFixtures && query.has("hour") ? Number(query.get("hour")) : startingHour;
+  dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
+  syncWorldLighting();
   clearReward();ownedRewards.clear();
   clearBombCast();bombs.reset();
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;
@@ -2741,6 +2745,10 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
+  if (mode === "playing" || mode === "dying") {
+    dayNight.advance(dt);
+    syncWorldLighting();
+  }
   if (mode === "playing" || mode === "ready" || deathScene) {
     phase += dt;
     let waveDt = 0;

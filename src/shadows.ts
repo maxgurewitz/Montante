@@ -1,3 +1,4 @@
+import { dayNight } from "./dayNight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
@@ -17,7 +18,7 @@ export class FigureShadows {
   private readonly uniforms = {
     shadowOrigin: { value: new THREE.Vector2() },
     shadowSpan: { value: 64 },
-    shadowSlope: { value: new THREE.Vector2(-0.30 / 0.45, 1 / 0.45) },
+    shadowSlope: { value: dayNight.shadowSlope },
   };
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
@@ -56,7 +57,7 @@ export class FigureShadows {
       material.customProgramCacheKey = () => surfaceKey + "|figure-shadow";
       material.onBeforeCompile = (shader, renderer) => {
         prepareSurface(shader, renderer);
-        Object.assign(shader.uniforms, this.uniforms, { figureMask: { value: this.mask.texture } });
+        Object.assign(shader.uniforms, this.uniforms, { daylight:dayNight.uniform, figureMask: { value: this.mask.texture } });
         shader.vertexShader = 'varying vec3 shadowWorld;\n' + shader.vertexShader.replace(
           '#include <project_vertex>', `#include <project_vertex>
           vec4 receiver = vec4(transformed,1.);
@@ -69,15 +70,15 @@ export class FigureShadows {
           uniform sampler2D figureMask;\n` + shader.fragmentShader.replace(
           '#include <opaque_fragment>', `
           vec2 uvShadow = (shadowWorld.xz + shadowWorld.y*shadowSlope - shadowOrigin)/shadowSpan + .5;
-          vec2 texel = vec2(1./1024.);
-          float coverage = .4 * texture2D(figureMask, uvShadow).r;
-          for(int i=0;i<4;i++){
-            vec2 delta = vec2((i==0||i==1)?1.:-1.,(i==1||i==2)?1.:-1.)*texel*.8;
-            coverage += .15*texture2D(figureMask,uvShadow+delta).r;
+          float spread=(.55+3.15*daylight.diffusion)/1024.;
+          float coverage=0.;
+          for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            float w=(x==0 ? .5 : .25)*(y==0 ? .5 : .25);
+            coverage+=w*texture2D(figureMask,uvShadow+vec2(float(x),float(y))*spread).r;
           }
           vec2 edge = min(uvShadow,1.-uvShadow);
           coverage *= smoothstep(0.,.025,min(edge.x,edge.y));
-          outgoingLight *= mix(vec3(1.),vec3(.34,.38,.46),coverage);
+          outgoingLight *= 1.-coverage*daylight.shadowStrength*vec3(1.,.97,.90);
           #include <opaque_fragment>`);
       };
     }
@@ -143,7 +144,7 @@ export class FigureShadows {
       proxy.geometry=piece.shadow;
       proxy.matrix.copy(piece.mesh.matrixWorld);
       proxy.matrixWorldNeedsUpdate=true;
-      proxy.visible=Math.abs(slot.mesh.position.x-origin.x)<38 && Math.abs(slot.mesh.position.z-origin.y)<49;
+      proxy.visible=Math.abs(slot.mesh.position.x-origin.x)<49 && Math.abs(slot.mesh.position.z-origin.y)<49;
     }
     const active = new Set<Caster>([hero, ...enemies.map(e => e.fig)]);
     if(hero.pointCaster?.bones[0].node.visible)active.add(hero.pointCaster);

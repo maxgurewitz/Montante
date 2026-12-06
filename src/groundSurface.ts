@@ -1,4 +1,5 @@
 import * as T from "three";
+import { dayNight, daylightShader } from "./dayNight";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 const span = 128;
@@ -204,6 +205,7 @@ const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 
 const reliefShader = /* glsl */`
 ${rewardLampShader}
+${daylightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
@@ -274,16 +276,16 @@ vec3 groundColor() {
   vec3 color=mix(mix(soil,gravelBed,gravel),straw,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
 
-  // Use the same low key light as the fighter and its projected shadow.
-  vec3 sun=normalize(vec3(.30,.45,-1.));
+  // Relief and the cast silhouettes receive the same grazing light.
+  vec3 sun=daylight.direction;
   float rise=heightAt(uv,offset+normalize(sun.xz)*.055,turf,stones)-reliefHeight(bed,shale,turf,stones);
-  float shadow=smoothstep(.014,.040,rise)*resolved;
-  float direct=max(dot(normal,sun),0.)*(1.-.78*shadow);
+  float shadow=smoothstep(.010,.036,rise-.025*sun.y)*resolved;
+  float direct=skyDiffuse(dot(normal,sun))*(1.-(.82-.43*daylight.diffusion)*shadow);
   vec3 toFairy=fairyPosition-terrainWorld;
   float distanceSq=dot(toFairy,toFairy);
   float bounce=max(0.,dot(normal,toFairy))*inversesqrt(max(.06,distanceSq));
   float glow=bounce*(1.-smoothstep(.0,9.,distanceSq))/(.38+distanceSq);
-  vec3 light=vec3((.53+1.19*direct)*(.81+.36*field.b))+vec3(.11,.65,1.72)*glow;
+  vec3 light=(daylight.ambient+daylight.direct*direct)*(.81+.36*field.b)+vec3(.11,.65,1.72)*glow;
   if(lampSource.w>0.){
     vec4 lamp=lampAt(terrainWorld);
     light+=lampColor*lamp.w*max(0.,dot(normal,lamp.xyz))*.31831;
@@ -298,7 +300,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const material = new T.MeshBasicMaterial();
   material.customProgramCacheKey = () => "ground-relief-v1";
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,lampUniforms,{
+    Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });

@@ -1,3 +1,4 @@
+import { dayNight, daylightShader } from "./dayNight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
@@ -503,18 +504,16 @@ void main() {
 }
 `;
 
-export const skyReflectionShader = `vec3 skyReflection(vec3 r, float roughness) {
-  // Three broad sources: dusk sky, a cold cloud break, and golden horizon.
-  // Rough surfaces integrate a wider, dimmer angular footprint.
-  float upperSky = smoothstep(-.08, .68, r.y);
-  vec3 reflection = mix(vec3(.028,.022,.026), vec3(.13,.17,.24), upperSky);
-  float silver = dot(r, normalize(vec3(-.52,.81,.25)));
-  reflection += vec3(1.58,1.63,1.72) * smoothstep(.79-.20*roughness,.975,silver);
-  float crown = dot(r, normalize(vec3(.27,.88,-.38)));
-  reflection += vec3(1.12,1.04,.87) * smoothstep(.62-.16*roughness,.95,crown);
-  float horizon = exp(-abs(r.y-.17) / (.09+.18*roughness));
-  float sunset = smoothstep(-.22,.91,dot(r.xz,normalize(vec2(.30,-1.))));
-  reflection += vec3(2.58,1.19,.34) * horizon * (.12+.88*sunset);
+export const skyReflectionShader = `${daylightShader}
+vec3 skyReflection(vec3 r, float roughness) {
+  float upperSky = smoothstep(-.08,.72,r.y);
+  vec3 reflection = mix(daylight.horizon*.64,daylight.zenith*1.45,upperSky)
+    *smoothstep(-.55,.04,r.y) + .045*daylight.ambient;
+  float silver = dot(r,normalize(vec3(-.52,.81,.25)));
+  reflection += 2.1*daylight.ambient*smoothstep(.79-.20*roughness,.975,silver);
+  float source = max(dot(r,daylight.direction),0.);
+  float spread = .14*roughness+.14*daylight.diffusion;
+  reflection += 1.65*daylight.direct*smoothstep(.86-spread,.99,source);
   return reflection * (1.-.38*roughness);
 }
 `;
@@ -524,17 +523,17 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
   vec3 reflected = reflect(-view,n);
   float nv = clamp(dot(n,view),0.,1.);
   float fresnel = .025 + .975*pow(1.-nv,5.);
-  vec3 key = normalize(vec3(.30,.45,-1.));
+  vec3 key = daylight.direction;
   // Longer optical paths absorb the green and blue first. Reflection
   // comes from the clear interface and retains the light source's colour.
   vec3 body = vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
   // The settled pigment gives deep pools a burgundy base in overhead light.
   body += pooled*vec3(.145,.0018,.005);
-  body *= .48 + .73*max(0.,dot(n,key)) + .18*fireEnergy*max(0.,dot(n,fireDir));
+  body *= .22 + .64*daylight.ambient + .63*daylight.direct*skyDiffuse(dot(n,key)) + .18*fireEnergy*max(0.,dot(n,fireDir));
   vec3 env = skyReflection(reflected,.085)*mix(1.,.23,pooled);
   float sun = max(0.,dot(reflected,key));
   float flame = max(0.,dot(reflected,fireDir));
-  env += vec3(22.,16.,10.)*pow(sun,72.) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
+  env += 16.*daylight.direct*pow(sun,mix(90.,47.,daylight.diffusion)) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
   return body*(1.-fresnel) + env*fresnel;
 }
 vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
@@ -755,7 +754,7 @@ void main() {
   #endif
   vec3 normalWorld = transpose(mat3(viewMatrix)) * normal;
   vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
-  vec3 key = normalize(vec3(.30,.45,-1.));
+  vec3 key = daylight.direction;
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
@@ -767,10 +766,10 @@ void main() {
   float coarse = paintField(brush);
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
-  float sunlight = smoothstep(-.06,.8,dot(normalWorld,key) + (coarse-.5)*.18);
+  float sunlight = skyDiffuse(dot(normalWorld,key) + (coarse-.5)*.13);
   float sky = smoothstep(-.8,.9,normalWorld.y);
-  vec3 illumination = vec3(.27,.28,.35) + sky*vec3(.35,.37,.47)
-    + sunlight*vec3(1.62,.94,.46);
+  vec3 fillLight = daylight.ambient*(.59+.68*sky);
+  vec3 illumination = fillLight + sunlight*daylight.direct;
   vec3 emberColor = vec3(1.0,.284,.056) * emberLight.w;
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
@@ -812,7 +811,7 @@ void main() {
         float pile=sqrt(dot(scan,vec3(.35,.52,.13)));
         float rim=pow(1.-abs(dot(normalWorld,viewDirection)),2.);
         lit=baseColor*(.65+2.8*pile)*(illumination+vec3(.52,.38,.39)*rim);
-      }else lit=mix(lit,scan*(.58+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
+      }else lit=mix(lit,scan*(.88*daylight.ambient+.68*illumination),tile==2.?.97:tile==4.?.72:.82);
     }else if(textile.z>=0.){
       float tile=textile.z;
       vec2 uv=textile.xy;
@@ -826,7 +825,7 @@ void main() {
       vec2 offset=vec2(mod(tile,3.),1.-floor(tile/3.));
       vec3 albedo=texture2D(rewardAtlas,(offset+clamp(uv,.015,.985))/vec2(3.,2.)).rgb;
       float exposure=tile<.5?1.64:tile==3.?2.65:tile==2.?2.30:1.52;
-      vec3 dyed=albedo*exposure*(vec3(.53)+.47*illumination);
+      vec3 dyed=albedo*exposure*(.80*daylight.ambient+.47*illumination);
       if(tile==2.)dyed=lit*(.64+3.4*sqrt(dot(albedo,vec3(.26,.55,.19))));
       lit=mix(lit,dyed,tile<.5?.94:tile==4.?.80:.67);
     }
@@ -864,8 +863,7 @@ void main() {
     #endif
     vec3 pigment=roughness>.8?mix(baseColor,fur*vec3(.75,.72,.68),.82):
       roughness>.5?mix(baseColor,fur,.61):baseColor;
-    float light=max(dot(normalWorld,key),0.);
-    lit=pigment*(vec3(.57,.56,.57)+sky*.19+light*vec3(.79,.69,.58)+fireDiffuse*emberColor*.25);
+    lit=pigment*(1.16*fillLight+.67*sunlight*daylight.direct+fireDiffuse*emberColor*.25);
   #endif
   #ifdef CHIMERA_HIDE
   vec2 hideUV=1.-abs(mod(vec2(surface.x+.63*surface.z,surface.y+.31*surface.z)*1.85,2.)-1.);
@@ -904,8 +902,8 @@ void main() {
     }
     vec3 n=normalize(mat3(modelMatrix)*localN);
     if(dot(n,viewDirection)<0.) n=-n;
-    vec3 lamp=normalize(vec3(-.54,.76,-.36));
-    float diffuse=max(0.,dot(n,lamp));
+    vec3 lamp=key;
+    float diffuse=skyDiffuse(dot(n,lamp));
     float sheen=pow(max(0.,dot(n,normalize(lamp+viewDirection))),roughness<.3?42.:25.);
     if(roughness>.75){
       vec3 plate=(partToPlate*vec4(surface,1.)).xyz;
@@ -914,20 +912,20 @@ void main() {
       vec4 face=studyView(0.,vec2(plate.x,furY)),side=studyView(1.,vec2(plate.z,furY));
       float weight=smoothstep(.27,.88,abs(localN.x));
       pigment=mix(pigment,mix(face.rgb,side.rgb,weight*side.a),.80);
-      lit=pigment*(vec3(.53,.55,.60)+.52*diffuse+.20*sky);
+      lit=pigment*(1.12*fillLight+.52*diffuse*daylight.direct);
     }else{
       float enamel=1.-smoothstep(.29,.40,roughness);
       float cavity=mix(.23,1.,exposure)*mix(.84,1.,enamel);
-      vec3 light=vec3(.28,.28,.30)+.20*max(n.y,0.)+vec3(.89,.81,.71)*diffuse
+      vec3 light=daylight.ambient*(.54+.35*max(n.y,0.))+.76*daylight.direct*diffuse
         +emberColor*.28*fireDiffuse;
       lit=pigment*light*cavity*(.91+.14*grain);
-      lit+=vec3(.20,.18,.16)*sheen*cavity*mix(.27,1.,enamel);
+      lit+=daylight.direct*.16*sheen*cavity*mix(.27,1.,enamel);
       if(enamel>.5){
         // Broad reflected sky and a narrow catchlight roll over polished enamel.
         vec3 reflection=reflect(-viewDirection,n);
         float band=reflection.y-.29;
         float skyband=exp(-18.*band*band)*smoothstep(-.6,.6,-reflection.z);
-        lit+=vec3(.084,.084,.079)*skyband*cavity;
+        lit+=daylight.ambient*.13*skyband*cavity;
       }else if(abs(roughness-.49)<.003){
         float papillae=paintField(surface*vec3(426.,178.,341.));
         lit*=.87+.26*papillae;
@@ -949,7 +947,7 @@ void main() {
     vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
     vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
     lit=mix(skin,baseColor,.16*(1.-smoothstep(.75,.95,roughness)))*
-      (vec3(.67,.70,.76)+.20*sky+.51*sunlight*vec3(1.,.87,.74)+emberColor*(.16+.50*fireDiffuse));
+      (1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
   }else
   #endif
   if(metal>=0.){
@@ -1051,7 +1049,7 @@ void main() {
     if(baseColor.g < .012 && baseColor.r > .10) pigment=baseColor;
     #endif
     #endif
-    lit=pigment*(vec3(.67,.70,.76)+.20*sky+.51*sunlight*vec3(1.,.87,.74)+emberColor*(.16+.50*fireDiffuse));
+    lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
   } else
   #endif
   if(metal < -1.5 && metal > -2.5){
@@ -1068,18 +1066,18 @@ void main() {
     vec3 front=texture2D(beastFront,vec2((faceSpec.w+frontU)/5.,frontV)).rgb;
     float temple=smoothstep(faceSpec.y+.015,faceSpec.y+.17,h.z)*smoothstep(.40,.92,abs(across));
     hide=mix(front,hide,temple);
-    vec3 fill=vec3(.53,.57,.64)+sunlight*vec3(.69,.52,.38)+.42*emberColor*fireDiffuse;
+    vec3 fill=fillLight+.62*sunlight*daylight.direct+.42*emberColor*fireDiffuse;
     lit=hide*fill;
     float eye=1.-smoothstep(.045,.105,length((vec2(u,v)-vec2(.64,.64))*vec2(1.,1.35)));
     lit+=vec3(.13,.105,.073)*eye*pow(max(dot(reflect(-viewDirection,normalWorld),key),0.),32.);
   }else if(metal < -4.5){
     vec3 h=surface/headScale;
     vec2 uv=vec2(clamp(.5+h.x*2.4,.03,.97),clamp(.12+1.4*h.y+.1*h.z,.025,.25));
-    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(.5+.34*sky+.46*sunlight);
+    lit=texture2D(beastFront,vec2((faceSpec.w+uv.x)/5.,uv.y)).rgb*(fillLight+.46*sunlight*daylight.direct);
   }else if(metal < -3.5){
     vec2 uv=fract(vec2(surface.z*4.+surface.x*4.1,surface.y*5.));
     vec3 hide=texture2D(beastHide,vec2((1.+.10+uv.x*.26)/5.,.47+uv.y*.26)).rgb;
-    lit=mix(lit,hide*(.65+.48*sunlight+.32*sky),.66);
+    lit=mix(lit,hide*(1.25*fillLight+.48*sunlight*daylight.direct),.66);
   }else if(metal < -2.5){
     // Mirror at boundaries to keep the dye and grain continuous across splats.
     vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
@@ -1088,7 +1086,7 @@ void main() {
     // Short interlocking locks support the sparse, light-catching guard hairs.
     vec2 strandUV=.5+.5*unitSurface.xy;
     vec3 strands=texture2D(guardHair,strandUV).rgb;
-    lit=baseColor*(.60+.29*sky+.50*sunlight+.26*emberColor)*(.63+.58*grain+.63*strands.r);
+    lit=baseColor*(1.24*fillLight+.50*sunlight*daylight.direct+.26*emberColor)*(.63+.58*grain+.63*strands.r);
     #else
     vec2 coatUV=vec2(.54+.28*uv.x,.77+.21*uv.y);
     vec3 pelt=texture2D(beastFront,vec2((faceSpec.w+coatUV.x)/5.,coatUV.y)).rgb;
@@ -1115,7 +1113,7 @@ void main() {
     #endif
     vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
     float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
-    lit=baseColor*(.50+.58*sky+.45*sunlight+.22*sheen)*(.39+1.30*fiber.r)
+    lit=baseColor*(1.33*fillLight+(.45*sunlight+.22*sheen)*daylight.direct)*(.39+1.30*fiber.r)
       +baseColor*emberColor*.23;
   }
   #endif
@@ -1133,11 +1131,11 @@ void main() {
       reflection += emberColor * (.06 + .13*fireDiffuse + 1.8*fireGlint);
     }
     float reflectedKey = max(dot(reflected,key),0.);
-    reflection += vec3(3.5,2.28,1.13) * pow(reflectedKey,mix(54.,12.,roughness));
+    reflection += 2.65*daylight.direct * pow(reflectedKey,mix(54.,12.,roughness+.17*daylight.diffusion*(1.-roughness)));
     float pigmentValue = max(baseColor.r,max(baseColor.g,baseColor.b));
     vec3 tint = mix(vec3(.82,.86,.90),baseColor/max(.025,pigmentValue),.53);
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
-    lit = mix(lit,baseColor*(.22+.30*sunlight) + reflection*tint*polished,metal);
+    lit = mix(lit,baseColor*(.38*daylight.ambient+.30*daylight.direct*sunlight) + reflection*tint*polished,metal);
   }
   #ifdef BEAST_SURFACE
   if(metal==0.){
@@ -1248,8 +1246,8 @@ void main() {
       float grazing=pow(1.-clamp(dot(facetNormal,viewDirection),0.,1.),3.);
       vec3 skyGlint=skyReflection(reflect(-viewDirection,facetNormal),.095);
       float zoning=.5+.5*cos(114.*surface.y+51.*surface.x+5.*paintField(surface*31.));
-      lit=baseColor*(.48+.96*skyFacet)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
-        +skyGlint*(.058+.30*grazing)+vec3(.62,.51,.79)*glint;
+      lit=baseColor*(.65*daylight.ambient+.85*skyFacet*daylight.direct)*(.79+.21*zoning)+vec3(.037,.006,.072)*skyFacet
+        +skyGlint*(.058+.30*grazing)+daylight.direct*vec3(.62,.51,.79)*glint;
       lit+=amethystPulse*(.74+.26*skyFacet)*vec3(.66,.028,1.85);
     }
   #endif
@@ -1586,6 +1584,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
     depthWrite: true,
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      daylight:dayNight.uniform,
       ...(beast ? beastTextures() : {}),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },

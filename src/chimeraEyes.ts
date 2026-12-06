@@ -145,7 +145,7 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float radial=length(q.xy),r=radial/.57;
   float a=atan(q.y,q.x+.00001);
   float fiber=.5+.5*sin(51.*a+4.1*sin(13.*a)+7.*r);
-  float light=clamp(dot(n,key),0.,1.);
+  float light=skyDiffuse(dot(n,key));
   vec3 iris=mix(vec3(.082,.043,.023),vec3(.26,.154,.074),fiber*(.58+.22*cos(12.*r)));
   iris*=1.-.72*smoothstep(.75,.98,r);
   iris=mix(vec3(.006,.004,.004),iris,smoothstep(.37,.49,r));
@@ -156,7 +156,7 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   vec3 h=normalize(key+viewDir);
   float wet=pow(max(0.,dot(n,h)),82.);
   float glint=fire.w*pow(max(0.,dot(n,normalize(fire.xyz+viewDir))),40.);
-  return pigment*(.47+.40*sky+.55*light)+(.42*wet+vec3(.24,.085,.032)*glint)*(.30+.70*eyeLife);
+  return pigment*(daylight.ambient*(.84+.65*sky)+daylight.direct*.55*light)+(.42*daylight.direct*wet+vec3(.24,.085,.032)*glint)*(.30+.70*eyeLife);
 }
 #endif
 `;

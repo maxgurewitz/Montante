@@ -145,7 +145,6 @@ export class BossRewards {
   private claimed?:RewardId;
   private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
-  private readonly panelLight:T.DirectionalLight;
   private readonly lamp:RewardLamp;
   get soilRise(){return this.lift.soilRise;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
@@ -219,9 +218,6 @@ export class BossRewards {
       this.seeds.push({angle:i*2.39996,speed:.36+fract(i*.427)*1.15,size:.019+.052*fract(i*.619+.23),delay:fract(i*.753+.161)});
     }
     this.root.add(this.clods);
-    this.root.add(new T.HemisphereLight(0xe6e9f0,0x574739,1.10));
-    this.panelLight=new T.DirectionalLight(0xe8ddc0,1.8);
-    this.panelLight.position.set(-3,5,3);this.root.add(this.panelLight,this.panelLight.target);
     this.root.updateMatrixWorld(true);
     this.root.localToWorld(this.opening.set(0,0,hatchZ));
     this.root.localToWorld(this.itemMark.set(0,.15,1.08));

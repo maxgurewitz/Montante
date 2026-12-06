@@ -1,3 +1,4 @@
+import { dayNight, daylightShader } from "./dayNight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as T from "three";
 import { groundY } from "./world";
@@ -24,7 +25,7 @@ export function wetCutFace() {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
-    uniforms: { killFrame: killFlash.frame, killPulse: unaccented, brazierCenters: { value: brazierCenters } },
+    uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented, brazierCenters: { value: brazierCenters } },
     vertexShader: `
       varying vec3 world; varying vec3 local; varying float thickness;
       void main(){
@@ -64,7 +65,7 @@ export class BloodFilm extends T.InstancedMesh<
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { killFrame: killFlash.frame, killPulse: unaccented,
+      uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented,
         brazierCenters: { value: brazierCenters },
         age: { value: 0 },
       },
@@ -132,7 +133,7 @@ export function bloodMistMaterial() {
   return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { killFrame: killFlash.frame, killPulse: unaccented,
+    uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented,
       age: { value: 0 },
       floorY: { value: groundY },
       brazierCenters: { value: brazierCenters },
@@ -158,6 +159,7 @@ export function bloodMistMaterial() {
       }`,
     fragmentShader: `
       ${killGrade}
+      ${daylightShader}
       varying vec2 at;
       varying float fade, phase, warmth;
       void main(){
@@ -166,7 +168,7 @@ export function bloodMistMaterial() {
         float alpha=fade*density;
         if(alpha<.004) discard;
         vec3 tint=mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
-        gl_FragColor=vec4(gradeAccent(tint),alpha);
+        gl_FragColor=vec4(gradeAccent(tint*(.36+daylight.ambient+.24*daylight.direct)),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

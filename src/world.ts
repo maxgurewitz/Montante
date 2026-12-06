@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { dayNight, daylightShader } from "./dayNight";
 import { groundSurface } from "./groundSurface";
 
 export const groundY = -0.035;
@@ -33,6 +34,7 @@ function grassTuft() {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
   g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
   return g;
 }
 
@@ -47,6 +49,15 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition?:THR
     vertexColors: true, side: THREE.DoubleSide,
   }), (2*reach+1)**2 * maxTufts);
   grass.material.onBeforeCompile = shader => {
+    shader.uniforms.daylight=dayNight.uniform;
+    // The tuft geometry has baked crease shading. Use its blade orientation
+    // for two-sided transmission as the light passes across the field.
+    shader.fragmentShader=daylightShader+'\nvarying vec3 tuftNormal;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb*=daylight.ambient+daylight.direct*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))));`);
+    shader.vertexShader='varying vec3 tuftNormal;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      tuftNormal=normalize(mat3(instanceMatrix)*normal);
+      #include <project_vertex>`);
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
     // Keep tuft origins, orientation and scale in their seeded instances.
     // A tuft rooted inside the cut rides the same vertical stroke as the soil.

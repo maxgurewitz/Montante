@@ -1,5 +1,6 @@
 import * as T from "three";
 import { groundY } from "./world";
+import { dayNight, daylightShader } from "./dayNight";
 import { stanceFraction, sprintSpeed, type RunPose } from "./motion";
 
 const capacity = 384;
@@ -57,8 +58,9 @@ export class GroundDirt {
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { now: { value: 0 }, floorY: { value: groundY } },
+      uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY } },
       vertexShader: `
+        ${daylightShader}
         attribute vec4 launch;attribute vec3 v0;attribute vec3 shape;
         uniform float now,floorY;
         varying vec2 uvD;varying vec3 tone;varying float dust,alpha;
@@ -77,6 +79,7 @@ export class GroundDirt {
           uvD=position.xy;eye.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*(uvD*vec2(1.,mix(.63,.85,dust))*size);
           gl_Position=projectionMatrix*eye;
           tone=mix(vec3(.040,.018,.009),vec3(.15,.079,.039),shape.y*.75+.24*dust);
+          tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
         }`,
       fragmentShader: `
