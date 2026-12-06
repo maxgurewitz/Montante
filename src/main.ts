@@ -789,7 +789,7 @@ function leap() {
   if (stagger?.obstacle) stagger = undefined;
   cancelPickup();
   const speed = velocity.length(),
-    forward = speed >= sprintSpeed * 0.34;
+    forward = speed >= sprintSpeed * 0.12;
   const feathered = ownedRewards.has("feather-cloak");
   const baseHeight = forward ? .83 + (normalLeapCeiling - .83) * Math.min(1, speed / sprintSpeed) : .94;
   const arc = new LeapArc(baseHeight * (feathered ? featherJump.heightMultiplier : 1), feathered);
