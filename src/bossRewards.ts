@@ -177,6 +177,7 @@ export class BossRewards {
   get soilRise(){return this.lift.soilRise;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
+  get claimedItem(){return this.claimed;}
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
   get guiding(){return this.retreat<0 && this.age>5.25;}
   get finished(){return this.retreat>=packing.buried+.18;}

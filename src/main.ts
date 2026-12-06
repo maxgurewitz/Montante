@@ -313,6 +313,7 @@ let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
+const keeperCameraOffset = new T.Vector3();
 let keeperReturnTime = 0;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number} | undefined;
 const pickupHand=new T.Vector3();
@@ -467,8 +468,12 @@ function cameraOpponent() {
   return mode === "playing" && boss && !boss.dead ? boss : undefined;
 }
 
+function keeperCameraSubject() {
+  return reward && !pickup && !reward.claimedItem ? reward : undefined;
+}
+
 function cameraLocked() {
-  return !!boss || !!rewardPending || !!reward;
+  return !!boss || !!rewardPending || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -702,6 +707,7 @@ function beginReward(corpse?:T.Vector3){
   const preview=devFixtures && fixture?.id==="boss-reward"
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=new BossRewards(ownedRewards,spot,cameraYaw,(scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,(cue,p,down)=>sound.machinery(cue,p,down),preview,lampUniforms);
+  keeperCameraOffset.subVectors(camera.position,cameraTarget);
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
@@ -736,6 +742,7 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
   pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
   dialogue.dismissInvitation();
   game.dataset.reward="collecting";button.hidden=true;
+  hud();
 }
 function claimPickup(){
   if(!pickup || !reward)return;
@@ -760,6 +767,7 @@ function cancelPickup(){
     slot.inHand=false;
   }
   pickup=undefined;gait.pickup=undefined;game.dataset.reward="offering";
+  hud();
 }
 function approachPickup(dt:number){
   if(!pickup || !reward)return;
@@ -797,7 +805,7 @@ function updateRewardChoice(){
   }
   camera.updateMatrixWorld();
   const width=canvas.clientWidth,height=canvas.clientHeight;
-  for(const [i,slot] of reward.slots.entries()){
+  for(const slot of reward.slots){
     const button=choicesUI.querySelector<HTMLButtonElement>(`button[data-item="${slot.id}"]`)!;
     button.hidden=!reward.selectable || !!pickup || mode!=="playing";
     if(button.hidden)continue;
@@ -820,11 +828,14 @@ function updateRewardChoice(){
       }
     }
     let left=x-w*.5, right=x+w*.5;
-    // The cloth faces the locked camera. Divide overlapping touch targets at
-    // the projected midpoints so every item can be selected.
-    const previous=reward.slots[i-1], next=reward.slots[i+1];
-    if (previous) left=Math.max(left,x+(choiceEdge.copy(previous.mark).project(camera).x-marker.x)*width*.25);
-    if (next) right=Math.min(right,x+(choiceEdge.copy(next.mark).project(camera).x-marker.x)*width*.25);
+    // While returning to the cloth after a cancelled pickup, neighbors may
+    // be on either side of this item in screen space.
+    for(const neighbor of reward.slots){
+      if(neighbor===slot)continue;
+      const midpoint=x+(choiceEdge.copy(neighbor.mark).project(camera).x-marker.x)*width*.25;
+      if(midpoint<x)left=Math.max(left,midpoint);
+      else right=Math.min(right,midpoint);
+    }
     button.style.left=(left+right)*.5+"px";
     button.style.width=(right-left)+"px";
     button.style.height=h+"px";
@@ -2664,7 +2675,6 @@ function advanceWave(dt: number) {
   if (fatalBossCut) return;
   if (reward) {
     if (reward.finished) {
-      keeperReturnTime=1;
       clearReward();
       hud();
       intermission=0;
@@ -2832,14 +2842,17 @@ let sampleSeconds = 0,
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || rewardPending) return;
-  if (reward) {
-    reward.keeper.root.getWorldPosition(desired);
-    desired.y = Math.max(reward.opening.y + .4, desired.y + .75);
-    // Pan the whole rig together to preserve the incoming angle and scale.
-    // The focus stays above the soil as the lift sinks.
-    desired.sub(cameraTarget).multiplyScalar(-Math.expm1(-4 * dt));
-    camera.position.add(desired);
-    cameraTarget.add(desired);
+  const encounter = keeperCameraSubject();
+  if (encounter) {
+    keeperReturnTime = 1;
+    cameraYaw = encounter.root.rotation.y;
+    encounter.keeper.root.getWorldPosition(desired);
+    desired.y = Math.max(encounter.opening.y + .4, desired.y + .75);
+    // Restore the canvas angle even if the player orbited before cancelling a pickup.
+    const blend = -Math.expm1(-4 * dt);
+    cameraTarget.lerp(desired,blend);
+    camera.position.lerp(desired.add(keeperCameraOffset),blend);
+    camera.lookAt(cameraTarget);
     return;
   }
   const speed = velocity.length();
@@ -2863,8 +2876,7 @@ function updateGameplayCamera(dt: number) {
   desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
   let followRate = 7, aimRate = 10;
   if (keeperReturnTime > 0) {
-    // The fighter can run a long way during packing. Ease out of the held
-    // shot and carry the eye and its target back at the same rate.
+    // Ease the eye and its target back together as the fighter approaches the gift.
     keeperReturnTime = Math.max(0, keeperReturnTime - dt);
     followRate = aimRate = 7 * T.MathUtils.smoothstep(1 - keeperReturnTime, 0, .45);
   }
@@ -2956,7 +2968,7 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else updateGameplayCamera(dt);
-    const groundCenter = reward || keeperReturnTime > 0 ? cameraTarget : player;
+    const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
