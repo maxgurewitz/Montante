@@ -396,23 +396,51 @@ test("the winged sprint accelerates quicker, widens the camera beyond a normal s
   };
   for(let i=0;i<30;i++)run();
   assert.ok(winged.length() > base.length()*1.4);
-  for(let i=0;i<200;i++)run();
+  for(let i=0;i<300;i++)run();
   assert.equal(base.length(),7.5);
   assert.equal(winged.length(),13.125);
   assert.ok(motion.sprintCameraEffort(winged.length(),true)>1.8);
   assert.equal(motion.sprintCameraEffort(base.length(),true),motion.sprintCameraEffort(base.length(),false));
   assert.ok(motion.turnSkid(7.5,Math.PI/2));
-  assert.equal(motion.turnSkid(winged.length(),Math.PI/2,true),undefined);
+  assert.equal(motion.turnSkid(base.length(),Math.PI/2,true),undefined);
+  assert.ok(motion.turnSkid(winged.length(),Math.PI/2,true));
   assert.ok(motion.turnSkid(winged.length(),Math.PI*.85,true));
 });
 
-test("the moccasins keep their acceleration curve and settle at 13.125 m/s", () => {
+test("each quarter of sprint speed takes longer to gain, especially near the moccasin cap", () => {
   const forward = new Vector2(0, 1);
-  for (const [speed, acceleration] of [[0, 8.91], [5.25, 7.371], [10.5, 5.832], [12, 5.832], [13.125, 0]]) {
-    const velocity = new Vector2(0, speed);
-    motion.steer(velocity, forward, motion.wingedSprintSpeed, 1/60, 0, true);
-    assert.ok(Math.abs((velocity.y - speed)*60 - acceleration) < 1e-9);
+  for(const hz of [30,60,120]){
+    const totals=[];
+    for(const winged of [false,true]){
+      const v=new Vector2(), cap=winged ? motion.wingedSprintSpeed : motion.sprintSpeed;
+      const marks=[0];
+      for(let i=1;i<=6*hz && marks.length<5;i++){
+        motion.steer(v,forward,cap,1/hz,0,winged);
+        if(v.y>=cap*marks.length/4)marks.push(i/hz);
+      }
+      assert.equal(v.y,cap);
+      const quarters=marks.slice(1).map((time,i)=>time-marks[i]);
+      assert.ok(quarters.every((time,i)=>!i || time>quarters[i-1]));
+      assert.ok(marks[4]-marks[2]>marks[2]*(winged ? 2.8 : 1.8));
+      totals.push(marks[4]);
+    }
+    assert.ok(totals[1]>totals[0]+1);
   }
+});
+
+test("turn radii grow with road speed while moccasins retain better grip at equal speed",()=>{
+  function radius(speed,winged){
+    const v=new Vector2(0,speed), input=new Vector2(.5,Math.sqrt(.75)), dt=1/120;
+    motion.steer(v,input,speed,dt,0,winged);
+    return speed*dt/Math.atan2(v.x,v.y);
+  }
+  const normal=radius(7.5,false);
+  assert.ok(radius(4,false)<normal*.45);
+  assert.ok(radius(7.5,true)<normal);
+  assert.ok(radius(13.125,true)>normal*2);
+  assert.ok(radius(10,true)>radius(7.5,true));
+  const turn=150*Math.PI/180;
+  assert.ok(motion.turnSkid(13.125,turn,true).duration > motion.turnSkid(7.5,turn).duration*1.5);
 });
 
 test("sharp sprint turns keep their approach momentum through a thumb sweep or a key change", () => {
@@ -447,7 +475,8 @@ test("sharp sprint turns keep their approach momentum through a thumb sweep or a
     }
     assert.ok(turn(hz, 180, 0.3, { chord: true })?.load > 0.95);
     assert.ok(turn(hz, 145, 0.3, { winged: true })?.entrySpeed > motion.sprintSpeed);
-    assert.equal(turn(hz, 90, 0.2, { winged: true }), undefined);
+    assert.ok(turn(hz, 90, 0.2, { winged: true }));
+    assert.equal(turn(hz, 45, 0.2, { winged: true }), undefined);
     assert.equal(turn(hz, 45, 0.1), undefined);
     assert.equal(turn(hz, 140, 1.42), undefined);
     assert.equal(turn(hz, 180, 0.1, { speed: 2.2 }), undefined);
@@ -598,15 +627,41 @@ test("an equipped top-speed runner lifts a continuous plume and keeps the entry 
     for(let i=0;i<20;i++)dirt.update(1/60,v,input,{phase:0},true,powered);
     const running=dirt.index;
     input.y=-1;
+    let distance=0;
     for(let i=0;i<15;i++){
       v.y=speed*(1-i/18);
-      dirt.update(1/60,v,input,{phase:0,skid:1,plant:{foot:0,load:1,weight:1,entrySpeed:speed}},true,powered);
+      distance+=v.y/60;
+      dirt.update(1/60,v,input,{phase:0,skid:1,plant:{foot:0,load:1,weight:1,entrySpeed:speed,distance}},true,powered);
     }
     return {running,skid:(dirt.index-running+384)%384};
   }
   assert.equal(run(7.5,true).running,0);assert.equal(run(10.5,false).running,0);
   const top=run(10.5,true);
   assert.ok(top.running>20);assert.ok(top.skid>run(7.5,false).skid*1.8);
+});
+
+test("a faster slide and a longer scrape each throw more dirt higher",t=>{
+  t.mock.method(Math,"random",()=>.5);
+  const root=new Group();
+  for(const name of ["foot-left","foot-right"]){
+    const foot=new Object3D();foot.name=name;foot.position.y=.07;root.add(foot);
+  }
+  function scrape(speed,distance){
+    const dirt=new GroundDirt(root),v=new Vector2(0,speed),input=new Vector2(0,-1);
+    const plant={foot:0,load:1,weight:1,entrySpeed:speed,distance:0};
+    const gait={phase:0,skid:1,plant};
+    dirt.update(1/60,v,input,gait);
+    const start=dirt.index;
+    plant.distance=distance;
+    dirt.update(1/60,v,input,gait);
+    const velocities=Array.from({length:dirt.index-start},(_,i)=>dirt.velocity.getY(start+i));
+    dirt.mesh.geometry.dispose();dirt.mesh.material.dispose();
+    assert.ok(velocities.length>0);
+    return {count:velocities.length,vertical:Math.max(...velocities)};
+  }
+  const short=scrape(7.5,.4), long=scrape(7.5,5), fast=scrape(13.125,5);
+  assert.ok(long.count>short.count && long.vertical>short.vertical);
+  assert.ok(fast.count>long.count && fast.vertical>long.vertical);
 });
 
 test("common enemy durability follows size",()=>{

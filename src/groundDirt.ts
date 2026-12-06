@@ -32,9 +32,8 @@ export class GroundDirt {
   private wasPushing = [false, false];
   private wasPlanting = false;
   private plantFired = false;
-  private entrySpeed = 0;
   private plumeDistance = 0;
-  private scrapeDistance = 0;
+  private nextScrapeAt = 0;
   private shear = new T.Vector2();
   private prevV = new T.Vector2();
   private reaction = new T.Vector2();
@@ -117,8 +116,9 @@ export class GroundDirt {
   }
   private burst(foot: number, dir: T.Vector2, strength: number, skid: boolean) {
     this.bootContact(foot);
-    if (this.toe.y > groundY + 0.22) return;
+    if (this.toe.y > groundY + 0.22) return false;
     this.stepDust(dir,strength,skid);
+    return true;
   }
   private stepDust(dir: T.Vector2, strength: number, skid: boolean, scale = 1) {
     const count = Math.round(2 + strength * (skid ? 17 : 10));
@@ -318,26 +318,24 @@ export class GroundDirt {
     // Soil gets the opposite impulse to the runner. Keep the incoming
     // heading until the outside boot has actually taken the turn's load.
     if (plant && !this.wasPlanting) {
-      this.entrySpeed = plant.entrySpeed / sprintSpeed;
       this.shear
         .copy(this.prevV)
         .normalize()
         .sub(this.direction.copy(input).normalize())
         .normalize();
       this.plantFired = false;
-      this.scrapeDistance = 0;
+      this.nextScrapeAt = 0;
     }
-    const slideBoost=winged ? T.MathUtils.smootherstep(this.entrySpeed,1.03,1.4) : 0;
-    if (grounded && plant && !this.plantFired && plant.weight > .7 * plant.load) {
-      this.burst(plant.foot, this.shear, (Math.min(1, this.entrySpeed)+1.10*slideBoost) * plant.load, true);
-      this.plantFired = true;
-    }
-    if (grounded && plant && this.plantFired && (gait.skid ?? 0) > 0.35) {
-      this.scrapeDistance += v.length() * dt;
-      const spacing=.32-.13*slideBoost;
-      if (this.scrapeDistance >= spacing) {
-        this.scrapeDistance %= spacing;
-        this.burst(plant.foot, this.shear, .32*speed+.70*slideBoost*(gait.skid??0), false);
+    if (grounded && plant) {
+      const entryPace = plant.entrySpeed / sprintSpeed;
+      const spacing = .32 / Math.max(.65,entryPace);
+      const strength = .55*entryPace + .45*pace + .12*Math.min(plant.distance,8);
+      if (!this.plantFired && plant.weight > .7*plant.load) {
+        this.plantFired = this.burst(plant.foot,this.shear,strength*plant.load,true);
+        this.nextScrapeAt = plant.distance + spacing;
+      } else if (this.plantFired && (gait.skid ?? 0) > .12 && plant.distance >= this.nextScrapeAt) {
+        this.burst(plant.foot,this.shear,.65*strength*(gait.skid ?? 0),false);
+        this.nextScrapeAt = plant.distance + spacing;
       }
     }
     this.reaction.lerp(

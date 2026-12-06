@@ -2,7 +2,6 @@ import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
-const wingedAccelerationTaperSpeed = 10.5;
 export function sprintCameraEffort(speed:number, winged:boolean) {
   return MathUtils.smootherstep(speed/sprintSpeed,.65,1)
     + (winged ? .92*MathUtils.smootherstep(speed,sprintSpeed,wingedSprintSpeed) : 0);
@@ -13,13 +12,15 @@ export const cutEnd = 0.66;
 // Faster turns overload the outside boot at a shallower angle. Keep the
 // entry speed for the whole catch so braking cannot shorten it mid-step.
 export function turnSkid(speed: number, angle: number, winged = false) {
-  const load = MathUtils.smoothstep(speed/(winged ? wingedSprintSpeed : sprintSpeed), .63, 1);
-  const threshold = MathUtils.degToRad(MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load));
+  const pace = speed / sprintSpeed;
+  const load = MathUtils.smoothstep(pace, .63, 1);
+  const threshold = MathUtils.degToRad(MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load)) / Math.max(1, pace);
   if (load <= .02 || angle < threshold) return;
   const severity = MathUtils.clamp((angle-threshold)/(Math.PI-threshold), 0, 1);
   return {
     load,
-    duration: MathUtils.lerp(.26, .72 + .54*severity, load),
+    // At the same braking force, a faster entry takes longer and travels farther.
+    duration: pace * MathUtils.lerp(.26, .72 + .54*severity, load),
     exitSpeed: speed * (.4 - .375*severity),
   };
 }
@@ -42,7 +43,7 @@ export class SkidApproach {
   update(now: number, velocity: Vector2, input: Vector2, winged: boolean) {
     const speed = velocity.length();
     const top = winged ? wingedSprintSpeed : sprintSpeed;
-    if (speed < 0.5 * top) {
+    if (speed < 0.5 * sprintSpeed) {
       this.reset();
       return;
     }
@@ -85,13 +86,14 @@ export function steer(
   const heading = Math.atan2(velocity.x, velocity.y);
   const desired = Math.atan2(input.x, input.y);
   const error = signedTurn(heading, desired);
-  const effort = Math.min(1, speed / (winged ? wingedSprintSpeed : sprintSpeed));
+  const effort = Math.min(1, speed / sprintSpeed);
   const reversal = Math.abs(error) > (winged ? 2.66 : 2.25) && speed >= 0.1;
   // At a sprint the boots can only supply so much lateral acceleration.
   // As speed falls, the runner can carve a progressively tighter arc.
+  const lateralGrip = MathUtils.lerp(25, 6.8, MathUtils.smoothstep(effort,.50,1)) * (winged ? 1.24 : 1);
   const turnRate = Math.min(
     winged ? 21 : 15,
-    MathUtils.lerp(winged ? 37 : 25, winged ? 17 : 6.8, MathUtils.smoothstep(effort,.62,1)) / Math.max(0.1, speed),
+    lateralGrip / Math.max(0.1, speed),
   );
   const turn =
     !pressure || reversal
@@ -104,8 +106,11 @@ export function steer(
       pressure *
       Math.max(0.18, 1 - (1 - Math.cos(error)) * 0.46 * effort);
   const braking = MathUtils.lerp(24 - 12 * effort * effort, 28, plantLoad);
-  const accelerationEffort = winged ? Math.min(1, speed / wingedAccelerationTaperSpeed) : effort;
-  const rate = target < speed ? braking : MathUtils.lerp(5.5, 3.6, accelerationEffort)*(winged ? 1.62 : 1);
+  // Drive falls as speed rises. Keep a little thrust at the limit so the runner
+  // can reach and hold full speed, including the longer final stretch with moccasins.
+  const sprintFraction = Math.min(1, speed / (winged ? wingedSprintSpeed : sprintSpeed));
+  const drive = MathUtils.lerp(winged ? 8.91 : 5.5, winged ? .65 : 1.2, sprintFraction);
+  const rate = target < speed ? braking : drive;
   // Turning spends momentum even on a curved stick path that never
   // crosses the abrupt-turn threshold in a single update.
   const nextSpeed = Math.max(
@@ -151,7 +156,7 @@ export interface RunPose {
   lean: number;
   bank: number;
   travelAngle: number;
-  plant?: { foot: number; weight: number; load: number; entrySpeed: number; x: number; z: number };
+  plant?: { foot: number; weight: number; load: number; entrySpeed: number; distance: number; x: number; z: number };
   skid?: number;
   launchPose?: {
     weight: number;

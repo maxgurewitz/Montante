@@ -1342,6 +1342,7 @@ let turnPlant:
       entrySpeed: number;
       entryHeading: number;
       exitSpeed: number;
+      distance: number;
       sign: number;
       foot: number;
       anchor: T.Vector3;
@@ -1366,6 +1367,7 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
       anchor.z += forward.y * 0.34 + forward.x * outside * 0.18;
       turnPlant = {
         elapsed: 0,
+        distance: 0,
         ...skid,
         foot: outside < 0 ? 0 : 1,
         anchor,
@@ -2006,11 +2008,12 @@ function updateHero(dt: number) {
       turnPlant.load * T.MathUtils.smoothstep(t, 0, 0.16) *
       (1 - T.MathUtils.smoothstep(t, 0.63, 1));
     const slip = 1 - T.MathUtils.smoothstep(t, 0.72, 0.96);
+    turnPlant.distance += Math.hypot(player.x-oldX,player.z-oldZ)*slip;
     turnPlant.anchor.x += (player.x - oldX) * slip;
     turnPlant.anchor.z += (player.z - oldZ) * slip;
     gait.skid = weight * slip;
     bankTarget = turnPlant.sign * 0.76 * weight;
-    gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, entrySpeed: turnPlant.entrySpeed, x: 0, z: 0 };
+    gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, entrySpeed: turnPlant.entrySpeed, distance: turnPlant.distance, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   const previousGait = gait.phase;
