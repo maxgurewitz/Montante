@@ -46,6 +46,7 @@ type V = [number, number, number];
 const v = (a: V) => new THREE.Vector3(...a);
 const clamp = THREE.MathUtils.clamp;
 const axisX=new THREE.Vector3(1,0,0);
+const axisY=new THREE.Vector3(0,1,0);
 
 function disposeMesh(m: THREE.Mesh) {
   m.geometry.dispose();
@@ -1290,6 +1291,9 @@ export class Figure {
     const whirl=gait?.whirl, orbit=whirl?.stance ?? 0;
     const entry=gait?.galeEntry;
     entry?.frame(time,this.root.rotation.y,whirl?.age);
+    if (whirl) whirl.feet.update(this.root,whirl.age,whirl.angle,whirl.direction);
+    const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
+    const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const run =
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
@@ -1383,12 +1387,24 @@ export class Figure {
       this.head.node.rotation.x += .18*shoulderDrive - .055*coil;
     }
     if(whirl){
-      const pivot=Math.sin(whirl.angle);
-      hip.position.y-=(.14+.035*pivot*pivot)*orbit;
-      hip.rotation.y+=.19*whirl.direction*orbit;
-      this.spine.node.rotation.y-=.47*whirl.direction*orbit;
-      this.spine.node.rotation.z+=.12*whirl.direction*orbit;
-      this.head.node.rotation.y+=.30*whirl.direction*Math.cos(whirl.angle)*orbit;
+      const catchLoad=.5+.5*Math.cos(stepAngle-.55);
+      const overBoot=(whirl.feet.support ? 1 : -1)*Math.sin(stepAngle*.5);
+      // The pelvis drives toward the load while the shoulders hang back.
+      // Tilt about the tangent to the blade so either flank can counterbalance it.
+      const radialX=Math.sin(bladeBearing), radialZ=-Math.cos(bladeBearing);
+      const tiltAxis=new THREE.Vector3(-radialZ,0,radialX);
+      const yaw=new THREE.Quaternion();
+      const pelvis=new THREE.Quaternion().setFromAxisAngle(tiltAxis,.17+.09*catchLoad)
+        .multiply(yaw.setFromAxisAngle(axisY,-.55*whirl.bearing+whirl.direction*(.13+.24*Math.sin(stepAngle))));
+      const chest=new THREE.Quaternion().setFromAxisAngle(tiltAxis,.54+.13*catchLoad)
+        .multiply(yaw.setFromAxisAngle(axisY,-bladeBearing+whirl.direction*.12*Math.sin(stepAngle-.7)));
+      hip.position.x+=(radialX*.095+.085*overBoot)*orbit;
+      hip.position.z+=radialZ*.095*orbit;
+      hip.position.y-=(.145+.078*catchLoad)*orbit;
+      hip.quaternion.slerp(pelvis,orbit);
+      this.spine.node.quaternion.slerp(pelvis.invert().multiply(chest),orbit);
+      this.head.node.rotation.x-=.44*orbit;
+      this.head.node.rotation.y+=whirl.direction*(.15+.19*Math.sin(stepAngle+.4))*orbit;
     }
     const cast = gait?.bombCast;
     if (cast) {
@@ -1448,11 +1464,7 @@ export class Figure {
           sign * d * plant,
       );
       if(whirl){
-        const beat=whirl.angle+(i+1-whirl.supportFoot)*Math.PI, lift=Math.max(0,Math.sin(beat));
-        const pivot=new THREE.Vector3(sign*.17+whirl.direction*.07*Math.sin(beat),
-          body.ankleY+.19*lift,-.035+whirl.direction*.22*Math.cos(beat));
-        target.lerp(pivot,orbit);
-        feet[i].pitch=THREE.MathUtils.lerp(feet[i].pitch,-.42*lift,orbit);
+        target.lerp(whirl.feet.ankles[i],orbit);
       }
       const air = gait?.air ?? 0;
       if (launch?.pushFoot !== undefined) {
@@ -1590,6 +1602,7 @@ export class Figure {
       const sole = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(feet[i].pitch, -sign * 0.12 * (1 - run), 0, "YXZ"),
       );
+      if (whirl) sole.slerp(whirl.feet.soles[i],orbit);
       if (entry) entry.rotation(entry.soles[i],sole);
       this.feet[i].node.quaternion
         .copy(hip.quaternion)
@@ -1653,8 +1666,8 @@ export class Figure {
       blade.lerp(path, moveWeight).normalize();
     }
     if(whirl){
-      const pitch=-.12+.13*Math.sin(whirl.angle);
-      blade.lerp(new THREE.Vector3(Math.sin(whirl.bearing),pitch,-Math.cos(whirl.bearing)).normalize(),orbit).normalize();
+      const pitch=-.09+.12*Math.sin(stepAngle-.8);
+      blade.lerp(new THREE.Vector3(Math.sin(bladeBearing),pitch,-Math.cos(bladeBearing)).normalize(),orbit).normalize();
     }
     if(cast)blade.lerp(new THREE.Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
     const guard=impact?.guard;
@@ -1716,17 +1729,26 @@ export class Figure {
     if (guard) {
       wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
     }
+    const leftReach=this.arms[0].node.position.clone().addScaledVector(bladeInChest,.181);
+    const reach=body.upperArm+body.gripBelowElbow-THREE.MathUtils.lerp(.018,.006,orbit);
     if(whirl){
-      wrist.lerp(new THREE.Vector3(whirl.flank*.12,.12+.045*Math.sin(whirl.angle),-.39),orbit);
+      // The two reach spheres intersect in a circle. Its outer edge lets both
+      // arms carry the hilt at length, including when the left shoulder leads.
+      const shoulders=this.arms[1].node.position.clone().sub(leftReach);
+      const center=leftReach.clone().addScaledVector(shoulders,.5);
+      const armLength=reach-.002-.006*(.5+.5*Math.cos(stepAngle));
+      const radius=Math.sqrt(armLength*armLength-.25*shoulders.lengthSq());
+      shoulders.normalize();
+      // Reach forward from the reclining chest even while the incoming edge
+      // is still over the shoulder. The hilt then travels outside the armor.
+      const outward=new THREE.Vector3(0,-.78-.09*Math.cos(stepAngle-.55),-1);
+      outward.addScaledVector(shoulders,-outward.dot(shoulders)).setLength(radius);
+      wrist.lerp(center.add(outward),orbit);
     }
     if (fitGem) wrist.lerp(new THREE.Vector3(.095,.12,-.21),fitGem);
     if(dock)wrist.lerp(this.spine.node.worldToLocal(dock.grip.clone()),dockWeight);
     if (entry) entry.point(entry.grip,wrist);
     // In a two-hand grip the hilt has to sit inside both arm reach spheres.
-    const leftReach = this.arms[0].node.position
-      .clone()
-      .addScaledVector(bladeInChest, 0.181);
-    const reach = body.upperArm + body.gripBelowElbow - 0.018;
     for (let i = 0; i < 3; i++) {
       const supportDelta = wrist.clone().sub(leftReach);
       if (supportDelta.length() > reach)
@@ -1768,6 +1790,7 @@ export class Figure {
     );
     if (sprintCarry > 0)
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
+    if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if (entry) entry.point(entry.elbow,rightElbow);
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);

@@ -210,3 +210,49 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
     }
   } finally {hero.dispose();}
 });
+
+test("the sustained Whirlwind extends both arms and counterbalances over alternating toe pivots", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  const hero=new Figure(false,0), dt=1/90;
+  const world=bone=>bone.node.getWorldPosition(new Vector3());
+  try {
+    for(const direction of [-1,1])for(const flank of [-1,1])for(const speed of [0,5,8.9]){
+      const whirl=new Whirlwind();
+      const gait={phase:.4,lean:.2,bank:0,travelAngle:0,carry:0,brace:0,galeEntry:whirl.entryPose};
+      hero.root.position.set(0,0,0);hero.root.rotation.y=0;
+      hero.animate(0,.6,.15,flank,0,gait);
+      whirl.start(0,direction,hero.root);gait.whirl=whirl;
+      const catches=[],anchor=new Vector3();
+      let last=-1,highest=0;
+      for(let i=1;i<=210;i++){
+        // Steer through a curve during the moving trials.
+        hero.root.position.x+=Math.cos(i*dt)*speed*dt;
+        hero.root.position.z+=Math.sin(i*dt)*speed*dt;
+        whirl.sustain();hero.root.rotation.y+=whirl.advance(dt);
+        hero.animate(i*dt,speed/7.5,-1,whirl.flank,0,gait);
+        if(i*dt<.8)continue;
+        const shoulders=hero.arms.map(world),hands=[hero.supportPalm(new Vector3()),world(hero.weapon)];
+        for(let j=0;j<2;j++)assert.ok(hands[j].distanceTo(shoulders[j])>.595,"elbow folded during the turn");
+        assert.ok(hands[0].distanceTo(hero.weapon.node.localToWorld(new Vector3(0,-.181,0)))<.009);
+        const radial=world(hero.weapon).sub(world(hero.bones[0])).setY(0).normalize();
+        const trunk=shoulders[0].clone().lerp(shoulders[1],.5).sub(world(hero.bones[0]));
+        assert.ok(-trunk.dot(radial)>.34*trunk.y,"shoulders did not counter the sword");
+        assert.ok(world(hero.bones[0]).y>.6,"stride pulled the pelvis toward the ground");
+        const feet=hero.feet.map(f=>f.node.localToWorld(new Vector3(0,-.0786,-.13)));
+        const support=whirl.feet.support;
+        highest=Math.max(highest,feet[1-support].y-groundY);
+        if(support!==last){
+          if(last!==-1)assert.equal(whirl.feet.landed,support);
+          catches.push(support);anchor.copy(feet[support]);last=support;
+        }
+        if(whirl.feet.phase<whirl.feet.contactEnd){
+          assert.ok(Math.abs(feet[support].y-groundY)<.006);
+          assert.ok(anchor.distanceTo(feet[support])<.012,"support toe skated on the ground");
+        }
+      }
+      assert.ok(catches.length>=5 && highest>.11);
+    }
+  } finally {hero.dispose();}
+});

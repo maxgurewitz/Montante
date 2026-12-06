@@ -1,6 +1,7 @@
 import { MathUtils, Vector3, type Object3D } from "three";
 import { StumbleSteps } from "./stumble";
 import { WhirlwindEntry } from "./whirlwindEntry";
+import { WhirlwindSteps } from "./whirlwindSteps";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 10;
@@ -50,6 +51,7 @@ export class AttackCircle {
 
 export class Whirlwind {
   readonly entryPose = new WhirlwindEntry();
+  readonly feet = new WhirlwindSteps();
   flank = 1;
   bearing = 1.25;
   supportFoot = 1;
@@ -87,6 +89,7 @@ export class Whirlwind {
       ? Number(right.last.y < left.last.y) : Number(direction > 0);
     this.plant.copy(this.entryPose.ankles[this.supportFoot].last);
     root?.localToWorld(this.plant);
+    if (root) this.feet.start(root,this.entryPose,this.supportFoot);
     this.age=this.angle=0;
     this.released=false;
     this.brakeAt=inputGrace;

@@ -1841,7 +1841,6 @@ function updateHero(dt: number) {
   }
   let cutting = false;
   if (!whirlwind.active) cutLungeVelocity.set(0,0);
-  let pivotFoot:number|undefined;
   let catchingFoot: number | undefined;
   if (whirlwind.active || (swing >= 0 && swing < cutEnd)) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
@@ -2093,7 +2092,7 @@ function updateHero(dt: number) {
     face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
   }
   if (whirlwind.active) {
-    const pass=whirlwind.pass, halfTurn=Math.floor(whirlwind.angle/Math.PI);
+    const pass=whirlwind.pass;
     hero.root.rotation.y+=whirlwind.advance(dt);
     if (whirlwind.carryStep && cutLungeVelocity.lengthSq() && !stagger?.obstacle) {
       const left = moveRunner(cutLungeVelocity.x * whirlwind.carryStep,cutLungeVelocity.y * whirlwind.carryStep,dt);
@@ -2102,8 +2101,6 @@ function updateHero(dt: number) {
         catchingFoot=advanceObstacleCatch(left);
       }
     }
-    if(Math.floor(whirlwind.angle/Math.PI)!==halfTurn && whirlwind.weight>.2)
-      pivotFoot=(halfTurn+1-whirlwind.supportFoot)%2;
     if(whirlwind.pass!==pass){
       finishWounds(0,true);
       beginBladePass();
@@ -2257,6 +2254,7 @@ function updateHero(dt: number) {
   }
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.
+  const pivotFoot = whirlwind.active && whirlwind.weight>.2 ? whirlwind.feet.landed : undefined;
   if (catchingFoot !== undefined && stagger) sound.step(.42, catchingFoot,groundDirt.bootContact(catchingFoot));
   else if(pivotFoot!==undefined){
     const sole=groundDirt.bootContact(pivotFoot);
