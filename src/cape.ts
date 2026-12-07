@@ -140,8 +140,11 @@ export class CapeCloth {
             // Resolve in the pitched backplate's frame after the wind pushes
             // the cloth down. Even a fold from the hem can swing into the ribs.
             const local = this.scratch.copy(p).applyMatrix4(this.inverse);
-            const overBack = (1-T.MathUtils.smoothstep(Math.abs(local.x),.17,.26))
-              * T.MathUtils.smoothstep(local.y,-.60,-.43) * (1-T.MathUtils.smoothstep(local.y,.11,.19));
+            // The outer folds and flight feathers extend beyond their simulated
+            // knots. Leave room for that overhang when the train sweeps sideways.
+            const overhang=.18*lower;
+            const overBack = (1-T.MathUtils.smoothstep(Math.abs(local.x)-overhang,.17,.26))
+              * T.MathUtils.smoothstep(local.y+overhang,-.60,-.43) * (1-T.MathUtils.smoothstep(local.y,.11,.19));
             const clearance = Math.max(i<columns*3 ? this.grid.rest[i].z-.022 : -Infinity,
               .075+.037*T.MathUtils.smoothstep(local.y,-.36,-.08));
             if (local.z<clearance && overBack>0) {

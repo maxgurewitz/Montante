@@ -317,15 +317,25 @@ let equippedGloves:T.Mesh[] | undefined;
 let equippedArmbands:T.Mesh[] | undefined;
 let berserker:BerserkerArmbands | undefined;
 let bombCast: {elapsed:number; windup:number; heading:number; released:boolean} | undefined;
-const chargeLabels={bombs:el("bomb-charge"),whirlwind:el("whirlwind-charge")};
+const bombCharge=el("bomb-charge"), whirlwindCharge=el("whirlwind-charge");
+const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number, active=false) {
   const state=active || remaining>0 ? "charging" : "ready";
-  if(state==="ready" && game.dataset[key]===state)return;
-  if(game.dataset[key]!==state)game.dataset[key]=state;
+  const previous=game.dataset[key];
+  if(state==="ready" && previous===state)return;
+  if(previous!==state)game.dataset[key]=state;
   const progress=active ? 0 : 1-Math.min(1,remaining/duration);
   game.style.setProperty(fill,progress+"turn");
-  const label=active ? "Active" : remaining>0 ? Math.min(duration,Math.ceil(remaining))+"s" : "Ready";
-  if(chargeLabels[key].textContent!==label)chargeLabels[key].textContent=label;
+  if(key==="whirlwind"){
+    const label=active ? "In use" : remaining>0 ? "Recharging" : "Ready";
+    if(whirlwindCharge.ariaLabel!==label)whirlwindCharge.ariaLabel=label;
+    if(previous==="charging" && state==="ready" && game.dataset.controls==="desktop" && !reducedMotion.matches)
+      whirlwindCharge.animate([{filter:"brightness(1)"},{filter:"brightness(1.45)",offset:.3},{filter:"brightness(1)"}],
+        {duration:420,easing:"ease-out"});
+  } else {
+    const label=remaining>0 ? Math.min(duration,Math.ceil(remaining))+"s" : "Ready";
+    if(bombCharge.textContent!==label)bombCharge.textContent=label;
+  }
 }
 function updateChargeRings() {
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
