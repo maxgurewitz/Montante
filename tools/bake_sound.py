@@ -405,6 +405,36 @@ for tier, (start, end, peak) in enumerate([
     voice = take("filmEfforts", start, end-start, attack=.012, release=.045)
     add("rageYell"+str(tier), voice, clean_peak=peak)
 
+add("cinderThrow", layer(
+    (0, .55, take("cloth2", .015, .10, 1.16, attack=.010, release=.038)),
+    (.014, .38, take("swish", .025, .17, 1.22, attack=.020, release=.055)),
+), clean_peak=.62)
+
+
+def blast_noise(random, time, low, high):
+    frequencies = np.fft.rfftfreq(len(time), 1/RATE)
+    spectrum = np.fft.rfft(random.normal(size=len(time)))
+    band = (frequencies / (frequencies + low))**2 / (1 + (frequencies/high)**4)
+    noise = np.fft.irfft(spectrum * band, n=len(time))
+    return noise / np.sqrt(np.mean(noise**2))
+
+
+for variant in range(2):
+    random = np.random.default_rng(2454 + variant)
+    duration = .76 + .06*variant
+    t = np.arange(round(duration*RATE))/RATE
+    crack = blast_noise(random, t, 800, 5600) * np.exp(-t/.024)
+    roar = blast_noise(random, t, 140, 1500) * np.exp(-t/(.115 + .012*variant))
+    # Give the falling pressure pulse upper harmonics that carry on phone speakers.
+    phase = 2*np.pi*((54 + 4*variant)*t + 4.6*(1-np.exp(-22*t)))
+    boom = (np.sin(phase) + .40*np.sin(2*phase) + .19*np.sin(3*phase)) * np.exp(-t/.15)
+    blast = np.tanh((1.45*crack + .96*roar + 1.18*boom) * np.minimum(1, t/.0012))
+    blast *= np.minimum(1, (duration-t)/.06)
+    add("cinderBlast"+str(variant), layer(
+        (0, 1, blast),
+        (.11 + .03*variant, .18, take("gravel", .12, .24, .94, release=.09)),
+    ), clean_peak=.93)
+
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
                 "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",

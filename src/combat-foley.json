@@ -181,5 +181,8 @@
   "fairyExplain": [152.118, 1.282],
   "rageYell1": [153.46, 0.56],
   "rageYell2": [154.08, 0.9],
-  "rageYell3": [155.04, 0.8]
+  "rageYell3": [155.04, 0.8],
+  "cinderThrow": [155.9, 0.15338],
+  "cinderBlast0": [156.11337, 0.76],
+  "cinderBlast1": [156.93338, 0.82]
 }

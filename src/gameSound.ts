@@ -19,6 +19,7 @@ const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
 const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
 const cuts = ["cut0", "cut1", "cut2"] as const;
+const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
@@ -66,6 +67,7 @@ export class GameSound {
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0};
   private lastFoot = -1;
   private lastCut = -1;
+  private nextCinderBlast = 0;
   private nextPackCall = 0;
   private readonly calls=new VoiceDeck();
   private readonly registers=new WeakMap<object,number>();
@@ -198,7 +200,8 @@ export class GameSound {
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
     const distance = Math.hypot(dx, dz);
     const rageShout = clip.startsWith("rageYell");
-    if (distance > 32 || (this.voices.size >= 18 && !rageShout)) return;
+    const priority = rageShout || clip.startsWith("cinderBlast");
+    if (distance > 32 || (this.voices.size >= 18 && !priority)) return;
     const yaw = this.viewYaw();
     const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
     const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
@@ -291,12 +294,11 @@ export class GameSound {
     this.play(forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
   }
   castBombs(at:Point) {
-    this.play("swing",at,.42,1.46);
-    this.play("bell",at,.17,1.85);
+    this.play("cinderThrow", at, .26);
   }
   burstBomb(at:Point) {
-    this.play("groundSlam",at,.40,1.42);
-    this.play("shockwaveWind",at,.30,1.53);
+    this.play(cinderBlasts[this.nextCinderBlast], at, 1.20);
+    this.nextCinderBlast = (this.nextCinderBlast + 1) % cinderBlasts.length;
   }
   featherBeat(at: Point) {
     this.play("springForward",at,.36,.86);
