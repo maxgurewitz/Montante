@@ -18,6 +18,7 @@ test("starting or resuming play selects media audio, and muting or pausing relea
     sampleRate = 48000;
     destination = node();
     constructor() { context = this; }
+    createAnalyser() { return node(); }
     createGain() { return {...node(),gain:param()}; }
     createDynamicsCompressor() { return {...node(),threshold:param(),knee:param(),ratio:param(),attack:param(),release:param()}; }
     createBufferSource() { return {...node(),start(){starts.push(session.type);}}; }

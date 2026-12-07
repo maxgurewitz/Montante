@@ -98,7 +98,7 @@ export class FairyDialogue {
       this.remaining = Math.max(2.25, .8 + this.current.text.length / 16);
       this.bubble.hidden = false;
       this.bubble.textContent = this.current.text;
-      if (this.current !== this.prompt || !this.promptSpoken) this.sound.fairyLine(this.current.voice, screenX);
+      if (this.current !== this.prompt || !this.promptSpoken) this.sound.fairyLine(this.current.voice, fairy);
       if (this.current === this.prompt) this.promptSpoken = true;
     }
 

@@ -3,8 +3,8 @@ import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
 import type { ChimeraAttack } from "./chimera";
-
-type Point = { x: number; z: number };
+import { SpatialMixer, type Emitter, type SoundGroup, type SoundPoint as Point } from "./spatialMixer";
+import type { Object3D } from "three";
 export type VolumeChannel = "game" | "effects";
 type Clip = keyof typeof clips;
 export type FairyVoice = "fairyInvite" | "fairyAlert" | "fairyRelief" | "fairyExplain";
@@ -68,10 +68,9 @@ export class GameSound {
   private lastFoot = -1;
   private lastCut = -1;
   private nextCinderBlast = 0;
-  private nextPackCall = 0;
+  private mixer?: SpatialMixer;
   private readonly calls=new VoiceDeck();
   private readonly registers=new WeakMap<object,number>();
-  private readonly voices = new Map<AudioBufferSourceNode,GainNode>();
   private fairyVoice?: AudioBufferSourceNode;
 
   constructor(private readonly listener: Point, private readonly viewYaw: () => number,
@@ -131,12 +130,14 @@ export class GameSound {
         effects.gain.value = this.volume.effects / 100;
         master.gain.value = this.volume.game / 100;
         trim.gain.value = .78;
-        limiter.threshold.value = -12;
-        limiter.knee.value = 9;
-        limiter.ratio.value = 5;
+        // Let the spatial buses balance normal play; catch only the loudest summed peaks here.
+        limiter.threshold.value = -6;
+        limiter.knee.value = 4;
+        limiter.ratio.value = 12;
         limiter.attack.value = .002;
         limiter.release.value = .11;
         effects.connect(trim).connect(limiter).connect(master).connect(ctx.destination);
+        this.mixer = new SpatialMixer(ctx, effects, this.listener, this.viewYaw);
         this.effects = effects;
         this.context = ctx;
         this.master = master;
@@ -165,17 +166,12 @@ export class GameSound {
 
   private stopAll() {
     this.stopSlide();
-    this.nextPackCall = 0;
-    for (const voice of this.voices.keys())this.stopVoice(voice);
+    this.mixer?.stopAll();
     this.fairyVoice=undefined;
   }
-  private stopVoice(voice:AudioBufferSourceNode) {
-    const gain=this.voices.get(voice);
-    if(!gain || !this.context)return;
-    const now=this.context.currentTime;
-    gain.gain.setTargetAtTime(0,now,.009);
-    voice.stop(now+.046);
-    this.voices.delete(voice);
+
+  updateMix() {
+    if (this.active && !this.muted && this.context?.state === "running") this.mixer?.update();
   }
 
   private waveAir?: AudioBuffer;
@@ -194,38 +190,23 @@ export class GameSound {
     }
     return buffer;
   }
-  private play(clip: Clip | "shockwaveWind", at: Point, volume: number, rate = 1, panOffset = 0) {
+  private play(group: SoundGroup, clip: Clip | "shockwaveWind", at: Point, volume: number,
+    rate = 1, panOffset = 0, follow?: Emitter) {
     const ctx = this.context;
-    if (!this.active || this.muted || !this.bank || !this.effects || ctx?.state !== "running") return;
-    const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
-    const distance = Math.hypot(dx, dz);
-    const rageShout = clip.startsWith("rageYell");
-    const priority = rageShout || clip.startsWith("cinderBlast");
-    if (distance > 32 || (this.voices.size >= 18 && !priority)) return;
-    const yaw = this.viewYaw();
-    const pan = (dx*Math.cos(yaw) - dz*Math.sin(yaw)) / Math.max(3, distance);
-    const source = ctx.createBufferSource(), gain = ctx.createGain(), stereo = ctx.createStereoPanner();
-    source.buffer = clip==="shockwaveWind" ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
-    const [offset, duration] = clip==="shockwaveWind" ? [0,source.buffer.duration] : clips[clip];
-    source.playbackRate.value = rageShout ? 1 : rate*(.965 + Math.random()*.07);
-    gain.gain.value = volume / Math.sqrt(1 + (distance/6)**2);
-    stereo.pan.value = Math.max(-.85, Math.min(.85, .78*pan + panOffset));
-    source.connect(gain).connect(stereo).connect(this.effects);
-    this.voices.set(source,gain);
-    source.onended = () => {
-      this.voices.delete(source);
-      source.disconnect(); gain.disconnect(); stereo.disconnect();
-    };
-    source.start(0, offset, duration);
-    return source;
+    if (!this.active || this.muted || !this.bank || !this.mixer || ctx?.state !== "running") return;
+    const wind = clip === "shockwaveWind";
+    const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
+    const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
+    const pitch = clip.startsWith("rageYell") ? 1 : rate*(.965 + Math.random()*.07);
+    return this.mixer.play(group, buffer, offset, duration, at, volume, pitch, panOffset, follow);
   }
 
-  private contact(table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
+  private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
     if(!this.active || this.muted || !this.bank)return;
     this.sampleSurface(at.x,at.z,this.mix);
     for(const surface of surfaces){
       const fraction=this.mix[surface];
-      if(fraction>.035)this.play(table[surface][index],at,volume*Math.sqrt(fraction),rate,pan);
+      if(fraction>.035)this.play(group, table[surface][index],at,volume*Math.sqrt(fraction),rate,pan);
     }
   }
 
@@ -234,7 +215,7 @@ export class GameSound {
     this.lastFoot = (this.lastFoot + 1 + Math.floor(Math.random()*3)) % 4;
     const samples = speed < .48 ? walkClips : runClips;
     const effort=Math.min(1,speed), over=Math.max(0,Math.min(.4,speed-1));
-    this.contact(samples,at,.14 + .19*effort + .12*over,
+    this.contact("movement", samples,at,.14 + .19*effort + .12*over,
       .90 + .18*effort + .10*over,this.lastFoot,foot ? .09 : -.09);
   }
 
@@ -249,8 +230,8 @@ export class GameSound {
     this.slide=undefined;
   }
   skid(weight:number, speed:number, at?:Point){
-    const ctx=this.context, bank=this.bank, effects=this.effects;
-    if(!at || weight<=.025 || !ctx || ctx.state!=="running" || !this.active || this.muted || !bank || !effects){
+    const ctx=this.context, bank=this.bank, movement=this.mixer?.input("movement");
+    if(!at || weight<=.025 || !ctx || ctx.state!=="running" || !this.active || this.muted || !bank || !movement){
       this.stopSlide();return;
     }
     this.sampleSurface(at.x,at.z,this.mix);
@@ -259,7 +240,7 @@ export class GameSound {
         const [start,duration]=clips[scrapes[surface]];
         const source=ctx.createBufferSource(),gain=ctx.createGain();
         source.buffer=bank;source.loop=true;source.loopStart=start;source.loopEnd=start+duration;
-        gain.gain.value=0;source.connect(gain).connect(effects);
+        gain.gain.value=0;source.connect(gain).connect(movement);
         source.onended=()=>{source.disconnect();gain.disconnect();};
         source.start(0,start+Math.random()*duration*.65);
         return {surface,source,gain};
@@ -272,96 +253,95 @@ export class GameSound {
     }
   }
   machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
-    this.play(cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
+    this.play("ambient", cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
   }
-  fairyLine(voice:FairyVoice,screenX:number){
+  fairyLine(voice:FairyVoice, fairy:Object3D){
     this.stopFairyVoice();
-    this.fairyVoice=this.play(voice,this.listener,.54,1,screenX*.72);
+    const m=fairy.matrixWorld.elements;
+    this.fairyVoice=this.play("voice", voice, {x:m[12],z:m[14]}, .54, 1, 0, fairy);
   }
   stopFairyVoice(){
-    if(this.fairyVoice)this.stopVoice(this.fairyVoice);
+    if(this.fairyVoice)this.mixer?.stop(this.fairyVoice);
     this.fairyVoice=undefined;
   }
-  windup() { this.play("windup", this.listener, .19); }
+  windup() { this.play("combat", "windup", this.listener, .19); }
   swing(slam: boolean, carry: number, side: number) {
-    this.play(slam ? "downstroke" : "swing", this.listener, slam ? .87 : .66+.17*carry,
+    this.play("combat", slam ? "downstroke" : "swing", this.listener, slam ? .87 : .66+.17*carry,
       slam ? .96 : .91+.20*carry, slam ? 0 : .15*side);
   }
   takeoff(forward: boolean, speed: number, at:Point) {
     const effort = Math.min(1, speed / 14);
     const rate=forward ? .94+.10*effort : 1.04;
-    this.contact(pushes,at,forward ? .60+.16*effort : .53,rate);
-    this.play(forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
+    this.contact("movement", pushes,at,forward ? .60+.16*effort : .53,rate);
+    this.play("movement", forward ? "springForward" : "springBack",at,forward ? .45 : .36,rate);
   }
   castBombs(at:Point) {
-    this.play("cinderThrow", at, .26);
+    this.play("combat", "cinderThrow", at, .26);
   }
   burstBomb(at:Point) {
-    this.play(cinderBlasts[this.nextCinderBlast], at, 1.20);
+    this.play("combat", cinderBlasts[this.nextCinderBlast], at, 1.20);
     this.nextCinderBlast = (this.nextCinderBlast + 1) % cinderBlasts.length;
   }
   featherBeat(at: Point) {
-    this.play("springForward",at,.36,.86);
-    this.play("swing",at,.34,1.15);
+    this.play("movement", "springForward",at,.36,.86);
+    this.play("combat", "swing",at,.34,1.15);
   }
   landed(at: Point, force: number) {
     const rate=1.04-.15*force;
-    this.contact(impacts,at,.43+.29*force,rate);
-    this.play("land",at,.19+.14*force,rate);
+    this.contact("movement", impacts,at,.43+.29*force,rate);
+    this.play("movement", "land",at,.19+.14*force,rate);
   }
   slam(at: Point, radius = 0) {
     const power=Math.min(1,radius/7);
-    this.play("groundSlam",at,.96,1-.18*power);
-    if(radius) this.play("shockwaveWind",at,.70+.40*power,1.18-.32*power);
-    this.contact(impacts,at,.82,.80);
+    this.play("combat", "groundSlam",at,.96,1-.18*power);
+    if(radius) this.play("combat", "shockwaveWind",at,.70+.40*power,1.18-.32*power);
+    this.contact("combat", impacts,at,.82,.80);
   }
 
   cut(at: Point, force: number, lethal: boolean) {
     this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
-    this.play(cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
+    this.play("combat", cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
   }
-  bowDraw(at:Point) {this.play("bowDraw",at,.69);}
-  bowLoose(at:Point) {this.play("bowLoose",at,.92);}
-  arrowHit(at:Point) {this.play("greatarrowHit",at,.8);}
-  stomp(at:Point) {this.play("groundSlam",at,.58,1.24);this.contact(impacts,at,.72,.86);}
+  bowDraw(at:Point) {this.play("threat", "bowDraw",at,.69,1,0,at);}
+  bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
+  arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}
+  stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);
-    this.play("swing",at,.31,1.7);
+    this.play("combat", "swing",at,.31,1.7);
   }
   stoneImpact(at: Point, wood: boolean) {
-    if (wood) this.play("barkBump",at,.43,1.47);
-    else this.contact(impacts,at,.44,1.48);
+    if (wood) this.play("combat", "barkBump",at,.43,1.47);
+    else this.contact("combat", impacts,at,.44,1.48);
   }
-  wood(at: Point, felled: boolean) { this.play(felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
+  wood(at: Point, felled: boolean) { this.play("combat", felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
   hurt(heavy: boolean, launched: boolean) {
-    this.play(heavy ? "heavyArmor" : "armor", this.listener, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
+    this.play("threat", heavy ? "heavyArmor" : "armor", this.listener, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
   }
   rage(tier: 1 | 2 | 3) {
     const cry = (["rageYell1","rageYell2","rageYell3"] as const)[tier-1];
-    this.play(cry, this.listener, .80 + .065*tier);
+    this.play("voice", cry, this.listener, .80 + .065*tier);
   }
   bump(wood: boolean, force: number) {
-    this.play(wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
+    this.play("combat", wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
   }
-  private vocal(actor:object,name:Voice,family:Family,at:Point,level:number,rate=1){
+  private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1){
     let register=this.registers.get(actor);
     if(register===undefined){register=.93+Math.random()*.14;this.registers.set(actor,register);}
-    this.play(this.calls.pick(actor,name,family),at,level,rate*register);
+    this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,follow);
   }
   beast(form:number, attacking:boolean, at:Point, heavy=false) {
-    const ctx=this.context;
-    if(!ctx || !this.active || (!attacking && ctx.currentTime<this.nextPackCall))return;
-    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
-    this.nextPackCall=ctx.currentTime+(attacking?.35:.95);
+    if(!this.context || !this.active || this.muted)return;
+    this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
   }
-  bossBreath(head:number,at:Point,actor:object){
-    this.vocal(actor,headNames[head],"Stalk",at,.47);
+  bossBreath(head:number,at:Point,actor:Object3D){
+    this.vocal(actor,headNames[head],"Stalk",at,actor,.47);
   }
-  boss(attack:ChimeraAttack,stage:"windup"|"release",at:Point,actor:object){
+  boss(attack:ChimeraAttack,stage:"windup"|"release",at:Point,actor:Object3D){
     const name=attack==="charge"?"ramHead":attack==="fang"?"serpentHead":"lionHead";
     const wind=stage==="windup";
     const level=wind && (attack==="swipe" || attack==="sweep")?.66:.92;
-    this.vocal(actor,name,wind?"Warning":"Attack",at,level,attack==="sweep"?.93:1);
-    if(!wind)this.play(releaseFoley[attack],at,.64,attack==="sweep"?.83:1);
+    this.vocal(actor,name,wind?"Warning":"Attack",at,actor,level,attack==="sweep"?.93:1);
+    if(!wind)this.play("combat", releaseFoley[attack],at,.64,attack==="sweep"?.83:1,0,actor);
   }
 }

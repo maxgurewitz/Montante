@@ -225,7 +225,9 @@ const motion = new T.Vector2(),
   velocity = new T.Vector2(),
   cameraTarget = new T.Vector3();
 const player = hero.root.position;
-const sound = new GameSound(player, () => cameraYaw, sampleSurface);
+// Read the camera's horizontal right axis during orbit and lock-on transitions.
+const sound = new GameSound(player,
+  () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
 const soundToggle = el("sound-toggle") as HTMLButtonElement;
 function showSoundPreference() {
   soundToggle.textContent = sound.enabled ? "Sound on" : "Sound off";
@@ -3231,6 +3233,7 @@ function renderFrame(now: number) {
   }
   const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
+  sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(player);
   shadows.update(renderer, hero, enemies,boss,deaths,reward?.keeper);
