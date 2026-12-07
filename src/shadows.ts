@@ -65,21 +65,7 @@ export class FigureShadows {
             receiver = instanceMatrix * receiver;
           #endif
           shadowWorld = (modelMatrix * receiver).xyz;`);
-        shader.fragmentShader = `varying vec3 shadowWorld;
-          uniform vec2 shadowOrigin,shadowSlope; uniform float shadowSpan;
-          uniform sampler2D figureMask;\n` + shader.fragmentShader.replace(
-          '#include <opaque_fragment>', `
-          vec2 uvShadow = (shadowWorld.xz + shadowWorld.y*shadowSlope - shadowOrigin)/shadowSpan + .5;
-          float spread=(.55+3.15*daylight.diffusion)/1024.;
-          float coverage=0.;
-          for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-            float w=(x==0 ? .5 : .25)*(y==0 ? .5 : .25);
-            coverage+=w*texture2D(figureMask,uvShadow+vec2(float(x),float(y))*spread).r;
-          }
-          vec2 edge = min(uvShadow,1.-uvShadow);
-          coverage *= smoothstep(0.,.025,min(edge.x,edge.y));
-          outgoingLight *= 1.-coverage*daylight.shadowStrength*vec3(1.,.97,.90);
-          #include <opaque_fragment>`);
+        shader.fragmentShader = "#define FIGURE_MASK\n" + shader.fragmentShader;
       };
     }
   }

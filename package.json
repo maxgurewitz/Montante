@@ -6,6 +6,7 @@
   "packageManager": "pnpm@10.33.2",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "bake:lighting": "node tools/bake_lighting.mjs",
     "test": "node --test tests/*.test.mjs",
     "build": "tsc --noEmit && vite build",
     "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist-qa",

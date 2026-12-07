@@ -112,8 +112,7 @@ export function stumpSection(source: T.BufferGeometry, plane: T.Plane) {
     if (!(attribute instanceof T.InstancedBufferAttribute)) continue;
     const width = attribute.itemSize, data = new Float32Array(indices.length*width);
     for (let j=0; j<indices.length; j++) {
-      const offset = indices[j]*width;
-      for (let k=0; k<width; k++) data[j*width+k]=attribute.array[offset+k];
+      for (let k=0; k<width; k++) data[j*width+k]=attribute.getComponent(indices[j],k);
     }
     geometry.setAttribute(name,new T.InstancedBufferAttribute(data,width));
   }

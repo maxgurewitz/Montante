@@ -262,6 +262,7 @@ const entryVelocity = new T.Vector2();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingRewards: ["cinder-bombs"] },
@@ -277,6 +278,20 @@ const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
+const lightingStudy = () => fixture?.id === "lighting-study";
+const studyTime = el("study-time") as HTMLInputElement;
+const studyBake = el("study-bake") as HTMLInputElement;
+function applyStudyTime() {
+  const minutes=studyTime.valueAsNumber;
+  el("study-hour").textContent=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,"0")).join(":");
+  dayNight.setHour(minutes/60);
+  syncWorldLighting();
+}
+studyTime.oninput=applyStudyTime;
+studyBake.onchange=()=>{dayNight.uniform.value.surfaceBake=studyBake.checked ? 1 : 0;};
+el("lighting-study").onkeydown=e=>{
+  if(e.key!=="Escape")e.stopPropagation();
+};
 let pendingFixture: typeof fixture;
 if (devFixtures) {
   for (const scenario of [undefined, ...fixtures]) {
@@ -432,6 +447,9 @@ const ui = (state: Mode) => {
   mode = state;
   sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
   game.dataset.mode = state;
+  const studying=lightingStudy() && state==="playing";
+  game.toggleAttribute("data-study",studying);
+  el("lighting-study").hidden=!studying;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -615,6 +633,7 @@ function nextWave(staged = false) {
   boss?.dispose();
   boss=undefined;
   wave++;
+  if (lightingStudy()) { queued=0; hud(); return; }
   if (wave===jackalFirstWave) spawnBag.length=0;
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
@@ -962,7 +981,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function leap() {
-  if (mode !== "playing" || whirlwind.active || offBalance()) return;
+  if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return;
   if (flight) {
     if (swing < 0 && (!bombCast || bombCast.released) && flight.arc.boost()) {
       if (bombCast) clearBombCast();
@@ -1069,7 +1088,7 @@ function withinArmReach(point: T.Vector3) {
   );
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || swing >= 0 || whirlwind.active || offBalance()) return false;
+  if (mode !== "playing" || lightingStudy() || swing >= 0 || whirlwind.active || offBalance()) return false;
   if (bombCast) {
     if (flight || !bombCast.released) return false;
     clearBombCast();
@@ -1213,7 +1232,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say("The Chimera is slain!", "fairyRelief");
-  else announceWave();
+  else if (!lightingStudy()) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1233,7 +1252,8 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" || mode === "dead") requestNewGame();
+  if (mode === "ready" && requestedFixture==="lighting-study" && lightingStudy()) startRun(fixture);
+  else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
@@ -1288,7 +1308,7 @@ function mouseOffset(e: PointerEvent) {
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  if (mode !== "playing") return;
+  if (mode !== "playing" || lightingStudy()) return;
   if (e.pointerType === "mouse" && e.button === 0) {
     const dir = mouseOffset(e);
     attackCircle.reset();
@@ -2883,6 +2903,12 @@ function advanceWave(dt: number) {
 function reset() {
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : startingHour;
   dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
+  dayNight.uniform.value.surfaceBake=1;
+  studyBake.checked=true;
+  if(lightingStudy()){
+    studyTime.value=String(Math.round(dayNight.hour*60)%1440);
+    applyStudyTime();
+  }
   syncWorldLighting();
   clearReward();ownedRewards.clear();
   berserker=undefined;
@@ -2974,7 +3000,9 @@ function reset() {
     carry: 0,
     brace: 0,
   });
-  player.set(0, 0, 3);
+  // This oak stands where the seeded shale field meets turf and exposed soil.
+  if(lightingStudy()) player.set(27.1,0,31.1);
+  else player.set(0, 0, 3);
   fairy.reset(player);
   trees.update(player);
   hero.root.rotation.y = 0;
@@ -2987,6 +3015,10 @@ function reset() {
   el("impact").style.opacity = "0";
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, cameraAimHeight, player.z - lookAhead);
+  if(lightingStudy()){
+    cameraTarget.set(26.4,1.5,29.2);
+    camera.position.set(0,(cameraHeight-cameraAimHeight)*1.22,(cameraBack+lookAhead)*1.22).add(cameraTarget);
+  }
   camera.lookAt(cameraTarget);
   for (const id of fixture?.startingRewards ?? []) {
     ownedRewards.add(id);
@@ -3106,13 +3138,13 @@ function renderFrame(now: number) {
   }
   redraw = false;
   if (mode === "playing" || mode === "dying") {
-    dayNight.advance(dt);
+    if(!lightingStudy()) dayNight.advance(dt);
     syncWorldLighting();
   }
   if (mode === "playing" || mode === "ready" || deathScene) {
     phase += dt;
     let waveDt = 0;
-    if (mode !== "ready") {
+    if (mode !== "ready" && !lightingStudy()) {
       // Substep long frames so a phone under load still processes the sword's
       // hit window, enemy windups and collision checks at their intended pace.
       const ticks = Math.max(1, Math.ceil(dt * 45));
@@ -3159,7 +3191,7 @@ function renderFrame(now: number) {
     if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
-    } else updateGameplayCamera(dt);
+    } else if (!lightingStudy()) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     const guiding = reward?.guiding ? reward : undefined;
@@ -3171,7 +3203,7 @@ function renderFrame(now: number) {
       clothClearing.z=1.55*reward.canvasCoverage;
       updateRewardChoice();
     }
-    if (mode === "playing") {
+    if (mode === "playing" && !lightingStudy()) {
       advanceWave(waveDt);
       updateChargeRings();
       dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));

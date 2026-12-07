@@ -1,3 +1,4 @@
+import { bakedBytes, treeSeeds } from "./lightingBake";
 import * as T from "three";
 import type { Blow } from "./sever";
 import { BladeVolume } from "./swordHitbox";
@@ -13,7 +14,7 @@ function seeded(seed:number) {
   return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
 }
 
-function growTree(seed:number, viewer:T.Vector3) {
+export function growTree(seed:number, viewer:T.Vector3) {
   const rand=seeded(seed), between=(lo:number,hi:number)=>lo+(hi-lo)*rand();
   const wood:Splat[]=[], leaves:Splat[]=[], shadow:Splat[]=[];
   const bark=new T.Color(0x726358), silver=new T.Color(0x8a8071), moss=new T.Color(0x6d7057);
@@ -145,7 +146,7 @@ function growTree(seed:number, viewer:T.Vector3) {
       const run=between(.42,.97), dy=between(.19,.84);
       const twig=limb([base,base.clone().add(polar(heading+.21*sign,run*.56,dy*.27)),
         base.clone().add(polar(heading,run,dy))],between(.025,.044),.006);
-      const sun=.5+.5*Math.cos(heading+1.27), shade=between(-.56,.17)+.28*tier+.48*(sun-.5);
+      const shade=between(-.56,.17)+.28*tier;
       for(let k=0;k<5;k++){
         const s=.17+.80*(k+rand()*.46)/5, bearing=heading+(k%2?1:-1)*between(.40,1.17);
         spray(twig.getPointAt(s),bearing,between(.43,.76),between(-.19,.23),shade+between(-.09,.16),bare);
@@ -154,12 +155,6 @@ function growTree(seed:number, viewer:T.Vector3) {
   }
   const snag=spine.getPointAt(.22);
   limb([snag,snag.clone().add(v(-.29,.12,.14)),snag.clone().add(v(-.54,.36,.18))],.114,.035);
-  // Sunlit outer tips and shaded foliage under the fork read as one crown at a distance.
-  for (const leaf of leaves) {
-    const [x,y,z]=leaf.p;
-    const exposure=T.MathUtils.smoothstep(.46*x-.74*z+.78*y+.46*Math.hypot(x,z),2.3,5.8);
-    (leaf.c as T.Color).multiplyScalar(.42+.77*exposure);
-  }
   const mesh=cloud([...wood,...numberLeaves(leaves,rand)]);
   const surface=new Float32Array(4*(wood.length+leaves.length));
   wood.forEach((patch,i)=>{ const uv=barkUV.get(patch); if(uv) surface.set(uv,4*i); });
@@ -204,7 +199,13 @@ export class TreeField {
   private cellX=Infinity;
   private cellZ=Infinity;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
-    this.models=[305,9341,61702].map(seed=>growTree(seed,this.viewer));
+    this.models=treeSeeds.map(seed=>{
+      const model=growTree(seed,this.viewer);
+      const exposure=bakedBytes("oak-"+seed,model.geometry.getAttribute("center").count*4);
+      model.geometry.setAttribute("skyTransfer",new T.InstancedBufferAttribute(exposure,4,true));
+      model.material.defines.TREE_TRANSFER=1;
+      return model;
+    });
     this.chips=new WoodChips(floor);
     this.leaves=new FallingLeaves(floor);
     scene.add(this.chips.mesh,this.leaves.mesh);
@@ -342,6 +343,9 @@ export class TreeField {
     const plane=new T.Vector4(...cut.plane.normal.toArray(),cut.plane.constant);
     upper.uniforms.cutPlane={value:plane};scarred.uniforms.cutPlane={value:plane.clone().negate()};
     const d=(p:Splat)=>cut.plane.normal.x*p.p[0]+cut.plane.normal.y*p.p[1]+cut.plane.normal.z*p.p[2]+cut.plane.constant;
+    // The low trunk loses its overhead canopy. The moving crown retains its local bake.
+    delete scarred.defines.TREE_TRANSFER;
+    scarred.needsUpdate=true;
     const stump=stumpSection(model.geometry,cut.plane);
     mesh.geometry=stump;
     const lowerShadow=splatGeometry(model.shadowSamples.filter(p=>d(p)<0));

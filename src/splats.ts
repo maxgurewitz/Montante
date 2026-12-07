@@ -69,6 +69,10 @@ uniform vec4 cutPlane;
 uniform vec4 treeFlex;
 #endif
 #ifdef TREE_BOTANY
+#ifdef TREE_TRANSFER
+attribute vec4 skyTransfer;
+flat varying vec4 treeExposure;
+#endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
 #endif
@@ -293,6 +297,12 @@ void main() {
   #endif
   #ifdef TREE_BOTANY
     botany=treeSurface;
+    #ifdef TREE_TRANSFER
+      // Tree slots and fallen crowns use uniform scale. Carry the visibility
+      // lobe with their rotation, without changing its magnitude.
+      vec3 lobe=(15.*skyTransfer.rgb-7.)/7.;
+      treeExposure=vec4(mat3(modelMatrix)*lobe/length(modelMatrix[0].xyz),skyTransfer.a);
+    #endif
   #endif
   #ifdef TREE_SHED
     if(leafOrder>0. && leafOrder<=releasedLeaves){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -622,6 +632,9 @@ uniform mat4 modelViewMatrix;
 uniform vec3 treeViewer;
 #endif
 #ifdef TREE_BOTANY
+#ifdef TREE_TRANSFER
+flat varying vec4 treeExposure;
+#endif
 uniform sampler2D barkScan, leafScan;
 flat varying vec4 botany;
 #endif

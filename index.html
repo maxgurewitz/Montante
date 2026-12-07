@@ -62,6 +62,11 @@
           </button>
         </section>
       </header>
+      <section id="lighting-study" aria-label="Lighting study" hidden>
+        <label for="study-time">Time of day <output id="study-hour" for="study-time"></output></label>
+        <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
+        <label class="study-toggle"><input id="study-bake" type="checkbox" checked> Baked lighting</label>
+      </section>
       <div id="combat-footer">
         <div id="boss-hud" hidden>
           <strong id="boss-name">The Hollow Chimera</strong>

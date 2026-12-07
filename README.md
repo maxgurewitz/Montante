@@ -37,6 +37,10 @@ The [Grafted point fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixtur
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
+The [terrain and tree lighting study](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=lighting-study) frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view. The normal game advances the sky automatically.
+
+Run `pnpm bake:lighting` after changing the ground height generators or oak shapes. It rebuilds the seamless directional horizons and per-splat visibility in `src/light-bakes/`. The game reuses them for every patch and tree instance.
+
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
 ## Controls

@@ -30,6 +30,14 @@ export function dressTree(mat: T.ShaderMaterial) {
 
 export const treeShading = /* glsl */ `
 #ifdef TREE_BOTANY
+  float treeSky=1., treeSun=1.;
+  #ifdef TREE_TRANSFER
+    float openSky=clamp(treeExposure.a+.55*treeExposure.y,0.,1.);
+    float visible=clamp(treeExposure.a+dot(treeExposure.xyz,key),0.,1.);
+    treeSun=mix(1.,.12+.88*mix(visible,openSky,.38*daylight.diffusion),daylight.surfaceBake);
+    treeSky=mix(1.,.48+.52*openSky,daylight.surfaceBake);
+    lit=baseColor*(treeSky*fillLight+treeSun*sunlight*daylight.direct+emberColor*(.16+fireDiffuse))*mix(.82,1.13,coarse);
+  #endif
   if (botany.w > 0.) {
     // Each limb has its own unwrapped coordinate frame. Continue the scan
     // across every Gaussian on it, even after the crown has fallen.
@@ -46,7 +54,7 @@ export const treeShading = /* glsl */ `
     vec3 barkNormal = normalize(face + fiberX*slope.x + fiberY*slope.y);
     float sun = skyDiffuse(dot(barkNormal,key));
     float skyFill = .5+.5*barkNormal.y;
-    vec3 light = daylight.ambient*(.80+.41*skyFill)+daylight.direct*.88*sun+emberColor*(.12+max(0.,dot(barkNormal,emberLight.xyz)));
+    vec3 light = daylight.ambient*treeSky*(.80+.41*skyFill)+daylight.direct*treeSun*.88*sun+emberColor*(.12+max(0.,dot(barkNormal,emberLight.xyz)));
     float ridge = smoothstep(.11,.89,scan.b);
     lit = baseColor*mix(.26,2.22,ridge)*light;
   } else if (botany.w < 0.) {
@@ -58,7 +66,7 @@ export const treeShading = /* glsl */ `
     opacity *= smoothstep(.27,.76,leaf.a);
     float facing = dot(normalWorld,key);
     float transmission = .30*max(0.,-facing);
-    vec3 light = daylight.ambient+daylight.direct*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
+    vec3 light = daylight.ambient*treeSky+daylight.direct*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
     lit = baseColor*(.28+1.44*leaf.rgb*leaf.rgb)*light;
   }
 #endif

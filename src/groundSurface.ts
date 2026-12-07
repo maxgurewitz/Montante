@@ -1,3 +1,5 @@
+import { bakedBytes, horizonSize } from "./lightingBake";
+import { shadowReceiver } from "./shadowReceiver";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLightShader } from "./fairyLight";
@@ -99,12 +101,12 @@ class GroundCover {
 }
 
 const texels = 256;
-const bedPeriod = 3.9, shalePeriod = 6.3; // metres across one detail tile
-const heightRange = .16, slopeRange = 2;
+export const bedPeriod = 3.9, shalePeriod = 6.3; // metres across one detail tile
+export const heightRange = .16, slopeRange = 2;
 const index = (x: number,y: number) => 4*((y & (texels-1))*texels + (x & (texels-1)));
 
-function tile(pixels: Uint8Array) {
-  const texture = new T.DataTexture(pixels,texels,texels);
+function tile(pixels: Uint8Array, size=texels) {
+  const texture = new T.DataTexture(pixels,size,size);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   texture.magFilter = T.LinearFilter;
   texture.minFilter = T.LinearMipmapLinearFilter;
@@ -113,7 +115,7 @@ function tile(pixels: Uint8Array) {
   return texture;
 }
 
-function makeDetail() {
+export function makeDetail() {
   // Bed RG holds the colours of soil and turf; BA holds their heights. The
   // separate gradient map lets the GPU filter subpixel blades as it zooms out.
   const bed = new Uint8Array(texels*texels*4);
@@ -207,10 +209,12 @@ const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 const reliefShader = /* glsl */`
 ${rewardLampShader}
 ${daylightShader}
+${shadowReceiver}
 ${fairyLightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
+uniform sampler2D soilHorizon,turfHorizon,shaleHorizon;
 const mat2 shaleTurn=mat2(.8,.6,-.6,.8);
 const float bedPeriod=${bedPeriod}, shalePeriod=${shalePeriod}, heightRange=${heightRange};
 
@@ -244,6 +248,12 @@ vec2 parallax(GroundUV uv,vec2 ray,float turf,float stones) {
   return vec2(0.);
 }
 
+// RGBA samples the angular horizon toward +U, +V, -U, -V. Squared weights
+// interpolate smoothly across the cardinal headings, including tile boundaries.
+vec4 horizonWeights(vec2 dir) {
+  vec4 w=max(vec4(dir,-dir),0.);
+  return w*w/max(dot(dir,dir),.00001);
+}
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
   vec3 field=texture2D(groundCover,(pos+.5)/${span}.).rgb;
@@ -278,29 +288,45 @@ vec3 groundColor() {
   vec3 color=mix(mix(soil,gravelBed,gravel),straw,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
 
-  // Relief and the cast silhouettes receive the same grazing light.
   vec3 sun=daylight.direction;
-  float rise=heightAt(uv,offset+normalize(sun.xz)*.055,turf,stones)-reliefHeight(bed,shale,turf,stones);
-  float shadow=smoothstep(.010,.036,rise-.025*sun.y)*resolved;
-  float direct=skyDiffuse(dot(normal,sun))*(1.-(.82-.43*daylight.diffusion)*shadow);
-  vec3 light=(daylight.ambient+daylight.direct*direct)*(.81+.36*field.b)
+  float openSky=1., localSun=1.;
+  if(daylight.surfaceBake>.5) {
+    vec2 bedUV=uv.bed+offset/bedPeriod;
+    vec4 horizon=mix(textureGrad(soilHorizon,bedUV,uv.bedDx,uv.bedDy),
+                     textureGrad(turfHorizon,bedUV,uv.bedDx,uv.bedDy),turf);
+    vec4 chips=textureGrad(shaleHorizon,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy)*stones;
+    float bedAngle=dot(horizon,horizonWeights(sun.xz));
+    float chipAngle=dot(chips,horizonWeights(shaleTurn*sun.xz));
+    float obstruction=max(bedAngle,chipAngle);
+    float elevation=asin(clamp(sun.y,0.,1.))*.63662;
+    float softness=.035+.10*daylight.diffusion;
+    localSun=mix(.20,1.,smoothstep(-softness,softness,elevation-obstruction));
+    // Preserve integrated crevice shade once individual blades become subpixel.
+    openSky=1.-min(.49,.36*dot(horizon,vec4(1.))+.29*dot(chips,vec4(1.)));
+  }
+  float direct=skyDiffuse(dot(normal,sun))*localSun*projectedKeyVisibility();
+  vec3 light=(daylight.ambient*openSky+daylight.direct*direct)*(.81+.36*field.b)
     +fairyIrradiance(fairyPosition-terrainWorld,normal);
   if(lampSource.w>0.){
     vec4 lamp=lampAt(terrainWorld);
     light+=lampColor*lamp.w*max(0.,dot(normal,lamp.xyz))*.31831;
   }
-  return color*light;
+  vec3 halfLight=normalize(sun+normalize(view));
+  float glint=pow(max(0.,dot(normal,halfLight)),24.)*rock*.065*direct;
+  return color*light+daylight.direct*(glint*daylight.surfaceBake);
 }
 `;
 
 export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0), hatch=new T.Vector4(0,0,0,0)) {
   const cover = new GroundCover(seed), detail = makeDetail();
+  const horizons=["soil","turf","shale"].map(name=>tile(bakedBytes(name,4*horizonSize*horizonSize),horizonSize));
   const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v1";
+  material.customProgramCacheKey = () => "ground-relief-v2";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
+      soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });
     shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
@@ -310,6 +336,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
       '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= groundColor();');
   };
   material.addEventListener("dispose",()=>{
+    horizons.forEach(texture=>texture.dispose());
     detail.bed.dispose(); detail.slopes.dispose(); detail.shale.dispose(); cover.texture.dispose();
   });
   const field=new T.Vector3(),bed=new T.Vector3(),shale=new T.Vector3();

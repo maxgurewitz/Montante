@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
@@ -78,4 +79,8 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
     dayNight.setHour(originalHour);
     original.dispose(); copy.dispose(); geometry.dispose();
   }
+});
+
+test("the shipped horizons and tree visibility match the procedural source geometry", () => {
+  execFileSync(process.execPath,["tools/bake_lighting.mjs","--check"],{cwd:new URL("../",import.meta.url)});
 });

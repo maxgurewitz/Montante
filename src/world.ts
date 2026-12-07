@@ -1,3 +1,4 @@
+import { shadowReceiver } from "./shadowReceiver";
 import * as THREE from "three";
 
 import { dayNight, daylightShader } from "./dayNight";
@@ -54,9 +55,9 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     shader.uniforms.fairyPosition={value:fairyPosition};
     // The tuft geometry has baked crease shading. Use its blade orientation
     // for two-sided transmission as the light passes across the field.
-    shader.fragmentShader=daylightShader+'\nvarying vec3 tuftNormal, tuftGlow;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader=daylightShader+shadowReceiver+'\nvarying vec3 tuftNormal, tuftGlow;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb*=daylight.ambient+daylight.direct*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow;`);
+      diffuseColor.rgb*=daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow;`);
     shader.vertexShader=daylightShader+fairyLightShader+'\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       tuftNormal=normalize(mat3(instanceMatrix)*normal);
       tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
