@@ -93,7 +93,7 @@ test("pinned lessons survive reading time and inspection without repeating their
   assert.match(bubble.textContent,/left stick/);
   dialogue.setTutorialPrompt("Tap a gift on the cloth to take it.");
   tick(.016);
-  dialogue.explain("Feather cloak! You can jump twice.");
+  dialogue.explain("Feather cloak! Leap again in midair.");
   tick(.016);assert.match(bubble.textContent,/Feather cloak/);
   tick(8);tick(60);
   assert.match(bubble.textContent,/Tap a gift/);

@@ -3,7 +3,7 @@ import { before, after, test } from "node:test";
 import { Group, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
 import { createServer } from "vite";
 
-let server, motion, GroundDirt, KillFlash, drawRewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
+let server, motion, GroundDirt, KillFlash, drawRewards, rewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
 before(async () => {
   server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({VoiceDeck}=await server.ssrLoadModule("/src/gameSound.ts"));
@@ -12,7 +12,7 @@ before(async () => {
   motion = await server.ssrLoadModule("/src/motion.ts");
   ({ GroundDirt } = await server.ssrLoadModule("/src/groundDirt.ts"));
   ({ KillFlash } = await server.ssrLoadModule("/src/killFlash.ts"));
-  ({ drawRewards } = await server.ssrLoadModule("/src/bossRewards.ts"));
+  ({ drawRewards, rewards } = await server.ssrLoadModule("/src/bossRewards.ts"));
 });
 after(async () => { await server?.close(); });
 
@@ -28,6 +28,20 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
     assert.ok(!later.includes(id));
   }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
+});
+
+test("reward descriptions for inspection and pickup use no specific numbers", () => {
+  const quantities = [
+    /[\p{N}%]/u,
+    /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen)\b/i,
+    /\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?)\b/i,
+    /\b(first|second|thirds?|fourths?|fifths?|sixths?|sevenths?|eighths?|ninths?|tenths?|twice|thrice|double|triple|half|halves|quarters?|dozens?)\b/i,
+  ];
+  for (const {name,effect,touchEffect} of rewards) {
+    for (const description of new Set([effect, touchEffect ?? effect])) {
+      for (const quantity of quantities) assert.doesNotMatch(description, quantity, name);
+    }
+  }
 });
 
 test("rage accumulates lost vitality in tiers and gives every crossed threshold its own cry", () => {

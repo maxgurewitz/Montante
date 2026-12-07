@@ -46,14 +46,15 @@ function displayBerserkerArmbands(){
   }
   return pair;
 }
+// The fairy uses this copy for both inspection and pickup. Describe the effect in words, without stats or counts.
 export const rewards=[
   {id:"feathered-moccasins", name:"Feathered moccasins", effect:"You’ll sprint faster and take tighter turns.", model:displayBoots, footprint:[.52,.44]},
-  {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher and jump twice. Hold Leap to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
+  {id:"feather-cloak", name:"Feather cloak", effect:"You can leap higher. Press Leap again in midair to climb. Hold it as you fall to glide and steer.", model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", name:"Sanguine amethyst", effect:"Blood from your kills will flow back to heal you.", model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", name:"Gale gloves", effect:"Hold attack and keep circling the fighter with your mouse to spin your sword.", touchEffect:"Keep circling the attack stick to spin your sword.", model:displayGaleGloves, footprint:[.53,.48]},
-  {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a back leap to throw four bombs.", model:displayCinderBombs, footprint:[.35,.33]},
-  {id:"berserker-armbands", name:"Berserker armbands", effect:"You’ll attack 10% faster. Every 15 vitality you lose drives that to 16%, then 23%, then 30%. Ten seconds without a hit calms you.", model:displayBerserkerArmbands, footprint:[.49,.28]},
-  {id:"grafted-point", name:"Grafted point", effect:"It extends your blade’s reach by 50%.", model:displaySwordPoint, footprint:[.43,1.38]},
+  {id:"cinder-bombs", name:"Cinder bombs", effect:"Strike during a backward leap to scatter bombs in front of you.", model:displayCinderBombs, footprint:[.35,.33]},
+  {id:"berserker-armbands", name:"Berserker armbands", effect:"These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades.", model:displayBerserkerArmbands, footprint:[.49,.28]},
+  {id:"grafted-point", name:"Grafted point", effect:"It lengthens your sword. Spin with the Gale gloves and the blade stretches farther still.", model:displaySwordPoint, footprint:[.43,1.38]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
