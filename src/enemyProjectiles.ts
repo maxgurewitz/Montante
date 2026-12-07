@@ -7,6 +7,7 @@ import type { GroundDirt } from "./groundDirt";
 
 const gravity = 13;
 const rockRadius = .135;
+const greatarrowRadius = .184;
 let stone: T.Mesh | undefined;
 export function throwStoneModel() {
   if (!stone) {
@@ -148,7 +149,7 @@ export class EnemyProjectiles {
         if (!shot.embeddedFor) shot.mesh.visible=false;
         continue;
       }
-      const arrow=shot.kind==="greatarrow", radius=arrow ? .092 : rockRadius, g=arrow ? arrowGravity : gravity;
+      const arrow=shot.kind==="greatarrow", radius=arrow ? greatarrowRadius : rockRadius, g=arrow ? arrowGravity : gravity;
       const p=shot.mesh.position, v=shot.velocity;
       this.next.copy(p).addScaledVector(v,dt);this.next.y-=.5*g*dt*dt;
       const playerHit=fighterContact(p,this.next,before,after,radius);

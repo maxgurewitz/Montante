@@ -29,7 +29,7 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=monkey).
 
-Choose **Jackal greatbow** to practice against a lone wave-six archer. Watch for the long draw, then step across its line of fire or put a tree between you and the arrow. Closing the distance during the draw can provoke a stomp or a backhand. [Open the jackal fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=jackal).
+Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. Watch for the long draw, then step across its line of fire or put a tree between you and the arrow. Closing the distance during the draw can provoke a stomp or a backhand. [Open the jackal fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=jackal).
 
 Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped and ready. Leap backward and attack in the air to throw the first volley. [Open the Cinder bombs combat fixture](https://maxgurewitz.github.io/ashen-vigil/qa/?fixture=cinder-bombs).
 

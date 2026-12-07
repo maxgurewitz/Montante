@@ -275,7 +275,7 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, startingRewards: ["berserker-armbands"] },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
-  { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave },
+  { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;

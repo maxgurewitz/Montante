@@ -185,10 +185,11 @@ test("greatarrows take half the former flight time and can be sidestepped after 
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
     const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2();
     const target=feet.clone();target.y=.95;
-    // Close to the archer the player must start moving during the telegraph.
-    // At long range a sidestep from a standstill after release still works.
-    if (dodge && range<14) {
-      for(let lead=0; lead<(greatbow.release-greatbow.aimLock)*greatbow.duration; lead+=dt){
+    // Dodge when aim locks up close. At long range a step begun just
+    // before release builds enough speed to clear the wider arrow.
+    if (dodge) {
+      const leadTime=range<14 ? (greatbow.release-greatbow.aimLock)*greatbow.duration : .10;
+      for(let lead=0; lead<leadTime; lead+=dt){
         steer(speed,new Vector2(1,0),sprintSpeed,dt);feet.x+=speed.x*dt;
       }
     }
@@ -205,6 +206,20 @@ test("greatarrows take half the former flight time and can be sidestepped after 
     }
     assert.deepEqual(contacts,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
     assert.equal(shots.active,false);
+  }
+});
+
+test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
+  for (const [offset,expected] of [[.50,"fighter"],[.51,"ground"]]) {
+    const shots=new EnemyProjectiles(), fighter=new Vector3(offset,0,8), contacts=[];
+    shots.shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
+    for(let i=0;i<60 && shots.active;i++){
+      shots.advance(1/30,fighter,fighter,(_from,_to,radius)=>{
+        assert.equal(radius,.184);
+        return Infinity;
+      },kind=>contacts.push(kind));
+    }
+    assert.deepEqual(contacts,[expected]);
   }
 });
 
