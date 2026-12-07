@@ -996,6 +996,7 @@ const slamCutLead = { slam: .15, backSlam: .12 };
 let forwardLanding = -Infinity,
   backLanding = -Infinity,
   backLead = 0;
+const jumpInvincibilitySeconds = 0.5;
 let nextLeap = 0,
   invincibleUntil = 0,
   slamImpact = false,
@@ -1008,6 +1009,7 @@ function leap() {
   if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return;
   if (flight) {
     if (swing < 0 && (!bombCast || bombCast.released) && flight.arc.boost()) {
+      invincibleUntil = clock + jumpInvincibilitySeconds;
       if (bombCast) clearBombCast();
       if (flight.kind === "back") {
         const yaw = hero.root.rotation.y, speed = flight.travel.length();
@@ -1089,7 +1091,7 @@ function leap() {
   leavingFollowThrough = false;
   releaseTurnPlant();
   lastLeapPeak = 0;
-  invincibleUntil = clock + plantTime + duration * .83;
+  invincibleUntil = clock + jumpInvincibilitySeconds;
 }
 function leapStrike(): RunPose["special"] {
   if (flight) return flight.kind === "back" ? "backSlam" : "slam";
@@ -2031,9 +2033,6 @@ function updateHero(dt: number) {
     flight.elapsed += groundTime + airTime;
     const t = arc.doubled ? .23 + .77 * arc.phase : arc.phase;
     lastLeapPeak = arc.peak;
-    // Protect the first 83% of this trajectory, including any added airtime.
-    invincibleUntil = clock + Math.max(0, flight.plantTime - flight.elapsed)
-      + .83 * arc.remaining(hold) - .17 * arc.age;
     const plant = Math.min(1, flight.elapsed / flight.plantTime);
     const prevPlant = Math.min(1, previous / flight.plantTime);
     // Difference of integrated speeds, so a long frame crossing liftoff
