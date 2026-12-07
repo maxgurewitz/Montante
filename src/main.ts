@@ -3242,7 +3242,7 @@ async function prepareCombat() {
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;
   await Promise.all([
-    impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, rageSteam.mesh),
+    impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, bombs.burst.nails, rageSteam.mesh),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
   ]);

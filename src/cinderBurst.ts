@@ -3,6 +3,7 @@ import { dayNight, daylightShader } from "./dayNight";
 
 const smokeLife = 1.7;
 const shardLife = 1.3;
+const nailLife = 1.55;
 
 // Each instance belongs to a landing slot. Its geometry and spray pattern are
 // static; detonating a grenade only updates that slot's origin and birth time.
@@ -41,6 +42,18 @@ function potsherd() {
   return shape;
 }
 
+// The broad head, flat shank and pointed tip stay distinct as the nail turns.
+function ironNail() {
+  const profile = [
+    new T.Vector2(0,-.145), new T.Vector2(.049,-.145), new T.Vector2(.061,-.133),
+    new T.Vector2(.054,-.111), new T.Vector2(.025,-.107), new T.Vector2(.021,.096),
+    new T.Vector2(0,.186),
+  ];
+  const shape = new T.LatheGeometry(profile,5).toNonIndexed();
+  shape.computeVertexNormals();
+  return shape;
+}
+
 const eventShader = /* glsl */`
   attribute vec4 seed;
   uniform vec4 impacts[SLOTS];
@@ -51,6 +64,7 @@ const eventShader = /* glsl */`
 export class CinderBurst {
   readonly smoke:T.Mesh;
   readonly shards:T.Mesh;
+  readonly nails:T.Mesh;
   private readonly impacts:T.Vector4[];
   private readonly now = {value:0};
   private lastBirth = -Infinity;
@@ -132,17 +146,51 @@ export class CinderBurst {
         }`,
       fragmentShader:`varying vec3 tone; void main(){gl_FragColor=vec4(tone,1.);}`
     }));
+    this.nails = new T.Mesh(instances(ironNail(),slots,13),new T.ShaderMaterial({
+      uniforms,defines,
+      vertexShader:eventShader+daylightShader+`
+        varying vec3 tone;
+        void main() {
+          vec4 hit=impacts[int(seed.x)];
+          float age=now-hit.w;
+          if(age<0. || age>=${nailLife}){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float angle=seed.y+hit.w*3.1;
+          vec2 radial=vec2(cos(angle),sin(angle));
+          float flight=.40+.32*seed.w, airborne=min(age,flight);
+          float landed=max(0.,age-flight), bounce=flight*.23, hop=min(landed,bounce);
+          float travel=(4.3+2.1*seed.z)*(airborne-.28*airborne*airborne+.42*hop);
+          float tilt=.22+.52*seed.w+(seed.z-.5)*16.*airborne;
+          float restTilt=3.14159*floor(tilt/3.14159+.5);
+          tilt=mix(tilt,restTilt,smoothstep(0.,bounce,landed));
+          vec3 axis=vec3(radial.x*cos(tilt),sin(tilt),radial.y*cos(tilt));
+          vec3 side=vec3(-radial.y,0.,radial.x);
+          mat3 frame=mat3(side,axis,cross(side,axis));
+          vec3 p=hit.xyz;
+          p.xz+=radial*travel;
+          p.y+=.052+7.9*(airborne*(flight-airborne)+hop*(bounce-hop))+.13*abs(sin(tilt));
+          float size=(.90+.30*seed.w)*(1.-smoothstep(1.16,${nailLife},age));
+          vec3 n=frame*normal;
+          vec3 eye=normalize(cameraPosition-p);
+          float glint=pow(max(0.,dot(n,normalize(eye+daylight.direction))),18.);
+          vec3 iron=mix(vec3(.15,.16,.17),vec3(.32,.34,.35),step(position.y,-.11));
+          tone=iron*(daylight.ambient+daylight.direct*skyDiffuse(dot(n,daylight.direction)));
+          tone+=daylight.direct*.70*glint+vec3(.62,.31,.12)*exp(-14.*age);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(p+frame*position*size,1.);
+        }`,
+      fragmentShader:`varying vec3 tone; void main(){gl_FragColor=vec4(tone,1.);}`
+    }));
     this.smoke.name = "Cinder smoke";
     this.shards.name = "Cinder shrapnel";
+    this.nails.name = "Cinder nails";
     this.smoke.renderOrder = 1;
-    this.smoke.frustumCulled = this.shards.frustumCulled = false;
+    this.smoke.frustumCulled = this.shards.frustumCulled = this.nails.frustumCulled = false;
     this.reset();
   }
 
   reset() {
     for (const hit of this.impacts) hit.w = -1e6;
     this.lastBirth = -Infinity;
-    this.smoke.visible = this.shards.visible = false;
+    this.smoke.visible = this.shards.visible = this.nails.visible = false;
   }
 
   burst(slot:number, point:T.Vector3, time:number) {
@@ -154,5 +202,6 @@ export class CinderBurst {
     this.now.value = time;
     this.smoke.visible = time-this.lastBirth < smokeLife;
     this.shards.visible = time-this.lastBirth < shardLife;
+    this.nails.visible = time-this.lastBirth < nailLife;
   }
 }

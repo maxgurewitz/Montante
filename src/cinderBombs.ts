@@ -82,7 +82,7 @@ export class CinderBombs {
 
   constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void) {
     this.belt=new BombBelt(this.hand,thigh);
-    this.root.add(this.hand,this.burst.smoke,this.burst.shards);
+    this.root.add(this.hand,this.burst.smoke,this.burst.shards,this.burst.nails);
     this.reset();
   }
   reset() {

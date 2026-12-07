@@ -146,9 +146,11 @@ test("pausing holds the volley and an interruption only cancels grenades still i
   assert.equal(kit.remaining(3),bombs.bombCooldown-3);
 });
 
-test("smoke and shrapnel start at each landing and can outlive the grenade flash",()=>{
+test("smoke, shell fragments and nails burst at each landing and clear after the volley",()=>{
   const kit=new bombs.CinderBombs(), palm=new Vector3(-17,1.8,48);
-  const {smoke,shards}=kit.burst, hits=[];
+  const {smoke,shards,nails}=kit.burst, hits=[];
+  const debris=[smoke,shards,nails];
+  assert.ok(debris.every(mesh=>mesh.parent===kit.root));
   let clock=8;
   const step=now=>{
     kit.update(now-clock,p=>hits.push(p.clone()),now);
@@ -164,11 +166,11 @@ test("smoke and shrapnel start at each landing and can outlive the grenade flash
   }
   kit.release(palm,.8,8,3,()=>.5);
   step(times[0]-.001);
-  assert.ok(!smoke.visible && !shards.visible);
+  assert.ok(debris.every(mesh=>!mesh.visible));
   for(const [i,time] of times.entries()){
     step(time+.012);
     assert.equal(hits.length,i+1);
-    for(const mesh of [smoke,shards]){
+    for(const mesh of debris){
       assert.ok(mesh.visible);
       const hit=mesh.material.uniforms.impacts.value[i];
       assert.ok(new Vector3(hit.x,hit.y,hit.z).distanceTo(hits[i])<1e-8);
@@ -177,19 +179,19 @@ test("smoke and shrapnel start at each landing and can outlive the grenade flash
   }
   const finish=times.at(-1);
   step(finish+.65);
-  assert.ok(smoke.visible && shards.visible);
+  assert.ok(debris.every(mesh=>mesh.visible));
   step(finish+1.4);
-  assert.ok(smoke.visible && !shards.visible);
+  assert.ok(smoke.visible && nails.visible && !shards.visible);
   step(finish+2);
-  assert.ok(!smoke.visible && !shards.visible);
+  assert.ok(debris.every(mesh=>!mesh.visible));
   assert.equal(hits.length,4);
   kit.release(palm,0,24,4,()=>.5);
   step(25);
-  assert.ok(smoke.visible && shards.visible);
+  assert.ok(debris.every(mesh=>mesh.visible));
   kit.reset();
   clock=0;
   step(0);
-  assert.ok(!smoke.visible && !shards.visible);
+  assert.ok(debris.every(mesh=>!mesh.visible));
   assert.ok(smoke.material.uniforms.impacts.value.every(p=>p.w<0));
 });
 
