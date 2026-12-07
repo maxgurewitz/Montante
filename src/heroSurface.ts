@@ -2,7 +2,7 @@ import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
 import { bodySurface, fitClothing } from "./fittedAnatomy";
-import { greatsword as bladeShape, swordPoint } from "./greatsword";
+import { graftSections, montanteSections, swordPoint, type BladeSection } from "./greatsword";
 
 export type HeroPart =
   | "hip"
@@ -966,117 +966,106 @@ function foot(s: Surface) {
   }
 }
 
-function greatsword(s: Surface) {
-  s.loft(
-    [
-      [-0.32, 0.042, 0.039],
-      [-0.29, 0.044, 0.041],
-      [0.213, 0.042, 0.039],
-      [0.30, 0.042, 0.039],
-    ],
-    0x59453a,
-    hide,
-    15,
-    19,
-  );
-  for (let i = 0; i < 11; i++) {
-    s.seam(
-      lineAt((t) => {
-        const a = t * tau;
-        return vector(
-          0.044 * Math.sin(a),
-          -0.32 + 0.055 * (i + t),
-          0.042 * Math.cos(a),
-        );
-      }, 12),
-      0.005,
-      0xa08b6b,
-      hide,
-    );
-  }
-  s.sheet((u,v) => vector(.042*v*Math.cos(u*tau), -.32, .039*v*Math.sin(u*tau)),
-    15, 4, 0x49392f, hide);
-  // A black forged slab with planar faces, two long ground bevels and a
-  // displaced chisel point. All strips share their boundary vertices.
-  const {heel, taperStart, tip, heelHalfWidth, taperHalfWidth, tipHalfWidth, tipOffset} = bladeShape;
-  const tipFraction = (y: number) => clamp((y - taperStart) / (tip - taperStart));
-  const halfWidth = (y: number) => {
-    if (y < taperStart) return mix(heelHalfWidth, taperHalfWidth, (y - heel) / (taperStart - heel));
-    return mix(taperHalfWidth, tipHalfWidth, tipFraction(y));
-  };
-  const sections = [-1, -0.77, -0.08, 0.8, 1],
-    depths = [0.002, 0.034, 0.045, 0.033, 0.002];
-  const forged = { m: 0.085, rough: 0.71 };
-  for (const side of [-1, 1])
-    for (let k = 0; k < 4; k++) {
-      const blade: Sheet = (u, v) => {
-        const y = mix(heel, tip, v);
-        const taper = Math.max(.06, 1 - tipFraction(y));
-        return vector(
-          tipOffset * tipFraction(y) + mix(sections[k], sections[k + 1], u) * halfWidth(y),
-          y,
-          side * mix(depths[k], depths[k + 1], u) * taper,
-        );
-      };
-      const edge = k === 0 || k === 3;
-      const color: Pigment = (u, v) => {
-        if (v < 0.092) return edge ? 0x707574 : 0x33393d;
-        if (edge) return k === 0 ? 0x849296 : 0xc6c8bb;
-        return k === 1 ? 0x343c43 : 0x292f35;
-      };
-      s.sheet(blade, edge ? 3 : 6, 44, color, edge ? silver : forged, 0.0015);
-      if (!edge)
-        for (const start of [0.11, 0.37, 0.69]) {
-          const mark = lineAt((t) => {
-            const point = blade(0.36 + 0.23 * t, start + 0.011 * t);
-            point.z += side * 0.0018;
-            return point;
-          }, 3);
-          s.seam(mark, 0.0015, 0x626969, iron);
-        }
+// Sample both faces of the steel. The central fuller fades into a raised
+// diamond ridge, so the highlight changes sides when the blade rolls.
+function bladeSteel(s: Surface, rows: readonly BladeSection[]) {
+  const across = [0, .13, .23, .78, 1];
+  const diamond = [1, .89, .81, .31, .045], fluted = [.63, .64, .99, .70, .07];
+  for (let row=1; row<rows.length; row++) {
+    const a=rows[row-1], b=rows[row];
+    for (const face of [-1,1]) for (const edge of [-1,1]) {
+      for (let k=0; k<across.length-1; k++) {
+        const facet: Sheet = (u,v) => {
+          const relief = mix(diamond[k],diamond[k+1],u);
+          const fuller = mix(fluted[k],fluted[k+1],u);
+          return vector(edge*mix(a[1],b[1],v)*mix(across[k],across[k+1],u), mix(a[0],b[0],v),
+            face*mix(a[2],b[2],v)*mix(relief,fuller,mix(a[3],b[3],v)));
+        };
+        const burnished = edge*face>0;
+        const broadFace = burnished ? 0xb7bdc0 : 0x929a9f;
+        const edgeColor = burnished ? 0xe0dfd7 : 0xc9cfd0;
+        const pigment: Pigment = (_u,v) => {
+          if (k===3) return edgeColor;
+          if (k===0 && mix(a[3],b[3],v)>.4) return 0x898f95;
+          return broadFace;
+        };
+        s.sheet(facet,k===2 ? 3 : 1,Math.max(2,Math.ceil((b[0]-a[0])*44)),pigment,
+          k===3 ? silver : steel, .0009);
+      }
     }
-  // Close the flat heel across the full blade width where the grip enters it.
-  for (let k=0; k<sections.length-1; k++) {
-    s.sheet((u,v) => vector(
-      heelHalfWidth*mix(sections[k],sections[k+1],u),
-      heel,
-      (2*v-1)*mix(depths[k],depths[k+1],u),
-    ), 6, 4, 0x42484a, forged);
   }
 }
 
-// The open socket jackets the old chisel point. Both versions use weapon
-// coordinates so blood marks and the reflected kill flash run across the joint.
+function greatsword(s: Surface) {
+  // Long oval leather grip with a helical lap and dark turned ferrules.
+  const gripStart=-.415, gripEnd=.26, wraps=16;
+  for (let i=-1; i<wraps; i++) {
+    s.sheet((u,v)=>{
+      const f=clamp((i+u+v)/wraps), a=u*tau;
+      const welt=.0035*Math.sin(Math.PI*v)**.7;
+      return vector((.025+.011*f+welt)*Math.sin(a),mix(gripStart,gripEnd,f),
+        (.023+.008*f+welt)*Math.cos(a));
+    },16,5,(_u,v)=>v<.2 ? 0x211e20 : v>.7 ? 0x353134 : 0x423c3b,hide);
+  }
+  const darkSteel = { m: .42, rough: .39 };
+  belt(s,-.405,.029,.026,.009,0x50565a,darkSteel);
+  belt(s,.253,.039,.035,.012,0x50565a,darkSteel);
+  // Pear pommel: a narrow neck opens into a weighted, rounded end.
+  s.loft([[-.534,.004,.004],[-.528,.026,.024],[-.512,.043,.039],[-.484,.047,.043],
+    [-.463,.041,.038],[-.439,.029,.027],[-.419,.024,.023],[-.409,.024,.023]],
+    0x41474c,darkSteel,22,20);
+
+  // Straight quillons, subtly flared at the ends. An oval side ring arches
+  // out of each face, with open space between the ring, blade and quillons.
+  const guardY=.274, guardSpan=.34;
+  s.sheet((u,v)=>{
+    const x=2*v-1, at=Math.abs(x), a=tau*u+Math.PI/4;
+    const flare=1+.5*T.MathUtils.smoothstep(at,.80,1);
+    const ry=(.011+.008*(1-at)**4)*flare;
+    return vector(x*guardSpan,guardY-.009*at+ry*power(Math.sin(a),.55),
+      (.012+.009*(1-at)**4)*flare*power(Math.cos(a),.55));
+  },12,42,0x666768,iron);
+  for (const side of [-1,1]) {
+    s.sheet((u,v)=>vector(side*guardSpan,guardY-.009+.0165*v*power(Math.sin(tau*u+Math.PI/4),.55),
+      .018*v*power(Math.cos(tau*u+Math.PI/4),.55)),12,3,0x747676,iron);
+    const ring: Sheet=(u,v)=>{
+      const a=v*Math.PI, tube=tau*u;
+      return vector((.131+.011*Math.cos(tube))*Math.cos(a),
+        guardY+.022*Math.sin(a)+.010*Math.sin(tube),
+        side*(.004+(.092+.011*Math.cos(tube))*Math.sin(a)));
+    };
+    s.sheet(ring,12,28,0x4e5052,darkSteel);
+  }
+  s.box([0,.281,0],.044,.020,.024,0x626569,iron);
+  bladeSteel(s,montanteSections);
+
+  // Paired integral parrying hooks have a swept heel and a faceted point.
+  for (const side of [-1,1]) for (const face of [-1,1]) {
+    for (const upper of [false,true]) {
+      const hook: Sheet=(u,v)=>{
+        const reach=1-v;
+        const rootY=upper ? .652 : .543;
+        const edgeY=mix(rootY,.651,v)+(upper ? -.016 : .017)*Math.sin(Math.PI*v);
+        const ridgeY=mix(.596,.651,v);
+        return vector(side*mix(.031,.124,v),mix(ridgeY,edgeY,u),
+          face*reach*mix(.014,.0016,u));
+      };
+      s.sheet(hook,3,10,upper ? 0xbfc5c5 : 0x90999f,steel,.001);
+    }
+  }
+}
+
 export function buildSwordPoint(): Splat[] {
   const s = new Surface();
-  const { socket, taperStart, halfWidth, tip } = swordPoint;
-  const sections = [-1, -.77, -.08, .8, 1], depths = [.003, .038, .049, .037, .003];
-  const rows = [
-    [socket, .177, 1.08, .009], [socket + .037, .178, 1.08, .009],
-    [socket + .057, .173, 1, .009], [taperStart, halfWidth, .83, .011],
-    [tip, bladeShape.tipHalfWidth, .043, bladeShape.tipOffset],
-  ];
-  for (const side of [-1, 1]) {
-    for (let r = 1; r < rows.length; r++) {
-      const a = rows[r-1], b = rows[r];
-      for (let k = 0; k < sections.length-1; k++) {
-        const bevel = k === 0 || k === 3;
-        const facet: Sheet = (u,t) => vector(
-          mix(a[3],b[3],t) + mix(a[1],b[1],t) * mix(sections[k],sections[k+1],u),
-          mix(a[0],b[0],t),
-          side * mix(depths[k],depths[k+1],u) * mix(a[2],b[2],t),
-        );
-        const color = r < 3 ? (bevel ? 0xa4a49d : 0x514e49) :
-          bevel ? (k === 0 ? 0x879599 : 0xc6c8bb) : (k === 1 ? 0x41484c : 0x333a3e);
-        s.sheet(facet, bevel ? 3 : 6, Math.max(2,Math.ceil((b[0]-a[0])*28)), color, bevel ? silver : blackened);
-      }
-    }
-    // The dark hollow at the mouth slips over the old blade. Leave it open
-    // between the lips so the socket reads as a fitting on the cloth.
-    s.sheet((u,t) => vector(.009+(u*2-1)*.17,socket,side*mix(.028,.045,t)*(1-.6*Math.abs(2*u-1))),
-      22, 3, 0x888681, iron);
-    for (const x of [-.085,.09])
-      s.stud(vector(x,socket+.092,side*.044),.013,0x979286,steel);
+  bladeSteel(s,graftSections);
+  // Two burnished lips frame the open mouth of the sleeve.
+  for (const face of [-1,1]) {
+    s.sheet((u,v)=>{
+      const x=2*u-1;
+      return vector(.029*x,swordPoint.socket,face*mix(.0075,.0115,v)*(1-.94*Math.abs(x)));
+    },10,3,0x85898b,steel,.0008);
+    s.seam([[-.023,swordPoint.socket+.033,face*.003],[0,swordPoint.socket+.033,face*.012],
+      [.023,swordPoint.socket+.033,face*.003]],.0019,0x696b6c,iron);
   }
   return s.items;
 }

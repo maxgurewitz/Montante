@@ -1269,6 +1269,10 @@ void main() {
     small = mix(small,.5,smoothstep(.55,1.8,length(fwidth(brush))));
     vec3 relief = vec3(coarse-.5, small-.5, .55-coarse*.42-small*.58);
     vec3 worldRelief = transpose(mat3(viewMatrix)) * mat3(modelViewMatrix) * relief;
+    #ifdef SWORD_BLADE
+      // Polished bevels carry a continuous reflection along the cutting edge.
+      worldRelief *= .24;
+    #endif
     vec3 plateNormal = normalize(normalWorld + worldRelief * (.43+.36*roughness));
     vec3 reflected = reflect(-viewDirection,plateNormal);
     vec3 reflection = skyReflection(reflected,roughness);

@@ -3,6 +3,7 @@ import { prepareSkinCells, skinCells } from "./skinCells";
 import type { CapeCloth } from "./cape";
 import type { Figure } from "./figures";
 import type { Blow } from "./sever";
+import { bladeHalfWidthAt, bladeLength } from "./greatsword";
 
 // A bounded set of bone-local marks follows the actual splat surface,
 // including switches between the near and far character geometry.
@@ -73,7 +74,7 @@ export class FighterBlood {
     // Marks live in the steel's rest coordinates as the spinning blade extends.
     const restTip = g.bladeHeel.position.y + g.restingBladeLength;
     const height = T.MathUtils.lerp(g.bladeHeel.position.y, restTip, blow.edgeFraction);
-    const x = Math.min(0.14, (restTip - height) * 0.36) * (blow.edgeSide || 1);
+    const x = .85 * bladeHalfWidthAt(height, g.restingBladeLength > bladeLength) * (blow.edgeSide || 1);
     const rand = Math.random;
     this.mark(blade, new T.Vector3(x, height, 0), lethal ? 0.17 : 0.13, true);
     this.mark(

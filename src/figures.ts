@@ -88,10 +88,10 @@ interface Bone extends CorpseBone {
   geometryKey: string;
 }
 const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
-function acquire(key: string, draw: () => Splat[]) {
+function acquire(key: string, useDistanceLod: boolean, draw: () => Splat[]) {
   let part = parts.get(key);
   if (!part) {
-    part = { mesh: cloud(draw(), true, key.startsWith("enemy")), users: 0 };
+    part = { mesh: cloud(draw(), useDistanceLod, key.startsWith("enemy")), users: 0 };
     parts.set(key, part);
   }
   part.users++;
@@ -271,7 +271,8 @@ export class Figure {
           )
         : undefined;
       node.add(
-        acquire(geometryKey, () =>
+        // Body-sized LOD cells would merge the narrow bevels and fill the guard rings.
+        acquire(geometryKey, kind !== "weapon", () =>
           layout
             ? sculptSamples(layout)
             : beast

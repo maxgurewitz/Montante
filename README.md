@@ -2,7 +2,7 @@
 
 [Play Montante](https://maxgurewitz.github.io/Montante/) · [Open the QA fixture picker](https://maxgurewitz.github.io/Montante/qa/)
 
-A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman fights horned beasts among the ruins of an abbey under a changing sky.
+A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
 [Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
 
