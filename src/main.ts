@@ -247,7 +247,7 @@ for (const channel of ["game", "effects"] as const) {
 }
 // Touch activation arrives on release. Keyboard entry and a browser-generated
 // accessible button click can unlock the same mixer.
-for (const gesture of ["pointerup", "keydown", "click"]) {
+for (const gesture of ["touchend", "pointerup", "keydown", "click"]) {
   window.addEventListener(gesture, () => sound.unlock(), { capture: true, passive: true });
 }
 const gait: RunPose = {

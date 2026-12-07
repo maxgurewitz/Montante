@@ -25,6 +25,14 @@ type Voice = typeof beastNames[number] | typeof headNames[number];
 type Family = "Stalk" | "Attack" | "Warning";
 const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
 
+function setAudioSession(type: "playback" | "auto") {
+  // WebKit's default Web Audio route follows the iPhone's Ring/Silent switch.
+  try {
+    const session = (navigator as Navigator & {audioSession?: {type: string}}).audioSession;
+    if (session && session.type !== type) session.type = type;
+  } catch { /* Embedded browsers may restrict the session type. */ }
+}
+
 // Each animal works through its own repertoire. Also avoid another member
 // of the pack answering with the same take when there is a choice.
 export class VoiceDeck {
@@ -102,14 +110,17 @@ export class GameSound {
     this.muted = !this.muted;
     try { localStorage.setItem("ashen-vigil-muted", this.muted ? "1" : "0"); } catch { /* Optional storage. */ }
     if(this.master && this.context)this.master.gain.setTargetAtTime(this.muted?0:this.volume.game/100,this.context.currentTime,.012);
-    if (this.muted) this.stopAll();
-    else this.unlock();
+    if (this.muted) {
+      this.stopAll();
+      setAudioSession("auto");
+    } else this.unlock();
   }
 
   // Called inside a user gesture, including touchend/click on mobile. Only
   // decoded audio is retained. A missed cue never plays later, out of sync.
   unlock() {
-    if (this.muted) return;
+    if (this.muted || !this.active) return;
+    setAudioSession("playback");
     try {
       if (!this.context) {
         const ctx = new AudioContext({ latencyHint: "interactive" });
@@ -127,6 +138,13 @@ export class GameSound {
         this.effects = effects;
         this.context = ctx;
         this.master = master;
+        // Start a source on the gesture itself. The first real effect may only
+        // arrive after the gesture ends, when WebKit can no longer unlock output.
+        const prime = ctx.createBufferSource();
+        prime.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        prime.connect(effects);
+        prime.onended = () => prime.disconnect();
+        prime.start();
       }
       const ctx = this.context;
       if (ctx.state !== "running") void ctx.resume().catch(() => {});
@@ -136,7 +154,11 @@ export class GameSound {
 
   setActive(active: boolean) {
     this.active = active;
-    if (!active) this.stopAll();
+    if (active) this.unlock();
+    else {
+      this.stopAll();
+      setAudioSession("auto");
+    }
   }
 
   private stopAll() {
