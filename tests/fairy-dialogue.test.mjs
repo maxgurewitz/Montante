@@ -126,33 +126,70 @@ test("disabling the tutorial removes its current, queued and pinned lines while 
   tick(.016,true);assert.match(bubble.textContent,/choose a gift/);
 });
 
+test("the pack introduction queues movement once, even if the player acts while the fairy speaks",async()=>{
+  const {fairyWords,prompts}=await server.ssrLoadModule("/src/fairyScript.ts");
+  for(const controls of Object.values(prompts)) for(const movesEarly of [false,true]){
+    const {dialogue,bubble,calls,tick}=scene();
+    dialogue.say(fairyWords.packLesson,true);
+    dialogue.queueTutorialPrompt(controls.move);
+    dialogue.setTutorialPrompt(controls.move);
+    tick(.01);
+    if(movesEarly) {
+      dialogue.setTutorialPrompt(controls.attack);
+      dialogue.queueTutorialPrompt(controls.attack);
+      dialogue.setTutorialPrompt(undefined);
+    }
+    tick(10);
+    assert.equal(bubble.textContent,controls.move);
+    if(!movesEarly) {
+      tick(60);
+      assert.equal(bubble.textContent,controls.move);
+      dialogue.setTutorialPrompt(controls.attack);
+    }
+    tick(10);
+    assert.equal(bubble.textContent,controls.attack);
+    if(!movesEarly) {
+      dialogue.queueTutorialPrompt(controls.attack);
+      dialogue.setTutorialPrompt(undefined);
+    }
+    tick(10);
+    assert.ok(bubble.hidden);
+    assert.deepEqual(calls,[fairyWords.packLesson,controls.move,controls.attack]);
+  }
+});
+
 test("fairy lessons follow the opening actions and the first three packs on both controls", async()=>{
   const {FairyTutorial}=await server.ssrLoadModule("/src/fairyTutorial.ts");
   for(const touch of [false,true]){
     const tutorial=new FairyTutorial({getItem:()=>null,setItem(){}});
-    tutorial.reset(true);
+    tutorial.reset();
     const move=touch?/left stick/:/WASD/, gift=touch?/Tap a gift/:/Click a gift/;
-    assert.match(tutorial.prompt(touch,false),move);
+    assert.equal(tutorial.prompt(touch,false),undefined);
     assert.match(tutorial.prompt(touch,true),gift);
-    assert.match(tutorial.prompt(touch,true),move);
+    assert.doesNotMatch(tutorial.prompt(touch,true),move);
     tutorial.moved();
     assert.match(tutorial.prompt(touch,true),gift);
     assert.equal(tutorial.prompt(touch,false),undefined);
     assert.equal(tutorial.attacked(touch),undefined);
-    tutorial.enterWave(1);
+    tutorial.enterWave(1,true);
     assert.match(tutorial.waveLesson(touch),/whole pack.*heal/i);
+    assert.match(tutorial.prompt(touch,false),move);
+    tutorial.moved();
     const attack=tutorial.prompt(touch,false);
     assert.match(attack,touch?/right stick/:/left-click/);
     assert.equal(tutorial.attacked(touch),attack);
     assert.equal(tutorial.attacked(touch),undefined);
     assert.equal(tutorial.prompt(touch,false),undefined);
-    tutorial.enterWave(2);
+    tutorial.enterWave(2,true);
     assert.match(tutorial.waveLesson(touch),/moving as you swing/);
-    tutorial.enterWave(3);
+    tutorial.enterWave(3,true);
     assert.match(tutorial.waveLesson(touch),touch?/Tap Leap.*right stick/:/Space.*left-click/);
     assert.equal(tutorial.prompt(touch,false),undefined);
-    tutorial.enterWave(4);
+    tutorial.enterWave(4,true);
     assert.equal(tutorial.waveLesson(touch),undefined);
+    tutorial.reset();
+    tutorial.enterWave(1,false);
+    assert.equal(tutorial.movementPrompt(touch),undefined);
   }
 });
 
@@ -165,12 +202,12 @@ test("tutorial preferences survive reloads and only the first boss victory switc
   tutorial.setEnabled(false);
   tutorial=new FairyTutorial(store);
   assert.equal(tutorial.enabled,false);
-  tutorial.reset(true);tutorial.enterWave(1);
+  tutorial.reset();tutorial.enterWave(1,true);
   assert.equal(tutorial.waveLesson(false),undefined);
   assert.equal(tutorial.prompt(false,true),undefined);
   tutorial.setEnabled(true);assert.match(tutorial.prompt(false,true),/gift/);
   tutorial.bossDefeated();
   tutorial=new FairyTutorial(store);assert.equal(tutorial.enabled,false);
-  tutorial.setEnabled(true);tutorial.reset(true);tutorial.enterWave(5);tutorial.bossDefeated();
+  tutorial.setEnabled(true);tutorial.reset();tutorial.enterWave(5,true);tutorial.bossDefeated();
   assert.equal(new FairyTutorial(store).enabled,true);
 });

@@ -178,10 +178,14 @@ test("smoke, shell fragments and nails burst at each landing and clear after the
     }
   }
   const finish=times.at(-1);
+  step(finish+.12);
+  assert.ok(nails.visible);
+  step(finish+.31);
+  assert.ok(!nails.visible && smoke.visible && shards.visible);
   step(finish+.65);
-  assert.ok(debris.every(mesh=>mesh.visible));
+  assert.ok(smoke.visible && shards.visible);
   step(finish+1.4);
-  assert.ok(smoke.visible && nails.visible && !shards.visible);
+  assert.ok(smoke.visible && !nails.visible && !shards.visible);
   step(finish+2);
   assert.ok(debris.every(mesh=>!mesh.visible));
   assert.equal(hits.length,4);

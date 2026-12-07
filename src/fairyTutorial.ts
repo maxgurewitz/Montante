@@ -37,18 +37,22 @@ export class FairyTutorial {
     this.setEnabled(false);
   }
 
-  reset(opening: boolean) {
+  reset() {
     this.wave = 0;
-    this.needsMove = opening;
+    this.needsMove = false;
     this.needsAttack = false;
   }
 
-  enterWave(wave: number) {
+  enterWave(wave: number, normalRun: boolean) {
     this.wave = wave;
+    this.needsMove = normalRun && wave === 1;
     this.needsAttack = wave === 1;
   }
 
   moved() { this.needsMove = false; }
+  movementPrompt(touch: boolean) {
+    if (this.enabled && this.needsMove) return prompts[touch ? "touch" : "desktop"].move;
+  }
   attacked(touch: boolean) {
     if (!this.needsAttack) return;
     this.needsAttack = false;
@@ -67,8 +71,7 @@ export class FairyTutorial {
   prompt(touch: boolean, giftReady: boolean) {
     if (!this.enabled) return;
     const words = prompts[touch ? "touch" : "desktop"];
-    const action = giftReady ? words.gift : this.needsAttack ? words.attack : undefined;
-    if (this.needsMove) return giftReady ? words.moveGift : this.needsAttack ? words.moveAttack : words.move;
-    return action;
+    if (giftReady) return words.gift;
+    return this.movementPrompt(touch) ?? (this.needsAttack ? words.attack : undefined);
   }
 }

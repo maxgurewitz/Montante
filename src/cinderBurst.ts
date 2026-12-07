@@ -3,7 +3,7 @@ import { dayNight, daylightShader } from "./dayNight";
 
 const smokeLife = 1.7;
 const shardLife = 1.3;
-const nailLife = 1.55;
+const needleLife = .30;
 
 // Each instance belongs to a landing slot. Its geometry and spray pattern are
 // static; detonating a grenade only updates that slot's origin and birth time.
@@ -38,18 +38,6 @@ function potsherd() {
   }
   shape.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
   shape.setAttribute("color",new T.Float32BufferAttribute(colors,3));
-  shape.computeVertexNormals();
-  return shape;
-}
-
-// The broad head, flat shank and pointed tip stay distinct as the nail turns.
-function ironNail() {
-  const profile = [
-    new T.Vector2(0,-.145), new T.Vector2(.049,-.145), new T.Vector2(.061,-.133),
-    new T.Vector2(.054,-.111), new T.Vector2(.025,-.107), new T.Vector2(.021,.096),
-    new T.Vector2(0,.186),
-  ];
-  const shape = new T.LatheGeometry(profile,5).toNonIndexed();
   shape.computeVertexNormals();
   return shape;
 }
@@ -146,38 +134,53 @@ export class CinderBurst {
         }`,
       fragmentShader:`varying vec3 tone; void main(){gl_FragColor=vec4(tone,1.);}`
     }));
-    this.nails = new T.Mesh(instances(ironNail(),slots,13),new T.ShaderMaterial({
-      uniforms,defines,
+    // A screen-facing strip keeps a subpixel steel needle and its trailing blur
+    // readable from the gameplay camera, with one instanced draw for the whole volley.
+    this.nails = new T.Mesh(instances(new T.PlaneGeometry(2,2),slots,19),new T.ShaderMaterial({
+      uniforms,defines,transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
       vertexShader:eventShader+daylightShader+`
-        varying vec3 tone;
+        varying vec2 needleUV;
+        varying float body, trail, opacity;
+        varying vec3 steel;
         void main() {
           vec4 hit=impacts[int(seed.x)];
-          float age=now-hit.w;
-          if(age<0. || age>=${nailLife}){gl_Position=vec4(2.,2.,2.,1.);return;}
+          float t=(now-hit.w)/(${needleLife}*(.65+.35*seed.w));
+          if(t<0. || t>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
           float angle=seed.y+hit.w*3.1;
-          vec2 radial=vec2(cos(angle),sin(angle));
-          float flight=.40+.32*seed.w, airborne=min(age,flight);
-          float landed=max(0.,age-flight), bounce=flight*.23, hop=min(landed,bounce);
-          float travel=(4.3+2.1*seed.z)*(airborne-.28*airborne*airborne+.42*hop);
-          float tilt=.22+.52*seed.w+(seed.z-.5)*16.*airborne;
-          float restTilt=3.14159*floor(tilt/3.14159+.5);
-          tilt=mix(tilt,restTilt,smoothstep(0.,bounce,landed));
-          vec3 axis=vec3(radial.x*cos(tilt),sin(tilt),radial.y*cos(tilt));
-          vec3 side=vec3(-radial.y,0.,radial.x);
-          mat3 frame=mat3(side,axis,cross(side,axis));
-          vec3 p=hit.xyz;
-          p.xz+=radial*travel;
-          p.y+=.052+7.9*(airborne*(flight-airborne)+hop*(bounce-hop))+.13*abs(sin(tilt));
-          float size=(.90+.30*seed.w)*(1.-smoothstep(1.16,${nailLife},age));
-          vec3 n=frame*normal;
-          vec3 eye=normalize(cameraPosition-p);
-          float glint=pow(max(0.,dot(n,normalize(eye+daylight.direction))),18.);
-          vec3 iron=mix(vec3(.15,.16,.17),vec3(.32,.34,.35),step(position.y,-.11));
-          tone=iron*(daylight.ambient+daylight.direct*skyDiffuse(dot(n,daylight.direction)));
-          tone+=daylight.direct*.70*glint+vec3(.62,.31,.12)*exp(-14.*age);
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(p+frame*position*size,1.);
+          vec3 axis=normalize(vec3(cos(angle),.04+.34*seed.w,sin(angle)));
+          float reach=2.30+1.05*seed.z, travel=reach*t*(1.4-.4*t);
+          body=min(travel,.18+.08*seed.z);
+          trail=min(travel-body,.30+.13*seed.w)*(1.-.48*t);
+          float back=(1.-uv.y)*(body+trail);
+          vec3 point=hit.xyz+vec3(0.,.18,0.)+axis*(travel-back);
+          vec4 eye=modelViewMatrix*vec4(point,1.);
+          vec3 dir=mat3(modelViewMatrix)*axis;
+          vec2 tangent=dir.xy-dir.z*eye.xy/eye.z;
+          eye.xy+=position.x*.040*vec2(-tangent.y,tangent.x)/max(length(tangent),.001);
+          gl_Position=projectionMatrix*eye;
+          needleUV=vec2(position.x*.040,back);
+          opacity=1.-smoothstep(.37,1.,t);
+          steel=vec3(.27,.31,.35)*daylight.ambient+vec3(.30,.33,.36)*daylight.direct
+            +vec3(.58,.44,.29)*exp(-5.*t);
         }`,
-      fragmentShader:`varying vec3 tone; void main(){gl_FragColor=vec4(tone,1.);}`
+      fragmentShader:`
+        varying vec2 needleUV;
+        varying float body, trail, opacity;
+        varying vec3 steel;
+        void main(){
+          // Back measures from the outward-facing point toward the fading tail.
+          float back=needleUV.y, tail=clamp((back-body)/max(.001,trail),0.,1.);
+          float radius=mix(.010,.014,smoothstep(.24,1.,back/max(.001,body)))
+            *smoothstep(0.,.072,back)*(1.-tail);
+          float pixel=max(.001,fwidth(needleUV.x));
+          float edge=abs(needleUV.x);
+          float coverage=clamp((radius+.5*pixel-edge)/pixel,0.,min(1.,2.*radius/pixel));
+          float opacityTail=1.-smoothstep(body-.012,body+trail,back);
+          float alpha=opacity*coverage*opacityTail;
+          if(alpha<.012)discard;
+          vec3 highlight=steel*(1.+.62*(1.-smoothstep(0.,.010,edge)));
+          gl_FragColor=vec4(highlight,alpha);
+        }`
     }));
     this.smoke.name = "Cinder smoke";
     this.shards.name = "Cinder shrapnel";
@@ -202,6 +205,6 @@ export class CinderBurst {
     this.now.value = time;
     this.smoke.visible = time-this.lastBirth < smokeLife;
     this.shards.visible = time-this.lastBirth < shardLife;
-    this.nails.visible = time-this.lastBirth < nailLife;
+    this.nails.visible = time-this.lastBirth < needleLife;
   }
 }

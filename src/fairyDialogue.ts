@@ -43,7 +43,9 @@ export class FairyDialogue {
     if (this.current === invitation) this.finishLine();
   }
 
-  get tutorialPromptShown() { return this.promptSpoken; }
+  queueTutorialPrompt(text?: FairyText) {
+    if (text && !(text === this.prompt?.text && this.promptSpoken)) this.pending.push({text, tutorial: true});
+  }
 
   setTutorialPrompt(text?: FairyText) {
     if (text === this.prompt?.text) return;
@@ -92,7 +94,9 @@ export class FairyDialogue {
     const y = (1 - MathUtils.clamp(this.anchor.y, -1, 1)) * height * .5;
 
     if (!this.current) {
-      this.current = this.explanation ?? this.pending.shift() ?? this.prompt ?? invitation;
+      const next = this.explanation ?? this.pending.shift() ?? this.prompt ?? invitation;
+      // A queued control lesson stays pinned if the action is still outstanding.
+      this.current = this.prompt && next.tutorial && next.text === this.prompt.text ? this.prompt : next;
       this.explanation = undefined;
       if (this.current === invitation) this.invitationSpoken = true;
       this.remaining = Math.max(2.25, .8 + this.current.text.length / 16);

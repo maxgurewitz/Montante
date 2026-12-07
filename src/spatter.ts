@@ -41,6 +41,8 @@ export class FighterBlood {
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
       if (blade) {
+        material.uniforms.killPulse = original.uniforms.killPulse;
+        material.uniforms.killFrame = original.uniforms.killFrame;
         material.uniforms.cuttingLength = original.uniforms.cuttingLength;
         material.uniforms.bladeStretch = original.uniforms.bladeStretch;
       }

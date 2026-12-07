@@ -170,6 +170,46 @@ test("the fitted Whirlwind blade, its bloodied steel and its hitbox extend and r
   } finally {blood.reset();hero.dispose();}
 });
 
+test("edge blood stays on the steel while the kill sheen crosses both the base blade and its graft", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
+  const {killFlash}=await server.ssrLoadModule("/src/killFlash.ts");
+  const {bladeHalfWidthAt,greatsword}=await server.ssrLoadModule("/src/greatsword.ts");
+  const hero=new Figure(false,0), blood=new FighterBlood(hero);
+  const blade=hero.bladeHeel.parent.children[0], clean=blade.material;
+  // First stain the base, fit the point to the bloodied sword, then hit with the extension.
+  try {
+    for(const [index,edgeFraction] of [.57,.89].entries()){
+      const fitted=index===1;
+      hero.setSwordPoint(fitted);
+      if(fitted) assert.equal(hero.pointCaster.bones[0].node.material,blade.material);
+      const y=greatsword.heel+edgeFraction*hero.restingBladeLength;
+      blood.hit({point:new Vector3(40,1,0),edgeFraction,edgeSide:-1,speed:14},true);
+      const {uniforms,defines}=blade.material;
+      assert.ok(defines.BLADE_BLOOD && defines.SWORD_BLADE);
+      assert.equal(uniforms.killPulse,killFlash.uniform);
+      assert.equal(uniforms.killFrame,killFlash.frame);
+      const stain=uniforms.bloodMarks.value[index*2];
+      assert.ok(stain.w>0 && Math.abs(stain.y-y)<1e-6);
+      assert.ok(stain.x<0 && -stain.x<=bladeHalfWidthAt(y,fitted));
+      assert.ok(!fitted || y>greatsword.tip);
+      const mark=stain.clone();
+      killFlash.trigger(index,index*2);
+      killFlash.update(.06);
+      const early=uniforms.killPulse.value.y;
+      killFlash.update(.13);
+      assert.ok(early<.2 && uniforms.killPulse.value.y>.85 && uniforms.killPulse.value.x>0);
+      killFlash.update(.1);
+      assert.equal(uniforms.killPulse.value.x,0);
+      assert.deepEqual(stain,mark);
+    }
+    blood.reset();
+    assert.equal(blade.material,clean);
+    assert.equal(hero.pointCaster.bones[0].node.material,clean);
+  } finally {killFlash.reset();blood.reset();hero.dispose();}
+});
+
 test("the falling slam sweeps a height-scaled damage core inside the stagger ring", async () => {
   const {slamRadius,slamDamageFraction,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts");
   const volume=new SwordHitbox();

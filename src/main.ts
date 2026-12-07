@@ -389,8 +389,7 @@ tutorialToggle.checked = tutorial.enabled;
 tutorialToggle.onchange = () => {
   tutorial.setEnabled(tutorialToggle.checked);
   dialogue.clearTutorial();
-  const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
-  if (lesson) dialogue.say(lesson, true);
+  queueWaveLesson(game.dataset.controls === "touch");
 };
 const cancelRewardPress=bindRewardChoices(choicesUI,handleRewardChoice);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
@@ -528,15 +527,19 @@ function hud() {
   }
   el("wave").textContent = "Wave " + romans(wave);
 }
+function queueWaveLesson(touch: boolean) {
+  const lesson = tutorial.waveLesson(touch);
+  if (!lesson) return false;
+  dialogue.say(lesson, true);
+  dialogue.queueTutorialPrompt(tutorial.movementPrompt(touch));
+  return true;
+}
 function announceWave() {
-  tutorial.enterWave(wave);
-  const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
+  tutorial.enterWave(wave, !fixture);
   if (boss) {
     dialogue.clear();
     dialogue.say(fairyWords.boss);
-  } else if (lesson) {
-    dialogue.say(lesson, true);
-  } else {
+  } else if (!queueWaveLesson(game.dataset.controls === "touch")) {
     dialogue.say(wave === 1 ? fairyWords.firstPack : fairyWords.moreEnemies);
   }
 }
@@ -1143,10 +1146,7 @@ function strike(x: number, z: number) {
     }
   }
   setStrikeHeading(heading);
-  const attackLesson = tutorial.attacked(game.dataset.controls === "touch");
-  // A swing during the pack introduction earns credit. Still explain the
-  // controls once, for the normal reading time, without asking for another swing.
-  if (attackLesson && !dialogue.tutorialPromptShown) dialogue.say(attackLesson, true);
+  dialogue.queueTutorialPrompt(tutorial.attacked(game.dataset.controls === "touch"));
   if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
     const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
     bombCast={elapsed:0,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
@@ -3029,7 +3029,7 @@ function reset() {
   gait.impact = undefined;
   stride = 0;
   dialogue.clear();
-  tutorial.reset(!fixture);
+  tutorial.reset();
   cameraYaw = 0;
   velocity.set(0, 0);
   releaseTurnPlant();

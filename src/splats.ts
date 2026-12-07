@@ -1335,8 +1335,14 @@ void main() {
       }
     }
     if(stain>.001){
+      #ifdef BLADE_BLOOD
+      // A narrow polished edge reflects much more sky than cloth or skin.
+      vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55);
+      lit=mix(lit,coating,stain);
+      #else
       vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w);
       lit=mix(lit,coating,.91*stain);
+      #endif
       accent=max(accent,stain);
     }
   #endif
@@ -1430,7 +1436,11 @@ void main() {
     lit = baseColor * (.67 + .23*sky + .49*moon) + vec3(.012,.043,.084)*rim*rim;
   #else
     vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
-    lit+=baseColor*fairyIrradiance(toCompanion,normal);
+    vec3 diffusePigment=baseColor;
+    #ifdef BLADE_BLOOD
+      diffusePigment=mix(diffusePigment,vec3(.13,.004,.006),stain);
+    #endif
+    lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
   #endif
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
@@ -1463,11 +1473,13 @@ void main() {
     accent=1.;
   #endif
   #ifdef SWORD_BLADE
-    if(surface.y>=.295 && killPulse.x>.0001){
-      float along=(surface.y-.295)/cuttingLength + surface.x*.34;
+    if(surface.y>=${greatsword.heel} && killPulse.x>.0001){
+      float along=(surface.y-${greatsword.heel})/cuttingLength + surface.x*.34;
       float band=(along-mix(-.13,1.15,killPulse.y))/.081;
-      lit+=vec3(1.28,1.46,1.65)*killPulse.x*(exp(-band*band)+.17*exp(-.14*band*band));
-      accent=1.;
+      float glint=exp(-band*band);
+      lit+=vec3(1.28,1.46,1.65)*killPulse.x*(glint+.17*exp(-.14*band*band));
+      // Leave headroom on the polished steel so the traveling reflection reads in daylight.
+      accent=max(accent,.36+.64*glint);
     }
   #endif
   if(accent>.001 && killPulse.x>.0001)lit=mix(lit,gradeAccent(lit),clamp(accent,0.,1.));
