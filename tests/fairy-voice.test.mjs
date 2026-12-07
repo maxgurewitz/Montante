@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { createServer } from "vite";
-import { renderLine, scoreLine } from "../tools/fairy_voice.mjs";
+import { renderLine, scoreLine, sampleRate } from "../tools/fairy_voice.mjs";
 
 test("words keep their nonsense syllables across lines, while punctuation changes delivery", () => {
-  const phonetics = notes => notes.map(({seed,vowel,glide,onset}) => [seed,vowel,glide,onset]);
+  const phonetics = notes => notes.map(({seed,vowel,onset}) => [seed,vowel,onset]);
   const word = scoreLine("Chimera.", "explain");
   const question = scoreLine("Chimera?", "explain");
   const warning = scoreLine("Look out! The Hollow Chimera!", "alert");
@@ -15,6 +15,28 @@ test("words keep their nonsense syllables across lines, while punctuation change
   assert.ok(scoreLine("Go, go!", "invite")[1].at > scoreLine("Go go!", "invite")[1].at+.07);
   assert.deepEqual(renderLine("Chimera?", "explain"), renderLine("Chimera?", "explain"));
   assert.notDeepEqual(renderLine("Chimera?", "explain"), renderLine("Chimera.", "explain"));
+});
+
+test("the rendered voice can lift a question and settle a statement using the same vowel", () => {
+  function pitchNearEnd(text) {
+    const note=scoreLine(text,"explain")[0], pcm=renderLine(text,"explain");
+    const start=Math.floor(sampleRate*(note.at+.75*note.seconds));
+    let best=0, period=0;
+    for(let lag=Math.ceil(sampleRate/450);lag<=sampleRate/150;lag++){
+      let cross=0, left=0, right=0;
+      for(let i=start;i<start+400;i++){
+        const a=pcm[i], b=pcm[i+lag];
+        cross+=a*b;left+=a*a;right+=b*b;
+      }
+      const similarity=cross/Math.sqrt(left*right);
+      if(similarity>best){best=similarity;period=lag;}
+    }
+    assert.ok(best>.90,"the voiced vowel has a clear fundamental");
+    return sampleRate/period;
+  }
+  const statement=pitchNearEnd("Oh."), question=pitchNearEnd("Oh?");
+  assert.ok(statement>170 && statement<260);
+  assert.ok(question>statement*1.12 && question<350);
 });
 
 test("the baked bank covers every authored caption and gives each a distinct, audible take", async t => {

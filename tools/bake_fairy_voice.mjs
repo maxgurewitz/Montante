@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Mp3Encoder } from "@breezystack/lamejs";
-import { renderLine, sampleRate } from "./fairy_voice.mjs";
+import { renderLine, sampleRate, voiceSourceDigest } from "./fairy_voice.mjs";
 
 export function bakeFairyVoice(root, script) {
   const lines = [...script].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
   const key = createHash("sha256").update(JSON.stringify(lines))
+    .update(voiceSourceDigest)
     .update(readFileSync(join(root,"tools/fairy_voice.mjs")))
     .update(readFileSync(join(root,"tools/bake_fairy_voice.mjs")))
     .update(readFileSync(join(root,"node_modules/@breezystack/lamejs/package.json"))).digest("hex").slice(0,16);

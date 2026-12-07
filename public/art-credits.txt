@@ -27,6 +27,12 @@ https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
 Berserk by Kentaro Miura is the visual reference for the swordsman and beasts.
 Manga reference images and their publisher sources are listed in the repository.
 
+Fairy voice
+The invented syllables were synthesized with CMU Flite 2.2's US English SLT voice.
+The game reshapes their pitch and timing for each line of dialogue.
+https://github.com/festvox/flite
+https://github.com/festvox/flite/blob/master/COPYING
+
 Combat sounds
 Edited and layered from these CC0 recordings and sound effects.
 Kenney — RPG Audio. Cloth, belts, blade, wood and metal.
