@@ -57,7 +57,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     shader.fragmentShader=daylightShader+'\nvarying vec3 tuftNormal, tuftGlow;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb*=daylight.ambient+daylight.direct*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow;`);
-    shader.vertexShader=fairyLightShader+'\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    shader.vertexShader=daylightShader+fairyLightShader+'\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       tuftNormal=normalize(mat3(instanceMatrix)*normal);
       tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
       #include <project_vertex>`);

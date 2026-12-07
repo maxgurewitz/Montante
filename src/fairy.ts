@@ -1,4 +1,5 @@
 import * as T from "three";
+import { dayNight } from "./dayNight";
 import { FairyFigure } from "./fairyFigure";
 
 // Two separately hinged membranes share the same wing root in the drawing.
@@ -48,7 +49,7 @@ function aura() {
   ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
   const sprite=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false}));
-  sprite.scale.setScalar(2.5);sprite.renderOrder=3;
+  sprite.renderOrder=3;
   return sprite;
 }
 
@@ -67,6 +68,7 @@ export class Fairy {
   readonly root=new T.Group();
   private readonly body=new T.Group();
   private readonly figure=new FairyFigure();
+  private readonly halo=aura();
   private acceleration=0;
   private readonly wings: {pivot:T.Group;side:number;hind:boolean}[]=[];
   private readonly speed=new T.Vector3();
@@ -83,7 +85,7 @@ export class Fairy {
   constructor() {
     this.root.name="Fairy companion";
     this.root.scale.setScalar(.70);
-    this.root.add(this.body,aura());
+    this.root.add(this.body,this.halo);
     this.body.add(this.figure.mesh);
     const plane=new T.PlaneGeometry(.46,.51).rotateX(-Math.PI/2).translate(.46*(.5-8/256),0,0);
     for(const hind of [true,false]) {
@@ -164,6 +166,7 @@ export class Fairy {
   }
 
   update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean, gift?:T.Vector3, hover?:T.Vector3) {
+    this.halo.scale.setScalar(2.5 * dayNight.uniform.value.fairyGlowScale);
     this.time+=dt;
     if(this.touch)return this.touchShoulder(dt);
     const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);

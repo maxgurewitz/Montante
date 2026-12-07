@@ -18,6 +18,22 @@ test("a new run opens at 7:30 in the morning with the sun above the eastern hori
   assert.ok(solar.x > 0 && solar.y > 0);
 });
 
+test("the fairy glow narrows through dawn and regains its night radius through dusk", () => {
+  const cycle = new DayNightCycle();
+  const scale = hour => {
+    cycle.setHour(hour);
+    return cycle.uniform.value.fairyGlowScale;
+  };
+  assert.equal(scale(0), 1);
+  assert.equal(scale(7.5), .5);
+  assert.equal(scale(12), .5);
+  assert.equal(scale(21), 1);
+  for (const hour of [5.5, 6, 6.5, 7]) {
+    assert.ok(scale(hour - .01) > scale(hour));
+    assert.ok(Math.abs(scale(hour) - scale(24 - hour)) < 1e-12);
+  }
+});
+
 test("the sky and shadows cross midnight continuously at different frame rates", () => {
   for (const hz of [20, 60, 120]) {
     const cycle = new DayNightCycle();
