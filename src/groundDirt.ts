@@ -197,9 +197,22 @@ export class GroundDirt {
   }
   projectileImpact(point:T.Vector3, travel:T.Vector3, arrow:boolean) {
     if(arrow){
-      this.toe.copy(point);
+      // The broadhead excavates a forward fan of heavy spoil. Fine soil
+      // rolls out lower and wider around the same point of penetration.
       this.direction.set(travel.x,travel.z).normalize();
-      this.stepDust(this.direction,.95+T.MathUtils.clamp(-travel.y*.06,0,.55),true,1.65);
+      const steepness = Math.min(1, Math.max(0, -travel.y)/Math.max(1,travel.length()));
+      const turn = Math.random()*tau;
+      for (let i=0; i<76; i++) {
+        const seed=Math.random(), angle=turn+i*2.39996+.28*Math.random();
+        const x=Math.cos(angle), z=Math.sin(angle), clod=i%3===0, column=i%3===1;
+        const radius=.025+.14*seed;
+        const spread=(column ? 1.1 : clod ? 3.2 : 5.5)*(.52+seed);
+        const throwAlong=(clod ? 3.5 : column ? 2.0 : 1.35)*(1-.65*steepness);
+        const rise=(clod ? 4.1 : column ? 4.9 : 1.35)*(.59+.78*seed)+steepness;
+        this.scatter(point.x+radius*x,point.z+radius*z,
+          spread*x+throwAlong*this.direction.x,rise,spread*z+throwAlong*this.direction.y,
+          (clod ? .066 : column ? .26 : .32)*(.65+.72*seed),seed,clod ? 0 : 2, clod ? 0 : .85*z);
+      }
       return;
     }
     // A blunt landing lifts earth around the contact patch and carries it downrange.

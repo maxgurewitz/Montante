@@ -165,7 +165,7 @@ export class JackalArcher {
     this.headFrame.multiplyMatrices(rootInverse,head.matrixWorld);
     this.chestFrame.multiplyMatrices(rootInverse,spine.matrixWorld);
     this.hand.copy(this.shoulder).add(this.scratch.set(-.28-.18*g.weight-.24*g.coil,
-      -.73+.10*stride-.12*g.drawLoad+.33*g.knee+.34*g.plant-.09*g.absorb+.30*g.sweep,
+      -.73+.28*gait+.10*stride-.12*g.drawLoad+.33*g.knee+.34*g.plant-.09*g.absorb+.30*g.sweep,
       -.48+.30*stride+.10*g.sweep+.12*g.stompTravel));
     this.hand.x=Math.min(this.hand.x,-.88-.19*gait-.14*g.sweep);
     // Let the hanging stave lag the shoulder in world space. A planted bow
@@ -189,7 +189,7 @@ export class JackalArcher {
     // away from the leading knee while the gripping elbow swings.
     const carryYaw=1.05+.08*stride+.35*this.carryOffset.x-.07*g.coil+.08*g.sweep;
     this.bow.rotation.set(-.12+.08*stride+.48*this.carryOffset.z,carryYaw,
-      -.52+.09*stride+this.carryOffset.y+.08*g.weight-.09*g.plant+.07*g.coil,"YXZ");
+      -.52-.17*gait+.09*stride+this.carryOffset.y+.08*g.weight-.09*g.plant+.07*g.coil,"YXZ");
     if (shooting && this.aim) {
       // Fix the rear anchor at the cheek. The bow hand drives *away* from it
       // as the string hand draws back, so both shoulders work against the stave.
@@ -269,7 +269,7 @@ export class JackalArcher {
     }
     if (!shooting || ready<1) {
       const idle=this.scratch.set(.59+.065*gait+.16*g.knee,-.23+.034*breath-.14*stride+.83*g.knee-.24*g.absorb,
-        -.29-.48*stride-.32*g.knee+.33*g.absorb);
+        -.29-.61*stride-.32*g.knee+.33*g.absorb);
       this.root.worldToLocal(spine.localToWorld(idle));
       idle.x=Math.max(idle.x,.67+.075*gait);
       this.drawHand.lerp(idle,carried);
@@ -295,8 +295,9 @@ export class JackalArcher {
   }
 }
 
-export const arrowGravity=6;
-export const arrowFlightTime=(distance:number)=>Math.max(.50,distance/16);
+// Halve flight time while preserving the arc used by both aim and simulation.
+export const arrowGravity=24;
+export const arrowFlightTime=(distance:number)=>Math.max(.25,distance/32);
 export function pointArrow(mesh:T.Mesh,velocity:T.Vector3,scratch:T.Vector3) {
   mesh.quaternion.setFromUnitVectors(forward,scratch.copy(velocity).normalize());
 }

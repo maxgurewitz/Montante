@@ -179,10 +179,19 @@ test("the jackal steps through a pivot and catches its weight after the stomping
   }finally{f.dispose();}
 });
 
-test("greatarrows punish a stationary target and allow a sidestep after release",()=>{
+test("greatarrows take half the former flight time and can be sidestepped after aim locks",async()=>{
+  const {arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
+  for (const range of [3.6,8.5,14]) assert.equal(arrowFlightTime(range),Math.max(.50,range/16)/2);
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
     const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2();
     const target=feet.clone();target.y=.95;
+    // Close to the archer the player must start moving during the telegraph.
+    // At long range a sidestep from a standstill after release still works.
+    if (dodge && range<14) {
+      for(let lead=0; lead<(greatbow.release-greatbow.aimLock)*greatbow.duration; lead+=dt){
+        steer(speed,new Vector2(1,0),sprintSpeed,dt);feet.x+=speed.x*dt;
+      }
+    }
     shots.shootArrow(new Vector3(0,2.45,0),target,51);
     target.x=20;
     const contacts=[];
@@ -245,4 +254,46 @@ test("greatarrow wakes stop at contact and each low pass lifts dirt along its ow
     assert.ok(shots.arrowWakes.every(w=>!w.visible));
   }
   assert.equal(counts[0],counts[1]);
+});
+
+test("the jackal's travelling lope gathers, suspends both paws, and loads the next landing",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  for(const hz of [30,120]){
+    const f=new Figure(true,jackalForm);
+    t.after(()=>f.dispose());
+    const paw=new Vector3(), lows=[Infinity,Infinity], highs=[-Infinity,-Infinity];
+    let lowestHip=Infinity, highestHip=-Infinity, airborne=0;
+    for(let frame=0;frame<4*hz;frame++){
+      const distance=2.1/hz;
+      f.root.position.z-=distance;
+      f.advanceBeastFeet(distance,1/hz);
+      f.animate(frame/hz,0,-1,1,0);
+      if(frame<hz)continue;
+      lowestHip=Math.min(lowestHip,f.bones[0].node.position.y);
+      highestHip=Math.max(highestHip,f.bones[0].node.position.y);
+      const heights=f.feet.map(({node},i)=>{
+        const y=node.localToWorld(paw.set(0,-.11,-.10)).y;
+        lows[i]=Math.min(lows[i],y);highs[i]=Math.max(highs[i],y);
+        return y;
+      });
+      if(heights.every(y=>y>.13))airborne++;
+    }
+    assert.ok(lows.every(y=>y<.045) && highs.every(y=>y>.48),"each paw plants and folds on recovery");
+    assert.ok(airborne>hz*.12 && highestHip-lowestHip>.25,"the pelvis needs to load and leave the ground");
+  }
+});
+
+test("a greatarrow throws a fan of clods and a raised dust column from its ground contact",async()=>{
+  const {GroundDirt}=await server.ssrLoadModule("/src/groundDirt.ts");
+  const dirt=new GroundDirt(new Group()), impact=new Vector3(4,0,-8);
+  dirt.projectileImpact(impact,new Vector3(0,-13,32),true);
+  let clods=0,dust=0,forward=0,high=0;
+  for(let i=0;i<dirt.index;i++){
+    assert.ok(Math.hypot(dirt.launch.getX(i)-impact.x,dirt.launch.getZ(i)-impact.z)<.18);
+    if(dirt.shape.getZ(i)===0)clods++;
+    else dust++;
+    forward+=dirt.velocity.getZ(i);high=Math.max(high,dirt.velocity.getY(i));
+  }
+  assert.ok(clods>=18 && dust>=32 && high>3.8 && forward/dirt.index>.6);
 });

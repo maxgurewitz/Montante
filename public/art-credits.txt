@@ -65,3 +65,9 @@ https://freesound.org/s/680846/
 Berserker armband shouts use three excerpts from a CC0 recording.
 R15-34-Man Straining — USC Cinema sound effects collection, digitized by Craig Smith
 https://freesound.org/s/481737/
+
+Jackal stalking, attack and bow-strain calls adapt "Jackal.ogg" by Shajiarikkad.
+https://commons.wikimedia.org/wiki/File:Jackal.ogg
+The jackal cues are licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/
+The original howl was edited, filtered, pitch-shifted and layered. Bow-strain variants also include excerpts of the CC0 R15-34-Man Straining recording credited above.

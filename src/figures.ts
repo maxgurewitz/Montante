@@ -292,14 +292,14 @@ export class Figure {
         );
       }
       (parent?.node ?? this.root).add(node);
-      if (beast && form !== 1 && (kind === "spine" || kind === "head"))
-        this.fur.push(
-          new FurSpring(
-            node,
-            kind === "head" ? v([0, 0.28, -0.28]) : v([0.13, 0.63, 0.21]),
-            kind === "head" ? 16 : 20,
-          ),
-        );
+      const limbCoat = beast && form === jackalForm &&
+        (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip");
+      if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
+        const probe = kind === "head" ? v([0,.28,form === jackalForm ? .15 : -.28])
+          : kind === "spine" ? v([.13,.63,.21])
+          : v(tip).multiplyScalar(.75).add(v([0,0,.09]));
+        this.fur.push(new FurSpring(node, probe, limbCoat ? 23 : kind === "head" ? 16 : 20));
+      }
       const bone = { node, parent, tip, geometryKey };
       this.bones.push(bone);
       return bone;
@@ -637,7 +637,7 @@ export class Figure {
     this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
   }
   private stepLength() {
-    if(this.archer)return .55+.49*this.gaitWeight;
+    if(this.archer)return .55+.64*this.gaitWeight;
     return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
   }
   // Keep a loaded paw in world space while the pelvis translates and turns.
@@ -836,8 +836,11 @@ export class Figure {
       this.spine.node.rotation.y+=side*(bull ? .12 : .23)*(wind-follow);
     }
     const archer=this.archer;
+    // A moving archer bounds on a trailing and a leading hind paw. Retain
+    // short alternating placements while pivoting in place with the bow.
+    const lope=archer ? smooth(gait,.12,.67)*(1-.84*Math.abs(archer.pivotStride)) : 0;
     if (archer) {
-      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,hip,this.spine.node,this.head.node,this.jaw!.node);
+      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,lope,hip,this.spine.node,this.head.node,this.jaw!.node);
     }
     const hit = this.recoil;
     const flinch = hit
@@ -882,9 +885,9 @@ export class Figure {
     const hipInverse = hip.quaternion.clone().invert();
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
-        t = (phase + i * (wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
+        t = (phase + i * (archer ? .5+.145*lope : wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
         // A charging bull or crawling crocodile keeps a rear foot in contact.
-        stance = archer ? .68-.105*flight : bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
+        stance = archer ? .65-.255*lope : bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
       const swingT = clamp((t - stance) / (1 - stance), 0, 1);
       const span = this.stepLength() * stance;
       const reach =
@@ -896,8 +899,8 @@ export class Figure {
       const toeOff=archer ? stepBlend*(1-Math.max(archer.gesture.set,archer.gesture.weight,archer.gesture.coil))
         *smooth(t,.61*stance,stance)*(1-smooth(swingT,0,.34)) : 0;
       const lift =
-        Math.pow(Math.sin(Math.PI * swingT), 1.4) *
-        (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait) *
+        Math.pow(Math.sin(Math.PI * (swingT + .13*lope*Math.sin(Math.PI*swingT))), 1.4) *
+        (0.16 + (goat ? 0.42 : reptile ? 0.2 : 0.34) * gait + .17*lope) *
         stepBlend;
       const aim = new THREE.Vector3(
         sign *
@@ -951,8 +954,8 @@ export class Figure {
       const roll=(-.72*Math.sin(2*Math.PI*swingT)+.26*smooth(t,stance*.65,stance)*
         (1-smooth(swingT,0,.45)))*stepBlend;
       // The hock yields on contact and extends at toe-off before the paw folds.
-      const hock=archer ? smooth(t,0,.13)*(1-smooth(t,.16,.37))*stepBlend : 0;
-      const heelPitch=archer ? .12+.92*roll+.29*hock+.56*archer.gesture.knee*(i===1 ? 1 : 0)
+      const hock=archer ? smooth(t,0,.11)*(1-smooth(t,.13,.36))*stepBlend : 0;
+      const heelPitch=archer ? .12+.92*roll+(.29+.42*lope)*hock+.56*archer.gesture.knee*(i===1 ? 1 : 0)
         -.19*archer.gesture.absorb+(i===1 ? -.29*archer.gesture.hipTurn : .15*archer.gesture.catchStep) : 0;
       if (pastern) {
         // Place the toes first. Subtract the raised hock-to-toes link, then

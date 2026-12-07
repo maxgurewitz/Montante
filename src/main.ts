@@ -1391,6 +1391,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
+    sound.endBowDraw(e.fig.root.position);
     wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
@@ -2584,6 +2585,7 @@ function updateEnemies(dt: number) {
       dz = player.z - p.z,
       d = Math.max(0.01, Math.hypot(dx, dz));
     if (d > 35) {
+      sound.endBowDraw(p);
       e.fig.dispose();
       enemies.splice(enemies.indexOf(e), 1);
       queued++;
@@ -2660,8 +2662,7 @@ function updateEnemies(dt: number) {
           }
           if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
             archer.move=choice;
-            if (choice==="bow") sound.bowDraw(p);
-            else {
+            if (choice!=="bow") {
               e.lastJackalMelee=choice;
               if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
             }
@@ -2730,7 +2731,6 @@ function updateEnemies(dt: number) {
           face(e.fig,angle(dx,dz),dt*(archer ? 4.5 : 9));
           e.aimPoint.copy(player).y+=.95;
         }
-        if (archer && previous<.40 && e.cycle>=.40) sound.bowDraw(p);
         if (e.cycle < (archer ? shot.aimLock : .30) && d < shot.meleeRange) {
           e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
           if (archer) archer.move=undefined;
@@ -2833,7 +2833,10 @@ function updateEnemies(dt: number) {
         : 1;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
     e.fig.heavyLoad = !!e.heavy;
-    if (archer) archer.aim=e.aimPoint;
+    if (archer) {
+      archer.aim=e.aimPoint;
+      sound.updateBowDraw(p,archer.move==="bow" ? e.cycle : -1);
+    }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     if (stampContact && archer) {
@@ -2943,6 +2946,7 @@ function reset() {
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
   for (const { fig } of enemies) {
+    sound.endBowDraw(fig.root.position);
     scene.remove(fig.root);
     fig.dispose();
   }

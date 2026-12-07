@@ -317,7 +317,16 @@ void main() {
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
       vec3 lateral=furLag-rest*dot(furLag,rest);
-      vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
+      #ifdef JACKAL_COAT
+        // Keep a slick coat close to the skin. Motion can comb the hairs
+        // sideways or lift them slightly, but never drive the tips through it.
+        vec3 outward=rotateBy(rotation,vec3(0.,0.,1.));
+        float lift=dot(lateral,outward);
+        lateral-=outward*lift;
+        vec3 bent=normalize(rest+lateral*min(3.4,radii.y*39.)+outward*clamp(lift*1.8,-.065,.27));
+      #else
+        vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
+      #endif
       // Rotate around the strand root, keeping its length under acceleration.
       vec4 swing=normalize(vec4(cross(rest,bent),1.+dot(rest,bent)));
       posedRotation=vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
@@ -750,6 +759,15 @@ ${bloodLightingShader}
 ${woundShader}
 #endif
 
+#ifdef JACKAL_COAT
+float coatLuster(vec3 tangent, vec3 normal, vec3 eye, vec3 light) {
+  vec3 halfway=normalize(eye+light);
+  float along=dot(tangent,halfway);
+  float band=exp(-29.*along*along);
+  return band*pow(max(0.,dot(normal,halfway)),3.)*smoothstep(-.14,.40,dot(normal,light));
+}
+#endif
+
 void main() {
   // In unit-covariance coordinates, the squared distance of closest
   // approach is the Mahalanobis distance of this viewing ray.
@@ -1028,6 +1046,9 @@ void main() {
   }else
   #endif
   if(metal>=0.){
+    #ifdef JACKAL_COAT
+    float eyeLight=0.;
+    #endif
     #ifdef CHIMERA_GAZE
       vec3 pos=orbitSpace(surface);
       if(pos.z>-.8 && pos.z<2.1 && dot(pos.xy/vec2(1.06,.71),pos.xy/vec2(1.06,.71))<1.) discard;
@@ -1104,6 +1125,12 @@ void main() {
       vec2 uv=vec2((sideSign>0. ? .316 : .705)-sideSign*along/.79,.628-height+.075*along);
       vec4 orbit=studyView(0.,uv);
       pigment=mix(pigment,orbit.rgb,orbitalWeight*orbit.a);
+      // Use the registered iris pigment as the emitter. The pupil and lid
+      // margins retain their shape even as ambient daylight falls away.
+      vec2 iris=(uv-vec2(sideSign>0. ? .316 : .705,sideSign>0. ? .628 : .621))/vec2(.041,.023);
+      float irisTone=smoothstep(.012,.105,orbit.r-orbit.b);
+      eyeLight=orbitalWeight*orbit.a*(irisTone*(1.-smoothstep(.82,1.5,length(iris)))
+        +.049*exp(-.82*dot(iris,iris)));
       // The nose sits higher in profile than in the frontal plate. Bring
       // the frontal nose leather onto the tip, then follow the lips in profile.
       float muzzle=smoothstep(.68,.78,coord.y)*(1.-smoothstep(.22,.39,coord.z));
@@ -1148,6 +1175,15 @@ void main() {
     #endif
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+    #ifdef JACKAL_COAT
+    lit+=vec3(1.,.64,.16)*eyeLight*.92;
+    float nap=clamp((.82-roughness)/.65,0.,1.);
+    if(nap>.001){
+      vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
+      float gloss=coatLuster(tangent,normalWorld,viewDirection,key);
+      lit+=nap*(.032+.066*coarse)*gloss*daylight.direct;
+    }
+    #endif
   } else
   #endif
   if(metal < -1.5 && metal > -2.5){
@@ -1213,6 +1249,12 @@ void main() {
     float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
     lit=baseColor*(1.33*fillLight+(.45*sunlight+.22*sheen)*daylight.direct)*(.39+1.30*fiber.r)
       +baseColor*emberColor*.23;
+    #ifdef JACKAL_COAT
+      vec3 coatNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
+      float glint=coatLuster(tangent,coatNormal,viewDirection,key);
+      float glimmer=coatLuster(tangent,coatNormal,viewDirection,emberLight.xyz);
+      lit+=(.11+.17*fiber.r)*(glint*daylight.direct+glimmer*emberColor);
+    #endif
   }
   #endif
   if (metal > .01) {
@@ -1338,8 +1380,14 @@ void main() {
   #ifdef JACKAL_COAT
     // On black fur even a partly transparent depth-writing strand reveals
     // the bright sky behind the animal. Resolve subpixel coverage before depth.
-    float coverage=materialFinish.x==-1. ? opacity : 1.-smoothstep(.91,1.2544,rr);
-    if(coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403))))discard;
+    if(materialFinish.x==-1.){
+      // The groom already resolves individual tapered filaments. A second
+      // screen-space dither across overlapping locks produces a mesh pattern.
+      if(opacity<.16)discard;
+    }else{
+      float coverage=1.-smoothstep(.91,1.2544,rr);
+      if(coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403))))discard;
+    }
     opacity=1.;
   #endif
   #ifdef SWORD_AMETHYST

@@ -74,7 +74,7 @@ export class JackalTail {
   }
 }
 
-export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,
+export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,lope:number,
   hip:T.Group,spine:T.Group,head:T.Group,jaw:T.Group) {
   // Left supports the body during the first half of the stride. The pelvis
   // crosses onto that paw, compresses on contact and rises over midstance.
@@ -101,6 +101,18 @@ export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:num
       -.23*g.knee+.23*g.absorb+.09*g.coil+.13*g.sweep,
     -.19*ribStride+.67*g.set+.55*g.tension-.26*g.follow-.81*g.coil+1.07*g.sweep,
     -.055*support-.14*g.tension-.21*g.weight+.19*g.plant+.11*g.coil-.16*g.sweep);
+  // Gather over the first hind paw, drive past the leading paw and extend
+  // during suspension. The shoulder and muzzle follow the pelvis in sequence.
+  const compression = (.5+.5*Math.cos(beat-.83))**3;
+  const catchLead = (.5+.5*Math.cos(beat-2.82))**6;
+  const suspended = (.5+.5*Math.cos(beat-5.42))**4;
+  hip.position.x -= .064*support*lope;
+  hip.position.y += lope*(-.115-.152*compression-.066*catchLead+.159*suspended);
+  hip.position.z += lope*(.105*compression-.12*suspended);
+  hip.rotation.x += lope*(.20*compression-.16*suspended);
+  spine.rotation.x += lope*(-.32-.30*compression+.16*suspended);
+  spine.rotation.y -= .14*ribStride*lope;
+  head.rotation.x += lope*(.28+.13*compression-.055*suspended);
   jaw.rotation.x=-(.025+.027*(1+breath)+.09*gait+.10*g.tension-.08*g.strain+.21*g.follow+.33*g.weight+.28*g.coil);
 }
 

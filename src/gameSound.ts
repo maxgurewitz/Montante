@@ -1,4 +1,4 @@
-import { bestiary, monkeyForm } from "./bestiary";
+import { bestiary, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -19,6 +19,8 @@ const runClips:GroundClips={dirt:runs,rock:["rockRun0","rockRun1","rockRun2","ro
 const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"]};
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
 const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
+const staveDraws = ["staveDraw0","staveDraw1","staveDraw2"] as const;
+const jackalStrains = ["jackalStrain0","jackalStrain1","jackalStrain2"] as const;
 const cuts = ["cut0", "cut1", "cut2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const beastNames=bestiary.map(entry=>entry.species);
@@ -70,6 +72,10 @@ export class GameSound {
   private muted = false;
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0};
+  private readonly drawing = new Map<Point, {
+    take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
+  }>();
+  private lastDraw = -1;
   private lastFoot = -1;
   private lastCut = -1;
   private nextCinderBlast = 0;
@@ -181,6 +187,7 @@ export class GameSound {
     this.stopSlide();
     this.stopFairyVoice();
     this.mixer?.stopAll();
+    this.drawing.clear();
   }
 
   updateMix() {
@@ -204,14 +211,16 @@ export class GameSound {
     return buffer;
   }
   private play(group: SoundGroup, clip: Clip | "shockwaveWind", at: Point, volume: number,
-    rate = 1, panOffset = 0, follow?: Emitter) {
+    rate = 1, panOffset = 0, follow?: Emitter, elapsed = 0) {
     const ctx = this.context;
     if (!this.active || this.muted || !this.bank || !this.mixer || ctx?.state !== "running") return;
     const wind = clip === "shockwaveWind";
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
     const pitch = clip.startsWith("rageYell") ? 1 : rate*(.965 + Math.random()*.07);
-    return this.mixer.play(group, buffer, offset, duration, at, volume, pitch, panOffset, follow);
+    const skip = elapsed*pitch;
+    if (skip >= duration) return;
+    return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, follow);
   }
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
@@ -325,7 +334,32 @@ export class GameSound {
     this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
     this.play("combat", cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
   }
-  bowDraw(at:Point) {this.play("threat", "bowDraw",at,.69,1,0,at);}
+  updateBowDraw(at:Point, phase:number) {
+    const start=.13, effort=.39;
+    if (phase<start || phase>=greatbow.release) {
+      this.endBowDraw(at);
+      return;
+    }
+    if (!this.active || this.muted || !this.bank || this.context?.state!=="running") return;
+    let draw=this.drawing.get(at);
+    if (!draw) {
+      this.lastDraw=(this.lastDraw+1+Math.floor(Math.random()*(staveDraws.length-1)))%staveDraws.length;
+      draw={take:this.lastDraw,strained:false};
+      draw.stave=this.play("threat",staveDraws[draw.take],at,.68,1,0,at,(phase-start)*greatbow.duration);
+      this.drawing.set(at,draw);
+    }
+    if (!draw.strained && phase>=effort) {
+      draw.strained=true;
+      draw.voice=this.play("threat",jackalStrains[draw.take],at,.83,1,0,at,(phase-effort)*greatbow.duration);
+    }
+  }
+  endBowDraw(at:Point) {
+    const draw=this.drawing.get(at);
+    if (!draw) return;
+    if(draw.stave)this.mixer?.stop(draw.stave);
+    if(draw.voice)this.mixer?.stop(draw.voice);
+    this.drawing.delete(at);
+  }
   bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
   arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}

@@ -7,6 +7,7 @@ import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
 import jackal from "./creatures/jackal.json";
+import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
 import { jackalForm } from "./bestiary";
 import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
 import type { EnemyPart } from "./enemySurface";
@@ -228,19 +229,46 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       packed.charCodeAt(i + 4) - 127.5,
       packed.charCodeAt(i + 5) - 127.5,
     ).applyNormalMatrix(normalMatrix);
-    u.set(Math.abs(n.y) > 0.85 ? 1 : 0, Math.abs(n.y) > 0.85 ? 0 : 1, 0)
-      .cross(n)
-      .normalize();
-    v.crossVectors(n, u);
+    const jackal = form === jackalForm && !layout.boss;
+    const coat = jackal ? jackalCoatCoverage(part, y, z-study.centers[Math.round(y*32)][1], n) : 0;
+    if (coat > 0) {
+      jackalCoatFlow(v, part, p, n);
+      u.crossVectors(v, n).normalize();
+    } else {
+      u.set(Math.abs(n.y) > 0.85 ? 1 : 0, Math.abs(n.y) > 0.85 ? 0 : 1, 0)
+        .cross(n).normalize();
+      v.crossVectors(n, u);
+    }
     q.setFromRotationMatrix(basis.makeBasis(u, v, n));
-    const a = support(u),
-      b = support(v);
+    const a = support(u), b = support(v);
+    const thickness = Math.min(a,b)*.22;
     result.push({
       p: p.toArray(),
       q: q.clone(),
-      s: [a*(form===jackalForm ? 1.14 : 1.02),b*(form===jackalForm ? 1.14 : 1.02),Math.min(a,b)*.22],
+      s: [a*(jackal ? 1.14 : 1.02), b*(jackal ? 1.14 : 1.02), thickness],
       c: 0xa89983,
+      rough: .82-.65*coat,
     });
+    if (jackal) {
+      if (coat <= 0 || random() > .76*coat || y < start || y > end) continue;
+      const mantle = row === 1 || part === "head";
+      const length = (mantle ? .154 : .099) * (.47+.53*coat) * (.69+.59*random());
+      const root = p.clone().addScaledVector(u,(random()-.5)*a)
+        .addScaledVector(v,(random()-.5)*b).addScaledVector(n,thickness+.001);
+      // Fine locks lie against the skin. A little lift clears the underlying
+      // curvature and gives trailing tips a readable silhouette during motion.
+      v.addScaledVector(u,(random()-.5)*.22).addScaledVector(n,.12+.13*random()).normalize();
+      u.crossVectors(v,n).normalize();
+      const facing = new T.Vector3().crossVectors(u,v);
+      result.push({
+        p: root.addScaledVector(v,length*.5).toArray(),
+        q: new T.Quaternion().setFromRotationMatrix(basis.makeBasis(u,v,facing)),
+        s: [(mantle ? .014 : .010)*(.67+.62*random()), length*.5, .0026],
+        c: random()<.72 ? 0x202026 : 0x2b2a30,
+        fiber:true,
+      });
+      continue;
+    }
     if (layout.boss || form === 1 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
@@ -254,11 +282,9 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       (form === 2
         ? Math.abs(x - 0.5) < 0.32
         : Math.abs(x - 0.5) > 0.2 || z > 0.55);
-    const jackal=form===jackalForm;
-    const guard=jackal && part==="head" ? y>.56 && z>.55 : beard;
-    if (!(mane || guard) || random() > (jackal ? .22 : .73)) continue;
+    if (!(mane || beard) || random() > .73) continue;
     const length =
-      (jackal ? .065 : form === 2 ? 0.245 : form === 3 ? 0.19 : form === 0 ? 0.15 : 0.115) *
+      (form === 2 ? 0.245 : form === 3 ? 0.19 : form === 0 ? 0.15 : 0.115) *
       (0.65 + 0.7 * random());
     const axis = new T.Vector3(
       n.x * 0.54,
@@ -274,7 +300,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       p: root.addScaledVector(axis, length * 0.5).toArray(),
       q: new T.Quaternion().setFromRotationMatrix(basis.makeBasis(u, axis, v)),
       s: [
-        (0.01 + random() * 0.012) * (jackal ? .48 : form === 2 ? .85 : 1),
+        (0.01 + random() * 0.012) * (form === 2 ? .85 : 1),
         length * 0.5,
         0.007,
       ],
@@ -286,7 +312,6 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
         [0x545558, 0x777674],
         [0x554230, 0x81613d],
         [0x76563f, 0xa99678],
-        [0x25262c, 0x35353b],
       ][form][random() < 0.65 ? 0 : 1],
     });
   }

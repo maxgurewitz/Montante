@@ -80,8 +80,10 @@ def add(name, sample, *, clean_peak=None):
 CACHE.mkdir(parents=True, exist_ok=True)
 waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+asset+"-hq.mp3"))
          for name, asset in SOURCES.items()}
+waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
+                      "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
 pack = zipfile.ZipFile(io.BytesIO(download("rpg.zip", "https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip")))
-for name in ["beltHandle2", "cloth2", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2"]:
+for name in ["beltHandle2", "cloth2", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather"]:
     waves[name] = pcm(pack.read("OGG/"+name+".ogg"))
     # Strip leading quiet from these individual takes before layering transients.
     onset = np.flatnonzero(np.abs(waves[name]) > .035*np.max(np.abs(waves[name])))[0]
@@ -324,11 +326,62 @@ for attacking in (False, True):
         family = "Attack" if attacking else "Stalk"
         add("monkey"+family+str(take_id),layer(*notes))
 
-# The sentinel's low jackal calls layer a narrow canid bark over a deeper chest resonance.
-for family in ("Stalk","Attack"):
-    for variation, gesture in enumerate(gestures[family]):
-        phrasing("jackal","dog",.67,[.15,.38,.58,.87,1.02,1.22,1.35],"bull",family,variation,gesture)
-add("bowDraw",layer((0,.55,take("creak2",0,.40,.69,.08,.12)),(.03,.24,take("beltHandle2",0,.19,.78))))
+# Each phrase comes from a golden jackal field recording. Keep the sliding
+# vowels in the stalking calls and cut the attacks on the animal's yip onsets.
+jackal_phrases = {
+    "Stalk": [
+        [(0, .16, .88, .85)], [(0, 1.53, .51, .87), (.57, 2.41, .34, .93)],
+        [(0, 4.49, 1.02, .81)], [(0, 6.24, .34, .94), (.48, 4.80, .66, .88)],
+        [(0, 2.70, .79, .79)],
+    ],
+    "Attack": [
+        [(0, .18, .26, 1.04), (.23, 1.56, .22, .92)], [(0, 4.43, .32, .89)],
+        [(0, 3.36, .20, 1.08), (.19, 4.51, .34, .94)], [(0, 6.18, .41, 1.01)],
+        [(0, 1.48, .19, 1.09), (.18, .31, .17, 1.04), (.38, 4.45, .3, .96)],
+    ],
+}
+for family, phrases in jackal_phrases.items():
+    attack = family == "Attack"
+    for i, phrase in enumerate(phrases):
+        layers = []
+        for when, start, length, pitch in phrase:
+            note = take("jackal", start, length, pitch, .018 if attack else .065, .075 if attack else .155)
+            layers.append((when, 1, note))
+            layers.append((when+.016, .24, take("jackal", start, length*.81, pitch*.74, .048, .11)))
+        add("jackal"+family+str(i), layer(*layers))
+
+# Stave fibers slip in short, irregular clusters as load increases. Short
+# damped wood resonances and string rubbing roll off before the arrow snaps.
+def stave_draw(variant):
+    random = np.random.default_rng(8201+variant)
+    time = np.arange(round(2.12*RATE))/RATE
+    progress = time/time[-1]
+    pull = np.interp(progress, [0,.09,.31,.44,.62,.78,.94,1], [0,.22,.85,.48,1,.50,.24,0])
+    noise = np.fft.rfft(random.normal(size=len(time)))
+    hz = np.fft.rfftfreq(len(time), 1/RATE)
+    friction = np.fft.irfft(noise*(hz/(hz+1050))**2/(1+(hz/3700)**4), n=len(time))
+    stave = .12*friction*pull
+    onset = .075
+    while onset < 1.98:
+        strain = onset/2.12
+        for _ in range(random.integers(2,6)):
+            t = np.arange(round(.045*RATE))/RATE
+            pitch = random.uniform(.82,1.19)*(.86+.26*strain)
+            tick = sum(amp*np.sin(2*np.pi*f*pitch*t)*np.exp(-d*t)
+                       for f,amp,d in [(245,.42,105),(533,.26,148),(1270,.13,230)])
+            start = round(onset*RATE)
+            stave[start:start+len(t)] += tick*pull[start]*random.uniform(.33,1)
+            onset += random.uniform(.006,.017)
+        onset += random.uniform(.040,.105)
+    return layer((0,1,stave), (0,.12,take("handleSmallLeather",0,.27,.87,.04,.10)))
+
+for i in range(3):
+    add("staveDraw"+str(i), stave_draw(i), clean_peak=.73)
+    # A closed-mouth exertion builds into a rough canid whine near full draw.
+    onset = [.42,8.39,11.54][i]
+    breath = take("filmEfforts", onset, [.74,.72,.81][i], .84+.027*i, .08, .19)
+    whine = take("jackal", [1.63,4.71,2.69][i], .88, .64+.032*i, .34, .31)
+    add("jackalStrain"+str(i),layer((0,.41,whine),(.26,.83,breath)), clean_peak=.84)
 t=np.arange(round(.43*RATE))/RATE
 string=np.sin(2*np.pi*(96*t+3*(1-np.exp(-23*t))))+.43*np.sin(2*np.pi*271*t)
 string*=np.minimum(1,t/.004)*np.exp(-11*t)
