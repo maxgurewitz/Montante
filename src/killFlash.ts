@@ -10,6 +10,7 @@ const riseTime = .060;
 const fadeStart = riseTime + .085;
 const fadeTime = .110;
 const sheenTime = .240;
+const flashCooldown = 1.5;
 function smoothstep(t: number) {
   const x = Math.min(1, Math.max(0, t));
   return x*x*(3-2*x);
@@ -21,18 +22,20 @@ export class KillFlash {
   // framing to undo the local grade on fresh blood and the sword.
   readonly frame = { value: { x: 0, y: 0, z: 0 } };
   private readonly projected = new Vector3();
-  private age = Infinity;
-  private onset = 0;
+  private age = 0;
+  private readyAt = -Infinity;
   private blood?: KillPulse;
   private swing?: number;
 
-  trigger(swing?: number): KillPulse {
-    if (this.blood && this.swing === swing) return this.blood;
-
-    this.releaseBlood();
-    this.blood = { value: { ...this.uniform.value } };
+  trigger(swing: number, now: number): KillPulse {
+    if (now < this.readyAt) {
+      // Victims of the same cleave can share its existing accent without replaying it.
+      return this.swing === swing && this.blood ? this.blood : unaccented;
+    }
+    this.readyAt = now + flashCooldown;
+    this.finishPulse();
+    this.blood = { value: { x: 0, y: 0 } };
     this.swing = swing;
-    this.onset = this.uniform.value.x;
     this.age = 0;
     return this.blood;
   }
@@ -42,12 +45,12 @@ export class KillFlash {
     // Even on a long first frame, render the peak before starting the decay.
     this.age += this.age === 0 ? Math.min(dt, riseTime) : dt;
     if (this.age >= fadeStart + fadeTime) {
-      this.reset();
+      this.finishPulse();
       return;
     }
     const rise = smoothstep(this.age / riseTime);
     const fade = smoothstep((this.age - fadeStart) / fadeTime);
-    this.uniform.value.x = (this.onset + (1-this.onset)*rise) * (1-fade);
+    this.uniform.value.x = rise * (1-fade);
     this.uniform.value.y = smoothstep(this.age / sheenTime);
     Object.assign(this.blood.value, this.uniform.value);
   }
@@ -62,16 +65,16 @@ export class KillFlash {
     frame.z = 1 / Math.max(1, Math.min(size.x, size.y));
   }
 
-  private releaseBlood() {
+  private finishPulse() {
     if (this.blood) this.blood.value.x = this.blood.value.y = 0;
     this.blood = undefined;
+    this.swing = undefined;
+    this.uniform.value.x = this.uniform.value.y = 0;
   }
 
   reset() {
-    this.releaseBlood();
-    this.age = Infinity;
-    this.swing = undefined;
-    this.uniform.value.x = this.uniform.value.y = 0;
+    this.finishPulse();
+    this.readyAt = -Infinity;
   }
 }
 export const killFlash = new KillFlash();

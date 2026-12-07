@@ -1392,7 +1392,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
     wounds.delete(e);
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber)), enemyBloodReceiver);
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -1578,7 +1578,7 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
     tutorial.bossDefeated();
     tutorialToggle.checked = tutorial.enabled;
     kills++;
-    const pulse=killFlash.trigger(strike);
+    const pulse=killFlash.trigger(strike,clock);
     actor.wounds.highlight(pulse);
     fatalBossCut={blow,mesh,age:0,pulse};
     dialogue.clear();

@@ -573,11 +573,11 @@ test("a kill sweeps the blade once and fades on long and short render frames", (
   for (const dt of [1/120, 1/60, 1/30, .15]) {
     const flash=new KillFlash();
     const copy=UniformsUtils.clone({killPulse:flash.uniform});
-    flash.trigger();flash.update(dt);
+    flash.trigger(1,0);flash.update(dt);
     assert.equal(copy.killPulse.value,flash.uniform.value);
     assert.ok(flash.uniform.value.x>0 && flash.uniform.value.x<=1);
     let progress=flash.uniform.value.y,previous=flash.uniform.value.x,falling=false;
-    flash.trigger(); // Another death in the same cleave shares the flash.
+    flash.trigger(1,dt); // Another death in the same cleave shares the flash.
     for (let i=0;i<75 && flash.uniform.value.x>0;i++) {
       flash.update(dt);
       const {x,y}=flash.uniform.value;
@@ -599,7 +599,7 @@ test("kill framing follows the fighter through camera movement and a screen rota
   root.add(torso);
   root.position.set(2, 0, -4);
   torso.position.y = 1;
-  flash.trigger(1);
+  flash.trigger(1,0);
   flash.update(.035);
   flash.project(torso, camera, new Vector2(800, 400));
   const near = (a,b) => assert.ok(Math.abs(a-b)<1e-6, a+" vs "+b);
@@ -615,7 +615,7 @@ test("kill framing follows the fighter through camera movement and a screen rota
 });
 
 test("the kill flash lasts 255 ms and the blade sheen crosses in 240 ms",()=>{
-  const flash=new KillFlash(),pulse=flash.trigger(1);
+  const flash=new KillFlash(),pulse=flash.trigger(1,0);
   flash.update(.030);assert.equal(pulse.value.x,.5);
   flash.update(.030);assert.equal(pulse.value.x,1);
   flash.update(.060);assert.equal(pulse.value.y,.5);
@@ -624,12 +624,31 @@ test("the kill flash lasts 255 ms and the blade sheen crosses in 240 ms",()=>{
   flash.update(.040);assert.equal(pulse.value.y,1);assert.ok(pulse.value.x>0);
   flash.update(.016);assert.equal(pulse.value.x,0);
 });
-test("one cleave groups its victims and a new killing strike releases the previous blood",()=>{
-  const flash=new KillFlash(),first=flash.trigger(1);flash.update(.03);
-  assert.equal(flash.trigger(1),first);
-  const next=flash.trigger(2);assert.notEqual(next,first);
-  flash.update(.02);assert.equal(first.value.x,0);assert.ok(next.value.x>0);
-  flash.reset();assert.equal(next.value.x,0);
+test("kills share one 1.5-second flash cooldown and skipped kills do not extend or queue it",()=>{
+  const flash=new KillFlash(), first=flash.trigger(1,10);
+  flash.update(.03);
+  assert.equal(flash.trigger(1,10.03),first);
+  const skipped=flash.trigger(2,10.03);
+  flash.update(.03);
+  assert.equal(first.value.x,1);
+  assert.deepEqual(skipped.value,{x:0,y:0});
+  flash.update(.2);
+  assert.equal(first.value.x,0);
+  assert.equal(flash.trigger(1,10.26),skipped);
+  assert.equal(flash.trigger(3,11.499),skipped);
+  flash.update(1.24);
+  assert.deepEqual(flash.uniform.value,{x:0,y:0});
+  const next=flash.trigger(4,11.5);
+  assert.notEqual(next,skipped);
+  assert.equal(flash.trigger(5,11.5),skipped);
+  flash.update(.06);
+  assert.equal(next.value.x,1);
+  assert.equal(skipped.value.x,0);
+  flash.reset();
+  assert.equal(next.value.x,0);
+  const freshRun=flash.trigger(1,0);
+  flash.update(.06);
+  assert.equal(freshRun.value.x,1);
 });
 
 test("only spills belonging to victims of the current strike receive its pigment boost", async () => {
@@ -641,11 +660,12 @@ test("only spills belonging to victims of the current strike receive its pigment
   const spills=actors.map(owner=>new BloodSpill(scene,blow,false,owner.blood));
   const strengths=spill=>[spill.film,spill.spray,spill.mist].map(mesh=>mesh.material.uniforms.killPulse.value.x);
   try{
-    actors[0].highlight(flash.trigger(1));flash.update(.060);
+    actors[0].highlight(flash.trigger(1,0));flash.update(.060);
     assert.deepEqual(strengths(spills[0]),[1,1,1]);
-    actors[1].highlight(flash.trigger(2));flash.update(.060);
+    flash.update(1.44);
+    actors[1].highlight(flash.trigger(2,1.5));flash.update(.060);
     assert.deepEqual(spills.map(strengths),[[0,0,0],[1,1,1],[0,0,0]]);
-    actors[2].highlight(flash.trigger(2));
+    actors[2].highlight(flash.trigger(2,1.56));
     assert.deepEqual(strengths(spills[2]),[1,1,1]);
     flash.update(.2);
     assert.deepEqual(spills.map(strengths),[[0,0,0],[0,0,0],[0,0,0]]);
@@ -793,7 +813,7 @@ test("a recycled hit spray keeps its GPU resources and starts clean for the next
   const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
   const scene=new Scene(), spill=new BloodSpill(scene);
   const blow={point:new Vector3(0,.25,0),travel:new Vector3(1,0,0),plane:new Plane(new Vector3(0,0,1)),speed:18};
-  const flash=new KillFlash(), first=flash.trigger(1), next=flash.trigger(2);
+  const flash=new KillFlash(), first=flash.trigger(1,0), next=flash.trigger(2,1.5);
   const resources=spill.meshes.map(m=>[m.geometry,m.material]);
   try {
     spill.begin(blow,true,first);
