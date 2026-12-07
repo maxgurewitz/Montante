@@ -61,7 +61,7 @@ import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
-import { addWorldLighting, dayNight, startingHour } from "./dayNight";
+import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
@@ -176,6 +176,7 @@ let flash = 0,
   intermission = 0,
   queued = 0,
   spawnDelay = 0;
+let waveSize = 0, fixtureHourOffset = 0;
 let cameraYaw = 0;
 let spinStart = 0,
   spinTravel = 0;
@@ -357,7 +358,7 @@ let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
 const keeperCameraOffset = new T.Vector3();
 let keeperReturnTime = 0;
-let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;heldMove:T.Vector2;elapsed:number;fitting?:RewardFitting} | undefined;
+let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;elapsed:number;fitting?:RewardFitting} | undefined;
 const pickupHand=new T.Vector3();
 
 const choicesUI=el("reward-choices");
@@ -542,6 +543,7 @@ function move(fig: Figure, x: number, z: number) {
   if (fig === hero && livingBossBody()?.separate(p)) trees.slide(p, .24);
 }
 const spawnBag: number[] = [];
+let firstBossDefeated = false;
 const spawnFrustum = new T.Frustum();
 const viewProjection = new T.Matrix4();
 // Includes the tallest horns, the crocodile's tail and a margin for the
@@ -556,7 +558,7 @@ function drillForm() {
 function spawn() {
   const drill=drillForm();
   if (drill===undefined && !spawnBag.length) {
-    spawnBag.push(...waveSpawnBag(wave));
+    spawnBag.push(...waveSpawnBag(firstBossDefeated));
   }
   const slot = Math.floor(Math.random() * spawnBag.length);
   const form = drill ?? spawnBag[slot];
@@ -634,7 +636,8 @@ function nextWave(staged = false) {
   boss=undefined;
   wave++;
   if (lightingStudy()) { queued=0; hud(); return; }
-  if (wave===jackalFirstWave) spawnBag.length=0;
+  dayNight.setHour(waveHour(wave)+fixtureHourOffset);
+  syncWorldLighting();
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -649,6 +652,7 @@ function nextWave(staged = false) {
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
+  waveSize = queued;
   if (!staged || fixture) spawnFirstPack();
   if (!staged) announceWave();
   hud();
@@ -841,7 +845,7 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
   const route=new Navigation((x,z,r)=>
     Math.hypot(x-opening.x,z-opening.z)>1.16+r &&
     trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
-  pickup={slot,stand,route,heldMove:controls.movement(new T.Vector2()),elapsed:-1};
+  pickup={slot,stand,route,elapsed:-1};
   pickup.fitting=wearableFitting(slot);
   dialogue.dismissInvitation();
   game.dataset.reward="collecting";button.hidden=true;
@@ -1942,11 +1946,8 @@ function updateHero(dt: number) {
     hero.bladeHeel.getWorldPosition(bladeStart.a);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
   }
-  controls.movement(motion);
-  if(pickup){
-    if(motion.lengthSq()<.025)pickup.heldMove.set(0,0);
-    else if(motion.distanceToSquared(pickup.heldMove)>.09)cancelPickup();
-  }
+  if(pickup) motion.set(0,0);
+  else controls.movement(motion);
   const mx = motion.x,
     mz = motion.y;
   motion.set(
@@ -2465,7 +2466,8 @@ function updateHero(dt: number) {
     (.78+.45*boostedWake)*breeze,
   );
 }
-function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirection?:T.Vector2,weight?:StaggerImpact){
+type HeroHit = { strength:number; direction?:T.Vector2; weight?:StaggerImpact; staggers?:boolean };
+function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,staggers=true}:HeroHit){
   if(health===0 || clock<invincibleUntil)return;
   healing.finish();
   const before=health;
@@ -2475,7 +2477,7 @@ function hurtHero(damage:number,source:T.Object3D,strength:number,strikeDirectio
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
   // Resolve any contact the sword already made before it leaves the fighter's hands.
   if (health === 0 && wounds.size) finishWounds(0,true);
-  receiveImpact(source.position,source.rotation.y,strength,strikeDirection,weight);
+  if(staggers || health===0) receiveImpact(source.position,source.rotation.y,strength,direction,weight);
   hud();
   if(health===0){
     ui("dying");dialogue.clear();el("impact").style.opacity="0";
@@ -2509,7 +2511,8 @@ const projectileBlock = trees.projectileContact.bind(trees);
 function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind) {
   const arrow=projectile==="greatarrow";
   if (kind==="fighter") {
-    hurtHero(damage,mesh,arrow ? 1.1 : .50,new T.Vector2(travel.x,travel.z).normalize(),arrow ? greatarrowStagger : undefined);
+    const direction=new T.Vector2(travel.x,travel.z).normalize();
+    hurtHero(damage,mesh,arrow ? {strength:1.1,direction,weight:greatarrowStagger} : {strength:.50,direction,staggers:false});
   } else {
     if (arrow) sound.arrowHit(mesh.position);
     else sound.stoneImpact(mesh.position,kind==="tree");
@@ -2547,6 +2550,10 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || swing >= cutEnd))) {
+        if (!firstBossDefeated) {
+          firstBossDefeated = true;
+          spawnBag.length = 0;
+        }
         healing.start(health, maxHealth, "boss");
         rewardPending=boss.root.position.clone();
         addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse), bossBloodReceiver);
@@ -2558,7 +2565,7 @@ function updateEnemies(dt: number) {
     const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
     boss.solid.capturePose();
     const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
-    if(hit)hurtHero(hit.damage,boss.root,1.15,hit.direction,hit.impact);
+    if(hit)hurtHero(hit.damage,boss.root,{strength:1.15,direction:hit.direction,weight:hit.impact});
     if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
     else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
     return;
@@ -2791,7 +2798,7 @@ function updateEnemies(dt: number) {
           ) {
             e.hit = true;
             if (health > 0 && clock >= invincibleUntil) {
-              hurtHero(e.damage,e.fig.root,[1,.84,.92,.83,.62,.55,1][e.fig.form],undefined,e.heavy);
+              hurtHero(e.damage,e.fig.root,{strength:[1,.84,.92,.83,.62,.55,1][e.fig.form],weight:e.heavy});
             }
           }
         }
@@ -2829,14 +2836,14 @@ function updateEnemies(dt: number) {
       const distance=Math.hypot(meleePoint.x-player.x,meleePoint.z-player.z);
       shake=Math.max(shake,.13*Math.max(0,1-distance/5));
       if (distance<1.95 && player.y<.68)
-        hurtHero(e.damage,e.fig.root,1,undefined,stompStagger);
+        hurtHero(e.damage,e.fig.root,{strength:1,weight:stompStagger});
     }
     if (slapContact && archer) {
       archer.fist.getWorldPosition(meleePoint);
       if (fighterContact(previousFist,meleePoint,playerBeforeStep,player,.31)<=1) {
         e.hit=true;
         const dir=new T.Vector2(meleePoint.x-previousFist.x,meleePoint.z-previousFist.z).normalize();
-        hurtHero(Math.round(e.damage*.78),e.fig.root,.85,dir);
+        hurtHero(Math.round(e.damage*.78),e.fig.root,{strength:.85,direction:dir});
       }
     }
     if (releaseShot && e.aimPoint && archer) {
@@ -2901,15 +2908,15 @@ function advanceWave(dt: number) {
   if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : startingHour;
-  dayNight.setHour(Number.isFinite(hour) ? hour : startingHour);
+  const start = waveHour(fixture?.wave ?? 1);
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
+  fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
   if(lightingStudy()){
-    studyTime.value=String(Math.round(dayNight.hour*60)%1440);
+    studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }
-  syncWorldLighting();
   clearReward();ownedRewards.clear();
   berserker=undefined;
   rageSteam.reset();
@@ -2972,6 +2979,7 @@ function reset() {
   kills = 0;
   killFlash.reset();
   wave = (fixture?.wave ?? 1) - 1;
+  firstBossDefeated = false;
   spawnBag.length = 0;
   swing = -1;
   side = 1;
@@ -3137,8 +3145,9 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" || mode === "dying") {
-    if(!lightingStudy()) dayNight.advance(dt);
+  if (mode === "playing" && !lightingStudy()) {
+    const remaining = boss ? boss.hp/boss.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
+    dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
     syncWorldLighting();
   }
   if (mode === "playing" || mode === "ready" || deathScene) {

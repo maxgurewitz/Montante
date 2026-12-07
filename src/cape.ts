@@ -133,20 +133,21 @@ export class CapeCloth {
         for (let pass = 0; pass < 5; pass++) {
           this.grid.constrain();
           for (let i = columns; i < this.grid.pos.length; i++) {
-            this.collide(this.grid.pos[i]);
-            if (i < columns*3) {
-              const p = this.grid.pos[i], local = this.scratch.copy(p).applyMatrix4(this.inverse);
-              const clearance = this.grid.rest[i].z - .022;
-              if (local.z < clearance) {
-                local.z = clearance;
-                p.copy(local).applyMatrix4(this.node.matrixWorld);
-              }
-            }
-            // The collar is sewn to the shoulders. Once the fighter leans
-            // into a sprint, the free fabric streams below the nape.
             const p = this.grid.pos[i], lower = Math.floor(i/columns)/(rows-1);
             const ceiling = chin-.052-.12*lower;
             if (p.y>ceiling) p.y-=(p.y-ceiling)*slipstream;
+            this.collide(p);
+            // Resolve in the pitched backplate's frame after the wind pushes
+            // the cloth down. Even a fold from the hem can swing into the ribs.
+            const local = this.scratch.copy(p).applyMatrix4(this.inverse);
+            const overBack = (1-T.MathUtils.smoothstep(Math.abs(local.x),.17,.26))
+              * T.MathUtils.smoothstep(local.y,-.60,-.43) * (1-T.MathUtils.smoothstep(local.y,.11,.19));
+            const clearance = Math.max(i<columns*3 ? this.grid.rest[i].z-.022 : -Infinity,
+              .075+.037*T.MathUtils.smoothstep(local.y,-.36,-.08));
+            if (local.z<clearance && overBack>0) {
+              local.z=T.MathUtils.lerp(local.z,clearance,overBack);
+              p.copy(local).applyMatrix4(this.node.matrixWorld);
+            }
           }
         }
       }

@@ -143,10 +143,10 @@ export function monkeyAttack(distance: number) {
 export const jackalForm = bestiary.findIndex(entry => entry.species === "jackal");
 export const jackalFirstWave = 6;
 
-export function waveSpawnBag(wave: number) {
+export function waveSpawnBag(firstBossDefeated: boolean) {
   const bag: number[] = [];
   for (const [form, species] of bestiary.entries()) {
-    if (form === jackalForm && wave < jackalFirstWave) continue;
+    if (species.sizeClass === "large" && !firstBossDefeated) continue;
     for (let i = 0; i < species.frequency; i++) bag.push(form);
   }
   return bag;

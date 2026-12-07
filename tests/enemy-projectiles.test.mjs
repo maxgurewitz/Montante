@@ -58,14 +58,11 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   assert.equal(shots.active,false);
 });
 
-test("the jackal joins the large-enemy pool only after the first boss",()=>{
-  const bull = bestiary.findIndex(species=>species.species==="bull");
-  assert.equal(bestiary[jackalForm].sizeClass,"large");
-  for (const wave of [1,2,3,4,5]) assert.ok(!waveSpawnBag(wave).includes(jackalForm));
-  for (const wave of [6,9,11,26]) {
-    const bag=waveSpawnBag(wave);
-    assert.equal(bag.filter(form=>form===jackalForm).length,1);
-    assert.equal(bag.filter(form=>form===bull).length,1);
+test("the first boss victory unlocks all large enemies at their normal frequencies",()=>{
+  const before=waveSpawnBag(false), after=waveSpawnBag(true);
+  for (const [form,species] of bestiary.entries()) {
+    assert.equal(before.filter(id=>id===form).length,species.sizeClass==="large" ? 0 : species.frequency);
+    assert.equal(after.filter(id=>id===form).length,species.frequency);
   }
 });
 

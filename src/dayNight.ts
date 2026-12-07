@@ -1,7 +1,13 @@
 import * as T from "three";
 
-export const daySeconds = 240;
 export const startingHour = 7.5;
+// Keep hours unwrapped across midnight. Each entry opens a wave, with the
+// fifth encounter spanning the warm sunset stops and the tenth spanning dawn.
+const waveHours = [startingHour, 9, 12, 15, 17.65, 18.35, 20.5, 23, 26, 29.25, startingHour+24];
+export function waveHour(wave: number, progress = 0) {
+  const cycle = waveHours.length-1, index = (wave-1)%cycle;
+  return 24*Math.floor((wave-1)/cycle) + T.MathUtils.lerp(waveHours[index],waveHours[index+1],T.MathUtils.clamp(progress,0,1));
+}
 
 function skyStop(hour: number, key: number, power: number, fill: number, bounce: number,
   horizon: number, zenith: number, diffusion: number, fog: number) {
@@ -68,7 +74,10 @@ export class DayNightCycle {
     light.shadowStrength = directLuma/(directLuma+fillLuma)*(.96-.34*light.diffusion);
   }
 
-  advance(dt: number) { this.setHour(this.hour+24*dt/daySeconds); }
+  approachHour(target: number, dt: number) {
+    const gap = T.MathUtils.euclideanModulo(target-this.hour+12,24)-12;
+    this.setHour(this.hour + gap * -Math.expm1(-2*dt));
+  }
 }
 
 export const dayNight = new DayNightCycle();

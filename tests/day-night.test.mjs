@@ -4,10 +4,10 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { BufferGeometry } from "three";
 
-let server, DayNightCycle, daySeconds, dayNight, splatMesh;
+let server, DayNightCycle, waveHour, dayNight, splatMesh;
 before(async () => {
   server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({DayNightCycle, daySeconds, dayNight} = await server.ssrLoadModule("/src/dayNight.ts"));
+  ({DayNightCycle, waveHour, dayNight} = await server.ssrLoadModule("/src/dayNight.ts"));
   ({splatMesh} = await server.ssrLoadModule("/src/splats.ts"));
 });
 after(async () => { await server?.close(); });
@@ -35,14 +35,28 @@ test("the fairy glow narrows through dawn and regains its night radius through d
   }
 });
 
-test("the sky and shadows cross midnight continuously at different frame rates", () => {
+test("wave progress holds the opening in morning and the first boss at sunset, then carries on through night",()=>{
+  assert.equal(waveHour(1),7.5);
+  assert.equal(waveHour(1,1),9);
+  assert.equal(waveHour(5),17.65);
+  assert.equal(waveHour(5,1),18.35);
+  assert.ok(waveHour(8)<24 && waveHour(8,1)>24);
+  for(let wave=1;wave<=30;wave++){
+    assert.equal(waveHour(wave,1),waveHour(wave+1));
+    assert.ok(waveHour(wave,.5)>waveHour(wave));
+  }
+  assert.equal(waveHour(11)-waveHour(1),24);
+});
+
+test("the sky eases forward across midnight independently of frame rate and holds at the encounter target", () => {
   for (const hz of [20, 60, 120]) {
     const cycle = new DayNightCycle();
     cycle.setHour(23.9);
-    const initial = cycle.uniform.value.direction.clone();
-    for (let i=0;i<daySeconds*hz;i++) cycle.advance(1/hz);
-    assert.ok(Math.abs(cycle.hour-23.9)<1e-8);
-    assert.ok(cycle.uniform.value.direction.distanceTo(initial)<1e-8);
+    const target=waveHour(8,.5);
+    for (let i=0;i<hz;i++) cycle.approachHour(target,1/hz);
+    assert.ok(Math.abs(cycle.hour-(target+(23.9-target)*Math.exp(-2)-24))<1e-8);
+    for(let i=0;i<hz*20;i++) cycle.approachHour(target,1/hz);
+    assert.ok(Math.abs(cycle.hour-(target-24))<1e-8);
   }
   const cycle = new DayNightCycle();
   const start = cycle.hour, before = cycle.uniform.value.direction.clone();

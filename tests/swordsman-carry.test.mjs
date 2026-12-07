@@ -55,6 +55,39 @@ test("the cloak overlaps the back collar and its hem can swing independently dur
   } finally {figure.dispose();}
 });
 
+test("the running cloak's folds stay behind the fitted backplate through a straight sprint and a bank", t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0), cloth=figure.cloth, p=new Vector3();
+  t.after(()=>figure.dispose());
+  const back=new Map(), cell=v=>Math.round(v.x*40)+","+Math.round(v.y*40);
+  const armor=figure.spine.node.children[0].geometry.getAttribute("center");
+  for(let i=0;i<armor.count;i++){
+    p.fromBufferAttribute(armor,i).sub(cloth.node.position);
+    if(p.z>.005) back.set(cell(p),Math.max(back.get(cell(p)) ?? -Infinity,p.z));
+  }
+  const folds=cloth.node.children[0].geometry.getAttribute("center");
+  for(const [hz,speed,turn] of [[30,7.5,0],[60,11,.8],[120,7.5,.6]]){
+    figure.root.position.set(0,0,0);
+    let contacts=0;
+    for(let i=0;i<=hz;i++){
+      const time=i/hz, yaw=turn*Math.sin(2*time);
+      figure.root.rotation.y=yaw;
+      figure.root.position.x-=speed*Math.sin(yaw)/hz;
+      figure.root.position.z-=speed*Math.cos(yaw)/hz;
+      figure.animate(time,1,-1,1,0,{phase:time*15.6,lean:.44,bank:.09*turn,travelAngle:0,carry:0,brace:0});
+      if(i%Math.round(hz/10))continue;
+      for(let j=0;j<folds.count;j++){
+        cloth.sample(p.fromBufferAttribute(folds,j));
+        const depth=back.get(cell(p));
+        if(depth===undefined)continue;
+        contacts++;
+        assert.ok(p.z>=depth-.003,`cloak crossed the backplate at ${speed} m/s, ${hz} Hz`);
+      }
+    }
+    assert.ok(contacts>100);
+  }
+});
+
 test("gliding fans out the cloak beneath its fixed collar and releasing it gathers the hem", t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0), cloth=figure.cloth;
