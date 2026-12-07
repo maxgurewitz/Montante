@@ -1,6 +1,6 @@
 import { fairyWords, prompts } from "./fairyScript";
+import { readPreference } from "./preferences";
 
-const preferenceKey = "ashen-vigil-tutorial";
 type PreferenceStore = Pick<Storage, "getItem" | "setItem">;
 
 export class FairyTutorial {
@@ -14,7 +14,7 @@ export class FairyTutorial {
   constructor(storage?: PreferenceStore) {
     try {
       this.storage = storage ?? window.localStorage;
-      const saved = JSON.parse(this.storage.getItem(preferenceKey) ?? "null");
+      const saved = JSON.parse(readPreference(this.storage, "tutorial") ?? "null");
       this.enabled = saved?.enabled !== false;
       this.beatFirstBoss = saved?.beatFirstBoss === true;
     } catch { /* The tutorial also works for the session without browser storage. */ }
@@ -22,7 +22,7 @@ export class FairyTutorial {
 
   private save() {
     try {
-      this.storage?.setItem(preferenceKey, JSON.stringify({enabled:this.enabled, beatFirstBoss:this.beatFirstBoss}));
+      this.storage?.setItem("montante-tutorial", JSON.stringify({enabled:this.enabled, beatFirstBoss:this.beatFirstBoss}));
     } catch { /* Browser storage may be unavailable. */ }
   }
 

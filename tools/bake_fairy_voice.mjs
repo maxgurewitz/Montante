@@ -10,7 +10,7 @@ export function bakeFairyVoice(root, script) {
     .update(readFileSync(join(root,"tools/fairy_voice.mjs")))
     .update(readFileSync(join(root,"tools/bake_fairy_voice.mjs")))
     .update(readFileSync(join(root,"node_modules/@breezystack/lamejs/package.json"))).digest("hex").slice(0,16);
-  const cache = join(root, "node_modules/.cache/ashen-vigil");
+  const cache = join(root, "node_modules/.cache/montante");
   const path = join(cache, "fairy-speech-"+key+".mp3"), manifest = path+".json";
   if (existsSync(manifest) && existsSync(path)) return { path, cues: JSON.parse(readFileSync(manifest,"utf8")) };
 

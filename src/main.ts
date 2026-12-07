@@ -489,7 +489,7 @@ const ui = (state: Mode) => {
     action.blur();
     return;
   }
-  document.querySelector("h1")!.textContent = state === "paused" ? "Vigil paused" : "Ashen Vigil";
+  document.querySelector("h1")!.textContent = state === "paused" ? document.title + " paused" : document.title;
   el("subtitle").textContent =
     state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"

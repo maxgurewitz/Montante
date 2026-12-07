@@ -12,7 +12,7 @@ import zipfile
 
 import numpy as np
 
-CACHE = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / ".cache" / "ashen-vigil-foley"
+CACHE = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / ".cache" / "montante-foley"
 ASSETS = Path(__file__).resolve().parents[1] / "src"
 RATE = 32000
 SOURCES = {
