@@ -12,7 +12,7 @@ export interface HeavyAttack extends StaggerImpact {
 }
 
 export const greatarrowStagger:StaggerImpact = {knockback:2.8,recovery:1.38};
-export const stompStagger:StaggerImpact = {knockback:2.35,recovery:1.19};
+export const stompStagger:StaggerImpact = {knockback:2.7,recovery:1.35};
 
 export const bossStagger: StaggerImpact = { knockback: 2.4, recovery: 1.25 };
 

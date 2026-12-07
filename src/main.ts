@@ -2590,6 +2590,7 @@ function updateEnemies(dt: number) {
     else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
     return;
   }
+  const arrowLead=fixture?.id==="jackal" ? fixtureAimLead : greatbow.aimLead;
   for (const e of [...enemies]) {
     const p = e.fig.root.position,
       dx = player.x - p.x,
@@ -2738,17 +2739,16 @@ function updateEnemies(dt: number) {
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
         e.cycle=Math.min(1,previous+dt/shot.duration);
-        if (previous < shot.aimLock) {
+        if (previous < (archer ? greatbow.release : monkeyThrow.aimLock)) {
           if (archer) {
             archer.releaseTip.getWorldPosition(shotOrigin);
-            const lead=fixture?.id==="jackal" ? fixtureAimLead : greatbow.aimLead;
-            trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,lead,flight?.arc);
+            trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,arrowLead,flight?.arc);
           } else {
             e.aimPoint.copy(player).y+=.95;
           }
           face(e.fig,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z),dt*(archer ? 4.5 : 9));
         }
-        if (e.cycle < (archer ? shot.aimLock : .30) && d < shot.meleeRange) {
+        if (e.cycle < (archer ? greatbow.meleeCancelUntil : .30) && d < shot.meleeRange) {
           e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
           if (archer) archer.move=undefined;
         } else if (previous < shot.release && e.cycle >= shot.release) {
@@ -2768,7 +2768,7 @@ function updateEnemies(dt: number) {
           : jackalMeleeTravel(moveType,e.cycle)-jackalMeleeTravel(moveType,previous));
         const yaw=e.fig.root.rotation.y;
         move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
-        if (previous<.38 && e.cycle>=.38) sound.beast(jackalForm,true,p);
+        if (previous<.38 && e.cycle>=.38) sound.beast(jackalForm,true,p,moveType==="stomp");
         stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
         slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
         if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+Math.random()*.55;}
@@ -2860,11 +2860,14 @@ function updateEnemies(dt: number) {
       archer.stampingFoot.getWorldPosition(meleePoint);
       meleePoint.y=groundY;
       sound.stomp(meleePoint);
-      groundDirt.pawContact(meleePoint,"land",yaw,5.5);
+      const radius=jackalMelee.stomp.radius;
+      groundDirt.slam(meleePoint,radius);
       const distance=Math.hypot(meleePoint.x-player.x,meleePoint.z-player.z);
       shake=Math.max(shake,.13*Math.max(0,1-distance/5));
-      if (distance<1.95 && player.y<.68)
-        hurtHero(e.damage,e.fig.root,{strength:1,weight:stompStagger});
+      if (distance<radius && player.y<.68) {
+        const direction=new T.Vector2(player.x-meleePoint.x,player.z-meleePoint.z);
+        hurtHero(e.damage,e.fig.root,{strength:1,direction,weight:stompStagger});
+      }
     }
     if (slapContact && archer) {
       archer.fist.getWorldPosition(meleePoint);
@@ -2876,6 +2879,8 @@ function updateEnemies(dt: number) {
     }
     if (releaseShot && e.aimPoint && archer) {
       archer.releaseTip.getWorldPosition(shotOrigin);
+      // Commit from the animated arrow tip on the same tick the string releases.
+      trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,greatbow.release,arrowLead,flight?.arc);
       enemyProjectiles.shootArrow(shotOrigin,e.aimPoint,Math.round(e.damage*greatbow.damageMultiplier));
       sound.bowLoose(p);
     } else if (releaseShot && e.aimPoint && e.fig.handStone) {

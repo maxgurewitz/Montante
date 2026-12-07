@@ -136,7 +136,7 @@ test("the jackal's brush lags a turn on either side and settles behind the hips"
   }
 });
 
-test("jackals commit their aim before release and can switch to two distinct melee attacks",()=>{
+test("jackals have a long bow draw and can switch to two distinct melee attacks",()=>{
   assert.equal(jackalAttack(15),undefined);
   assert.equal(jackalAttack(10),"bow");
   assert.equal(jackalAttack(3),"backhand");
@@ -144,7 +144,7 @@ test("jackals commit their aim before release and can switch to two distinct mel
   assert.equal(jackalAttack(1.6,"stomp"),"backhand");
   assert.equal(jackalAttack(1.6,"backhand"),"stomp");
   assert.ok(greatbow.duration*greatbow.release>2.5);
-  assert.ok(greatbow.duration*(greatbow.release-greatbow.aimLock)>.5);
+  assert.ok(greatbow.meleeCancelUntil<greatbow.release);
 });
 
 test("the jackal steps through a pivot and catches its weight after the stomping paw lands",async t=>{
@@ -179,20 +179,12 @@ test("the jackal steps through a pivot and catches its weight after the stomping
   }finally{f.dispose();}
 });
 
-test("greatarrows take half the former flight time and can be sidestepped after aim locks",async()=>{
+test("greatarrows keep their flight speed and a moving fighter can evade an unled shot",async()=>{
   const {arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
   for (const range of [3.6,8.5,14]) assert.equal(arrowFlightTime(range),Math.max(.50,range/16)/2);
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
-    const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2();
+    const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
     const target=feet.clone();target.y=.95;
-    // Dodge when aim locks up close. At long range a step begun just
-    // before release builds enough speed to clear the wider arrow.
-    if (dodge) {
-      const leadTime=range<14 ? (greatbow.release-greatbow.aimLock)*greatbow.duration : .10;
-      for(let lead=0; lead<leadTime; lead+=dt){
-        steer(speed,new Vector2(1,0),sprintSpeed,dt);feet.x+=speed.x*dt;
-      }
-    }
     shots.shootArrow(new Vector3(0,2.45,0),target,51);
     target.x=20;
     const contacts=[];
@@ -223,15 +215,14 @@ test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
   }
 });
 
-test("adjustable greatbow lead intercepts steady movement and a late reversal evades the locked shot",async()=>{
+test("greatbow lead intercepts steady movement and a reversal after release evades the arrow",async()=>{
   const {trackGreatarrow}=await server.ssrLoadModule("/src/greatbow.ts");
-  const from=new Vector3(0,2.4,0), hold=(greatbow.release-greatbow.aimLock)*greatbow.duration;
+  const from=new Vector3(0,2.4,0);
   for(const hz of [30,120]) for(const speed of [new Vector2(3,0),new Vector2(-2,2)]){
     for(const [lead,reverse,expected] of [[0,false,"ground"],[greatbow.aimLead,false,"fighter"],[1,false,"fighter"],[1,true,"ground"]]){
       const fighter=new Vector3(0,0,10),aim=new Vector3();
-      trackGreatarrow(aim,from,fighter,speed,greatbow.aimLock,lead);
+      trackGreatarrow(aim,from,fighter,speed,greatbow.release,lead);
       const travel=new Vector3(speed.x,0,speed.y).multiplyScalar(reverse ? -1 : 1);
-      fighter.addScaledVector(travel,hold);
       const shots=new EnemyProjectiles(),contacts=[];
       shots.shootArrow(from,aim,45);
       for(let i=0;i<hz*2 && shots.active;i++){
@@ -248,14 +239,14 @@ test("a led shot follows observable leap and glide arcs without changing the pla
   const {trackGreatarrow,arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
   const {LeapArc}=await server.ssrLoadModule("/src/leapArc.ts");
   const from=new Vector3(0,2.4,0),feet=new Vector3(0,0,10),aim=new Vector3(),still=new Vector2();
-  const horizon=(greatbow.release-greatbow.aimLock)*greatbow.duration+arrowFlightTime(10);
+  const horizon=arrowFlightTime(10);
   for(const [age,hold] of [[.14,false],[.70,true]]){
     const arc=new LeapArc(4,true);
     arc.advance(age,hold);
     feet.y=arc.height;
-    trackGreatarrow(aim,from,feet,still,greatbow.aimLock,0,arc);
+    trackGreatarrow(aim,from,feet,still,greatbow.release,0,arc);
     assert.equal(aim.y,feet.y+.95);
-    trackGreatarrow(aim,from,feet,still,greatbow.aimLock,1,arc);
+    trackGreatarrow(aim,from,feet,still,greatbow.release,1,arc);
     assert.equal(arc.height,feet.y);
     arc.advance(horizon,hold);
     assert.ok(Math.abs(aim.y-(arc.height+.95))<1e-6);

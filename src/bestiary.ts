@@ -153,11 +153,11 @@ export function waveSpawnBag(firstBossDefeated: boolean) {
 }
 
 export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,
-  duration:3.35, aimLock:.59, release:.77, damageMultiplier:1.65,
+  duration:3.35, meleeCancelUntil:.59, release:.77, damageMultiplier:1.65,
   aimLead:.88, // 0 targets the current position, 1 leads steady movement fully.
 } as const;
 export const jackalMelee = {
-  stomp: {duration:1.95, contact:.66},
+  stomp: {duration:1.95, contact:.66, radius:1.95},
   backhand: {duration:1.60, contact:.55},
 } as const;
 export type JackalMelee = keyof typeof jackalMelee;

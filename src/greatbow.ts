@@ -311,16 +311,15 @@ export const arrowFlightTime=(distance:number)=>Math.max(.25,distance/32);
 
 export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3, motion:T.Vector2,
   phase:number, lead:number, arc?:LeapArc) {
-  // Lead only the period the archer cannot track: the final hold and flight.
-  // Bring the bow onto that line gradually as it comes up from the carry.
-  const weight=lead*T.MathUtils.smootherstep(phase,0,greatbow.aimLock);
-  const hold=(greatbow.release-Math.max(phase,greatbow.aimLock))*greatbow.duration;
+  // Bring the bow onto the intercept line as it rises. The target can
+  // be observed right up to release, so only arrow flight needs a lead.
+  const weight=lead*T.MathUtils.smootherstep(phase,0,greatbow.release);
   out.copy(player);
   let horizon=0;
   // Flight time depends on the distance to the led point, including when
   // the fighter is running towards or away from the archer.
   for(let i=0;i<4;i++){
-    horizon=hold+arrowFlightTime(Math.hypot(out.x-from.x,out.z-from.z));
+    horizon=arrowFlightTime(Math.hypot(out.x-from.x,out.z-from.z));
     out.x=player.x+motion.x*weight*horizon;
     out.z=player.z+motion.y*weight*horizon;
   }
