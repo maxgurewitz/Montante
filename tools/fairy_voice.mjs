@@ -12,8 +12,8 @@ const samples = new Float32Array(pcm.length / 2);
 for (let i=0; i<samples.length; i++) samples[i] = pcm.readInt16LE(2*i)/32768;
 const sourcePeriod = bank.rate / bank.pitch;
 const profiles = {
-  explain: { hz:212, pace:1, lift:0 }, invite: { hz:225, pace:1.08, lift:1.1 },
-  alert: { hz:239, pace:1.12, lift:2.2 }, relief: { hz:203, pace:.95, lift:-.6 },
+  explain: { hz:216, pace:1.04, smile:.70 }, invite: { hz:230, pace:1.10, smile:1 },
+  alert: { hz:239, pace:1.14, smile:.30 }, relief: { hz:209, pace:.98, smile:.55 },
 };
 
 function hash(text) {
@@ -49,16 +49,26 @@ export function scoreLine(text, delivery) {
         const within = (i+.5)/syllables.length;
         const progress = (index+within)/words.length;
         const final = index === words.length-1 && i === syllables.length-1;
-        const accent = syllable.stressed ? 1 : 0;
-        const seconds = (.093 + .034*accent + (syllable.seed % 31)/1000 + (final ? .057 : 0))/profile.pace;
-        const pitch = register + 2.4*Math.sin(Math.PI*progress) - 2.0*progress + accent*1.3
-          + (final ? (question ? .8 : exclaim ? .9 : -.8) : 0);
+        // Skim through a pickup, then give the accented vowel room to open.
+        const pickup = !final && (!syllable.stressed || word.length<=3);
+        const rebound = final && exclaim && (delivery==="invite" || delivery==="explain");
+        const smile = Math.min(1, profile.smile + (rebound ? .25 : 0));
+        const seconds = ((pickup ? .075 : .139) + (syllable.seed % 24)/1000
+          + (final ? .047 : 0) + (rebound ? .046 : 0))/profile.pace;
+        const pitch = register + 1.9*Math.sin(Math.PI*progress) - 1.15*progress
+          + (pickup ? -1.5 : 1.1) + (final && question ? .8 : 0);
+        let bend = pickup ? 1.1+smile : -.7;
+        if (final) {
+          if (question) bend=4;
+          else if (clause || rebound || delivery==="invite") bend=1.2+smile;
+          else bend=exclaim ? -4.3 : -3;
+        }
         notes.push({ ...syllable, at:time, seconds, hz:profile.hz*2**(pitch/12),
-          bend: final ? (question ? 4 : clause ? 1.4 : exclaim ? -4.7 : -3.2) : profile.lift-.7,
-          level: (accent ? 1 : .81)*(final && exclaim ? 1.13 : 1) });
+          bend, smile, rebound, crest: (pickup ? 1.1 : 2.1) + 1.55*smile,
+          level: (pickup ? .79 : 1)*(final && exclaim ? 1.10 : 1) });
         time += seconds - (i+1 < syllables.length ? .013 : 0);
       }
-      time += .018 + hash(word.toLowerCase())%19/1000;
+      time += .012 + hash(word.toLowerCase())%16/1000;
     }
     time += clause ? .095 : .16;
   }
@@ -80,19 +90,26 @@ function renderSyllable(out, note) {
   const onset = bank.onsets[note.onset];
   const unvoiced = onset === "sh" || onset === "k";
 
-  // Re-space whole vocal pulses instead of speeding up the sample. This lets
-  // a question rise while the vowel resonances keep the same speaker's timbre.
+  // Pitch comes from pulse spacing. A small lift in the vowel resonances
+  // separately suggests a smile, leaving the consonant at its native colour.
   for (let pulse=unvoiced ? attack : 0; pulse<count+join;) {
     const u = Math.min(1,pulse/count);
-    const inflection = note.bend*u + 1.6*Math.sin(Math.PI*u) - 1.4*Math.exp(-pulse/(sampleRate*.018));
+    const crest = note.crest*Math.sin(Math.PI*u)*(1.25-.50*u);
+    // A happy exclamation briefly softens and dips, then springs up on the same vowel.
+    const dipPhase = (u-.63)/.135;
+    const catchInVoice = note.rebound ? Math.exp(-dipPhase*dipPhase) : 0;
+    const inflection = note.bend*u + crest - (1.6+note.smile)*Math.exp(-pulse/(sampleRate*.022))
+      - 4*catchInVoice;
     const period = sampleRate/(note.hz*2**(inflection/12));
+    const vowelWeight = Math.max(0,Math.min(1,(pulse-attack)/(.022*sampleRate)));
+    const grainStep = sourceStep*(1+.078*note.smile*vowelWeight);
     const position = pulse<attack ? start+(vowel-start)*pulse/attack
       : vowel+(end-vowel-sourcePeriod)*Math.min(1,(pulse-attack)/(count-attack));
     const center = vowel + Math.round((position-vowel)/sourcePeriod)*sourcePeriod;
     for (let i=Math.max(0,Math.ceil(pulse-period)); i<Math.min(count,pulse+period); i++) {
       const delta = i-pulse;
       const window = .5+.5*Math.cos(Math.PI*delta/period);
-      tone[i] += window*sampleAt(Math.max(start, Math.min(end-2,center+delta*sourceStep)));
+      tone[i] += window*(1-.43*catchInVoice)*sampleAt(Math.max(start, Math.min(end-2,center+delta*grainStep)));
     }
     pulse += period;
   }

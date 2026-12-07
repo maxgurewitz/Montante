@@ -17,26 +17,37 @@ test("words keep their nonsense syllables across lines, while punctuation change
   assert.notDeepEqual(renderLine("Chimera?", "explain"), renderLine("Chimera.", "explain"));
 });
 
-test("the rendered voice can lift a question and settle a statement using the same vowel", () => {
-  function pitchNearEnd(text) {
-    const note=scoreLine(text,"explain")[0], pcm=renderLine(text,"explain");
-    const start=Math.floor(sampleRate*(note.at+.75*note.seconds));
-    let best=0, period=0;
-    for(let lag=Math.ceil(sampleRate/450);lag<=sampleRate/150;lag++){
-      let cross=0, left=0, right=0;
-      for(let i=start;i<start+400;i++){
-        const a=pcm[i], b=pcm[i+lag];
-        cross+=a*b;left+=a*a;right+=b*b;
-      }
-      const similarity=cross/Math.sqrt(left*right);
-      if(similarity>best){best=similarity;period=lag;}
+function vowelPitch(pcm,note,fraction) {
+  const start=Math.floor(sampleRate*(note.at+fraction*note.seconds));
+  let best=0, period=0;
+  for(let lag=Math.ceil(sampleRate/450);lag<=sampleRate/150;lag++){
+    let cross=0, left=0, right=0;
+    for(let i=start;i<start+400;i++){
+      const a=pcm[i], b=pcm[i+lag];
+      cross+=a*b;left+=a*a;right+=b*b;
     }
-    assert.ok(best>.90,"the voiced vowel has a clear fundamental");
-    return sampleRate/period;
+    const similarity=cross/Math.sqrt(left*right);
+    if(similarity>best){best=similarity;period=lag;}
   }
+  assert.ok(best>.90,"the voiced vowel has a clear fundamental");
+  return sampleRate/period;
+}
+
+test("the rendered voice can lift a question and settle a statement using the same vowel", () => {
+  const pitchNearEnd=text=>vowelPitch(renderLine(text,"explain"),scoreLine(text,"explain")[0],.75);
   const statement=pitchNearEnd("Oh."), question=pitchNearEnd("Oh?");
   assert.ok(statement>170 && statement<260);
   assert.ok(question>statement*1.12 && question<350);
+});
+
+test("an invitation skips into a rising last accent while a warning lands firmly", () => {
+  const text="Go on, choose a gift!";
+  for (const delivery of ["invite","alert"]) {
+    const notes=scoreLine(text,delivery), last=notes.at(-1), pcm=renderLine(text,delivery);
+    assert.ok(notes.at(-2).seconds < .6*last.seconds);
+    const middle=vowelPitch(pcm,last,.60), end=vowelPitch(pcm,last,.84);
+    assert.ok(delivery==="invite" ? end>middle*1.07 : end<middle*.95);
+  }
 });
 
 test("the baked bank covers every authored caption and gives each a distinct, audible take", async t => {

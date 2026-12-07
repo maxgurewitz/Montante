@@ -25,7 +25,7 @@ export const fallenHeadLines = { Lion: fallenHead("lion"), Ram: fallenHead("ram"
 
 function controls(words: { move: string; gift: string; attack: string; leap: string }) {
   return {
-    move: line(words.move), gift: line(words.gift), attack: line(words.attack), leap: line(words.leap),
+    move: line(words.move), gift: line(words.gift,"invite"), attack: line(words.attack), leap: line(words.leap),
   };
 }
 
