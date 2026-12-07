@@ -2,7 +2,7 @@ import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
 import { bodySurface, fitClothing } from "./fittedAnatomy";
-import { graftSections, montanteSections, swordPoint, type BladeSection } from "./greatsword";
+import { graftSections, greatsword as bladeShape, montanteSections, swordPoint, type BladeSection } from "./greatsword";
 
 export type HeroPart =
   | "hip"
@@ -998,7 +998,7 @@ function bladeSteel(s: Surface, rows: readonly BladeSection[]) {
 
 function greatsword(s: Surface) {
   // Long oval leather grip with a helical lap and dark turned ferrules.
-  const gripStart=-.415, gripEnd=.26, wraps=16;
+  const gripStart=-.239, gripEnd=.26, wraps=13;
   for (let i=-1; i<wraps; i++) {
     s.sheet((u,v)=>{
       const f=clamp((i+u+v)/wraps), a=u*tau;
@@ -1008,11 +1008,11 @@ function greatsword(s: Surface) {
     },16,5,(_u,v)=>v<.2 ? 0x211e20 : v>.7 ? 0x353134 : 0x423c3b,hide);
   }
   const darkSteel = { m: .42, rough: .39 };
-  belt(s,-.405,.029,.026,.009,0x50565a,darkSteel);
+  belt(s,-.236,.029,.026,.007,0x50565a,darkSteel);
   belt(s,.253,.039,.035,.012,0x50565a,darkSteel);
   // Pear pommel: a narrow neck opens into a weighted, rounded end.
-  s.loft([[-.534,.004,.004],[-.528,.026,.024],[-.512,.043,.039],[-.484,.047,.043],
-    [-.463,.041,.038],[-.439,.029,.027],[-.419,.024,.023],[-.409,.024,.023]],
+  s.loft([[bladeShape.pommel,.002,.002],[-.316,.020,.018],[-.305,.031,.028],[-.287,.035,.032],
+    [-.271,.031,.028],[-.254,.023,.021],[-.244,.021,.020],[-.233,.024,.023]],
     0x41474c,darkSteel,22,20);
 
   // Straight quillons, subtly flared at the ends. An oval side ring arches

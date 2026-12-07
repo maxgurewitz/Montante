@@ -53,7 +53,7 @@ import { GroundDirt } from "./groundDirt";
 import { BloodSpill, type BloodReceiver } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
-import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
+import { greatsword, graftSections, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
 import { trackGreatarrow } from "./greatbow";
@@ -954,9 +954,8 @@ function updateRewardChoice(){
     let w=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit), h=Math.max(46,.70*unit);
     if(slot.id==="grafted-point"){
       const point=slot.model.children[0];
-      for(const y of [swordPoint.socket,swordPoint.taperStart,swordPoint.tip]){
+      for(const [y,halfWidth] of graftSections){
         for(const side of [-1,1]){
-          const halfWidth=y===swordPoint.tip ? .025 : .18;
           point.localToWorld(choiceEdge.set(side*halfWidth,y,0)).project(camera);
           w=Math.max(w,Math.abs(choiceEdge.x-marker.x)*width+6);
           h=Math.max(h,Math.abs(choiceEdge.y-marker.y)*height+6);

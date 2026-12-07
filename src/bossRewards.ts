@@ -2,7 +2,7 @@ import { rewardWords } from "./fairyScript";
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
 import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
-import { pointCenter } from "./greatsword";
+import { graftSections, pointCenter, swordPoint } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { displayCinderBombs } from "./cinderBombs";
@@ -21,6 +21,7 @@ function displayBoots(){
 }
 function displaySwordPoint(){
   const group=new T.Group(), point=cloud(buildSwordPoint());
+  (point.material as T.ShaderMaterial).defines.GRAFTED_POINT=1;
   point.rotation.x=-Math.PI/2;
   point.position.z=pointCenter;
   group.add(point);
@@ -55,7 +56,8 @@ export const rewards=[
   {id:"gale-gloves", ...rewardWords["gale-gloves"], model:displayGaleGloves, footprint:[.53,.48]},
   {id:"cinder-bombs", ...rewardWords["cinder-bombs"], model:displayCinderBombs, footprint:[.35,.33]},
   {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
-  {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint, footprint:[.43,1.38]},
+  {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
+    footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};

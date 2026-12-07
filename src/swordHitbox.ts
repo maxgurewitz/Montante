@@ -3,19 +3,20 @@ import { ConvexHull } from "three/addons/math/ConvexHull.js";
 import { skinCells } from "./skinCells";
 import { greatsword, swordPoint } from "./greatsword";
 
-// The combat sweep has its own generous profile around the narrow steel.
-const tipAllowance = .18;
+// Sweep the padded cross-sections from one animated heel pose to the next.
+const edgeAllowance = .08, tipAllowance = .18;
 function bladeProfile(extended: boolean) {
   const sections = [
-    [greatsword.heel, 0, .308, .05],
-    [1.96, 0, .299, .05],
+    [greatsword.heel, 0, greatsword.heelHalfWidth, .05],
+    [greatsword.taperStart, 0, greatsword.taperHalfWidth, .05],
   ];
-  if (extended) sections.push([swordPoint.taperStart, .011, .249, .05]);
-  sections.push([(extended ? swordPoint.tip : greatsword.tip) + tipAllowance, .035, .0806, .025]);
+  if (extended) sections.push([swordPoint.taperStart, .011, swordPoint.halfWidth, .05]);
+  sections.push([(extended ? swordPoint.tip : greatsword.tip) + tipAllowance,
+    greatsword.tipOffset, greatsword.tipHalfWidth, .025]);
   const points: Vector3[] = [];
   for (const [height, center, halfWidth, thickness] of sections)
     for (const side of [-1, 1]) for (const face of [-1, 1])
-      points.push(new Vector3(center+side*halfWidth, height-greatsword.heel, face*thickness));
+      points.push(new Vector3(center + side*(halfWidth+edgeAllowance), height-greatsword.heel, face*thickness));
   return points;
 }
 const ordinary = bladeProfile(false), extended = bladeProfile(true);

@@ -14,6 +14,23 @@ before(async () => {
 });
 after(() => server?.close());
 
+test("the montante keeps the original length and its narrow graft fits over the point", async () => {
+  const { greatsword, swordPoint, bladeHalfWidthAt, graftSections } = await server.ssrLoadModule("/src/greatsword.ts");
+  const { buildHeroPart, buildSwordPoint } = await server.ssrLoadModule("/src/heroSurface.ts");
+  assert.ok(Math.abs(greatsword.tip-greatsword.pommel-2.72)<1e-9);
+  assert.ok(Math.abs(bladeLength-2.105)<1e-9);
+  assert.ok(Math.abs(swordPoint.tip-greatsword.heel-1.5*bladeLength)<1e-9);
+  const base=buildHeroPart("weapon",0), graft=buildSwordPoint();
+  const heights=base.map(sample=>sample.p[1]);
+  assert.ok(Math.abs(Math.min(...heights)-greatsword.pommel)<.01);
+  assert.ok(Math.abs(Math.max(...heights)-greatsword.tip)<.02);
+  assert.ok(Math.abs(Math.max(...graft.map(sample=>sample.p[1]))-swordPoint.tip)<.02);
+  for (const [height,halfWidth] of graftSections.filter(row=>row[0]<greatsword.tip)) {
+    const original=bladeHalfWidthAt(height,false);
+    assert.ok(halfWidth>original && halfWidth-original<.01,"socket clears the steel with a narrow lip");
+  }
+});
+
 function sweep(from, to, extended = false, volume = new SwordHitbox(), slamReach = 0) {
   const reach = bladeLength * (extended ? 1.5 : 1);
   const endpoint = (matrix, y) => new Vector3(0, y, 0).applyMatrix4(matrix);
