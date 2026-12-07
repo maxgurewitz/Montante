@@ -56,6 +56,7 @@ export class FighterBlood {
         material.uniforms.hairOffsets = original.uniforms.hairOffsets;
         material.uniforms.hairMantleDepth = original.uniforms.hairMantleDepth;
       }
+      if (original.uniforms.thighTurn) material.uniforms.thighTurn=original.uniforms.thighTurn;
       if (original.uniforms.capeBones)
         material.uniforms.capeBones = original.uniforms.capeBones;
       material.uniforms.bloodMarks = { value: marks };

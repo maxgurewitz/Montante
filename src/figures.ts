@@ -197,6 +197,7 @@ export class Figure {
   readonly injuries?:FighterInjuries;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
+  private readonly tassetMaterials: THREE.ShaderMaterial[] = [];
   private weapon?: Bone;
   private swordRest?: THREE.Group;
   private readonly ears: Bone[] = [];
@@ -411,6 +412,14 @@ export class Figure {
         ],
         knee,
       );
+      if (!beast) {
+        const mesh=thigh.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+        const material=mesh.material.clone();
+        material.defines.TASSET_HINGE=1;
+        material.uniforms={...mesh.material.uniforms,thighTurn:{value:thigh.node.quaternion}};
+        mesh.traverse(node=>{ if(node instanceof THREE.Mesh) node.material=material; });
+        this.tassetMaterials.push(material);
+      }
       this.thighs.push(thigh);
       const shin = add("shin", side, thigh, knee, ankle);
       this.shins.push(shin);
@@ -2007,6 +2016,7 @@ export class Figure {
     this.cloth?.dispose();
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
+    for (const material of this.tassetMaterials) material.dispose();
     this.wounds.dispose();
     this.pointCaster?.bones[0].node.geometry.dispose();
     for (const bone of this.bones) {

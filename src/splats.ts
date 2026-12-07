@@ -21,6 +21,8 @@ export type Splat = {
   fiber?: boolean;
   rewardChart?: [number, number, number];
   clothFootprint?: [number, number];
+  waistWeight?: number;
+  plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
 };
@@ -97,10 +99,19 @@ flat varying vec4 hairUV;
 #endif
 attribute vec3 center;
 attribute vec3 radii;
+#ifdef TASSET_HINGE
+attribute float waistWeight;
+uniform vec4 thighTurn;
+#endif
 attribute vec4 rotation;
 #ifdef CHIMERA_RAM
 attribute vec3 ramMap;
 flat varying vec3 ramSample;
+#endif
+#ifdef FITTED_STEEL
+attribute vec3 plateBend;
+attribute vec3 plateEdge;
+flat varying vec3 bend, cutEdge;
 #endif
 attribute vec3 pigment;
 attribute vec2 finish;
@@ -266,6 +277,16 @@ void main() {
   vec3 posed=center;
   vec3 size=radii;
   vec4 posedRotation=rotation;
+  #ifdef TASSET_HINGE
+    if(waistWeight>0.){
+      vec4 undo=vec4(-thighTurn.xyz,thighTurn.w);
+      if(undo.w<0.) undo=-undo;
+      vec4 turn=normalize(mix(vec4(0.,0.,0.,1.),undo,waistWeight));
+      posed=rotateBy(turn,center);
+      posedRotation=vec4(turn.w*rotation.xyz+rotation.w*turn.xyz+cross(turn.xyz,rotation.xyz),
+                         turn.w*rotation.w-dot(turn.xyz,rotation.xyz));
+    }
+  #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
   #endif
@@ -511,6 +532,9 @@ void main() {
     }
   }
   materialFinish = finish;
+  #ifdef FITTED_STEEL
+    bend=plateBend; cutEdge=plateEdge;
+  #endif
   splatCenter = center;
   #ifdef REWARD_SURFACE
   textile=rewardChart;
@@ -620,6 +644,9 @@ varying mat3 inverseAxes;
 varying vec3 baseColor;
 varying vec2 cameraSlope;
 flat varying vec4 emberLight;
+#ifdef FITTED_STEEL
+flat varying vec3 bend, cutEdge;
+#endif
 flat varying vec2 materialFinish;
 flat varying vec3 splatCenter;
 #ifdef REWARD_SURFACE
@@ -831,6 +858,17 @@ void main() {
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #ifdef FITTED_STEEL
+    if(cutEdge.x!=0.){
+      vec2 d=splatRadii.xy*unitSurface.xy;
+      vec2 uv=vec2(d.x-d.y*cutEdge.z,d.y);
+      if(any(greaterThan(sign(cutEdge.xy)*uv,abs(cutEdge.xy)))) discard;
+      vec3 face=vec3(dot(bend.xy,d),dot(bend.yz,d),1.);
+      normal=normalize(transpose(inverseAxes)*(face*splatRadii));
+      if(dot(normal,vec3(-cameraSlope,1.))<0.) normal=-normal;
+      opacity=1.-smoothstep(1.16,1.2544,rr);
+    }
+  #endif
   #ifdef CINDER_VESSEL
     if(materialFinish.x>0.){
       // Carry the turned profile's normal across each plate, including its curved rim.
@@ -1273,6 +1311,9 @@ void main() {
       // Polished bevels carry a continuous reflection along the cutting edge.
       worldRelief *= .24;
     #endif
+    #ifdef FITTED_STEEL
+      if(cutEdge.x!=0.) worldRelief*=.12;
+    #endif
     vec3 plateNormal = normalize(normalWorld + worldRelief * (.43+.36*roughness));
     vec3 reflected = reflect(-viewDirection,plateNormal);
     vec3 reflection = skyReflection(reflected,roughness);
@@ -1285,6 +1326,24 @@ void main() {
     float pigmentValue = max(baseColor.r,max(baseColor.g,baseColor.b));
     vec3 tint = mix(vec3(.82,.86,.90),baseColor/max(.025,pigmentValue),.53);
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
+    #ifdef FITTED_STEEL
+      if(cutEdge.x!=0.){
+        // Fine abrasive strokes and cloudy oxidation span the sheet in its own
+        // coordinates. Subpixel grain fades out before it can sparkle at play distance.
+        vec3 grind=surface*vec3(44.,480.,64.);
+        float visible=1.-smoothstep(.45,1.55,length(fwidth(grind)));
+        float grain=(paintField(grind)-.5)*visible;
+        float patina=paintField(surface*34.+3.2);
+        float wear=paintField(surface*vec3(103.,147.,89.)+5.7);
+        float mottling=mix(.62,1.23,patina)*mix(.84,1.16,wear);
+        polished=(.18+.13*small+.09*grain)*mottling;
+        // Air-exposed steel dulls around the fine grinding marks. The edge lips
+        // are polished brighter than the valleys in the overlapping plates.
+        polished*=mix(.77,1.17,clamp((.53-roughness)*4.8,0.,1.));
+        tint=mix(vec3(.94,.92,.88),tint,.25);
+        lit*=.65+.43*patina+.16*wear+.19*grain;
+      }
+    #endif
     lit = mix(lit,baseColor*(.38*daylight.ambient+.30*daylight.direct*sunlight) + reflection*tint*polished,metal);
   }
   #ifdef BEAST_SURFACE
@@ -1599,6 +1658,16 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
+  if(splats.some(s=>s.waistWeight)){
+    geometry.setAttribute("waistWeight", new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats,s=>s.waistWeight??0),1));
+  }
+  if(splats.some(s=>s.plate)){
+    geometry.setAttribute("plateBend", new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>s.plate?.bend ?? [0,0,0])),3));
+    geometry.setAttribute("plateEdge", new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>s.plate?.edge ?? [0,0,0])),3));
+  }
   if(splats.some(s=>s.clothFootprint)){
     geometry.setAttribute("clothFootprint",new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>s.clothFootprint??[0,0])),2));
@@ -1654,6 +1723,8 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
   for (const sample of source) {
     const [a, b, c] = sample.s;
     if (
+      sample.waistWeight ||
+      sample.plate || // Its curvature is specific to this tangent frame.
       sample.fiber ||
       !sample.q ||
       c > Math.min(a, b) * 0.36 ||
@@ -1760,7 +1831,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
   const material = new THREE.ShaderMaterial({
     vertexShader: splatVertexShader,
     fragmentShader,
-    defines: beast ? { BEAST_SURFACE: 1 } : {},
+    defines: { ...(beast && { BEAST_SURFACE: 1 }), ...(geometry.hasAttribute("plateBend") && { FITTED_STEEL: 1 }) },
     fog: true,
     transparent: true,
     depthWrite: true,
