@@ -61,6 +61,13 @@ export class LeapArc {
     return Math.max(0, this.vy / gravity) + this.descent(hold).landing;
   }
 
+  // Extrapolate the visible arc, continuing a glide only if it is already open.
+  heightAfter(seconds: number) {
+    const up = Math.min(seconds, Math.max(0, this.vy / gravity));
+    const height = this.height + up * (this.vy - .5 * gravity * up);
+    return Math.max(0,height-this.descent(this.glideSeconds>0,seconds-up).drop);
+  }
+
   advance(dt: number, hold: boolean) {
     this.glideSeconds = 0;
     const up = Math.min(dt, Math.max(0, this.vy / gravity));

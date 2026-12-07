@@ -56,6 +56,7 @@ import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, swordPoint, pointCenter, pointStandZ } from "./greatsword";
 import { SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
+import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
@@ -128,6 +129,7 @@ const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
 const playerBeforeStep = new T.Vector3();
+const observedPlayerVelocity = new T.Vector2();
 const shotOrigin = new T.Vector3();
 const rockOrientation = new T.Quaternion();
 const rangedScreen = new T.Vector3();
@@ -282,6 +284,15 @@ const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
+const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
+const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
+let fixtureAimLead: number = greatbow.aimLead;
+aimLeadControl.value = String(fixtureAimLead);
+aimLeadValue.value = fixtureAimLead.toFixed(2);
+aimLeadControl.oninput = () => {
+  fixtureAimLead = aimLeadControl.valueAsNumber;
+  aimLeadValue.value = fixtureAimLead.toFixed(2);
+};
 const lightingStudy = () => fixture?.id === "lighting-study";
 const studyTime = el("study-time") as HTMLInputElement;
 const studyBake = el("study-bake") as HTMLInputElement;
@@ -457,6 +468,7 @@ const ui = (state: Mode) => {
   mode = state;
   sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
   game.dataset.mode = state;
+  el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
   const studying=lightingStudy() && state==="playing";
   game.toggleAttribute("data-study",studying);
   el("lighting-study").hidden=!studying;
@@ -2728,8 +2740,14 @@ function updateEnemies(dt: number) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
         e.cycle=Math.min(1,previous+dt/shot.duration);
         if (previous < shot.aimLock) {
-          face(e.fig,angle(dx,dz),dt*(archer ? 4.5 : 9));
-          e.aimPoint.copy(player).y+=.95;
+          if (archer) {
+            archer.releaseTip.getWorldPosition(shotOrigin);
+            const lead=fixture?.id==="jackal" ? fixtureAimLead : greatbow.aimLead;
+            trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,lead,flight?.arc);
+          } else {
+            e.aimPoint.copy(player).y+=.95;
+          }
+          face(e.fig,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z),dt*(archer ? 4.5 : 9));
         }
         if (e.cycle < (archer ? shot.aimLock : .30) && d < shot.meleeRange) {
           e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
@@ -2919,6 +2937,7 @@ function advanceWave(dt: number) {
   if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
+  observedPlayerVelocity.set(0,0);
   const start = waveHour(fixture?.wave ?? 1);
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
@@ -3176,6 +3195,11 @@ function renderFrame(now: number) {
         playerBeforeStep.copy(player);
         gait.rage=health>0 ? rageSteam.effort(clock) : 0;
         updateHero(step);
+        if (step>0) {
+          const blend=-Math.expm1(-step/.10);
+          observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
+          observedPlayerVelocity.y+=((player.z-playerBeforeStep.z)/step-observedPlayerVelocity.y)*blend;
+        }
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);

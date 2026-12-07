@@ -8,6 +8,7 @@ import type { GroundDirt } from "./groundDirt";
 const gravity = 13;
 const rockRadius = .135;
 const greatarrowRadius = .184;
+const soilArrowHold = 6, soilArrowFade = 3;
 let stone: T.Mesh | undefined;
 export function throwStoneModel() {
   if (!stone) {
@@ -72,7 +73,7 @@ export function fighterContact(from:T.Vector3,to:T.Vector3,before:T.Vector3,afte
 
 export type ProjectileKind = "rock" | "greatarrow";
 type Shot = { kind:ProjectileKind; mesh:T.Mesh; shadow:T.Mesh; velocity:T.Vector3; damage:number; embeddedFor:number;
-  wake?:AirWake; distance:number };
+  inSoil:boolean; visibility?:T.IUniform<number>; wake?:AirWake; distance:number };
 type Impact = "fighter" | "ground" | "tree";
 type Blocker = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
 type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number,projectile:ProjectileKind)=>void;
@@ -97,15 +98,17 @@ export class EnemyProjectiles {
   private acquire(kind:ProjectileKind,from:T.Vector3,damage:number) {
     let shot=this.shots.find(s=>s.kind===kind && !s.mesh.visible && !s.wake?.visible);
     if (!shot) {
-      shot={kind,mesh:kind==="rock"?throwStoneModel():greatArrowModel(),shadow:new T.Mesh(this.shadowGeometry,this.shadowMaterial),
-        velocity:new T.Vector3(),damage,embeddedFor:0,distance:0};
+      const visibility=kind==="greatarrow" ? {value:1} : undefined;
+      shot={kind,mesh:visibility ? greatArrowModel(visibility) : throwStoneModel(),shadow:new T.Mesh(this.shadowGeometry,this.shadowMaterial),
+        velocity:new T.Vector3(),damage,embeddedFor:0,inSoil:false,visibility,distance:0};
       if(kind==="greatarrow"){
         shot.wake=new AirWake([0,1],10,.31,.8);
         this.arrowWakes.push(shot.wake);
       }
       this.shots.push(shot); this.root.add(shot.shadow,shot.mesh);
     }
-    shot.damage=damage; shot.embeddedFor=0; shot.distance=0;
+    shot.damage=damage; shot.embeddedFor=0; shot.inSoil=false; shot.distance=0;
+    if(shot.visibility)shot.visibility.value=1;
     shot.wake?.reset();
     shot.mesh.position.copy(from);shot.mesh.visible=shot.shadow.visible=true;
     return shot;
@@ -146,6 +149,7 @@ export class EnemyProjectiles {
       if (!shot.mesh.visible || shot.embeddedFor>0) {
         if(shot.wake?.visible)shot.wake.updatePoints(dt,false,this.left,this.right);
         shot.embeddedFor=Math.max(0,shot.embeddedFor-dt);
+        if(shot.inSoil && shot.visibility)shot.visibility.value=T.MathUtils.smoothstep(shot.embeddedFor,0,soilArrowFade);
         if (!shot.embeddedFor) shot.mesh.visible=false;
         continue;
       }
@@ -173,7 +177,8 @@ export class EnemyProjectiles {
         shot.shadow.visible=false;
         if (arrow && impact!=="fighter") {
           p.addScaledVector(this.axis.copy(v).normalize(),.13);
-          shot.embeddedFor=2.2;
+          shot.inSoil=impact==="ground";
+          shot.embeddedFor=shot.inSoil ? soilArrowHold+soilArrowFade : 2.2;
         } else shot.mesh.visible=false;
       }
     }

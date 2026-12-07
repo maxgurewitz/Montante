@@ -2,6 +2,7 @@ import * as T from "three";
 import { greatbow, type JackalMove } from "./bestiary";
 import { JackalTail, jackalGesture, type JackalGesture } from "./jackalMotion";
 import { jackalWrist } from "./jackalAnatomy";
+import type { LeapArc } from "./leapArc";
 import { cloud, type Splat } from "./splats";
 
 const vec = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -16,7 +17,7 @@ function strut(a:T.Vector3,b:T.Vector3,width:number,depth:number,color:number,me
 }
 
 let arrowTemplate:T.Mesh | undefined;
-export function greatArrowModel() {
+export function greatArrowModel(visibility?: T.IUniform<number>) {
   if (!arrowTemplate) {
     // The model origin is the broadhead's point, which also drives collision.
     const pieces:Splat[]=[];
@@ -38,8 +39,17 @@ export function greatArrowModel() {
     pieces.push({p:[0,0,greatArrowLength-.04],s:[.027,.027,.04],c:0xe1d0b2});
     arrowTemplate=cloud(pieces);
     arrowTemplate.name="Reed greatarrow";
+    const material=arrowTemplate.material as T.ShaderMaterial;
+    material.defines.GREATARROW=1;
+    material.uniforms.arrowVisibility={value:1};
   }
-  return arrowTemplate.clone();
+  const arrow=arrowTemplate.clone();
+  const material=arrow.material as T.ShaderMaterial;
+  arrow.onBeforeRender=()=>{
+    material.uniforms.arrowVisibility.value=visibility?.value ?? 1;
+    material.uniformsNeedUpdate=true;
+  };
+  return arrow;
 }
 
 function limb(outer:boolean) {
@@ -298,6 +308,25 @@ export class JackalArcher {
 // Halve flight time while preserving the arc used by both aim and simulation.
 export const arrowGravity=24;
 export const arrowFlightTime=(distance:number)=>Math.max(.25,distance/32);
+
+export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3, motion:T.Vector2,
+  phase:number, lead:number, arc?:LeapArc) {
+  // Lead only the period the archer cannot track: the final hold and flight.
+  // Bring the bow onto that line gradually as it comes up from the carry.
+  const weight=lead*T.MathUtils.smootherstep(phase,0,greatbow.aimLock);
+  const hold=(greatbow.release-Math.max(phase,greatbow.aimLock))*greatbow.duration;
+  out.copy(player);
+  let horizon=0;
+  // Flight time depends on the distance to the led point, including when
+  // the fighter is running towards or away from the archer.
+  for(let i=0;i<4;i++){
+    horizon=hold+arrowFlightTime(Math.hypot(out.x-from.x,out.z-from.z));
+    out.x=player.x+motion.x*weight*horizon;
+    out.z=player.z+motion.y*weight*horizon;
+  }
+  if(arc && arc.height>0)out.y+=(arc.heightAfter(horizon)-arc.height)*weight;
+  out.y+=.95;
+}
 export function pointArrow(mesh:T.Mesh,velocity:T.Vector3,scratch:T.Vector3) {
   mesh.quaternion.setFromUnitVectors(forward,scratch.copy(velocity).normalize());
 }

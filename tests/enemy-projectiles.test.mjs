@@ -223,6 +223,74 @@ test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
   }
 });
 
+test("adjustable greatbow lead intercepts steady movement and a late reversal evades the locked shot",async()=>{
+  const {trackGreatarrow}=await server.ssrLoadModule("/src/greatbow.ts");
+  const from=new Vector3(0,2.4,0), hold=(greatbow.release-greatbow.aimLock)*greatbow.duration;
+  for(const hz of [30,120]) for(const speed of [new Vector2(3,0),new Vector2(-2,2)]){
+    for(const [lead,reverse,expected] of [[0,false,"ground"],[greatbow.aimLead,false,"fighter"],[1,false,"fighter"],[1,true,"ground"]]){
+      const fighter=new Vector3(0,0,10),aim=new Vector3();
+      trackGreatarrow(aim,from,fighter,speed,greatbow.aimLock,lead);
+      const travel=new Vector3(speed.x,0,speed.y).multiplyScalar(reverse ? -1 : 1);
+      fighter.addScaledVector(travel,hold);
+      const shots=new EnemyProjectiles(),contacts=[];
+      shots.shootArrow(from,aim,45);
+      for(let i=0;i<hz*2 && shots.active;i++){
+        const before=fighter.clone();
+        fighter.addScaledVector(travel,1/hz);
+        shots.advance(1/hz,before,fighter,()=>Infinity,kind=>contacts.push(kind));
+      }
+      assert.deepEqual(contacts,[expected],JSON.stringify({hz,lead,reverse,speed}));
+    }
+  }
+});
+
+test("a led shot follows observable leap and glide arcs without changing the player",async()=>{
+  const {trackGreatarrow,arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
+  const {LeapArc}=await server.ssrLoadModule("/src/leapArc.ts");
+  const from=new Vector3(0,2.4,0),feet=new Vector3(0,0,10),aim=new Vector3(),still=new Vector2();
+  const horizon=(greatbow.release-greatbow.aimLock)*greatbow.duration+arrowFlightTime(10);
+  for(const [age,hold] of [[.14,false],[.70,true]]){
+    const arc=new LeapArc(4,true);
+    arc.advance(age,hold);
+    feet.y=arc.height;
+    trackGreatarrow(aim,from,feet,still,greatbow.aimLock,0,arc);
+    assert.equal(aim.y,feet.y+.95);
+    trackGreatarrow(aim,from,feet,still,greatbow.aimLock,1,arc);
+    assert.equal(arc.height,feet.y);
+    arc.advance(horizon,hold);
+    assert.ok(Math.abs(aim.y-(arc.height+.95))<1e-6);
+  }
+});
+
+test("grounded greatarrows stay planted, fade independently and return to the pool fully visible",async()=>{
+  const {greatArrowModel}=await server.ssrLoadModule("/src/greatbow.ts");
+  const shots=new EnemyProjectiles(), away=new Vector3(20,0,8), landed=[];
+  const fire=x=>shots.shootArrow(new Vector3(x,2.4,0),new Vector3(x,0,6),42);
+  const step=dt=>shots.advance(dt,away,away,()=>Infinity,(kind,mesh)=>{
+    assert.equal(kind,"ground");landed.push(mesh);
+  });
+  const alpha=mesh=>{mesh.onBeforeRender();return mesh.material.uniforms.arrowVisibility.value;};
+  fire(0);
+  while(shots.active)step(1/60);
+  const first=landed[0], point=first.position.clone();
+  step(5);
+  fire(2);
+  while(shots.active)step(1/60);
+  const second=landed[1];
+  assert.equal(alpha(first),1);
+  step(2);
+  const fading=alpha(first);
+  assert.ok(fading>0 && fading<1);
+  assert.equal(alpha(second),1);assert.equal(alpha(greatArrowModel()),1);
+  step(.4);
+  assert.ok(alpha(first)<fading && first.position.equals(point));
+  assert.equal(shots.active,false);
+  step(2);
+  assert.ok(!first.visible && second.visible);
+  fire(4);
+  assert.ok(first.visible && alpha(first)===1);
+});
+
 test("a tree stops a greatarrow, which stays embedded briefly without holding up the wave",()=>{
   const shots=new EnemyProjectiles(),player=new Vector3(0,0,8),contacts=[];
   const fire=()=>shots.shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);

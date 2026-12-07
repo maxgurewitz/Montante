@@ -767,6 +767,9 @@ float coatLuster(vec3 tangent, vec3 normal, vec3 eye, vec3 light) {
   return band*pow(max(0.,dot(normal,halfway)),3.)*smoothstep(-.14,.40,dot(normal,light));
 }
 #endif
+#ifdef GREATARROW
+uniform float arrowVisibility;
+#endif
 
 void main() {
   // In unit-covariance coordinates, the squared distance of closest
@@ -780,6 +783,9 @@ void main() {
   // shoulder blends with the scene, so small bones and stones stay solid.
   float density = 26. * exp(-2.65 * rr);
   float opacity = (1. - exp(-density)) * (1. - smoothstep(.95, 1.2544, rr));
+  #ifdef GREATARROW
+    opacity *= arrowVisibility;
+  #endif
   if (opacity < .025) discard;
 
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
