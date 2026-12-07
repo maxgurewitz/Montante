@@ -1,13 +1,13 @@
 import { MathUtils, Vector3, type Camera, type Object3D } from "three";
-import type { FairyVoice, GameSound } from "./gameSound";
+import { fairyWords, type FairyText } from "./fairyScript";
+import type { GameSound } from "./gameSound";
 
 interface Line {
-  text: string;
-  voice: FairyVoice;
+  text: FairyText;
   tutorial?: boolean;
 }
 
-const invitation: Line = {text: "Go on, choose a gift!", voice: "fairyInvite"};
+const invitation: Line = {text: fairyWords.invitation};
 
 export class FairyDialogue {
   private readonly anchor = new Vector3();
@@ -21,16 +21,16 @@ export class FairyDialogue {
 
   constructor(private readonly bubble: HTMLElement, private readonly sound: GameSound) {}
 
-  say(text: string, voice: FairyVoice, tutorial = false) {
+  say(text: FairyText, tutorial = false) {
     this.dismissInvitation();
     if (this.current && this.current === this.prompt) this.finishLine();
-    this.pending.push({text, voice, tutorial});
+    this.pending.push({text, tutorial});
   }
 
-  explain(text: string) {
-    if (this.current?.voice === "fairyExplain" && this.current.text === text) return;
+  explain(text: FairyText) {
+    if (this.current?.text === text) return;
     if (this.current) this.finishLine();
-    this.explanation = {text, voice: "fairyExplain"};
+    this.explanation = {text};
   }
 
   private finishLine() {
@@ -45,10 +45,10 @@ export class FairyDialogue {
 
   get tutorialPromptShown() { return this.promptSpoken; }
 
-  setTutorialPrompt(text?: string) {
+  setTutorialPrompt(text?: FairyText) {
     if (text === this.prompt?.text) return;
     if (this.current && (this.current === this.prompt || this.current === invitation)) this.finishLine();
-    this.prompt = text ? {text, voice: "fairyExplain", tutorial: true} : undefined;
+    this.prompt = text ? {text, tutorial: true} : undefined;
     this.promptSpoken = false;
   }
 
@@ -98,7 +98,10 @@ export class FairyDialogue {
       this.remaining = Math.max(2.25, .8 + this.current.text.length / 16);
       this.bubble.hidden = false;
       this.bubble.textContent = this.current.text;
-      if (this.current !== this.prompt || !this.promptSpoken) this.sound.fairyLine(this.current.voice, fairy);
+      if (this.current !== this.prompt || !this.promptSpoken) {
+        const duration = this.sound.fairyLine(this.current.text, fairy);
+        this.remaining = Math.max(this.remaining, duration + .12);
+      }
       if (this.current === this.prompt) this.promptSpoken = true;
     }
 

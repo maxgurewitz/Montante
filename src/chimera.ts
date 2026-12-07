@@ -38,7 +38,7 @@ const headIds = [Lion,Ram,Serpent] as const;
 type BossContact = {point:T.Vector3; head?:ChimeraHead; mesh:T.Mesh; rest?:T.Vector3};
 const headProfiles = [
   {
-    name: "Lion",
+    name: "Lion" as const,
     hp: 15.4,
     wind: 1.08,
     rush: 0.72,
@@ -47,7 +47,7 @@ const headProfiles = [
     damage: 21,
   },
   {
-    name: "Ram",
+    name: "Ram" as const,
     hp: 18.2,
     wind: 1.22,
     rush: 0.96,
@@ -56,7 +56,7 @@ const headProfiles = [
     damage: 28,
   },
   {
-    name: "Serpent",
+    name: "Serpent" as const,
     hp: 11.2,
     wind: 0.95,
     rush: 0.34,

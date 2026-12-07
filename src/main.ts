@@ -1,3 +1,4 @@
+import { fairyWords, fallenHeadLines } from "./fairyScript";
 import { FairyTutorial } from "./fairyTutorial";
 import { FairyDialogue } from "./fairyDialogue";
 import { killFlash, type KillPulse } from "./killFlash";
@@ -382,7 +383,7 @@ tutorialToggle.onchange = () => {
   tutorial.setEnabled(tutorialToggle.checked);
   dialogue.clearTutorial();
   const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
-  if (lesson) dialogue.say(lesson, "fairyExplain", true);
+  if (lesson) dialogue.say(lesson, true);
 };
 const cancelRewardPress=bindRewardChoices(choicesUI,handleRewardChoice);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
@@ -524,11 +525,11 @@ function announceWave() {
   const lesson = tutorial.waveLesson(game.dataset.controls === "touch");
   if (boss) {
     dialogue.clear();
-    dialogue.say("Look out! The Hollow Chimera!", "fairyAlert");
+    dialogue.say(fairyWords.boss);
   } else if (lesson) {
-    dialogue.say(lesson, "fairyExplain", true);
+    dialogue.say(lesson, true);
   } else {
-    dialogue.say(wave === 1 ? "Listen. Something’s coming." : "I hear more of them coming!", "fairyAlert");
+    dialogue.say(wave === 1 ? fairyWords.firstPack : fairyWords.moreEnemies);
   }
 }
 function livingBossBody() {
@@ -826,8 +827,7 @@ function beginReward(corpse?:T.Vector3){
   }
 }
 function describeReward(item:typeof rewards[number]){
-  const effect=game.dataset.controls==="touch" && "touchEffect" in item ? item.touchEffect : item.effect;
-  dialogue.explain(item.name+"! "+effect);
+  dialogue.explain(game.dataset.controls==="touch" ? item.touchDescription : item.description);
 }
 function wearableFitting(slot:RewardSlot):RewardFitting|undefined {
   switch(slot.id){
@@ -929,7 +929,7 @@ function approachPickup(dt:number){
 function updateRewardChoice(){
   if(!reward)return;
   if(reward.empty && reward.guiding && game.dataset.reward==="arriving"){
-    game.dataset.reward="empty";dialogue.say("You’ve claimed every gift he carries.", "fairyRelief");
+    game.dataset.reward="empty";dialogue.say(fairyWords.noGifts);
   }
   camera.updateMatrixWorld();
   const width=canvas.clientWidth,height=canvas.clientHeight;
@@ -1137,7 +1137,7 @@ function strike(x: number, z: number) {
   const attackLesson = tutorial.attacked(game.dataset.controls === "touch");
   // A swing during the pack introduction earns credit. Still explain the
   // controls once, for the normal reading time, without asking for another swing.
-  if (attackLesson && !dialogue.tutorialPromptShown) dialogue.say(attackLesson, "fairyExplain", true);
+  if (attackLesson && !dialogue.tutorialPromptShown) dialogue.say(attackLesson, true);
   if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
     const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
     bombCast={elapsed:0,windup:T.MathUtils.clamp(airtime*.55,.035,.19),heading:aimAngle,released:false};
@@ -1247,7 +1247,7 @@ function startRun(scenario: typeof fixture) {
   fixture = scenario;
   if (needsReset) reset();
   if (!scenario) beginReward();
-  else if (fatalBossCut) dialogue.say("The Chimera is slain!", "fairyRelief");
+  else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!lightingStudy()) announceWave();
   ui("playing");
 }
@@ -1575,7 +1575,7 @@ function swordBlow(point:T.Vector3, dt:number) {
   return blow;
 }
 
-function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|undefined, strike:number) {
+function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeof fallenHeadLines|undefined, strike:number) {
   const lethal=actor.dead || fallen!==undefined;
   shake=Math.max(shake,lethal ? .18 : .08);
   if(actor.dead) {
@@ -1586,10 +1586,10 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:string|unde
     actor.wounds.highlight(pulse);
     fatalBossCut={blow,mesh,age:0,pulse};
     dialogue.clear();
-    dialogue.say("The Chimera is slain!", "fairyRelief");
+    dialogue.say(fairyWords.victory);
   } else {
     sprayHit(blow, lethal, actor.wounds.blood);
-    if(fallen)dialogue.say("The "+fallen.toLowerCase()+" head has fallen limp!", "fairyRelief");
+    if(fallen)dialogue.say(fallenHeadLines[fallen]);
   }
   hud();
 }

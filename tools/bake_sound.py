@@ -336,65 +336,6 @@ add("bowLoose",layer((0,.79,string),(.015,.36,take("swish",.04,.26,1.52))))
 add("greatarrowHit",layer((0,.72,take("chop",0,.18,.85)),
                          (.012,.55,weight(.24,122,47))))
 
-# An original fairy utterance, "hé-li? ti va, shalú!" A pitched throat
-# supplies the harmonics; moving vowel resonances and breath shape the syllables.
-def fairy_syllable(duration, pitches, vowels, breath):
-    t = np.arange(round(duration*RATE))/RATE
-    u = t/duration
-    pitch = np.interp(u, [0, .46, 1], pitches) * (1 + .012*np.sin(2*np.pi*6*t))
-    phase = 2*np.pi*np.cumsum(pitch)/RATE
-    formants = {"e": (570, 2330, 3180), "i": (350, 2740, 3380),
-                "a": (880, 1650, 3010), "u": (390, 1050, 2660), "o": (530, 1130, 2850)}
-    glide = np.clip((u-.10)/.65, 0, 1)
-    centers = [a+(b-a)*glide for a,b in zip(formants[vowels[0]], formants[vowels[1]])]
-    voiced = np.zeros(len(t))
-    for k in range(1, 18):
-        harmonic = k*pitch
-        gain = .30/k**1.5
-        for center,width,level in zip(centers, (155,205,255), (1,.64,.30)):
-            gain = gain + level/k**.63*np.exp(-.5*((harmonic-center)/width)**2)
-        voiced += gain*np.sin(k*phase)
-    onset,frequency,level = breath
-    noise = rng.normal(size=len(t))
-    freq = np.fft.rfftfreq(len(t), 1/RATE)
-    hiss = np.fft.irfft(np.fft.rfft(noise)*np.exp(-.5*((freq-frequency)/900)**2), n=len(t))
-    envelope = np.minimum(t/.012,1) * np.minimum((duration-t)/.040,1)
-    return envelope*(voiced*np.clip(t/onset,0,1) + level*hiss*np.exp(-2*t/onset))
-
-phrase = [
-    (0,    .76, .19, (322,390,370), "ae", (.036,2500,.17)),
-    (.17,  .91, .27, (351,415,441), "ei", (.024,1400,.08)),
-    (.56,  .66, .11, (391,358,345), "ii", (.021,5500,.41)),
-    (.67,  .82, .18, (326,352,331), "oa", (.027,1800,.15)),
-    (.88,  .83, .20, (325,389,361), "ea", (.062,4100,.52)),
-    (1.07, .94, .32, (364,349,280), "ou", (.029,1700,.09)),
-]
-def fairy_line(name, syllables):
-    voice = layer(*[(start,volume,fairy_syllable(length,pitches,vowels,breath))
-                    for start,volume,length,pitches,vowels,breath in syllables])
-    add(name, layer((0,1,voice),(.032,.06,voice)))
-
-fairy_line("fairyInvite", phrase)
-# Clipped rising warning, descending sigh of relief, and a longer explanation.
-fairy_line("fairyAlert", [
-    (0,    .89, .12, (355,450,480), "ai", (.024,4900,.40)),
-    (.19,  .94, .19, (403,472,445), "ea", (.023,1900,.12)),
-    (.37,  .73, .17, (417,391,350), "io", (.040,4500,.29)),
-])
-fairy_line("fairyRelief", [
-    (0,    .72, .23, (330,395,380), "oe", (.040,2100,.19)),
-    (.26,  .79, .14, (366,348,324), "ia", (.025,3300,.21)),
-    (.39,  .60, .31, (330,301,263), "au", (.035,1700,.11)),
-])
-fairy_line("fairyExplain", [
-    (0,    .70, .17, (309,361,353), "ei", (.031,2700,.23)),
-    (.16,  .77, .25, (351,398,362), "oa", (.020,1900,.09)),
-    (.53,  .68, .13, (330,345,332), "iu", (.029,4600,.36)),
-    (.66,  .79, .19, (321,369,381), "ae", (.026,2100,.18)),
-    (.88,  .60, .12, (378,358,337), "ei", (.023,3900,.32)),
-    (1.01, .72, .24, (340,311,284), "ou", (.030,1600,.11)),
-])
-
 # Whole exertions from one performance, with the original breath, pitch and
 # release. The second builds under strain and the third opens into a shout.
 for tier, (start, end, peak) in enumerate([

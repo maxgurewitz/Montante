@@ -10,10 +10,10 @@ before(async () => {
 });
 after(()=>server?.close());
 
-function scene() {
+function scene(voiceDuration=.9) {
   const calls=[], bubble={hidden:true,textContent:"",offsetWidth:150,offsetHeight:32,
     classList:{toggle(){}}, style:{setProperty(){}}};
-  const dialogue=new FairyDialogue(bubble,{fairyLine:voice=>calls.push(voice),stopFairyVoice(){}});
+  const dialogue=new FairyDialogue(bubble,{fairyLine:text=>{calls.push(text);return voiceDuration;},stopFairyVoice(){}});
   const camera=new PerspectiveCamera(50,2,.1,100);
   const fairy=new Object3D();
   fairy.position.set(0,0,-8);
@@ -22,20 +22,30 @@ function scene() {
 
 test("spoken events retain their reading time, follow the fairy and play their voices once",()=>{
   const {dialogue,bubble,calls,fairy,tick}=scene();
-  dialogue.say("I hear more of them coming!","fairyAlert");
-  dialogue.say("The ram head has fallen limp!","fairyRelief");
+  dialogue.say("I hear more of them coming!");
+  dialogue.say("The ram head has fallen limp!");
   tick(.016);
   const left=bubble.style.left;
   fairy.position.x=1;
   tick(1);
   assert.ok(parseFloat(bubble.style.left)>parseFloat(left));
   assert.equal(bubble.textContent,"I hear more of them coming!");
-  assert.deepEqual(calls,["fairyAlert"]);
+  assert.deepEqual(calls,["I hear more of them coming!"]);
   tick(3);
   assert.equal(bubble.textContent,"The ram head has fallen limp!");
-  assert.deepEqual(calls,["fairyAlert","fairyRelief"]);
+  assert.deepEqual(calls,["I hear more of them coming!","The ram head has fallen limp!"]);
   tick(4);
   assert.ok(bubble.hidden);
+});
+
+test("a queued caption waits for the current spoken take to finish",()=>{
+  const {dialogue,bubble,calls,tick}=scene(4);
+  dialogue.say("Listen."); dialogue.say("Come closer.");
+  tick(.01); tick(3);
+  assert.equal(bubble.textContent,"Listen.");
+  assert.deepEqual(calls,["Listen."]);
+  tick(1.2);
+  assert.equal(bubble.textContent,"Come closer.");
 });
 
 test("picking an item dismisses the invitation without silencing its explanation",()=>{
@@ -44,12 +54,12 @@ test("picking an item dismisses the invitation without silencing its explanation
   assert.equal(bubble.textContent,"Go on, choose a gift!");
   dialogue.dismissInvitation();
   assert.ok(bubble.hidden);
-  dialogue.say("Cinder bombs! Strike during a back leap.","fairyExplain");
+  dialogue.say("Cinder bombs! Strike during a back leap.");
   tick(.1);
   dialogue.dismissInvitation();
   assert.equal(bubble.hidden,false);
-  assert.deepEqual(calls,["fairyInvite","fairyExplain"]);
-  dialogue.say("Listen. Something’s coming.","fairyAlert");
+  assert.deepEqual(calls,["Go on, choose a gift!","Cinder bombs! Strike during a back leap."]);
+  dialogue.say("Listen. Something’s coming.");
   dialogue.clear();
   tick(.1);
   assert.ok(bubble.hidden);
@@ -59,13 +69,13 @@ test("picking an item dismisses the invitation without silencing its explanation
 test("a nearby announcement can take over a reminder without replaying its voice",()=>{
   const {dialogue,bubble,calls,fairy,tick}=scene();
   tick(.1,true);
-  dialogue.say("There’s the keeper.","fairyRelief");
+  dialogue.say("There’s the keeper.");
   fairy.position.set(2,0,4);
   tick(.1,true);
   assert.ok(parseFloat(bubble.style.top)+bubble.offsetHeight<=400);
   tick(3,true);
   assert.ok(bubble.hidden);
-  assert.deepEqual(calls,["fairyInvite","fairyRelief"]);
+  assert.deepEqual(calls,["Go on, choose a gift!","There’s the keeper."]);
 });
 
 test("inspecting another gift immediately replaces the fairy’s description",()=>{
@@ -79,7 +89,7 @@ test("inspecting another gift immediately replaces the fairy’s description",()
   assert.match(bubble.textContent,/Grafted point/);
   dialogue.explain(bubble.textContent);
   tick(.1);
-  assert.deepEqual(calls,["fairyInvite","fairyExplain","fairyExplain"]);
+  assert.deepEqual(calls,["Go on, choose a gift!","Feather cloak! You can leap higher.","Grafted point! It extends your blade’s reach."]);
   dialogue.explain("Gale gloves!");
   dialogue.clear();
   tick(.1);
@@ -104,12 +114,12 @@ test("pinned lessons survive reading time and inspection without repeating their
 
 test("disabling the tutorial removes its current, queued and pinned lines while preserving normal speech",()=>{
   const {dialogue,bubble,tick}=scene();
-  dialogue.say("They hunt in packs.","fairyExplain",true);
+  dialogue.say("They hunt in packs.",true);
   dialogue.setTutorialPrompt("Aim and swing.");
   tick(.016);
   assert.match(bubble.textContent,/packs/);
-  dialogue.say("Keep moving.","fairyExplain",true);
-  dialogue.say("Look out!","fairyAlert");
+  dialogue.say("Keep moving.",true);
+  dialogue.say("Look out!");
   dialogue.clearTutorial();tick(.016);
   assert.equal(bubble.textContent,"Look out!");
   tick(20);assert.ok(bubble.hidden);

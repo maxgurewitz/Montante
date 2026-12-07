@@ -5,9 +5,10 @@ import bankURL from "./combat-foley.mp3?url";
 import type { ChimeraAttack } from "./chimera";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
+import type { FairyText } from "./fairyScript";
+import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects";
 type Clip = keyof typeof clips;
-export type FairyVoice = "fairyInvite" | "fairyAlert" | "fairyRelief" | "fairyExplain";
 const walks = ["walk0", "walk1", "walk2", "walk3"] as const;
 const runs = ["run0", "run1", "run2", "run3"] as const;
 const surfaces=["dirt","rock","grass"] as const;
@@ -61,6 +62,10 @@ export class GameSound {
   readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100};
   private bank?: AudioBuffer;
   private loading?: Promise<void>;
+  private fairyBank?: AudioBuffer;
+  private loadingFairy?: Promise<void>;
+  private playbackReady?: Promise<void>;
+  private fairyRequest = 0;
   private active = false;
   private muted = false;
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
@@ -94,15 +99,23 @@ export class GameSound {
     try { localStorage.setItem("ashen-vigil-volume-"+channel, String(percent)); } catch { /* Optional storage. */ }
   }
 
+  private async decode(url:string) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Sound bank unavailable");
+    const decoder = this.context ?? new OfflineAudioContext(1, 1, 32000);
+    return decoder.decodeAudioData(await response.arrayBuffer());
+  }
+
   private prepare() {
-    if (this.muted || this.bank || this.loading) return;
-    // Decode during model and shader preparation, without opening an audio
-    // device. A quick first attack can then use the freshly unlocked mixer.
-    this.loading = fetch(bankURL).then(async response => {
-      if (!response.ok) throw new Error("Sound bank unavailable");
-      const decoder = this.context ?? new OfflineAudioContext(1, 1, 32000);
-      this.bank = await decoder.decodeAudioData(await response.arrayBuffer());
-    }).catch(() => {}).finally(() => { this.loading = undefined; });
+    if (this.muted) return;
+    if (!this.bank && !this.loading) {
+      this.loading = this.decode(bankURL).then(bank => { this.bank = bank; })
+        .catch(() => {}).finally(() => { this.loading = undefined; });
+    }
+    if (!this.fairyBank && !this.loadingFairy) {
+      this.loadingFairy = this.decode(fairyBankURL).then(bank => { this.fairyBank = bank; })
+        .catch(() => {}).finally(() => { this.loadingFairy = undefined; });
+    }
   }
 
   get enabled() { return !this.muted; }
@@ -150,7 +163,7 @@ export class GameSound {
         prime.start();
       }
       const ctx = this.context;
-      if (ctx.state !== "running") void ctx.resume().catch(() => {});
+      if (ctx.state !== "running") this.playbackReady = ctx.resume().catch(() => {});
       this.prepare();
     } catch { /* Browsers without audio can still run the game. */ }
   }
@@ -166,8 +179,8 @@ export class GameSound {
 
   private stopAll() {
     this.stopSlide();
+    this.stopFairyVoice();
     this.mixer?.stopAll();
-    this.fairyVoice=undefined;
   }
 
   updateMix() {
@@ -255,12 +268,22 @@ export class GameSound {
   machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
     this.play("ambient", cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
   }
-  fairyLine(voice:FairyVoice, fairy:Object3D){
+  fairyLine(text:FairyText, fairy:Object3D) {
     this.stopFairyVoice();
-    const m=fairy.matrixWorld.elements;
-    this.fairyVoice=this.play("voice", voice, {x:m[12],z:m[14]}, .54, 1, 0, fairy);
+    const [offset,duration] = fairyCues[text];
+    if (!this.active || this.muted) return duration;
+    const request = this.fairyRequest;
+    const speak = () => {
+      if (request !== this.fairyRequest || !this.fairyBank || !this.active || this.muted || this.context?.state !== "running") return;
+      const m=fairy.matrixWorld.elements;
+      this.fairyVoice=this.mixer?.play("voice",this.fairyBank,offset,duration,{x:m[12],z:m[14]},.54,1,0,fairy);
+    };
+    if (this.fairyBank && this.context?.state === "running") speak();
+    else void Promise.all([this.loadingFairy,this.playbackReady]).then(speak);
+    return duration;
   }
   stopFairyVoice(){
+    this.fairyRequest++;
     if(this.fairyVoice)this.mixer?.stop(this.fairyVoice);
     this.fairyVoice=undefined;
   }

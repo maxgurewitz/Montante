@@ -1,0 +1,63 @@
+// Captions and the build-time voice baker consume these same lines.
+export type FairyText = string & { readonly __fairyText: unique symbol };
+type Delivery = "explain" | "invite" | "alert" | "relief";
+export const fairyScript = new Map<FairyText, Delivery>();
+
+function line(text: string, delivery: Delivery = "explain"): FairyText {
+  const caption = text as FairyText;
+  fairyScript.set(caption, delivery);
+  return caption;
+}
+
+export const fairyWords = {
+  invitation: line("Go on, choose a gift!", "invite"),
+  boss: line("Look out! The Hollow Chimera!", "alert"),
+  firstPack: line("Listen. Something’s coming.", "alert"),
+  moreEnemies: line("I hear more of them coming!", "alert"),
+  noGifts: line("You’ve claimed every gift he carries.", "relief"),
+  victory: line("The Chimera is slain!", "relief"),
+  packLesson: line("Hear them? The packs come one after another. Each time a whole pack falls, I’ll come heal you."),
+  moveLesson: line("More are coming! Keep moving as you swing. Circle past their claws!"),
+};
+
+const fallenHead = (name: string) => line(`The ${name} head has fallen limp!`, "relief");
+export const fallenHeadLines = { Lion: fallenHead("lion"), Ram: fallenHead("ram"), Serpent: fallenHead("serpent") };
+
+function controls(words: { move: string; gift: string; attack: string; leap: string }) {
+  return {
+    move: line(words.move), gift: line(words.gift), attack: line(words.attack), leap: line(words.leap),
+    moveGift: line(words.move + " " + words.gift), moveAttack: line(words.move + " " + words.attack),
+  };
+}
+
+export const prompts = {
+  touch: controls({
+    move: "Push the left stick to move.",
+    gift: "Tap a gift on the cloth to take it.",
+    attack: "Flick the right stick toward an enemy to swing your sword.",
+    leap: "Tap Leap, then flick the right stick before you land. Bring your sword down on them!",
+  }),
+  desktop: controls({
+    move: "Use WASD to move.",
+    gift: "Click a gift on the cloth to take it.",
+    attack: "Aim with your mouse and left-click to swing your sword.",
+    leap: "Press Space, then left-click before you land. Bring your sword down on them!",
+  }),
+};
+
+// Keep item names and effects shared with the reward UI. Each control variant gets its own take.
+function reward(name: string, effect: string, touchEffect = effect) {
+  const description = line(name + "! " + effect);
+  return { name, effect, touchEffect, description,
+    touchDescription: touchEffect === effect ? description : line(name + "! " + touchEffect) };
+}
+
+export const rewardWords = {
+  "feathered-moccasins": reward("Feathered moccasins", "You’ll sprint faster and take tighter turns."),
+  "feather-cloak": reward("Feather cloak", "You can leap higher. Press Leap again in midair to climb. Hold it as you fall to glide and steer."),
+  "sanguine-amethyst": reward("Sanguine amethyst", "Blood from your kills will flow back to heal you."),
+  "gale-gloves": reward("Gale gloves", "Hold attack and keep circling the fighter with your mouse to spin your sword.", "Keep circling the attack stick to spin your sword."),
+  "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
+  "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
+  "grafted-point": reward("Grafted point", "It lengthens your sword. Spin with the Gale gloves and the blade stretches farther still."),
+};

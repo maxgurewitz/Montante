@@ -12,6 +12,9 @@ importers:
         specifier: ^0.180.0
         version: 0.180.0
     devDependencies:
+      '@breezystack/lamejs':
+        specifier: 1.2.7
+        version: 1.2.7
       '@types/three':
         specifier: ^0.180.0
         version: 0.180.0
@@ -23,6 +26,9 @@ importers:
         version: 7.3.8
 
 packages:
+
+  '@breezystack/lamejs@1.2.7':
+    resolution: {integrity: sha512-6wc7ck65ctA75Hq7FYHTtTvGnYs6msgdxiSUICQ+A01nVOWg6rqouZB8IdyteRlfpYYiFovkf67dIeOgWIUzTA==}
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -447,6 +453,8 @@ packages:
         optional: true
 
 snapshots:
+
+  '@breezystack/lamejs@1.2.7': {}
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 

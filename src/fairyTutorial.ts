@@ -1,20 +1,7 @@
+import { fairyWords, prompts } from "./fairyScript";
+
 const preferenceKey = "ashen-vigil-tutorial";
 type PreferenceStore = Pick<Storage, "getItem" | "setItem">;
-
-const prompts = {
-  touch: {
-    move: "Push the left stick to move.",
-    gift: "Tap a gift on the cloth to take it.",
-    attack: "Flick the right stick toward an enemy to swing your sword.",
-    leap: "Tap Leap, then flick the right stick before you land. Bring your sword down on them!",
-  },
-  desktop: {
-    move: "Use WASD to move.",
-    gift: "Click a gift on the cloth to take it.",
-    attack: "Aim with your mouse and left-click to swing your sword.",
-    leap: "Press Space, then left-click before you land. Bring your sword down on them!",
-  },
-};
 
 export class FairyTutorial {
   enabled = true;
@@ -71,8 +58,8 @@ export class FairyTutorial {
   waveLesson(touch: boolean) {
     if (!this.enabled) return;
     switch (this.wave) {
-      case 1: return "Hear them? The packs come one after another. Each time a whole pack falls, I’ll come heal you.";
-      case 2: return "More are coming! Keep moving as you swing. Circle past their claws!";
+      case 1: return fairyWords.packLesson;
+      case 2: return fairyWords.moveLesson;
       case 3: return prompts[touch ? "touch" : "desktop"].leap;
     }
   }
@@ -81,7 +68,7 @@ export class FairyTutorial {
     if (!this.enabled) return;
     const words = prompts[touch ? "touch" : "desktop"];
     const action = giftReady ? words.gift : this.needsAttack ? words.attack : undefined;
-    if (this.needsMove) return action ? words.move + " " + action : words.move;
+    if (this.needsMove) return giftReady ? words.moveGift : this.needsAttack ? words.moveAttack : words.move;
     return action;
   }
 }

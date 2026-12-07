@@ -175,14 +175,10 @@
   "bowDraw": [147.77028, 0.57972],
   "bowLoose": [148.41, 0.43],
   "greatarrowHit": [148.9, 0.252],
-  "fairyInvite": [149.212, 1.422],
-  "fairyAlert": [150.694, 0.572],
-  "fairyRelief": [151.326, 0.732],
-  "fairyExplain": [152.118, 1.282],
-  "rageYell1": [153.46, 0.56],
-  "rageYell2": [154.08, 0.9],
-  "rageYell3": [155.04, 0.8],
-  "cinderThrow": [155.9, 0.15338],
-  "cinderBlast0": [156.11337, 0.76],
-  "cinderBlast1": [156.93338, 0.82]
+  "rageYell1": [149.212, 0.56],
+  "rageYell2": [149.832, 0.9],
+  "rageYell3": [150.792, 0.8],
+  "cinderThrow": [151.652, 0.15338],
+  "cinderBlast0": [151.86538, 0.76],
+  "cinderBlast1": [152.68537, 0.82]
 }
