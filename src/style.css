@@ -224,16 +224,9 @@ small {
   text-transform:none;
   letter-spacing:.02em;
 }
-#desktop-controls small b {
-  display:inline-block;
-  inline-size:3.25em;
-  font-weight:normal;
-  font-variant-numeric:tabular-nums;
-  color:var(--ring-color);
-}
 #game[data-bombs] #desktop-leap small,
 #game[data-whirlwind] #desktop-attack small { display:block; }
-#whirlwind-charge {
+.charge-ring {
   display:inline-block; width:1.15em; height:1.15em; margin-left:.2em; vertical-align:-.19em;
   border-radius:50%;
   background:conic-gradient(var(--ring-color) var(--ring-fill),#746c60 var(--ring-fill));
@@ -272,25 +265,14 @@ small {
   -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
   mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
 }
-#game[data-bombs] #desktop-leap kbd {
-  border:2px solid transparent;
-  padding:0 3px;
-  background:linear-gradient(#2c2423,#211b1b) padding-box,
-    conic-gradient(var(--ring-color) var(--ring-fill),#78634e var(--ring-fill)) border-box;
-}
 #game[data-bombs="ready"] #leap::after,
 #game[data-whirlwind="ready"] #blade::after { animation:ability-ready .65s ease-out; }
-#game[data-bombs="ready"] #desktop-leap kbd { animation:keycap-ready .65s ease-out; }
-@keyframes keycap-ready {
-  0%,35% { box-shadow:0 0 6px var(--ring-color); border-color:#fff5d5; }
-}
 @keyframes ability-ready {
   0%,40% { background:#fff5d5; scale:1.10; }
   100% { scale:1; }
 }
 @media (prefers-reduced-motion:reduce) {
-  #game[data-bombs="ready"] #leap::after, #game[data-whirlwind="ready"] #blade::after,
-  #game[data-bombs="ready"] #desktop-leap kbd { animation:none; }
+  #game[data-bombs="ready"] #leap::after, #game[data-whirlwind="ready"] #blade::after { animation:none; }
 }
 #leap:active {
   background: #7f6252aa;
