@@ -2875,7 +2875,6 @@ function advanceWave(dt: number) {
   }
   if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
-    dialogue.say("It’s quiet. Catch your breath.", "fairyRelief");
     healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
   intermission += dt;
