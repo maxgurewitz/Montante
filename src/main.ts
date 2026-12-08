@@ -704,7 +704,13 @@ function fighterArmbands(){
 function fighterGloves(){
   return equippedGloves??=[-1,1].map(sign=>{
     const glove=cloud(galeGlove(sign));
-    hero.root.getObjectByName(sign<0 ? "forearm-left" : "forearm-right")!.add(glove);
+    const forearm=hero.root.getObjectByName(sign<0 ? "forearm-left" : "forearm-right")!;
+    const skin=(forearm.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
+    const material=glove.material as T.ShaderMaterial;
+    material.defines.FOREARM_SKIN=1;
+    for(const name of ["elbowRest","garmentTurn","gripCenter","gripTurn","gripRoll"])
+      material.uniforms[name]=skin.uniforms[name];
+    forearm.add(glove);
     glove.visible=false;
     healing.bind(glove);
     return glove;

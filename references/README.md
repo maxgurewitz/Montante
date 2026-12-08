@@ -4,7 +4,7 @@ These images are local modeling references for the swordsman and beasts. The pro
 
 ## Anatomical base for the body
 
-The swordsman's skeleton and armor fit use the CC0 MakeHuman HM08 body with its young adult male target, normalized to a standing height of 1.90 m. The fitting process uses the joint vertex groups and skin weights accompanying that mesh. The upper arms are sampled from the morphed skin surface. [Body mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), [adult male target](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/targets/macrodetails/caucasian-male-young.target), [skeleton and weights](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/rigs).
+The swordsman's skeleton and armor fit use the CC0 MakeHuman HM08 body with its young adult male target, normalized to a standing height of 1.90 m. The fitting process uses the joint vertex groups and skin weights accompanying that mesh. The arms are sampled from the morphed skin surface. The gloves use the same hand topology, with the thumb and finger joints posed around the sword grip before baking the leather seams and contact shadows. [Body mesh](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj), [adult male target](https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/targets/macrodetails/caucasian-male-young.target), [skeleton and weights](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data/rigs).
 
 ## Anatomical base for the face
 

@@ -14,6 +14,7 @@ export class WhirlwindEntry {
   readonly kneePoles = [point(), point()];
   readonly grip = point();
   readonly elbow = point();
+  readonly supportElbow = point();
   readonly hips = rotation();
   readonly chest = rotation();
   readonly head = rotation();

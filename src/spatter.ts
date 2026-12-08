@@ -58,6 +58,10 @@ export class FighterBlood {
       }
       if (original.uniforms.steelFinish) material.uniforms.steelFinish=original.uniforms.steelFinish;
       if (original.uniforms.garmentTurn) material.uniforms.garmentTurn=original.uniforms.garmentTurn;
+      if (original.defines.FOREARM_SKIN) {
+        material.uniforms.gripTurn=original.uniforms.gripTurn;
+        material.uniforms.gripRoll=original.uniforms.gripRoll;
+      }
       if (original.uniforms.capeBones)
         material.uniforms.capeBones = original.uniforms.capeBones;
       material.uniforms.bloodMarks = { value: marks };

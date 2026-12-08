@@ -1,7 +1,7 @@
 import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
-import { bodySurface, fitClothing, trouserSurface } from "./fittedAnatomy";
+import { bodySurface, fitClothing, gloveCuffPoint, gloveSurface, trouserSurface } from "./fittedAnatomy";
 import { humanFit } from "./humanFit";
 import { graftSections, greatsword as bladeShape, montanteSections, swordPoint, type BladeSection } from "./greatsword";
 
@@ -41,8 +41,7 @@ const iron = { m: 0.46, rough: 0.49 },
   steel = { m: 0.78, rough: 0.33 },
   silver = { m: 0.88, rough: 0.26 },
   brass = { m: 0.7, rough: 0.37 };
-const leather = 0x513e37,
-  blueSteel = 0x425263,
+const blueSteel = 0x425263,
   paleSteel = 0x939e9e;
 const power = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 
@@ -268,14 +267,15 @@ function cuirassHalf(side: number, back: boolean, u: number, v: number) {
     const shoulderBlade=.010*Math.exp(-((flank-.52)**2)/.056)*Math.sin(Math.PI*v)**2;
     return vector(x,y,-.020+depth*front+.016*crest**1.35+shoulderBlade);
   }
-  // In profile the keel has a low projecting beak and a short reverse slope
-  // into the belt. The two chest facets bow out towards the armholes.
+  // The breast runs from the collar to a low keel in one gently convex
+  // plane. Only the short return below the keel changes slope at the belt.
   const fold=breastFold(u);
-  const lowerPlane=v/fold, chestPlane=Math.exp(-2.6*Math.max(0,v-fold)**1.14);
+  const alongChest=(v-fold)/(1-fold);
+  const lowerPlane=v/fold, chestPlane=1-alongChest+.42*alongChest*(1-alongChest);
   const fillet=Math.max(0,.22-Math.abs(lowerPlane-chestPlane));
   const beak=Math.min(lowerPlane,chestPlane)-fillet*fillet/.88;
   const sideDepth = .131+.033*Math.sin(Math.PI*v)-.031*v**3;
-  const projection = .171+.060*beak-.054*v;
+  const projection = .171+.060*beak-.048*v;
   return vector(x,y,-.026-sideDepth*front-(projection-sideDepth)*crest**1.15);
 }
 
@@ -715,88 +715,32 @@ function hair(s: Surface) {
   }
 }
 
-function beltArm(
-  s: Surface,
-  x: number,
-  y: number,
-  w: number,
-  d: number,
-  h: number,
-) {
-  s.loft(
-    [
-      [y - h, w, d, x],
-      [y + h, w, d, x],
-    ],
-    0x463c39,
-    hide,
-    16,
-    3,
-  );
-}
-function forearm(s: Surface, d: number) {
-  // Short duelling cuff leaves the proximal flexor mass exposed.
-  s.loft(
-    [
-      [-0.128, 0.083, 0.077],
-      [-0.152, 0.079, 0.072],
-      [-0.218, 0.06, 0.057],
-    ],
-    leather,
-    hide,
-    19,
-    5,
-  );
-  for (let i = 0; i < 3; i++) {
-    const fn = (t: number) => {
-      const a = t * tau;
-      const r = 0.082 - i * 0.008;
-      return vector(
-        Math.sin(a) * r,
-        -0.139 - i * 0.031 + (t - 0.5) * 0.016,
-        -Math.cos(a) * r * 0.95,
-      );
-    };
-    s.seam(lineAt(fn), 0.0045, 0x98775a, hide);
+function gloveCuff(s:Surface, side:number, gale:boolean) {
+  const rim=gale ? -.111 : -.169;
+  const point=(u:number,v:number,relief=0)=>{
+    const a=tau*u;
+    const top=rim+.009*Math.cos(a-.45);
+    const y=mix(top,-.283,v);
+    return gloveCuffPoint(side,a,y,(gale?.006:.003)+relief);
+  };
+  const material=gale ? iron : {m:0,rough:.80};
+  s.sheet(point,44,19,gale?0x46575a:0x483429,material,.00065);
+  for(const v of [0,1]){
+    s.seam(lineAt(u=>point(u,v,.0003),48),gale?.0024:.0017,gale?0x93a5a3:0x795b44,material);
   }
-  s.loft(
-    [
-      [-0.221, 0.05, 0.047, 0, -0.01],
-      [-0.262, 0.065, 0.057, 0, -0.023],
-      [-0.305, 0.052, 0.052, 0, -0.036],
-    ],
-    0x56423a,
-    hide,
-    16,
-    6,
-    0.6,
-  );
-  for (let i = 0; i < 4; i++) {
-    const x = (i - 1.5) * 0.024;
-    const y = -0.269 - Math.abs(i - 1.5) * 0.006;
-    s.seam(
-      [
-        [x, y, -0.056],
-        [x, y - 0.031, -0.079],
-        [x, y - 0.047, -0.059],
-        [x, y - 0.049, -0.039],
-      ],
-      0.013,
-      0x745844,
-      hide,
-    );
-    s.stud(vector(x, y - 0.021, -0.077), 0.012, 0x93755c, hide);
+  if(gale){
+    for(let strand=0;strand<3;strand++)
+      s.seam(lineAt(t=>point(t*.34+strand/3,t,.0015),30),.0019,0xc1ceca,silver);
+  }else{
+    // A single lapped leather seam with paired saddle stitches.
+    const join=(v:number)=>.66+.07*v;
+    s.sheet((u,v)=>point(join(v)+.027*u,v,.0011),3,23,0x594133,material,.0005);
+    for(let i=0;i<14;i++){
+      const v=(i+.23)/14;
+      s.seam([point(join(v)+.011,v,.0018).toArray(),point(join(v)+.014,v+.027,.0018).toArray()],
+        .00075,0x987d5e,material);
+    }
   }
-  s.seam(
-    [
-      [d * 0.052, -0.253, -0.031],
-      [d * 0.072, -0.273, -0.05],
-      [d * 0.037, -0.291, -0.078],
-    ],
-    0.016,
-    0x705342,
-    hide,
-  );
 }
 
 // An open-backed gold cuff can be pressed onto the upper arm with one hand.
@@ -828,24 +772,8 @@ export function berserkerArmband(side: number) {
 // Silver channels wind through the blue-steel cuffs and across the knuckle plates.
 export function galeGlove(side:number) {
   const s=new Surface();
-  s.loft([[-.083,.093,.086],[-.106,.095,.087],[-.153,.088,.082],
-    [-.205,.071,.067],[-.232,.059,.056]], 0x536a70, iron);
-  s.loft([[-.218,.057,.055,0,-.012],[-.261,.071,.063,0,-.023],[-.305,.059,.056,0,-.038]],
-    0x3a4446,hide,20,7,.62);
-  for(let strand=0;strand<3;strand++){
-    s.seam(lineAt(t=>{
-      const a=side*(t*2.8+strand*tau/3);
-      return vector(Math.sin(a)*mix(.097,.062,t),-.099-.125*t,-Math.cos(a)*mix(.090,.058,t));
-    }),.005,0xbfd8d4,silver);
-  }
-  for(let i=0;i<4;i++){
-    const x=(i-1.5)*.027, y=-.276-Math.abs(i-1.5)*.004;
-    s.seam([[x,y,-.070],[x,y-.026,-.085],[x,y-.047,-.066],[x,y-.050,-.045]],.015,0x819395,steel);
-    s.stud(vector(x,y-.020,-.087),.011,0xc7c9b1,silver);
-  }
-  s.seam([[side*.056,-.249,-.035],[side*.077,-.273,-.052],[side*.045,-.298,-.083]],.017,0x657779,iron);
-  fitClothing("forearm",side,s.items);
-  return s.items;
+  gloveCuff(s,side,true);
+  return s.items.concat(gloveSurface(side,true));
 }
 
 // Open gloved hand in its weight-bearing pose. The wrist is the origin;
@@ -864,43 +792,6 @@ export function plantedHand(side: number) {
   }
   s.seam([[-side*.027,-.012,-.030],[-side*.052,-.024,-.051],
     [-side*.066,-.03,-.073]],.013,0x705342,hide);
-  return s.items;
-}
-
-function elbowWrap(side: number) {
-  // Overlapping arming leather closes the elbow as the forearm rotates. The
-  // steel couter lies on the olecranon, leaving the inside free to flex.
-  const s = new Surface();
-  s.loft(
-    [
-      [0.039, 0.014, 0.017, 0, 0.004],
-      [0.031, 0.041, 0.041, 0, 0.004],
-      [0.014, 0.055, 0.052, 0, 0.004],
-      [-0.012, 0.055, 0.053, 0, 0.004],
-      [-0.042, 0.048, 0.047],
-      [-0.054, 0.042, 0.043],
-    ],
-    0x3c3534,
-    hide,
-    22,
-    9,
-  );
-  const plate: Sheet = (u, v) => {
-    const a = (u - 0.5) * 3.18,
-      r = 0.048 + 0.007 * Math.sin(v * Math.PI);
-    return vector(
-      r * Math.sin(a) + 0.003 * side,
-      0.023 - 0.058 * v + 0.006 * Math.cos(a),
-      0.008 + r * Math.cos(a),
-    );
-  };
-  s.sheet(plate, 16, 5, 0x4a5257, iron);
-  s.seam(
-    lineAt((t) => plate(t, 0.98), 14),
-    0.0025,
-    0x797b78,
-    iron,
-  );
   return s.items;
 }
 
@@ -1123,14 +1014,14 @@ function greatsword(s: Surface) {
   for (let i=-1; i<wraps; i++) {
     s.sheet((u,v)=>{
       const f=clamp((i+u+v)/wraps), a=u*tau;
-      const welt=.0035*Math.sin(Math.PI*v)**.7;
-      return vector((.025+.011*f+welt)*Math.sin(a),mix(gripStart,gripEnd,f),
-        (.023+.008*f+welt)*Math.cos(a));
-    },16,5,(_u,v)=>v<.2 ? 0x211e20 : v>.7 ? 0x353134 : 0x423c3b,hide);
+      const welt=.0014*Math.sin(Math.PI*v)**.8;
+      return vector((.021+.003*f+welt)*Math.sin(a),mix(gripStart,gripEnd,f),
+        (.019+.002*f+welt)*Math.cos(a));
+    },32,6,(_u,v)=>v<.15 ? 0x292527 : v>.78 ? 0x373032 : 0x423b39,{m:0,rough:.79},.0007);
   }
   const darkSteel = { m: .42, rough: .39 };
-  belt(s,-.236,.029,.026,.007,0x50565a,darkSteel);
-  belt(s,.253,.039,.035,.012,0x50565a,darkSteel);
+  belt(s,-.236,.023,.021,.007,0x50565a,darkSteel);
+  belt(s,.253,.026,.023,.012,0x50565a,darkSteel);
   // Pear pommel: a narrow neck opens into a weighted, rounded end.
   s.loft([[bladeShape.pommel,.002,.002],[-.316,.020,.018],[-.305,.031,.028],[-.287,.035,.032],
     [-.271,.031,.028],[-.254,.023,.021],[-.244,.021,.020],[-.233,.024,.023]],
@@ -1211,11 +1102,10 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
       face(surface);
       break;
     case "arm":
-      beltArm(surface, side * 0.059, -0.262, 0.076, 0.071, 0.015);
-      break;
+      return bodySurface("arm", side);
     case "forearm":
-      forearm(surface, side);
-      break;
+      gloveCuff(surface,side,false);
+      return surface.items.concat(bodySurface("forearm",side),gloveSurface(side,false));
     case "shin":
       lowerLeg(surface);
       break;
@@ -1231,9 +1121,6 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
   }
   fitClothing(kind, side, surface.items);
 
-  if (kind === "arm") return surface.items.concat(bodySurface("arm", side));
-  if (kind === "forearm")
-    return surface.items.concat(bodySurface("forearm", side), elbowWrap(side));
   if (kind === "head") return surface.items.concat(bodySurface("neck", 0));
   return surface.items;
 }

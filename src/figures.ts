@@ -33,7 +33,7 @@ import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
-import { humanFit as body } from "./humanFit";
+import { elbowBind, gloveBindYaw, humanFit as body } from "./humanFit";
 import { buildHeroPart, buildSwordPoint, type HeroPart } from "./heroSurface";
 import { amethystSeat } from "./swordAmethyst";
 import { greatsword, swordPoint, bladeLength } from "./greatsword";
@@ -48,6 +48,10 @@ const v = (a: V) => new THREE.Vector3(...a);
 const clamp = THREE.MathUtils.clamp;
 const axisX=new THREE.Vector3(1,0,0);
 const axisY=new THREE.Vector3(0,1,0);
+// Temporary frames for the synchronous, per-pose hand fit.
+const gripOrigin=new THREE.Vector3(), gripAxis=new THREE.Vector3(), palmDelta=new THREE.Vector3();
+const gripX=new THREE.Vector3(), gripY=new THREE.Vector3(), gripZ=new THREE.Vector3();
+const gripFrame=new THREE.Matrix4(), gripOrientation=new THREE.Quaternion();
 const gloveSwordHilt=new THREE.Vector3(.43,.885,-.27);
 
 function disposeMesh(m: THREE.Mesh) {
@@ -86,6 +90,7 @@ interface CorpseRig {
 interface Bone extends CorpseBone {
   parent?: Bone;
   geometryKey: string;
+  anatomicalArm?: boolean;
 }
 const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
 function acquire(key: string, useDistanceLod: boolean, draw: () => Splat[]) {
@@ -113,6 +118,9 @@ function solveLimb(
   end: THREE.Vector3,
   target: THREE.Vector3,
   pole: THREE.Vector3,
+  gripAxis?: THREE.Vector3,
+  guardWeight = 0,
+  trackPole?: (pole:THREE.Vector3)=>void,
 ) {
   const base = upper.node.position,
     bindUpper = lower.node.position;
@@ -124,11 +132,52 @@ function solveLimb(
   const along = (a * a - b * b + distance * distance) / (2 * distance);
   const height = Math.sqrt(Math.max(0, a * a - along * along));
   const transverse = pole.addScaledVector(u, -pole.dot(u)).normalize();
+  if(gripAxis && guardWeight>0){
+    // With the hand planted, the elbow can still swivel about the line
+    // joining shoulder and grip. Choose the nearest elbow on that circle
+    // which presents a straight wrist across the handle.
+    const axial=u.dot(gripAxis);
+    const across=gripAxis.clone().addScaledVector(u,-axial);
+    const span=height*across.length();
+    if(span>.0001){
+      across.normalize();
+      const current=across.dot(transverse);
+      const alongGrip=(distance-along)*axial;
+      const bend=(alongGrip-span*current)/b;
+      const allowed=clamp(bend,-.225,.225);
+      if(bend!==allowed){
+        const c=clamp((alongGrip-b*allowed)/span,-.995,.995);
+        const tangent=u.clone().cross(across);
+        const preference=tangent.dot(transverse);
+        const lateral=preference<0 ? -1 : 1;
+        const neutral=across.multiplyScalar(c).addScaledVector(tangent,lateral*Math.sqrt(1-c*c));
+        transverse.lerp(neutral,guardWeight*THREE.MathUtils.smoothstep(Math.abs(preference),.0,.24)).normalize();
+      }
+    }
+  }
+  if(trackPole){
+    trackPole(transverse);
+    transverse.addScaledVector(u,-u.dot(transverse)).normalize();
+  }
   const elbow = u
     .clone()
     .multiplyScalar(along)
     .addScaledVector(transverse, height);
   const fore = u.multiplyScalar(distance).sub(elbow);
+  if(upper.anatomicalArm){
+    // The humerus and the forearm share a hinge axis. Orient their bony
+    // landmarks in the plane of flexion as well as aiming their long axes.
+    const hinge=elbow.clone().cross(fore).normalize();
+    const up=elbow.clone().normalize().negate();
+    const basis=new THREE.Matrix4();
+    upper.node.quaternion.setFromRotationMatrix(basis.makeBasis(hinge,up,hinge.clone().cross(up)));
+    up.copy(fore).normalize().negate();
+    const lowerFrame=new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(hinge,up,hinge.clone().cross(up)));
+    const palmIncline=Math.atan2(end.z,-end.y);
+    lowerFrame.multiply(new THREE.Quaternion().setFromAxisAngle(axisX,palmIncline));
+    lower.node.quaternion.copy(upper.node.quaternion).invert().multiply(lowerFrame);
+    return;
+  }
   upper.node.quaternion.setFromUnitVectors(
     bindUpper.clone().normalize(),
     elbow.normalize(),
@@ -197,6 +246,8 @@ export class Figure {
   readonly injuries?:FighterInjuries;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
+  private readonly gripTurns: THREE.Quaternion[] = [];
+  private readonly gripRolls: {value:number}[] = [];
   private readonly harnessMaterials: THREE.ShaderMaterial[] = [];
   private weapon?: Bone;
   private swordRest?: THREE.Group;
@@ -302,7 +353,7 @@ export class Figure {
           : v(tip).multiplyScalar(.75).add(v([0,0,.09]));
         this.fur.push(new FurSpring(node, probe, limbCoat ? 23 : kind === "head" ? 16 : 20));
       }
-      const bone = { node, parent, tip, geometryKey };
+      const bone = { node, parent, tip, geometryKey, anatomicalArm: !beast && kind==="arm" };
       this.bones.push(bone);
       return bone;
     };
@@ -437,11 +488,21 @@ export class Figure {
       this.forearms[1].node.add(this.handStone);
     }
     if (!beast) {
-      for(const bone of [this.spine,...this.thighs,...this.arms]){
+      for(const bone of [this.spine,...this.thighs,...this.arms,...this.forearms]){
         const mesh=bone.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
         const material=mesh.material.clone();
-        material.defines[this.arms.includes(bone) ? "SHOULDER_SKIN" : "TASSET_HINGE"]=1;
         material.uniforms={...mesh.material.uniforms,garmentTurn:{value:bone.node.quaternion}};
+        const forearm=this.forearms.indexOf(bone);
+        if(forearm>=0){
+          material.defines.FOREARM_SKIN=1;
+          const grip=new THREE.Quaternion();
+          this.gripTurns[forearm]=grip;
+          material.uniforms.gripTurn={value:grip};
+          this.gripRolls[forearm]={value:0};
+          material.uniforms.gripRoll=this.gripRolls[forearm];
+          material.uniforms.gripCenter={value:v(bone.tip)};
+          material.uniforms.elbowRest={value:new THREE.Quaternion(...elbowBind(forearm ? 1 : -1))};
+        }else material.defines[this.arms.includes(bone) ? "SHOULDER_SKIN" : "TASSET_HINGE"]=1;
         mesh.traverse(node=>{ if(node instanceof THREE.Mesh) node.material=material; });
         this.harnessMaterials.push(material);
       }
@@ -531,6 +592,8 @@ export class Figure {
   }
 
   braceOnHands() {
+    this.gripTurns.forEach(turn=>turn.identity());
+    this.gripRolls.forEach(roll=>roll.value=0);
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1;
       const wrist = new THREE.Vector3(side*.25, groundY+.038, -.48+i*.035);
@@ -542,6 +605,7 @@ export class Figure {
 
   standingGuard(time:number,side:number) {
     this.swordsmanPose(time,0,0,0,side<0 ? -1 : 1,0,0,0);
+    this.fitGrips();
   }
 
   // Targets are in the root frame so planted boots and the supporting hand
@@ -560,6 +624,37 @@ export class Figure {
       solveLimb(this.arms[i],this.forearms[i],weapon.position,inParent(hands[i],this.spine.node),v([sign,-.26,.52]));
     }
     orient(weapon,blade);
+    this.fitGrips();
+  }
+
+  // Fit the opening between thumb and fingers to the shaft after both IK
+  // chains have solved. A hand leaving the sword rolls back into its cuff.
+  private fitGrips(){
+    const weapon=this.weapon!.node;
+    weapon.getWorldPosition(gripOrigin);
+    gripAxis.copy(axisY).applyQuaternion(weapon.getWorldQuaternion(gripOrientation));
+    for(let i=0;i<2;i++){
+      const forearm=this.forearms[i].node;
+      this.palmAt(i,palmDelta).sub(gripOrigin);
+      const axial=clamp(palmDelta.dot(gripAxis),-.22,.19);
+      const distance=palmDelta.addScaledVector(gripAxis,-axial).length();
+      const weight=1-THREE.MathUtils.smoothstep(distance,.025,.13);
+      const turn=this.gripTurns[i].identity();
+      this.gripRolls[i].value=0;
+      if(weight===0)continue;
+      gripX.copy(gripAxis).applyQuaternion(forearm.getWorldQuaternion(gripOrientation).invert())
+        .multiplyScalar(i ? 1 : -1);
+      gripZ.crossVectors(gripX,axisY);
+      if(gripZ.lengthSq()<.00001)gripZ.set(0,0,i?1:-1);
+      gripZ.normalize();
+      gripY.crossVectors(gripZ,gripX).normalize();
+      gripOrientation.setFromRotationMatrix(gripFrame.makeBasis(gripX,gripY,gripZ));
+      const yaw=gloveBindYaw(i ? 1 : -1);
+      gripOrientation.multiply(turn.setFromAxisAngle(axisY,-yaw));
+      turn.identity().slerp(gripOrientation,weight);
+      const roll=Math.atan2(-gripX.z,gripX.x)-yaw;
+      this.gripRolls[i].value=Math.atan2(Math.sin(roll),Math.cos(roll))*weight;
+    }
   }
 
   supportPalm(out:THREE.Vector3){
@@ -603,6 +698,7 @@ export class Figure {
         hurt,
         gait,
       );
+      this.fitGrips();
       this.cloth!.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
@@ -1752,15 +1848,18 @@ export class Figure {
         .invert()
         .multiply(sole);
     }
-    // The slab clears the swordsman's head and lies over his outer right pauldron.
-    // Its tip trails the hand as the hips turn through the walking cycle.
+    // Carry the point above the outside shoulder. The hilt sits in front
+    // of the sternum so neither wrist folds back into its forearm.
     const blade = new THREE.Vector3(
-      0.61 - drive * 0.34 + 0.032 * stride,
-      0.34 - drive * 0.25 + 0.022 * Math.abs(stride),
-      0.72 + drive * 0.26 - 0.027 * stride,
+      0.48 + drive * .015 + .013 * stride,
+      0.80 - drive * .08 + .012 * Math.abs(stride),
+      0.32 + drive * .04 - .015 * stride,
     );
-    const restYaw = Math.atan2(blade.x, -blade.z);
-    const restPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
+    const rightYaw = Math.atan2(blade.x, -blade.z);
+    const rightPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
+    // In the opposite guard the pommel stays in the left hand. Let the tip
+    // travel forward of the shoulder so that forearm can support its weight.
+    const leftYaw = -.42+.21*drive, leftPitch = 1.04+.012*drive;
     // A completed cut parks the blade on the far side. That guard is the
     // starting pose for the return cut, even after movement or a long pause.
     const wind = THREE.MathUtils.smootherstep(a, 0, cutStart);
@@ -1774,8 +1873,12 @@ export class Figure {
     const sweep = THREE.MathUtils.smootherstep(a, 0.11, 0.85);
     const coil = Math.sin(Math.PI * wind);
     const overshoot = Math.sin(Math.PI * settle);
-    const yaw =
-      d * (restYaw * (1 - 2 * sweep) + 0.24 * coil - 0.24 * overshoot);
+    const rightGuard=d>0 ? 1-sweep : sweep;
+    const carryYaw=THREE.MathUtils.lerp(leftYaw,rightYaw,rightGuard);
+    const attackYaw=d*Math.atan2(.61-drive*.34+.032*stride,-(.72+drive*.26-.027*stride))*(1-2*sweep);
+    const onArc=THREE.MathUtils.smootherstep(a,0,cutStart)*(1-THREE.MathUtils.smootherstep(a,cutEnd,1));
+    const yaw = THREE.MathUtils.lerp(carryYaw,attackYaw,onArc)+d*(.24*coil-.24*overshoot);
+    const restPitch = THREE.MathUtils.lerp(leftPitch,rightPitch,rightGuard);
 
     const attackPitch = Math.atan(
       0.53 + 0.21 * carry - (0.85 + 0.39 * carry) * cut + 0.08 * brace,
@@ -1841,17 +1944,17 @@ export class Figure {
     const bladeInChest = blade.clone().applyQuaternion(inChest);
     const grasp = THREE.MathUtils.smootherstep(load, 0.02, 0.63);
     const wrist = new THREE.Vector3(
-      0.03 + guardSide * (body.shoulderHalfWidth + 0.002) + 0.014 * stride,
-      body.shoulderY - body.spineY - 0.044 + 0.011 * Math.sin(phase) * speed,
-      -0.217 + drive * 0.07 - 0.017 * stride,
+      .045 + guardSide * .092 + .009 * stride,
+      body.shoulderY - body.spineY - .14 + .009 * Math.sin(phase) * speed,
+      -.345 - .012 * stride,
     );
     // During a sprint the chest pitches almost horizontal. Carry the hilt
     // below and ahead of the shoulder so the folded arm clears the backplate.
     const sprintCarry = drive * (1 - (gait?.impact?.recoil ?? 0));
     if (sprintCarry > 0) {
       const runningGrip = new THREE.Vector3(
-        .012 + (guardSide - 1) * .15, -.19 + .012 * Math.cos(phase),
-        -.235 - .018 * stride,
+        -.028 + (guardSide - 1) * .0965, -.20 + .01 * Math.cos(phase),
+        -.34 - (guardSide - 1) * .0375 - .012 * stride,
       ).applyQuaternion(inChest).add(this.arms[1].node.position);
       wrist.lerp(runningGrip, sprintCarry);
     }
@@ -1939,7 +2042,6 @@ export class Figure {
     if (sprintCarry > 0)
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
-    if (entry) entry.point(entry.elbow,rightElbow);
     if(fitting && (fitting.engage>0 || fitting.parkSword>0)){
       const h=fitting.holder, free=1-h, sign=h ? 1 : -1, weapon=this.weapon!.node;
       const rest=fitting.kind==="gale-gloves" ? gloveSwordHilt : undefined;
@@ -1983,7 +2085,10 @@ export class Figure {
       return;
     }
     this.restoreSwordHand();
-    solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow);
+    const guardWeight=(1-engagement)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
+      (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0));
+    solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,
+      entry ? p=>entry.point(entry.elbow,p) : undefined);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     if(cast){
@@ -2003,6 +2108,7 @@ export class Figure {
       hand,
       support,
       new THREE.Vector3(-1, -0.39, 0.3),
+      bladeInChest,guardWeight,entry ? p=>entry.point(entry.supportElbow,p) : undefined,
     );
     const native = torso
       .multiply(this.arms[1].node.quaternion)

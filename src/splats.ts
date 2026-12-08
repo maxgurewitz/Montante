@@ -122,8 +122,13 @@ attribute vec3 radii;
 #ifdef TASSET_HINGE
 attribute vec3 waistBind;
 #endif
-#if defined(TASSET_HINGE) || defined(SHOULDER_SKIN)
+#if defined(TASSET_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
 uniform vec4 garmentTurn;
+#endif
+#ifdef FOREARM_SKIN
+uniform vec4 elbowRest,gripTurn;
+uniform float gripRoll;
+uniform vec3 gripCenter;
 #endif
 attribute vec4 rotation;
 #ifdef CHIMERA_RAM
@@ -165,7 +170,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -211,7 +216,7 @@ uniform float keeperGrip;
 #ifdef CHIMERA_SERPENT
 uniform vec3 tangentA,tangentB;
 #endif
-#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN) || defined(SHOULDER_SKIN)
+#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
 float smoothSlope(float lo,float hi,float x){
   float t=clamp((x-lo)/(hi-lo),0.,1.);
   return 6.*t*(1.-t)/(hi-lo);
@@ -316,6 +321,44 @@ void main() {
     posed=rotateBy(shoulder,center);
     posedRotation=followedBy(rotation,shoulder);
     vec3 shoulderShear=cross(2.*socket.xyz,posed)*smoothSlope(-.046,.054,center.y)/dot(blend,blend);
+  #endif
+  #ifdef FOREARM_SKIN
+    // The wrist is a joint. Place it from the gripped palm, then run one
+    // straight forearm from the elbow to that wrist. Pronation turns the
+    // cross-sections about their centreline without bending the long bones.
+    vec3 bindWrist=vec3(0.,-.275,gripCenter.z);
+    vec3 wrist=gripCenter+rotateBy(gripTurn,bindWrist-gripCenter);
+    vec3 from=normalize(bindWrist), to=normalize(wrist);
+    vec4 aim=normalize(vec4(cross(from,to),1.+dot(from,to)));
+    float t=center.y/bindWrist.y;
+    float halfRoll=.5*gripRoll*smoothstep(.14,.94,t);
+    vec4 roll=vec4(0.,sin(halfRoll),0.,cos(halfRoll));
+    vec4 fore=followedBy(roll,aim);
+    vec3 radial=rotateBy(fore,center-t*bindWrist);
+    vec3 shaft=t*wrist+radial;
+    vec3 along=(wrist-rotateBy(fore,bindWrist)
+      +cross(rotateBy(aim,vec3(0.,1.,0.)),radial)*gripRoll*smoothSlope(.14,.94,t))/bindWrist.y;
+    mat3 foreAxes=mat3(rotateBy(fore,vec3(1.,0.,0.)),
+      rotateBy(fore,vec3(0.,1.,0.))+along,rotateBy(fore,vec3(0.,0.,1.)));
+    mat3 handAxes=mat3(rotateBy(gripTurn,vec3(1.,0.,0.)),rotateBy(gripTurn,vec3(0.,1.,0.)),
+      rotateBy(gripTurn,vec3(0.,0.,1.)));
+    vec3 palm=gripCenter+handAxes*(center-gripCenter);
+    float hand=1.-smoothstep(-.293,-.254,center.y);
+    mat3 forearmAxes=(1.-hand)*foreAxes+hand*handAxes;
+    forearmAxes[1]-=(palm-shaft)*smoothSlope(-.293,-.254,center.y);
+    posed=mix(shaft,palm,hand);
+
+    vec3 jointAxis=rotateBy(vec4(-elbowRest.xyz,elbowRest.w),vec3(0.,1.,0.));
+    float elbowHeight=dot(center,jointAxis);
+    vec4 parentTurn=followedBy(elbowRest,vec4(-garmentTurn.xyz,garmentTurn.w));
+    if(parentTurn.w<0.)parentTurn=-parentTurn;
+    float elbow=smoothstep(-.066,.034,elbowHeight);
+    vec4 blend=mix(vec4(0.,0.,0.,1.),parentTurn,elbow), joint=normalize(blend);
+    posed=rotateBy(joint,mix(posed,center,elbow));
+    mat3 turnAxes=mat3(rotateBy(joint,vec3(1.,0.,0.)),rotateBy(joint,vec3(0.,1.,0.)),rotateBy(joint,vec3(0.,0.,1.)));
+    vec3 elbowGradient=jointAxis*smoothSlope(-.066,.034,elbowHeight);
+    forearmAxes=turnAxes*((1.-elbow)*forearmAxes+elbow*mat3(1.))
+      +outerProduct(rotateBy(joint,center-shaft)+cross(2.*parentTurn.xyz,posed)/dot(blend,blend),elbowGradient);
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -497,6 +540,9 @@ void main() {
     }
   #endif
   vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
+  #ifdef FOREARM_SKIN
+    modelView*=forearmAxes;
+  #endif
   #ifdef LION_SKIN
     modelView*=coatAxes;
   #elif defined(CHIMERA_RAM_NECK)
@@ -945,6 +991,18 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef FOREARM_SKIN
+    if(splatCenter.y<-.162 && metal==0.){
+      // Fine pores and shallow creases cross the glove in rest space.
+      // Filter the grain away as individual pores become subpixel.
+      float detail=1.-smoothstep(.35,1.3,length(fwidth(surface))*750.);
+      float pore=paintField(surface*680.);
+      float fold=paintField(vec3(surface.x*115.,surface.y*320.,surface.z*135.));
+      lit*=1.+detail*(.25*(pore-.5)-.14*smoothstep(.61,.79,fold));
+      float sheen=pow(max(dot(normalWorld,normalize(key+viewDirection)),0.),18.);
+      lit+=.075*daylight.direct*sheen*baseColor;
+    }
+  #endif
   #ifdef CINDER_VESSEL
     if(metal>0.){
       // Weathering spans the entire curved surface. Fine flecks fade into the

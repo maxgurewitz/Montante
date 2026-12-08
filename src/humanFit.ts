@@ -24,3 +24,10 @@ export const humanFit = {
   gripBelowElbow: 0.343,
   gripForward: -0.012,
 } as const;
+
+// Rotation from the scanned forearm frame into the humerus frame at rest.
+export const elbowBind = (side: number): [number, number, number, number] =>
+  [.39134139, side*.01789636, side*.04305523, .91906359];
+
+// The relaxed thumb faces obliquely forward beside the hip.
+export const gloveBindYaw = (side:number) => side * 1.88;

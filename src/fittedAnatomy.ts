@@ -1,6 +1,7 @@
 import * as T from "three";
 import fit from "./bodyFit.json";
-import { humanFit as human } from "./humanFit";
+import gloveFit from "./gloveFit.json";
+import { elbowBind, gloveBindYaw, humanFit as human } from "./humanFit";
 import type { HeroPart } from "./heroSurface";
 import type { Splat } from "./splats";
 
@@ -307,6 +308,7 @@ export function bodySurface(
   part: keyof typeof fit.meshes,
   side: number,
 ): Splat[] {
+  const elbowPlane = new T.Vector3(0,1,0).applyQuaternion(new T.Quaternion(...elbowBind(side)).invert());
   const data = fit.meshes[part],
     xyz = new Int16Array(bytes(data.p).buffer),
     faces = new Uint16Array(bytes(data.f).buffer);
@@ -356,28 +358,10 @@ export function bodySurface(
     const patch = Math.max(0.002, Math.sqrt(ab.clone().cross(ac).length()) / n);
     const sample = (u: number, v: number) => {
       const pos = a.clone().addScaledVector(ab, u).addScaledVector(ac, v);
-      // The A-pose has a bent elbow. Remove the neighbouring bone's flesh
-      // beyond its joint plane so it cannot project outside a flexed elbow.
-      if (part === "forearm" && pos.y > -0.003) return;
-      if (part === "arm" && pos.y < -human.upperArm - 0.003) return;
-      const nearElbow =
-        part === "arm"
-          ? T.MathUtils.smoothstep(
-              -pos.y,
-              human.upperArm - 0.033,
-              human.upperArm,
-            )
-          : part === "forearm"
-            ? T.MathUtils.smoothstep(pos.y, -0.034, -0.004)
-            : 0;
-      if (nearElbow > 0) {
-        const r = Math.hypot(pos.x, pos.z),
-          limit = T.MathUtils.lerp(0.078, 0.045, nearElbow);
-        if (r > limit) {
-          pos.x *= limit / r;
-          pos.z *= limit / r;
-        }
-      }
+      // Cut both halves at one plane in the humerus bind frame. The small
+      // overlap remains coincident as the elbow skin bends through the joint.
+      if (part === "arm" && pos.y < -human.upperArm + .035) return;
+      if (part === "forearm" && (pos.dot(elbowPlane) > .038 || pos.y < -.259)) return;
       const normal = normals[ia]
         .clone()
         .multiplyScalar(1 - u - v)
@@ -424,6 +408,111 @@ export function bodySurface(
         sample((col + 1 / 3) / n, (row + 1 / 3) / n);
         if (row + col < n - 1) sample((col + 2 / 3) / n, (row + 2 / 3) / n);
       }
+  }
+  return result;
+}
+
+export function gloveCuffPoint(side:number, angle:number, y:number, ease:number) {
+  const r=radius("forearm",y,angle)+ease;
+  const sin=Math.sin(angle), cos=-Math.cos(angle);
+  const p=shapeArm("forearm",side,new T.Vector3(side*sin*r,y,cos*r));
+  const ringU=(((angle+side*gloveBindYaw(side))/(2*Math.PI))%1+1)%1*32, i=Math.floor(ringU);
+  const ring=gloveFit.cuff.map(row=>T.MathUtils.lerp(row[i],row[(i+1)%32],ringU-i)*.0001);
+  const wrist=T.MathUtils.lerp(ring[0],ring[1],T.MathUtils.smoothstep(-y,.276,.284))+ease;
+  const blend=T.MathUtils.smoothstep(-y,.253,.283);
+  p.x=T.MathUtils.lerp(p.x,side*sin*wrist,blend);
+  p.z=T.MathUtils.lerp(p.z,cos*wrist+human.gripForward,blend);
+  return p;
+}
+
+// The leather follows one continuous, posed hand surface. Each finger has its
+// own knuckles, web and fingertip, including the thumb crossing over the grip.
+export function gloveSurface(side: number, gale: boolean): Splat[] {
+  const xyz = new Int16Array(bytes(gloveFit.p).buffer);
+  const faces = new Uint16Array(bytes(gloveFit.f).buffer);
+  const welts = bytes(gloveFit.welt), ambient=bytes(gloveFit.ambient);
+  const points: T.Vector3[] = [], normals: T.Vector3[] = [];
+  for (let i=0;i<xyz.length;i+=3) {
+    points.push(new T.Vector3(side*xyz[i],xyz[i+1],xyz[i+2]).divideScalar(32767));
+    normals.push(new T.Vector3());
+  }
+  const ab=new T.Vector3(), ac=new T.Vector3(), n=new T.Vector3();
+  for(let i=0;i<faces.length;i+=3){
+    const [a,b,c]=[faces[i],faces[i+1],faces[i+2]];
+    n.crossVectors(ab.subVectors(points[b],points[a]),ac.subVectors(points[c],points[a])).multiplyScalar(side);
+    normals[a].add(n); normals[b].add(n); normals[c].add(n);
+  }
+  for(let i=0;i<points.length;i++){
+    normals[i].normalize();
+    const lining=(gale?.0034:.001)+welts[i]/255*.0011;
+    points[i].addScaledVector(normals[i],lining);
+    points[i].y-=human.gripBelowElbow;
+    points[i].z+=human.gripForward;
+  }
+  const result:Splat[]=[];
+  const leather=new T.Color(gale?0x36464a:0x49362c);
+  const wear=new T.Color(gale?0x809397:0x8a6950);
+  const tangent=new T.Vector3(), bitangent=new T.Vector3(), pos=new T.Vector3();
+  const color=new T.Color(), basis=new T.Matrix4();
+  const dnAB=new T.Vector3(), dnAC=new T.Vector3(), across=new T.Vector3(), down=new T.Vector3();
+  for(let i=0;i<faces.length;i+=3){
+    const [a,b,c]=[faces[i],faces[i+1],faces[i+2]];
+    ab.subVectors(points[b],points[a]); ac.subVectors(points[c],points[a]);
+    dnAB.subVectors(normals[b],normals[a]); dnAC.subVectors(normals[c],normals[a]);
+    const resolution=Math.max(1,Math.ceil(Math.max(ab.length(),ac.length(),points[b].distanceTo(points[c]))/.008));
+    // One surfel at each subtriangle centroid, with anisotropic radii in its
+    // tangent plane. Fine fingertip triangles keep their original silhouette.
+    const sample=(u:number,v:number)=>{
+      n.copy(normals[a]).multiplyScalar(1-u-v).addScaledVector(normals[b],u).addScaledVector(normals[c],v).normalize();
+      tangent.copy(ab).addScaledVector(n,-ab.dot(n)).normalize();
+      bitangent.crossVectors(n,tangent);
+      pos.copy(points[a]).addScaledVector(ab,u).addScaledVector(ac,v);
+      const welt=((1-u-v)*welts[a]+u*welts[b]+v*welts[c])/255;
+      const exposure=((1-u-v)*ambient[a]+u*ambient[b]+v*ambient[c])/255;
+      const scuff=.15+.23*Math.max(0,-n.z)*exposure+.49*welt;
+      // Transport the vertex normals along each tangent footprint, so the
+      // leathers shade continuously around the phalanges at close range.
+      across.copy(dnAB).divideScalar(Math.max(.0001,ab.dot(tangent)));
+      const height=ac.dot(bitangent);
+      down.copy(dnAC).addScaledVector(across,-ac.dot(tangent))
+        .divideScalar(Math.sign(height || 1)*Math.max(.0001,Math.abs(height)));
+      const bend=(k:number)=>T.MathUtils.clamp(k,-220,220);
+      result.push({p:pos.toArray(),
+        s:[Math.max(.001,(ab.length()*.91+Math.abs(ac.dot(tangent))*.32)/resolution),
+           Math.max(.001,Math.abs(ac.dot(bitangent))*.95/resolution),.00031],
+        q:new T.Quaternion().setFromRotationMatrix(basis.makeBasis(tangent,bitangent,n)),
+        c:color.copy(leather).lerp(wear,scuff).multiplyScalar(exposure).getHex(),rough:.77-.18*welt,
+        plate:{bend:[bend(across.dot(tangent)),bend(.5*(across.dot(bitangent)+down.dot(tangent))),bend(down.dot(bitangent))],
+          edge:[1,1,0]}});
+    };
+    for(let row=0;row<resolution;row++)for(let col=0;row+col<resolution;col++){
+      sample((col+1/3)/resolution,(row+1/3)/resolution);
+      if(row+col<resolution-1)sample((col+2/3)/resolution,(row+2/3)/resolution);
+    }
+  }
+  // Bound finger sidewalls are sewn before turning the glove right-side out.
+  // Place the fine welts directly on the baked skin, following every joint.
+  for(const path of gloveFit.seams){
+    const seam=path.map(([x,y,z])=>new T.Vector3(side*x,y,z).multiplyScalar(.0001));
+    for(let i=1;i<seam.length;i++){
+      const a=seam[i-1], b=seam[i], delta=ab.subVectors(b,a), length=delta.length();
+      if(length<.0001)continue;
+      const center=pos.copy(a).lerp(b,.5);
+      // The seam follows the outside of the curved hand rather than sinking
+      // underneath the thickness of the leather lining.
+      n.set(0,center.y,center.z).normalize();
+      center.addScaledVector(n,gale?.0039:.0015);
+      center.y-=human.gripBelowElbow; center.z+=human.gripForward;
+      result.push({p:center.toArray(),s:[.00095,length*.61,.00095],
+        q:new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize()),
+        c:gale?0x879895:0x75563f,rough:.83});
+    }
+  }
+  const bind=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),gloveBindYaw(side));
+  const grip=new T.Vector3(0,-human.gripBelowElbow,human.gripForward);
+  for(const sample of result){
+    sample.p=pos.fromArray(sample.p).sub(grip).applyQuaternion(bind).add(grip).toArray();
+    sample.q!.premultiply(bind);
   }
   return result;
 }

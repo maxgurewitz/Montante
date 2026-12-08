@@ -94,6 +94,7 @@ def bake(obj, target, rig, skinning, output):
         centers=local[faces].mean(axis=1)
         end=lengths.get(key,0)
         lo,hi=(-end-.014,.052) if key!="neck" else (-.11,.015)
+        if key=="forearm": hi=.107  # Skin reaches the humerus across the bent elbow.
         w=weighted(bones)
         valid=(w[faces].max(axis=1)>.052)&(centers[:,1]>lo)&(centers[:,1]<hi)
         if key=="arm":

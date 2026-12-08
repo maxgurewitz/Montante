@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Group, Object3D, Texture, TextureLoader, Vector3 } from "three";
+import { Group, Object3D, Quaternion, Texture, TextureLoader, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Figure;
@@ -10,7 +10,8 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
-test("the sprint carry keeps the right elbow below the shoulder and both hands on the hilt", t => {
+test("the sprint carry keeps the right elbow below the shoulder and both hands on the hilt", async t => {
+  const {gloveBindYaw}=await server.ssrLoadModule("/src/humanFit.ts");
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0);
   const world=bone=>bone.node.getWorldPosition(new Vector3());
@@ -21,12 +22,51 @@ test("the sprint carry keeps the right elbow below the shoulder and both hands o
       const elbow=world(figure.forearms[1]), shoulder=world(figure.arms[1]);
       assert.ok(shoulder.y-elbow.y>.16);
       assert.ok(Math.abs(shoulder.x-elbow.x)<.13);
+      const bladeAxis=new Vector3(0,1,0).applyQuaternion(figure.weapon.node.getWorldQuaternion(new Quaternion()));
+      for(const [i,forearm] of figure.forearms.entries()){
+        const grip=forearm.node.children[0].material.uniforms.gripTurn.value;
+        const along=new Vector3(i?1:-1,0,0).applyAxisAngle(new Vector3(0,1,0),gloveBindYaw(i?1:-1)).applyQuaternion(grip)
+          .applyQuaternion(forearm.node.getWorldQuaternion(new Quaternion()));
+        assert.ok(along.dot(bladeAxis)>.999,"the hilt must pass through both curled hands");
+      }
       const lead=world(figure.weapon);
       const support=figure.forearms[0].node.localToWorld(figure.weapon.node.position.clone());
       const pommel=figure.weapon.node.localToWorld(new Vector3(0,-.181,0));
       assert.ok(lead.distanceTo(support)>.16 && support.distanceTo(pommel)<.008);
     }
   } finally {figure.dispose();}
+});
+
+test("the standing and moving guards bend at the elbows and keep the wrists in line with the grip", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0);
+  t.after(()=>figure.dispose());
+  const up=new Vector3(0,1,0),hinge=new Vector3(1,0,0);
+  for(const side of [-1,1])for(const speed of [0,.25,.5,.75,1])for(let i=0;i<12;i++){
+    const phase=i*Math.PI/6;
+    figure.animate(i/60,speed,-1,side,0,{phase,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0});
+    const shaft=up.clone().applyQuaternion(figure.weapon.node.getWorldQuaternion(new Quaternion()));
+    for(const [j,forearm] of figure.forearms.entries()){
+      const joint=forearm.node;
+      assert.ok(hinge.clone().applyQuaternion(joint.quaternion).dot(hinge)>.999,
+        "the elbow twisted about the length of the upper arm");
+      const fore=figure.palmAt(j,new Vector3()).sub(joint.getWorldPosition(new Vector3())).normalize();
+      assert.ok(Math.abs(fore.dot(shaft))<.57,"the hilt forced a wrist to fold back");
+    }
+  }
+});
+
+test("the front of the cuirass bows continuously from the low keel to the collar", async () => {
+  const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");
+  const keel=buildHeroPart("spine",0).filter(s=>s.c===0x645f55 && s.p[0]>0 && s.p[0]<.009)
+    .map(s=>s.p).sort((a,b)=>a[1]-b[1]);
+  const lower=keel[2], collar=keel.at(-1);
+  const middle=keel.filter(p=>p[1]>.20 && p[1]<.32);
+  assert.ok(middle.length>=5);
+  for(const p of middle){
+    const t=(p[1]-lower[1])/(collar[1]-lower[1]);
+    assert.ok(p[2]<lower[2]+t*(collar[2]-lower[2])-.002,"a hollow formed in the breastplate profile");
+  }
 });
 
 test("the shoulder plates follow the deltoids and leave the upper arms on the silhouette", async () => {
