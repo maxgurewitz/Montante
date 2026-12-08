@@ -68,6 +68,31 @@ test("tassets follow the fitted trousers and meet the waist as the hips and spin
   }
 });
 
+test("each tasset tapers from the high thigh to the knee in front, side and oblique views", async () => {
+  const {buildHeroPart} = await server.ssrLoadModule("/src/heroSurface.ts");
+  for (const side of [-1, 1]) {
+    const steel = buildHeroPart("thigh", side).filter(p => p.plate && p.m === .69);
+    const slices = Array.from({length: 17}, (_, i) => {
+      const height = -.07 - i * .0195;
+      const slice = steel.filter(p => Math.abs(p.p[1] - height) < .010);
+      assert.ok(slice.length > 0);
+      return slice;
+    });
+    for (const degrees of [-65, -45, 0, 25, 45, 65, 90]) {
+      const a = degrees * Math.PI / 180;
+      const outline = slices.map(slice => Math.max(...slice.map(({p: [x, , z]}) =>
+        side * x * Math.sin(a) - z * Math.cos(a))));
+      let narrowest = outline[0];
+      for (const extent of outline) {
+        // Allow a rolled lip; a second swell in the plate faces is visible in profile.
+        assert.ok(extent < narrowest + .002, `mid-thigh bulge at ${degrees} degrees`);
+        narrowest = Math.min(narrowest, extent);
+      }
+      assert.ok(outline[0] - outline.at(-1) > .012);
+    }
+  }
+});
+
 test("the cloak overlaps the back collar and its hem can swing independently during a turn", t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0), cloth=figure.cloth;

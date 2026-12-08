@@ -911,47 +911,49 @@ function breeches(s:Surface,side:number) {
   s.sheet(outer,38,23,0x35343b,fabric,.0012);
 }
 
+// All of the lames are cut from one loft. The waist opens over the hip;
+// below it the same high-thigh and knee sections define every plate.
 function tasset(s:Surface, side:number) {
-  // The head of the tasset slips behind the waist lame. Farther down, its
-  // cross sections trace the breeches, with just enough room for the lining.
-
   const hipShare=(t:number)=>1-T.MathUtils.smootherstep(t,.016,.26);
   const arc=(u:number,t:number,relief=0)=>{
-    const angle=skirtAngle(u), top=skirtHem(angle);
-    const terminal=T.MathUtils.smoothstep(t,.83,1);
-    const corner=Math.abs(2*u-1)**6;
-    const y=mix(top.y,-humanFit.thigh+.033+.038*corner,t);
-    const medial=mix(-.75,-1.36,T.MathUtils.smoothstep(t,.09,.62));
-    const legAngle=mix(medial+.06*terminal,2.12-.07*terminal,u);
-    const leg=trouserSurface(1,y,legAngle,.008+relief);
-    // A broad shoulder eases over the iliac crest. The lower courses take
-    // their medial offset and changing depth directly from the thigh fit.
-    const h=T.MathUtils.smootherstep(t,0,.32);
-    top.x=top.x-humanFit.hipHalfWidth+relief*Math.sin(angle);
-    top.y=y;top.z-=relief*Math.cos(angle);
-    const p=top.lerp(leg,h);
-    const upper=1-T.MathUtils.smoothstep(t,.06,.32);
-    const crown=Math.sin(Math.PI*T.MathUtils.clamp(t/.32,0,1));
-    p.z-=(.012*crown+.006*upper*T.MathUtils.smoothstep(t,0,.09))*Math.max(0,Math.cos(legAngle));
-    p.x+=.006*crown*Math.sin(legAngle);
-    p.x*=side;return p;
+    const waistAngle=skirtAngle(u);
+    const waist=skirtHem(waistAngle);
+    waist.x-=humanFit.hipHalfWidth;
+    const upperAngle=mix(-.90,2.10,u);
+    const kneeAngle=mix(-1.27,2.10,u);
+    const upper=trouserSurface(1,-.17,upperAngle,.009+.002*Math.max(0,Math.cos(upperAngle)));
+    const knee=trouserSurface(1,-humanFit.thigh+.069,kneeAngle,.0075);
+    const hipEnd=.30;
+    const open=T.MathUtils.smoothstep(t,0,hipEnd);
+    const taper=T.MathUtils.clamp((t-hipEnd)/(1-hipEnd),0,1)**1.8;
+    const lipAngle=mix(waistAngle,mix(upperAngle,kneeAngle,taper),open);
+    const x=mix(waist.x,upper.x,open)+(knee.x-upper.x)*taper;
+    const z=mix(waist.z,upper.z,open)+(knee.z-upper.z)*taper;
+    const corner=Math.abs(2*u-1);
+    const hemRise=.043*corner**2+.014*corner**6;
+    const terminal=T.MathUtils.smoothstep(t,.82,1);
+    const dip=.009*Math.cos(lipAngle)*open*(1-terminal);
+    const y=mix(waist.y,-humanFit.thigh+.048,t)+hemRise*terminal-dip;
+    return vector(side*(x+relief*Math.sin(lipAngle)),y,z-relief*Math.cos(lipAngle));
   };
 
   const divisions=[0,.215,.294,.374,.455,.536,.618,.700,.779,.855,1];
   for(let i=0;i<divisions.length-1;i++){
-    const begin=Math.max(0,divisions[i]-.010), end=divisions[i+1];
+    const begin=Math.max(0,divisions[i]-.006), end=divisions[i+1];
     const at=(v:number)=>mix(begin,end,v);
-    const face=(u:number,v:number,extra=0)=>arc(u,at(v),.001+.0045*v+extra);
+    const face=(u:number,v:number,extra=0)=>arc(u,at(v),.001+.0018*v+extra);
     s.sheet(face,25,i===0?12:i===divisions.length-2?8:4,
-      (_u,v)=>i && v<.18?0x45413b:0x59564e,plateSteel,.00085,(_u,v)=>hipShare(at(v)));
+      (_u,v)=>i && v<.11?0x39352f:0x504c42,plateSteel,.00085,(_u,v)=>hipShare(at(v)));
     const start=s.items.length;
-    const rimWidth=.0032/((end-begin)*(humanFit.thigh+.045));
-    s.sheet((u,v)=>face(u,1-rimWidth*(1-v),.0016+.0004*v),28,2,0x817d70,burnishedSteel,.0007);
+    const rimHeight = i===divisions.length-2 ? .0045 : .0032;
+    const rimWidth=rimHeight/((end-begin)*(humanFit.thigh+.045));
+    s.sheet((u,v)=>face(u,1-rimWidth*(1-v),.0004+.00065*Math.sin(Math.PI*v)),
+      38,3,0x767266,burnishedSteel,.0006);
     s.sheet((u,v)=>{
-      const p=face(u,1,.002-.005*v);p.y-=.0018*v;return p;
+      const p=face(u,1,.0004-.003*v);p.y-=.0014*v;return p;
     },25,2,0x312d29,shadowSteel,.0007);
     for(let j=start;j<s.items.length;j++)s.items[j].waistWeight=hipShare(end);
-    for(const u of [.032,.976]){
+    for(const u of [.055,.947]){
       const v=i===0?.82:.35;
       s.stud(face(u,v,.0022),.0032,latten,brass);
       s.items[s.items.length-1].waistWeight=hipShare(at(v));
@@ -961,10 +963,16 @@ function tasset(s:Surface, side:number) {
   // Two keepers follow the uncovered back of the trousers and terminate
   // under the riveted sides. The plate and both straps travel with the thigh.
   for(const level of [.59,.85]){
-    const y=arc(.86,level).y;
+    const outer=arc(.975,level,-.001), inner=arc(.025,level,-.001);
     const strap:Sheet=(u,v)=>{
-      const a=mix(1.99,tau-1.27,u);
-      return trouserSurface(side,y+.017*v-.017*Math.sin(Math.PI*u),a,.0045);
+      const a=mix(2.02,tau-1.02,u);
+      const y=mix(outer.y,inner.y,u)-.017*Math.sin(Math.PI*u);
+      const p=trouserSurface(side,y,a,.0045);
+      // Seat the leather ends under the steel before wrapping the exposed cloth.
+      p.lerp(outer,1-T.MathUtils.smoothstep(u,0,.12));
+      p.lerp(inner,T.MathUtils.smoothstep(u,.88,1));
+      p.y+=.014*(v-.5);
+      return p;
     };
     s.sheet(strap,34,3,0x574032,hide,.0012);
     for(const t of [.14,.23])s.seam(lineAt(v=>strap(t,v),4),.0017,latten,brass);
