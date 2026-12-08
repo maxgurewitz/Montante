@@ -5,6 +5,12 @@ import type { Figure } from "./figures";
 import type { Blow } from "./sever";
 import { bladeHalfWidthAt, bladeLength } from "./greatsword";
 
+type Receiver = {
+  mesh:T.Mesh; inverse:T.Matrix4; cloth?:CapeCloth;
+  hinge?:{weights:T.BufferAttribute | T.InterleavedBufferAttribute; undo:T.Quaternion; radius:number};
+  bounds:T.Box3; travel:number;
+};
+
 // A bounded set of bone-local marks follows the actual splat surface,
 // including switches between the near and far character geometry.
 export class FighterBlood {
@@ -19,14 +25,23 @@ export class FighterBlood {
   >();
   private clothPoints = new Float32Array(0);
   private readonly clothBounds = new T.Box3();
-  private readonly parts: {mesh:T.Mesh; inverse:T.Matrix4; cloth?:CapeCloth}[];
+  private readonly parts: Receiver[];
   constructor(private figure: Figure) {
     this.parts = figure.bones.filter(b => b.node !== figure.bladeHeel.parent).map(({node}) => {
       const mesh = node.children[0] as T.Mesh;
       const cloth = node.name === "cape" ? figure.cloth : undefined;
       if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
       else prepareSkinCells(mesh.geometry);
-      return {mesh, inverse:new T.Matrix4(), cloth};
+      // A weighted tasset can swing relative to its thigh, and the fauld
+      // relative to the spine. Bound that displacement for the ray lookup.
+      const weights=mesh.geometry.getAttribute("parentBind");
+      const hinge=weights ? {weights,undo:new T.Quaternion(),radius:0} : undefined;
+      if(hinge){
+        const centers=mesh.geometry.getAttribute("center"), p=new T.Vector3();
+        for(let i=0;i<centers.count;i++)
+          hinge.radius=Math.max(hinge.radius,weights.getX(i)*p.fromBufferAttribute(centers,i).length());
+      }
+      return {mesh, inverse:new T.Matrix4(), cloth, hinge, bounds:new T.Box3(), travel:0};
     });
   }
   private mark(mesh: T.Mesh, p: T.Vector3, r: number, blade = false) {
@@ -40,31 +55,9 @@ export class FighterBlood {
         FIGHTER_BLOOD: 1,
         ...(blade ? { BLADE_BLOOD: 1 } : {}),
       };
-      if (blade) {
-        material.uniforms.killPulse = original.uniforms.killPulse;
-        material.uniforms.killFrame = original.uniforms.killFrame;
-        material.uniforms.cuttingLength = original.uniforms.cuttingLength;
-        material.uniforms.bladeStretch = original.uniforms.bladeStretch;
-      }
-      material.uniforms.brazierCenters = original.uniforms.brazierCenters;
-      if (original.uniforms.fairyHealing) {
-        material.uniforms.fairyHealing = original.uniforms.fairyHealing;
-        material.uniforms.fairyContact = original.uniforms.fairyContact;
-      }
-      if (original.uniforms.injuryState) material.uniforms.injuryState = original.uniforms.injuryState;
-      if (original.uniforms.hairOffsets) {
-        material.uniforms.hairOffsets = original.uniforms.hairOffsets;
-        material.uniforms.hairMantleDepth = original.uniforms.hairMantleDepth;
-      }
-      if (original.uniforms.steelFinish) material.uniforms.steelFinish=original.uniforms.steelFinish;
-      if (original.uniforms.garmentTurn) material.uniforms.garmentTurn=original.uniforms.garmentTurn;
-      if (original.defines.FOREARM_SKIN) {
-        material.uniforms.gripTurn=original.uniforms.gripTurn;
-        material.uniforms.gripRoll=original.uniforms.gripRoll;
-      }
-      if (original.uniforms.capeBones)
-        material.uniforms.capeBones = original.uniforms.capeBones;
-      material.uniforms.bloodMarks = { value: marks };
+      // The stained surface keeps the live lighting, skinning and equipment
+      // uniforms. Only the marks belong to this particular material variant.
+      material.uniforms = {...original.uniforms, bloodMarks:{value:marks}};
       mesh.traverse((n) => {
         if (n instanceof T.Mesh) n.material = material;
       });
@@ -100,11 +93,17 @@ export class FighterBlood {
     if (distance > reach) return;
     // Trace a fan of returning drops. The first skin, cloth or plate along
     // each ray catches the drop and shields the surfaces behind it.
-    const p = new T.Vector3();
+    const p = new T.Vector3(), rotated=new T.Vector3();
     let clothPosed = false;
     const bounds = new T.Box3();
-    for (const {mesh,inverse,cloth} of this.parts) {
+    for (const part of this.parts) {
+      const {mesh,inverse,cloth,hinge}=part;
       inverse.copy(mesh.matrixWorld).invert();
+      if(hinge){
+        hinge.undo.copy(mesh.parent!.quaternion).invert();
+        part.travel=2*hinge.radius*Math.sqrt(Math.max(0,1-hinge.undo.w**2));
+      }
+      part.bounds.copy(mesh.geometry.boundingBox!).expandByScalar(part.travel+.05);
       if (cloth) {
         // Defer posing the individual splats until a drop reaches the cape.
         // Its bilinear skin lies within the union of these grid transforms.
@@ -114,6 +113,9 @@ export class FighterBlood {
         this.clothBounds.expandByScalar(.05);
       }
     }
+    // A low cut throws its densest spray back across the legs, while a
+    // high cut carries it toward the chest and shoulder harness.
+    target.y+=T.MathUtils.clamp(.75*(blow.point.y-target.y),-.65,.31);
     const sprayCount = Math.ceil(
       (lethal ? 11 : 6) * (1 - (0.5 * distance) / reach),
     );
@@ -124,9 +126,10 @@ export class FighterBlood {
         .clone()
         .sub(blow.point)
         .addScaledVector(blow.travel, 0.1);
-      direction.x += (rand() - 0.5) * 1.05;
-      direction.y += (rand() - 0.45) * 1.27;
-      direction.z += (rand() - 0.5) * 0.85;
+      const spread=i%3===1 ? .30 : 1;
+      direction.x += (rand() - 0.5) * 1.05*spread;
+      direction.y += (rand() - 0.45) * 1.27*spread;
+      direction.z += (rand() - 0.5) * 0.85*spread;
       const end = blow.point
         .clone()
         .addScaledVector(
@@ -142,9 +145,10 @@ export class FighterBlood {
         ray.direction.subVectors(stop, ray.origin);
         let nearest = ray.direction.length();
         ray.direction.normalize();
-        for (const { mesh, inverse, cloth } of this.parts) {
+        for (const part of this.parts) {
+          const {mesh,inverse,cloth,hinge}=part;
           localRay.copy(ray).applyMatrix4(inverse);
-          if (!localRay.intersectsBox(cloth ? this.clothBounds : mesh.geometry.boundingBox!))
+          if (!localRay.intersectsBox(cloth ? this.clothBounds : part.bounds))
             continue;
           const samples = mesh.geometry.getAttribute("center");
           if (cloth && !clothPosed) {
@@ -155,7 +159,11 @@ export class FighterBlood {
           }
           const consider = (j:number) => {
             if (cloth) p.fromArray(this.clothPoints,3*j);
-            else p.fromBufferAttribute(samples,j);
+            else {
+              p.fromBufferAttribute(samples,j);
+              const weight=hinge?.weights.getX(j);
+              if(hinge && weight) p.lerp(rotated.copy(p).applyQuaternion(hinge.undo),weight);
+            }
             if (localRay.distanceSqToPoint(p) > width * width) return;
             const along = p.sub(localRay.origin).dot(localRay.direction);
             if (along > 0 && along < nearest) {
@@ -166,7 +174,7 @@ export class FighterBlood {
           };
           const cells = cloth ? undefined : skinCells(mesh.geometry);
           if (cells) {
-            bounds.setFromPoints([localRay.origin,localRay.at(nearest,segmentEnd)]).expandByScalar(width);
+            bounds.setFromPoints([localRay.origin,localRay.at(nearest,segmentEnd)]).expandByScalar(width+part.travel);
             for (const cell of cells) if (cell.bounds.intersectsBox(bounds)) {
               for (const j of cell.indices) if (j % 2 === 0) consider(j);
             }

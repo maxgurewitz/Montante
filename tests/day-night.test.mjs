@@ -98,3 +98,57 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
 test("the shipped horizons and tree visibility match the procedural source geometry", () => {
   execFileSync(process.execPath,["tools/bake_lighting.mjs","--check"],{cwd:new URL("../",import.meta.url)});
 });
+
+test("mud retains a darker pigment and more film in clod hollows, with its own baked horizon",async()=>{
+  const {bakedBytes,horizonSize:n}=await server.ssrLoadModule("/src/lightingBake.ts");
+  const {makeDetail}=await server.ssrLoadModule("/src/groundSurface.ts");
+  const detail=makeDetail();
+  try{
+    const wet=bakedBytes("mud-material",2*n*n), drySky=bakedBytes("soil",4*n*n), wetSky=bakedBytes("mud",4*n*n);
+    const {data,width}=detail.bed.image, step=width/n;
+    const low=[], high=[];
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      let height=0;
+      for(let j=0;j<step;j++)for(let i=0;i<step;i++)height+=data[4*((step*y+j)*width+step*x+i)+2]/(255*step*step);
+      const k=2*(y*n+x);
+      if(height<.18)low.push(k);
+      if(height>.32)high.push(k);
+    }
+    const mean=(indices,c)=>indices.reduce((sum,k)=>sum+wet[k+c],0)/indices.length;
+    assert.ok(low.length>100 && high.length>100);
+    assert.ok(mean(low,0)+35<mean(high,0));
+    assert.ok(mean(low,1)>mean(high,1)+75);
+    assert.ok(wetSky.reduce((s,x)=>s+x,0)<drySky.reduce((s,x)=>s+x,0)*.94,"water fills hollows and lowers the surrounding horizon");
+  }finally{for(const texture of Object.values(detail))texture.dispose();}
+});
+
+test("left and right bootprints register at the planted soles, carry the ground mix, and fade on the game clock",async()=>{
+  const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
+  const {Object3D,Matrix4,Vector3,Vector4}=await import("three");
+  const ground=[
+    {dirt:0,rock:1,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:1},
+  ];
+  const trail=new Footprints((x,z,out)=>Object.assign(out,ground[Math.round(x)]),new Vector4());
+  const boot=new Object3D(),m=new Matrix4(),origin=new Vector3();
+  try{
+    for(let i=0;i<3;i++){
+      boot.position.set(i,.078,0);boot.rotation.y=i*.31;
+      trail.plant(boot,i%2===1,4,.8);
+      trail.mesh.getMatrixAt(i,m);origin.setFromMatrixPosition(m);
+      const sole=boot.localToWorld(new Vector3(0,-.07,-.082));
+      assert.ok(Math.hypot(sole.x-origin.x,sole.z-origin.z)<.00001);
+      const forward=new Vector3(0,0,-1).transformDirection(m);
+      assert.ok(forward.dot(new Vector3(0,0,-1).transformDirection(boot.matrixWorld))>.9999);
+    }
+    const contacts=trail.mesh.geometry.getAttribute("contact");
+    assert.ok(contacts.getZ(0)<0 && contacts.getZ(1)>0 && contacts.getZ(2)<0);
+    const strengths=[0,1,2].map(i=>Math.abs(contacts.getZ(i)));
+    assert.ok(strengths[0]<strengths[1]*.3 && strengths[1]<strengths[2]*.8);
+    assert.ok(contacts.getY(0)<contacts.getY(1) && contacts.getY(1)<contacts.getY(2));
+    boot.position.y=2;trail.plant(boot,true,5,1);
+    assert.equal(trail.mesh.count,3);
+    trail.update(9);assert.equal(trail.mesh.visible,true);
+    trail.update(20);assert.equal(trail.mesh.visible,false);
+    trail.reset();assert.equal(trail.mesh.count,0);
+  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();}
+});

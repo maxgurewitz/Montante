@@ -49,6 +49,7 @@ import { enemyImageLoads } from "./enemyAtlases";
 import { SplatResolve } from "./resolve";
 import { bindRewardChoices, Controls } from "./input";
 import { ChimeraWake } from "./chimeraWake";
+import { Footprints } from "./footprints";
 import { GroundDirt } from "./groundDirt";
 import { BloodSpill, type BloodReceiver } from "./blood";
 import { FighterBlood } from "./spatter";
@@ -125,6 +126,8 @@ const healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
+const footprints=new Footprints(sampleSurface,liftOpening);
+scene.add(footprints.mesh);
 const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
@@ -214,9 +217,13 @@ const enemies: Enemy[] = [],
   deaths: DeathFX[] = [];
 const hitSprays: BloodSpill[] = [];
 const spareSprays = Array.from({length:8}, () => new BloodSpill(scene));
-function sprayHit(blow: Blow, lethal: boolean, pulse: KillPulse) {
-  const spill = spareSprays.pop() ?? hitSprays.shift()!;
+function sprayHit(blow: Blow, lethal: boolean, pulse: KillPulse, receiver?:BloodReceiver) {
+  // Keep a severed head's blood in flight even if other hits fill the pool.
+  const oldest=spareSprays.length ? -1 : hitSprays.findIndex(spray=>!spray.isReturning);
+  const spill=spareSprays.pop() ?? (oldest>=0 ? hitSprays.splice(oldest,1)[0] : undefined);
+  if(!spill)return;
   spill.begin(blow, lethal, pulse);
+  if(receiver)spill.recall(receiver);
   hitSprays.push(spill);
 }
 function recycleSpray(spill: BloodSpill) {
@@ -1066,9 +1073,7 @@ function leap() {
   // average flight speed. Integrate that push when budgeting leap distance.
   const airSpeed =
     (distance - 0.7 * entrySpeed * plantTime) / (duration + 0.36 * plantTime);
-  const boots = ["foot-left", "foot-right"].map((name) =>
-    hero.root.getObjectByName(name)!.getWorldPosition(new T.Vector3()),
-  );
+  const boots = groundDirt.boots.map(foot => foot.getWorldPosition(new T.Vector3()));
   const foot =
     (boots[1].x - boots[0].x) * dir.x + (boots[1].z - boots[0].z) * dir.y > 0
       ? 1
@@ -1604,7 +1609,8 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
     dialogue.clear();
     dialogue.say(fairyWords.victory);
   } else {
-    sprayHit(blow, lethal, actor.wounds.blood);
+    const receiver=fallen!==undefined && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
+    sprayHit(blow, lethal, actor.wounds.blood, receiver);
     if(fallen)dialogue.say(fallenHeadLines[fallen]);
   }
   hud();
@@ -1945,6 +1951,13 @@ function poseImpact() {
     supportZ: dx * s + dz * c,
     grounded: !flight && player.y < 0.08,
   };
+}
+
+function plantStep(foot:number,load:number){
+  const point=groundDirt.bootContact(foot);
+  sound.step(load,foot,point);
+  footprints.plant(groundDirt.boots[foot],foot===1,clock,load);
+  return point;
 }
 
 function updateHero(dt: number) {
@@ -2394,23 +2407,23 @@ function updateHero(dt: number) {
   // runningFoot puts each heel down as its half-cycle starts. Use the
   // animated phase so skids, jumps and planted combat stances stay quiet.
   const pivotFoot = whirlwind.active && whirlwind.weight>.2 ? whirlwind.feet.landed : undefined;
-  if (catchingFoot !== undefined && stagger) sound.step(.42, catchingFoot,groundDirt.bootContact(catchingFoot));
+  if (catchingFoot !== undefined && stagger) plantStep(catchingFoot,.42);
   else if(pivotFoot!==undefined){
-    const sole=groundDirt.bootContact(pivotFoot);
+    const sole=plantStep(pivotFoot,.68);
     const tangent=new T.Vector2(sole.z-player.z,player.x-sole.x).normalize().multiplyScalar(whirlwind.direction);
-    sound.step(.68,pivotFoot,sole);
     groundDirt.catchStep(pivotFoot,tangent,.46);
   }
   else if (!whirlwind.active && !airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
       Math.floor(previousGait/Math.PI) !== Math.floor(gait.phase/Math.PI)) {
     const foot=gait.phase < Math.PI ? 0 : 1;
-    sound.step(speed/sprintSpeed,foot,groundDirt.bootContact(foot));
+    plantStep(foot,speed/sprintSpeed);
   }
   if (catchingFoot!==undefined && stagger)
     groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
   if (airborne && !flight) {
+    for(const [i,foot] of groundDirt.boots.entries()) footprints.plant(foot,i===1,clock,1);
     const contact=groundDirt.land(airborne.travel.x, airborne.travel.y);
     sound.landed(contact, Math.min(1, airborne.travel.length()/12));
   }
@@ -2997,6 +3010,7 @@ function reset() {
   hitSprays.length = 0;
   fighterBlood.reset();
   groundDirt.reset();
+  footprints.reset();
   slamWave.reset();waveStruck.clear();
   trees.reset();
   wounds.clear();
@@ -3200,6 +3214,7 @@ function renderFrame(now: number) {
       const step = dt / ticks;
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
+        footprints.update(clock);
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
         gait.rage=health>0 ? rageSteam.effort(clock) : 0;

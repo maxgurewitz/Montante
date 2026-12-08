@@ -40,8 +40,8 @@ export type Splat = {
   fiber?: boolean;
   rewardChart?: [number, number, number];
   clothFootprint?: [number, number];
-  waistWeight?: number;
-  waistSlope?: [number,number];
+  parentWeight?: number;
+  parentSlope?: [number,number];
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
@@ -119,10 +119,10 @@ flat varying vec4 hairUV;
 #endif
 attribute vec3 center;
 attribute vec3 radii;
-#ifdef TASSET_HINGE
-attribute vec3 waistBind;
+#ifdef PARENT_HINGE
+attribute vec3 parentBind;
 #endif
-#if defined(TASSET_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
+#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
 uniform vec4 garmentTurn;
 #endif
 #ifdef FOREARM_SKIN
@@ -304,11 +304,11 @@ void main() {
   vec3 posed=center;
   vec3 size=radii;
   vec4 posedRotation=rotation;
-  #ifdef TASSET_HINGE
+  #ifdef PARENT_HINGE
     vec4 undo=vec4(-garmentTurn.xyz,garmentTurn.w);
-    float follow=waistBind.x;
-    vec3 waistDelta=rotateBy(undo,center)-center;
-    posed+=follow*waistDelta;
+    float follow=parentBind.x;
+    vec3 parentDelta=rotateBy(undo,center)-center;
+    posed+=follow*parentDelta;
   #endif
   #ifdef SHOULDER_SKIN
     // The deltoid originates on the shoulder girdle and inserts on the
@@ -565,11 +565,11 @@ void main() {
     axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
     axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
   #endif
-  #ifdef TASSET_HINGE
-    if(follow>0. || any(notEqual(waistBind.yz,vec2(0.)))){
+  #ifdef PARENT_HINGE
+    if(follow>0. || any(notEqual(parentBind.yz,vec2(0.)))){
       vec3 tx=rotateBy(rotation,vec3(1.,0.,0.)),ty=rotateBy(rotation,vec3(0.,1.,0.));
-      tx=mix(tx,rotateBy(undo,tx),follow)+waistDelta*waistBind.y;
-      ty=mix(ty,rotateBy(undo,ty),follow)+waistDelta*waistBind.z;
+      tx=mix(tx,rotateBy(undo,tx),follow)+parentDelta*parentBind.y;
+      ty=mix(ty,rotateBy(undo,ty),follow)+parentDelta*parentBind.z;
       axes=modelView*mat3(tx*size.x,ty*size.y,normalize(cross(tx,ty))*size.z);
     }
   #endif
@@ -1503,6 +1503,17 @@ void main() {
         float irregular=dist + .55*(grain-.5);
         float core=1.-smoothstep(.65,1.,irregular);
         float fleck=smoothstep(.55,.78,grain)*(1.-smoothstep(1.,1.45,dist));
+        #if defined(FITTED_STEEL) && !defined(BLADE_BLOOD)
+        if(metal>.35){
+          // Satellite drops bead up on steel. Intersect a field of tiny
+          // round droplets with the curved plate around each larger splash.
+          vec3 grid=(offset+.73*cross(vec3(.48,.64,.60),offset)) / (.28*mark.w);
+          vec4 seed=cellHash(dot(floor(grid),vec3(3.,37.,139.))+dot(mark.xyz,vec3(59.,73.,91.))+vec4(0.,13.,57.,89.));
+          float radial=length(fract(grid)-.5-.35*(seed.xyz-.5));
+          float radius=.14+.18*seed.w;
+          fleck=(1.-smoothstep(.66*radius,radius,radial))*(1.-smoothstep(1.,1.45,dist));
+        }
+        #endif
         stain=max(stain,max(core,fleck));
       }
     }
@@ -1512,8 +1523,11 @@ void main() {
       vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55);
       lit=mix(lit,coating,stain);
       #else
-      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w);
-      lit=mix(lit,coating,.91*stain);
+      // Blood beads on polished harness. Its wet pigment covers the
+      // steel reflection while thinner edges still show the plate below.
+      float steel=smoothstep(.35,.68,metal);
+      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w,.44*steel);
+      lit=mix(lit,coating,mix(.91,.99,steel)*stain);
       #endif
       accent=max(accent,stain);
     }
@@ -1609,7 +1623,7 @@ void main() {
   #else
     vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
     vec3 diffusePigment=baseColor;
-    #ifdef BLADE_BLOOD
+    #ifdef FIGHTER_BLOOD
       diffusePigment=mix(diffusePigment,vec3(.13,.004,.006),stain);
     #endif
     lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
@@ -1771,9 +1785,9 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
-  if(splats.some(s=>s.waistWeight)){
-    geometry.setAttribute("waistBind", new THREE.InstancedBufferAttribute(
-      Float32Array.from(splats.flatMap(s=>[s.waistWeight??0,...(s.waistSlope??[0,0])])),3));
+  if(splats.some(s=>s.parentWeight)){
+    geometry.setAttribute("parentBind", new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>[s.parentWeight??0,...(s.parentSlope??[0,0])])),3));
   }
   if(splats.some(s=>s.plate)){
     geometry.setAttribute("plateBend", new THREE.InstancedBufferAttribute(
@@ -1836,7 +1850,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
   for (const sample of source) {
     const [a, b, c] = sample.s;
     if (
-      sample.waistWeight ||
+      sample.parentWeight ||
       sample.plate || // Its curvature is specific to this tangent frame.
       sample.fiber ||
       !sample.q ||

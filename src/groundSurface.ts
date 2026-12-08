@@ -24,16 +24,17 @@ function noise(x: number, z: number, seed: number) {
     lerp(hash(i,j+1,seed), hash(i+1,j+1,seed), u), v);
 }
 
-export type GroundMix = {dirt:number; rock:number; grass:number};
+export type GroundMix = {dirt:number; rock:number; grass:number; damp:number};
 
 // Match bilinear filtering of the repeat-wrapped RGBA textures. Coordinates
 // are in texels with integer centres, including in negative world space.
-function sampleRGB(bytes:Uint8Array,size:number,x:number,z:number,out:T.Vector3){
+function sampleTexel<V extends T.Vector3|T.Vector4>(bytes:Uint8Array,size:number,x:number,z:number,out:V){
   const ix=Math.floor(x), iz=Math.floor(z),u=x-ix,v=z-iz,wrap=size-1;
   const row=(iz&wrap)*size, next=((iz+1)&wrap)*size;
   const left=ix&wrap,right=(ix+1)&wrap;
   const a=4*(row+left),b=4*(row+right),c=4*(next+left),d=4*(next+right);
-  for(let i=0;i<3;i++)out.setComponent(i,lerp(lerp(bytes[a+i],bytes[b+i],u),lerp(bytes[c+i],bytes[d+i],u),v)/255);
+  const channels=out instanceof T.Vector4 ? 4 : 3;
+  for(let i=0;i<channels;i++)out.setComponent(i,lerp(lerp(bytes[a+i],bytes[b+i],u),lerp(bytes[c+i],bytes[d+i],u),v)/255);
   return out;
 }
 
@@ -62,7 +63,9 @@ class GroundCover {
     data[i] = Math.round(Math.max(0,sod-.085) * 255);
     data[i+1] = Math.round(shale * 255);
     data[i+2] = Math.round(noise(x/5,z/5,seed+53)*255);
-    data[i+3] = 255;
+    // Broad damp hollows break into fingers of mud around smaller dry banks.
+    data[i+3] = Math.round(255*(.62*noise(wx/6.8,wz/5.2,seed+67)
+      + .26*noise(wz/2.7,wx/3.5,seed+71) + .12*noise(x/1.7,z/1.7,seed+73)));
   }
 
   update(x: number, z: number) {
@@ -80,12 +83,12 @@ class GroundCover {
     this.texture.needsUpdate = true;
   }
 
-  sample(x:number,z:number,out:T.Vector3){
+  sample(x:number,z:number,out:T.Vector4){
     if(x>=this.left && x<this.left+span-1 && z>=this.bottom && z<this.bottom+span-1)
-      return sampleRGB(this.data,span,x,z,out);
+      return sampleTexel(this.data,span,x,z,out);
     const ix=Math.floor(x),iz=Math.floor(z);
     for(let dz=0;dz<2;dz++)for(let dx=0;dx<2;dx++)this.write(ix+dx,iz+dz,this.nearby,4*(dx+2*dz));
-    return sampleRGB(this.nearby,2,x-ix,z-iz,out);
+    return sampleTexel(this.nearby,2,x-ix,z-iz,out);
   }
 
   tuftDensity(x: number, z: number) {
@@ -105,8 +108,11 @@ export const bedPeriod = 3.9, shalePeriod = 6.3; // metres across one detail til
 export const heightRange = .16, slopeRange = 2;
 const index = (x: number,y: number) => 4*((y & (texels-1))*texels + (x & (texels-1)));
 
-function tile(pixels: Uint8Array, size=texels) {
-  const texture = new T.DataTexture(pixels,size,size);
+// Water settles between clods. These parameters are shared by the offline
+// material/horizon bake and the live parallax and normal calculations.
+export const mudLevel = .25, mudFill = .78;
+function tile(pixels: Uint8Array, size=texels, format:T.PixelFormat=T.RGBAFormat) {
+  const texture = new T.DataTexture(pixels,size,size,format);
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
   texture.magFilter = T.LinearFilter;
   texture.minFilter = T.LinearMipmapLinearFilter;
@@ -214,7 +220,7 @@ ${fairyLightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
-uniform sampler2D soilHorizon,turfHorizon,shaleHorizon;
+uniform sampler2D soilHorizon,turfHorizon,shaleHorizon,mudHorizon,mudMaterial;
 const mat2 shaleTurn=mat2(.8,.6,-.6,.8);
 const float bedPeriod=${bedPeriod}, shalePeriod=${shalePeriod}, heightRange=${heightRange};
 
@@ -228,20 +234,21 @@ vec4 bedAt(GroundUV uv,vec2 offset) {
 vec4 shaleAt(GroundUV uv,vec2 offset) {
   return textureGrad(groundShale,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy);
 }
-float reliefHeight(vec4 bed,vec4 shale,float turf,float stones) {
-  return (mix(bed.b,bed.a,turf)+shale.g*stones)*heightRange;
+float reliefHeight(vec4 bed,vec4 shale,float turf,float stones,float damp) {
+  float wetBed=bed.b+damp*${mudFill}*max(0.,${mudLevel}-bed.b);
+  return (mix(wetBed,bed.a,turf)+shale.g*stones)*heightRange;
 }
-float heightAt(GroundUV uv,vec2 offset,float turf,float stones) {
-  return reliefHeight(bedAt(uv,offset),shaleAt(uv,offset),turf,stones);
+float heightAt(GroundUV uv,vec2 offset,float turf,float stones,float damp) {
+  return reliefHeight(bedAt(uv,offset),shaleAt(uv,offset),turf,stones,damp);
 }
 
 // March from above the tallest chips down to the walking plane. Interpolate
 // the crossing between layers so orbiting the camera doesn't reveal steps.
-vec2 parallax(GroundUV uv,vec2 ray,float turf,float stones) {
+vec2 parallax(GroundUV uv,vec2 ray,float turf,float stones,float damp) {
   float top=.086+.074*stones, stepHeight=top*.25, previousGap=stepHeight;
   for(int i=1;i<=4;i++) {
     float level=top-float(i)*stepHeight;
-    float gap=level-heightAt(uv,ray*level,turf,stones);
+    float gap=level-heightAt(uv,ray*level,turf,stones,damp);
     if(gap<=0.) return ray*(level+stepHeight*(-gap)/max(.0001,previousGap-gap));
     previousGap=gap;
   }
@@ -256,7 +263,7 @@ vec4 horizonWeights(vec2 dir) {
 }
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
-  vec3 field=texture2D(groundCover,(pos+.5)/${span}.).rgb;
+  vec4 field=texture2D(groundCover,(pos+.5)/${span}.);
   GroundUV uv;
   uv.bed=pos/bedPeriod+field.b*vec2(.19,-.13);
   uv.shale=shaleOffset(pos)+field.bb*.17;
@@ -266,21 +273,26 @@ vec3 groundColor() {
   float gravel=smoothstep(${gravelEdges.join(",")},field.g+(grain-.5)*.18);
   float turf=smoothstep(${turfEdges.join(",")},field.r-gravel*.13+(grain-.5)*.24);
   float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf);
+  float damp=smoothstep(.45,.68,field.a + .13*(.5-grain))*(1.-.72*gravel);
   vec3 view=cameraPosition-terrainWorld;
   float footprint=max(length(dFdx(pos)),length(dFdy(pos)));
   float resolved=1.-smoothstep(.045,.14,footprint);
   vec2 ray=view.xz/max(.01,max(view.y,.48*length(view.xz))) * resolved;
   vec2 offset=vec2(0.);
-  if(resolved>.015) offset=parallax(uv,ray,turf,stones);
+  if(resolved>.015) offset=parallax(uv,ray,turf,stones,damp);
 
   vec4 bed=bedAt(uv,offset), shale=shaleAt(uv,offset);
   vec4 grad=textureGrad(groundSlopes,uv.bed+offset/bedPeriod,uv.bedDx,uv.bedDy);
-  vec2 slope=mix(grad.rg,grad.ba,turf)-.5;
+  vec2 bedUV=uv.bed+offset/bedPeriod;
+  vec2 mud=textureGrad(mudMaterial,bedUV,uv.bedDx,uv.bedDy).rg;
+  vec2 soilSlope=(grad.rg-.5)*(1.-damp*${mudFill}*(1.-smoothstep(${mudLevel}-.02,${mudLevel}+.02,bed.b)));
+  vec2 slope=mix(soilSlope,grad.ba-.5,turf);
   slope+=transpose(shaleTurn)*(shale.ba-.5)*stones;
   slope *= ${(2*slopeRange).toFixed(1)};
   vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
   float rock=smoothstep(${stoneHeight.join(",")},shale.g*heightRange*stones)*stones;
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
+  soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
   vec3 straw=mix(vec3(.100,.090,.053),vec3(.190,.147,.085),field.b);
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
@@ -291,8 +303,9 @@ vec3 groundColor() {
   vec3 sun=daylight.direction;
   float openSky=1., localSun=1.;
   if(daylight.surfaceBake>.5) {
-    vec2 bedUV=uv.bed+offset/bedPeriod;
-    vec4 horizon=mix(textureGrad(soilHorizon,bedUV,uv.bedDx,uv.bedDy),
+    vec4 soilSky=mix(textureGrad(soilHorizon,bedUV,uv.bedDx,uv.bedDy),
+                     textureGrad(mudHorizon,bedUV,uv.bedDx,uv.bedDy),damp);
+    vec4 horizon=mix(soilSky,
                      textureGrad(turfHorizon,bedUV,uv.bedDx,uv.bedDy),turf);
     vec4 chips=textureGrad(shaleHorizon,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy)*stones;
     float bedAngle=dot(horizon,horizonWeights(sun.xz));
@@ -313,20 +326,31 @@ vec3 groundColor() {
   }
   vec3 halfLight=normalize(sun+normalize(view));
   float glint=pow(max(0.,dot(normal,halfLight)),24.)*rock*.065*direct;
-  return color*light+daylight.direct*(glint*daylight.surfaceBake);
+  // A thin film in the low spots reflects the moving sky. Raised grit
+  // interrupts the sheen even inside a dark patch.
+  float film=damp*mud.g*(1.-bladeCover)*(1.-rock);
+  vec3 eye=normalize(view);
+  float grazing=1.-max(0.,dot(normal,eye));
+  vec3 sky=mix(daylight.horizon,daylight.zenith,smoothstep(0.,.8,reflect(-eye,normal).y));
+  float fresnel=.012+.18*pow(grazing,5.);
+  float highlight=pow(max(0.,dot(normal,halfLight)),mix(26.,63.,mud.g));
+  return color*light+daylight.direct*(glint*daylight.surfaceBake)
+    + film*(sky*(fresnel*openSky)+daylight.direct*(.11*highlight*direct));
 }
 `;
 
 export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,0), hatch=new T.Vector4(0,0,0,0)) {
   const cover = new GroundCover(seed), detail = makeDetail();
-  const horizons=["soil","turf","shale"].map(name=>tile(bakedBytes(name,4*horizonSize*horizonSize),horizonSize));
+  const horizons=["soil","turf","shale","mud"].map(name=>tile(bakedBytes(name,4*horizonSize*horizonSize),horizonSize));
+  const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v2";
+  material.customProgramCacheKey = () => "ground-relief-v3";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},
+      mudHorizon:{value:horizons[3]},mudMaterial:{value:mudMaterial},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });
     shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
@@ -337,18 +361,18 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   };
   material.addEventListener("dispose",()=>{
     horizons.forEach(texture=>texture.dispose());
-    detail.bed.dispose(); detail.slopes.dispose(); detail.shale.dispose(); cover.texture.dispose();
+    mudMaterial.dispose(); detail.bed.dispose(); detail.slopes.dispose(); detail.shale.dispose(); cover.texture.dispose();
   });
-  const field=new T.Vector3(),bed=new T.Vector3(),shale=new T.Vector3();
+  const field=new T.Vector4(),bed=new T.Vector3(),shale=new T.Vector3();
   const bedBytes=detail.bed.image.data as Uint8Array,shaleBytes=detail.shale.image.data as Uint8Array;
   function sampleSurface(x:number,z:number,out:GroundMix){
-    let grass=0,rock=0;
+    let grass=0,rock=0,damp=0;
     for(const [dx,dz] of soleSamples){
       const px=x+dx,pz=z+dz;
       cover.sample(px,pz,field);
-      sampleRGB(bedBytes,texels,(px/bedPeriod+.19*field.z)*texels-.5,
+      sampleTexel(bedBytes,texels,(px/bedPeriod+.19*field.z)*texels-.5,
         (pz/bedPeriod-.13*field.z)*texels-.5,bed);
-      sampleRGB(shaleBytes,texels,((.8*px-.6*pz)/shalePeriod+.17*field.z)*texels-.5,
+      sampleTexel(shaleBytes,texels,((.8*px-.6*pz)/shalePeriod+.17*field.z)*texels-.5,
         ((.6*px+.8*pz)/shalePeriod+.17*field.z)*texels-.5,shale);
       const grain=bed.x-.5;
       const gravel=T.MathUtils.smoothstep(field.y+.18*grain,...gravelEdges);
@@ -357,9 +381,11 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
       const chip=stones*T.MathUtils.smoothstep(shale.y*heightRange*stones,...stoneHeight);
       // Matted turf cushions the sole even between individual visible blades.
       const straw=turf*(.52+.48*Math.min(1,bed.y*1.65));
+      damp+=(1-chip)*(1-straw)*(1-gravel)*T.MathUtils.smoothstep(field.w-.13*grain,.45,.68);
       grass+=(1-chip)*straw;
       rock+=chip+(1-chip)*(1-straw)*gravel;
     }
+    out.damp=damp/soleSamples.length;
     out.grass=grass/soleSamples.length;out.rock=rock/soleSamples.length;
     out.dirt=Math.max(0,1-out.grass-out.rock);
     return out;

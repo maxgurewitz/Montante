@@ -1,7 +1,7 @@
 import * as T from "three";
 import fit from "./bodyFit.json";
 import gloveFit from "./gloveFit.json";
-import { elbowBind, gloveBindYaw, humanFit as human } from "./humanFit";
+import { elbowBind, gloveBindYaw, gorgetLip, humanFit as human } from "./humanFit";
 import type { HeroPart } from "./heroSurface";
 import type { Splat } from "./splats";
 
@@ -169,16 +169,36 @@ export function fittedCapePoint(p: T.Vector3) {
   return p.set(p.x * width, p.y * .96, p.z * .83);
 }
 
+const throatZ=gorgetLip.z-(human.chinZ-human.spineZ);
+const throatY=gorgetLip.y-(human.chinY-human.spineY);
+const lipSlope=gorgetLip.rise/gorgetLip.depth;
+
+function fitThroat(p:T.Vector3) {
+  const z=p.z-throatZ;
+  const height=p.y-throatY-lipSlope*z;
+  const tuck=1-T.MathUtils.smoothstep(height,-.006,.024);
+  if(tuck===0)return p;
+  // Leave room for the thickness of the lip and the individual skin splats.
+  const radius=Math.hypot(p.x/(gorgetLip.width-.010),z/(gorgetLip.depth-.009));
+  if(radius>1){
+    const scale=T.MathUtils.lerp(1,1/radius,tuck);
+    p.x*=scale;
+    p.z=throatZ+z*scale;
+  }
+  return p;
+}
+
 function fitGarmentPoint(kind: HeroPart, side: number, p: T.Vector3) {
   const { x, y, z } = p;
   if (kind === "head" || kind === "hair") {
     const aboveSkull = Math.max(0, y - 0.273);
-    return p.set(
+    p.set(
       x * 0.745,
       (Math.min(y, 0.273) * (human.skullY - human.chinY)) / 0.273 +
         aboveSkull * 0.39,
       z * 0.8,
     );
+    return kind === "head" ? fitThroat(p) : p;
   }
   if (kind === "cape") return fittedCapePoint(p);
   if (kind === "foot")
@@ -301,6 +321,18 @@ export function fitClothing(kind: HeroPart, side: number, items: Splat[]) {
       basis.makeBasis(axes[0], axes[1], axes[2]),
     );
     g.p = mapped.toArray();
+    if(kind==="head"){
+      // Pin the throat in the gorget. The attachment fades out below the
+      // jawline, higher at the nape than at the tip of the chin.
+      const pitch=.40;
+      const h=mapped.y-throatY-pitch*(mapped.z-throatZ);
+      const lo=-.006, hi=.054;
+      if(h<hi){
+        g.parentWeight=1-T.MathUtils.smoothstep(h,lo,hi);
+        const t=T.MathUtils.clamp((h-lo)/(hi-lo),0,1), slope=-6*t*(1-t)/(hi-lo);
+        g.parentSlope=[slope*(axes[0].y-pitch*axes[0].z),slope*(axes[1].y-pitch*axes[1].z)];
+      }
+    }
   }
 }
 
@@ -322,7 +354,7 @@ export function bodySurface(
         xyz[i + 2],
       ).divideScalar(32767),
     );
-    if (part === "arm" || part === "forearm") shapeArm(part, side, points[points.length-1]);
+    shapeArm(part, side, points[points.length-1]);
     normals.push(new T.Vector3());
   }
   for (let i = 0; i < faces.length; i += 3) {
@@ -338,8 +370,8 @@ export function bodySurface(
   }
   normals.forEach((n) => n.normalize());
   const result: Splat[] = [];
-  const dark = new T.Color(0x856b5d),
-    pale = new T.Color(0xbf9681),
+  const dark = new T.Color(0x684d37),
+    pale = new T.Color(0x9d7957),
     basis = new T.Matrix4();
   // Triangular barycentric sampling preserves the original shoulder, upper
   // arm, antecubital crease and wrist topology, including self-occluding areas.
@@ -469,7 +501,7 @@ export function gloveSurface(side: number, gale: boolean): Splat[] {
       pos.copy(points[a]).addScaledVector(ab,u).addScaledVector(ac,v);
       const welt=((1-u-v)*welts[a]+u*welts[b]+v*welts[c])/255;
       const exposure=((1-u-v)*ambient[a]+u*ambient[b]+v*ambient[c])/255;
-      const scuff=.15+.23*Math.max(0,-n.z)*exposure+.49*welt;
+      const scuff=.15+.23*Math.max(0,n.z)*exposure+.49*welt;
       // Transport the vertex normals along each tangent footprint, so the
       // leathers shade continuously around the phalanges at close range.
       across.copy(dnAB).divideScalar(Math.max(.0001,ab.dot(tangent)));

@@ -488,7 +488,7 @@ export class Figure {
       this.forearms[1].node.add(this.handStone);
     }
     if (!beast) {
-      for(const bone of [this.spine,...this.thighs,...this.arms,...this.forearms]){
+      for(const bone of [this.spine,this.head,...this.thighs,...this.arms,...this.forearms]){
         const mesh=bone.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
         const material=mesh.material.clone();
         material.uniforms={...mesh.material.uniforms,garmentTurn:{value:bone.node.quaternion}};
@@ -502,7 +502,7 @@ export class Figure {
           material.uniforms.gripRoll=this.gripRolls[forearm];
           material.uniforms.gripCenter={value:v(bone.tip)};
           material.uniforms.elbowRest={value:new THREE.Quaternion(...elbowBind(forearm ? 1 : -1))};
-        }else material.defines[this.arms.includes(bone) ? "SHOULDER_SKIN" : "TASSET_HINGE"]=1;
+        }else material.defines[this.arms.includes(bone) ? "SHOULDER_SKIN" : "PARENT_HINGE"]=1;
         mesh.traverse(node=>{ if(node instanceof THREE.Mesh) node.material=material; });
         this.harnessMaterials.push(material);
       }

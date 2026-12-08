@@ -81,11 +81,15 @@ def bake(obj, target, rig, skinning, output):
             head, parent = tail, rotation
 
     region = (belonging[faces].min(axis=1) > .80) & (rest[faces, 1].mean(axis=1) < .025)
-    faces = faces[region]
+    # The source is the left hand. The runtime uses an unmirrored right
+    # hand and reflects X for the left. Reflect the palm through the X/Y
+    # plane of the handle, retaining thumb-to-guard order and wrist height.
+    faces = faces[region, ::-1]
     used, ids = np.unique(faces, return_inverse=True)
     # Bring the wrist back onto the forearm centreline with X along the handle.
     upright = align(-grip, np.array([0., 1., 0.]))
     points = (posed[used] - grip) @ upright.T
+    points[:, 2] *= -1
 
     # Height of narrow stitched darts on the back of the glove. Locate
     # them in the flat pattern so they follow the skin when the hand closes.

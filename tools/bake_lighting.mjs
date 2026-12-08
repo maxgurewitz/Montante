@@ -35,6 +35,23 @@ function groundHorizons(texture,channel,period,range,size){
   return values;
 }
 
+// Bake wet diffuse reflectance and film coverage from the same clods used
+// for relief. Average at source resolution before reducing to packed nibbles.
+function wetSoil(bed,level,fill,size){
+  const {width,data}=bed.image, stride=width/size;
+  const heights=new Uint8Array(data.length), material=new Float32Array(size*size*2);
+  for(let y=0;y<width;y++)for(let x=0;x<width;x++){
+    const i=4*(y*width+x), h=data[i+2]/255, grain=data[i]/255;
+    const retained=Math.min(1,Math.max(0,.5+8*(level-h)));
+    const film=retained*retained*(3-2*retained);
+    heights[i+2]=Math.round(255*(h+fill*Math.max(0,level-h)));
+    const dst=2*(Math.floor(y/stride)*size+Math.floor(x/stride));
+    material[dst]+=(.62-.35*film+.13*(grain-.5))/(stride*stride);
+    material[dst+1]+=(.14+.79*film)/(stride*stride);
+  }
+  return {bed:{image:{width,data:heights}},material};
+}
+
 function treeTransfer({geometry,leafStart}){
   const center=geometry.getAttribute("center"), radii=geometry.getAttribute("radii");
   const box={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
@@ -96,11 +113,14 @@ function treeTransfer({geometry,leafStart}){
 
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
 try{
-  const {makeDetail,bedPeriod,shalePeriod,heightRange}=await server.ssrLoadModule("/src/groundSurface.ts");
+  const {makeDetail,bedPeriod,shalePeriod,heightRange,mudLevel,mudFill}=await server.ssrLoadModule("/src/groundSurface.ts");
   const {growTree}=await server.ssrLoadModule("/src/trees.ts");
   const {treeSeeds,horizonSize}=await server.ssrLoadModule("/src/lightingBake.ts");
   const {bed,shale}=makeDetail();
   for(const [name,texture,channel,period] of [["soil",bed,2,bedPeriod],["turf",bed,3,bedPeriod],["shale",shale,1,shalePeriod]])
     await save(name,groundHorizons(texture,channel,period,heightRange,horizonSize));
+  const mud=wetSoil(bed,mudLevel,mudFill,horizonSize);
+  await save("mud",groundHorizons(mud.bed,2,bedPeriod,heightRange,horizonSize));
+  await save("mud-material",mud.material);
   for(const seed of treeSeeds) await save("oak-"+seed,treeTransfer(growTree(seed,new Vector3())));
 }finally{await server.close();}

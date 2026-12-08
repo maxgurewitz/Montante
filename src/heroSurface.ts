@@ -2,7 +2,7 @@ import * as T from "three";
 import type { Splat } from "./splats";
 import { scannedFace } from "./scannedFace";
 import { bodySurface, fitClothing, gloveCuffPoint, gloveSurface, trouserSurface } from "./fittedAnatomy";
-import { humanFit } from "./humanFit";
+import { gorgetLip, humanFit } from "./humanFit";
 import { graftSections, greatsword as bladeShape, montanteSections, swordPoint, type BladeSection } from "./greatsword";
 
 export type HeroPart =
@@ -101,11 +101,11 @@ class Surface {
             edge: [(u>.5?1-u:-u)*nu*dx, (v>.5?1-v:-v)*nv*dy, skew/dy],
           };
         }
-        let waistSlope: [number, number] | undefined;
+        let parentSlope: [number, number] | undefined;
         if (waist) {
           const across=(waist(u+.30/nu,v)-waist(u-.30/nu,v))/(.60*dx);
           const down=((waist(u,v+.30/nv)-waist(u,v-.30/nv))/.60-across*skew)/dy;
-          waistSlope=[across,down];
+          parentSlope=[across,down];
         }
         this.items.push({
           p: fn(u, v).toArray(),
@@ -114,7 +114,7 @@ class Surface {
           c,
           m: finish.m, rough: finish.rough,
           ...(plate && { plate }),
-          ...(waist && {waistWeight:waist(u,v),waistSlope}),
+          ...(waist && {parentWeight:waist(u,v),parentSlope}),
         });
       }
   }
@@ -322,7 +322,7 @@ function fauld(s:Surface){
     p.x+=.002*Math.sin(tau*u);p.z-=.002*Math.cos(tau*u);
     s.stud(p,.0031,latten,brass);
   }
-  for(let k=first;k<s.items.length;k++) s.items[k].waistWeight=1;
+  for(let k=first;k<s.items.length;k++) s.items[k].parentWeight=1;
   for(const side of [-1,1])for(const center of tassetHangers){
     const strap:Sheet=(u,v)=>{
       const angle=side*mountAngle(center,u),p=waistLame(angle,mix(.10,1,v));
@@ -332,7 +332,7 @@ function fauld(s:Surface){
     const share=(_u:number,v:number)=>T.MathUtils.smootherstep(mix(.10,1,v),0,1);
     s.sheet(strap,4,10,0x674b35,hide,.001,share);
     s.stud(strap(.5,.18),.0036,latten,brass);
-    s.items[s.items.length-1].waistWeight=share(.5,.18);
+    s.items[s.items.length-1].parentWeight=share(.5,.18);
   }
 }
 
@@ -418,17 +418,17 @@ function gorget(s:Surface) {
   const bands = [
     [.375,.483,.148,.100,.174,.086],
     [.474,.506,.103,.087,.091,.075],
-    [.499,.529,.091,.083,.079,.072],
+    [.499,gorgetLip.y,.091,gorgetLip.width,.079,gorgetLip.depth],
   ];
   for (const [i,[lo,hi,wide,narrow,deep,shallow]] of bands.entries()) {
     const ring=(u:number,v:number,relief=0)=>{
       const a=tau*u, c=Math.cos(a);
       const lower=lo+(i===0 ? .062*(1-Math.max(0,c))+.011*Math.max(0,-c) : -.008*c);
-      const upper=hi-.010*c;
+      const upper=hi-gorgetLip.rise*c;
       const bow=i===0 ? v*(1.32-.32*v) : v;
       const baseDepth=i===0 ? deep-.048*T.MathUtils.smoothstep(-c,0,.89) : deep;
       return vector((mix(wide,narrow,bow)+relief)*Math.sin(a),mix(lower,upper,v),
-        mix(i===0 ? -.043 : -.065,-.067,v)-(mix(baseDepth,shallow,bow)+relief)*c);
+        mix(i===0 ? -.043 : -.065,gorgetLip.z,v)-(mix(baseDepth,shallow,bow)+relief)*c);
     };
     s.sheet(ring,44,i===0?9:4,i===1?0x5a5850:0x69665e,plateSteel,.0008);
     s.sheet((u,v)=>ring(u,.05*v,-.003*(1-v)),44,2,edgeShadow,iron,.00065);
@@ -629,7 +629,7 @@ function face(s: Surface) {
       return vector(x, y, skinDepth(x, y) - 0.002);
     }, 10),
     0.0018,
-    0x9b6c5c,
+    0x895e42,
     skin,
   );
 }
@@ -645,7 +645,7 @@ function hair(s: Surface) {
   s.seam(lineAt(t => {
     const z = mix(-.144,.123,t);
     return vector(0,crown(z)-.003,z);
-  }, 32), .0062, 0x634b40, skin);
+  }, 32), .0062, 0x55422f, skin);
   for (const side of [-1, 1]) {
     for (let i = 0; i < locks; i++) {
       const id = i + (side > 0 ? locks : 0);
@@ -848,11 +848,11 @@ function tasset(s:Surface, side:number) {
     s.sheet((u,v)=>{
       const p=face(u,1,.0004-.003*v);p.y-=.0014*v;return p;
     },25,2,0x312d29,shadowSteel,.0007);
-    for(let j=start;j<s.items.length;j++)s.items[j].waistWeight=hipShare(end);
+    for(let j=start;j<s.items.length;j++)s.items[j].parentWeight=hipShare(end);
     for(const u of [.055,.947]){
       const v=i===0?.82:.35;
       s.stud(face(u,v,.0022),.0032,latten,brass);
-      s.items[s.items.length-1].waistWeight=hipShare(at(v));
+      s.items[s.items.length-1].parentWeight=hipShare(at(v));
     }
   }
 
@@ -886,7 +886,7 @@ function tasset(s:Surface, side:number) {
     const first=s.items.length;
     for(const v of [.20,.36])s.seam(lineAt(u=>strap(u,v),4),.0017,latten,brass);
     for(const u of [.02,.98])s.seam(lineAt(v=>strap(u,.20+.16*v),4),.0017,latten,brass);
-    for(let j=first;j<s.items.length;j++)s.items[j].waistWeight=share(.5,.28);
+    for(let j=first;j<s.items.length;j++)s.items[j].parentWeight=share(.5,.28);
   }
 }
 function lowerLeg(s: Surface) {
@@ -1121,6 +1121,5 @@ export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
   }
   fitClothing(kind, side, surface.items);
 
-  if (kind === "head") return surface.items.concat(bodySurface("neck", 0));
   return surface.items;
 }

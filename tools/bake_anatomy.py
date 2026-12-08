@@ -59,7 +59,6 @@ def bake(obj, target, rig, skinning, output):
     hip, knee, ankle = [joint(name+".L") for name in ["upperleg01","lowerleg01","foot"]]
     pelvis = np.array([0,hip[1],hip[2]])
     spine = np.array([0,1.1158,.0275])
-    head = np.array([0,1.6515,-.055])
     sole = vertices[faces].min(axis=(0,1))[1]
     # Use the foot's own forward axis, independent of the upstream A-pose splay.
     foot_dir = joint("foot.L","tail")-ankle
@@ -72,7 +71,7 @@ def bake(obj, target, rig, skinning, output):
         "thigh":(hip,down_frame(hip,knee)),
         "shin":(knee,down_frame(knee,ankle)),
         "hip":(pelvis,np.eye(3)), "spine":(spine,np.eye(3)),
-        "foot":(ankle,foot_frame), "neck":(head,np.eye(3))
+        "foot":(ankle,foot_frame)
     }
     def weighted(bones):
         w=np.zeros(len(vertices))
@@ -87,20 +86,16 @@ def bake(obj, target, rig, skinning, output):
     for key,bones in {
         "arm":["upperarm01.L","upperarm02.L","lowerarm01.L","clavicle.L"],
         "forearm":["upperarm02.L","lowerarm01.L","lowerarm02.L","wrist.L"],
-        "neck":["neck01","neck02","neck03","head"]
     }.items():
         origin,frame=frames[key]
         local=(vertices-origin)@frame
         centers=local[faces].mean(axis=1)
-        end=lengths.get(key,0)
-        lo,hi=(-end-.014,.052) if key!="neck" else (-.11,.015)
+        lo,hi=-lengths[key]-.014,.052
         if key=="forearm": hi=.107  # Skin reaches the humerus across the bent elbow.
         w=weighted(bones)
         valid=(w[faces].max(axis=1)>.052)&(centers[:,1]>lo)&(centers[:,1]<hi)
         if key=="arm":
             valid &= (centers[:,0]>-.092)&(np.linalg.norm(centers[:,[0,2]],axis=1)<.115)
-        if key=="neck":
-            valid &= np.linalg.norm(centers[:,[0,2]],axis=1)<.095
         ff=faces[valid]
         ii,indices=np.unique(ff,return_inverse=True)
         result["meshes"][key]={"p":encode(np.round(local[ii]*32767),"<i2"),"f":encode(indices,"<u2")}

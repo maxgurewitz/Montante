@@ -56,6 +56,55 @@ test("the standing and moving guards bend at the elbows and keep the wrists in l
   }
 });
 
+test("both pairs of gloves curl in the anatomical direction for their wrist", async () => {
+  const {gloveSurface}=await server.ssrLoadModule("/src/fittedAnatomy.ts");
+  const {default:pattern}=await server.ssrLoadModule("/src/gloveFit.json");
+  for(const gale of [false,true])for(const side of [-1,1]){
+    const seams=gloveSurface(side,gale).filter(s=>s.s[0]===.00095 && s.s[2]===.00095);
+    let start=0;
+    const paths=pattern.seams.map(path=>{
+      const end=start+path.length-1;
+      const points=seams.slice(start,end).map(s=>new Vector3(...s.p));
+      start=end;
+      return points;
+    });
+    assert.equal(start,seams.length);
+    // Average the two side seams of each finger. The index's curl about
+    // the line across the knuckles changes sign only if a hand is mirrored.
+    const joint=(finger,t)=>{
+      const a=paths[2*finger], b=paths[2*finger+1], j=Math.round(t*(a.length-1));
+      return a[j].clone().lerp(b[j],.5);
+    };
+    const knuckle=joint(1,0), across=knuckle.clone().sub(joint(4,0));
+    const bend=joint(1,.5).sub(knuckle).cross(joint(1,1).sub(knuckle));
+    assert.ok(side*bend.dot(across)>.000025,"finger curl is reversed on its wrist");
+  }
+});
+
+test("the neck stays seated inside the steel lip during guards, sprints and low cuts", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {gorgetLip:lip}=await server.ssrLoadModule("/src/humanFit.ts");
+  const hero=new Figure(false,0), head=hero.head.node, mesh=head.children[0];
+  t.after(()=>hero.dispose());
+  const centers=mesh.geometry.getAttribute("center"), weights=mesh.geometry.getAttribute("parentBind");
+  const p=new Vector3(),rest=new Vector3();
+  for(const [speed,swing,special] of [[0,-1],[1,-1],[.9,.70],[.4,.80,"slam"]]){
+    for(let i=0;i<12;i++){
+      hero.animate(i*.06,speed,swing,i%4<2?-1:1,0,{phase:i*.45,lean:.42*speed,bank:.08,travelAngle:0,carry:speed,brace:0,special});
+      let seated=0;
+      for(let j=0;j<centers.count;j++){
+        rest.fromBufferAttribute(centers,j);
+        p.copy(rest).applyQuaternion(head.quaternion).lerp(rest,weights.getX(j)).add(head.position);
+        const z=p.z-lip.z;
+        if(p.y>=lip.y+z*lip.rise/lip.depth-.002)continue;
+        seated++;
+        assert.ok(Math.hypot(p.x/lip.width,z/lip.depth)<.95,"neck protruded through the collar");
+      }
+      assert.ok(seated>100,"neck lifted out of the armor");
+    }
+  }
+});
+
 test("the front of the cuirass bows continuously from the low keel to the collar", async () => {
   const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");
   const keel=buildHeroPart("spine",0).filter(s=>s.c===0x645f55 && s.p[0]>0 && s.p[0]<.009)
@@ -95,11 +144,11 @@ test("tassets follow the fitted trousers and meet the waist as the hips and spin
   const {trouserSurface}=await server.ssrLoadModule("/src/fittedAnatomy.ts");
   const figure=new Figure(false,0);
   t.after(()=>figure.dispose());
-  const rim=buildHeroPart("spine",0).filter(p=>p.plate && p.waistWeight>.996);
+  const rim=buildHeroPart("spine",0).filter(p=>p.plate && p.parentWeight>.996);
   function inPose(bone,sample){
     const mesh=bone.node.children[0],turn=mesh.material.uniforms.garmentTurn.value;
     const p=new Vector3(...sample.p);
-    return bone.node.localToWorld(p.clone().lerp(p.applyQuaternion(turn.clone().invert()),sample.waistWeight));
+    return bone.node.localToWorld(p.clone().lerp(p.applyQuaternion(turn.clone().invert()),sample.parentWeight));
   }
   for(const [index,leg] of figure.thighs.entries()){
     const side=index===0?-1:1, plates=buildHeroPart("thigh",side).filter(p=>p.plate);
@@ -114,7 +163,7 @@ test("tassets follow the fitted trousers and meet the waist as the hips and spin
       }
       assert.ok(clearance>.004 && clearance<.018,`plate is ${clearance} from the trousers`);
     }
-    const top=plates.filter(p=>p.waistWeight>.9999 && p.p[1]>.04);
+    const top=plates.filter(p=>p.parentWeight>.9999 && p.p[1]>.04);
     assert.ok(top.length>=20 && rim.length>=40);
     for(let k=0;k<12;k++){
       figure.animate(k*.05,1,k<7?-1:.7,1,0,{phase:k*.54,lean:.42,bank:.09,travelAngle:0,carry:1,brace:0});
@@ -560,4 +609,40 @@ test("the sustained Whirlwind extends both arms and counterbalances over alterna
       assert.ok(catches.length>=5 && highest>.11);
     }
   } finally {hero.dispose();}
+});
+
+test("enemy spray catches on the fitted breastplate, shoulder wings and moving tassets",async t=>{
+  const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const hero=new Figure(false,0), blood=new FighterBlood(hero);
+  t.after(()=>{blood.reset();hero.dispose();});
+  let seed=1719;
+  t.mock.method(Math,"random",()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296));
+  const plates=[hero.spine,...hero.thighs].map(bone=>bone.node.children[0]);
+  const clean=plates.map(mesh=>mesh.material);
+  for(let i=0;i<12;i++){
+    hero.animate(i*.02,.3,-1,1,0,{phase:i*.55,lean:.13,bank:0,travelAngle:0,carry:.3,brace:0});
+    const point=hero.root.localToWorld(new Vector3((i%3-1)*.46,.62+(i%4)*.29,-1.28));
+    blood.hit({point,travel:new Vector3(-.6,.15,-.72),speed:12,edgeFraction:.65,edgeSide:1},i%3===0);
+  }
+  for(const [j,mesh] of plates.entries()){
+    const uniforms=mesh.material.uniforms, marks=uniforms.bloodMarks.value.filter(p=>p.w>0);
+    assert.equal(uniforms.garmentTurn,clean[j].uniforms.garmentTurn);
+    assert.equal(uniforms.steelFinish,clean[j].uniforms.steelFinish);
+    assert.ok(mesh.material.defines.FIGHTER_BLOOD && mesh.material.defines.FITTED_STEEL);
+    const centers=mesh.geometry.getAttribute("center"), finish=mesh.geometry.getAttribute("finish");
+    const metal=marks.filter(mark=>{
+      for(let i=0;i<centers.count;i+=2){
+        if(finish.getX(i)>.35 && Math.hypot(centers.getX(i)-mark.x,centers.getY(i)-mark.y,centers.getZ(i)-mark.z)<.003)return true;
+      }
+      return false;
+    });
+    if(j===0){
+      assert.ok(metal.some(p=>Math.abs(p.x)<.09 && p.y<.40),"no breastplate stain");
+      assert.ok(metal.some(p=>Math.abs(p.x)>.11 && p.y>.36),"no shoulder stain");
+    }else assert.ok(metal.some(p=>p.y<-.08),"no stain on thigh lames");
+    mesh.traverse(n=>{if(n.isMesh)assert.equal(n.material,mesh.material);});
+  }
+  blood.reset();
+  plates.forEach((m,i)=>assert.equal(m.material,clean[i]));
 });

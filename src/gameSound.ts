@@ -72,7 +72,7 @@ export class GameSound {
   private active = false;
   private muted = false;
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
-  private readonly mix:GroundMix={dirt:1,rock:0,grass:0};
+  private readonly mix:GroundMix={dirt:1,rock:0,grass:0,damp:0};
   private readonly drawing = new Map<Point, {
     take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
   }>();

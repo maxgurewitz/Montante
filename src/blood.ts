@@ -301,6 +301,8 @@ export class BloodSpill {
     if (!this.spray.parent) this.scene.add(...this.meshes);
     this.draw();
   }
+  get isReturning() { return this.returning>0; }
+
   recall(receiver: BloodReceiver) {
     if (!this.lethal || this.receiver || this.age > 0 || !receiver.alive()) return;
     this.receiver = receiver;

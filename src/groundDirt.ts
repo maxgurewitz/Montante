@@ -39,7 +39,7 @@ export class GroundDirt {
   private reaction = new T.Vector2();
   private direction = new T.Vector2();
   private toe = new T.Vector3();
-  private boots: T.Object3D[];
+  readonly boots: readonly T.Object3D[];
   constructor(root: T.Group) {
     this.boots = ["foot-left", "foot-right"].map(
       (name) => root.getObjectByName(name)!,

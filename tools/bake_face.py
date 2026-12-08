@@ -57,7 +57,7 @@ n = blend(normals)
 tex = blend(uv)
 rgb = image[((1-tex[:,1])*(image.shape[0]-1)).astype(int), (tex[:,0]*(image.shape[1]-1)).astype(int)].astype(float)
 # Shorten the scalp under the hair and square the lower jaw. Crop the shoulders
-# at the collar where the rig has its own animated neck and scarf.
+# at the collar. The lower part of this scan seats inside the moving gorget.
 x = -(p[:,0] + .086) * (.069 + .007*np.exp(-((p[:,1]-.2)/.92)**2))
 y = (p[:,1]+.62)*.065 - .013*np.maximum(p[:,1]-2.1,0)
 z = -p[:,2]*.064
@@ -65,8 +65,9 @@ keep = (y>-.045)&(y<.271)&(np.abs(x)<.139)
 p = np.stack((x[keep],y[keep],z[keep]),axis=1)
 n = n[keep]*[-1,1,-1]
 rgb = rgb[keep]
-# Regrade the scan's neutral studio albedo to the swordsman's weathered skin.
-rgb = rgb * [.89,.84,.77]
+# Preserve the scan's pores and beard shadow while shifting pink highlights
+# toward a deeper, olive-brown complexion. The eye is colored separately.
+rgb = rgb * [.69, .69, .585]
 x,y,z = p.T
 front = z < -.08
 scar_y = .094 + x*.21
