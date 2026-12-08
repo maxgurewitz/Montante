@@ -10,6 +10,25 @@ import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
 import { greatsword } from "./greatsword";
+import steelFinishUrl from "./steel-finish.webp?url";
+
+let ironSampler: THREE.IUniform<THREE.Texture> | undefined;
+function plateFinishSampler() {
+  if (ironSampler) return ironSampler;
+  const neutral=new THREE.DataTexture(new Uint8Array([128,128,128,255]),1,1);
+  neutral.needsUpdate=true;
+  const sampler={value:neutral as THREE.Texture};
+  ironSampler=sampler;
+  if (typeof document!=="undefined"){
+    new THREE.TextureLoader().load(steelFinishUrl, texture=>{
+      texture.wrapS=texture.wrapT=THREE.MirroredRepeatWrapping;
+      texture.anisotropy=4;
+      sampler.value=texture;
+      neutral.dispose();
+    });
+  }
+  return sampler;
+}
 
 export type Splat = {
   p: [number, number, number];
@@ -22,6 +41,7 @@ export type Splat = {
   rewardChart?: [number, number, number];
   clothFootprint?: [number, number];
   waistWeight?: number;
+  waistSlope?: [number,number];
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
@@ -100,8 +120,8 @@ flat varying vec4 hairUV;
 attribute vec3 center;
 attribute vec3 radii;
 #ifdef TASSET_HINGE
-attribute float waistWeight;
-uniform vec4 thighTurn;
+attribute vec3 waistBind;
+uniform vec4 garmentTurn;
 #endif
 attribute vec4 rotation;
 #ifdef CHIMERA_RAM
@@ -278,14 +298,10 @@ void main() {
   vec3 size=radii;
   vec4 posedRotation=rotation;
   #ifdef TASSET_HINGE
-    if(waistWeight>0.){
-      vec4 undo=vec4(-thighTurn.xyz,thighTurn.w);
-      if(undo.w<0.) undo=-undo;
-      vec4 turn=normalize(mix(vec4(0.,0.,0.,1.),undo,waistWeight));
-      posed=rotateBy(turn,center);
-      posedRotation=vec4(turn.w*rotation.xyz+rotation.w*turn.xyz+cross(turn.xyz,rotation.xyz),
-                         turn.w*rotation.w-dot(turn.xyz,rotation.xyz));
-    }
+    vec4 undo=vec4(-garmentTurn.xyz,garmentTurn.w);
+    float follow=waistBind.x;
+    vec3 waistDelta=rotateBy(undo,center)-center;
+    posed+=follow*waistDelta;
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -482,6 +498,14 @@ void main() {
     rotateBy(posedRotation, vec3(0., size.y, 0.)),
     rotateBy(posedRotation, vec3(0., 0., size.z))
   );
+  #ifdef TASSET_HINGE
+    if(follow>0. || any(notEqual(waistBind.yz,vec2(0.)))){
+      vec3 tx=rotateBy(rotation,vec3(1.,0.,0.)),ty=rotateBy(rotation,vec3(0.,1.,0.));
+      tx=mix(tx,rotateBy(undo,tx),follow)+waistDelta*waistBind.y;
+      ty=mix(ty,rotateBy(undo,ty),follow)+waistDelta*waistBind.z;
+      axes=modelView*mat3(tx*size.x,ty*size.y,normalize(cross(tx,ty))*size.z);
+    }
+  #endif
   #ifdef PLANAR_SHADOW
     // This pass uses an identity view. Project the three world-space axes
     // onto the soil, then factor the 2D covariance into an oriented ellipse.
@@ -645,6 +669,7 @@ varying vec3 baseColor;
 varying vec2 cameraSlope;
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
+uniform sampler2D steelFinish;
 flat varying vec3 bend, cutEdge;
 #endif
 flat varying vec2 materialFinish;
@@ -1312,7 +1337,15 @@ void main() {
       worldRelief *= .24;
     #endif
     #ifdef FITTED_STEEL
-      if(cutEdge.x!=0.) worldRelief*=.12;
+      vec2 ironGrain=vec2(.5);
+      if(cutEdge.x!=0.){
+        vec2 uv=vec2(surface.x+.63*surface.z, surface.y-.28*surface.z);
+        ironGrain=texture2D(steelFinish,uv*7.2).rg;
+        vec2 crossGrain=texture2D(steelFinish,vec2(uv.y+.32*uv.x,-uv.x)*13.7+.39).rg;
+        ironGrain=mix(ironGrain,crossGrain,.24);
+        worldRelief*=.14;
+        roughness=clamp(roughness+.24*(.5-ironGrain.r),.17,.61);
+      }
     #endif
     vec3 plateNormal = normalize(normalWorld + worldRelief * (.43+.36*roughness));
     vec3 reflected = reflect(-viewDirection,plateNormal);
@@ -1328,20 +1361,21 @@ void main() {
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
     #ifdef FITTED_STEEL
       if(cutEdge.x!=0.){
-        // Fine abrasive strokes and cloudy oxidation span the sheet in its own
-        // coordinates. Subpixel grain fades out before it can sparkle at play distance.
-        vec3 grind=surface*vec3(44.,480.,64.);
-        float visible=1.-smoothstep(.45,1.55,length(fwidth(grind)));
-        float grain=(paintField(grind)-.5)*visible;
-        float patina=paintField(surface*34.+3.2);
-        float wear=paintField(surface*vec3(103.,147.,89.)+5.7);
-        float mottling=mix(.62,1.23,patina)*mix(.84,1.16,wear);
-        polished=(.18+.13*small+.09*grain)*mottling;
-        // Air-exposed steel dulls around the fine grinding marks. The edge lips
-        // are polished brighter than the valleys in the overlapping plates.
-        polished*=mix(.77,1.17,clamp((.53-roughness)*4.8,0.,1.));
-        tint=mix(vec3(.94,.92,.88),tint,.25);
-        lit*=.65+.43*patina+.16*wear+.19*grain;
+        // Ground, horizon and sky occupy different parts of a curved plate's
+        // reflection. Patina from the reference modulates the polish in object space.
+        float openSky=smoothstep(-.07,.48,reflected.y);
+        vec2 azimuth=reflected.xz/max(.001,length(reflected.xz));
+        vec2 sunward=key.xz/max(.001,length(key.xz));
+        float bearing=dot(azimuth,sunward);
+        float cloud=smoothstep(-.38,.65,bearing)*smoothstep(-.38,.08,reflected.y)
+                    *(1.-smoothstep(.30,.90,reflected.y));
+        vec3 groundBounce=.011*daylight.ambient+.006*daylight.direct;
+        reflection=groundBounce+reflection*(.085+.96*openSky)
+                   +(.43*daylight.ambient+.15*daylight.direct)*cloud;
+        float worn=.61*ironGrain.r+.24*ironGrain.g+.15*small;
+        polished=(.27+.52*worn)*mix(.82,1.18,clamp((.54-roughness)*4.8,0.,1.));
+        tint=mix(vec3(.96,.93,.87),tint,.28);
+        lit*=.29+.93*worn;
       }
     #endif
     lit = mix(lit,baseColor*(.38*daylight.ambient+.30*daylight.direct*sunlight) + reflection*tint*polished,metal);
@@ -1659,8 +1693,8 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
   if(splats.some(s=>s.waistWeight)){
-    geometry.setAttribute("waistWeight", new THREE.InstancedBufferAttribute(
-      Float32Array.from(splats,s=>s.waistWeight??0),1));
+    geometry.setAttribute("waistBind", new THREE.InstancedBufferAttribute(
+      Float32Array.from(splats.flatMap(s=>[s.waistWeight??0,...(s.waistSlope??[0,0])])),3));
   }
   if(splats.some(s=>s.plate)){
     geometry.setAttribute("plateBend", new THREE.InstancedBufferAttribute(
@@ -1840,6 +1874,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       daylight:dayNight.uniform,
       companion:fairyLight,
       ...(beast ? beastTextures() : {}),
+      ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },
     },

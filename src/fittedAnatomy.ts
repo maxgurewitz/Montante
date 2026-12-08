@@ -245,6 +245,23 @@ function fitGarmentPoint(kind: HeroPart, side: number, p: T.Vector3) {
   return p;
 }
 
+// Sample the same eased trouser pattern as the visible cloth. Its fitted
+// center runs inward from the hip socket and forward over the quadriceps.
+export function trouserSurface(side: number, height: number, angle: number, clearance: number) {
+  const y = T.MathUtils.clamp(height, -.47 * human.thigh / .45, .036 * human.thigh / .45);
+  const patternY = y * .45 / human.thigh;
+  const [width, depth] = patternAt("thigh", patternY);
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  const p = fitGarmentPoint("thigh", side, new T.Vector3(
+    side * width * Math.sign(sin) * Math.abs(sin)**.9, patternY,
+    -depth * Math.sign(cos) * Math.abs(cos)**.9,
+  ));
+  p.x += side * clearance * sin;
+  p.y = height;
+  p.z -= clearance * cos;
+  return p;
+}
+
 // Transform each Gaussian covariance with the local derivative of the garment
 // fit. Its mapped tangent frame stays attached to the new plate surface.
 export function fitClothing(kind: HeroPart, side: number, items: Splat[]) {

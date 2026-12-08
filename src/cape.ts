@@ -146,7 +146,8 @@ export class CapeCloth {
             const overBack = (1-T.MathUtils.smoothstep(Math.abs(local.x)-overhang,.17,.26))
               * T.MathUtils.smoothstep(local.y+overhang,-.60,-.43) * (1-T.MathUtils.smoothstep(local.y,.11,.19));
             const clearance = Math.max(i<columns*3 ? this.grid.rest[i].z-.022 : -Infinity,
-              .075+.037*T.MathUtils.smoothstep(local.y,-.36,-.08));
+              .075+.037*T.MathUtils.smoothstep(local.y,-.36,-.08)
+              +.028*(1-T.MathUtils.smoothstep(local.y,-.42,-.30)));
             if (local.z<clearance && overBack>0) {
               local.z=T.MathUtils.lerp(local.z,clearance,overBack);
               p.copy(local).applyMatrix4(this.node.matrixWorld);

@@ -29,6 +29,45 @@ test("the sprint carry keeps the right elbow below the shoulder and both hands o
   } finally {figure.dispose();}
 });
 
+test("tassets follow the fitted trousers and meet the waist as the hips and spine turn", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");
+  const {trouserSurface}=await server.ssrLoadModule("/src/fittedAnatomy.ts");
+  const figure=new Figure(false,0);
+  t.after(()=>figure.dispose());
+  const rim=buildHeroPart("spine",0).filter(p=>p.plate && p.waistWeight>.996);
+  function inPose(bone,sample){
+    const mesh=bone.node.children[0],turn=mesh.material.uniforms.garmentTurn.value;
+    const p=new Vector3(...sample.p);
+    return bone.node.localToWorld(p.clone().lerp(p.applyQuaternion(turn.clone().invert()),sample.waistWeight));
+  }
+  for(const [index,leg] of figure.thighs.entries()){
+    const side=index===0?-1:1, plates=buildHeroPart("thigh",side).filter(p=>p.plate);
+    const faces=plates.filter(p=>p.m===.69 && p.p[1]<-.105);
+    assert.ok(faces.length>500);
+    for(const sample of faces.filter((_,i)=>i%13===0)){
+      const p=new Vector3(...sample.p);
+      let clearance=Infinity;
+      for(let j=0;j<100;j++){
+        const cloth=trouserSurface(side,p.y,Math.PI*j/50,0);
+        clearance=Math.min(clearance,p.distanceTo(cloth));
+      }
+      assert.ok(clearance>.004 && clearance<.018,`plate is ${clearance} from the trousers`);
+    }
+    const top=plates.filter(p=>p.waistWeight>.9999 && p.p[1]>.04);
+    assert.ok(top.length>=20 && rim.length>=40);
+    for(let k=0;k<12;k++){
+      figure.animate(k*.05,1,k<7?-1:.7,1,0,{phase:k*.54,lean:.42,bank:.09,travelAngle:0,carry:1,brace:0});
+      figure.root.updateMatrixWorld(true);
+      const hem=rim.map(p=>inPose(figure.spine,p));
+      for(const sample of top){
+        const p=inPose(leg,sample);
+        assert.ok(hem.some(h=>h.distanceTo(p)<.020),"upper plate separated from the waist");
+      }
+    }
+  }
+});
+
 test("the cloak overlaps the back collar and its hem can swing independently during a turn", t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0), cloth=figure.cloth;

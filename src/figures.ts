@@ -197,7 +197,7 @@ export class Figure {
   readonly injuries?:FighterInjuries;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
-  private readonly tassetMaterials: THREE.ShaderMaterial[] = [];
+  private readonly harnessMaterials: THREE.ShaderMaterial[] = [];
   private weapon?: Bone;
   private swordRest?: THREE.Group;
   private readonly ears: Bone[] = [];
@@ -412,14 +412,6 @@ export class Figure {
         ],
         knee,
       );
-      if (!beast) {
-        const mesh=thigh.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
-        const material=mesh.material.clone();
-        material.defines.TASSET_HINGE=1;
-        material.uniforms={...mesh.material.uniforms,thighTurn:{value:thigh.node.quaternion}};
-        mesh.traverse(node=>{ if(node instanceof THREE.Mesh) node.material=material; });
-        this.tassetMaterials.push(material);
-      }
       this.thighs.push(thigh);
       const shin = add("shin", side, thigh, knee, ankle);
       this.shins.push(shin);
@@ -445,6 +437,14 @@ export class Figure {
       this.forearms[1].node.add(this.handStone);
     }
     if (!beast) {
+      for(const bone of [this.spine,...this.thighs]){
+        const mesh=bone.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+        const material=mesh.material.clone();
+        material.defines.TASSET_HINGE=1;
+        material.uniforms={...mesh.material.uniforms,garmentTurn:{value:bone.node.quaternion}};
+        mesh.traverse(node=>{ if(node instanceof THREE.Mesh) node.material=material; });
+        this.harnessMaterials.push(material);
+      }
       const hair = add("hair", 0, this.head, [0,0,0], [0,-.13,.05]);
       const mesh = hair.node.children[0] as THREE.Mesh;
       const material = (mesh.material as THREE.ShaderMaterial).clone();
@@ -2016,7 +2016,7 @@ export class Figure {
     this.cloth?.dispose();
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
-    for (const material of this.tassetMaterials) material.dispose();
+    for (const material of this.harnessMaterials) material.dispose();
     this.wounds.dispose();
     this.pointCaster?.bones[0].node.geometry.dispose();
     for (const bone of this.bones) {

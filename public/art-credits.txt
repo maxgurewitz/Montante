@@ -3,6 +3,9 @@ Montante — art credits
 The procedural sword model takes its shape from a reference photograph of
 a Regenyei Armory montante.
 
+The cuirassier plates use a small sample of steel grain from the supplied armor
+reference. Highlights and shadows are rendered by the game.
+
 The facial surface incorporates Infinite, 3D Head Scan by Lee Perry-Smith,
 based on work at Triplegangers / Infinite-Realities, under CC BY 3.0.
 https://creativecommons.org/licenses/by/3.0/
