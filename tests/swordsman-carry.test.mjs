@@ -29,6 +29,26 @@ test("the sprint carry keeps the right elbow below the shoulder and both hands o
   } finally {figure.dispose();}
 });
 
+test("the shoulder plates follow the deltoids and leave the upper arms on the silhouette", async () => {
+  const {buildHeroPart} = await server.ssrLoadModule("/src/heroSurface.ts");
+  const {bodySurface} = await server.ssrLoadModule("/src/fittedAnatomy.ts");
+  const {humanFit: fit} = await server.ssrLoadModule("/src/humanFit.ts");
+  const chest = buildHeroPart("spine", 0);
+  for (const side of [-1, 1]) {
+    const socket = new Vector3(side*fit.shoulderHalfWidth, fit.shoulderY-fit.spineY, fit.shoulderZ-fit.spineZ);
+    const skin = bodySurface("arm", side).map(sample => new Vector3(...sample.p).add(socket))
+      .filter(p => p.y > socket.y-.035);
+    const lateral = chest.filter(p => p.c === 0x635f56).map(({p}) => side*p[0]);
+    assert.ok(Math.max(...skin.map(p => side*p.x)) - Math.max(...lateral) > .020);
+    const lip = chest.filter(({c, p}) => c === 0x302c25 && side*p[0] > fit.shoulderHalfWidth+.005 && p[1] > socket.y+.015);
+    assert.ok(lip.length > 20);
+    for (const sample of lip) {
+      const p = new Vector3(...sample.p);
+      assert.ok(skin.some(q => p.distanceToSquared(q) < .020**2), "armhole stands away from the shoulder cap");
+    }
+  }
+});
+
 test("tassets follow the fitted trousers and meet the waist as the hips and spine turn", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {buildHeroPart}=await server.ssrLoadModule("/src/heroSurface.ts");

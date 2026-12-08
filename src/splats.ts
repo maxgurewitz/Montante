@@ -121,6 +121,8 @@ attribute vec3 center;
 attribute vec3 radii;
 #ifdef TASSET_HINGE
 attribute vec3 waistBind;
+#endif
+#if defined(TASSET_HINGE) || defined(SHOULDER_SKIN)
 uniform vec4 garmentTurn;
 #endif
 attribute vec4 rotation;
@@ -163,7 +165,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -209,7 +211,7 @@ uniform float keeperGrip;
 #ifdef CHIMERA_SERPENT
 uniform vec3 tangentA,tangentB;
 #endif
-#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN)
+#if defined(CHIMERA_RAM_NECK) || defined(LION_SKIN) || defined(SHOULDER_SKIN)
 float smoothSlope(float lo,float hi,float x){
   float t=clamp((x-lo)/(hi-lo),0.,1.);
   return 6.*t*(1.-t)/(hi-lo);
@@ -302,6 +304,18 @@ void main() {
     float follow=waistBind.x;
     vec3 waistDelta=rotateBy(undo,center)-center;
     posed+=follow*waistDelta;
+  #endif
+  #ifdef SHOULDER_SKIN
+    // The deltoid originates on the shoulder girdle and inserts on the
+    // humerus. Rotate between those frames through the top of the arm.
+    vec4 socket=vec4(-garmentTurn.xyz,garmentTurn.w);
+    if(socket.w<0.) socket=-socket;
+    float shoulderWeight=smoothstep(-.046,.054,center.y);
+    vec4 blend=mix(vec4(0.,0.,0.,1.),socket,shoulderWeight);
+    vec4 shoulder=normalize(blend);
+    posed=rotateBy(shoulder,center);
+    posedRotation=followedBy(rotation,shoulder);
+    vec3 shoulderShear=cross(2.*socket.xyz,posed)*smoothSlope(-.046,.054,center.y)/dot(blend,blend);
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -498,6 +512,13 @@ void main() {
     rotateBy(posedRotation, vec3(0., size.y, 0.)),
     rotateBy(posedRotation, vec3(0., 0., size.z))
   );
+  #ifdef SHOULDER_SKIN
+    // Carry the change of rotation across each footprint as the muscle bends.
+    vec3 viewShear=modelView*shoulderShear;
+    axes[0]+=viewShear*rotateBy(rotation,vec3(size.x,0.,0.)).y;
+    axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
+    axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
+  #endif
   #ifdef TASSET_HINGE
     if(follow>0. || any(notEqual(waistBind.yz,vec2(0.)))){
       vec3 tx=rotateBy(rotation,vec3(1.,0.,0.)),ty=rotateBy(rotation,vec3(0.,1.,0.));

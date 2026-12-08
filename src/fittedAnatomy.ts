@@ -120,13 +120,17 @@ function patternAt(key: Section, y: number) {
   ];
 }
 
-// Sculpt the measured arm surface in cross-section. The offset works on
-// garment vertices too, so the straps sit on the larger muscle bellies.
+// Skin, cuffs and armbands share the same cross-section and muscle relief.
 function shapeArm(part: "arm" | "forearm", side: number, p: T.Vector3) {
   const upper = part === "arm";
   const t = -p.y / (upper ? human.upperArm : human.forearm);
-  if (t <= 0 || t >= 1) return p;
+  if ((!upper && t <= 0) || t >= 1) return p;
   const [, , cx, cz] = envelope(part, p.y);
+  if (upper) {
+    // Round the rear of the deltoid where the armhole turns down.
+    const back = T.MathUtils.smoothstep(p.z,-.018,.048);
+    p.y -= (.012+.017*back)*T.MathUtils.smoothstep(p.y,-.004,.063);
+  }
   const x = p.x * side - cx, z = p.z - cz;
   const radius = Math.hypot(x,z);
   if (radius < .001) return p;
@@ -134,18 +138,23 @@ function shapeArm(part: "arm" | "forearm", side: number, p: T.Vector3) {
   const belly = (center: number, spread: number) => Math.exp(-((t-center)**2)/(spread*spread));
   const lobe = (direction: number) => Math.max(0,direction)**2;
   const displacement = upper
-    ? .025*belly(.53,.26)*lobe(front)                  // biceps
-      + .025*belly(.45,.31)*lobe(-front)               // triceps
-      + .018*belly(.65,.21)*lobe(outward)              // brachialis
-      + .011*belly(.23,.18)*lobe(outward)
-      + .007*belly(.47,.34)
-    : .021*belly(.31,.23)*lobe(outward*.89+front*.45) // brachioradialis
-      + .018*belly(.35,.27)*lobe(front*.80-outward*.60)
-      + .011*belly(.42,.29)*lobe(-front)
-      + .005*belly(.36,.30);
+    ? .017*belly(.53,.26)*lobe(front)                  // biceps
+      + .017*belly(.45,.31)*lobe(-front)               // triceps
+      + .012*belly(.65,.21)*lobe(outward)              // brachialis
+      + .008*belly(.23,.18)*lobe(outward)
+      + .004*belly(.47,.34)
+    : .015*belly(.31,.23)*lobe(outward*.89+front*.45) // brachioradialis
+      + .013*belly(.35,.27)*lobe(front*.80-outward*.60)
+      + .008*belly(.42,.29)*lobe(-front)
+      + .003*belly(.36,.30);
   const taper = T.MathUtils.smoothstep(t,0,.13)*(1-T.MathUtils.smoothstep(t,.78,.98));
-  p.x += side*outward*displacement*taper;
-  p.z -= front*displacement*taper;
+  // Take in the deltoid through the upper arm, blending back into the elbow.
+  const trim = upper
+    ? .085*T.MathUtils.smoothstep(t,-.34,-.07)*(1-T.MathUtils.smoothstep(t,.78,.98))
+    : .055*taper;
+  const offset = displacement*taper - radius*trim;
+  p.x += side*outward*offset;
+  p.z -= front*offset;
   return p;
 }
 

@@ -340,21 +340,26 @@ function shoulderWing(s: Surface, side: number) {
   // Medial and lateral edges of the wing wrap from the pectoral, over the
   // clavicle and down the scapula. The outer edge cuts back around the armhole.
   const rail = (points: Point[]) => new T.CatmullRomCurve3(points.map(p=>vector(...p)));
-  const inside=rail([[.121,.271,-.179],[.082,.288,-.203],[.064,.340,-.215],
-    [.069,.400,-.191],[.114,.462,-.132],[.117,.488,-.066],[.126,.467,.026],[.137,.419,.057],[.148,.389,.059]]);
-  // The armhole cuts into the outer edge in side view. A dished, wide
-  // front lobe turns around the armpit, then sweeps up into the cap.
-  const outside=rail([[.211,.292,-.101],[.221,.322,-.117],[.234,.371,-.133],
-    [.250,.418,-.122],[.259,.446,-.097],[.260,.451,-.054],[.240,.432,.007],[.198,.407,.041],[.175,.388,.053]]);
+  const inside=rail([
+    [.120,.271,-.184],[.082,.289,-.208],[.064,.340,-.221],[.072,.401,-.196],
+    [.104,.456,-.150],[.116,.479,-.106],[.120,.485,-.060],[.124,.474,-.008],
+    [.131,.452,.037],[.148,.425,.051],[.170,.376,.039],[.182,.340,.021],
+  ]);
+  // Trace the armhole on the fitted shoulder. Its lip lies just above the
+  // deltoid at the crown and returns to the side of the backplate at the rear.
+  const outside=rail([
+    [.170,.288,-.143],[.179,.314,-.139],[.192,.350,-.132],[.207,.392,-.120],
+    [.217,.430,-.107],[.224,.448,-.092],[.227,.455,-.065],[.226,.454,-.036],
+    [.222,.447,-.011],[.216,.422,.014],[.207,.384,.021],[.186,.336,.020],
+  ]);
   const face = (u:number,v:number, relief=0) => {
     const p=inside.getPoint(v).lerp(outside.getPoint(v),u);
     const crown=Math.sin(Math.PI*u);
-    const camber=(.021+.009*(1-v))*crown+relief;
+    const camber=(.007+.011*(1-T.MathUtils.smoothstep(v,.20,.58)))*crown+relief;
     const turn=Math.PI*v;
     p.x=(p.x+.38*camber)*side;
     p.y+=camber*Math.sin(turn)-.025*crown*(1-v)**4;
-    p.z-=camber*Math.cos(turn)+.009*(1-T.MathUtils.smoothstep(v,.30,.48));
-    p.z+=.018*T.MathUtils.smoothstep(v,.64,.85)*(1-.5*T.MathUtils.smoothstep(v,.91,1));
+    p.z-=camber*Math.cos(turn);
     return p;
   };
   // Build the two incisions as recessed channels in the steel itself. The
@@ -378,8 +383,8 @@ function shoulderWing(s: Surface, side: number) {
     {lip:(t:number,r:number)=>armor(t,1,r), inset:(t:number,r:number)=>armor(t,.983,r)},
   ];
   for(const {lip,inset} of rims){
-    s.sheet((t,v)=>lip(t,-.009+.011*v),31,3,0x302c25,shadowSteel,.0008);
-    s.sheet((t,v)=>lip(t,.002).lerp(inset(t,.0032),v),31,3,0x82796a,burnishedSteel,.0008);
+    s.sheet((t,v)=>lip(t,mix(-.0045,.0015,v)),31,3,0x302c25,shadowSteel,.0007);
+    s.sheet((t,v)=>lip(t,.0015).lerp(inset(t,.0025),v),31,3,0x82796a,burnishedSteel,.0007);
   }
   // An inset scribed border follows the C-cut and curves around the low lobe.
   s.sheet((u,v)=>armor(.073+.006*v,.04+.59*u,.0017),22,2,0x443e34,shadowSteel,.00065);
@@ -390,7 +395,7 @@ function shoulderWing(s: Surface, side: number) {
   for (const u of [.27,.51,.75]) s.stud(armor(u,.027,.0030),.0042,latten,brass);
   const tab:Sheet=(u,v)=>{
     const trim=1-.66*T.MathUtils.smoothstep(v,.78,1);
-    return armor(.36+(u-.5)*.18*trim,.49+.46*v,.005);
+    return armor(.36+(u-.5)*.15*trim,.52+.32*v,.005);
   };
   s.sheet(tab,4,14,0x574030,hide);
   for (const v of [.14,.88]) s.stud(tab(.5,v),.0038,latten,brass);
