@@ -17,7 +17,7 @@ before(async () => {
 after(async () => { await server?.close(); });
 
 test("each boss offers up to three distinct unclaimed rewards", () => {
-  const ids = ["berserker-armbands","gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
+  const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"];
   for(const id of ids){
     const choices=drawRewards(new Set(),id).map(r=>r.id);
     assert.equal(choices.length,3);assert.equal(new Set(choices).size,3);
@@ -28,6 +28,8 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
     assert.ok(!later.includes(id));
   }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
+  assert.ok(rewards.some(item=>item.id==="berserker-armbands"));
+  assert.deepEqual(drawRewards(new Set(ids.slice(1)),"berserker-armbands").map(item=>item.id),[ids[0]]);
 });
 
 test("reward descriptions for inspection and pickup use no specific numbers", () => {

@@ -228,5 +228,21 @@ test("left and right bootprints register at the planted soles, carry the ground 
     trail.update(9);assert.equal(trail.mesh.visible,true);
     trail.update(20);assert.equal(trail.mesh.visible,false);
     trail.reset();assert.equal(trail.mesh.count,0);
+    const previousTip=new Vector3(1,.065,1.8),tip=new Vector3(1,-.135,2.2);
+    grass.setMatrixAt(0,new Matrix4().makeTranslation(.8,0,2));
+    grass.setMatrixAt(1,new Matrix4().makeTranslation(1.2,0,2));
+    grass.instanceMatrix.needsUpdate=true;
+    trail.slam(previousTip,tip,21,0);
+    trail.mesh.getMatrixAt(0,m);origin.setFromMatrixPosition(m);
+    assert.equal(origin.x,tip.x);assert.equal(origin.z,2);
+    const scale=new Vector3().setFromMatrixScale(m), patch=trail.mesh.geometry.parameters;
+    assert.ok(Math.abs(patch.width*scale.x-patch.height*scale.z)<1e-5,"the tip leaves a round divot");
+    assert.ok(blades.getX(0)<0 && blades.getX(1)>0,"the impact pushes blades away from the tip");
+    trail.slam(previousTip,tip,22,4);assert.ok(contacts.getW(1)>contacts.getW(0));
+    boot.position.set(1,.078,0);trail.plant(boot,true,23,1);
+    trail.mesh.getMatrixAt(2,m);
+    assert.ok(new Vector3().setFromMatrixScale(m).distanceTo(new Vector3(1,1,1))<1e-6);
+    assert.equal(contacts.getW(2),0);
+    trail.update(55);assert.equal(trail.mesh.visible,false);
   }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();grass.geometry.dispose();grass.material.dispose();}
 });

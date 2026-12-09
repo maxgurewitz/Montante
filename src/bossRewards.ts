@@ -60,9 +60,10 @@ export const rewards=[
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
+const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands"]);
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>, preview?:RewardId){
-  const remaining=rewards.filter(item=>!owned.has(item.id));
+  const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
   }

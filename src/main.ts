@@ -1692,6 +1692,7 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
       1,
     );
     contact = heel.clone().lerp(tip, t);
+    footprints.slam(bladeStart.b,tip,clock,radius);
     if(radius){
       waveStruck.clear();
       slamWave.start(contact,radius);
