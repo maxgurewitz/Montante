@@ -246,3 +246,34 @@ test("left and right bootprints register at the planted soles, carry the ground 
     trail.update(55);assert.equal(trail.mesh.visible,false);
   }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();grass.geometry.dispose();grass.material.dispose();}
 });
+
+test("skid strips grow from the boot, meet at shared edges around bends and stop when it lifts",async()=>{
+  const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
+  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial,InstancedMesh,InstancedBufferAttribute}=await import("three");
+  const boot=new Object3D(), terrain=new MeshBasicMaterial();
+  const grass=new InstancedMesh(new BufferGeometry(),terrain,0);
+  const turf={mesh:grass,contact:new InstancedBufferAttribute(new Float32Array(0),4),time:{value:0}};
+  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain,turf);
+  try{
+    boot.position.y=.08;
+    trail.beginSkid(boot);
+    for(let i=1;i<=6;i++){boot.position.z=-.1*i;trail.skid(boot,1+i/60,.85);}
+    for(let i=1;i<=6;i++){boot.position.x=.09*i;boot.position.z-=.04;trail.skid(boot,2+i/60,.6);}
+    const count=trail.mesh.count, join=trail.mesh.geometry.getAttribute("skidJoin");
+    assert.ok(count>=3 && count<7,"the mark grows by distance rather than one stamp per frame");
+    const joint=(i,end,side)=>{
+      const m=new Matrix4();trail.mesh.getMatrixAt(i,m);
+      const edgeAngle=end ? join.getZ(i) : join.getX(i), width=Math.abs(end ? join.getW(i) : join.getY(i));
+      const scale=new Vector3().setFromMatrixScale(m), length=trail.mesh.geometry.parameters.height/1.35;
+      return new Vector3(side*width*Math.cos(edgeAngle)/scale.x,0,(end ? -.5 : .5)*length-side*width*Math.sin(edgeAngle)/scale.z).applyMatrix4(m);
+    };
+    for(let i=1;i<count;i++)for(const side of [-1,1]){
+      assert.ok(join.getW(i-1)>0 && join.getY(i)>0);
+      assert.ok(joint(i-1,true,side).distanceTo(joint(i,false,side))<1e-5);
+    }
+    assert.ok(join.getY(0)<0 && join.getW(count-1)<0,"only the ends of the whole slide taper");
+    boot.position.y=1;boot.position.z-=1;trail.skid(boot,3,1);
+    assert.equal(trail.mesh.count,count);
+    trail.update(25);assert.equal(trail.mesh.visible,false);
+  } finally {trail.mesh.geometry.dispose();trail.mesh.material.dispose();grass.geometry.dispose();terrain.dispose();}
+});

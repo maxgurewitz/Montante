@@ -333,8 +333,8 @@ vec4 horizonWeights(vec2 dir) {
   return w*w/max(dot(dir,dir),.00001);
 }
 #ifdef BOOT_IMPRINT
-varying vec2 imprintUV;
-varying float imprintStrength,divotRadius;
+varying vec2 imprintUV,skidCaps;
+varying float imprintStrength,markSize;
 // The toe and outside edge carry weight through the stride. The inside arch
 // barely meets the soil, and a separate block heel cuts in at the back.
 vec2 soleProfile(vec2 p,float grain,float looseSoil) {
@@ -360,10 +360,21 @@ vec2 soleProfile(vec2 p,float grain,float looseSoil) {
 }
 // The tip presses a circular bowl into the bed. Grain breaks up the rim.
 vec2 divotProfile(vec2 p,float grain) {
-  float r=length(p)+.12*(grain-.5);
-  float bowl=1.-smoothstep(.04,1.,r);
-  float lip=(1.-smoothstep(.02,.24,abs(r-.96)))*(.39+.63*grain);
+  float r=length(p)+.15*(grain-.5);
+  float bowl=.78*(1.-smoothstep(.30,.95,r))+.22*(1.-smoothstep(.04,.31,r));
+  float lip=(1.-smoothstep(.025,.27,abs(r-.96)))*(.54+.61*grain);
   return vec2(bowl,lip);
+}
+// A moving sole scours parallel flutes and rolls up earth along either side.
+vec2 skidProfile(vec2 p,float grain,float halfLength){
+  float across=p.x+.12*(grain-.5);
+  vec2 taper=skidCaps*max(vec2(0.),1.-vec2(p.y,1.-p.y)*2.*halfLength/.11);
+  float end=max(taper.x,taper.y);
+  float r=length(vec2(across,end));
+  float grooves=.82+.18*cos(17.*across+1.8*grain);
+  float bed=(1.-smoothstep(.62,1.,r))*grooves;
+  float rim=(1.-smoothstep(.015,.27,abs(abs(across)-.94)))*(1.-smoothstep(.2,1.,end));
+  return vec2(bed,rim*(.44+.66*grain));
 }
 vec2 reliefGradient(float height,vec2 pos) {
   vec2 dx=dFdx(pos), dy=dFdy(pos);
@@ -399,20 +410,26 @@ vec3 groundColor() {
   float rock=smoothstep(${stoneHeight.join(",")},shale.g*heightRange*stones)*stones;
 #ifdef BOOT_IMPRINT
   float looseSoil=(1.-damp)*(1.-turf)*(1.-gravel);
-  vec2 mark=divotRadius>0. ? divotProfile(imprintUV,grain) : soleProfile(imprintUV,grain,looseSoil);
+  vec2 mark=markSize>0. ? divotProfile(imprintUV,grain) : markSize<0.
+    ? skidProfile(imprintUV,grain,-markSize) : soleProfile(imprintUV,grain,looseSoil);
   float yielding=(1.-rock)*(1.-.78*gravel);
+  // Surface scuffs remain legible on shale, where the stone yields very little.
+  float scuff=markSize!=0. ? mark.x*imprintStrength : 0.;
   float load=imprintStrength*yielding;
   float press=mark.x*load, ridge=mark.y*load;
   float soilDepth=mix(.070,.074,damp);
   float cutDepth=mix(soilDepth,.042,turf), lipHeight=mix(.013,.003,turf)+.012*looseSoil;
-  if(divotRadius>0.){
-    cutDepth=divotRadius*mix(.43,.32,turf);
-    lipHeight=divotRadius*(.065+.075*looseSoil);
+  if(markSize>0.){
+    cutDepth=markSize*mix(.68,.52,turf);
+    lipHeight=markSize*(.115+.10*looseSoil);
+  }else if(markSize<0.){
+    cutDepth=mix(.092,.05,turf);
+    lipHeight=.033+.022*looseSoil;
   }
   float depression=ridge*lipHeight-press*cutDepth;
   // The rim screens some sky from the floor. Its apparent height is the
   // depth divided by the approximate distance to undisturbed ground.
-  float rimSlope=max(0.,-depression)/max(.072,.72*divotRadius);
+  float rimSlope=max(0.,-depression)/max(.072,.72*markSize);
   vec2 bootSlope=reliefGradient(depression,pos);
   if(max(mark.x,mark.y)<.002)discard;
   // Move the actual grains/blades down the camera ray; the chips stay in place.
@@ -441,6 +458,7 @@ vec3 groundColor() {
   // Loose, dry grains scatter light on the raised lip. The recessed soil
   // retains its own color and grain as the light moves across the trail.
   soil*=1.+ridge*(.19+looseSoil*(.34+.55*bed.r))-press*(.025+.045*damp);
+  if(markSize!=0.)soil*=1.+.28*ridge-.28*press;
 #endif
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
@@ -448,12 +466,15 @@ vec3 groundColor() {
   float bladeCover=turf*mix(min(1.,bed.g*1.12),smoothstep(.015,.38,bed.g),leafy);
 #ifdef BOOT_IMPRINT
   // Parting the thatch exposes small gaps of soil between compressed blades.
-  bladeCover*=1.-press*(.12+.24*(1.-bladeTone));
+  bladeCover*=1.-clamp(press*(markSize!=0. ? .87 : .12+.24*(1.-bladeTone)),0.,1.);
 #endif
   // Pebbles sit in the earth. Fine gravel stains it between the chips.
   vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
 
+#ifdef BOOT_IMPRINT
+  color+=vec3(.054,.042,.029)*scuff*(rock+.42*gravel*(1.-rock));
+#endif
   vec3 sun=daylight.direction;
   float openSky=1., localSun=1.;
   if(daylight.surfaceBake>.5) {

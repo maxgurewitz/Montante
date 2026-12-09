@@ -1996,6 +1996,7 @@ export class Figure {
       entry.rotation(entry.sword,orbitBasis);
       blade.set(0,1,0).applyQuaternion(orbitBasis);
     }
+    gait?.bladeTurn?.apply(blade, this.root.rotation.y);
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);

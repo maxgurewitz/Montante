@@ -14,6 +14,7 @@ import {
   steer,
   turnSkid,
   SkidApproach,
+  BladeTurn,
   BerserkerArmbands,
   stepFrequency,
   swingTiming,
@@ -1549,6 +1550,7 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
         foot: outside < 0 ? 0 : 1,
         anchor,
       };
+      footprints.beginSkid(groundDirt.boots[turnPlant.foot]);
     }
   }
   if (!turnPlant) return freeLimit;
@@ -1576,6 +1578,7 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
 }
 const bladeStart = new T.Triangle(),
   bladeFinish = new T.Triangle();
+const bladeTurn = new BladeTurn();
 const previousBladeHeel = new T.Matrix4();
 const currentBladeHeel = new T.Matrix4();
 const swordHitbox = new SwordHitbox();
@@ -2041,9 +2044,13 @@ function updateHero(dt: number) {
   let cutting = false;
   if (!whirlwind.active) cutLungeVelocity.set(0,0);
   let catchingFoot: number | undefined;
-  if (whirlwind.active || swing >= 0) {
+  const limitSlash = !flight && !gait.special && !whirlwind.active && !pickup &&
+    (swing >= 0 || gait.bladeTurn?.limited);
+  gait.bladeTurn = limitSlash ? bladeTurn : undefined;
+  if (whirlwind.active || swing >= 0 || limitSlash) {
     hero.bladeHeel.updateWorldMatrix(true, false);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
+    gait.bladeTurn?.begin(previousBladeHeel, dt);
   }
   if(pickup) motion.set(0,0);
   else controls.movement(motion);
@@ -2343,11 +2350,9 @@ function updateHero(dt: number) {
         // Rotate with the loaded edge. If the target is on the trailing side,
         // carry the blade around the back before it crosses the target.
         spinTravel = turn * side < 0 ? turn + side * 2 * Math.PI : turn;
-        if (Math.abs(spinTravel) < Math.PI * 0.75)
-          spinTravel += side * Math.PI * 2;
         // Give a full revolution time to read. Preserve the current pose
         // when extending its windup so a running entry cannot skip frames.
-        const windup = Math.max(attack.windup, Math.abs(spinTravel) * 0.135);
+        const windup = Math.max(attack.windup, Math.abs(spinTravel) * 0.31);
         attackTime *= windup / attack.windup;
         attack.windup = windup;
       }
@@ -2358,18 +2363,14 @@ function updateHero(dt: number) {
     }
     if (spinTravel && previous < cutEnd) {
       const begin = (attack.windup * spinLock) / cutStart;
-      const end = attack.windup + attack.cut;
-      const progress = T.MathUtils.smootherstep(attackTime, begin, end);
-      const center = T.MathUtils.smootherstep(
-        attack.windup + 0.5 * attack.cut,
-        begin,
-        end,
-      );
-      hero.root.rotation.y = spinStart + (spinTravel * progress) / center;
+      // Arrive facing the target at mid-cut. The torso brakes as the arms
+      // accelerate, so their angular speeds do not peak together.
+      const center = attack.windup + .5 * attack.cut;
+      hero.root.rotation.y = spinStart + spinTravel * T.MathUtils.smootherstep(attackTime, begin, center);
     } else if (
       !armArc(gait.special) &&
       (swing >= spinLock || gait.special) &&
-      (!freeFacing || spinTravel)
+      !freeFacing
     ) {
       face(hero, aimAngle, attackDt * 14);
     }
@@ -2485,6 +2486,9 @@ function updateHero(dt: number) {
     groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
+  if(turnPlant && !airborne && !rebound && !stagger && turnPlant.elapsed<.96*turnPlant.duration){
+    footprints.skid(groundDirt.boots[turnPlant.foot],clock,gait.skid ?? 0);
+  } else footprints.endSkid();
   if (airborne && !flight) {
     for(const [i,foot] of groundDirt.boots.entries()) footprints.plant(foot,i===1,clock,1);
     const contact=groundDirt.land(airborne.travel.x, airborne.travel.y);
@@ -2993,6 +2997,7 @@ function reset() {
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();bombs.reset();enemyProjectiles.clear();
+  gait.bladeTurn=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
   delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");

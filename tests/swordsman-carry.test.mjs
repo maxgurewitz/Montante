@@ -812,3 +812,40 @@ test("the free leg counters an airborne slam or bomb throw in the direction of t
     }
   }
 });
+
+test("world-space blade speed stays within the swing budget while a sprinting fighter pivots",async t=>{
+  const {BladeTurn,swingTiming,swingPhase}=await server.ssrLoadModule("/src/motion.ts");
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const figure=new Figure(false,0);
+  t.after(()=>figure.dispose());
+  const direction=()=>figure.bladeTip.getWorldPosition(new Vector3())
+    .sub(figure.bladeHeel.getWorldPosition(new Vector3())).normalize();
+  const yaw=v=>Math.atan2(v.x,-v.z);
+  const timing=swingTiming(1,1);
+  for(const dt of [1/30,1/120])for(const side of [-1,1]){
+    const limiter=new BladeTurn();
+    const gait={phase:0,lean:.42,bank:0,travelAngle:0,carry:1,brace:0};
+    figure.root.rotation.y=Math.PI-.1;
+    figure.animate(0,1,-1,side,0,gait);
+    gait.bladeTurn=limiter;
+    let previous=direction(), limited=false, elapsed=0;
+    // Include a fast rate bonus, changing facing, the opposite guard and recovery.
+    for(let frame=0;frame<2/dt;frame++){
+      figure.bladeHeel.updateWorldMatrix(true,false);
+      limiter.begin(figure.bladeHeel.matrixWorld,dt);
+      elapsed+=dt;
+      gait.phase+=12*dt;
+      if(elapsed<.35)figure.root.rotation.y+=side*8*dt;
+      const phase=swingPhase(elapsed*1.3,timing);
+      figure.animate(elapsed,1,phase>=1 ? -1 : phase,phase>=1 ? -side : side,0,gait);
+      const blade=direction(), turn=yaw(blade)-yaw(previous);
+      const limit=800*Math.PI/180*dt+1e-6;
+      assert.ok(previous.angleTo(blade)<=limit,"3D speed exceeded 800 degrees per second");
+      assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<=limit,"horizontal speed exceeded 800 degrees per second");
+      previous=blade;
+      limited ||= limiter.limited;
+    }
+    assert.ok(limited);
+    assert.equal(limiter.limited,false,"the blade caught the opposite guard");
+  }
+});

@@ -1,4 +1,4 @@
-import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
+import { MathUtils, Vector2, Vector3, type Quaternion, type Matrix4 } from "three";
 import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
@@ -13,6 +13,34 @@ export function sprintCameraEffort(speed:number, winged:boolean) {
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
 export const slashArc = { start: .11, end: .85 } as const;
+
+// Measure the blade after body turning, in world space. A single budget for
+// azimuth and elevation also bounds the angle between successive 3D directions.
+export class BladeTurn {
+  private readonly previous = new Vector3();
+  private budget = 0;
+  limited = false;
+
+  begin(heel: Matrix4, seconds: number) {
+    this.previous.set(0, 1, 0).transformDirection(heel);
+    this.budget = MathUtils.degToRad(800) * seconds;
+  }
+
+  apply(blade: Vector3, bodyYaw: number) {
+    const start = this.previous;
+    const yaw = Math.atan2(start.x, -start.z);
+    const pitch = Math.atan2(start.y, Math.hypot(start.x, start.z));
+    const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
+    const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
+    const travel = Math.hypot(turn, tilt);
+    this.limited = travel > this.budget;
+    if (!this.limited) return;
+    const share = this.budget / travel;
+    const localYaw = yaw + turn * share + bodyYaw;
+    const elevation = pitch + tilt * share;
+    blade.set(Math.sin(localYaw) * Math.cos(elevation), Math.sin(elevation), -Math.cos(localYaw) * Math.cos(elevation));
+  }
+}
 
 // Clip this physics step to the part of the animation that carries the edge
 // through the target. A cancelled windup travels backwards and has no cut.
@@ -149,6 +177,7 @@ export function armArc(move: RunPose["special"]) {
 }
 export interface RunPose {
   slash?: SlashSteps;
+  bladeTurn?: BladeTurn;
   strideScale?: number;
   whirl?: Whirlwind;
   galeEntry?: WhirlwindEntry;
@@ -277,7 +306,7 @@ export function swingTiming(speed: number, alignment: number) {
     brace,
     damage: 1 + 1.5 * carry,
     windup: 0.78 - 0.39 * carry + 0.16 * brace,
-    cut: 0.3 - 0.14 * carry + 0.04 * brace,
+    cut: 0.46 - 0.055 * carry + 0.04 * brace,
     follow: 0.25 + 0.07 * carry + 0.05 * brace,
   };
 }
