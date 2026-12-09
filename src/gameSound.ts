@@ -2,6 +2,7 @@ import { bestiary, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
+import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
@@ -67,6 +68,10 @@ export class GameSound {
   private loading?: Promise<void>;
   private fairyBank?: AudioBuffer;
   private loadingFairy?: Promise<void>;
+  private fieldWind?: AudioBuffer;
+  private loadingWind?: Promise<void>;
+  private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;started:number};
+  private windOffset=0;
   private playbackReady?: Promise<void>;
   private fairyRequest = 0;
   private active = false;
@@ -122,6 +127,10 @@ export class GameSound {
     if (!this.fairyBank && !this.loadingFairy) {
       this.loadingFairy = this.decode(fairyBankURL).then(bank => { this.fairyBank = bank; })
         .catch(() => {}).finally(() => { this.loadingFairy = undefined; });
+    }
+    if (!this.fieldWind && !this.loadingWind) {
+      this.loadingWind=this.decode(windURL).then(buffer=>{this.fieldWind=buffer;})
+        .catch(()=>{}).finally(()=>{this.loadingWind=undefined;});
     }
   }
 
@@ -185,6 +194,13 @@ export class GameSound {
   }
 
   private stopAll() {
+    if(this.windLoop && this.context && this.fieldWind){
+      const {source,gain,started}=this.windLoop, now=this.context.currentTime;
+      this.windOffset=(this.windOffset+now-started)%this.fieldWind.duration;
+      gain.gain.setTargetAtTime(0,now,.035);
+      source.stop(now+.18);
+      this.windLoop=undefined;
+    }
     this.stopSlide();
     this.stopFairyVoice();
     this.mixer?.stopAll();
@@ -192,7 +208,20 @@ export class GameSound {
   }
 
   updateMix() {
-    if (this.active && !this.muted && this.context?.state === "running") this.mixer?.update();
+    const ctx=this.context, mixer=this.mixer;
+    if(!this.active || this.muted || ctx?.state!=="running" || !mixer)return;
+    if(this.fieldWind && !this.windLoop){
+      const source=ctx.createBufferSource(), gain=ctx.createGain();
+      source.buffer=this.fieldWind;
+      source.loop=true;
+      gain.gain.value=0;
+      gain.gain.setTargetAtTime(.24,ctx.currentTime,.36);
+      source.connect(gain).connect(mixer.input("ambient"));
+      source.onended=()=>{source.disconnect();gain.disconnect();};
+      this.windLoop={source,gain,started:ctx.currentTime};
+      source.start(ctx.currentTime,this.windOffset);
+    }
+    mixer.update();
   }
 
   private waveAir?: AudioBuffer;
