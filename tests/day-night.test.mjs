@@ -122,6 +122,73 @@ test("mud retains a darker pigment and more film in clod hollows, with its own b
   }finally{for(const texture of Object.values(detail))texture.dispose();}
 });
 
+test("tufts and turf agree on green and worn patches as the terrain streams past the player",async()=>{
+  const {groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts");
+  const {createGround}=await server.ssrLoadModule("/src/world.ts");
+  const {Scene,Matrix4,Vector3,Vector4}=await import("three");
+  const seed=7189,scene=new Scene(),ground=createGround(scene,seed);
+  const {material,cover,samplePatches}=groundSurface(seed);
+  const clumps=scene.getObjectByName("dead grass"),habitat=clumps.geometry.getAttribute("grassSite");
+  const field=new Vector4(), stand=new Vector3(), matrix=new Matrix4(),root=new Vector3();
+  let initial;
+  try{
+    for(const [x,z] of [[0,0],[-88,144],[0,0]]){
+      ground.update(x,z);cover.update(x,z);
+      let dry=0,green=0,olive=0,cool=0;
+      for(let i=0;i<clumps.count;i++){
+        clumps.getMatrixAt(i,matrix);root.setFromMatrixPosition(matrix);
+        cover.sample(root.x,root.z,field);
+        samplePatches(root.x,root.z,field,stand);
+        assert.ok(Math.abs(habitat.getX(i)-stand.x)<.00002 && Math.abs(habitat.getY(i)-stand.y)<.00002);
+        if(Math.abs(x-root.x)>8 || Math.abs(z-root.z)>8)continue;
+        if(stand.x<.38)dry++;
+        if(stand.x>.59){green++;if(stand.y<.3)cool++;if(stand.y>.7)olive++;}
+      }
+      assert.ok(dry && green && cool && olive,"the playable view lost its mixture of grass stands");
+      if(x===0){
+        const ring=[...habitat.array.slice(0,clumps.count*2)];
+        if(initial)assert.deepEqual(ring,initial);
+        initial=ring;
+      }
+    }
+  }finally{
+    material.dispose();
+    for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
+  }
+});
+
+test("gravel deposits have dirt gaps between their walkable stone pockets",async()=>{
+  const {groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts");
+  const n=161,step=.25;
+  for(const seed of [7189,109]){
+    const {cover,material,sampleSurface}=groundSurface(seed);
+    try{
+      cover.update(0,0);
+      const mix={dirt:0,rock:0,grass:0,damp:0},rock=new Uint8Array(n*n);
+      for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+        sampleSurface((x-80)*step,(z-80)*step,mix);
+        rock[z*n+x]=Number(mix.rock>.5);
+      }
+      let pockets=0,largest=0;
+      for(let i=0;i<rock.length;i++){
+        if(!rock[i])continue;
+        const area=[i];rock[i]=0;
+        for(let j=0;j<area.length;j++){
+          const cell=area[j],x=cell%n;
+          for(const adj of [cell-n,cell+n,x>0?cell-1:-1,x<n-1?cell+1:-1]){
+            if(rock[adj]){rock[adj]=0;area.push(adj);}
+          }
+        }
+        const squareMetres=area.length*step*step;
+        if(squareMetres>1)pockets++;
+        largest=Math.max(largest,squareMetres);
+      }
+      assert.ok(pockets>10,"stone pockets disappeared from the terrain");
+      assert.ok(largest<12,"stone pockets merged into a broad continuous gravel bed");
+    }finally{material.dispose();}
+  }
+});
+
 test("left and right bootprints register at the planted soles, carry the ground mix, and fade on the game clock",async()=>{
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
   const {Object3D,Matrix4,Vector3,Vector4}=await import("three");

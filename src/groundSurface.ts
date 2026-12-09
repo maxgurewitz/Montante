@@ -105,6 +105,7 @@ class GroundCover {
 
 const texels = 256;
 export const bedPeriod = 3.9, shalePeriod = 6.3; // metres across one detail tile
+const patchSize = 128, patchPeriod = 17;
 export const heightRange = .16, slopeRange = 2;
 const index = (x: number,y: number) => 4*((y & (texels-1))*texels + (x & (texels-1)));
 
@@ -154,19 +155,24 @@ export function makeDetail() {
     for (let blade=0; blade<8; blade++) {
       const a=lay+(rand()-.5)*1.8, dx=Math.cos(a), dy=Math.sin(a);
       const x=cx+(rand()-.5)*8, y=cy+(rand()-.5)*8;
-      const len=4+rand()*13, curl=(rand()-.5)*4, value=rand()<.3?36:106+rand()*133;
-      const arch=heightByte*(.012+.022*rand());
-      for (let s=0; s<len; s+=.8) {
-        const t=s/len, bend=curl*t*t;
-        const u=x+s*dx-bend*dy, v=y+s*dy+bend*dx;
-        const ix=Math.floor(u), iy=Math.floor(v);
-        const lift=arch*(.32+.68*Math.sin(Math.PI*t));
-        // A tapered, arched blade has height even when its pigment is dark.
-        for(let oy=0;oy<2;oy++) for(let ox=0;ox<2;ox++) {
-          const i=index(ix+ox,iy+oy);
-          const cover=growth*Math.max(0,1-Math.hypot(ix+ox-u,iy+oy-v)/(1.3-.46*t));
-          bed[i+1]=lerp(bed[i+1],value,.90*cover);
-          bed[i+3]=Math.max(bed[i+3],bed[i+2]+cover*lift);
+      const len=4+rand()*8, curl=(rand()-.5)*2.5, value=rand()<.3?36:106+rand()*133;
+      const arch=heightByte*(.010+.017*rand());
+      // Short, narrow leaves fan out from each crown. The shorter leaf
+      // carries some straw between green blades even inside a healthy stand.
+      for(let leaf=0;leaf<2;leaf++){
+        const length=leaf ? len*.71 : len;
+        const tint=leaf ? .77*value : value;
+        for (let s=0; s<length; s+=.70) {
+          const t=s/length, bend=curl*t*t + leaf*(blade%2 ? 1 : -1)*s*.55;
+          const u=x+s*dx-bend*dy, v=y+s*dy+bend*dx;
+          const ix=Math.floor(u), iy=Math.floor(v);
+          const lift=arch*(.32+.68*Math.sin(Math.PI*t));
+          for(let oy=0;oy<2;oy++) for(let ox=0;ox<2;ox++) {
+            const i=index(ix+ox,iy+oy);
+            const cover=growth*Math.max(0,1-Math.hypot(ix+ox-u,iy+oy-v)/(1.02-.38*t));
+            bed[i+1]=lerp(bed[i+1],tint,.94*cover);
+            bed[i+3]=Math.max(bed[i+3],bed[i+2]+cover*lift);
+          }
         }
       }
     }
@@ -204,7 +210,39 @@ export function makeDetail() {
       shale[i+2+axis]=slope(shale,1,x,y,dx,dy,shalePeriod);
     }
   }
-  return {bed:tile(bed),slopes:tile(slopes),shale:tile(shale)};
+  // Grass vigor and leaf color have separate metre-scale patterns. Warp both
+  // lattices so neighbouring clumps interlock along ragged, uneven edges.
+  // A stone pocket ends both at its own apron and before its neighbour's
+  // apron. Even a broad shale deposit contains continuous paths of dirt.
+  const pocketGrid=7;
+  const pockets=Array.from({length:pocketGrid*pocketGrid},()=>({
+    x:.16+.68*rand(), z:.16+.68*rand(), radius:.39+.22*rand(),
+  }));
+  const wrapPocket=(i:number)=>(i+pocketGrid)%pocketGrid;
+  function pocketCover(x:number,z:number){
+    const ix=Math.floor(x),iz=Math.floor(z);
+    let closest=Infinity,next=Infinity,radius=0;
+    for(let j=iz-1;j<=iz+1;j++)for(let i=ix-1;i<=ix+1;i++){
+      const p=pockets[wrapPocket(j)*pocketGrid+wrapPocket(i)];
+      const distance=(x-i-p.x)**2+(z-j-p.z)**2;
+      if(distance<closest){next=closest;closest=distance;radius=p.radius;}
+      else if(distance<next)next=distance;
+    }
+    const d=Math.sqrt(closest);
+    const gap=T.MathUtils.smoothstep(Math.sqrt(next)-d,.09,.29);
+    return gap*(1-T.MathUtils.smoothstep(d,.60*radius,radius));
+  }
+  const patches=new Uint8Array(patchSize*patchSize*4);
+  for(let y=0;y<patchSize;y++)for(let x=0;x<patchSize;x++){
+    const u=texels*(x+.5)/patchSize, v=texels*(y+.5)/patchSize;
+    const a=u+20*(grain(u+39,v-17,32)-.5), b=v+16*(grain(u-69,v+43,32)-.5);
+    const i=4*(y*patchSize+x);
+    patches[i]=255*(.64*grain(a,b,32)+.36*grain(a+29,b-67,16));
+    patches[i+1]=255*(.70*grain(a-79,b+37,16)+.30*grain(a+17,b-41,8));
+    patches[i+2]=255*pocketCover(a*pocketGrid/texels,b*pocketGrid/texels);
+    patches[i+3]=255;
+  }
+  return {bed:tile(bed),slopes:tile(slopes),shale:tile(shale),patches:tile(patches,patchSize)};
 }
 
 // Shared thresholds for the visible cover and the material under a boot.
@@ -212,20 +250,40 @@ const gravelEdges=[.49,.68] as const, turfEdges=[.41,.57] as const, shaleEdges=[
 const stoneHeight=[.002,.013] as const;
 const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 
-// Both standing tufts and blades in the relief map draw from the same local
-// growing conditions. Dry banks bleach to straw; wetter ground keeps cooler greens.
+// Calibrate against the clumps in the reference: cool fescue, deep meadow
+// green and yellow-green blades; worn ground keeps ochre tips and pale thatch.
+// The colors below are linear reflectances, before sky and sun illumination.
 export const grassPigmentShader = /* glsl */`
-vec3 grassPigment(vec2 site, float blade) {
-  float growth = dot(site, vec2(.74,.26)) + .25*(blade-.5);
-  vec3 color = mix(vec3(.185,.139,.079), vec3(.116,.143,.070), smoothstep(.16,.39,growth));
-  color = mix(color, vec3(.067,.102,.049), smoothstep(.35,.59,growth));
-  color = mix(color, vec3(.087,.126,.078), smoothstep(.57,.84,growth));
-  return color * mix(.83,1.12,blade);
+vec3 grassPigment(vec2 stand, float blade) {
+  vec3 fescue=vec3(.075,.126,.058), meadow=vec3(.043,.111,.023), olive=vec3(.142,.157,.050);
+  vec3 living=mix(fescue,meadow,smoothstep(.16,.51,stand.y));
+  living=mix(living,olive,smoothstep(.52,.84,stand.y));
+  vec3 thatch=mix(vec3(.150,.091,.046),vec3(.275,.207,.122),blade);
+  float vigor=stand.x+.19*(blade-.5);
+  vec3 faded=mix(thatch,vec3(.155,.146,.060),smoothstep(.24,.49,vigor));
+  return mix(faded,living,smoothstep(.38,.59,vigor))*mix(.73,1.13,blade);
+}
+`;
+
+// Use the same packed map and calibration for the ground, standing tufts
+// and surface sampling. The world field shifts the local pattern as it repeats.
+const patchWarp = [.37,-.28,.12,.19] as const;
+const vigorGain = [1.65,.56,.52,.20] as const;
+const familyGain = 1.9;
+const turfBoost = .22;
+const patchGLSL = /* glsl */`
+uniform sampler2D groundPatches;
+vec3 patchMix(vec2 pos,vec4 field) {
+  vec2 uv=pos/${patchPeriod}. + field.b*vec2(${patchWarp[0]},${patchWarp[1]}) + field.a*vec2(${patchWarp[2]},${patchWarp[3]});
+  vec3 clump=texture2D(groundPatches,uv).rgb;
+  float vigor=.53+dot(vec4(clump.r-.5,field.b-.5,field.r-.43,field.a-.5),vec4(${vigorGain.join(",")}));
+  return clamp(vec3(vigor,.5+${familyGain}*(clump.g-.5),clump.b),0.,1.);
 }
 `;
 
 const reliefShader = /* glsl */`
 ${grassPigmentShader}
+${patchGLSL}
 ${rewardLampShader}
 ${daylightShader}
 ${shadowReceiver}
@@ -283,9 +341,11 @@ vec3 groundColor() {
   uv.bedDx=dFdx(uv.bed); uv.bedDy=dFdy(uv.bed);
   uv.shaleDx=dFdx(uv.shale); uv.shaleDy=dFdy(uv.shale);
   float grain=bedAt(uv,vec2(0.)).r;
-  float gravel=smoothstep(${gravelEdges.join(",")},field.g+(grain-.5)*.18);
-  float turf=smoothstep(${turfEdges.join(",")},field.r-gravel*.13+(grain-.5)*.24);
-  float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf);
+  vec3 stand=patchMix(pos,field);
+  float deposit=smoothstep(${gravelEdges.join(",")},field.g+(grain-.5)*.18);
+  float gravel=deposit*stand.z;
+  float turf=smoothstep(${turfEdges.join(",")},field.r-deposit*.13+(grain-.5)*.24+${turfBoost}*(stand.x-.5));
+  float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf)*stand.z;
   float damp=smoothstep(.45,.68,field.a + .13*(.5-grain))*(1.-.72*gravel);
   vec3 view=cameraPosition-terrainWorld;
   float footprint=max(length(dFdx(pos)),length(dFdy(pos)));
@@ -308,11 +368,13 @@ vec3 groundColor() {
   soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
   // bed.g carries the variation painted by each procedural blade stroke.
   float bladeTone=clamp(1.27*bed.g+.32*(bed.a-bed.b),0.,1.);
-  vec3 grass=grassPigment(field.ba,bladeTone);
+  vec3 grass=grassPigment(stand.xy,bladeTone);
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
-  float bladeCover=turf*min(1.,bed.g*1.65);
-  vec3 color=mix(mix(soil,gravelBed,gravel),grass,bladeCover);
+  float leafy=smoothstep(.37,.66,stand.x);
+  float bladeCover=turf*mix(min(1.,bed.g*1.12),smoothstep(.015,.38,bed.g),leafy);
+  // Pebbles sit in the earth. Fine gravel stains it between the chips.
+  vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
 
   vec3 sun=daylight.direction;
@@ -360,10 +422,10 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v4";
+  material.customProgramCacheKey = () => "ground-relief-v5";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
-      liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},
+      liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},
       mudHorizon:{value:horizons[3]},mudMaterial:{value:mudMaterial},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
@@ -380,6 +442,16 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   });
   const field=new T.Vector4(),bed=new T.Vector3(),shale=new T.Vector3();
   const bedBytes=detail.bed.image.data as Uint8Array,shaleBytes=detail.shale.image.data as Uint8Array;
+  const patchBytes=detail.patches.image.data as Uint8Array, stand=new T.Vector3();
+  function samplePatches(x:number,z:number,field:T.Vector4,out:T.Vector3){
+    const u=x/patchPeriod+field.z*patchWarp[0]+field.w*patchWarp[2];
+    const v=z/patchPeriod+field.z*patchWarp[1]+field.w*patchWarp[3];
+    sampleTexel(patchBytes,patchSize,u*patchSize-.5,v*patchSize-.5,out);
+    return out.set(
+      .53+vigorGain[0]*(out.x-.5)+vigorGain[1]*(field.z-.5)+vigorGain[2]*(field.x-.43)+vigorGain[3]*(field.w-.5),
+      .5+familyGain*(out.y-.5),out.z
+    ).clampScalar(0,1);
+  }
   function sampleSurface(x:number,z:number,out:GroundMix){
     let grass=0,rock=0,damp=0;
     for(const [dx,dz] of soleSamples){
@@ -390,12 +462,16 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
       sampleTexel(shaleBytes,texels,((.8*px-.6*pz)/shalePeriod+.17*field.z)*texels-.5,
         ((.6*px+.8*pz)/shalePeriod+.17*field.z)*texels-.5,shale);
       const grain=bed.x-.5;
-      const gravel=T.MathUtils.smoothstep(field.y+.18*grain,...gravelEdges);
-      const turf=T.MathUtils.smoothstep(field.x-.13*gravel+.24*grain,...turfEdges);
-      const stones=T.MathUtils.smoothstep(field.y+.16*grain,...shaleEdges)*(1-.89*turf);
+      samplePatches(px,pz,field,stand);
+      const deposit=T.MathUtils.smoothstep(field.y+.18*grain,...gravelEdges);
+      const gravel=deposit*stand.z;
+      const turf=T.MathUtils.smoothstep(field.x-.13*deposit+.24*grain+turfBoost*(stand.x-.5),...turfEdges);
+      const stones=T.MathUtils.smoothstep(field.y+.16*grain,...shaleEdges)*(1-.89*turf)*stand.z;
       const chip=stones*T.MathUtils.smoothstep(shale.y*heightRange*stones,...stoneHeight);
       // Matted turf cushions the sole even between individual visible blades.
-      const straw=turf*(.52+.48*Math.min(1,bed.y*1.65));
+      const leafy=T.MathUtils.smoothstep(stand.x,.37,.66);
+      const blades=lerp(Math.min(1,bed.y*1.12),T.MathUtils.smoothstep(bed.y,.015,.38),leafy);
+      const straw=turf*(.52+.48*blades);
       damp+=(1-chip)*(1-straw)*(1-gravel)*T.MathUtils.smoothstep(field.w-.13*grain,.45,.68);
       grass+=(1-chip)*straw;
       rock+=chip+(1-chip)*(1-straw)*gravel;
@@ -405,5 +481,5 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
     out.dirt=Math.max(0,1-out.grass-out.rock);
     return out;
   }
-  return { material, cover, sampleSurface, lampUniforms };
+  return { material, cover, samplePatches, sampleSurface, lampUniforms };
 }

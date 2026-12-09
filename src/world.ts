@@ -21,13 +21,14 @@ function grassTuft() {
     const angle = rand() * Math.PI * 2;
     const dx = Math.sin(angle), dz = Math.cos(angle);
     const radius = .105 * Math.sqrt(rand()), x = dx * radius, z = dz * radius;
-    const h = .09 + rand() * .18, lean = .04 + rand() * .15;
-    const w = .011 + rand() * .009;
+    const h = .09 + rand() * .15, lean = .025 + rand() * .10;
+    const w = .0055 + rand() * .006;
     const left = [x - dz*w, 0, z + dx*w], right = [x + dz*w, 0, z - dx*w];
     const bend = [x + dx*lean*.4, h*.75, z + dz*lean*.4];
     const tip = [x + dx*lean, h, z + dz*lean];
-    const mid = [bend[0]+dz*w*.75, bend[1], bend[2]-dx*w*.75];
-    positions.push(...left,...right,...mid,...left,...mid,...bend,...bend,...mid,...tip);
+    const midL = [bend[0]-dz*w*.52,bend[1],bend[2]+dx*w*.52];
+    const midR = [bend[0]+dz*w*.52,bend[1],bend[2]-dx*w*.52];
+    positions.push(...left,...right,...midR,...left,...midR,...midL,...midL,...midR,...tip);
     const tone = rand();
     for (const light of [.32,.32,.79,.32,.79,.72,.72,.79,1])
       blades.push(tone,light);
@@ -40,18 +41,18 @@ function grassTuft() {
 }
 
 export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
-  const { material, cover, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
+  const { material, cover, samplePatches, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
   ground.name = "ground";
 
-  const cell = 8, reach = 4, maxTufts = 32;
-  const capacity = (2*reach+1)**2 * maxTufts;
+  const cell = 8, reach = 4, patchRows = 4, maxPerPatch = 5;
+  const capacity = (2*reach+1)**2 * patchRows**2 * maxPerPatch;
   const grass = new THREE.InstancedMesh(grassTuft(), new THREE.MeshBasicMaterial({side:THREE.DoubleSide}), capacity);
   const habitat = new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
   habitat.setUsage(THREE.DynamicDrawUsage);
   grass.geometry.setAttribute("grassSite",habitat);
-  const rootField = new THREE.Vector4();
+  const rootField = new THREE.Vector4(), stand = new THREE.Vector3();
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.daylight=dayNight.uniform;
     shader.uniforms.fairyPosition={value:fairyPosition};
@@ -61,9 +62,14 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb*=tuftPigment*(daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow);`);
     shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite;\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-      float tone=clamp(bladePigment.x+.18*(bladePigment.y-.65),0.,1.);
-      tuftPigment=grassPigment(grassSite,tone)*bladePigment.y*1.09;
-      tuftNormal=normalize(mat3(instanceMatrix)*normal);
+      // The oldest outer blades bleach first, particularly in a thinning clump.
+      float tone=clamp(bladePigment.x+.28*(bladePigment.y-.65),0.,1.);
+      vec2 leaf=grassSite;
+      leaf.x-=(1.-smoothstep(.26,.80,grassSite.x))*(.18+.30*bladePigment.x)*bladePigment.y;
+      tuftPigment=grassPigment(leaf,tone)*bladePigment.y*1.12;
+      mat3 basis=mat3(instanceMatrix);
+      vec3 scaleSq=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+      tuftNormal=normalize(basis*(normal/scaleSq));
       tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
       #include <project_vertex>`);
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
@@ -97,21 +103,28 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
       for (let a = cx-reach; a <= cx+reach; a++) {
         const rand = random(Math.imul(a,73856093) ^ Math.imul(b,19349663) ^ seed ^ 271883);
         rand();
-        const patches = 2;
-        for (let p = 0; p < patches; p++) {
-          const px = (a+rand())*cell, pz = (b+rand())*cell;
-          const spread = .45 + rand()*1.15, angle = rand()*Math.PI;
-          const tufts = 5 + Math.floor(rand()*12);
+        for (let p = 0; p < patchRows**2; p++) {
+          const px=(a+(p%patchRows+rand())/patchRows)*cell;
+          const pz=(b+(Math.floor(p/patchRows)+rand())/patchRows)*cell;
           if (rand() > cover.tuftDensity(px,pz)) continue;
+          cover.sample(px,pz,rootField);
+          samplePatches(px,pz,rootField,stand);
+          const spread=.34+rand()*.64, angle=rand()*Math.PI;
+          const tufts=1+Math.round((maxPerPatch-1)*stand.x);
           for (let i = 0; i < tufts; i++) {
             const u = (rand()-rand())*spread*1.6, v = (rand()-rand())*spread*.7;
             tuft.position.set(px+u*Math.cos(angle)-v*Math.sin(angle), groundY,
               pz+u*Math.sin(angle)+v*Math.cos(angle));
             tuft.rotation.y = rand()*Math.PI*2;
-            tuft.scale.setScalar(.58 + rand()*.8);
-            tuft.updateMatrix();
+            const size=.58+rand()*.8;
             cover.sample(tuft.position.x,tuft.position.z,rootField);
-            habitat.setXY(count,rootField.z,rootField.w);
+            samplePatches(tuft.position.x,tuft.position.z,rootField,stand);
+            // Green hummocks stand up; the same blades lie flatter and
+            // expose their straw ends around a worn patch.
+            const width=size*(.86+.32*stand.x);
+            tuft.scale.set(width,size*(.38+1.02*stand.x),width);
+            tuft.updateMatrix();
+            habitat.setXY(count,stand.x,stand.y);
             grass.setMatrixAt(count++,tuft.matrix);
           }
         }

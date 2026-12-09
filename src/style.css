@@ -200,32 +200,42 @@ small {
 #desktop-controls { display:none; }
 #game[data-controls="desktop"][data-mode="playing"] #desktop-controls {
   display:flex;
-  align-items:baseline;
-  justify-content:center;
-  flex-wrap:wrap;
-  gap:6px 15px;
+  align-items:center;
+  max-width:100%;
+  box-sizing:border-box;
+  gap:clamp(8px,1.4vw,18px);
   padding:7px 12px;
   background:#1c1515bd;
   color:#eadbc2;
-  font:small-caps 15px/1.35 Georgia, "Times New Roman", serif;
+  font:small-caps clamp(12px,1.65vw,15px)/1.35 Georgia, "Times New Roman", serif;
   letter-spacing:.045em;
 }
 #hint, .control span {
   font:small-caps 12px/1.4 Georgia, "Times New Roman", serif;
   letter-spacing:.065em;
 }
-#desktop-controls > span { white-space:nowrap; }
+.key-hints, .ability-cooldowns { align-items:center; flex-wrap:wrap; gap:5px clamp(6px,1.25vw,15px); }
+.key-hints { display:flex; min-width:0; }
+.key-hints > span, .ability-cooldowns > span { white-space:nowrap; }
 #desktop-controls kbd { color:#fff2da; font:inherit; font-size:.92em; border:1px solid #ab8e6973; border-radius:3px; padding:1px 4px; }
-#desktop-controls small {
+.ability-cooldowns {
   display:none;
-  margin-top:4px;
+  flex:none;
+  flex-wrap:nowrap;
+  padding-inline-start:clamp(7px,1.25vw,15px);
+  border-inline-start:1px solid #ab8e6960;
   color:#d9cdbb;
-  font:normal 12px/1.25 Georgia,"Times New Roman",serif;
-  text-transform:none;
-  letter-spacing:.02em;
+  font-size:.88em;
 }
-#game[data-bombs] #desktop-leap small,
-#game[data-whirlwind] #desktop-attack small { display:block; }
+.ability-cooldowns > span { display:none; align-items:center; gap:.25em; }
+#game:is([data-bombs],[data-whirlwind]) .ability-cooldowns,
+#game[data-bombs] .bomb-indicator, #game[data-whirlwind] .whirl-indicator { display:flex; }
+@media (max-width:720px) {
+  .key-hints, .ability-cooldowns { column-gap:6px; letter-spacing:.01em; }
+}
+@media (max-width:560px) {
+  .ability-cooldowns { flex-direction:column; align-items:flex-start; }
+}
 .charge-ring {
   display:inline-block; width:1.15em; height:1.15em; margin-left:.2em; vertical-align:-.19em;
   border-radius:50%;
@@ -251,8 +261,8 @@ small {
   pointer-events: auto;
   touch-action: none;
 }
-#game[data-bombs] :is(#leap,#desktop-leap) { --ring-fill:var(--bomb-fill); --ring-color:#ffcb83; }
-#game[data-whirlwind] :is(#blade,#desktop-attack) { --ring-fill:var(--whirl-fill); --ring-color:#afdedb; }
+#game[data-bombs] :is(#leap,.bomb-indicator) { --ring-fill:var(--bomb-fill); --ring-color:#ffcb83; }
+#game[data-whirlwind] :is(#blade,.whirl-indicator) { --ring-fill:var(--whirl-fill); --ring-color:#afdedb; }
 #game[data-bombs] #leap::after,
 #game[data-whirlwind] #blade::after {
   content:"";

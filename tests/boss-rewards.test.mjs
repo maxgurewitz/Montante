@@ -325,7 +325,7 @@ test("the lift carries the original terrain footprint and seats it flush at both
       mat.onBeforeCompile(shader);return shader;
     };
     const field=shaderFor(material), patch=shaderFor(roof.material);
-    for(const key of ["groundCover","groundBed","groundSlopes","groundShale","fairyPosition"])
+    for(const key of ["groundCover","groundPatches","groundBed","groundSlopes","groundShale","fairyPosition"])
       assert.equal(patch.uniforms[key].value,field.uniforms[key].value);
     assert.equal(field.uniforms.liftOpening.value,opening);
     assert.equal(patch.uniforms.liftOpening.value.w,0);
