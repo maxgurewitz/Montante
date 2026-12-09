@@ -1,4 +1,4 @@
-import { Box3, Matrix4, Mesh, Triangle, Vector3 } from "three";
+import { Box3, Matrix4, Mesh, Quaternion, Triangle, type Vector2, Vector3 } from "three";
 import { ConvexHull } from "three/addons/math/ConvexHull.js";
 import { skinCells } from "./skinCells";
 import { greatsword, swordPoint } from "./greatsword";
@@ -88,6 +88,49 @@ export class BladeVolume {
       if (Number.isFinite(first)) return {point: new Vector3().fromBufferAttribute(skin, first).applyMatrix4(mesh.matrixWorld), depth: 0};
     } else {
       for (let i = 0; i < skin.count; i++) if (inside(i)) return {point: this.sample.clone(), depth: 0};
+    }
+  }
+}
+
+// A chord between distant tip positions cuts inside the arc. Bound the arc per
+// contact test so even the extended whirlwind blade follows the rotating edge.
+export class BladeSweepPath {
+  private readonly startPosition = new Vector3();
+  private readonly endPosition = new Vector3();
+  private readonly startRotation = new Quaternion();
+  private readonly endRotation = new Quaternion();
+  private readonly startScale = new Vector3();
+  private readonly endScale = new Vector3();
+  private readonly position = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly scale = new Vector3();
+  private readonly from = new Matrix4();
+  private readonly to = new Matrix4();
+
+  private sample(time: number, out: Matrix4) {
+    return out.compose(
+      this.position.lerpVectors(this.startPosition, this.endPosition, time),
+      this.rotation.slerpQuaternions(this.startRotation, this.endRotation, time),
+      this.scale.lerpVectors(this.startScale, this.endScale, time),
+    );
+  }
+
+  trace(start: Matrix4, end: Matrix4, interval: Vector2, dt: number,
+    visit: (from: Matrix4, to: Matrix4, stepTime: number) => void) {
+    start.decompose(this.startPosition, this.startRotation, this.startScale);
+    end.decompose(this.endPosition, this.endRotation, this.endScale);
+    const span = interval.y - interval.x;
+    const radians = this.startRotation.angleTo(this.endRotation) * span;
+    const steps = Math.max(1, Math.ceil(radians / (Math.PI / 9)));
+    const stepTime = dt * span / steps;
+    if (interval.x === 0) this.from.copy(start);
+    else this.sample(interval.x, this.from);
+    for (let i = 1; i <= steps; i++) {
+      const t = i === steps ? interval.y : interval.x + span * i / steps;
+      if (t === 1) this.to.copy(end);
+      else this.sample(t, this.to);
+      visit(this.from, this.to, stepTime);
+      this.from.copy(this.to);
     }
   }
 }

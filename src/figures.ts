@@ -24,6 +24,7 @@ import * as THREE from "three";
 import {
   armArc,
   cutProgress,
+  slashArc,
   cutStart,
   cutEnd,
   runningFoot,
@@ -1870,7 +1871,7 @@ export class Figure {
     const guardSide = d * (1 - 2 * settle);
     // One continuous arc: coil beyond the shoulder, accelerate through
     // contact, then let the tip overshoot before settling in the far guard.
-    const sweep = THREE.MathUtils.smootherstep(a, 0.11, 0.85);
+    const sweep = THREE.MathUtils.smootherstep(a, slashArc.start, slashArc.end);
     const coil = Math.sin(Math.PI * wind);
     const overshoot = Math.sin(Math.PI * settle);
     const rightGuard=d>0 ? 1-sweep : sweep;

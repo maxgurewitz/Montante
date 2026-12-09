@@ -11,6 +11,18 @@ export function sprintCameraEffort(speed:number, winged:boolean) {
 }
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
+export const slashArc = { start: .11, end: .85 } as const;
+
+// Clip this physics step to the part of the animation that carries the edge
+// through the target. A cancelled windup travels backwards and has no cut.
+export function swordContactInterval(previous: number, next: number, special: RunPose["special"], interval: Vector2) {
+  const start = special ? cutStart : slashArc.start;
+  const end = special ? cutEnd : slashArc.end;
+  if (previous < 0 || next <= previous || next <= start || previous >= end) return false;
+  const advance = next - previous;
+  interval.set(Math.max(0, (start - previous) / advance), Math.min(1, (end - previous) / advance));
+  return true;
+}
 
 // Faster turns overload the outside boot at a shallower angle. Keep the
 // entry speed for the whole catch so braking cannot shorten it mid-step.

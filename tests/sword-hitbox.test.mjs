@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Texture, TextureLoader, Triangle, Vector3 } from "three";
+import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, SwordHitbox, BladeVolume, bladeLength, bladeContact, ramContact, trunkContact;
+let server, SwordHitbox, BladeSweepPath, BladeVolume, swordContactInterval, bladeLength, bladeContact, ramContact, trunkContact;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ SwordHitbox, BladeVolume } = await server.ssrLoadModule("/src/swordHitbox.ts"));
+  ({ SwordHitbox, BladeVolume, BladeSweepPath } = await server.ssrLoadModule("/src/swordHitbox.ts"));
+  ({ swordContactInterval } = await server.ssrLoadModule("/src/motion.ts"));
   ({ bladeLength } = await server.ssrLoadModule("/src/greatsword.ts"));
   ({ bladeContact } = await server.ssrLoadModule("/src/sever.ts"));
   ({ ramContact } = await server.ssrLoadModule("/src/chimeraRam.ts"));
@@ -94,6 +95,80 @@ test("between-frame edge and tip grazes hit enemy skin, the ram and bark in eith
       mesh.material.dispose();
     }
   }
+});
+
+test("side cuts stay live into follow-through while cancelled cuts and the slam lift stay harmless", () => {
+  const interval = new Vector2();
+  for (const [previous,next,special,expected] of [
+    [-1,0,undefined,false], [.04,.10,undefined,false], [.24,.29,undefined,true],
+    [.65,.67,undefined,true], [.71,.80,undefined,true], [.86,.97,undefined,false],
+    [.24,.19,undefined,false], [.24,.24,undefined,false],
+    [.18,.28,"slam",false], [.39,.51,"slam",true], [.70,.82,"backSlam",false],
+  ]) assert.equal(swordContactInterval(previous,next,special,interval),expected);
+  for (const [a,b,special,lo,hi] of [
+    [.09,.13,undefined,.5,1], [.84,.89,undefined,0,.2],
+    [.28,.32,"backSlam",.5,1], [.64,.68,"slam",0,.5],
+  ]) {
+    assert.ok(swordContactInterval(a,b,special,interval));
+    assert.ok(interval.distanceTo(new Vector2(lo,hi)) < 1e-8);
+  }
+});
+
+test("fast rotating blades reach the outside of the arc between frames in both directions", () => {
+  const path = new BladeSweepPath(), volume = new SwordHitbox();
+  const pose = radians => new Matrix4().makeRotationZ(radians).setPosition(2,1,-3);
+  for (const direction of [-1,1]) for (const extended of [false,true]) {
+    const from = pose(-direction * Math.PI/3), to = pose(direction * Math.PI/3);
+    const length = bladeLength * (extended ? 1.5 : 1);
+    const touched = target(2,1+length,-3), beyond = target(2,1+length+.3,-3);
+    const single = sweep(from,to,extended,volume);
+    assert.ok(!bladeContact(touched,single.a,single.b,volume), "the single chord misses the tip's arc");
+    let time = 0, hit = false, outside = false;
+    path.trace(from,to,new Vector2(0,1),.02,(a,b,dt) => {
+      const ribbon = sweep(a,b,extended,volume);
+      hit ||= !!bladeContact(touched,ribbon.a,ribbon.b,volume);
+      outside ||= !!bladeContact(beyond,ribbon.a,ribbon.b,volume);
+      time += dt;
+    });
+    assert.ok(hit && !outside);
+    assert.ok(Math.abs(time-.02)<1e-9);
+    // Keep only the first quarter of that movement. The rest belongs to recovery.
+    path.trace(from,to,new Vector2(0,.25),.02,(a,b) => {
+      const ribbon = sweep(a,b,extended,volume);
+      assert.ok(!bladeContact(touched,ribbon.a,ribbon.b,volume));
+    });
+    for (const mesh of [touched,beyond]) { mesh.geometry.dispose(); mesh.material.dispose(); }
+  }
+});
+
+test("the animated steel contacts skin at the opening, middle and finish of either slash", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { Figure } = await server.ssrLoadModule("/src/figures.ts");
+  const hero = new Figure(false,0), path = new BladeSweepPath(), interval = new Vector2();
+  const volume = new SwordHitbox();
+  try {
+    for (const side of [-1,1]) for (const speed of [0,1]) {
+      const gait = { phase: .6, lean: .42*speed, bank: 0, travelAngle: 0, carry: speed, brace: 0 };
+      const pose = phase => {
+        hero.animate(phase,speed,phase,side,0,gait);
+        hero.bladeHeel.updateWorldMatrix(true,false);
+        return hero.bladeHeel.matrixWorld.clone();
+      };
+      for (const phase of [.23,.49,.75]) {
+        const point = new Vector3(0,bladeLength*.92,0).applyMatrix4(pose(phase));
+        const mesh = target(...point.toArray());
+        const previous = phase-.008, next = phase+.008;
+        assert.ok(swordContactInterval(previous,next,undefined,interval));
+        let hit = false;
+        path.trace(pose(previous),pose(next),interval,.02,(a,b) => {
+          const ribbon = sweep(a,b,false,volume);
+          hit ||= !!bladeContact(mesh,ribbon.a,ribbon.b,volume);
+        });
+        assert.ok(hit, `missed blade at phase ${phase}, speed ${speed}, side ${side}`);
+        mesh.geometry.dispose(); mesh.material.dispose();
+      }
+    }
+  } finally { hero.dispose(); }
 });
 
 test("fitting the point extends ordinary, boss and tree contact, including the swept bevel", () => {

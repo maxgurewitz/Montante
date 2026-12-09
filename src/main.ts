@@ -19,6 +19,8 @@ import {
   swingTiming,
   swingPhase,
   cutProgress,
+  slashArc,
+  swordContactInterval,
   cutStart,
   cutEnd,
   sprintSpeed,
@@ -55,7 +57,7 @@ import { BloodSpill, type BloodReceiver } from "./blood";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, graftSections, pointCenter, pointStandZ } from "./greatsword";
-import { SwordHitbox } from "./swordHitbox";
+import { BladeSweepPath, SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
@@ -1132,6 +1134,8 @@ function strike(x: number, z: number) {
     if (flight || !bombCast.released) return false;
     clearBombCast();
   }
+  // A dodge can cancel the previous swing between physics steps.
+  if (wounds.size) finishWounds(0, true);
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
@@ -1573,6 +1577,8 @@ const bladeStart = new T.Triangle(),
 const previousBladeHeel = new T.Matrix4();
 const currentBladeHeel = new T.Matrix4();
 const swordHitbox = new SwordHitbox();
+const bladePath = new BladeSweepPath();
+const contactInterval = new T.Vector2();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
 const wounds = new Map<Enemy, { blow: Blow; score: number; age: number }>();
@@ -1651,8 +1657,59 @@ function detonateBomb(center:T.Vector3, strike:number) {
   }
 }
 
-function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
-  swordHitbox.sweep(previousBladeHeel, currentBladeHeel, ownedRewards.has("grafted-point"), slamReach, impact);
+function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
+  const galeSpin = whirlwind.active ? whirlwind.direction * whirlwind.weight : 0;
+  bladeStart.a.setFromMatrixPosition(from);
+  bladeFinish.c.setFromMatrixPosition(to);
+  const length = hero.restingBladeLength;
+  bladeStart.b.set(0,length,0).applyMatrix4(from);
+  bladeStart.c.set(0,length,0).applyMatrix4(to);
+  bladeFinish.a.copy(bladeStart.a);
+  bladeFinish.b.copy(bladeStart.c);
+  groundDirt.bladeSweep(
+    bladeStart.a,
+    bladeStart.b,
+    bladeFinish.c,
+    bladeFinish.b,
+    dt,
+    galeSpin,
+  );
+  const radius = gait.special && !slamImpact ? slamRadius(lastLeapPeak) : 0;
+  const slamReach = radius * slamDamageFraction;
+  let contact: T.Vector3 | undefined;
+  if (
+    gait.special &&
+    !slamImpact &&
+    bladeStart.c.y <= groundY + 0.04
+  ) {
+    const tip = bladeStart.c,
+      heel = bladeFinish.c;
+    const t = T.MathUtils.clamp(
+      (heel.y - groundY) / Math.max(0.001, heel.y - tip.y),
+      0,
+      1,
+    );
+    contact = heel.clone().lerp(tip, t);
+    if(radius){
+      waveStruck.clear();
+      slamWave.start(contact,radius);
+    }
+    groundDirt.slam(contact,slamReach);
+    sound.slam(contact,radius);
+    shake = Math.max(shake, .23 + .018*radius);
+    slamImpact = true;
+  }
+  bladeContacts(from,to,dt,slamReach,contact);
+  if (gait.special && slamImpact && slamWave.mesh.visible) {
+    // A target already hit by the blade keeps its stronger hit reaction.
+    for (const e of struck) waveStruck.add(e);
+    for (const e of wounds.keys()) waveStruck.add(e);
+    if (boss && bossHit) waveStruck.add(boss);
+  }
+}
+
+function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: number, impact?: T.Vector3) {
+  swordHitbox.sweep(from, to, ownedRewards.has("grafted-point"), slamReach, impact);
   // Backsteps still aim through the fighter's limited arm arc. At touchdown
   // the pressure spreads to either side of the point where the blade landed.
   const inReach = impact && slamReach > 0
@@ -1697,9 +1754,7 @@ function bladeContacts(dt: number, slamReach: number, impact?: T.Vector3) {
       );
       if (!hit || !inReach(hit.point)) continue;
       const blow = swordBlow(hit.point,dt);
-      const edgeAxis = new T.Vector3(1, 0, 0).applyQuaternion(
-        hero.bladeHeel.getWorldQuaternion(new T.Quaternion()),
-      );
+      const edgeAxis = new T.Vector3().setFromMatrixColumn(to, 0).normalize();
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis));
       if (!wounds.has(e)) sound.cut(hit.point, Math.min(1, blow.speed/16), e.hp<=1);
       if (e.hp > 1) {
@@ -1983,8 +2038,8 @@ function updateHero(dt: number) {
   let cutting = false;
   if (!whirlwind.active) cutLungeVelocity.set(0,0);
   let catchingFoot: number | undefined;
-  if (whirlwind.active || (swing >= 0 && swing < cutEnd)) {
-    hero.bladeHeel.getWorldPosition(bladeStart.a);
+  if (whirlwind.active || swing >= 0) {
+    hero.bladeHeel.updateWorldMatrix(true, false);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
   }
   if(pickup) motion.set(0,0);
@@ -2244,6 +2299,7 @@ function updateHero(dt: number) {
       sound.swing(false,.82,whirlwind.direction);
     }
     cutting=whirlwind.weight>.16;
+    contactInterval.set(0, 1);
   } else if (unwinding) {
     swing = Math.max(0, swing - (attackDt * cutStart) / 0.14);
     if (swing === 0) {
@@ -2255,9 +2311,11 @@ function updateHero(dt: number) {
     (leavingFollowThrough || motion.lengthSq() > 0.06)
   ) {
     leavingFollowThrough = true;
+    const previous = swing;
     // Blend back into the opposite guard while resuming locomotion.
     swing = Math.min(1, swing + (attackDt * (1 - cutEnd)) / (gait.special ? .30 : .13));
     attackTime += attackDt;
+    cutting = swordContactInterval(previous, swing, gait.special, contactInterval);
     if (swing >= 1) {
       swing = -1;
       leavingFollowThrough = false;
@@ -2324,7 +2382,7 @@ function updateHero(dt: number) {
     }
     if (previous < cutStart && swing >= cutStart)
       sound.swing(!!gait.special, attack.carry, side);
-    cutting = swing >= cutStart && previous < cutEnd;
+    cutting = swordContactInterval(previous, swing, gait.special, contactInterval);
     if (swing >= 1) {
       swing = -1;
       side *= -1;
@@ -2429,60 +2487,15 @@ function updateHero(dt: number) {
   }
   const galeSpin = cutting && whirlwind.active ? whirlwind.direction * whirlwind.weight : 0;
   if (cutting) {
-    hero.bladeHeel.getWorldPosition(bladeFinish.c);
+    hero.bladeHeel.updateWorldMatrix(true, false);
     currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
     if (whirlwind.active && !ownedRewards.has("grafted-point")) {
       previousBladeHeel.scale(whirlwindBladeScale);
       currentBladeHeel.scale(whirlwindBladeScale);
     }
-    // Both cutting triangles and the padded hitbox follow the same two blade poses.
-    const length = hero.restingBladeLength;
-    bladeStart.b.set(0,length,0).applyMatrix4(previousBladeHeel);
-    bladeStart.c.set(0,length,0).applyMatrix4(currentBladeHeel);
-    bladeFinish.a.copy(bladeStart.a);
-    bladeFinish.b.copy(bladeStart.c);
-    groundDirt.bladeSweep(
-      bladeStart.a,
-      bladeStart.b,
-      bladeFinish.c,
-      bladeFinish.b,
-      dt,
-      galeSpin,
-    );
-    const radius = gait.special && !slamImpact ? slamRadius(lastLeapPeak) : 0;
-    const slamReach = radius * slamDamageFraction;
-    let contact: T.Vector3 | undefined;
-    if (
-      gait.special &&
-      !slamImpact &&
-      bladeStart.c.y <= groundY + 0.04
-    ) {
-      const tip = bladeStart.c,
-        heel = bladeFinish.c;
-      const t = T.MathUtils.clamp(
-        (heel.y - groundY) / Math.max(0.001, heel.y - tip.y),
-        0,
-        1,
-      );
-      contact = heel.clone().lerp(tip, t);
-      if(radius){
-        waveStruck.clear();
-        slamWave.start(contact,radius);
-      }
-      groundDirt.slam(contact,slamReach);
-      sound.slam(contact,radius);
-      shake = Math.max(shake, .23 + .018*radius);
-      slamImpact = true;
-    }
-    bladeContacts(dt,slamReach,contact);
-    if (gait.special && slamImpact && slamWave.mesh.visible) {
-      // A target already hit by the blade keeps its stronger hit reaction.
-      for (const e of struck) waveStruck.add(e);
-      for (const e of wounds.keys()) waveStruck.add(e);
-      if (boss && bossHit) waveStruck.add(boss);
-    }
+    bladePath.trace(previousBladeHeel, currentBladeHeel, contactInterval, dt, traceBladeStep);
   }
-  if (wounds.size) finishWounds(dt, whirlwind.active ? !cutting : swing >= cutEnd || swing < 0);
+  if (wounds.size) finishWounds(dt, !cutting || contactInterval.y < 1);
   if (whirlwind.active && whirlwind.finished) stopWhirlwind(true);
   wind.updatePoints(dt, cutting && !galeSpin, bladeFinish.c, bladeFinish.b);
   galeWind.updatePoints(dt, galeSpin !== 0, bladeFinish.c, bladeFinish.b, 1.42 * Math.abs(galeSpin));
@@ -2587,7 +2600,7 @@ function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
       fatalBossCut.age += dt;
-      if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || swing >= cutEnd))) {
+      if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end)))) {
         if (!firstBossDefeated) {
           firstBossDefeated = true;
           spawnBag.length = 0;
