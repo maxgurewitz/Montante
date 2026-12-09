@@ -646,3 +646,96 @@ test("enemy spray catches on the fitted breastplate, shoulder wings and moving t
   blood.reset();
   plates.forEach((m,i)=>assert.equal(m.material,clean[i]));
 });
+
+test("a standing cut passes on one foot, then gathers the rear boot after contact", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
+  const {cutProgress}=await server.ssrLoadModule("/src/motion.ts");
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  const boots=["foot-left","foot-right"].map(name=>hero.root.getObjectByName(name));
+  const toe=i=>boots[i].localToWorld(new Vector3(0,-.0786,-.13));
+  for(const side of [-1,1]){
+    hero.root.position.set(0,0,0);
+    const gait={phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0};
+    hero.animate(0,0,-1,side,0,gait);
+    const steps=new SlashSteps(), start=boots.map((_,i)=>toe(i));
+    steps.begin(boots,gait.phase,0,side);gait.slash=steps;
+    const rear=1-steps.lead, contacts=[], lifts=[0,0];
+    for(let frame=0;frame<=100;frame++){
+      const a=frame/100;
+      hero.root.position.z=-steps.passDistance(0)*cutProgress(a);
+      hero.animate(a,0,a,side,0,gait);
+      if(steps.landed!==undefined)contacts.push(steps.landed);
+      if(a<.60)assert.ok(Math.abs(toe(rear).z-start[rear].z)<.006,"rear toe slid before push-off");
+      for(let i=0;i<2;i++)lifts[i]=Math.max(lifts[i],toe(i).y-start[i].y);
+    }
+    assert.deepEqual(contacts,[steps.lead,rear]);
+    for(let i=0;i<2;i++){
+      assert.ok(lifts[i]>.07,"boot never cleared the floor");
+      assert.ok(Math.abs(start[i].z-toe(i).z-.48)<.015,"both feet must finish under the advanced pelvis");
+    }
+  }
+});
+
+test("walking and sprinting slashes retain alternating planted toes while the chest turns across travel", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
+  const {stepFrequency,stanceFraction,swingTiming,swingPhase}=await server.ssrLoadModule("/src/motion.ts");
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  const boots=["foot-left","foot-right"].map(name=>hero.root.getObjectByName(name));
+  const toe=i=>boots[i].localToWorld(new Vector3(0,-.0786,-.13));
+  const peaks=[];
+  for(const pace of [.4,1])for(const direction of [-1,1]){
+    const speed=7.5*pace,dt=1/60, yaw=direction*Math.PI/2, steps=new SlashSteps();
+    const gait={phase:.31,lean:.42*pace,bank:0,travelAngle:-yaw,carry:0,brace:pace};
+    hero.root.position.set(0,0,0);hero.root.rotation.y=yaw;
+    hero.animate(0,pace,-1,1,0,gait);
+    steps.begin(boots,gait.phase,speed,1);gait.slash=steps;
+    assert.equal(steps.passDistance(speed),0);
+    const timing=swingTiming(pace,0), anchors=[], contacts=[];
+    let peak=0, held=0;
+    for(let n=1;;n++){
+      const time=n*dt, a=swingPhase(time,timing);
+      if(a>.83)break;
+      gait.phase=(gait.phase+dt*stepFrequency(pace))%(2*Math.PI);
+      hero.root.position.z-=speed*dt;hero.animate(time,pace,a,1,0,gait);
+      if(steps.landed!==undefined)contacts.push(steps.landed);
+      for(let i=0;i<2;i++){
+        const p=toe(i), grounded=(gait.phase/(2*Math.PI)+i*.5)%1 < stanceFraction(pace);
+        if(grounded && anchors[i]){
+          assert.ok(Math.hypot(p.x-anchors[i].x,p.z-anchors[i].z)<.012,"boot skated during stance");
+          held++;
+        }
+        anchors[i]=grounded?p:undefined;peak=Math.max(peak,p.y);
+      }
+      if(a>.35 && a<.6){
+        const hip=hero.bones[0].node.getWorldQuaternion(new Quaternion());
+        const forward=new Vector3(0,0,-1).applyQuaternion(hip);
+        assert.ok(-forward.z>.5,"hips failed to follow the runner's path");
+      }
+    }
+    assert.ok(held>15 && contacts.length>=2);
+    assert.ok(contacts.every((f,i)=>!i||contacts[i-1]!==f));
+    peaks.push(peak);
+  }
+  assert.ok(Math.min(...peaks.slice(2))>Math.max(...peaks.slice(0,2))+.15,"the sprint must drive the recovery knee higher");
+});
+
+test("mid-cut footfall timing nudges cadence smoothly across frame rates",async()=>{
+  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
+  for(const dt of [1/30,1/60,1/144])for(const startPhase of [.3,1.55,2.7]){
+    const steps=new SlashSteps(),cadence=13.8,duration=.37,begin=.3;
+    steps.timeFootfall(startPhase,cadence,begin,duration);
+    let correction=0;
+    for(let now=dt;now<1;now+=dt){
+      const adjust=steps.beatCorrection(now,dt);
+      assert.ok(Math.abs(adjust)<=cadence*dt*.201);
+      correction+=adjust;
+    }
+    const error=phase=>Math.abs(Math.asin(Math.sin(phase-.28)));
+    const predicted=startPhase+cadence*duration;
+    assert.ok(error(predicted+correction)<error(predicted));
+  }
+});

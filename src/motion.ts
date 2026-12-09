@@ -1,4 +1,5 @@
 import { MathUtils, Vector2, type Quaternion, type Vector3 } from "three";
+import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
 import type { DressingPose } from "./rewardFitting";
@@ -147,6 +148,8 @@ export function armArc(move: RunPose["special"]) {
   return move === "backSlam" ? backstepArc : undefined;
 }
 export interface RunPose {
+  slash?: SlashSteps;
+  strideScale?: number;
   whirl?: Whirlwind;
   galeEntry?: WhirlwindEntry;
   bombCast?: { draw:number; reach:number; aim:number };

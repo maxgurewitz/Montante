@@ -1,0 +1,119 @@
+import { Euler, MathUtils, type Object3D, Quaternion, Vector3 } from "three";
+import { humanFit } from "./humanFit";
+import { sprintSpeed, stanceFraction } from "./motion";
+
+const ball = new Vector3(0, -humanFit.ankleY, -.13);
+const tau = Math.PI * 2;
+
+// Only the part of a passing step that isn't supplied by locomotion moves the root.
+function passingDistance(speed: number) {
+  return .48 * (1 - MathUtils.smoothstep(speed, .15, 2.6));
+}
+
+export class SlashSteps {
+  lead = 0;
+  landed?: number;
+  private beatStart = 0;
+  private beatEnd = 0;
+  private beatOffset = 0;
+  private entrySpeed = 0;
+  private readonly toes = [new Vector3(), new Vector3()];
+  private readonly planted = [false, false];
+  private readonly drift = [new Vector3(), new Vector3()];
+  private readonly point = new Vector3();
+  private readonly sole = new Quaternion();
+  private readonly angles = new Euler(0, 0, 0, "YXZ");
+
+  begin(boots: readonly Object3D[], phase: number, speed: number, side: number) {
+    this.entrySpeed = speed;
+    this.beatOffset = 0;
+    const support = phase % tau < Math.PI ? 0 : 1;
+    this.lead = speed > .2 ? 1 - support : Number(side > 0);
+    this.landed = undefined;
+    for (const [i, boot] of boots.entries()) {
+      boot.localToWorld(this.toes[i].copy(ball));
+      this.planted[i] = speed < .2 || (phase / tau + i * .5) % 1 < stanceFraction(Math.min(1, speed / sprintSpeed));
+      this.drift[i].set(0,0,0);
+    }
+  }
+
+  releaseContacts() {
+    for (let i = 0; i < 2; i++) {
+      this.planted[i] = false;
+      this.drift[i].set(0,0,0);
+    }
+  }
+
+  passDistance(speed: number) {
+    return passingDistance(Math.max(this.entrySpeed, speed));
+  }
+
+  timeFootfall(phase: number, cadence: number, now: number, untilCut: number) {
+    // Aim to be bearing weight just after the nearest touchdown at mid-cut.
+    // Ease a small adjustment into the current stride without restarting it.
+    this.beatStart = now;
+    this.beatEnd = now + untilCut;
+    const projected = phase + cadence * untilCut;
+    const desired = Math.round((projected - .28) / Math.PI) * Math.PI + .28;
+    const limit = .20 * cadence * untilCut / 1.5;
+    this.beatOffset = MathUtils.clamp(desired - projected, -limit, limit);
+  }
+
+  beatCorrection(now: number, dt: number) {
+    if (!this.beatOffset || now <= this.beatStart || now-dt >= this.beatEnd) return 0;
+    return this.beatOffset * (MathUtils.smoothstep(now,this.beatStart,this.beatEnd) -
+      MathUtils.smoothstep(now-dt,this.beatStart,this.beatEnd));
+  }
+
+  // Place the free foot, then pin the ball of each supporting boot in world
+  // space. The correction dies away during its next swing, including on turns.
+  place(i: number, root: Object3D, target: Vector3, foot: {pitch: number}, soleYaw: number,
+    phase: number, speed: number, stroke: number, cut: number, travel: number) {
+    const sign = i ? 1 : -1;
+    const cycle = (phase / tau + .5 * i) % 1;
+    const stance = stanceFraction(speed);
+    const pass = this.passDistance(speed * sprintSpeed);
+    const still = passingDistance(speed * sprintSpeed) / .48;
+    const moving = 1 - still;
+    const leading = i === this.lead;
+    const step = MathUtils.smoothstep(stroke, leading ? .15 : .60, leading ? .53 : .95);
+    const lift = Math.sin(Math.PI * step);
+    const load = Math.sin(Math.PI * stroke);
+    const airborne = Math.max(0, (cycle - stance) / (1 - stance));
+    const swingLift = Math.sin(Math.PI * airborne);
+    const cross = Math.abs(Math.sin(travel));
+    // Open the landing track across a sideways cut. At walking speed the
+    // passing boot also reaches further along the line of travel.
+    const reach = moving * load * (.125 * (1-speed) + .025) *
+      (cycle < stance ? 1-MathUtils.smoothstep(cycle,0,stance) : MathUtils.smoothstep(cycle,stance,1));
+    const width = moving * load * (.03 + .10 * cross);
+    target.x += (sign * width * Math.cos(travel) - reach * Math.sin(travel));
+    target.z += (-sign * width * Math.sin(travel) - reach * Math.cos(travel));
+    target.y += moving * (.035 + .065 * speed) * swingLift * load;
+    // During a standing cut the front foot passes as the edge comes through.
+    // The rear foot pushes from its original spot and gathers on recovery.
+    target.z -= pass * (step - cut);
+    target.x += sign * .065 * lift * still;
+    target.y += (.135 + .035 * Number(leading)) * lift * still;
+    foot.pitch += still * lift * (leading ? -.30 : -.42);
+    const grounded = MathUtils.lerp(Number(cycle < stance), Number(step === 0 || step === 1), still) >= .5;
+    const toe = this.point.copy(ball).applyQuaternion(this.sole.setFromEuler(this.angles.set(foot.pitch,soleYaw,0)))
+      .add(target);
+    root.localToWorld(toe);
+    if (grounded) {
+      if (!this.planted[i]) {
+        this.toes[i].copy(toe);
+        this.landed = i;
+      }
+      this.drift[i].subVectors(this.toes[i],toe).setY(0);
+    }
+    this.planted[i] = grounded;
+    // A cut that rotates through a full turn must let a loaded foot pivot.
+    const weight = (1-MathUtils.smootherstep(stroke,.85,1)) *
+      (grounded ? 1 : MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),1-step,still));
+    const correction = this.point.copy(this.drift[i]).clampLength(0,.52).multiplyScalar(weight);
+    const yaw = root.rotation.y;
+    target.x += correction.x*Math.cos(yaw) - correction.z*Math.sin(yaw);
+    target.z += correction.x*Math.sin(yaw) + correction.z*Math.cos(yaw);
+  }
+}

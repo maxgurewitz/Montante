@@ -1486,8 +1486,7 @@ export class Figure {
       brace = gait?.brace ?? 0;
     const bank = gait?.bank ?? 0;
     const travel = gait?.travelAngle ?? 0;
-    // Fold at both pelvis and rib cage; the neck counter-rotates to keep
-    // the gaze downrange. Blend the run out as the sword takes the weight.
+    // Fold at both pelvis and rib cage; the neck counter-rotates to keep the gaze downrange.
     const launch = gait?.launchPose;
     const evade = gait?.evadePose;
     const evadeWeight = evade?.weight ?? 0;
@@ -1513,9 +1512,20 @@ export class Figure {
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
+    const slash = gait?.slash;
+    if (slash) {
+      slash.landed = undefined;
+      if (gait?.plant || gait?.impact) slash.releaseContacts();
+    }
+    const mobile = THREE.MathUtils.smoothstep(speed,.03,.40);
+    const lowerLoad = slash ? bodyLoad * (1 - .88*mobile) : bodyLoad;
+    const across = Math.sin(travel);
+    const directionWeight = (!gait?.special && !whirl && !evade && !launch && !gait?.pickup && !gait?.impact)
+      ? mobile * (1 - skid) * (1 - .68 * Math.abs(gait?.spin ?? 0)) : 0;
+    const hipLead = 1.07 * across * directionWeight;
     const run =
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
-      (1 - bodyLoad) * (1 - orbit) *
+      (1 - lowerLoad) * (1 - orbit) *
       (1 - 0.82 * skid) *
       groundWeight;
     const forward = Math.max(0, Math.cos(travel));
@@ -1523,9 +1533,9 @@ export class Figure {
     const plantWeight = gait?.plant?.weight ?? 0;
     const hip = this.bones[0].node;
     hip.position.set(
-      -0.006 - d * bodyLoad * (0.09 - 0.18 * cut),
+      -0.006 - d * lowerLoad * (0.09 - 0.18 * cut),
       body.pelvisY -
-        bodyLoad * (0.15 + 0.08 * brace) -
+        lowerLoad * (0.15 + 0.08 * brace) -
         run * 0.2 -
         0.16 * plantWeight -
         0.1 * skid +
@@ -1544,7 +1554,7 @@ export class Figure {
         0.42 * crouch +
         0.33 * gather -
         0.2 * absorb,
-      -0.052 + d * bodyLoad * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
+      -0.052 + hipLead + d * bodyLoad * (0.23 - 0.5 * cut) + twist * 0.2 * gather,
       -0.014 - d * bodyLoad * 0.08 + 0.36 * bank + 0.023 * stride,
     );
     this.spine.node.rotation.set(
@@ -1552,11 +1562,11 @@ export class Figure {
         lean * Math.cos(travel) * (1 - planted) -
         0.55 * crouch -
         drive * 0.27 -
-        bodyLoad * (0.34 + 0.18 * carry) +
+        bodyLoad * (0.34 + 0.18 * carry) * (slash ? 1-.66*mobile : 1) +
         (gait?.impact ? 0 : hurt * 0.21) +
         0.2 * gather -
         0.18 * catchWeight,
-      0.074 +
+      0.074 - .90*hipLead +
         d * bodyLoad * (0.82 - 1.38 * cut) +
         stride * 0.075 -
         twist * 0.38 * gather,
@@ -1565,6 +1575,18 @@ export class Figure {
         lean * Math.sin(travel) -
         d * bodyLoad * (0.1 + 0.09 * brace),
     );
+    if (slash) {
+      // Bear down over the supporting leg and let the opposite hip come through.
+      // The same cut can fall on either boot depending on the incoming stride.
+      const pass = slash.lead ? 1 : -1;
+      const support = THREE.MathUtils.lerp(pass*(2*cut-1), -Math.sin(phase), mobile);
+      const transfer = bodyLoad * support;
+      hip.position.x += .062 * transfer * Math.cos(travel);
+      hip.position.z -= .062 * transfer * across;
+      hip.rotation.z += .058 * transfer;
+      hip.rotation.y += .105 * transfer * mobile;
+      this.spine.node.rotation.z -= .072 * transfer;
+    }
     this.head.node.rotation.set(
       0.021 +
         lean * 0.48 * Math.cos(travel) +
@@ -1675,22 +1697,25 @@ export class Figure {
     const feet = this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
+    const trackYaw = Math.atan2(Math.sin(travel)*directionWeight, 1+(Math.cos(travel)-1)*directionWeight);
+    const soleYaws = feet.map((_,i) => trackYaw - (i ? 1 : -1)*.12*(1-run));
     // Solve each leg against its own ground contact; in flight both knees
     // may fold. The lead and trailing feet pass under the body's midline.
     const ankleTargets = this.thighs.map((thigh, i) => {
       const sign = i === 0 ? -1 : 1;
-      const { reach, lift } = feet[i];
-      const plant = bodyLoad * (0.07 + 0.08 * brace + 0.1 * carry);
+      const reach = feet[i].reach * (gait?.strideScale ?? 1);
+      const lift = feet[i].lift;
+      const plant = (slash ? 0 : bodyLoad) * (0.07 + 0.08 * brace + 0.1 * carry);
       const track = THREE.MathUtils.lerp(
         0.202,
         0.056,
-        THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - bodyLoad),
+        THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - lowerLoad),
       );
       const target = new THREE.Vector3(
-        sign * (track + bodyLoad * (0.055 + 0.07 * brace)) -
+        sign * (track + (slash ? 0 : bodyLoad) * (0.055 + 0.07 * brace)) * Math.cos(trackYaw) -
           Math.sin(travel) * reach,
         body.ankleY + lift,
-        -0.014 -
+        -0.014 - sign * track * Math.sin(trackYaw) -
           sign * 0.041 * (1 - run) -
           Math.cos(travel) * reach +
           sign * d * plant,
@@ -1764,6 +1789,8 @@ export class Figure {
         target.z-=.30*fitting.footLift;
         feet[i].pitch+=.30*fitting.footLift*(1-fitting.press);
       }
+      if (slash && !gait?.plant && !impact)
+        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel);
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
         target.x = THREE.MathUtils.lerp(target.x, pivot.x, pivot.weight);
@@ -1829,6 +1856,7 @@ export class Figure {
         target = ankleTargets[i];
       target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
       const kneePole=new THREE.Vector3(sign * (0.22 - 0.205 * run), 0, -1);
+      if (directionWeight) kneePole.applyAxisAngle(axisY,trackYaw-hipLead);
       if (entry) entry.point(entry.kneePoles[i],kneePole);
       solveLimb(
         this.thighs[i],
@@ -1838,7 +1866,7 @@ export class Figure {
         kneePole,
       );
       const sole = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(feet[i].pitch, -sign * 0.12 * (1 - run), 0, "YXZ"),
+        new THREE.Euler(feet[i].pitch, soleYaws[i], 0, "YXZ"),
       );
       if (whirl) sole.slerp(whirl.feet.soles[i],orbit);
       if (entry) entry.rotation(entry.soles[i],sole);

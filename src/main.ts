@@ -27,6 +27,7 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
+import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
 import { berserkerArmband, galeGlove } from "./heroSurface";
@@ -274,6 +275,7 @@ const gait: RunPose = {
   brace: 0,
 };
 const entryVelocity = new T.Vector2();
+const slashSteps = new SlashSteps();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
@@ -1139,6 +1141,7 @@ function strike(x: number, z: number) {
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.special = leapStrike();
+  gait.slash = undefined;
   slamUntil = -Infinity;
   const directional = Math.hypot(x, z) >= 0.2;
   let heading = hero.root.rotation.y;
@@ -1187,6 +1190,10 @@ function strike(x: number, z: number) {
     };
     gait.carry = attack.carry;
     gait.brace = 0;
+  }
+  if (!gait.special) {
+    slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
+    gait.slash = slashSteps;
   }
   swing = 0;
   sound.windup();
@@ -1528,7 +1535,7 @@ function releaseTurnPlant() {
   skidApproach.reset();
 }
 function turnLimit(dt: number, freeLimit: number, winged: boolean) {
-  if (!unwinding && swing >= 0 && swing < cutEnd) {
+  if (gait.special && !unwinding && swing >= 0 && swing < cutEnd) {
     releaseTurnPlant();
     return freeLimit;
   }
@@ -2053,16 +2060,17 @@ function updateHero(dt: number) {
   if(pickup && !flight && !stagger && swing<0)approachPickup(dt);
   if (!gait.special && !unwinding && swing >= 0 && swing < spinLock)
     updateAttackTiming();
-  const freeToMove = swing < 0 || unwinding || swing >= cutEnd;
+  const freeFacing = swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end);
+  const freeStride = !gait.special || freeFacing;
   const speedBefore = velocity.length();
   const winged=ownedRewards.has("feathered-moccasins");
   const topSpeed=winged?wingedSprintSpeed:sprintSpeed;
-  const limit = whirlwind.active ? topSpeed*.68 : freeToMove
+  const limit = whirlwind.active ? topSpeed*.68 : freeStride
     ? topSpeed
     : 1.2 + (topSpeed - 1.7) * attack.carry;
   // An aligned charge carries the approach through the windup when the
   // thumb lifts. Active countersteering can still brake the approach.
-  if (!freeToMove && motion.lengthSq() < 0.01 && speedBefore > 0.01)
+  if (!freeStride && motion.lengthSq() < 0.01 && speedBefore > 0.01)
     motion.copy(velocity).multiplyScalar((attack.carry * 0.82) / speedBefore);
   const airborne = flight;
   const regain = stagger?.heavy ? T.MathUtils.smoothstep(stagger.age/stagger.duration,.76,.98) : 1;
@@ -2261,15 +2269,21 @@ function updateHero(dt: number) {
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
   const previousGait = gait.phase;
+  const cadenceBoost = 1 + .32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed);
+  const cadence = stepFrequency(stride) * cadenceBoost;
   if (airborne && airborne.arc.age > 0) {
     // The opposite heel catches a forward leap. Hold its contact phase
     // throughout flight so horizontal travel can't cycle the legs in midair.
     if (airborne.kind === "forward") gait.phase = (1 - airborne.foot) * Math.PI;
   } else if (stride > 0) {
-    const cadence = stepFrequency(stride) * (1 + .32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed));
-    gait.phase = (gait.phase + dt * cadence * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
+    const normalStep = dt * cadence;
+    const correction = !unwinding && !stagger && !turnPlant ? gait.slash?.beatCorrection(clock,dt) ?? 0 : 0;
+    const phaseStep = normalStep + correction*T.MathUtils.smoothstep(speed,.25,1.5);
+    gait.strideScale = Math.max(1, speed/sprintSpeed) / cadenceBoost *
+      (phaseStep > 0 ? normalStep/phaseStep : 1);
+    gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!whirlwind.active && freeToMove && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -2334,7 +2348,10 @@ function updateHero(dt: number) {
     swing = Math.max(previous, swingPhase(attackTime, attack));
     if (!gait.special && previous < spinLock && swing >= spinLock) {
       const turn = delta(spinStart, aimAngle);
-      if (Math.abs(turn) > Math.PI / 3) {
+      // A runner can cut across the direction of travel. Reserve a full
+      // spinning turn for aims that would take the blade around their back.
+      const spinThreshold = Math.PI * T.MathUtils.lerp(1/3, .64, T.MathUtils.smoothstep(entryVelocity.length(), .6, 5));
+      if (Math.abs(turn) > spinThreshold) {
         // Rotate with the loaded edge. If the target is on the trailing side,
         // carry the blade around the back before it crosses the target.
         spinTravel = turn * side < 0 ? turn + side * 2 * Math.PI : turn;
@@ -2345,6 +2362,10 @@ function updateHero(dt: number) {
         const windup = Math.max(attack.windup, Math.abs(spinTravel) * 0.135);
         attackTime *= windup / attack.windup;
         attack.windup = windup;
+      }
+      if (gait.slash && speed > .25) {
+        const untilCut = (attack.windup + .5*attack.cut - attackTime)/attackRate;
+        if (untilCut > 0) gait.slash.timeFootfall(gait.phase, cadence, clock, untilCut);
       }
     }
     if (spinTravel && previous < cutEnd) {
@@ -2360,7 +2381,7 @@ function updateHero(dt: number) {
     } else if (
       !armArc(gait.special) &&
       (swing >= spinLock || gait.special) &&
-      (!freeToMove || spinTravel)
+      (!freeFacing || spinTravel)
     ) {
       face(hero, aimAngle, attackDt * 14);
     }
@@ -2372,7 +2393,7 @@ function updateHero(dt: number) {
           ? flight
             ? 0
             : 0.32
-          : 0.48 + 0.47 * attack.carry - 0.21 * attack.brace);
+          : slashSteps.passDistance(speed));
     if (stepDistance && !stagger?.obstacle) {
       const oldX=player.x, oldZ=player.z;
       const left = moveRunner(-Math.sin(aimAngle) * stepDistance, -Math.cos(aimAngle) * stepDistance, dt);
@@ -2410,6 +2431,7 @@ function updateHero(dt: number) {
     gait.air = player.y / 0.7;
   }
   if (swing < 0) {
+    gait.slash = undefined;
     gait.special = undefined;
     rebound = false;
   }
@@ -2470,8 +2492,9 @@ function updateHero(dt: number) {
     const sole=plantStep(pivotFoot,.68);
     const tangent=new T.Vector2(sole.z-player.z,player.x-sole.x).normalize().multiplyScalar(whirlwind.direction);
     groundDirt.catchStep(pivotFoot,tangent,.46);
-  }
-  else if (!whirlwind.active && !airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
+  } else if (gait.slash && !stagger && !gait.plant) {
+    if (gait.slash.landed !== undefined) plantStep(gait.slash.landed, Math.max(.32, speed/sprintSpeed));
+  } else if (!whirlwind.active && !airborne && !stagger && !gait.plant && !rebound && stride>.045 &&
       Math.floor(previousGait/Math.PI) !== Math.floor(gait.phase/Math.PI)) {
     const foot=gait.phase < Math.PI ? 0 : 1;
     plantStep(foot,speed/sprintSpeed);
@@ -2500,7 +2523,7 @@ function updateHero(dt: number) {
   wind.updatePoints(dt, cutting && !galeSpin, bladeFinish.c, bladeFinish.b);
   galeWind.updatePoints(dt, galeSpin !== 0, bladeFinish.c, bladeFinish.b, 1.42 * Math.abs(galeSpin));
   const breeze = T.MathUtils.smoothstep(stride, 0.76, 1);
-  const boostedWake=winged && !airborne && freeToMove && !gait.plant
+  const boostedWake=winged && !airborne && freeStride && !gait.plant
     ? T.MathUtils.smootherstep(speed,sprintSpeed*1.06,wingedSprintSpeed) : 0;
   if(boostedWake){
     const dx=velocity.x/speed,dz=velocity.y/speed;
@@ -2511,7 +2534,7 @@ function updateHero(dt: number) {
   bootWind.updatePoints(dt,boostedWake>0,windLeft,windRight,boostedWake*1.32);
   sprintWind.update(
     dt,
-    breeze > 0 && freeToMove,
+    breeze > 0 && freeStride,
     shoulders[0],
     shoulders[1],
     (.78+.45*boostedWake)*breeze,
@@ -3052,6 +3075,8 @@ function reset() {
   side = 1;
   spinTravel = 0;
   gait.spin = 0;
+  gait.slash = undefined;
+  gait.strideScale = 1;
   unwinding = false;
   leavingFollowThrough = false;
   flash = 0;
