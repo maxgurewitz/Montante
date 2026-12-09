@@ -344,20 +344,18 @@ vec2 soleProfile(vec2 p,float grain) {
   float toe=length(fore)-1.;
   vec2 h=abs(p-vec2(.035,-.59))-vec2(.31,.105);
   float heel=(length(max(h,0.))+min(max(h.x,h.y),0.)-.216)/.44;
-  float clods=sin(42.*p.x+6.*sin(13.*p.y))*sin(53.*p.y+3.*p.x);
-  clods*=1.-smoothstep(.03,.12,max(fwidth(p.x),fwidth(p.y)));
-  float edge=min(toe,heel)+.15*(grain-.5)+.032*clods;
-  float bevel=max(.19,min(.36,fwidth(edge)*.75));
+  float edge=min(toe,heel)+.19*(grain-.5);
+  const float bevel=.24;
   float contact=1.-smoothstep(-bevel*1.4,bevel,edge);
   float heelBreast=1.-smoothstep(.024,.105,abs(p.y+.27));
   float flex=p.y-.29+.10*p.x+.12*p.x*p.x;
   float crease=1.-smoothstep(.018,.085,abs(flex));
   float pressure=contact*(1.-.72*arch*(1.-smoothstep(-.08,.53,p.x)))
-                  *(1.-.48*heelBreast)*(1.-.23*crease);
+                  *(1.-.48*heelBreast)*(1.-.14*crease);
   // Push up clods ahead of the toe and beside the heel. The rim thins out
   // along the instep where little weight was applied.
   float rim=(1.-smoothstep(.01,.17+bevel,abs(edge-.10)))
-             *(.56+.33*smoothstep(-.25,.75,p.y)+.17*clods)*(1.-.66*heelBreast);
+             *(.40+.34*smoothstep(-.25,.75,p.y)+.28*grain)*(1.-.66*heelBreast);
   return vec2(pressure,rim);
 }
 vec2 reliefGradient(float height,vec2 pos) {
