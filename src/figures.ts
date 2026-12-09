@@ -1514,7 +1514,7 @@ export class Figure {
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const slash = gait?.slash;
     if (slash) {
-      slash.landed = undefined;
+      slash.pose(a, cut);
       if (gait?.plant || gait?.impact) slash.releaseContacts();
     }
     const mobile = THREE.MathUtils.smoothstep(speed,.03,.40);
@@ -1576,16 +1576,21 @@ export class Figure {
         d * bodyLoad * (0.1 + 0.09 * brace),
     );
     if (slash) {
-      // Bear down over the supporting leg and let the opposite hip come through.
-      // The same cut can fall on either boot depending on the incoming stride.
-      const pass = slash.lead ? 1 : -1;
-      const support = THREE.MathUtils.lerp(pass*(2*cut-1), -Math.sin(phase), mobile);
-      const transfer = bodyLoad * support;
-      hip.position.x += .062 * transfer * Math.cos(travel);
-      hip.position.z -= .062 * transfer * across;
-      hip.rotation.z += .058 * transfer;
-      hip.rotation.y += .105 * transfer * mobile;
-      this.spine.node.rotation.z -= .072 * transfer;
+      // Coil over the catching boot, cross the hips under the cutting edge,
+      // then let the following leg collect the body's weight.
+      const { coil, drive: thrust, catch: follow } = slash;
+      const catchSide = slash.braceFoot ? 1 : -1;
+      const transfer = catchSide * (.095*coil + .040*thrust - .085*follow);
+      hip.position.x += transfer*Math.cos(travel);
+      hip.position.z -= transfer*across + .08*thrust - .055*coil;
+      hip.position.y -= .082*coil + .047*follow;
+      hip.rotation.x += .13*coil - .17*thrust;
+      const turn = d*(.30*coil - .38*thrust - .18*follow)*(1-.65*Math.abs(across)*mobile);
+      hip.rotation.y += turn;
+      hip.rotation.z += .65*transfer;
+      this.spine.node.rotation.y -= .28*turn;
+      this.spine.node.rotation.x += .12*coil - .16*thrust;
+      this.spine.node.rotation.z -= 1.05*transfer;
     }
     this.head.node.rotation.set(
       0.021 +
@@ -1626,7 +1631,7 @@ export class Figure {
         this.head.node.rotation.y+=toward*.36*fitting.reach*fitting.lift;
       }
     }
-    if (gait?.special === "backSlam") {
+    if (gait?.special) {
       // Open the chest under the raised blade. The pelvis starts the throw,
       // then the shoulders whip over it with the accelerating edge.
       const stroke = (a-cutStart)/(cutEnd-cutStart);
@@ -1634,8 +1639,9 @@ export class Figure {
       const plantedWeight = 1-THREE.MathUtils.smootherstep(a,cutEnd+.05,1);
       const hipDrive = THREE.MathUtils.smootherstep(stroke,.12,.86)*plantedWeight;
       const shoulderDrive = cut*plantedWeight;
-      hip.rotation.x += .08*coil - .43*hipDrive;
-      this.spine.node.rotation.x += .13*coil - .76*shoulderDrive;
+      const bend = gait.special === "backSlam" ? 1 : .70;
+      hip.rotation.x += bend*(.08*coil - .43*hipDrive);
+      this.spine.node.rotation.x += bend*(.13*coil - .76*shoulderDrive);
       hip.position.z += .105*hipDrive;
       hip.position.y -= .115*hipDrive;
       this.head.node.rotation.x += .18*shoulderDrive - .055*coil;
@@ -1662,6 +1668,9 @@ export class Figure {
     }
     const cast = gait?.bombCast;
     if (cast) {
+      hip.position.x += .064*(cast.draw-cast.reach);
+      hip.position.y -= .051*cast.draw;
+      hip.rotation.z += .13*(cast.draw-cast.reach);
       hip.rotation.y += .14*cast.draw - .19*cast.reach;
       this.spine.node.rotation.y += .34*cast.draw - .41*cast.reach;
       this.spine.node.rotation.x -= .17*cast.reach;
@@ -1698,7 +1707,10 @@ export class Figure {
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
     const trackYaw = Math.atan2(Math.sin(travel)*directionWeight, 1+(Math.cos(travel)-1)*directionWeight);
-    const soleYaws = feet.map((_,i) => trackYaw - (i ? 1 : -1)*.12*(1-run));
+    const soleYaws = feet.map((_,i) => {
+      const pivot = slash ? d*(i === slash.braceFoot ? .24 : .35)*(slash.coil-slash.drive) : 0;
+      return trackYaw - (i ? 1 : -1)*.12*(1-run) + pivot;
+    });
     // Solve each leg against its own ground contact; in flight both knees
     // may fold. The lead and trailing feet pass under the body's midline.
     const ankleTargets = this.thighs.map((thigh, i) => {
@@ -1776,6 +1788,22 @@ export class Figure {
       target.y += (i===0 ? .19 : .06)*kick + (trailing ? .19 : .12)*glide;
       target.z += (i===0 ? -.23 : .20)*kick + (trailing ? .32 : .04)*glide;
       feet[i].pitch -= (trailing ? .44 : .16)*glide;
+      if (gait?.special || cast) {
+        const aloft = Math.min(1,Math.abs(air)*3)*(1-reachGround);
+        const free = aloft*(1-(i === launch?.pushFoot ? launch?.contactWeight ?? 0 : 0));
+        if (gait?.special) {
+          const lead = launch?.pushFoot !== undefined || evade ? !trailing : i === Number(d > 0);
+          const gatherBlade = load*(1-cut), dropBlade = load*cut;
+          target.z += free*((lead ? -.20 : .16)*gatherBlade + (lead ? -.09 : .20)*dropBlade);
+          target.y += free*((lead ? .18 : .10)*gatherBlade + (lead ? -.06 : .15)*dropBlade);
+          feet[i].pitch += free*(lead ? .26 : -.32)*(gatherBlade+.7*dropBlade);
+        } else if (cast) {
+          const release = cast.reach-cast.draw;
+          target.z += sign*.17*release*free;
+          target.y += free*.12*(i ? cast.draw : cast.reach);
+          feet[i].pitch -= free*.24*(i ? cast.draw : cast.reach);
+        }
+      }
       const spin = gait?.spin ?? 0;
       if (spin) {
         const crossing = i === (spin > 0 ? 0 : 1);
@@ -1789,8 +1817,8 @@ export class Figure {
         target.z-=.30*fitting.footLift;
         feet[i].pitch+=.30*fitting.footLift*(1-fitting.press);
       }
-      if (slash && !gait?.plant && !impact)
-        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel);
+      if (slash && !impact)
+        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant);
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
         target.x = THREE.MathUtils.lerp(target.x, pivot.x, pivot.weight);
@@ -1886,9 +1914,9 @@ export class Figure {
     );
     const rightYaw = Math.atan2(blade.x, -blade.z);
     const rightPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
-    // In the opposite guard the pommel stays in the left hand. Let the tip
-    // travel forward of the shoulder so that forearm can support its weight.
-    const leftYaw = -.42+.21*drive, leftPitch = 1.04+.012*drive;
+    // The crossed grip catches the blade outside the left hip. Keep the
+    // point out on that flank while the runner's stride continues beneath it.
+    const leftYaw = -1.92, leftPitch = .45;
     // A completed cut parks the blade on the far side. That guard is the
     // starting pose for the return cut, even after movement or a long pause.
     const wind = THREE.MathUtils.smootherstep(a, 0, cutStart);
@@ -1972,18 +2000,19 @@ export class Figure {
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
     const grasp = THREE.MathUtils.smootherstep(load, 0.02, 0.63);
+    const leftGuard = (1-guardSide)*.5;
     const wrist = new THREE.Vector3(
-      .045 + guardSide * .092 + .009 * stride,
-      body.shoulderY - body.spineY - .14 + .009 * Math.sin(phase) * speed,
-      -.345 - .012 * stride,
+      .137 - .295*leftGuard + .009*stride,
+      body.shoulderY - body.spineY - .14 - .003*leftGuard + .009*Math.sin(phase)*speed,
+      -.345 + .035*leftGuard - .012*stride,
     );
     // During a sprint the chest pitches almost horizontal. Carry the hilt
     // below and ahead of the shoulder so the folded arm clears the backplate.
     const sprintCarry = drive * (1 - (gait?.impact?.recoil ?? 0));
     if (sprintCarry > 0) {
       const runningGrip = new THREE.Vector3(
-        -.028 + (guardSide - 1) * .0965, -.20 + .01 * Math.cos(phase),
-        -.34 - (guardSide - 1) * .0375 - .012 * stride,
+        -.028 - .303*leftGuard, -.20 - .075*leftGuard + .01*Math.cos(phase),
+        -.34 + .244*leftGuard - .012*stride,
       ).applyQuaternion(inChest).add(this.arms[1].node.position);
       wrist.lerp(runningGrip, sprintCarry);
     }

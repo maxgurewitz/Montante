@@ -212,7 +212,20 @@ const gravelEdges=[.49,.68] as const, turfEdges=[.41,.57] as const, shaleEdges=[
 const stoneHeight=[.002,.013] as const;
 const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 
+// Both standing tufts and blades in the relief map draw from the same local
+// growing conditions. Dry banks bleach to straw; wetter ground keeps cooler greens.
+export const grassPigmentShader = /* glsl */`
+vec3 grassPigment(vec2 site, float blade) {
+  float growth = dot(site, vec2(.74,.26)) + .25*(blade-.5);
+  vec3 color = mix(vec3(.185,.139,.079), vec3(.116,.143,.070), smoothstep(.16,.39,growth));
+  color = mix(color, vec3(.067,.102,.049), smoothstep(.35,.59,growth));
+  color = mix(color, vec3(.087,.126,.078), smoothstep(.57,.84,growth));
+  return color * mix(.83,1.12,blade);
+}
+`;
+
 const reliefShader = /* glsl */`
+${grassPigmentShader}
 ${rewardLampShader}
 ${daylightShader}
 ${shadowReceiver}
@@ -293,11 +306,13 @@ vec3 groundColor() {
   float rock=smoothstep(${stoneHeight.join(",")},shale.g*heightRange*stones)*stones;
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
   soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
-  vec3 straw=mix(vec3(.100,.090,.053),vec3(.190,.147,.085),field.b);
+  // bed.g carries the variation painted by each procedural blade stroke.
+  float bladeTone=clamp(1.27*bed.g+.32*(bed.a-bed.b),0.,1.);
+  vec3 grass=grassPigment(field.ba,bladeTone);
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
   float bladeCover=turf*min(1.,bed.g*1.65);
-  vec3 color=mix(mix(soil,gravelBed,gravel),straw,bladeCover);
+  vec3 color=mix(mix(soil,gravelBed,gravel),grass,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
 
   vec3 sun=daylight.direction;
@@ -345,7 +360,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v3";
+  material.customProgramCacheKey = () => "ground-relief-v4";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundBed:{value:detail.bed},

@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLightShader } from "./fairyLight";
-import { groundSurface } from "./groundSurface";
+import { grassPigmentShader, groundSurface } from "./groundSurface";
 
 export const groundY = -0.035;
 
@@ -16,8 +16,7 @@ function random(seed: number) {
 
 function grassTuft() {
   const rand = random(192);
-  const positions: number[] = [], colors: number[] = [];
-  const color = new THREE.Color();
+  const positions: number[] = [], blades: number[] = [];
   for (let i = 0; i < 14; i++) {
     const angle = rand() * Math.PI * 2;
     const dx = Math.sin(angle), dz = Math.cos(angle);
@@ -29,13 +28,13 @@ function grassTuft() {
     const tip = [x + dx*lean, h, z + dz*lean];
     const mid = [bend[0]+dz*w*.75, bend[1], bend[2]-dx*w*.75];
     positions.push(...left,...right,...mid,...left,...mid,...bend,...bend,...mid,...tip);
-    const straw = color.setHex(rand() > .5 ? 0xac9777 : 0x917b61);
-    for (const light of [.28,.28,.75,.28,.75,.7,.7,.75,1])
-      colors.push(straw.r*light, straw.g*light, straw.b*light);
+    const tone = rand();
+    for (const light of [.32,.32,.79,.32,.79,.72,.72,.79,1])
+      blades.push(tone,light);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
-  g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  g.setAttribute("bladePigment",new THREE.Float32BufferAttribute(blades,2));
   g.computeVertexNormals();
   return g;
 }
@@ -47,18 +46,23 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
   ground.name = "ground";
 
   const cell = 8, reach = 4, maxTufts = 32;
-  const grass = new THREE.InstancedMesh(grassTuft(), new THREE.MeshBasicMaterial({
-    vertexColors: true, side: THREE.DoubleSide,
-  }), (2*reach+1)**2 * maxTufts);
+  const capacity = (2*reach+1)**2 * maxTufts;
+  const grass = new THREE.InstancedMesh(grassTuft(), new THREE.MeshBasicMaterial({side:THREE.DoubleSide}), capacity);
+  const habitat = new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+  habitat.setUsage(THREE.DynamicDrawUsage);
+  grass.geometry.setAttribute("grassSite",habitat);
+  const rootField = new THREE.Vector4();
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.daylight=dayNight.uniform;
     shader.uniforms.fairyPosition={value:fairyPosition};
     // The tuft geometry has baked crease shading. Use its blade orientation
     // for two-sided transmission as the light passes across the field.
-    shader.fragmentShader=daylightShader+shadowReceiver+'\nvarying vec3 tuftNormal, tuftGlow;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader=daylightShader+shadowReceiver+'\nvarying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb*=daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow;`);
-    shader.vertexShader=daylightShader+fairyLightShader+'\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      diffuseColor.rgb*=tuftPigment*(daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow);`);
+    shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite;\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      float tone=clamp(bladePigment.x+.18*(bladePigment.y-.65),0.,1.);
+      tuftPigment=grassPigment(grassSite,tone)*bladePigment.y*1.09;
       tuftNormal=normalize(mat3(instanceMatrix)*normal);
       tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
       #include <project_vertex>`);
@@ -106,6 +110,8 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
             tuft.rotation.y = rand()*Math.PI*2;
             tuft.scale.setScalar(.58 + rand()*.8);
             tuft.updateMatrix();
+            cover.sample(tuft.position.x,tuft.position.z,rootField);
+            habitat.setXY(count,rootField.z,rootField.w);
             grass.setMatrixAt(count++,tuft.matrix);
           }
         }
@@ -113,6 +119,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     }
     grass.count = count;
     grass.instanceMatrix.needsUpdate = true;
+    habitat.needsUpdate = true;
   }
   return {update,sampleSurface,lampUniforms};
 }

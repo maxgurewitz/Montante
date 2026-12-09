@@ -739,3 +739,76 @@ test("mid-cut footfall timing nudges cadence smoothly across frame rates",async(
     assert.ok(error(predicted+correction)<error(predicted));
   }
 });
+
+test("a completed cut holds its finishing flank through the stride and opens the next cut there", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  const axis=()=>new Vector3(0,1,0).applyQuaternion(hero.weapon.node.getWorldQuaternion(new Quaternion()));
+  for(const speed of [0,.45,1])for(const side of [-1,1]){
+    const gait={phase:1,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
+    hero.animate(0,speed,.998,side,0,gait);
+    const finish=axis();
+    for(let i=0;i<24;i++){
+      gait.phase+=.18;
+      hero.animate(i/60,speed,-1,-side,0,gait);
+      const held=axis();
+      assert.ok(-side*held.x>.48,"the blade returned in front of the runner");
+      assert.ok(held.angleTo(finish)<.08,"the settled guard left its follow-through");
+    }
+    const held=axis();
+    hero.animate(.5,speed,.01,-side,0,gait);
+    assert.ok(held.angleTo(axis())<.035,"the next windup jumped to a new guard");
+  }
+});
+
+test("ground cuts change the hips and knees even when a straight walk or sprint continues", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
+  const {sprintSpeed}=await server.ssrLoadModule("/src/motion.ts");
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  const pose=()=>({
+    hip:hero.bones[0].node.quaternion.clone(),
+    knees:hero.shins.map(k=>k.node.getWorldPosition(new Vector3())),
+  });
+  const boots=hero.feet.map(f=>f.node);
+  for(const speed of [.17,.5,1])for(const side of [-1,1]){
+    const gait={phase:1.81,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
+    hero.animate(0,speed,-1,side,0,gait);
+    const base=pose(), slash=new SlashSteps();
+    slash.begin(boots,gait.phase,speed*sprintSpeed,side);
+    for(const phase of [.28,.60]){
+      hero.animate(0,speed,phase,side,0,{...gait,slash});
+      const action=pose();
+      assert.ok(base.hip.angleTo(action.hip)>.25,"pelvis ran through the cut");
+      assert.ok(Math.max(...base.knees.map((p,i)=>p.distanceTo(action.knees[i])))>.09,
+        "both knees retained the unarmed stride");
+      assert.equal(slash.passDistance(speed*sprintSpeed),0);
+    }
+  }
+});
+
+test("the free leg counters an airborne slam or bomb throw in the direction of the leap", async t => {
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  for(const forward of [false,true]){
+    const gait={phase:.7,lean:.25,bank:0,travelAngle:0,carry:.7,brace:0,air:forward ? .85 : -.85,
+      launchPose:forward ? {weight:1,pushFoot:0,drive:.8,overhead:.9,crouch:0,contactWeight:0} : undefined,
+      evadePose:forward ? undefined : {phase:.5,lead:1,weight:1,settle:0}};
+    const ankles=()=>hero.feet.map(f=>f.node.getWorldPosition(new Vector3()));
+    hero.animate(0,.7,-1,1,0,gait);
+    const ordinary=ankles();
+    const attacks=[{special:forward?"slam":"backSlam"}];
+    if(!forward)attacks.push({bombCast:{draw:0,reach:1,aim:0}});
+    for(const move of attacks){
+      hero.animate(.2,.7,move.special ? .28 : -1,1,0,{...gait,...move});
+      const strike=ankles();
+      assert.ok(strike.every((foot,i)=>foot.distanceTo(ordinary[i])>.075),
+        "the airborne feet kept their ordinary jumping pose");
+      assert.ok((strike[0].z-ordinary[0].z)*(strike[1].z-ordinary[1].z)<0,
+        "the boots moved together instead of counterbalancing");
+    }
+  }
+});

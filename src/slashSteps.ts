@@ -5,13 +5,12 @@ import { sprintSpeed, stanceFraction } from "./motion";
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
 
-// Only the part of a passing step that isn't supplied by locomotion moves the root.
-function passingDistance(speed: number) {
-  return .48 * (1 - MathUtils.smoothstep(speed, .15, 2.6));
-}
-
 export class SlashSteps {
   lead = 0;
+  braceFoot = 0;
+  coil = 0;
+  drive = 0;
+  catch = 0;
   landed?: number;
   private beatStart = 0;
   private beatEnd = 0;
@@ -29,6 +28,7 @@ export class SlashSteps {
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
     this.lead = speed > .2 ? 1 - support : Number(side > 0);
+    this.braceFoot = this.lead;
     this.landed = undefined;
     for (const [i, boot] of boots.entries()) {
       boot.localToWorld(this.toes[i].copy(ball));
@@ -45,7 +45,9 @@ export class SlashSteps {
   }
 
   passDistance(speed: number) {
-    return passingDistance(Math.max(this.entrySpeed, speed));
+    // Locomotion supplies all travel once the runner has taken a step.
+    this.entrySpeed = Math.max(this.entrySpeed, speed);
+    return this.entrySpeed < .025 ? .48 : 0;
   }
 
   timeFootfall(phase: number, cadence: number, now: number, untilCut: number) {
@@ -54,7 +56,9 @@ export class SlashSteps {
     this.beatStart = now;
     this.beatEnd = now + untilCut;
     const projected = phase + cadence * untilCut;
-    const desired = Math.round((projected - .28) / Math.PI) * Math.PI + .28;
+    const landing = Math.round((projected - .28) / Math.PI);
+    this.braceFoot = landing & 1;
+    const desired = landing * Math.PI + .28;
     const limit = .20 * cadence * untilCut / 1.5;
     this.beatOffset = MathUtils.clamp(desired - projected, -limit, limit);
   }
@@ -65,15 +69,22 @@ export class SlashSteps {
       MathUtils.smoothstep(now-dt,this.beatStart,this.beatEnd));
   }
 
+  pose(stroke: number, cut: number) {
+    this.landed = undefined;
+    this.coil = MathUtils.smootherstep(stroke,.015,.25) * (1-cut);
+    this.drive = cut * (1-MathUtils.smootherstep(stroke,.57,.82));
+    this.catch = MathUtils.smootherstep(stroke,.51,.69) * (1-MathUtils.smootherstep(stroke,.73,1));
+  }
+
   // Place the free foot, then pin the ball of each supporting boot in world
   // space. The correction dies away during its next swing, including on turns.
   place(i: number, root: Object3D, target: Vector3, foot: {pitch: number}, soleYaw: number,
-    phase: number, speed: number, stroke: number, cut: number, travel: number) {
+    phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean) {
     const sign = i ? 1 : -1;
     const cycle = (phase / tau + .5 * i) % 1;
     const stance = stanceFraction(speed);
     const pass = this.passDistance(speed * sprintSpeed);
-    const still = passingDistance(speed * sprintSpeed) / .48;
+    const still = 1 - MathUtils.smoothstep(speed * sprintSpeed, .15, 2.6);
     const moving = 1 - still;
     const leading = i === this.lead;
     const step = MathUtils.smoothstep(stroke, leading ? .15 : .60, leading ? .53 : .95);
@@ -86,10 +97,19 @@ export class SlashSteps {
     // passing boot also reaches further along the line of travel.
     const reach = moving * load * (.125 * (1-speed) + .025) *
       (cycle < stance ? 1-MathUtils.smoothstep(cycle,0,stance) : MathUtils.smoothstep(cycle,stance,1));
-    const width = moving * load * (.03 + .10 * cross);
-    target.x += (sign * width * Math.cos(travel) - reach * Math.sin(travel));
-    target.z += (-sign * width * Math.sin(travel) - reach * Math.cos(travel));
-    target.y += moving * (.035 + .065 * speed) * swingLift * load;
+    const brace = i === this.braceFoot;
+    // The receiving leg opens a diagonal track and catches the weight. The
+    // other heel folds high behind the pelvis, then passes through to recover.
+    const plantReach = (brace ? .20 : -.13) * (this.coil + .75*this.drive);
+    const through = reach + moving * (plantReach + (brace ? -.08 : .19)*this.catch);
+    const width = moving * (load*(.03+.07*cross) +
+      (brace ? .145*this.coil+.12*this.drive : .10*this.catch+.065*this.coil));
+    target.x += (sign * width * Math.cos(travel) - through * Math.sin(travel));
+    target.z += (-sign * width * Math.sin(travel) - through * Math.cos(travel));
+    const tuck = brace ? .105*this.coil + .12*this.catch : .19*this.drive + .12*this.coil;
+    target.y += moving * (.035*load + tuck*(.7+.55*speed)) * swingLift;
+    foot.pitch -= moving * swingLift * (brace ? .28*this.coil : .48*this.drive);
+    if (!lockSole) return;
     // During a standing cut the front foot passes as the edge comes through.
     // The rear foot pushes from its original spot and gathers on recovery.
     target.z -= pass * (step - cut);
