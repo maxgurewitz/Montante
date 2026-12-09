@@ -191,11 +191,16 @@ test("gravel deposits have dirt gaps between their walkable stone pockets",async
 
 test("left and right bootprints register at the planted soles, carry the ground mix, and fade on the game clock",async()=>{
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
-  const {Object3D,Matrix4,Vector3,Vector4}=await import("three");
+  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial,BufferGeometry,InstancedMesh,InstancedBufferAttribute}=await import("three");
   const ground=[
     {dirt:0,rock:1,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:1},
   ];
-  const trail=new Footprints((x,z,out)=>Object.assign(out,ground[Math.round(x)]),new Vector4());
+  const terrain=new MeshBasicMaterial();
+  const grass=new InstancedMesh(new BufferGeometry(),new MeshBasicMaterial(),2);
+  grass.setMatrixAt(0,new Matrix4().makeTranslation(1,0,-.08));
+  grass.setMatrixAt(1,new Matrix4().makeTranslation(1,0,-.8));
+  const blades=new InstancedBufferAttribute(new Float32Array(8),4);
+  const trail=new Footprints((x,z,out)=>Object.assign(out,ground[Math.round(x)]),new Vector4(),terrain,{mesh:grass,contact:blades,time:{value:0}});
   const boot=new Object3D(),m=new Matrix4(),origin=new Vector3();
   try{
     for(let i=0;i<3;i++){
@@ -212,10 +217,16 @@ test("left and right bootprints register at the planted soles, carry the ground 
     const strengths=[0,1,2].map(i=>Math.abs(contacts.getZ(i)));
     assert.ok(strengths[0]<strengths[1]*.3 && strengths[1]<strengths[2]*.8);
     assert.ok(contacts.getY(0)<contacts.getY(1) && contacts.getY(1)<contacts.getY(2));
+    assert.ok(blades.getY(0)<-.5 && blades.getW(0)>0,"the planted boot folds nearby blades forwards");
+    assert.equal(blades.getW(1),0,"blades outside the sole stand upright");
+    grass.setMatrixAt(0,new Matrix4().makeTranslation(12,0,3));
+    grass.instanceMatrix.needsUpdate=true;
+    trail.update(5);
+    assert.equal(blades.getW(0),0,"streaming a new tuft into a used slot clears its old impression");
     boot.position.y=2;trail.plant(boot,true,5,1);
     assert.equal(trail.mesh.count,3);
     trail.update(9);assert.equal(trail.mesh.visible,true);
     trail.update(20);assert.equal(trail.mesh.visible,false);
     trail.reset();assert.equal(trail.mesh.count,0);
-  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();}
+  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();grass.geometry.dispose();grass.material.dispose();}
 });

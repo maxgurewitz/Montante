@@ -117,7 +117,7 @@ const fairy = new Fairy();
 fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
-const {update:updateGround,sampleSurface,lampUniforms} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
+const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,turf} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
@@ -129,7 +129,7 @@ const healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
 const groundDirt = new GroundDirt(hero.root);
-const footprints=new Footprints(sampleSurface,liftOpening);
+const footprints=new Footprints(sampleSurface,liftOpening,terrainMaterial,turf);
 scene.add(footprints.mesh);
 const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
@@ -3233,7 +3233,6 @@ function renderFrame(now: number) {
       const step = dt / ticks;
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
-        footprints.update(clock);
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
         gait.rage=health>0 ? rageSteam.effort(clock) : 0;
@@ -3282,6 +3281,7 @@ function renderFrame(now: number) {
     } else if (!lightingStudy()) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
+    footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
     const vitality = healing.update(touchSeconds);

@@ -7,6 +7,12 @@ import { grassPigmentShader, groundSurface } from "./groundSurface";
 
 export const groundY = -0.035;
 
+export interface GrassContacts {
+  mesh: THREE.InstancedMesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+  contact: THREE.InstancedBufferAttribute;
+  time: {value:number};
+}
+
 function random(seed: number) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -52,16 +58,20 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
   const habitat = new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
   habitat.setUsage(THREE.DynamicDrawUsage);
   grass.geometry.setAttribute("grassSite",habitat);
+  const turf:GrassContacts={mesh:grass,time:{value:0},
+    contact:new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(THREE.DynamicDrawUsage)};
+  grass.geometry.setAttribute("grassContact",turf.contact);
   const rootField = new THREE.Vector4(), stand = new THREE.Vector3();
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.daylight=dayNight.uniform;
+    shader.uniforms.imprintTime=turf.time;
     shader.uniforms.fairyPosition={value:fairyPosition};
     // The tuft geometry has baked crease shading. Use its blade orientation
     // for two-sided transmission as the light passes across the field.
     shader.fragmentShader=daylightShader+shadowReceiver+'\nvarying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb*=tuftPigment*(daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow);`);
-    shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite;\nuniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite; attribute vec4 grassContact;\nuniform float imprintTime; uniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       // The oldest outer blades bleach first, particularly in a thinning clump.
       float tone=clamp(bladePigment.x+.28*(bladePigment.y-.65),0.,1.);
       vec2 leaf=grassSite;
@@ -69,7 +79,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
       tuftPigment=grassPigment(leaf,tone)*bladePigment.y*1.12;
       mat3 basis=mat3(instanceMatrix);
       vec3 scaleSq=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
-      tuftNormal=normalize(basis*(normal/scaleSq));
+      tuftNormal=normalize(mix(normalize(basis*(normal/scaleSq)),vec3(0.,1.,0.),.78*bent));
       tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
       #include <project_vertex>`);
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
@@ -77,6 +87,14 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     // A tuft rooted inside the cut rides the same vertical stroke as the soil.
     shader.vertexShader='uniform vec4 liftOpening;\nuniform vec3 canvasClearing;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
+      // A planted boot folds blades forward. Each tuft recovers on the same
+      // clock as its contact in the ground, without uploading it every frame.
+      float age=(imprintTime-grassContact.z)/max(.01,grassContact.w);
+      vec2 push=grassContact.xy*(1.-smoothstep(.28,1.,age));
+      float bent=length(push), height=transformed.y*instanceMatrix[1].y;
+      vec2 side=instanceMatrix[0].xz, forward=instanceMatrix[2].xz;
+      transformed.xz+=height*.86*vec2(dot(push,side)/dot(side,side),dot(push,forward)/dot(forward,forward));
+      transformed.y*=1.-.86*bent;
       vec2 rootXZ=instanceMatrix[3].xz;
       if(liftOpening.w>0. && distance(rootXZ,liftOpening.xy)<liftOpening.z){
         transformed.y+=liftOpening.w/length(instanceMatrix[1].xyz);
@@ -134,5 +152,5 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     grass.instanceMatrix.needsUpdate = true;
     habitat.needsUpdate = true;
   }
-  return {update,sampleSurface,lampUniforms};
+  return {update,sampleSurface,lampUniforms,material,turf};
 }

@@ -1,73 +1,51 @@
 import * as T from "three";
-import { dayNight } from "./dayNight";
 import type { GroundMix } from "./groundSurface";
-import { groundY } from "./world";
+import { groundY, type GrassContacts } from "./world";
 
 const capacity=96;
 
-// A print multiplies the existing ground color so its grain, cast shadows and
-// day/night lighting carry through the impression. One draw serves the trail.
+// Render the displaced surface only under each planted sole. All contacts share one draw.
 export class Footprints {
-  readonly mesh:T.InstancedMesh<T.PlaneGeometry,T.ShaderMaterial>;
-  private readonly contact=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
-  private readonly fade={value:0};
+  readonly mesh:T.InstancedMesh<T.PlaneGeometry,T.MeshBasicMaterial>;
+  private readonly contact=new T.InstancedBufferAttribute(new Float32Array(capacity*3),3).setUsage(T.DynamicDrawUsage);
   private readonly pose=new T.Object3D();
   private readonly forward=new T.Vector3();
   private readonly mix:GroundMix={dirt:0,rock:0,grass:0,damp:0};
+  private grassVersion=-1;
   private next=0;
   private expires=0;
 
-  constructor(private sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4){
+  constructor(private sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4, terrain:T.MeshBasicMaterial,
+      private turf:GrassContacts){
     const geometry=new T.PlaneGeometry(.218,.45).rotateX(-Math.PI/2);
     geometry.setAttribute("contact",this.contact);
-    const material=new T.ShaderMaterial({
-      transparent:true, depthWrite:false, blending:T.CustomBlending,
-      blendSrc:T.DstColorFactor, blendDst:T.ZeroFactor,
-      blendSrcAlpha:T.ZeroFactor, blendDstAlpha:T.OneFactor,
-      uniforms:{now:this.fade,liftOpening:{value:hatch},sunDirection:{value:dayNight.uniform.value.direction}},
-      vertexShader:`
-        attribute vec4 contact;
-        uniform float now; uniform vec4 liftOpening; uniform vec3 sunDirection;
-        varying vec2 sole, imprint, soleLight; varying float fade;
-        void main(){
-          float life=(now-contact.x)/max(.01,contact.y);
-          if(life>=1. || life<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-          fade=1.-smoothstep(.36,1.,life);
-          imprint=vec2(abs(contact.z),contact.w);
-          sole=(uv-.5)*2.;sole.x*=sign(contact.z);
-          soleLight=vec2(sign(contact.z)*dot(instanceMatrix[0].xyz,sunDirection),-dot(instanceMatrix[2].xyz,sunDirection));
-          vec4 world=instanceMatrix*vec4(position,1.);
-          if(distance(world.xz,liftOpening.xy)<liftOpening.z)world.y+=liftOpening.w;
-          gl_Position=projectionMatrix*viewMatrix*world;
-        }`,
-      fragmentShader:`
-        varying vec2 sole,imprint,soleLight; varying float fade;
-        float outline(vec2 p){
-          // Broad forefoot, narrow inner arch, and a rounded separate heel.
-          float ball=length((p-vec2(-.045,.29))/vec2(.76,.59))-1.;
-          float heel=length((p-vec2(.035,-.56))/vec2(.56,.35))-1.;
-          float waist=length((p-vec2(.24,-.095))/vec2(.35,.49))-1.;
-          return min(min(ball,heel),waist);
-        }
-        void main(){
-          vec2 p=sole;
-          float edge=outline(p);
-          float grain=sin(35.*p.x+8.*sin(11.*p.y))*sin(43.*p.y-4.*p.x);
-          edge+=.035*grain;
-          float aa=clamp(fwidth(edge),.025,.28);
-          float inside=1.-smoothstep(-aa,aa,edge);
-          float rim=1.-smoothstep(.025,.15+aa,abs(edge-.045));
-          if(inside+rim<.015) discard;
-          // Leave a shallow instep between the weighted heel and the ball.
-          float pressure=.95-.32*exp(-45.*(p.y+.15)*(p.y+.15))+.045*grain;
-          // Clods hold almost the whole shape. Stone catches only scattered grit.
-          float broken=mix(smoothstep(-.12,.70,grain),1.,imprint.x);
-          float depth=fade*imprint.x*inside*pressure*broken;
-          float sunward=clamp(4.*(outline(p+.13*soleLight)-outline(p)),0.,1.);
-          float lip=fade*rim*sunward*(.18*imprint.x+.39*imprint.y);
-          gl_FragColor=vec4(vec3(1.)-depth*vec3(.92,.89,.84)+lip,1.);
-        }`,
-    });
+    const material=terrain.clone();
+    material.transparent=true;
+    material.depthWrite=false;
+    material.customProgramCacheKey=()=>terrain.customProgramCacheKey()+"|boot-relief";
+    material.onBeforeCompile=(shader,renderer)=>{
+      // The ground's compile hook also installs the moving figure/tree shadow mask.
+      terrain.onBeforeCompile(shader,renderer);
+      shader.fragmentShader="#define BOOT_IMPRINT\n"+shader.fragmentShader;
+      shader.uniforms.imprintTime=turf.time;
+      shader.uniforms.bootHatch={value:hatch};
+      shader.uniforms.liftOpening={value:new T.Vector4()};
+      shader.vertexShader=`
+        attribute vec3 contact;
+        uniform float imprintTime;
+        uniform vec4 bootHatch;
+        varying vec2 bootUV;
+        varying float bootStrength;
+      `+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        float life=(imprintTime-contact.x)/max(.01,contact.y);
+        if(life>=1. || life<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+        bootUV=(uv-.5)*2.;
+        bootUV.x*=sign(contact.z);
+        bootStrength=abs(contact.z)*(1.-smoothstep(.36,1.,life));
+        if(distance(instanceMatrix[3].xz,bootHatch.xy)<bootHatch.z)transformed.y+=bootHatch.w;
+      `);
+    };
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name="Bootprints";
     this.mesh.frustumCulled=false;
@@ -87,26 +65,55 @@ export class Footprints {
     const pressure=T.MathUtils.clamp(load,.15,1);
     const depth=Math.min(1,.13+.60*dirt+.29*grass+.30*damp)*(.88+.12*pressure);
     const life=3+6*dirt+2*grass+5*damp;
-    this.contact.setXYZW(this.next,now,life,right ? depth : -depth,damp);
+    this.contact.setXYZ(this.next,now,life,right ? depth : -depth);
     center.y=groundY+.002;
     this.pose.rotation.y=Math.atan2(-this.forward.x,-this.forward.z);
     this.pose.updateMatrix();
     this.mesh.setMatrixAt(this.next,this.pose.matrix);
     this.contact.needsUpdate=this.mesh.instanceMatrix.needsUpdate=true;
     this.mesh.count=Math.min(capacity,this.mesh.count+1);
+    this.bendGrass(this.next);
     this.next=(this.next+1)%capacity;
     this.expires=Math.max(this.expires,now+life);
     this.update(now);
   }
 
+  private bendGrass(index:number){
+    const soles=this.mesh.instanceMatrix.array, tufts=this.turf.mesh.instanceMatrix.array;
+    const base=16*index, forwardX=-soles[base+8], forwardZ=-soles[base+10];
+    const depth=Math.abs(this.contact.getZ(index));
+    let changed=false;
+    for(let i=0;i<this.turf.mesh.count;i++){
+      const dx=tufts[16*i+12]-soles[base+12], dz=tufts[16*i+14]-soles[base+14];
+      if(dx*dx+dz*dz>.10)continue;
+      const along=(dx*forwardX+dz*forwardZ)/.27, across=(dx*forwardZ-dz*forwardX)/.16;
+      const bend=(1.-T.MathUtils.smoothstep(along*along+across*across,.24,1.))*Math.min(1,depth*2.3);
+      if(bend<=0)continue;
+      this.turf.contact.setXYZW(i,forwardX*bend,forwardZ*bend,this.contact.getX(index),this.contact.getY(index));
+      changed=true;
+    }
+    if(changed)this.turf.contact.needsUpdate=true;
+  }
+
   update(now:number){
-    this.fade.value=now;
+    this.turf.time.value=now;
     this.mesh.visible=now<this.expires;
+    if(this.grassVersion===this.turf.mesh.instanceMatrix.version)return;
+    // Streaming reuses tuft slots. Restore only live tracks, oldest first.
+    this.grassVersion=this.turf.mesh.instanceMatrix.version;
+    this.turf.contact.array.fill(0);
+    for(let i=0;i<this.mesh.count;i++){
+      const index=(this.next+capacity-this.mesh.count+i)%capacity;
+      if(now<this.contact.getX(index)+this.contact.getY(index))this.bendGrass(index);
+    }
+    this.turf.contact.needsUpdate=true;
   }
 
   reset(){
+    this.turf.contact.array.fill(0);
+    this.turf.contact.needsUpdate=true;
     this.mesh.count=0;
     this.mesh.visible=false;
-    this.next=this.expires=this.fade.value=0;
+    this.next=this.expires=this.turf.time.value=0;
   }
 }

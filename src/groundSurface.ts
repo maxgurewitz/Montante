@@ -256,8 +256,8 @@ const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 export const grassPigmentShader = /* glsl */`
 vec3 grassPigment(vec2 stand, float blade) {
   vec3 fescue=vec3(.075,.126,.058), meadow=vec3(.043,.111,.023), olive=vec3(.142,.157,.050);
-  vec3 living=mix(fescue,meadow,smoothstep(.16,.51,stand.y));
-  living=mix(living,olive,smoothstep(.52,.84,stand.y));
+  vec3 living=mix(fescue,meadow,smoothstep(.13,.38,stand.y));
+  living=mix(living,olive,smoothstep(.39,.66,stand.y));
   vec3 thatch=mix(vec3(.150,.091,.046),vec3(.275,.207,.122),blade);
   float vigor=stand.x+.19*(blade-.5);
   vec3 faded=mix(thatch,vec3(.155,.146,.060),smoothstep(.24,.49,vigor));
@@ -332,6 +332,42 @@ vec4 horizonWeights(vec2 dir) {
   vec4 w=max(vec4(dir,-dir),0.);
   return w*w/max(dot(dir,dir),.00001);
 }
+#ifdef BOOT_IMPRINT
+varying vec2 bootUV;
+varying float bootStrength;
+// The toe and outside edge carry weight through the stride. The inside arch
+// barely meets the soil, and a separate block heel cuts in at the back.
+vec2 soleProfile(vec2 p,float grain) {
+  float arch=exp(-15.*(p.y+.18)*(p.y+.18));
+  float center=.19*arch-.10*smoothstep(.25,.83,p.y);
+  vec2 fore=vec2((p.x-center)/(.76-.26*arch),(p.y-.17)/.70);
+  float toe=length(fore)-1.;
+  vec2 h=abs(p-vec2(.035,-.59))-vec2(.31,.105);
+  float heel=(length(max(h,0.))+min(max(h.x,h.y),0.)-.216)/.44;
+  float clods=sin(42.*p.x+6.*sin(13.*p.y))*sin(53.*p.y+3.*p.x);
+  clods*=1.-smoothstep(.03,.12,max(fwidth(p.x),fwidth(p.y)));
+  float edge=min(toe,heel)+.15*(grain-.5)+.032*clods;
+  float bevel=max(.19,min(.36,fwidth(edge)*.75));
+  float contact=1.-smoothstep(-bevel*1.4,bevel,edge);
+  float heelBreast=1.-smoothstep(.024,.105,abs(p.y+.27));
+  float flex=p.y-.29+.10*p.x+.12*p.x*p.x;
+  float crease=1.-smoothstep(.018,.085,abs(flex));
+  float pressure=contact*(1.-.72*arch*(1.-smoothstep(-.08,.53,p.x)))
+                  *(1.-.48*heelBreast)*(1.-.23*crease);
+  // Push up clods ahead of the toe and beside the heel. The rim thins out
+  // along the instep where little weight was applied.
+  float rim=(1.-smoothstep(.01,.17+bevel,abs(edge-.10)))
+             *(.56+.33*smoothstep(-.25,.75,p.y)+.17*clods)*(1.-.66*heelBreast);
+  return vec2(pressure,rim);
+}
+vec2 reliefGradient(float height,vec2 pos) {
+  vec2 dx=dFdx(pos), dy=dFdy(pos);
+  float det=dx.x*dy.y-dx.y*dy.x;
+  vec2 rise=vec2(dFdx(height),dFdy(height));
+  if(abs(det)<1e-11) return vec2(0.);
+  return clamp(vec2(dy.y*rise.x-dx.y*rise.y,dx.x*rise.y-dy.x*rise.x)/det,-1.6,1.6);
+}
+#endif
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
   vec4 field=texture2D(groundCover,(pos+.5)/${span}.);
@@ -354,7 +390,21 @@ vec3 groundColor() {
   vec2 offset=vec2(0.);
   if(resolved>.015) offset=parallax(uv,ray,turf,stones,damp);
 
-  vec4 bed=bedAt(uv,offset), shale=shaleAt(uv,offset);
+  vec4 shale=shaleAt(uv,offset);
+  float rock=smoothstep(${stoneHeight.join(",")},shale.g*heightRange*stones)*stones;
+#ifdef BOOT_IMPRINT
+  vec2 sole=soleProfile(bootUV,grain);
+  float yielding=(1.-rock)*(1.-.78*gravel);
+  float load=bootStrength*yielding;
+  float press=sole.x*load, ridge=sole.y*load;
+  float soilDepth=mix(.022,.035,damp);
+  float depression= -press*mix(soilDepth,.018,turf) + ridge*mix(.008,.002,turf);
+  vec2 bootSlope=reliefGradient(depression,pos);
+  if(max(sole.x,sole.y)<.002)discard;
+  // Move the actual grains/blades down the camera ray; the chips stay in place.
+  offset+=ray*depression;
+#endif
+  vec4 bed=bedAt(uv,offset);
   vec4 grad=textureGrad(groundSlopes,uv.bed+offset/bedPeriod,uv.bedDx,uv.bedDy);
   vec2 bedUV=uv.bed+offset/bedPeriod;
   vec2 mud=textureGrad(mudMaterial,bedUV,uv.bedDx,uv.bedDy).rg;
@@ -362,13 +412,20 @@ vec3 groundColor() {
   vec2 slope=mix(soilSlope,grad.ba-.5,turf);
   slope+=transpose(shaleTurn)*(shale.ba-.5)*stones;
   slope *= ${(2*slopeRange).toFixed(1)};
+#ifdef BOOT_IMPRINT
+  // Compacted grains and bent grass blades present a smoother surface.
+  slope=slope*(1.-press*mix(.42,.78,turf))+bootSlope;
+#endif
   vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
-  float rock=smoothstep(${stoneHeight.join(",")},shale.g*heightRange*stones)*stones;
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
   soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
   // bed.g carries the variation painted by each procedural blade stroke.
   float bladeTone=clamp(1.27*bed.g+.32*(bed.a-bed.b),0.,1.);
   vec3 grass=grassPigment(stand.xy,bladeTone);
+#ifdef BOOT_IMPRINT
+  grass*=1.+press*.19;
+  soil*=1.+ridge*.19-press*(.025+.045*damp);
+#endif
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
   float leafy=smoothstep(.37,.66,stand.x);
@@ -406,6 +463,9 @@ vec3 groundColor() {
   // A thin film in the low spots reflects the moving sky. Raised grit
   // interrupts the sheen even inside a dark patch.
   float film=damp*mud.g*(1.-bladeCover)*(1.-rock);
+#ifdef BOOT_IMPRINT
+  film+=damp*press*(1.-bladeCover)*(1.-film)*.38;
+#endif
   vec3 eye=normalize(view);
   float grazing=1.-max(0.,dot(normal,eye));
   vec3 sky=mix(daylight.horizon,daylight.zenith,smoothstep(0.,.8,reflect(-eye,normal).y));
@@ -431,7 +491,12 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},
     });
     shader.vertexShader = 'varying vec3 terrainWorld;\n' + shader.vertexShader.replace(
-      '#include <worldpos_vertex>', '#include <worldpos_vertex>\n terrainWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
+      '#include <worldpos_vertex>', `#include <worldpos_vertex>
+      vec4 groundPoint=vec4(transformed,1.);
+      #ifdef USE_INSTANCING
+        groundPoint=instanceMatrix*groundPoint;
+      #endif
+      terrainWorld=(modelMatrix*groundPoint).xyz;`);
     shader.fragmentShader = 'uniform vec4 liftOpening;\n' + reliefShader + shader.fragmentShader.replace('void main() {',
       'void main() { if(liftOpening.w>0. && distance(terrainWorld.xz,liftOpening.xy)<liftOpening.z) discard;').replace(
       '#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= groundColor();');
