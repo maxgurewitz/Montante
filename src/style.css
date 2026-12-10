@@ -25,6 +25,15 @@ body {
 main {
   position: relative;
 }
+/* This 2:1 capture of the starting ground uses the widest desktop lens (.74).
+   Crop it around the same center and zoom as gameplayZoom() on first paint. */
+#game:is([data-boot="loading"], [data-mode="ready"]) {
+  --terrain-frame: min(74vmax, 128vh);
+  background: #4a392e url("./loading-terrain.webp") center / max(100%, calc(2 * var(--terrain-frame) / .74)) auto no-repeat;
+}
+@media (pointer: coarse) {
+  #game:is([data-boot="loading"], [data-mode="ready"]) { --terrain-frame: 100vmax; }
+}
 canvas,
 .vignette,
 #impact,
@@ -343,9 +352,17 @@ small {
 #game:is([data-boot="loading"], [data-mode="ready"]) h1 { margin-bottom: 14px; }
 #game[data-boot="failed"] .menu > :not(h1, #subtitle, #reload-game) { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  #game[data-mode="ready"]:not([data-boot]) :is(#field, .vignette, header, #pads, .menu > :not(h1)) {
+  #game[data-mode="ready"]:not([data-boot]) #field {
+    animation: terrain-focus 1.1s cubic-bezier(.3, 0, .2, 1);
+  }
+  #game[data-mode="ready"]:not([data-boot]) :is(header, #pads, .menu > :not(h1)) {
     animation: menu-focus 1.1s cubic-bezier(.3, 0, .2, 1);
   }
+}
+@keyframes terrain-focus {
+  from { opacity: 0; filter: blur(24px); }
+  45% { opacity: .86; filter: blur(13px); }
+  to { opacity: 1; filter: blur(0); }
 }
 @keyframes menu-focus {
   from { opacity: 0; filter: blur(9px); }
