@@ -13,6 +13,7 @@ import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects";
 type SoundScene = "silent" | "menu" | "game";
 type Clip = keyof typeof clips;
+const windLevel = .24, windFadeSeconds = 3;
 const keeperVolume: Record<RewardCue,number> = {
   winch:.62, latch:.65, bell:.76, door:.65, canvas:.54, canvasPlace:.83, canvasStow:.77,
 };
@@ -219,6 +220,9 @@ export class GameSound {
     if(this.windLoop && this.context && this.fieldWind){
       const {source,gain,started}=this.windLoop, now=this.context.currentTime;
       this.windOffset=(this.windOffset+now-started)%this.fieldWind.duration;
+      const level=gain.gain.value;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(level,now);
       gain.gain.setTargetAtTime(0,now,.035);
       source.stop(now+.18);
       this.windLoop=undefined;
@@ -240,14 +244,20 @@ export class GameSound {
       const source=ctx.createBufferSource(), gain=ctx.createGain();
       source.buffer=this.fieldWind;
       source.loop=true;
+      const now=ctx.currentTime;
       gain.gain.value=0;
-      gain.gain.setTargetAtTime(.24,ctx.currentTime,.36);
+      gain.gain.setValueAtTime(0,now);
+      // Ease in gently at both ends, on the audio clock even if rendering stalls.
+      for(let i=1;i<=12;i++){
+        const t=i/12;
+        gain.gain.linearRampToValueAtTime(windLevel*t*t*(3-2*t),now+t*windFadeSeconds);
+      }
       const meter=ctx.createAnalyser();
       meter.fftSize=1024;
       source.connect(meter).connect(gain).connect(mixer.input("ambient"));
       source.onended=()=>{source.disconnect();meter.disconnect();gain.disconnect();};
-      this.windLoop={source,gain,meter,started:ctx.currentTime};
-      source.start(ctx.currentTime,this.windOffset);
+      this.windLoop={source,gain,meter,started:now};
+      source.start(now,this.windOffset);
     }
     mixer.update(this.windLoop?.meter);
   }

@@ -11,9 +11,12 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   let finishWind;
   t.mock.method(globalThis,"fetch",async url=>({ok:String(url).includes("field-wind"),
     arrayBuffer:()=>new Promise(resolve=>{finishWind=()=>resolve(new ArrayBuffer(1));})}));
-  const starts = [], offsets=[], stops=[];
+  const starts = [], offsets=[], stops=[], gainEvents=[];
   const node = () => ({connect:target=>target, disconnect(){}});
-  const param = () => ({value:0, setTargetAtTime(){}});
+  const param = () => ({value:0, setTargetAtTime(){},
+    cancelScheduledValues(time){gainEvents.push(["cancel",time]);},
+    setValueAtTime(level,time){gainEvents.push(["set",level,time]);},
+    linearRampToValueAtTime(level,time){gainEvents.push(["ramp",level,time]);}});
   let resumes = 0, context;
   class AudioContextStub {
     state = "suspended";
@@ -63,10 +66,17 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   assert.deepEqual(offsets,[],"finishing a download in a hidden tab starts no wind");
   sound.setScene("menu");
   assert.deepEqual(offsets,[0],"the title plays wind even without a gameplay frame");
-  context.currentTime=13;
+  assert.deepEqual(gainEvents[0],["set",0,1]);
+  const envelope=gainEvents.filter(([kind])=>kind==="ramp");
+  assert.deepEqual(envelope.at(-1),["ramp",.24,4]);
+  assert.ok(envelope.every(([,level,time],i)=>i===0 || level>envelope[i-1][1] && time>envelope[i-1][2]));
+  assert.ok(envelope[0][1]<.01 && envelope.some(([,level,time])=>time===2.5 && level===.12));
+  const scheduled=gainEvents.length;
+  context.currentTime=1.7;
   sound.setScene("game");
   sound.updateMix();sound.unlock();sound.updateMix();
   assert.deepEqual(offsets,[0],"starting a run carries the same source through");
+  assert.equal(gainEvents.length,scheduled,"the menu fade keeps running across New Game");
   assert.equal(stops.length,0);
   context.currentTime=26;
   sound.toggle();sound.updateMix();
@@ -74,7 +84,9 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   assert.ok(stops[0]>26 && stops[0]<26.5,"mute fades and then stops the loop");
   sound.toggle();sound.updateMix();
   assert.deepEqual(offsets,[0,5],"play continues at the same point in the gust");
+  context.currentTime=26.3;
   sound.setScene("silent");
+  assert.deepEqual(gainEvents.at(-2),["cancel",26.3],"hiding during a fade cancels the remaining rise");
   assert.equal(stops.length,2);
   assert.equal(session.type,"auto");
 });
