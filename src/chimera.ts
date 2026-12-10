@@ -36,6 +36,7 @@ export type ChimeraAttack = LionMove | "charge" | "fang";
 const { Lion, Ram, Serpent } = ChimeraHead;
 const headIds = [Lion,Ram,Serpent] as const;
 type BossContact = {point:T.Vector3; head?:ChimeraHead; mesh:T.Mesh; rest?:T.Vector3};
+type HitSource = "sword" | "slam" | "blast";
 const headProfiles = [
   {
     name: "Lion" as const,
@@ -107,7 +108,6 @@ export class Chimera {
   private lionStartYaw=0;
   private counterUntil = -Infinity;
   private bracedClaw = false;
-  private absorbedCounterHit = false;
   private chargePace=1;
   private serpentSide=1;
   private body: T.Group;
@@ -1029,7 +1029,6 @@ export class Chimera {
           for (const leg of this.legs) leg.from.copy(leg.planted);
         }
         this.bracedClaw=choice===Lion && this.lionMove!=="bite" && this.time<this.counterUntil;
-        this.absorbedCounterHit=false;
         if(this.bracedClaw) this.counterUntil=-Infinity;
         this.state = "wind";
         attackCue = "windup";
@@ -1366,7 +1365,7 @@ export class Chimera {
     }
   }
 
-  reactToImpact(hit:BossContact, travel:T.Vector3, force:number, brace?:"hold"|"spend") {
+  reactToImpact(hit:BossContact, travel:T.Vector3, force:number, source:HitSource, disablingHead=false) {
     const {mesh}=hit;
     const struck = mesh.parent as T.Group;
     const leg = this.legs.find(l=>l.hip===struck || l.knee===struck || l.ankle===struck || l.paw===struck);
@@ -1377,35 +1376,35 @@ export class Chimera {
     const face=this.heads.findIndex((h,i)=>h.node===struck || this.necks[i]?.node===struck || this.jaws.get(i)?.node===struck);
     const region:HitRegion=leg ? (leg.rear ? "hindleg" : "foreleg") :
       onSnake ? "serpent" : face>=0 ? "muzzle" : "barrel";
-    const strikingLeg=leg && !leg.rear && Math.sign(leg.hip.position.x)===this.lead;
-    const bracedContact=brace && this.bracedClaw && !strikingLeg &&
-      ((this.state==="wind" && this.timer>.16) || this.state==="rush");
+    const attacking=this.state==="wind" || this.state==="rush";
+    const recoilOnly=source==="sword" && attacking && !disablingHead;
     const airborne=this.inPounce || (!!this.locomotionLeap && this.timer>=this.locomotionLeap.takeoff && this.timer<this.locomotionLeap.touchdown);
-    const frames=airborne ? [] : [this.body,this.shoulders,this.ribs,this.pelvis,...this.necks.map(n=>n.node),this.heads[1].node,this.jaws.get(0)!.node,
+    // Blend a stagger out of the captured pose. During a continuing attack
+    // layer the local deflection directly onto the moving skeleton.
+    const frames=airborne || recoilOnly ? [] : [this.body,this.shoulders,this.ribs,this.pelvis,...this.necks.map(n=>n.node),this.heads[1].node,this.jaws.get(0)!.node,
       ...this.legs.map(l=>l.paw)];
     const loaded=leg ? 1-ease(leg.paw.getWorldPosition(v()).y,0.16,0.68) : 1;
     const impact=new ChimeraImpact(region,point,direction,force*(0.65+0.35*loaded),frames,face,leg?.hip);
-    this.impact=impact;
     // The barrel already flexes on its three spine frames. A second rigid
     // kick to its parent would drag all four planted paws sideways.
     if(onSnake) {
       const link=this.tail.findIndex(part=>part.mesh===mesh);
       this.snake.strike(link,hit.point,travel,force);
     } else if(mesh!==this.torso && !this.deadBones.has(mesh)) this.flinch(struck,{point:hit.point,travel},(leg ? 0.82-0.21*loaded : 0.78)*force);
+    // Keep the landing brace from a previous slam if a cut follows it in flight.
+    if (!recoilOnly || this.landingStagger===0) this.impact=impact;
+    if (recoilOnly) return;
     const duration=impact.duration;
     this.staggerSpeed.multiplyScalar(this.stagger>0 ? 0.55 : 0)
       .addScaledVector(travel,1.9*impact.force).setY(0).clampLength(0,4.5);
     this.staggerSpeed.addScaledVector(v(0,0,-1).applyQuaternion(this.root.quaternion),
       Math.min(this.movingSpeed,6)*0.60);
     if(airborne) {
+      if (this.inPounce && source==="slam") this.hit=true;
       this.landingStagger=duration;
       for(const foot of this.legs) foot.brace=undefined;
-    } else if (bracedContact) {
-      // One sword swing can touch several heads. Each part still takes
-      // its wound and recoils; spend the brace once for the whole swing.
-      if(brace==="spend") this.absorbedCounterHit=true;
     } else {
-      if(this.state==="wind" || this.state==="rush") this.counterUntil=this.time+5.8;
+      if(attacking) this.counterUntil=this.time+5.8;
       this.bracedClaw=false;
       this.locomotionLeap=undefined;
       this.landingStagger=0;
@@ -1418,7 +1417,7 @@ export class Chimera {
     }
   }
 
-  wound(hit:BossContact, damage:number, blow:Blow, a:T.Triangle, b:T.Triangle, sharedDamage:boolean) {
+  wound(hit:BossContact, damage:number, blow:Blow, a:T.Triangle, b:T.Triangle, sharedDamage:boolean, source:HitSource="sword") {
     if(this.dead) return;
     const {head,mesh}=hit;
     if (this.pelt.has(mesh)) {
@@ -1435,8 +1434,7 @@ export class Chimera {
     } else this.wounds.slash(mesh,blow,a,b,damage);
     const force=T.MathUtils.clamp(0.20+damage*0.16+blow.speed*0.012,0.34,1.35);
     const dropsHead=head!==undefined && this.headHp[head]>0 && this.headHp[head]<=damage;
-    const canBrace=!dropsHead && damage<1.85 && (!this.absorbedCounterHit || !sharedDamage);
-    this.reactToImpact(hit,blow.travel,force,canBrace ? (sharedDamage ? "spend" : "hold") : undefined);
+    this.reactToImpact(hit,blow.travel,force,source,dropsHead && head===this.attackHead);
     if(sharedDamage) {
       this.hp=Math.max(0,this.hp-damage);
       this.tactics.wounded();
@@ -1456,8 +1454,7 @@ export class Chimera {
         this.dropHead(i,blow,force);
       }
     }
-    // Grounded attacks were interrupted above. An airborne body must land,
-    // even when its attacking head (or the entire boss) dies in flight.
+    // An airborne body still lands after its attacking head dies.
     if(this.dead || fallen===this.attackHead) this.hit=true;
     return fallen===undefined ? undefined : headProfiles[fallen].name;
   }

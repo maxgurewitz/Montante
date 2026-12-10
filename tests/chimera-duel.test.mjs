@@ -235,11 +235,11 @@ test("every chimera contact carries its stagger tier and a world-space attack di
   }
 });
 
-function cut(boss, mesh, head, damage = 1, newSwing = true) {
+function cut(boss, mesh, head, damage = 1, newSwing = true, source = "sword") {
   const point = mesh.getWorldPosition(new Vector3());
   const triangle = new Triangle(point, point.clone().add(new Vector3(.12, 0, 0)), point.clone().add(new Vector3(0, .12, .03)));
   const blow = { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), travel: new Vector3(0, 0, 1), speed: 14 };
-  boss.wound({ point, mesh, head }, damage, blow, triangle, triangle, newSwing);
+  boss.wound({ point, mesh, head }, damage, blow, triangle, triangle, newSwing, source);
 }
 
 test("later Chimeras reuse the uploaded skin and start with their own intact rig", () => {
@@ -356,46 +356,76 @@ test("repeated blows still force a retreat, and losing the lion changes the avai
   }
 });
 
-test("a braced claw withstands one light swing and still has interruptible openings", () => {
-  for (const breaker of ["second swing", "loaded paw", "heavy blow", "head loss", "follow through"]) {
-    const boss = new Chimera(), player = new Vector3(0, 0, -3.5);
-    function waitForTell() {
-      for (let i = 0; i < 240; i++) {
-        boss.update(1 / 60, player);
-        if (boss.state === "wind" && boss.timer > .27) return;
-      }
-      assert.fail("no claw windup");
-    }
+const attackTargets = [
+  ["swipe", 0, -1.55], ["sweep", 1.7, -3], ["bite", 0, -6.3],
+  ["charge", 0, -10], ["fang", 0, 3],
+];
+
+test("sword hits recoil and wound the Chimera while each attack winds up and strikes", () => {
+  for (const [move, x, z] of attackTargets) {
+    const cues = [], boss = new Chimera(undefined, (name, stage) => cues.push([name, stage]));
+    const player = new Vector3(x, 0, z), phases = [];
     try {
-      waitForTell();
-      cut(boss, boss.torso);
-      assert.equal(boss.state, "stalk");
-      waitForTell();
-      assert.ok(boss.bracedClaw);
-      if (breaker === "second swing" || breaker === "follow through") {
-        const hp = boss.hp;
-        cut(boss, boss.heads[0].mesh, 0);
-        cut(boss, boss.heads[1].mesh, 1, 1, false);
-        assert.equal(boss.hp, hp - 1);
-        assert.equal(boss.state, "wind");
-        if (breaker === "follow through") {
-          for (let i = 0; i < 120 && boss.state === "wind"; i++) boss.update(1 / 60, player);
-          assert.equal(boss.state, "rush");
-          continue;
-        }
-        cut(boss, boss.torso);
-      } else if (breaker === "loaded paw") {
-        const paw = boss.legs.find(leg => !leg.rear && Math.sign(leg.hip.position.x) === boss.lead).paw;
-        cut(boss, paw.children[0]);
-      } else if (breaker === "head loss") {
-        boss.headHp[0] = 1;
-        cut(boss, boss.heads[0].mesh, 0);
-        assert.equal(boss.headHp[0], 0);
-      } else cut(boss, boss.torso, undefined, 3);
-      assert.equal(boss.state, "stalk", breaker);
-      assert.ok(boss.stagger > 0, breaker);
+      boss.timer = .8;
+      let playerHit;
+      for (let i = 0; i < 220 && !playerHit; i++) {
+        playerHit = boss.update(1/60, player);
+        const phase = boss.state;
+        if ((phase !== "wind" && phase !== "rush") || phases.includes(phase)) continue;
+        phases.push(phase);
+        const hp = boss.hp, age = boss.timer, head = boss.attackHead;
+        const paw = boss.legs.find(l => !l.rear && Math.sign(l.hip.position.x) === boss.lead).paw;
+        cut(boss, paw.children[0], undefined, 3);
+        assert.ok(boss.flinches.has(paw));
+        const headHp = boss.headHp[head];
+        cut(boss, boss.heads[head].mesh, head, 1, false);
+        assert.equal(boss.headHp[head], headHp - 1);
+        assert.equal(boss.hp, hp - 3);
+        assert.equal(boss.state, phase);
+        assert.equal(boss.timer, age);
+        assert.equal(boss.stagger, 0);
+        assert.equal(boss.landingStagger, 0);
+      }
+      assert.deepEqual(phases, ["wind", "rush"], move);
+      assert.deepEqual(cues, [[move, "windup"], [move, "release"]]);
+      assert.ok(playerHit, move);
     } finally { boss.dispose(); }
   }
+});
+
+test("a jump slam interrupts a tell or released attack, even during the lion's pounce", () => {
+  for (const [move, x, z] of attackTargets) for (const phase of ["wind", "rush"]) {
+    const boss = new Chimera(), player = new Vector3(x, 0, z);
+    try {
+      boss.timer = .8;
+      for (let i = 0; i < 220 && boss.state !== phase; i++) boss.update(1/60, player);
+      assert.equal(boss.state, phase);
+      cut(boss, boss.torso, undefined, 1, true, "slam");
+      if (move === "bite" && phase === "rush") {
+        assert.ok(boss.landingStagger > 0);
+        cut(boss, boss.torso);
+        for (let i = 0; i < 120 && boss.state === "rush"; i++)
+          assert.equal(boss.update(1/60, player), undefined);
+        assert.equal(boss.state, "rest");
+      } else assert.equal(boss.state, "stalk", move);
+      assert.ok(boss.stagger > 0, move);
+    } finally { boss.dispose(); }
+  }
+});
+
+test("a sword cut can disable the attacking head while losing another head leaves its attack live", () => {
+  const boss = new Chimera(), player = new Vector3(0, 0, -1.55);
+  try {
+    boss.timer = .8;
+    boss.update(1/60, player);
+    assert.equal(boss.state, "wind");
+    assert.equal(boss.attackHead, 0);
+    cut(boss, boss.heads[1].mesh, 1, boss.headHp[1]);
+    assert.equal(boss.state, "wind");
+    cut(boss, boss.heads[0].mesh, 0, boss.headHp[0]);
+    assert.equal(boss.state, "stalk");
+    assert.ok(!boss.dead && boss.stagger > 0);
+  } finally { boss.dispose(); }
 });
 
 function firstLionAttack(range, side, move, motion, hz) {

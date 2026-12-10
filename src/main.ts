@@ -1696,11 +1696,11 @@ function detonateBomb(center:T.Vector3, strike:number) {
     if(!hit)return;
     if(!hit.damaging){
       const travel=hit.point.clone().sub(center).normalize();
-      boss.reactToImpact(hit,travel,.52*hit.pressure);
+      boss.reactToImpact(hit,travel,.52*hit.pressure,"blast");
       return;
     }
     const {blow,patch}=blastBlow(center,hit.point);
-    const fallen=boss.wound({...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true);
+    const fallen=boss.wound({...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true,"blast");
     finishBossHit(boss,hit.mesh,blow,fallen,strike);
   }
 }
@@ -1774,7 +1774,7 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
     for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,inReach,swordHitbox)) {
       const blow=swordBlow(hit.point,dt);
       const firstContact = !bossHit;
-      const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,!bossHit);
+      const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,firstContact,gait.special ? "slam" : "sword");
       bossHit=true;
       if(hit.head!==undefined) bossHeadsHit.add(hit.head);
       const lethal=boss.dead || fallen!==undefined;
