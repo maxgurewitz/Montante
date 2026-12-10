@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "vite";
 
-test("starting or resuming play selects media audio, and muting or pausing releases it", async t => {
+test("the title and gameplay share one wind source, with gesture unlock and silent pause or mute", async t => {
   const server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(() => server.close());
   const {GameSound} = await server.ssrLoadModule("/src/gameSound.ts");
   const session = {type:"auto"};
   t.mock.getter(globalThis,"navigator",()=>({audioSession:session}));
-  let windAvailable=false;
-  t.mock.method(globalThis,"fetch",async url=>({ok:windAvailable && String(url).includes("field-wind"),
-    arrayBuffer:async()=>new ArrayBuffer(1)}));
+  let finishWind;
+  t.mock.method(globalThis,"fetch",async url=>({ok:String(url).includes("field-wind"),
+    arrayBuffer:()=>new Promise(resolve=>{finishWind=()=>resolve(new ArrayBuffer(1));})}));
   const starts = [], offsets=[], stops=[];
   const node = () => ({connect:target=>target, disconnect(){}});
   const param = () => ({value:0, setTargetAtTime(){}});
@@ -37,16 +37,16 @@ test("starting or resuming play selects media audio, and muting or pausing relea
   const sound = new GameSound({x:0,z:0},()=>0,()=>({dirt:1,rock:0,grass:0}));
   sound.unlock();
   assert.equal(context,undefined);
-  sound.setActive(true);
+  sound.setScene("menu");
   assert.deepEqual(starts,["playback"]);
   sound.unlock();
   assert.equal(resumes,1);
   context.state="interrupted";
   sound.unlock();
   assert.equal(resumes,2);
-  sound.setActive(false);
+  sound.setScene("silent");
   assert.equal(session.type,"auto");
-  sound.setActive(true);
+  sound.setScene("menu");
   assert.equal(session.type,"playback");
   sound.toggle();
   sound.unlock();
@@ -56,19 +56,25 @@ test("starting or resuming play selects media audio, and muting or pausing relea
   assert.equal(starts.length,1);
 
   await new Promise(setImmediate);
-  windAvailable=true;
-  sound.unlock();
-  sound.setActive(false);
+  sound.setScene("silent");
+  finishWind();
   await new Promise(setImmediate);
   sound.updateMix();
-  assert.deepEqual(offsets,[],"finishing a download in the menu starts no wind");
-  sound.setActive(true);
+  assert.deepEqual(offsets,[],"finishing a download in a hidden tab starts no wind");
+  sound.setScene("menu");
+  assert.deepEqual(offsets,[0],"the title plays wind even without a gameplay frame");
+  context.currentTime=13;
+  sound.setScene("game");
   sound.updateMix();sound.unlock();sound.updateMix();
-  assert.deepEqual(offsets,[0],"repeated gestures and frames share one wind loop");
+  assert.deepEqual(offsets,[0],"starting a run carries the same source through");
+  assert.equal(stops.length,0);
   context.currentTime=26;
   sound.toggle();sound.updateMix();
   assert.equal(stops.length,1);
   assert.ok(stops[0]>26 && stops[0]<26.5,"mute fades and then stops the loop");
   sound.toggle();sound.updateMix();
   assert.deepEqual(offsets,[0,5],"play continues at the same point in the gust");
+  sound.setScene("silent");
+  assert.equal(stops.length,2);
+  assert.equal(session.type,"auto");
 });

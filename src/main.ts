@@ -482,11 +482,17 @@ window.addEventListener("keydown", e => {
 }, true);
 const waveLabel = el("wave");
 let waveEntrance: Animation | undefined;
+function syncSoundScene(state: Mode) {
+  if (document.hidden) sound.setScene("silent");
+  else if (state === "ready" || state === "menu") sound.setScene("menu");
+  else if (state === "playing" || state === "dying") sound.setScene("game");
+  else sound.setScene("silent");
+}
 const ui = (state: Mode) => {
   cancelRewardPress();
   if (state !== "playing") waveEntrance?.cancel();
   mode = state;
-  sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
+  syncSoundScene(state);
   game.dataset.mode = state;
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
   const studying=lightingStudy() && state==="playing";
@@ -1443,7 +1449,7 @@ canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
-  else if (mode === "dying") sound.setActive(!document.hidden);
+  else syncSoundScene(mode);
 });
 window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");

@@ -4,13 +4,18 @@ import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
+import type { RewardCue } from "./bossRewards";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects";
+type SoundScene = "silent" | "menu" | "game";
 type Clip = keyof typeof clips;
+const keeperVolume: Record<RewardCue,number> = {
+  winch:.62, latch:.65, bell:.76, door:.65, canvas:.54, canvasPlace:.83, canvasStow:.77,
+};
 const walks = ["walk0", "walk1", "walk2", "walk3"] as const;
 const runs = ["run0", "run1", "run2", "run3"] as const;
 const surfaces=["dirt","rock","grass"] as const;
@@ -75,7 +80,8 @@ export class GameSound {
   private windOffset=0;
   private playbackReady?: Promise<void>;
   private fairyRequest = 0;
-  private active = false;
+  private scene: SoundScene = "silent";
+  private get active() { return this.scene === "game"; }
   private muted = false;
   creatureAirEnabled = true;
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
@@ -140,7 +146,7 @@ export class GameSound {
         .catch(() => {}).finally(() => { this.loadingFairy = undefined; });
     }
     if (!this.fieldWind && !this.loadingWind) {
-      this.loadingWind=this.decode(windURL).then(buffer=>{this.fieldWind=buffer;})
+      this.loadingWind=this.decode(windURL).then(buffer=>{this.fieldWind=buffer;this.updateMix();})
         .catch(()=>{}).finally(()=>{this.loadingWind=undefined;});
     }
   }
@@ -157,10 +163,9 @@ export class GameSound {
     } else this.unlock();
   }
 
-  // Called inside a user gesture, including touchend/click on mobile. Only
-  // decoded audio is retained. A missed cue never plays later, out of sync.
+  // Also retried on user gestures when the title screen opens under autoplay restrictions.
   unlock() {
-    if (this.muted || !this.active) return;
+    if (this.muted || this.scene === "silent") return;
     setAudioSession("playback");
     try {
       if (!this.context) {
@@ -191,17 +196,22 @@ export class GameSound {
         prime.start();
       }
       const ctx = this.context;
-      if (ctx.state !== "running") this.playbackReady = ctx.resume().catch(() => {});
+      if (ctx.state !== "running") this.playbackReady = ctx.resume().then(()=>this.updateMix()).catch(() => {});
+      else this.updateMix();
       this.prepare();
     } catch { /* Browsers without audio can still run the game. */ }
   }
 
-  setActive(active: boolean) {
-    this.active = active;
-    if (active) this.unlock();
-    else {
+  setScene(scene: SoundScene) {
+    if (scene === this.scene) return;
+    const leavingGame = this.active;
+    this.scene = scene;
+    if (scene === "silent") {
       this.stopAll();
       setAudioSession("auto");
+    } else {
+      if (leavingGame) this.stopEffects();
+      this.unlock();
     }
   }
 
@@ -213,6 +223,10 @@ export class GameSound {
       source.stop(now+.18);
       this.windLoop=undefined;
     }
+    this.stopEffects();
+  }
+
+  private stopEffects() {
     this.stopSlide();
     this.stopFairyVoice();
     this.mixer?.stopAll();
@@ -221,7 +235,7 @@ export class GameSound {
 
   updateMix() {
     const ctx=this.context, mixer=this.mixer;
-    if(!this.active || this.muted || ctx?.state!=="running" || !mixer)return;
+    if(this.scene === "silent" || this.muted || ctx?.state!=="running" || !mixer)return;
     if(this.fieldWind && !this.windLoop){
       const source=ctx.createBufferSource(), gain=ctx.createGain();
       source.buffer=this.fieldWind;
@@ -318,8 +332,9 @@ export class GameSound {
       source.playbackRate.setTargetAtTime(.69+.38*pace,ctx.currentTime,.045);
     }
   }
-  machinery(cue: "winch" | "latch" | "canvas" | "bell" | "door", at: Point, descending = false) {
-    this.play("ambient", cue, at, cue === "bell" ? .76 : cue === "canvas" ? .54 : cue === "winch" ? .62 : .65, descending ? .82 : 1);
+  machinery(cue: RewardCue, at: Point, descending = false) {
+    const pitch = descending && cue !== "canvasStow" ? .82 : 1;
+    this.play("ambient", cue, at, keeperVolume[cue], pitch);
   }
   fairyLine(text:FairyText, fairy:Object3D) {
     this.stopFairyVoice();

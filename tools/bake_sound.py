@@ -91,7 +91,7 @@ waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+a
 waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
                       "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
 pack = zipfile.ZipFile(io.BytesIO(download("rpg.zip", "https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip")))
-for name in ["beltHandle2", "cloth2", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather"]:
+for name in ["beltHandle2", "cloth1", "cloth2", "cloth3", "cloth4", "dropLeather", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather"]:
     waves[name] = pcm(pack.read("OGG/"+name+".ogg"))
     # Strip leading quiet from these individual takes before layering transients.
     onset = np.flatnonzero(np.abs(waves[name]) > .035*np.max(np.abs(waves[name])))[0]
@@ -487,6 +487,26 @@ for i, (crest, duration, pitch) in enumerate([(.065,.25,.89), (.052,.21,1.09), (
     pass_by = .62*air_body + .34*air_edge
     pass_by *= np.minimum(t/.014,1)*np.minimum((duration-t)/.032,1)
     add("bladePass"+str(i), layer((0,1,pass_by), (.008,.42,swish)))
+
+# A heavy folded edge lands first. The loose weave flaps and skims the earth
+# as the keeper starts pushing the roller away.
+add("canvasPlace", layer(
+    (0, .82, take("dropLeather", 0, .22, .83)),
+    (.008, .32, weight(.13, 157, 79)),
+    (.037, .83, take("cloth1", .012, .38, .83)),
+    (.30, .40, take("cloth3", .05, .29, .95, .035, .09)),
+    (.52, .21, take("cloth2", .02, .17, 1.07, .02, .08)),
+))
+# The outer sleeve brushes the roll, then the last folds disappear into
+# the coat. Filter that last push as if heard through a layer of wool.
+pocket = take("cloth3", .014, .29, .78)
+kernel = np.exp(-2*np.pi*1150*np.arange(48)/RATE)
+pocket = np.convolve(pocket, kernel/kernel.sum(), mode="full")
+add("canvasStow", layer(
+    (0, .66, take("cloth4", 0, .24, 1.07, .01, .07)),
+    (.12, .85, pocket),
+    (.30, .30, take("handleSmallLeather", .012, .14, .82, .025, .06)),
+))
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

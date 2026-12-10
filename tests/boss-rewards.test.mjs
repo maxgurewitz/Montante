@@ -157,6 +157,38 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   assert.deepEqual(drawRewards(owned).map(r=>r.id).sort(),["feather-cloak","sanguine-amethyst"]);
 });
 
+test("the keeper sounds the ground contact, gathering roll and jacket tuck once per visit", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set(), cues=[];
+  const stage=new BossRewards(owned,new Vector3(9,0,-3),.85,terrain,(name,at)=>{
+    if(name.startsWith("canvas")) cues.push({name,at:at.clone()});
+  });
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  for(const step of [1/60,.22]){
+    const advance=duration=>{
+      for(let elapsed=0;elapsed<duration;elapsed+=step)stage.update(Math.min(step,duration-elapsed));
+    };
+    advance(5.53);
+    assert.equal(cues.length,0);
+    advance(.10);
+    assert.deepEqual(cues.map(c=>c.name),["canvasPlace"]);
+    assert.ok(stage.root.worldToLocal(cues[0].at.clone()).distanceTo(new Vector3(-1.30,.06,.98))<.001);
+    advance(6);
+    assert.ok(stage.select(stage.slots[0].id,owned));
+    advance(1.90);
+    assert.equal(stage.canvasCoverage,0);
+    assert.deepEqual(cues.map(c=>c.name),["canvasPlace","canvas"]);
+    advance(.20);
+    assert.deepEqual(cues.map(c=>c.name),["canvasPlace","canvas","canvasStow"]);
+    assert.ok(cues[2].at.y>cues[0].at.y+.55);
+    advance(5);
+    assert.equal(cues.length,3);
+    cues.length=0;
+    stage.open(owned,new Vector3(-5,0,11),-.76);
+  }
+});
+
 test("rewards pulse on the open canvas, dim during pickup and relight after a cancelled approach", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

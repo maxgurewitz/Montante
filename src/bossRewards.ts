@@ -76,9 +76,11 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
-const packing={grip:.55,rolled:1.83,back:1.87,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
+const canvasDown=5.56;
+const packing={grip:.55,rolled:1.83,back:1.87,tuck:2.07,stowed:2.22,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 const offerReadyAt=7.09, reminderDelay=30;
-type Noise=(cue:"winch"|"latch"|"canvas"|"bell"|"door",at:T.Vector3,down:boolean)=>void;
+export type RewardCue="winch"|"latch"|"canvas"|"canvasPlace"|"canvasStow"|"bell"|"door";
+type Noise=(cue:RewardCue,at:T.Vector3,down:boolean)=>void;
 
 function rewardSpill(contact:T.Texture, glow:T.IUniform<number>, contactScale:T.Vector2){
   // Add light over the cloth and darken the smaller contact shadow in one draw.
@@ -177,6 +179,7 @@ export class BossRewards {
   private readonly lift:KeeperLift;
   readonly slots:RewardSlot[]=[];
   private readonly roll=new T.Group();
+  private readonly clothSoundAt=v();
   private readonly cloth:T.Mesh<T.PlaneGeometry,T.MeshStandardMaterial>;
   private readonly clods:T.InstancedMesh;
   private readonly seeds:{angle:number;speed:number;size:number;delay:number}[]=[];
@@ -324,9 +327,9 @@ export class BossRewards {
     }
     // The roller clips both the luminous surface and its spill onto the cloth.
     // Fade the invitation during the walk to collect an item, or back in if interrupted.
-    const showing=this.age>=5.56 && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
+    const showing=this.age>=canvasDown && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
     this.glowFade=T.MathUtils.damp(this.glowFade,showing ? 1 : 0,12,dt);
-    const pulse=.39+.045*Math.sin((this.age-5.56)*2.9);
+    const pulse=.39+.045*Math.sin((this.age-canvasDown)*2.9);
     this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
@@ -334,9 +337,12 @@ export class BossRewards {
     if((before<2.50 && this.age>=2.50)||(back<packing.buried && this.retreat>=packing.buried))this.noise("latch",this.opening,this.retreat>=0);
     if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
     if((before<2.72 && this.age>=2.72)||(back<packing.close && this.retreat>=packing.close))this.noise("door",this.opening,this.retreat>=0);
-    if(before<5.56 && this.age>=5.56)this.noise("canvas",this.itemMark,false);
+    if(before<canvasDown && this.age>=canvasDown)
+      this.noise("canvasPlace",this.root.localToWorld(this.clothSoundAt.set(-1.30,.06,.98)),false);
     if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
     this.pose();
+    if(back<packing.tuck && this.retreat>=packing.tuck)
+      this.noise("canvasStow",this.keeper.root.localToWorld(this.clothSoundAt.set(-.18,.77,.27)),true);
   }
   private readonly keeperFloor=(x:number,z:number)=>{
     const footZ=this.keeper.root.position.z+z;
@@ -354,8 +360,8 @@ export class BossRewards {
     // Two long pulls: the carriage slows for each weight transfer, then the
     // planted limbs propel the body through. Contacts share this displacement.
     const walk=traverse-.018*Math.sin(traverse*tau*2);
-    const sheet=ease(a,5.56,6.87)*(1-ease(b,packing.grip,packing.rolled));
-    const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.back+.35));
+    const sheet=ease(a,canvasDown,6.87)*(1-ease(b,packing.grip,packing.rolled));
+    const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.stowed));
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
     this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<packing.shut);
     this.lamp.setLit(lift===1);
