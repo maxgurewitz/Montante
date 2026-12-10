@@ -334,19 +334,20 @@ void main() {
     float halfRoll=.5*gripRoll*smoothstep(.14,.94,t);
     vec4 roll=vec4(0.,sin(halfRoll),0.,cos(halfRoll));
     vec4 fore=followedBy(roll,aim);
-    vec3 radial=rotateBy(fore,center-t*bindWrist);
-    vec3 shaft=t*wrist+radial;
-    vec3 along=(wrist-rotateBy(fore,bindWrist)
-      +cross(rotateBy(aim,vec3(0.,1.,0.)),radial)*gripRoll*smoothSlope(.14,.94,t))/bindWrist.y;
-    mat3 foreAxes=mat3(rotateBy(fore,vec3(1.,0.,0.)),
-      rotateBy(fore,vec3(0.,1.,0.))+along,rotateBy(fore,vec3(0.,0.,1.)));
-    mat3 handAxes=mat3(rotateBy(gripTurn,vec3(1.,0.,0.)),rotateBy(gripTurn,vec3(0.,1.,0.)),
-      rotateBy(gripTurn,vec3(0.,0.,1.)));
-    vec3 palm=gripCenter+handAxes*(center-gripCenter);
+    // Rotate the cross-section through the cuff. Blending two transformed
+    // cross-sections directly pinches the wrist flat on a crossed grip.
     float hand=1.-smoothstep(-.293,-.254,center.y);
-    mat3 forearmAxes=(1.-hand)*foreAxes+hand*handAxes;
-    forearmAxes[1]-=(palm-shaft)*smoothSlope(-.293,-.254,center.y);
-    posed=mix(shaft,palm,hand);
+    vec4 palmTurn=dot(fore,gripTurn)<0. ? -gripTurn : gripTurn;
+    vec4 cuffBlend=mix(fore,palmTurn,hand), cuff=normalize(cuffBlend);
+    vec3 palmLine=gripCenter+rotateBy(palmTurn,t*bindWrist-gripCenter);
+    vec3 radial=rotateBy(cuff,center-t*bindWrist);
+    vec3 forearmPosition=mix(t*wrist,palmLine,hand)+radial;
+    vec4 wristDelta=followedBy(vec4(-fore.xyz,fore.w),palmTurn);
+    vec3 along=(mix(wrist,rotateBy(palmTurn,bindWrist),hand)-rotateBy(cuff,bindWrist)
+      +cross(rotateBy(aim,vec3(0.,1.,0.)),radial)*(1.-hand)*gripRoll*smoothSlope(.14,.94,t))/bindWrist.y
+      -(palmLine-t*wrist+cross(2.*wristDelta.xyz,radial)/dot(cuffBlend,cuffBlend))*smoothSlope(-.293,-.254,center.y);
+    mat3 forearmAxes=mat3(rotateBy(cuff,vec3(1.,0.,0.)),
+      rotateBy(cuff,vec3(0.,1.,0.))+along,rotateBy(cuff,vec3(0.,0.,1.)));
 
     vec3 jointAxis=rotateBy(vec4(-elbowRest.xyz,elbowRest.w),vec3(0.,1.,0.));
     float elbowHeight=dot(center,jointAxis);
@@ -354,11 +355,18 @@ void main() {
     if(parentTurn.w<0.)parentTurn=-parentTurn;
     float elbow=smoothstep(-.066,.034,elbowHeight);
     vec4 blend=mix(vec4(0.,0.,0.,1.),parentTurn,elbow), joint=normalize(blend);
-    posed=rotateBy(joint,mix(posed,center,elbow));
+    posed=rotateBy(joint,mix(forearmPosition,center,elbow));
     mat3 turnAxes=mat3(rotateBy(joint,vec3(1.,0.,0.)),rotateBy(joint,vec3(0.,1.,0.)),rotateBy(joint,vec3(0.,0.,1.)));
     vec3 elbowGradient=jointAxis*smoothSlope(-.066,.034,elbowHeight);
     forearmAxes=turnAxes*((1.-elbow)*forearmAxes+elbow*mat3(1.))
-      +outerProduct(rotateBy(joint,center-shaft)+cross(2.*parentTurn.xyz,posed)/dot(blend,blend),elbowGradient);
+      +outerProduct(rotateBy(joint,center-forearmPosition)+cross(2.*parentTurn.xyz,posed)/dot(blend,blend),elbowGradient);
+    // The metal shell on a Gale Glove rides on the wrist as a single piece.
+    if(finish.x>.4 && center.y>-.294){
+      float halfTurn=.38*gripRoll;
+      vec4 shell=followedBy(vec4(0.,sin(halfTurn),0.,cos(halfTurn)),aim);
+      posed=wrist+rotateBy(shell,center-bindWrist);
+      forearmAxes=mat3(rotateBy(shell,vec3(1.,0.,0.)),rotateBy(shell,vec3(0.,1.,0.)),rotateBy(shell,vec3(0.,0.,1.)));
+    }
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);

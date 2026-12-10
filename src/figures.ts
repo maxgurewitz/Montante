@@ -54,6 +54,12 @@ const axisY=new THREE.Vector3(0,1,0);
 const gripOrigin=new THREE.Vector3(), gripAxis=new THREE.Vector3(), palmDelta=new THREE.Vector3();
 const gripX=new THREE.Vector3(), gripY=new THREE.Vector3(), gripZ=new THREE.Vector3();
 const gripFrame=new THREE.Matrix4(), gripOrientation=new THREE.Quaternion();
+const previousGripUp=new THREE.Vector3(), heldAxis=new THREE.Vector3(), palmFrame=new THREE.Quaternion();
+const swivelCross=new THREE.Vector3();
+const maxForearmRoll=THREE.MathUtils.degToRad(80);
+const maxGripCant=THREE.MathUtils.degToRad(14);
+const wristFlex=THREE.MathUtils.degToRad(78);
+const swivelRate=9;
 const gloveSwordHilt=new THREE.Vector3(.43,.885,-.27);
 
 function disposeMesh(m: THREE.Mesh) {
@@ -112,6 +118,11 @@ function release(key: string) {
   }
 }
 
+function swivelToward(from:THREE.Vector3,to:THREE.Vector3,axis:THREE.Vector3,limit:number,out:THREE.Vector3){
+  const angle=Math.atan2(axis.dot(swivelCross.crossVectors(from,to)),from.dot(to));
+  return out.copy(from).applyAxisAngle(axis,clamp(angle,-limit,limit));
+}
+
 // Solve in the joint parent's space. The pole determines which side the elbow
 // or knee occupies; the two rest vectors retain each limb's authored lengths.
 function solveLimb(
@@ -123,6 +134,7 @@ function solveLimb(
   gripAxis?: THREE.Vector3,
   guardWeight = 0,
   trackPole?: (pole:THREE.Vector3)=>void,
+  swivel?: {pole:THREE.Vector3; step:number; opening:number},
 ) {
   const base = upper.node.position,
     bindUpper = lower.node.position;
@@ -153,9 +165,17 @@ function solveLimb(
         const preference=tangent.dot(transverse);
         const lateral=preference<0 ? -1 : 1;
         const neutral=across.multiplyScalar(c).addScaledVector(tangent,lateral*Math.sqrt(1-c*c));
-        transverse.lerp(neutral,guardWeight*THREE.MathUtils.smoothstep(Math.abs(preference),.0,.24)).normalize();
+        neutral.lerpVectors(transverse,neutral,guardWeight*THREE.MathUtils.smoothstep(Math.abs(preference),0,.24)).normalize();
+        swivelToward(transverse,neutral,u,swivel?.opening ?? Math.PI,transverse);
       }
     }
+  }
+  if(swivel){
+    const previous=swivel.pole;
+    previous.addScaledVector(u,-previous.dot(u));
+    if(previous.lengthSq()>.001 && Number.isFinite(swivel.step))
+      swivelToward(previous.normalize(),transverse,u,swivel.step,transverse);
+    previous.copy(transverse);
   }
   if(trackPole){
     trackPole(transverse);
@@ -250,6 +270,9 @@ export class Figure {
   private hairMaterial?: THREE.ShaderMaterial;
   private readonly gripTurns: THREE.Quaternion[] = [];
   private readonly gripRolls: {value:number}[] = [];
+  private readonly swivels=[0,1].map(()=>({pole:new THREE.Vector3(),grip:new THREE.Quaternion(),step:Infinity,opening:Math.PI}));
+  private armTime=NaN;
+  private armStep=Infinity;
   private readonly harnessMaterials: THREE.ShaderMaterial[] = [];
   private weapon?: Bone;
   private swordRest?: THREE.Group;
@@ -641,21 +664,55 @@ export class Figure {
       const axial=clamp(palmDelta.dot(gripAxis),-.22,.19);
       const distance=palmDelta.addScaledVector(gripAxis,-axial).length();
       const weight=1-THREE.MathUtils.smoothstep(distance,.025,.13);
-      const turn=this.gripTurns[i].identity();
-      this.gripRolls[i].value=0;
-      if(weight===0)continue;
+      const turn=this.gripTurns[i], previous=this.swivels[i].grip;
+      const roll=this.gripRolls[i];
+      if(weight===0){turn.identity();previous.identity();roll.value=0;continue;}
       gripX.copy(gripAxis).applyQuaternion(forearm.getWorldQuaternion(gripOrientation).invert())
         .multiplyScalar(i ? 1 : -1);
-      gripZ.crossVectors(gripX,axisY);
-      if(gripZ.lengthSq()<.00001)gripZ.set(0,0,i?1:-1);
-      gripZ.normalize();
-      gripY.crossVectors(gripZ,gripX).normalize();
-      gripOrientation.setFromRotationMatrix(gripFrame.makeBasis(gripX,gripY,gripZ));
       const yaw=gloveBindYaw(i ? 1 : -1);
-      gripOrientation.multiply(turn.setFromAxisAngle(axisY,-yaw));
-      turn.identity().slerp(gripOrientation,weight);
-      const roll=Math.atan2(-gripX.z,gripX.x)-yaw;
-      this.gripRolls[i].value=Math.atan2(Math.sin(roll),Math.cos(roll))*weight;
+      const twist=Math.atan2(-gripX.z,gripX.x)-yaw;
+      const signed=Math.atan2(Math.sin(twist),Math.cos(twist));
+      const target=clamp(signed,-maxForearmRoll,maxForearmRoll)*weight;
+      roll.value+=clamp(target-roll.value,-this.armStep,this.armStep);
+      gripY.copy(axisY).addScaledVector(gripX,-gripX.y);
+      const clearance=gripY.length();
+      if(clearance>.0001)gripY.divideScalar(clearance);
+      else gripY.copy(axisX);
+      // Transport the previous palm around the handle. When the shaft and
+      // forearm align, their cross product cannot define a thumb direction.
+      if(Number.isFinite(this.armStep)){
+        heldAxis.copy(axisX).applyAxisAngle(axisY,yaw).applyQuaternion(previous);
+        palmFrame.setFromUnitVectors(heldAxis,gripX);
+        previousGripUp.copy(axisY).applyQuaternion(previous).applyQuaternion(palmFrame);
+        // Open the wrist on the incoming side of the sweep before the two
+        // axes coincide. Its thumb can then travel around the shaft smoothly.
+        const around=gripZ.crossVectors(heldAxis,gripX), sine=around.length();
+        if(sine>.0001){
+          around.divideScalar(sine);
+          const ahead=Math.min(1.45,Math.atan2(sine,heldAxis.dot(gripX))*.1*swivelRate/this.armStep);
+          const future=heldAxis.copy(axisY).applyAxisAngle(around,-ahead).projectOnPlane(gripX).normalize();
+          let turnAhead=Math.atan2(gripX.dot(swivelCross.crossVectors(gripY,future)),gripY.dot(future));
+          if(Math.abs(turnAhead)>2.85)
+            turnAhead=Math.abs(turnAhead)*(gripX.dot(swivelCross.crossVectors(gripY,previousGripUp))<0 ? -1 : 1);
+          const available=Math.acos(clamp(.08/Math.max(.001,clearance),-1,1));
+          gripY.applyAxisAngle(gripX,clamp(turnAhead*.85,-available,available));
+        }
+        const strain=1-THREE.MathUtils.smoothstep(previousGripUp.y,.0,.55);
+        swivelToward(previousGripUp,gripY,gripX,(1.2+3*strain)*this.armStep,gripY);
+      }
+      gripZ.crossVectors(gripX,gripY).normalize();
+      gripOrientation.setFromRotationMatrix(gripFrame.makeBasis(gripX,gripY,gripZ));
+      gripOrientation.multiply(palmFrame.setFromAxisAngle(axisY,-yaw));
+      previous.identity().slerp(gripOrientation,weight);
+      turn.copy(previous);
+      // The hilt seats diagonally across a closed fist at the extreme of a
+      // backhand. Keep the palm on its contact point and spare the wrist.
+      gripY.copy(axisY).applyQuaternion(turn);
+      const flex=Math.acos(clamp(gripY.y,-1,1));
+      if(flex>wristFlex){
+        const axis=gripZ.crossVectors(gripY,axisY).normalize();
+        turn.premultiply(palmFrame.setFromAxisAngle(axis,Math.min(maxGripCant,flex-wristFlex)));
+      }
     }
   }
 
@@ -689,6 +746,10 @@ export class Figure {
 
     const load = swing < 0 ? 0 : Math.sin(Math.PI * a);
     if (!this.beast) {
+      const elapsed=time-this.armTime;
+      this.armStep=elapsed>0 && elapsed<.12 ? elapsed*swivelRate : Infinity;
+      this.armTime=time;
+      for(const swivel of this.swivels)swivel.step=this.armStep;
       this.swordsmanPose(
         time,
         speed,
@@ -2048,10 +2109,9 @@ export class Figure {
       grasp,
     );
     if (redirect) {
-      const catchGrip = new THREE.Vector3(.15*bladeSide,-.10+.06*blade.y,-.36-.045*(1-Math.abs(bladeSide)))
-        .applyQuaternion(inChest);
+      const catchGrip = new THREE.Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
       catchGrip.addScaledVector(this.arms[0].node.position,.5).addScaledVector(this.arms[1].node.position,.5);
-      wrist.lerp(catchGrip,effort);
+      wrist.lerp(catchGrip,steering);
     }
     wrist.lerp(new THREE.Vector3(0.034, 0.947, -0.115), overhead);
     if (evade)
@@ -2066,6 +2126,14 @@ export class Figure {
       );
     if (guard) {
       wrist.lerp(new THREE.Vector3(.07,.32,-.30),guard.weight).lerp(guard.grip,guard.entry);
+    }
+    if(slash && !whirl && !special && !guard && !pickup){
+      // Clear the breastplate with both fists before solving either arm.
+      const supportX=wrist.x-.181*bladeInChest.x;
+      const leadFront=-.27+.14*THREE.MathUtils.smoothstep(Math.abs(wrist.x),.08,.26);
+      const supportFront=-.27+.14*THREE.MathUtils.smoothstep(Math.abs(supportX),.08,.26);
+      const limit=Math.min(leadFront,supportFront+.181*bladeInChest.z);
+      wrist.z+=Math.min(0,limit-wrist.z)*Math.max(engagement,steering);
     }
     const leftReach=this.arms[0].node.position.clone().addScaledVector(bladeInChest,.181);
     const reach=body.upperArm+body.gripBelowElbow-THREE.MathUtils.lerp(.018,.006,orbit);
@@ -2172,10 +2240,11 @@ export class Figure {
       return;
     }
     this.restoreSwordHand();
-    const guardWeight=(1-engagement)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
+    const guardWeight=(1-.28*engagement)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
       (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0));
+    for(const swivel of this.swivels)swivel.opening=THREE.MathUtils.lerp(Math.PI,.85,Math.max(engagement,steering));
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,
-      entry ? p=>entry.point(entry.elbow,p) : undefined);
+      entry ? p=>entry.point(entry.elbow,p) : undefined,this.swivels[1]);
     const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     if(cast){
@@ -2195,7 +2264,7 @@ export class Figure {
       hand,
       support,
       new THREE.Vector3(-1, -0.39, 0.3),
-      bladeInChest,guardWeight,entry ? p=>entry.point(entry.supportElbow,p) : undefined,
+      bladeInChest,guardWeight,entry ? p=>entry.point(entry.supportElbow,p) : undefined,this.swivels[0],
     );
     const native = torso
       .multiply(this.arms[1].node.quaternion)

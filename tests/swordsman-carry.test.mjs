@@ -56,6 +56,56 @@ test("the standing and moving guards bend at the elbows and keep the wrists in l
   }
 });
 
+test("elbows and gloved hands stay continuous through cuts, reversals and circling aim",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {BladeTurn,swingPhase,swingTiming}=await server.ssrLoadModule("/src/motion.ts");
+  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {gloveBindYaw}=await server.ssrLoadModule("/src/humanFit.ts");
+  const hero=new Figure(false,0), dt=1/120, up=new Vector3(0,1,0);
+  t.after(()=>hero.dispose());
+  for(const side of [-1,1])for(const speed of [0,1])for(const steer of [false,true]){
+    const turn=new BladeTurn(), timing=swingTiming(speed,1);
+    const gait={phase:0,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
+    hero.root.rotation.y=0;
+    hero.animate(0,speed,-1,side,0,gait);
+    gait.bladeTurn=turn;
+    let last;
+    for(let i=1;i<360;i++){
+      const time=i*dt, phase=swingPhase(time,timing);
+      if(!steer && phase===1)break;
+      hero.bladeHeel.updateWorldMatrix(true,false);
+      turn.begin(hero.bladeHeel.matrixWorld,dt,hero.root.rotation.y);
+      if(steer && i>=46){
+        gait.redirect??=new SwingRedirect(hero.bladeHeel.matrixWorld,turn.velocity,turn.bodyRate);
+        if(i===46 || i%12===0)gait.redirect.aim(i<120 ? -.75*side : side*(time-1)*5,side);
+        hero.root.rotation.y=gait.redirect.advance(dt,hero.root.rotation.y,phase,1,turn.rightGuard);
+      }
+      gait.phase+=12*dt;
+      hero.animate(time,speed,phase,side,0,gait);
+      const shaft=up.clone().applyQuaternion(hero.weapon.node.getWorldQuaternion(new Quaternion()));
+      const frame=hero.forearms.map((forearm,j)=>{
+        const shader=forearm.node.children[0].material.uniforms;
+        const arm=hero.arms[j].node.getWorldQuaternion(new Quaternion());
+        const hand=forearm.node.getWorldQuaternion(new Quaternion()).multiply(shader.gripTurn.value);
+        const roll=shader.gripRoll.value;
+        const opening=new Vector3(j?1:-1,0,0).applyAxisAngle(up,gloveBindYaw(j?1:-1)).applyQuaternion(hand);
+        assert.ok(opening.angleTo(shaft)<=14*Math.PI/180+1e-6,"handle slipped across the fist");
+        const flex=up.angleTo(up.clone().applyQuaternion(shader.gripTurn.value));
+        if(flex<77*Math.PI/180)assert.ok(opening.dot(shaft)>.999);
+        assert.ok(flex<100*Math.PI/180,"palm folded back onto the cuff");
+        assert.ok(hero.palmAt(j,new Vector3()).distanceTo(hero.weapon.node.localToWorld(new Vector3(0,j?0:-.181,0)))<.008);
+        assert.ok(Math.abs(roll)<=80*Math.PI/180+1e-6);
+        if(last){
+          assert.ok(arm.angleTo(last[j].arm)<.35 && hand.angleTo(last[j].hand)<.50,"arm or glove flipped mid-swing");
+          assert.ok(Math.abs(roll-last[j].roll)<=9*dt+1e-6,"forearm skin twisted across the angle seam");
+        }
+        return {arm,hand,roll};
+      });
+      last=frame;
+    }
+  }
+});
+
 test("both pairs of gloves curl in the anatomical direction for their wrist", async () => {
   const {gloveSurface}=await server.ssrLoadModule("/src/fittedAnatomy.ts");
   const {default:pattern}=await server.ssrLoadModule("/src/gloveFit.json");
