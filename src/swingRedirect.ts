@@ -3,6 +3,7 @@ import { MathUtils, Vector2, Vector3, type Matrix4 } from "three";
 export const swordSpeedLimit = MathUtils.degToRad(1000);
 export const leftBladeGuard = { yaw: -1.92, pitch: .45 };
 const bladeAcceleration = MathUtils.degToRad(4100);
+const reversalTorque = .80;
 const pivotAcceleration = MathUtils.degToRad(2000);
 const pivotSpeed = MathUtils.degToRad(490);
 const shortest = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -62,7 +63,8 @@ export class SwingRedirect {
       // torque for the turn so both components respond on the input frame.
       const impulse = acceleration * dt;
       const tilt = MathUtils.clamp(this.change.y-this.velocity.y,-.76*impulse,.76*impulse);
-      const turn = Math.sqrt(impulse*impulse-tilt*tilt);
+      const reversing = this.change.x * this.velocity.x < 0;
+      const turn = Math.sqrt(impulse*impulse-tilt*tilt) * (reversing ? reversalTorque : 1);
       this.velocity.x += MathUtils.clamp(this.change.x-this.velocity.x,-turn,turn);
       this.velocity.y += tilt;
       this.velocity.clampLength(0,swordSpeedLimit);

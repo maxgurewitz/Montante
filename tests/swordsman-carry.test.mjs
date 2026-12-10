@@ -876,7 +876,8 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
   }
   for(const hz of [30,60,120]){
     const slow=redirect(2,hz),fast=redirect(14,hz);
-    assert.ok(fast.firstReverse-slow.firstReverse>.12);
+    assert.ok(fast.firstReverse>=.24 && fast.firstReverse<=.30,"a fast reversal carries the blade before it comes back");
+    assert.ok(fast.firstReverse-slow.firstReverse>.16);
     assert.ok(fast.coast>slow.coast+.8);
   }
   // At peak speed the blade is also pitching down. The grip must arrest
