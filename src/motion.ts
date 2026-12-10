@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3, type Quaternion, type Matrix4 } from "three";
-import { swordSpeedLimit, type SwingRedirect } from "./swingRedirect";
+import type { SwingRedirect } from "./swingRedirect";
 import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
@@ -14,6 +14,11 @@ export function sprintCameraEffort(speed:number, winged:boolean) {
 export const cutStart = 0.3;
 export const cutEnd = 0.66;
 export const slashArc = { start: .11, end: .85 } as const;
+export const slashDriveStart = .425;
+// The hands put the final drive into the edge as it crosses the aim line at mid-cut.
+export function slashDrivePhase(phase: number) {
+  return MathUtils.clamp((phase - slashDriveStart) / .11, 0, 1);
+}
 
 // Measure the blade after body turning, in world space. A single budget for
 // azimuth and elevation also bounds the angle between successive 3D directions.
@@ -32,14 +37,14 @@ export class BladeTurn {
     this.facing = facing;
   }
 
-  apply(blade: Vector3, bodyYaw: number) {
+  apply(blade: Vector3, bodyYaw: number, speedLimit: number) {
     const start = this.previous;
     const yaw = Math.atan2(start.x, -start.z);
     const pitch = Math.atan2(start.y, Math.hypot(start.x, start.z));
     const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
     const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
     const travel = Math.hypot(turn, tilt);
-    const budget = swordSpeedLimit * this.seconds;
+    const budget = speedLimit * this.seconds;
     this.limited = travel > budget;
     const share = this.limited ? budget / travel : 1;
     if (this.seconds > 0) {

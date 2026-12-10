@@ -1,10 +1,21 @@
 import { MathUtils, Vector2, Vector3, type Matrix4 } from "three";
 
-export const swordSpeedLimit = MathUtils.degToRad(1000);
+const swingSpeed = MathUtils.degToRad(1000);
+export const swordSpeedLimit = MathUtils.degToRad(1400);
+// Normalized velocity of a smootherstep stroke. Full extension is a peak,
+// with a smooth acceleration and release on either side.
+export function strikePulse(progress: number) {
+  if (progress <= 0 || progress >= 1) return 0;
+  return (4 * progress * (1 - progress)) ** 2;
+}
+export function strokeSpeedLimit(pulse: number) {
+  return MathUtils.lerp(swingSpeed, swordSpeedLimit, pulse);
+}
 export const leftBladeGuard = { yaw: -1.92, pitch: .45 };
 const bladeAcceleration = MathUtils.degToRad(4100);
 const driveTorque = .82;
 const reversalTorque = .52;
+const burstTorque = 3.6 * driveTorque;
 // The tip must clear a useful arc before a return stroke can cut again.
 export const returnArc = MathUtils.degToRad(35);
 const pivotAcceleration = MathUtils.degToRad(2000);
@@ -28,6 +39,8 @@ export class SwingRedirect {
   private strokeStart: number;
   private furthest: number;
   private lapBearing = 0;
+  private burstPass = -1;
+  private burstAge = Infinity;
   pass = 0;
   braking = 0;
   flank = 1;
@@ -87,20 +100,39 @@ export class SwingRedirect {
     const end = this.target + guard;
     const acceleration = bladeAcceleration * rate;
     const power = MathUtils.smoothstep(phase, 0, .30);
-    const maxSpeed = swordSpeedLimit * Math.min(1, (.29 + .71 * power) * rate);
+    const burstDuration = .10;
     for (let i = 0; i < steps; i++) {
+      // Anticipate crossing the selected bearing. Latch once per physical
+      // stroke so dragging the aim ahead cannot sustain the burst.
+      const speed = this.flank * this.velocity.x;
+      const ahead = this.flank * (this.target - this.yaw);
+      if (this.burstPass !== this.pass && speed > .65*swingSpeed && ahead >= 0 &&
+          ahead <= speed * burstDuration * .55) {
+        this.burstPass = this.pass;
+        this.burstAge = 0;
+      }
+      // The hands can deliver the full snap once the torso faces the cut.
+      const alignment = 1 - MathUtils.smoothstep(Math.abs(shortest(facing+this.target)), .16, 1.1);
+      const pulse = speed > 0 ? alignment * strikePulse(this.burstAge / burstDuration) : 0;
+      this.burstAge += dt;
+      const torque = driveTorque + burstTorque*pulse;
+      const maxSpeed = strokeSpeedLimit(pulse) * Math.min(1, (.29 + .71 * power) * rate);
       // Drive through the chosen bearing before lifting into the far guard.
       const follow = MathUtils.smoothstep((this.yaw - this.target) / guard, .02, .93);
       const pitch = MathUtils.lerp(.035, guardPitch, follow);
-      this.change.set(approachSpeed(end - this.yaw, acceleration*driveTorque, dt),
+      this.change.set(approachSpeed(end - this.yaw, acceleration*torque, dt),
         approachSpeed(pitch - this.pitch, acceleration, dt)).clampLength(0, maxSpeed);
       // Catch the falling tip even during a hard horizontal reversal. Reserve
       // torque for the turn so both components respond on the input frame.
       const impulse = acceleration * dt;
       const tilt = MathUtils.clamp(this.change.y-this.velocity.y,-.76*impulse,.76*impulse);
       const reversing = this.change.x * this.velocity.x < 0;
-      const turn = Math.sqrt(impulse*impulse-tilt*tilt) * (reversing ? reversalTorque : driveTorque);
-      const load = reversing ? this.velocity.x / swordSpeedLimit : 0;
+      // Catch the added speed before the far guard. A player-commanded
+      // reversal still has to brake the full incoming momentum.
+      const catching = this.burstAge < 2*burstDuration && this.burstPass===this.pass && speed>Math.abs(this.change.x);
+      const response = reversing ? reversalTorque : catching ? driveTorque + burstTorque : torque;
+      const turn = Math.sqrt(impulse*impulse-tilt*tilt) * response;
+      const load = reversing ? MathUtils.clamp(this.velocity.x / swingSpeed,-1,1) : 0;
       this.braking = MathUtils.damp(this.braking,load,12,dt);
       this.velocity.x += MathUtils.clamp(this.change.x-this.velocity.x,-turn,turn);
       this.velocity.y += tilt;

@@ -25,12 +25,13 @@ import {
   armArc,
   cutProgress,
   slashArc,
+  slashDrivePhase,
   cutStart,
   cutEnd,
   runningFoot,
   type RunPose,
 } from "./motion";
-import { leftBladeGuard, swordSpeedLimit } from "./swingRedirect";
+import { leftBladeGuard, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
@@ -2008,7 +2009,9 @@ export class Figure {
     const guardSide = THREE.MathUtils.lerp(d*(1-2*settle),bladeSide,steering);
     // One continuous arc: coil beyond the shoulder, accelerate through
     // contact, then let the tip overshoot before settling in the far guard.
-    const sweep = THREE.MathUtils.smootherstep(a, slashArc.start, slashArc.end);
+    const drivePhase = slashDrivePhase(a);
+    const sweep = THREE.MathUtils.lerp(THREE.MathUtils.smootherstep(a, slashArc.start, slashArc.end),
+      THREE.MathUtils.smootherstep(drivePhase, 0, 1), .20);
     const coil = Math.sin(Math.PI * wind);
     const overshoot = Math.sin(Math.PI * settle);
     const rightGuard=d>0 ? 1-sweep : sweep;
@@ -2079,7 +2082,7 @@ export class Figure {
       blade.set(0,1,0).applyQuaternion(orbitBasis);
     }
     redirect?.pose(blade,this.root.rotation.y);
-    gait?.bladeTurn?.apply(blade, this.root.rotation.y);
+    gait?.bladeTurn?.apply(blade, this.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(strikePulse(drivePhase)));
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);

@@ -10,22 +10,13 @@
     <link rel="author" href="./art-credits.txt" title="Art credits" />
     <title>Montante</title>
     <style>
-      /* The title and retry link must paint even if the game bundle never arrives. */
       html { background: #1d1818; color: #efe1c3; }
-      #game[data-boot] > :not(#overlay), #game[data-boot] #action { visibility: hidden; }
-      #game[data-boot] #overlay {
-        position: fixed; inset: 0; display: grid; place-items: center; padding: 1rem;
-        background: #1d1818; text-align: center; font-family: Georgia, serif;
-      }
-      #game[data-boot] .menu-actions { display: none; }
-      #game[data-boot] .ornament { display: none; }
-      #game[data-boot] h1 { font-size: clamp(38px, 7vw, 70px); font-weight: normal; margin: 0; }
-      #game[data-boot] #subtitle { margin: 1rem 0; }
+      #game[data-boot] > :not(#overlay),
+      #game[data-boot] .menu > :not(h1, #subtitle, #reload-game) { visibility: hidden; }
       #reload-game { color: #efe1c3; pointer-events: auto; }
-      #game:not([data-boot]) #reload-game { display: none; }
-      #game[data-boot="loading"] #reload-game { animation: show-retry 0s 10s both; }
-      @keyframes show-retry { from { visibility: hidden; } to { visibility: visible; } }
+      #game:not([data-boot="failed"]) #reload-game, #subtitle:empty { display: none; }
     </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main id="game" data-boot="loading">
@@ -105,7 +96,7 @@
         <div class="menu">
           <div class="ornament" aria-hidden="true">◆</div>
           <h1>Montante</h1>
-          <p id="subtitle" role="status">Loading the battlefield…</p>
+          <p id="subtitle" role="status"></p>
           <a id="reload-game" href="">Reload game</a>
           <div class="menu-actions">
             <button id="action">New game</button>

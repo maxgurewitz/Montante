@@ -67,6 +67,14 @@ def weight(length, high, low):
     return np.sin(omega)*np.exp(-5*t/length)*np.minimum(t/.004, 1)
 
 
+def band_noise(random, time, low, high):
+    frequencies = np.fft.rfftfreq(len(time), 1/RATE)
+    spectrum = np.fft.rfft(random.normal(size=len(time)))
+    band = (frequencies / (frequencies + low))**2 / (1 + (frequencies/high)**4)
+    noise = np.fft.irfft(spectrum * band, n=len(time))
+    return noise / np.sqrt(np.mean(noise**2))
+
+
 def add(name, sample, *, clean_peak=None):
     start = sum(map(len, chunks))
     peak = np.max(np.abs(sample))
@@ -112,17 +120,21 @@ add("downstroke", layer((0, 1, take("swish", .041, .27, .66)),
                         (.017, .44, take("swish", .052, .20, .48))))
 punch = take("body", .329, .30, .90)
 crack = take("branch", 1.045, .19, .80)
-# An edge under tension makes a bright drawn hiss with a fibrous tail.
-# High-pass the rubbing foley so even the lethal cut has no impact thump.
+# A short pressure transient under the edge, then a rough wet pull as it exits.
 for i, pitch in enumerate([1.04, .93, 1.12]):
+    random = np.random.default_rng(631+i)
     edge = take("knifeSlice" if i == 1 else "knifeSlice2", 0, .23, pitch, .004, .040)
-    rasp = take("cloth2", .018, .20, pitch*1.32, .015, .045)
-    slice_sound = layer((0, .95, edge), (.011, .48, rasp),
-                        (.007, .33, take("swish", .054, .15, 1.2*pitch)))
-    # Smoothly remove the low end, preserving the edge transient.
-    freq = np.fft.rfftfreq(len(slice_sound), 1/RATE)
-    freq_response = freq**2/(freq**2+480**2)
-    add("cut"+str(i), np.fft.irfft(np.fft.rfft(slice_sound)*freq_response, n=len(slice_sound)))
+    t = np.arange(len(edge))/RATE
+    tear = band_noise(random, t, 1650, 7100)
+    grain = np.zeros_like(t)
+    for onset in np.sort(random.uniform(.012, .108, size=8)):
+        age = np.maximum(0, t-onset)
+        grain += random.uniform(.12,.40) * (1-np.exp(-age/.001)) * np.exp(-age/.007)
+    shear = tear * ((1-np.exp(-t/.002))*np.exp(-t/.024) + grain)
+    pull = band_noise(random, t, 260, 1500) * grain
+    contact = take("body", [.329, 3.457, 5.10][i], .093, .95+.06*i, .002, .028)
+    add("cut"+str(i), layer((0, .56, contact), (0, .56, weight(.093,244-16*i,98)),
+                            (0, .57, shear), (0, .46, pull), (0, .43, edge*np.exp(-t/.10))))
 add("armor", layer((0, .95, punch), (.013, .41, take("metalClick", 0, .21, .79)), (.038, .22, buckle)))
 add("heavyArmor", layer((0, .94, take("body", 5.10, .43, .74)), (.009, .45, weight(.31, 167, 61)),
                         (.024, .42, take("metalClick", 0, .24, .70)), (.095, .21, buckle)))
@@ -445,20 +457,12 @@ add("cinderThrow", layer(
 ), clean_peak=.62)
 
 
-def blast_noise(random, time, low, high):
-    frequencies = np.fft.rfftfreq(len(time), 1/RATE)
-    spectrum = np.fft.rfft(random.normal(size=len(time)))
-    band = (frequencies / (frequencies + low))**2 / (1 + (frequencies/high)**4)
-    noise = np.fft.irfft(spectrum * band, n=len(time))
-    return noise / np.sqrt(np.mean(noise**2))
-
-
 for variant in range(2):
     random = np.random.default_rng(2454 + variant)
     duration = .76 + .06*variant
     t = np.arange(round(duration*RATE))/RATE
-    crack = blast_noise(random, t, 800, 5600) * np.exp(-t/.024)
-    roar = blast_noise(random, t, 140, 1500) * np.exp(-t/(.115 + .012*variant))
+    crack = band_noise(random, t, 800, 5600) * np.exp(-t/.024)
+    roar = band_noise(random, t, 140, 1500) * np.exp(-t/(.115 + .012*variant))
     # Give the falling pressure pulse upper harmonics that carry on phone speakers.
     phase = 2*np.pi*((54 + 4*variant)*t + 4.6*(1-np.exp(-22*t)))
     boom = (np.sin(phase) + .40*np.sin(2*phase) + .19*np.sin(3*phase)) * np.exp(-t/.15)
@@ -468,6 +472,21 @@ for variant in range(2):
         (0, 1, blast),
         (.11 + .03*variant, .18, take("gravel", .12, .24, .94, release=.09)),
     ), clean_peak=.93)
+
+# Air piles up ahead of the passing blade. The bright edge peaks first,
+# followed by a lower, broader wake on the far side of the listener.
+for i, (crest, duration, pitch) in enumerate([(.065,.25,.89), (.052,.21,1.09), (.078,.29,.78)]):
+    random = np.random.default_rng(918+i)
+    t = np.arange(round(duration*RATE))/RATE
+    distance = t-crest
+    edge = np.exp(-.5*(distance / np.where(distance<0,.020,.033))**2)
+    wake = np.exp(-.5*((distance-.016) / np.where(distance<.016,.027,.058))**2)
+    air_body = band_noise(random,t,70,530)*wake
+    air_edge = band_noise(random,t,620,3200)*edge
+    swish = take("swish",.035,.18,pitch,.014,.044)
+    pass_by = .62*air_body + .34*air_edge
+    pass_by *= np.minimum(t/.014,1)*np.minimum((duration-t)/.032,1)
+    add("bladePass"+str(i), layer((0,1,pass_by), (.008,.42,swish)))
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

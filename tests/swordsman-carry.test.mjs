@@ -878,7 +878,7 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
     figure.root.rotation.y=Math.PI-.1;
     figure.animate(0,1,-1,side,0,gait);
     gait.bladeTurn=limiter;
-    let previous=direction(), limited=false, elapsed=0;
+    let previous=direction(), limited=false, elapsed=0, peak=0, nearPeakTime=0;
     // Include a fast rate bonus, changing facing, the opposite guard and recovery.
     for(let frame=0;frame<2/dt;frame++){
       figure.bladeHeel.updateWorldMatrix(true,false);
@@ -889,13 +889,19 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
       const phase=swingPhase(elapsed*1.3,timing);
       figure.animate(elapsed,1,phase>=1 ? -1 : phase,phase>=1 ? -side : side,0,gait);
       const blade=direction(), turn=yaw(blade)-yaw(previous);
-      const limit=1000*Math.PI/180*dt+1e-6;
-      assert.ok(previous.angleTo(blade)<=limit,"3D speed exceeded 1000 degrees per second");
-      assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<=limit,"horizontal speed exceeded 1000 degrees per second");
+      const degreesPerSecond=180/(Math.PI*dt);
+      const edgeSpeed=previous.angleTo(blade)*degreesPerSecond;
+      const yawSpeed=Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))*degreesPerSecond;
+      const speed=Math.max(edgeSpeed,yawSpeed);
+      assert.ok(speed<=1400.001);
+      if(phase<.425 || phase>.535) assert.ok(speed<=1000.001,"the boost escaped the strike window");
+      peak=Math.max(peak,speed);
+      if(speed>1330) nearPeakTime+=dt;
       previous=blade;
       limited ||= limiter.limited;
     }
     assert.ok(limited);
+    assert.ok(peak>1300 && nearPeakTime<=.05,"the strongest part of the cut should be brief");
     assert.equal(limiter.limited,false,"the blade caught the opposite guard");
   }
 });
@@ -912,8 +918,8 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
     for(let i=1;i<2*hz;i++){
       const lastYaw=swing.yaw,previous=swing.velocity.clone();
       facing=swing.advance(dt,facing,.5,1,guard);
-      assert.ok(swing.velocity.distanceTo(previous)<=4100*Math.PI/180*dt+1e-8);
-      assert.ok(swing.velocity.length()<=1000*Math.PI/180+1e-8);
+      if(previous.x>0) assert.ok(swing.velocity.distanceTo(previous)<=4100*Math.PI/180*dt+1e-8);
+      assert.ok(swing.velocity.length()<=1400*Math.PI/180+1e-8);
       coast=Math.max(coast,swing.yaw);
       if(swing.velocity.x<0)firstReverse??=i*dt;
       if(lastYaw> -1.25 && swing.yaw<= -1.25)through=true;
@@ -954,6 +960,26 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
   for(let i=0;i<200 && !swing.done;i++)facing=swing.advance(1/120,facing,.99,1,guard);
   assert.ok(swing.done);
   assert.ok(Math.abs(Math.sin(facing-1.9))<.04);
+});
+
+test("a directed swing accelerates through its aim and releases the burst on the far side",async()=>{
+  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  for(const hz of [30,60,120]){
+    const swing=new SwingRedirect(new Matrix4().makeRotationX(-Math.PI/2),new Vector2(13,0),0);
+    const guard=new Vector2(2.18,.94);
+    swing.aim(-2,1);
+    let facing=-2,peak=0,timeNearPeak=0,peakYaw=0;
+    for(let i=0;i<2*hz && !swing.done;i++){
+      facing=swing.advance(1/hz,facing,.5,1,guard);
+      const speed=swing.velocity.length()*180/Math.PI;
+      if(speed>peak){peak=speed;peakYaw=swing.yaw;}
+      if(speed>1330)timeNearPeak+=1/hz;
+    }
+    assert.ok(peak>1330 && peak<=1400.001);
+    assert.ok(timeNearPeak<=.05 && Math.abs(peakYaw-2)<.65,"burst missed the aimed bearing");
+    assert.ok(swing.done);
+  }
 });
 
 test("damage passes follow actual return strokes and complete steered circles",async()=>{

@@ -150,7 +150,6 @@ small {
 #game[data-controls="desktop"] :is(#pads,.touch-hint),
 #game[data-controls="touch"] .desktop-hint,
 #game:not([data-whirlwind]) .whirl-hint,
-#game[data-boot] #hint,
 #game[data-mode="dead"] #hint { display:none; }
 #game[data-controls="desktop"][data-mode="playing"] #field { cursor:crosshair; }
 #combat-footer {
@@ -330,6 +329,29 @@ small {
   text-align: center;
   text-shadow: 0 2px 12px #140d0d;
 }
+/* Reserve the hint line below the controls so a wrapping hint or a fixture's
+   equipment can never move the title between first paint and New game. */
+#game:is([data-boot="loading"], [data-mode="ready"]) .menu {
+  position: relative;
+  width: 100%;
+  margin-bottom: 27px;
+}
+#game:is([data-boot="loading"], [data-mode="ready"]) #hint {
+  position: absolute;
+  inset-inline: 0;
+}
+#game:is([data-boot="loading"], [data-mode="ready"]) h1 { margin-bottom: 14px; }
+#game[data-boot="failed"] .menu > :not(h1, #subtitle, #reload-game) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #game[data-mode="ready"]:not([data-boot]) :is(#field, .vignette, header, #pads, .menu > :not(h1)) {
+    animation: menu-focus 1.1s cubic-bezier(.3, 0, .2, 1);
+  }
+}
+@keyframes menu-focus {
+  from { opacity: 0; filter: blur(9px); }
+  45% { opacity: .8; filter: blur(3px); }
+  to { opacity: 1; filter: blur(0); }
+}
 .ornament {
   display: flex;
   align-items: center;
@@ -397,6 +419,7 @@ small {
   }
 }
 @media (max-width: 560px) {
+  #game:is([data-boot="loading"], [data-mode="ready"]) .menu { margin-bottom: 44px; }
   .rule {
     display: none;
   }
@@ -463,10 +486,7 @@ small {
   pointer-events: auto;
 }
 #sound-toggle:hover, #sound-toggle:focus-visible { color: #fff3df; }
-#game[data-boot] #sound-toggle { display: none; }
-
 .menu-preferences { display:flex; justify-content:center; gap:4px; margin-top:4px; }
-#game[data-boot] .menu-preferences { display:none; }
 .settings { width:min(300px,80vw); }
 .settings label { display:flex; justify-content:space-between; gap:20px; margin-top:18px; }
 .settings output { font-variant-numeric:tabular-nums; color:#ddbb88; }

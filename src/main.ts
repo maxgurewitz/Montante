@@ -8,7 +8,6 @@ import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
 import { ObstacleStumble } from "./stumble";
 import * as T from "three";
-import "./style.css";
 import {
   armArc,
   steer,
@@ -21,6 +20,7 @@ import {
   swingPhase,
   cutProgress,
   slashArc,
+  slashDriveStart,
   swordContactInterval,
   cutStart,
   cutEnd,
@@ -513,7 +513,7 @@ const ui = (state: Mode) => {
   el("subtitle").textContent =
     state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
-      : "Survive the waves";
+      : "";
   action.textContent =
     state === "dead"
       ? "Play again?"
@@ -2414,7 +2414,7 @@ function updateHero(dt: number) {
       if (redirect.pass !== previousPass && swing >= slashArc.start) {
         finishWounds(0,true);
         beginBladePass();
-        if (previous >= cutStart) sound.swing(false,attack.carry,redirect.flank);
+        if (previous >= slashDriveStart) sound.swing(false,attack.carry,redirect.flank);
       }
     } else if (spinTravel && previous < cutEnd) {
       const begin = (attack.windup * spinLock) / cutStart;
@@ -2440,7 +2440,10 @@ function updateHero(dt: number) {
         cutLungeVelocity.set((player.x-oldX)/dt,(player.z-oldZ)/dt).clampLength(0,10);
       if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
     }
-    if (previous < cutStart && swing >= cutStart)
+    // Let the air crest meet the fastest part of the cut. Slams keep their
+    // separate downstroke cue from the moment the sword starts descending.
+    const swishPhase = gait.special ? cutStart : slashDriveStart;
+    if (previous < swishPhase && swing >= swishPhase)
       sound.swing(!!gait.special, attack.carry, side);
     cutting = swordContactInterval(previous, swing, gait.special, contactInterval);
     if (redirect && swing >= slashArc.start) {

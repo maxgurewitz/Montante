@@ -24,6 +24,7 @@ const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass
 const staveDraws = ["staveDraw0","staveDraw1","staveDraw2"] as const;
 const jackalStrains = ["jackalStrain0","jackalStrain1","jackalStrain2"] as const;
 const cuts = ["cut0", "cut1", "cut2"] as const;
+const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
@@ -86,6 +87,7 @@ export class GameSound {
   private lastDraw = -1;
   private lastFoot = -1;
   private lastCut = -1;
+  private lastSwing = -1;
   private nextCinderBlast = 0;
   private mixer?: SpatialMixer;
   private readonly calls=new VoiceDeck();
@@ -340,8 +342,12 @@ export class GameSound {
   }
   windup() { this.play("combat", "windup", this.listener, .19); }
   swing(slam: boolean, carry: number, side: number) {
-    this.play("combat", slam ? "downstroke" : "swing", this.listener, slam ? .87 : .66+.17*carry,
-      slam ? .96 : .91+.20*carry, slam ? 0 : .15*side);
+    if (slam) {
+      this.play("combat", "downstroke", this.listener, .87, .96);
+      return;
+    }
+    this.lastSwing = (this.lastSwing + 1 + Math.floor(Math.random()*2)) % bladePasses.length;
+    this.play("combat", bladePasses[this.lastSwing], this.listener, .69+.16*carry, .94+.18*carry, .15*side);
   }
   takeoff(forward: boolean, speed: number, at:Point) {
     const effort = Math.min(1, speed / 14);
