@@ -456,7 +456,9 @@ function gameplayZoom() {
   const zoom = base * (1 - .085*sprintView);
   // Open the lens as well as pulling back. A narrow landscape phone lens
   // would otherwise push a distant opponent deep into the scene fog.
-  return T.MathUtils.lerp(zoom,bossZoom(zoom),bossView);
+  const framedZoom = T.MathUtils.lerp(zoom,bossZoom(zoom),bossView);
+  // Apply the extra widening after lock-on framing so it also reads during a duel.
+  return framedZoom * (reducedMotion.matches ? 1 : 1 - .03*sprintView);
 }
 game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
 function selectControls(touch: boolean) {
