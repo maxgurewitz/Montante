@@ -30,6 +30,7 @@ import {
   runningFoot,
   type RunPose,
 } from "./motion";
+import { leftBladeGuard, swordSpeedLimit } from "./swingRedirect";
 import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
@@ -1513,6 +1514,11 @@ export class Figure {
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const slash = gait?.slash;
+    const redirect = gait?.redirect;
+    const steering = redirect ? THREE.MathUtils.smootherstep(redirect.age,0,.13) : 0;
+    const bladeSide = redirect ? clamp(Math.sin(redirect.yaw+this.root.rotation.y)/.76,-1,1) : 0;
+    const sweepSpeed = redirect ? redirect.velocity.x/swordSpeedLimit : 0;
+    const effort = steering*Math.abs(sweepSpeed);
     if (slash) {
       slash.pose(a, cut);
       if (gait?.plant || gait?.impact) slash.releaseContacts();
@@ -1591,6 +1597,13 @@ export class Figure {
       this.spine.node.rotation.y -= .28*turn;
       this.spine.node.rotation.x += .12*coil - .16*thrust;
       this.spine.node.rotation.z -= 1.05*transfer;
+    }
+    if (redirect) {
+      // Carry the chest with the blade; the hips counterbalance the weight
+      // over the outside boot as the hands brake and change direction.
+      this.spine.node.rotation.y += steering*(.48*bladeSide*Math.abs(sweepSpeed) - d*bodyLoad*(.82-1.38*cut));
+      hip.rotation.z += steering*.12*sweepSpeed;
+      hip.position.y -= .055*effort;
     }
     this.head.node.rotation.set(
       0.021 +
@@ -1811,6 +1824,10 @@ export class Figure {
         target.z += (crossing ? -0.18 : 0.11) * Math.abs(spin);
         feet[i].pitch -= (crossing ? 0.35 : 0.58) * Math.abs(spin);
       }
+      if (redirect) {
+        target.x += sign*.064*effort;
+        target.z += sign*.09*steering*sweepSpeed;
+      }
       if(fitting?.footLift && i===fitting.holder){
         target.x-=sign*.095*fitting.footLift;
         target.y+=.42*fitting.footLift;
@@ -1916,7 +1933,8 @@ export class Figure {
     const rightPitch = Math.atan2(blade.y, Math.hypot(blade.x, blade.z));
     // The crossed grip catches the blade outside the left hip. Keep the
     // point out on that flank while the runner's stride continues beneath it.
-    const leftYaw = -1.92, leftPitch = .45;
+    const {yaw:leftYaw,pitch:leftPitch}=leftBladeGuard;
+    gait?.bladeTurn?.rightGuard.set(rightYaw,rightPitch);
     // A completed cut parks the blade on the far side. That guard is the
     // starting pose for the return cut, even after movement or a long pause.
     const wind = THREE.MathUtils.smootherstep(a, 0, cutStart);
@@ -1924,7 +1942,7 @@ export class Figure {
     const liftOff = gait?.special ? cutEnd + .16 * (1 - cutEnd) : cutEnd;
     const settle = THREE.MathUtils.smootherstep(a, liftOff, 1);
     const engagement = wind * (1 - settle);
-    const guardSide = d * (1 - 2 * settle);
+    const guardSide = THREE.MathUtils.lerp(d*(1-2*settle),bladeSide,steering);
     // One continuous arc: coil beyond the shoulder, accelerate through
     // contact, then let the tip overshoot before settling in the far guard.
     const sweep = THREE.MathUtils.smootherstep(a, slashArc.start, slashArc.end);
@@ -1996,6 +2014,7 @@ export class Figure {
       entry.rotation(entry.sword,orbitBasis);
       blade.set(0,1,0).applyQuaternion(orbitBasis);
     }
+    redirect?.pose(blade,this.root.rotation.y);
     gait?.bladeTurn?.apply(blade, this.root.rotation.y);
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
@@ -2025,6 +2044,12 @@ export class Figure {
       ),
       grasp,
     );
+    if (redirect) {
+      const catchGrip = new THREE.Vector3(.15*bladeSide,-.10+.06*blade.y,-.36-.045*(1-Math.abs(bladeSide)))
+        .applyQuaternion(inChest);
+      catchGrip.addScaledVector(this.arms[0].node.position,.5).addScaledVector(this.arms[1].node.position,.5);
+      wrist.lerp(catchGrip,effort);
+    }
     wrist.lerp(new THREE.Vector3(0.034, 0.947, -0.115), overhead);
     if (evade)
       wrist.lerp(

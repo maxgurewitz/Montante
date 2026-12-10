@@ -28,6 +28,7 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
+import { SwingRedirect } from "./swingRedirect";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -1051,7 +1052,8 @@ function leap() {
   if (swing >= 0) {
     swing = -1;
     spinTravel = 0;
-    if (!windingUp) side *= -1;
+    if (gait.redirect) side = gait.redirect.guardAt(hero.root.rotation.y);
+    else if (!windingUp) side *= -1;
   }
   if (bombCast) clearBombCast();
   if (stagger?.obstacle) stagger = undefined;
@@ -1131,8 +1133,20 @@ function withinArmReach(point: T.Vector3) {
     arc.reach
   );
 }
+function redirectStrike(x: number, z: number, minAngle: number) {
+  if (!gait.slash || unwinding || flight || gait.special || offBalance() || Math.hypot(x,z)<.2) return false;
+  const heading = stickHeading(x,z);
+  if (Math.abs(delta(aimAngle,heading)) < minAngle) return true;
+  hero.bladeHeel.updateWorldMatrix(true,false);
+  gait.redirect ??= new SwingRedirect(hero.bladeHeel.matrixWorld, bladeTurn.velocity, bladeTurn.bodyRate, gait.spin);
+  gait.redirect.aim(heading,side);
+  setStrikeHeading(heading);
+  spinTravel = 0;
+  return true;
+}
 function strike(x: number, z: number) {
-  if (mode !== "playing" || lightingStudy() || swing >= 0 || whirlwind.active || offBalance()) return false;
+  if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return false;
+  if (swing >= 0) return redirectStrike(x,z,.035);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
     clearBombCast();
@@ -1141,6 +1155,7 @@ function strike(x: number, z: number) {
   if (wounds.size) finishWounds(0, true);
   cancelPickup();
   spinStart = hero.root.rotation.y;
+  gait.redirect = undefined;
   gait.special = leapStrike();
   gait.slash = undefined;
   slamUntil = -Infinity;
@@ -1193,6 +1208,7 @@ function strike(x: number, z: number) {
     gait.brace = 0;
   }
   if (!gait.special) {
+    if (!gait.bladeTurn) { bladeTurn.velocity.set(0,0); bladeTurn.bodyRate=0; }
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
   }
@@ -1309,8 +1325,10 @@ function toggle() {
   else if (mode === "paused") launch();
 }
 function refineAim(x: number, z: number) {
-  if (!unwinding && swing >= 0 && swing < spinLock)
-    setStrikeHeading(stickHeading(x, z));
+  if (swing < 0 || unwinding || whirlwind.active) return;
+  if (gait.special) {
+    if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
+  } else redirectStrike(x,z,.14);
 }
 function interruptWindup() {
   if (!gait.special && swing >= 0 && swing < cutStart) unwinding = true;
@@ -1925,7 +1943,8 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
   let heavy: HeavyStumble | undefined;
   if (attackWeight || fatal) {
     stopWhirlwind(false);
-    if (swing >= cutEnd) side *= -1;
+    if (gait.redirect) side = gait.redirect.guardAt(hero.root.rotation.y);
+    else if (swing >= cutEnd) side *= -1;
     const launch = fatal ? lethalLaunch(strength, attackWeight) : attackWeight?.launch;
     if (launch) {
       const carried = knockdown?.pelvisVelocity();
@@ -2023,6 +2042,8 @@ function plantStep(foot:number,load:number){
 
 function updateHero(dt: number) {
   hurt = Math.max(0, hurt - dt * 3);
+  const directedGuard = gait.redirect && swing < 0;
+  if (swing < 0 || unwinding || flight || gait.special || knockdown) gait.redirect = undefined;
   if (knockdown) {
     const wasGrounded = knockdown.landed;
     const finished = knockdown.update(dt, clock);
@@ -2045,12 +2066,12 @@ function updateHero(dt: number) {
   if (!whirlwind.active) cutLungeVelocity.set(0,0);
   let catchingFoot: number | undefined;
   const limitSlash = !flight && !gait.special && !whirlwind.active && !pickup &&
-    (swing >= 0 || gait.bladeTurn?.limited);
+    (swing >= 0 || directedGuard || gait.bladeTurn?.limited);
   gait.bladeTurn = limitSlash ? bladeTurn : undefined;
   if (whirlwind.active || swing >= 0 || limitSlash) {
     hero.bladeHeel.updateWorldMatrix(true, false);
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
-    gait.bladeTurn?.begin(previousBladeHeel, dt);
+    gait.bladeTurn?.begin(previousBladeHeel, dt, hero.root.rotation.y);
   }
   if(pickup) motion.set(0,0);
   else controls.movement(motion);
@@ -2061,7 +2082,7 @@ function updateHero(dt: number) {
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
   if(pickup && !flight && !stagger && swing<0)approachPickup(dt);
-  if (!gait.special && !unwinding && swing >= 0 && swing < spinLock)
+  if (!gait.redirect && !gait.special && !unwinding && swing >= 0 && swing < spinLock)
     updateAttackTiming();
   const freeFacing = swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end);
   const speedBefore = velocity.length();
@@ -2278,7 +2299,7 @@ function updateHero(dt: number) {
       (phaseStep > 0 ? normalStep/phaseStep : 1);
     gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -2341,7 +2362,7 @@ function updateHero(dt: number) {
       attackTime=Math.min(attackTime,attack.windup+cutTime);
     }
     swing = Math.max(previous, swingPhase(attackTime, attack));
-    if (!gait.special && previous < spinLock && swing >= spinLock) {
+    if (!gait.redirect && !gait.special && previous < spinLock && swing >= spinLock) {
       const turn = delta(spinStart, aimAngle);
       // A runner can cut across the direction of travel. Reserve a full
       // spinning turn for aims that would take the blade around their back.
@@ -2361,7 +2382,10 @@ function updateHero(dt: number) {
         if (untilCut > 0) gait.slash.timeFootfall(gait.phase, cadence, clock, untilCut);
       }
     }
-    if (spinTravel && previous < cutEnd) {
+    const redirect = gait.redirect;
+    if (redirect) {
+      hero.root.rotation.y = redirect.advance(dt,hero.root.rotation.y,swing,attackRate,bladeTurn.rightGuard);
+    } else if (spinTravel && previous < cutEnd) {
       const begin = (attack.windup * spinLock) / cutStart;
       // Arrive facing the target at mid-cut. The torso brakes as the arms
       // accelerate, so their angular speeds do not peak together.
@@ -2379,7 +2403,8 @@ function updateHero(dt: number) {
       : 0;
     if (stepDistance && !stagger?.obstacle) {
       const oldX=player.x, oldZ=player.z;
-      const left = moveRunner(-Math.sin(aimAngle) * stepDistance, -Math.cos(aimAngle) * stepDistance, dt);
+      const heading = redirect ? hero.root.rotation.y : aimAngle;
+      const left = moveRunner(-Math.sin(heading) * stepDistance, -Math.cos(heading) * stepDistance, dt);
       if (gait.galeEntry && !gait.special && dt>0 && !stagger?.obstacle)
         cutLungeVelocity.set((player.x-oldX)/dt,(player.z-oldZ)/dt).clampLength(0,10);
       if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
@@ -2387,9 +2412,15 @@ function updateHero(dt: number) {
     if (previous < cutStart && swing >= cutStart)
       sound.swing(!!gait.special, attack.carry, side);
     cutting = swordContactInterval(previous, swing, gait.special, contactInterval);
-    if (swing >= 1) {
+    if (redirect && swing >= slashArc.start) {
+      // A late correction can carry the blade past the authored recovery.
+      // Keep the same pass and its hit registry until the edge has settled.
+      cutting = redirect.velocity.length() > 1.15;
+      if (cutting) contactInterval.set(previous < slashArc.start ? (slashArc.start-previous)/(swing-previous) : 0,1);
+    }
+    if (swing >= 1 && (!redirect || redirect.done)) {
       swing = -1;
-      side *= -1;
+      side = redirect?.flank ?? -side;
     }
   }
   gait.travelAngle =
@@ -2403,8 +2434,10 @@ function updateHero(dt: number) {
     gait.plant.x = dx * Math.cos(yaw) - dz * Math.sin(yaw);
     gait.plant.z = dx * Math.sin(yaw) + dz * Math.cos(yaw);
   }
-  gait.spin =
-    spinTravel && swing > spinLock && swing < cutEnd
+  gait.spin = gait.redirect
+    ? T.MathUtils.lerp(gait.redirect.entrySpin,.7*T.MathUtils.clamp(gait.redirect.pivotRate/8,-1,1),
+      T.MathUtils.smootherstep(gait.redirect.age,0,.13))
+    : spinTravel && swing > spinLock && swing < cutEnd
       ? Math.sign(spinTravel) *
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
@@ -2997,7 +3030,7 @@ function reset() {
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();bombs.reset();enemyProjectiles.clear();
-  gait.bladeTurn=undefined;
+  gait.bladeTurn=undefined;gait.redirect=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
   delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");

@@ -839,13 +839,68 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
       const phase=swingPhase(elapsed*1.3,timing);
       figure.animate(elapsed,1,phase>=1 ? -1 : phase,phase>=1 ? -side : side,0,gait);
       const blade=direction(), turn=yaw(blade)-yaw(previous);
-      const limit=800*Math.PI/180*dt+1e-6;
-      assert.ok(previous.angleTo(blade)<=limit,"3D speed exceeded 800 degrees per second");
-      assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<=limit,"horizontal speed exceeded 800 degrees per second");
+      const limit=1000*Math.PI/180*dt+1e-6;
+      assert.ok(previous.angleTo(blade)<=limit,"3D speed exceeded 1000 degrees per second");
+      assert.ok(Math.abs(Math.atan2(Math.sin(turn),Math.cos(turn)))<=limit,"horizontal speed exceeded 1000 degrees per second");
       previous=blade;
       limited ||= limiter.limited;
     }
     assert.ok(limited);
     assert.equal(limiter.limited,false,"the blade caught the opposite guard");
   }
+});
+
+test("redirects inherit angular momentum, brake harder reversals for longer and settle on the requested flank",async()=>{
+  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  const heel=new Matrix4().makeRotationX(-Math.PI/2);
+  const guard=new Vector2(2.18,.94);
+  function redirect(speed,hz){
+    const dt=1/hz, swing=new SwingRedirect(heel,new Vector2(speed,0),0);
+    swing.aim(1.25,1);
+    let facing=0,firstReverse,coast=0,through=false;
+    for(let i=1;i<2*hz;i++){
+      const lastYaw=swing.yaw,previous=swing.velocity.clone();
+      facing=swing.advance(dt,facing,.5,1,guard);
+      assert.ok(swing.velocity.distanceTo(previous)<=4100*Math.PI/180*dt+1e-8);
+      assert.ok(swing.velocity.length()<=1000*Math.PI/180+1e-8);
+      coast=Math.max(coast,swing.yaw);
+      if(swing.velocity.x<0)firstReverse??=i*dt;
+      if(lastYaw> -1.25 && swing.yaw<= -1.25)through=true;
+      if(swing.done)break;
+    }
+    assert.ok(swing.done && through && firstReverse!==undefined);
+    assert.equal(swing.flank,-1);
+    assert.ok(Math.abs(facing-1.25)<.04);
+    return {firstReverse,coast};
+  }
+  for(const hz of [30,60,120]){
+    const slow=redirect(2,hz),fast=redirect(14,hz);
+    assert.ok(fast.firstReverse-slow.firstReverse>.12);
+    assert.ok(fast.coast>slow.coast+.8);
+  }
+  // At peak speed the blade is also pitching down. The grip must arrest
+  // that descent while it brakes the horizontal sweep.
+  const falling=new SwingRedirect(new Matrix4().makeRotationX(.124-Math.PI/2),new Vector2(-12.7,-5.6),0);
+  falling.aim(-1,1);
+  let pivot=0;
+  for(let i=0;i<48;i++){
+    pivot=falling.advance(1/120,pivot,.5,1,guard);
+    assert.ok(falling.pitch>-.20,"a horizontal reversal drove the tip into the ground");
+  }
+  // Replacing a command during braking carries position and speed through
+  // the input event and takes the shortest arc across the yaw seam.
+  const swing=new SwingRedirect(heel,new Vector2(-12,0),0);
+  swing.yaw=-3.09;
+  swing.aim(-2.75,1);
+  assert.equal(swing.flank,-1);
+  let facing=swing.advance(.025,3.1,.95,1,guard);
+  const yaw=swing.yaw, before=swing.velocity.clone();
+  swing.aim(1.9,1);
+  assert.equal(swing.yaw,yaw);
+  assert.deepEqual(swing.velocity.toArray(),before.toArray());
+  assert.equal(swing.flank,1);
+  for(let i=0;i<200 && !swing.done;i++)facing=swing.advance(1/120,facing,.99,1,guard);
+  assert.ok(swing.done);
+  assert.ok(Math.abs(Math.sin(facing-1.9))<.04);
 });

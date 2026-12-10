@@ -1,4 +1,5 @@
 import { MathUtils, Vector2, Vector3, type Quaternion, type Matrix4 } from "three";
+import { swordSpeedLimit, type SwingRedirect } from "./swingRedirect";
 import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
@@ -18,12 +19,17 @@ export const slashArc = { start: .11, end: .85 } as const;
 // azimuth and elevation also bounds the angle between successive 3D directions.
 export class BladeTurn {
   private readonly previous = new Vector3();
-  private budget = 0;
+  readonly velocity = new Vector2();
+  readonly rightGuard = new Vector2(2.16, .94);
+  bodyRate = 0;
+  private seconds = 0;
+  private facing = 0;
   limited = false;
 
-  begin(heel: Matrix4, seconds: number) {
+  begin(heel: Matrix4, seconds: number, facing = 0) {
     this.previous.set(0, 1, 0).transformDirection(heel);
-    this.budget = MathUtils.degToRad(800) * seconds;
+    this.seconds = seconds;
+    this.facing = facing;
   }
 
   apply(blade: Vector3, bodyYaw: number) {
@@ -33,9 +39,14 @@ export class BladeTurn {
     const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
     const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
     const travel = Math.hypot(turn, tilt);
-    this.limited = travel > this.budget;
+    const budget = swordSpeedLimit * this.seconds;
+    this.limited = travel > budget;
+    const share = this.limited ? budget / travel : 1;
+    if (this.seconds > 0) {
+      this.velocity.set(turn, tilt).multiplyScalar(share / this.seconds);
+      this.bodyRate = signedTurn(this.facing, bodyYaw) / this.seconds;
+    }
     if (!this.limited) return;
-    const share = this.budget / travel;
     const localYaw = yaw + turn * share + bodyYaw;
     const elevation = pitch + tilt * share;
     blade.set(Math.sin(localYaw) * Math.cos(elevation), Math.sin(elevation), -Math.cos(localYaw) * Math.cos(elevation));
@@ -178,6 +189,7 @@ export function armArc(move: RunPose["special"]) {
 export interface RunPose {
   slash?: SlashSteps;
   bladeTurn?: BladeTurn;
+  redirect?: SwingRedirect;
   strideScale?: number;
   whirl?: Whirlwind;
   galeEntry?: WhirlwindEntry;
