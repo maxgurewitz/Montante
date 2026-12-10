@@ -368,7 +368,7 @@ function updateChargeRings() {
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
     whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
 }
-let equippedGem: T.Mesh | undefined;
+let equippedGem: T.Group | undefined;
 const gemFlash = {value:0};
 const gemOrientation = new T.Quaternion(), canvasOrientation = new T.Quaternion();
 function amethystReceiver(source: "enemy" | "boss"): BloodReceiver {

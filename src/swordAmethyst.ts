@@ -33,7 +33,7 @@ function absorptionGlow(pulse:{value:number}) {
   return halo;
 }
 
-export function swordAmethyst(absorption?:{value:number}) {
+function amethystStone(pulse = { value: 0 }) {
   const samples: Splat[] = [];
   const sides = 8, axis = v(0, 1, 0);
   const colors = [0x7742ad, 0x43206b, 0x9455ca, 0x693296, 0xb680da, 0x512076, 0x8053b9, 0x4c296d];
@@ -85,13 +85,20 @@ export function swordAmethyst(absorption?:{value:number}) {
   mesh.name = "Sanguine amethyst";
   const mat = mesh.material as T.ShaderMaterial;
   mat.defines.SWORD_AMETHYST = 1;
-  mat.uniforms.amethystPulse = absorption ?? { value: 0 };
-  if(absorption)mesh.add(absorptionGlow(absorption));
+  mat.uniforms.amethystPulse = pulse;
   return mesh;
 }
 
+export function swordAmethyst(pulse: { value: number }) {
+  const mount = new T.Group();
+  const stone = amethystStone(pulse);
+  stone.scale.setScalar(.5);
+  mount.add(stone, absorptionGlow(pulse));
+  return mount;
+}
+
 export function displayAmethyst() {
-  const group = new T.Group(), gem = swordAmethyst();
+  const group = new T.Group(), gem = amethystStone();
   gem.quaternion.copy(amethystOnCloth);
   group.add(gem);
   return group;
