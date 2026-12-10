@@ -58,5 +58,5 @@ export const rewardWords = {
   "gale-gloves": reward("Gale gloves", "Hold attack and keep circling the fighter with your mouse to spin your sword.", "Keep circling the attack stick to spin your sword."),
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
   "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
-  "grafted-point": reward("Grafted point", "It lengthens your sword. Spin with the Gale gloves and the blade stretches farther still."),
+  "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),
 };
