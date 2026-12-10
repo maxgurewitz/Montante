@@ -4,7 +4,8 @@ import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
-import type { RewardCue } from "./bossRewards";
+import type { RewardCue, RewardId } from "./bossRewards";
+import { fittingCues } from "./rewardFitting";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
@@ -345,6 +346,11 @@ export class GameSound {
   machinery(cue: RewardCue, at: Point, descending = false) {
     const pitch = descending && cue !== "canvasStow" ? .82 : 1;
     this.play("ambient", cue, at, keeperVolume[cue], pitch);
+  }
+  fitItem(id: RewardId, before: number, now: number, at: Point) {
+    for (const [time, cue] of fittingCues[id]) {
+      if (before < time && time <= now) this.play("movement",cue,at,.74);
+    }
   }
   fairyLine(text:FairyText, fairy:Object3D) {
     this.stopFairyVoice();

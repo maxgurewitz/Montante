@@ -111,6 +111,52 @@ function mockEncounterArt(t){
   t.after(()=>{delete globalThis.document});
 }
 
+test("the keeper lock frames the moving player, lift and gifts and widens during a retreat", async t => {
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const terrain=new MeshBasicMaterial(), site=new Vector3(284,0,-97);
+  const stage=new BossRewards(new Set(),site,.72,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  stage.update(8);
+  const keeper=new Vector3(), marks=[new Vector3(),new Vector3(),new Vector3()];
+  stage.cameraLandmarks(keeper,marks);
+  for(const aspect of [390/844,844/390,16/9]){
+    const camera=new PerspectiveCamera(46,aspect,.12,200), rig=new BossCamera();
+    const player=site.clone().add(new Vector3(-1,0,3)), target=player.clone().add(new Vector3(0,.5,-1.1));
+    camera.position.copy(player).add(new Vector3(0,12.5,8.4));
+    const height=new Vector3(0,1.9,0), base=Math.hypot(12,9.5);
+    let near,wide;
+    for(let frame=0;frame<810;frame++){
+      // Walk across the canvas, sprint far to one side, then double back.
+      if(frame>=90 && frame<360)player.x+=.22;
+      if(frame>=390 && frame<660)player.x-=.22;
+      const gap=player.distanceTo(site), widen=Math.min(1,Math.max(0,(gap-5)/11));
+      const zoom=Math.max(1,aspect);
+      camera.zoom=zoom+(bossZoom(zoom)-zoom)*widen;
+      camera.updateProjectionMatrix();
+      rig.followKeeper(camera,target,player,stage,base,1/60);
+      camera.updateMatrixWorld();
+      const range=camera.position.distanceTo(target);
+      for(const landmark of [player,player.clone().add(height)]){
+        const p=landmark.clone().project(camera);
+        assert.ok(Math.abs(p.x)<.86 && Math.abs(p.y)<.84 && Math.abs(p.z)<1,`lost fighter at frame ${frame}, aspect ${aspect}`);
+      }
+      if(frame===89 || frame===809){
+        for(const landmark of [keeper,...marks]){
+          const p=landmark.clone().project(camera);
+          assert.ok(Math.abs(p.x)<.85 && Math.abs(p.y)<.76);
+        }
+        if(frame===89){near=range;assert.ok(near>=base-.01);}
+        else assert.ok(Math.abs(range-near)<.25,`did not recover close framing at aspect ${aspect}`);
+      }
+      if(frame===385)wide=range;
+      assert.ok(range<=26.001);
+    }
+    assert.ok(wide>near+2,`range stayed at ${near} on retreat to ${wide}`);
+  }
+});
+
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

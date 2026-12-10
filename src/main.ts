@@ -37,7 +37,7 @@ import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { RageSteam } from "./rageSteam";
-import { PairedFitting, CloakFitting, BeltFitting, type RewardFitting } from "./rewardFitting";
+import { PairedFitting, CloakFitting, BeltFitting, swordFitAt, type RewardFitting } from "./rewardFitting";
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
@@ -113,6 +113,7 @@ const cameraHeight = 12.5,
   cameraBack = 8.4,
   cameraAimHeight = .5,
   lookAhead = 1.1;
+const keeperBaseRange = Math.hypot(cameraHeight-cameraAimHeight,cameraBack+lookAhead);
 const query = new URLSearchParams(location.search);
 const worldSeed = Number(query.get("seed") ?? 7189);
 const fairy = new Fairy();
@@ -392,7 +393,6 @@ let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
 let rewardPending: T.Vector3 | undefined;
-const keeperCameraOffset = new T.Vector3();
 let keeperReturnTime = 0;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;elapsed:number;fitting?:RewardFitting} | undefined;
 const pickupHand=new T.Vector3();
@@ -863,9 +863,6 @@ function beginReward(corpse?:T.Vector3){
     ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=rewardStage;
   reward.open(ownedRewards,spot,cameraYaw,preview);
-  // Frame the keeper at the fighter's resting distance and pitch on this bearing.
-  keeperCameraOffset.copy(ahead).multiplyScalar(-(cameraBack + lookAhead));
-  keeperCameraOffset.y = cameraHeight - cameraAimHeight;
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
@@ -956,8 +953,10 @@ function approachPickup(dt:number){
   const heading=angle(slot.mark.x-player.x,slot.mark.z-player.z);
   face(hero,heading,1-Math.exp(-dt*14));
   if(Math.abs(delta(hero.root.rotation.y,heading))>.19)return;
-  pickup.elapsed=Math.max(0,pickup.elapsed)+dt;
+  const before=pickup.elapsed;
+  pickup.elapsed=Math.max(0,before)+dt;
   const t=pickup.elapsed;
+  sound.fitItem(slot.id,before,t,slot.id==="grafted-point" ? slot.mark : player);
   if(pickup.fitting){
     const p=pickup.fitting.sample(t);
     gait.pickup={target:p.target,weight:p.crouch,dressing:p};
@@ -991,8 +990,7 @@ function updateRewardChoice(){
     game.dataset.reward="offering";
     marker.copy(slot.mark).project(camera);
     if(Math.abs(marker.x)>1 || Math.abs(marker.y)>1 || marker.z< -1 || marker.z>1){button.hidden=true;continue;}
-    const x=(marker.x+1)*width*.5;
-    button.style.top=((1-marker.y)*height*.5)+"px";
+    const x=(marker.x+1)*width*.5, y=(1-marker.y)*height*.5;
     const unit=.5*height*camera.zoom/(Math.tan(T.MathUtils.degToRad(camera.fov/2))*camera.position.distanceTo(slot.mark));
     let w=Math.max(48,Math.min(1.17,2.12/reward.slots.length)*unit), h=Math.max(46,.70*unit);
     if(slot.id==="grafted-point"){
@@ -1005,18 +1003,23 @@ function updateRewardChoice(){
         }
       }
     }
-    let left=x-w*.5, right=x+w*.5;
-    // While returning to the cloth after a cancelled pickup, neighbors may
-    // be on either side of this item in screen space.
+    let left=x-w*.5, right=x+w*.5, top=y-h*.5, bottom=y+h*.5;
+    // From beside the keeper the row of gifts runs vertically on screen.
+    // Divide each pair of tap targets on the axis that separates them best.
     for(const neighbor of reward.slots){
       if(neighbor===slot)continue;
-      const midpoint=x+(choiceEdge.copy(neighbor.mark).project(camera).x-marker.x)*width*.25;
-      if(midpoint<x)left=Math.max(left,midpoint);
-      else right=Math.min(right,midpoint);
+      choiceEdge.copy(neighbor.mark).project(camera);
+      const dx=(choiceEdge.x-marker.x)*width*.25, dy=(marker.y-choiceEdge.y)*height*.25;
+      if(Math.abs(dx)>=Math.abs(dy)){
+        if(dx<0)left=Math.max(left,x+dx);else right=Math.min(right,x+dx);
+      }else{
+        if(dy<0)top=Math.max(top,y+dy);else bottom=Math.min(bottom,y+dy);
+      }
     }
     button.style.left=(left+right)*.5+"px";
+    button.style.top=(top+bottom)*.5+"px";
     button.style.width=(right-left)+"px";
-    button.style.height=h+"px";
+    button.style.height=(bottom-top)+"px";
   }
 }
 type LeapKind = "back" | "forward";
@@ -2528,7 +2531,7 @@ function updateHero(dt: number) {
   } else if(reward && pickup && pickup.elapsed>=.50){
     const {slot,elapsed}=pickup;
     const gem=slot.id==="sanguine-amethyst", point=slot.id==="grafted-point";
-    const claimAt=point ? 1.30 : 1.33;
+    const claimAt=swordFitAt[point ? "grafted-point" : "sanguine-amethyst"];
     if(!point && !ownedRewards.has(slot.id)){
       reward.carry(slot,hero.supportPalm(pickupHand));
       if(gem){
@@ -3226,10 +3229,12 @@ function updateGameplayCamera(dt: number) {
   if (fatalBossCut || rewardPending) return;
   const encounter = keeperCameraSubject();
   const speed = velocity.length();
-  const effort = encounter || knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
-  sprintView = T.MathUtils.damp(sprintView,effort,encounter ? 4 : effort>sprintView ? 2.6 : 1.8,dt);
+  const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
+  sprintView = T.MathUtils.damp(sprintView,effort,effort>sprintView ? 2.6 : 1.8,dt);
   const opponent = cameraOpponent();
-  bossView = T.MathUtils.damp(bossView,opponent ? 1 : 0,4,dt);
+  const keeperFraming = encounter ? T.MathUtils.smoothstep(
+    Math.hypot(player.x-encounter.opening.x,player.z-encounter.opening.z),5,16) : 0;
+  bossView = T.MathUtils.damp(bossView,opponent ? 1 : keeperFraming,4,dt);
   const lens = gameplayZoom();
   if (Math.abs(camera.zoom-lens)>.0001) {
     camera.zoom=lens;
@@ -3237,14 +3242,7 @@ function updateGameplayCamera(dt: number) {
   }
   if (encounter) {
     keeperReturnTime = 1;
-    cameraYaw = encounter.root.rotation.y;
-    encounter.keeper.root.getWorldPosition(desired);
-    desired.y = Math.max(encounter.opening.y + .4, desired.y + .75);
-    // Restore the canvas angle even if the player orbited before cancelling a pickup.
-    const blend = -Math.expm1(-4 * dt);
-    cameraTarget.lerp(desired,blend);
-    camera.position.lerp(desired.add(keeperCameraOffset),blend);
-    camera.lookAt(cameraTarget);
+    cameraYaw = bossCamera.followKeeper(camera,cameraTarget,player,encounter,keeperBaseRange+1.5*sprintView,dt);
     return;
   }
   if (opponent) {

@@ -1,5 +1,6 @@
 import { Frustum, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Chimera } from "./chimera";
+import type { BossRewards } from "./bossRewards";
 
 export const gameplayFar = 200;
 const duelPitch = MathUtils.degToRad(49);
@@ -35,8 +36,8 @@ export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number,
 }
 
 export class BossCamera {
-  private readonly torso = new Vector3();
-  private readonly heads = [new Vector3(), new Vector3(), new Vector3()];
+  private readonly subject = new Vector3();
+  private readonly landmarks = [new Vector3(), new Vector3(), new Vector3()];
   private readonly fighter = new Vector3();
   private readonly focus = new Vector3();
   private readonly offset = new Vector3();
@@ -46,12 +47,23 @@ export class BossCamera {
 
   follow(camera: PerspectiveCamera, target: Vector3, player: Vector3, boss: Chimera,
     sprint: number, shakeX: number, shakeY: number, dt: number) {
-    boss.cameraLandmarks(this.torso, this.heads);
+    boss.cameraLandmarks(this.subject, this.landmarks);
+    return this.frame(camera,target,player,19.5+1.5*sprint,1.35*boss.size,.68*boss.size,shakeX,shakeY,dt);
+  }
+
+  followKeeper(camera: PerspectiveCamera, target: Vector3, player: Vector3, keeper: BossRewards,
+    baseRange: number, dt: number) {
+    keeper.cameraLandmarks(this.subject,this.landmarks);
+    return this.frame(camera,target,player,baseRange,.85,.48,0,0,dt);
+  }
+
+  private frame(camera: PerspectiveCamera, target: Vector3, player: Vector3, baseRange: number,
+    subjectRadius: number, landmarkRadius: number, shakeX: number, shakeY: number, dt: number) {
     this.fighter.copy(player).y += 1;
     this.offset.subVectors(camera.position, target);
     const distance = Math.min(this.offset.length(), maxRange);
     let yaw = Math.atan2(this.offset.x, this.offset.z);
-    const dx = player.x-this.torso.x, dz = player.z-this.torso.z;
+    const dx = player.x-this.subject.x, dz = player.z-this.subject.z;
     const separation = Math.hypot(dx,dz);
     // Hold the orbit when the boss passes directly over the fighter. As it
     // clears them, turn around the short arc without whipping the view 180°.
@@ -70,7 +82,7 @@ export class BossCamera {
 
     // Frame both at fighting distance. At long range, look along the ground
     // toward the boss while keeping the action around the fighter readable.
-    this.offset.subVectors(this.torso,this.fighter).multiplyScalar(.54).clampLength(0,8);
+    this.offset.subVectors(this.subject,this.fighter).multiplyScalar(.54).clampLength(0,8);
     this.focus.copy(this.fighter).add(this.offset);
     this.focus.x += shakeX;
     this.focus.y += shakeY;
@@ -93,8 +105,8 @@ export class BossCamera {
         (Math.abs(offset.dot(this.up))+radius*vPad)/vertical,
       );
     };
-    let wanted = Math.max(19.5+1.5*sprint, fit(this.fighter,1.18), fit(this.torso,1.35*boss.size));
-    for (const head of this.heads) wanted = Math.max(wanted,fit(head,.68*boss.size));
+    let wanted = Math.max(baseRange, fit(this.fighter,1.18), fit(this.subject,subjectRadius));
+    for (const point of this.landmarks) wanted = Math.max(wanted,fit(point,landmarkRadius));
     wanted = Math.min(wanted,maxRange);
     const range = MathUtils.damp(distance,wanted,wanted>distance ? 5.5 : 2.4,dt);
     camera.position.copy(target).addScaledVector(this.back,range);

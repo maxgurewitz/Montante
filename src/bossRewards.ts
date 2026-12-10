@@ -204,6 +204,14 @@ export class BossRewards {
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
 
+  cameraLandmarks(keeper:T.Vector3, landmarks:T.Vector3[]){
+    this.keeper.root.getWorldPosition(keeper);
+    keeper.y=Math.max(this.opening.y+.4,keeper.y+.75);
+    landmarks[0].copy(this.opening).y+=this.soilRise;
+    // Include both outer corners even before the cloth has unfurled.
+    for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set(i ? 1.30 : -1.30,.15,1.58));
+  }
+
   constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
     this.root.name="The lift keeper";
     const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});

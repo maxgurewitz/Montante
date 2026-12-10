@@ -1,10 +1,24 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type Mesh, type Object3D, type ShaderMaterial } from "three";
 import type { Figure } from "./figures";
-import type { RewardSlot } from "./bossRewards";
+import type { RewardId, RewardSlot } from "./bossRewards";
 import type { BombBelt } from "./bombBelt";
 
 type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs";
 const ease=MathUtils.smootherstep, half=1.80, fastened=1.36;
+const gloveSetDown=.72, pressAt=fastened-.30;
+export const swordFitAt={"sanguine-amethyst":1.33,"grafted-point":1.30} as const;
+const cloakFastened=2.12, beltFastened=1.92;
+// Each shoe, glove and cuff is drawn on separately. Mark the start of the pull
+// so the recorded leather or metal settles as the animated hand finishes pressing.
+export const fittingCues={
+  "feathered-moccasins":[[pressAt,"fitMoccasin"],[half+pressAt,"fitMoccasin"]],
+  "gale-gloves":[[gloveSetDown+pressAt,"fitGlove"],[gloveSetDown+half+pressAt,"fitGlove"]],
+  "berserker-armbands":[[pressAt,"fitCuff"],[half+pressAt,"fitCuff"]],
+  "feather-cloak":[[1.05,"fitFeathers"],[cloakFastened,"fitClasp"]],
+  "cinder-bombs":[[.61,"fitPots"],[beltFastened-.22,"fitCord"]],
+  "sanguine-amethyst":[[swordFitAt["sanguine-amethyst"]-.07,"fitGem"]],
+  "grafted-point":[[.75,"fitSteelSlide"],[swordFitAt["grafted-point"],"fitSteelSeat"]],
+} as const satisfies Record<RewardId, readonly (readonly [number,string])[]>;
 const identity=new Quaternion();
 
 export class DressingPose {
@@ -41,7 +55,7 @@ export class PairedFitting implements RewardFitting {
 
   constructor(private readonly slot:RewardSlot, private readonly worn:Mesh[],
     kind:"berserker-armbands"|"gale-gloves"|"feathered-moccasins"){
-    this.setDown=kind==="gale-gloves" ? .72 : 0;
+    this.setDown=kind==="gale-gloves" ? gloveSetDown : 0;
     this.claimAt=this.setDown+half+fastened;
     this.doneAt=2*this.setDown+2*half+.32;
     const grip=kind==="gale-gloves" ? new Vector3(0,-.11,-.063) :
@@ -120,7 +134,7 @@ abstract class SingleFitting implements RewardFitting {
 }
 
 export class BeltFitting extends SingleFitting {
-  readonly claimAt=1.92;
+  readonly claimAt=beltFastened;
   readonly doneAt=2.35;
   private readonly rests;
   private readonly transform=new Matrix4();
@@ -190,7 +204,7 @@ export class BeltFitting extends SingleFitting {
 const foldedClasp=new Vector3(-.11,.055,-.285);
 
 export class CloakFitting extends SingleFitting {
-  readonly claimAt=2.12;
+  readonly claimAt=cloakFastened;
   readonly doneAt=2.56;
   private readonly material:ShaderMaterial;
   private readonly origin=new Vector3();

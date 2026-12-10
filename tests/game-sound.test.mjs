@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
+
+test("each fitting plays its material sounds exactly once per contact on the animation clock",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const at={x:3,z:-4}, sound=new GameSound(at,()=>0,mix=>mix), heard=[];
+  t.mock.method(sound,"play",(group,clip,where)=>{
+    assert.equal(group,"movement");assert.equal(where,at);assert.ok(cues[clip][1]>.08);
+    heard.push(clip);
+  });
+  const expected={
+    "feathered-moccasins":["fitMoccasin","fitMoccasin"],"gale-gloves":["fitGlove","fitGlove"],
+    "berserker-armbands":["fitCuff","fitCuff"],"feather-cloak":["fitFeathers","fitClasp"],
+    "cinder-bombs":["fitPots","fitCord"],"sanguine-amethyst":["fitGem"],"grafted-point":["fitSteelSlide","fitSteelSeat"],
+  };
+  for(const [id,clips] of Object.entries(expected))for(const step of [1/120,.2]){
+    heard.length=0;
+    sound.fitItem(id,-1,0,at);
+    assert.deepEqual(heard,[]);
+    for(let now=0;now<6;now+=step){
+      sound.fitItem(id,now,now+step,at);
+      sound.fitItem(id,now+step,now+step,at); // A paused pose cannot replay a contact.
+    }
+    assert.deepEqual(heard,clips,id);
+  }
+});
 
 test("the title and gameplay share one wind source, with gesture unlock and silent pause or mute", async t => {
   const server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});

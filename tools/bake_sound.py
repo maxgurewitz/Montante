@@ -91,7 +91,8 @@ waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+a
 waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
                       "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
 pack = zipfile.ZipFile(io.BytesIO(download("rpg.zip", "https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip")))
-for name in ["beltHandle2", "cloth1", "cloth2", "cloth3", "cloth4", "dropLeather", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather"]:
+for name in ["beltHandle2", "cloth1", "cloth2", "cloth3", "cloth4", "dropLeather", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather",
+             "handleSmallLeather2", "clothBelt2", "drawKnife2", "metalPot2", "handleCoins", "metalLatch"]:
     waves[name] = pcm(pack.read("OGG/"+name+".ogg"))
     # Strip leading quiet from these individual takes before layering transients.
     onset = np.flatnonzero(np.abs(waves[name]) > .035*np.max(np.abs(waves[name])))[0]
@@ -507,6 +508,49 @@ add("canvasStow", layer(
     (.12, .85, pocket),
     (.30, .30, take("handleSmallLeather", .012, .14, .82, .025, .06)),
 ))
+
+# Soft hide pulling past a heel, plated fingers flexing, and an open gold cuff
+# pressing closed. The last contact in each take lands at the end of the press.
+add("fitMoccasin", layer((0, .58, take("cloth3", .02, .24, .93, .022, .062)),
+                         (.12, .81, take("handleSmallLeather2", 0, .16, .76)),
+                         (.29, .44, take("dropLeather", .018, .14, .81))))
+add("fitGlove", layer((0, .93, take("handleSmallLeather", 0, .19, .79)),
+                      (.13, .55, take("clothBelt2", .075, .20, 1.14)),
+                      (.28, .50, take("metalClick", .025, .11, 1.32))))
+add("fitCuff", layer((0, .44, take("cloth4", .016, .17, .94)),
+                     (.16, .54, take("handleCoins", .08, .15, 1.05)),
+                     (.29, .74, take("metalLatch", 0, .13, 1.18))))
+
+# Two separate movements of the mantle: the vanes fan past the shoulder
+# and the small clasp closes once the cloth has settled.
+add("fitFeathers", layer((0, .44, take("cloth1", .03, .35, .89, .065, .10)),
+                         (.08, .74, take("leaves01", .04, .34, 1.25, .07, .10)),
+                         (.26, .52, take("cloth3", .025, .32, .88, .035, .11))))
+add("fitClasp", layer((0, .79, take("metalLatch", 0, .13, 1.38)),
+                      (.047, .30, take("clothBelt2", .17, .16, .99))))
+
+# Short, hollow contacts as the hanging pots knock together. The cord pull
+# at the hip is a separate, dry sound with the pots already under tension.
+add("fitPots", layer((0, .72, take("metalPot2", .007, .12, .73)),
+                     (.087, .56, take("metalPot2", .028, .09, .85)),
+                     (.19, .34, take("metalPot2", .018, .10, .68)),
+                     (.012, .30, take("clothBelt2", .09, .24, .83))))
+add("fitCord", layer((0, .84, take("clothBelt2", .02, .26, .95)),
+                     (.19, .60, take("beltHandle2", .014, .14, .85))))
+
+# A crystal pressed into its setting has a brief high resonance. The blade
+# extension makes a longer sliding steel sound followed by a blunt socket stop.
+t = np.arange(round(.36*RATE))/RATE
+crystal = sum(amp*np.sin(2*np.pi*hz*t)*np.exp(-t/decay)
+              for hz, amp, decay in [(1247, 1, .073), (2370, .34, .094), (3431, .19, .045)])
+crystal *= np.minimum(1,t/.006)*np.minimum(1,(.36-t)/.025)
+add("fitGem", layer((0, .42, take("handleSmallLeather2", .012, .09, 1.05)),
+                    (.067, .70, take("metalClick", .015, .09, 1.43)), (.07, .48, crystal)))
+add("fitSteelSlide", layer((0, .87, take("drawKnife2", .01, .31, .72, .033, .09)),
+                           (.19, .45, take("knifeSlice2", .025, .19, .67, .06, .07))))
+add("fitSteelSeat", layer((0, .87, take("metalLatch", 0, .13, .73)),
+                          (.005, .36, weight(.12, 243, 112)),
+                          (.016, .34, take("metalClick", .055, .22, .85, .008, .08))))
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
