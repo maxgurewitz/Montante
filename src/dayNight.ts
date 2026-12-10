@@ -20,15 +20,17 @@ function skyStop(hour: number, key: number, power: number, fill: number, bounce:
 const midnight = skyStop(0, 0xa9c9ff,1.10, 0xacbfeb,.82, 0x485572,0x1c2640,.48,.019);
 const sky = [
   midnight,
-  skyStop(4.7, 0xabbff0,.81, 0xb9badb,.71, 0x5e5c78,0x2a314f,.72,.023),
-  skyStop(5.8, 0xffb8a1,.69, 0xd1b3ce,.61, 0xd493a1,0x555779,.85,.021),
-  skyStop(6.8, 0xffc09b,1.78, 0xdfc4cf,.69, 0xdba7ad,0x727a91,.51,.0165),
+  skyStop(4.7, 0xabbff0,.81, 0xb4c2e0,.71, 0x605f7c,0x2a314f,.72,.018),
+  skyStop(5.75,0xffae99,1.15, 0xa0add4,.75, 0xdf9396,0x535a83,.44,.013),
+  skyStop(6.40,0xffbd91,2.40, 0x9eb7d8,.75, 0xeca182,0x5878ab,.27,.0115),
+  skyStop(7.20,0xffcf9f,1.94, 0xb1c9e4,.70, 0xd9ada0,0x6783aa,.23,.0105),
   skyStop(9,   0xffe1bc,1.52, 0xd4dfed,.73, 0xb3a69c,0x657c96,.24,.015),
   skyStop(12,  0xffefcf,1.49, 0xd8e4ef,.76, 0xa6abb1,0x526d89,.11,.013),
-  skyStop(16,  0xffcf98,1.56, 0xd6cfce,.67, 0xac9185,0x626d82,.27,.015),
-  skyStop(17.65,0xff9c63,1.82, 0xc7a8a5,.69, 0xcd825e,0x665771,.51,.016),
-  skyStop(18.35,0xff8264,.86, 0xc59bad,.59, 0xb46963,0x514865,.78,.019),
-  skyStop(19.4,0xb0acdf,.70, 0xb6b6d9,.69, 0x6e5e77,0x313751,.84,.022),
+  skyStop(16,  0xffcf98,1.56, 0xd1d0d3,.67, 0xac9185,0x626d82,.27,.015),
+  skyStop(17.20,0xffbd75,2.18, 0xb0bbd3,.62, 0xe9a870,0x646c94,.22,.010),
+  skyStop(17.65,0xffa967,2.77, 0x9daace,.68, 0xe28c62,0x585e89,.24,.0115),
+  skyStop(18.35,0xff825c,1.39, 0xa5a3ca,.65, 0xce7267,0x4e4c78,.38,.012),
+  skyStop(19.4,0xb0acdf,.70, 0xb1b6d8,.69, 0x916278,0x313751,.81,.019),
   skyStop(21,  0xacc9ff,.98, 0xaabee7,.76, 0x4e5977,0x222c44,.56,.019),
   { ...midnight, hour:24 },
 ];
@@ -41,7 +43,7 @@ export class DayNightCycle {
   // limb, a fresh wound and its living actor therefore all see the same sky.
   readonly uniform = { value: {
     direction:new T.Vector3(), solar:new T.Vector3(), lunar:new T.Vector3(), direct:new T.Color(), ambient:new T.Color(),
-    horizon:new T.Color(), zenith:new T.Color(), diffusion:0, shadowStrength:0, fairyGlowScale:1, surfaceBake:1,
+    horizon:new T.Color(), zenith:new T.Color(), twilight:0, diffusion:0, shadowStrength:0, fairyGlowScale:1, surfaceBake:1,
   }};
   readonly fog = new T.FogExp2(0);
   readonly shadowSlope = new T.Vector2();
@@ -59,9 +61,12 @@ export class DayNightCycle {
       light[name].lerpColors(a[name],b[name],t);
     light.diffusion = T.MathUtils.lerp(a.diffusion,b.diffusion,t);
     this.fog.density = T.MathUtils.lerp(a.fog,b.fog,t);
-    this.fog.color.copy(light.horizon);
 
     const orbit = (this.hour-6)*Math.PI/12, altitude = Math.sin(orbit), east = Math.cos(orbit);
+    light.twilight = T.MathUtils.smoothstep(altitude,-.27,-.075)*(1-T.MathUtils.smoothstep(altitude,.17,.55));
+    // The distant air catches the horizon glow. The foreground stays clear
+    // enough for the low sun and the open sky to light opposite faces.
+    this.fog.color.copy(light.horizon).lerp(light.zenith,.25*light.twilight);
     light.fairyGlowScale = T.MathUtils.lerp(1, .5, T.MathUtils.smoothstep(altitude, -.20, .35));
     light.solar.set(east,.91*altitude,-.30-.18*altitude).normalize();
     light.lunar.set(-east*.84,-altitude*.69,-.71).normalize();
@@ -84,12 +89,20 @@ export const dayNight = new DayNightCycle();
 export const daylightShader = /* glsl */`
 struct Daylight {
   vec3 direction, solar, lunar, direct, ambient, horizon, zenith;
-  float diffusion, shadowStrength, fairyGlowScale, surfaceBake;
+  float twilight, diffusion, shadowStrength, fairyGlowScale, surfaceBake;
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {
   float wrap=.54*daylight.diffusion;
   return clamp((ndl+wrap)/(1.+wrap),0.,1.);
+}
+// Only the sunward horizon carries the warm band. Keep the far side cool;
+// the same distribution is visible in grazing reflections off steel and mud.
+vec3 horizonLight(vec3 ray) {
+  float facing=dot(ray.xz,daylight.solar.xz);
+  vec3 shadowSky=mix(daylight.zenith,daylight.ambient,.28);
+  float opposite=1.-smoothstep(-.36,.84,facing);
+  return mix(daylight.horizon,shadowSky,daylight.twilight*opposite);
 }
 `;
 
@@ -110,13 +123,19 @@ export function addWorldLighting(scene: T.Scene) {
       void main(){
         vec3 ray=normalize(skyRay);
         float height=smoothstep(-.015,.70,ray.y);
-        vec3 color=mix(daylight.horizon,daylight.zenith,height);
+        vec3 horizon=horizonLight(ray);
+        vec3 color=mix(horizon,daylight.zenith,height);
+        // The afterglow sits in a shallow layer above the limb.
+        float belt=exp(-70.*(ray.y-.105)*(ray.y-.105));
+        color+=daylight.twilight*belt*vec3(.090,.022,.049)*(1.-max(dot(ray,daylight.solar),0.));
         float sun=max(dot(ray,daylight.solar),0.), moon=max(dot(ray,daylight.lunar),0.);
         float above=smoothstep(-.008,.014,ray.y);
         color+=daylight.direct*(.12*pow(sun,14.)+.25*pow(sun,150.)
           +.88*smoothstep(.99976,.99995,sun))*above*smoothstep(-.13,.01,daylight.solar.y);
         color+=vec3(.55,.71,1.)*(.055*pow(moon,64.)+.65*smoothstep(.99977,.99994,moon))
           *above*smoothstep(-.04,.12,daylight.lunar.y);
+        vec3 farAir=mix(daylight.horizon,daylight.zenith,.25*daylight.twilight);
+        color=mix(color,farAir,daylight.twilight*(1.-smoothstep(-.025,.095,ray.y)));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,

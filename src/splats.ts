@@ -672,7 +672,7 @@ void main() {
 export const skyReflectionShader = `${daylightShader}
 vec3 skyReflection(vec3 r, float roughness) {
   float upperSky = smoothstep(-.08,.72,r.y);
-  vec3 reflection = mix(daylight.horizon*.64,daylight.zenith*1.45,upperSky)
+  vec3 reflection = mix(horizonLight(r)*.64,daylight.zenith*1.45,upperSky)
     *smoothstep(-.55,.04,r.y) + .045*daylight.ambient;
   float silver = dot(r,normalize(vec3(-.52,.81,.25)));
   reflection += 2.1*daylight.ambient*smoothstep(.79-.20*roughness,.975,silver);

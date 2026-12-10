@@ -497,7 +497,9 @@ vec3 groundColor() {
   float sunSlope=sun.y/max(.1,length(sun.xz));
   localSun*=1.-.52*smoothstep(sunSlope,sunSlope+.40,rimSlope);
 #endif
-  float direct=skyDiffuse(dot(normal,sun))*localSun*projectedKeyVisibility();
+  float sunVisibility=localSun*projectedKeyVisibility();
+  float ndl=dot(normal,sun);
+  float direct=skyDiffuse(ndl)*sunVisibility;
   vec3 light=(daylight.ambient*openSky+daylight.direct*direct)*(.81+.36*field.b)
     +fairyIrradiance(fairyPosition-terrainWorld,normal);
   if(lampSource.w>0.){
@@ -514,10 +516,12 @@ vec3 groundColor() {
 #endif
   vec3 eye=normalize(view);
   float grazing=1.-max(0.,dot(normal,eye));
-  vec3 sky=mix(daylight.horizon,daylight.zenith,smoothstep(0.,.8,reflect(-eye,normal).y));
+  vec3 reflected=reflect(-eye,normal);
+  vec3 sky=mix(horizonLight(reflected),daylight.zenith,smoothstep(0.,.8,reflected.y));
   float fresnel=.012+.18*pow(grazing,5.);
   float highlight=pow(max(0.,dot(normal,halfLight)),mix(26.,63.,mud.g));
-  return color*light+daylight.direct*(glint*daylight.surfaceBake)
+  float backlit=daylight.twilight*bladeCover*bladeTone*sunVisibility*(.08+.18*max(0.,ndl));
+  return grass*daylight.direct*backlit+color*light+daylight.direct*(glint*daylight.surfaceBake)
     + film*(sky*(fresnel*openSky)+daylight.direct*(.11*highlight*direct));
 }
 `;
