@@ -679,7 +679,7 @@ test("every creature and head cycles through its vocal takes, including across r
   const clips=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
   const decks=new VoiceDeck(),offsets=new Set();
   for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
-    for(const family of voice.endsWith("Head")?["Stalk","Warning","Attack"]:["Stalk","Attack"]){
+    for(const family of voice==="bull" || voice.endsWith("Head")?["Stalk","Warning","Attack"]:["Stalk","Attack"]){
       const actors=[{},{}],last=[],picks=[new Set(),new Set()];
       for(let n=0;n<20;n++){
         for(const [i,actor] of actors.entries()){
@@ -691,7 +691,7 @@ test("every creature and head cycles through its vocal takes, including across r
       }
     }
   }
-  assert.equal(offsets.size,bestiary.length*10+3*15);
+  assert.equal(offsets.size,bestiary.length*10+5+3*15);
 });
 
 test("ground contact weights follow the same patch when the terrain window moves",()=>{

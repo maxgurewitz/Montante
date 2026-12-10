@@ -154,7 +154,6 @@ add("fang",layer((0,.69,take("swish",.051,.18,1.22)),(.04,.26,cloth)))
 # Source landmarks within each recording. Short files yield different
 # articulations through interrupted calls, inhalations, and double syllables.
 voices = {
-    "bull": ("bull", .83, [.65,.94,1.17,1.48,1.84,2.03,2.25], "throat"),
     "crocodile": ("reptile", .84, [.47,1.2,2.07,4.39,5.17,7.33,8.59], "throat"),
     "goat": ("ram", 1.00, [12.74,17.00,33.61,42.36,52.91,58.71,63.91], "throat"),
     "wolf": ("dog", .81, [.07,.31,.56,.84,1.03,1.17,1.30], "throat"),
@@ -221,6 +220,33 @@ for species,(source,pitch,starts,undertone) in voices.items():
             continue
         for variation,gesture in enumerate(variants):
             phrasing(species,source,pitch,starts,undertone,family,variation,gesture)
+
+
+# A closed-mouth bull growl carries a steady low buzz. Keep the recorded
+# vibration intact and let the brighter nasal harmonics emerge under pressure.
+def bull_growl(start, length, rate, openness):
+    voice = take("bull", start, length, rate, .045, .13)
+    freq = np.fft.rfftfreq(len(voice), 1/RATE)
+    spectrum = np.fft.rfft(voice)
+    closed = np.fft.irfft(spectrum / (1 + (freq/465)**3), n=len(voice))
+    phase = np.linspace(0, 1, len(voice))
+    opening = .05 + openness*np.sin(np.pi*phase)**1.6
+    return closed + opening*(voice-closed)
+
+
+for i in range(5):
+    rate = [.76, .80, .78, .83, .79][i]
+    nose = take("dog", [.046,.15,.095,.22,.31][i], .34, .93, .025, .12)
+    stalk = bull_growl([1.29,1.48,1.15,1.63,1.34][i], [.67,.47,.83,.53,.98][i], rate, .16)
+    add("bullStalk"+str(i), layer((0,.24,nose), (.12,.92,stalk)), clean_peak=.78)
+    # The longer warning begins as the horns lower. One continuous exhalation
+    # bridges the anticipation, with a separate, open call as the head drives up.
+    load = bull_growl([.78,.88,.72,.94,.84][i], 1.19, rate, .28)
+    pressure = np.interp(np.linspace(0,1,len(load)), [0,.13,.41,.78,1], [.14,.60,.76,1,.55])
+    add("bullWarning"+str(i), layer((0,.22,nose), (.045,1,load*pressure)), clean_peak=.87)
+    shove = bull_growl([.79,1.13,.91,.71,1.51][i], [.55,.43,.63,.47,.72][i], rate+.035, .53)
+    breath = take("throat", [.14,.25,.06,.28,.16][i], .34, .92, .025, .12)
+    add("bullAttack"+str(i), layer((0,.96,shove), (len(shove)/RATE-.13,.25,breath)), clean_peak=.91)
 
 # A loaded cable drum, earth breaking loose, and the mechanical stop.
 t = np.arange(round(.60*RATE))/RATE
@@ -326,29 +352,43 @@ for attacking in (False, True):
         family = "Attack" if attacking else "Stalk"
         add("monkey"+family+str(take_id),layer(*notes))
 
-# Each phrase comes from a golden jackal field recording. Keep the sliding
-# vowels in the stalking calls and cut the attacks on the animal's yip onsets.
+# Bend each recorded call through its catch, crest and falling tail. Single
+# sustained howls carry at range. Shorter separated yaps mark melee attacks.
+def jackal_call(start, length, pitch, contour, rise, fall):
+    sample = waves["jackal"][round(start*RATE):round((start+length)*RATE)]
+    knots = [0,.19,.49,.77,1]
+    rates = np.array(contour)*pitch
+    mean_rate = np.sum(np.diff(knots)*(rates[:-1]+rates[1:])*.5)
+    n = round(len(sample)/mean_rate)
+    speed = np.interp(np.linspace(0,1,n), knots, rates)
+    positions = np.cumsum(speed)-speed[0]
+    note = np.interp(positions, np.arange(len(sample)), sample)
+    t = np.arange(n)/RATE
+    envelope = np.sin(.5*np.pi*np.minimum(1,t/rise))**2 * np.sin(.5*np.pi*np.minimum(1,(n/RATE-t)/fall))**2
+    return note*envelope / np.max(np.abs(note))
+
+
 jackal_phrases = {
     "Stalk": [
-        [(0, .16, .88, .85)], [(0, 1.53, .51, .87), (.57, 2.41, .34, .93)],
-        [(0, 4.49, 1.02, .81)], [(0, 6.24, .34, .94), (.48, 4.80, .66, .88)],
-        [(0, 2.70, .79, .79)],
+        [(0,1.39,1.80,.90)], [(0,6.16,.32,1.01),(.50,.16,1.18,.95)],
+        [(0,4.18,1.65,.97)], [(0,.16,1.10,.89),(1.40,3.70,.66,.98)],
+        [(0,1.41,2.03,.94)],
     ],
     "Attack": [
-        [(0, .18, .26, 1.04), (.23, 1.56, .22, .92)], [(0, 4.43, .32, .89)],
-        [(0, 3.36, .20, 1.08), (.19, 4.51, .34, .94)], [(0, 6.18, .41, 1.01)],
-        [(0, 1.48, .19, 1.09), (.18, .31, .17, 1.04), (.38, 4.45, .3, .96)],
+        [(0,1.43,.28,1.07),(.39,.19,.40,.95)], [(0,6.21,.55,1.03)],
+        [(0,4.21,.38,1.05),(.52,1.48,.31,.94)], [(0,.16,.50,1.10)],
+        [(0,6.20,.21,1.06),(.26,.26,.21,.99),(.61,1.51,.33,.94)],
     ],
 }
 for family, phrases in jackal_phrases.items():
     attack = family == "Attack"
     for i, phrase in enumerate(phrases):
         layers = []
-        for when, start, length, pitch in phrase:
-            note = take("jackal", start, length, pitch, .018 if attack else .065, .075 if attack else .155)
-            layers.append((when, 1, note))
-            layers.append((when+.016, .24, take("jackal", start, length*.81, pitch*.74, .048, .11)))
-        add("jackal"+family+str(i), layer(*layers))
+        for j,(when, start, length, pitch) in enumerate(phrase):
+            contour = [.73,1.09,1.01,.89,.70] if attack else [.74,.95,1.10,1.06,.89]
+            note = jackal_call(start,length,pitch,contour,.017 if attack else .12,.085 if attack else .24)
+            layers.append((when, 1 if j==0 else .81, note))
+        add("jackal"+family+str(i), layer(*layers), clean_peak=.87)
 
 # Stave fibers slip in short, irregular clusters as load increases. Short
 # damped wood resonances and string rubbing roll off before the arrow snaps.
@@ -380,8 +420,8 @@ for i in range(3):
     # A closed-mouth exertion builds into a rough canid whine near full draw.
     onset = [.42,8.39,11.54][i]
     breath = take("filmEfforts", onset, [.74,.72,.81][i], .84+.027*i, .08, .19)
-    whine = take("jackal", [1.63,4.71,2.69][i], .88, .64+.032*i, .34, .31)
-    add("jackalStrain"+str(i),layer((0,.41,whine),(.26,.83,breath)), clean_peak=.84)
+    whine = jackal_call([1.49,4.29,1.83][i],1.12,.97,[.63,.79,1.08,1.17,.92],.27,.16)
+    add("jackalStrain"+str(i),layer((0,.64,breath),(.055,.90,whine)), clean_peak=.84)
 t=np.arange(round(.43*RATE))/RATE
 string=np.sin(2*np.pi*(96*t+3*(1-np.exp(-23*t))))+.43*np.sin(2*np.pi*271*t)
 string*=np.minimum(1,t/.004)*np.exp(-11*t)

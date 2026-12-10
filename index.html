@@ -34,26 +34,20 @@
       <div id="impact"></div>
       <header>
         <section class="vitals">
-          <div class="sigil" aria-hidden="true"><i></i><b></b></div>
-          <div>
-            <div class="eyebrow">
-              Vitality <strong id="health">100 / 100</strong>
-            </div>
-            <div
-              class="bar"
-              role="meter"
-              aria-label="Health"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow="100"
-            >
-              <i id="fill"></i>
-            </div>
+          <strong id="health">100 / 100</strong>
+          <div
+            class="bar"
+            role="meter"
+            aria-label="Health"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="100"
+          >
+            <i id="fill"></i>
           </div>
         </section>
         <div class="wave">
-          <span class="rule"></span><span id="wave">Wave I</span
-          ><span class="rule"></span>
+          <span class="rule"></span><span id="wave" role="status"></span><span class="rule"></span>
         </div>
         <section class="tally">
           <span class="eyebrow">Slain</span><strong id="kills">00</strong
@@ -126,11 +120,12 @@
       <div id="fairy-speech" role="status" aria-label="Fairy" aria-atomic="true" hidden></div>
       <dialog class="game-dialog settings" id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>
-        <label class="tutorial-option">Fairy tutorial <input id="tutorial-enabled" type="checkbox" checked></label>
+        <label class="setting-toggle">Fairy tutorial <input id="tutorial-enabled" type="checkbox" checked></label>
         <label for="volume-game">Game volume <output for="volume-game"></output></label>
         <input id="volume-game" type="range" min="0" max="100" step="1">
         <label for="volume-effects">Effects volume <output for="volume-effects"></output></label>
         <input id="volume-effects" type="range" min="0" max="100" step="1">
+        <label class="setting-toggle">Outdoor monster voices <input id="creature-air" type="checkbox" checked></label>
         <div id="jackal-aim-setting" hidden>
           <label for="jackal-aim-lead">Jackal aim lead <output id="jackal-aim-value" for="jackal-aim-lead"></output></label>
           <input id="jackal-aim-lead" type="range" min="0" max="1" step="0.01">

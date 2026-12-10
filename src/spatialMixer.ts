@@ -1,7 +1,9 @@
+import { CreatureAir } from "./creatureAir";
 import type { Object3D } from "three";
 
 export type SoundPoint = { x: number; z: number };
 export type Emitter = SoundPoint | Object3D;
+export interface SoundPlacement { follow?: Emitter; creature?: boolean }
 export type SoundGroup = "movement" | "combat" | "threat" | "ambient" | "voice";
 
 const groups: readonly SoundGroup[] = ["movement", "combat", "threat", "ambient", "voice"];
@@ -21,6 +23,7 @@ interface Voice {
   gain: GainNode;
   pan: StereoPannerNode;
   filter: BiquadFilterNode;
+  air?: CreatureAir;
   origin: Emitter;
   group: SoundGroup;
   volume: number;
@@ -31,10 +34,10 @@ interface Voice {
   end: number;
 }
 
-function distanceGain(distance: number) {
+function distanceGain(distance: number, exposure: number, gust: number) {
   // Keep nearby transients present, then fade continuously to silence at the horizon.
   const horizon = Math.max(0, Math.min(1, (36 - distance) / 10));
-  return horizon / (1 + (distance / 6.5) ** 2) ** .72;
+  return horizon / (1 + (distance / 6.5) ** 2) ** .72 * (1-exposure*(.035+.195*gust));
 }
 
 export class SpatialMixer {
@@ -42,6 +45,13 @@ export class SpatialMixer {
   private readonly samples = new Float32Array(1024);
   private readonly voices = new Map<AudioBufferSourceNode, Voice>();
   private nextUpdate = 0;
+  private outdoors = true;
+  private gust = .4;
+
+  setCreatureAir(enabled: boolean) {
+    this.outdoors = enabled;
+    this.nextUpdate = 0;
+  }
 
   constructor(private readonly ctx: BaseAudioContext, output: AudioNode,
     private readonly listener: SoundPoint, private readonly viewYaw: () => number) {
@@ -56,10 +66,18 @@ export class SpatialMixer {
 
   input(group: SoundGroup) { return this.buses[group].meter; }
 
+  private windExposure(creature: boolean | undefined, dx: number, dz: number, distance: number) {
+    if (!creature || !this.outdoors) return 0;
+    // Distant calls carry differently along and against the prevailing wind.
+    // Its bearing stays in world space when the camera turns.
+    return (.2+.8*distance/(distance+10)) * (.87+.13*(.8*dx-.6*dz)/Math.max(1,distance));
+  }
+
   play(group: SoundGroup, buffer: AudioBuffer, offset: number, duration: number,
-    at: SoundPoint, volume: number, rate: number, panOffset = 0, follow?: Emitter) {
+    at: SoundPoint, volume: number, rate: number, panOffset = 0, placement?: SoundPlacement) {
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
-    const distance = Math.hypot(dx, dz), level = volume * distanceGain(distance);
+    const distance = Math.hypot(dx, dz);
+    const level = volume * distanceGain(distance,this.windExposure(placement?.creature,dx,dz,distance),this.gust);
     if (level < .006 || !this.makeRoom(group, level)) return;
     const ctx = this.ctx;
     const source = ctx.createBufferSource(), gain = ctx.createGain();
@@ -68,17 +86,19 @@ export class SpatialMixer {
     source.playbackRate.value = rate;
     filter.type = "lowpass";
     filter.Q.value = Math.SQRT1_2;
-    source.connect(filter).connect(gain).connect(pan).connect(this.input(group));
+    const air = placement?.creature ? new CreatureAir(ctx,source,filter) : undefined;
+    if (!air) source.connect(filter);
+    filter.connect(gain).connect(pan).connect(this.input(group));
     // Impacts often pass a scratch vector that is overwritten by the next collision.
-    const origin = follow ?? (at === this.listener ? at : { x: at.x, z: at.z });
-    const voice = { source, gain, pan, filter, group, origin, volume, panOffset, level,
+    const origin = placement?.follow ?? (at === this.listener ? at : { x: at.x, z: at.z });
+    const voice = { source, gain, pan, filter, air, group, origin, volume, panOffset, level,
       lastPan: 0, lastCutoff: 0, end: ctx.currentTime + duration/rate };
     const yaw = this.viewYaw();
     this.place(voice, dx, dz, distance, Math.cos(yaw), Math.sin(yaw), true);
     this.voices.set(source, voice);
     source.onended = () => {
       this.voices.delete(source);
-      source.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect();
+      source.disconnect(); air?.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect();
     };
     source.start(0, offset, duration);
     return source;
@@ -107,9 +127,12 @@ export class SpatialMixer {
 
   private place(v: Voice, dx: number, dz: number, distance: number, cos: number, sin: number, initial: boolean) {
     const now = this.ctx.currentTime;
-    const level = v.volume * distanceGain(distance);
+    v.air?.place(distance,this.outdoors,now,initial);
+    const exposure = this.windExposure(!!v.air,dx,dz,distance);
+    const level = v.volume * distanceGain(distance,exposure,this.gust);
     const pan = Math.max(-.9, Math.min(.9, .85*(dx*cos - dz*sin)/Math.max(2.5, distance) + v.panOffset));
-    const cutoff = Math.min(this.ctx.sampleRate*.46, 18000/(1 + (distance/10)**1.5));
+    const airLoss = exposure ? 1.55+exposure*(.80+1.9*this.gust) : 1;
+    const cutoff = Math.min(this.ctx.sampleRate*.46, 18000/((1 + (distance/10)**1.5)*airLoss));
     if (!initial && Math.abs(level - v.level) < .0005 && Math.abs(pan - v.lastPan) < .002
       && Math.abs(cutoff - v.lastCutoff) < 8) return;
     v.level = level;
@@ -126,10 +149,20 @@ export class SpatialMixer {
     }
   }
 
-  update() {
+  update(wind?: AnalyserNode) {
     const now = this.ctx.currentTime;
     if (now < this.nextUpdate) return;
+    const elapsed = Math.min(.2,now-this.nextUpdate+1/30);
     this.nextUpdate = now + 1/30;
+    if (wind && this.outdoors) {
+      // Read the wind recording before volume and ducking. A creature's roar
+      // therefore cannot cause its own gust and the whole field shares one front.
+      wind.getFloatTimeDomainData(this.samples);
+      let energy = 0;
+      for (const sample of this.samples) energy += sample*sample;
+      const gust = Math.min(1,Math.max(0,(Math.sqrt(energy/this.samples.length)-.085)/.155));
+      this.gust += (gust-this.gust)*(-Math.expm1(-elapsed/(gust>this.gust ? .24 : .60)));
+    }
     const yaw = this.viewYaw(), cos = Math.cos(yaw), sin = Math.sin(yaw);
     for (const voice of this.voices.values()) {
       const at = voice.origin;

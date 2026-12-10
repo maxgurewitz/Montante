@@ -58,14 +58,10 @@ header {
   align-items: center;
   text-shadow: 0 2px 4px #140d0f;
 }
-.vitals,
 .tally,
 .wave {
   display: flex;
   align-items: center;
-}
-.vitals {
-  gap: 13px;
 }
 .eyebrow,
 .wave,
@@ -85,10 +81,11 @@ small {
   justify-content: space-between;
   color: #e2d1b3;
 }
-.eyebrow strong {
+#health {
+  display: block;
   font: 500 11px system-ui;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
-  margin-left: 16px;
   color: #e3d8ca;
 }
 .bar {
@@ -106,41 +103,9 @@ small {
   transform-origin: left;
   transition: transform 0.15s;
 }
-.sigil {
-  width: 24px;
-  height: 32px;
-  position: relative;
-}
-.sigil:before,
-.sigil:after,
-.sigil i,
-.sigil b {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 10px;
-  height: 31px;
-  width: 3px;
-  background: #c29b72;
-  transform: rotate(33deg);
-  clip-path: polygon(50% 0, 100% 21%, 85% 82%, 50% 100%, 15% 82%, 0 21%);
-}
-.sigil:after {
-  transform: rotate(-33deg);
-}
-.sigil i,
-.sigil b {
-  height: 17px;
-  top: 7px;
-  width: 2px;
-  left: 5px;
-  transform: rotate(-32deg);
-}
-.sigil b {
-  left: 18px;
-  transform: rotate(32deg);
-}
 .wave {
+  opacity: 0;
+  pointer-events: none;
   gap: 13px;
   font: small-caps 20px Georgia;
   letter-spacing: 0.12em;
@@ -432,7 +397,6 @@ small {
   }
 }
 @media (max-width: 560px) {
-  .sigil,
   .rule {
     display: none;
   }
@@ -508,8 +472,8 @@ small {
 .settings output { font-variant-numeric:tabular-nums; color:#ddbb88; }
 .settings input { accent-color:#c5a06b; }
 .settings input[type="range"] { width:100%; margin:10px 0; }
-.settings .tutorial-option { align-items:center; cursor:pointer; }
-.tutorial-option input { width:1.2rem; height:1.2rem; margin:0; }
+.settings .setting-toggle { align-items:center; cursor:pointer; }
+.setting-toggle input { width:1.2rem; height:1.2rem; margin:0; }
 .settings .menu-actions { margin-top:12px; }
 
 #reward-choices { position:absolute; inset:0; pointer-events:none; z-index:4; }

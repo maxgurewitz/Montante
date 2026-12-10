@@ -253,6 +253,9 @@ showSoundPreference();
 const settings = el("settings") as HTMLDialogElement;
 el("settings-open").onclick = () => settings.showModal();
 settings.onkeydown = e => e.stopPropagation();
+const creatureAirToggle = el("creature-air") as HTMLInputElement;
+creatureAirToggle.checked = sound.creatureAirEnabled;
+creatureAirToggle.onchange = () => sound.setCreatureAir(creatureAirToggle.checked);
 for (const channel of ["game", "effects"] as const) {
   const control = el("volume-"+channel) as HTMLInputElement;
   const output = settings.querySelector('output[for="'+control.id+'"]') as HTMLOutputElement;
@@ -475,8 +478,11 @@ window.addEventListener("keydown", e => {
   }
   if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(e.code)) selectControls(false);
 }, true);
+const waveLabel = el("wave");
+let waveEntrance: Animation | undefined;
 const ui = (state: Mode) => {
   cancelRewardPress();
+  if (state !== "playing") waveEntrance?.cancel();
   mode = state;
   sound.setActive(!document.hidden && (state === "playing" || state === "dying"));
   game.dataset.mode = state;
@@ -538,7 +544,6 @@ function hud() {
     meter.setAttribute("aria-valuenow",String(boss.hp));
     el("boss-health").style.transform="scaleX("+boss.hp/boss.maximum+")";
   }
-  el("wave").textContent = "Wave " + romans(wave);
 }
 function queueWaveLesson(touch: boolean) {
   const lesson = tutorial.waveLesson(touch);
@@ -548,6 +553,14 @@ function queueWaveLesson(touch: boolean) {
   return true;
 }
 function announceWave() {
+  waveLabel.textContent = "Wave " + romans(wave);
+  waveEntrance?.cancel();
+  waveEntrance = waveLabel.parentElement!.animate([
+    { opacity: 0, easing: "ease-in-out" },
+    { opacity: 1, offset: 0.30 },
+    { opacity: 1, offset: 0.60, easing: "ease-in-out" },
+    { opacity: 0 },
+  ], 5000);
   tutorial.enterWave(wave, !fixture);
   if (boss) {
     dialogue.clear();
@@ -1444,7 +1457,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
-    sound.endBowDraw(e.fig.root.position);
+    sound.endEnemyWindup(e.fig.root.position);
     wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
@@ -1481,6 +1494,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
 }
 
 function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number,drop:number) {
+  sound.endEnemyWindup(e.fig.root.position);
   const yaw = e.fig.root.rotation.y,
     c = Math.cos(yaw),
     s = Math.sin(yaw);
@@ -2670,7 +2684,7 @@ function updateEnemies(dt: number) {
       dz = player.z - p.z,
       d = Math.max(0.01, Math.hypot(dx, dz));
     if (d > 35) {
-      sound.endBowDraw(p);
+      sound.endEnemyWindup(p);
       e.fig.dispose();
       enemies.splice(enemies.indexOf(e), 1);
       queued++;
@@ -2742,6 +2756,7 @@ function updateEnemies(dt: number) {
           if (e.fig.form===0 || e.fig.form===1) {
             if (e.ordinaryBeforeHeavy===0) {
               e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
+              if (e.heavy===heavyAttacks.horn) sound.bullWindup(p);
               e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
             } else e.ordinaryBeforeHeavy--;
           }
@@ -2850,6 +2865,7 @@ function updateEnemies(dt: number) {
         const species = bestiary[e.fig.form];
         e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
         if(last<species.releaseAt && e.cycle>=species.releaseAt){
+          if (e.heavy===heavyAttacks.horn) sound.endEnemyWindup(p);
           sound.beast(e.fig.form,true,p,!!e.heavy);e.voiceIn=3.2+Math.random()*3;
         }
         const beat = strikeBeat(e.fig.form, e.cycle),
@@ -3043,7 +3059,7 @@ function reset() {
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
   for (const { fig } of enemies) {
-    sound.endBowDraw(fig.root.position);
+    sound.endEnemyWindup(fig.root.position);
     scene.remove(fig.root);
     fig.dispose();
   }

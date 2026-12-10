@@ -4,7 +4,7 @@ import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
-import { SpatialMixer, type Emitter, type SoundGroup, type SoundPoint as Point } from "./spatialMixer";
+import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
@@ -70,17 +70,19 @@ export class GameSound {
   private loadingFairy?: Promise<void>;
   private fieldWind?: AudioBuffer;
   private loadingWind?: Promise<void>;
-  private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;started:number};
+  private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;meter:AnalyserNode;started:number};
   private windOffset=0;
   private playbackReady?: Promise<void>;
   private fairyRequest = 0;
   private active = false;
   private muted = false;
+  creatureAirEnabled = true;
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0,damp:0};
   private readonly drawing = new Map<Point, {
     take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
   }>();
+  private readonly bullWarnings = new WeakMap<Point, AudioBufferSourceNode>();
   private lastDraw = -1;
   private lastFoot = -1;
   private lastCut = -1;
@@ -93,6 +95,7 @@ export class GameSound {
   constructor(private readonly listener: Point, private readonly viewYaw: () => number,
     private readonly sampleSurface:(x:number,z:number,out:GroundMix)=>GroundMix) {
     try { this.muted = readPreference(localStorage, "muted") === "1"; } catch { /* Optional storage. */ }
+    try { this.creatureAirEnabled = readPreference(localStorage,"creature-air") !== "0"; } catch { /* Optional storage. */ }
     for (const channel of ["game", "effects"] as const) {
       try {
         const value = readPreference(localStorage, "volume-" + channel);
@@ -100,6 +103,12 @@ export class GameSound {
       } catch { /* Optional storage. */ }
     }
     this.prepare();
+  }
+
+  setCreatureAir(enabled: boolean) {
+    this.creatureAirEnabled = enabled;
+    this.mixer?.setCreatureAir(enabled);
+    try { localStorage.setItem("montante-creature-air",enabled ? "1" : "0"); } catch { /* Optional storage. */ }
   }
 
   setVolume(channel: VolumeChannel, value: number) {
@@ -167,6 +176,7 @@ export class GameSound {
         limiter.release.value = .11;
         effects.connect(trim).connect(limiter).connect(master).connect(ctx.destination);
         this.mixer = new SpatialMixer(ctx, effects, this.listener, this.viewYaw);
+        this.mixer.setCreatureAir(this.creatureAirEnabled);
         this.effects = effects;
         this.context = ctx;
         this.master = master;
@@ -216,12 +226,14 @@ export class GameSound {
       source.loop=true;
       gain.gain.value=0;
       gain.gain.setTargetAtTime(.24,ctx.currentTime,.36);
-      source.connect(gain).connect(mixer.input("ambient"));
-      source.onended=()=>{source.disconnect();gain.disconnect();};
-      this.windLoop={source,gain,started:ctx.currentTime};
+      const meter=ctx.createAnalyser();
+      meter.fftSize=1024;
+      source.connect(meter).connect(gain).connect(mixer.input("ambient"));
+      source.onended=()=>{source.disconnect();meter.disconnect();gain.disconnect();};
+      this.windLoop={source,gain,meter,started:ctx.currentTime};
       source.start(ctx.currentTime,this.windOffset);
     }
-    mixer.update();
+    mixer.update(this.windLoop?.meter);
   }
 
   private waveAir?: AudioBuffer;
@@ -241,16 +253,16 @@ export class GameSound {
     return buffer;
   }
   private play(group: SoundGroup, clip: Clip | "shockwaveWind", at: Point, volume: number,
-    rate = 1, panOffset = 0, follow?: Emitter, elapsed = 0) {
+    rate = 1, panOffset = 0, placement?: SoundPlacement & {elapsed?: number}) {
     const ctx = this.context;
     if (!this.active || this.muted || !this.bank || !this.mixer || ctx?.state !== "running") return;
     const wind = clip === "shockwaveWind";
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
     const pitch = clip.startsWith("rageYell") ? 1 : rate*(.965 + Math.random()*.07);
-    const skip = elapsed*pitch;
+    const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
-    return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, follow);
+    return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, placement);
   }
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
@@ -315,7 +327,7 @@ export class GameSound {
     const speak = () => {
       if (request !== this.fairyRequest || !this.fairyBank || !this.active || this.muted || this.context?.state !== "running") return;
       const m=fairy.matrixWorld.elements;
-      this.fairyVoice=this.mixer?.play("voice",this.fairyBank,offset,duration,{x:m[12],z:m[14]},.54,1,0,fairy);
+      this.fairyVoice=this.mixer?.play("voice",this.fairyBank,offset,duration,{x:m[12],z:m[14]},.54,1,0,{follow:fairy});
     };
     if (this.fairyBank && this.context?.state === "running") speak();
     else void Promise.all([this.loadingFairy,this.playbackReady]).then(speak);
@@ -375,12 +387,12 @@ export class GameSound {
     if (!draw) {
       this.lastDraw=(this.lastDraw+1+Math.floor(Math.random()*(staveDraws.length-1)))%staveDraws.length;
       draw={take:this.lastDraw,strained:false};
-      draw.stave=this.play("threat",staveDraws[draw.take],at,.68,1,0,at,(phase-start)*greatbow.duration);
+      draw.stave=this.play("threat",staveDraws[draw.take],at,.68,1,0,{follow:at,elapsed:(phase-start)*greatbow.duration});
       this.drawing.set(at,draw);
     }
     if (!draw.strained && phase>=effort) {
       draw.strained=true;
-      draw.voice=this.play("threat",jackalStrains[draw.take],at,.83,1,0,at,(phase-effort)*greatbow.duration);
+      draw.voice=this.play("threat",jackalStrains[draw.take],at,.83,1,0,{follow:at,creature:true,elapsed:(phase-effort)*greatbow.duration});
     }
   }
   endBowDraw(at:Point) {
@@ -389,6 +401,16 @@ export class GameSound {
     if(draw.stave)this.mixer?.stop(draw.stave);
     if(draw.voice)this.mixer?.stop(draw.voice);
     this.drawing.delete(at);
+  }
+  bullWindup(at:Point) {
+    const warning=this.vocal(at,"bull","Warning",at,at,.85);
+    if(warning)this.bullWarnings.set(at,warning);
+  }
+  endEnemyWindup(at:Point) {
+    this.endBowDraw(at);
+    const warning=this.bullWarnings.get(at);
+    if(warning)this.mixer?.stop(warning);
+    this.bullWarnings.delete(at);
   }
   bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
   arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}
@@ -415,7 +437,7 @@ export class GameSound {
   private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1){
     let register=this.registers.get(actor);
     if(register===undefined){register=.93+Math.random()*.14;this.registers.set(actor,register);}
-    this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,follow);
+    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,{follow,creature:true});
   }
   beast(form:number, attacking:boolean, at:Point, heavy=false) {
     if(!this.context || !this.active || this.muted)return;
@@ -429,6 +451,6 @@ export class GameSound {
     const wind=stage==="windup";
     const level=wind && (attack==="swipe" || attack==="sweep")?.66:.92;
     this.vocal(actor,name,wind?"Warning":"Attack",at,actor,level,attack==="sweep"?.93:1);
-    if(!wind)this.play("combat", releaseFoley[attack],at,.64,attack==="sweep"?.83:1,0,actor);
+    if(!wind)this.play("combat", releaseFoley[attack],at,.64,attack==="sweep"?.83:1,0,{follow:actor});
   }
 }

@@ -11,18 +11,19 @@ before(async () => {
 after(() => server.close());
 
 function setup() {
-  const node = () => ({ connect(to) { this.output = to; return to; }, disconnect() {} });
+  const node = () => ({ outputs: [], connect(to) { this.output = to; this.outputs.push(to); return to; }, disconnect() { this.outputs.length = 0; } });
   const param = () => ({ value: 1, setTargetAtTime(value, now, seconds) { this.value = value; this.seconds = seconds; } });
   const ctx = { currentTime: 1, sampleRate: 48000,
     createAnalyser: () => ({ ...node(), amplitude: 0, getFloatTimeDomainData(data) { data.fill(this.amplitude); } }),
     createGain: () => ({ ...node(), gain: param() }),
     createStereoPanner: () => ({ ...node(), pan: param() }),
-    createBiquadFilter: () => ({ ...node(), frequency: param(), Q: param() }),
+    createBiquadFilter: () => ({ ...node(), frequency: param(), Q: param(), gain: param() }),
+    createDelay: () => ({ ...node(), delayTime: param() }),
     createBufferSource: () => ({ ...node(), playbackRate: param(), start() {}, stop(at) { this.stopsAt = at; } }),
   };
   const listener = {x:0,z:0}, view = {yaw:0};
   const mixer = new SpatialMixer(ctx, node(), listener, () => view.yaw);
-  const play = (group, at, volume = 1, follow) => mixer.play(group, {}, 0, 2, at, volume, 1, 0, follow);
+  const play = (group, at, volume = 1, follow) => mixer.play(group, {}, 0, 2, at, volume, 1, 0, {follow});
   return {ctx, listener, view, mixer, play};
 }
 
@@ -81,4 +82,38 @@ test("foreground energy gently lowers background layers and silence lets them re
   mixer.update();
   assert.equal(ambient.output.gain.value,1);
   assert.ok(ambient.output.gain.seconds > attackTime);
+});
+
+test("monster calls share the gust, reflect from the ground and can return to the dry spatial mix mid-call", () => {
+  const {ctx, mixer, play} = setup();
+  const at={x:10,z:2};
+  const unprocessed=play("threat",at).output;
+  const src=mixer.play("threat",{},0,2,at,1,1,0,{creature:true});
+  const shelf=src.output, [direct,ground]=shelf.outputs, reflection=ground.output.output;
+  const wind=ctx.createAnalyser();
+  assert.equal(shelf.type,"lowshelf");
+  assert.ok(shelf.gain.value < -3);
+  assert.ok(ground.delayTime.value > 0 && ground.delayTime.value < .012);
+  assert.ok(reflection.gain.value > .1);
+  assert.equal(reflection.output,direct);
+  for(let i=0;i<15;i++){ctx.currentTime+=.1;mixer.update(wind);}
+  const calm=direct.frequency.value;
+  wind.amplitude=.28;
+  for(let i=0;i<15;i++){ctx.currentTime+=.1;mixer.update(wind);}
+  assert.ok(direct.frequency.value<.8*calm);
+  assert.ok(direct.output.gain.value<unprocessed.output.gain.value);
+  assert.equal(direct.output.output.pan.value,unprocessed.output.output.pan.value);
+  mixer.setCreatureAir(false);
+  mixer.update(wind);
+  assert.equal(shelf.gain.value,0);
+  assert.equal(reflection.gain.value,0);
+  assert.equal(direct.frequency.value,unprocessed.frequency.value);
+  assert.equal(direct.output.gain.value,unprocessed.output.gain.value);
+  mixer.setCreatureAir(true);
+  mixer.update(wind);
+  assert.ok(reflection.gain.value>.1);
+  src.onended();
+  assert.equal(shelf.outputs.length,0);
+  assert.equal(ground.outputs.length,0);
+  assert.equal(reflection.outputs.length,0);
 });
