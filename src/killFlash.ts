@@ -83,10 +83,10 @@ uniform vec2 killPulse;
 uniform vec3 killFrame;
 vec2 killExposureChroma(float pulse){
   float radius=length(gl_FragCoord.xy-killFrame.xy)*killFrame.z;
-  // Soft shoulders between three concentric fields keep the center readable.
-  float rings=.35*smoothstep(.16,.33,radius)+.43*smoothstep(.36,.59,radius)
-    +.22*smoothstep(.64,.94,radius);
-  return vec2(1.)-pulse*(vec2(.36,.65)+rings*vec2(.42,.18));
+  // Exposure and chroma are both neutral throughout the inner circle.
+  vec2 grade=mix(vec2(1.),vec2(.3124,.2096),smoothstep(.33,.59,radius));
+  grade=mix(grade,vec2(.12,.10),smoothstep(.64,.94,radius));
+  return mix(vec2(1.),grade,pulse);
 }
 vec3 gradeChroma(vec3 c,float exponent){
   const vec3 luma=vec3(.2126,.7152,.0722);
@@ -99,6 +99,7 @@ vec3 gradeScene(vec3 c){
   float p=killPulse.x;
   if(p<=.0001)return c;
   vec2 grade=killExposureChroma(p);
+  if(grade.x==1.)return c;
   return grade.x*gradeChroma(c,grade.y);
 }
 // Reverse the resolve grade for the selected pigment, then lift its exposure.
