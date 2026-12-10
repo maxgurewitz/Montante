@@ -1602,8 +1602,10 @@ export class Figure {
       // Carry the chest with the blade; the hips counterbalance the weight
       // over the outside boot as the hands brake and change direction.
       this.spine.node.rotation.y += steering*(.48*bladeSide*Math.abs(sweepSpeed) - d*bodyLoad*(.82-1.38*cut));
-      hip.rotation.z += steering*.12*sweepSpeed;
-      hip.position.y -= .055*effort;
+      const catchLoad = steering*redirect.braking;
+      hip.rotation.z += steering*.12*sweepSpeed + .14*catchLoad;
+      hip.position.y -= .055*effort + .085*Math.abs(catchLoad);
+      this.spine.node.rotation.y -= .23*catchLoad;
     }
     this.head.node.rotation.set(
       0.021 +
@@ -1952,7 +1954,8 @@ export class Figure {
     const carryYaw=THREE.MathUtils.lerp(leftYaw,rightYaw,rightGuard);
     const attackYaw=d*Math.atan2(.61-drive*.34+.032*stride,-(.72+drive*.26-.027*stride))*(1-2*sweep);
     const onArc=THREE.MathUtils.smootherstep(a,0,cutStart)*(1-THREE.MathUtils.smootherstep(a,cutEnd,1));
-    const yaw = THREE.MathUtils.lerp(carryYaw,attackYaw,onArc)+d*(.24*coil-.24*overshoot);
+    const followTravel = gait?.special ? .24 : .36+.12*carry;
+    const yaw = THREE.MathUtils.lerp(carryYaw,attackYaw,onArc)+d*(.24*coil-followTravel*overshoot);
     const restPitch = THREE.MathUtils.lerp(leftPitch,rightPitch,rightGuard);
 
     const attackPitch = Math.atan(

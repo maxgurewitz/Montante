@@ -876,9 +876,9 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
   }
   for(const hz of [30,60,120]){
     const slow=redirect(2,hz),fast=redirect(14,hz);
-    assert.ok(fast.firstReverse>=.24 && fast.firstReverse<=.30,"a fast reversal carries the blade before it comes back");
-    assert.ok(fast.firstReverse-slow.firstReverse>.16);
-    assert.ok(fast.coast>slow.coast+.8);
+    assert.ok(fast.firstReverse>=.36 && fast.firstReverse<=.44,"a fast reversal carries the blade before it comes back");
+    assert.ok(slow.firstReverse<=.11 && fast.firstReverse-slow.firstReverse>.27);
+    assert.ok(fast.coast>slow.coast+2);
   }
   // At peak speed the blade is also pitching down. The grip must arrest
   // that descent while it brakes the horizontal sweep.
@@ -904,4 +904,45 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
   for(let i=0;i<200 && !swing.done;i++)facing=swing.advance(1/120,facing,.99,1,guard);
   assert.ok(swing.done);
   assert.ok(Math.abs(Math.sin(facing-1.9))<.04);
+});
+
+test("damage passes follow actual return strokes and complete steered circles",async()=>{
+  const {SwingRedirect,returnArc}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  const heel=new Matrix4().makeRotationX(-Math.PI/2), guard=new Vector2(2.18,.94);
+  for (const hz of [30,60,120]) {
+    const swing=new SwingRedirect(heel,new Vector2(10,0),0);
+    swing.aim(-.1,-1);
+    let facing=0;
+    const step=()=>{facing=swing.advance(1/hz,facing,1,1,guard);};
+    for(let frame=0;frame<2*hz && !swing.canReturn();frame++) step();
+    assert.ok(swing.canReturn());
+    for (let stroke=1;stroke<=6;stroke++) {
+      const wasMoving=swing.flank;
+      swing.aim(-.1,-1);
+      assert.equal(swing.flank,-wasMoving);
+      let extreme=swing.yaw, cameBack=false;
+      for (let i=0;i<hz*3;i++) {
+        step();
+        if ((swing.yaw-extreme)*wasMoving>0) extreme=swing.yaw;
+        if ((extreme-swing.yaw)*wasMoving<returnArc-1e-8) {
+          assert.equal(swing.pass,stroke-1,"coasting or tiny changes rearmed damage");
+        } else {
+          cameBack=true;
+          assert.equal(swing.pass,stroke,"the return stroke should rearm damage exactly once");
+        }
+        if (swing.canReturn()) break;
+      }
+      assert.ok(cameBack && swing.canReturn());
+    }
+    const circle=new SwingRedirect(heel,new Vector2(4,0),0);
+    circle.aim(-.8,-1);
+    for(let frame=0;frame<6*hz;frame++) {
+      // Re-aim on every sample while leading the moving edge around one way.
+      circle.aim(-(circle.yaw+.8),-1);
+      facing=circle.advance(1/hz,facing,1,1,guard);
+      assert.ok(circle.pass<=Math.floor(circle.yaw/(2*Math.PI)));
+    }
+    assert.ok(circle.pass>=3);
+  }
 });

@@ -28,7 +28,7 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
-import { SwingRedirect } from "./swingRedirect";
+import { SwingRedirect, returnArc } from "./swingRedirect";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -1148,11 +1148,20 @@ function withinArmReach(point: T.Vector3) {
     arc.reach
   );
 }
-function redirectStrike(x: number, z: number, minAngle: number) {
+function redirectStrike(x: number, z: number, pressed: boolean) {
   if (!gait.slash || unwinding || flight || gait.special || offBalance() || Math.hypot(x,z)<.2) return false;
   const heading = stickHeading(x,z);
-  if (Math.abs(delta(aimAngle,heading)) < minAngle) return true;
+  const sameAim = Math.abs(delta(aimAngle,heading)) < (pressed ? .035 : .14);
+  if (sameAim && (!pressed || swing < slashArc.start)) return true;
   hero.bladeHeel.updateWorldMatrix(true,false);
+  if (sameAim) {
+    // A new press can send the edge back through the same spot once it has
+    // followed through. Holding the stick steady only maintains the aim.
+    const edge = hero.bladeHeel.matrixWorld.elements;
+    const cleared = gait.redirect?.canReturn() ??
+      (-side * delta(-heading,Math.atan2(edge[4],-edge[6])) >= returnArc);
+    if (!cleared) return true;
+  }
   gait.redirect ??= new SwingRedirect(hero.bladeHeel.matrixWorld, bladeTurn.velocity, bladeTurn.bodyRate, gait.spin);
   gait.redirect.aim(heading,side);
   setStrikeHeading(heading);
@@ -1161,7 +1170,7 @@ function redirectStrike(x: number, z: number, minAngle: number) {
 }
 function strike(x: number, z: number) {
   if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return false;
-  if (swing >= 0) return redirectStrike(x,z,.035);
+  if (swing >= 0) return redirectStrike(x,z,true);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
     clearBombCast();
@@ -1343,7 +1352,7 @@ function refineAim(x: number, z: number) {
   if (swing < 0 || unwinding || whirlwind.active) return;
   if (gait.special) {
     if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
-  } else redirectStrike(x,z,.14);
+  } else redirectStrike(x,z,false);
 }
 function interruptWindup() {
   if (!gait.special && swing >= 0 && swing < cutStart) unwinding = true;
@@ -2400,7 +2409,13 @@ function updateHero(dt: number) {
     }
     const redirect = gait.redirect;
     if (redirect) {
+      const previousPass = redirect.pass;
       hero.root.rotation.y = redirect.advance(dt,hero.root.rotation.y,swing,attackRate,bladeTurn.rightGuard);
+      if (redirect.pass !== previousPass && swing >= slashArc.start) {
+        finishWounds(0,true);
+        beginBladePass();
+        if (previous >= cutStart) sound.swing(false,attack.carry,redirect.flank);
+      }
     } else if (spinTravel && previous < cutEnd) {
       const begin = (attack.windup * spinLock) / cutStart;
       // Arrive facing the target at mid-cut. The torso brakes as the arms
@@ -2430,7 +2445,7 @@ function updateHero(dt: number) {
     cutting = swordContactInterval(previous, swing, gait.special, contactInterval);
     if (redirect && swing >= slashArc.start) {
       // A late correction can carry the blade past the authored recovery.
-      // Keep the same pass and its hit registry until the edge has settled.
+      // Its return stroke stays live even after the authored animation ends.
       cutting = redirect.velocity.length() > 1.15;
       if (cutting) contactInterval.set(previous < slashArc.start ? (slashArc.start-previous)/(swing-previous) : 0,1);
     }
