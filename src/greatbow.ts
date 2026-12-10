@@ -305,9 +305,10 @@ export class JackalArcher {
   }
 }
 
-// Halve flight time while preserving the arc used by both aim and simulation.
-export const arrowGravity=24;
-export const arrowFlightTime=(distance:number)=>Math.max(.25,distance/32);
+// Scale flight time and gravity together so slowing the arrow preserves its arc.
+const arrowFlightRate = .8;
+export const arrowGravity = 24 * arrowFlightRate ** 2;
+export const arrowFlightTime = (distance:number) => Math.max(.25,distance/32) / arrowFlightRate;
 
 export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3, motion:T.Vector2,
   phase:number, lead:number, arc?:LeapArc) {

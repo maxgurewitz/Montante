@@ -179,9 +179,14 @@ test("the jackal steps through a pivot and catches its weight after the stomping
   }finally{f.dispose();}
 });
 
-test("greatarrows keep their flight speed and a moving fighter can evade an unled shot",async()=>{
-  const {arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
-  for (const range of [3.6,8.5,14]) assert.equal(arrowFlightTime(range),Math.max(.50,range/16)/2);
+test("greatarrows fly 20% slower along the same arc and a moving fighter can evade an unled shot",async()=>{
+  const {arrowFlightTime,arrowGravity}=await server.ssrLoadModule("/src/greatbow.ts");
+  for (const range of [3.6,8.5,14]) {
+    const formerTime=Math.max(.25,range/32), time=arrowFlightTime(range);
+    assert.equal(time,formerTime*1.25);
+    // Height above the straight line between release and target at mid-flight.
+    assert.ok(Math.abs(arrowGravity*time*time/8 - 24*formerTime*formerTime/8)<1e-10);
+  }
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
     const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
     const target=feet.clone();target.y=.95;
