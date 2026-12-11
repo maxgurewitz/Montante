@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Group, Texture, TextureLoader, Vector2, Vector3 } from "three";
+import { Group, Plane, Scene, Triangle, Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
@@ -424,5 +424,27 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
     assert.equal(acid.mesh.count,0);
     acid.emit(origin,aim,cast,8,0);acid.clear();
     assert.equal(acid.active,false);
+  }
+});
+
+test("a cut through the vulture's head or chest produces a functioning ragdoll",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  for(const [part,center] of [["head",[0,.15,-.014]],["spine",[0,.21,.043]]]){
+    const bird=new Figure(true,vultureForm), scene=new Scene();
+    scene.add(bird.root);
+    const mesh=bird.root.getObjectByName(part).children[0];
+    const point=mesh.localToWorld(new Vector3(...center));
+    const offset=(y,z)=>point.clone().add(new Vector3(0,y,z));
+    const plane=new Plane().setFromNormalAndCoplanarPoint(new Vector3(1,0,0),point);
+    const blow={point,plane,sweep:[new Triangle(offset(1,0),offset(-1,1),offset(-1,-1))],
+      travel:new Vector3(0,0,1),speed:8,edgeFraction:.6,edgeSide:1};
+    const death=new DeathFX(bird,scene,blow,new Vector3(),mesh);
+    try{
+      assert.ok(death.organs.length>0);
+      death.update(1/60);
+      assert.ok(death.fragments.every(f=>Number.isFinite(f.node.position.y)));
+    } finally {death.dispose();}
   }
 });

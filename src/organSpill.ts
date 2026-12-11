@@ -1,3 +1,4 @@
+import { vultureForm } from "./bestiary";
 import { unaccented } from "./killFlash";
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
@@ -11,15 +12,23 @@ export function openedOrgan(
   form: number,
 ) {
   if (kind !== "head" && kind !== "spine" && kind !== "hip") return;
-  const toPlate = (mesh.material as T.ShaderMaterial).uniforms.partToPlate
-    .value as T.Matrix4;
-  const brain = kind === "head",
+  const brain = kind === "head";
+  let toPlate: T.Matrix4, center: T.Vector3, radii: T.Vector3;
+  if (form === vultureForm) {
+    // The vulture is sculpted in joint space. Its cranium lies behind the
+    // bill and its body cavity straddles the spine and hip joints.
+    toPlate = new T.Matrix4();
+    center = brain ? new T.Vector3(0,.15,-.014) : kind==="spine"
+      ? new T.Vector3(0,.21,.043) : new T.Vector3(0,.058,.065);
+    radii = brain ? new T.Vector3(.11,.09,.095) : kind==="spine"
+      ? new T.Vector3(.19,.24,.16) : new T.Vector3(.16,.12,.12);
+  } else {
+    toPlate = (mesh.material as T.ShaderMaterial).uniforms.partToPlate.value;
     center = brain
-      ? new T.Vector3(0.5, form === 1 ? 0.43 : 0.39, form === 1 ? 0.72 : 0.58)
-      : new T.Vector3(0.5, 0.68, 0.46);
-  const radii = brain
-    ? new T.Vector3(0.17, 0.17, 0.16)
-    : new T.Vector3(0.24, 0.26, 0.23);
+      ? new T.Vector3(.5, form === 1 ? .43 : .39, form === 1 ? .72 : .58)
+      : new T.Vector3(.5,.68,.46);
+    radii = brain ? new T.Vector3(.17,.17,.16) : new T.Vector3(.24,.26,.23);
+  }
   const local = toPlate.clone().invert();
   const attr = cap.getAttribute("position"),
     tri = new T.Triangle(),
