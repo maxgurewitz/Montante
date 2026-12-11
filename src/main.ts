@@ -2678,16 +2678,20 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
 }
 
 const projectileBlock = trees.projectileContact.bind(trees);
-function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind) {
+function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number) {
   const arrow=projectile==="greatarrow";
   if (kind==="fighter") {
     const direction=new T.Vector2(travel.x,travel.z).normalize();
     hurtHero(damage,mesh,arrow ? {strength:1.1,direction,weight:greatarrowStagger} : {strength:.50,direction,staggers:false});
-  } else {
-    if (arrow) sound.arrowHit(mesh.position);
-    else sound.stoneImpact(mesh.position,kind==="tree");
-    if (kind==="ground") groundDirt.projectileImpact(mesh.position,travel,arrow);
+    return;
   }
+  if (kind==="ground") groundDirt.projectileImpact(mesh.position,travel,arrow);
+  if (arrow && kind==="ground") {
+    footprints.divot(mesh.position,clock,.58);
+    sound.slam(mesh.position);
+    if (splashDamage>0) hurtHero(splashDamage,mesh,{strength:.64});
+  } else if (arrow) sound.arrowHit(mesh.position);
+  else sound.stoneImpact(mesh.position,kind==="tree");
 }
 // A tall bowman entering from the far edge of a phone screen can reach
 // melee distance before its hands come into view. Work around the fighter
@@ -2832,7 +2836,7 @@ function updateEnemies(dt: number) {
           }
           if (choice==="throw" || choice==="bow") {
             e.aimPoint = player.clone();
-            e.aimPoint.y += .95;
+            if (choice==="throw") e.aimPoint.y += .95;
           }
           e.cycle = 0;
           e.attackSide *= -1;

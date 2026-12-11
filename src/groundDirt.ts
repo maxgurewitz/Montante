@@ -1,5 +1,6 @@
 import * as T from "three";
 import { groundY } from "./world";
+import { greatbow } from "./bestiary";
 import { dayNight, daylightShader } from "./dayNight";
 import { stanceFraction, sprintSpeed, type RunPose } from "./motion";
 
@@ -205,8 +206,9 @@ export class GroundDirt {
       for (let i=0; i<76; i++) {
         const seed=Math.random(), angle=turn+i*2.39996+.28*Math.random();
         const x=Math.cos(angle), z=Math.sin(angle), clod=i%3===0, column=i%3===1;
-        const radius=.025+.14*seed;
-        const spread=(column ? 1.1 : clod ? 3.2 : 5.5)*(.52+seed);
+        const lowDust = !clod && !column;
+        const radius=lowDust ? greatbow.blastRadius*(.12+.63*Math.sqrt(seed)) : .025+.14*seed;
+        const spread=(column ? 1.1 : clod ? 3.2 : 3.6)*(.52+seed);
         const throwAlong=(clod ? 3.5 : column ? 2.0 : 1.35)*(1-.65*steepness);
         const rise=(clod ? 4.1 : column ? 4.9 : 1.35)*(.59+.78*seed)+steepness;
         this.scatter(point.x+radius*x,point.z+radius*z,

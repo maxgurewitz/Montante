@@ -220,6 +220,28 @@ test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
   }
 });
 
+test("a greatarrow bursts once at soil contact with weaker splash toward the edge",async()=>{
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  for(const hz of [30,120]){
+    const fire=(x,y,blocked=false)=>{
+      const shots=new EnemyProjectiles(), feet=new Vector3(x,y,8), impacts=[];
+      shots.shootArrow(new Vector3(0,1.9,0),new Vector3(0,groundY,8),50);
+      const block=(a,b)=>blocked && a.z<7 && b.z>=7 ? (7-a.z)/(b.z-a.z) : Infinity;
+      for(let i=0;i<2*hz;i++)shots.advance(1/hz,feet,feet,block,
+        (kind,mesh,v,direct,projectile,splash)=>impacts.push({kind,direct,splash}));
+      assert.equal(impacts.length,1);
+      return impacts[0];
+    };
+    assert.deepEqual(fire(0,0),{kind:"fighter",direct:50,splash:0});
+    const near=fire(.55,0), edge=fire(greatbow.blastRadius-.02,0);
+    assert.equal(near.kind,"ground");
+    assert.ok(near.splash>edge.splash && edge.splash>0 && near.splash<50);
+    assert.equal(fire(greatbow.blastRadius+.03,0).splash,0);
+    assert.equal(fire(0,1.4).splash,0);
+    assert.deepEqual(fire(.55,0,true),{kind:"tree",direct:50,splash:0});
+  }
+});
+
 test("greatbow lead intercepts steady movement and a reversal after release evades the arrow",async()=>{
   const {trackGreatarrow}=await server.ssrLoadModule("/src/greatbow.ts");
   const from=new Vector3(0,2.4,0);
@@ -250,11 +272,11 @@ test("a led shot follows observable leap and glide arcs without changing the pla
     arc.advance(age,hold);
     feet.y=arc.height;
     trackGreatarrow(aim,from,feet,still,greatbow.release,0,arc);
-    assert.equal(aim.y,feet.y+.95);
+    assert.equal(aim.y,feet.y);
     trackGreatarrow(aim,from,feet,still,greatbow.release,1,arc);
     assert.equal(arc.height,feet.y);
     arc.advance(horizon,hold);
-    assert.ok(Math.abs(aim.y-(arc.height+.95))<1e-6);
+    assert.ok(Math.abs(aim.y-arc.height)<1e-6);
   }
 });
 
@@ -367,12 +389,13 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
   const {GroundDirt}=await server.ssrLoadModule("/src/groundDirt.ts");
   const dirt=new GroundDirt(new Group()), impact=new Vector3(4,0,-8);
   dirt.projectileImpact(impact,new Vector3(0,-13,32),true);
-  let clods=0,dust=0,forward=0,high=0;
+  let clods=0,dust=0,outerDust=0,forward=0,high=0;
   for(let i=0;i<dirt.index;i++){
-    assert.ok(Math.hypot(dirt.launch.getX(i)-impact.x,dirt.launch.getZ(i)-impact.z)<.18);
-    if(dirt.shape.getZ(i)===0)clods++;
-    else dust++;
+    const radius=Math.hypot(dirt.launch.getX(i)-impact.x,dirt.launch.getZ(i)-impact.z);
+    assert.ok(radius<greatbow.blastRadius);
+    if(dirt.shape.getZ(i)===0){clods++;assert.ok(radius<.18);}
+    else {dust++;if(radius>=.18)outerDust++;}
     forward+=dirt.velocity.getZ(i);high=Math.max(high,dirt.velocity.getY(i));
   }
-  assert.ok(clods>=18 && dust>=32 && high>3.8 && forward/dirt.index>.6);
+  assert.ok(clods>=18 && dust>=32 && outerDust>=16 && high>3.8 && forward/dirt.index>.6);
 });

@@ -325,7 +325,6 @@ export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3,
     out.z=player.z+motion.y*weight*horizon;
   }
   if(arc && arc.height>0)out.y+=(arc.heightAfter(horizon)-arc.height)*weight;
-  out.y+=.95;
 }
 export function pointArrow(mesh:T.Mesh,velocity:T.Vector3,scratch:T.Vector3) {
   mesh.quaternion.setFromUnitVectors(forward,scratch.copy(velocity).normalize());

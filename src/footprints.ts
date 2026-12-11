@@ -101,8 +101,12 @@ export class Footprints {
     if(previousTip.y>groundY && tip.y<groundY){
       center.lerp(previousTip,(groundY-tip.y)/(previousTip.y-tip.y));
     }
-    const {dirt,grass,damp}=this.sample(center.x,center.z,this.mix);
-    const radius=.66+Math.min(.38,.075*shockRadius);
+    this.divot(center,now,.66+Math.min(.38,.075*shockRadius));
+  }
+
+  divot(point:T.Vector3,now:number,radius:number){
+    this.pose.position.copy(point);
+    const {dirt,grass,damp}=this.sample(point.x,point.z,this.mix);
     this.pose.rotation.y=0;
     this.pose.scale.set(2*radius/soleWidth,1,2*radius/soleLength);
     this.stamp(now,18+8*dirt+5*damp,.63+.45*dirt+.33*grass+.09*damp,radius);

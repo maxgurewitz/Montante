@@ -2,6 +2,7 @@ import * as T from "three";
 import { cloud, type Splat } from "./splats";
 import { arrowFlightTime, arrowGravity, greatArrowLength, greatArrowModel, pointArrow } from "./greatbow";
 import { groundY } from "./world";
+import { greatbow } from "./bestiary";
 import { AirWake } from "./airWake";
 import type { GroundDirt } from "./groundDirt";
 
@@ -76,7 +77,7 @@ type Shot = { kind:ProjectileKind; mesh:T.Mesh; shadow:T.Mesh; velocity:T.Vector
   inSoil:boolean; visibility?:T.IUniform<number>; wake?:AirWake; distance:number };
 type Impact = "fighter" | "ground" | "tree";
 type Blocker = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
-type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number,projectile:ProjectileKind)=>void;
+type OnImpact = (kind:Impact,source:T.Mesh,velocity:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number)=>void;
 
 export class EnemyProjectiles {
   readonly root = new T.Group();
@@ -85,6 +86,7 @@ export class EnemyProjectiles {
   private readonly previous = new T.Vector3();
   private readonly next = new T.Vector3();
   private readonly axis = new T.Vector3();
+  private readonly feetAtImpact = new T.Vector3();
   private readonly left = new T.Vector3();
   private readonly right = new T.Vector3();
   private readonly shadowGeometry = new T.PlaneGeometry(1,1).rotateX(-Math.PI/2);
@@ -173,7 +175,17 @@ export class EnemyProjectiles {
       this.placeShadow(shot);
       if(t<=1) {
         const impact=t===treeHit ? "tree" : t===groundHit ? "ground" : "fighter";
-        onImpact(impact,shot.mesh,v,shot.damage,shot.kind);
+        let splashDamage = 0;
+        if (arrow && impact === "ground") {
+          // Resolve the burst at contact, before the shaft embeds and before
+          // the fighter finishes this physics step. A high jump clears it.
+          const distance = this.feetAtImpact.lerpVectors(before,after,t).distanceTo(p);
+          if (distance < greatbow.blastRadius) {
+            const edge = T.MathUtils.smoothstep(distance,0,greatbow.blastRadius);
+            splashDamage = Math.round(shot.damage*T.MathUtils.lerp(.6,.25,edge));
+          }
+        }
+        onImpact(impact,shot.mesh,v,shot.damage,shot.kind,splashDamage);
         shot.shadow.visible=false;
         if (arrow && impact!=="fighter") {
           p.addScaledVector(this.axis.copy(v).normalize(),.13);
