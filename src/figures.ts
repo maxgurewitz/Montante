@@ -661,7 +661,7 @@ export class Figure {
 
   // Fit the opening between thumb and fingers to the shaft after both IK
   // chains have solved. A hand leaving the sword rolls back into its cuff.
-  private fitGrips(){
+  private fitGrips(palmRoll = 0){
     const weapon=this.weapon!.node;
     weapon.getWorldPosition(gripOrigin);
     gripAxis.copy(axisY).applyQuaternion(weapon.getWorldQuaternion(gripOrientation));
@@ -685,6 +685,7 @@ export class Figure {
       const clearance=gripY.length();
       if(clearance>.0001)gripY.divideScalar(clearance);
       else gripY.copy(axisX);
+      if (palmRoll) gripY.applyAxisAngle(gripX, i ? palmRoll : -palmRoll);
       // Transport the previous palm around the handle. When the shaft and
       // forearm align, their cross product cannot define a thumb direction.
       if(Number.isFinite(this.armStep)){
@@ -768,7 +769,7 @@ export class Figure {
         hurt,
         gait,
       );
-      this.fitGrips();
+      this.fitGrips(gait?.wheel?.palmRoll);
       this.cloth!.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
@@ -2369,7 +2370,9 @@ export class Figure {
     const native = torso
       .multiply(this.arms[1].node.quaternion)
       .multiply(this.forearms[1].node.quaternion);
-    this.weapon!.node.quaternion.copy(native.invert().multiply(swordBasis));
+    const weapon = this.weapon!.node;
+    weapon.quaternion.copy(native.invert().multiply(swordBasis));
+    wheel?.alignEdge(weapon, swordBasis, blade, this.bladeTip.position.y, d, time);
   }
   dispose() {
     if (this.gone) return;

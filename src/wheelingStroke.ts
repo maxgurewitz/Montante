@@ -1,20 +1,24 @@
-import { MathUtils, type Vector3 } from "three";
+import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { leftBladeGuard, strikeTurn } from "./swingRedirect";
 
 const tau = 2 * Math.PI;
 const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+// Either edge can lead. Choose the one nearest the current grip orientation.
+const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
 // The rising and falling wheels share their shoulder guards. Sampling beyond either end
 // supplies the neighbouring lobe's tangent, including when the guards differ.
 const rising = {
+  normal: new Vector3(.95, 1, -.11).normalize(),
   yaw: [0, 2.70, 2.43, 1.31, .29, -.60, -1.41, -1.73],
   pitch: [0, .41, -.46, -.78, -.40, .27, .88, .73],
 };
 const falling = {
+  normal: new Vector3(.60, 1, .37).normalize(),
   yaw: [0, 2.76, 2.56, 1.53, .42, -.61, -1.46, -1.72],
-  pitch: [0, .57, .36, 1.15, .40, -.13, -.29, .09],
+  pitch: [0, .57, .77, .65, .40, -.13, -.29, .09],
 };
-function sampleArc(channel: keyof typeof rising, phase: number, side: number, right: number, left: number) {
+function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
   const count = rising[channel].length;
   const along = phase * count;
   const index = Math.floor(along), t = along - index;
@@ -40,6 +44,16 @@ export class WheelingStroke {
   private target: number;
   private queued = false;
   private rate = 0;
+  private lastPoseTime?: number;
+  private readonly lastGrip = new Vector3();
+  private readonly lastAxis = new Vector3();
+  private readonly lastEdge = new Vector3();
+  private readonly axis = new Vector3();
+  private readonly grip = new Vector3();
+  private readonly travel = new Vector3();
+  private readonly inverse = new Quaternion();
+  private roll = 0;
+  get palmRoll() { return .45 * Math.sin(this.roll); }
 
   constructor(facing: number, heading: number, side: number, speed: number) {
     this.facing = this.target = facing;
@@ -91,9 +105,54 @@ export class WheelingStroke {
 
   blade(out: Vector3, side: number, rightYaw: number, rightPitch: number) {
     const yaw = sampleArc("yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
-    const pitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
+    const loopPitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
+    const normal = (side > 0 ? rising : falling).normal;
+    const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
+    const pitch = MathUtils.lerp(loopPitch, cutPitch, MathUtils.smootherstep(Math.cos(yaw), .15, .68));
     return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   }
+
+  alignEdge(weapon: Object3D, basis: Quaternion, blade: Vector3, tip: number, side: number, time: number) {
+    // The rig already solved the hands, ground clearance and body pivot.
+    // Measure the outer blade's travel including all three, in the blade frame.
+    weapon.updateWorldMatrix(true, false);
+    this.grip.setFromMatrixPosition(weapon.matrixWorld);
+    this.axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
+    const dt = time - (this.lastPoseTime ?? time);
+    if (dt > 0) {
+      const arc = side > 0 ? rising : falling;
+      this.travel.copy(arc.normal);
+      if (this.queued) {
+        const next = side > 0 ? falling : rising;
+        this.travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
+      }
+      this.travel.applyQuaternion(this.inverse.copy(basis).invert());
+      const bank = Math.atan2(this.travel.x, this.travel.z);
+      weapon.getWorldQuaternion(this.inverse).invert();
+      const oldEdge = this.travel.copy(this.lastEdge).applyQuaternion(this.inverse);
+      const carried = Math.atan2(-oldEdge.z, oldEdge.x);
+      const motion = this.travel.subVectors(this.axis, this.lastAxis).multiplyScalar(.72 * tip)
+        .add(this.grip).sub(this.lastGrip).applyQuaternion(this.inverse);
+      const speed = Math.hypot(motion.x, motion.z) / dt;
+      const tangent = Math.atan2(-motion.z, motion.x);
+
+      // Bank into the cutting plane while the blade is outside. Across the
+      // body the two edges lie along the actual sweep, even during a redirect.
+      const front = MathUtils.smootherstep(-blade.z, -.28, .30);
+      const weight = front * MathUtils.smoothstep(speed, .25, 1.1);
+      const cutting = bank + weight * edgeTurn(tangent - bank);
+      const catchWeight = this.queued ? 0 : MathUtils.smootherstep(this.phase, .80, .98);
+      const change = MathUtils.lerp(edgeTurn(cutting - carried), shortest(-carried), catchWeight);
+      this.roll = carried + MathUtils.clamp(change, -14 * dt, 14 * dt);
+    }
+    weapon.rotateY(this.roll);
+    weapon.updateWorldMatrix(false, false);
+    this.lastEdge.setFromMatrixColumn(weapon.matrixWorld, 0).normalize();
+    this.lastAxis.copy(this.axis);
+    this.lastGrip.copy(this.grip);
+    this.lastPoseTime = time;
+  }
+
   get raisedHilt() {
     return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
   }

@@ -1203,3 +1203,44 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     assert.ok(transfers > 0 && wheel.pass === 1 && wheel.turnSettled);
   }
 });
+
+test("both wheeling cuts present a cutting edge through the front of a moving turn", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  for (const hz of [30, 60, 120]) for (const graft of [false, true]) {
+    hero.setSwordPoint(graft);
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, .8);
+    const gait = { wheel, phase: 0, lean: .33, bank: 0, carry: .65, brace: 0 };
+    const frontSamples = [0, 0];
+    let previous;
+    for (let tick = 0; tick < 4 * hz && wheel.phase < 1; tick++) {
+      if (tick === Math.round(.72 * hz)) {
+        wheel.link();
+        wheel.aim(.5 * Math.PI, 1, .8);
+      }
+      wheel.advance(1 / hz, gait.carry, 0);
+      hero.root.position.z -= 4 / hz;
+      hero.root.rotation.y = wheel.facing;
+      gait.phase += 8 / hz;
+      hero.animate(tick / hz, .8, wheel.phase, wheel.pass ? -1 : 1, 0, gait);
+      const weapon = hero.weapon.node;
+      const sample = weapon.localToWorld(new Vector3(0, .72 * hero.bladeTip.position.y, 0));
+      const orientation = weapon.getWorldQuaternion(new Quaternion());
+      const shaft = new Vector3(0, 1, 0).applyQuaternion(orientation);
+      const forward = new Vector3(0, 0, -1).applyQuaternion(hero.root.quaternion);
+      if (previous && shaft.dot(forward) > .35) {
+        const motion = sample.clone().sub(previous).projectOnPlane(shaft);
+        if (motion.length() * hz > 2) {
+          const edge = new Vector3(1, 0, 0).applyQuaternion(orientation);
+          assert.ok(Math.abs(edge.dot(motion.normalize())) > Math.cos(Math.PI / 8),
+            `flat led the forward cut on pass ${wheel.pass} at ${hz} Hz`);
+          frontSamples[wheel.pass]++;
+        }
+      }
+      previous = sample;
+    }
+    assert.ok(frontSamples.every(count => count > hz * .12), "both cuts crossed in front");
+  }
+});
