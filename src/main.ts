@@ -820,7 +820,7 @@ function clearReward(){
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
-function beginReward(corpse?:T.Vector3){
+function postBossRewardSite(corpse:T.Vector3){
   // Keep the lift and the walk to the canvas clear of trees and any fallen boss.
   let best=-Infinity;
   const spot=new T.Vector3();
@@ -834,7 +834,7 @@ function beginReward(corpse?:T.Vector3){
     const screen=roof.clone().project(camera);
     const sightline=new T.Line3(camera.position,roof);
     const nearest=new T.Vector3();
-    let clear=corpse ? Math.min(p.distanceTo(corpse)-2,6) : 6;
+    let clear=Math.min(p.distanceTo(corpse)-2,6);
     const fitting=p.clone().addScaledVector(ahead,-pointStandZ);
     let fittingSpace=Infinity;
     for(const tree of trees.slots)if(!tree.top){
@@ -858,11 +858,18 @@ function beginReward(corpse?:T.Vector3){
     const score=Math.min(3,clear)+32*Math.min(0,fittingSpace)-distance*.14-Math.abs(screen.x)*.75-16*outside;
     if(score>best){best=score;spot.copy(p);}
   }
+  return spot;
+}
+function beginReward(corpse?:T.Vector3){
   rewardPending=undefined;
-  const preview=devFixtures && fixture?.id==="boss-reward"
-    ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
   reward=rewardStage;
-  reward.open(ownedRewards,spot,cameraYaw,preview);
+  if(corpse){
+    const preview=devFixtures && fixture?.id==="boss-reward"
+      ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
+    reward.open(ownedRewards,postBossRewardSite(corpse),cameraYaw,preview);
+  } else {
+    reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y);
+  }
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
@@ -1050,8 +1057,11 @@ let nextLeap = 0,
 function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
+function canStartAction() {
+  return mode === "playing" && !lightingStudy() && !reward?.waitingForOpeningLift;
+}
 function leap() {
-  if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return;
+  if (!canStartAction() || whirlwind.active || offBalance()) return;
   if (flight) {
     if (swing < 0 && (!bombCast || bombCast.released) && flight.arc.boost()) {
       invincibleUntil = clock + jumpInvincibilitySeconds;
@@ -1178,7 +1188,7 @@ function redirectStrike(x: number, z: number, pressed: boolean) {
   return true;
 }
 function strike(x: number, z: number) {
-  if (mode !== "playing" || lightingStudy() || whirlwind.active || offBalance()) return false;
+  if (!canStartAction() || whirlwind.active || offBalance()) return false;
   if (swing >= 0) return redirectStrike(x,z,true);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
@@ -1260,7 +1270,7 @@ function beginBladePass() {
   trees.beginCut();
 }
 function traceAttack(x:number,y:number,time:number) {
-  if (mode !== "playing" || !ownedRewards.has("gale-gloves")) return;
+  if (!canStartAction() || !ownedRewards.has("gale-gloves")) return;
   if (whirlwind.active) {
     if (attackCircle.sample(x,y,time,-whirlwind.direction)) whirlwind.sustain();
     return;
@@ -2107,7 +2117,7 @@ function updateHero(dt: number) {
     previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
     gait.bladeTurn?.begin(previousBladeHeel, dt, hero.root.rotation.y);
   }
-  if(pickup) motion.set(0,0);
+  if(pickup || reward?.waitingForOpeningLift) motion.set(0,0);
   else controls.movement(motion);
   const mx = motion.x,
     mz = motion.y;
@@ -3226,7 +3236,7 @@ let sampleSeconds = 0,
   sampleFrames = 0;
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
-  if (fatalBossCut || rewardPending) return;
+  if (fatalBossCut || rewardPending || reward?.waitingForOpeningLift) return;
   const encounter = keeperCameraSubject();
   const speed = velocity.length();
   const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));

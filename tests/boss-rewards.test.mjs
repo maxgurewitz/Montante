@@ -111,6 +111,36 @@ function mockEncounterArt(t){
   t.after(()=>{delete globalThis.document});
 }
 
+test("the opening lift breaks ground ten feet straight ahead and preserves the starting camera bearing", async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const terrain=new MeshBasicMaterial(),owned=new Set(),player=new Vector3(12,0,-17);
+  const stage=new BossRewards(owned,player,0,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  for(const yaw of [0,1.15,-2.6]){
+    stage.openAtGameStart(owned,player,yaw);
+    const forward=new Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+    const hatch=stage.opening.clone().setY(0);
+    assert.ok(hatch.distanceTo(player.clone().addScaledVector(forward,3.048))<1e-8);
+    stage.update(.30);
+    assert.ok(stage.waitingForOpeningLift);
+    for(let i=0;i<25 && stage.waitingForOpeningLift;i++)stage.update(1/60);
+    assert.equal(stage.waitingForOpeningLift,false);
+    assert.ok(stage.soilRise>0);
+    const rig=new BossCamera(),camera=new PerspectiveCamera(46,390/844,.12,200);
+    const target=player.clone().addScaledVector(forward,1.1).setY(.5);
+    camera.position.copy(player).addScaledVector(forward,-8.4).y=12.5;
+    for(let i=0;i<180;i++){
+      stage.update(1/30);
+      const bearing=rig.followKeeper(camera,target,player,stage,Math.hypot(12,9.5),1/30);
+      assert.ok(Math.abs(bearing-yaw)<1e-8);
+    }
+  }
+  stage.open(owned,new Vector3(-20,0,15),.8);
+  assert.equal(stage.waitingForOpeningLift,false);
+});
+
 test("the keeper lock frames the moving player, lift and gifts and widens during a retreat", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

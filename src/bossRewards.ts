@@ -76,6 +76,8 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
+const openingHatchDistance=3.048; // Ten feet in world metres.
+const liftStartsAt=.32, liftRattle=.018;
 const canvasDown=5.56;
 const packing={grip:.55,rolled:1.83,back:1.87,tuck:2.07,stowed:2.22,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
 const offerReadyAt=7.09, reminderDelay=30;
@@ -185,6 +187,7 @@ export class BossRewards {
   private readonly seeds:{angle:number;speed:number;size:number;delay:number}[]=[];
   private readonly dummy=new T.Object3D();
   private age=0;
+  private holdingOpeningShot=false;
   private retreat=-1;
   private offered=false;
   private reminderDue=offerReadyAt+reminderDelay;
@@ -196,6 +199,7 @@ export class BossRewards {
   private readonly glow={value:0};
   private glowFade=0;
   get soilRise(){return this.lift.soilRise;}
+  get waitingForOpeningLift(){return this.holdingOpeningShot;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
   get claimedItem(){return this.claimed;}
@@ -282,7 +286,16 @@ export class BossRewards {
     this.root.add(this.clods);
     this.open(owned,position,yaw,preview);
   }
+  openAtGameStart(owned:ReadonlySet<RewardId>,player:T.Vector3,facing:number) {
+    // The hatch is forward of the encounter origin. Measure from the fighter to
+    // the rising roof so it appears on his sightline at the intended distance.
+    const forward=v(-Math.sin(facing),0,-Math.cos(facing));
+    const site=player.clone().addScaledVector(forward,openingHatchDistance+hatchZ);
+    this.open(owned,site,facing);
+    this.holdingOpeningShot=true;
+  }
   open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,preview?:RewardId) {
+    this.holdingOpeningShot=false;
     this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
     this.retreat=this.lastWinch=-1;
     this.offered=false;
@@ -362,7 +375,7 @@ export class BossRewards {
   };
   private pose(){
     const a=this.age,b=this.retreat;
-    const lift=ease(a,.32,2.51)*(1-ease(b,packing.descend,packing.buried));
+    const lift=ease(a,liftStartsAt,2.51)*(1-ease(b,packing.descend,packing.buried));
     const open=ease(a,2.72,3.60)*(1-ease(b,packing.close,packing.shut));
     const traverse=ease(a,3.24,5.54)*(1-ease(b,packing.back,packing.inside));
     // Two long pulls: the carriage slows for each weight transfer, then the
@@ -371,7 +384,9 @@ export class BossRewards {
     const sheet=ease(a,canvasDown,6.87)*(1-ease(b,packing.grip,packing.rolled));
     const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.stowed));
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
-    this.lift.pose(lift,open,trembling*.018*Math.sin(a*47),a>=2.62 && b<packing.shut);
+    this.lift.pose(lift,open,trembling*liftRattle*Math.sin(a*47),a>=2.62 && b<packing.shut);
+    // Release on the first visible upward travel past the initial ground shake.
+    if(lift>0 && this.lift.soilRise>liftRattle)this.holdingOpeningShot=false;
     this.lamp.setLit(lift===1);
     this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
       hatchZ+keeperCabinZ+walk*keeperTravel);
@@ -402,7 +417,7 @@ export class BossRewards {
       const t=dustTime-seed.delay*(b>=0?.72:2.16);
       if(t<=0 || t>1.23)continue;
       const radiusNow=liftRadius*(.77+.23*seed.delay)+t*seed.speed;
-      const releaseHeight=b<0?liftRoof*ease(.10+seed.delay*2.16,.32,2.51):0;
+      const releaseHeight=b<0?liftRoof*ease(.10+seed.delay*2.16,liftStartsAt,2.51):0;
       const y=.08+releaseHeight+(1.0+seed.speed*.78)*t-5.3*t*t;
       if(y<0)continue;
       this.dummy.position.set(Math.sin(seed.angle)*radiusNow,y,hatchZ+Math.cos(seed.angle)*radiusNow);
