@@ -1667,6 +1667,7 @@ export class Figure {
       const catchLoad = steering*redirect.braking;
       hip.rotation.z += steering*.12*sweepSpeed + .14*catchLoad;
       hip.position.y -= .055*effort + .085*Math.abs(catchLoad);
+      hip.position.x += .055*catchLoad;
       this.spine.node.rotation.y -= .23*catchLoad;
     }
     this.head.node.rotation.set(
@@ -1889,8 +1890,12 @@ export class Figure {
         feet[i].pitch -= (crossing ? 0.35 : 0.58) * Math.abs(spin);
       }
       if (redirect) {
+        const catchLoad = steering*redirect.braking;
+        const loaded = Math.max(0,sign*catchLoad);
         target.x += sign*.064*effort;
-        target.z += sign*.09*steering*sweepSpeed;
+        target.x += sign*.09*loaded;
+        target.z += sign*(.09*steering*sweepSpeed + .105*catchLoad);
+        feet[i].pitch -= .15*Math.max(0,-sign*catchLoad);
       }
       if(fitting?.footLift && i===fitting.holder){
         target.x-=sign*.095*fitting.footLift;

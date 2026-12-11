@@ -18,9 +18,30 @@ const reversalTorque = .52;
 const burstTorque = 3.6 * driveTorque;
 // The tip must clear a useful arc before a return stroke can cut again.
 export const returnArc = MathUtils.degToRad(35);
+export const catchArc = MathUtils.degToRad(65);
 const pivotAcceleration = MathUtils.degToRad(2000);
 const pivotSpeed = MathUtils.degToRad(490);
 const shortest = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+// Measure drag from the press that started this cut. Unwrapping the input
+// keeps a circle across the back of the fighter from flipping the correction.
+export class StrokeAim {
+  private bearing = 0;
+  private previous = 0;
+  private travel = 0;
+
+  begin(heading: number) {
+    this.bearing = this.previous = heading;
+    this.travel = 0;
+  }
+
+  steer(heading: number) {
+    this.travel += shortest(heading - this.previous);
+    this.previous = heading;
+    const reach = MathUtils.degToRad(40);
+    return this.bearing + MathUtils.clamp(this.travel, -reach, reach);
+  }
+}
 
 // Brake early enough to come to rest at the requested angle. Include one
 // integration step in the stopping distance so a small correction settles.
@@ -38,7 +59,8 @@ export class SwingRedirect {
   private strokeDirection = 0;
   private strokeStart: number;
   private furthest: number;
-  private lapBearing = 0;
+  private nextBearing?: number;
+  get awaitingCatch() { return this.nextBearing !== undefined; }
   private burstPass = -1;
   private burstAge = Infinity;
   pass = 0;
@@ -47,10 +69,11 @@ export class SwingRedirect {
   age = 0;
   done = false;
 
-  constructor(heel: Matrix4, momentum: Vector2, public pivotRate: number, readonly entrySpin = 0) {
+  constructor(heel: Matrix4, momentum: Vector2, public pivotRate: number, readonly entrySpin = 0, outgoing = 0) {
     const edge = new Vector3(0, 1, 0).transformDirection(heel);
     this.yaw = Math.atan2(edge.x, -edge.z);
     this.strokeStart = this.furthest = this.yaw;
+    this.strokeDirection = outgoing;
     this.pitch = Math.atan2(edge.y, Math.hypot(edge.x, edge.z));
     this.velocity = momentum.clone();
   }
@@ -61,18 +84,37 @@ export class SwingRedirect {
     const offset = shortest(-heading - this.yaw);
     const moving = Math.sign(this.velocity.x) || -side;
     const ambiguous = Math.abs(offset) < .06 || Math.PI - Math.abs(offset) < .015;
-    this.flank = ambiguous ? moving : Math.sign(offset);
-    this.target = this.yaw + (Math.PI - Math.abs(offset) < .015 && offset * moving < 0
+    const flank = ambiguous ? moving : Math.sign(offset);
+    const target = this.yaw + (Math.PI - Math.abs(offset) < .015 && offset * moving < 0
       ? offset + moving * 2 * Math.PI : offset);
+    // Repeated clicks leading the tip in one direction can ask for another
+    // cut beyond this arm's reach. Finish loading the far shoulder first.
+    this.nextBearing = undefined;
+    if (this.age > 0 && flank === this.strokeDirection && flank * (target - this.strokeStart) > Math.PI + .15) {
+      this.nextBearing = heading;
+      return;
+    }
+    this.flank = flank;
+    this.target = target;
     if (!this.strokeDirection) {
       this.strokeDirection = Math.abs(this.velocity.x) > 1.15 ? moving : -side;
-      this.lapBearing = this.target;
     }
     this.done = false;
   }
 
+  steer(heading: number) {
+    if (this.nextBearing !== undefined) {
+      this.nextBearing = heading;
+      return true;
+    }
+    // The finish belongs to the current shoulder once the edge crosses its aim.
+    if (this.flank * (this.yaw - this.target) >= 0) return false;
+    this.target += shortest(-heading - this.target);
+    return true;
+  }
+
   canReturn() {
-    return this.flank * (this.yaw - this.target) >= returnArc;
+    return this.flank * (this.yaw - this.target) >= catchArc;
   }
 
   private trackStroke() {
@@ -82,12 +124,6 @@ export class SwingRedirect {
       this.strokeStart = this.furthest;
       this.furthest = this.yaw;
       this.strokeDirection = -dir;
-      this.lapBearing = this.target;
-      this.pass++;
-    } else if (this.flank === dir && dir * (this.target - this.lapBearing) >= 2 * Math.PI &&
-        dir * (this.yaw - this.strokeStart) >= 2 * Math.PI) {
-      this.strokeStart += dir * 2 * Math.PI;
-      this.lapBearing += dir * 2 * Math.PI;
       this.pass++;
     }
   }
@@ -115,12 +151,14 @@ export class SwingRedirect {
       const alignment = 1 - MathUtils.smoothstep(Math.abs(shortest(facing+this.target)), .16, 1.1);
       const pulse = speed > 0 ? alignment * strikePulse(this.burstAge / burstDuration) : 0;
       this.burstAge += dt;
-      const torque = driveTorque + burstTorque*pulse;
+      const loadingBackhand = this.flank !== this.strokeDirection;
+      const torque = driveTorque * (loadingBackhand ? .64 : 1) + burstTorque*pulse;
       const maxSpeed = strokeSpeedLimit(pulse) * Math.min(1, (.29 + .71 * power) * rate);
       // Drive through the chosen bearing before lifting into the far guard.
       const follow = MathUtils.smoothstep((this.yaw - this.target) / guard, .02, .93);
       const pitch = MathUtils.lerp(.035, guardPitch, follow);
-      this.change.set(approachSpeed(end - this.yaw, acceleration*torque, dt),
+      const catchTorque = torque * (1 - .53 * follow);
+      this.change.set(approachSpeed(end - this.yaw, acceleration*catchTorque, dt),
         approachSpeed(pitch - this.pitch, acceleration, dt)).clampLength(0, maxSpeed);
       // Catch the falling tip even during a hard horizontal reversal. Reserve
       // torque for the turn so both components respond on the input frame.
@@ -130,9 +168,12 @@ export class SwingRedirect {
       // Catch the added speed before the far guard. A player-commanded
       // reversal still has to brake the full incoming momentum.
       const catching = this.burstAge < 2*burstDuration && this.burstPass===this.pass && speed>Math.abs(this.change.x);
-      const response = reversing ? reversalTorque : catching ? driveTorque + burstTorque : torque;
+      // Catch the brief strike peak firmly with the whole body, then let the
+      // remaining weight run into the plant before powering the backhand.
+      const peakCatch = 1 + 5 * MathUtils.smoothstep(Math.abs(this.velocity.x), .50*swingSpeed, 1.10*swingSpeed);
+      const response = reversing ? reversalTorque*peakCatch : catching ? driveTorque + burstTorque : torque;
       const turn = Math.sqrt(impulse*impulse-tilt*tilt) * response;
-      const load = reversing ? MathUtils.clamp(this.velocity.x / swingSpeed,-1,1) : 0;
+      const load = MathUtils.clamp(this.velocity.x / swingSpeed,-1,1) * (reversing ? 1 : follow);
       this.braking = MathUtils.damp(this.braking,load,12,dt);
       this.velocity.x += MathUtils.clamp(this.change.x-this.velocity.x,-turn,turn);
       this.velocity.y += tilt;
@@ -147,6 +188,12 @@ export class SwingRedirect {
     this.age += seconds;
     this.done = Math.abs(end-this.yaw)<.025 && Math.abs(guardPitch-this.pitch)<.025 &&
       this.velocity.length()<.55 && Math.abs(shortest(-this.target-facing))<.04 && Math.abs(this.pivotRate)<.6;
+    if (this.done && this.nextBearing !== undefined) {
+      this.strokeStart = this.furthest = this.yaw;
+      this.aim(this.nextBearing, this.flank);
+      // Even a second cut in the same direction needs fresh blade travel to hit.
+      this.strokeDirection = -this.flank;
+    }
     return facing;
   }
 

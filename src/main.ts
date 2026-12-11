@@ -28,7 +28,7 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
-import { SwingRedirect, returnArc } from "./swingRedirect";
+import { SwingRedirect, StrokeAim, catchArc } from "./swingRedirect";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -193,6 +193,8 @@ let cameraYaw = 0;
 let spinStart = 0,
   spinTravel = 0;
 const spinLock = 0.12;
+const strokeAim = new StrokeAim();
+let returnOnCatch = false;
 let unwinding = false,
   leavingFollowThrough = false;
 const aimRay = new T.Raycaster();
@@ -1167,29 +1169,29 @@ function withinArmReach(point: T.Vector3) {
     arc.reach
   );
 }
-function redirectStrike(x: number, z: number, pressed: boolean) {
-  if (!gait.slash || unwinding || flight || gait.special || offBalance() || Math.hypot(x,z)<.2) return false;
-  const heading = stickHeading(x,z);
-  const sameAim = Math.abs(delta(aimAngle,heading)) < (pressed ? .035 : .14);
-  if (sameAim && (!pressed || swing < slashArc.start)) return true;
+function startRedirect(heading: number) {
   hero.bladeHeel.updateWorldMatrix(true,false);
-  if (sameAim) {
-    // A new press can send the edge back through the same spot once it has
-    // followed through. Holding the stick steady only maintains the aim.
-    const edge = hero.bladeHeel.matrixWorld.elements;
-    const cleared = gait.redirect?.canReturn() ??
-      (-side * delta(-heading,Math.atan2(edge[4],-edge[6])) >= returnArc);
-    if (!cleared) return true;
-  }
-  gait.redirect ??= new SwingRedirect(hero.bladeHeel.matrixWorld, bladeTurn.velocity, bladeTurn.bodyRate, gait.spin);
+  gait.redirect ??= new SwingRedirect(hero.bladeHeel.matrixWorld, bladeTurn.velocity, bladeTurn.bodyRate, gait.spin, -side);
   gait.redirect.aim(heading,side);
   setStrikeHeading(heading);
   spinTravel = 0;
+}
+function redirectStrike(x: number, z: number) {
+  if (!gait.slash || unwinding || flight || gait.special || offBalance() || Math.hypot(x,z)<.2) return false;
+  const heading = stickHeading(x,z);
+  strokeAim.begin(heading);
+  // A repeated press at the same target asks for one backhand out of the
+  // catch. Another press replaces that intention, even while braking.
+  returnOnCatch = !gait.redirect?.awaitingCatch && Math.abs(delta(aimAngle,heading)) < .09;
+  if (!returnOnCatch) {
+    if (!gait.redirect && swing < spinLock) setStrikeHeading(heading);
+    else startRedirect(heading);
+  }
   return true;
 }
 function strike(x: number, z: number) {
   if (!canStartAction() || whirlwind.active || offBalance()) return false;
-  if (swing >= 0) return redirectStrike(x,z,true);
+  if (swing >= 0) return redirectStrike(x,z);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
     clearBombCast();
@@ -1223,6 +1225,8 @@ function strike(x: number, z: number) {
     }
   }
   setStrikeHeading(heading);
+  strokeAim.begin(heading);
+  returnOnCatch = false;
   dialogue.queueTutorialPrompt(tutorial.attacked(game.dataset.controls === "touch"));
   if (gait.special==="backSlam" && flight && ownedRewards.has("cinder-bombs") && bombs.remaining(clock)===0) {
     const airtime=Math.max(0,flight.plantTime-flight.elapsed)+flight.arc.remaining();
@@ -1371,7 +1375,13 @@ function refineAim(x: number, z: number) {
   if (swing < 0 || unwinding || whirlwind.active) return;
   if (gait.special) {
     if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
-  } else redirectStrike(x,z,false);
+  } else if (gait.slash && !offBalance() && !flight) {
+    const heading = strokeAim.steer(stickHeading(x,z));
+    if (gait.redirect ? gait.redirect.steer(heading) : swing < slashDriveStart) {
+      if (spinTravel) spinTravel += delta(aimAngle,heading);
+      setStrikeHeading(heading);
+    }
+  }
 }
 function interruptWindup() {
   if (!gait.special && swing >= 0 && swing < cutStart) unwinding = true;
@@ -2411,6 +2421,15 @@ function updateHero(dt: number) {
       attackTime=Math.min(attackTime,attack.windup+cutTime);
     }
     swing = Math.max(previous, swingPhase(attackTime, attack));
+    if (returnOnCatch && gait.slash && swing >= slashArc.start) {
+      const edge = previousBladeHeel.elements;
+      const cleared = gait.redirect?.canReturn() ??
+        (swing >= slashDriveStart && -side * delta(-aimAngle,Math.atan2(edge[4],-edge[6])) >= catchArc);
+      if (cleared) {
+        returnOnCatch = false;
+        startRedirect(aimAngle);
+      }
+    }
     if (!gait.redirect && !gait.special && previous < spinLock && swing >= spinLock) {
       const turn = delta(spinStart, aimAngle);
       // A runner can cut across the direction of travel. Reserve a full

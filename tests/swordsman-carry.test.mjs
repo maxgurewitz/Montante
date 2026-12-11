@@ -92,7 +92,7 @@ test("elbows and gloved hands stay continuous through cuts, reversals and circli
         assert.ok(opening.angleTo(shaft)<=14*Math.PI/180+1e-6,"handle slipped across the fist");
         const flex=up.angleTo(up.clone().applyQuaternion(shader.gripTurn.value));
         if(flex<77*Math.PI/180)assert.ok(opening.dot(shaft)>.999);
-        assert.ok(flex<100*Math.PI/180,"palm folded back onto the cuff");
+        assert.ok(flex<100*Math.PI/180, `palm folded back onto the cuff at frame ${i}, side ${side}, speed ${speed}, steer ${steer}, flex ${flex*180/Math.PI}`);
         assert.ok(hero.palmAt(j,new Vector3()).distanceTo(hero.weapon.node.localToWorld(new Vector3(0,j?0:-.181,0)))<.008);
         assert.ok(Math.abs(roll)<=80*Math.PI/180+1e-6);
         if(last){
@@ -918,7 +918,7 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
     for(let i=1;i<2*hz;i++){
       const lastYaw=swing.yaw,previous=swing.velocity.clone();
       facing=swing.advance(dt,facing,.5,1,guard);
-      if(previous.x>0) assert.ok(swing.velocity.distanceTo(previous)<=4100*Math.PI/180*dt+1e-8);
+      if(previous.x>0) assert.ok(swing.velocity.distanceTo(previous)<=13000*Math.PI/180*dt+1e-8);
       assert.ok(swing.velocity.length()<=1400*Math.PI/180+1e-8);
       coast=Math.max(coast,swing.yaw);
       if(swing.velocity.x<0)firstReverse??=i*dt;
@@ -931,10 +931,11 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
     return {firstReverse,coast};
   }
   for(const hz of [30,60,120]){
-    const slow=redirect(2,hz),fast=redirect(14,hz);
-    assert.ok(fast.firstReverse>=.36 && fast.firstReverse<=.44,"a fast reversal carries the blade before it comes back");
-    assert.ok(slow.firstReverse<=.11 && fast.firstReverse-slow.firstReverse>.27);
-    assert.ok(fast.coast>slow.coast+2);
+    const slow=redirect(2,hz),fast=redirect(14,hz),peak=redirect(1400*Math.PI/180,hz);
+    assert.ok(fast.firstReverse>=.30 && peak.firstReverse<=.40+1e-8);
+    assert.ok(slow.firstReverse<=.11 && fast.firstReverse-slow.firstReverse>.24);
+    assert.ok(peak.firstReverse>fast.firstReverse && fast.coast>slow.coast+1.8);
+    assert.ok(peak.coast>fast.coast && peak.coast<Math.PI,"even the peak-speed catch stays within half a turn");
   }
   // At peak speed the blade is also pitching down. The grip must arrest
   // that descent while it brakes the horizontal sweep.
@@ -982,7 +983,7 @@ test("a directed swing accelerates through its aim and releases the burst on the
   }
 });
 
-test("damage passes follow actual return strokes and complete steered circles",async()=>{
+test("each deliberate backhand rearms damage once after the edge actually reverses",async()=>{
   const {SwingRedirect,returnArc}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   const heel=new Matrix4().makeRotationX(-Math.PI/2), guard=new Vector2(2.18,.94);
@@ -1011,14 +1012,51 @@ test("damage passes follow actual return strokes and complete steered circles",a
       }
       assert.ok(cameBack && swing.canReturn());
     }
-    const circle=new SwingRedirect(heel,new Vector2(4,0),0);
-    circle.aim(-.8,-1);
-    for(let frame=0;frame<6*hz;frame++) {
-      // Re-aim on every sample while leading the moving edge around one way.
-      circle.aim(-(circle.yaw+.8),-1);
-      facing=circle.advance(1/hz,facing,1,1,guard);
-      assert.ok(circle.pass<=Math.floor(circle.yaw/(2*Math.PI)));
+  }
+});
+
+test("holding a circle bends one stroke and settles at the far guard",async()=>{
+  const {StrokeAim,SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  const heel=new Matrix4().makeRotationX(-Math.PI/2), guard=new Vector2(2.18,.94);
+  for (const hz of [30,60,120]) for (const sign of [-1,1]) {
+    const swing=new SwingRedirect(heel,new Vector2(sign*4,0),0);
+    const drag=new StrokeAim(), bearing=-sign*.8;
+    drag.begin(bearing);
+    swing.aim(bearing,-sign);
+    let facing=bearing, crossed=false;
+    for(let frame=0;frame<4*hz;frame++) {
+      const cursor=bearing-sign*frame/hz*2*Math.PI;
+      const heading=drag.steer(Math.atan2(Math.sin(cursor),Math.cos(cursor)));
+      assert.ok(Math.abs(bearing-heading)<=40*Math.PI/180+1e-8);
+      if (!swing.steer(heading)) crossed=true;
+      facing=swing.advance(1/hz,facing,1,1,guard);
+      assert.equal(swing.pass,0);
+      assert.ok(Math.abs(swing.yaw)<Math.PI*1.4);
     }
-    assert.ok(circle.pass>=3);
+    assert.ok(crossed && swing.done);
+    assert.equal(swing.guardAt(facing),sign);
+  }
+});
+
+test("successive presses leading the blade around must catch its weight between cuts",async()=>{
+  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  const guard=new Vector2(2.18,.94);
+  for (const hz of [30,60,120]) {
+    const swing=new SwingRedirect(new Matrix4().makeRotationX(-Math.PI/2),new Vector2(4,0),0);
+    swing.aim(-.8,-1);
+    let facing=0, catches=0;
+    for (let frame=0;frame<4*hz;frame++) {
+      if (frame % Math.round(.08*hz) === 0) swing.aim(-(swing.yaw+.8),-1);
+      const waiting=swing.awaitingCatch;
+      facing=swing.advance(1/hz,facing,1,1,guard);
+      if (waiting && !swing.awaitingCatch) {
+        catches++;
+        assert.ok(swing.velocity.length()<.55,"another cut started while the blade was still flying");
+      }
+      assert.ok(swing.pass<=catches);
+    }
+    assert.ok(swing.pass>1);
   }
 });
