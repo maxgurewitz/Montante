@@ -621,6 +621,24 @@ test("turn radii grow with road speed while moccasins retain better grip at equa
   assert.ok(motion.turnSkid(13.125,turn,true).duration > motion.turnSkid(7.5,turn).duration*1.5);
 });
 
+test("skids keep their full moccasin sprint timing and regain traction sooner at lower road speeds", () => {
+  const top = motion.wingedSprintSpeed;
+  for (const [degrees, seconds] of [[150, 1.9665], [180, 2.205]]) {
+    const skid = motion.turnSkid(top, degrees * Math.PI / 180, true);
+    assert.ok(Math.abs(skid.duration - seconds) < .001);
+  }
+  const reversal = (speed, winged) => motion.turnSkid(speed, Math.PI, winged).duration;
+  const normal = motion.sprintSpeed;
+  const peak = reversal(top, true);
+  const medium = reversal(normal, true);
+  assert.equal(medium, reversal(normal, false));
+  assert.ok(Math.abs(medium / peak - (normal / top) ** 2) < .001);
+  // A lighter plant catches even sooner than a full-load reversal on the same curve.
+  for (const winged of [false, true]) {
+    assert.ok(reversal(normal * .7, winged) < medium * .2);
+  }
+});
+
 test("sharp sprint turns keep their approach momentum through a thumb sweep or a key change", () => {
   function turn(hz, degrees, duration, { chord = false, gap = 0, winged = false, speed } = {}) {
     const top = winged ? motion.wingedSprintSpeed : motion.sprintSpeed;

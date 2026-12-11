@@ -77,10 +77,12 @@ export function turnSkid(speed: number, angle: number, winged = false) {
   const threshold = MathUtils.degToRad(MathUtils.lerp(winged ? 145 : 123, winged ? 107 : 70, load)) / Math.max(1, pace);
   if (load <= .02 || angle < threshold) return;
   const severity = MathUtils.clamp((angle-threshold)/(Math.PI-threshold), 0, 1);
+  // Below the moccasin ceiling the boot regains traction sooner. Use road
+  // speed for both sets of footwear so gearing up doesn't change the curve.
+  const skidSpeedFraction = Math.min(1, speed / wingedSprintSpeed);
   return {
     load,
-    // At the same braking force, a faster entry takes longer and travels farther.
-    duration: pace * MathUtils.lerp(.26, .72 + .54*severity, load),
+    duration: skidSpeedFraction * pace * MathUtils.lerp(.26, .72 + .54*severity, load),
     exitSpeed: speed * (.4 - .375*severity),
   };
 }

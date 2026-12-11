@@ -2275,7 +2275,12 @@ function updateHero(dt: number) {
       .multiplyScalar(1 - grip)
       .addScaledVector(motion, grip * Math.min(speedBefore, cap))
       .clampLength(0, cap);
-  } else turn = steer(velocity, motion, cap, dt, turnPlant?.load,winged);
+  } else {
+    turn = steer(velocity, motion, cap, dt, turnPlant?.load,winged);
+    // Keep shedding the incoming speed as the planted foot regains steering.
+    // A short catch can finish before ordinary steering brakes to its exit speed.
+    if (turnPlant) velocity.clampLength(0, cap);
+  }
   const oldX = player.x,
     oldZ = player.z;
   const catchTime = moveRunner(velocity.x * dt, velocity.y * dt, dt, airborne);
