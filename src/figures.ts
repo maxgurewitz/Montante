@@ -1619,7 +1619,10 @@ export class Figure {
     const wheel = gait?.wheel;
     const raisedHilt = wheel && d > 0 ? wheel.raisedHilt : 0;
     const risingArm = wheel && d > 0 ? wheel.handWeight : 0;
-    const handSpacing = .181 + .071 * risingArm;
+    const handSpacing = .181 + .071 * risingArm * (1 - .44 * raisedHilt);
+    // The shoulder girdle rises with the overhead grip. The arm sockets
+    // descend to their bind height as the hands cross the breastplate.
+    for (const arm of this.arms) arm.node.position.y = body.shoulderY - body.spineY + .047 * raisedHilt;
     const bodyLoad = armArc(gait?.special) ? 0 : wheel ? .34 * load : load;
     const slash = gait?.slash;
     const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
@@ -1727,7 +1730,8 @@ export class Figure {
         this.spine.node.rotation.y += .36 * roll;
       }
       this.spine.node.rotation.z -= .12 * roll;
-      this.spine.node.rotation.x += .12 * wheel.lift + (.13 + .37 * drive) * raisedHilt;
+      this.spine.node.rotation.x += .12 * wheel.lift;
+      this.spine.node.rotation.x = THREE.MathUtils.lerp(this.spine.node.rotation.x, -.12 - .18 * drive, .78 * raisedHilt);
       this.spine.node.rotation.z -= .10 * raisedHilt;
     }
     if (redirect) {

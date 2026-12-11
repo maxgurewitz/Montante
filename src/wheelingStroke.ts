@@ -22,7 +22,7 @@ const falling = {
 // outside loop while the hands pass over the brow, then cross to the far hip.
 const risingHands = new CatmullRomCurve3([
   new Vector3(.12, .28, -.33), new Vector3(.11, .60, -.31),
-  new Vector3(.035, .90, -.21), new Vector3(-.015, .91, -.25),
+  new Vector3(-.015, 1.00, -.16), new Vector3(-.055, 1.01, -.19),
   new Vector3(-.12, .54, -.40), new Vector3(-.23, .04, -.39),
   new Vector3(-.26, -.015, -.42), new Vector3(-.20, .09, -.35),
   new Vector3(-.15, .27, -.30),

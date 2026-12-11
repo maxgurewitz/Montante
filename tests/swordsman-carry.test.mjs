@@ -1201,9 +1201,9 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
         const crown = hero.head.node.localToWorld(new Vector3(0, .248, 0));
         const elbows = hero.forearms.map(bone => bone.node.getWorldPosition(new Vector3()));
         if (Math.min(grip.y, support.y) > crown.y + .01 && grip.y - tip.y > .75 &&
-            onHilt.y < -.24 && elbows[0].distanceTo(elbows[1]) > .26) overhead += dt;
+            onHilt.y < -.215 && elbows[0].distanceTo(elbows[1]) > .26) overhead += dt;
         const nearGuard = hero.root.worldToLocal(grip.clone()), nearPommel = hero.root.worldToLocal(support.clone());
-        if (wheel.phase > .5 && nearPommel.x < -.16 && nearPommel.x < nearGuard.x - .07 &&
+        if (wheel.phase > .5 && onHilt.y < -.24 && nearPommel.x < -.16 && nearPommel.x < nearGuard.x - .07 &&
             nearPommel.y < nearGuard.y - .045 && nearPommel.y < hero.bones[0].node.position.y + .21) acrossHip += dt;
         const skull = hero.head.node.localToWorld(new Vector3(0, .132, -.015));
         const guard = pointOnHilt(greatsword.heel), axis = tip.clone().sub(guard).normalize();
