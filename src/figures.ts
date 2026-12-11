@@ -661,14 +661,14 @@ export class Figure {
 
   // Fit the opening between thumb and fingers to the shaft after both IK
   // chains have solved. A hand leaving the sword rolls back into its cuff.
-  private fitGrips(palmRoll = 0){
+  private fitGrips(palmRoll = 0, lowerGrip = -.22){
     const weapon=this.weapon!.node;
     weapon.getWorldPosition(gripOrigin);
     gripAxis.copy(axisY).applyQuaternion(weapon.getWorldQuaternion(gripOrientation));
     for(let i=0;i<2;i++){
       const forearm=this.forearms[i].node;
       this.palmAt(i,palmDelta).sub(gripOrigin);
-      const axial=clamp(palmDelta.dot(gripAxis),-.22,.19);
+      const axial=clamp(palmDelta.dot(gripAxis),lowerGrip,.19);
       const distance=palmDelta.addScaledVector(gripAxis,-axial).length();
       const weight=1-THREE.MathUtils.smoothstep(distance,.025,.13);
       const turn=this.gripTurns[i], previous=this.swivels[i].grip;
@@ -769,7 +769,7 @@ export class Figure {
         hurt,
         gait,
       );
-      this.fitGrips(gait?.wheel?.palmRoll);
+      this.fitGrips(gait?.wheel?.palmRoll, gait?.wheel && d > 0 ? greatsword.pommel + .035 : undefined);
       this.cloth!.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
@@ -1618,6 +1618,8 @@ export class Figure {
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const wheel = gait?.wheel;
     const raisedHilt = wheel && d > 0 ? wheel.raisedHilt : 0;
+    const risingArm = wheel && d > 0 ? wheel.handWeight : 0;
+    const handSpacing = .181 + .071 * risingArm;
     const bodyLoad = armArc(gait?.special) ? 0 : wheel ? .34 * load : load;
     const slash = gait?.slash;
     const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
@@ -1713,8 +1715,17 @@ export class Figure {
       // of the ground, including with the graft and a full sprinting lean.
       hip.rotation.x += .24 * drive * wheel.reach;
       this.spine.node.rotation.x += (.50 * lean + .22 * drive) * wheel.reach;
-      hip.rotation.y += .24 * roll;
-      this.spine.node.rotation.y += .36 * roll;
+      if (d > 0) {
+        const shoulderTurn = wheel.handWeight * (THREE.MathUtils.smootherstep(a, .32, .68) - .34);
+        hip.rotation.y += .26 * shoulderTurn;
+        this.spine.node.rotation.y += .53 * shoulderTurn;
+        // Receive the descending hands over the passing leg without folding
+        // the whole chest on top of the low grip.
+        this.spine.node.rotation.x += .19 * (slash?.drive ?? 0);
+      } else {
+        hip.rotation.y += .24 * roll;
+        this.spine.node.rotation.y += .36 * roll;
+      }
       this.spine.node.rotation.z -= .12 * roll;
       this.spine.node.rotation.x += .12 * wheel.lift + (.13 + .37 * drive) * raisedHilt;
       this.spine.node.rotation.z -= .10 * raisedHilt;
@@ -2200,12 +2211,12 @@ export class Figure {
       ),
       grasp,
     );
-    if (wheel) {
-      // The fists describe a smaller loop inside the tip's arc. Lift them
-      // clear of the breastplate as the blade folds above the shoulder.
-      wrist.x += d * .18 * wheel.lift + .15 * raisedHilt;
-      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach + .22 * raisedHilt;
-      wrist.z -= .085 * wheel.reach + .045 * raisedHilt;
+    if (wheel && d > 0) {
+      wheel.poseRisingGrip(wrist, bladeInChest, handSpacing);
+    } else if (wheel) {
+      wrist.x += d * .18 * wheel.lift;
+      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach;
+      wrist.z -= .085 * wheel.reach;
     }
     if (redirect) {
       const catchGrip = new THREE.Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
@@ -2228,13 +2239,13 @@ export class Figure {
     }
     if(slash && !whirl && !special && !guard && !pickup){
       // Clear the breastplate with both fists before solving either arm.
-      const supportX=wrist.x-.181*bladeInChest.x;
+      const supportX=wrist.x-handSpacing*bladeInChest.x;
       const leadFront=-.27+.14*THREE.MathUtils.smoothstep(Math.abs(wrist.x),.08,.26);
       const supportFront=-.27+.14*THREE.MathUtils.smoothstep(Math.abs(supportX),.08,.26);
-      const limit=Math.min(leadFront,supportFront+.181*bladeInChest.z);
+      const limit=Math.min(leadFront,supportFront+handSpacing*bladeInChest.z);
       wrist.z+=Math.min(0,limit-wrist.z)*Math.max(engagement,steering);
     }
-    const leftReach=this.arms[0].node.position.clone().addScaledVector(bladeInChest,.181);
+    const leftReach=this.arms[0].node.position.clone().addScaledVector(bladeInChest,handSpacing);
     const reach=body.upperArm+body.gripBelowElbow-THREE.MathUtils.lerp(.018,.006,orbit);
     if(whirl){
       // The two reach spheres intersect in a circle. Its outer edge lets both
@@ -2297,6 +2308,13 @@ export class Figure {
     );
     if (sprintCarry > 0)
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
+    const leftElbow = new THREE.Vector3(-1, -.39, .3);
+    if (risingArm) {
+      // Frame the head with independently bent elbows. As the hands come
+      // across the chest the leading elbow stays forward and the other folds.
+      rightElbow.lerp(new THREE.Vector3(.56 + .32 * raisedHilt, .25 + .24 * raisedHilt, -.72 + .82 * raisedHilt), risingArm);
+      leftElbow.lerp(new THREE.Vector3(-.84, -.54 + .92 * raisedHilt, .29), risingArm);
+    }
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if(fitting && (fitting.engage>0 || fitting.parkSword>0)){
       const h=fitting.holder, free=1-h, sign=h ? 1 : -1, weapon=this.weapon!.node;
@@ -2341,12 +2359,12 @@ export class Figure {
       return;
     }
     this.restoreSwordHand();
-    const guardWeight=(1-.28*engagement)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
+    const guardWeight=(1-.28*engagement)*(1-.84*risingArm)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
       (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0));
     for(const swivel of this.swivels)swivel.opening=THREE.MathUtils.lerp(Math.PI,.85,Math.max(engagement,steering));
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,
       entry ? p=>entry.point(entry.elbow,p) : undefined,this.swivels[1]);
-    const support = wrist.clone().addScaledVector(bladeInChest, -0.181);
+    const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     if(cast){
       // The left palm comes off the grip, scoops at the belt and opens downrange.
@@ -2364,7 +2382,7 @@ export class Figure {
       this.forearms[0],
       hand,
       support,
-      new THREE.Vector3(-1, -0.39, 0.3),
+      leftElbow,
       bladeInChest,guardWeight,entry ? p=>entry.point(entry.supportElbow,p) : undefined,this.swivels[0],
     );
     const native = torso

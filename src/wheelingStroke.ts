@@ -1,4 +1,4 @@
-import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
+import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { leftBladeGuard, strikeTurn } from "./swingRedirect";
 
 const tau = 2 * Math.PI;
@@ -9,15 +9,24 @@ const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 // The rising and falling wheels share their shoulder guards. Sampling beyond either end
 // supplies the neighbouring lobe's tangent, including when the guards differ.
 const rising = {
-  normal: new Vector3(.95, 1, -.11).normalize(),
-  yaw: [0, 2.70, 2.43, 1.31, .29, -.60, -1.41, -1.73],
-  pitch: [0, .41, -.46, -.78, -.40, .27, .88, .73],
+  normal: new Vector3(-.95, 1, -.11).normalize(),
+  yaw: [0, 3.04, -2.43, -1.31, -.29, .60, 1.17, 2.64],
+  pitch: [0, .82, -.46, -.78, -.40, .27, 1.24, 1.43],
 };
 const falling = {
   normal: new Vector3(.60, 1, .37).normalize(),
   yaw: [0, 2.76, 2.56, 1.53, .42, -.61, -1.46, -1.72],
   pitch: [0, .57, .77, .65, .40, -.13, -.29, .09],
 };
+// Midpoint of the two palms in the rib cage frame. The blade takes a wide
+// outside loop while the hands pass over the brow, then cross to the far hip.
+const risingHands = new CatmullRomCurve3([
+  new Vector3(.12, .28, -.33), new Vector3(.11, .60, -.31),
+  new Vector3(.035, .90, -.21), new Vector3(-.015, .91, -.25),
+  new Vector3(-.12, .54, -.40), new Vector3(-.23, .04, -.39),
+  new Vector3(-.26, -.015, -.42), new Vector3(-.20, .09, -.35),
+  new Vector3(-.15, .27, -.30),
+], false, "catmullrom", .44);
 function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
   const count = rising[channel].length;
   const along = phase * count;
@@ -29,8 +38,13 @@ function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right:
     const arc = flank > 0 ? rising : falling;
     return (channel === "yaw" ? flank : 1) * arc[channel][key];
   }
-  const p0 = value(index), p1 = value(index + 1);
-  const m0 = .5 * (p1 - value(index - 1)), m1 = .5 * (value(index + 2) - p0);
+  // Unwrap adjacent yaw keys locally as the outside loop passes behind the
+  // shoulders. Both ends use the same tangent as the adjoining pass.
+  const delta = channel === "yaw" ? shortest : (n: number) => n;
+  const p0 = value(index), next = value(index + 1);
+  const step = delta(next - p0), p1 = p0 + step;
+  const m0 = .5 * (delta(p0 - value(index - 1)) + step);
+  const m1 = .5 * (step + delta(value(index + 2) - next));
   return p0 + t * (m0 + t * (3 * (p1 - p0) - 2 * m0 - m1 + t * (2 * (p0 - p1) + m0 + m1)));
 }
 
@@ -54,6 +68,15 @@ export class WheelingStroke {
   private readonly inverse = new Quaternion();
   private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
+
+  poseRisingGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number) {
+    const center = risingHands.getPoint(this.phase, this.grip);
+    // IK expects the palm nearest the guard, not the midpoint of the grip.
+    grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
+  }
+  get handWeight() {
+    return MathUtils.smootherstep(this.phase, 0, .15) * (1 - MathUtils.smootherstep(this.phase, .83, 1));
+  }
 
   constructor(facing: number, heading: number, side: number, speed: number) {
     this.facing = this.target = facing;
@@ -95,10 +118,17 @@ export class WheelingStroke {
 
     const error = this.target - this.facing;
     const turnAcceleration = 14 + 4 * pivotPush;
-    const speed = Math.min(6.7, Math.sqrt(2 * turnAcceleration * Math.abs(error)));
+    // On a counter-turn the planted boot briefly receives the body's weight.
+    // Let the arms cross, then carry the trailing foot around on the recovery.
+    const crossing = MathUtils.smootherstep(this.phase, .04, .27) * (1 - MathUtils.smootherstep(this.phase, .62, .87));
+    const pivotLimit = error > 0 ? 6.7 - 4.5 * crossing : 6.7;
+    // Plan the stop with the weaker foot's braking acceleration so changing
+    // support cannot cut the turn velocity to zero in a single frame.
+    const brakeStep = 5 * dt;
+    const speed = Math.min(pivotLimit, Math.sqrt(20 * Math.abs(error) + brakeStep * brakeStep) - brakeStep);
     const next = this.yawRate + MathUtils.clamp(Math.sign(error) * speed - this.yawRate, -turnAcceleration * dt, turnAcceleration * dt);
     const step = .5 * (next + this.yawRate) * dt;
-    const landed = step * error >= 0 && Math.abs(step) >= Math.abs(error);
+    const landed = step * error >= 0 && Math.abs(step) >= Math.abs(error) && Math.abs(next) <= turnAcceleration * dt;
     this.facing += landed ? error : step;
     this.yawRate = landed ? 0 : next;
   }
@@ -108,7 +138,8 @@ export class WheelingStroke {
     const loopPitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
     const normal = (side > 0 ? rising : falling).normal;
     const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
-    const pitch = MathUtils.lerp(loopPitch, cutPitch, MathUtils.smootherstep(Math.cos(yaw), .15, .68));
+    const exit = side > 0 ? 1 - MathUtils.smootherstep(this.phase, .64, .78) : 1;
+    const pitch = MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
     return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
   }
 

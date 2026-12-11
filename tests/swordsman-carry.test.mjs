@@ -1166,6 +1166,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     Object.assign(gait, { wheel, slash: steps, bladeTurn });
     steps.begin(boots, 0, speed * 7.5, 1);
     let lastGrip, raisedDuringTurn = 0, low = Infinity, crossedHigh = -Infinity, transfers = 0;
+    let overhead = 0, acrossHip = 0;
     for (let i = 1; i < 420 && wheel.phase < 1; i++) {
       if (i === 78) {
         wheel.aim(-.87 * Math.PI, 1, speed);
@@ -1186,8 +1187,10 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       gait.travelAngle = -wheel.facing;
       hero.animate(i * dt, speed, wheel.phase, side, 0, gait);
       const grip = hero.palmAt(1, new Vector3()), tip = hero.bladeTip.getWorldPosition(new Vector3());
+      const support = hero.palmAt(0, new Vector3());
       const pointOnHilt = y => hero.weapon.node.localToWorld(new Vector3(0, y, 0));
-      assert.ok(hero.palmAt(0, new Vector3()).distanceTo(pointOnHilt(-.181)) < .008);
+      const onHilt = hero.weapon.node.worldToLocal(support.clone());
+      assert.ok(Math.hypot(onHilt.x, onHilt.z) < .008 && onHilt.y < -.17 && onHilt.y > -.26);
       assert.ok(tip.y > 0, "the grounded blade clipped through the terrain");
       if (lastGrip) assert.ok(lastGrip.distanceTo(grip) < .12, "hilt hopped between frames");
       lastGrip = grip;
@@ -1195,11 +1198,23 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
         const pommel = pointOnHilt(greatsword.pommel);
         const brow = hero.head.node.localToWorld(new Vector3(0, .12, -.08));
         if (pommel.y > brow.y && pommel.y - tip.y > 1 && steps.pivotWeight > .65) raisedDuringTurn += dt;
+        const crown = hero.head.node.localToWorld(new Vector3(0, .248, 0));
+        const elbows = hero.forearms.map(bone => bone.node.getWorldPosition(new Vector3()));
+        if (Math.min(grip.y, support.y) > crown.y + .01 && grip.y - tip.y > .75 &&
+            onHilt.y < -.24 && elbows[0].distanceTo(elbows[1]) > .26) overhead += dt;
+        const nearGuard = hero.root.worldToLocal(grip.clone()), nearPommel = hero.root.worldToLocal(support.clone());
+        if (wheel.phase > .5 && nearPommel.x < -.16 && nearPommel.x < nearGuard.x - .07 &&
+            nearPommel.y < nearGuard.y - .045 && nearPommel.y < hero.bones[0].node.position.y + .21) acrossHip += dt;
+        const skull = hero.head.node.localToWorld(new Vector3(0, .132, -.015));
+        const guard = pointOnHilt(greatsword.heel), axis = tip.clone().sub(guard).normalize();
+        const along = Math.max(0, Math.min(guard.distanceTo(tip), skull.clone().sub(guard).dot(axis)));
+        assert.ok(guard.addScaledVector(axis, along).distanceTo(skull) > .125, "blade crossed the head");
         if (wheel.phase < .46) low = Math.min(low, tip.y);
         if (wheel.phase > .54 && wheel.phase < .66) crossedHigh = Math.max(crossedHigh, tip.y);
       }
     }
     assert.ok(raisedDuringTurn > .14 && crossedHigh - low > 1.10);
+    assert.ok(overhead > .12 && acrossHip > .05, "show both the overhead wheel and the crossed-body finish");
     assert.ok(transfers > 0 && wheel.pass === 1 && wheel.turnSettled);
   }
 });
