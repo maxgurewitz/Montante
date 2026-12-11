@@ -205,5 +205,15 @@
   "fitCord": [178.01494, 0.35472],
   "fitGem": [178.42966, 0.43],
   "fitSteelSlide": [178.91966, 0.47359],
-  "fitSteelSeat": [179.45325, 0.27484]
+  "fitSteelSeat": [179.45325, 0.27484],
+  "turkey-vultureStalk0": [179.78809, 0.54],
+  "turkey-vultureStalk1": [180.38809, 0.603],
+  "turkey-vultureStalk2": [181.05109, 0.666],
+  "turkey-vultureStalk3": [181.77709, 0.729],
+  "turkey-vultureStalk4": [182.56609, 0.792],
+  "turkey-vultureAttack0": [183.41809, 0.95],
+  "turkey-vultureAttack1": [184.42809, 1.013],
+  "turkey-vultureAttack2": [185.50109, 1.076],
+  "turkey-vultureAttack3": [186.63709, 1.139],
+  "turkey-vultureAttack4": [187.83609, 1.202]
 }

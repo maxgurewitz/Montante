@@ -8,7 +8,7 @@ import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
 import jackal from "./creatures/jackal.json";
 import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
-import { jackalForm } from "./bestiary";
+import { jackalForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
@@ -26,6 +26,7 @@ export const beastBind = [
   { shoulder: 0.43, pelvis: 0.145, chest: 0.74, neck: 0.91, nose: -0.21 },
   { shoulder: .27, pelvis: .14, chest: .61, neck: .77, nose: -.11 },
   { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
+  { shoulder: .29, pelvis: .14, chest: .54, neck: .66, nose: -.13 },
 ];
 export function jackalEarSocket(side:number):V { return [side*.175,.405,.020]; }
 
@@ -35,6 +36,7 @@ export function sculptLayout(
   side: number,
   scale: V,
 ) {
+  if (form === vultureForm) return;
   if (part === "neck" || part === "tail" || (form===jackalForm && isJackalExtremity(part))) return;
   const bind = beastBind[form];
   const row =

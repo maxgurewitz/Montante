@@ -64,7 +64,8 @@ import { BladeSweepPath, SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
-import { bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
+import { VultureAcid, type VultureCast } from "./vultureAcid";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -137,6 +138,7 @@ scene.add(footprints.mesh);
 const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
+let vultureAcid: VultureAcid | undefined;
 const playerBeforeStep = new T.Vector3();
 const observedPlayerVelocity = new T.Vector2();
 const shotOrigin = new T.Vector3();
@@ -166,6 +168,7 @@ type Enemy = {
   pursuit: number;
   attackDistance: number;
   aimPoint?: T.Vector3;
+  acidCast?: VultureCast;
   lastJackalMelee?: JackalMelee;
   velocity: T.Vector3;
   attackSide: number;
@@ -296,6 +299,7 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, startingRewards: ["berserker-armbands"] },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1 },
+  { id: "turkey-vulture", label: "Turkey vulture · acid stream", wave: 2 },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
@@ -613,6 +617,7 @@ function drillForm() {
   if (!fixture || wave!==fixture.wave) return;
   if (fixture.id==="minotaur") return 0;
   if (fixture.id==="monkey") return monkeyForm;
+  if (fixture.id==="turkey-vulture") return vultureForm;
   if (fixture.id==="jackal") return jackalForm;
 }
 function spawn() {
@@ -1557,6 +1562,7 @@ function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number
   };
   e.cycle = -1;
   e.aimPoint = undefined;
+  e.acidCast=undefined;
   if(e.fig.archer) e.fig.archer.move=undefined;
   e.heavy = undefined;
   e.pursuit = 0;
@@ -2677,6 +2683,9 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   }
 }
 
+function acidHit(source:T.Object3D, travel:T.Vector3, damage:number) {
+  hurtHero(damage,source,{strength:.35,direction:new T.Vector2(travel.x,travel.z).normalize(),staggers:false});
+}
 const projectileBlock = trees.projectileContact.bind(trees);
 function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number) {
   const arrow=projectile==="greatarrow";
@@ -2760,6 +2769,8 @@ function updateEnemies(dt: number) {
     const lastX = p.x,
       lastZ = p.z;
     let distance = 0;
+    const beak = e.fig.acidMouth;
+    let acidStart = 0, acidEnd = 0;
     let releaseShot = false;
     let stampContact = false;
     let slapContact = false;
@@ -2788,15 +2799,15 @@ function updateEnemies(dt: number) {
       } else if (e.cycle < 0) {
         const species = bestiary[e.fig.form];
         const monkey = e.fig.form===monkeyForm;
-        const choice = archer ? jackalAttack(d,e.lastJackalMelee) : monkey ? monkeyAttack(d) : undefined;
-        const ranged = archer ? greatbow : monkey ? monkeyThrow : undefined;
+        const choice = beak ? "spit" : archer ? jackalAttack(d,e.lastJackalMelee) : monkey ? monkeyAttack(d) : undefined;
+        const ranged = beak ? vultureSpit : archer ? greatbow : monkey ? monkeyThrow : undefined;
         // Approach from off screen before throwing, especially on narrow phone displays.
         if (ranged) {
-          rangedScreen.copy(p).y+=archer ? 2.7 : .9;
+          rangedScreen.copy(p).y+=archer ? 2.7 : beak ? 1.8 : .9;
           rangedScreen.project(camera);
         }
         const visible = !ranged || (Math.abs(rangedScreen.x)<.87 && Math.abs(rangedScreen.y)<.74 && Math.abs(rangedScreen.z)<1);
-        const range = archer ? greatbow.range : monkey ? monkeyThrow.throwRange : species.lunge + species.size;
+        const range = beak ? vultureSpit.range : archer ? greatbow.range : monkey ? monkeyThrow.throwRange : species.lunge + species.size;
         const occupied =
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
@@ -2834,7 +2845,11 @@ function updateEnemies(dt: number) {
               if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
             }
           }
-          if (choice==="throw" || choice==="bow") {
+          if (choice==="spit") {
+            e.acidCast = {nextHit: 0, mouth: beak};
+            sound.beast(vultureForm,true,p);
+          }
+          if (choice==="throw" || choice==="bow" || choice==="spit") {
             e.aimPoint = player.clone();
             if (choice==="throw") e.aimPoint.y += .95;
           }
@@ -2891,6 +2906,16 @@ function updateEnemies(dt: number) {
           if (!close && distance > 0.0001)
             face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
         }
+      } else if (beak && e.aimPoint) {
+        const previous=e.cycle;
+        e.cycle=Math.min(1,previous+dt/vultureSpit.duration);
+        if(previous<vultureSpit.release) {
+          e.aimPoint.copy(player).y+=.86;
+          face(e.fig,angle(dx,dz),dt*8);
+        }
+        acidStart=acidReleased(previous);
+        acidEnd=acidReleased(e.cycle);
+        if(e.cycle>=1) {e.cycle=-1; e.aimPoint=undefined; e.acidCast=undefined; e.timer=1.25+Math.random()*.65;}
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
         e.cycle=Math.min(1,previous+dt/shot.duration);
@@ -3012,6 +3037,11 @@ function updateEnemies(dt: number) {
     }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+    if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
+      if(!vultureAcid) {vultureAcid=new VultureAcid();scene.add(vultureAcid.mesh);}
+      beak.getWorldPosition(shotOrigin);
+      for(let i=acidStart;i<acidEnd;i++) vultureAcid.emit(shotOrigin,e.aimPoint,e.acidCast,e.damage,i);
+    }
     if (stampContact && archer) {
       archer.stampingFoot.getWorldPosition(meleePoint);
       meleePoint.y=groundY;
@@ -3089,7 +3119,7 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (enemies.length || enemyProjectiles.active || (boss && !boss.dead)) return;
+  if (enemies.length || enemyProjectiles.active || vultureAcid?.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
     healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
@@ -3112,7 +3142,7 @@ function reset() {
   rageSteam.reset();
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
-  clearBombCast();bombs.reset();enemyProjectiles.clear();
+  clearBombCast();bombs.reset();enemyProjectiles.clear();vultureAcid?.clear();
   gait.bladeTurn=undefined;gait.redirect=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
@@ -3359,6 +3389,7 @@ function renderFrame(now: number) {
           observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
           observedPlayerVelocity.y+=((player.z-playerBeforeStep.z)/step-observedPlayerVelocity.y)*blend;
         }
+        vultureAcid?.advance(step,playerBeforeStep,player,projectileBlock,acidHit);
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);

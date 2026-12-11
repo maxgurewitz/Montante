@@ -399,3 +399,30 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
   }
   assert.ok(clods>=18 && dust>=32 && outerDust>=16 && high>3.8 && forward/dirt.index>.6);
 });
+
+test("QA vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
+  const {vultureForm,vultureSpit,acidReleased,hitsBySize}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
+  assert.ok([false,true].every(afterBoss=>!waveSpawnBag(afterBoss).includes(vultureForm)));
+  for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover"]){
+    const acid=new VultureAcid(), origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
+    const player=new Vector3(0,0,6), cast={nextHit:0};
+    let emitted=0, hits=0;
+    for(let frame=1;frame<4*hz;frame++){
+      const time=frame/hz, phase=time/vultureSpit.duration, before=player.clone();
+      const count=acidReleased(phase);
+      if(phase<vultureSpit.release)assert.equal(count,0);
+      while(emitted<count) acid.emit(origin,aim,cast,8,emitted++);
+      if(situation==="dodge" && phase>=vultureSpit.release)player.x+=4/hz;
+      acid.advance(1/hz,before,player,(a,b)=>situation==="cover" && a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity,
+        (_at,velocity,damage)=>{assert.ok(velocity.z>0);assert.equal(damage,8);hits++;});
+    }
+    assert.equal(emitted,vultureSpit.count);
+    assert.equal(hits,situation==="stand" ? 3 : 0);
+    assert.equal(acid.active,false);
+    assert.equal(acid.mesh.count,0);
+    acid.emit(origin,aim,cast,8,0);acid.clear();
+    assert.equal(acid.active,false);
+  }
+});

@@ -19,7 +19,7 @@ import { JackalArcher } from "./greatbow";
 import { jackalAnkle, jackalHock, jackalWrist, jackalKnuckles, jackalFingerJoint, jackalThumbJoint, jackalToeJoint } from "./jackalAnatomy";
 import { placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { throwStoneModel } from "./enemyProjectiles";
-import { bestiary, jackalForm, monkeyForm, monkeyThrow, strikeBeat } from "./bestiary";
+import { bestiary, jackalForm, monkeyForm, monkeyThrow, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
 import * as THREE from "three";
 import {
   armArc,
@@ -249,6 +249,7 @@ export class Figure {
   readonly beast: boolean;
   heavyLoad = false;
   throwPhase = -1;
+  readonly acidMouth?: THREE.Object3D;
   readonly handStone?: THREE.Mesh;
   readonly archer?: JackalArcher;
   readonly roarMouth?: RoarMouth;
@@ -364,7 +365,7 @@ export class Figure {
         if (layout) bindSculpt(mat, layout);
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
-          [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42][form],
+          [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][form],
           form === 0 ? -0.219 : form === 1 ? -0.203 : -0.188,
           form === 0 ? 0.184 : form === 1 ? 0.202 : 0.182,
           form,
@@ -373,7 +374,7 @@ export class Figure {
       (parent?.node ?? this.root).add(node);
       const limbCoat = beast && form === jackalForm &&
         (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip");
-      if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
+      if (beast && form !== 1 && form !== vultureForm && (kind === "spine" || kind === "head" || limbCoat)) {
         const probe = kind === "head" ? v([0,.28,form === jackalForm ? .15 : -.28])
           : kind === "spine" ? v([.13,.63,.21])
           : v(tip).multiplyScalar(.75).add(v([0,0,.09]));
@@ -406,7 +407,7 @@ export class Figure {
         ]
       : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
     const neckTip: V = [0, 0.34, -0.12];
-    if (this.reptile)
+    if (this.reptile || (beast && form === vultureForm))
       this.neck = add("neck", 0, this.spine, chinSocket, neckTip);
     this.head = add(
       "head",
@@ -423,6 +424,11 @@ export class Figure {
         [0, 0.012, -0.028],
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
+      if (form === vultureForm) {
+        this.acidMouth = new THREE.Object3D();
+        this.acidMouth.position.set(0, .09, -.33);
+        this.head.node.add(this.acidMouth);
+      }
       if (form === 0 || this.reptile || form===jackalForm) {
         const lip = this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
         this.roarMouth = new RoarMouth(this.head.node, lip, this.jaw.node);
@@ -767,6 +773,10 @@ export class Figure {
       this.updateHair(time);
       return;
     }
+    if (this.acidMouth) {
+      this.poseVulture(time);
+      return;
+    }
     this.archer?.beginPose(time,a);
     this.monsterPose(time, this.throwPhase >= 0 || this.archer ? 0 : a, d, hurt);
     if (this.archer) this.poseArcher(time,this.archer);
@@ -805,6 +815,37 @@ export class Figure {
       dt,
     );
     this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
+  }
+  private poseVulture(time: number) {
+    const smooth = THREE.MathUtils.smootherstep;
+    const phase = this.beastStep * Math.PI * 2 + this.phase, gait = this.gaitWeight;
+    const cycle = this.throwPhase, release = vultureSpit.release;
+    const brace = smooth(cycle, 0, release) * (1 - smooth(cycle, .72, 1));
+    const spit = smooth(cycle, release - .06, release) * (1 - smooth(cycle, .71, .79));
+    const flinch = this.recoil ? (1 - this.recoil.phase) * this.recoil.strength : 0;
+    const hip = this.bones[0].node, step = Math.sin(phase) * gait;
+    hip.position.set(.035 * step, .94 - .055 * brace + .032 * Math.cos(2 * phase) * gait, 0);
+    this.spine.node.rotation.set(-.64 - .14 * gait + .23 * brace - .33 * spit + .25 * flinch,
+      .07 * step, .055 * step);
+    this.neck!.node.rotation.set(.63 - .48 * spit + .16 * Math.cos(2 * phase) * gait,
+      .09 * Math.sin(time * 1.7 + this.phase) * (1 - brace), 0);
+    this.head.node.rotation.set(.12 + .48 * spit - .20 * brace - .09 * Math.cos(2 * phase) * gait,
+      0, .10 * Math.sin(time * 2.3 + this.phase) * (1 - brace));
+    this.jaw!.node.rotation.x = -.05 - .56 * spit - .14 * brace;
+    this.tail[0].node.rotation.set(.19 + .10 * gait + .24 * brace, -.15 * step, 0);
+    for (let i = 0; i < 2; i++) {
+      const side = 2 * i - 1, stride = side * step;
+      this.arms[i].node.rotation.set(-.21 + .02 * brace + .08 * stride, 0,
+        side * (.20 + .97 * brace + .20 * flinch));
+      this.forearms[i].node.rotation.set(-.46 + .25 * brace, side * .07, side * (.04 + .28 * spit));
+      const thigh = this.thighs[i], shin = this.shins[i], foot = this.feet[i];
+      const lift = Math.max(0, side * Math.cos(phase)) ** 2 * gait;
+      const localFoot = v([side * .17 - .035 * step + .10 * this.stepSide * stride,
+        groundY + .066 - hip.position.y + lift * .17, .005 - .36 * this.stepForward * stride]);
+      solveLimb(thigh, shin, foot.node.position, localFoot, v([side * .18, -.35, -.95]));
+      foot.node.quaternion.copy(thigh.node.quaternion).multiply(shin.node.quaternion).invert();
+      foot.node.rotateX(.16 * lift);
+    }
   }
   private stepLength() {
     if(this.archer)return .55+.64*this.gaitWeight;

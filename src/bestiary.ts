@@ -127,7 +127,25 @@ export const bestiary = [
     attackTime: 1.65,
     lunge: 1.32,
   },
+  {
+    species: "turkey-vulture",
+    tailSegments: 1, size: 1, sizeClass: "medium", damage: 8,
+    frequency: 0, // Only the QA encounter supplies this form.
+    mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
+    pace: 2.25, stride: .78, hip: .94, pitch: -.66, attackTime: 2.35, lunge: 0,
+  },
 ] as const;
+
+export const vultureForm = bestiary.findIndex(entry => entry.species === "turkey-vulture");
+export const vultureSpit = {
+  range: 8.5, preferredRange: 5.6, duration: 2.35,
+  release: .36, count: 22, interval: .038, damageInterval: .29,
+} as const;
+
+export function acidReleased(phase: number) {
+  const elapsed = (phase - vultureSpit.release) * vultureSpit.duration;
+  return Math.max(0, Math.min(vultureSpit.count, 1 + Math.floor(elapsed / vultureSpit.interval)));
+}
 
 export const monkeyForm = bestiary.findIndex(entry => entry.species === "monkey");
 

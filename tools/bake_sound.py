@@ -552,6 +552,21 @@ add("fitSteelSeat", layer((0, .87, take("metalLatch", 0, .13, .73)),
                           (.005, .36, weight(.12, 243, 112)),
                           (.016, .34, take("metalClick", .055, .22, .85, .008, .08))))
 
+# A turkey vulture rasps through an open bill. Its attack starts with a
+# guttural intake of air and opens into the sustained hiss of the spit.
+for attack in [False, True]:
+    for i in range(5):
+        random = np.random.default_rng(7210 + 10*attack + i)
+        duration = (.95 if attack else .54) + .063*i
+        t = np.arange(round(RATE*duration))/RATE
+        u = t/duration
+        throat = band_noise(random,t,230,1260) * (.48+.52*np.sin(2*np.pi*(23+i)*t)**2)
+        breath = band_noise(random,t,1400,4700)
+        opening = np.minimum(1,u/(.28 if attack else .44))
+        envelope = opening**1.5 * np.minimum(1,(1-u)/(.25+.025*i))**1.5
+        call = (.65*(1-.64*opening)*throat + (.21+.39*attack)*opening*breath)*envelope
+        add("turkey-vulture"+("Attack" if attack else "Stalk")+str(i), call, clean_peak=.82)
+
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
                 "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",

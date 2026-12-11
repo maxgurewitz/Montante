@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { bestiary, jackalForm, monkeyForm } from "./bestiary";
+import { bestiary, jackalForm, monkeyForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
+import { sculptVulture } from "./turkeyVulture";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
@@ -26,6 +27,7 @@ const tau = 2 * Math.PI;
 // Scale each bone in its own rest space. Geometry, sockets and ragdoll
 // endpoints use the same dimensions, without scaling a child hierarchy.
 export function beastDimensions(part: EnemyPart, form: number): V {
+  if (form === vultureForm) return [1,1,1];
   const brute = form === 0,
     goat = form === 2;
   if (form === jackalForm) {
@@ -322,6 +324,7 @@ export function buildEnemyPart(
   side = 1,
 ): Splat[] {
   const scale = new THREE.Vector3(...beastDimensions(part, form));
+  if (form === vultureForm) return sculptVulture(new Sculpt(scale), part, side);
   const p = new Sculpt(scale),
     reptile = form === 1,
     goat = form === 2;
