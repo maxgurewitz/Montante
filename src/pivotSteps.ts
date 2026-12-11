@@ -14,6 +14,13 @@ export class PivotSteps {
   support = 0;
   contactEnd = 1;
   landed?: number;
+  // The toe is loaded through the middle of stance. Both ends meet at
+  // zero so swapping support feet cannot kick the pelvis sideways.
+  get supportLoad() {
+    const stance = Math.min(1, this.phase / this.contactEnd);
+    return Math.sin(Math.PI * stance) ** 2;
+  }
+
   private steps = 0;
   private angle = 0;
   private age = 0;

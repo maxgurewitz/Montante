@@ -2469,7 +2469,8 @@ function updateHero(dt: number) {
   } else if (gait.wheel && swing >= 0) {
     const wheel = gait.wheel, pass = wheel.pass;
     let previous = swing;
-    wheel.advance(attackDt, attack.carry, attack.brace);
+    const pivotPush = slashSteps.pivotWeight * (2 * slashSteps.pivotFeet.supportLoad - 1);
+    wheel.advance(attackDt, attack.carry, attack.brace, pivotPush);
     if (wheel.pass !== pass) {
       finishWounds(0, true);
       beginBladePass();
@@ -2485,7 +2486,7 @@ function updateHero(dt: number) {
     advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.facing);
     if (previous < slashDriveStart && swing >= slashDriveStart) sound.swing(false, attack.carry, side);
     cutting = swordContactInterval(previous, swing, undefined, contactInterval);
-    if (swing >= 1) {
+    if (swing >= 1 && wheel.turnSettled && slashSteps.pivotWeight < .08) {
       side *= -1;
       swing = -1;
     }

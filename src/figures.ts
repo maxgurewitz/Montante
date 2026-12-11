@@ -1616,6 +1616,7 @@ export class Figure {
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const wheel = gait?.wheel;
+    const raisedHilt = wheel && d > 0 ? wheel.raisedHilt : 0;
     const bodyLoad = armArc(gait?.special) ? 0 : wheel ? .34 * load : load;
     const slash = gait?.slash;
     const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
@@ -1714,7 +1715,8 @@ export class Figure {
       hip.rotation.y += .24 * roll;
       this.spine.node.rotation.y += .36 * roll;
       this.spine.node.rotation.z -= .12 * roll;
-      this.spine.node.rotation.x += .12 * wheel.lift;
+      this.spine.node.rotation.x += .12 * wheel.lift + (.13 + .37 * drive) * raisedHilt;
+      this.spine.node.rotation.z -= .10 * raisedHilt;
     }
     if (redirect) {
       // Carry the chest with the blade; the hips counterbalance the weight
@@ -1738,9 +1740,10 @@ export class Figure {
     );
     if(slash && pivotWeight) {
       const support=slash.pivotFeet.support ? 1 : -1;
-      hip.position.x+=.062*support*pivotWeight;
+      const supportLoad = wheel ? slash.pivotFeet.supportLoad : 1;
+      hip.position.x+=.062*support*pivotWeight*supportLoad;
       hip.position.y-=.047*pivotWeight;
-      const lead=(gait?.spin ?? 0)*pivotWeight;
+      const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
       hip.rotation.y+=.17*lead;
       this.spine.node.rotation.y-=.25*lead;
       this.head.node.rotation.y+=.20*lead;
@@ -2105,8 +2108,16 @@ export class Figure {
     );
     if (wheel) {
       wheel.blade(blade, d, rightYaw, rightPitch);
-      blade.y += .16 * drive * THREE.MathUtils.smoothstep(-blade.y, 0, .30);
-      blade.normalize();
+      if (d > 0 && blade.y < 0) {
+        // Budget the same vertical drop for the long graft. The point can
+        // hang below the pommel without burying the extra length in the dirt.
+        const slope = blade.y * greatsword.tip / this.bladeTip.position.y;
+        const flat = Math.sqrt((1 - slope * slope) / (1 - blade.y * blade.y));
+        blade.set(blade.x * flat, slope, blade.z * flat);
+      } else if (d < 0) {
+        blade.y += .16 * drive * THREE.MathUtils.smoothstep(-blade.y, 0, .30);
+        blade.normalize();
+      }
     }
     const special = gait?.special;
     const armAim = special === "backSlam" ? gait?.armAim ?? 0 : 0;
@@ -2191,9 +2202,9 @@ export class Figure {
     if (wheel) {
       // The fists describe a smaller loop inside the tip's arc. Lift them
       // clear of the breastplate as the blade folds above the shoulder.
-      wrist.x += d * .18 * wheel.lift;
-      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach;
-      wrist.z -= .085 * wheel.reach;
+      wrist.x += d * .18 * wheel.lift + .15 * raisedHilt;
+      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach + .22 * raisedHilt;
+      wrist.z -= .085 * wheel.reach + .045 * raisedHilt;
     }
     if (redirect) {
       const catchGrip = new THREE.Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
@@ -2250,23 +2261,25 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
-    if (special && a >= cutStart) {
+    const lowWheel = wheel && d > 0 && blade.y < 0;
+    if ((special && a >= cutStart) || lowWheel) {
       const handHeight =
         this.root.position.y +
         hip.position.y +
         this.spine.node.position.clone().applyQuaternion(hip.quaternion).y +
         wrist.clone().applyQuaternion(torso).y;
       const floorSlope = clamp(
-        (groundY - handHeight) / this.bladeTip.position.y,
+        (groundY + (lowWheel ? .12 : 0) - handHeight) / this.bladeTip.position.y,
         -1,
         0,
       );
       // Lift from the actual contact angle. Blending the opposite guards alone
       // can rotate through the floor and pin the blade until the last frame.
-      const liftSlope = settle > 0
+      const liftingFromSlam = special && settle > 0;
+      const liftSlope = liftingFromSlam
         ? Math.sin(THREE.MathUtils.lerp(Math.asin(floorSlope), restPitch, settle))
         : floorSlope;
-      if (blade.y < liftSlope || settle > 0) {
+      if (blade.y < liftSlope || liftingFromSlam) {
         const flat = Math.hypot(blade.x, blade.z) || 1;
         const span = Math.sqrt(1 - liftSlope * liftSlope);
         blade.set((blade.x * span) / flat, liftSlope, (blade.z * span) / flat);

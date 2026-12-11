@@ -4,18 +4,26 @@ import { leftBladeGuard, strikeTurn } from "./swingRedirect";
 const tau = 2 * Math.PI;
 const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// Two mirrored lobes share their shoulder guards. Sampling beyond either end
+// The rising and falling wheels share their shoulder guards. Sampling beyond either end
 // supplies the neighbouring lobe's tangent, including when the guards differ.
-const bearings = [0, 2.76, 2.56, 1.53, .42, -.61, -1.46, -1.72];
-const elevations = [0, .57, .36, 1.15, .40, -.13, -.29, .09];
-function sampleArc(keys: readonly number[], phase: number, side: number, right: number, left: number, mirrored: boolean) {
-  const along = phase * keys.length;
+const rising = {
+  yaw: [0, 2.70, 2.43, 1.31, .29, -.60, -1.41, -1.73],
+  pitch: [0, .41, -.46, -.78, -.40, .27, .88, .73],
+};
+const falling = {
+  yaw: [0, 2.76, 2.56, 1.53, .42, -.61, -1.46, -1.72],
+  pitch: [0, .57, .36, 1.15, .40, -.13, -.29, .09],
+};
+function sampleArc(channel: keyof typeof rising, phase: number, side: number, right: number, left: number) {
+  const count = rising[channel].length;
+  const along = phase * count;
   const index = Math.floor(along), t = along - index;
   function value(i: number) {
-    const flank = Math.abs(Math.floor(i / keys.length)) % 2 ? -side : side;
-    const key = (i + keys.length) % keys.length;
+    const flank = Math.abs(Math.floor(i / count)) % 2 ? -side : side;
+    const key = (i + count) % count;
     if (key === 0) return flank > 0 ? right : left;
-    return (mirrored ? flank : 1) * keys[key];
+    const arc = flank > 0 ? rising : falling;
+    return (channel === "yaw" ? flank : 1) * arc[channel][key];
   }
   const p0 = value(index), p1 = value(index + 1);
   const m0 = .5 * (p1 - value(index - 1)), m1 = .5 * (value(index + 2) - p0);
@@ -42,7 +50,8 @@ export class WheelingStroke {
     const change = shortest(heading - this.target);
     if (Math.abs(change) < .001) return;
     // Keep the loaded turn when refining the same bearing across +/- pi.
-    const turn = Math.abs(change) > 1.12 && strikeTurn(this.facing, heading, side, speed);
+    const loadedSide = Math.abs(this.yawRate) > 1.4 ? Math.sign(this.yawRate) : side;
+    const turn = Math.abs(change) > 1.12 && strikeTurn(this.facing, heading, loadedSide, speed);
     this.target = turn ? this.facing + turn : this.target + change;
   }
 
@@ -50,8 +59,12 @@ export class WheelingStroke {
 
   link() { this.queued = true; }
 
-  advance(dt: number, carry: number, brace: number) {
-    const cruise = 1 / (1.12 - .17 * carry + .07 * brace);
+  get turnSettled() { return Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
+
+  advance(dt: number, carry: number, brace: number, pivotPush = 0) {
+    // The planted foot drives the hips and blade together. Carry momentum
+    // through the lighter beat as the other foot comes around to receive it.
+    const cruise = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
     const acceleration = 3.6 * cruise * cruise;
     const remaining = 1 - this.phase;
     const targetRate = this.queued ? cruise : Math.min(cruise, Math.sqrt(2 * acceleration * remaining));
@@ -67,8 +80,9 @@ export class WheelingStroke {
     }
 
     const error = this.target - this.facing;
-    const speed = Math.min(6.7, Math.sqrt(28 * Math.abs(error)));
-    const next = this.yawRate + MathUtils.clamp(Math.sign(error) * speed - this.yawRate, -14 * dt, 14 * dt);
+    const turnAcceleration = 14 + 4 * pivotPush;
+    const speed = Math.min(6.7, Math.sqrt(2 * turnAcceleration * Math.abs(error)));
+    const next = this.yawRate + MathUtils.clamp(Math.sign(error) * speed - this.yawRate, -turnAcceleration * dt, turnAcceleration * dt);
     const step = .5 * (next + this.yawRate) * dt;
     const landed = step * error >= 0 && Math.abs(step) >= Math.abs(error);
     this.facing += landed ? error : step;
@@ -76,9 +90,12 @@ export class WheelingStroke {
   }
 
   blade(out: Vector3, side: number, rightYaw: number, rightPitch: number) {
-    const yaw = sampleArc(bearings, this.phase, side, rightYaw, leftBladeGuard.yaw, true);
-    const pitch = sampleArc(elevations, this.phase, side, rightPitch, leftBladeGuard.pitch, false);
+    const yaw = sampleArc("yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
+    const pitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
     return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  }
+  get raisedHilt() {
+    return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
   }
   get lift() { return Math.sin(tau * this.phase); }
   get reach() { return Math.sin(Math.PI * this.phase) ** 2; }

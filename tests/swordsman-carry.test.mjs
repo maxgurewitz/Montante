@@ -1148,32 +1148,58 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
   }
 });
 
-test("the wheeling hilt rises above the shoulder and stays in both hands through linked cuts", async t => {
+test("the upward wheel inverts during a planted turn and rises clear of the ground with either blade", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const hero = new Figure(false, 0);
-  t.after(() => hero.dispose());
   const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  hero.setSwordPoint(true);
-  for (const speed of [0, 1]) {
-    const wheel = new WheelingStroke(0, 0, 1, speed);
-    const gait = { wheel, phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: speed, brace: 0 };
-    gait.slash = new SlashSteps();
-    gait.slash.begin(hero.feet.map(foot => foot.node), 0, speed * 7.5, 1);
-    let last, high = -Infinity;
-    for (let frame = 0; frame < 360 && wheel.phase < 1; frame++) {
-      if (frame === 90) wheel.link();
-      wheel.advance(1/120, speed, 0);
+  const { BladeTurn } = await server.ssrLoadModule("/src/motion.ts");
+  const { greatsword } = await server.ssrLoadModule("/src/greatsword.ts");
+  const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node), dt = 1/120;
+  t.after(() => hero.dispose());
+  for (const graft of [false, true]) for (const speed of [0, 1]) {
+    hero.setSwordPoint(graft);
+    hero.root.rotation.y = 0;
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, speed);
+    const steps = new SlashSteps(), bladeTurn = new BladeTurn();
+    const gait = { phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: 0, brace: speed };
+    hero.animate(0, speed, -1, 1, 0, gait);
+    Object.assign(gait, { wheel, slash: steps, bladeTurn });
+    steps.begin(boots, 0, speed * 7.5, 1);
+    let lastGrip, raisedDuringTurn = 0, low = Infinity, crossedHigh = -Infinity, transfers = 0;
+    for (let i = 1; i < 420 && wheel.phase < 1; i++) {
+      if (i === 78) {
+        wheel.aim(-.87 * Math.PI, 1, speed);
+        wheel.link();
+      }
+      const pass = wheel.pass;
+      hero.bladeHeel.updateWorldMatrix(true, false);
+      bladeTurn.begin(hero.bladeHeel.matrixWorld, dt, hero.root.rotation.y);
+      wheel.advance(dt, gait.carry, gait.brace, steps.pivotWeight * (2 * steps.pivotFeet.supportLoad - 1));
+      const side = wheel.pass ? -1 : 1;
+      if (pass !== wheel.pass) steps.begin(boots, gait.phase, speed * 7.5, side, true);
+      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate);
+      hero.root.rotation.y = wheel.facing;
+      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3);
+      if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) transfers++;
+      gait.spin = wheel.yawRate / 7;
       gait.phase += .09 * speed;
-      hero.animate(frame/120, speed, wheel.phase, wheel.pass ? -1 : 1, 0, gait);
-      const grip = hero.palmAt(1, new Vector3());
-      high = Math.max(high, grip.y - hero.arms[1].node.getWorldPosition(new Vector3()).y);
-      assert.ok(hero.palmAt(0, new Vector3()).distanceTo(hero.weapon.node.localToWorld(new Vector3(0, -.181, 0))) < .008);
-      const tipY = hero.bladeTip.getWorldPosition(new Vector3()).y;
-      assert.ok(tipY > 0, JSON.stringify({speed, frame, phase:wheel.phase, gripY:grip.y, tipY}));
-      if (last) assert.ok(last.distanceTo(grip) < .12, "hilt hopped between frames");
-      last = grip;
+      gait.travelAngle = -wheel.facing;
+      hero.animate(i * dt, speed, wheel.phase, side, 0, gait);
+      const grip = hero.palmAt(1, new Vector3()), tip = hero.bladeTip.getWorldPosition(new Vector3());
+      const pointOnHilt = y => hero.weapon.node.localToWorld(new Vector3(0, y, 0));
+      assert.ok(hero.palmAt(0, new Vector3()).distanceTo(pointOnHilt(-.181)) < .008);
+      assert.ok(tip.y > 0, "the grounded blade clipped through the terrain");
+      if (lastGrip) assert.ok(lastGrip.distanceTo(grip) < .12, "hilt hopped between frames");
+      lastGrip = grip;
+      if (side > 0) {
+        const pommel = pointOnHilt(greatsword.pommel);
+        const brow = hero.head.node.localToWorld(new Vector3(0, .12, -.08));
+        if (pommel.y > brow.y && pommel.y - tip.y > 1 && steps.pivotWeight > .65) raisedDuringTurn += dt;
+        if (wheel.phase < .46) low = Math.min(low, tip.y);
+        if (wheel.phase > .54 && wheel.phase < .66) crossedHigh = Math.max(crossedHigh, tip.y);
+      }
     }
-    assert.ok(high > .14);
+    assert.ok(raisedDuringTurn > .14 && crossedHigh - low > 1.10);
+    assert.ok(transfers > 0 && wheel.pass === 1 && wheel.turnSettled);
   }
 });
