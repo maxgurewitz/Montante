@@ -7,7 +7,7 @@ export type SwordPosture = "idle" | "windup" | "cut" | "recovery";
 
 // A single ballistic bound. Distance and yaw are committed at the crouch.
 // Horizontal velocity ramps up on the ground and bleeds off on touchdown.
-export type LeapKind = "retreat" | "sidestep";
+export type LeapKind = "retreat" | "sidestep" | "turnaround";
 
 export class ChimeraLeap {
   readonly gather: number;
@@ -21,6 +21,7 @@ export class ChimeraLeap {
   readonly direction: Vector3;
   readonly travelYaw: number;
   readonly localTravel: Vector3;
+  readonly landingTravel: Vector3;
   readonly apex: number;
   readonly yawChange: number;
 
@@ -32,12 +33,15 @@ export class ChimeraLeap {
     this.direction = end.clone().sub(start).normalize();
     this.localTravel = this.direction.clone().applyAxisAngle(up, -yaw);
     this.travelYaw = Math.atan2(-this.direction.x, -this.direction.z);
-    this.flight = lateral ? .39 + .018 * distance : .43 + Math.min(distance, 7) * .024;
+    this.flight = lateral ? .39 + .018 * distance : (kind === "turnaround" ? .55 : .43) + Math.min(distance, 7) * .024;
     this.touchdown = this.takeoff + this.flight;
     this.finish = this.touchdown + (lateral ? .34 : .46);
     this.speed = distance / (.5 * this.push + this.flight + .5 * this.brake);
     this.apex = 29 * this.flight ** 2 / 8;
-    this.yawChange = clamp(signedAngle(landingYaw - yaw), -.94, .94);
+    const turn = signedAngle(landingYaw - yaw);
+    this.yawChange = kind === "turnaround" ? turn : clamp(turn, -.94, .94);
+    this.landingTravel = kind === "turnaround"
+      ? this.direction.clone().applyAxisAngle(up, -landingYaw) : this.localTravel;
   }
 
   distance(t: number) {
@@ -48,6 +52,10 @@ export class ChimeraLeap {
   }
 
   facing(t: number) {
+    if (this.kind === "turnaround") {
+      const pivot = .10*smootherstep(t,.08,this.takeoff) + .90*smootherstep(t,this.takeoff-.07,this.touchdown);
+      return this.yaw + this.yawChange*pivot;
+    }
     return this.yaw + this.yawChange * smootherstep(t, .10, this.touchdown + .08);
   }
 
@@ -68,6 +76,8 @@ export class ChimeraTactics {
   private recentBlows = 0;
   private missed = 0;
   private threatTime = 0;
+  private rearTime = 0;
+  get needsTurnaround() { return this.rearTime >= .24 && (this.lastLeap !== "turnaround" || this.cooldown <= 0); }
   private cooldown = 0;
   private lastSide = 0;
   private lastLeap?: LeapKind;
@@ -82,8 +92,9 @@ export class ChimeraTactics {
   chargeCommitted() { this.chargeCooldown = 10.5; }
   circlingSpeed = 0;
 
-  observe(dt: number, player: Vector3, boss: Vector3, posture: SwordPosture, playerYaw?: number) {
+  observe(dt: number, player: Vector3, boss: Vector3, posture: SwordPosture, exposedRear: boolean, playerYaw?: number) {
     if (dt <= 0) return;
+    this.rearTime = exposedRear ? this.rearTime + dt : 0;
     if (this.previous) {
       this.step.subVectors(player, this.previous).setY(0);
       // Fixture resets and teleports are discontinuities, not sprint velocity.
@@ -119,6 +130,10 @@ export class ChimeraTactics {
   }
 
   chooseLeap(range: number, facing: number, recovering: boolean, lion: boolean, serpent: boolean): LeapKind | undefined {
+    if (this.rearTime > 0) {
+      if (this.needsTurnaround) return "turnaround";
+      return;
+    }
     if (this.cooldown > 0 || range > 7.4) return;
     // A hit string or a player tucked under the chest warrants making space.
     // Facing a sword in normal claw range is an opportunity to fight.
@@ -158,7 +173,7 @@ export class ChimeraTactics {
 
     // A sidestep cuts a chord around the player, maintaining striking range.
     // A retreat moves away along a narrow fan and makes room for a live head.
-    const angles = lateral ? [-1, 1] : [0, -.42, .42];
+    const angles = lateral ? [-1, 1] : kind === "turnaround" ? [-.72, .72] : [0, -.42, .42];
     let bestScore = -Infinity;
     let bestEnd = start.clone(), bestYaw = yaw, bestSide = 0;
     for (const angle of angles) {
@@ -171,7 +186,7 @@ export class ChimeraTactics {
         const offset = start.clone().sub(forecast);
         const projection = offset.dot(dir);
         const travel = -projection + Math.sqrt(Math.max(0, projection ** 2 + range ** 2 - offset.lengthSq()));
-        end = start.clone().addScaledVector(dir, clamp(travel, tailOnly ? 1.7 : 2.1, lion ? 4.7 : 6.8));
+        end = start.clone().addScaledVector(dir, clamp(travel, kind === "turnaround" ? 3 : tailOnly ? 1.7 : 2.1, lion ? 4.7 : 6.8));
       }
       const delta = forecast.clone().sub(end);
       const face = Math.atan2(-delta.x, -delta.z);
@@ -184,7 +199,7 @@ export class ChimeraTactics {
     }
     if (bestSide) this.lastSide = bestSide;
     this.lastLeap = kind;
-    this.cooldown = lateral ? 6.0 : 7.2;
+    this.cooldown = lateral ? 6.0 : kind === "turnaround" ? 4.0 : 7.2;
     this.recentBlows = this.missed = this.threatTime = 0;
     return new ChimeraLeap(kind, start.clone(), bestEnd, yaw, bestYaw);
   }

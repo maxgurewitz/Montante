@@ -361,6 +361,38 @@ const attackTargets = [
   ["charge", 0, -10], ["fang", 0, 3],
 ];
 
+test("a Chimera with a dead serpent bounds away from rear pressure and lands facing its attacker",()=>{
+  for(const hz of [30,120]) for(const ramOnly of [false,true]){
+    const boss=new Chimera(), player=new Vector3(.4,0,3.3);
+    try {
+      boss.update(1/hz,player);
+      if(ramOnly)cut(boss,boss.heads[0].mesh,0,boss.headHp[0]);
+      cut(boss,boss.heads[2].mesh,2,boss.headHp[2]);
+      let bound, landed=false, counter;
+      for(let i=0;i<6*hz;i++){
+        // Strike repeatedly while the rump remains in reach, including the gather.
+        if(!landed && i%Math.round(hz*.18)===0 && boss.root.position.distanceTo(player)<4.3)
+          cut(boss,boss.torso,undefined,.15);
+        boss.update(1/hz,player,"cut");
+        if(boss.locomotionLeap) {
+          bound??=boss.locomotionLeap;
+          assert.equal(boss.locomotionLeap,bound);
+          assert.equal(bound.kind,"turnaround");
+        } else if(bound && !landed){
+          landed=true;
+          assert.ok(boss.root.position.distanceTo(bound.end)<.02);
+          assert.ok(bound.end.distanceTo(player)>bound.start.distanceTo(player)+1.7);
+          const yaw=boss.root.rotation.y, toPlayer=player.clone().sub(boss.root.position).normalize();
+          assert.ok(new Vector3(-Math.sin(yaw),0,-Math.cos(yaw)).dot(toPlayer)>.95);
+        }
+        if(landed && boss.state==="rush"){counter=boss.attackHead;break;}
+      }
+      assert.ok(landed);
+      assert.equal(counter,ramOnly?1:0);
+    } finally {boss.dispose();}
+  }
+});
+
 test("sword hits recoil and wound the Chimera while each attack winds up and strikes", () => {
   for (const [move, x, z] of attackTargets) {
     const cues = [], boss = new Chimera(undefined, (name, stage) => cues.push([name, stage]));

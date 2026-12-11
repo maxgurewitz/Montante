@@ -399,7 +399,8 @@ export class Chimera {
       const {arc, u, height, gather, catchWeight} = bound;
       const travel=leap.localTravel;
       this.body.position.y += height/this.size - .34*gather - .27*catchWeight;
-      this.body.position.addScaledVector(travel, -.12*gather + .12*catchWeight);
+      this.body.position.addScaledVector(travel,-.12*gather).addScaledVector(leap.landingTravel,.12*catchWeight);
+      if (leap.kind==="turnaround") this.body.rotation.y+=Math.sign(leap.yawChange)*(.20*arc-.17*gather);
       const pitch=.19*gather + .30*arc*(1-2*u) - .23*catchWeight;
       this.body.rotation.x += travel.z*pitch;
       this.body.rotation.z -= travel.x*pitch;
@@ -508,7 +509,9 @@ export class Chimera {
         const travel=leap.localTravel;
         const leading=T.MathUtils.clamp(.5+.5*(travel.x*side+travel.z*(rear ? 1 : -1)),0,1);
         const releaseAt=leap.takeoff-.045-.17*leading;
-        const contactAt=leap.touchdown+.080*(1-leading);
+        const landing=leap.landingTravel;
+        const landingLead=T.MathUtils.clamp(.5+.5*(landing.x*side+landing.z*(rear ? 1 : -1)),0,1);
+        const contactAt=leap.touchdown+.080*(1-landingLead);
         const open=ease(this.timer,releaseAt,releaseAt+.13);
         const reach=ease(this.timer,contactAt-.16,contactAt);
         const tuck=Math.sin(Math.PI*bound.u)*(rear ? .54 : .37);
@@ -520,8 +523,9 @@ export class Chimera {
           folded.x+=travel.x*(.28*leading*bound.arc-.13*(1-leading)*tuck);
         target.copy(this.root.worldToLocal(leg.from.clone())).lerp(folded,open);
         target.lerp(this.root.worldToLocal(leg.to.clone()),reach);
-        const catching=Math.abs(travel.x)>Math.abs(travel.z) ? travel.x*side>0 : (rear ? travel.z>0 : travel.z<0);
-        if (this.timer>=leap.takeoff && this.timer-dt<leap.takeoff && !catching)
+        const pushing=Math.abs(travel.x)>Math.abs(travel.z) ? travel.x*side<0 : (rear ? travel.z<0 : travel.z>0);
+        const catching=Math.abs(landing.x)>Math.abs(landing.z) ? landing.x*side>0 : (rear ? landing.z>0 : landing.z<0);
+        if (this.timer>=leap.takeoff && this.timer-dt<leap.takeoff && pushing)
           this.pawContact?.(leg.from,"push",leap.travelYaw,leap.speed);
         if (this.timer>=contactAt && !leg.landed) {
           leg.landed=true;
@@ -950,9 +954,10 @@ export class Chimera {
       dz = player.z - p.z,
       dist = Math.hypot(dx, dz);
     let pace = 0;
-    this.tactics.observe(dt,player,p,posture,playerYaw);
     const target = Math.atan2(-dx,-dz);
     const diff = target-this.root.rotation.y, facing=Math.cos(diff);
+    const exposedRear = this.headHp[Serpent]<=0 && dist<7.4 && facing<-.18;
+    this.tactics.observe(dt,player,p,posture,exposedRear,playerYaw);
     const recovering=this.state==="rest" && this.timer>=def.rest*.78;
     if (targetAlive && !this.dead && this.stagger===0 && (this.state==="stalk" || recovering)) {
       const kind=this.tactics.chooseLeap(dist,facing,recovering,this.headHp[Lion]>0,this.headHp[Serpent]>0);
@@ -1377,7 +1382,8 @@ export class Chimera {
     const region:HitRegion=leg ? (leg.rear ? "hindleg" : "foreleg") :
       onSnake ? "serpent" : face>=0 ? "muzzle" : "barrel";
     const attacking=this.state==="wind" || this.state==="rush";
-    const recoilOnly=source==="sword" && attacking && !disablingHead;
+    const escaping=this.locomotionLeap?.kind==="turnaround" || (this.state==="stalk" && this.tactics.needsTurnaround);
+    const recoilOnly=source==="sword" && (attacking || escaping) && !disablingHead;
     const airborne=this.inPounce || (!!this.locomotionLeap && this.timer>=this.locomotionLeap.takeoff && this.timer<this.locomotionLeap.touchdown);
     // Blend a stagger out of the captured pose. During a continuing attack
     // layer the local deflection directly onto the moving skeleton.
