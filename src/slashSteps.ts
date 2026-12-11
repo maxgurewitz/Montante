@@ -1,4 +1,5 @@
 import { Euler, MathUtils, type Object3D, Quaternion, Vector3 } from "three";
+import { PivotSteps } from "./pivotSteps";
 import { humanFit } from "./humanFit";
 import { sprintSpeed, stanceFraction } from "./motion";
 
@@ -12,6 +13,12 @@ export class SlashSteps {
   drive = 0;
   catch = 0;
   landed?: number;
+  readonly pivotFeet=new PivotSteps();
+  pivotWeight=0;
+  private pivotAge=0;
+  private pivotTravel=0;
+  private pivotYaw=0;
+  private pivotDirection=0;
   private beatStart = 0;
   private beatEnd = 0;
   private beatOffset = 0;
@@ -25,6 +32,7 @@ export class SlashSteps {
 
   begin(boots: readonly Object3D[], phase: number, speed: number, side: number) {
     this.entrySpeed = speed;
+    this.pivotWeight=this.pivotDirection=0;
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
     this.lead = speed > .2 ? 1 - support : Number(side > 0);
@@ -35,6 +43,34 @@ export class SlashSteps {
       this.planted[i] = speed < .2 || (phase / tau + i * .5) % 1 < stanceFraction(Math.min(1, speed / sprintSpeed));
       this.drift[i].set(0,0,0);
     }
+  }
+
+  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number) {
+    const direction=Math.sign(turn);
+    if(this.pivotDirection===direction && this.pivotWeight>.05)return;
+    this.pivotDirection=direction;
+    this.pivotAge=this.pivotTravel=0;
+    this.pivotYaw=root.rotation.y;
+    for(const [i,boot] of boots.entries())boot.localToWorld(this.toes[i].copy(ball));
+    const height=this.toes[1].y-this.toes[0].y;
+    const support=Math.abs(height)>.035 ? Number(height<0) : Number(turn>0);
+    this.pivotFeet.startFromContacts(root,this.toes,support);
+    this.releaseContacts();
+  }
+
+  updatePivot(root:Object3D,dt:number,active:boolean) {
+    if(!this.pivotDirection || dt<=0)return;
+    const delta=root.rotation.y-this.pivotYaw;
+    const travel=Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)));
+    this.pivotYaw=root.rotation.y;
+    this.pivotAge+=dt;
+    this.pivotTravel+=travel;
+    const load=active ? MathUtils.smoothstep(travel/dt,.2,2.2) : 0;
+    this.pivotWeight=MathUtils.damp(this.pivotWeight,load,active ? 16 : 22,dt);
+    if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
+    // An ordinary turn catches its weight in roughly a quarter revolution.
+    // A sustained whirlwind spends longer rolling over each support foot.
+    this.pivotFeet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection);
   }
 
   releaseContacts() {
@@ -70,7 +106,7 @@ export class SlashSteps {
   }
 
   pose(stroke: number, cut: number) {
-    this.landed = undefined;
+    this.landed = this.pivotWeight>.5 ? this.pivotFeet.landed : undefined;
     this.coil = MathUtils.smootherstep(stroke,.015,.25) * (1-cut);
     this.drive = cut * (1-MathUtils.smootherstep(stroke,.57,.82));
     this.catch = MathUtils.smootherstep(stroke,.51,.69) * (1-MathUtils.smootherstep(stroke,.73,1));
@@ -123,7 +159,7 @@ export class SlashSteps {
     if (grounded) {
       if (!this.planted[i]) {
         this.toes[i].copy(toe);
-        this.landed = i;
+        if(this.pivotWeight<=.5)this.landed = i;
       }
       this.drift[i].subVectors(this.toes[i],toe).setY(0);
     }

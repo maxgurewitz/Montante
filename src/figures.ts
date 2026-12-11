@@ -1617,6 +1617,7 @@ export class Figure {
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const bodyLoad = armArc(gait?.special) ? 0 : load;
     const slash = gait?.slash;
+    const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
     const redirect = gait?.redirect;
     const steering = redirect ? THREE.MathUtils.smootherstep(redirect.age,0,.13) : 0;
     const bladeSide = redirect ? clamp(Math.sin(redirect.yaw+this.root.rotation.y)/.76,-1,1) : 0;
@@ -1721,6 +1722,15 @@ export class Figure {
       -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
+    if(slash && pivotWeight) {
+      const support=slash.pivotFeet.support ? 1 : -1;
+      hip.position.x+=.062*support*pivotWeight;
+      hip.position.y-=.047*pivotWeight;
+      const lead=(gait?.spin ?? 0)*pivotWeight;
+      hip.rotation.y+=.17*lead;
+      this.spine.node.rotation.y-=.25*lead;
+      this.head.node.rotation.y+=.20*lead;
+    }
     const reachGround = gait?.landingReach ?? 0;
     const glide = (gait?.glide ?? 0) * (1 - reachGround), kick = gait?.airKick ?? 0;
     hip.rotation.x -= .24*glide + .14*kick;
@@ -1924,7 +1934,7 @@ export class Figure {
         }
       }
       const spin = gait?.spin ?? 0;
-      if (spin) {
+      if (spin && !pivotWeight) {
         const crossing = i === (spin > 0 ? 0 : 1);
         target.y += (crossing ? 0.21 : 0.025) * Math.abs(spin);
         target.z += (crossing ? -0.18 : 0.11) * Math.abs(spin);
@@ -1946,6 +1956,7 @@ export class Figure {
       }
       if (slash && !impact)
         slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant);
+      if (slash && pivotWeight) target.lerp(slash.pivotFeet.ankles[i],pivotWeight);
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
         target.x = THREE.MathUtils.lerp(target.x, pivot.x, pivot.weight);
@@ -2023,6 +2034,7 @@ export class Figure {
       const sole = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(feet[i].pitch, soleYaws[i], 0, "YXZ"),
       );
+      if (slash && pivotWeight) sole.slerp(slash.pivotFeet.soles[i],pivotWeight);
       if (whirl) sole.slerp(whirl.feet.soles[i],orbit);
       if (entry) entry.rotation(entry.soles[i],sole);
       this.feet[i].node.quaternion

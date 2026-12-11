@@ -1,7 +1,7 @@
 import { MathUtils, Vector3, type Object3D } from "three";
 import { StumbleSteps } from "./stumble";
 import { WhirlwindEntry } from "./whirlwindEntry";
-import { WhirlwindSteps } from "./whirlwindSteps";
+import { PivotSteps } from "./pivotSteps";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 7.5;
@@ -51,7 +51,7 @@ export class AttackCircle {
 
 export class Whirlwind {
   readonly entryPose = new WhirlwindEntry();
-  readonly feet = new WhirlwindSteps();
+  readonly feet = new PivotSteps();
   flank = 1;
   bearing = 1.25;
   supportFoot = 1;

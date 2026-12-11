@@ -7,7 +7,7 @@ const up = new Vector3(0,1,0);
 // Measured from the ankle to the front of the boot where it bears weight.
 const ball = new Vector3(0,-humanFit.ankleY,-.13);
 
-export class WhirlwindSteps {
+export class PivotSteps {
   readonly ankles = [new Vector3(),new Vector3()];
   readonly soles = [new Quaternion(),new Quaternion()];
   phase = 0;
@@ -30,15 +30,23 @@ export class WhirlwindSteps {
   private readonly soleAngles = new Euler(0,0,0,"YXZ");
 
   start(root: Object3D, entry: WhirlwindEntry, foot: number) {
+    for(let i=0;i<2;i++){
+      const toe=this.anchors[i].copy(ball).applyQuaternion(entry.soles[i].last).add(entry.ankles[i].last);
+      root.localToWorld(toe);
+    }
+    this.startFromContacts(root,this.anchors,foot);
+  }
+
+  startFromContacts(root: Object3D, toes: readonly Vector3[], foot: number) {
     this.steps=this.angle=this.age=this.phase=this.beat=0;
     this.support=this.firstFoot=foot;
     this.landed=undefined;
     this.lastPosition.copy(root.position);
+    this.velocity.set(0,0,0);
     this.yaw=root.rotation.y;
     for(let i=0;i<2;i++){
-      const toe=this.anchors[i].copy(ball).applyQuaternion(entry.soles[i].last).add(entry.ankles[i].last);
-      root.localToWorld(toe);
-      toe.y=Math.max(groundY,toe.y);
+      this.anchors[i].copy(toes[i]);
+      this.anchors[i].y=Math.max(groundY,this.anchors[i].y);
     }
     this.lastSupportToe.copy(this.anchors[foot]);
   }

@@ -1060,3 +1060,61 @@ test("successive presses leading the blade around must catch its weight between 
     assert.ok(swing.pass>1);
   }
 });
+
+test("a wide held sweep commits one body turn and releases the sword across the front",async()=>{
+  const {StrokeAim,SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {Matrix4,Vector2}=await import("three");
+  for(const hz of [30,60,120])for(const direction of [-1,1])for(const fullCircle of [false,true]){
+    const grip=direction*1.95, heel=new Matrix4().makeRotationY(-grip).multiply(new Matrix4().makeRotationX(-Math.PI/2));
+    const cut=new SwingRedirect(heel,new Vector2(-direction*2,0),0);
+    const control=new StrokeAim();control.begin(0);
+    let facing=0,turns=0,most=0,through=false,loaded=false;
+    const guard=new Vector2(2.18,.94);
+    for(let i=1;i<4*hz;i++){
+      const inputTravel=i/hz*2*Math.PI;
+      const raw=direction*(fullCircle ? inputTravel : Math.min(inputTravel,Math.PI));
+      control.steer(Math.atan2(Math.sin(raw),Math.cos(raw)));
+      if(control.takeTurn()){
+        turns++;cut.turnWithBody(facing,control.bodyHeading-facing,true);
+      }else if(control.turning)cut.guideTurn(control.bodyHeading);
+      if(!turns)continue;
+      const last=facing;
+      facing=cut.advance(1/hz,facing,.55,1,guard);
+      most+=Math.abs(facing-last);
+      if(Math.abs(facing)>.5 && Math.abs(facing)<1.05 && Math.abs(cut.yaw+facing-grip)<.3)loaded=true;
+      if(direction*(cut.yaw+facing)<-.3)through=true;
+      assert.equal(cut.pass,0,"holding the control rearmed the blade");
+    }
+    assert.equal(turns,1);
+    assert.ok(loaded && through,"the blade should ride with the turn before crossing the body");
+    const expected = fullCircle ? 2*Math.PI : Math.PI;
+    assert.ok(Math.abs(facing-direction*expected)<.04 && most<expected+.07);
+    assert.ok(cut.done && cut.guardAt(facing)===-direction);
+  }
+});
+
+test("turning cut steps lift the crossing boot and transfer weight off the planted toe",async()=>{
+  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
+  const {humanFit}=await server.ssrLoadModule("/src/humanFit.ts");
+  const {Group}=await import("three"), ball=new Vector3(0,-humanFit.ankleY,-.13);
+  for(const direction of [-1,1]){
+    const root=new Group(), boots=[new Group(),new Group()];
+    boots.forEach((boot,i)=>{boot.position.set(i?.16:-.16,humanFit.ankleY,0);root.add(boot);});
+    const steps=new SlashSteps();steps.begin(boots,0,0,direction);
+    steps.beginPivot(root,boots,direction);
+    let transfers=0,lift=0,anchored=0,previousToe,previousSupport;
+    for(let i=1;i<=90;i++){
+      root.rotation.y=direction*Math.PI*i/90;
+      steps.updatePivot(root,1/120,true);
+      const feet=steps.pivotFeet, support=feet.support;
+      const toe=root.localToWorld(ball.clone().applyQuaternion(feet.soles[support]).add(feet.ankles[support]));
+      if(previousToe && previousSupport===support && steps.pivotWeight>.75){
+        assert.ok(toe.distanceTo(previousToe)<.002);anchored++;
+      }
+      previousToe=toe;previousSupport=support;
+      if(feet.landed!==undefined)transfers++;
+      lift=Math.max(lift,feet.ankles[1-support].y-humanFit.ankleY);
+    }
+    assert.ok(transfers>=1 && anchored>30 && lift>.12);
+  }
+});

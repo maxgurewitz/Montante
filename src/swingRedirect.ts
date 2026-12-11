@@ -23,21 +23,48 @@ const pivotAcceleration = MathUtils.degToRad(2000);
 const pivotSpeed = MathUtils.degToRad(490);
 const shortest = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
+// Side cuts within arm's reach can stay on the running track. For a wider
+// turn, follow the loaded shoulder across the yaw seam to the new target.
+export function strikeTurn(facing: number, heading: number, side: number, speed: number) {
+  const offset = shortest(heading - facing);
+  const threshold = MathUtils.degToRad(MathUtils.lerp(65, 92, MathUtils.smoothstep(speed, .6, 5)));
+  if (Math.abs(offset) < threshold) return 0;
+  return offset * side < 0 ? offset + Math.sign(side) * 2 * Math.PI : offset;
+}
+
 // Measure drag from the press that started this cut. Unwrapping the input
 // keeps a circle across the back of the fighter from flipping the correction.
 export class StrokeAim {
   private bearing = 0;
   private previous = 0;
   private travel = 0;
+  private bodySweep = false;
+  private sweepEnd?: number;
+  get turning() { return this.bodySweep; }
+  get sweepDirection() { return Math.sign(this.travel); }
+  get bodyHeading() { return this.bearing + (this.sweepEnd ?? this.travel); }
+
+  takeTurn() {
+    if (this.bodySweep || Math.abs(this.travel) < Math.PI * .5) return false;
+    this.bodySweep = true;
+    return true;
+  }
 
   begin(heading: number) {
     this.bearing = this.previous = heading;
     this.travel = 0;
+    this.bodySweep = false;
+    this.sweepEnd = undefined;
   }
 
   steer(heading: number) {
     this.travel += shortest(heading - this.previous);
     this.previous = heading;
+    // A circle can drive one full step-around. Further laps of the same
+    // held input cannot wind up another revolution or rearm damage.
+    const lap = 2 * Math.PI;
+    if (this.sweepEnd === undefined && Math.abs(this.travel) >= lap)
+      this.sweepEnd = Math.sign(this.travel) * lap;
     const reach = MathUtils.degToRad(40);
     return this.bearing + MathUtils.clamp(this.travel, -reach, reach);
   }
@@ -56,6 +83,8 @@ export class SwingRedirect {
   readonly velocity: Vector2;
   private readonly change = new Vector2();
   private target = 0;
+  private pivot?: { start: number; goal: number; grip: number; pitch: number; releasing: boolean };
+  get bodyTurn() { return !!this.pivot; }
   private strokeDirection = 0;
   private strokeStart: number;
   private furthest: number;
@@ -78,7 +107,31 @@ export class SwingRedirect {
     this.velocity = momentum.clone();
   }
 
+  turnWithBody(facing: number, travel: number, held: boolean) {
+    this.nextBearing = undefined;
+    const grip = shortest(this.yaw + facing);
+    this.pivot = { start: facing, goal: facing + travel, grip, pitch: this.pitch, releasing: false };
+    this.target = this.yaw - grip - travel;
+    const handDirection = Math.sign(this.velocity.x + this.pivotRate);
+    this.flank = Math.abs(grip) > .25 ? -Math.sign(grip) : handDirection || -Math.sign(travel);
+    if (held || !this.strokeDirection) {
+      this.strokeStart = this.furthest = this.yaw;
+      this.strokeDirection = this.flank;
+    }
+    this.done = false;
+  }
+
+  guideTurn(heading: number) {
+    const pivot = this.pivot;
+    if (!pivot || pivot.releasing) return false;
+    const move = shortest(heading - pivot.goal);
+    pivot.goal += move;
+    this.target -= move;
+    return true;
+  }
+
   aim(heading: number, side: number) {
+    this.pivot = undefined;
     // Keep this arc unwrapped once chosen. A fast blade may coast beyond the
     // antipode while braking; that must not silently reverse the command.
     const offset = shortest(-heading - this.yaw);
@@ -103,6 +156,7 @@ export class SwingRedirect {
   }
 
   steer(heading: number) {
+    if (this.pivot) return this.guideTurn(heading);
     if (this.nextBearing !== undefined) {
       this.nextBearing = heading;
       return true;
@@ -114,7 +168,7 @@ export class SwingRedirect {
   }
 
   canReturn() {
-    return this.flank * (this.yaw - this.target) >= catchArc;
+    return (!this.pivot || this.pivot.releasing) && this.flank * (this.yaw - this.target) >= catchArc;
   }
 
   private trackStroke() {
@@ -156,9 +210,21 @@ export class SwingRedirect {
       const maxSpeed = strokeSpeedLimit(pulse) * Math.min(1, (.29 + .71 * power) * rate);
       // Drive through the chosen bearing before lifting into the far guard.
       const follow = MathUtils.smoothstep((this.yaw - this.target) / guard, .02, .93);
-      const pitch = MathUtils.lerp(.035, guardPitch, follow);
+      let pitch = MathUtils.lerp(.035, guardPitch, follow);
+      let bladeGoal = end, carryRate = 0;
+      if (this.pivot) {
+        const pivot = this.pivot, remaining = pivot.goal - facing;
+        // Carry the two-handed grip around with the hips. In the last step
+        // the torso brakes and the hands let the edge pass the target.
+        const releaseArc = Math.min(1.45, Math.abs(pivot.goal - pivot.start) * .52);
+        const release = 1 - MathUtils.smootherstep(Math.abs(remaining), 0, releaseArc);
+        if (release > .01) pivot.releasing = true;
+        bladeGoal = this.target + remaining + MathUtils.lerp(pivot.grip, guard, release);
+        pitch = MathUtils.lerp(pivot.pitch, guardPitch, release) - .24 * Math.sin(Math.PI * release);
+        carryRate = -this.pivotRate;
+      }
       const catchTorque = torque * (1 - .53 * follow);
-      this.change.set(approachSpeed(end - this.yaw, acceleration*catchTorque, dt),
+      this.change.set(carryRate+approachSpeed(bladeGoal - this.yaw, acceleration*catchTorque, dt),
         approachSpeed(pitch - this.pitch, acceleration, dt)).clampLength(0, maxSpeed);
       // Catch the falling tip even during a hard horizontal reversal. Reserve
       // torque for the turn so both components respond on the input frame.
@@ -181,7 +247,9 @@ export class SwingRedirect {
       this.yaw += this.velocity.x * dt;
       this.trackStroke();
       this.pitch += this.velocity.y * dt;
-      const wanted = MathUtils.clamp(approachSpeed(shortest(-this.target-facing),pivotAcceleration,dt),-pivotSpeed,pivotSpeed);
+      const error = this.pivot ? this.pivot.goal-facing : shortest(-this.target-facing);
+      const speedLimit = this.pivot ? 5.4*rate : pivotSpeed;
+      const wanted = MathUtils.clamp(approachSpeed(error,pivotAcceleration,dt),-speedLimit,speedLimit);
       this.pivotRate += MathUtils.clamp(wanted-this.pivotRate,-pivotAcceleration*dt,pivotAcceleration*dt);
       facing += this.pivotRate * dt;
     }

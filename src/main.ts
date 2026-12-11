@@ -28,7 +28,7 @@ import {
   wingedSprintSpeed, sprintCameraEffort,
   type RunPose,
 } from "./motion";
-import { SwingRedirect, StrokeAim, catchArc } from "./swingRedirect";
+import { SwingRedirect, StrokeAim, catchArc, strikeTurn } from "./swingRedirect";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -1174,10 +1174,16 @@ function withinArmReach(point: T.Vector3) {
     arc.reach
   );
 }
-function startRedirect(heading: number) {
+function startRedirect(heading: number, heldTurn = 0) {
+  const facing=hero.root.rotation.y;
+  const loadedSide=Math.abs(bladeTurn.bodyRate)>1.4 ? Math.sign(bladeTurn.bodyRate) : side;
+  const turn=heldTurn || strikeTurn(facing,heading,loadedSide,velocity.length());
   hero.bladeHeel.updateWorldMatrix(true,false);
   gait.redirect ??= new SwingRedirect(hero.bladeHeel.matrixWorld, bladeTurn.velocity, bladeTurn.bodyRate, gait.spin, -side);
-  gait.redirect.aim(heading,side);
+  if(turn) {
+    gait.redirect.turnWithBody(facing,turn,!!heldTurn);
+    slashSteps.beginPivot(hero.root,groundDirt.boots,turn);
+  } else gait.redirect.aim(heading,side);
   setStrikeHeading(heading);
   spinTravel = 0;
 }
@@ -1189,7 +1195,8 @@ function redirectStrike(x: number, z: number) {
   // catch. Another press replaces that intention, even while braking.
   returnOnCatch = !gait.redirect?.awaitingCatch && Math.abs(delta(aimAngle,heading)) < .09;
   if (!returnOnCatch) {
-    if (!gait.redirect && swing < spinLock) setStrikeHeading(heading);
+    const continuingTurn=gait.redirect?.bodyTurn && Math.abs(delta(aimAngle,heading))<.55 && gait.redirect.guideTurn(heading);
+    if (continuingTurn || (!gait.redirect && swing < spinLock)) setStrikeHeading(heading);
     else startRedirect(heading);
   }
   return true;
@@ -1382,7 +1389,18 @@ function refineAim(x: number, z: number) {
     if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
   } else if (gait.slash && !offBalance() && !flight) {
     const heading = strokeAim.steer(stickHeading(x,z));
-    if (gait.redirect ? gait.redirect.steer(heading) : swing < slashDriveStart) {
+    if(!spinTravel && !strokeAim.turning && swing<slashArc.end) {
+      const facing=hero.root.rotation.y, raw=strokeAim.bodyHeading;
+      const offset=delta(facing,raw);
+      if(Math.abs(offset)>.68 && offset*strokeAim.sweepDirection>0 && strokeAim.takeTurn()){
+        returnOnCatch=false;
+        startRedirect(raw,offset);
+        return;
+      }
+    }
+    if(strokeAim.turning && gait.redirect?.bodyTurn){
+      if(gait.redirect.guideTurn(strokeAim.bodyHeading))setStrikeHeading(strokeAim.bodyHeading);
+    } else if (gait.redirect ? gait.redirect.steer(heading) : swing < slashDriveStart) {
       if (spinTravel) spinTravel += delta(aimAngle,heading);
       setStrikeHeading(heading);
     }
@@ -2437,14 +2455,9 @@ function updateHero(dt: number) {
       }
     }
     if (!gait.redirect && !gait.special && previous < spinLock && swing >= spinLock) {
-      const turn = delta(spinStart, aimAngle);
-      // A runner can cut across the direction of travel. Reserve a full
-      // spinning turn for aims that would take the blade around their back.
-      const spinThreshold = Math.PI * T.MathUtils.lerp(1/3, .64, T.MathUtils.smoothstep(entryVelocity.length(), .6, 5));
-      if (Math.abs(turn) > spinThreshold) {
-        // Rotate with the loaded edge. If the target is on the trailing side,
-        // carry the blade around the back before it crosses the target.
-        spinTravel = turn * side < 0 ? turn + side * 2 * Math.PI : turn;
+      spinTravel = strikeTurn(spinStart,aimAngle,side,entryVelocity.length());
+      if (spinTravel) {
+        slashSteps.beginPivot(hero.root,groundDirt.boots,spinTravel);
         // Give a full revolution time to read. Preserve the current pose
         // when extending its windup so a running entry cannot skip frames.
         const windup = Math.max(attack.windup, Math.abs(spinTravel) * 0.31);
@@ -2524,6 +2537,8 @@ function updateHero(dt: number) {
       ? Math.sign(spinTravel) *
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
+  gait.slash?.updatePivot(hero.root,dt,!unwinding && !gait.plant && !stagger && swing>=0 &&
+    (gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd));
   if (rebound && !flight) {
     const t = T.MathUtils.clamp(swing / cutEnd, 0, 1);
     player.y = 0.52 * Math.sin(Math.PI * t);
