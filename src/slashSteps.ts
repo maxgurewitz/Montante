@@ -30,9 +30,9 @@ export class SlashSteps {
   private readonly sole = new Quaternion();
   private readonly angles = new Euler(0, 0, 0, "YXZ");
 
-  begin(boots: readonly Object3D[], phase: number, speed: number, side: number) {
+  begin(boots: readonly Object3D[], phase: number, speed: number, side: number, continuing = false) {
     this.entrySpeed = speed;
-    this.pivotWeight=this.pivotDirection=0;
+    if (!continuing) this.pivotWeight=this.pivotDirection=0;
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
     this.lead = speed > .2 ? 1 - support : Number(side > 0);

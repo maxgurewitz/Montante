@@ -29,6 +29,7 @@ import {
   type RunPose,
 } from "./motion";
 import { SwingRedirect, StrokeAim, catchArc, strikeTurn } from "./swingRedirect";
+import { WheelingStroke } from "./wheelingStroke";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -290,6 +291,7 @@ const slashSteps = new SlashSteps();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "wheeling-sword", label: "Wheeling sword combat", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
@@ -307,6 +309,8 @@ const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
+const wheelControl = el("wheel-enabled") as HTMLInputElement;
+el("wheel-setting").hidden = !devFixtures;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
 let fixtureAimLead: number = greatbow.aimLead;
@@ -1191,6 +1195,12 @@ function redirectStrike(x: number, z: number) {
   if (!gait.slash || unwinding || flight || gait.special || offBalance() || Math.hypot(x,z)<.2) return false;
   const heading = stickHeading(x,z);
   strokeAim.begin(heading);
+  if (gait.wheel) {
+    gait.wheel.aim(heading, side, velocity.length());
+    gait.wheel.link();
+    setStrikeHeading(heading);
+    return true;
+  }
   // A repeated press at the same target asks for one backhand out of the
   // catch. Another press replaces that intention, even while braking.
   returnOnCatch = !gait.redirect?.awaitingCatch && Math.abs(delta(aimAngle,heading)) < .09;
@@ -1213,6 +1223,7 @@ function strike(x: number, z: number) {
   cancelPickup();
   spinStart = hero.root.rotation.y;
   gait.redirect = undefined;
+  gait.wheel = undefined;
   gait.special = leapStrike();
   gait.slash = undefined;
   slamUntil = -Infinity;
@@ -1270,6 +1281,8 @@ function strike(x: number, z: number) {
     if (!gait.bladeTurn) { bladeTurn.velocity.set(0,0); bladeTurn.bodyRate=0; }
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
+    if (devFixtures && wheelControl.checked)
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, entryVelocity.length());
   }
   swing = 0;
   sound.windup();
@@ -1350,6 +1363,8 @@ function updateAttackTiming() {
 }
 function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
+  if (scenario?.id === "wheeling-sword") wheelControl.checked = true;
+  else if (fixture?.id === "wheeling-sword") wheelControl.checked = false;
   fixture = scenario;
   if (needsReset) reset();
   if (!scenario) beginReward();
@@ -1374,7 +1389,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && requestedFixture==="lighting-study" && lightingStudy()) startRun(fixture);
+  if (mode === "ready" && (lightingStudy() || fixture?.id === "wheeling-sword") && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1389,6 +1404,13 @@ function refineAim(x: number, z: number) {
     if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
   } else if (gait.slash && !offBalance() && !flight) {
     const heading = strokeAim.steer(stickHeading(x,z));
+    if (gait.wheel) {
+      strokeAim.takeTurn();
+      const bearing = strokeAim.turning ? strokeAim.bodyHeading : heading;
+      gait.wheel.steer(delta(aimAngle, bearing));
+      setStrikeHeading(bearing);
+      return;
+    }
     if(!spinTravel && !strokeAim.turning && swing<slashArc.end) {
       const facing=hero.root.rotation.y, raw=strokeAim.bodyHeading;
       const offset=delta(facing,raw);
@@ -2122,6 +2144,7 @@ function updateHero(dt: number) {
   hurt = Math.max(0, hurt - dt * 3);
   const directedGuard = gait.redirect && swing < 0;
   if (swing < 0 || unwinding || flight || gait.special || knockdown) gait.redirect = undefined;
+  if (swing < 0 || flight || gait.special || knockdown || whirlwind.active) gait.wheel = undefined;
   if (knockdown) {
     const wasGrounded = knockdown.landed;
     const finished = knockdown.update(dt, clock);
@@ -2160,7 +2183,7 @@ function updateHero(dt: number) {
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
   if(pickup && !flight && !stagger && swing<0)approachPickup(dt);
-  if (!gait.redirect && !gait.special && !unwinding && swing >= 0 && swing < spinLock)
+  if (!gait.redirect && !gait.wheel && !gait.special && !unwinding && swing >= 0 && swing < spinLock)
     updateAttackTiming();
   const freeFacing = swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end);
   const speedBefore = velocity.length();
@@ -2382,7 +2405,7 @@ function updateHero(dt: number) {
       (phaseStep > 0 ? normalStep/phaseStep : 1);
     gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -2396,6 +2419,14 @@ function updateHero(dt: number) {
   }
   const attackRate = berserker?.attackRate(clock) ?? 1;
   const attackDt = dt * attackRate;
+  function advanceCutStep(stepDistance: number, stepHeading: number) {
+    if (!stepDistance || stagger?.obstacle) return;
+    const oldX=player.x, oldZ=player.z;
+    const left = moveRunner(-Math.sin(stepHeading) * stepDistance, -Math.cos(stepHeading) * stepDistance, dt);
+    if (gait.galeEntry && !gait.special && dt>0 && !stagger?.obstacle)
+      cutLungeVelocity.set((player.x-oldX)/dt,(player.z-oldZ)/dt).clampLength(0,10);
+    if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
+  }
   if (whirlwind.active) {
     const pass=whirlwind.pass;
     hero.root.rotation.y+=whirlwind.advance(dt,attackRate);
@@ -2415,6 +2446,7 @@ function updateHero(dt: number) {
     contactInterval.set(0, 1);
   } else if (unwinding) {
     swing = Math.max(0, swing - (attackDt * cutStart) / 0.14);
+    if (gait.wheel) gait.wheel.phase = swing;
     if (swing === 0) {
       swing = -1;
       unwinding = false;
@@ -2433,6 +2465,29 @@ function updateHero(dt: number) {
       swing = -1;
       leavingFollowThrough = false;
       side *= -1;
+    }
+  } else if (gait.wheel && swing >= 0) {
+    const wheel = gait.wheel, pass = wheel.pass;
+    let previous = swing;
+    wheel.advance(attackDt, attack.carry, attack.brace);
+    if (wheel.pass !== pass) {
+      finishWounds(0, true);
+      beginBladePass();
+      side *= -1;
+      previous = 0;
+      entryVelocity.copy(velocity);
+      updateAttackTiming();
+      slashSteps.begin(groundDirt.boots, gait.phase, speed, side, true);
+    }
+    swing = wheel.phase;
+    if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate);
+    hero.root.rotation.y = wheel.facing;
+    advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.facing);
+    if (previous < slashDriveStart && swing >= slashDriveStart) sound.swing(false, attack.carry, side);
+    cutting = swordContactInterval(previous, swing, undefined, contactInterval);
+    if (swing >= 1) {
+      side *= -1;
+      swing = -1;
     }
   } else if (swing >= 0) {
     const previous = swing;
@@ -2494,14 +2549,7 @@ function updateHero(dt: number) {
     const stepDistance = gait.slash
       ? (cutProgress(swing) - cutProgress(previous)) * gait.slash.passDistance(speed)
       : 0;
-    if (stepDistance && !stagger?.obstacle) {
-      const oldX=player.x, oldZ=player.z;
-      const heading = redirect ? hero.root.rotation.y : aimAngle;
-      const left = moveRunner(-Math.sin(heading) * stepDistance, -Math.cos(heading) * stepDistance, dt);
-      if (gait.galeEntry && !gait.special && dt>0 && !stagger?.obstacle)
-        cutLungeVelocity.set((player.x-oldX)/dt,(player.z-oldZ)/dt).clampLength(0,10);
-      if (stagger?.obstacle) catchingFoot = advanceObstacleCatch(left);
-    }
+    advanceCutStep(stepDistance, redirect ? hero.root.rotation.y : aimAngle);
     // Let the air crest meet the fastest part of the cut. Slams keep their
     // separate downstroke cue from the moment the sword starts descending.
     const swishPhase = gait.special ? cutStart : slashDriveStart;
@@ -2530,7 +2578,7 @@ function updateHero(dt: number) {
     gait.plant.x = dx * Math.cos(yaw) - dz * Math.sin(yaw);
     gait.plant.z = dx * Math.sin(yaw) + dz * Math.cos(yaw);
   }
-  gait.spin = gait.redirect
+  gait.spin = gait.wheel ? T.MathUtils.clamp(gait.wheel.yawRate / 7, -1, 1) : gait.redirect
     ? T.MathUtils.lerp(gait.redirect.entrySpin,.7*T.MathUtils.clamp(gait.redirect.pivotRate/8,-1,1),
       T.MathUtils.smootherstep(gait.redirect.age,0,.13))
     : spinTravel && swing > spinLock && swing < cutEnd
@@ -2538,13 +2586,14 @@ function updateHero(dt: number) {
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
   gait.slash?.updatePivot(hero.root,dt,!unwinding && !gait.plant && !stagger && swing>=0 &&
-    (gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd));
+    (gait.wheel ? Math.abs(gait.wheel.yawRate) > .3 : gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd));
   if (rebound && !flight) {
     const t = T.MathUtils.clamp(swing / cutEnd, 0, 1);
     player.y = 0.52 * Math.sin(Math.PI * t);
     gait.air = player.y / 0.7;
   }
   if (swing < 0) {
+    gait.wheel = undefined;
     gait.slash = undefined;
     gait.special = undefined;
     rebound = false;
@@ -3158,7 +3207,7 @@ function reset() {
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();bombs.reset();enemyProjectiles.clear();vultureAcid?.clear();
-  gait.bladeTurn=undefined;gait.redirect=undefined;
+  gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
   delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");

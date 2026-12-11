@@ -1118,3 +1118,62 @@ test("turning cut steps lift the crossing boot and transfer weight off the plant
     assert.ok(transfers>=1 && anchored>30 && lift>.12);
   }
 });
+
+test("wheeling cuts carry blade velocity through each shoulder and settle after the last input", async () => {
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  for (const side of [-1, 1]) {
+    const sample = (phase, flank) => {
+      const wheel = new WheelingStroke(0, 0, flank, 0);
+      wheel.phase = phase;
+      return wheel.blade(new Vector3(), flank, 2.16, .94);
+    };
+    const endpoint = sample(1, side);
+    assert.ok(endpoint.distanceTo(sample(0, -side)) < 1e-8);
+    const before = endpoint.clone().sub(sample(.999, side)).multiplyScalar(1000);
+    const after = sample(.001, -side).sub(endpoint).multiplyScalar(1000);
+    assert.ok(before.length() > 1 && before.angleTo(after) < .07);
+    assert.ok(sample(.23, side).z > .6 && sample(.58, side).z < -.85);
+  }
+  for (const hz of [30, 60, 120]) {
+    const wheel = new WheelingStroke(0, 0, 1, 0);
+    let time = 0;
+    while (wheel.phase < 1 && time < 5) {
+      if (time > .5 && time < .8) wheel.link();
+      wheel.advance(1/hz, 0, 0);
+      time += 1/hz;
+    }
+    assert.equal(wheel.pass, 1, "repeated requests before one crossing get one follow-up");
+    assert.equal(wheel.phase, 1);
+    assert.ok(time > 2.4 && time < 2.7);
+  }
+});
+
+test("the wheeling hilt rises above the shoulder and stays in both hands through linked cuts", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  hero.setSwordPoint(true);
+  for (const speed of [0, 1]) {
+    const wheel = new WheelingStroke(0, 0, 1, speed);
+    const gait = { wheel, phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: speed, brace: 0 };
+    gait.slash = new SlashSteps();
+    gait.slash.begin(hero.feet.map(foot => foot.node), 0, speed * 7.5, 1);
+    let last, high = -Infinity;
+    for (let frame = 0; frame < 360 && wheel.phase < 1; frame++) {
+      if (frame === 90) wheel.link();
+      wheel.advance(1/120, speed, 0);
+      gait.phase += .09 * speed;
+      hero.animate(frame/120, speed, wheel.phase, wheel.pass ? -1 : 1, 0, gait);
+      const grip = hero.palmAt(1, new Vector3());
+      high = Math.max(high, grip.y - hero.arms[1].node.getWorldPosition(new Vector3()).y);
+      assert.ok(hero.palmAt(0, new Vector3()).distanceTo(hero.weapon.node.localToWorld(new Vector3(0, -.181, 0))) < .008);
+      const tipY = hero.bladeTip.getWorldPosition(new Vector3()).y;
+      assert.ok(tipY > 0, JSON.stringify({speed, frame, phase:wheel.phase, gripY:grip.y, tipY}));
+      if (last) assert.ok(last.distanceTo(grip) < .12, "hilt hopped between frames");
+      last = grip;
+    }
+    assert.ok(high > .14);
+  }
+});

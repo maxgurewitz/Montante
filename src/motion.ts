@@ -1,5 +1,6 @@
 import { MathUtils, Vector2, Vector3, type Quaternion, type Matrix4 } from "three";
 import type { SwingRedirect } from "./swingRedirect";
+import type { WheelingStroke } from "./wheelingStroke";
 import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
@@ -195,6 +196,7 @@ export function armArc(move: RunPose["special"]) {
 }
 export interface RunPose {
   slash?: SlashSteps;
+  wheel?: WheelingStroke;
   bladeTurn?: BladeTurn;
   redirect?: SwingRedirect;
   strideScale?: number;

@@ -1615,7 +1615,8 @@ export class Figure {
     if (whirl) whirl.feet.update(this.root,whirl.age,whirl.angle,whirl.direction);
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
-    const bodyLoad = armArc(gait?.special) ? 0 : load;
+    const wheel = gait?.wheel;
+    const bodyLoad = armArc(gait?.special) ? 0 : wheel ? .34 * load : load;
     const slash = gait?.slash;
     const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
     const redirect = gait?.redirect;
@@ -1701,6 +1702,19 @@ export class Figure {
       this.spine.node.rotation.y -= .28*turn;
       this.spine.node.rotation.x += .12*coil - .16*thrust;
       this.spine.node.rotation.z -= 1.05*transfer;
+    }
+    if (wheel) {
+      const roll = d * Math.sin(Math.PI * a) * Math.cos(2 * Math.PI * a);
+      hip.position.x += .053 * roll;
+      hip.position.y -= .046 * wheel.reach;
+      // Straighten through the travelling step to carry the long point clear
+      // of the ground, including with the graft and a full sprinting lean.
+      hip.rotation.x += .24 * drive * wheel.reach;
+      this.spine.node.rotation.x += (.50 * lean + .22 * drive) * wheel.reach;
+      hip.rotation.y += .24 * roll;
+      this.spine.node.rotation.y += .36 * roll;
+      this.spine.node.rotation.z -= .12 * roll;
+      this.spine.node.rotation.x += .12 * wheel.lift;
     }
     if (redirect) {
       // Carry the chest with the blade; the hips counterbalance the weight
@@ -2089,6 +2103,11 @@ export class Figure {
       Math.sin(pitch),
       -Math.cos(yaw) * Math.cos(pitch),
     );
+    if (wheel) {
+      wheel.blade(blade, d, rightYaw, rightPitch);
+      blade.y += .16 * drive * THREE.MathUtils.smoothstep(-blade.y, 0, .30);
+      blade.normalize();
+    }
     const special = gait?.special;
     const armAim = special === "backSlam" ? gait?.armAim ?? 0 : 0;
     const lift = special === "backSlam" ? wind ** 1.45 : wind;
@@ -2144,7 +2163,7 @@ export class Figure {
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
-    const grasp = THREE.MathUtils.smootherstep(load, 0.02, 0.63);
+    const grasp = wheel ? wheel.reach : THREE.MathUtils.smootherstep(load, 0.02, 0.63);
     const leftGuard = (1-guardSide)*.5;
     const wrist = new THREE.Vector3(
       .137 - .295*leftGuard + .009*stride,
@@ -2169,6 +2188,13 @@ export class Figure {
       ),
       grasp,
     );
+    if (wheel) {
+      // The fists describe a smaller loop inside the tip's arc. Lift them
+      // clear of the breastplate as the blade folds above the shoulder.
+      wrist.x += d * .18 * wheel.lift;
+      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach;
+      wrist.z -= .085 * wheel.reach;
+    }
     if (redirect) {
       const catchGrip = new THREE.Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
       catchGrip.addScaledVector(this.arms[0].node.position,.5).addScaledVector(this.arms[1].node.position,.5);
