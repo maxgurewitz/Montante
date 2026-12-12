@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist-qa",
     "preview:qa": "vite preview --base=/qa/ --outDir dist-qa",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "study:wheel": "node tools/capture_motion.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@breezystack/lamejs": "1.2.7",
     "@types/three": "^0.180.0",
+    "playwright-core": "1.62.1",
     "typescript": "~5.9.3",
     "vite": "^7.2.0"
   }

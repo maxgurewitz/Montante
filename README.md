@@ -19,6 +19,17 @@ pnpm dev
 
 Open the URL printed by Vite. On a phone connected to the same Wi-Fi, use the network URL and turn the phone to landscape. WebGL 2 is required. To type-check and bundle the game, run `pnpm build`. Use `pnpm preview` to serve the bundle.
 
+### Replaying the motion study
+
+Run `pnpm study:wheel game-take.json` to replay the fixed QA inputs and export the final body and prop transforms at 30 fps. The tool starts its own local server and uses installed Chrome. Set `CHROME_PATH` to choose another Chromium executable. To compare that capture with the tracked reference using the Game Motion Study skill, use the following command.
+
+```sh
+python3 ~/.codex/skills/game-motion-study/scripts/compare_tracks.py \
+  tools/studies/wheel-footwork.json game-take.json -o comparison.svg --poses 0 136 273
+```
+
+The source and game takes share an opening shoe anchor, a standing-height scale and an elapsed timebase. The performances have independent timing. The source supplies tracked body and foot positions. The game export also includes the hands, elbows and prop.
+
 ### Writing fairy dialogue
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
