@@ -197,6 +197,7 @@ export function armArc(move: RunPose["special"]) {
 export interface RunPose {
   slash?: SlashSteps;
   wheel?: WheelingStroke;
+  wheelGuard?: boolean;
   bladeTurn?: BladeTurn;
   redirect?: SwingRedirect;
   strideScale?: number;

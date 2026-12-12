@@ -2482,7 +2482,7 @@ function updateHero(dt: number) {
       slashSteps.begin(groundDirt.boots, gait.phase, speed, side, true);
     }
     swing = wheel.phase;
-    if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate);
+    if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate, true);
     hero.root.rotation.y = wheel.facing;
     advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.facing);
     if (previous < slashDriveStart && swing >= slashDriveStart) sound.swing(false, attack.carry, side);
@@ -2589,7 +2589,7 @@ function updateHero(dt: number) {
       : 0;
   gait.slash?.updatePivot(hero.root,dt,!unwinding && !gait.plant && !stagger && swing>=0 &&
     (gait.wheel ? Math.abs(gait.wheel.yawRate) > .3 : gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd),
-    gait.wheel && side > 0 ? gait.wheel.handWeight : 0);
+    gait.wheel?.handWeight ?? 0);
   if (rebound && !flight) {
     const t = T.MathUtils.clamp(swing / cutEnd, 0, 1);
     player.y = 0.52 * Math.sin(Math.PI * t);
@@ -2621,6 +2621,8 @@ function updateHero(dt: number) {
       bombs.hand.visible=pose.holding;
     } else clearBombCast();
   }
+  gait.wheelGuard = devFixtures && wheelControl.checked && swing < 0 &&
+    !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(bombCast){
     hero.supportPalm(bombs.hand.position);

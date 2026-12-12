@@ -769,7 +769,7 @@ export class Figure {
         hurt,
         gait,
       );
-      this.fitGrips(gait?.wheel?.palmRoll, gait?.wheel && d > 0 ? greatsword.pommel + .035 : undefined);
+      this.fitGrips(gait?.wheel?.palmRoll, gait?.wheel ? greatsword.pommel + .035 : undefined);
       this.cloth!.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
@@ -1617,13 +1617,13 @@ export class Figure {
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const wheel = gait?.wheel;
-    const raisedHilt = wheel && d > 0 ? wheel.raisedHilt : 0;
-    const risingArm = wheel && d > 0 ? wheel.handWeight : 0;
-    const handSpacing = .181 + .071 * risingArm * (1 - .44 * raisedHilt);
+    const raisedHilt = wheel ? wheel.raisedHilt * (d > 0 ? 1 : .62) : 0;
+    const wheelWeight = wheel?.handWeight ?? 0;
+    const handSpacing = .181 + .071 * wheelWeight * (1 - .44 * raisedHilt);
     // The shoulder girdle rises with the overhead grip. The arm sockets
     // descend to their bind height as the hands cross the breastplate.
     for (const arm of this.arms) arm.node.position.y = body.shoulderY - body.spineY + .047 * raisedHilt;
-    const bodyLoad = armArc(gait?.special) ? 0 : wheel ? .34 * load : load;
+    const bodyLoad = armArc(gait?.special) || wheel ? 0 : load;
     const slash = gait?.slash;
     const pivotWeight=(!gait?.plant && !gait?.impact && !whirl) ? slash?.pivotWeight ?? 0 : 0;
     const redirect = gait?.redirect;
@@ -1693,7 +1693,13 @@ export class Figure {
         lean * Math.sin(travel) -
         d * bodyLoad * (0.1 + 0.09 * brace),
     );
-    if (slash) {
+    // Keep the left shoulder open as a single wheel settles. Squaring up
+    // with the hilt still across the body drives the elbows into each other.
+    const leftCatch = (wheel || gait?.wheelGuard) && (d > 0 ? a > .5 : a < .5)
+      ? (1 - wheelWeight) * (1 - drive) : 0;
+    hip.rotation.y += .23 * leftCatch;
+    this.spine.node.rotation.y += .76 * leftCatch;
+    if (slash && !wheel) {
       // Coil over the catching boot, cross the hips under the cutting edge,
       // then let the following leg collect the body's weight.
       const { coil, drive: thrust, catch: follow } = slash;
@@ -1711,38 +1717,26 @@ export class Figure {
       this.spine.node.rotation.z -= 1.05*transfer;
     }
     if (wheel) {
-      const roll = d * Math.sin(Math.PI * a) * Math.cos(2 * Math.PI * a);
-      this.spine.node.rotation.y += wheel.chestAim;
-      hip.position.x += .053 * roll;
-      hip.position.y -= .046 * wheel.reach;
-      // Straighten through the travelling step to carry the long point clear
-      // of the ground, including with the graft and a full sprinting lean.
-      hip.rotation.x += .24 * drive * wheel.reach;
-      this.spine.node.rotation.x += (.50 * lean + .22 * drive) * wheel.reach;
-      if (d > 0) {
-        // The belt starts across while the hands are still high. The ribs
-        // unwind later and the near shoulder follows the hands into the catch.
-        const hipsAcross = THREE.MathUtils.smootherstep(a, .19, .52);
-        const chestAcross = THREE.MathUtils.smootherstep(a, .32, .67);
-        const settle = THREE.MathUtils.smootherstep(a, .42, .65) * (1 - THREE.MathUtils.smootherstep(a, .70, .91));
-        const stepSide = slash?.lead === 0 ? -1 : 1;
-        const shift = stepSide * (.24 * hipsAcross - .13) * risingArm * (1 - pivotWeight);
-        hip.position.x += shift * Math.cos(travel);
-        hip.position.z -= shift * across;
-        hip.position.y += .065 * raisedHilt - .085 * settle;
-        const unwind = risingArm * (1 - .72 * THREE.MathUtils.smootherstep(a, .62, .78));
-        hip.rotation.y += unwind * (.85 * hipsAcross - .40);
-        this.spine.node.rotation.y += unwind * (.90 * chestAcross - .42);
-        this.spine.node.rotation.z += risingArm * (.22 * chestAcross - .08);
-        this.spine.node.rotation.x += .19 * (slash?.drive ?? 0) - .14 * settle;
-      } else {
-        hip.rotation.y += .24 * roll;
-        this.spine.node.rotation.y += .36 * roll;
-      }
-      this.spine.node.rotation.z -= .12 * roll;
-      this.spine.node.rotation.x += .12 * wheel.lift;
-      this.spine.node.rotation.x = THREE.MathUtils.lerp(this.spine.node.rotation.x, -.12 - .18 * drive, .78 * raisedHilt);
-      this.spine.node.rotation.z -= .10 * raisedHilt;
+      // One weight transfer for each pass. Before touchdown the stance leg
+      // carries the hips. Then let the rib cage keep travelling over the plant.
+      const settle = wheel.settle;
+      const support = (slash?.lead ?? Number(d > 0)) ? 1 : -1;
+      const shift = support * wheelWeight * (.21 * wheel.transfer - .105) * (1 - pivotWeight) * (1 - mobile);
+      const wind = THREE.MathUtils.smootherstep(a, .04, .24) * (1 - wheel.transfer);
+      const turn = d * wheelWeight;
+      const hips = THREE.MathUtils.smootherstep(a, .14, .45);
+      const chest = THREE.MathUtils.smootherstep(a, .34, .64);
+      const recover = THREE.MathUtils.smootherstep(a, .66, .95);
+      hip.position.x += shift * Math.cos(travel);
+      hip.position.z -= shift * across + .085 * settle - .035 * wind;
+      hip.position.y -= (.104 * wheelWeight + .08 * settle - .067 * wind) * (1 - .52 * mobile);
+      hip.rotation.y += turn * (-.37 + .81 * hips - .07 * recover);
+      hip.rotation.z += .38 * shift;
+      hip.rotation.x += .26 * drive * wheelWeight - .13 * settle;
+      this.spine.node.rotation.y += wheel.chestAim + turn * (-.37 + 1.01 * chest - .27 * recover);
+      this.spine.node.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
+      this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * wheelWeight
+        + .105 * wind - .15 * settle;
     }
     if (redirect) {
       // Carry the chest with the blade; the hips counterbalance the weight
@@ -1761,7 +1755,7 @@ export class Figure {
         bodyLoad * 0.2 -
         0.37 * gather +
         0.3 * crouch,
-      -0.07 - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
+      -0.07 - .54 * leftCatch - this.spine.node.rotation.y * 0.27 - 0.025 * Math.sin(time * 1.8),
       -0.011,
     );
     if(slash && pivotWeight) {
@@ -1770,8 +1764,16 @@ export class Figure {
       // Follow the actual loaded ankle as it travels around the pivot. At
       // the support exchange the load envelope fades out on both feet.
       const ankle = slash.pivotFeet.ankles[slash.pivotFeet.support];
-      hip.position.x += pivotWeight * supportLoad * THREE.MathUtils.lerp(.062 * support, .64 * ankle.x, risingArm);
-      hip.position.z += pivotWeight * supportLoad * risingArm * .32 * ankle.z;
+      hip.position.x += pivotWeight * supportLoad * THREE.MathUtils.lerp(.062 * support, .64 * ankle.x, wheelWeight);
+      hip.position.z += pivotWeight * supportLoad * wheelWeight * .32 * ankle.z;
+      if (wheel) {
+        // At the exchange, balance between the two feet. Snapping back to
+        // the root here can lock the trailing knee and pop the pelvis up.
+        const free = slash.pivotFeet.ankles[1 - slash.pivotFeet.support];
+        const balance = pivotWeight * wheelWeight * (1 - supportLoad) * (1 - mobile);
+        hip.position.x += balance * clamp(.28 * (ankle.x + free.x), -.16, .16);
+        hip.position.z += balance * clamp(.28 * (ankle.z + free.z), -.16, .16);
+      }
       hip.position.y-=.047*pivotWeight;
       const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
       hip.rotation.y+=.17*lead;
@@ -2002,7 +2004,7 @@ export class Figure {
         feet[i].pitch+=.30*fitting.footLift*(1-fitting.press);
       }
       if (slash && !impact)
-        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, risingArm);
+        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, wheelWeight);
       if (slash && pivotWeight) target.lerp(slash.pivotFeet.ankles[i],pivotWeight);
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
@@ -2138,15 +2140,12 @@ export class Figure {
     );
     if (wheel) {
       wheel.blade(blade, d, rightYaw, rightPitch);
-      if (d > 0 && blade.y < 0) {
+      if (blade.y < 0) {
         // Budget the same vertical drop for the long graft. The point can
         // hang below the pommel without burying the extra length in the dirt.
         const slope = blade.y * greatsword.tip / this.bladeTip.position.y;
         const flat = Math.sqrt((1 - slope * slope) / (1 - blade.y * blade.y));
         blade.set(blade.x * flat, slope, blade.z * flat);
-      } else if (d < 0) {
-        blade.y += .16 * drive * THREE.MathUtils.smoothstep(-blade.y, 0, .30);
-        blade.normalize();
       }
     }
     const special = gait?.special;
@@ -2229,13 +2228,8 @@ export class Figure {
       ),
       grasp,
     );
-    if (wheel && d > 0) {
-      wheel.poseRisingGrip(wrist, bladeInChest, handSpacing);
-    } else if (wheel) {
-      wrist.x += d * .18 * wheel.lift;
-      wrist.y += (.22 + .17 * wheel.lift) * wheel.lift + .29 * wheel.reach;
-      wrist.z -= .085 * wheel.reach;
-    }
+    wrist.z -= .035 * leftCatch;
+    wheel?.poseGrip(wrist, bladeInChest, handSpacing, d);
     if (redirect) {
       const catchGrip = new THREE.Vector3(.17*bladeInChest.x,-.20+.06*bladeInChest.y,-.32);
       catchGrip.addScaledVector(this.arms[0].node.position,.5).addScaledVector(this.arms[1].node.position,.5);
@@ -2291,7 +2285,7 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
-    const lowWheel = wheel && d > 0 && blade.y < 0;
+    const lowWheel = wheel && blade.y < 0;
     if ((special && a >= cutStart) || lowWheel) {
       const handHeight =
         this.root.position.y +
@@ -2327,12 +2321,13 @@ export class Figure {
     if (sprintCarry > 0)
       rightElbow.lerp(new THREE.Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
     const leftElbow = new THREE.Vector3(-1, -.39, .3);
-    if (risingArm) {
-      // Frame the head with independently bent elbows. As the hands come
-      // across the chest the leading elbow stays forward and the other folds.
-      const fold = THREE.MathUtils.smootherstep(a, .37, .66);
-      rightElbow.lerp(new THREE.Vector3(.92 - .54 * fold, .57 - .84 * fold, .13 - .93 * fold), risingArm);
-      leftElbow.lerp(new THREE.Vector3(-.78, .40 - 1.16 * fold, .17 + .31 * fold), risingArm);
+    if (leftCatch) rightElbow.lerp(new THREE.Vector3(.75, -.55, -.8), leftCatch);
+    if (wheel) {
+      // The outside arm folds first. Both elbows stay on their own side of
+      // the sternum while the lower hand rolls into the next pass.
+      const spread = .80 + .16 * raisedHilt;
+      rightElbow.lerp(new THREE.Vector3(spread, -.65 + 1.08 * raisedHilt, .24 - .4 * wheel.settle), wheelWeight);
+      leftElbow.lerp(new THREE.Vector3(-spread, -.69 + 1.19 * raisedHilt, .23 - .28 * wheel.settle), wheelWeight);
     }
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if(fitting && (fitting.engage>0 || fitting.parkSword>0)){
@@ -2378,7 +2373,7 @@ export class Figure {
       return;
     }
     this.restoreSwordHand();
-    const guardWeight=(1-.28*engagement)*(1-.84*risingArm)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
+    const guardWeight=(1-.50*leftCatch)*(1-.28*engagement)*(1-.87*wheelWeight)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
       (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0));
     for(const swivel of this.swivels)swivel.opening=THREE.MathUtils.lerp(Math.PI,.85,Math.max(engagement,steering));
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,

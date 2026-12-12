@@ -19,6 +19,7 @@ export class SlashSteps {
   private pivotTravel=0;
   private pivotYaw=0;
   private pivotDirection=0;
+  private landing=false;
   private beatStart = 0;
   private beatEnd = 0;
   private beatOffset = 0;
@@ -38,6 +39,9 @@ export class SlashSteps {
     this.lead = speed > .2 ? 1 - support : Number(side > 0);
     this.braceFoot = this.lead;
     this.landed = undefined;
+    // In a linked turn the visible ankle is already a blend. Sampling it as
+    // a new contact here would apply the same pivot displacement twice.
+    if (continuing && this.pivotWeight > .05) return;
     for (const [i, boot] of boots.entries()) {
       boot.localToWorld(this.toes[i].copy(ball));
       this.planted[i] = speed < .2 || (phase / tau + i * .5) % 1 < stanceFraction(Math.min(1, speed / sprintSpeed));
@@ -45,17 +49,18 @@ export class SlashSteps {
     }
   }
 
-  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number) {
+  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number, wheel=false) {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
+    this.landing=false;
     this.pivotAge=this.pivotTravel=0;
     this.pivotYaw=root.rotation.y;
     for(const [i,boot] of boots.entries())boot.localToWorld(this.toes[i].copy(ball));
     const height=this.toes[1].y-this.toes[0].y;
     const support=Math.abs(height)>.035 ? Number(height<0) : Number(turn>0);
     this.pivotFeet.startFromContacts(root,this.toes,support);
-    this.releaseContacts();
+    if (!wheel) this.releaseContacts();
   }
 
   updatePivot(root:Object3D,dt:number,active:boolean,openStance = 0) {
@@ -65,12 +70,24 @@ export class SlashSteps {
     this.pivotYaw=root.rotation.y;
     this.pivotAge+=dt;
     this.pivotTravel+=travel;
-    const load=active ? MathUtils.smoothstep(travel/dt,.2,2.2) : 0;
+    const rate = travel / dt;
+    const feet = this.pivotFeet;
+    if (openStance && this.pivotWeight > .8 && rate < 2.65 && this.pivotTravel > .35 && feet.phase > .035)
+      this.landing = true;
+    const load = this.landing ? 1 : active ? MathUtils.smoothstep(rate,.2,2.2) : 0;
     this.pivotWeight=MathUtils.damp(this.pivotWeight,load,active ? 16 : 22,dt);
     if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
-    this.pivotFeet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance);
+    feet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance,this.landing);
+    if (this.landing && feet.landed !== undefined) {
+      this.landing = false;
+      // Hand the contact back to the standing gait in world space.
+      for (let i = 0; i < 2; i++) {
+        root.localToWorld(this.toes[i].copy(ball).applyQuaternion(feet.soles[i]).add(feet.ankles[i]));
+        this.planted[i] = true;
+      }
+    }
   }
 
   releaseContacts() {
@@ -149,7 +166,7 @@ export class SlashSteps {
     // During a standing cut the front foot passes as the edge comes through.
     // The rear foot pushes from its original spot and gathers on recovery.
     target.z -= pass * (step - cut);
-    target.x += sign * (.065 * lift + .13 * openStance * step) * still;
+    target.x += sign * (.065 * lift + .18 * openStance * step) * still;
     target.y += (.135 + .035 * Number(leading)) * lift * still;
     foot.pitch += still * lift * (leading ? -.30 : -.42);
     const grounded = MathUtils.lerp(Number(cycle < stance), Number(step === 0 || step === 1), still) >= .5;

@@ -7,27 +7,42 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // Either edge can lead. Choose the one nearest the current grip orientation.
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
-// The rising and falling wheels share their shoulder guards. Sampling beyond either end
-// supplies the neighbouring lobe's tangent, including when the guards differ.
+// The two curves share the same palm midpoints in rib-cage space. Yaw
+// keys are relative to the starting side, so consecutive passes alternate.
+const rightCatch = new Vector3(.09, .20, -.35);
+const leftCatch = new Vector3(-.14, .25, -.32);
 const rising = {
-  normal: new Vector3(-.95, 1, -.11).normalize(),
-  yaw: [0, 3.04, -2.43, -1.31, -.29, .60, 1.17, 2.64],
-  pitch: [0, .82, -.46, -.78, -.40, .27, 1.24, 1.43],
+  normal: new Vector3(.95, 1, -.11).normalize(),
+  yaw: [0, 2.49, 2.62, 1.75, .52, -.82, -1.39, -1.69],
+  pitch: [0, .64, -.52, -.76, -.34, .51, .64, .49],
+  palms: [
+    rightCatch, new Vector3(.19, .57, -.30),
+    new Vector3(.09, .98, -.18), new Vector3(-.015, 1.01, -.19),
+    new Vector3(-.02, .65, -.51), new Vector3(-.065, .18, -.52),
+    new Vector3(-.13, .135, -.39), new Vector3(-.16, .16, -.31),
+    leftCatch,
+  ],
 };
 const falling = {
   normal: new Vector3(.60, 1, .37).normalize(),
-  yaw: [0, 2.76, 2.56, 1.53, .42, -.61, -1.46, -1.72],
-  pitch: [0, .57, .77, .65, .40, -.13, -.29, .09],
+  yaw: [0, 2.46, 2.67, 1.88, .74, -.47, -1.39, -1.92],
+  pitch: [0, .54, .82, .96, .66, -.13, -.27, .33],
+  palms: [
+    leftCatch, new Vector3(-.18, .39, -.31),
+    new Vector3(-.16, .74, -.30), new Vector3(-.095, .86, -.32),
+    new Vector3(.025, .60, -.52), new Vector3(.14, .24, -.49),
+    new Vector3(.21, .11, -.36), new Vector3(.19, .12, -.29),
+    rightCatch,
+  ],
 };
-// Midpoint of the two palms in the rib cage frame. The blade takes a wide
-// outside loop while the hands pass over the brow, then cross to the far hip.
-const risingHands = new CatmullRomCurve3([
-  new Vector3(.12, .28, -.33), new Vector3(.22, .62, -.24),
-  new Vector3(.11, .98, -.16), new Vector3(-.068, 1.01, -.19),
-  new Vector3(-.21, .62, -.35), new Vector3(-.31, .11, -.41),
-  new Vector3(-.29, -.012, -.49), new Vector3(-.20, .09, -.42),
-  new Vector3(-.15, .27, -.30),
-], false, "catmullrom", .44);
+// Use the previous and next palm keys as padding so the spline crosses
+// each shared guard without losing speed or changing tangent.
+function handPath(pass: typeof rising, other: typeof rising) {
+  return new CatmullRomCurve3([other.palms[other.palms.length - 2], ...pass.palms, other.palms[1]], false, "catmullrom", .43);
+}
+const risingPath = handPath(rising, falling);
+const fallingPath = handPath(falling, rising);
+
 function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
   const count = rising[channel].length;
   const along = phase * count;
@@ -59,6 +74,7 @@ export class WheelingStroke {
   private target: number;
   private queued = false;
   private rate = 0;
+  private linkWeight = 0;
   private aimLead = 0;
   private aimLeadRate = 0;
   get chestAim() { return this.aimLead * this.handWeight; }
@@ -73,13 +89,15 @@ export class WheelingStroke {
   private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
 
-  poseRisingGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number) {
-    const center = risingHands.getPoint(this.phase, this.grip);
+  poseGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
+    const path = side > 0 ? risingPath : fallingPath;
+    const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
     // IK expects the palm nearest the guard, not the midpoint of the grip.
     grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
   }
   get handWeight() {
-    return MathUtils.smootherstep(this.phase, 0, .15) * (1 - MathUtils.smootherstep(this.phase, .83, 1));
+    const active = MathUtils.smootherstep(this.phase, 0, .16) * (1 - MathUtils.smootherstep(this.phase, .8, 1));
+    return MathUtils.lerp(active, 1, this.linkWeight);
   }
 
   constructor(facing: number, heading: number, side: number) {
@@ -105,8 +123,9 @@ export class WheelingStroke {
   get turnSettled() { return Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
 
   advance(dt: number, carry: number, brace: number, pivotPush = 0) {
-    // The planted foot drives the hips and blade together. Carry momentum
-    // through the lighter beat as the other foot comes around to receive it.
+    // Keep the stance loaded between passes. Late clicks blend in over time.
+    const linking = (this.queued && this.phase > .65) || (this.pass > 0 && this.phase < .12);
+    this.linkWeight = MathUtils.damp(this.linkWeight, Number(linking), 17, dt);
     const error = this.target - this.facing;
     // A wide redirect spends longer gathering over the turning foot. Keep
     // playing the windup while the hips catch the newly requested bearing.
@@ -152,7 +171,7 @@ export class WheelingStroke {
     const loopPitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
     const normal = (side > 0 ? rising : falling).normal;
     const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
-    const exit = side > 0 ? 1 - MathUtils.smootherstep(this.phase, .64, .78) : 1;
+    const exit = 1 - MathUtils.smootherstep(this.phase, .64, .78);
     const pitch = MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
     const steeredYaw = yaw - this.chestAim;
     return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
@@ -202,6 +221,7 @@ export class WheelingStroke {
   get raisedHilt() {
     return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
   }
-  get lift() { return Math.sin(tau * this.phase); }
+  get transfer() { return MathUtils.smootherstep(this.phase, .23, .58); }
+  get settle() { return MathUtils.smootherstep(this.phase, .38, .62) * (1 - MathUtils.smootherstep(this.phase, .66, .94)); }
   get reach() { return Math.sin(Math.PI * this.phase) ** 2; }
 }

@@ -62,13 +62,13 @@ export class PivotSteps {
     yawRate: number, until: number, stepTime: number, openStance: number) {
     const side=foot ? 1 : -1;
     // Slightly ahead of the hip, so the knee passes over the ball of the foot.
-    out.set(side*(.075 + .17*openStance*(1-.65*this.moving)),0,(-.16-side*direction*.14)*(1-.76*this.moving))
+    out.set(side*(.075 + .24*openStance*(1-.65*this.moving)),0,(-.16-side*direction*.14)*(1-.76*this.moving))
       .applyAxisAngle(up,root.rotation.y+yawRate*until)
       .add(root.position).addScaledVector(this.velocity,until+.48*this.contactEnd*stepTime);
     out.y=groundY;
   }
 
-  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0) {
+  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0, finishStep = false) {
     this.landed=undefined;
     const dt=age-this.age;
     const travel=this.velocity.subVectors(root.position,this.lastPosition).setY(0).length();
@@ -78,7 +78,13 @@ export class PivotSteps {
     const yawChange=root.rotation.y-this.yaw;
     const yawRate=dt>0 ? Math.atan2(Math.sin(yawChange),Math.cos(yawChange))/dt : 0;
     // Moving through the arena needs more frequent catches than pivoting in place.
-    const advance=Math.max((angle-this.angle)/Math.PI,travel/1.12);
+    let advance=Math.max((angle-this.angle)/Math.PI,travel/1.12);
+    // A foot already in the air must reach its next contact even if the
+    // mouse stops turning the body. Never start another step on the clock.
+    if (finishStep) {
+      const end = 2 * Math.floor(this.beat / 2) + (this.beat % 2 ? 2 : 1.12);
+      advance = Math.min(end + 1e-9 - this.steps, Math.max(advance, dt * 2.8));
+    }
     this.steps+=advance;
     const cycle=Math.floor(this.steps/2), withinTurn=this.steps-2*cycle;
     // A longer driving pivot gives the outside leg room to sweep; the other

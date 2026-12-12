@@ -1173,6 +1173,90 @@ test("the wheeling blade crosses the requested bearing from either guard, includ
   }
 });
 
+test("linked wheels reverse the visible sweep without resetting the body between passes", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const { BladeTurn, cutProgress } = await server.ssrLoadModule("/src/motion.ts");
+  const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node);
+  t.after(() => hero.dispose());
+  const wheel = new WheelingStroke(0, 0, 1);
+  const slash = new SlashSteps(), bladeTurn = new BladeTurn();
+  const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
+  hero.animate(0, 0, -1, 1, 0, gait);
+  slash.begin(boots, 0, 0, 1);
+  Object.assign(gait, { wheel, slash, bladeTurn });
+  const crossings = [];
+  let lastX, lastHands, links = 0, time = 0;
+  const dt = 1 / 120;
+  for (let i = 1; i < 600 && wheel.phase < 1; i++) {
+    const pass = wheel.pass, phase = wheel.phase;
+    if (phase > .56 && pass < 2) wheel.link();
+    hero.bladeHeel.updateWorldMatrix(true, false);
+    bladeTurn.begin(hero.bladeHeel.matrixWorld, dt);
+    wheel.advance(dt, 0, 0);
+    const side = wheel.pass % 2 ? -1 : 1;
+    if (pass !== wheel.pass) slash.begin(boots, 0, 0, side, true);
+    hero.root.position.z -= slash.passDistance(0) * (cutProgress(wheel.phase) - cutProgress(pass === wheel.pass ? phase : 0));
+    time += dt;
+    hero.animate(time, 0, wheel.phase, side, 0, gait);
+    const tip = hero.bladeTip.getWorldPosition(new Vector3()).sub(hero.root.position);
+    if (tip.z < -1 && lastX * tip.x < 0) crossings.push(Math.sign(tip.x));
+    lastX = tip.x;
+    const hands = [0, 1].map(index => hero.palmAt(index, new Vector3()));
+    const elbows = hero.forearms.map(bone => bone.node.getWorldPosition(new Vector3()));
+    assert.ok(elbows[0].distanceTo(elbows[1]) > .24, "elbows collapsed across the chest");
+    if (wheel.pass !== pass) {
+      assert.ok(hero.bones[0].node.position.y < .95, "knees locked at the link");
+      assert.ok(hands.every((hand, j) => hand.distanceTo(lastHands[j]) < .025), "hands popped back to rest");
+      links++;
+    }
+    lastHands = hands;
+  }
+  assert.equal(links, 2);
+  assert.deepEqual(crossings, [-1, 1, -1]);
+  assert.equal(wheel.phase, 1);
+
+  // Wait in the left guard long enough for the elbow swivel to settle.
+  for (let frame = 0; frame < 60; frame++) {
+    time += dt;
+    hero.animate(time, 0, -1, -1, 0, { phase: 0, lean: 0, bank: 0, wheelGuard: true });
+    const elbows = hero.forearms.map(bone => bone.node.getWorldPosition(new Vector3()));
+    assert.ok(elbows[0].distanceTo(elbows[1]) > .24);
+    const shaft = new Vector3(0, 1, 0).applyQuaternion(hero.weapon.node.getWorldQuaternion(new Quaternion()));
+    for (const [index, joint] of elbows.entries()) {
+      const forearm = hero.palmAt(index, new Vector3()).sub(joint).normalize();
+      assert.ok(Math.abs(shaft.dot(forearm)) < .57, "wrist folded after the last wheel");
+    }
+  }
+});
+
+test("a slowing wheel finishes the airborne step after the cursor stops", async () => {
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const root = new Object3D(), boots = [new Object3D(), new Object3D()];
+  for (const [i, boot] of boots.entries()) {
+    boot.position.set(i ? .2 : -.2, .08, 0);
+    root.add(boot);
+  }
+  for (const direction of [-1, 1]) {
+    const steps = new SlashSteps();
+    root.rotation.y = 0;
+    steps.begin(boots, 0, 0, direction);
+    steps.beginPivot(root, boots, direction, true);
+    let touchdown = false;
+    for (let tick = 0; tick < 100; tick++) {
+      if (tick < 25) root.rotation.y += direction * .04;
+      steps.updatePivot(root, 1/120, tick < 25, 1);
+      if (tick >= 25 && steps.pivotFeet.landed !== undefined) {
+        assert.ok(steps.pivotWeight > .8, "step faded out in mid-air");
+        touchdown = true;
+      }
+    }
+    assert.ok(touchdown);
+    assert.equal(steps.pivotWeight, 0);
+  }
+});
+
 test("the upward wheel inverts during a planted turn and rises clear of the ground with either blade", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
@@ -1203,9 +1287,9 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       wheel.advance(dt, gait.carry, gait.brace, steps.pivotWeight * (2 * steps.pivotFeet.supportLoad - 1));
       const side = wheel.pass ? -1 : 1;
       if (pass !== wheel.pass) steps.begin(boots, gait.phase, speed * 7.5, side, true);
-      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate);
+      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate, true);
       hero.root.rotation.y = wheel.facing;
-      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, side > 0 ? wheel.handWeight : 0);
+      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
       if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) transfers++;
       gait.spin = wheel.yawRate / 7;
       gait.phase += .09 * speed;
@@ -1231,7 +1315,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
         if (Math.min(grip.y, support.y) > crown.y + .01 && grip.y - tip.y > .75 &&
             onHilt.y < -.215 && elbows[0].distanceTo(elbows[1]) > .26) overhead += dt;
         const nearGuard = hero.root.worldToLocal(grip.clone()), nearPommel = hero.root.worldToLocal(support.clone());
-        if (wheel.phase > .5 && onHilt.y < -.24 && nearPommel.x < -.16 && nearPommel.x < nearGuard.x - .07 &&
+        if (wheel.phase > .5 && onHilt.y < -.24 && nearGuard.x < -.16 && nearPommel.x > nearGuard.x + .07 &&
             nearPommel.y < nearGuard.y - .045 && nearPommel.y < hero.bones[0].node.position.y + .21) acrossHip += dt;
         const skull = hero.head.node.localToWorld(new Vector3(0, .132, -.015));
         const guard = pointOnHilt(greatsword.heel), axis = tip.clone().sub(guard).normalize();
