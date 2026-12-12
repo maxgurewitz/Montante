@@ -1196,7 +1196,7 @@ function redirectStrike(x: number, z: number) {
   const heading = stickHeading(x,z);
   strokeAim.begin(heading);
   if (gait.wheel) {
-    gait.wheel.aim(heading, side, velocity.length());
+    gait.wheel.aim(heading, side);
     gait.wheel.link();
     setStrikeHeading(heading);
     return true;
@@ -1282,7 +1282,7 @@ function strike(x: number, z: number) {
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
     if (devFixtures && wheelControl.checked)
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, entryVelocity.length());
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side);
   }
   swing = 0;
   sound.windup();
@@ -1405,8 +1405,9 @@ function refineAim(x: number, z: number) {
   } else if (gait.slash && !offBalance() && !flight) {
     const heading = strokeAim.steer(stickHeading(x,z));
     if (gait.wheel) {
-      strokeAim.takeTurn();
-      const bearing = strokeAim.turning ? strokeAim.bodyHeading : heading;
+      // The wheel follows the actual drag through the whole pass. StrokeAim
+      // retains the one-turn limit for a single held gesture.
+      const bearing = strokeAim.bodyHeading;
       gait.wheel.steer(delta(aimAngle, bearing));
       setStrikeHeading(bearing);
       return;

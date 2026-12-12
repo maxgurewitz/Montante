@@ -1712,6 +1712,7 @@ export class Figure {
     }
     if (wheel) {
       const roll = d * Math.sin(Math.PI * a) * Math.cos(2 * Math.PI * a);
+      this.spine.node.rotation.y += wheel.chestAim;
       hip.position.x += .053 * roll;
       hip.position.y -= .046 * wheel.reach;
       // Straighten through the travelling step to carry the long point clear

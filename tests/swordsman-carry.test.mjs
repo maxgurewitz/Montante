@@ -1123,7 +1123,7 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) {
     const sample = (phase, flank) => {
-      const wheel = new WheelingStroke(0, 0, flank, 0);
+      const wheel = new WheelingStroke(0, 0, flank);
       wheel.phase = phase;
       return wheel.blade(new Vector3(), flank, 2.16, .94);
     };
@@ -1135,7 +1135,7 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
     assert.ok(sample(.23, side).z > .6 && sample(.58, side).z < -.85);
   }
   for (const hz of [30, 60, 120]) {
-    const wheel = new WheelingStroke(0, 0, 1, 0);
+    const wheel = new WheelingStroke(0, 0, 1);
     let time = 0;
     while (wheel.phase < 1 && time < 5) {
       if (time > .5 && time < .8) wheel.link();
@@ -1145,6 +1145,31 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
     assert.equal(wheel.pass, 1, "repeated requests before one crossing get one follow-up");
     assert.equal(wheel.phase, 1);
     assert.ok(time > 2.4 && time < 2.7);
+  }
+});
+
+test("the wheeling blade crosses the requested bearing from either guard, including after a drag", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  const dt = 1/120;
+  for (const side of [-1, 1]) for (const heading of [-1.57, 1.57, 2.7]) for (const drag of [false, true]) {
+    const wheel = new WheelingStroke(.42, drag ? .42 : heading, side);
+    const gait = { wheel, phase: 0, carry: 0, brace: 0, lean: 0 };
+    let closest = Math.PI;
+    for (let frame = 0; frame < 240 && wheel.phase < .61; frame++) {
+      if (drag && frame === 32) wheel.steer(heading - .42);
+      wheel.advance(dt, 0, 0);
+      hero.root.rotation.y = wheel.facing;
+      hero.animate(frame * dt, 0, wheel.phase, side, 0, gait);
+      if (wheel.phase >= .49 && wheel.phase <= .61) {
+        const tip = hero.bladeTip.getWorldPosition(new Vector3()).sub(hero.root.position);
+        const error = Math.atan2(-tip.x, -tip.z) - heading;
+        closest = Math.min(closest, Math.abs(Math.atan2(Math.sin(error), Math.cos(error))));
+      }
+    }
+    assert.ok(closest < .22, `tip missed bearing ${heading} from guard ${side} (drag=${drag})`);
   }
 });
 
@@ -1159,7 +1184,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
   for (const graft of [false, true]) for (const speed of [0, 1]) {
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 0;
-    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, speed);
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1);
     const steps = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = { phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: 0, brace: speed };
     hero.animate(0, speed, -1, 1, 0, gait);
@@ -1169,7 +1194,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     let overhead = 0, acrossHip = 0, hipsLeading = 0, chestFollowing = 0;
     for (let i = 1; i < 420 && wheel.phase < 1; i++) {
       if (i === 78) {
-        wheel.aim(-.87 * Math.PI, 1, speed);
+        wheel.aim(-.87 * Math.PI, 1);
         wheel.link();
       }
       const pass = wheel.pass;
@@ -1230,14 +1255,14 @@ test("both wheeling cuts present a cutting edge through the front of a moving tu
   t.after(() => hero.dispose());
   for (const hz of [30, 60, 120]) for (const graft of [false, true]) {
     hero.setSwordPoint(graft);
-    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, .8);
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1);
     const gait = { wheel, phase: 0, lean: .33, bank: 0, carry: .65, brace: 0 };
     const frontSamples = [0, 0];
     let previous;
     for (let tick = 0; tick < 4 * hz && wheel.phase < 1; tick++) {
       if (tick === Math.round(.72 * hz)) {
         wheel.link();
-        wheel.aim(.5 * Math.PI, 1, .8);
+        wheel.aim(.5 * Math.PI, 1);
       }
       wheel.advance(1 / hz, gait.carry, 0);
       hero.root.position.z -= 4 / hz;
