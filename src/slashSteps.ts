@@ -58,7 +58,7 @@ export class SlashSteps {
     this.releaseContacts();
   }
 
-  updatePivot(root:Object3D,dt:number,active:boolean) {
+  updatePivot(root:Object3D,dt:number,active:boolean,openStance = 0) {
     if(!this.pivotDirection || dt<=0)return;
     const delta=root.rotation.y-this.pivotYaw;
     const travel=Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)));
@@ -70,7 +70,7 @@ export class SlashSteps {
     if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
-    this.pivotFeet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection);
+    this.pivotFeet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance);
   }
 
   releaseContacts() {
@@ -115,7 +115,7 @@ export class SlashSteps {
   // Place the free foot, then pin the ball of each supporting boot in world
   // space. The correction dies away during its next swing, including on turns.
   place(i: number, root: Object3D, target: Vector3, foot: {pitch: number}, soleYaw: number,
-    phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean) {
+    phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean, openStance = 0) {
     const sign = i ? 1 : -1;
     const cycle = (phase / tau + .5 * i) % 1;
     const stance = stanceFraction(speed);
@@ -149,7 +149,7 @@ export class SlashSteps {
     // During a standing cut the front foot passes as the edge comes through.
     // The rear foot pushes from its original spot and gathers on recovery.
     target.z -= pass * (step - cut);
-    target.x += sign * .065 * lift * still;
+    target.x += sign * (.065 * lift + .13 * openStance * step) * still;
     target.y += (.135 + .035 * Number(leading)) * lift * still;
     foot.pitch += still * lift * (leading ? -.30 : -.42);
     const grounded = MathUtils.lerp(Number(cycle < stance), Number(step === 0 || step === 1), still) >= .5;

@@ -1166,7 +1166,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     Object.assign(gait, { wheel, slash: steps, bladeTurn });
     steps.begin(boots, 0, speed * 7.5, 1);
     let lastGrip, raisedDuringTurn = 0, low = Infinity, crossedHigh = -Infinity, transfers = 0;
-    let overhead = 0, acrossHip = 0;
+    let overhead = 0, acrossHip = 0, hipsLeading = 0, chestFollowing = 0;
     for (let i = 1; i < 420 && wheel.phase < 1; i++) {
       if (i === 78) {
         wheel.aim(-.87 * Math.PI, 1, speed);
@@ -1180,7 +1180,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       if (pass !== wheel.pass) steps.begin(boots, gait.phase, speed * 7.5, side, true);
       if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate);
       hero.root.rotation.y = wheel.facing;
-      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3);
+      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, side > 0 ? wheel.handWeight : 0);
       if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) transfers++;
       gait.spin = wheel.yawRate / 7;
       gait.phase += .09 * speed;
@@ -1198,6 +1198,9 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
         const pommel = pointOnHilt(greatsword.pommel);
         const brow = hero.head.node.localToWorld(new Vector3(0, .12, -.08));
         if (pommel.y > brow.y && pommel.y - tip.y > 1 && steps.pivotWeight > .65) raisedDuringTurn += dt;
+        const belt = hero.bones[0].node.rotation.y, ribs = hero.spine.node.rotation.y;
+        if (wheel.phase < .45 && belt > .20 && ribs < -.12) hipsLeading += dt;
+        if (wheel.phase > .45 && wheel.phase < .75 && ribs > belt + .25) chestFollowing += dt;
         const crown = hero.head.node.localToWorld(new Vector3(0, .248, 0));
         const elbows = hero.forearms.map(bone => bone.node.getWorldPosition(new Vector3()));
         if (Math.min(grip.y, support.y) > crown.y + .01 && grip.y - tip.y > .75 &&
@@ -1213,6 +1216,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
         if (wheel.phase > .54 && wheel.phase < .66) crossedHigh = Math.max(crossedHigh, tip.y);
       }
     }
+    if (!speed) assert.ok(hipsLeading > .065 && chestFollowing > .065, "the belt leads the turn and the chest follows through");
     assert.ok(raisedDuringTurn > .14 && crossedHigh - low > 1.10);
     assert.ok(overhead > .12 && acrossHip > .05, "show both the overhead wheel and the crossed-body finish");
     assert.ok(transfers > 0 && wheel.pass === 1 && wheel.turnSettled);

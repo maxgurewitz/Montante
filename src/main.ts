@@ -2587,7 +2587,8 @@ function updateHero(dt: number) {
         Math.sin((Math.PI * (swing - spinLock)) / (cutEnd - spinLock))
       : 0;
   gait.slash?.updatePivot(hero.root,dt,!unwinding && !gait.plant && !stagger && swing>=0 &&
-    (gait.wheel ? Math.abs(gait.wheel.yawRate) > .3 : gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd));
+    (gait.wheel ? Math.abs(gait.wheel.yawRate) > .3 : gait.redirect ? gait.redirect.bodyTurn : !!spinTravel && swing<cutEnd),
+    gait.wheel && side > 0 ? gait.wheel.handWeight : 0);
   if (rebound && !flight) {
     const t = T.MathUtils.clamp(swing / cutEnd, 0, 1);
     player.y = 0.52 * Math.sin(Math.PI * t);

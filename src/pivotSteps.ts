@@ -59,16 +59,16 @@ export class PivotSteps {
   }
 
   private touchdown(out: Vector3, foot: number, root: Object3D, direction: number,
-    yawRate: number, until: number, stepTime: number) {
+    yawRate: number, until: number, stepTime: number, openStance: number) {
     const side=foot ? 1 : -1;
     // Slightly ahead of the hip, so the knee passes over the ball of the foot.
-    out.set(side*.075,0,(-.16-side*direction*.14)*(1-.76*this.moving))
+    out.set(side*(.075 + .17*openStance*(1-.65*this.moving)),0,(-.16-side*direction*.14)*(1-.76*this.moving))
       .applyAxisAngle(up,root.rotation.y+yawRate*until)
       .add(root.position).addScaledVector(this.velocity,until+.48*this.contactEnd*stepTime);
     out.y=groundY;
   }
 
-  update(root: Object3D, age: number, angle: number, direction: number) {
+  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0) {
     this.landed=undefined;
     const dt=age-this.age;
     const travel=this.velocity.subVectors(root.position,this.lastPosition).setY(0).length();
@@ -93,11 +93,11 @@ export class PivotSteps {
     if(beat!==this.beat){
       this.landed=this.support;
       this.anchors[1-this.support].copy(this.lastSupportToe);
-      this.touchdown(this.anchors[this.support],this.support,root,direction,yawRate,-this.phase*stepTime,stepTime);
+      this.touchdown(this.anchors[this.support],this.support,root,direction,yawRate,-this.phase*stepTime,stepTime,openStance);
     }
     this.beat=beat;
     const free=1-this.support;
-    this.touchdown(this.destination,free,root,direction,yawRate,(1-this.phase)*stepTime,(2-duration)*halfTime);
+    this.touchdown(this.destination,free,root,direction,yawRate,(1-this.phase)*stepTime,(2-duration)*halfTime,openStance);
     const sweep=Math.sin(Math.PI*this.phase)**2;
     for(let i=0;i<2;i++){
       const side=i ? 1 : -1, planted=i===this.support;

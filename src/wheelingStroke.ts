@@ -21,10 +21,10 @@ const falling = {
 // Midpoint of the two palms in the rib cage frame. The blade takes a wide
 // outside loop while the hands pass over the brow, then cross to the far hip.
 const risingHands = new CatmullRomCurve3([
-  new Vector3(.12, .28, -.33), new Vector3(.11, .60, -.31),
-  new Vector3(-.015, 1.00, -.16), new Vector3(-.055, 1.01, -.19),
-  new Vector3(-.12, .54, -.40), new Vector3(-.23, .04, -.39),
-  new Vector3(-.26, -.015, -.42), new Vector3(-.20, .09, -.35),
+  new Vector3(.12, .28, -.33), new Vector3(.22, .62, -.24),
+  new Vector3(.11, .98, -.16), new Vector3(-.068, 1.01, -.19),
+  new Vector3(-.21, .62, -.35), new Vector3(-.31, .11, -.41),
+  new Vector3(-.29, -.012, -.49), new Vector3(-.20, .09, -.42),
   new Vector3(-.15, .27, -.30),
 ], false, "catmullrom", .44);
 function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {

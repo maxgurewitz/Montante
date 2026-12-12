@@ -1719,12 +1719,21 @@ export class Figure {
       hip.rotation.x += .24 * drive * wheel.reach;
       this.spine.node.rotation.x += (.50 * lean + .22 * drive) * wheel.reach;
       if (d > 0) {
-        const shoulderTurn = wheel.handWeight * (THREE.MathUtils.smootherstep(a, .32, .68) - .34);
-        hip.rotation.y += .26 * shoulderTurn;
-        this.spine.node.rotation.y += .53 * shoulderTurn;
-        // Receive the descending hands over the passing leg without folding
-        // the whole chest on top of the low grip.
-        this.spine.node.rotation.x += .19 * (slash?.drive ?? 0);
+        // The belt starts across while the hands are still high. The ribs
+        // unwind later and the near shoulder follows the hands into the catch.
+        const hipsAcross = THREE.MathUtils.smootherstep(a, .19, .52);
+        const chestAcross = THREE.MathUtils.smootherstep(a, .32, .67);
+        const settle = THREE.MathUtils.smootherstep(a, .42, .65) * (1 - THREE.MathUtils.smootherstep(a, .70, .91));
+        const stepSide = slash?.lead === 0 ? -1 : 1;
+        const shift = stepSide * (.24 * hipsAcross - .13) * risingArm * (1 - pivotWeight);
+        hip.position.x += shift * Math.cos(travel);
+        hip.position.z -= shift * across;
+        hip.position.y += .065 * raisedHilt - .085 * settle;
+        const unwind = risingArm * (1 - .72 * THREE.MathUtils.smootherstep(a, .62, .78));
+        hip.rotation.y += unwind * (.85 * hipsAcross - .40);
+        this.spine.node.rotation.y += unwind * (.90 * chestAcross - .42);
+        this.spine.node.rotation.z += risingArm * (.22 * chestAcross - .08);
+        this.spine.node.rotation.x += .19 * (slash?.drive ?? 0) - .14 * settle;
       } else {
         hip.rotation.y += .24 * roll;
         this.spine.node.rotation.y += .36 * roll;
@@ -1757,7 +1766,11 @@ export class Figure {
     if(slash && pivotWeight) {
       const support=slash.pivotFeet.support ? 1 : -1;
       const supportLoad = wheel ? slash.pivotFeet.supportLoad : 1;
-      hip.position.x+=.062*support*pivotWeight*supportLoad;
+      // Follow the actual loaded ankle as it travels around the pivot. At
+      // the support exchange the load envelope fades out on both feet.
+      const ankle = slash.pivotFeet.ankles[slash.pivotFeet.support];
+      hip.position.x += pivotWeight * supportLoad * THREE.MathUtils.lerp(.062 * support, .64 * ankle.x, risingArm);
+      hip.position.z += pivotWeight * supportLoad * risingArm * .32 * ankle.z;
       hip.position.y-=.047*pivotWeight;
       const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
       hip.rotation.y+=.17*lead;
@@ -1988,7 +2001,7 @@ export class Figure {
         feet[i].pitch+=.30*fitting.footLift*(1-fitting.press);
       }
       if (slash && !impact)
-        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant);
+        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, risingArm);
       if (slash && pivotWeight) target.lerp(slash.pivotFeet.ankles[i],pivotWeight);
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
@@ -2316,8 +2329,9 @@ export class Figure {
     if (risingArm) {
       // Frame the head with independently bent elbows. As the hands come
       // across the chest the leading elbow stays forward and the other folds.
-      rightElbow.lerp(new THREE.Vector3(.56 + .32 * raisedHilt, .25 + .24 * raisedHilt, -.72 + .82 * raisedHilt), risingArm);
-      leftElbow.lerp(new THREE.Vector3(-.84, -.54 + .92 * raisedHilt, .29), risingArm);
+      const fold = THREE.MathUtils.smootherstep(a, .37, .66);
+      rightElbow.lerp(new THREE.Vector3(.92 - .54 * fold, .57 - .84 * fold, .13 - .93 * fold), risingArm);
+      leftElbow.lerp(new THREE.Vector3(-.78, .40 - 1.16 * fold, .17 + .31 * fold), risingArm);
     }
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if(fitting && (fitting.engage>0 || fitting.parkSword>0)){
