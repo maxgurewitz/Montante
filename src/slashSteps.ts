@@ -19,7 +19,7 @@ export class SlashSteps {
   private pivotTravel=0;
   private pivotYaw=0;
   private pivotDirection=0;
-  private landing=false;
+  private pivotState: "turning" | "landing" | "landed" = "turning";
   private beatStart = 0;
   private beatEnd = 0;
   private beatOffset = 0;
@@ -53,7 +53,7 @@ export class SlashSteps {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
-    this.landing=false;
+    this.pivotState = "turning";
     this.pivotAge=this.pivotTravel=0;
     this.pivotYaw=root.rotation.y;
     for(const [i,boot] of boots.entries())boot.localToWorld(this.toes[i].copy(ball));
@@ -72,16 +72,22 @@ export class SlashSteps {
     this.pivotTravel+=travel;
     const rate = travel / dt;
     const feet = this.pivotFeet;
-    if (openStance && this.pivotWeight > .8 && rate < 2.65 && this.pivotTravel > .35 && feet.phase > .035)
-      this.landing = true;
-    const load = this.landing ? 1 : active ? MathUtils.smoothstep(rate,.2,2.2) : 0;
+    // Travelling already advances the feet. Only complete a stationary
+    // pivot on the clock, once per turn, then give the next step to gait.
+    if (rate > 2.65) this.pivotState = "turning";
+    if (openStance && this.pivotState === "turning" && !feet.travelling &&
+        this.pivotWeight > .8 && rate < 2.65 && this.pivotTravel > .35 && feet.phase > .035)
+      this.pivotState = "landing";
+    const landing = this.pivotState === "landing";
+    const load = landing ? 1 : active ? MathUtils.smoothstep(rate,.2,2.2) : 0;
     this.pivotWeight=MathUtils.damp(this.pivotWeight,load,active ? 16 : 22,dt);
     if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
-    feet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance,this.landing);
-    if (this.landing && feet.landed !== undefined) {
-      this.landing = false;
+    feet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance,landing);
+    if (landing && (feet.landed !== undefined || feet.travelling)) {
+      this.pivotState = "landed";
+      if (feet.travelling) return;
       // Hand the contact back to the standing gait in world space.
       for (let i = 0; i < 2; i++) {
         root.localToWorld(this.toes[i].copy(ball).applyQuaternion(feet.soles[i]).add(feet.ankles[i]));

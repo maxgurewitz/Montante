@@ -30,6 +30,7 @@ export class PivotSteps {
   private readonly lastPosition = new Vector3();
   private readonly velocity = new Vector3();
   private moving = 0;
+  get travelling() { return this.moving > 0; }
   private readonly anchors = [new Vector3(),new Vector3()];
   private readonly lastSupportToe = new Vector3();
   private readonly destination = new Vector3();
@@ -50,6 +51,7 @@ export class PivotSteps {
     this.landed=undefined;
     this.lastPosition.copy(root.position);
     this.velocity.set(0,0,0);
+    this.moving = 0;
     this.yaw=root.rotation.y;
     for(let i=0;i<2;i++){
       this.anchors[i].copy(toes[i]);
@@ -81,7 +83,7 @@ export class PivotSteps {
     let advance=Math.max((angle-this.angle)/Math.PI,travel/1.12);
     // A foot already in the air must reach its next contact even if the
     // mouse stops turning the body. Never start another step on the clock.
-    if (finishStep) {
+    if (finishStep && !this.travelling) {
       const end = 2 * Math.floor(this.beat / 2) + (this.beat % 2 ? 2 : 1.12);
       advance = Math.min(end + 1e-9 - this.steps, Math.max(advance, dt * 2.8));
     }

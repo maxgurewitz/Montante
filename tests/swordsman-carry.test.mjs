@@ -1257,6 +1257,25 @@ test("a slowing wheel finishes the airborne step after the cursor stops", async 
   }
 });
 
+test("continuing to sprint after a wheel hands the feet back to the running stride", async () => {
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  for (const hz of [30, 60, 120]) {
+    const root = new Object3D(), boots = [new Object3D(), new Object3D()];
+    root.add(...boots);
+    const steps = new SlashSteps();
+    steps.begin(boots, 0, 7.5, 1);
+    steps.beginPivot(root, boots, 1, true);
+    for (let tick = 0; tick < hz; tick++) {
+      const turning = tick < hz / 3;
+      root.position.z -= 7.5 / hz;
+      if (turning) root.rotation.y += 5 / hz;
+      steps.updatePivot(root, 1/hz, turning, 1);
+      if (tick === Math.floor(hz / 4)) assert.ok(steps.pivotWeight > .8);
+    }
+    assert.equal(steps.pivotWeight, 0, `running kept the attack open at ${hz} Hz`);
+  }
+});
+
 test("the upward wheel inverts during a planted turn and rises clear of the ground with either blade", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
