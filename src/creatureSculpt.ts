@@ -7,6 +7,7 @@ import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
 import jackal from "./creatures/jackal.json";
+import { jackalSculpted } from "./jackalSculpt";
 import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
 import { jackalForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
@@ -28,7 +29,6 @@ export const beastBind = [
   { shoulder: .405, pelvis: .18, chest: .86, neck: 1.05, nose: -.12 },
   { shoulder: .29, pelvis: .14, chest: .54, neck: .66, nose: -.13 },
 ];
-export function jackalEarSocket(side:number):V { return [side*.175,.405,.020]; }
 
 export function sculptLayout(
   form: number,
@@ -37,7 +37,7 @@ export function sculptLayout(
   scale: V,
 ) {
   if (form === vultureForm) return;
-  if (part === "neck" || part === "tail" || (form===jackalForm && isJackalExtremity(part))) return;
+  if (part === "neck" || part === "tail" || (form===jackalForm && (jackalSculpted(part) || isJackalExtremity(part)))) return;
   const bind = beastBind[form];
   const row =
     part === "head" || part === "jaw" || part === "ear"
@@ -144,11 +144,7 @@ export function sculptLayout(
     local.elements[13] -= 0.012 * scale[1];
     local.elements[14] += 0.028 * scale[2];
   }
-  if (part==="ear") {
-    const [x,y,z]=jackalEarSocket(side);
-    local.elements[12]-=x; local.elements[13]-=y; local.elements[14]-=z;
-  }
-  return { row, study, local, start, end, part, form, ...(part==="ear" ? {earSide:side} : {}) };
+  return { row, study, local, start, end, part, form };
 }
 export type SculptLayout = NonNullable<ReturnType<typeof sculptLayout>> & { boss?: boolean };
 
@@ -190,18 +186,11 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
     if (!layout.boss && row === 0) {
-      if (form===jackalForm) {
-        // The outside root sits lower than the crown between the ears.
-        const root=.312+.22*Math.abs(x-.5);
-        if (part==="ear") {
-          if (y>root+.014 || (x<.5 ? 1 : -1)!==layout.earSide) continue;
-        } else if (y<root-.014) continue;
-      }
       // Separate only the lower muzzle ahead of the jaw hinge. The throat,
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
       const lower =
-        y > (form===jackalForm ? .862-.205*z : [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form]+.16*z) &&
+        y > [0.66, 0.66, 0.58, 0.66, 0.65, 0.65][form]+.16*z &&
         z < hinge &&
         Math.abs(x - 0.5) < (form === 1 ? 0.45 : 0.31);
       if (lower !== (part === "jaw")) continue;

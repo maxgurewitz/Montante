@@ -88,8 +88,8 @@ with Common Raven, Grand Teton National Park, recorded by the National Park Serv
 (public domain). The calls were filtered, retimed and blended for the game.
 https://www.nps.gov/subjects/sound/sounds-common-raven.htm
 
-Jackal stalking, attack and bow-strain calls adapt "Jackal.ogg" by Shajiarikkad.
+Jackal stalking, strike, stomp, bow-strain, injury and death calls adapt "Jackal.ogg" by Shajiarikkad.
 https://commons.wikimedia.org/wiki/File:Jackal.ogg
 The jackal cues are licensed under Creative Commons Attribution-ShareAlike 3.0 Unported.
 https://creativecommons.org/licenses/by-sa/3.0/
-The original howl was edited, filtered, pitch-shifted and layered. Bow-strain variants also include excerpts of the CC0 R15-34-Man Straining recording credited above.
+The original howl was edited, filtered, pitch-shifted and layered. These calls also include the throat growls and CC0 R15-34-Man Straining recording credited above.

@@ -4,19 +4,20 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { Object3D } from "three";
 
-for(const species of ["turkey-vulture","bull"])
+for(const species of ["turkey-vulture","bull","jackal"])
 test(species+" mouths its own cries, interrupts them on hits and leaves its last call where it fell",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());
   const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
-  const {vultureSpit,bestiary}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {vultureSpit,bestiary,greatbow}=await server.ssrLoadModule("/src/bestiary.ts");
   const {heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
-  const bull=species==="bull";
+  const bull=species==="bull", jackal=species==="jackal";
   const windup=bull ? bestiary[0].releaseAt*bestiary[0].attackTime+heavyAttacks.horn.windupExtra :
     vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra;
   for(let i=0;i<5;i++){
     if(bull)assert.ok(Math.abs(cues["bullWarning"+i][1]-windup)<.025);
+    else if(jackal)assert.ok(Math.abs(cues["jackalStrain"+i][1]-(greatbow.release-.39)*greatbow.duration)<.04);
     else assert.ok(cues["turkey-vultureAttack"+i][1]/(.93*.965)<windup);
   }
   const head=new Object3D(), at=new Object3D().position;
@@ -32,8 +33,8 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
     },
     stop(voice){stopped.push(voice);},
   };
-  const say=call=>bull ? sound.bullCall(at,head,call) : sound.vultureCall(at,head,call);
-  const calls=bull ? ["Stalk","Warning","Charge","Attack","Hurt","Death"] : ["Stalk","Attack","Hurt","Death"];
+  const say=call=>jackal ? sound.jackalCall(at,head,call) : bull ? sound.bullCall(at,head,call) : sound.vultureCall(at,head,call);
+  const calls=jackal ? ["Stalk","Attack","Stomp","Hurt","Death"] : bull ? ["Stalk","Warning","Charge","Attack","Hurt","Death"] : ["Stalk","Attack","Hurt","Death"];
   for(const call of calls){
     say(call);
     const voice=heard.at(-1);
@@ -53,6 +54,23 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   say("Stalk");
   heard.at(-1).dispatchEvent(new Event("ended"));
   assert.equal(sound.callGape(at),0);
+  if(jackal){
+    sound.updateBowDraw(at,head,.15);
+    const creak=heard.at(-1);
+    sound.updateBowDraw(at,head,.39);
+    const strain=heard.at(-1);
+    assert.notEqual(strain,creak);
+    assert.equal(strain.placement.follow,head);
+    assert.equal(strain.rate,1);
+    assert.ok(sound.callGape(at)>.5);
+    sound.updateBowDraw(at,head,.69);
+    assert.equal(heard.at(-1),strain);
+    sound.endEnemyWindup(at);
+    say("Hurt");
+    sound.updateBowDraw(at,head,-1);
+    assert.deepEqual(stopped.slice(-2),[creak,strain]);
+    assert.ok(sound.callGape(at)>.5,"the hit cry was silenced with the interrupted draw");
+  }
 });
 
 test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{

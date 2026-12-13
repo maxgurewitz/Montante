@@ -115,6 +115,42 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
   } finally { f.dispose(); }
 });
 
+test("the jackal’s neck, ears and jaw respond to its voice while the shoulders hold the draw",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const f=new Figure(true,jackalForm);
+  t.after(()=>f.dispose());
+  const pose=(phase,voice)=>{
+    f.callGape=voice;
+    f.animate(phase*greatbow.duration,0,phase,1,0);
+    return {jaw:f.jaw.node.rotation.x,ear:f.ears[0].node.rotation.x,neck:f.neck.node.rotation.x,
+      throat:f.neck.node.children[0].scale.z,back:f.spine.node.rotation.y};
+  };
+  const quiet=pose(-1,0), calling=pose(-1,1);
+  assert.ok(calling.jaw<quiet.jaw-.4 && calling.throat>quiet.throat+.07);
+  assert.ok(calling.ear>quiet.ear+.2);
+  f.archer.aim=new Vector3(0,0,-8); f.archer.move="bow";
+  const pull=pose(.37,0), hold=pose(.76,0), loose=pose(greatbow.release+.018,0);
+  assert.ok(Math.abs(pull.neck-hold.neck)>.2);
+  assert.ok(Math.abs(loose.back-hold.back)<.12,"shoulders snapped forward with the string");
+  assert.ok(Math.abs(pose(.915,0).back-hold.back)>.42,"the shoulder never released");
+});
+
+test("the jackal gathers its feet without crossing them when circling",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const f=new Figure(true,jackalForm);
+  t.after(()=>f.dispose());
+  for(let i=0;i<300;i++){
+    const dx=(i<150?1:-1)*1.9/60;
+    f.root.position.x+=dx;
+    f.advanceBeastFeet(Math.abs(dx),1/60,Math.sign(dx),0);
+    f.animate(i/60,0,-1,1,0);
+    const [left,right]=f.feet.map(({node})=>node.getWorldPosition(new Vector3()));
+    assert.ok(right.x-left.x>.09,"hind paws crossed at frame "+i);
+  }
+});
+
 test("the jackal's brush lags a turn on either side and settles behind the hips",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
@@ -612,11 +648,13 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
   assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)>.3);
 });
 
-test("vultures share a skull sculpt but track the player independently, including after a wound",async t=>{
+for(const species of ["vulture","jackal"])
+test(species+"s share a skull sculpt but track the player independently, including after a wound",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
-  const a=new Figure(true,vultureForm), b=new Figure(true,vultureForm);
+  const form=species==="vulture"?vultureForm:jackalForm;
+  const a=new Figure(true,form), b=new Figure(true,form);
   t.after(()=>{a.dispose();b.dispose();});
   const skull=a.head.node.children[0], other=b.head.node.children[0];
   assert.equal(skull.geometry,other.geometry);
@@ -627,7 +665,7 @@ test("vultures share a skull sculpt but track the player independently, includin
   const sweep=new Triangle(point,point.clone().add(new Vector3(0,1,0)),point.clone().add(new Vector3(0,0,-1)));
   a.wounds.slash(skull,{point,plane,travel:new Vector3(0,0,1),speed:8},sweep,sweep,1);
   assert.ok(skull.material.defines.ENEMY_WOUNDS);
-  a.vultureEyes.track(new Vector3(5,0,-3),.2);
+  a.gaze.track(new Vector3(5,0,-3),.2);
   for(let i=0;i<2;i++){
     assert.ok(eyes(skull)[i].angleTo(rest[i])>.23);
     assert.ok(eyes(other)[i].angleTo(rest[i])<1e-6);
@@ -668,20 +706,21 @@ test("simultaneous acid casts attach to their own moving mouths and clear all sp
   assert.equal(surface.drawRange.count+mist.count+acid.mesh.count,0);
 });
 
-test("a cut through the vulture's head or chest produces a functioning ragdoll",async t=>{
+for(const species of ["vulture","jackal"])
+test("a cut through the "+species+"'s head or chest produces a functioning ragdoll",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts");
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
   for(const [part,center] of [["head",[0,.15,-.014]],["spine",[0,.21,.043]]]){
-    const bird=new Figure(true,vultureForm), scene=new Scene();
-    scene.add(bird.root);
-    const mesh=bird.root.getObjectByName(part).children[0];
+    const actor=new Figure(true,species==="vulture"?vultureForm:jackalForm), scene=new Scene();
+    scene.add(actor.root);
+    const mesh=actor.root.getObjectByName(part).children[0];
     const point=mesh.localToWorld(new Vector3(...center));
     const offset=(y,z)=>point.clone().add(new Vector3(0,y,z));
     const plane=new Plane().setFromNormalAndCoplanarPoint(new Vector3(1,0,0),point);
     const blow={point,plane,sweep:[new Triangle(offset(1,0),offset(-1,1),offset(-1,-1))],
       travel:new Vector3(0,0,1),speed:8,edgeFraction:.6,edgeSide:1};
-    const death=new DeathFX(bird,scene,blow,new Vector3(),mesh);
+    const death=new DeathFX(actor,scene,blow,new Vector3(),mesh);
     try{
       assert.ok(death.organs.length>0);
       death.update(1/60);

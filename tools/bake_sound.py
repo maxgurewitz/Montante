@@ -250,7 +250,7 @@ bellows = [21.22, 32.97, 43.95, 78.42, 82.72]
 efforts = [.57, 1.33, 5.68, 8.43, 11.35]
 
 
-def bull_note(name, start, duration, pitches, attack=.025, release=.09):
+def pitched_note(name, start, duration, pitches, attack=.025, release=.09):
     # Resample along a pitch contour rather than shifting the entire clip.
     # Keep the cracking voice and the breath at the end of a bellow.
     t = np.arange(round(duration*RATE))/RATE
@@ -285,44 +285,44 @@ def bull_cue(family, i, *parts):
 for i in range(5):
     rng = np.random.default_rng(870+i)
     pitch = [.88,.94,.85,.99,.92][i]
-    grunt = bull_note("bison", grunts[i], [.73,.66,.44,.59,.81][i], [pitch,1,.71])
+    grunt = pitched_note("bison", grunts[i], [.73,.66,.44,.59,.81][i], [pitch,1,.71])
     breath = snort(rng, [.41,.35,.46,.33,.38][i], pitch)
     # Vary the spacing between a low grunt and a double nostril blast.
     lead = [.19,.08,.44,.13,.22][i]
     bull_cue("Stalk", i, (0,.68,breath), (lead,.78,grunt),
-             (lead,.30,bull_note("throat",.07,.50,[.73,pitch,.64])),
+             (lead,.30,pitched_note("throat",.07,.50,[.73,pitch,.64])),
              (lead+.46,.50 if i%2 else .16,snort(rng,.39,pitch+.15)))
 
     # Horns dip for 1.526 seconds. The intake opens into a rising, strained
     # growl, then catches just before the charge releases.
-    wind = bull_note("bison",bellows[i],1.4,[.72,pitch,.95,1.06],.17,.12)
+    wind = pitched_note("bison",bellows[i],1.4,[.72,pitch,.95,1.06],.17,.12)
     u = np.linspace(0,1,len(wind))
     wind *= np.interp(u,[0,.30,.46,.86,1],[.12,.39,.32,1,.35])
-    load = bull_note("bull",.38+.09*i,1.12,[.57,.62,pitch,.94],.29,.15)
+    load = pitched_note("bull",.38+.09*i,1.12,[.57,.62,pitch,.94],.29,.15)
     bull_cue("Warning", i, (0,.39,breath[::-1]), (.11,.93,wind), (.37,.51,load),
-             (.82,.32,bull_note("filmEfforts",efforts[(i+2)%5],.63,[.61,.75,.78],.14,.13)))
+             (.82,.32,pitched_note("filmEfforts",efforts[(i+2)%5],.63,[.61,.75,.78],.14,.13)))
 
     # A short, barked effort for an ordinary toss. A heavy charge gets a
     # sustained open roar cresting as the head comes up, then a ragged tail.
-    shout = bull_note("filmEfforts",efforts[i],.57,[.73,.81,.56],.018,.16)
-    burst = bull_note("bull",.71+.16*i,[.56,.70,.54,.64,.59][i],[.76,pitch+.14,.67,.54])
+    shout = pitched_note("filmEfforts",efforts[i],.57,[.73,.81,.56],.018,.16)
+    burst = pitched_note("bull",.71+.16*i,[.56,.70,.54,.64,.59][i],[.76,pitch+.14,.67,.54])
     bull_cue("Attack", i, (0,.74,grunt), (.025,.69,burst), (.04,.44,shout),
              (.43,.43,snort(rng,.33,pitch)))
-    drive = bull_note("bull",.54+.09*i,1.17,[.64,pitch,.74,.95,.63,.51],.10,.24)
-    roar = bull_note("bison",bellows[(i+3)%5]+.17,1.21,[.85,1.06,pitch,.62],.08,.19)
-    effort = bull_note("filmEfforts",[8.50,5.69,11.42,8.46,5.67][i],.79,[.59,.74,.53],.084,.17)
+    drive = pitched_note("bull",.54+.09*i,1.17,[.64,pitch,.74,.95,.63,.51],.10,.24)
+    roar = pitched_note("bison",bellows[(i+3)%5]+.17,1.21,[.85,1.06,pitch,.62],.08,.19)
+    effort = pitched_note("filmEfforts",[8.50,5.69,11.42,8.46,5.67][i],.79,[.59,.74,.53],.084,.17)
     swell = np.interp(np.linspace(0,1,len(drive)),[0,.17,.35,.56,.75,1],[.22,.73,.56,1,.69,.15])
     bull_cue("Charge", i, (0,.91,drive*swell), (0,.74,roar), (.25,.53,effort),
              (.89,.42,snort(rng,.42,pitch)))
 
-    yelp = bull_note("filmEfforts",efforts[(i+1)%5],.45,[.73,.94,.59],.009,.14)
-    catch = bull_note("bull",1.2+.13*i,.38,[pitch,1.08,.68],.013,.13)
+    yelp = pitched_note("filmEfforts",efforts[(i+1)%5],.45,[.73,.94,.59],.009,.14)
+    catch = pitched_note("bull",1.2+.13*i,.38,[pitch,1.08,.68],.013,.13)
     wince = grunt[:len(yelp)]
     bull_cue("Hurt", i, (0,.58,yelp), (0,.61,catch),
              (.035,.78,wince*np.linspace(1,0,len(wince))**1.2))
 
-    collapse = bull_note("bison",bellows[(i+2)%5]+.21,1.73,[1.12,pitch,.73,.61,.51],.023,.39)
-    groan = bull_note("bull",.85+.12*i,1.52,[.96,.82,.57,.52,.38],.036,.42)
+    collapse = pitched_note("bison",bellows[(i+2)%5]+.21,1.73,[1.12,pitch,.73,.61,.51],.023,.39)
+    groan = pitched_note("bull",.85+.12*i,1.52,[.96,.82,.57,.52,.38],.036,.42)
     bull_cue("Death", i, (0,.77,collapse), (0,.69,groan), (.06,.46,shout),
              (1.24,.19,snort(rng,.62,pitch*.75)))
 
@@ -437,43 +437,58 @@ for attacking in (False, True):
         family = "Attack" if attacking else "Stalk"
         add("monkey"+family+str(take_id),layer(*notes))
 
-# Bend each recorded call through its catch, crest and falling tail. Single
-# sustained howls carry at range. Shorter separated yaps mark melee attacks.
-def jackal_call(start, length, pitch, contour, rise, fall):
-    sample = waves["jackal"][round(start*RATE):round((start+length)*RATE)]
-    knots = [0,.19,.49,.77,1]
-    rates = np.array(contour)*pitch
-    mean_rate = np.sum(np.diff(knots)*(rates[:-1]+rates[1:])*.5)
-    n = round(len(sample)/mean_rate)
-    speed = np.interp(np.linspace(0,1,n), knots, rates)
-    positions = np.cumsum(speed)-speed[0]
-    note = np.interp(positions, np.arange(len(sample)), sample)
-    t = np.arange(n)/RATE
-    envelope = np.sin(.5*np.pi*np.minimum(1,t/rise))**2 * np.sin(.5*np.pi*np.minimum(1,(n/RATE-t)/fall))**2
-    return note*envelope / np.max(np.abs(note))
+# A breathy human onset opens into a broken jackal call. The rasp and
+# pitched cry share one pressure contour, so the vowel breaks with the growl.
+howls = [1.43, 3.89, 6.79, 8.27, 10.76]
+yelps = [.14, 4.25, 6.21, 7.03, 11.26]
 
 
-jackal_phrases = {
-    "Stalk": [
-        [(0,1.39,1.80,.90)], [(0,6.16,.32,1.01),(.50,.16,1.18,.95)],
-        [(0,4.18,1.65,.97)], [(0,.16,1.10,.89),(1.40,3.70,.66,.98)],
-        [(0,1.41,2.03,.94)],
-    ],
-    "Attack": [
-        [(0,1.43,.28,1.07),(.39,.19,.40,.95)], [(0,6.21,.55,1.03)],
-        [(0,4.21,.38,1.05),(.52,1.48,.31,.94)], [(0,.16,.50,1.10)],
-        [(0,6.20,.21,1.06),(.26,.26,.21,.99),(.61,1.51,.33,.94)],
-    ],
-}
-for family, phrases in jackal_phrases.items():
-    attack = family == "Attack"
-    for i, phrase in enumerate(phrases):
-        layers = []
-        for j,(when, start, length, pitch) in enumerate(phrase):
-            contour = [.73,1.09,1.01,.89,.70] if attack else [.74,.95,1.10,1.06,.89]
-            note = jackal_call(start,length,pitch,contour,.017 if attack else .12,.085 if attack else .24)
-            layers.append((when, 1 if j==0 else .81, note))
-        add("jackal"+family+str(i), layer(*layers), clean_peak=.87)
+def jackal_note(i, length, contour, throat, effort, rise=.018, fall=.12, short=False):
+    t = np.arange(round(length*RATE))/RATE
+    start = (yelps if short else howls)[i]
+    cry = pitched_note("jackal", start, length, contour, rise, fall)
+    growl = pitched_note("throat", .055+.033*i, length, [.73, .58, .48], rise, fall)
+    human = pitched_note("filmEfforts", efforts[(i+2)%5], length, [.81,.71,.64], rise, fall)
+    # Follow the throat's amplitude with a short sliding RMS. The howl
+    # comes through on exhalation and frays at the end of each syllable.
+    energy = np.sqrt(np.convolve(growl**2, np.ones(488)/488, mode="same"))
+    flutter = np.sin(2*np.pi*((25+1.3*i)*t+2*t*t))
+    air = (.46+1.7*energy)*(.85+.15*flutter)
+    opening = np.interp(t/length,[0,.12,.42,.79,1],[.11,.57,1,.83,.19])
+    return cry*air*opening + throat*growl + effort*human*(1-.58*t/length)
+
+
+def jackal_cue(family, i, *parts):
+    voice = np.tanh(1.57*layer(*parts))
+    peak = min(.89, .193*np.max(np.abs(voice))/np.sqrt(np.mean(voice**2)))
+    add("jackal"+family+str(i), voice, clean_peak=peak)
+
+
+for i in range(5):
+    j = (i+3)%5
+    # A short catch, then a wavering open vowel. Leave room for the draw.
+    answer = jackal_note(i, [.82,.65,1.08,.88,.97][i], [.34,.63,.67,.52,.28], .46, .30, .085, .24)
+    bark = jackal_note(j, .26, [.49,.79,.50], .44, .56, .018, .074, True)
+    jackal_cue("Stalk", i, (0,.68,bark), ([.32,.40,.23,.29,.15][i],1,answer))
+
+    # Sharp backhand, longer rising warning before the foot comes down.
+    strike = jackal_note(i,.48,[.58,.83,.61,.31],.55,.91,.012,.14,True)
+    jackal_cue("Attack", i, (0,.91,strike), (.21+.018*i,.57,bark))
+    roar = jackal_note(i,.82,[.32,.42,.68,.79,.41],.75,.72,.13,.17)
+    jackal_cue("Stomp", i, (0,.85,roar), (.46,.92,strike))
+
+    # From .39 of a draw to release is 1.273 seconds. Let the effort
+    # tighten in two stages and decay just before the cord snaps.
+    effort = pitched_note("filmEfforts", [8.41,11.38,5.68,8.51,11.50][i],
+                          1.22,[.61,.68,.80,.78],.11,.14)
+    strain = jackal_note(i,.86,[.29,.43,.47,.66,.60],.46,.12,.21,.095)
+    jackal_cue("Strain", i, (0,.68,effort), (.14,.33,bark), (.39,.98,strain))
+
+    pain = jackal_note(j,.42,[.77,1.01,.72,.39],.31,.95,.006,.13,True)
+    jackal_cue("Hurt", i, (0,1,pain),(.19,.46,pitched_note("throat",.08,.26,[1.09,.75])))
+    collapse = jackal_note(i,1.13,[.61,.73,.54,.34,.22],.42,.56,.04,.30)
+    breath = pitched_note("throat",.12,.71,[.70,.46,.34],.05,.29)
+    jackal_cue("Death", i, (0,.78,pain),(.12,1,collapse),(.81+.044*i,.48,breath))
 
 # Stave fibers slip in short, irregular clusters as load increases. Short
 # damped wood resonances and string rubbing roll off before the arrow snaps.
@@ -502,11 +517,6 @@ def stave_draw(variant):
 
 for i in range(3):
     add("staveDraw"+str(i), stave_draw(i), clean_peak=.73)
-    # A closed-mouth exertion builds into a rough canid whine near full draw.
-    onset = [.42,8.39,11.54][i]
-    breath = take("filmEfforts", onset, [.74,.72,.81][i], .84+.027*i, .08, .19)
-    whine = jackal_call([1.49,4.29,1.83][i],1.12,.97,[.63,.79,1.08,1.17,.92],.27,.16)
-    add("jackalStrain"+str(i),layer((0,.64,breath),(.055,.90,whine)), clean_peak=.84)
 t=np.arange(round(.43*RATE))/RATE
 string=np.sin(2*np.pi*(96*t+3*(1-np.exp(-23*t))))+.43*np.sin(2*np.pi*271*t)
 string*=np.minimum(1,t/.004)*np.exp(-11*t)

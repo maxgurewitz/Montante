@@ -1,4 +1,4 @@
-import { vultureForm } from "./bestiary";
+import { jackalForm, vultureForm } from "./bestiary";
 import { unaccented } from "./killFlash";
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
@@ -22,6 +22,11 @@ export function openedOrgan(
       ? new T.Vector3(0,.21,.043) : new T.Vector3(0,.058,.065);
     radii = brain ? new T.Vector3(.11,.09,.095) : kind==="spine"
       ? new T.Vector3(.19,.24,.16) : new T.Vector3(.16,.12,.12);
+  } else if (form === jackalForm && kind !== "hip") {
+    // The jackal's skull and chest use joint space. Its hips still use the atlas.
+    toPlate = new T.Matrix4();
+    center = brain ? new T.Vector3(0,.197,-.05) : new T.Vector3(0,.21,.01);
+    radii = brain ? new T.Vector3(.15,.145,.13) : new T.Vector3(.18,.26,.145);
   } else {
     toPlate = (mesh.material as T.ShaderMaterial).uniforms.partToPlate.value;
     center = brain

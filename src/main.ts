@@ -1576,6 +1576,8 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
     sound.endEnemyWindup(e.fig.root.position);
     if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Death");
     if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Death");
+    if(e.fig.archer)sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Death");
+    e.fig.gaze?.stop();
     wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
@@ -1610,6 +1612,10 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
     staggerEnemy(e,direction,response,lateral,Math.max(0,-blow.travel.y));
     if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Hurt");
     if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Hurt");
+    if(e.fig.archer){
+      sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Hurt");
+      e.voiceIn=Math.max(e.voiceIn,1.5);
+    }
   }
 }
 
@@ -2894,11 +2900,13 @@ function updateEnemies(dt: number) {
     const archer=e.fig.archer;
     e.timer -= dt;
     e.voiceIn-=dt;
-    // Leave room for the stalking call before the bird rears up to spit.
-    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5) : d<(bull ? 12 : 17);
+    // Leave room for each stalking call before the next attack cue.
+    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5)
+      : archer ? d<17 && (e.timer>1 || d>greatbow.range) : d<(bull ? 12 : 17);
     if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && canCall && health>0){
       if(beak)sound.vultureCall(p,beak,"Stalk");
       else if(bull)sound.bullCall(p,e.fig.voiceHead,"Stalk");
+      else if(archer)sound.jackalCall(p,e.fig.voiceHead,"Stalk");
       else sound.beast(e.fig.form,false,p);
       e.voiceIn=3.6+Math.random()*4.8;
     }
@@ -3082,7 +3090,8 @@ function updateEnemies(dt: number) {
           : jackalMeleeTravel(moveType,e.cycle)-jackalMeleeTravel(moveType,previous));
         const yaw=e.fig.root.rotation.y;
         move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
-        if (previous<.38 && e.cycle>=.38) sound.beast(jackalForm,true,p,moveType==="stomp");
+        const cry=moveType==="stomp" ? .245 : .38;
+        if(previous<cry && e.cycle>=cry)sound.jackalCall(p,e.fig.voiceHead,moveType==="stomp" ? "Stomp" : "Attack");
         stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
         slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
         if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+Math.random()*.55;}
@@ -3179,12 +3188,12 @@ function updateEnemies(dt: number) {
     e.fig.heavyLoad = !!e.heavy;
     if (archer) {
       archer.aim=e.aimPoint;
-      sound.updateBowDraw(p,archer.move==="bow" ? e.cycle : -1);
+      sound.updateBowDraw(p,e.fig.voiceHead,archer.move==="bow" ? e.cycle : -1);
     }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
-    if(beak || bull)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
+    if(beak || bull || archer)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
-    e.fig.vultureEyes?.track(player,dt);
+    e.fig.gaze?.track(player,dt);
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
       if(!vultureAcid) {
         vultureAcid=new VultureAcid((at,first)=>sound.acidSplash(at,first));

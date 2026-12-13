@@ -806,6 +806,7 @@ test("every creature and head cycles through its vocal takes, including across r
   const decks=new VoiceDeck(),offsets=new Set();
   for(const voice of [...bestiary.map(s=>s.species),"lionHead","ramHead","serpentHead"]){
     const families=voice==="turkey-vulture" ? ["Stalk","Attack","Hurt","Death"] :
+      voice==="jackal" ? ["Stalk","Strain","Attack","Stomp","Hurt","Death"] :
       voice==="bull" ? ["Stalk","Warning","Attack","Charge","Hurt","Death"] :
       voice.endsWith("Head") ? ["Stalk","Warning","Attack"] : ["Stalk","Attack"];
     for(const family of families){
@@ -820,7 +821,7 @@ test("every creature and head cycles through its vocal takes, including across r
       }
     }
   }
-  assert.equal(offsets.size,bestiary.length*10+20+3*15+10);
+  assert.equal(offsets.size,bestiary.length*10+20+3*15+10+20);
 });
 
 test("ground contact weights follow the same patch when the terrain window moves",()=>{

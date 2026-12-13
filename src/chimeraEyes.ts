@@ -11,7 +11,7 @@ const specs=[
 
 // Projected Chimera heads use their study index. A procedural skull can
 // supply just the anatomical socket without needing a projection atlas.
-type Skull = number | {place:number[]; normal:number[]; radius:number};
+type Skull = number | {place:number[]; normal:number[]; radius:number; lidHeight?:number; lidTilt?:number};
 function socket(kind:Skull, side:number) {
   const s=typeof kind==="number" ? specs[kind] : kind;
   const center=v(...s.place), axis=v(...s.normal).normalize();
@@ -26,6 +26,8 @@ function socket(kind:Skull, side:number) {
 // They are part of the skull's splat geometry so a severing plane cuts them too.
 export function orbitalSculpt(kind:Skull,skull:Splat[]) {
   const samples:Splat[]=[];
+  const height=typeof kind==="number" ? 1 : kind.lidHeight ?? 1;
+  const tilt=typeof kind==="number" ? .095 : kind.lidTilt ?? .095;
   for(const side of [-1,1]){
     const {center,right,vertical,axis,rest,r}=socket(kind,side);
     samples.push({p:center.toArray(),s:[r,r,r*1.028],q:rest,c:0x9c8277,skin:"eye",rough:.10});
@@ -41,7 +43,7 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
     });
     const rimDepth=Array.from({length:64},(_,i)=>{
       const a=i*2*Math.PI/64,c=Math.cos(a),s=Math.sin(a);
-      const x=1.80*c,y=s*(s>0?1.63:1.455)*(1-.22*c*c)-.095*side*c;
+      const x=1.80*c,y=s*(s>0?1.63:1.455)*(1-.22*c*c)-tilt*side*c;
       const close=skin.map(p=>({p,d:(x-p.x)**2+(y-p.y)**2})).sort((a,b)=>a.d-b.d).slice(0,4);
       let sum=0,weights=0;
       for(const {p,d} of close){
@@ -53,7 +55,9 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
     function lid(a:number,t:number) {
       const c=Math.cos(a), s=Math.sin(a), upper=Math.max(s,0), lower=Math.max(-s,0);
       const smooth=T.MathUtils.smoothstep;
-      const x=c*(.92+.88*t), y=s*((s>0?.51:.415)+(s>0?1.12:1.04)*t)*(1-.22*c*c)-.095*side*c;
+      const x=c*(.92+.88*t);
+      const aperture=T.MathUtils.lerp((s > 0 ? .51 : .415)*height,s > 0 ? 1.63 : 1.455,t);
+      const y=s*aperture*(1-.22*c*c)-tilt*side*c;
       const edge=Math.sqrt(Math.max(.02,1-x*x-y*y));
       // The fleshy lid clears the cornea. Above the crease a heavy brow grows
       // into the bridge; below, the malar arch rises toward the temple.
@@ -164,6 +168,14 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float vein=sin(a*17.+5.*sin(6.*a+q.y*7.)+radial*19.);
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
+  #ifdef JACKAL_COAT
+  float gold=smoothstep(.33,.42,r)*(1.-smoothstep(.64,.87,r))*step(0.,q.z);
+  float detail=.39+.53*fiber+.28*pow(max(0.,cos(5.91*r)),5.);
+  pigment*=vec3(.34,.25,.18);
+  pigment+=eyeLife*vec3(1.,.59,.11)*detail*gold;
+  pigment+=eyeLife*vec3(.067,.032,.006)*exp(-1.7*r*r);
+  pigment+=vec3(.81,.74,.56)*pow(max(0.,dot(n,normalize(viewDir+vec3(.25,.29,.0)))),86.);
+  #endif
   vec3 h=normalize(key+viewDir);
   float wet=pow(max(0.,dot(n,h)),82.);
   float glint=fire.w*pow(max(0.,dot(n,normalize(fire.xyz+viewDir))),40.);

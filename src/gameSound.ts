@@ -29,7 +29,6 @@ const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
 const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
 const staveDraws = ["staveDraw0","staveDraw1","staveDraw2"] as const;
-const jackalStrains = ["jackalStrain0","jackalStrain1","jackalStrain2"] as const;
 const cuts = ["cut0", "cut1", "cut2"] as const;
 const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
@@ -40,9 +39,12 @@ const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };
 const bullLevels = { Stalk: .62, Warning: .94, Attack: .73, Charge: .97, Hurt: .63, Death: .82 };
+const jackalLevels = { Stalk: .57, Attack: .73, Stomp: .84, Strain: .84, Hurt: .61, Death: .68 };
+type JackalCall = keyof typeof jackalLevels;
 type VultureCall = keyof typeof vultureLevels;
 type BullCall = keyof typeof bullLevels;
-type Family = BullCall | VultureCall | "Hoof";
+type MouthCall = BullCall | VultureCall | JackalCall;
+type Family = MouthCall | "Hoof";
 const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
 
 function setAudioSession(type: "playback" | "auto") {
@@ -95,7 +97,7 @@ export class GameSound {
   private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0,damp:0};
   private readonly drawing = new Map<Point, {
-    take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
+    strained: boolean; stave?: AudioBufferSourceNode;
   }>();
   private readonly mouthVoices = new Map<Point,{source:AudioBufferSourceNode;meter:AnalyserNode}>();
   private readonly callSamples = new Float32Array(1024);
@@ -298,8 +300,8 @@ export class GameSound {
     const wind = clip === "shockwaveWind";
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
-    // The bull's intake is timed to the entire horn windup.
-    const fixed = clip.startsWith("rageYell") || clip.startsWith("bullWarning");
+    // Keep the long, choreographed intakes in time with the animation.
+    const fixed = clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
@@ -427,7 +429,7 @@ export class GameSound {
     this.lastCut = (this.lastCut + 1 + Math.floor(Math.random()*2)) % 3;
     this.play("combat", cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
   }
-  updateBowDraw(at:Point, phase:number) {
+  updateBowDraw(at:Point, head:Object3D, phase:number) {
     const start=.13, effort=.39;
     if (phase<start || phase>=greatbow.release) {
       this.endBowDraw(at);
@@ -437,20 +439,20 @@ export class GameSound {
     let draw=this.drawing.get(at);
     if (!draw) {
       this.lastDraw=(this.lastDraw+1+Math.floor(Math.random()*(staveDraws.length-1)))%staveDraws.length;
-      draw={take:this.lastDraw,strained:false};
-      draw.stave=this.play("threat",staveDraws[draw.take],at,.68,1,0,{follow:at,elapsed:(phase-start)*greatbow.duration});
+      draw={strained:false};
+      draw.stave=this.play("threat",staveDraws[this.lastDraw],at,.68,1,0,{follow:at,elapsed:(phase-start)*greatbow.duration});
       this.drawing.set(at,draw);
     }
     if (!draw.strained && phase>=effort) {
       draw.strained=true;
-      draw.voice=this.play("threat",jackalStrains[draw.take],at,.83,1,0,{follow:at,creature:true,elapsed:(phase-effort)*greatbow.duration});
+      this.mouthCall(at,head,"jackal","Strain",jackalLevels.Strain,(phase-effort)*greatbow.duration);
     }
   }
   endBowDraw(at:Point) {
     const draw=this.drawing.get(at);
     if (!draw) return;
     if(draw.stave)this.mixer?.stop(draw.stave);
-    if(draw.voice)this.mixer?.stop(draw.voice);
+    if(draw.strained)this.stopMouthCall(at);
     this.drawing.delete(at);
   }
   bullHoof(at:Point, force:number) {
@@ -464,12 +466,15 @@ export class GameSound {
   vultureCall(actor:Point, mouth:Object3D, call:VultureCall) {
     this.mouthCall(actor,mouth,"turkey-vulture",call,vultureLevels[call]);
   }
-  private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:BullCall|VultureCall, level:number) {
+  jackalCall(actor:Point, head:Object3D, call:Exclude<JackalCall,"Strain">) {
+    this.mouthCall(actor,head,"jackal",call,jackalLevels[call]);
+  }
+  private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:MouthCall, level:number, elapsed=0) {
     this.stopMouthCall(actor);
     if (!this.context || !this.active || this.muted) return;
     // A dying creature loses its animated head. Leave its last cry at the fall.
     const dying = call === "Death";
-    const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level);
+    const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level,1,elapsed);
     if (!source || dying) return;
     // Meter just this creature's dry voice, before attenuation or effects.
     const meter=this.context.createAnalyser();
@@ -537,10 +542,10 @@ export class GameSound {
   bump(wood: boolean, force: number) {
     this.play("combat", wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
   }
-  private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1){
+  private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1,elapsed=0){
     let register=this.registers.get(actor);
     if(register===undefined){register=.93+Math.random()*.14;this.registers.set(actor,register);}
-    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,{follow,creature:true});
+    return this.play(family==="Stalk" ? "ambient" : "threat", this.calls.pick(actor,name,family),at,level,rate*register,0,{follow,creature:true,elapsed});
   }
   beast(form:number, attacking:boolean, at:Point, heavy=false) {
     if(!this.context || !this.active || this.muted)return;

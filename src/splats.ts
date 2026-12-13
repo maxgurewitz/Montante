@@ -270,7 +270,7 @@ mat4 clothFrame(vec3 p){
   return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
-#if defined(REBUILT_CREATURE) || defined(VULTURE)
+#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT)
 uniform vec3 furLag;
 #endif
 #ifdef LION_MANE
@@ -415,7 +415,7 @@ void main() {
     posed.xz+=flex*treeHeight*treeHeight;
     posed.y-=dot(center.xz,flex)*.34*treeHeight;
   #endif
-  #if defined(REBUILT_CREATURE) || defined(VULTURE)
+  #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT)
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
       vec3 lateral=furLag-rest*dot(furLag,rest);
@@ -1204,9 +1204,6 @@ void main() {
   }else
   #endif
   if(metal>=0.){
-    #ifdef JACKAL_COAT
-    float eyeLight=0.;
-    #endif
     #ifdef CHIMERA_GAZE
       vec3 pos=orbitSpace(surface);
       if(pos.z>-.8 && pos.z<2.1 && dot(pos.xy/vec2(1.06,.71),pos.xy/vec2(1.06,.71))<1.) discard;
@@ -1271,31 +1268,10 @@ void main() {
       ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
       : baseColor*.45;
     #ifdef JACKAL_COAT
-    if(plateRow<.5){
-      // Register both views of each almond-shaped eye on one orbital plane.
-      // Blending the two eyes painted at different depths gives a second iris.
-      float sideSign=coord.x<.5 ? 1. : -1.;
-      vec2 orbital=vec2(abs(coord.x-.5)*.66-.164,(coord.z-.34)*.95);
-      float along=dot(orbital,vec2(.77,.638));
-      float height=.617-coord.y;
-      float orbitalWeight=(1.-smoothstep(.095,.154,abs(along)))*
-        (1.-smoothstep(.046,.102,abs(height)))*(1.-smoothstep(.47,.56,coord.z));
-      vec2 uv=vec2((sideSign>0. ? .316 : .705)-sideSign*along/.79,.628-height+.075*along);
-      vec4 orbit=studyView(0.,uv);
-      pigment=mix(pigment,orbit.rgb,orbitalWeight*orbit.a);
-      // Use the registered iris pigment as the emitter. The pupil and lid
-      // margins retain their shape even as ambient daylight falls away.
-      vec2 iris=(uv-vec2(sideSign>0. ? .316 : .705,sideSign>0. ? .628 : .621))/vec2(.041,.023);
-      float irisTone=smoothstep(.012,.105,orbit.r-orbit.b);
-      eyeLight=orbitalWeight*orbit.a*(irisTone*(1.-smoothstep(.82,1.5,length(iris)))
-        +.049*exp(-.82*dot(iris,iris)));
-      // The nose sits higher in profile than in the frontal plate. Bring
-      // the frontal nose leather onto the tip, then follow the lips in profile.
-      float muzzle=smoothstep(.68,.78,coord.y)*(1.-smoothstep(.22,.39,coord.z));
-      vec4 nose=studyView(0.,vec2(coord.x,coord.y+.085));
-      vec3 snout=mix(nose.rgb,profile.rgb,side*profile.a);
-      pigment=mix(pigment,snout,muzzle*max(nose.a,side*profile.a));
-    }
+    // Bare, leathery tendons emerge through the nap on the inner limbs.
+    float flank=smoothstep(.33,.69,roughness)*smoothstep(.03,.83,-normalLocal.z);
+    float bare=flank*smoothstep(.23,.76,coarse+.16*sin(coord.y*24.+coord.x*11.));
+    pigment=mix(pigment,pigment*vec3(1.62,1.06,.83)+vec3(.039,.016,.011),bare);
     #endif
     #ifdef CHIMERA_COAT
     // The front/profile/rear studies have no view of the crown or spine.
@@ -1334,7 +1310,6 @@ void main() {
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
     #ifdef JACKAL_COAT
-    lit+=vec3(1.,.64,.16)*eyeLight*.92;
     float nap=clamp((.82-roughness)/.65,0.,1.);
     if(nap>.001){
       vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
@@ -1344,7 +1319,32 @@ void main() {
     #endif
   } else
   #endif
-  #ifdef VULTURE
+  #if defined(JACKAL_COAT) && !defined(REBUILT_CREATURE)
+  if(metal>=0.){
+    float grain=paintField(surface*vec3(119.,146.,133.));
+    float crease=paintField(surface*vec3(76.,32.,51.)+coarse);
+    vec2 uv=1.-abs(mod(vec2(surface.x+.42*surface.z,surface.y-.55*surface.z)*3.7,2.)-1.);
+    float nap=texture2D(guardHair,.12+.76*uv).r;
+    float wear=.19+.43*coarse+.55*grain+.47*nap-.28*smoothstep(.68,.89,crease);
+    // Narrow bands of exposed skin run down the planes of the face and
+    // chest. The ragged edge follows rest space through the animations.
+    float streak=paintField(surface*vec3(47.,12.,30.)+.78*grain);
+    float scab=smoothstep(.57,.83,streak)*smoothstep(.38,.76,crease);
+    vec3 skin=baseColor*mix(vec3(1.),vec3(.55,.26,.23),scab);
+    #ifdef CHIMERA_GAZE
+      // Taper the dark facial markings from the sockets along the muzzle.
+      float mark=abs(abs(surface.x)-.102+.059*(surface.y-.12)+.016*(streak-.5));
+      float mask=(1.-smoothstep(.015,.057,mark))*smoothstep(.02,.17,-surface.z)
+        *smoothstep(-.01,.095,surface.y)*(1.-smoothstep(.17,.25,surface.y));
+      skin*=1.-.69*mask;
+    #endif
+    vec3 sheen=normalize(viewDirection+key);
+    float gloss=pow(max(0.,dot(normalWorld,sheen)),19.);
+    lit=skin*wear*(1.33*fillLight+.81*sunlight*daylight.direct+.45*emberColor*fireDiffuse)
+      +daylight.direct*gloss*(.022+.044*grain);
+  }
+  #endif
+  #if defined(VULTURE) || defined(JACKAL_COAT)
   #ifdef CHIMERA_GAZE
   vec3 socketP=orbitSpace(surface);
   if(metal>=0. && socketP.z>-.75 && socketP.z<1.85 && length(socketP.xy/vec2(1.04,.65))<1.)discard;
@@ -1354,10 +1354,16 @@ void main() {
     lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
   }else if(metal==-7.){
     float crease=1.-smoothstep(.04,.22,abs(roughness-.69));
+    #ifdef JACKAL_COAT
+    vec3 lid=mix(vec3(.047,.017,.014),vec3(.156,.088,.061),smoothstep(.61,.93,roughness));
+    #else
     vec3 lid=mix(vec3(.050,.009,.014),vec3(.177,.038,.028),smoothstep(.57,.91,roughness));
+    #endif
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
+  #endif
+  #ifdef VULTURE
   if(metal < -8.5){
     // The rachis bends through a two-sided vane. Filter out the individual
     // barbs as they become subpixel, retaining the distinct overlapping tips.
@@ -1444,7 +1450,7 @@ void main() {
       opacity*=nap*filament;
       if(opacity<.15)discard;
     #endif
-    #ifdef REBUILT_CREATURE
+    #if defined(REBUILT_CREATURE) || defined(JACKAL_COAT)
       // A guard-hair tuft tapers to separated filaments. Integrate thin
       // strands at distance so turning the head does not produce a shimmer.
       float across=unitSurface.x-.12*sin(4.*t+seed*6.)*t;

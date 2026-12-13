@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { bestiary, jackalForm, monkeyForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
+import { jackalSculpted, sculptJackal } from "./jackalSculpt";
 import { sculptVulture } from "./turkeyVulture";
 import type { Splat } from "./splats";
 
@@ -330,6 +331,7 @@ export function buildEnemyPart(
     goat = form === 2;
   const wolf = form === 3,
     hyena = form === 4;
+  if(form===jackalForm && jackalSculpted(part))return sculptJackal(p,part,side);
   if(form===jackalForm && isJackalExtremity(part)){
     sculptJackalExtremity(p,part,side);
     return p.splats;

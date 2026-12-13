@@ -11,13 +11,13 @@ import { FurSpring } from "./fur";
 import { RoarMouth } from "./heatHaze";
 import {
   beastBind,
-  jackalEarSocket,
   bindSculpt,
   sculptLayout,
   sculptSamples,
 } from "./creatureSculpt";
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
+import { jackalEarSocket, jackalOrbit, jackalChin, jackalHinge, jackalNeck, jackalSculpted } from "./jackalSculpt";
 import { JackalArcher } from "./greatbow";
 import { jackalAnkle, jackalHock, jackalWrist, jackalKnuckles, jackalFingerJoint, jackalThumbJoint, jackalToeJoint } from "./jackalAnatomy";
 import { placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
@@ -256,7 +256,7 @@ export class Figure {
   spitYaw = 0;
   callGape = 0;
   readonly acidMouth?: THREE.Object3D;
-  readonly vultureEyes?: ChimeraEyes;
+  readonly gaze?: ChimeraEyes;
   readonly handStone?: THREE.Mesh;
   readonly archer?: JackalArcher;
   readonly roarMouth?: RoarMouth;
@@ -323,6 +323,7 @@ export class Figure {
     if (beast) this.root.scale.setScalar(bestiary[form].size);
     this.reptile = beast && form === 1;
     this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
+    const jackal=beast && form===jackalForm;
     const add = (
       kind: HeroPart | EnemyPart,
       side: number,
@@ -360,8 +361,8 @@ export class Figure {
           )
         : undefined;
       node.add(
-        // Body-sized LOD cells would fill the guard rings and merge the bird's eyelids.
-        acquire(geometryKey, kind !== "weapon" && !(beast && form === vultureForm && kind === "head"), () =>
+        // Body-sized LOD cells would fill the guard rings and merge the eyelids.
+        acquire(geometryKey, kind !== "weapon" && !(beast && (form === vultureForm || jackal) && kind === "head"), () =>
           layout
             ? sculptSamples(layout)
             : beast
@@ -373,6 +374,10 @@ export class Figure {
         const mat = (node.children[0] as THREE.Mesh)
           .material as THREE.ShaderMaterial;
         if (layout) bindSculpt(mat, layout);
+        if (jackal && jackalSculpted(kind)) {
+          mat.defines.JACKAL_COAT=1;
+          mat.uniforms.furLag ??= {value:new THREE.Vector3()};
+        }
         if (form === vultureForm) {
           mat.defines.VULTURE = 1;
           mat.uniforms.furLag ??= { value: new THREE.Vector3() };
@@ -387,7 +392,7 @@ export class Figure {
       }
       (parent?.node ?? this.root).add(node);
       const limbCoat = beast && form === jackalForm &&
-        (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip");
+        (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck");
       if (beast && form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail")) {
         this.fur.push(new FurSpring(node,kind==="tail" ? v([0,0,.72]) : v([0,-.22,.25]),26));
       } else if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
@@ -415,7 +420,7 @@ export class Figure {
       beast ? 0.7 : body.chinY - body.spineY,
       0,
     ]);
-    const chinSocket: V = beast
+    const chinSocket: V = jackal ? jackalNeck : beast
       ? [
           0,
           beastBind[form].neck / beastDimensions("spine", form)[1],
@@ -423,8 +428,8 @@ export class Figure {
         ]
       : [0, body.chinY - body.spineY, body.chinZ - body.spineZ];
     const bird = beast && form === vultureForm;
-    const neckTip: V = bird ? [0, .425, -.17] : [0, 0.34, -0.12];
-    if (this.reptile || (beast && form === vultureForm))
+    const neckTip: V = jackal ? jackalChin : bird ? [0, .425, -.17] : [0, 0.34, -0.12];
+    if (this.reptile || bird || jackal)
       this.neck = add("neck", 0, this.spine, chinSocket, neckTip);
     this.head = add(
       "head",
@@ -438,25 +443,27 @@ export class Figure {
         "jaw",
         0,
         this.head,
-        bird ? [0,.071,-.077] : [0, 0.012, -0.028],
+        jackal ? jackalHinge : bird ? [0,.071,-.077] : [0, 0.012, -0.028],
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
-      if (form === vultureForm) {
+      if (bird || jackal) {
         // The skull geometry is shared, but the direction of gaze belongs
-        // to this bird. Keep its uniform references when wounds are added.
+        // to this animal. Keep its uniform references when wounds are added.
         const skull=this.head.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
         const skin=skull.material.clone();
         skin.uniforms={...skull.material.uniforms};
         skull.material=skin;
         this.ownedMaterials.push(skin);
-        this.vultureEyes=new ChimeraEyes(this.head.node,skull,vultureOrbit);
+        this.gaze=new ChimeraEyes(this.head.node,skull,jackal ? jackalOrbit : vultureOrbit);
+      }
+      if (bird) {
         this.acidMouth = new THREE.Object3D();
         this.acidMouth.position.set(0, -.012, -.183);
         this.head.node.add(this.acidMouth);
         this.roarMouth = new RoarMouth(this.head.node, v([0,.078,-.255]), this.jaw.node);
       }
       if (form === 0 || this.reptile || form===jackalForm) {
-        const lip = this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
+        const lip = jackal ? v([0,.034,-.545]) : this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
         this.roarMouth = new RoarMouth(this.head.node, lip, this.jaw.node);
       }
       let parent = hip;
@@ -502,7 +509,6 @@ export class Figure {
         this.fingers.push(fingers);
         this.fingertips.push(add("fingertips",side,fingers,vultureJoint,[-side*.095,-.35,0]));
       }
-      const jackal=beast && form===jackalForm;
       if(jackal){
         const knuckle=v(jackalKnuckles(side)), knuckles=knuckle.clone().sub(v(jackalWrist(side))).toArray();
         const joint=v(jackalFingerJoint(side)).sub(knuckle).toArray();
@@ -847,7 +853,7 @@ export class Figure {
     this.gaitWeight = THREE.MathUtils.damp(
       this.gaitWeight,
       clamp(velocity / 2.8, 0, 1),
-      14,
+      this.archer ? 9 : 14,
       dt,
     );
     this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
@@ -945,7 +951,7 @@ export class Figure {
     }
   }
   private stepLength() {
-    if(this.archer)return .55+.64*this.gaitWeight;
+    if(this.archer)return .51+.57*this.gaitWeight;
     return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
   }
   // Keep a loaded paw in world space while the pelvis translates and turns.
@@ -1041,8 +1047,8 @@ export class Figure {
     }
     const recoil =
       smooth(a, contactAt, recoverAt) * (1 - smooth(a, recoverAt, 1));
-    if (this.neck) {
-      this.neck.node.rotation.set(
+    if (this.reptile) {
+      this.neck!.node.rotation.set(
         0.28 + 0.7 * wind - 0.88 * release,
         -0.24 * sway + side * (0.48 * wind - 0.22 * release),
         0,
@@ -1089,8 +1095,8 @@ export class Figure {
     );
     this.spine.node.rotation.x += arc * (goat ? -0.28 : -0.48) - 0.22 * landing;
     // The skull leads a horn toss, a downward butt, or a bite-and-shake.
-    if (this.neck)
-      this.head.node.rotation.x -= 0.81 * this.neck.node.rotation.x;
+    if (this.reptile)
+      this.head.node.rotation.x -= 0.81 * this.neck!.node.rotation.x;
     if (goat) this.spine.node.rotation.x -= 0.25 * wind + 0.26 * release;
     if (hyena)
       this.spine.node.rotation.z +=
@@ -1152,9 +1158,12 @@ export class Figure {
     const archer=this.archer;
     // A moving archer bounds on a trailing and a leading hind paw. Retain
     // short alternating placements while pivoting in place with the bow.
-    const lope=archer ? smooth(gait,.12,.67)*(1-.84*Math.abs(archer.pivotStride)) : 0;
+    // Cadence comes from travel. Changing the time between footfalls
+    // with speed made the trailing foot skip half a stride on takeoff.
+    const bound=archer ? (1-.84*Math.abs(archer.pivotStride))*(1-.83*Math.abs(this.stepSide)) : 0;
+    const lope=smooth(gait,.12,.67)*bound;
     if (archer) {
-      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,lope,hip,this.spine.node,this.head.node,this.jaw!.node);
+      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,lope,hip,this.spine.node,this.neck!.node,this.head.node,this.jaw!.node,this.callGape);
     }
     const hit = this.recoil;
     const flinch = hit
@@ -1199,9 +1208,9 @@ export class Figure {
     const hipInverse = hip.quaternion.clone().invert();
     for (let i = 0; i < 2; i++) {
       const sign = i === 0 ? -1 : 1,
-        t = (phase + i * (archer ? .5+.145*lope : wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
+        t = (phase + i * (archer ? .5+.145*bound : wolf ? 0.5 - 0.25 * flight : hyena ? 0.42 : 0.5)) % 1,
         // A charging bull or crawling crocodile keeps a rear foot in contact.
-        stance = archer ? .65-.255*lope : bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
+        stance = archer ? .597-.202*bound : bull || reptile ? 0.66 - 0.1 * flight : 0.62 - 0.22 * flight;
       const swingT = clamp((t - stance) / (1 - stance), 0, 1);
       const span = this.stepLength() * stance;
       const reach =
@@ -1209,7 +1218,7 @@ export class Figure {
           ? span * (1 - (2 * t) / stance)
           : span * (2 * smooth(swingT, 0, 1) - 1);
       const stepBlend =
-        smooth(gait, 0, 0.23) * (1 - brace * (bull || hyena ? 0.18 : 1));
+        smooth(gait, 0, archer ? .56 : .23) * (1 - brace * (bull || hyena ? 0.18 : 1));
       const toeOff=archer ? stepBlend*(1-Math.max(archer.gesture.set,archer.gesture.weight,archer.gesture.coil))
         *smooth(t,.61*stance,stance)*(1-smooth(swingT,0,.34)) : 0;
       const lift =
@@ -1264,6 +1273,9 @@ export class Figure {
         hit && !catching ? Math.min(1, flinch) : archerPlant ?? (a > 0 ? stanceGrip : 0),
         0.63,
       );
+      // Gather the trailing paw after the world-space plant has accounted
+      // for pelvis travel. A circling jackal keeps its feet on separate tracks.
+      if (archer) aim.x = sign * Math.max(.08, sign * aim.x);
       const foot=this.feet[i].node, pastern=this.pasterns[i]?.node;
       const roll=(-.72*Math.sin(2*Math.PI*swingT)+.26*smooth(t,stance*.65,stance)*
         (1-smooth(swingT,0,.45)))*stepBlend;
@@ -1287,7 +1299,7 @@ export class Figure {
         pastern.rotateX(heelPitch);
         const g=archer.gesture;
         foot.rotation.set(-heelPitch+.62*roll-.41*toeOff+(i===1 ? -.76*g.knee : -.24*g.braceLift),
-          sign*(.14*g.set+.27*g.sweep),0);
+          sign*(.14*g.set+.27*g.sweep)-.46*this.stepSide*stepBlend,0);
         this.toes[i].node.rotation.x=.48*toeOff+(i===1 ? .18*g.knee : 0);
         continue; // Hands and shoulders are solved against the stave after the feet settle.
       }
@@ -1459,18 +1471,23 @@ export class Figure {
   private poseArcher(time:number,bow:JackalArcher) {
     const g=bow.gesture, beat=2*Math.PI*this.beastStep+this.phase;
     const stride=this.gaitWeight*Math.cos(beat-.36);
+    const gather=this.gaitWeight*Math.sin(beat-.83);
     for (let i=0;i<2;i++) {
       const sign=i===0 ? -1 : 1;
       const shoulder=this.arms[i].node;
-      shoulder.position.z=sign*(.075*stride+.15*g.tension-.11*g.follow+.13*g.coil-.18*g.sweep);
+      shoulder.position.z=sign*(.114*stride+.134*g.brace-.115*g.follow+.131*g.coil-.169*g.sweep)
+        -.046*gather-.052*g.heave+.04*g.recoil;
       shoulder.position.y=beastBind[this.form].chest+.047*sign*this.gaitWeight*Math.sin(beat-.48)+
         (i===0 ? .06*g.drawLoad-.045*g.press : .10*g.strain+.014*g.tremor-.10*g.follow+.10*g.coil-.11*g.sweep);
     }
     for (const [i,ear] of this.ears.entries()) {
       const sign=i===0 ? -1 : 1;
       const listen=Math.max(0,Math.sin(time*1.61+i*2.7))**12*(1-g.set);
-      ear.node.rotation.set(.07*stride+.08*listen+.34*g.follow+.39*g.coil+.28*g.weight,
-        sign*(.11+.35*listen-.16*g.strain+.21*g.absorb),-sign*(.04+.18*g.strain+.15*g.sweep));
+      const flick=Math.max(0,Math.cos(4.9*time+i*2.4+.74*Math.sin(3*time)))**24;
+      const pin=.54*g.strain+.22*g.recoil+.58*g.coil+.35*g.rear+.29*this.callGape;
+      ear.node.rotation.set(.08+.18*gather+.30*this.gaitWeight+.24*listen+.39*g.follow+pin+.17*flick,
+        sign*(.11+.69*listen-.24*g.strain+.23*g.absorb-.4*flick),
+        -sign*(.07+.32*pin+.24*flick+.19*g.sweep+.062*stride));
     }
     bow.pose(this.spine.node,this.head.node,this.arms[0].node,time,stride,this.gaitWeight);
     for(const i of [0,1]){
@@ -1485,7 +1502,7 @@ export class Figure {
       const hand=target.clone();
       hand.sub(bow.wristOffset.copy(contact.position).applyQuaternion(wrist));
       this.spine.node.worldToLocal(this.root.localToWorld(hand));
-      const pole=i===0 ? v([-.80,-.12-.26*g.tension,.70]) : v([.48+.52*g.set+.52*g.slapWeight,-.43+.52*g.set+.71*g.tension+.28*g.follow,.80]);
+      const pole=i===0 ? v([-.80,-.12-.26*g.brace,.70]) : v([.48+.52*g.set+.52*g.slapWeight,-.43+.52*g.set+.71*g.brace+.28*g.follow,.80]);
       if(i===0){
         const outside=bow.palmAxis.set(-1,-.20,.18).applyQuaternion(bow.bow.getWorldQuaternion(bow.parentFrame))
           .applyQuaternion(this.spine.node.getWorldQuaternion(bow.parentFrame).invert());
@@ -1518,8 +1535,8 @@ export class Figure {
       solveLimb(this.arms[i],this.forearms[i],v(this.forearms[i].tip),hand,pole);
       this.hands[i].node.quaternion.copy(this.forearms[i].node.getWorldQuaternion(bow.parentFrame)).invert()
         .multiply(this.root.getWorldQuaternion(bow.parentFrame)).multiply(wrist);
-      this.fingers[i].node.rotation.y=i===0 ? -.07*g.press : -.53*(1-g.set)-.77*g.follow-.30*g.sweep;
-      this.fingertips[i].node.rotation.y=i===0 ? -.04*g.press : -1.06*(1-g.set)-1.42*g.follow-.54*g.sweep;
+      this.fingers[i].node.rotation.y=i===0 ? -.07*g.press : -.53*(1-g.set)-.77*g.follow-.30*g.sweep+.31*g.coil+.13*gather;
+      this.fingertips[i].node.rotation.y=i===0 ? -.04*g.press : -1.06*(1-g.set)-1.42*g.follow-.54*g.sweep+.45*g.coil+.23*gather;
       const fan=i===0 ? 0 : Math.min(1,.64*(1-g.set)+g.follow+.42*g.sweep);
       this.thumbs[i].node.rotation.set(.34*fan,-.20*fan,-1.12*fan);
     }

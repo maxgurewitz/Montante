@@ -63,11 +63,11 @@ test("the jackal carries, draws and lowers its greatbow clear of its moving body
     archer.gripContact.getWorldPosition(worldGrip);
     assert.ok(worldGrip.distanceTo(archer.bow.getWorldPosition(point)) < .005, label+" lost grip");
   }
-  for (const [move, aimX, cut] of [["walk",0], ["bow",-3], ["bow",3], ["bow",2,.69], ["bow",3,.90],
-    ["stomp",0], ["backhand",0]]) {
+  for (const [move, aimX, cut, voiced=false] of [["walk",0], ["bow",-3], ["bow",3], ["bow",2,.69], ["bow",3,.90],
+    ["stomp",0], ["backhand",0], ["walk",0,0,true], ["bow",1,0,true], ["stomp",0,0,true]]) {
     time += 1;
     const duration = move === "bow" ? greatbow.duration : jackalMelee[move]?.duration ?? 2;
-    archer.aim = new Vector3(aimX, 1.1, -9);
+    archer.aim = voiced ? new Vector3(aimX, 0, -4) : new Vector3(aimX, 1.1, -9);
     archer.move = move === "walk" ? undefined : move;
     for (let i = 0; i <= 100; i++) {
       const phase = i/100, dt = duration/100;
@@ -78,6 +78,7 @@ test("the jackal carries, draws and lowers its greatbow clear of its moving body
       const step = move === "walk" ? 2.7*dt : 0;
       f.root.position.z -= step;
       f.advanceBeastFeet(step, dt);
+      f.callGape=voiced ? .83 : 0;
       f.animate(time+duration*phase, 0, archer.move ? phase : -1, 1, 0);
       check(`${move} ${aimX} at ${phase}`);
     }
