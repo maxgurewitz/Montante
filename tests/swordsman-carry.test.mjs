@@ -1122,8 +1122,8 @@ test("turning cut steps lift the crossing boot and transfer weight off the plant
 test("attack sectors are symmetric around the player's facing, including across the yaw seam", async () => {
   const { directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const facing of [0, -2.96, 3.12, 4 * Math.PI + .27]) for (const direction of [-1, 1]) {
-    for (const [degrees, expected] of [[0,"falling"], [44.9,"falling"], [45,"rising"], [90,"rising"],
-        [119.9,"rising"], [120,"spinning"], [170,"spinning"], [180,"spinning"]]) {
+    for (const [degrees, expected] of [[0,"falling"], [34.9,"falling"], [35,"rising"], [45,"rising"], [90,"rising"],
+        [120,"rising"], [124.9,"rising"], [125,"spinning"], [170,"spinning"], [180,"spinning"]]) {
       const world = facing + direction * degrees * Math.PI / 180;
       assert.equal(directionalAttack(facing, Math.atan2(Math.sin(world),Math.cos(world))), expected);
     }
@@ -1135,7 +1135,7 @@ test("forward falls and either side rises from both guards, with either blade", 
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
-  for (const graft of [false, true]) for (const side of [-1, 1]) for (const turn of [0, -Math.PI / 3, Math.PI / 3]) {
+  for (const graft of [false, true]) for (const side of [-1, 1]) for (const turn of [0, -.7, .7, -Math.PI / 3, Math.PI / 3, -2.1, 2.1]) {
     const gait = { phase: 0, lean: 0, bank: 0, carry: 0, brace: 0, wheelGuard: true };
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 2.9;
@@ -1286,10 +1286,12 @@ test("all four wheels build speed into contact without rushing the whole pass", 
   }
 });
 
+const spinEdge = 125 * Math.PI / 180;
+const rearAims = [-spinEdge, Math.PI, spinEdge];
 test("a rear strike drives through the aim at speed, then transfers weight and completes one revolution", async () => {
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  for (const side of [-1, 1]) for (const offset of [-2.1, Math.PI, 2.1]) for (const hz of [30, 60, 120]) {
+  for (const side of [-1, 1]) for (const offset of rearAims) for (const hz of [30, 60, 120]) {
     const facing = -side * 2.6, target = facing + offset;
     const root = new Object3D(), boots = [new Object3D(), new Object3D()];
     root.rotation.y = facing;
@@ -1341,7 +1343,7 @@ test("the posed rear sweep crosses the target at belt height while the body is s
   const { BladeTurn } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node), dt = 1/60;
   t.after(() => hero.dispose());
-  for (const side of [-1, 1]) for (const aim of [-2.1, Math.PI, 2.1]) for (const graft of [false, true]) {
+  for (const side of [-1, 1]) for (const aim of rearAims) for (const graft of [false, true]) {
     const wheel = new WheelingStroke(0, aim, side), slash = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
     hero.setSwordPoint(graft);

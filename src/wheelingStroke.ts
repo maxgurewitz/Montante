@@ -8,13 +8,15 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
 type Attack = "rising" | "falling" | "spinning";
+const risingFrom = MathUtils.degToRad(35);
+const spinningFrom = MathUtils.degToRad(125);
 
 // Measure in the ground plane after camera projection. The hand carrying
 // the blade selects the mirrored pose, never the kind of attack.
 export function directionalAttack(facing: number, heading: number): Attack {
   const angle = Math.abs(shortest(heading - facing));
-  if (angle >= 2 * Math.PI / 3 - 1e-9) return "spinning";
-  return angle >= Math.PI / 4 - 1e-9 ? "rising" : "falling";
+  if (angle >= spinningFrom - 1e-9) return "spinning";
+  return angle >= risingFrom - 1e-9 ? "rising" : "falling";
 }
 
 // Palm midpoints in rib-cage space. The hands keep their order on the grip
