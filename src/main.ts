@@ -312,9 +312,10 @@ const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
-el("wheel-setting").hidden = !devFixtures;
-// Only QA and development builds can switch back to the old style.
-const wheelingEnabled = () => !devFixtures || wheelControl.checked;
+// The comparison switch belongs to fixtures. Leaving a study must restore
+// the same guard, footwork and swing selection as the published game.
+const canCompareStyles = () => devFixtures && !!fixture;
+const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
 let fixtureAimLead: number = greatbow.aimLead;
@@ -528,6 +529,7 @@ const ui = (state: Mode) => {
   mode = state;
   syncSoundScene(state);
   game.dataset.mode = state;
+  el("wheel-setting").hidden = !canCompareStyles();
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
   const studying=lightingStudy() && state==="playing";
   game.toggleAttribute("data-study",studying);

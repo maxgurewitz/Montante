@@ -20,7 +20,6 @@ export async function recordWheel() {
   await combatReady;
   renderer.setAnimationLoop(null);
   reset();
-  wheelControl.checked = true;
   controls.reset();
   ui("playing");
   clock = 3;
