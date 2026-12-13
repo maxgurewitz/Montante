@@ -46,7 +46,7 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
-Turkey vultures can appear in regular waves from the start of a run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
+Turkey vultures can appear in regular waves only after you defeat the first Chimera. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
 
 Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. The jackal tracks you throughout the draw and commits its aim as the arrow leaves the bow. You can dodge during the arrow’s flight or use a tree for cover. Closing the distance early in the draw can provoke a stomp or a backhand. In this fixture, pause and open **Settings → Jackal aim lead** to try values from 0 (current position) to 1 (full predicted lead). The game default is `greatbow.aimLead` in `src/bestiary.ts`. [Open the jackal fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=jackal).
 

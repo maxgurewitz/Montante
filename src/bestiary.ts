@@ -165,7 +165,7 @@ export const jackalFirstWave = 6;
 export function waveSpawnBag(firstBossDefeated: boolean) {
   const bag: number[] = [];
   for (const [form, species] of bestiary.entries()) {
-    if (species.sizeClass === "large" && !firstBossDefeated) continue;
+    if (!firstBossDefeated && (species.sizeClass === "large" || form === vultureForm)) continue;
     for (let i = 0; i < species.frequency; i++) bag.push(form);
   }
   return bag;

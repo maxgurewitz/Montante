@@ -58,11 +58,12 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   assert.equal(shots.active,false);
 });
 
-test("the first boss victory unlocks all large enemies at their normal frequencies",()=>{
+test("the first boss victory adds the Minotaur, jackal and vulture at their normal frequencies",()=>{
   const before=waveSpawnBag(false), after=waveSpawnBag(true);
-  for (const [form,species] of bestiary.entries()) {
-    assert.equal(before.filter(id=>id===form).length,species.sizeClass==="large" ? 0 : species.frequency);
-    assert.equal(after.filter(id=>id===form).length,species.frequency);
+  const locked = new Set(["bull","jackal","turkey-vulture"]);
+  for (const [form,{species,frequency}] of bestiary.entries()) {
+    assert.equal(before.filter(id=>id===form).length,locked.has(species) ? 0 : frequency,species);
+    assert.equal(after.filter(id=>id===form).length,frequency,species);
   }
 });
 
@@ -436,12 +437,11 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
   assert.ok(clods>=18 && dust>=32 && outerDust>=16 && high>3.8 && forward/dirt.index>.6);
 });
 
-test("vultures join mixed waves before and after the first Chimera",async()=>{
+test("vultures unlock after the first Chimera and are locked again on a fresh run",async()=>{
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
-  for(const afterBoss of [false,true]){
-    const bag=waveSpawnBag(afterBoss);
-    assert.equal(bag.filter(form=>form===vultureForm).length,2);
-  }
+  assert.ok(!waveSpawnBag(false).includes(vultureForm));
+  assert.equal(waveSpawnBag(true).filter(form=>form===vultureForm).length,2);
+  assert.ok(!waveSpawnBag(false).includes(vultureForm));
 });
 
 test("the vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
