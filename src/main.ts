@@ -65,7 +65,7 @@ import { BladeSweepPath, SwordHitbox } from "./swordHitbox";
 import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyProjectiles";
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
-import { VultureAcid, type VultureCast } from "./vultureAcid";
+import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
 import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
@@ -2987,12 +2987,16 @@ function updateEnemies(dt: number) {
       } else if (beak && e.aimPoint) {
         const previous=e.cycle;
         e.cycle=Math.min(1,advanceAttack(previous,dt,vultureSpit.duration,vultureSpit.release,e.heavy));
+        acidStart=acidReleased(previous);
+        acidEnd=acidReleased(e.cycle);
         if(previous<vultureSpit.release) {
           e.aimPoint.copy(player).y+=.86;
           face(e.fig,angle(dx,dz),dt*8);
+        } else if(acidStart<vultureSpit.count) {
+          beak.getWorldPosition(shotOrigin);
+          trackAcid(e.aimPoint,p,shotOrigin,player,observedPlayerVelocity,dt);
         }
-        acidStart=acidReleased(previous);
-        acidEnd=acidReleased(e.cycle);
+        e.fig.spitYaw=delta(e.fig.root.rotation.y,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z));
         if(e.cycle>=1) {
           e.cycle=-1;
           e.aimPoint=undefined;

@@ -253,6 +253,7 @@ export class Figure {
   readonly beast: boolean;
   heavyLoad = false;
   throwPhase = -1;
+  spitYaw = 0;
   readonly acidMouth?: THREE.Object3D;
   readonly vultureEyes?: ChimeraEyes;
   readonly handStone?: THREE.Mesh;
@@ -917,6 +918,19 @@ export class Figure {
       hock.quaternion.copy(thigh.node.quaternion).multiply(shin.node.quaternion).invert();
       hock.rotateX(hockPitch);
       foot.rotation.set(-hockPitch-.54*lift+.16*stepUp,side*-.195,0);
+    }
+    // Keep the feet braced. Turn the shoulders with the wings, then reach
+    // farther with the neck and bill. Carry vertical into each pitched joint's
+    // parent space so the sideways sweep doesn't roll the head onto its side.
+    const sweep=clamp(this.spitYaw,-1.15,1.15)*brace;
+    if(sweep){
+      const up=axisY.clone(), inverse=new THREE.Quaternion();
+      const neck=this.neck!.node;
+      chest.rotateOnWorldAxis(up,.32*sweep);
+      up.applyQuaternion(inverse.copy(chest.quaternion).invert());
+      neck.rotateOnWorldAxis(up,.48*sweep);
+      up.applyQuaternion(inverse.copy(neck.quaternion).invert());
+      this.head.node.rotateOnWorldAxis(up,.33*sweep);
     }
   }
   private stepLength() {

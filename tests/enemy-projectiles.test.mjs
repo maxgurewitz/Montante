@@ -446,6 +446,40 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
   }
 });
 
+test("the vulture sweeps after a walker but a lateral run clears the stream",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm,vultureSpit,acidReleased}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {trackAcid,VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  const bird=new Figure(true,vultureForm), acid=new VultureAcid();
+  t.after(()=>bird.dispose());
+  for(const hz of [30,60,120])for(const range of [3.5,vultureSpit.preferredRange,vultureSpit.range]){
+    for(const pace of [2,-2,4,-sprintSpeed]){
+      acid.clear();
+      const cast={nextHit:0,mouth:bird.acidMouth}, mouth=new Vector3(), motion=new Vector2(pace,0);
+      const aim=new Vector3(0,.86,-range),player=new Vector3(0,0,-range);
+      let emitted=0,hits=0;
+      for(let tick=0;tick<2*hz;tick++){
+        const t=tick/hz, before=player.clone();
+        player.x=t*pace;
+        if(emitted<vultureSpit.count){
+          if(tick)trackAcid(aim,bird.root.position,mouth,player,motion,1/hz);
+          bird.spitYaw=Math.atan2(-aim.x,-aim.z);
+          bird.throwPhase=vultureSpit.release+t/vultureSpit.duration;
+          bird.animate(2+t,0,bird.throwPhase,1,0);
+          bird.acidMouth.getWorldPosition(mouth);
+          const count=acidReleased(bird.throwPhase);
+          while(emitted<count)acid.emit(mouth,aim,cast,8,emitted++);
+        }
+        acid.advance(1/hz,before,player,()=>Infinity,()=>{hits++;return true;});
+      }
+      const label=JSON.stringify({hz,range,pace});
+      assert.ok(aim.x*Math.sign(pace)>1 && mouth.x*Math.sign(pace)>.1,label);
+      assert.equal(hits>0,Math.abs(pace)===2,label);
+    }
+  }
+});
+
 test("the vulture's heavy spray throws the fighter to the ground before a full get-up",async t=>{
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {PlayerKnockdown}=await server.ssrLoadModule("/src/playerKnockdown.ts");

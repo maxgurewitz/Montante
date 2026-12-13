@@ -17,6 +17,30 @@ const maxHits=1+Math.floor((vultureSpit.count-1)*vultureSpit.interval/vultureSpi
 const up = new T.Vector3(0,1,0);
 type Block = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
 
+function flightTime(from:T.Vector3,to:T.Vector3) {
+  return Math.max(.20,Math.hypot(to.x-from.x,to.z-from.z)/speed);
+}
+
+// Move only the aim for upcoming drops. Give a steady walker enough lead
+// for the flight time, but don't match a runner's full lateral velocity.
+export function trackAcid(aim:T.Vector3, root:T.Vector3, mouth:T.Vector3,
+  player:T.Vector3, motion:T.Vector2, dt:number) {
+  const {sweepSpeed,turnRate,leadSpeed}=vultureSpit;
+  const lead=flightTime(mouth,player)*leadSpeed/Math.max(leadSpeed,motion.length());
+  const tx=player.x-root.x+motion.x*lead, tz=player.z-root.z+motion.y*lead;
+  const x=aim.x-root.x, z=aim.z-root.z;
+  const range=Math.hypot(x,z);
+  // Limit both the close-range turn and the arc travelled at long range.
+  // A fixed angular speed alone would sweep faster the farther away you run.
+  const limit=dt*Math.min(turnRate,sweepSpeed/Math.max(.01,range));
+  const error=Math.atan2(z*tx-x*tz,x*tx+z*tz);
+  const yaw=Math.atan2(x,z)+T.MathUtils.clamp(error,-limit,limit);
+  const radius=range+T.MathUtils.clamp(Math.hypot(tx,tz)-range,-sweepSpeed*dt,sweepSpeed*dt);
+  aim.set(root.x+radius*Math.sin(yaw),
+    aim.y+T.MathUtils.clamp(player.y+.86-aim.y,-leadSpeed*dt,leadSpeed*dt),
+    root.z+radius*Math.cos(yaw));
+}
+
 export class VultureAcid {
   readonly mesh: T.InstancedMesh;
   private readonly surface:AcidSurface;
@@ -68,8 +92,7 @@ export class VultureAcid {
     d.cast=cast;d.damage=damage;d.life=2.2;d.index=index;d.emittedAt=this.clock;
     d.ahead=index ? this.lastDrop.get(cast) : undefined;
     this.lastDrop.set(cast,d);
-    const distance=Math.hypot(target.x-from.x,target.z-from.z);
-    const time=Math.max(.20,distance/speed);
+    const time=flightTime(from,target);
     d.velocity.subVectors(target,from).multiplyScalar(1/time);
     const angle=index*1.78, wobble=.11*Math.sin(angle);
     d.velocity.x+=wobble*d.velocity.z/speed;

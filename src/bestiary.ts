@@ -140,6 +140,7 @@ export const vultureForm = bestiary.findIndex(entry => entry.species === "turkey
 export const vultureSpit = {
   range: 8.5, preferredRange: 5.6, duration: bestiary[vultureForm].attackTime,
   release: bestiary[vultureForm].releaseAt, count: 22, interval: .038, damageInterval: .29,
+  sweepSpeed: 4.25, turnRate: 1.2, leadSpeed: 2.25,
 } as const;
 
 export function acidReleased(phase: number) {
