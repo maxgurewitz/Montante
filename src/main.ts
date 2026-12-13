@@ -718,7 +718,7 @@ function spawn() {
     attackDistance: 0,
     velocity: new T.Vector3(),
     attackSide: Math.random()<.5 ? 1 : -1,
-    voiceIn: form===vultureForm ? .42 : .75 + Math.random()*3.1,
+    voiceIn: form===vultureForm ? .42 : form===0 ? .65+Math.random()*.65 : .75 + Math.random()*3.1,
     ordinaryBeforeHeavy: drill===0 ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
@@ -1574,6 +1574,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
     sound.endEnemyWindup(e.fig.root.position);
+    if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Death");
     if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Death");
     wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
@@ -1607,6 +1608,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
       .addScaledVector(outward.normalize(), 0.28 + 0.72 * (1 - lateral))
       .normalize();
     staggerEnemy(e,direction,response,lateral,Math.max(0,-blow.travel.y));
+    if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Hurt");
     if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Hurt");
   }
 }
@@ -2883,6 +2885,8 @@ function updateEnemies(dt: number) {
       lastZ = p.z;
     let distance = 0;
     const beak = e.fig.acidMouth;
+    const bull = e.fig.form===0;
+    let brakePlant=false;
     let acidStart = 0, acidEnd = 0;
     let releaseShot = false;
     let stampContact = false;
@@ -2891,9 +2895,10 @@ function updateEnemies(dt: number) {
     e.timer -= dt;
     e.voiceIn-=dt;
     // Leave room for the stalking call before the bird rears up to spit.
-    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5) : d<17;
+    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5) : d<(bull ? 12 : 17);
     if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && canCall && health>0){
       if(beak)sound.vultureCall(p,beak,"Stalk");
+      else if(bull)sound.bullCall(p,e.fig.voiceHead,"Stalk");
       else sound.beast(e.fig.form,false,p);
       e.voiceIn=3.6+Math.random()*4.8;
     }
@@ -2951,7 +2956,7 @@ function updateEnemies(dt: number) {
           if (e.fig.form===0 || e.fig.form===1) {
             if (e.ordinaryBeforeHeavy===0) {
               e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
-              if (e.heavy===heavyAttacks.horn) sound.bullWindup(p);
+              if (bull) sound.bullCall(p,e.fig.voiceHead,"Warning");
               e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
             } else e.ordinaryBeforeHeavy--;
           }
@@ -3086,8 +3091,14 @@ function updateEnemies(dt: number) {
         const species = bestiary[e.fig.form];
         e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
         if(last<species.releaseAt && e.cycle>=species.releaseAt){
-          if (e.heavy===heavyAttacks.horn) sound.endEnemyWindup(p);
-          sound.beast(e.fig.form,true,p,!!e.heavy);e.voiceIn=3.2+Math.random()*3;
+          if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
+          else sound.beast(e.fig.form,true,p,!!e.heavy);
+          e.voiceIn=3.2+Math.random()*3;
+        }
+        if(bull){
+          // The bull switches from strides to two posed braking steps.
+          const firstPlant=(species.contactAt+1)/2;
+          brakePlant=(last<firstPlant && e.cycle>=firstPlant) || e.cycle>=1;
         }
         const beat = strikeBeat(e.fig.form, e.cycle),
           previous = strikeBeat(e.fig.form, last);
@@ -3158,14 +3169,20 @@ function updateEnemies(dt: number) {
         ? (-(p.x - lastX) * Math.sin(yaw) - (p.z - lastZ) * Math.cos(yaw)) /
           distance
         : 1;
+    const lastStep=bull ? e.fig.stepCount : 0;
     e.fig.advanceBeastFeet(distance, dt, localX, forward);
+    if(bull && !e.stagger && d<17){
+      if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
+      else if(e.fig.stepCount!==lastStep && e.cycle<bestiary[0].contactAt)
+        sound.bullHoof(p,e.cycle<0 ? .18 : .83);
+    }
     e.fig.heavyLoad = !!e.heavy;
     if (archer) {
       archer.aim=e.aimPoint;
       sound.updateBowDraw(p,archer.move==="bow" ? e.cycle : -1);
     }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
-    if(beak)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.vultureGape(p),24,dt);
+    if(beak || bull)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     e.fig.vultureEyes?.track(player,dt);
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {

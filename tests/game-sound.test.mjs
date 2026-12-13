@@ -4,47 +4,73 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { Object3D } from "three";
 
-test("each vulture mouths its own cries, interrupts them on hits and leaves its last call where it fell",async t=>{
+for(const species of ["turkey-vulture","bull"])
+test(species+" mouths its own cries, interrupts them on hits and leaves its last call where it fell",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());
   const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
-  const {vultureSpit}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {vultureSpit,bestiary}=await server.ssrLoadModule("/src/bestiary.ts");
   const {heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
-  const windup=vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra;
-  for(let i=0;i<5;i++)assert.ok(cues["turkey-vultureAttack"+i][1]/(.93*.965)<windup);
-
-  const bird=new Object3D(), beak=new Object3D(), at=bird.position;
+  const bull=species==="bull";
+  const windup=bull ? bestiary[0].releaseAt*bestiary[0].attackTime+heavyAttacks.horn.windupExtra :
+    vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra;
+  for(let i=0;i<5;i++){
+    if(bull)assert.ok(Math.abs(cues["bullWarning"+i][1]-windup)<.025);
+    else assert.ok(cues["turkey-vultureAttack"+i][1]/(.93*.965)<windup);
+  }
+  const head=new Object3D(), at=new Object3D().position;
   const sound=new GameSound(at,()=>0,()=>{}), heard=[], stopped=[];
   sound.scene="game";
   sound.context={state:"running",createAnalyser:()=>({getFloatTimeDomainData:a=>a.fill(.2)})};
   sound.bank={};
   sound.mixer={
     play(group,buffer,offset,duration,where,volume,rate,pan,placement){
-      const voice=Object.assign(new EventTarget(),{connect(){},offset,group,placement});
+      const voice=Object.assign(new EventTarget(),{connect(){},offset,group,placement,rate});
       heard.push(voice);
       return voice;
     },
     stop(voice){stopped.push(voice);},
   };
-  for(const call of ["Stalk","Attack","Hurt","Death"]){
-    sound.vultureCall(at,beak,call);
+  const say=call=>bull ? sound.bullCall(at,head,call) : sound.vultureCall(at,head,call);
+  const calls=bull ? ["Stalk","Warning","Charge","Attack","Hurt","Death"] : ["Stalk","Attack","Hurt","Death"];
+  for(const call of calls){
+    say(call);
     const voice=heard.at(-1);
     const cue=Object.keys(cues).find(key=>cues[key][0]===voice.offset);
-    assert.ok(cue.startsWith("turkey-vulture"+call));
-    assert.equal(voice.placement.follow,call==="Death" ? at : beak);
+    assert.ok(cue.startsWith(species+call));
+    if(call==="Warning")assert.equal(voice.rate,1);
+    assert.equal(voice.placement.follow,call==="Death" ? at : head);
     assert.ok(voice.placement.creature);
     assert.equal(voice.group,call==="Stalk" ? "ambient" : "threat");
     // An interrupted source can finish fading after the next has begun.
     heard.at(-2)?.dispatchEvent(new Event("ended"));
-    assert.equal(sound.vultureGape(at)>.5,call!=="Death");
-    assert.equal(sound.vultureGape(new Object3D().position),0);
+    assert.equal(sound.callGape(at)>.5,call!=="Death");
+    assert.equal(sound.callGape(new Object3D().position),0);
     if(call==="Attack")sound.endEnemyWindup(at);
   }
-  assert.deepEqual(stopped,heard.slice(0,3));
-  sound.vultureCall(at,beak,"Stalk");
+  assert.deepEqual(stopped,heard.slice(0,-1));
+  say("Stalk");
   heard.at(-1).dispatchEvent(new Event("ended"));
-  assert.equal(sound.vultureGape(at),0);
+  assert.equal(sound.callGape(at),0);
+});
+
+test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const at={x:1,z:4}, heard=[];
+  const sound=new GameSound(at,()=>0,(_x,_z,mix)=>Object.assign(mix,{dirt:0,rock:1,grass:0}));
+  sound.scene="game";sound.bank={};
+  t.mock.method(sound,"play",(group,clip,where,level)=>{
+    assert.equal(group,"movement");assert.equal(where,at);
+    heard.push({clip,level});
+  });
+  for(let i=0;i<5;i++)sound.bullHoof(at,i/4);
+  assert.equal(heard.length,10);
+  assert.equal(new Set(heard.filter(h=>h.clip.startsWith("bullHoof")).map(h=>h.clip)).size,5);
+  assert.equal(heard.filter(h=>h.clip==="rockHit").length,5);
+  assert.ok(heard[0].level<heard[8].level);
 });
 
 test("acid follows each beak as one jet, fades on interruption and resumes at the current drop", async t=>{

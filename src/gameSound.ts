@@ -39,8 +39,10 @@ const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };
+const bullLevels = { Stalk: .62, Warning: .94, Attack: .73, Charge: .97, Hurt: .63, Death: .82 };
 type VultureCall = keyof typeof vultureLevels;
-type Family = VultureCall | "Warning";
+type BullCall = keyof typeof bullLevels;
+type Family = BullCall | VultureCall | "Hoof";
 const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
 
 function setAudioSession(type: "playback" | "auto") {
@@ -95,8 +97,7 @@ export class GameSound {
   private readonly drawing = new Map<Point, {
     take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
   }>();
-  private readonly bullWarnings = new WeakMap<Point, AudioBufferSourceNode>();
-  private readonly vultureVoices = new Map<Point,{source:AudioBufferSourceNode;meter:AnalyserNode}>();
+  private readonly mouthVoices = new Map<Point,{source:AudioBufferSourceNode;meter:AnalyserNode}>();
   private readonly callSamples = new Float32Array(1024);
   private readonly sprays = new Map<Point, AudioBufferSourceNode>();
   private nextJet = 0;
@@ -245,7 +246,7 @@ export class GameSound {
     this.stopFairyVoice();
     this.mixer?.stopAll();
     this.drawing.clear();
-    this.vultureVoices.clear();
+    this.mouthVoices.clear();
     this.sprays.clear();
   }
 
@@ -297,7 +298,9 @@ export class GameSound {
     const wind = clip === "shockwaveWind";
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
-    const pitch = clip.startsWith("rageYell") ? 1 : rate*(.965 + Math.random()*.07);
+    // The bull's intake is timed to the entire horn windup.
+    const fixed = clip.startsWith("rageYell") || clip.startsWith("bullWarning");
+    const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
     return this.mixer.play(group, buffer, offset+skip, duration-skip, at, volume, pitch, panOffset, placement);
@@ -450,39 +453,45 @@ export class GameSound {
     if(draw.voice)this.mixer?.stop(draw.voice);
     this.drawing.delete(at);
   }
-  bullWindup(at:Point) {
-    const warning=this.vocal(at,"bull","Warning",at,at,.85);
-    if(warning)this.bullWarnings.set(at,warning);
+  bullHoof(at:Point, force:number) {
+    if(!this.active || this.muted || !this.bank)return;
+    this.play("movement",this.calls.pick(at,"bull","Hoof"),at,.29+.31*force,.99-.15*force);
+    this.contact("movement",impacts,at,.13+.19*force,.79-.11*force);
+  }
+  bullCall(actor:Point, head:Object3D, call:BullCall) {
+    this.mouthCall(actor,head,"bull",call,bullLevels[call]);
   }
   vultureCall(actor:Point, mouth:Object3D, call:VultureCall) {
-    this.stopVultureCall(actor);
+    this.mouthCall(actor,mouth,"turkey-vulture",call,vultureLevels[call]);
+  }
+  private mouthCall(actor:Point, mouth:Object3D, species:Voice, call:BullCall|VultureCall, level:number) {
+    this.stopMouthCall(actor);
     if (!this.context || !this.active || this.muted) return;
-    // A dying bird loses its animated head. Leave its last cry at the fall.
+    // A dying creature loses its animated head. Leave its last cry at the fall.
     const dying = call === "Death";
-    const source = this.vocal(actor,"turkey-vulture",call,actor,dying ? actor : mouth,vultureLevels[call]);
+    const source = this.vocal(actor,species,call,actor,dying ? actor : mouth,level);
     if (!source || dying) return;
-    // Meter the dry voice alone, before distance attenuation or the acid
-    // effect. Each bird's beak follows its own syllables and playback rate.
+    // Meter just this creature's dry voice, before attenuation or effects.
     const meter=this.context.createAnalyser();
     meter.fftSize=this.callSamples.length;
     source.connect(meter);
-    this.vultureVoices.set(actor,{source,meter});
+    this.mouthVoices.set(actor,{source,meter});
     source.addEventListener("ended",()=>{
-      if(this.vultureVoices.get(actor)?.source===source)this.vultureVoices.delete(actor);
+      if(this.mouthVoices.get(actor)?.source===source)this.mouthVoices.delete(actor);
     },{once:true});
   }
-  vultureGape(actor:Point) {
-    const voice=this.vultureVoices.get(actor);
+  callGape(actor:Point) {
+    const voice=this.mouthVoices.get(actor);
     if (!voice) return 0;
     voice.meter.getFloatTimeDomainData(this.callSamples);
     let energy=0;
     for(const sample of this.callSamples)energy+=sample*sample;
     return Math.min(1,3.1*Math.sqrt(energy/this.callSamples.length));
   }
-  private stopVultureCall(actor:Point) {
-    const voice=this.vultureVoices.get(actor);
+  private stopMouthCall(actor:Point) {
+    const voice=this.mouthVoices.get(actor);
     if(voice)this.mixer?.stop(voice.source);
-    this.vultureVoices.delete(actor);
+    this.mouthVoices.delete(actor);
   }
   updateAcidSpray(actor:Point, mouth:Object3D, elapsed:number) {
     // One moving source per vulture. If playback resumes mid-stream, skip
@@ -501,13 +510,10 @@ export class GameSound {
   }
   endEnemyWindup(at:Point) {
     this.endBowDraw(at);
-    this.stopVultureCall(at);
+    this.stopMouthCall(at);
     const spray=this.sprays.get(at);
     if(spray)this.mixer?.stop(spray);
     this.sprays.delete(at);
-    const warning=this.bullWarnings.get(at);
-    if(warning)this.mixer?.stop(warning);
-    this.bullWarnings.delete(at);
   }
   bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
   arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}

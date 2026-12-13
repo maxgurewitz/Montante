@@ -263,6 +263,9 @@ export class Figure {
   private readonly phase: number;
   readonly form: number;
   get massScale() { return bestiary[this.form].mass; }
+  get voiceHead() { return this.head.node; }
+  // With opposite feet half a stride apart, each integer is a new plant.
+  get stepCount() { return Math.floor(2*this.beastStep + this.phase/Math.PI); }
   private beastStep = 0;
   private gaitWeight = 0;
   private readonly pawContacts: (THREE.Vector3 | undefined)[] = [];
@@ -1031,6 +1034,11 @@ export class Figure {
       0.3 * release -
       0.55 * snap
     );
+    if(bull){
+      // Keep the horn toss intact, but let a continuing roar hold the jaw
+      // open through the follow-through and let short grunts part the lips.
+      this.jaw!.node.rotation.x=Math.min(this.jaw!.node.rotation.x,-.04-.61*this.callGape);
+    }
     const recoil =
       smooth(a, contactAt, recoverAt) * (1 - smooth(a, recoverAt, 1));
     if (this.neck) {

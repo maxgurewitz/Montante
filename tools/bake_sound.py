@@ -90,6 +90,10 @@ waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+a
          for name, asset in SOURCES.items()}
 waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
                       "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
+# Yellowstone bison. Cut wind rumble below the resonant bellows.
+waves["bison"] = pcm(download("bison.mp3",
+    "https://www.nps.gov/nps-audiovideo/legacy/mp3/imr/avElement/YELL-BisonRut-JenniferJerrett.mp3"),
+    "highpass=f=92,lowpass=f=3400")
 # NPS, Grand Teton. Remove wind and low rumble before lowering the calls.
 waves["raven"] = pcm(download("raven.mp3",
     "https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-CommonRavenGRTE.mp3"),
@@ -239,31 +243,95 @@ for species,(source,pitch,starts,undertone) in voices.items():
             phrasing(species,source,pitch,starts,undertone,family,variation,gesture)
 
 
-# A closed-mouth bull growl carries a steady low buzz. Keep the recorded
-# vibration intact and let the brighter nasal harmonics emerge under pressure.
-def bull_growl(start, length, rate, openness):
-    voice = take("bull", start, length, rate, .045, .13)
-    freq = np.fft.rfftfreq(len(voice), 1/RATE)
-    spectrum = np.fft.rfft(voice)
-    closed = np.fft.irfft(spectrum / (1 + (freq/465)**3), n=len(voice))
-    phase = np.linspace(0, 1, len(voice))
-    opening = .05 + openness*np.sin(np.pi*phase)**1.6
-    return closed + opening*(voice-closed)
+# Five short grunts and five longer bellows from different points in the
+# herd recording. Approach, effort and pain use different vocal registers.
+grunts = [2.77, 7.70, 11.53, 46.23, 70.43]
+bellows = [21.22, 32.97, 43.95, 78.42, 82.72]
+efforts = [.57, 1.33, 5.68, 8.43, 11.35]
+
+
+def bull_note(name, start, duration, pitches, attack=.025, release=.09):
+    # Resample along a pitch contour rather than shifting the entire clip.
+    # Keep the cracking voice and the breath at the end of a bellow.
+    t = np.arange(round(duration*RATE))/RATE
+    speed = np.interp(t/duration, np.linspace(0, 1, len(pitches)), pitches)
+    cursor = np.cumsum(speed)-speed[0]
+    first = round(start*RATE)
+    body = waves[name][first:first+int(cursor[-1])+2]
+    note = np.interp(cursor, np.arange(len(body)), body)
+    envelope = np.minimum(1, t/attack)*np.minimum(1, (duration-t)/release)
+    return note*envelope/np.max(np.abs(note))
+
+
+def snort(rng, length, pitch):
+    # The upper, turbulent part of a nasal exhale carries on small speakers.
+    t = np.arange(round(length*RATE))/RATE
+    rasp = band_noise(rng, t, 370, 1550*pitch)
+    air = band_noise(rng, t, 1600, 4900)
+    flutter = np.sin(2*np.pi*pitch*(33*t-13*t*t)) + .4*np.sin(185*t)
+    pressure = np.interp(t/length,[0,.08,.26,.42,.69,1],[0,1,.84,.32,.47,0])
+    return pressure*(.30*rasp*(1+.36*flutter)+.11*air)
+
+
+def bull_cue(family, i, *parts):
+    mix = layer(*parts)
+    # Slight saturation brings upper harmonics out of the low bison note.
+    # Leave headroom for the attack transient, hoof plants, and player hits.
+    voice = np.tanh(mix*1.28)
+    peak = min(.84, .224*np.max(np.abs(voice))/np.sqrt(np.mean(voice**2)))
+    add("bull"+family+str(i), voice, clean_peak=peak)
 
 
 for i in range(5):
-    rate = [.76, .80, .78, .83, .79][i]
-    nose = take("dog", [.046,.15,.095,.22,.31][i], .34, .93, .025, .12)
-    stalk = bull_growl([1.29,1.48,1.15,1.63,1.34][i], [.67,.47,.83,.53,.98][i], rate, .16)
-    add("bullStalk"+str(i), layer((0,.24,nose), (.12,.92,stalk)), clean_peak=.78)
-    # The longer warning begins as the horns lower. One continuous exhalation
-    # bridges the anticipation, with a separate, open call as the head drives up.
-    load = bull_growl([.78,.88,.72,.94,.84][i], 1.19, rate, .28)
-    pressure = np.interp(np.linspace(0,1,len(load)), [0,.13,.41,.78,1], [.14,.60,.76,1,.55])
-    add("bullWarning"+str(i), layer((0,.22,nose), (.045,1,load*pressure)), clean_peak=.87)
-    shove = bull_growl([.79,1.13,.91,.71,1.51][i], [.55,.43,.63,.47,.72][i], rate+.035, .53)
-    breath = take("throat", [.14,.25,.06,.28,.16][i], .34, .92, .025, .12)
-    add("bullAttack"+str(i), layer((0,.96,shove), (len(shove)/RATE-.13,.25,breath)), clean_peak=.91)
+    rng = np.random.default_rng(870+i)
+    pitch = [.88,.94,.85,.99,.92][i]
+    grunt = bull_note("bison", grunts[i], [.73,.66,.44,.59,.81][i], [pitch,1,.71])
+    breath = snort(rng, [.41,.35,.46,.33,.38][i], pitch)
+    # Vary the spacing between a low grunt and a double nostril blast.
+    lead = [.19,.08,.44,.13,.22][i]
+    bull_cue("Stalk", i, (0,.68,breath), (lead,.78,grunt),
+             (lead,.30,bull_note("throat",.07,.50,[.73,pitch,.64])),
+             (lead+.46,.50 if i%2 else .16,snort(rng,.39,pitch+.15)))
+
+    # Horns dip for 1.526 seconds. The intake opens into a rising, strained
+    # growl, then catches just before the charge releases.
+    wind = bull_note("bison",bellows[i],1.4,[.72,pitch,.95,1.06],.17,.12)
+    u = np.linspace(0,1,len(wind))
+    wind *= np.interp(u,[0,.30,.46,.86,1],[.12,.39,.32,1,.35])
+    load = bull_note("bull",.38+.09*i,1.12,[.57,.62,pitch,.94],.29,.15)
+    bull_cue("Warning", i, (0,.39,breath[::-1]), (.11,.93,wind), (.37,.51,load),
+             (.82,.32,bull_note("filmEfforts",efforts[(i+2)%5],.63,[.61,.75,.78],.14,.13)))
+
+    # A short, barked effort for an ordinary toss. A heavy charge gets a
+    # sustained open roar cresting as the head comes up, then a ragged tail.
+    shout = bull_note("filmEfforts",efforts[i],.57,[.73,.81,.56],.018,.16)
+    burst = bull_note("bull",.71+.16*i,[.56,.70,.54,.64,.59][i],[.76,pitch+.14,.67,.54])
+    bull_cue("Attack", i, (0,.74,grunt), (.025,.69,burst), (.04,.44,shout),
+             (.43,.43,snort(rng,.33,pitch)))
+    drive = bull_note("bull",.54+.09*i,1.17,[.64,pitch,.74,.95,.63,.51],.10,.24)
+    roar = bull_note("bison",bellows[(i+3)%5]+.17,1.21,[.85,1.06,pitch,.62],.08,.19)
+    effort = bull_note("filmEfforts",[8.50,5.69,11.42,8.46,5.67][i],.79,[.59,.74,.53],.084,.17)
+    swell = np.interp(np.linspace(0,1,len(drive)),[0,.17,.35,.56,.75,1],[.22,.73,.56,1,.69,.15])
+    bull_cue("Charge", i, (0,.91,drive*swell), (0,.74,roar), (.25,.53,effort),
+             (.89,.42,snort(rng,.42,pitch)))
+
+    yelp = bull_note("filmEfforts",efforts[(i+1)%5],.45,[.73,.94,.59],.009,.14)
+    catch = bull_note("bull",1.2+.13*i,.38,[pitch,1.08,.68],.013,.13)
+    wince = grunt[:len(yelp)]
+    bull_cue("Hurt", i, (0,.58,yelp), (0,.61,catch),
+             (.035,.78,wince*np.linspace(1,0,len(wince))**1.2))
+
+    collapse = bull_note("bison",bellows[(i+2)%5]+.21,1.73,[1.12,pitch,.73,.61,.51],.023,.39)
+    groan = bull_note("bull",.85+.12*i,1.52,[.96,.82,.57,.52,.38],.036,.42)
+    bull_cue("Death", i, (0,.77,collapse), (0,.69,groan), (.06,.46,shout),
+             (1.24,.19,snort(rng,.62,pitch*.75)))
+
+    # The two halves of the hoof land just apart. Ground contact is mixed
+    # separately at runtime so the same hoof sounds different on gravel.
+    gap = [.021,.017,.026,.019,.023][i]
+    add("bullHoof"+str(i),layer((0,.73,take("stone01",.018,.13,pitch*.79)),
+        (gap,.52,take("boot",[.073,.828,1.528,2.195,.828][i],.153,pitch*.76)),
+        (.006,.78,weight(.23,168+4*i,59+2*i)), (gap,.23,weight(.13,286,119))))
 
 # A loaded cable drum, earth breaking loose, and the mechanical stop.
 t = np.arange(round(.60*RATE))/RATE
