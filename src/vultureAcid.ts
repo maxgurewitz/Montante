@@ -3,6 +3,7 @@ import { fighterContact } from "./enemyProjectiles";
 import { vultureSpit } from "./bestiary";
 import { groundY } from "./world";
 import { acidMaterial, acidMist, AcidSurface } from "./acidSurface";
+import { AcidPools } from "./acidPools";
 
 export type VultureCast = { nextHit: number; mouth?: T.Object3D; hits?: number; nextSplash?: number };
 type Fluid = {
@@ -16,6 +17,7 @@ const gravity = 7.8, speed = 9.4, capacity = 96, sprayCapacity = 320;
 const maxHits=1+Math.floor((vultureSpit.count-1)*vultureSpit.interval/vultureSpit.damageInterval);
 const up = new T.Vector3(0,1,0);
 type Block = (from:T.Vector3,to:T.Vector3,radius:number)=>number;
+type FleckKind = "spray"|"mist"|"runoff"|"stain";
 
 function flightTime(from:T.Vector3,to:T.Vector3) {
   return Math.max(.20,Math.hypot(to.x-from.x,to.z-from.z)/speed);
@@ -45,10 +47,11 @@ export class VultureAcid {
   readonly mesh: T.InstancedMesh;
   private readonly surface:AcidSurface;
   private readonly mist=acidMist(sprayCapacity);
+  private readonly pools=new AcidPools();
   private readonly drops: Fluid[] = [];
   // Secondary spray must never use up the simulation's damaging samples.
   private readonly spray=Array.from({length:sprayCapacity},()=>({
-    position:new T.Vector3(),velocity:new T.Vector3(),radius:0,life:0,stain:false,mist:false,
+    position:new T.Vector3(),velocity:new T.Vector3(),radius:0,life:0,kind:"spray" as FleckKind,
   }));
   private sprayCursor=0;
   private readonly next = new T.Vector3();
@@ -61,7 +64,7 @@ export class VultureAcid {
     const material=acidMaterial();
     this.surface=new AcidSurface(capacity*2,material);
     this.mesh=new T.InstancedMesh(new T.SphereGeometry(1,7,5),material,sprayCapacity+capacity);
-    this.mesh.add(this.surface.mesh,this.mist);
+    this.mesh.add(this.surface.mesh,this.mist,this.pools.mesh);
     this.mesh.name="Vulture acid spray";
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.mesh.frustumCulled=false;
@@ -73,13 +76,14 @@ export class VultureAcid {
       drop.life=0;drop.cast=undefined;drop.ahead=undefined;
     }
     for(const drop of this.spray)drop.life=0;
+    this.pools.clear();
     this.surface.finish();
     this.mesh.count=this.mist.count=0;
   }
-  private fleck(p:T.Vector3,velocity:T.Vector3,radius:number,life:number,stain=false,mist=false){
+  private fleck(p:T.Vector3,velocity:T.Vector3,radius:number,life:number,kind:FleckKind="spray"){
     const d=this.spray[this.sprayCursor++ % sprayCapacity];
     d.position.copy(p);d.velocity.copy(velocity);
-    d.radius=radius;d.life=life;d.stain=stain;d.mist=mist;
+    d.radius=radius;d.life=life;d.kind=kind;
   }
   emit(from:T.Vector3,target:T.Vector3,cast:VultureCast,damage:number,index:number) {
     let d=this.drops.find(d=>d.life<=0);
@@ -99,7 +103,7 @@ export class VultureAcid {
     d.velocity.z-=wobble*(target.x-from.x)/(time*speed);
     d.velocity.y+=.5*gravity*time+.105*Math.cos(angle);
     d.radius=.048+.006*Math.sin(angle);
-    this.fleck(from,this.direction.copy(d.velocity).multiplyScalar(.90),.27,.55,false,true);
+    this.fleck(from,this.direction.copy(d.velocity).multiplyScalar(.90),.27,.55,"mist");
     for(let i=0;i<10;i++){
       const a=angle+i*2.4;
       const spread=.48+1.77*Math.random();
@@ -118,9 +122,14 @@ export class VultureAcid {
       const a=i*2.4+this.clock*13, burst=.48+2.25*Math.random();
       this.direction.set(Math.cos(a)*burst+v.x*drift, .51+2.86*Math.random(), Math.sin(a)*burst+v.z*drift);
       this.fleck(p,this.direction,.008+.026*Math.random(),.23+.32*Math.random());
-      if(i<2) this.fleck(p,this.direction.multiplyScalar(.49),.76,.71,false,true);
+      if(i<2) this.fleck(p,this.direction.multiplyScalar(.49),.76,.71,"mist");
     }
-    if(ground)this.fleck(p,this.direction.set(0,0,0),.14+.19*Math.random(),.58,true);
+    if(ground)this.pools.deposit(p,v,.09);
+    else {
+      // A strand runs off a struck body or trunk and lands below the hit.
+      this.direction.set(-.062*v.x,-2,-.062*v.z);
+      this.fleck(p,this.direction,.036,1.4,"runoff");
+    }
   }
   private draw(p:T.Vector3,v:T.Vector3,r:number,length:number) {
     this.transform.position.copy(p);
@@ -131,6 +140,8 @@ export class VultureAcid {
   }
   advance(dt:number,before:T.Vector3,after:T.Vector3,block:Block,
     hurt:(at:T.Object3D,velocity:T.Vector3,damage:number,staggers:boolean)=>boolean) {
+    // Settled acid ages independently of the active shots and the wave gate.
+    this.pools.advance(dt);
     if(!this.mesh.count && !this.mist.count && !this.active && !this.surface.mesh.geometry.drawRange.count &&
        !this.spray.some(d=>d.life>0))return;
     this.clock+=dt;
@@ -141,7 +152,7 @@ export class VultureAcid {
       if(d.life<=0)continue;
       const p=d.position, v=d.velocity;
       const fade=Math.min(1,d.life*7);
-      if(d.mist) {
+      if(d.kind==="mist") {
         p.addScaledVector(v,dt);
         v.multiplyScalar(Math.exp(-dt*1.23));
         p.y=Math.max(p.y,groundY+.08);
@@ -151,16 +162,17 @@ export class VultureAcid {
         this.mist.setMatrixAt(this.mist.count++,this.transform.matrix);
         continue;
       }
-      if(!d.stain){
+      if(d.kind!=="stain"){
         p.addScaledVector(v,dt);v.y-=gravity*dt;
         if(p.y<=groundY+.008){
           p.y=groundY+.008;
-          d.stain=true;
+          if(d.kind==="runoff")this.pools.deposit(p,v,.041);
+          d.kind="stain";
           d.life=Math.min(.31,d.life);
           d.radius*=2.6;
         }
       }
-      if(d.stain) {
+      if(d.kind==="stain") {
         p.y=groundY+.008;
         this.draw(p,up,d.radius*fade,.011*fade);
       } else {

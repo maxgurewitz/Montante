@@ -448,9 +448,42 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
     assert.equal(staggers,hits>0 ? 1 : 0);
     assert.equal(acid.active,false);
     assert.equal(acid.mesh.count,0);
+    const pools=acid.mesh.getObjectByName("Settled vulture acid");
+    assert.ok(pools.count>0,"both direct impacts and runoff should reach the dirt");
     acid.emit(origin,aim,cast,8,0);acid.clear();
     assert.equal(acid.active,false);
+    assert.equal(pools.count,0);
   }
+});
+
+test("acid collects at ground impacts, stays harmless as the player crosses it, then dries",async()=>{
+  const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  const acid=new VultureAcid(), pools=acid.mesh.getObjectByName("Settled vulture acid");
+  const player=new Vector3(5,0,5), origin=new Vector3(0,1.5,0), aim=new Vector3(0,groundY,5);
+  const step=before=>acid.advance(1/60,before,player,()=>Infinity,()=>assert.fail("pool did damage"));
+  const radius=()=>Math.hypot(pools.instanceMatrix.array[0],pools.instanceMatrix.array[2]);
+  const cast={nextHit:0};
+  acid.emit(origin,aim,cast,8,0);
+  for(let i=0;i<60;i++)step(player);
+  assert.equal(pools.count,1);
+  const first=radius();
+  for(let i=1;i<=6;i++)acid.emit(origin,aim,cast,8,i);
+  for(let i=0;i<90;i++)step(player);
+  assert.equal(pools.count,1);
+  assert.ok(radius()>first*1.5);
+  const center=new Vector3().fromArray(pools.instanceMatrix.array,12);
+  assert.ok(center.distanceTo(aim)<.2 && Math.abs(center.y-groundY)<.01);
+  assert.equal(acid.active,false,"a lingering pool must not block wave completion");
+  for(let i=0;i<300;i++){
+    const before=player.clone();
+    player.x-=1/30;
+    step(before);
+  }
+  assert.ok(player.distanceTo(new Vector3(-5,0,5))<1e-6);
+  assert.equal(pools.count,1);
+  for(let i=0;i<300;i++)step(player);
+  assert.equal(pools.count,0);
 });
 
 test("down is rooted in the feather vanes and stays off the exposed neck, digits and feet",async()=>{
