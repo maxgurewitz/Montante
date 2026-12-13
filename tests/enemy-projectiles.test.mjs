@@ -544,6 +544,7 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
     bird.animate(1+phase*vultureSpit.duration,0,phase,1,0);
     return {
       mouth:position(bird.acidMouth),
+      jaw:bird.jaw.node.rotation.x,
       warning:bird.roarMouth.worldCenter(new Vector3()),
       feet:bird.feet.map(foot=>position(foot.node)),
       hands:bird.hands.map(hand=>position(hand.node)),
@@ -551,6 +552,10 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
     };
   };
   const rest=pose(-1), load=pose(.28), spit=pose(.43);
+  bird.callGape=1;
+  assert.ok(pose(-1).jaw<rest.jaw-.35);
+  assert.equal(pose(.43).jaw,spit.jaw);
+  bird.callGape=0;
   assert.ok(load.mouth.y-spit.mouth.y>.5 && load.mouth.z-spit.mouth.z>.5);
   for(const frame of [rest,load,spit])assert.ok(frame.warning.distanceTo(frame.mouth)<.16);
   for(let i=0;i<2;i++){

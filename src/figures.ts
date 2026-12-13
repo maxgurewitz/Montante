@@ -254,6 +254,7 @@ export class Figure {
   heavyLoad = false;
   throwPhase = -1;
   spitYaw = 0;
+  callGape = 0;
   readonly acidMouth?: THREE.Object3D;
   readonly vultureEyes?: ChimeraEyes;
   readonly handStone?: THREE.Mesh;
@@ -870,6 +871,7 @@ export class Figure {
     const brace = gesture(0,.23,.77,1);
     const heave = gesture(.285,release+.025,.735,.92);
     const gape = gesture(.266,release-.005,.701,.842);
+    const voice = this.callGape*(1-gape);
     const after = gesture(.71,.81,.81,.98);
     const pulse = Math.sin((cycle-release)*41)*heave;
     const scan = (1-brace)*(1-.8*gait);
@@ -883,12 +885,12 @@ export class Figure {
       .115*Math.sin(time*1.84+this.phase)*scan-.07*sway-.14*twist,.035*idle);
     // The gullet swells ahead of the lunge. Only expand the skin so the
     // jaw and the origin of the stream keep their anatomical positions.
-    const swell = .29*rear+.14*load+.082*heave-.056*pulse;
+    const swell = .29*rear+.14*load+.082*heave-.056*pulse+.075*voice;
     this.neck!.node.children[0].scale.set(1+swell,1,1+.76*swell);
     this.head.node.rotation.set(-pitch-this.neck!.node.rotation.x-.17+.27*rear+.31*heave+
       .072*pulse-.18*after-.27*flinch, .29*Math.sin(time*2.08+this.phase)*scan-.04*idle,
       .20*Math.sin(time*2.71+this.phase)*scan+.13*rear-.043*pulse+.37*twist);
-    this.jaw!.node.rotation.x=-.042-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch;
+    this.jaw!.node.rotation.x=-.042-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch-.42*voice;
     this.tail[0].node.rotation.set(.38+.087*bob+.20*rear-.40*heave-.06*pulse,-.18*sway-.22*twist,.1*sway);
 
     for(let i=0;i<2;i++){

@@ -90,6 +90,10 @@ waves = {name: pcm(download(name+".mp3", "https://cdn.freesound.org/previews/"+a
          for name, asset in SOURCES.items()}
 waves["jackal"] = pcm(download("jackal.ogg", "https://upload.wikimedia.org/wikipedia/commons/1/1a/Jackal.ogg"),
                       "highpass=f=170,afftdn=nf=-32,lowpass=f=5500")
+# NPS, Grand Teton. Remove wind and low rumble before lowering the calls.
+waves["raven"] = pcm(download("raven.mp3",
+    "https://www.nps.gov/nps-audiovideo/legacy/mp3/nri/avElement/nri-CommonRavenGRTE.mp3"),
+    "highpass=f=365,highpass=f=345,lowpass=f=6500")
 pack = zipfile.ZipFile(io.BytesIO(download("rpg.zip", "https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip")))
 for name in ["beltHandle2", "cloth1", "cloth2", "cloth3", "cloth4", "dropLeather", "chop", "metalClick", "doorClose_2", "knifeSlice", "knifeSlice2", "creak2", "handleSmallLeather",
              "handleSmallLeather2", "clothBelt2", "drawKnife2", "metalPot2", "handleCoins", "metalLatch"]:
@@ -552,20 +556,79 @@ add("fitSteelSeat", layer((0, .87, take("metalLatch", 0, .13, .73)),
                           (.005, .36, weight(.12, 243, 112)),
                           (.016, .34, take("metalClick", .055, .22, .85, .008, .08))))
 
-# The warning call ends as the vulture opens its bill. Actual fluid starts
-# on a separate cue so an interrupted windup never sounds like a release.
-for attack in [False, True]:
-    for i in range(5):
-        random = np.random.default_rng(7210 + 10*attack + i)
-        duration = (.95 if attack else .54) + .063*i
-        t = np.arange(round(RATE*duration))/RATE
-        u = t/duration
-        throat = band_noise(random,t,230,1260) * (.48+.52*np.sin(2*np.pi*(23+i)*t)**2)
-        breath = band_noise(random,t,1400,4700)
-        opening = np.minimum(1,u/(.28 if attack else .44))
-        envelope = opening**1.5 * np.minimum(1,(1-u)/(.25+.025*i))**1.5
-        call = (.65*(1-.64*opening)*throat + (.21+.39*attack)*opening*breath)*envelope
-        add("turkey-vulture"+("Attack" if attack else "Stalk")+str(i), call, clean_peak=.82)
+# A bird's broken caw and a human exertion share one pitch contour and
+# breath. Match their onsets and let the rasp follow the actor's syllables.
+def vulture_note(bird, effort, length, pitch, fall):
+    t = np.arange(round(RATE*length))/RATE
+    u = t/length
+    speed = pitch*np.interp(u, [0,.16,.44,.76,1], [.80,1.08,1,.53+.44*fall,fall])
+    cursor = (np.cumsum(speed)-speed[0])/RATE
+
+    def bend(source, onset, rate):
+        samples = waves[source]
+        positions = (onset+rate*cursor)*RATE
+        first, end = int(positions[0]), int(positions[-1])+2
+        signal = np.interp(positions-first, np.arange(end-first), samples[first:end])
+        return signal/np.max(np.abs(signal))
+
+    caw = bend("raven", [.405,1.717,3.447,4.524][bird], 1)
+    # Constricted catches, then the open vowels from the longer efforts.
+    human = bend("filmEfforts", [.592,1.344,5.69,8.475,11.693][effort], 1.08)
+    throat = bend("throat", .085+.041*bird, .95)
+    # Couple the two voices over short windows, preserving the human vowels
+    # underneath the irregular breaks of the bird. Avoid two distinct onsets.
+    def contour(x):
+        hop = RATE//100
+        power = np.add.reduceat(x*x, np.arange(0,len(x),hop))
+        return np.interp(np.arange(len(x))/hop, np.arange(len(power)), (power/power.max())**.3)
+
+    rasp = caw*(.33+.74*contour(human))
+    body = human*(.57+.63*contour(caw))
+    breath = np.sin(np.pi*u)**.65
+    call = (.81*body + (.54+.41*u)*rasp + .26*throat*breath)
+    edge = np.minimum(1,t/.021)*np.minimum(1,(length-t)/min(.17,.43*length))
+    return np.tanh(1.6*call)*edge
+
+
+# Onset, raven take, human take, duration, pitch, intensity. The warning
+# gathers under the raised wings and cuts off before the separate acid jet.
+vulture_phrases = {
+    "Stalk": [
+        [(0,0,0,.34,.96,.74),(.38,3,1,.41,.80,.58)],
+        [(0,2,4,.76,.64,.82)],
+        [(0,1,1,.28,1.02,.50),(.26,2,0,.29,.93,.79),(.60,0,1,.24,.85,.42)],
+        [(0,3,3,.67,.71,.82),(.56,1,0,.32,.86,.40)],
+        [(0,1,0,.42,.75,.66),(.48,2,4,.56,.78,.87)],
+    ],
+    "Attack": [
+        [(0,3,1,.45,.68,.45),(.40,0,3,.87,.76,1)],
+        [(0,1,4,.70,.61,.63),(.63,2,2,.61,.91,1)],
+        [(0,0,0,.30,.87,.58),(.32,2,1,.31,.92,.64),(.62,3,3,.69,.86,1)],
+        [(0,2,1,.44,.63,.49),(.36,1,2,.96,.66,1)],
+        [(0,0,3,.64,.67,.70),(.62,3,0,.28,1,.71),(.85,1,4,.45,1.08,1)],
+    ],
+    "Hurt": [
+        [(0,1,0,.33,1.19,1)], [(0,2,1,.39,1.08,1)],
+        [(0,0,4,.46,1.12,1)], [(0,3,2,.42,1.22,1)],
+        [(0,3,0,.21,1.18,1),(.19,1,1,.24,.96,.56)],
+    ],
+    "Death": [
+        [(0,3,2,.78,.86,1),(.63,1,1,.45,.55,.39)],
+        [(0,0,3,1.04,.68,1)], [(0,2,2,.94,.71,1)],
+        [(0,1,3,.58,.98,1),(.50,3,0,.42,.65,.47)],
+        [(0,2,4,.62,.86,1),(.46,0,1,.68,.51,.46)],
+    ],
+}
+for family, variants in vulture_phrases.items():
+    for i, notes in enumerate(variants):
+        fall = .32 if family=="Death" else .69
+        phrase = layer(*[(when, level, vulture_note(bird, effort, length, pitch, fall))
+                         for when,bird,effort,length,pitch,level in notes])
+        # Keep dense, sustained vowels level with the short broken caws
+        # without flattening the dynamics within a phrase.
+        rms = np.sqrt(np.mean(phrase**2))
+        peak = min(.84, .22*np.max(np.abs(phrase))/rms)
+        add("turkey-vulture"+family+str(i), phrase, clean_peak=peak)
 
 
 def froth(rng, t, count, low, high):

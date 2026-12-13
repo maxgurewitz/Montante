@@ -718,7 +718,7 @@ function spawn() {
     attackDistance: 0,
     velocity: new T.Vector3(),
     attackSide: Math.random()<.5 ? 1 : -1,
-    voiceIn: .75 + Math.random()*3.1,
+    voiceIn: form===vultureForm ? .42 : .75 + Math.random()*3.1,
     ordinaryBeforeHeavy: drill===0 ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
@@ -1574,6 +1574,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
     sound.endEnemyWindup(e.fig.root.position);
+    if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Death");
     wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
@@ -1606,6 +1607,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
       .addScaledVector(outward.normalize(), 0.28 + 0.72 * (1 - lateral))
       .normalize();
     staggerEnemy(e,direction,response,lateral,Math.max(0,-blow.travel.y));
+    if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Hurt");
   }
 }
 
@@ -2888,8 +2890,12 @@ function updateEnemies(dt: number) {
     const archer=e.fig.archer;
     e.timer -= dt;
     e.voiceIn-=dt;
-    if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && d<17 && health>0){
-      sound.beast(e.fig.form,false,p);e.voiceIn=3.6+Math.random()*4.8;
+    // Leave room for the stalking call before the bird rears up to spit.
+    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5) : d<17;
+    if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && canCall && health>0){
+      if(beak)sound.vultureCall(p,beak,"Stalk");
+      else sound.beast(e.fig.form,false,p);
+      e.voiceIn=3.6+Math.random()*4.8;
     }
     if (e.stagger) {
       const hit = e.stagger,
@@ -2956,10 +2962,10 @@ function updateEnemies(dt: number) {
               if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
             }
           }
-          if (choice==="spit") {
+          if (choice==="spit" && beak) {
             e.heavy = heavyAttacks.acid;
             e.acidCast = {nextHit: 0, mouth: beak};
-            sound.beast(vultureForm,true,p,true);
+            sound.vultureCall(p,beak,"Attack");
           }
           if (choice==="throw" || choice==="bow" || choice==="spit") {
             e.aimPoint = player.clone();
@@ -3159,6 +3165,7 @@ function updateEnemies(dt: number) {
       sound.updateBowDraw(p,archer.move==="bow" ? e.cycle : -1);
     }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
+    if(beak)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.vultureGape(p),24,dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     e.fig.vultureEyes?.track(player,dt);
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
