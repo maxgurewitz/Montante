@@ -1227,7 +1227,7 @@ function redirectStrike(x: number, z: number) {
   strokeAim.begin(heading);
   if (gait.wheel) {
     gait.wheel.aim(heading, side);
-    gait.wheel.link();
+    gait.wheel.link(hero.wheelArc(heading, -side, gait.wheel.followThrough));
     setStrikeHeading(heading);
     return true;
   }
@@ -1312,8 +1312,8 @@ function strike(x: number, z: number) {
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
     if (wheelingEnabled()) {
-      hero.bladeHeel.updateWorldMatrix(true, false);
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, hero.bladeHeel.matrixWorld);
+      const arc = hero.wheelArc(aimAngle, side);
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, arc, hero.bladeHeel.matrixWorld);
     }
   }
   swing = 0;

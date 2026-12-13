@@ -1119,11 +1119,67 @@ test("turning cut steps lift the crossing boot and transfer weight off the plant
   }
 });
 
+test("either shoulder can open into a rising or falling pass based on the posed guard and turn", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  for (const graft of [false, true]) for (const side of [-1, 1]) for (const turn of [0, -Math.PI / 3]) {
+    const gait = { phase: 0, lean: 0, bank: 0, carry: 0, brace: 0, wheelGuard: true };
+    hero.setSwordPoint(graft);
+    hero.root.rotation.y = 2.9;
+    hero.animate(0, 0, -1, side, 0, gait);
+    const heading = hero.root.rotation.y + turn;
+    const arc = hero.wheelArc(heading, side);
+    assert.equal(arc, (side > 0) === (turn === 0) ? "falling" : "rising");
+    const wheel = gait.wheel = new WheelingStroke(hero.root.rotation.y, heading, side, arc, hero.bladeHeel.matrixWorld);
+    const heights = [];
+    for (let tick = 1; tick < 120 && wheel.phase < .67; tick++) {
+      wheel.advance(1/60, 0, 0);
+      hero.root.rotation.y = wheel.facing;
+      hero.animate(tick/60, 0, wheel.phase, side, 0, gait);
+      const guard = hero.bladeHeel.getWorldPosition(new Vector3());
+      const tip = hero.bladeTip.getWorldPosition(new Vector3());
+      const skull = hero.head.node.localToWorld(new Vector3(0, .132, -.015));
+      const axis = tip.clone().sub(guard).normalize();
+      const along = Math.max(0, Math.min(guard.distanceTo(tip), skull.clone().sub(guard).dot(axis)));
+      assert.ok(guard.addScaledVector(axis, along).distanceTo(skull) > .125, "blade crossed the head");
+      assert.ok(tip.y > 0, "tip went through the ground");
+      if (wheel.phase > .45 && wheel.phase < .64) heights.push(tip.y);
+    }
+    const rise = heights.at(-1) - heights[0];
+    assert.ok(arc === "rising" ? rise > 1 : rise < -1, `${arc} from ${side} changed height by ${rise}`);
+  }
+});
+
+test("the same aim can produce all four sweeps as the blade rises and falls during a chain", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  const gait = { phase: 0, lean: 0, bank: 0, carry: 0, brace: 0, wheelGuard: true };
+  hero.animate(0, 0, -1, 1, 0, gait);
+  const wheel = gait.wheel = new WheelingStroke(0, 0, 1, hero.wheelArc(0, 1), hero.bladeHeel.matrixWorld);
+  const choices = [];
+  for (let tick = 0; tick < 300 && wheel.phase < 1; tick++) {
+    if ([50, 104, 197].includes(tick)) {
+      const current = wheel.rising;
+      wheel.link(hero.wheelArc(0, wheel.pass % 2 ? 1 : -1, wheel.followThrough));
+      assert.equal(wheel.rising, current, "a link changed the in-flight pass");
+    }
+    wheel.advance(1/60, 0, 0);
+    const side = wheel.pass % 2 ? -1 : 1;
+    hero.animate((tick+1)/60, 0, wheel.phase, side, 0, gait);
+    choices[wheel.pass] = [side, wheel.rising];
+  }
+  assert.deepEqual(choices, [[1, false], [-1, true], [1, true], [-1, false]]);
+});
+
 test("wheeling cuts carry blade velocity through each shoulder and settle after the last input", async () => {
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  for (const side of [-1, 1]) {
+  for (const side of [-1, 1]) for (const arc of ["rising", "falling"]) for (const next of ["rising", "falling"]) {
     const sample = (phase, flank) => {
-      const wheel = new WheelingStroke(0, 0, flank);
+      const wheel = new WheelingStroke(0, 0, flank, flank === side ? arc : next);
       wheel.phase = phase;
       return wheel.blade(new Vector3(), flank, 2.16, .94);
     };
@@ -1135,10 +1191,10 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
     assert.ok(sample(.23, side).z > .6 && sample(.58, side).z < -.85);
   }
   for (const hz of [30, 60, 120]) {
-    const wheel = new WheelingStroke(0, 0, 1);
+    const wheel = new WheelingStroke(0, 0, 1, "rising");
     let time = 0;
     while (wheel.phase < 1 && time < 5) {
-      if (time > .5 && time < .8) wheel.link();
+      if (time > .5 && time < .8) wheel.link("falling");
       wheel.advance(1/hz, 0, 0);
       time += 1/hz;
     }
@@ -1148,10 +1204,10 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
   }
 });
 
-test("both wheels build speed into contact without rushing the whole pass", async () => {
+test("all four wheels build speed into contact without rushing the whole pass", async () => {
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  for (const side of [-1, 1]) for (const hz of [30, 60, 120]) {
-    const wheel = new WheelingStroke(0, 0, side);
+  for (const side of [-1, 1]) for (const arc of ["rising", "falling"]) for (const hz of [30, 60, 120]) {
+    const wheel = new WheelingStroke(0, 0, side, arc);
     const blade = () => wheel.blade(new Vector3(), side, 2.16, .94);
     let last = blade(), time = 0, approach = 0, peak = 0, peakAt = 0;
     while (wheel.phase < 1 && time < 2) {
@@ -1188,7 +1244,7 @@ test("a wheeling step uses the posed side and plants through contact on a rear t
       const axis = new Vector3(lateral, .6, .3).normalize().applyAxisAngle(up, facing);
       heel.quaternion.setFromUnitVectors(up, axis);
       heel.updateMatrixWorld();
-      return new WheelingStroke(facing, aim, side, heel.matrixWorld);
+      return new WheelingStroke(facing, aim, side, "rising", heel.matrixWorld);
     };
     assert.equal(start(-side).turnArc, 0, "other shoulder has a direct route");
     assert.equal(start(0).turnArc, 0, "an upright guard is neutral");
@@ -1231,7 +1287,7 @@ test("the wheeling blade crosses the requested bearing from either guard, includ
   t.after(() => hero.dispose());
   const dt = 1/120;
   for (const side of [-1, 1]) for (const heading of [-1.57, 1.57, 2.7]) for (const drag of [false, true]) {
-    const wheel = new WheelingStroke(.42, drag ? .42 : heading, side);
+    const wheel = new WheelingStroke(.42, drag ? .42 : heading, side, "rising");
     const gait = { wheel, phase: 0, carry: 0, brace: 0, lean: 0 };
     let closest = Math.PI;
     for (let frame = 0; frame < 240 && wheel.phase < .61; frame++) {
@@ -1256,7 +1312,7 @@ test("linked wheels reverse the visible sweep without resetting the body between
   const { BladeTurn, cutProgress } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node);
   t.after(() => hero.dispose());
-  const wheel = new WheelingStroke(0, 0, 1);
+  const wheel = new WheelingStroke(0, 0, 1, "rising");
   const slash = new SlashSteps(), bladeTurn = new BladeTurn();
   const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
   hero.animate(0, 0, -1, 1, 0, gait);
@@ -1267,7 +1323,7 @@ test("linked wheels reverse the visible sweep without resetting the body between
   const dt = 1 / 120;
   for (let i = 1; i < 600 && wheel.phase < 1; i++) {
     const pass = wheel.pass, phase = wheel.phase;
-    if (phase > .56 && pass < 2) wheel.link();
+    if (phase > .56 && pass < 2) wheel.link(pass ? "rising" : "falling");
     hero.bladeHeel.updateWorldMatrix(true, false);
     bladeTurn.begin(hero.bladeHeel.matrixWorld, dt);
     wheel.advance(dt, 0, 0);
@@ -1363,7 +1419,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
   for (const graft of [false, true]) for (const speed of [0, 1]) {
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 0;
-    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1);
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, "rising");
     const steps = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = { phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: 0, brace: speed };
     hero.animate(0, speed, -1, 1, 0, gait);
@@ -1374,7 +1430,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     for (let i = 1; i < 420 && wheel.phase < 1; i++) {
       if (i === 78) {
         wheel.aim(-.87 * Math.PI, 1);
-        wheel.link();
+        wheel.link("falling");
       }
       const pass = wheel.pass;
       hero.bladeHeel.updateWorldMatrix(true, false);
@@ -1427,20 +1483,20 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
   }
 });
 
-test("both wheeling cuts present a cutting edge through the front of a moving turn", async t => {
+test("all four wheeling cuts present a cutting edge through the front of a moving turn", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
-  for (const hz of [30, 60, 120]) for (const graft of [false, true]) {
+  for (const hz of [30, 60, 120]) for (const graft of [false, true]) for (const arc of ["rising", "falling"]) {
     hero.setSwordPoint(graft);
-    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1);
+    const wheel = new WheelingStroke(0, -.68 * Math.PI, 1, arc);
     const gait = { wheel, phase: 0, lean: .33, bank: 0, carry: .65, brace: 0 };
     const frontSamples = [0, 0];
     let previous;
     for (let tick = 0; tick < 4 * hz && wheel.phase < 1; tick++) {
       if (tick === Math.round(.72 * hz)) {
-        wheel.link();
+        wheel.link(arc === "rising" ? "falling" : "rising");
         wheel.aim(.5 * Math.PI, 1);
       }
       wheel.advance(1 / hz, gait.carry, 0);
@@ -1481,7 +1537,7 @@ test("a moving guard can strafe and retreat without reversing the boots or cross
   const dt = 1/60;
   for (const dir of [-1,1]) for (const angle of [Math.PI/2, .75*Math.PI, Math.PI-.001]) {
     const travel = dir*angle, move = new Vector3(-Math.sin(travel),0,-Math.cos(travel));
-    const wheel = new WheelingStroke(0,0,dir), slash = new SlashSteps();
+    const wheel = new WheelingStroke(0,0,dir,"rising"), slash = new SlashSteps();
     const gait = {phase:dir>0 ? Math.PI : 0, lean:0, bank:0, brace:0, carry:0, wheel, slash};
     hero.root.rotation.y = 0;
     hero.root.position.set(0,0,0);
@@ -1531,7 +1587,7 @@ test("a short linked redirect lands its positioning step and carries the plant t
   t.after(() => hero.dispose());
   const pose = boot => boot.getWorldPosition(new Vector3());
   for (const dir of [-1,1]) for (const hz of [30,60,120]) {
-    const dt = 1/hz, wheel = new WheelingStroke(0,0,1), steps = new SlashSteps();
+    const dt = 1/hz, wheel = new WheelingStroke(0,0,1,"rising"), steps = new SlashSteps();
     const gait = {phase:0, lean:0, bank:0, carry:0, brace:0, wheel, slash:steps};
     hero.root.position.set(0,0,0);
     hero.root.rotation.y=0;
@@ -1541,7 +1597,7 @@ test("a short linked redirect lands its positioning step and carries the plant t
     for (let i=1;i<=2*hz;i++) {
       if (!redirected && wheel.phase>.58) {
         wheel.aim(.40*dir,side);
-        wheel.link();
+        wheel.link("falling");
         redirected=true;
       }
       const prev = boots.map(pose), pass = wheel.pass, phase = wheel.phase;

@@ -7,60 +7,89 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // Either edge can lead. Choose the one nearest the current grip orientation.
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
-// The two curves share the same palm midpoints in rib-cage space. Yaw
-// keys are relative to the starting side, so consecutive passes alternate.
+export type WheelArc = "rising" | "falling";
+
+// Palm midpoints in rib-cage space. The hands keep their order on the grip
+// when crossing the body, so the two sides need different elbow clearance.
 const rightCatch = new Vector3(.09, .20, -.35);
 const leftCatch = new Vector3(-.14, .25, -.32);
 const rising = {
-  normal: new Vector3(.95, 1, -.11).normalize(),
   yaw: [0, 2.49, 2.62, 1.75, .52, -.82, -1.39, -1.69],
   pitch: [0, .64, -.52, -.76, -.34, .51, .64, .49],
-  palms: [
-    rightCatch, new Vector3(.19, .57, -.30),
-    new Vector3(.09, .98, -.18), new Vector3(-.015, 1.01, -.19),
-    new Vector3(-.02, .65, -.51), new Vector3(-.065, .18, -.52),
-    new Vector3(-.13, .135, -.39), new Vector3(-.16, .16, -.31),
-    leftCatch,
-  ],
 };
 const falling = {
-  normal: new Vector3(.60, 1, .37).normalize(),
   yaw: [0, 2.46, 2.67, 1.88, .74, -.47, -1.39, -1.92],
   pitch: [0, .54, .82, .96, .66, -.13, -.27, .33],
-  palms: [
-    leftCatch, new Vector3(-.18, .39, -.31),
-    new Vector3(-.16, .74, -.30), new Vector3(-.095, .86, -.32),
-    new Vector3(.025, .60, -.52), new Vector3(.14, .24, -.49),
-    new Vector3(.21, .11, -.36), new Vector3(.19, .12, -.29),
-    rightCatch,
-  ],
 };
-// Use the previous and next palm keys as padding so the spline crosses
-// each shared guard without losing speed or changing tangent.
-function handPath(pass: typeof rising, other: typeof rising) {
-  return new CatmullRomCurve3([other.palms[other.palms.length - 2], ...pass.palms, other.palms[1]], false, "catmullrom", .43);
-}
-const risingPath = handPath(rising, falling);
-const fallingPath = handPath(falling, rising);
 
-function sampleArc(channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
-  const count = rising[channel].length;
+// All paths arrive at each guard with the same tangent. A late input can
+// choose either return without changing the end of the current animation.
+const rightTangent = new Vector3(0, .45, -.01);
+const leftTangent = new Vector3(-.02, .23, 0);
+function handPath(right: boolean, keys: Vector3[]) {
+  const first = right ? rightCatch : leftCatch, last = right ? leftCatch : rightCatch;
+  const before = keys[0].clone().sub(right ? rightTangent : leftTangent);
+  const after = keys[keys.length-1].clone().add(right ? leftTangent : rightTangent);
+  return new CatmullRomCurve3([before, first, ...keys, last, after], false, "catmullrom", .43);
+}
+const fromRight = {
+  rising: {
+    normal: new Vector3(.95, 1, -.11).normalize(),
+    palms: handPath(true, [
+      new Vector3(.19, .57, -.30), new Vector3(.09, .98, -.18),
+      new Vector3(-.015, 1.01, -.19), new Vector3(-.02, .65, -.51),
+      new Vector3(-.065, .18, -.52), new Vector3(-.13, .135, -.39),
+      new Vector3(-.16, .16, -.31),
+    ]),
+  },
+  falling: {
+    normal: new Vector3(-.60, 1, .37).normalize(),
+    palms: handPath(true, [
+      new Vector3(.20, .45, -.28), new Vector3(.18, .77, -.28),
+      new Vector3(.09, .88, -.32), new Vector3(.01, .62, -.50),
+      new Vector3(-.09, .26, -.49), new Vector3(-.16, .11, -.37),
+      new Vector3(-.18, .14, -.31),
+    ]),
+  },
+};
+const fromLeft = {
+  rising: {
+    normal: new Vector3(-.95, 1, -.11).normalize(),
+    palms: handPath(false, [
+      new Vector3(-.17, .54, -.31), new Vector3(-.065, .97, -.22),
+      new Vector3(.035, 1.01, -.21), new Vector3(.02, .65, -.48),
+      new Vector3(.065, .20, -.52), new Vector3(.16, .13, -.39),
+      new Vector3(.17, .14, -.31),
+    ]),
+  },
+  falling: {
+    normal: new Vector3(.60, 1, .37).normalize(),
+    palms: handPath(false, [
+      new Vector3(-.18, .39, -.31), new Vector3(-.16, .74, -.30),
+      new Vector3(-.095, .86, -.32), new Vector3(.025, .60, -.52),
+      new Vector3(.14, .24, -.49), new Vector3(.21, .11, -.36),
+      new Vector3(.19, .12, -.29),
+    ]),
+  },
+};
+
+function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
+  const count = keys[channel].length;
   const along = phase * count;
-  const index = Math.floor(along), t = along - index;
+  const index = Math.min(Math.floor(along), count - 1), t = along - index;
   function value(i: number) {
-    const flank = Math.abs(Math.floor(i / count)) % 2 ? -side : side;
-    const key = (i + count) % count;
-    if (key === 0) return flank > 0 ? right : left;
-    const arc = flank > 0 ? rising : falling;
-    return (channel === "yaw" ? flank : 1) * arc[channel][key];
+    if (i === 0) return side > 0 ? right : left;
+    if (i === count) return side > 0 ? left : right;
+    return (channel === "yaw" ? side : 1) * keys[channel][i];
   }
-  // Unwrap adjacent yaw keys locally as the outside loop passes behind the
-  // shoulders. Both ends use the same tangent as the adjoining pass.
+  // Preserve the original angular velocity at both shared catches.
+  const rightSlope = channel === "yaw" ? .285 : .155;
+  const leftSlope = channel === "yaw" ? -.385 : .025;
   const delta = channel === "yaw" ? shortest : (n: number) => n;
   const p0 = value(index), next = value(index + 1);
   const step = delta(next - p0), p1 = p0 + step;
-  const m0 = .5 * (delta(p0 - value(index - 1)) + step);
-  const m1 = .5 * (step + delta(value(index + 2) - next));
+  const m0 = index === 0 ? (side > 0 ? rightSlope : leftSlope) : .5 * (delta(p0 - value(index - 1)) + step);
+  const m1 = index + 1 === count ? (side > 0 ? leftSlope : rightSlope) : .5 * (step + delta(value(index + 2) - next));
   return p0 + t * (m0 + t * (3 * (p1 - p0) - 2 * m0 - m1 + t * (2 * (p0 - p1) + m0 + m1)));
 }
 
@@ -85,12 +114,13 @@ export class WheelingStroke {
     return !this.spinDirection && (this.pass > 0 || this.phase > .18)
       ? Math.abs(this.target - this.facing) : 0;
   }
-  private get contact() { return this.flank > 0 ? .534 : .558; }
+  get rising() { return this.arc === "rising"; }
+  private get contact() { return this.rising ? .534 : .558; }
   get impactPulse() {
     const offset = (this.phase - this.contact) / .135;
     return Math.max(0, 1 - offset * offset) ** 2;
   }
-  private queued = false;
+  private queued?: WheelArc;
   private rate = 0;
   private linkWeight = 0;
   private aimLead = 0;
@@ -106,9 +136,15 @@ export class WheelingStroke {
   private readonly inverse = new Quaternion();
   private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
+  private liftSpeed = 0;
+  // Mid-swing, read a little farther along the blade and anticipate its
+  // height at the end of the input. Fade back to the static carry at rest.
+  get followThrough() {
+    return this.handWeight * (.30 * this.axis.y + MathUtils.clamp(.08 * this.liftSpeed, -.48, .48));
+  }
 
   poseGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
-    const path = side > 0 ? risingPath : fallingPath;
+    const path = (side > 0 ? fromRight : fromLeft)[this.arc].palms;
     const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
     // IK expects the palm nearest the guard, not the midpoint of the grip.
     grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
@@ -118,7 +154,7 @@ export class WheelingStroke {
     return MathUtils.lerp(active, 1, this.linkWeight);
   }
 
-  constructor(facing: number, heading: number, side: number, heel?: Matrix4) {
+  constructor(facing: number, heading: number, side: number, private arc: WheelArc, heel?: Matrix4) {
     this.facing = this.target = facing;
     this.flank = side;
     if (heel) this.lastAxis.setFromMatrixColumn(heel, 1).normalize();
@@ -166,7 +202,7 @@ export class WheelingStroke {
     else this.target += change;
   }
 
-  link() { this.queued = true; }
+  link(arc: WheelArc) { this.queued = arc; }
 
   get turnSettled() { return Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
 
@@ -193,7 +229,8 @@ export class WheelingStroke {
         this.clock -= 1;
         this.flank *= -1;
         this.pass++;
-        this.queued = false;
+        this.arc = this.queued;
+        this.queued = undefined;
       } else this.clock = 1;
     }
 
@@ -201,7 +238,7 @@ export class WheelingStroke {
     // the shared guard tangents. The falling path needs a stronger burst.
     const t = this.clock - this.contact;
     const burst = Math.max(0, 1 - (t / .23) ** 2) ** 5;
-    this.phase = this.clock + t * burst * (this.flank > 0 ? .56 : .90);
+    this.phase = this.clock + t * burst * (this.rising ? .56 : .90);
 
     const spin = MathUtils.smoothstep(this.spinDirection * error, .05, .66);
     this.spinWeight = MathUtils.damp(this.spinWeight, spin, 12, dt);
@@ -235,9 +272,10 @@ export class WheelingStroke {
   }
 
   blade(out: Vector3, side: number, rightYaw: number, rightPitch: number) {
-    const yaw = sampleArc("yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
-    const loopPitch = sampleArc("pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
-    const normal = (side > 0 ? rising : falling).normal;
+    const keys = this.rising ? rising : falling;
+    const yaw = sampleArc(keys, "yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
+    const loopPitch = sampleArc(keys, "pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
+    const normal = (side > 0 ? fromRight : fromLeft)[this.arc].normal;
     const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
     const exit = 1 - MathUtils.smootherstep(this.phase, .64, .78);
     const pitch = MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
@@ -253,10 +291,12 @@ export class WheelingStroke {
     this.axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
     const dt = time - (this.lastPoseTime ?? time);
     if (dt > 0) {
-      const arc = side > 0 ? rising : falling;
+      const rise = this.grip.y - this.lastGrip.y + .85 * (this.axis.y - this.lastAxis.y);
+      this.liftSpeed = MathUtils.damp(this.liftSpeed, rise / dt, 35, dt);
+      const arc = (side > 0 ? fromRight : fromLeft)[this.arc];
       this.travel.copy(arc.normal);
       if (this.queued) {
-        const next = side > 0 ? falling : rising;
+        const next = (side > 0 ? fromLeft : fromRight)[this.queued];
         this.travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
       }
       this.travel.applyAxisAngle(up, this.chestAim).applyQuaternion(this.inverse.copy(basis).invert());

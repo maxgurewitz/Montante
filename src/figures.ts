@@ -35,6 +35,7 @@ import {
   type RunPose,
 } from "./motion";
 import { leftBladeGuard, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
+import type { WheelArc } from "./wheelingStroke";
 import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
@@ -615,6 +616,22 @@ export class Figure {
     this.bladeTip.position.y = greatsword.tip;
     (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
     this.animate(0, 0, -1, 1, 0);
+  }
+
+  wheelArc(heading: number, flank: number, followThrough = 0): WheelArc {
+    // Sample the posed rig, including the previous pass's follow-through.
+    // A fixed point on the blade keeps the graft from changing the choice.
+    this.bladeHeel.updateWorldMatrix(true, false);
+    const held = this.weapon!.node.matrixWorld.elements;
+    const bladeHeight = held[13] + .55 * held[5] + followThrough;
+    const shoulder = this.arms[flank > 0 ? 1 : 0].node;
+    shoulder.updateWorldMatrix(true, false);
+    const height = bladeHeight - shoulder.matrixWorld.elements[13];
+    const compression = body.pelvisY - this.bones[0].node.position.y;
+    // A high carry favours a descending pass. A loaded leg or turning
+    // towards the carrying shoulder favours coming up underneath instead.
+    const opening = flank * Math.sin(heading - this.root.rotation.y);
+    return height - .40 * compression + .24 * opening < .16 ? "rising" : "falling";
   }
 
   // Keep the graft in the same local space and material as the original blade.
@@ -1703,7 +1720,7 @@ export class Figure {
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const wheel = gait?.wheel;
-    const raisedHilt = wheel ? wheel.raisedHilt * (d > 0 ? 1 : .62) : 0;
+    const raisedHilt = wheel ? wheel.raisedHilt * (wheel.rising ? 1 : .62) : 0;
     const wheelWeight = wheel?.handWeight ?? 0;
     const handSpacing = .181 + .071 * wheelWeight * (1 - .44 * raisedHilt);
     // The shoulder girdle rises with the overhead grip. The arm sockets
@@ -1818,14 +1835,17 @@ export class Figure {
       const recover = THREE.MathUtils.smootherstep(a, .66, .95);
       hip.position.x += shift * Math.cos(travel);
       hip.position.z -= shift * across + .085 * settle - .035 * wind;
-      hip.position.y -= (.104 * wheelWeight + .08 * settle - .067 * wind) * (1 - .52 * mobile);
+      // Load before a rising cut, then extend through the crossing. A
+      // descending cut carries the weight down into the receiving leg.
+      const lift = wheel.rising ? .06 * (settle - wind) : -.035 * settle;
+      hip.position.y -= (.104 * wheelWeight + .08 * settle - .067 * wind - lift) * (1 - .52 * mobile);
       hip.rotation.y += turn * (-.37 + .81 * hips - .07 * recover);
       hip.rotation.z += .38 * shift;
       hip.rotation.x += .26 * drive * wheelWeight - .13 * settle;
       this.spine.node.rotation.y += wheel.chestAim + turn * (-.37 + 1.06 * chest - .32 * recover);
       this.spine.node.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
       this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * wheelWeight
-        + .105 * wind - .15 * settle;
+        + .105 * wind - .15 * settle + 1.25 * lift;
     }
     if (redirect) {
       // Carry the chest with the blade; the hips counterbalance the weight
@@ -2433,9 +2453,16 @@ export class Figure {
       // Lift from the actual contact angle. Blending the opposite guards alone
       // can rotate through the floor and pin the blade until the last frame.
       const liftingFromSlam = special && settle > 0;
-      const liftSlope = liftingFromSlam
+      let liftSlope = liftingFromSlam
         ? Math.sin(THREE.MathUtils.lerp(Math.asin(floorSlope), restPitch, settle))
         : floorSlope;
+      if (lowWheel) {
+        // Ease into the clearance limit so the sweep tangent (and wrist
+        // roll) stays continuous when a low pass skims the ground.
+        const margin = .18 / this.bladeTip.position.y;
+        const overlap = Math.max(0, margin - Math.abs(blade.y - floorSlope));
+        liftSlope = Math.max(blade.y, floorSlope) + overlap * overlap / (4 * margin);
+      }
       if (blade.y < liftSlope || liftingFromSlam) {
         const flat = Math.hypot(blade.x, blade.z) || 1;
         const span = Math.sqrt(1 - liftSlope * liftSlope);
