@@ -130,7 +130,7 @@ export const bestiary = [
   {
     species: "turkey-vulture",
     tailSegments: 1, size: 1, sizeClass: "medium", damage: 8,
-    frequency: 0, // Only the QA encounter supplies this form.
+    frequency: 2,
     mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
     pace: 2.25, stride: .78, hip: .94, pitch: -.66, attackTime: 2.35, lunge: 0,
   },

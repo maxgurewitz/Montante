@@ -400,7 +400,15 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
   assert.ok(clods>=18 && dust>=32 && outerDust>=16 && high>3.8 && forward/dirt.index>.6);
 });
 
-test("QA vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
+test("vultures join mixed waves before and after the first Chimera",async()=>{
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  for(const afterBoss of [false,true]){
+    const bag=waveSpawnBag(afterBoss);
+    assert.equal(bag.filter(form=>form===vultureForm).length,2);
+  }
+});
+
+test("the vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
   const {vultureForm,vultureSpit,acidReleased,hitsBySize}=await server.ssrLoadModule("/src/bestiary.ts");
   const {advanceAttack,heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
@@ -408,7 +416,6 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
   const windup=duration*release+heavyAttacks.acid.windupExtra;
   assert.ok(windup>1.4);
   assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
-  assert.ok([false,true].every(afterBoss=>!waveSpawnBag(afterBoss).includes(vultureForm)));
   for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
     const splashes=[];
     const acid=new VultureAcid((at,first)=>splashes.push({at:at.clone(),first}));
