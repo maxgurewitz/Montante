@@ -38,6 +38,8 @@ The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source
 
 ## QA fixtures
 
+Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.
+
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).

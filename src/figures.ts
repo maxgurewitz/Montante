@@ -1718,7 +1718,7 @@ export class Figure {
     const sweepSpeed = redirect ? redirect.velocity.x/swordSpeedLimit : 0;
     const effort = steering*Math.abs(sweepSpeed);
     if (slash) {
-      slash.pose(a, cut);
+      slash.pose(a, cut, time);
       if (gait?.plant || gait?.impact) slash.releaseContacts();
     }
     const mobile = THREE.MathUtils.smoothstep(speed,.03,.40);
@@ -1726,7 +1726,10 @@ export class Figure {
     const across = Math.sin(travel);
     const directionWeight = (!gait?.special && !whirl && !evade && !launch && !gait?.pickup && !gait?.impact)
       ? mobile * (1 - skid) * (1 - .68 * Math.abs(gait?.spin ?? 0)) : 0;
-    const hipLead = 1.07 * across * directionWeight;
+    const guarded = !!(wheel || gait?.wheelGuard);
+    const sidestep = guarded ? across * across * directionWeight : 0;
+    const retreat = guarded ? Math.max(0, -Math.cos(travel)) * directionWeight : 0;
+    const hipLead = (guarded ? .48 : 1.07) * across * directionWeight;
     const run =
       THREE.MathUtils.smoothstep(speed, 0.1, 0.92) *
       (1 - lowerLoad) * (1 - orbit) *
@@ -1740,7 +1743,7 @@ export class Figure {
       -0.006 - d * lowerLoad * (0.09 - 0.18 * cut),
       body.pelvisY -
         lowerLoad * (0.15 + 0.08 * brace) -
-        run * 0.2 -
+        run * 0.2 - .047 * sidestep - .025 * retreat -
         0.16 * plantWeight -
         0.1 * skid +
         0.028 * speed * Math.cos(phase * 2) * groundWeight -
@@ -1782,7 +1785,7 @@ export class Figure {
     // Keep the left shoulder open as a single wheel settles. Squaring up
     // with the hilt still across the body drives the elbows into each other.
     const leftCatch = (wheel || gait?.wheelGuard) && (d > 0 ? a > .5 : a < .5)
-      ? (1 - wheelWeight) * (1 - drive) : 0;
+      ? (1 - wheelWeight) * (1 - drive) * (1 - .56 * mobile) : 0;
     hip.rotation.y += .23 * leftCatch;
     this.spine.node.rotation.y += .76 * leftCatch;
     if (slash && !wheel) {
@@ -1850,7 +1853,7 @@ export class Figure {
       // Follow the actual loaded ankle as it travels around the pivot. At
       // the support exchange the load envelope fades out on both feet.
       const ankle = slash.pivotFeet.ankles[slash.pivotFeet.support];
-      hip.position.x += pivotWeight * supportLoad * THREE.MathUtils.lerp(.062 * support, .64 * ankle.x, wheelWeight);
+      hip.position.x += pivotWeight * supportLoad * THREE.MathUtils.lerp(.062 * support, .64 * clamp(ankle.x,-.38,.38), wheelWeight);
       hip.position.z += pivotWeight * supportLoad * wheelWeight * .32 * ankle.z;
       if (wheel) {
         // At the exchange, balance between the two feet. Snapping back to
@@ -1876,6 +1879,15 @@ export class Figure {
       hip.rotation.y+=.17*lead;
       this.spine.node.rotation.y-=.25*lead;
       this.head.node.rotation.y+=.20*lead;
+    }
+    if (guarded) {
+      // Steering, the open guard and a loaded pivot can all wind the trunk
+      // in the same direction. Share the end of the turn with the pelvis.
+      const ribs = this.spine.node.rotation;
+      const excess = ribs.y - clamp(ribs.y, -.85, .85);
+      ribs.y -= excess;
+      hip.rotation.y += .45 * excess;
+      this.head.node.rotation.y += .27 * excess;
     }
     const reachGround = gait?.landingReach ?? 0;
     const glide = (gait?.glide ?? 0) * (1 - reachGround), kick = gait?.airKick ?? 0;
@@ -1981,23 +1993,30 @@ export class Figure {
     const feet = this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
-    const trackYaw = Math.atan2(Math.sin(travel)*directionWeight, 1+(Math.cos(travel)-1)*directionWeight);
+    // Stride displacement follows travel, but the two leg lanes and boot
+    // headings belong to the pelvis. A reverse step never swaps left/right.
+    const trackYaw = guarded ? .68 * hip.rotation.y + .18 * across * directionWeight : hipLead;
+    const lateral = axisX.clone().applyQuaternion(hip.quaternion).setY(0).normalize();
     const soleYaws = feet.map((_,i) => {
       const pivot = slash ? d*(i === slash.braceFoot ? .24 : .35)*(slash.coil-slash.drive) : 0;
-      return trackYaw - (i ? 1 : -1)*.12*(1-run) + pivot;
+      return trackYaw - (i ? 1 : -1)*(.12*(1-run) + .12*sidestep) + pivot;
     });
     // Solve each leg against its own ground contact; in flight both knees
     // may fold. The lead and trailing feet pass under the body's midline.
     const ankleTargets = this.thighs.map((thigh, i) => {
       const sign = i === 0 ? -1 : 1;
       const reach = feet[i].reach * (gait?.strideScale ?? 1);
-      const lift = feet[i].lift;
+      // Gather the trailing heel underneath rather than kicking it high
+      // behind the body on the return half of a shuffle or backward step.
+      const gather = Math.max(sidestep, retreat);
+      const lift = feet[i].lift * (1 - .50 * gather);
+      feet[i].pitch *= 1 - .58 * sidestep - 1.22 * retreat;
       const plant = (slash ? 0 : bodyLoad) * (0.07 + 0.08 * brace + 0.1 * carry);
       const track = THREE.MathUtils.lerp(
         0.202,
         0.056,
         THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - lowerLoad),
-      );
+      ) + .16 * sidestep + .065 * retreat;
       const target = new THREE.Vector3(
         sign * (track + (slash ? 0 : bodyLoad) * (0.055 + 0.07 * brace)) * Math.cos(trackYaw) -
           Math.sin(travel) * reach,
@@ -2101,8 +2120,15 @@ export class Figure {
         feet[i].pitch+=.30*fitting.footLift*(1-fitting.press);
       }
       if (slash && !impact)
-        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, wheelWeight);
+        slash.place(i, this.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, wheelWeight, trackYaw);
       if (slash && pivotWeight) target.lerp(slash.pivotFeet.ankles[i],pivotWeight);
+      if (guarded && !gait?.plant) {
+        // A contact from before a turn may now be under the other thigh.
+        // Guide it around the standing leg before solving knee extension.
+        const lane = sign * (target.dot(lateral) - hip.position.dot(lateral));
+        const width = clamp(lane, .055 + .04 * gather, .46 - .055 * sidestep);
+        target.addScaledVector(lateral, sign * (width - lane));
+      }
       const pivot = gait?.plant;
       if (pivot && pivot.foot === i) {
         target.x = THREE.MathUtils.lerp(target.x, pivot.x, pivot.weight);
@@ -2154,8 +2180,18 @@ export class Figure {
       const socket = thigh.node.position
         .clone()
         .applyQuaternion(hip.quaternion);
-      const x = target.x - hip.position.x - socket.x,
+      let x = target.x - hip.position.x - socket.x,
         z = target.z - hip.position.z - socket.z;
+      // Pull a trailing leg into its recovery step before a stale contact
+      // can force the pelvis down to the level of the knee.
+      const span = Math.hypot(x, z);
+      if (guarded && !gait?.plant && span > .54) {
+        const scale = (.54 + .12 * Math.tanh((span - .54) / .12)) / span;
+        target.x += x * (scale - 1);
+        target.z += z * (scale - 1);
+        x *= scale;
+        z *= scale;
+      }
       const extension = body.thigh + body.shin - 0.0007;
       const vertical = Math.sqrt(
         Math.max(0, extension * extension - x * x - z * z),
@@ -2168,7 +2204,7 @@ export class Figure {
         target = ankleTargets[i];
       target.sub(hip.position).applyQuaternion(hip.quaternion.clone().invert());
       const kneePole=new THREE.Vector3(sign * (0.22 - 0.205 * run), 0, -1);
-      if (directionWeight) kneePole.applyAxisAngle(axisY,trackYaw-hipLead);
+      if (guarded) kneePole.applyAxisAngle(axisY, trackYaw - hip.rotation.y);
       if (entry) entry.point(entry.kneePoles[i],kneePole);
       solveLimb(
         this.thighs[i],

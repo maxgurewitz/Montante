@@ -16,6 +16,8 @@ import {
   BladeTurn,
   BerserkerArmbands,
   stepFrequency,
+  combatCadence,
+  recoverFacing,
   swingTiming,
   swingPhase,
   cutProgress,
@@ -2420,8 +2422,16 @@ function updateHero(dt: number) {
     gait.plant = { foot: turnPlant.foot, weight, load: turnPlant.load, entrySpeed: turnPlant.entrySpeed, distance: turnPlant.distance, x: 0, z: 0 };
   }
   gait.bank += (bankTarget - gait.bank) * (1 - Math.exp(-dt * 16));
+  const guardStep = (gait.wheel || gait.wheelGuard) && !airborne && !turnPlant && !stagger;
+  const bearing = delta(hero.root.rotation.y, angle(velocity.x, velocity.y));
+  // When moving out of a standstill, release the outboard foot first.
+  // Never restart the stride of a runner who is already mid-step.
+  if (gait.wheel && speedBefore === 0 && speed > 0 && Math.abs(Math.sin(bearing)) > .5) {
+    gait.phase = Math.sin(bearing) > 0 ? Math.PI : 0;
+  }
   const previousGait = gait.phase;
-  const cadenceBoost = 1 + .32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed);
+  const cadenceBoost = (1 + .32*T.MathUtils.smoothstep(speed,sprintSpeed,wingedSprintSpeed)) *
+    (guardStep ? combatCadence(bearing, stride) : 1);
   const cadence = stepFrequency(stride) * cadenceBoost;
   if (airborne && airborne.arc.age > 0) {
     // The opposite heel catches a forward leap. Hold its contact phase
@@ -2445,7 +2455,8 @@ function updateHero(dt: number) {
             1.35,
           )
         : 0;
-    face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
+    if (guardStep) hero.root.rotation.y = recoverFacing(hero.root.rotation.y, travel, dt);
+    else face(hero, travel + lead, dt * (sliding ? 3.8 : stagger?.obstacle ? 7 : 14));
   }
   const attackRate = berserker?.attackRate(clock) ?? 1;
   const attackDt = dt * attackRate;

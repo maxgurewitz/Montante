@@ -79,6 +79,12 @@ export class WheelingStroke {
   private spinPass = -1;
   spinWeight = 0;
   get turnArc() { return this.spinDirection ? this.spinDistance : 0; }
+  // Mid-pass corrections need a footfall even when the heading change is
+  // too small to warrant a full spinning step. Ignore the opening windup.
+  get adjustmentArc() {
+    return !this.spinDirection && (this.pass > 0 || this.phase > .18)
+      ? Math.abs(this.target - this.facing) : 0;
+  }
   private get contact() { return this.flank > 0 ? .534 : .558; }
   get impactPulse() {
     const offset = (this.phase - this.contact) / .135;

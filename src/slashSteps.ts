@@ -5,6 +5,7 @@ import { sprintSpeed, stanceFraction } from "./motion";
 
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
+const passLength = .48;
 
 export class SlashSteps {
   lead = 0;
@@ -18,6 +19,7 @@ export class SlashSteps {
   private pivotAge=0;
   private pivotTravel=0;
   private stepScale=1.9;
+  private adjustment=0;
   private pivotYaw=0;
   private pivotDirection=0;
   private pivotState: "turning" | "landing" | "landed" = "turning";
@@ -25,15 +27,21 @@ export class SlashSteps {
   private beatEnd = 0;
   private beatOffset = 0;
   private entrySpeed = 0;
+  private standingPass = false;
   private readonly toes = [new Vector3(), new Vector3()];
+  private readonly strideToes = [new Vector3(), new Vector3()];
   private readonly planted = [false, false];
+  private readonly lastContact = [-Infinity, -Infinity];
+  private time = 0;
   private readonly drift = [new Vector3(), new Vector3()];
+  private readonly applied = [new Vector3(), new Vector3()];
   private readonly point = new Vector3();
   private readonly sole = new Quaternion();
   private readonly angles = new Euler(0, 0, 0, "YXZ");
 
   begin(boots: readonly Object3D[], phase: number, speed: number, side: number, continuing = false) {
     this.entrySpeed = speed;
+    this.standingPass = speed < .025;
     if (!continuing) this.pivotWeight=this.pivotDirection=0;
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
@@ -42,21 +50,29 @@ export class SlashSteps {
     this.landed = undefined;
     // In a linked turn the visible ankle is already a blend. Sampling it as
     // a new contact here would apply the same pivot displacement twice.
-    if (continuing && this.pivotWeight > .05) return;
     for (const [i, boot] of boots.entries()) {
-      boot.localToWorld(this.toes[i].copy(ball));
+      if (continuing && this.pivotWeight > .05) this.toes[i].copy(this.strideToes[i]);
+      else boot.localToWorld(this.toes[i].copy(ball));
       this.planted[i] = speed < .2 || (phase / tau + i * .5) % 1 < stanceFraction(Math.min(1, speed / sprintSpeed));
+      this.lastContact[i] = -Infinity;
       this.drift[i].set(0,0,0);
+      this.applied[i].set(0,0,0);
     }
   }
 
-  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number, wheel?: { readonly turnArc: number }) {
+  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number,
+    wheel?: { readonly turnArc: number; readonly adjustmentArc?: number }) {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
     // Aim for two footfalls over a committed turn. Leave a little angular
     // travel for the last plant so braking can't start a third step.
     this.stepScale = wheel?.turnArc ? tau / (wheel.turnArc + .12) : 1.9;
+    // Open the free foot towards a new bearing, then finish the transfer
+    // as the torso brakes. Small redirects need a shorter, lower step.
+    const arc = wheel?.adjustmentArc ?? 0;
+    this.adjustment = arc >= .14 && arc < 1.6 ? arc : 0;
+    if (this.adjustment) this.stepScale = Math.min(7, .92 * Math.PI / arc);
     this.pivotState = "turning";
     this.pivotAge=this.pivotTravel=0;
     this.pivotYaw=root.rotation.y;
@@ -79,8 +95,10 @@ export class SlashSteps {
     // Travelling already advances the feet. Only complete a stationary
     // pivot on the clock, once per turn, then give the next step to gait.
     if (rate > 2.65) this.pivotState = "turning";
-    if (openStance && this.pivotState === "turning" && !feet.travelling &&
-        this.pivotWeight > .8 && rate < 2.65 && this.pivotTravel > .35 && feet.phase > .035)
+    const ready = this.adjustment
+      ? this.pivotWeight > .45 && rate < 1.8 && this.pivotTravel > .48 * this.adjustment
+      : this.pivotWeight > .8 && rate < 2.65 && this.pivotTravel > .35;
+    if (openStance && this.pivotState === "turning" && !feet.travelling && ready && feet.phase > .035)
       this.pivotState = "landing";
     const landing = this.pivotState === "landing";
     const load = landing ? 1 : active ? MathUtils.smoothstep(rate,.2,2.2) : 0;
@@ -88,7 +106,8 @@ export class SlashSteps {
     if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
-    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,openStance,landing);
+    const sweep = this.adjustment ? .28 + .72 * MathUtils.smoothstep(this.adjustment, .2, 1.6) : 1;
+    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,openStance,landing,sweep);
     // The stance underneath a fully committed pivot must forget its old
     // world anchors. Reusing a toe from before the turn stretches the knee
     // as the gait regains control of the ankle.
@@ -107,14 +126,16 @@ export class SlashSteps {
   releaseContacts() {
     for (let i = 0; i < 2; i++) {
       this.planted[i] = false;
+      this.lastContact[i] = -Infinity;
       this.drift[i].set(0,0,0);
+      this.applied[i].set(0,0,0);
     }
   }
 
   passDistance(speed: number) {
     // Locomotion supplies all travel once the runner has taken a step.
     this.entrySpeed = Math.max(this.entrySpeed, speed);
-    return this.entrySpeed < .025 ? .48 : 0;
+    return this.entrySpeed < .025 ? passLength : 0;
   }
 
   timeFootfall(phase: number, cadence: number, now: number, untilCut: number) {
@@ -136,7 +157,8 @@ export class SlashSteps {
       MathUtils.smoothstep(now-dt,this.beatStart,this.beatEnd));
   }
 
-  pose(stroke: number, cut: number) {
+  pose(stroke: number, cut: number, time: number) {
+    this.time = time;
     this.landed = this.pivotWeight>.5 ? this.pivotFeet.landed : undefined;
     this.coil = MathUtils.smootherstep(stroke,.015,.25) * (1-cut);
     this.drive = cut * (1-MathUtils.smootherstep(stroke,.57,.82));
@@ -146,11 +168,11 @@ export class SlashSteps {
   // Place the free foot, then pin the ball of each supporting boot in world
   // space. The correction dies away during its next swing, including on turns.
   place(i: number, root: Object3D, target: Vector3, foot: {pitch: number}, soleYaw: number,
-    phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean, openStance = 0) {
+    phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean, openStance = 0,
+    trackYaw = travel) {
     const sign = i ? 1 : -1;
     const cycle = (phase / tau + .5 * i) % 1;
     const stance = stanceFraction(speed);
-    const pass = this.passDistance(speed * sprintSpeed);
     const still = 1 - MathUtils.smoothstep(speed * sprintSpeed, .15, 2.6);
     const moving = 1 - still;
     const leading = i === this.lead;
@@ -168,18 +190,21 @@ export class SlashSteps {
     // The receiving leg opens a diagonal track and catches the weight. The
     // other heel folds high behind the pelvis, then passes through to recover.
     const plantReach = (brace ? .20 : -.13) * (this.coil + .75*this.drive);
-    const through = reach + moving * (plantReach + (brace ? -.08 : .19)*this.catch);
+    const through = (reach + moving * (plantReach + (brace ? -.08 : .19)*this.catch)) *
+      (1 - .55 * cross * cross);
     const width = moving * (load*(.03+.07*cross) +
       (brace ? .145*this.coil+.12*this.drive : .10*this.catch+.065*this.coil));
-    target.x += (sign * width * Math.cos(travel) - through * Math.sin(travel));
-    target.z += (-sign * width * Math.sin(travel) - through * Math.cos(travel));
+    target.x += (sign * width * Math.cos(trackYaw) - through * Math.sin(travel));
+    target.z += (-sign * width * Math.sin(trackYaw) - through * Math.cos(travel));
     const tuck = brace ? .105*this.coil + .12*this.catch : .19*this.drive + .12*this.coil;
     target.y += moving * (.035*load + tuck*(.7+.55*speed)) * swingLift;
     foot.pitch -= moving * swingLift * (brace ? .28*this.coil : .48*this.drive);
     if (!lockSole) return;
     // During a standing cut the front foot passes as the edge comes through.
     // The rear foot pushes from its original spot and gathers on recovery.
-    target.z -= pass * (step - cut);
+    // Moving cancels the forward translation immediately, but the passing
+    // foot needs to finish gathering from its current position.
+    if (this.standingPass) target.z -= passLength * still * (step - cut);
     target.x += sign * (.065 * lift + .18 * openStance * step) * still;
     target.y += (.135 + .035 * Number(leading)) * lift * still;
     foot.pitch += still * lift * (leading ? -.30 : -.42);
@@ -188,17 +213,24 @@ export class SlashSteps {
       .add(target);
     root.localToWorld(toe);
     if (grounded) {
+      this.lastContact[i] = this.time;
       if (!this.planted[i]) {
-        this.toes[i].copy(toe);
+        // Braking mid-cut may plant a foot before its old offset has gone.
+        // Catch the visible boot, including the part still being blended out.
+        this.toes[i].copy(toe).add(this.applied[i]);
         if(this.pivotWeight<=.5)this.landed = i;
       }
       this.drift[i].subVectors(this.toes[i],toe).setY(0);
     }
     this.planted[i] = grounded;
     // A cut that rotates through a full turn must let a loaded foot pivot.
+    // The standing and moving gaits can disagree about which boot is down.
+    // Ease off its old anchor even if the new stride is already in flight.
+    const release = 1 - MathUtils.smoothstep(this.time - this.lastContact[i], 0, .10);
     const weight = (1-MathUtils.smootherstep(stroke,.85,1)) *
-      (grounded ? 1 : MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),1-step,still));
-    const correction = this.point.copy(this.drift[i]).clampLength(0,.52).multiplyScalar(weight);
+      Math.max(release, MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),1-step,still));
+    const correction = this.applied[i].copy(this.drift[i]).clampLength(0,.52).multiplyScalar(weight);
+    this.strideToes[i].addVectors(toe, correction);
     const yaw = root.rotation.y;
     target.x += correction.x*Math.cos(yaw) - correction.z*Math.sin(yaw);
     target.z += correction.x*Math.sin(yaw) + correction.z*Math.cos(yaw);

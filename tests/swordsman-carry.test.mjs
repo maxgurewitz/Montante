@@ -1467,3 +1467,104 @@ test("both wheeling cuts present a cutting edge through the front of a moving tu
     assert.ok(frontSamples.every(count => count > hz * .12), "both cuts crossed in front");
   }
 });
+
+test("a moving guard can strafe and retreat without reversing the boots or crossing knees", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const { combatCadence, recoverFacing, sprintSpeed, stepFrequency } = await server.ssrLoadModule("/src/motion.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  const boots = hero.feet.map(b => b.node), hip = hero.bones[0].node;
+  const forward = node => new Vector3(0,0,-1).applyQuaternion(node.getWorldQuaternion(new Quaternion())).setY(0).normalize();
+  const position = node => node.getWorldPosition(new Vector3());
+  const dt = 1/60;
+  for (const dir of [-1,1]) for (const angle of [Math.PI/2, .75*Math.PI, Math.PI-.001]) {
+    const travel = dir*angle, move = new Vector3(-Math.sin(travel),0,-Math.cos(travel));
+    const wheel = new WheelingStroke(0,0,dir), slash = new SlashSteps();
+    const gait = {phase:dir>0 ? Math.PI : 0, lean:0, bank:0, brace:0, carry:0, wheel, slash};
+    hero.root.rotation.y = 0;
+    hero.root.position.set(0,0,0);
+    hero.animate(0,0,-1,dir,0);
+    slash.begin(boots,gait.phase,0,dir);
+    const last = boots.map(forward), lifted = [false,false];
+    for (let frame=1; frame<=125; frame++) {
+      const speed = Math.min(.72, Math.max(0,frame-16)*.012);
+      const active = wheel.phase < 1;
+      if (active) wheel.advance(dt,0,0);
+      else {
+        gait.wheel = gait.slash = undefined;
+        gait.wheelGuard = true;
+        hero.root.rotation.y = recoverFacing(hero.root.rotation.y,travel,dt);
+      }
+      hero.root.position.addScaledVector(move, speed*sprintSpeed*dt);
+      gait.travelAngle = travel - hero.root.rotation.y;
+      const cadence = combatCadence(gait.travelAngle,speed);
+      gait.strideScale = 1/cadence;
+      gait.lean = .42*speed;
+      if (speed) gait.phase += dt * cadence * stepFrequency(speed);
+      hero.animate(frame*dt,speed,active ? wheel.phase : -1,active ? dir : -dir,0,gait);
+      const belt = forward(hip), right = new Vector3(-belt.z,0,belt.x);
+      assert.ok(belt.angleTo(forward(hero.spine.node)) < 1, "waist over-rotated");
+      for (const pair of [boots, hero.shins.map(b=>b.node)]) {
+        assert.ok(position(pair[1]).sub(position(pair[0])).dot(right) > .035, "legs crossed");
+      }
+      for (const [i,boot] of boots.entries()) {
+        const toe = forward(boot);
+        assert.ok(belt.angleTo(toe) < 1.1, "boot faced away from the pelvis");
+        assert.ok(toe.angleTo(last[i]) < .32, "boot snapped as facing unlocked");
+        last[i] = toe;
+        if (active && speed > .25 && position(boot).y > .15) lifted[i] = true;
+      }
+    }
+    assert.ok(lifted.every(Boolean), "both feet must step while attacking");
+    assert.ok(Math.abs(hero.root.rotation.y-travel) < .06, "return to the running direction");
+  }
+});
+
+test("a short linked redirect lands its positioning step and carries the plant through the next pass", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const { cutProgress } = await server.ssrLoadModule("/src/motion.ts");
+  const hero = new Figure(false,0), boots = hero.feet.map(b => b.node);
+  t.after(() => hero.dispose());
+  const pose = boot => boot.getWorldPosition(new Vector3());
+  for (const dir of [-1,1]) for (const hz of [30,60,120]) {
+    const dt = 1/hz, wheel = new WheelingStroke(0,0,1), steps = new SlashSteps();
+    const gait = {phase:0, lean:0, bank:0, carry:0, brace:0, wheel, slash:steps};
+    hero.root.position.set(0,0,0);
+    hero.root.rotation.y=0;
+    hero.animate(0,0,-1,1,0);
+    steps.begin(boots,0,0,1);
+    let side=1, raised=false, planted=false, redirected=false;
+    for (let i=1;i<=2*hz;i++) {
+      if (!redirected && wheel.phase>.58) {
+        wheel.aim(.40*dir,side);
+        wheel.link();
+        redirected=true;
+      }
+      const prev = boots.map(pose), pass = wheel.pass, phase = wheel.phase;
+      wheel.advance(dt,0,0,steps.pivotWeight*(2*steps.pivotFeet.supportLoad-1));
+      if (wheel.pass!==pass) {
+        side *= -1;
+        steps.begin(boots,0,0,side,true);
+      }
+      if (Math.abs(wheel.yawRate)>1.15) steps.beginPivot(hero.root,boots,wheel.yawRate,wheel);
+      hero.root.rotation.y = wheel.facing;
+      const advance = steps.passDistance(0)*(cutProgress(wheel.phase)-cutProgress(wheel.pass===pass ? phase : 0));
+      hero.root.translateZ(-advance);
+      steps.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight);
+      gait.spin = wheel.yawRate / 7;
+      hero.animate(i*dt,0,wheel.phase,side,0,gait);
+      if (steps.pivotWeight>.5) {
+        const feet=steps.pivotFeet;
+        if (pose(boots[1-feet.support]).y > .14) raised=true;
+        if (raised && feet.landed!==undefined) planted=true;
+      }
+      if (pass!==wheel.pass) for (const [j,boot] of boots.entries())
+        assert.ok(pose(boot).distanceTo(prev[j]) < 5*dt, "linked step jumped back to a stale contact");
+    }
+    assert.ok(planted && wheel.pass===1, "finish the step even when the angle is too small for a spin");
+  }
+});

@@ -70,7 +70,7 @@ export class PivotSteps {
     out.y=groundY;
   }
 
-  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0, finishStep = false) {
+  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0, finishStep = false, sweepScale = 1) {
     this.landed=undefined;
     const dt=age-this.age;
     const travel=this.velocity.subVectors(root.position,this.lastPosition).setY(0).length();
@@ -80,7 +80,7 @@ export class PivotSteps {
     const yawChange=root.rotation.y-this.yaw;
     const yawRate=dt>0 ? Math.atan2(Math.sin(yawChange),Math.cos(yawChange))/dt : 0;
     // Moving through the arena needs more frequent catches than pivoting in place.
-    let advance=Math.max((angle-this.angle)/Math.PI,travel/1.12);
+    let advance=Math.max((angle-this.angle)/Math.PI,travel/(1.12 - .28 * openStance * this.moving));
     // A foot already in the air must reach its next contact even if the
     // mouse stops turning the body. Never start another step on the clock.
     if (finishStep && !this.travelling) {
@@ -123,8 +123,9 @@ export class PivotSteps {
         const sweepPhase=MathUtils.smootherstep(this.phase,0,1);
         toe.lerp(this.destination,MathUtils.lerp(sweepPhase,this.phase,.6*this.moving));
         // The free leg sweeps outside the planted knee, then gathers underneath.
-        const width=(driving ? .40 : .27)*(1-.48*this.moving);
-        this.offset.set(side*width,driving ? .17 : .125,-side*direction*.14).multiplyScalar(sweep)
+        const width=(driving ? .40 : .27)*(1-.48*this.moving)*sweepScale;
+        const rise=(driving ? .17 : .125)*(.45 + .55*sweepScale);
+        this.offset.set(side*width,rise,-side*direction*.14*sweepScale).multiplyScalar(sweep)
           .applyAxisAngle(up,root.rotation.y);
         toe.add(this.offset);
       }

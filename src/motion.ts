@@ -252,6 +252,19 @@ export function stepFrequency(speed: number) {
   return 5.2 + 5.8 * Math.sqrt(speed) + 2.8 * speed * speed;
 }
 
+// Shorter, quicker steps can carry the same world velocity across the guard.
+// Keep this continuous through the -π / +π seam when backpedalling.
+export function combatCadence(travel: number, speed: number) {
+  return 1 + MathUtils.smoothstep(speed, .02, .48) *
+    (.42 * Math.sin(travel) ** 2 + .24 * Math.max(0, -Math.cos(travel)));
+}
+
+export function recoverFacing(facing: number, travel: number, dt: number) {
+  // On release the old exponential follow could snap through 40° in a tick.
+  const step = signedTurn(facing, travel) * (1 - Math.exp(-14 * dt));
+  return facing + MathUtils.clamp(step, -6.4 * dt, 6.4 * dt);
+}
+
 export function stanceFraction(speed: number) {
   return MathUtils.lerp(0.58, 0.34, MathUtils.smoothstep(speed, 0.14, 0.9));
 }
