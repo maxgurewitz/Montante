@@ -2,6 +2,57 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
+import { Object3D } from "three";
+
+test("acid follows each beak as one jet, fades on interruption and resumes at the current drop", async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const {vultureSpit:{interval,count}}=await server.ssrLoadModule("/src/bestiary.ts");
+  const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const sound=new GameSound({x:0,z:0},()=>0,()=>{}), heard=[], stopped=[];
+  const birds=[new Object3D(),new Object3D()];
+  const beaks=birds.map((bird,i)=>{
+    const mouth=new Object3D();
+    bird.position.set(i*3,0,5);
+    mouth.position.set(.2,1.6,-.8);
+    bird.add(mouth);
+    bird.updateMatrixWorld();
+    return mouth;
+  });
+  sound.scene="game";
+  sound.context={state:"running"};
+  sound.bank={};
+  sound.mixer={
+    play(group,buffer,offset,duration,at,volume,rate,pan,placement){
+      const voice={group,offset,duration,at,volume,rate,placement};
+      heard.push(voice);
+      return voice;
+    },
+    stop(voice){stopped.push(voice);},
+    stopAll(){},
+  };
+  for(let i=0;i<count;i++)for(const j of [0,1])
+    sound.updateAcidSpray(birds[j].position,beaks[j],i*interval);
+  assert.equal(heard.length,2);
+  for(const [i,voice] of heard.entries()){
+    assert.equal(voice.group,"threat");
+    assert.equal(voice.placement.follow,beaks[i]);
+    assert.deepEqual(voice.at,{x:i*3+.2,z:4.2});
+    assert.equal(voice.offset,cues["acidJet"+i][0]);
+    assert.ok(voice.duration/voice.rate>interval*(count-1));
+  }
+  sound.endEnemyWindup(birds[0].position);
+  assert.deepEqual(stopped,[heard[0]]);
+  sound.stopEffects();
+  sound.updateAcidSpray(birds[1].position,beaks[1],.38);
+  assert.equal(heard[2].offset,cues.acidJet0[0]+.38*heard[2].rate);
+  sound.acidSplash(birds[0].position,true);
+  sound.acidSplash(birds[0].position,false);
+  assert.equal(heard[3].group,"combat");
+  assert.notEqual(heard[3].offset,heard[4].offset);
+  assert.ok(heard[3].volume>heard[4].volume);
+});
 
 test("each fitting plays its material sounds exactly once per contact on the animation clock",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});

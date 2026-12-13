@@ -552,8 +552,8 @@ add("fitSteelSeat", layer((0, .87, take("metalLatch", 0, .13, .73)),
                           (.005, .36, weight(.12, 243, 112)),
                           (.016, .34, take("metalClick", .055, .22, .85, .008, .08))))
 
-# A turkey vulture rasps through an open bill. Its attack starts with a
-# guttural intake of air and opens into the sustained hiss of the spit.
+# The warning call ends as the vulture opens its bill. Actual fluid starts
+# on a separate cue so an interrupted windup never sounds like a release.
 for attack in [False, True]:
     for i in range(5):
         random = np.random.default_rng(7210 + 10*attack + i)
@@ -566,6 +566,48 @@ for attack in [False, True]:
         envelope = opening**1.5 * np.minimum(1,(1-u)/(.25+.025*i))**1.5
         call = (.65*(1-.64*opening)*throat + (.21+.39*attack)*opening*breath)*envelope
         add("turkey-vulture"+("Attack" if attack else "Stalk")+str(i), call, clean_peak=.82)
+
+
+def froth(rng, t, count, low, high):
+    """Small, short-lived bubble resonances in a turbulent stream."""
+    bubbles = np.zeros_like(t)
+    for start in rng.integers(0, len(t), count):
+        hz = np.exp(rng.uniform(np.log(low), np.log(high)))
+        age = t[:min(len(t)-start, round(36*RATE/hz))]
+        cycles = age*hz
+        phase = 2*np.pi*cycles*(1 + .008*cycles)
+        pop = np.sin(phase) * np.minimum(1, cycles*1.5) * np.exp(-cycles/6)
+        bubbles[start:start+len(age)] += rng.uniform(.24, 1)*pop
+    return bubbles / np.sqrt(np.mean(bubbles**2))
+
+
+# A short glottal release opens into a wet jet. Pressure swells with the
+# jaw pulse in poseVulture, then falls away after the last drop at 0.798s.
+for i in range(2):
+    rng = np.random.default_rng(8142+i)
+    t = np.arange(round(.95*RATE))/RATE
+    surge = .83 + .17*np.sin(t*41/2.35)
+    throat = band_noise(rng, t, 130, 550)
+    spray = band_noise(rng, t, 840, 4200)
+    wet = froth(rng, t, 480, 260, 1700)
+    pressure = np.minimum(1, t/.014) * np.minimum(1, (.95-t)/.19)**1.6
+    jet = pressure * (surge*(.32*throat + .30*spray + .28*wet) +
+                      np.exp(-t/.081)*(.64*throat + .36*wet))
+    release = weight(.16, 202, 68)
+    jet[:len(release)] += .48*release
+    add("acidJet"+str(i), np.tanh(.95*jet), clean_peak=.85)
+
+# Impact is short and local, leaving a fizz after the liquid has landed.
+for i in range(3):
+    rng = np.random.default_rng(8371+i)
+    t = np.arange(round(.62*RATE))/RATE
+    drops = froth(rng, t, 345, 460, 3000)
+    slap = band_noise(rng, t, 270, 1480)*np.exp(-t/.035)
+    fizz = band_noise(rng, t, 2900, 8800)
+    sputter = np.interp(t, np.linspace(0, .62, 77), rng.uniform(.3, 1, 77))
+    splash = slap + .52*drops*np.exp(-t/.112) + .48*fizz*sputter*np.exp(-t/.29)
+    envelope = np.minimum(1, t/.003)*np.minimum(1, (.62-t)/.16)
+    add("acidSplash"+str(i), np.tanh(.77*splash*envelope), clean_peak=.81)
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

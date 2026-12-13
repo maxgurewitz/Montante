@@ -369,7 +369,10 @@ export class Figure {
         const mat = (node.children[0] as THREE.Mesh)
           .material as THREE.ShaderMaterial;
         if (layout) bindSculpt(mat, layout);
-        if (form === vultureForm) mat.defines.VULTURE = 1;
+        if (form === vultureForm) {
+          mat.defines.VULTURE = 1;
+          mat.uniforms.furLag ??= { value: new THREE.Vector3() };
+        }
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
           [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][form],
@@ -381,7 +384,9 @@ export class Figure {
       (parent?.node ?? this.root).add(node);
       const limbCoat = beast && form === jackalForm &&
         (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip");
-      if (beast && form !== 1 && form !== vultureForm && (kind === "spine" || kind === "head" || limbCoat)) {
+      if (beast && form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail")) {
+        this.fur.push(new FurSpring(node,kind==="tail" ? v([0,0,.72]) : v([0,-.22,.25]),26));
+      } else if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
         const probe = kind === "head" ? v([0,.28,form === jackalForm ? .15 : -.28])
           : kind === "spine" ? v([.13,.63,.21])
           : v(tip).multiplyScalar(.75).add(v([0,0,.09]));
@@ -801,6 +806,7 @@ export class Figure {
     }
     if (this.acidMouth) {
       this.poseVulture(time);
+      for (const spring of this.fur) spring.update(time);
       return;
     }
     this.archer?.beginPose(time,a);

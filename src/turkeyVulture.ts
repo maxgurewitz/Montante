@@ -15,11 +15,12 @@ export const vultureThumb:V = [0,-.081,-.195];
 const mantle = [0x27242a, 0x3a3536, 0x312d2d, 0x211f23, 0x49403a, 0x302d32, 0x332e2b];
 const coverts = [0x514339, 0x40352e, 0x443a34, 0x302b2c, 0x695346, 0x524338, 0x3a3334];
 const flights = [0x373538, 0x484344, 0x575152, 0x38363b, 0x464345];
+const scatter = new T.Vector3(49.3,25.7,33.2), ruffle = new T.Vector3(5.9,13.4,18.6);
 const tau = Math.PI * 2;
 const { cos, sin } = Math;
 
-// One long surfel per vane. Its own coordinate system carries the rachis,
-// barbs and torn outer edge, even on a severed or foreshortened wing.
+// Keep the stiff vane and the soft fringe in the same local frame, including
+// when the wing folds or a feathered part separates from the body.
 function feather(s: Sculpt, from: V, to: V, breadth: number, across: V, c: number) {
   const base = new T.Vector3(...from), axis = new T.Vector3(...to).sub(base);
   const length = axis.length(), width = new T.Vector3(...across);
@@ -27,7 +28,33 @@ function feather(s: Sculpt, from: V, to: V, breadth: number, across: V, c: numbe
   width.addScaledVector(axis, -width.dot(axis)).normalize();
   const normal = new T.Vector3().crossVectors(width, axis);
   const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(width, axis, normal));
-  s.splats.push({p:base.addScaledVector(axis,.5*length).toArray(),s:[breadth,.51*length,.095*breadth],q,c,skin:"plume"});
+  s.splats.push({p:base.clone().addScaledVector(axis,.5*length).toArray(),s:[breadth,.51*length,.095*breadth],q,c,skin:"plume"});
+
+  // Loose down lifts out of both faces. Short mantle feathers end in a
+  // loose fan, while the long flight feathers only fray along their edges.
+  const down = 1-T.MathUtils.smoothstep(length,.34,.62);
+  const seed = base.dot(scatter) + axis.dot(ruffle);
+  const count = 4 + Math.round(4*down);
+  const hue = new T.Color(c);
+  for(let i=0;i<count;i++) {
+    const a = seed + i*2.4, sign = i%2 ? -1 : 1, face = i%4<2 ? 1 : -1;
+    const tip = .54+.40*((i+.5)/count)+.046*sin(a);
+    const reach = Math.min(.19,length*(.25+.16*down))*(1+.25*cos(3*a));
+    // Anchor inside the tapered vane even at the narrow tips of the tail.
+    const along = tip*length-.59*reach;
+    const span = breadth*Math.sqrt(1-(2*along/length-1)**2);
+    const root = base.clone().addScaledVector(axis,along)
+      .addScaledVector(width,sign*span*(.48-.20*down+.14*sin(2*a)))
+      .addScaledVector(normal,face*.057*span);
+    const tuft = axis.clone().multiplyScalar(reach)
+      .addScaledVector(width,sign*span*(.41+.22*down+.24*cos(a)))
+      .addScaledVector(normal,face*reach*(.08+.23*down+.1*sin(5*a)));
+    const half = .5*tuft.length(), center = root.addScaledVector(tuft,.5);
+    const rotation = new T.Quaternion().setFromUnitVectors(axis,tuft.normalize()).multiply(q);
+    const radius = breadth*(.13+.17*down)*(.97+.28*sin(a*3));
+    s.splats.push({p:center.toArray(),s:[radius,half,.15*radius],q:rotation,
+      c:hue.clone().multiplyScalar(1.52+.44*cos(5*a)),fiber:true});
+  }
 }
 
 // Shingle the breast, shoulders and breeches around their actual contours.
@@ -280,7 +307,8 @@ export function sculptVulture(s: Sculpt, part: EnemyPart, side: number) {
         [x*1.20,-.037,z*1.2,.013,.013],[x*1.23,-.063,z*1.23,.002,.003]],0x30272a,9);
     }
   }
-  return s.splats;
+  // Depth-writing tufts must blend over the vane beneath them.
+  return s.splats.sort((a,b)=>Number(!!a.fiber)-Number(!!b.fiber));
 }
 
 // Author the sweep of each section in the bird's frame. Resolving back into

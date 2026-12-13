@@ -4,7 +4,7 @@ import { vultureSpit } from "./bestiary";
 import { groundY } from "./world";
 import { acidMaterial, acidMist, AcidSurface } from "./acidSurface";
 
-export type VultureCast = { nextHit: number; mouth?: T.Object3D; hits?: number };
+export type VultureCast = { nextHit: number; mouth?: T.Object3D; hits?: number; nextSplash?: number };
 type Fluid = {
   position: T.Vector3; velocity: T.Vector3; cast?: VultureCast;
   damage: number; life: number; radius: number; slot:number;
@@ -57,7 +57,7 @@ export class VultureAcid {
   private readonly lastDrop = new WeakMap<VultureCast,Fluid>();
   private clock = 0;
 
-  constructor() {
+  constructor(private readonly onSplash?: (at:T.Vector3, first:boolean)=>void) {
     const material=acidMaterial();
     this.surface=new AcidSurface(capacity*2,material);
     this.mesh=new T.InstancedMesh(new T.SphereGeometry(1,7,5),material,sprayCapacity+capacity);
@@ -190,6 +190,12 @@ export class VultureAcid {
           if(hurt(this.transform,v,d.damage,hits===0))cast.hits=hits+1;
         }
         this.splash(p,v,hit===floor);
+        // Nearby drops share a splash. Keep this clock separate from damage
+        // so hits on trees, soil and an invulnerable player still make sound.
+        if(cast.nextSplash===undefined || this.clock>=cast.nextSplash){
+          this.onSplash?.(p,cast.nextSplash===undefined);
+          cast.nextSplash=this.clock+.21;
+        }
         d.life=0;d.cast=undefined;d.ahead=undefined;
       }
     }

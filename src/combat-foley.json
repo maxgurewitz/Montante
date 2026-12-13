@@ -215,5 +215,10 @@
   "turkey-vultureAttack1": [184.42809, 1.013],
   "turkey-vultureAttack2": [185.50109, 1.076],
   "turkey-vultureAttack3": [186.63709, 1.139],
-  "turkey-vultureAttack4": [187.83609, 1.202]
+  "turkey-vultureAttack4": [187.83609, 1.202],
+  "acidJet0": [189.09809, 0.95],
+  "acidJet1": [190.10809, 0.95],
+  "acidSplash0": [191.11809, 0.62],
+  "acidSplash1": [191.79809, 0.62],
+  "acidSplash2": [192.47809, 0.62]
 }

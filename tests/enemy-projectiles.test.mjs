@@ -410,7 +410,9 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
   assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
   assert.ok([false,true].every(afterBoss=>!waveSpawnBag(afterBoss).includes(vultureForm)));
   for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
-    const acid=new VultureAcid(), origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
+    const splashes=[];
+    const acid=new VultureAcid((at,first)=>splashes.push({at:at.clone(),first}));
+    const origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
     const player=new Vector3(0,0,6), cast={nextHit:0};
     let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit;
     for(let frame=1;frame<5*hz;frame++){
@@ -437,6 +439,11 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
         });
     }
     assert.equal(emitted,vultureSpit.count);
+    assert.ok(splashes.length>=3 && splashes.length<=5,"a stream must group its splashes");
+    assert.equal(splashes[0].first,true);
+    assert.ok(splashes.slice(1).every(s=>!s.first));
+    if(situation==="cover")assert.ok(splashes.every(s=>Math.abs(s.at.z-3)<1e-5));
+    if(situation==="dodge")assert.ok(splashes.every(s=>s.at.y<.15));
     assert.equal(hits,{stand:3,dodge:0,cover:0,"invincible-start":2,pushed:3}[situation]);
     assert.equal(staggers,hits>0 ? 1 : 0);
     assert.equal(acid.active,false);
@@ -444,6 +451,27 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
     acid.emit(origin,aim,cast,8,0);acid.clear();
     assert.equal(acid.active,false);
   }
+});
+
+test("down is rooted in the feather vanes and stays off the exposed neck, digits and feet",async()=>{
+  const {buildEnemyPart}=await server.ssrLoadModule("/src/enemySurface.ts");
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  for(const part of ["spine","head","arm","forearm","hand","tail","thigh","shin"]){
+    const samples=buildEnemyPart(part,vultureForm);
+    const tufts=samples.filter(s=>s.fiber);
+    const vanes=samples.filter(s=>s.skin==="plume").map(s=>({
+      center:new Vector3(...s.p), inverse:s.q.clone().invert(), radii:new Vector3(...s.s),
+    }));
+    assert.ok(vanes.length>0 && tufts.length>=vanes.length*2,part);
+    const local=new Vector3();
+    for(const tuft of tufts){
+      const root=new Vector3(0,-tuft.s[1],0).applyQuaternion(tuft.q).add(new Vector3(...tuft.p));
+      assert.ok(vanes.some(v=>local.subVectors(root,v.center).applyQuaternion(v.inverse)
+        .divide(v.radii).lengthSq()<1),part+" has detached down");
+    }
+  }
+  for(const part of ["neck","thumb","fingers","fingertips","foot"])
+    assert.ok(!buildEnemyPart(part,vultureForm).some(s=>s.fiber));
 });
 
 test("the vulture sweeps after a walker but a lateral run clears the stream",async t=>{

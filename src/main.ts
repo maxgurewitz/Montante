@@ -3032,6 +3032,7 @@ function updateEnemies(dt: number) {
         }
         e.fig.spitYaw=delta(e.fig.root.rotation.y,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z));
         if(e.cycle>=1) {
+          sound.endEnemyWindup(p);
           e.cycle=-1;
           e.aimPoint=undefined;
           e.acidCast=undefined;
@@ -3161,8 +3162,12 @@ function updateEnemies(dt: number) {
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     e.fig.vultureEyes?.track(player,dt);
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
-      if(!vultureAcid) {vultureAcid=new VultureAcid();scene.add(vultureAcid.mesh);}
+      if(!vultureAcid) {
+        vultureAcid=new VultureAcid((at,first)=>sound.acidSplash(at,first));
+        scene.add(vultureAcid.mesh);
+      }
       beak.getWorldPosition(shotOrigin);
+      sound.updateAcidSpray(p,beak,acidStart*vultureSpit.interval);
       for(let i=acidStart;i<acidEnd;i++) vultureAcid.emit(shotOrigin,e.aimPoint,e.acidCast,e.damage,i);
     }
     if (stampContact && archer) {

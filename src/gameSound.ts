@@ -33,6 +33,8 @@ const jackalStrains = ["jackalStrain0","jackalStrain1","jackalStrain2"] as const
 const cuts = ["cut0", "cut1", "cut2"] as const;
 const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
+const acidJets = ["acidJet0", "acidJet1"] as const;
+const acidSplashes = ["acidSplash0", "acidSplash1", "acidSplash2"] as const;
 const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
@@ -92,6 +94,9 @@ export class GameSound {
     take: number; strained: boolean; stave?: AudioBufferSourceNode; voice?: AudioBufferSourceNode;
   }>();
   private readonly bullWarnings = new WeakMap<Point, AudioBufferSourceNode>();
+  private readonly sprays = new Map<Point, AudioBufferSourceNode>();
+  private nextJet = 0;
+  private lastSplash = -1;
   private lastDraw = -1;
   private lastFoot = -1;
   private lastCut = -1;
@@ -236,6 +241,7 @@ export class GameSound {
     this.stopFairyVoice();
     this.mixer?.stopAll();
     this.drawing.clear();
+    this.sprays.clear();
   }
 
   updateMix() {
@@ -443,8 +449,26 @@ export class GameSound {
     const warning=this.vocal(at,"bull","Warning",at,at,.85);
     if(warning)this.bullWarnings.set(at,warning);
   }
+  updateAcidSpray(actor:Point, mouth:Object3D, elapsed:number) {
+    // One moving source per vulture. If playback resumes mid-stream, skip
+    // the initial cough and join the jet at the current emission time.
+    if(this.sprays.has(actor))return;
+    const m=mouth.matrixWorld.elements;
+    const source=this.play("threat",acidJets[this.nextJet],{x:m[12],z:m[14]},.68,1,0,{follow:mouth,elapsed});
+    if(source){
+      this.sprays.set(actor,source);
+      this.nextJet=(this.nextJet+1)%acidJets.length;
+    }
+  }
+  acidSplash(at:Point, first:boolean) {
+    this.lastSplash=(this.lastSplash+1+Math.floor(Math.random()*2))%acidSplashes.length;
+    this.play("combat",acidSplashes[this.lastSplash],at,first ? .69 : .41);
+  }
   endEnemyWindup(at:Point) {
     this.endBowDraw(at);
+    const spray=this.sprays.get(at);
+    if(spray)this.mixer?.stop(spray);
+    this.sprays.delete(at);
     const warning=this.bullWarnings.get(at);
     if(warning)this.mixer?.stop(warning);
     this.bullWarnings.delete(at);

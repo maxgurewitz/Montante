@@ -270,7 +270,7 @@ mat4 clothFrame(vec3 p){
   return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
-#ifdef REBUILT_CREATURE
+#if defined(REBUILT_CREATURE) || defined(VULTURE)
 uniform vec3 furLag;
 #endif
 #ifdef LION_MANE
@@ -415,7 +415,7 @@ void main() {
     posed.xz+=flex*treeHeight*treeHeight;
     posed.y-=dot(center.xz,flex)*.34*treeHeight;
   #endif
-  #ifdef REBUILT_CREATURE
+  #if defined(REBUILT_CREATURE) || defined(VULTURE)
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
       vec3 lateral=furLag-rest*dot(furLag,rest);
@@ -426,6 +426,8 @@ void main() {
         float lift=dot(lateral,outward);
         lateral-=outward*lift;
         vec3 bent=normalize(rest+lateral*min(3.4,radii.y*39.)+outward*clamp(lift*1.8,-.065,.27));
+      #elif defined(VULTURE)
+        vec3 bent=normalize(rest+lateral*min(1.45,radii.y*24.));
       #else
         vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
       #endif
@@ -1362,16 +1364,22 @@ void main() {
     float seed=fract(dot(splatCenter,vec3(71.2,19.6,52.8)));
     float t=clamp(.5+.5*unitSurface.y,0.,1.);
     float u=unitSurface.x+(seed-.5)*.31*sin(3.14*t);
-    float lane=(t-.165*abs(u)+.033*u)*max(10.,splatRadii.y*74.)+seed*7.;
+    float lane=(t-.211*abs(u)+.036*u+.028*u*u)*max(10.,splatRadii.y*73.)+seed*7.;
     float grain=sin(6.283*lane)*(.5+.5*cos(lane*2.3));
     float detail=1.-smoothstep(.2,.7,fwidth(lane));
     float split=pow(max(0.,cos(1.47*lane+2.*sin(lane*.78))),9.);
-    float edge=abs(u)/max(.01,sqrt(max(.001,1.-unitSurface.y*unitSurface.y)));
-    if(edge>.95-.25*split*detail-.11*t)discard;
+    float edge=abs(u)/sqrt(max(.003,1.-unitSurface.y*unitSurface.y));
+    float fray=edge+.19*split*detail+.12*t+.12*smoothstep(.78,.99,t);
+    float softness=1.-smoothstep(.17,.31,splatRadii.y);
+    float fringe=1.-smoothstep(.76-.23*softness,1.02,fray);
+    if(fringe<.16)discard;
+    opacity*=fringe;
     float shaft=1.-smoothstep(.01,.043+.43*fwidth(u),abs(u));
     float wear=smoothstep(.70,1.,max(t,edge))*(.5+seed);
-    vec3 pigment=baseColor*(.62+.6*t+.18*sign(u)+.29*detail*grain)
-      +vec3(.019,.015,.012)*wear+vec3(.094,.080,.068)*shaft*(1.-.84*t)*(.31+.69*detail);
+    // Follow the rake of the barbs with fine, mip-filtered filament grain.
+    float nap=texture2D(guardHair,vec2(.19+.63*(t-.20*abs(u)),.12+.77*abs(u))).r;
+    vec3 pigment=baseColor*(.23+.55*t+.14*sign(u)+.50*detail*grain+.97*nap)
+      +vec3(.017,.014,.011)*wear+vec3(.065,.057,.047)*shaft*(1.-.84*t)*(.31+.69*detail);
     vec3 axis=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
     float gloss=pow(max(0.,1.-abs(dot(axis,normalize(viewDirection+key)))),9.);
     lit=pigment*(fillLight+daylight.direct*(.22+.68*sunlight)+emberColor*fireDiffuse)
@@ -1425,6 +1433,17 @@ void main() {
     vec4 fiber=texture2D(guardHair,vec2(mix(u,1.-u,step(.5,seed)),t));
     if(fiber.a<.24)discard;
     opacity*=fiber.a;
+    #ifdef VULTURE
+      // A tapered tuft separates into uneven filaments near its tip.
+      // Integrate them into a soft lock when the gaps become subpixel.
+      float strand=unitSurface.x+.17*sin(t*5.+seed*6.)*t;
+      float lane=strand*(4.+3.*seed)+.48*sin(t*6.+seed*14.);
+      float detail=1.-smoothstep(.19,.63,fwidth(lane));
+      float nap=1.-smoothstep(.31,.98,abs(strand)+.53*t*t);
+      float filament=.74+detail*(.22*cos(6.283*lane)+.10*sin(15.*lane));
+      opacity*=nap*filament;
+      if(opacity<.15)discard;
+    #endif
     #ifdef REBUILT_CREATURE
       // A guard-hair tuft tapers to separated filaments. Integrate thin
       // strands at distance so turning the head does not produce a shimmer.
@@ -1441,6 +1460,10 @@ void main() {
     float sheen=pow(sqrt(max(0.,1.-pow(abs(dot(tangent,normalize(key+viewDirection))),2.))),14.);
     lit=baseColor*(1.33*fillLight+(.45*sunlight+.22*sheen)*daylight.direct)*(.39+1.30*fiber.r)
       +baseColor*emberColor*.23;
+    #ifdef VULTURE
+      lit*=.81+.43*t+.42*filament;
+      lit+=vec3(.033,.029,.023)*daylight.direct*(.26+.74*sheen)*t;
+    #endif
     #ifdef JACKAL_COAT
       vec3 coatNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
       float glint=coatLuster(tangent,coatNormal,viewDirection,key);
