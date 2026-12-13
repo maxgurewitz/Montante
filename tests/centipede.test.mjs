@@ -24,7 +24,7 @@ function cut(actor,body,index,strike,amount=1) {
   return actor.damage({body,index,mesh,point},amount,blow,patch,patch,strike);
 }
 
-test("a real swept edge divides the ring it touches and cannot subdivide its own offspring",t=>{
+test("a real swept edge takes an arm, then divides that ring on a distinct swing",t=>{
   const boss=spawn(t),first=boss.bodies[0], oldTail=first.tail;
   const segment=first.segments[4],pos=segment.shell.position;
   const sweep=new SwordHitbox();
@@ -35,31 +35,71 @@ test("a real swept edge divides the ring it touches and cannot subdivide its own
   assert.equal(hits.length,1);
   assert.equal(hits[0].index,4);
   const {blow,patch}=blastBlow(pos,hits[0].point);
-  assert.ok(boss.damage(hits[0],1,blow,patch,patch,2).split);
+  assert.deepEqual(boss.damage(hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false});
   assert.equal(boss.hp,boss.maximum-1);
+  assert.equal(first.length,16);
+  assert.equal(segment.arms.length,1);
+  assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
+  const again=boss.bladeContacts(sweep,3,()=>true);
+  assert.equal(again[0].index,4);
+  assert.ok(boss.damage(again[0],1,blow,patch,patch,3).split);
+  assert.equal(boss.hp,boss.maximum-2);
   assert.deepEqual(boss.bodies.map(b=>b.length),[5,11]);
   assert.equal(boss.bodies[1].tail,oldTail);
   assert.notEqual(first.tail,oldTail);
-  assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
-  assert.ok(boss.bladeContacts(sweep,3,()=>true).length>0);
+  assert.equal(boss.bladeContacts(sweep,3,()=>true).length,0);
+  assert.ok(boss.bladeContacts(sweep,4,()=>true).length>0);
 });
 
-test("seven cuts yield at most eight moving bodies with separate ends and conserved health",t=>{
+test("an arm struck directly falls free, leaves the hit volume and sinks independently",t=>{
+  const boss=spawn(t),body=boss.bodies[0],ring=body.segments[7], arm=ring.arms[1];
+  const point=arm.hand.position.clone();
+  const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
+  const result=boss.damage({body,index:7,mesh:arm.hand,point},5,blow,patch,patch,10,true);
+  assert.ok(result.severed && !result.split);
+  assert.equal(ring.arms[0].side,1);
+  body.visitSurface(mesh=>assert.ok(![arm.hand,arm.forearm,arm.upper].includes(mesh)));
+  const hero=new Vector3(5,0,5);
+  for(let i=0;i<15;i++)boss.update(1/60,hero,true);
+  assert.ok(arm.hand.visible && arm.hand.position.distanceTo(point)>.6);
+  for(let i=0;i<180;i++)boss.update(1/60,hero,true);
+  assert.ok(!arm.hand.visible && !arm.forearm.visible && !arm.upper.visible);
+  assert.ok(ring.arms[0].hand.visible);
+});
+
+test("neighboring rings keep independent damage even when inherited by a new body",t=>{
+  const boss=spawn(t),b=boss.bodies[0],neighbor=b.segments[8];
+  assert.ok(cut(boss,b,7,0).severed);
+  assert.ok(cut(boss,b,8,1).severed);
+  assert.equal(boss.bodies.length,1);
+  assert.ok(cut(boss,b,7,2).split);
+  const child=boss.bodies[1];
+  assert.ok(child.front===neighbor);
+  assert.ok(cut(boss,child,0,3).split);
+  assert.equal(boss.bodies.length,3);
+  assert.equal(cut(boss,b,b.length-1,4).split,false);
+});
+
+test("seven divisions yield at most eight moving bodies with separate ends and conserved health",t=>{
   const boss=spawn(t), player=new Vector3(-5,0,3);
   const initial=new Set(boss.bodies[0].segments);
   const count=boss.bones.length;
   for(let i=0;i<7;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
     const prior=boss.hp;
-    assert.ok(cut(boss,longest,longest.length/2,i).split);
+    assert.ok(cut(boss,longest,longest.length/2,2*i).severed);
+    assert.ok(cut(boss,longest,longest.length/2,2*i+1).split);
     assert.equal(boss.bodies.length,i+2);
-    assert.equal(boss.hp,prior-1);
+    assert.equal(boss.hp,prior-2);
   }
-  assert.deepEqual(new Set(boss.bodies.flatMap(b=>b.segments)),initial);
+  const all=boss.bodies.flatMap(b=>b.segments);
+  assert.equal(new Set(all).size,initial.size);
+  assert.ok(all.every(r=>initial.has(r)));
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
   assert.equal(boss.bones.length,count);
   for(const {node} of boss.bones) {
+    if(node.name==="centipede-stump" && !node.visible)continue;
     assert.ok(node.visible);
     assert.ok(node.scale.x>0);
     assert.ok(Number.isFinite(node.geometry.boundingSphere.radius));
@@ -73,12 +113,13 @@ test("seven cuts yield at most eight moving bodies with separate ends and conser
     assert.ok(b.head.skull.position.distanceTo(b.tail.tip)>1);
   }
   for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
-  assert.equal(cut(boss,boss.bodies[0],0,8).split,false);
-  assert.ok(cut(boss,boss.bodies[0],0,9,5).killed);
+  assert.equal(cut(boss,boss.bodies[0],0,18).split,false);
+  assert.ok(cut(boss,boss.bodies[0],0,19,5).killed);
   assert.ok(!boss.dead);
-  assert.equal(cut(boss,boss.bodies[1],0,10).split,false);
+  assert.equal(cut(boss,boss.bodies[1],1,20,.25).split,false);
+  assert.equal(cut(boss,boss.bodies[1],1,21,.25).split,false);
   assert.equal(boss.bodies.length,8);
-  for(const b of boss.bodies.slice(1))cut(boss,b,0,11,5);
+  for(const b of boss.bodies.slice(1))cut(boss,b,0,22,5);
   assert.equal(boss.hp,0);
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
@@ -108,11 +149,12 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   const other=new CentipedeBoss(new Vector3(),0);
   t.after(()=>other.dispose());
   other.bodies[0].cooldown=0;
-  assert.deepEqual(run(other,true),[]);
+  assert.equal(run(other,true).length,0);
 });
 
 test("striking a single remaining ring hurts it without duplicating either end",t=>{
   const boss=spawn(t), body=boss.bodies[0];
+  cut(boss,body,0,0);
   cut(boss,body,0,1);
   assert.equal(body.length,1);
   const oldHealth=boss.hp;
@@ -121,4 +163,70 @@ test("striking a single remaining ring hurts it without duplicating either end",
   assert.equal(boss.bodies.length,2);
   assert.ok(boss.firstImpact(new Vector3(2,0,0),-3,0));
   assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
+});
+
+test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
+  const boss=spawn(t),b=boss.bodies[0];
+  cut(boss,b,8,1);
+  cut(boss,b,8,2);
+  const player=boss.bodies[1].front.pos.clone().add(new Vector3(2.2,0,0));
+  const bearings=()=>boss.bodies.map(b=>b.front.pos.clone().sub(player));
+  const before=bearings();
+  for(let i=0;i<65;i++) {
+    boss.update(1/60,player,true);
+    assert.ok(boss.bodies.every(b=>!b.attack));
+  }
+  assert.ok(bearings().every((v,i)=>v.length()>before[i].length()+1.4));
+  const attacking=new Set();
+  let flanked=0;
+  for(let i=0;i<360;i++) {
+    boss.update(1/60,player,true);
+    const [a,b]=bearings();
+    if(a.normalize().dot(b.normalize())<-.7)flanked++;
+    for(const b of boss.bodies)if(b.attack)attacking.add(b);
+  }
+  assert.ok(flanked>90);
+  assert.equal(attacking.size,2);
+});
+
+for(const side of [-1,1])test("a flank lash curls the spine, sweeps past the target and stays dodgeable on side "+side,t=>{
+  const cues=[],boss=spawn(t,cues);
+  const run=(actor,dodge)=>{
+    const b=actor.bodies[0],rib=b.segments[6];
+    b.cooldown=0;
+    const across=new Vector3(Math.cos(rib.yaw)*side,0,-Math.sin(rib.yaw)*side);
+    const player=rib.pos.clone().addScaledVector(across,2.65);
+    // Run along the body, away from the incoming tail. A straight
+    // outward dodge can walk into the outer part of the hook's arc.
+    const escape=new Vector3(Math.sin(rib.yaw),0,Math.cos(rib.yaw));
+    const hits=[];
+    const origin=b.back.pos.clone();
+    let widest=0,previous;
+    for(let i=0;i<73;i++) {
+      if(dodge && i>=26 && i<47)player.addScaledVector(escape,.32);
+      const hit=actor.update(1/30,player,true);
+      actor.separate(player);
+      if(hit)hits.push(hit);
+      if(!i)assert.equal(b.attack.kind,"lash");
+      if(i===32)assert.ok(origin.distanceTo(b.back.pos)>2);
+      if(i>=39 && i<=48) {
+        const dir=b.tail.tip.clone().sub(b.back.pos).setY(0).normalize();
+        previous??=dir;
+        widest=Math.max(widest,previous.angleTo(dir));
+      }
+      for(let j=1;j<b.length;j++) {
+        const gap=b.segments[j].pos.distanceTo(b.segments[j-1].pos);
+        assert.ok(Math.abs(gap-.96*b.scale)<1e-5);
+      }
+    }
+    assert.ok(widest>1.05);
+    return hits;
+  };
+  const hits=run(boss,false);
+  assert.deepEqual(cues.slice(0,2),["hiss","lash"]);
+  assert.equal(hits.length,1);
+  assert.ok(hits[0].weight.launch);
+  const other=new CentipedeBoss(new Vector3(),0);
+  t.after(()=>other.dispose());
+  assert.equal(run(other,true).length,0);
 });

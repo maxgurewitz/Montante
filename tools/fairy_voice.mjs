@@ -14,6 +14,7 @@ const sourcePeriod = bank.rate / bank.pitch;
 const profiles = {
   explain: { hz:216, pace:1.04, smile:.70 }, invite: { hz:230, pace:1.10, smile:1 },
   alert: { hz:239, pace:1.14, smile:.30 }, relief: { hz:209, pace:.98, smile:.55 },
+  hushed: { hz:199, pace:.83, smile:.08 },
 };
 
 function hash(text) {
@@ -63,14 +64,15 @@ export function scoreLine(text, delivery) {
           else if (clause || rebound || delivery==="invite") bend=1.2+smile;
           else bend=exclaim ? -4.3 : -3;
         }
-        notes.push({ ...syllable, at:time, seconds, hz:profile.hz*2**(pitch/12),
+        const hushed=delivery==="hushed";
+        notes.push({ ...syllable, at:time, seconds, hz:profile.hz*2**((hushed ? pitch*.56-2*progress : pitch)/12),
           bend, smile, rebound, crest: (pickup ? 1.1 : 2.1) + 1.55*smile,
-          level: (pickup ? .79 : 1)*(final && exclaim ? 1.10 : 1) });
+          level: (pickup ? .79 : 1)*(final && exclaim ? 1.10 : 1)*(hushed ? 1-.33*progress : 1) });
         time += seconds - (i+1 < syllables.length ? .013 : 0);
       }
       time += .012 + hash(word.toLowerCase())%16/1000;
     }
-    time += clause ? .095 : .16;
+    time += ending==="…" && delivery==="hushed" ? .35 : clause ? .095 : .16;
   }
   return notes;
 }
@@ -135,5 +137,6 @@ export function renderLine(text, delivery) {
   for (const note of notes) renderSyllable(out,note);
   let peak=0;
   for (const v of out) peak=Math.max(peak,Math.abs(v));
-  return Int16Array.from(out, v=>Math.round(24500*v/peak));
+  const gain=delivery==="hushed" ? 18600 : 24500;
+  return Int16Array.from(out, v=>Math.round(gain*v/peak));
 }

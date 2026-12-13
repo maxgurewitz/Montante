@@ -1,6 +1,6 @@
 // Captions and the build-time voice baker consume these same lines.
 export type FairyText = string & { readonly __fairyText: unique symbol };
-type Delivery = "explain" | "invite" | "alert" | "relief";
+type Delivery = "explain" | "invite" | "alert" | "relief" | "hushed";
 export const fairyScript = new Map<FairyText, Delivery>();
 
 function line(text: string, delivery: Delivery = "explain"): FairyText {
@@ -12,7 +12,7 @@ function line(text: string, delivery: Delivery = "explain"): FairyText {
 export const fairyWords = {
   invitation: line("Go on, choose a gift!", "invite"),
   boss: line("Look out! The Hollow Chimera!", "alert"),
-  centipede: line("Watch both ends!", "alert"),
+  centipede: line("Hush… I know those hands.", "hushed"),
   split: line("Another head!", "alert"),
   elderVictory: line("The last of them has fallen!", "relief"),
   firstPack: line("Listen. Something’s coming.", "alert"),

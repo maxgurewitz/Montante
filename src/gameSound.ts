@@ -530,6 +530,9 @@ export class GameSound {
     } else if(cue==="pincers") {
       this.play("combat","bite",at,.84,.78);
       this.play("combat","claw",at,.49,1.27);
+    } else if(cue==="lash") {
+      this.play("threat","fang",at,.75,1.09);
+      this.play("combat","claw",at,.68,.73);
     } else if(cue==="sting") this.play("threat","fang",at,.86,.82);
     else if(cue==="dig") this.contact("combat",impacts,at,1.13,.71);
     else {

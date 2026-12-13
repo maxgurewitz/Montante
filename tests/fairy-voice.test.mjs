@@ -50,6 +50,16 @@ test("an invitation skips into a rising last accent while a warning lands firmly
   }
 });
 
+test("the Elder's introduction uses a quieter, slower take with a pause after the hush",()=>{
+  const line="Hush… I know those hands.";
+  const soft=scoreLine(line,"hushed"), warning=scoreLine(line,"alert");
+  assert.ok(soft[1].at-soft[0].at-soft[0].seconds>.34);
+  assert.ok(soft.at(-1).at>warning.at(-1).at);
+  assert.ok(soft.at(-1).hz<warning.at(-1).hz);
+  const peak=delivery=>renderLine(line,delivery).reduce((m,v)=>Math.max(m,Math.abs(v)),0);
+  assert.ok(peak("hushed")<peak("alert"));
+});
+
 test("the baked bank covers every authored caption and gives each a distinct, audible take", async t => {
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());

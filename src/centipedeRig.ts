@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { CentipedeSculpt } from "./centipedeSculpt";
+import type { Blow } from "./sever";
 import { groundY } from "./world";
 
 const {sin,cos,PI} = Math;
@@ -85,6 +86,66 @@ class Arm {
   }
 }
 
+// Keep the posed links and constrain shoulder, elbow, wrist and knuckles
+// while the severed arm takes the momentum of the blow and tumbles.
+export class FallenArm {
+  private readonly joints:T.Vector3[];
+  private readonly speeds:T.Vector3[];
+  private readonly lengths:number[];
+  private readonly previous:T.Vector3[];
+  private readonly change=v();
+  private age=0;
+  constructor(private readonly arm:Arm,base:T.Mesh,blow:Blow) {
+    const {upper,forearm,hand}=arm;
+    const knuckles=v().set(0,0,.44*hand.scale.x).applyQuaternion(hand.quaternion).add(hand.position);
+    this.joints=[upper.position.clone(),forearm.position.clone(),hand.position.clone(),knuckles];
+    this.previous=this.joints.map(p=>p.clone());
+    this.lengths=this.joints.slice(1).map((p,i)=>p.distanceTo(this.joints[i]));
+    const outward=v().set(arm.side,0,0).applyQuaternion(base.quaternion);
+    const kick=Math.min(5.3,1.6+blow.speed*.14);
+    this.speeds=this.joints.map((_,i)=>blow.travel.clone().multiplyScalar(kick*(1-.18*i))
+      .addScaledVector(outward,2.56+.23*i).setY(4.8-1.07*i+blow.travel.y));
+  }
+  update(dt:number) {
+    this.age+=dt;
+    const {upper,forearm,hand}=this.arm;
+    if(this.age>=3) {
+      upper.visible=forearm.visible=hand.visible=false;
+      return false;
+    }
+    if(dt<=0)return true;
+    const points=this.joints;
+    if(this.age<1.75) {
+      for(let i=0;i<4;i++) {
+        this.previous[i].copy(points[i]);
+        this.speeds[i].y-=21*dt;
+        points[i].addScaledVector(this.speeds[i],dt);
+      }
+      for(let pass=0;pass<4;pass++) {
+        for(let j=0;j<3;j++) {
+          const d=this.change.subVectors(points[j+1],points[j]);
+          d.multiplyScalar(.5*(1-this.lengths[j]/Math.max(.001,d.length())));
+          points[j].add(d);
+          points[j+1].sub(d);
+        }
+        for(let i=0;i<4;i++)points[i].y=Math.max(groundY+(i<2 ? .124 : .067)*hand.scale.x,points[i].y);
+      }
+      for(let i=0;i<4;i++) {
+        const speed=this.speeds[i].subVectors(points[i],this.previous[i]).multiplyScalar(1/dt);
+        if(points[i].y<=groundY+(i<2 ? .125 : .068)*hand.scale.x)speed.multiplyScalar(Math.exp(-12*dt));
+      }
+    }
+    const sink=.48*smooth(this.age,2,3);
+    const heading=(i:number)=>Math.atan2(points[i+1].x-points[i].x,points[i+1].z-points[i].z);
+    span(upper,points[0],points[1],hand.scale.x,heading(0));
+    span(forearm,points[1],points[2],hand.scale.x,heading(1));
+    hand.position.copy(points[2]);
+    hand.rotation.set(-Math.asin(T.MathUtils.clamp((points[3].y-points[2].y)/this.lengths[2],-1,1)),heading(2),0,"YXZ");
+    upper.position.y-=sink;forearm.position.y-=sink;hand.position.y-=sink;
+    return true;
+  }
+}
+
 export class Segment {
   readonly shell:T.Mesh;
   readonly arms:Arm[];
@@ -94,12 +155,40 @@ export class Segment {
   yaw=0;
   phase=0;
   recoil=0;
+  private readonly stump:T.Mesh;
+  private missingSide=0;
+  divided=false;
 
   constructor(model:CentipedeSculpt,index:number) {
     this.shell=model.part("trunk");
+    this.stump=model.part("stump");
+    this.stump.visible=false;
     this.arms=[new Arm(model,1),new Arm(model,-1)];
     this.parts=[this.shell,...this.arms.flatMap(a=>[a.upper,a.forearm,a.hand])];
     this.phase=(index*.196)%1;
+  }
+
+  get wounded() {return this.missingSide!==0;}
+
+  severArm(mesh:T.Mesh,blow:Blow) {
+    const struck=this.arms.find(a=>mesh===a.upper || mesh===a.forearm || mesh===a.hand);
+    const side=(blow.point.x-this.pos.x)*cos(this.yaw)-(blow.point.z-this.pos.z)*sin(this.yaw);
+    const arm=struck ?? this.arms[side>=0 ? 0 : 1];
+    this.arms.splice(this.arms.indexOf(arm),1);
+    this.missingSide=arm.side;
+    this.stump.visible=true;
+    const remaining=this.arms[0];
+    this.parts.splice(1,this.parts.length-1,this.stump,remaining.upper,remaining.forearm,remaining.hand);
+    this.poseStump();
+    return new FallenArm(arm,this.shell,blow);
+  }
+
+  private poseStump() {
+    this.stump.position.set(.686*this.missingSide,-.033,.084)
+      .multiplyScalar(this.shell.scale.x).applyQuaternion(this.shell.quaternion).add(this.shell.position);
+    this.stump.quaternion.copy(this.shell.quaternion);
+    this.stump.rotateY(this.missingSide*PI/2);
+    this.stump.scale.copy(this.shell.scale);
   }
 
   pose(dt:number,size:number,time:number,lift:number,fold:number,step?:(p:T.Vector3,yaw:number)=>void) {
@@ -111,8 +200,9 @@ export class Segment {
     const hit=sin(PI*this.recoil);
     this.shell.position.copy(this.pos);
     this.shell.position.y=groundY+size*(.837+lift+.045*cos(beat*2)+.032*sin(3*time+beat)-.19*hit-.48*fold);
-    this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)+.32*hit+fold*1.91,"YXZ");
+    this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)-this.missingSide*(.105+.36*hit)+fold*1.91,"YXZ");
     this.shell.scale.setScalar(size);
+    if(this.wounded)this.poseStump();
     for(const arm of this.arms) {
       const landed=arm.pose(this.shell,this.phase,fold);
       if(landed && travel>.018 && !fold)step?.(arm.hand.position,this.yaw);
@@ -171,6 +261,7 @@ export class StingTail {
   readonly parts:T.Mesh[];
   readonly barb:T.Mesh;
   readonly tip=v();
+  readonly previousTip=v();
   private readonly p=v();
   private readonly q=v();
   private readonly start=v();
@@ -184,7 +275,8 @@ export class StingTail {
     this.parts=[...Array.from({length:5},()=>model.part("tailLink")),this.barb];
   }
 
-  pose(last:Segment,size:number,time:number,load:number,thrust:number,target:T.Vector3,fold:number) {
+  pose(last:Segment,size:number,time:number,load:number,thrust:number,target:T.Vector3,fold:number,lash:number) {
+    this.previousTip.copy(this.tip);
     const r=size*(.015+.985*smooth(this.age,.015,.47));
     const sway=.35*sin(2.17*time)*(1-load)*(1-thrust);
     const yaw=this.yaw+sway;
@@ -203,13 +295,16 @@ export class StingTail {
       // progressively towards the tip as the committed point is stabbed.
       this.q.addScaledVector(this.forward,r*bow*(.72+.35*load)*(1-thrust));
       this.q.addScaledVector(this.sideways,r*bow*.163*sin(time*3-u*4)*(1-thrust));
+      // The thick root leads the hook and the thin end trails the turn.
+      if(lash)this.q.addScaledVector(this.sideways,-lash*r*bow*(.63*load+.48*thrust));
       this.q.y+=bow*r*lift*(.369+.61*u+.33*load-.35*thrust);
       span(this.parts[i],this.p,this.q,r*(1.13-.098*i),yaw);
       this.p.copy(this.q);
     }
     this.barb.position.copy(this.end);
     this.barb.scale.setScalar(r);
-    this.barb.rotation.set((.35-.61*load+.206*thrust)*lift,yaw,.12*sin(time*4.1),"YXZ");
+    this.barb.rotation.set((.35-.61*load+(lash ? -.23 : .206)*thrust)*lift,yaw,
+      .12*sin(time*4.1)+lash*.92*thrust,"YXZ");
     this.barb.updateMatrix();
     this.tip.set(0,-.50,.958).applyMatrix4(this.barb.matrix);
   }

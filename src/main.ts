@@ -1817,10 +1817,11 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
   const outcome=actor.damage(hit,blast ? bombDamage : attack.damage,blow,blast?.patch ?? bladeStart,
     blast?.patch ?? bladeFinish,blast ? undefined : strikeNumber,!!gait.special || !!blast);
   if(!outcome)return;
-  const {split,killed}=outcome;
+  const {severed,split,killed}=outcome;
+  const dismembered=severed || split || killed;
   if(!blast) {
-    sound.cut(hit.point,Math.min(1,blow.speed/16),split || killed);
-    fighterBlood.hit(blow,split || killed);
+    sound.cut(hit.point,Math.min(1,blow.speed/16),dismembered);
+    fighterBlood.hit(blow,dismembered);
   }
   shake=Math.max(shake,split || killed ? .16 : .069);
   const receiver=killed && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
@@ -1830,7 +1831,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
     dialogue.clear();
     dialogue.say(fairyWords.elderVictory);
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
-  sprayHit(blow,split || killed,actor.wounds.blood,receiver);
+  sprayHit(blow,dismembered,actor.wounds.blood,receiver);
   hud();
 }
 

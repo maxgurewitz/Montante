@@ -262,7 +262,17 @@ function neck(s:Carving) {
   }
 }
 
-const shapes = { skull, jaw, pincer, trunk, upper, forearm, hand, tailLink, barb, neck };
+function stump(s:Carving) {
+  s.form([[0,0,-.1,.145,.153],[0,0,.04,.19,.19],[0,0,.128,.168,.161],
+    [0,0,.141,.059,.058]],0x590f12,13,6,.59);
+  s.bead([0,.017,.143],[.064,.06,.045],0x9a5840,.4);
+  for(let i=0;i<7;i++) {
+    const x=.124*cos(i*.9),y=.131*sin(i*.9);
+    s.thread([[x,y,.035],[x,y,.13],[x*.91,y-.055,.17+.056*sin(i*5)]],.042,0x861719,.54);
+  }
+}
+
+const shapes = { skull, jaw, pincer, trunk, upper, forearm, hand, tailLink, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
