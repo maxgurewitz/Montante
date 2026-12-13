@@ -291,7 +291,7 @@ const slashSteps = new SlashSteps();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "wheeling-sword", label: "Wheeling sword combat", wave: 2 },
+  { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
@@ -323,6 +323,26 @@ aimLeadControl.oninput = () => {
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
 const lightingStudy = () => fixture?.id === "lighting-study";
+const footworkStudy = () => fixture?.id === "footwork";
+const stanceView = el("stance-view");
+const stanceSlow = el("stance-slow");
+const stanceFreeze = el("stance-freeze");
+const stanceCloak = el("stance-cloak");
+const cloak = hero.root.getObjectByName("cape")!;
+const stanceViews = ["Low view", "High view", "Wide view"];
+let stanceAngle = 0;
+const poseFrozen = () => footworkStudy() && stanceFreeze.ariaPressed === "true";
+stanceView.onclick = () => {
+  stanceAngle = (stanceAngle + 1) % stanceViews.length;
+  stanceView.textContent = stanceViews[stanceAngle];
+};
+for (const button of [stanceSlow, stanceFreeze, stanceCloak]) {
+  button.onclick = () => {
+    button.ariaPressed = String(button.ariaPressed !== "true");
+    cloak.visible = stanceCloak.ariaPressed === "true";
+    stanceFreeze.textContent = poseFrozen() ? "Play" : "Freeze";
+  };
+}
 const studyTime = el("study-time") as HTMLInputElement;
 const studyBake = el("study-bake") as HTMLInputElement;
 function applyStudyTime() {
@@ -510,6 +530,9 @@ const ui = (state: Mode) => {
   const studying=lightingStudy() && state==="playing";
   game.toggleAttribute("data-study",studying);
   el("lighting-study").hidden=!studying;
+  const practicing = footworkStudy() && state === "playing";
+  game.toggleAttribute("data-footwork", practicing);
+  el("footwork-tools").hidden = !practicing;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -711,6 +734,7 @@ function nextWave(staged = false) {
   if (lightingStudy()) { queued=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
+  if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1073,7 +1097,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function canStartAction() {
-  return mode === "playing" && !lightingStudy() && !reward?.waitingForOpeningLift;
+  return mode === "playing" && !lightingStudy() && !poseFrozen() && !reward?.waitingForOpeningLift;
 }
 function leap() {
   if (!canStartAction() || whirlwind.active || offBalance()) return;
@@ -1369,12 +1393,11 @@ function updateAttackTiming() {
 }
 function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
-  if (scenario?.id === "wheeling-sword") wheelControl.checked = true;
   fixture = scenario;
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!lightingStudy()) announceWave();
+  else if (!lightingStudy() && !footworkStudy()) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1394,7 +1417,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (lightingStudy() || fixture?.id === "wheeling-sword") && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (lightingStudy() || footworkStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1404,7 +1427,7 @@ function toggle() {
   else if (mode === "paused") launch();
 }
 function refineAim(x: number, z: number) {
-  if (swing < 0 || unwinding || whirlwind.active) return;
+  if (swing < 0 || unwinding || whirlwind.active || poseFrozen()) return;
   if (gait.special) {
     if (swing < spinLock) setStrikeHeading(stickHeading(x,z));
   } else if (gait.slash && !offBalance() && !flight) {
@@ -3216,6 +3239,9 @@ function advanceWave(dt: number) {
   if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
+  stanceFreeze.ariaPressed = "false";
+  stanceFreeze.textContent = "Freeze";
+  cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(fixture?.wave ?? 1);
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
@@ -3324,8 +3350,8 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
-  // Keep the vulture's opening approach clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture") player.set(7.5,0,3);
+  // Keep the opening view clear of the starting oak's canopy.
+  else if(fixture?.id==="turkey-vulture" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   trees.update(player);
@@ -3383,6 +3409,26 @@ const desired = new T.Vector3();
 let last = performance.now();
 let sampleSeconds = 0,
   sampleFrames = 0;
+function updateFootworkCamera() {
+  // Keep a constant scale and let the player orbit even a frozen pose.
+  const high = stanceAngle === 1, wide = stanceAngle === 2;
+  const zoom = wide ? gameplayZoom() : Math.min(1, 1.35 * camera.aspect);
+  if (camera.zoom !== zoom) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  }
+  const back = wide ? cameraBack : high ? 1.8 : 4.4;
+  const height = wide ? cameraHeight : high ? 6.7 : 3.1;
+  const sin = Math.sin(cameraYaw), cos = Math.cos(cameraYaw);
+  camera.position.set(player.x + back*sin, player.y + height, player.z + back*cos);
+  cameraTarget.copy(player);
+  cameraTarget.y += wide ? cameraAimHeight : 1.04;
+  if (wide) {
+    cameraTarget.x -= sin * lookAhead;
+    cameraTarget.z -= cos * lookAhead;
+  }
+  camera.lookAt(cameraTarget);
+}
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || rewardPending || reward?.waitingForOpeningLift) return;
@@ -3432,7 +3478,9 @@ function updateGameplayCamera(dt: number) {
 }
 function renderFrame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
-  const dt = Math.min(0.2, elapsed);
+  const practice = mode === "playing" && footworkStudy();
+  const frozen = practice && poseFrozen();
+  const dt = Math.min(0.2, elapsed) * (practice && stanceSlow.ariaPressed === "true" ? .25 : 1);
   last = now;
   if (mode === "paused" || mode === "menu") {
     if (!redraw) return;
@@ -3456,12 +3504,12 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !lightingStudy()) {
+  if (mode === "playing" && !lightingStudy() && !practice) {
     const remaining = boss ? boss.hp/boss.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
     syncWorldLighting();
   }
-  if (mode === "playing" || mode === "ready" || deathScene) {
+  if (!frozen && (mode === "playing" || mode === "ready" || deathScene)) {
     phase += dt;
     let waveDt = 0;
     if (mode !== "ready" && !lightingStudy()) {
@@ -3517,7 +3565,7 @@ function renderFrame(now: number) {
     if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
-    } else if (!lightingStudy()) updateGameplayCamera(dt);
+    } else if (!lightingStudy() && !practice) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     footprints.update(clock);
@@ -3530,14 +3578,15 @@ function renderFrame(now: number) {
       clothClearing.z=1.55*reward.canvasCoverage;
       updateRewardChoice();
     }
-    if (mode === "playing" && !lightingStudy()) {
+    if (mode === "playing" && !lightingStudy() && !practice) {
       advanceWave(waveDt);
       updateChargeRings();
       dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));
       dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!tutorial.enabled && !!reward?.fairySpeaking && !pickup);
     }
   }
-  const skidWeight = mode === "playing" && !flight && !knockdown ? gait.skid ?? 0 : 0;
+  if (practice) updateFootworkCamera();
+  const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
