@@ -311,6 +311,8 @@ const requestedFixture = (devFixtures && query.get("fixture")) ||
 let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 el("wheel-setting").hidden = !devFixtures;
+// Only QA and development builds can switch back to the old style.
+const wheelingEnabled = () => !devFixtures || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
 let fixtureAimLead: number = greatbow.aimLead;
@@ -1281,7 +1283,7 @@ function strike(x: number, z: number) {
     if (!gait.bladeTurn) { bladeTurn.velocity.set(0,0); bladeTurn.bodyRate=0; }
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
-    if (devFixtures && wheelControl.checked) {
+    if (wheelingEnabled()) {
       hero.bladeHeel.updateWorldMatrix(true, false);
       gait.wheel = new WheelingStroke(spinStart, aimAngle, side, hero.bladeHeel.matrixWorld);
     }
@@ -1366,7 +1368,6 @@ function updateAttackTiming() {
 function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   if (scenario?.id === "wheeling-sword") wheelControl.checked = true;
-  else if (fixture?.id === "wheeling-sword") wheelControl.checked = false;
   fixture = scenario;
   if (needsReset) reset();
   if (!scenario) beginReward();
@@ -2623,7 +2624,7 @@ function updateHero(dt: number) {
       bombs.hand.visible=pose.holding;
     } else clearBombCast();
   }
-  gait.wheelGuard = devFixtures && wheelControl.checked && swing < 0 &&
+  gait.wheelGuard = wheelingEnabled() && swing < 0 &&
     !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(bombCast){
