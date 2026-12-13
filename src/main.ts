@@ -1281,8 +1281,10 @@ function strike(x: number, z: number) {
     if (!gait.bladeTurn) { bladeTurn.velocity.set(0,0); bladeTurn.bodyRate=0; }
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
-    if (devFixtures && wheelControl.checked)
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side);
+    if (devFixtures && wheelControl.checked) {
+      hero.bladeHeel.updateWorldMatrix(true, false);
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, hero.bladeHeel.matrixWorld);
+    }
   }
   swing = 0;
   sound.windup();
@@ -2482,7 +2484,7 @@ function updateHero(dt: number) {
       slashSteps.begin(groundDirt.boots, gait.phase, speed, side, true);
     }
     swing = wheel.phase;
-    if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate, true);
+    if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate, wheel);
     hero.root.rotation.y = wheel.facing;
     advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.facing);
     if (previous < slashDriveStart && swing >= slashDriveStart) sound.swing(false, attack.carry, side);

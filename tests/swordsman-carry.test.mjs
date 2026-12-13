@@ -1148,6 +1148,82 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
   }
 });
 
+test("both wheels build speed into contact without rushing the whole pass", async () => {
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  for (const side of [-1, 1]) for (const hz of [30, 60, 120]) {
+    const wheel = new WheelingStroke(0, 0, side);
+    const blade = () => wheel.blade(new Vector3(), side, 2.16, .94);
+    let last = blade(), time = 0, approach = 0, peak = 0, peakAt = 0;
+    while (wheel.phase < 1 && time < 2) {
+      const start = wheel.phase;
+      wheel.advance(1/hz, 0, 0);
+      assert.ok(wheel.phase >= start);
+      const axis = blade(), speed = axis.angleTo(last) * hz;
+      const phase = .5 * (start + wheel.phase);
+      if (phase > .35 && phase < .43) approach = Math.max(approach, speed);
+      if (speed > peak) { peak = speed; peakAt = phase; }
+      last = axis;
+      time += 1/hz;
+    }
+    assert.ok(peakAt > .50 && peakAt < .61, `peak at ${peakAt} on side ${side}`);
+    assert.ok(approach > 0 && peak > 2 * approach);
+    assert.ok(time > 1.30 && time < 1.45);
+  }
+});
+
+test("a wheeling step uses the posed side and plants through contact on a rear target", async () => {
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const up = new Vector3(0, 1, 0);
+  for (const side of [-1, 1]) for (const hz of [30, 60, 120]) {
+    const facing = -side * 2.6, target = facing - side * 2.04;
+    const root = new Object3D(), boots = [new Object3D(), new Object3D()];
+    root.rotation.y = facing;
+    for (const [i, boot] of boots.entries()) {
+      boot.position.set(i ? .2 : -.2, .08, 0);
+      root.add(boot);
+    }
+    const start = (lateral, aim = target) => {
+      const heel = new Object3D();
+      const axis = new Vector3(lateral, .6, .3).normalize().applyAxisAngle(up, facing);
+      heel.quaternion.setFromUnitVectors(up, axis);
+      heel.updateMatrixWorld();
+      return new WheelingStroke(facing, aim, side, heel.matrixWorld);
+    };
+    assert.equal(start(-side).turnArc, 0, "other shoulder has a direct route");
+    assert.equal(start(0).turnArc, 0, "an upright guard is neutral");
+    assert.equal(start(side, facing - side * 1.4).turnArc, 0, "front targets stay direct");
+    const corrected = start(side);
+    corrected.steer(facing - target);
+    assert.equal(corrected.turnArc, 0, "an immediate correction back to center must not add a lap");
+
+    const wheel = start(side), steps = new SlashSteps();
+    assert.ok(wheel.turnArc > Math.PI);
+    steps.begin(boots, 0, 0, side);
+    let contact, lastPlant;
+    const plants = [];
+    for (let tick = 0; tick < 2 * hz && wheel.phase < 1; tick++) {
+      if (tick === Math.round(hz * .25)) wheel.aim(target + side * 2 * Math.PI, side);
+      wheel.advance(1/hz, 0, 0, steps.pivotWeight * (2 * steps.pivotFeet.supportLoad - 1));
+      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(root, boots, wheel.yawRate, wheel);
+      root.rotation.y = wheel.facing;
+      steps.updatePivot(root, 1/hz, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
+      if (contact === undefined && wheel.phase >= (side > 0 ? .534 : .558)) {
+        assert.ok(side * wheel.yawRate > 1, "the torso should still be turning at contact");
+        contact = tick;
+      }
+      if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) {
+        plants.push(steps.pivotFeet.landed);
+        lastPlant = tick;
+      }
+    }
+    assert.deepEqual(plants, side > 0 ? [0, 1] : [1, 0]);
+    assert.ok(Math.abs(lastPlant - contact) / hz < .13);
+    assert.ok(Math.abs(wheel.facing - target - side * 2 * Math.PI) < .02);
+    assert.ok(wheel.turnSettled);
+  }
+});
+
 test("the wheeling blade crosses the requested bearing from either guard, including after a drag", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
@@ -1242,7 +1318,7 @@ test("a slowing wheel finishes the airborne step after the cursor stops", async 
     const steps = new SlashSteps();
     root.rotation.y = 0;
     steps.begin(boots, 0, 0, direction);
-    steps.beginPivot(root, boots, direction, true);
+    steps.beginPivot(root, boots, direction, { turnArc: 0 });
     let touchdown = false;
     for (let tick = 0; tick < 100; tick++) {
       if (tick < 25) root.rotation.y += direction * .04;
@@ -1264,7 +1340,7 @@ test("continuing to sprint after a wheel hands the feet back to the running stri
     root.add(...boots);
     const steps = new SlashSteps();
     steps.begin(boots, 0, 7.5, 1);
-    steps.beginPivot(root, boots, 1, true);
+    steps.beginPivot(root, boots, 1, { turnArc: 0 });
     for (let tick = 0; tick < hz; tick++) {
       const turning = tick < hz / 3;
       root.position.z -= 7.5 / hz;
@@ -1306,7 +1382,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       wheel.advance(dt, gait.carry, gait.brace, steps.pivotWeight * (2 * steps.pivotFeet.supportLoad - 1));
       const side = wheel.pass ? -1 : 1;
       if (pass !== wheel.pass) steps.begin(boots, gait.phase, speed * 7.5, side, true);
-      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate, true);
+      if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate, wheel);
       hero.root.rotation.y = wheel.facing;
       steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
       if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) transfers++;

@@ -17,6 +17,7 @@ export class SlashSteps {
   pivotWeight=0;
   private pivotAge=0;
   private pivotTravel=0;
+  private stepScale=1.9;
   private pivotYaw=0;
   private pivotDirection=0;
   private pivotState: "turning" | "landing" | "landed" = "turning";
@@ -49,10 +50,13 @@ export class SlashSteps {
     }
   }
 
-  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number, wheel=false) {
+  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number, wheel?: { readonly turnArc: number }) {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
+    // Aim for two footfalls over a committed turn. Leave a little angular
+    // travel for the last plant so braking can't start a third step.
+    this.stepScale = wheel?.turnArc ? tau / (wheel.turnArc + .12) : 1.9;
     this.pivotState = "turning";
     this.pivotAge=this.pivotTravel=0;
     this.pivotYaw=root.rotation.y;
@@ -84,7 +88,11 @@ export class SlashSteps {
     if(!active && this.pivotWeight<.005){this.pivotWeight=this.pivotDirection=0;return;}
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
-    feet.update(root,this.pivotAge,1.9*this.pivotTravel,this.pivotDirection,openStance,landing);
+    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,openStance,landing);
+    // The stance underneath a fully committed pivot must forget its old
+    // world anchors. Reusing a toe from before the turn stretches the knee
+    // as the gait regains control of the ankle.
+    if (openStance && this.pivotWeight > .93) this.releaseContacts();
     if (landing && (feet.landed !== undefined || feet.travelling)) {
       this.pivotState = "landed";
       if (feet.travelling) return;

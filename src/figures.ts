@@ -1725,7 +1725,7 @@ export class Figure {
       const wind = THREE.MathUtils.smootherstep(a, .04, .24) * (1 - wheel.transfer);
       const turn = d * wheelWeight;
       const hips = THREE.MathUtils.smootherstep(a, .14, .45);
-      const chest = THREE.MathUtils.smootherstep(a, .34, .64);
+      const chest = THREE.MathUtils.smootherstep(a, .34, .62);
       const recover = THREE.MathUtils.smootherstep(a, .66, .95);
       hip.position.x += shift * Math.cos(travel);
       hip.position.z -= shift * across + .085 * settle - .035 * wind;
@@ -1733,7 +1733,7 @@ export class Figure {
       hip.rotation.y += turn * (-.37 + .81 * hips - .07 * recover);
       hip.rotation.z += .38 * shift;
       hip.rotation.x += .26 * drive * wheelWeight - .13 * settle;
-      this.spine.node.rotation.y += wheel.chestAim + turn * (-.37 + 1.01 * chest - .27 * recover);
+      this.spine.node.rotation.y += wheel.chestAim + turn * (-.37 + 1.06 * chest - .32 * recover);
       this.spine.node.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
       this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * wheelWeight
         + .105 * wind - .15 * settle;
@@ -1773,6 +1773,17 @@ export class Figure {
         const balance = pivotWeight * wheelWeight * (1 - supportLoad) * (1 - mobile);
         hip.position.x += balance * clamp(.28 * (ankle.x + free.x), -.16, .16);
         hip.position.z += balance * clamp(.28 * (ankle.z + free.z), -.16, .16);
+      }
+      if (wheel?.spinWeight) {
+        // Sink onto the turning leg, letting the head look around first.
+        // Bank into the turn and open the shoulders as the next foot lands.
+        const step = wheel.spinWeight * pivotWeight;
+        const spin = step * (gait?.spin ?? 0);
+        hip.position.y -= step * (.044 + .03 * supportLoad);
+        hip.rotation.z += .12 * spin;
+        this.spine.node.rotation.y -= .28 * spin;
+        this.spine.node.rotation.z += .13 * spin;
+        this.head.node.rotation.y += .48 * spin;
       }
       hip.position.y-=.047*pivotWeight;
       const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
@@ -2199,7 +2210,7 @@ export class Figure {
       blade.set(0,1,0).applyQuaternion(orbitBasis);
     }
     redirect?.pose(blade,this.root.rotation.y);
-    gait?.bladeTurn?.apply(blade, this.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(strikePulse(drivePhase)));
+    gait?.bladeTurn?.apply(blade, this.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(wheel?.impactPulse ?? strikePulse(drivePhase)));
     const torso = hip.quaternion.clone().multiply(this.spine.node.quaternion);
     const inChest = torso.clone().invert();
     const bladeInChest = blade.clone().applyQuaternion(inChest);
