@@ -19,6 +19,7 @@ export const bossStagger: StaggerImpact = { knockback: 2.4, recovery: 1.25 };
 export const heavyAttacks = {
   horn:   { windupExtra: .72, knockback: 2.65, recovery: 1.32 },
   jaws:   { windupExtra: .54, knockback: 2.15, recovery: 1.16 },
+  acid:   { windupExtra: .70, knockback: 2.40, recovery: 1.25, launch: { speed: 5.3, lift: 4.2, spin: 3.0 } },
   pounce: { windupExtra: .56, knockback: 2.85, recovery: 1.38, launch: { speed: 6.3, lift: 4.65, spin: 3.1 } },
   charge: { windupExtra: .68, knockback: 3.20, recovery: 1.52, launch: { speed: 8.0, lift: 5.3, spin: 3.6 } },
 } satisfies Record<string, HeavyAttack>;

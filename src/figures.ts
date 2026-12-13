@@ -443,6 +443,7 @@ export class Figure {
         this.acidMouth = new THREE.Object3D();
         this.acidMouth.position.set(0, -.012, -.183);
         this.head.node.add(this.acidMouth);
+        this.roarMouth = new RoarMouth(this.head.node, v([0,.078,-.255]), this.jaw.node);
       }
       if (form === 0 || this.reptile || form===jackalForm) {
         const lip = this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);

@@ -402,18 +402,26 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
 
 test("QA vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
   const {vultureForm,vultureSpit,acidReleased,hitsBySize}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {advanceAttack,heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  const {duration,release,interval}=vultureSpit;
+  const windup=duration*release+heavyAttacks.acid.windupExtra;
+  assert.ok(windup>1.4);
   assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
   assert.ok([false,true].every(afterBoss=>!waveSpawnBag(afterBoss).includes(vultureForm)));
   for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
     const acid=new VultureAcid(), origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
     const player=new Vector3(0,0,6), cast={nextHit:0};
-    let emitted=0, hits=0, contacts=0, staggers=0, firstHit;
-    for(let frame=1;frame<4*hz;frame++){
-      const time=frame/hz, phase=time/vultureSpit.duration, before=player.clone();
+    let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit;
+    for(let frame=1;frame<5*hz;frame++){
+      const time=frame/hz, before=player.clone();
+      phase=advanceAttack(phase,1/hz,duration,release,heavyAttacks.acid);
       const count=acidReleased(phase);
-      if(phase<vultureSpit.release)assert.equal(count,0);
-      while(emitted<count) acid.emit(origin,aim,cast,8,emitted++);
+      while(emitted<count){
+        const expected=windup+emitted*interval;
+        assert.ok(time>=expected-1e-8 && time<=expected+1/hz+1e-8);
+        acid.emit(origin,aim,cast,8,emitted++);
+      }
       if(situation==="dodge" && phase>=vultureSpit.release)player.x+=4/hz;
       if(situation==="pushed" && firstHit!==undefined)
         player.z=6+.88*(1-Math.exp(-8*Math.min(time-firstHit,.48)));
@@ -438,6 +446,30 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
   }
 });
 
+test("the vulture's heavy spray throws the fighter to the ground before a full get-up",async t=>{
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {PlayerKnockdown}=await server.ssrLoadModule("/src/playerKnockdown.ts");
+  const {heavyAttacks:{acid}}=await server.ssrLoadModule("/src/heavyAttack.ts");
+  const hero=new Figure(false,0), direction=new Vector2(.6,.8);
+  t.after(()=>hero.dispose());
+  const fall=new PlayerKnockdown(hero,direction,acid.launch,new Vector2(),0,acid.recovery,1);
+  const head=new Vector3();
+  let apex=0, lowest=Infinity, prone=false, knelt=false, stood=false;
+  for(let tick=1;tick<=240 && !stood;tick++){
+    stood=fall.update(1/60,tick/60);
+    apex=Math.max(apex,hero.root.position.y);
+    if(fall.landed && !fall.gettingUp){
+      prone=true;
+      lowest=Math.min(lowest,hero.head.node.getWorldPosition(head).y);
+    }
+    if(fall.kneeling)knelt=true;
+  }
+  const at=hero.root.position;
+  assert.ok(at.x*direction.x+at.z*direction.y>2.5 && apex>.25);
+  assert.ok(prone && lowest<.6 && knelt && stood);
+  assert.ok(hero.head.node.getWorldPosition(head).y>1.4);
+});
+
 test("the vulture braces on both feet, extends the wing hands and lunges from the loaded pose",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
@@ -450,6 +482,7 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
     bird.animate(1+phase*vultureSpit.duration,0,phase,1,0);
     return {
       mouth:position(bird.acidMouth),
+      warning:bird.roarMouth.worldCenter(new Vector3()),
       feet:bird.feet.map(foot=>position(foot.node)),
       hands:bird.hands.map(hand=>position(hand.node)),
       curl:bird.fingertips.map(tip=>Math.abs(tip.node.rotation.z))
@@ -457,6 +490,7 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
   };
   const rest=pose(-1), load=pose(.28), spit=pose(.43);
   assert.ok(load.mouth.y-spit.mouth.y>.5 && load.mouth.z-spit.mouth.z>.5);
+  for(const frame of [rest,load,spit])assert.ok(frame.warning.distanceTo(frame.mouth)<.16);
   for(let i=0;i<2;i++){
     assert.ok(load.feet[i].distanceTo(spit.feet[i])<.01);
     assert.ok(Math.abs(spit.hands[i].x)>Math.abs(rest.hands[i].x)+.27);

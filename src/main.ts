@@ -2760,7 +2760,8 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
 }
 
 function acidHit(source:T.Object3D, travel:T.Vector3, damage:number, staggers:boolean) {
-  return hurtHero(damage,source,{strength:1,direction:new T.Vector2(travel.x,travel.z).normalize(),staggers});
+  const direction=new T.Vector2(travel.x,travel.z).normalize();
+  return hurtHero(damage,source,{strength:1,direction,staggers,weight:staggers ? heavyAttacks.acid : undefined});
 }
 const projectileBlock = trees.projectileContact.bind(trees);
 function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number) {
@@ -2922,8 +2923,9 @@ function updateEnemies(dt: number) {
             }
           }
           if (choice==="spit") {
+            e.heavy = heavyAttacks.acid;
             e.acidCast = {nextHit: 0, mouth: beak};
-            sound.beast(vultureForm,true,p);
+            sound.beast(vultureForm,true,p,true);
           }
           if (choice==="throw" || choice==="bow" || choice==="spit") {
             e.aimPoint = player.clone();
@@ -2984,14 +2986,20 @@ function updateEnemies(dt: number) {
         }
       } else if (beak && e.aimPoint) {
         const previous=e.cycle;
-        e.cycle=Math.min(1,previous+dt/vultureSpit.duration);
+        e.cycle=Math.min(1,advanceAttack(previous,dt,vultureSpit.duration,vultureSpit.release,e.heavy));
         if(previous<vultureSpit.release) {
           e.aimPoint.copy(player).y+=.86;
           face(e.fig,angle(dx,dz),dt*8);
         }
         acidStart=acidReleased(previous);
         acidEnd=acidReleased(e.cycle);
-        if(e.cycle>=1) {e.cycle=-1; e.aimPoint=undefined; e.acidCast=undefined; e.timer=1.25+Math.random()*.65;}
+        if(e.cycle>=1) {
+          e.cycle=-1;
+          e.aimPoint=undefined;
+          e.acidCast=undefined;
+          e.heavy=undefined;
+          e.timer=1.25+Math.random()*.65;
+        }
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
         e.cycle=Math.min(1,previous+dt/shot.duration);

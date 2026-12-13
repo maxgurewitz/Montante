@@ -162,8 +162,8 @@ export class VultureAcid {
         if(fighter<tree && fighter<floor && this.clock>=cast.nextHit && hits<maxHits){
           cast.nextHit=this.clock+vultureSpit.damageInterval;
           this.transform.position.copy(p);
-          // Only the first damaging hit knocks the player back. Dodging
-          // through the leading drops doesn't use up the stream's shove.
+          // Launch once per spray. Dodging through its leading drops
+          // leaves the knockdown available for the first damaging hit.
           if(hurt(this.transform,v,d.damage,hits===0))cast.hits=hits+1;
         }
         this.splash(p,v,hit===floor);
