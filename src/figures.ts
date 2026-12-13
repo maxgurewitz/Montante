@@ -35,7 +35,6 @@ import {
   type RunPose,
 } from "./motion";
 import { leftBladeGuard, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
-import type { WheelArc } from "./wheelingStroke";
 import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
@@ -616,22 +615,6 @@ export class Figure {
     this.bladeTip.position.y = greatsword.tip;
     (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
     this.animate(0, 0, -1, 1, 0);
-  }
-
-  wheelArc(heading: number, flank: number, followThrough = 0): WheelArc {
-    // Sample the posed rig, including the previous pass's follow-through.
-    // A fixed point on the blade keeps the graft from changing the choice.
-    this.bladeHeel.updateWorldMatrix(true, false);
-    const held = this.weapon!.node.matrixWorld.elements;
-    const bladeHeight = held[13] + .55 * held[5] + followThrough;
-    const shoulder = this.arms[flank > 0 ? 1 : 0].node;
-    shoulder.updateWorldMatrix(true, false);
-    const height = bladeHeight - shoulder.matrixWorld.elements[13];
-    const compression = body.pelvisY - this.bones[0].node.position.y;
-    // A high carry favours a descending pass. A loaded leg or turning
-    // towards the carrying shoulder favours coming up underneath instead.
-    const opening = flank * Math.sin(heading - this.root.rotation.y);
-    return height - .40 * compression + .24 * opening < .16 ? "rising" : "falling";
   }
 
   // Keep the graft in the same local space and material as the original blade.

@@ -1,4 +1,4 @@
-import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Matrix4, type Object3D } from "three";
+import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { leftBladeGuard } from "./swingRedirect";
 
 const up = new Vector3(0, 1, 0);
@@ -7,7 +7,20 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // Either edge can lead. Choose the one nearest the current grip orientation.
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
-export type WheelArc = "rising" | "falling";
+type WheelArc = "rising" | "falling";
+type Attack = WheelArc | "spinning";
+
+// Measure in the ground plane after camera projection. The hand carrying
+// the blade selects the mirrored pose, never the kind of attack.
+export function directionalAttack(facing: number, heading: number): Attack {
+  const angle = Math.abs(shortest(heading - facing));
+  if (angle >= 2 * Math.PI / 3 - 1e-9) return "spinning";
+  return angle >= Math.PI / 4 - 1e-9 ? "rising" : "falling";
+}
+
+function plane(attack: Attack): WheelArc {
+  return attack === "falling" ? "falling" : "rising";
+}
 
 // Palm midpoints in rib-cage space. The hands keep their order on the grip
 // when crossing the body, so the two sides need different elbow clearance.
@@ -114,13 +127,18 @@ export class WheelingStroke {
     return !this.spinDirection && (this.pass > 0 || this.phase > .18)
       ? Math.abs(this.target - this.facing) : 0;
   }
+  private get arc() { return plane(this.attack); }
   get rising() { return this.arc === "rising"; }
   private get contact() { return this.rising ? .534 : .558; }
   get impactPulse() {
     const offset = (this.phase - this.contact) / .135;
     return Math.max(0, 1 - offset * offset) ** 2;
   }
-  private queued?: WheelArc;
+  private attack: Attack;
+  private queued?: Attack;
+  private inputFacing: number;
+  private inputHeading: number;
+  private inputAge = 0;
   private rate = 0;
   private linkWeight = 0;
   private aimLead = 0;
@@ -136,13 +154,6 @@ export class WheelingStroke {
   private readonly inverse = new Quaternion();
   private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
-  private liftSpeed = 0;
-  // Mid-swing, read a little farther along the blade and anticipate its
-  // height at the end of the input. Fade back to the static carry at rest.
-  get followThrough() {
-    return this.handWeight * (.30 * this.axis.y + MathUtils.clamp(.08 * this.liftSpeed, -.48, .48));
-  }
-
   poseGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
     const path = (side > 0 ? fromRight : fromLeft)[this.arc].palms;
     const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
@@ -154,59 +165,69 @@ export class WheelingStroke {
     return MathUtils.lerp(active, 1, this.linkWeight);
   }
 
-  constructor(facing: number, heading: number, side: number, private arc: WheelArc, heel?: Matrix4) {
-    this.facing = this.target = facing;
+  constructor(facing: number, heading: number, side: number) {
+    this.facing = this.inputFacing = this.target = facing;
+    this.inputHeading = heading;
     this.flank = side;
-    if (heel) this.lastAxis.setFromMatrixColumn(heel, 1).normalize();
-    this.aim(heading, side);
+    this.attack = directionalAttack(facing, heading);
+    this.aim(heading, this.attack, false);
   }
 
-  aim(heading: number, side: number) {
-    let offset = shortest(heading - this.facing);
-    // Keep the selected route through wraparound and repeated clicks at the
-    // same target. Replanning on each click can reverse a half-finished turn.
+  private aim(heading: number, attack: Attack, next: boolean) {
     const adjustment = shortest(heading - this.target);
-    const opening = this.phase < .12 && Math.abs(this.yawRate) < 1.5;
-    if (this.spinDirection && Math.abs(adjustment) < .62 && !(opening && Math.abs(offset) < 1.5)) {
+    // A held rear flick can straddle the yaw seam. Keep the original route
+    // instead of reversing or adding a revolution for a small correction.
+    const finishingTurn = next && this.spinPass === this.pass;
+    if (this.spinDirection && Math.abs(adjustment) < .62 && (attack === "spinning" || finishingTurn)) {
       this.target += adjustment;
       return;
     }
-    // Only go the long way when the target is behind the loaded shoulder.
-    // Read the posed axis, since a linked attack may be on its way to the
-    // opposite guard already. A near-vertical blade has no strong side.
-    const lateral = this.lastAxis.lengthSq()
-      ? this.lastAxis.x * Math.cos(this.facing) - this.lastAxis.z * Math.sin(this.facing)
-      : side;
-    const direction = Math.sign(lateral);
-    const canStep = this.phase < .12 || this.phase > .58;
-    const behind = Math.PI - Math.abs(offset) < .04;
-    const spinning = canStep && Math.abs(lateral) > .32 && (direction * offset < -1.72 || behind) &&
-      direction * this.yawRate > -1.5;
-    this.spinDirection = spinning ? direction : 0;
-    if (spinning) {
+    let offset = shortest(heading - this.facing);
+    this.spinDirection = 0;
+    if (attack === "spinning") {
+      // Take the long step around the back. Directly behind, either way is
+      // equally short, so keep the turn travelling with the incoming sweep.
+      const flank = next ? -this.flank : this.flank;
+      const direction = Math.PI - Math.abs(offset) < .04 ? flank : -Math.sign(offset);
       if (direction * offset < 0) offset += direction * tau;
+      this.spinDirection = direction;
       this.spinDistance = Math.abs(offset);
-      this.spinPass = this.pass + Number(this.phase > .58);
-    } else if (behind) {
-      const loaded = Math.abs(this.yawRate) > .5 ? Math.sign(this.yawRate) : side;
-      if (loaded * offset < 0) offset += loaded * tau;
+      this.spinPass = this.pass + Number(next);
     }
     this.target = this.facing + offset;
   }
 
-  steer(change: number) {
-    // A quick opening flick can choose a step. Once under way a drag bends
-    // the selected turn without repeatedly adding revolutions.
-    if (this.phase < .12 && Math.abs(this.yawRate) < 1.5)
-      this.aim(this.target + change, this.flank);
-    else this.target += change;
+  link(heading: number) {
+    this.inputFacing = this.facing;
+    this.inputHeading = heading;
+    this.inputAge = 0;
+    this.queued = directionalAttack(this.inputFacing, heading);
+    this.aim(heading, this.queued, true);
   }
 
-  link(arc: WheelArc) { this.queued = arc; }
+  steer(change: number) {
+    this.inputHeading += change;
+    // A quick flick can cross the dead zone before it reaches its final
+    // direction. Reclassify only at a sector crossing during the windup.
+    const next = this.queued !== undefined;
+    if (this.inputAge < .1) {
+      const attack = directionalAttack(this.inputFacing, this.inputHeading);
+      const current = this.queued ?? this.attack;
+      if (attack !== current) {
+        if (next) this.queued = attack;
+        else this.attack = attack;
+        this.aim(this.inputHeading, attack, next);
+        return;
+      }
+    }
+    // A drag bends the selected route without repeatedly adding laps.
+    this.target += change;
+  }
 
   get turnSettled() { return Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
 
   advance(dt: number, carry: number, brace: number, pivotPush = 0) {
+    this.inputAge += dt;
     // Keep the stance loaded between passes. Late clicks blend in over time.
     const linking = (this.queued && this.phase > .65) || (this.pass > 0 && this.phase < .12);
     this.linkWeight = MathUtils.damp(this.linkWeight, Number(linking), 17, dt);
@@ -229,7 +250,7 @@ export class WheelingStroke {
         this.clock -= 1;
         this.flank *= -1;
         this.pass++;
-        this.arc = this.queued;
+        this.attack = this.queued;
         this.queued = undefined;
       } else this.clock = 1;
     }
@@ -245,13 +266,16 @@ export class WheelingStroke {
     // During the previous follow-through, gather over the pivot before
     // committing the next pass. Carry the torso through contact.
     const loading = spinning && this.pass < this.spinPass;
-    const push = loading ? 5 : 14 + 4 * pivotPush + 5 * this.spinWeight;
+    const push = loading && Math.abs(this.yawRate) < 1.5 ? 5 : 14 + 4 * pivotPush + 5 * this.spinWeight;
     // When a late correction brings the target closer, catch the turn on
     // the planted leg rather than overshooting and pivoting back again.
     const stopping = spinning && !loading && this.yawRate * error > 0
       ? Math.min(30, this.yawRate ** 2 / (2 * Math.max(.02, Math.abs(error)))) : 0;
     const turnAcceleration = Math.max(push, stopping);
-    const pivotLimit = 6.7 + 1.05 * this.spinWeight;
+    // Plan the turn at the press, but save the rotation for the linked
+    // step. Even an early second flick must not spend it on this pass.
+    const pivotLimit = loading ? .35 + 1.25 * MathUtils.smoothstep(this.phase, .65, 1)
+      : 6.7 + 1.05 * this.spinWeight;
     // Plan the stop with the weaker foot's braking acceleration so changing
     // support cannot cut the turn velocity to zero in a single frame.
     const brake = 10 + 4 * this.spinWeight;
@@ -291,12 +315,10 @@ export class WheelingStroke {
     this.axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
     const dt = time - (this.lastPoseTime ?? time);
     if (dt > 0) {
-      const rise = this.grip.y - this.lastGrip.y + .85 * (this.axis.y - this.lastAxis.y);
-      this.liftSpeed = MathUtils.damp(this.liftSpeed, rise / dt, 35, dt);
       const arc = (side > 0 ? fromRight : fromLeft)[this.arc];
       this.travel.copy(arc.normal);
       if (this.queued) {
-        const next = (side > 0 ? fromLeft : fromRight)[this.queued];
+        const next = (side > 0 ? fromLeft : fromRight)[plane(this.queued)];
         this.travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
       }
       this.travel.applyAxisAngle(up, this.chestAim).applyQuaternion(this.inverse.copy(basis).invert());
@@ -316,7 +338,7 @@ export class WheelingStroke {
       const cutting = bank + weight * edgeTurn(tangent - bank);
       const catchWeight = this.queued ? 0 : MathUtils.smootherstep(this.phase, .80, .98);
       const change = MathUtils.lerp(edgeTurn(cutting - carried), shortest(-carried), catchWeight);
-      const bankStep = (14 + 8 * this.impactPulse) * dt;
+      const bankStep = (14 + 2 * front + 8 * this.impactPulse) * dt;
       this.roll = carried + MathUtils.clamp(change, -bankStep, bankStep);
     }
     weapon.rotateY(this.roll);

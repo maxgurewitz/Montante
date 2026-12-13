@@ -1228,8 +1228,7 @@ function redirectStrike(x: number, z: number) {
   const heading = stickHeading(x,z);
   strokeAim.begin(heading);
   if (gait.wheel) {
-    gait.wheel.aim(heading, side);
-    gait.wheel.link(hero.wheelArc(heading, -side, gait.wheel.followThrough));
+    gait.wheel.link(heading);
     setStrikeHeading(heading);
     return true;
   }
@@ -1314,8 +1313,7 @@ function strike(x: number, z: number) {
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
     if (wheelingEnabled()) {
-      const arc = hero.wheelArc(aimAngle, side);
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, arc, hero.bladeHeel.matrixWorld);
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side);
     }
   }
   swing = 0;
