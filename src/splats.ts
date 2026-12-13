@@ -44,7 +44,7 @@ export type Splat = {
   parentSlope?: [number,number];
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
-  skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth";
+  skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth" | "plume";
 };
 
 function beastTextures() {
@@ -1342,6 +1342,42 @@ void main() {
     #endif
   } else
   #endif
+  #ifdef VULTURE
+  #ifdef CHIMERA_GAZE
+  vec3 socketP=orbitSpace(surface);
+  if(metal>=0. && socketP.z>-.75 && socketP.z<1.85 && length(socketP.xy/vec2(1.04,.65))<1.)discard;
+  if(metal==-6.){
+    if(rr>=1. || socketP.z<.08)discard;
+    vec3 eyeNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
+    lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
+  }else if(metal==-7.){
+    float crease=1.-smoothstep(.04,.22,abs(roughness-.69));
+    vec3 lid=mix(vec3(.050,.009,.014),vec3(.177,.038,.028),smoothstep(.57,.91,roughness));
+    lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
+  }else
+  #endif
+  if(metal < -8.5){
+    // The rachis bends through a two-sided vane. Filter out the individual
+    // barbs as they become subpixel, retaining the distinct overlapping tips.
+    float seed=fract(dot(splatCenter,vec3(71.2,19.6,52.8)));
+    float t=clamp(.5+.5*unitSurface.y,0.,1.);
+    float u=unitSurface.x+(seed-.5)*.31*sin(3.14*t);
+    float lane=(t-.165*abs(u)+.033*u)*max(10.,splatRadii.y*74.)+seed*7.;
+    float grain=sin(6.283*lane)*(.5+.5*cos(lane*2.3));
+    float detail=1.-smoothstep(.2,.7,fwidth(lane));
+    float split=pow(max(0.,cos(1.47*lane+2.*sin(lane*.78))),9.);
+    float edge=abs(u)/max(.01,sqrt(max(.001,1.-unitSurface.y*unitSurface.y)));
+    if(edge>.95-.25*split*detail-.11*t)discard;
+    float shaft=1.-smoothstep(.01,.043+.43*fwidth(u),abs(u));
+    float wear=smoothstep(.70,1.,max(t,edge))*(.5+seed);
+    vec3 pigment=baseColor*(.62+.6*t+.18*sign(u)+.29*detail*grain)
+      +vec3(.019,.015,.012)*wear+vec3(.094,.080,.068)*shaft*(1.-.84*t)*(.31+.69*detail);
+    vec3 axis=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
+    float gloss=pow(max(0.,1.-abs(dot(axis,normalize(viewDirection+key)))),9.);
+    lit=pigment*(fillLight+daylight.direct*(.22+.68*sunlight)+emberColor*fireDiffuse)
+      +daylight.direct*vec3(.019,.023,.032)*gloss*(.4+seed);
+  } else
+  #endif
   if(metal < -1.5 && metal > -2.5){
     vec3 h=surface/headScale;
     float u=mix(.055,.64,clamp((h.z+faceSpec.x+.023)/(faceSpec.y+faceSpec.x+.023),0.,1.));
@@ -1472,6 +1508,14 @@ void main() {
     float fine=paintField(surface*vec3(116.,90.,123.));
     float visible=1.-smoothstep(.006,.033,length(fwidth(surface)));
     lit*=1.+(fine-.5)*.30*visible;
+    #ifdef VULTURE
+    // Fold shadows, pitting and a moist specular sheen on the exposed hide.
+    float skin=smoothstep(.006,.037,baseColor.r-1.6*baseColor.g);
+    float wrinkles=paintField(surface*vec3(39.,81.,34.)+coarse*.87);
+    float fold=smoothstep(.21,.46,wrinkles);
+    lit*=mix(vec3(1.),vec3(.74,.81,.87)*(.49+.5*fold+.53*fine),skin);
+    lit+=skin*.105*daylight.direct*pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),21.)*fine;
+    #endif
   }
   #endif
   float accent=0.;
@@ -1771,7 +1815,7 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
       [
         fiber
           ? -1
-          : skin === "mouth" ? -8 : skin === "eye" ? -6 : skin === "orbit" ? -7 : skin === "face"
+          : skin === "plume" ? -9 : skin === "mouth" ? -8 : skin === "eye" ? -6 : skin === "orbit" ? -7 : skin === "face"
             ? -2
             : skin === "undercoat"
               ? -3
@@ -1860,7 +1904,7 @@ function reduceSurface(source: Splat[], spacing: number): Splat[] {
     if (
       sample.parentWeight ||
       sample.plate || // Its curvature is specific to this tangent frame.
-      sample.fiber ||
+      sample.fiber || sample.skin === "plume" ||
       !sample.q ||
       c > Math.min(a, b) * 0.36 ||
       Math.min(a, b) > spacing * 1.7

@@ -9,8 +9,12 @@ const specs=[
   {place:[.132,.075,-.203],normal:[.37,.67,-.64],radius:.066,front:[.223,.290,.099,.043],side:[.332,.282,.075,.042],mid:.501},
 ];
 
-function socket(kind:number, side:number) {
-  const s=specs[kind], center=v(...s.place), axis=v(...s.normal).normalize();
+// Projected Chimera heads use their study index. A procedural skull can
+// supply just the anatomical socket without needing a projection atlas.
+type Skull = number | {place:number[]; normal:number[]; radius:number};
+function socket(kind:Skull, side:number) {
+  const s=typeof kind==="number" ? specs[kind] : kind;
+  const center=v(...s.place), axis=v(...s.normal).normalize();
   center.x*=side;
   axis.x*=side;
   const right=up.clone().cross(axis).normalize(), vertical=axis.clone().cross(right);
@@ -20,7 +24,7 @@ function socket(kind:number, side:number) {
 
 // A globe, a hooded upper lid, and a lower lid carried by the cheek shelf.
 // They are part of the skull's splat geometry so a severing plane cuts them too.
-export function orbitalSculpt(kind:number,skull:Splat[]) {
+export function orbitalSculpt(kind:Skull,skull:Splat[]) {
   const samples:Splat[]=[];
   for(const side of [-1,1]){
     const {center,right,vertical,axis,rest,r}=socket(kind,side);
@@ -86,15 +90,20 @@ export class ChimeraEyes {
   private readonly local=new T.Euler(0,0,0,"YXZ");
   private readonly life={value:1};
 
-  constructor(private readonly skull:T.Group, mesh:T.Mesh, kind:number) {
+  constructor(private readonly skull:T.Group, mesh:T.Mesh, kind:Skull) {
     this.sockets=[socket(kind,-1),socket(kind,1)];
     this.rotations=this.sockets.map(s=>s.rest.clone());
-    const spec=specs[kind],material=mesh.material as T.ShaderMaterial;
+    const material=mesh.material as T.ShaderMaterial;
     material.defines.CHIMERA_GAZE=1;
+    if(typeof kind==="number"){
+      const spec=specs[kind];
+      Object.assign(material.uniforms,{
+        orbitFront:{value:new T.Vector4(...spec.front)},orbitSide:{value:new T.Vector4(...spec.side)},orbitMid:{value:spec.mid},
+      });
+    }
     Object.assign(material.uniforms,{
       eyeRotation:{value:this.rotations},eyeLife:this.life,
-      orbitFront:{value:new T.Vector4(...spec.front)},orbitSide:{value:new T.Vector4(...spec.side)},
-      orbitMid:{value:spec.mid},orbitRadius:{value:spec.radius},orbitCenter:{value:this.sockets[1].center},
+      orbitRadius:{value:this.sockets[1].r},orbitCenter:{value:this.sockets[1].center},
       orbitAxis:{value:this.sockets[1].axis},orbitRight:{value:this.sockets[1].right},orbitUp:{value:this.sockets[1].vertical},
     });
   }
@@ -126,6 +135,7 @@ vec3 orbitSpace(vec3 p) {
   vec3 d=(p-orbitCenter)/orbitRadius;
   return vec3(dot(d,orbitRight),dot(d,orbitUp),dot(d,orbitAxis));
 }
+#ifdef REBUILT_CREATURE
 // Remove the photographed cornea from both projection plates. Preserve skin
 // folds outside the opening, including on surfaces seen edge-on.
 vec4 orbitalStudy(float column,vec2 uv,float side){
@@ -140,6 +150,7 @@ vec4 orbitalStudy(float column,vec2 uv,float side){
   }
   return skin;
 }
+#endif
 vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   vec3 q=normalize(sphere);
   float radial=length(q.xy),r=radial/.57;

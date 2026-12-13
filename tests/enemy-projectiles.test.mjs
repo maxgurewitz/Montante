@@ -405,26 +405,126 @@ test("QA vulture emits a finite, dodgeable stream with bounded damage across fra
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
   assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
   assert.ok([false,true].every(afterBoss=>!waveSpawnBag(afterBoss).includes(vultureForm)));
-  for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover"]){
+  for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
     const acid=new VultureAcid(), origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
     const player=new Vector3(0,0,6), cast={nextHit:0};
-    let emitted=0, hits=0;
+    let emitted=0, hits=0, contacts=0, staggers=0, firstHit;
     for(let frame=1;frame<4*hz;frame++){
       const time=frame/hz, phase=time/vultureSpit.duration, before=player.clone();
       const count=acidReleased(phase);
       if(phase<vultureSpit.release)assert.equal(count,0);
       while(emitted<count) acid.emit(origin,aim,cast,8,emitted++);
       if(situation==="dodge" && phase>=vultureSpit.release)player.x+=4/hz;
+      if(situation==="pushed" && firstHit!==undefined)
+        player.z=6+.88*(1-Math.exp(-8*Math.min(time-firstHit,.48)));
       acid.advance(1/hz,before,player,(a,b)=>situation==="cover" && a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity,
-        (_at,velocity,damage)=>{assert.ok(velocity.z>0);assert.equal(damage,8);hits++;});
+        (_at,velocity,damage,staggersOnHit)=>{
+          assert.ok(velocity.z>0);assert.equal(damage,8);
+          contacts++;
+          if(situation==="invincible-start" && contacts===1)return false;
+          assert.equal(staggersOnHit,hits===0);
+          if(staggersOnHit){staggers++;firstHit=time;}
+          hits++;
+          return true;
+        });
     }
     assert.equal(emitted,vultureSpit.count);
-    assert.equal(hits,situation==="stand" ? 3 : 0);
+    assert.equal(hits,{stand:3,dodge:0,cover:0,"invincible-start":2,pushed:3}[situation]);
+    assert.equal(staggers,hits>0 ? 1 : 0);
     assert.equal(acid.active,false);
     assert.equal(acid.mesh.count,0);
     acid.emit(origin,aim,cast,8,0);acid.clear();
     assert.equal(acid.active,false);
   }
+});
+
+test("the vulture braces on both feet, extends the wing hands and lunges from the loaded pose",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm,vultureSpit}=await server.ssrLoadModule("/src/bestiary.ts");
+  const bird=new Figure(true,vultureForm);
+  t.after(()=>bird.dispose());
+  const position=obj=>obj.getWorldPosition(new Vector3());
+  const pose=phase=>{
+    bird.throwPhase=phase;
+    bird.animate(1+phase*vultureSpit.duration,0,phase,1,0);
+    return {
+      mouth:position(bird.acidMouth),
+      feet:bird.feet.map(foot=>position(foot.node)),
+      hands:bird.hands.map(hand=>position(hand.node)),
+      curl:bird.fingertips.map(tip=>Math.abs(tip.node.rotation.z))
+    };
+  };
+  const rest=pose(-1), load=pose(.28), spit=pose(.43);
+  assert.ok(load.mouth.y-spit.mouth.y>.5 && load.mouth.z-spit.mouth.z>.5);
+  for(let i=0;i<2;i++){
+    assert.ok(load.feet[i].distanceTo(spit.feet[i])<.01);
+    assert.ok(Math.abs(spit.hands[i].x)>Math.abs(rest.hands[i].x)+.27);
+    assert.ok(rest.curl[i]>spit.curl[i]+.25);
+  }
+  bird.recoil={phase:0,strength:1,x:1,z:0,drop:0,air:0,interruptedSpit:.43};
+  bird.throwPhase=-1;
+  bird.animate(1+.43*vultureSpit.duration,0,-1,1,0);
+  assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)<.001);
+  bird.recoil.phase=.5;
+  bird.animate(1.3+.43*vultureSpit.duration,0,-1,1,0);
+  assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)>.3);
+});
+
+test("vultures share a skull sculpt but track the player independently, including after a wound",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const a=new Figure(true,vultureForm), b=new Figure(true,vultureForm);
+  t.after(()=>{a.dispose();b.dispose();});
+  const skull=a.head.node.children[0], other=b.head.node.children[0];
+  assert.equal(skull.geometry,other.geometry);
+  const eyes=mesh=>mesh.material.uniforms.eyeRotation.value;
+  const rest=eyes(other).map(q=>q.clone());
+  const point=skull.localToWorld(new Vector3(0,.15,-.014));
+  const plane=new Plane().setFromNormalAndCoplanarPoint(new Vector3(1,0,0),point);
+  const sweep=new Triangle(point,point.clone().add(new Vector3(0,1,0)),point.clone().add(new Vector3(0,0,-1)));
+  a.wounds.slash(skull,{point,plane,travel:new Vector3(0,0,1),speed:8},sweep,sweep,1);
+  assert.ok(skull.material.defines.ENEMY_WOUNDS);
+  a.vultureEyes.track(new Vector3(5,0,-3),.2);
+  for(let i=0;i<2;i++){
+    assert.ok(eyes(skull)[i].angleTo(rest[i])>.23);
+    assert.ok(eyes(other)[i].angleTo(rest[i])<1e-6);
+  }
+});
+
+test("simultaneous acid casts attach to their own moving mouths and clear all spray on reset",async()=>{
+  const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  const acid=new VultureAcid(), away=new Vector3(0,0,10);
+  const casts=[-3,3].map(x=>{
+    const mouth=new Group();
+    mouth.position.set(x,1.5,0);
+    return {mouth,nextHit:0};
+  });
+  const advance=()=>acid.advance(1/60,away,away,()=>Infinity,()=>assert.fail("unexpected hit"));
+  for(let n=0;n<3;n++){
+    for(const cast of casts){
+      const p=cast.mouth.position;
+      acid.emit(p,new Vector3(p.x,.86,5),cast,8,n);
+      p.y+=.18;
+    }
+    advance();advance();
+  }
+  const surface=acid.mesh.getObjectByName("Vulture bile").geometry;
+  const mist=acid.mesh.getObjectByName("Atomized bile");
+  const vertices=surface.getAttribute("position"), indices=surface.index.array;
+  const tops=[-Infinity,-Infinity];
+  for(let i=0;i<surface.drawRange.count;i+=3){
+    const x=vertices.getX(indices[i]);
+    for(let j=i;j<i+3;j++){
+      const k=indices[j],side=x>0?1:0;
+      assert.ok(vertices.getX(k)*x>0);
+      tops[side]=Math.max(tops[side],vertices.getY(k));
+    }
+  }
+  assert.ok(tops.every(y=>y>2) && mist.count>0 && acid.mesh.count>0);
+  acid.clear();
+  assert.equal(surface.drawRange.count+mist.count+acid.mesh.count,0);
 });
 
 test("a cut through the vulture's head or chest produces a functioning ragdoll",async t=>{

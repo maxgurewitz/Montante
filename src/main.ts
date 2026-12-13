@@ -582,6 +582,8 @@ function announceWave() {
     { opacity: 0 },
   ], 5000);
   tutorial.enterWave(wave, !fixture);
+  // The wave lesson covers the whole cast in landscape on small screens.
+  if (fixture?.id==="turkey-vulture" && wave===fixture.wave) return;
   if (boss) {
     dialogue.clear();
     dialogue.say(fairyWords.boss);
@@ -1592,6 +1594,7 @@ function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number
     z: direction.x * s + direction.y * c,
     strength: Math.min(1.6, response),
     phase: 0,
+    interruptedSpit: e.acidCast ? e.cycle : undefined,
     drop,
     air: Math.max(
       0,
@@ -2716,7 +2719,7 @@ function updateHero(dt: number) {
 }
 type HeroHit = { strength:number; direction?:T.Vector2; weight?:StaggerImpact; staggers?:boolean };
 function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,staggers=true}:HeroHit){
-  if(health===0 || clock<invincibleUntil)return;
+  if(health===0 || clock<invincibleUntil)return false;
   healing.finish();
   const before=health;
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
@@ -2730,6 +2733,7 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   if(health===0){
     ui("dying");dialogue.clear();el("impact").style.opacity="0";
   }
+  return true;
 }
 // Attack volumes resolve first. A body check can displace the fighter during
 // a dodge or stagger, while the ram and jaws retain their own hit reactions.
@@ -2755,8 +2759,8 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   }
 }
 
-function acidHit(source:T.Object3D, travel:T.Vector3, damage:number) {
-  hurtHero(damage,source,{strength:.35,direction:new T.Vector2(travel.x,travel.z).normalize(),staggers:false});
+function acidHit(source:T.Object3D, travel:T.Vector3, damage:number, staggers:boolean) {
+  return hurtHero(damage,source,{strength:1,direction:new T.Vector2(travel.x,travel.z).normalize(),staggers});
 }
 const projectileBlock = trees.projectileContact.bind(trees);
 function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number) {
@@ -3109,6 +3113,7 @@ function updateEnemies(dt: number) {
     }
     e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+    e.fig.vultureEyes?.track(player,dt);
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
       if(!vultureAcid) {vultureAcid=new VultureAcid();scene.add(vultureAcid.mesh);}
       beak.getWorldPosition(shotOrigin);
@@ -3307,6 +3312,8 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
+  // Keep the vulture's opening approach clear of the starting oak's canopy.
+  else if(fixture?.id==="turkey-vulture") player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   trees.update(player);
