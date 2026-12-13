@@ -1805,7 +1805,23 @@ export class Figure {
       this.spine.node.rotation.x += .12*coil - .16*thrust;
       this.spine.node.rotation.z -= 1.05*transfer;
     }
-    if (wheel) {
+    if (wheel?.spinning) {
+      // Drop over the driving leg, then open the hips ahead of the hands.
+      // Lift through the crossing and sit down again on the final plant.
+      const turn = d * wheelWeight;
+      const open = THREE.MathUtils.smootherstep(a, .15, .44);
+      const release = THREE.MathUtils.smootherstep(a, .32, .67);
+      const load = wheelWeight * (1 - open);
+      const catchLeg = wheelWeight * THREE.MathUtils.smootherstep(a, .59, .81);
+      hip.position.y -= (.068 * wheelWeight + .10 * load + .077 * catchLeg) * (1 - .5 * mobile);
+      hip.position.x += d * .084 * (load - catchLeg) * (1 - mobile);
+      hip.rotation.y += turn * (-.28 + .51 * open - .16 * release);
+      hip.rotation.x += .23 * drive * wheelWeight - .14 * load;
+      this.spine.node.rotation.y += turn * (-.42 + .91 * release);
+      this.spine.node.rotation.x += (.70 * lean * Math.cos(travel) + .16 * drive) * wheelWeight
+        + .17 * wheel.reach - .16 * catchLeg;
+      this.spine.node.rotation.z -= turn * .13 * wheel.reach;
+    } else if (wheel) {
       // One weight transfer for each pass. Before touchdown the stance leg
       // carries the hips. Then let the rib cage keep travelling over the plant.
       const settle = wheel.settle;

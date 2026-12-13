@@ -65,9 +65,9 @@ export class SlashSteps {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
-    // Aim for two footfalls over a committed turn. Leave a little angular
-    // travel for the last plant so braking can't start a third step.
-    this.stepScale = wheel?.turnArc ? tau / (wheel.turnArc + .12) : 1.9;
+    // The full spin needs a drive, a transfer and a braking plant. Two
+    // contacts would leave the same toe planted for over half a revolution.
+    this.stepScale = wheel?.turnArc ? 3.12 * Math.PI / (wheel.turnArc + .12) : 1.9;
     // Open the free foot towards a new bearing, then finish the transfer
     // as the torso brakes. Small redirects need a shorter, lower step.
     const arc = wheel?.adjustmentArc ?? 0;
