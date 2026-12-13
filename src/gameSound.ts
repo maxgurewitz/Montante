@@ -4,6 +4,7 @@ import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
+import type { CentipedeCue } from "./centipede";
 import type { RewardCue, RewardId } from "./bossRewards";
 import { fittingCues } from "./rewardFitting";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type SoundPoint as Point } from "./spatialMixer";
@@ -522,6 +523,20 @@ export class GameSound {
   }
   bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
   arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}
+  centipede(cue:CentipedeCue,at:Point) {
+    if(cue==="hiss") {
+      this.vocal(at,"serpentHead","Warning",at,at,.7,.81);
+      this.play("threat","armor",at,.24,1.54);
+    } else if(cue==="pincers") {
+      this.play("combat","bite",at,.84,.78);
+      this.play("combat","claw",at,.49,1.27);
+    } else if(cue==="sting") this.play("threat","fang",at,.86,.82);
+    else if(cue==="dig") this.contact("combat",impacts,at,1.13,.71);
+    else {
+      this.play("combat","woodBreak",at,.42,cue==="split" ? 1.51 : .72);
+      this.vocal(at,"serpentHead","Attack",at,at,.68,cue==="split" ? 1.2 : .61);
+    }
+  }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);

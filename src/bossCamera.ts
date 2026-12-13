@@ -1,5 +1,4 @@
 import { Frustum, MathUtils, PerspectiveCamera, Vector3 } from "three";
-import type { Chimera } from "./chimera";
 import type { BossRewards } from "./bossRewards";
 
 export const gameplayFar = 200;
@@ -35,6 +34,11 @@ export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number,
   return heading + Math.PI;
 }
 
+interface CameraSubject {
+  readonly size: number;
+  cameraLandmarks(center: Vector3, points: Vector3[]): void;
+}
+
 export class BossCamera {
   private readonly subject = new Vector3();
   private readonly landmarks = [new Vector3(), new Vector3(), new Vector3()];
@@ -45,7 +49,7 @@ export class BossCamera {
   private readonly right = new Vector3();
   private readonly up = new Vector3();
 
-  follow(camera: PerspectiveCamera, target: Vector3, player: Vector3, boss: Chimera,
+  follow(camera: PerspectiveCamera, target: Vector3, player: Vector3, boss: CameraSubject,
     sprint: number, shakeX: number, shakeY: number, dt: number) {
     boss.cameraLandmarks(this.subject, this.landmarks);
     return this.frame(camera,target,player,19.5+1.5*sprint,1.35*boss.size,.68*boss.size,shakeX,shakeY,dt);

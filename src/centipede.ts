@@ -1,0 +1,513 @@
+import * as T from "three";
+import { CentipedeSculpt } from "./centipedeSculpt";
+import { ElderHead, Segment, StingTail } from "./centipedeRig";
+import { EnemyWounds } from "./enemyWounds";
+import { bossStagger, heavyAttacks, heavyHeat } from "./heavyAttack";
+import type { HeatHaze } from "./heatHaze";
+import type { BladeVolume } from "./swordHitbox";
+import type { Blow } from "./sever";
+import type { PawContact } from "./groundDirt";
+import { groundY } from "./world";
+
+const {sin,cos,PI,hypot,atan2} = Math;
+const {smoothstep:smooth,clamp,damp}=T.MathUtils;
+const delta=(a:number,b:number)=>atan2(sin(b-a),cos(b-a));
+const bearing=(from:T.Vector3,to:T.Vector3)=>atan2(to.x-from.x,to.z-from.z);
+const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
+const v=()=>new T.Vector3();
+const segmentCount=16, maxBodies=8;
+const tempo={
+  pincers:{windup:.78, thrust:.27, recover:.81},
+  sting:{windup:.97, thrust:.24, recover:.97},
+};
+type Attack=keyof typeof tempo;
+export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig";
+type Effects = {
+  sound?(cue:CentipedeCue,position:T.Vector3):void;
+  dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
+  slide?(point:T.Vector3,radius:number):void;
+};
+interface Strike {
+  kind:Attack;
+  age:number;
+  target:T.Vector3;
+  spent:boolean;
+}
+export type SegmentHit={body:Crawler;index:number;mesh:T.Mesh;point:T.Vector3};
+
+export class Crawler {
+  readonly impulse=v();
+  readonly stingTarget=v();
+  readonly push=v();
+  scale=1;
+  speed=0;
+  lastSwing=-1;
+  cooldown=.62;
+  flinch=0;
+  defeat=0;
+  attack?:Strike;
+  previous?:Attack;
+  readonly phase:number;
+  constructor(readonly segments:Segment[],readonly head:ElderHead,public tail:StingTail,
+    public hp:number,readonly index:number) {
+    this.phase=2.39*index;
+  }
+  get front() {return this.segments[0];}
+  get back() {return this.segments[this.segments.length-1];}
+  get length() {return this.segments.length;}
+
+  choose(player:T.Vector3):Attack|undefined {
+    const a=this.front,b=this.back;
+    const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
+    const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
+    if(rear<4.03 && (near>rear+.35 || angle>1.12 || (this.previous==="pincers" && this.length<=3)))return "sting";
+    if(near<=3.98 && angle<.78)return "pincers";
+  }
+
+  // Return the actual ring that carries a struck hand, head or tail.
+  visitSurface(test:(mesh:T.Mesh,index:number)=>void) {
+    for(let i=0;i<this.length;i++)for(const part of this.segments[i].parts)test(part,i);
+    for(const mesh of this.head.parts)test(mesh,0);
+    for(const mesh of this.tail.parts)test(mesh,this.length-1);
+  }
+}
+
+export class CentipedeBoss {
+  private readonly model=new CentipedeSculpt();
+  readonly root=this.model.root;
+  readonly bones=this.model.bones;
+  readonly wounds=new EnemyWounds();
+  readonly bodies:Crawler[]=[];
+  readonly maximum=segmentCount*2;
+  readonly size=1.52;
+  readonly solid=this;
+  private time=0;
+  private nextAttack=0;
+  private turn=0;
+  private readonly look=v();
+  private readonly focus=v();
+  private readonly scratch=v();
+  private readonly here=v();
+  private readonly line=new T.Line3();
+  private readonly bounds=new T.Box3();
+  private readonly touch=v();
+  private readonly endKits:{head:ElderHead;tail:StingTail}[]=[];
+  readonly deathPosition=v();
+  get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
+  get dead() {return this.bodies.every(b=>b.hp<=0);}
+
+  constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
+    const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
+    // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
+    for(let i=0;i<maxBodies;i++){
+      const head=new ElderHead(this.model), tail=new StingTail(this.model);
+      for(const mesh of [...head.parts,...tail.parts])mesh.visible=false;
+      this.endKits.push({head,tail});
+    }
+    const {head,tail}=this.kit();
+    const parent=new Crawler(rings,head,tail,this.maximum,0);
+    parent.scale=1.14;
+    this.bodies.push(parent);
+    for(let i=0;i<rings.length;i++) {
+      const ring=rings[i];
+      ring.yaw=heading+.63*sin(i*.51);
+      const from=i ? rings[i-1].pos : entry;
+      const step=i ? -.96*parent.scale : 0;
+      ring.pos.set(from.x+step*sin(ring.yaw),0,from.z+step*cos(ring.yaw));
+      ring.prior.copy(ring.pos);
+    }
+    tail.yaw=parent.back.yaw+PI;
+    this.focus.copy(entry);
+    this.pose(parent,0);
+    this.root.updateMatrixWorld(true);
+  }
+  private kit() {
+    const pair=this.endKits.pop()!;
+    for(const mesh of [...pair.head.parts,...pair.tail.parts])mesh.visible=true;
+    return pair;
+  }
+
+  private split(body:Crawler,index:number) {
+    // At either end, peel off a single ring. The rear half keeps the old
+    // stinger and the hands on both halves keep their world-space plants.
+    const seam=clamp(index+(index<body.length/2 ? 1 : 0),1,body.length-1);
+    const tailHp=body.hp*(body.length-seam)/body.length;
+    const fresh=this.kit();
+    const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
+    child.lastSwing=body.lastSwing;
+    body.tail=fresh.tail;
+    body.hp-=tailHp;
+    child.scale=body.scale;
+    child.head.age=body.tail.age=0;
+    const side=child.index%2===1 ? 1 : -1;
+    const yaw=child.front.yaw;
+    body.tail.yaw=body.back.yaw+PI+.66*side;
+    child.front.yaw+=.67*side;
+    child.impulse.set(cos(yaw)*side*3.8-sin(yaw)*3,0,-sin(yaw)*side*3.8-cos(yaw)*3);
+    body.impulse.addScaledVector(child.impulse,-.57);
+    body.flinch=.38;
+    child.flinch=.46;
+    child.cooldown=1.19;
+    body.cooldown=.86;
+    body.attack=undefined;
+    this.bodies.push(child);
+    this.pose(body,0);
+    this.pose(child,0);
+    this.root.updateMatrixWorld(true);
+    this.fx.sound?.("split",child.front.pos);
+  }
+
+  bladeContacts(volume:BladeVolume,strike:number,within:(p:T.Vector3)=>boolean) {
+    const hits:SegmentHit[]=[];
+    for(const body of this.bodies) {
+      if(body.hp<=0 || body.lastSwing===strike)continue;
+      // Overlapping shields can both touch a sweeping edge. Prefer the
+      // shell centered under the blade, not the one nearest the head.
+      volume.bounds.getCenter(this.here);
+      let hit:SegmentHit|undefined, best=Infinity;
+      body.visitSurface((mesh,index)=>{
+        const shell=mesh===body.segments[index].shell;
+        const score=(shell ? 0 : 100)+mesh.position.distanceToSquared(this.here);
+        if(score>=best)return;
+        const contact=volume.skinContact(mesh);
+        if(contact && within(contact.point)){
+          best=score;
+          hit={body,index,mesh,point:contact.point};
+        }
+      });
+      if(hit)hits.push(hit);
+    }
+    return hits;
+  }
+
+  blastContacts(center:T.Vector3,radius:number,staggerRadius:number) {
+    const hits:SegmentHit[]=[];
+    for(const body of this.bodies) {
+      if(body.hp<=0)continue;
+      let best=staggerRadius*staggerRadius, hit:SegmentHit|undefined;
+      const nearest=v();
+      body.visitSurface((mesh,index)=>{
+        this.bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
+        if(this.bounds.distanceToPoint(center)>staggerRadius)return;
+        const skin=mesh.geometry.getAttribute("center");
+        for(let i=0;i<skin.count;i+=3){
+          const p=this.scratch.fromBufferAttribute(skin,i).applyMatrix4(mesh.matrixWorld);
+          const d=p.distanceToSquared(center);
+          if(d<best){best=d;hit={body,index,mesh,point:nearest.copy(p)};}
+        }
+      });
+      if(!hit)continue;
+      if(best>radius*radius)this.stagger(body,center);
+      else hits.push(hit);
+    }
+    return hits;
+  }
+
+  damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,slam=false) {
+    const body=hit.body;
+    if(body.hp<=0 || strike===body.lastSwing)return;
+    if(strike!==undefined)body.lastSwing=strike;
+    this.wounds.slash(hit.mesh,blow,a,b,amount);
+    body.hp=Math.max(0,body.hp-amount);
+    const ring=body.segments[hit.index];
+    ring.recoil=1;
+    body.impulse.addScaledVector(blow.travel,Math.min(6,2+amount));
+    body.impulse.y=0;
+    const split=body.hp>0 && body.length>1 && this.bodies.length<maxBodies;
+    if(body.hp===0) {
+      body.attack=undefined;
+      this.deathPosition.copy(ring.pos);
+      this.fx.sound?.("collapse",ring.pos);
+    } else if(split)this.split(body,hit.index);
+    else if(slam)this.stagger(body,hit.point);
+    else if(!body.attack)body.flinch=.21;
+    return {split,killed:body.hp===0};
+  }
+
+  private stagger(body:Crawler,from:T.Vector3) {
+    body.attack=undefined;
+    body.cooldown=.78;
+    body.flinch=.53;
+    body.impulse.subVectors(body.front.pos,from).setY(0).normalize().multiplyScalar(4);
+  }
+  shockwave(center:T.Vector3,previous:number,next:number,strike:number) {
+    for(const body of this.bodies) {
+      if(body.hp<=0 || body.lastSwing===strike)continue;
+      const d=Math.max(0,Math.min(...body.segments.map(r=>flat(r.pos,center)))-.65*body.scale);
+      if(d>=previous && d<next)this.stagger(body,center);
+    }
+  }
+  aimPoint(from:T.Vector3,reach:number,inArc:(point:T.Vector3)=>boolean) {
+    let nearest=reach, result:T.Vector3|undefined;
+    for(const body of this.bodies) {
+      if(!body.hp)continue;
+      for(const part of [body.head.skull, ...body.segments.map(s=>s.shell),body.tail.barb]) {
+        const d=part.position.distanceTo(from);
+        if(d<nearest && inArc(part.position)){nearest=d;result=part.position;}
+      }
+    }
+    return result;
+  }
+
+  cameraLandmarks(center:T.Vector3,points:T.Vector3[]) {
+    center.copy(this.focus);
+    for(const p of points)p.copy(center);
+    let n=0;
+    for(const b of this.bodies)if(b.hp>0) {
+      for(const tip of [b.head.skull.position,b.tail.barb.position]) {
+        if(n<points.length && flat(tip,center)<7)points[n++].copy(tip);
+      }
+    }
+  }
+  private follow(player:T.Vector3,dt:number) {
+    this.look.set(0,0,0);
+    let weight=0;
+    for(const b of this.bodies)if(b.hp>0) {
+      for(const ring of b.segments) {
+        const w=1/(.5+flat(ring.pos,player))**3;
+        this.look.addScaledVector(ring.shell.position,w);
+        weight+=w;
+      }
+    }
+    if(weight>0)this.focus.lerp(this.look.divideScalar(weight),-Math.expm1(-4*dt));
+  }
+
+  firstImpact(pos:T.Vector3,dx:number,dz:number) {
+    const l2=dx*dx+dz*dz;
+    if(l2<1e-12)return;
+    let best:{normal:T.Vector2;fraction:number;radius:number}|undefined;
+    for(const b of this.bodies)if(b.hp>0)for(const r of b.segments){
+      if(pos.y>r.shell.position.y+.4*b.scale)continue;
+      const radius=.24+.624*b.scale;
+      const x=pos.x-r.pos.x,z=pos.z-r.pos.z, dot=dx*x+dz*z;
+      const d=dot*dot-l2*(x*x+z*z-radius*radius);
+      if(dot>=0 || d<0)continue;
+      const fraction=Math.max(0,(-dot-Math.sqrt(d))/l2);
+      if(fraction>1 || fraction>=(best?.fraction??Infinity))continue;
+      best={normal:new T.Vector2(x+fraction*dx,z+fraction*dz).normalize(),fraction,radius};
+    }
+    return best;
+  }
+  separate(pos:T.Vector3) {
+    let moved=false;
+    for(const b of this.bodies)if(b.hp>0)for(const r of b.segments){
+      if(pos.y>r.shell.position.y+.4*b.scale)continue;
+      const min=.24+.624*b.scale,d=flat(pos,r.pos);
+      if(d>=min)continue;
+      const yaw=d<.0001 ? r.yaw+PI/2 : bearing(r.pos,pos);
+      pos.x=r.pos.x+min*sin(yaw);
+      pos.z=r.pos.z+min*cos(yaw);
+      moved=true;
+    }
+    return moved;
+  }
+
+
+  private begin(b:Crawler,kind:Attack,player:T.Vector3) {
+    b.attack={kind,age:0,target:player.clone(),spent:false};
+    b.previous=kind;
+    this.fx.sound?.("hiss",kind==="sting" ? b.tail.barb.position : b.head.mouth);
+    this.nextAttack=this.time+1.52;
+  }
+
+  private steer(b:Crawler,player:T.Vector3,dt:number) {
+    const {front,back,scale,attack}=b;
+    const origin=front.pos;
+    const before=attack ? attack.age/tempo[attack.kind].windup : 0;
+    const aim=attack?.target ?? player;
+    // Lock a little before release, so stepping out of the line works.
+    if(attack && before<.68)attack.target.copy(player);
+    const separation=flat(origin,aim)/scale;
+    const desired=bearing(origin,aim);
+    const free=!attack && b.flinch<=0;
+    const retreat=free && b.cooldown>.24 && separation<3.75;
+    const stalk=free && b.cooldown<=.24 && separation<4 && this.nextAttack>this.time;
+    const orbit=(b.index%2 ? 1 : -1);
+    const weave=.47*sin(this.time*2.05+b.phase)*smooth(separation,3,8);
+    let yaw=desired+(free ? weave : 0);
+    if(stalk)yaw+=orbit*1.46;
+    if(retreat)yaw-=orbit*.39;
+    // A short crawler presents its flank while bringing the tail around.
+    // Keep the head out of the path of the descending barb.
+    if(attack?.kind==="sting" && b.length<=3) {
+      const side=delta(desired,front.yaw)>=0 ? 1 : -1;
+      yaw=desired+side*1.93;
+    }
+    const bracing=attack?.kind==="sting" && b.length>3;
+    const tracking=attack?.kind==="sting" ? 3.8 : 2.2;
+    const rate=free ? 3.58 : (attack && !bracing && before<.76 ? tracking : 0);
+    const turn=delta(front.yaw,yaw);
+    front.yaw+=clamp(turn,-rate*dt,rate*dt);
+    const pace=retreat ? -2.48 : stalk ? 2.27 : 2.96+2.91*smooth(separation,4,10);
+    const speed=free ? pace*(1-.86*smooth(Math.abs(turn),.4,2.27)) : 0;
+    b.speed=damp(b.speed,speed,free ? 6 : 13,dt);
+    let travel=b.speed*dt;
+    if(attack?.kind==="pincers") {
+      const {windup,thrust}=tempo.pincers;
+      const lunge=(t:number)=>smooth(t,windup,windup+thrust);
+      const pull=(t:number)=>smooth(t,0,windup*.85);
+      travel+=scale*(1.55*(lunge(attack.age)-lunge(attack.age-dt))-.32*(pull(attack.age)-pull(attack.age-dt)));
+    }
+    origin.x+=sin(front.yaw)*travel;
+    origin.z+=cos(front.yaw)*travel;
+    origin.addScaledVector(b.impulse,dt);
+    b.impulse.multiplyScalar(Math.exp(-5.6*dt));
+    if(free)origin.addScaledVector(b.push,dt);
+
+    // Each tergite follows the tangent left by its predecessor, with a
+    // bend limit so a sudden about-face produces a coil rather than a fold.
+    const spacing=.96*scale;
+    this.fx.slide?.(origin,.61*scale);
+    for(let i=1;i<b.length;i++) {
+      const ring=b.segments[i],lead=b.segments[i-1];
+      const tangent=bearing(ring.pos,lead.pos);
+      ring.yaw=lead.yaw+clamp(delta(lead.yaw,tangent),-.68,.68);
+      ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
+      this.fx.slide?.(ring.pos,.56*scale);
+    }
+    const tailAim=attack?.kind==="sting" ? bearing(back.pos,attack.target) : back.yaw+PI;
+    const angle=delta(b.tail.yaw,tailAim);
+    b.tail.yaw+=clamp(angle*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
+    if(attack?.kind==="sting") {
+      const reach=clamp(flat(back.pos,attack.target)/scale-.54,.42,3.51)*scale;
+      b.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+.956*scale,back.pos.z+cos(tailAim)*reach);
+    }
+  }
+
+  private pose(b:Crawler,dt:number) {
+    const a=b.attack;
+    const time=this.time+b.phase, size=b.scale;
+    const timing=tempo[a?.kind??"pincers"];
+    const phase=a ? (a.age-timing.windup)/timing.thrust : -10;
+    const load=smooth(phase,-3.6,-.07)*(1-smooth(phase,0,.88));
+    const thrust=smooth(phase,0,1)*(1-smooth(phase,1.29,3.61));
+    const bite=a?.kind==="pincers";
+    const fold=smooth(b.defeat,0,.53);
+    const sink=3.8*smooth(b.defeat,1.24,3.06);
+    for(let i=0;i<b.length;i++){
+      const ring=b.segments[i];
+      const push=(.32+(bite ? load*.26-thrust*.36 : 0))*Math.exp(-i*.76);
+      const lift=push+(bite?0:load*.33*Math.exp(-(b.length-1-i)));
+      const foldAt=smooth(b.defeat-.034*i,0,.53);
+      const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
+      ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt,
+        i%3===0 && this.fx.dirt ? (p,yaw)=>this.fx.dirt!(p,"step",yaw,Math.abs(b.speed)) : undefined);
+    }
+    b.head.age+=dt;
+    b.tail.age+=dt;
+    b.head.pose(b.front,time,size,bite?load:0,bite?thrust:0,
+      bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold);
+    b.tail.pose(b.back,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold);
+    if(sink>0) {
+      for(const part of [...b.segments.flatMap(s=>s.parts),...b.head.parts,...b.tail.parts]){
+        part.position.y-=sink;
+        part.visible=b.defeat<3.06;
+      }
+    }
+  }
+
+  private contact(b:Crawler,player:T.Vector3) {
+    const a=b.attack!;
+    const timing=tempo[a.kind];
+    const phase=(a.age-timing.windup)/timing.thrust;
+    if(a.spent || phase<.48 || phase>1.25)return;
+    const sting=a.kind==="sting";
+    const r=b.scale;
+    const p=sting ? b.tail.tip : b.head.mouth;
+    // Test the closing space between the jaws, including the route from
+    // the mouth to the tips. For a sting only the end of the hook can hit.
+    if(sting)this.touch.copy(p);
+    else {
+      this.here.lerpVectors(b.head.tips[0],b.head.tips[1],.5);
+      this.line.set(p,this.here).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);
+    }
+    if(flat(this.touch,player)>(sting ? .62 : .69)*r+.24 ||
+      this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
+    a.spent=true;
+    const from=sting ? b.back.pos : b.front.pos;
+    const direction=new T.Vector2(player.x-from.x,player.z-from.z).normalize();
+    return {source:sting ? b.tail.barb : b.head.skull,direction,
+      damage:Math.round((sting ? 26 : 19)*Math.min(1,r)),
+      weight:sting ? heavyAttacks.acid : bossStagger};
+  }
+
+  emitHeat(heat:HeatHaze) {
+    for(const b of this.bodies) {
+      const a=b.attack;
+      if(a?.kind!=="sting")continue;
+      const windup=a.age/tempo.sting.windup, release=(a.age-tempo.sting.windup)/tempo.sting.thrust;
+      const strength=heavyHeat(windup,release);
+      if(strength>0)heat.pulseAt(b.tail.barb.position,.89*b.scale,1.85*windup,strength);
+    }
+  }
+
+  update(dt:number,player:T.Vector3,active:boolean) {
+    this.time+=dt;
+    let hit:ReturnType<CentipedeBoss["contact"]>;
+    // Rotate initiative across all survivors. The other heads circle
+    // rather than starting a wall of simultaneous windups.
+    if(active && this.time>=this.nextAttack) {
+      for(let i=0;i<this.bodies.length;i++){
+        const b=this.bodies[(i+this.turn)%this.bodies.length];
+        if(!b.hp || b.cooldown>0 || b.flinch>0 || b.attack)continue;
+        const kind=b.choose(player);
+        if(!kind)continue;
+        this.begin(b,kind,player);
+        this.turn=b.index+1;
+        break;
+      }
+    }
+    for(const b of this.bodies) {
+      if(!b.hp) {
+        if(b.defeat>=3.06)continue;
+        b.defeat+=dt;
+        for(const ring of b.segments)ring.pos.addScaledVector(b.impulse,dt);
+        b.impulse.multiplyScalar(Math.exp(-4.5*dt));
+        this.pose(b,dt);
+        continue;
+      }
+      b.scale=damp(b.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);
+      b.flinch-=dt;
+      b.cooldown-=dt;
+      b.push.set(0,0,0);
+      for(const other of this.bodies) {
+        if(!other.hp || other===b)continue;
+        for(const ring of other.segments) {
+          const away=this.scratch.subVectors(b.front.pos,ring.pos);
+          const depth=1.41*(b.scale+other.scale)-away.length();
+          if(depth>0)b.push.addScaledVector(away.normalize(),2.61*depth);
+        }
+      }
+      b.push.clampLength(0,4.2);
+      const a=b.attack;
+      if(a)a.age+=dt;
+      if(active)this.steer(b,player,dt);
+      this.pose(b,dt);
+      if(a && active) {
+        const {windup,thrust,recover}=tempo[a.kind];
+        if(a.age>=windup && a.age-dt<windup){
+          this.fx.sound?.(a.kind,a.kind==="sting" ? b.tail.barb.position : b.head.mouth);
+          this.fx.dirt?.(b.front.pos,"push",b.front.yaw,3.5);
+        }
+        if(a.kind==="sting" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
+          const at=this.here.copy(b.tail.tip).setY(groundY);
+          this.fx.dirt?.(at,"land",b.tail.yaw,4);
+          this.fx.sound?.("dig",at);
+        }
+        hit??=this.contact(b,player);
+        if(a.age>windup+thrust+recover){
+          b.attack=undefined;
+          b.cooldown=1.11;
+        }
+      }
+    }
+    this.follow(player,dt);
+    this.root.updateMatrixWorld(true);
+    return hit;
+  }
+
+  dispose() {
+    this.wounds.dispose();
+    this.model.dispose();
+  }
+}

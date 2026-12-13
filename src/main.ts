@@ -3,6 +3,7 @@ import { FairyTutorial } from "./fairyTutorial";
 import { FairyDialogue } from "./fairyDialogue";
 import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
+import { CentipedeBoss, type SegmentHit } from "./centipede";
 import { advanceAttack, heavyAttacks, greatarrowStagger, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
@@ -296,6 +297,7 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
+  { id: "centipede", label: "Centipede boss", wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingRewards: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingRewards: ["gale-gloves"] },
@@ -373,6 +375,9 @@ if (devFixtures) {
   }
 }
 let boss: Chimera | undefined;
+let elder: CentipedeBoss | undefined;
+let elderDefeatTime = 0;
+function encounterBoss() { return elder ?? boss; }
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
 const ownedRewards=new Set<RewardId>();
@@ -583,13 +588,15 @@ function setHealth(value: number, attacker?: T.Object3D) {
 function hud() {
   el("kills").textContent = String(kills).padStart(2, "0");
   const bossHud=el("boss-hud");
-  bossHud.hidden=!boss || boss.dead;
+  const opponent=encounterBoss();
+  bossHud.hidden=!opponent || opponent.dead;
   el("orbit-hint").hidden=cameraLocked();
-  if(boss) {
+  if(opponent) {
+    el("boss-name").textContent=elder ? "The Many-Handed Elder" : "The Hollow Chimera";
     const meter=el("boss-meter");
-    meter.setAttribute("aria-valuemax",String(boss.maximum));
-    meter.setAttribute("aria-valuenow",String(boss.hp));
-    el("boss-health").style.transform="scaleX("+boss.hp/boss.maximum+")";
+    meter.setAttribute("aria-valuemax",String(opponent.maximum));
+    meter.setAttribute("aria-valuenow",String(opponent.hp));
+    el("boss-health").style.transform="scaleX("+opponent.hp/opponent.maximum+")";
   }
 }
 function queueWaveLesson(touch: boolean) {
@@ -611,19 +618,21 @@ function announceWave() {
   tutorial.enterWave(wave, !fixture);
   // The wave lesson covers the whole cast in landscape on small screens.
   if (fixture?.id==="turkey-vulture" && wave===fixture.wave) return;
-  if (boss) {
+  if (encounterBoss()) {
     dialogue.clear();
-    dialogue.say(fairyWords.boss);
+    dialogue.say(elder ? fairyWords.centipede : fairyWords.boss);
   } else if (!queueWaveLesson(game.dataset.controls === "touch")) {
     dialogue.say(wave === 1 ? fairyWords.firstPack : fairyWords.moreEnemies);
   }
 }
 function livingBossBody() {
-  return boss && !boss.dead ? boss.solid : undefined;
+  const actor=encounterBoss();
+  return actor && !actor.dead ? actor.solid : undefined;
 }
 
 function cameraOpponent() {
-  return mode === "playing" && boss && !boss.dead ? boss : undefined;
+  const actor=encounterBoss();
+  return mode === "playing" && actor && !actor.dead ? actor : undefined;
 }
 
 function keeperCameraSubject() {
@@ -631,7 +640,7 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  return !!boss || !!rewardPending || !!keeperCameraSubject();
+  return !!boss || !!(elder && !elder.dead) || !!rewardPending || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -734,6 +743,9 @@ function nextWave(staged = false) {
   brushingBoss = undefined;
   boss?.dispose();
   boss=undefined;
+  elder?.dispose();
+  elder=undefined;
+  elderDefeatTime=0;
   wave++;
   if (lightingStudy()) { queued=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
@@ -742,7 +754,20 @@ function nextWave(staged = false) {
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
-  if(wave%5===0){
+  if(devFixtures && fixture?.id==="centipede" && wave===fixture.wave) {
+    queued=0;
+    camera.updateMatrixWorld();
+    spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    const entry=new T.Vector3();
+    const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3);
+    // The Elder's face looks along local +Z, opposite the Chimera rig.
+    elder=new CentipedeBoss(entry,yaw-Math.PI,{
+      dirt:groundDirt.pawContact.bind(groundDirt),
+      slide:trees.slide.bind(trees),
+      sound:sound.centipede.bind(sound),
+    });
+    scene.add(elder.root);
+  } else if(wave%5===0){
     queued=0;
     boss=preparedBoss ?? createChimera();
     preparedBoss=undefined;
@@ -1264,7 +1289,7 @@ function strike(x: number, z: number) {
     heading = stickHeading(x, z);
   } else {
     let best = 3.6 + (hero.bladeTip.position.y - greatsword.tip);
-    const target=boss?.aimPoint(player,best,withinArmReach);
+    const target=encounterBoss()?.aimPoint(player,best,withinArmReach);
     if(target) {
       best=player.distanceTo(target);
       heading=angle(target.x-player.x,target.z-player.z);
@@ -1672,6 +1697,7 @@ function advanceSlamWave(dt:number) {
   }
   if(boss && !boss.dead && !waveStruck.has(boss) && boss.catchGroundWave(slamWave.center,previous,slamWave.front))
     waveStruck.add(boss);
+  elder?.shockwave(slamWave.center,previous,slamWave.front,strikeNumber);
   if(!slamWave.mesh.visible)waveStruck.clear();
 }
 const skidApproach = new SkidApproach();
@@ -1787,6 +1813,27 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
   hud();
 }
 
+function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:T.Triangle;strike:number}) {
+  const outcome=actor.damage(hit,blast ? bombDamage : attack.damage,blow,blast?.patch ?? bladeStart,
+    blast?.patch ?? bladeFinish,blast ? undefined : strikeNumber,!!gait.special || !!blast);
+  if(!outcome)return;
+  const {split,killed}=outcome;
+  if(!blast) {
+    sound.cut(hit.point,Math.min(1,blow.speed/16),split || killed);
+    fighterBlood.hit(blow,split || killed);
+  }
+  shake=Math.max(shake,split || killed ? .16 : .069);
+  const receiver=killed && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
+  if(actor.dead) {
+    kills++;
+    actor.wounds.highlight(killFlash.trigger(blast?.strike ?? strikeNumber,clock));
+    dialogue.clear();
+    dialogue.say(fairyWords.elderVictory);
+  } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
+  sprayHit(blow,split || killed,actor.wounds.blood,receiver);
+  hud();
+}
+
 function detonateBomb(center:T.Vector3, strike:number) {
   groundDirt.waveCrest(center,.60,blastRadius);
   groundDirt.waveCrest(center,blastStaggerRadius,blastStaggerRadius);
@@ -1807,6 +1854,12 @@ function detonateBomb(center:T.Vector3, strike:number) {
     const {blow,patch}=blastBlow(center,hit.point);
     if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
     damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,strike);
+  }
+  if(elder && !elder.dead) {
+    for(const hit of elder.blastContacts(center,blastRadius,blastStaggerRadius)) {
+      const {blow,patch}=blastBlow(center,hit.point);
+      strikeElder(elder,hit,blow,{patch,strike});
+    }
   }
   if(boss && !boss.dead){
     const hit=blastContact(boss.bones,center);
@@ -1885,6 +1938,10 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
     inReach, (point, felled) => sound.wood(point, felled), swordHitbox);
   if (wood) {
     shake = Math.max(shake, wood === "felled" ? .12 : .045);
+  }
+  if(elder && !elder.dead) {
+    for(const hit of elder.bladeContacts(swordHitbox,strikeNumber,inReach))
+      strikeElder(elder,hit,swordBlow(hit.point,dt));
   }
   if(boss && !boss.dead && swordHitbox.bounds.distanceToPoint(boss.root.position)<4*boss.size+.6) {
     boss.jostleHeads(bladeStart,bladeFinish,dt,jostledHeads,inReach,swordHitbox);
@@ -2849,17 +2906,32 @@ function archerLane(px:number,pz:number,distance:number,side:number) {
   return laneMotion.set((px*radial-pz*tangent)/distance,(pz*radial+px*tangent)/distance);
 }
 
+function finishBossEncounter(position:T.Vector3) {
+  if(!firstBossDefeated) {
+    firstBossDefeated=true;
+    spawnBag.length=0;
+  }
+  healing.start(health,maxHealth,"boss");
+  rewardPending=position.clone();
+}
+function updateElder(actor:CentipedeBoss,dt:number) {
+  const hit=actor.update(dt,player,health>0 && !actor.dead);
+  if(hit)hurtHero(hit.damage,hit.source,{strength:1.12,direction:hit.direction,weight:hit.weight});
+  if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
+  if(!actor.dead)return;
+  elderDefeatTime+=dt;
+  if(health>0 && !firstBossDefeated && elderDefeatTime>=.81)finishBossEncounter(actor.deathPosition);
+  if(elderDefeatTime>3.15) {
+    actor.dispose();
+    elder=undefined;
+  }
+}
 function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end)))) {
-        if (!firstBossDefeated) {
-          firstBossDefeated = true;
-          spawnBag.length = 0;
-        }
-        healing.start(health, maxHealth, "boss");
-        rewardPending=boss.root.position.clone();
+        finishBossEncounter(boss.root.position);
         addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse), bossBloodReceiver);
         fatalBossCut=undefined;
         boss=undefined;
@@ -3243,7 +3315,7 @@ function prepareHeat() {
   heat.begin();
   if (mode==="dead" || mode==="dying") return;
   rageSteam.heat(heat,clock);
-  boss?.emitHeat(heat);
+  encounterBoss()?.emitHeat(heat);
   for (const e of enemies) {
     if (e.fig.archer?.move==="stomp" && e.fig.roarMouth) {
       heat.add(e.fig.roarMouth,.92,e.cycle/.49,(e.cycle-.49)/.17);
@@ -3255,7 +3327,7 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if (fatalBossCut) return;
+  if (fatalBossCut || (elder && !firstBossDefeated)) return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3400,7 +3472,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || footworkStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   trees.update(player);
@@ -3554,7 +3626,8 @@ function renderFrame(now: number) {
   }
   redraw = false;
   if (mode === "playing" && !lightingStudy() && !practice) {
-    const remaining = boss ? boss.hp/boss.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
+    const actor=encounterBoss();
+    const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
     syncWorldLighting();
   }
@@ -3581,8 +3654,9 @@ function renderFrame(now: number) {
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
+        if(elder)updateElder(elder,step);
         if(reward)reward.update(step,!!pickup);
-        else if(!rewardPending)updateEnemies(step);
+        else if(!rewardPending && !elder)updateEnemies(step);
         const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
         if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}
         rageSteam.update(step,clock);
@@ -3640,7 +3714,7 @@ function renderFrame(now: number) {
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(player);
-  shadows.update(renderer, hero, enemies,boss,deaths,reward?.keeper);
+  shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
   prepareHeat();
   resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
 }

@@ -12,6 +12,9 @@ function line(text: string, delivery: Delivery = "explain"): FairyText {
 export const fairyWords = {
   invitation: line("Go on, choose a gift!", "invite"),
   boss: line("Look out! The Hollow Chimera!", "alert"),
+  centipede: line("Watch both ends!", "alert"),
+  split: line("Another head!", "alert"),
+  elderVictory: line("The last of them has fallen!", "relief"),
   firstPack: line("Listen. Something’s coming.", "alert"),
   moreEnemies: line("I hear more of them coming!", "alert"),
   noGifts: line("You’ve claimed every gift he carries.", "relief"),
