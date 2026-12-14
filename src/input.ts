@@ -80,15 +80,18 @@ export class Controls {
       this.resetPads.push(reset);
       const drag = (event: PointerEvent) => {
         const rect = pad.getBoundingClientRect();
-        const r = rect.width * 0.37;
+        const travel = pad.offsetWidth * .37;
+        const r = rect.width * .37;
         value
           .set(
             (event.clientX - rect.left - rect.width / 2) / r,
             (event.clientY - rect.top - rect.height / 2) / r,
           )
           .clampLength(0, 1);
+        // Pointer coordinates use the displayed rect, but the knob moves in
+        // local CSS pixels even when the page has been counter-scaled.
         knob.style.transform =
-          "translate(" + value.x * r + "px," + value.y * r + "px)";
+          "translate(" + value.x * travel + "px," + value.y * travel + "px)";
         if (sword)traceAttack(value.x,value.y,event.timeStamp);
         if (sword && value.length() > 0.38 && !engaged) {
           crossed = true;

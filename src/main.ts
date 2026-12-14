@@ -79,19 +79,6 @@ import { createGround, groundY } from "./world";
 
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
-// Safari exposes pinch separately from the pointer events used by both sticks.
-for (const name of ["gesturestart", "gesturechange", "gestureend"]) {
-  game.addEventListener(name, (event) => event.preventDefault(), {
-    passive: false,
-  });
-}
-game.addEventListener(
-  "wheel",
-  (event) => {
-    if (event.ctrlKey) event.preventDefault();
-  },
-  { passive: false },
-);
 
 const action = el("action") as HTMLButtonElement;
 const replaceDialog = el("replace-run") as HTMLDialogElement;
@@ -1555,7 +1542,7 @@ canvas.onpointermove = (e) => {
     dir.normalize();
     if (dir.lengthSq() > 0) refineAim(dir.x,dir.y);
   } else if (e.pointerId === lookPointer) {
-    if (!cameraLocked()) cameraYaw -= (e.clientX - lookX) * 0.008;
+    if (!cameraLocked()) cameraYaw -= (e.clientX - lookX) * (window.visualViewport?.scale ?? 1) * 0.008;
     lookX = e.clientX;
   }
 };

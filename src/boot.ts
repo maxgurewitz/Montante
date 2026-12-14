@@ -1,5 +1,8 @@
+import { lockGameViewport } from "./viewport";
+
 const game = document.getElementById("game")!;
 const status = document.getElementById("subtitle")!;
+lockGameViewport(game);
 
 async function start() {
   try {

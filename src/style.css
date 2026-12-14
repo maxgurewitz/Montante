@@ -25,6 +25,16 @@ body {
 main {
   position: relative;
 }
+/* Modal dialogs are in the browser's top layer, outside the game's transform. */
+#game, .game-dialog:modal {
+  transform: var(--viewport-correction, none);
+}
+.game-dialog {
+  touch-action: pan-y;
+}
+canvas, #pads, #reward-choices {
+  touch-action: none;
+}
 /* This 2:1 capture of the starting ground uses the widest desktop lens (.74).
    Crop it around the same center and zoom as gameplayZoom() on first paint. */
 #game:is([data-boot="loading"], [data-mode="ready"]) {
