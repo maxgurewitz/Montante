@@ -781,22 +781,45 @@ test("fine hairs emerge from both sides of the dorsal seam and sweep back over t
   assert.equal(sides.size,2);
 });
 
-test("the crown clears the scalp and stays seated through a bite, recoil and brood growth",t=>{
+// Compare the outer face of the helmet to the actual oriented ellipsoids
+// in the moving part. The ring and nape rotate independently of the scalp.
+function assertCrownClear(samples,crown,part) {
+  const {center,radii,rotation}=part.geometry.attributes;
+  const local=new Matrix4().copy(part.matrixWorld).invert().multiply(crown.matrixWorld);
+  const points=samples.map(p=>p.clone().applyMatrix4(local)).filter(p=>part.geometry.boundingBox.containsPoint(p));
+  const origin=new Vector3(),delta=new Vector3(),size=new Vector3(),inv=new Quaternion();
+  for(let i=0;i<center.count;i++){
+    origin.fromBufferAttribute(center,i);
+    size.fromBufferAttribute(radii,i);
+    inv.fromBufferAttribute(rotation,i).invert();
+    const radius=Math.max(size.x,size.y,size.z);
+    for(const point of points){
+      if(origin.distanceToSquared(point)>radius*radius)continue;
+      assert.ok(delta.subVectors(point,origin).applyQuaternion(inv).divide(size).lengthSq()>1,
+        part.name+" broke through the head plate");
+    }
+  }
+}
+
+test("the crown clears the scalp and collar through a bite, recoil and brood growth",t=>{
   const actor=inCombat(t),parent=actor.bodies[0];
   cut(actor,parent,4,1);
   assert.ok(cut(actor,parent,4,2).split);
+  assert.equal(parent.front.shell.geometry,actor.bodies[1].front.shell.geometry);
+  assert.notEqual(parent.front.shell.geometry,parent.segments[1].shell.geometry);
   for(const b of actor.bodies){
     const h=b.head,cap=h.crown.geometry.attributes,skin=h.skull.geometry.attributes.center;
     // Check along the outer shell's normals. The sides behind the ears
     // are close to vertical, so a height comparison misses those cuts.
     const scalp=Array.from({length:skin.count},(_,i)=>new Vector3().fromBufferAttribute(skin,i))
       .filter(p=>p.y>-.18 && p.z<.35);
-    const p=new Vector3(),normal=new Vector3(),q=new Quaternion(),behindEars=new Set();
+    const p=new Vector3(),normal=new Vector3(),q=new Quaternion(),behindEars=new Set(),surface=[];
     let point=0,flank=0;
     for(let i=0;i<cap.center.count;i++){
       if(cap.radii.getZ(i)>.02)continue; // The rolled rim seats into the skin.
       p.fromBufferAttribute(cap.center,i);
       normal.set(0,0,1).applyQuaternion(q.fromBufferAttribute(cap.rotation,i));
+      surface.push(p.clone().addScaledVector(normal,cap.radii.getZ(i)));
       let closest=scalp[0],distance=Infinity;
       for(const sample of scalp){
         const d=p.distanceToSquared(sample);
@@ -809,19 +832,22 @@ test("the crown clears the scalp and stays seated through a bite, recoil and bro
     }
     assert.ok(point>flank+.1);
     assert.equal(behindEars.size,2);
-    for(const [age,load,snap,turn,recoil] of [
+    for(const [age,load,snap,turn,recoil,lift=0] of [
       [.12,0,0,0,0],[.34,0,0,0,0],[1,0,0,.94,0],[1,0,0,-.94,0],
-      [1,1,0,0,0],[1,0,1,0,0],[1,0,0,0,.5],
+      [1,1,0,0,0,.21],[1,1,0,0,.5,.21],[1,1,0,0,0,-.073],[1,0,1,0,0],[1,0,0,0,.5],
     ]){
       h.age=h.original?2:age;
       b.front.recoil=recoil;
-      h.pose(b.front,age,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
+      b.front.pose(0,b.scale,1.5,lift,0,turn?1:0);
+      h.pose(b.front,1.5,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
       actor.root.updateMatrixWorld(true);
       assert.ok(h.crown.matrixWorld.equals(h.skull.matrixWorld));
-      const rear=new Vector3(0,.467,.04).applyMatrix4(b.front.shell.matrixWorld);
-      const front=new Vector3(0,0,1).applyMatrix4(h.napePlate.matrixWorld);
-      assert.ok(rear.distanceTo(h.napePlate.position)<1e-5);
-      assert.ok(front.distanceTo(new Vector3(0,.276,-.266).applyMatrix4(h.skull.matrixWorld))<1e-5);
+      for(const part of [b.front.shell,h.neck,h.napePlate])assertCrownClear(surface,h.crown,part);
+      // Both ends of the sliding plate must stay tucked into their seats.
+      const rear=b.front.shell.worldToLocal(h.napePlate.getWorldPosition(new Vector3()));
+      const front=h.skull.worldToLocal(new Vector3(0,0,1).applyMatrix4(h.napePlate.matrixWorld));
+      assert.ok(rear.distanceTo(new Vector3(0,.23,.08))<.03);
+      assert.ok(Math.abs(front.x)<.01 && front.z>-.53 && front.z<-.40 && front.y>.11 && front.y<.26);
     }
   }
 });

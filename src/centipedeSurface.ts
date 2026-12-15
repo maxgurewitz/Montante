@@ -115,7 +115,10 @@ vec3 elderSkin(vec3 p,vec3 eye,float finish,vec3 tint,out float gloss,out float 
     if(finish<.21)return vec3(.37,.133,.029)*elderGrain(rib);
     return mix(jet,russet*.62,smoothstep(.53,.97,t))*elderGrain(horn);
   }
-  if(kind==${elderPart.neck}.)return jet*elderGrain(dark);
+  if(kind==${elderPart.neck}.) {
+    gloss=.09;
+    return vec3(.019,.008,.01)*elderGrain(dark);
+  }
   if(kind==${elderPart.upper}.) {
     float joint=smoothstep(.03,.39,p.z)*(1.-smoothstep(.83,.98,p.z));
     return mix(vec3(.037,.007,.005),russet,joint)*(.52+.39*elderGrain(rib));
@@ -143,6 +146,13 @@ vec3 elderSkin(vec3 p,vec3 eye,float finish,vec3 tint,out float gloss,out float 
 `;
 
 export const elderLighting = /* glsl */`
+  // A faded splat edge can write depth before its neighbors fill it in,
+  // revealing dots of scalp along the prow. Keep the shell's transmission
+  // in the lighting, with solid coverage inside the helmet silhouette.
+  if(elderLink.x==${elderPart.crown}. || elderLink.x==${elderPart.napePlate}.){
+    if(rr>=1.)discard;
+    opacity=1.;
+  }
   if(metal>=0.){
     float gloss,thin;
     vec3 eye=normalize(transpose(mat3(modelViewMatrix))*vec3(-cameraSlope,1.));

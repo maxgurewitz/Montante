@@ -191,6 +191,7 @@ export class CentipedeBoss {
     }
     const {head,tail}=this.kit();
     const parent=new Crawler(rings,head,tail,this.maximum,0);
+    this.model.fitCollar(parent.front.shell);
     parent.scale=elderSize;
     this.bodies.push(parent);
     this.hunter=parent;
@@ -219,6 +220,7 @@ export class CentipedeBoss {
     this.fx.ichor?.("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw);
     const fresh=this.kit();
     const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
+    this.model.fitCollar(child.front.shell);
     child.lastSwing=body.lastSwing;
     body.tail=fresh.tail;
     body.fitHull();

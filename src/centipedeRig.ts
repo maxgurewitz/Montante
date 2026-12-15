@@ -276,10 +276,15 @@ export class ElderHead {
     const growth=smooth(this.age,.04,.51);
     const r=size*(.015+.985*growth);
     const tense=display?.tension ?? 0, clench=display?.clench ?? 0;
-    const yaw=link.yaw+tense*(display?.turn ?? 0);
+    const turn=tense*(display?.turn ?? 0), yaw=link.yaw+turn, bend=1-cos(turn);
     const recoil=sin(PI*link.recoil);
-    const reach=.86-.17*load+.69*snap+.09*clench;
-    this.skull.position.set(.037*sin(time*4)*(1-tense),0,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
+    // Pivot at the collar instead of swinging the whole head around the
+    // center of the first ring. Keep the socket offset as a new head grows.
+    const socket=.23*link.shell.scale.x;
+    const reach=T.MathUtils.lerp(socket+(.69-.095*load)*r,1.55*r,snap);
+    // Extend the outside of the bend so the ear clears the arm socket.
+    this.skull.position.set(r*(.037*sin(time*4)*(1-tense)+.54*sin(turn)),0,
+      reach+r*(.09*clench+.35*bend+.082*recoil*load)).applyAxisAngle(up,link.yaw).add(link.shell.position);
     this.skull.rotation.set(-.11-.29*load+.225*snap-.20*recoil+.64*fold-.18*tense+.09*clench,yaw+.048*sin(2*time)*(1-tense),
       .103*cos(time*1.88)*(1-tense)+.19*recoil+1.45*fold,"YXZ");
     this.skull.scale.set(1.34*r,1.07*r,1.19*r);
@@ -299,14 +304,23 @@ export class ElderHead {
     this.skull.position.y+=lift;
     this.jaw.position.y+=lift;
     this.skull.updateMatrix();
-    span(this.neck,link.shell.position,this.skull.position,r,yaw);
+    const collar=Math.min(link.shell.scale.x,r);
+    this.crest.set(0,-.1,-.308).applyMatrix4(this.skull.matrix);
+    span(this.neck,link.shell.position,this.crest,collar,yaw);
+    // Fold the soft neck down as the chin draws back. The nape plate
+    // pivots downward here, even while the shoulders are rising.
+    const tuck=load*(1-snap);
+    this.neck.scale.x*=1-.92*bend;
+    this.neck.scale.y*=.83-.48*tuck;
+    this.neck.position.y-=r*(.108*tuck+.05*recoil+.092*bend);
     // Keep the entire lip in skull space through roll, jaw lift and growth.
     this.crown.position.copy(this.skull.position);
     this.crown.quaternion.copy(this.skull.quaternion);
     this.crown.scale.copy(this.skull.scale);
-    this.crest.set(0,.276,-.266).applyMatrix4(this.skull.matrix);
-    this.nape.set(0,.467,.04).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
-    span(this.napePlate,this.nape,this.crest,r,yaw);
+    this.crest.set(0,.205+.032*snap-.038*tuck-.034*recoil,-.434-.078*tuck).applyMatrix4(this.skull.matrix);
+    this.nape.set(0,.228,.082).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
+    span(this.napePlate,this.nape,this.crest,collar,yaw);
+    this.napePlate.scale.x*=1-1.1*bend;
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {

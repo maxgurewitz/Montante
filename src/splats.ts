@@ -1335,6 +1335,10 @@ void main() {
       vec2 scalp=vec2(.5-.59*surface.x,.21+.27*surface.z);
       vec4 hide=studyView(2.,scalp);
       pigment=mix(pigment,hide.rgb,crown*hide.a);
+      // The fold behind the ears turns into dark neck tissue beneath
+      // the helmet. It is exposed when the head stretches out to bite.
+      float nape=smoothstep(.315,.398,-surface.z+.014*(coarse-.5));
+      pigment=mix(pigment,vec3(.013,.006,.008)*(.68+.6*coarse),nape);
       // Recess the amber roots in the brow rather than leaving pale hair
       // from the projected face underneath the moving feelers.
       float arch=surface.y-.28-.21*abs(surface.x);

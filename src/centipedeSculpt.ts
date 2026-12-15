@@ -5,7 +5,7 @@ import { orbitalSculpt } from "./chimeraEyes";
 import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
 import study from "./creatures/centipede.json";
 import { enemyAtlas } from "./enemyAtlases";
-import { cloud } from "./splats";
+import { cloud, splatGeometry } from "./splats";
 import { prepareSkinCells } from "./skinCells";
 
 type Point = [number,number,number];
@@ -204,7 +204,7 @@ function crown(s:Carving) {
       .addScaledVector(rear.getPoint(a),t*(2*t-1));
     p.x*=Math.sign(u);
     return p;
-  },48,16,{thickness:.0035,frontRim:true});
+  },56,20,{thickness:.004,frontRim:true,helmet:true});
 }
 
 // Only this rear piece telescopes. Its narrow end slides beneath the
@@ -212,27 +212,33 @@ function crown(s:Carving) {
 function napePlate(s:Carving) {
   const surface=(u:number,t:number)=>{
     const a=u*1.36, edge=Math.abs(u), keel=Math.exp(-u*u*74);
-    const width=.526-.218*t*t;
+    const width=.424+.042*sin(PI*t)-.161*t*t;
     const z=t+.085*edge**4*(1-t)-.05*u*u*t;
-    const y=.042*sin(PI*t)+(.33-.15*t)*(cos(a)-1)
-      +.031*keel*(1-.74*t)+.019*edge**8;
+    const y=.046*sin(PI*t)+(.321-.17*t)*(cos(a)-1)
+      +.02*keel*(1-.74*t)+.019*edge**8;
     return new T.Vector3(width*sin(a),y,z);
   };
-  plate(s,(u,t)=>surface(u,1-t),28,14,{thickness:.006});
+  plate(s,(u,t)=>surface(u,1-t),28,14,{thickness:.006,helmet:true});
 }
 
-function trunk(s:Carving) {
+function trunk(s:Carving,collar=false) {
   // A muscular ring under the overhang. The outer lip sits higher than
   // the leading bevel of the next ring, including when the spine curves.
+  const front:TubeRing[]=collar
+    ? [[0,-.081,.014,.558,.347],[0,-.095,.083,.452,.258],[0,-.079,.13,.192,.136]]
+    : [[0,-.073,.286,.542,.407],[0,-.048,.535,.449,.335],[0,0,.642,.16,.172]];
   s.form([[0,-.025,-.661,.27,.225],[0,-.064,-.462,.54,.383],[0,-.061,-.14,.62,.411],
-    [0,-.073,.286,.542,.407],[0,-.048,.535,.449,.335],[0,0,.642,.16,.172]],tendon,22,11);
+    ...front],tendon,22,11);
   // Across the transverse arch, the crest, fluted flanks and raised
   // trailing edge share one surface. Sweep each corner into a hooked spur.
   const cap=(u:number,t:number)=>{
     const a=u*1.65, edge=Math.abs(u), crest=Math.exp(-u*u*130);
     const spur=Math.pow(edge,7)*Math.pow(t,5);
     const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
-    const z=.541-t*1.112-.098*edge-.182*spur-.062*crest;
+    // The first ring ends in a socket. Leave the rear overlap and hairs
+    // in their usual positions while cutting back the lip under the head.
+    const socket=collar ? (.446+.051*edge-.052*crest)*(1-t)**2 : 0;
+    const z=.541-t*1.112-.098*edge-.182*spur-.062*crest-socket;
     // Keep a broad, nearly flat table across the back, turning down
     // steeply only at the flanks. The lower belly stays on the ground.
     const arch=cos(a)*(1+.31*sin(a)**2);
@@ -240,7 +246,7 @@ function trunk(s:Carving) {
       +.085*spur+.018*Math.exp(-((t-.93)**2)/.0028);
     return new T.Vector3(x,y,z);
   };
-  plate(s,cap,36,16);
+  plate(s,cap,36,16,{frontRim:collar});
   for(const k of sides) {
     // Root fine setae just under the overlapping lip. They fan out along
     // its curved seam and sweep back over the next moving shield.
@@ -260,7 +266,7 @@ function trunk(s:Carving) {
         .0044,i%5 ? 0x56372b : 0x98673b);
     }
     // Socket flanges overlap the soft underside and encircle the upper arm.
-    s.form([[k*.417,.081,.175,.142,.205],[k*.556,.012,.034,.18,.211],
+    s.form([[k*.417,.081,collar ? -.041 : .175,.142,.205],[k*.556,.012,collar ? -.068 : .034,.18,.211],
       [k*.667,-.086,-.166,.117,.15],[k*.774,-.041,-.476,.003,.007]],band,13,9,.41);
     s.form([[k*.588,.131,-.121,.089,.108],[k*.706,.155,-.328,.069,.064],
       [k*.802,.19,-.527,.041,.036],[k*.825,.247,-.693,.004,.004]],bone,10,7,.45);
@@ -342,33 +348,35 @@ function barb(s:Carving) {
 }
 
 function plate(s:Carving,cap:(u:number,t:number)=>T.Vector3,n:number,rows:number,
-  {thickness=.013,frontRim=false}={}) {
+  {thickness=.013,frontRim=false,helmet=false}={}) {
+  // Thin helmet surfaces need more overlap at grazing angles, with
+  // the rolled edge tucked below the face of the plate.
+  const cover=helmet ? 1.22 : 1;
   for(let j=0;j<=rows;j++)for(let i=0;i<=n;i++){
     const u=i*2/n-1, t=j/rows;
     const a=cap(u+1/n,t).sub(cap(u-1/n,t));
     const b=cap(u,t+.5/rows).sub(cap(u,t-.5/rows));
-    // Shorten the leading samples to preserve the point of the crown.
-    const w=a.length(),h=b.length()*(frontRim && j===0 ? .57 : 1);
+    const w=a.length(),h=b.length()*(frontRim && j===0 ? .72 : 1);
     const normal=new T.Vector3().crossVectors(a,b).normalize();
     a.normalize();
     const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a,b.crossVectors(normal,a),normal));
-    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,thickness],q,c:band,m:.31,rough:.29});
+    s.splats.push({p:cap(u,t).toArray(),s:[w*.99*cover,h*.95*cover,thickness],q,c:band,m:.31,rough:.29});
     if((frontRim && j===0) || j===rows || i===0 || i===n) {
       const rim=cap(u,frontRim && j===0 ? .36/rows : t);
-      s.splats.push({p:rim.addScaledVector(normal,-.043).toArray(),
-        s:[w*.86,h*.81,.044+thickness],q,c:bone,m:.42,rough:.36});
+      s.splats.push({p:rim.addScaledVector(normal,helmet ? -.05 : -.043).toArray(),
+        s:[w*.86*cover,h*.81*cover,.044+thickness],q,c:bone,m:.42,rough:.36});
     }
   }
 }
 
 function neck(s:Carving) {
-  s.form([[0,0,-.087,.289,.257],[0,0,.221,.46,.415],
-    [0,.028,.643,.359,.299],[0,.019,1.05,.296,.26]],0x814733,15,9);
+  // Keep the tendon and lateral folds below the sliding nape shield,
+  // including when the head rocks back against the collar.
+  s.form([[0,-.043,-.087,.289,.233],[0,-.041,.221,.341,.296],
+    [0,-.026,.643,.307,.234],[0,-.013,1.05,.232,.19]],0x814733,15,9);
   for(const k of sides) {
-    s.thread([[k*.311,.113,.11],[k*.361,.152,.282],
-      [k*.304,.105,.684],[k*.263,.031,.969]],.058,0xb27350);
-    s.form([[k*.32,.123,.079,.063,.071],[k*.508,.237,.164,.088,.104],
-      [k*.629,.384,.101,.053,.068],[k*.73,.579,-.06,.012,.009]],band,9,6,.27);
+    s.thread([[k*.281,.036,.11],[k*.312,.059,.282],
+      [k*.281,.033,.684],[k*.219,.007,.969]],.041,0xb27350);
   }
 }
 
@@ -389,6 +397,19 @@ export class CentipedeSculpt {
   readonly bones:{node:T.Mesh}[] = [];
   private readonly eyeMaterials:T.ShaderMaterial[]=[];
   private readonly templates = new Map<string,T.Mesh>();
+  private collar?:T.BufferGeometry;
+
+  // A split promotes an existing ring. Retain its mesh, material and
+  // wound bindings, sharing the same fitted socket across all heads.
+  fitCollar(shell:T.Mesh) {
+    if(!this.collar) {
+      const sculpt=new Carving();
+      trunk(sculpt,true);
+      this.collar=splatGeometry(sculpt.splats);
+      prepareSkinCells(this.collar);
+    }
+    shell.geometry=this.collar;
+  }
 
   part(name:keyof typeof shapes,side=1) {
     const key=side<0 ? name+"-left" : name;
@@ -446,6 +467,7 @@ export class CentipedeSculpt {
 
   dispose() {
     this.root.removeFromParent();
+    this.collar?.dispose();
     for(const m of this.eyeMaterials)m.dispose();
     for(const mesh of this.templates.values()) {
       mesh.geometry.dispose();
