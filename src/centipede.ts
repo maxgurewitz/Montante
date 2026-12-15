@@ -28,6 +28,7 @@ const deathJets=[3,1,2,0], burstTime=1.04;
 const crawlSpeed=1.2;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4;
+const huntDuration=10;
 const tempo={
   // Stretch only the forward surge. Its peak speed scales inversely
   // with duration, retaining the same distance at 60% of the old peak.
@@ -145,11 +146,11 @@ export class CentipedeBoss {
   private clackSpeed=0;
   private clackSize=1;
   private nextAttack=0;
-  private turn=0;
   private regroup=false;
   private readonly pack:Crawler[]=[];
   private hunter?:Crawler;
-  private huntUntil=0;
+  private huntRemaining=0;
+  private chargeUsed=false;
   private readonly waypoint=v();
   private readonly look=v();
   private readonly focus=v();
@@ -453,28 +454,29 @@ export class CentipedeBoss {
     }
     if(pack.length<2)return;
     for(const b of pack)b.sector+=dt*.36;
-    // Keep one attacker through its approach and recovery. Do not let a
-    // defensive sting elsewhere steal its turn or start a second charge.
-    if(this.hunter?.hp && this.hunter.escape<=0 && (this.hunter.attack || this.time<this.huntUntil))return;
-    this.hunter=undefined;
-    for(let i=0;i<this.bodies.length;i++) {
-      const b=this.bodies[(this.turn+i)%this.bodies.length];
-      if(b.hp>0 && !b.attack && b.escape<=0 && b.cooldown<.55) {
+    // Rotate by head identity, independent of changing positions in the
+    // formation. A split or stagger preserves the surviving head's turn.
+    if(!this.hunter?.hp || this.huntRemaining<=1e-8) {
+      const next=(this.hunter?.index ?? -1)+1;
+      const overrun=this.hunter?.hp ? Math.min(0,this.huntRemaining) : 0;
+      for(let i=0;i<this.bodies.length;i++) {
+        const b=this.bodies[(next+i)%this.bodies.length];
+        if(!b.hp)continue;
         this.hunter=b;
-        this.turn=(b.index+1)%this.bodies.length;
-        this.huntUntil=this.time+4.8;
         break;
       }
+      this.huntRemaining=huntDuration+overrun;
+      this.chargeUsed=false;
     }
+    this.huntRemaining-=dt;
   }
 
   private begin(b:Crawler,kind:Attack,player:T.Vector3) {
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
     b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
-    if(kind==="charge")b.chargeRest=7;
-    if(this.hunter===b) {
-      const {windup,thrust,recover}=tempo[kind];
-      this.huntUntil=this.time+windup+thrust+recover;
+    if(kind==="charge") {
+      b.chargeRest=7;
+      if(b===this.hunter)this.chargeUsed=true;
     }
     this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
@@ -740,7 +742,11 @@ export class CentipedeBoss {
         const b=i<0 ? this.hunter : this.bodies[i];
         if(!b || (i>=0 && b===this.hunter))continue;
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        const kind=b.choose(player,this.pack.length<2 || b===this.hunter);
+        // Let a late rush finish across a handoff before another begins.
+        // A lone crawler uses just its own charge cooldown.
+        const canCharge=this.pack.length<2 || (b===this.hunter && !this.chargeUsed &&
+          !this.pack.some(other=>other.attack?.kind==="charge"));
+        const kind=b.choose(player,canCharge);
         if(!kind)continue;
         this.begin(b,kind,player);
         break;

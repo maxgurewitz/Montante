@@ -342,7 +342,7 @@ test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
   assert.ok(bearings().every((v,i)=>v.length()>before[i].length()+1.4));
   const attacking=new Set();
   let flanked=0;
-  for(let i=0;i<360;i++) {
+  for(let i=0;i<60*15;i++) {
     boss.update(1/60,player,true);
     const [a,b]=bearings();
     if(a.normalize().dot(b.normalize())<-.7)flanked++;
@@ -352,24 +352,28 @@ test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
   assert.equal(attacking.size,2);
 });
 
-test("eight crawlers keep clear from head to fork and take turns rushing from a wide orbit",t=>{
+test("eight crawlers keep clear and rotate ten-second hunts with at most one charge apiece",t=>{
   const boss=spawn(t),player=new Vector3(2,0,-14);
   for(let i=0;i<14;i++){
     const b=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
     cut(boss,b,b.length/2,i);
   }
-  const charges=new Set();
+  const charges=[],turns=[];
   let far=0,total=0;
-  for(let i=0;i<24*32;i++){
-    if(i>24*27)player.set(8*Math.sin(i*.05),0,-14+6*Math.cos(i*.06));
+  for(let i=0;i<24*85;i++){
+    if(i>24*80)player.set(8*Math.sin(i*.05),0,-14+6*Math.cos(i*.06));
     boss.update(1/24,player,true);
+    const turn=Math.floor(i/(24*10));
+    assert.equal(boss.hunter.index,turn%8);
+    if(turns.at(-1)!==boss.hunter.index)turns.push(boss.hunter.index);
     if(i<24)continue;
     for(const b of boss.bodies){
-      if(b.attack?.kind==="charge"){
-        assert.equal(b.index,boss.hunter?.index);
-        charges.add(b.index);
+      if(b.attack?.kind==="charge" && b.attack.age===1/24){
+        assert.equal(b.index,boss.hunter.index);
+        assert.equal(charges[turn],undefined);
+        charges[turn]=b.index;
       }
-      if(b!==boss.hunter && i>24*5 && i<=24*27){
+      if(b!==boss.hunter && i>24*5 && i<=24*80){
         if(b.front.pos.distanceTo(player)>8)far++;
         total++;
       }
@@ -381,8 +385,57 @@ test("eight crawlers keep clear from head to fork and take turns rushing from a 
       }
     }
   }
-  assert.equal(charges.size,8);
+  assert.deepEqual(turns,[0,1,2,3,4,5,6,7,0]);
+  assert.deepEqual(charges.slice(0,8),turns.slice(0,8));
   assert.ok(far/total>.85);
+});
+
+test("splitting the attacker preserves its turn and spent charge even after the normal cooldown",t=>{
+  const boss=spawn(t),b=boss.bodies[0],player=new Vector3();
+  cut(boss,b,0,1);
+  cut(boss,b,1,2);
+  let starts=0;
+  for(let i=0;i<600;i++){
+    if(i===300){
+      cut(boss,b,0,3);
+      cut(boss,b,1,4);
+    }
+    // Keep offering a clear shot, even once the seven-second timer expires.
+    player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
+    boss.update(1/60,player,true);
+    assert.equal(boss.hunter.index,0);
+    if(b.attack?.kind==="charge" && b.attack.age===1/60)starts++;
+  }
+  assert.equal(starts,1);
+  assert.ok(b.chargeRest<=0);
+  boss.update(1/60,player,true);
+  assert.equal(boss.hunter.index,1);
+});
+
+test("the opening and final lone crawlers can both charge again after their own cooldown",t=>{
+  const boss=spawn(t),original=boss.bodies[0],player=new Vector3();
+  const run=b=>{
+    const charges=[];
+    b.cooldown=0;
+    for(let i=0;i<60*10;i++){
+      player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
+      boss.update(1/60,player,true);
+      assert.equal(boss.hunter,undefined);
+      if(b.attack?.kind==="charge" && b.attack.age===1/60)charges.push(i);
+    }
+    assert.equal(charges.length,2);
+    assert.ok(Math.abs(charges[1]-charges[0]-60*7)<=1);
+  };
+  run(original);
+  let swing=0;
+  for(let i=0;i<14;i++){
+    const b=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
+    cut(boss,b,0,++swing);
+  }
+  for(let i=0;i<120;i++)boss.update(1/60,player,true);
+  assert.ok(boss.hunter);
+  for(const b of boss.bodies.slice(0,-1))while(b.hp)cut(boss,b,0,++swing);
+  run(boss.bodies.at(-1));
 });
 
 test("a circling crawler can defend itself locally but cannot launch a charge",t=>{
