@@ -753,6 +753,7 @@ function nextWave(staged = false) {
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
       dirt:groundDirt.pawContact.bind(groundDirt),
       crawl:groundDirt.crawl.bind(groundDirt),
+      clack:sound.centipedeStep.bind(sound),
       slide:trees.slide.bind(trees),
       sound:sound.centipede.bind(sound),
     });

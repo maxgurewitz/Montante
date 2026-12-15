@@ -523,6 +523,42 @@ export class GameSound {
   }
   bowLoose(at:Point) {this.play("threat", "bowLoose",at,.92);}
   arrowHit(at:Point) {this.play("combat", "greatarrowHit",at,.8);}
+  private readonly clacks:AudioBuffer[]=[];
+  private lastClack=0;
+  private makeClack(ctx:AudioContext,variant:number) {
+    // A dry, hollow shell knock followed by lighter nails in quick
+    // succession. Bake each short variation once, in a single voice.
+    const hz=24000, buffer=ctx.createBuffer(1,hz*.082,hz);
+    const data=buffer.getChannelData(0);
+    let seed=321+variant*991;
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    let offset=0;
+    for(let j=0;j<3;j++){
+      const pitch=(.80+.41*random())*(1+.18*j);
+      const level=[1,.39,.21][j]*(.84+.16*random());
+      let prior=0;
+      for(let n=0;n<hz*.044;n++){
+        const t=n/hz, a=2*Math.PI*pitch*t;
+        const noise=2*random()-1;
+        const click=(noise-.72*prior)*.39*Math.exp(-560*t);
+        const shell=.32*Math.sin(a*1160)+.18*Math.sin(a*2467)+.16*Math.sin(a*4217);
+        const knock=.27*Math.sin(a*547)*Math.exp(-194*t);
+        data[offset+n]+=level*Math.min(1,4600*t)*
+          (click+knock+(shell+.15*noise)*Math.exp(-314*t))*(1-t/.044);
+        prior=noise;
+      }
+      offset+=Math.floor(hz*(.004+.014*random()));
+    }
+    return buffer;
+  }
+  centipedeStep(at:Point,pace:number,size:number) {
+    const ctx=this.context;
+    if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
+    this.lastClack=(this.lastClack+1+Math.floor(Math.random()*6))%7;
+    const buffer=this.clacks[this.lastClack]??=this.makeClack(ctx,this.lastClack);
+    const force=Math.min(1,pace/10), pitch=.90+.44*(1.14-size)+.13*Math.random();
+    this.mixer.play("movement",buffer,0,buffer.duration,at,(.29+.23*force)*(.81+.19*size),pitch);
+  }
   centipede(cue:CentipedeCue,at:Point) {
     if(cue==="hiss") {
       this.vocal(at,"serpentHead","Warning",at,at,.7,.81);

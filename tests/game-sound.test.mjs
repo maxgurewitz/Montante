@@ -73,6 +73,36 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   }
 });
 
+test("the Elder's spatial clacks vary, reuse their samples and respect the game mix",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const at={x:2,z:5},heard=[];
+  const sound=new GameSound(at,()=>0,()=>{});
+  sound.context={state:"running",createBuffer:(_,n,hz)=>{
+    const data=new Float32Array(n);
+    return {duration:n/hz,getChannelData:()=>data};
+  }};
+  sound.mixer={play:(group,buffer,start,duration,p,level,rate)=>{
+    assert.equal(group,"movement");
+    assert.equal(p,at);
+    assert.ok(start===0 && duration<.1);
+    const data=buffer.getChannelData(0);
+    assert.ok(data.some(x=>x>.2) && data.every(x=>Math.abs(x)<=1));
+    heard.push({buffer,level,rate});
+  }};
+  sound.scene="game";
+  for(let i=0;i<20;i++)sound.centipedeStep(at,i?10:1,i?1.14:.65);
+  assert.ok(heard[1].level>heard[0].level && heard[0].rate>heard[1].rate);
+  assert.ok(new Set(heard.map(h=>h.buffer)).size<=7);
+  for(let i=1;i<heard.length;i++)assert.notEqual(heard[i-1].buffer,heard[i].buffer);
+  sound.scene="menu";
+  sound.centipedeStep(at,5,1);
+  sound.scene="game";sound.muted=true;
+  sound.centipedeStep(at,5,1);
+  assert.equal(heard.length,20);
+});
+
 test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());

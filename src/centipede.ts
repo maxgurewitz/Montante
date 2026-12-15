@@ -27,6 +27,7 @@ type Effects = {
   sound?(cue:CentipedeCue,position:T.Vector3):void;
   dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
   crawl?(point:T.Vector3,direction:T.Vector3,pace:number,scale:number,hand:boolean):void;
+  clack?(point:T.Vector3,pace:number,scale:number):void;
   slide?(point:T.Vector3,radius:number):void;
 };
 interface Strike {
@@ -129,6 +130,10 @@ export class CentipedeBoss {
   readonly size=1.52;
   readonly solid=this;
   private time=0;
+  private nextClack=0;
+  private nearestPalm?:T.Vector3;
+  private clackSpeed=0;
+  private clackSize=1;
   private nextAttack=0;
   private turn=0;
   private regroup=false;
@@ -528,7 +533,7 @@ export class CentipedeBoss {
     }
   }
 
-  private pose(b:Crawler,dt:number) {
+  private pose(b:Crawler,dt:number,listener?:T.Vector3) {
     const a=b.attack;
     const time=this.time+b.phase, size=b.scale;
     const phase=a ? (a.age-a.windup)/tempo[a.kind].thrust : -10;
@@ -545,7 +550,17 @@ export class CentipedeBoss {
       const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
       const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt);
       if(!b.hp || !dt || ring.pace<.35)continue;
-      if(palm)this.fx.crawl?.(palm,ring.direction,ring.pace,size,true);
+      if(palm){
+        this.fx.crawl?.(palm,ring.direction,ring.pace,size,true);
+        // All fragments share the same sound budget. Favor a hand near
+        // the player over a whole row of simultaneous distant contacts.
+        if(listener && this.time>=this.nextClack && (!this.nearestPalm ||
+            palm.distanceToSquared(listener)<this.nearestPalm.distanceToSquared(listener))){
+          this.nearestPalm=palm;
+          this.clackSpeed=ring.pace;
+          this.clackSize=size;
+        }
+      }
       ring.dragDistance+=dt*ring.pace;
       if(ring.dragDistance>1.67*size) {
         ring.dragDistance%=1.67*size;
@@ -615,6 +630,7 @@ export class CentipedeBoss {
 
   update(dt:number,player:T.Vector3,active:boolean) {
     this.time+=dt;
+    this.nearestPalm=undefined;
     for(let i=this.fallenArms.length-1;i>=0;i--)
       if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
     let hit:ReturnType<CentipedeBoss["contact"]>;
@@ -659,7 +675,7 @@ export class CentipedeBoss {
       const a=b.attack;
       if(a)a.age+=dt;
       if(active)this.steer(b,player,dt);
-      this.pose(b,dt);
+      this.pose(b,dt,active ? player : undefined);
       b.head.gaze.track(player,dt);
       if(a && active) {
         const {windup}=a, {thrust,recover}=tempo[a.kind];
@@ -679,6 +695,10 @@ export class CentipedeBoss {
           b.cooldown=1.11;
         }
       }
+    }
+    if(this.nearestPalm) {
+      this.fx.clack?.(this.nearestPalm,this.clackSpeed,this.clackSize);
+      this.nextClack=this.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(this.time*43);
     }
     this.follow(player,dt);
     this.root.updateMatrixWorld(true);

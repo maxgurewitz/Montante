@@ -186,6 +186,31 @@ test("the two terminal legs spread low, lift together and stab with the actual h
   assert.equal(hits.length,1);
 });
 
+test("a swarm shares a bounded clatter of real, grounded hand contacts",t=>{
+  const plants=new Set(),heard=[];
+  let time=0;
+  const boss=spawn(t,[],{
+    crawl:(p,d,pace,size,hand)=>{if(hand)plants.add(p);},
+    clack:(p,pace,size)=>{
+      assert.ok(plants.has(p) && p.y<.1 && pace>.35 && size>0);
+      heard.push(time);
+    },
+  });
+  const player=new Vector3(0,0,32);
+  for(let i=0;i<7;i++){
+    const b=boss.bodies.reduce((a,b)=>a.length>b.length?a:b);
+    cut(boss,b,b.length/2,2*i);
+    cut(boss,b,b.length/2,2*i+1);
+  }
+  for(let i=0;i<240;i++){
+    time=i/120;
+    plants.clear();
+    boss.update(1/120,player,i<180);
+  }
+  assert.ok(heard.length>10 && heard.at(-1)<1.5);
+  for(let i=1;i<heard.length;i++)assert.ok(heard[i]-heard[i-1]>.03);
+});
+
 for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end, telegraphs, hits once and can be sidestepped",t=>{
   const cues=[], boss=spawn(t,cues), body=boss.bodies[0];
   body.cooldown=0;
