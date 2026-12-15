@@ -340,6 +340,7 @@ export class BloodSpill {
   // Leave a growing puddle at the rupture as well as satellite splashes.
   ichor(event:IchorEvent,point:T.Vector3,yaw:number,pulse=unaccented) {
     const jet=event==="jet",burst=event==="burst",brood=event==="broodBurst";
+    const explosion=burst || brood || event==="death";
     const count=jet ? 10 : burst ? 32 : brood ? 14 : 24;
     const reach=burst ? 1.45 : jet ? .87 : 1;
     const radius=burst ? 3.15 : event==="split" ? 1.95 : jet ? .78 : 1.52;
@@ -350,10 +351,10 @@ export class BloodSpill {
     for(let i=0;i<count;i++){
       const angle=yaw+(jet ? .57*(Math.random()-.5) : i*2.4+.25*Math.random());
       // Heavy globs fan out low underneath the finer pressure spray.
-      const glob=(burst || brood) && i%3===0;
+      const glob=explosion && i%3===0;
       const speed=reach*((glob ? 2.8 : 1.4)+Math.random()*3.5);
       const rise=glob ? 1.25+Math.random()*1.65 : (jet ? 4.8 : 2.2*reach)+Math.random()*(jet ? 1.6 : 3.7);
-      const source=origin.clone().addScaledVector(travel,(Math.random()-.5)*(burst || brood ? 2.6 : jet ? .12 : .47));
+      const source=origin.clone().addScaledVector(travel,(Math.random()-.5)*(explosion ? 2.6 : jet ? .12 : .47));
       const size=(.032+Math.random()*.028)*reach*(glob ? 1.55 : 1);
       for(let j=0;j<dropsPerJet;j++) {
         const v=new T.Vector3(speed*Math.sin(angle),rise,speed*Math.cos(angle)).multiplyScalar(1-.126*j);

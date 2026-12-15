@@ -1252,10 +1252,15 @@ void main() {
     vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
     vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
     #ifdef CENTIPEDE_FACE
-      vec3 lid=orbitSpace(surface);
-      float fold=smoothstep(.04,.51,lid.y)*(1.-smoothstep(.76,1.33,lid.y));
-      skin=mix(skin,vec3(.34,.205,.151)*(.77+.4*coarse),.52*fold*(1.-smoothstep(.75,.92,roughness)));
-      skin*=.68+.32*smoothstep(.54,.62,roughness);
+      #ifdef ELDER_BROOD
+        float crease=1.-smoothstep(.035,.17,abs(roughness-.69));
+        skin*=mix(vec3(.30,.22,.27),vec3(1.),smoothstep(.56,.94,roughness))*(1.-.56*crease);
+      #else
+        vec3 lid=orbitSpace(surface);
+        float fold=smoothstep(.04,.51,lid.y)*(1.-smoothstep(.76,1.33,lid.y));
+        skin=mix(skin,vec3(.34,.205,.151)*(.77+.4*coarse),.52*fold*(1.-smoothstep(.75,.92,roughness)));
+        skin*=.68+.32*smoothstep(.54,.62,roughness);
+      #endif
     #endif
     lit=mix(skin,baseColor,.16*(1.-smoothstep(.75,.95,roughness)))*
       (1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
@@ -1264,7 +1269,11 @@ void main() {
   if(metal>=0.){
     #ifdef CHIMERA_GAZE
       vec3 pos=orbitSpace(surface);
-      if(pos.z>-.8 && pos.z<2.1 && dot(pos.xy/vec2(1.06,.71),pos.xy/vec2(1.06,.71))<1.) discard;
+      #ifdef ELDER_BROOD
+        if(pos.z>-.8 && pos.z<2.1 && length(pos.xy)<1.075)discard;
+      #else
+        if(pos.z>-.8 && pos.z<2.1 && dot(pos.xy/vec2(1.06,.71),pos.xy/vec2(1.06,.71))<1.) discard;
+      #endif
     #endif
     vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
     vec3 nz=vec3(0.,0.,1.);

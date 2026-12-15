@@ -750,6 +750,31 @@ for i in range(3):
     envelope = np.minimum(1, t/.003)*np.minimum(1, (.62-t)/.16)
     add("acidSplash"+str(i), np.tanh(.77*splash*envelope), clean_peak=.81)
 
+def centipede_squeak(t, seed, final):
+    """A pinched, voiced squeak above the dry stridulation."""
+    u = t/(t[-1]+1/RATE)
+    # Short sibilant onset, a scoop up into a held vowel, then a break.
+    # Keep the glide coherent across many clicks so it reads as a voice.
+    high = [1270, 1450, 1620, 1360, 1230, 1140, 1420][seed]
+    if final:
+        bend = np.interp(u,[0,.047,.12,.23,.29,.38,.50,.63,.70,.76,.89,.97,1],
+                           [.35,.52,.92,.99,.64,.83,1.06,1.03,.71,1.02,1.13,1.08,.54])
+    else:
+        bend = np.interp(u,[0,.07,.14,.235,.34,.56,.73,.87,.96,1],
+                           [.36,.4,.50,.85,1.01,.99,1.03,.95,.68,.44])
+    vibrato = np.sin(2*np.pi*((12+seed*.94)*t+.25*np.sin(28*t)))
+    pitch = high*bend*(1+.027*vibrato+.006*np.sin(303*t+seed))
+    phase = 2*np.pi*np.cumsum(pitch)/RATE
+    # A second, slightly detuned fold pulls in and out of lock under strain.
+    companion = phase*1.017 + .57*np.sin(51*t)
+    vowel = np.sin(phase)+.27*np.sin(companion)+.14*np.sin(.5*phase)
+    for k in range(2,7):
+        focus = np.exp(-((pitch*k-2680)/680)**2)
+        vowel += (.46*focus+.15/k)*np.sin(k*phase+.27*k)
+    gate = np.interp(u,[0,.045,.15,.28,.84,.98,1],[0,0,.49,1,.93,.38,0])
+    return vowel*gate*(.88+.12*vibrato)
+
+
 def centipede_cry(seed, length, contour, final=False):
     """Two chitin resonances driven by uneven trains of scraping clicks."""
     rng = np.random.default_rng(19015+seed)
@@ -785,7 +810,11 @@ def centipede_cry(seed, length, contour, final=False):
     else:
         pressure = np.interp(u,[0,.1,.42,.76,1],[.46,1,.89,.6,.2])
     envelope = np.minimum(1,t/.012)*np.minimum(1,(length-t)/(.035 if final else .083))
-    return np.tanh(voice*1.35)*trill*pressure*envelope
+    # Alternate raspier calls with much clearer, sustained squeals.
+    amount = [.76, .47, .85, .79, .72, .62, .83][seed]
+    squeak = centipede_squeak(t,seed,final)
+    mix = (1-.84*amount)*np.tanh(voice*1.35)*trill + amount*squeak
+    return np.tanh(1.2*mix)*pressure*envelope
 
 
 for i, (length, contour) in enumerate([
@@ -808,6 +837,9 @@ slap = band_noise(rng,t,95,1150)*np.exp(-t/.094)
 spray = froth(rng,t,680,225,2700)*np.minimum(1,t/.055)*np.exp(-t/.31)
 burst = layer((0,.77,crack),(.006,.96,slap),(.011,1.06,weight(.44,218,47)),(.02,.77,spray))
 add("centipedeBurst", np.tanh(burst)*np.minimum(1,np.arange(len(burst))[::-1]/(.09*RATE)), clean_peak=.9)
+add("centipedeWarning0", centipede_cry(5,.61,[510,1120,1490,1260,1160,690]), clean_peak=.69)
+add("centipedeWarning1", centipede_cry(6,.52,[730,1360,1730,1480,1410,950]), clean_peak=.69)
+add("centipedeChildDeath", centipede_cry(2,.54,[550,1340,1660,1620,1860,1440,520]), clean_peak=.77)
 
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

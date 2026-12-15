@@ -47,7 +47,8 @@ export const elderEyes={
   place:[.184,.166,.338], normal:[.20,-.15,.97], radius:.095, lidHeight:.74, lidTilt:-.185,
   front:[-.172,.482,.065,.035], side:[.229,.482,.044,.035], mid:.5,
 };
-export const broodEyes={...elderEyes,place:[.184,.166,.367],radius:.064,lidHeight:.96,lidTilt:-.06};
+export const broodEyes={...elderEyes,place:[.184,.166,.404],normal:[.19,.08,.98],
+  radius:.088,depth:.29,lidHeight:1.86,lidTilt:-.14};
 
 function headLayout(lower:boolean):SculptLayout {
   const [w,h,d]=study.size;

@@ -273,5 +273,8 @@
   "centipedeSqueal2": [237.32669, 0.32],
   "centipedeSqueal3": [237.70669, 0.47],
   "centipedeDeath": [238.23669, 1.82],
-  "centipedeBurst": [240.11669, 0.89]
+  "centipedeBurst": [240.11669, 0.89],
+  "centipedeWarning0": [241.06669, 0.61],
+  "centipedeWarning1": [241.73669, 0.52],
+  "centipedeChildDeath": [242.31669, 0.54]
 }

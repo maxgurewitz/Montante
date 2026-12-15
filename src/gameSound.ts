@@ -110,6 +110,7 @@ export class GameSound {
   private lastFoot = -1;
   private lastCut = -1;
   private lastSqueal = -1;
+  private centipedeWarning = 0;
   private elderCry?: AudioBufferSourceNode;
   private lastSwing = -1;
   private nextCinderBlast = 0;
@@ -306,7 +307,8 @@ export class GameSound {
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
     // Keep the long, choreographed intakes in time with the animation.
-    const fixed = clip==="centipedeDeath" || clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
+    const fixed = clip==="centipedeDeath" || clip==="centipedeChildDeath" ||
+      clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
@@ -596,11 +598,17 @@ export class GameSound {
       const count=centipedeCries.length;
       this.lastSqueal=(this.lastSqueal+1+Math.floor(Math.random()*(count-1)))%count;
       this.play("threat",centipedeCries[this.lastSqueal],at,.61,1,0,{creature:true});
+    } else if(cue==="childDeath") {
+      this.play("threat","centipedeChildDeath",at,.78,1,0,{creature:true});
+    } else if(cue==="childBurst") {
+      this.play("combat","centipedeBurst",at,.72,1.29);
     } else if(cue==="burst") {
       this.elderCry=undefined;
       this.play("combat","centipedeBurst",at,1.17);
     } else if(cue==="hiss") {
-      this.vocal(at,"serpentHead","Warning",at,at,.7,.81);
+      const call=this.centipedeWarning++%3;
+      this.vocal(at,"serpentHead","Warning",at,at,call===2 ? .7 : .36,.81);
+      if(call!==2)this.play("threat",call ? "centipedeWarning1" : "centipedeWarning0",at,.65,1,0,{creature:true});
       this.play("threat","armor",at,.24,1.54);
     } else if(cue==="charge") {
       this.play("threat","charge",at,.93,1.28);

@@ -36,7 +36,8 @@ export class EnemyWounds {
     { material: T.ShaderMaterial; next: number }
   >();
 
-  slash(mesh: T.Mesh, blow: Blow, a: T.Triangle, b: T.Triangle, power: number) {
+  slash(mesh: T.Mesh, blow: Blow, a: T.Triangle, b: T.Triangle, power: number,
+        region?: {accepts: (point: T.Vector3) => boolean; size: number}) {
     const inverse = mesh.matrixWorld.clone().invert();
     const plane = blow.plane.clone().applyMatrix4(inverse);
     const travel = blow.travel.clone().transformDirection(inverse);
@@ -64,6 +65,7 @@ export class EnemyWounds {
     const consider = (i: number) => {
       if (finish.getX(i) === -1) return;
       sample.fromBufferAttribute(centers, i);
+      if (region && !region.accepts(sample)) return;
       const near = sample.distanceToSquared(point);
       if (near > best) return;
       const gap = Math.min(
@@ -131,8 +133,9 @@ export class EnemyWounds {
     const thickness = Math.abs(normal.x) * size.x + Math.abs(normal.y) * size.y + Math.abs(normal.z) * size.z;
     const depth = Math.min(0.026 + 0.102 * force, thickness * 0.28);
     u.cutCenters.value[i].set(anchor.x, anchor.y, anchor.z, depth);
-    u.cutAxes.value[i].set(axis.x, axis.y, axis.z, 0.24 + 0.31 * force);
-    u.cutWidths.value[i].set(across.x, across.y, across.z, 0.032 + 0.068 * force);
+    const scale = region?.size ?? 1;
+    u.cutAxes.value[i].set(axis.x, axis.y, axis.z, (0.24 + 0.31 * force) * scale);
+    u.cutWidths.value[i].set(across.x, across.y, across.z, (0.032 + 0.068 * force) * scale);
     const lateral = plane.normal.dot(across);
     u.cutSlopes.value[i] = Math.abs(lateral) > 0.18
       ? T.MathUtils.clamp(plane.normal.dot(normal) / lateral, -0.75, 0.75)

@@ -50,7 +50,9 @@ In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montant
 
 Each crawler splits evenly after losing any two legs. The halves flee briefly, then the smaller heads take ten-second turns pursuing you in the order they split off. Killing the pursuer immediately passes its turn to the next surviving child. The full-sized original circles until it is alone again. Any crawler can bite or strike with its tail if you get close.
 
-The camera follows the pursuer. Each turn starts with at least three seconds before a charge can wind up. Children have solid black eyes, deal half damage and can charge once per turn. The original also waits three seconds when it takes over, then uses its normal seven-second charge cooldown.
+The camera follows the pursuer. Each turn starts with at least three seconds before a charge can wind up. Children have flat black eyes, deal half damage and can charge once per turn. The original also waits three seconds when it takes over, then uses its normal seven-second charge cooldown.
+
+Cuts leave open wounds in the shell that stay with each ring through a split. Listen for rising squeals mixed with the hisses. A dying child convulses, sprays blue-green ichor and bursts as its short cry ends. Children still alive when the original dies burst with it at the end of its longer cry.
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes ten ordinary hits or five jumping slams to kill. Each child takes two hits. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 

@@ -12,7 +12,7 @@ const specs=[
 // Projected heads register the eye in both views so the shader can erase
 // the baked pupil beneath the moving globe. Bare sculpts need only a socket.
 type Skull = number | {
-  place:number[]; normal:number[]; radius:number; lidHeight?:number; lidTilt?:number;
+  place:number[]; normal:number[]; radius:number; depth?:number; lidHeight?:number; lidTilt?:number;
   front?:number[]; side?:number[]; mid?:number;
 };
 function socket(kind:Skull, side:number) {
@@ -31,9 +31,10 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
   const samples:Splat[]=[];
   const height=typeof kind==="number" ? 1 : kind.lidHeight ?? 1;
   const tilt=typeof kind==="number" ? .095 : kind.lidTilt ?? .095;
+  const depthRatio=typeof kind==="number" ? undefined : kind.depth;
   for(const side of [-1,1]){
     const {center,right,vertical,axis,rest,r}=socket(kind,side);
-    samples.push({p:center.toArray(),s:[r,r,r*1.028],q:rest,c:0x9c8277,skin:"eye",rough:.10});
+    samples.push({p:center.toArray(),s:[r,r,r*(depthRatio ?? 1.028)],q:rest,c:0x9c8277,skin:"eye",rough:.10});
     // Fit the outer seam to the animal's actual skin rather than the tangent
     // plane of the socket. The temple falls away sharply behind the ram eye.
     const skin=skull.flatMap(sample=>{
@@ -61,7 +62,7 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
       const x=c*(.92+.88*t);
       const aperture=T.MathUtils.lerp((s > 0 ? .51 : .415)*height,s > 0 ? 1.63 : 1.455,t);
       const y=s*aperture*(1-.22*c*c)-tilt*side*c;
-      const edge=Math.sqrt(Math.max(.02,1-x*x-y*y));
+      const edge=Math.sqrt(Math.max(.02,1-x*x-y*y))*(depthRatio ?? 1);
       // The fleshy lid clears the cornea. Above the crease a heavy brow grows
       // into the bridge; below, the malar arch rises toward the temple.
       const crease=Math.exp(-(((t-.36)/.13)**2));
@@ -172,8 +173,12 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
   #ifdef ELDER_BROOD
-  // No visible iris or sclera, just light reflected by the black globe.
-  pigment=vec3(0.);
+  // A shallow black lens. Only a pin of sky and a faint reflected arc
+  // on its lower rim interrupt the dark face.
+  float glintSky=1.-smoothstep(.018,.094,length((q.xy-vec2(-.29,.33))*vec2(.87,1.27)));
+  glintSky+=.43*(1.-smoothstep(.01,.064,length(q.xy-vec2(-.38,.21))));
+  float arc=smoothstep(.57,.68,radial)*(1.-smoothstep(.68,.76,radial))*max(0.,.4*q.x-q.y);
+  return vec3(.0007,.0007,.0013)+vec3(.57,.72,.93)*(.38*glintSky+.045*arc)*(.32+.68*sky)*eyeLife;
   #elif defined(CENTIPEDE_FACE)
   // Keep the clouding at the outer edge of the iris so the gaze stays
   // readable through the narrow opening between the lids.

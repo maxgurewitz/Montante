@@ -105,6 +105,12 @@ void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
     tissue*=tint;
     vec3 wet = wetBlood(wallN,viewDir,.52+.47*h,emberLight.xyz,emberLight.w,.06,tealBlood,tint);
     wallColor = tissue + min(wet,vec3(.26,.19,.16))*shelter*(.18+.19*grainHit);
+    #ifdef CENTIPEDE_SHELL
+      // A narrow band of exposed membrane catches light above the dark
+      // pool. Break the lip up where the chitin has chipped away.
+      float lip=(1.-smoothstep(.03,.48,h))*(.12+.88*smoothstep(.23,.72,grainHit));
+      wallColor+=vec3(.003,.186,.154)*lip*(.48+light);
+    #endif
     coverage = smoothstep(0.,aa,opening);
   }
   // A narrow blood-soaked edge still carries the pattern of the coat.

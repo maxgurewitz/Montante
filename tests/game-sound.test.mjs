@@ -149,9 +149,23 @@ test("centipede cuts vary and the louder final cry resumes in sync with the burs
   sound.updateCentipedeDeath(at,.76);
   assert.equal(heard.at(-1).offset,start+.76);
   assert.equal(heard.at(-1).duration,length-.76);
+  sound.centipede("childDeath",at);
+  assert.equal(heard.at(-1).offset,clips.centipedeChildDeath[0]);
+  assert.equal(heard.at(-1).rate,1);
+  assert.ok(heard.at(-1).duration<length);
+  sound.centipede("childBurst",at);
+  const small=heard.at(-1);
+  sound.updateCentipedeDeath(at,.81);
+  assert.equal(heard.at(-1),small);
   sound.centipede("burst",at);
   assert.equal(heard.at(-1).offset,clips.centipedeBurst[0]);
   assert.equal(heard.at(-1).group,"combat");
+  assert.ok(small.volume<heard.at(-1).volume && small.rate>heard.at(-1).rate);
+  assert.equal(small.offset,heard.at(-1).offset);
+  sound.vocal=()=>{};
+  for(let i=0;i<3;i++)sound.centipede("hiss",at);
+  for(const warning of [clips.centipedeWarning0,clips.centipedeWarning1])
+    assert.equal(heard.filter(c=>c.offset===warning[0] && c.placement.creature).length,1);
 });
 
 test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{

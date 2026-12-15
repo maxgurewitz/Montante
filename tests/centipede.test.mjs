@@ -432,6 +432,27 @@ test("the tenth hit on the original kills all seven children even after every li
   assert.equal(cues.filter(c=>c==="burst").length,1);
 });
 
+test("a severed hand leaves a cut on its own exposed shield, even across a split",t=>{
+  const actor=spawn(t),parent=actor.bodies[0],ring=parent.segments[16];
+  const mesh=ring.arms[0].hand,point=mesh.position.clone();
+  const {blow,patch}=blastBlow(point.clone().addScalar(.43),point);
+  const hit={body:parent,index:16,mesh,point};
+  assert.ok(actor.damage(hit,1,blow,patch,patch,1).severed);
+  assert.ok(!ring.parts.includes(mesh));
+  const u=ring.shell.material.uniforms, mark=u.cutCenters.value[0].clone();
+  assert.ok(u.tealBlood.value && mark.w>0 && mark.y>.36 && mark.x>0);
+  assert.equal(parent.segments[15].shell.material.uniforms.cutCenters,undefined);
+  assert.ok(cut(actor,parent,2,2).split);
+  const child=actor.bodies[1];
+  assert.equal(child.front,ring);
+  actor.update(.1,new Vector3(),true);
+  assert.deepEqual(child.front.shell.material.uniforms.cutCenters.value[0],mark);
+  cut(actor,child,0,3);
+  assert.ok(u.cutCenters.value[1].w>0);
+  assert.equal(cut(actor,child,0,3),undefined);
+  assert.equal(u.cutCenters.value[2].w,0);
+});
+
 test("the brood bursts together at the end of the original's cry, even without audio playback",t=>{
   const spills=[],cues=[];
   const boss=spawn(t,cues,{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
@@ -443,10 +464,21 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
   const other=boss.bodies[3];
   assert.equal(other.length,4);
+  spills.length=0;
   cut(boss,other,0,6);
   assert.ok(cut(boss,other,2,7).killed);
-  assert.equal(spills.at(-1)[0],"death");
-  assert.equal(cues.at(-1),"squeal");
+  assert.equal(cues.at(-1),"childDeath");
+  assert.deepEqual(spills,[]);
+  assert.ok(!boss.dead && !boss.burstPending);
+  const childDuration=clips.centipedeChildDeath[1];
+  for(let i=0;i<30;i++)boss.update((childDuration-.005)/30,new Vector3(),false);
+  assert.ok(other.head.skull.visible && other.segments.every(r=>r.shell.visible));
+  assert.deepEqual(spills.map(s=>s[0]),["jet"]);
+  boss.update(.01,new Vector3(),false);
+  assert.deepEqual(spills.map(s=>s[0]),["jet","death"]);
+  assert.equal(cues.at(-1),"childBurst");
+  other.visitSurface(part=>assert.ok(!part.visible));
+  assert.ok(body.head.skull.visible && body.hp===10);
   spills.length=0;
   for(let i=0;i<4;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
   assert.equal(body.hp,2);
@@ -477,6 +509,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   for(let i=0;i<70;i++)boss.update(1/30,new Vector3(3,0,2),false);
   assert.equal(spills.length,11);
   assert.equal(cues.filter(c=>c==="burst").length,1);
+  assert.equal(cues.filter(c=>c==="childBurst").length,1);
   for(const b of boss.bodies)b.visitSurface(part=>assert.ok(!part.visible));
 });
 
@@ -737,6 +770,12 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
   assert.ok(b.skull.material.uniforms.orbitRadius.value<a.skull.material.uniforms.orbitRadius.value);
   assert.equal(b.skull.material.defines.ELDER_BROOD,1);
   assert.equal(a.skull.material.defines.ELDER_BROOD,undefined);
+  for (const head of [a,b]) {
+    const {finish,radii}=head.skull.geometry.attributes;
+    const eyes=Array.from({length:finish.count},(_,i)=>i).filter(i=>finish.getX(i)===-6);
+    assert.equal(eyes.length,2);
+    for(const i of eyes)assert.equal(radii.getZ(i)/radii.getX(i)<.35,head===b);
+  }
   assert.equal(skin,b.skull.material.uniforms.creaturePlate);
   assert.equal(skin,b.jaw.material.uniforms.creaturePlate);
   for(const {node} of actor.bones) {
