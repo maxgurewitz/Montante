@@ -563,6 +563,9 @@ export class GameSound {
     if(cue==="hiss") {
       this.vocal(at,"serpentHead","Warning",at,at,.7,.81);
       this.play("threat","armor",at,.24,1.54);
+    } else if(cue==="charge") {
+      this.play("threat","charge",at,.93,1.28);
+      this.vocal(at,"serpentHead","Attack",at,at,.74,.86);
     } else if(cue==="pincers") {
       this.play("combat","bite",at,.84,.78);
       this.play("combat","claw",at,.49,1.27);

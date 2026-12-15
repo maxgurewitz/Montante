@@ -17,6 +17,7 @@ const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
 const segmentCount=32, maxBodies=8, jointLimit=.59;
 const tempo={
+  charge:{windup:1.22, thrust:.59, recover:1.03},
   pincers:{windup:.78, thrust:.27, recover:.81},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
@@ -48,6 +49,7 @@ export class Crawler {
   speed=0;
   lastSwing=-1;
   cooldown=.62;
+  chargeRest=0;
   escape=0;
   sector=0;
   flinch=0;
@@ -73,6 +75,7 @@ export class Crawler {
     // resting tail. Bring the back half of the body around to meet it.
     if(this.segments.some(s=>flat(s.pos,player)<3.88*this.scale))return "lash";
     if(rear<4.03 && near>rear)return "sting";
+    if(this.length>=8 && this.chargeRest<=0 && near>=5 && near<=14 && angle<.73)return "charge";
   }
 
   // Return the actual ring that carries a struck hand, head or tail.
@@ -153,6 +156,7 @@ export class CentipedeBoss {
   private readonly line=new T.Line3();
   private readonly bounds=new T.Box3();
   private readonly touch=v();
+  private readonly previousHead=v();
   private readonly endKits:{head:ElderHead;tail:StingTail}[]=[];
   readonly deathPosition=v();
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
@@ -411,7 +415,8 @@ export class CentipedeBoss {
     // to curl the long spine. Keep the final flick equally fast.
     const windup=tempo[kind].windup+(kind==="lash" ? .62*smooth(flat(b.back.pos,player)/b.scale,9,15) : 0);
     b.attack={kind,windup,age:0,target:player.clone(),spent:false,hook:kind==="lash" ? planHook(b,player) : undefined};
-    this.fx.sound?.("hiss",kind==="pincers" ? b.head.mouth : b.tail.tip);
+    if(kind==="charge")b.chargeRest=7;
+    this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
   }
 
@@ -476,6 +481,13 @@ export class CentipedeBoss {
     const speed=!free ? 0 : reverse ? -4.8 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27));
     b.speed=damp(b.speed,speed,free ? 8.2 : 16,dt);
     let travel=b.speed*dt;
+    if(attack?.kind==="charge") {
+      // Brace, then launch down the committed bearing. Integrate displacement
+      // across frame boundaries so the rush has the same reach at low FPS.
+      const {windup,thrust}=tempo.charge;
+      const surge=(t:number)=>16.4*smooth(t,windup,windup+thrust)-.83*smooth(t,.04,windup*.9);
+      travel+=surge(attack.age)-surge(attack.age-dt);
+    }
     if(attack?.kind==="pincers") {
       const {windup,thrust}=tempo.pincers;
       const lunge=(t:number)=>smooth(t,windup,windup+thrust);
@@ -546,12 +558,13 @@ export class CentipedeBoss {
     const load=smooth(phase,-3.6,-.07)*(1-smooth(phase,0,.88));
     const lash=a?.kind==="lash";
     const thrust=smooth(phase,0,lash ? .55 : 1)*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
-    const bite=a?.kind==="pincers";
+    const charge=a?.kind==="charge", bite=a?.kind==="pincers" || charge;
     const fold=smooth(b.defeat,0,.53);
     const sink=3.8*smooth(b.defeat,1.24,3.06);
     for(let i=0;i<b.length;i++){
       const ring=b.segments[i];
-      const lift=bite ? load*.21*Math.exp(-i*1.35) : load*.19*Math.exp(-(b.length-1-i));
+      const lift=charge ? -.073*load*Math.exp(-i*.55) :
+        bite ? load*.21*Math.exp(-i*1.35) : load*.19*Math.exp(-(b.length-1-i));
       const foldAt=smooth(b.defeat-.034*i,0,.53);
       const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
       const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt);
@@ -568,14 +581,16 @@ export class CentipedeBoss {
         }
       }
       ring.dragDistance+=dt*ring.pace;
-      if(ring.dragDistance>1.67*size) {
-        ring.dragDistance%=1.67*size;
-        this.fx.crawl?.(ring.pos,ring.direction,ring.pace,size,false);
+      const plume=charge && phase>=0 && phase<1.15 && i<3;
+      const spacing=plume ? .55 : 1.67*size;
+      if(ring.dragDistance>spacing) {
+        ring.dragDistance%=spacing;
+        this.fx.crawl?.(ring.pos,ring.direction,ring.pace,plume ? 1.65*size : size,false);
       }
     }
     b.head.age+=dt;
     b.tail.age+=dt;
-    b.head.pose(b.front,time,size,bite?load:0,bite?thrust:0,
+    b.head.pose(b.front,time,size,bite?load:0,charge ? .42*thrust : bite ? thrust : 0,
       bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold);
     b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.hook?.side ?? 0);
     if(sink>0) {
@@ -590,6 +605,16 @@ export class CentipedeBoss {
     const a=b.attack!;
     const phase=(a.age-a.windup)/tempo[a.kind].thrust;
     const lash=a.kind==="lash";
+    if(a.kind==="charge") {
+      if(a.spent || phase<0 || phase>1.03 || player.y>1.23*b.scale)return;
+      // A frame can span the entire player. Sweep the head, not the
+      // following thirty rings, so a single rush can only launch once.
+      this.line.set(this.previousHead,b.head.mouth).closestPointToPoint(this.scratch.copy(player).setY(b.head.mouth.y),true,this.touch);
+      if(flat(this.touch,player)>.83*b.scale+.24)return;
+      a.spent=true;
+      return {source:b.head.skull,direction:new T.Vector2(sin(b.front.yaw),cos(b.front.yaw)),
+        damage:31,weight:heavyAttacks.charge};
+    }
     if(a.spent || phase<(lash ? .35 : .48) || phase>1.25)return;
     const sting=a.kind!=="pincers";
     const r=b.scale;
@@ -630,7 +655,7 @@ export class CentipedeBoss {
       if(!a || a.kind==="pincers")continue;
       const windup=a.age/a.windup, release=(a.age-a.windup)/tempo[a.kind].thrust;
       const strength=heavyHeat(windup,release);
-      if(strength>0)heat.pulseAt(b.tail.tip,.89*b.scale,1.85*windup,strength);
+      if(strength>0)heat.pulseAt(a.kind==="charge" ? b.head.mouth : b.tail.tip,.89*b.scale,1.85*windup,strength);
     }
   }
 
@@ -667,6 +692,7 @@ export class CentipedeBoss {
       b.scale=damp(b.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);
       b.flinch-=dt;
       b.cooldown-=dt;
+      b.chargeRest-=dt;
       b.escape-=dt;
       b.push.set(0,0,0);
       for(const other of this.bodies) {
@@ -680,15 +706,21 @@ export class CentipedeBoss {
       b.push.clampLength(0,4.2);
       const a=b.attack;
       if(a)a.age+=dt;
+      if(a?.kind==="charge")this.previousHead.copy(b.head.mouth);
       if(active)this.steer(b,player,dt);
       this.pose(b,dt,active ? player : undefined);
       b.head.gaze.track(player,dt);
       if(a && active) {
         const {windup}=a, {thrust,recover}=tempo[a.kind];
         if(a.age>=windup && a.age-dt<windup){
-          const end=a.kind==="pincers" ? b.front : b.back;
-          this.fx.sound?.(a.kind,a.kind==="pincers" ? b.head.mouth : b.tail.tip);
-          this.fx.dirt?.(end.pos,"push",end.yaw,3.5);
+          const forward=a.kind==="pincers" || a.kind==="charge";
+          const end=forward ? b.front : b.back;
+          this.fx.sound?.(a.kind,forward ? b.head.mouth : b.tail.tip);
+          this.fx.dirt?.(end.pos,"push",end.yaw,a.kind==="charge" ? 10 : 3.5);
+        }
+        if(a.kind==="charge" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
+          this.fx.dirt?.(b.front.pos,"land",b.front.yaw,9);
+          this.fx.sound?.("dig",b.front.pos);
         }
         if(a.kind==="sting" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
           const at=this.here.copy(b.tail.tip).setY(groundY);

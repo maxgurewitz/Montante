@@ -238,6 +238,34 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   assert.equal(run(other,true).length,0);
 });
 
+for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges once down a dodgeable line at "+fps+" fps",t=>{
+  for(const dodge of [false,true]){
+    const sounds=[],dust=[];
+    let plumes=0,pulses=0,hits=0,peak=0;
+    const boss=spawn(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
+      if(size>1.6 && speed>20)plumes++;
+    }});
+    const b=boss.bodies[0],player=new Vector3(0,0,10);
+    b.cooldown=0;
+    for(let i=0;i<fps*2.6;i++){
+      if(dodge && i>fps*.97)player.x+=8/fps;
+      const hit=boss.update(1/fps,player,true);
+      if(!i)assert.equal(b.attack.kind,"charge");
+      if(i===fps)assert.ok(b.front.pos.z<-.6);
+      boss.emitHeat({pulseAt:p=>{assert.equal(p,b.head.mouth);pulses++}});
+      peak=Math.max(peak,b.front.pace);
+      if(hit){
+        assert.ok(hit.weight.launch && hit.direction.y>.99);
+        hits++;
+      }
+    }
+    assert.ok(pulses>fps*.55 && peak>35 && plumes>12);
+    assert.deepEqual(sounds,["hiss","charge","dig"]);
+    assert.deepEqual(dust,["push","land"]);
+    assert.equal(hits,dodge?0:1);
+  }
+});
+
 test("striking a single remaining ring hurts it without duplicating either end",t=>{
   const boss=spawn(t), body=boss.bodies[0];
   cut(boss,body,0,0);
