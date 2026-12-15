@@ -18,13 +18,13 @@ function spawn(t,cues=[],fx={}) {
   t.after(()=>boss.dispose());
   return boss;
 }
-function cut(actor,body,index,strike,amount=1) {
+function cut(actor,body,index,strike,amount=1,slam=false) {
   const mesh=body.segments[index].shell, point=mesh.position.clone().add(new Vector3(.49,0,0));
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
-  return actor.damage({body,index,mesh,point},amount,blow,patch,patch,strike);
+  return actor.damage({body,index,mesh,point},amount,blow,patch,patch,strike,slam);
 }
 
-test("a real swept edge takes an arm, then divides that ring on a distinct swing",t=>{
+test("two distinct sweeps through the same ring take both arms but split at the midpoint",t=>{
   const boss=spawn(t),first=boss.bodies[0], oldTail=first.tail;
   const segment=first.segments[4],pos=segment.shell.position;
   const sweep=new SwordHitbox();
@@ -45,7 +45,8 @@ test("a real swept edge takes an arm, then divides that ring on a distinct swing
   assert.equal(again[0].index,4);
   assert.ok(boss.damage(again[0],1,blow,patch,patch,3).split);
   assert.equal(boss.hp,boss.maximum-2);
-  assert.deepEqual(boss.bodies.map(b=>b.length),[5,27]);
+  assert.equal(segment.arms.length,0);
+  assert.deepEqual(boss.bodies.map(b=>b.length),[16,16]);
   assert.equal(boss.bodies[1].tail,oldTail);
   assert.notEqual(first.tail,oldTail);
   assert.equal(boss.bladeContacts(sweep,3,()=>true).length,0);
@@ -68,22 +69,29 @@ test("an arm struck directly falls free, leaves the hit volume and sinks indepen
   assert.ok(ring.arms[0].hand.visible);
 });
 
-test("neighboring rings keep independent damage even when inherited by a new body",t=>{
-  const boss=spawn(t),b=boss.bodies[0],neighbor=b.segments[8];
-  assert.ok(cut(boss,b,7,0).severed);
-  assert.ok(cut(boss,b,8,1).severed);
-  assert.equal(boss.bodies.length,1);
-  assert.ok(cut(boss,b,7,2).split);
+test("any two lost arms split one crawler, with independent counts and a spill at the seam",t=>{
+  const spills=[];
+  const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),b=boss.bodies[0];
+  const seam=b.segments[15].shell.position.clone().lerp(b.segments[16].shell.position,.5);
+  assert.ok(cut(boss,b,0,0,5,true).severed);
+  assert.equal(cut(boss,b,31,0),undefined);
+  assert.ok(cut(boss,b,31,1).split);
+  assert.deepEqual(spills,[["split",seam]]);
   const child=boss.bodies[1];
-  assert.ok(child.front===neighbor);
-  assert.ok(cut(boss,child,0,3).split);
-  assert.equal(boss.bodies.length,3);
-  assert.equal(cut(boss,b,b.length-1,4).split,false);
+  assert.equal(child.back.arms.length,1);
+  assert.equal(b.front.arms.length,1);
+  assert.ok(!cut(boss,b,0,2).split);
+  assert.ok(!cut(boss,child,15,2).split);
+  assert.ok(cut(boss,child,3,3).split);
+  assert.deepEqual(boss.bodies.map(b=>b.length),[16,8,8]);
+  assert.ok(cut(boss,b,0,4).split);
+  assert.deepEqual(boss.bodies.map(b=>b.length),[8,8,8,8]);
+  assert.equal(b.segments[1].arms.length,1);
 });
 
 test("seven divisions yield at most eight moving bodies with separate ends and conserved health",t=>{
   const boss=spawn(t), player=new Vector3(-5,0,3);
-  const initial=new Set(boss.bodies[0].segments);
+  const initial=new Set(boss.bodies[0].segments), headSize=boss.bodies[0].head.skull.scale.x;
   const count=boss.bones.length;
   for(let i=0;i<7;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
@@ -99,6 +107,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
   assert.equal(boss.bones.length,count);
+  assert.deepEqual(boss.bodies.map(b=>b.hp),[4,2,2,2,2,2,2,2]);
   for(const {node} of boss.bones) {
     if(node.name==="centipede-stump" && !node.visible)continue;
     assert.ok(node.visible);
@@ -110,17 +119,19 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   for(const [i,b] of boss.bodies.entries()) {
     assert.ok(b.front.pos.distanceTo(positions[i])>.65);
     assert.ok(b.scale<.85);
+    assert.equal(b.length,4);
+    assert.ok(i ? b.head.skull.scale.x<headSize : b.head.skull.scale.x===headSize);
     assert.ok(b.head.skull.scale.x>.8 && b.tail.barbs.every(h=>h.scale.x>.65));
     assert.ok(b.head.skull.position.distanceTo(b.tail.tip)>1);
   }
   for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
-  assert.equal(cut(boss,boss.bodies[0],0,18).split,false);
-  assert.ok(cut(boss,boss.bodies[0],0,19,5).killed);
+  for(let i=0;i<4;i++)assert.equal(cut(boss,boss.bodies[0],0,18+i,5).killed,i===3);
   assert.ok(!boss.dead);
-  assert.equal(cut(boss,boss.bodies[1],1,20,.25).split,false);
-  assert.equal(cut(boss,boss.bodies[1],1,21,.25).split,false);
+  for(const b of boss.bodies.slice(1)){
+    assert.ok(!cut(boss,b,1,22,5,true).killed);
+    assert.ok(cut(boss,b,2,23,.25).killed);
+  }
   assert.equal(boss.bodies.length,8);
-  for(const b of boss.bodies.slice(1))cut(boss,b,0,22,5);
   assert.equal(boss.hp,0);
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
@@ -266,17 +277,35 @@ for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges
   }
 });
 
-test("striking a single remaining ring hurts it without duplicating either end",t=>{
-  const boss=spawn(t), body=boss.bodies[0];
-  cut(boss,body,0,0);
-  cut(boss,body,0,1);
-  assert.equal(body.length,1);
-  const oldHealth=boss.hp;
-  assert.equal(cut(boss,body,0,2,.5).split,false);
-  assert.equal(boss.hp,oldHealth-.5);
-  assert.equal(boss.bodies.length,2);
+test("two slams kill the smallest original, with staggered jets and a final burst independent of survivors",t=>{
+  const spills=[];
+  const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
+  for(let i=0;i<6;i++)cut(boss,body,0,i);
+  assert.equal(body.length,4);
+  assert.equal(body.hp,4);
+  assert.equal(boss.bodies.length,4);
   assert.ok(boss.firstImpact(new Vector3(2,0,0),-3,0));
   assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
+  const other=boss.bodies[3];
+  assert.equal(other.length,4);
+  cut(boss,other,0,6);
+  assert.ok(cut(boss,other,2,7).killed);
+  assert.equal(spills.at(-1)[0],"death");
+  spills.length=0;
+  assert.ok(!cut(boss,body,1,8,1,true).killed);
+  assert.equal(body.hp,2);
+  assert.ok(cut(boss,body,0,9,3,true).killed);
+  assert.ok(boss.burstPending && !boss.dead);
+  for(let i=0;i<27;i++)boss.update(1/30,new Vector3(3,0,2),true);
+  assert.deepEqual(spills.map(s=>s[0]),Array(4).fill("jet"));
+  assert.ok(new Set(spills.map(s=>Math.round(s[1].z))).size>=3);
+  assert.ok(body.head.skull.visible);
+  for(let i=0;i<40;i++)boss.update(1/30,new Vector3(3,0,2),true);
+  assert.equal(spills.length,5);
+  assert.equal(spills.at(-1)[0],"burst");
+  assert.ok(!boss.burstPending && !boss.dead);
+  body.visitSurface(part=>assert.ok(!part.visible));
+  assert.ok(boss.bodies[1].head.skull.visible);
 });
 
 test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
@@ -353,7 +382,10 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
   const child=actor.bodies[1];
   const a=parent.head, b=child.head;
   const skin=a.skull.material.uniforms.creaturePlate;
-  assert.equal(a.skull.geometry,b.skull.geometry);
+  assert.notEqual(a.skull.geometry,b.skull.geometry);
+  assert.ok(b.skull.material.uniforms.orbitRadius.value<a.skull.material.uniforms.orbitRadius.value);
+  assert.equal(b.skull.material.defines.ELDER_BROOD,1);
+  assert.equal(a.skull.material.defines.ELDER_BROOD,undefined);
   assert.equal(skin,b.skull.material.uniforms.creaturePlate);
   assert.equal(skin,b.jaw.material.uniforms.creaturePlate);
   for(const {node} of actor.bones) {
@@ -396,6 +428,52 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
   const open=pose(1,0,0);
   assert.ok(head.feelers[0].quaternion.angleTo(rest)>.1);
   assert.ok(open>.4 && pose(0,1,1)<.10);
+});
+
+test("the crown follows both anchors and the eyebrows flick independently of the skull",t=>{
+  const actor=spawn(t),b=actor.bodies[0],h=b.head;
+  const previous=[],flicks=[0,0];
+  for(let i=0;i<120;i++){
+    h.pose(b.front,i/60,b.scale,0,0,0,0);
+    actor.root.updateMatrixWorld(true);
+    const top=new Vector3(0,.376,.116).applyMatrix4(h.skull.matrixWorld);
+    const rear=new Vector3(0,.64,.04).applyMatrix4(b.front.shell.matrixWorld);
+    assert.ok(top.distanceTo(new Vector3(0,0,1).applyMatrix4(h.crown.matrixWorld))<1e-5);
+    assert.ok(rear.distanceTo(h.crown.position)<1e-5);
+    const steps=h.feelers.map((f,j)=>{
+      const q=h.skull.quaternion.clone().invert().multiply(f.quaternion);
+      const d=previous[j]?.angleTo(q)??0;
+      previous[j]=q;
+      return d;
+    });
+    for(const j of [0,1])if(steps[j]>.05 && steps[1-j]<.025)flicks[j]++;
+  }
+  assert.ok(flicks.every(n=>n>1));
+});
+
+test("ichor sprays settle into expanding ground pools with a larger final splash",async t=>{
+  const {BloodSpill}=await server.ssrLoadModule("/src/blood.ts");
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  const spill=new BloodSpill(new Scene()),origin=new Vector3(3,.6,2);
+  t.after(()=>spill.dispose());
+  const areas=[];
+  for(const event of ["jet","death","split","burst"]){
+    spill.ichor(event,origin,1.6);
+    const [spray,film]=spill.meshes;
+    assert.ok(spill.meshes.every(m=>m.material.uniforms.tealBlood.value));
+    const count=spray.geometry.instanceCount;
+    assert.ok(count>=30 && count<film.instanceMatrix.count);
+    const m=new Matrix4();
+    spill.update(1/60);
+    film.getMatrixAt(count,m);
+    const start=m.determinant();
+    for(let i=0;i<100;i++)spill.update(1/60);
+    assert.equal(spray.geometry.instanceCount,0);
+    film.getMatrixAt(count,m);
+    assert.ok(Math.abs(m.elements[13]-groundY)<.01);
+    assert.ok(m.determinant()>start && m.determinant()>(areas.at(-1)??0));
+    areas.push(m.determinant());
+  }
 });
 
 test("the Elder's blue-green wounds and spills don't recolor reused red blood effects",async t=>{

@@ -60,7 +60,7 @@ import { bindRewardChoices, Controls } from "./input";
 import { ChimeraWake } from "./chimeraWake";
 import { Footprints } from "./footprints";
 import { GroundDirt } from "./groundDirt";
-import { BloodSpill, type BloodReceiver } from "./blood";
+import { BloodSpill, type BloodReceiver, type IchorEvent } from "./blood";
 import type { EnemyWounds } from "./enemyWounds";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
@@ -221,14 +221,23 @@ const enemies: Enemy[] = [],
   deaths: DeathFX[] = [];
 const hitSprays: BloodSpill[] = [];
 const spareSprays = Array.from({length:8}, () => new BloodSpill(scene));
-function sprayHit(blow: Blow, lethal: boolean, wounds: EnemyWounds, receiver?:BloodReceiver) {
+function takeSpill() {
   // Keep a severed head's blood in flight even if other hits fill the pool.
   const oldest=spareSprays.length ? -1 : hitSprays.findIndex(spray=>!spray.isReturning);
   const spill=spareSprays.pop() ?? (oldest>=0 ? hitSprays.splice(oldest,1)[0] : undefined);
+  if(spill)hitSprays.push(spill);
+  return spill;
+}
+function sprayHit(blow: Blow, lethal: boolean, wounds: EnemyWounds, receiver?:BloodReceiver) {
+  const spill=takeSpill();
   if(!spill)return;
   spill.begin(blow, lethal, wounds.blood, wounds.pigment);
   if(receiver)spill.recall(receiver);
-  hitSprays.push(spill);
+}
+function spillIchor(event:IchorEvent,point:T.Vector3,yaw:number) {
+  takeSpill()?.ichor(event,point,yaw,elder?.wounds.blood);
+  if(event==="burst")shake=Math.max(shake,.29);
+  if(event==="jet" || event==="burst")sound.cut(point,event==="jet" ? .46 : 1,true);
 }
 function recycleSpray(spill: BloodSpill) {
   spill.detach();
@@ -750,7 +759,11 @@ function nextWave(staged = false) {
     const entry=new T.Vector3();
     const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3);
     // The Elder's face looks along local +Z, opposite the Chimera rig.
+    // Reserve room for concurrent split pools and the original head's
+    // death sequence without charging normal runs for those extra buffers.
+    while(spareSprays.length+hitSprays.length<16)spareSprays.push(new BloodSpill(scene));
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
+      ichor:spillIchor,
       dirt:groundDirt.pawContact.bind(groundDirt),
       crawl:groundDirt.crawl.bind(groundDirt),
       clack:sound.centipedeStep.bind(sound),
@@ -2926,7 +2939,7 @@ function updateElder(actor:CentipedeBoss,dt:number) {
   if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
   if(!actor.dead)return;
   elderDefeatTime+=dt;
-  if(health>0 && !firstBossDefeated && elderDefeatTime>=.81)finishBossEncounter(actor.deathPosition);
+  if(health>0 && !firstBossDefeated && elderDefeatTime>=.81 && !actor.burstPending)finishBossEncounter(actor.deathPosition);
   if(elderDefeatTime>3.15) {
     actor.dispose();
     elder=undefined;

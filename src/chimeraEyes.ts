@@ -171,7 +171,10 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float vein=sin(a*17.+5.*sin(6.*a+q.y*7.)+radial*19.);
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
-  #ifdef CENTIPEDE_FACE
+  #ifdef ELDER_BROOD
+  // No visible iris or sclera, just light reflected by the black globe.
+  pigment=vec3(0.);
+  #elif defined(CENTIPEDE_FACE)
   // Keep the clouding at the outer edge of the iris so the gaze stays
   // readable through the narrow opening between the lids.
   float cloud=smoothstep(.34,.76,r)*(1.-smoothstep(.82,1.12,r));

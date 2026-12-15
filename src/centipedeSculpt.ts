@@ -47,6 +47,7 @@ export const elderEyes={
   place:[.184,.166,.338], normal:[.20,-.15,.97], radius:.095, lidHeight:.74, lidTilt:-.185,
   front:[-.172,.482,.065,.035], side:[.229,.482,.044,.035], mid:.5,
 };
+export const broodEyes={...elderEyes,place:[.184,.166,.367],radius:.064,lidHeight:.96,lidTilt:-.06};
 
 function headLayout(lower:boolean):SculptLayout {
   const [w,h,d]=study.size;
@@ -87,7 +88,7 @@ function elderProfile(p:T.Vector3) {
   );
 }
 
-function face(s:Carving,lower:boolean) {
+function face(s:Carving,lower:boolean,eyes=elderEyes) {
   const layout=headLayout(lower);
   const point=new T.Vector3(), u=new T.Vector3(), v=new T.Vector3(), n=new T.Vector3();
   const frame=new T.Matrix4();
@@ -112,7 +113,7 @@ function face(s:Carving,lower:boolean) {
     }
     s.splats.push(p);
   }
-  if(!lower)s.splats.push(...orbitalSculpt(elderEyes,s.splats));
+  if(!lower)s.splats.push(...orbitalSculpt(eyes,s.splats));
   // The cheek plates separate with the jaw. Back the gap with a dark
   // palate and an irregular arc of individual teeth on each side.
   const first=s.splats.length;
@@ -342,7 +343,8 @@ function stump(s:Carving) {
   }
 }
 
-const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), crown, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
+const shapes = { skull:(s:Carving)=>face(s,false), broodSkull:(s:Carving)=>face(s,false,broodEyes),
+  jaw:(s:Carving)=>face(s,true), crown, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
@@ -364,8 +366,9 @@ export class CentipedeSculpt {
       template=cloud(sculpt.splats,false,true);
       template.name="centipede-"+name;
       const material=template.material as T.ShaderMaterial;
-      if(name==="skull" || name==="jaw") {
+      if(name==="skull" || name==="broodSkull" || name==="jaw") {
         material.defines.CENTIPEDE_FACE=1;
+        if(name==="broodSkull")material.defines.ELDER_BROOD=1;
         bindSculpt(material,headLayout(name==="jaw"),enemyAtlas("./creatures/centipede.webp"));
       }else {
         material.defines.CENTIPEDE_SHELL=1;
@@ -388,7 +391,7 @@ export class CentipedeSculpt {
         }
       };
     }
-    if(name==="skull") {
+    if(name==="skull" || name==="broodSkull") {
       // Eyes follow independently. Reuse the same geometry and live atlas
       // uniform so a split during the preview upgrade cannot strand a head.
       const material=template.material as T.ShaderMaterial;

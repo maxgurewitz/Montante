@@ -46,7 +46,9 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
-In QA, choose [Centipede boss](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to fight the Many-Handed Elder. Its pincers open before a lunge. From behind, watch for a downward sting. At its flank, the body curls and the barb whips sideways. The first hit on a segment cuts off an arm. Hit that same segment again to split the creature. The halves flee briefly, then circle back to surround you. Each has its own head and stinger. The health bar tracks all surviving fragments together. The fight can produce up to eight bodies, and the reward lift arrives once all are dead.
+In QA, choose [Centipede boss](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to fight the Many-Handed Elder. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab behind it or sweep around either flank.
+
+Each crawler splits evenly after losing any two legs. The halves flee, then circle back to surround you. The original head keeps its size. The others have smaller faces and solid black eyes. The Elder starts with 32 rings and can divide into eight four-ring crawlers. At that size each takes two hits to kill, except for the original, which takes four ordinary hits or two jumping slams. The health bar counts the whole brood. The reward lift appears when all are dead.
 
 Turkey vultures can appear in regular waves only after you defeat the first Chimera. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
 

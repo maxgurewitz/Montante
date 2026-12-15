@@ -1,7 +1,7 @@
 import * as T from "three";
 import { FurSpring } from "./fur";
 import { ChimeraEyes } from "./chimeraEyes";
-import { elderHinge, elderEyes, feelerRoot, pincerTip, stingPoint, type CentipedeSculpt } from "./centipedeSculpt";
+import { elderHinge, elderEyes, broodEyes, feelerRoot, pincerTip, stingPoint, type CentipedeSculpt } from "./centipedeSculpt";
 import type { Blow } from "./sever";
 import { groundY } from "./world";
 
@@ -167,41 +167,38 @@ export class Segment {
   yaw=0;
   phase=0;
   recoil=0;
-  private readonly stump:T.Mesh;
+  private readonly stumps:T.Mesh[];
   private missingSide=0;
-  divided=false;
 
   constructor(model:CentipedeSculpt,index:number) {
     this.shell=model.part("trunk");
-    this.stump=model.part("stump");
-    this.stump.visible=false;
+    this.stumps=[model.part("stump"),model.part("stump")];
+    for(const stump of this.stumps)stump.visible=false;
     this.arms=[new Arm(model,1),new Arm(model,-1)];
     this.parts=[this.shell,...this.arms.flatMap(a=>[a.upper,a.forearm,a.hand])];
     this.phase=(index*.196)%1;
     this.dragDistance=this.phase;
   }
 
-  get wounded() {return this.missingSide!==0;}
-
   severArm(mesh:T.Mesh,blow:Blow) {
     const struck=this.arms.find(a=>mesh===a.upper || mesh===a.forearm || mesh===a.hand);
     const side=(blow.point.x-this.pos.x)*cos(this.yaw)-(blow.point.z-this.pos.z)*sin(this.yaw);
-    const arm=struck ?? this.arms[side>=0 ? 0 : 1];
+    const arm=struck ?? this.arms[side>=0 ? 0 : 1] ?? this.arms[0];
     this.arms.splice(this.arms.indexOf(arm),1);
-    this.missingSide=arm.side;
-    this.stump.visible=true;
-    const remaining=this.arms[0];
-    this.parts.splice(1,this.parts.length-1,this.stump,remaining.upper,remaining.forearm,remaining.hand);
-    this.poseStump();
+    this.missingSide+=arm.side;
+    const stump=this.stumps[arm.side>0 ? 0 : 1];
+    stump.visible=true;
+    this.parts.splice(this.parts.indexOf(arm.upper),3,stump);
+    this.poseStump(stump,arm.side);
     return new FallenArm(arm,this.shell,blow);
   }
 
-  private poseStump() {
-    this.stump.position.set(.686*this.missingSide,-.033,.084)
+  private poseStump(stump:T.Mesh,side:number) {
+    stump.position.set(.686*side,-.033,.084)
       .multiplyScalar(this.shell.scale.x).applyQuaternion(this.shell.quaternion).add(this.shell.position);
-    this.stump.quaternion.copy(this.shell.quaternion);
-    this.stump.rotateY(this.missingSide*PI/2);
-    this.stump.scale.copy(this.shell.scale);
+    stump.quaternion.copy(this.shell.quaternion);
+    stump.rotateY(side*PI/2);
+    stump.scale.copy(this.shell.scale);
   }
 
   pose(dt:number,size:number,time:number,lift:number,fold:number) {
@@ -219,7 +216,8 @@ export class Segment {
     this.shell.position.y=groundY+size*(.442+lift+.009*cos(beat*2)+.007*sin(3*time+beat)-.055*hit-.22*fold);
     this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)-this.missingSide*(.105+.36*hit)+fold*1.91,"YXZ");
     this.shell.scale.setScalar(size);
-    if(this.wounded)this.poseStump();
+    if(this.stumps[0].visible)this.poseStump(this.stumps[0],1);
+    if(this.stumps[1].visible)this.poseStump(this.stumps[1],-1);
     let plant:T.Vector3|undefined;
     for(const arm of this.arms)
       if(arm.pose(this.shell,this.phase,fold,this.direction) && this.pace>.35 && !fold)plant=arm.hand.position;
@@ -242,12 +240,12 @@ export class ElderHead {
   readonly mouth=v();
   readonly tips=[v(),v()];
   age=2;
-  constructor(model:CentipedeSculpt) {
+  constructor(model:CentipedeSculpt,readonly original:boolean) {
     this.neck=model.part("neck");
     this.crown=model.part("crown");
-    this.skull=model.part("skull");
+    this.skull=model.part(original ? "skull" : "broodSkull");
     this.jaw=model.part("jaw");
-    this.gaze=new ChimeraEyes(this.skull,this.skull,elderEyes);
+    this.gaze=new ChimeraEyes(this.skull,this.skull,original ? elderEyes : broodEyes);
     this.beard=new FurSpring(this.jaw,new T.Vector3(0,-.17,.39),21);
     this.feelers=[model.part("feeler",-1),model.part("feeler")];
     this.pincers=[model.part("pincer",-1),model.part("pincer")];

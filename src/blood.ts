@@ -194,7 +194,9 @@ function bloodMist() {
   return mist;
 }
 
-function launchMist(mist:ReturnType<typeof bloodMist>, blow:Blow, speed:number, lethal:boolean) {
+type SprayOrigin=Pick<Blow,"point"|"travel"> & {plane:Pick<T.Plane,"normal">};
+export type IchorEvent="split"|"death"|"jet"|"burst";
+function launchMist(mist:ReturnType<typeof bloodMist>, blow:SprayOrigin, speed:number, lethal:boolean) {
   const count = lethal ? 19 : 10;
   const impulses = mist.geometry.getAttribute("impulse"), shapes = mist.geometry.getAttribute("shape");
   for (let i = 0; i < count; i++) {
@@ -271,17 +273,21 @@ export class BloodSpill {
     if (blow) this.begin(blow, lethal, pulse);
   }
 
-  begin(blow: Blow, lethal: boolean, pulse=unaccented, pigment:BloodPigment="red") {
+  private reset(count:number,lethal:boolean) {
     this.lethal = lethal;
     this.age = this.spots = this.returning = 0;
     this.outlets.length = this.drops.length = this.pools.length = 0;
     this.receiver = undefined;
-    const count = lethal ? 22 : 10;
     this.firstPool = count * dropsPerJet;
     // Draining wounds may need pool slots before the airborne drops land.
     this.film.instanceMatrix.array.fill(0, 0, 16*this.firstPool);
     this.film.count = 0;
     this.film.material.uniforms.age.value = 0;
+  }
+
+  begin(blow: Blow, lethal: boolean, pulse=unaccented, pigment:BloodPigment="red") {
+    const count = lethal ? 22 : 10;
+    this.reset(count,lethal);
     const speed = T.MathUtils.clamp(blow.speed * 0.115, 1, 4.2);
     for (let i = 0; i < count; i++) {
       const sideways = (Math.random() - 0.5) * 3.4;
@@ -303,6 +309,38 @@ export class BloodSpill {
       }
     }
     launchMist(this.mist, blow, speed, lethal);
+    this.show(pigment,pulse);
+  }
+
+  // Pressure jets break into a train of progressively smaller drops.
+  // Leave a growing puddle at the rupture as well as satellite splashes.
+  ichor(event:IchorEvent,point:T.Vector3,yaw:number,pulse=unaccented) {
+    const jet=event==="jet",burst=event==="burst",split=event==="split";
+    const count=jet ? 10 : burst ? 32 : 24;
+    const reach=burst ? 1.45 : jet ? .87 : 1;
+    const radius=burst ? 2.85 : split ? 1.95 : jet ? .78 : 1.52;
+    this.reset(count,true);
+    const origin=point.clone().setY(Math.max(groundY+.17,point.y));
+    const travel=new T.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    const normal=new T.Vector3(travel.z,0,-travel.x);
+    for(let i=0;i<count;i++){
+      const angle=yaw+(jet ? .57*(Math.random()-.5) : i*2.4+.25*Math.random());
+      const speed=reach*(1.4+Math.random()*3.5);
+      const rise=(jet ? 4.8 : 2.2*reach)+Math.random()*(jet ? 1.6 : 3.7);
+      const source=origin.clone().addScaledVector(travel,(Math.random()-.5)*(burst ? 2.6 : jet ? .12 : .47));
+      const size=(.032+Math.random()*.028)*reach;
+      for(let j=0;j<dropsPerJet;j++) {
+        const v=new T.Vector3(speed*Math.sin(angle),rise,speed*Math.cos(angle)).multiplyScalar(1-.126*j);
+        this.drops.push({p:source.clone(),v,radius:size*(1-.21*j),deposit:0});
+      }
+    }
+    this.pools.push({p:origin.clone().setY(groundY+.004),area:radius**2,shown:.03,yaw:yaw+Math.PI/2});
+    if(!jet)travel.set(0,.54,0);
+    launchMist(this.mist,{point:origin,travel,plane:{normal}},2.5*reach,!jet);
+    this.show("teal",pulse);
+  }
+
+  private show(pigment:BloodPigment,pulse:typeof unaccented) {
     // Each recycled spill keeps its own tint, including during gem recall.
     for(const mesh of this.meshes) {
       const uniforms=(mesh.material as T.ShaderMaterial).uniforms;
