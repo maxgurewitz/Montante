@@ -101,14 +101,17 @@ void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
     vec3 tissue = tealBlood ? mix(vec3(.003,.165,.135),vec3(.001,.042,.048),floorBlend)
                             : mix(vec3(.142,.0085,.012),vec3(.041,.0018,.004),floorBlend);
     tissue *= light*shelter*(.66+.48*grainHit)*(1.-.38*groove*(1.-floorBlend));
-    vec3 wet = wetBlood(wallN,viewDir,.52+.47*h,emberLight.xyz,emberLight.w,.06,tealBlood);
+    float tint=tealBlood ? ichorTransmission(grainHit-.30*h+.13*groove) : 1.;
+    tissue*=tint;
+    vec3 wet = wetBlood(wallN,viewDir,.52+.47*h,emberLight.xyz,emberLight.w,.06,tealBlood,tint);
     wallColor = tissue + min(wet,vec3(.26,.19,.16))*shelter*(.18+.19*grainHit);
     coverage = smoothstep(0.,aa,opening);
   }
   // A narrow blood-soaked edge still carries the pattern of the coat.
   if (stain>0.) {
-    vec3 wetEdge = wetBlood(skinLightNormal,viewDir,.55,emberLight.xyz,emberLight.w,tealBlood ? .32 : .08,tealBlood);
-    vec3 tint=tealBlood ? vec3(.05,.38,.36) : vec3(.42,.13,.16);
+    float strength=tealBlood ? ichorTransmission(paintField(surface*46.)+.21*(1.-stain)) : 1.;
+    vec3 wetEdge = wetBlood(skinLightNormal,viewDir,.55,emberLight.xyz,emberLight.w,tealBlood ? .32 : .08,tealBlood,strength);
+    vec3 tint=tealBlood ? vec3(.05,.38,.36)*strength : vec3(.42,.13,.16);
     lit = mix(original,original*tint+min(wetEdge,vec3(.26))*.22,stain*.90);
   }
   lit = mix(lit,wallColor,coverage);

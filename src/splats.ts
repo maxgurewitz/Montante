@@ -709,14 +709,21 @@ vec3 skyReflection(vec3 r, float roughness) {
 }
 `;
 
+// Dense ichor absorbs almost all of its blue-green colour in linear light.
+// Only the thinnest parts of a streak or drop show the original pigment.
+export const ichorPigmentShader = /* glsl */ `
+float ichorTransmission(float thinness) {
+  return .014 + .046*smoothstep(.12,.7,thinness) + .94*smoothstep(.66,.91,thinness);
+}
+`;
+
 export const bloodLightingShader = `
-vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled, bool teal) {
+${ichorPigmentShader}
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled, bool teal, float transmission) {
   vec3 reflected = reflect(-view,n);
   float nv = clamp(dot(n,view),0.,1.);
   float fresnel = .025 + .975*pow(1.-nv,5.);
   vec3 key = daylight.direction;
-  // Only the body of the liquid absorbs light. The specular reflection
-  // stays the colour of the sky even in a deep blue-green pool.
   vec3 body = teal ? vec3(.002,.171,.143)*exp(-vec3(8.,2.85,2.65)*thickness)
                    : vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
   body += pooled*(teal ? vec3(.0008,.070,.068) : vec3(.145,.0018,.005));
@@ -724,11 +731,20 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
   vec3 env = skyReflection(reflected,.085)*mix(1.,.23,pooled);
   float sun = max(0.,dot(reflected,key));
   float flame = max(0.,dot(reflected,fireDir));
-  env += 16.*daylight.direct*pow(sun,mix(90.,47.,daylight.diffusion)) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
+  float focus=mix(90.,47.,daylight.diffusion);
+  vec3 fireGlint=fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
+  if(teal) {
+    // Subdue broad reflections on dense ichor, retaining sharp wet glints.
+    body *= transmission;
+    env *= mix(.26,1.,transmission);
+    env += mix(.036,1.,transmission)*(16.*daylight.direct*pow(sun,3.2*focus) + fireGlint);
+  } else {
+    env += 16.*daylight.direct*pow(sun,focus) + fireGlint;
+  }
   return body*(1.-fresnel) + env*fresnel;
 }
 vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled) {
-  return wetBlood(n,view,thickness,fireDir,fireEnergy,pooled,false);
+  return wetBlood(n,view,thickness,fireDir,fireEnergy,pooled,false,1.);
 }
 vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
   return wetBlood(n,view,thickness,fireDir,fireEnergy,0.);
@@ -1664,6 +1680,7 @@ void main() {
   #ifdef FIGHTER_BLOOD
     float stain=0.;
     bool tealMark=false;
+    float stainTint=1.;
     for(int i=0;i<8;i++){
       vec4 mark=bloodMarks[i];
       if(mark.w==0.)continue;
@@ -1689,19 +1706,23 @@ void main() {
         }
         #endif
         float opacityHere=max(core,fleck);
-        if(opacityHere>stain){stain=opacityHere;tealMark=mark.w<0.;}
+        if(opacityHere>stain){
+          stain=opacityHere;
+          tealMark=mark.w<0.;
+          stainTint=tealMark ? ichorTransmission(grain+.24*(1.-core)) : 1.;
+        }
       }
     }
     if(stain>.001){
       #ifdef BLADE_BLOOD
       // A narrow polished edge reflects much more sky than cloth or skin.
-      vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55,tealMark);
+      vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55,tealMark,stainTint);
       lit=mix(lit,coating,stain);
       #else
       // Blood beads on polished harness. Its wet pigment covers the
       // steel reflection while thinner edges still show the plate below.
       float steel=smoothstep(.35,.68,metal);
-      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w,.44*steel,tealMark);
+      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w,.44*steel,tealMark,stainTint);
       lit=mix(lit,coating,mix(.91,.99,steel)*stain);
       #endif
       accent=max(accent,stain);
@@ -1752,7 +1773,11 @@ void main() {
   #endif
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
-    lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w,0.,tealBlood);
+    // The radius is stable in flight. Small satellite drops and the thin
+    // ends of a stretched jet transmit more colour than the dense core.
+    float dropTint=tealBlood ? ichorTransmission(.17+.52*(1.-smoothstep(.012,.044,splatRadii.x))
+      +.44*rr+.17*unitSurface.y) : 1.;
+    lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w,0.,tealBlood,dropTint);
   #endif
   #ifdef JACKAL_COAT
     // On black fur even a partly transparent depth-writing strand reveals
@@ -1799,10 +1824,10 @@ void main() {
     vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
     vec3 diffusePigment=baseColor;
     #ifdef FIGHTER_BLOOD
-      diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086) : vec3(.13,.004,.006),stain);
+      diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);
     #endif
     #ifdef LIQUID_BLOOD
-      if(tealBlood)diffusePigment=vec3(.001,.10,.086);
+      if(tealBlood)diffusePigment=vec3(.001,.10,.086)*dropTint;
     #endif
     lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
   #endif

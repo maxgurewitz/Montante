@@ -9,6 +9,7 @@ import {
   brazierCenters,
   skyReflectionShader,
   bloodLightingShader,
+  ichorPigmentShader,
 } from "./splats";
 
 const nearestFireShader = `
@@ -88,6 +89,25 @@ export class BloodFilm extends T.InstancedMesh<
         ${skyReflectionShader}
         ${bloodLightingShader}
         ${nearestFireShader}
+        float pigmentNoise(vec2 p) {
+          vec2 cell=floor(p), f=fract(p);
+          f=f*f*(3.-2.*f);
+          vec4 h=fract((dot(cell,vec2(1.,137.))+vec4(0.,1.,137.,138.))*.1031);
+          h*=h+33.33;
+          h=fract(h*(h+h));
+          return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+        }
+        float poolTransmission(vec2 p, float depth, float lip, inout vec2 slope) {
+          // Keep the eddies fixed to the dirt as overlapping pools spread.
+          // Thinner washes of pigment collect along broken sections of rim.
+          float eddy=pigmentNoise(p*3.2);
+          float grit=pigmentNoise(p*15.);
+          vec2 flow=vec2(3.*p.x+1.6*p.y,6.*p.y-3.2*p.x)+vec2(1.5,-1.9)*eddy+.48*grit;
+          float streak=pigmentNoise(flow);
+          slope+=.18*(vec2(eddy,streak)-.5)+.06*(grit-.5);
+          float thin=.68*streak+.24*eddy+.21*grit;
+          return ichorTransmission(thin+.20*lip+.06*(1.-depth));
+        }
         void main(){
           float a=atan(at.y,at.x), r=length(at);
           float rim=.76+.065*sin(3.*a+seed)+.043*sin(7.*a-seed)+.025*sin(11.*a+seed);
@@ -98,10 +118,12 @@ export class BloodFilm extends T.InstancedMesh<
           float lip=exp(-abs(inward-.05)*17.);
           float ripple=.065*exp(-age*1.8)*sin(r*23.-age*12.);
           vec2 slope=normalize(at+vec2(.0001))*(.43*lip+ripple);
-          slope += .045*vec2(sin(world.x*12.+world.z*7.),cos(world.z*10.-world.x*8.));
+          float tint=1.;
+          if(tealBlood)tint=poolTransmission(world.xz,body,lip,slope);
+          else slope += .045*vec2(sin(world.x*12.+world.z*7.),cos(world.z*10.-world.x*8.));
           vec3 n=normalize(vec3(slope.x,1.,-slope.y));
           vec3 fire;float power;nearestFire(world,fire,power);
-          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip),tealBlood);
+          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip),tealBlood,tint);
           float coverage=smoothstep(-aa,aa,inward)*mix(.48,.97,body)*(1.-smoothstep(11.,12.,age));
           gl_FragColor=vec4(gradeAccent(c),coverage);
           #include <tonemapping_fragment>
@@ -164,6 +186,7 @@ export function bloodMistMaterial() {
     fragmentShader: `
       ${killGrade}
       ${daylightShader}
+      ${ichorPigmentShader}
       varying vec2 at;
       varying float fade, phase, warmth;
       uniform bool tealBlood;
@@ -174,6 +197,7 @@ export function bloodMistMaterial() {
         if(alpha<.004) discard;
         vec3 tint=tealBlood ? mix(vec3(.002,.176,.149),vec3(.014,.29,.17),clamp(warmth,0.,1.))
                             : mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
+        if(tealBlood)tint*=ichorTransmission(.39+.28*sin(phase)+.26*(1.-density));
         gl_FragColor=vec4(gradeAccent(tint*(.36+daylight.ambient+.24*daylight.direct)),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
