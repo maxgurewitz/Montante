@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { TextureLoader, Texture, Vector3, Matrix4, Scene, PerspectiveCamera } from "three";
+import { TextureLoader, Texture, Vector3, Quaternion, Matrix4, Scene, PerspectiveCamera } from "three";
 
 let server, CentipedeBoss, blastBlow, SwordHitbox;
 before(async()=>{
@@ -731,16 +731,57 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
   assert.ok(open>.4 && pose(0,1,1)<.10);
 });
 
-test("the crown follows both anchors and the eyebrows flick independently of the skull",t=>{
+test("the crown clears the scalp and stays seated through a bite, recoil and brood growth",t=>{
+  const actor=inCombat(t),parent=actor.bodies[0];
+  cut(actor,parent,4,1);
+  assert.ok(cut(actor,parent,4,2).split);
+  for(const b of actor.bodies){
+    const h=b.head,cap=h.crown.geometry.attributes,skin=h.skull.geometry.attributes.center;
+    // Check along the outer shell's normals. The sides behind the ears
+    // are close to vertical, so a height comparison misses those cuts.
+    const scalp=Array.from({length:skin.count},(_,i)=>new Vector3().fromBufferAttribute(skin,i))
+      .filter(p=>p.y>-.18 && p.z<.35);
+    const p=new Vector3(),normal=new Vector3(),q=new Quaternion(),behindEars=new Set();
+    let point=0,flank=0;
+    for(let i=0;i<cap.center.count;i++){
+      if(cap.radii.getZ(i)>.02)continue; // The rolled rim seats into the skin.
+      p.fromBufferAttribute(cap.center,i);
+      normal.set(0,0,1).applyQuaternion(q.fromBufferAttribute(cap.rotation,i));
+      let closest=scalp[0],distance=Infinity;
+      for(const sample of scalp){
+        const d=p.distanceToSquared(sample);
+        if(d<distance){distance=d;closest=sample;}
+      }
+      assert.ok(distance<.1**2 && normal.dot(p)-normal.dot(closest)>.014,"plate should hug and clear the skull");
+      if(Math.abs(p.x)<.01)point=Math.max(point,p.z);
+      if(Math.abs(p.x)>.10)flank=Math.max(flank,p.z);
+      if(Math.abs(p.x)>.4 && p.y<.02 && p.z<-.22)behindEars.add(Math.sign(p.x));
+    }
+    assert.ok(point>flank+.1);
+    assert.equal(behindEars.size,2);
+    for(const [age,load,snap,turn,recoil] of [
+      [.12,0,0,0,0],[.34,0,0,0,0],[1,0,0,.94,0],[1,0,0,-.94,0],
+      [1,1,0,0,0],[1,0,1,0,0],[1,0,0,0,.5],
+    ]){
+      h.age=h.original?2:age;
+      b.front.recoil=recoil;
+      h.pose(b.front,age,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
+      actor.root.updateMatrixWorld(true);
+      assert.ok(h.crown.matrixWorld.equals(h.skull.matrixWorld));
+      const rear=new Vector3(0,.467,.04).applyMatrix4(b.front.shell.matrixWorld);
+      const front=new Vector3(0,0,1).applyMatrix4(h.napePlate.matrixWorld);
+      assert.ok(rear.distanceTo(h.napePlate.position)<1e-5);
+      assert.ok(front.distanceTo(new Vector3(0,.276,-.266).applyMatrix4(h.skull.matrixWorld))<1e-5);
+    }
+  }
+});
+
+test("the eyebrows flick independently of the skull",t=>{
   const actor=spawn(t),b=actor.bodies[0],h=b.head;
   const previous=[],flicks=[0,0];
   for(let i=0;i<120;i++){
     h.pose(b.front,i/60,b.scale,0,0,0,0);
     actor.root.updateMatrixWorld(true);
-    const top=new Vector3(0,.376,.116).applyMatrix4(h.skull.matrixWorld);
-    const rear=new Vector3(0,.467,.04).applyMatrix4(b.front.shell.matrixWorld);
-    assert.ok(top.distanceTo(new Vector3(0,0,1).applyMatrix4(h.crown.matrixWorld))<1e-5);
-    assert.ok(rear.distanceTo(h.crown.position)<1e-5);
     const steps=h.feelers.map((f,j)=>{
       const q=h.skull.quaternion.clone().invert().multiply(f.quaternion);
       const d=previous[j]?.angleTo(q)??0;

@@ -243,6 +243,7 @@ export class Segment {
 export class ElderHead {
   readonly neck:T.Mesh;
   readonly crown:T.Mesh;
+  readonly napePlate:T.Mesh;
   private readonly nape=v();
   private readonly crest=v();
   readonly skull:T.Mesh;
@@ -258,13 +259,14 @@ export class ElderHead {
   constructor(model:CentipedeSculpt,readonly original:boolean) {
     this.neck=model.part("neck");
     this.crown=model.part("crown");
+    this.napePlate=model.part("napePlate");
     this.skull=model.part(original ? "skull" : "broodSkull");
     this.jaw=model.part("jaw");
     this.gaze=new ChimeraEyes(this.skull,this.skull,original ? elderEyes : broodEyes);
     this.beard=new FurSpring(this.jaw,new T.Vector3(0,-.17,.39),21);
     this.feelers=[model.part("feeler",-1),model.part("feeler")];
     this.pincers=[model.part("pincer",-1),model.part("pincer")];
-    this.parts=[this.neck,this.crown,this.skull,this.jaw,...this.feelers,...this.pincers];
+    this.parts=[this.neck,this.napePlate,this.crown,this.skull,this.jaw,...this.feelers,...this.pincers];
   }
   pose(link:Segment,time:number,size:number,load:number,snap:number,close:number,fold:number,
     display?:{tension:number;turn:number;clench:number}) {
@@ -295,9 +297,13 @@ export class ElderHead {
     this.jaw.position.y+=lift;
     this.skull.updateMatrix();
     span(this.neck,link.shell.position,this.skull.position,r,yaw);
-    this.crest.set(0,.376,.116).applyMatrix4(this.skull.matrix);
+    // Keep the entire lip in skull space through roll, jaw lift and growth.
+    this.crown.position.copy(this.skull.position);
+    this.crown.quaternion.copy(this.skull.quaternion);
+    this.crown.scale.copy(this.skull.scale);
+    this.crest.set(0,.276,-.266).applyMatrix4(this.skull.matrix);
     this.nape.set(0,.467,.04).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
-    span(this.crown,this.nape,this.crest,r,yaw);
+    span(this.napePlate,this.nape,this.crest,r,yaw);
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {

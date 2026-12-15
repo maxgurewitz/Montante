@@ -185,18 +185,40 @@ function pincer(s:Carving) {
   }
 }
 
-// A low, ridged shield bridging the crown and first dorsal plate.
-// The rig stretches its length between the two moving attachment points.
+// Transverse sections from the sagittal ridge to the lower edge behind
+// one ear. Keep the sharp prow and the ear cutouts on the same shell.
 function crown(s:Carving) {
+  const arc=(points:Point[])=>new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p)),false,"catmullrom");
+  const front=arc([[0,.431,.253],[.097,.417,.126],[.202,.377,.047],[.312,.341,-.003],
+    [.406,.299,-.061],[.455,.237,-.155],[.471,.154,-.218],[.468,.047,-.249],[.442,-.065,-.23]]);
+  const middle=arc([[0,.397,-.102],[.098,.384,-.119],[.195,.373,-.132],[.294,.345,-.161],
+    [.371,.306,-.205],[.421,.245,-.256],[.44,.158,-.301],[.435,.056,-.318],[.399,-.063,-.30]]);
+  const rear=arc([[0,.285,-.43],[.093,.277,-.425],[.16,.265,-.42],[.221,.253,-.417],
+    [.272,.219,-.422],[.305,.17,-.425],[.322,.095,-.428],[.34,.017,-.419],[.306,-.052,-.4]]);
+  plate(s,(u,t)=>{
+    // Space the splats more closely around the narrow central tip.
+    const a=Math.min(1,Math.abs(u)*(.45+.55*Math.abs(u)));
+    // Interpolate through all three sections with a continuous curve.
+    const p=front.getPoint(a).multiplyScalar((1-t)*(1-2*t))
+      .addScaledVector(middle.getPoint(a),4*t*(1-t))
+      .addScaledVector(rear.getPoint(a),t*(2*t-1));
+    p.x*=Math.sign(u);
+    return p;
+  },48,16,{thickness:.0035,frontRim:true});
+}
+
+// Only this rear piece telescopes. Its narrow end slides beneath the
+// crown without carrying the crown's edges along with the first ring.
+function napePlate(s:Carving) {
   const surface=(u:number,t:number)=>{
     const a=u*1.36, edge=Math.abs(u), keel=Math.exp(-u*u*74);
-    const width=.526-.23*t**2+.046*sin(PI*t);
-    const z=t+.085*edge**4*(1-t)-.14*u*u*t;
-    const y=.047*sin(PI*t)+(.33-.035*t)*(cos(a)-1)
-      +.031*keel*(1-.74*t)+.019*edge**8+.022*t**6;
+    const width=.526-.218*t*t;
+    const z=t+.085*edge**4*(1-t)-.05*u*u*t;
+    const y=.042*sin(PI*t)+(.33-.15*t)*(cos(a)-1)
+      +.031*keel*(1-.74*t)+.019*edge**8;
     return new T.Vector3(width*sin(a),y,z);
   };
-  plate(s,(u,t)=>surface(u,1-t),32,19);
+  plate(s,(u,t)=>surface(u,1-t),28,14,{thickness:.006});
 }
 
 function trunk(s:Carving) {
@@ -308,19 +330,22 @@ function barb(s:Carving) {
     [0,-.044,.882,.024,.023],[...stingPoint,.002,.003]],bone,12,18,.58);
 }
 
-function plate(s:Carving,cap:(u:number,t:number)=>T.Vector3,n:number,rows:number) {
+function plate(s:Carving,cap:(u:number,t:number)=>T.Vector3,n:number,rows:number,
+  {thickness=.013,frontRim=false}={}) {
   for(let j=0;j<=rows;j++)for(let i=0;i<=n;i++){
     const u=i*2/n-1, t=j/rows;
     const a=cap(u+1/n,t).sub(cap(u-1/n,t));
     const b=cap(u,t+.5/rows).sub(cap(u,t-.5/rows));
-    const w=a.length(),h=b.length();
+    // Shorten the leading samples to preserve the point of the crown.
+    const w=a.length(),h=b.length()*(frontRim && j===0 ? .57 : 1);
     const normal=new T.Vector3().crossVectors(a,b).normalize();
     a.normalize();
     const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a,b.crossVectors(normal,a),normal));
-    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,.013],q,c:band,m:.31,rough:.29});
-    if(j===rows || i===0 || i===n) {
-      s.splats.push({p:cap(u,t).addScaledVector(normal,-.043).toArray(),
-        s:[w*.86,h*.81,.057],q,c:bone,m:.42,rough:.36});
+    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,thickness],q,c:band,m:.31,rough:.29});
+    if((frontRim && j===0) || j===rows || i===0 || i===n) {
+      const rim=cap(u,frontRim && j===0 ? .36/rows : t);
+      s.splats.push({p:rim.addScaledVector(normal,-.043).toArray(),
+        s:[w*.86,h*.81,.044+thickness],q,c:bone,m:.42,rough:.36});
     }
   }
 }
@@ -347,7 +372,7 @@ function stump(s:Carving) {
 }
 
 const shapes = { skull:(s:Carving)=>face(s,false), broodSkull:(s:Carving)=>face(s,false,broodEyes),
-  jaw:(s:Carving)=>face(s,true), crown, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
+  jaw:(s:Carving)=>face(s,true), crown, napePlate, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
