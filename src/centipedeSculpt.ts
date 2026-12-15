@@ -151,7 +151,7 @@ function face(s:Carving,lower:boolean,eyes=elderEyes) {
   }
 }
 
-// Each eyebrow becomes a chain of scalloped amber rings. The roots
+// Each eyebrow becomes a chain of scalloped reddish rings. The roots
 // follow the brow bone, then the taper curls back around the temple.
 function feeler(s:Carving) {
   const path=new T.CatmullRomCurve3([
@@ -166,9 +166,9 @@ function feeler(s:Carving) {
     const r=(.009+.052*(1-t)**1.36)*(i%3===0 ? .88 : 1)*(1-.92*T.MathUtils.smoothstep(t,.947,1));
     rings.push([p.x,p.y,p.z,r,r*.86]);
   }
-  const base=new T.Color(0x1b0f10), amber=new T.Color(0xe57812);
-  const honey=new T.Color(0xf8bc50), point=new T.Color(0x381307);
-  s.loft(rings,(a,t)=>base.clone().lerp(amber,T.MathUtils.smoothstep(t,0,.23))
+  const base=new T.Color(0x30151c), copper=new T.Color(0xa33e30);
+  const honey=new T.Color(0xbf7c50), point=new T.Color(0x481e19);
+  s.loft(rings,(a,t)=>base.clone().lerp(copper,T.MathUtils.smoothstep(t,0,.23))
     .lerp(honey,T.MathUtils.smoothstep(t,.19,.75)).lerp(point,T.MathUtils.smoothstep(t,.82,1))
     .multiplyScalar((.89+.11*cos(a))*(.66+.34*Math.min(1,Math.abs(sin(PI*t*segments))*2))),10,segments*4);
 }
@@ -242,11 +242,22 @@ function trunk(s:Carving) {
   };
   plate(s,cap,36,16);
   for(const k of sides) {
-    // Sparse, backward-swept sensory hairs break the rim silhouette.
-    for(let i=0;i<29;i++) {
-      const root=cap(k*(.88+.075*sin(5*i)),.21+.77*i/29);
-      tuft(s,root.toArray(),[k*(.054+.026*cos(i*7)),.037*sin(i*4),-.076-.04*sin(i*3.53)],
-        .006,i%5 ? 0x473126 : 0x98673b);
+    // Root fine setae just under the overlapping lip. They fan out along
+    // its curved seam and sweep back over the next moving shield.
+    for(let i=0;i<26;i++) {
+      const j=i+31*k;
+      const u=.075+.91*(i+.42*sin(j*7.1))/26;
+      const root=cap(k*u,.996);
+      root.y-=.029;
+      const reach=.108+.052*sin(j*15.51)+.045*u;
+      tuft(s,root.toArray(),[k*reach*(.18+.71*u+.17*sin(j*4.35)),
+        reach*(.76-.43*u+.17*cos(j*2.4)),-reach*(.82+.22*cos(j*4.86))],
+        .0036+.0011*sin(j*6.7),i%4 ? 0x765140 : 0xa77d59);
+    }
+    for(let i=0;i<15;i++) {
+      const root=cap(k*(.93+.056*sin(5*i)),.21+.77*i/15);
+      tuft(s,root.toArray(),[k*(.063+.031*cos(i*7)),.037*sin(i*4),-.082-.04*sin(i*3.53)],
+        .0044,i%5 ? 0x56372b : 0x98673b);
     }
     // Socket flanges overlap the soft underside and encircle the upper arm.
     s.form([[k*.417,.081,.175,.142,.205],[k*.556,.012,.034,.18,.211],
@@ -267,8 +278,8 @@ function upper(s:Carving) {
 
 function forearm(s:Carving) {
   s.form([[0,0,-.063,.059,.061],[0,.007,.046,.114,.12],[0,.018,.236,.131,.129],
-    [.003,.012,.482,.1,.105],[0,0,.827,.064,.073],[0,0,.934,.081,.075],
-    [0,0,1.026,.074,.06]],0x8d6857,14,14);
+    [.003,.012,.482,.094,.097],[0,0,.827,.049,.054],[0,0,.934,.053,.047],
+    [0,0,1.015,.039,.034]],0x8d6857,14,14);
   s.form([[0,0,.008,.111,.13],[0,.022,.094,.133,.135],
     [0,.067,.185,.098,.092],[.023,.072,.283,.014,.016]],shell,12,8,.45);
 }

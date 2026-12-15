@@ -9,6 +9,7 @@ const {sin,cos,PI} = Math;
 const smooth=T.MathUtils.smoothstep;
 const v=()=>new T.Vector3();
 const up=new T.Vector3(0,1,0), forward=new T.Vector3(0,0,1);
+const handScale=.5;
 const along=v(), across=v(), vertical=v(), matrix=new T.Matrix4();
 
 // Keep the dorsal surface on the outside of the bend. A fixed up-vector
@@ -56,7 +57,7 @@ class Arm {
     this.shoulder.set(.526*k,-.074,.08).multiplyScalar(scale).applyQuaternion(base.quaternion).add(base.position);
     this.reachCenter.set(k*spread*scale,0,(.12-.38*fold)*scale)
       .applyAxisAngle(up,yaw).add(base.position);
-    this.reachCenter.y=groundY+.068*scale;
+    this.reachCenter.y=groundY+.068*handScale*scale;
     // Reach ahead of this ring's travel, including sideways during a
     // lash. The palm stays on that patch as the shoulder pulls past it.
     this.target.copy(this.reachCenter).addScaledVector(direction,.56*scale);
@@ -100,7 +101,7 @@ class Arm {
     }
     span(this.upper,this.shoulder,this.elbow,scale,outward);
     span(this.forearm,this.elbow,this.hand.position,scale,outward);
-    this.hand.scale.setScalar(scale);
+    this.hand.scale.setScalar(scale*handScale);
     this.hand.rotation.set(.24*lift-.12*lift*cos(PI*swing)-.86*fold+.38*curl,yaw+k*(.6+.3*lift+.21*curl),-.22*k*lift,"YXZ");
     return landed;
   }
@@ -129,6 +130,8 @@ export class FallenArm {
   update(dt:number) {
     this.age+=dt;
     const {upper,forearm,hand}=this.arm;
+    // The smaller palm still carries a full-sized elbow after separation.
+    const armScale=upper.scale.x;
     if(this.age>=3) {
       upper.visible=forearm.visible=hand.visible=false;
       return false;
@@ -148,17 +151,17 @@ export class FallenArm {
           points[j].add(d);
           points[j+1].sub(d);
         }
-        for(let i=0;i<4;i++)points[i].y=Math.max(groundY+(i<2 ? .124 : .067)*hand.scale.x,points[i].y);
+        for(let i=0;i<4;i++)points[i].y=Math.max(groundY+(i<2 ? .124*armScale : .067*hand.scale.x),points[i].y);
       }
       for(let i=0;i<4;i++) {
         const speed=this.speeds[i].subVectors(points[i],this.previous[i]).multiplyScalar(1/dt);
-        if(points[i].y<=groundY+(i<2 ? .125 : .068)*hand.scale.x)speed.multiplyScalar(Math.exp(-12*dt));
+        if(points[i].y<=groundY+(i<2 ? .125*armScale : .068*hand.scale.x))speed.multiplyScalar(Math.exp(-12*dt));
       }
     }
     const sink=.48*smooth(this.age,2,3);
     const heading=(i:number)=>Math.atan2(points[i+1].x-points[i].x,points[i+1].z-points[i].z);
-    span(upper,points[0],points[1],hand.scale.x,heading(0));
-    span(forearm,points[1],points[2],hand.scale.x,heading(1));
+    span(upper,points[0],points[1],armScale,heading(0));
+    span(forearm,points[1],points[2],armScale,heading(1));
     hand.position.copy(points[2]);
     hand.rotation.set(-Math.asin(T.MathUtils.clamp((points[3].y-points[2].y)/this.lengths[2],-1,1)),heading(2),0,"YXZ");
     upper.position.y-=sink;forearm.position.y-=sink;hand.position.y-=sink;

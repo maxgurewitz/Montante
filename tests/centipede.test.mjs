@@ -60,6 +60,7 @@ test("two distinct sweeps through the same ring take both arms but split at the 
 
 test("an arm struck directly falls free, leaves the hit volume and sinks independently",t=>{
   const boss=spawn(t),body=boss.bodies[0],ring=body.segments[7], arm=ring.arms[1];
+  const size=ring.shell.scale.x;
   const point=arm.hand.position.clone();
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
   const result=boss.damage({body,index:7,mesh:arm.hand,point},5,blow,patch,patch,10,true);
@@ -69,6 +70,9 @@ test("an arm struck directly falls free, leaves the hit volume and sinks indepen
   const hero=new Vector3(5,0,5);
   for(let i=0;i<15;i++)boss.update(1/60,hero,true);
   assert.ok(arm.hand.visible && arm.hand.position.distanceTo(point)>.6);
+  assert.equal(arm.upper.scale.x,size);
+  assert.equal(arm.forearm.scale.x,size);
+  assert.equal(arm.hand.scale.x,.5*size);
   for(let i=0;i<180;i++)boss.update(1/60,hero,true);
   assert.ok(!arm.hand.visible && !arm.forearm.visible && !arm.upper.visible);
   assert.ok(ring.arms[0].hand.visible);
@@ -247,10 +251,14 @@ test("the Elder drags its abdomen and low chin past planted hands and stirs dirt
   const b=boss.bodies[0],player=new Vector3(0,0,40);
   for(let i=0;i<30;i++)boss.update(1/60,player,false);
   assert.equal(palms+scrapes,0);
-  const palm=b.front.arms[0].hand.position, prior=palm.clone();
+  const arm=b.front.arms[0],palm=arm.hand.position,prior=palm.clone();
   let plants=0;
   for(let i=0;i<90;i++){
     boss.update(1/60,player,true);
+    const size=b.front.shell.scale.x;
+    assert.ok(arm.hand.scale.equals(new Vector3().setScalar(.5*size)));
+    assert.ok(new Vector3(0,0,1).applyMatrix4(arm.forearm.matrixWorld).distanceTo(palm)<1e-6);
+    if(arm.planted)assert.ok(Math.abs(palm.y-groundY-.034*size)<1e-6);
     if(palm.distanceTo(prior)<.001 && b.speed>8)plants++;
     prior.copy(palm);
     for(const ring of b.segments)assert.ok((ring.shell.position.y-groundY)/b.scale<.47);
@@ -757,6 +765,20 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
   const open=pose(1,0,0);
   assert.ok(head.feelers[0].quaternion.angleTo(rest)>.1);
   assert.ok(open>.4 && pose(0,1,1)<.10);
+});
+
+test("fine hairs emerge from both sides of the dorsal seam and sweep back over the next plate",t=>{
+  const {center,finish,radii,rotation}=spawn(t).bodies[0].front.shell.geometry.attributes;
+  const sides=new Set();
+  for(let i=0;i<center.count;i++){
+    if(finish.getX(i)!==-1 || Math.abs(center.getX(i))>.55)continue;
+    const axis=new Vector3(0,radii.getY(i),0).applyQuaternion(new Quaternion().fromBufferAttribute(rotation,i));
+    const root=new Vector3().fromBufferAttribute(center,i).sub(axis);
+    assert.ok(root.z<-.54 && root.y>.22 && axis.y>0 && axis.z<0);
+    assert.ok(radii.getX(i)<.006 && radii.getX(i)<axis.length()*.2);
+    sides.add(Math.sign(root.x));
+  }
+  assert.equal(sides.size,2);
 });
 
 test("the crown clears the scalp and stays seated through a bite, recoil and brood growth",t=>{
