@@ -311,6 +311,23 @@ test("two slams kill the smallest original, with staggered jets and a final burs
   assert.ok(boss.bodies[1].head.skull.visible);
 });
 
+test("all offspring deal half the original's damage even after repeated divisions",t=>{
+  const boss=spawn(t),b=boss.bodies[0];
+  for(let i=0;i<6;i++)cut(boss,b,0,i);
+  for(const body of boss.bodies){
+    const factor=body===b ? 1 : .5;
+    assert.equal(body.damageScale,factor);
+    body.attack={kind:"charge",windup:1,age:1.45,spent:false};
+    boss.previousHead.copy(body.head.mouth);
+    assert.equal(boss.contact(body,body.head.mouth.clone().setY(0)).damage,31*factor);
+    for(const kind of ["pincers","sting","lash"]){
+      body.attack={kind,windup:1,age:1.2,spent:false};
+      const at=kind==="pincers" ? body.head.mouth : body.tail.tips[0];
+      assert.equal(boss.contact(body,at.clone().setY(0)).damage,(kind==="pincers"?19:26)*factor);
+    }
+  }
+});
+
 test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
   const boss=spawn(t),b=boss.bodies[0];
   cut(boss,b,8,1);

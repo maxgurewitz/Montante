@@ -79,6 +79,7 @@ export class Crawler {
   get front() {return this.segments[0];}
   get back() {return this.segments[this.segments.length-1];}
   get length() {return this.segments.length;}
+  get damageScale() {return this.head.original ? 1 : .5;}
 
   choose(player:T.Vector3):Attack|undefined {
     const a=this.front,b=this.back;
@@ -588,7 +589,7 @@ export class CentipedeBoss {
       if(flat(this.touch,player)>.83*b.scale+.24)return;
       a.spent=true;
       return {source:b.head.skull,direction:new T.Vector2(sin(b.front.yaw),cos(b.front.yaw)),
-        damage:31,weight:heavyAttacks.charge};
+        damage:31*b.damageScale,weight:heavyAttacks.charge};
     }
     if(a.spent || phase<(lash ? .35 : .48) || phase>1.25)return;
     const sting=a.kind!=="pincers";
@@ -621,7 +622,7 @@ export class CentipedeBoss {
       direction.set(p.x-prev.x,p.z-prev.z).normalize();
     }
     return {source,direction,
-      damage:Math.round((sting ? 26 : 19)*Math.min(1,r)),
+      damage:(sting ? 26 : 19)*b.damageScale,
       weight:sting ? heavyAttacks.acid : bossStagger};
   }
 
