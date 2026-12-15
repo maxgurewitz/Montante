@@ -318,9 +318,13 @@ export class ElderHead {
     this.crown.quaternion.copy(this.skull.quaternion);
     this.crown.scale.copy(this.skull.scale);
     this.crest.set(0,.205+.032*snap-.038*tuck-.034*recoil,-.434-.078*tuck).applyMatrix4(this.skull.matrix);
-    this.nape.set(0,.228,.082).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
+    // The collar can roll hard to one side after losing an arm. Slide
+    // inside the socket on the spine axis so its lip can't lever the
+    // nape plate sideways through the lower edge behind either ear.
+    this.nape.set(0,.192-.044*tuck,.082+.04*tuck).multiplyScalar(link.shell.scale.x)
+      .applyAxisAngle(up,link.yaw).add(link.shell.position);
     span(this.napePlate,this.nape,this.crest,collar,yaw);
-    this.napePlate.scale.x*=1-1.1*bend;
+    this.napePlate.scale.x*=.92-1.06*bend;
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {

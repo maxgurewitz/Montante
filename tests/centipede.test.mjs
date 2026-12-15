@@ -832,21 +832,26 @@ test("the crown clears the scalp and collar through a bite, recoil and brood gro
     }
     assert.ok(point>flank+.1);
     assert.equal(behindEars.size,2);
-    for(const [age,load,snap,turn,recoil,lift=0] of [
+    for(const [age,load,snap,turn,recoil,lift=0,missing=0,time=1.5] of [
       [.12,0,0,0,0],[.34,0,0,0,0],[1,0,0,.94,0],[1,0,0,-.94,0],
       [1,1,0,0,0,.21],[1,1,0,0,.5,.21],[1,1,0,0,0,-.073],[1,0,1,0,0],[1,0,0,0,.5],
+      // Recoil rolls a one-armed ring much farther than a normal stride.
+      [1,0,0,0,.5,0,1,1.05],[1,0,0,0,.5,0,-1,2.3],[1,1,0,0,.5,.21,-1,1.05],
     ]){
       h.age=h.original?2:age;
       b.front.recoil=recoil;
-      b.front.pose(0,b.scale,1.5,lift,0,turn?1:0);
-      h.pose(b.front,1.5,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
+      b.front.missingSide=missing;
+      if(missing)b.front.phase=time*.9%1;
+      b.front.pose(0,b.scale,time,lift,0,turn?1:0);
+      h.pose(b.front,time,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
       actor.root.updateMatrixWorld(true);
       assert.ok(h.crown.matrixWorld.equals(h.skull.matrixWorld));
       for(const part of [b.front.shell,h.neck,h.napePlate])assertCrownClear(surface,h.crown,part);
       // Both ends of the sliding plate must stay tucked into their seats.
-      const rear=b.front.shell.worldToLocal(h.napePlate.getWorldPosition(new Vector3()));
+      const rear=h.napePlate.position.clone().sub(b.front.shell.position)
+        .applyAxisAngle(new Vector3(0,1,0),-b.front.yaw).divideScalar(b.front.shell.scale.x);
       const front=h.skull.worldToLocal(new Vector3(0,0,1).applyMatrix4(h.napePlate.matrixWorld));
-      assert.ok(rear.distanceTo(new Vector3(0,.23,.08))<.03);
+      assert.ok(Math.abs(rear.x)<.01 && rear.y>.13 && rear.y<.21 && rear.z>.07 && rear.z<.14);
       assert.ok(Math.abs(front.x)<.01 && front.z>-.53 && front.z<-.40 && front.y>.11 && front.y<.26);
     }
   }
