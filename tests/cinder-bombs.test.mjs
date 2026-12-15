@@ -84,6 +84,82 @@ test("the four landing lanes rotate with aim and never cross under scatter",()=>
   }
 });
 
+test("range assist favors the nearest reachable pack in each slice without bending the spread",()=>{
+  const player=new Vector3(-8,0,14);
+  const palm=player.clone().add(new Vector3(.43,2,-.27));
+  for(const yaw of [0,3.11,-2.84])for(const scatter of [0,.5,1]){
+    const point=(lane,distance,offset=0)=>{
+      const angle=yaw+[-.69,-.23,.23,.69][lane]+offset;
+      return new Vector3(player.x-distance*Math.sin(angle),groundY,player.z-distance*Math.cos(angle));
+    };
+    const positions=[
+      point(0,6.5),point(0,6),point(0,6.8),point(0,2.6,.07),point(0,2,-.06),
+      point(1,1),point(1,4.8,.04),point(1,5.5,-.05),
+      point(2,5.4,.1),point(2,1.3,-.03),
+      point(3,2,.24),point(3,14),point(3,-3),
+    ];
+    const kit=new bombs.CinderBombs(undefined,undefined,{player,targets:()=>positions.map(position=>({position}))});
+    const hits=[];
+    kit.release(palm,yaw,0,1,()=>scatter);
+    kit.update(4,p=>hits.push(p.clone()));
+    assert.equal(hits.length,4);
+    hits.forEach((hit,lane)=>{
+      const plain=bombs.bombLanding(player,yaw,lane,()=>scatter);
+      const ray=p=>p.clone().setY(0).sub(player).normalize();
+      assert.ok(ray(hit).distanceTo(ray(plain))<1e-8);
+      assert.equal(hit.y,groundY);
+    });
+    for(const i of [3,4])assert.ok(hits[0].distanceTo(positions[i])<bombs.blastRadius);
+    for(const i of [6,7])assert.ok(hits[1].distanceTo(positions[i])<bombs.blastRadius);
+    assert.ok(hits[2].distanceTo(positions[9])<.3);
+    assert.ok(hits[3].distanceTo(bombs.bombLanding(player,yaw,3,()=>scatter))<1e-8);
+  }
+});
+
+test("a close lunge cannot pull the predicted landing behind the player",()=>{
+  const player=new Vector3(), palm=new Vector3(0,1.8,0);
+  const ray=bombs.bombLanding(player,0,0,()=>.5).setY(0).normalize();
+  const target={position:ray.clone().multiplyScalar(1.1),velocity:ray.clone().multiplyScalar(-12)};
+  const kit=new bombs.CinderBombs(undefined,undefined,{player,targets:()=>[target]});
+  const hits=[];
+  kit.release(palm,0,0,1,()=>.5);
+  kit.update(4,p=>hits.push(p.clone()));
+  assert.ok(hits[0].dot(ray)>0);
+  assert.ok(hits[0].distanceTo(target.position)<bombs.blastRadius);
+});
+
+test("each pot checks live positions at release, leads a closing target and stays fixed in flight",()=>{
+  const player=new Vector3(0,0,0), palm=new Vector3(.2,1.6,0);
+  const aim=lane=>bombs.bombLanding(new Vector3(),0,lane,()=>.5).setY(0).normalize();
+  const position=aim(0).multiplyScalar(6);
+  const velocity=aim(0).multiplyScalar(-2.4);
+  const first=position.clone(), released=[],hits=[];
+  let samples=0;
+  const kit=new bombs.CinderBombs(undefined,()=>released.push(player.clone()),{
+    player, targets:()=>{samples++;return [{position,velocity}];},
+  });
+  kit.release(palm,0,0,9,()=>.5);
+  assert.equal(samples,1);
+  for(let lane=1;lane<4;lane++){
+    player.z+=.75;
+    position.copy(player).addScaledVector(aim(lane),4+lane);
+    velocity.set(0,0,0);
+    for(let step=0;step<60 && released.length<=lane;step++)kit.update(1/60,p=>hits.push(p.clone()));
+    assert.equal(samples,lane+1);
+  }
+  position.set(100,0,100);
+  kit.update(3,p=>hits.push(p.clone()));
+  assert.equal(samples,4);
+  assert.equal(hits.length,4);
+  const duration=.46+.055*palm.distanceTo(hits[0]);
+  assert.ok(hits[0].distanceTo(first)>1);
+  assert.ok(hits[0].distanceTo(first.addScaledVector(aim(0),-2.4*duration))<bombs.blastRadius);
+  for(let i=1;i<4;i++){
+    const at=released[i].addScaledVector(aim(i),4+i).setY(groundY);
+    assert.ok(hits[i].distanceTo(at)<1e-8);
+  }
+});
+
 test("the next grenade leaves the moving palm halfway through the previous flight, even on long frames",()=>{
   const origin=new Vector3(8,2.1,-13);
   const travel=new Vector3(.85,-.4,1.1), offsets=[0,.25,.75,1];

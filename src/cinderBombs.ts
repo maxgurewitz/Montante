@@ -10,6 +10,11 @@ export const bombDamage = 2;
 export const blastRadius = 1.50;
 export const blastStaggerRadius = blastRadius * 2;
 const lanes = [-.69, -.23, .23, .69];
+const halfLane = (lanes[1]-lanes[0])*.5;
+const minRange = .8, maxRange = 7.5;
+type BombTarget = {position:T.Vector3; velocity?:T.Vector3};
+type BombAssist = {player:T.Vector3; targets:()=>Iterable<BombTarget>};
+const flightTime = (distance:number,jitter:number) => .46+.055*distance+jitter;
 
 export function displayCinderBombs() {
   const bundle=new T.Group(), first=bombModel();
@@ -31,6 +36,59 @@ export function bombLanding(origin:T.Vector3, heading:number, lane:number, rando
   const angle=heading+lanes[lane]+(random()-.5)*.13;
   const range=3.35-.60*Math.abs(lanes[lane])+(random()-.5)*.72;
   return new T.Vector3(origin.x-Math.sin(angle)*range,groundY,origin.z-Math.cos(angle)*range);
+}
+
+// Intersect each predicted blast circle with the original throw ray. Each
+// interval is a set of distances that can damage that target without steering.
+function assistLanding(target:T.Vector3, cast:T.Vector3, palm:T.Vector3, laneYaw:number,
+  jitter:number, {player,targets}:BombAssist) {
+  const dx=target.x-cast.x, dz=target.z-cast.z;
+  const fallback=Math.hypot(dx,dz), ux=dx/fallback, uz=dz/fallback;
+  const fx=-Math.sin(laneYaw), fz=-Math.cos(laneYaw);
+  const hits:{depth:number; near:number; far:number}[]=[];
+  for(const {position,velocity} of targets()) {
+    let x=position.x-player.x, z=position.z-player.z;
+    // Use the unscattered slice for eligibility, even at the yaw wrap.
+    const angle=Math.atan2(x*fz-z*fx,x*fx+z*fz);
+    if(Math.abs(angle)>halfLane+1e-8)continue;
+    if(velocity) {
+      // Give closing enemies a short lead. Cap it so a lunge, recoil or
+      // sudden change of direction cannot drag the throw across the arena.
+      const distance=Math.hypot(position.x-palm.x,palm.y-groundY,position.z-palm.z);
+      // At melee range the attacker will stop before crossing the player.
+      const maxLead=Math.min(1.65,.6*Math.hypot(x,z));
+      const lead=Math.min(.75*flightTime(distance,jitter),maxLead/Math.max(.001,Math.hypot(velocity.x,velocity.z)));
+      x+=velocity.x*lead;
+      z+=velocity.z*lead;
+    }
+    const depth=x*ux+z*uz, across=x*uz-z*ux;
+    if(depth<=0 || Math.abs(across)>blastRadius)continue;
+    const reach=Math.sqrt(blastRadius**2-across**2);
+    const near=Math.max(minRange,depth-reach), far=Math.min(maxRange,depth+reach);
+    if(near<=far)hits.push({depth,near,far});
+  }
+  hits.sort((a,b)=>a.depth-b.depth || a.near-b.near);
+  let range=fallback;
+  for(const [i,first] of hits.entries()){
+    let {near,far}=first, sum=first.depth, count=1;
+    if(i===0)range=T.MathUtils.clamp(sum,near,far);
+    // Start with the closest pack, adding members only while one blast
+    // still covers everyone. An isolated target is the fallback.
+    for(let j=i+1;j<hits.length;j++){
+      const next=hits[j];
+      if(next.depth>far+blastRadius)break;
+      if(next.near>far || next.far<near)continue;
+      near=Math.max(near,next.near);
+      far=Math.min(far,next.far);
+      sum+=next.depth;
+      count++;
+    }
+    if(count>1){
+      range=T.MathUtils.clamp(sum/count,near,far);
+      break;
+    }
+  }
+  target.set(player.x+ux*range,groundY,player.z+uz*range);
 }
 
 function emberFlare() {
@@ -72,6 +130,8 @@ export class CinderBombs {
   private volley=0;
   private thrown=0;
   private time=0;
+  private readonly castOrigin=new T.Vector3();
+  private heading=0;
   private readonly previousPalm=new T.Vector3();
   private readonly releasePoint=new T.Vector3();
   private readonly projectiles=lanes.map((_,slot)=>{
@@ -80,7 +140,8 @@ export class CinderBombs {
     return {slot,shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
   });
 
-  constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void) {
+  constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void,
+    private readonly assist?:BombAssist) {
     this.belt=new BombBelt(this.hand,thigh);
     this.root.add(this.hand,this.burst.smoke,this.burst.shards,this.burst.nails);
     this.reset();
@@ -122,6 +183,8 @@ export class CinderBombs {
     this.volley=strike;
     this.time=now;
     this.thrown=0;
+    this.castOrigin.copy(origin);
+    this.heading=heading;
     this.previousPalm.copy(origin);
     this.hand.position.copy(origin);
     this.projectiles.forEach((p,i)=>{
@@ -136,7 +199,10 @@ export class CinderBombs {
     const index=this.thrown++, p=this.projectiles[index];
     p.origin.copy(origin);
     p.releasedAt=at;
-    p.duration=.46+.055*origin.distanceTo(p.target)+p.jitter;
+    // Recheck this slice only as the pot leaves the hand. In-flight
+    // grenades keep a fixed landing point, even if their targets disappear.
+    if(this.assist)assistLanding(p.target,this.castOrigin,origin,this.heading+lanes[index],p.jitter,this.assist);
+    p.duration=flightTime(origin.distanceTo(p.target),p.jitter);
     p.shell.position.copy(origin);
     p.shell.rotation.set(0,index*2.4,0);
     positionEmber(p.shell,p.flare);

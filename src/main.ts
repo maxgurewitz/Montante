@@ -127,7 +127,8 @@ const groundDirt = new GroundDirt(hero.root);
 const footprints=new Footprints(sampleSurface,liftOpening,terrainMaterial,turf);
 scene.add(footprints.mesh);
 const slamWave = new SlamWave();
-const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at));
+const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at),
+  {player:hero.root.position, targets:bombTargets});
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
 let vultureAcid: VultureAcid | undefined;
 const playerBeforeStep = new T.Vector3();
@@ -1820,6 +1821,16 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
   sprayHit(blow,dismembered,actor.wounds.blood,receiver);
   hud();
+}
+
+function* bombTargets() {
+  for(const e of enemies) {
+    if(e.hp>0)yield {position:e.fig.root.position,velocity:e.velocity};
+  }
+  if(boss && !boss.dead)yield {position:boss.root.position};
+  if(elder)for(const body of elder.bodies) {
+    if(body.hp>0)for(const segment of body.segments)yield {position:segment.pos};
+  }
 }
 
 function detonateBomb(center:T.Vector3, strike:number) {
