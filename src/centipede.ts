@@ -26,6 +26,7 @@ function vitality(length:number,original:boolean) {
 }
 const deathJets=[3,1,2,0], burstTime=1.04;
 const crawlSpeed=1.2;
+const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4;
 const tempo={
   // Stretch only the forward surge. Its peak speed scales inversely
@@ -51,7 +52,7 @@ interface Strike {
   age:number;
   target:T.Vector3;
   spent:boolean;
-  hook?:ReturnType<typeof planHook>;
+  lashSide:number;
 }
 export type SegmentHit={body:Crawler;index:number;mesh:T.Mesh;point:T.Vector3};
 
@@ -84,12 +85,10 @@ export class Crawler {
     const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
     const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
     const behind=Math.abs(delta(b.yaw+PI,bearing(b.pos,player)));
-    if(rear<4.03 && behind<.86 && (near>rear+.35 || angle>1.12))return "sting";
     if(near<=3.98 && angle<.78)return "pincers";
-    // A lateral threat can be beside the rib cage, well beyond the
-    // resting tail. Bring the back half of the body around to meet it.
-    if(this.segments.some(s=>flat(s.pos,player)<3.88*this.scale))return "lash";
-    if(rear<4.03 && near>rear)return "sting";
+    // Only guard the rump. Someone passing the tail can leave during
+    // the windup, but lingering beside either hook invites a short sweep.
+    if(rear<=tailRange && behind<=tailArc)return behind<.86 ? "sting" : "lash";
     if(this.length>=8 && this.chargeRest<=0 && near>=5 && near<=14 && angle<.73)return "charge";
   }
 
@@ -99,47 +98,6 @@ export class Crawler {
     for(const mesh of this.head.parts)test(mesh,0);
     for(const mesh of this.tail.parts)test(mesh,this.length-1);
   }
-}
-
-// Fit a return bend to the threatened flank once per windup. Solve with
-// the same joint and winding limits used by the spine, or a long return
-// can fold against those limits and leave the stingers far out of reach.
-function planHook(b:Crawler,player:T.Vector3) {
-  const links=b.segments, end=b.length-1;
-  let near=end;
-  for(let i=0;i<end;i++)if(flat(links[i].pos,player)<flat(links[near].pos,player))near=i;
-  const rib=links[near], yaw=rib.yaw;
-  const side=sin(bearing(rib.pos,player)-yaw)>=0 ? 1 : -1;
-  const initial=links.map((r,i)=>i ? delta(links[i-1].yaw,r.yaw) : 0);
-  const turns=initial.slice();
-  if(flat(b.back.pos,player)>3.35*b.scale) {
-    const candidate=initial.slice(), p=v();
-    let best=Infinity;
-    // A six-joint semicircle joins two nearly parallel runs. Vary its
-    // start and axis, aiming for the middle of the fork's sweep.
-    for(let start=0;start<=end-2;start++)for(let j=-10;j<=10;j++) {
-      p.copy(b.front.pos);
-      let angle=b.front.yaw, low=angle, high=angle, cost=.004*j*j;
-      const axis=angle+j*.082;
-      for(let i=1;i<=end;i++) {
-        const aim=axis-side*PI*clamp((i-start)/6,0,1);
-        const next=clamp(aim,Math.max(angle-jointLimit,high-PI),Math.min(angle+jointLimit,low+PI));
-        candidate[i]=next-angle;
-        low=Math.min(low,next);
-        high=Math.max(high,next);
-        angle=next;
-        p.x-=.96*b.scale*sin(angle);
-        p.z-=.96*b.scale*cos(angle);
-        cost+=4*Math.max(0,1.1-flat(p,player)/b.scale)**2;
-      }
-      cost+=(flat(p,player)/b.scale-2.85)**2+2*delta(angle+PI,bearing(p,player))**2;
-      if(cost<best){
-        best=cost;
-        for(let i=1;i<=end;i++)turns[i]=candidate[i];
-      }
-    }
-  }
-  return {side,initial,turns};
 }
 
 export class CentipedeBoss {
@@ -436,10 +394,8 @@ export class CentipedeBoss {
   }
 
   private begin(b:Crawler,kind:Attack,player:T.Vector3) {
-    // A sweep reaching all the way up to the shoulders needs more time
-    // to curl the long spine. Keep the final flick equally fast.
-    const windup=tempo[kind].windup+(kind==="lash" ? .62*smooth(flat(b.back.pos,player)/b.scale,9,15) : 0);
-    b.attack={kind,windup,age:0,target:player.clone(),spent:false,hook:kind==="lash" ? planHook(b,player) : undefined};
+    const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
+    b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
     if(kind==="charge")b.chargeRest=7;
     this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
@@ -451,7 +407,8 @@ export class CentipedeBoss {
     const before=attack ? attack.age/attack.windup : 0;
     const aim=attack?.target ?? player;
     // Lock a little before release, so stepping out of the line works.
-    if(attack && before<.68)attack.target.copy(player);
+    const bracing=attack?.kind==="lash" || attack?.kind==="sting";
+    if(attack && !bracing && before<.68)attack.target.copy(player);
     const separation=flat(origin,aim)/scale;
     const desired=bearing(origin,aim);
     const free=!attack && b.flinch<=0;
@@ -484,15 +441,7 @@ export class CentipedeBoss {
         pace=clamp((separation-3.06)*2,-2.5,1.55);
       }
     }
-    // A short crawler presents its flank while bringing the tail around.
-    // Keep the head out of the path of the descending barb.
-    if(attack?.kind==="sting" && b.length===minimumLength) {
-      const side=delta(desired,front.yaw)>=0 ? 1 : -1;
-      yaw=desired+side*1.93;
-    }
-    const bracing=attack?.kind==="lash" || (attack?.kind==="sting" && b.length>minimumLength);
-    const tracking=attack?.kind==="sting" ? 3.8 : 2.2;
-    let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? tracking : 0);
+    let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? 2.2 : 0);
     const turn=delta(front.yaw,yaw);
     // Let the far end finish the turn before winding any tighter. Otherwise
     // a pivot of the head drags the entire extended tail sideways at once.
@@ -540,9 +489,7 @@ export class CentipedeBoss {
     let low=front.yaw, high=front.yaw;
     for(let i=1;i<b.length;i++) {
       const ring=b.segments[i],lead=b.segments[i-1];
-      const hook=attack?.hook;
-      const bend=hook ? T.MathUtils.lerp(hook.initial[i],hook.turns[i],smooth(before,.06,.93))
-        : delta(lead.yaw,bearing(ring.pos,lead.pos));
+      const bend=delta(lead.yaw,bearing(ring.pos,lead.pos));
       const min=Math.max(lead.yaw-jointLimit,high-PI),max=Math.min(lead.yaw+jointLimit,low+PI);
       ring.yaw=clamp(lead.yaw+bend,min,max);
       ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
@@ -558,29 +505,19 @@ export class CentipedeBoss {
       low=Math.min(low,ring.yaw);
       high=Math.max(high,ring.yaw);
     }
-    if(attack?.hook) {
-      // Cock the hook on the trailing side, then sweep *through* the
-      // committed point. Anticipation and follow-through share one arc.
-      const t=(attack.age-attack.windup)/tempo.lash.thrust;
-      const sweep=attack.hook.side*(1.69-2.55*smooth(t,.09,1.17));
-      const rest=back.yaw+PI;
-      // Preserve the chosen side throughout the arc, even across +/- pi.
-      const yaw=rest+clamp(delta(rest,bearing(back.pos,attack.target))+sweep,-1.65,1.65);
-      const weight=smooth(before,0,.88)*(1-smooth(t,1.46,3));
-      const aim=rest+delta(rest,yaw)*weight;
-      b.tail.yaw+=clamp(delta(b.tail.yaw,aim),-10*dt,10*dt);
-      const reach=clamp(flat(back.pos,attack.target)/scale,.96,4.15)*scale;
-      b.stingTarget.set(back.pos.x+sin(yaw)*reach,groundY+1.39*scale,back.pos.z+cos(yaw)*reach);
-      return;
-    }
+    // The abdomen stays planted. Pivot the fork through a short arc
+    // around the original target, never reaching up along the torso.
     const rest=back.yaw+PI;
-    const tailAim=attack?.kind==="sting" ? rest+clamp(delta(rest,bearing(back.pos,attack.target)),-1.65,1.65) : rest;
-    const angle=delta(b.tail.yaw,tailAim);
-    b.tail.yaw+=clamp(angle*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
-    if(attack?.kind==="sting") {
-      const reach=clamp(flat(back.pos,attack.target)/scale,.96,4.05)*scale;
-      b.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+.956*scale,back.pos.z+cos(tailAim)*reach);
+    let tailAim=rest;
+    if(bracing) {
+      const t=(attack.age-attack.windup)/tempo[attack.kind].thrust;
+      const sweep=attack.lashSide*(.94*smooth(t,.08,1.1)-.54);
+      const offset=clamp(delta(rest,bearing(back.pos,attack.target))+sweep,-tailArc,tailArc);
+      const reach=clamp(flat(back.pos,attack.target)/scale,1.05,tailReach)*scale;
+      tailAim+=offset;
+      b.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+(attack.lashSide ? 1.2 : .956)*scale,back.pos.z+cos(tailAim)*reach);
     }
+    b.tail.yaw+=clamp(delta(b.tail.yaw,tailAim)*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
   }
 
   private pose(b:Crawler,dt:number,listener?:T.Vector3) {
@@ -630,7 +567,7 @@ export class CentipedeBoss {
     b.tail.age+=dt;
     b.head.pose(b.front,time,b.head.original ? elderSize : .925,bite?load:0,charge ? .42*thrust : bite ? thrust : 0,
       bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold);
-    b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.hook?.side ?? 0);
+    b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.lashSide ?? 0);
     if(sink>0) {
       for(const part of [...b.segments.flatMap(s=>s.parts),...b.head.parts,...b.tail.parts]){
         part.position.y-=sink;
@@ -660,6 +597,7 @@ export class CentipedeBoss {
     // shares a single hit, but the empty space between them cannot hit.
     let source=b.head.skull, hook=-1;
     if(sting) {
+      if(flat(b.back.pos,player)>tailRange*r+.24)return;
       for(let i=0;i<2;i++){
         const p=b.tail.tips[i];
         this.line.set(b.tail.previousTips[i],p).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);

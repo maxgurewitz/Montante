@@ -46,7 +46,7 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
-In QA, choose [Centipede boss](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to fight the Many-Handed Elder. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab behind it or sweep around either flank.
+In QA, choose [Centipede boss](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to fight the Many-Handed Elder. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab or make a short sweep if you linger near the rear.
 
 Each crawler splits evenly after losing any two legs. The halves flee, then circle back to surround you. The original head keeps its size. The others have smaller faces and solid black eyes. The Elder starts with 32 rings and can divide into eight four-ring crawlers. At that size each takes two hits to kill, except for the original, which takes four ordinary hits or two jumping slams. The health bar counts the whole brood. The reward lift appears when all are dead.
 

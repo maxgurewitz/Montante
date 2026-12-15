@@ -139,7 +139,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
 });
 
 for(const fps of [24,60])test("turns, reversals and flank lashes leave the spine uncrossed at "+fps+" fps",t=>{
-  const boss=spawn(t),b=boss.bodies[0],rib=b.segments[6];
+  const boss=spawn(t),b=boss.bodies[0],rib=b.back;
   const player=rib.pos.clone().addScaledVector(new Vector3(Math.cos(rib.yaw),0,-Math.sin(rib.yaw)),2.65);
   b.cooldown=0;
   const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z)/b.scale;
@@ -335,47 +335,37 @@ test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
   assert.equal(attacking.size,2);
 });
 
-for(const side of [-1,1])test("a flank lash curls the spine, sweeps past the target and stays dodgeable on side "+side,t=>{
-  const cues=[],boss=spawn(t,cues);
-  const run=(actor,dodge)=>{
-    const b=actor.bodies[0],rib=b.segments[6];
+for(const side of [-1,1])test("only the rear is guarded by a short, dodgeable sweep on side "+side,t=>{
+  for(const dodge of [false,true]){
+    const cues=[],actor=spawn(t,cues),b=actor.bodies[0],rib=b.back;
     b.cooldown=0;
     const across=new Vector3(Math.cos(rib.yaw)*side,0,-Math.sin(rib.yaw)*side);
+    for(const index of [6,16,24,28]){
+      const beside=b.segments[index].pos.clone().addScaledVector(across,2.4);
+      assert.ok(!["lash","sting"].includes(b.choose(beside)));
+    }
+    assert.equal(b.choose(rib.pos.clone().addScaledVector(across,3.2*b.scale)),undefined);
     const player=rib.pos.clone().addScaledVector(across,2.65);
-    // Run along the body, away from the incoming tail. A straight
-    // outward dodge can walk into the outer part of the hook's arc.
-    const escape=new Vector3(Math.sin(rib.yaw),0,Math.cos(rib.yaw));
-    const hits=[];
-    const origin=b.back.pos.clone();
+    const origin=b.back.pos.clone(),hits=[];
     let widest=0,previous;
-    for(let i=0;i<92;i++) {
-      const until=b.attack ? b.attack.windup-b.attack.age : Infinity;
-      if(dodge && until<.30 && until>-.39)player.addScaledVector(escape,.32);
+    for(let i=0;i<70;i++) {
+      if(dodge && i>=28 && i<39)player.addScaledVector(across,.16);
       const hit=actor.update(1/30,player,true);
-      actor.separate(player);
       if(hit)hits.push(hit);
       if(!i)assert.equal(b.attack.kind,"lash");
-      if(i===32)assert.ok(origin.distanceTo(b.back.pos)>2);
-      if(until<-.09 && until>-.48) {
-        const dir=b.tail.tip.clone().sub(b.back.pos).setY(0).normalize();
+      assert.ok(origin.distanceTo(b.back.pos)<.001);
+      if(i>=39 && i<=48) {
+        const dir=b.tail.tip.clone().sub(b.back.pos).setY(0);
+        assert.ok(dir.length()<3*b.scale);
         previous??=dir;
         widest=Math.max(widest,previous.angleTo(dir));
       }
-      for(let j=1;j<b.length;j++) {
-        const gap=b.segments[j].pos.distanceTo(b.segments[j-1].pos);
-        assert.ok(Math.abs(gap-.96*b.scale)<1e-5);
-      }
     }
-    assert.ok(widest>1.05);
-    return hits;
-  };
-  const hits=run(boss,false);
-  assert.deepEqual(cues.slice(0,2),["hiss","lash"]);
-  assert.equal(hits.length,1);
-  assert.ok(hits[0].weight.launch);
-  const other=new CentipedeBoss(new Vector3(),0);
-  t.after(()=>other.dispose());
-  assert.equal(run(other,true).length,0);
+    assert.ok(widest>.25 && widest<1.1);
+    assert.deepEqual(cues.slice(0,2),["hiss","lash"]);
+    assert.equal(hits.length,dodge?0:1);
+    if(!dodge)assert.ok(hits[0].weight.launch);
+  }
 });
 
 test("divided Elders share projected skin but keep independent eyes and beard motion",t=>{
