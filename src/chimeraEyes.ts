@@ -172,10 +172,11 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
   #ifdef CENTIPEDE_FACE
-  // A cloudy, pale iris with a pinpoint of reflected skylight.
-  float cloud=smoothstep(.09,.53,r)*(1.-smoothstep(.63,1.04,r));
-  pigment=mix(pigment,vec3(.349,.366,.31),.13+.64*cloud);
-  pigment*=.79+.21*cloud;
+  // Keep the clouding at the outer edge of the iris so the gaze stays
+  // readable through the narrow opening between the lids.
+  float cloud=smoothstep(.34,.76,r)*(1.-smoothstep(.82,1.12,r));
+  pigment=mix(pigment,vec3(.31,.33,.27),.06+.55*cloud);
+  pigment*=.26+.60*smoothstep(.41,.85,r);
   pigment+=vec3(.53,.55,.51)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.12,.32,.04)))),138.);
   #endif
   #ifdef VULTURE

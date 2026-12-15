@@ -1235,6 +1235,12 @@ void main() {
     vec3 front=orbitalStudy(0.,coord.xy,sign(surface.x)).rgb;
     vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
     vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
+    #ifdef CENTIPEDE_FACE
+      vec3 lid=orbitSpace(surface);
+      float fold=smoothstep(.04,.51,lid.y)*(1.-smoothstep(.76,1.33,lid.y));
+      skin=mix(skin,vec3(.34,.205,.151)*(.77+.4*coarse),.52*fold*(1.-smoothstep(.75,.92,roughness)));
+      skin*=.68+.32*smoothstep(.54,.62,roughness);
+    #endif
     lit=mix(skin,baseColor,.16*(1.-smoothstep(.75,.95,roughness)))*
       (1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
   }else
@@ -1307,6 +1313,12 @@ void main() {
       ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
       : baseColor*.45;
     #if defined(CENTIPEDE_FACE) && defined(CHIMERA_GAZE)
+      // The lowered scalp faces the camera from above. Sample it along
+      // the back of the skull instead of stretching a single forehead row.
+      float crown=smoothstep(.26,.39,surface.y)*smoothstep(.27,.76,normalLocal.y);
+      vec2 scalp=vec2(.5-.59*surface.x,.21+.27*surface.z);
+      vec4 hide=studyView(2.,scalp);
+      pigment=mix(pigment,hide.rgb,crown*hide.a);
       // Recess the amber roots in the brow rather than leaving pale hair
       // from the projected face underneath the moving feelers.
       float arch=surface.y-.28-.21*abs(surface.x);

@@ -41,10 +41,10 @@ class Carving extends Sculpt {
 // Unlike the biped rig the elder faces +Z. Keep both face pieces registered
 // to the same study even when the jaw opens independently of the skull.
 export const elderHinge:Point=[0,-.306,.081];
-export const feelerRoot:Point=[.084,.298,.404];
+export const feelerRoot:Point=[.067,.325,.375];
 export const pincerTip:Point=[-.105,.035,.394];
 export const elderEyes={
-  place:[.196,.187,.244], normal:[.29,.04,.96], radius:.081, lidHeight:.77, lidTilt:-.10,
+  place:[.184,.166,.338], normal:[.20,-.15,.97], radius:.095, lidHeight:.74, lidTilt:-.185,
   front:[-.172,.482,.065,.035], side:[.229,.482,.044,.035], mid:.5,
 };
 
@@ -68,23 +68,47 @@ function tuft(s:Carving,root:Point,drift:Point,width:number,color:number) {
   s.splats.push({p:mid.toArray(),s:[width,height,.0025],q,c:color,fiber:true});
 }
 
+// The upper face rolls back just above the eye sockets. Keep the lower
+// jaw, mouthparts and beard on the original hinge line.
+function elderProfile(p:T.Vector3) {
+  const {x,y,z}=p, smooth=T.MathUtils.smoothstep;
+  const temple=smooth(y,.005,.52);
+  const front=smooth(z,.08,.37);
+  const cheek=front*smooth(y,-.24,-.095)*(1-smooth(y,.025,.20));
+  const bridge=1-smooth(Math.abs(x),.024,.152);
+  const brow=front*Math.exp(-(((Math.abs(x)-.204)/.133)**2+((y-.35)/.172)**2));
+  const vault=Math.max(0,y-.17);
+  const height=.285*(1-Math.exp(-vault/.285));
+  return p.set(
+    x*(1-.28*temple+.14*cheek),
+    y-vault+height-.084*temple*(1-front)+.043*brow,
+    z*(1-.25*temple*(1-front))-front*(.105*smooth(y,.20,.61)
+      +.075*bridge*smooth(y,-.225,-.074)*(1-smooth(y,.175,.36)))+.046*cheek*(1-bridge)+.054*brow,
+  );
+}
+
 function face(s:Carving,lower:boolean) {
   const layout=headLayout(lower);
+  const point=new T.Vector3(), u=new T.Vector3(), v=new T.Vector3(), n=new T.Vector3();
+  const frame=new T.Matrix4();
   for(const p of sculptSamples(layout)) {
     const [,y,z]=p.p;
     // Follow the mouth cleft into the hinge, leaving the nape stationary.
     const depth=z+(lower?elderHinge[2]:0);
     if((y+(lower?elderHinge[1]:0)<-.264-.44*(.44-depth))!==lower)continue;
-    // Compress the vault above the sockets into a low, broad shelf. Leave
-    // the eyelids, their tracked orbs and the jaw hinge in the same frame.
-    if(!lower && y>.35) {
-      const h=y-.35;
-      p.p[1]-=.56*h*h;
-      if(p.q) {
-        const n=new T.Vector3(0,0,1).applyQuaternion(p.q);
-        const bent=n.clone().setY(n.y/(1-1.12*h)).normalize();
-        p.q.premultiply(new T.Quaternion().setFromUnitVectors(n,bent));
-      }
+    if(!lower && y>-.24 && p.q) {
+      // Refit each splat's tangent plane so lighting follows the new
+      // silhouette across the temples, eye ridges and cheekbones.
+      point.fromArray(p.p);
+      u.set(.001,0,0).applyQuaternion(p.q).add(point);
+      v.set(0,.001,0).applyQuaternion(p.q).add(point);
+      elderProfile(point).toArray(p.p);
+      elderProfile(u).sub(point);
+      elderProfile(v).sub(point);
+      n.crossVectors(u,v).normalize();
+      u.normalize();
+      v.crossVectors(n,u);
+      p.q.setFromRotationMatrix(frame.makeBasis(u,v,n));
     }
     s.splats.push(p);
   }
@@ -130,7 +154,7 @@ function face(s:Carving,lower:boolean) {
 // follow the brow bone, then the taper curls back around the temple.
 function feeler(s:Carving) {
   const path=new T.CatmullRomCurve3([
-    [0,0,-.04],[.044,.012,.058],[.164,.051,.064],[.32,.077,.076],
+    [0,0,-.054],[.059,.024,.044],[.158,.054,.055],[.328,.082,.043],
     [.53,.128,.185],[.715,.231,.237],[.833,.34,.168],
     [.863,.404,.006],[.794,.406,-.152],[.671,.349,-.237],
   ].map(p=>new T.Vector3(...p)));

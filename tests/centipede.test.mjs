@@ -259,7 +259,12 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
 test("the feelers stay rooted over the eyes while short pincers close from inside the mouth",t=>{
   const actor=spawn(t), body=actor.bodies[0], head=body.head;
   const roots=head.feelers.map(f=>head.skull.worldToLocal(f.position.clone()));
-  assert.ok(roots[0].x<0 && roots[1].x>0 && roots.every(p=>p.y>.24 && p.z>.33));
+  const {orbitCenter:{value:eye},orbitRadius:{value:radius}}=head.skull.material.uniforms;
+  const crown=head.skull.geometry.boundingBox.max.y;
+  assert.ok(crown>roots[0].y && crown-eye.y<3.5*radius, "low crown above the brow");
+  assert.ok(roots[0].x<0 && roots[1].x>0);
+  assert.ok(roots.every(p=>Math.abs(p.x)<eye.x && p.y>eye.y+radius && Math.abs(p.z-eye.z)<radius),
+    "feelers start just above the inner corners of the eyes");
   const rest=head.feelers[0].quaternion.clone();
   const pose=(load,snap,close)=>{
     head.pose(body.front,.4,body.scale,load,snap,close,0);
