@@ -33,7 +33,7 @@ const tempo={
   // Stretch only the forward surge. Its peak speed scales inversely
   // with duration, retaining the same distance at 60% of the old peak.
   charge:{windup:1.22, thrust:.59/.6, recover:1.03},
-  pincers:{windup:.78, thrust:.27, recover:.81},
+  pincers:{windup:.78, thrust:.27, recover:.81, repeatAfter:4.5},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
 };
@@ -68,6 +68,7 @@ export class Crawler {
   lastSwing=-1;
   legLosses=0;
   cooldown=.62;
+  pincerRest=0;
   chargeRest=0;
   escape=0;
   sector=0;
@@ -115,7 +116,7 @@ export class Crawler {
     const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
     const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
     const behind=Math.abs(delta(b.yaw+PI,bearing(b.pos,player)));
-    if(near<=3.98 && angle<.78)return "pincers";
+    if(this.pincerRest<=0 && near<=3.98 && angle<.78)return "pincers";
     // Only guard the rump. Someone passing the tail can leave during
     // the windup, but lingering beside either hook invites a short sweep.
     if(rear<=tailRange && behind<=tailArc)return behind<.86 ? "sting" : "lash";
@@ -474,6 +475,8 @@ export class CentipedeBoss {
   private begin(b:Crawler,kind:Attack,player:T.Vector3) {
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
     b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
+    // Count from the windup so an interrupted bite cannot immediately restart.
+    if(kind==="pincers")b.pincerRest=tempo.pincers.repeatAfter;
     if(kind==="charge") {
       b.chargeRest=7;
       if(b===this.hunter)this.chargeUsed=true;
@@ -520,6 +523,11 @@ export class CentipedeBoss {
         yaw=desired;
         pace=-3.3;
       }
+    } else if(free && b.pincerRest>0 && b.cooldown<=.24 && separation<5) {
+      // Ease back into biting range without running over the player or
+      // winding the long spine into a tight orbit during the extra wait.
+      yaw=desired;
+      pace=clamp((separation-3.2)*2.4,-3.85,5.08);
     }
     let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? 2.2 : 0);
     const turn=delta(front.yaw,yaw);
@@ -766,6 +774,7 @@ export class CentipedeBoss {
       b.scale=damp(b.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);
       b.flinch-=dt;
       b.cooldown-=dt;
+      b.pincerRest-=dt;
       b.chargeRest-=dt;
       b.escape-=dt;
       b.push.set(0,0,0);

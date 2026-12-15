@@ -249,6 +249,33 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   assert.equal(run(other,true).length,0);
 });
 
+for(const fps of [24,60])test("repeat bites wait 4.5 seconds without locking out the tail or charge at "+fps+" fps",t=>{
+  const boss=spawn(t),body=boss.bodies[0],player=new Vector3(0,0,3.6);
+  body.cooldown=0;
+  const starts=[];
+  // A stationary target should stay in reach across successive recoveries.
+  let hits=0;
+  for(let i=0;i<fps*15;i++){
+    if(boss.update(1/fps,player,true))hits++;
+    if(body.attack?.kind==="pincers" && body.attack.age===1/fps)starts.push(i);
+    if(i===fps*3.5){
+      const {pos,yaw}=body.front;
+      assert.ok(!body.attack && body.cooldown<=0);
+      assert.equal(body.choose(player,false),undefined);
+      assert.equal(body.choose(body.tail.tip),"sting");
+      const ahead=new Vector3(Math.sin(yaw)*9,0,Math.cos(yaw)*9).add(pos);
+      assert.equal(body.choose(ahead),"charge");
+    }
+  }
+  assert.equal(starts.length,4);
+  assert.equal(hits,4);
+  assert.equal(starts[0],0);
+  for(let i=1;i<starts.length;i++){
+    const gap=starts[i]-starts[i-1];
+    assert.ok(gap>=fps*4.5 && gap<=fps*4.5+1);
+  }
+});
+
 for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges once down a dodgeable line at "+fps+" fps",t=>{
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
