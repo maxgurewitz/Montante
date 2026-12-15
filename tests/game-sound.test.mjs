@@ -83,10 +83,11 @@ test("the Elder's spatial clacks vary, reuse their samples and respect the game 
     const data=new Float32Array(n);
     return {duration:n/hz,getChannelData:()=>data};
   }};
-  sound.mixer={play:(group,buffer,start,duration,p,level,rate)=>{
-    assert.equal(group,"movement");
+  sound.mixer={play:(group,buffer,start,duration,p,level,rate,pan,placement)=>{
+    const jaw=heard.length>=20;
+    assert.equal(group,jaw?"threat":"movement");
     assert.equal(p,at);
-    assert.ok(start===0 && duration<.1);
+    assert.ok(start===0 && (jaw ? duration>.1 && placement.creature : duration<.1));
     const data=buffer.getChannelData(0);
     assert.ok(data.some(x=>x>.2) && data.every(x=>Math.abs(x)<=1));
     heard.push({buffer,level,rate});
@@ -96,11 +97,16 @@ test("the Elder's spatial clacks vary, reuse their samples and respect the game 
   assert.ok(heard[1].level>heard[0].level && heard[0].rate>heard[1].rate);
   assert.ok(new Set(heard.map(h=>h.buffer)).size<=7);
   for(let i=1;i<heard.length;i++)assert.notEqual(heard[i-1].buffer,heard[i].buffer);
+  for(let i=0;i<3;i++)sound.centipede("clack",at);
+  assert.ok(heard.slice(0,20).every(h=>h.buffer!==heard[20].buffer && h.level<heard[20].level));
+  assert.ok(heard.slice(20).every(h=>h.buffer===heard[20].buffer));
   sound.scene="menu";
   sound.centipedeStep(at,5,1);
+  sound.centipede("clack",at);
   sound.scene="game";sound.muted=true;
   sound.centipedeStep(at,5,1);
-  assert.equal(heard.length,20);
+  sound.centipede("clack",at);
+  assert.equal(heard.length,23);
 });
 
 test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{

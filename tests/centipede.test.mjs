@@ -18,6 +18,11 @@ function spawn(t,cues=[],fx={}) {
   t.after(()=>boss.dispose());
   return boss;
 }
+function inCombat(t,cues,fx) {
+  const boss=spawn(t,cues,fx);
+  boss.entrance=undefined;
+  return boss;
+}
 function cut(actor,body,index,strike,amount=1,slam=false) {
   const mesh=body.segments[index].shell, point=mesh.position.clone().add(new Vector3(.49,0,0));
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
@@ -139,8 +144,61 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.ok(boss.bones.every(({node})=>!node.visible));
 });
 
+for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks its pincers before combat at "+fps+" fps",t=>{
+  const clicks=[],player=new Vector3(0,0,13);
+  let steps=0;
+  const boss=spawn(t,[],{clack:()=>steps++,sound:(cue,point)=>{
+    if(cue==="clack"){
+      assert.ok(point===body.head.mouth);
+      assert.ok(body.head.tips[0].distanceTo(body.head.tips[1])<.04);
+      clicks.push(boss.time);
+    }
+  }});
+  const body=boss.bodies[0],ring=body.segments[3];
+  const shells=[],hands=[];
+  let peak=0,stop,stoppedAt,stepCount,spread=0;
+  for(let frame=0;frame<fps*7;frame++) {
+    assert.equal(boss.update(1/fps,player,true),undefined);
+    if(body.attack)break;
+    peak=Math.max(peak,body.speed);
+    if(!boss.entrance?.stare)continue;
+    if(!stop) {
+      stop=body.front.pos.clone();
+      stoppedAt=boss.time;
+      stepCount=steps;
+      player.x+=2;
+    }
+    assert.ok(body.front.pos.equals(stop));
+    assert.equal(steps,stepCount);
+    spread=Math.max(spread,body.head.tips[0].distanceTo(body.head.tips[1]));
+    shells.push(ring.shell.position.x);
+    hands.push(ring.arms[0].hand.position.y);
+    if(boss.entrance.stare>1 && boss.entrance.stare<1.7)assert.ok(body.head.skull.rotation.y>.2);
+  }
+  assert.ok(stop.z>5 && stop.z<6 && peak>2.7 && peak<3.5 && stepCount>0);
+  assert.ok(Math.max(...shells)-Math.min(...shells)>.25);
+  assert.ok(Math.max(...hands)-Math.min(...hands)>.14);
+  assert.ok(spread>.65);
+  assert.equal(clicks.length,3);
+  assert.ok(clicks[2]-clicks[1]>2*(clicks[1]-clicks[0]));
+  assert.ok(boss.time-stoppedAt>=2 && boss.time-stoppedAt<2.3);
+  assert.equal(body.attack?.kind,"charge");
+});
+
+test("a hit interrupts the stare and a split never restarts it",t=>{
+  const sounds=[],boss=spawn(t,sounds),body=boss.bodies[0],player=new Vector3(0,0,3);
+  for(let i=0;i<12;i++)boss.update(1/30,player,true);
+  assert.ok(boss.entrance.stare>0 && !body.attack);
+  cut(boss,body,0,1);
+  assert.equal(boss.entrance,undefined);
+  assert.ok(cut(boss,body,1,2).split);
+  for(let i=0;i<6*30;i++)boss.update(1/30,player,true);
+  assert.equal(boss.hunter.index,1);
+  assert.ok(!sounds.includes("clack"));
+});
+
 for(const fps of [24,60])test("turns, reversals and flank lashes leave the spine uncrossed at "+fps+" fps",t=>{
-  const boss=spawn(t),b=boss.bodies[0],rib=b.back;
+  const boss=inCombat(t),b=boss.bodies[0],rib=b.back;
   const player=rib.pos.clone().addScaledVector(new Vector3(Math.cos(rib.yaw),0,-Math.sin(rib.yaw)),2.65);
   b.cooldown=0;
   const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z)/b.scale;
@@ -161,7 +219,7 @@ for(const fps of [24,60])test("turns, reversals and flank lashes leave the spine
 test("the Elder drags its abdomen and low chin past planted hands and stirs dirt only in motion",async t=>{
   const {groundY}=await server.ssrLoadModule("/src/world.ts");
   let palms=0,scrapes=0;
-  const boss=spawn(t,[],{crawl:(p,d,pace,size,hand)=>{
+  const boss=inCombat(t,[],{crawl:(p,d,pace,size,hand)=>{
     assert.ok(d.length()<=1.001 && pace>0);
     if(hand)palms++; else scrapes++;
   }});
@@ -182,7 +240,7 @@ test("the Elder drags its abdomen and low chin past planted hands and stirs dirt
 });
 
 test("the two terminal legs spread low, lift together and stab with the actual hooks",t=>{
-  const boss=spawn(t),b=boss.bodies[0],{barbs,tips}=b.tail;
+  const boss=inCombat(t),b=boss.bodies[0],{barbs,tips}=b.tail;
   assert.equal(new Set(barbs).size,2);
   const spread=()=>tips[0].distanceTo(tips[1])/b.scale;
   assert.ok(spread()>1.6 && tips.every(p=>p.y<b.back.shell.position.y));
@@ -225,7 +283,7 @@ test("a swarm shares a bounded clatter of real, grounded hand contacts",t=>{
 });
 
 for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end, telegraphs, hits once and can be sidestepped",t=>{
-  const cues=[], boss=spawn(t,cues), body=boss.bodies[0];
+  const cues=[], boss=inCombat(t,cues), body=boss.bodies[0];
   body.cooldown=0;
   const player=kind==="pincers" ? new Vector3(0,0,3.6) :
     body.back.pos.clone().add(new Vector3(-Math.sin(body.back.yaw),0,-Math.cos(body.back.yaw)).multiplyScalar(2.7));
@@ -244,14 +302,13 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   assert.equal(cues[1],kind);
   assert.equal(hits.length,1);
   assert.equal(!!hits[0].weight.launch,kind==="sting");
-  const other=new CentipedeBoss(new Vector3(),0);
-  t.after(()=>other.dispose());
+  const other=inCombat(t);
   other.bodies[0].cooldown=0;
   assert.equal(run(other,true).length,0);
 });
 
 for(const fps of [24,60])test("repeat bites wait 4.5 seconds without locking out the tail or charge at "+fps+" fps",t=>{
-  const boss=spawn(t),body=boss.bodies[0],player=new Vector3(0,0,3.6);
+  const boss=inCombat(t),body=boss.bodies[0],player=new Vector3(0,0,3.6);
   body.cooldown=0;
   const starts=[];
   // A stationary target should stay in reach across successive recoveries.
@@ -281,7 +338,7 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
     let plumes=0,pulses=0,hits=0,peak=0;
-    const boss=spawn(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
+    const boss=inCombat(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
       if(size>1.6 && speed>15)plumes++;
     }});
     const b=boss.bodies[0],player=new Vector3(0,0,10);
@@ -588,7 +645,7 @@ test("a circling crawler can defend itself locally but cannot launch a charge",t
 
 for(const side of [-1,1])test("only the rear is guarded by a short, dodgeable sweep on side "+side,t=>{
   for(const dodge of [false,true]){
-    const cues=[],actor=spawn(t,cues),b=actor.bodies[0],rib=b.back;
+    const cues=[],actor=inCombat(t,cues),b=actor.bodies[0],rib=b.back;
     b.cooldown=0;
     const across=new Vector3(Math.cos(rib.yaw)*side,0,-Math.sin(rib.yaw)*side);
     for(const index of [6,16,24,28]){

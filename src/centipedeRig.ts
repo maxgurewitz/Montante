@@ -45,7 +45,7 @@ class Arm {
     this.hand=model.part("hand",side);
   }
 
-  pose(base:T.Mesh, phase:number, fold:number, direction:T.Vector3) {
+  pose(base:T.Mesh, phase:number, fold:number, direction:T.Vector3, ripple:number) {
     const k=this.side, scale=base.scale.x, yaw=base.rotation.y;
     const contact=.62;
     const t=(phase+(k===1 ? .5 : 0))%1;
@@ -86,11 +86,22 @@ class Arm {
     this.elbow.x+=scale*(.36*sin(outward)-.41*sin(yaw));
     this.elbow.z+=scale*(.36*cos(outward)-.41*cos(yaw));
     this.elbow.addScaledVector(direction,-.24*scale*sin(PI*pull));
-    span(this.upper,this.shoulder,this.elbow,scale,outward);
-    span(this.forearm,this.elbow,this.palm,scale,outward);
     this.hand.position.copy(this.palm);
+    // Pass weight from one side to the other without moving the planted
+    // contacts used by the walking gait. The unloaded hand curls up.
+    const flex=k*ripple, curl=Math.max(0,flex)**2;
+    if(ripple) {
+      this.elbow.y+=scale*.16*flex;
+      this.elbow.x+=scale*(.12*ripple*cos(yaw)+.24*flex*sin(yaw));
+      this.elbow.z+=scale*(.24*flex*cos(yaw)-.12*ripple*sin(yaw));
+      this.hand.position.y+=scale*.17*curl;
+      this.hand.position.x-=scale*.18*curl*sin(outward);
+      this.hand.position.z-=scale*.18*curl*cos(outward);
+    }
+    span(this.upper,this.shoulder,this.elbow,scale,outward);
+    span(this.forearm,this.elbow,this.hand.position,scale,outward);
     this.hand.scale.setScalar(scale);
-    this.hand.rotation.set(.24*lift-.12*lift*cos(PI*swing)-.86*fold,yaw+k*(.6+.3*lift),-.22*k*lift,"YXZ");
+    this.hand.rotation.set(.24*lift-.12*lift*cos(PI*swing)-.86*fold+.38*curl,yaw+k*(.6+.3*lift+.21*curl),-.22*k*lift,"YXZ");
     return landed;
   }
 }
@@ -201,7 +212,7 @@ export class Segment {
     stump.scale.copy(this.shell.scale);
   }
 
-  pose(dt:number,size:number,time:number,lift:number,fold:number) {
+  pose(dt:number,size:number,time:number,lift:number,fold:number,ripple=0) {
     const travel=this.direction.subVectors(this.pos,this.prior).length();
     this.pace=dt>0 ? travel/dt : 0;
     this.direction.divideScalar(Math.max(travel,dt*.65,.00001));
@@ -214,13 +225,17 @@ export class Segment {
     // The underside of the abdominal loft reaches about .47 below its
     // center. Keep it grazing the soil even at the top of a pull.
     this.shell.position.y=groundY+size*(.442+lift+.009*cos(beat*2)+.007*sin(3*time+beat)-.055*hit-.22*fold);
-    this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)-this.missingSide*(.105+.36*hit)+fold*1.91,"YXZ");
+    if(ripple) {
+      this.shell.position.x+=.165*size*ripple*cos(this.yaw);
+      this.shell.position.z-=.165*size*ripple*sin(this.yaw);
+    }
+    this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)+.14*ripple-this.missingSide*(.105+.36*hit)+fold*1.91,"YXZ");
     this.shell.scale.setScalar(size);
     if(this.stumps[0].visible)this.poseStump(this.stumps[0],1);
     if(this.stumps[1].visible)this.poseStump(this.stumps[1],-1);
     let plant:T.Vector3|undefined;
     for(const arm of this.arms)
-      if(arm.pose(this.shell,this.phase,fold,this.direction) && this.pace>.35 && !fold)plant=arm.hand.position;
+      if(arm.pose(this.shell,this.phase,fold,this.direction,ripple) && this.pace>.35 && !fold)plant=arm.hand.position;
     return plant;
   }
 }
@@ -251,21 +266,23 @@ export class ElderHead {
     this.pincers=[model.part("pincer",-1),model.part("pincer")];
     this.parts=[this.neck,this.crown,this.skull,this.jaw,...this.feelers,...this.pincers];
   }
-  pose(link:Segment,time:number,size:number,load:number,snap:number,close:number,fold:number) {
+  pose(link:Segment,time:number,size:number,load:number,snap:number,close:number,fold:number,
+    display?:{tension:number;turn:number;clench:number}) {
     const growth=smooth(this.age,.04,.51);
     const r=size*(.015+.985*growth);
-    const yaw=link.yaw;
+    const tense=display?.tension ?? 0, clench=display?.clench ?? 0;
+    const yaw=link.yaw+tense*(display?.turn ?? 0);
     const recoil=sin(PI*link.recoil);
-    const reach=.86-.17*load+.69*snap;
-    this.skull.position.set(.037*sin(time*4),0,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
-    this.skull.rotation.set(-.11-.29*load+.225*snap-.20*recoil+.64*fold,yaw+.048*sin(2*time),
-      .103*cos(time*1.88)+.19*recoil+1.45*fold,"YXZ");
+    const reach=.86-.17*load+.69*snap+.09*clench;
+    this.skull.position.set(.037*sin(time*4)*(1-tense),0,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
+    this.skull.rotation.set(-.11-.29*load+.225*snap-.20*recoil+.64*fold-.18*tense+.09*clench,yaw+.048*sin(2*time)*(1-tense),
+      .103*cos(time*1.88)*(1-tense)+.19*recoil+1.45*fold,"YXZ");
     this.skull.scale.set(1.34*r,1.07*r,1.19*r);
     this.skull.updateMatrix();
     this.jaw.position.set(...elderHinge).applyMatrix4(this.skull.matrix);
     this.jaw.scale.copy(this.skull.scale);
     this.jaw.quaternion.copy(this.skull.quaternion);
-    const gape=.164+.056*sin(time*5)+.55*load+.20*(snap-close)+.21*recoil;
+    const gape=T.MathUtils.lerp(.164+.056*sin(time*5)+.55*load+.20*(snap-close)+.21*recoil,.62-.55*clench,tense);
     this.jaw.rotateX(gape);
     // Use the two low corners of the moving chin as ground contacts.
     // Opening the jaw rocks the head up just enough to clear the soil.
@@ -295,7 +312,7 @@ export class ElderHead {
       f.position.set(k*feelerRoot[0],feelerRoot[1],feelerRoot[2]).applyMatrix4(this.skull.matrix);
       f.scale.copy(this.skull.scale);
       f.quaternion.copy(this.skull.quaternion);
-      f.rotateY(k*(twitch+.25*load-.18*snap));
+      f.rotateY(k*(twitch+.25*load-.18*snap+.19*tense-.12*clench));
       f.rotateZ(k*(twitch*.95+.064*sin(time*2.1+i)*(1-fold)+.14*recoil-.35*fold));
       // Hinge behind the teeth. Follow the gap between the jaws as they
       // open, then bring the little hooks together in front of the lips.
@@ -303,7 +320,8 @@ export class ElderHead {
       p.scale.setScalar(r*1.19);
       p.quaternion.copy(this.skull.quaternion);
       p.rotateX(.14+.41*gape+.025*sin(time*4+i)-.105*close);
-      p.rotateY(k*(.127+.038*sin(time*5)+.49*load+.24*snap-.36*close));
+      const spread=.127+.038*sin(time*5)+.49*load+.24*snap-.36*close;
+      p.rotateY(k*T.MathUtils.lerp(spread,.004+.72*(1-clench),tense));
       p.updateMatrix();
       this.tips[i].set(k*pincerTip[0],pincerTip[1],pincerTip[2]).applyMatrix4(p.matrix);
     }

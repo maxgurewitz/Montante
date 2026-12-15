@@ -559,8 +559,32 @@ export class GameSound {
     const force=Math.min(1,pace/10), pitch=.90+.44*(1.14-size)+.13*Math.random();
     this.mixer.play("movement",buffer,0,buffer.duration,at,(.29+.23*force)*(.81+.19*size),pitch);
   }
+  private jawClack?:AudioBuffer;
+  private makeJawClack(ctx:AudioContext) {
+    // Two hard shell edges meet, followed by a short, damped throat knock.
+    const hz=24000, buffer=ctx.createBuffer(1,hz*.16,hz);
+    const data=buffer.getChannelData(0);
+    let prior=0,low=0;
+    for(let i=0;i<data.length;i++) {
+      const t=i/hz, noise=Math.random()*2-1;
+      low+=.22*(noise-low);
+      const tick=Math.exp(-460*t)+(t>.012 ? .65*Math.exp(-330*(t-.012)) : 0);
+      const edge=(noise-.74*prior)*tick;
+      const shell=Math.sin(2*Math.PI*1430*t)+.64*Math.sin(2*Math.PI*2870*t);
+      const knock=Math.sin(2*Math.PI*(418*t+1.6*(1-Math.exp(-95*t))));
+      data[i]=Math.tanh(.85*edge+.47*shell*Math.exp(-158*t)+
+        (.65*knock+1.5*low)*Math.exp(-55*t))*Math.min(1,t*4500);
+      prior=noise;
+    }
+    return buffer;
+  }
   centipede(cue:CentipedeCue,at:Point) {
-    if(cue==="hiss") {
+    if(cue==="clack") {
+      const ctx=this.context;
+      if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
+      const buffer=this.jawClack??=this.makeJawClack(ctx);
+      this.mixer.play("threat",buffer,0,buffer.duration,at,1.04,.87+.17*Math.random(),0,{creature:true});
+    } else if(cue==="hiss") {
       this.vocal(at,"serpentHead","Warning",at,at,.7,.81);
       this.play("threat","armor",at,.24,1.54);
     } else if(cue==="charge") {

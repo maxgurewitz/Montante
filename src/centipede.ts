@@ -30,6 +30,7 @@ const crawlSpeed=1.2;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4;
 const huntDuration=10, chargeGrace=3;
+const stareDistance=7.2, stareDuration=2.12, jawContacts=[.53,.83,1.57];
 const tempo={
   // The surge covers the same distance. Stretch its duration to take
   // another 20% off the peak without slowing the brace or recovery.
@@ -39,7 +40,7 @@ const tempo={
   lash:{windup:1.15, thrust:.42, recover:.88},
 };
 type Attack=keyof typeof tempo;
-export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig";
+export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig" | "clack";
 type Effects = {
   sound?(cue:CentipedeCue,position:T.Vector3):void;
   dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
@@ -143,6 +144,7 @@ export class CentipedeBoss {
   readonly size=1.52;
   readonly solid=this;
   private time=0;
+  private entrance?:{walk:number;stare:number;turn:number;clicks:number}={walk:0,stare:0,turn:0,clicks:0};
   private nextClack=0;
   private nearestPalm?:T.Vector3;
   private clackSpeed=0;
@@ -289,6 +291,8 @@ export class CentipedeBoss {
   damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,slam=false) {
     const body=hit.body;
     if(body.hp<=0 || strike===body.lastSwing)return;
+    // A player who closes and hits first starts combat immediately.
+    this.entrance=undefined;
     if(strike!==undefined)body.lastSwing=strike;
     this.wounds.slash(hit.mesh,blow,a,b,amount);
     // Speed and combo bonuses change recoil and wounds, never the number
@@ -500,8 +504,20 @@ export class CentipedeBoss {
     // Lock a little before release, so stepping out of the line works.
     const bracing=attack?.kind==="lash" || attack?.kind==="sting";
     if(attack && !bracing && before<.68)attack.target.copy(player);
-    const separation=flat(origin,aim)/scale;
+    const distance=flat(origin,aim), separation=distance/scale;
     const desired=bearing(origin,aim);
+    const entrance=this.entrance;
+    if(entrance) {
+      // Bound the walk in case the player runs away or a tree blocks
+      // the approach. Once planted, track with the neck and eyes.
+      if(entrance.stare>0 || distance<=stareDistance || entrance.walk>=4) {
+        b.speed=0;
+        entrance.stare+=dt;
+        entrance.turn=damp(entrance.turn,clamp(delta(front.yaw,desired),-.94,.94),7,dt);
+        return;
+      }
+      entrance.walk+=dt;
+    }
     const free=!attack && b.flinch<=0;
     const fleeing=free && b.escape>0;
     const circling=free && !fleeing && b!==this.hunter;
@@ -513,7 +529,10 @@ export class CentipedeBoss {
     if(stalk)yaw+=orbit*1.46;
     if(retreat)yaw-=orbit*.39;
     let pace=retreat ? -3.85 : stalk ? 3.94 : 5.08+5.57*smooth(separation,4,10);
-    if(fleeing) {
+    if(entrance) {
+      yaw=desired+.14*sin(entrance.walk*3.6)*smooth(distance,stareDistance,10);
+      pace=2.75*smooth(entrance.walk,0,.38)*(.24+.76*smooth(distance,stareDistance,8.9));
+    } else if(fleeing) {
       const away=desired+PI;
       yaw=away+clamp(delta(away,b.sector),-.94,.94);
       pace=10.78;
@@ -533,7 +552,7 @@ export class CentipedeBoss {
     } else if(free && this.chargeDelay>0 && separation>=5) {
       // Ease into a stalking distance during the camera lead-in. Rushing
       // straight through this band would turn every opener into a bite.
-      pace*=smooth(separation*scale,7.5,12);
+      pace*=smooth(distance,7.5,12);
     } else if(free && b.pincerRest>0 && b.cooldown<=.24 && separation<5) {
       // Ease back into biting range without running over the player or
       // winding the long spine into a tight orbit during the extra wait.
@@ -626,6 +645,8 @@ export class CentipedeBoss {
   private pose(b:Crawler,dt:number,listener?:T.Vector3) {
     const a=b.attack;
     const time=this.time+b.phase, size=b.scale;
+    const entrance=this.entrance, stare=entrance?.stare ?? 0;
+    const tension=smooth(stare,0,.36)*(1-smooth(stare,1.79,stareDuration));
     let phase=a ? (a.age-a.windup)/tempo[a.kind].thrust : -10;
     // Fit the brace and release to their own windows, so a longer rush
     // still starts and ends in the crawling pose.
@@ -645,7 +666,8 @@ export class CentipedeBoss {
         bite ? load*.21*Math.exp(-i*1.35) : load*.19*Math.exp(-(b.length-1-i));
       const foldAt=smooth(b.defeat-.034*i,0,.53);
       const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
-      const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt);
+      const ripple=tension ? tension*sin(stare*7.3-i*.88) : 0;
+      const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt,ripple);
       if(!b.hp || !dt || ring.pace<.35)continue;
       if(palm){
         this.fx.crawl?.(palm,ring.direction,ring.pace,size,true);
@@ -668,8 +690,20 @@ export class CentipedeBoss {
     }
     b.head.age+=dt;
     b.tail.age+=dt;
+    // A quick pair, a held gape, then one last snap. Keep the tips
+    // together across the contact frame even at low rendering rates.
+    let clench=0;
+    if(stare>0)for(const contact of jawContacts) {
+      const t=stare-contact;
+      clench=Math.max(clench,smooth(t,-.095,0)*(1-smooth(t,.064,.21)));
+    }
     b.head.pose(b.front,time,b.head.original ? elderSize : .925,bite?load:0,charge ? .42*thrust : bite ? thrust : 0,
-      bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold);
+      bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold,
+      entrance && tension ? {tension,turn:entrance.turn,clench} : undefined);
+    if(entrance && listener && entrance.clicks<jawContacts.length && stare>=jawContacts[entrance.clicks]) {
+      entrance.clicks++;
+      this.fx.sound?.("clack",b.head.mouth);
+    }
     b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.lashSide ?? 0);
     if(sink>0) {
       for(const part of [...b.segments.flatMap(s=>s.parts),...b.head.parts,...b.tail.parts]){
@@ -760,7 +794,7 @@ export class CentipedeBoss {
     let hit:ReturnType<CentipedeBoss["contact"]>;
     if(active)this.surround(player,dt);
     // The hunter gets first choice. Everyone else can only defend locally.
-    if(active && this.time>=this.nextAttack) {
+    if(active && !this.entrance && this.time>=this.nextAttack) {
       for(let i=0;i<this.bodies.length;i++) {
         const b=this.bodies[(this.hunter.index+i)%this.bodies.length];
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
@@ -838,6 +872,7 @@ export class CentipedeBoss {
       this.fx.clack?.(this.nearestPalm,this.clackSpeed,this.clackSize);
       this.nextClack=this.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(this.time*43);
     }
+    if(this.entrance && this.entrance.stare>=stareDuration)this.entrance=undefined;
     if(active)this.chargeDelay=Math.max(0,this.chargeDelay-dt);
     this.root.updateMatrixWorld(true);
     return hit;

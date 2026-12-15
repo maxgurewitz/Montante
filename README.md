@@ -46,7 +46,7 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
-In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab or make a short sweep if you linger near the rear.
+In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. It creeps toward you, stops and watches you as a ripple passes down its legs and its pincers clack. Hitting it cuts the display short. In combat its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab or make a short sweep if you linger near the rear.
 
 Each crawler splits evenly after losing any two legs. The halves flee briefly, then the smaller heads take ten-second turns pursuing you in the order they split off. Killing the pursuer immediately passes its turn to the next surviving child. The full-sized original circles until it is alone again. Any crawler can bite or strike with its tail if you get close.
 
