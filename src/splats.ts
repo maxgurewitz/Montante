@@ -710,22 +710,25 @@ vec3 skyReflection(vec3 r, float roughness) {
 `;
 
 export const bloodLightingShader = `
-vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled) {
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled, bool teal) {
   vec3 reflected = reflect(-view,n);
   float nv = clamp(dot(n,view),0.,1.);
   float fresnel = .025 + .975*pow(1.-nv,5.);
   vec3 key = daylight.direction;
-  // Longer optical paths absorb the green and blue first. Reflection
-  // comes from the clear interface and retains the light source's colour.
-  vec3 body = vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
-  // The settled pigment gives deep pools a burgundy base in overhead light.
-  body += pooled*vec3(.145,.0018,.005);
+  // Only the body of the liquid absorbs light. The specular reflection
+  // stays the colour of the sky even in a deep blue-green pool.
+  vec3 body = teal ? vec3(.002,.171,.143)*exp(-vec3(8.,2.85,2.65)*thickness)
+                   : vec3(.21,.007,.009)*exp(-vec3(2.9,7.,8.)*thickness);
+  body += pooled*(teal ? vec3(.0008,.070,.068) : vec3(.145,.0018,.005));
   body *= .22 + .64*daylight.ambient + .63*daylight.direct*skyDiffuse(dot(n,key)) + .18*fireEnergy*max(0.,dot(n,fireDir));
   vec3 env = skyReflection(reflected,.085)*mix(1.,.23,pooled);
   float sun = max(0.,dot(reflected,key));
   float flame = max(0.,dot(reflected,fireDir));
   env += 16.*daylight.direct*pow(sun,mix(90.,47.,daylight.diffusion)) + fireEnergy*vec3(22.,7.,1.6)*pow(flame,40.);
   return body*(1.-fresnel) + env*fresnel;
+}
+vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy, float pooled) {
+  return wetBlood(n,view,thickness,fireDir,fireEnergy,pooled,false);
 }
 vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy) {
   return wetBlood(n,view,thickness,fireDir,fireEnergy,0.);
@@ -893,6 +896,9 @@ ${killGrade}
 ${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
+#endif
+#if defined(ENEMY_WOUNDS) || defined(LIQUID_BLOOD)
+uniform bool tealBlood;
 #endif
 #ifdef BLOODIED_BONE
 uniform mat4 boneFromPart;
@@ -1300,6 +1306,14 @@ void main() {
     vec3 pigment=coverage>.0001
       ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
       : baseColor*.45;
+    #if defined(CENTIPEDE_FACE) && defined(CHIMERA_GAZE)
+      // Recess the amber roots in the brow rather than leaving pale hair
+      // from the projected face underneath the moving feelers.
+      float arch=surface.y-.28-.21*abs(surface.x);
+      float brow=length(vec2((abs(surface.x)-.175)*.5,arch));
+      float rim=1.-smoothstep(.04,.12,brow+.028*(coarse-.5));
+      pigment*=1.-.81*rim*smoothstep(.17,.38,surface.z);
+    #endif
     #ifdef VULTURE
     if(plateRow<.5){
       // The bill narrows to a hook. Project mostly from profile down its
@@ -1637,14 +1651,15 @@ void main() {
   #endif
   #ifdef FIGHTER_BLOOD
     float stain=0.;
+    bool tealMark=false;
     for(int i=0;i<8;i++){
       vec4 mark=bloodMarks[i];
-      if(mark.w<=0.)continue;
+      if(mark.w==0.)continue;
       vec3 offset=surface-mark.xyz;
       #ifdef BLADE_BLOOD
         offset*=vec3(1.,.45,.58);
       #endif
-      float dist=length(offset)/mark.w;
+      float dist=length(offset)/abs(mark.w);
       if(dist<1.45){
         float grain=paintField(surface*83.+mark.xyz*29.);
         float irregular=dist + .55*(grain-.5);
@@ -1654,26 +1669,27 @@ void main() {
         if(metal>.35){
           // Satellite drops bead up on steel. Intersect a field of tiny
           // round droplets with the curved plate around each larger splash.
-          vec3 grid=(offset+.73*cross(vec3(.48,.64,.60),offset)) / (.28*mark.w);
+          vec3 grid=(offset+.73*cross(vec3(.48,.64,.60),offset)) / (.28*abs(mark.w));
           vec4 seed=cellHash(dot(floor(grid),vec3(3.,37.,139.))+dot(mark.xyz,vec3(59.,73.,91.))+vec4(0.,13.,57.,89.));
           float radial=length(fract(grid)-.5-.35*(seed.xyz-.5));
           float radius=.14+.18*seed.w;
           fleck=(1.-smoothstep(.66*radius,radius,radial))*(1.-smoothstep(1.,1.45,dist));
         }
         #endif
-        stain=max(stain,max(core,fleck));
+        float opacityHere=max(core,fleck);
+        if(opacityHere>stain){stain=opacityHere;tealMark=mark.w<0.;}
       }
     }
     if(stain>.001){
       #ifdef BLADE_BLOOD
       // A narrow polished edge reflects much more sky than cloth or skin.
-      vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55);
+      vec3 coating=wetBlood(normalWorld,viewDirection,.10+.28*stain,emberLight.xyz,emberLight.w,.55,tealMark);
       lit=mix(lit,coating,stain);
       #else
       // Blood beads on polished harness. Its wet pigment covers the
       // steel reflection while thinner edges still show the plate below.
       float steel=smoothstep(.35,.68,metal);
-      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w,.44*steel);
+      vec3 coating=wetBlood(normalWorld,viewDirection,.12+.42*stain,emberLight.xyz,emberLight.w,.44*steel,tealMark);
       lit=mix(lit,coating,mix(.91,.99,steel)*stain);
       #endif
       accent=max(accent,stain);
@@ -1724,7 +1740,7 @@ void main() {
   #endif
   #ifdef LIQUID_BLOOD
     vec3 wetNormal = normalize(transpose(mat3(viewMatrix)) * transpose(inverseAxes) * unitSurface);
-    lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w);
+    lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w,0.,tealBlood);
   #endif
   #ifdef JACKAL_COAT
     // On black fur even a partly transparent depth-writing strand reveals
@@ -1771,7 +1787,10 @@ void main() {
     vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
     vec3 diffusePigment=baseColor;
     #ifdef FIGHTER_BLOOD
-      diffusePigment=mix(diffusePigment,vec3(.13,.004,.006),stain);
+      diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086) : vec3(.13,.004,.006),stain);
+    #endif
+    #ifdef LIQUID_BLOOD
+      if(tealBlood)diffusePigment=vec3(.001,.10,.086);
     #endif
     lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
   #endif
@@ -2157,6 +2176,8 @@ export function cloud(
 
 export function bloodDroplets(samples: Splat[]) {
   const mesh = cloud(samples);
-  (mesh.material as THREE.ShaderMaterial).defines = { LIQUID_BLOOD: 1 };
+  const material=mesh.material as THREE.ShaderMaterial;
+  material.defines = { LIQUID_BLOOD: 1 };
+  material.uniforms.tealBlood={value:false};
   return mesh;
 }

@@ -1,6 +1,6 @@
 // One shader for all the articulated links, including a detached arm. All
 // coordinates live in the rigid part's frame so texture follows the joint.
-export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7} as const;
+export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7, feeler:8, stump:9} as const;
 
 export const elderMaterial = /* glsl */`
 #ifdef CENTIPEDE_SHELL
@@ -17,16 +17,24 @@ vec3 elderSample(vec4 plate, vec3 base) {
   return mix(base,plate.rgb,smoothstep(.36,.95,plate.a));
 }
 
-vec3 elderSkin(vec3 p,float finish,out float gloss) {
+// Keep the scuffs and fluting of the study under the lacquer.
+float elderGrain(vec3 sampleColor) {
+  return clamp(.46+dot(sampleColor,vec3(2.1,3.4,1.2)),.48,1.6);
+}
+vec3 elderSkin(vec3 p,float finish,vec3 tint,out float gloss) {
   p.x*=elderLink.y;
   float kind=elderLink.x;
+  gloss=.76;
+  if(kind==${elderPart.feeler}.)return tint;
+  if(kind==${elderPart.stump}.){gloss=.46;return tint;}
+  vec3 jet=vec3(.004,.005,.0085);
+  vec3 amber=vec3(.64,.144,.006);
   float x=abs(p.x);
   vec2 tile=.5-.49*cos(vec2(p.z*4.3,p.x*4.7-p.y*5.6)+vec2(.78,.4));
   float seed=elderLink.z;
   vec3 dark=elderView(1.,3.,tile).rgb;
-  gloss=.51;
   if(kind==${elderPart.trunk}.) {
-    if(finish==0.)return dark*vec3(.54,.25,.29);
+    if(finish==0.){gloss=.26;return vec3(.012,.007,.008)*elderGrain(dark);}
     // A sharpened median ridge, a shadow under the preceding shield and
     // a scuffed, lighter trailing lip. Wrap the mottling down the flanks.
     vec2 uv=vec2(.5+p.x*.626,.48-.79*p.z-.068*x);
@@ -36,14 +44,19 @@ vec3 elderSkin(vec3 p,float finish,out float gloss) {
     vec3 end=elderSample(elderView(2.,1.,vec2(.5+.64*p.x,1.-1.24*p.y)),dark);
     vec3 pigment=mix(flank,cap,smoothstep(.04,.55,p.y));
     pigment=mix(pigment,end,smoothstep(.36,.54,p.z));
-    float wear=smoothstep(.505,.606,-p.z-.09*x);
-    pigment*=.58+.65*smoothstep(-.45,.16,-p.z);
-    return pigment*(.86+.27*seed)*(1.+wear*vec3(.61,.43,.22));
+    // Trace the rolled edge, including the rearward spurs and median keel.
+    float u=asin(min(1.,x/.749))/1.65;
+    float lip=-p.z-.098*u-.182*pow(u,7.)-.062*exp(-130.*u*u);
+    float band=smoothstep(.482,.521,lip);
+    float polish=smoothstep(.13,.34,p.y);
+    gloss=.64+.36*polish-.27*band;
+    vec3 plate=mix(jet,amber,band)*(.78+.32*seed);
+    return plate*elderGrain(pigment)*(.53+.59*smoothstep(-.45,.16,-p.z));
   }
   if(kind==${elderPart.hand}. || kind==${elderPart.forearm}.) {
     vec3 skin=elderView(2.,3.,.23+.69*tile).rgb;
     if(kind==${elderPart.hand}.) {
-      if(finish>0.)return dark*vec3(1.65,1.48,.83);
+      if(finish>0.)return jet*elderGrain(dark);
       float spread=mix(1.78,1.52,smoothstep(.2,.5,p.z));
       vec2 uv=vec2(.525+spread*p.x, .037+1.53*p.z);
       skin=elderSample(elderView(0.,2.,uv),skin);
@@ -55,7 +68,10 @@ vec3 elderSkin(vec3 p,float finish,out float gloss) {
       if(seed<.5)uv.x=1.-uv.x;
       skin=elderSample(elderView(1.,2.,uv),skin)*(.85+.16*seed);
       skin*=.51+.58*smoothstep(.07,.35,p.z);
-      if(finish>0.)return mix(dark*.76,skin,smoothstep(.12,.25,p.z));
+      if(finish>0.)return mix(jet,amber,smoothstep(.04,.18,p.z))*elderGrain(dark);
+      float joint=1.-smoothstep(.15,.57,p.z+.14*skin.r);
+      gloss=.092+.59*joint;
+      return mix(skin*vec3(.84,.76,.69),amber*min(1.11,elderGrain(skin)),joint);
     }
     gloss=.092;
     return skin*vec3(.84,.76,.69);
@@ -64,21 +80,23 @@ vec3 elderSkin(vec3 p,float finish,out float gloss) {
   // curl on each mandible from the buried root out to the amber point.
   vec3 rib=elderView(0.,3.,vec2(.5-.49*cos(4.2*p.z),tile.y)).rgb;
   if(kind==${elderPart.pincer}.) {
-    float t=clamp((p.z+.075)*.79+.8*max(0.,.08-p.x)*smoothstep(.78,1.05,p.z),0.,1.);
-    vec2 uv=vec2(.063+.83*sin(t*1.54),.432-.14*cos(t*2.)+.35*t*t-1.39*p.y);
+    float t=clamp(2.15*p.z+1.55*max(0.,-p.x),0.,1.);
+    vec2 uv=vec2(.063+.83*sin(t*1.54),.432-.14*cos(t*2.)+.35*t*t-4.1*p.y);
     vec3 horn=elderSample(elderView(2.,2.,uv),rib);
-    if(finish<.21)return mix(dark,rib,.66)*vec3(1.30,1.17,.89);
-    gloss=.79;
-    return mix(dark*.61,horn,smoothstep(.15,1.,t)*.89);
+    if(finish<.21)return vec3(.37,.133,.029)*elderGrain(rib);
+    return mix(jet,amber*.62,smoothstep(.53,.97,t))*elderGrain(horn);
   }
-  if(kind==${elderPart.neck}.)return dark*vec3(1.01,.79,.74);
+  if(kind==${elderPart.neck}.)return jet*elderGrain(dark);
+  if(kind==${elderPart.upper}.) {
+    float joint=smoothstep(.03,.39,p.z)*(1.-smoothstep(.83,.98,p.z));
+    return mix(vec3(.028,.006,.002),amber,joint)*elderGrain(rib);
+  }
   if(kind==${elderPart.barb}. && p.z>.48) {
     gloss=.94;
-    return mix(dark*.34,rib,smoothstep(.76,.99,p.z));
+    return mix(jet,amber,smoothstep(.61,.92,p.z))*elderGrain(rib);
   }
-  float rim=smoothstep(.72,.88,p.z)*(1.-smoothstep(.88,.97,p.z));
-  float band=kind==${elderPart.tailLink}. ? smoothstep(.23,.35,p.z)*(1.-smoothstep(.42,.52,p.z)) : rim;
-  return mix(dark,rib,.16+.45*band)*(.64+.41*sin(3.14*clamp(p.z,0.,1.)));
+  float band=smoothstep(.23,.32,p.z)*(1.-smoothstep(.42,.51,p.z));
+  return mix(jet,amber,band)*elderGrain(rib);
 }
 #endif
 `;
@@ -86,12 +104,25 @@ vec3 elderSkin(vec3 p,float finish,out float gloss) {
 export const elderLighting = /* glsl */`
   if(metal>=0.){
     float gloss;
-    vec3 pigment=elderSkin(surface,metal,gloss);
+    vec3 pigment=elderSkin(surface,metal,baseColor,gloss);
     float wear=paintField(surface*vec3(142.,119.,101.));
-    float halfAngle=max(0.,dot(normalWorld,normalize(key+viewDirection)));
-    float edge=pow(1.-clamp(dot(normalWorld,viewDirection),0.,1.),3.);
+    vec3 n=normalWorld;
+    if(elderLink.x==${elderPart.trunk}. && metal>0.){
+      // A continuous arch carries a reflection across the discrete splats.
+      // Leave the turned-under lip, spurs and central ridge sharply faceted.
+      vec3 arch=normalize(vec3(.82*surface.x,surface.y-.042,.082+.39*surface.z));
+      vec3 rolled=normalize(transpose(mat3(viewMatrix))*mat3(modelViewMatrix)*arch);
+      float roll=smoothstep(.1,.39,surface.y)*smoothstep(.04,.17,abs(surface.x))
+        *smoothstep(-.53,-.35,surface.z);
+      n=normalize(mix(n,rolled,.78*roll));
+    }
+    vec3 ray=reflect(-viewDirection,n);
+    float shine=max(0.,dot(ray,key));
+    float edge=pow(1.-clamp(dot(n,viewDirection),0.,1.),4.);
     lit=pigment*(1.24*fillLight+.63*daylight.direct*sunlight+emberColor*(.18+.62*fireDiffuse));
-    lit*=.78+.25*wear+.18*coarse;
-    lit+=gloss*(.47+.73*wear)*(daylight.direct*.24*pow(halfAngle,32.)+daylight.ambient*.26*edge);
+    lit*=.76+.24*wear+.22*coarse;
+    vec3 reflection=skyReflection(ray,.18)*(.054+.25*edge)
+      +daylight.direct*.71*pow(shine,42.)+emberColor*.31*pow(max(0.,dot(ray,emberLight.xyz)),29.);
+    lit+=gloss*(.74+.35*wear)*reflection;
   }
 `;

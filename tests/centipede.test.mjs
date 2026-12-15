@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { TextureLoader, Texture, Vector3, Matrix4 } from "three";
+import { TextureLoader, Texture, Vector3, Matrix4, Scene } from "three";
 
 let server, CentipedeBoss, blastBlow, SwordHitbox;
 before(async()=>{
@@ -242,7 +242,6 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
   assert.equal(skin,b.skull.material.uniforms.creaturePlate);
   assert.equal(skin,b.jaw.material.uniforms.creaturePlate);
   for(const {node} of actor.bones) {
-    if(node.name==="centipede-stump")continue;
     const u=node.material.uniforms;
     assert.equal(u.creaturePlate ?? u.elderPlate,skin);
   }
@@ -255,4 +254,44 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
   a.gaze.stop();
   assert.equal(b.skull.material.uniforms.eyeLife.value,1);
   assert.notEqual(a.jaw.onBeforeRender,b.jaw.onBeforeRender);
+});
+
+test("the feelers stay rooted over the eyes while short pincers close from inside the mouth",t=>{
+  const actor=spawn(t), body=actor.bodies[0], head=body.head;
+  const roots=head.feelers.map(f=>head.skull.worldToLocal(f.position.clone()));
+  assert.ok(roots[0].x<0 && roots[1].x>0 && roots.every(p=>p.y>.24 && p.z>.33));
+  const rest=head.feelers[0].quaternion.clone();
+  const pose=(load,snap,close)=>{
+    head.pose(body.front,.4,body.scale,load,snap,close,0);
+    actor.root.updateMatrixWorld(true);
+    for(const [i,p] of head.pincers.entries()){
+      const local=head.skull.worldToLocal(p.position.clone());
+      assert.ok(Math.abs(local.x)<.13 && local.y<-.2 && local.z<.42);
+      assert.ok(head.tips[i].distanceTo(head.mouth)<.52*body.scale);
+      const root=head.skull.worldToLocal(head.feelers[i].position.clone());
+      assert.ok(root.distanceTo(roots[i])<1e-5);
+    }
+    return head.tips[0].distanceTo(head.tips[1]);
+  };
+  const open=pose(1,0,0);
+  assert.ok(head.feelers[0].quaternion.angleTo(rest)>.1);
+  assert.ok(open>.4 && pose(0,1,1)<.10);
+});
+
+test("the Elder's blue-green wounds and spills don't recolor reused red blood effects",async t=>{
+  const actor=spawn(t),body=actor.bodies[0],ring=body.segments[4];
+  const {BloodSpill}=await server.ssrLoadModule("/src/blood.ts");
+  assert.ok(cut(actor,body,4,1).severed);
+  assert.equal(ring.shell.material.uniforms.tealBlood.value,true);
+  const scene=new Scene(), spill=new BloodSpill(scene), other=new BloodSpill(scene);
+  t.after(()=>{spill.dispose();other.dispose();});
+  const {blow}=blastBlow(new Vector3(0,1,0),new Vector3(1,1,0));
+  const check=(s,teal)=>s.meshes.forEach(m=>assert.equal(m.material.uniforms.tealBlood.value,teal));
+  spill.begin(blow,true,actor.wounds.blood,actor.wounds.pigment);
+  other.begin(blow,false);
+  check(spill,true);
+  check(other,false);
+  spill.detach();
+  spill.begin(blow,false);
+  check(spill,false);
 });

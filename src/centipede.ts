@@ -121,7 +121,7 @@ export class CentipedeBoss {
   private readonly model=new CentipedeSculpt();
   readonly root=this.model.root;
   readonly bones=this.model.bones;
-  readonly wounds=new EnemyWounds();
+  readonly wounds=new EnemyWounds(false,"teal");
   private readonly fallenArms:FallenArm[]=[];
   readonly bodies:Crawler[]=[];
   readonly maximum=segmentCount*2;

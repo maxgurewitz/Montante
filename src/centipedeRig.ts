@@ -1,7 +1,7 @@
 import * as T from "three";
 import { FurSpring } from "./fur";
 import { ChimeraEyes } from "./chimeraEyes";
-import { elderHinge, elderEyes, type CentipedeSculpt } from "./centipedeSculpt";
+import { elderHinge, elderEyes, feelerRoot, pincerTip, type CentipedeSculpt } from "./centipedeSculpt";
 import type { Blow } from "./sever";
 import { groundY } from "./world";
 
@@ -218,6 +218,7 @@ export class ElderHead {
   readonly gaze:ChimeraEyes;
   private readonly beard:FurSpring;
   readonly jaw:T.Mesh;
+  readonly feelers:T.Mesh[];
   readonly pincers:T.Mesh[];
   readonly parts:T.Mesh[];
   readonly mouth=v();
@@ -229,37 +230,47 @@ export class ElderHead {
     this.jaw=model.part("jaw");
     this.gaze=new ChimeraEyes(this.skull,this.skull,elderEyes);
     this.beard=new FurSpring(this.jaw,new T.Vector3(0,-.17,.39),21);
+    this.feelers=[model.part("feeler",-1),model.part("feeler")];
     this.pincers=[model.part("pincer",-1),model.part("pincer")];
-    this.parts=[this.neck,this.skull,this.jaw,...this.pincers];
+    this.parts=[this.neck,this.skull,this.jaw,...this.feelers,...this.pincers];
   }
   pose(link:Segment,time:number,size:number,load:number,snap:number,close:number,fold:number) {
     const growth=smooth(this.age,.04,.51);
     const r=size*(.015+.985*growth);
     const yaw=link.yaw;
     const recoil=sin(PI*link.recoil);
-    const reach=.758-.21*load+.485*snap;
+    const reach=.758-.21*load+.79*snap;
     const rise=.433+.11*sin(3*time)+.41*load-.505*snap-.16*recoil;
     this.skull.position.set(.037*sin(time*4),rise,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
     this.skull.rotation.set(-.14-.44*load+.41*snap-.32*recoil+.64*fold,yaw+.048*sin(2*time),
       .103*cos(time*1.88)+.19*recoil+1.45*fold,"YXZ");
-    this.skull.scale.setScalar(1.19*r);
+    this.skull.scale.set(1.34*r,1.07*r,1.19*r);
     span(this.neck,link.shell.position,this.skull.position,r,yaw);
     this.skull.updateMatrix();
     this.jaw.position.set(...elderHinge).applyMatrix4(this.skull.matrix);
     this.jaw.scale.copy(this.skull.scale);
     this.jaw.quaternion.copy(this.skull.quaternion);
-    this.jaw.rotateX(.087+.056*sin(time*5)+.48*load+.13*snap+.21*recoil);
+    const gape=.164+.056*sin(time*5)+.55*load+.20*(snap-close)+.21*recoil;
+    this.jaw.rotateX(gape);
     this.beard.update(time);
-    this.mouth.set(0,-.26,.48).applyMatrix4(this.skull.matrix);
+    this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {
-      const p=this.pincers[i], k=i===0 ? -1 : 1;
-      p.position.set(k*.343,-.114,.17).applyMatrix4(this.skull.matrix);
-      p.scale.setScalar(r*1.21);
+      const p=this.pincers[i], f=this.feelers[i], k=i===0 ? -1 : 1;
+      const twitch=.064*sin(time*4.7+i*2.3)+.035*sin(time*8.3+i);
+      f.position.set(k*feelerRoot[0],feelerRoot[1],feelerRoot[2]).applyMatrix4(this.skull.matrix);
+      f.scale.copy(this.skull.scale);
+      f.quaternion.copy(this.skull.quaternion);
+      f.rotateY(k*(twitch+.25*load-.18*snap));
+      f.rotateZ(k*(twitch*.81+.065*sin(time*2.1+i)+.14*recoil-.35*fold));
+      // Hinge behind the teeth. Follow the gap between the jaws as they
+      // open, then bring the little hooks together in front of the lips.
+      p.position.set(k*.092,-.259-.11*gape,.362+.039*snap).applyMatrix4(this.skull.matrix);
+      p.scale.setScalar(r*1.19);
       p.quaternion.copy(this.skull.quaternion);
-      p.rotateY(k*(.27+.075*sin(time*5)+.55*load-.59*close));
-      p.rotateX(.38-.13*load-.17*close+.064*sin(time*3+i));
+      p.rotateX(.14+.41*gape+.025*sin(time*4+i)-.105*close);
+      p.rotateY(k*(.127+.038*sin(time*5)+.49*load+.24*snap-.36*close));
       p.updateMatrix();
-      this.tips[i].set(-.18*k,.215,1.095).applyMatrix4(p.matrix);
+      this.tips[i].set(k*pincerTip[0],pincerTip[1],pincerTip[2]).applyMatrix4(p.matrix);
     }
   }
 }

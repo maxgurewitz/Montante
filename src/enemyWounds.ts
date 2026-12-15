@@ -4,13 +4,15 @@ import { skinCells } from "./skinCells";
 import type { Blow } from "./sever";
 
 export const woundCapacity = 6;
+export type BloodPigment = "red" | "teal";
 
 // A single linked program handles the first wound, a severed surface and a
 // wounded part that is subsequently severed. The neutral plane keeps it whole.
 export const injuryDefines = { ENEMY_WOUNDS: 1, CUT_SECTION: 1 };
 
-export function enableInjury(material: T.ShaderMaterial) {
+export function enableInjury(material: T.ShaderMaterial, pigment:BloodPigment="red") {
   Object.assign(material.defines, injuryDefines);
+  material.uniforms.tealBlood = {value:pigment==="teal"};
   material.uniforms.cutPlane ??= {value:new T.Vector4(0,0,0,1)};
   for (const name of ["cutCenters", "cutAxes", "cutWidths"])
     material.uniforms[name] ??= { value: Array.from({length:woundCapacity}, () => new T.Vector4(0,0,0,0)) };
@@ -19,7 +21,7 @@ export function enableInjury(material: T.ShaderMaterial) {
 }
 
 export class EnemyWounds {
-  constructor(private readonly exclusiveMaterials = false) {}
+  constructor(private readonly exclusiveMaterials = false, readonly pigment:BloodPigment="red") {}
 
   // Wounded skin and still-visible spills keep this actor's uniform throughout
   // their lifetime. The fatal strike supplies the envelope they should follow.
@@ -112,7 +114,7 @@ export class EnemyWounds {
       const material = this.exclusiveMaterials ? original : original.clone();
       // Share atlas/light uniforms, while each injured part owns its cuts.
       material.uniforms = { ...original.uniforms, killPulse: this.blood };
-      enableInjury(material);
+      enableInjury(material,this.pigment);
       mesh.traverse((node) => {
         if ((node as T.Mesh).isMesh) (node as T.Mesh).material = material;
       });

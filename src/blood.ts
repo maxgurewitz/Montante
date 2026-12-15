@@ -3,6 +3,7 @@ import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as T from "three";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
+import type { BloodPigment } from "./enemyWounds";
 import {
   bloodDroplets,
   brazierCenters,
@@ -66,6 +67,7 @@ export class BloodFilm extends T.InstancedMesh<
       transparent: true,
       depthWrite: false,
       uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented,
+        tealBlood: {value:false},
         brazierCenters: { value: brazierCenters },
         age: { value: 0 },
       },
@@ -82,6 +84,7 @@ export class BloodFilm extends T.InstancedMesh<
       ${killGrade}
         varying vec2 at; varying vec3 world; varying float seed;
         uniform vec3 brazierCenters[4]; uniform float age;
+        uniform bool tealBlood;
         ${skyReflectionShader}
         ${bloodLightingShader}
         ${nearestFireShader}
@@ -98,7 +101,7 @@ export class BloodFilm extends T.InstancedMesh<
           slope += .045*vec2(sin(world.x*12.+world.z*7.),cos(world.z*10.-world.x*8.));
           vec3 n=normalize(vec3(slope.x,1.,-slope.y));
           vec3 fire;float power;nearestFire(world,fire,power);
-          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip));
+          vec3 c=wetBlood(n,normalize(cameraPosition-world),.08+.9*body,fire,power,body*(1.-lip),tealBlood);
           float coverage=smoothstep(-aa,aa,inward)*mix(.48,.97,body)*(1.-smoothstep(11.,12.,age));
           gl_FragColor=vec4(gradeAccent(c),coverage);
           #include <tonemapping_fragment>
@@ -134,6 +137,7 @@ export function bloodMistMaterial() {
     transparent: true,
     depthWrite: false,
     uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented,
+      tealBlood: {value:false},
       age: { value: 0 },
       floorY: { value: groundY },
       brazierCenters: { value: brazierCenters },
@@ -162,12 +166,14 @@ export function bloodMistMaterial() {
       ${daylightShader}
       varying vec2 at;
       varying float fade, phase, warmth;
+      uniform bool tealBlood;
       void main(){
         vec2 q=at+.09*vec2(sin(at.y*6.+phase),cos(at.x*5.-phase));
         float density=exp(-3.*dot(q,q))*(1.-smoothstep(.68,1.,length(at)));
         float alpha=fade*density;
         if(alpha<.004) discard;
-        vec3 tint=mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
+        vec3 tint=tealBlood ? mix(vec3(.002,.176,.149),vec3(.014,.29,.17),clamp(warmth,0.,1.))
+                            : mix(vec3(.24,.009,.025),vec3(.48,.03,.019),clamp(warmth,0.,1.));
         gl_FragColor=vec4(gradeAccent(tint*(.36+daylight.ambient+.24*daylight.direct)),alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -265,7 +271,7 @@ export class BloodSpill {
     if (blow) this.begin(blow, lethal, pulse);
   }
 
-  begin(blow: Blow, lethal: boolean, pulse=unaccented) {
+  begin(blow: Blow, lethal: boolean, pulse=unaccented, pigment:BloodPigment="red") {
     this.lethal = lethal;
     this.age = this.spots = this.returning = 0;
     this.outlets.length = this.drops.length = this.pools.length = 0;
@@ -297,7 +303,12 @@ export class BloodSpill {
       }
     }
     launchMist(this.mist, blow, speed, lethal);
-    for(const mesh of this.meshes) (mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
+    // Each recycled spill keeps its own tint, including during gem recall.
+    for(const mesh of this.meshes) {
+      const uniforms=(mesh.material as T.ShaderMaterial).uniforms;
+      uniforms.killPulse=pulse;
+      uniforms.tealBlood.value=pigment==="teal";
+    }
     if (!this.spray.parent) this.scene.add(...this.meshes);
     this.draw();
   }

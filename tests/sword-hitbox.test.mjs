@@ -279,6 +279,10 @@ test("edge blood stays on the steel while the kill sheen crosses both the base b
       assert.equal(uniforms.killPulse.value.x,0);
       assert.deepEqual(stain,mark);
     }
+    // The Elder's blood and an ordinary enemy's blood can coexist on the blade.
+    blood.hit({point:new Vector3(40,1,0),edgeFraction:.35,edgeSide:1,speed:14},true,"teal");
+    const marks=blade.material.uniforms.bloodMarks.value;
+    assert.ok(marks[0].w>0 && marks[2].w>0 && marks[4].w<0 && marks[5].w<0);
     blood.reset();
     assert.equal(blade.material,clean);
     assert.equal(hero.pointCaster.bones[0].node.material,clean);

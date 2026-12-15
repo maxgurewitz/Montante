@@ -3,6 +3,7 @@ import { prepareSkinCells, skinCells } from "./skinCells";
 import type { CapeCloth } from "./cape";
 import type { Figure } from "./figures";
 import type { Blow } from "./sever";
+import type { BloodPigment } from "./enemyWounds";
 import { bladeHalfWidthAt, bladeLength } from "./greatsword";
 
 type Receiver = {
@@ -67,7 +68,7 @@ export class FighterBlood {
     patch.marks[patch.next].set(p.x, p.y, p.z, r);
     patch.next = (patch.next + 1) % patch.marks.length;
   }
-  hit(blow: Blow, lethal: boolean) {
+  hit(blow: Blow, lethal: boolean, pigment:BloodPigment="red") {
     const g = this.figure;
     g.root.updateWorldMatrix(true, true);
     const weapon = g.bladeHeel.parent!;
@@ -77,11 +78,14 @@ export class FighterBlood {
     const height = T.MathUtils.lerp(g.bladeHeel.position.y, restTip, blow.edgeFraction);
     const x = .85 * bladeHalfWidthAt(height, g.restingBladeLength > bladeLength) * (blow.edgeSide || 1);
     const rand = Math.random;
-    this.mark(blade, new T.Vector3(x, height, 0), lethal ? 0.17 : 0.13, true);
+    // Store pigment in the radius sign so older marks retain their own
+    // colour when the fighter goes from the Elder to the next encounter.
+    const sign=pigment==="teal" ? -1 : 1;
+    this.mark(blade, new T.Vector3(x, height, 0), sign*(lethal ? 0.17 : 0.13), true);
     this.mark(
       blade,
       new T.Vector3(x * 0.65, Math.max(0.36, height - 0.17 - rand() * 0.18), 0),
-      0.06 + rand() * 0.04,
+      sign*(0.06 + rand() * 0.04),
       true,
     );
 
@@ -186,7 +190,7 @@ export class FighterBlood {
         ray.origin.copy(stop);
       }
       if (receiver)
-        this.mark(receiver, point, 0.036 + rand() * (lethal ? 0.1 : 0.07));
+        this.mark(receiver, point, sign*(0.036 + rand() * (lethal ? 0.1 : 0.07)));
     }
   }
   reset() {

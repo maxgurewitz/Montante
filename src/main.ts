@@ -61,6 +61,7 @@ import { ChimeraWake } from "./chimeraWake";
 import { Footprints } from "./footprints";
 import { GroundDirt } from "./groundDirt";
 import { BloodSpill, type BloodReceiver } from "./blood";
+import type { EnemyWounds } from "./enemyWounds";
 import { FighterBlood } from "./spatter";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { greatsword, graftSections, pointCenter, pointStandZ } from "./greatsword";
@@ -220,12 +221,12 @@ const enemies: Enemy[] = [],
   deaths: DeathFX[] = [];
 const hitSprays: BloodSpill[] = [];
 const spareSprays = Array.from({length:8}, () => new BloodSpill(scene));
-function sprayHit(blow: Blow, lethal: boolean, pulse: KillPulse, receiver?:BloodReceiver) {
+function sprayHit(blow: Blow, lethal: boolean, wounds: EnemyWounds, receiver?:BloodReceiver) {
   // Keep a severed head's blood in flight even if other hits fill the pool.
   const oldest=spareSprays.length ? -1 : hitSprays.findIndex(spray=>!spray.isReturning);
   const spill=spareSprays.pop() ?? (oldest>=0 ? hitSprays.splice(oldest,1)[0] : undefined);
   if(!spill)return;
-  spill.begin(blow, lethal, pulse);
+  spill.begin(blow, lethal, wounds.blood, wounds.pigment);
   if(receiver)spill.recall(receiver);
   hitSprays.push(spill);
 }
@@ -1601,7 +1602,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
       if (oldest >= 0) deaths.splice(oldest, 1)[0].dispose();
     }
   } else {
-    sprayHit(blow, false, e.fig.wounds.blood);
+    sprayHit(blow, false, e.fig.wounds);
     const mass = bestiary[e.fig.form].mass;
     const force =
       0.87 +
@@ -1795,7 +1796,7 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
     dialogue.say(fairyWords.victory);
   } else {
     const receiver=fallen!==undefined && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
-    sprayHit(blow, lethal, actor.wounds.blood, receiver);
+    sprayHit(blow, lethal, actor.wounds, receiver);
     if(fallen)dialogue.say(fallenHeadLines[fallen]);
   }
   hud();
@@ -1809,7 +1810,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
   const dismembered=severed || split || killed;
   if(!blast) {
     sound.cut(hit.point,Math.min(1,blow.speed/16),dismembered);
-    fighterBlood.hit(blow,dismembered);
+    fighterBlood.hit(blow,dismembered,actor.wounds.pigment);
   }
   shake=Math.max(shake,split || killed ? .16 : .069);
   const receiver=killed && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
@@ -1819,7 +1820,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
     dialogue.clear();
     dialogue.say(fairyWords.elderVictory);
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
-  sprayHit(blow,dismembered,actor.wounds.blood,receiver);
+  sprayHit(blow,dismembered,actor.wounds,receiver);
   hud();
 }
 
