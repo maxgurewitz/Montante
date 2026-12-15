@@ -177,7 +177,7 @@ test("the Elder drags its abdomen and low chin past planted hands and stirs dirt
     const chin=new Vector3(0,-.183,.25).applyMatrix4(b.head.jaw.matrixWorld);
     assert.ok(chin.y>groundY && chin.y<groundY+.15*b.scale);
   }
-  assert.ok(b.speed>10 && plants>20 && palms>40 && scrapes>40);
+  assert.ok(Math.abs(b.speed-12.78)<.01 && plants>20 && palms>40 && scrapes>40);
 });
 
 test("the two terminal legs spread low, lift together and stab with the actual hooks",t=>{
@@ -252,7 +252,7 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
 for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges once down a dodgeable line at "+fps+" fps",t=>{
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
-    let plumes=0,pulses=0,hits=0,peak=0;
+    let plumes=0,pulses=0,hits=0,peak=0,brace=0;
     const boss=spawn(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
       if(size>1.6 && speed>20)plumes++;
     }});
@@ -265,12 +265,15 @@ for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges
       if(i===fps)assert.ok(b.front.pos.z<-.6);
       boss.emitHeat({pulseAt:p=>{assert.equal(p,b.head.mouth);pulses++}});
       peak=Math.max(peak,b.front.pace);
+      brace=Math.min(brace,b.front.pos.z);
       if(hit){
         assert.ok(hit.weight.launch && hit.direction.y>.99);
         hits++;
       }
     }
-    assert.ok(pulses>fps*.55 && peak>35 && plumes>12);
+    assert.ok(pulses>fps*.55 && plumes>12);
+    assert.ok(Math.abs(peak-25.02)<.15);
+    assert.ok(Math.abs(b.front.pos.z-brace-16.4)<.01);
     assert.deepEqual(sounds,["hiss","charge","dig"]);
     assert.deepEqual(dust,["push","land"]);
     assert.equal(hits,dodge?0:1);

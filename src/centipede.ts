@@ -25,8 +25,12 @@ function vitality(length:number,original:boolean) {
   return 2*(leaves-1)+2*leaves+(original ? 2 : 0);
 }
 const deathJets=[3,1,2,0], burstTime=1.04;
+const crawlSpeed=1.2;
+const chargeDistance=16.4;
 const tempo={
-  charge:{windup:1.22, thrust:.59, recover:1.03},
+  // Stretch only the forward surge. Its peak speed scales inversely
+  // with duration, retaining the same distance at 60% of the old peak.
+  charge:{windup:1.22, thrust:.59/.6, recover:1.03},
   pincers:{windup:.78, thrust:.27, recover:.81},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
@@ -499,14 +503,14 @@ export class CentipedeBoss {
     }
     front.yaw+=clamp(turn,-rate*dt,rate*dt);
     const reverse=fleeing && Math.abs(turn)>1.82;
-    const speed=!free ? 0 : reverse ? -4.8 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27));
+    const speed=!free ? 0 : crawlSpeed*(reverse ? -4.8 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27)));
     b.speed=damp(b.speed,speed,free ? 8.2 : 16,dt);
     let travel=b.speed*dt;
     if(attack?.kind==="charge") {
       // Brace, then launch down the committed bearing. Integrate displacement
       // across frame boundaries so the rush has the same reach at low FPS.
       const {windup,thrust}=tempo.charge;
-      const surge=(t:number)=>16.4*smooth(t,windup,windup+thrust)-.83*smooth(t,.04,windup*.9);
+      const surge=(t:number)=>chargeDistance*smooth(t,windup,windup+thrust)-.83*smooth(t,.04,windup*.9);
       travel+=surge(attack.age)-surge(attack.age-dt);
     }
     if(attack?.kind==="pincers") {
@@ -523,7 +527,7 @@ export class CentipedeBoss {
     if(fleeing) {
       // The newborn can be facing straight into the player. Scuttle
       // sideways while its long spine catches up with the turn.
-      const crab=dt*3.7*smooth(Math.abs(turn),.88,1.85);
+      const crab=dt*crawlSpeed*3.7*smooth(Math.abs(turn),.88,1.85);
       origin.x-=sin(desired)*crab;
       origin.z-=cos(desired)*crab;
     }
@@ -582,7 +586,13 @@ export class CentipedeBoss {
   private pose(b:Crawler,dt:number,listener?:T.Vector3) {
     const a=b.attack;
     const time=this.time+b.phase, size=b.scale;
-    const phase=a ? (a.age-a.windup)/tempo[a.kind].thrust : -10;
+    let phase=a ? (a.age-a.windup)/tempo[a.kind].thrust : -10;
+    // Fit the brace and release to their own windows, so a longer rush
+    // still starts and ends in the crawling pose.
+    if(a?.kind==="charge") {
+      if(phase<0)phase=3.6*(a.age/a.windup-1);
+      if(phase>1)phase=1+2.61*(a.age-a.windup-tempo.charge.thrust)/tempo.charge.recover;
+    }
     const load=smooth(phase,-3.6,-.07)*(1-smooth(phase,0,.88));
     const lash=a?.kind==="lash";
     const thrust=smooth(phase,0,lash ? .55 : 1)*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
