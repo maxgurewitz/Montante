@@ -37,14 +37,15 @@ test("a real swept edge takes an arm, then divides that ring on a distinct swing
   const {blow,patch}=blastBlow(pos,hits[0].point);
   assert.deepEqual(boss.damage(hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false});
   assert.equal(boss.hp,boss.maximum-1);
-  assert.equal(first.length,16);
+  assert.equal(first.length,32);
+  assert.equal(boss.maximum,32);
   assert.equal(segment.arms.length,1);
   assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
   const again=boss.bladeContacts(sweep,3,()=>true);
   assert.equal(again[0].index,4);
   assert.ok(boss.damage(again[0],1,blow,patch,patch,3).split);
   assert.equal(boss.hp,boss.maximum-2);
-  assert.deepEqual(boss.bodies.map(b=>b.length),[5,11]);
+  assert.deepEqual(boss.bodies.map(b=>b.length),[5,27]);
   assert.equal(boss.bodies[1].tail,oldTail);
   assert.notEqual(first.tail,oldTail);
   assert.equal(boss.bladeContacts(sweep,3,()=>true).length,0);
@@ -287,14 +288,15 @@ for(const side of [-1,1])test("a flank lash curls the spine, sweeps past the tar
     const hits=[];
     const origin=b.back.pos.clone();
     let widest=0,previous;
-    for(let i=0;i<73;i++) {
-      if(dodge && i>=26 && i<47)player.addScaledVector(escape,.32);
+    for(let i=0;i<92;i++) {
+      const until=b.attack ? b.attack.windup-b.attack.age : Infinity;
+      if(dodge && until<.30 && until>-.39)player.addScaledVector(escape,.32);
       const hit=actor.update(1/30,player,true);
       actor.separate(player);
       if(hit)hits.push(hit);
       if(!i)assert.equal(b.attack.kind,"lash");
       if(i===32)assert.ok(origin.distanceTo(b.back.pos)>2);
-      if(i>=39 && i<=48) {
+      if(until<-.09 && until>-.48) {
         const dir=b.tail.tip.clone().sub(b.back.pos).setY(0).normalize();
         previous??=dir;
         widest=Math.max(widest,previous.angleTo(dir));

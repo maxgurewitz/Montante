@@ -15,7 +15,7 @@ const delta=(a:number,b:number)=>atan2(sin(b-a),cos(b-a));
 const bearing=(from:T.Vector3,to:T.Vector3)=>atan2(to.x-from.x,to.z-from.z);
 const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
-const segmentCount=16, maxBodies=8, jointLimit=.59;
+const segmentCount=32, maxBodies=8, jointLimit=.59;
 const tempo={
   pincers:{windup:.78, thrust:.27, recover:.81},
   sting:{windup:.97, thrust:.24, recover:.97},
@@ -83,9 +83,9 @@ export class Crawler {
   }
 }
 
-// Pose a hairpin towards the threatened flank, then solve the joint angles
-// backwards from the tail. Bake this once per windup. Only the final barb
-// tracks the player afterwards, leaving a window to dodge the sweep.
+// Fit a return bend to the threatened flank once per windup. Solve with
+// the same joint and winding limits used by the spine, or a long return
+// can fold against those limits and leave the stingers far out of reach.
 function planHook(b:Crawler,player:T.Vector3) {
   const links=b.segments, end=b.length-1;
   let near=end;
@@ -95,25 +95,30 @@ function planHook(b:Crawler,player:T.Vector3) {
   const initial=links.map((r,i)=>i ? delta(links[i-1].yaw,r.yaw) : 0);
   const turns=initial.slice();
   if(flat(b.back.pos,player)>3.35*b.scale) {
-    const goal=player.clone().setY(0);
-    goal.x+=b.scale*(1.33*side*cos(yaw)-2.18*sin(yaw));
-    goal.z+=b.scale*(-1.33*side*sin(yaw)-2.18*cos(yaw));
-    const start=Math.max(0,Math.floor((near+end-6)/2));
-    const joints=links.map(r=>r.pos.clone());
-    const headings=links.map(r=>r.yaw);
-    const solve=(from:number)=>{
-      for(let i=from;i<=end;i++) {
-        const a=headings[i]=headings[i-1]+turns[i];
-        joints[i].set(joints[i-1].x-.96*b.scale*sin(a),0,joints[i-1].z-.96*b.scale*cos(a));
+    const candidate=initial.slice(), p=v();
+    let best=Infinity;
+    // A six-joint semicircle joins two nearly parallel runs. Vary its
+    // start and axis, aiming for the middle of the fork's sweep.
+    for(let start=0;start<=end-2;start++)for(let j=-10;j<=10;j++) {
+      p.copy(b.front.pos);
+      let angle=b.front.yaw, low=angle, high=angle, cost=.004*j*j;
+      const axis=angle+j*.082;
+      for(let i=1;i<=end;i++) {
+        const aim=axis-side*PI*clamp((i-start)/6,0,1);
+        const next=clamp(aim,Math.max(angle-jointLimit,high-PI),Math.min(angle+jointLimit,low+PI));
+        candidate[i]=next-angle;
+        low=Math.min(low,next);
+        high=Math.max(high,next);
+        angle=next;
+        p.x-=.96*b.scale*sin(angle);
+        p.z-=.96*b.scale*cos(angle);
+        cost+=4*Math.max(0,1.1-flat(p,player)/b.scale)**2;
       }
-    };
-    for(let i=start+1;i<=end;i++)turns[i]=i<=start+6 ? -side*PI/6 : 0;
-    solve(start+1);
-    for(let pass=0;pass<5;pass++)for(let i=end;i>start;i--) {
-      const hinge=joints[i-1];
-      const turn=delta(bearing(hinge,joints[end]),bearing(hinge,goal));
-      turns[i]=clamp(turns[i]+turn,-jointLimit,jointLimit);
-      solve(i);
+      cost+=(flat(p,player)/b.scale-2.85)**2+2*delta(angle+PI,bearing(p,player))**2;
+      if(cost<best){
+        best=cost;
+        for(let i=1;i<=end;i++)turns[i]=candidate[i];
+      }
     }
   }
   return {side,initial,turns};
@@ -126,7 +131,8 @@ export class CentipedeBoss {
   readonly wounds=new EnemyWounds(false,"teal");
   private readonly fallenArms:FallenArm[]=[];
   readonly bodies:Crawler[]=[];
-  readonly maximum=segmentCount*2;
+  // Extra armor rings lengthen the body without changing the health pool.
+  readonly maximum=32;
   readonly size=1.52;
   readonly solid=this;
   private time=0;
@@ -491,7 +497,7 @@ export class CentipedeBoss {
     for(let i=1;i<b.length;i++) {
       const ring=b.segments[i],lead=b.segments[i-1];
       const hook=attack?.hook;
-      const bend=hook ? T.MathUtils.lerp(hook.initial[i],hook.turns[i],smooth(before,.06+.19*i/b.length,.93))
+      const bend=hook ? T.MathUtils.lerp(hook.initial[i],hook.turns[i],smooth(before,.06,.93))
         : delta(lead.yaw,bearing(ring.pos,lead.pos));
       const min=Math.max(lead.yaw-jointLimit,high-PI),max=Math.min(lead.yaw+jointLimit,low+PI);
       ring.yaw=clamp(lead.yaw+bend,min,max);
