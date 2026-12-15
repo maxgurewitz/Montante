@@ -15,7 +15,7 @@ const delta=(a:number,b:number)=>atan2(sin(b-a),cos(b-a));
 const bearing=(from:T.Vector3,to:T.Vector3)=>atan2(to.x-from.x,to.z-from.z);
 const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
-const segmentCount=16, maxBodies=8;
+const segmentCount=16, maxBodies=8, jointLimit=.59;
 const tempo={
   pincers:{windup:.78, thrust:.27, recover:.81},
   sting:{windup:.97, thrust:.24, recover:.97},
@@ -26,6 +26,7 @@ export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig";
 type Effects = {
   sound?(cue:CentipedeCue,position:T.Vector3):void;
   dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
+  crawl?(point:T.Vector3,direction:T.Vector3,pace:number,scale:number,hand:boolean):void;
   slide?(point:T.Vector3,radius:number):void;
 };
 interface Strike {
@@ -110,7 +111,7 @@ function planHook(b:Crawler,player:T.Vector3) {
     for(let pass=0;pass<5;pass++)for(let i=end;i>start;i--) {
       const hinge=joints[i-1];
       const turn=delta(bearing(hinge,joints[end]),bearing(hinge,goal));
-      turns[i]=clamp(turns[i]+turn,-.68,.68);
+      turns[i]=clamp(turns[i]+turn,-jointLimit,jointLimit);
       solve(i);
     }
   }
@@ -418,15 +419,15 @@ export class CentipedeBoss {
     const retreat=free && !fleeing && !circling && b.cooldown>.24 && separation<3.75;
     const stalk=free && !fleeing && !circling && b.cooldown<=.24 && separation<4 && this.nextAttack>this.time;
     const orbit=(b.index%2 ? 1 : -1);
-    const weave=.47*sin(this.time*2.05+b.phase)*smooth(separation,3,8);
+    const weave=.41*sin(this.time*3.54+b.phase)*smooth(separation,3,8);
     let yaw=desired+(free ? weave : 0);
     if(stalk)yaw+=orbit*1.46;
     if(retreat)yaw-=orbit*.39;
-    let pace=retreat ? -2.48 : stalk ? 2.27 : 2.96+2.91*smooth(separation,4,10);
+    let pace=retreat ? -3.85 : stalk ? 3.94 : 5.08+5.57*smooth(separation,4,10);
     if(fleeing) {
       const away=desired+PI;
       yaw=away+clamp(delta(away,b.sector),-.94,.94);
-      pace=6.94;
+      pace=10.78;
     } else if(circling) {
       const azimuth=bearing(player,origin);
       const gap=delta(azimuth,b.sector);
@@ -436,7 +437,7 @@ export class CentipedeBoss {
       const radius=close ? 2.82*scale : 4.25+.58*scale+.5*sin(this.time*1.68+b.phase);
       this.waypoint.set(player.x+sin(step)*radius,0,player.z+cos(step)*radius);
       yaw=bearing(origin,this.waypoint);
-      pace=clamp(flat(origin,this.waypoint)*2.34,.36,6.71);
+      pace=clamp(flat(origin,this.waypoint)*3.35,.47,10.46);
       if(close && separation<3.62) {
         yaw=desired;
         pace=clamp((separation-3.06)*2,-2.5,1.55);
@@ -450,12 +451,19 @@ export class CentipedeBoss {
     }
     const bracing=attack?.kind==="lash" || (attack?.kind==="sting" && b.length>3);
     const tracking=attack?.kind==="sting" ? 3.8 : 2.2;
-    const rate=free ? (fleeing ? 6.9 : circling ? 4.98 : 3.58) : (attack && !bracing && before<.76 ? tracking : 0);
+    let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? tracking : 0);
     const turn=delta(front.yaw,yaw);
+    // Let the far end finish the turn before winding any tighter. Otherwise
+    // a pivot of the head drags the entire extended tail sideways at once.
+    if(rate>0 && b.length>5) {
+      let winding=0;
+      for(const ring of b.segments)winding=Math.max(winding,(front.yaw-ring.yaw)*Math.sign(turn));
+      rate*=1-.84*smooth(winding,2.05,PI);
+    }
     front.yaw+=clamp(turn,-rate*dt,rate*dt);
     const reverse=fleeing && Math.abs(turn)>1.82;
-    const speed=!free ? 0 : reverse ? -3.4 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27));
-    b.speed=damp(b.speed,speed,free ? 6 : 13,dt);
+    const speed=!free ? 0 : reverse ? -4.8 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27));
+    b.speed=damp(b.speed,speed,free ? 8.2 : 16,dt);
     let travel=b.speed*dt;
     if(attack?.kind==="pincers") {
       const {windup,thrust}=tempo.pincers;
@@ -469,34 +477,49 @@ export class CentipedeBoss {
     b.impulse.multiplyScalar(Math.exp(-5.6*dt));
     if(free)origin.addScaledVector(b.push,dt);
 
-    // Each tergite follows the tangent left by its predecessor, with a
-    // bend limit so a sudden about-face produces a coil rather than a fold.
+    // Keep all spine tangents within one moving half-plane. A joint limit
+    // alone permits a complete loop. With a half-turn at most, the whole
+    // chain progresses along a common axis, even during a flank lash.
     const spacing=.96*scale;
     this.fx.slide?.(origin,.61*scale);
+    let low=front.yaw, high=front.yaw;
     for(let i=1;i<b.length;i++) {
       const ring=b.segments[i],lead=b.segments[i-1];
       const hook=attack?.hook;
       const bend=hook ? T.MathUtils.lerp(hook.initial[i],hook.turns[i],smooth(before,.06+.19*i/b.length,.93))
         : delta(lead.yaw,bearing(ring.pos,lead.pos));
-      ring.yaw=lead.yaw+clamp(bend,-.68,.68);
+      const min=Math.max(lead.yaw-jointLimit,high-PI),max=Math.min(lead.yaw+jointLimit,low+PI);
+      ring.yaw=clamp(lead.yaw+bend,min,max);
       ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
-      this.fx.slide?.(ring.pos,.56*scale);
+      if(this.fx.slide) {
+        const {x,z}=ring.pos;
+        this.fx.slide(ring.pos,.56*scale);
+        if(x!==ring.pos.x || z!==ring.pos.z) {
+          // Project the tree correction back onto the permitted arc.
+          ring.yaw=clamp(lead.yaw+delta(lead.yaw,bearing(ring.pos,lead.pos)),min,max);
+          ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
+        }
+      }
+      low=Math.min(low,ring.yaw);
+      high=Math.max(high,ring.yaw);
     }
     if(attack?.hook) {
       // Cock the hook on the trailing side, then sweep *through* the
       // committed point. Anticipation and follow-through share one arc.
       const t=(attack.age-attack.windup)/tempo.lash.thrust;
-      const sweep=attack.hook.side*(1.36-2.22*smooth(t,.09,1.17));
-      const yaw=bearing(back.pos,attack.target)+sweep;
-      const weight=smooth(before,0,.88)*(1-smooth(t,1.46,3));
+      const sweep=attack.hook.side*(1.69-2.55*smooth(t,.09,1.17));
       const rest=back.yaw+PI;
+      // Preserve the chosen side throughout the arc, even across +/- pi.
+      const yaw=rest+clamp(delta(rest,bearing(back.pos,attack.target))+sweep,-1.65,1.65);
+      const weight=smooth(before,0,.88)*(1-smooth(t,1.46,3));
       const aim=rest+delta(rest,yaw)*weight;
       b.tail.yaw+=clamp(delta(b.tail.yaw,aim),-10*dt,10*dt);
       const reach=clamp(flat(back.pos,attack.target)/scale,.96,4.15)*scale;
       b.stingTarget.set(back.pos.x+sin(yaw)*reach,groundY+1.39*scale,back.pos.z+cos(yaw)*reach);
       return;
     }
-    const tailAim=attack?.kind==="sting" ? bearing(back.pos,attack.target) : back.yaw+PI;
+    const rest=back.yaw+PI;
+    const tailAim=attack?.kind==="sting" ? rest+clamp(delta(rest,bearing(back.pos,attack.target)),-1.65,1.65) : rest;
     const angle=delta(b.tail.yaw,tailAim);
     b.tail.yaw+=clamp(angle*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
     if(attack?.kind==="sting") {
@@ -517,18 +540,23 @@ export class CentipedeBoss {
     const sink=3.8*smooth(b.defeat,1.24,3.06);
     for(let i=0;i<b.length;i++){
       const ring=b.segments[i];
-      const push=(.32+(bite ? load*.26-thrust*.36 : 0))*Math.exp(-i*.76);
-      const lift=push+(bite?0:load*.33*Math.exp(-(b.length-1-i)));
+      const lift=bite ? load*.21*Math.exp(-i*1.35) : load*.19*Math.exp(-(b.length-1-i));
       const foldAt=smooth(b.defeat-.034*i,0,.53);
       const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
-      ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt,
-        i%3===0 && this.fx.dirt ? (p,yaw)=>this.fx.dirt!(p,"step",yaw,Math.abs(b.speed)) : undefined);
+      const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt);
+      if(!b.hp || !dt || ring.pace<.35)continue;
+      if(palm)this.fx.crawl?.(palm,ring.direction,ring.pace,size,true);
+      ring.dragDistance+=dt*ring.pace;
+      if(ring.dragDistance>1.67*size) {
+        ring.dragDistance%=1.67*size;
+        this.fx.crawl?.(ring.pos,ring.direction,ring.pace,size,false);
+      }
     }
     b.head.age+=dt;
     b.tail.age+=dt;
     b.head.pose(b.front,time,size,bite?load:0,bite?thrust:0,
       bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold);
-    b.tail.pose(b.back,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.hook?.side ?? 0);
+    b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.hook?.side ?? 0);
     if(sink>0) {
       for(const part of [...b.segments.flatMap(s=>s.parts),...b.head.parts,...b.tail.parts]){
         part.position.y-=sink;

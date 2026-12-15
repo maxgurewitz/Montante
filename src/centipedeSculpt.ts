@@ -138,13 +138,13 @@ function face(s:Carving,lower:boolean) {
   }
   for(let i=first;i<s.splats.length;i++)s.splats[i].skin="mouth";
 
-  // The beard follows the moving mandible even on newly divided heads.
+  // The tips of the beard brush back along the ground below the jaw.
   if(lower) {
     for(let i=0;i<208;i++){
       const x=.19*sin(i*2.368), y=-.087+.042*sin(5.17*i);
       const len=.194+.092*cos(i*7.73)+.149*(1-Math.abs(x/.19));
       tuft(s,[x,y,.388-2.9*x*x+.014*sin(1.9*i)],
-        [.057*sin(i*4.4)-x*.19,-len,-.087+.047*cos(2.3*i)],.005+.006*sin(i)**2,
+        [.067*sin(i*4.4)-x*.19,-.39*len,-.86*len+.047*cos(2.3*i)],.005+.006*sin(i)**2,
         [0x726052,0x897965,0xc1b7a4,0x51443a][i%4]);
     }
   }

@@ -86,6 +86,7 @@ export class GroundDirt {
           gl_Position=projectionMatrix*eye;
           tone=mix(vec3(.040,.018,.009),vec3(.15,.079,.039),shape.y*.75+.24*dust);
           tone+=abs(shape.w)*vec3(.066,.054,.038)*dust;
+          if(shape.z>2.5)tone+=vec3(.132,.096,.058);
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
         }`,
@@ -174,6 +175,23 @@ export class GroundDirt {
     } else {
       // Each planted paw gets its own burst from the shared particle pool.
       this.leapDust(-x*pace,-z*pace,kind === "land",1.65);
+    }
+  }
+  // Many contacts share the particle budget. A palm knocks one small
+  // clod loose, while the abdomen rolls dirt out along both edges.
+  crawl(point:T.Vector3,direction:T.Vector3,pace:number,scale:number,hand:boolean) {
+    const force=Math.min(1.25,pace/10);
+    const {x,z}=direction;
+    for(let i=0;i<(hand?1:2);i++) {
+      const seed=Math.random(), side=i*2-1;
+      const offset=hand ? 0 : side*scale*(.58+.22*seed);
+      const drift=hand ? 1.1*(seed-.5) : side*(.8+force*(1.75+seed));
+      const drag=(.45+force*1.84)*(.7+.5*seed);
+      const clod=hand && seed<.45;
+      this.scatter(point.x+z*offset,point.z-x*offset,
+        z*drift-x*drag,(clod ? 1.68 : 1.14)*(.36+force)*(.66+.86*seed),-x*drift-z*drag,
+        (clod ? .038 : hand ? .176 : .289)*scale*(.58+.68*force)*(.77+.48*seed),
+        seed,clod ? 0 : 3,clod ? 0 : side*.79);
     }
   }
   arrowPass(from:T.Vector3, to:T.Vector3, start:number, end:number) {

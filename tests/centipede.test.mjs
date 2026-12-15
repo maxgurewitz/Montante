@@ -12,9 +12,9 @@ before(async()=>{
 });
 after(()=>server?.close());
 
-function spawn(t,cues=[]) {
+function spawn(t,cues=[],fx={}) {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const boss=new CentipedeBoss(new Vector3(),0,{sound:cue=>cues.push(cue)});
+  const boss=new CentipedeBoss(new Vector3(),0,{sound:cue=>cues.push(cue),...fx});
   t.after(()=>boss.dispose());
   return boss;
 }
@@ -124,6 +124,48 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
   assert.ok(boss.bones.every(({node})=>!node.visible));
+});
+
+for(const fps of [24,60])test("turns, reversals and flank lashes leave the spine uncrossed at "+fps+" fps",t=>{
+  const boss=spawn(t),b=boss.bodies[0],rib=b.segments[6];
+  const player=rib.pos.clone().addScaledVector(new Vector3(Math.cos(rib.yaw),0,-Math.sin(rib.yaw)),2.65);
+  b.cooldown=0;
+  const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z)/b.scale;
+  for(let frame=0;frame<fps*12;frame++){
+    const time=frame/fps;
+    if(time>7)player.set(5*Math.sin(time*2),0,5*Math.cos(time*2));
+    else if(time>3)player.set(0,0,-23);
+    boss.update(1/fps,player,true);
+    if(!frame)assert.equal(b.attack?.kind,"lash");
+    for(const [i,ring] of b.segments.entries()){
+      if(i)assert.ok(gap(ring.pos,b.head.skull.position)>1.25);
+      for(let j=0;j<i-1;j++)assert.ok(gap(ring.pos,b.segments[j].pos)>1.75);
+      if(i<b.length-1)for(const tip of b.tail.tips)assert.ok(gap(ring.pos,tip)>.82);
+    }
+  }
+});
+
+test("the Elder drags its abdomen and low chin past planted hands and stirs dirt only in motion",async t=>{
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  let palms=0,scrapes=0;
+  const boss=spawn(t,[],{crawl:(p,d,pace,size,hand)=>{
+    assert.ok(d.length()<=1.001 && pace>0);
+    if(hand)palms++; else scrapes++;
+  }});
+  const b=boss.bodies[0],player=new Vector3(0,0,40);
+  for(let i=0;i<30;i++)boss.update(1/60,player,false);
+  assert.equal(palms+scrapes,0);
+  const palm=b.front.arms[0].hand.position, prior=palm.clone();
+  let plants=0;
+  for(let i=0;i<90;i++){
+    boss.update(1/60,player,true);
+    if(palm.distanceTo(prior)<.001 && b.speed>8)plants++;
+    prior.copy(palm);
+    for(const ring of b.segments)assert.ok((ring.shell.position.y-groundY)/b.scale<.47);
+    const chin=new Vector3(0,-.183,.25).applyMatrix4(b.head.jaw.matrixWorld);
+    assert.ok(chin.y>groundY && chin.y<groundY+.15*b.scale);
+  }
+  assert.ok(b.speed>10 && plants>20 && palms>40 && scrapes>40);
 });
 
 test("the two terminal legs spread low, lift together and stab with the actual hooks",t=>{

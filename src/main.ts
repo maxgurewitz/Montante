@@ -752,6 +752,7 @@ function nextWave(staged = false) {
     // The Elder's face looks along local +Z, opposite the Chimera rig.
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
       dirt:groundDirt.pawContact.bind(groundDirt),
+      crawl:groundDirt.crawl.bind(groundDirt),
       slide:trees.slide.bind(trees),
       sound:sound.centipede.bind(sound),
     });

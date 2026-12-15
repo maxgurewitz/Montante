@@ -34,6 +34,7 @@ class Arm {
   private initialized=false;
   private readonly palm=v();
   private readonly start=v();
+  private readonly reachCenter=v();
   private readonly target=v();
   private readonly shoulder=v();
   private readonly elbow=v();
@@ -44,18 +45,21 @@ class Arm {
     this.hand=model.part("hand",side);
   }
 
-  pose(base:T.Mesh, phase:number, fold:number) {
+  pose(base:T.Mesh, phase:number, fold:number, direction:T.Vector3) {
     const k=this.side, scale=base.scale.x, yaw=base.rotation.y;
-    const contact=.59;
+    const contact=.62;
     const t=(phase+(k===1 ? .5 : 0))%1;
     const swing=Math.max(0,(t-contact)/(1-contact));
-    const lift=sin(PI*swing);
-    const spread=1.44-.59*fold;
-    const direction=yaw+k*1.21;
+    const lift=sin(PI*swing)*direction.length();
+    const spread=1.33-.49*fold;
+    const outward=yaw+k*1.21;
     this.shoulder.set(.526*k,-.074,.08).multiplyScalar(scale).applyQuaternion(base.quaternion).add(base.position);
-    this.target.set(k*spread*scale,0,(.29-.5*fold)*scale)
+    this.reachCenter.set(k*spread*scale,0,(.12-.38*fold)*scale)
       .applyAxisAngle(up,yaw).add(base.position);
-    this.target.y=groundY+.074*scale;
+    this.reachCenter.y=groundY+.068*scale;
+    // Reach ahead of this ring's travel, including sideways during a
+    // lash. The palm stays on that patch as the shoulder pulls past it.
+    this.target.copy(this.reachCenter).addScaledVector(direction,.56*scale);
     if(!this.initialized) {
       this.palm.copy(this.target);
       this.start.copy(this.palm);
@@ -63,27 +67,30 @@ class Arm {
     }
     const landed=!this.planted && t<contact;
     if(t<contact) {
+      if(landed)this.palm.copy(this.target);
       this.start.copy(this.palm);
     } else {
       this.palm.lerpVectors(this.start,this.target,smooth(swing,0,1));
-      this.palm.y+=lift*.32*scale;
+      this.palm.y+=lift*.207*scale;
     }
     this.planted=t<contact;
     // A sudden turn, a split or a pounce can carry a shoulder beyond
     // its reach. Let only that hand slip until the next planted step.
-    this.palm.sub(this.target).clampLength(0,.88*scale).add(this.target);
-    this.palm.lerp(this.target,fold);
+    this.palm.sub(this.reachCenter).clampLength(0,.79*scale).add(this.reachCenter);
+    this.palm.lerp(this.reachCenter,fold);
     this.elbow.lerpVectors(this.shoulder,this.palm,.54);
     const dx=this.palm.x-this.shoulder.x, dz=this.palm.z-this.shoulder.z;
     const reach=Math.hypot(dx,dz)/scale;
-    this.elbow.y+=scale*(.32+.48*Math.sqrt(Math.max(.01,1-(reach/1.92)**2))+.17*lift-.7*fold);
-    this.elbow.x+=scale*(.34*sin(direction)-.44*sin(yaw));
-    this.elbow.z+=scale*(.34*cos(direction)-.44*cos(yaw));
-    span(this.upper,this.shoulder,this.elbow,scale,direction);
-    span(this.forearm,this.elbow,this.palm,scale,direction);
+    const pull=Math.min(t/contact,1);
+    this.elbow.y+=scale*(.165+.33*Math.sqrt(Math.max(.01,1-(reach/1.64)**2))+.105*lift-.4*fold);
+    this.elbow.x+=scale*(.36*sin(outward)-.41*sin(yaw));
+    this.elbow.z+=scale*(.36*cos(outward)-.41*cos(yaw));
+    this.elbow.addScaledVector(direction,-.24*scale*sin(PI*pull));
+    span(this.upper,this.shoulder,this.elbow,scale,outward);
+    span(this.forearm,this.elbow,this.palm,scale,outward);
     this.hand.position.copy(this.palm);
     this.hand.scale.setScalar(scale);
-    this.hand.rotation.set(.39*lift-.17*lift*cos(PI*swing)-.86*fold,yaw+k*(.82+.21*lift),-.22*k*lift,"YXZ");
+    this.hand.rotation.set(.24*lift-.12*lift*cos(PI*swing)-.86*fold,yaw+k*(.6+.3*lift),-.22*k*lift,"YXZ");
     return landed;
   }
 }
@@ -154,6 +161,9 @@ export class Segment {
   readonly parts:T.Mesh[];
   readonly pos=v();
   readonly prior=v();
+  readonly direction=v();
+  dragDistance=0;
+  pace=0;
   yaw=0;
   phase=0;
   recoil=0;
@@ -168,6 +178,7 @@ export class Segment {
     this.arms=[new Arm(model,1),new Arm(model,-1)];
     this.parts=[this.shell,...this.arms.flatMap(a=>[a.upper,a.forearm,a.hand])];
     this.phase=(index*.196)%1;
+    this.dragDistance=this.phase;
   }
 
   get wounded() {return this.missingSide!==0;}
@@ -193,22 +204,26 @@ export class Segment {
     this.stump.scale.copy(this.shell.scale);
   }
 
-  pose(dt:number,size:number,time:number,lift:number,fold:number,step?:(p:T.Vector3,yaw:number)=>void) {
-    const travel=this.pos.distanceTo(this.prior);
+  pose(dt:number,size:number,time:number,lift:number,fold:number) {
+    const travel=this.direction.subVectors(this.pos,this.prior).length();
+    this.pace=dt>0 ? travel/dt : 0;
+    this.direction.divideScalar(Math.max(travel,dt*.65,.00001));
     this.prior.copy(this.pos);
-    this.phase=(this.phase+Math.min(.12,travel/(1.83*size))+.075*dt)%1;
+    this.phase=(this.phase+Math.min(.30,travel/(1.83*size)))%1;
     this.recoil=Math.max(0,this.recoil-dt*2.6);
     const beat=2*PI*this.phase;
     const hit=sin(PI*this.recoil);
     this.shell.position.copy(this.pos);
-    this.shell.position.y=groundY+size*(.837+lift+.045*cos(beat*2)+.032*sin(3*time+beat)-.19*hit-.48*fold);
+    // The underside of the abdominal loft reaches about .47 below its
+    // center. Keep it grazing the soil even at the top of a pull.
+    this.shell.position.y=groundY+size*(.442+lift+.009*cos(beat*2)+.007*sin(3*time+beat)-.055*hit-.22*fold);
     this.shell.rotation.set(-lift*.22,this.yaw,.103*sin(beat)-this.missingSide*(.105+.36*hit)+fold*1.91,"YXZ");
     this.shell.scale.setScalar(size);
     if(this.wounded)this.poseStump();
-    for(const arm of this.arms) {
-      const landed=arm.pose(this.shell,this.phase,fold);
-      if(landed && travel>.018 && !fold)step?.(arm.hand.position,this.yaw);
-    }
+    let plant:T.Vector3|undefined;
+    for(const arm of this.arms)
+      if(arm.pose(this.shell,this.phase,fold,this.direction) && this.pace>.35 && !fold)plant=arm.hand.position;
+    return plant;
   }
 }
 
@@ -239,19 +254,28 @@ export class ElderHead {
     const r=size*(.015+.985*growth);
     const yaw=link.yaw;
     const recoil=sin(PI*link.recoil);
-    const reach=.758-.21*load+.79*snap;
-    const rise=.433+.11*sin(3*time)+.41*load-.505*snap-.16*recoil;
-    this.skull.position.set(.037*sin(time*4),rise,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
-    this.skull.rotation.set(-.14-.44*load+.41*snap-.32*recoil+.64*fold,yaw+.048*sin(2*time),
+    const reach=.86-.17*load+.69*snap;
+    this.skull.position.set(.037*sin(time*4),0,reach).multiplyScalar(r).applyAxisAngle(up,yaw).add(link.shell.position);
+    this.skull.rotation.set(-.11-.29*load+.225*snap-.20*recoil+.64*fold,yaw+.048*sin(2*time),
       .103*cos(time*1.88)+.19*recoil+1.45*fold,"YXZ");
     this.skull.scale.set(1.34*r,1.07*r,1.19*r);
-    span(this.neck,link.shell.position,this.skull.position,r,yaw);
     this.skull.updateMatrix();
     this.jaw.position.set(...elderHinge).applyMatrix4(this.skull.matrix);
     this.jaw.scale.copy(this.skull.scale);
     this.jaw.quaternion.copy(this.skull.quaternion);
     const gape=.164+.056*sin(time*5)+.55*load+.20*(snap-close)+.21*recoil;
     this.jaw.rotateX(gape);
+    // Use the two low corners of the moving chin as ground contacts.
+    // Opening the jaw rocks the head up just enough to clear the soil.
+    this.jaw.updateMatrix();
+    const m=this.jaw.matrix.elements;
+    const chin=m[13]-.183*m[5]-.061*Math.abs(m[1])+Math.min(.25*m[9],.296*m[9]);
+    const clearance=r*(.082+.014*sin(3*time)+.064*load);
+    const lift=(groundY+clearance-chin)*growth*(1-fold);
+    this.skull.position.y+=lift;
+    this.jaw.position.y+=lift;
+    this.skull.updateMatrix();
+    span(this.neck,link.shell.position,this.skull.position,r,yaw);
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {
@@ -301,8 +325,29 @@ export class StingTail {
     this.parts=[this.shield,...this.roots,...this.shanks,...this.barbs];
   }
 
-  pose(last:Segment,size:number,time:number,load:number,thrust:number,target:T.Vector3,fold:number,lash:number) {
-    const r=size*(.015+.985*smooth(this.age,.015,.47));
+  // Clip a sweep at the first shield on its path. Allow each branch to
+  // fold independently so the outside hook can still finish its swing.
+  private clearSpine(segments:Segment[],head:T.Vector3,size:number) {
+    const dx=this.end.x-this.base.x, dz=this.end.z-this.base.z;
+    const length2=dx*dx+dz*dz;
+    let t=1;
+    for(let j=-1;j<segments.length;j++) {
+      const center=j<0 ? head : segments[j].pos;
+      const x=this.base.x-center.x, z=this.base.z-center.z;
+      const along=-(dx*x+dz*z);
+      if(along<=0)continue;
+      const radius=(j===segments.length-1 ? .78 : 1.04)*size;
+      const gap=x*x+z*z-radius*radius;
+      const disc=along*along-length2*gap;
+      if(disc>0)t=Math.min(t,Math.max(0,gap/(along+Math.sqrt(disc))));
+    }
+    this.end.x=this.base.x+t*dx;
+    this.end.z=this.base.z+t*dz;
+  }
+
+  pose(segments:Segment[],head:T.Vector3,size:number,time:number,load:number,thrust:number,target:T.Vector3,fold:number,lash:number) {
+    const last=segments[segments.length-1];
+    const growth=.015+.985*smooth(this.age,.015,.47), r=size*growth;
     const rest=(1-load)*(1-thrust)*(1-fold);
     const yaw=this.yaw+.105*sin(3.27*time)*rest;
     this.forward.copy(forward).applyAxisAngle(up,yaw);
@@ -318,10 +363,11 @@ export class StingTail {
       this.previousTips[i].copy(this.tips[i]);
       this.base.set(k*.204,-.016,-.102).multiplyScalar(r).applyAxisAngle(up,spine).add(this.fork);
       this.end.copy(this.fork).addScaledVector(this.forward,r*(1.96-.85*load+.096*rest*tremor));
-      this.end.y=groundY+r*(.187+.092*rest*tremor+1.46*load);
+      this.end.y=groundY+r*(.187+.092*rest*tremor+1.46*load)+(this.fork.y-groundY)*(1-growth);
       this.end.lerp(target,thrust).addScaledVector(this.sideways,k*r*
         ((1.01+.09*rest*tremor+.28*load)*(1-thrust)+.208*thrust)*(1-.65*fold));
 
+      this.clearSpine(segments,head,r);
       // Lead the sweep with the knee and snap the distal hook after it.
       this.knee.lerpVectors(this.base,this.end,.42);
       this.knee.addScaledVector(this.sideways,r*(k*(.13+.29*load)-lash*.52*(load+thrust)));
