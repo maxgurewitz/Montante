@@ -150,6 +150,7 @@ export class CentipedeBoss {
   private nextAttack=0;
   private regroup=false;
   private readonly pack:Crawler[]=[];
+  private hunter:Crawler;
   private huntRemaining=0;
   private chargeDelay=chargeGrace;
   private chargeUsed=false;
@@ -165,8 +166,6 @@ export class CentipedeBoss {
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
   get dead() {return this.bodies.every(b=>b.hp<=0);}
   get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
-  // Only the orbiting pack is sorted. The original is always the first body.
-  private get hunter() {return this.pack.length>1 ? this.bodies[0] : undefined;}
 
   constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
@@ -180,6 +179,7 @@ export class CentipedeBoss {
     const parent=new Crawler(rings,head,tail,this.maximum,0);
     parent.scale=elderSize;
     this.bodies.push(parent);
+    this.hunter=parent;
     for(let i=0;i<rings.length;i++) {
       const ring=rings[i];
       ring.yaw=heading+.63*sin(i*.51);
@@ -226,6 +226,7 @@ export class CentipedeBoss {
     child.cooldown=1.74;
     body.attack=undefined;
     this.bodies.push(child);
+    if(this.hunter.head.original)this.passHunt();
     this.regroup=true;
     this.pose(body,0);
     this.pose(child,0);
@@ -317,8 +318,9 @@ export class CentipedeBoss {
         // The brood falls with its source, even if it hasn't finished
         // splitting. Only the original awards the victory and reward.
         this.pack.length=0;
+        this.hunter=body;
         for(const child of this.bodies)if(child.hp>0)this.collapse(child,child.front);
-      }
+      } else if(body===this.hunter)this.passHunt();
       this.fx.sound?.("collapse",ring.pos);
     } else if(split) {
       this.split(body);
@@ -355,7 +357,7 @@ export class CentipedeBoss {
   cameraLandmarks(center:T.Vector3,points:T.Vector3[]) {
     // BossCamera smooths the turn and frames the fighter alongside the
     // attacker. A closer sibling mustn't pull the view off the windup.
-    const active=this.hunter ?? this.bodies[0];
+    const active=this.hunter;
     center.copy(active.head.skull.position);
     for(const p of points)p.copy(active.front.shell.position);
     if(points.length && flat(active.tail.tip,center)<7)points[0].copy(active.tail.tip);
@@ -433,6 +435,21 @@ export class CentipedeBoss {
     for(const b of pack)b.separateHull();
   }
 
+  private passHunt(overrun=0) {
+    // Birth order is stable even when the formation is re-sorted. Wrap
+    // through the children, including the current one if it's the last.
+    const count=this.bodies.length;
+    let next=this.bodies[0];
+    for(let i=1;i<=count;i++) {
+      const b=this.bodies[(this.hunter.index+i)%count];
+      if(b.hp>0 && !b.head.original){next=b;break;}
+    }
+    this.hunter=next;
+    this.huntRemaining=huntDuration+overrun;
+    this.chargeDelay=chargeGrace;
+    this.chargeUsed=false;
+  }
+
   private surround(player:T.Vector3,dt:number) {
     const pack=this.pack;
     if(this.regroup) {
@@ -442,7 +459,7 @@ export class CentipedeBoss {
         b.sector=bearing(player,b.front.pos);
         pack.push(b);
       }
-      if(pack.length<2){this.huntRemaining=0;return;}
+      if(pack.length<2)return;
       // Preserve circular order and choose the rotation of the formation
       // that requires the least displacement from the current bearings.
       pack.sort((a,b)=>a.sector-b.sector);
@@ -452,12 +469,12 @@ export class CentipedeBoss {
     }
     if(pack.length<2)return;
     for(const b of pack)b.sector+=dt*.36;
-    // Renew the original's charge allowance without changing the hunter.
-    // Splits and staggers don't restart the ten-second window.
     if(this.huntRemaining<=1e-8) {
-      this.huntRemaining+=huntDuration;
-      this.chargeDelay=chargeGrace;
-      this.chargeUsed=false;
+      const outgoing=this.hunter;
+      this.passHunt(this.huntRemaining);
+      // Give the next hunter room. Without a retreat, a head already in
+      // biting range can keep defending against a stationary player.
+      if(outgoing!==this.hunter && flat(outgoing.front.pos,player)<8)outgoing.escape=1;
     }
     this.huntRemaining-=dt;
   }
@@ -469,7 +486,7 @@ export class CentipedeBoss {
     if(kind==="pincers")b.pincerRest=tempo.pincers.repeatAfter;
     if(kind==="charge") {
       b.chargeRest=7;
-      if(b===this.hunter)this.chargeUsed=true;
+      this.chargeUsed=true;
     }
     this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
@@ -487,7 +504,7 @@ export class CentipedeBoss {
     const desired=bearing(origin,aim);
     const free=!attack && b.flinch<=0;
     const fleeing=free && b.escape>0;
-    const circling=free && !fleeing && this.pack.length>=2 && b!==this.hunter;
+    const circling=free && !fleeing && b!==this.hunter;
     const retreat=free && !fleeing && !circling && b.cooldown>.24 && separation<3.75;
     const stalk=free && !fleeing && !circling && b.cooldown<=.24 && separation<4 && this.nextAttack>this.time;
     const orbit=(b.index%2 ? 1 : -1);
@@ -742,11 +759,13 @@ export class CentipedeBoss {
       if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
     let hit:ReturnType<CentipedeBoss["contact"]>;
     if(active)this.surround(player,dt);
-    // The original is always first. Children can defend their heads or tails.
+    // The hunter gets first choice. Everyone else can only defend locally.
     if(active && this.time>=this.nextAttack) {
-      for(const b of this.bodies) {
+      for(let i=0;i<this.bodies.length;i++) {
+        const b=this.bodies[(this.hunter.index+i)%this.bodies.length];
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        const canCharge=this.chargeDelay<=1e-8 && (this.pack.length<2 || (b===this.hunter && !this.chargeUsed));
+        const canCharge=b===this.hunter && this.chargeDelay<=1e-8 &&
+          (b.head.original || (!this.chargeUsed && !this.pack.some(other=>other.attack?.kind==="charge")));
         const kind=b.choose(player,canCharge);
         if(!kind)continue;
         this.begin(b,kind,player);
@@ -769,7 +788,7 @@ export class CentipedeBoss {
       b.cooldown-=dt;
       b.pincerRest-=dt;
       b.chargeRest-=dt;
-      b.escape-=dt;
+      if(!b.attack)b.escape-=dt;
       b.push.set(0,0,0);
       for(const other of this.bodies) {
         if(!other.hp || other===b)continue;

@@ -390,7 +390,7 @@ test("all offspring deal half the original's damage even after repeated division
   }
 });
 
-test("siblings flee and flank while the original pursues the player",t=>{
+test("the only child keeps pursuing while the original stays on the flank",t=>{
   const boss=spawn(t),b=boss.bodies[0];
   cut(boss,b,8,1);
   cut(boss,b,8,2);
@@ -406,15 +406,16 @@ test("siblings flee and flank while the original pursues the player",t=>{
   let flanked=0;
   for(let i=0;i<60*15;i++) {
     boss.update(1/60,player,true);
+    assert.equal(boss.hunter.index,1);
     const [a,b]=bearings();
     if(a.normalize().dot(b.normalize())<-.7)flanked++;
     for(const b of boss.bodies)if(b.attack)attacking.add(b);
   }
   assert.ok(flanked>90);
-  assert.ok(attacking.has(b));
+  assert.ok(attacking.has(boss.bodies[1]));
 });
 
-test("the original keeps hunting while the seven children circle and keep clear",t=>{
+test("the seven children take ten-second turns in birth order and never pass the hunt to the original",t=>{
   const boss=spawn(t),player=new Vector3(2,0,-14);
   for(let i=0;i<14;i++){
     const b=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
@@ -426,11 +427,12 @@ test("the original keeps hunting while the seven children circle and keep clear"
     if(i>24*80)player.set(8*Math.sin(i*.05),0,-14+6*Math.cos(i*.06));
     boss.update(1/24,player,true);
     const turn=Math.floor(i/(24*10));
-    assert.equal(boss.hunter.index,0);
+    assert.equal(boss.hunter.index,1+turn%7);
     if(i<24)continue;
     for(const b of boss.bodies){
       if(b.attack?.kind==="charge" && b.attack.age===1/24){
         assert.equal(b.index,boss.hunter.index);
+        assert.ok(i/24-turn*10>=3);
         assert.ok(!charges.has(turn));
         charges.add(turn);
       }
@@ -446,31 +448,69 @@ test("the original keeps hunting while the seven children circle and keep clear"
       }
     }
   }
-  assert.ok(charges.size>0);
+  assert.ok(charges.size>=7);
   assert.ok(far/total>.85);
+});
+
+test("a dead hunter immediately hands off to the next living child, then the original when alone",t=>{
+  const boss=spawn(t),player=new Vector3(2,0,-14),center=new Vector3();
+  let strike=0;
+  for(let i=0;i<14;i++){
+    const longest=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
+    cut(boss,longest,longest.length/2,++strike);
+  }
+  const kill=index=>{
+    const b=boss.bodies[index];
+    cut(boss,b,0,++strike);
+    assert.ok(cut(boss,b,0,++strike).killed);
+  };
+  const check=index=>{
+    assert.equal(boss.hunter.index,index);
+    boss.cameraLandmarks(center,[]);
+    assert.ok(center.equals(boss.bodies[index].head.skull.position));
+    for(let i=0;i<3*24;i++) {
+      boss.update(1/24,player,true);
+      assert.equal(boss.hunter.index,index);
+      assert.notEqual(boss.hunter.attack?.kind,"charge");
+    }
+  };
+  check(1);
+  kill(2);
+  assert.equal(boss.hunter.index,1);
+  kill(1);
+  check(3);
+  for(const index of [4,5,6])kill(index);
+  kill(3);
+  check(7);
+  for(let i=0;i<24*10;i++){
+    boss.update(1/24,player,true);
+    assert.equal(boss.hunter.index,7);
+  }
+  kill(7);
+  check(0);
 });
 
 test("a long hunter turns back into biting range after charging past a stationary player",t=>{
   const boss=spawn(t),main=boss.bodies[0],player=new Vector3(2,0,-14);
   cut(boss,main,16,1);
   cut(boss,main,16,2);
-  const attacks=[];
+  const child=boss.bodies[1],attacks=[];
   for(let i=0;i<60*12;i++){
     boss.update(1/60,player,true);
-    if(main.attack?.age===1/60)attacks.push(main.attack.kind);
+    if(child.attack?.age===1/60)attacks.push(child.attack.kind);
   }
   assert.deepEqual(attacks.slice(0,2),["charge","pincers"]);
 });
 
-test("the camera turns toward the hunter even with a child right beside the player",async t=>{
+test("the camera turns toward the hunting child even with the original right beside the player",async t=>{
   const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
   const boss=spawn(t),main=boss.bodies[0];
   cut(boss,main,0,1);
   cut(boss,main,1,2);
-  const child=boss.bodies[1],player=child.front.pos.clone().add(new Vector3(2,0,0));
+  const child=boss.bodies[1],player=main.front.pos.clone().add(new Vector3(2,0,0));
   boss.update(1/60,player,true);
-  const head=main.head.skull.position;
-  assert.ok(child.front.pos.distanceTo(player)<head.distanceTo(player));
+  const head=child.head.skull.position;
+  assert.ok(main.front.pos.distanceTo(player)<head.distanceTo(player));
   for(const aspect of [390/844,844/390,16/9]){
     const rig=new BossCamera(),camera=new PerspectiveCamera(46,aspect,.12,200);
     camera.zoom=bossZoom(Math.max(1,aspect));
@@ -489,11 +529,12 @@ test("the camera turns toward the hunter even with a child right beside the play
 });
 
 test("each hunt reserves three seconds for the camera and splits do not reset the window",t=>{
-  const boss=spawn(t),b=boss.bodies[0],player=new Vector3();
-  cut(boss,b,0,1);
-  cut(boss,b,1,2);
+  const boss=spawn(t),main=boss.bodies[0],player=new Vector3();
+  cut(boss,main,0,1);
+  cut(boss,main,1,2);
   const starts=[];
   for(let i=0;i<60*14;i++){
+    const b=boss.bodies[i<600 ? 1 : 2];
     if(i===300){
       cut(boss,b,0,3);
       cut(boss,b,1,4);
@@ -501,13 +542,13 @@ test("each hunt reserves three seconds for the camera and splits do not reset th
     // Keep offering a clear shot, even once the seven-second timer expires.
     player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
     boss.update(1/60,player,true);
-    assert.equal(boss.hunter.index,0);
+    assert.equal(boss.hunter.index,b.index);
     if(b.attack?.kind==="charge" && b.attack.age===1/60)starts.push(i/60);
-    if(i===60*11)assert.ok(b.chargeRest<=0 && !b.attack);
+    if(i===60*11)assert.ok(b.chargeRest<=0 && b.attack?.kind!=="charge");
   }
   assert.equal(starts.length,2);
   assert.equal(starts[0],3);
-  // A child guarding its tail can still delay the second opening.
+  // A defensive attack can still delay the second opening.
   assert.ok(starts[1]>=13);
 });
 
@@ -520,7 +561,7 @@ test("the opening and final lone crawlers can both charge again after their own 
     for(let i=0;i<60*14 && charges.length<2;i++){
       player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
       boss.update(1/60,player,true);
-      assert.equal(boss.hunter,undefined);
+      assert.equal(boss.hunter.index,0);
       if(b.attack?.kind==="charge" && b.attack.age===1/60)charges.push(i);
     }
     assert.equal(charges.length,2);
@@ -533,7 +574,7 @@ test("the opening and final lone crawlers can both charge again after their own 
     cut(boss,b,0,++swing);
   }
   for(let i=0;i<120;i++)boss.update(1/60,player,true);
-  assert.ok(boss.hunter);
+  assert.equal(boss.hunter.index,1);
   for(const b of boss.bodies.slice(1))while(b.hp)cut(boss,b,0,++swing);
   run(original);
 });
