@@ -535,6 +535,8 @@ test("down is rooted in the feather vanes and stays off the exposed neck, digits
   for(const part of ["spine","head","arm","forearm","hand","tail","thigh","shin"]){
     const samples=buildEnemyPart(part,vultureForm);
     const tufts=samples.filter(s=>s.fiber);
+    const shafts=new Set(samples.filter(s=>s.skin==="plume").map(s=>s.plume));
+    assert.ok(tufts.every(s=>s.plume && shafts.has(s.plume)),part+" down must move with its quill");
     const vanes=samples.filter(s=>s.skin==="plume").map(s=>({
       center:new Vector3(...s.p), inverse:s.q.clone().invert(), radii:new Vector3(...s.s),
     }));
@@ -726,5 +728,41 @@ test("a cut through the "+species+"'s head or chest produces a functioning ragdo
       death.update(1/60);
       assert.ok(death.fragments.every(f=>Number.isFinite(f.node.position.y)));
     } finally {death.dispose();}
+  }
+});
+
+test("vulture skin stays registered through the jaw and wing joints during a cast",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm,vultureSpit}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {vultureLip,vultureHinge}=await server.ssrLoadModule("/src/creatureSculpt.ts");
+  const bird=new Figure(true,vultureForm);
+  t.after(()=>bird.dispose());
+  const surface=bone=>bone.node.children[0];
+  const skull=surface(bird.head), jaw=surface(bird.jaw);
+  const atlas=skull.material.uniforms.creaturePlate;
+  const plate=(mesh,p)=>p.applyMatrix4(mesh.material.uniforms.partToPlate.value);
+  for(const [bone,row] of [[bird.head,0],[bird.jaw,0],[bird.spine,1],[bird.arms[0],2],
+    [bird.forearms[1],2],[bird.thighs[0],3],[bird.shins[1],3]]){
+    const {uniforms,defines}=surface(bone).material;
+    assert.equal(defines.REBUILT_CREATURE,1);
+    assert.equal(uniforms.creaturePlate,atlas);
+    assert.equal(uniforms.plateRow.value,row);
+  }
+  const upper=new Vector3(...vultureLip), lower=upper.clone().sub(new Vector3(...vultureHinge));
+  assert.ok(plate(skull,upper.clone()).distanceTo(plate(jaw,lower.clone()))<1e-6);
+  for(const bone of [bird.neck,bird.arms[0],bird.forearms[0],bird.hands[0],bird.shins[0]]){
+    const {geometry,material}=surface(bone);
+    assert.equal(material.uniforms.garmentTurn.value,bone.node.quaternion);
+    const weights=geometry.getAttribute("parentBind");
+    assert.ok(weights.array.some((value,i)=>i%3===0 && value>0 && value<1));
+  }
+  for(const phase of [0,.27,.43,.69,.89,1]){
+    bird.throwPhase=phase;
+    bird.animate(phase*vultureSpit.duration,0,phase,1,0);
+    const a=bird.head.node.localToWorld(upper.clone());
+    const b=bird.jaw.node.localToWorld(lower.clone());
+    if(phase===.43)assert.ok(a.distanceTo(b)>.1);
+    assert.ok(bird.acidMouth.getWorldPosition(new Vector3()).distanceTo(a.lerp(b,.5))<1e-6);
   }
 });

@@ -6,6 +6,7 @@ import goat from "./creatures/goat.json";
 import wolf from "./creatures/wolf.json";
 import hyena from "./creatures/hyena.json";
 import monkey from "./creatures/monkey.json";
+import vulture from "./creatures/vulture.json";
 import jackal from "./creatures/jackal.json";
 import { jackalSculpted } from "./jackalSculpt";
 import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
@@ -15,8 +16,8 @@ import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
-const studies = [bull, crocodile, goat, wolf, hyena, monkey, jackal];
-const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal"] as const;
+const studies = [bull, crocodile, goat, wolf, hyena, monkey, jackal, vulture];
+const names = ["bull", "crocodile", "goat", "wolf", "hyena", "monkey", "jackal", "vulture"] as const;
 // Width of shoulder and hip sockets, chest height at shoulders and neck,
 // forward offset of the neck. All measurements are in actor-space metres.
 export const beastBind = [
@@ -30,13 +31,56 @@ export const beastBind = [
   { shoulder: .29, pelvis: .14, chest: .54, neck: .66, nose: -.13 },
 ];
 
+// The profile measures the closed bill from its tip towards the nape.
+// These landmarks are shared by the projected skin, the hinge and the spray.
+export const vultureHinge: V = [0,.102,-.106];
+export const vultureLip: V = [0,.069,-.294];
+export const vultureOrbit = {
+  place:[.099,.221,-.180], normal:[.367,.024,-.93], radius:.047,
+  lidHeight:.77, lidTilt:.152,
+  front:[.176,.366,.065,.032], side:[.408,.370,.04,.032], mid:.5,
+};
+
+function vultureLayout(part: EnemyPart, side: number) {
+  // The flight feathers, neck, jaw lining and digits have dedicated surfaces.
+  const row = part==="head" || part==="jaw" ? 0 : part==="spine" ? 1 :
+    part==="arm" || part==="forearm" ? 2 : part==="thigh" || part==="shin" ? 3 : -1;
+  if (row < 0) return;
+  const study=vulture[row], [width,height,depth]=study.size;
+  let start=0, end=1;
+  const local = new T.Matrix4().makeScale(-width,-height,depth);
+  if(row===0) {
+    local.setPosition(width*.5,.410,-.490);
+    if(part==="jaw") local.setPosition(width*.5-vultureHinge[0],.410-vultureHinge[1],-.490-vultureHinge[2]);
+  } else if(row===1) {
+    local.setPosition(width*.5,.713,-depth*.5-.052);
+    // Bring the neck under the leading edge of the ruff and tuck the waist
+    // into the pelvis when the breast is pitched forward.
+    local.elements[6]=.138;
+  } else {
+    const arm=row===2, upper=part==="arm" || part==="thigh";
+    const joint=arm ? .524 : .517;
+    start=upper ? 0 : joint;
+    end=upper ? joint : 1;
+    const top=upper ? (arm ? .095 : .08) : 0;
+    const bottom=upper ? (arm ? -.38 : -.405) : -.43;
+    const sx=-side*width, dy=(bottom-top)/(end-start);
+    const [x0,z0]=study.centers[Math.round(32*(start+.035))];
+    const [x1,z1]=study.centers[Math.round(32*(end-.024))];
+    const dx=sx*(x0-x1)/(end-start), dz=depth*(z0-z1)/(end-start);
+    local.set(sx,dx,0,-sx*x0-start*dx, 0,dy,0,top-start*dy,
+      0,dz,depth,-depth*z0-start*dz, 0,0,0,1);
+  }
+  return {row,study,local,start,end,part,form:vultureForm};
+}
+
 export function sculptLayout(
   form: number,
   part: EnemyPart,
   side: number,
   scale: V,
 ) {
-  if (form === vultureForm) return;
+  if (form === vultureForm) return vultureLayout(part, side);
   if (part === "neck" || part === "tail" || (form===jackalForm && (jackalSculpted(part) || isJackalExtremity(part)))) return;
   const bind = beastBind[form];
   const row =
@@ -176,6 +220,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
   );
   const support = (dir: T.Vector3) =>
     Math.hypot(...steps.map((step) => step.dot(dir)));
+  const skull=form===vultureForm && row===0;
   const cuff=form===jackalForm && (part==="forearm" || part==="pastern" || part==="shin");
   let seed = 1751 + form * 31 + row;
   const random = () =>
@@ -185,7 +230,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       y = packed.charCodeAt(i + 1) / 255,
       z = packed.charCodeAt(i + 2) / 255;
     if (y < start - 0.046 || y > end + 0.046) continue;
-    if (!layout.boss && row === 0) {
+    if (form!==vultureForm && !layout.boss && row === 0) {
       // Separate only the lower muzzle ahead of the jaw hinge. The throat,
       // hanging beard and backward horns stay with the cranium.
       const hinge = form === 1 ? 0.55 : 0.44;
@@ -232,11 +277,14 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
     }
     q.setFromRotationMatrix(basis.makeBasis(u, v, n));
     const a = support(u), b = support(v);
-    const thickness = Math.min(a,b)*.22;
+    // Overlap the thin socket edges in profile, where one
+    // surface sample may cover both the brow and the orbital recess.
+    const footprint=skull ? 1.18 : jackal ? 1.14 : 1.02;
+    const thickness = Math.min(a,b)*(skull ? .26 : .22);
     result.push({
       p: p.toArray(),
       q: q.clone(),
-      s: [a*(jackal ? 1.14 : 1.02), b*(jackal ? 1.14 : 1.02), thickness],
+      s: [a*footprint, b*footprint, thickness],
       c: 0xa89983,
       rough: .82-.65*coat,
     });
@@ -260,7 +308,7 @@ export function sculptSamples(layout: SculptLayout): Splat[] {
       });
       continue;
     }
-    if (layout.boss || form === 1 || (part !== "head" && part !== "spine")) continue;
+    if (layout.boss || form === vultureForm || form === 1 || (part !== "head" && part !== "spine")) continue;
     const mane =
       part === "spine" &&
       y < 0.72 &&

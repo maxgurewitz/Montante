@@ -38,6 +38,7 @@ export type Splat = {
   m?: number;
   rough?: number;
   fiber?: boolean;
+  plume?: {root:[number,number,number]; shaft:[number,number,number]};
   rewardChart?: [number, number, number];
   clothFootprint?: [number, number];
   parentWeight?: number;
@@ -170,7 +171,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -270,8 +271,11 @@ mat4 clothFrame(vec3 p){
   return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
-#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT)
+#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(VULTURE_PLUMAGE)
 uniform vec3 furLag;
+#endif
+#ifdef VULTURE_PLUMAGE
+attribute vec3 plumeRoot, plumeShaft;
 #endif
 #ifdef LION_MANE
 attribute vec3 maneGuide;
@@ -436,6 +440,15 @@ void main() {
       posedRotation=vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
                          swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
       posed+=(bent-rest)*radii.y;
+    }
+  #endif
+  #ifdef VULTURE_PLUMAGE
+    // Rotate a feather and all of its down about the same quill. Long
+    // primaries carry more lag than the stiff, short mantle feathers.
+    if(finish.x==-9. || finish.x==-1.){
+      vec4 lag=normalize(vec4(.64*cross(plumeShaft,furLag),1.));
+      posed=plumeRoot+rotateBy(lag,posed-plumeRoot);
+      posedRotation=followedBy(posedRotation,lag);
     }
   #endif
   #ifdef LION_MANE
@@ -807,8 +820,10 @@ vec3 lionBodyFur(vec3 p,float depth){
 uniform float hideTile;
 #endif
 #ifdef BEAST_SURFACE
-#ifdef REBUILT_CREATURE
+#if defined(REBUILT_CREATURE) || defined(VULTURE)
 uniform sampler2D creaturePlate;
+#endif
+#ifdef REBUILT_CREATURE
 uniform mat4 partToPlate;
 uniform float plateRow;
 #ifdef LION_MOUTH
@@ -951,7 +966,12 @@ void main() {
   if(flatness<.36 && materialFinish.x!=-1.){
     vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
     float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
+    #ifdef VULTURE
+    // Let the sampled brow and cheek planes carry highlights across splats.
+    vec3 curved=vec3(unitSurface.xy*.064,side);
+    #else
     vec3 curved=vec3(unitSurface.xy*.30,side);
+    #endif
     normal=normalize(transpose(inverseAxes)*(curved*splatRadii));
   }
   #endif
@@ -1267,6 +1287,15 @@ void main() {
     vec3 pigment=coverage>.0001
       ? (front.rgb*weights.x+profile.rgb*weights.y+rear.rgb*weights.z)/coverage
       : baseColor*.45;
+    #ifdef VULTURE
+    if(plateRow<.5){
+      // The bill narrows to a hook. Project mostly from profile down its
+      // sides so that the dark edge tracks the moving lower mandible.
+      float bill=1.-smoothstep(.25,.42,coord.z);
+      pigment=mix(pigment,profile.rgb,bill*profile.a*smoothstep(.15,.70,abs(normalLocal.x)));
+      pigment=mix(pigment,vec3(.122,.049,.043),.38*(1.-smoothstep(.04,.35,coverage)));
+    }
+    #endif
     #ifdef JACKAL_COAT
     // Bare, leathery tendons emerge through the nap on the inner limbs.
     float flank=smoothstep(.33,.69,roughness)*smoothstep(.03,.83,-normalLocal.z);
@@ -1309,6 +1338,14 @@ void main() {
     #endif
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+    #ifdef VULTURE
+    // Keratin has a narrow, worn highlight. Keep the red skin matte and
+    // the feathered areas dark even when the sun is high.
+    float horn=plateRow<.5 ? 1.-smoothstep(.18,.36,coord.z) : 0.;
+    float worn=paintField(surface*vec3(127.,131.,67.));
+    float gloss=pow(max(dot(normalWorld,normalize(viewDirection+key)),0.),mix(16.,34.,horn));
+    lit+=daylight.direct*gloss*mix(.024,.107,horn)*(.3+.89*worn);
+    #endif
     #ifdef JACKAL_COAT
     float nap=clamp((.82-roughness)/.65,0.,1.);
     if(nap>.001){
@@ -1344,8 +1381,7 @@ void main() {
       +daylight.direct*gloss*(.022+.044*grain);
   }
   #endif
-  #if defined(VULTURE) || defined(JACKAL_COAT)
-  #ifdef CHIMERA_GAZE
+  #if defined(JACKAL_COAT) && !defined(REBUILT_CREATURE) && defined(CHIMERA_GAZE)
   vec3 socketP=orbitSpace(surface);
   if(metal>=0. && socketP.z>-.75 && socketP.z<1.85 && length(socketP.xy/vec2(1.04,.65))<1.)discard;
   if(metal==-6.){
@@ -1354,17 +1390,31 @@ void main() {
     lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
   }else if(metal==-7.){
     float crease=1.-smoothstep(.04,.22,abs(roughness-.69));
-    #ifdef JACKAL_COAT
     vec3 lid=mix(vec3(.047,.017,.014),vec3(.156,.088,.061),smoothstep(.61,.93,roughness));
-    #else
-    vec3 lid=mix(vec3(.050,.009,.014),vec3(.177,.038,.028),smoothstep(.57,.91,roughness));
-    #endif
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
-  #endif
   #ifdef VULTURE
-  if(metal < -8.5){
+  #ifndef REBUILT_CREATURE
+  if(metal>=0.){
+    // Reuse the side study's creased wattle hide across the neck and
+    // exposed digits. Stay within the folds, away from the beak and eyes.
+    vec2 fold=1.-abs(mod(vec2(surface.x+.76*surface.z,surface.y+.28*surface.x)*4.,2.)-1.);
+    vec2 uv=vec2(.479+.126*fold.x,.589+.193*fold.y);
+    vec3 hide=texture2D(creaturePlate,vec2((1.+uv.x)/3.,1.-uv.y*.25)).rgb;
+    lit*=.40+clamp(5.6*dot(hide,vec3(.56,.32,.12)),.14,1.19);
+    #ifdef VULTURE_THROAT
+      float arc=surface.y-.028*cos(surface.x*21.)+.015*sin(38.*surface.x+12.*surface.z);
+      float wrinkle=sin(arc*149.+coarse*3.)+.29*sin(arc*273.);
+      lit=mix(lit,hide*illumination,.69)*(.91+.129*wrinkle);
+      lit*=.67+.33*smoothstep(-.06,.156,surface.y);
+    #endif
+  }else
+  #endif
+  if(metal==-8.){
+    lit=baseColor*(.65*fillLight+.38*sunlight*daylight.direct)
+      +daylight.direct*.084*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
+  }else if(metal < -8.5){
     // The rachis bends through a two-sided vane. Filter out the individual
     // barbs as they become subpixel, retaining the distinct overlapping tips.
     float seed=fract(dot(splatCenter,vec3(71.2,19.6,52.8)));
@@ -1449,8 +1499,7 @@ void main() {
       float filament=.74+detail*(.22*cos(6.283*lane)+.10*sin(15.*lane));
       opacity*=nap*filament;
       if(opacity<.15)discard;
-    #endif
-    #if defined(REBUILT_CREATURE) || defined(JACKAL_COAT)
+    #elif defined(REBUILT_CREATURE) || defined(JACKAL_COAT)
       // A guard-hair tuft tapers to separated filaments. Integrate thin
       // strands at distance so turning the head does not produce a shimmer.
       float across=unitSurface.x-.12*sin(4.*t+seed*6.)*t;
@@ -1866,6 +1915,13 @@ export function splatGeometry(splats: Splat[]): THREE.InstancedBufferGeometry {
     box.expandByPoint(bound.fromArray(p).addScalar(-size));
     box.expandByPoint(bound.fromArray(p).addScalar(size));
   });
+  if(splats.some(s=>s.plume)){
+    for(const key of ["root","shaft"] as const) {
+      const values=new Float32Array(centers.length);
+      splats.forEach((s,i)=>{if(s.plume) values.set(s.plume[key],i*3);});
+      geometry.setAttribute(key==="root" ? "plumeRoot" : "plumeShaft",new THREE.InstancedBufferAttribute(values,3));
+    }
+  }
   if(splats.some(s=>s.parentWeight)){
     geometry.setAttribute("parentBind", new THREE.InstancedBufferAttribute(
       Float32Array.from(splats.flatMap(s=>[s.parentWeight??0,...(s.parentSlope??[0,0])])),3));

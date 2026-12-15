@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sculptSamples, vultureHinge, vultureOrbit, type SculptLayout } from "./creatureSculpt";
 import { orbitalSculpt } from "./chimeraEyes";
 import type { EnemyPart, Sculpt } from "./enemySurface";
 
@@ -7,7 +8,6 @@ export const vultureHock: V = [0, -.43, 0];
 export const vultureAnkle: V = [0, -.335, -.115];
 export const vultureWrist: V = [0, -.43, 0];
 
-export const vultureOrbit = {place:[.098,.207,-.192],normal:[.28,.11,-.95],radius:.056};
 export const vultureKnuckles:V = [0,-.268,-.065];
 export const vultureJoint:V = [0,-.239,0];
 export const vultureThumb:V = [0,-.081,-.195];
@@ -28,7 +28,8 @@ function feather(s: Sculpt, from: V, to: V, breadth: number, across: V, c: numbe
   width.addScaledVector(axis, -width.dot(axis)).normalize();
   const normal = new T.Vector3().crossVectors(width, axis);
   const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(width, axis, normal));
-  s.splats.push({p:base.clone().addScaledVector(axis,.5*length).toArray(),s:[breadth,.51*length,.095*breadth],q,c,skin:"plume"});
+  const plume={root:from,shaft:axis.clone().multiplyScalar(length).toArray()};
+  s.splats.push({plume,p:base.clone().addScaledVector(axis,.5*length).toArray(),s:[breadth,.51*length,.095*breadth],q,c,skin:"plume"});
 
   // Loose down lifts out of both faces. Short mantle feathers end in a
   // loose fan, while the long flight feathers only fray along their edges.
@@ -52,7 +53,7 @@ function feather(s: Sculpt, from: V, to: V, breadth: number, across: V, c: numbe
     const half = .5*tuft.length(), center = root.addScaledVector(tuft,.5);
     const rotation = new T.Quaternion().setFromUnitVectors(axis,tuft.normalize()).multiply(q);
     const radius = breadth*(.13+.17*down)*(.97+.28*sin(a*3));
-    s.splats.push({p:center.toArray(),s:[radius,half,.15*radius],q:rotation,
+    s.splats.push({plume,p:center.toArray(),s:[radius,half,.15*radius],q:rotation,
       c:hue.clone().multiplyScalar(1.52+.44*cos(5*a)),fiber:true});
   }
 }
@@ -85,7 +86,8 @@ function wingHand(s:Sculpt,part:EnemyPart,side:number){
     return;
   }
   if(part==="hand"){
-    s.loft([[0,.072,-.084,.068,.092],[0,-.03,-.072,.078,.118],[0,-.135,-.077,.073,.169],
+    s.loft([[0,.064,-.005,.026,.029],[0,.023,-.008,.048,.054],[0,-.045,-.036,.057,.089],
+      [0,-.135,-.069,.066,.156],
       [0,-.215,-.068,.08,.193],[0,-.286,-.068,.043,.166]],sinew,15);
     // The last feathers grow out of the little-finger side of the palm,
     // leaving its leading edge and the four bony knuckles exposed.
@@ -103,7 +105,7 @@ function wingHand(s:Sculpt,part:EnemyPart,side:number){
     if(part==="hand"){
       for(const face of [-1,1]){
         const r=x(.062*face);
-        s.loft([[r*.77,.019,-.07+knuckle*.28,.009,.012],[r*1.13,-.13,-.07+knuckle*.64,.016,.013],
+        s.loft([[r*.54,.004,-.035+knuckle*.16,.008,.011],[r*1.13,-.13,-.07+knuckle*.64,.016,.013],
           [r*.86,-.229,-.065+knuckle,.017,.02],[r*.65,-.263,-.065+knuckle,.02,.017]],
           face<0 ? 0x93695b : 0x704946,7,7);
       }
@@ -127,27 +129,12 @@ function wingHand(s:Sculpt,part:EnemyPart,side:number){
 function sculptWing(s:Sculpt, part:EnemyPart, side:number) {
   // In all three wing sections -Y follows the leading edge and +Z trails.
   const outer=part==="forearm", end=outer ? .43 : .38;
-  if(outer){
-    // A prominent ulna leads into a pinched wrist. Expose the inner
-    // forearm between the dark flight feathers and the raised tendons.
-    s.loft([[0,.06,-.078,.074,.095],[0,0,-.104,.085,.107],[0,-.088,-.123,.111,.112],
-      [0,-.209,-.113,.091,.076],[0,-.37,-.074,.053,.061],
-      [0,-.435,-.074,.074,.083]],sinew,14,19);
-    for(const f of [-1,1])s.loft([[f*.038,.008,-.137,.027,.039],[f*.088,-.104,-.144,.034,.045],
-      [f*.073,-.198,-.134,.023,.031],[f*.046,-.305,-.118,.013,.014],
-      [f*.039,-.419,-.094,.012,.014]],0x80564e,9);
-    s.loft([[0,.034,-.123,.037,.041],[0,-.134,-.219,.021,.024],
-      [0,-.29,-.164,.014,.013],[0,-.391,-.102,.006,.007]],0x9b7262,9);
-  }else{
-    s.loft([[0,.125,-.023,.067,.092],[0,0,-.034,.162,.182],[0,-.207,-.117,.114,.119],
-      [0,-.333,-.074,.08,.081],[0,-.397,-.061,.091,.098]],sinew,16);
-    s.loft([[0,-.026,-.137,.078,.071],[0,-.138,-.201,.091,.079],
-      [0,-.232,-.181,.054,.052],[0,-.342,-.132,.021,.018]],sinew,13);
-    for(let i=0;i<16;i++){
-      const a=i*tau/16;
-      feather(s,[.118*sin(a),.038,.139*cos(a)-.06],[.181*sin(a),-.212-.064*cos(i*5),.197*cos(a)+.012],
-        .065,[cos(a),0,-sin(a)],mantle[(i+2)%7]);
-    }
+  // Scapulars overlap the leading edge. Their roots stay in the wing;
+  // the tips follow the arm as the elbow opens.
+  if(!outer)for(let j=0;j<2;j++)for(let i=-7;i<=7;i++){
+    const a=i*.253+.114*j, x=sin(a), z=cos(a), r=.113+.034*j;
+    feather(s,[r*x,.038-j*.099,r*z],[x*(r+.061),-.18-j*.093+.034*sin(6*a),.098+.205*z],
+      .051,[z,0,-x],mantle[(i+j+9)%7]);
   }
   for(let i=0;i<8;i++){
     const t=i/7, y=-t*end;
@@ -164,119 +151,106 @@ function sculptWing(s:Sculpt, part:EnemyPart, side:number) {
   }
 }
 
-function sculptHead(s:Sculpt) {
-  // Bony wedge, recessed orbits, and loose oxidised-red skin across the poll.
-  const dark=new T.Color(0x340f20), red=new T.Color(0x893c39);
-  s.loft([[0,.163,.169,.025,.039],[0,.185,.092,.15,.161],[0,.202,-.016,.192,.187],
-    [0,.186,-.112,.18,.172],[0,.171,-.181,.14,.137],[0,.11,-.222,.085,.042]],
-    (a,t)=>dark.clone().lerp(red,.48+.27*sin(4*a-6*t)+.2*cos(25*a+33*t)),30,29);
-  // The forehead descends into a narrow nasal bridge between the sockets.
-  s.loft([[0,.342,-.072,.077,.041],[0,.30,-.136,.103,.062],[0,.258,-.17,.067,.057],
-    [0,.194,-.193,.041,.046],[0,.147,-.23,.049,.049]],0x732c2b,18);
-  // Deep palate and continuous, hooked, horn-coloured bill.
-  s.loft([[0,.086,-.105,.127,.045],[0,.085,-.212,.101,.035],
-    [0,.074,-.305,.066,.018],[0,.052,-.373,.017,.006]],0x33141a,14);
-  const horn=new T.Color(0xac925f), root=new T.Color(0x4f3933), tip=new T.Color(0x261f24);
-  s.loft([[0,.105,-.15,.09,.05],[0,.112,-.215,.088,.058],[0,.104,-.29,.069,.048],
-    [0,.093,-.361,.050,.044],[0,.051,-.411,.031,.032],[0,.001,-.423,.016,.014],
-    [0,-.032,-.405,.002,.002]],(a,t)=>root.clone().lerp(horn,.85*T.MathUtils.smoothstep(t,.06,.35)+.1*cos(3*a))
-      .lerp(tip,T.MathUtils.smoothstep(t,.57,.90)),19,23);
-  for(const sign of [-1,1]){
-    const x=(n:number)=>n*sign;
-    // High cheekbones over hollow cheeks, a tear trough and a pinched
-    // furrow between the brows. These also shape the outer eyelid seam.
-    const lift=sign<0 ? .013 : 0;
-    s.loft([[x(.023),.236,-.208,.015,.018],[x(.051),.254,-.218,.034,.031],
-      [x(.108),.275+lift,-.192,.031,.035],[x(.153),.272+lift,-.143,.022,.023],
-      [x(.171),.249,-.087,.013,.013]],0x702729,16,18);
-    s.loft([[x(.033),.264,-.205,.005,.006],[x(.070),.287,-.201,.007,.009],
-      [x(.123),.295+lift,-.166,.006,.008],[x(.161),.273,-.12,.004,.004]],0x461924,8);
-    s.loft([[x(.045),.115,-.199,.027,.024],[x(.113),.132,-.172,.052,.05],
-      [x(.159),.134,-.104,.038,.039],[x(.158),.136,-.013,.029,.031]],0x792d2b,13);
-    s.loft([[x(.08),.146,-.223,.008,.011],[x(.127),.134,-.192,.014,.015],
-      [x(.158),.133,-.14,.009,.01]],0x35151c,9);
-    s.loft([[x(.014),.245,-.203,.012,.016],[x(.025),.289,-.192,.016,.022],
-      [x(.052),.343,-.119,.009,.01]],0x582329,9);
-    s.loft([[x(.064),.139,-.222,.012,.015],[x(.086),.10,-.211,.017,.019],
-      [x(.114),.061,-.178,.012,.015],[x(.123),.016,-.123,.009,.012]],0x86312a,10);
-    // A torn ear behind the temple, partly swallowed by the neck folds.
-    s.loft([[x(.159),.169,-.016,.019,.031],[x(.202),.193,.01,.031,.046],
-      [x(.209),.14,.026,.027,.037],[x(.177),.076,.022,.019,.024]],0x6e292b,11);
-    s.loft([[x(.179),.162,-.007,.016,.011],[x(.208),.161,-.009,.016,.016],
-      [x(.202),.111,.005,.009,.012]],0x33121a,8);
-    s.loft([[x(.056),.124,-.321,.004,.008],[x(.07),.122,-.277,.011,.013],
-      [x(.084),.117,-.236,.006,.009]],0x32201f,9);
-    // Folds of cheek skin tuck under the bill into a hanging wattle.
-    for(let i=0;i<6;i++){
-      const z=-.096+i*.035, r=.158-.002*i*i;
-      s.loft([[x(r*.91),.142,z,.022,.021],[x(r),.093,z+.009,.022,.028],
-        [x(.13-i*.01),.037,z-.025,.02,.024],[x(.084),-.032-.027*sin(i),z-.049,.009,.016]],
-        [0x6b2b31,0x421b25,0x54202c][i%3],9,9);
-    }
-    for(let j=0;j<22;j++){
-      const u=(j+.5)/22, a=.4+1.17*(j*.618%1), radius=.007+.01*(.5+.5*sin(j*11));
-      s.splats.push({p:[x(.19*cos(a)),.198+(.182-.026*u)*sin(a),.078-.227*u],
-        s:[radius,radius*1.32,radius*.9], c:[0x722726,0x9e4e3e,0x4c1d24][j%3]});
-    }
-  }
-  for(let i=0;i<18;i++){
-    const a=(i-9)*.15;
-    feather(s,[.135*sin(a),.192+.121*cos(a),.091],[.174*sin(a),.204+.172*cos(a),.244+.066*sin(i*4)],
-      .024,[cos(a),-sin(a),0],mantle[i%7]);
+// Lower edge of the side study in the closed pose. Give the two bills
+// separate interiors so the palate and tongue are visible during the cast.
+function mandible(s:Sculpt) {
+  const [,hy,hz]=vultureHinge;
+  const ring=(z:number,y:number,w:number,r:number):[number,number,number,number,number] =>
+    [0,y-hy,z-hz,w,r];
+  s.loft([ring(-.108,.076,.047,.026),ring(-.158,.062,.111,.056),
+    ring(-.218,.054,.092,.047),ring(-.272,.058,.082,.031),
+    ring(-.335,.050,.061,.027),ring(-.377,.041,.043,.021),
+    ring(-.4,.033,.025,.012),ring(-.42,.027,.004,.005)],0xb49172,24,29);
+  const start=s.splats.length;
+  s.loft([ring(-.125,.088,.057,.041),ring(-.191,.078,.078,.031),
+    ring(-.245,.075,.064,.022),ring(-.319,.062,.043,.014),
+    ring(-.388,.034,.017,.007)],0x3c1018,18,17);
+  s.loft([ring(-.149,.094,.042,.027),ring(-.215,.093,.061,.021),
+    ring(-.289,.072,.033,.015),ring(-.355,.045,.006,.005)],0x823d42,12,12);
+  for(let i=start;i<s.splats.length;i++)s.splats[i].skin="mouth";
+}
+
+function dressHead(s:Sculpt) {
+  s.splats.push(...orbitalSculpt(vultureOrbit,s.splats));
+  const start=s.splats.length;
+  s.loft([[0,.094,-.129,.057,.063],[0,.098,-.194,.079,.034],
+    [0,.089,-.265,.065,.023],[0,.069,-.324,.063,.016],[0,.049,-.374,.022,.006]],
+    0x3a151a,16,15);
+  for(let i=start;i<s.splats.length;i++)s.splats[i].skin="mouth";
+  // Thread short nape feathers out from under the bare crown. Keep the
+  // forward edge behind the temples so it never crosses the moving lids.
+  for(let j=0;j<3;j++)for(let i=-10;i<=10;i++){
+    const a=i*.136+.043*j, x=sin(a), b=cos(a), k=i*11+j*7;
+    const y=.312-.063*j-.064*x*x, r=.139+.019*j;
+    feather(s,[r*x,y,.011+r*b],[x*(r+.045),y-.117+.042*sin(k),.101+b*(r+.011)],
+      .033,[b,0,-x],mantle[(k+140)%7]);
   }
 }
 
-export function sculptVulture(s: Sculpt, part: EnemyPart, side: number) {
+function dressBreast(s:Sculpt) {
+  // Sparse mantle over the continuous feather bed. Leave the bare keel
+  // visible between the shoulders, including when the wings open.
+  for(let j=0;j<4;j++)for(let i=-11;i<=11;i++){
+    const a=i*.181+j*.069, x=sin(a), b=cos(a);
+    const y=.609-.157*j, r=[.31,.381,.354,.30][j];
+    feather(s,[x*r,y,b*r*.77-.045+j*.026],
+      [x*(r+.048),y-.218+.038*sin(i*7+j),b*r*.89+.026+.027*j],
+      .056,[b,0,-x],coverts[(i+21+3*j)%7]);
+  }
+  const ruff=[0x78675c,0x655546,0x96836a,0x554a40,0x806d5c];
+  for(let i=0;i<44;i++){
+    const a=2.4*i, x=sin(a), b=cos(a);
+    feather(s,[.185*x,.57,-.098+.178*b],[.343*x,.438+.059*sin(a*6),-.11+.288*b],
+      .059,[b,0,-x],coverts[i%7]);
+  }
+  for(let i=0;i<60;i++){
+    const a=2.4*i, x=sin(a), b=cos(a), r=.185+.026*sin(i*8);
+    feather(s,[r*x,.600,-.117+r*b],[.29*x,.73+.059*sin(7*a),-.097+.29*b],
+      .026,[b,0,-x],ruff[i%5]);
+  }
+}
+
+// Blend through the shoulder, elbow, knee and base of the neck. The
+// derivative carries each splat's tangent frame along with its centre.
+function bindJoint(s:Sculpt,neck:boolean) {
+  const axis=new T.Vector3(), span=neck ? .24 : .143;
+  for(const p of s.splats){
+    if(!p.q || p.skin || p.fiber) continue;
+    const t=T.MathUtils.clamp((neck ? .19-p.p[1] : p.p[1]+.118)/span,0,1);
+    if(t<=0)continue;
+    p.parentWeight=t*t*(3-2*t);
+    const slope=(neck ? -1 : 1)*6*t*(1-t)/span;
+    p.parentSlope=[slope*axis.set(1,0,0).applyQuaternion(p.q).y,
+      slope*axis.set(0,1,0).applyQuaternion(p.q).y];
+  }
+}
+
+export function sculptVulture(s:Sculpt, part:EnemyPart, side:number,
+  layout:SculptLayout|undefined) {
+  if(layout && part!=="jaw") s.splats.push(...sculptSamples(layout));
   if (part === "hip") {
     s.loft([[0,.16,-.12,.16,.18],[0,.12,.02,.32,.29],[0,.012,.16,.30,.255],[0,0,.37,.09,.09]],mantle[1],18);
     row(s,.095,.068,.29,.22,.23,.026,.16,20,1);
   } else if (part === "spine") {
-    s.loft([[0,-.22,.16,.14,.15],[0,-.03,.062,.31,.273],[0,.22,0,.39,.335],
-      [0,.43,-.012,.414,.344],[0,.59,-.058,.331,.289],[0,.70,-.13,.155,.154]],mantle[0],22);
-    for(let k=0;k<5;k++) {
-      const r=.327+.091*sin((k+.48)*Math.PI/5);
-      row(s,.62-.135*k,-.05+.022*k,r,r*.85,.33,.024,.07,23,k);
-    }
-    // Raised collar with pale, rubbed tips and a broken fringe of hackles.
-    row(s,.632,-.123,.159,.165,-.092,.247,.008,29,3);
-    row(s,.657,-.098,.23,.216,.047,.285,.024,31,5);
-    row(s,.605,-.057,.29,.252,.147,.218,.021,29,1);
-    for(let i=0;i<43;i++) {
-      const a=i*2.4,b=cos(a),x=sin(a);
-      feather(s,[.25*x,.61,-.08+.24*b],[.49*x,.49+.21*sin(7*a),-.04+.46*b],
-        .033,[b,0,-x],mantle[i%7]);
-    }
-    for(let i=0;i<44;i++){
-      const a=i*2.4, x=sin(a), b=cos(a);
-      feather(s,[.155*x,.65,-.129+.156*b],[.32*x,.768+.089*sin(i*7),-.088+.32*b],
-        .043,[b,0,-x],mantle[(i+2)%7]);
-    }
+    dressBreast(s);
   } else if(part==="neck") {
-    const dark=new T.Color(0x351423), red=new T.Color(0x74312f);
-    s.loft([[0,-.11,.03,.193,.186],[0,.033,.036,.165,.18],[0,.146,.046,.127,.148],
-      [0,.285,.018,.109,.123],[0,.384,-.062,.112,.135],[0,.433,-.18,.122,.123]],
-      (a,t)=>dark.clone().lerp(red,.5+.22*cos(a*4+t*9)+.22*sin(61*t+sin(a*3+t))),23,32);
-    for(let i=0;i<7;i++){
-      const y=.084+i*.039,z=.036-.0016*i*i, r=.146-.005*i;
-      const rings: Parameters<Sculpt["loft"]>[0]=[];
-      for(let j=-4;j<=4;j++) {
-        const a=j*.46;
-        rings.push([r*sin(a),y-.021*cos(a)+.006*sin(a*3+i),z-(r+.014)*cos(a),.012,.013]);
-      }
-      s.loft(rings,i%2 ? 0x6a2a29 : 0x54202a,6,14);
+    // Broad flaring base, taut throat and overhanging nape. Put folds
+    // in the actual hide, with shallow transverse wrinkles in the material.
+    s.loft([[0,-.19,.085,.103,.067],[0,-.083,.051,.16,.134],
+      [0,.018,.042,.178,.156],[0,.135,.042,.134,.141],[0,.281,.021,.116,.129],
+      [0,.39,-.051,.123,.141],[0,.446,-.142,.119,.119],
+      [0,.494,-.228,.062,.073]],sinew,36,47);
+    for(const p of s.splats) {
+      const [x,y,z]=p.p;
+      const front=1-T.MathUtils.smoothstep(z,-.116,.021);
+      const envelope=front*T.MathUtils.smoothstep(y,-.032,.127)*(1-T.MathUtils.smoothstep(y,.284,.438));
+      const crease=sin(86*y-3*cos(x*19)+.64*sin(21*y+28*x));
+      p.p[2]+=envelope*(.005*crease-.012*cos(75*x+sin(y*19)));
     }
-    for(const sign of [-1,1])s.loft([[sign*.052,.33,-.115,.025,.022],[sign*.083,.208,-.10,.036,.032],
-      [sign*.075,.081,-.112,.048,.048],[sign*.056,-.015,-.122,.013,.015]],0x63252a,11);
   } else if(part==="head") {
-    sculptHead(s);
-    s.splats.push(...orbitalSculpt(vultureOrbit,s.splats));
+    dressHead(s);
   } else if(part==="jaw"){
-    s.loft([[0,0,0,.116,.055],[0,-.026,-.093,.114,.058],[0,-.019,-.187,.084,.038],
-      [0,.005,-.283,.026,.011]],(_a,t)=>t>.59?0x9c7854:0x62202a,16);
-    s.loft([[0,.024,.01,.083,.023],[0,.018,-.082,.073,.017],
-      [0,.012,-.18,.044,.012],[0,.016,-.224,.008,.004]],0x42151e,12);
-    for(const sign of [-1,1])s.loft([[sign*.113,.01,0,.02,.022],[sign*.108,.006,-.092,.016,.018],
-      [sign*.076,.003,-.187,.014,.01],[0,.003,-.28,.013,.008]],0xb89672,9);
+    mandible(s);
   } else if(part==="hand" || part==="thumb" || part==="fingers" || part==="fingertips"){
     wingHand(s,part,side);
   } else if(part==="arm" || part==="forearm"){
@@ -289,24 +263,22 @@ export function sculptVulture(s: Sculpt, part: EnemyPart, side: number) {
       feather(s,[.11*u,.044,0],[.37*u,.055-.1*u*u,.69+.07*sin(i*11)],.095,[1,0,0],coverts[(i+7)%7]);
     }
   } else if(part==="thigh"){
-    s.loft([[0,.08,0,.125,.151],[0,-.08,.014,.169,.185],[0,-.24,.017,.157,.154],
-      [0,-.412,0,.094,.08]],mantle[1],16);
-    for(let k=0;k<3;k++)row(s,-.053-.103*k,0,.167-k*.014,.187-k*.023,.183,.002,.018,12,k);
+    row(s,-.061,0,.142,.156,.179,.015,.022,15,2);
   } else if(part==="shin"){
-    s.loft([[0,.064,0,.087,.08],[0,-.083,.025,.113,.129],[0,-.194,.015,.081,.093],
-      [0,-.35,0,.048,.044],[0,-.427,0,.061,.068],[0,-.466,0,.02,.018]],(_a,t)=>t<.56?mantle[1]:0x62484a,13);
-    row(s,-.048,.023,.105,.136,.22,-.028,.01,12,1);
+    row(s,-.013,.043,.079,.089,.119,-.015,.026,10,1);
   } else if(part==="pastern"){
-    s.loft([[0,.03,0,.057,.054],[0,-.09,-.024,.04,.046],[0,-.25,-.081,.036,.039],
-      [0,-.325,-.109,.064,.073]],(_a,t)=>sin(t*110)>.2?0x806461:0x543e43,15,36);
+    s.loft([[0,.073,0,.023,.028],[0,.021,0,.042,.044],[0,-.042,-.008,.046,.043],
+      [0,-.157,-.047,.032,.036],[0,-.261,-.088,.037,.039],[0,-.325,-.109,.064,.073]],
+      (a,t)=>sin(t*99+1.5*cos(a))>.56?0x594836:0x715b45,16,41);
   } else if(part==="foot"){
     for(const [x,z] of [[-.157,-.17],[0,-.276],[.165,-.17],[0,.124]]){
       s.loft([[0,.017,0,.057,.051],[x*.45,-.006,z*.43,.031,.033],[x*.68,-.012,z*.69,.039,.039],
-        [x*.86,-.018,z*.84,.024,.026],[x,-.016,z,.026,.03]],(_a,t)=>cos(39*t)>.6?0x594343:0x83665c,11,18);
+        [x*.86,-.018,z*.84,.024,.026],[x,-.016,z,.026,.03]],(_a,t)=>cos(39*t)>.6?0x4b392f:0x78644f,11,18);
       s.loft([[x*.97,-.009,z*.97,.02,.022],[x*1.10,-.011,z*1.10,.022,.02],
         [x*1.20,-.037,z*1.2,.013,.013],[x*1.23,-.063,z*1.23,.002,.003]],0x30272a,9);
     }
   }
+  if(part==="arm" || part==="forearm" || part==="hand" || part==="neck" || part==="shin")bindJoint(s,part==="neck");
   // Depth-writing tufts must blend over the vane beneath them.
   return s.splats.sort((a,b)=>Number(!!a.fiber)-Number(!!b.fiber));
 }

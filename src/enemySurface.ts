@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { bestiary, jackalForm, monkeyForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
 import { jackalSculpted, sculptJackal } from "./jackalSculpt";
+import { sculptSamples, sculptLayout, type SculptLayout } from "./creatureSculpt";
 import { sculptVulture } from "./turkeyVulture";
 import type { Splat } from "./splats";
 
@@ -323,9 +324,11 @@ export function buildEnemyPart(
   form: number,
   index = 0,
   side = 1,
+  layout: SculptLayout | undefined = sculptLayout(form,part,side,beastDimensions(part,form)),
 ): Splat[] {
+  if (layout && form !== vultureForm) return sculptSamples(layout);
   const scale = new THREE.Vector3(...beastDimensions(part, form));
-  if (form === vultureForm) return sculptVulture(new Sculpt(scale), part, side);
+  if (form === vultureForm) return sculptVulture(new Sculpt(scale), part, side, layout);
   const p = new Sculpt(scale),
     reptile = form === 1,
     goat = form === 2;

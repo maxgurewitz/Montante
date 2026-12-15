@@ -2,6 +2,7 @@
 
 Pass a directory containing bull.png, crocodile.png, goat.png, wolf.png, hyena.png,
 monkey.png and jackal.png to prepare the plates. Without arguments rebake from the game atlases.
+Use bake_vulture.py for the vulture's separate head and limb sheets.
 Requires Pillow and numpy. Alpha is the silhouette, RGB is the projected albedo.
 """
 from pathlib import Path
@@ -134,10 +135,12 @@ def lion_torso_field(x, y, z):
     return field
 
 
-def surface(atlas, species, row, dimensions=None):
+def surface(atlas, species, row, dimensions=None, field_fn=None):
     size=np.array(SIZE[species][row] if dimensions is None else dimensions)
     lion_torso = species == -1 and row == 3
     spacing = .025 if row == 0 or lion_torso or (species == -1 and row == 2) else .043
+    if species == "vulture":
+        spacing = .012 if row == 0 else .026
     if species == SPECIES.index("jackal"):
         spacing = .018 if row == 0 else .031
     counts=np.maximum(9,np.ceil(size/spacing).astype(int))
@@ -151,10 +154,19 @@ def surface(atlas, species, row, dimensions=None):
     masks=np.stack([masks[:,:TILE],masks[:,TILE:2*TILE]])
     field=np.full(tuple(map(len,coords)), -3.)
     if lion_torso:
-        field = np.maximum(-3, lion_torso_field(x[:,None,None], y[None,:,None], z[None,None,:]))
-    for j,v in enumerate([] if lion_torso else y):
+        field_fn = lion_torso_field
+    if field_fn:
+        field = np.maximum(-3, field_fn(x[:,None,None], y[None,:,None], z[None,None,:]))
+    for j,v in enumerate([] if field_fn else y):
         if not 0<=v<=1: continue
         iy=min(TILE-1,int(v*TILE))
+        if species == "vulture":
+            # The interleaved tips of the plumage sit on a solid underlying
+            # form. Fill those gaps before fitting joint centers and normals.
+            for mask in masks:
+                occupied = np.flatnonzero(mask[iy])
+                if occupied.size:
+                    mask[iy,occupied[0]:occupied[-1]+1] = True
         ax=axis_distance(masks[0,iy],x)[:,None]
         az=axis_distance(masks[1,iy],z)[None,:]
         # Rounded visual hull. A shallow crown follows the brow; jaws taper in
@@ -230,7 +242,7 @@ def surface(atlas, species, row, dimensions=None):
             front = np.clip((.56-z[None,:])/.34, 0, 1)
             f += front**2 * (.57*brow - .35*orbit + .32*cheek + .37*bridge - .21*hollow)
         field[:,j,:]=np.maximum(-3,f)
-    if (species == -1 and row in (0, 2)) or (species == SPECIES.index("jackal") and row == 0):
+    if species == "vulture" or (species == -1 and row in (0, 2)) or (species == SPECIES.index("jackal") and row == 0):
         # Smooth the visual hull across neighbouring scanlines; whiskers and
         # stray mane hairs in a silhouette must not cut shelves into the face.
         for axis in range(3):

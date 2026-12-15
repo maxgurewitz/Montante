@@ -53,10 +53,17 @@ export class RoarMouth {
     if (jaw) jaw.worldToLocal(skull.localToWorld(this.jawLip.copy(lip)));
   }
 
-  worldCenter(out:T.Vector3) {
-    this.skull.localToWorld(out.copy(this.lip));
-    if (this.jaw) out.lerp(this.jaw.localToWorld(this.lower.copy(this.jawLip)), .5);
+  localCenter(out:T.Vector3) {
+    out.copy(this.lip);
+    if (this.jaw) {
+      this.jaw.updateMatrix();
+      out.lerp(this.lower.copy(this.jawLip).applyMatrix4(this.jaw.matrix), .5);
+    }
     return out;
+  }
+
+  worldCenter(out:T.Vector3) {
+    return this.skull.localToWorld(this.localCenter(out));
   }
 }
 

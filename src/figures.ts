@@ -5,15 +5,16 @@ import { EnemyWounds, enableInjury } from "./enemyWounds";
 import { FighterInjuries } from "./fighterInjuries";
 import { HairDynamics } from "./hair";
 import { ChimeraEyes } from "./chimeraEyes";
-import { mantleWing, vultureAnkle, vultureHock, vultureWrist, vultureOrbit,
+import { mantleWing, vultureAnkle, vultureHock, vultureWrist,
   vultureKnuckles, vultureJoint, vultureThumb } from "./turkeyVulture";
+import { enemyAtlas } from "./enemyAtlases";
 import { FurSpring } from "./fur";
 import { RoarMouth } from "./heatHaze";
 import {
+  vultureOrbit, vultureHinge, vultureLip,
   beastBind,
   bindSculpt,
   sculptLayout,
-  sculptSamples,
 } from "./creatureSculpt";
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
 import { groundY } from "./world";
@@ -363,16 +364,14 @@ export class Figure {
       node.add(
         // Body-sized LOD cells would fill the guard rings and merge the eyelids.
         acquire(geometryKey, kind !== "weapon" && !(beast && (form === vultureForm || jackal) && kind === "head"), () =>
-          layout
-            ? sculptSamples(layout)
-            : beast
-              ? buildEnemyPart(kind as EnemyPart, form, index, side)
-              : buildHeroPart(kind as HeroPart, side),
+          beast
+            ? buildEnemyPart(kind as EnemyPart, form, index, side, layout)
+            : buildHeroPart(kind as HeroPart, side),
         ),
       );
       if (beast) {
-        const mat = (node.children[0] as THREE.Mesh)
-          .material as THREE.ShaderMaterial;
+        const surface = node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+        const mat = surface.material;
         if (layout) bindSculpt(mat, layout);
         if (jackal && jackalSculpted(kind)) {
           mat.defines.JACKAL_COAT=1;
@@ -380,7 +379,18 @@ export class Figure {
         }
         if (form === vultureForm) {
           mat.defines.VULTURE = 1;
+          if(surface.geometry.hasAttribute("plumeRoot")) mat.defines.VULTURE_PLUMAGE=1;
+          if(!layout)mat.uniforms.creaturePlate=enemyAtlas("./creatures/vulture.webp");
+          if(kind==="neck")mat.defines.VULTURE_THROAT=1;
           mat.uniforms.furLag ??= { value: new THREE.Vector3() };
+          if(surface.geometry.hasAttribute("parentBind")) {
+            // Each animal bends independently while sharing the baked samples.
+            const joint=mat.clone();
+            joint.uniforms={...mat.uniforms,garmentTurn:{value:node.quaternion}};
+            joint.defines.PARENT_HINGE=1;
+            surface.material=joint;
+            this.ownedMaterials.push(joint);
+          }
         }
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
@@ -443,7 +453,7 @@ export class Figure {
         "jaw",
         0,
         this.head,
-        jackal ? jackalHinge : bird ? [0,.071,-.077] : [0, 0.012, -0.028],
+        jackal ? jackalHinge : bird ? vultureHinge : [0, 0.012, -0.028],
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
       if (bird || jackal) {
@@ -458,9 +468,9 @@ export class Figure {
       }
       if (bird) {
         this.acidMouth = new THREE.Object3D();
-        this.acidMouth.position.set(0, -.012, -.183);
+        this.acidMouth.position.fromArray(vultureLip);
         this.head.node.add(this.acidMouth);
-        this.roarMouth = new RoarMouth(this.head.node, v([0,.078,-.255]), this.jaw.node);
+        this.roarMouth = new RoarMouth(this.head.node, v(vultureLip), this.jaw.node);
       }
       if (form === 0 || this.reptile || form===jackalForm) {
         const lip = jackal ? v([0,.034,-.545]) : this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
@@ -896,10 +906,13 @@ export class Figure {
     // jaw and the origin of the stream keep their anatomical positions.
     const swell = .29*rear+.14*load+.082*heave-.056*pulse+.075*voice;
     this.neck!.node.children[0].scale.set(1+swell,1,1+.76*swell);
-    this.head.node.rotation.set(-pitch-this.neck!.node.rotation.x-.17+.27*rear+.31*heave+
+    this.head.node.rotation.set(-pitch-this.neck!.node.rotation.x-.033+.18*rear+.164*heave+
       .072*pulse-.18*after-.27*flinch, .29*Math.sin(time*2.08+this.phase)*scan-.04*idle,
       .20*Math.sin(time*2.71+this.phase)*scan+.13*rear-.043*pulse+.37*twist);
-    this.jaw!.node.rotation.x=-.042-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch-.42*voice;
+    this.jaw!.node.rotation.x=-.023-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch-.42*voice;
+    // Follow the centre of the gape instead of emitting from a fixed
+    // point under the bill when the lower mandible swings down.
+    this.roarMouth!.localCenter(this.acidMouth!.position);
     this.tail[0].node.rotation.set(.38+.087*bob+.20*rear-.40*heave-.06*pulse,-.18*sway-.22*twist,.1*sway);
 
     for(let i=0;i<2;i++){

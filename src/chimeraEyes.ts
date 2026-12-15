@@ -9,9 +9,12 @@ const specs=[
   {place:[.132,.075,-.203],normal:[.37,.67,-.64],radius:.066,front:[.223,.290,.099,.043],side:[.332,.282,.075,.042],mid:.501},
 ];
 
-// Projected Chimera heads use their study index. A procedural skull can
-// supply just the anatomical socket without needing a projection atlas.
-type Skull = number | {place:number[]; normal:number[]; radius:number; lidHeight?:number; lidTilt?:number};
+// Projected heads register the eye in both views so the shader can erase
+// the baked pupil beneath the moving globe. Bare sculpts need only a socket.
+type Skull = number | {
+  place:number[]; normal:number[]; radius:number; lidHeight?:number; lidTilt?:number;
+  front?:number[]; side?:number[]; mid?:number;
+};
 function socket(kind:Skull, side:number) {
   const s=typeof kind==="number" ? specs[kind] : kind;
   const center=v(...s.place), axis=v(...s.normal).normalize();
@@ -99,8 +102,8 @@ export class ChimeraEyes {
     this.rotations=this.sockets.map(s=>s.rest.clone());
     const material=mesh.material as T.ShaderMaterial;
     material.defines.CHIMERA_GAZE=1;
-    if(typeof kind==="number"){
-      const spec=specs[kind];
+    const spec=typeof kind==="number" ? specs[kind] : kind;
+    if(spec.front && spec.side && spec.mid!==undefined){
       Object.assign(material.uniforms,{
         orbitFront:{value:new T.Vector4(...spec.front)},orbitSide:{value:new T.Vector4(...spec.side)},orbitMid:{value:spec.mid},
       });
@@ -168,6 +171,11 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float vein=sin(a*17.+5.*sin(6.*a+q.y*7.)+radial*19.);
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
+  #ifdef VULTURE
+  // The recessed eyes pick up a small skylight under the ridge.
+  pigment*=vec3(1.23,1.07,.91);
+  pigment+=vec3(.69,.62,.50)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.15,.28,.06)))),126.);
+  #endif
   #ifdef JACKAL_COAT
   float gold=smoothstep(.33,.42,r)*(1.-smoothstep(.64,.87,r))*step(0.,q.z);
   float detail=.39+.53*fiber+.28*pow(max(0.,cos(5.91*r)),5.);
