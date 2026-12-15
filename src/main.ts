@@ -4,7 +4,7 @@ import { FairyDialogue } from "./fairyDialogue";
 import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
 import { CentipedeBoss, type SegmentHit } from "./centipede";
-import { advanceAttack, heavyAttacks, greatarrowStagger, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
+import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
 import { ObstacleStumble } from "./stumble";
@@ -2163,6 +2163,7 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
     gait.evadePose = undefined;
     gait.impact = undefined;
     gait.plant = undefined;
+    gait.airKick = gait.glide = gait.landingReach = 0;
     gait.air = gait.spin = gait.skid = 0;
     gait.lean = gait.bank = stride = 0;
     motion.set(0, 0);
@@ -2857,7 +2858,10 @@ function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Ve
   const arrow=projectile==="greatarrow";
   if (kind==="fighter") {
     const direction=new T.Vector2(travel.x,travel.z).normalize();
-    hurtHero(damage,mesh,arrow ? {strength:1.1,direction,weight:greatarrowStagger} : {strength:.50,direction,staggers:false});
+    if (arrow) {
+      const weight=greatarrowImpact(!knockdown && player.y>0);
+      hurtHero(damage,mesh,{strength:1.1,direction,weight});
+    } else hurtHero(damage,mesh,{strength:.50,direction,staggers:false});
     return;
   }
   if (kind==="ground") groundDirt.projectileImpact(mesh.position,travel,arrow);

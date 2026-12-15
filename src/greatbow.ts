@@ -315,7 +315,7 @@ export class JackalArcher {
 }
 
 // Scale flight time and gravity together so slowing the arrow preserves its arc.
-const arrowFlightRate = .8;
+const arrowFlightRate = .8 * .7;
 export const arrowGravity = 24 * arrowFlightRate ** 2;
 export const arrowFlightTime = (distance:number) => Math.max(.25,distance/32) / arrowFlightRate;
 

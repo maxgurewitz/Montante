@@ -11,7 +11,16 @@ export interface HeavyAttack extends StaggerImpact {
   windupExtra: number;
 }
 
-export const greatarrowStagger:StaggerImpact = {knockback:2.8,recovery:1.38};
+const greatarrowStagger:StaggerImpact = {knockback:2.8,recovery:1.38};
+const greatarrowFall:StaggerImpact = {
+  ...greatarrowStagger,
+  // Override the upward carry from a leap and let the ragdoll land naturally.
+  launch: {speed:4.7, lift:-3.8, spin:2.6},
+};
+export function greatarrowImpact(airborne:boolean) {
+  return airborne ? greatarrowFall : greatarrowStagger;
+}
+
 export const stompStagger:StaggerImpact = {knockback:2.7,recovery:1.35};
 
 export const bossStagger: StaggerImpact = { knockback: 2.4, recovery: 1.25 };

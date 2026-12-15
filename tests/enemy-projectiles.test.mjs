@@ -216,13 +216,13 @@ test("the jackal steps through a pivot and catches its weight after the stomping
   }finally{f.dispose();}
 });
 
-test("greatarrows fly 20% slower along the same arc and a moving fighter can evade an unled shot",async()=>{
+test("greatarrows fly 30% slower than the previous speed along the same arc and a moving fighter can evade an unled shot",async()=>{
   const {arrowFlightTime,arrowGravity}=await server.ssrLoadModule("/src/greatbow.ts");
   for (const range of [3.6,8.5,14]) {
-    const formerTime=Math.max(.25,range/32), time=arrowFlightTime(range);
-    assert.equal(time,formerTime*1.25);
+    const formerTime=Math.max(.3125,range/25.6), time=arrowFlightTime(range);
+    assert.ok(Math.abs(formerTime/time-.70)<1e-10);
     // Height above the straight line between release and target at mid-flight.
-    assert.ok(Math.abs(arrowGravity*time*time/8 - 24*formerTime*formerTime/8)<1e-10);
+    assert.ok(Math.abs(arrowGravity*time*time/8 - 15.36*formerTime*formerTime/8)<1e-10);
   }
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
     const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
@@ -240,6 +240,31 @@ test("greatarrows fly 20% slower along the same arc and a moving fighter can eva
     }
     assert.deepEqual(contacts,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
     assert.equal(shots.active,false);
+  }
+});
+
+test("only an airborne greatarrow hit drives the fighter down and requires a get-up",async t=>{
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {PlayerKnockdown}=await server.ssrLoadModule("/src/playerKnockdown.ts");
+  const {greatarrowImpact}=await server.ssrLoadModule("/src/heavyAttack.ts");
+  assert.equal(greatarrowImpact(false).launch,undefined);
+  const impact=greatarrowImpact(true);
+  const direction=new Vector2(.6,.8);
+  for(const vy of [8,-1.9]){
+    const hero=new Figure(false,0);
+    t.after(()=>hero.dispose());
+    hero.root.position.y=3;
+    const fall=new PlayerKnockdown(hero,direction,impact.launch,new Vector2(3,0),vy,impact.recovery,1);
+    assert.ok(fall.pelvisVelocity().y<0);
+    let down=false, rising=false, stood=false;
+    for(let i=1;i<=240 && !stood;i++){
+      stood=fall.update(1/60,i/60);
+      if(fall.landed && !fall.gettingUp)down=true;
+      if(fall.gettingUp)rising=true;
+    }
+    assert.ok(down && rising && stood);
+    assert.ok(fall.landingPoint.x*direction.x+fall.landingPoint.z*direction.y>1);
+    assert.equal(hero.root.position.y,0);
   }
 });
 
