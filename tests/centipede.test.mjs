@@ -230,3 +230,29 @@ for(const side of [-1,1])test("a flank lash curls the spine, sweeps past the tar
   t.after(()=>other.dispose());
   assert.equal(run(other,true).length,0);
 });
+
+test("divided Elders share projected skin but keep independent eyes and beard motion",t=>{
+  const actor=spawn(t), parent=actor.bodies[0];
+  cut(actor,parent,7,1);
+  assert.ok(cut(actor,parent,7,2).split);
+  const child=actor.bodies[1];
+  const a=parent.head, b=child.head;
+  const skin=a.skull.material.uniforms.creaturePlate;
+  assert.equal(a.skull.geometry,b.skull.geometry);
+  assert.equal(skin,b.skull.material.uniforms.creaturePlate);
+  assert.equal(skin,b.jaw.material.uniforms.creaturePlate);
+  for(const {node} of actor.bones) {
+    if(node.name==="centipede-stump")continue;
+    const u=node.material.uniforms;
+    assert.equal(u.creaturePlate ?? u.elderPlate,skin);
+  }
+  const eye=a.skull.material.uniforms.eyeRotation.value[0];
+  const other=b.skull.material.uniforms.eyeRotation.value[0];
+  const before=other.clone();
+  a.gaze.track(new Vector3(10,0,1),.1);
+  assert.ok(other.equals(before));
+  assert.ok(eye.angleTo(other)>.1);
+  a.gaze.stop();
+  assert.equal(b.skull.material.uniforms.eyeLife.value,1);
+  assert.notEqual(a.jaw.onBeforeRender,b.jaw.onBeforeRender);
+});

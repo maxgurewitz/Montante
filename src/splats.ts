@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
 import { fighterInjuryShader } from "./fighterInjuries";
+import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
@@ -430,6 +431,8 @@ void main() {
         float lift=dot(lateral,outward);
         lateral-=outward*lift;
         vec3 bent=normalize(rest+lateral*min(3.4,radii.y*39.)+outward*clamp(lift*1.8,-.065,.27));
+      #elif defined(CENTIPEDE_FACE)
+        vec3 bent=normalize(rest+lateral*min(2.2,radii.y*14.));
       #elif defined(VULTURE)
         vec3 bent=normalize(rest+lateral*min(1.45,radii.y*24.));
       #else
@@ -845,6 +848,7 @@ vec4 studyView(float column, vec2 uv) {
   return texture2D(creaturePlate,vec2((column+uv.x)/3.,1.-(plateRow+uv.y)/4.));
 }
 #endif
+${elderMaterial}
 uniform sampler2D guardHair, beastHide, beastFront;
 uniform vec3 headScale;
 uniform vec4 faceSpec;
@@ -966,7 +970,7 @@ void main() {
   if(flatness<.36 && materialFinish.x!=-1.){
     vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
     float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
-    #ifdef VULTURE
+    #if defined(VULTURE) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
     #else
@@ -1207,6 +1211,12 @@ void main() {
     }
   }else
   #endif
+  #ifdef CENTIPEDE_FACE
+  if(metal==-8.){
+    lit=baseColor*(.69*fillLight+.32*sunlight*daylight.direct)
+      +daylight.direct*.038*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
+  }else
+  #endif
   #ifdef CHIMERA_GAZE
   if(metal==-6.){
     if(rr>=1.)discard;
@@ -1272,6 +1282,9 @@ void main() {
       }
     }
     #else
+    #ifdef CENTIPEDE_FACE
+    normalLocal.z*=-1.;
+    #endif
     float back=smoothstep(.39,.65,coord.z+.48*normalLocal.z);
     float side=smoothstep(.27,.90,abs(normalLocal.x)-.30*abs(normalLocal.z));
     #ifdef CHIMERA_GAZE
@@ -1527,6 +1540,9 @@ void main() {
     #endif
   }
   #endif
+  #ifdef CENTIPEDE_SHELL
+  ${elderLighting}
+  #else
   if (metal > .01) {
     float small = paintField(brush*2.41 + vec3(12.7,5.1,8.3));
     // Filter fine brush relief when a fragment spans several marks.
@@ -1595,6 +1611,7 @@ void main() {
     lit+=skin*.105*daylight.direct*pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),21.)*fine;
     #endif
   }
+  #endif
   #endif
   float accent=0.;
   #ifdef FIGHTER_INJURY

@@ -597,6 +597,7 @@ export class CentipedeBoss {
     for(const b of this.bodies) {
       if(!b.hp) {
         if(b.defeat>=3.06)continue;
+        b.head.gaze.stop();
         b.defeat+=dt;
         for(const ring of b.segments)ring.pos.addScaledVector(b.impulse,dt);
         b.impulse.multiplyScalar(Math.exp(-4.5*dt));
@@ -621,6 +622,7 @@ export class CentipedeBoss {
       if(a)a.age+=dt;
       if(active)this.steer(b,player,dt);
       this.pose(b,dt);
+      b.head.gaze.track(player,dt);
       if(a && active) {
         const {windup}=a, {thrust,recover}=tempo[a.kind];
         if(a.age>=windup && a.age-dt<windup){

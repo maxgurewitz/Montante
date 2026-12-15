@@ -141,6 +141,8 @@ def surface(atlas, species, row, dimensions=None, field_fn=None):
     spacing = .025 if row == 0 or lion_torso or (species == -1 and row == 2) else .043
     if species == "vulture":
         spacing = .012 if row == 0 else .026
+    if species == "centipede":
+        spacing = .030
     if species == SPECIES.index("jackal"):
         spacing = .018 if row == 0 else .031
     counts=np.maximum(9,np.ceil(size/spacing).astype(int))
@@ -242,7 +244,7 @@ def surface(atlas, species, row, dimensions=None, field_fn=None):
             front = np.clip((.56-z[None,:])/.34, 0, 1)
             f += front**2 * (.57*brow - .35*orbit + .32*cheek + .37*bridge - .21*hollow)
         field[:,j,:]=np.maximum(-3,f)
-    if species == "vulture" or (species == -1 and row in (0, 2)) or (species == SPECIES.index("jackal") and row == 0):
+    if species in ("vulture", "centipede") or (species == -1 and row in (0, 2)) or (species == SPECIES.index("jackal") and row == 0):
         # Smooth the visual hull across neighbouring scanlines; whiskers and
         # stray mane hairs in a silhouette must not cut shelves into the face.
         for axis in range(3):

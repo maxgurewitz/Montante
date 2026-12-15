@@ -97,7 +97,7 @@ export class ChimeraEyes {
   private readonly local=new T.Euler(0,0,0,"YXZ");
   private readonly life={value:1};
 
-  constructor(private readonly skull:T.Group, mesh:T.Mesh, kind:Skull) {
+  constructor(private readonly skull:T.Object3D, mesh:T.Mesh, kind:Skull) {
     this.sockets=[socket(kind,-1),socket(kind,1)];
     this.rotations=this.sockets.map(s=>s.rest.clone());
     const material=mesh.material as T.ShaderMaterial;
@@ -171,6 +171,13 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float vein=sin(a*17.+5.*sin(6.*a+q.y*7.)+radial*19.);
   sclera*=1.-.21*smoothstep(.88,1.,vein)*smoothstep(.53,.90,radial);
   vec3 pigment=mix(iris,sclera,q.z<0.?1.:smoothstep(.94,1.04,r));
+  #ifdef CENTIPEDE_FACE
+  // A cloudy, pale iris with a pinpoint of reflected skylight.
+  float cloud=smoothstep(.09,.53,r)*(1.-smoothstep(.63,1.04,r));
+  pigment=mix(pigment,vec3(.349,.366,.31),.13+.64*cloud);
+  pigment*=.79+.21*cloud;
+  pigment+=vec3(.53,.55,.51)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.12,.32,.04)))),138.);
+  #endif
   #ifdef VULTURE
   // The recessed eyes pick up a small skylight under the ridge.
   pigment*=vec3(1.23,1.07,.91);

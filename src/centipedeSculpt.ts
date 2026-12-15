@@ -1,12 +1,16 @@
 import * as T from "three";
 import { Sculpt, type TubeRing } from "./enemySurface";
+import { elderPart } from "./centipedeSurface";
+import { orbitalSculpt } from "./chimeraEyes";
+import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
+import study from "./creatures/centipede.json";
+import { enemyAtlas } from "./enemyAtlases";
 import { cloud } from "./splats";
 import { prepareSkinCells } from "./skinCells";
 
 type Point = [number,number,number];
 const sides=[-1,1];
 const shell=0x22191c, band=0x652d20, tendon=0x46171b, bone=0xae875f;
-const hide=0xa18a74, cheek=0x856450, furrow=0x52352d, black=0x1f1015;
 const {sin,cos,PI}=Math;
 
 // The rig spans world-space joints with unit-length links pointing down +Z.
@@ -34,122 +38,83 @@ class Carving extends Sculpt {
   }
 }
 
-function skull(s:Carving) {
-  // Shallow temples, a high bald dome, recessed sockets and a wasted lower face.
-  s.form([[0,-.43,.13,.08,.13],[0,-.32,.08,.30,.35],[0,-.17,.03,.405,.412],
-    [0,.012,0,.46,.433],[0,.17,-.017,.455,.42],[0,.31,.008,.49,.469],
-    [0,.54,-.015,.469,.456],[0,.717,-.043,.371,.346],[0,.82,-.062,.237,.239],
-    [0,.867,-.071,.103,.112],[0,.873,-.07,.009,.012]],hide,54,42);
-  s.form([[0,.345,.42,.037,.038],[0,.22,.44,.057,.061],[0,.084,.499,.06,.083],
-    [0,-.012,.553,.075,.079],[0,-.062,.54,.071,.069],[0,-.098,.504,.04,.037]],0x9a7863,18,15);
-  s.form([[0,-.21,.442,.076,.052],[0,-.155,.416,.231,.062],[0,-.112,.404,.16,.043],
-    [0,-.066,.415,.075,.048]],cheek,19,9);
-  s.form([[0,-.373,.38,.123,.036],[0,-.295,.428,.253,.062],
-    [0,-.206,.442,.244,.048],[0,-.179,.432,.11,.029]],black,20,9);
-  for(const k of sides) {
-    const x=(v:number)=>k*v;
-    const bias=k>0 ? .015 : -.014;
-    s.form([[x(.455),.21,-.035,.028,.053],[x(.526),.179,-.021,.072,.059],
-      [x(.529),.066,-.03,.083,.068],[x(.508),-.043,-.02,.061,.061],
-      [x(.476),-.127,.004,.035,.044]],0x985845,13,12);
-    s.bead([x(.533),.085,.036],[.04,.085,.013],furrow);
-    s.thread([[x(.476),.16,.044],[x(.55),.202,.023],[x(.584),.116,.019],
-      [x(.536),.021,.045],[x(.49),-.075,.046]],.017,hide);
-    s.form([[x(.36),.149,.249,.09,.091],[x(.316),.019,.299,.115,.118],
-      [x(.284),-.078,.316,.083,.084],[x(.246),-.219,.345,.043,.058]],0x94735d,16,10);
-    s.bead([x(.084),-.041,.502],[.058,.044,.061],0x925f4f);
-    s.bead([x(.076),-.068,.55],[.027,.014,.014],black,0,k*.25);
-    s.thread([[x(.136),-.049,.52],[x(.207),-.119,.456],[x(.264),-.222,.411],
-      [x(.252),-.317,.361]],.016,furrow);
-    s.thread([[x(.16),-.047,.517],[x(.235),-.104,.456],[x(.281),-.203,.41],
-      [x(.262),-.328,.355]],.026,hide);
-    const eyeY=.126+bias;
-    s.bead([x(.211),eyeY,.404],[.131,.082,.048],0x3b1d21,0,.16*k);
-    s.bead([x(.204),eyeY,.437],[.071,.039,.051],0xc4b693,.18);
-    s.bead([x(.202),eyeY-.004,.478],[.029,.03,.016],0x776344,.3);
-    s.bead([x(.202),eyeY-.006,.491],[.017,.02,.009],k>0?0x382321:0x8f8471);
-    s.bead([x(.19),eyeY+.002,.499],[.007,.007,.006],0xffeed0);
-    for(const j of sides) {
-      const lid:Point[]=[];
-      for(let i=0;i<=6;i++) {
-        const u=i/6;
-        lid.push([x(.102+u*.21),eyeY+j*.036*sin(PI*u)+.019*(u-.5),.452+.036*sin(PI*u)-u*.029]);
-      }
-      s.thread(lid,.016,j<0 ? 0x7d4b40 : 0x654333);
-    }
-    for(let i=0;i<3;i++) s.thread([[x(.103),eyeY-.043,.443],[x(.17),eyeY-.089-.024*i,.452],
-      [x(.265),eyeY-.095-.025*i,.413],[x(.379),eyeY-.022-.031*i,.336]],
-      i===1 ? .017 : .009,i===1 ? hide : furrow);
-    s.form([[x(.037),.262,.435,.036,.03],[x(.121),.243+bias,.439,.063,.075],
-      [x(.237),.249+bias,.408,.057,.081],[x(.355),.246,.324,.052,.075],
-      [x(.418),.197,.246,.033,.028]],0x90735d,14,12);
-    for(let i=0;i<22;i++){
-      const u=i/21, y=.226+.018*sin(PI*u)+bias+.018*sin(i*5.4);
-      const a=.071+u*.26,z=.522-.116*u*u;
-      s.thread([[x(a),y-.025,z-.023],[x(a+.025),y,z],[x(a+.082),y+.026,z-.067*u]],
-        .011,i%3 ? 0x665448 : 0xa1947f);
-    }
-    s.thread([[x(.046),.23,.48],[x(.041),.31,.483],[x(.058),.392,.477]],.007,furrow);
-    // Branching vessels where the mandible roots have stretched the temple.
-    for(let j=0;j<4;j++){
-      const path:Point[]=[];
-      for(let i=0;i<8;i++){
-        const y=.03+.071*i, a=.76+.088*j+.087*sin(i*2+j);
-        const r=.457+.035*sin(5*y-1.045)-.068*Math.max(0,y-.38);
-        path.push([x(r*sin(a)),y,r*cos(a)+.012*cos(y*4)]);
-      }
-      s.thread(path,.008,j%2 ? 0x765547 : 0x6f4339);
-    }
-    s.thread([[x(.025),-.158,.471],[x(.117),-.163,.483],[x(.218),-.206,.462],
-      [x(.26),-.278,.428]],.021,0x75332d);
-    for(let i=0;i<5;i++){
-      if(k<0 && i===2)continue;
-      const a=.023+.043*i,z=.495-.04*(i/4)**2;
-      s.form([[x(a),-.193-.007*i,z,.019,.015],[x(a),-.218-.005*i,z+.005,.017,.014],
-        [x(a+.004),-.235-.013*sin(i*3+k),z+.004,.013,.009]],i%2 ? bone : 0xd2b78f,7,4);
-    }
-    for(let i=0;i<20;i++) {
-      const a=.257+i*.008,z=.348-i*.009;
-      s.thread([[x(a),-.15+.006*i,z],[x(a+.058),-.295,z+.046],
-        [x(a+.034+.073*cos(i*7)),-.51+.073*sin(i*5),z-.055],[x(a+.007),-.69+.126*cos(i*7),z-.205]],
-        .009,i%3 ? 0x76675b : 0xa69480);
-    }
+// Unlike the biped rig the elder faces +Z. Keep both face pieces registered
+// to the same study even when the jaw opens independently of the skull.
+export const elderHinge:Point=[0,-.306,.081];
+export const elderEyes={
+  place:[.196,.187,.244], normal:[.29,.04,.96], radius:.081, lidHeight:.77, lidTilt:-.10,
+  front:[-.172,.482,.065,.035], side:[.229,.482,.044,.035], mid:.5,
+};
+
+function headLayout(lower:boolean):SculptLayout {
+  const [w,h,d]=study.size;
+  const local=new T.Matrix4().makeScale(w,-h,-d).setPosition(-w/2,.866,.58);
+  if(lower) {
+    local.elements[13]-=elderHinge[1];
+    local.elements[14]-=elderHinge[2];
   }
-  for(let j=0;j<4;j++){
-    const line:Point[]=[];
-    for(let i=-5;i<=5;i++) {
-      const u=i/5;
-      line.push([u*(.34-j*.027),.364+j*.052+.028*u*u+.008*cos(i*1.61+j),
-        (.487-.004*j-.0033*j*j)*Math.sqrt(1-(u*(.694-.05*j))**2)]);
-    }
-    s.thread(line,.006,0x775543);
-    s.thread(line.map(([x,y,z])=>[x,y+.014,z-.001]),.006,0xab907a);
-  }
-  for(const p of s.splats) {
-    const [x,y,z]=p.p;
-    if(y<.345 || Math.abs(x)>.46)continue;
-    const stain=Math.cos(x*38+sin(y*21))*sin(y*44-z*14);
-    const spot=sin(171*y+52*x)*cos(94*z-17*y);
-    p.c=new T.Color(p.c).multiplyScalar(1+.11*stain-.25*T.MathUtils.smoothstep(spot,.68,.99));
-  }
+  return {local,study,part:lower?"jaw":"head",form:-1,boss:true,row:0,start:0,end:1};
 }
 
-function jaw(s:Carving) {
-  s.form([[0,-.225,.155,.057,.046],[0,-.154,.222,.162,.163],
-    [0,-.079,.234,.21,.18],[0,.026,.20,.239,.174],[0,.051,.19,.209,.132]],
-    0x83614d,21,12);
-  s.form([[0,.016,.332,.142,.041],[0,.06,.346,.214,.068],[0,.118,.351,.111,.032]],0x773536,14,6);
-  for(let i=-4;i<=4;i++){
-    const x=i*.043;
-    s.form([[x,.046,.401-x*x,.021,.019],[x,.102+.01*cos(i),.398-x*x,.016,.014]],bone,6,3);
+function tuft(s:Carving,root:Point,drift:Point,width:number,color:number) {
+  const axis=new T.Vector3(...drift);
+  const height=axis.length()*.5;
+  const mid=new T.Vector3(...root).addScaledVector(axis,.5);
+  axis.normalize();
+  const u=new T.Vector3(axis.y,-axis.x,0).normalize();
+  const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(u,axis,u.clone().cross(axis)));
+  s.splats.push({p:mid.toArray(),s:[width,height,.0025],q,c:color,fiber:true});
+}
+
+function face(s:Carving,lower:boolean) {
+  const layout=headLayout(lower);
+  for(const p of sculptSamples(layout)) {
+    const [,y,z]=p.p;
+    // Follow the mouth cleft into the hinge, leaving the nape stationary.
+    const depth=z+(lower?elderHinge[2]:0);
+    if((y+(lower?elderHinge[1]:0)<-.264-.44*(.44-depth))!==lower)continue;
+    s.splats.push(p);
   }
-  s.form([[0,-.009,.373,.119,.048],[0,.021,.378,.213,.059],[0,.052,.362,.139,.027]],
-    0x653632,17,5);
-  for(let i=-24;i<=24;i++) {
-    const x=i*.007,z=.435-2.7*x*x, len=.53-.17*Math.abs(i/24);
-    s.thread([[x,-.034+.014*sin(i*6),z-.012],[x,-.136,z+.012*cos(i*3)],
-      [x*1.14,-len*.63,z-.032+.019*sin(i*5)],
-      [x*.81+.041*cos(i*4),-len+.094*cos(i*11),z-.14]],.009,i%4 ? 0x685c51 : 0xb5a48c);
+  if(!lower)s.splats.push(...orbitalSculpt(elderEyes,s.splats));
+  // The cheek plates separate with the jaw. Back the gap with a dark
+  // palate and an irregular arc of individual teeth on each side.
+  const first=s.splats.length;
+  if(lower) {
+    // The folds at the corner of the mouth tuck behind the cheek. Their
+    // upper edge stays inside the skull even with the jaw fully extended.
+    for(const k of sides)s.form([[k*.177,-.057,.102,.035,.082],
+      [k*.197,-.012,.119,.041,.097],[k*.166,.078,.117,.043,.087],
+      [k*.143,.145,.085,.024,.052]],0x471a19,12,8);
+    s.form([[0,.005,.033,.086,.060],[0,.009,.135,.168,.065],
+      [0,.020,.268,.174,.053],[0,.029,.338,.129,.025]],0x4e1b19,20,9);
+  }else{
+    s.form([[0,-.309,.122,.088,.071],[0,-.278,.248,.19,.084],
+      [0,-.244,.371,.16,.072],[0,-.244,.426,.127,.036]],0x310f11,20,9);
+  }
+  for(let i=-4;i<=4;i++) {
+    if(!lower && i===-2)continue;
+    const x=.033*i+.002*cos(i*1.3), z=(lower ? .34 : .444)-2.7*x*x;
+    const y=lower ? .025 : -.231-.012*Math.abs(i/4), length=(lower?1:-1)*(.045+.012*cos(4*i+.2));
+    s.form([[x,y,z,.017,.014],[x,y+.53*length,z+.004,.016,.012],
+      [x+.003*sin(i*2),y+length,z+.008,.012,.008]],i%3 ? 0xa88a65 : 0xc4ab84,7,4);
+  }
+  for(let i=first;i<s.splats.length;i++)s.splats[i].skin="mouth";
+
+  // Fine white brows grow out along the supraorbital ridge. The beard
+  // uses the moving mandible as its root, even on newly divided heads.
+  if(lower) {
+    for(let i=0;i<208;i++){
+      const x=.19*sin(i*2.368), y=-.087+.042*sin(5.17*i);
+      const len=.194+.092*cos(i*7.73)+.149*(1-Math.abs(x/.19));
+      tuft(s,[x,y,.388-2.9*x*x+.014*sin(1.9*i)],
+        [.057*sin(i*4.4)-x*.19,-len,-.087+.047*cos(2.3*i)],.005+.006*sin(i)**2,
+        [0x726052,0x897965,0xc1b7a4,0x51443a][i%4]);
+    }
+  }else for(const k of sides)for(let i=0;i<62;i++){
+    const t=i/62, b=sin(7.53*i+k);
+    tuft(s,[k*(.072+.215*t),.283+.051*t+.024*b,.484-.119*t*t-.025*t],
+      [k*(.092+.037*cos(3.7*i)),.044+.041*sin(i),-.012-.12*t],.010+.004*b,
+      [0xa79984,0x766859,0xc3baa8][i%3]);
   }
 }
 
@@ -157,79 +122,101 @@ function pincer(s:Carving) {
   s.form([[0,0,-.139,.114,.139],[.082,-.046,0,.172,.173],
     [.225,-.091,.183,.139,.143],[.281,-.119,.416,.088,.134],
     [.246,-.086,.656,.071,.098],[.113,.01,.887,.051,.072],
-    [-.043,.114,1.028,.023,.042],[-.174,.211,1.086,.003,.005]],0x382025,16,19,.48);
-  s.thread([[.159,.021,.031],[.332,.005,.262],[.358,.01,.508],
-    [.232,.082,.788],[-.02,.144,1.021],[-.174,.211,1.086]],.028,0xc88345,.38);
+    [-.043,.114,1.028,.023,.042],[-.174,.211,1.086,.003,.005]],0x382025,24,30,.48);
   for(let i=0;i<5;i++) {
-    const t=i/5;
-    s.form([[.172-.1*t,-.061+.1*t,.245+.56*t,.045,.072],
-      [.094-.098*t,-.026+.1*t,.28+.56*t,.037,.044],
-      [.017-.131*t,.029+.11*t,.35+.52*t,.003,.004]],bone,8,4,.17);
+    const t=i/4, x=.27-.116*t*t, y=-.105+.119*t*t, z=.29+.55*t;
+    const len=.132+.061*sin(2.4*i+.3);
+    s.form([[x,y,z,.047,.063],[x-.076,y+.011,z+.025,.038,.045],
+      [x-len,y+.043,z+.033,.018,.022],[x-len-.035,y+.051,z+.084,.003,.003]],
+      bone,9,6,.25);
   }
-  s.form([[.14,.009,.86,.057,.069],[-.044,.114,1.028,.03,.047],
-    [-.18,.215,1.095,.003,.004]],0xdeb16d,9,6,.26);
 }
+
 function trunk(s:Carving) {
-  // Ribbed inner membrane showing through the overlap of each chitin shield.
-  s.form([[0,.03,-.645,.29,.30],[0,0,-.39,.512,.463],[0,0,.115,.551,.49],
-    [0,-.002,.475,.466,.392],[0,.023,.65,.245,.228]],tendon,21,10,.13);
-  s.form([[0,.07,-.62,.461,.324],[0,.072,-.505,.697,.523],
-    [0,.086,-.293,.701,.566],[0,.1,.087,.663,.525],[0,.076,.308,.59,.497],
-    [0,.043,.441,.498,.432],[0,.029,.472,.178,.142]],0x302d30,28,14,.58);
-  for(const k of sides) {
-    const x=(d:number)=>k*d;
-    s.form([[x(.421),.041,.212,.121,.181],[x(.617),-.027,.033,.166,.191],
-      [x(.735),-.064,-.252,.096,.152],[x(.828),.038,-.567,.012,.016]],
-      band,12,7,.49);
-    for(let j=0;j<3;j++) {
-      const z=.26-.292*j;
-      s.thread([[x(.052),.62,z],[x(.298),.596,z-.072],[x(.51),.455,z-.171],
-        [x(.66),.288,z-.274]],j===2 ? .026 : .016,j===2?0xc18c56:0x534647,.51);
-    }
-    s.form([[x(.33),.49,.004,.086,.074],[x(.373),.594,-.181,.067,.073],
-      [x(.443),.623,-.421,.033,.043],[x(.493),.676,-.608,.003,.003]],0x6f4133,9,6,.52);
-    for(let j=0;j<5;j++) {
-      const a=j*.33;
-      s.bead([x(.096+.616*sin(a)),.128+.509*cos(a),-.509],
-        [.043,.037,.052],j%2 ? band : bone,.35);
+  // A muscular ring under the overhang. The outer lip sits higher than
+  // the leading bevel of the next ring, including when the spine curves.
+  s.form([[0,.02,-.661,.27,.27],[0,0,-.462,.54,.447],[0,.02,-.14,.62,.492],
+    [0,0,.286,.542,.48],[0,0,.535,.449,.383],[0,0,.642,.16,.172]],tendon,22,11);
+  // Across the transverse arch, the crest, fluted flanks and raised
+  // trailing edge share one surface. Sweep each corner into a hooked spur.
+  const cap=(u:number,t:number)=>{
+    const a=u*1.65, edge=Math.abs(u), crest=Math.exp(-u*u*130);
+    const spur=Math.pow(edge,7)*Math.pow(t,5);
+    const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
+    const z=.541-t*1.112-.098*edge-.182*spur-.062*crest;
+    const y=.042+(.371+.166*sin(2.13*t)+.081*t)*cos(a)+crest*(.045+.095*t)
+      +.157*spur+.045*Math.exp(-((t-.93)**2)/.0028);
+    return new T.Vector3(x,y,z);
+  };
+  const n=36, rows=16;
+  for(let j=0;j<=rows;j++)for(let i=0;i<=n;i++){
+    const u=i*2/n-1, t=j/rows;
+    const a=cap(u+1/n,t).sub(cap(u-1/n,t));
+    const b=cap(u,t+.5/rows).sub(cap(u,t-.5/rows));
+    const w=a.length(),h=b.length();
+    const normal=new T.Vector3().crossVectors(a,b).normalize();
+    a.normalize();
+    const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a,b.crossVectors(normal,a),normal));
+    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,.013],q,c:band,m:.31,rough:.29});
+    if(j===rows || i===0 || i===n) {
+      s.splats.push({p:cap(u,t).addScaledVector(normal,-.043).toArray(),
+        s:[w*.86,h*.81,.057],q,c:bone,m:.42,rough:.36});
     }
   }
-  s.form([[0,.574,.262,.033,.047],[0,.631,.039,.118,.123],[0,.725,-.285,.082,.081],
-    [0,.766,-.528,.045,.056],[0,.82,-.757,.003,.004]],0x9a5a30,11,8,.5);
+  for(const k of sides) {
+    // Sparse, backward-swept sensory hairs break the rim silhouette.
+    for(let i=0;i<29;i++) {
+      const root=cap(k*(.88+.075*sin(5*i)),.21+.77*i/29);
+      tuft(s,root.toArray(),[k*(.054+.026*cos(i*7)),.037*sin(i*4),-.076-.04*sin(i*3.53)],
+        .006,i%5 ? 0x473126 : 0x98673b);
+    }
+    // Socket flanges overlap the soft underside and encircle the upper arm.
+    s.form([[k*.417,.081,.175,.142,.205],[k*.556,.012,.034,.18,.211],
+      [k*.667,-.086,-.166,.117,.15],[k*.774,-.041,-.476,.003,.007]],band,13,9,.41);
+    s.form([[k*.588,.181,-.121,.089,.121],[k*.706,.217,-.328,.069,.073],
+      [k*.802,.272,-.527,.041,.042],[k*.825,.38,-.693,.004,.004]],bone,10,7,.45);
+  }
 }
 
 function upper(s:Carving) {
-  s.form([[0,0,-.079,.074,.059],[0,0,.055,.195,.187],[0,0,.229,.129,.127],
-    [0,0,.715,.081,.104],[0,0,.94,.122,.132],[0,0,1.085,.055,.052]],0x632b20,12,9,.35);
-  s.form([[0,.125,.104,.056,.021],[0,.12,.25,.083,.057],
-    [0,.099,.7,.046,.049],[0,.103,.927,.056,.023]],0x463034,7,6,.43);
+  s.form([[0,0,-.079,.074,.059],[0,0,.043,.171,.176],[0,0,.192,.134,.144],
+    [0,-.023,.681,.079,.092],[0,0,.939,.117,.131],[0,0,1.045,.07,.069]],0x632b20,14,13,.35);
+  s.form([[0,.096,.146,.064,.042],[0,.08,.328,.075,.063],
+    [0,.061,.659,.046,.055],[0,.11,.941,.033,.027]],band,8,7,.43);
+  s.form([[0,0,.895,.108,.125],[0,.055,.97,.12,.124],
+    [0,.151,1.008,.068,.072],[0,.248,1.04,.003,.003]],band,9,7,.4);
 }
 
 function forearm(s:Carving) {
-  s.form([[0,0,-.075,.057,.059],[0,0,.08,.134,.14],[0,.018,.294,.136,.137],
-    [0,.021,.576,.092,.089],[0,0,.887,.065,.075],[0,0,1.04,.081,.076]],0x8d6857,11,10);
-  for(const k of sides)s.thread([[k*.04,.106,.108],[k*.061,.125,.297],
-    [k*.035,.092,.675],[k*.041,.057,.941]],.016,0x724236);
-  s.form([[0,0,.043,.129,.153],[0,.021,.127,.145,.157],
-    [0,.032,.268,.115,.139],[0,.087,.427,.029,.057]],shell,10,6,.45);
+  s.form([[0,0,-.063,.059,.061],[0,.007,.046,.114,.12],[0,.018,.236,.131,.129],
+    [.003,.012,.482,.1,.105],[0,0,.827,.064,.073],[0,0,.934,.081,.075],
+    [0,0,1.026,.074,.06]],0x8d6857,14,14);
+  s.form([[0,0,.008,.111,.13],[0,.022,.094,.133,.135],
+    [0,.067,.185,.098,.092],[.023,.072,.283,.014,.016]],shell,12,8,.45);
 }
 
 function hand(s:Carving) {
-  s.form([[0,.067,-.084,.073,.061],[0,.039,.039,.12,.089],
-    [0,.023,.164,.176,.069],[0,.012,.258,.16,.054],[.01,0,.306,.061,.028]],
-    0xa88a70,12,7);
+  s.form([[0,.034,-.082,.064,.052],[0,.035,.029,.085,.067],
+    [.012,.027,.138,.14,.068],[.012,.019,.228,.16,.054],[0,.006,.286,.101,.032]],
+    0xa88a70,14,9);
+  // Vary the spread, length and flexion at the individual knuckles, with
+  // the pads bearing the weight rather than the tips of the curved nails.
   for(let i=0;i<4;i++) {
-    const a=i-1.5, x=a*.081, end=.63-.042*a*a-.02*i;
-    const k=x*1.44;
-    s.thread([[x*.43,.118,-.006],[x*.72,.104,.125],[x,.067,.24]],.014,0x754432);
-    s.form([[x,.014,.218,.046,.051],[x,.031,.301,.045,.044],[x*1.25,.045,.39,.032,.038],
-      [k,.006,end-.078,.031,.035],[k*1.055,-.038,end,.028,.026]],0xa6856c,8,7);
-    s.form([[k,-.009,end-.047,.024,.012],[k*1.06,-.014,end,.024,.012],
-      [k*1.084,-.046,end+.041,.008,.004]],0x5a3530,6,3,.24);
+    const x=(i-1.5)*.079+.005, k=[-.164,-.035,.086,.192][i];
+    const end=[.536,.59,.57,.492][i];
+    const knuckle=.224-.015*Math.abs(i-1), bend=.05+.014*sin(i*3.9);
+    s.form([[x,.02,knuckle-.054,.041,.047],[x,.031,knuckle+.032,.045,.046],
+      [x+(k-x)*.39,.037,knuckle+.097,.029,.031],[k*.847,bend,end-.151,.035,.033],
+      [k*.927,.018,end-.089,.026,.027],[k,-.013,end-.041,.03,.03],
+      [k*1.03,-.039,end,.021,.021]],0xa6856c,8,11);
+    s.form([[k,-.002,end-.044,.019,.013],[k*1.052,-.009,end-.002,.023,.013],
+      [k*1.106,-.027,end+.027,.015,.01],[k*1.128,-.057,end+.049,.003,.003]],bone,6,5,.36);
   }
-  s.form([[-.061,.039,.052,.057,.071],[-.172,.027,.104,.055,.065],
-    [-.215,.038,.17,.046,.051],[-.297,-.009,.24,.038,.041],[-.307,-.032,.312,.027,.024]],
-    0xb37d57,8,8);
+  s.form([[-.061,.039,.052,.053,.062],[-.145,.02,.113,.053,.054],
+    [-.186,.024,.183,.041,.049],[-.242,-.012,.251,.037,.038],[-.251,-.037,.301,.022,.024]],
+    0xb37d57,9,8);
+  s.form([[-.237,.009,.24,.018,.009],[-.264,-.008,.293,.024,.014],
+    [-.268,-.06,.34,.003,.003]],bone,6,5,.34);
 }
 
 // The tail is a chain of flexible overlapping rings with a hooked, polished sting.
@@ -272,10 +259,11 @@ function stump(s:Carving) {
   }
 }
 
-const shapes = { skull, jaw, pincer, trunk, upper, forearm, hand, tailLink, barb, neck, stump };
+const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), pincer, trunk, upper, forearm, hand, tailLink, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
+  private readonly eyeMaterials:T.ShaderMaterial[]=[];
   private readonly templates = new Map<string,T.Mesh>();
 
   part(name:keyof typeof shapes,side=1) {
@@ -292,10 +280,40 @@ export class CentipedeSculpt {
       }
       template=cloud(sculpt.splats,false,true);
       template.name="centipede-"+name;
+      const material=template.material as T.ShaderMaterial;
+      if(name==="skull" || name==="jaw") {
+        material.defines.CENTIPEDE_FACE=1;
+        bindSculpt(material,headLayout(name==="jaw"),enemyAtlas("./creatures/centipede.webp"));
+      }else if(name!=="stump") {
+        material.defines.CENTIPEDE_SHELL=1;
+        material.uniforms.elderPlate=enemyAtlas("./creatures/centipede.webp");
+        material.uniforms.elderLink={value:new T.Vector3(elderPart[name],side,0)};
+      }
       prepareSkinCells(template.geometry);
       this.templates.set(key,template);
     }
     const node=template.clone();
+    if(name==="trunk" || name==="forearm") {
+      // Keep each limb's mottling fixed when it separates, while sharing
+      // a single geometry and material across all sixteen rings.
+      const finish=(this.bones.length*.618034)%1;
+      node.onBeforeRender=(_renderer,_scene,_camera,_geometry,material)=>{
+        const shader=material as T.ShaderMaterial;
+        if(shader.uniforms?.elderLink) {
+          shader.uniforms.elderLink.value.z=finish;
+          shader.uniformsNeedUpdate=true;
+        }
+      };
+    }
+    if(name==="skull") {
+      // Eyes follow independently. Reuse the same geometry and live atlas
+      // uniform so a split during the preview upgrade cannot strand a head.
+      const material=template.material as T.ShaderMaterial;
+      const eyes=material.clone();
+      eyes.uniforms={...material.uniforms};
+      node.material=eyes;
+      this.eyeMaterials.push(eyes);
+    }
     this.bones.push({node});
     this.root.add(node);
     return node;
@@ -303,6 +321,7 @@ export class CentipedeSculpt {
 
   dispose() {
     this.root.removeFromParent();
+    for(const m of this.eyeMaterials)m.dispose();
     for(const mesh of this.templates.values()) {
       mesh.geometry.dispose();
       (mesh.material as T.Material).dispose();

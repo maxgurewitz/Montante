@@ -1,5 +1,7 @@
 import * as T from "three";
-import type { CentipedeSculpt } from "./centipedeSculpt";
+import { FurSpring } from "./fur";
+import { ChimeraEyes } from "./chimeraEyes";
+import { elderHinge, elderEyes, type CentipedeSculpt } from "./centipedeSculpt";
 import type { Blow } from "./sever";
 import { groundY } from "./world";
 
@@ -213,6 +215,8 @@ export class Segment {
 export class ElderHead {
   readonly neck:T.Mesh;
   readonly skull:T.Mesh;
+  readonly gaze:ChimeraEyes;
+  private readonly beard:FurSpring;
   readonly jaw:T.Mesh;
   readonly pincers:T.Mesh[];
   readonly parts:T.Mesh[];
@@ -223,6 +227,8 @@ export class ElderHead {
     this.neck=model.part("neck");
     this.skull=model.part("skull");
     this.jaw=model.part("jaw");
+    this.gaze=new ChimeraEyes(this.skull,this.skull,elderEyes);
+    this.beard=new FurSpring(this.jaw,new T.Vector3(0,-.17,.39),21);
     this.pincers=[model.part("pincer",-1),model.part("pincer")];
     this.parts=[this.neck,this.skull,this.jaw,...this.pincers];
   }
@@ -239,10 +245,11 @@ export class ElderHead {
     this.skull.scale.setScalar(1.19*r);
     span(this.neck,link.shell.position,this.skull.position,r,yaw);
     this.skull.updateMatrix();
-    this.jaw.position.set(0,-.306,.081).applyMatrix4(this.skull.matrix);
+    this.jaw.position.set(...elderHinge).applyMatrix4(this.skull.matrix);
     this.jaw.scale.copy(this.skull.scale);
     this.jaw.quaternion.copy(this.skull.quaternion);
     this.jaw.rotateX(.087+.056*sin(time*5)+.48*load+.13*snap+.21*recoil);
+    this.beard.update(time);
     this.mouth.set(0,-.26,.48).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {
       const p=this.pincers[i], k=i===0 ? -1 : 1;
