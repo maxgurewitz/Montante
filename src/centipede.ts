@@ -28,17 +28,28 @@ function vitality(length:number,original:boolean) {
 const deathJets=[3,1,2,0], burstTime=1.04;
 const crawlSpeed=1.2;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
-const chargeDistance=16.4;
+const chargeDistance=16.4, chargePeakSpeed=20, chargeRamp=.7;
 const huntDuration=10, chargeGrace=3;
-const stareDistance=7.2, stareDuration=2.12, jawContacts=[.53,.83,1.57];
+const stareDistance=12.5, stareDuration=2.12, jawContacts=[.53,.83,1.57];
 const tempo={
-  // The surge covers the same distance. Stretch its duration to take
-  // another 20% off the peak without slowing the brace or recovery.
-  charge:{windup:1.22, thrust:.59/(.6*.8), recover:1.03},
+  // The eased acceleration and braking each average half the peak speed.
+  charge:{windup:1.22, thrust:2*chargeDistance/chargePeakSpeed, recover:1.03},
   pincers:{windup:.78, thrust:.27, recover:.81, repeatAfter:4.5},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
 };
+
+// Integrate smoothstep velocity on each side of the peak. The legs build
+// speed for most of the rush, then dig in over a shorter braking distance.
+function chargeProgress(phase:number) {
+  if(phase<=0)return 0;
+  if(phase>=1)return 1;
+  const braking=phase>chargeRamp;
+  const span=braking ? 1-chargeRamp : chargeRamp;
+  const t=(braking ? 1-phase : phase)/span;
+  const travel=span*t*t*t*(2-t);
+  return braking ? 1-travel : travel;
+}
 type Attack=keyof typeof tempo;
 export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig" | "clack";
 type Effects = {
@@ -134,6 +145,7 @@ export class Crawler {
 }
 
 export class CentipedeBoss {
+  static readonly entryDistance=stareDistance+7.5;
   private readonly model=new CentipedeSculpt();
   readonly root=this.model.root;
   readonly bones=this.model.bones;
@@ -530,8 +542,8 @@ export class CentipedeBoss {
     if(retreat)yaw-=orbit*.39;
     let pace=retreat ? -3.85 : stalk ? 3.94 : 5.08+5.57*smooth(separation,4,10);
     if(entrance) {
-      yaw=desired+.14*sin(entrance.walk*3.6)*smooth(distance,stareDistance,10);
-      pace=2.75*smooth(entrance.walk,0,.38)*(.24+.76*smooth(distance,stareDistance,8.9));
+      yaw=desired+.14*sin(entrance.walk*3.6)*smooth(distance,stareDistance,stareDistance+2.8);
+      pace=2.75*smooth(entrance.walk,0,.38)*(.24+.76*smooth(distance,stareDistance,stareDistance+1.7));
     } else if(fleeing) {
       const away=desired+PI;
       yaw=away+clamp(delta(away,b.sector),-.94,.94);
@@ -552,7 +564,8 @@ export class CentipedeBoss {
     } else if(free && this.chargeDelay>0 && separation>=5) {
       // Ease into a stalking distance during the camera lead-in. Rushing
       // straight through this band would turn every opener into a bite.
-      pace*=smooth(distance,7.5,12);
+      const standOff=this.bodies.length===1 ? stareDistance : 7.5;
+      pace*=smooth(distance,standOff,standOff+4.5);
     } else if(free && b.pincerRest>0 && b.cooldown<=.24 && separation<5) {
       // Ease back into biting range without running over the player or
       // winding the long spine into a tight orbit during the extra wait.
@@ -581,7 +594,7 @@ export class CentipedeBoss {
       // Brace, then launch down the committed bearing. Integrate displacement
       // across frame boundaries so the rush has the same reach at low FPS.
       const {windup,thrust}=tempo.charge;
-      const surge=(t:number)=>chargeDistance*smooth(t,windup,windup+thrust)-.83*smooth(t,.04,windup*.9);
+      const surge=(t:number)=>chargeDistance*chargeProgress((t-windup)/thrust)-.83*smooth(t,.04,windup*.9);
       travel+=surge(attack.age)-surge(attack.age-dt);
     }
     if(attack?.kind==="pincers") {
@@ -656,8 +669,9 @@ export class CentipedeBoss {
     }
     const load=smooth(phase,-3.6,-.07)*(1-smooth(phase,0,.88));
     const lash=a?.kind==="lash";
-    const thrust=smooth(phase,0,lash ? .55 : 1)*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
     const charge=a?.kind==="charge", bite=a?.kind==="pincers" || charge;
+    const extension=charge ? chargeProgress(phase) : smooth(phase,0,lash ? .55 : 1);
+    const thrust=extension*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
     const fold=smooth(b.defeat,0,.53);
     const sink=3.8*smooth(b.defeat,1.24,3.06);
     for(let i=0;i<b.length;i++){
@@ -873,7 +887,9 @@ export class CentipedeBoss {
       this.nextClack=this.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(this.time*43);
     }
     if(this.entrance && this.entrance.stare>=stareDuration)this.entrance=undefined;
-    if(active)this.chargeDelay=Math.max(0,this.chargeDelay-dt);
+    // Start the opening grace period once the head plants. A longer walk
+    // mustn't spend the player's reaction time before the stare even begins.
+    if(active && (!this.entrance || this.entrance.stare>0))this.chargeDelay=Math.max(0,this.chargeDelay-dt);
     this.root.updateMatrixWorld(true);
     return hit;
   }

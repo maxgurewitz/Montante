@@ -758,7 +758,7 @@ function nextWave(staged = false) {
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const entry=new T.Vector3();
-    const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3);
+    const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3,CentipedeBoss.entryDistance);
     // The centipede's face looks along local +Z, opposite the Chimera rig.
     // Reserve room for concurrent split pools and the original head's
     // death sequence without charging normal runs for those extra buffers.

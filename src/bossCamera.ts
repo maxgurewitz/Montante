@@ -10,7 +10,7 @@ export function bossZoom(gameplayZoom: number) {
   return Math.min(1.12, .86 * gameplayZoom);
 }
 
-export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number) {
+export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number, minDistance=12) {
   const flank = Math.random() < .5 ? 1 : -1;
   const bearings = [0, flank*Math.PI/4, -flank*Math.PI/4, flank*Math.PI/2, -flank*Math.PI/2];
   const origin = new Vector3(player.x, 0, player.z), direction = new Vector3();
@@ -23,7 +23,7 @@ export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number,
     for (const plane of frustum.planes) {
       const outward = -plane.normal.dot(direction);
       if (outward <= 0) continue;
-      const distance = Math.max(12, (plane.distanceToPoint(origin) + radius + .25) / outward);
+      const distance = Math.max(minDistance, (plane.distanceToPoint(origin) + radius + .25) / outward);
       if (distance < nearest) {
         nearest = distance;
         heading = candidate;
