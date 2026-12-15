@@ -352,6 +352,46 @@ test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
   assert.equal(attacking.size,2);
 });
 
+test("eight crawlers keep clear from head to fork and take turns rushing from a wide orbit",t=>{
+  const boss=spawn(t),player=new Vector3(2,0,-14);
+  for(let i=0;i<14;i++){
+    const b=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
+    cut(boss,b,b.length/2,i);
+  }
+  const charges=new Set();
+  let far=0,total=0;
+  for(let i=0;i<24*32;i++){
+    if(i>24*27)player.set(8*Math.sin(i*.05),0,-14+6*Math.cos(i*.06));
+    boss.update(1/24,player,true);
+    if(i<24)continue;
+    for(const b of boss.bodies){
+      if(b.attack?.kind==="charge"){
+        assert.equal(b.index,boss.hunter?.index);
+        charges.add(b.index);
+      }
+      if(b!==boss.hunter && i>24*5 && i<=24*27){
+        if(b.front.pos.distanceTo(player)>8)far++;
+        total++;
+      }
+      for(const other of boss.bodies)if(other.index>b.index){
+        for(const p of b.hull)for(const q of other.hull){
+          const gap=Math.hypot(p.point.x-q.point.x,p.point.z-q.point.z);
+          assert.ok(gap>.9*(p.radius*b.scale+q.radius*other.scale));
+        }
+      }
+    }
+  }
+  assert.equal(charges.size,8);
+  assert.ok(far/total>.85);
+});
+
+test("a circling crawler can defend itself locally but cannot launch a charge",t=>{
+  const b=spawn(t).bodies[0];
+  assert.equal(b.choose(new Vector3(0,0,10),false),undefined);
+  assert.equal(b.choose(new Vector3(0,0,3),false),"pincers");
+  assert.equal(b.choose(b.tail.tip,false),"sting");
+});
+
 for(const side of [-1,1])test("only the rear is guarded by a short, dodgeable sweep on side "+side,t=>{
   for(const dodge of [false,true]){
     const cues=[],actor=spawn(t,cues),b=actor.bodies[0],rib=b.back;

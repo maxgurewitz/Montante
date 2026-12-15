@@ -60,6 +60,8 @@ export class Crawler {
   readonly impulse=v();
   readonly stingTarget=v();
   readonly push=v();
+  readonly correction=v();
+  readonly hull:{point:T.Vector3;radius:number}[]=[];
   scale=1;
   speed=0;
   lastSwing=-1;
@@ -75,13 +77,39 @@ export class Crawler {
   constructor(readonly segments:Segment[],readonly head:ElderHead,public tail:StingTail,
     public hp:number,readonly index:number) {
     this.phase=2.39*index;
+    this.fitHull();
   }
   get front() {return this.segments[0];}
   get back() {return this.segments[this.segments.length-1];}
   get length() {return this.segments.length;}
   get damageScale() {return this.head.original ? 1 : .5;}
 
-  choose(player:T.Vector3):Attack|undefined {
+  // Track the actual animated ends as well as the whole spine. The
+  // radii include the reach of the walking hands and a clear strip of dirt.
+  fitHull() {
+    this.hull.length=0;
+    for(const r of this.segments)this.hull.push({point:r.pos,radius:2.03});
+    this.hull.push({point:this.head.skull.position,radius:1.62},
+      {point:this.tail.fork,radius:1.66});
+    for(const tip of this.tail.tips)this.hull.push({point:tip,radius:.98});
+  }
+
+  separateHull() {
+    const d=this.correction;
+    if(!d.lengthSq())return;
+    // Translate the articulated pose together, preserving joint lengths.
+    // Prior contact points stay in world space for the next swept hit.
+    for(const ring of this.segments)ring.pos.add(d);
+    this.visitSurface(mesh=>mesh.position.add(d));
+    this.head.mouth.add(d);
+    for(const tip of this.head.tips)tip.add(d);
+    this.tail.fork.add(d);
+    for(const tip of this.tail.tips)tip.add(d);
+    this.tail.tip.add(d);
+    d.set(0,0,0);
+  }
+
+  choose(player:T.Vector3,canCharge=true):Attack|undefined {
     const a=this.front,b=this.back;
     const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
     const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
@@ -90,7 +118,7 @@ export class Crawler {
     // Only guard the rump. Someone passing the tail can leave during
     // the windup, but lingering beside either hook invites a short sweep.
     if(rear<=tailRange && behind<=tailArc)return behind<.86 ? "sting" : "lash";
-    if(this.length>=8 && this.chargeRest<=0 && near>=5 && near<=14 && angle<.73)return "charge";
+    if(canCharge && this.chargeRest<=0 && near>=5 && near*this.scale<=14 && angle<.73)return "charge";
   }
 
   // Return the actual ring that carries a struck hand, head or tail.
@@ -121,6 +149,7 @@ export class CentipedeBoss {
   private regroup=false;
   private readonly pack:Crawler[]=[];
   private hunter?:Crawler;
+  private huntUntil=0;
   private readonly waypoint=v();
   private readonly look=v();
   private readonly focus=v();
@@ -176,6 +205,7 @@ export class CentipedeBoss {
     const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
     child.lastSwing=body.lastSwing;
     body.tail=fresh.tail;
+    body.fitHull();
     body.hp-=tailHp;
     body.legLosses=0;
     child.scale=body.scale;
@@ -363,6 +393,47 @@ export class CentipedeBoss {
   }
 
 
+  private spacePack() {
+    const pack=this.pack;
+    if(pack.length<2)return;
+    const mobility=(c:Crawler)=>(c.attack ? .14 : c===this.hunter ? .45 : 1)/Math.sqrt(c.length);
+    // Find the deepest conflict per pair. Move a whole crawler only
+    // once per pass so a long parallel flank doesn't multiply the shove.
+    for(let pass=0;pass<8;pass++){
+      let clear=true;
+      for(let i=0;i<pack.length;i++)for(let j=i+1;j<pack.length;j++){
+        const a=pack[i],b=pack[j];
+        const ax=a.correction.x-b.correction.x,az=a.correction.z-b.correction.z;
+        // Open the gap with the growing ends over the first few frames
+        // instead of teleporting both halves when a cut lands.
+        const growth=Math.min(a.head.age,a.tail.age,b.head.age,b.tail.age);
+        const margin=.42+.58*smooth(growth,0,.32);
+        let depth=.001,x=0,z=0;
+        for(const p of a.hull)for(const q of b.hull){
+          const dx=p.point.x-q.point.x+ax,dz=p.point.z-q.point.z+az;
+          const gap=(p.radius*a.scale+q.radius*b.scale)*margin;
+          const d2=dx*dx+dz*dz;
+          if(d2>=gap*gap)continue;
+          const d=Math.sqrt(d2);
+          if(gap-d<=depth)continue;
+          depth=gap-d;
+          x=d>1e-5 ? dx/d : cos(a.sector);
+          z=d>1e-5 ? dz/d : -sin(a.sector);
+        }
+        if(depth<=.001)continue;
+        clear=false;
+        const weightA=mobility(a);
+        const moveA=depth*weightA/(weightA+mobility(b));
+        a.correction.x+=x*moveA;
+        a.correction.z+=z*moveA;
+        b.correction.x-=x*(depth-moveA);
+        b.correction.z-=z*(depth-moveA);
+      }
+      if(clear)break;
+    }
+    for(const b of pack)b.separateHull();
+  }
+
   private surround(player:T.Vector3,dt:number) {
     const pack=this.pack;
     if(this.regroup) {
@@ -372,7 +443,7 @@ export class CentipedeBoss {
         b.sector=bearing(player,b.front.pos);
         pack.push(b);
       }
-      if(pack.length<2)return;
+      if(pack.length<2){this.hunter=undefined;return;}
       // Preserve circular order and choose the rotation of the formation
       // that requires the least displacement from the current bearings.
       pack.sort((a,b)=>a.sector-b.sector);
@@ -381,14 +452,17 @@ export class CentipedeBoss {
       for(let i=0;i<pack.length;i++)pack[i].sector=phase+i*spacing;
     }
     if(pack.length<2)return;
-    for(const b of pack)b.sector+=dt*.27;
-    // One closes in while the others work around the player's escape routes.
-    // Any fragment can punish a player who backs into its reach.
+    for(const b of pack)b.sector+=dt*.36;
+    // Keep one attacker through its approach and recovery. Do not let a
+    // defensive sting elsewhere steal its turn or start a second charge.
+    if(this.hunter?.hp && this.hunter.escape<=0 && (this.hunter.attack || this.time<this.huntUntil))return;
     this.hunter=undefined;
     for(let i=0;i<this.bodies.length;i++) {
       const b=this.bodies[(this.turn+i)%this.bodies.length];
       if(b.hp>0 && !b.attack && b.escape<=0 && b.cooldown<.55) {
         this.hunter=b;
+        this.turn=(b.index+1)%this.bodies.length;
+        this.huntUntil=this.time+4.8;
         break;
       }
     }
@@ -398,6 +472,10 @@ export class CentipedeBoss {
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
     b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
     if(kind==="charge")b.chargeRest=7;
+    if(this.hunter===b) {
+      const {windup,thrust,recover}=tempo[kind];
+      this.huntUntil=this.time+windup+thrust+recover;
+    }
     this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
   }
@@ -414,7 +492,7 @@ export class CentipedeBoss {
     const desired=bearing(origin,aim);
     const free=!attack && b.flinch<=0;
     const fleeing=free && b.escape>0;
-    const circling=free && !fleeing && this.pack.length>=2;
+    const circling=free && !fleeing && this.pack.length>=2 && b!==this.hunter;
     const retreat=free && !fleeing && !circling && b.cooldown>.24 && separation<3.75;
     const stalk=free && !fleeing && !circling && b.cooldown<=.24 && separation<4 && this.nextAttack>this.time;
     const orbit=(b.index%2 ? 1 : -1);
@@ -431,15 +509,14 @@ export class CentipedeBoss {
       const azimuth=bearing(player,origin);
       const gap=delta(azimuth,b.sector);
       // Advance along the circumference instead of cutting across the player.
-      const close=b===this.hunter && (Math.abs(gap)<.78 || separation>9);
       const step=azimuth+clamp(gap,-.98,.98);
-      const radius=close ? 2.82*scale : 4.25+.58*scale+.5*sin(this.time*1.68+b.phase);
+      const radius=9.1+.48*this.pack.length+.5*sin(this.time*1.68+b.phase);
       this.waypoint.set(player.x+sin(step)*radius,0,player.z+cos(step)*radius);
       yaw=bearing(origin,this.waypoint);
       pace=clamp(flat(origin,this.waypoint)*3.35,.47,10.46);
-      if(close && separation<3.62) {
+      if(separation<3.98 && Math.abs(delta(front.yaw,desired))<1.1) {
         yaw=desired;
-        pace=clamp((separation-3.06)*2,-2.5,1.55);
+        pace=-3.3;
       }
     }
     let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? 2.2 : 0);
@@ -657,16 +734,15 @@ export class CentipedeBoss {
       if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
     let hit:ReturnType<CentipedeBoss["contact"]>;
     if(active)this.surround(player,dt);
-    // Rotate initiative across all survivors. The other heads circle
-    // rather than starting a wall of simultaneous windups.
+    // Give the hunter first refusal, then allow local defensive strikes.
     if(active && this.time>=this.nextAttack) {
-      for(let i=0;i<this.bodies.length;i++){
-        const b=this.bodies[(i+this.turn)%this.bodies.length];
+      for(let i=-1;i<this.bodies.length;i++){
+        const b=i<0 ? this.hunter : this.bodies[i];
+        if(!b || (i>=0 && b===this.hunter))continue;
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        const kind=b.choose(player);
+        const kind=b.choose(player,this.pack.length<2 || b===this.hunter);
         if(!kind)continue;
         this.begin(b,kind,player);
-        this.turn=b.index+1;
         break;
       }
     }
@@ -689,9 +765,9 @@ export class CentipedeBoss {
       b.push.set(0,0,0);
       for(const other of this.bodies) {
         if(!other.hp || other===b)continue;
-        for(const ring of other.segments) {
-          const away=this.scratch.subVectors(b.front.pos,ring.pos);
-          const depth=1.41*(b.scale+other.scale)-away.length();
+        for(const p of other.hull) {
+          const away=this.scratch.subVectors(b.front.pos,p.point).setY(0);
+          const depth=2.65*b.scale+p.radius*other.scale+1.2-away.length();
           if(depth>0)b.push.addScaledVector(away.normalize(),2.61*depth);
         }
       }
@@ -701,6 +777,11 @@ export class CentipedeBoss {
       if(a?.kind==="charge")this.previousHead.copy(b.head.mouth);
       if(active)this.steer(b,player,dt);
       this.pose(b,dt,active ? player : undefined);
+    }
+    if(active)this.spacePack();
+    for(const b of this.bodies) {
+      if(!b.hp)continue;
+      const a=b.attack;
       b.head.gaze.track(player,dt);
       if(a && active) {
         const {windup}=a, {thrust,recover}=tempo[a.kind];
