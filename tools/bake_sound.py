@@ -750,6 +750,65 @@ for i in range(3):
     envelope = np.minimum(1, t/.003)*np.minimum(1, (.62-t)/.16)
     add("acidSplash"+str(i), np.tanh(.77*splash*envelope), clean_peak=.81)
 
+def centipede_cry(seed, length, contour, final=False):
+    """Two chitin resonances driven by uneven trains of scraping clicks."""
+    rng = np.random.default_rng(19015+seed)
+    t = np.arange(round(length*RATE))/RATE
+    u = t/length
+    pitch = np.interp(u, np.linspace(0, 1, len(contour)), contour)
+    knots = np.arange(0, length+.009, .009)
+    pitch *= np.interp(t, knots, rng.uniform(.955,1.045,len(knots)))
+    # A file scraping across a row of ridges gets quicker under pressure.
+    # Each strike excites two different chitin resonances. Let them beat
+    # against each other, then fray into a dry rattle as the cry gives out.
+    rub = np.interp(u, [0, .15, .64, .9, 1], [33, 94, 67, 45, 19])
+    rasp = np.zeros_like(t)
+    for ratio, level in [(1, .94), (1.43, .45)]:
+        flutter = np.interp(t, knots, rng.uniform(.78,1.22,len(knots)))
+        phase = np.cumsum(rub*flutter*ratio)/RATE
+        tooth = np.exp(-3.8*(phase % 1))
+        carrier = np.cumsum(2*np.pi/RATE*ratio*pitch*(1+.24*(flutter-1)+.059*np.sin(phase*2*np.pi)))
+        ring = np.sin(carrier)+.35*np.sin(2.06*carrier)+.18*np.sin(3.15*carrier)
+        rasp += level*((.16+.78*tooth)*ring+.4*tooth*band_noise(rng,t,1550,6200))
+    # A lower, fluttering throat follows the same gesture as the rasp.
+    throat = np.cumsum(2*np.pi/RATE*pitch*.31)
+    breath = .15*band_noise(rng,t,320,2300)+.13*band_noise(rng,t,2100,6100)
+    voice = rasp + .17*np.sin(throat+1.34*np.sin(1.54*throat)) + breath
+    chatter = np.cumsum(np.interp(t, knots, rng.uniform(8,41,len(knots))))/RATE
+    trill = .37+.63*(.5+.5*np.sin(2*np.pi*chatter))**.74
+    if final:
+        # Two catches, then a last sustained push that breaks off at the burst.
+        pressure = np.interp(u,[0,.06,.2,.29,.34,.44,.6,.7,.76,.93,1],
+                              [.42,.94,.79,.19,.67,.86,.9,.37,1,.91,.8])
+        # The final strain tightens into an uninterrupted shriek.
+        trill += (1-trill)*np.interp(u,[0,.31,.47,.63,.71,.87,1],[0,0,.57,.18,0,.68,0])
+    else:
+        pressure = np.interp(u,[0,.1,.42,.76,1],[.46,1,.89,.6,.2])
+    envelope = np.minimum(1,t/.012)*np.minimum(1,(length-t)/(.035 if final else .083))
+    return np.tanh(voice*1.35)*trill*pressure*envelope
+
+
+for i, (length, contour) in enumerate([
+    (.38, [850,1610,1730,1480,1390,760]),
+    (.44, [1380,1580,1400,1840,1750,1080,630]),
+    (.32, [1020,2070,1860,1490,790]),
+    (.47, [730,1540,1660,1490,1020,1500,720]),
+]):
+    add("centipedeSqueal"+str(i), centipede_cry(i,length,contour), clean_peak=.69)
+
+add("centipedeDeath", centipede_cry(4,1.82,
+    [580,1250,1450,1490,1180,1340,980,1340,1620,1730,1850,1850,1710,1100,1240,1540,1750,1770,1460,490],
+    final=True), clean_peak=.87)
+
+# The shell gives way first. A heavy liquid slap fans out into droplets.
+rng = np.random.default_rng(863)
+t = np.arange(round(.87*RATE))/RATE
+crack = band_noise(rng,t,1600,7600)*np.exp(-t/.024)
+slap = band_noise(rng,t,95,1150)*np.exp(-t/.094)
+spray = froth(rng,t,680,225,2700)*np.minimum(1,t/.055)*np.exp(-t/.31)
+burst = layer((0,.77,crack),(.006,.96,slap),(.011,1.06,weight(.44,218,47)),(.02,.77,spray))
+add("centipedeBurst", np.tanh(burst)*np.minimum(1,np.arange(len(burst))[::-1]/(.09*RATE)), clean_peak=.9)
+
 bank = np.concatenate(chunks).astype("<f4")
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
                 "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",

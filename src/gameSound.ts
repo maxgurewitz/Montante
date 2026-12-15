@@ -35,6 +35,7 @@ const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
 const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const acidJets = ["acidJet0", "acidJet1"] as const;
 const acidSplashes = ["acidSplash0", "acidSplash1", "acidSplash2"] as const;
+const centipedeCries = ["centipedeSqueal0","centipedeSqueal1","centipedeSqueal2","centipedeSqueal3"] as const;
 const beastNames=bestiary.map(entry=>entry.species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
@@ -108,6 +109,8 @@ export class GameSound {
   private lastDraw = -1;
   private lastFoot = -1;
   private lastCut = -1;
+  private lastSqueal = -1;
+  private elderCry?: AudioBufferSourceNode;
   private lastSwing = -1;
   private nextCinderBlast = 0;
   private mixer?: SpatialMixer;
@@ -248,6 +251,7 @@ export class GameSound {
     this.stopSlide();
     this.stopFairyVoice();
     this.mixer?.stopAll();
+    this.elderCry=undefined;
     this.drawing.clear();
     this.mouthVoices.clear();
     this.sprays.clear();
@@ -302,7 +306,7 @@ export class GameSound {
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
     // Keep the long, choreographed intakes in time with the animation.
-    const fixed = clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
+    const fixed = clip==="centipedeDeath" || clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
     if (skip >= duration) return;
@@ -578,12 +582,23 @@ export class GameSound {
     }
     return buffer;
   }
+  updateCentipedeDeath(mouth:Point,elapsed:number) {
+    // Rejoin the same cry after pause or unmute, without replaying its attack.
+    this.elderCry??=this.play("threat","centipedeDeath",mouth,1.04,1,0,{creature:true,follow:mouth,elapsed});
+  }
   centipede(cue:CentipedeCue,at:Point) {
     if(cue==="clack") {
       const ctx=this.context;
       if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
       const buffer=this.jawClack??=this.makeJawClack(ctx);
       this.mixer.play("threat",buffer,0,buffer.duration,at,1.04,.87+.17*Math.random(),0,{creature:true});
+    } else if(cue==="squeal") {
+      const count=centipedeCries.length;
+      this.lastSqueal=(this.lastSqueal+1+Math.floor(Math.random()*(count-1)))%count;
+      this.play("threat",centipedeCries[this.lastSqueal],at,.61,1,0,{creature:true});
+    } else if(cue==="burst") {
+      this.elderCry=undefined;
+      this.play("combat","centipedeBurst",at,1.17);
     } else if(cue==="hiss") {
       this.vocal(at,"serpentHead","Warning",at,at,.7,.81);
       this.play("threat","armor",at,.24,1.54);
@@ -598,10 +613,7 @@ export class GameSound {
       this.play("combat","claw",at,.68,.73);
     } else if(cue==="sting") this.play("threat","fang",at,.86,.82);
     else if(cue==="dig") this.contact("combat",impacts,at,1.13,.71);
-    else {
-      this.play("combat","woodBreak",at,.42,cue==="split" ? 1.51 : .72);
-      this.vocal(at,"serpentHead","Attack",at,at,.68,cue==="split" ? 1.2 : .61);
-    }
+    else if(cue==="split")this.play("combat","woodBreak",at,.36,1.51);
   }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {

@@ -267,5 +267,11 @@
   "acidJet1": [233.33669, 0.95],
   "acidSplash0": [234.34669, 0.62],
   "acidSplash1": [235.02669, 0.62],
-  "acidSplash2": [235.70669, 0.62]
+  "acidSplash2": [235.70669, 0.62],
+  "centipedeSqueal0": [236.38669, 0.38],
+  "centipedeSqueal1": [236.82669, 0.44],
+  "centipedeSqueal2": [237.32669, 0.32],
+  "centipedeSqueal3": [237.70669, 0.47],
+  "centipedeDeath": [238.23669, 1.82],
+  "centipedeBurst": [240.11669, 0.89]
 }

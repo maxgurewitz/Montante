@@ -237,7 +237,6 @@ function sprayHit(blow: Blow, lethal: boolean, wounds: EnemyWounds, receiver?:Bl
 function spillIchor(event:IchorEvent,point:T.Vector3,yaw:number) {
   takeSpill()?.ichor(event,point,yaw,elder?.wounds.blood);
   if(event==="burst")shake=Math.max(shake,.29);
-  if(event==="jet" || event==="burst")sound.cut(point,event==="jet" ? .46 : 1,true);
 }
 function recycleSpray(spill: BloodSpill) {
   spill.detach();
@@ -375,7 +374,7 @@ if (devFixtures) {
 }
 let boss: Chimera | undefined;
 let elder: CentipedeBoss | undefined;
-let elderDefeatTime = 0;
+let elderBurstAge = 0;
 function encounterBoss() { return elder ?? boss; }
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
@@ -630,8 +629,9 @@ function livingBossBody() {
 }
 
 function cameraOpponent() {
-  const actor=encounterBoss();
-  return mode === "playing" && actor && !actor.dead ? actor : undefined;
+  if(mode!=="playing")return;
+  if(elder && !firstBossDefeated)return elder;
+  return boss && !boss.dead ? boss : undefined;
 }
 
 function keeperCameraSubject() {
@@ -639,7 +639,7 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  return !!boss || !!(elder && !elder.dead) || !!rewardPending || !!keeperCameraSubject();
+  return !!boss || !!(elder && !firstBossDefeated) || !!rewardPending || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -744,7 +744,7 @@ function nextWave(staged = false) {
   boss=undefined;
   elder?.dispose();
   elder=undefined;
-  elderDefeatTime=0;
+  elderBurstAge=0;
   wave++;
   if (lightingStudy()) { queued=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
@@ -1834,7 +1834,6 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
     kills++;
     actor.wounds.highlight(killFlash.trigger(blast?.strike ?? strikeNumber,clock));
     dialogue.clear();
-    dialogue.say(fairyWords.elderVictory);
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
   sprayHit(blow,dismembered,actor.wounds,receiver);
   hud();
@@ -2935,13 +2934,18 @@ function finishBossEncounter(position:T.Vector3) {
   rewardPending=position.clone();
 }
 function updateElder(actor:CentipedeBoss,dt:number) {
+  if(actor.burstPending)sound.updateCentipedeDeath(actor.bodies[0].head.mouth,actor.bodies[0].defeat);
   const hit=actor.update(dt,player,health>0 && !actor.dead);
   if(hit)hurtHero(hit.damage,hit.source,{strength:1.12,direction:hit.direction,weight:hit.weight});
   if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
-  if(!actor.dead)return;
-  elderDefeatTime+=dt;
-  if(health>0 && !firstBossDefeated && elderDefeatTime>=.81 && !actor.burstPending)finishBossEncounter(actor.deathPosition);
-  if(elderDefeatTime>3.15) {
+  if(!actor.dead || actor.burstPending)return;
+  // Let the spray open up before the camera and fairy move to the reward.
+  elderBurstAge+=dt;
+  if(health>0 && !firstBossDefeated && elderBurstAge>=.5) {
+    dialogue.say(fairyWords.elderVictory);
+    finishBossEncounter(actor.deathPosition);
+  }
+  if(elderBurstAge>1.4) {
     actor.dispose();
     elder=undefined;
   }

@@ -109,6 +109,51 @@ test("the Elder's spatial clacks vary, reuse their samples and respect the game 
   assert.equal(heard.length,23);
 });
 
+test("centipede cuts vary and the louder final cry resumes in sync with the burst",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const clips=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const [start,length]=clips.centipedeDeath;
+  const at={x:3,z:-2},heard=[],sound=new GameSound(at,()=>0,()=>{});
+  sound.scene="game";
+  sound.context={state:"running"};
+  sound.bank={};
+  sound.mixer={stopAll(){},play(group,buffer,offset,duration,point,volume,rate,pan,placement){
+    assert.equal(point,at);
+    const voice={group,offset,duration,volume,rate,placement};
+    heard.push(voice);
+    return voice;
+  }};
+  for(let i=0;i<10;i++)sound.centipede("squeal",at);
+  const cuts=heard.slice();
+  assert.equal(cuts.length,10);
+  sound.updateCentipedeDeath(at,0);
+  sound.updateCentipedeDeath(at,.02);
+  assert.equal(heard.length,11);
+  const final=heard.at(-1);
+  assert.equal(final.offset,start);
+  assert.equal(final.duration,length);
+  assert.equal(final.rate,1);
+  assert.equal(final.placement.follow,at);
+  for(const [i,cut] of cuts.entries()){
+    assert.ok(cut.placement.creature && cut.group==="threat");
+    assert.notEqual(cut.offset,cuts[i-1]?.offset);
+    assert.ok(cut.duration/cut.rate<final.duration/3 && cut.volume<final.volume);
+  }
+  sound.stopEffects();
+  sound.muted=true;
+  sound.updateCentipedeDeath(at,.4);
+  assert.equal(heard.length,11);
+  sound.muted=false;
+  sound.updateCentipedeDeath(at,.76);
+  assert.equal(heard.at(-1).offset,start+.76);
+  assert.equal(heard.at(-1).duration,length-.76);
+  sound.centipede("burst",at);
+  assert.equal(heard.at(-1).offset,clips.centipedeBurst[0]);
+  assert.equal(heard.at(-1).group,"combat");
+});
+
 test("Minotaur hoof plants have varied split impacts and a separate ground layer",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());

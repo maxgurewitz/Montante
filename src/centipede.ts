@@ -8,6 +8,7 @@ import type { BladeVolume } from "./swordHitbox";
 import type { Blow } from "./sever";
 import type { PawContact } from "./groundDirt";
 import type { IchorEvent } from "./blood";
+import clips from "./combat-foley.json";
 import { groundY } from "./world";
 
 const {sin,cos,PI,hypot,atan2} = Math;
@@ -25,7 +26,9 @@ function vitality(length:number,original:boolean) {
   const forks=length/minimumLength-1;
   return (2+childHits)*forks+(original ? originalHits : childHits);
 }
-const deathJets=[3,1,2,0], burstTime=1.04;
+// The death cry plays at its baked rate. Keep the same timeline when
+// audio is muted, loading or unavailable, without waiting on a callback.
+const deathJets=[3,1,2,0], burstTime=clips.centipedeDeath[1];
 const crawlSpeed=1.2;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4, chargePeakSpeed=20, chargeRamp=.7;
@@ -51,7 +54,7 @@ function chargeProgress(phase:number) {
   return braking ? 1-travel : travel;
 }
 type Attack=keyof typeof tempo;
-export type CentipedeCue = Attack | "hiss" | "split" | "collapse" | "dig" | "clack";
+export type CentipedeCue = Attack | "hiss" | "split" | "squeal" | "burst" | "dig" | "clack";
 type Effects = {
   sound?(cue:CentipedeCue,position:T.Vector3):void;
   dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
@@ -87,6 +90,7 @@ export class Crawler {
   sector=0;
   flinch=0;
   defeat=0;
+  rupturing=false;
   attack?:Strike;
   readonly phase:number;
   constructor(readonly segments:Segment[],readonly head:ElderHead,public tail:StingTail,
@@ -296,10 +300,11 @@ export class CentipedeBoss {
     return hits;
   }
 
-  private collapse(body:Crawler,ring:Segment) {
+  private collapse(body:Crawler,ring:Segment,rupturing=false) {
     body.hp=0;
     body.attack=undefined;
-    if(!body.head.original)this.fx.ichor?.("death",ring.shell.position,ring.yaw);
+    body.rupturing=rupturing;
+    if(!rupturing)this.fx.ichor?.("death",ring.shell.position,ring.yaw);
   }
 
   damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,slam=false) {
@@ -328,18 +333,20 @@ export class CentipedeBoss {
       body.legLosses++;
     }
     const split=!minimal && body.legLosses===2;
+    // One cry per accepted cut, even if it also severs a limb or splits
+    // the crawler. The fatal blow to the original starts a sustained cry.
+    if(body.hp || !body.head.original)this.fx.sound?.("squeal",hit.point);
     if(body.hp===0) {
       this.regroup=true;
       this.deathPosition.copy(ring.pos);
-      this.collapse(body,ring);
+      this.collapse(body,ring,body.head.original);
       if(body.head.original) {
         // The brood falls with its source, even if it hasn't finished
         // splitting. Only the original awards the victory and reward.
         this.pack.length=0;
         this.hunter=body;
-        for(const child of this.bodies)if(child.hp>0)this.collapse(child,child.front);
+        for(const child of this.bodies)if(child.hp>0)this.collapse(child,child.front,true);
       } else if(body===this.hunter)this.passHunt();
-      this.fx.sound?.("collapse",ring.pos);
     } else if(split) {
       this.split(body);
     } else if(slam)this.stagger(body,hit.point);
@@ -675,7 +682,7 @@ export class CentipedeBoss {
     const extension=charge ? chargeProgress(phase) : smooth(phase,0,lash ? .55 : 1);
     const thrust=extension*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
     const fold=smooth(b.defeat,0,.53);
-    const sink=3.8*smooth(b.defeat,1.24,3.06);
+    const sink=b.rupturing ? 0 : 3.8*smooth(b.defeat,1.24,3.06);
     for(let i=0;i<b.length;i++){
       const ring=b.segments[i];
       const lift=charge ? -.073*load*Math.exp(-i*.55) :
@@ -789,16 +796,21 @@ export class CentipedeBoss {
   }
 
   private rupture(b:Crawler,dt:number) {
-    for(const [i,index] of deathJets.entries()) {
-      const at=.07+.218*i;
+    if(b.head.original)for(const [i,index] of deathJets.entries()) {
+      const at=burstTime*(.05+.26*i);
       if(b.defeat-dt>=at || b.defeat<at)continue;
       const ring=b.segments[index];
       this.fx.ichor?.("jet",ring.shell.position,ring.yaw+(i%2 ? 1 : -1)*1.23);
     }
     if(b.defeat<burstTime)return;
-    const center=this.here.lerpVectors(b.segments[1].shell.position,b.segments[2].shell.position,.5);
-    this.fx.ichor?.("burst",center,b.front.yaw);
-    this.fx.sound?.("collapse",center);
+    // A surviving child may still have a long, curved body. Distribute
+    // goo down its spine, but give the whole brood a single blast sound.
+    for(let i=0;i<b.length;i+=minimumLength) {
+      const ring=b.segments[i+1], next=b.segments[i+2];
+      const center=this.here.lerpVectors(ring.shell.position,next.shell.position,.5);
+      this.fx.ichor?.(b.head.original ? "burst" : "broodBurst",center,ring.yaw);
+      if(b.head.original)this.fx.sound?.("burst",center);
+    }
     b.visitSurface(part=>part.visible=false);
   }
 
@@ -824,13 +836,13 @@ export class CentipedeBoss {
     }
     for(const b of this.bodies) {
       if(!b.hp) {
-        if(b.defeat>=(b.head.original ? burstTime : 3.06))continue;
+        if(b.defeat>=(b.rupturing ? burstTime : 3.06))continue;
         b.head.gaze.stop();
         b.defeat+=dt;
         for(const ring of b.segments)ring.pos.addScaledVector(b.impulse,dt);
         b.impulse.multiplyScalar(Math.exp(-4.5*dt));
         this.pose(b,dt);
-        if(b.head.original)this.rupture(b,dt);
+        if(b.rupturing)this.rupture(b,dt);
         continue;
       }
       b.scale=damp(b.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);

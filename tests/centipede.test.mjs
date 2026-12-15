@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
+import clips from "../src/combat-foley.json" with {type:"json"};
 import { TextureLoader, Texture, Vector3, Quaternion, Matrix4, Scene, PerspectiveCamera } from "three";
 
 let server, CentipedeBoss, blastBlow, SwordHitbox;
@@ -30,7 +31,7 @@ function cut(actor,body,index,strike,amount=1,slam=false) {
 }
 
 test("two distinct sweeps through the same ring take both arms but split at the midpoint",t=>{
-  const boss=spawn(t),first=boss.bodies[0], oldTail=first.tail;
+  const cues=[],boss=spawn(t,cues),first=boss.bodies[0], oldTail=first.tail;
   const segment=first.segments[4],pos=segment.shell.position;
   const sweep=new SwordHitbox();
   const at=x=>new Matrix4().makeTranslation(pos.x+x,pos.y-.85,pos.z);
@@ -41,6 +42,8 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   assert.equal(hits[0].index,4);
   const {blow,patch}=blastBlow(pos,hits[0].point);
   assert.deepEqual(boss.damage(hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false});
+  assert.equal(boss.damage(hits[0],1,blow,patch,patch,2),undefined);
+  assert.deepEqual(cues,["squeal"]);
   assert.equal(boss.hp,boss.maximum-1);
   assert.equal(first.length,32);
   assert.equal(boss.maximum,38);
@@ -49,6 +52,7 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   const again=boss.bladeContacts(sweep,3,()=>true);
   assert.equal(again[0].index,4);
   assert.ok(boss.damage(again[0],1,blow,patch,patch,3).split);
+  assert.deepEqual(cues,["squeal","squeal","split"]);
   assert.equal(boss.hp,boss.maximum-2);
   assert.equal(segment.arms.length,0);
   assert.deepEqual(boss.bodies.map(b=>b.length),[16,16]);
@@ -408,8 +412,8 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
 });
 
 test("the tenth hit on the original kills all seven children even after every limb is gone",t=>{
-  const spills=[];
-  const boss=spawn(t,[],{ichor:event=>spills.push(event)}),original=boss.bodies[0];
+  const spills=[],cues=[];
+  const boss=spawn(t,cues,{ichor:event=>spills.push(event)}),original=boss.bodies[0];
   for(let i=0;i<14;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
     cut(boss,longest,longest.length/2,i);
@@ -421,12 +425,16 @@ test("the tenth hit on the original kills all seven children even after every li
   spills.length=0;
   assert.ok(cut(boss,original,0,23).killed);
   assert.equal(boss.hp,0);
-  assert.deepEqual(spills,Array(7).fill("death"));
+  assert.equal(cues.filter(c=>c==="squeal").length,23);
+  assert.deepEqual(spills,[]);
+  for(let i=0;i<150;i++)boss.update(1/60,new Vector3(),false);
+  assert.equal(spills.filter(s=>s==="broodBurst").length,7);
+  assert.equal(cues.filter(c=>c==="burst").length,1);
 });
 
-test("five slams kill the smallest original, collapse surviving long children and leave a single final burst",t=>{
-  const spills=[];
-  const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
+test("the brood bursts together at the end of the original's cry, even without audio playback",t=>{
+  const spills=[],cues=[];
+  const boss=spawn(t,cues,{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
   for(let i=0;i<6;i++)cut(boss,body,0,i);
   assert.equal(body.length,4);
   assert.equal(body.hp,10);
@@ -438,6 +446,7 @@ test("five slams kill the smallest original, collapse surviving long children an
   cut(boss,other,0,6);
   assert.ok(cut(boss,other,2,7).killed);
   assert.equal(spills.at(-1)[0],"death");
+  assert.equal(cues.at(-1),"squeal");
   spills.length=0;
   for(let i=0;i<4;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
   assert.equal(body.hp,2);
@@ -448,21 +457,26 @@ test("five slams kill the smallest original, collapse surviving long children an
   assert.ok(boss.burstPending && boss.dead);
   assert.equal(boss.hp,0);
   assert.deepEqual(boss.deathPosition,body.front.pos);
-  assert.deepEqual(spills.map(s=>s[0]),["death","death"]);
+  assert.deepEqual(spills,[]);
   for(const child of survivors) {
     assert.ok(!child.hp && !child.attack);
     assert.equal(cut(boss,child,0,12),undefined);
     assert.equal(boss.separate(child.front.pos.clone()),false);
   }
-  spills.length=0;
-  for(let i=0;i<27;i++)assert.equal(boss.update(1/30,new Vector3(3,0,2),false),undefined);
+  const step=1/30, duration=clips.centipedeDeath[1];
+  for(let i=0;i<Math.ceil(duration/step)-1;i++)assert.equal(boss.update(step,new Vector3(3,0,2),false),undefined);
   assert.deepEqual(spills.map(s=>s[0]),Array(4).fill("jet"));
   assert.ok(new Set(spills.map(s=>Math.round(s[1].z))).size>=3);
-  assert.ok(body.head.skull.visible);
-  for(let i=0;i<70;i++)boss.update(1/30,new Vector3(3,0,2),false);
-  assert.equal(spills.length,5);
-  assert.equal(spills.at(-1)[0],"burst");
+  assert.ok(boss.burstPending && !cues.includes("burst"));
+  for(const b of [body,...survivors])assert.ok(b.head.skull.visible);
+  boss.update(step,new Vector3(),false);
+  assert.deepEqual(spills.slice(4).map(s=>s[0]),["burst",...Array(6).fill("broodBurst")]);
+  assert.equal(cues.at(-1),"burst");
   assert.ok(!boss.burstPending && boss.dead);
+  for(const b of [body,...survivors])b.visitSurface(part=>assert.ok(!part.visible));
+  for(let i=0;i<70;i++)boss.update(1/30,new Vector3(3,0,2),false);
+  assert.equal(spills.length,11);
+  assert.equal(cues.filter(c=>c==="burst").length,1);
   for(const b of boss.bodies)b.visitSurface(part=>assert.ok(!part.visible));
 });
 
