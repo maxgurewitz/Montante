@@ -271,23 +271,37 @@ function hand(s:Carving) {
     [-.268,-.06,.34,.003,.003]],bone,6,5,.34);
 }
 
-// The tail is a chain of flexible overlapping rings with a hooked, polished sting.
-function tailLink(s:Carving) {
-  s.form([[0,0,-.24,.16,.147],[0,0,.153,.304,.268],[0,0,.67,.275,.247],
-    [0,0,1.11,.167,.147]],0x56292b,14,7,.41);
-  s.form([[0,0,.231,.295,.264],[0,0,.347,.33,.29],[0,0,.522,.307,.273]],0xb5612d,15,3,.38);
-  s.form([[0,.19,.217,.089,.094],[0,.31,.419,.073,.076],
-    [0,.396,.774,.004,.009]],0xc58a49,8,4,.4);
+// A short terminal shield, then a pair of long jointed legs. The sockets
+// sit under the trailing lip. Each limb darkens at its articulations.
+function tailShield(s:Carving) {
+  s.form([[0,0,-.28,.42,.29],[0,.017,.05,.60,.414],[0,.04,.41,.556,.37],
+    [0,.039,.78,.398,.281],[0,.017,1.03,.318,.188],[0,0,1.09,.16,.12]],shell,24,15,.57);
+  for(const k of sides) {
+    s.form([[k*.17,-.034,.51,.134,.109],[k*.211,.001,.76,.19,.169],
+      [k*.208,-.024,1.02,.149,.121],[k*.18,-.035,1.14,.039,.061]],tendon,12,8,.44);
+  }
 }
 
+function tailLink(s:Carving) {
+  s.form([[0,0,-.094,.05,.051],[0,0,.029,.134,.12],[0,0,.204,.139,.129],
+    [0,.011,.56,.112,.099],[0,.008,.884,.092,.082],[0,0,.965,.105,.094],
+    [0,0,1.064,.038,.04]],tendon,15,16,.53);
+  // A small backward tooth on the underside of the first joint.
+  s.form([[0,-.068,.61,.048,.041],[0,-.134,.78,.034,.038],
+    [0,-.177,.852,.004,.003]],shell,8,6,.52);
+}
+
+function tailShank(s:Carving) {
+  s.form([[0,0,-.092,.04,.04],[0,0,.025,.106,.094],[0,.001,.115,.093,.085],
+    [0,.006,.57,.064,.054],[0,0,.887,.057,.051],[0,0,.966,.069,.055],
+    [0,0,1.047,.036,.034]],bone,12,14,.46);
+}
+
+export const stingPoint:Point=[0,-.118,1];
 function barb(s:Carving) {
-  s.form([[0,0,-.25,.094,.075],[0,.015,.02,.271,.264],[0,.057,.295,.242,.235],
-    [0,.017,.472,.137,.149],[0,-.031,.521,.07,.082]],0x893a25,16,11,.52);
-  for(const k of sides)s.thread([[k*.188,-.042,-.045],[k*.224,.105,.154],
-    [k*.151,.143,.369],[k*.072,.047,.505]],.036,0xe5943d,.24);
-  s.form([[0,0,.367,.167,.154],[0,-.05,.568,.112,.131],[0,-.159,.74,.072,.088],
-    [0,-.316,.873,.032,.045],[0,-.50,.958,.003,.005]],0x251620,13,11,.62);
-  s.thread([[0,.133,.418],[0,.063,.599],[0,-.111,.815],[0,-.483,.962]],.023,bone,.35);
+  s.form([[0,0,-.09,.028,.031],[0,0,.002,.068,.064],[0,.006,.134,.058,.054],
+    [0,.019,.439,.041,.038],[0,.009,.626,.034,.031],[0,-.008,.736,.039,.037],
+    [0,-.044,.882,.024,.023],[...stingPoint,.002,.003]],bone,12,18,.58);
 }
 
 function neck(s:Carving) {
@@ -311,7 +325,7 @@ function stump(s:Carving) {
   }
 }
 
-const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), feeler, pincer, trunk, upper, forearm, hand, tailLink, barb, neck, stump };
+const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];

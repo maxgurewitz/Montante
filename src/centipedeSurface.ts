@@ -1,6 +1,6 @@
 // One shader for all the articulated links, including a detached arm. All
 // coordinates live in the rigid part's frame so texture follows the joint.
-export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7, feeler:8, stump:9} as const;
+export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7, feeler:8, stump:9, tailShield:10, tailShank:11} as const;
 
 export const elderMaterial = /* glsl */`
 #ifdef CENTIPEDE_SHELL
@@ -91,9 +91,22 @@ vec3 elderSkin(vec3 p,float finish,vec3 tint,out float gloss) {
     float joint=smoothstep(.03,.39,p.z)*(1.-smoothstep(.83,.98,p.z));
     return mix(vec3(.028,.006,.002),amber,joint)*elderGrain(rib);
   }
-  if(kind==${elderPart.barb}. && p.z>.48) {
+  if(kind==${elderPart.tailShield}.) {
+    gloss=.96;
+    return mix(jet,vec3(.135,.019,.002),smoothstep(.79,.99,p.z))*elderGrain(dark);
+  }
+  if(kind==${elderPart.tailLink}.) {
+    vec3 root=mix(vec3(.044,.004,.002),amber,smoothstep(.19,.82,p.z));
+    return root*elderGrain(rib)*(.42+.58*smoothstep(0.,.062,abs(p.z-.945)));
+  }
+  vec3 gold=vec3(.92,.439,.045);
+  if(kind==${elderPart.tailShank}.) {
+    return mix(amber,gold,smoothstep(.0,.75,p.z))*elderGrain(rib)
+      *(.42+.58*smoothstep(.01,.076,abs(p.z-.918)));
+  }
+  if(kind==${elderPart.barb}.) {
     gloss=.94;
-    return mix(jet,amber,smoothstep(.61,.92,p.z))*elderGrain(rib);
+    return mix(gold,jet,smoothstep(.60,.78,p.z))*elderGrain(rib);
   }
   float band=smoothstep(.23,.32,p.z)*(1.-smoothstep(.42,.51,p.z));
   return mix(jet,amber,band)*elderGrain(rib);

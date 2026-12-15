@@ -1,7 +1,7 @@
 import * as T from "three";
 import { FurSpring } from "./fur";
 import { ChimeraEyes } from "./chimeraEyes";
-import { elderHinge, elderEyes, feelerRoot, pincerTip, type CentipedeSculpt } from "./centipedeSculpt";
+import { elderHinge, elderEyes, feelerRoot, pincerTip, stingPoint, type CentipedeSculpt } from "./centipedeSculpt";
 import type { Blow } from "./sever";
 import { groundY } from "./world";
 
@@ -277,53 +277,65 @@ export class ElderHead {
 
 export class StingTail {
   readonly parts:T.Mesh[];
-  readonly barb:T.Mesh;
+  readonly barbs:T.Mesh[];
+  readonly tips=[v(),v()];
+  readonly previousTips=[v(),v()];
   readonly tip=v();
-  readonly previousTip=v();
-  private readonly p=v();
-  private readonly q=v();
-  private readonly start=v();
+  readonly fork=v();
+  private readonly shield:T.Mesh;
+  private readonly roots:T.Mesh[];
+  private readonly shanks:T.Mesh[];
+  private readonly base=v();
+  private readonly knee=v();
+  private readonly ankle=v();
   private readonly end=v();
   private readonly forward=v();
   private readonly sideways=v();
   age=2;
   yaw=0;
   constructor(model:CentipedeSculpt) {
-    this.barb=model.part("barb");
-    this.parts=[...Array.from({length:5},()=>model.part("tailLink")),this.barb];
+    this.shield=model.part("tailShield");
+    this.roots=[model.part("tailLink"),model.part("tailLink")];
+    this.shanks=[model.part("tailShank"),model.part("tailShank")];
+    this.barbs=[model.part("barb"),model.part("barb")];
+    this.parts=[this.shield,...this.roots,...this.shanks,...this.barbs];
   }
 
   pose(last:Segment,size:number,time:number,load:number,thrust:number,target:T.Vector3,fold:number,lash:number) {
-    this.previousTip.copy(this.tip);
     const r=size*(.015+.985*smooth(this.age,.015,.47));
-    const sway=.35*sin(2.17*time)*(1-load)*(1-thrust);
-    const yaw=this.yaw+sway;
-    const lift=1-fold;
+    const rest=(1-load)*(1-thrust)*(1-fold);
+    const yaw=this.yaw+.105*sin(3.27*time)*rest;
     this.forward.copy(forward).applyAxisAngle(up,yaw);
     this.sideways.set(cos(yaw),0,-sin(yaw));
-    this.start.copy(last.shell.position);
-    this.end.copy(this.start).addScaledVector(this.forward,r*(1.36+.15*cos(time*2.8)-.71*load));
-    this.end.y+=r*lift*(1.15+.22*sin(time*3.1)+.84*load);
-    this.end.lerp(target,thrust);
-    this.p.copy(this.start);
-    for(let i=0;i<5;i++){
-      const u=(i+1)/5, bow=sin(PI*u);
-      this.q.lerpVectors(this.start,this.end,u);
-      // Arch backward and then fold over the venom sac. The curl unrolls
-      // progressively towards the tip as the committed point is stabbed.
-      this.q.addScaledVector(this.forward,r*bow*(.72+.35*load)*(1-thrust));
-      this.q.addScaledVector(this.sideways,r*bow*.163*sin(time*3-u*4)*(1-thrust));
-      // The thick root leads the hook and the thin end trails the turn.
-      if(lash)this.q.addScaledVector(this.sideways,-lash*r*bow*(.63*load+.48*thrust));
-      this.q.y+=bow*r*lift*(.369+.61*u+.33*load-.35*thrust);
-      span(this.parts[i],this.p,this.q,r*(1.13-.098*i),yaw);
-      this.p.copy(this.q);
+    // The black terminal plate stays in line with the abdomen while the
+    // two red sockets pivot and the amber joints spread apart above it.
+    const spine=last.yaw+PI;
+    this.fork.set(0,-.088,.965).multiplyScalar(r).applyAxisAngle(up,spine).add(last.shell.position);
+    span(this.shield,last.shell.position,this.fork,r,spine);
+    for(let i=0;i<2;i++){
+      const k=i*2-1;
+      const tremor=sin(time*6.3+k*1.52)+.39*sin(time*13.4+k*.5);
+      this.previousTips[i].copy(this.tips[i]);
+      this.base.set(k*.204,-.016,-.102).multiplyScalar(r).applyAxisAngle(up,spine).add(this.fork);
+      this.end.copy(this.fork).addScaledVector(this.forward,r*(1.96-.85*load+.096*rest*tremor));
+      this.end.y=groundY+r*(.187+.092*rest*tremor+1.46*load);
+      this.end.lerp(target,thrust).addScaledVector(this.sideways,k*r*
+        ((1.01+.09*rest*tremor+.28*load)*(1-thrust)+.208*thrust)*(1-.65*fold));
+
+      // Lead the sweep with the knee and snap the distal hook after it.
+      this.knee.lerpVectors(this.base,this.end,.42);
+      this.knee.addScaledVector(this.sideways,r*(k*(.13+.29*load)-lash*.52*(load+thrust)));
+      this.knee.y+=r*(1-fold)*(.80+.058*rest*tremor+.23*load-.54*thrust);
+      this.ankle.lerpVectors(this.knee,this.end,.55);
+      this.ankle.addScaledVector(this.sideways,r*(.103*k-lash*.14*thrust));
+      this.ankle.y+=r*(1-fold)*(.188+.09*load-.133*thrust);
+      span(this.roots[i],this.base,this.knee,r,yaw);
+      span(this.shanks[i],this.knee,this.ankle,r,yaw);
+      const barb=this.barbs[i];
+      span(barb,this.ankle,this.end,r,yaw);
+      barb.updateMatrix();
+      this.tips[i].set(...stingPoint).applyMatrix4(barb.matrix);
     }
-    this.barb.position.copy(this.end);
-    this.barb.scale.setScalar(r);
-    this.barb.rotation.set((.35-.61*load+(lash ? -.23 : .206)*thrust)*lift,yaw,
-      .12*sin(time*4.1)+lash*.92*thrust,"YXZ");
-    this.barb.updateMatrix();
-    this.tip.set(0,-.50,.958).applyMatrix4(this.barb.matrix);
+    this.tip.lerpVectors(this.tips[0],this.tips[1],.5);
   }
 }

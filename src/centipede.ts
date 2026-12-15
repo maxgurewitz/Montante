@@ -301,7 +301,7 @@ export class CentipedeBoss {
     let nearest=reach, result:T.Vector3|undefined;
     for(const body of this.bodies) {
       if(!body.hp)continue;
-      for(const part of [body.head.skull, ...body.segments.map(s=>s.shell),body.tail.barb]) {
+      for(const part of [body.head.skull, ...body.segments.map(s=>s.shell),...body.tail.barbs]) {
         const d=part.position.distanceTo(from);
         if(d<nearest && inArc(part.position)){nearest=d;result=part.position;}
       }
@@ -314,7 +314,7 @@ export class CentipedeBoss {
     for(const p of points)p.copy(center);
     let n=0;
     for(const b of this.bodies)if(b.hp>0) {
-      for(const tip of [b.head.skull.position,b.tail.barb.position]) {
+      for(const tip of [b.head.skull.position,b.tail.tip]) {
         if(n<points.length && flat(tip,center)<7)points[n++].copy(tip);
       }
     }
@@ -399,7 +399,7 @@ export class CentipedeBoss {
     // to curl the long spine. Keep the final flick equally fast.
     const windup=tempo[kind].windup+(kind==="lash" ? .62*smooth(flat(b.back.pos,player)/b.scale,9,15) : 0);
     b.attack={kind,windup,age:0,target:player.clone(),spent:false,hook:kind==="lash" ? planHook(b,player) : undefined};
-    this.fx.sound?.("hiss",kind==="pincers" ? b.head.mouth : b.tail.barb.position);
+    this.fx.sound?.("hiss",kind==="pincers" ? b.head.mouth : b.tail.tip);
     this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
   }
 
@@ -492,7 +492,7 @@ export class CentipedeBoss {
       const rest=back.yaw+PI;
       const aim=rest+delta(rest,yaw)*weight;
       b.tail.yaw+=clamp(delta(b.tail.yaw,aim),-10*dt,10*dt);
-      const reach=clamp(flat(back.pos,attack.target)/scale-.76,.31,3.54)*scale;
+      const reach=clamp(flat(back.pos,attack.target)/scale,.96,4.15)*scale;
       b.stingTarget.set(back.pos.x+sin(yaw)*reach,groundY+1.39*scale,back.pos.z+cos(yaw)*reach);
       return;
     }
@@ -500,7 +500,7 @@ export class CentipedeBoss {
     const angle=delta(b.tail.yaw,tailAim);
     b.tail.yaw+=clamp(angle*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
     if(attack?.kind==="sting") {
-      const reach=clamp(flat(back.pos,attack.target)/scale-.54,.42,3.51)*scale;
+      const reach=clamp(flat(back.pos,attack.target)/scale,.96,4.05)*scale;
       b.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+.956*scale,back.pos.z+cos(tailAim)*reach);
     }
   }
@@ -544,23 +544,33 @@ export class CentipedeBoss {
     if(a.spent || phase<(lash ? .35 : .48) || phase>1.25)return;
     const sting=a.kind!=="pincers";
     const r=b.scale;
-    const p=sting ? b.tail.tip : b.head.mouth;
-    // Test the closing space between the jaws, including the route from
-    // the mouth to the tips. Sweep the moving barb between frames so a
-    // fast lateral pass doesn't tunnel through the player on slow devices.
-    if(lash)this.line.set(b.tail.previousTip,p).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);
-    else if(sting)this.touch.copy(p);
-    else {
+    // Each hook can sweep across the player between frames. The pair
+    // shares a single hit, but the empty space between them cannot hit.
+    let source=b.head.skull, hook=-1;
+    if(sting) {
+      for(let i=0;i<2;i++){
+        const p=b.tail.tips[i];
+        this.line.set(b.tail.previousTips[i],p).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);
+        if(flat(this.touch,player)>.56*r+.24 || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)continue;
+        source=b.tail.barbs[i];
+        hook=i;
+        break;
+      }
+      if(hook<0)return;
+    } else {
       this.here.lerpVectors(b.head.tips[0],b.head.tips[1],.5);
-      this.line.set(p,this.here).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);
+      const mouth=b.head.mouth;
+      this.line.set(mouth,this.here).closestPointToPoint(this.scratch.copy(player).setY(mouth.y),true,this.touch);
+      if(flat(this.touch,player)>.69*r+.24 || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
     }
-    if(flat(this.touch,player)>(sting ? .62 : .69)*r+.24 ||
-      this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
     a.spent=true;
     const from=sting ? b.back.pos : b.front.pos;
     const direction=new T.Vector2(player.x-from.x,player.z-from.z).normalize();
-    if(lash)direction.set(p.x-b.tail.previousTip.x,p.z-b.tail.previousTip.z).normalize();
-    return {source:sting ? b.tail.barb : b.head.skull,direction,
+    if(lash){
+      const p=b.tail.tips[hook],prev=b.tail.previousTips[hook];
+      direction.set(p.x-prev.x,p.z-prev.z).normalize();
+    }
+    return {source,direction,
       damage:Math.round((sting ? 26 : 19)*Math.min(1,r)),
       weight:sting ? heavyAttacks.acid : bossStagger};
   }
@@ -571,7 +581,7 @@ export class CentipedeBoss {
       if(!a || a.kind==="pincers")continue;
       const windup=a.age/a.windup, release=(a.age-a.windup)/tempo[a.kind].thrust;
       const strength=heavyHeat(windup,release);
-      if(strength>0)heat.pulseAt(b.tail.barb.position,.89*b.scale,1.85*windup,strength);
+      if(strength>0)heat.pulseAt(b.tail.tip,.89*b.scale,1.85*windup,strength);
     }
   }
 
@@ -627,7 +637,7 @@ export class CentipedeBoss {
         const {windup}=a, {thrust,recover}=tempo[a.kind];
         if(a.age>=windup && a.age-dt<windup){
           const end=a.kind==="pincers" ? b.front : b.back;
-          this.fx.sound?.(a.kind,a.kind==="pincers" ? b.head.mouth : b.tail.barb.position);
+          this.fx.sound?.(a.kind,a.kind==="pincers" ? b.head.mouth : b.tail.tip);
           this.fx.dirt?.(end.pos,"push",end.yaw,3.5);
         }
         if(a.kind==="sting" && a.age>=windup+thrust && a.age-dt<windup+thrust) {

@@ -109,7 +109,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   for(const [i,b] of boss.bodies.entries()) {
     assert.ok(b.front.pos.distanceTo(positions[i])>.65);
     assert.ok(b.scale<.85);
-    assert.ok(b.head.skull.scale.x>.8 && b.tail.barb.scale.x>.65);
+    assert.ok(b.head.skull.scale.x>.8 && b.tail.barbs.every(h=>h.scale.x>.65));
     assert.ok(b.head.skull.position.distanceTo(b.tail.tip)>1);
   }
   for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
@@ -124,6 +124,24 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
   assert.ok(boss.bones.every(({node})=>!node.visible));
+});
+
+test("the two terminal legs spread low, lift together and stab with the actual hooks",t=>{
+  const boss=spawn(t),b=boss.bodies[0],{barbs,tips}=b.tail;
+  assert.equal(new Set(barbs).size,2);
+  const spread=()=>tips[0].distanceTo(tips[1])/b.scale;
+  assert.ok(spread()>1.6 && tips.every(p=>p.y<b.back.shell.position.y));
+  const player=b.back.pos.clone().addScaledVector(new Vector3(Math.sin(b.back.yaw),0,Math.cos(b.back.yaw)),-3);
+  b.cooldown=0;
+  for(let i=0;i<56;i++)boss.update(1/60,player,true);
+  assert.ok(spread()>2 && tips.every(p=>p.y>b.back.shell.position.y));
+  const hits=[];
+  for(let i=0;i<16;i++){
+    const hit=boss.update(1/60,player,true);
+    if(hit)hits.push(hit.source);
+  }
+  assert.ok(spread()<.55 && barbs.includes(hits[0]));
+  assert.equal(hits.length,1);
 });
 
 for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end, telegraphs, hits once and can be sidestepped",t=>{
