@@ -291,11 +291,12 @@ const entryVelocity = new T.Vector2();
 const slashSteps = new SlashSteps();
 let attackTime = 0,
   attack = swingTiming(0, 0);
+const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
-  { id: "centipede", label: "Centipede boss", wave: 5 },
+  { id: "centipede", label: centipedeName, wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, startingRewards: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, startingRewards: ["gale-gloves"] },
@@ -590,7 +591,7 @@ function hud() {
   bossHud.hidden=!opponent || opponent.dead;
   el("orbit-hint").hidden=cameraLocked();
   if(opponent) {
-    el("boss-name").textContent=elder ? "The Many-Handed Elder" : "The Hollow Chimera";
+    el("boss-name").textContent=elder ? centipedeName : "The Hollow Chimera";
     const meter=el("boss-meter");
     meter.setAttribute("aria-valuemax",String(opponent.maximum));
     meter.setAttribute("aria-valuenow",String(opponent.hp));
@@ -758,7 +759,7 @@ function nextWave(staged = false) {
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const entry=new T.Vector3();
     const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3);
-    // The Elder's face looks along local +Z, opposite the Chimera rig.
+    // The centipede's face looks along local +Z, opposite the Chimera rig.
     // Reserve room for concurrent split pools and the original head's
     // death sequence without charging normal runs for those extra buffers.
     while(spareSprays.length+hitSprays.length<16)spareSprays.push(new BloodSpill(scene));
