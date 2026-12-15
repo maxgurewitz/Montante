@@ -48,9 +48,9 @@ Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside 
 
 In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab or make a short sweep if you linger near the rear.
 
-Each crawler splits evenly after losing any two legs. The halves flee, then surround you at a distance. One crawler pursues you for ten seconds while the others circle and defend themselves if you get close. It can charge once during its turn and keep attacking up close. A lone crawler can charge whenever its normal cooldown expires. The original head keeps its size. The others have smaller faces and solid black eyes, and deal half damage.
+Each crawler splits evenly after losing any two legs. The halves flee briefly, then the original head pursues you while its offspring circle and defend themselves at close range. The original can charge once per ten-second window while any children live. Alone, it can charge again after seven seconds. Look for the full-sized head. The smaller heads have solid black eyes and deal half damage.
 
-The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size each takes two hits to kill, except for the original, which takes four ordinary hits or two jumping slams. The health bar counts the whole brood. The reward lift appears when all are dead.
+The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes ten ordinary hits or five jumping slams to kill. Each child takes two hits. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
 Turkey vultures can appear in regular waves only after you defeat the first Chimera. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
 

@@ -38,7 +38,7 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   assert.deepEqual(boss.damage(hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false});
   assert.equal(boss.hp,boss.maximum-1);
   assert.equal(first.length,32);
-  assert.equal(boss.maximum,32);
+  assert.equal(boss.maximum,38);
   assert.equal(segment.arms.length,1);
   assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
   const again=boss.bladeContacts(sweep,3,()=>true);
@@ -107,7 +107,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
   assert.equal(boss.bones.length,count);
-  assert.deepEqual(boss.bodies.map(b=>b.hp),[4,2,2,2,2,2,2,2]);
+  assert.deepEqual(boss.bodies.map(b=>b.hp),[10,2,2,2,2,2,2,2]);
   for(const {node} of boss.bones) {
     if(node.name==="centipede-stump" && !node.visible)continue;
     assert.ok(node.visible);
@@ -125,12 +125,13 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
     assert.ok(b.head.skull.position.distanceTo(b.tail.tip)>1);
   }
   for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
-  for(let i=0;i<4;i++)assert.equal(cut(boss,boss.bodies[0],0,18+i,5).killed,i===3);
-  assert.ok(!boss.dead);
   for(const b of boss.bodies.slice(1)){
     assert.ok(!cut(boss,b,1,22,5,true).killed);
     assert.ok(cut(boss,b,2,23,.25).killed);
   }
+  assert.equal(boss.hp,10);
+  assert.ok(!boss.dead);
+  for(let i=0;i<10;i++)assert.equal(cut(boss,boss.bodies[0],0,24+i,5).killed,i===9);
   assert.equal(boss.bodies.length,8);
   assert.equal(boss.hp,0);
   assert.ok(boss.dead);
@@ -307,12 +308,29 @@ for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges
   }
 });
 
-test("two slams kill the smallest original, with staggered jets and a final burst independent of survivors",t=>{
+test("the tenth hit on the original kills all seven children even after every limb is gone",t=>{
+  const spills=[];
+  const boss=spawn(t,[],{ichor:event=>spills.push(event)}),original=boss.bodies[0];
+  for(let i=0;i<14;i++){
+    const longest=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
+    cut(boss,longest,longest.length/2,i);
+  }
+  for(let i=0;i<9;i++)assert.ok(!cut(boss,original,0,14+i).killed);
+  assert.ok(original.segments.every(s=>s.arms.length===0));
+  assert.equal(boss.hp,15);
+  assert.ok(boss.bodies.every(b=>b.hp>0));
+  spills.length=0;
+  assert.ok(cut(boss,original,0,23).killed);
+  assert.equal(boss.hp,0);
+  assert.deepEqual(spills,Array(7).fill("death"));
+});
+
+test("five slams kill the smallest original, collapse surviving long children and leave a single final burst",t=>{
   const spills=[];
   const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
   for(let i=0;i<6;i++)cut(boss,body,0,i);
   assert.equal(body.length,4);
-  assert.equal(body.hp,4);
+  assert.equal(body.hp,10);
   assert.equal(boss.bodies.length,4);
   assert.ok(boss.firstImpact(new Vector3(2,0,0),-3,0));
   assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
@@ -322,20 +340,31 @@ test("two slams kill the smallest original, with staggered jets and a final burs
   assert.ok(cut(boss,other,2,7).killed);
   assert.equal(spills.at(-1)[0],"death");
   spills.length=0;
-  assert.ok(!cut(boss,body,1,8,1,true).killed);
+  for(let i=0;i<4;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
   assert.equal(body.hp,2);
-  assert.ok(cut(boss,body,0,9,3,true).killed);
-  assert.ok(boss.burstPending && !boss.dead);
-  for(let i=0;i<27;i++)boss.update(1/30,new Vector3(3,0,2),true);
+  const survivors=boss.bodies.slice(1,3);
+  assert.deepEqual(survivors.map(b=>b.length),[16,8]);
+  for(const child of survivors)boss.begin(child,"pincers",child.head.mouth);
+  assert.ok(cut(boss,body,0,12,3,true).killed);
+  assert.ok(boss.burstPending && boss.dead);
+  assert.equal(boss.hp,0);
+  assert.deepEqual(boss.deathPosition,body.front.pos);
+  assert.deepEqual(spills.map(s=>s[0]),["death","death"]);
+  for(const child of survivors) {
+    assert.ok(!child.hp && !child.attack);
+    assert.equal(cut(boss,child,0,12),undefined);
+    assert.equal(boss.separate(child.front.pos.clone()),false);
+  }
+  spills.length=0;
+  for(let i=0;i<27;i++)assert.equal(boss.update(1/30,new Vector3(3,0,2),false),undefined);
   assert.deepEqual(spills.map(s=>s[0]),Array(4).fill("jet"));
   assert.ok(new Set(spills.map(s=>Math.round(s[1].z))).size>=3);
   assert.ok(body.head.skull.visible);
-  for(let i=0;i<40;i++)boss.update(1/30,new Vector3(3,0,2),true);
+  for(let i=0;i<70;i++)boss.update(1/30,new Vector3(3,0,2),false);
   assert.equal(spills.length,5);
   assert.equal(spills.at(-1)[0],"burst");
-  assert.ok(!boss.burstPending && !boss.dead);
-  body.visitSurface(part=>assert.ok(!part.visible));
-  assert.ok(boss.bodies[1].head.skull.visible);
+  assert.ok(!boss.burstPending && boss.dead);
+  for(const b of boss.bodies)b.visitSurface(part=>assert.ok(!part.visible));
 });
 
 test("all offspring deal half the original's damage even after repeated divisions",t=>{
@@ -355,7 +384,7 @@ test("all offspring deal half the original's damage even after repeated division
   }
 });
 
-test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
+test("siblings flee and flank while the original pursues the player",t=>{
   const boss=spawn(t),b=boss.bodies[0];
   cut(boss,b,8,1);
   cut(boss,b,8,2);
@@ -376,29 +405,28 @@ test("siblings flee, flank from opposite sides, then both initiate attacks",t=>{
     for(const b of boss.bodies)if(b.attack)attacking.add(b);
   }
   assert.ok(flanked>90);
-  assert.equal(attacking.size,2);
+  assert.ok(attacking.has(b));
 });
 
-test("eight crawlers keep clear and rotate ten-second hunts with at most one charge apiece",t=>{
+test("the original keeps hunting while the seven children circle and keep clear",t=>{
   const boss=spawn(t),player=new Vector3(2,0,-14);
   for(let i=0;i<14;i++){
     const b=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
     cut(boss,b,b.length/2,i);
   }
-  const charges=[],turns=[];
+  const charges=new Set();
   let far=0,total=0;
   for(let i=0;i<24*85;i++){
     if(i>24*80)player.set(8*Math.sin(i*.05),0,-14+6*Math.cos(i*.06));
     boss.update(1/24,player,true);
     const turn=Math.floor(i/(24*10));
-    assert.equal(boss.hunter.index,turn%8);
-    if(turns.at(-1)!==boss.hunter.index)turns.push(boss.hunter.index);
+    assert.equal(boss.hunter.index,0);
     if(i<24)continue;
     for(const b of boss.bodies){
       if(b.attack?.kind==="charge" && b.attack.age===1/24){
         assert.equal(b.index,boss.hunter.index);
-        assert.equal(charges[turn],undefined);
-        charges[turn]=b.index;
+        assert.ok(!charges.has(turn));
+        charges.add(turn);
       }
       if(b!==boss.hunter && i>24*5 && i<=24*80){
         if(b.front.pos.distanceTo(player)>8)far++;
@@ -412,8 +440,7 @@ test("eight crawlers keep clear and rotate ten-second hunts with at most one cha
       }
     }
   }
-  assert.deepEqual(turns,[0,1,2,3,4,5,6,7,0]);
-  assert.deepEqual(charges.slice(0,8),turns.slice(0,8));
+  assert.ok(charges.size>0);
   assert.ok(far/total>.85);
 });
 
@@ -436,7 +463,8 @@ test("splitting the attacker preserves its turn and spent charge even after the 
   assert.equal(starts,1);
   assert.ok(b.chargeRest<=0);
   boss.update(1/60,player,true);
-  assert.equal(boss.hunter.index,1);
+  assert.equal(boss.hunter.index,0);
+  assert.equal(b.attack?.kind,"charge");
 });
 
 test("the opening and final lone crawlers can both charge again after their own cooldown",t=>{
@@ -461,8 +489,8 @@ test("the opening and final lone crawlers can both charge again after their own 
   }
   for(let i=0;i<120;i++)boss.update(1/60,player,true);
   assert.ok(boss.hunter);
-  for(const b of boss.bodies.slice(0,-1))while(b.hp)cut(boss,b,0,++swing);
-  run(boss.bodies.at(-1));
+  for(const b of boss.bodies.slice(1))while(b.hp)cut(boss,b,0,++swing);
+  run(original);
 });
 
 test("a circling crawler can defend itself locally but cannot launch a charge",t=>{

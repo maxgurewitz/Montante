@@ -18,11 +18,12 @@ const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
 const minimumLength=4, maxBodies=8, segmentCount=minimumLength*maxBodies, jointLimit=.59;
 const elderSize=1.14;
-// Each fork costs two limbs. Each leaf takes two hits, plus two more
-// on the branch retaining the original head. A split conserves the sum.
+const originalHits=10, childHits=2;
+// Each remaining fork costs two limbs and adds one child. The original
+// head keeps its own health when a new branch is split from its body.
 function vitality(length:number,original:boolean) {
-  const leaves=length/minimumLength;
-  return 2*(leaves-1)+2*leaves+(original ? 2 : 0);
+  const forks=length/minimumLength-1;
+  return (2+childHits)*forks+(original ? originalHits : childHits);
 }
 const deathJets=[3,1,2,0], burstTime=1.04;
 const crawlSpeed=1.2;
@@ -149,7 +150,6 @@ export class CentipedeBoss {
   private nextAttack=0;
   private regroup=false;
   private readonly pack:Crawler[]=[];
-  private hunter?:Crawler;
   private huntRemaining=0;
   private chargeUsed=false;
   private readonly waypoint=v();
@@ -166,6 +166,8 @@ export class CentipedeBoss {
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
   get dead() {return this.bodies.every(b=>b.hp<=0);}
   get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
+  // Only the orbiting pack is sorted. The original is always the first body.
+  private get hunter() {return this.pack.length>1 ? this.bodies[0] : undefined;}
 
   constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
@@ -279,6 +281,12 @@ export class CentipedeBoss {
     return hits;
   }
 
+  private collapse(body:Crawler,ring:Segment) {
+    body.hp=0;
+    body.attack=undefined;
+    if(!body.head.original)this.fx.ichor?.("death",ring.shell.position,ring.yaw);
+  }
+
   damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,slam=false) {
     const body=hit.body;
     if(body.hp<=0 || strike===body.lastSwing)return;
@@ -304,10 +312,15 @@ export class CentipedeBoss {
     }
     const split=!minimal && body.legLosses===2;
     if(body.hp===0) {
-      body.attack=undefined;
       this.regroup=true;
       this.deathPosition.copy(ring.pos);
-      if(!body.head.original)this.fx.ichor?.("death",ring.shell.position,ring.yaw);
+      this.collapse(body,ring);
+      if(body.head.original) {
+        // The brood falls with its source, even if it hasn't finished
+        // splitting. Only the original awards the victory and reward.
+        this.pack.length=0;
+        for(const child of this.bodies)if(child.hp>0)this.collapse(child,child.front);
+      }
       this.fx.sound?.("collapse",ring.pos);
     } else if(split) {
       this.split(body);
@@ -445,7 +458,7 @@ export class CentipedeBoss {
         b.sector=bearing(player,b.front.pos);
         pack.push(b);
       }
-      if(pack.length<2){this.hunter=undefined;return;}
+      if(pack.length<2){this.huntRemaining=0;return;}
       // Preserve circular order and choose the rotation of the formation
       // that requires the least displacement from the current bearings.
       pack.sort((a,b)=>a.sector-b.sector);
@@ -455,18 +468,10 @@ export class CentipedeBoss {
     }
     if(pack.length<2)return;
     for(const b of pack)b.sector+=dt*.36;
-    // Rotate by head identity, independent of changing positions in the
-    // formation. A split or stagger preserves the surviving head's turn.
-    if(!this.hunter?.hp || this.huntRemaining<=1e-8) {
-      const next=(this.hunter?.index ?? -1)+1;
-      const overrun=this.hunter?.hp ? Math.min(0,this.huntRemaining) : 0;
-      for(let i=0;i<this.bodies.length;i++) {
-        const b=this.bodies[(next+i)%this.bodies.length];
-        if(!b.hp)continue;
-        this.hunter=b;
-        break;
-      }
-      this.huntRemaining=huntDuration+overrun;
+    // Renew the original's charge allowance without changing the hunter.
+    // Splits and staggers don't restart the ten-second window.
+    if(this.huntRemaining<=1e-8) {
+      this.huntRemaining+=huntDuration;
       this.chargeUsed=false;
     }
     this.huntRemaining-=dt;
@@ -744,16 +749,11 @@ export class CentipedeBoss {
       if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
     let hit:ReturnType<CentipedeBoss["contact"]>;
     if(active)this.surround(player,dt);
-    // Give the hunter first refusal, then allow local defensive strikes.
+    // The original is always first. Children can defend their heads or tails.
     if(active && this.time>=this.nextAttack) {
-      for(let i=-1;i<this.bodies.length;i++){
-        const b=i<0 ? this.hunter : this.bodies[i];
-        if(!b || (i>=0 && b===this.hunter))continue;
+      for(const b of this.bodies) {
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        // Let a late rush finish across a handoff before another begins.
-        // A lone crawler uses just its own charge cooldown.
-        const canCharge=this.pack.length<2 || (b===this.hunter && !this.chargeUsed &&
-          !this.pack.some(other=>other.attack?.kind==="charge"));
+        const canCharge=this.pack.length<2 || (b===this.hunter && !this.chargeUsed);
         const kind=b.choose(player,canCharge);
         if(!kind)continue;
         this.begin(b,kind,player);
