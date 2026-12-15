@@ -279,7 +279,7 @@ export class ElderHead {
     this.skull.updateMatrix();
     span(this.neck,link.shell.position,this.skull.position,r,yaw);
     this.crest.set(0,.376,.116).applyMatrix4(this.skull.matrix);
-    this.nape.set(0,.64,.04).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
+    this.nape.set(0,.467,.04).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
     span(this.crown,this.nape,this.crest,r,yaw);
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);

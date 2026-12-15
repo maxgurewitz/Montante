@@ -487,7 +487,7 @@ test("the crown follows both anchors and the eyebrows flick independently of the
     h.pose(b.front,i/60,b.scale,0,0,0,0);
     actor.root.updateMatrixWorld(true);
     const top=new Vector3(0,.376,.116).applyMatrix4(h.skull.matrixWorld);
-    const rear=new Vector3(0,.64,.04).applyMatrix4(b.front.shell.matrixWorld);
+    const rear=new Vector3(0,.467,.04).applyMatrix4(b.front.shell.matrixWorld);
     assert.ok(top.distanceTo(new Vector3(0,0,1).applyMatrix4(h.crown.matrixWorld))<1e-5);
     assert.ok(rear.distanceTo(h.crown.position)<1e-5);
     const steps=h.feelers.map((f,j)=>{

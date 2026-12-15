@@ -192,8 +192,8 @@ function crown(s:Carving) {
     const a=u*1.36, edge=Math.abs(u), keel=Math.exp(-u*u*74);
     const width=.526-.23*t**2+.046*sin(PI*t);
     const z=t+.085*edge**4*(1-t)-.14*u*u*t;
-    const y=.085*sin(PI*t)+(.39-.095*t)*(cos(a)-1)
-      +.049*keel*(1-.74*t)+.019*edge**8+.022*t**6;
+    const y=.047*sin(PI*t)+(.33-.035*t)*(cos(a)-1)
+      +.031*keel*(1-.74*t)+.019*edge**8+.022*t**6;
     return new T.Vector3(width*sin(a),y,z);
   };
   plate(s,(u,t)=>surface(u,1-t),32,19);
@@ -202,8 +202,8 @@ function crown(s:Carving) {
 function trunk(s:Carving) {
   // A muscular ring under the overhang. The outer lip sits higher than
   // the leading bevel of the next ring, including when the spine curves.
-  s.form([[0,.02,-.661,.27,.27],[0,0,-.462,.54,.447],[0,.02,-.14,.62,.492],
-    [0,0,.286,.542,.48],[0,0,.535,.449,.383],[0,0,.642,.16,.172]],tendon,22,11);
+  s.form([[0,-.025,-.661,.27,.225],[0,-.064,-.462,.54,.383],[0,-.061,-.14,.62,.411],
+    [0,-.073,.286,.542,.407],[0,-.048,.535,.449,.335],[0,0,.642,.16,.172]],tendon,22,11);
   // Across the transverse arch, the crest, fluted flanks and raised
   // trailing edge share one surface. Sweep each corner into a hooked spur.
   const cap=(u:number,t:number)=>{
@@ -211,8 +211,11 @@ function trunk(s:Carving) {
     const spur=Math.pow(edge,7)*Math.pow(t,5);
     const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
     const z=.541-t*1.112-.098*edge-.182*spur-.062*crest;
-    const y=.042+(.371+.166*sin(2.13*t)+.081*t)*cos(a)+crest*(.045+.095*t)
-      +.157*spur+.045*Math.exp(-((t-.93)**2)/.0028);
+    // Keep a broad, nearly flat table across the back, turning down
+    // steeply only at the flanks. The lower belly stays on the ground.
+    const arch=cos(a)*(1+.31*sin(a)**2);
+    const y=.021+(.343+.078*sin(2.13*t)+.042*t)*arch+crest*(.02+.027*t)
+      +.085*spur+.018*Math.exp(-((t-.93)**2)/.0028);
     return new T.Vector3(x,y,z);
   };
   plate(s,cap,36,16);
@@ -226,8 +229,8 @@ function trunk(s:Carving) {
     // Socket flanges overlap the soft underside and encircle the upper arm.
     s.form([[k*.417,.081,.175,.142,.205],[k*.556,.012,.034,.18,.211],
       [k*.667,-.086,-.166,.117,.15],[k*.774,-.041,-.476,.003,.007]],band,13,9,.41);
-    s.form([[k*.588,.181,-.121,.089,.121],[k*.706,.217,-.328,.069,.073],
-      [k*.802,.272,-.527,.041,.042],[k*.825,.38,-.693,.004,.004]],bone,10,7,.45);
+    s.form([[k*.588,.131,-.121,.089,.108],[k*.706,.155,-.328,.069,.064],
+      [k*.802,.19,-.527,.041,.036],[k*.825,.247,-.693,.004,.004]],bone,10,7,.45);
   }
 }
 
@@ -275,8 +278,8 @@ function hand(s:Carving) {
 // A short terminal shield, then a pair of long jointed legs. The sockets
 // sit under the trailing lip. Each limb darkens at its articulations.
 function tailShield(s:Carving) {
-  s.form([[0,0,-.28,.42,.29],[0,.017,.05,.60,.414],[0,.04,.41,.556,.37],
-    [0,.039,.78,.398,.281],[0,.017,1.03,.318,.188],[0,0,1.09,.16,.12]],shell,24,15,.57);
+  s.form([[0,-.03,-.28,.42,.26],[0,-.039,.05,.60,.358],[0,-.008,.41,.556,.322],
+    [0,-.004,.78,.398,.238],[0,-.01,1.03,.318,.161],[0,0,1.09,.16,.12]],shell,24,15,.57);
   for(const k of sides) {
     s.form([[k*.17,-.034,.51,.134,.109],[k*.211,.001,.76,.19,.169],
       [k*.208,-.024,1.02,.149,.121],[k*.18,-.035,1.14,.039,.061]],tendon,12,8,.44);
