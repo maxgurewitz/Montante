@@ -184,6 +184,20 @@ function pincer(s:Carving) {
   }
 }
 
+// A low, ridged shield bridging the crown and first dorsal plate.
+// The rig stretches its length between the two moving attachment points.
+function crown(s:Carving) {
+  const surface=(u:number,t:number)=>{
+    const a=u*1.36, edge=Math.abs(u), keel=Math.exp(-u*u*74);
+    const width=.526-.23*t**2+.046*sin(PI*t);
+    const z=t+.085*edge**4*(1-t)-.14*u*u*t;
+    const y=.085*sin(PI*t)+(.39-.095*t)*(cos(a)-1)
+      +.049*keel*(1-.74*t)+.019*edge**8+.022*t**6;
+    return new T.Vector3(width*sin(a),y,z);
+  };
+  plate(s,(u,t)=>surface(u,1-t),32,19);
+}
+
 function trunk(s:Carving) {
   // A muscular ring under the overhang. The outer lip sits higher than
   // the leading bevel of the next ring, including when the spine curves.
@@ -200,21 +214,7 @@ function trunk(s:Carving) {
       +.157*spur+.045*Math.exp(-((t-.93)**2)/.0028);
     return new T.Vector3(x,y,z);
   };
-  const n=36, rows=16;
-  for(let j=0;j<=rows;j++)for(let i=0;i<=n;i++){
-    const u=i*2/n-1, t=j/rows;
-    const a=cap(u+1/n,t).sub(cap(u-1/n,t));
-    const b=cap(u,t+.5/rows).sub(cap(u,t-.5/rows));
-    const w=a.length(),h=b.length();
-    const normal=new T.Vector3().crossVectors(a,b).normalize();
-    a.normalize();
-    const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a,b.crossVectors(normal,a),normal));
-    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,.013],q,c:band,m:.31,rough:.29});
-    if(j===rows || i===0 || i===n) {
-      s.splats.push({p:cap(u,t).addScaledVector(normal,-.043).toArray(),
-        s:[w*.86,h*.81,.057],q,c:bone,m:.42,rough:.36});
-    }
-  }
+  plate(s,cap,36,16);
   for(const k of sides) {
     // Sparse, backward-swept sensory hairs break the rim silhouette.
     for(let i=0;i<29;i++) {
@@ -304,6 +304,23 @@ function barb(s:Carving) {
     [0,-.044,.882,.024,.023],[...stingPoint,.002,.003]],bone,12,18,.58);
 }
 
+function plate(s:Carving,cap:(u:number,t:number)=>T.Vector3,n:number,rows:number) {
+  for(let j=0;j<=rows;j++)for(let i=0;i<=n;i++){
+    const u=i*2/n-1, t=j/rows;
+    const a=cap(u+1/n,t).sub(cap(u-1/n,t));
+    const b=cap(u,t+.5/rows).sub(cap(u,t-.5/rows));
+    const w=a.length(),h=b.length();
+    const normal=new T.Vector3().crossVectors(a,b).normalize();
+    a.normalize();
+    const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(a,b.crossVectors(normal,a),normal));
+    s.splats.push({p:cap(u,t).toArray(),s:[w*.99,h*.95,.013],q,c:band,m:.31,rough:.29});
+    if(j===rows || i===0 || i===n) {
+      s.splats.push({p:cap(u,t).addScaledVector(normal,-.043).toArray(),
+        s:[w*.86,h*.81,.057],q,c:bone,m:.42,rough:.36});
+    }
+  }
+}
+
 function neck(s:Carving) {
   s.form([[0,0,-.087,.289,.257],[0,0,.221,.46,.415],
     [0,.028,.643,.359,.299],[0,.019,1.05,.296,.26]],0x814733,15,9);
@@ -325,7 +342,7 @@ function stump(s:Carving) {
   }
 }
 
-const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
+const shapes = { skull:(s:Carving)=>face(s,false), jaw:(s:Carving)=>face(s,true), crown, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
@@ -361,7 +378,7 @@ export class CentipedeSculpt {
     const node=template.clone();
     if(name==="trunk" || name==="forearm") {
       // Keep each limb's mottling fixed when it separates, while sharing
-      // a single geometry and material across all sixteen rings.
+      // a single geometry and material across all rings.
       const finish=(this.bones.length*.618034)%1;
       node.onBeforeRender=(_renderer,_scene,_camera,_geometry,material)=>{
         const shader=material as T.ShaderMaterial;

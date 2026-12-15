@@ -229,6 +229,9 @@ export class Segment {
 
 export class ElderHead {
   readonly neck:T.Mesh;
+  readonly crown:T.Mesh;
+  private readonly nape=v();
+  private readonly crest=v();
   readonly skull:T.Mesh;
   readonly gaze:ChimeraEyes;
   private readonly beard:FurSpring;
@@ -241,13 +244,14 @@ export class ElderHead {
   age=2;
   constructor(model:CentipedeSculpt) {
     this.neck=model.part("neck");
+    this.crown=model.part("crown");
     this.skull=model.part("skull");
     this.jaw=model.part("jaw");
     this.gaze=new ChimeraEyes(this.skull,this.skull,elderEyes);
     this.beard=new FurSpring(this.jaw,new T.Vector3(0,-.17,.39),21);
     this.feelers=[model.part("feeler",-1),model.part("feeler")];
     this.pincers=[model.part("pincer",-1),model.part("pincer")];
-    this.parts=[this.neck,this.skull,this.jaw,...this.feelers,...this.pincers];
+    this.parts=[this.neck,this.crown,this.skull,this.jaw,...this.feelers,...this.pincers];
   }
   pose(link:Segment,time:number,size:number,load:number,snap:number,close:number,fold:number) {
     const growth=smooth(this.age,.04,.51);
@@ -276,16 +280,25 @@ export class ElderHead {
     this.jaw.position.y+=lift;
     this.skull.updateMatrix();
     span(this.neck,link.shell.position,this.skull.position,r,yaw);
+    this.crest.set(0,.376,.116).applyMatrix4(this.skull.matrix);
+    this.nape.set(0,.64,.04).multiplyScalar(link.shell.scale.x).applyQuaternion(link.shell.quaternion).add(link.shell.position);
+    span(this.crown,this.nape,this.crest,r,yaw);
     this.beard.update(time);
     this.mouth.set(0,-.262-.145*gape,.45).applyMatrix4(this.skull.matrix);
     for(let i=0;i<2;i++) {
       const p=this.pincers[i], f=this.feelers[i], k=i===0 ? -1 : 1;
-      const twitch=.064*sin(time*4.7+i*2.3)+.035*sin(time*8.3+i);
+      // A quick lift, smaller counter-flick, then a pause. Offset both
+      // clocks so the two brows rarely probe at the same time.
+      const beat=time*(1.47+i*.34)+.117*sin(4*time+i)+i*.54;
+      const t=beat-Math.floor(beat);
+      const flick=(smooth(t,0,.102)-smooth(t,.102,.33)
+        -.42*(smooth(t,.21,.33)-smooth(t,.33,.48)))*(.76+.24*sin(beat*2.64));
+      const twitch=(.067*sin(time*4.7+i*2.3)+.23*flick)*(1-fold);
       f.position.set(k*feelerRoot[0],feelerRoot[1],feelerRoot[2]).applyMatrix4(this.skull.matrix);
       f.scale.copy(this.skull.scale);
       f.quaternion.copy(this.skull.quaternion);
       f.rotateY(k*(twitch+.25*load-.18*snap));
-      f.rotateZ(k*(twitch*.81+.065*sin(time*2.1+i)+.14*recoil-.35*fold));
+      f.rotateZ(k*(twitch*.95+.064*sin(time*2.1+i)*(1-fold)+.14*recoil-.35*fold));
       // Hinge behind the teeth. Follow the gap between the jaws as they
       // open, then bring the little hooks together in front of the lips.
       p.position.set(k*.092,-.259-.11*gape,.362+.039*snap).applyMatrix4(this.skull.matrix);

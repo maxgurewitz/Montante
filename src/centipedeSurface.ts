@@ -1,6 +1,6 @@
 // One shader for all the articulated links, including a detached arm. All
 // coordinates live in the rigid part's frame so texture follows the joint.
-export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7, feeler:8, stump:9, tailShield:10, tailShank:11} as const;
+export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLink:5, barb:6, neck:7, feeler:8, stump:9, tailShield:10, tailShank:11, crown:12} as const;
 
 export const elderMaterial = /* glsl */`
 #ifdef CENTIPEDE_SHELL
@@ -33,6 +33,11 @@ vec3 elderSkin(vec3 p,float finish,vec3 tint,out float gloss) {
   vec2 tile=.5-.49*cos(vec2(p.z*4.3,p.x*4.7-p.y*5.6)+vec2(.78,.4));
   float seed=elderLink.z;
   vec3 dark=elderView(1.,3.,tile).rgb;
+  if(kind==${elderPart.crown}.) {
+    gloss=.97;
+    vec3 grain=elderSample(elderView(0.,1.,vec2(.5+.84*p.x,.97-.92*p.z)),dark);
+    return jet*elderGrain(grain)*(.75+.43*smoothstep(-.18,.02,p.y));
+  }
   if(kind==${elderPart.trunk}.) {
     if(finish==0.){gloss=.26;return vec3(.012,.007,.008)*elderGrain(dark);}
     // A sharpened median ridge, a shadow under the preceding shield and
