@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { TextureLoader, Texture, Vector3, Matrix4, Scene } from "three";
+import { TextureLoader, Texture, Vector3, Matrix4, Scene, PerspectiveCamera } from "three";
 
 let server, CentipedeBoss, blastBlow, SwordHitbox;
 before(async()=>{
@@ -277,31 +277,37 @@ for(const fps of [24,60])test("repeat bites wait 4.5 seconds without locking out
   }
 });
 
-for(const fps of [24,60])test("the Elder pulses at the mouth, braces and charges once down a dodgeable line at "+fps+" fps",t=>{
+for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charges down a dodgeable line at "+fps+" fps",t=>{
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
-    let plumes=0,pulses=0,hits=0,peak=0,brace=0;
+    let plumes=0,pulses=0,hits=0,peak=0;
     const boss=spawn(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
-      if(size>1.6 && speed>20)plumes++;
+      if(size>1.6 && speed>15)plumes++;
     }});
     const b=boss.bodies[0],player=new Vector3(0,0,10);
     b.cooldown=0;
+    for(let i=0;i<fps*3;i++){
+      boss.update(1/fps,player,true);
+      assert.equal(b.attack,undefined);
+    }
+    assert.deepEqual(sounds,[]);
+    const start=b.front.pos.clone(),brace=start.clone();
     for(let i=0;i<fps*2.6;i++){
       if(dodge && i>fps*.97)player.x+=8/fps;
       const hit=boss.update(1/fps,player,true);
       if(!i)assert.equal(b.attack.kind,"charge");
-      if(i===fps)assert.ok(b.front.pos.z<-.6);
+      if(i===fps)assert.ok(b.front.pos.z<start.z-.6);
       boss.emitHeat({pulseAt:p=>{assert.equal(p,b.head.mouth);pulses++}});
       peak=Math.max(peak,b.front.pace);
-      brace=Math.min(brace,b.front.pos.z);
+      if(b.front.pos.z<brace.z)brace.copy(b.front.pos);
       if(hit){
         assert.ok(hit.weight.launch && hit.direction.y>.99);
         hits++;
       }
     }
     assert.ok(pulses>fps*.55 && plumes>12);
-    assert.ok(Math.abs(peak-25.02)<.15);
-    assert.ok(Math.abs(b.front.pos.z-brace-16.4)<.01);
+    assert.ok(Math.abs(peak-25.02*.8)<.06);
+    assert.ok(Math.abs(b.front.pos.distanceTo(brace)-16.4)<.01);
     assert.deepEqual(sounds,["hiss","charge","dig"]);
     assert.deepEqual(dust,["push","land"]);
     assert.equal(hits,dodge?0:1);
@@ -444,12 +450,50 @@ test("the original keeps hunting while the seven children circle and keep clear"
   assert.ok(far/total>.85);
 });
 
-test("splitting the attacker preserves its turn and spent charge even after the normal cooldown",t=>{
+test("a long hunter turns back into biting range after charging past a stationary player",t=>{
+  const boss=spawn(t),main=boss.bodies[0],player=new Vector3(2,0,-14);
+  cut(boss,main,16,1);
+  cut(boss,main,16,2);
+  const attacks=[];
+  for(let i=0;i<60*12;i++){
+    boss.update(1/60,player,true);
+    if(main.attack?.age===1/60)attacks.push(main.attack.kind);
+  }
+  assert.deepEqual(attacks.slice(0,2),["charge","pincers"]);
+});
+
+test("the camera turns toward the hunter even with a child right beside the player",async t=>{
+  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const boss=spawn(t),main=boss.bodies[0];
+  cut(boss,main,0,1);
+  cut(boss,main,1,2);
+  const child=boss.bodies[1],player=child.front.pos.clone().add(new Vector3(2,0,0));
+  boss.update(1/60,player,true);
+  const head=main.head.skull.position;
+  assert.ok(child.front.pos.distanceTo(player)<head.distanceTo(player));
+  for(const aspect of [390/844,844/390,16/9]){
+    const rig=new BossCamera(),camera=new PerspectiveCamera(46,aspect,.12,200);
+    camera.zoom=bossZoom(Math.max(1,aspect));
+    camera.updateProjectionMatrix();
+    camera.position.copy(player).add(new Vector3(0,12,9));
+    const target=player.clone();
+    let yaw=0;
+    for(let i=0;i<60*3;i++)yaw=rig.follow(camera,target,player,boss,0,0,0,1/60);
+    assert.ok(Math.cos(yaw-Math.atan2(player.x-head.x,player.z-head.z))>.999);
+    camera.updateMatrixWorld();
+    for(const point of [head,player,player.clone().setY(2)]){
+      const p=point.clone().project(camera);
+      assert.ok(Math.abs(p.x)<.85 && Math.abs(p.y)<.76 && Math.abs(p.z)<1);
+    }
+  }
+});
+
+test("each hunt reserves three seconds for the camera and splits do not reset the window",t=>{
   const boss=spawn(t),b=boss.bodies[0],player=new Vector3();
   cut(boss,b,0,1);
   cut(boss,b,1,2);
-  let starts=0;
-  for(let i=0;i<600;i++){
+  const starts=[];
+  for(let i=0;i<60*14;i++){
     if(i===300){
       cut(boss,b,0,3);
       cut(boss,b,1,4);
@@ -458,13 +502,13 @@ test("splitting the attacker preserves its turn and spent charge even after the 
     player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
     boss.update(1/60,player,true);
     assert.equal(boss.hunter.index,0);
-    if(b.attack?.kind==="charge" && b.attack.age===1/60)starts++;
+    if(b.attack?.kind==="charge" && b.attack.age===1/60)starts.push(i/60);
+    if(i===60*11)assert.ok(b.chargeRest<=0 && !b.attack);
   }
-  assert.equal(starts,1);
-  assert.ok(b.chargeRest<=0);
-  boss.update(1/60,player,true);
-  assert.equal(boss.hunter.index,0);
-  assert.equal(b.attack?.kind,"charge");
+  assert.equal(starts.length,2);
+  assert.equal(starts[0],3);
+  // A child guarding its tail can still delay the second opening.
+  assert.ok(starts[1]>=13);
 });
 
 test("the opening and final lone crawlers can both charge again after their own cooldown",t=>{
@@ -472,7 +516,8 @@ test("the opening and final lone crawlers can both charge again after their own 
   const run=b=>{
     const charges=[];
     b.cooldown=0;
-    for(let i=0;i<60*10;i++){
+    // Allow the original to finish its previous cooldown across the split.
+    for(let i=0;i<60*14 && charges.length<2;i++){
       player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
       boss.update(1/60,player,true);
       assert.equal(boss.hunter,undefined);

@@ -48,7 +48,7 @@ Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside 
 
 In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. Its pincers open before a lunge. A pulse at the mouth warns of a charge. Its forked tail can stab or make a short sweep if you linger near the rear.
 
-Each crawler splits evenly after losing any two legs. The halves flee briefly, then the original head pursues you while its offspring circle and defend themselves at close range. The original can charge once per ten-second window while any children live. Alone, it can charge again after seven seconds. Look for the full-sized head. The smaller heads have solid black eyes and deal half damage.
+Each crawler splits evenly after losing any two legs. The halves flee briefly, then the original head pursues you while its offspring circle and defend themselves at close range. The camera tracks the full-sized head. It waits at least three seconds before winding up a charge at the start of the fight and in each ten-second hunting window. It can still bite or strike with its tail during that wait. The original can charge once per window while any children live. Alone, it can charge again after seven seconds. The smaller heads have solid black eyes and deal half damage.
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes ten ordinary hits or five jumping slams to kill. Each child takes two hits. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 

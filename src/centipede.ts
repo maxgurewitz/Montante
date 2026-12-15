@@ -29,11 +29,11 @@ const deathJets=[3,1,2,0], burstTime=1.04;
 const crawlSpeed=1.2;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4;
-const huntDuration=10;
+const huntDuration=10, chargeGrace=3;
 const tempo={
-  // Stretch only the forward surge. Its peak speed scales inversely
-  // with duration, retaining the same distance at 60% of the old peak.
-  charge:{windup:1.22, thrust:.59/.6, recover:1.03},
+  // The surge covers the same distance. Stretch its duration to take
+  // another 20% off the peak without slowing the brace or recovery.
+  charge:{windup:1.22, thrust:.59/(.6*.8), recover:1.03},
   pincers:{windup:.78, thrust:.27, recover:.81, repeatAfter:4.5},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
@@ -151,10 +151,9 @@ export class CentipedeBoss {
   private regroup=false;
   private readonly pack:Crawler[]=[];
   private huntRemaining=0;
+  private chargeDelay=chargeGrace;
   private chargeUsed=false;
   private readonly waypoint=v();
-  private readonly look=v();
-  private readonly focus=v();
   private readonly scratch=v();
   private readonly here=v();
   private readonly line=new T.Line3();
@@ -190,7 +189,6 @@ export class CentipedeBoss {
       ring.prior.copy(ring.pos);
     }
     tail.yaw=parent.back.yaw+PI;
-    this.focus.copy(entry);
     this.pose(parent,0);
     this.root.updateMatrixWorld(true);
   }
@@ -355,26 +353,12 @@ export class CentipedeBoss {
   }
 
   cameraLandmarks(center:T.Vector3,points:T.Vector3[]) {
-    center.copy(this.focus);
-    for(const p of points)p.copy(center);
-    let n=0;
-    for(const b of this.bodies)if(b.hp>0) {
-      for(const tip of [b.head.skull.position,b.tail.tip]) {
-        if(n<points.length && flat(tip,center)<7)points[n++].copy(tip);
-      }
-    }
-  }
-  private follow(player:T.Vector3,dt:number) {
-    this.look.set(0,0,0);
-    let weight=0;
-    for(const b of this.bodies)if(b.hp>0) {
-      for(const ring of b.segments) {
-        const w=1/(.5+flat(ring.pos,player))**3;
-        this.look.addScaledVector(ring.shell.position,w);
-        weight+=w;
-      }
-    }
-    if(weight>0)this.focus.lerp(this.look.divideScalar(weight),-Math.expm1(-4*dt));
+    // BossCamera smooths the turn and frames the fighter alongside the
+    // attacker. A closer sibling mustn't pull the view off the windup.
+    const active=this.hunter ?? this.bodies[0];
+    center.copy(active.head.skull.position);
+    for(const p of points)p.copy(active.front.shell.position);
+    if(points.length && flat(active.tail.tip,center)<7)points[0].copy(active.tail.tip);
   }
 
   firstImpact(pos:T.Vector3,dx:number,dz:number) {
@@ -472,6 +456,7 @@ export class CentipedeBoss {
     // Splits and staggers don't restart the ten-second window.
     if(this.huntRemaining<=1e-8) {
       this.huntRemaining+=huntDuration;
+      this.chargeDelay=chargeGrace;
       this.chargeUsed=false;
     }
     this.huntRemaining-=dt;
@@ -528,6 +513,10 @@ export class CentipedeBoss {
         yaw=desired;
         pace=-3.3;
       }
+    } else if(free && this.chargeDelay>0 && separation>=5) {
+      // Ease into a stalking distance during the camera lead-in. Rushing
+      // straight through this band would turn every opener into a bite.
+      pace*=smooth(separation*scale,7.5,12);
     } else if(free && b.pincerRest>0 && b.cooldown<=.24 && separation<5) {
       // Ease back into biting range without running over the player or
       // winding the long spine into a tight orbit during the extra wait.
@@ -542,6 +531,10 @@ export class CentipedeBoss {
       let winding=0;
       for(const ring of b.segments)winding=Math.max(winding,(front.yaw-ring.yaw)*Math.sign(turn));
       rate*=1-.84*smooth(winding,2.05,PI);
+      // After overshooting a charge, let the head turn into biting range
+      // instead of orbiting faster than the long spine can turn.
+      if(!fleeing && !circling && separation<5 && Math.abs(turn)>.7)
+        pace=Math.min(pace,.65*rate*separation*scale);
     }
     front.yaw+=clamp(turn,-rate*dt,rate*dt);
     const reverse=fleeing && Math.abs(turn)>1.82;
@@ -753,7 +746,7 @@ export class CentipedeBoss {
     if(active && this.time>=this.nextAttack) {
       for(const b of this.bodies) {
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        const canCharge=this.pack.length<2 || (b===this.hunter && !this.chargeUsed);
+        const canCharge=this.chargeDelay<=1e-8 && (this.pack.length<2 || (b===this.hunter && !this.chargeUsed));
         const kind=b.choose(player,canCharge);
         if(!kind)continue;
         this.begin(b,kind,player);
@@ -826,7 +819,7 @@ export class CentipedeBoss {
       this.fx.clack?.(this.nearestPalm,this.clackSpeed,this.clackSize);
       this.nextClack=this.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(this.time*43);
     }
-    this.follow(player,dt);
+    if(active)this.chargeDelay=Math.max(0,this.chargeDelay-dt);
     this.root.updateMatrixWorld(true);
     return hit;
   }
