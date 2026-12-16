@@ -214,6 +214,34 @@ for(const fps of [24,60])test("the first charge leaves room to sidestep after la
   }
 });
 
+for(const fps of [24,60])test("a charge can follow a walk but commits before a running sidestep at "+fps+" fps",t=>{
+  for(const speed of [2.5,-6]){
+    const boss=inCombat(t),body=boss.bodies[0],player=new Vector3(0,0,10);
+    boss.begin(body,"charge",player);
+    let hits=0,locked;
+    for(let i=0;i<3*fps;i++){
+      const elapsed=body.attack.age-body.attack.windup;
+      player.x=speed*Math.max(0,elapsed);
+      if(boss.update(1/fps,player,true))hits++;
+      if(elapsed>=1.15){
+        locked??=body.front.yaw;
+        assert.equal(body.front.yaw,locked);
+      }
+    }
+    assert.ok(locked*Math.sign(speed)>.08 && Math.abs(locked)<.36);
+    assert.equal(hits,speed===2.5 ? 1 : 0);
+  }
+});
+
+test("a stopped charge only hits within reach of the mouth",t=>{
+  const boss=inCombat(t),body=boss.bodies[0],mouth=body.head.mouth;
+  boss.begin(body,"charge",mouth);
+  body.attack.age=body.attack.windup+1.65;
+  boss.previousHead.copy(mouth);
+  assert.equal(boss.contact(body,mouth.clone().add(new Vector3(8,0,0))),undefined);
+  assert.ok(boss.contact(body,mouth));
+});
+
 test("a hit interrupts the stare and a split never restarts it",t=>{
   const sounds=[],boss=spawn(t,sounds),body=boss.bodies[0],player=new Vector3(0,0,3);
   for(let i=0;i<12;i++)boss.update(1/30,player,true);
@@ -402,7 +430,7 @@ test("bite and charge reach the wider boundary on the original and every child s
   }
 });
 
-for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charges down a dodgeable line at "+fps+" fps",t=>{
+for(const fps of [24,60])test("the Elder preserves charge timing and travel distance through a turn at "+fps+" fps",t=>{
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
     let plumes=0,pulses=0,hits=0,peak=0,peakTime,halfSecondSpeed;
@@ -416,7 +444,8 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
       assert.equal(b.attack,undefined);
     }
     assert.deepEqual(sounds,[]);
-    const start=b.front.pos.clone(),brace=start.clone();
+    const start=b.front.pos.clone(),brace=start.clone(),last=start.clone();
+    let travel=0;
     for(let i=0;i<fps*3;i++){
       if(dodge && i>fps*.97)player.x+=8/fps;
       const hit=boss.update(1/fps,player,true);
@@ -424,6 +453,8 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
       if(i===fps)assert.ok(b.front.pos.z<start.z-.6);
       boss.emitHeat({pulseAt:p=>{assert.equal(p,b.head.mouth);pulses++}});
       const elapsed=b.attack.age-b.attack.windup;
+      if(elapsed>=0)travel+=last.distanceTo(b.front.pos);
+      last.copy(b.front.pos);
       if(elapsed>=.5)halfSecondSpeed??=b.front.pace;
       if(b.front.pace>peak){
         peak=b.front.pace;
@@ -439,7 +470,9 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
     assert.ok(halfSecondSpeed>7 && halfSecondSpeed<9);
     assert.ok(peakTime>1.10 && peakTime<1.18);
     assert.ok(Math.abs(peak-20)<.06);
-    assert.ok(Math.abs(b.front.pos.distanceTo(brace)-16.4)<.01);
+    assert.ok(Math.abs(travel-16.4)<.01);
+    if(dodge)assert.ok(b.front.pos.x>brace.x+1);
+    else assert.ok(Math.abs(b.front.pos.distanceTo(brace)-16.4)<.01);
     assert.deepEqual(sounds,["hiss","charge","dig"]);
     assert.deepEqual(dust,["push","land"]);
     assert.equal(hits,dodge?0:1);

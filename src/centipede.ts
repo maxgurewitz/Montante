@@ -40,6 +40,7 @@ const crawlSpeed=1.2;
 const headHitboxScale=1.5;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4, chargePeakSpeed=20, chargeRamp=.7;
+const chargeSteerRate=.38; // radians per second while the legs are gathering speed
 const huntDuration=10, chargeGrace=3;
 const stareDistance=12.5, stareDuration=2.12, jawContacts=[.53,.83,1.57];
 const tempo={
@@ -538,9 +539,13 @@ export class CentipedeBoss {
     const origin=front.pos;
     const before=attack ? attack.age/attack.windup : 0;
     const aim=attack?.target ?? player;
-    // Lock a little before release, so stepping out of the line works.
+    // Bites commit before release. A charge can still bend a little as
+    // the head accelerates, then the spine commits to the final bearing.
     const bracing=attack?.kind==="lash" || attack?.kind==="sting";
     if(attack && !bracing && before<.68)attack.target.copy(player);
+    const steering=attack?.kind==="charge" && !attack.spent && before>=.68 &&
+      attack.age<attack.windup+chargeRamp*tempo.charge.thrust;
+    if(steering)aim.lerp(player,-Math.expm1(-dt*8));
     const distance=flat(origin,aim), separation=distance/scale;
     const desired=bearing(origin,aim);
     const entrance=this.entrance;
@@ -600,6 +605,10 @@ export class CentipedeBoss {
     }
     let rate=free ? (fleeing ? 8.1 : circling ? 6.35 : 4.58) : (attack && !bracing && before<.76 ? 2.2 : 0);
     const turn=delta(front.yaw,yaw);
+    if(steering) {
+      const progress=(attack.age-attack.windup)/tempo.charge.thrust;
+      rate=chargeSteerRate*(1-smooth(progress,.36,chargeRamp))*(1-smooth(Math.abs(turn),.55,.94));
+    }
     // Let the far end finish the turn before winding any tighter. Otherwise
     // a pivot of the head drags the entire extended tail sideways at once.
     if(rate>0 && b.length>5) {
@@ -617,7 +626,7 @@ export class CentipedeBoss {
     b.speed=damp(b.speed,speed,free ? 8.2 : 16,dt);
     let travel=b.speed*dt;
     if(attack?.kind==="charge") {
-      // Brace, then launch down the committed bearing. Integrate displacement
+      // Brace, then launch along the current bearing. Integrate displacement
       // across frame boundaries so the rush has the same reach at low FPS.
       const {windup,thrust}=tempo.charge;
       const surge=(t:number)=>chargeDistance*chargeProgress((t-windup)/thrust)-.83*smooth(t,.04,windup*.9);
@@ -746,6 +755,13 @@ export class CentipedeBoss {
     b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.lashSide ?? 0);
   }
 
+  private closestContact(start:T.Vector3,end:T.Vector3,player:T.Vector3) {
+    // A stopped head has no sweep. Projecting onto a zero-length line
+    // would return NaN and let even a distant player pass the radius test.
+    if(start.distanceToSquared(end)<1e-12)return this.touch.copy(end);
+    return this.line.set(start,end).closestPointToPoint(this.scratch.copy(player).setY(end.y),true,this.touch);
+  }
+
   private contact(b:Crawler,player:T.Vector3) {
     const a=b.attack!;
     const phase=(a.age-a.windup)/tempo[a.kind].thrust;
@@ -754,9 +770,9 @@ export class CentipedeBoss {
       if(a.spent || phase<0 || phase>1.03 || player.y>1.23*b.scale)return;
       // A frame can span the entire player. Sweep the head, not the
       // following thirty rings, so a single rush can only launch once.
-      this.line.set(this.previousHead,b.head.mouth).closestPointToPoint(this.scratch.copy(player).setY(b.head.mouth.y),true,this.touch);
+      const touch=this.closestContact(this.previousHead,b.head.mouth,player);
       const chargeHalfWidth=headHitboxScale*(.83*b.scale+.24);
-      if(flat(this.touch,player)>chargeHalfWidth)return;
+      if(flat(touch,player)>chargeHalfWidth)return;
       a.spent=true;
       return {source:b.head.skull,direction:new T.Vector2(sin(b.front.yaw),cos(b.front.yaw)),
         damage:31*b.damageScale,weight:heavyAttacks.charge};
@@ -771,8 +787,8 @@ export class CentipedeBoss {
       if(flat(b.back.pos,player)>tailRange*r+.24)return;
       for(let i=0;i<2;i++){
         const p=b.tail.tips[i];
-        this.line.set(b.tail.previousTips[i],p).closestPointToPoint(this.scratch.copy(player).setY(p.y),true,this.touch);
-        if(flat(this.touch,player)>.56*r+.24 || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)continue;
+        const touch=this.closestContact(b.tail.previousTips[i],p,player);
+        if(flat(touch,player)>.56*r+.24 || touch.y<player.y-.07 || touch.y>player.y+2.02)continue;
         source=b.tail.barbs[i];
         hook=i;
         break;
@@ -781,9 +797,9 @@ export class CentipedeBoss {
     } else {
       this.here.lerpVectors(b.head.tips[0],b.head.tips[1],.5);
       const mouth=b.head.mouth;
-      this.line.set(mouth,this.here).closestPointToPoint(this.scratch.copy(player).setY(mouth.y),true,this.touch);
+      const touch=this.closestContact(mouth,this.here,player);
       const biteRadius=headHitboxScale*(.69*r+.24);
-      if(flat(this.touch,player)>biteRadius || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
+      if(flat(touch,player)>biteRadius || touch.y<player.y-.07 || touch.y>player.y+2.02)return;
     }
     a.spent=true;
     const from=sting ? b.back.pos : b.front.pos;
