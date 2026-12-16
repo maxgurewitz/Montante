@@ -19,7 +19,7 @@ const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
 const minimumLength=4, maxBodies=8, segmentCount=minimumLength*maxBodies, jointLimit=.59;
 const elderSize=1.14;
-const originalHits=10, childHits=2;
+const originalHits=8, childHits=2;
 // Each remaining fork costs two limbs and adds one child. The original
 // head keeps its own health when a new branch is split from its body.
 function vitality(length:number,original:boolean) {
@@ -37,6 +37,7 @@ const plateWound={
   size:1.48,
 };
 const crawlSpeed=1.2;
+const headHitboxScale=1.5;
 const tailRange=3, tailReach=2.75, tailArc=1.82;
 const chargeDistance=16.4, chargePeakSpeed=20, chargeRamp=.7;
 const huntDuration=10, chargeGrace=3;
@@ -44,7 +45,7 @@ const stareDistance=12.5, stareDuration=2.12, jawContacts=[.53,.83,1.57];
 const tempo={
   // The eased acceleration and braking each average half the peak speed.
   charge:{windup:1.22, thrust:2*chargeDistance/chargePeakSpeed, recover:1.03},
-  pincers:{windup:.78, thrust:.27, recover:.81, repeatAfter:4.5},
+  pincers:{windup:.78, thrust:.27, recover:.81, repeatAfter:2.25},
   sting:{windup:.97, thrust:.24, recover:.97},
   lash:{windup:1.15, thrust:.42, recover:.88},
 };
@@ -92,6 +93,7 @@ export class Crawler {
   legLosses=0;
   cooldown=.62;
   pincerRest=0;
+  biteRecovery=0;
   chargeRest=0;
   escape=0;
   sector=0;
@@ -141,7 +143,8 @@ export class Crawler {
     const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
     const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
     const behind=Math.abs(delta(b.yaw+PI,bearing(b.pos,player)));
-    if(this.pincerRest<=0 && near<=3.98 && angle<.78)return "pincers";
+    if(this.pincerRest<=1e-8 && near<=3.98 && angle<.78)return "pincers";
+    if(this.biteRecovery>0)return;
     // Only guard the rump. Someone passing the tail can leave during
     // the windup, but lingering beside either hook invites a short sweep.
     if(rear<=tailRange && behind<=tailArc)return behind<.86 ? "sting" : "lash";
@@ -555,8 +558,9 @@ export class CentipedeBoss {
     const free=!attack && b.flinch<=0;
     const fleeing=free && b.escape>0;
     const circling=free && !fleeing && b!==this.hunter;
-    const retreat=free && !fleeing && !circling && b.cooldown>.24 && separation<3.75;
-    const stalk=free && !fleeing && !circling && b.cooldown<=.24 && separation<4 && this.nextAttack>this.time;
+    const recovering=Math.max(b.cooldown,b.biteRecovery)>.24;
+    const retreat=free && !fleeing && !circling && recovering && separation<3.75;
+    const stalk=free && !fleeing && !circling && !recovering && separation<4 && this.nextAttack>this.time;
     const orbit=(b.index%2 ? 1 : -1);
     const weave=.41*sin(this.time*3.54+b.phase)*smooth(separation,3,8);
     let yaw=desired+(free ? weave : 0);
@@ -588,7 +592,7 @@ export class CentipedeBoss {
       // straight through this band would turn every opener into a bite.
       const standOff=this.bodies.length===1 ? stareDistance : 7.5;
       pace*=smooth(distance,standOff,standOff+4.5);
-    } else if(free && b.pincerRest>0 && b.cooldown<=.24 && separation<5) {
+    } else if(free && b.pincerRest>0 && !recovering && separation<5) {
       // Ease back into biting range without running over the player or
       // winding the long spine into a tight orbit during the extra wait.
       yaw=desired;
@@ -751,7 +755,8 @@ export class CentipedeBoss {
       // A frame can span the entire player. Sweep the head, not the
       // following thirty rings, so a single rush can only launch once.
       this.line.set(this.previousHead,b.head.mouth).closestPointToPoint(this.scratch.copy(player).setY(b.head.mouth.y),true,this.touch);
-      if(flat(this.touch,player)>.83*b.scale+.24)return;
+      const chargeHalfWidth=headHitboxScale*(.83*b.scale+.24);
+      if(flat(this.touch,player)>chargeHalfWidth)return;
       a.spent=true;
       return {source:b.head.skull,direction:new T.Vector2(sin(b.front.yaw),cos(b.front.yaw)),
         damage:31*b.damageScale,weight:heavyAttacks.charge};
@@ -777,7 +782,8 @@ export class CentipedeBoss {
       this.here.lerpVectors(b.head.tips[0],b.head.tips[1],.5);
       const mouth=b.head.mouth;
       this.line.set(mouth,this.here).closestPointToPoint(this.scratch.copy(player).setY(mouth.y),true,this.touch);
-      if(flat(this.touch,player)>.69*r+.24 || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
+      const biteRadius=headHitboxScale*(.69*r+.24);
+      if(flat(this.touch,player)>biteRadius || this.touch.y<player.y-.07 || this.touch.y>player.y+2.02)return;
     }
     a.spent=true;
     const from=sting ? b.back.pos : b.front.pos;
@@ -860,6 +866,7 @@ export class CentipedeBoss {
       b.flinch-=dt;
       b.cooldown-=dt;
       b.pincerRest-=dt;
+      b.biteRecovery-=dt;
       b.chargeRest-=dt;
       if(!b.attack)b.escape-=dt;
       b.push.set(0,0,0);
@@ -903,7 +910,10 @@ export class CentipedeBoss {
         hit??=this.contact(b,player);
         if(a.age>windup+thrust+recover){
           b.attack=undefined;
-          b.cooldown=1.11;
+          // Preserve the usual retreat and wait before a different attack.
+          // Chained bites use their own clock from the start of the windup.
+          if(a.kind==="pincers")b.biteRecovery=1.11;
+          else b.cooldown=1.11;
         }
       }
     }

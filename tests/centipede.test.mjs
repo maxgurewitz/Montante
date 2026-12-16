@@ -46,7 +46,7 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   assert.deepEqual(cues,["squeal"]);
   assert.equal(boss.hp,boss.maximum-1);
   assert.equal(first.length,32);
-  assert.equal(boss.maximum,38);
+  assert.equal(boss.maximum,36);
   assert.equal(segment.arms.length,1);
   assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
   const again=boss.bladeContacts(sweep,3,()=>true);
@@ -120,7 +120,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
   assert.equal(boss.bones.length,count);
-  assert.deepEqual(boss.bodies.map(b=>b.hp),[10,2,2,2,2,2,2,2]);
+  assert.deepEqual(boss.bodies.map(b=>b.hp),[8,2,2,2,2,2,2,2]);
   for(const {node} of boss.bones) {
     if(node.name==="centipede-stump" && !node.visible)continue;
     assert.ok(node.visible);
@@ -142,9 +142,9 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
     assert.ok(!cut(boss,b,1,22,5,true).killed);
     assert.ok(cut(boss,b,2,23,.25).killed);
   }
-  assert.equal(boss.hp,10);
+  assert.equal(boss.hp,8);
   assert.ok(!boss.dead);
-  for(let i=0;i<10;i++)assert.equal(cut(boss,boss.bodies[0],0,24+i,5).killed,i===9);
+  for(let i=0;i<8;i++)assert.equal(cut(boss,boss.bodies[0],0,24+i,5).killed,i===7);
   assert.equal(boss.bodies.length,8);
   assert.equal(boss.hp,0);
   assert.ok(boss.dead);
@@ -340,7 +340,7 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   assert.equal(run(other,true).length,0);
 });
 
-for(const fps of [24,60])test("repeat bites wait 4.5 seconds without locking out the tail or charge at "+fps+" fps",t=>{
+for(const fps of [24,60])test("the original can bite every 2.25 seconds at "+fps+" fps",t=>{
   const boss=inCombat(t),body=boss.bodies[0],player=new Vector3(0,0,3.6);
   body.cooldown=0;
   const starts=[];
@@ -349,21 +349,56 @@ for(const fps of [24,60])test("repeat bites wait 4.5 seconds without locking out
   for(let i=0;i<fps*15;i++){
     if(boss.update(1/fps,player,true))hits++;
     if(body.attack?.kind==="pincers" && body.attack.age===1/fps)starts.push(i);
-    if(i===fps*3.5){
-      const {pos,yaw}=body.front;
-      assert.ok(!body.attack && body.cooldown<=0);
-      assert.equal(body.choose(player,false),undefined);
-      assert.equal(body.choose(body.tail.tip),"sting");
-      const ahead=new Vector3(Math.sin(yaw)*9,0,Math.cos(yaw)*9).add(pos);
-      assert.equal(body.choose(ahead),"charge");
-    }
   }
-  assert.equal(starts.length,4);
-  assert.equal(hits,4);
-  assert.equal(starts[0],0);
-  for(let i=1;i<starts.length;i++){
-    const gap=starts[i]-starts[i-1];
-    assert.ok(gap>=fps*4.5 && gap<=fps*4.5+1);
+  assert.deepEqual(starts,Array.from({length:7},(_,i)=>i*fps*2.25));
+  assert.equal(hits,7);
+});
+
+test("children can repeat a bite before the normal wait for a charge or tail strike ends",t=>{
+  const boss=spawn(t),parent=boss.bodies[0];
+  cut(boss,parent,0,1);
+  cut(boss,parent,0,2);
+  const child=boss.bodies[1];
+  const ahead=distance=>new Vector3(Math.sin(child.front.yaw)*distance,0,
+    Math.cos(child.front.yaw)*distance).add(child.front.pos);
+  const player=ahead(3);
+  for(let i=0;i<120;i++)boss.update(1/60,player,false);
+  boss.begin(child,"pincers",player);
+  // Observe the available moves before the AI can select one.
+  boss.nextAttack=Infinity;
+  for(let i=0;i<134;i++)boss.update(1/60,player,true);
+  assert.equal(child.attack,undefined);
+  assert.equal(child.choose(ahead(3)),undefined);
+  boss.update(1/60,player,true);
+  assert.equal(child.choose(ahead(3)),"pincers");
+  assert.equal(child.choose(child.tail.tip),undefined);
+  assert.equal(child.choose(ahead(9)),undefined);
+  for(let i=0;i<46;i++)boss.update(1/60,player,true);
+  assert.equal(child.choose(child.tail.tip),"sting");
+  assert.equal(child.choose(ahead(9)),"charge");
+});
+
+test("bite and charge reach the wider boundary on the original and every child size",t=>{
+  const boss=spawn(t),parent=boss.bodies[0];
+  for(let i=0;i<6;i++)cut(boss,parent,0,i);
+  for(let i=0;i<90;i++)boss.update(1/60,new Vector3(),false);
+  for(const body of boss.bodies){
+    const mouth=body.head.mouth.set(0,.5,1);
+    for(const tip of body.head.tips)tip.copy(mouth).add(new Vector3(0,0,.3));
+    boss.previousHead.set(0,.5,-1);
+    for(const [kind,base] of [["charge",.83],["pincers",.69]]){
+      const width=(base*body.scale+.24)*1.5;
+      const z=kind==="charge"?0:1.15;
+      for(const side of [-1,1]){
+        body.attack={kind,windup:1,age:1.2,spent:false};
+        const player=new Vector3(side*(width+.001),0,z);
+        assert.equal(boss.contact(body,player),undefined);
+        player.x=side*(width-.001);
+        assert.equal(boss.contact(body,player.clone().setY(3)),undefined);
+        assert.ok(boss.contact(body,player));
+        assert.equal(boss.contact(body,player),undefined);
+      }
+    }
   }
 });
 
@@ -411,21 +446,21 @@ for(const fps of [24,60])test("the Elder waits three seconds, pulses, then charg
   }
 });
 
-test("the tenth hit on the original kills all seven children even after every limb is gone",t=>{
+test("the eighth hit on the original kills all seven children",t=>{
   const spills=[],cues=[];
   const boss=spawn(t,cues,{ichor:event=>spills.push(event)}),original=boss.bodies[0];
   for(let i=0;i<14;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length ? a : b);
     cut(boss,longest,longest.length/2,i);
   }
-  for(let i=0;i<9;i++)assert.ok(!cut(boss,original,0,14+i).killed);
-  assert.ok(original.segments.every(s=>s.arms.length===0));
+  for(let i=0;i<7;i++)assert.ok(!cut(boss,original,0,14+i).killed);
   assert.equal(boss.hp,15);
   assert.ok(boss.bodies.every(b=>b.hp>0));
   spills.length=0;
-  assert.ok(cut(boss,original,0,23).killed);
+  assert.ok(cut(boss,original,0,21).killed);
+  assert.ok(original.segments.every(s=>s.arms.length===0));
   assert.equal(boss.hp,0);
-  assert.equal(cues.filter(c=>c==="squeal").length,23);
+  assert.equal(cues.filter(c=>c==="squeal").length,21);
   assert.deepEqual(spills,[]);
   for(let i=0;i<150;i++)boss.update(1/60,new Vector3(),false);
   assert.equal(spills.filter(s=>s==="broodBurst").length,7);
@@ -458,7 +493,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   const boss=spawn(t,cues,{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
   for(let i=0;i<6;i++)cut(boss,body,0,i);
   assert.equal(body.length,4);
-  assert.equal(body.hp,10);
+  assert.equal(body.hp,8);
   assert.equal(boss.bodies.length,4);
   assert.ok(boss.firstImpact(new Vector3(2,0,0),-3,0));
   assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
@@ -478,9 +513,9 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.deepEqual(spills.map(s=>s[0]),["jet","death"]);
   assert.equal(cues.at(-1),"childBurst");
   other.visitSurface(part=>assert.ok(!part.visible));
-  assert.ok(body.head.skull.visible && body.hp===10);
+  assert.ok(body.head.skull.visible && body.hp===8);
   spills.length=0;
-  for(let i=0;i<4;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
+  for(let i=0;i<3;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
   assert.equal(body.hp,2);
   const survivors=boss.bodies.slice(1,3);
   assert.deepEqual(survivors.map(b=>b.length),[16,8]);
