@@ -107,6 +107,9 @@ export class Crawler {
   constructor(readonly segments:Segment[],readonly head:ElderHead,public tail:StingTail,
     public hp:number,readonly index:number) {
     this.phase=2.39*index;
+    segments.forEach((segment,i)=>{
+      segment.shell.userData.glowDots=i%2===1 ? index+1 : 0;
+    });
     this.fitHull();
   }
   get front() {return this.segments[0];}

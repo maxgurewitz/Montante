@@ -321,9 +321,7 @@ export const arrowFlightTime = (distance:number) => Math.max(.25,distance/32) / 
 
 export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3, motion:T.Vector2,
   phase:number, lead:number, arc?:LeapArc) {
-  // Bring the bow onto the intercept line as it rises. The target can
-  // be observed right up to release, so only arrow flight needs a lead.
-  const weight=lead*T.MathUtils.smootherstep(phase,0,greatbow.release);
+  const weight=lead*T.MathUtils.smootherstep(phase,0,greatbow.aimLock);
   out.copy(player);
   let horizon=0;
   // Flight time depends on the distance to the led point, including when

@@ -5,7 +5,25 @@ export const elderPart = {trunk:0, upper:1, forearm:2, hand:3, pincer:4, tailLin
 export const elderMaterial = /* glsl */`
 #ifdef CENTIPEDE_SHELL
 uniform sampler2D elderPlate;
-uniform vec3 elderLink;
+uniform vec4 elderLink;
+
+vec3 elderGlow(vec2 p,float count) {
+  float rows=count>3. ? 2. : 1.;
+  float spacing=count>6. ? .225 : .265;
+  float light=0.;
+  float halo=0.;
+  for(int row=0;row<2;row++){
+    if(float(row)>=rows)break;
+    float dots=row==0 ? ceil(count/rows) : floor(count/rows);
+    float halfSpan=.5*(dots-1.);
+    float column=clamp(floor(p.x/spacing+halfSpan+.5),0.,dots-1.)-halfSpan;
+    vec2 delta=p-vec2(column*spacing,(float(row)-.5*(rows-1.))*.225);
+    float d2=dot(delta,delta);
+    light+=exp(-d2*350.);
+    halo+=exp(-d2*63.);
+  }
+  return vec3(2.5,1.05,.21)*light+vec3(.58,.105,.012)*halo;
+}
 
 vec4 elderView(float col,float row,vec2 uv) {
   vec2 p=vec2(col,row)+clamp(uv,.009,.991);
@@ -180,6 +198,10 @@ export const elderLighting = /* glsl */`
     float edge=pow(1.-clamp(dot(n,viewDirection),0.,1.),4.);
     lit=pigment*(1.24*fillLight+.63*daylight.direct*sunlight+emberColor*(.18+.62*fireDiffuse));
     lit*=.76+.24*wear+.22*coarse;
+    if(elderLink.w>0. && metal>0. && surface.y>.28){
+      vec2 under=surface.xz-.045*eye.xz+vec2(0.,.16);
+      lit+=elderGlow(under,elderLink.w)*(.53+.57*thin+.23*wear);
+    }
     if(thin>0.) {
       // Backlight scatters through the thinner rim. The shadow of the
       // plate beneath it remains visible through the warm inner layer.

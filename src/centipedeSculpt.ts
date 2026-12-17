@@ -434,7 +434,7 @@ export class CentipedeSculpt {
       }else {
         material.defines.CENTIPEDE_SHELL=1;
         material.uniforms.elderPlate=enemyAtlas("./creatures/centipede.webp");
-        material.uniforms.elderLink={value:new T.Vector3(elderPart[name],side,0)};
+        material.uniforms.elderLink={value:new T.Vector4(elderPart[name],side,0,0)};
       }
       prepareSkinCells(template.geometry);
       this.templates.set(key,template);
@@ -448,6 +448,7 @@ export class CentipedeSculpt {
         const shader=material as T.ShaderMaterial;
         if(shader.uniforms?.elderLink) {
           shader.uniforms.elderLink.value.z=finish;
+          shader.uniforms.elderLink.value.w=node.userData.glowDots ?? 0;
           shader.uniformsNeedUpdate=true;
         }
       };

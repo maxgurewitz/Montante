@@ -3152,12 +3152,12 @@ function updateEnemies(dt: number) {
           e.aimPoint=undefined;
           e.acidCast=undefined;
           e.heavy=undefined;
-          e.timer=1.25+Math.random()*.65;
+          e.timer=(1.25+Math.random()*.65)*1.3;
         }
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
         e.cycle=Math.min(1,previous+dt/shot.duration);
-        if (previous < (archer ? greatbow.release : monkeyThrow.aimLock)) {
+        if (previous < shot.aimLock) {
           if (archer) {
             archer.releaseTip.getWorldPosition(shotOrigin);
             trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,arrowLead,flight?.arc);
@@ -3322,8 +3322,6 @@ function updateEnemies(dt: number) {
     }
     if (releaseShot && e.aimPoint && archer) {
       archer.releaseTip.getWorldPosition(shotOrigin);
-      // Commit from the animated arrow tip on the same tick the string releases.
-      trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,greatbow.release,arrowLead,flight?.arc);
       enemyProjectiles.shootArrow(shotOrigin,e.aimPoint,Math.round(e.damage*greatbow.damageMultiplier));
       sound.bowLoose(p);
     } else if (releaseShot && e.aimPoint && e.fig.handStone) {

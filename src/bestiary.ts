@@ -129,7 +129,7 @@ export const bestiary = [
   },
   {
     species: "turkey-vulture",
-    tailSegments: 1, size: 1, sizeClass: "medium", damage: 8,
+    tailSegments: 1, size: 1, sizeClass: "medium", damage: 6,
     frequency: 2,
     mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
     pace: 2.25, stride: .78, hip: .94, pitch: -.66, attackTime: 2.35, lunge: 0,
@@ -172,7 +172,7 @@ export function waveSpawnBag(firstBossDefeated: boolean) {
 }
 
 export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,
-  duration:3.35, meleeCancelUntil:.59, release:.77, damageMultiplier:1.65,
+  duration:3.35, meleeCancelUntil:.59, aimLock:.68, release:.77, damageMultiplier:1.65*.75,
   aimLead:.75, // 0 targets the current position, 1 leads steady movement fully.
   blastRadius:1.15,
 } as const;
