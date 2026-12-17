@@ -70,7 +70,7 @@ import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyPr
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
-import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -522,7 +522,7 @@ const waveLabel = el("wave");
 let waveEntrance: Animation | undefined;
 function syncSoundScene(state: Mode) {
   if (document.hidden) sound.setScene("silent");
-  else if (state === "ready" || state === "menu") sound.setScene("menu");
+  else if (state === "ready" || state === "menu" || state === "dead") sound.setScene("menu");
   else if (state === "playing" || state === "dying") sound.setScene("game");
   else sound.setScene("silent");
 }
@@ -2950,6 +2950,29 @@ function updateElder(actor:CentipedeBoss,dt:number) {
     elder=undefined;
   }
 }
+const meleeBefore=Array.from({length:bestiary[1].tailSegments},()=>new T.Vector3());
+const meleeAfter=meleeBefore.map(()=>new T.Vector3());
+
+function aimMelee(e:Enemy,dt:number) {
+  const form=e.fig.form, species=bestiary[form], beat=strikeBeat(form,e.cycle);
+  const bull=form===0;
+  const steering=beat.phase>=species.releaseAt;
+  if(steering && (!bull || beat.phase>.59))return;
+  const remaining=(species.contactAt-beat.phase)*species.attackTime*beat.span;
+  const maxLead=bull ? 3.8 : form===3 ? 3 : 2.25;
+  const lead=Math.min(remaining+.07,maxLead/Math.max(1,observedPlayerVelocity.length()));
+  const p=e.fig.root.position;
+  const dx=player.x-p.x+lead*observedPlayerVelocity.x;
+  const dz=player.z-p.z+lead*observedPlayerVelocity.y;
+  const yaw=angle(dx,dz)+(form===1 ? e.attackSide*.32 : 0);
+  const turn=(steering ? .85 : bull ? 4 : 8)*dt;
+  e.fig.root.rotation.y+=T.MathUtils.clamp(delta(e.fig.root.rotation.y,yaw),-turn,turn);
+  if(steering)return;
+  const reach=Math.hypot(dx,dz)-meleeAttacks[form].reach;
+  const distance=bull ? Math.max(4.5,reach*1.8) : reach*(form===4 ? 1.1 : 1.28);
+  e.attackDistance=T.MathUtils.clamp(distance,.12,species.lunge)*beat.count;
+}
+
 function updateEnemies(dt: number) {
   if(boss){
     if (fatalBossCut) {
@@ -2993,6 +3016,7 @@ function updateEnemies(dt: number) {
     let releaseShot = false;
     let stampContact = false;
     let slapContact = false;
+    let meleeSide=0, tailStrike=false;
     const archer=e.fig.archer;
     e.timer -= dt;
     e.voiceIn-=dt;
@@ -3033,7 +3057,8 @@ function updateEnemies(dt: number) {
           rangedScreen.project(camera);
         }
         const visible = !ranged || (Math.abs(rangedScreen.x)<.87 && Math.abs(rangedScreen.y)<.74 && Math.abs(rangedScreen.z)<1);
-        const range = beak ? vultureSpit.range : archer ? greatbow.range : monkey ? monkeyThrow.throwRange : species.lunge + species.size;
+        const range = beak ? vultureSpit.range : archer ? greatbow.range : monkey ? monkeyThrow.throwRange
+          : meleeAttacks[e.fig.form].range;
         const occupied =
           enemies.filter((other) => other !== e && other.cycle >= 0).length >=
           2;
@@ -3051,10 +3076,6 @@ function updateEnemies(dt: number) {
           !evading &&
           Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
         ) {
-          e.attackDistance = Math.min(
-            species.lunge,
-            Math.max(0.65, d - species.size * (e.fig.form === 4 ? 0.12 : 0.42)),
-          );
           // Pick once on commitment. A heavy is always separated from the next
           // by at least one ordinary attack, even if the player interrupts it.
           if (e.fig.form===0 || e.fig.form===1) {
@@ -3109,6 +3130,14 @@ function updateEnemies(dt: number) {
           } else if (archer && !visible && d>greatbow.meleeRange && d<greatbow.range) {
             const lane=archerLane(-dx,-dz,d,e.attackSide);
             vx=lane.x; vz=lane.y;
+          }
+          if (!evading && (e.fig.form===3 || (e.fig.form===4 && e.attackSide>0))) {
+            const ahead=Math.min(.72,4/Math.max(1,observedPlayerVelocity.length()));
+            const x=dx+observedPlayerVelocity.x*ahead, z=dz+observedPlayerVelocity.y*ahead;
+            const blend=T.MathUtils.smoothstep(d,range*.65,range+2)*T.MathUtils.smoothstep(observedPlayerVelocity.length(),.5,3);
+            const length=Math.max(.1,Math.hypot(x,z));
+            vx=T.MathUtils.lerp(vx,x/length,blend);
+            vz=T.MathUtils.lerp(vz,z/length,blend);
           }
           for (const other of enemies) {
             if (other === e) continue;
@@ -3194,6 +3223,7 @@ function updateEnemies(dt: number) {
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
+        aimMelee(e,dt);
         e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
         if(last<species.releaseAt && e.cycle>=species.releaseAt){
           if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
@@ -3208,51 +3238,19 @@ function updateEnemies(dt: number) {
         const beat = strikeBeat(e.fig.form, e.cycle),
           previous = strikeBeat(e.fig.form, last);
         if (beat.beat !== previous.beat) e.hit = false;
-        // Commit the heading before launch so the last part of the tell is dodgeable.
-        if (beat.phase < species.releaseAt * 0.7)
-          face(e.fig, angle(dx, dz), dt * (beat.beat ? 4 : 7));
+        tailStrike=e.fig.form===1 && beat.phase>=.65;
+        if(tailStrike && previous.phase<.65)e.hit=false;
+        const open=tailStrike ? .65 : meleeAttacks[e.fig.form].open;
+        const close=tailStrike ? .91 : species.recoverAt+.025;
+        if(!e.hit && beat.phase>=open && previous.phase<close) {
+          meleeSide=beat.beat%2 ? -e.attackSide : e.attackSide;
+          e.fig.meleePoints(meleeBefore,meleeSide,tailStrike);
+        }
         const surge =
           e.attackDistance *
           (attackTravel(e.fig.form, e.cycle) - attackTravel(e.fig.form, last));
         const yaw = e.fig.root.rotation.y;
         move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
-        if (
-          beat.phase >= species.contactAt &&
-          (beat.beat !== previous.beat ||
-            previous.phase <= species.recoverAt) &&
-          !e.hit
-        ) {
-          // The jaw continues across the front of the braced shoulder as the
-          // bite closes. Keep its contact sector on the same side as the pose.
-          const biteSweep =
-            e.fig.form === 1
-              ? -e.attackSide *
-                T.MathUtils.lerp(
-                  0.36,
-                  0.94,
-                  T.MathUtils.smoothstep(
-                    beat.phase,
-                    species.contactAt,
-                    species.recoverAt,
-                  ),
-                )
-              : 0;
-          if (
-            Math.hypot(player.x - p.x, player.z - p.z) <
-              0.55 + 1.22 * species.size &&
-            Math.abs(
-              delta(
-                e.fig.root.rotation.y + biteSweep,
-                angle(player.x - p.x, player.z - p.z),
-              ),
-            ) < 1.05
-          ) {
-            e.hit = true;
-            if (health > 0 && clock >= invincibleUntil) {
-              hurtHero(e.damage,e.fig.root,{strength:[1,.84,.92,.83,.62,.55,1][e.fig.form],weight:e.heavy});
-            }
-          }
-        }
         if (e.cycle >= 1) {
           e.cycle = -1;
           e.heavy = undefined;
@@ -3275,7 +3273,8 @@ function updateEnemies(dt: number) {
           distance
         : 1;
     const lastStep=bull ? e.fig.stepCount : 0;
-    e.fig.advanceBeastFeet(distance, dt, localX, forward);
+    const airborneAttack=e.cycle>=0 && !e.aimPoint && (e.fig.form===2 || e.fig.form===3 || e.fig.form===monkeyForm);
+    e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
     if(bull && !e.stagger && d<17){
       if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
       else if(e.fig.stepCount!==lastStep && e.cycle<bestiary[0].contactAt)
@@ -3290,6 +3289,17 @@ function updateEnemies(dt: number) {
     if(beak || bull || archer)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     e.fig.gaze?.track(player,dt);
+    if(meleeSide) {
+      const attack=meleeAttacks[e.fig.form];
+      const count=e.fig.meleePoints(meleeAfter,meleeSide,tailStrike);
+      for(let i=0;i<count;i++) {
+        const radius=tailStrike ? .28-.015*i : attack.radius;
+        if(fighterContact(meleeBefore[i],meleeAfter[i],playerBeforeStep,player,radius)>1)continue;
+        e.hit=true;
+        hurtHero(e.damage,e.fig.root,{strength:attack.strength,weight:tailStrike ? undefined : e.heavy});
+        break;
+      }
+    }
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
       if(!vultureAcid) {
         vultureAcid=new VultureAcid((at,first)=>sound.acidSplash(at,first));

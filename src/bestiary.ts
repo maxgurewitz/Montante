@@ -17,7 +17,7 @@ export const bestiary = [
     hip: 1.32,
     pitch: -0.38,
     attackTime: 2.12,
-    lunge: 4.8,
+    lunge: 8.2,
   },
   {
     species: "crocodile",
@@ -27,15 +27,15 @@ export const bestiary = [
     damage: 18,
     frequency: 3,
     mass: 1.32,
-    releaseAt: 0.46,
-    contactAt: 0.68,
-    recoverAt: 0.77,
+    releaseAt: 0.34,
+    contactAt: 0.5,
+    recoverAt: 0.57,
     pace: 2.54,
     stride: 1.08,
     hip: 1.16,
     pitch: -1.14,
-    attackTime: 1.58,
-    lunge: 2.8,
+    attackTime: 2.14,
+    lunge: 3.5,
   },
   {
     species: "goat",
@@ -45,15 +45,15 @@ export const bestiary = [
     damage: 15,
     frequency: 4,
     mass: 0.96,
-    releaseAt: 0.49,
-    contactAt: 0.69,
-    recoverAt: 0.79,
+    releaseAt: 0.43,
+    contactAt: 0.63,
+    recoverAt: 0.7,
     pace: 2.43,
     stride: 1.18,
     hip: 1.57,
     pitch: -0.17,
-    attackTime: 1.68,
-    lunge: 3.3,
+    attackTime: 1.32,
+    lunge: 5.2,
   },
   {
     species: "wolf",
@@ -63,15 +63,15 @@ export const bestiary = [
     damage: 12,
     frequency: 5,
     mass: 0.91,
-    releaseAt: 0.39,
-    contactAt: 0.72,
-    recoverAt: 0.81,
+    releaseAt: 0.4,
+    contactAt: 0.61,
+    recoverAt: 0.68,
     pace: 3.08,
     stride: 1.26,
     hip: 1.39,
     pitch: -0.9,
-    attackTime: 1.57,
-    lunge: 4.1,
+    attackTime: 1.36,
+    lunge: 6.7,
   },
   {
     species: "hyena",
@@ -81,15 +81,15 @@ export const bestiary = [
     damage: 6,
     frequency: 7,
     mass: 0.59,
-    releaseAt: 0.49,
-    contactAt: 0.66,
-    recoverAt: 0.77,
+    releaseAt: 0.43,
+    contactAt: 0.63,
+    recoverAt: 0.78,
     pace: 2.66,
     stride: 0.85,
     hip: 1.14,
     pitch: -0.78,
-    attackTime: 3.9,
-    lunge: 3.5,
+    attackTime: 3.25,
+    lunge: 4.2,
   },
   {
     species: "monkey",
@@ -99,15 +99,15 @@ export const bestiary = [
     damage: 9,
     frequency: 3,
     mass: .46,
-    releaseAt: .43,
-    contactAt: .69,
-    recoverAt: .80,
+    releaseAt: 0.35,
+    contactAt: 0.59,
+    recoverAt: 0.69,
     pace: 2.95,
     stride: .83,
     hip: 1.03,
     pitch: -.61,
-    attackTime: 1.11,
-    lunge: 1.9,
+    attackTime: 0.95,
+    lunge: 2.55,
   },
   {
     species: "jackal",
@@ -136,6 +136,15 @@ export const bestiary = [
   },
 ] as const;
 
+export const meleeAttacks = [
+  { reach:1.8, radius:.49, strength:1, open:.445, range:7.4 },
+  { reach:1.65, radius:.43, strength:.84, open:.39, range:4.1 },
+  { reach:1.05, radius:.35, strength:.92, open:.54, range:5 },
+  { reach:1.42, radius:.36, strength:.83, open:.52, range:6.2 },
+  { reach:1.35, radius:.32, strength:.62, open:.43, range:4.2 },
+  { reach:.87, radius:.24, strength:.55, open:.35, range:2.9 },
+] as const;
+
 export const vultureForm = bestiary.findIndex(entry => entry.species === "turkey-vulture");
 export const vultureSpit = {
   range: 8.5, preferredRange: 5.6, duration: bestiary[vultureForm].attackTime,
@@ -151,7 +160,7 @@ export function acidReleased(phase: number) {
 export const monkeyForm = bestiary.findIndex(entry => entry.species === "monkey");
 
 export const monkeyThrow = {
-  meleeRange: 2.9, throwRange: 9.5, preferredRange: 6.5,
+  meleeRange: meleeAttacks[monkeyForm].range, throwRange: 9.5, preferredRange: 6.5,
   duration: 1.32, aimLock: .53, release: .69,
 } as const;
 export function monkeyAttack(distance: number) {
@@ -194,21 +203,21 @@ export function jackalAttack(distance:number, last?:JackalMelee):JackalMove | un
 // poses and contact windows read the same local beat.
 export function strikeBeat(form: number, cycle: number) {
   const t = Math.min(1, Math.max(0, cycle));
-  if (form !== 4) return { beat: 0, phase: t, count: 1 };
+  if (form !== 4) return { beat: 0, phase: t, count: 1, span: 1 };
   // First swipe announces the combo, the return is fast, the last has weight.
   const beat = t < 0.36 ? 0 : t < 0.62 ? 1 : 2;
   const start = [0, 0.36, 0.62][beat],
     end = [0.36, 0.62, 1][beat];
-  return { beat, phase: (t - start) / (end - start), count: 3 };
+  return { beat, phase: (t - start) / (end - start), count: 3, span: end - start };
 }
 export function attackTravel(form: number, cycle: number) {
   const { beat, phase, count } = strikeBeat(form, cycle);
   const species = bestiary[form];
+  const leap = form === 2 || form === 3 || form === monkeyForm;
   const end =
-    form === 0 || form === 3 || form === 2
+    form === 0 || leap
       ? species.recoverAt
       : species.contactAt + 0.05;
-  const leap = form === 2 || form === 3;
   let drive: number;
   if (leap) {
     // Integrate a short grounded push, constant airborne velocity, then

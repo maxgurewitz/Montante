@@ -997,6 +997,30 @@ export class Figure {
         ));
     target.lerp(this.root.worldToLocal(anchor.clone()), grip);
   }
+  meleePoints(points:THREE.Vector3[],side:number,tail:boolean) {
+    const head=this.head.node;
+    if(tail) {
+      for(const [i,bone] of this.tail.entries())bone.node.localToWorld(points[i].fromArray(bone.tip));
+      return this.tail.length;
+    }
+    if(this.form===4 || this.form===monkeyForm) {
+      const fore=this.forearms[side>0 ? 1 : 0];
+      fore.node.localToWorld(points[0].fromArray(fore.tip));
+      fore.node.localToWorld(points[1].fromArray(fore.tip).multiplyScalar(.55));
+      return 2;
+    }
+    if(this.form===0 || this.form===2) {
+      const spread=this.form===0 ? .48 : .23;
+      head.localToWorld(points[0].set(-spread,.26,-.29));
+      head.localToWorld(points[1].set(spread,.26,-.29));
+      head.localToWorld(points[2].set(0,.05,-.38));
+      return 3;
+    }
+    head.localToWorld(points[0].set(0,.07,this.reptile ? -.89 : -.55));
+    head.localToWorld(points[1].set(0,.04,-.19));
+    return 2;
+  }
+
   private monsterPose(time: number, a: number, side: number, hurt: number) {
     const reptile = this.reptile,
       goat = this.form === 2,
@@ -1019,12 +1043,12 @@ export class Figure {
       smooth(a, releaseAt, contactAt) * (1 - smooth(a, recoverAt, 1));
     const brace = Math.max(wind, release);
     const takeoff = clamp((a - releaseAt) / (recoverAt - releaseAt), 0, 1);
-    const arc = wolf || goat ? 4 * takeoff * (1 - takeoff) : 0;
-    const leaping = wolf || goat;
+    const leaping = wolf || goat || monkey;
+    const arc = leaping ? 4 * takeoff * (1 - takeoff) : 0;
     const preload = leaping
       ? wind * (1 - smooth(a, releaseAt - 0.075, releaseAt))
       : wind;
-    const height = goat ? 0.73 : 0.56;
+    const height = goat ? .28 : monkey ? .49 : .56;
     const landing = leaping
       ? smooth(a, recoverAt - 0.015, recoverAt + 0.06) *
         (1 - smooth(a, recoverAt + 0.06, 1))
@@ -1168,6 +1192,23 @@ export class Figure {
       this.head.node.rotation.x+=bull ? -.20*wind+.16*follow : .10*wind;
       this.spine.node.rotation.y+=side*(bull ? .12 : .23)*(wind-follow);
     }
+    let tailWhip=0;
+    if (bull) {
+      const charge=smooth(a,.31,.55)*(1-smooth(a,.71,.86));
+      this.spine.node.rotation.x-=.86*charge;
+      this.head.node.rotation.x+=.36*charge;
+      hip.position.y-=.29*charge;
+    } else if (reptile) {
+      const coil=smooth(a,.53,.65), whip=smooth(a,.65,.84);
+      tailWhip=side*(1.22*coil-3.02*whip)*(1-smooth(a,.85,1));
+      hip.rotation.y+=tailWhip;
+    } else if (hyena) {
+      const rake=smooth(a,releaseAt,recoverAt);
+      const reach=smooth(a,.24,releaseAt)*(1-smooth(a,recoverAt,1));
+      hip.rotation.y=THREE.MathUtils.lerp(hip.rotation.y,side*(1.08*rake-.54),reach);
+      this.spine.node.rotation.y=THREE.MathUtils.lerp(this.spine.node.rotation.y,side*(1.46*rake-.52),reach);
+      this.head.node.rotation.y*=(1-reach);
+    }
     const archer=this.archer;
     // A moving archer bounds on a trailing and a leading hind paw. Retain
     // short alternating placements while pivoting in place with the bow.
@@ -1204,7 +1245,7 @@ export class Figure {
       this.head.node.rotation.x += hit.z * 0.17 * flinch;
     }
     this.poseTail(time,beat,gait,arc,archer ? archer.gesture.tension+archer.gesture.knee : wind,
-      archer ? archer.gesture.sweep-archer.gesture.coil+.6*archer.gesture.follow : side*release);
+      archer ? archer.gesture.sweep-archer.gesture.coil+.6*archer.gesture.follow : side*release,tailWhip);
     const throwStance = smooth(this.throwPhase,.08,.37)*(1-smooth(this.throwPhase,.76,1));
     if (monkey) {
       const shift = throwStance*(1-2*smooth(this.throwPhase,.52,.71));
@@ -1479,6 +1520,19 @@ export class Figure {
         arm.node.quaternion.slerp(poseArm, 1 - plantMix);
         fore.node.quaternion.slerp(poseFore, 1 - plantMix);
       } else this.pawContacts[2 + i] = undefined;
+      if ((hyena || monkey) && attacking && a>0) {
+        const sweep=smooth(a,releaseAt,recoverAt);
+        const weight=smooth(a,.18,releaseAt)*(1-smooth(a,recoverAt,1));
+        const angle=sign*(1.42-2.74*sweep);
+        const target=new THREE.Vector3(Math.sin(angle)*1.68,1.42-.51*sweep+.54*arc,-.42-1.6*Math.cos(angle));
+        target.sub(hip.position).applyQuaternion(hipInverse).sub(this.spine.node.position)
+          .applyQuaternion(this.spine.node.quaternion.clone().invert());
+        const arm=this.arms[i], fore=this.forearms[i];
+        const upper=arm.node.quaternion.clone(), lower=fore.node.quaternion.clone();
+        solveLimb(arm,fore,v(fore.tip),target,new THREE.Vector3(sign,.42,.4));
+        arm.node.quaternion.slerp(upper,1-weight);
+        fore.node.quaternion.slerp(lower,1-weight);
+      }
     }
   }
   private poseArcher(time:number,bow:JackalArcher) {
@@ -1587,6 +1641,7 @@ export class Figure {
     air: number,
     load: number,
     strike: number,
+    tailWhip: number,
   ) {
     const elapsed = time - this.tailTime;
     const reset = !Number.isFinite(elapsed) || elapsed < 0 || elapsed > 0.2;
@@ -1618,7 +1673,8 @@ export class Figure {
       let pitch: number, yaw: number;
       if (croc) {
         pitch = 1.03 - 0.74 * t - 0.12 * gait;
-        yaw = 0.18 * stride - 0.21 * strike;
+        yaw = 0.18 * stride - 0.21 * strike + .27*tailWhip;
+        pitch-=.36*Math.abs(tailWhip);
       } else if (bull) {
         pitch = 1.14 + 0.32 * t - 0.24 * gait;
         yaw = 0.19 * stride + (0.21 + 0.38 * t) * flick;
@@ -1657,7 +1713,7 @@ export class Figure {
         ) *
           (i ? 0.68 : 0);
       const targetYaw = anchorYaw + yaw;
-      const omega = archer ? 21-11.5*t : (goat ? 23 : croc ? 13 : bull ? 16 : 19) * (1 - 0.42 * t);
+      const omega = archer ? 21-11.5*t : (goat ? 23 : croc ? 13+19*Math.abs(tailWhip) : bull ? 16 : 19) * (1 - 0.42 * t);
       const damping=archer ? 1.52-.17*t : 1.7;
       if (reset) {
         state.yaw = targetYaw;
