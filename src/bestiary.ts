@@ -93,6 +93,7 @@ export const bestiary = [
   },
   {
     species: "monkey",
+    liveLimit: 3,
     tailSegments: 7,
     size: .60,
     sizeClass: "small",
@@ -111,6 +112,7 @@ export const bestiary = [
   },
   {
     species: "jackal",
+    liveLimit: 1,
     tailSegments: 5,
     size: 1.41,
     sizeClass: "large",
@@ -129,6 +131,7 @@ export const bestiary = [
   },
   {
     species: "turkey-vulture",
+    liveLimit: 1,
     tailSegments: 1, size: 1, sizeClass: "medium", damage: 6,
     frequency: 2,
     mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
@@ -183,6 +186,25 @@ export function waveSpawnBag(firstBossDefeated: boolean) {
     for (let i = 0; i < species.frequency; i++) bag.push(form);
   }
   return bag;
+}
+
+// Choose a weighted slot without consuming it until off-screen placement succeeds.
+export function waveSpawnSlot(bag: number[], firstBossDefeated: boolean, liveForms: readonly number[]) {
+  const counts = new Map<number, number>();
+  for (const form of liveForms) counts.set(form, (counts.get(form) ?? 0) + 1);
+  const eligibleSlots = () => bag.flatMap((form, slot) => {
+    const species = bestiary[form];
+    return "liveLimit" in species && (counts.get(form) ?? 0) >= species.liveLimit ? [] : [slot];
+  });
+
+  let slots = eligibleSlots();
+  // Start a fresh bag if every remaining species is capped. Melee is always available.
+  if (!slots.length) {
+    bag.length = 0;
+    bag.push(...waveSpawnBag(firstBossDefeated));
+    slots = eligibleSlots();
+  }
+  return slots[Math.floor(Math.random() * slots.length)];
 }
 
 export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,

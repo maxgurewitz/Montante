@@ -67,6 +67,39 @@ test("the first boss victory adds the Minotaur, jackal and vulture at their norm
   }
 });
 
+test("one vulture, one jackal and three monkeys can coexist and each frees its own slot",async()=>{
+  const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const full=[vultureForm,jackalForm,monkeyForm,monkeyForm,monkeyForm];
+  const bag=[...full], live=[];
+  while(live.length<5) {
+    const slot=waveSpawnSlot(bag,true,live);
+    live.push(bag.splice(slot,1)[0]);
+  }
+  assert.deepEqual(live.sort(),[...full].sort());
+  for(const form of new Set(full)) {
+    const remaining=[...full];
+    remaining.splice(remaining.indexOf(form),1);
+    const choices=[vultureForm,jackalForm,monkeyForm];
+    assert.equal(choices[waveSpawnSlot(choices,true,remaining)],form);
+  }
+});
+
+test("capped ranged enemies cannot stall a wave or bypass the first boss unlock",async()=>{
+  const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  for(const unlocked of [false,true]) {
+    const live=[monkeyForm,monkeyForm,monkeyForm];
+    if(unlocked) live.push(jackalForm,vultureForm);
+    const bag=[...live];
+    const expected=waveSpawnBag(unlocked).filter(form=>!live.includes(form));
+    const drawn=[];
+    for(let i=0;i<expected.length;i++) {
+      const slot=waveSpawnSlot(bag,unlocked,live);
+      drawn.push(bag.splice(slot,1)[0]);
+    }
+    assert.deepEqual(drawn.sort(),expected.sort());
+  }
+});
+
 test("the jackal braces on its lead paw and draws a taut greatbow to its cheek before release",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");

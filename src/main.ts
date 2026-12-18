@@ -71,7 +71,7 @@ import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyPr
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
-import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnSlot, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -701,10 +701,9 @@ function drillForm() {
 }
 function spawn() {
   const drill=drillForm();
-  if (drill===undefined && !spawnBag.length) {
-    spawnBag.push(...waveSpawnBag(lastBossDefeated!==undefined));
-  }
-  const slot = Math.floor(Math.random() * spawnBag.length);
+  const slot = drill === undefined
+    ? waveSpawnSlot(spawnBag, lastBossDefeated !== undefined, enemies.map(e => e.fig.form))
+    : -1;
   const form = drill ?? spawnBag[slot];
   const species = bestiary[form];
   spawnBounds.radius = 3.6 * species.size;
