@@ -5,7 +5,7 @@ import type { Blow } from "./sever";
 import { BombBelt } from "./bombBelt";
 import { CinderBurst } from "./cinderBurst";
 
-export const bombCooldown = 7.5;
+export const bombCooldown = 6.5;
 export const bombDamage = 2;
 // The original effects and fixture hitboxes use a 1.5 m damage radius.
 function blastSize(scale: number) {
@@ -45,13 +45,13 @@ export function bombLanding(origin:T.Vector3, heading:number, lane:number, rando
 
 // Intersect each predicted blast circle with the original throw ray. Each
 // interval is a set of distances that can damage that target without steering.
-function assistLanding(target:T.Vector3, cast:T.Vector3, palm:T.Vector3, laneYaw:number,
-  jitter:number, {player,targets}:BombAssist, blastRadius:number) {
-  const dx=target.x-cast.x, dz=target.z-cast.z;
+function assistLanding(target:T.Vector3, palm:T.Vector3, laneYaw:number,
+  jitter:number, player:T.Vector3, targets:BombTarget[], blastRadius:number) {
+  const dx=target.x-palm.x, dz=target.z-palm.z;
   const fallback=Math.hypot(dx,dz), ux=dx/fallback, uz=dz/fallback;
   const fx=-Math.sin(laneYaw), fz=-Math.cos(laneYaw);
   const hits:{depth:number; near:number; far:number}[]=[];
-  for(const {position,velocity} of targets()) {
+  for(const {position,velocity} of targets) {
     let x=position.x-player.x, z=position.z-player.z;
     // Use the unscattered slice for eligibility, even at the yaw wrap.
     const angle=Math.atan2(x*fz-z*fx,x*fx+z*fz);
@@ -134,18 +134,14 @@ export class CinderBombs {
   get blast() { return this.size; }
   private readonly blastScale={value:mainBlast.scale};
   readonly burst=new CinderBurst(lanes.length,this.blastScale);
-  private readyAt=-Infinity;
+  private releasedAt=-Infinity;
   private volley=0;
-  private thrown=0;
   private time=0;
-  private readonly castOrigin=new T.Vector3();
-  private heading=0;
-  private readonly previousPalm=new T.Vector3();
-  private readonly releasePoint=new T.Vector3();
+  private readonly origin=new T.Vector3();
   private readonly projectiles=lanes.map((_,slot)=>{
     const shell=this.hand.clone(), flare=emberFlare(this.blastScale);
     this.root.add(shell,flare);
-    return {slot,shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
+    return {slot,shell,flare,target:new T.Vector3(),duration:0,live:false};
   });
 
   constructor(thigh?:T.Object3D, private readonly onThrow?:(origin:T.Vector3)=>void,
@@ -157,87 +153,58 @@ export class CinderBombs {
   reset(size=mainBlast) {
     this.size=size;
     this.blastScale.value=size.scale;
-    this.readyAt=-Infinity;
+    this.releasedAt=-Infinity;
     this.belt.reset();
     this.burst.reset();
     this.endCast();
     for(const p of this.projectiles)p.live=p.shell.visible=p.flare.visible=false;
   }
-  remaining(now:number) { return Math.max(0,this.readyAt-now); }
+  remaining(now:number) { return Math.max(0,this.releasedAt+bombCooldown-now); }
   endCast() {
-    this.thrown=0;
     this.hand.visible=false;
   }
   throwPose(now:number, windupPhase:number, attackRate=1) {
     const ease=T.MathUtils.smootherstep;
-    if (!this.thrown) {
+    if (!this.remaining(now)) {
       const reach=ease(windupPhase,.49,1);
-      return {draw:ease(windupPhase,0,.48)*(1-reach),reach,holding:windupPhase>=.30,angle:lanes[0]};
+      return {draw:ease(windupPhase,0,.48)*(1-reach),reach,holding:windupPhase>=.30};
     }
-    const last=this.projectiles[this.thrown-1], age=now-last.releasedAt;
-    if (this.thrown===lanes.length) {
-      if (age*attackRate>=.25) return;
-      return {draw:0,reach:1-ease(age*attackRate,.045,.25),holding:false,angle:lanes[this.thrown-1]};
-    }
-    const phase=age/(last.duration*.5);
-    // Recover faster and hold the next pot drawn until its release beat.
-    const recover=phase*attackRate, cast=1-(1-phase)*attackRate;
-    const draw=ease(recover,.06,.48)*(1-ease(cast,.55,.95));
-    const reach=1-ease(recover,.04,.39)+ease(cast,.55,1);
-    const angle=T.MathUtils.lerp(lanes[this.thrown-1],lanes[this.thrown],ease(phase,.15,.83));
-    return {draw,reach,holding:recover>=.43 && phase<1,angle};
+    const age=(now-this.releasedAt)*attackRate;
+    if(age<.25)return {draw:0,reach:1-ease(age,.045,.25),holding:false};
   }
   release(origin:T.Vector3, heading:number, now:number, strike:number, random=Math.random) {
     if(this.remaining(now)>0)return false;
-    this.readyAt=now+bombCooldown;
+    this.releasedAt=this.time=now;
     this.volley=strike;
-    this.time=now;
-    this.thrown=0;
-    this.castOrigin.copy(origin);
-    this.heading=heading;
-    this.previousPalm.copy(origin);
-    this.hand.position.copy(origin);
-    this.projectiles.forEach((p,i)=>{
-      // Keep the spread aimed where the player selected, even as the throwing hand moves.
-      p.target.copy(bombLanding(origin,heading,i,random));
-      p.jitter=(random()-.5)*.12;
-    });
-    this.throwNext(origin,now);
-    return true;
-  }
-  private throwNext(origin:T.Vector3, at:number) {
-    const index=this.thrown++, p=this.projectiles[index];
-    p.origin.copy(origin);
-    p.releasedAt=at;
-    // Recheck this slice only as the pot leaves the hand. In-flight
-    // grenades keep a fixed landing point, even if their targets disappear.
-    if(this.assist)assistLanding(p.target,this.castOrigin,origin,this.heading+lanes[index],p.jitter,this.assist,this.size.radius);
-    p.duration=flightTime(origin.distanceTo(p.target),p.jitter);
-    p.shell.position.copy(origin);
-    p.shell.rotation.set(0,index*2.4,0);
-    positionEmber(p.shell,p.flare);
-    p.flare.material.uniforms.age.value=-1;
-    p.live=p.shell.visible=p.flare.visible=true;
+    this.origin.copy(origin);
     this.hand.visible=false;
-    this.onThrow?.(p.origin);
+    // One release pose and target snapshot for the entire fan. Individual
+    // ranges and flight times still let the impacts spread out naturally.
+    const targets=this.assist && Array.from(this.assist.targets());
+    for(const p of this.projectiles){
+      p.target.copy(bombLanding(origin,heading,p.slot,random));
+      const jitter=(random()-.5)*.12;
+      if(this.assist && targets)assistLanding(p.target,origin,heading+lanes[p.slot],jitter,
+        this.assist.player,targets,this.size.radius);
+      p.duration=flightTime(origin.distanceTo(p.target),jitter);
+      p.shell.position.copy(origin);
+      p.shell.rotation.set(0,p.slot*2.4,0);
+      positionEmber(p.shell,p.flare);
+      p.flare.material.uniforms.age.value=-1;
+      p.live=p.shell.visible=p.flare.visible=true;
+    }
+    this.onThrow?.(this.origin);
+    return true;
   }
   update(dt:number, impact:(point:T.Vector3, strike:number)=>void, now=this.time+dt) {
     this.belt.update(dt);
-    while(this.thrown>0 && this.thrown<lanes.length) {
-      const last=this.projectiles[this.thrown-1], at=last.releasedAt+last.duration*.5;
-      if(at>now || now<=this.time) break;
-      // A long frame can cross several midpoints. Sample the palm at each crossing.
-      this.releasePoint.lerpVectors(this.previousPalm,this.hand.position,(at-this.time)/(now-this.time));
-      this.throwNext(this.releasePoint,at);
-    }
-    this.previousPalm.copy(this.hand.position);
     this.time=now;
+    const age=now-this.releasedAt;
     for(const p of this.projectiles){
       if(!p.live)continue;
-      const age=now-p.releasedAt;
       if(age<p.duration){
         const t=age/p.duration;
-        p.shell.position.lerpVectors(p.origin,p.target,t);
+        p.shell.position.lerpVectors(this.origin,p.target,t);
         p.shell.position.y+=.5*13*p.duration*p.duration*t*(1-t);
         p.shell.rotation.z=age*9;
         positionEmber(p.shell,p.flare);
@@ -247,7 +214,7 @@ export class CinderBombs {
         p.shell.visible=false;
         p.flare.position.copy(p.target);
         p.flare.position.y+=.16*this.size.scale;
-        this.burst.burst(p.slot,p.target,p.releasedAt+p.duration);
+        this.burst.burst(p.slot,p.target,this.releasedAt+p.duration);
         impact(p.target,this.volley);
       }
       const fade=Math.min(1,(age-p.duration)/.37);

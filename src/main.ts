@@ -1448,6 +1448,11 @@ function stopWhirlwind(dizzy:boolean) {
   stagger={direction:dir,foot,support,strength:.74,duration:.8,age:0,dizzy:steps};
   velocity.multiplyScalar(.28);
 }
+function releaseBombCast() {
+  if(!bombCast || bombCast.released) return;
+  hero.supportPalm(bombs.hand.position);
+  bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
+}
 function clearBombCast() {
   bombCast=undefined;
   gait.bombCast=undefined;
@@ -2401,6 +2406,9 @@ function updateHero(dt: number) {
     const groundTime = Math.min(dt, Math.max(0, flight.plantTime - previous));
     const oldAir = arc.age;
     const airTime = dt > groundTime ? arc.advance(dt - groundTime, hold) : 0;
+    // A last-instant attack can have less than one simulation step left.
+    // Use the last airborne palm before applying the landing pose.
+    if (bombCast && arc.age>0 && arc.height===0) releaseBombCast();
     flight.elapsed += groundTime + airTime;
     const t = arc.doubled ? .23 + .77 * arc.phase : arc.phase;
     lastLeapPeak = arc.peak;
@@ -2798,18 +2806,16 @@ function updateHero(dt: number) {
     bombCast.elapsed+=attackDt;
     const pose=bombs.throwPose(clock,bombCast.elapsed/bombCast.windup,attackRate);
     if(pose){
-      gait.bombCast={draw:pose.draw,reach:pose.reach,aim:-delta(hero.root.rotation.y,bombCast.heading+pose.angle)};
+      gait.bombCast={draw:pose.draw,reach:pose.reach,aim:-delta(hero.root.rotation.y,bombCast.heading)};
       bombs.hand.visible=pose.holding;
     } else clearBombCast();
   }
   gait.wheelGuard = wheelingEnabled() && swing < 0 &&
     !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);
-  if(bombCast){
-    hero.supportPalm(bombs.hand.position);
-    if(!bombCast.released && bombCast.elapsed>=bombCast.windup){
-      bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
-    }
+  if(bombCast && !bombCast.released){
+    if(bombCast.elapsed>=bombCast.windup && flight && flight.arc.height>0)releaseBombCast();
+    else hero.supportPalm(bombs.hand.position);
   }
   if(reward && pickup?.fitting && pickup.elapsed>=0){
     const fit=pickup.fitting;
