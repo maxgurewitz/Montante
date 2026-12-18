@@ -57,6 +57,17 @@ export function wetCutFace() {
   });
 }
 
+const pigmentNoiseShader = `
+float pigmentNoise(vec2 p) {
+  vec2 cell=floor(p), f=fract(p);
+  f=f*f*(3.-2.*f);
+  vec4 h=fract((dot(cell,vec2(1.,137.))+vec4(0.,1.,137.,138.))*.1031);
+  h*=h+33.33;
+  h=fract(h*(h+h));
+  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+`;
+
 // One draw call for the feeding pool and all of this wound's impact spots.
 export class BloodFilm extends T.InstancedMesh<
   T.PlaneGeometry,
@@ -89,14 +100,7 @@ export class BloodFilm extends T.InstancedMesh<
         ${skyReflectionShader}
         ${bloodLightingShader}
         ${nearestFireShader}
-        float pigmentNoise(vec2 p) {
-          vec2 cell=floor(p), f=fract(p);
-          f=f*f*(3.-2.*f);
-          vec4 h=fract((dot(cell,vec2(1.,137.))+vec4(0.,1.,137.,138.))*.1031);
-          h*=h+33.33;
-          h=fract(h*(h+h));
-          return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
-        }
+        ${pigmentNoiseShader}
         float poolTransmission(vec2 p, float depth, float lip, inout vec2 slope) {
           // Keep the eddies fixed to the dirt as overlapping pools spread.
           // Thinner washes of pigment collect along broken sections of rim.
@@ -583,5 +587,106 @@ export class BloodSpill {
     this.film.dispose();
     this.film.geometry.dispose();
     this.film.material.dispose();
+  }
+}
+
+// A continuous strip in world space. UV distance follows the body so
+// individual streaks bend with the drag, even as the torso rolls over.
+export class BloodTrail extends T.Mesh<T.BufferGeometry,T.ShaderMaterial> {
+  private readonly last=new T.Vector3();
+  private readonly tangent=new T.Vector3();
+  private samples=0;
+  private wet=false;
+  private static readonly spacing=.09;
+
+  constructor(private readonly waterContact?:BloodSpill["waterContact"]){
+    const geometry=new T.BufferGeometry();
+    const capacity=512;
+    geometry.setAttribute("position",new T.BufferAttribute(new Float32Array(capacity*6),3).setUsage(T.DynamicDrawUsage));
+    geometry.setAttribute("uv",new T.BufferAttribute(new Float32Array(capacity*4),2).setUsage(T.DynamicDrawUsage));
+    geometry.setIndex(new T.BufferAttribute(new Uint16Array(capacity*6),1).setUsage(T.DynamicDrawUsage));
+    geometry.setDrawRange(0,0);
+    const material=new T.ShaderMaterial({
+      transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+      uniforms:{daylight:dayNight.uniform,brazierCenters:{value:brazierCenters}},
+      vertexShader:`
+        varying vec2 trail;
+        varying vec3 world;
+        void main(){
+          world=position;
+          trail=uv;
+          gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec2 trail;
+        varying vec3 world;
+        uniform vec3 brazierCenters[4];
+        ${skyReflectionShader}
+        ${bloodLightingShader}
+        ${nearestFireShader}
+        ${pigmentNoiseShader}
+        void main(){
+          float s=trail.y;
+          float x=trail.x+.045*sin(5.*s)+.03*sin(8.7*s+.6);
+          float drag=pigmentNoise(vec2(x*32.,s*1.6));
+          float grit=pigmentNoise(world.xz*47.);
+          float grain=pigmentNoise(vec2(x*86.,s*4.));
+          float edge=abs(x)+.31*(drag-.5)+.14*(grain-.5)+.09*(grit-.5);
+          float spread=.44+.18*exp(-s*.27)+.053*sin(s*4.);
+          float stain=1.-smoothstep(spread-.14,spread+.15,edge);
+          float scratch=1.-smoothstep(.027,.10,abs(abs(x)-spread-.22));
+          float drops=smoothstep(.76,.91,pigmentNoise(world.xz*13.))*(1.-smoothstep(.77,.98,abs(x)));
+          float cover=max(stain,max(scratch*smoothstep(.24,.85,drag+.19*grain),drops));
+          if(cover<.03)discard;
+          vec3 normal=normalize(vec3(.08*(grain-.5),1.,.1*(grit-.5)));
+          vec3 fire;float power;nearestFire(world,fire,power);
+          vec3 c=wetBlood(normal,normalize(cameraPosition-world),.34+.56*drag,fire,power,.48+.33*grain);
+          // A thin coat soaks into the soil. Keep a few wet highlights
+          // without mirroring the sun across the entire length of the mark.
+          float glint=smoothstep(.79,1.,grain)*grit;
+          c*=mix(vec3(.86,.072,.086),vec3(1.),glint);
+          gl_FragColor=vec4(c*(.37+.39*drag),cover*(.7+.3*grain)*smoothstep(.2,.72,s));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    super(geometry,material);
+    this.name="player-blood-trail";
+    this.frustumCulled=false;
+    this.renderOrder=1;
+  }
+
+  start(center:T.Vector3){this.last.copy(center);}
+
+  extend(point:T.Vector3){
+    const {last,geometry}=this, {position,uv}=geometry.attributes, index=geometry.index!;
+    const step=BloodTrail.spacing;
+    const dx=point.x-last.x,dz=point.z-last.z,span=Math.hypot(dx,dz);
+    if(span<step)return;
+    const direction=new T.Vector3(dx/span,0,dz/span);
+    for(let s=step;s<=span && 2*this.samples<position.count;s+=step){
+      last.addScaledVector(direction,step);
+      const wet=this.waterContact?.(last,.09,.068) ?? false;
+      const i=this.samples*2;
+      this.tangent.lerp(direction,i ? .43 : 1).normalize();
+      for(let j=0;j<2;j++){
+        const side=j*2-1;
+        position.setXYZ(i+j,last.x+side*.52*this.tangent.z,groundY+.005,last.z-side*.52*this.tangent.x);
+        uv.setXY(i+j,side,this.samples*step);
+      }
+      if(i && !wet && !this.wet){
+        const first=geometry.drawRange.count;
+        index.set([i-2,i-1,i,i,i-1,i+1],first);
+        geometry.setDrawRange(0,first+6);
+      }
+      this.wet=wet;
+      this.samples++;
+    }
+    position.needsUpdate=uv.needsUpdate=index.needsUpdate=true;
+  }
+  dispose(){
+    this.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
   }
 }

@@ -8,6 +8,7 @@ import { CentipedeBoss, type SegmentHit } from "./centipede";
 import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown } from "./playerKnockdown";
 import { DeathScene } from "./deathScene";
+import { DeathDrag } from "./deathDrag";
 import { ObstacleStumble } from "./stumble";
 import * as T from "three";
 import {
@@ -2275,7 +2276,10 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
       knockdown = new PlayerKnockdown(hero, direction, launch,
         carried ? new T.Vector2(carried.x, carried.z) : velocity,
         carried?.y ?? leapSpeed, attackWeight?.recovery ?? 0, side, fatal, fatal ? carried : undefined);
-      if (fatal) deathScene = new DeathScene(hero, scene, ponds?.bleed);
+      if (fatal) {
+        const drag=DeathDrag.plan(player,knockdown,camera,enemies,boss,elder,trees);
+        deathScene=new DeathScene(hero,scene,ponds?.bleed,drag);
+      }
     } else if (attackWeight) {
       heavy = new HeavyStumble(attackWeight, hero.bladeTip, hero.bladeHeel, hero.root);
     }
@@ -3870,6 +3874,11 @@ function renderFrame(now: number) {
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
         gait.rage=health>0 ? rageSteam.effort(clock) : 0;
+        const procession=deathScene?.procession;
+        if(procession){
+          if(!procession.started)for(const e of enemies)sound.endEnemyWindup(e.fig.root.position);
+          procession.update(step,clock);
+        }
         updateHero(step);
         if (step>0) {
           const blend=-Math.expm1(-step/.10);
@@ -3880,9 +3889,16 @@ function renderFrame(now: number) {
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
-        if(elder)updateElder(elder,step);
-        if(reward)reward.update(step,!!pickup);
-        else if(!rewardPending && !elder)updateEnemies(step);
+        if(procession){
+          if(meadow?.root.visible && !procession.departed){
+            meadow.grid.press(player,0,0,.58,1,clock);
+            for(const e of enemies)meadow.grid.press(e.fig.root.position,0,0,.64*e.fig.root.scale.x,.9,clock);
+          }
+        }else{
+          if(elder)updateElder(elder,step);
+          if(reward)reward.update(step,!!pickup);
+          else if(!rewardPending && !elder)updateEnemies(step);
+        }
         const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
         if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}
         rageSteam.update(step,clock);
@@ -3915,9 +3931,9 @@ function renderFrame(now: number) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else if (!bakeStudy() && !practice) updateGameplayCamera(dt);
-    const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
+    const groundCenter = keeperReturnTime > 0 || deathScene?.procession ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
-    meadow?.update(player,clock,camera);
+    meadow?.update(deathScene?.procession ? cameraTarget : player,clock,camera);
     footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
@@ -3941,9 +3957,10 @@ function renderFrame(now: number) {
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
-  trees.update(player);
+  trees.update(deathScene?.procession ? cameraTarget : player);
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
-  ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0);
+  ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
+    deathScene?.procession ? cameraTarget : player);
   prepareHeat();
   resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
   recorder.render(now);

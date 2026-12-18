@@ -269,8 +269,8 @@ export class Ponds {
     this.mesh.add(this.spray.mesh);
   }
 
-  draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number){
-    const {layout,mesh,pose}=this, p=hero.root.position;
+  draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
+    const {layout,mesh,pose}=this;
     this.field.follow(p.x,p.z);
     this.field.update(dt);
     this.spray.update(dt);

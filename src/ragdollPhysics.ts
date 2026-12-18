@@ -7,11 +7,17 @@ export type Particle = {
   radius: number;
 };
 export type Link = { a: Particle; b: Particle; length: number; minimum?: number };
+export type Pin = { point: Particle; target: THREE.Vector3 };
 export const ragdollStep = 1 / 60;
 
-export function stepRagdoll(points:Particle[], links:Link[], floor:number, iterations=5) {
+export function stepRagdoll(points:Particle[], links:Link[], floor:number, iterations=5, pin?:Pin) {
   const h = ragdollStep;
   for (const pt of points) {
+    if (pt===pin?.point) {
+      pt.previous.copy(pt.p);
+      pt.p.copy(pin.target);
+      continue;
+    }
     const delta = pt.p.clone().sub(pt.previous).multiplyScalar(0.997);
     if (pt.p.y <= floor + pt.radius + 0.003) {
       const slip = Math.hypot(delta.x, delta.z);
@@ -35,9 +41,12 @@ export function stepRagdoll(points:Particle[], links:Link[], floor:number, itera
       const n = delta.length();
       const length = l.minimum === undefined ? l.length : THREE.MathUtils.clamp(n,l.minimum,l.length);
       if (n < 0.00001 || n === length) continue;
-      delta.multiplyScalar((n - length) / (n * (l.a.mass + l.b.mass)));
-      l.a.p.addScaledVector(delta, l.b.mass);
-      l.b.p.addScaledVector(delta, -l.a.mass);
+      // A held joint cannot give under load. Its neighbor must take
+      // the whole correction, even when the neighbor is much heavier.
+      const share = l.a===pin?.point ? 0 : l.b===pin?.point ? 1 : l.b.mass/(l.a.mass+l.b.mass);
+      delta.multiplyScalar((n-length)/n);
+      l.a.p.addScaledVector(delta, share);
+      l.b.p.addScaledVector(delta, share-1);
     }
     for (const p of points)
       p.p.y = Math.max(floor + p.radius, p.p.y);

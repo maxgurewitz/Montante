@@ -91,6 +91,7 @@ export class Crawler {
   readonly hull:{point:T.Vector3;radius:number}[]=[];
   scale=1;
   speed=0;
+  grip=0;
   lastSwing=-1;
   legLosses=0;
   cooldown=.62;
@@ -668,6 +669,22 @@ export class CentipedeBoss {
       origin.z-=cos(desired)*crab;
     }
 
+    this.followSpine(b,dt);
+  }
+
+  // Draw the long body back with the pincers. Carry the rings along
+  // before applying the joint limits so they cannot buckle on reversal.
+  haul(b:Crawler,dt:number,movement:T.Vector3,grip:number) {
+    this.entrance=undefined;
+    b.attack=undefined;
+    b.grip=grip;
+    if(grip)for(let i=1;i<b.length;i++)b.segments[i].pos.add(movement);
+    this.followSpine(b,dt);
+  }
+
+  private followSpine(b:Crawler,dt:number) {
+    const {front,back,scale,attack}=b, origin=front.pos;
+    const bracing=attack?.kind==="lash" || attack?.kind==="sting";
     // Keep all spine tangents within one moving half-plane. A joint limit
     // alone permits a complete loop. With a half-turn at most, the whole
     // chain progresses along a common axis, even during a flank lash.
@@ -764,7 +781,8 @@ export class CentipedeBoss {
     }
     b.head.pose(b.front,time,b.head.original ? elderSize : .925,bite?load:0,charge ? .42*thrust : bite ? thrust : 0,
       bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold,
-      entrance && tension ? {tension,turn:entrance.turn,clench} : undefined);
+      b.grip ? {tension:b.grip,turn:0,clench:b.grip} :
+        entrance && tension ? {tension,turn:entrance.turn,clench} : undefined);
     if(entrance && listener && entrance.clicks<jawContacts.length && stare>=jawContacts[entrance.clicks]) {
       entrance.clicks++;
       this.fx.sound?.("clack",b.head.mouth);

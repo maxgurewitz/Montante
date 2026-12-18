@@ -3,7 +3,7 @@ import type { ChimeraBody } from "./chimeraBody";
 import type { Figure } from "./figures";
 import type { StaggerImpact } from "./heavyAttack";
 import { humanFit } from "./humanFit";
-import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
+import { ragdollStep, stepRagdoll, type Link, type Particle, type Pin } from "./ragdollPhysics";
 import { groundY } from "./world";
 
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
@@ -22,6 +22,8 @@ export class PlayerKnockdown {
   private readonly points:Particle[]=[];
   private readonly links:Link[]=[];
   private readonly torso:Particle[]=[];
+  private readonly ankles:Particle[]=[];
+  private pin?:Pin;
   private readonly segments:Segment[]=[];
   private readonly hip:Object3D;
   private readonly pelvis:Particle;
@@ -98,6 +100,7 @@ export class PlayerKnockdown {
       this.links.push({a:shoulder,b:hand,minimum:.20,length:humanFit.upperArm+humanFit.gripBelowElbow-.002});
       const hip=socket(thigh,v(),3,.10),knee=point(shin,v(),4,.092),ankle=point(foot,v(),2,.068);
       const toe=point(foot,v(0,-.032,-.17),.8,.046);
+      this.ankles.push(ankle);
       segment(thigh,hip,knee);segment(shin,knee,ankle);segment(foot,ankle,toe);
       this.links.push({a:hip,b:ankle,minimum:.28,length:humanFit.thigh+humanFit.shin-.004});
       // The pelvis prevents a knee from folding through the opposite hip.
@@ -119,6 +122,18 @@ export class PlayerKnockdown {
       }
       p.previous.copy(p.p).addScaledVector(velocity,-ragdollStep);
     }
+  }
+
+  nearestAnkle(from:Vector3) {
+    const [a,b]=this.ankles;
+    return a.p.distanceToSquared(from)<b.p.distanceToSquared(from) ? a : b;
+  }
+
+  pull(ankle:Particle,target:Vector3) {
+    if(!this.fatal)return;
+    this.pin??={point:ankle,target:v()};
+    this.pin.target.copy(target);
+    this.settled=false;
   }
 
   private isBladePoint(p:Particle) {
@@ -182,7 +197,7 @@ export class PlayerKnockdown {
       this.accumulator+=dt;
       while(this.accumulator+1e-9>=ragdollStep){
         this.accumulator-=ragdollStep;
-        stepRagdoll(this.points,this.links,groundY,10);
+        stepRagdoll(this.points,this.links,groundY,this.pin ? 30 : 10,this.pin);
         if(!this.landed){
           const contact=this.torso.find(p=>p.p.y<=groundY+p.radius+.009);
           if(contact){this.landed=true;this.landingPoint.copy(contact.p);}

@@ -351,7 +351,24 @@ export class Chimera {
     this.observeHeads(0);
     this.mane.update(0);
   }
-  private pose(dt: number, pace: number, wind: number, rush: number, player?: T.Vector3) {
+  get dragReach(){return this.headHp[Lion]>0 ? 2.52 : 2.18;}
+
+  // Back away with the boot in the lion's jaws. If that head is already
+  // dead, hook the boot under the right forepaw and walk on three legs.
+  haul(dt:number,pace:number,reach:number,lift:number) {
+    this.time+=dt;
+    this.state="stalk";
+    this.entrance=undefined;
+    this.stagger=this.turnRate=0;
+    this.impact=undefined;
+    this.pose(dt,pace,0,0,undefined,reach,lift);
+    this.updatePelt();
+    this.settleHeads(dt);
+    return this.headHp[Lion]>0 ? this.heads[Lion].node.localToWorld(v(0,-.17,-.44))
+      : this.legs[1].paw.localToWorld(v(0,.015,-.14));
+  }
+
+  private pose(dt: number, pace: number, wind: number, rush: number, player?: T.Vector3, grip=0, liftBoot=0) {
     const leap=this.locomotionLeap, bound=leap?.pose(this.timer);
     const driver=(this.state==="stalk" || leap)
       ? (this.headHp[Lion]>0 ? Lion : this.headHp[Ram]>0 ? Ram : Serpent)
@@ -367,7 +384,7 @@ export class Chimera {
     const inhale=ease(still,roarStart-.47,roarStart)*(1-ease(still,roarStart,roarStart+.32));
     const roar=ease(still,roarStart,roarStart+.28)*(1-ease(still,roarEnd-.75,roarEnd));
     const bellow=roar*(.91+.065*Math.sin(18*still)+.025*Math.sin(58*still));
-    const desiredLope = this.headHp[Lion]>0 && approaching ? ease(pace,2.3,4.25) : 0;
+    const desiredLope = this.headHp[Lion]>0 && approaching && !grip ? ease(pace,2.3,4.25) : 0;
     this.lope = T.MathUtils.damp(this.lope,desiredLope,7,dt);
     const stride = ramRun ? 1.50 : 0.65+0.39*this.lope;
     const duty = ramRun ? 0.49 : 0.71-0.28*this.lope;
@@ -415,6 +432,10 @@ export class Chimera {
       0.043*Math.sin(2*beat)*effort*(1-this.lope)+0.115*rock + (lion ? -0.44*gather+0.58*airborne*(1-2*rush)-0.25*catchWeight : -0.25*wind-0.19*gallop),
       twist+0.073*Math.sin(beat)*effort,
       0.083*Math.cos(beat)*effort-0.12*this.turnRate+this.lead*(0.10*catchWeight+0.17*raisedPaw));
+    if(grip && this.headHp[Lion]>0) {
+      this.body.position.y-=grip*(.36-.12*liftBoot);
+      this.body.rotation.x-=grip*(.31-.08*liftBoot);
+    }
     if(still) {
       this.body.position.y+=.055*inhale-.055*stare-.062*roar;
       this.body.position.z+=.10*inhale-.085*roar;
@@ -507,7 +528,7 @@ export class Chimera {
         const swingTime = (1-cycle)*stride/(duty*Math.max(0.25,cadence));
         const ahead = home.clone().applyAxisAngle(up,T.MathUtils.clamp(this.turnRate*swingTime,-0.42,0.42));
         const advance = pace*swingTime/this.size;
-        ahead.z -= advance + 0.5*stride*Math.min(1,pace/1.5);
+        ahead.z -= (grip ? -1 : 1)*(advance + 0.5*stride*Math.min(1,pace/1.5));
         leg.to.copy(this.root.localToWorld(ahead));
         leg.stepping=true;
       }
@@ -638,6 +659,8 @@ export class Chimera {
       }
       if (!stalk) leg.planted.copy(this.root.localToWorld(target.clone()));
       if (plantedStep) this.pawContact?.(leg.planted,"step",this.root.rotation.y,pace);
+      if(grip && this.headHp[Lion]<=0 && !rear && side>0)
+        target.lerp(v(.22,.06+.09*liftBoot,-1.08),grip);
       const padPressure=1-ease(target.y,.07,.25);
       // The feline scapula glides across the ribs as the paw reaches out.
       // The thorax hangs between the two loaded forelimbs during support.
@@ -688,6 +711,11 @@ export class Chimera {
       neck.position.y=lionShoulder.y-.32*low;
       neck.rotation.set(.055*breath-.10*rock+.18*gather-1.04*bite-.82*catchWeight,
         -.12-.7*twist+this.lead*(.26*gather-.12*bite),0);
+      if(grip){
+        neck.rotation.y*=1-grip;
+        neck.rotation.x-=grip*(.72-.27*liftBoot);
+        neck.position.y-=grip*.07;
+      }
       if(this.entrance) {
         neck.rotation.y+=(.12+this.entrance.look)*ease(still,0,.32)*(1-ease(still,roarEnd-.5,roarEnd));
         neck.rotation.x+=.43*bellow-.02*stare+.08*inhale;
@@ -720,6 +748,7 @@ export class Chimera {
     if (this.headHp[Lion]>0) {
       const gape=Math.max(gather,airborne)*(1-bite);
       this.jaws.get(Lion)!.node.rotation.x=.145+.035*bite-(sweeping?.73:swipe?.54:1.03)*gape-.023*breath-.14*inhale-1.05*bellow;
+      this.jaws.get(Lion)!.node.rotation.x-=.58*grip*(1-.84*liftBoot);
     }
     if (this.headHp[Serpent]>0) this.jaws.get(2)!.node.rotation.x=-0.04-(serpentStrike ? 0.60*wind+0.32*punch : 0.03*breath);
     if (impact) {

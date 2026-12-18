@@ -704,6 +704,43 @@ export class Figure {
     }
   }
 
+  // Layer a one-handed reach over the walking cycle. Keep the supporting
+  // feet (or raised hocks) planted as the hips drop and the back pitches.
+  graspBoot(point:THREE.Vector3, reach:number, lift:number) {
+    const hip=this.bones[0].node, chest=this.spine.node;
+    const arm=this.arms[1], fore=this.forearms[1];
+    const end=v(fore.tip);
+    const stride=.025*Math.sin(2*Math.PI*this.beastStep);
+    const low=Math.min(hip.position.y,.72+.28*lift+stride*lift);
+    const drop=(hip.position.y-low)*reach;
+    for(let i=0;i<2 && drop>0;i++){
+      const heel=this.pasterns[i]?.node ?? this.feet[i].node;
+      const aim=hip.worldToLocal(heel.getWorldPosition(new THREE.Vector3()));
+      aim.add(v([0,drop,0]).applyQuaternion(hip.quaternion.clone().invert()));
+      const planted=heel.getWorldQuaternion(new THREE.Quaternion());
+      solveLimb(this.thighs[i],this.shins[i],heel.position,aim,v([i ? .18 : -.18,0,-1]));
+      heel.quaternion.copy(heel.parent!.getWorldQuaternion(new THREE.Quaternion()).invert()).multiply(planted);
+    }
+    hip.position.y-=drop;
+    chest.rotation.x+=(-1.53+.33*lift-chest.rotation.x)*reach;
+    chest.rotation.z-=.26*reach;
+    this.head.node.rotation.x+=.19*reach;
+    const a=arm.node.quaternion.clone(), b=fore.node.quaternion.clone();
+    const local=chest.worldToLocal(point.clone());
+    // The long wing and the bowman's free hand have articulated fingers.
+    // Curl them around the ankle while the opposite arm balances the pull.
+    if(this.hands[1]){
+      this.hands[1].node.quaternion.slerp(new THREE.Quaternion(),reach);
+      end.addScaledVector(v(this.hands[1].tip),.46);
+      this.fingers[1].node.rotation.x=1.05*reach;
+      this.fingertips[1].node.rotation.x=.84*reach;
+    }
+    solveLimb(arm,fore,end,local,v([1,.22,.59]));
+    arm.node.quaternion.slerp(a,1-reach);
+    fore.node.quaternion.slerp(b,1-reach);
+    return fore.node.localToWorld(end);
+  }
+
   standingGuard(time:number,side:number) {
     this.swordsmanPose(time,0,0,0,side<0 ? -1 : 1,0,0,0);
     this.fitGrips();
