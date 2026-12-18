@@ -4,7 +4,18 @@ const assets = import.meta.glob<string>("./light-bakes/*.bin", {
   eager:true, query:"?url&inline", import:"default",
 });
 export const horizonSize = 128;
+export const canopySize = 32;
 export const treeSeeds = [305,9341,61702] as const;
+
+// RGBA samples the horizon toward +U, +V, -U, -V. Squared weights
+// interpolate smoothly across the cardinal headings, including tile boundaries.
+export const horizonShader = /* glsl */`
+vec4 horizonWeights(vec2 dir) {
+  vec4 w=max(vec4(dir,-dir),0.);
+  return w*w/max(dot(dir,dir),.00001);
+}
+`;
+
 export function bakedBytes(name:string, length:number) {
   const url=assets[`./light-bakes/${name}.bin`];
   if (!url) throw new Error(`Missing lighting bake: ${name}`);

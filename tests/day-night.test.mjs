@@ -95,8 +95,28 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
   }
 });
 
-test("the shipped horizons and tree visibility match the procedural source geometry", () => {
+test("the shipped ground, tree and meadow lighting matches the procedural source geometry", () => {
   execFileSync(process.execPath,["tools/bake_lighting.mjs","--check"],{cwd:new URL("../",import.meta.url)});
+});
+
+test("dense tall grass admits high sun deeper than grazing light and exposes its tips to the sky",async()=>{
+  const {bakedBytes,canopySize:n}=await server.ssrLoadModule("/src/lightingBake.ts");
+  const light=bakedBytes("meadow",2*n*n), cycle=new DayNightCycle();
+  const elevation=hour=>{
+    cycle.setHour(hour);
+    return Math.round(cycle.uniform.value.direction.y*(n-1));
+  };
+  const noon=elevation(12), dusk=elevation(17.65), middle=Math.floor(n/2);
+  const at=(x,y)=>2*(y*n+x);
+  assert.ok(light[at(noon,middle)]>light[at(dusk,middle)]+80);
+  assert.ok(light[at(dusk,n-1)]===255 && light[at(dusk,0)]<30);
+  assert.ok(light[at(noon,0)+1]<light[at(noon,middle)+1]);
+  for(let y=1;y<n;y++){
+    for(const x of [dusk,noon]){
+      assert.ok(light[at(x,y)]>=light[at(x,y-1)]);
+      assert.equal(light[at(x,y)+1],light[at(0,y)+1]);
+    }
+  }
 });
 
 test("mud retains a darker pigment and more film in clod hollows, with its own baked horizon",async()=>{

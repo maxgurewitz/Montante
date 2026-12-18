@@ -339,6 +339,11 @@ let nextGrassRustle=0, skidGrassContact=0;
 const meadowView=el("meadow-view");
 const meadowGrass=el("meadow-grass");
 const meadowPack=el("meadow-pack") as HTMLButtonElement;
+const meadowLight=el("meadow-light");
+meadowLight.onclick=()=>{
+  meadowLight.ariaExpanded=String(meadowLight.ariaExpanded!=="true");
+  el("lighting-study").hidden=meadowLight.ariaExpanded!=="true";
+};
 meadowView.onclick=()=>{ meadowView.ariaPressed=String(meadowView.ariaPressed!=="true"); };
 meadowGrass.onclick=()=>{
   if(!meadow)return;
@@ -622,13 +627,13 @@ const ui = (state: Mode) => {
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
   const studying=lightingStudy() && state==="playing";
   game.toggleAttribute("data-study",studying);
-  el("lighting-study").hidden=!studying;
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
   game.toggleAttribute("data-rear-study",practicing && rearStudy());
   stanceRear.hidden=stanceTrail.hidden=!rearStudy();
   const inMeadow=!!meadow && state==="playing";
+  el("lighting-study").hidden=!(studying || (inMeadow && meadowLight.ariaExpanded==="true"));
   game.toggleAttribute("data-meadow",inMeadow);
   el("meadow-tools").hidden=!inMeadow;
   controls.reset();
@@ -3543,7 +3548,8 @@ function reset() {
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
-  if(lightingStudy()){
+  meadowLight.ariaExpanded="false";
+  if(lightingStudy() || fixture?.id==="tall-grass"){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }

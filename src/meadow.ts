@@ -1,11 +1,12 @@
 import * as T from "three";
 import type { FigureShadows } from "./shadows";
 import { groundY, type createGround } from "./world";
-import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
+import { Chaff, meadowMaterial, meadowRange, stalkGeometry, stalkHeight } from "./meadowRender";
 import { noise } from "./groundSurface";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
+export {pitch as meadowPitch};
 const contactReach=4, reach=Math.ceil(meadowRange.horizon/span), width=2*reach+1;
 const smooth=T.MathUtils.smoothstep;
 const tileSlot=(x:number,z:number)=>(x%width+width)%width+width*((z%width+width)%width);
@@ -35,6 +36,7 @@ class MeadowTile {
   readonly plant=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly track=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
   readonly pigment=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
+  readonly shelter=new T.InstancedBufferAttribute(new Uint8Array(4*cells),4,true);
   readonly geometry:T.InstancedBufferGeometry;
   mesh?:T.Mesh;
 
@@ -46,6 +48,7 @@ class MeadowTile {
     g.setAttribute("plant",this.plant);
     g.setAttribute("track",this.track);
     g.setAttribute("pigment",this.pigment);
+    g.setAttribute("shelter",this.shelter);
     g.boundingSphere=new T.Sphere(new T.Vector3(),span*.71+1.75);
     g.instanceCount=0;
   }
@@ -56,11 +59,7 @@ class MeadowTile {
     let state=Math.imul(x,73856093)^Math.imul(z,19349663)^seed;
     const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
     const field=new T.Vector4(), stand=new T.Vector3();
-    let count=0;
-    this.index.fill(-1);
-    for(let i=0;i<cells;i++){
-      const px=x*span+(i%rows+.05+.90*rand())*pitch;
-      const pz=z*span+(Math.floor(i/rows)+.05+.90*rand())*pitch;
+    const densityAt=(px:number,pz:number)=>{
       site.cover.sample(px,pz,field);
       site.samplePatches(px,pz,field,stand);
       // Use the very same sod, broken shale pockets and damp hollows as
@@ -69,20 +68,39 @@ class MeadowTile {
       // A broad field spans multiple tiles. Keep only its high patches and
       // let local ground variation fray the edges without splitting the stand.
       const tall=noise(px*.10,pz*.10+.25,seed+2092)+.06*(stand.x-.5);
-      const density=smooth(fertility,.24,.40)*smooth(tall,.56,.69);
+      return smooth(fertility,.24,.40)*smooth(tall,.56,.69);
+    };
+    // Sample the neighbouring stand a metre in each direction. The shared
+    // border keeps edges continuous even when the next tile isn't resident.
+    const stride=span+3, patch=new Float32Array(stride*stride);
+    for(let j=0;j<stride;j++)for(let i=0;i<stride;i++)
+      patch[j*stride+i]=densityAt(x*span+i-1,z*span+j-1);
+    const lerp=T.MathUtils.lerp;
+    const sample=(i:number,u:number,v:number)=>lerp(lerp(patch[i],patch[i+1],u),
+      lerp(patch[i+stride],patch[i+stride+1],u),v);
+    let count=0;
+    this.index.fill(-1);
+    for(let i=0;i<cells;i++){
+      const px=x*span+(i%rows+.05+.90*rand())*pitch;
+      const pz=z*span+(Math.floor(i/rows)+.05+.90*rand())*pitch;
+      const density=densityAt(px,pz);
       // Keep jitter in neighbouring cells independent of the clearing mask.
       const chance=rand(),growth=rand(),phase=rand();
       if(chance>=density)continue;
-      const height=(.51+.67*density+.19*stand.x)*(.78+.42*growth);
+      const height=stalkHeight(density,stand.x,growth);
       const gold=T.MathUtils.clamp(.12+.94*stand.y+.19*(.5-field.w),0,1);
       this.index[i]=count;
       this.plant.setXYZW(count,px,pz,height,phase*Math.PI*2);
       this.track.setXYZW(count,0,0,0,2);
       this.pigment.setXYZW(count,gold,0,0,0);
+      const ix=Math.floor(px),iz=Math.floor(pz),u=px-ix,v=pz-iz;
+      const cell=(iz-z*span+1)*stride+ix-x*span+1;
+      this.shelter.setXYZW(count,sample(cell+1,u,v),sample(cell+stride,u,v),
+        sample(cell-1,u,v),sample(cell-stride,u,v));
       count++;
     }
     this.geometry.instanceCount=count;
-    this.track.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=true;
+    this.track.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=this.shelter.needsUpdate=true;
   }
 }
 
@@ -292,6 +310,7 @@ export class Meadow {
     for(const tile of this.grid.tiles)tile.geometry.dispose();
     this.chaff.mesh.geometry.dispose();this.chaff.mesh.material.dispose();
     this.material.uniforms.silk.value.dispose();
+    this.material.uniforms.canopyLight.value.dispose();
     this.material.dispose();
   }
 }

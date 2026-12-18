@@ -1,5 +1,6 @@
 import * as T from "three";
 import { daylightShader } from "./dayNight";
+import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import type { FigureShadows } from "./shadows";
 
@@ -35,6 +36,13 @@ function silk() {
 // At each cutoff the shader has already narrowed that detail to zero.
 // The CPU can then skip its triangles for tiles entirely beyond the cutoff.
 export const meadowRange={shortLeaves:14, tallLeaf:24, horizon:50} as const;
+
+// Shared with the offline light bake. The scattering layer is measured in
+// world metres, so a short stalk can sit entirely in its neighbours' shade.
+export function stalkHeight(density:number, patch:number, growth:number) {
+  return (.51+.67*density+.19*patch)*(.78+.42*growth);
+}
+export const canopyHeight=stalkHeight(1,1,1);
 
 // Each instance has a tapered stalk, three folded leaves, and a curved
 // plume. Negative UVs mark short leaves (-3), stems (-2) and tall leaves (-1).
@@ -120,24 +128,28 @@ void main(){
 }`;
 
 export function meadowMaterial(shadows:FigureShadows) {
+  const canopyLight=new T.DataTexture(bakedBytes("meadow",2*canopySize**2),canopySize,canopySize,T.RGFormat);
+  canopyLight.minFilter=canopyLight.magFilter=T.LinearFilter;
+  canopyLight.needsUpdate=true;
   return new T.ShaderMaterial({
     defines:{ROOTED:1,SHORT_END:meadowRange.shortLeaves.toFixed(1),
       LEAF_END:meadowRange.tallLeaf.toFixed(1),FIELD_END:meadowRange.horizon.toFixed(1)},
     fog:true,
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
-      fairy:fairyLight,silk:{value:silk()},time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+fairyLightShader+/*glsl*/`
+      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
+    vertexShader:daylightShader+fairyLightShader+horizonShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform float shadowSpan;
-    uniform sampler2D figureMask;
+    uniform sampler2D figureMask, canopyLight;
     struct Fairy { vec3 position; };
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
     attribute vec4 track;   // horizontal bend, last contact time, surviving height
     attribute vec4 pigment; // ripeness, blood load, local hit height, arrival
+    attribute vec4 shelter; // neighbouring density toward +X, +Z, -X, -Z
     varying vec4 splash;
     varying vec3 irradiance;
     varying vec2 tex;
@@ -197,13 +209,29 @@ export function meadowMaterial(shadows:FigureShadows) {
       float diffuse=.42+.22*abs(dot(tangent,daylight.direction))+.13*axis.x+rim;
       float occlusion=mix(.18,1.,smoothstep(0.,.90,h));
       occlusion=mix(occlusion,.57+.24*h,fold);
+      vec2 visibility=vec2(occlusion);
+      if(daylight.surfaceBake>.5){
+        // Look up direct and sky transmission at the wind-bent height.
+        // Grazing light enters from the bright edge of the stand.
+        float up=daylight.direction.y;
+        vec2 uvLight=vec2(up,stem.y/${canopyHeight.toFixed(4)});
+        vec2 through=texture2D(canopyLight,(uvLight*${canopySize-1}.+.5)/${canopySize}.).rg;
+        float sky=dot(shelter,vec4(.25));
+        float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+        // Open up trampled paths and cut stubble. Retain soft bounce in
+        // dense stands, especially under diffuse light.
+        float standing=1.-.68*max(fold,1.-smoothstep(0.,size,track.w));
+        vec2 scatter=vec2(.14+.22*daylight.diffusion,.32);
+        visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),standing*vec2(toward,sky));
+        visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
+      }
       float since=time-pigment.w;
       float load=pigment.y*smoothstep(0.,.04,since);
       float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;
       splash=vec4(load,(h-pigment.z)/(.025+.132*load),
         (crosswise+.30*axis.y)/(.37+.43*load),1.-smoothstep(.25,7.,since));
-      irradiance=occlusion*(daylight.ambient+daylight.direct*sun*diffuse
-        +fairyIrradiance(fairy.position-p,vec3(0.,1.,0.)));
+      irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
+        +occlusion*fairyIrradiance(fairy.position-p,vec3(0.,1.,0.));
       light=tone*irradiance;
       vec4 mvPosition=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mvPosition;

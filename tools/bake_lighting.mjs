@@ -52,6 +52,61 @@ function wetSoil(bed,level,fill,size){
   return {bed:{image:{width,data:heights}},material};
 }
 
+// For a full stand, integrate the projected area of the real leaves, stems
+// and partially transparent plumes above each receiver. Average the random
+// stalk rotations here. The actual patch boundaries supply azimuth at runtime.
+function meadowTransfer({geometry}, pitch, stalkHeight, size){
+  const position=geometry.getAttribute("position"), uv=geometry.getAttribute("uv");
+  const indices=geometry.index.array, peak=stalkHeight(1,1,1);
+  const rotations=16, growths=12, layers=new Float64Array(size);
+  const vertex=i=>{
+    const v=new Vector3().fromBufferAttribute(position,i);
+    v.x+=.24*v.y*v.y; // representative wind bend
+    return v;
+  };
+  const faces=[];
+  for(let i=0;i<indices.length;i+=3){
+    const a=vertex(indices[i]),b=vertex(indices[i+1]),c=vertex(indices[i+2]);
+    const opacity=uv.getX(indices[i])>=0 ? .43 : 1;
+    const area=b.clone().sub(a).cross(c.clone().sub(a)).multiplyScalar(.5*opacity);
+    const heights=[a,b,c].map(v=>(a.y+b.y+c.y+3*v.y)/6);
+    faces.push({area,heights});
+  }
+  const values=new Float32Array(2*size*size);
+  for(let x=0;x<size;x++){
+    const up=Math.max(.08,x/(size-1)), side=Math.sqrt(1-up*up);
+    layers.fill(0);
+    for(const {area,heights} of faces){
+      let projected=0;
+      for(let i=0;i<rotations;i++){
+        const a=2*Math.PI*i/rotations;
+        projected+=Math.abs(side*(area.x*Math.cos(a)+area.z*Math.sin(a))+up*area.y);
+      }
+      const depth=projected/(rotations*growths*heights.length*pitch*pitch*up);
+      for(let i=0;i<growths;i++){
+        const scale=stalkHeight(1,.5,(i+.5)/growths);
+        for(const h of heights){
+          const layer=Math.floor(h*scale/peak*(size-1));
+          layers[layer]+=depth*scale*scale;
+        }
+      }
+    }
+    let depth=0;
+    for(let y=size-1;y>=0;y--){
+      depth+=layers[y];
+      values[2*(y*size+x)]=Math.exp(-depth);
+    }
+  }
+  // R is direct transmission. Uniform samples of elevation sine give G,
+  // the fraction of the diffuse sky visible from this height.
+  for(let y=0;y<size;y++){
+    let sky=0;
+    for(let x=0;x<size;x++)sky+=values[2*(y*size+x)]/size;
+    for(let x=0;x<size;x++)values[2*(y*size+x)+1]=sky;
+  }
+  return values;
+}
+
 function treeTransfer({geometry,leafStart}){
   const center=geometry.getAttribute("center"), radii=geometry.getAttribute("radii");
   const box={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
@@ -115,12 +170,15 @@ const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,
 try{
   const {makeDetail,bedPeriod,shalePeriod,heightRange,mudLevel,mudFill}=await server.ssrLoadModule("/src/groundSurface.ts");
   const {growTree}=await server.ssrLoadModule("/src/trees.ts");
-  const {treeSeeds,horizonSize}=await server.ssrLoadModule("/src/lightingBake.ts");
+  const {treeSeeds,horizonSize,canopySize}=await server.ssrLoadModule("/src/lightingBake.ts");
+  const {stalkGeometry,stalkHeight}=await server.ssrLoadModule("/src/meadowRender.ts");
+  const {meadowPitch}=await server.ssrLoadModule("/src/meadow.ts");
   const {bed,shale}=makeDetail();
   for(const [name,texture,channel,period] of [["soil",bed,2,bedPeriod],["turf",bed,3,bedPeriod],["shale",shale,1,shalePeriod]])
     await save(name,groundHorizons(texture,channel,period,heightRange,horizonSize));
   const mud=wetSoil(bed,mudLevel,mudFill,horizonSize);
   await save("mud",groundHorizons(mud.bed,2,bedPeriod,heightRange,horizonSize));
   await save("mud-material",mud.material);
+  await save("meadow",meadowTransfer(stalkGeometry(),meadowPitch,stalkHeight,canopySize));
   for(const seed of treeSeeds) await save("oak-"+seed,treeTransfer(growTree(seed,new Vector3())));
 }finally{await server.close();}

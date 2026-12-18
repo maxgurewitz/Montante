@@ -1,4 +1,4 @@
-import { bakedBytes, horizonSize } from "./lightingBake";
+import { bakedBytes, horizonShader, horizonSize } from "./lightingBake";
 import { shadowReceiver } from "./shadowReceiver";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
@@ -326,12 +326,7 @@ vec2 parallax(GroundUV uv,vec2 ray,float turf,float stones,float damp) {
   return vec2(0.);
 }
 
-// RGBA samples the angular horizon toward +U, +V, -U, -V. Squared weights
-// interpolate smoothly across the cardinal headings, including tile boundaries.
-vec4 horizonWeights(vec2 dir) {
-  vec4 w=max(vec4(dir,-dir),0.);
-  return w*w/max(dot(dir,dir),.00001);
-}
+${horizonShader}
 #ifdef BOOT_IMPRINT
 varying vec2 imprintUV,skidCaps;
 varying float imprintStrength,markSize;

@@ -74,7 +74,9 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 The [terrain and tree lighting study](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view. The normal game advances the sky automatically.
 
-Run `pnpm bake:lighting` after changing the ground height generators or oak shapes. It rebuilds the seamless directional horizons and per-splat visibility in `src/light-bakes/`. The game reuses them for every patch and tree instance.
+The [tall grass fixture at sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=tall-grass&hour=17.65) shares these controls under **Light**. Switch off **Enemies** to inspect the same stand at different hours. The grass uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
+
+Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or tall grass geometry and spacing. It rebuilds the ground horizons, tree visibility and tall grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 

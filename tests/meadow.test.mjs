@@ -34,6 +34,22 @@ function nearby(grid,x,z,r){
   return found;
 }
 
+test("a clearing admits light from the exposed side across tile boundaries",()=>{
+  const grid=new MeadowGrid(7189,{
+    ...lush,cover:{sample:(x,z,out)=>out.set(x>=0?0:.72,0,.5,.5)},
+  });
+  grid.stream(0,0);
+  const exposure=()=>nearby(grid,-.23,0,.25).map(({tile,i})=>[
+    tile.shelter.getX(i),tile.shelter.getZ(i),
+  ]);
+  const edge=exposure();
+  assert.ok(edge.length>0);
+  assert.ok(edge.every(([east,west])=>east===0 && west>.8));
+  grid.stream(80,20);
+  grid.stream(0,0);
+  assert.deepEqual(exposure(),edge);
+});
+
 test("the sprint view streams distant plumes, including on a stationary camera turn",()=>{
   const grid=field(),root=new Group(),material=new ShaderMaterial();
   const camera=new PerspectiveCamera(46,390/844,.12,200);
