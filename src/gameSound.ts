@@ -15,6 +15,7 @@ import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects";
+type PondFoley = typeof import("./ponds").pondFoley;
 type SoundScene = "silent" | "menu" | "game";
 type Clip = keyof typeof clips;
 const windLevel = .24, windFadeSeconds = 3;
@@ -87,6 +88,10 @@ export class GameSound {
   private effects?: GainNode;
   readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100};
   private bank?: AudioBuffer;
+  private pondFoley?:PondFoley;
+  private pondBank?:AudioBuffer;
+  private loadingPond?:Promise<void>;
+  private lastPondClip={walk:-1,run:-1,impact:-1,slide:-1};
   private inMeadow=false;
   private meadowBank?:AudioBuffer;
   private loadingMeadow?:Promise<void>;
@@ -168,8 +173,17 @@ export class GameSound {
     if(enabled)this.prepare();
   }
 
+  setPond(foley?:PondFoley){
+    this.pondFoley=foley;
+    if(foley)this.prepare();
+  }
+
   private prepare() {
     if (this.muted) return;
+    if(this.pondFoley && !this.pondBank && !this.loadingPond){
+      this.loadingPond=this.decode(this.pondFoley.url).then(bank=>{this.pondBank=bank;})
+        .catch(()=>{}).finally(()=>{this.loadingPond=undefined;});
+    }
     if(this.inMeadow && !this.meadowBank && !this.loadingMeadow){
       this.loadingMeadow=this.decode(meadowURL).then(bank=>{this.meadowBank=bank;})
         .catch(()=>{}).finally(()=>{this.loadingMeadow=undefined;});
@@ -351,34 +365,17 @@ export class GameSound {
     }
   }
 
-  private readonly splashes:AudioBuffer[]=[];
-  private splashIndex=0;
-  splash(at:Point,force:number){
-    const ctx=this.context;
-    if(!this.active || this.muted || !this.mixer || ctx?.state!=="running")return;
-    const slot=this.splashIndex++%4;
-    if(!this.splashes[slot]){
-      // A brief displacement of water, then individual droplets and the
-      // rising resonances of air bubbles. Cache four different scatterings.
-      const hz=24000, buffer=ctx.createBuffer(1,.56*hz,hz), d=buffer.getChannelData(0);
-      let low=0,high=0;
-      for(let i=0;i<d.length;i++){
-        const t=i/hz, noise=2*Math.random()-1;
-        low+=.109*(noise-low);high+=.58*(noise-high);
-        d[i]=(1-Math.exp(-380*t))*(1.24*low*Math.exp(-21*t)+.32*(high-low)*Math.exp(-9*t));
-      }
-      for(let j=0;j<89;j++){
-        const delay=Math.floor(.37*hz*Math.random()**2), pitch=280+Math.random()**2*3450;
-        for(let i=0;i<.065*hz;i++){
-          const t=i/hz;
-          d[i+delay]+=.107*Math.exp(-delay/hz*5-107*t)*Math.sin(6.283*pitch*t*(1+4*t));
-        }
-      }
-      this.splashes[slot]=buffer;
-    }
-    const buffer=this.splashes[slot];
-    this.mixer.play("movement",buffer,0,buffer.duration,at,Math.min(.91,.14+.46*force),
-      1.24-.32*Math.min(force,1.55)+.15*Math.random(),0);
+  splash(at:Point,force:number,slide=false){
+    if(!this.active || this.muted || !this.mixer || this.context?.state!=="running"
+      || !this.pondFoley || !this.pondBank)return;
+    const cue=slide ? "slide" : force>=1 ? "impact" : force>=.46 ? "run" : "walk";
+    const clips=this.pondFoley.cues[cue], last=this.lastPondClip[cue];
+    const pick=Math.floor(Math.random()*(clips.length-(last<0?0:1)));
+    const index=this.lastPondClip[cue]=last>=0 && pick>=last ? pick+1 : pick;
+    const [offset,duration]=clips[index];
+    const rate=(cue==="impact" ? .99-.18*(force-1) : cue==="run" ? 1.02 : .97)+.08*(Math.random()-.5);
+    const volume=Math.min(.83,.13+.41*force)*(slide ? .75 : 1);
+    this.mixer.play("movement",this.pondBank,offset,duration,at,volume,rate);
   }
 
   step(speed: number, foot: number, at:Point) {

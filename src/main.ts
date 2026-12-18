@@ -329,7 +329,7 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
-const PondScene=devFixtures ? (await import("./ponds")).Ponds : undefined;
+const pondModule=devFixtures ? await import("./ponds") : undefined;
 let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
 const pondEnemies=el("pond-enemies") as HTMLInputElement;
@@ -2347,7 +2347,7 @@ function plantStep(foot:number,load:number){
     const contact=meadow.grid.press(point,velocity.x,velocity.y,.32,.99,clock);
     sound.brushGrass(point,contact,load);
   }
-  if(ponds?.impact(point,.27+.36*load,.22+.12*load))sound.splash(point,.2+.5*load);
+  if(ponds?.impact(point,.35+.49*load,.22+.12*load,-velocity.x,-velocity.y))sound.splash(point,.2+.5*load);
   else {
     sound.step(load,foot,point);
     footprints.plant(groundDirt.boots[foot],foot===1,clock,load);
@@ -2911,9 +2911,9 @@ function updateHero(dt: number) {
       footprints.endSkid();
       if(clock>=nextSkidSplash){
         const effort=Math.min(1,speed/sprintSpeed);
-        ponds.impact(player,.42+.5*effort,.48);
-        sound.splash(player,.25+.36*effort);
-        nextSkidSplash=clock+.092;
+        ponds.impact(player,.42+.5*effort,.48,velocity.x,velocity.y);
+        sound.splash(player,.25+.36*effort,true);
+        nextSkidSplash=clock+.16;
       }
     }else footprints.skid(groundDirt.boots[turnPlant.foot],clock,gait.skid ?? 0);
   } else footprints.endSkid();
@@ -3417,7 +3417,7 @@ function updateEnemies(dt: number) {
       const size=e.fig.root.scale.x;
       const contact=meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
       if(e.fig.stepCount!==lastStep && distance>0 && d<15){
-        if(ponds?.impact(p,.39*size,.31*size)){
+        if(ponds?.impact(p,.39*size,.31*size,-e.velocity.x,-e.velocity.z)){
           groundDirt.pawContact(p,"step",e.fig.root.rotation.y,e.velocity.length());
           sound.splash(p,.26*size);
         }else sound.brushGrass(p,contact,e.velocity.length()/sprintSpeed,true);
@@ -3558,7 +3558,8 @@ function clearEnemies() {
 }
 function reset() {
   ponds?.dispose();
-  ponds=PondScene && fixture?.id==="water" ? new PondScene(terrainSeed,shadows) : undefined;
+  ponds=pondModule && fixture?.id==="water" ? new pondModule.Ponds(terrainSeed,shadows) : undefined;
+  sound.setPond(ponds ? pondModule?.pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
   pondEnemies.checked=true;
   nextSkidSplash=0;

@@ -5,7 +5,11 @@ import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
-import { atlasBytes, PondLayout, RippleField, waterSpan } from "./pondField";
+import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
+import { PondSpray } from "./pondSpray";
+import url from "./pond-foley.mp3?url";
+import cues from "./pond-foley.json";
+export const pondFoley={url,cues};
 
 const level=groundY+.105;
 const up=new T.Vector3(0,1,0);
@@ -108,7 +112,7 @@ const waterFragment=/* glsl */`
 ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
-uniform sampler2D atlas,eddies,field,reflections;
+uniform sampler2D atlas,eddies,bedRelief,field,reflections;
 uniform vec2 center;
 uniform vec3 companion;
 uniform float now;
@@ -127,7 +131,7 @@ void main(){
   vec2 a=texture2D(atlas,(p-breeze*3.5)/5.3).ba-.5;
   vec2 b=texture2D(atlas,(p.yx+vec2(.13,-.21)*now)/2.18).ab-.5;
   float gust=.5+.5*sin(dot(p,vec2(.71,-.38))-1.81*now+.74*sin(.87*p.y+.53*now));
-  vec2 wind=(a+.46*b)*(.062+.148*gust);
+  vec2 wind=(a+.46*b)*(.066+.164*gust);
   vec2 uv=(p-center)/${waterSpan}.;
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
@@ -141,15 +145,23 @@ void main(){
   float sun=max(dot(ray,daylight.direction),0.);
   float direct=projectedKeyVisibility();
   vec3 light=daylight.ambient+daylight.direct*direct*max(.03,daylight.direction.y);
-  // A muddy lip, a translucent olive shelf and a cool, deeper bed. The
-  // baked horizon and wet sediment underneath show through the shallows.
+  // Refract the bottom through local slopes. The silt stays visible even
+  // in the centre. Reserve strong sky reflections for glancing angles.
   vec4 curl=texture2D(eddies,(p-breeze*.29)/5.6);
-  float shoal=1.-smoothstep(.015,.62,depth);
+  vec2 floorPos=p-(.11+.24*depth)*slope;
+  vec2 relief=texture2D(bedRelief,floorPos/9.3+.022*(sediment.rg-.5)).rg;
+  vec2 detail=clamp((relief*255.-60.)/195.,0.,1.);
+  vec2 shade=clamp(relief*4.25,0.,1.);
   float flicker=texture2D(eddies,(p+wind*.52+breeze*.23)/4.8).a;
-  vec3 bed=mix(vec3(.069,.051,.027),vec3(.007,.036,.032),depth)*light;
-  bed*=.71+.45*sediment.g+.64*shoal*(flicker+curl.a);
-  bed+=light*vec3(.13,.102,.076)*sediment.b*shoal;
-  vec3 color=mix(bed,sky,.044+.105*depth+.64*pow(grazing,2.5));
+  vec3 bed=mix(vec3(.085,.057,.031),vec3(.036,.055,.036),depth);
+  bed*=.56+.46*sediment.g+.34*sediment.r;
+  bed+=vec3(.08,.068,.045)*sediment.b*smoothstep(.23,.73,curl.g);
+  vec3 rock=mix(vec3(.019,.017,.014),vec3(.21,.19,.152),detail.r);
+  bed=mix(bed*(.47+.53*shade.r),rock,smoothstep(.025,.16,detail.r));
+  vec3 leaf=mix(vec3(.006,.013,.004),vec3(.094,.127,.039),detail.g);
+  bed=mix(bed*(.62+.38*shade.g),leaf,smoothstep(.018,.18,detail.g));
+  vec3 color=bed*light*(.85+.34*(flicker+curl.a));
+  color=mix(color,sky,.026+.037*depth+.78*pow(grazing,3.4));
   if(mirror){
     vec2 q=screen.xy/screen.w*.5+.5;
     vec2 bend=(viewMatrix*vec4(slope.x,0.,slope.y,0.)).xy;
@@ -176,9 +188,9 @@ void main(){
   color+=fairyIrradiance(companion-shadowWorld,n)*(.046+.24*pow(max(0.,dot(ray,normalize(companion-shadowWorld))),34.));
   float line=1.-smoothstep(.0004,.006,abs(edge-.005+.004*b.x));
   float foam=wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
-  color+=light*(.22*foam+.067*line*(sediment.a+.3)+.42*max(0.,chop)+.14*length(ripple));
+  color+=light*(.18*foam+.067*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
   float bank=smoothstep(-.006,.005,edge+.003*(b.x+b.y));
-  gl_FragColor=vec4(color,bank*mix(.40,.96,smoothstep(0.,.80,depth)));
+  gl_FragColor=vec4(color,bank*mix(.33,.85,smoothstep(0.,.76,depth)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -187,8 +199,11 @@ export class Ponds {
   readonly layout:PondLayout;
   readonly field=new RippleField();
   private readonly mirrors=new Reflections();
-  private readonly atlas=new T.DataTexture(atlasBytes.subarray(0,256*256*4),256,256);
-  private readonly eddies=new T.DataTexture(atlasBytes.subarray(256*256*4),128,128);
+  private readonly atlas=new T.DataTexture(pondMaps.shore,256,256);
+  private readonly eddies=new T.DataTexture(pondMaps.currents,128,128);
+  private readonly bed=new T.DataTexture(pondMaps.bed,384,384,T.RGFormat);
+  private readonly spray=new PondSpray(level);
+  private bladeDistance=0;
   private readonly charts=new T.InstancedBufferAttribute(new Float32Array(25*2),2);
   private readonly view=new T.Frustum();
   private readonly bounds=new T.Sphere();
@@ -201,9 +216,10 @@ export class Ponds {
     return true;
   };
   readonly wet=(x:number,z:number)=>this.layout.wet(x,z);
-  impact(p:T.Vector3,force:number,radius:number){
+  impact(p:T.Vector3,force:number,radius:number,dx=0,dz=0){
     if(!this.wet(p.x,p.z))return false;
     this.field.disturb(p.x,p.z,radius,force);
+    this.spray.emit(p.x,p.z,force,radius,dx,dz);
     return true;
   }
   sweep(from:T.Vector3,to:T.Vector3){
@@ -213,23 +229,33 @@ export class Ponds {
       const t=i/count, height=T.MathUtils.lerp(from.y,to.y,t);
       if(height>1.5)continue;
       const x=T.MathUtils.lerp(from.x,to.x,t),z=T.MathUtils.lerp(from.z,to.z,t);
-      if(this.wet(x,z))this.field.disturb(x,z,.24+.14*Math.max(0,height),
+      if(!this.wet(x,z))continue;
+      this.field.disturb(x,z,.24+.14*Math.max(0,height),
         Math.min(1,distance/.2)*(.36-.21*Math.max(0,height)));
+      if(height<.65){
+        this.bladeDistance+=distance/count;
+        if(this.bladeDistance>.62){
+          this.bladeDistance-=.62;
+          this.spray.emit(x,z,.64-.46*Math.max(0,height),.25,to.x-from.x,to.z-from.z);
+        }
+      }
     }
   }
   constructor(seed:number,shadows:FigureShadows){
     this.layout=new PondLayout(seed);
-    for(const tex of [this.atlas,this.eddies]){
+    for(const tex of [this.atlas,this.eddies,this.bed]){
       tex.minFilter=tex.magFilter=T.LinearFilter;
       tex.wrapS=tex.wrapT=T.RepeatWrapping;
       tex.needsUpdate=true;
     }
+    this.bed.generateMipmaps=true;
+    this.bed.minFilter=T.LinearMipMapLinearFilter;
     const geometry=new T.PlaneGeometry(2,2);
     geometry.setAttribute("chart",this.charts);
     const material=new T.ShaderMaterial({
       transparent:true, depthWrite:true,
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
-        companion:{value:fairyLight.value.position},now:{value:0},center:{value:this.field.center},
+        bedRelief:{value:this.bed},companion:{value:fairyLight.value.position},now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
@@ -237,12 +263,14 @@ export class Ponds {
     this.mesh.name="Shallow ponds";
     this.mesh.frustumCulled=false;
     this.mesh.renderOrder=-4;
+    this.mesh.add(this.spray.mesh);
   }
 
   draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number){
     const {layout,mesh,pose}=this, p=hero.root.position;
     this.field.follow(p.x,p.z);
     this.field.update(dt);
+    this.spray.update(dt);
     camera.updateMatrixWorld();
     this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const cx=layout.column(p.x),cz=layout.row(p.z);
@@ -268,8 +296,9 @@ export class Ponds {
     mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout);
   }
   dispose(){
+    this.spray.dispose();
     this.mesh.removeFromParent();this.mesh.dispose();
     this.mesh.material.dispose();this.mesh.geometry.dispose();
-    this.field.texture.dispose();this.atlas.dispose();this.eddies.dispose();this.mirrors.dispose();
+    this.field.texture.dispose();this.atlas.dispose();this.eddies.dispose();this.bed.dispose();this.mirrors.dispose();
   }
 }

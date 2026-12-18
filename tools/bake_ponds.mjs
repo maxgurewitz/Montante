@@ -2,6 +2,8 @@
 // BA form a separate, seamless wind-normal tile at the full atlas resolution.
 import { readFile, writeFile } from "node:fs/promises";
 
+import { bakeBed, bakeSpray } from "./pond_bed.mjs";
+
 const size=256, tile=size/2, tau=Math.PI*2;
 const bytes=Buffer.alloc(size*size*4+tile*tile*4), height=new Float32Array(size*size);
 let seed=95172;
@@ -70,8 +72,9 @@ for(let j=0;j<tile;j++)for(let i=0;i<tile;i++){
   bytes[k+2]=pack(grit);
   bytes[k+3]=pack(Math.exp(-1.9*Math.abs(light)));
 }
+const atlas=Buffer.concat([bytes,bakeBed(384,rand),bakeSpray(rand)]);
 const path=new URL("../src/pond-atlas.bin",import.meta.url);
 if(process.argv.includes("--check")){
-  if(!bytes.equals(await readFile(path)))throw new Error("Run pnpm bake:ponds to rebuild the pond atlas.");
-}else await writeFile(path,bytes);
-console.log("Pond atlas",bytes.length,"bytes");
+  if(!atlas.equals(await readFile(path)))throw new Error("Run pnpm bake:ponds to rebuild the pond atlas.");
+}else await writeFile(path,atlas);
+console.log("Pond atlas",atlas.length,"bytes");

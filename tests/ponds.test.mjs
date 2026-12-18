@@ -100,3 +100,62 @@ test("only droplets landing in a pond feed the underwater plume, including bleed
   spill.dispose();
   ponds.dispose();
 });
+
+test("a wet strike and footsteps share one bounded spray batch that empties as drops land",()=>{
+  const ponds=new Ponds(7189,{receiverUniforms:{}});
+  const {mesh}=ponds.spray, g=mesh.geometry;
+  for(const tex of [ponds.bed,ponds.spray.film]){
+    const {data,width,height}=tex.image;
+    assert.equal(data.length,width*height*2);
+  }
+  assert.equal(ponds.impact(new Vector3(20,0,11),1,.7),false);
+  assert.equal(mesh.visible,false);
+  assert.ok(ponds.impact(new Vector3(8,0,1),.38,.3,2,-3));
+  assert.equal(g.instanceCount,1);
+  assert.ok(g.attributes.plume.getX(0)>0 && g.attributes.plume.getY(0)<0);
+  ponds.sweep(new Vector3(7,1,0),new Vector3(9,1,0));
+  assert.equal(g.instanceCount,1,"high cuts disturb the surface without throwing a sheet");
+  ponds.sweep(new Vector3(7,.1,0),new Vector3(9,.1,0));
+  assert.ok(g.instanceCount>1);
+  ponds.impact(new Vector3(8,0,1),1.78,.9);
+  ponds.spray.update(.52);
+  assert.equal(g.instanceCount,1);
+  assert.ok(g.attributes.origin.getW(0)>1.7,"the larger slam lasts longer");
+  for(let i=0;i<80;i++)ponds.impact(new Vector3(8,0,1),.55,.33);
+  assert.equal(g.instanceCount,g.attributes.origin.count);
+  ponds.spray.update(.8);
+  assert.equal(g.instanceCount,0);
+  assert.equal(mesh.visible,false);
+  ponds.dispose();
+});
+
+test("pond recordings only load for water and vary with contact, force and slide",async()=>{
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const {pondFoley}=await server.ssrLoadModule("/src/ponds.ts");
+  const at={x:8,z:1},heard=[],decoded=[],bank={};
+  const sound=new GameSound(at,()=>0,()=>{});
+  sound.bank=sound.fieldWind=sound.fairyBank={};
+  sound.decode=async url=>{decoded.push(url);return bank;};
+  sound.prepare();
+  assert.deepEqual(decoded,[]);
+  sound.setPond(pondFoley);
+  await sound.loadingPond;
+  assert.deepEqual(decoded,[pondFoley.url]);
+  sound.scene="game";
+  sound.context={state:"running"};
+  sound.mixer={play:(...args)=>heard.push(args)};
+  for(const [kind,force] of [["walk",.26],["run",.70],["slide",.44],["impact",1.4]]){
+    for(let i=0;i<16;i++){
+      sound.splash(at,force,kind==="slide");
+      const [group,source,start,duration,where]=heard.at(-1);
+      assert.equal(source,bank);
+      assert.equal(group,"movement");
+      assert.equal(where,at);
+      assert.ok(pondFoley.cues[kind].some(([s,d])=>s===start && d===duration));
+      assert.notEqual(start,heard.at(-2)?.[2]);
+    }
+  }
+  sound.setPond();
+  sound.splash(at,1.1);
+  assert.equal(heard.length,64);
+});

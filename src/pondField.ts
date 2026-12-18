@@ -3,7 +3,17 @@ import atlasURL from "./pond-atlas.bin?url&inline";
 
 // These are the same bytes the surface shader samples. Keep the tree, bank,
 // blood and foot tests in world space, even while distant terrain streams.
-export const atlasBytes=Uint8Array.from(atob(atlasURL.split(",")[1]),c=>c.charCodeAt(0));
+const atlasBytes=Uint8Array.from(atob(atlasURL.split(",")[1]),c=>c.charCodeAt(0));
+// Layout written by bake_ponds.mjs, with shared views into one allocation.
+const currentStart=256*256*4;
+const bedStart=currentStart+128*128*4;
+const filmStart=bedStart+384*384*2;
+export const pondMaps={
+  shore:atlasBytes.subarray(0,currentStart),
+  currents:atlasBytes.subarray(currentStart,bedStart),
+  bed:atlasBytes.subarray(bedStart,filmStart),
+  film:atlasBytes.subarray(filmStart),
+};
 const span=30, originX=8, originZ=-2.15, halfTile=128;
 const clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
 export class PondLayout {
