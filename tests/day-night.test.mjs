@@ -19,6 +19,40 @@ test("a new run opens at 7:30 in the morning with the sun above the eastern hori
   assert.ok(solar.x > 0 && solar.y > 0);
 });
 
+test("the clear sky comparison changes daylight without moving the sun or altering dawn, dusk and night",()=>{
+  const current=new DayNightCycle(), preview=new DayNightCycle();
+  for(let minute=0;minute<1440;minute++){
+    const hour=minute/60;
+    current.setHour(hour);
+    preview.setHour(hour,true);
+    const a=current.uniform.value, b=preview.uniform.value;
+    assert.deepEqual(b.direction,a.direction);
+    assert.deepEqual(preview.shadowSlope,current.shadowSlope);
+    assert.equal(b.fairyGlowScale,a.fairyGlowScale);
+    if(hour<=6.4 || hour>=17.2){
+      assert.deepEqual(b,a);
+      assert.deepEqual(preview.fog,current.fog);
+      assert.equal(preview.vignetteOpacity,1);
+    }else if(hour>=7.5 && hour<=16){
+      assert.ok(b.direct.r>a.direct.r && b.ambient.r<a.ambient.r);
+      assert.ok(b.zenith.b>a.zenith.b);
+      assert.ok(b.diffusion<a.diffusion && b.shadowStrength>a.shadowStrength);
+      assert.ok(preview.fog.density<.5*current.fog.density);
+      assert.ok(preview.vignetteOpacity<.25);
+    }
+  }
+});
+
+test("leaving a clear noon comparison restores all current lighting at the same hour",()=>{
+  const preview=new DayNightCycle(), current=new DayNightCycle();
+  current.setHour(12);
+  preview.setHour(12,true);
+  preview.setHour(12);
+  assert.deepEqual(preview.uniform.value,current.uniform.value);
+  assert.deepEqual(preview.fog,current.fog);
+  assert.equal(preview.vignetteOpacity,1);
+});
+
 test("the fairy glow narrows through dawn and regains its night radius through dusk", () => {
   const cycle = new DayNightCycle();
   const scale = hour => {

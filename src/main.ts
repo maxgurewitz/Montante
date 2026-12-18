@@ -296,8 +296,9 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "lighting", label: "Lighting preview", wave: 1 },
   { id: "footwork", label: "Footwork", wave: 2 },
-  { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
+  { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: centipedeName, wave: 5 },
   { id: "boss-reward", label: "Post-boss reward", wave: 5 },
@@ -329,7 +330,9 @@ aimLeadControl.oninput = () => {
   fixtureAimLead = aimLeadControl.valueAsNumber;
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
-const lightingStudy = () => fixture?.id === "lighting-study";
+const bakeStudy = () => fixture?.id === "lighting-study";
+const lightingPreview = () => fixture?.id === "lighting";
+const manualLighting = () => lightingPreview() || bakeStudy();
 const footworkStudy = () => fixture?.id === "footwork";
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
@@ -354,16 +357,35 @@ for (const button of [stanceSlow, stanceFreeze, stanceCloak]) {
 }
 const studyTime = el("study-time") as HTMLInputElement;
 const studyBake = el("study-bake") as HTMLInputElement;
+const clearSky = el("study-clear");
+const currentSky = el("study-current");
+const studyPresets = el("study-presets").querySelectorAll("button");
 function applyStudyTime() {
   const minutes=studyTime.valueAsNumber;
-  el("study-hour").textContent=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,"0")).join(":");
-  dayNight.setHour(minutes/60);
+  const time=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,"0")).join(":");
+  el("study-hour").textContent=time;
+  studyTime.setAttribute("aria-valuetext",time);
+  for(const preset of studyPresets)
+    preset.toggleAttribute("data-selected",Number(preset.dataset.minute)===minutes);
+  dayNight.setHour(minutes/60,lightingPreview() && clearSky.ariaPressed==="true");
+  game.style.setProperty("--study-vignette",String(dayNight.vignetteOpacity));
   syncWorldLighting();
 }
+function compareSky(clear:boolean) {
+  clearSky.ariaPressed=String(clear);
+  currentSky.ariaPressed=String(!clear);
+  applyStudyTime();
+}
+clearSky.onclick=()=>compareSky(true);
+currentSky.onclick=()=>compareSky(false);
+for(const preset of studyPresets) preset.onclick=()=>{
+  studyTime.value=preset.dataset.minute!;
+  applyStudyTime();
+};
 studyTime.oninput=applyStudyTime;
-studyBake.onchange=()=>{dayNight.uniform.value.surfaceBake=studyBake.checked ? 1 : 0;};
+studyBake.onchange=()=>{if(bakeStudy())dayNight.uniform.value.surfaceBake=studyBake.checked ? 1 : 0;};
 el("lighting-study").onkeydown=e=>{
-  if(e.key!=="Escape")e.stopPropagation();
+  if(e.key!=="Escape" && !["KeyW","KeyA","KeyS","KeyD"].includes(e.code))e.stopPropagation();
 };
 let pendingFixture: typeof fixture;
 if (devFixtures) {
@@ -559,12 +581,12 @@ const ui = (state: Mode) => {
   game.dataset.mode = state;
   el("wheel-setting").hidden = !canCompareStyles();
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
-  const studying=lightingStudy() && state==="playing";
-  game.toggleAttribute("data-study",studying);
+  game.toggleAttribute("data-study",bakeStudy() && state==="playing");
+  game.toggleAttribute("data-lighting",lightingPreview() && state==="playing");
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
-  el("lighting-study").hidden = !studying;
+  el("lighting-study").hidden = !manualLighting() || state!=="playing";
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -777,7 +799,7 @@ function nextWave(staged = false) {
   elder=undefined;
   elderBurstAge=0;
   wave++;
-  if (lightingStudy()) { queued=0; hud(); return; }
+  if (manualLighting()) { queued=waveSize=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
@@ -1165,7 +1187,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function canStartAction() {
-  return mode === "playing" && !lightingStudy() && !poseFrozen() && !reward?.waitingForOpeningLift;
+  return mode === "playing" && !bakeStudy() && !poseFrozen() && !reward?.waitingForOpeningLift;
 }
 function leap() {
   if (!canStartAction() || whirlwind.active || offBalance()) return;
@@ -1464,7 +1486,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!lightingStudy() && !footworkStudy()) announceWave();
+  else if (!manualLighting() && !footworkStudy()) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1484,7 +1506,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (lightingStudy() || footworkStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (manualLighting() || footworkStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1567,7 +1589,7 @@ function mouseOffset(e: PointerEvent) {
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  if (mode !== "playing" || lightingStudy()) return;
+  if (mode !== "playing" || bakeStudy()) return;
   if (e.pointerType === "mouse" && e.button === 0) {
     const dir = mouseOffset(e);
     attackCircle.reset();
@@ -3483,14 +3505,15 @@ function reset() {
   stanceFreeze.textContent = "Freeze";
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
-  const start = waveHour(fixture?.wave ?? 1);
+  const start = lightingPreview() ? 12 : waveHour(fixture?.wave ?? 1);
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
-  if(lightingStudy()){
+  game.style.removeProperty("--study-vignette");
+  if(manualLighting()){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
-    applyStudyTime();
+    compareSky(lightingPreview());
   }
   clearReward();ownedRewards.clear();
   berserker=undefined;
@@ -3531,7 +3554,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!lightingStudy() && !footworkStudy()){
+  if(!bakeStudy() && !footworkStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -3590,7 +3613,7 @@ function reset() {
     brace: 0,
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
-  if(lightingStudy()) player.set(27.1,0,31.1);
+  if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
@@ -3606,7 +3629,7 @@ function reset() {
   el("impact").style.opacity = "0";
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, cameraAimHeight, player.z - lookAhead);
-  if(lightingStudy()){
+  if(bakeStudy()){
     cameraTarget.set(26.4,1.5,29.2);
     camera.position.set(0,(cameraHeight-cameraAimHeight)*1.22,(cameraBack+lookAhead)*1.22).add(cameraTarget);
   }
@@ -3745,7 +3768,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !lightingStudy() && !practice) {
+  if (mode === "playing" && !manualLighting() && !practice) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -3754,7 +3777,7 @@ function renderFrame(now: number) {
   if (!frozen && (mode === "playing" || mode === "ready" || deathScene)) {
     phase += dt;
     let waveDt = 0;
-    if (mode !== "ready" && !lightingStudy()) {
+    if (mode !== "ready" && !bakeStudy()) {
       // Substep long frames so a phone under load still processes the sword's
       // hit window, enemy windups and collision checks at their intended pace.
       const ticks = Math.max(1, Math.ceil(dt * 45));
@@ -3808,7 +3831,7 @@ function renderFrame(now: number) {
     if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
-    } else if (!lightingStudy() && !practice) updateGameplayCamera(dt);
+    } else if (!bakeStudy() && !practice) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     meadow?.update(player,clock,camera);
@@ -3822,7 +3845,7 @@ function renderFrame(now: number) {
       clothClearing.z=1.55*reward.canvasCoverage;
       updateRewardChoice();
     }
-    if (mode === "playing" && !lightingStudy() && !practice) {
+    if (mode === "playing" && !manualLighting() && !practice) {
       advanceWave(waveDt);
       updateChargeRings();
       dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));

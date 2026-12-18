@@ -72,7 +72,9 @@ The [Grafted point fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=b
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-The [terrain and tree lighting study](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view. The normal game advances the sky automatically.
+Open [Lighting preview](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting) and press **New game** to explore the battlefield without enemies. Drag the slider through a full day or tap **Dawn**, **Morning**, **Noon**, **Sunset** or **Night**. The clock stays where you leave it. Switch between **Current** and **Clear sky** to compare the same view. The preview starts at noon and accepts a starting hour such as [7:30 a.m.](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting&hour=7.5). Clear sky changes daylight only. Regular play keeps its wave-driven lighting.
+
+The separate [Terrain lighting bake](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) fixture frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view.
 
 Tall grass in normal play uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
 

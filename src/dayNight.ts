@@ -18,16 +18,18 @@ function skyStop(hour: number, key: number, power: number, fill: number, bounce:
 // Light colors interpolate in linear space. The two horizons have distinct
 // palettes so dawn lingers in rose mist and sunset cools through copper and plum.
 const midnight = skyStop(0, 0xa9c9ff,1.10, 0xacbfeb,.82, 0x485572,0x1c2640,.48,.019);
+const sunrise = skyStop(6.40,0xffbd91,2.40, 0x9eb7d8,.75, 0xeca182,0x5878ab,.27,.0115);
+const goldenHour = skyStop(17.20,0xffbd75,2.18, 0xb0bbd3,.62, 0xe9a870,0x646c94,.22,.010);
 const sky = [
   midnight,
   skyStop(4.7, 0xabbff0,.81, 0xb4c2e0,.71, 0x605f7c,0x2a314f,.72,.018),
   skyStop(5.75,0xffae99,1.15, 0xa0add4,.75, 0xdf9396,0x535a83,.44,.013),
-  skyStop(6.40,0xffbd91,2.40, 0x9eb7d8,.75, 0xeca182,0x5878ab,.27,.0115),
+  sunrise,
   skyStop(7.20,0xffcf9f,1.94, 0xb1c9e4,.70, 0xd9ada0,0x6783aa,.23,.0105),
   skyStop(9,   0xffe1bc,1.52, 0xd4dfed,.73, 0xb3a69c,0x657c96,.24,.015),
   skyStop(12,  0xffefcf,1.49, 0xd8e4ef,.76, 0xa6abb1,0x526d89,.11,.013),
   skyStop(16,  0xffcf98,1.56, 0xd1d0d3,.67, 0xac9185,0x626d82,.27,.015),
-  skyStop(17.20,0xffbd75,2.18, 0xb0bbd3,.62, 0xe9a870,0x646c94,.22,.010),
+  goldenHour,
   skyStop(17.65,0xffa967,2.77, 0x9daace,.68, 0xe28c62,0x585e89,.24,.0115),
   skyStop(18.35,0xff825c,1.39, 0xa5a3ca,.65, 0xce7267,0x4e4c78,.38,.012),
   skyStop(19.4,0xb0acdf,.70, 0xb1b6d8,.69, 0x916278,0x313751,.81,.019),
@@ -35,10 +37,23 @@ const sky = [
   { ...midnight, hour:24 },
 ];
 
+// QA alternative. Meet the original cycle at both ends so that the sky,
+// reflected light and atmosphere agree again at dawn, sunset and night.
+const clearDay = [
+  sunrise,
+  skyStop(7.20,0xffd29c,3.20, 0x91baff,.61, 0xffce9f,0x4988cc,.11,.0055),
+  skyStop(9,   0xffe6bf,2.82, 0x88baff,.59, 0xa5d9ff,0x236fcb,.07,.0035),
+  skyStop(12,  0xfff3dc,2.50, 0x8cbfff,.56, 0x99d5ff,0x1969c8,.04,.0025),
+  skyStop(15,  0xffe3b5,2.79, 0x86b5fa,.57, 0xb1d8f6,0x316ec3,.07,.0035),
+  skyStop(16,  0xffce8a,3.08, 0x96b9ef,.59, 0xf8cfab,0x567ec0,.11,.0055),
+  goldenHour,
+];
+
 const lightColors = ["direct","ambient","horizon","zenith"] as const;
 
 export class DayNightCycle {
   hour = startingHour;
+  vignetteOpacity = 1;
   // Three retains a struct uniform's value when cloning a material. A severed
   // limb, a fresh wound and its living actor therefore all see the same sky.
   readonly uniform = { value: {
@@ -50,11 +65,16 @@ export class DayNightCycle {
   private readonly moonKey = new T.Vector3();
   constructor() { this.setHour(startingHour); }
 
-  setHour(hour: number) {
+  setHour(hour: number, previewClearDay = false) {
     this.hour = T.MathUtils.euclideanModulo(hour,24);
+    const clear = previewClearDay && this.hour>sunrise.hour && this.hour<goldenHour.hour;
+    const palette = clear ? clearDay : sky;
+    const daylight = T.MathUtils.smoothstep(this.hour,sunrise.hour,7.2) *
+      (1-T.MathUtils.smoothstep(this.hour,16,goldenHour.hour));
+    this.vignetteOpacity = clear ? 1-.8*daylight : 1;
     let i = 1;
-    while (sky[i].hour < this.hour) i++;
-    const a = sky[i-1], b = sky[i];
+    while (palette[i].hour < this.hour) i++;
+    const a = palette[i-1], b = palette[i];
     const t = T.MathUtils.smoothstep(this.hour,a.hour,b.hour);
     const light = this.uniform.value;
     for (const name of lightColors)
