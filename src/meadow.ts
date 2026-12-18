@@ -52,7 +52,7 @@ class MeadowTile {
       // Independent, broad clearings let patches of even the lushest short
       // turf show through. The ground's own colour and footfall mix stay intact.
       const tall=noise(px*.225,pz*.225,seed+1288)+.15*(stand.x-.5);
-      const density=smooth(fertility,.315,.465)*smooth(tall,.35,.54);
+      const density=smooth(fertility,.315,.465)*smooth(tall,.47,.63);
       // Keep jitter in neighbouring cells independent of the clearing mask.
       const chance=rand(),growth=rand(),phase=rand();
       if(chance>=density)continue;
