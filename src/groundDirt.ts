@@ -299,6 +299,12 @@ export class GroundDirt {
       );
     }
   }
+  bombBurst(center: T.Vector3, damageRadius: number, staggerRadius: number) {
+    this.waveCrest(center, .4 * damageRadius, damageRadius);
+    this.waveCrest(center, staggerRadius, staggerRadius);
+    this.toe.copy(center);
+    this.leapDust(0, -4, true, 1.1 * damageRadius);
+  }
   waveCrest(center: T.Vector3, radius: number, limit: number) {
     const count = Math.ceil(6 + 2.4 * radius), turn = Math.random() * tau;
     for (let i=0;i<count;i++) {

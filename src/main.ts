@@ -1897,9 +1897,7 @@ function* bombTargets() {
 }
 
 function detonateBomb(center:T.Vector3, strike:number) {
-  groundDirt.waveCrest(center,.60,blastRadius);
-  groundDirt.waveCrest(center,blastStaggerRadius,blastStaggerRadius);
-  groundDirt.pawContact(center,"land",0,4);
+  groundDirt.bombBurst(center,blastRadius,blastStaggerRadius);
   sound.burstBomb(center);
   if(health<=0 || reward || rewardPending)return;
   for (const e of [...enemies]) {

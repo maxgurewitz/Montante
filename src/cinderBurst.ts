@@ -45,7 +45,7 @@ function potsherd() {
 const eventShader = /* glsl */`
   attribute vec4 seed;
   uniform vec4 impacts[SLOTS];
-  uniform float now;
+  uniform float now, blastScale;
   mat2 turn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
 `;
 
@@ -57,9 +57,9 @@ export class CinderBurst {
   private readonly now = {value:0};
   private lastBirth = -Infinity;
 
-  constructor(slots:number) {
+  constructor(slots:number, scale:number) {
     this.impacts = Array.from({length:slots},()=>new T.Vector4());
-    const uniforms = {impacts:{value:this.impacts},now:this.now,daylight:dayNight.uniform};
+    const uniforms = {impacts:{value:this.impacts},now:this.now,daylight:dayNight.uniform,blastScale:{value:scale}};
     const defines = {SLOTS:slots};
     this.smoke = new T.Mesh(instances(new T.PlaneGeometry(2,2),slots,13),new T.ShaderMaterial({
       uniforms,defines,transparent:true,depthWrite:false,
@@ -71,12 +71,12 @@ export class CinderBurst {
           float life=${smokeLife}*(.74+.26*seed.w);
           if(age<0. || age>=life){gl_Position=vec4(2.,2.,2.,1.);return;}
           float angle=seed.y+hit.w*2.7, spread=1.-exp(-4.8*age);
-          vec3 p=hit.xyz;
-          p.xz+=vec2(cos(angle),sin(angle))*spread*(.16+.82*seed.z);
-          p.xz+=vec2(.21,-.11)*age*age;
-          p.y+=.13+spread*(.12+.36*seed.w)+age*(.35+.65*(1.-seed.z));
-          float size=(.20+.30*spread+.22*age)*(.78+.52*seed.w);
-          vec4 eye=modelViewMatrix*vec4(p,1.);
+          vec3 offset;
+          offset.xz=vec2(cos(angle),sin(angle))*spread*(.16+.82*seed.z);
+          offset.xz+=vec2(.21,-.11)*age*age;
+          offset.y=.13+spread*(.12+.36*seed.w)+age*(.35+.65*(1.-seed.z));
+          float size=blastScale*(.20+.30*spread+.22*age)*(.78+.52*seed.w);
+          vec4 eye=modelViewMatrix*vec4(hit.xyz+blastScale*offset,1.);
           eye.xy+=size*turn(angle+.5*age)*(position.xy*vec2(1.07,.95));
           gl_Position=projectionMatrix*eye;
           uvSmoke=position.xy;
@@ -116,10 +116,11 @@ export class CinderBurst {
           float angle=seed.y+hit.w*2.7, flight=.42+.44*seed.w;
           float airborne=min(age,flight), landed=max(0.,age-flight), hop=min(landed,flight*.24);
           float distance=(2.6+2.4*seed.z)*(airborne-.35*airborne*airborne+.13*(1.-exp(-5.*landed)));
-          vec3 p=hit.xyz;
-          p.xz+=vec2(cos(angle),sin(angle))*distance;
-          p.y+=.045+8.6*(airborne*(flight-airborne)+hop*(flight*.24-hop));
-          float size=(.058+.066*seed.z)*(1.-smoothstep(.96,${shardLife},age));
+          vec3 offset;
+          offset.xz=vec2(cos(angle),sin(angle))*distance;
+          offset.y=.045+8.6*(airborne*(flight-airborne)+hop*(flight*.24-hop));
+          vec3 p=hit.xyz+blastScale*offset;
+          float size=blastScale*(.058+.066*seed.z)*(1.-smoothstep(.96,${shardLife},age));
           vec3 shape=vec3(1.+.3*seed.w,.37+.72*seed.z,.7+.3*seed.w);
           vec3 flake=position*shape*size, n=normalize(normal/shape);
           mat2 roll=turn(seed.y+(12.+7.*seed.w)*(airborne+hop));
@@ -152,11 +153,11 @@ export class CinderBurst {
           body=min(travel,.18+.08*seed.z);
           trail=min(travel-body,.30+.13*seed.w)*(1.-.48*t);
           float back=(1.-uv.y)*(body+trail);
-          vec3 point=hit.xyz+vec3(0.,.18,0.)+axis*(travel-back);
+          vec3 point=hit.xyz+blastScale*(vec3(0.,.18,0.)+axis*(travel-back));
           vec4 eye=modelViewMatrix*vec4(point,1.);
           vec3 dir=mat3(modelViewMatrix)*axis;
           vec2 tangent=dir.xy-dir.z*eye.xy/eye.z;
-          eye.xy+=position.x*.040*vec2(-tangent.y,tangent.x)/max(length(tangent),.001);
+          eye.xy+=position.x*.040*blastScale*vec2(-tangent.y,tangent.x)/max(length(tangent),.001);
           gl_Position=projectionMatrix*eye;
           needleUV=vec2(position.x*.040,back);
           opacity=1.-smoothstep(.37,1.,t);

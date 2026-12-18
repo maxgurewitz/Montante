@@ -94,8 +94,9 @@ test("range assist favors the nearest reachable pack in each slice without bendi
     };
     const positions=[
       point(0,6.5),point(0,6),point(0,6.8),point(0,2.6,.07),point(0,2,-.06),
-      point(1,1),point(1,4.8,.04),point(1,5.5,-.05),
-      point(2,5.4,.1),point(2,1.3,-.03),
+      // Keep the isolated targets more than one blast diameter apart.
+      point(1,1),point(1,5.9,.04),point(1,6.6,-.05),
+      point(2,6.4,.1),point(2,1.3,-.03),
       point(3,2,.24),point(3,14),point(3,-3),
     ];
     const kit=new bombs.CinderBombs(undefined,undefined,{player,targets:()=>positions.map(position=>({position}))});
@@ -114,6 +115,17 @@ test("range assist favors the nearest reachable pack in each slice without bendi
     assert.ok(hits[2].distanceTo(positions[9])<.3);
     assert.ok(hits[3].distanceTo(bombs.bombLanding(player,yaw,3,()=>scatter))<1e-8);
   }
+});
+
+test("range assist can now cover a pair four meters apart with one grenade",()=>{
+  const player=new Vector3(), palm=new Vector3(0,1.8,0);
+  const ray=bombs.bombLanding(player,0,0,()=>.5).setY(0).normalize();
+  const targets=[2,6].map(distance=>({position:ray.clone().multiplyScalar(distance).setY(groundY)}));
+  const kit=new bombs.CinderBombs(undefined,undefined,{player,targets:()=>targets});
+  const hits=[];
+  kit.release(palm,0,0,1,()=>.5);
+  kit.update(4,p=>hits.push(p.clone()));
+  for(const {position} of targets)assert.ok(hits[0].distanceTo(position)<bombs.blastRadius);
 });
 
 test("a close lunge cannot pull the predicted landing behind the player",()=>{
@@ -227,6 +239,9 @@ test("smoke, shell fragments and nails burst at each landing and clear after the
   const {smoke,shards,nails}=kit.burst, hits=[];
   const debris=[smoke,shards,nails];
   assert.ok(debris.every(mesh=>mesh.parent===kit.root));
+  const flares=kit.root.children.filter(mesh=>mesh.material?.uniforms?.age);
+  assert.equal(flares.length,4);
+  for(const mesh of [...debris,...flares])assert.equal(mesh.material.uniforms.blastScale.value,1.5);
   let clock=8;
   const step=now=>{
     kit.update(now-clock,p=>hits.push(p.clone()),now);
@@ -307,7 +322,8 @@ test("each grenade resolves the nearest body part once across both blast radii",
     return {node};
   };
   const center=new Vector3(), core=bone(bombs.blastRadius), rim=bone(bombs.blastStaggerRadius);
-  assert.equal(bombs.blastStaggerRadius,2*bombs.blastRadius);
+  assert.equal(bombs.blastRadius,2.25);
+  assert.equal(bombs.blastStaggerRadius,4.5);
   for(const order of [[rim,core],[core,rim]]){
     const hit=bombs.blastContact(order,center);
     assert.ok(hit.damaging);

@@ -7,8 +7,10 @@ import { CinderBurst } from "./cinderBurst";
 
 export const bombCooldown = 7.5;
 export const bombDamage = 2;
-export const blastRadius = 1.50;
+export const blastRadius = 2.25;
 export const blastStaggerRadius = blastRadius * 2;
+// The flares and particle paths are authored for a 1.5 m damage radius.
+const blastScale = blastRadius / 1.5;
 const lanes = [-.69, -.23, .23, .69];
 const halfLane = (lanes[1]-lanes[0])*.5;
 const minRange = .8, maxRange = 7.5;
@@ -94,12 +96,12 @@ function assistLanding(target:T.Vector3, cast:T.Vector3, palm:T.Vector3, laneYaw
 function emberFlare() {
   const material=new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    uniforms:{age:{value:-1}},
-    vertexShader:`varying vec2 coord; uniform float age;
+    uniforms:{age:{value:-1},blastScale:{value:blastScale}},
+    vertexShader:`varying vec2 coord; uniform float age, blastScale;
       void main(){
         coord=position.xy*2.;
         vec4 eye=modelViewMatrix*vec4(0.,0.,0.,1.);
-        eye.xy+=coord*(age<0. ? .034 : .20+1.72*(1.-pow(1.-age,3.)));
+        eye.xy+=coord*(age<0. ? .034 : blastScale*(.20+1.72*(1.-pow(1.-age,3.))));
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader:`varying vec2 coord; uniform float age;
@@ -125,7 +127,7 @@ export class CinderBombs {
   readonly root=new T.Group();
   readonly belt:BombBelt;
   readonly hand=bombModel();
-  readonly burst=new CinderBurst(lanes.length);
+  readonly burst=new CinderBurst(lanes.length,blastScale);
   private readyAt=-Infinity;
   private volley=0;
   private thrown=0;
@@ -236,7 +238,7 @@ export class CinderBombs {
       if(p.shell.visible){
         p.shell.visible=false;
         p.flare.position.copy(p.target);
-        p.flare.position.y+=.16;
+        p.flare.position.y+=.16*blastScale;
         this.burst.burst(p.slot,p.target,p.releasedAt+p.duration);
         impact(p.target,this.volley);
       }
