@@ -42,6 +42,9 @@ test("the fixture starts in a dense seeded stand with open paths, even after rec
     const start=nearby(grid,7.5,6.4,1.8);
     assert.ok(start.length>150);
     assert.ok(start.some(({tile,i})=>tile.plant.getZ(i)>1.3));
+    // The opening stand runs across the tile boundaries at z=5 and z=10.
+    for(let z=1;z<=10.5;z+=.5)
+      assert.ok(nearby(grid,7.5,z,.5).length>10,`gap in the opening stand at z=${z}`);
     assert.ok(nearby(grid,7.5,-3,1.8).length<20);
     const turf={};
     site.sampleSurface(3.25,4,turf);

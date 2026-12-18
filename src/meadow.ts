@@ -49,10 +49,10 @@ class MeadowTile {
       // Use the very same sod, broken shale pockets and damp hollows as
       // the turf below, so tall stands follow its ragged boundaries.
       const fertility=field.x+.075*(stand.x-.5)-.14*stand.z*smooth(field.y,.49,.65);
-      // Independent, broad clearings let patches of even the lushest short
-      // turf show through. The ground's own colour and footfall mix stay intact.
-      const tall=noise(px*.225,pz*.225,seed+1288)+.15*(stand.x-.5);
-      const density=smooth(fertility,.315,.465)*smooth(tall,.47,.63);
+      // A broad field spans multiple tiles. Keep only its high patches and
+      // let local ground variation fray the edges without splitting the stand.
+      const tall=noise(px*.10,pz*.10+.25,seed+2092)+.06*(stand.x-.5);
+      const density=smooth(fertility,.24,.40)*smooth(tall,.56,.69);
       // Keep jitter in neighbouring cells independent of the clearing mask.
       const chance=rand(),growth=rand(),phase=rand();
       if(chance>=density)continue;
