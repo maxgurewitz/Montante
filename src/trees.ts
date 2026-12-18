@@ -198,6 +198,7 @@ export class TreeField {
   private time = 0;
   private cellX=Infinity;
   private cellZ=Infinity;
+  drySite?: (position:T.Vector3)=>void;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
     this.models=treeSeeds.map(seed=>{
       const model=growTree(seed,this.viewer);
@@ -237,6 +238,7 @@ export class TreeField {
       const start=x===0 && z===0;
       const offX=(rand()-.5)*spacing*.55,offZ=(rand()-.5)*spacing*.55;
       mesh.position.set(start?-3.65:x*spacing+offX,this.floor,start?1.65:z*spacing+offZ);
+      this.drySite?.(mesh.position);
       mesh.rotation.y=rand()*tau;
       mesh.scale.setScalar(start?.88:.76+.39*rand());
       mesh.updateMatrix();

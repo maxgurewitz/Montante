@@ -135,6 +135,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
               pz+u*Math.sin(angle)+v*Math.cos(angle));
             tuft.rotation.y = rand()*Math.PI*2;
             const size=.58+rand()*.8;
+            if(cover.pondDepth && cover.pondDepth(tuft.position.x,tuft.position.z)>-.85)continue;
             cover.sample(tuft.position.x,tuft.position.z,rootField);
             samplePatches(tuft.position.x,tuft.position.z,rootField,stand);
             // Green hummocks stand up; the same blades lie flatter and
@@ -152,5 +153,10 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     grass.instanceMatrix.needsUpdate = true;
     habitat.needsUpdate = true;
   }
-  return {update,sampleSurface,lampUniforms,material,turf,cover,samplePatches,hatch,canvasClearing};
+  function setPonds(depth?: (x:number,z:number)=>number){
+    if(!depth && !cover.pondDepth)return;
+    cover.setPonds(depth);
+    lastX=lastZ=Infinity;
+  }
+  return {update,setPonds,sampleSurface,lampUniforms,material,turf,cover,samplePatches,hatch,canvasClearing};
 }

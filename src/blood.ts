@@ -261,6 +261,7 @@ type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 // A single splat draw carries the initial fan, its satellite droplets and
 // the later gravity-driven drips. Each landed drip feeds a world-space pool.
 export class BloodSpill {
+  waterContact?: (p:T.Vector3,radius:number,deposit:number)=>boolean;
   readonly outlets: BleedPoint[] = [];
   private drops: Drop[] = [];
   private pools: Pool[] = [];
@@ -433,6 +434,7 @@ export class BloodSpill {
     if (this.outlets.length > 6) this.outlets.pop();
   }
   private land(d: Drop) {
+    if(this.waterContact?.(d.p,d.radius,d.deposit))return;
     d.p.y = groundY + 0.003;
     if (d.deposit === 0) {
       const lateral = Math.hypot(d.v.x, d.v.z);

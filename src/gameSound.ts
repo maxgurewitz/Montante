@@ -351,6 +351,36 @@ export class GameSound {
     }
   }
 
+  private readonly splashes:AudioBuffer[]=[];
+  private splashIndex=0;
+  splash(at:Point,force:number){
+    const ctx=this.context;
+    if(!this.active || this.muted || !this.mixer || ctx?.state!=="running")return;
+    const slot=this.splashIndex++%4;
+    if(!this.splashes[slot]){
+      // A brief displacement of water, then individual droplets and the
+      // rising resonances of air bubbles. Cache four different scatterings.
+      const hz=24000, buffer=ctx.createBuffer(1,.56*hz,hz), d=buffer.getChannelData(0);
+      let low=0,high=0;
+      for(let i=0;i<d.length;i++){
+        const t=i/hz, noise=2*Math.random()-1;
+        low+=.109*(noise-low);high+=.58*(noise-high);
+        d[i]=(1-Math.exp(-380*t))*(1.24*low*Math.exp(-21*t)+.32*(high-low)*Math.exp(-9*t));
+      }
+      for(let j=0;j<89;j++){
+        const delay=Math.floor(.37*hz*Math.random()**2), pitch=280+Math.random()**2*3450;
+        for(let i=0;i<.065*hz;i++){
+          const t=i/hz;
+          d[i+delay]+=.107*Math.exp(-delay/hz*5-107*t)*Math.sin(6.283*pitch*t*(1+4*t));
+        }
+      }
+      this.splashes[slot]=buffer;
+    }
+    const buffer=this.splashes[slot];
+    this.mixer.play("movement",buffer,0,buffer.duration,at,Math.min(.91,.14+.46*force),
+      1.24-.32*Math.min(force,1.55)+.15*Math.random(),0);
+  }
+
   step(speed: number, foot: number, at:Point) {
     // Choose a different recorded contact each time, including at a steady run.
     this.lastFoot = (this.lastFoot + 1 + Math.floor(Math.random()*3)) % 4;

@@ -58,10 +58,11 @@
         <a id="download-recording" hidden>Download video</a>
         <button id="discard-recording" type="button">Discard</button>
       </div>
-      <section id="lighting-study" aria-label="Terrain lighting bake" hidden>
+      <section id="lighting-study" aria-label="Terrain preview" hidden>
         <label for="study-time">Time of day <output id="study-hour" for="study-time"></output></label>
         <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
         <label class="study-toggle"><input id="study-bake" type="checkbox" checked> Baked lighting</label>
+        <label class="pond-combat"><input id="pond-enemies" type="checkbox" checked> Enemies</label>
       </section>
       <div id="combat-footer">
         <div id="boss-hud" hidden>

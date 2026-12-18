@@ -40,6 +40,11 @@ function sampleTexel<V extends T.Vector3|T.Vector4>(bytes:Uint8Array,size:number
 
 // A moving window of world samples. Only the strips exposed by travel need new noise.
 class GroundCover {
+  pondDepth?: (x:number,z:number)=>number;
+  setPonds(depth?: (x:number,z:number)=>number){
+    this.pondDepth=depth;
+    this.left=this.bottom=Infinity;
+  }
   readonly data = new Uint8Array(span * span * 4);
   readonly texture = new T.DataTexture(this.data, span, span);
   private left = Infinity;
@@ -66,6 +71,14 @@ class GroundCover {
     // Broad damp hollows break into fingers of mud around smaller dry banks.
     data[i+3] = Math.round(255*(.62*noise(wx/6.8,wz/5.2,seed+67)
       + .26*noise(wz/2.7,wx/3.5,seed+71) + .12*noise(x/1.7,z/1.7,seed+73)));
+    if(this.pondDepth){
+      // Extend the wet soil past the shoreline. It still uses the existing
+      // mud reflectance and directional horizon bake under the current sky.
+      const bank=T.MathUtils.smoothstep(this.pondDepth(x,z),-2.7,-1.18);
+      data[i]=Math.round(data[i]*(1-bank));
+      data[i+1]=Math.round(data[i+1]*(1-.88*bank));
+      data[i+3]=Math.round(lerp(data[i+3],225+data[i+2]*.11,bank));
+    }
   }
 
   update(x: number, z: number) {

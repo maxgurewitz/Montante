@@ -1,5 +1,5 @@
 import { Mesh, Vector3, type Camera, type Scene, type ShaderMaterial } from "three";
-import { BloodFilm } from "./blood";
+import { BloodFilm, type BloodSpill } from "./blood";
 import type { Figure } from "./figures";
 import { groundY } from "./world";
 
@@ -18,7 +18,7 @@ export class DeathScene {
   private poolYaw = 0;
   private bleedTime = 0;
 
-  constructor(private readonly hero: Figure, scene: Scene) {
+  constructor(private readonly hero: Figure, scene: Scene, private readonly waterContact?:BloodSpill["waterContact"]) {
     this.tracked = hero.root.position.clone();
     this.neck = hero.root.getObjectByName("head")!;
     this.face = this.neck.children[0] as Mesh;
@@ -45,6 +45,9 @@ export class DeathScene {
       this.poolYaw = Math.atan2(this.anchor.x - hip.x, this.anchor.z - hip.z);
       this.anchor.lerp(hip, .42).y = groundY + .004;
     }
+    if(this.waterContact && this.bleedTime<4 &&
+      (this.bleedTime===0 || Math.floor(6*this.bleedTime)!==Math.floor(6*(this.bleedTime+dt))))
+      this.film.visible=!this.waterContact(this.anchor,.055,.12);
     this.bleedTime = Math.min(18, this.bleedTime + dt);
     this.bleedingFace.uniforms.eyeBleedTime.value = this.bleedTime;
     const radius = Math.sqrt(-Math.expm1(-this.bleedTime / 2.2));

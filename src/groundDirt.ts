@@ -11,6 +11,7 @@ const tau = Math.PI * 2;
 export type PawContact = "step" | "push" | "land";
 
 export class GroundDirt {
+  wet?: (x:number,z:number)=>boolean;
   readonly mesh: T.Mesh;
   private launch = new T.InstancedBufferAttribute(
     new Float32Array(capacity * 4),
@@ -89,6 +90,12 @@ export class GroundDirt {
           if(shape.z>2.5)tone+=vec3(.132,.096,.058);
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
+          if(shape.z<0.){
+            // Reuse airborne grit slots for backlit spray. Retire each bead
+            // as it hits the surface rather than leaving it on the bottom.
+            tone=mix(daylight.zenith,daylight.ambient,.57)+daylight.direct*(.18+.52*shape.y);
+            alpha*=.76*smoothstep(floorY+.09,floorY+.16,p.y);
+          }
         }`,
       fragmentShader: `
         varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
@@ -328,7 +335,12 @@ export class GroundDirt {
   ) {
     const i = this.index;
     this.index = (i + 1) % capacity;
-    this.launch.setXYZW(i, x, groundY + 0.03, z, this.time);
+    if(this.wet?.(x,z)){
+      size=Math.min(.055,size*(kind>0 ? .29 : .88));
+      vy=Math.max(1,vy*1.15);
+      kind=-1;
+    }
+    this.launch.setXYZW(i, x, groundY + (kind<0 ? .112 : .03), z, this.time);
     this.velocity.setXYZ(i, vx, vy, vz);
     this.shape.setXYZW(i, size, seed, kind, curl);
     this.launch.needsUpdate =
