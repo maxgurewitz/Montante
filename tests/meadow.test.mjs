@@ -92,6 +92,23 @@ test("the sprint view streams distant plumes, including on a stationary camera t
   material.dispose();
 });
 
+test("tall grass leaves broad areas of short turf without thinning the surviving stands",()=>{
+  const grid=new MeadowGrid(7189,lush);
+  let total=0, open=0, dense=0;
+  for(const [x,z] of [[0,0],[-152,88],[344,192],[0,-192]]){
+    grid.stream(x,z);
+    for(const tile of grid.tiles){
+      if(Math.abs(tile.x*5+2.5-x)>=15 || Math.abs(tile.z*5+2.5-z)>=15)continue;
+      const density=tile.geometry.instanceCount/tile.plant.count;
+      total++;
+      if(density<.05)open++;
+      if(density>.8)dense++;
+    }
+  }
+  assert.ok(open>total*.55,`open tiles: ${open}/${total}`);
+  assert.ok(dense>=4,`dense tiles: ${dense}/${total}`);
+});
+
 test("the fixture starts in a dense seeded stand with open paths, even after recycling distant tiles",()=>{
   const site=groundSurface(7189),grid=new MeadowGrid(7189,site);
   const here=(x,z)=>{site.cover.update(Math.floor(x/8)*8,Math.floor(z/8)*8);grid.stream(x,z);};

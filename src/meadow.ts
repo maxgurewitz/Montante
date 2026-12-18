@@ -70,7 +70,10 @@ class MeadowTile {
       // A broad field spans multiple tiles. Keep only its high patches and
       // let local ground variation fray the edges without splitting the stand.
       const tall=noise(px*.10,pz*.10+.25,seed+2092)+.06*(stand.x-.5);
-      return smooth(fertility,.24,.40)*smooth(tall,.56,.69);
+      // Leave whole stretches as short turf, preserving spacing and light
+      // transmission inside the remaining stands.
+      const density=smooth(fertility,.24,.40)*smooth(tall,.56,.69);
+      return density>0 ? density*smooth(noise(px/17,pz/17,seed+4342),.41,.53) : 0;
     };
     // Sample the neighbouring stand a metre in each direction. The shared
     // border keeps edges continuous even when the next tile isn't resident.
