@@ -70,7 +70,22 @@ const headProfiles = [
 const lionBite = { ...headProfiles[Lion], wind: headProfiles[Lion].wind + heavyAttacks.pounce.windupExtra };
 const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAttacks.charge.windupExtra };
 
+const stareDistance=10.8, roarStart=1.25, roarEnd=roarStart+1.65;
+type Entrance = {
+  still:number;
+  look:number;
+  onRoar:(point:T.Vector3,head:T.Object3D)=>void;
+};
+
 export class Chimera {
+  static readonly entryDistance=stareDistance+5;
+  private entrance?:Entrance;
+  // The rig can be prewarmed several waves before it enters the arena.
+  beginEntrance(onRoar:Entrance["onRoar"]) {
+    this.entrance={still:0,look:0,onRoar};
+    this.timer=0;
+  }
+
   readonly size = 1.8;
   private readonly bindVolume = new BladeVolume();
   private readonly strikeBounds = new T.Box3();
@@ -344,7 +359,14 @@ export class Chimera {
     const serpentStrike = driver===Serpent && this.state!=="stalk" && !leap;
     const ramRun = driver===Ram && this.state === "rush";
     const stalk = this.state === "stalk";
-    const approaching = (stalk && this.stagger<=0) || (this.attackHead===Lion && this.state==="wind" && wind<0.30 && pace>0.18);
+    const still=this.entrance?.still ?? 0;
+    const approaching = (stalk && this.stagger<=0 && !still) || (this.attackHead===Lion && this.state==="wind" && wind<0.30 && pace>0.18);
+    // Lower the muzzle to watch the player, draw a breath, then throw the
+    // head up from the shoulders. The jaw trails the first heave of the ribs.
+    const stare=ease(still,0,.33)*(1-ease(still,roarStart-.19,roarStart+.12));
+    const inhale=ease(still,roarStart-.47,roarStart)*(1-ease(still,roarStart,roarStart+.32));
+    const roar=ease(still,roarStart,roarStart+.28)*(1-ease(still,roarEnd-.75,roarEnd));
+    const bellow=roar*(.91+.065*Math.sin(18*still)+.025*Math.sin(58*still));
     const desiredLope = this.headHp[Lion]>0 && approaching ? ease(pace,2.3,4.25) : 0;
     this.lope = T.MathUtils.damp(this.lope,desiredLope,7,dt);
     const stride = ramRun ? 1.50 : 0.65+0.39*this.lope;
@@ -393,6 +415,11 @@ export class Chimera {
       0.043*Math.sin(2*beat)*effort*(1-this.lope)+0.115*rock + (lion ? -0.44*gather+0.58*airborne*(1-2*rush)-0.25*catchWeight : -0.25*wind-0.19*gallop),
       twist+0.073*Math.sin(beat)*effort,
       0.083*Math.cos(beat)*effort-0.12*this.turnRate+this.lead*(0.10*catchWeight+0.17*raisedPaw));
+    if(still) {
+      this.body.position.y+=.055*inhale-.055*stare-.062*roar;
+      this.body.position.z+=.10*inhale-.085*roar;
+      this.body.rotation.x+=.105*roar-.085*stare;
+    }
     if (bound && leap) {
       // Load into the direction of the push, fold over the hips in flight,
       // then let the chest follow the first paws into the landing.
@@ -429,7 +456,7 @@ export class Chimera {
     // In flight the lumbar arch lengthens as the hind legs finish extending.
     const strideBend = Math.sin(beat)*effort*(1-0.66*this.lope);
     const bank = Math.cos(beat)*effort*(1-0.55*this.lope);
-    const flex = 0.19*wind - 0.26*airborne + 0.20*catchWeight + 0.10*gallop + 0.16*suspension
+    const flex = 0.19*wind - 0.26*airborne + 0.20*catchWeight + 0.10*gallop + 0.16*suspension - .10*inhale - .09*bellow
       + (bound ? .20*bound.gather-.22*bound.arc+.17*bound.catchWeight : 0);
     const turn = T.MathUtils.clamp(this.turnRate,-1,1);
     this.shoulders.rotation.set(-flex+0.05*bank,0.14*strideBend+0.16*turn+0.43*twist,
@@ -486,7 +513,11 @@ export class Chimera {
       }
       let plantedStep = false;
       let lift = 0;
-      if (leg.stepping) {
+      if (leg.stepping && still) {
+        // Finish the last suspended step even though travel has ceased.
+        leg.planted.lerpVectors(leg.from,leg.to,ease(still,0,.22));
+        if(still>=.22) { leg.stepping=false; plantedStep=true; }
+      } else if (leg.stepping) {
         if (cycle<duty || !approaching) {
           if (approaching) {
             leg.planted.copy(leg.to);
@@ -657,6 +688,11 @@ export class Chimera {
       neck.position.y=lionShoulder.y-.32*low;
       neck.rotation.set(.055*breath-.10*rock+.18*gather-1.04*bite-.82*catchWeight,
         -.12-.7*twist+this.lead*(.26*gather-.12*bite),0);
+      if(this.entrance) {
+        neck.rotation.y+=(.12+this.entrance.look)*ease(still,0,.32)*(1-ease(still,roarEnd-.5,roarEnd));
+        neck.rotation.x+=.43*bellow-.02*stare+.08*inhale;
+        neck.position.z-=.085*stare+.12*roar;
+      }
       if(bite>0) {
         // Drive the muzzle from the shoulder into the committed chest-height
         // target as the forequarters descend. Keep the neck inside its range.
@@ -683,7 +719,7 @@ export class Chimera {
     }
     if (this.headHp[Lion]>0) {
       const gape=Math.max(gather,airborne)*(1-bite);
-      this.jaws.get(Lion)!.node.rotation.x=.145+.035*bite-(sweeping?.73:swipe?.54:1.03)*gape-.023*breath;
+      this.jaws.get(Lion)!.node.rotation.x=.145+.035*bite-(sweeping?.73:swipe?.54:1.03)*gape-.023*breath-.14*inhale-1.05*bellow;
     }
     if (this.headHp[Serpent]>0) this.jaws.get(2)!.node.rotation.x=-0.04-(serpentStrike ? 0.60*wind+0.32*punch : 0.03*breath);
     if (impact) {
@@ -917,8 +953,32 @@ export class Chimera {
     }
   }
 
+  private walkIn(entry:Entrance,dt:number,dist:number,diff:number) {
+    const turn=Math.atan2(Math.sin(diff),Math.cos(diff));
+    // Limit the walk even if the fighter sprints away during the reveal.
+    if(entry.still>0 || dist<=stareDistance || this.timer>=4.8) {
+      if(!entry.still) for(const leg of this.legs) {
+        if(leg.stepping) leg.from.copy(leg.planted);
+      }
+      entry.still+=dt;
+      entry.look=T.MathUtils.damp(entry.look,T.MathUtils.clamp(turn,-.72,.72),7,dt);
+      this.approachSpeed=this.turnRate=0;
+      return 0;
+    }
+    this.turnRate=T.MathUtils.damp(this.turnRate,T.MathUtils.clamp(turn*2,-1.3,1.3),6,dt);
+    this.root.rotation.y+=this.turnRate*dt;
+    const yaw=this.root.rotation.y;
+    const brake=ease(dist,stareDistance,stareDistance+1.5)*(1-ease(this.timer,4.15,4.8));
+    const pace=(.48+1.65*brake)*ease(this.timer,0,.48)*Math.max(0,Math.cos(turn));
+    this.root.position.x-=Math.sin(yaw)*pace*dt;
+    this.root.position.z-=Math.cos(yaw)*pace*dt;
+    this.approachSpeed=pace;
+    return pace;
+  }
+
   update(dt: number, player: T.Vector3, posture:SwordPosture="idle", playerYaw?:number, targetAlive=true) {
     let attackCue: "windup" | "release" | undefined;
+    const previousStill=this.entrance?.still ?? 0;
     this.time += dt;
     this.timer += dt;
     if (this.impact) {
@@ -959,7 +1019,7 @@ export class Chimera {
     const exposedRear = this.headHp[Serpent]<=0 && dist<7.4 && facing<-.18;
     this.tactics.observe(dt,player,p,posture,exposedRear,playerYaw);
     const recovering=this.state==="rest" && this.timer>=def.rest*.78;
-    if (targetAlive && !this.dead && this.stagger===0 && (this.state==="stalk" || recovering)) {
+    if (targetAlive && !this.dead && !this.entrance && this.stagger===0 && (this.state==="stalk" || recovering)) {
       const kind=this.tactics.chooseLeap(dist,facing,recovering,this.headHp[Lion]>0,this.headHp[Serpent]>0);
       if(kind) this.beginLeap(kind,player);
     }
@@ -984,6 +1044,8 @@ export class Chimera {
       this.timer = this.stagger===0 && this.state==="stalk" ? .64 : 0;
     } else if (this.state === "stalk" && !targetAlive) {
       this.approachSpeed = 0;
+    } else if (this.entrance) {
+      pace=this.walkIn(this.entrance,dt,dist,diff);
     } else if (this.state === "stalk") {
       const choice=this.chooseAttack(dist,facing);
       // A watching tail covers the blind side while the body holds its bearing.
@@ -1128,6 +1190,18 @@ export class Chimera {
     this.settleHeads(dt);
     if (targetAlive && !this.dead) for (const eyes of this.eyes) eyes.track(player,dt);
     if(!targetAlive || this.dead)return;
+    if(this.entrance) {
+      const {still,onRoar}=this.entrance;
+      if(still>=roarStart && previousStill<roarStart) {
+        const lion=this.heads[Lion].node;
+        onRoar(lion.getWorldPosition(this.contactBase),lion);
+      }
+      if(still>=roarEnd) {
+        this.entrance=undefined;
+        this.timer=.46;
+      }
+      return;
+    }
     this.breathWait-=dt;
     if(attackCue)this.breathWait=Math.max(this.breathWait,1.1);
     if(this.onBreath && this.breathWait<=0 && (this.state==="stalk" || this.state==="rest")){
@@ -1371,6 +1445,7 @@ export class Chimera {
   }
 
   reactToImpact(hit:BossContact, travel:T.Vector3, force:number, source:HitSource, disablingHead=false) {
+    this.entrance=undefined;
     const {mesh}=hit;
     const struck = mesh.parent as T.Group;
     const leg = this.legs.find(l=>l.hip===struck || l.knee===struck || l.ankle===struck || l.paw===struck);

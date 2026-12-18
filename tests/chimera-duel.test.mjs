@@ -94,6 +94,76 @@ test("a boss enters just outside the view when a sprint opens up the ground ahea
   }
 });
 
+test("a Chimera prefers an unobstructed walk-in while staying offscreen",async()=>{
+  const {placeBossOffscreen}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const camera=new PerspectiveCamera(46,390/844,.12,200);
+  camera.position.set(0,12.5,8.4);
+  camera.lookAt(0,.5,-1.1);
+  camera.updateMatrixWorld();
+  const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  const entry=new Vector3(),tree={key:"0,0",mesh:{position:new Vector3(-3.65,0,-1.35),scale:new Vector3(.88,.88,.88)}};
+  placeBossOffscreen(entry,new Vector3(),0,frustum,7.2,Chimera.entryDistance,[tree]);
+  assert.ok(entry.x>=0 && entry.length()>=Chimera.entryDistance-.001);
+  assert.ok(!frustum.intersectsSphere(new Sphere(entry,7.2)));
+});
+
+for(const hz of [24,60])test("the Chimera walks, watches, roars once and only then attacks at "+hz+" Hz",()=>{
+  const cues=[],steps=[],roars=[];
+  const boss=new Chimera((p,kind)=>steps.push(kind),(name,stage)=>cues.push([name,stage]));
+  const player=new Vector3(0,0,-Chimera.entryDistance);
+  let stop, muzzleHeight, lifted=false, opened=false, firstHit;
+  try {
+    boss.beginEntrance((point,node)=>{
+      assert.equal(node,boss.heads[0].node);
+      assert.ok(point.distanceTo(node.getWorldPosition(new Vector3()))<1e-6);
+      roars.push(boss.entrance.still);
+    });
+    for(let tick=0;tick<12*hz;tick++){
+      const hit=boss.update(1/hz,player);
+      if(hit){firstHit=hit;break;}
+      if(!boss.entrance)continue;
+      assert.equal(cues.length,0);
+      assert.equal(boss.state,"stalk");
+      assert.ok(boss.movingSpeed<2.3);
+      if(!boss.entrance.still)continue;
+      stop??=boss.root.position.clone();
+      assert.ok(stop.distanceTo(player)>10 && stop.distanceTo(player)<11);
+      assert.ok(stop.equals(boss.root.position));
+      if(boss.entrance.still<.6)continue;
+      const head=boss.heads[0].node.getWorldPosition(new Vector3());
+      muzzleHeight??=head.y;
+      if(roars.length) {
+        lifted ||= head.y>muzzleHeight+.45;
+        opened ||= boss.jaws.get(0).node.rotation.x<-.65;
+      }
+    }
+    assert.ok(steps.length>=4 && stop && lifted && opened);
+    assert.equal(roars.length,1);
+    assert.ok(roars[0]>1 && roars[0]<1.4);
+    assert.deepEqual(cues.slice(0,2),[["charge","windup"],["charge","release"]]);
+    assert.ok(firstHit);
+  } finally {boss.dispose();}
+});
+
+test("striking during the Chimera's stare interrupts it without restarting the entrance",()=>{
+  const boss=new Chimera(), player=new Vector3(0,0,-10);
+  let roars=0;
+  try{
+    boss.beginEntrance(()=>roars++);
+    for(let i=0;i<45;i++){
+      player.x+=.07;
+      boss.update(1/60,player);
+    }
+    assert.ok(boss.entrance.still>.7 && boss.necks[0].node.rotation.y<-.18);
+    assert.equal(boss.root.position.length(),0);
+    cut(boss,boss.heads[0].mesh,0);
+    assert.equal(boss.entrance,undefined);
+    for(let i=0;i<120;i++)boss.update(1/60,player);
+    assert.equal(roars,0);
+    assert.equal(boss.state,"wind");
+  }finally{boss.dispose();}
+});
+
 function duel(range, seconds) {
   const boss = new Chimera();
   const player = new Vector3(0, 0, -range);

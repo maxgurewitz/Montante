@@ -696,6 +696,12 @@ export class GameSound {
     if(!this.context || !this.active || this.muted)return;
     this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
   }
+  chimeraRoar(at:Point,head:Object3D) {
+    // One long open throat with a lower, rougher layer under its crest.
+    const source={follow:head,creature:true};
+    this.play("threat","lionHeadWarning3",at,1.25,.8,0,source);
+    this.play("threat","lionHeadAttack2",at,.58,.65,0,source);
+  }
   bossBreath(head:number,at:Point,actor:Object3D){
     this.vocal(actor,headNames[head],"Stalk",at,actor,.47);
   }

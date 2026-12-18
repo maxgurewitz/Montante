@@ -70,6 +70,8 @@ Choose **Berserker armbands combat** to start wave three at full vitality wearin
 
 The [Grafted point fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-reward&reward=grafted-point) guarantees the metal tip on the canvas when you choose **Post-boss reward**. The [Cinder bombs reward preview](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-reward&reward=cinder-bombs) guarantees the bombs in the same encounter. The [Gale gloves reward preview](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-reward&reward=gale-gloves) puts the gloves on the canvas.
 
+The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
+
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
 The [Terrain lighting bake](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) fixture frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view.

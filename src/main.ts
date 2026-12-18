@@ -824,8 +824,9 @@ function nextWave(staged = false) {
     scene.add(boss.root);
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size);
+    boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size,Chimera.entryDistance,trees.slots);
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
+    else boss.beginEntrance(sound.chimeraRoar.bind(sound));
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   waveSize = queued;

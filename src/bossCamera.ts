@@ -1,5 +1,6 @@
 import { Frustum, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { BossRewards } from "./bossRewards";
+import type { TreeSlot } from "./trees";
 
 export const gameplayFar = 200;
 const duelPitch = MathUtils.degToRad(49);
@@ -10,24 +11,37 @@ export function bossZoom(gameplayZoom: number) {
   return Math.min(1.12, .86 * gameplayZoom);
 }
 
-export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number, minDistance=12) {
+export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number,
+  minDistance=12, trees:readonly TreeSlot[]=[]) {
   const flank = Math.random() < .5 ? 1 : -1;
   const bearings = [0, flank*Math.PI/4, -flank*Math.PI/4, flank*Math.PI/2, -flank*Math.PI/2];
   const origin = new Vector3(player.x, 0, player.z), direction = new Vector3();
-  let nearest = Infinity, heading = yaw;
+  let nearest = Infinity, bestCost = Infinity, heading = yaw;
   // Find where the entire boss clears a frustum plane on each approach.
   // Sprinting or gliding can expose much more ground ahead than to the sides.
   for (const bearing of bearings) {
     const candidate = yaw + bearing;
     direction.set(-Math.sin(candidate), 0, -Math.cos(candidate));
+    let distance=Infinity;
     for (const plane of frustum.planes) {
       const outward = -plane.normal.dot(direction);
       if (outward <= 0) continue;
-      const distance = Math.max(minDistance, (plane.distanceToPoint(origin) + radius + .25) / outward);
-      if (distance < nearest) {
-        nearest = distance;
-        heading = candidate;
-      }
+      distance=Math.min(distance,Math.max(minDistance,(plane.distanceToPoint(origin)+radius+.25)/outward));
+    }
+    // Prefer an open lane so the approach and the lion's face stay visible
+    // above the fighter when the camera swings behind them.
+    let cost=distance;
+    for(const {mesh,key,top} of trees) {
+      if(!key || top)continue;
+      const dx=mesh.position.x-player.x, dz=mesh.position.z-player.z;
+      const along=MathUtils.clamp(dx*direction.x+dz*direction.z,-2,distance);
+      const gap=Math.hypot(dx-along*direction.x,dz-along*direction.z);
+      cost+=4*Math.max(0,3.5*mesh.scale.x-gap);
+    }
+    if(cost<bestCost){
+      bestCost=cost;
+      nearest=distance;
+      heading=candidate;
     }
   }
   entry.set(player.x - Math.sin(heading)*nearest, 0, player.z - Math.cos(heading)*nearest);
