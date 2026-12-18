@@ -80,7 +80,9 @@ import { GameSound } from "./gameSound";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
 import { Meadow } from "./meadow";
+import { loadingProgress, paintLoadingProgress } from "./loading";
 
+await paintLoadingProgress(32);
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
 
@@ -130,6 +132,7 @@ const ground=createGround(scene,terrainSeed,fairy.root.position,liftOpening,clot
 const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,turf}=ground;
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
+await paintLoadingProgress(46);
 const hero = new Figure(false, 0);
 const rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
 scene.add(rageSteam.mesh);
@@ -3862,15 +3865,24 @@ async function prepareCombat() {
   // A boss fixture already owns the staged rig. In a normal run it stays out
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;
-  await Promise.all([
+  await paintLoadingProgress(60);
+  const programs = [
     impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, bombs.burst.nails, rageSteam.mesh),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
-  ]);
+  ];
+  let prepared = 0;
+  await Promise.all(programs.map(async task => {
+    await task;
+    prepared++;
+    loadingProgress(60 + Math.round(20 * prepared / programs.length));
+  }));
   // The lift adds a spotlight, which also changes the world materials' programs.
+  await paintLoadingProgress(85);
   scene.add(rewardStage.root);
   try { await resolve.prepare(scene,scene,camera); }
   finally { rewardStage.close(); }
+  await paintLoadingProgress(94);
   finishShaderPreparation();
   resolve.primeMeshes(actor.bones.map(({node})=>node.children[0] as T.Mesh),scene,camera,spareSprays.flatMap(spill=>spill.meshes));
   shadows.update(renderer,hero,enemies,actor);

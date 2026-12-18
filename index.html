@@ -12,7 +12,7 @@
     <style>
       html { background: #1d1818; color: #efe1c3; }
       #game[data-boot] > :not(#overlay, .vignette),
-      #game[data-boot] .menu > :not(h1, #subtitle, #reload-game) { visibility: hidden; }
+      #game[data-boot] .menu > :not(h1, #boot-progress, #subtitle, #reload-game) { visibility: hidden; }
       #reload-game { color: #efe1c3; pointer-events: auto; }
       #game:not([data-boot="failed"]) #reload-game, #subtitle:empty { display: none; }
     </style>
@@ -107,6 +107,7 @@
         <div class="menu">
           <div class="ornament" aria-hidden="true">◆</div>
           <h1>Montante</h1>
+          <div id="boot-progress" role="progressbar" aria-label="Loading Montante" aria-valuenow="0"></div>
           <p id="subtitle" role="status"></p>
           <a id="reload-game" href="">Reload game</a>
           <div class="menu-actions">

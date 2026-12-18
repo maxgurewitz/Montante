@@ -361,11 +361,41 @@ small {
 }
 #game:is([data-boot="loading"], [data-mode="ready"]) h1 { margin-bottom: 14px; }
 #game[data-boot="failed"] .menu > :not(h1, #subtitle, #reload-game) { display: none; }
+/* Use the space reserved for New game without shifting the title. */
+#boot-progress {
+  position: absolute;
+  inset-inline: 0;
+  margin: 7px auto 0;
+  width: min(3.9em, 85vw);
+  height: 3px;
+  background: #211914b8;
+  box-shadow: 0 0 0 1px #b2987061, 0 1px 5px #160f0eb0;
+  visibility: hidden;
+  opacity: 0;
+}
+#game[data-boot="loading"] #boot-progress {
+  visibility: visible;
+  opacity: 1;
+}
+#boot-progress::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #b48d5c, #e7cc98);
+  transform-origin: left;
+  transform: scaleX(var(--fill, 0));
+}
 @media (prefers-reduced-motion: no-preference) {
+  #boot-progress::before {
+    transition: transform var(--fill-time, 400ms) ease-out;
+  }
+  #boot-progress {
+    transition: opacity 150ms 120ms, visibility 0s 270ms;
+  }
   #game[data-mode="ready"]:not([data-boot]) #field {
     animation: terrain-focus 1.1s cubic-bezier(.3, 0, .2, 1);
   }
-  #game[data-mode="ready"]:not([data-boot]) :is(header, #pads, .menu > :not(h1)) {
+  #game[data-mode="ready"]:not([data-boot]) :is(header, #pads, .menu > :not(h1, #boot-progress)) {
     animation: menu-focus 1.1s cubic-bezier(.3, 0, .2, 1);
   }
 }
@@ -394,10 +424,12 @@ small {
   height: 1px;
   background: #d0ac79aa;
 }
+.menu h1, #boot-progress {
+  font-size: clamp(38px, 6.5vw, 94px);
+}
 .menu h1 {
   font-weight: normal;
   font-variant: small-caps;
-  font-size: clamp(38px, 6.5vw, 94px);
   line-height: 1;
   margin: 7px 0 5px;
   letter-spacing: -0.055em;
@@ -438,7 +470,7 @@ small {
   .menu p {
     margin-bottom: 10px;
   }
-  .menu h1 {
+  .menu h1, #boot-progress {
     font-size: 40px;
   }
   .wave {

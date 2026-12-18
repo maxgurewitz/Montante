@@ -1,4 +1,5 @@
 import { lockGameViewport } from "./viewport";
+import { loadingProgress, paintLoadingProgress } from "./loading";
 
 const game = document.getElementById("game")!;
 const status = document.getElementById("subtitle")!;
@@ -6,8 +7,10 @@ lockGameViewport(game);
 
 async function start() {
   try {
+    loadingProgress(20, 3200);
     const {combatReady} = await import("./main");
     await combatReady;
+    await paintLoadingProgress(100, 120);
     delete game.dataset.boot;
   } catch (error) {
     game.dataset.boot = "failed";
