@@ -27,7 +27,8 @@ export function jackalGesture(move:JackalMove|undefined,t:number) {
   const strain=pulse(bow,.28,.71,release,release+.064);
   // The paw is still accelerating when the floor arrests it. The knees
   // and pelvis continue down through the contact and take up the impact.
-  const drop=T.MathUtils.clamp((foot-.505)/(impact-.505),0,1);
+  const dropStart=jackalMelee.stomp.release;
+  const drop=T.MathUtils.clamp((foot-dropStart)/(impact-dropStart),0,1);
   // The cord unloads almost instantly. The ribs and shoulder girdle
   // are much heavier and unwind over several more frames.
   const brace=pull*(1-ease(bow,release,release+.092));
@@ -43,7 +44,7 @@ export function jackalGesture(move:JackalMove|undefined,t:number) {
     plant:pulse(foot,.47,impact,.81,1),absorb:pulse(foot,impact-.018,impact+.075,.755,.965),
     stompTravel:pulse(foot,.41,.665,.765,1),stompRecover:pulse(foot,.79,.885,.90,1),
     rear:pulse(foot,.20,.49,.53,.684),crumple:pulse(foot,.615,.744,.764,.956),
-    coil:pulse(slap,.015,.345,.35,.54),hipTurn:pulse(slap,.266,.523,.605,.93),
+    coil:pulse(slap,.015,.345,jackalMelee.backhand.release,.54),hipTurn:pulse(slap,.266,.523,.605,.93),
     trail:pulse(slap,.486,.648,.679,.949),
     sweep:pulse(slap,.375,.598,.68,.955),sweepThrough:ease(slap,.433,.677),
     catchStep:pulse(slap,.22,.49,.805,1),slapWeight:pulse(slap,.04,.36,.737,.98),

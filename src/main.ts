@@ -3259,7 +3259,7 @@ function updateEnemies(dt: number) {
         }
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
-        e.cycle=Math.min(1,previous+dt/shot.duration);
+        e.cycle=Math.min(1,advanceAttack(previous,dt,shot.duration,shot.release));
         if (previous < shot.aimLock) {
           if (archer) {
             archer.releaseTip.getWorldPosition(shotOrigin);
@@ -3281,7 +3281,7 @@ function updateEnemies(dt: number) {
       } else if (archer && (archer.move==="stomp" || archer.move==="backhand")) {
         const moveType=archer.move, timing=jackalMelee[moveType], previous=e.cycle;
         archer.fist.getWorldPosition(previousFist);
-        e.cycle=Math.min(1,previous+dt/timing.duration);
+        e.cycle=Math.min(1,advanceAttack(previous,dt,timing.duration,timing.release));
         if (previous<.42) face(e.fig,angle(dx,dz),dt*6);
         const travel=moveType==="stomp" ? .42 : e.attackDistance;
         const step=travel*(travel<0

@@ -13,12 +13,12 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
   const {heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
   const bull=species==="bull", jackal=species==="jackal";
-  const windup=bull ? bestiary[0].releaseAt*bestiary[0].attackTime+heavyAttacks.horn.windupExtra :
-    vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra;
+  const windup=(bull ? bestiary[0].releaseAt*bestiary[0].attackTime+heavyAttacks.horn.windupExtra :
+    vultureSpit.release*vultureSpit.duration+heavyAttacks.acid.windupExtra)*2/3;
   for(let i=0;i<5;i++){
-    if(bull)assert.ok(Math.abs(cues["bullWarning"+i][1]-windup)<.025);
-    else if(jackal)assert.ok(Math.abs(cues["jackalStrain"+i][1]-(greatbow.release-.39)*greatbow.duration)<.04);
-    else assert.ok(cues["turkey-vultureAttack"+i][1]/(.93*.965)<windup);
+    if(bull)assert.ok(cues["bullWarning"+i][1]>=windup);
+    else if(jackal)assert.ok(cues["jackalStrain"+i][1]>=(greatbow.release-.39)*greatbow.duration*2/3);
+    else assert.ok(cues["turkey-vultureAttack"+i][1]/(1.07*1.035)>=windup);
   }
   const head=new Object3D(), at=new Object3D().position;
   const sound=new GameSound(at,()=>0,()=>{}), heard=[], stopped=[];
@@ -48,7 +48,13 @@ test(species+" mouths its own cries, interrupts them on hits and leaves its last
     heard.at(-2)?.dispatchEvent(new Event("ended"));
     assert.equal(sound.callGape(at)>.5,call!=="Death");
     assert.equal(sound.callGape(new Object3D().position),0);
-    if(call==="Attack")sound.endEnemyWindup(at);
+    if(call==="Attack"){
+      if(!bull && !jackal){
+        sound.updateAcidSpray(at,head,0);
+        assert.equal(stopped.at(-1),voice);
+      }
+      sound.endEnemyWindup(at);
+    }
   }
   assert.deepEqual(stopped,heard.slice(0,-1));
   say("Stalk");

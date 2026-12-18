@@ -1,4 +1,5 @@
 import { MathUtils, Vector3, type Object3D } from "three";
+import { enemyWindupScale } from "./bestiary";
 import { StumbleSteps } from "./stumble";
 
 export interface StaggerImpact {
@@ -43,11 +44,11 @@ export function heavyHeat(windup: number, released: number) {
   return MathUtils.smoothstep(windup, 0, .58) * (1 - MathUtils.smoothstep(released, .05, .56));
 }
 
-// Stretch only the loading portion of a beast's existing pose timeline.
-// Split a tick across release so the lunge and its contact keep their speed.
+// Ranged attacks and jackal melee use a single load phase. A tick can
+// cross release, so only compress the time up to that point.
 export function advanceAttack(phase: number, dt: number, duration: number, release: number, heavy?: HeavyAttack) {
-  if (!heavy || phase >= release) return phase + dt / duration;
-  const loadRate = release / (duration * release + heavy.windupExtra);
+  if (phase >= release) return phase + dt / duration;
+  const loadRate = release / ((duration * release + (heavy?.windupExtra ?? 0)) * enemyWindupScale);
   const loading = Math.min(dt, (release - phase) / loadRate);
   return phase + loading * loadRate + (dt - loading) / duration;
 }

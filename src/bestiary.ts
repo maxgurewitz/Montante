@@ -136,7 +136,11 @@ export const bestiary = [
   },
 ] as const;
 
-// Extra seconds spent loading the first push with both feet planted.
+// Scale time spent preparing an attack, independently of travel and recovery.
+// The pose timeline and its contact markers stay in their original units.
+export const enemyWindupScale = 2/3;
+
+// Extra seconds spent loading the first push with both feet planted, before scaling.
 export const meleeAttacks = [
   { reach:1.8, radius:.49, strength:1, open:.445, range:7.4, windup:.45 },
   { reach:1.65, radius:.43, strength:.84, open:.39, range:4.1, windup:.38 },
@@ -187,8 +191,8 @@ export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,
   blastRadius:1.15,
 } as const;
 export const jackalMelee = {
-  stomp: {duration:1.95, contact:.66, radius:1.95},
-  backhand: {duration:1.60, contact:.55},
+  stomp: {duration:1.95, release:.505, contact:.66, radius:1.95},
+  backhand: {duration:1.60, release:.35, contact:.55},
 } as const;
 export type JackalMelee = keyof typeof jackalMelee;
 export type JackalMove = JackalMelee | "bow";
@@ -229,7 +233,7 @@ export const meleeTiming=meleeAttacks.map((_,form)=>{
     unplant:leap ? release : release+beats[1]*(contactAt-releaseAt)*.38};
 });
 
-// Only spend the part of this tick inside [from,to] at the reduced rate.
+// Only spend the part of this tick inside [from,to] at the adjusted rate.
 function stretch(previous:number,next:number,from:number,to:number,rate:number) {
   if(previous>=to || next<=from)return next;
   const start=Math.max(previous,from);
@@ -244,9 +248,10 @@ export function advanceMelee(form:number,previous:number,dt:number,heavyExtra=0)
   // The horn and jaw heavies already have a long, voiced warning. Reserve
   // the last part of that time for the plant so the roar still ends on cue.
   if(previous<push){
-    const load=attackTime+Math.max(0,heavyExtra-windup)/push;
+    const load=(attackTime+Math.max(0,heavyExtra-windup)/push)*enemyWindupScale;
+    const hold=windup*enemyWindupScale/(push-plant);
     next=stretch(previous,next,0,plant,attackTime/load);
-    next=stretch(previous,next,plant,push,attackTime/(load+windup/(push-plant)));
+    next=stretch(previous,next,plant,push,attackTime/(load+hold));
   }
   // The hyena warns once, then chains three slower advancing swipes.
   for(const {from,to} of windows)next=stretch(previous,next,from,to,driveSpeed);

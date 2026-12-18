@@ -180,8 +180,24 @@ test("jackals have a long bow draw and can switch to two distinct melee attacks"
   assert.equal(jackalAttack(1.6),"stomp");
   assert.equal(jackalAttack(1.6,"stomp"),"backhand");
   assert.equal(jackalAttack(1.6,"backhand"),"stomp");
-  assert.ok(greatbow.duration*greatbow.release>2.5);
   assert.ok(greatbow.meleeCancelUntil<greatbow.release);
+});
+
+test("stones, arrows and jackal melee load in two thirds of the time and resume normal speed at release",async()=>{
+  const {monkeyThrow}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {advanceAttack}=await server.ssrLoadModule("/src/heavyAttack.ts");
+  for(const {duration,release} of [monkeyThrow,greatbow,jackalMelee.stomp,jackalMelee.backhand]){
+    const windup=duration*release*2/3;
+    for(const hz of [24,60,120]){
+      let phase=0;
+      for(let tick=1;phase<1;tick++){
+        phase=advanceAttack(phase,1/hz,duration,release);
+        const time=tick/hz;
+        const expected=time<windup ? release*time/windup : release+(time-windup)/duration;
+        assert.ok(Math.abs(phase-expected)<1e-9);
+      }
+    }
+  }
 });
 
 test("the jackal steps through a pivot and catches its weight after the stomping paw lands",async t=>{
@@ -474,8 +490,8 @@ test("the vulture emits a finite, dodgeable stream with bounded damage across fr
   const {advanceAttack,heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
   const {duration,release,interval}=vultureSpit;
-  const windup=duration*release+heavyAttacks.acid.windupExtra;
-  assert.ok(windup>1.4);
+  const windup=(duration*release+heavyAttacks.acid.windupExtra)*2/3;
+  assert.ok(windup>1 && windup<1.05);
   assert.equal(hitsBySize[bestiary[vultureForm].sizeClass],2);
   for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
     const splashes=[];

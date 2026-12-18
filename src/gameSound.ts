@@ -1,4 +1,4 @@
-import { bestiary, greatbow, monkeyForm } from "./bestiary";
+import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -333,7 +333,7 @@ export class GameSound {
     const wind = clip === "shockwaveWind";
     const buffer = wind ? (this.waveAir ??= this.pressureSound(ctx)) : this.bank;
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
-    // Keep the long, choreographed intakes in time with the animation.
+    // Keep the pitch of long intakes steady. Release cues fade them out.
     const fixed = clip==="centipedeDeath" || clip==="centipedeChildDeath" ||
       clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
@@ -480,7 +480,7 @@ export class GameSound {
     this.play("combat", cuts[this.lastCut], at, .49 + .26*force + (lethal ? .12 : 0), lethal ? .80 : .99-.12*force);
   }
   updateBowDraw(at:Point, head:Object3D, phase:number) {
-    const start=.13, effort=.39;
+    const start=.13, effort=.39, drawSeconds=greatbow.duration*enemyWindupScale;
     if (phase<start || phase>=greatbow.release) {
       this.endBowDraw(at);
       return;
@@ -490,12 +490,12 @@ export class GameSound {
     if (!draw) {
       this.lastDraw=(this.lastDraw+1+Math.floor(Math.random()*(staveDraws.length-1)))%staveDraws.length;
       draw={strained:false};
-      draw.stave=this.play("threat",staveDraws[this.lastDraw],at,.68,1,0,{follow:at,elapsed:(phase-start)*greatbow.duration});
+      draw.stave=this.play("threat",staveDraws[this.lastDraw],at,.68,1,0,{follow:at,elapsed:(phase-start)*drawSeconds});
       this.drawing.set(at,draw);
     }
     if (!draw.strained && phase>=effort) {
       draw.strained=true;
-      this.mouthCall(at,head,"jackal","Strain",jackalLevels.Strain,(phase-effort)*greatbow.duration);
+      this.mouthCall(at,head,"jackal","Strain",jackalLevels.Strain,(phase-effort)*drawSeconds);
     }
   }
   endBowDraw(at:Point) {
@@ -552,6 +552,7 @@ export class GameSound {
     // One moving source per vulture. If playback resumes mid-stream, skip
     // the initial cough and join the jet at the current emission time.
     if(this.sprays.has(actor))return;
+    if(elapsed===0)this.stopMouthCall(actor);
     const m=mouth.matrixWorld.elements;
     const source=this.play("threat",acidJets[this.nextJet],{x:m[12],z:m[14]},.68,1,0,{follow:mouth,elapsed});
     if(source){

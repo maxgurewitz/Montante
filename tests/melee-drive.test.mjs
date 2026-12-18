@@ -14,8 +14,10 @@ after(()=>server?.close());
 test("a planted warning precedes the first push and cannot deal damage",()=>{
   for(const form of meleeAttacks.keys()){
     const {attackTime,species}=bestiary[form], {plant,push}=meleeTiming[form];
-    const hold=(push-plant)*attackTime+meleeAttacks[form].windup;
-    assert.ok(hold>.34 && hold<.7,species);
+    const hold=((push-plant)*attackTime+meleeAttacks[form].windup)*2/3;
+    assert.ok(hold>.22 && hold<.47,species);
+    const ready=(push*attackTime+meleeAttacks[form].windup)*2/3;
+    assert.ok(Math.abs(advanceMelee(form,0,ready)-push)<1e-9,species);
     for(let i=0;i<=60;i++){
       const phase=advanceMelee(form,plant,hold*i/60);
       assert.ok(Math.abs(phase-(plant+(push-plant)*i/60))<1e-9,species);
@@ -36,19 +38,19 @@ test("each advancing melee pose runs at two thirds speed, with normal recovery",
       if(advances && !moving)rushes++;
       moving=advances;
       const rate=(advanceMelee(form,t,step*attackTime)-t)/step;
-      if(t>=plant && t<push){assert.ok(rate<.4);continue;}
-      assert.ok(Math.abs(rate-(advances ? 2/3 : 1))<1e-8,`${species} at ${t}`);
+      if(t>=plant && t<push){assert.ok(rate<.6);continue;}
+      assert.ok(Math.abs(rate-(t<plant ? 1.5 : advances ? 2/3 : 1))<1e-8,`${species} at ${t}`);
     }
     assert.equal(rushes,species==="hyena" ? 3 : 1);
   }
 });
 
-test("ticks crossing a push or landing preserve the full lunge and heavy telegraph",()=>{
+test("the shorter heavy windup preserves full lunges across push and landing ticks",()=>{
   for(const form of meleeAttacks.keys()){
     const {attackTime,releaseAt,species}=bestiary[form];
     const heavy=species==="bull" ? heavyAttacks.horn : species==="crocodile" ? heavyAttacks.jaws : undefined;
     const advance=(phase,dt)=>advanceMelee(form,phase,dt,heavy?.windupExtra);
-    if(heavy)assert.ok(Math.abs(advance(0,attackTime*releaseAt+heavy.windupExtra)-releaseAt)<1e-9);
+    if(heavy)assert.ok(Math.abs(advance(0,(attackTime*releaseAt+heavy.windupExtra)*2/3)-releaseAt)<1e-9);
     for(const hz of [24,60,120]){
       let phase=0;
       for(let tick=1;tick<=5*hz && phase<1;tick++){
