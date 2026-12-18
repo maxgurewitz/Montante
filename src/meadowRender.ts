@@ -1,0 +1,217 @@
+import * as T from "three";
+import { daylightShader } from "./dayNight";
+import { fairyLight, fairyLightShader } from "./fairyLight";
+import type { FigureShadows } from "./shadows";
+
+// A single cutout shared by all panicles. Pale fibres run out from a denser,
+// slightly crooked shaft. Mipmaps merge them into silk at gameplay distance.
+function silk() {
+  const canvas=document.createElement("canvas");
+  canvas.width=128; canvas.height=384;
+  const ctx=canvas.getContext("2d")!;
+  ctx.lineCap="round";
+  let seed=8179;
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const center=(t:number)=>64+11*Math.sin(t*3.1);
+  function strand(t:number,side:number,w:number,h:number,width:number,gray:number) {
+    const x=center(t),y=375-t*349;
+    ctx.strokeStyle=`rgb(${gray},${gray},${gray})`;
+    ctx.lineWidth=width;
+    ctx.beginPath();ctx.moveTo(x,y);
+    ctx.quadraticCurveTo(x+side*w*.88,y-h*.4,x+side*w,y-h);
+    ctx.stroke();
+  }
+  for(let i=0;i<255;i++){
+    const t=random(), s=random()<.5 ? -1 : 1;
+    const w=(.12+.88*random())*(.25+Math.sin(t*3.14)*.81)*(s===1?45:56);
+    strand(t,s,w,(.28+.72*random())*(1.-t*.85)*136,.95+random()*2.3,76+Math.floor(random()*179));
+  }
+  for(let i=0;i<44;i++)strand(i/44,1,center((i+1)/44)-center(i/44),10,5-i*.09,135);
+  const tex=new T.CanvasTexture(canvas);
+  tex.colorSpace=T.NoColorSpace;
+  return tex;
+}
+
+// Each instance has a tapered stalk, three folded leaves, and a curved
+// plume. Negative UVs mark solid geometry, which needs no opacity lookup.
+export function stalkGeometry(){
+  const pos:number[]=[],uv:number[]=[],ix:number[]=[];
+  const point=(x:number,y:number,z:number,s:number,t:number)=>{
+    pos.push(x,y,z);uv.push(s,t);
+  };
+  const strip=(i:number)=>ix.push(i,i+1,i+2,i+2,i+1,i+3);
+  let distantStart=0;
+  for(const i of [0,2,1]){
+    // Distant plants retain the tallest leaf and everything after it.
+    if(i===1)distantStart=ix.length;
+    const a=i*2.39,c=Math.cos(a),s=Math.sin(a);
+    const h=[.59,.82,.70][i],reach=[.38,.23,.29][i];
+    const start=pos.length/3;
+    for(const [r,y,w] of [[0,.03,.012],[.31,.56,.027],[.72,.96,.018]]){
+      for(const d of [-1,1])point(c*r*reach+s*d*w,h*y,s*r*reach-c*d*w,-1,.55+.14*i+.1*d);
+    }
+    point(c*reach,h*(i===0?.83:1.08),s*reach,-1,1);
+    strip(start);strip(start+2);ix.push(start+4,start+5,start+6);
+  }
+  // The stem and the plume use the same center line, with a shared tangent.
+  const base=pos.length/3;
+  for(const h of [0,.36,.72]){
+    for(const d of [-1,1])point(d*(.007-.004*h),h,0,-2,.87);
+  }
+  strip(base);strip(base+2);
+  const ear=pos.length/3;
+  for(const h of [0,.52,1]){
+    for(const d of [-1,1])point(d*.052,.70+h*.30,0,(d+1)/2,h);
+  }
+  strip(ear);strip(ear+2);
+  const geometry=new T.InstancedBufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex(ix);
+  return {geometry,distantStart};
+}
+
+const fragmentShader=/*glsl*/`
+uniform sampler2D silk;
+varying vec2 tex;
+varying vec3 light;
+varying float remaining;
+void main(){
+  if(remaining<0.)discard;
+  vec3 rgb=light;
+  if(tex.x>=0.){
+    vec4 fiber=texture2D(silk,tex);
+    if(fiber.a<.23)discard;
+    rgb*=(.34+.82*fiber.r)*(.54+.52*fiber.a)*(.64+.55*tex.y);
+  }
+  gl_FragColor=vec4(rgb,1.);
+}`;
+
+export function meadowMaterial(shadows:FigureShadows) {
+  return new T.ShaderMaterial({
+    side:T.DoubleSide,
+    uniforms:{...shadows.receiverUniforms,fairy:fairyLight,silk:{value:silk()},time:{value:0},focus:{value:new T.Vector2()}},
+    vertexShader:daylightShader+fairyLightShader+/*glsl*/`
+    uniform float time;
+    uniform vec2 focus, shadowOrigin, shadowSlope;
+    uniform float shadowSpan;
+    uniform sampler2D figureMask;
+    struct Fairy { vec3 position; };
+    uniform Fairy fairy;
+    attribute vec4 plant;   // world x,z, natural height, phase
+    attribute vec4 track;   // horizontal bend, last contact time, surviving height
+    attribute vec2 pigment; // stand ripeness and staining
+    varying vec2 tex;
+    varying vec3 light;
+    varying float remaining;
+    void main(){
+      tex=uv;
+      vec2 root=plant.xy;
+      float h=position.y;
+      float phase=plant.w;
+      float fade=1.-smoothstep(15.,20.,distance(root,focus));
+      float size=plant.z*fade;
+      float age=max(0.,time-track.z);
+      vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
+      float fold=length(pressed);
+      // A gust passes across the stand. Secondary ripples travel across
+      // its front, and the ears trail the stem before springing back.
+      float wave=dot(root,vec2(.71,-.38))-time*1.81+.74*sin(.87*root.y+.53*time);
+      float surge=smoothstep(-.69,1.,sin(wave)+.33*sin(2.43*wave-root.y*.61));
+      float ripple=sin(2.4*root.x+1.6*root.y-3.8*time+phase*.38);
+      float lag=sin(phase+4.1*time-h*1.45);
+      vec2 axis=vec2(cos(phase),sin(phase));
+      vec2 breeze=vec2(.14+.31*surge+.044*ripple,-.085+.076*cos(wave+root.x*.22));
+      vec2 lean=breeze+axis*(.145+.065*lag);
+      vec2 curve=lean*h*(1.-fold)+pressed;
+      float upright=sqrt(max(.025,1.-dot(curve,curve)));
+      vec3 stem=vec3(root.x,0.,root.y)+size*h*vec3(curve.x,upright,curve.y);
+      vec3 eye=normalize(cameraPosition-stem);
+      vec3 tangent=normalize(vec3(curve.x*(2.-fold),upright,curve.y*(2.-fold)));
+      vec3 across=cross(eye,tangent);
+      across*=inversesqrt(max(.08,dot(across,across)));
+      vec3 p=stem;
+      if(uv.x == -1.){
+        vec2 offsets=mat2(axis,vec2(-axis.y,axis.x))*position.xz;
+        p.xz+=offsets*size;
+      }else{
+        p+=across*position.x*size*(.80+.24*axis.y);
+      }
+      remaining=track.w-h*plant.z;
+      p.y+=modelMatrix[3].y;
+      // Sample the same projected mask as the ground, once per vertex.
+      vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
+      float sun=1.-texture2D(figureMask,shadowUV).r*(.94-.32*daylight.diffusion);
+      float gold=clamp(pigment.x+.19*axis.x,0.,1.);
+      vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
+      vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
+      head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
+      vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
+      tone*=.81+.19*axis.y+.18*surge;
+      float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
+      float rim=uv.x>=0.?(.17+.74*back):.23*back;
+      float diffuse=.42+.22*abs(dot(tangent,daylight.direction))+.13*axis.x+rim;
+      float occlusion=mix(.18,1.,smoothstep(0.,.90,h));
+      occlusion=mix(occlusion,.57+.24*h,fold);
+      tone=mix(tone,vec3(.19,.008,.004),pigment.y*smoothstep(.22,.8,h));
+      light=tone*occlusion*(daylight.ambient+daylight.direct*sun*diffuse
+        +fairyIrradiance(fairy.position-p,vec3(0.,1.,0.)));
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    }`,
+    fragmentShader,
+  });
+}
+
+// Recycle the same slots for flying seed heads and thin blade fragments.
+// Ballistic motion is evaluated on the GPU and never enters the physics world.
+export class Chaff {
+  private readonly origin=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
+  private readonly travel=new T.InstancedBufferAttribute(new Float32Array(224*4),4).setUsage(T.DynamicDrawUsage);
+  private next=0;
+  private expires=0;
+  readonly mesh:T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
+
+  constructor(field:T.ShaderMaterial){
+    const geo=new T.InstancedBufferGeometry();
+    geo.setIndex([0,1,2,2,1,3]);
+    geo.setAttribute("position",new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3));
+    geo.setAttribute("origin",this.origin);geo.setAttribute("travel",this.travel);
+    geo.instanceCount=0;
+    this.mesh=new T.Mesh(geo,new T.ShaderMaterial({
+      side:T.DoubleSide,uniforms:field.uniforms,fragmentShader,
+      vertexShader:daylightShader+/*glsl*/`
+      attribute vec4 origin,travel;
+      uniform float time;
+      varying vec2 tex;
+      varying vec3 light;
+      varying float remaining;
+      void main(){
+        float age=time-origin.w;
+        float t=clamp(age,0.,1.);
+        float a=travel.w+6.*sin(travel.w)*t;
+        vec3 p=origin.xyz+travel.xyz*t*(1.-.38*t)+vec3(.69*t*t,-5.4*t*t,0.);
+        bool ear=travel.w>0.;
+        float width=ear?.065:.013;
+        tex=ear?vec2(.5+.5*position.x,position.y):vec2(-1.);
+        remaining=min(1.-age,p.y);
+        vec4 pos=viewMatrix*vec4(p,1.);
+        pos.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*vec2(position.x*width,(position.y-.5)*.29);
+        light=(ear?vec3(.65,.54,.34):vec3(.25,.21,.065))*(daylight.ambient+.68*daylight.direct);
+        gl_Position=projectionMatrix*pos;
+      }`,
+    }));
+    this.mesh.frustumCulled=false;
+    this.mesh.visible=false;
+  }
+
+  emit(x:number,y:number,z:number,vx:number,vz:number,time:number,ear:boolean){
+    const i=this.next;
+    this.next=(i+1)%this.origin.count;
+    this.origin.setXYZW(i,x,y,z,time);
+    this.travel.setXYZW(i,vx+Math.random()*2-1,1+Math.random()*2.2,vz+Math.random()*2-1,(ear?1:-1)*Math.random()*6.28);
+    this.mesh.geometry.instanceCount=Math.max(this.mesh.geometry.instanceCount,i+1);
+    this.expires=time+1;
+    this.origin.needsUpdate=this.travel.needsUpdate=true;
+  }
+  update(time:number){ this.mesh.visible=time<this.expires; }
+}

@@ -550,16 +550,23 @@ small {
 
 #game[data-footwork] :is(.vitals,.wave,.tally .eyebrow,#kills) { display:none; }
 #game[data-footwork] header { display:flex; justify-content:space-between; }
-#footwork-tools:not([hidden]) {
+#game[data-meadow] :is(.wave,.tally .eyebrow,#kills) { display:none; }
+#game[data-meadow] header { display:flex; justify-content:space-between; align-items:center; }
+@media (max-width: 620px) {
+  #game[data-meadow] .vitals { position:absolute; top:47px; left:0; }
+  #game[data-meadow] #meadow-tools button { padding-inline:5px; }
+}
+:is(#footwork-tools,#meadow-tools):not([hidden]) {
   display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
 }
-#footwork-tools button {
+:is(#footwork-tools,#meadow-tools) button {
   min-height:36px; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
   color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif;
   letter-spacing:.04em; white-space:nowrap;
 }
-#footwork-tools button + button { border-left:1px solid #cfbb985e; }
-#footwork-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+:is(#footwork-tools,#meadow-tools) button + button { border-left:1px solid #cfbb985e; }
+:is(#footwork-tools,#meadow-tools) button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+#meadow-pack:disabled { opacity:.5; cursor:default; }
 #lighting-study {
   position:absolute; z-index:4; left:50%; transform:translateX(-50%);
   bottom:max(.8rem,env(safe-area-inset-bottom)); width:min(22rem,88vw);

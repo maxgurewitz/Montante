@@ -404,6 +404,9 @@ export class GameSound {
     this.fairyVoice=undefined;
   }
   windup() { this.play("combat", "windup", this.listener, .19); }
+  cutGrass(at:Point) {
+    this.play("movement","grassPush",at,.33,1.36);
+  }
   swing(slam: boolean, carry: number, side: number) {
     if (slam) {
       this.play("combat", "downstroke", this.listener, .87, .96);

@@ -78,6 +78,7 @@ import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
+import { Meadow } from "./meadow";
 
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
@@ -114,7 +115,9 @@ const fairy = new Fairy();
 fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
-const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,turf} = createGround(scene, Number.isFinite(worldSeed) ? worldSeed | 0 : 7189,fairy.root.position,liftOpening,clothClearing);
+const terrainSeed=Number.isFinite(worldSeed) ? worldSeed | 0 : 7189;
+const ground=createGround(scene,terrainSeed,fairy.root.position,liftOpening,clothClearing);
+const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,turf}=ground;
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 const hero = new Figure(false, 0);
@@ -293,6 +296,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "tall-grass", label: "Tall grass meadow", wave: 1 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
@@ -328,6 +332,23 @@ aimLeadControl.oninput = () => {
 };
 const lightingStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
+let meadow:Meadow | undefined;
+let nextGrassRustle=0;
+const meadowView=el("meadow-view");
+const meadowGrass=el("meadow-grass");
+const meadowPack=el("meadow-pack") as HTMLButtonElement;
+meadowView.onclick=()=>{ meadowView.ariaPressed=String(meadowView.ariaPressed!=="true"); };
+meadowGrass.onclick=()=>{
+  if(!meadow)return;
+  meadow.root.visible=!meadow.root.visible;
+  meadowGrass.ariaPressed=String(meadow.root.visible);
+};
+meadowPack.onclick=()=>{
+  if(!meadow || enemies.length || queued)return;
+  queued=3;
+  spawnDelay=0;
+  meadowPack.disabled=true;
+};
 const stanceView = el("stance-view");
 const stanceSlow = el("stance-slow");
 const stanceFreeze = el("stance-freeze");
@@ -555,6 +576,9 @@ const ui = (state: Mode) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
+  const inMeadow=!!meadow && state==="playing";
+  game.toggleAttribute("data-meadow",inMeadow);
+  el("meadow-tools").hidden=!inMeadow;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -764,7 +788,7 @@ function nextWave(staged = false) {
   if (lightingStudy()) { queued=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
-  if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
+  if (footworkStudy() || meadow) { queued = waveSize = 0; hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1443,7 +1467,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!lightingStudy() && !footworkStudy()) announceWave();
+  else if (!lightingStudy() && !footworkStudy() && !meadow) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1463,7 +1487,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (lightingStudy() || footworkStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (lightingStudy() || footworkStudy() || meadow) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1612,6 +1636,7 @@ function addCorpse(corpse:DeathFX, receiver:BloodReceiver){
   deaths.push(corpse);
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
+  if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel);
   const ranged=bombStrike!==undefined, carry=ranged ? 1 : attack.carry;
   e.hp = Math.max(0, e.hp - (ranged ? bombDamage : 1));
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
@@ -1913,6 +1938,13 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
   bladeStart.c.set(0,length,0).applyMatrix4(to);
   bladeFinish.a.copy(bladeStart.a);
   bladeFinish.b.copy(bladeStart.c);
+  if(meadow?.root.visible){
+    const severed=meadow.grid.cut(bladeStart.a,bladeStart.b,bladeFinish.c,bladeFinish.b,clock,meadow.chaff);
+    if(severed && clock>=nextGrassRustle){
+      sound.cutGrass(bladeFinish.b);
+      nextGrassRustle=clock+.17;
+    }
+  }
   groundDirt.bladeSweep(
     bladeStart.a,
     bladeStart.b,
@@ -1938,6 +1970,7 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
     );
     contact = heel.clone().lerp(tip, t);
     footprints.slam(bladeStart.b,tip,clock,radius);
+    if(meadow?.root.visible)meadow.grid.press(contact,0,0,Math.max(1.6,radius),1.24,clock);
     if(radius){
       waveStruck.clear();
       slamWave.start(contact,radius);
@@ -2264,6 +2297,7 @@ function poseImpact() {
 
 function plantStep(foot:number,load:number){
   const point=groundDirt.bootContact(foot);
+  if(meadow?.root.visible)meadow.grid.press(point,velocity.x,velocity.y,.32,.99,clock);
   sound.step(load,foot,point);
   footprints.plant(groundDirt.boots[foot],foot===1,clock,load);
   return point;
@@ -2808,6 +2842,12 @@ function updateHero(dt: number) {
     groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
+  if(meadow?.root.visible && !flight && player.y<.2){
+    const skid=gait.skid ?? 0;
+    const effort=Math.min(1,speed/sprintSpeed);
+    meadow.grid.press(player,velocity.x,velocity.y,.60+.23*effort+.29*skid,.75+.22*effort+.3*skid,clock);
+    if(airborne)meadow.grid.press(player,0,0,1.28,1.14,clock);
+  }
   if(turnPlant && !airborne && !rebound && !stagger && turnPlant.elapsed<.96*turnPlant.duration){
     footprints.skid(groundDirt.boots[turnPlant.foot],clock,gait.skid ?? 0);
   } else footprints.endSkid();
@@ -3287,6 +3327,10 @@ function updateEnemies(dt: number) {
         : 1;
     const lastStep=bull ? e.fig.stepCount : 0;
     const airborneAttack=e.cycle>=0 && !e.aimPoint && (e.fig.form===2 || e.fig.form===3 || e.fig.form===monkeyForm);
+    if(meadow?.root.visible && !airborneAttack){
+      const size=e.fig.root.scale.x;
+      meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
+    }
     e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
     if(bull && !e.stagger && d<17){
       if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
@@ -3398,6 +3442,7 @@ function advanceWave(dt: number) {
     return;
   }
   if (enemies.length || enemyProjectiles.active || vultureAcid?.active || (boss && !boss.dead)) return;
+  if(meadow){meadowPack.disabled=false;return;}
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
     healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
@@ -3461,6 +3506,15 @@ function reset() {
   fighterBlood.reset();
   groundDirt.reset();
   footprints.reset();
+  meadow?.dispose();
+  meadow=undefined;
+  if(devFixtures && fixture?.id==="tall-grass"){
+    meadow=new Meadow(ground,terrainSeed,shadows);
+    scene.add(meadow.root);
+    meadowPack.disabled=false;
+    meadowGrass.ariaPressed="true";
+    meadowView.ariaPressed="false";
+  }
   slamWave.reset();waveStruck.clear();
   trees.reset();
   wounds.clear();
@@ -3516,6 +3570,7 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
+  else if(meadow) player.set(7.5,0,6.4);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
@@ -3622,9 +3677,12 @@ function updateGameplayCamera(dt: number) {
     return;
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
-  const back = cameraBack + 1.35*sprintView;
+  const low=meadow && meadowView.ariaPressed==="true";
+  // The normal touch lens crops the end of the sword in a close, low shot.
+  const extra=low && primaryTouch.matches ? 1.5+Math.max(0,camera.aspect-1) : 0;
+  const back = (low ? 6.8+extra : cameraBack) + 1.35*sprintView;
   const lift = flight?.arc.feathered ? .94*Math.max(0,player.y-.95) : 0;
-  desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
+  desired.set(player.x + back*sin,(low ? 4.1+.67*extra : cameraHeight) - .35*sprintView + .85*lift,player.z + back*cos);
   let followRate = 7, aimRate = 10;
   if (keeperReturnTime > 0) {
     // Ease the eye and its target back together as the fighter approaches the gift.
@@ -3636,7 +3694,7 @@ function updateGameplayCamera(dt: number) {
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   desired.set(
     player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
-    cameraAimHeight + lift + Math.cos(phase*56)*shake,
+    (low ? .78 : cameraAimHeight) + lift + Math.cos(phase*56)*shake,
     player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
@@ -3670,7 +3728,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !lightingStudy() && !practice) {
+  if (mode === "playing" && !lightingStudy() && !practice && !meadow) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -3736,6 +3794,7 @@ function renderFrame(now: number) {
     } else if (!lightingStudy() && !practice) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
+    meadow?.update(player,clock);
     footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);

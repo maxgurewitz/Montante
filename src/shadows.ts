@@ -20,6 +20,10 @@ export class FigureShadows {
     shadowSpan: { value: 64 },
     shadowSlope: { value: dayNight.shadowSlope },
   };
+
+  get receiverUniforms() {
+    return { ...this.uniforms, daylight:dayNight.uniform, figureMask: { value: this.mask.texture } };
+  }
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
   private readonly actors = new Map<Caster, THREE.Mesh[]>();
@@ -57,7 +61,7 @@ export class FigureShadows {
       material.customProgramCacheKey = () => surfaceKey + "|figure-shadow";
       material.onBeforeCompile = (shader, renderer) => {
         prepareSurface(shader, renderer);
-        Object.assign(shader.uniforms, this.uniforms, { daylight:dayNight.uniform, figureMask: { value: this.mask.texture } });
+        Object.assign(shader.uniforms, this.receiverUniforms);
         shader.vertexShader = 'varying vec3 shadowWorld;\n' + shader.vertexShader.replace(
           '#include <project_vertex>', `#include <project_vertex>
           vec4 receiver = vec4(transformed,1.);

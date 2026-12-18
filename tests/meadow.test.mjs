@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+import { Vector3 } from "three";
+
+let server, MeadowGrid, groundY, groundSurface;
+before(async()=>{
+  server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({MeadowGrid}=await server.ssrLoadModule("/src/meadow.ts"));
+  ({groundY}=await server.ssrLoadModule("/src/world.ts"));
+  ({groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts"));
+});
+after(async()=>{await server?.close();});
+
+const v=(x,y,z)=>new Vector3(x,y,z);
+const lush={
+  cover:{sample:(_x,_z,out)=>out.set(.72,0,.5,.5)},
+  samplePatches:(_x,_z,_field,out)=>out.set(.85,.3,0),
+};
+function field(){
+  const grid=new MeadowGrid(7189,lush);
+  grid.stream(0,0);
+  return grid;
+}
+function nearby(grid,x,z,r){
+  const found=[];
+  for(const tile of grid.tiles){
+    const {plant,track,geometry}=tile;
+    for(let i=0;i<geometry.instanceCount;i++){
+      const dx=plant.getX(i)-x,dz=plant.getY(i)-z;
+      if(dx*dx+dz*dz<r*r)found.push({tile,i,dx,dz,bend:Math.hypot(track.getX(i),track.getY(i)),cut:track.getW(i)});
+    }
+  }
+  return found;
+}
+
+test("the fixture starts in a dense seeded stand with open paths, even after recycling distant tiles",()=>{
+  const site=groundSurface(7189),grid=new MeadowGrid(7189,site);
+  const here=(x,z)=>{site.cover.update(Math.floor(x/8)*8,Math.floor(z/8)*8);grid.stream(x,z);};
+  try{
+    here(7.5,6.4);
+    const start=nearby(grid,7.5,6.4,1.8);
+    assert.ok(start.length>150);
+    assert.ok(start.some(({tile,i})=>tile.plant.getZ(i)>1.3));
+    assert.ok(nearby(grid,7.5,-3,1.8).length<20);
+    grid.press(v(7.5,0,6.4),1,0,.8,1,2);
+    const memory=grid.tiles.map(t=>t.track.array);
+    const roots=start.map(({dx,dz})=>[dx,dz]);
+    here(-69,87);
+    here(7.5,6.4);
+    grid.tiles.forEach((t,i)=>assert.equal(t.track.array,memory[i]));
+    const fresh=nearby(grid,7.5,6.4,1.8);
+    assert.deepEqual(fresh.map(({dx,dz})=>[dx,dz]),roots);
+    assert.ok(fresh.every(s=>s.bend===0 && s.cut===2));
+  }finally{site.material.dispose();}
+});
+
+test("a moving contact bends the trail forward across tile seams, then lighter contact can take over after recovery",()=>{
+  const grid=field();
+  grid.press(v(0,0,0),0,-8,.85,1,5);
+  const inside=nearby(grid,0,0,.24);
+  assert.equal(new Set(inside.map(s=>s.tile)).size,4);
+  assert.ok(inside.every(({tile,i,bend})=>bend>.95 && tile.track.getY(i)<0));
+  assert.ok(nearby(grid,0,0,2).filter(s=>s.dx**2+s.dz**2>.85**2).every(s=>s.bend===0));
+  grid.press(v(0,0,0),0,9,.85,.64,5.1);
+  assert.ok(inside.every(({tile,i})=>tile.track.getY(i)<0));
+  grid.press(v(0,0,0),0,9,.85,.64,14);
+  assert.ok(inside.every(({tile,i})=>tile.track.getY(i)>0));
+  grid.press(v(0,0,0),0,0,1.6,1.2,15);
+  assert.ok(inside.every(({tile,i,dx,dz})=>tile.track.getX(i)*dx+tile.track.getY(i)*dz>0));
+});
+
+test("the swept blade cuts at its actual height, emits once per stem, and leaves stubble across adjacent tiles",()=>{
+  const grid=field(),heads=[];
+  const debris={emit:(...args)=>{if(args.at(-1))heads.push(args);}};
+  const swipe=(y,t)=>grid.cut(v(-1,y,-1),v(-1,y,1),v(1,y,-1),v(1,y,1),t,debris);
+  swipe(2,1);
+  assert.equal(heads.length,0);
+  swipe(groundY+.57,2);
+  assert.ok(heads.length>90 && heads.every(h=>h[3]>0));
+  const count=heads.length;
+  swipe(groundY+.75,3);
+  assert.equal(heads.length,count);
+  grid.stream(-.5,-.5);
+  const zone=nearby(grid,0,0,2);
+  assert.ok(zone.filter(s=>Math.max(Math.abs(s.dx),Math.abs(s.dz))<.95).every(s=>Math.abs(s.cut-.57)<.001));
+  assert.ok(zone.filter(s=>Math.max(Math.abs(s.dx),Math.abs(s.dz))>1.2).every(s=>s.cut===2));
+  swipe(groundY+.27,4);
+  assert.ok(nearby(grid,0,0,.8).every(s=>Math.abs(s.cut-.27)<.001));
+});
+
+test("vertical strokes leave narrow cuts, and high swings pass over pressed grass",()=>{
+  const grid=field(),debris={emit(){}};
+  grid.press(v(0,0,0),0,4,1,1,1);
+  grid.cut(v(-1,.72,0),v(1,.72,0),v(-1,.72,.3),v(1,.72,.3),1.2,debris);
+  assert.ok(nearby(grid,0,0,.25).every(s=>s.cut===2));
+  const fresh=field();
+  fresh.cut(v(-1,1,0),v(1,1,0),v(-1,1,0),v(1,groundY,0),10,debris);
+  const strip=nearby(fresh,0,0,1.2);
+  assert.ok(strip.some(s=>s.dx>.75 && s.cut<.2));
+  assert.ok(strip.some(s=>s.dx<-.6 && s.cut>.65 && s.cut<1.1));
+  assert.ok(strip.filter(s=>Math.abs(s.dz)>.2).every(s=>s.cut===2));
+});
