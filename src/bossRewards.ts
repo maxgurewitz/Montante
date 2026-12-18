@@ -76,7 +76,8 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
-const openingHatchDistance=3.048; // Ten feet in world metres.
+const clothZ=.38, clothLength=1.20, nearEdgeZ=clothZ+clothLength;
+const openingCanvasGap=1.75;
 const liftStartsAt=.32, liftRattle=.018;
 const canvasDown=5.56;
 const packing={grip:.55,rolled:1.83,back:1.87,tuck:2.07,stowed:2.22,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
@@ -213,7 +214,7 @@ export class BossRewards {
     keeper.y=Math.max(this.opening.y+.4,keeper.y+.75);
     landmarks[0].copy(this.opening).y+=this.soilRise;
     // Include both outer corners even before the cloth has unfurled.
-    for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set(i ? 1.30 : -1.30,.15,1.58));
+    for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set(i ? 1.30 : -1.30,.15,nearEdgeZ));
   }
 
   constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
@@ -237,7 +238,6 @@ export class BossRewards {
     cyl(well,liftRadius,.07,0,-2.74,0,dark);
     ring(well,liftRadius-.043,.041,0,-.055,0,iron);ring(well,liftRadius-.065,.018,0,-.12,0,bronze);
     this.lift=new KeeperLift(terrain,earthMap);well.add(this.lift.root);
-    const clothLength=1.20, clothZ=.38;
     this.lamp=new RewardLamp(v(0,.10,clothZ+.5*clothLength-hatchZ),lampUniforms);
     this.lift.root.add(this.lamp.root);
     for(const {node} of this.keeper.bones){
@@ -287,10 +287,10 @@ export class BossRewards {
     this.open(owned,position,yaw,preview);
   }
   openAtGameStart(owned:ReadonlySet<RewardId>,player:T.Vector3,facing:number) {
-    // The hatch is forward of the encounter origin. Measure from the fighter to
-    // the rising roof so it appears on his sightline at the intended distance.
+    // The cloth extends back toward the fighter. Leave room to walk up
+    // to its nearest edge even if the player stays still through the reveal.
     const forward=v(-Math.sin(facing),0,-Math.cos(facing));
-    const site=player.clone().addScaledVector(forward,openingHatchDistance+hatchZ);
+    const site=player.clone().addScaledVector(forward,nearEdgeZ+openingCanvasGap);
     this.open(owned,site,facing);
     this.holdingOpeningShot=true;
   }
@@ -370,7 +370,7 @@ export class BossRewards {
     const radius=Math.hypot(x,footZ-hatchZ);
     const deck=this.lift.root.position.y+.136*(1-ease(radius,.97,1.14));
     const onCloth=this.cloth.visible && x>=-1.30 && x<=this.roll.position.x
-      && footZ>=this.cloth.position.z && footZ<=this.cloth.position.z+1.20;
+      && footZ>=clothZ && footZ<=nearEdgeZ;
     return Math.max(0,deck,onCloth ? .061 : 0)-this.keeper.root.position.y;
   };
   private pose(){
@@ -396,13 +396,13 @@ export class BossRewards {
     for(let j=0;j<=24;j++)for(let i=0;i<=42;i++){
       const u=Math.min(i/42,sheet),t=j/24;
       const wrinkle=.008*Math.sin(u*39+t*6)+.010*Math.sin(t*12+u*8)**2;
-      attr.setXYZ(j*43+i,(u-.5)*2.60,wrinkle,t*1.20);
+      attr.setXYZ(j*43+i,(u-.5)*2.60,wrinkle,t*clothLength);
     }
     attr.needsUpdate=true;
     this.cloth.visible=sheet>.008;
     this.roll.visible=walk>.94;
     const r=.050+.082*Math.sqrt(1-sheet);
-    this.roll.position.set((sheet-.5)*2.60,.06+r,.98);
+    this.roll.position.set((sheet-.5)*2.60,.06+r,clothZ+.5*clothLength);
     this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
       this.keeperFloor,b>=0);

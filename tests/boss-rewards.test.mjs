@@ -111,7 +111,7 @@ function mockEncounterArt(t){
   t.after(()=>{delete globalThis.document});
 }
 
-test("the opening lift breaks ground ten feet straight ahead and preserves the starting camera bearing", async t=>{
+test("the opening canvas clears a stationary fighter and preserves the starting camera bearing", async t=>{
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
@@ -122,7 +122,8 @@ test("the opening lift breaks ground ten feet straight ahead and preserves the s
     stage.openAtGameStart(owned,player,yaw);
     const forward=new Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
     const hatch=stage.opening.clone().setY(0);
-    assert.ok(hatch.distanceTo(player.clone().addScaledVector(forward,3.048))<1e-8);
+    const offset=hatch.sub(player);
+    assert.ok(offset.dot(forward)>0 && offset.angleTo(forward)<1e-7);
     stage.update(.30);
     assert.ok(stage.waitingForOpeningLift);
     for(let i=0;i<25 && stage.waitingForOpeningLift;i++)stage.update(1/60);
@@ -131,11 +132,22 @@ test("the opening lift breaks ground ten feet straight ahead and preserves the s
     const rig=new BossCamera(),camera=new PerspectiveCamera(46,390/844,.12,200);
     const target=player.clone().addScaledVector(forward,1.1).setY(.5);
     camera.position.copy(player).addScaledVector(forward,-8.4).y=12.5;
-    for(let i=0;i<180;i++){
+    for(let i=0;i<210;i++){
       stage.update(1/30);
       const bearing=rig.followKeeper(camera,target,player,stage,Math.hypot(12,9.5),1/30);
       assert.ok(Math.abs(bearing-yaw)<1e-8);
     }
+    assert.ok(stage.selectable && stage.cloth.visible);
+    const cloth=stage.cloth, vertices=cloth.geometry.getAttribute("position");
+    cloth.updateWorldMatrix(true,false);
+    let gap=Infinity;
+    const point=new Vector3();
+    for(let i=0;i<vertices.count;i++){
+      point.fromBufferAttribute(vertices,i).applyMatrix4(cloth.matrixWorld);
+      gap=Math.min(gap,point.sub(player).dot(forward));
+    }
+    assert.ok(Math.abs(gap-1.75)<1e-6);
+    for(const slot of stage.slots)assert.ok(slot.mark.clone().sub(player).dot(forward)>gap);
   }
   stage.open(owned,new Vector3(-20,0,15),.8);
   assert.equal(stage.waitingForOpeningLift,false);
