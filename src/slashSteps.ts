@@ -28,6 +28,7 @@ export class SlashSteps {
   private beatOffset = 0;
   private entrySpeed = 0;
   private standingPass = false;
+  private passing = false;
   private readonly toes = [new Vector3(), new Vector3()];
   private readonly strideToes = [new Vector3(), new Vector3()];
   private readonly planted = [false, false];
@@ -42,6 +43,7 @@ export class SlashSteps {
   begin(boots: readonly Object3D[], phase: number, speed: number, side: number, continuing = false) {
     this.entrySpeed = speed;
     this.standingPass = speed < .025;
+    this.passing = false;
     if (!continuing) this.pivotWeight=this.pivotDirection=0;
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
@@ -61,13 +63,17 @@ export class SlashSteps {
   }
 
   beginPivot(root:Object3D, boots:readonly Object3D[], turn:number,
-    wheel?: { readonly turnArc: number; readonly adjustmentArc?: number }) {
+    wheel?: { readonly turnArc: number; readonly adjustmentArc?: number; readonly passing?: boolean }) {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
+    this.passing=!!wheel?.passing;
     // The full spin needs a drive, a transfer and a braking plant. Two
     // contacts would leave the same toe planted for over half a revolution.
-    this.stepScale = wheel?.turnArc ? 3.12 * Math.PI / (wheel.turnArc + .12) : 1.9;
+    // The rear step changes facing in two contacts. Leave the last part
+    // of the catch to the landing solver as angular travel falls away.
+    this.stepScale = wheel?.passing ? 1.90 * Math.PI / wheel.turnArc
+      : wheel?.turnArc ? 3.12 * Math.PI / (wheel.turnArc + .12) : 1.9;
     // Open the free foot towards a new bearing, then finish the transfer
     // as the torso brakes. Small redirects need a shorter, lower step.
     const arc = wheel?.adjustmentArc ?? 0;
@@ -107,7 +113,8 @@ export class SlashSteps {
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
     const sweep = this.adjustment ? .28 + .72 * MathUtils.smoothstep(this.adjustment, .2, 1.6) : 1;
-    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,openStance,landing,sweep);
+    const opening=this.passing ? .73*openStance : openStance;
+    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,opening,landing,sweep);
     // The stance underneath a fully committed pivot must forget its old
     // world anchors. Reusing a toe from before the turn stretches the knee
     // as the gait regains control of the ankle.
@@ -200,6 +207,16 @@ export class SlashSteps {
     target.y += moving * (.035*load + tuck*(.7+.55*speed)) * swingLift;
     foot.pitch -= moving * swingLift * (brace ? .28*this.coil : .48*this.drive);
     if (!lockSole) return;
+    if (this.passing && this.standingPass && still===1 && stroke>.53) {
+      // Both boots have already passed through in the pivot. Hold the
+      // catch as it blends out instead of playing a third travelling step.
+      if(this.pivotState==="landed"){
+        const settle=MathUtils.smootherstep(stroke,.72,.98);
+        target.lerp(this.pivotFeet.ankles[i],1-settle);
+        if(i!==this.pivotFeet.support)target.y+=.024*Math.sin(Math.PI*settle);
+      }
+      return;
+    }
     // During a standing cut the front foot passes as the edge comes through.
     // The rear foot pushes from its original spot and gathers on recovery.
     // Moving cancels the forward translation immediately, but the passing

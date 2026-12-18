@@ -1911,8 +1911,9 @@ export class Figure {
       // Drop over the driving leg, then open the hips ahead of the hands.
       // Lift through the crossing and sit down again on the final plant.
       const turn = d * wheelWeight;
-      const open = THREE.MathUtils.smootherstep(a, .15, .44);
-      const release = THREE.MathUtils.smootherstep(a, .32, .67);
+      const open = THREE.MathUtils.smootherstep(a, .15, wheel.passing ? .51 : .44);
+      const release = wheel.passing ? THREE.MathUtils.smootherstep(a, .42, .72)
+        : THREE.MathUtils.smootherstep(a, .32, .67);
       const load = wheelWeight * (1 - open);
       const catchLeg = wheelWeight * THREE.MathUtils.smootherstep(a, .59, .81);
       hip.position.y -= (.068 * wheelWeight + .10 * load + .077 * catchLeg) * (1 - .5 * mobile);
@@ -1923,6 +1924,13 @@ export class Figure {
       this.spine.node.rotation.x += (.70 * lean * Math.cos(travel) + .16 * drive) * wheelWeight
         + .17 * wheel.reach - .16 * catchLeg;
       this.spine.node.rotation.z -= turn * .13 * wheel.reach;
+      if(wheel.passing){
+        // Pick up the target over the turning shoulder before the chest
+        // opens. Unwind over the lead leg, then settle into the new guard.
+        this.head.node.rotation.y += turn*.45*(1-release);
+        this.spine.node.rotation.x -= .21*wheel.raisedHilt;
+        this.spine.node.rotation.z += turn*.12*(1-release);
+      }
     } else if (wheel) {
       // One weight transfer for each pass. Before touchdown the stance leg
       // carries the hips. Then let the rib cage keep travelling over the plant.

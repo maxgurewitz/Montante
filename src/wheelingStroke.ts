@@ -38,6 +38,18 @@ const spinning = {
   yaw: [0, 1.94, 1.16, .60, .04, -.62, -1.22, -1.76],
   pitch: [0, .37, .025, -.06, -.065, -.03, .04, .28],
 };
+// Carry the steel high and close as the lead foot opens. It only comes
+// down into the cut after the hips have turned toward the new target.
+const stepThrough = {
+  yaw: [0, 2.12, 1.88, 1.32, .52, -.59, -1.29, -1.74],
+  pitch: [0, .76, .96, .63, .16, -.14, -.13, .24],
+};
+const passingHands = (side: number) => handPath(side > 0, [
+  new Vector3(side*.17,.32,-.30), new Vector3(side*.19,.52,-.26),
+  new Vector3(side*.20,.56,-.29), new Vector3(side*.16,.43,-.42),
+  new Vector3(side*.05,.30,-.56), new Vector3(-side*.13,.18,-.51),
+  new Vector3(-side*.21,.16,-.38),
+]);
 const profiles = { rising, falling, spinning };
 
 // All paths arrive at each guard with the same tangent. A late input can
@@ -50,6 +62,7 @@ function handPath(right: boolean, keys: Vector3[]) {
   const after = keys[keys.length-1].clone().add(right ? leftTangent : rightTangent);
   return new CatmullRomCurve3([before, first, ...keys, last, after], false, "catmullrom", .43);
 }
+const passingRight=passingHands(1), passingLeft=passingHands(-1);
 const fromRight = {
   spinning: {
     normal: up,
@@ -143,7 +156,9 @@ export class WheelingStroke {
   private spinBearing = 0;
   spinWeight = 0;
   get spinning() { return this.attack === "spinning"; }
-  get turnArc() { return this.spinning ? tau : 0; }
+  get passing() { return this.rearStep && this.spinning; }
+  get turnArc() { return this.passing ? Math.abs(this.spinBearing-this.spinStart) : this.spinning ? tau : 0; }
+  get stepHeading() { return this.passing ? this.spinBearing : this.facing; }
   // Mid-pass corrections need a footfall even when the heading change is
   // too small to warrant a full spinning step. Ignore the opening windup.
   get adjustmentArc() {
@@ -151,7 +166,7 @@ export class WheelingStroke {
       ? Math.abs(this.target - this.facing) : 0;
   }
   get rising() { return this.attack === "rising"; }
-  private get contact() { return this.spinning ? .5 : this.rising ? .534 : .558; }
+  private get contact() { return this.passing ? .59 : this.spinning ? .5 : this.rising ? .534 : .558; }
   get impactPulse() {
     const offset = (this.phase - this.contact) / .135;
     return Math.max(0, 1 - offset * offset) ** 2;
@@ -177,7 +192,8 @@ export class WheelingStroke {
   private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
   poseGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
-    const path = (side > 0 ? fromRight : fromLeft)[this.attack].palms;
+    const path = this.passing ? (side>0 ? passingRight : passingLeft)
+      : (side > 0 ? fromRight : fromLeft)[this.attack].palms;
     const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
     // IK expects the palm nearest the guard, not the midpoint of the grip.
     grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
@@ -187,7 +203,7 @@ export class WheelingStroke {
     return MathUtils.lerp(active, 1, this.linkWeight);
   }
 
-  constructor(facing: number, heading: number, side: number) {
+  constructor(facing: number, heading: number, side: number, private readonly rearStep = false) {
     this.facing = this.inputFacing = this.target = facing;
     this.inputHeading = heading;
     this.flank = side;
@@ -208,7 +224,9 @@ export class WheelingStroke {
   }
 
   link(heading: number) {
-    this.inputFacing = this.facing;
+    // Repeated clicks at the same rear target should follow through into
+    // an ordinary return from the new stance, never another lap.
+    this.inputFacing = this.passing ? this.spinBearing : this.facing;
     this.inputHeading = heading;
     this.inputAge = 0;
     this.queued = directionalAttack(this.inputFacing, heading);
@@ -254,6 +272,23 @@ export class WheelingStroke {
     this.spinWeight = MathUtils.smoothstep(Math.abs(this.yawRate), .35, 5);
   }
 
+  private advanceStep(dt:number) {
+    // Yield the first half of the pass to the feet. The shoulders trail
+    // the pivot, then the edge overtakes it as the second boot catches.
+    const t=this.clock-this.contact;
+    this.phase=this.clock+.52*t*Math.max(0,1-(t/.175)**2)**4;
+    const u=MathUtils.smootherstep(this.clock,.035,.76);
+    const steerRoom=1-MathUtils.smoothstep(this.clock,.24,.45);
+    const rear=this.spinStart+this.flank*Math.PI;
+    const bearing=MathUtils.clamp(this.target,rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
+    const correction=MathUtils.clamp(bearing-this.spinBearing,-3*dt,3*dt);
+    this.spinBearing+=steerRoom*correction;
+    const yaw=MathUtils.lerp(this.spinStart,this.spinBearing,u);
+    this.yawRate=dt>0 ? (yaw-this.facing)/dt : 0;
+    this.facing=yaw;
+    this.spinWeight=MathUtils.smoothstep(Math.abs(this.yawRate),.35,5);
+  }
+
   get turnSettled() { return this.spinning ? this.phase >= .94 : Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
 
   advance(dt: number, carry: number, brace: number, pivotPush = 0) {
@@ -280,11 +315,16 @@ export class WheelingStroke {
         this.flank *= -1;
         this.pass++;
         this.attack = this.queued;
+        if (this.rearStep && newOrbit) this.attack = directionalAttack(this.facing,this.inputHeading);
         if (newOrbit) this.beginPass(this.inputHeading);
         this.queued = undefined;
       } else this.clock = 1;
     }
 
+    if (this.passing) {
+      this.advanceStep(dt);
+      return;
+    }
     if (this.spinning) {
       this.phase = this.clock;
       this.advanceSpin(dt);
@@ -318,7 +358,7 @@ export class WheelingStroke {
   }
 
   blade(out: Vector3, side: number, rightYaw: number, rightPitch: number) {
-    const keys = profiles[this.attack];
+    const keys = this.passing ? stepThrough : profiles[this.attack];
     const yaw = sampleArc(keys, "yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
     const loopPitch = sampleArc(keys, "pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
     const normal = (side > 0 ? fromRight : fromLeft)[this.attack].normal;
@@ -372,6 +412,7 @@ export class WheelingStroke {
   }
 
   get raisedHilt() {
+    if (this.passing) return MathUtils.smoothstep(this.phase,.05,.29)*(1-MathUtils.smoothstep(this.phase,.32,.56));
     if (this.spinning) return 0;
     return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
   }

@@ -566,6 +566,14 @@ small {
 }
 :is(#footwork-tools,#meadow-tools) button + button { border-left:1px solid #cfbb985e; }
 :is(#footwork-tools,#meadow-tools) button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+#stance-rear { background:#6a4129; }
+#stance-rear:disabled { opacity:.56; cursor:default; }
+@media (max-width: 620px) {
+  #game[data-rear-study] #footwork-tools {
+    display:grid; grid-template-columns:repeat(4,1fr);
+  }
+  #stance-rear,#stance-trail { grid-column:span 2; border-bottom:1px solid #cfbb985e; }
+}
 #meadow-pack:disabled { opacity:.5; cursor:default; }
 #lighting-study {
   position:absolute; z-index:4; left:50%; transform:translateX(-50%);

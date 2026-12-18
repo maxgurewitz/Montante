@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Group, Object3D, Quaternion, Texture, TextureLoader, Vector3 } from "three";
+import { Group, Object3D, Quaternion, Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Figure;
@@ -1288,6 +1288,80 @@ test("all four wheels build speed into contact without rushing the whole pass", 
 
 const spinEdge = 125 * Math.PI / 180;
 const rearAims = [-spinEdge, Math.PI, spinEdge];
+test("rear study turns onto the aim and repeated presses return from that stance",async()=>{
+  const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
+  for(const side of [-1,1])for(const offset of rearAims)for(const hz of [30,60,120]){
+    const start=-side*2.6, target=start+offset;
+    const wheel=new WheelingStroke(start,target,side,true);
+    const turn=wheel.turnArc;
+    assert.ok(wheel.passing && turn<=2*Math.PI-spinEdge+.001);
+    let linked=false, distance=0;
+    for(let i=0;i<4*hz;i++){
+      const prev=wheel.facing;
+      wheel.advance(1/hz,0,0);
+      distance+=Math.abs(wheel.facing-prev);
+      if(!linked && wheel.phase>.22){
+        wheel.link(target);wheel.link(target);linked=true;
+      }
+      if(wheel.pass===1)assert.equal(wheel.spinning,false);
+      if(wheel.phase===1)break;
+    }
+    assert.equal(wheel.pass,1);
+    assert.ok(Math.abs(distance-turn)<.001);
+    assert.ok(Math.cos(wheel.facing-target)>.99999);
+  }
+});
+
+test("rear study sweeps the posed blade through the target only after the passing step",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps }=await server.ssrLoadModule("/src/slashSteps.ts");
+  const { BladeTurn, cutProgress, swordContactInterval }=await server.ssrLoadModule("/src/motion.ts");
+  const { BladeSweepPath, SwordHitbox }=await server.ssrLoadModule("/src/swordHitbox.ts");
+  const hero=new Figure(false,0), boots=hero.feet.map(f=>f.node);
+  t.after(()=>hero.dispose());
+  const path=new BladeSweepPath(),box=new SwordHitbox(),interval=new Vector2();
+  for(const side of [-1,1])for(const aim of rearAims){
+    const wheel=new WheelingStroke(0,aim,side,true),slash=new SlashSteps(),bladeTurn=new BladeTurn();
+    const gait={phase:0,lean:0,carry:0,brace:0,wheelGuard:true};
+    const dt=1/60,forward=new Vector3(-Math.sin(aim),0,-Math.cos(aim));
+    hero.root.rotation.y=0;
+    hero.root.position.set(0,0,0);
+    hero.animate(0,0,-1,side,0,gait);
+    slash.begin(boots,0,0,side);
+    Object.assign(gait,{wheel,slash,bladeTurn});
+    let hit=false,opening=0,turning=false;
+    const target=forward.clone().multiplyScalar(2.3).setY(1.16);
+    for(let i=1;i<120 && wheel.phase<1;i++){
+      hero.bladeHeel.updateWorldMatrix(true,false);
+      const prev=wheel.phase,from=hero.bladeHeel.matrixWorld.clone();
+      bladeTurn.begin(from,dt,wheel.facing);
+      wheel.advance(dt,0,0,slash.pivotWeight*(2*slash.pivotFeet.supportLoad-1));
+      if(Math.abs(wheel.yawRate)>1.15)slash.beginPivot(hero.root,boots,wheel.yawRate,wheel);
+      hero.root.rotation.y=wheel.facing;
+      hero.root.position.addScaledVector(forward,(cutProgress(wheel.phase)-cutProgress(prev))*slash.passDistance(0));
+      slash.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight);
+      gait.spin=Math.max(-1,Math.min(1,wheel.yawRate/7));
+      hero.animate(i*dt,0,wheel.phase,side,0,gait);
+      hero.bladeHeel.updateWorldMatrix(true,false);
+      if(!swordContactInterval(prev,wheel.phase,undefined,interval,wheel.passing))continue;
+      assert.ok(slash.pivotFeet.beat>=1,"a foot must land before the blade goes live");
+      turning ||= Math.abs(wheel.yawRate)>1;
+      path.trace(from,hero.bladeHeel.matrixWorld,interval,dt,(a,b)=>{
+        box.sweep(a,b);
+        hit ||= box.closestPointToPoint(target,new Vector3()).distanceTo(target)<.22;
+        for(const point of box.corners){
+          const reach=point.clone().sub(hero.root.position).setY(0);
+          if(reach.length()>1)opening=Math.max(opening,reach.normalize().angleTo(forward));
+        }
+      });
+    }
+    assert.ok(hit && turning,"strike should land as the body finishes turning");
+    assert.ok(opening<Math.PI/2,`blade hit outside the intended half-plane at ${opening}`);
+    assert.ok(Math.cos(hero.root.rotation.y-aim)>.99999);
+  }
+});
+
 test("a rear strike drives through the aim at speed, then transfers weight and completes one revolution", async () => {
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");

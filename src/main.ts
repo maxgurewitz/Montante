@@ -296,6 +296,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "rear-strike", label: "Rear step-through", wave: 2 },
   { id: "tall-grass", label: "Tall grass meadow", wave: 1 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
@@ -319,7 +320,7 @@ let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // The comparison switch belongs to fixtures. Leaving a study must restore
 // the same guard, footwork and swing selection as the published game.
-const canCompareStyles = () => devFixtures && !!fixture;
+const canCompareStyles = () => devFixtures && !!fixture && !rearStudy();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
@@ -331,7 +332,8 @@ aimLeadControl.oninput = () => {
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
 const lightingStudy = () => fixture?.id === "lighting-study";
-const footworkStudy = () => fixture?.id === "footwork";
+const rearStudy = () => devFixtures && fixture?.id === "rear-strike";
+const footworkStudy = () => fixture?.id === "footwork" || rearStudy();
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
 const meadowView=el("meadow-view");
@@ -353,6 +355,44 @@ const stanceView = el("stance-view");
 const stanceSlow = el("stance-slow");
 const stanceFreeze = el("stance-freeze");
 const stanceCloak = el("stance-cloak");
+const stanceRear = el("stance-rear") as HTMLButtonElement;
+const stanceTrail = el("stance-trail");
+let hitTrail: ReturnType<typeof makeHitTrail> | undefined;
+function makeHitTrail() {
+  // Read only the clipped collision samples. Never connect a recovery
+  // or windup to the next pass, even if the player keeps the stick down.
+  const points=new T.BufferAttribute(new Float32Array(2048*3),3).setUsage(T.DynamicDrawUsage);
+  const geometry=new T.BufferGeometry().setAttribute("position",points);
+  const line=new T.Line(geometry,new T.LineBasicMaterial({color:0xffda86,depthWrite:false}));
+  line.frustumCulled=false;
+  line.visible=false;
+  scene.add(line);
+  let count=0;
+  return {
+    clear(){ count=0;line.visible=false; },
+    show(visible:boolean){ line.visible=visible && count>1; },
+    append(start:T.Vector3,end:T.Vector3){
+      if(count>=points.count)return;
+      if(!count)points.setXYZ(count++,start.x,start.y,start.z);
+      points.setXYZ(count++,end.x,end.y,end.z);
+      geometry.setDrawRange(0,count);
+      points.needsUpdate=true;
+      line.visible=stanceTrail.ariaPressed==="true";
+    },
+  };
+}
+stanceTrail.onclick=()=>{
+  stanceTrail.ariaPressed=String(stanceTrail.ariaPressed!=="true");
+  hitTrail?.show(stanceTrail.ariaPressed==="true");
+};
+stanceRear.onclick=()=>{
+  if(!rearStudy() || swing>=0 || flight || leapStrike())return;
+  const yaw=hero.root.rotation.y;
+  const origin=player.clone().project(camera);
+  const behind=player.clone().add(new T.Vector3(Math.sin(yaw),0,Math.cos(yaw))).project(camera);
+  const input=new T.Vector2((behind.x-origin.x)*camera.aspect,origin.y-behind.y).normalize();
+  strike(input.x,input.y);
+};
 const cloak = hero.root.getObjectByName("cape")!;
 const stanceViews = ["Low view", "High view", "Wide view"];
 let stanceAngle = 0;
@@ -576,6 +616,8 @@ const ui = (state: Mode) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
+  game.toggleAttribute("data-rear-study",practicing && rearStudy());
+  stanceRear.hidden=stanceTrail.hidden=!rearStudy();
   const inMeadow=!!meadow && state==="playing";
   game.toggleAttribute("data-meadow",inMeadow);
   el("meadow-tools").hidden=!inMeadow;
@@ -1381,7 +1423,7 @@ function strike(x: number, z: number) {
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
     if (wheelingEnabled()) {
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side);
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, rearStudy());
     }
   }
   swing = 0;
@@ -1390,6 +1432,7 @@ function strike(x: number, z: number) {
   return true;
 }
 function beginBladePass() {
+  hitTrail?.clear();
   strikeNumber++;
   struck.clear();
   jostledHeads.clear();
@@ -1938,6 +1981,7 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
   bladeStart.c.set(0,length,0).applyMatrix4(to);
   bladeFinish.a.copy(bladeStart.a);
   bladeFinish.b.copy(bladeStart.c);
+  if(rearStudy())hitTrail?.append(bladeStart.b,bladeFinish.b);
   if(meadow?.root.visible){
     const severed=meadow.grid.cut(bladeStart.a,bladeStart.b,bladeFinish.c,bladeFinish.b,clock,meadow.chaff);
     if(severed && clock>=nextGrassRustle){
@@ -2658,9 +2702,9 @@ function updateHero(dt: number) {
     swing = wheel.phase;
     if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate, wheel);
     hero.root.rotation.y = wheel.facing;
-    advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.facing);
+    advanceCutStep((cutProgress(swing) - cutProgress(previous)) * slashSteps.passDistance(speed), wheel.stepHeading);
     if (previous < slashDriveStart && swing >= slashDriveStart) sound.swing(false, attack.carry, side);
-    cutting = swordContactInterval(previous, swing, undefined, contactInterval);
+    cutting = swordContactInterval(previous, swing, undefined, contactInterval, wheel.passing);
     if (swing >= 1 && wheel.turnSettled && slashSteps.pivotWeight < .08) {
       side *= -1;
       swing = -1;
@@ -3460,6 +3504,8 @@ function advanceWave(dt: number) {
   if (intermission > 2.8 && !healing.active) nextWave();
 }
 function reset() {
+  if(rearStudy())hitTrail ??= makeHitTrail();
+  hitTrail?.clear();
   stanceFreeze.ariaPressed = "false";
   stanceFreeze.textContent = "Freeze";
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
@@ -3645,13 +3691,15 @@ let sampleSeconds = 0,
 function updateFootworkCamera() {
   // Keep a constant scale and let the player orbit even a frozen pose.
   const high = stanceAngle === 1, wide = stanceAngle === 2;
-  const zoom = wide ? gameplayZoom() : Math.min(1, 1.35 * camera.aspect);
+  // Frame the full path on both sides of a rear strike in the overhead view.
+  const overhead = high && rearStudy();
+  const zoom = wide ? gameplayZoom() : overhead ? Math.min(.77,.86*camera.aspect) : Math.min(1, 1.35 * camera.aspect);
   if (camera.zoom !== zoom) {
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
   }
-  const back = wide ? cameraBack : high ? 1.8 : 4.4;
-  const height = wide ? cameraHeight : high ? 6.7 : 3.1;
+  const back = wide ? cameraBack : overhead ? .55 : high ? 1.8 : 4.4;
+  const height = wide ? cameraHeight : overhead ? 8.7 : high ? 6.7 : 3.1;
   const sin = Math.sin(cameraYaw), cos = Math.cos(cameraYaw);
   camera.position.set(player.x + back*sin, player.y + height, player.z + back*cos);
   cameraTarget.copy(player);
@@ -3824,7 +3872,10 @@ function renderFrame(now: number) {
       dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!tutorial.enabled && !!reward?.fairySpeaking && !pickup);
     }
   }
-  if (practice) updateFootworkCamera();
+  if (practice) {
+    updateFootworkCamera();
+    if(rearStudy())stanceRear.disabled=frozen || swing>=0 || !!flight || !!leapStrike();
+  }
   const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight,velocity.length()/sprintSpeed,
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
