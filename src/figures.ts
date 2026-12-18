@@ -1805,9 +1805,11 @@ export class Figure {
     const stepAngle=whirl ? whirl.feet.phase*2*Math.PI : 0;
     const bladeBearing=whirl ? whirl.bearing+whirl.direction*(.07+.12*Math.sin(stepAngle-.9)) : 0;
     const wheel = gait?.wheel;
-    const raisedHilt = wheel ? wheel.raisedHilt * (wheel.rising ? 1 : .62) : 0;
+    const raisedHilt = wheel ? wheel.raisedHilt * (wheel.rising || wheel.passing ? 1 : .62) : 0;
     const wheelWeight = wheel?.handWeight ?? 0;
-    const handSpacing = .181 + .071 * wheelWeight * (1 - .44 * raisedHilt);
+    const passing = wheel?.passing;
+    const passWeight = passing ? wheel.strokeWeight : 0;
+    const handSpacing = .181 + (.071 - .033*passWeight) * wheelWeight * (1 - .44 * raisedHilt);
     // The shoulder girdle rises with the overhead grip. The arm sockets
     // descend to their bind height as the hands cross the breastplate.
     for (const arm of this.arms) arm.node.position.y = body.shoulderY - body.spineY + .047 * raisedHilt;
@@ -1907,13 +1909,33 @@ export class Figure {
       this.spine.node.rotation.x += .12*coil - .16*thrust;
       this.spine.node.rotation.z -= 1.05*transfer;
     }
-    if (wheel?.spinning) {
+    const unwind = passing ? THREE.MathUtils.smootherstep(a,.41,.68) : 0;
+    const follow = passing ? THREE.MathUtils.smootherstep(a,.67,.94) : 0;
+    if (passing) {
+      // Look around first, then turn the belt under the folded arms. Rise
+      // off the pushing foot and drop into the new stance as the grip falls.
+      const open = THREE.MathUtils.smootherstep(a,.12,.41);
+      const weight = wheelWeight * passWeight;
+      const load = weight * (1-open);
+      const land = weight * (unwind - follow);
+      const turn = d * weight;
+      hip.position.y -= (.065*weight + .09*load + .034*raisedHilt + .105*land) * (1-.55*mobile);
+      hip.position.x += d * (.066*load + .086*land) * (1-mobile);
+      hip.position.z -= .084*land*(1-mobile);
+      hip.rotation.y += turn * (-.18 + .48*open - .25*unwind);
+      hip.rotation.x += .24*drive*weight - .10*load - .095*land;
+      hip.rotation.z += d * (.085*load - .06*land);
+      this.spine.node.rotation.y += turn * (-.26 - .23*open + 1.08*unwind - .35*follow);
+      this.spine.node.rotation.x += (.68*lean*Math.cos(travel) + .19*drive)*weight
+        + .075*raisedHilt - .27*land - .105*load;
+      this.spine.node.rotation.z += turn*(.18*raisedHilt - .10*unwind + .06*follow);
+    }
+    if (wheel?.spinning && !passing) {
       // Drop over the driving leg, then open the hips ahead of the hands.
       // Lift through the crossing and sit down again on the final plant.
       const turn = d * wheelWeight;
-      const open = THREE.MathUtils.smootherstep(a, .15, wheel.passing ? .51 : .44);
-      const release = wheel.passing ? THREE.MathUtils.smootherstep(a, .42, .72)
-        : THREE.MathUtils.smootherstep(a, .32, .67);
+      const open = THREE.MathUtils.smootherstep(a, .15, .44);
+      const release = THREE.MathUtils.smootherstep(a, .32, .67);
       const load = wheelWeight * (1 - open);
       const catchLeg = wheelWeight * THREE.MathUtils.smootherstep(a, .59, .81);
       hip.position.y -= (.068 * wheelWeight + .10 * load + .077 * catchLeg) * (1 - .5 * mobile);
@@ -1924,21 +1946,15 @@ export class Figure {
       this.spine.node.rotation.x += (.70 * lean * Math.cos(travel) + .16 * drive) * wheelWeight
         + .17 * wheel.reach - .16 * catchLeg;
       this.spine.node.rotation.z -= turn * .13 * wheel.reach;
-      if(wheel.passing){
-        // Pick up the target over the turning shoulder before the chest
-        // opens. Unwind over the lead leg, then settle into the new guard.
-        this.head.node.rotation.y += turn*.45*(1-release);
-        this.spine.node.rotation.x -= .21*wheel.raisedHilt;
-        this.spine.node.rotation.z += turn*.12*(1-release);
-      }
-    } else if (wheel) {
+    } else if (wheel && passWeight < 1) {
       // One weight transfer for each pass. Before touchdown the stance leg
       // carries the hips. Then let the rib cage keep travelling over the plant.
-      const settle = wheel.settle;
+      const weight = wheelWeight * (1-passWeight);
+      const settle = wheel.settle * (1-passWeight);
       const support = (slash?.lead ?? Number(d > 0)) ? 1 : -1;
-      const shift = support * wheelWeight * (.21 * wheel.transfer - .105) * (1 - pivotWeight) * (1 - mobile);
-      const wind = THREE.MathUtils.smootherstep(a, .04, .24) * (1 - wheel.transfer);
-      const turn = d * wheelWeight;
+      const shift = support * weight * (.21 * wheel.transfer - .105) * (1 - pivotWeight) * (1 - mobile);
+      const wind = THREE.MathUtils.smootherstep(a, .04, .24) * (1 - wheel.transfer) * (1-passWeight);
+      const turn = d * weight;
       const hips = THREE.MathUtils.smootherstep(a, .14, .45);
       const chest = THREE.MathUtils.smootherstep(a, .34, .62);
       const recover = THREE.MathUtils.smootherstep(a, .66, .95);
@@ -1947,13 +1963,13 @@ export class Figure {
       // Load before a rising cut, then extend through the crossing. A
       // descending cut carries the weight down into the receiving leg.
       const lift = wheel.rising ? .06 * (settle - wind) : -.035 * settle;
-      hip.position.y -= (.104 * wheelWeight + .08 * settle - .067 * wind - lift) * (1 - .52 * mobile);
+      hip.position.y -= (.104 * weight + .08 * settle - .067 * wind - lift) * (1 - .52 * mobile);
       hip.rotation.y += turn * (-.37 + .81 * hips - .07 * recover);
       hip.rotation.z += .38 * shift;
-      hip.rotation.x += .26 * drive * wheelWeight - .13 * settle;
+      hip.rotation.x += .26 * drive * weight - .13 * settle;
       this.spine.node.rotation.y += wheel.chestAim + turn * (-.37 + 1.06 * chest - .32 * recover);
       this.spine.node.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
-      this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * wheelWeight
+      this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
         + .105 * wind - .15 * settle + 1.25 * lift;
     }
     if (redirect) {
@@ -1992,7 +2008,7 @@ export class Figure {
         hip.position.x += balance * clamp(.28 * (ankle.x + free.x), -.16, .16);
         hip.position.z += balance * clamp(.28 * (ankle.z + free.z), -.16, .16);
       }
-      if (wheel?.spinWeight) {
+      if (wheel?.spinWeight && !passing) {
         // Sink onto the turning leg, letting the head look around first.
         // Bank into the turn and open the shoulders as the next foot lands.
         const step = wheel.spinWeight * pivotWeight;
@@ -2003,11 +2019,20 @@ export class Figure {
         this.spine.node.rotation.z += .13 * spin;
         this.head.node.rotation.y += .48 * spin;
       }
-      hip.position.y-=.047*pivotWeight;
-      const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
-      hip.rotation.y+=.17*lead;
-      this.spine.node.rotation.y-=.25*lead;
-      this.head.node.rotation.y+=.20*lead;
+      if (!passing) {
+        hip.position.y-=.047*pivotWeight;
+        const lead=(gait?.spin ?? 0)*pivotWeight*(1 + .5*raisedHilt*supportLoad);
+        hip.rotation.y+=.17*lead;
+        this.spine.node.rotation.y-=.25*lead;
+        this.head.node.rotation.y+=.20*lead;
+      }
+    }
+    if (passing) {
+      // Spot the target before the shoulders arrive and hold the gaze there
+      // through the follow-through instead of looking along the pommel.
+      this.head.node.rotation.y += d * passWeight * (.91 - 1.36*unwind + .29*follow);
+      this.head.node.rotation.x += .18 * (unwind-follow);
+      this.head.node.rotation.z -= .12 * d * raisedHilt;
     }
     if (guarded) {
       // Steering, the open guard and a loaded pivot can all wind the trunk
@@ -2597,6 +2622,12 @@ export class Figure {
       const spread = .80 + .16 * raisedHilt;
       rightElbow.lerp(new THREE.Vector3(spread, -.65 + 1.08 * raisedHilt, .24 - .4 * wheel.settle), wheelWeight);
       leftElbow.lerp(new THREE.Vector3(-spread, -.69 + 1.19 * raisedHilt, .23 - .28 * wheel.settle), wheelWeight);
+      if (passing) {
+        // The pommel elbow draws into the ribs as the sword arm opens.
+        // Then the sword elbow folds across the chest to check the swing.
+        rightElbow.lerp(new THREE.Vector3(.73, -.82 + .94*raisedHilt, .23 - .61*unwind),passWeight);
+        leftElbow.lerp(new THREE.Vector3(-.84, -.96 + 1.18*raisedHilt, .31 + .28*unwind),passWeight);
+      }
     }
     if (whirl) rightElbow.lerp(new THREE.Vector3(.72,-.65,.18),orbit);
     if(fitting && (fitting.engage>0 || fitting.parkSword>0)){

@@ -1,11 +1,14 @@
 import { Euler, MathUtils, type Object3D, Quaternion, Vector3 } from "three";
 import { PivotSteps } from "./pivotSteps";
 import { humanFit } from "./humanFit";
-import { sprintSpeed, stanceFraction } from "./motion";
+import { cutProgress, sprintSpeed, stanceFraction } from "./motion";
+import { groundY } from "./world";
+import type { WheelingStroke } from "./wheelingStroke";
 
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
 const passLength = .48;
+const up = new Vector3(0,1,0);
 
 export class SlashSteps {
   lead = 0;
@@ -28,7 +31,8 @@ export class SlashSteps {
   private beatOffset = 0;
   private entrySpeed = 0;
   private standingPass = false;
-  private passing = false;
+  private pass?: WheelingStroke;
+  private readonly plan = { toes: [new Vector3(), new Vector3()], steps: 0, weight: 0 };
   private readonly toes = [new Vector3(), new Vector3()];
   private readonly strideToes = [new Vector3(), new Vector3()];
   private readonly planted = [false, false];
@@ -43,7 +47,7 @@ export class SlashSteps {
   begin(boots: readonly Object3D[], phase: number, speed: number, side: number, continuing = false) {
     this.entrySpeed = speed;
     this.standingPass = speed < .025;
-    this.passing = false;
+    this.pass = undefined;
     if (!continuing) this.pivotWeight=this.pivotDirection=0;
     this.beatOffset = 0;
     const support = phase % tau < Math.PI ? 0 : 1;
@@ -62,12 +66,11 @@ export class SlashSteps {
     }
   }
 
-  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number,
-    wheel?: { readonly turnArc: number; readonly adjustmentArc?: number; readonly passing?: boolean }) {
+  beginPivot(root:Object3D, boots:readonly Object3D[], turn:number, wheel?: WheelingStroke) {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
-    this.passing=!!wheel?.passing;
+    this.pass=wheel?.passing ? wheel : undefined;
     // The full spin needs a drive, a transfer and a braking plant. Two
     // contacts would leave the same toe planted for over half a revolution.
     // The rear step changes facing in two contacts. Leave the last part
@@ -113,8 +116,27 @@ export class SlashSteps {
     // An ordinary turn catches its weight in roughly a quarter revolution.
     // A sustained whirlwind spends longer rolling over each support foot.
     const sweep = this.adjustment ? .28 + .72 * MathUtils.smoothstep(this.adjustment, .2, 1.6) : 1;
-    const opening=this.passing ? .73*openStance : openStance;
-    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,opening,landing,sweep);
+    const opening=this.pass ? .73*openStance : openStance;
+    // If movement starts mid-step, give the receiving boot to the running
+    // gait gradually, without replacing a planted toe or snapping the knee.
+    const planned = this.standingPass && this.entrySpeed < 1.8 ? this.pass : undefined;
+    if (planned) {
+      // Step out to open the old stance, then pass the other boot forward.
+      // Predict from remaining travel, not the brief burst of root velocity
+      // at contact, which otherwise pulls the landing back under the body.
+      const remaining=passLength*(1-cutProgress(planned.phase));
+      for (let i=0;i<2;i++) {
+        const sign=i ? 1 : -1;
+        const leading=sign===this.pivotDirection;
+        this.plan.toes[i].set(sign*(leading ? .31 : .26),0,(leading ? -.365 : .095)-remaining)
+          .applyAxisAngle(up,planned.stepHeading).add(root.position).setY(groundY);
+      }
+      this.plan.steps=MathUtils.clamp((planned.phase-.15)/.21,0,2);
+      this.plan.weight=1-MathUtils.smoothstep(this.entrySpeed,0,1.8);
+    }
+    feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,opening,landing,
+      planned ? 1-.28*this.plan.weight : sweep,planned ? this.plan : undefined);
+    if (planned && this.plan.steps===2) this.pivotState="landed";
     // The stance underneath a fully committed pivot must forget its old
     // world anchors. Reusing a toe from before the turn stretches the knee
     // as the gait regains control of the ankle.
@@ -207,13 +229,14 @@ export class SlashSteps {
     target.y += moving * (.035*load + tuck*(.7+.55*speed)) * swingLift;
     foot.pitch -= moving * swingLift * (brace ? .28*this.coil : .48*this.drive);
     if (!lockSole) return;
-    if (this.passing && this.standingPass && still===1 && stroke>.53) {
+    if (this.pass && this.standingPass && still===1 && stroke>.53) {
       // Both boots have already passed through in the pivot. Hold the
       // catch as it blends out instead of playing a third travelling step.
       if(this.pivotState==="landed"){
-        const settle=MathUtils.smootherstep(stroke,.72,.98);
+        const leading=i===this.pivotFeet.support;
+        const settle=leading ? MathUtils.smootherstep(stroke,.83,.985) : MathUtils.smootherstep(stroke,.71,.86);
         target.lerp(this.pivotFeet.ankles[i],1-settle);
-        if(i!==this.pivotFeet.support)target.y+=.024*Math.sin(Math.PI*settle);
+        target.y+=.065*Math.sin(Math.PI*settle);
       }
       return;
     }

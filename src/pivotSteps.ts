@@ -70,20 +70,23 @@ export class PivotSteps {
     out.y=groundY;
   }
 
-  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0, finishStep = false, sweepScale = 1) {
+  update(root: Object3D, age: number, angle: number, direction: number, openStance = 0,
+    finishStep = false, sweepScale = 1, plan?: { toes: readonly Vector3[]; steps: number; weight: number }) {
     this.landed=undefined;
     const dt=age-this.age;
     const travel=this.velocity.subVectors(root.position,this.lastPosition).setY(0).length();
     this.velocity.multiplyScalar(dt>0 ? 1/dt : 0);
-    this.moving=MathUtils.smoothstep(this.velocity.length(),.8,4.2);
+    // An authored pair of plants already includes the travel of the root.
+    this.moving=(1-(plan?.weight ?? 0))*MathUtils.smoothstep(this.velocity.length(),.8,4.2);
     this.contactEnd=1-.40*this.moving;
     const yawChange=root.rotation.y-this.yaw;
     const yawRate=dt>0 ? Math.atan2(Math.sin(yawChange),Math.cos(yawChange))/dt : 0;
     // Moving through the arena needs more frequent catches than pivoting in place.
     let advance=Math.max((angle-this.angle)/Math.PI,travel/(1.12 - .28 * openStance * this.moving));
+    if (plan) advance=MathUtils.lerp(advance,Math.max(0,plan.steps-this.steps),plan.weight);
     // A foot already in the air must reach its next contact even if the
     // mouse stops turning the body. Never start another step on the clock.
-    if (finishStep && !this.travelling) {
+    if (finishStep && !plan && !this.travelling) {
       const end = 2 * Math.floor(this.beat / 2) + (this.beat % 2 ? 2 : 1.12);
       advance = Math.min(end + 1e-9 - this.steps, Math.max(advance, dt * 2.8));
     }
@@ -102,10 +105,12 @@ export class PivotSteps {
       this.landed=this.support;
       this.anchors[1-this.support].copy(this.lastSupportToe);
       this.touchdown(this.anchors[this.support],this.support,root,direction,yawRate,-this.phase*stepTime,stepTime,openStance);
+      if (plan) this.anchors[this.support].lerp(plan.toes[this.support],plan.weight);
     }
     this.beat=beat;
     const free=1-this.support;
     this.touchdown(this.destination,free,root,direction,yawRate,(1-this.phase)*stepTime,(2-duration)*halfTime,openStance);
+    if (plan) this.destination.lerp(plan.toes[free],plan.weight);
     const sweep=Math.sin(Math.PI*this.phase)**2;
     for(let i=0;i<2;i++){
       const side=i ? 1 : -1, planted=i===this.support;

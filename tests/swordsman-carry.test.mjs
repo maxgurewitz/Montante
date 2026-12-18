@@ -1331,6 +1331,7 @@ test("rear study sweeps the posed blade through the target only after the passin
     slash.begin(boots,0,0,side);
     Object.assign(gait,{wheel,slash,bladeTurn});
     let hit=false,opening=0,turning=false;
+    let chamber=0, brace=0, finish=0;
     const target=forward.clone().multiplyScalar(2.3).setY(1.16);
     for(let i=1;i<120 && wheel.phase<1;i++){
       hero.bladeHeel.updateWorldMatrix(true,false);
@@ -1344,6 +1345,22 @@ test("rear study sweeps the posed blade through the target only after the passin
       gait.spin=Math.max(-1,Math.min(1,wheel.yawRate/7));
       hero.animate(i*dt,0,wheel.phase,side,0,gait);
       hero.bladeHeel.updateWorldMatrix(true,false);
+      const grip=hero.palmAt(1,new Vector3()), support=hero.palmAt(0,new Vector3());
+      const onHilt=hero.weapon.node.worldToLocal(support.clone());
+      assert.ok(Math.hypot(onHilt.x,onHilt.z)<.008 && onHilt.y<-.17 && onHilt.y>-.26);
+      const shoulder=hero.arms[1].node.getWorldPosition(new Vector3());
+      assert.ok(grip.distanceTo(shoulder)<.585,"the sword arm locked out during the turn");
+      const ribs=hero.spine.node.rotation.y*side;
+      const belt=hero.bones[0].node.rotation.y*side;
+      const brow=hero.head.node.localToWorld(new Vector3(0,.14,-.08));
+      if (wheel.phase<.48 && Math.min(grip.y,support.y)>brow.y && belt>.16 && ribs<-.24 &&
+          hero.head.node.rotation.y*side>.45) chamber+=dt;
+      if (wheel.phase>.57 && wheel.phase<.71) {
+        const stance=boots.map(b=>b.getWorldPosition(new Vector3()));
+        const step=stance[Number(side>0)].sub(stance[Number(side<0)]);
+        if (step.dot(forward)>.30 && step.length()>.60 && slash.pivotFeet.beat===2) brace+=dt;
+      }
+      if (wheel.phase>.62 && grip.y<shoulder.y-.20 && ribs>belt+.28) finish+=dt;
       if(!swordContactInterval(prev,wheel.phase,undefined,interval,wheel.passing))continue;
       assert.ok(slash.pivotFeet.beat>=1,"a foot must land before the blade goes live");
       turning ||= Math.abs(wheel.yawRate)>1;
@@ -1356,6 +1373,9 @@ test("rear study sweeps the posed blade through the target only after the passin
         }
       });
     }
+    assert.ok(chamber>.08,"lift both hands over the brow as the hips lead the shoulders");
+    assert.ok(brace>.06,"plant the passing foot forward in a wide stance through contact");
+    assert.ok(finish>.06,"the shoulders should unwind over the plant into a low catch");
     assert.ok(hit && turning,"strike should land as the body finishes turning");
     assert.ok(opening<Math.PI/2,`blade hit outside the intended half-plane at ${opening}`);
     assert.ok(Math.cos(hero.root.rotation.y-aim)>.99999);

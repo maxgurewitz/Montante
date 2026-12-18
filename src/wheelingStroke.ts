@@ -38,18 +38,12 @@ const spinning = {
   yaw: [0, 1.94, 1.16, .60, .04, -.62, -1.22, -1.76],
   pitch: [0, .37, .025, -.06, -.065, -.03, .04, .28],
 };
-// Carry the steel high and close as the lead foot opens. It only comes
-// down into the cut after the hips have turned toward the new target.
+// Fold into a high wheel over the opening step. The point trails outside
+// the shoulder until the boot catches, then drops across the new facing.
 const stepThrough = {
-  yaw: [0, 2.12, 1.88, 1.32, .52, -.59, -1.29, -1.74],
-  pitch: [0, .76, .96, .63, .16, -.14, -.13, .24],
+  yaw: [0, 2.32, 2.65, 1.97, .52, -.59, -1.29, -1.74],
+  pitch: [0, .69, .49, .39, .26, -.10, -.20, .16],
 };
-const passingHands = (side: number) => handPath(side > 0, [
-  new Vector3(side*.17,.32,-.30), new Vector3(side*.19,.52,-.26),
-  new Vector3(side*.20,.56,-.29), new Vector3(side*.16,.43,-.42),
-  new Vector3(side*.05,.30,-.56), new Vector3(-side*.13,.18,-.51),
-  new Vector3(-side*.21,.16,-.38),
-]);
 const profiles = { rising, falling, spinning };
 
 // All paths arrive at each guard with the same tangent. A late input can
@@ -62,7 +56,20 @@ function handPath(right: boolean, keys: Vector3[]) {
   const after = keys[keys.length-1].clone().add(right ? leftTangent : rightTangent);
   return new CatmullRomCurve3([before, first, ...keys, last, after], false, "catmullrom", .43);
 }
-const passingRight=passingHands(1), passingLeft=passingHands(-1);
+// The right palm stays next to the guard on both passes. In the crossed
+// grip the pommel has to rise nearer the centreline to keep that elbow bent.
+const passingRight = handPath(true, [
+  new Vector3(.16,.37,-.31), new Vector3(.10,.67,-.24),
+  new Vector3(.055,.855,-.29), new Vector3(.065,.60,-.43),
+  new Vector3(.045,.265,-.455), new Vector3(-.03,.155,-.31),
+  new Vector3(-.12,.20,-.26),
+]);
+const passingLeft = handPath(false, [
+  new Vector3(-.105,.415,-.285), new Vector3(-.01,.67,-.265),
+  new Vector3(.045,.825,-.245), new Vector3(.05,.60,-.38),
+  new Vector3(.04,.265,-.455), new Vector3(.135,.12,-.30),
+  new Vector3(.18,.13,-.28),
+]);
 const fromRight = {
   spinning: {
     normal: up,
@@ -198,10 +205,12 @@ export class WheelingStroke {
     // IK expects the palm nearest the guard, not the midpoint of the grip.
     grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
   }
-  get handWeight() {
-    const active = MathUtils.smootherstep(this.phase, 0, .16) * (1 - MathUtils.smootherstep(this.phase, .8, 1));
-    return MathUtils.lerp(active, 1, this.linkWeight);
+  // Linked cuts retain the grip, but meet at the same body pose on both
+  // sides of a pass boundary, regardless of which stroke comes next.
+  get strokeWeight() {
+    return MathUtils.smootherstep(this.phase, 0, .16) * (1 - MathUtils.smootherstep(this.phase, .8, 1));
   }
+  get handWeight() { return MathUtils.lerp(this.strokeWeight, 1, this.linkWeight); }
 
   constructor(facing: number, heading: number, side: number, private readonly rearStep = false) {
     this.facing = this.inputFacing = this.target = facing;
@@ -412,7 +421,7 @@ export class WheelingStroke {
   }
 
   get raisedHilt() {
-    if (this.passing) return MathUtils.smoothstep(this.phase,.05,.29)*(1-MathUtils.smoothstep(this.phase,.32,.56));
+    if (this.passing) return MathUtils.smootherstep(this.phase,.08,.35)*(1-MathUtils.smootherstep(this.phase,.40,.61));
     if (this.spinning) return 0;
     return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
   }
