@@ -14,11 +14,15 @@ export const pondMaps={
   bed:atlasBytes.subarray(bedStart,filmStart),
   film:atlasBytes.subarray(filmStart),
 };
-const span=30, originX=8, originZ=-2.15, halfTile=128;
+const span=30, originZ=-2.15, halfTile=128;
 const clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
 export class PondLayout {
   private readonly sites=new Map<number,ReturnType<PondLayout["generate"]>>();
-  constructor(private readonly seed:number){}
+  private readonly originX:number;
+  constructor(private readonly seed:number,study=false){
+    // The study opens in the water. Leave the starting lift and canvas dry in normal runs.
+    this.originX=study ? 8 : 12.5;
+  }
   private generate(i:number,j:number){
     let state=Math.imul(i,73856093)^Math.imul(j,19349663)^this.seed^0xa750f;
     const rand=()=> (state=Math.imul(state,1664525)+1013904223>>>0)/4294967296;
@@ -26,12 +30,12 @@ export class PondLayout {
     const yaw=opening ? 0 : 2*Math.PI*rand();
     const rx=opening ? 11.4 : 6+rand()*6;
     return {
-      i,j, x:originX+i*span+(opening?0:4*(rand()-.5)), z:originZ+j*span+(opening?0:4*(rand()-.5)),
+      i,j, x:this.originX+i*span+(opening?0:4*(rand()-.5)), z:originZ+j*span+(opening?0:4*(rand()-.5)),
       rx,rz:opening?9.9:rx*(.68+.32*rand()), yaw, c:Math.cos(yaw),s:Math.sin(yaw),
       chart:opening ? 0 : Math.floor(rand()*4),
     };
   }
-  column(x:number){return Math.round((x-originX)/span);}
+  column(x:number){return Math.round((x-this.originX)/span);}
   row(z:number){return Math.round((z-originZ)/span);}
   site(i:number,j:number){
     const key=(i&7)+8*(j&7);
@@ -55,6 +59,14 @@ export class PondLayout {
     return (d-Math.max(0,Math.abs(u)-1,Math.abs(v)-1))*p.rz;
   }
   wet(x:number,z:number){return this.depth(x,z)>0;}
+  dryClearing(site:T.Vector3,ahead:T.Vector3){
+    // Sample the whole platform and canvas in the keeper's orientation.
+    // The margin includes the animated lip and space between samples.
+    for(let z=-1.8;z<=2.8;z+=.55)for(let x=-1.4;x<=1.41;x+=.56){
+      if(this.depth(site.x+z*ahead.x-x*ahead.z,site.z+z*ahead.z+x*ahead.x)>-.55)return false;
+    }
+    return true;
+  }
   dryTree(point:T.Vector3){
     if(this.depth(point.x,point.z)<-2.2)return;
     // Move the entire tree (including collision and shadow) to dry ground.
@@ -84,7 +96,7 @@ export class RippleField {
   private accumulator=0;
   constructor(){
     this.texture.magFilter=this.texture.minFilter=T.LinearFilter;
-    for(let k=0;k<count;k++)this.pixels[4*k]=this.pixels[4*k+1]=128;
+    for(let k=0;k<count;k++)this.pixels[4*k]=this.pixels[4*k+1]=this.pixels[4*k+2]=128;
     this.texture.needsUpdate=true;
   }
   follow(x:number,z:number){
@@ -121,7 +133,7 @@ export class RippleField {
         const k=j*n+i;
         this.height[k]=Math.max(-2.4,this.height[k]-strength*f*f);
         this.foam[k]=Math.min(1,this.foam[k]+strength*f*.86);
-        this.dye[k]=Math.min(5,this.dye[k]+ink*f*f);
+        this.dye[k]=clamp(this.dye[k]+ink*f*f,-5,5);
       }
   }
   private step(){
@@ -133,8 +145,9 @@ export class RippleField {
       this.foam[k]=this.foam[k]*.852+Math.max(0,Math.abs(v)-.15)*.09;
       // Local turbulence mixes a fresh hit faster than undisturbed ink.
       const mix=.041+Math.min(.105,Math.abs(v)*.45);
-      next[k]=Math.max(0,(d[k]+mix*(d[k-1]+d[k+1]+d[k-n]+d[k+n]-4*d[k])
-        +.024*(d[k-1]-d[k])+.012*(d[k+n]-d[k]))*.986-.00018);
+      const level=(d[k]+mix*(d[k-1]+d[k+1]+d[k-n]+d[k+n]-4*d[k])
+        +.024*(d[k-1]-d[k])+.012*(d[k+n]-d[k]))*.986;
+      next[k]=level<0 ? Math.min(0,level+.00018) : Math.max(0,level-.00018);
     }
     this.previous=h;this.height=old;this.dye=next;this.diluted=d;
   }
@@ -143,7 +156,8 @@ export class RippleField {
     for(let k=n;k<count-n;k++){
       b[4*k]=clamp(128+Math.round(107*(h[k-1]-h[k+1])),0,255);
       b[4*k+1]=clamp(128+Math.round(107*(h[k-n]-h[k+n])),0,255);
-      b[4*k+2]=Math.min(255,this.dye[k]*234);
+      // One signed channel carries both blood (+) and centipede ichor (-).
+      b[4*k+2]=clamp(128+Math.round(this.dye[k]*117),1,255);
       b[4*k+3]=Math.min(255,this.foam[k]*255);
     }
     this.texture.needsUpdate=true;

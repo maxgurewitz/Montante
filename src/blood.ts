@@ -261,7 +261,8 @@ type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 // A single splat draw carries the initial fan, its satellite droplets and
 // the later gravity-driven drips. Each landed drip feeds a world-space pool.
 export class BloodSpill {
-  waterContact?: (p:T.Vector3,radius:number,deposit:number)=>boolean;
+  waterContact?: (p:T.Vector3,radius:number,deposit:number,pigment?:BloodPigment)=>boolean;
+  private pigment:BloodPigment="red";
   readonly outlets: BleedPoint[] = [];
   private drops: Drop[] = [];
   private pools: Pool[] = [];
@@ -362,13 +363,15 @@ export class BloodSpill {
         this.drops.push({p:source.clone(),v,radius:size*(1-.21*j),deposit:0});
       }
     }
-    this.pools.push({p:origin.clone().setY(groundY+.004),area:radius**2,shown:.03,yaw:yaw+Math.PI/2});
+    if(!this.waterContact?.(origin,.15*reach,radius,"teal"))
+      this.pools.push({p:origin.clone().setY(groundY+.004),area:radius**2,shown:.03,yaw:yaw+Math.PI/2});
     if(!jet)travel.set(0,.54,0);
     launchMist(this.mist,{point:origin,travel,plane:{normal}},2.5*reach,!jet);
     this.show("teal",pulse);
   }
 
   private show(pigment:BloodPigment,pulse:typeof unaccented) {
+    this.pigment=pigment;
     // Each recycled spill keeps its own tint, including during gem recall.
     for(const mesh of this.meshes) {
       const uniforms=(mesh.material as T.ShaderMaterial).uniforms;
@@ -434,7 +437,7 @@ export class BloodSpill {
     if (this.outlets.length > 6) this.outlets.pop();
   }
   private land(d: Drop) {
-    if(this.waterContact?.(d.p,d.radius,d.deposit))return;
+    if(this.waterContact?.(d.p,d.radius,d.deposit,this.pigment))return;
     d.p.y = groundY + 0.003;
     if (d.deposit === 0) {
       const lateral = Math.hypot(d.v.x, d.v.z);

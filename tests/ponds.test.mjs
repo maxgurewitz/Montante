@@ -13,8 +13,17 @@ before(async()=>{
 });
 after(async()=>{await server?.close();});
 
-test("the pond under the starting pack stays put across streaming and every tree has a dry site",()=>{
+test("the normal opening leaves the player and the keeper on dry ground beside the first pond",()=>{
   const layout=new PondLayout(7189);
+  const forward=new Vector3(0,0,-1);
+  assert.ok(!layout.wet(0,3));
+  assert.ok(layout.dryClearing(new Vector3(0,0,3-3.33),forward));
+  assert.ok(layout.wet(8,0));
+  assert.ok(!layout.dryClearing(new Vector3(8,0,0),forward));
+});
+
+test("the pond under the study's starting pack stays put across streaming and every tree has a dry site",()=>{
+  const layout=new PondLayout(7189,true);
   const opening=layout.depth(8,1.7);
   assert.ok(opening>0 && layout.wet(6.75,-5.6) && layout.wet(10.5,-7.8));
   const charts=new Set(), widths=new Set();
@@ -67,16 +76,16 @@ test("ripples travel, pigment remains world-locked through diagonal motion and c
   field.disturb(0,0,.56,.7,1);
   field.update(1/30);
   const center=sample(0,0,2);
-  assert.ok(center>0);
+  assert.ok(center>128);
   for(const [x,z] of [[4,4],[-4,4],[4,-4],[0,0]]){
     field.follow(x,z);
     assert.equal(sample(0,0,2),center);
   }
   for(let i=0;i<12;i++)field.update(1/30);
-  assert.ok(sample(0,0,2)<center && sample(.5,0,2)>0);
+  assert.ok(sample(0,0,2)<center && sample(.5,0,2)>128);
   assert.ok(Math.abs(sample(1,0,0)-128)>3);
   for(let i=0;i<370;i++)field.update(1/30);
-  assert.ok(pixels.every((v,i)=>v===(i%4<2?128:0)));
+  assert.ok(pixels.every((v,i)=>v===(i%4<3?128:0)));
   const settled=field.texture.version;
   field.update(.05);
   assert.equal(field.texture.version,settled);
@@ -92,7 +101,13 @@ test("only droplets landing in a pond feed the underwater plume, including bleed
     assert.equal(spill.pools.length,0);
   }
   ponds.field.update(1/30);
-  assert.ok(ponds.field.texture.image.data.some((v,i)=>i%4===2 && v>0));
+  const pixels=ponds.field.texture.image.data;
+  assert.ok(pixels.some((v,i)=>i%4===2 && v>128));
+  spill.ichor("split",new Vector3(12,0,0),0);
+  assert.equal(spill.pools.length,0);
+  ponds.field.update(1/30);
+  assert.ok(pixels.some((v,i)=>i%4===2 && v<128));
+  assert.ok(pixels.some((v,i)=>i%4===2 && v>128));
   for(const deposit of [0,.12])
     spill.land({p:new Vector3(20,0,11),v:new Vector3(),radius:.03,deposit});
   assert.equal(spill.film.count,1);

@@ -82,6 +82,7 @@ import { createGround, groundY } from "./world";
 import { Meadow } from "./meadow";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
+const pondAssets=import("./ponds");
 await paintLoadingProgress(32);
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
@@ -329,12 +330,12 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
-const pondModule=devFixtures ? await import("./ponds") : undefined;
+const {Ponds,pondFoley}=await pondAssets;
 let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
 const pondEnemies=el("pond-enemies") as HTMLInputElement;
 pondEnemies.onchange=()=>{
-  if(!ponds)return;
+  if(!waterStudy())return;
   pondEnemies.blur();
   clearEnemies();
   queued=0;
@@ -358,6 +359,7 @@ aimLeadControl.oninput = () => {
   fixtureAimLead = aimLeadControl.valueAsNumber;
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
+const waterStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
 let meadow:Meadow | undefined;
@@ -392,7 +394,7 @@ function applyStudyTime() {
   syncWorldLighting();
 }
 studyTime.oninput=applyStudyTime;
-studyTime.onpointerup=()=>{if(ponds)studyTime.blur();};
+studyTime.onpointerup=()=>{if(waterStudy())studyTime.blur();};
 studyBake.onchange=()=>{if(bakeStudy())dayNight.uniform.value.surfaceBake=studyBake.checked ? 1 : 0;};
 el("lighting-study").onkeydown=e=>{
   if(e.key!=="Escape")e.stopPropagation();
@@ -497,6 +499,9 @@ const shadows = new FigureShadows(scene,trees.slots);
 const impactPrograms = new ImpactPrograms(resolve,scene,camera);
 function bossFootfall(point:T.Vector3,kind:PawContact,yaw:number,pace:number){
   groundDirt.pawContact(point,kind,yaw,pace);
+  const force=kind==="land" ? 1.55 : kind==="push" ? 1.1 : .56+.25*Math.min(1,pace/6);
+  if(ponds?.impact(point,force,kind==="land" ? .88 : .5,Math.sin(yaw),Math.cos(yaw)))
+    sound.splash(point,force);
   if(meadow?.root.visible)meadow.grid.press(point,-Math.sin(yaw)*pace,-Math.cos(yaw)*pace,
     kind==="land" ? 1.5 : .85,1.18,clock);
 }
@@ -596,9 +601,9 @@ const ui = (state: Mode) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
-  const waterStudy=!!ponds && state==="playing";
-  game.toggleAttribute("data-ponds",waterStudy);
-  el("lighting-study").hidden = !studying && !waterStudy;
+  const waterControls=waterStudy() && state==="playing";
+  game.toggleAttribute("data-ponds",waterControls);
+  el("lighting-study").hidden = !studying && !waterControls;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -664,7 +669,7 @@ function queueWaveLesson(touch: boolean) {
   return true;
 }
 function announceWave() {
-  if(ponds)return;
+  if(waterStudy())return;
   waveLabel.textContent = "Wave " + romans(wave);
   waveEntrance?.cancel();
   waveEntrance = waveLabel.parentElement!.animate([
@@ -810,7 +815,7 @@ function nextWave(staged = false) {
   wave++;
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
-  if(ponds)wave=fixture!.wave;
+  if(waterStudy())wave=fixture!.wave;
   else dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
@@ -831,6 +836,12 @@ function nextWave(staged = false) {
       dirt:bossFootfall,
       crawl(point,direction,pace,scale,hand){
         groundDirt.crawl(point,direction,pace,scale,hand);
+        // Many hands touch down together. Disturb the shared water grid for
+        // each one and reserve the large spray sheets for attacks and charges.
+        if(ponds?.wet(point.x,point.z)){
+          if(!hand && pace>7)ponds.impact(point,.67,.42,-direction.x,-direction.z);
+          else ponds.field.disturb(point.x,point.z,(hand ? .2 : .42)*scale,hand ? .17 : .33);
+        }
         if(meadow?.root.visible)meadow.grid.press(point,direction.x*pace,direction.z*pace,
           (hand ? .4 : .89)*scale,hand ? .84 : 1.25,clock);
       },
@@ -852,7 +863,7 @@ function nextWave(staged = false) {
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   waveSize = queued;
-  if(ponds && staged){
+  if(waterStudy() && staged){
     addEnemy(3,player.x-1.25,player.z-7.3);
     addEnemy(2,player.x+2.5,player.z-9.5);
     queued-=2;
@@ -973,9 +984,12 @@ function postBossRewardSite(corpse:T.Vector3){
   const ahead=new T.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
   const right=new T.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
   camera.updateMatrixWorld();
-  for(const distance of [1.25,2.4,3.6,5])for(const lateral of [0,1.8,-1.8,3.3,-3.3]){
+  // Consider farther sites along the bank if the fight ends in a pond.
+  for(const distance of [1.25,2.4,3.6,5,7,9,11,13])for(const lateral of [0,1.8,-1.8,3.3,-3.3,5.5,-5.5,8,-8,11,-11]){
+    if(!ponds && (distance>5 || Math.abs(lateral)>3.3))continue;
     if(distance<2 && Math.abs(lateral)<1.5)continue;
     const p=player.clone().addScaledVector(ahead,distance).addScaledVector(right,lateral);
+    if(ponds && !ponds.layout.dryClearing(p,ahead))continue;
     const roof=p.clone().addScaledVector(ahead,1.5);roof.y=2.54;
     const screen=roof.clone().project(camera);
     const sightline=new T.Line3(camera.position,roof);
@@ -1528,7 +1542,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || ponds) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || waterStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -3508,7 +3522,7 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if (fatalBossCut || elderEncounterActive() || (ponds && !pondEnemies.checked)) return;
+  if (fatalBossCut || elderEncounterActive() || (waterStudy() && !pondEnemies.checked)) return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3558,8 +3572,8 @@ function clearEnemies() {
 }
 function reset() {
   ponds?.dispose();
-  ponds=pondModule && fixture?.id==="water" ? new pondModule.Ponds(terrainSeed,shadows) : undefined;
-  sound.setPond(ponds ? pondModule?.pondFoley : undefined);
+  ponds=!fixture || waterStudy() ? new Ponds(terrainSeed,shadows,waterStudy()) : undefined;
+  sound.setPond(ponds ? pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
   pondEnemies.checked=true;
   nextSkidSplash=0;
@@ -3575,7 +3589,7 @@ function reset() {
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
-  if(bakeStudy() || ponds){
+  if(bakeStudy() || waterStudy()){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }
@@ -3678,7 +3692,7 @@ function reset() {
     carry: 0,
     brace: 0,
   });
-  if(ponds)player.set(8,0,1.7);
+  if(waterStudy())player.set(8,0,1.7);
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
@@ -3837,7 +3851,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !ponds) {
+  if (mode === "playing" && !bakeStudy() && !practice && !waterStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);

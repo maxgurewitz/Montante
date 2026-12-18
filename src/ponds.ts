@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Figure } from "./figures";
+import type { BloodPigment } from "./enemyWounds";
 import type { FigureShadows } from "./shadows";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -168,14 +169,15 @@ void main(){
     vec4 silhouette=texture2D(reflections,q+bend*vec2(.12,.18));
     color=mix(color,silhouette.rgb*light*.48,.79*silhouette.a);
   }
-  // Warped fronts separate a dark centre from fine, curling red veils.
+  // Warped fronts separate a dark centre from fine, curling veils.
   vec2 turbulence=curl.rg-.5;
   vec2 drift=texture2D(eddies,(p+.7*turbulence+breeze*.52)/2.76).rg-.5;
   vec2 flow=uv+.5+(.86*turbulence+.35*drift+.20*slope)/${waterSpan}.;
-  float dye=texture2D(field,flow).b*activeArea;
+  float dye=(texture2D(field,flow).b-128./255.)*2.*activeArea;
   float veins=clamp(1.+1.8*drift.x+1.35*turbulence.y-.54*curl.a,.14,2.);
-  float density=dye*veins;
+  float density=abs(dye)*veins;
   vec3 blood=mix(vec3(.206,.004,.007),vec3(.037,.0008,.003),smoothstep(.025,.55,density));
+  if(dye<0.)blood=mix(vec3(.002,.078,.075),vec3(.0004,.006,.008),smoothstep(.025,.55,density));
   color=mix(color,blood*(light+.09),.96*(1.-exp(-8.*density)));
   float gleam=.14*pow(sun,22.)+1.65*pow(sun,294.);
   // Even outside the sun's specular cone a passing wave has a bright
@@ -210,9 +212,10 @@ export class Ponds {
   private readonly projection=new T.Matrix4();
   private readonly pose=new T.Object3D();
   readonly mesh:T.InstancedMesh<T.PlaneGeometry,T.ShaderMaterial>;
-  readonly bleed=(p:T.Vector3,radius:number,deposit:number)=>{
+  readonly bleed=(p:T.Vector3,radius:number,deposit:number,pigment:BloodPigment="red")=>{
     if(!this.layout.wet(p.x,p.z))return false;
-    this.field.disturb(p.x,p.z,.16+radius*4,.04+radius*1.5,.27+radius*10+deposit*7);
+    const ink=(.27+radius*10+deposit*7)*(pigment==="teal" ? -1 : 1);
+    this.field.disturb(p.x,p.z,.16+radius*4,.04+radius*1.5,ink);
     return true;
   };
   readonly wet=(x:number,z:number)=>this.layout.wet(x,z);
@@ -241,8 +244,8 @@ export class Ponds {
       }
     }
   }
-  constructor(seed:number,shadows:FigureShadows){
-    this.layout=new PondLayout(seed);
+  constructor(seed:number,shadows:FigureShadows,study=false){
+    this.layout=new PondLayout(seed,study);
     for(const tex of [this.atlas,this.eddies,this.bed]){
       tex.minFilter=tex.magFilter=T.LinearFilter;
       tex.wrapS=tex.wrapT=T.RepeatWrapping;
