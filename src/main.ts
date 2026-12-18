@@ -757,7 +757,7 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
     fig,
     hp: hitsBySize[species.sizeClass],
     damage: Math.round(
-      species.damage * (1 + Math.min(0.8, Math.max(0, wave - 1) * 0.06)),
+      species.damage * (1 + Math.min(0.6, Math.max(0, wave - 1) * 0.03)),
     ),
     phase: variant * 0.7,
     timer: 0.65 + Math.random(),

@@ -114,7 +114,7 @@ export const bestiary = [
     tailSegments: 5,
     size: 1.41,
     sizeClass: "large",
-    damage: 24,
+    damage: 20,
     frequency: 1,
     mass: 2.05,
     releaseAt: .46,
