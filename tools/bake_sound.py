@@ -265,11 +265,11 @@ def bull_cue(family, i, low, human, delay, level):
     strain = np.pad(strain, (0, length-len(strain)))
     energy = np.sqrt(np.convolve(low**2, np.ones(800)/800, mode="same"))
     strain *= level * (.18+.82*np.sqrt(energy/energy.max()))
-    # A fraction of a millisecond of pitch modulation from the same
-    # performance adds a catch to the vowel without a regular pulse.
-    t = np.arange(length)
-    mix = np.interp(t + .00030*RATE*strain, t, low) + strain
-    voice = np.tanh(mix*1.08)
+    # Tame the nasal upper harmonics of the recordings before mixing.
+    hz = np.fft.rfftfreq(length, 1/RATE)
+    gain = 1 - .57*np.exp(-.5*((hz-730)/280)**2)
+    low = np.fft.irfft(np.fft.rfft(low)*gain, n=length)
+    voice = low + strain
     peak = min(.84, .224*np.max(np.abs(voice))/np.sqrt(np.mean(voice**2)))
     add("bull"+family+str(i), voice, clean_peak=peak)
 
@@ -283,6 +283,7 @@ lows = [
     ("low2", .94, 1.42, .63),
 ]
 cries = [6.52, 36.78, 41.07, .30, 26.70]
+gasps = [57.89, 58.24, 58.53, 62.74, 62.21]
 for i, (name, start, vowel, rate) in enumerate(lows):
     def low(at, length, contour, rise, fall):
         return pitched_note(name, at, length, np.array(contour)*rate, rise, fall)
@@ -292,25 +293,31 @@ for i, (name, start, vowel, rate) in enumerate(lows):
     stalk = low(start, [1.66,1.48,1.83,1.72,1.54][i], [.97,1.04,.87,.75], .14, .32)
     bull_cue("Stalk", i, stalk, pitched_note("groan", .05*i, 1.53,
              [.76,.84,.66], .21,.44), .06,.25)
-    warning = low(start+.11, 1.38, [.91,1.05,1.14,1.08], .09,.22)
+    warning = low(start+.07, 1.38, [.95,1.03,1.07,1.02], .09,.22)
     bull_cue("Warning", i, warning, pitched_note("wounded", cries[i], 1.05,
-             [.54,.64,.70], .18,.19), .22,.43)
+             [.54,.64,.70], .18,.19), .22,.29)
 
-    # The quick toss has a clipped grunt. The charge sustains the same
-    # open vowel past the human effort, with a rough falling release.
-    attack = low(vowel, [.76,.72,.84,.79,.68][i], [1.08,1.22,.93,.72], .026,.21)
-    bull_cue("Attack", i, attack, pitched_note("wounded", cries[(i+1)%5]+.09, .61,
-             [.60,.71,.53], .04,.17), .025,.44)
-    charge = low(vowel-.15, [1.34,1.22,1.48,1.37,1.19][i], [1.05,1.17,1.12,1.03,.73], .05,.28)
+    # Use the lower, breathier take for quick tosses and hits. The
+    # pitch falls as the grunt gives way to an exhale.
+    attack = pitched_note("deepLow", [.12,.19,.34,.08,.25][i],
+             [.76,.72,.84,.79,.68][i], [1.04,.86,.74,.64], .026,.23)
+    grunt = pitched_note("wounded", gasps[i], .49, [.56,.56,.50], .015,.14)
+    breath = pitched_note("filmEfforts", [1.58,2.22,1.60,2.24,1.62][i], .44, [.63,.56], .048,.18)
+    bull_cue("Attack", i, attack, layer((0,1,grunt),(.15,1.45,breath)), .075,.24)
+
+    charge = low(vowel-.24, [1.34,1.22,1.48,1.37,1.19][i], [1.02,1.09,1.06,.93,.76], .05,.28)
     bull_cue("Charge", i, charge, pitched_note("wounded", cries[(i+2)%5], 1.16,
-             [.58,.67,.57], .14,.25), .10,.45)
+             [.58,.65,.57], .14,.25), .10,.31)
 
-    hurt = low(vowel+.07, .52, [1.21,1.34,1.08,.77], .013,.17)
-    bull_cue("Hurt", i, hurt, pitched_note("wounded", cries[(i+4)%5], .48,
-             [.73,.79,.62], .023,.14), 0,.52)
+    hurt = pitched_note("deepLow", [.94,.29,.80,.15,1.10][i], .52,
+             np.array([1,.92,.72])*[.97,1.03,.89,1.10,.94][i], .028,.24)
+    gasp = pitched_note("wounded", gasps[(i+2)%5], .44, [.61,.54,.52], .013,.17)
+    breath = pitched_note("filmEfforts", 1.59+.012*i, .46, [.64,.55], .017,.16)
+    bull_cue("Hurt", i, hurt, layer((0,1,gasp),(.046,1.6,breath)), 0,.32)
+
     dying = low(start+.035, 2.14, [1.19,1.07,.87,.69,.58], .055,.48)
     bull_cue("Death", i, dying, pitched_note("wounded", cries[(i+3)%5]+.06, 2.26,
-             [.75,.66,.56,.48], .26,.46), .10,.57)
+             [.75,.66,.56,.48], .26,.46), .10,.47)
 
     # The two halves of the hoof land just apart. Ground contact is mixed
     # separately at runtime so the same hoof sounds different on gravel.
