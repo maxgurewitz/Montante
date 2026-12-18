@@ -3,10 +3,10 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Frustum, Group, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } from "three";
 
-let server, MeadowGrid, groundY, groundSurface;
+let server, MeadowGrid, meadowOpening, groundY, groundSurface;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({MeadowGrid}=await server.ssrLoadModule("/src/meadow.ts"));
+  ({MeadowGrid,meadowOpening}=await server.ssrLoadModule("/src/meadow.ts"));
   ({groundY}=await server.ssrLoadModule("/src/world.ts"));
   ({groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts"));
 });
@@ -117,6 +117,23 @@ test("the fixture starts in a dense seeded stand with open paths, even after rec
     const fresh=nearby(grid,7.5,6.4,1.8);
     assert.deepEqual(fresh.map(({dx,dz})=>[dx,dz]),roots);
     assert.ok(fresh.every(s=>s.bend===0 && s.cut===2));
+  }finally{site.material.dispose();}
+});
+
+test("the opening melee target and its first sidestep have stalks to catch wounds and killing sprays",()=>{
+  const site=groundSurface(7189), grid=new MeadowGrid(7189,site);
+  const {x,z,targetDistance}=meadowOpening;
+  try{
+    site.cover.update(0,0);
+    grid.stream(x,z);
+    const target=v(x,1,z-targetDistance);
+    grid.stain(target,v(-1,0,0),1,false);
+    const stained=(p,time)=>nearby(grid,p.x,p.z,2.2).filter(({tile,i})=>
+      tile.pigment.getY(i)>0 && tile.pigment.getW(i)>=time);
+    assert.ok(stained(target,1).length>=3);
+    target.x+=1;
+    grid.stain(target,v(1,0,0),2,true);
+    assert.ok(stained(target,2).length>=15);
   }finally{site.material.dispose();}
 });
 

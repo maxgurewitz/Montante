@@ -74,7 +74,7 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 The [terrain and tree lighting study](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view. The normal game advances the sky automatically.
 
-The [tall grass fixture at sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=tall-grass&hour=17.65) shares these controls under **Light**. Switch off **Enemies** to inspect the same stand at different hours. The grass uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
+The [tall grass fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=tall-grass) starts with a goat directly ahead among the stalks. Hit it to compare a wound with a killing blow. More enemies approach from offscreen. Switch off **Enemies** to inspect the blood left on the grass, then use **Light** to compare the same patch at different hours. The grass uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or tall grass geometry and spacing. It rebuilds the ground horizons, tree visibility and tall grass lighting in `src/light-bakes/`.
 

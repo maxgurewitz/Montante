@@ -78,7 +78,7 @@ import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
-import { Meadow } from "./meadow";
+import { Meadow, meadowOpening } from "./meadow";
 
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
@@ -350,11 +350,18 @@ meadowGrass.onclick=()=>{
   meadow.root.visible=!meadow.root.visible;
   meadowGrass.ariaPressed=String(meadow.root.visible);
 };
-function startMeadowPack(){
-  // Use the ordinary spawn queue, but stay in the same meadow and light.
+function startMeadowPack(opening=false){
   queued=waveSize=3;
   spawnDelay=0;
   intermission=0;
+  if(opening){
+    // Stage one two-hit target among the stalks before the first frame.
+    // All live reinforcements still enter from outside the camera.
+    const goat=bestiary.findIndex(entry=>entry.species==="goat");
+    const target=addEnemy(goat,player.x,player.z-meadowOpening.targetDistance);
+    target.attackSide=-1; // Circle into the tall stand, away from the bare path.
+    queued--;
+  }
 }
 meadowPack.onclick=()=>{
   if(!meadow || mode!=="playing")return;
@@ -803,12 +810,17 @@ function spawn() {
   }
   if (!ok) return false;
   if (drill===undefined) spawnBag.splice(slot, 1);
+  addEnemy(form,x,z,drill===0);
+  return true;
+}
+function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
+  const species=bestiary[form];
   const variant = form + bestiary.length * Math.floor(Math.random() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
   fig.root.rotation.y = angle(player.x - x, player.z - z);
   scene.add(fig.root);
-  enemies.push({
+  const enemy:Enemy={
     fig,
     hp: hitsBySize[species.sizeClass],
     damage: Math.round(
@@ -823,13 +835,14 @@ function spawn() {
     velocity: new T.Vector3(),
     attackSide: Math.random()<.5 ? 1 : -1,
     voiceIn: form===vultureForm ? .42 : form===0 ? .65+Math.random()*.65 : .75 + Math.random()*3.1,
-    ordinaryBeforeHeavy: drill===0 ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
+    ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
     pace: Math.min(
       4.15,
       bestiary[fig.form].pace + wave * 0.115 + Math.random() * 0.25,
     ),
-  });
-  return true;
+  };
+  enemies.push(enemy);
+  return enemy;
 }
 function spawnFirstPack() {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
@@ -846,7 +859,7 @@ function nextWave(staged = false) {
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
-  if (meadow) { startMeadowPack(); hud(); return; }
+  if (meadow) { startMeadowPack(staged); hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -3654,7 +3667,7 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
-  else if(meadow) player.set(7.5,0,6.4);
+  else if(meadow) player.set(meadowOpening.x,0,meadowOpening.z);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
