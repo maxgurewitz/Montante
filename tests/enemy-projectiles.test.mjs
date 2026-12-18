@@ -776,22 +776,25 @@ test("the Minotaur's skin crosses the jaw and elbows in bind pose and its lower 
     assert.equal(material.uniforms.creaturePlate,enemyAtlas("./creatures/bull.webp"));
     assert.equal(material.uniforms.humanPlate,enemyAtlas("./creatures/centipede.webp"));
   }
-  for(const bone of [bull.jaw,...bull.forearms]){
-    assert.ok(bone.node.position.equals(bone.node.children[0].material.uniforms.hideOffset.value));
-  }
-  for(const {node} of bull.forearms){
+  for(const {node} of [bull.jaw,...bull.forearms]){
     const {material,geometry}=node.children[0];
+    assert.ok(node.position.equals(material.uniforms.hideOffset.value));
     assert.equal(material.uniforms.garmentTurn.value,node.quaternion);
     assert.ok(geometry.getAttribute("parentBind").array.some((v,i)=>i%3===0 && v>0 && v<1));
   }
   const jaw=bull.jaw.node, finish=jaw.children[0].geometry.getAttribute("finish");
-  assert.ok(finish.array.some((v,i)=>i%2===0 && v===-8));
+  const centers=jaw.children[0].geometry.getAttribute("center");
+  let lipWidth=0;
+  for(let i=0;i<finish.count;i++)if(finish.getX(i)===-8)
+    lipWidth=Math.max(lipWidth,2*Math.abs(centers.getX(i)));
+  assert.ok(lipWidth>.24 && lipWidth<.29);
   const chin=()=>bull.head.node.worldToLocal(jaw.localToWorld(new Vector3(0,0,-.49)));
   bull.animate(1,0,-1,1,0);
   const rest=chin();
   bull.callGape=1;
   bull.animate(1,0,-1,1,0);
-  assert.ok(rest.y-chin().y>.2);
+  const drop=rest.y-chin().y;
+  assert.ok(drop>.2 && drop<.24);
 });
 
 for(const species of ["vulture","jackal","minotaur"])

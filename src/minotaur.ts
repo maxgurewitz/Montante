@@ -31,12 +31,12 @@ function skull(s:Sculpt) {
     const orbit=ridge(u-.127,.078)*ridge(y-.309,.059);
     const cheek=ridge(u-.175,.105)*ridge(y-.224-.094*u,.071);
     const nose=ridge(u,.064+.12*smooth(.28-y,0,.19))*ridge(y-.194,.137);
-    const muzzle=exp(-((u/.172)**4))*ridge(y-.116,.087);
-    const sneer=ridge(u-.12-.56*(.2-y),.016)*ridge(y-.152,.09);
+    const muzzle=exp(-((u/.149)**4))*ridge(y-.116,.087);
+    const sneer=ridge(u-.101-.41*(.2-y),.016)*ridge(y-.152,.09);
     const furrow=ridge(y-.432,.11)*ridge(u,.18)*sin(167*y+3*cos(12*x));
     const relief=.092*brow-.041*orbit+.063*cheek+.094*nose+.124*muzzle-.027*sneer+.004*furrow;
     // Sweep the underside back into the palate above the moving lip.
-    const palate=.145*(1-smooth(t,0,.34))*smooth(cos(a),.12,.78);
+    const palate=.141*(1-smooth(t,0,.34))*smooth(cos(a),.32,.83);
     return [x,y+palate,r.y-r.z*cos(a)-relief*smooth(cos(a),.21,.87)];
   },flesh);
   mane(s,"head");
@@ -88,29 +88,38 @@ function skull(s:Sculpt) {
 function mouth(s:Sculpt,lower:boolean) {
   const sign=lower ? -1:1;
   if(lower){
+    // Wrap the throat around behind the tongue. Its upper edge stays on
+    // the palate as the lower corners follow the jaw through a roar.
+    s.shell(32,9,(a,t)=>{
+      const fold=sin(PI*t);
+      return [(.124-.018*fold)*sin(a),.111*t,
+        -.429+.037*fold+.139*abs(cos(a))*(cos(a)>0 ? 1 : .7)];
+    },a=>new T.Color(0x210c10).lerp(new T.Color(0x512322),abs(sin(a))**6));
+    s.bindJoint(.012,.091);
+    for(const p of s.splats)p.skin="mouth";
     s.loft([[0,.04,.028,.119,.085],[0,-.011,-.124,.228,.135],
-      [0,-.061,-.296,.204,.082],[0,-.057,-.422,.153,.072],
-      [0,-.069,-.485,.099,.05],[0,-.071,-.519,.026,.013]],flesh,28,22);
+      [0,-.046,-.296,.192,.083],[0,-.035,-.422,.134,.064],
+      [0,-.041,-.485,.083,.046],[0,-.047,-.518,.026,.013]],flesh,28,22);
   }
   const lining=s.splats.length;
-  const gum=.05+.053*sign;
-  s.loft([[0,.027,-.162,.143,.116],[0,gum,-.31,.153,.044],
-    [0,gum,-.439,.139,.029],[0,gum,-.51,.105,.019]],0x200a0f,18,13);
-  if(lower)s.loft([[0,.032,-.24,.075,.052],[0,.042,-.36,.106,.046],
-    [0,.028,-.43,.091,.028],[0,.018,-.477,.065,.011]],0x67272d,16,13);
+  const gum=.054+.041*sign;
+  s.loft([[0,.027,-.162,.134,.105],[0,gum,-.31,.122,.037],
+    [0,gum,-.439,.104,.024],[0,gum,-.51,.078,.015]],0x200a0f,18,13);
+  if(lower)s.loft([[0,.032,-.24,.066,.043],[0,.038,-.36,.077,.032],
+    [0,.03,-.43,.064,.022],[0,.026,-.473,.046,.01]],0x67272d,16,13);
   const lip:TubeRing[]=[];
   for(let i=-6;i<=6;i++){
     const u=i/6;
-    lip.push([.175*u,.058+sign*(.041-.011*u*u)+.004*cos(u*8)-.012*u*u,
-      -.543+.156*u*u+(lower ? .027 : 0),.023,.025]);
+    lip.push([.13*u,.058+sign*(.031-.01*u*u)+.003*cos(u*8)-.012*u*u,
+      -.543+.119*u*u+(lower ? .027 : 0),.018,.019]);
   }
   s.loft(lip,0x462926,11,26);
   for(let i=-4;i<=4;i++){
-    const u=(i+(lower ? .33 : 0))/4.5, x=.147*u, z=-.529+.108*u*u+(lower ? .014 : 0);
-    const root=.054+sign*.049-.009*u*u;
-    const long=abs(i)===3, length=(long ? .081 : .051)+.007*sin(i*11+sign);
-    s.loft([[x,root,z,.018,.014],[x,root-sign*.025,z-.005,.018,.014],
-      [x*.98,root-sign*length,z-(long ? .017 : .008),long ? .004 : .013,.006]],
+    const u=(i+(lower ? .33 : 0))/4.5, x=.108*u, z=-.529+.084*u*u+(lower ? .014 : 0);
+    const root=.054+sign*.037-.008*u*u;
+    const long=abs(i)===3, length=(long ? .061 : .038)+.005*sin(i*11+sign);
+    s.loft([[x,root,z,.013,.011],[x,root-sign*.018,z-.005,.013,.011],
+      [x*.98,root-sign*length,z-(long ? .013 : .006),long ? .003 : .01,.005]],
     (a,t)=>new T.Color(0x765137).lerp(new T.Color(0xd6bb8e),t*.83),8,6);
   }
   for(let i=lining;i<s.splats.length;i++)s.splats[i].skin="mouth";

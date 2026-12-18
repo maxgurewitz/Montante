@@ -362,9 +362,14 @@ export class Figure {
             beastDimensions(kind as EnemyPart, form),
           )
         : undefined;
+      // Keep guard rings and eyelids distinct, and the Minotaur's jaw on
+      // the same hinged surface at every viewing distance.
+      const detailedFace = beast && (
+        (kind === "head" && (form === vultureForm || jackal || form === 0)) ||
+        (kind === "jaw" && form === 0)
+      );
       node.add(
-        // Body-sized LOD cells would fill the guard rings and merge the eyelids.
-        acquire(geometryKey, kind !== "weapon" && !(beast && (form === vultureForm || jackal || form===0) && kind === "head"), () =>
+        acquire(geometryKey, kind !== "weapon" && !detailedFace, () =>
           beast
             ? buildEnemyPart(kind as EnemyPart, form, index, side, layout)
             : buildHeroPart(kind as HeroPart, side),
@@ -1097,8 +1102,7 @@ export class Figure {
       smooth(a, (releaseAt + contactAt) / 2, contactAt) *
       (1 - smooth(a, recoverAt, 0.95));
     this.jaw!.node.rotation.x = -(
-      0.095 +
-      0.045 * breath +
+      (bull ? .04 + .024 * breath : .095 + .045 * breath) +
       0.14 * gait +
       0.66 * wind +
       0.3 * release -
@@ -1107,7 +1111,8 @@ export class Figure {
     if(bull){
       // Keep the horn toss intact, but let a continuing roar hold the jaw
       // open through the follow-through and let short grunts part the lips.
-      this.jaw!.node.rotation.x=Math.min(this.jaw!.node.rotation.x,-.04-.61*this.callGape);
+      const gape=Math.max(-this.jaw!.node.rotation.x,.04+.61*this.callGape);
+      this.jaw!.node.rotation.x=-Math.min(.55,.78*gape);
     }
     const recoil =
       smooth(a, contactAt, recoverAt) * (1 - smooth(a, recoverAt, 1));
