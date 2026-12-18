@@ -71,7 +71,7 @@ export const bestiary = [
     hip: 1.39,
     pitch: -0.9,
     attackTime: 1.36,
-    lunge: 6.7,
+    lunge: 4,
   },
   {
     species: "hyena",
@@ -89,7 +89,7 @@ export const bestiary = [
     hip: 1.14,
     pitch: -0.78,
     attackTime: 3.25,
-    lunge: 4.2,
+    lunge: 2,
   },
   {
     species: "monkey",
