@@ -6,7 +6,6 @@ import { Chaff, meadowMaterial, meadowRange, stalkGeometry, stalkHeight } from "
 import { noise } from "./groundSurface";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
-export const meadowOpening={x:7.5,z:6.4,targetDistance:1.8} as const;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
 export {pitch as meadowPitch};
 const contactReach=4, reach=Math.ceil(meadowRange.horizon/span), width=2*reach+1;

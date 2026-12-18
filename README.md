@@ -42,7 +42,7 @@ Normal games use the same strafing, backward steps, turning steps and contextual
 
 Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.
 
-In [Rear step-through](https://maxgurewitz.github.io/Montante/qa/?fixture=rear-strike), press **Strike behind** for a turn from the current guard, or aim behind either shoulder with the mouse or attack stick. The fighter turns under a raised sword, cuts across the target and finishes facing it. Choose **High view** and enable **Hit trail** to compare the active tip path with an ordinary forward cut. Regular play uses this step-through. The **Footwork** fixture keeps the original full spin for comparison.
+When aiming behind you in normal play, the fighter steps under the raised sword, cuts across the target and finishes facing it. The **Footwork** fixture keeps the original full spin for comparison.
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
@@ -74,7 +74,7 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 The [terrain and tree lighting study](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view. The normal game advances the sky automatically.
 
-The [tall grass fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=tall-grass) starts with a goat directly ahead among the stalks. Hit it to compare a wound with a killing blow. More enemies approach from offscreen. Switch off **Enemies** to inspect the blood left on the grass, then use **Light** to compare the same patch at different hours. The grass uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
+Tall grass in normal play uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or tall grass geometry and spacing. It rebuilds the ground horizons, tree visibility and tall grass lighting in `src/light-bakes/`.
 

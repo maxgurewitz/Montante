@@ -78,7 +78,7 @@ import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
-import { Meadow, meadowOpening } from "./meadow";
+import { Meadow } from "./meadow";
 
 const el = (id: string) => document.getElementById(id)!;
 const game = el("game");
@@ -296,8 +296,6 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "rear-strike", label: "Rear step-through", wave: 2 },
-  { id: "tall-grass", label: "Tall grass meadow", wave: 1 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain and tree lighting", wave: 1 },
   { id: "chimera", label: "Chimera boss", wave: 5 },
@@ -320,7 +318,7 @@ let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // The comparison switch belongs to fixtures. Leaving a study must restore
 // the same guard, footwork and swing selection as the published game.
-const canCompareStyles = () => devFixtures && !!fixture && !rearStudy();
+const canCompareStyles = () => devFixtures && !!fixture;
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
@@ -332,90 +330,13 @@ aimLeadControl.oninput = () => {
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
 const lightingStudy = () => fixture?.id === "lighting-study";
-const meadowStudy = () => devFixtures && fixture?.id === "tall-grass";
-const rearStudy = () => devFixtures && fixture?.id === "rear-strike";
-const footworkStudy = () => fixture?.id === "footwork" || rearStudy();
+const footworkStudy = () => fixture?.id === "footwork";
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
-const meadowView=el("meadow-view");
-const meadowGrass=el("meadow-grass");
-const meadowPack=el("meadow-pack") as HTMLButtonElement;
-const meadowLight=el("meadow-light");
-meadowLight.onclick=()=>{
-  meadowLight.ariaExpanded=String(meadowLight.ariaExpanded!=="true");
-  el("lighting-study").hidden=meadowLight.ariaExpanded!=="true";
-};
-meadowView.onclick=()=>{ meadowView.ariaPressed=String(meadowView.ariaPressed!=="true"); };
-meadowGrass.onclick=()=>{
-  if(!meadow)return;
-  meadow.root.visible=!meadow.root.visible;
-  meadowGrass.ariaPressed=String(meadow.root.visible);
-};
-function startMeadowPack(opening=false){
-  queued=waveSize=3;
-  spawnDelay=0;
-  intermission=0;
-  if(opening){
-    // Stage one two-hit target among the stalks before the first frame.
-    // All live reinforcements still enter from outside the camera.
-    const goat=bestiary.findIndex(entry=>entry.species==="goat");
-    const target=addEnemy(goat,player.x,player.z-meadowOpening.targetDistance);
-    target.attackSide=-1; // Circle into the tall stand, away from the bare path.
-    queued--;
-  }
-}
-meadowPack.onclick=()=>{
-  if(!meadowStudy() || mode!=="playing")return;
-  const enabled=meadowPack.ariaPressed!=="true";
-  meadowPack.ariaPressed=String(enabled);
-  if(enabled)startMeadowPack();
-  else {
-    queued=waveSize=0;
-    clearEnemies();
-  }
-};
 const stanceView = el("stance-view");
 const stanceSlow = el("stance-slow");
 const stanceFreeze = el("stance-freeze");
 const stanceCloak = el("stance-cloak");
-const stanceRear = el("stance-rear") as HTMLButtonElement;
-const stanceTrail = el("stance-trail");
-let hitTrail: ReturnType<typeof makeHitTrail> | undefined;
-function makeHitTrail() {
-  // Read only the clipped collision samples. Never connect a recovery
-  // or windup to the next pass, even if the player keeps the stick down.
-  const points=new T.BufferAttribute(new Float32Array(2048*3),3).setUsage(T.DynamicDrawUsage);
-  const geometry=new T.BufferGeometry().setAttribute("position",points);
-  const line=new T.Line(geometry,new T.LineBasicMaterial({color:0xffda86,depthWrite:false}));
-  line.frustumCulled=false;
-  line.visible=false;
-  scene.add(line);
-  let count=0;
-  return {
-    clear(){ count=0;line.visible=false; },
-    show(visible:boolean){ line.visible=visible && count>1; },
-    append(start:T.Vector3,end:T.Vector3){
-      if(count>=points.count)return;
-      if(!count)points.setXYZ(count++,start.x,start.y,start.z);
-      points.setXYZ(count++,end.x,end.y,end.z);
-      geometry.setDrawRange(0,count);
-      points.needsUpdate=true;
-      line.visible=stanceTrail.ariaPressed==="true";
-    },
-  };
-}
-stanceTrail.onclick=()=>{
-  stanceTrail.ariaPressed=String(stanceTrail.ariaPressed!=="true");
-  hitTrail?.show(stanceTrail.ariaPressed==="true");
-};
-stanceRear.onclick=()=>{
-  if(!rearStudy() || swing>=0 || flight || leapStrike())return;
-  const yaw=hero.root.rotation.y;
-  const origin=player.clone().project(camera);
-  const behind=player.clone().add(new T.Vector3(Math.sin(yaw),0,Math.cos(yaw))).project(camera);
-  const input=new T.Vector2((behind.x-origin.x)*camera.aspect,origin.y-behind.y).normalize();
-  strike(input.x,input.y);
-};
 const cloak = hero.root.getObjectByName("cape")!;
 const stanceViews = ["Low view", "High view", "Wide view"];
 let stanceAngle = 0;
@@ -643,12 +564,7 @@ const ui = (state: Mode) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
-  game.toggleAttribute("data-rear-study",practicing && rearStudy());
-  stanceRear.hidden=stanceTrail.hidden=!rearStudy();
-  const inMeadow=meadowStudy() && state==="playing";
-  el("lighting-study").hidden=!(studying || (inMeadow && meadowLight.ariaExpanded==="true"));
-  game.toggleAttribute("data-meadow",inMeadow);
-  el("meadow-tools").hidden=!inMeadow;
+  el("lighting-study").hidden = !studying;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
@@ -865,7 +781,6 @@ function nextWave(staged = false) {
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
-  if (meadowStudy()) { startMeadowPack(staged); hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1472,7 +1387,6 @@ function strike(x: number, z: number) {
   return true;
 }
 function beginBladePass() {
-  hitTrail?.clear();
   strikeNumber++;
   struck.clear();
   jostledHeads.clear();
@@ -1550,7 +1464,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!lightingStudy() && !footworkStudy() && !meadowStudy()) announceWave();
+  else if (!lightingStudy() && !footworkStudy()) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1570,7 +1484,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (lightingStudy() || footworkStudy() || meadowStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (lightingStudy() || footworkStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -2023,7 +1937,6 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
   bladeStart.c.set(0,length,0).applyMatrix4(to);
   bladeFinish.a.copy(bladeStart.a);
   bladeFinish.b.copy(bladeStart.c);
-  if(rearStudy())hitTrail?.append(bladeStart.b,bladeFinish.b);
   if(meadow?.root.visible){
     const severed=meadow.grid.cut(bladeStart.a,bladeStart.b,bladeFinish.c,bladeFinish.b,clock,meadow.chaff);
     if(severed && clock>=nextGrassRustle){
@@ -3518,7 +3431,6 @@ function prepareHeat() {
 }
 function advanceWave(dt: number) {
   if (fatalBossCut || elderEncounterActive()) return;
-  if (meadowStudy() && meadowPack.ariaPressed!=="true") return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3549,8 +3461,7 @@ function advanceWave(dt: number) {
   }
   intermission += dt;
   if (intermission > 2.8 && !healing.active) {
-    if (meadowStudy()) startMeadowPack();
-    else nextWave();
+    nextWave();
   }
 }
 function clearEnemies() {
@@ -3568,8 +3479,6 @@ function clearEnemies() {
   waveStruck.clear();
 }
 function reset() {
-  if(rearStudy())hitTrail ??= makeHitTrail();
-  hitTrail?.clear();
   stanceFreeze.ariaPressed = "false";
   stanceFreeze.textContent = "Freeze";
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
@@ -3579,8 +3488,7 @@ function reset() {
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
-  meadowLight.ariaExpanded="false";
-  if(lightingStudy() || meadowStudy()){
+  if(lightingStudy()){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }
@@ -3626,9 +3534,6 @@ function reset() {
   if(!lightingStudy() && !footworkStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
-    meadowPack.ariaPressed="true";
-    meadowGrass.ariaPressed="true";
-    meadowView.ariaPressed="false";
   }
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
@@ -3686,7 +3591,6 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
-  else if(meadowStudy()) player.set(meadowOpening.x,0,meadowOpening.z);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
@@ -3749,15 +3653,13 @@ let sampleSeconds = 0,
 function updateFootworkCamera() {
   // Keep a constant scale and let the player orbit even a frozen pose.
   const high = stanceAngle === 1, wide = stanceAngle === 2;
-  // Frame the full path on both sides of a rear strike in the overhead view.
-  const overhead = high && rearStudy();
-  const zoom = wide ? gameplayZoom() : overhead ? Math.min(.77,.86*camera.aspect) : Math.min(1, 1.35 * camera.aspect);
+  const zoom = wide ? gameplayZoom() : Math.min(1, 1.35 * camera.aspect);
   if (camera.zoom !== zoom) {
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
   }
-  const back = wide ? cameraBack : overhead ? .55 : high ? 1.8 : 4.4;
-  const height = wide ? cameraHeight : overhead ? 8.7 : high ? 6.7 : 3.1;
+  const back = wide ? cameraBack : high ? 1.8 : 4.4;
+  const height = wide ? cameraHeight : high ? 6.7 : 3.1;
   const sin = Math.sin(cameraYaw), cos = Math.cos(cameraYaw);
   camera.position.set(player.x + back*sin, player.y + height, player.z + back*cos);
   cameraTarget.copy(player);
@@ -3795,12 +3697,9 @@ function updateGameplayCamera(dt: number) {
     return;
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
-  const low=meadowStudy() && meadowView.ariaPressed==="true";
-  // The normal touch lens crops the end of the sword in a close, low shot.
-  const extra=low && primaryTouch.matches ? 1.5+Math.max(0,camera.aspect-1) : 0;
-  const back = (low ? 6.8+extra : cameraBack) + 1.35*sprintView;
+  const back = cameraBack + 1.35*sprintView;
   const lift = flight?.arc.feathered ? .94*Math.max(0,player.y-.95) : 0;
-  desired.set(player.x + back*sin,(low ? 4.1+.67*extra : cameraHeight) - .35*sprintView + .85*lift,player.z + back*cos);
+  desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
   let followRate = 7, aimRate = 10;
   if (keeperReturnTime > 0) {
     // Ease the eye and its target back together as the fighter approaches the gift.
@@ -3812,7 +3711,7 @@ function updateGameplayCamera(dt: number) {
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   desired.set(
     player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
-    (low ? .78 : cameraAimHeight) + lift + Math.cos(phase*56)*shake,
+    cameraAimHeight + lift + Math.cos(phase*56)*shake,
     player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
@@ -3846,7 +3745,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !lightingStudy() && !practice && !meadowStudy()) {
+  if (mode === "playing" && !lightingStudy() && !practice) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -3930,10 +3829,7 @@ function renderFrame(now: number) {
       dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!tutorial.enabled && !!reward?.fairySpeaking && !pickup);
     }
   }
-  if (practice) {
-    updateFootworkCamera();
-    if(rearStudy())stanceRear.disabled=frozen || swing>=0 || !!flight || !!leapStrike();
-  }
+  if (practice) updateFootworkCamera();
   const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight,velocity.length()/sprintSpeed,
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);

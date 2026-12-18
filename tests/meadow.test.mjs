@@ -3,10 +3,10 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Frustum, Group, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } from "three";
 
-let server, MeadowGrid, meadowOpening, groundY, groundSurface;
+let server, MeadowGrid, groundY, groundSurface;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({MeadowGrid,meadowOpening}=await server.ssrLoadModule("/src/meadow.ts"));
+  ({MeadowGrid}=await server.ssrLoadModule("/src/meadow.ts"));
   ({groundY}=await server.ssrLoadModule("/src/world.ts"));
   ({groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts"));
 });
@@ -109,7 +109,7 @@ test("tall grass leaves broad areas of short turf without thinning the surviving
   assert.ok(dense>=4,`dense tiles: ${dense}/${total}`);
 });
 
-test("the fixture starts in a dense seeded stand with open paths, even after recycling distant tiles",()=>{
+test("a dense seeded stand has open paths, even after recycling distant tiles",()=>{
   const site=groundSurface(7189),grid=new MeadowGrid(7189,site);
   const here=(x,z)=>{site.cover.update(Math.floor(x/8)*8,Math.floor(z/8)*8);grid.stream(x,z);};
   try{
@@ -137,13 +137,13 @@ test("the fixture starts in a dense seeded stand with open paths, even after rec
   }finally{site.material.dispose();}
 });
 
-test("the opening melee target and its first sidestep have stalks to catch wounds and killing sprays",()=>{
+test("nearby stalks catch wounds and killing sprays at two positions within the same stand",()=>{
   const site=groundSurface(7189), grid=new MeadowGrid(7189,site);
-  const {x,z,targetDistance}=meadowOpening;
+  const x=7.5,z=6.4;
   try{
     site.cover.update(0,0);
     grid.stream(x,z);
-    const target=v(x,1,z-targetDistance);
+    const target=v(x,1,z-1.8);
     grid.stain(target,v(-1,0,0),1,false);
     const stained=(p,time)=>nearby(grid,p.x,p.z,2.2).filter(({tile,i})=>
       tile.pigment.getY(i)>0 && tile.pigment.getW(i)>=time);
