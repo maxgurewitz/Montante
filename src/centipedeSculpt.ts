@@ -227,7 +227,10 @@ function napePlate(s:Carving) {
 export function trunkPlate(u:number,t:number,collar=false) {
   const a=u*1.65, edge=Math.abs(u), crest=Math.exp(-u*u*130);
   const spur=Math.pow(edge,7)*Math.pow(t,5);
-  const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
+  // Recess the leading bevel where it slides under the preceding plate.
+  // Leave a channel between the sheets for the roots of the bristles.
+  const recess=collar ? 0 : .063*(1-T.MathUtils.smoothstep(t,.08,.48));
+  const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur-recess)*sin(a);
   // The first ring ends in a socket. Leave the rear overlap and hairs
   // in their usual positions while cutting back the lip under the head.
   const socket=collar ? (.446+.051*edge-.052*crest)*(1-t)**2 : 0;
@@ -235,7 +238,7 @@ export function trunkPlate(u:number,t:number,collar=false) {
   // Keep a broad, nearly flat table across the back, turning down
   // steeply only at the flanks. The lower belly stays on the ground.
   const arch=cos(a)*(1+.31*sin(a)**2);
-  const y=.021+(.343+.078*sin(2.13*t)+.042*t)*arch+crest*(.02+.027*t)
+  const y=.021+(.343+.078*sin(2.13*t)+.042*t-recess)*arch+crest*(.02+.027*t)
     +.085*spur+.018*Math.exp(-((t-.93)**2)/.0028);
   return new T.Vector3(x,y,z);
 }

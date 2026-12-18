@@ -168,6 +168,7 @@ export class CentipedeBoss {
   static readonly entryDistance=stareDistance+7.5;
   private readonly model=new CentipedeSculpt();
   private readonly setae:CentipedeSetae;
+  private readonly sideburns:CentipedeSetae;
   readonly root=this.model.root;
   readonly bones=this.model.bones;
   readonly wounds=new EnemyWounds(false,"teal");
@@ -204,14 +205,15 @@ export class CentipedeBoss {
 
   constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
-    this.setae=new CentipedeSetae(rings.map(r=>r.shell));
-    this.root.add(this.setae.mesh);
+    this.setae=new CentipedeSetae(rings);
     // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
     for(let i=0;i<maxBodies;i++){
       const head=new ElderHead(this.model,i===0), tail=new StingTail(this.model);
       for(const mesh of [...head.parts,...tail.parts])mesh.visible=false;
       this.endKits.push({head,tail});
     }
+    this.sideburns=new CentipedeSetae(this.endKits.map(kit=>kit.head));
+    this.root.add(this.setae.mesh,this.sideburns.mesh);
     const {head,tail}=this.kit();
     const parent=new Crawler(rings,head,tail,this.maximum,0);
     this.model.fitCollar(parent.front.shell);
@@ -228,8 +230,12 @@ export class CentipedeBoss {
     }
     tail.yaw=parent.back.yaw+PI;
     this.pose(parent,0);
+    this.updateFringe(0);
+  }
+  private updateFringe(dt:number){
     this.root.updateMatrixWorld(true);
-    this.setae.update(0);
+    this.setae.update(dt);
+    this.sideburns.update(dt);
   }
   private kit() {
     const pair=this.endKits.shift()!;
@@ -241,6 +247,7 @@ export class CentipedeBoss {
     const seam=body.length/2;
     const tailHp=vitality(seam,false);
     const left=body.segments[seam-1],right=body.segments[seam];
+    this.setae.separateAfter(left.shell);
     this.fx.ichor?.("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw);
     const fresh=this.kit();
     const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
@@ -270,8 +277,7 @@ export class CentipedeBoss {
     this.regroup=true;
     this.pose(body,0);
     this.pose(child,0);
-    this.root.updateMatrixWorld(true);
-    this.setae.update(0);
+    this.updateFringe(0);
     this.fx.sound?.("split",child.front.pos);
   }
 
@@ -344,6 +350,7 @@ export class CentipedeBoss {
     body.hp=Math.max(0,body.hp-(minimal && body.head.original && slam ? 2 : 1));
     ring.recoil=1;
     this.setae.strike(ring.shell,blow);
+    if(ring===body.front)this.sideburns.strike(body.head.skull,blow);
     body.impulse.addScaledVector(blow.travel,Math.min(6,2+amount));
     body.impulse.y=0;
     // A bare ring can still be struck. Take the nearest intact limb,
@@ -951,14 +958,14 @@ export class CentipedeBoss {
     // Start the opening grace period once the head plants. A longer walk
     // mustn't spend the player's reaction time before the stare even begins.
     if(active && (!this.entrance || this.entrance.stare>0))this.chargeDelay=Math.max(0,this.chargeDelay-dt);
-    this.root.updateMatrixWorld(true);
-    this.setae.update(dt);
+    this.updateFringe(dt);
     return hit;
   }
 
   dispose() {
     this.wounds.dispose();
     this.setae.dispose();
+    this.sideburns.dispose();
     this.model.dispose();
   }
 }

@@ -117,6 +117,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   const all=boss.bodies.flatMap(b=>b.segments);
   assert.equal(new Set(all).size,initial.size);
   assert.equal(boss.setae.mesh.count,initial.size);
+  assert.equal(boss.sideburns.mesh.count,8);
   assert.ok(all.every(r=>initial.has(r)));
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
@@ -152,6 +153,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
   assert.ok(boss.bones.every(({node})=>!node.visible));
   assert.equal(boss.setae.mesh.count,0);
+  assert.equal(boss.sideburns.mesh.count,0);
 });
 
 for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks its pincers before combat at "+fps+" fps",t=>{
@@ -890,14 +892,21 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
   assert.ok(open>.4 && pose(0,1,1)<.10);
 });
 
-test("fine hairs emerge from both sides of the dorsal seam and sweep back over the next plate",t=>{
+test("the thicker seam hairs clear the rolled edge before bending over the next plate",t=>{
   const boss=spawn(t), batch=boss.setae.mesh;
   const {position,shaft,uv}=batch.geometry.attributes;
-  const sides=new Set(), roots=new Set();
+  const sides=new Set(), roots=new Set(), path=[];
   assert.equal(batch.count,boss.bodies[0].length);
   for(let i=0;i<position.count;i++){
-    if(uv.getY(i)!==0 || uv.getX(i)<0)continue;
+    if(uv.getY(i)>0 || uv.getX(i)<0 || position.getZ(i)>-.45)continue;
     const root=new Vector3().fromBufferAttribute(position,i);
+    if(uv.getY(i)<0){
+      const next=new Vector3().fromBufferAttribute(position,i+2);
+      assert.ok(next.z<root.z);
+      for(let k=0;k<5;k++)path.push(root.clone().lerp(next,k/5));
+      continue;
+    }
+    path.push(root);
     const axis=new Vector3().fromBufferAttribute(shaft,i);
     assert.ok(root.z<-.54 && axis.z<0);
     if(Math.abs(root.x)<.55)assert.ok(root.y>.22 && axis.y>0);
@@ -906,7 +915,85 @@ test("fine hairs emerge from both sides of the dorsal seam and sweep back over t
     sides.add(Math.sign(root.x));
   }
   assert.equal(sides.size,2);
-  assert.ok(roots.size>=16 && roots.size<=36);
+  assert.ok(roots.size>=40 && path.length>roots.size);
+  // Include the faded outer shoulder of each metal splat, on both the
+  // original collar and an ordinary ring. The path is in shell space.
+  for(const ring of boss.bodies[0].segments.slice(0,2)){
+    const {center,rotation,radii,finish}=ring.shell.geometry.attributes;
+    const p=new Vector3(),size=new Vector3(),q=new Quaternion(),local=new Vector3();
+    for(let i=0;i<center.count;i++){
+      if(finish.getX(i)<.3 || center.getZ(i)>-.42)continue;
+      p.fromBufferAttribute(center,i);
+      size.fromBufferAttribute(radii,i);
+      q.fromBufferAttribute(rotation,i).invert();
+      for(const point of path){
+        if(point.distanceToSquared(p)>.09)continue;
+        assert.ok(local.subVectors(point,p).applyQuaternion(q).divide(size).length()>1.12);
+      }
+    }
+  }
+});
+
+test("a rolling plate tucks the pinched side of the fringe until the seam splits",t=>{
+  const boss=spawn(t),body=boss.bodies[0],{seamGap}=boss.setae.mesh.geometry.attributes;
+  const i=body.segments.length/2-1;
+  const plate=body.segments[i].shell,next=body.segments[i+1].shell;
+  const roll=angle=>{
+    next.position.set(0,0,-.96).applyMatrix4(plate.matrix);
+    next.quaternion.copy(plate.quaternion);
+    next.rotateZ(angle);
+    next.updateMatrix();
+    boss.setae.update(0);
+  };
+  roll(0);
+  assert.ok(seamGap.getX(i)>.9 && seamGap.getZ(i)>.9);
+  roll(.35);
+  assert.ok(seamGap.getX(i)>.9 && seamGap.getZ(i)<.25);
+  roll(-.35);
+  assert.ok(seamGap.getX(i)<.25 && seamGap.getZ(i)>.9);
+  cut(boss,body,0,1);
+  cut(boss,body,4,2);
+  roll(-.35);
+  assert.equal(seamGap.getX(i),1);
+});
+
+test("the tufts behind the arms respond to the linked arm and release when severed",t=>{
+  const boss=spawn(t),body=boss.bodies[0],ring=body.front;
+  const {position,uv,shaft,armSweep}=boss.setae.mesh.geometry.attributes;
+  const sides=[0,0];
+  for(let i=0;i<position.count;i++){
+    if(uv.getY(i)!==0 || uv.getX(i)<0 || position.getZ(i)<-.45)continue;
+    assert.ok(position.getZ(i)<0 && position.getX(i)*shaft.getX(i)>0 && shaft.getZ(i)<0);
+    sides[Number(position.getX(i)>0)]++;
+  }
+  assert.ok(sides.every(n=>n>=8));
+  const arm=ring.arms.find(a=>a.side===1);
+  arm.upper.quaternion.copy(ring.shell.quaternion);
+  arm.upper.rotateY(Math.PI*.75);
+  boss.setae.update(0);
+  assert.ok(armSweep.getY(0)>.7);
+  cut(boss,body,0,1);
+  boss.setae.update(0);
+  assert.equal(armSweep.getY(0),0);
+});
+
+test("dense cheek bristles fan backward, stay out of the eyes and recoil with the head",t=>{
+  const boss=spawn(t),body=boss.bodies[0],batch=boss.sideburns.mesh;
+  const {position,uv,shaft,rightLag}=batch.geometry.attributes;
+  const sides=[0,0];
+  for(let i=0;i<position.count;i++){
+    if(uv.getY(i)!==0 || uv.getX(i)<0)continue;
+    assert.ok(Math.abs(position.getX(i))>.31 && position.getZ(i)<.25);
+    assert.ok(shaft.getZ(i)<-Math.abs(shaft.getY(i)) && shaft.getX(i)*position.getX(i)>0);
+    sides[Number(position.getX(i)>0)]++;
+  }
+  assert.ok(sides.every(n=>n>=100));
+  assert.equal(batch.count,1);
+  cut(boss,body,0,1);
+  boss.update(1/60,new Vector3(),false);
+  assert.ok(rightLag.getX(0)<-.04);
+  cut(boss,body,4,2);
+  assert.equal(batch.count,2);
 });
 
 test("the seam trails a moving plate, overshoots on braking and settles at different frame rates",t=>{
