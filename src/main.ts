@@ -1,3 +1,4 @@
+import { gameplayRecorder } from "./recording";
 import { fairyWords, fallenHeadLines } from "./fairyScript";
 import { FairyTutorial } from "./fairyTutorial";
 import { FairyDialogue } from "./fairyDialogue";
@@ -375,6 +376,10 @@ if (devFixtures) {
 let boss: Chimera | undefined;
 let elder: CentipedeBoss | undefined;
 let elderBurstAge = 0;
+const elderVictoryDelay = .5;
+function elderEncounterActive() {
+  return !!elder && elderBurstAge<elderVictoryDelay;
+}
 function encounterBoss() { return elder ?? boss; }
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
@@ -520,7 +525,17 @@ window.addEventListener("keydown", e => {
 }, true);
 const waveLabel = el("wave");
 let waveEntrance: Animation | undefined;
-function syncSoundScene(state: Mode) {
+const recorder=gameplayRecorder(canvas,sound,()=>{
+  const opponent=encounterBoss();
+  return {
+    health, maximum:maxHealth, wave:romans(wave), kills,
+    boss:opponent && !opponent.dead ? {
+      name:el("boss-name").textContent!, health:opponent.hp, maximum:opponent.maximum,
+    } : undefined,
+  };
+});
+function syncMediaScene(state: Mode) {
+  recorder.sync(state);
   if (document.hidden) sound.setScene("silent");
   else if (state === "ready" || state === "menu" || state === "dead") sound.setScene("menu");
   else if (state === "playing" || state === "dying") sound.setScene("game");
@@ -530,7 +545,7 @@ const ui = (state: Mode) => {
   cancelRewardPress();
   if (state !== "playing") waveEntrance?.cancel();
   mode = state;
-  syncSoundScene(state);
+  syncMediaScene(state);
   game.dataset.mode = state;
   el("wheel-setting").hidden = !canCompareStyles();
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
@@ -630,7 +645,7 @@ function livingBossBody() {
 
 function cameraOpponent() {
   if(mode!=="playing")return;
-  if(elder && !firstBossDefeated)return elder;
+  if(elderEncounterActive())return elder;
   return boss && !boss.dead ? boss : undefined;
 }
 
@@ -639,7 +654,7 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  return !!boss || !!(elder && !firstBossDefeated) || !!rewardPending || !!keeperCameraSubject();
+  return !!boss || elderEncounterActive() || !!rewardPending || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -650,7 +665,7 @@ function move(fig: Figure, x: number, z: number) {
   if (fig === hero && livingBossBody()?.separate(p)) trees.slide(p, .24);
 }
 const spawnBag: number[] = [];
-let firstBossDefeated = false;
+let lastBossDefeated: "chimera" | "centipede" | undefined;
 const spawnFrustum = new T.Frustum();
 const viewProjection = new T.Matrix4();
 // Includes the tallest horns, the crocodile's tail and a margin for the
@@ -666,7 +681,7 @@ function drillForm() {
 function spawn() {
   const drill=drillForm();
   if (drill===undefined && !spawnBag.length) {
-    spawnBag.push(...waveSpawnBag(firstBossDefeated));
+    spawnBag.push(...waveSpawnBag(lastBossDefeated!==undefined));
   }
   const slot = Math.floor(Math.random() * spawnBag.length);
   const form = drill ?? spawnBag[slot];
@@ -753,15 +768,14 @@ function nextWave(staged = false) {
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
-  if(devFixtures && fixture?.id==="centipede" && wave===fixture.wave) {
+  const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
+  if(wave%5===0 && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const entry=new T.Vector3();
     const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3,CentipedeBoss.entryDistance);
     // The centipede's face looks along local +Z, opposite the Chimera rig.
-    // Reserve room for concurrent split pools and the original head's
-    // death sequence without charging normal runs for those extra buffers.
     while(spareSprays.length+hitSprays.length<16)spareSprays.push(new BloodSpill(scene));
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
       ichor:spillIchor,
@@ -1578,7 +1592,7 @@ canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
-  else syncSoundScene(mode);
+  else syncMediaScene(mode);
 });
 window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");
@@ -2926,10 +2940,8 @@ function archerLane(px:number,pz:number,distance:number,side:number) {
 }
 
 function finishBossEncounter(position:T.Vector3) {
-  if(!firstBossDefeated) {
-    firstBossDefeated=true;
-    spawnBag.length=0;
-  }
+  if(!lastBossDefeated)spawnBag.length=0;
+  lastBossDefeated=elder ? "centipede" : "chimera";
   healing.start(health,maxHealth,"boss");
   rewardPending=position.clone();
 }
@@ -2940,8 +2952,9 @@ function updateElder(actor:CentipedeBoss,dt:number) {
   if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
   if(!actor.dead || actor.burstPending)return;
   // Let the spray open up before the camera and fairy move to the reward.
+  const waitingForVictory=elderEncounterActive();
   elderBurstAge+=dt;
-  if(health>0 && !firstBossDefeated && elderBurstAge>=.5) {
+  if(health>0 && waitingForVictory && elderBurstAge>=elderVictoryDelay) {
     dialogue.say(fairyWords.elderVictory);
     finishBossEncounter(actor.deathPosition);
   }
@@ -3359,7 +3372,7 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if (fatalBossCut || (elder && !firstBossDefeated)) return;
+  if (fatalBossCut || elderEncounterActive()) return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3470,7 +3483,7 @@ function reset() {
   kills = 0;
   killFlash.reset();
   wave = (fixture?.wave ?? 1) - 1;
-  firstBossDefeated = false;
+  lastBossDefeated = undefined;
   spawnBag.length = 0;
   swing = -1;
   side = 1;
@@ -3749,6 +3762,7 @@ function renderFrame(now: number) {
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
   prepareHeat();
   resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
+  recorder.render(now);
 }
 
 async function prepareCombat() {

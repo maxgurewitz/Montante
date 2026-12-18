@@ -48,11 +48,16 @@
         </div>
         <section class="tally">
           <span class="eyebrow">Slain</span><strong id="kills">00</strong
-          ><button id="pause" aria-label="Pause game" title="Pause (Esc)">
+          ><button id="record" type="button" hidden>Record</button><button id="pause" aria-label="Pause game" title="Pause (Esc)">
             Ⅱ
           </button>
         </section>
       </header>
+      <div id="recording-result" hidden>
+        <span id="recording-status" role="status"></span>
+        <a id="download-recording" hidden>Download video</a>
+        <button id="discard-recording" type="button">Discard</button>
+      </div>
       <section id="lighting-study" aria-label="Lighting study" hidden>
         <label for="study-time">Time of day <output id="study-hour" for="study-time"></output></label>
         <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
@@ -118,6 +123,7 @@
       <dialog class="game-dialog settings" id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>
         <label class="setting-toggle">Fairy tutorial <input id="tutorial-enabled" type="checkbox" checked></label>
+        <label class="setting-toggle">Show recording controls <input id="recording-enabled" type="checkbox"></label>
         <label for="volume-game">Game volume <output for="volume-game"></output></label>
         <input id="volume-game" type="range" min="0" max="100" step="1">
         <label for="volume-effects">Effects volume <output for="volume-effects"></output></label>

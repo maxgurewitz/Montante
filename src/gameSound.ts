@@ -182,17 +182,26 @@ export class GameSound {
     } else this.unlock();
   }
 
+  recordingAudio() {
+    this.unlock(true);
+    const master=this.master;
+    if (!master || !this.context) return;
+    const destination=this.context.createMediaStreamDestination();
+    master.connect(destination);
+    return {stream:destination.stream, disconnect:()=>master.disconnect(destination)};
+  }
+
   // Also retried on user gestures when the title screen opens under autoplay restrictions.
-  unlock() {
-    if (this.muted || this.scene === "silent") return;
-    setAudioSession("playback");
+  unlock(recording=false) {
+    if ((this.muted && !recording) || this.scene === "silent") return;
+    if (!this.muted) setAudioSession("playback");
     try {
       if (!this.context) {
         const ctx = new AudioContext({ latencyHint: "interactive" });
         const master = ctx.createGain(), limiter = ctx.createDynamicsCompressor();
         const effects = ctx.createGain(), trim = ctx.createGain();
         effects.gain.value = this.volume.effects / 100;
-        master.gain.value = this.volume.game / 100;
+        master.gain.value = this.muted ? 0 : this.volume.game / 100;
         trim.gain.value = .78;
         // Let the spatial buses balance normal play; catch only the loudest summed peaks here.
         limiter.threshold.value = -6;
