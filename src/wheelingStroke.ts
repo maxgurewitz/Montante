@@ -212,7 +212,7 @@ export class WheelingStroke {
   }
   get handWeight() { return MathUtils.lerp(this.strokeWeight, 1, this.linkWeight); }
 
-  constructor(facing: number, heading: number, side: number, private readonly rearStep = false) {
+  constructor(facing: number, heading: number, side: number, private readonly rearStep = true) {
     this.facing = this.inputFacing = this.target = facing;
     this.inputHeading = heading;
     this.flank = side;

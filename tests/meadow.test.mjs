@@ -172,6 +172,14 @@ test("splashes follow the strike, stay on the cut stalks as they bend, and clear
   assert.equal(marks().length,0);
 });
 
+test("centipede ichor uses the teal side of the grass stain channel",()=>{
+  const grid=field();
+  grid.stain(v(0,1,0),v(1,0,0),3,true,"teal");
+  const splashes=nearby(grid,0,0,3).filter(({tile,i})=>tile.pigment.getW(i)>=3);
+  assert.ok(splashes.length>20);
+  assert.ok(splashes.every(({tile,i})=>tile.pigment.getY(i)<0));
+});
+
 test("a moving contact bends the trail forward across tile seams, then lighter contact can take over after recovery",()=>{
   const grid=field();
   grid.press(v(0,0,0),0,-8,.85,1,5);

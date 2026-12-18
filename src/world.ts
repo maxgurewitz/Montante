@@ -152,5 +152,5 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     grass.instanceMatrix.needsUpdate = true;
     habitat.needsUpdate = true;
   }
-  return {update,sampleSurface,lampUniforms,material,turf,cover,samplePatches};
+  return {update,sampleSurface,lampUniforms,material,turf,cover,samplePatches,hatch,canvasClearing};
 }

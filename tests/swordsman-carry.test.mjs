@@ -1163,8 +1163,8 @@ test("forward falls and either side rises from both guards, with either blade", 
   }
 });
 
-test("linked inputs use facing at the press regardless of timing, hand or previous swing", async () => {
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+test("linked inputs use the planted stance for a step-through and current facing otherwise", async () => {
+  const { WheelingStroke, directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) for (const hz of [30, 60, 120]) for (const request of [.24,.52,.83]) {
     for (const turn of [0, -1.2, 1.2, -2.45, 2.45]) {
       const wheel = new WheelingStroke(2.8, 2.8, side);
@@ -1172,6 +1172,7 @@ test("linked inputs use facing at the press regardless of timing, hand or previo
         while (wheel.phase < request) wheel.advance(1/hz, 0, 0);
         const current = wheel.rising;
         const heading = wheel.facing + turn;
+        const expected = directionalAttack(wheel.stepHeading, heading);
         wheel.link(heading);
         const pass = wheel.pass;
         let pivot = 0;
@@ -1181,8 +1182,8 @@ test("linked inputs use facing at the press regardless of timing, hand or previo
           pivot = Math.max(pivot, wheel.turnArc);
         }
         assert.equal(wheel.pass, pass + 1);
-        assert.equal(wheel.rising, Math.abs(turn) === 1.2);
-        assert.equal(wheel.spinning, Math.abs(turn) > 2);
+        assert.equal(wheel.rising, expected === "rising");
+        assert.equal(wheel.spinning, expected === "spinning");
         if (!i) assert.equal(pivot > 0, Math.abs(turn) > 2);
       }
     }
@@ -1205,10 +1206,10 @@ test("the initial flick can change sectors before commitment without the turn re
   assert.ok(wheel.rising, "the linked flick should use its corrected bearing");
 });
 
-test("repeated requests for a rear follow-up never wind extra turns into either pass", async () => {
+test("the Footwork comparison never winds extra turns into either full spin", async () => {
   const { WheelingStroke, directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) for (const aim of [-2.4, 2.4, Math.PI]) for (const request of [4, 27, 52]) {
-    const wheel = new WheelingStroke(0, aim, side);
+    const wheel = new WheelingStroke(0, aim, side, false);
     const travel = [0,0];
     let next;
     for (let tick=0; tick<300 && wheel.phase<1; tick++) {
@@ -1245,7 +1246,7 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
     const before = endpoint.clone().sub(sample(.999, side)).multiplyScalar(1000);
     const after = sample(.001, -side).sub(endpoint).multiplyScalar(1000);
     assert.ok(before.length() > 1 && before.angleTo(after) < .07);
-    if (aim === Math.PI) assert.ok(Math.abs(sample(.23, side).y) < .12);
+    if (aim === Math.PI) assert.ok(sample(.23, side).y > .4, "raise the blade clear during the step");
     else assert.ok(sample(.23, side).z > .6);
     assert.ok(sample(.58, side).z < -.85);
   }
@@ -1288,11 +1289,11 @@ test("all four wheels build speed into contact without rushing the whole pass", 
 
 const spinEdge = 125 * Math.PI / 180;
 const rearAims = [-spinEdge, Math.PI, spinEdge];
-test("rear study turns onto the aim and repeated presses return from that stance",async()=>{
+test("default rear strikes turn onto the aim and repeated presses return from that stance",async()=>{
   const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
   for(const side of [-1,1])for(const offset of rearAims)for(const hz of [30,60,120]){
     const start=-side*2.6, target=start+offset;
-    const wheel=new WheelingStroke(start,target,side,true);
+    const wheel=new WheelingStroke(start,target,side);
     const turn=wheel.turnArc;
     assert.ok(wheel.passing && turn<=2*Math.PI-spinEdge+.001);
     let linked=false, distance=0;
@@ -1312,7 +1313,7 @@ test("rear study turns onto the aim and repeated presses return from that stance
   }
 });
 
-test("rear study sweeps the posed blade through the target only after the passing step",async t=>{
+test("default rear strikes sweep the posed blade through the target only after the passing step",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
   const { SlashSteps }=await server.ssrLoadModule("/src/slashSteps.ts");
@@ -1322,7 +1323,7 @@ test("rear study sweeps the posed blade through the target only after the passin
   t.after(()=>hero.dispose());
   const path=new BladeSweepPath(),box=new SwordHitbox(),interval=new Vector2();
   for(const side of [-1,1])for(const aim of rearAims){
-    const wheel=new WheelingStroke(0,aim,side,true),slash=new SlashSteps(),bladeTurn=new BladeTurn();
+    const wheel=new WheelingStroke(0,aim,side),slash=new SlashSteps(),bladeTurn=new BladeTurn();
     const gait={phase:0,lean:0,carry:0,brace:0,wheelGuard:true};
     const dt=1/60,forward=new Vector3(-Math.sin(aim),0,-Math.cos(aim));
     hero.root.rotation.y=0;
@@ -1382,7 +1383,7 @@ test("rear study sweeps the posed blade through the target only after the passin
   }
 });
 
-test("a rear strike drives through the aim at speed, then transfers weight and completes one revolution", async () => {
+test("the Footwork comparison transfers weight and completes one revolution", async () => {
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   for (const side of [-1, 1]) for (const offset of rearAims) for (const hz of [30, 60, 120]) {
@@ -1393,11 +1394,11 @@ test("a rear strike drives through the aim at speed, then transfers weight and c
       boot.position.set(i ? .2 : -.2, .08, 0);
       root.add(boot);
     }
-    const corrected = new WheelingStroke(facing, target, side);
+    const corrected = new WheelingStroke(facing, target, side, false);
     corrected.steer(facing - target);
     assert.equal(corrected.turnArc, 0, "an immediate correction back to center must not add a lap");
 
-    const wheel = new WheelingStroke(facing, target, side), steps = new SlashSteps();
+    const wheel = new WheelingStroke(facing, target, side, false), steps = new SlashSteps();
     assert.ok(wheel.spinning && !wheel.rising);
     steps.begin(boots, 0, 0, side);
     const plants = [];
@@ -1430,7 +1431,7 @@ test("a rear strike drives through the aim at speed, then transfers weight and c
   }
 });
 
-test("the posed rear sweep crosses the target at belt height while the body is still spinning", async t => {
+test("the Footwork comparison sweeps the target at belt height while spinning", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
@@ -1438,7 +1439,7 @@ test("the posed rear sweep crosses the target at belt height while the body is s
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node), dt = 1/60;
   t.after(() => hero.dispose());
   for (const side of [-1, 1]) for (const aim of rearAims) for (const graft of [false, true]) {
-    const wheel = new WheelingStroke(0, aim, side), slash = new SlashSteps(), bladeTurn = new BladeTurn();
+    const wheel = new WheelingStroke(0, aim, side, false), slash = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 0;

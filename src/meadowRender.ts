@@ -105,10 +105,10 @@ void main(){
     rgb*=fibres;
   }
 #ifdef ROOTED
-  if(splash.x>0.){
+  if(splash.x!=0.){
     // Coordinates live on the plant, so drops travel with the bent ear.
     // Each splash has a broken edge, a tapering run and smaller flecks.
-    float load=splash.x;
+    float load=abs(splash.x);
     float x=splash.z, y=splash.y;
     float ragged=.94+.25*sin(19.*y+9.*x)+.15*sin(34.*x-27.*y);
     float pool=length(vec2(x,y))*ragged;
@@ -118,7 +118,9 @@ void main(){
     float edge=min(min(pool-.68,run-.42),min(fleck-.19,bead-.21));
     float coverage=(1.-smoothstep(-.12,.12,edge))*smoothstep(.05,.5,load);
     float wet=splash.w;
-    vec3 ink=mix(vec3(.044,.002,.003),vec3(.26,.006,.004),wet*(.31+.69*smoothstep(-.52,0.,edge)));
+    float highlight=wet*(.31+.69*smoothstep(-.52,0.,edge));
+    vec3 ink=splash.x<0. ? mix(vec3(.001,.009,.011),vec3(.005,.15,.14),highlight)
+      : mix(vec3(.044,.002,.003),vec3(.26,.006,.004),highlight);
     float glint=wet*pow(max(0.,1.-abs(edge+.14)*9.),3.)*.16;
     rgb=mix(rgb,irradiance*(ink*(.31+.7*fibres)+glint),coverage);
   }
@@ -127,7 +129,7 @@ void main(){
   #include <fog_fragment>
 }`;
 
-export function meadowMaterial(shadows:FigureShadows) {
+export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClearing:T.Vector3) {
   const canopyLight=new T.DataTexture(bakedBytes("meadow",2*canopySize**2),canopySize,canopySize,T.RGFormat);
   canopyLight.minFilter=canopyLight.magFilter=T.LinearFilter;
   canopyLight.needsUpdate=true;
@@ -137,11 +139,14 @@ export function meadowMaterial(shadows:FigureShadows) {
     fog:true,
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
+      liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+fairyLightShader+horizonShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time;
     uniform vec2 focus, shadowOrigin, shadowSlope;
+    uniform vec4 liftOpening;
+    uniform vec3 canvasClearing;
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
     struct Fairy { vec3 position; };
@@ -195,6 +200,17 @@ export function meadowMaterial(shadows:FigureShadows) {
       }
       remaining=track.w-h*plant.z;
       p.y+=modelMatrix[3].y;
+      // The soil plug carries its own plants. Flatten the approach and the
+      // cloth as the lift rises, including stalks leaning in from the edge.
+      if(liftOpening.w>0.){
+        if(distance(root,liftOpening.xy)<liftOpening.z){
+          p.y+=liftOpening.w;
+        }else{
+          float clear=max(canvasClearing.z,smoothstep(0.,1.4,liftOpening.w)*2.05);
+          float press=1.-smoothstep(clear,clear+.58,distance(root,canvasClearing.xy));
+          p.y=mix(p.y,modelMatrix[3].y-.04,press);
+        }
+      }
       // Sample the same projected mask as the ground, once per vertex.
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
       float sun=1.-texture2D(figureMask,shadowUV).r*(.94-.32*daylight.diffusion);

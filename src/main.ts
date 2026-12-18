@@ -60,7 +60,7 @@ import { SplatResolve } from "./resolve";
 import { bindRewardChoices, Controls } from "./input";
 import { ChimeraWake } from "./chimeraWake";
 import { Footprints } from "./footprints";
-import { GroundDirt } from "./groundDirt";
+import { GroundDirt, type PawContact } from "./groundDirt";
 import { BloodSpill, type BloodReceiver, type IchorEvent } from "./blood";
 import type { EnemyWounds } from "./enemyWounds";
 import { FighterBlood } from "./spatter";
@@ -332,6 +332,7 @@ aimLeadControl.oninput = () => {
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
 const lightingStudy = () => fixture?.id === "lighting-study";
+const meadowStudy = () => devFixtures && fixture?.id === "tall-grass";
 const rearStudy = () => devFixtures && fixture?.id === "rear-strike";
 const footworkStudy = () => fixture?.id === "footwork" || rearStudy();
 let meadow:Meadow | undefined;
@@ -364,7 +365,7 @@ function startMeadowPack(opening=false){
   }
 }
 meadowPack.onclick=()=>{
-  if(!meadow || mode!=="playing")return;
+  if(!meadowStudy() || mode!=="playing")return;
   const enabled=meadowPack.ariaPressed!=="true";
   meadowPack.ariaPressed=String(enabled);
   if(enabled)startMeadowPack();
@@ -541,8 +542,13 @@ const bossHeadsHit = new Set<ChimeraHead>();
 const jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
 const impactPrograms = new ImpactPrograms(resolve,scene,camera);
+function bossFootfall(point:T.Vector3,kind:PawContact,yaw:number,pace:number){
+  groundDirt.pawContact(point,kind,yaw,pace);
+  if(meadow?.root.visible)meadow.grid.press(point,-Math.sin(yaw)*pace,-Math.cos(yaw)*pace,
+    kind==="land" ? 1.5 : .85,1.18,clock);
+}
 function createChimera() {
-  return new Chimera(groundDirt.pawContact.bind(groundDirt),sound.boss.bind(sound),sound.bossBreath.bind(sound));
+  return new Chimera(bossFootfall,sound.boss.bind(sound),sound.bossBreath.bind(sound));
 }
 let preparedBoss:Chimera | undefined;
 function finishShaderPreparation() {
@@ -639,7 +645,7 @@ const ui = (state: Mode) => {
   el("footwork-tools").hidden = !practicing;
   game.toggleAttribute("data-rear-study",practicing && rearStudy());
   stanceRear.hidden=stanceTrail.hidden=!rearStudy();
-  const inMeadow=!!meadow && state==="playing";
+  const inMeadow=meadowStudy() && state==="playing";
   el("lighting-study").hidden=!(studying || (inMeadow && meadowLight.ariaExpanded==="true"));
   game.toggleAttribute("data-meadow",inMeadow);
   el("meadow-tools").hidden=!inMeadow;
@@ -859,7 +865,7 @@ function nextWave(staged = false) {
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
-  if (meadow) { startMeadowPack(staged); hud(); return; }
+  if (meadowStudy()) { startMeadowPack(staged); hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -874,8 +880,12 @@ function nextWave(staged = false) {
     while(spareSprays.length+hitSprays.length<16)spareSprays.push(new BloodSpill(scene));
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
       ichor:spillIchor,
-      dirt:groundDirt.pawContact.bind(groundDirt),
-      crawl:groundDirt.crawl.bind(groundDirt),
+      dirt:bossFootfall,
+      crawl(point,direction,pace,scale,hand){
+        groundDirt.crawl(point,direction,pace,scale,hand);
+        if(meadow?.root.visible)meadow.grid.press(point,direction.x*pace,direction.z*pace,
+          (hand ? .4 : .89)*scale,hand ? .84 : 1.25,clock);
+      },
       clack:sound.centipedeStep.bind(sound),
       slide:trees.slide.bind(trees),
       sound:sound.centipede.bind(sound),
@@ -1452,7 +1462,8 @@ function strike(x: number, z: number) {
     slashSteps.begin(groundDirt.boots, gait.phase, entryVelocity.length(), side);
     gait.slash = slashSteps;
     if (wheelingEnabled()) {
-      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, rearStudy());
+      // Keep the old orbit only in the dedicated footwork comparison.
+      gait.wheel = new WheelingStroke(spinStart, aimAngle, side, fixture?.id!=="footwork");
     }
   }
   swing = 0;
@@ -1539,7 +1550,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (!scenario) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!lightingStudy() && !footworkStudy() && !meadow) announceWave();
+  else if (!lightingStudy() && !footworkStudy() && !meadowStudy()) announceWave();
   ui("playing");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1559,7 +1570,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (lightingStudy() || footworkStudy() || meadow) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (lightingStudy() || footworkStudy() || meadowStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1911,6 +1922,7 @@ function swordBlow(point:T.Vector3, dt:number) {
 
 function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeof fallenHeadLines|undefined, strike:number) {
   const lethal=actor.dead || fallen!==undefined;
+  if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,lethal);
   shake=Math.max(shake,lethal ? .18 : .08);
   if(actor.dead) {
     tutorial.bossDefeated();
@@ -1935,6 +1947,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
   if(!outcome)return;
   const {severed,split,killed}=outcome;
   const dismembered=severed || split || killed;
+  if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,dismembered,actor.wounds.pigment);
   if(!blast) {
     sound.cut(hit.point,Math.min(1,blow.speed/16),dismembered);
     fighterBlood.hit(blow,dismembered,actor.wounds.pigment);
@@ -3503,7 +3516,7 @@ function prepareHeat() {
 }
 function advanceWave(dt: number) {
   if (fatalBossCut || elderEncounterActive()) return;
-  if (meadow && meadowPack.ariaPressed!=="true") return;
+  if (meadowStudy() && meadowPack.ariaPressed!=="true") return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3534,7 +3547,7 @@ function advanceWave(dt: number) {
   }
   intermission += dt;
   if (intermission > 2.8 && !healing.active) {
-    if (meadow) startMeadowPack();
+    if (meadowStudy()) startMeadowPack();
     else nextWave();
   }
 }
@@ -3565,7 +3578,7 @@ function reset() {
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
   meadowLight.ariaExpanded="false";
-  if(lightingStudy() || fixture?.id==="tall-grass"){
+  if(lightingStudy() || meadowStudy()){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }
@@ -3607,7 +3620,8 @@ function reset() {
   footprints.reset();
   meadow?.dispose();
   meadow=undefined;
-  if(devFixtures && fixture?.id==="tall-grass"){
+  // Keep the ground visible in the dedicated pose and terrain studies.
+  if(!lightingStudy() && !footworkStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
     meadowPack.ariaPressed="true";
@@ -3670,7 +3684,7 @@ function reset() {
   });
   // This oak stands where the seeded shale field meets turf and exposed soil.
   if(lightingStudy()) player.set(27.1,0,31.1);
-  else if(meadow) player.set(meadowOpening.x,0,meadowOpening.z);
+  else if(meadowStudy()) player.set(meadowOpening.x,0,meadowOpening.z);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
@@ -3779,7 +3793,7 @@ function updateGameplayCamera(dt: number) {
     return;
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
-  const low=meadow && meadowView.ariaPressed==="true";
+  const low=meadowStudy() && meadowView.ariaPressed==="true";
   // The normal touch lens crops the end of the sword in a close, low shot.
   const extra=low && primaryTouch.matches ? 1.5+Math.max(0,camera.aspect-1) : 0;
   const back = (low ? 6.8+extra : cameraBack) + 1.35*sprintView;
@@ -3830,7 +3844,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !lightingStudy() && !practice && !meadow) {
+  if (mode === "playing" && !lightingStudy() && !practice && !meadowStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);

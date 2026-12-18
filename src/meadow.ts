@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { FigureShadows } from "./shadows";
+import type { BloodPigment } from "./enemyWounds";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, meadowRange, stalkGeometry, stalkHeight } from "./meadowRender";
 import { noise } from "./groundSurface";
@@ -210,7 +211,7 @@ export class MeadowGrid {
     return Math.min(1,contact*pitch*pitch/(Math.PI*.5*r*r));
   }
 
-  stain(p:T.Vector3,travel:T.Vector3,now:number,lethal:boolean){
+  stain(p:T.Vector3,travel:T.Vector3,now:number,lethal:boolean,color:BloodPigment="red"){
     // One local spray fan per wound. A vertical blow spreads around the
     // impact, a lateral cut throws a longer trail along the blade's travel.
     const reach=lethal ? 2.15 : 1.38;
@@ -227,8 +228,9 @@ export class MeadowGrid {
       const arc=p.y-groundY+distance*(.23+.43*travel.y-.31*distance);
       const hit=T.MathUtils.clamp(arc+.37*Math.sin(phase*3+now),.13*top,top*(.82+.14*Math.sin(phase*5)));
       const amount=(.33+.67*density)*(.69+.31*Math.cos(phase*7)**2);
-      if(amount<pigment.getY(i)*.72) return;
-      pigment.setY(i,amount);
+      if(amount<Math.abs(pigment.getY(i))*.72) return;
+      // The sign distinguishes ichor without a second per-stalk attribute.
+      pigment.setY(i,color==="teal" ? -amount : amount);
       pigment.setZ(i,hit/height);
       pigment.setW(i,now+distance*.075);
       pigment.needsUpdate=true;
@@ -288,8 +290,8 @@ export class Meadow {
   private readonly view=new T.Frustum();
   private readonly projection=new T.Matrix4();
 
-  constructor(site:Site,seed:number,shadows:FigureShadows) {
-    this.material=meadowMaterial(shadows);
+  constructor(site:ReturnType<typeof createGround>,seed:number,shadows:FigureShadows) {
+    this.material=meadowMaterial(shadows,site.hatch,site.canvasClearing);
     this.grid=new MeadowGrid(seed,site);
     this.root.name="Silver grass";
     this.root.position.y=groundY;
