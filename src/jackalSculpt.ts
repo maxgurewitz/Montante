@@ -17,24 +17,6 @@ export function jackalSculpted(part:string) {
   return part==="spine" || part==="neck" || part==="head" || part==="ear" || part==="jaw";
 }
 
-// The costal arch, sockets and pinnae need folds and hollows within one
-// continuous surface. Sample both tangents on the displaced skin itself.
-function shell(s:Sculpt,around:number,along:number,shape:(a:number,t:number)=>V,
-  color:(a:number,t:number,p:V)=>T.Color) {
-  const half=PI/around, dt=.5/along, frame=new T.Matrix4();
-  const point=(a:number,t:number)=>new T.Vector3(...shape(a,T.MathUtils.clamp(t,0,1)));
-  for(let j=0;j<along;j++)for(let i=0;i<around;i++){
-    const a=(i+.31*(j%2))*2*half,t=(j+.5)/along;
-    const u=point(a+half,t).sub(point(a-half,t)),v=point(a,t+dt).sub(point(a,t-dt));
-    const w=u.length(),h=v.length();
-    const n=new T.Vector3().crossVectors(v,u).normalize();
-    u.normalize();v.crossVectors(n,u);
-    const p=shape(a,t);
-    s.splats.push({p,q:new T.Quaternion().setFromRotationMatrix(frame.makeBasis(u,v,n)),
-      s:[w*.92,h*.93,.0012+.092*Math.min(w,h)],c:color(a,t,p)});
-  }
-}
-
 // Part the short black coat at the temples and along the spine. Leave
 // the front of the chest, cheeks and throat bare between ragged borders.
 function hackles(s:Sculpt,part:EnemyPart) {
@@ -69,7 +51,7 @@ function thorax(s:Sculpt) {
     [.363,.271,.009],[.395,.293,.018],[.424,.264,.039],[.39,.206,.076],
     [.255,.168,.077],[.095,.082,.055],
   ].map(p=>new T.Vector3(...p)),false,"catmullrom",.43);
-  shell(s,64,61,(a,t)=>{
+  s.shell(64,61,(a,t)=>{
     const r=sections.getPoint(t), y=1.27*t-.133;
     const flank=abs(sin(a)), front=Math.max(0,cos(a)), back=Math.max(0,-cos(a));
     const ribs=bell(y-.571,.153)*smooth(flank,.21,.79)*(1-smooth(a,1.9,2.7)*smooth(2*PI-a,1.9,2.7));
@@ -117,7 +99,7 @@ function skull(s:Sculpt) {
     [.067,.102,-.055],[.158,.184,-.038],[.205,.209,-.046],[.236,.21,-.064],
     [.206,.219,-.044],[.218,.234,-.038],[.194,.208,.003],[.134,.14,.015],[.014,.012,.03],
   ].map(p=>new T.Vector3(...p)),false,"catmullrom",.43);
-  shell(s,52,38,(a,t)=>{
+  s.shell(52,38,(a,t)=>{
     const r=sections.getPoint(t),y=.527*t-.051,x=sin(a)*r.x;
     const orbit=bell(abs(x)-.108,.072)*bell(y-.21,.066);
     const brow=bell(y-.258-.24*abs(x),.052);
@@ -213,7 +195,7 @@ function mandible(s:Sculpt) {
 }
 
 function pinna(s:Sculpt,side:number) {
-  shell(s,26,32,(a,t)=>{
+  s.shell(26,32,(a,t)=>{
     const notch=side<0?1-.42*bell(t-.66,.036)*Math.max(0,-sin(a)):1;
     const span=(.07*(1-t)+.047*sin(PI*t)**.8)*notch;
     const fold=.067*sin(a)**2*sin(PI*t);

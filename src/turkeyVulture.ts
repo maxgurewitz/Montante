@@ -211,21 +211,6 @@ function dressBreast(s:Sculpt) {
   }
 }
 
-// Blend through the shoulder, elbow, knee and base of the neck. The
-// derivative carries each splat's tangent frame along with its centre.
-function bindJoint(s:Sculpt,neck:boolean) {
-  const axis=new T.Vector3(), span=neck ? .24 : .143;
-  for(const p of s.splats){
-    if(!p.q || p.skin || p.fiber) continue;
-    const t=T.MathUtils.clamp((neck ? .19-p.p[1] : p.p[1]+.118)/span,0,1);
-    if(t<=0)continue;
-    p.parentWeight=t*t*(3-2*t);
-    const slope=(neck ? -1 : 1)*6*t*(1-t)/span;
-    p.parentSlope=[slope*axis.set(1,0,0).applyQuaternion(p.q).y,
-      slope*axis.set(0,1,0).applyQuaternion(p.q).y];
-  }
-}
-
 // Author the heel, tendons and digits in ankle space so that the roots
 // of all five toes slip under the ball when the heel rolls off the ground.
 function vultureFoot(s:Sculpt, part:"foot"|"toes", side:number) {
@@ -333,7 +318,8 @@ export function sculptVulture(s:Sculpt, part:EnemyPart, side:number,
   } else if(part==="foot" || part==="toes"){
     vultureFoot(s,part,side);
   }
-  if(part==="arm" || part==="forearm" || part==="hand" || part==="neck" || part==="shin")bindJoint(s,part==="neck");
+  if(part==="neck")s.bindJoint(.19,-.05);
+  else if(part==="arm" || part==="forearm" || part==="hand" || part==="shin")s.bindJoint(-.118,.025);
   // Depth-writing tufts must blend over the vane beneath them.
   return s.splats.sort((a,b)=>Number(!!a.fiber)-Number(!!b.fiber));
 }

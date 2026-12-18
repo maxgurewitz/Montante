@@ -4,6 +4,7 @@ import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "
 import { jackalSculpted, sculptJackal } from "./jackalSculpt";
 import { sculptSamples, sculptLayout, type SculptLayout } from "./creatureSculpt";
 import { sculptVulture } from "./turkeyVulture";
+import { minotaurSculpted, sculptMinotaur } from "./minotaur";
 import type { Splat } from "./splats";
 
 type V = [number, number, number];
@@ -107,6 +108,37 @@ export function beastDimensions(part: EnemyPart, form: number): V {
 export class Sculpt {
   constructor(private scale: THREE.Vector3) {}
   readonly splats: Splat[] = [];
+  // Blend the skin into the parent across a joint. The derivative carries
+  // each splat's tangent frame through the bend along with its centre.
+  bindJoint(freeY:number, fixedY:number) {
+    const axis=new THREE.Vector3(), span=fixedY-freeY;
+    for(const p of this.splats){
+      if(!p.q || p.skin || p.fiber) continue;
+      const t=THREE.MathUtils.clamp((p.p[1]-freeY)/span,0,1);
+      if(t<=0)continue;
+      p.parentWeight=t*t*(3-2*t);
+      const slope=6*t*(1-t)/span;
+      p.parentSlope=[slope*axis.set(1,0,0).applyQuaternion(p.q).y,
+        slope*axis.set(0,1,0).applyQuaternion(p.q).y];
+    }
+  }
+  // The costal arch, sockets and pinnae need folds and hollows within one
+  // continuous surface. Sample both tangents on the displaced skin itself.
+  shell(around:number,along:number,shape:(a:number,t:number)=>V,
+    color:(a:number,t:number,p:V)=>THREE.Color) {
+    const half=Math.PI/around, dt=.5/along, frame=new THREE.Matrix4();
+    const point=(a:number,t:number)=>new THREE.Vector3(...shape(a,THREE.MathUtils.clamp(t,0,1)));
+    for(let j=0;j<along;j++)for(let i=0;i<around;i++){
+      const a=(i+.31*(j%2))*2*half,t=(j+.5)/along;
+      const u=point(a+half,t).sub(point(a-half,t)),v=point(a,t+dt).sub(point(a,t-dt));
+      const w=u.length(),h=v.length();
+      const n=new THREE.Vector3().crossVectors(v,u).normalize();
+      u.normalize();v.crossVectors(n,u);
+      const p=shape(a,t);
+      this.splats.push({p,q:new THREE.Quaternion().setFromRotationMatrix(frame.makeBasis(u,v,n)),
+        s:[w*.92,h*.93,.0012+.092*Math.min(w,h)],c:color(a,t,p)});
+    }
+  }
   // Sections contain the center and two cross-sectional radii. Their swept surface
   // carries thin oriented Gaussian footprints; the normals follow the anatomy.
   loft(
@@ -326,6 +358,8 @@ export function buildEnemyPart(
   side = 1,
   layout: SculptLayout | undefined = sculptLayout(form,part,side,beastDimensions(part,form)),
 ): Splat[] {
+  if(form===0 && minotaurSculpted(part))
+    return sculptMinotaur(new Sculpt(new THREE.Vector3(1,1,1)),part,side,new THREE.Vector3(...beastDimensions(part,form)));
   if (layout && form !== vultureForm) return sculptSamples(layout);
   const scale = new THREE.Vector3(...beastDimensions(part, form));
   if (form === vultureForm) return sculptVulture(new Sculpt(scale), part, side, layout);

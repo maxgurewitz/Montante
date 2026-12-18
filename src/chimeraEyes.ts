@@ -162,6 +162,9 @@ vec4 orbitalStudy(float column,vec2 uv,float side){
 vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   vec3 q=normalize(sphere);
   float radial=length(q.xy),r=radial/.57;
+  #ifdef MINOTAUR
+    r=radial/.74;
+  #endif
   float a=atan(q.y,q.x+.00001);
   float fiber=.5+.5*sin(51.*a+4.1*sin(13.*a)+7.*r);
   float light=skyDiffuse(dot(n,key));
@@ -187,10 +190,16 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   pigment*=.26+.60*smoothstep(.41,.85,r);
   pigment+=vec3(.53,.55,.51)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.12,.32,.04)))),138.);
   #endif
-  #ifdef VULTURE
+  #if defined(VULTURE) || defined(MINOTAUR)
   // The recessed eyes pick up a small skylight under the ridge.
   pigment*=vec3(1.23,1.07,.91);
   pigment+=vec3(.69,.62,.50)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.15,.28,.06)))),126.);
+  #endif
+  #ifdef MINOTAUR
+  // A warm amber iris remains distinct from the dark eyelids in shade.
+  float ring=smoothstep(.34,.51,r)*(1.-smoothstep(.76,1.,r))*step(0.,q.z);
+  pigment+=vec3(.39,.163,.031)*ring*(.52+.48*fiber)*eyeLife;
+  pigment+=vec3(.88,.84,.73)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(-.09,-.16,.02)))),106.);
   #endif
   #ifdef JACKAL_COAT
   float gold=smoothstep(.33,.42,r)*(1.-smoothstep(.64,.87,r))*step(0.,q.z);

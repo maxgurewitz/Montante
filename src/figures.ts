@@ -5,6 +5,7 @@ import { EnemyWounds, enableInjury } from "./enemyWounds";
 import { FighterInjuries } from "./fighterInjuries";
 import { HairDynamics } from "./hair";
 import { ChimeraEyes } from "./chimeraEyes";
+import { minotaurLip, minotaurOrbit, minotaurSculpted } from "./minotaur";
 import { mantleWing, vultureAnkle, vultureHock, vultureToeJoint, vultureWrist,
   vultureKnuckles, vultureJoint, vultureThumb } from "./turkeyVulture";
 import { enemyAtlas } from "./enemyAtlases";
@@ -12,7 +13,7 @@ import { FurSpring } from "./fur";
 import { RoarMouth } from "./heatHaze";
 import {
   vultureOrbit, vultureHinge, vultureLip,
-  beastBind,
+  beastBind, jawSocket,
   bindSculpt,
   sculptLayout,
 } from "./creatureSculpt";
@@ -363,7 +364,7 @@ export class Figure {
         : undefined;
       node.add(
         // Body-sized LOD cells would fill the guard rings and merge the eyelids.
-        acquire(geometryKey, kind !== "weapon" && !(beast && (form === vultureForm || jackal) && kind === "head"), () =>
+        acquire(geometryKey, kind !== "weapon" && !(beast && (form === vultureForm || jackal || form===0) && kind === "head"), () =>
           beast
             ? buildEnemyPart(kind as EnemyPart, form, index, side, layout)
             : buildHeroPart(kind as HeroPart, side),
@@ -373,6 +374,12 @@ export class Figure {
         const surface = node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
         const mat = surface.material;
         if (layout) bindSculpt(mat, layout);
+        if(form===0 && layout && minotaurSculpted(kind)) {
+          mat.defines.MINOTAUR=1;
+          mat.uniforms.humanPlate=enemyAtlas("./creatures/centipede.webp");
+          // Project both halves of each joint in the same rest space.
+          mat.uniforms.hideOffset={value:kind==="jaw" || kind==="forearm" ? node.position.clone() : new THREE.Vector3()};
+        }
         if (jackal && jackalSculpted(kind)) {
           mat.defines.JACKAL_COAT=1;
           mat.uniforms.furLag ??= {value:new THREE.Vector3()};
@@ -389,14 +396,14 @@ export class Figure {
           }
           if(kind==="neck")mat.defines.VULTURE_THROAT=1;
           mat.uniforms.furLag ??= { value: new THREE.Vector3() };
-          if(surface.geometry.hasAttribute("parentBind")) {
-            // Each animal bends independently while sharing the baked samples.
-            const joint=mat.clone();
-            joint.uniforms={...mat.uniforms,garmentTurn:{value:node.quaternion}};
-            joint.defines.PARENT_HINGE=1;
-            surface.material=joint;
-            this.ownedMaterials.push(joint);
-          }
+        }
+        if(surface.geometry.hasAttribute("parentBind")) {
+          // Each animal bends independently while sharing the baked samples.
+          const joint=mat.clone();
+          joint.uniforms={...mat.uniforms,garmentTurn:{value:node.quaternion}};
+          joint.defines.PARENT_HINGE=1;
+          surface.material=joint;
+          this.ownedMaterials.push(joint);
         }
         mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
         mat.uniforms.faceSpec.value.set(
@@ -407,8 +414,8 @@ export class Figure {
         );
       }
       (parent?.node ?? this.root).add(node);
-      const limbCoat = beast && form === jackalForm &&
-        (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck");
+      const limbCoat = beast && ((form===0 && kind==="arm") || form === jackalForm &&
+        (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck"));
       if (beast && form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail")) {
         this.fur.push(new FurSpring(node,kind==="tail" ? v([0,0,.72]) : v([0,-.22,.25]),26));
       } else if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
@@ -459,10 +466,10 @@ export class Figure {
         "jaw",
         0,
         this.head,
-        jackal ? jackalHinge : bird ? vultureHinge : [0, 0.012, -0.028],
+        jackal ? jackalHinge : bird ? vultureHinge : jawSocket,
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
-      if (bird || jackal) {
+      if (bird || jackal || form===0) {
         // The skull geometry is shared, but the direction of gaze belongs
         // to this animal. Keep its uniform references when wounds are added.
         const skull=this.head.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
@@ -470,7 +477,7 @@ export class Figure {
         skin.uniforms={...skull.material.uniforms};
         skull.material=skin;
         this.ownedMaterials.push(skin);
-        this.gaze=new ChimeraEyes(this.head.node,skull,jackal ? jackalOrbit : vultureOrbit);
+        this.gaze=new ChimeraEyes(this.head.node,skull,jackal ? jackalOrbit : bird ? vultureOrbit : minotaurOrbit);
       }
       if (bird) {
         this.acidMouth = new THREE.Object3D();
@@ -479,7 +486,7 @@ export class Figure {
         this.roarMouth = new RoarMouth(this.head.node, v(vultureLip), this.jaw.node);
       }
       if (form === 0 || this.reptile || form===jackalForm) {
-        const lip = jackal ? v([0,.034,-.545]) : this.reptile ? v([0, .075, -1.02]) : v([0, .12, -.62]);
+        const lip = jackal ? v([0,.034,-.545]) : this.reptile ? v([0, .075, -1.02]) : v(minotaurLip);
         this.roarMouth = new RoarMouth(this.head.node, lip, this.jaw.node);
       }
       let parent = hip;

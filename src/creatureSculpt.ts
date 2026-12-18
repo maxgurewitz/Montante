@@ -74,6 +74,8 @@ function vultureLayout(part: EnemyPart, side: number) {
   return {row,study,local,start,end,part,form:vultureForm};
 }
 
+export const jawSocket: V = [0,.012,-.028];
+
 export function sculptLayout(
   form: number,
   part: EnemyPart,
@@ -185,8 +187,8 @@ export function sculptLayout(
     1,
   );
   if (part === "jaw") {
-    local.elements[13] -= 0.012 * scale[1];
-    local.elements[14] += 0.028 * scale[2];
+    local.elements[13] -= jawSocket[1] * scale[1];
+    local.elements[14] -= jawSocket[2] * scale[2];
   }
   return { row, study, local, start, end, part, form };
 }

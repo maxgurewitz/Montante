@@ -6,6 +6,7 @@ import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
+import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
@@ -433,7 +434,7 @@ void main() {
         vec3 bent=normalize(rest+lateral*min(3.4,radii.y*39.)+outward*clamp(lift*1.8,-.065,.27));
       #elif defined(CENTIPEDE_FACE)
         vec3 bent=normalize(rest+lateral*min(2.2,radii.y*14.));
-      #elif defined(VULTURE)
+      #elif defined(VULTURE) || defined(MINOTAUR)
         vec3 bent=normalize(rest+lateral*min(1.45,radii.y*24.));
       #else
         vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
@@ -875,6 +876,7 @@ vec4 studyView(float column, vec2 uv) {
 }
 #endif
 ${elderMaterial}
+${minotaurMaterial}
 uniform sampler2D guardHair, beastHide, beastFront;
 uniform vec3 headScale;
 uniform vec4 faceSpec;
@@ -999,7 +1001,7 @@ void main() {
   if(flatness<.36 && materialFinish.x!=-1.){
     vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
     float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
-    #if defined(VULTURE) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
+    #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
     #else
@@ -1240,10 +1242,19 @@ void main() {
     }
   }else
   #endif
-  #ifdef CENTIPEDE_FACE
+  #if defined(CENTIPEDE_FACE) || defined(MINOTAUR)
   if(metal==-8.){
     lit=baseColor*(.69*fillLight+.32*sunlight*daylight.direct)
       +daylight.direct*.038*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),42.);
+    #ifdef MINOTAUR
+      // Muzzle leather follows the nostril hollows across the whole nose.
+      vec2 uv=vec2(.504-.49*surface.x,.626-.84*(surface.y-.169));
+      vec3 leather=studyView(0.,uv).rgb;
+      float nose=1.-step(.4,roughness);
+      float wet=pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),28.);
+      lit*=mix(vec3(1.),.51+3.2*leather,nose);
+      lit+=daylight.direct*.038*wet*(.34+coarse)*smoothstep(.003,.041,baseColor.r)*nose;
+    #endif
   }else
   #endif
   #ifdef CHIMERA_GAZE
@@ -1254,10 +1265,15 @@ void main() {
     vec3 n=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
     lit=eyeball(unitSurface,n,viewDirection,key,sky,emberLight);
   }else if(metal==-7.){
-    vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
-    vec3 front=orbitalStudy(0.,coord.xy,sign(surface.x)).rgb;
-    vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
-    vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
+    #ifdef MINOTAUR
+      float crease=1.-smoothstep(.04,.13,abs(roughness-.69));
+      vec3 skin=minotaurFace(surface,coarse)*(.43+.57*smoothstep(.56,.91,roughness))*(1.-.42*crease);
+    #else
+      vec3 coord=(partToPlate*vec4(surface,1.)).xyz;
+      vec3 front=orbitalStudy(0.,coord.xy,sign(surface.x)).rgb;
+      vec3 side=orbitalStudy(1.,coord.zy,sign(surface.x)).rgb;
+      vec3 skin=mix(front,side,.37*smoothstep(.67,.95,roughness));
+    #endif
     #ifdef CENTIPEDE_FACE
       #ifdef ELDER_BROOD
         float crease=1.-smoothstep(.035,.17,abs(roughness-.69));
@@ -1411,6 +1427,9 @@ void main() {
     #ifdef CHIMERA_STUDY
     if(baseColor.g < .012 && baseColor.r > .10) pigment=baseColor;
     #endif
+    #endif
+    #ifdef MINOTAUR
+      pigment=minotaurHide(pigment,surface+hideOffset,coord,baseColor,roughness,coarse);
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
     #ifdef VULTURE

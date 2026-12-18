@@ -764,12 +764,42 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
   assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)>.3);
 });
 
-for(const species of ["vulture","jackal"])
+test("the Minotaur's skin crosses the jaw and elbows in bind pose and its lower teeth move with the roar",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {enemyAtlas}=await server.ssrLoadModule("/src/enemyAtlases.ts");
+  const bull=new Figure(true,0);
+  t.after(()=>bull.dispose());
+  for(const bone of [bull.head,bull.jaw,bull.spine,...bull.arms,...bull.forearms]){
+    const {material}=bone.node.children[0];
+    assert.equal(material.defines.MINOTAUR,1);
+    assert.equal(material.uniforms.creaturePlate,enemyAtlas("./creatures/bull.webp"));
+    assert.equal(material.uniforms.humanPlate,enemyAtlas("./creatures/centipede.webp"));
+  }
+  for(const bone of [bull.jaw,...bull.forearms]){
+    assert.ok(bone.node.position.equals(bone.node.children[0].material.uniforms.hideOffset.value));
+  }
+  for(const {node} of bull.forearms){
+    const {material,geometry}=node.children[0];
+    assert.equal(material.uniforms.garmentTurn.value,node.quaternion);
+    assert.ok(geometry.getAttribute("parentBind").array.some((v,i)=>i%3===0 && v>0 && v<1));
+  }
+  const jaw=bull.jaw.node, finish=jaw.children[0].geometry.getAttribute("finish");
+  assert.ok(finish.array.some((v,i)=>i%2===0 && v===-8));
+  const chin=()=>bull.head.node.worldToLocal(jaw.localToWorld(new Vector3(0,0,-.49)));
+  bull.animate(1,0,-1,1,0);
+  const rest=chin();
+  bull.callGape=1;
+  bull.animate(1,0,-1,1,0);
+  assert.ok(rest.y-chin().y>.2);
+});
+
+for(const species of ["vulture","jackal","minotaur"])
 test(species+"s share a skull sculpt but track the player independently, including after a wound",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
-  const form=species==="vulture"?vultureForm:jackalForm;
+  const form=species==="vulture" ? vultureForm : species==="minotaur" ? 0 : jackalForm;
   const a=new Figure(true,form), b=new Figure(true,form);
   t.after(()=>{a.dispose();b.dispose();});
   const skull=a.head.node.children[0], other=b.head.node.children[0];
@@ -822,13 +852,13 @@ test("simultaneous acid casts attach to their own moving mouths and clear all sp
   assert.equal(surface.drawRange.count+mist.count+acid.mesh.count,0);
 });
 
-for(const species of ["vulture","jackal"])
+for(const species of ["vulture","jackal","minotaur"])
 test("a cut through the "+species+"'s head or chest produces a functioning ragdoll",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts");
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
   for(const [part,center] of [["head",[0,.15,-.014]],["spine",[0,.21,.043]]]){
-    const actor=new Figure(true,species==="vulture"?vultureForm:jackalForm), scene=new Scene();
+    const actor=new Figure(true,species==="vulture" ? vultureForm : species==="minotaur" ? 0 : jackalForm), scene=new Scene();
     scene.add(actor.root);
     const mesh=actor.root.getObjectByName(part).children[0];
     const point=mesh.localToWorld(new Vector3(...center));
