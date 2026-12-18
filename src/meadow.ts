@@ -2,6 +2,7 @@ import * as T from "three";
 import type { FigureShadows } from "./shadows";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, stalkGeometry } from "./meadowRender";
+import { noise } from "./groundSurface";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
@@ -17,7 +18,7 @@ class MeadowTile {
   readonly index=new Int16Array(cells);
   readonly plant=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly track=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
-  readonly pigment=new T.InstancedBufferAttribute(new Float32Array(2*cells),2);
+  readonly pigment=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly geometry:T.InstancedBufferGeometry;
 
   constructor(model:T.InstancedBufferGeometry) {
@@ -48,14 +49,19 @@ class MeadowTile {
       // Use the very same sod, broken shale pockets and damp hollows as
       // the turf below, so tall stands follow its ragged boundaries.
       const fertility=field.x+.075*(stand.x-.5)-.14*stand.z*smooth(field.y,.49,.65);
-      const density=smooth(fertility,.315,.465);
-      if(rand()>=density)continue;
-      const height=(.51+.67*density+.19*stand.x)*(.78+.42*rand());
+      // Independent, broad clearings let patches of even the lushest short
+      // turf show through. The ground's own colour and footfall mix stay intact.
+      const tall=noise(px*.225,pz*.225,seed+1288)+.15*(stand.x-.5);
+      const density=smooth(fertility,.315,.465)*smooth(tall,.35,.54);
+      // Keep jitter in neighbouring cells independent of the clearing mask.
+      const chance=rand(),growth=rand(),phase=rand();
+      if(chance>=density)continue;
+      const height=(.51+.67*density+.19*stand.x)*(.78+.42*growth);
       const gold=T.MathUtils.clamp(.12+.94*stand.y+.19*(.5-field.w),0,1);
       this.index[i]=count;
-      this.plant.setXYZW(count,px,pz,height,rand()*Math.PI*2);
+      this.plant.setXYZW(count,px,pz,height,phase*Math.PI*2);
       this.track.setXYZW(count,0,0,0,2);
-      this.pigment.setXY(count,gold,0);
+      this.pigment.setXYZW(count,gold,0,0,0);
       count++;
     }
     this.geometry.instanceCount=count;
@@ -109,26 +115,48 @@ export class MeadowGrid {
   press(p:T.Vector3,vx:number,vz:number,r:number,weight:number,now:number){
     const speed=Math.hypot(vx,vz);
     const drift=Math.min(.73,.19*speed)/Math.max(.01,speed);
+    let contact=0;
     this.within(p.x,p.z,r,(tile,i,dx,dz,d2)=>{
       const track=tile.track;
       const amount=Math.min(.985,weight*(1-smooth(d2/(r*r),.08,1)));
       // Trailing contacts must not pull an already flattened stalk upright.
       const was=Math.hypot(track.getX(i),track.getY(i));
-      if(amount<was*(1-smooth(now-track.getZ(i),.4,2.1+5.8*was)))return;
+      const flat=was*(1-smooth(now-track.getZ(i),.4,2.1+5.8*was));
+      const height=Math.min(track.getW(i),tile.plant.getZ(i));
+      contact+=(1-d2/(r*r))*smooth(height,.19,.96)*(1-.78*flat);
+      if(amount<flat)return;
       const radial=(1-.65*drift*speed)/Math.max(.005,Math.sqrt(d2));
       const x=dx*radial+vx*drift,z=dz*radial+vz*drift;
       const scale=amount/Math.max(.001,Math.hypot(x,z));
       track.setXYZ(i,x*scale,z*scale,now);
       track.needsUpdate=true;
     });
+    // Normalize the radial weight by the expected roots in a full stand.
+    return Math.min(1,contact*pitch*pitch/(Math.PI*.5*r*r));
   }
 
-  stain(p:T.Vector3,travel:T.Vector3){
-    this.within(p.x+travel.x*.38,p.z+travel.z*.38,.92,(tile,i,_dx,_dz,d2)=>{
-      const stain=(1-d2/.85)*Math.abs(Math.sin(tile.plant.getW(i)*11));
-      if(stain<.23)return;
-      tile.pigment.setY(i,Math.max(tile.pigment.getY(i),stain));
-      tile.pigment.needsUpdate=true;
+  stain(p:T.Vector3,travel:T.Vector3,now:number,lethal:boolean){
+    // One local spray fan per wound. A vertical blow spreads around the
+    // impact, a lateral cut throws a longer trail along the blade's travel.
+    const reach=lethal ? 2.15 : 1.38;
+    const cx=.38*reach*travel.x,cz=.38*reach*travel.z;
+    this.within(p.x+cx,p.z+cz,.73*reach,(tile,i,dx,dz,d2)=>{
+      const {plant,track,pigment}=tile;
+      const phase=plant.getW(i);
+      const across=dx*travel.z-dz*travel.x;
+      const density=1-(d2+across*across*1.32)/(.53*reach*reach);
+      const scatter=.5+.5*Math.sin(phase*19+now*13);
+      if(density<.06 || scatter>density*.78+.13)return;
+      const distance=Math.hypot(dx+cx,dz+cz);
+      const height=plant.getZ(i),top=Math.min(height,track.getW(i));
+      const arc=p.y-groundY+distance*(.23+.43*travel.y-.31*distance);
+      const hit=T.MathUtils.clamp(arc+.37*Math.sin(phase*3+now),.13*top,top*(.82+.14*Math.sin(phase*5)));
+      const amount=(.33+.67*density)*(.69+.31*Math.cos(phase*7)**2);
+      if(amount<pigment.getY(i)*.72) return;
+      pigment.setY(i,amount);
+      pigment.setZ(i,hit/height);
+      pigment.setW(i,now+distance*.075);
+      pigment.needsUpdate=true;
     });
   }
 
@@ -157,7 +185,7 @@ export class MeadowGrid {
         clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
         if(before-height>.37)clippings.emit(x,y+groundY,z,tx*thrust*.73,tz*thrust*.73,now,false);
         severed++;
-      }
+      }else if(before<ear && before-height>.035)severed++;
       track.setW(i,height);
       track.needsUpdate=true;
     };

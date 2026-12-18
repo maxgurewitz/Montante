@@ -351,3 +351,57 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   assert.equal(stops.length,2);
   assert.equal(session.type,"auto");
 });
+
+test("tall grass has contact-only brushes, shears and a continuous skid layer over the ground",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const clips=JSON.parse(await readFile(new URL("../src/meadow-foley.json",import.meta.url)));
+  const at={x:1,z:2},heard=[],decoded=[];
+  const sound=new GameSound(at,()=>0,(_x,_z,mix)=>Object.assign(mix,{dirt:0,grass:1,rock:0}));
+  sound.scene="game";
+  sound.bank=sound.fairyBank=sound.fieldWind={};
+  sound.decode=async url=>{decoded.push(url);return {};};
+  sound.prepare();
+  assert.equal(decoded.length,0);
+  sound.setMeadow(true);
+  await sound.loadingMeadow;
+  assert.equal(decoded.length,1);
+  assert.match(decoded[0],/meadow-foley/);
+  const control=()=>({cancelScheduledValues(){},setTargetAtTime(value){this.value=value;}});
+  sound.context={state:"running",currentTime:1,
+    createBufferSource:()=>({playbackRate:control(),start(){},stop(){this.stopped=true;},connect(node){return node;}}),
+    createGain:()=>({gain:control(),connect(){}})};
+  sound.mixer={input:()=>({}),play(group,bank,start,duration,where,volume){
+    assert.equal(bank,sound.meadowBank);
+    assert.equal(where,at);
+    const cue=Object.keys(clips).find(id=>clips[id][0]===start && clips[id][1]===duration);
+    heard.push({group,cue,volume});
+  }};
+  sound.brushGrass(at,0,1);sound.cutGrass(at,0);
+  assert.equal(heard.length,0);
+  sound.brushGrass(at,.2,.32);sound.brushGrass(at,1,1);sound.brushGrass(at,1,1,true);
+  sound.cutGrass(at,1);sound.cutGrass(at,12);
+  assert.match(heard[0].cue,/^brush/);
+  assert.notEqual(heard[0].cue,heard[1].cue);
+  assert.ok(heard[0].volume<heard[1].volume && heard[2].volume<heard[1].volume);
+  assert.equal(heard[2].group,"ambient");
+  assert.match(heard[3].cue,/^shear/);
+  assert.notEqual(heard[3].cue,heard[4].cue);
+  sound.skid(1,1,at,0);
+  assert.equal(sound.slide.length,3);
+  sound.skid(1,1,at,.9);
+  const layer=sound.slide.at(-1);
+  assert.equal(layer.source.loopStart,clips.slide[0]);
+  assert.ok(layer.gain.gain.value>0);
+  sound.skid(1,1,at,0);
+  assert.equal(layer.gain.gain.value,0);
+  assert.ok(sound.slide.find(s=>s.surface==="grass").gain.gain.value>0);
+  sound.skid(1,1,at,.75);
+  assert.equal(sound.slide.length,4);
+  assert.equal(sound.slide.at(-1),layer);
+  sound.muted=true;
+  sound.skid(1,1,at,.9);sound.brushGrass(at,1,1);sound.cutGrass(at,7);
+  assert.ok(layer.source.stopped);
+  assert.equal(heard.length,5);
+});

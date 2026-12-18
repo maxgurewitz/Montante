@@ -17,7 +17,7 @@ function hash(x: number, z: number, seed: number) {
   return ((h ^ h >>> 15) >>> 0) / 4294967296;
 }
 
-function noise(x: number, z: number, seed: number) {
+export function noise(x: number, z: number, seed: number) {
   const i = Math.floor(x), j = Math.floor(z);
   const u = smooth(x-i), v = smooth(z-j);
   return lerp(lerp(hash(i,j,seed), hash(i+1,j,seed), u),

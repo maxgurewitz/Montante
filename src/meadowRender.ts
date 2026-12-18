@@ -76,19 +76,45 @@ uniform sampler2D silk;
 varying vec2 tex;
 varying vec3 light;
 varying float remaining;
+#ifdef ROOTED
+varying vec4 splash;
+varying vec3 irradiance;
+#endif
 void main(){
   if(remaining<0.)discard;
   vec3 rgb=light;
+  float fibres=1.;
   if(tex.x>=0.){
     vec4 fiber=texture2D(silk,tex);
     if(fiber.a<.23)discard;
-    rgb*=(.34+.82*fiber.r)*(.54+.52*fiber.a)*(.64+.55*tex.y);
+    fibres=(.34+.82*fiber.r)*(.54+.52*fiber.a)*(.64+.55*tex.y);
+    rgb*=fibres;
   }
+#ifdef ROOTED
+  if(splash.x>0.){
+    // Coordinates live on the plant, so drops travel with the bent ear.
+    // Each splash has a broken edge, a tapering run and smaller flecks.
+    float load=splash.x;
+    float x=splash.z, y=splash.y;
+    float ragged=.94+.25*sin(19.*y+9.*x)+.15*sin(34.*x-27.*y);
+    float pool=length(vec2(x,y))*ragged;
+    float run=length(vec2(2.8*x+.12*sin(6.*y),.59*(y+.62)));
+    float fleck=length(vec2(x-.38,y-.98));
+    float bead=length(vec2(x+.37,y+1.18));
+    float edge=min(min(pool-.68,run-.42),min(fleck-.19,bead-.21));
+    float coverage=(1.-smoothstep(-.12,.12,edge))*smoothstep(.05,.5,load);
+    float wet=splash.w;
+    vec3 ink=mix(vec3(.044,.002,.003),vec3(.26,.006,.004),wet*(.31+.69*smoothstep(-.52,0.,edge)));
+    float glint=wet*pow(max(0.,1.-abs(edge+.14)*9.),3.)*.16;
+    rgb=mix(rgb,irradiance*(ink*(.31+.7*fibres)+glint),coverage);
+  }
+#endif
   gl_FragColor=vec4(rgb,1.);
 }`;
 
 export function meadowMaterial(shadows:FigureShadows) {
   return new T.ShaderMaterial({
+    defines:{ROOTED:1},
     side:T.DoubleSide,
     uniforms:{...shadows.receiverUniforms,fairy:fairyLight,silk:{value:silk()},time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+fairyLightShader+/*glsl*/`
@@ -100,7 +126,9 @@ export function meadowMaterial(shadows:FigureShadows) {
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
     attribute vec4 track;   // horizontal bend, last contact time, surviving height
-    attribute vec2 pigment; // stand ripeness and staining
+    attribute vec4 pigment; // ripeness, blood load, local hit height, arrival
+    varying vec4 splash;
+    varying vec3 irradiance;
     varying vec2 tex;
     varying vec3 light;
     varying float remaining;
@@ -153,9 +181,14 @@ export function meadowMaterial(shadows:FigureShadows) {
       float diffuse=.42+.22*abs(dot(tangent,daylight.direction))+.13*axis.x+rim;
       float occlusion=mix(.18,1.,smoothstep(0.,.90,h));
       occlusion=mix(occlusion,.57+.24*h,fold);
-      tone=mix(tone,vec3(.19,.008,.004),pigment.y*smoothstep(.22,.8,h));
-      light=tone*occlusion*(daylight.ambient+daylight.direct*sun*diffuse
+      float since=time-pigment.w;
+      float load=pigment.y*smoothstep(0.,.04,since);
+      float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;
+      splash=vec4(load,(h-pigment.z)/(.025+.132*load),
+        (crosswise+.30*axis.y)/(.37+.43*load),1.-smoothstep(.25,7.,since));
+      irradiance=occlusion*(daylight.ambient+daylight.direct*sun*diffuse
         +fairyIrradiance(fairy.position-p,vec3(0.,1.,0.)));
+      light=tone*irradiance;
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     fragmentShader,

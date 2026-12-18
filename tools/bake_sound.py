@@ -1,7 +1,7 @@
-"""Rebuild the mono combat sound bank with Python, NumPy and ffmpeg.
+"""Rebuild the mono combat and meadow sound banks with Python, NumPy and ffmpeg.
 
 Usage: python3 tools/bake_sound.py [source-cache-directory]
-Only the compressed bank and its cue sheet are shipped to browsers.
+Only the compressed banks and their cue sheets are shipped to browsers.
 """
 import io
 import json
@@ -841,9 +841,51 @@ add("centipedeWarning0", centipede_cry(5,.61,[510,1120,1490,1260,1160,690]), cle
 add("centipedeWarning1", centipede_cry(6,.52,[730,1360,1730,1480,1410,950]), clean_peak=.69)
 add("centipedeChildDeath", centipede_cry(2,.54,[550,1340,1660,1620,1860,1440,520]), clean_peak=.77)
 
-bank = np.concatenate(chunks).astype("<f4")
-subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
-                "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",
-                str(ASSETS / "combat-foley.mp3")], input=bank.tobytes(), check=True)
-lines = [f"  {json.dumps(name)}: {json.dumps(bounds)}" for name, bounds in cues.items()]
-(ASSETS / "combat-foley.json").write_text("{\n" + ",\n".join(lines) + "\n}\n")
+def save_bank(basename):
+    bank = np.concatenate(chunks).astype("<f4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",
+                    "-i", "pipe:0", "-map_metadata", "-1", "-c:a", "libmp3lame", "-q:a", "4",
+                    str(ASSETS / f"{basename}.mp3")], input=bank.tobytes(), check=True)
+    lines = [f"  {json.dumps(name)}: {json.dumps(bounds)}" for name, bounds in cues.items()]
+    (ASSETS / f"{basename}.json").write_text("{\n" + ",\n".join(lines) + "\n}\n")
+
+
+save_bank("combat-foley")
+
+# Optional meadow bank. Keep the boot's bass in the terrain mix and let
+# the lighter, irregular brushing of the seed heads sit above it.
+chunks, cues = [np.zeros(round(.06*RATE))], {}
+rng = np.random.default_rng(7189)
+
+
+def straw(sample):
+    freq = np.fft.rfftfreq(len(sample), 1/RATE)
+    filtered = np.fft.irfft(np.fft.rfft(sample)*(freq/(freq+630))**2, n=len(sample))
+    return filtered / np.max(np.abs(filtered))
+
+
+for i, at in enumerate([.076, .785, 1.458, 3.034]):
+    t = np.arange(round((.38 + .017*i)*RATE))/RATE
+    pass_by = np.sin(np.pi*t/t[-1])**1.6
+    air = band_noise(rng, t, 1150, 5400)*pass_by*(.65+.35*np.cos(46*t+i))
+    leaves = take("leaves02" if i%2 else "leaves01", .04, .29, .87+.05*i, .026, .094)
+    add(f"brush{i}", layer((0, .069, air), (.012, .68, straw(leaves)),
+                            (.094+.013*i, .5, straw(take("grass", at, .285, 1.12+.04*i, .018, .08)))))
+
+# Periodic noise and wrapped grains make a continuous tearing rush through
+# the stalks, including when a long slide crosses several patches.
+t = np.arange(round(1.32*RATE))/RATE
+rush = band_noise(rng, t, 680, 4900)*(.066+.018*np.cos(18*np.pi*t/1.32))
+add("slide", drag(rush, [straw(g) for g in grass_grains], round(.009*RATE)))
+
+for i in range(3):
+    t = np.arange(round(.2*RATE))/RATE
+    shear = band_noise(rng, t, 2050, 8800)*np.minimum(t/.013, 1)*np.exp(-28*t)
+    # Successive thin stems snap, followed by the scatter of severed ears.
+    snaps = [(j*.009+rng.random()*.005, .58/(1+j*.21),
+              straw(take("branch", 1.045, .104, rng.uniform(1.63, 2.46), .001, .017)))
+             for j in range(6+i)]
+    fall = straw(take("leaves01" if i==1 else "leaves02", .047, .31, 1.28-.1*i, .015, .078))
+    add(f"shear{i}", layer((0, .24, shear), (.057, .48, fall), *snaps))
+
+save_bank("meadow-foley")

@@ -333,7 +333,7 @@ aimLeadControl.oninput = () => {
 const lightingStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
 let meadow:Meadow | undefined;
-let nextGrassRustle=0;
+let nextGrassRustle=0, skidGrassContact=0;
 const meadowView=el("meadow-view");
 const meadowGrass=el("meadow-grass");
 const meadowPack=el("meadow-pack") as HTMLButtonElement;
@@ -1636,9 +1636,9 @@ function addCorpse(corpse:DeathFX, receiver:BloodReceiver){
   deaths.push(corpse);
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
-  if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel);
   const ranged=bombStrike!==undefined, carry=ranged ? 1 : attack.carry;
   e.hp = Math.max(0, e.hp - (ranged ? bombDamage : 1));
+  if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
@@ -1941,7 +1941,7 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
   if(meadow?.root.visible){
     const severed=meadow.grid.cut(bladeStart.a,bladeStart.b,bladeFinish.c,bladeFinish.b,clock,meadow.chaff);
     if(severed && clock>=nextGrassRustle){
-      sound.cutGrass(bladeFinish.b);
+      sound.cutGrass(bladeFinish.b,severed);
       nextGrassRustle=clock+.17;
     }
   }
@@ -2297,7 +2297,10 @@ function poseImpact() {
 
 function plantStep(foot:number,load:number){
   const point=groundDirt.bootContact(foot);
-  if(meadow?.root.visible)meadow.grid.press(point,velocity.x,velocity.y,.32,.99,clock);
+  if(meadow?.root.visible){
+    const contact=meadow.grid.press(point,velocity.x,velocity.y,.32,.99,clock);
+    sound.brushGrass(point,contact,load);
+  }
   sound.step(load,foot,point);
   footprints.plant(groundDirt.boots[foot],foot===1,clock,load);
   return point;
@@ -2842,10 +2845,11 @@ function updateHero(dt: number) {
     groundDirt.catchStep(catchingFoot,stagger.obstacle?.heading ?? stagger.direction,
       (stagger.obstacle?.strength ?? 1) * (1-stagger.age/stagger.duration));
   groundDirt.update(dt, velocity, motion, gait, !airborne && !rebound,winged);
+  skidGrassContact=0;
   if(meadow?.root.visible && !flight && player.y<.2){
     const skid=gait.skid ?? 0;
     const effort=Math.min(1,speed/sprintSpeed);
-    meadow.grid.press(player,velocity.x,velocity.y,.60+.23*effort+.29*skid,.75+.22*effort+.3*skid,clock);
+    skidGrassContact=meadow.grid.press(player,velocity.x,velocity.y,.60+.23*effort+.29*skid,.75+.22*effort+.3*skid,clock);
     if(airborne)meadow.grid.press(player,0,0,1.28,1.14,clock);
   }
   if(turnPlant && !airborne && !rebound && !stagger && turnPlant.elapsed<.96*turnPlant.duration){
@@ -2894,6 +2898,10 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   healing.finish();
   const before=health;
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
+  if(meadow?.root.visible && health<before){
+    const travel=direction ? new T.Vector3(direction.x,0,direction.y) : player.clone().sub(source.position);
+    meadow.grid.stain(player.clone().setY(player.y+1),travel.normalize(),clock,health===0);
+  }
   if(health>0)berserker?.takeHit(clock,before-health);
   sound.hurt(!!weight, !!weight?.launch);
   flash=.8;shake=Math.max(shake,weight ? .21 : .12);
@@ -3325,13 +3333,15 @@ function updateEnemies(dt: number) {
         ? (-(p.x - lastX) * Math.sin(yaw) - (p.z - lastZ) * Math.cos(yaw)) /
           distance
         : 1;
-    const lastStep=bull ? e.fig.stepCount : 0;
+    const lastStep=bull || meadow ? e.fig.stepCount : 0;
     const airborneAttack=e.cycle>=0 && !e.aimPoint && (e.fig.form===2 || e.fig.form===3 || e.fig.form===monkeyForm);
+    e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
     if(meadow?.root.visible && !airborneAttack){
       const size=e.fig.root.scale.x;
-      meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
+      const contact=meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
+      if(e.fig.stepCount!==lastStep && distance>0 && d<15)
+        sound.brushGrass(p,contact,e.velocity.length()/sprintSpeed,true);
     }
-    e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
     if(bull && !e.stagger && d<17){
       if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
       else if(e.fig.stepCount!==lastStep && e.cycle<bestiary[0].contactAt)
@@ -3515,6 +3525,8 @@ function reset() {
     meadowGrass.ariaPressed="true";
     meadowView.ariaPressed="false";
   }
+  sound.setMeadow(!!meadow);
+  nextGrassRustle=skidGrassContact=0;
   slamWave.reset();waveStruck.clear();
   trees.reset();
   wounds.clear();
@@ -3814,7 +3826,8 @@ function renderFrame(now: number) {
   }
   if (practice) updateFootworkCamera();
   const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
-  sound.skid(skidWeight,velocity.length()/sprintSpeed,skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined);
+  sound.skid(skidWeight,velocity.length()/sprintSpeed,
+    skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(player);

@@ -2,6 +2,8 @@ import { bestiary, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
+import meadowURL from "./meadow-foley.mp3?url";
+import meadowClips from "./meadow-foley.json";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
 import type { CentipedeCue } from "./centipede";
@@ -29,6 +31,8 @@ const runClips:GroundClips={dirt:runs,rock:["rockRun0","rockRun1","rockRun2","ro
 const pushes:GroundClips={dirt:["dirtPush"],rock:["rockPush"],grass:["grassPush"]};
 const impacts:GroundClips={dirt:["dirtHit"],rock:["rockHit"],grass:["grassHit"]};
 const scrapes:Record<Surface,Clip>={dirt:"skid",rock:"skidRock",grass:"skidGrass"};
+const brushes=[meadowClips.brush0,meadowClips.brush1,meadowClips.brush2,meadowClips.brush3];
+const shears=[meadowClips.shear0,meadowClips.shear1,meadowClips.shear2];
 const staveDraws = ["staveDraw0","staveDraw1","staveDraw2"] as const;
 const cuts = ["cut0", "cut1", "cut2"] as const;
 const bladePasses = ["bladePass0", "bladePass1", "bladePass2"] as const;
@@ -83,6 +87,11 @@ export class GameSound {
   private effects?: GainNode;
   readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100};
   private bank?: AudioBuffer;
+  private inMeadow=false;
+  private meadowBank?:AudioBuffer;
+  private loadingMeadow?:Promise<void>;
+  private lastBrush=0;
+  private lastShear=0;
   private loading?: Promise<void>;
   private fairyBank?: AudioBuffer;
   private loadingFairy?: Promise<void>;
@@ -96,7 +105,7 @@ export class GameSound {
   private get active() { return this.scene === "game"; }
   private muted = false;
   creatureAirEnabled = true;
-  private slide?: {surface:Surface;source:AudioBufferSourceNode;gain:GainNode}[];
+  private slide?: {surface:Surface|"stalks";source:AudioBufferSourceNode;gain:GainNode}[];
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0,damp:0};
   private readonly drawing = new Map<Point, {
     strained: boolean; stave?: AudioBufferSourceNode;
@@ -154,8 +163,17 @@ export class GameSound {
     return decoder.decodeAudioData(await response.arrayBuffer());
   }
 
+  setMeadow(enabled:boolean){
+    this.inMeadow=enabled;
+    if(enabled)this.prepare();
+  }
+
   private prepare() {
     if (this.muted) return;
+    if(this.inMeadow && !this.meadowBank && !this.loadingMeadow){
+      this.loadingMeadow=this.decode(meadowURL).then(bank=>{this.meadowBank=bank;})
+        .catch(()=>{}).finally(()=>{this.loadingMeadow=undefined;});
+    }
     if (!this.bank && !this.loading) {
       this.loading = this.decode(bankURL).then(bank => { this.bank = bank; })
         .catch(() => {}).finally(() => { this.loading = undefined; });
@@ -352,26 +370,28 @@ export class GameSound {
     }
     this.slide=undefined;
   }
-  skid(weight:number, speed:number, at?:Point){
+  skid(weight:number, speed:number, at?:Point, stalks=0){
     const ctx=this.context, bank=this.bank, movement=this.mixer?.input("movement");
     if(!at || weight<=.025 || !ctx || ctx.state!=="running" || !this.active || this.muted || !bank || !movement){
       this.stopSlide();return;
     }
     this.sampleSurface(at.x,at.z,this.mix);
-    if(!this.slide){
-      this.slide=surfaces.map(surface=>{
-        const [start,duration]=clips[scrapes[surface]];
+    if(!this.slide || (stalks>0 && this.meadowBank && this.slide.length===surfaces.length)){
+      const loop=(surface:Surface|"stalks",buffer:AudioBuffer,[start,duration]:number[])=>{
         const source=ctx.createBufferSource(),gain=ctx.createGain();
-        source.buffer=bank;source.loop=true;source.loopStart=start;source.loopEnd=start+duration;
+        source.buffer=buffer;source.loop=true;source.loopStart=start;source.loopEnd=start+duration;
         gain.gain.value=0;source.connect(gain).connect(movement);
         source.onended=()=>{source.disconnect();gain.disconnect();};
         source.start(0,start+Math.random()*duration*.65);
         return {surface,source,gain};
-      });
+      };
+      this.slide ??= surfaces.map(s=>loop(s,bank,clips[scrapes[s]]));
+      if(stalks>0 && this.meadowBank)this.slide.push(loop("stalks",this.meadowBank,meadowClips.slide));
     }
     const pace=Math.min(1.4,speed), volume=weight*(.17+.38*pace);
     for(const {surface,source,gain} of this.slide){
-      gain.gain.setTargetAtTime(volume*Math.sqrt(this.mix[surface]),ctx.currentTime,.035);
+      const level=surface==="stalks" ? .91*Math.sqrt(stalks) : Math.sqrt(this.mix[surface]);
+      gain.gain.setTargetAtTime(volume*level,ctx.currentTime,.035);
       source.playbackRate.setTargetAtTime(.69+.38*pace,ctx.currentTime,.045);
     }
   }
@@ -404,8 +424,19 @@ export class GameSound {
     this.fairyVoice=undefined;
   }
   windup() { this.play("combat", "windup", this.listener, .19); }
-  cutGrass(at:Point) {
-    this.play("movement","grassPush",at,.33,1.36);
+  brushGrass(at:Point,contact:number,pace:number,enemy=false){
+    if(contact<.025 || !this.active || this.muted || !this.meadowBank || this.context?.state!=="running")return;
+    this.lastBrush=(this.lastBrush+1+Math.floor(Math.random()*(brushes.length-1)))%brushes.length;
+    const [start,duration]=brushes[this.lastBrush];
+    const speed=Math.min(1.3,pace);
+    const level=Math.sqrt(contact)*(.24+.18*speed)*(enemy ? .53 : 1);
+    this.mixer?.play(enemy ? "ambient":"movement",this.meadowBank,start,duration,at,level,.84+.23*speed+Math.random()*.1);
+  }
+  cutGrass(at:Point,count:number) {
+    if(!count || !this.active || this.muted || !this.meadowBank || this.context?.state!=="running")return;
+    this.lastShear=(this.lastShear+1+Math.floor(Math.random()*(shears.length-1)))%shears.length;
+    const [start,duration]=shears[this.lastShear];
+    this.mixer?.play("combat",this.meadowBank,start,duration,at,.27+.33*Math.min(1,count/8),.93+.14*Math.random());
   }
   swing(slam: boolean, carry: number, side: number) {
     if (slam) {

@@ -43,6 +43,10 @@ test("the fixture starts in a dense seeded stand with open paths, even after rec
     assert.ok(start.length>150);
     assert.ok(start.some(({tile,i})=>tile.plant.getZ(i)>1.3));
     assert.ok(nearby(grid,7.5,-3,1.8).length<20);
+    const turf={};
+    site.sampleSurface(3.25,4,turf);
+    assert.ok(turf.grass>.85);
+    assert.equal(grid.press(v(3.25,0,4),0,1,.79,1,1),0,"short turf retains its own footsteps only");
     grid.press(v(7.5,0,6.4),1,0,.8,1,2);
     const memory=grid.tiles.map(t=>t.track.array);
     const roots=start.map(({dx,dz})=>[dx,dz]);
@@ -53,6 +57,41 @@ test("the fixture starts in a dense seeded stand with open paths, even after rec
     assert.deepEqual(fresh.map(({dx,dz})=>[dx,dz]),roots);
     assert.ok(fresh.every(s=>s.bend===0 && s.cut===2));
   }finally{site.material.dispose();}
+});
+
+test("rustle strength drops in a trampled track, recovers with the stalks and stops on stubble",()=>{
+  const grid=field();
+  const step=t=>grid.press(v(0,0,0),0,6,.77,.97,t);
+  const fresh=step(1);
+  assert.ok(fresh>.8);
+  assert.ok(step(1.1)<fresh*.62);
+  assert.equal(step(10),fresh);
+  const cut=(y,time)=>grid.cut(v(-1,y,-1),v(-1,y,1),v(1,y,-1),v(1,y,1),time,{emit(){}});
+  assert.ok(cut(groundY+.52,20)>0);
+  assert.equal(cut(groundY+.71,21),0);
+  assert.ok(cut(groundY+.11,22)>0,"cutting stems below a previous cut is audible");
+  assert.equal(step(23),0);
+});
+
+test("splashes follow the strike, stay on the cut stalks as they bend, and clear on tile reuse",()=>{
+  const grid=field(),p=v(0,.98,0);
+  grid.cut(v(-1,.56,-1),v(-1,.56,1),v(1,.56,-1),v(1,.56,1),1,{emit(){}});
+  grid.stain(p,v(1,0,0),3,true);
+  const marks=()=>nearby(grid,0,0,3).filter(({tile,i})=>tile.pigment.getY(i)>0);
+  const hit=marks();
+  assert.ok(hit.length>20);
+  assert.ok(hit.filter(s=>s.dx>0).length>.75*hit.length);
+  const heights=hit.map(({tile,i,cut})=>{
+    const h=tile.pigment.getZ(i)*tile.plant.getZ(i);
+    assert.ok(h>0 && h<=cut);
+    assert.ok(tile.pigment.getW(i)>=3 && tile.pigment.getW(i)<3.2);
+    return h;
+  });
+  assert.ok(Math.max(...heights)-Math.min(...heights)>.4);
+  grid.press(p,1,0,1,1,3.4);
+  assert.deepEqual(marks().map(({tile,i})=>tile.pigment.getZ(i)*tile.plant.getZ(i)),heights);
+  grid.stream(-100,100);grid.stream(0,0);
+  assert.equal(marks().length,0);
 });
 
 test("a moving contact bends the trail forward across tile seams, then lighter contact can take over after recovery",()=>{
