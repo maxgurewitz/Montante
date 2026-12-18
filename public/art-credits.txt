@@ -78,10 +78,17 @@ Berserker armband shouts use three excerpts from a CC0 recording.
 R15-34-Man Straining — USC Cinema sound effects collection, digitized by Craig Smith
 https://freesound.org/s/481737/
 
-The Minotaur layers the Hereford bull, throat and human efforts above with
-grunts and bellows from Bison Rut, Yellowstone National Park, recorded by
-NPS/Jennifer Jerrett (public domain). Edited, filtered and retimed for the game.
-https://www.nps.gov/media/video/view.htm?id=5B429ABE-B593-4BE8-BE9F-B25ABB4E2BDC
+The Minotaur's lowing blends retimed cattle calls with human groans and
+cries from these CC0 recordings.
+manofham — Moo 1 and Moo 2, Moo Moo the Cow
+https://freesound.org/s/700378/
+https://freesound.org/s/700379/
+Zozzy — z-moo01.wav
+https://freesound.org/s/59245/
+Ivan_Bjorkman — Male long groan.mp3
+https://freesound.org/s/457449/
+AncientWarrior — WoundedMaleLong.wav
+https://freesound.org/s/567988/
 
 The turkey vulture combines the human exertions and throat growls credited above
 with Common Raven, Grand Teton National Park, recorded by the National Park Service
