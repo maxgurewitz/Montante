@@ -345,11 +345,21 @@ meadowGrass.onclick=()=>{
   meadow.root.visible=!meadow.root.visible;
   meadowGrass.ariaPressed=String(meadow.root.visible);
 };
-meadowPack.onclick=()=>{
-  if(!meadow || enemies.length || queued)return;
-  queued=3;
+function startMeadowPack(){
+  // Use the ordinary spawn queue, but stay in the same meadow and light.
+  queued=waveSize=3;
   spawnDelay=0;
-  meadowPack.disabled=true;
+  intermission=0;
+}
+meadowPack.onclick=()=>{
+  if(!meadow || mode!=="playing")return;
+  const enabled=meadowPack.ariaPressed!=="true";
+  meadowPack.ariaPressed=String(enabled);
+  if(enabled)startMeadowPack();
+  else {
+    queued=waveSize=0;
+    clearEnemies();
+  }
 };
 const stanceView = el("stance-view");
 const stanceSlow = el("stance-slow");
@@ -830,7 +840,8 @@ function nextWave(staged = false) {
   if (lightingStudy()) { queued=0; hud(); return; }
   dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
-  if (footworkStudy() || meadow) { queued = waveSize = 0; hud(); return; }
+  if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
+  if (meadow) { startMeadowPack(); hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -3471,6 +3482,7 @@ function prepareHeat() {
 }
 function advanceWave(dt: number) {
   if (fatalBossCut || elderEncounterActive()) return;
+  if (meadow && meadowPack.ariaPressed!=="true") return;
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3496,12 +3508,28 @@ function advanceWave(dt: number) {
     return;
   }
   if (enemies.length || enemyProjectiles.active || vultureAcid?.active || (boss && !boss.dead)) return;
-  if(meadow){meadowPack.disabled=false;return;}
   if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
     healing.start(health, Math.min(maxHealth, health + 12), "wave");
   }
   intermission += dt;
-  if (intermission > 2.8 && !healing.active) nextWave();
+  if (intermission > 2.8 && !healing.active) {
+    if (meadow) startMeadowPack();
+    else nextWave();
+  }
+}
+function clearEnemies() {
+  enemyProjectiles.clear();
+  vultureAcid?.clear();
+  for (const { fig } of enemies) {
+    sound.endEnemyWindup(fig.root.position);
+    scene.remove(fig.root);
+    fig.dispose();
+  }
+  enemies.length = 0;
+  // A pack can be dismissed between blade contact and the end of the cut.
+  wounds.clear();
+  struck.clear();
+  waveStruck.clear();
 }
 function reset() {
   if(rearStudy())hitTrail ??= makeHitTrail();
@@ -3524,7 +3552,7 @@ function reset() {
   rageSteam.reset();
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
-  clearBombCast();bombs.reset();enemyProjectiles.clear();vultureAcid?.clear();
+  clearBombCast();bombs.reset();clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
@@ -3537,15 +3565,8 @@ function reset() {
   if(equippedCloak)equippedCloak.visible=false;
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
-  for (const { fig } of enemies) {
-    sound.endEnemyWindup(fig.root.position);
-    scene.remove(fig.root);
-    fig.dispose();
-  }
-  enemies.length = 0;
   for (const d of deaths) d.dispose();
   deaths.length = 0;
-  struck.clear();
   jostledHeads.clear();
   bossHit=false;
   bossHeadsHit.clear();
@@ -3567,15 +3588,14 @@ function reset() {
   if(devFixtures && fixture?.id==="tall-grass"){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
-    meadowPack.disabled=false;
+    meadowPack.ariaPressed="true";
     meadowGrass.ariaPressed="true";
     meadowView.ariaPressed="false";
   }
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
-  slamWave.reset();waveStruck.clear();
+  slamWave.reset();
   trees.reset();
-  wounds.clear();
   flight = undefined;
   slamUntil = -Infinity;
   gait.special = undefined;

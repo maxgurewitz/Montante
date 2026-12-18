@@ -550,10 +550,12 @@ small {
 
 #game[data-footwork] :is(.vitals,.wave,.tally .eyebrow,#kills) { display:none; }
 #game[data-footwork] header { display:flex; justify-content:space-between; }
-#game[data-meadow] :is(.wave,.tally .eyebrow,#kills) { display:none; }
+#game[data-meadow] .wave { display:none; }
 #game[data-meadow] header { display:flex; justify-content:space-between; align-items:center; }
 @media (max-width: 620px) {
   #game[data-meadow] .vitals { position:absolute; top:47px; left:0; }
+  #game[data-meadow] #kills { position:absolute; top:47px; right:0; font-size:21px; }
+  #game[data-meadow] .tally .eyebrow { display:none; }
   #game[data-meadow] #meadow-tools button { padding-inline:5px; }
 }
 :is(#footwork-tools,#meadow-tools):not([hidden]) {
@@ -574,7 +576,6 @@ small {
   }
   #stance-rear,#stance-trail { grid-column:span 2; border-bottom:1px solid #cfbb985e; }
 }
-#meadow-pack:disabled { opacity:.5; cursor:default; }
 #lighting-study {
   position:absolute; z-index:4; left:50%; transform:translateX(-50%);
   bottom:max(.8rem,env(safe-area-inset-bottom)); width:min(22rem,88vw);
