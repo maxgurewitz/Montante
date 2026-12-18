@@ -1,11 +1,12 @@
 import * as T from "three";
 import { sculptSamples, vultureHinge, vultureOrbit, type SculptLayout } from "./creatureSculpt";
 import { orbitalSculpt } from "./chimeraEyes";
-import type { EnemyPart, Sculpt } from "./enemySurface";
+import type { EnemyPart, Sculpt, TubeRing } from "./enemySurface";
 
 type V = [number, number, number];
 export const vultureHock: V = [0, -.43, 0];
 export const vultureAnkle: V = [0, -.335, -.115];
+export const vultureToeJoint: V = [0, -.028, -.188];
 export const vultureWrist: V = [0, -.43, 0];
 
 export const vultureKnuckles:V = [0,-.268,-.065];
@@ -225,6 +226,64 @@ function bindJoint(s:Sculpt,neck:boolean) {
   }
 }
 
+// Author the heel, tendons and digits in ankle space so that the roots
+// of all five toes slip under the ball when the heel rolls off the ground.
+function vultureFoot(s:Sculpt, part:"foot"|"toes", side:number) {
+  const origin:V=part==="foot" ? [0,0,0] : vultureToeJoint;
+  const skin=new T.Color(0x976453), bone=new T.Color(0x817158), bed=new T.Color(0x302225);
+  function flesh(a:number,t:number) {
+    const fold=Math.max(0,cos(29*t+.65*sin(a)))**8;
+    return bruise.clone().lerp(skin,.51-.12*sin(a)+.05*cos(6*a+8*t)-.10*fold);
+  }
+  function surface(rings:TubeRing[],around:number,along:number,nail=false) {
+    const start=s.splats.length;
+    s.loft(rings.map(([x,y,z,w,h])=>[x*side,y-origin[1],z-origin[2],w,h]),
+      nail ? (a,t)=>bed.clone().lerp(bone,.2+.52*t+.08*cos(8*a)) : flesh,around,along);
+    if(nail)for(let i=start;i<s.splats.length;i++)s.splats[i].rough=.36;
+  }
+  // Inside to outside: root, pad centre, reach, half-width. The first toe
+  // is heavy and nearly straight, the smaller ones curl and spread laterally.
+  const digits=[
+    [-.073,-.089,.345,.034],[-.018,-.022,.333,.024],
+    [.029,.033,.314,.021],[.069,.081,.291,.019],[.098,.119,.26,.016],
+  ];
+  if(part==="foot"){
+    surface([[0,-.012,.091,.017,.019],[0,-.009,.067,.052,.051],
+      [.003,-.004,.014,.061,.062],[.008,-.004,-.038,.062,.055],
+      [.012,-.009,-.087,.073,.047],[.009,-.016,-.135,.102,.046],
+      [.002,-.024,-.17,.114,.04],[-.005,-.029,-.192,.098,.031],
+      [-.021,-.031,-.208,.055,.02]],32,33);
+    // Raise the arch on the inside and sculpt extensor tendons directly
+    // into the dorsum. The ridges spread from the ankle towards each digit.
+    for(const p of s.splats){
+      const [x,y,z]=p.p;
+      const arch=Math.max(0,1-((z+.066)/.102)**2)**2;
+      p.p[1]+=arch*T.MathUtils.smoothstep(-side*x,-.053,.04)*Math.max(0,-y)*.6;
+      p.p[2]+=.020*T.MathUtils.smoothstep(-z,.148,.216)*T.MathUtils.smoothstep(side*x,.005,.095);
+      const t=T.MathUtils.smoothstep(-z,.01,.18);
+      for(const [root] of digits){
+        const offset=side*x-root*(.26+.74*t);
+        const ridge=Math.exp(-((offset/.012)**2))*sin(Math.PI*t)*T.MathUtils.smoothstep(y,-.014,.012);
+        p.p[1]+=.005*ridge;
+        (p.c as T.Color).multiplyScalar(1+.17*ridge);
+      }
+    }
+    return;
+  }
+  for(const [i,[x,tip,length,w]] of digits.entries()){
+    const root=-.171+i*.004, z=-length, mid=(root+z)*.5;
+    const pad=-.063+w*.79, joint=(x+tip)*.5;
+    surface([[x*.87,-.024,root,w*1.14,w*1.04],[x,-.027,root-.029,w*1.07,w],
+      [joint,pad+.010,mid+.01,w*.78,w*.76],[joint,pad+.012,mid-.006,w*.92,w*.88],
+      [tip,pad+.003,z+w*1.49,w*.73,w*.69],[tip,pad,z+w*.77,w*.94,.79*w],
+      [tip,pad,z+.005,w*.72,w*.60],[tip,pad,z,w*.26,w*.22]],14,21);
+    const top=pad+w*.74;
+    surface([[tip,top-.003,z+w*1.17,w*.32,.003],[tip,top,z+w*.93,w*.57,.004],
+      [tip,top-.002,z+w*.4,w*.58,.004],[tip,top-w*.20,z+.002,w*.51,.003],
+      [tip,top-w*.33,z-.002,w*.34,.002]],9,8,true);
+  }
+}
+
 export function sculptVulture(s:Sculpt, part:EnemyPart, side:number,
   layout:SculptLayout|undefined) {
   if(layout && part!=="jaw") s.splats.push(...sculptSamples(layout));
@@ -268,15 +327,11 @@ export function sculptVulture(s:Sculpt, part:EnemyPart, side:number,
     row(s,-.013,.043,.079,.089,.119,-.015,.026,10,1);
   } else if(part==="pastern"){
     s.loft([[0,.073,0,.023,.028],[0,.021,0,.042,.044],[0,-.042,-.008,.046,.043],
-      [0,-.157,-.047,.032,.036],[0,-.261,-.088,.037,.039],[0,-.325,-.109,.064,.073]],
-      (a,t)=>sin(t*99+1.5*cos(a))>.56?0x594836:0x715b45,16,41);
-  } else if(part==="foot"){
-    for(const [x,z] of [[-.157,-.17],[0,-.276],[.165,-.17],[0,.124]]){
-      s.loft([[0,.017,0,.057,.051],[x*.45,-.006,z*.43,.031,.033],[x*.68,-.012,z*.69,.039,.039],
-        [x*.86,-.018,z*.84,.024,.026],[x,-.016,z,.026,.03]],(_a,t)=>cos(39*t)>.6?0x4b392f:0x78644f,11,18);
-      s.loft([[x*.97,-.009,z*.97,.02,.022],[x*1.10,-.011,z*1.10,.022,.02],
-        [x*1.20,-.037,z*1.2,.013,.013],[x*1.23,-.063,z*1.23,.002,.003]],0x30272a,9);
-    }
+      [0,-.157,-.047,.032,.036],[0,-.261,-.088,.039,.042],[0,-.325,-.109,.054,.055]],
+      (a,t)=>sinew(a,t).lerp(new T.Color(sin(t*99+1.5*cos(a))>.56?0x594836:0x715b45),
+        1-T.MathUtils.smoothstep(t,.45,.95)),16,41);
+  } else if(part==="foot" || part==="toes"){
+    vultureFoot(s,part,side);
   }
   if(part==="arm" || part==="forearm" || part==="hand" || part==="neck" || part==="shin")bindJoint(s,part==="neck");
   // Depth-writing tufts must blend over the vane beneath them.

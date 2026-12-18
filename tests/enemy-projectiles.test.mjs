@@ -684,6 +684,46 @@ test("the vulture's heavy spray throws the fighter to the ground before a full g
   assert.ok(hero.head.node.getWorldPosition(head).y>1.4);
 });
 
+test("vulture feet have five textured toes with the hallux inside and a planted toe-off",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const {groundY}=await server.ssrLoadModule("/src/world.ts");
+  const {buildEnemyPart}=await server.ssrLoadModule("/src/enemySurface.ts");
+  const bird=new Figure(true,vultureForm);
+  t.after(()=>bird.dispose());
+  bird.phase=0;
+  for(const [i,side] of [-1,1].entries()){
+    const foot=bird.feet[i].node, toes=bird.toes[i].node;
+    assert.equal(toes.parent,foot);
+    const skin=foot.children[0].material;
+    for(const node of [bird.pasterns[i].node,foot,toes]){
+      const {uniforms,defines}=node.children[0].material;
+      assert.equal(defines.VULTURE_FOOT,1);
+      assert.equal(uniforms.creaturePlate,bird.head.node.children[0].material.uniforms.creaturePlate);
+      assert.ok(uniforms.humanPlate && uniforms.humanPlate===skin.uniforms.humanPlate);
+    }
+    const pads=buildEnemyPart("toes",vultureForm,0,side);
+    const nails=pads.filter(sample=>sample.rough<.5).map(({p})=>side*p[0]).sort((a,b)=>a-b);
+    const groups=nails.filter((x,j)=>!j || x-nails[j-1]>.009);
+    assert.equal(groups.length,5);
+    assert.ok(groups[0]<-.07 && groups[4]>.09);
+    const tip=pads.reduce((a,b)=>a.p[2]<b.p[2]?a:b);
+    assert.ok(side*tip.p[0]<-.065);
+    const pose=(beat,walk,cast=-1)=>{
+      bird.beastStep=beat;bird.gaitWeight=walk;bird.throwPhase=cast;
+      bird.animate(1,walk,cast,1,0);
+      bird.root.updateMatrixWorld(true);
+      return Math.min(...pads.map(({p})=>new Vector3(...p).applyMatrix4(toes.matrixWorld).y))-groundY;
+    };
+    assert.ok(Math.abs(pose(0,0))<.005);
+    assert.ok(Math.abs(pose(.57-i*.5,1))<.005);
+    assert.ok(toes.rotation.x>.25 && foot.getWorldPosition(new Vector3()).y>groundY+.11);
+    assert.ok(pose(.79-i*.5,1)>.035);
+    assert.ok(Math.abs(pose(0,0,.43))<.005);
+  }
+});
+
 test("the vulture braces on both feet, extends the wing hands and lunges from the loaded pose",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");

@@ -5,7 +5,7 @@ import { EnemyWounds, enableInjury } from "./enemyWounds";
 import { FighterInjuries } from "./fighterInjuries";
 import { HairDynamics } from "./hair";
 import { ChimeraEyes } from "./chimeraEyes";
-import { mantleWing, vultureAnkle, vultureHock, vultureWrist,
+import { mantleWing, vultureAnkle, vultureHock, vultureToeJoint, vultureWrist,
   vultureKnuckles, vultureJoint, vultureThumb } from "./turkeyVulture";
 import { enemyAtlas } from "./enemyAtlases";
 import { FurSpring } from "./fur";
@@ -381,6 +381,12 @@ export class Figure {
           mat.defines.VULTURE = 1;
           if(surface.geometry.hasAttribute("plumeRoot")) mat.defines.VULTURE_PLUMAGE=1;
           if(!layout)mat.uniforms.creaturePlate=enemyAtlas("./creatures/vulture.webp");
+          if(kind==="foot" || kind==="toes" || kind==="pastern"){
+            mat.defines.VULTURE_FOOT=1;
+            mat.uniforms.humanPlate=enemyAtlas("./creatures/centipede.webp");
+            mat.uniforms.footOffset ??= {value:kind==="toes" ? v(vultureToeJoint) :
+              kind==="pastern" ? v(vultureAnkle).negate() : new THREE.Vector3()};
+          }
           if(kind==="neck")mat.defines.VULTURE_THROAT=1;
           mat.uniforms.furLag ??= { value: new THREE.Vector3() };
           if(surface.geometry.hasAttribute("parentBind")) {
@@ -550,9 +556,10 @@ export class Figure {
       this.shins.push(shin);
       const pastern=jackal || bird ? add("pastern",side,shin,ankle,bird ? vultureAnkle : jackalAnkle) : undefined;
       if(pastern)this.pasterns.push(pastern);
-      const foot=add("foot",side,pastern ?? shin,pastern?.tip ?? ankle,jackal ? jackalToeJoint : [0,0,-.17]);
+      const foot=add("foot",side,pastern ?? shin,pastern?.tip ?? ankle,jackal ? jackalToeJoint : bird ? vultureToeJoint : [0,0,-.17]);
       this.feet.push(foot);
       if(jackal)this.toes.push(add("toes",side,foot,jackalToeJoint,[-side*.083,-.015,-.176]));
+      if(bird)this.toes.push(add("toes",side,foot,vultureToeJoint,[-side*.087,-.006,-.149]));
     }
     if (beast && form === jackalForm) {
       for (const sign of [-1,1]) this.ears.push(add("ear",sign,this.head,jackalEarSocket(sign),[sign*.06,.36,0]));
@@ -940,14 +947,20 @@ export class Figure {
       const ankle = v([side*(.19+.116*plant+.033*lift)+travel*this.stepSide*gait,
         contact+.168*lift+.085*stepUp,-.052-travel*this.stepForward*gait+side*.164*plant]);
       this.plantPaw(i,ankle,gait*(1-smooth(t,.49,stance))*(1-brace),.24,contact);
-      const hockPitch=.26+.27*heave+.21*load-.18*rear+.42*lift-.45*travel*gait;
+      // The heel peels up first. Counter-rotate at the ball to keep the
+      // pads planted until push-off, then curl them on the return step.
+      const roll=.31*smooth(t,.44,stance)*(1-smooth(swing,0,.42))*gait*(1-brace);
+      ankle.y-=vultureToeJoint[2]*Math.sin(roll);
+      const hockPitch=.26+.27*heave+.21*load-.18*rear+.42*lift+.17*travel*gait;
       const foot=this.feet[i].node, hock=this.pasterns[i].node;
       ankle.sub(foot.position.clone().applyAxisAngle(axisX,hockPitch)).sub(hip.position);
       const thigh=this.thighs[i], shin=this.shins[i];
       solveLimb(thigh,shin,hock.position,ankle,v([side*.20,0,-1]));
       hock.quaternion.copy(thigh.node.quaternion).multiply(shin.node.quaternion).invert();
       hock.rotateX(hockPitch);
-      foot.rotation.set(-hockPitch-.54*lift+.16*stepUp,side*-.195,0);
+      foot.rotation.set(-hockPitch,side*-.195,0);
+      foot.rotateX(-roll-.34*lift+.16*stepUp);
+      this.toes[i].node.rotation.x=roll+lift*(.27*smooth(swing,.35,.84)-.14);
     }
     // Keep the feet braced. Turn the shoulders with the wings, then reach
     // farther with the neck and bill. Carry vertical into each pitched joint's

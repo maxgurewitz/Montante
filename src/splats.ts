@@ -845,6 +845,13 @@ uniform float hideTile;
 #if defined(REBUILT_CREATURE) || defined(VULTURE)
 uniform sampler2D creaturePlate;
 #endif
+#ifdef VULTURE_FOOT
+uniform vec3 footOffset;
+uniform sampler2D humanPlate;
+vec3 vulturePatch(vec2 uv) {
+  return texture2D(creaturePlate,vec2(uv.x/3.,1.-uv.y*.25)).rgb;
+}
+#endif
 #ifdef REBUILT_CREATURE
 uniform mat4 partToPlate;
 uniform float plateRow;
@@ -1465,6 +1472,31 @@ void main() {
   #ifdef VULTURE
   #ifndef REBUILT_CREATURE
   if(metal>=0.){
+    #ifdef VULTURE_FOOT
+    // Rest-space projection keeps the same hide across the ankle and toe
+    // hinge. Stay inside the opaque skin patches on the original study.
+    vec3 foot=surface+footOffset;
+    vec2 plane=vec2(foot.x+.41*foot.y,-foot.z-.72*foot.y);
+    vec2 tile=1.-abs(mod(plane*vec2(7.2,5.6)+.61,2.)-1.);
+    vec3 tendon=vulturePatch(vec2(.36,2.31)+tile*vec2(.245,.20));
+    vec2 detail=1.-abs(mod(plane*vec2(18.,13.)+tile*.18,2.)-1.);
+    vec3 pores=vulturePatch(vec2(.31,.094)+detail*vec2(.32,.13));
+    vec2 shin=1.-abs(mod(vec2(foot.x+.4*foot.z,foot.y+.4*foot.z)*vec2(10.,4.8),2.)-1.);
+    vec3 scales=vulturePatch(vec2(.431,3.68)+shin*vec2(.126,.27));
+    // A second, finer projection picks up the creases and veins from the
+    // back of the centipede's hand, running lengthwise towards the toes.
+    vec2 hand=1.-abs(mod(plane*vec2(3.9,3.4)+vec2(.48,.19),2.)-1.);
+    vec3 veins=texture2D(humanPlate,vec2((.32+.36*hand.x)/3.,1.-(2.04+.413*hand.y)*.25)).rgb;
+    vec3 hide=mix(tendon*vec3(.78,.72,.72),pores,.33)*(.23+2.31*veins);
+    hide=mix(hide,scales*.78,smoothstep(-.01,.105,foot.y));
+    vec3 pigment=mix(baseColor,hide,.78);
+    float horn=1.-smoothstep(.4,.65,roughness);
+    vec3 bill=vulturePatch(vec2(.454,.53)+detail*vec2(.094,.22));
+    pigment=mix(pigment,baseColor*(.38+1.44*bill),horn);
+    float shine=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),mix(13.,36.,horn));
+    lit=pigment*(1.19*fillLight+.54*daylight.direct*sunlight+emberColor*(.16+.5*fireDiffuse))
+      +daylight.direct*shine*mix(.012,.084,horn);
+    #else
     // Reuse the side study's creased wattle hide across the neck and
     // exposed digits. Stay within the folds, away from the beak and eyes.
     vec2 fold=1.-abs(mod(vec2(surface.x+.76*surface.z,surface.y+.28*surface.x)*4.,2.)-1.);
@@ -1476,6 +1508,7 @@ void main() {
       float wrinkle=sin(arc*149.+coarse*3.)+.29*sin(arc*273.);
       lit=mix(lit,hide*illumination,.69)*(.91+.129*wrinkle);
       lit*=.67+.33*smoothstep(-.06,.156,surface.y);
+    #endif
     #endif
   }else
   #endif
@@ -1657,7 +1690,7 @@ void main() {
     float fine=paintField(surface*vec3(116.,90.,123.));
     float visible=1.-smoothstep(.006,.033,length(fwidth(surface)));
     lit*=1.+(fine-.5)*.30*visible;
-    #ifdef VULTURE
+    #if defined(VULTURE) && !defined(VULTURE_FOOT)
     // Fold shadows, pitting and a moist specular sheen on the exposed hide.
     float skin=smoothstep(.006,.037,baseColor.r-1.6*baseColor.g);
     float wrinkles=paintField(surface*vec3(39.,81.,34.)+coarse*.87);
