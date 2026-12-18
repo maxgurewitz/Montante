@@ -201,30 +201,54 @@ export function jackalAttack(distance:number, last?:JackalMelee):JackalMove | un
 
 // The hyena takes three alternating steps through its combination. Movement,
 // poses and contact windows read the same local beat.
+const hyenaBeats = [0, .36, .62, 1];
 export function strikeBeat(form: number, cycle: number) {
   const t = Math.min(1, Math.max(0, cycle));
   if (form !== 4) return { beat: 0, phase: t, count: 1, span: 1 };
   // First swipe announces the combo, the return is fast, the last has weight.
-  const beat = t < 0.36 ? 0 : t < 0.62 ? 1 : 2;
-  const start = [0, 0.36, 0.62][beat],
-    end = [0.36, 0.62, 1][beat];
+  const beat = t < hyenaBeats[1] ? 0 : t < hyenaBeats[2] ? 1 : 2;
+  const start = hyenaBeats[beat], end = hyenaBeats[beat+1];
   return { beat, phase: (t - start) / (end - start), count: 3, span: end - start };
 }
+
+const leapPush=.065, leapBrake=.09, driveSpeed=2/3;
+const meleeDrives=meleeAttacks.map((_,form)=>{
+  const {releaseAt,contactAt,recoverAt}=bestiary[form];
+  const leap=form===2 || form===3 || form===monkeyForm;
+  const start=leap ? releaseAt-leapPush : releaseAt;
+  const end=leap ? recoverAt+leapBrake : form===0 ? 1 : contactAt+.05;
+  const beats=form===4 ? hyenaBeats : [0,1];
+  const windows=beats.slice(0,-1).map((at,i)=>{
+    const span=beats[i+1]-at;
+    return {from:at+span*start,to:at+span*end};
+  });
+  return {leap,end,windows};
+});
+
+// Slow the shared pose, travel and contact clock only while the body
+// advances. Spend any remainder of a tick at normal speed after braking.
+export function slowMeleeDrive(form:number, previous:number, next:number) {
+  for(const {from,to} of meleeDrives[form].windows){
+    if(next<=from)break;
+    if(previous>=to)continue;
+    const start=Math.max(previous,from);
+    const driving=Math.min(next-start,(to-start)/driveSpeed);
+    next-=driving*(1-driveSpeed);
+  }
+  return next;
+}
+
 export function attackTravel(form: number, cycle: number) {
   const { beat, phase, count } = strikeBeat(form, cycle);
   const species = bestiary[form];
-  const leap = form === 2 || form === 3 || form === monkeyForm;
-  const end =
-    form === 0 || leap
-      ? species.recoverAt
-      : species.contactAt + 0.05;
+  const {leap,end}=meleeDrives[form];
   let drive: number;
   if (leap) {
     // Integrate a short grounded push, constant airborne velocity, then
     // braking over the landing foot. Position and speed agree at liftoff.
-    const push = 0.065,
-      brake = 0.09,
-      flight = end - species.releaseAt;
+    const push = leapPush,
+      brake = leapBrake,
+      flight = species.recoverAt - species.releaseAt;
     const time = phase - species.releaseAt;
     const ramp = Math.min(push, Math.max(0, time + push));
     const coast = Math.min(flight, Math.max(0, time));

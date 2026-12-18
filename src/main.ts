@@ -71,7 +71,7 @@ import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyPr
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
-import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, slowMeleeDrive, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -3357,8 +3357,11 @@ function updateEnemies(dt: number) {
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
-        aimMelee(e,dt);
-        e.cycle = advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
+        const next=advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
+        const phase=slowMeleeDrive(e.fig.form,last,next);
+        // Keep the same turning allowance through each slowed pose.
+        aimMelee(e,dt-(next-phase)*species.attackTime);
+        e.cycle=phase;
         if(last<species.releaseAt && e.cycle>=species.releaseAt){
           if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
           else sound.beast(e.fig.form,true,p,!!e.heavy);
