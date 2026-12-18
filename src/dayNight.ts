@@ -15,36 +15,15 @@ function skyStop(hour: number, key: number, power: number, fill: number, bounce:
     horizon: new T.Color(horizon), zenith: new T.Color(zenith), diffusion, fog };
 }
 
-// Light colors interpolate in linear space. The two horizons have distinct
-// palettes so dawn lingers in rose mist and sunset cools through copper and plum.
-const midnight = skyStop(0, 0xa9c9ff,1.10, 0xacbfeb,.82, 0x485572,0x1c2640,.48,.019);
-const dawn = skyStop(5.75,0xffae99,1.15, 0xa0add4,.75, 0xdf9396,0x535a83,.44,.013);
+// Interpolate in linear space. Cool, faint sky fill preserves directional
+// moonlight after sunset, with rose mist returning at dawn.
+const midnight = skyStop(0, 0xadcaff,1.00, 0x839ccf,.26, 0x1b2946,0x080f20,.13,.010);
 const sunrise = skyStop(6.40,0xffbd91,2.40, 0x9eb7d8,.75, 0xeca182,0x5878ab,.27,.0115);
 const goldenHour = skyStop(17.20,0xffbd75,2.18, 0xb0bbd3,.62, 0xe9a870,0x646c94,.22,.010);
 const sky = [
   midnight,
-  skyStop(4.7, 0xabbff0,.81, 0xb4c2e0,.71, 0x605f7c,0x2a314f,.72,.018),
-  dawn,
-  sunrise,
-  skyStop(7.20,0xffcf9f,1.94, 0xb1c9e4,.70, 0xd9ada0,0x6783aa,.23,.0105),
-  skyStop(9,   0xffe1bc,1.52, 0xd4dfed,.73, 0xb3a69c,0x657c96,.24,.015),
-  skyStop(12,  0xffefcf,1.49, 0xd8e4ef,.76, 0xa6abb1,0x526d89,.11,.013),
-  skyStop(16,  0xffcf98,1.56, 0xd1d0d3,.67, 0xac9185,0x626d82,.27,.015),
-  goldenHour,
-  skyStop(17.65,0xffa967,2.77, 0x9daace,.68, 0xe28c62,0x585e89,.24,.0115),
-  skyStop(18.35,0xff825c,1.39, 0xa5a3ca,.65, 0xce7267,0x4e4c78,.38,.012),
-  skyStop(19.4,0xb0acdf,.70, 0xb1b6d8,.69, 0x916278,0x313751,.81,.019),
-  skyStop(21,  0xacc9ff,.98, 0xaabee7,.76, 0x4e5977,0x222c44,.56,.019),
-  { ...midnight, hour:24 },
-];
-
-// QA alternative. Keep the moon directional while lowering the diffuse
-// sky fill and horizon glow that would otherwise lift the whole shadow.
-const clearMidnight = skyStop(0, 0xadcaff,1.00, 0x839ccf,.26, 0x1b2946,0x080f20,.13,.010);
-const clearSky = [
-  clearMidnight,
   skyStop(4.7, 0xb4c7f6,.82, 0x929fd3,.31, 0x383753,0x101b35,.22,.011),
-  dawn,
+  skyStop(5.75,0xffae99,1.15, 0xa0add4,.75, 0xdf9396,0x535a83,.44,.013),
   sunrise,
   skyStop(7.20,0xffd29c,3.20, 0x91baff,.61, 0xffce9f,0x4988cc,.11,.0055),
   skyStop(9,   0xffe6bf,2.82, 0x88baff,.59, 0xa5d9ff,0x236fcb,.07,.0035),
@@ -56,7 +35,7 @@ const clearSky = [
   skyStop(18.35,0xff825c,1.39, 0x929ccd,.35, 0xba5960,0x34345d,.23,.009),
   skyStop(19.4,0xb4b5ea,.70, 0x909aca,.30, 0x56364c,0x141934,.29,.011),
   skyStop(21,  0xacc9ff,.93, 0x869dcd,.27, 0x233053,0x0d142a,.16,.010),
-  { ...clearMidnight, hour:24 },
+  { ...midnight, hour:24 },
 ];
 
 const lightColors = ["direct","ambient","horizon","zenith"] as const;
@@ -75,15 +54,14 @@ export class DayNightCycle {
   private readonly moonKey = new T.Vector3();
   constructor() { this.setHour(startingHour); }
 
-  setHour(hour: number, previewClearSky = false) {
+  setHour(hour: number) {
     this.hour = T.MathUtils.euclideanModulo(hour,24);
-    const palette = previewClearSky ? clearSky : sky;
     const daylight = T.MathUtils.smoothstep(this.hour,sunrise.hour,7.2) *
       (1-T.MathUtils.smoothstep(this.hour,16,goldenHour.hour));
-    this.vignetteOpacity = previewClearSky ? 1-.8*daylight : 1;
+    this.vignetteOpacity = 1-.8*daylight;
     let i = 1;
-    while (palette[i].hour < this.hour) i++;
-    const a = palette[i-1], b = palette[i];
+    while (sky[i].hour < this.hour) i++;
+    const a = sky[i-1], b = sky[i];
     const t = T.MathUtils.smoothstep(this.hour,a.hour,b.hour);
     const light = this.uniform.value;
     for (const name of lightColors)

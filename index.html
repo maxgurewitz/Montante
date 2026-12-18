@@ -58,25 +58,9 @@
         <a id="download-recording" hidden>Download video</a>
         <button id="discard-recording" type="button">Discard</button>
       </div>
-      <section id="lighting-study" aria-label="Lighting preview" hidden>
-        <div class="study-heading">
-          <label for="study-time">
-            <span>Time of day</span>
-            <output id="study-hour" for="study-time"></output>
-          </label>
-          <div id="study-sky" role="group" aria-label="Lighting style">
-            <button type="button" id="study-current" aria-pressed="false">Current</button>
-            <button type="button" id="study-clear" aria-pressed="true">Clear sky</button>
-          </div>
-        </div>
-        <input id="study-time" aria-label="Time of day" type="range" min="0" max="1439" step="1" value="720">
-        <div id="study-presets" role="group" aria-label="Jump to time">
-          <button type="button" data-minute="345">Dawn</button>
-          <button type="button" data-minute="450">Morning</button>
-          <button type="button" data-minute="720">Noon</button>
-          <button type="button" data-minute="1080">Sunset</button>
-          <button type="button" data-minute="1320">Night</button>
-        </div>
+      <section id="lighting-study" aria-label="Terrain lighting bake" hidden>
+        <label for="study-time">Time of day <output id="study-hour" for="study-time"></output></label>
+        <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
         <label class="study-toggle"><input id="study-bake" type="checkbox" checked> Baked lighting</label>
       </section>
       <div id="combat-footer">

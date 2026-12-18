@@ -19,50 +19,37 @@ test("a new run opens at 7:30 in the morning with the sun above the eastern hori
   assert.ok(solar.x > 0 && solar.y > 0);
 });
 
-test("clear sky deepens evening shadows while retaining moonlight and the same sun and moon paths",()=>{
-  const current=new DayNightCycle(), preview=new DayNightCycle();
+test("the wave clock gives daylight a clear blue sky and keeps moonlit shadows dark",()=>{
+  const cycle=new DayNightCycle();
+  const light=cycle.uniform.value;
   for(let minute=0;minute<1440;minute++){
     const hour=minute/60;
-    current.setHour(hour);
-    preview.setHour(hour,true);
-    const a=current.uniform.value, b=preview.uniform.value;
-    assert.deepEqual(b.direction,a.direction);
-    assert.deepEqual(preview.shadowSlope,current.shadowSlope);
-    assert.equal(b.fairyGlowScale,a.fairyGlowScale);
-    if(hour>=5.75 && hour<=6.4){
-      assert.deepEqual(b,a);
-      assert.deepEqual(preview.fog,current.fog);
-      assert.equal(preview.vignetteOpacity,1);
-    }else if(hour>=7.5 && hour<=16){
-      assert.ok(b.direct.r>a.direct.r && b.ambient.r<a.ambient.r);
-      assert.ok(b.zenith.b>a.zenith.b);
-      assert.ok(b.diffusion<a.diffusion && b.shadowStrength>a.shadowStrength);
-      assert.ok(preview.fog.density<.5*current.fog.density);
-      assert.ok(preview.vignetteOpacity<.25);
-    }else if(hour>=17.65 || hour<=4.7){
-      assert.ok(b.ambient.g<a.ambient.g && b.diffusion<a.diffusion);
-      assert.ok(preview.fog.density<current.fog.density);
-      assert.ok(b.shadowStrength>a.shadowStrength);
-      assert.equal(preview.vignetteOpacity,1);
-      if(hour>=19.4 || hour<=4.7){
-        assert.ok(b.ambient.g<.4*a.ambient.g);
-        assert.ok(b.horizon.b<a.horizon.b);
-        assert.ok(b.direct.b>=.85*a.direct.b);
-      }
+    cycle.setHour(hour);
+    if(hour>=7.5 && hour<=16){
+      assert.ok(light.direct.r>2.4 && light.zenith.b>light.zenith.r);
+      assert.ok(light.diffusion<=.11 && cycle.fog.density<.006);
+      assert.ok(cycle.vignetteOpacity<.25);
+    }else if(hour>=19.4 || hour<=4.7){
+      assert.ok(light.ambient.g<.12 && light.direct.b>.55);
+      assert.ok(light.horizon.b<.1 && light.shadowStrength>.65);
+      assert.equal(cycle.vignetteOpacity,1);
     }
   }
 });
 
-test("leaving the clear sky comparison restores current lighting at any time of day",()=>{
-  const preview=new DayNightCycle(), current=new DayNightCycle();
-  for(const hour of [0,4.7,12,18,19.4,22]){
-    current.setHour(hour);
-    preview.setHour(hour,true);
-    preview.setHour(hour);
-    assert.deepEqual(preview.uniform.value,current.uniform.value);
-    assert.deepEqual(preview.fog,current.fog);
-    assert.equal(preview.vignetteOpacity,1);
-  }
+test("the first boss sunset fades into night and daylight returns after dawn",()=>{
+  const cycle=new DayNightCycle();
+  const skyAt=hour=>{
+    cycle.setHour(hour);
+    const {ambient,horizon}=cycle.uniform.value;
+    return {fill:ambient.g,afterglow:horizon.r,vignette:cycle.vignetteOpacity};
+  };
+  const sunset=skyAt(waveHour(5)), dusk=skyAt(waveHour(6)), night=skyAt(waveHour(8));
+  assert.ok(sunset.fill>dusk.fill && dusk.fill>night.fill);
+  assert.ok(sunset.afterglow>dusk.afterglow && dusk.afterglow>night.afterglow);
+  const evening=skyAt(16.6), dawn=skyAt(6.8);
+  assert.ok(skyAt(waveHour(4)).vignette<evening.vignette && evening.vignette<sunset.vignette);
+  assert.ok(skyAt(6.4).vignette>dawn.vignette && dawn.vignette>skyAt(waveHour(1)).vignette);
 });
 
 test("the fairy glow narrows through dawn and regains its night radius through dusk", () => {
