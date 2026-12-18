@@ -1,14 +1,30 @@
 import * as T from "three";
 import type { FigureShadows } from "./shadows";
 import { groundY, type createGround } from "./world";
-import { Chaff, meadowMaterial, stalkGeometry } from "./meadowRender";
+import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { noise } from "./groundSurface";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
-const reach=4, width=2*reach+1;
+const contactReach=4, reach=Math.ceil(meadowRange.horizon/span), width=2*reach+1;
 const smooth=T.MathUtils.smoothstep;
 const tileSlot=(x:number,z:number)=>(x%width+width)%width+width*((z%width+width)%width);
+
+// A sphere around a ground tile sticks several metres into the air. At a
+// grazing angle that can bring entire rows of invisible grass into the draw.
+function tileBounds(box:T.Box3,i:number,j:number,pad:number){
+  box.min.set(i*span-pad,groundY,j*span-pad);
+  box.max.set((i+1)*span+pad,groundY+1.75,(j+1)*span+pad);
+  return box;
+}
+
+// Distance to the nearest root the tile could contain. Using the centre
+// can drop geometry while the plants on the near edge are still visible.
+function tileDistanceSq(i:number,j:number,x:number,z:number){
+  const dx=Math.max(0,Math.abs((i+.5)*span-x)-span/2);
+  const dz=Math.max(0,Math.abs((j+.5)*span-z)-span/2);
+  return dx*dx+dz*dz;
+}
 
 // The jittered planting grid doubles as a spatial index. Even a footprint
 // across a tile boundary only visits a handful of roots, never the field.
@@ -20,6 +36,7 @@ class MeadowTile {
   readonly track=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
   readonly pigment=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly geometry:T.InstancedBufferGeometry;
+  mesh?:T.Mesh;
 
   constructor(model:T.InstancedBufferGeometry) {
     const g=this.geometry=new T.InstancedBufferGeometry();
@@ -74,31 +91,70 @@ type Clippings=Pick<Chaff,"emit">;
 
 export class MeadowGrid {
   readonly tiles:MeadowTile[]=[];
-  readonly distantStart:number;
-  private cx=Infinity;
-  private cz=Infinity;
+  private readonly model=stalkGeometry();
+  private readonly slots=new Array<MeadowTile|undefined>(width*width);
+  private readonly spare:MeadowTile[]=[];
+  private readonly pending:number[]=[];
+  private readonly bounds=new T.Box3();
 
-  constructor(private readonly seed:number,private readonly site:Site) {
-    const {geometry,distantStart}=stalkGeometry();
-    this.distantStart=distantStart;
-    for(let i=0;i<width*width;i++)this.tiles.push(new MeadowTile(geometry));
+  constructor(private readonly seed:number,private readonly site:Site) {}
+
+  stream(x:number,z:number,view?:T.Frustum){
+    const cx=Math.floor(x/span),cz=Math.floor(z/span);
+    // Keep the original interaction square even behind the camera. Outside
+    // it, only prepare tiles in the current view plus a margin for motion.
+    // Visit each wraparound slot once and free old tiles before reusing them.
+    this.pending.length=0;
+    for(let j=cz-reach;j<=cz+reach;j++)for(let i=cx-reach;i<=cx+reach;i++){
+      const slot=tileSlot(i,j),tile=this.slots[slot];
+      const near=Math.abs(i-cx)<=contactReach && Math.abs(j-cz)<=contactReach;
+      const needed=near || (view && tileDistanceSq(i,j,x,z)<meadowRange.horizon**2 &&
+        view.intersectsBox(tileBounds(this.bounds,i,j,4)));
+      if(needed && tile?.x===i && tile.z===j)continue;
+      if(tile){
+        tile.geometry.instanceCount=0;
+        this.spare.push(tile);
+        this.slots[slot]=undefined;
+      }
+      if(needed)this.pending.push(i,j);
+    }
+    for(let k=0;k<this.pending.length;k+=2){
+      const i=this.pending[k],j=this.pending[k+1];
+      let tile=this.spare.pop();
+      if(!tile){
+        tile=new MeadowTile(this.model.geometry);
+        this.tiles.push(tile);
+      }
+      this.slots[tileSlot(i,j)]=tile;
+      tile.grow(i,j,this.seed,this.site);
+    }
   }
 
-  stream(x:number,z:number){
-    const cx=Math.floor(x/span),cz=Math.floor(z/span);
-    if(cx===this.cx && cz===this.cz)return;
-    this.cx=cx;this.cz=cz;
-    for(let j=cz-reach;j<=cz+reach;j++)for(let i=cx-reach;i<=cx+reach;i++){
-      const tile=this.tiles[tileSlot(i,j)];
-      if(tile.x!==i || tile.z!==j)tile.grow(i,j,this.seed,this.site);
+  draw(root:T.Group,material:T.ShaderMaterial,x:number,z:number,view:T.Frustum){
+    for(const tile of this.tiles){
+      const g=tile.geometry;
+      if(!g.instanceCount || !view.intersectsBox(tileBounds(this.bounds,tile.x,tile.z,2))){
+        if(tile.mesh)tile.mesh.visible=false;
+        continue;
+      }
+      if(!tile.mesh){
+        tile.mesh=new T.Mesh(g,material);
+        tile.mesh.frustumCulled=false;
+        root.add(tile.mesh);
+      }
+      tile.mesh.visible=true;
+      const d2=tileDistanceSq(tile.x,tile.z,x,z);
+      const skip=d2>=meadowRange.tallLeaf**2 ? this.model.stemStart :
+        d2>=meadowRange.shortLeaves**2 ? this.model.distantStart : 0;
+      g.setDrawRange(skip,g.index!.count-skip);
     }
   }
 
   private within(x:number,z:number,r:number,visit:Touch){
     for(let b=Math.floor((z-r)/span);b<=Math.floor((z+r)/span);b++){
       for(let a=Math.floor((x-r)/span);a<=Math.floor((x+r)/span);a++){
-        const tile=this.tiles[tileSlot(a,b)];
-        if(tile.x!==a || tile.z!==b || !tile.geometry.instanceCount)continue;
+        const tile=this.slots[tileSlot(a,b)];
+        if(!tile || tile.x!==a || tile.z!==b || !tile.geometry.instanceCount)continue;
         const u=x-span*a,v=z-span*b;
         const left=Math.max(0,Math.floor((u-r)/pitch)), right=Math.min(rows-1,Math.floor((u+r)/pitch));
         const top=Math.max(0,Math.floor((v-r)/pitch)), bottom=Math.min(rows-1,Math.floor((v+r)/pitch));
@@ -210,27 +266,23 @@ export class Meadow {
   readonly grid:MeadowGrid;
   readonly chaff:Chaff;
   private readonly material:T.ShaderMaterial;
+  private readonly view=new T.Frustum();
+  private readonly projection=new T.Matrix4();
 
   constructor(site:Site,seed:number,shadows:FigureShadows) {
-    this.grid=new MeadowGrid(seed,site);
     this.material=meadowMaterial(shadows);
+    this.grid=new MeadowGrid(seed,site);
     this.root.name="Silver grass";
     this.root.position.y=groundY;
-    for(const tile of this.grid.tiles)this.root.add(new T.Mesh(tile.geometry,this.material));
     this.chaff=new Chaff(this.material);
     this.root.add(this.chaff.mesh);
   }
-  update(player:T.Vector3,time:number){
+  update(player:T.Vector3,time:number,camera:T.PerspectiveCamera){
     if(!this.root.visible)return;
-    this.grid.stream(player.x,player.z);
-    for(const tile of this.grid.tiles){
-      const g=tile.geometry,center=g.boundingSphere!.center;
-      const d2=(center.x-player.x)**2+(center.z-player.z)**2;
-      // Skip the two shorter leaves in the distance, keeping the tall
-      // blade, stem and plume without a second model or instance buffer.
-      const skip=d2>14*14 ? this.grid.distantStart : 0;
-      g.setDrawRange(skip,d2>24*24 ? 0 : g.index!.count-skip);
-    }
+    camera.updateMatrixWorld();
+    this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    this.grid.stream(player.x,player.z,this.view);
+    this.grid.draw(this.root,this.material,player.x,player.z,this.view);
     this.material.uniforms.focus.value.set(player.x,player.z);
     this.material.uniforms.time.value=time;
     this.chaff.update(time);

@@ -3874,7 +3874,7 @@ function renderFrame(now: number) {
     } else if (!lightingStudy() && !practice) updateGameplayCamera(dt);
     const groundCenter = keeperReturnTime > 0 ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
-    meadow?.update(player,clock);
+    meadow?.update(player,clock,camera);
     footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);

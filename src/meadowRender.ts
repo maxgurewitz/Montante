@@ -32,8 +32,12 @@ function silk() {
   return tex;
 }
 
+// At each cutoff the shader has already narrowed that detail to zero.
+// The CPU can then skip its triangles for tiles entirely beyond the cutoff.
+export const meadowRange={shortLeaves:14, tallLeaf:24, horizon:50} as const;
+
 // Each instance has a tapered stalk, three folded leaves, and a curved
-// plume. Negative UVs mark solid geometry, which needs no opacity lookup.
+// plume. Negative UVs mark short leaves (-3), stems (-2) and tall leaves (-1).
 export function stalkGeometry(){
   const pos:number[]=[],uv:number[]=[],ix:number[]=[];
   const point=(x:number,y:number,z:number,s:number,t:number)=>{
@@ -44,17 +48,18 @@ export function stalkGeometry(){
   for(const i of [0,2,1]){
     // Distant plants retain the tallest leaf and everything after it.
     if(i===1)distantStart=ix.length;
+    const kind=i===1 ? -1 : -3;
     const a=i*2.39,c=Math.cos(a),s=Math.sin(a);
     const h=[.59,.82,.70][i],reach=[.38,.23,.29][i];
     const start=pos.length/3;
     for(const [r,y,w] of [[0,.03,.012],[.31,.56,.027],[.72,.96,.018]]){
-      for(const d of [-1,1])point(c*r*reach+s*d*w,h*y,s*r*reach-c*d*w,-1,.55+.14*i+.1*d);
+      for(const d of [-1,1])point(c*r*reach+s*d*w,h*y,s*r*reach-c*d*w,kind,.55+.14*i+.1*d);
     }
-    point(c*reach,h*(i===0?.83:1.08),s*reach,-1,1);
+    point(c*reach,h*(i===0?.83:1.08),s*reach,kind,1);
     strip(start);strip(start+2);ix.push(start+4,start+5,start+6);
   }
   // The stem and the plume use the same center line, with a shared tangent.
-  const base=pos.length/3;
+  const base=pos.length/3,stemStart=ix.length;
   for(const h of [0,.36,.72]){
     for(const d of [-1,1])point(d*(.007-.004*h),h,0,-2,.87);
   }
@@ -68,10 +73,11 @@ export function stalkGeometry(){
   geometry.setAttribute("position",new T.Float32BufferAttribute(pos,3));
   geometry.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
   geometry.setIndex(ix);
-  return {geometry,distantStart};
+  return {geometry,distantStart,stemStart};
 }
 
 const fragmentShader=/*glsl*/`
+#include <fog_pars_fragment>
 uniform sampler2D silk;
 varying vec2 tex;
 varying vec3 light;
@@ -110,14 +116,19 @@ void main(){
   }
 #endif
   gl_FragColor=vec4(rgb,1.);
+  #include <fog_fragment>
 }`;
 
 export function meadowMaterial(shadows:FigureShadows) {
   return new T.ShaderMaterial({
-    defines:{ROOTED:1},
+    defines:{ROOTED:1,SHORT_END:meadowRange.shortLeaves.toFixed(1),
+      LEAF_END:meadowRange.tallLeaf.toFixed(1),FIELD_END:meadowRange.horizon.toFixed(1)},
+    fog:true,
     side:T.DoubleSide,
-    uniforms:{...shadows.receiverUniforms,fairy:fairyLight,silk:{value:silk()},time:{value:0},focus:{value:new T.Vector2()}},
+    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
+      fairy:fairyLight,silk:{value:silk()},time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+fairyLightShader+/*glsl*/`
+    #include <fog_pars_vertex>
     uniform float time;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform float shadowSpan;
@@ -137,8 +148,11 @@ export function meadowMaterial(shadows:FigureShadows) {
       vec2 root=plant.xy;
       float h=position.y;
       float phase=plant.w;
-      float fade=1.-smoothstep(15.,20.,distance(root,focus));
-      float size=plant.z*fade;
+      // Keep the plume at its natural height. Fade fine geometry by width
+      // instead of making entire stands grow out of the soil as we run.
+      float range=distance(root,focus);
+      float size=plant.z;
+      float coverage=1.-smoothstep(FIELD_END-15.-3.*sin(phase),FIELD_END,range);
       float age=max(0.,time-track.z);
       vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
       float fold=length(pressed);
@@ -159,11 +173,13 @@ export function meadowMaterial(shadows:FigureShadows) {
       vec3 across=cross(eye,tangent);
       across*=inversesqrt(max(.08,dot(across,across)));
       vec3 p=stem;
-      if(uv.x == -1.){
+      if(uv.x == -1. || uv.x == -3.){
+        float end=uv.x == -3. ? SHORT_END : LEAF_END;
+        float detail=1.-smoothstep(end-(uv.x == -3. ? 4. : 7.),end,range);
         vec2 offsets=mat2(axis,vec2(-axis.y,axis.x))*position.xz;
-        p.xz+=offsets*size;
+        p.xz+=offsets*size*detail;
       }else{
-        p+=across*position.x*size*(.80+.24*axis.y);
+        p+=across*position.x*size*(.80+.24*axis.y)*coverage;
       }
       remaining=track.w-h*plant.z;
       p.y+=modelMatrix[3].y;
@@ -189,7 +205,9 @@ export function meadowMaterial(shadows:FigureShadows) {
       irradiance=occlusion*(daylight.ambient+daylight.direct*sun*diffuse
         +fairyIrradiance(fairy.position-p,vec3(0.,1.,0.)));
       light=tone*irradiance;
-      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      vec4 mvPosition=viewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*mvPosition;
+      #include <fog_vertex>
     }`,
     fragmentShader,
   });

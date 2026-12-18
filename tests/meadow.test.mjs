@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { Vector3 } from "three";
+import { Frustum, Group, Matrix4, PerspectiveCamera, ShaderMaterial, Vector3 } from "three";
 
 let server, MeadowGrid, groundY, groundSurface;
 before(async()=>{
@@ -33,6 +33,48 @@ function nearby(grid,x,z,r){
   }
   return found;
 }
+
+test("the sprint view streams distant plumes, including on a stationary camera turn",()=>{
+  const grid=field(),root=new Group(),material=new ShaderMaterial();
+  const camera=new PerspectiveCamera(46,390/844,.12,200);
+  camera.zoom=.915*.97;
+  camera.updateProjectionMatrix();
+  const look=(z,low,sign=1)=>{
+    camera.position.set(0,low?4.755:12.15,z+sign*10.77);
+    camera.lookAt(0,low?.78:.5,z-sign*2.15);
+    camera.updateMatrixWorld();
+    const view=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    grid.stream(0,z,view);
+    grid.draw(root,material,0,z,view);
+  };
+  const visible=(z)=>grid.tiles.find(t=>t.mesh?.visible && t.x===-1 && t.z===z);
+  look(0,false);
+  const far=visible(-6); // 25–30 m ahead, beyond the old streaming square.
+  assert.ok(far && far.geometry.drawRange.count>0);
+  const plumeOnly=far.geometry.drawRange.start;
+  assert.ok(plumeOnly>0);
+  look(-1.5,false);
+  assert.equal(visible(-6),far);
+  assert.ok(far.geometry.drawRange.start<plumeOnly,"the near edge still needs the tall leaf");
+  look(3.8,false);
+  assert.equal(visible(-3).geometry.drawRange.start,0,"keep short leaves through the last visible roots");
+  look(4.2,false);
+  assert.ok(visible(-3).geometry.drawRange.start>0);
+  look(0,true);
+  assert.ok(visible(-9));
+  assert.ok(!visible(6));
+  grid.press(v(0,0,0),0,5,.8,1,1);
+  const track=nearby(grid,0,0,.5).map(s=>s.bend);
+  look(0,true,-1);
+  assert.ok(!visible(-9));
+  assert.ok(visible(6));
+  assert.deepEqual(nearby(grid,0,0,.5).map(s=>s.bend),track);
+  const capacity=grid.tiles.length;
+  look(0,true);
+  assert.ok(visible(-9));
+  assert.equal(grid.tiles.length,capacity,"reuse the far tiles on a return pan");
+  material.dispose();
+});
 
 test("the fixture starts in a dense seeded stand with open paths, even after recycling distant tiles",()=>{
   const site=groundSurface(7189),grid=new MeadowGrid(7189,site);
