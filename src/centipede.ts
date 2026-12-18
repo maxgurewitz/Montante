@@ -1,6 +1,7 @@
 import * as T from "three";
 import { CentipedeSculpt } from "./centipedeSculpt";
 import { ElderHead, type FallenArm, Segment, StingTail } from "./centipedeRig";
+import { CentipedeSetae } from "./centipedeSetae";
 import { EnemyWounds } from "./enemyWounds";
 import { bossStagger, heavyAttacks, heavyHeat } from "./heavyAttack";
 import type { HeatHaze } from "./heatHaze";
@@ -166,6 +167,7 @@ export class Crawler {
 export class CentipedeBoss {
   static readonly entryDistance=stareDistance+7.5;
   private readonly model=new CentipedeSculpt();
+  private readonly setae:CentipedeSetae;
   readonly root=this.model.root;
   readonly bones=this.model.bones;
   readonly wounds=new EnemyWounds(false,"teal");
@@ -202,6 +204,8 @@ export class CentipedeBoss {
 
   constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
+    this.setae=new CentipedeSetae(rings.map(r=>r.shell));
+    this.root.add(this.setae.mesh);
     // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
     for(let i=0;i<maxBodies;i++){
       const head=new ElderHead(this.model,i===0), tail=new StingTail(this.model);
@@ -225,6 +229,7 @@ export class CentipedeBoss {
     tail.yaw=parent.back.yaw+PI;
     this.pose(parent,0);
     this.root.updateMatrixWorld(true);
+    this.setae.update(0);
   }
   private kit() {
     const pair=this.endKits.shift()!;
@@ -266,6 +271,7 @@ export class CentipedeBoss {
     this.pose(body,0);
     this.pose(child,0);
     this.root.updateMatrixWorld(true);
+    this.setae.update(0);
     this.fx.sound?.("split",child.front.pos);
   }
 
@@ -337,6 +343,7 @@ export class CentipedeBoss {
     const minimal=body.length===minimumLength;
     body.hp=Math.max(0,body.hp-(minimal && body.head.original && slam ? 2 : 1));
     ring.recoil=1;
+    this.setae.strike(ring.shell,blow);
     body.impulse.addScaledVector(blow.travel,Math.min(6,2+amount));
     body.impulse.y=0;
     // A bare ring can still be struck. Take the nearest intact limb,
@@ -945,11 +952,13 @@ export class CentipedeBoss {
     // mustn't spend the player's reaction time before the stare even begins.
     if(active && (!this.entrance || this.entrance.stare>0))this.chargeDelay=Math.max(0,this.chargeDelay-dt);
     this.root.updateMatrixWorld(true);
+    this.setae.update(dt);
     return hit;
   }
 
   dispose() {
     this.wounds.dispose();
+    this.setae.dispose();
     this.model.dispose();
   }
 }

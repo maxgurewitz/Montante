@@ -222,6 +222,24 @@ function napePlate(s:Carving) {
   plate(s,(u,t)=>surface(u,1-t),28,14,{thickness:.006,helmet:true});
 }
 
+// Across the transverse arch, the crest, fluted flanks and raised
+// trailing edge share one surface. Sweep each corner into a hooked spur.
+export function trunkPlate(u:number,t:number,collar=false) {
+  const a=u*1.65, edge=Math.abs(u), crest=Math.exp(-u*u*130);
+  const spur=Math.pow(edge,7)*Math.pow(t,5);
+  const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
+  // The first ring ends in a socket. Leave the rear overlap and hairs
+  // in their usual positions while cutting back the lip under the head.
+  const socket=collar ? (.446+.051*edge-.052*crest)*(1-t)**2 : 0;
+  const z=.541-t*1.112-.098*edge-.182*spur-.062*crest-socket;
+  // Keep a broad, nearly flat table across the back, turning down
+  // steeply only at the flanks. The lower belly stays on the ground.
+  const arch=cos(a)*(1+.31*sin(a)**2);
+  const y=.021+(.343+.078*sin(2.13*t)+.042*t)*arch+crest*(.02+.027*t)
+    +.085*spur+.018*Math.exp(-((t-.93)**2)/.0028);
+  return new T.Vector3(x,y,z);
+}
+
 function trunk(s:Carving,collar=false) {
   // A muscular ring under the overhang. The outer lip sits higher than
   // the leading bevel of the next ring, including when the spine curves.
@@ -230,37 +248,10 @@ function trunk(s:Carving,collar=false) {
     : [[0,-.073,.286,.542,.407],[0,-.048,.535,.449,.335],[0,0,.642,.16,.172]];
   s.form([[0,-.025,-.661,.27,.225],[0,-.064,-.462,.54,.383],[0,-.061,-.14,.62,.411],
     ...front],tendon,22,11);
-  // Across the transverse arch, the crest, fluted flanks and raised
-  // trailing edge share one surface. Sweep each corner into a hooked spur.
-  const cap=(u:number,t:number)=>{
-    const a=u*1.65, edge=Math.abs(u), crest=Math.exp(-u*u*130);
-    const spur=Math.pow(edge,7)*Math.pow(t,5);
-    const x=(.487+.245*sin(t*2.19)+.045*t+.095*spur)*sin(a);
-    // The first ring ends in a socket. Leave the rear overlap and hairs
-    // in their usual positions while cutting back the lip under the head.
-    const socket=collar ? (.446+.051*edge-.052*crest)*(1-t)**2 : 0;
-    const z=.541-t*1.112-.098*edge-.182*spur-.062*crest-socket;
-    // Keep a broad, nearly flat table across the back, turning down
-    // steeply only at the flanks. The lower belly stays on the ground.
-    const arch=cos(a)*(1+.31*sin(a)**2);
-    const y=.021+(.343+.078*sin(2.13*t)+.042*t)*arch+crest*(.02+.027*t)
-      +.085*spur+.018*Math.exp(-((t-.93)**2)/.0028);
-    return new T.Vector3(x,y,z);
-  };
+  const cap=(u:number,t:number)=>trunkPlate(u,t,collar);
   plate(s,cap,36,16,{frontRim:collar});
   for(const k of sides) {
-    // Root fine setae just under the overlapping lip. They fan out along
-    // its curved seam and sweep back over the next moving shield.
-    for(let i=0;i<26;i++) {
-      const j=i+31*k;
-      const u=.075+.91*(i+.42*sin(j*7.1))/26;
-      const root=cap(k*u,.996);
-      root.y-=.029;
-      const reach=.108+.052*sin(j*15.51)+.045*u;
-      tuft(s,root.toArray(),[k*reach*(.18+.71*u+.17*sin(j*4.35)),
-        reach*(.76-.43*u+.17*cos(j*2.4)),-reach*(.82+.22*cos(j*4.86))],
-        .0036+.0011*sin(j*6.7),i%4 ? 0x765140 : 0xa77d59);
-    }
+    // Short flank fuzz stays rigid. Long seam hairs belong to the moving fringe.
     for(let i=0;i<15;i++) {
       const root=cap(k*(.93+.056*sin(5*i)),.21+.77*i/15);
       tuft(s,root.toArray(),[k*(.063+.031*cos(i*7)),.037*sin(i*4),-.082-.04*sin(i*3.53)],

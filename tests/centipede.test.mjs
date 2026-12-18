@@ -116,6 +116,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   }
   const all=boss.bodies.flatMap(b=>b.segments);
   assert.equal(new Set(all).size,initial.size);
+  assert.equal(boss.setae.mesh.count,initial.size);
   assert.ok(all.every(r=>initial.has(r)));
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
@@ -150,6 +151,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)boss.update(1/60,player,false);
   assert.ok(boss.bones.every(({node})=>!node.visible));
+  assert.equal(boss.setae.mesh.count,0);
 });
 
 for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks its pincers before combat at "+fps+" fps",t=>{
@@ -889,17 +891,59 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
 });
 
 test("fine hairs emerge from both sides of the dorsal seam and sweep back over the next plate",t=>{
-  const {center,finish,radii,rotation}=spawn(t).bodies[0].front.shell.geometry.attributes;
-  const sides=new Set();
-  for(let i=0;i<center.count;i++){
-    if(finish.getX(i)!==-1 || Math.abs(center.getX(i))>.55)continue;
-    const axis=new Vector3(0,radii.getY(i),0).applyQuaternion(new Quaternion().fromBufferAttribute(rotation,i));
-    const root=new Vector3().fromBufferAttribute(center,i).sub(axis);
-    assert.ok(root.z<-.54 && root.y>.22 && axis.y>0 && axis.z<0);
-    assert.ok(radii.getX(i)<.006 && radii.getX(i)<axis.length()*.2);
+  const boss=spawn(t), batch=boss.setae.mesh;
+  const {position,shaft,uv}=batch.geometry.attributes;
+  const sides=new Set(), roots=new Set();
+  assert.equal(batch.count,boss.bodies[0].length);
+  for(let i=0;i<position.count;i++){
+    if(uv.getY(i)!==0 || uv.getX(i)<0)continue;
+    const root=new Vector3().fromBufferAttribute(position,i);
+    const axis=new Vector3().fromBufferAttribute(shaft,i);
+    assert.ok(root.z<-.54 && axis.z<0);
+    if(Math.abs(root.x)<.55)assert.ok(root.y>.22 && axis.y>0);
+    assert.ok(shaft.getW(i)>.2 && shaft.getW(i)<.65);
+    roots.add(root.x);
     sides.add(Math.sign(root.x));
   }
   assert.equal(sides.size,2);
+  assert.ok(roots.size>=16 && roots.size<=36);
+});
+
+test("the seam trails a moving plate, overshoots on braking and settles at different frame rates",t=>{
+  const boss=spawn(t), shell=boss.bodies[0].front.shell;
+  const {leftLag}=boss.setae.mesh.geometry.attributes;
+  const lag=()=>leftLag.getZ(0);
+  for(const fps of [24,60,120]){
+    for(let i=0;i<fps/2;i++){
+      shell.position.z+=4/fps;
+      shell.updateMatrix();
+      boss.setae.update(1/fps);
+    }
+    assert.ok(lag()<-.04 && lag()>-.09);
+    let overshoot=0;
+    for(let i=0;i<fps;i++){
+      boss.setae.update(1/fps);
+      overshoot=Math.max(overshoot,lag());
+    }
+    assert.ok(overshoot>.035 && Math.abs(lag())<.001);
+  }
+});
+
+test("a blow kicks the near fringe harder, with no shared impulse across the brood",t=>{
+  const boss=spawn(t), body=boss.bodies[0];
+  const {leftLag,rightLag}=boss.setae.mesh.geometry.attributes;
+  cut(boss,body,0,1);
+  for(let i=0;i<3;i++)boss.setae.update(1/60);
+  assert.ok(rightLag.getX(0)<leftLag.getX(0) && leftLag.getX(0)<-.05);
+  assert.equal(rightLag.getX(1),0);
+  assert.equal(leftLag.getX(1),0);
+  cut(boss,body,16,2);
+  const child=boss.bodies[1];
+  const frame=new Matrix4();
+  boss.setae.mesh.getMatrixAt(16,frame);
+  frame.elements.forEach((x,i)=>assert.ok(Math.abs(x-child.front.shell.matrix.elements[i])<1e-5));
+  for(let i=0;i<60;i++)boss.setae.update(1/60);
+  assert.ok(Math.abs(rightLag.getX(0))<.001);
 });
 
 // Compare the outer face of the helmet to the actual oriented ellipsoids
