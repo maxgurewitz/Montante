@@ -53,6 +53,7 @@ import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
 import { fairyLight } from "./fairyLight";
 import { FairyHealing } from "./fairyHealing";
+import { isBossWave, waveHealTarget } from "./waves";
 import { FigureShadows } from "./shadows";
 import { AirWake } from "./airWake";
 import { enemyImageLoads } from "./enemyAtlases";
@@ -792,7 +793,7 @@ function nextWave(staged = false) {
   spawnDelay = 0.4;
   intermission = 0;
   const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
-  if(wave%5===0 && (centipedeScenario || lastBossDefeated==="chimera")) {
+  if(isBossWave(wave) && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
     camera.updateMatrixWorld();
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -813,7 +814,7 @@ function nextWave(staged = false) {
       sound:sound.centipede.bind(sound),
     });
     scene.add(elder.root);
-  } else if(wave%5===0){
+  } else if(isBossWave(wave)){
     queued=0;
     boss=preparedBoss ?? createChimera();
     preparedBoss=undefined;
@@ -3464,8 +3465,8 @@ function advanceWave(dt: number) {
     return;
   }
   if (enemies.length || enemyProjectiles.active || vultureAcid?.active || (boss && !boss.dead)) return;
-  if (dt > 0 && intermission === 0 && wave % 5 !== 0) {
-    healing.start(health, Math.min(maxHealth, health + 12), "wave");
+  if (dt > 0 && intermission === 0 && !isBossWave(wave)) {
+    healing.start(health, waveHealTarget(wave, health, maxHealth), "wave");
   }
   intermission += dt;
   if (intermission > 2.8 && !healing.active) {

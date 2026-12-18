@@ -39,9 +39,20 @@ function rig() {
   return { root, torso, fairy, healing };
 }
 
+test("the fairy heals 36 before each boss and 12 after other regular waves, capped at full health", async () => {
+  const { waveHealTarget } = await server.ssrLoadModule("/src/waves.ts");
+  for (const wave of [4, 9, 14, 19]) {
+    assert.equal(waveHealTarget(wave, 38, 100), 74);
+    assert.equal(waveHealTarget(wave, 85, 100), 100);
+  }
+  for (const wave of [1, 2, 3, 6, 8, 11]) {
+    assert.equal(waveHealTarget(wave, 38, 100), 50);
+  }
+});
+
 test("wave and boss refills begin at fingertip contact and stay attached to a turning, moving fighter", () => {
   for (const [encounter, hp, target, duration, hz] of [
-    ["wave", 38, 50, 2.125, 30], ["wave", 96, 100, 2.125, 60],
+    ["wave", 38, 50, 2.125, 30], ["wave", 38, 74, 2.125, 60], ["wave", 96, 100, 2.125, 60],
     ["boss", 35, 100, 2.5, 60], ["boss", 25, 100, 2.5, 15],
   ]) {
     const { root, torso, fairy, healing } = rig();
