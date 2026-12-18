@@ -769,10 +769,7 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
     attackSide: Math.random()<.5 ? 1 : -1,
     voiceIn: form===vultureForm ? .42 : form===0 ? .65+Math.random()*.65 : .75 + Math.random()*3.1,
     ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
-    pace: Math.min(
-      4.15,
-      bestiary[fig.form].pace + wave * 0.115 + Math.random() * 0.25,
-    ),
+    pace: species.pace + Math.min(2, wave * 0.05),
   };
   enemies.push(enemy);
   return enemy;
