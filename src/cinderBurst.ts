@@ -57,9 +57,9 @@ export class CinderBurst {
   private readonly now = {value:0};
   private lastBirth = -Infinity;
 
-  constructor(slots:number, scale:number) {
+  constructor(slots:number, blastScale:T.IUniform<number>) {
     this.impacts = Array.from({length:slots},()=>new T.Vector4());
-    const uniforms = {impacts:{value:this.impacts},now:this.now,daylight:dayNight.uniform,blastScale:{value:scale}};
+    const uniforms = {impacts:{value:this.impacts},now:this.now,daylight:dayNight.uniform,blastScale};
     const defines = {SLOTS:slots};
     this.smoke = new T.Mesh(instances(new T.PlaneGeometry(2,2),slots,13),new T.ShaderMaterial({
       uniforms,defines,transparent:true,depthWrite:false,

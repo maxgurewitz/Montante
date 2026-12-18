@@ -110,22 +110,30 @@ test("range assist favors the nearest reachable pack in each slice without bendi
       assert.ok(ray(hit).distanceTo(ray(plain))<1e-8);
       assert.equal(hit.y,groundY);
     });
-    for(const i of [3,4])assert.ok(hits[0].distanceTo(positions[i])<bombs.blastRadius);
-    for(const i of [6,7])assert.ok(hits[1].distanceTo(positions[i])<bombs.blastRadius);
+    for(const i of [3,4])assert.ok(hits[0].distanceTo(positions[i])<kit.blast.radius);
+    for(const i of [6,7])assert.ok(hits[1].distanceTo(positions[i])<kit.blast.radius);
     assert.ok(hits[2].distanceTo(positions[9])<.3);
     assert.ok(hits[3].distanceTo(bombs.bombLanding(player,yaw,3,()=>scatter))<1e-8);
   }
 });
 
-test("range assist can now cover a pair four meters apart with one grenade",()=>{
+test("switching between normal runs and fixtures updates targeting, flares and debris together",()=>{
   const player=new Vector3(), palm=new Vector3(0,1.8,0);
   const ray=bombs.bombLanding(player,0,0,()=>.5).setY(0).normalize();
   const targets=[2,6].map(distance=>({position:ray.clone().multiplyScalar(distance).setY(groundY)}));
   const kit=new bombs.CinderBombs(undefined,undefined,{player,targets:()=>targets});
-  const hits=[];
-  kit.release(palm,0,0,1,()=>.5);
-  kit.update(4,p=>hits.push(p.clone()));
-  for(const {position} of targets)assert.ok(hits[0].distanceTo(position)<bombs.blastRadius);
+  const {smoke,shards,nails}=kit.burst;
+  const flares=kit.root.children.filter(mesh=>mesh.material?.uniforms?.age);
+  assert.equal(flares.length,4);
+  for(const [size,scale,range] of [[bombs.mainBlast,1.5,4],[bombs.fixtureBlast,1,2],[bombs.mainBlast,1.5,4]]){
+    kit.reset(size);
+    const hits=[];
+    kit.release(palm,0,0,1,()=>.5);
+    kit.update(4,p=>hits.push(p.clone()));
+    // Only the main game's blast can reach both targets from their midpoint.
+    assert.ok(Math.abs(hits[0].dot(ray)-range)<1e-8);
+    for(const mesh of [smoke,shards,nails,...flares])assert.equal(mesh.material.uniforms.blastScale.value,scale);
+  }
 });
 
 test("a close lunge cannot pull the predicted landing behind the player",()=>{
@@ -137,7 +145,7 @@ test("a close lunge cannot pull the predicted landing behind the player",()=>{
   kit.release(palm,0,0,1,()=>.5);
   kit.update(4,p=>hits.push(p.clone()));
   assert.ok(hits[0].dot(ray)>0);
-  assert.ok(hits[0].distanceTo(target.position)<bombs.blastRadius);
+  assert.ok(hits[0].distanceTo(target.position)<kit.blast.radius);
 });
 
 test("each pot checks live positions at release, leads a closing target and stays fixed in flight",()=>{
@@ -165,7 +173,7 @@ test("each pot checks live positions at release, leads a closing target and stay
   assert.equal(hits.length,4);
   const duration=.46+.055*palm.distanceTo(hits[0]);
   assert.ok(hits[0].distanceTo(first)>1);
-  assert.ok(hits[0].distanceTo(first.addScaledVector(aim(0),-2.4*duration))<bombs.blastRadius);
+  assert.ok(hits[0].distanceTo(first.addScaledVector(aim(0),-2.4*duration))<kit.blast.radius);
   for(let i=1;i<4;i++){
     const at=released[i].addScaledVector(aim(i),4+i).setY(groundY);
     assert.ok(hits[i].distanceTo(at)<1e-8);
@@ -239,9 +247,6 @@ test("smoke, shell fragments and nails burst at each landing and clear after the
   const {smoke,shards,nails}=kit.burst, hits=[];
   const debris=[smoke,shards,nails];
   assert.ok(debris.every(mesh=>mesh.parent===kit.root));
-  const flares=kit.root.children.filter(mesh=>mesh.material?.uniforms?.age);
-  assert.equal(flares.length,4);
-  for(const mesh of [...debris,...flares])assert.equal(mesh.material.uniforms.blastScale.value,1.5);
   let clock=8;
   const step=now=>{
     kit.update(now-clock,p=>hits.push(p.clone()),now);
@@ -299,15 +304,15 @@ test("a blast can graze a posed extremity, with one outward hit per target",()=>
     return {node};
   });
   const tip=bones[2].node.getWorldPosition(new Vector3());
-  assert.ok(tip.distanceTo(subject.position)>bombs.blastRadius);
+  assert.ok(tip.distanceTo(subject.position)>bombs.mainBlast.radius);
   const center=tip.clone().add(new Vector3(-1.1,0,0));
-  const hit=bombs.blastContact(bones,center);
+  const hit=bombs.blastContact(bones,center,bombs.mainBlast);
   assert.equal(hit.mesh,bones[2].node.children[0]);
   assert.ok(hit.damaging);
   const {blow}=bombs.blastBlow(center,hit.point);
   assert.ok(blow.travel.x>.8 && blow.travel.y>0);
   assert.ok(Math.abs(blow.plane.distanceToPoint(hit.point))<1e-6);
-  assert.equal(bombs.blastContact(bones,center.add(new Vector3(-4,0,0))),undefined);
+  assert.equal(bombs.blastContact(bones,center.add(new Vector3(-4,0,0)),bombs.mainBlast),undefined);
   assert.equal(bombs.bombDamage,2);
 });
 
@@ -321,20 +326,21 @@ test("each grenade resolves the nearest body part once across both blast radii",
     node.add(new Mesh(geometry));
     return {node};
   };
-  const center=new Vector3(), core=bone(bombs.blastRadius), rim=bone(bombs.blastStaggerRadius);
-  assert.equal(bombs.blastRadius,2.25);
-  assert.equal(bombs.blastStaggerRadius,4.5);
-  for(const order of [[rim,core],[core,rim]]){
-    const hit=bombs.blastContact(order,center);
-    assert.ok(hit.damaging);
-    assert.equal(hit.mesh,core.node.children[0]);
+  const center=new Vector3();
+  for(const [size,radius,stagger] of [[bombs.mainBlast,2.25,4.5],[bombs.fixtureBlast,1.5,3]]){
+    const core=bone(radius), rim=bone(stagger);
+    for(const order of [[rim,core],[core,rim]]){
+      const hit=bombs.blastContact(order,center,size);
+      assert.ok(hit.damaging);
+      assert.equal(hit.mesh,core.node.children[0]);
+    }
+    core.node.position.x+=.001;
+    const near=bombs.blastContact([core],center,size), far=bombs.blastContact([rim],center,size);
+    assert.equal(near.damaging,false);
+    assert.equal(far.damaging,false);
+    assert.ok(near.pressure>far.pressure && far.pressure>0);
+    rim.node.position.x+=.001;
+    assert.equal(bombs.blastContact([rim],center,size),undefined);
   }
-  core.node.position.x+=.001;
-  const near=bombs.blastContact([core],center), far=bombs.blastContact([rim],center);
-  assert.equal(near.damaging,false);
-  assert.equal(far.damaging,false);
-  assert.ok(near.pressure>far.pressure && far.pressure>0);
-  rim.node.position.x+=.001;
-  assert.equal(bombs.blastContact([rim],center),undefined);
   geometry.dispose();
 });

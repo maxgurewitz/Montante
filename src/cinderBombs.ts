@@ -7,10 +7,13 @@ import { CinderBurst } from "./cinderBurst";
 
 export const bombCooldown = 7.5;
 export const bombDamage = 2;
-export const blastRadius = 2.25;
-export const blastStaggerRadius = blastRadius * 2;
-// The flares and particle paths are authored for a 1.5 m damage radius.
-const blastScale = blastRadius / 1.5;
+// The original effects and fixture hitboxes use a 1.5 m damage radius.
+function blastSize(scale: number) {
+  const radius = 1.5 * scale;
+  return { scale, radius, staggerRadius: radius * 2 } as const;
+}
+export const mainBlast = blastSize(1.5);
+export const fixtureBlast = blastSize(1);
 const lanes = [-.69, -.23, .23, .69];
 const halfLane = (lanes[1]-lanes[0])*.5;
 const minRange = .8, maxRange = 7.5;
@@ -43,7 +46,7 @@ export function bombLanding(origin:T.Vector3, heading:number, lane:number, rando
 // Intersect each predicted blast circle with the original throw ray. Each
 // interval is a set of distances that can damage that target without steering.
 function assistLanding(target:T.Vector3, cast:T.Vector3, palm:T.Vector3, laneYaw:number,
-  jitter:number, {player,targets}:BombAssist) {
+  jitter:number, {player,targets}:BombAssist, blastRadius:number) {
   const dx=target.x-cast.x, dz=target.z-cast.z;
   const fallback=Math.hypot(dx,dz), ux=dx/fallback, uz=dz/fallback;
   const fx=-Math.sin(laneYaw), fz=-Math.cos(laneYaw);
@@ -93,10 +96,10 @@ function assistLanding(target:T.Vector3, cast:T.Vector3, palm:T.Vector3, laneYaw
   target.set(player.x+ux*range,groundY,player.z+uz*range);
 }
 
-function emberFlare() {
+function emberFlare(blastScale:T.IUniform<number>) {
   const material=new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    uniforms:{age:{value:-1},blastScale:{value:blastScale}},
+    uniforms:{age:{value:-1},blastScale},
     vertexShader:`varying vec2 coord; uniform float age, blastScale;
       void main(){
         coord=position.xy*2.;
@@ -127,7 +130,10 @@ export class CinderBombs {
   readonly root=new T.Group();
   readonly belt:BombBelt;
   readonly hand=bombModel();
-  readonly burst=new CinderBurst(lanes.length,blastScale);
+  private size=mainBlast;
+  get blast() { return this.size; }
+  private readonly blastScale={value:mainBlast.scale};
+  readonly burst=new CinderBurst(lanes.length,this.blastScale);
   private readyAt=-Infinity;
   private volley=0;
   private thrown=0;
@@ -137,7 +143,7 @@ export class CinderBombs {
   private readonly previousPalm=new T.Vector3();
   private readonly releasePoint=new T.Vector3();
   private readonly projectiles=lanes.map((_,slot)=>{
-    const shell=this.hand.clone(), flare=emberFlare();
+    const shell=this.hand.clone(), flare=emberFlare(this.blastScale);
     this.root.add(shell,flare);
     return {slot,shell,flare,origin:new T.Vector3(),target:new T.Vector3(),releasedAt:0,duration:0,jitter:0,live:false};
   });
@@ -148,7 +154,9 @@ export class CinderBombs {
     this.root.add(this.hand,this.burst.smoke,this.burst.shards,this.burst.nails);
     this.reset();
   }
-  reset() {
+  reset(size=mainBlast) {
+    this.size=size;
+    this.blastScale.value=size.scale;
     this.readyAt=-Infinity;
     this.belt.reset();
     this.burst.reset();
@@ -203,7 +211,7 @@ export class CinderBombs {
     p.releasedAt=at;
     // Recheck this slice only as the pot leaves the hand. In-flight
     // grenades keep a fixed landing point, even if their targets disappear.
-    if(this.assist)assistLanding(p.target,this.castOrigin,origin,this.heading+lanes[index],p.jitter,this.assist);
+    if(this.assist)assistLanding(p.target,this.castOrigin,origin,this.heading+lanes[index],p.jitter,this.assist,this.size.radius);
     p.duration=flightTime(origin.distanceTo(p.target),p.jitter);
     p.shell.position.copy(origin);
     p.shell.rotation.set(0,index*2.4,0);
@@ -238,7 +246,7 @@ export class CinderBombs {
       if(p.shell.visible){
         p.shell.visible=false;
         p.flare.position.copy(p.target);
-        p.flare.position.y+=.16*blastScale;
+        p.flare.position.y+=.16*this.size.scale;
         this.burst.burst(p.slot,p.target,p.releasedAt+p.duration);
         impact(p.target,this.volley);
       }
@@ -251,9 +259,9 @@ export class CinderBombs {
 }
 
 // Check the posed surface, so blasts can graze a paw or the end of the serpent.
-export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3) {
+export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3, {radius,staggerRadius}:typeof mainBlast) {
   const sphere=new T.Sphere(), sample=new T.Vector3();
-  let nearest=blastStaggerRadius**2, hit:{mesh:T.Mesh;point:T.Vector3}|undefined;
+  let nearest=staggerRadius**2, hit:{mesh:T.Mesh;point:T.Vector3}|undefined;
   for(const {node} of bones){
     const mesh=node.children[0] as T.Mesh;
     const geom=mesh.geometry;
@@ -273,8 +281,8 @@ export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3) 
   }
   if(!hit)return;
   const distance=Math.sqrt(nearest);
-  return {...hit, damaging:distance<=blastRadius,
-    pressure:1.15-.55*T.MathUtils.smoothstep(distance,blastRadius,blastStaggerRadius)};
+  return {...hit, damaging:distance<=radius,
+    pressure:1.15-.55*T.MathUtils.smoothstep(distance,radius,staggerRadius)};
 }
 
 export function blastBlow(center:T.Vector3, point:T.Vector3) {

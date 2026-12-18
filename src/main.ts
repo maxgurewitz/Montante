@@ -39,7 +39,7 @@ import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
 import { berserkerArmband, galeGlove } from "./heroSurface";
 import { cloud } from "./splats";
-import { CinderBombs, bombCooldown, bombDamage, blastRadius, blastStaggerRadius, blastContact, blastBlow } from "./cinderBombs";
+import { CinderBombs, bombCooldown, bombDamage, mainBlast, fixtureBlast, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { RageSteam } from "./rageSteam";
 import { PairedFitting, CloakFitting, BeltFitting, swordFitAt, type RewardFitting } from "./rewardFitting";
@@ -1897,11 +1897,12 @@ function* bombTargets() {
 }
 
 function detonateBomb(center:T.Vector3, strike:number) {
-  groundDirt.bombBurst(center,blastRadius,blastStaggerRadius);
+  const {radius,staggerRadius}=bombs.blast;
+  groundDirt.bombBurst(center,radius,staggerRadius);
   sound.burstBomb(center);
   if(health<=0 || reward || rewardPending)return;
   for (const e of [...enemies]) {
-    const hit=blastContact(e.fig.bones,center);
+    const hit=blastContact(e.fig.bones,center,bombs.blast);
     if(!hit)continue;
     const dx=e.fig.root.position.x-center.x, dz=e.fig.root.position.z-center.z;
     if(!hit.damaging){
@@ -1916,13 +1917,13 @@ function detonateBomb(center:T.Vector3, strike:number) {
     damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,strike);
   }
   if(elder && !elder.dead) {
-    for(const hit of elder.blastContacts(center,blastRadius,blastStaggerRadius)) {
+    for(const hit of elder.blastContacts(center,radius,staggerRadius)) {
       const {blow,patch}=blastBlow(center,hit.point);
       strikeElder(elder,hit,blow,{patch,strike});
     }
   }
   if(boss && !boss.dead){
-    const hit=blastContact(boss.bones,center);
+    const hit=blastContact(boss.bones,center,bombs.blast);
     if(!hit)return;
     if(!hit.damaging){
       const travel=hit.point.clone().sub(center).normalize();
@@ -3504,7 +3505,9 @@ function reset() {
   rageSteam.reset();
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
-  clearBombCast();bombs.reset();clearEnemies();
+  clearBombCast();
+  bombs.reset(fixture ? fixtureBlast : mainBlast);
+  clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
