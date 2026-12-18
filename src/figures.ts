@@ -23,7 +23,7 @@ import { JackalArcher } from "./greatbow";
 import { jackalAnkle, jackalHock, jackalWrist, jackalKnuckles, jackalFingerJoint, jackalThumbJoint, jackalToeJoint } from "./jackalAnatomy";
 import { placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { throwStoneModel } from "./enemyProjectiles";
-import { bestiary, jackalForm, monkeyForm, monkeyThrow, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
+import { bestiary, jackalForm, meleeTiming, monkeyForm, monkeyThrow, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
 import * as THREE from "three";
 import {
   armArc,
@@ -1029,13 +1029,20 @@ export class Figure {
       hyena = this.form === 4,
       monkey = this.form === monkeyForm;
     const species = bestiary[this.form];
+    // Read the whole action before remapping the hyena's individual swipes.
+    // Set both feet, then let the weight settle back between the shoulders.
+    const smooth = THREE.MathUtils.smootherstep;
+    const timing = meleeTiming[this.form];
+    const set = timing && a>0
+      ? smooth(a,timing.plant*.52,timing.plant)*(1-smooth(a,timing.push,timing.unplant))
+      : 0;
+    const coil = set ? set*(.62+.38*smooth(a,timing.plant,timing.push)) : 0;
     const beatPose = strikeBeat(this.form, a);
     a = beatPose.phase;
     if (beatPose.beat % 2) side *= -1;
     const gait = this.gaitWeight,
       phase = this.beastStep + this.phase / (2 * Math.PI);
     const sway = Math.sin(2 * Math.PI * phase) * gait;
-    const smooth = THREE.MathUtils.smootherstep;
     const { releaseAt, contactAt, recoverAt } = species;
     const wind =
       smooth(a, 0, releaseAt) * (1 - smooth(a, releaseAt, contactAt));
@@ -1183,6 +1190,13 @@ export class Figure {
       this.spine.node.rotation.y += side * (0.25 * wind - 0.39 * follow);
       this.head.node.rotation.y -= side * 0.32 * follow;
     }
+    // Compress the hind legs under the leapers. Horns dip, the jaws draw
+    // back and the smaller rakers load their striking shoulder.
+    hip.position.y-=(goat ? .19 : monkey ? .14 : reptile ? .05 : .10)*coil;
+    hip.position.z+=(bull || wolf ? .06 : .13)*coil;
+    this.spine.node.rotation.x-=(goat || wolf ? .26 : .12)*coil;
+    this.head.node.rotation.x+=(bull || goat ? -.16 : .13)*coil;
+    if(reptile)this.jaw!.node.rotation.x-=.18*coil;
     if (this.heavyLoad) {
       // The bull sits into the hind hoof before driving its horns forward.
       // The crocodile winds its jaw and throwing shoulder to the biting side.
@@ -1272,7 +1286,7 @@ export class Figure {
           ? span * (1 - (2 * t) / stance)
           : span * (2 * smooth(swingT, 0, 1) - 1);
       const stepBlend =
-        smooth(gait, 0, archer ? .56 : .23) * (1 - brace * (bull || hyena ? 0.18 : 1));
+        smooth(gait, 0, archer ? .56 : .23) * (1 - brace * (bull || hyena ? 0.18 : 1)) * (1-set);
       const toeOff=archer ? stepBlend*(1-Math.max(archer.gesture.set,archer.gesture.weight,archer.gesture.coil))
         *smooth(t,.61*stance,stance)*(1-smooth(swingT,0,.34)) : 0;
       const lift =
@@ -1288,7 +1302,7 @@ export class Figure {
           (archer ? .155-jackalToeJoint[2]*Math.sin(.41*toeOff) : .223) +
           lift +
           arc * (height + (sign === side ? 0.34 : 0.18)) +
-          (sign === side && !leaping ? 0.11 * wind : 0),
+          (sign === side && !leaping ? 0.11 * wind * (1-set) : 0),
         -reach * stepBlend * (this.stepForward + sign*(archer?.pivotStride ?? 0)) +
           arc * (sign === side ? -0.45 : 0.6) +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
@@ -1310,7 +1324,7 @@ export class Figure {
           : 0
         : leaping && a >= releaseAt && a < recoverAt
           ? 0
-          : Math.max(inStance, sign !== side || leaping ? preload : 0, landing);
+          : Math.max(inStance, sign !== side || leaping ? preload : 0, landing, set);
       const catching = hit && i === (hit.x >= 0 ? 1 : 0);
       if (hit && catching) {
         aim.x += hit.x * 0.37 * catchStep;
@@ -1467,6 +1481,11 @@ export class Figure {
         this.arms[i].node.position.z += attacking
           ? 0.15 * wind - 0.24 * follow
           : 0.13 * follow;
+      }
+      if(attacking && (hyena || monkey || wolf)){
+        this.arms[i].node.position.z+=.12*coil;
+        this.arms[i].node.rotation.z+=sign*.28*coil;
+        this.forearms[i].node.rotation.x+=.25*coil;
       }
       // During pursuit the low hunters vault over a foreclaw, then fold it
       // hard under the chest. Blend out the ground contact into the attack.

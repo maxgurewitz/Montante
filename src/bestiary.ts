@@ -136,13 +136,14 @@ export const bestiary = [
   },
 ] as const;
 
+// Extra seconds spent loading the first push with both feet planted.
 export const meleeAttacks = [
-  { reach:1.8, radius:.49, strength:1, open:.445, range:7.4 },
-  { reach:1.65, radius:.43, strength:.84, open:.39, range:4.1 },
-  { reach:1.05, radius:.35, strength:.92, open:.54, range:5 },
-  { reach:1.42, radius:.36, strength:.83, open:.52, range:6.2 },
-  { reach:1.35, radius:.32, strength:.62, open:.43, range:4.2 },
-  { reach:.87, radius:.24, strength:.55, open:.35, range:2.9 },
+  { reach:1.8, radius:.49, strength:1, open:.445, range:7.4, windup:.45 },
+  { reach:1.65, radius:.43, strength:.84, open:.39, range:4.1, windup:.38 },
+  { reach:1.05, radius:.35, strength:.92, open:.54, range:5, windup:.38 },
+  { reach:1.42, radius:.36, strength:.83, open:.52, range:6.2, windup:.34 },
+  { reach:1.35, radius:.32, strength:.62, open:.45, range:4.2, windup:.32 },
+  { reach:.87, radius:.24, strength:.55, open:.35, range:2.9, windup:.29 },
 ] as const;
 
 export const vultureForm = bestiary.findIndex(entry => entry.species === "turkey-vulture");
@@ -212,7 +213,7 @@ export function strikeBeat(form: number, cycle: number) {
 }
 
 const leapPush=.065, leapBrake=.09, driveSpeed=2/3;
-const meleeDrives=meleeAttacks.map((_,form)=>{
+export const meleeTiming=meleeAttacks.map((_,form)=>{
   const {releaseAt,contactAt,recoverAt}=bestiary[form];
   const leap=form===2 || form===3 || form===monkeyForm;
   const start=leap ? releaseAt-leapPush : releaseAt;
@@ -222,26 +223,40 @@ const meleeDrives=meleeAttacks.map((_,form)=>{
     const span=beats[i+1]-at;
     return {from:at+span*start,to:at+span*end};
   });
-  return {leap,end,windows};
+  const push=windows[0].from;
+  const release=beats[1]*releaseAt;
+  return {leap,end,windows,plant:push*.78,push,release,
+    unplant:leap ? release : release+beats[1]*(contactAt-releaseAt)*.38};
 });
 
-// Slow the shared pose, travel and contact clock only while the body
-// advances. Spend any remainder of a tick at normal speed after braking.
-export function slowMeleeDrive(form:number, previous:number, next:number) {
-  for(const {from,to} of meleeDrives[form].windows){
-    if(next<=from)break;
-    if(previous>=to)continue;
-    const start=Math.max(previous,from);
-    const driving=Math.min(next-start,(to-start)/driveSpeed);
-    next-=driving*(1-driveSpeed);
+// Only spend the part of this tick inside [from,to] at the reduced rate.
+function stretch(previous:number,next:number,from:number,to:number,rate:number) {
+  if(previous>=to || next<=from)return next;
+  const start=Math.max(previous,from);
+  return next-Math.min(next-start,(to-start)/rate)*(1-rate);
+}
+
+export function advanceMelee(form:number,previous:number,dt:number,heavyExtra=0) {
+  const {attackTime}=bestiary[form];
+  const {plant,push,windows}=meleeTiming[form];
+  const {windup}=meleeAttacks[form];
+  let next=previous+dt/attackTime;
+  // The horn and jaw heavies already have a long, voiced warning. Reserve
+  // the last part of that time for the plant so the roar still ends on cue.
+  if(previous<push){
+    const load=attackTime+Math.max(0,heavyExtra-windup)/push;
+    next=stretch(previous,next,0,plant,attackTime/load);
+    next=stretch(previous,next,plant,push,attackTime/(load+windup/(push-plant)));
   }
+  // The hyena warns once, then chains three slower advancing swipes.
+  for(const {from,to} of windows)next=stretch(previous,next,from,to,driveSpeed);
   return next;
 }
 
 export function attackTravel(form: number, cycle: number) {
   const { beat, phase, count } = strikeBeat(form, cycle);
   const species = bestiary[form];
-  const {leap,end}=meleeDrives[form];
+  const {leap,end}=meleeTiming[form];
   let drive: number;
   if (leap) {
     // Integrate a short grounded push, constant airborne velocity, then

@@ -71,7 +71,7 @@ import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyPr
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
-import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, slowMeleeDrive, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnBag, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -3104,6 +3104,9 @@ function aimMelee(e:Enemy,dt:number) {
   const form=e.fig.form, species=bestiary[form], beat=strikeBeat(form,e.cycle);
   const bull=form===0;
   const steering=beat.phase>=species.releaseAt;
+  // Commit to a line as the feet set. A sidestep during the visible
+  // windup can evade the rush, even before a leaper leaves the ground.
+  if(beat.beat===0 && !steering && e.cycle>=meleeTiming[form].plant)return;
   if(steering && (!bull || beat.phase>.59))return;
   const remaining=(species.contactAt-beat.phase)*species.attackTime*beat.span;
   const maxLead=bull ? 3.8 : form===3 ? 3 : 2.25;
@@ -3370,12 +3373,11 @@ function updateEnemies(dt: number) {
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
-        const next=advanceAttack(last,dt,species.attackTime,species.releaseAt,e.heavy);
-        const phase=slowMeleeDrive(e.fig.form,last,next);
-        // Keep the same turning allowance through each slowed pose.
-        aimMelee(e,dt-(next-phase)*species.attackTime);
+        const phase=advanceMelee(e.fig.form,last,dt,e.heavy?.windupExtra);
+        const {release}=meleeTiming[e.fig.form];
+        aimMelee(e,last<release ? dt : (phase-last)*species.attackTime);
         e.cycle=phase;
-        if(last<species.releaseAt && e.cycle>=species.releaseAt){
+        if(last<release && e.cycle>=release){
           if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
           else sound.beast(e.fig.form,true,p,!!e.heavy);
           e.voiceIn=3.2+Math.random()*3;
@@ -3400,7 +3402,7 @@ function updateEnemies(dt: number) {
           e.attackDistance *
           (attackTravel(e.fig.form, e.cycle) - attackTravel(e.fig.form, last));
         const yaw = e.fig.root.rotation.y;
-        move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
+        if(surge>0)move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
         if (e.cycle >= 1) {
           e.cycle = -1;
           e.heavy = undefined;
