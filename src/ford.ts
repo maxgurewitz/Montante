@@ -2,6 +2,7 @@
 // extra room decay, which can keep playing over the next phrase.
 import periods from "./ford/periods.json";
 import links from "./ford/links.json";
+import { isBossWave } from "./waves";
 
 type Cue = keyof typeof periods;
 type Bank = Cue | `${Cue}-links`;
@@ -20,7 +21,7 @@ const continuation:Record<Cue,Cue> = {
 const upcoming:Partial<Record<Cue,Cue[]>> = {
   title:["merchant"], merchant:["wave","reprise"], wave:["healing","fall","drag"],
   hunt:["healing","fall","drag"], reprise:["healing","fall","drag"],
-  healing:["wave","hunt","approach"], approach:["battle","fall","drag"],
+  healing:["wave","hunt"], approach:["battle","fall","drag"],
   battle:["fall","drag","victory"], victory:["reprise"],
 };
 
@@ -45,7 +46,19 @@ type Phrase = {cue:Cue; clip:Clip};
 const splice=.065, tail=1.45;
 // Three bars of the low pedal, then the horn and timpani from bar 59.
 export const entranceSeconds=links.approach[2][0]+links.approach[2][2];
+// Coming out of a fight, let the low strings play one extra bar during
+// the refill. The walk still ends on the downbeat after the drum roll.
+const bossLead=links.approach[3][0]-links.approach[2][0];
 const endings:Partial<Record<string,number[][]>>=links;
+
+export function fieldMusic(wave:number,intermission:number):Cue {
+  const coming=intermission>0 ? wave+1 : wave;
+  if(isBossWave(coming))return "approach";
+  // Request the answer early. Its recorded timing determines when it plays.
+  if(intermission>0 && intermission<1.55)return "healing";
+  if(coming>1 && isBossWave(coming-1))return "reprise";
+  return coming%5===2 || coming%5===4 ? "hunt" : "wave";
+}
 
 export class FordScore {
   private scene?:Cue;
@@ -68,11 +81,20 @@ export class FordScore {
     return this.output ? this.output.context.currentTime-this.origin : this.pausedAt;
   }
 
-  // A bounded breather in the game can wait for a *scheduled* entrance.
-  // Missing audio, suspended browsers and slow downloads never block play.
-  get pickupPending() {
-    return !!this.phrase && this.output?.context.state==="running" &&
-      (this.phrase.clip.start>this.time || !!this.request && this.buffers.has(this.request));
+  // Undefined keeps the field clear. A positive delay lets the next pack
+  // start walking in, but holds attacks until the first note of the new wave.
+  waveLead(cleared:number,elapsed:number):number|undefined {
+    if(!this.phrase || this.output?.context.state!=="running")return 0;
+    const boss=isBossWave(cleared+1);
+    const cue=fieldMusic(cleared+1,0);
+    const scheduled=this.phrase.cue===cue && !this.request;
+    if(boss) {
+      if(scheduled && this.phrase.clip.start+bossLead>this.time && elapsed<5.5)return;
+      return 0;
+    }
+    const downbeat=scheduled ? this.phrase.clip.start+.18-this.time : 0;
+    const wait=Math.max(0,Math.min(8-elapsed,Math.max(6-elapsed,downbeat)));
+    if(wait<=1.4)return wait;
   }
 
   private prepare(key:Bank) {
@@ -90,7 +112,10 @@ export class FordScore {
   private prime(cue:Cue) {
     const wanted=new Set<Bank>([cue,continuation[cue],...(upcoming[cue] ?? [])]);
     for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
-    if(wanted.has("healing"))wanted.add("healing-links");
+    if(wanted.has("healing")){
+      wanted.add("healing-links");
+      wanted.add("approach");
+    }
     this.wanted=wanted;
     for(const key of this.buffers.keys())if(!wanted.has(key))this.buffers.delete(key);
     for(const key of wanted)this.prepare(key);

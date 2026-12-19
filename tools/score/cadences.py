@@ -10,12 +10,11 @@ from score import notes, phrase, seconds
 exits = {
     "title":    (1,  "reed answer reed answer reed answer rest"),
     "merchant": (9,  "dance lift dance lift dance lift"),
-    "wave":     (17, "settle sigh fifth sigh fifth settle fifth settle sigh fifth sigh settle sigh fifth ."),
-    "hunt":     (37, "settle sigh fifth settle sigh settle fifth settle fifth sigh fifth settle sigh fifth ."),
-    "reprise":  (93, "settle sigh fifth sigh fifth settle ."),
-    "healing":  (33, "spark spark breath"),
-    "healing-wave": (33, "bow bow breath"),
-    "healing-approach": (33, "omen omen omen"),
+    "wave":     (17, "settle sigh fifth sigh fifth settle fifth settle sigh fifth sigh settle sigh fifth settle"),
+    "hunt":     (37, "settle sigh fifth settle sigh settle fifth settle fifth sigh fifth settle sigh fifth settle"),
+    "reprise":  (93, "settle sigh fifth sigh fifth settle fifth"),
+    "healing":  (34, "spark breath"),
+    "healing-wave": (33, "echo bow breath"),
     "approach": (53, "roll roll roll roll roll roll ."),
     "battle":   (61, "brass dark brass open brass dark brass open brass dark brass open brass dark brass open brass dark brass open brass dark ."),
     "victory":  (85, "major lift major lift major lift ."),
@@ -78,19 +77,24 @@ def close(name, bar):
         add("hn", "A3:4, -:2", .182)
         return parts, lambda t: t * (beat + .17) / 3, 3
 
-    if name == "omen":
-        # The bottom drops out of the fairy's answer. The horn borrows
-        # the monster's sigh, then the bass of the walk-in takes over.
-        add("fl", "F5:2 E5 D5:2, -" if bar == 33 else "G5:1.5 F5:.5 E5 D5:2, -", .162)
-        add("cl", "Bb4:2 A4 G4:2, -", .122)
-        add("hn", "-:2 A3 Bb3:2, -", .155)
-        add("vc", "D3:3_ Eb3:2, -", .145)
-        add("cb", "-:3 D2:3_", .12)
-        return parts, lambda t: min(t, 3) * .28 + max(0, t - 3) * .39, 6
+    if name == "echo":
+        # Two answering bars for a return to the strings. The oboe takes
+        # the flute's turn down an octave, then yields to the violin pickup.
+        add("ob", "F4:2 G4 A4:1.5 Bb4:.5 A4, | G4:1.5 F4:.5 E4 D4:2, -", .196)
+        add("fl", "-:3 D5:2 F5, | Bb4:2 A4, -:3", .147)
+        add("va", "D4:3_ F4:2, - | D4:2, - C#4:2, -", .127)
+        add("vc", "Bb2:2 - F3:2 - | G2:2 D3 A2:2 -", .218, "pizz")
+        add("hp", "Bb3 F4 D5:2, -:2 | -:3 A3 E4 A4", .125)
+        add("vn", "-:6 | -:4 F4, A4+", .213)
+        def answer(t):
+            if t < 6:
+                return seconds(198 + t) - seconds(198)
+            return seconds(204) - seconds(198) + min(t - 6, 3) * .292 + max(0, t - 9) * .26
+        return parts, answer, 12
 
     if name == "bow":
         # Let the first violins pick up the flute's last A.
-        add("fl", "F5:1.5 E5:.5 D5, -:3" if bar == 33 else "G5 E5 D5, -:3", .178)
+        add("fl", "G5 E5 D5, -:3", .178)
         add("cl", "Bb4:2, - A4:1.5, -:1.5", .137)
         add("vc", "G2:2 D3 A2:2, -", .18)
         add("va", "-:3 E4:2, -", .135)
@@ -98,8 +102,7 @@ def close(name, bar):
         return parts, lambda t: min(t, 3) * .292 + max(0, t - 3) * .26, 6
 
     if name in ("spark", "breath"):
-        # Answer the fairy's high D with a lower echo. An open A will
-        # carry either the fast first bow or the boss's low D pedal.
+        # Answer the fairy's high D with a lower echo before the Hunt.
         if name == "spark":
             add("fl", "F5:1.5 E5:.5 D5, -:2 A4!", .171)
             add("cl", "Bb4:2, - A4:2, -", .144)

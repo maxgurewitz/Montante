@@ -201,6 +201,7 @@ let mode: Mode = "ready",
 let flash = 0,
   shake = 0,
   intermission = 0,
+  packLead = 0,
   queued = 0,
   spawnDelay = 0;
 let waveSize = 0, fixtureHourOffset = 0;
@@ -596,12 +597,7 @@ function musicScene() {
     return reward?.descending || (!actor && !reward && !rewardPending) ? "reprise" : "victory";
   }
   if (reward) return reward.descending ? "wave" : "merchant";
-  // Ask for the next pickup while the fairy is still over the player.
-  if (intermission>0 && intermission<1.55) return "healing";
-  const coming=intermission>0 ? wave+1 : wave;
-  if (isBossWave(coming)) return "approach";
-  if (coming>1 && isBossWave(coming-1)) return "reprise";
-  return coming%5===2 || coming%5===4 ? "hunt" : "wave";
+  return ford!.fieldMusic(wave,intermission);
 }
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
@@ -835,7 +831,8 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
 function spawnFirstPack() {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
 }
-function nextWave(staged = false) {
+function nextWave(staged = false, lead = 0) {
+  packLead=lead;
   brushingBoss = undefined;
   boss?.dispose();
   boss=undefined;
@@ -900,7 +897,7 @@ function nextWave(staged = false) {
     queued-=2;
     spawnDelay=4;
   }else if (!staged || !standardRun()) spawnFirstPack();
-  if (!staged) announceWave();
+  if (!staged && !packLead) announceWave();
   hud();
 }
 function stageBossAftermath(actor:Chimera){
@@ -3288,7 +3285,7 @@ function updateEnemies(dt: number) {
         if (close) face(e.fig, angle(dx, dz), dt * 8);
         if (
           d <= range && (visible || choice==="melee" || choice==="backhand" || choice==="stomp") &&
-          e.timer <= 0 &&
+          !packLead && e.timer <= 0 &&
           !occupied &&
           !evading &&
           Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
@@ -3595,6 +3592,11 @@ function prepareHeat() {
 }
 function advanceWave(dt: number) {
   if (fatalBossCut || elderEncounterActive() || (waterStudy() && !pondEnemies.checked)) return;
+  if (packLead>0) {
+    packLead=Math.max(0,packLead-dt);
+    if (!packLead) announceWave();
+    return;
+  }
   if (reward) {
     if (reward.finished) {
       clearReward();
@@ -3625,11 +3627,9 @@ function advanceWave(dt: number) {
   }
   intermission += dt;
   if (intermission > 2.8 && !healing.active) {
-    // The score gets one extra breath and, at most, a short wait for its
-    // pickup. A silent mixer or a late download cannot stall progression.
-    if (sound.score && !isBossWave(wave) && sound.enabled && sound.volume.music && sound.volume.game &&
-        (intermission<3.65 || (intermission<6.15 && sound.score.pickupPending))) return;
-    nextWave();
+    const lead=sound.score && !isBossWave(wave) && sound.enabled && sound.volume.music && sound.volume.game
+      ? sound.score.waveLead(wave,intermission) : 0;
+    if (lead!==undefined) nextWave(false,lead);
   }
 }
 function clearEnemies() {

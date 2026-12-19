@@ -8,7 +8,7 @@ const periods=JSON.parse(await readFile(new URL("../src/ford/periods.json",impor
 const links=JSON.parse(await readFile(new URL("../src/ford/links.json",import.meta.url)));
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
 after(()=>server.close());
-const {FordScore,entranceSeconds}=await server.ssrLoadModule("/src/ford.ts");
+const {FordScore,entranceSeconds,fieldMusic}=await server.ssrLoadModule("/src/ford.ts");
 const sameSample=(a,b)=>assert.ok(Math.abs(a-b)<1/32000, a+" vs "+b);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -127,14 +127,11 @@ test("changes wait for a bar line, splice the matching tail and land on the new 
     assert.ok(bridge.source.end>entry.when);
     assert.equal(entry.cue,to);
     sameSample(entry.when,bridge.when+duration);
-    assert.equal(score.pickupPending,true);
-    tick(entry.when+.001);
-    assert.equal(score.pickupPending,false);
   }
 });
 
-test("the fairy's answer anticipates the next wave or the low pedal of a boss",async()=>{
-  for(const to of ["wave","hunt","approach"]){
+test("the fairy's two arrangements both have time to answer before combat",async()=>{
+  for(const to of ["wave","hunt"]){
     const {score,sounds,tick}=rig();
     score.follow("healing");
     await flush();
@@ -144,6 +141,7 @@ test("the fairy's answer anticipates the next wave or the low pedal of a boss",a
     const [cut,offset,duration]=(links["healing-"+to]??links.healing)[0];
     assert.equal(sounds[1].offset,offset);
     sameSample(sounds[2].when,cut+duration);
+    assert.ok(sounds[2].when>5.5 && sounds[2].when<5.7);
     assert.equal(sounds[2].cue,to);
   }
 });
@@ -160,7 +158,48 @@ test("an early wave change preserves the healing phrase and its scheduled lead-i
   tick(healing.when+.04);
   assert.equal(sounds[3].cue,"healing-links");
   assert.equal(sounds[4].cue,"hunt");
-  assert.ok(sounds[4].when>healing.when+3);
+  assert.ok(sounds[4].when>healing.when+5.5);
+});
+
+test("ordinary waves approach during the pickup and start fighting after six to eight seconds",async()=>{
+  for(const wave of [1,2,3,6,7,8]) {
+    const {score,tick,sounds}=rig();
+    score.follow(fieldMusic(wave,0)); await flush(); tick(0);
+    const cleared=5;
+    let start;
+    for(let i=1;i<=8*60;i++){
+      const elapsed=i/60;
+      score.follow(fieldMusic(wave,elapsed)); await flush(); tick(cleared+elapsed);
+      if(elapsed<2.8)continue;
+      const lead=score.waveLead(wave,elapsed);
+      if(lead===undefined)continue;
+      assert.ok(lead>1.35 && lead<=1.4);
+      start=elapsed+lead;
+      break;
+    }
+    assert.ok(start>=6 && start<=8);
+    assert.equal(sounds.at(-1).cue,fieldMusic(wave+1,0));
+    sameSample(cleared+start,sounds.at(-1).when+.18);
+    assert.equal(score.waveLead(wave,9),0);
+  }
+});
+
+test("every boss follows combat directly, with a bar of the low strings before the walk-in",async()=>{
+  for(const wave of [4,9,14]){
+    const {score,sounds,tick}=rig();
+    score.follow("hunt"); await flush(); tick(0);
+    for(let i=1;i<=6*60;i++) {
+      const elapsed=i/60;
+      score.follow(fieldMusic(wave,elapsed)); await flush(); tick(8+elapsed);
+      if(elapsed<2.8 || score.waveLead(wave,elapsed)===undefined)continue;
+      assert.deepEqual(sounds.map(s=>s.cue),["hunt","hunt-links","approach"]);
+      score.follow("battle"); await flush(); tick(8+elapsed+5.9);
+      assert.equal(sounds.at(-1).cue,"battle");
+      assert.ok(Math.abs(sounds.at(-1).when-(8+elapsed+entranceSeconds))<.02);
+      break;
+    }
+    assert.equal(sounds.at(-1).cue,"battle");
+  }
 });
 
 test("pausing inside a cadence preserves the new phrase's exact remaining delay",async()=>{
