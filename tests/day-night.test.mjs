@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { BufferGeometry, Texture, Vector3 } from "three";
+import { BufferGeometry } from "three";
 
 let server, DayNightCycle, waveHour, dayNight, splatMesh;
 before(async () => {
@@ -128,21 +128,34 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
   }
 });
 
-test("the atmosphere preview favors low sunlight and stops drawing shafts and motes at night",async()=>{
-  const {atmosphereLight}=await server.ssrLoadModule("/src/atmosphere.ts");
-  const clock=new DayNightCycle();
-  function at(hour){
-    clock.setHour(hour);
-    return atmosphereLight(clock.uniform.value.solar.y);
+test("the atmosphere follows the wave clock, with no shaft pass at midday or overnight",async()=>{
+  const {atmosphereAt:at,atmosphereCycle:stops}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  const opening=at(waveHour(1)), boss=at(waveHour(5)), sunrise=at(6.4);
+  assert.equal(opening.wind,.65);
+  assert.equal(opening.count,38*3.6);
+  assert.ok(Math.abs(boss.wind-.7)<1e-8);
+  assert.equal(boss.count,64*3.6);
+  assert.ok(boss.power>sunrise.power && sunrise.power>opening.power && opening.power>0);
+  for(const hour of [9,12,15,19.4,22,0,4.7])assert.equal(at(hour).power,0);
+  for(const hour of [19.4,22,0,4.7])assert.equal(at(hour).count,0);
+  for(const [index,stop] of stops.entries()){
+    const sample=at(stop.minute/60);
+    assert.ok(Math.abs(sample.layer*stops.length-index-.5)<1e-8);
+    assert.equal(sample.count,stop.dust*3.6);
   }
-  const noon=at(12),night=at(22);
-  for(const golden of [at(6.4),at(17.55)]){
-    assert.ok(golden.scatter>noon.scatter && golden.warmth>noon.warmth);
-    assert.ok(golden.dust>noon.dust);
+});
+
+test("cloud maps blend continuously through every stop and wrap at midnight",async()=>{
+  const {atmosphereAt:at,atmosphereCycle:stops}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  assert.deepEqual(at(0),at(24));
+  for(const minute of [0,...stops.map(s=>s.minute)]){
+    const before=at(minute/60-.00001),after=at(minute/60+.00001);
+    for(const key of Object.keys(before)){
+      const gap=Math.abs(before[key]-after[key]);
+      assert.ok(gap<.0001 || (key==="layer" && Math.abs(gap-1)<.0001),key+" at "+minute);
+    }
   }
-  assert.ok(noon.shade>night.shade && night.shade>0);
-  assert.equal(night.scatter,0);
-  assert.equal(night.dust,0);
+  assert.ok(at(8.25).wind>at(7.5).wind && at(8.25).wind<at(9).wind);
 });
 
 test("cloned actors share the terrain's moving cloud field and light direction",async()=>{
@@ -151,50 +164,15 @@ test("cloned actors share the terrain's moving cloud field and light direction",
   try {
     assert.equal(copy.uniforms.weather.value,weather);
     assert.equal(weather.slope,dayNight.shadowSlope);
-    assert.equal(weather.strength,0);
+    assert.equal(weather.enabled,false);
     assert.equal(weather.field,null);
   } finally {
     material.dispose();copy.dispose();geometry.dispose();
   }
 });
 
-test("the cloud map is reused across frames and rebuilt on a new interval, long move or sun turn",async()=>{
-  const {CloudMap}=await server.ssrLoadModule("/src/atmosphere.ts");
-  const {weather}=await server.ssrLoadModule("/src/cloudLight.ts");
-  const map=new CloudMap(), source=new Texture(), player=new Vector3();
-  const originalHour=dayNight.hour;
-  let draws=0, target=null;
-  const renderer={
-    getRenderTarget:()=>target,
-    setRenderTarget:t=>{target=t;},
-    render:()=>{draws++;},
-  };
-  const update=t=>map.update(renderer,player,t,source);
-  try {
-    dayNight.setHour(17.55);
-    update(0);
-    for(let i=1;i<30;i++)update(i/60);
-    assert.equal(draws,1);
-    assert.ok(weather.phase>.96 && weather.phase<1);
-    update(.5);
-    assert.equal(draws,2);
-    assert.equal(weather.phase,0);
-    player.x=11;
-    update(.5);
-    assert.equal(draws,3);
-    assert.equal(weather.origin.x,8);
-    dayNight.setHour(6.5);
-    update(.5);
-    assert.equal(draws,4);
-    assert.equal(target,null);
-  } finally {
-    dayNight.setHour(originalHour);
-    weather.field=null;
-    weather.phase=0;
-    weather.origin.set(0,0);
-    weather.drift.set(0,0);
-    source.dispose();
-  }
+test("the shipped cloud transmission and shaft maps match the preset sun angles",()=>{
+  execFileSync(process.execPath,["tools/bake_atmosphere.mjs","--check"],{cwd:new URL("../",import.meta.url)});
 });
 
 test("the shipped ground, tree and meadow lighting matches the procedural source geometry", () => {

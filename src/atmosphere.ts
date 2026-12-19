@@ -1,18 +1,23 @@
 import * as T from "three";
 import { dayNight } from "./dayNight";
-import { cloudShader, cloudSpan, weather } from "./cloudLight";
+import { cloudShader, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
-import fieldURL from "./clouds.jpg?url";
+import fieldURL from "./atmosphere.bin?url";
+import { atmosphereAt, atmosphereCycle, cloudSize } from "./atmosphereCycle";
 
-export function atmosphereLight(solarHeight:number) {
-  const daylight=T.MathUtils.smoothstep(solarHeight,-.13,.035);
-  const lowSun=1-T.MathUtils.smoothstep(solarHeight,.08,.58);
-  return {
-    shade:.19+daylight*(.46+.08*lowSun),
-    scatter:daylight*(.036+.34*lowSun),
-    dust:daylight*(.30+.70*lowSun),
-    warmth:lowSun,
-  };
+async function loadCloudMaps(){
+  const response=await fetch(fieldURL);
+  if(!response.ok || !response.body)throw new Error("Cloud lighting unavailable");
+  const stream=response.body.pipeThrough(new DecompressionStream("gzip"));
+  const data=new Uint8Array(await new Response(stream).arrayBuffer());
+  if(data.length!==cloudSize*cloudSize*2*atmosphereCycle.length)
+    throw new Error("Invalid cloud lighting bake");
+  const texture=new T.Data3DTexture(data,cloudSize,cloudSize,atmosphereCycle.length);
+  texture.format=T.RGFormat;
+  texture.minFilter=texture.magFilter=T.LinearFilter;
+  texture.wrapS=texture.wrapT=texture.wrapR=T.RepeatWrapping;
+  texture.needsUpdate=true;
+  return texture;
 }
 
 function screenPass(uniforms:T.ShaderMaterial["uniforms"],fragmentShader:string){
@@ -28,60 +33,6 @@ function screenPass(uniforms:T.ShaderMaterial["uniforms"],fragmentShader:string)
   return new T.Scene().add(quad);
 }
 
-// Bake in coordinates moving with the main cloud bank. Only the finer layer
-// shears relative to that frame. Store its current and next sample in RG, and
-// the narrow sun-aligned openings in B. The clock interpolates between bakes.
-const bakeClouds = /* glsl */ `
-uniform sampler2D source;
-uniform vec2 origin,along,shear;
-uniform float tick;
-varying vec2 screenUV;
-void main(){
-  vec2 wind=origin+(screenUV-.5)*${cloudSpan}.;
-  vec3 bank=texture2D(source,wind/48.+vec2(.38,.57)).rgb;
-  vec2 finer=wind/32.+vec2(.12,.28);
-  vec2 density=.76*bank.r+.24*vec2(texture2D(source,finer-shear*tick).g,
-                                 texture2D(source,finer-shear*(tick+1.)).g);
-  vec2 uv=vec2(dot(wind,along),dot(wind,vec2(-along.y,along.x)));
-  vec3 slits=texture2D(source,uv*vec2(.004,.139)+vec2(.42,.35)).rgb;
-  float wisp=smoothstep(.38,.68,dot(slits,vec3(.34,.46,.2)));
-  gl_FragColor=vec4(density,(.04+1.55*wisp*wisp*(.38+bank.g))/2.2,1.);
-}`;
-
-const wind=new T.Vector2(.92,.48), interval=.5;
-export class CloudMap {
-  private readonly target=new T.WebGLRenderTarget(512,512,{depthBuffer:false});
-  private readonly uniforms={
-    source:{value:null as T.Texture|null},origin:{value:weather.origin},
-    along:{value:new T.Vector2()},tick:{value:-1},
-    shear:{value:wind.clone().multiplyScalar(interval*.34/32)},
-  };
-  private readonly pass=screenPass(this.uniforms,bakeClouds);
-  private readonly camera=new T.Camera();
-  private readonly direction=new T.Vector2();
-
-  update(renderer:T.WebGLRenderer,player:T.Vector3,seconds:number,source:T.Texture){
-    const tick=Math.floor(seconds/interval);
-    weather.phase=seconds/interval-tick;
-    weather.drift.copy(wind).multiplyScalar(seconds);
-    const x=player.x-weather.drift.x, z=player.z-weather.drift.y;
-    const u=this.uniforms;
-    this.direction.copy(weather.slope).normalize();
-    if(u.tick.value===tick && u.along.value.equals(this.direction) &&
-       Math.abs(x-weather.origin.x)<8 && Math.abs(z-weather.origin.y)<8)return;
-    // Snap by whole groups of texels so the overlap survives recentering.
-    weather.origin.set(Math.round(x/8)*8,Math.round(z/8)*8);
-    u.source.value=source;
-    u.along.value.copy(this.direction);
-    u.tick.value=tick;
-    const previous=renderer.getRenderTarget();
-    renderer.setRenderTarget(this.target);
-    renderer.render(this.pass,this.camera);
-    renderer.setRenderTarget(previous);
-    weather.field=this.target.texture;
-  }
-}
-
 // The second channel of the ordinary ground shadow records the highest
 // occluder. A mote above a branch can still catch sunlight.
 const openings = cloudShader + /* glsl */ `
@@ -93,8 +44,7 @@ float opening(vec3 p) {
   vec2 tree=texture2D(figureMask,q+.5).rg;
   float shade=tree.r*smoothstep(-.12,.14,tree.g*12.-p.y)
              *(1.-smoothstep(.47,.5,max(abs(q.x),abs(q.y))));
-  vec2 light=cloudLight(p);
-  return (1.-shade)*(1.-light.x)*light.y;
+  return (1.-shade)*2.2*cloudLight(p).g;
 }
 `;
 
@@ -137,7 +87,7 @@ function makeMotes(uniforms:T.ShaderMaterial["uniforms"]){
     uniforms,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
     vertexShader:openings+/* glsl */`
       uniform vec2 focus;
-      uniform float seconds, dustLight, pixels;
+      uniform float seconds, dustLight, pixels, moteCount;
       uniform vec3 hue;
       varying vec3 glint;
       void main(){
@@ -148,7 +98,7 @@ function makeMotes(uniforms:T.ShaderMaterial["uniforms"]){
         vec3 p=vec3(focus.x+q.x,.36+position.y*3.+.23*sin(phase+seconds*.78),focus.y+q.y);
         float edge=1.-smoothstep(8.4,11.,max(abs(q.x),abs(q.y)));
         float sparkle=.62+.38*sin(seconds*(1.+position.x)+phase);
-        glint=hue*opening(p)*sparkle*edge*dustLight*3.;
+        glint=hue*opening(p)*sparkle*edge*dustLight*3.*clamp(moteCount-float(gl_VertexID),0.,1.);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
         gl_PointSize=clamp((.032+.033*position.z)*pixels/gl_Position.w,1.6,4.5);
       }`,
@@ -166,25 +116,15 @@ function makeMotes(uniforms:T.ShaderMaterial["uniforms"]){
   return points;
 }
 
-const slider=(id:string)=>document.getElementById(id) as HTMLInputElement;
-
 export class Atmosphere {
-  private readonly clouds=new CloudMap();
-  private source?:T.Texture;
-  private windSeconds=0;
+  private readonly enabled=document.getElementById("weather-enabled") as HTMLInputElement;
   private readonly volume=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
   private readonly pass:T.Scene;
   private readonly camera=new T.Camera();
   private readonly uniforms;
   private readonly motes;
-  private readonly enabled=slider("weather-enabled");
-  private readonly coverage=slider("cloud-cover");
-  private readonly speed=slider("cloud-speed");
-  private readonly shafts=slider("shaft-power");
-  private readonly dust=slider("dust-count");
-  private readonly meter=document.getElementById("weather-fps")!;
-  private frames=0;
-  private elapsed=0;
+  private lastHour=-1;
+  private light=atmosphereAt(dayNight.hour);
   readonly composite={
     shaftMap:{value:this.volume.texture},
     shaftColor:{value:new T.Color()},
@@ -192,15 +132,20 @@ export class Atmosphere {
   };
 
   constructor(scene:T.Scene, shadows:FigureShadows){
-    new T.TextureLoader().load(fieldURL,texture=>{
-      texture.wrapS=texture.wrapT=T.RepeatWrapping;
-      this.source=texture;
-    },undefined,()=>{this.meter.textContent="Cloud map unavailable";});
+    this.enabled.disabled=true;
+    loadCloudMaps().then(texture=>{
+      weather.field=texture;
+      this.enabled.disabled=false;
+    }).catch(error=>{
+      console.error(error);
+      this.enabled.checked=false;
+      this.enabled.labels![0].lastChild!.textContent=" Lighting unavailable";
+    });
     this.uniforms={
       ...shadows.receiverUniforms,
       sceneDepth:{value:null as T.Texture|null},invProjection:{value:new T.Matrix4()},
       eyeToWorld:{value:new T.Matrix4()},seconds:{value:0},focus:{value:new T.Vector2()},
-      dustLight:{value:0},pixels:{value:1},hue:{value:new T.Color()},
+      dustLight:{value:0},moteCount:{value:0},pixels:{value:1},hue:{value:new T.Color()},
     };
     this.pass=screenPass(this.uniforms,scatterFragment);
     this.motes=makeMotes(this.uniforms);
@@ -209,41 +154,35 @@ export class Atmosphere {
   }
 
   reset(){
-    weather.strength=0;
-    this.windSeconds=0;
+    weather.enabled=false;
+    weather.drift.set(0,0);
     this.uniforms.seconds.value=0;
     this.motes.visible=false;
     this.composite.shaftsOn.value=false;
-    this.frames=this.elapsed=0;
-    this.meter.textContent="";
+    this.lastHour=-1;
   }
 
-  update(renderer:T.WebGLRenderer,dt:number,elapsed:number,player:T.Vector3){
-    this.frames++;
-    this.elapsed+=elapsed;
-    if(this.elapsed>=.7 && this.frames>2 && weather.field){
-      const fps=this.frames/this.elapsed;
-      this.meter.textContent=(fps<1 ? "<1" : Math.round(fps))+" fps";
-      this.frames=this.elapsed=0;
-    }
-    const on=this.enabled.checked && !!this.source;
-    const light=atmosphereLight(dayNight.uniform.value.solar.y);
-    this.windSeconds+=dt*this.speed.valueAsNumber*.01;
-    if(on && this.source)this.clouds.update(renderer,player,this.windSeconds,this.source);
-    weather.cover=this.coverage.valueAsNumber*.01;
-    weather.strength=on ? light.shade : 0;
+  update(dt:number,player:T.Vector3,height:number){
     const u=this.uniforms;
+    if(this.lastHour!==dayNight.hour){
+      this.lastHour=dayNight.hour;
+      const light=this.light=atmosphereAt(dayNight.hour);
+      weather.layer=light.layer;
+      u.hue.value.setRGB(1,light.green,light.blue);
+      u.dustLight.value=light.dustLight;
+      u.moteCount.value=light.count;
+      this.motes.geometry.setDrawRange(0,Math.ceil(light.count));
+      this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(light.power);
+    }
+    // Accumulate wind so scrubbing changes speed without teleporting clouds.
+    weather.drift.x+=dt*this.light.wind*.92;
+    weather.drift.y+=dt*this.light.wind*.48;
+    weather.enabled=this.enabled.checked && !!weather.field;
     u.seconds.value+=dt;
     u.focus.value.set(player.x,player.z);
-    u.pixels.value=renderer.domElement.height;
-    u.hue.value.setRGB(1,.91-.45*light.warmth,.74-.58*light.warmth);
-    u.dustLight.value=light.dust;
-    const count=Math.round(this.dust.valueAsNumber*3.6);
-    this.motes.geometry.setDrawRange(0,count);
-    this.motes.visible=on && count>0 && light.dust>0;
-    const power=this.shafts.valueAsNumber*.01*light.scatter;
-    this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(power);
-    this.composite.shaftsOn.value=on && power>0;
+    u.pixels.value=height;
+    this.motes.visible=weather.enabled && this.light.count>0 && this.light.dustLight>0;
+    this.composite.shaftsOn.value=weather.enabled && this.light.power>0;
   }
 
   render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2){

@@ -3685,7 +3685,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : atmosphereStudy() ? 17.55 : start;
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : atmosphereStudy() ? 17.65 : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
@@ -4066,7 +4066,7 @@ function renderFrame(now: number) {
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
-  if(atmosphereStudy())atmosphere?.update(renderer,mode==="playing" ? dt : 0,elapsed,player);
+  if(atmosphereStudy())atmosphere?.update(mode==="playing" ? dt : 0,player,canvas.height);
   ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();

@@ -1,6 +1,5 @@
-"""Bake tileable layers of cloud cover, wisps and turbulence. Requires numpy and ffmpeg."""
+"""Regenerate the periodic noise source for bake_atmosphere.mjs. Requires NumPy."""
 from pathlib import Path
-import subprocess
 
 import numpy as np
 
@@ -17,8 +16,9 @@ def cloud(scale, falloff, cutoff):
 
 
 layers = np.stack([cloud(2.6, 1.95, 34), cloud(6, 1.7, 63), cloud(14, 1.6, 94)], axis=2)
-rgb = np.clip(128 + 44 * layers, 0, 255).astype(np.uint8)
-out = Path(__file__).resolve().parents[1] / "src" / "clouds.jpg"
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                "-s", f"{size}x{size}", "-i", "-", "-frames:v", "1", "-q:v", "2", "-pix_fmt", "yuvj444p", str(out)],
-               input=rgb.tobytes(), check=True)
+# Average 4x4 samples per texel. The source is checked in so a normal bake
+# and the CI freshness check only need Node.
+rgb = layers.reshape(128, 4, 128, 4, 3).mean(axis=(1, 3))
+Path(__file__).with_name("cloud-noise.bin").write_bytes(
+    np.clip(128 + 44 * rgb, 0, 255).astype(np.uint8).tobytes()
+)
