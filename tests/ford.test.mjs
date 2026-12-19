@@ -228,6 +228,23 @@ test("a late transition download keeps the outgoing music and reselects a future
   assert.equal(sounds[1].when,links.wave[1][0]);
 });
 
+test("the lift waits for the audible victory pickup, including across a pause",async()=>{
+  const {score,sounds,tick}=rig();
+  score.follow("battle");await flush();tick(0);
+  assert.equal(score.waitingForVictory,false);
+  score.follow("victory");tick(.2);
+  assert.ok(score.waitingForVictory);
+  assert.equal(sounds.at(-1).cue,"victory");
+  tick(1.9);
+  score.pause();
+  tick(15);
+  const pickup=sounds.at(-1).when;
+  tick(pickup-.01);
+  assert.ok(score.waitingForVictory);
+  tick(pickup+.01);
+  assert.equal(score.waitingForVictory,false);
+});
+
 test("a missing cadence falls back to a bar line without holding the next scene",async()=>{
   const {score,sounds,tick}=rig(cue=>cue==="battle-links" ? new Promise(()=>{}) : Promise.resolve({cue}));
   score.follow("battle"); await flush(); tick(0);

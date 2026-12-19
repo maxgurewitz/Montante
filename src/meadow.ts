@@ -190,6 +190,14 @@ export class MeadowGrid {
     }
   }
 
+  standingCover(x:number,z:number,r:number){
+    let stalks=0;
+    this.within(x,z,r,({plant,track},i)=>{
+      stalks+=smooth(Math.min(plant.getZ(i),track.getW(i)),.22,.85);
+    });
+    return Math.min(1,stalks*pitch*pitch/(Math.PI*r*r));
+  }
+
   press(p:T.Vector3,vx:number,vz:number,r:number,weight:number,now:number){
     const speed=Math.hypot(vx,vz);
     const drift=Math.min(.73,.19*speed)/Math.max(.01,speed);

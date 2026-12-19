@@ -480,7 +480,6 @@ const bossBloodReceiver = amethystReceiver("boss");
 let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
-let rewardPending: T.Vector3 | undefined;
 let keeperReturnTime = 0;
 let pickup: {slot:RewardSlot;stand:T.Vector3;route:Navigation;elapsed:number;fitting?:RewardFitting} | undefined;
 const pickupHand=new T.Vector3();
@@ -598,7 +597,7 @@ function musicScene() {
     const actor=encounterBoss();
     // Call for the roll as the feet plant, before the roar or jaw clacks.
     if (actor && !actor.dead) return actor.walkingIn ? "approach" : "battle";
-    return reward?.descending || (!actor && !reward && !rewardPending) ? "reprise" : "victory";
+    return reward?.descending || (!actor && !reward) ? "reprise" : "victory";
   }
   if (reward) return reward.descending ? "wave" : "merchant";
   return ford!.fieldMusic(wave,intermission);
@@ -734,7 +733,7 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  return !!boss || elderEncounterActive() || !!rewardPending || !!keeperCameraSubject();
+  return !!boss || elderEncounterActive() || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -1005,7 +1004,7 @@ function clearReward(){
   if(pickup?.fitting)endFitting();
   cancelRewardPress();
   dialogue.dismissInvitation();
-  pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;rewardPending=undefined;
+  pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
@@ -1013,6 +1012,7 @@ function postBossRewardSite(corpse:T.Vector3){
   // Keep the lift and the walk to the canvas clear of trees and any fallen boss.
   let best=-Infinity;
   const spot=new T.Vector3();
+  const surface={dirt:0,grass:0,rock:0,damp:0};
   const ahead=new T.Vector3(-Math.sin(cameraYaw),0,-Math.cos(cameraYaw));
   const right=new T.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw));
   camera.updateMatrixWorld();
@@ -1022,7 +1022,12 @@ function postBossRewardSite(corpse:T.Vector3){
     if(distance<2 && Math.abs(lateral)<1.5)continue;
     const p=player.clone().addScaledVector(ahead,distance).addScaledVector(right,lateral);
     if(ponds && !ponds.layout.dryClearing(p,ahead))continue;
-    const roof=p.clone().addScaledVector(ahead,1.5);roof.y=2.54;
+    const roof=p.clone().addScaledVector(ahead,1.5);
+    // Prefer bare soil across the lift's footprint, including clearings
+    // the fighter has cut out of a stand of tall grass.
+    const stalks=meadow?.grid.standingCover(roof.x,roof.z,liftRadius+.25) ?? 0;
+    const dirt=sampleSurface(roof.x,roof.z,surface).dirt;
+    roof.y=2.54;
     const screen=roof.clone().project(camera);
     const sightline=new T.Line3(camera.position,roof);
     const nearest=new T.Vector3();
@@ -1047,18 +1052,18 @@ function postBossRewardSite(corpse:T.Vector3){
       corner.y=back?2.54:.06;corner.project(camera);
       outside=Math.max(outside,Math.abs(corner.x)-.91,corner.y-.74,-corner.y-.87);
     }
-    const score=Math.min(3,clear)+32*Math.min(0,fittingSpace)-distance*.14-Math.abs(screen.x)*.75-16*outside;
+    const score=Math.min(3,clear)+32*Math.min(0,fittingSpace)-distance*.14-Math.abs(screen.x)*.75-16*outside
+      +.8*dirt-2.5*Math.sqrt(stalks);
     if(score>best){best=score;spot.copy(p);}
   }
   return spot;
 }
 function beginReward(corpse?:T.Vector3){
-  rewardPending=undefined;
   reward=rewardStage;
   if(corpse){
     const preview=devFixtures && fixture?.id==="boss-reward"
       ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
-    reward.open(ownedRewards,postBossRewardSite(corpse),cameraYaw,preview);
+    reward.openAfterBoss(ownedRewards,postBossRewardSite(corpse),cameraYaw,preview);
   } else {
     reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y);
   }
@@ -2021,7 +2026,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
   if(ponds?.impact(center,1.35,1.05))sound.splash(center,1.4);
   groundDirt.bombBurst(center,radius,staggerRadius);
   sound.burstBomb(center);
-  if(health<=0 || reward || rewardPending)return;
+  if(health<=0 || reward)return;
   for (const e of [...enemies]) {
     const hit=blastContact(e.fig.bones,center,bombs.blast);
     if(!hit)continue;
@@ -3145,7 +3150,8 @@ function finishBossEncounter(position:T.Vector3) {
   if(!lastBossDefeated)spawnBag.length=0;
   lastBossDefeated=elder ? "centipede" : "chimera";
   healing.start(health,maxHealth,"boss");
-  rewardPending=position.clone();
+  // Pick the site now so the camera can settle there before the first tremor.
+  if(health>0)beginReward(position);
 }
 function updateElder(actor:CentipedeBoss,dt:number) {
   if(actor.burstPending)sound.updateCentipedeDeath(actor.bodies[0].head.mouth,actor.bodies[0].defeat);
@@ -3613,10 +3619,6 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (rewardPending) {
-    if(health>0)beginReward(rewardPending);
-    return;
-  }
   if (queued > 0) {
     spawnDelay -= dt;
     if (spawnDelay <= 0 && enemies.length < Math.min(9, wave + 3)) {
@@ -3858,7 +3860,7 @@ function updateFootworkCamera() {
 }
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
-  if (fatalBossCut || rewardPending || reward?.waitingForOpeningLift) return;
+  if (fatalBossCut || reward?.waitingForOpeningLift) return;
   const encounter = keeperCameraSubject();
   const speed = velocity.length();
   const effort = knockdown || stagger ? 0 : flight ? sprintView : sprintCameraEffort(speed,ownedRewards.has("feathered-moccasins"));
@@ -3975,8 +3977,10 @@ function renderFrame(now: number) {
           }
         }else{
           if(elder)updateElder(elder,step);
-          if(reward)reward.update(step,!!pickup);
-          else if(!rewardPending && !elder)updateEnemies(step);
+          if(reward){
+            const wait=sound.enabled && sound.volume.music>0 && sound.volume.game>0 && sound.score?.waitingForVictory;
+            reward.update(step,!!pickup,wait);
+          }else if(!elder)updateEnemies(step);
         }
         const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
         if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}

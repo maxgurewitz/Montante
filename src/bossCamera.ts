@@ -72,11 +72,11 @@ export class BossCamera {
   followKeeper(camera: PerspectiveCamera, target: Vector3, player: Vector3, keeper: BossRewards,
     baseRange: number, dt: number) {
     keeper.cameraLandmarks(this.subject,this.landmarks);
-    return this.frame(camera,target,player,baseRange,.85,.48,0,0,dt);
+    return this.frame(camera,target,player,baseRange,.85,.48,0,0,dt,.54+.32*keeper.groundFocus);
   }
 
   private frame(camera: PerspectiveCamera, target: Vector3, player: Vector3, baseRange: number,
-    subjectRadius: number, landmarkRadius: number, shakeX: number, shakeY: number, dt: number) {
+    subjectRadius: number, landmarkRadius: number, shakeX: number, shakeY: number, dt: number, focusWeight=.54) {
     this.fighter.copy(player).y += 1;
     this.offset.subVectors(camera.position, target);
     const distance = Math.min(this.offset.length(), maxRange);
@@ -100,7 +100,7 @@ export class BossCamera {
 
     // Frame both at fighting distance. At long range, look along the ground
     // toward the boss while keeping the action around the fighter readable.
-    this.offset.subVectors(this.subject,this.fighter).multiplyScalar(.54).clampLength(0,8);
+    this.offset.subVectors(this.subject,this.fighter).multiplyScalar(focusWeight).clampLength(0,8);
     this.focus.copy(this.fighter).add(this.offset);
     this.focus.x += shakeX;
     this.focus.y += shakeY;

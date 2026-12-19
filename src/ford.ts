@@ -81,6 +81,12 @@ export class FordScore {
     return this.output ? this.output.context.currentTime-this.origin : this.pausedAt;
   }
 
+  // A scheduled pickup can still be several beats away on the audio clock.
+  get waitingForVictory() {
+    return this.scene==="victory" && this.output?.context.state==="running" &&
+      (this.phrase?.cue!=="victory" || this.phrase.clip.start>this.time);
+  }
+
   // Undefined keeps the field clear. A positive delay lets the next pack
   // start walking in, but holds attacks until the first note of the new wave.
   waveLead(cleared:number,elapsed:number):number|undefined {

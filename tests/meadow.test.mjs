@@ -45,6 +45,8 @@ test("a clearing admits light from the exposed side across tile boundaries",()=>
   const edge=exposure();
   assert.ok(edge.length>0);
   assert.ok(edge.every(([east,west])=>east===0 && west>.8));
+  assert.equal(grid.standingCover(1,0,.9),0);
+  assert.ok(grid.standingCover(-1,0,.9)>.7);
   grid.stream(80,20);
   grid.stream(0,0);
   assert.deepEqual(exposure(),edge);

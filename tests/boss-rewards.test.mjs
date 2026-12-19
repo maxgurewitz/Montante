@@ -177,6 +177,40 @@ test("the opening canvas clears a stationary fighter and preserves the starting 
   assert.equal(stage.waitingForOpeningLift,false);
 });
 
+test("the post-boss camera settles on the quiet lift site before the winch starts",async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const terrain=new MeshBasicMaterial(),owned=new Set(),site=new Vector3(2,0,-4),player=new Vector3(),sounds=[];
+  const stage=new BossRewards(owned,site,0,terrain,cue=>sounds.push(cue));
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  for(const musicLead of [0,2.6,Infinity]){
+    const camera=new PerspectiveCamera(46,390/844,.12,200),target=new Vector3(-2,1,-2),rig=new BossCamera();
+    camera.position.set(-9,14,12);
+    sounds.length=0;
+    stage.openAfterBoss(owned,site,.3);
+    const opening=stage.opening.clone();
+    const wait=Math.max(1.8,Math.min(musicLead,3.5));
+    for(let frame=1;frame<=Math.round(wait*60);frame++){
+      stage.update(1/60,false,frame/60<=musicLead);
+      rig.followKeeper(camera,target,player,stage,15,1/60);
+      assert.equal(stage.soilRise,0);
+      assert.ok(!stage.keeper.root.visible && !stage.selectable && !stage.waitingForOpeningLift);
+    }
+    camera.updateMatrixWorld();
+    const center=opening.clone().project(camera);
+    assert.ok(Math.abs(center.x)<.15 && Math.abs(center.y)<.2);
+    assert.ok(Math.abs(player.clone().project(camera).y)<.9);
+    assert.deepEqual(sounds,[]);
+    stage.update(.19,false,musicLead===Infinity);
+    assert.deepEqual(sounds,["winch"]);
+    stage.update(2.4);
+    assert.ok(stage.soilRise>2 && stage.keeper.root.visible);
+    assert.ok(stage.opening.equals(opening));
+    assert.equal(stage.groundFocus,0);
+  }
+});
+
 test("the keeper lock frames the moving player, lift and gifts and widens during a retreat", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

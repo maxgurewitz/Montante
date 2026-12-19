@@ -79,6 +79,9 @@ const hatchZ=-1.53;
 const clothZ=.38, clothLength=1.20, nearEdgeZ=clothZ+clothLength;
 const openingCanvasGap=1.75;
 const liftStartsAt=.32, liftRattle=.018;
+// Allow a beat to find the undisturbed ground. A late music download must
+// never leave the lift waiting underground.
+const victoryHold=1.8, maxVictoryHold=3.5;
 const canvasDown=5.56;
 const packing={grip:.55,rolled:1.83,tuck:2.82,stowed:3.48,back:3.57,
   inside:5.50,close:5.58,shut:6.34,descend:6.40,buried:8.40};
@@ -189,6 +192,7 @@ export class BossRewards {
   private readonly seeds:{angle:number;speed:number;size:number;delay:number}[]=[];
   private readonly dummy=new T.Object3D();
   private age=0;
+  private victoryElapsed?:number;
   private holdingOpeningShot=false;
   private retreat=-1;
   private offered=false;
@@ -201,6 +205,7 @@ export class BossRewards {
   private readonly glow={value:0};
   private glowFade=0;
   get soilRise(){return this.lift.soilRise;}
+  get groundFocus(){return this.victoryElapsed===undefined ? 0 : 1-ease(this.age,0,1.9);}
   get waitingForOpeningLift(){return this.holdingOpeningShot;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
@@ -214,6 +219,7 @@ export class BossRewards {
   cameraLandmarks(keeper:T.Vector3, landmarks:T.Vector3[]){
     this.keeper.root.getWorldPosition(keeper);
     keeper.y=Math.max(this.opening.y+.4,keeper.y+.75);
+    keeper.lerp(this.opening,this.groundFocus);
     landmarks[0].copy(this.opening).y+=this.soilRise;
     // Include both outer corners even before the cloth has unfurled.
     for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set(i ? 1.30 : -1.30,.15,nearEdgeZ));
@@ -296,7 +302,12 @@ export class BossRewards {
     this.open(owned,site,facing,"sanguine-amethyst");
     this.holdingOpeningShot=true;
   }
+  openAfterBoss(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
+    this.open(owned,position,yaw,guaranteed);
+    this.victoryElapsed=0;
+  }
   open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
+    this.victoryElapsed=undefined;
     this.holdingOpeningShot=false;
     this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
     this.retreat=this.lastWinch=-1;
@@ -333,7 +344,13 @@ export class BossRewards {
     if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
     owned.add(id);this.claimed=id;this.retreat=0;return true;
   }
-  update(dt:number,collecting=false){
+  update(dt:number,collecting=false,waitingForVictory=false){
+    if(this.victoryElapsed!==undefined && this.age===0){
+      this.victoryElapsed+=dt;
+      const hold=waitingForVictory ? maxVictoryHold : victoryHold;
+      if(this.victoryElapsed<=hold)return;
+      dt=Math.min(dt,this.victoryElapsed-hold);
+    }
     const before=this.age,back=this.retreat;
     this.age+=dt;
     if(this.retreat>=0)this.retreat+=dt;
