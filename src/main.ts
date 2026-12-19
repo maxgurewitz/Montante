@@ -37,6 +37,7 @@ import {
 } from "./motion";
 import { SwingRedirect, StrokeAim, catchArc, strikeTurn } from "./swingRedirect";
 import { WheelingStroke } from "./wheelingStroke";
+import { verticalAim } from "./verticalAim";
 import { SlashSteps } from "./slashSteps";
 import { featherCloak } from "./featherCloak";
 import { AttackCircle, DizzySteps, Whirlwind, whirlwindBladeScale, whirlwindCooldown } from "./whirlwind";
@@ -324,6 +325,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
@@ -360,7 +362,8 @@ const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // the same guard, footwork and swing selection as the published game.
 const standardRun = () => !fixture;
 const playsScore = () => !devFixtures || standardRun();
-const canCompareStyles = () => devFixtures && !standardRun();
+const verticalAimStudy = () => fixture?.id === "vertical-aim";
+const canCompareStyles = () => devFixtures && !standardRun() && !verticalAimStudy();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
@@ -374,6 +377,23 @@ aimLeadControl.oninput = () => {
 const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
+const heightAim = el("height-aim");
+const aimCombat = el("aim-combat");
+const liveTargets = () => aimCombat.ariaPressed === "true";
+heightAim.onclick = () => {
+  heightAim.blur();
+  heightAim.ariaPressed = String(heightAim.ariaPressed !== "true");
+  heightAim.textContent = heightAim.ariaPressed === "true" ? "Height aim on" : "Height aim off";
+};
+aimCombat.onclick = () => {
+  aimCombat.blur();
+  aimCombat.ariaPressed = String(!liveTargets());
+  startRun(fixture);
+};
+el("aim-reset").onclick = () => {
+  el("aim-reset").blur();
+  startRun(fixture);
+};
 const poseHistory=new PoseHistory();
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
@@ -640,6 +660,7 @@ const ui = (state: Mode, restartMusic=false) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
+  el("aim-tools").hidden = !(verticalAimStudy() && state === "playing");
   const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
   el("lighting-study").hidden = !studying && !waterControls;
@@ -860,6 +881,18 @@ function nextWave(staged = false, lead = 0) {
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
+  if (verticalAimStudy()) {
+    // Fixed starting bearings for A/B tests. Let the same pack fight
+    // normally in live mode, including the monkey's rock pickup.
+    queued = 0;
+    waveSize = 3;
+    addEnemy(monkeyForm, player.x, player.z - 2);
+    const scooping = addEnemy(monkeyForm, player.x - 2.45, player.z - 3.65);
+    addEnemy(2, player.x + 2.45, player.z - 3.65);
+    if (!liveTargets()) scooping.cycle = .17;
+    hud();
+    return;
+  }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1576,7 +1609,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (standardRun()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!bakeStudy() && !footworkStudy()) announceWave();
+  else if (!bakeStudy() && !footworkStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1596,7 +1629,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || pondStudy() || verticalAimStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -2804,6 +2837,9 @@ function updateHero(dt: number) {
       updateAttackTiming();
       slashSteps.begin(groundDirt.boots, gait.phase, speed, side, true);
     }
+    if (verticalAimStudy() && wheel.preparingCut && heightAim.ariaPressed === "true") {
+      wheel.aimHeight(verticalAim(player, wheel.aimHeading, hero.restingBladeLength + 1.35, enemies), dt);
+    }
     swing = wheel.phase;
     if (Math.abs(wheel.yawRate) > 1.15) slashSteps.beginPivot(hero.root, groundDirt.boots, wheel.yawRate, wheel);
     hero.root.rotation.y = wheel.facing;
@@ -3227,6 +3263,12 @@ function updateEnemies(dt: number) {
       dx = player.x - p.x,
       dz = player.z - p.z,
       d = Math.max(0.01, Math.hypot(dx, dz));
+    if (verticalAimStudy() && !liveTargets()) {
+      e.fig.throwPhase = e.cycle;
+      e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+      poseHistory.sample(e.fig, dt);
+      continue;
+    }
     if (d > 35) {
       sound.endEnemyWindup(p);
       e.fig.dispose();
@@ -3603,6 +3645,7 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
+  if (verticalAimStudy()) return;
   if (fatalBossCut || elderEncounterActive() || (pondStudy() && !pondEnemies.checked)) return;
   if (packLead>0) {
     packLead=Math.max(0,packLead-dt);
@@ -3657,7 +3700,7 @@ function clearEnemies() {
 function reset() {
   const startWave = fixture?.wave ?? 1;
   // The ready screen already shows the world for the upcoming run.
-  if(mode!=="ready")terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+  if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   ground.setSeed(terrainSeed);
   game.dataset.seed=String(terrainSeed);
   ponds?.dispose();
@@ -3725,7 +3768,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !footworkStudy()){
+  if(!bakeStudy() && !footworkStudy() && !verticalAimStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -3787,7 +3830,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy() || verticalAimStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   updateGround(player.x,player.z);
@@ -3946,7 +3989,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy()) {
+  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);

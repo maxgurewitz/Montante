@@ -157,6 +157,21 @@ export class WheelingStroke {
   yawRate = 0;
   facing: number;
   private target: number;
+  get aimHeading() { return this.target; }
+  private lowTarget = 0;
+  // Follow the target during preparation, then commit through contact
+  // even if the enemy is killed or steps out of the way.
+  get preparingCut() { return this.phase < .4; }
+  aimHeight(depth: number, dt: number) {
+    if (this.preparingCut) this.lowTarget = MathUtils.damp(this.lowTarget, depth, 24, dt);
+  }
+  get lowCut() {
+    if (!this.lowTarget) return 0;
+    const load = MathUtils.smootherstep(this.phase, .10, .46)
+      * (1 - MathUtils.smootherstep(this.phase, .64, .92));
+    // Rising strokes already travel through a low target from below.
+    return this.lowTarget * load * (this.rising ? .16 : this.passing ? .72 : 1);
+  }
   private flank: number;
   private clock = 0;
   private spinStart = 0;
@@ -202,6 +217,7 @@ export class WheelingStroke {
     const path = this.passing ? (side>0 ? passingRight : passingLeft)
       : (side > 0 ? fromRight : fromLeft)[this.attack].palms;
     const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
+    center.y -= .085 * this.lowCut;
     // IK expects the palm nearest the guard, not the midpoint of the grip.
     grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
   }
@@ -323,6 +339,7 @@ export class WheelingStroke {
         this.clock -= 1;
         this.flank *= -1;
         this.pass++;
+        this.lowTarget = 0;
         this.attack = this.queued;
         if (this.rearStep && newOrbit) this.attack = directionalAttack(this.facing,this.inputHeading);
         if (newOrbit) this.beginPass(this.inputHeading);
@@ -373,7 +390,8 @@ export class WheelingStroke {
     const normal = (side > 0 ? fromRight : fromLeft)[this.attack].normal;
     const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
     const exit = 1 - MathUtils.smootherstep(this.phase, .64, .78);
-    const pitch = this.spinning ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
+    const basePitch = this.spinning ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
+    const pitch = basePitch - .36 * this.lowCut * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
     const steeredYaw = yaw - this.chestAim;
     return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
   }

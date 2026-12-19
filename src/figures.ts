@@ -273,6 +273,11 @@ export class Figure {
   readonly form: number;
   get massScale() { return bestiary[this.form].mass; }
   get voiceHead() { return this.head.node; }
+  headCenter(out: THREE.Vector3) {
+    const skull = this.head.node.children[0] as THREE.Mesh;
+    if (!skull.geometry.boundingBox) skull.geometry.computeBoundingBox();
+    return skull.localToWorld(skull.geometry.boundingBox!.getCenter(out));
+  }
   // With opposite feet half a stride apart, each integer is a new plant.
   get stepCount() { return Math.floor(2*this.beastStep + this.phase/Math.PI); }
   private beastStep = 0;
@@ -2063,6 +2068,14 @@ export class Figure {
       this.spine.node.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
         + .105 * wind - .15 * settle + 1.25 * lift;
     }
+    // Lower the pelvis before the planted-foot solve so the knees flex
+    // while the boots stay planted. Keep the gaze up as the trunk folds.
+    const lowCut = wheel?.lowCut ?? 0;
+    if (lowCut) {
+      hip.position.y -= .16 * lowCut;
+      hip.position.z += .035 * lowCut;
+      this.spine.node.rotation.x -= .20 * lowCut;
+    }
     if (redirect) {
       // Carry the chest with the blade; the hips counterbalance the weight
       // over the outside boot as the hands brake and change direction.
@@ -2074,7 +2087,7 @@ export class Figure {
       this.spine.node.rotation.y -= .23*catchLoad;
     }
     this.head.node.rotation.set(
-      0.021 +
+      0.021 + .10 * lowCut +
         lean * 0.48 * Math.cos(travel) +
         drive * 0.43 +
         bodyLoad * 0.2 -

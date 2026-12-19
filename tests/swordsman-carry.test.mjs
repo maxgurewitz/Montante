@@ -1815,3 +1815,76 @@ test("a short linked redirect lands its positioning step and carries the plant t
     assert.ok(planted && wheel.pass===1, "finish the step even when the angle is too small for a spin");
   }
 });
+
+test("vertical aim follows the intended target's posed head and ignores the flanks", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
+  const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
+  const monkey = new Figure(true, monkeyForm), goat = new Figure(true, 2);
+  t.after(() => { monkey.dispose(); goat.dispose(); });
+  const origin = new Vector3(), low = { fig: monkey, hp: 1 }, tall = { fig: goat, hp: 2 };
+  const aim = (...targets) => verticalAim(origin, 0, 3.45, targets);
+  monkey.root.position.set(0, 0, -2);
+  monkey.animate(0, 0, -1, 1, 0);
+  const standing = aim(low);
+  assert.ok(standing > .9);
+  monkey.throwPhase = .17;
+  monkey.animate(0, 0, .17, 1, 0);
+  assert.ok(aim(low) > standing + .15);
+  assert.equal(aim({ ...low, hp: 0 }), 0);
+  goat.root.position.set(0, 0, -2.1);
+  goat.animate(0, 0, -1, 1, 0);
+  monkey.root.position.x = .6;
+  assert.equal(aim(low, tall), 0);
+  assert.equal(aim(tall, low), 0);
+  monkey.root.position.set(0, 0, -4);
+  assert.equal(aim(low), 0);
+  monkey.root.position.set(0, 0, 2);
+  assert.equal(aim(low), 0);
+  assert.ok(verticalAim(origin, Math.PI, 3.45, [low]) > 1);
+});
+
+test("both falling cuts lower the actual steel through standing and scooping monkeys", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
+  const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
+  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
+  const { BladeTurn, cutProgress, swordContactInterval } = await server.ssrLoadModule("/src/motion.ts");
+  const { BladeSweepPath, SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts");
+  const hero = new Figure(false, 0), monkey = new Figure(true, monkeyForm);
+  t.after(() => { hero.dispose(); monkey.dispose(); });
+  const path = new BladeSweepPath(), box = new SwordHitbox(), interval = new Vector2();
+  const dt = 1/60, targets = [{fig: monkey, hp: 1}];
+  monkey.root.position.z = -2;
+  monkey.root.rotation.y = Math.PI;
+  for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const enabled of [false, true]) {
+    monkey.throwPhase = pose;
+    monkey.animate(0, 0, pose, 1, 0);
+    monkey.root.updateMatrixWorld(true);
+    const wheel = new WheelingStroke(0, 0, side), slash = new SlashSteps(), bladeTurn = new BladeTurn();
+    const gait = {phase: 0, lean: 0, carry: 0, brace: 0, wheelGuard: true};
+    hero.root.position.set(0, 0, 0);
+    hero.animate(0, 0, -1, side, 0, gait);
+    slash.begin(hero.feet.map(f => f.node), 0, 0, side);
+    Object.assign(gait, {wheel, slash, bladeTurn});
+    let hit = false;
+    for (let i = 1; i < 120 && wheel.phase < 1; i++) {
+      hero.bladeHeel.updateWorldMatrix(true, false);
+      const prev = wheel.phase, from = hero.bladeHeel.matrixWorld.clone();
+      bladeTurn.begin(from, dt, 0);
+      wheel.advance(dt, 0, 0, 0);
+      if (enabled) wheel.aimHeight(verticalAim(hero.root.position, wheel.aimHeading, hero.restingBladeLength + 1.35, targets), dt);
+      hero.root.position.z -= (cutProgress(wheel.phase) - cutProgress(prev)) * slash.passDistance(0);
+      hero.animate(i * dt, 0, wheel.phase, side, 0, gait);
+      hero.bladeHeel.updateWorldMatrix(true, false);
+      if (!swordContactInterval(prev, wheel.phase, undefined, interval)) continue;
+      path.trace(from, hero.bladeHeel.matrixWorld, interval, dt, (a, b) => {
+        box.sweep(a, b);
+        hit ||= monkey.bones.some(bone => box.skinContact(bone.node.children[0]));
+      });
+    }
+    assert.equal(hit, enabled, `side ${side} pose ${pose} enabled ${enabled}`);
+    assert.equal(wheel.lowCut, 0);
+  }
+});
