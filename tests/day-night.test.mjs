@@ -46,7 +46,7 @@ test("the first boss sunset fades into night and daylight returns after dawn",()
     const {ambient,horizon}=cycle.uniform.value;
     return {fill:ambient.g,afterglow:horizon.r,vignette:cycle.vignetteOpacity};
   };
-  const sunset=skyAt(waveHour(5)), dusk=skyAt(waveHour(6)), night=skyAt(waveHour(8));
+  const sunset=skyAt(waveHour(5)), dusk=skyAt(waveHour(6)), night=skyAt(waveHour(7));
   assert.ok(sunset.fill>dusk.fill && dusk.fill>night.fill);
   assert.ok(sunset.afterglow>dusk.afterglow && dusk.afterglow>night.afterglow);
   const evening=skyAt(16.6), dawn=skyAt(6.8);
@@ -70,24 +70,39 @@ test("the fairy glow narrows through dawn and regains its night radius through d
   }
 });
 
-test("wave progress holds the opening in morning and the first boss at sunset, then carries on through night",()=>{
+test("the first morning leads to a sunset boss, two night waves and a morning boss",()=>{
   assert.equal(waveHour(1),7.5);
   assert.equal(waveHour(1,1),9);
   assert.equal(waveHour(5),17.65);
   assert.equal(waveHour(5,1),18.35);
-  assert.ok(waveHour(8)<24 && waveHour(8,1)>24);
+  assert.ok(waveHour(7)<24 && waveHour(7,1)>24);
+  assert.equal(waveHour(8),24+5.75);
+  assert.equal(waveHour(8,1),24+7.5);
+  assert.equal(waveHour(10),24+9);
   for(let wave=1;wave<=30;wave++){
     assert.equal(waveHour(wave,1),waveHour(wave+1));
     assert.ok(waveHour(wave,.5)>waveHour(wave));
+    if(wave>=5)assert.equal(waveHour(wave+10),waveHour(wave)+24);
   }
-  assert.equal(waveHour(11)-waveHour(1),24);
+});
+
+test("the sun stays above the horizon for roughly three quarters of each ten waves",()=>{
+  const cycle=new DayNightCycle();
+  for(const first of [1,11,21]){
+    let daylight=0;
+    for(let wave=first;wave<first+10;wave++)for(let i=0;i<100;i++){
+      cycle.setHour(waveHour(wave,(i+.5)/100));
+      if(cycle.uniform.value.solar.y>0)daylight++;
+    }
+    assert.ok(daylight>=720 && daylight<=780);
+  }
 });
 
 test("the sky eases forward across midnight independently of frame rate and holds at the encounter target", () => {
   for (const hz of [20, 60, 120]) {
     const cycle = new DayNightCycle();
     cycle.setHour(23.9);
-    const target=waveHour(8,.5);
+    const target=waveHour(7,.5);
     for (let i=0;i<hz;i++) cycle.approachHour(target,1/hz);
     assert.ok(Math.abs(cycle.hour-(target+(23.9-target)*Math.exp(-2)-24))<1e-8);
     for(let i=0;i<hz*20;i++) cycle.approachHour(target,1/hz);

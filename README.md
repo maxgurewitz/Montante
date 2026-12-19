@@ -127,7 +127,7 @@ Later waves bring larger packs and quicker pursuit. Defeating the first Chimera 
 
 ## World and rendering
 
-New runs begin at 7:30 a.m. The sky moves as enemies fall, with the first Chimera fighting through sunset as its health drops. Night follows the fight, and the next morning begins on wave eleven. Low sunlight casts long shadows west at sunrise and east at sunset. Midday brings shorter, sharper shadows, and moonlight gives the terrain and steel a cool cast at night.
+New runs begin at 7:30 a.m. The sky moves as enemies fall, with the first Chimera fighting through sunset as its health drops. Dusk and night pass over waves six and seven. Dawn breaks on wave eight, and the second boss arrives at 9 a.m. The sun stays above the horizon for roughly three quarters of every ten waves. Low sunlight casts long shadows west at sunrise and east at sunset. Midday brings shorter, sharper shadows, and moonlight gives the terrain and steel a cool cast at night.
 
 The flat landscape extends in every direction. Irregular beds of matted grass, brown soil and chipped shale are sampled in world coordinates, so patches reappear when you retrace your steps. Stands of tall grass bend under fighters and monsters, catch blood spray and can be cut by the sword. A small blue-white fairy circles the fighter and banks into turns as it follows.
 

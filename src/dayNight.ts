@@ -1,12 +1,22 @@
 import * as T from "three";
 
 export const startingHour = 7.5;
-// Keep hours unwrapped across midnight. Each entry opens a wave, with the
-// fifth encounter spanning the warm sunset stops and the tenth spanning dawn.
-const waveHours = [startingHour, 9, 12, 15, 17.65, 18.35, 20.5, 23, 26, 29.25, startingHour+24];
+// The first morning starts earlier than later cycles. From the first sunset
+// onward, fit dusk through predawn into two waves and spread out daylight.
+const openingHours = [startingHour, 9, 12, 15];
+// Keep the hours unwrapped so interpolation moves forward across midnight.
+const cycleHours = [
+  17.65, 18.35, 23.5,                 // Sunset boss, dusk, moonlight
+  24+5.75, 24+7.5, 24+9,              // Dawn through the morning boss
+  24+10.5, 24+12, 24+13.5, 24+15.5,   // Late morning through afternoon
+];
+function waveStartHour(wave: number) {
+  const offset = wave - 1 - openingHours.length;
+  if (offset < 0) return openingHours[wave - 1];
+  return 24 * Math.floor(offset / cycleHours.length) + cycleHours[offset % cycleHours.length];
+}
 export function waveHour(wave: number, progress = 0) {
-  const cycle = waveHours.length-1, index = (wave-1)%cycle;
-  return 24*Math.floor((wave-1)/cycle) + T.MathUtils.lerp(waveHours[index],waveHours[index+1],T.MathUtils.clamp(progress,0,1));
+  return T.MathUtils.lerp(waveStartHour(wave), waveStartHour(wave+1), T.MathUtils.clamp(progress,0,1));
 }
 
 function skyStop(hour: number, key: number, power: number, fill: number, bounce: number,
