@@ -111,6 +111,30 @@ function mockEncounterArt(t){
   t.after(()=>{delete globalThis.document});
 }
 
+test("only the opening canvas guarantees the amethyst alongside two random alternatives", async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(),owned=new Set(),site=new Vector3();
+  const stage=new BossRewards(owned,site,0,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const gem="sanguine-amethyst", alternatives=new Set(),later=new Set();
+  let roll;
+  t.mock.method(Math,"random",()=>roll);
+  for(roll=.01;roll<1;roll+=.05){
+    stage.openAtGameStart(owned,site,0);
+    const ids=stage.slots.map(slot=>slot.id);
+    assert.equal(ids.length,3);
+    assert.equal(new Set(ids).size,3);
+    assert.ok(ids.includes(gem));
+    alternatives.add(ids.filter(id=>id!==gem).sort().join(","));
+    stage.open(owned,site,0);
+    later.add(stage.slots.some(slot=>slot.id===gem));
+  }
+  assert.ok(alternatives.size>1);
+  assert.equal(owned.size,0);
+  assert.deepEqual(later,new Set([true,false]));
+});
+
 test("the opening canvas clears a stationary fighter and preserves the starting camera bearing", async t=>{
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

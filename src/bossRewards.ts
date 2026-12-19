@@ -62,14 +62,14 @@ export const rewards=[
 export type RewardId=typeof rewards[number]["id"];
 const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands"]);
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
-export function drawRewards(owned:ReadonlySet<RewardId>, preview?:RewardId){
+export function drawRewards(owned:ReadonlySet<RewardId>, guaranteed?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
     const j=Math.floor(Math.random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
   }
   const offer=remaining.slice(0,3);
-  const requested=preview && remaining.find(item=>item.id===preview);
-  if(requested && !offer.includes(requested))offer[2]=requested;
+  const requested=guaranteed && remaining.find(item=>item.id===guaranteed);
+  if(requested && !offer.includes(requested))offer[Math.floor(Math.random()*offer.length)]=requested;
   return offer;
 }
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -293,10 +293,10 @@ export class BossRewards {
     // to its nearest edge even if the player stays still through the reveal.
     const forward=v(-Math.sin(facing),0,-Math.cos(facing));
     const site=player.clone().addScaledVector(forward,nearEdgeZ+openingCanvasGap);
-    this.open(owned,site,facing);
+    this.open(owned,site,facing,"sanguine-amethyst");
     this.holdingOpeningShot=true;
   }
-  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,preview?:RewardId) {
+  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
     this.holdingOpeningShot=false;
     this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
     this.retreat=this.lastWinch=-1;
@@ -305,7 +305,7 @@ export class BossRewards {
     this.reminderDue=offerReadyAt+reminderDelay;
     this.root.position.set(position.x,groundY,position.z);
     this.root.rotation.y=yaw;
-    this.choices=drawRewards(owned,preview);
+    this.choices=drawRewards(owned,guaranteed);
     this.slots.length=0;
     for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
     for(const [i,choice] of this.choices.entries()) {
