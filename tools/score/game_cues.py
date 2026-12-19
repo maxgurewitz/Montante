@@ -3,10 +3,11 @@
 import json
 import subprocess
 from bisect import bisect_right
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-
+import overture
 from cadences import close, exits
 from player import SR, hall, master, performance, play
 from score import grid, seconds
@@ -14,7 +15,6 @@ from score import grid, seconds
 # Each cue includes the players' lead-in and the natural decay of its last
 # notes. Schedule the next lead-in a phrase later, while that decay still rings.
 cues = {
-    "title": 0,
     "merchant": 8,
     "wave": 16,
     "healing": 32,
@@ -37,7 +37,7 @@ def encode(path, samples):
     )
 
 
-def render_links(output, name, start, end, track, envelope, trim):
+def render_links(output, name, start, end, track, envelope, trim, clock_at):
     # Start with precisely the orchestra that was already playing. Rebuild
     # its last seconds without the next bar, so hall and note releases carry
     # on even if a new part would normally have entered early.
@@ -49,9 +49,9 @@ def render_links(output, name, start, end, track, envelope, trim):
         for bar, kind in enumerate(choices.split(), first):
             if kind == ".":
                 continue
-            cut = round((seconds(6 * bar) + .16) * SR)
+            cut = round((clock_at(6 * bar) + .16) * SR)
             assert start < cut < end
-            parts, clock, beats = close(kind, bar)
+            parts, clock, beats = close(kind, bar, clock_at)
             duration = clock(beats)
             length = round((duration + 1.45) * SR)
             history = min(cut - start, 4 * SR)
@@ -93,25 +93,28 @@ def render_links(output, name, start, end, track, envelope, trim):
     return entries
 
 
-def render():
-    output = Path("ford")
-    output.mkdir(exist_ok=True)
-    bars = [*cues.values(), 112]
+def render_phrases(output, cues, grid, seconds, performance, master):
+    bars = [*cues.values(), (len(grid) - 1) // 12]
     starts = [round((seconds(bar * 6) + 0.16) * SR) for bar in bars]
-    mixes = [np.zeros((b - a + 5 * SR // 2, 2), dtype="f") for a, b in zip(starts, starts[1:])]
+    mixes = [np.zeros((b - a + 5 * SR // 2, 2), dtype="f") for a, b in pairwise(starts)]
     full = np.zeros((int((grid[-1] + 3.2) * SR), 2), dtype="f")
-    tracks = {name: [] for name in cues}
+    names = list(cues)
+    tracks = {name: [] for name in names}
     for at, frame, left, right in performance():
         # Split by the written note, before reverb. A cut in the continuous
         # master would pick up the next section's attacks on every repeat.
+        full[frame : frame + len(left), 0] += left
+        full[frame : frame + len(right), 1] += right
         k = bisect_right(bars, at / 6) - 1
-        tracks[list(cues)[k]].append((at, frame, left, right))
+        # The concert introduction still contributes to the original master.
+        # Its place in the game is taken by the separate title performance.
+        if k < 0:
+            continue
+        tracks[names[k]].append((at, frame, left, right))
         i = frame - starts[k]
         assert i >= 0
         mixes[k][i : i + len(left), 0] += left
         mixes[k][i : i + len(right), 1] += right
-        full[frame : frame + len(left), 0] += left
-        full[frame : frame + len(right), 1] += right
 
     # Share gain automation across all phrases so quiet moments stay quiet.
     _, envelope, trim = master(hall(full))
@@ -122,7 +125,19 @@ def render():
         periods[name] = round((b - a) / SR, 6)
         encode(output / f"{name}.mp3", samples)
         if name in exits:
-            links.update(render_links(output, name, a, b, tracks[name], envelope, trim))
+            links.update(render_links(output, name, a, b, tracks[name], envelope, trim, seconds))
+    return periods, links
+
+
+def render():
+    output = Path("ford")
+    output.mkdir(exist_ok=True)
+    periods, links = render_phrases(
+        output, overture.cues, overture.grid, overture.seconds, overture.performance, overture.master
+    )
+    game_periods, game_links = render_phrases(output, cues, grid, seconds, performance, master)
+    periods.update(game_periods)
+    links.update(game_links)
     rows = [f'  "{key}": [\n    ' + ",\n    ".join(map(json.dumps, values)) + "\n  ]" for key, values in links.items()]
     (output / "links.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")
     (output / "periods.json").write_text(json.dumps(periods, indent=2) + "\n")

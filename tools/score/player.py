@@ -7,7 +7,6 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 from scipy import signal
-
 from score import SECTIONS, grid, key, notes, seconds
 
 SR = 44100
@@ -127,7 +126,7 @@ def bow_onset(samples):
     return np.argmax(power > 0.09 * power.max()) * frame / SR
 
 
-def play(n, rng, tied, clock=seconds):
+def play(n, rng, tied, clock=seconds, *, tight_bows=False):
     part = n.part
     root, _, path = pick(n, rng)
     hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or sampled_short(n) or n.art == "pizz"
@@ -207,8 +206,8 @@ def play(n, rng, tied, clock=seconds):
         if n.art == "portato":
             out *= 1 - 0.48 * (t / dur) ** 1.7
     out *= np.sin(0.5 * np.pi * np.minimum(1, (dur - t) / release)) ** 2
-    if strings and 36 <= n.at / 6 < 52:
-        # In the Hunt, keep short bows and the longer answering strokes
+    if strings and tight_bows:
+        # Keep short bows and the longer answering strokes
         # together with the winds. Preserve a little natural anticipation.
         offset = bow_onset(out) - lead
         delay -= offset - np.clip(offset, -0.010, 0.004)
@@ -257,7 +256,7 @@ def performance():
     for n in sorted(notes, key=lambda event: event.at):
         connected = previous.get(n.part, 0) == n.at and n.at > 0 and n.at / 6 not in SECTIONS
         previous[n.part] = n.at + n.length if n.art in ("leg", "ten") else None
-        start, out, pan = play(n, rng, connected)
+        start, out, pan = play(n, rng, connected, tight_bows=36 <= n.at / 6 < 52)
         i = int((start + 0.34) * SR)
         a = np.pi / 4 * (1 + pan)
         yield n.at, i, out * np.cos(a), out * np.sin(a)

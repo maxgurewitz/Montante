@@ -79,9 +79,9 @@ def times():
 grid = times()
 
 
-def seconds(t):
-    i = min(int(t * 2), len(grid) - 2)
-    return grid[i] + (t * 2 - i) * (grid[i + 1] - grid[i])
+def seconds(t, timeline=grid):
+    i = min(int(t * 2), len(timeline) - 2)
+    return timeline[i] + (t * 2 - i) * (timeline[i + 1] - timeline[i])
 
 
 def key(s):

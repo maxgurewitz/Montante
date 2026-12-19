@@ -11,7 +11,9 @@ const urls = import.meta.glob<string>("./ford/*.mp3", {eager:true, import:"defau
 
 // What to play if the same scene lasts longer than the written music.
 const continuation:Record<Cue,Cue> = {
-  title:"title", merchant:"merchant", wave:"hunt", hunt:"wave", healing:"healing",
+  // Load the overture one phrase ahead, with the keeper ready throughout.
+  title:"cello", cello:"strings", strings:"horns", horns:"oboe", oboe:"title",
+  merchant:"merchant", wave:"hunt", hunt:"wave", healing:"healing",
   approach:"approach", battle:"battle", victory:"merchant", reprise:"hunt",
   fall:"drag", drag:"return", return:"title",
 };
@@ -19,7 +21,8 @@ const continuation:Record<Cue,Cue> = {
 // Decode likely transitions before they are needed, without keeping an
 // entire orchestral recording uncompressed alongside the battlefield.
 const upcoming:Partial<Record<Cue,Cue[]>> = {
-  title:["merchant"], merchant:["wave","reprise"], wave:["healing","fall","drag"],
+  title:["merchant"], cello:["merchant"], strings:["merchant"], horns:["merchant"], oboe:["merchant"],
+  merchant:["wave","reprise"], wave:["healing","fall","drag"],
   hunt:["healing","fall","drag"], reprise:["healing","fall","drag"],
   healing:["wave","hunt"], approach:["battle","fall","drag"],
   battle:["fall","drag","victory"], victory:["reprise"],
@@ -33,7 +36,7 @@ async function decode(cue:Bank) {
 }
 
 // Keep the soloists audible over the field wind without raising the brass.
-const levels:Partial<Record<Cue,number>>={title:1.42, healing:1.35, drag:1.35, return:1.42};
+const levels:Partial<Record<Cue,number>>={healing:1.35, drag:1.35, return:1.42};
 
 // Audio time is relative to the first downbeat's lead-in. Pausing freezes
 // this timeline, including any cadence and pickup that straddle the pause.

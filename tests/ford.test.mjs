@@ -32,6 +32,69 @@ function rig(load=async cue=>({cue})) {
   return {score,sounds,tick};
 }
 
+const overture=["title","cello","strings","horns","oboe"];
+
+test("the full rubato overture loops on the audio clock with only one phrase loaded ahead",async()=>{
+  const loaded=[];
+  const {score,sounds,tick}=rig(async cue=>{loaded.push(cue);return {cue};});
+  score.follow("title");
+  await flush();
+  tick(0);
+  let time=0;
+  for(const [index,cue] of overture.entries()) {
+    assert.equal(sounds[index].cue,cue);
+    sameSample(sounds[index].when,time);
+    assert.ok(loaded.includes(cue+"-links"));
+    assert.ok(loaded.includes("merchant"));
+    if(index+2<overture.length)assert.ok(!loaded.includes(overture[index+2]));
+    time+=periods[cue];
+    tick(time-.5);
+    await flush();
+    tick(time+.01);
+  }
+  sameSample(time,89.86);
+  assert.equal(sounds.at(-1).cue,"title");
+  sameSample(sounds.at(-1).when,time);
+  for(const sound of sounds)assert.equal(sound.source.end,undefined);
+});
+
+test("New Game can leave every movement at a matching cadence or its last bar",async()=>{
+  for(const [index,cue] of overture.entries()){
+    for(const atEnd of [false,true]){
+      const {score,sounds,tick}=rig();
+      score.follow("title");
+      await flush();
+      tick(0);
+      let time=0;
+      for(const prior of overture.slice(0,index)){
+        time+=periods[prior];
+        tick(time-.5);
+        await flush();
+        tick(time+.01);
+      }
+      const [cut,offset,duration]=links[cue].at(-1);
+      const now=time+(atEnd ? periods[cue]-.3 : cut-.2);
+      tick(now);
+      const queued=atEnd ? sounds.at(-1) : undefined;
+      score.follow("merchant");
+      await flush();
+      tick(now);
+      const entry=sounds.at(-1);
+      assert.equal(entry.cue,"merchant");
+      if(atEnd){
+        sameSample(queued.source.end,now);
+        sameSample(entry.when,time+periods[cue]);
+      }else{
+        const bridge=sounds.at(-2);
+        assert.equal(bridge.cue,cue+"-links");
+        sameSample(bridge.when,time+cut);
+        sameSample(bridge.offset,offset);
+        sameSample(entry.when,time+cut+duration);
+      }
+    }
+  }
+});
+
 test("long fights continue on the music clock with the last bow release still sounding",async()=>{
   const {score,sounds,tick}=rig();
   score.follow("wave");

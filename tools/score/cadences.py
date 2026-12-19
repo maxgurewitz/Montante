@@ -1,4 +1,4 @@
-"""Alternative endings for The Ford. Bar numbers refer to the listening score."""
+"""Alternative endings for The Ford. The title uses the overture’s own bar numbers."""
 
 from dataclasses import replace
 
@@ -9,6 +9,10 @@ from score import notes, phrase, seconds
 # the bass goes next, rather than the chord that is being left.
 exits = {
     "title":    (1,  "reed answer reed answer reed answer rest"),
+    "cello":    (9,  "answer reed answer reed answer reed rest"),
+    "strings":  (17, "falling rest answer falling reed falling dominant falling dominant"),
+    "horns":    (27, "horn falling horn dominant horn falling dominant"),
+    "oboe":     (35, "reed answer reed answer sigh rest reed answer rest"),
     "merchant": (9,  "dance lift dance lift dance lift"),
     "wave":     (17, "settle sigh fifth sigh fifth settle fifth settle sigh fifth sigh settle sigh fifth settle"),
     "hunt":     (37, "settle sigh fifth settle sigh settle fifth settle fifth sigh fifth settle sigh fifth settle"),
@@ -21,10 +25,10 @@ exits = {
 }
 
 
-def close(name, bar):
+def close(name, bar, clock_at):
     # Durations are in dotted-quarter beats. Short links land their D on
     # the new downbeat and let it ring beneath the next soloist.
-    last = seconds(6 * bar) - seconds(6 * bar - 3)
+    last = clock_at(6 * bar) - clock_at(6 * bar - 3)
     beat = max(.56, min(.96, last))
     parts = []
 
@@ -43,6 +47,22 @@ def close(name, bar):
         add("vc", "D3:1.5 -:4.5", .269, "pizz")
         add("bn", "-:2 A2! -:3", .186)
         return parts, lambda t: t * .292, 3
+
+    if name in ("falling", "dominant", "horn"):
+        # Turn the F and B-flat phrases towards the merchant's D minor.
+        # The pizzicato pickup anticipates the bassoon's offbeat dance.
+        if name == "horn":
+            add("hn", "Bb3 A3:2, -:3", .22)
+            add("v2", "D5:2, -:4", .139)
+        elif name == "falling":
+            add("vn", "F5:1.5 E5:.5 D5, -:3", .234)
+            add("va", "A3:2, -:4", .131)
+        else:
+            add("vn", "E5 D5:.5 C#5:1.5, -:3", .212)
+            add("cl", "G4:2, -:4", .139)
+        add("vc", "A2:1.5 -:4.5", .26, "pizz")
+        add("bn", "-:2 A2! -:3", .167)
+        return parts, lambda t: t * (beat + .1) / 3, 3
 
     if name in ("lift", "dance", "major"):
         # Pick up the violin anacrusis from bar 15, with its chromatic bass.
