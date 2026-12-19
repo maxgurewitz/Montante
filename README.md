@@ -50,8 +50,6 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 Open [Ragdoll · killing blows](https://maxgurewitz.github.io/Montante/qa/?fixture=ragdoll) and press **New game**. Choose any regular enemy or the Chimera, then land one hit. You are invulnerable. **Moving** switches to a stationary target, and **¼ speed** slows both combat and the fall. After a kill, switch **Weighted** to **Original** to compare the same cut and starting pose with normal gameplay physics. **Replay** reruns the fall from contact. **Next** brings in another target. Right-drag or swipe outside the sticks to orbit.
 
-Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 350 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
-
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
 Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.
@@ -103,9 +101,12 @@ For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The 
 | Move | Left stick | WASD |
 | Aim and swing | Push the right stick toward the target | Point at the target and left-click. Arrow keys also aim and strike |
 | Leap | Leap button | Space |
+| Roll out of a knockdown | Tap Leap near landing | Tap Space near landing |
 | Chain a strike | Flick the right stick again | Click again |
 | Turn the camera | Drag across the battlefield | Right-drag across the battlefield |
 | Pause or resume | Top-right button | Escape |
+
+After a hit throws you, press **Leap** or **Space** within 350 ms before or after landing to roll back to your feet. The roll protects you from damage and knockback for 0.68 seconds. Holding jump through the hit won’t trigger it.
 
 On the ground, each flick or click selects a swing relative to where the character is facing at that instant. Aim less than 35° from straight ahead for a downward swing. From 35° to just under 125° on either side, the swing rises. At 125° or more, the character makes a full turn. The waist-high sweep crosses your aim halfway through the spin, then you finish facing your original direction. You can adjust your aim during a swing and choose a new attack with the next flick or click.
 

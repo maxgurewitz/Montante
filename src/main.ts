@@ -7,7 +7,7 @@ import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
 import { CentipedeBoss, type SegmentHit } from "./centipede";
 import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
-import { PlayerKnockdown, rollPlants, rollWindow } from "./playerKnockdown";
+import { PlayerKnockdown, rollPlants } from "./playerKnockdown";
 import { PoseHistory, RagdollStudy } from "./ragdollStudy";
 import { DeathScene } from "./deathScene";
 import { DeathDrag } from "./deathDrag";
@@ -325,7 +325,6 @@ let attackTime = 0,
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
   { id: "ragdoll", label: "Ragdoll · killing blows", wave: 3 },
-  { id: "back-roll", label: "Back roll · timed recovery", wave: 2 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
@@ -376,7 +375,6 @@ aimLeadControl.oninput = () => {
 const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
-const rollStudy = () => devFixtures && fixture?.id==="back-roll";
 const ragdollStudy = () => devFixtures && fixture?.id==="ragdoll";
 const fallAngle=()=>camera.aspect<1 ? .42 : .78;
 const fallTarget=el("fall-target") as HTMLSelectElement, fallMoving=el("fall-moving");
@@ -417,17 +415,6 @@ if(devFixtures){
     replay();
   };
   fallReplay.onclick=replay;
-}
-const rollFeedback=el("roll-feedback");
-function showRollTiming(fall:PlayerKnockdown){
-  const offset=fall.jumpOffset;
-  if(offset===undefined){
-    rollFeedback.textContent="Missed the landing";
-    return;
-  }
-  const ms=Math.round(Math.abs(offset)*1000);
-  const timing=ms ? ms+" ms "+(offset<0 ? "early" : "late") : "On impact";
-  rollFeedback.textContent=(fall.rolling ? "Rolled" : "Missed")+" · "+timing;
 }
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
@@ -693,7 +680,6 @@ const ui = (state: Mode, restartMusic=false) => {
   game.toggleAttribute("data-study", studying);
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
-  game.toggleAttribute("data-roll",rollStudy() && state==="playing");
   game.toggleAttribute("data-ragdoll",ragdollStudy() && state==="playing");
   el("fall-tools").hidden=!(ragdollStudy() && state==="playing");
   el("footwork-tools").hidden = !practicing;
@@ -765,7 +751,7 @@ function queueWaveLesson(touch: boolean) {
   return true;
 }
 function announceWave() {
-  if(pondStudy() || rollStudy() || ragdollStudy())return;
+  if(pondStudy() || ragdollStudy())return;
   waveLabel.textContent = "Wave " + romans(wave);
   waveEntrance?.cancel();
   waveEntrance = waveLabel.parentElement!.animate([
@@ -822,7 +808,7 @@ function drillForm() {
   if (!fixture || wave!==fixture.wave) return;
   if (fixture.id==="minotaur") return 0;
   if (fixture.id==="monkey") return monkeyForm;
-  if (fixture.id==="turkey-vulture" || rollStudy()) return vultureForm;
+  if (fixture.id==="turkey-vulture") return vultureForm;
   if (fixture.id==="jackal") return jackalForm;
 }
 function spawn() {
@@ -955,12 +941,6 @@ function nextWave(staged = false, lead = 0) {
   if(ragdollStudy()){
     queued=0;waveSize=1;
     stageFall();
-    return;
-  }
-  if(rollStudy()){
-    queued=0;waveSize=1;spawnDelay=1;
-    addEnemy(vultureForm,player.x,player.z-5).timer=.85;
-    hud();
     return;
   }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
@@ -1374,9 +1354,8 @@ function canStartAction() {
 }
 function leap() {
   if (!canStartAction()) return;
-  if (knockdown && rollStudy()){
+  if (knockdown) {
     knockdown.requestRoll(clock);
-    if(knockdown.landed && !knockdown.kneeling)showRollTiming(knockdown);
     return;
   }
   if (whirlwind.active || offBalance()) return;
@@ -1700,7 +1679,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || rollStudy() || ragdollStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || ragdollStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -2451,7 +2430,6 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
       knockdown = new PlayerKnockdown(hero, direction, launch,
         carried ? new T.Vector2(carried.x, carried.z) : velocity,
         carried?.y ?? leapSpeed, attackWeight?.recovery ?? 0, side, fatal, fatal ? carried : undefined);
-      if(rollStudy())rollFeedback.textContent="Time your landing";
       if (fatal) {
         const drag=DeathDrag.plan(player,knockdown,camera,enemies,boss,elder,trees);
         deathScene=new DeathScene(hero,scene,ponds?.bleed,drag);
@@ -2557,7 +2535,6 @@ function updateHero(dt: number) {
   if (knockdown) {
     const wasGrounded = knockdown.landed;
     const rollBefore=knockdown.rollProgress;
-    const contactAge=knockdown.timeSinceContact;
     const finished = knockdown.update(dt, clock);
     if (!wasGrounded && knockdown.landed) {
       const direction = knockdown.direction;
@@ -2565,22 +2542,16 @@ function updateHero(dt: number) {
       if(ponds?.impact(knockdown.landingPoint,1.34,.88))sound.splash(knockdown.landingPoint,1.25);
       else sound.landed(knockdown.landingPoint, 1);
       shake = Math.max(shake, .16);
-      if(rollStudy() && knockdown.jumpOffset!==undefined)showRollTiming(knockdown);
     }
-    if(rollStudy()){
-      if(!knockdown.rolling && (contactAge ?? 0)<=rollWindow && (knockdown.timeSinceContact ?? 0)>rollWindow)
-        showRollTiming(knockdown);
-      if(knockdown.rollProgress>0){
-        trees.slide(player,.24);
-        for(const foot of [0,1]){
-          const plant=rollPlants[foot];
-          if(rollBefore<plant && knockdown.rollProgress>=plant){
-            const point=plantStep(foot,foot ? .62 : .89);
-            groundDirt.pawContact(point,"step",hero.root.rotation.y,4);
-          }
+    if(knockdown.rollProgress>0){
+      trees.slide(player,.24);
+      for(const foot of [0,1]){
+        const plant=rollPlants[foot];
+        if(rollBefore<plant && knockdown.rollProgress>=plant){
+          const point=plantStep(foot,foot ? .62 : .89);
+          groundDirt.pawContact(point,"step",hero.root.rotation.y,4);
         }
       }
-      if(finished)setHealth(maxHealth);
     }
     if (wounds.size) finishWounds(dt, true);
     groundDirt.update(dt, velocity, motion, gait, false);
@@ -3464,7 +3435,7 @@ function updateEnemies(dt: number) {
               ? -1
               : T.MathUtils.clamp((d - (ranged?.preferredRange ?? range*.78))*.95,-1,1);
             const flank =
-              rollStudy() ? 0 : e.attackSide *
+              e.attackSide *
               (archer ? .32 : e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
             vx = (dx * radial - dz * flank) / d;
             vz = (dz * radial + dx * flank) / d;
@@ -3531,7 +3502,7 @@ function updateEnemies(dt: number) {
           e.aimPoint=undefined;
           e.acidCast=undefined;
           e.heavy=undefined;
-          e.timer=rollStudy() ? .95 : (1.25+Math.random()*.65)*1.3;
+          e.timer=(1.25+Math.random()*.65)*1.3;
         }
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
@@ -3731,13 +3702,6 @@ function advanceWave(dt: number) {
     if(!boss && !enemies.length && !deaths.length)stageFall();
     return;
   }
-  if(rollStudy()){
-    // Repeat the same drill even if the player kills or outruns the vulture.
-    if(!enemies.length && (spawnDelay-=dt)<=0 && spawn()){
-      queued=0;spawnDelay=1;
-    }
-    return;
-  }
   if (fatalBossCut || elderEncounterActive() || (pondStudy() && !pondEnemies.checked)) return;
   if (packLead>0) {
     packLead=Math.max(0,packLead-dt);
@@ -3796,7 +3760,6 @@ function reset() {
   ground.setSeed(terrainSeed);
   game.dataset.seed=String(terrainSeed);
   poseHistory=undefined;
-  rollFeedback.textContent="Back roll";
   ponds?.dispose();
   ponds=standardRun() || pondStudy() || ragdollStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
   sound.setPond(ponds ? pondFoley : undefined);
@@ -3862,7 +3825,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !footworkStudy() && !rollStudy()){
+  if(!bakeStudy() && !footworkStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -3908,7 +3871,7 @@ function reset() {
   stride = 0;
   dialogue.clear();
   tutorial.reset();
-  cameraYaw = rollStudy() ? (camera.aspect<1 ? .47 : 1.04) : ragdollStudy() ? fallAngle() : 0;
+  cameraYaw = ragdollStudy() ? fallAngle() : 0;
   velocity.set(0, 0);
   releaseTurnPlant();
   gait.plant = undefined;
@@ -3925,7 +3888,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy() || rollStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   updateGround(player.x,player.z);
@@ -4026,20 +3989,6 @@ function updateGameplayCamera(dt: number) {
     camera.lookAt(cameraTarget);
     return;
   }
-  if(rollStudy()){
-    // Look across the throw so the shoulder plant and boot clearance are
-    // readable. Track horizontal travel without following the body upward.
-    const zoom=Math.min(1,1.55*camera.aspect);
-    if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
-    const target=enemies[0]?.fig.root.position;
-    desired.subVectors(target ?? player,player).setY(0).clampLength(0,5).multiplyScalar(.28).add(player);
-    desired.y=1.03;
-    cameraTarget.lerp(desired,-Math.expm1(-dt*14));
-    const height=Math.max(3.8,3.65/zoom);
-    camera.position.set(7.6*Math.sin(cameraYaw),height,7.6*Math.cos(cameraYaw)).add(cameraTarget);
-    camera.lookAt(cameraTarget);
-    return;
-  }
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || reward?.waitingForOpeningLift) return;
   const encounter = keeperCameraSubject();
@@ -4118,7 +4067,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !rollStudy() && !ragdollStudy()) {
+  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !ragdollStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
