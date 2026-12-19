@@ -8,6 +8,8 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
 
+The Ford, Montante’s orchestral score, follows the action from the title screen through combat, healing, boss encounters and death. Open **Settings** to hear the opening and adjust **Music volume** independently of effects.
+
 [Listen to The Ford](https://maxgurewitz.github.io/Montante/music/the-ford/) · [Orchestral score and rendering notes](tools/score/)
 
 ## Play locally
@@ -48,7 +50,7 @@ When aiming behind you in normal play, the fighter steps under the raised sword,
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
-[Play with the orchestral score](https://maxgurewitz.github.io/Montante/qa/?fixture=music) or choose **Music · The Ford**. Tap **Settings** on the title screen to hear the opening and adjust **Music volume** separately from effects. **New game** starts with the keeper and continues through the normal waves. **Music scenes** on the title or pause screen restarts the fixture at a chosen encounter. Try **Healing** to hear the transition into **The Hunt**, or **Chimera** to hear the shift from the walk-in to combat.
+To test individual transitions, [open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music) or choose **Music · The Ford**. **Music scenes** on the title or pause screen restarts the fixture at a chosen encounter. Try **Healing** to hear the transition into **The Hunt**, or **Chimera** to hear the shift from the walk-in to combat.
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 

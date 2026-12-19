@@ -306,7 +306,7 @@ test("each fitting plays its material sounds exactly once per contact on the ani
   }
 });
 
-test("the title and gameplay share one wind source, with gesture unlock and silent pause or mute", async t => {
+test("title and gameplay share the wind and independent score mix through unlock, pause and mute", async t => {
   const server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(() => server.close());
   const {GameSound} = await server.ssrLoadModule("/src/gameSound.ts");
@@ -317,7 +317,7 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
     arrayBuffer:()=>new Promise(resolve=>{finishWind=()=>resolve(new ArrayBuffer(1));})}));
   const starts = [], offsets=[], stops=[], gainEvents=[];
   const node = () => ({connect:target=>target, disconnect(){}});
-  const param = () => ({value:0, setTargetAtTime(){},
+  const param = () => ({value:0, setTargetAtTime(value){this.value=value;},
     cancelScheduledValues(time){gainEvents.push(["cancel",time]);},
     setValueAtTime(level,time){gainEvents.push(["set",level,time]);},
     linearRampToValueAtTime(level,time){gainEvents.push(["ramp",level,time]);}});
@@ -342,12 +342,21 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   t.after(()=>{if(original) Object.defineProperty(globalThis,"AudioContext",original); else delete globalThis.AudioContext;});
 
   const sound = new GameSound({x:0,z:0},()=>0,()=>({dirt:1,rock:0,grass:0}));
+  let music;
+  sound.score={update(bus){music=bus;},pause(){music=undefined;}};
   sound.unlock();
   assert.equal(context,undefined);
   sound.setScene("menu");
   assert.deepEqual(starts,["playback"]);
   sound.unlock();
   assert.equal(resumes,1);
+  assert.equal(music.gain.value,.6);
+  const titleBus=music;
+  sound.setVolume("music",33);
+  assert.equal(music.gain.value,.33);
+  assert.equal(sound.effects.gain.value,1);
+  sound.setVolume("effects",70);
+  assert.equal(music.gain.value,.33);
   context.state="interrupted";
   sound.unlock();
   assert.equal(resumes,2);
@@ -379,14 +388,17 @@ test("the title and gameplay share one wind source, with gesture unlock and sile
   context.currentTime=1.7;
   sound.setScene("game");
   sound.updateMix();sound.unlock();sound.updateMix();
+  assert.equal(music,titleBus);
   assert.deepEqual(offsets,[0],"starting a run carries the same source through");
   assert.equal(gainEvents.length,scheduled,"the menu fade keeps running across New Game");
   assert.equal(stops.length,0);
   context.currentTime=26;
   sound.toggle();sound.updateMix();
+  assert.equal(music,undefined);
   assert.equal(stops.length,1);
   assert.ok(stops[0]>26 && stops[0]<26.5,"mute fades and then stops the loop");
   sound.toggle();sound.updateMix();
+  assert.equal(music,titleBus);
   assert.deepEqual(offsets,[0,5],"play continues at the same point in the gust");
   context.currentTime=26.3;
   sound.setScene("silent");

@@ -247,11 +247,9 @@ export class GameSound {
         limiter.attack.value = .002;
         limiter.release.value = .11;
         effects.connect(trim).connect(limiter).connect(master).connect(ctx.destination);
-        if (import.meta.env.DEV || import.meta.env.MODE === "qa") {
-          this.music = ctx.createGain();
-          this.music.gain.value = this.volume.music / 100;
-          this.music.connect(trim);
-        }
+        this.music = ctx.createGain();
+        this.music.gain.value = this.volume.music / 100;
+        this.music.connect(trim);
         this.mixer = new SpatialMixer(ctx, effects, this.listener, this.viewYaw);
         this.mixer.setCreatureAir(this.creatureAirEnabled);
         this.effects = effects;

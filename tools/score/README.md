@@ -10,9 +10,9 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 ## Playing the score
 
-[Open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music). Use **Settings** to activate audio on the title screen and adjust the mix. **Music scenes** starts a fresh run at a chosen scene. The ordinary game and other scenarios do not load the score.
+[Montante](https://maxgurewitz.github.io/Montante/) plays the score by default. Use **Settings** to activate audio on the title screen and adjust the mix. The [music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music) also provides **Music scenes** to start a fresh run at a chosen scene.
 
-The fixture follows actual play. Long fights alternate the string theme and the Hunt. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. The flute and harp lead into the Hunt. An oboe and plucked cello answer before the strings return. With music on, combat resumes after six to eight seconds. The first pack can walk in during the last 1.4 seconds.
+Long fights alternate the string theme and the Hunt. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. The flute and harp lead into the Hunt. An oboe and plucked cello answer before the strings return. With music on, combat resumes after six to eight seconds. The first pack can walk in during the last 1.4 seconds.
 
 Before a boss the score goes straight from combat into low strings while the fairy heals the player. The creature walks in after the opening bar and plants its feet in time for the horn and drum pickup. The victory music resolves into the keeper’s dance if you linger. The fatal blow cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
 

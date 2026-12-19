@@ -78,6 +78,7 @@ import { Figure, DeathFX } from "./figures";
 import { ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
+import { FordScore, fieldMusic, entranceSeconds as scoredEntranceSeconds } from "./ford";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
 import { Meadow } from "./meadow";
@@ -333,7 +334,6 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
-const ford = (import.meta.env.DEV || import.meta.env.MODE === "qa") ? await import("./ford") : undefined;
 const {Ponds,pondFoley}=await pondAssets;
 let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
@@ -354,6 +354,7 @@ const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // the same guard, footwork and swing selection as the published game.
 const musicStudy = () => devFixtures && fixture?.id==="music";
 const standardRun = () => !fixture || musicStudy();
+const playsScore = () => !devFixtures || standardRun();
 const canCompareStyles = () => devFixtures && !standardRun();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
@@ -600,7 +601,7 @@ function musicScene() {
     return reward?.descending || (!actor && !reward) ? "reprise" : "victory";
   }
   if (reward) return reward.descending ? "wave" : "merchant";
-  return ford!.fieldMusic(wave,intermission);
+  return fieldMusic(wave,intermission);
 }
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
@@ -613,14 +614,15 @@ const ui = (state: Mode, restartMusic=false) => {
   cancelRewardPress();
   if (state !== "playing") waveEntrance?.cancel();
   mode = state;
-  if (ford && musicStudy()) {
-    sound.score ??= new ford.FordScore();
+  if (playsScore()) {
+    sound.score ??= new FordScore();
     if (state!=="paused") sound.score.follow(musicScene(),restartMusic);
   } else if (sound.score) {
     sound.score.pause();
     sound.score=undefined;
   }
-  el("music-setting").hidden = el("music-scenes-open").hidden = !musicStudy();
+  el("music-setting").hidden = !playsScore();
+  el("music-scenes-open").hidden = !musicStudy();
   syncMediaScene(state);
   game.dataset.mode = state;
   el("wheel-setting").hidden = !canCompareStyles();
@@ -852,7 +854,7 @@ function nextWave(staged = false, lead = 0) {
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
-  const entranceSeconds=musicStudy() ? ford?.entranceSeconds : undefined;
+  const entranceSeconds=playsScore() ? scoredEntranceSeconds : undefined;
   const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
   if(isBossWave(wave) && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
