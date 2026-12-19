@@ -80,7 +80,8 @@ const clothZ=.38, clothLength=1.20, nearEdgeZ=clothZ+clothLength;
 const openingCanvasGap=1.75;
 const liftStartsAt=.32, liftRattle=.018;
 const canvasDown=5.56;
-const packing={grip:.55,rolled:1.83,back:1.87,tuck:2.07,stowed:2.22,inside:3.80,close:3.88,shut:4.64,descend:4.70,buried:6.70};
+const packing={grip:.55,rolled:1.83,tuck:2.82,stowed:3.48,back:3.57,
+  inside:5.50,close:5.58,shut:6.34,descend:6.40,buried:8.40};
 const offerReadyAt=7.09, reminderDelay=30;
 export type RewardCue="winch"|"latch"|"canvas"|"canvasPlace"|"canvasStow"|"bell"|"door";
 type Noise=(cue:RewardCue,at:T.Vector3,down:boolean)=>void;
@@ -364,7 +365,7 @@ export class BossRewards {
     if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
     this.pose();
     if(back<packing.tuck && this.retreat>=packing.tuck)
-      this.noise("canvasStow",this.keeper.root.localToWorld(this.clothSoundAt.set(-.18,.77,.27)),true);
+      this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),true);
   }
   private readonly keeperFloor=(x:number,z:number)=>{
     const footZ=this.keeper.root.position.z+z;
@@ -383,7 +384,8 @@ export class BossRewards {
     // planted limbs propel the body through. Contacts share this displacement.
     const walk=traverse-.018*Math.sin(traverse*tau*2);
     const sheet=ease(a,canvasDown,6.87)*(1-ease(b,packing.grip,packing.rolled));
-    const working=ease(a,5.02,5.53)*(1-ease(b,packing.rolled,packing.stowed));
+    const liftRoll=ease(b,packing.rolled,packing.tuck);
+    const working=ease(a,5.02,5.53)*(1-liftRoll);
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
     this.lift.pose(lift,open,trembling*liftRattle*Math.sin(a*47),a>=2.62 && b<packing.shut);
     // Release on the first visible upward travel past the initial ground shake.
@@ -401,12 +403,15 @@ export class BossRewards {
     }
     attr.needsUpdate=true;
     this.cloth.visible=sheet>.008;
-    this.roll.visible=walk>.94;
+    this.roll.visible=walk>.94 && b<packing.stowed;
     const r=.050+.082*Math.sqrt(1-sheet);
     this.roll.position.set((sheet-.5)*2.60,.06+r,clothZ+.5*clothLength);
-    this.roll.scale.set(r,r,1);this.roll.rotation.z=-sheet*21;
+    this.roll.scale.set(r,r,1);this.roll.rotation.set(0,0,-sheet*21);
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
-      this.keeperFloor,b>=0);
+      this.keeperFloor,b>=0,b>packing.rolled && b<packing.back+.23 ? {
+        roll:this.roll,lift:liftRoll,feed:ease(b,packing.tuck,packing.stowed),
+        release:ease(b,packing.stowed,packing.back+.23),
+      }:undefined);
     for(const {id,model,shadow,inHand,reveal,offset} of this.slots){
       model.visible=id!==this.claimed && this.cloth.visible;
       shadow.visible=model.visible && !inHand;

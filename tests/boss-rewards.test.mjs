@@ -267,14 +267,48 @@ test("the keeper sounds the ground contact, gathering roll and jacket tuck once 
     advance(1.90);
     assert.equal(stage.canvasCoverage,0);
     assert.deepEqual(cues.map(c=>c.name),["canvasPlace","canvas"]);
-    advance(.20);
+    advance(.95);
     assert.deepEqual(cues.map(c=>c.name),["canvasPlace","canvas","canvasStow"]);
-    assert.ok(cues[2].at.y>cues[0].at.y+.55);
-    advance(5);
+    assert.ok(cues[2].at.distanceTo(stage.keeper.coatPocket(new Vector3()))<.01);
+    advance(6);
     assert.equal(cues.length,3);
     cues.length=0;
     stage.open(owned,new Vector3(-5,0,11),-.76);
   }
+});
+
+test("the keeper carries the roll to his coat, feeds it through both hands and only then backs away",async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(),owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  stage.update(8);
+  assert.ok(stage.select(stage.slots[0].id,owned));
+  const {keeper,roll}=stage, start=keeper.root.position.clone();
+  const near=()=>roll.localToWorld(new Vector3(0,0,-.605));
+  const palm=side=>keeper.root.getObjectByName(side+" upper hand").localToWorld(new Vector3(0,-.033,.080));
+  let last,extent=1;
+  for(let frame=1;frame<=240;frame++){
+    stage.update(1/60);
+    const t=frame/60;
+    if(t<1.83)continue;
+    if(t<3.48){
+      assert.ok(roll.visible && keeper.root.position.distanceTo(start)<1e-5);
+      const point=near();
+      assert.ok(palm("left").distanceTo(point)<.16);
+      if(last)assert.ok(point.distanceTo(last)<.075);
+      last=point;
+      if(t<2.82)assert.equal(roll.scale.z,1);
+      else {
+        assert.ok(point.distanceTo(keeper.coatPocket(new Vector3()))<.001);
+        assert.ok(palm("right").distanceTo(roll.localToWorld(new Vector3(0,0,.40)))<.16);
+        assert.ok(roll.scale.z<=extent);
+        extent=roll.scale.z;
+      }
+    }else assert.equal(roll.visible,false);
+  }
+  assert.ok(extent<.005 && keeper.root.position.z<start.z);
 });
 
 test("rewards pulse on the open canvas, dim during pickup and relight after a cancelled approach", async t => {
@@ -367,7 +401,7 @@ test("the canopy spotlight switches at full extension and covers the reward slot
   }
   stage.update(5);
   assert.ok(stage.select(stage.slots[0].id,owned));
-  stage.update(4.6);assert.ok(light.intensity>0);
+  stage.update(6.3);assert.ok(light.intensity>0);
   stage.update(.2);assert.equal(light.intensity,0);
   assert.equal(lampUniforms.lampSource.value.w,0);
 });

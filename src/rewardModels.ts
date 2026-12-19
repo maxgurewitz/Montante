@@ -421,6 +421,8 @@ function crawlContact(distance:number, offset:number, side:number, hand:boolean,
 
 type KeeperSide={side:number;leg:Limb;support:KeeperArm;working:KeeperArm};
 
+type StowCanvas={roll:T.Group;lift:number;feed:number;release:number};
+const pocket=v(-.16,.16,.123);
 export class LiftKeeper {
   readonly root=new T.Group();
   readonly bones:{node:T.Mesh}[]=[];
@@ -455,8 +457,39 @@ export class LiftKeeper {
     this.root.traverse(node=>{if(node instanceof T.Mesh)this.bones.push({node});});
   }
 
+  coatPocket(out:T.Vector3){
+    return this.trunk.localToWorld(out.copy(pocket));
+  }
+
+  // Work in the keeper's frame. The near spindle travels from the left
+  // hand to the lapel. The other end swings across for the right hand.
+  private gather({roll,lift,feed,release}:StowCanvas){
+    const near=roll.position.clone().sub(this.root.position);
+    near.z-=.605;
+    const mouth=pocket.clone().applyMatrix4(this.trunk.matrix);
+    near.lerp(mouth,lift);
+    const arc=Math.sin(lift*Math.PI);
+    near.y+=.16*arc;
+    near.z+=.31*arc;
+    const yaw=.95*lift-.12*feed, pitch=-.065*lift-.17*arc+.06*feed;
+    const axis=v(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+    // Only the portion outside the coat remains visible. The opening
+    // stays put while the guiding hand feeds the free end into it.
+    const length=1.21*(1-feed);
+    const radius=.132-.035*lift-.022*feed;
+    roll.position.copy(this.root.position).add(near).addScaledVector(axis,length*.5);
+    roll.quaternion.setFromUnitVectors(v(0,0,1),axis);
+    roll.scale.set(radius,radius,Math.max(.001,length/1.21));
+    const left=near.clone().add(v(-.018-.092*lift,.106+.034*lift,-.074+.113*lift));
+    const right=near.clone().addScaledVector(axis,length*.83).add(v(.063,radius+.056,-.041));
+    return [
+      {wrist:left,hold:1-release,turn:lift*(1-release)},
+      {wrist:right,hold:T.MathUtils.smootherstep(lift,.18,.78)*(1-release),turn:lift*(1-release)},
+    ];
+  }
+
   pose(time:number,distance:number,work:number,roll:number,presenting:number,
-       floor:(x:number,z:number)=>number, retreating=false){
+       floor:(x:number,z:number)=>number, retreating=false, canvas?:StowCanvas){
     const progress=distance/keeperTravel, moving=Math.sin(Math.PI*progress);
     const carZ=keeperCabinZ+distance;
     const spread=T.MathUtils.smootherstep(carZ,.99,1.49);
@@ -472,10 +505,18 @@ export class LiftKeeper {
       -.113+.053*load*direction+.094*labor);
     this.trunk.rotation.set(.13+.17*load+.20*labor+.10*shoulderLead,
       -.17*transfer+(roll-.5)*.66*labor+.34*shoulderLead,-.094*transfer-(roll-.5)*.11*labor-.055*shoulderLead);
+    // Straighten under the lifted roll, then lean over the pocket as the
+    // right wrist pushes home. Keep both weight-bearing hands planted.
+    const gather=canvas ? canvas.lift*(1-canvas.release) : 0;
+    this.trunk.rotation.y-=.18*gather;
+    this.trunk.rotation.x-=.08*gather;
     this.trunk.updateMatrix();
+    const handles=canvas && this.gather(canvas);
     this.head.position.set(.011*transfer,.620,.240);
     this.head.rotation.set(-.11-.106*load+.32*labor+.023*Math.sin(1.51*time),
       .13*transfer+(roll-.5)*.73*labor+.12*presenting*Math.sin(.66*time)-.23*shoulderLead,.046*transfer);
+    this.head.rotation.x+=.29*gather;
+    this.head.rotation.y+=.18*gather;
 
     for(const {side,leg,support,working} of this.sides){
       const right=side===1;
@@ -513,18 +554,25 @@ export class LiftKeeper {
       const contact=right?handoff:1-handoff;
       // The active fingers ride the near roller spindle. The other hand holds
       // a fold, then lifts far enough to clear the incoming hand at the exchange.
-      const canvasHand=v((roll-.5)*2.60+side*.035,.175+.057*(1-roll),.364);
+      const canvasHand=v((roll-.5)*2.60+side*.018,.175+.093*(1-roll),.341);
       const waiting=right?v(.34,.46,.43):v(-.39,.30,.41);
       hand.lerp(waiting.lerp(canvasHand,contact),labor);
+      const handle=handles?.[right ? 1 : 0];
+      if(right && canvas)hand.lerp(v(-.08,.48,1.12),
+        T.MathUtils.smootherstep(canvas.lift,0,.33)*(1-canvas.feed));
+      if(handle)hand.lerp(handle.wrist,handle.hold);
       const lead=.13*side*swing;
-      working.pose(socket,hand,v(side*1.06,-.48+lead,-.31),
+      const grip=.34+.21*(right?look:1-look)+.34*labor*contact-.26*presenting*(right?1:0);
+      working.pose(socket,hand,v(side*1.06,-.48+lead+.63*gather,-.31),
         v(-side*.16*spread,-.61,.86),1.94-.58*labor*contact+.23*side*swing+.13*look,
-        .34+.21*(right?look:1-look)+.34*labor*contact-.26*presenting*(right?1:0),-tucked);
+        handle ? T.MathUtils.lerp(grip,.95,handle.hold) : grip,-tucked);
       // The hand continues the diagonal of the final forearm. It pronates
       // to grip the spindle and opens sideways to present the reward.
       const forearm=hand.clone().sub(working.links[2].position).normalize();
       const aim=v(-side*.32,-.13+.29*presenting,.84).lerp(forearm,.58-.37*labor*contact).normalize();
+      aim.lerp(v(-side*.22,0,1),.86*labor*contact).normalize();
       aim.lerp(v(side*.10,-.16,1),.72*tucked).normalize();
+      if(handle)aim.lerp(right ? v(-.61,-.24,.74) : v(.84,-.49,.18),handle.turn).normalize();
       const back=v(side*(.40+.70*presenting),1-.76*presenting*(right?1:0),.04);
       const across=back.clone().cross(aim).normalize();
       working.hand.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(across,aim.clone().cross(across),aim));
