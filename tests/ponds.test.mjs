@@ -3,9 +3,10 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Scene, Vector3, Vector4 } from "three";
 
-let server,Ponds,PondLayout,RippleField,createGround,BloodSpill;
+let server,TreeField,Ponds,PondLayout,RippleField,createGround,BloodSpill;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({TreeField}=await server.ssrLoadModule("/src/trees.ts"));
   ({PondLayout,RippleField}=await server.ssrLoadModule("/src/pondField.ts"));
   ({Ponds}=await server.ssrLoadModule("/src/ponds.ts"));
   ({createGround}=await server.ssrLoadModule("/src/world.ts"));
@@ -20,6 +21,34 @@ test("the normal opening leaves the player and the keeper on dry ground beside t
   assert.ok(layout.dryClearing(new Vector3(0,0,3-3.33),forward));
   assert.ok(layout.wet(8,0));
   assert.ok(!layout.dryClearing(new Vector3(8,0,0),forward));
+});
+
+test("new openings vary the bank and oak while leaving the whole keeper approach clear",()=>{
+  const trees=new TreeField(new Scene(),0), spawn=new Vector3(0,0,3);
+  const charts=new Set(), banks=new Set(), trunks=new Set(), scales=new Set();
+  for(let i=0;i<256;i++){
+    const seed=Math.imul(i,0xd1359821);
+    const layout=new PondLayout(seed), pond=layout.site(0,0);
+    trees.drySite=layout.dryTree.bind(layout);
+    trees.reset(seed);
+    trees.update(spawn);
+    const oak=trees.slots.find(s=>s.key==="0,0").mesh;
+    assert.ok(layout.depth(oak.position.x,oak.position.z)<-2.2);
+    assert.ok(Math.abs(oak.position.x)>3 && oak.position.x*pond.x<0);
+    assert.ok(layout.dryClearing(new Vector3(0,0,-.33),new Vector3(0,0,-1)));
+    for(let z=-3.25;z<=3.5;z+=.25)for(let x=-1.5;x<=1.5;x+=.25)
+      assert.ok(layout.depth(x,z)<-.55,"dry from the far edge of the lift to the player");
+    charts.add(pond.chart);
+    banks.add(pond.z<-10 ? "far" : pond.x<0 ? "left" : "right");
+    trunks.add(Math.round(oak.position.x)+","+Math.round(oak.position.z));
+    scales.add(Math.round(100*oak.scale.x));
+    layout.site(8,8);
+    assert.deepEqual(layout.site(0,0),pond);
+    assert.deepEqual(new PondLayout(seed,true).site(0,0),new PondLayout(7189,true).site(0,0));
+  }
+  assert.equal(charts.size,4);
+  assert.equal(banks.size,3);
+  assert.ok(trunks.size>25 && scales.size>10);
 });
 
 test("the pond under the study's starting pack stays put across streaming and every tree has a dry site",()=>{

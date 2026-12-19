@@ -3913,7 +3913,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
   slamWave.reset();
-  trees.reset(terrainSeed);
+  trees.reset(terrainSeed,standardRun());
   flight = undefined;
   slamUntil = -Infinity;
   gait.special = undefined;

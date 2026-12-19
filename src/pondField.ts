@@ -1,4 +1,5 @@
 import * as T from "three";
+import { openingLayout, referenceSeed } from "./worldSeed";
 import atlasURL from "./pond-atlas.bin?url&inline";
 
 // These are the same bytes the surface shader samples. Keep the tree, bank,
@@ -14,29 +15,33 @@ export const pondMaps={
   bed:atlasBytes.subarray(bedStart,filmStart),
   film:atlasBytes.subarray(filmStart),
 };
-const span=30, originZ=-2.15, halfTile=128;
+const span=30, halfTile=128;
 const clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
 export class PondLayout {
   private readonly sites=new Map<number,ReturnType<PondLayout["generate"]>>();
-  private readonly originX:number;
+  private readonly opening;
   constructor(private readonly seed:number,study=false){
-    // The study opens in the water. Leave the starting lift and canvas dry in normal runs.
-    this.originX=study ? 8 : 12.5;
+    // Translate the entire grid with the opening so streaming, shoreline
+    // queries and rendering all agree at the boundaries of neighbouring cells.
+    this.opening=study ? {...openingLayout(referenceSeed).pond,x:8} : openingLayout(seed).pond;
   }
   private generate(i:number,j:number){
+    if(i===0 && j===0){
+      const {yaw}=this.opening;
+      return {i,j,...this.opening,c:Math.cos(yaw),s:Math.sin(yaw)};
+    }
     let state=Math.imul(i,73856093)^Math.imul(j,19349663)^this.seed^0xa750f;
     const rand=()=> (state=Math.imul(state,1664525)+1013904223>>>0)/4294967296;
-    const opening=i===0 && j===0;
-    const yaw=opening ? 0 : 2*Math.PI*rand();
-    const rx=opening ? 11.4 : 6+rand()*6;
+    const yaw=2*Math.PI*rand();
+    const rx=6+rand()*6;
     return {
-      i,j, x:this.originX+i*span+(opening?0:4*(rand()-.5)), z:originZ+j*span+(opening?0:4*(rand()-.5)),
-      rx,rz:opening?9.9:rx*(.68+.32*rand()), yaw, c:Math.cos(yaw),s:Math.sin(yaw),
-      chart:opening ? 0 : Math.floor(rand()*4),
+      i,j, x:this.opening.x+i*span+4*(rand()-.5), z:this.opening.z+j*span+4*(rand()-.5),
+      rx,rz:rx*(.68+.32*rand()), yaw, c:Math.cos(yaw),s:Math.sin(yaw),
+      chart:Math.floor(rand()*4),
     };
   }
-  column(x:number){return Math.round((x-this.originX)/span);}
-  row(z:number){return Math.round((z-originZ)/span);}
+  column(x:number){return Math.round((x-this.opening.x)/span);}
+  row(z:number){return Math.round((z-this.opening.z)/span);}
   site(i:number,j:number){
     const key=(i&7)+8*(j&7);
     let site=this.sites.get(key);

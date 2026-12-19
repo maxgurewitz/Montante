@@ -1,5 +1,5 @@
 import { bakedBytes, treeSeeds } from "./lightingBake";
-import { referenceSeed } from "./worldSeed";
+import { openingLayout, referenceSeed } from "./worldSeed";
 import * as T from "three";
 import type { Blow } from "./sever";
 import { BladeVolume } from "./swordHitbox";
@@ -199,6 +199,7 @@ export class TreeField {
   private time = 0;
   private cellX=Infinity;
   private cellZ=Infinity;
+  private openingOak=openingLayout(referenceSeed).oak;
   private placementSeed=0x97ab343;
   drySite?: (position:T.Vector3)=>void;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
@@ -239,10 +240,10 @@ export class TreeField {
       slot.model=model; mesh.geometry=model.geometry;mesh.material=model.material;slot.shadow=model.shadow;
       const start=x===0 && z===0;
       const offX=(rand()-.5)*spacing*.55,offZ=(rand()-.5)*spacing*.55;
-      mesh.position.set(start?-3.65:x*spacing+offX,this.floor,start?1.65:z*spacing+offZ);
+      mesh.position.set(start?this.openingOak.x:x*spacing+offX,this.floor,start?this.openingOak.z:z*spacing+offZ);
       this.drySite?.(mesh.position);
       mesh.rotation.y=rand()*tau;
-      mesh.scale.setScalar(start?.88:.76+.39*rand());
+      mesh.scale.setScalar(start?this.openingOak.scale:.76+.39*rand());
       mesh.updateMatrix();
       slot.placement.copy(mesh.matrix);
       const saved=this.damage.get(key);
@@ -398,7 +399,8 @@ export class TreeField {
     this.leaves.update(dt);
   }
 
-  reset(seed=referenceSeed){
+  reset(seed=referenceSeed,varyOpening=true){
+    this.openingOak=openingLayout(varyOpening ? seed : referenceSeed).oak;
     // Vary placement and choice among the baked oak models, never their geometry.
     this.placementSeed=0x97ab343 ^ referenceSeed ^ seed;
     this.time=0;this.damage.clear();this.beginCut();this.chips.reset();this.leaves.reset();
