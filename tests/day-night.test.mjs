@@ -174,11 +174,32 @@ test("cloned actors share the terrain's moving cloud field and light direction",
   }
 });
 
-test("fighter lighting and shadow projection follow the sky at every selectable minute",async()=>{
+async function lightingBake(){
   const {unpackLighting}=await server.ssrLoadModule("/src/atmosphere.ts");
-  const {minuteStride,fighterGrid}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
   const bytes=gunzipSync(readFileSync(new URL("../src/atmosphere.bin",import.meta.url)));
-  const {minutes,fighter}=unpackLighting(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+  return unpackLighting(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+}
+
+test("high sun keeps broad clearings and shades the requested portion of the map",async()=>{
+  const {atmosphereCycle}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  const {data,width,height}=(await lightingBake()).field.image;
+  const area=width*height;
+  for(const [layer,stop] of atmosphereCycle.entries()){
+    if(stop.minute<540 || stop.minute>900)continue;
+    let shaded=0,clear=0;
+    for(let i=0;i<area;i++){
+      const shade=data[2*(layer*area+i)]/255;
+      if(shade>stop.shade*.5)shaded++;
+      if(shade<.05)clear++;
+    }
+    assert.ok(Math.abs(shaded/area-stop.cover/100)<.02);
+    assert.ok(clear/area>.35);
+  }
+});
+
+test("fighter lighting and shadow projection follow the sky at every selectable minute",async()=>{
+  const {minuteStride,fighterGrid}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  const {minutes,fighter}=await lightingBake();
   const clock=new DayNightCycle();
   const [angles,rows,depth]=fighterGrid;
   assert.equal(minutes.length,1440*minuteStride);

@@ -32,6 +32,12 @@ function tile(fn,x,y){
 const density=(x,y)=>.76*noise(x/48+.38,y/48+.57,0)+.24*noise(x/32+.12,y/32+.28,1);
 const coords=Array.from({length:size},(_,i)=>((i+.5)/size-.5)*span);
 const bank=coords.flatMap(y=>coords.map(x=>tile(density,x,y)));
+// Smaller, broken clouds cross the playable area more often under high sun.
+// Use a percentile of the actual field so e.g. 28% cover doesn't collapse
+// into a few isolated dark pixels when the noise has a narrow distribution.
+const cumulus=(x,y)=>.34*density(x,y)+.52*noise(x/18+.67,y/18+.26,0)+.14*noise(x/10+.4,y/10+.77,1);
+const highSun=coords.flatMap(y=>coords.map(x=>tile(cumulus,x,y)));
+const ranked=highSun.slice().sort((a,b)=>a-b);
 const [angles,rows,depth]=fighterGrid;
 const bytes=Buffer.alloc(size*size*2*atmosphereCycle.length+angles*rows*depth*4+1440*minuteStride*4);
 // Six significant bits compress well and still upload directly as linear RG8.
@@ -39,6 +45,8 @@ const quantize=value=>Math.round(Math.round(63*value)*255/63);
 let k=0;
 for(const stop of atmosphereCycle){
   const {x:dx,y:dy}=stop.direction;
+  const midday=smoothstep(stop.minute,384,480)*(1-smoothstep(stop.minute,900,1059));
+  const threshold=ranked[Math.round((ranked.length-1)*(1-stop.cover*.01))];
   function opening(x,y){
     const u=(x*dx+y*dy)*.004+.42,v=(y*dx-x*dy)*.139+.35;
     const slit=.34*noise(u,v,0)+.46*noise(u,v,1)+.20*noise(u,v,2);
@@ -47,7 +55,9 @@ for(const stop of atmosphereCycle){
   }
   let i=0;
   for(const y of coords)for(const x of coords){
-    const cover=smoothstep(bank[i++]+(stop.cover*.01-.5)*1.38,.36,.66);
+    const broad=smoothstep(bank[i]+(stop.cover*.01-.5)*1.38,.36,.66);
+    const broken=smoothstep(highSun[i++],threshold-.095,threshold+.095);
+    const cover=lerp(broad,broken,midday);
     // Red attenuates the direct source. Green carries the remaining light
     // through sun-aligned gaps, including the dust lit through those openings.
     bytes[k++]=quantize(cover*stop.shade);
