@@ -1,4 +1,5 @@
 import { bakedBytes, treeSeeds } from "./lightingBake";
+import { referenceSeed } from "./worldSeed";
 import * as T from "three";
 import type { Blow } from "./sever";
 import { BladeVolume } from "./swordHitbox";
@@ -198,6 +199,7 @@ export class TreeField {
   private time = 0;
   private cellX=Infinity;
   private cellZ=Infinity;
+  private placementSeed=0x97ab343;
   drySite?: (position:T.Vector3)=>void;
   constructor(private readonly scene:T.Scene,private readonly floor:number){
     this.models=treeSeeds.map(seed=>{
@@ -232,7 +234,7 @@ export class TreeField {
       const slot=this.slots[wrap(x)+3*wrap(z)], mesh=slot.mesh, key=x+","+z;
       if(slot.key===key)continue;
       slot.release?.(); slot.release=undefined; slot.key=key; slot.settled=false;
-      const rand=seeded(Math.imul(x,73856093)^Math.imul(z,19349663)^0x97ab343);
+      const rand=seeded(Math.imul(x,73856093)^Math.imul(z,19349663)^this.placementSeed);
       rand(); const model=this.models[Math.floor(rand()*this.models.length)];
       slot.model=model; mesh.geometry=model.geometry;mesh.material=model.material;slot.shadow=model.shadow;
       const start=x===0 && z===0;
@@ -396,7 +398,9 @@ export class TreeField {
     this.leaves.update(dt);
   }
 
-  reset(){
+  reset(seed=referenceSeed){
+    // Vary placement and choice among the baked oak models, never their geometry.
+    this.placementSeed=0x97ab343 ^ referenceSeed ^ seed;
     this.time=0;this.damage.clear();this.beginCut();this.chips.reset();this.leaves.reset();
     this.cellX=Infinity;
     for(const slot of this.slots){slot.key="";slot.canopy.reset(0);slot.release?.();slot.release=undefined;}

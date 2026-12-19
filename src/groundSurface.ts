@@ -55,6 +55,11 @@ class GroundCover {
     this.texture.wrapS = this.texture.wrapT = T.RepeatWrapping;
   }
 
+  setSeed(seed:number){
+    this.seed=seed;
+    this.left=this.bottom=Infinity;
+  }
+
   private readonly nearby=new Uint8Array(16);
 
   private write(x: number, z: number, data=this.data, i=((z & mask)*span + (x & mask))*4) {

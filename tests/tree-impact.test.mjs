@@ -12,6 +12,17 @@ before(async () => {
 });
 after(async () => { await server?.close(); });
 
+test("a run seed changes tree placements and replays them at the same location", () => {
+  const layout = seed => {
+    trees.reset(seed);
+    trees.update(new Vector3());
+    return trees.slots.map(slot => slot.mesh.position.toArray());
+  };
+  const original = layout(7189);
+  assert.notDeepEqual(layout(848), original);
+  assert.deepEqual(layout(7189), original);
+});
+
 test("a thrown stone meets the standing trunk at flight height and clears its crown", () => {
   trees.update(new Vector3());
   const {placement,model}=trees.slots[4];

@@ -287,6 +287,35 @@ test("mud retains a darker pigment and more film in clod hollows, with its own b
   }finally{for(const texture of Object.values(detail))texture.dispose();}
 });
 
+test("fresh runs avoid the last seed while explicit seeds survive restarts",async t=>{
+  const {nextWorldSeed}=await server.ssrLoadModule("/src/worldSeed.ts");
+  t.mock.method(Math,"random",()=>.25);
+  const first=nextWorldSeed(null);
+  assert.notEqual(nextWorldSeed(null,first),first);
+  for(const value of ["","  ","invalid","Infinity"])assert.equal(nextWorldSeed(value),first);
+  for(const seed of [0,-42,7189])assert.equal(nextWorldSeed(String(seed),seed),seed);
+});
+
+test("restarting in the same cell refreshes both the ground map and grass",async()=>{
+  const {createGround}=await server.ssrLoadModule("/src/world.ts");
+  const {Scene}=await import("three");
+  const scene=new Scene(),ground=createGround(scene,7189);
+  const texture=ground.cover.texture, grass=ground.turf.mesh;
+  function layout(seed){
+    ground.setSeed(seed);
+    ground.update(0,0);
+    return {map:texture.image.data.slice(),tufts:grass.instanceMatrix.array.slice(0,grass.count*16)};
+  }
+  try{
+    const original=layout(7189), next=layout(-42);
+    assert.notDeepEqual(original.map,next.map);
+    assert.notDeepEqual(original.tufts,next.tufts);
+    assert.deepEqual(layout(7189),original);
+  }finally{
+    for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
+  }
+});
+
 test("tufts and turf agree on green and worn patches as the terrain streams past the player",async()=>{
   const {groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts");
   const {createGround}=await server.ssrLoadModule("/src/world.ts");

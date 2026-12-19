@@ -3,7 +3,8 @@ import { dayNight } from "./dayNight";
 import { cloudShader, shadowProjection, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
 import fieldURL from "./atmosphere.bin?url";
-import { atmosphereAt, atmosphereCycle, cloudSize, fighterGrid, minuteStride } from "./atmosphereCycle";
+import { atmosphereAt, atmosphereCycle, cloudSize, cloudSpan, fighterGrid, minuteStride } from "./atmosphereCycle";
+import { referenceSeed } from "./worldSeed";
 
 async function loadCloudMaps(){
   const response=await fetch(fieldURL);
@@ -170,10 +171,12 @@ export class Atmosphere {
     this.reset();
   }
 
-  reset(){
+  reset(seed=referenceSeed){
     weather.enabled=false;
     shadowProjection.value=dayNight.shadowSlope;
-    weather.drift.set(0,0);
+    // Shift the seamless bank without changing its bake or the time presets.
+    const phase=Math.imul(seed ^ referenceSeed,0x9e3779b1);
+    weather.drift.set(phase & 65535,phase >>> 16).multiplyScalar(cloudSpan/65536);
     this.uniforms.seconds.value=0;
     this.motes.visible=false;
     this.composite.shaftsOn.value=false;

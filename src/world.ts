@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLightShader } from "./fairyLight";
 import { grassPigmentShader, groundSurface } from "./groundSurface";
+import { referenceSeed } from "./worldSeed";
 
 export const groundY = -0.035;
 
@@ -47,7 +48,7 @@ function grassTuft() {
   return g;
 }
 
-export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
+export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosition=new THREE.Vector3(0,-1000,0), hatch = new THREE.Vector4(0,0,0,0), canvasClearing = new THREE.Vector3()) {
   const { material, cover, samplePatches, sampleSurface, lampUniforms } = groundSurface(seed,fairyPosition,hatch);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(512, 512), material);
   ground.rotation.x = -Math.PI / 2;
@@ -153,10 +154,18 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     grass.instanceMatrix.needsUpdate = true;
     habitat.needsUpdate = true;
   }
+  function setSeed(next:number){
+    if(next===seed)return;
+    // Refill the current cell in place. Footsteps, shadows and the lift
+    // still refer to these same samplers, textures and grass instances.
+    seed=next;
+    cover.setSeed(seed);
+    lastX=lastZ=Infinity;
+  }
   function setPonds(depth?: (x:number,z:number)=>number){
     if(!depth && !cover.pondDepth)return;
     cover.setPonds(depth);
     lastX=lastZ=Infinity;
   }
-  return {update,setPonds,sampleSurface,lampUniforms,material,turf,cover,samplePatches,hatch,canvasClearing};
+  return {update,setSeed,setPonds,sampleSurface,lampUniforms,material,turf,cover,samplePatches,hatch,canvasClearing};
 }

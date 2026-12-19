@@ -83,6 +83,7 @@ import { GameSound } from "./gameSound";
 import { FordScore, fieldMusic, entranceSeconds as scoredEntranceSeconds } from "./ford";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
+import { nextWorldSeed } from "./worldSeed";
 import { Meadow } from "./meadow";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
@@ -127,12 +128,12 @@ const cameraHeight = 12.5,
   lookAhead = 1.1;
 const keeperBaseRange = Math.hypot(cameraHeight-cameraAimHeight,cameraBack+lookAhead);
 const query = new URLSearchParams(location.search);
-const worldSeed = Number(query.get("seed") ?? 7189);
+const seedOverride=query.get("seed");
+let terrainSeed=nextWorldSeed(seedOverride);
 const fairy = new Fairy();
 fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
-const terrainSeed=Number.isFinite(worldSeed) ? worldSeed | 0 : 7189;
 const ground=createGround(scene,terrainSeed,fairy.root.position,liftOpening,clothClearing);
 const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,turf}=ground;
 const trees = new TreeField(scene,groundY);
@@ -3726,6 +3727,10 @@ function clearEnemies() {
   waveStruck.clear();
 }
 function reset(startWave = fixture?.wave ?? 1) {
+  // The ready screen already shows the world for the upcoming run.
+  if(mode!=="ready")terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+  ground.setSeed(terrainSeed);
+  game.dataset.seed=String(terrainSeed);
   rollFeedback.textContent="Back roll";
   ponds?.dispose();
   ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
@@ -3733,7 +3738,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   if(ponds)scene.add(ponds.mesh);
   pondEnemies.checked=!atmosphereStudy();
   if(devFixtures && atmosphereStudy())atmosphere??=new Atmosphere(scene,shadows);
-  atmosphere?.reset();
+  atmosphere?.reset(terrainSeed);
   resolve.setAtmosphere(atmosphereStudy() ? atmosphere : undefined);
   nextSkidSplash=0;
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
@@ -3801,7 +3806,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
   slamWave.reset();
-  trees.reset();
+  trees.reset(terrainSeed);
   flight = undefined;
   slamUntil = -Infinity;
   gait.special = undefined;
