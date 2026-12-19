@@ -1538,7 +1538,7 @@ function strike(x: number, z: number) {
   let heading = hero.root.rotation.y;
   if (directional) {
     heading = stickHeading(x, z);
-    if (!flight && !reward && ownedRewards.has("wheellock") && pistol?.begin(clock,heading,enemies)) return true;
+    if (!flight && !reward && ownedRewards.has("wheellock") && !controls.moving && pistol?.begin(clock,heading,enemies)) return true;
   } else {
     let best = 3.6 + (hero.bladeTip.position.y - greatsword.tip);
     const target=encounterBoss()?.aimPoint(player,best,withinArmReach);
@@ -1754,6 +1754,7 @@ const controls = new Controls(
   leap,
   traceAttack,
   releaseAttackCircle,
+  () => pistol?.cancelAim(clock),
 );
 action.onclick = launch;
 el("main-menu").onclick = () => {
@@ -1864,7 +1865,7 @@ function fallMotion(actor:Figure|Chimera):FallMotion{
   const drive=new T.Vector3(observedPlayerVelocity.x,0,observedPlayerVelocity.y).clampLength(0,10);
   return {history:poseHistory,drive,away,contact:fallContact};
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ranged?:{strike:number;damage:number}) {
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ranged?:{strike:number;damage:number;slamStagger?:boolean}) {
   const carry=ranged ? 1 : attack.carry;
   e.hp = Math.max(0, e.hp - (ranged?.damage ?? 1));
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
@@ -1893,7 +1894,10 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ra
       0.48 * carry +
       0.23 * T.MathUtils.clamp(blow.speed / 30, 0, 1);
     const response = force / Math.pow(mass, 0.78);
-    const direction = new T.Vector2(blow.travel.x, blow.travel.z);
+    // Use the reaction of a vertical jumping strike for a pistol hit.
+    // Preserve the bullet's actual travel for wounds and lethal impacts.
+    const reaction = ranged?.slamStagger ? new T.Vector3(0,-1,0) : blow.travel;
+    const direction = new T.Vector2(reaction.x, reaction.z);
     // A descending blow primarily buckles the knees; its small horizontal
     // component pushes away from the attacker rather than following noise.
     const lateral = Math.min(1, direction.length());
@@ -1907,7 +1911,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ra
       .multiplyScalar(lateral)
       .addScaledVector(outward.normalize(), 0.28 + 0.72 * (1 - lateral))
       .normalize();
-    staggerEnemy(e,direction,response,lateral,Math.max(0,-blow.travel.y));
+    staggerEnemy(e,direction,response,lateral,Math.max(0,-reaction.y));
     if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Hurt");
     if(e.fig.acidMouth)sound.vultureCall(e.fig.root.position,e.fig.acidMouth,"Hurt");
     if(e.fig.archer){
@@ -2129,7 +2133,7 @@ function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
   const plane=new T.Plane().setFromNormalAndCoplanarPoint(across.cross(travel).normalize(),contact);
   const blow:Blow={point:contact,travel,sweep:[patch],plane,speed:32,edgeFraction:.5,edgeSide:1};
   if(hit && e.hp>pistolStats.damage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,pistolStats.damage);
-  damageEnemy(e,travel.x,travel.z,1,blow,{strike:round.strike,damage:pistolStats.damage});
+  damageEnemy(e,travel.x,travel.z,1,blow,{strike:round.strike,damage:pistolStats.damage,slamStagger:true});
 }
 function detonateBomb(center:T.Vector3, strike:number) {
   const {radius,staggerRadius}=bombs.blast;
@@ -2607,6 +2611,8 @@ function updateHero(dt: number) {
   }
   if(pickup || reward?.waitingForOpeningLift) motion.set(0,0);
   else controls.movement(motion);
+  // Releasing one of two opposing controls can also start movement.
+  if (pistol?.lifting && motion.lengthSq() > .01) pistol.cancelAim(clock);
   const mx = motion.x,
     mz = motion.y;
   motion.set(
@@ -2848,7 +2854,7 @@ function updateHero(dt: number) {
       (phaseStep > 0 ? normalStep/phaseStep : 1);
     gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!pistol?.active && !gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!pistol?.lifting && !gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -3068,7 +3074,7 @@ function updateHero(dt: number) {
     } else clearBombCast();
   }
   gait.pistol=pistol?.poseAt(clock);
-  if(gait.pistol)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
+  if(gait.pistol && pistol?.lifting)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
   gait.wheelGuard = wheelingEnabled() && swing < 0 &&
     !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);

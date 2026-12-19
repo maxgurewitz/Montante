@@ -112,6 +112,8 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
 
 export class Controls {
   readonly move = new Vector2();
+  private readonly moveSample = new Vector2();
+  get moving(){return this.movement(this.moveSample).lengthSq()>.01;}
   readonly blade = new Vector2();
   private leapHeld = false;
   get jumpHeld() { return this.leapHeld || this.keys.has("Space"); }
@@ -127,6 +129,7 @@ export class Controls {
     leap: () => void,
     traceAttack: (x:number,y:number,time:number)=>void,
     releaseAttackCircle: () => void,
+    onMove: () => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -157,6 +160,7 @@ export class Controls {
         knob.style.transform =
           "translate(" + value.x * travel + "px," + value.y * travel + "px)";
         if (sword)traceAttack(value.x,value.y,event.timeStamp);
+        else if (this.moving) onMove();
         if (sword && value.length() > 0.38 && !engaged) {
           crossed = true;
           ownsWindup = strike(value.x, value.y);
@@ -231,6 +235,7 @@ export class Controls {
       if (event.repeat) return;
       const dir = aim.get(event.code);
       if (dir) strike(...dir);
+      else if (this.moving) onMove();
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
   }

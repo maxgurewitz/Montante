@@ -9,7 +9,7 @@ before(async () => {
 });
 after(() => server?.close());
 
-function setup(t) {
+function setup(t, onMove=()=>{}) {
   const view = new EventTarget(), frames = [], strikes = [];
   const pad = () => ({
     knob:{style:{}}, captured:new Set(), offsetWidth:100,
@@ -26,7 +26,7 @@ function setup(t) {
   globalThis.requestAnimationFrame = fn=>frames.push(fn);
   t.after(()=>{delete globalThis.window; delete globalThis.document; delete globalThis.requestAnimationFrame;});
   const noop = ()=>{};
-  const controls = new Controls(()=>true,noop,noop,(x,y)=>{strikes.push([x,y]); return true;},noop,noop,noop,noop);
+  const controls = new Controls(()=>true,noop,noop,(x,y)=>{strikes.push([x,y]); return true;},noop,noop,noop,noop,onMove);
   function send(type, pointerId, props={}) {
     const event = Object.assign(new Event(type,{cancelable:true}),
       {pointerId,pointerType:"touch",clientX:87,clientY:50,buttons:1},props);
@@ -36,6 +36,23 @@ function setup(t) {
   const down = (element,id,props)=>element.onpointerdown(send("pointerdown",id,props));
   return {...pads, controls, strikes, send, down, paint:()=>frames.splice(0).forEach(fn=>fn())};
 }
+
+test("a quick movement key or left-stick flick cancels aim, but center jitter and attacks do not",t=>{
+  let moves=0;
+  const {controls,move,down,send}=setup(t,()=>moves++);
+  send("keydown",0,{code:"ArrowUp"});
+  down(move,1,{clientX:52});
+  assert.equal(controls.moving,false);
+  assert.equal(moves,0);
+  send("pointermove",1);
+  assert.equal(controls.moving,true);
+  send("pointerup",1);
+  send("keydown",0,{code:"KeyA"});
+  assert.equal(controls.moving,true);
+  send("keyup",0,{code:"KeyA"});
+  assert.equal(controls.moving,false);
+  assert.equal(moves,2);
+});
 
 test("a missing pointer release clears just the lifted thumb, even with Leap held", t=>{
   const {move,blade,leap,controls,down,send,paint,strikes}=setup(t);

@@ -52,12 +52,67 @@ test("one ball pierces the line once per target, even across long frames and ene
   assert.equal(pistolStats.damage,2);
 });
 
-test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
+function equippedGun(){
   const root=new Group(), hip=new Group(), thigh=new Group();
   thigh.name="thigh-left";hip.add(thigh);root.add(hip);
   const gun=new Wheellock({root,bones:[{node:hip}],supportPalm:p=>p.set(0,1,0)});
-  const enemies=[foe(-5),foe(-12)];
   gun.equip();
+  return gun;
+}
+
+test("moving during the draw lowers the pistol without spending a shot, even just before release",()=>{
+  for(const at of [0,.075,.25,.499]){
+    const gun=equippedGun(), enemies=[foe(-5)];
+    assert.ok(gun.begin(0,0,enemies));
+    gun.poseAt(at);
+    gun.afterPose(at,()=>1,assert.fail);
+    const reach=gun.pose.reach;
+    gun.cancelAim(at);
+    gun.cancelAim(at+.04);
+    assert.equal(gun.lifting,false);
+    for(const now of [at+.06,at+.18,.75]){
+      gun.poseAt(now);
+      gun.afterPose(now,()=>1,assert.fail);
+      gun.update(.2,now,enemies,assert.fail);
+      assert.equal(gun.remaining(now),0);
+      assert.equal(gun.effects.root.visible,false);
+      assert.ok(gun.pose.reach<=reach);
+    }
+    assert.equal(gun.active,false);
+    assert.ok(gun.begin(.8,0,enemies));
+  }
+});
+
+test("a fresh attack can interrupt lowering and fires once after a full half second",()=>{
+  const gun=equippedGun(), enemies=[foe(-5),foe(-10)];
+  assert.ok(gun.begin(0,0,enemies));
+  gun.poseAt(.2);
+  gun.cancelAim(.2);
+  assert.ok(gun.begin(.25,0,enemies));
+  let reports=0;
+  const frame=now=>{
+    gun.poseAt(now);
+    gun.afterPose(now,()=>1,()=>++reports);
+  };
+  frame(.749);
+  assert.equal(gun.pose.reach,1);
+  assert.equal(reports,0);
+  frame(.75);
+  assert.equal(reports,1);
+  assert.equal(gun.remaining(.75),pistolStats.cooldown);
+  gun.cancelAim(.751);
+  frame(.80);
+  assert.ok(gun.pose.kick>.9);
+  gun.cancel();
+  const hits=[];
+  gun.update(.2,.95,enemies,e=>hits.push(e));
+  assert.deepEqual(hits,enemies);
+  assert.equal(reports,1);
+  assert.equal(gun.remaining(1),pistolStats.cooldown-.25);
+});
+
+test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
+  const gun=equippedGun(), enemies=[foe(-5),foe(-12)];
   assert.ok(gun.begin(0,0,enemies));
   gun.cancel();
   assert.equal(gun.remaining(.1),0);

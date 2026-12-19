@@ -59,40 +59,36 @@ function discharge(age:T.IUniform<number>){
   return new T.InstancedMesh(geometry,material,19);
 }
 
-// A narrow tracer with three unfurling ribbons of disturbed air. Their
-// ages are local to the passing shot, so the wake never leads the ball.
+// One straight tracer. The soft pressure wake broadens in place behind
+// the ball, timed to when it crossed each point along the shot.
 function wake(age:T.IUniform<number>,span:T.IUniform<number>,speed:number){
-  return new T.InstancedMesh(new T.PlaneGeometry(2,2,128,1),new T.ShaderMaterial({
+  return new T.Mesh(new T.PlaneGeometry(2,2,64,1),new T.ShaderMaterial({
     uniforms:{age,span,speed:{value:speed}},side:T.DoubleSide,transparent:true,
     blending:T.AdditiveBlending,depthWrite:false,
     vertexShader:`
       uniform float age,span,speed;
-      varying float edge,alpha,core,tip;
+      varying float edge,t,tip;
       void main(){
-        float i=float(gl_InstanceID);
-        core=1.-step(.5,i);
         float d=uv.x*min(span,age*speed);
-        float t=max(0.,age-d/speed);
-        float a=5.2*d+2.094*i-7.*t;
-        float radius=(.05+.25*(1.-exp(-9.*t)))*smoothstep(.0,1.,d)*(1.-core);
-        vec3 world=vec3(radius*cos(a),radius*sin(a),-d);
-        vec4 eye=modelViewMatrix*vec4(world,1.);
+        t=max(0.,age-d/speed);
+        tip=1.-smoothstep(0.,.017,t);
+        vec4 eye=modelViewMatrix*vec4(0.,0.,-d,1.);
         vec2 axis=(modelViewMatrix*vec4(0.,0.,-1.,0.)).xy;
-        edge=position.y;
-        tip=1.-smoothstep(.0,.017,t);
-        float width=mix(.022+.038*t,.028+.05*tip,core);
-        eye.xy+=edge*width*normalize(vec2(-axis.y,axis.x)+vec2(.00001));
+        edge=position.y*(.11+.08*tip+.32*t);
+        eye.xy+=edge*normalize(vec2(-axis.y,axis.x)+vec2(.00001));
         gl_Position=projectionMatrix*eye;
-        alpha=mix(.43*(1.-smoothstep(.038,.43,t))*(.67+.33*sin(a*.61+i)),
-          (.61+tip)*(1.-smoothstep(0.,.26,t)),core);
       }`,
     fragmentShader:`
-      varying float edge,alpha,core,tip;
+      varying float edge,t,tip;
       void main(){
+        float core=1.-smoothstep(0.,.029+.043*tip,abs(edge));
+        float air=1.-smoothstep(0.,.11+.32*t,abs(edge));
+        float alpha=core*(.61+tip)*(1.-smoothstep(0.,.26,t))
+                    +air*.19*(1.-smoothstep(.02,.38,t));
         vec3 tone=mix(vec3(.63,.82,.94),vec3(1.,.85,.58)+tip,core);
-        gl_FragColor=vec4(tone,alpha*(1.-smoothstep(.04,1.,abs(edge))));
+        gl_FragColor=vec4(tone,alpha);
       }`
-  }),4);
+  }));
 }
 
 export class PowderShot {
@@ -101,7 +97,7 @@ export class PowderShot {
   private readonly span={value:0};
   private readonly trail;
   private born=0;
-  constructor(speed:number){
+  constructor(private readonly speed:number){
     const smoke=discharge(this.age);
     this.trail=wake(this.age,this.span,speed);
     smoke.frustumCulled=this.trail.frustumCulled=false;
@@ -119,7 +115,7 @@ export class PowderShot {
   }
   update(now:number){
     this.age.value=now-this.born;
-    this.trail.visible=this.age.value<.68;
+    this.trail.visible=this.age.value<this.span.value/this.speed+.38;
     this.root.visible=this.age.value<1.8;
   }
 }
