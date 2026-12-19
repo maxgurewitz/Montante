@@ -3,13 +3,12 @@ import { after, before, mock, test } from "node:test";
 import { Group, Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, Figure, DeathFX, PoseHistory, RagdollStudy, bestiary;
+let server, Figure, DeathFX, PoseHistory;
 before(async()=>{
   mock.method(TextureLoader.prototype,"load",()=>new Texture());
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts"));
-  ({PoseHistory,RagdollStudy}=await server.ssrLoadModule("/src/ragdollStudy.ts"));
-  ({bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
+  ({PoseHistory}=await server.ssrLoadModule("/src/weightedRagdoll.ts"));
 });
 after(async()=>{mock.restoreAll();await server?.close();});
 
@@ -29,7 +28,7 @@ test("a point leaving a rotating, airborne limb inherits its own velocity",()=>{
   assert.ok(v.y>2.9 && v.z<0);
 });
 
-function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false,original=false}={}){
+function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false}={}){
   const rig=new Figure(true,form),scene=new Scene(),events=[];
   scene.add(rig.root);
   rig.animate(0,0,-1,1,0);
@@ -38,37 +37,45 @@ function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut
   const a=new Triangle(...[[-2,-2],[2,-2],[2,2]].map(([x,z])=>point.clone().add(new Vector3(x,0,z))));
   const b=new Triangle(a.a,a.c,point.clone().add(new Vector3(-2,0,2)));
   const blow={point,travel,speed,plane,sweep:cut?[a,b]:[]};
-  const study=original?undefined:new RagdollStudy(new PoseHistory(),drive,new Vector3(0,0,-1),
-    bestiary[form].sizeClass,(p,v,strength)=>events.push({p,v,strength}));
-  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,study);
+  const motion={history:new PoseHistory(),drive,away:new Vector3(0,0,-1),
+    contact:(p,v,strength,boss)=>events.push({p,v,strength,boss})};
+  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,motion);
+  const center=()=>{
+    const sum=new Vector3();
+    let mass=0;
+    for(const point of body.points){
+      sum.addScaledVector(point.p,point.mass);
+      mass+=point.mass;
+    }
+    return sum.divideScalar(mass);
+  };
   const part=name=>body.fragments.find(f=>f.node.name===name).end.p;
   function advance(steps){
     for(let i=0;i<steps;i++)body.update(1/60);
     return body.points.map(p=>p.p.toArray());
   }
-  return {body,study,part,events,advance,scene};
+  return {body,center,part,events,advance,scene};
 }
 
 test("heavy foes pivot over a planted foot before a staggered, forceful landing",()=>{
   for(const form of [0,6]){
-    const {body,study,part,advance,events,scene}=strike(form);
+    const {body,center,part,advance,events,scene}=strike(form);
     try{
-      const x=study.focus.x, shoulder=part("spine").x, foot=part("foot-left").x;
+      const x=center().x, shoulder=part("spine").x, foot=part("foot-left").x;
       advance(6);
       assert.ok(part("spine").x-shoulder>.3);
       assert.ok(Math.abs(part("foot-left").x-foot)<.15);
       advance(114);
-      const travel=study.focus.x-x;
+      const travel=center().x-x;
       assert.ok(events.length>=2 && events.length<=4);
       assert.ok(events.every(({p,v})=>p.y===0 && v.y<0));
       assert.ok(events.some(e=>e.strength>.65));
       const contacts=events.length;
       advance(180);
       assert.equal(events.length,contacts);
-      body.replay(false);
-      advance(120);
-      assert.equal(events.length,contacts);
-      assert.ok(travel>1.45*(study.focus.x-x));
+      assert.ok(travel>1);
+      assert.ok(events.every(e=>!e.boss));
+      assert.equal(body.caster,undefined,"retire shadows once settled");
     }finally{body.dispose();}
     assert.equal(scene.children.length,0);
   }
@@ -76,9 +83,9 @@ test("heavy foes pivot over a planted foot before a staggered, forceful landing"
 
 test("a lighter target travels farther, running adds drive, and rising and descending blows diverge",()=>{
   function sample(form,options){
-    const {body,study,advance}=strike(form,options);
-    const start=study.focus.clone();
-    try{advance(12);return study.focus.clone().sub(start);}finally{body.dispose();}
+    const {body,center,advance}=strike(form,options);
+    const start=center();
+    try{advance(12);return center().sub(start);}finally{body.dispose();}
   }
   const heavy=sample(0);
   assert.ok(sample(4).x>heavy.x*1.7);
@@ -89,19 +96,32 @@ test("a lighter target travels farther, running adds drive, and rising and desce
   assert.ok(up.y>0 && down.y<0 && down.z<-.08);
 });
 
-test("the same severed rig can replay both launches with the original physics matching gameplay",()=>{
-  const trial=strike(0,{cut:true}), game=strike(0,{cut:true,original:true});
+test("severed pieces inherit the same strike and despawn after sinking",()=>{
+  const a=strike(0,{cut:true}), b=strike(0,{cut:true});
   try{
-    assert.ok(trial.body.fragments.some(f=>f.side!==0));
-    assert.equal(game.body.replay,undefined);
-    const weighted=trial.advance(45);
-    trial.body.replay(false);
-    const original=trial.advance(45);
-    assert.deepEqual(original,game.advance(45));
-    assert.notDeepEqual(weighted,original);
-    trial.body.replay(true);
-    assert.deepEqual(trial.advance(45),weighted);
-    assert.ok(trial.body.points.every(pt=>Number.isFinite(pt.p.lengthSq()) && pt.p.y>=pt.radius-1e-6));
-  }finally{trial.body.dispose();game.body.dispose();}
-  assert.equal(trial.scene.children.length,0);
+    assert.ok(a.body.fragments.some(f=>f.side!==0));
+    assert.ok(a.body.caster && !a.body.boss);
+    assert.deepEqual(a.advance(45),b.advance(45));
+    assert.ok(a.body.points.every(pt=>Number.isFinite(pt.p.lengthSq()) && pt.p.y>=pt.radius-1e-6));
+    for(let i=0;i<600;i++)assert.ok(a.body.update(1/60));
+    assert.ok(a.body.remains.position.y<0);
+    assert.equal(a.body.update(2),false);
+  }finally{a.body.dispose();b.body.dispose();}
+  assert.equal(a.scene.children.length,0);
+});
+
+test("sharing pose history across enemies keeps their launch velocities independent",()=>{
+  const history=new PoseHistory();
+  const actors=[-1,1].map(()=>({root:new Group(), bones:[]}));
+  for(const actor of actors){
+    actor.bones.push({node:actor.root});
+    history.sample(actor,1/60);
+  }
+  actors[0].root.position.x=-.05;
+  actors[1].root.position.z=.08;
+  for(const actor of actors)history.sample(actor,1/60);
+  for(const {root} of actors){
+    const v=history.velocity(root,root.position,new Vector3());
+    assert.ok(v.distanceTo(root.position.clone().multiplyScalar(60))<1e-8);
+  }
 });

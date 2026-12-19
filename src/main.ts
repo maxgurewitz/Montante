@@ -8,7 +8,7 @@ import { Chimera, type ChimeraHead } from "./chimera";
 import { CentipedeBoss, type SegmentHit } from "./centipede";
 import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
 import { PlayerKnockdown, rollPlants } from "./playerKnockdown";
-import { PoseHistory, RagdollStudy } from "./ragdollStudy";
+import { PoseHistory, type FallMotion } from "./weightedRagdoll";
 import { DeathScene } from "./deathScene";
 import { DeathDrag } from "./deathDrag";
 import { ObstacleStumble } from "./stumble";
@@ -324,7 +324,6 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "ragdoll", label: "Ragdoll · killing blows", wave: 3 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
@@ -375,47 +374,7 @@ aimLeadControl.oninput = () => {
 const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
-const ragdollStudy = () => devFixtures && fixture?.id==="ragdoll";
-const fallAngle=()=>camera.aspect<1 ? .42 : .78;
-const fallTarget=el("fall-target") as HTMLSelectElement, fallMoving=el("fall-moving");
-const fallWeight=el("fall-weight"), fallSlow=el("fall-slow"), fallReplay=el("fall-replay") as HTMLButtonElement;
-let poseHistory:PoseHistory|undefined;
-if(devFixtures){
-  const labels=["Minotaur","Crocodile","Goat","Wolf","Hyena","Monkey","Jackal","Vulture"];
-  for(const size of ["Large","Medium","Small","Boss"]){
-    const group=document.createElement("optgroup");
-    group.label=size;
-    bestiary.forEach((animal,i)=>{
-      if(animal.sizeClass===size.toLowerCase())group.append(new Option(labels[i],String(i)));
-    });
-    if(size==="Boss")group.append(new Option("Chimera","boss"));
-    fallTarget.append(group);
-  }
-  fallTarget.onkeydown=e=>{if(e.key!=="Escape")e.stopPropagation();};
-  fallTarget.onchange=()=>{fallTarget.blur();stageFall();};
-  el("fall-next").onclick=()=>stageFall();
-  fallSlow.onclick=()=>{fallSlow.ariaPressed=String(fallSlow.ariaPressed!=="true");};
-  fallMoving.onclick=()=>{
-    const moving=fallMoving.ariaPressed!=="true";
-    fallMoving.ariaPressed=String(moving);
-    fallMoving.textContent=moving?"Moving":"Still";
-    stageFall();
-  };
-  const replay=()=>{
-    if(!ragdollStudy() || !deaths[0]?.replay)return;
-    groundDirt.reset();
-    shake=0;
-    deaths[0].replay(fallWeight.ariaPressed==="true");
-    updateGameplayCamera(1);
-  };
-  fallWeight.onclick=()=>{
-    const weighted=fallWeight.ariaPressed!=="true";
-    fallWeight.ariaPressed=String(weighted);
-    fallWeight.textContent=weighted?"Weighted":"Original";
-    replay();
-  };
-  fallReplay.onclick=replay;
-}
+const poseHistory=new PoseHistory();
 let meadow:Meadow | undefined;
 let nextGrassRustle=0, skidGrassContact=0;
 const stanceView = el("stance-view");
@@ -680,8 +639,6 @@ const ui = (state: Mode, restartMusic=false) => {
   game.toggleAttribute("data-study", studying);
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
-  game.toggleAttribute("data-ragdoll",ragdollStudy() && state==="playing");
-  el("fall-tools").hidden=!(ragdollStudy() && state==="playing");
   el("footwork-tools").hidden = !practicing;
   const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
@@ -751,7 +708,7 @@ function queueWaveLesson(touch: boolean) {
   return true;
 }
 function announceWave() {
-  if(pondStudy() || ragdollStudy())return;
+  if(pondStudy())return;
   waveLabel.textContent = "Wave " + romans(wave);
   waveEntrance?.cancel();
   waveEntrance = waveLabel.parentElement!.animate([
@@ -786,7 +743,6 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  if(ragdollStudy())return false;
   return !!boss || elderEncounterActive() || !!keeperCameraSubject();
 }
 
@@ -888,40 +844,6 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
 function spawnFirstPack() {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
 }
-function stageFall(){
-  if(!ragdollStudy())return;
-  shake=0;
-  clearEnemies();
-  fatalBossCut=undefined;
-  boss?.dispose();
-  boss=undefined;
-  bossHit=false;
-  jostledHeads.clear();
-  bossHeadsHit.clear();
-  for(const corpse of deaths)corpse.dispose();
-  deaths.length=0;
-  fallReplay.disabled=true;
-  poseHistory=new PoseHistory();
-  const large=fallTarget.value==="boss";
-  const range=large?4.35:2.15;
-  // Look across the impact so the fighter doesn't mask the knees or hips.
-  const facing=cameraYaw-fallAngle();
-  const x=player.x-range*Math.sin(facing), z=player.z-range*Math.cos(facing);
-  if(large){
-    boss=preparedBoss ?? createChimera();
-    preparedBoss=undefined;
-    boss.hp=1;
-    boss.root.position.set(x,0,z);
-    boss.root.rotation.y=facing+Math.PI;
-    scene.add(boss.root);
-    boss.update(0,player,"idle",hero.root.rotation.y,false);
-  }else{
-    const e=addEnemy(Number(fallTarget.value),x,z);
-    e.hp=1;
-    e.fig.animate(clock+e.phase,0,-1,e.attackSide,0);
-  }
-  hud();
-}
 function nextWave(staged = false, lead = 0) {
   packLead=lead;
   brushingBoss = undefined;
@@ -938,11 +860,6 @@ function nextWave(staged = false, lead = 0) {
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
-  if(ragdollStudy()){
-    queued=0;waveSize=1;
-    stageFall();
-    return;
-  }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
@@ -1679,7 +1596,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || ragdollStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1824,32 +1741,28 @@ const shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
 );
 function addCorpse(corpse:DeathFX, receiver:BloodReceiver){
-  if(corpse.study)fallReplay.disabled=false;
   if(ownedRewards.has("sanguine-amethyst"))corpse.blood.recall(receiver);
   corpse.blood.waterContact=ponds?.bleed;
   deaths.push(corpse);
 }
-function fallContact(p:T.Vector3,v:T.Vector3,strength:number){
+function fallContact(p:T.Vector3,v:T.Vector3,strength:number,isBoss:boolean){
   const radius=.33+.62*strength;
   if(ponds?.impact(p,.45+strength,radius,v.x,v.z))sound.splash(p,.45+strength);
   else groundDirt.bodyImpact(p,v,strength);
   meadow?.grid.press(p,v.x,v.z,radius*1.25,.65+strength,clock);
   sound.bodyImpact(p,strength);
-  if(!reducedMotion.matches)shake=Math.max(shake,.095*strength);
+  if(isBoss && !reducedMotion.matches)shake=Math.max(shake,.095*strength);
 }
-function trialFall(actor:Figure|Chimera){
-  if(!ragdollStudy() || !poseHistory)return;
-  const size=actor instanceof Figure ? bestiary[actor.form].sizeClass : "boss";
+function fallMotion(actor:Figure|Chimera):FallMotion{
   const away=actor.root.position.clone().sub(player).setY(0).normalize();
   const drive=new T.Vector3(observedPlayerVelocity.x,0,observedPlayerVelocity.y).clampLength(0,10);
-  return new RagdollStudy(poseHistory,drive,away,size,fallContact,fallWeight.ariaPressed==="true");
+  return {history:poseHistory,drive,away,contact:fallContact};
 }
 function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
   const ranged=bombStrike!==undefined, carry=ranged ? 1 : attack.carry;
   e.hp = Math.max(0, e.hp - (ranged ? bombDamage : 1));
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
-  shake = Math.max(shake,0.095 + 0.06 * carry);
   if (e.hp <= 0) {
     sound.endEnemyWindup(e.fig.root.position);
     if(e.fig.form===0)sound.bullCall(e.fig.root.position,e.fig.voiceHead,"Death");
@@ -1857,15 +1770,16 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
     if(e.fig.archer)sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Death");
     e.fig.gaze?.stop();
     wounds.delete(e);
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock),trialFall(e.fig)), enemyBloodReceiver);
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock),fallMotion(e.fig)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
     if (deaths.length > 14) {
-      const oldest = deaths.findIndex(corpse => !corpse.caster);
+      const oldest = deaths.findIndex(corpse => !corpse.boss);
       if (oldest >= 0) deaths.splice(oldest, 1)[0].dispose();
     }
   } else {
+    shake = Math.max(shake,0.095 + 0.06 * carry);
     sprayHit(blow, false, e.fig.wounds);
     const mass = bestiary[e.fig.form].mass;
     const force =
@@ -2051,16 +1965,14 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,lethal);
   shake=Math.max(shake,lethal ? .18 : .08);
   if(actor.dead) {
-    if(!ragdollStudy()){
-      tutorial.bossDefeated();
-      tutorialToggle.checked = tutorial.enabled;
-    }
+    tutorial.bossDefeated();
+    tutorialToggle.checked = tutorial.enabled;
     kills++;
     const pulse=killFlash.trigger(strike,clock);
     actor.wounds.highlight(pulse);
     fatalBossCut={blow,mesh,age:0,pulse};
     dialogue.clear();
-    if(!ragdollStudy())dialogue.say(fairyWords.victory);
+    dialogue.say(fairyWords.victory);
   } else {
     const receiver=fallen!==undefined && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
     sprayHit(blow, lethal, actor.wounds, receiver);
@@ -3140,7 +3052,6 @@ function updateHero(dt: number) {
 }
 type HeroHit = { strength:number; direction?:T.Vector2; weight?:StaggerImpact; staggers?:boolean };
 function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,staggers=true}:HeroHit){
-  if(ragdollStudy())return false;
   if(health===0 || clock<invincibleUntil || knockdown?.rolling)return false;
   healing.finish();
   const before=health;
@@ -3294,8 +3205,8 @@ function updateEnemies(dt: number) {
     if (fatalBossCut) {
       fatalBossCut.age += dt;
       if (fatalBossCut.age >= .085 || (!whirlwind.active && (swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end)))) {
-        if(!ragdollStudy())finishBossEncounter(boss.root.position);
-        addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse,trialFall(boss)), bossBloodReceiver);
+        finishBossEncounter(boss.root.position);
+        addCorpse(boss.createCorpse(scene,fatalBossCut.blow,fatalBossCut.mesh,fatalBossCut.pulse,fallMotion(boss)), bossBloodReceiver);
         fatalBossCut=undefined;
         boss=undefined;
       }
@@ -3303,10 +3214,11 @@ function updateEnemies(dt: number) {
     }
     const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
     boss.solid.capturePose();
-    const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0 && (!ragdollStudy() || fallMoving.ariaPressed==="true"));
+    const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
     if(hit)hurtHero(hit.damage,boss.root,{strength:1.15,direction:hit.direction,weight:hit.impact});
     if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
     else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
+    poseHistory.sample(boss,dt);
     return;
   }
   const arrowLead=fixture?.id==="jackal" ? fixtureAimLead : greatbow.aimLead;
@@ -3315,11 +3227,6 @@ function updateEnemies(dt: number) {
       dx = player.x - p.x,
       dz = player.z - p.z,
       d = Math.max(0.01, Math.hypot(dx, dz));
-    if(ragdollStudy() && fallMoving.ariaPressed!=="true"){
-      e.fig.animate(clock+e.phase,0,-1,e.attackSide,0);
-      e.fig.gaze?.track(player,dt);
-      continue;
-    }
     if (d > 35) {
       sound.endEnemyWindup(p);
       e.fig.dispose();
@@ -3627,6 +3534,7 @@ function updateEnemies(dt: number) {
     if(beak || bull || archer)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
     e.fig.gaze?.track(player,dt);
+    poseHistory.sample(e.fig,dt);
     if(meleeSide) {
       const attack=meleeAttacks[e.fig.form];
       const count=e.fig.meleePoints(meleeAfter,meleeSide,tailStrike);
@@ -3698,10 +3606,6 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if(ragdollStudy()){
-    if(!boss && !enemies.length && !deaths.length)stageFall();
-    return;
-  }
   if (fatalBossCut || elderEncounterActive() || (pondStudy() && !pondEnemies.checked)) return;
   if (packLead>0) {
     packLead=Math.max(0,packLead-dt);
@@ -3759,9 +3663,8 @@ function reset() {
   if(mode!=="ready")terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   ground.setSeed(terrainSeed);
   game.dataset.seed=String(terrainSeed);
-  poseHistory=undefined;
   ponds?.dispose();
-  ponds=standardRun() || pondStudy() || ragdollStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
+  ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
   sound.setPond(ponds ? pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
   pondEnemies.checked=true;
@@ -3871,7 +3774,7 @@ function reset() {
   stride = 0;
   dialogue.clear();
   tutorial.reset();
-  cameraYaw = ragdollStudy() ? fallAngle() : 0;
+  cameraYaw = 0;
   velocity.set(0, 0);
   releaseTurnPlant();
   gait.plant = undefined;
@@ -3883,8 +3786,7 @@ function reset() {
     carry: 0,
     brace: 0,
   });
-  if(ragdollStudy())player.set(1,0,3);
-  else if(pondStudy())player.set(8,0,1.7);
+  if(pondStudy())player.set(8,0,1.7);
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
@@ -3969,26 +3871,6 @@ function updateFootworkCamera() {
   camera.lookAt(cameraTarget);
 }
 function updateGameplayCamera(dt: number) {
-  if(ragdollStudy()){
-    const focus=deaths[0]?.study?.focus ?? boss?.root.position ?? enemies[0]?.fig.root.position ?? player;
-    const distance=Math.hypot(player.x-focus.x,player.z-focus.z);
-    const big=fallTarget.value==="boss";
-    const tall=big || bestiary[Number(fallTarget.value)].sizeClass==="large";
-    const zoom=Math.min(1,1.53*camera.aspect);
-    if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
-    desired.copy(player).lerp(focus,.53);
-    desired.y=deaths.length ? .86 : big ? 1.67 : tall ? 1.6 : 1.08;
-    cameraTarget.lerp(desired,-Math.expm1(-dt*12));
-    const back=(big ? 11.6 : tall ? 8.4 : 6.65)+Math.max(0,distance-(big ? 4 : 2.6))*.91;
-    // Keep the top of the portrait frame below the streamed terrain horizon.
-    const slope=Math.max(.53,.58/zoom);
-    // Suppress both the killing blow and the later body impacts on ordinary targets.
-    const bossShake=big && !reducedMotion.matches ? shake : 0;
-    camera.position.set(back*Math.sin(cameraYaw)+Math.sin(phase*40)*bossShake,
-      back*slope+Math.sin(phase*51)*bossShake,back*Math.cos(cameraYaw)).add(cameraTarget);
-    camera.lookAt(cameraTarget);
-    return;
-  }
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || reward?.waitingForOpeningLift) return;
   const encounter = keeperCameraSubject();
@@ -4039,7 +3921,7 @@ function renderFrame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
   const practice = mode === "playing" && footworkStudy();
   const frozen = practice && poseFrozen();
-  const slow=practice && stanceSlow.ariaPressed==="true" || ragdollStudy() && fallSlow.ariaPressed==="true";
+  const slow=practice && stanceSlow.ariaPressed==="true";
   const dt = Math.min(0.2, elapsed) * (slow ? .25 : 1);
   last = now;
   if (mode === "paused" || mode === "menu") {
@@ -4067,7 +3949,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !ragdollStudy()) {
+  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -4112,10 +3994,6 @@ function renderFrame(now: number) {
             const wait=sound.enabled && sound.volume.music>0 && sound.volume.game>0 && sound.score?.waitingForVictory;
             reward.update(step,!!pickup,wait);
           }else if(!elder)updateEnemies(step);
-          if(poseHistory && !fatalBossCut){
-            const target=boss ?? enemies[0]?.fig;
-            if(target)poseHistory.sample(target,step);
-          }
         }
         const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
         if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}

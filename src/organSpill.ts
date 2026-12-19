@@ -156,14 +156,6 @@ export class OrganSpill {
     scene.add(this.mesh);
     this.pose();
   }
-  // Only the ragdoll comparison keeps a copy of the release pose.
-  savePose() {
-    const start=this.points.map(p=>p.clone()), previous=this.last.map(p=>p.clone());
-    return ()=>{
-      this.age=this.accumulator=0;
-      this.points.forEach((p,i)=>{p.copy(start[i]);this.last[i].copy(previous[i]);});
-    };
-  }
   update(dt: number) {
     this.age += dt;
     this.accumulator += Math.min(0.08, dt);

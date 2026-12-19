@@ -17,8 +17,8 @@ import {
   bindSculpt,
   sculptLayout,
 } from "./creatureSculpt";
-import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
-import type { RagdollStudy } from "./ragdollStudy";
+import { ragdollStep, type Link, type Particle } from "./ragdollPhysics";
+import { WeightedRagdoll, type FallMotion } from "./weightedRagdoll";
 import { groundY } from "./world";
 import { jackalEarSocket, jackalOrbit, jackalChin, jackalHinge, jackalNeck, jackalSculpted } from "./jackalSculpt";
 import { JackalArcher } from "./greatbow";
@@ -2843,14 +2843,15 @@ const segmentMass: Record<string, number> = {
 
 
 export class DeathFX {
-  replay?: (weighted:boolean)=>void;
+  private readonly fall: WeightedRagdoll;
+  readonly boss:boolean;
   private age = 0;
   private accumulator = 0;
   private readonly points: Particle[] = [];
   private readonly links: Link[] = [];
   private readonly fragments: Fragment[] = [];
   private readonly remains = new THREE.Group();
-  readonly caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
+  caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
   private sinkDepth = 1;
   readonly blood: BloodSpill;
   private readonly floor: number;
@@ -2867,7 +2868,7 @@ export class DeathFX {
     incoming = new THREE.Vector3(),
     finalContact?: THREE.Mesh,
     pulse=unaccented,
-    readonly study?: RagdollStudy,
+    motion?: FallMotion,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
@@ -2875,7 +2876,9 @@ export class DeathFX {
     this.blood = new BloodSpill(scene, blow, true, pulse);
     const massScale = fig.massScale;
     scene.add(this.remains);
-    if (finalContact || study) this.caster = {root: this.remains, bones: this.fragments};
+    this.boss=fig.form===undefined;
+    this.fall=new WeightedRagdoll(fig.form===undefined ? "boss" : bestiary[fig.form].sizeClass,motion);
+    if (finalContact || motion) this.caster = {root: this.remains, bones: this.fragments};
     const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
@@ -2997,8 +3000,8 @@ export class DeathFX {
         const girth = bone.radius ? bone.radius * Math.cbrt(fraction) : clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
         const start = particle(startPos, mass, girth),
           end = particle(endPos, mass, girth * 0.85);
-        study?.track(start,bone.node,kind,incoming);
-        study?.track(end,bone.node,kind,incoming);
+        this.fall.track(start,bone.node,kind,incoming);
+        this.fall.track(end,bone.node,kind,incoming);
         const f: Fragment = {
           node,
           start,
@@ -3017,7 +3020,7 @@ export class DeathFX {
         if (bone.rib) {
           const lateral = bone.node.localToWorld(v(bone.rib)).sub(socket).multiplyScalar(Math.cbrt(fraction));
           const rib = particle(startPos.clone().add(lateral), mass * .65, girth * .8);
-          study?.track(rib,bone.node,kind,incoming);
+          this.fall.track(rib,bone.node,kind,incoming);
           connect(start, rib);
           connect(end, rib);
           f.rib = { point: rib, rest: lateral };
@@ -3037,25 +3040,12 @@ export class DeathFX {
           const base = parent.pieces.find(f => f.side === sign) ?? parent.pieces[0];
           connect(base.end, child.start);
           connect(base.start, child.start);
-          study?.brace(base.start, child.end);
+          this.fall.brace(base.start, child.end);
           if (base.rib) connect(base.rib.point, child.start);
         }
       }
     }
-    const bodies=this.applyImpact(blow, incoming);
-    if(study){
-      study.prepare(bodies,this.links,blow,massScale);
-      const resetOrgans=this.organs.map(organ=>organ.savePose());
-      const wounds=this.blood.outlets.slice();
-      this.replay=weighted=>{
-        this.age=this.accumulator=0;
-        study.rewind(weighted);
-        for(const reset of resetOrgans)reset();
-        this.blood.begin(blow,true,pulse);
-        this.blood.outlets.push(...wounds);
-        this.update(0);
-      };
-    }
+    this.fall.prepare(this.connectedPieces(),this.links,blow,massScale);
     for (const f of this.fragments) this.remains.attach(f.node);
     fig.root.removeFromParent();
     // An uncut parent may already have been reparented into the scene.
@@ -3064,7 +3054,7 @@ export class DeathFX {
       if (pieces.length === 2) bone.node.removeFromParent();
     this.update(0);
   }
-  private applyImpact(blow: Blow, incoming: THREE.Vector3) {
+  private connectedPieces() {
     // Transfer momentum once per connected piece so the joint solver cannot
     // average away a kick at the blade contact across a chain of resting limbs.
     const neighbors = new Map(this.points.map((p) => [p, [] as Particle[]]));
@@ -3078,13 +3068,11 @@ export class DeathFX {
       if (seen.has(root)) continue;
       const points = [root],
         center = new THREE.Vector3();
-      let mass = 0,
-        nearest = Infinity;
+      let mass = 0;
       seen.add(root);
       for (const p of points) {
         mass += p.mass;
         center.addScaledVector(p.p, p.mass);
-        nearest = Math.min(nearest, p.p.distanceToSquared(blow.point));
         for (const next of neighbors.get(p)!)
           if (!seen.has(next)) {
             seen.add(next);
@@ -3092,54 +3080,20 @@ export class DeathFX {
           }
       }
       center.divideScalar(mass);
-      const share = Math.pow(mass, 0.61) / (1 + 1.8 * nearest);
-      bodies.push({ points, center, mass, share });
-    }
-    const totalShare = bodies.reduce((s, b) => s + b.share, 0);
-    const impulse = clamp(blow.speed * 13, 45, 570);
-    for (const { points, center, mass, share } of bodies) {
-      const dv = Math.min(11, (impulse * share) / (totalShare * mass));
-      const kick = blow.travel.clone().multiplyScalar(dv);
-      if (bodies.length > 1) {
-        const side = Math.sign(blow.plane.distanceToPoint(center));
-        kick.addScaledVector(
-          blow.plane.normal,
-          side * Math.min(1.65, 0.23 * dv),
-        );
-      }
-      const lever = blow.point.clone().sub(center);
-      const torque = lever.cross(kick);
-      const axis = torque.clone().normalize();
-      const arm = new THREE.Vector3();
-      let inertia = 0.035 * mass;
-      for (const p of points) {
-        arm.subVectors(p.p, center).cross(axis);
-        inertia += p.mass * arm.lengthSq();
-      }
-      const spin = torque.multiplyScalar(mass / inertia).clampLength(0, 12);
-      for (const p of points) {
-        const velocity = arm
-          .subVectors(p.p, center)
-          .cross(spin)
-          .negate()
-          .add(kick)
-          .add(incoming);
-        p.previous.copy(p.p).addScaledVector(velocity, -ragdollStep);
-      }
+      bodies.push({points,center,mass});
     }
     return bodies;
   }
   update(dt: number): boolean {
-    if(this.study && this.age>=6)return true;
     this.age += dt;
     if (this.age > 12) return false;
     this.accumulator += Math.min(dt, 0.08);
-    while (this.accumulator >= 1 / 60) {
-      if (this.age < 4) {
-        if(this.study)this.study.step(this.points,this.links,this.floor);
-        else stepRagdoll(this.points,this.links,this.floor);
-      }
-      this.accumulator -= 1 / 60;
+    // Retire ordinary shadow proxies when the simulation settles. Only
+    // the much larger boss keeps casting through the final sinking phase.
+    if(this.age>=4 && !this.boss)this.caster=undefined;
+    while (this.accumulator >= ragdollStep) {
+      if (this.age < 4) this.fall.step(this.points,this.links,this.floor);
+      this.accumulator -= ragdollStep;
     }
     const axis = new THREE.Vector3();
     for (const f of this.fragments) {
