@@ -16,7 +16,9 @@ exits = {
     # Four Acts has its own bar numbers. The last act leads to the boss
     # directly, so its endings leave the bass on D under the incoming E flat.
     "dawn":     (1,  "sigh settle fifth settle sigh settle fifth settle sigh settle fifth sigh settle fifth settle settle sigh settle fifth settle fifth sigh settle"),
-    "pursuit":  (28, "skip pluck skip pluck skip pluck skip pluck skip pluck skip skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck"),
+    "pursuit":  (28, "skip pluck skip pluck skip pluck skip pluck "
+                     "sigh settle settle sigh sigh settle settle settle "
+                     "settle sigh sigh settle sigh fifth sigh settle sigh settle crest"),
     "waltz":    (59, "turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn"),
     "storm":    (86, "shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow"),
     "merchant": (9,  "dance lift dance lift dance lift"),
@@ -84,6 +86,15 @@ def close(name, bar, clock_at):
         add("vc", "A2:2 E3 F3:.5 G3:.5 A3:.5 Bb3:.5 C#4", .256)
         add("vn", "-:4 F4, A4+", .334)
         return parts, lambda t: min(t, 3) * beat / 3 + max(0, t - 3) * .229, 6
+
+    if name == "crest":
+        # At the top of the run the leading tone still needs its high D.
+        # Hold the bow into the oboe's entrance even on an early clear.
+        add("vn", "D6:4_ -:2", .346)
+        add("vc", "D3:4_ -:2", .304)
+        add("hn", "D4:3_ -:3", .217)
+        add("ti", "D3:2 -:4", .307)
+        return parts, lambda t: t * .31, 3
 
     if name in ("skip", "pluck"):
         # The pursuit ends with just the two pursuers and the pizzicato bass.

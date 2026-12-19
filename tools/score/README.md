@@ -29,7 +29,7 @@ Use [Music scenes](https://maxgurewitz.github.io/Montante/qa/?fixture=music) to 
 | Wave | Movement | Musical gesture | Time before repeating |
 | --- | --- | --- | --- |
 | 1 | First Light | Violins and cellos trade the falling F–E–D figure | 36.49 s |
-| 2 | The Pursuit | Bassoon and clarinet chase one another over plucked strings | 33.56 s |
+| 2 | The Pursuit | Bassoon and clarinet chase one another over plucked strings | 35.27 s |
 | 3 | The Hollow Waltz | Solo violin in three, with the E lowered to E flat | 39.27 s |
 | 4 | The Storm | Low strings start a chain of imitations that builds into brass and timpani | 37.64 s |
 
