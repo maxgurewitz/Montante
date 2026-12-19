@@ -1,0 +1,202 @@
+import * as T from "three";
+import { enemyAtlas } from "./enemyAtlases";
+import type { Figure } from "./figures";
+import { trouserSurface } from "./fittedAnatomy";
+import { lineAt, Surface, tasset } from "./heroSurface";
+import { humanFit } from "./humanFit";
+import { cloud } from "./splats";
+
+const { lerp, smoothstep } = T.MathUtils;
+const tau = Math.PI * 2;
+const cloth = { m: 0, rough: .97, continuous: true };
+const calfskin = { m: 0, rough: .65, continuous: true };
+const piping = { m: 0, rough: .72 };
+const sole = { m: 0, rough: .86, continuous: true };
+const brass = { m: .56, rough: .42 };
+const welt = 0x472a1c;
+
+// Keep the seat on the pelvis. Let the fullness below the fauld taper
+// into the backs of the independently moving thighs.
+function seat(s: Surface) {
+  const panel = (u: number, v: number) => {
+    const a = tau*u, rear = Math.max(0, -Math.cos(a));
+    const tuck = rear*(.005*Math.sin(5*a+v*12)*v + .0018*Math.cos(11*a+v*5));
+    const width = .179 + .011*Math.sin(v*3.9) - .061*v**4;
+    const depth = .109 + .018*Math.sin(v*4.1) - .058*v**5 + tuck;
+    return new T.Vector3(width*Math.sin(a), .092-.203*v, .012-depth*Math.cos(a));
+  };
+  s.sheet(panel, 54, 20, (u,v) => v>.84 ? 0x785439 : 0xa47a4b, cloth);
+  s.seam(lineAt(v=>panel(.5,v),22),.0027,0x806045,piping);
+  for (let i=0;i<18;i++) s.seam(lineAt(t=>panel(.504,(i+.6*t)/19),1),.001,0xd6b18b,piping);
+}
+
+function breeches(s: Surface, side: number) {
+  const leg = (u: number, v: number) => {
+    const a = tau*u, y = lerp(.038,-humanFit.thigh-.034,v);
+    const rear = Math.max(0,-Math.cos(a));
+    // Diagonal folds gather between the two existing leather keepers.
+    // Leave the straps proud of the fabric at their anchor points.
+    const pressure = Math.min(1,
+      smoothstep(y,-.265,-.242)*(1-smoothstep(y,-.195,-.174)) +
+      smoothstep(y,-.388,-.365)*(1-smoothstep(y,-.328,-.306)));
+    const crease = Math.sin(30*v+3.6*Math.sin(a)+side*.45+1.6*Math.cos(4*a+v*7));
+    const gather = lerp(.0015+.004*crease+.002*Math.sin(57*v+4*a),-.0012,pressure);
+    return trouserSurface(side,y,a,rear*gather*(.8+.2*Math.sin(5*a)));
+  };
+  s.sheet(leg,48,46,(u,v)=> v>.82 && Math.cos(u*tau)>.2 ? 0x89613c : 0xae8052,cloth);
+  s.seam(lineAt(t=>leg(.365,t),38),.0014,0x886044,piping);
+  tasset(s,side);
+}
+
+// Measurements are in the shin frame, down from the knee. The shaft
+// follows the calf, collapses around the ankle and overlaps the heel cup.
+function bootLeg(s: Surface, side: number) {
+  const calf = new T.CatmullRomCurve3([
+    new T.Vector3(.076,.082,.004), new T.Vector3(.083,.087,.010),
+    new T.Vector3(.081,.087,.016), new T.Vector3(.069,.073,.012),
+    new T.Vector3(.059,.064,.005), new T.Vector3(.055,.060,.001),
+    new T.Vector3(.057,.066,-.003),
+  ]);
+  const shaft = (u: number, v: number, extra=0) => {
+    const a=tau*u, c=Math.cos(a), sn=Math.sin(a);
+    const shape=calf.getPoint(v);
+    const rumple=smoothstep(v,.27,.67)*(1-smoothstep(v,.79,.96));
+    const angle=34*v+2.1*sn+Math.sin(a*2+v*13)+side*.7;
+    const fold=rumple*(.0047*Math.sin(angle)-.0025*Math.cos(2*angle)+.002*Math.cos(17*v-3*a));
+    const r=extra+fold;
+    return new T.Vector3(side*(shape.x+r)*sn,-lerp(.044,humanFit.shin+.012,v),shape.z-(shape.y+r)*c);
+  };
+  // Cloth exposed between the bottom lame and the rolled boot top.
+  s.sheet((u,v)=>{
+    const a=tau*u, r=.067+.003*Math.cos(a*2+13*v)+.003*Math.sin(v*8);
+    return new T.Vector3(side*r*Math.sin(a),.054-.151*v,-(r+.004)*Math.cos(a));
+  },36,16,0x997046,cloth);
+  s.sheet(shaft,44,50,(_u,v)=>v>.89 ? 0x49291b : 0x603721,calfskin);
+  // Lapped back seam and burnished edges.
+  s.sheet((u,v)=>shaft(.49+u*.02,v,.0016),4,37,0x553120,calfskin);
+  for(const u of [.49,.51]) s.seam(lineAt(v=>shaft(u,v,.002),46),.0013,0x97684a,piping);
+
+  // Fold-over cuff with a split and a pair of ties on the outer calf.
+  const cuff=(u:number,v:number,extra=0)=>{
+    const a=tau*(.264+.979*u);
+    const notch=Math.pow(Math.abs(2*u-1),18);
+    const y=.026-.014*Math.cos(a)+.006*Math.sin(a)+.012*notch
+      +v*(.103-.024*notch+.007*Math.sin(2*a+.6));
+    const r=.091+.002*Math.sin(3*a+side)+.004*(1-v)+extra;
+    return new T.Vector3(side*Math.sin(a)*r,-y,.009-Math.cos(a)*(r+.005));
+  };
+  s.sheet(cuff,52,12,0x804628,calfskin);
+  // A return lip fills the gap at the top when looking down into the boot.
+  s.sheet((u,v)=>cuff(u,.16*v,-.033*v),52,5,0x361e14,calfskin);
+  for(const v of [0,1]){
+    s.seam(lineAt(u=>cuff(u,v),64),.0028,0x4d291c,piping);
+    s.seam(lineAt(u=>cuff(u,v,.0018),64),.0016,0xab7651,piping);
+  }
+  for(const end of [0,1]){
+    s.seam(lineAt(v=>cuff(end,v),10),.0026,welt,piping);
+    s.stud(cuff(lerp(end,.5,.025),.25,.002),.004,0x96704d,brass);
+    s.sheet((u,v)=>{
+      const p=cuff(end,.27,.002);
+      p.x+=side*(.008*Math.sin(4*v)+.006*v);
+      p.y-=v*(end ? .087 : .069);
+      p.z+=(u-.5)*.009+(end ? -1 : 1)*v*.011;
+      return p;
+    },3,10,0x5a311d,calfskin);
+  }
+  // Ankle strap follows the last fold and closes on the outside.
+  const strap=(u:number,v:number)=>shaft(u,.872+.05*v+.018*Math.cos(tau*u),.004);
+  s.sheet(strap,38,4,0x855335,calfskin);
+  for(const v of [0,1]) s.seam(lineAt(u=>strap(u,v),42),.0016,welt,piping);
+  for(const u of [.187,.252]) s.seam(lineAt(v=>strap(u,v),4),.002,0xa7895d,brass);
+  for(const v of [0,1]) s.seam(lineAt(u=>strap(.187+.065*u,v),5),.002,0xa7895d,brass);
+}
+
+function ridingFoot(s:Surface,side:number) {
+  // Width, instep height above the welt, and fore-aft position on the
+  // measured last. The tapered toe turns up slightly clear of the soil.
+  const last=new T.CatmullRomCurve3([
+    new T.Vector3(0,.059,.077),new T.Vector3(.044,.119,.060),
+    new T.Vector3(.056,.138,.025),new T.Vector3(.056,.147,-.015),
+    new T.Vector3(.051,.122,-.058),new T.Vector3(.054,.085,-.096),
+    new T.Vector3(.062,.061,-.135),new T.Vector3(.061,.051,-.172),
+    new T.Vector3(.050,.046,-.207),new T.Vector3(.029,.036,-.231),
+    new T.Vector3(0,.022,-.239),
+  ]);
+  const floor=-humanFit.ankleY;
+  const bottom=(z:number)=>floor+.022*smoothstep(z,-.137,-.027)+.010*smoothstep(-z,.186,.239);
+  const upper=(u:number,v:number)=>{
+    const a=Math.PI*u, p=last.getPoint(v), raised=Math.max(0,Math.sin(a));
+    const flex=Math.exp(-(((v-.54)/.12)**2));
+    const crease=flex*.003*Math.sin(95*v+2.9*Math.cos(a)+side);
+    return new T.Vector3(side*(p.x*Math.cos(a)*(1-.13*raised**3)-.006*v),
+      bottom(p.z)+.013+(p.y+crease)*raised**.70,p.z);
+  };
+  s.sheet(upper,30,48,(_u,v)=>v>.78?0x603822:0x57301f,calfskin);
+  // Close the very ends of the last. The continuous upper and welt meet
+  // along the toe and heel centre lines instead of leaving a slit.
+  for(const t of [0,1]){
+    s.seam(lineAt(v=>upper(.5*v,t),6),.0023,t ? 0x67412c : 0x563420,piping);
+  }
+  const edge=(u:number,sign:number)=>{
+    const p=last.getPoint(u);
+    return new T.Vector3(side*(sign*p.x*1.04-.006*u),bottom(p.z),p.z);
+  };
+  for(const u of [0,1]){
+    const p=edge(u,1);
+    s.seam([p.toArray(),p.add(new T.Vector3(0,.017,0)).toArray()],.0023,0x30211a,piping);
+  }
+  for(const sign of [-1,1]){
+    s.sheet((u,v)=>{const p=edge(u,sign);p.y+=.016*v;return p;},42,4,0x30211a,sole);
+    s.seam(lineAt(u=>{const p=edge(u,sign);p.y+=.015;return p;},45),.003,0x8c5e40,piping);
+    s.seam(lineAt(u=>upper(sign>0?.052:.948,u*.28+.18),19),.0015,welt,piping);
+  }
+  s.sheet((u,v)=>edge(u,-1).lerp(edge(u,1),v),40,10,0x261b16,sole);
+  // The heel sits flush with the forefoot, leaving the arch recessed.
+  s.loft([[floor,.047,.046,0,.019],[floor+.006,.049,.049,0,.019],
+    [floor+.026,.051,.051,0,.019]],0x35231c,piping,30,6,.54);
+  s.sheet((u,v)=>new T.Vector3(.094*(u-.5),floor,.019+.089*(v-.5)),8,8,0x261b16,sole);
+  s.seam(lineAt(u=>upper(u,.30+.09*Math.sin(Math.PI*u)),23),.002,0x86533a,piping);
+}
+
+function ridingPart(kind:string,side:number) {
+  const s=new Surface();
+  switch (kind) {
+    case "hip": seat(s); break;
+    case "thigh": breeches(s,side); break;
+    case "shin": bootLeg(s,side); break;
+    case "foot": ridingFoot(s,side); break;
+    default: return;
+  }
+  return s.items;
+}
+
+// Keep the stock rig, bone sockets and foot IK. Only the visible surfaces
+// change, and the original meshes are restored when leaving the study.
+export class RidingOutfit {
+  private readonly parts: { original:T.Object3D; riding:T.Mesh }[]=[];
+  constructor(hero:Figure) {
+    for(const {node} of hero.bones) {
+      const [kind,side]=node.name.split("-");
+      const samples=ridingPart(kind,side==="left" ? -1 : 1);
+      if(!samples)continue;
+      const original=node.children[0];
+      const riding=cloud(samples);
+      const material=riding.material as T.ShaderMaterial;
+      material.defines.RIDING_OUTFIT=1;
+      material.defines.BAKED_FIGHTER=1;
+      material.uniforms.ridingAtlas=enemyAtlas("./tailor-materials.webp");
+      if(kind==="thigh"){
+        material.defines.PARENT_HINGE=1;
+        material.uniforms.garmentTurn={value:node.quaternion};
+      }
+      node.add(riding);
+      this.parts.push({original,riding});
+    }
+  }
+  show(active:boolean) {
+    for(const {original,riding} of this.parts) {
+      original.visible=!active;
+      riding.visible=active;
+    }
+  }
+}

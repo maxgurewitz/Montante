@@ -1,3 +1,4 @@
+import { RidingOutfit } from "./ridingOutfit";
 import { gameplayRecorder } from "./recording";
 import { Atmosphere } from "./atmosphere";
 import { fairyWords, fallenHeadLines } from "./fairyScript";
@@ -325,6 +326,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
@@ -376,7 +378,20 @@ aimLeadControl.oninput = () => {
 };
 const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
-const footworkStudy = () => fixture?.id === "footwork";
+const ridingStudy = () => devFixtures && fixture?.id === "riding-boots";
+const poseStudy = () => fixture?.id === "footwork" || ridingStudy();
+let ridingOutfit: RidingOutfit | undefined;
+const ridingToggle = el("riding-toggle");
+const turnOutfit = el("riding-turn");
+ridingToggle.onclick = () => {
+  ridingToggle.blur();
+  ridingToggle.ariaPressed = String(ridingToggle.ariaPressed !== "true");
+  ridingOutfit?.show(ridingToggle.ariaPressed === "true");
+};
+turnOutfit.onclick = () => {
+  turnOutfit.blur();
+  cameraYaw += Math.PI / 2;
+};
 const heightAim = el("height-aim");
 const aimCombat = el("aim-combat");
 const liveTargets = () => aimCombat.ariaPressed === "true";
@@ -403,11 +418,14 @@ const stanceFreeze = el("stance-freeze");
 const stanceCloak = el("stance-cloak");
 const cloak = hero.root.getObjectByName("cape")!;
 const stanceViews = ["Low view", "High view", "Wide view"];
+const ridingViews = ["Detail", "Full", "Wide"];
 let stanceAngle = 0;
-const poseFrozen = () => footworkStudy() && stanceFreeze.ariaPressed === "true";
+const poseFrozen = () => poseStudy() && stanceFreeze.ariaPressed === "true";
 stanceView.onclick = () => {
-  stanceAngle = (stanceAngle + 1) % stanceViews.length;
-  stanceView.textContent = stanceViews[stanceAngle];
+  stanceView.blur();
+  const views = ridingStudy() ? ridingViews : stanceViews;
+  stanceAngle = (stanceAngle + 1) % views.length;
+  stanceView.textContent = views[stanceAngle];
 };
 for (const button of [stanceSlow, stanceFreeze, stanceCloak]) {
   button.onclick = () => {
@@ -657,9 +675,11 @@ const ui = (state: Mode, restartMusic=false) => {
   el("jackal-aim-setting").hidden = !devFixtures || fixture?.id!=="jackal";
   const studying = bakeStudy() && state === "playing";
   game.toggleAttribute("data-study", studying);
-  const practicing = footworkStudy() && state === "playing";
+  const practicing = poseStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
+  game.toggleAttribute("data-riding", ridingStudy() && practicing);
+  ridingToggle.hidden = turnOutfit.hidden = !ridingStudy();
   el("aim-tools").hidden = !(verticalAimStudy() && state === "playing");
   const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
@@ -880,7 +900,7 @@ function nextWave(staged = false, lead = 0) {
   else dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
-  if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
+  if (poseStudy()) { queued = waveSize = 0; hud(); return; }
   if (verticalAimStudy()) {
     // Fixed starting bearings for A/B tests. Let the same pack fight
     // normally in live mode, including the monkey's rock pickup.
@@ -1609,7 +1629,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (standardRun()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!bakeStudy() && !footworkStudy() && !verticalAimStudy()) announceWave();
+  else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1629,7 +1649,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || pondStudy() || verticalAimStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -3713,9 +3733,14 @@ function reset() {
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
   trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
   groundDirt.wet=ponds?.wet;
+  if (poseStudy()) {
+    stanceAngle = 0;
+    stanceView.textContent = (ridingStudy() ? ridingViews : stanceViews)[0];
+    if (ridingStudy()) stanceCloak.ariaPressed = "false";
+  }
   stanceFreeze.ariaPressed = "false";
   stanceFreeze.textContent = "Freeze";
-  cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
+  cloak.visible = !poseStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
@@ -3747,6 +3772,11 @@ function reset() {
   sound.setCloak(false);
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
+  if (devFixtures && ridingStudy()) {
+    ridingOutfit ??= new RidingOutfit(hero);
+    ridingToggle.ariaPressed = "true";
+  }
+  ridingOutfit?.show(ridingStudy());
   for (const d of deaths) d.dispose();
   deaths.length = 0;
   jostledHeads.clear();
@@ -3768,7 +3798,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !footworkStudy() && !verticalAimStudy()){
+  if(!bakeStudy() && !poseStudy() && !verticalAimStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -3814,7 +3844,7 @@ function reset() {
   stride = 0;
   dialogue.clear();
   tutorial.reset();
-  cameraYaw = 0;
+  cameraYaw = ridingStudy() ? .48 : 0;
   velocity.set(0, 0);
   releaseTurnPlant();
   gait.plant = undefined;
@@ -3830,7 +3860,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || footworkStudy() || verticalAimStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   updateGround(player.x,player.z);
@@ -3892,18 +3922,33 @@ let sampleSeconds = 0,
   sampleFrames = 0;
 function updateFootworkCamera() {
   // Keep a constant scale and let the player orbit even a frozen pose.
-  const high = stanceAngle === 1, wide = stanceAngle === 2;
-  const zoom = wide ? gameplayZoom() : Math.min(1, 1.35 * camera.aspect);
+  const wide = stanceAngle === 2;
+  const portrait = camera.aspect < .85;
+  let zoom = Math.min(1, 1.35 * camera.aspect), back = 4.4, height = 3.1, aim = 1.04;
+  if (wide) {
+    zoom = gameplayZoom();
+    back = cameraBack;
+    height = cameraHeight;
+    aim = cameraAimHeight;
+  } else if (ridingStudy()) {
+    const full = stanceAngle === 1;
+    // Keep the soles clear of the touch sticks in portrait.
+    zoom = Math.min(portrait ? .88 : 1, 2.05 * camera.aspect);
+    back = full ? 3.22 : 1.96;
+    height = full ? 1.89 : 1.52;
+    aim = (full ? .87 : .54) - (portrait ? .095 : 0);
+  } else if (stanceAngle === 1) {
+    back = 1.8;
+    height = 6.7;
+  }
   if (camera.zoom !== zoom) {
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
   }
-  const back = wide ? cameraBack : high ? 1.8 : 4.4;
-  const height = wide ? cameraHeight : high ? 6.7 : 3.1;
   const sin = Math.sin(cameraYaw), cos = Math.cos(cameraYaw);
   camera.position.set(player.x + back*sin, player.y + height, player.z + back*cos);
   cameraTarget.copy(player);
-  cameraTarget.y += wide ? cameraAimHeight : 1.04;
+  cameraTarget.y += aim;
   if (wide) {
     cameraTarget.x -= sin * lookAhead;
     cameraTarget.z -= cos * lookAhead;
@@ -3959,7 +4004,7 @@ function updateGameplayCamera(dt: number) {
 }
 function renderFrame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
-  const practice = mode === "playing" && footworkStudy();
+  const practice = mode === "playing" && poseStudy();
   const frozen = practice && poseFrozen();
   const slow=practice && stanceSlow.ariaPressed==="true";
   const dt = Math.min(0.2, elapsed) * (slow ? .25 : 1);

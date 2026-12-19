@@ -1888,3 +1888,42 @@ test("both falling cuts lower the actual steel through standing and scooping mon
     assert.equal(wheel.lowCut, 0);
   }
 });
+
+test("the riding kit fits the moving leg bones and restores the original armor", async t => {
+  t.mock.method(TextureLoader.prototype, "load", () => new Texture());
+  const { RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts");
+  const { humanFit } = await server.ssrLoadModule("/src/humanFit.ts");
+  const hero = new Figure(false, 0);
+  t.after(() => hero.dispose());
+  const stock = hero.bones.map(({ node }) => node.children[0]);
+  const outfit = new RidingOutfit(hero);
+  outfit.show(true);
+  const changed = [];
+  for (const [i, { node }] of hero.bones.entries()) {
+    const riding = node.children.find(m => m.material?.defines?.RIDING_OUTFIT);
+    if (!riding) continue;
+    changed.push(node.name);
+    assert.equal(node.children[0], stock[i]);
+    assert.equal(stock[i].visible, false);
+    assert.equal(riding.visible, true);
+    const geo = riding.geometry;
+    for (const attribute of Object.values(geo.attributes)) assert.ok(attribute.array.every(Number.isFinite));
+    if (node.name.startsWith("thigh")) {
+      assert.ok(geo.hasAttribute("parentBind"));
+      assert.equal(riding.material.uniforms.garmentTurn.value, node.quaternion);
+    }
+    if (node.name.startsWith("foot")) {
+      const positions = geo.getAttribute("center");
+      const points = Array.from({length: positions.count}, (_, n) => new Vector3().fromBufferAttribute(positions,n));
+      const floor = -humanFit.ankleY;
+      assert.ok(points.every(p => p.y >= floor - .001));
+      assert.ok(points.some(p => p.z > .02 && Math.abs(p.y-floor) < .001), "heel reaches ground");
+      assert.ok(points.some(p => p.z < -.14 && Math.abs(p.y-floor) < .001), "ball reaches ground");
+      assert.ok(points.some(p => p.z < -.23 && p.y > floor + .01), "toe clears ground");
+    }
+  }
+  assert.deepEqual(changed.sort(), ["foot-left","foot-right","hip","shin-left","shin-right","thigh-left","thigh-right"]);
+  outfit.show(false);
+  for (const mesh of stock) assert.ok(mesh.visible);
+  hero.root.traverse(obj => { if (obj.material?.defines?.RIDING_OUTFIT) assert.equal(obj.visible, false); });
+});

@@ -583,6 +583,12 @@ small {
 
 #game[data-footwork] :is(.vitals,.wave,.tally .eyebrow,#kills) { display:none; }
 #game[data-footwork] header { display:flex; justify-content:space-between; }
+#game[data-riding] #footwork-tools { flex-wrap:wrap; }
+@media(max-width:640px) {
+  #game[data-riding] #footwork-tools { display:grid; grid-template-columns:repeat(3,1fr); }
+  #game[data-riding] #footwork-tools button { min-height:32px; }
+  #game[data-riding] #footwork-tools button:nth-child(n+4) { border-top:1px solid #cfbb985e; }
+}
 #aim-tools {
   position:absolute; top:calc(max(21px,env(safe-area-inset-top)) + 48px);
   left:50%; transform:translateX(-50%); z-index:4;

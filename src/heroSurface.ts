@@ -47,7 +47,7 @@ const power = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 
 // A patch is a continuous parametric skin. Its derivatives give each Gaussian
 // two tangents; the very short third radius follows the local surface normal.
-class Surface {
+export class Surface {
   readonly items: Splat[] = [];
   sheet(
     fn: Sheet,
@@ -204,7 +204,7 @@ class Surface {
   }
 }
 
-function lineAt(fn: (t: number) => Vec, n = 18): Point[] {
+export function lineAt(fn: (t: number) => Vec, n = 18): Point[] {
   return Array.from({ length: n + 1 }, (_, i) => fn(i / n).toArray());
 }
 function belt(
@@ -809,7 +809,7 @@ function breeches(s:Surface,side:number) {
 
 // All of the lames are cut from one loft. The waist opens over the hip;
 // below it the same high-thigh and knee sections define every plate.
-function tasset(s:Surface, side:number) {
+export function tasset(s:Surface, side:number) {
   const hipShare=(t:number)=>1-T.MathUtils.smootherstep(t,.016,.26);
   const arc=(u:number,t:number,relief=0)=>{
     const waistAngle=skirtAngle(u);

@@ -797,6 +797,9 @@ varying float centerDepth;
 #ifdef REWARD_SURFACE
 uniform sampler2D rewardAtlas,tailorAtlas;
 #endif
+#ifdef RIDING_OUTFIT
+uniform sampler2D ridingAtlas;
+#endif
 #ifdef KEEPER_TEXTILE
 uniform vec2 clothCutSize;
 flat varying vec2 clothUVStep;
@@ -1074,6 +1077,32 @@ void main() {
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
   vec3 lit = baseColor * illumination * mix(.82,1.13,coarse);
+  #ifdef RIDING_OUTFIT
+    // The two swatches on the tailor's bottom row are suede and oiled
+    // leather. Project in the moving bone's own frame, across patch seams.
+    if(metal==0.){
+      bool trousers=roughness>.92;
+      vec2 grain=vec2(surface.x+.71*surface.z,surface.y+.46*surface.z);
+      vec2 uv=1.-abs(mod(grain*(trousers ? 5.4 : 5.9),2.)-1.);
+      vec2 cell=vec2(trousers ? 0. : 2.,0.);
+      vec3 dye=texture2D(ridingAtlas,(cell+.045+.91*uv)/vec2(3.,2.)).rgb;
+      float nap=sqrt(dot(dye,vec3(.32,.58,.1)));
+      float grainScale=1.-smoothstep(.003,.016,length(fwidth(surface)));
+      float pores=grainScale*(paintField(surface*330.)-.5);
+      float marbling=paintField(surface*91.+.57*coarse)-.5;
+      if(trousers){
+        float grazing=pow(1.-abs(dot(normalWorld,viewDirection)),3.);
+        // Diffuse sky light through warm fibers without losing the tan in shade.
+        vec3 fabricLight=mix(illumination,vec3(dot(illumination,vec3(.28,.56,.16))),.56);
+        lit=baseColor*fabricLight*(.19+1.68*nap+.40*pores+.20*marbling+.09*grazing);
+      }else{
+        float shine=pow(max(0.,dot(normalWorld,normalize(viewDirection+key))),25.);
+        float wear=clamp(.21+4.1*nap+.29*pores+.21*marbling,.45,1.73);
+        vec3 gleam=(.045*fillLight+.15*directLight*cloud*shine)*wear;
+        lit=lit*wear+gleam*(1.-roughness)*2.;
+      }
+    }
+  #endif
   #ifdef FOREARM_SKIN
     if(splatCenter.y<-.162 && metal==0.){
       // Fine pores and shallow creases cross the glove in rest space.
