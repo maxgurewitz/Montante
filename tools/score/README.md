@@ -10,7 +10,7 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 ## Playing the score
 
-[Montante](https://maxgurewitz.github.io/Montante/) plays the score by default. Use **Settings** to activate audio on the title screen and adjust the mix. The [music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music) also provides **Music scenes** to start a fresh run at a chosen scene.
+[Montante](https://maxgurewitz.github.io/Montante/) plays the score by default. Use **Settings** to activate audio on the title screen and adjust the mix.
 
 The New Game screen plays an extended version of *Before the Crossing*. Its 89.86-second loop moves from the flutes through the cellos, strings and horns to the oboe. [overture.py](overture.py) contains the notes and timing for this performance. Each pair in `beats` gives the duration of two beats in hundredths of a second. The `weights` distribute that time among the notes, and `offsets` let individual players lead or linger. The five recordings share the same performance and mix. The game loads the next one in advance and can leave any of them for the keeper’s dance. The listening page retains the shorter concert introduction.
 
@@ -24,7 +24,7 @@ Before a boss the score goes straight from combat into low strings while the fai
 
 ## Four Acts
 
-Use [Music scenes](https://maxgurewitz.github.io/Montante/qa/?fixture=music) to play any of the four acts or three interludes. [acts.py](acts.py) gives each fight in a boss cycle its own theme and tempo. Each act repeats for as long as its fight lasts. Clearing the wave selects an ending at the next available bar. The interlude plays through to its last beat before the next act enters. This can take up to nine seconds including the end of the previous phrase.
+[acts.py](acts.py) gives each fight in a boss cycle its own theme and tempo. Each act repeats for as long as its fight lasts. Clearing the wave selects an ending at the next available bar. The interlude plays through to its last beat before the next act enters. This can take up to nine seconds including the end of the previous phrase.
 
 | Wave | Movement | Musical gesture | Time before repeating |
 | --- | --- | --- | --- |

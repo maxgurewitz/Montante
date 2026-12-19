@@ -326,7 +326,6 @@ const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
   { id: "ragdoll", label: "Ragdoll · killing blows", wave: 3 },
   { id: "back-roll", label: "Back roll · timed recovery", wave: 2 },
-  { id: "music", label: "Music · The Ford", wave: 1 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
@@ -361,8 +360,7 @@ let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // The comparison switch belongs to fixtures. Leaving a study must restore
 // the same guard, footwork and swing selection as the published game.
-const musicStudy = () => devFixtures && fixture?.id==="music";
-const standardRun = () => !fixture || musicStudy();
+const standardRun = () => !fixture;
 const playsScore = () => !devFixtures || standardRun();
 const canCompareStyles = () => devFixtures && !standardRun();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
@@ -687,7 +685,6 @@ const ui = (state: Mode, restartMusic=false) => {
     sound.score=undefined;
   }
   el("music-setting").hidden = !playsScore();
-  el("music-scenes-open").hidden = !musicStudy();
   syncMediaScene(state);
   game.dataset.mode = state;
   el("wheel-setting").hidden = !canCompareStyles();
@@ -1701,56 +1698,14 @@ function requestNewGame() {
   if (devFixtures) scenarioDialog.showModal();
   else chooseScenario(fixture);
 }
-// These start real encounters so the scene picker also exercises the exits
-// from each cue, including the keeper, the post-wave refill and the drag.
-const musicDialog=el("music-scenes") as HTMLDialogElement;
-el("music-scenes-open").onclick=()=>musicDialog.showModal();
-musicDialog.onkeydown=e=>e.stopPropagation();
-if (devFixtures) {
-  const starts = [
-    ["dawn","I · First Light",1],["healing","Interlude I",1],
-    ["pursuit","II · Pursuit",2],["healing","Interlude II",2],
-    ["waltz","III · Waltz",3],["healing","Interlude III",3],
-    ["storm","IV · Storm",4],["approach","Chimera",5],
-    ["merchant","Merchant",1],["victory","Victory",5],
-    ["reprise","Next wave",6],["fall","Death",2],
-  ] as const;
-  for(const [cue,label,atWave] of starts) {
-    const button=document.createElement("button");
-    button.textContent=label;
-    button.onclick=()=>{
-      musicDialog.close();
-      if (!musicStudy()) return;
-      reset(atWave);
-      if (cue==="merchant") beginReward();
-      else if (cue==="healing") {
-        queued=0;
-        setHealth(55);
-        advanceWave(1/60);
-      } else if (cue==="victory") {
-        stageBossAftermath(boss!);
-        dialogue.say(fairyWords.victory);
-      } else if (cue==="fall") {
-        const attacker=addEnemy(2,player.x+.6,player.z-1.7);
-        hurtHero(maxHealth/incomingDamageScale,attacker.fig.root,{strength:1});
-        return;
-      } else {
-        spawnFirstPack();
-        announceWave();
-      }
-      ui("playing",true);
-    };
-    el("music-options").append(button);
-  }
-}
 function launch() {
-  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open || musicDialog.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || rollStudy() || ragdollStudy() || pondStudy() || musicStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || rollStudy() || ragdollStudy() || pondStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
-  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open || musicDialog.open) return;
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -3834,7 +3789,8 @@ function clearEnemies() {
   struck.clear();
   waveStruck.clear();
 }
-function reset(startWave = fixture?.wave ?? 1) {
+function reset() {
+  const startWave = fixture?.wave ?? 1;
   // The ready screen already shows the world for the upcoming run.
   if(mode!=="ready")terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   ground.setSeed(terrainSeed);
