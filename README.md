@@ -42,6 +42,8 @@ The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source
 
 ## QA fixtures
 
+[Clouds & sunlight](https://maxgurewitz.github.io/Montante/qa/?fixture=atmosphere) opens by the pond at 17:33 with combat off. Drag the clock through sunrise, noon, sunset and night. Open **Atmosphere** to adjust cloud cover, wind speed, light shafts and dust. **Effects** switches the whole preview off and on for comparison. Turn on **Enemies** to test readability during combat. The frame counter measures the entire game. Rebuild the seamless cloud texture with `python3 tools/bake_atmosphere.py` using NumPy and FFmpeg.
+
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
 Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.

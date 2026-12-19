@@ -1,4 +1,5 @@
 import { dayNight } from "./dayNight";
+import { cloudUniforms, weatherPreview } from "./cloudLight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
@@ -22,7 +23,7 @@ export class FigureShadows {
   };
 
   get receiverUniforms() {
-    return { ...this.uniforms, daylight:dayNight.uniform, figureMask: { value: this.mask.texture } };
+    return { ...this.uniforms, ...cloudUniforms, daylight:dayNight.uniform, figureMask: { value: this.mask.texture } };
   }
   private readonly rigid = this.material();
   private readonly materials = new WeakMap<THREE.ShaderMaterial, THREE.ShaderMaterial>();
@@ -36,7 +37,11 @@ export class FigureShadows {
       defines,
       uniforms: { ...source?.uniforms, ...this.uniforms },
       vertexShader: splatVertexShader,
-      fragmentShader: 'varying vec2 disc;void main(){if(dot(disc,disc)>1.)discard;gl_FragColor=vec4(1.);}',
+      // Green stores the tallest caster on the light ray for the QA shaft pass.
+      fragmentShader: `varying vec2 disc;void main(){if(dot(disc,disc)>1.)discard;
+        gl_FragColor=${weatherPreview ? "vec4(1.,gl_FragCoord.z,0.,1.)" : "vec4(1.)"};}`,
+      blending: weatherPreview ? THREE.CustomBlending : THREE.NoBlending,
+      blendEquation: THREE.MaxEquation,
       depthTest: false, depthWrite: false,
     });
   }

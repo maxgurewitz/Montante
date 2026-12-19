@@ -1,4 +1,5 @@
 import { gameplayRecorder } from "./recording";
+import { Atmosphere } from "./atmosphere";
 import { fairyWords, fallenHeadLines } from "./fairyScript";
 import { FairyTutorial } from "./fairyTutorial";
 import { FairyDialogue } from "./fairyDialogue";
@@ -318,6 +319,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "atmosphere", label: "Clouds & sunlight", wave: 2 },
   { id: "music", label: "Music · The Ford", wave: 1 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
@@ -340,7 +342,7 @@ let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
 const pondEnemies=el("pond-enemies") as HTMLInputElement;
 pondEnemies.onchange=()=>{
-  if(!waterStudy())return;
+  if(!pondStudy())return;
   pondEnemies.blur();
   clearEnemies();
   queued=0;
@@ -367,7 +369,8 @@ aimLeadControl.oninput = () => {
   fixtureAimLead = aimLeadControl.valueAsNumber;
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
-const waterStudy = () => fixture?.id === "water";
+const atmosphereStudy = () => fixture?.id === "atmosphere";
+const pondStudy = () => fixture?.id === "water" || atmosphereStudy();
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
 let meadow:Meadow | undefined;
@@ -402,7 +405,7 @@ function applyStudyTime() {
   syncWorldLighting();
 }
 studyTime.oninput=applyStudyTime;
-studyTime.onpointerup=()=>{if(waterStudy())studyTime.blur();};
+studyTime.onpointerup=()=>{if(pondStudy())studyTime.blur();};
 studyBake.onchange=()=>{if(bakeStudy())dayNight.uniform.value.surfaceBake=studyBake.checked ? 1 : 0;};
 el("lighting-study").onkeydown=e=>{
   if(e.key!=="Escape")e.stopPropagation();
@@ -503,6 +506,7 @@ let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | u
 const bossHeadsHit = new Set<ChimeraHead>();
 const jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
+let atmosphere: Atmosphere | undefined;
 const impactPrograms = new ImpactPrograms(resolve,scene,camera);
 function bossFootfall(point:T.Vector3,kind:PawContact,yaw:number,pace:number){
   groundDirt.pawContact(point,kind,yaw,pace);
@@ -634,8 +638,9 @@ const ui = (state: Mode, restartMusic=false) => {
   const practicing = footworkStudy() && state === "playing";
   game.toggleAttribute("data-footwork", practicing);
   el("footwork-tools").hidden = !practicing;
-  const waterControls=waterStudy() && state==="playing";
+  const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
+  game.toggleAttribute("data-atmosphere",waterControls && atmosphereStudy());
   el("lighting-study").hidden = !studying && !waterControls;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
@@ -702,7 +707,7 @@ function queueWaveLesson(touch: boolean) {
   return true;
 }
 function announceWave() {
-  if(waterStudy())return;
+  if(pondStudy())return;
   waveLabel.textContent = "Wave " + romans(wave);
   waveEntrance?.cancel();
   waveEntrance = waveLabel.parentElement!.animate([
@@ -849,9 +854,10 @@ function nextWave(staged = false, lead = 0) {
   wave++;
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
-  if(waterStudy())wave=fixture!.wave;
+  if(pondStudy())wave=fixture!.wave;
   else dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
+  if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
   if (footworkStudy()) { queued = waveSize = 0; hud(); return; }
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
@@ -898,7 +904,7 @@ function nextWave(staged = false, lead = 0) {
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   waveSize = queued;
-  if(waterStudy() && staged){
+  if(pondStudy() && staged){
     addEnemy(3,player.x-1.25,player.z-7.3);
     addEnemy(2,player.x+2.5,player.z-9.5);
     queued-=2;
@@ -1626,7 +1632,7 @@ if (devFixtures) {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open || musicDialog.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || waterStudy() || musicStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || pondStudy() || musicStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -3610,7 +3616,7 @@ function prepareHeat() {
   }
 }
 function advanceWave(dt: number) {
-  if (fatalBossCut || elderEncounterActive() || (waterStudy() && !pondEnemies.checked)) return;
+  if (fatalBossCut || elderEncounterActive() || (pondStudy() && !pondEnemies.checked)) return;
   if (packLead>0) {
     packLead=Math.max(0,packLead-dt);
     if (!packLead) announceWave();
@@ -3663,10 +3669,13 @@ function clearEnemies() {
 }
 function reset(startWave = fixture?.wave ?? 1) {
   ponds?.dispose();
-  ponds=standardRun() || waterStudy() ? new Ponds(terrainSeed,shadows,waterStudy()) : undefined;
+  ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
   sound.setPond(ponds ? pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
-  pondEnemies.checked=true;
+  pondEnemies.checked=!atmosphereStudy();
+  if(devFixtures && atmosphereStudy())atmosphere??=new Atmosphere(scene,shadows);
+  atmosphere?.reset();
+  resolve.setAtmosphere(atmosphereStudy() ? atmosphere : undefined);
   nextSkidSplash=0;
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
   trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
@@ -3676,11 +3685,11 @@ function reset(startWave = fixture?.wave ?? 1) {
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : atmosphereStudy() ? 17.55 : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
-  if(bakeStudy() || waterStudy()){
+  if(bakeStudy() || pondStudy()){
     studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
     applyStudyTime();
   }
@@ -3784,7 +3793,8 @@ function reset(startWave = fixture?.wave ?? 1) {
     carry: 0,
     brace: 0,
   });
-  if(waterStudy())player.set(8,0,1.7);
+  if(atmosphereStudy())player.set(1,0,2.8);
+  else if(pondStudy())player.set(8,0,1.7);
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
@@ -3946,7 +3956,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !waterStudy()) {
+  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -4056,6 +4066,7 @@ function renderFrame(now: number) {
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
+  if(atmosphereStudy())atmosphere?.update(mode==="playing" ? dt : 0,elapsed,player,canvas.height);
   ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();

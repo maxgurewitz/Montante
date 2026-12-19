@@ -54,7 +54,7 @@ export const treeShading = /* glsl */ `
     vec3 barkNormal = normalize(face + fiberX*slope.x + fiberY*slope.y);
     float sun = skyDiffuse(dot(barkNormal,key));
     float skyFill = .5+.5*barkNormal.y;
-    vec3 light = daylight.ambient*treeSky*(.80+.41*skyFill)+daylight.direct*treeSun*.88*sun+emberColor*(.12+max(0.,dot(barkNormal,emberLight.xyz)));
+    vec3 light = daylight.ambient*treeSky*(.80+.41*skyFill)+daylight.direct*cloud*treeSun*.88*sun+emberColor*(.12+max(0.,dot(barkNormal,emberLight.xyz)));
     float ridge = smoothstep(.11,.89,scan.b);
     lit = baseColor*mix(.26,2.22,ridge)*light;
   } else if (botany.w < 0.) {
@@ -66,7 +66,7 @@ export const treeShading = /* glsl */ `
     opacity *= smoothstep(.27,.76,leaf.a);
     float facing = dot(normalWorld,key);
     float transmission = .30*max(0.,-facing);
-    vec3 light = daylight.ambient*treeSky+daylight.direct*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
+    vec3 light = daylight.ambient*treeSky+daylight.direct*cloud*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
     lit = baseColor*(.28+1.44*leaf.rgb*leaf.rgb)*light;
   }
 #endif

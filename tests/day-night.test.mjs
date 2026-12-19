@@ -128,6 +128,36 @@ test("dawn and dusk cast opposing long shadows, and moonlit material clones keep
   }
 });
 
+test("the atmosphere preview favors low sunlight and stops drawing shafts and motes at night",async()=>{
+  const {atmosphereLight}=await server.ssrLoadModule("/src/atmosphere.ts");
+  const clock=new DayNightCycle();
+  function at(hour){
+    clock.setHour(hour);
+    return atmosphereLight(clock.uniform.value.solar.y);
+  }
+  const noon=at(12),night=at(22);
+  for(const golden of [at(6.4),at(17.55)]){
+    assert.ok(golden.scatter>noon.scatter && golden.warmth>noon.warmth);
+    assert.ok(golden.dust>noon.dust);
+  }
+  assert.ok(noon.shade>night.shade && night.shade>0);
+  assert.equal(night.scatter,0);
+  assert.equal(night.dust,0);
+});
+
+test("cloned actors share the terrain's moving cloud field and light direction",async()=>{
+  const {weather}=await server.ssrLoadModule("/src/cloudLight.ts");
+  const geometry=new BufferGeometry(), material=splatMesh(geometry).material, copy=material.clone();
+  try {
+    assert.equal(copy.uniforms.weather.value,weather);
+    assert.equal(weather.slope,dayNight.shadowSlope);
+    assert.equal(weather.strength,0);
+    assert.equal(weather.field,null);
+  } finally {
+    material.dispose();copy.dispose();geometry.dispose();
+  }
+});
+
 test("the shipped ground, tree and meadow lighting matches the procedural source geometry", () => {
   execFileSync(process.execPath,["tools/bake_lighting.mjs","--check"],{cwd:new URL("../",import.meta.url)});
 });

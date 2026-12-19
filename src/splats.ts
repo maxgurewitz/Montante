@@ -1,4 +1,5 @@
 import { dayNight, daylightShader } from "./dayNight";
+import { cloudShader, cloudUniforms, weatherPreview } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
@@ -617,7 +618,7 @@ void main() {
     float shear = dot(u,v)/width;
     vec2 offset = vec2(width*position.x, shear*position.x + sqrt(max(.00000001,dot(v,v)-shear*shear))*position.y);
     vec2 shadow = c.xz + c.y*shadowSlope - shadowOrigin + offset;
-    gl_Position = vec4(shadow * (2./shadowSpan), 0., 1.);
+    gl_Position = vec4(shadow * (2./shadowSpan), ${weatherPreview ? "clamp(c.y/6.-1.,-.999,.999)" : "0."}, 1.);
     disc = position.xy;
     return;
   #endif
@@ -913,6 +914,7 @@ float paintField(vec3 p) {
 }
 
 ${skyReflectionShader}
+${cloudShader}
 ${fairyLightShader}
 struct FairyLight { vec3 position; };
 uniform FairyLight companion;
@@ -1048,7 +1050,8 @@ void main() {
   float coarse = paintField(brush);
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
-  float sunlight = skyDiffuse(dot(normalWorld,key) + (coarse-.5)*.13);
+  float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+  float sunlight = cloud*skyDiffuse(dot(normalWorld,key) + (coarse-.5)*.13);
   float sky = smoothstep(-.8,.9,normalWorld.y);
   vec3 fillLight = daylight.ambient*(.59+.68*sky);
   vec3 illumination = fillLight + sunlight*daylight.direct;
@@ -2240,6 +2243,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       daylight:dayNight.uniform,
+      ...cloudUniforms,
       companion:fairyLight,
       ...(beast ? beastTextures() : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),

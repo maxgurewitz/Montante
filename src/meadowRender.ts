@@ -1,5 +1,6 @@
 import * as T from "three";
 import { daylightShader } from "./dayNight";
+import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -142,7 +143,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+fairyLightShader+horizonShader+/*glsl*/`
+    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -209,7 +210,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       }
       // Sample the same projected mask as the ground, once per vertex.
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
-      float sun=1.-texture2D(figureMask,shadowUV).r*(.94-.32*daylight.diffusion);
+      float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*(.94-.32*daylight.diffusion));
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);

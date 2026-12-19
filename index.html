@@ -63,6 +63,19 @@
         <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
         <label class="study-toggle"><input id="study-bake" type="checkbox" checked> Baked lighting</label>
         <label class="pond-combat"><input id="pond-enemies" type="checkbox" checked> Enemies</label>
+        <div class="atmosphere-tools">
+          <label><input id="weather-enabled" type="checkbox" checked> Effects</label>
+          <details>
+            <summary>Atmosphere</summary>
+            <div class="weather-sliders">
+              <label>Cloud cover <input id="cloud-cover" type="range" value="50"></label>
+              <label>Wind speed <input id="cloud-speed" type="range" max="300" value="100"></label>
+              <label>Light shafts <input id="shaft-power" type="range" max="250" value="100"></label>
+              <label>Dust motes <input id="dust-count" type="range" value="68"></label>
+            </div>
+          </details>
+          <span id="weather-fps"></span>
+        </div>
       </section>
       <div id="combat-footer">
         <div id="boss-hud" hidden>
