@@ -553,6 +553,13 @@ export class GameSound {
     this.contact("movement", impacts,at,.43+.29*force,rate);
     this.play("movement", "land",at,.19+.14*force,rate);
   }
+  bodyImpact(at:Point, strength:number){
+    // The dull body hit carries farther than the short, surface-specific scuff.
+    const rate=1.04-.29*strength;
+    this.play("combat","bodyBump",at,.24+.51*strength,rate);
+    this.contact("movement",impacts,at,.16+.33*strength,rate*.87);
+    if(strength>.46)this.play("combat","land",at,.43*strength,.7*rate);
+  }
   slam(at: Point, radius = 0) {
     const power=Math.min(1,radius/7);
     this.play("combat", "groundSlam",at,.96,1-.18*power);

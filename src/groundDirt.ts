@@ -286,6 +286,18 @@ export class GroundDirt {
       );
     }
   }
+  bodyImpact(point:T.Vector3,velocity:T.Vector3,strength:number){
+    const drift=Math.min(.48,2/Math.max(1,Math.hypot(velocity.x,velocity.z)));
+    for(let i=0;i<6+strength*23;i++){
+      const angle=Math.random()*tau, x=Math.cos(angle), z=Math.sin(angle);
+      const seed=Math.random(), dust=i%5!==0;
+      const radius=(.12+.31*seed)*strength;
+      const spread=(.35+2.6*seed)*strength;
+      this.scatter(point.x+x*radius,point.z+z*radius,
+        x*spread+velocity.x*drift,(.46+1.45*Math.random())*strength,z*spread+velocity.z*drift,
+        (dust?.15:.025)*(.55+.65*strength)*(.65+seed*.72),seed,dust?2:0);
+    }
+  }
   slam(point: T.Vector3, damageRadius = 0) {
     for (let i = 0; i < 80; i++) {
       const az = Math.random() * tau,

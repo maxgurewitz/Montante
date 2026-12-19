@@ -5,6 +5,7 @@ import type { GroundDirt } from "./groundDirt";
 import { ChimeraImpact, impactPulse, type HitRegion } from "./chimeraImpact";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
+import type { RagdollStudy } from "./ragdollStudy";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { prepareSkinCells } from "./skinCells";
 import { BladeVolume } from "./swordHitbox";
@@ -1589,7 +1590,7 @@ export class Chimera {
       this.jaws.get(2)!.node.rotation.x=-.33;
     }
   }
-  createCorpse(scene:T.Scene, blow:Blow, contact:T.Mesh=this.torso,pulse=unaccented) {
+  createCorpse(scene:T.Scene, blow:Blow, contact:T.Mesh=this.torso,pulse=unaccented,study?:RagdollStudy) {
     const bones:CorpseBone[]=[];
     const limb=(node:T.Group, kind:string, tip:T.Vector3, radius:number, parent?:CorpseBone) => {
       const bone:CorpseBone={node,kind,tip:tip.toArray(),radius:radius*this.size,parent};
@@ -1625,7 +1626,7 @@ export class Chimera {
     }
     withHead(Serpent,previous);
     return new DeathFX({root:this.root,bones,wounds:this.wounds,massScale:4.8,dispose:()=>this.dispose()},
-      scene,blow,this.bodyVelocity,contact,pulse);
+      scene,blow,this.bodyVelocity,contact,pulse,study);
   }
 
   dispose() {

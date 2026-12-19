@@ -611,6 +611,25 @@ small {
 }
 #footwork-tools button + button { border-left:1px solid #cfbb985e; }
 #footwork-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+#game[data-ragdoll] :is(.vitals,.wave,.tally .eyebrow,#kills,#boss-hud) { display:none; }
+#game[data-ragdoll] header { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+#fall-tools:not([hidden]) {
+  display:grid; grid-template-columns:auto repeat(5,auto); gap:1px;
+  background:#77614a; border:1px solid #bda27a99; box-shadow:0 2px 10px #100c0a60;
+}
+#fall-tools :is(button,select) {
+  min-height:38px; padding:0 clamp(6px,1.2vw,14px); border:0; background:#201918f5;
+  color:#f4e4c4; cursor:pointer; font:small-caps clamp(13px,1.6vw,16px) Georgia,serif;
+  letter-spacing:.035em; white-space:nowrap; text-transform:none;
+}
+#fall-tools select { font-size:16px; min-width:0; }
+#fall-tools button[aria-pressed="true"] { color:#271e14; background:#e3c797; }
+#fall-tools button:disabled { color:#a59883; cursor:default; }
+#fall-tools button:active:not(:disabled) { background:#fff0c9; color:#271e14; }
+@media (max-width:700px) {
+  #fall-tools:not([hidden]) { flex:1; min-width:0; grid-template-columns:minmax(0,1.65fr) repeat(2,1fr); }
+  #fall-tools :is(button,select) { padding:0 4px; letter-spacing:0; }
+}
 #lighting-study {
   bottom:max(.8rem,env(safe-area-inset-bottom));
   position:absolute; z-index:4; left:50%; transform:translateX(-50%);

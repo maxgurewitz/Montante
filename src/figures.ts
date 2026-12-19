@@ -18,6 +18,7 @@ import {
   sculptLayout,
 } from "./creatureSculpt";
 import { ragdollStep, stepRagdoll, type Link, type Particle } from "./ragdollPhysics";
+import type { RagdollStudy } from "./ragdollStudy";
 import { groundY } from "./world";
 import { jackalEarSocket, jackalOrbit, jackalChin, jackalHinge, jackalNeck, jackalSculpted } from "./jackalSculpt";
 import { JackalArcher } from "./greatbow";
@@ -2842,6 +2843,7 @@ const segmentMass: Record<string, number> = {
 
 
 export class DeathFX {
+  replay?: (weighted:boolean)=>void;
   private age = 0;
   private accumulator = 0;
   private readonly points: Particle[] = [];
@@ -2865,6 +2867,7 @@ export class DeathFX {
     incoming = new THREE.Vector3(),
     finalContact?: THREE.Mesh,
     pulse=unaccented,
+    readonly study?: RagdollStudy,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
@@ -2872,7 +2875,7 @@ export class DeathFX {
     this.blood = new BloodSpill(scene, blow, true, pulse);
     const massScale = fig.massScale;
     scene.add(this.remains);
-    if (finalContact) this.caster = {root: this.remains, bones: this.fragments};
+    if (finalContact || study) this.caster = {root: this.remains, bones: this.fragments};
     const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
     const connect = (a: Particle, b: Particle) =>
       this.links.push({ a, b, length: a.p.distanceTo(b.p) });
@@ -2994,6 +2997,8 @@ export class DeathFX {
         const girth = bone.radius ? bone.radius * Math.cbrt(fraction) : clamp(0.068 * Math.cbrt(mass), 0.045, 0.19);
         const start = particle(startPos, mass, girth),
           end = particle(endPos, mass, girth * 0.85);
+        study?.track(start,bone.node,kind,incoming);
+        study?.track(end,bone.node,kind,incoming);
         const f: Fragment = {
           node,
           start,
@@ -3012,6 +3017,7 @@ export class DeathFX {
         if (bone.rib) {
           const lateral = bone.node.localToWorld(v(bone.rib)).sub(socket).multiplyScalar(Math.cbrt(fraction));
           const rib = particle(startPos.clone().add(lateral), mass * .65, girth * .8);
+          study?.track(rib,bone.node,kind,incoming);
           connect(start, rib);
           connect(end, rib);
           f.rib = { point: rib, rest: lateral };
@@ -3031,11 +3037,25 @@ export class DeathFX {
           const base = parent.pieces.find(f => f.side === sign) ?? parent.pieces[0];
           connect(base.end, child.start);
           connect(base.start, child.start);
+          study?.brace(base.start, child.end);
           if (base.rib) connect(base.rib.point, child.start);
         }
       }
     }
-    this.applyImpact(blow, incoming);
+    const bodies=this.applyImpact(blow, incoming);
+    if(study){
+      study.prepare(bodies,this.links,blow,massScale);
+      const resetOrgans=this.organs.map(organ=>organ.savePose());
+      const wounds=this.blood.outlets.slice();
+      this.replay=weighted=>{
+        this.age=this.accumulator=0;
+        study.rewind(weighted);
+        for(const reset of resetOrgans)reset();
+        this.blood.begin(blow,true,pulse);
+        this.blood.outlets.push(...wounds);
+        this.update(0);
+      };
+    }
     for (const f of this.fragments) this.remains.attach(f.node);
     fig.root.removeFromParent();
     // An uncut parent may already have been reparented into the scene.
@@ -3107,13 +3127,18 @@ export class DeathFX {
         p.previous.copy(p.p).addScaledVector(velocity, -ragdollStep);
       }
     }
+    return bodies;
   }
   update(dt: number): boolean {
+    if(this.study && this.age>=6)return true;
     this.age += dt;
     if (this.age > 12) return false;
     this.accumulator += Math.min(dt, 0.08);
     while (this.accumulator >= 1 / 60) {
-      if (this.age < 4) stepRagdoll(this.points,this.links,this.floor);
+      if (this.age < 4) {
+        if(this.study)this.study.step(this.points,this.links,this.floor);
+        else stepRagdoll(this.points,this.links,this.floor);
+      }
       this.accumulator -= 1 / 60;
     }
     const axis = new THREE.Vector3();

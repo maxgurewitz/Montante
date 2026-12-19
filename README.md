@@ -42,6 +42,8 @@ The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source
 
 ## QA fixtures
 
+Open [Ragdoll · killing blows](https://maxgurewitz.github.io/Montante/qa/?fixture=ragdoll) and press **New game**. Choose any regular enemy or the Chimera, then land one hit. You are invulnerable. **Moving** switches to a stationary target, and **¼ speed** slows both combat and the fall. After a kill, switch **Weighted** to **Original** to compare the same cut and starting pose with normal gameplay physics. **Replay** reruns the fall from contact. **Next** brings in another target. Right-drag or swipe outside the sticks to orbit.
+
 Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 160 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
 
 [Clouds & sunlight](https://maxgurewitz.github.io/Montante/qa/?fixture=atmosphere) opens by the pond at 17:39, the first boss's sunset. Drag the clock to change the time of day. Cloud cover, wind speed, sun shafts and dust follow the clock. Toggle **Effects** to compare the same scene with the original lighting.
