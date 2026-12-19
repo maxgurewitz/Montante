@@ -1,9 +1,11 @@
+import { listenDuringLoad, finishLoadingAudio } from "./audioStart";
 import { lockGameViewport } from "./viewport";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
 const game = document.getElementById("game")!;
 const status = document.getElementById("subtitle")!;
 lockGameViewport(game);
+listenDuringLoad();
 
 async function start() {
   try {
@@ -18,6 +20,8 @@ async function start() {
       ? "Your browser could not start WebGL 2."
       : "The battlefield could not load.";
     console.error("Game startup failed", error);
+  } finally {
+    finishLoadingAudio();
   }
 }
 

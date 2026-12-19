@@ -349,6 +349,46 @@ test("each fitting plays its material sounds exactly once per contact on the ani
   }
 });
 
+test("a tap during loading unlocks the context the menu will use, respecting saved mute", async t => {
+  const server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(() => server.close());
+  const {listenDuringLoad,takePlaybackContext,finishLoadingAudio} = await server.ssrLoadModule("/src/audioStart.ts");
+  const view = new EventTarget();
+  let muted = true, primed = 0, closed = 0;
+  const contexts = [];
+  class Context {
+    constructor() { contexts.push(this); }
+    state = "suspended";
+    createBufferSource() { return {connect(){},start(){primed++;}}; }
+    createBuffer() { return {}; }
+    async resume() { this.state = "running"; }
+    async close() { closed++; }
+  }
+  const storage = {getItem:key=>key==="montante-muted" && muted ? "1" : null};
+  for (const [name,value] of Object.entries({window:view,document:{hidden:false},localStorage:storage,AudioContext:Context})) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{configurable:true,value});
+    t.after(()=>{if(previous) Object.defineProperty(globalThis,name,previous); else delete globalThis[name];});
+  }
+  listenDuringLoad();
+  view.dispatchEvent(new Event("touchend"));
+  assert.equal(contexts.length,0);
+  muted = false;
+  view.dispatchEvent(new Event("touchend"));
+  view.dispatchEvent(new Event("click"));
+  assert.equal(primed,1);
+  assert.equal(contexts[0].state,"running");
+  assert.equal(takePlaybackContext(),contexts[0]);
+  finishLoadingAudio();
+  view.dispatchEvent(new Event("pointerdown"));
+  assert.equal(contexts.length,1);
+  assert.equal(closed,0,"the menu owns the unlocked context");
+  listenDuringLoad();
+  view.dispatchEvent(new Event("keydown"));
+  finishLoadingAudio();
+  assert.equal(closed,1,"a failed load releases an unused context");
+});
+
 test("title and gameplay share the wind and independent score mix through unlock, pause and mute", async t => {
   const server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(() => server.close());
@@ -364,7 +404,7 @@ test("title and gameplay share the wind and independent score mix through unlock
     cancelScheduledValues(time){gainEvents.push(["cancel",time]);},
     setValueAtTime(level,time){gainEvents.push(["set",level,time]);},
     linearRampToValueAtTime(level,time){gainEvents.push(["ramp",level,time]);}});
-  let resumes = 0, context;
+  let resumes = 0, context, allowed = false;
   class AudioContextStub {
     state = "suspended";
     currentTime = 1;
@@ -378,7 +418,12 @@ test("title and gameplay share the wind and independent score mix through unlock
       stop(at){stops.push(at);}}; }
     createBuffer() { return {}; }
     async decodeAudioData() { return {duration:20}; }
-    async resume() { resumes++; this.state="running"; }
+    async resume() {
+      resumes++;
+      if (!allowed) return new Promise(()=>{});
+      this.state="running";
+      this.onstatechange();
+    }
   }
   const original = Object.getOwnPropertyDescriptor(globalThis,"AudioContext");
   Object.defineProperty(globalThis,"AudioContext",{configurable:true,value:AudioContextStub});
@@ -389,10 +434,16 @@ test("title and gameplay share the wind and independent score mix through unlock
   sound.score={update(bus){music=bus;},pause(){music=undefined;}};
   sound.unlock();
   assert.equal(context,undefined);
+  const pending = [];
+  sound.onPlaybackChange = () => pending.push(sound.awaitingPlayback);
   sound.setScene("menu");
   assert.deepEqual(starts,["playback"]);
+  assert.deepEqual(pending,[true]);
+  assert.equal(music,undefined,"a blocked title stays at the opening");
+  allowed = true;
   sound.unlock();
-  assert.equal(resumes,1);
+  assert.deepEqual(pending,[true,false]);
+  assert.equal(resumes,2);
   assert.equal(music.gain.value,.6);
   const titleBus=music;
   sound.setVolume("music",33);
@@ -402,7 +453,7 @@ test("title and gameplay share the wind and independent score mix through unlock
   assert.equal(music.gain.value,.33);
   context.state="interrupted";
   sound.unlock();
-  assert.equal(resumes,2);
+  assert.equal(resumes,3);
   sound.setScene("silent");
   assert.equal(session.type,"auto");
   sound.setScene("menu");
@@ -412,7 +463,7 @@ test("title and gameplay share the wind and independent score mix through unlock
   assert.equal(session.type,"auto");
   sound.toggle();
   assert.equal(session.type,"playback");
-  assert.equal(starts.length,1);
+  assert.equal(starts.length,2,"only the blocked attempt and the unlocking gesture prime output");
 
   await new Promise(setImmediate);
   sound.setScene("silent");

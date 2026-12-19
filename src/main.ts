@@ -84,6 +84,7 @@ import { Figure, DeathFX } from "./figures";
 import { creatureSurfaces, ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
+import { onAudioInput } from "./audioStart";
 import { FordScore, fieldMusic, entranceSeconds as scoredEntranceSeconds } from "./ford";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
@@ -287,10 +288,22 @@ const sound = new GameSound(player,
   () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
 const soundToggle = el("sound-toggle") as HTMLButtonElement;
 function showSoundPreference() {
+  if (sound.awaitingPlayback) {
+    soundToggle.textContent = sound.score && sound.volume.music && sound.volume.game ? "Play music" : "Play sound";
+    soundToggle.removeAttribute("aria-pressed");
+    soundToggle.removeAttribute("aria-label");
+    return;
+  }
   soundToggle.textContent = sound.enabled ? "Sound on" : "Sound off";
+  soundToggle.setAttribute("aria-label", "Game sound");
   soundToggle.setAttribute("aria-pressed", String(sound.enabled));
 }
-soundToggle.onclick = () => { sound.toggle(); showSoundPreference(); };
+sound.onPlaybackChange = showSoundPreference;
+soundToggle.onclick = () => {
+  if (sound.awaitingPlayback) sound.unlock();
+  else sound.toggle();
+  showSoundPreference();
+};
 showSoundPreference();
 const settings = el("settings") as HTMLDialogElement;
 el("settings-open").onclick = () => settings.showModal();
@@ -308,11 +321,11 @@ for (const channel of ["game", "effects", "music"] as const) {
     output.value = control.value+"%";
   };
 }
-// Touch activation arrives on release. Keyboard entry and a browser-generated
-// accessible button click can unlock the same mixer.
-for (const gesture of ["touchend", "pointerup", "keydown", "click"]) {
-  window.addEventListener(gesture, () => sound.unlock(), { capture: true, passive: true });
-}
+// The sound button handles its own click. Unlocking on pointerdown there
+// would turn the same tap into a mute when the click reaches the button.
+onAudioInput(event => {
+  if (event.target !== soundToggle) sound.unlock();
+});
 const gait: RunPose = {
   phase: 0,
   lean: 0,
@@ -4223,6 +4236,11 @@ function renderFrame(now: number) {
 }
 
 async function prepareCombat() {
+  // Decode the opening during shader preparation. The mixer stays silent until ui("ready").
+  if (playsScore()) {
+    sound.score = new FordScore();
+    sound.score.follow("title");
+  }
   // A boss fixture already owns the staged rig. In a normal run it stays out
   // of the world until wave five takes it, with no AI, audio or HUD activity.
   const actor = boss ?? preparedBoss!;

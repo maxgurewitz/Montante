@@ -15,6 +15,7 @@ import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type 
 import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
+import { primeOutput, setAudioSession, takePlaybackContext } from "./audioStart";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects" | "music";
 type PondFoley = typeof import("./ponds").pondFoley;
@@ -55,14 +56,6 @@ type BullCall = keyof typeof bullLevels;
 type MouthCall = BullCall | VultureCall | JackalCall;
 type Family = MouthCall | "Hoof";
 const releaseFoley:Record<ChimeraAttack,Clip>={bite:"bite",swipe:"claw",sweep:"claw",charge:"charge",fang:"fang"};
-
-function setAudioSession(type: "playback" | "auto") {
-  // WebKit's default Web Audio route follows the iPhone's Ring/Silent switch.
-  try {
-    const session = (navigator as Navigator & {audioSession?: {type: string}}).audioSession;
-    if (session && session.type !== type) session.type = type;
-  } catch { /* Embedded browsers may restrict the session type. */ }
-}
 
 // Each animal works through its own repertoire. Also avoid another member
 // of the pack answering with the same take when there is a choice.
@@ -223,6 +216,10 @@ export class GameSound {
   }
 
   get enabled() { return !this.muted; }
+  onPlaybackChange?: () => void;
+  get awaitingPlayback() {
+    return this.enabled && this.scene === "menu" && !!this.context && this.context.state !== "running";
+  }
 
   toggle() {
     this.muted = !this.muted;
@@ -249,7 +246,7 @@ export class GameSound {
     if (!this.muted) setAudioSession("playback");
     try {
       if (!this.context) {
-        const ctx = new AudioContext({ latencyHint: "interactive" });
+        const ctx = takePlaybackContext();
         const master = ctx.createGain(), limiter = ctx.createDynamicsCompressor();
         const effects = ctx.createGain(), trim = ctx.createGain();
         effects.gain.value = this.volume.effects / 100;
@@ -270,13 +267,14 @@ export class GameSound {
         this.effects = effects;
         this.context = ctx;
         this.master = master;
-        // Start a source on the gesture itself. The first real effect may only
-        // arrive after the gesture ends, when WebKit can no longer unlock output.
-        const prime = ctx.createBufferSource();
-        prime.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
-        prime.connect(effects);
-        prime.onended = () => prime.disconnect();
-        prime.start();
+        ctx.onstatechange = () => {
+          this.updateMix();
+          this.onPlaybackChange?.();
+        };
+        primeOutput(ctx, effects);
+      } else if (this.context.state === "suspended" && this.effects) {
+        // The initial autoplay attempt may have happened outside a gesture.
+        primeOutput(this.context, this.effects);
       }
       const ctx = this.context;
       if (ctx.state !== "running") this.playbackReady = ctx.resume().then(()=>this.updateMix()).catch(() => {});
@@ -296,6 +294,7 @@ export class GameSound {
       if (leavingGame) this.stopEffects();
       this.unlock();
     }
+    this.onPlaybackChange?.();
   }
 
   private stopAll() {

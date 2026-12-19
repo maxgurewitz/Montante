@@ -8,7 +8,7 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
 
-The Ford, Montante’s orchestral score, follows the action from the title screen through combat, healing, boss encounters and death. Open **Settings** to hear the opening and adjust **Music volume** independently of effects.
+The Ford, Montante’s orchestral score, follows the action from the title screen through combat, healing, boss encounters and death. If your browser blocks autoplay, tap the title screen or select **Play music** to hear the opening. Adjust **Music volume** independently of effects in **Settings**.
 
 [Listen to The Ford](https://maxgurewitz.github.io/Montante/music/the-ford/) · [Orchestral score and rendering notes](tools/score/)
 
