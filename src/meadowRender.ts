@@ -1,5 +1,6 @@
 import * as T from "three";
 import { daylightShader } from "./dayNight";
+import { canvasPressShader } from "./rewardCanvas";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import type { FigureShadows } from "./shadows";
@@ -145,8 +146,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     #include <fog_pars_vertex>
     uniform float time;
     uniform vec2 focus, shadowOrigin, shadowSlope;
-    uniform vec4 liftOpening;
-    uniform vec3 canvasClearing;
+    ${canvasPressShader}
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
     struct Fairy { vec3 position; };
@@ -200,16 +200,12 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       }
       remaining=track.w-h*plant.z;
       p.y+=modelMatrix[3].y;
-      // The soil plug carries its own plants. Flatten the approach and the
-      // cloth as the lift rises, including stalks leaning in from the edge.
-      if(liftOpening.w>0.){
-        if(distance(root,liftOpening.xy)<liftOpening.z){
-          p.y+=liftOpening.w;
-        }else{
-          float clear=max(canvasClearing.z,smoothstep(0.,1.4,liftOpening.w)*2.05);
-          float press=1.-smoothstep(clear,clear+.58,distance(root,canvasClearing.xy));
-          p.y=mix(p.y,modelMatrix[3].y-.04,press);
-        }
+      // The lift carries only its soil plug. The roll presses stalks down
+      // temporarily without changing their underlying cut or trampled state.
+      if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
+        p.y+=liftOpening.w;
+      }else if(canvasClearing.z>0.){
+        p.y=mix(p.y,modelMatrix[3].y-.04,canvasPress(root,.23));
       }
       // Sample the same projected mask as the ground, once per vertex.
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;

@@ -303,6 +303,38 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   assert.deepEqual(drawRewards(owned).map(r=>r.id).sort(),["feather-cloak","sanguine-amethyst"]);
 });
 
+test("the grass footprint follows the roller independently of the raised lift",async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {clothWidth,clothCenterZ}=await server.ssrLoadModule("/src/rewardCanvas.ts");
+  const terrain=new MeshBasicMaterial(), owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(9,0,-3),.85,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const advance=seconds=>{
+    for(let elapsed=0;elapsed<seconds;elapsed+=1/60)stage.update(Math.min(1/60,seconds-elapsed));
+  };
+  const checkRoll=()=>{
+    const pos=stage.root.localToWorld(new Vector3((stage.canvasCoverage-.5)*clothWidth,0,clothCenterZ));
+    const roller=stage.roll.getWorldPosition(new Vector3()).setY(pos.y);
+    assert.ok(pos.distanceTo(roller)<1e-6);
+  };
+  advance(5.5);
+  assert.ok(stage.soilRise>1);
+  assert.equal(stage.canvasCoverage,0);
+  advance(.715);
+  assert.ok(Math.abs(stage.canvasCoverage-.5)<.001);
+  checkRoll();
+  advance(1);
+  assert.equal(stage.canvasCoverage,1);
+  assert.ok(stage.select(stage.slots[0].id,owned));
+  advance(1.19);
+  assert.ok(Math.abs(stage.canvasCoverage-.5)<.001);
+  checkRoll();
+  advance(.7);
+  assert.equal(stage.canvasCoverage,0);
+  assert.ok(stage.soilRise>1);
+});
+
 test("the keeper sounds the ground contact, gathering roll and jacket tuck once per visit", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");

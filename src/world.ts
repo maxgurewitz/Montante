@@ -1,4 +1,5 @@
 import { shadowReceiver } from "./shadowReceiver";
+import { canvasPressShader } from "./rewardCanvas";
 import * as THREE from "three";
 
 import { dayNight, daylightShader } from "./dayNight";
@@ -85,7 +86,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
     // Keep tuft origins, orientation and scale in their seeded instances.
     // A tuft rooted inside the cut rides the same vertical stroke as the soil.
-    shader.vertexShader='uniform vec4 liftOpening;\nuniform vec3 canvasClearing;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=canvasPressShader+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       // A planted boot folds blades forward. Each tuft recovers on the same
       // clock as its contact in the ground, without uploading it every frame.
@@ -99,8 +100,7 @@ export function createGround(scene: THREE.Scene, seed = 7189, fairyPosition=new 
       if(liftOpening.w>0. && distance(rootXZ,liftOpening.xy)<liftOpening.z){
         transformed.y+=liftOpening.w/length(instanceMatrix[1].xyz);
       }else if(canvasClearing.z>0.){
-        float stand=smoothstep(canvasClearing.z-.18,canvasClearing.z,distance(rootXZ,canvasClearing.xy));
-        transformed.y=transformed.y*stand-.035*(1.-stand);
+        transformed.y=mix(transformed.y,-.035,canvasPress(rootXZ,.12));
       }
     `);
   };

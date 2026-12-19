@@ -10,6 +10,7 @@ import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
 import { groundY } from "./world";
+import { clothWidth, clothLength, clothZ, clothCenterZ } from "./rewardCanvas";
 
 function displayBoots(){
   const pair=new T.Group();
@@ -76,7 +77,7 @@ const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
 const hatchZ=-1.53;
-const clothZ=.38, clothLength=1.20, nearEdgeZ=clothZ+clothLength;
+const nearEdgeZ=clothZ+clothLength;
 const openingCanvasGap=1.75;
 const liftStartsAt=.32, liftRattle=.018;
 // Allow a beat to find the undisturbed ground. A late music download must
@@ -207,7 +208,7 @@ export class BossRewards {
   get soilRise(){return this.lift.soilRise;}
   get groundFocus(){return this.victoryElapsed===undefined ? 0 : 1-ease(this.age,0,1.9);}
   get waitingForOpeningLift(){return this.holdingOpeningShot;}
-  get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/2.6+.5 : 0;}
+  get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/clothWidth+.5 : 0;}
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
   get claimedItem(){return this.claimed;}
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
@@ -222,7 +223,7 @@ export class BossRewards {
     keeper.lerp(this.opening,this.groundFocus);
     landmarks[0].copy(this.opening).y+=this.soilRise;
     // Include both outer corners even before the cloth has unfurled.
-    for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set(i ? 1.30 : -1.30,.15,nearEdgeZ));
+    for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set((i-.5)*clothWidth,.15,nearEdgeZ));
   }
 
   constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
@@ -246,7 +247,7 @@ export class BossRewards {
     cyl(well,liftRadius,.07,0,-2.74,0,dark);
     ring(well,liftRadius-.043,.041,0,-.055,0,iron);ring(well,liftRadius-.065,.018,0,-.12,0,bronze);
     this.lift=new KeeperLift(terrain,earthMap);well.add(this.lift.root);
-    this.lamp=new RewardLamp(v(0,.10,clothZ+.5*clothLength-hatchZ),lampUniforms);
+    this.lamp=new RewardLamp(v(0,.10,clothCenterZ-hatchZ),lampUniforms);
     this.lift.root.add(this.lamp.root);
     for(const {node} of this.keeper.bones){
       const material=node.material as T.ShaderMaterial;
@@ -255,7 +256,7 @@ export class BossRewards {
       Object.assign(material.uniforms,this.lift.lightUniforms,lampUniforms);
     }
     this.root.add(this.keeper.root);
-    const clothGeo=new T.PlaneGeometry(2.6,clothLength,42,24);
+    const clothGeo=new T.PlaneGeometry(clothWidth,clothLength,42,24);
     clothGeo.rotateX(-Math.PI/2);
     this.cloth=new T.Mesh(clothGeo,clothMat);this.cloth.frustumCulled=false;
     this.cloth.position.set(0,.060,clothZ);this.root.add(this.cloth,this.roll);
@@ -378,7 +379,7 @@ export class BossRewards {
     if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
     if((before<2.72 && this.age>=2.72)||(back<packing.close && this.retreat>=packing.close))this.noise("door",this.opening,this.retreat>=0);
     if(before<canvasDown && this.age>=canvasDown)
-      this.noise("canvasPlace",this.root.localToWorld(this.clothSoundAt.set(-1.30,.06,.98)),false);
+      this.noise("canvasPlace",this.root.localToWorld(this.clothSoundAt.set(-.5*clothWidth,.06,clothCenterZ)),false);
     if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
     this.pose();
     if(back<packing.tuck && this.retreat>=packing.tuck)
@@ -388,7 +389,7 @@ export class BossRewards {
     const footZ=this.keeper.root.position.z+z;
     const radius=Math.hypot(x,footZ-hatchZ);
     const deck=this.lift.root.position.y+.136*(1-ease(radius,.97,1.14));
-    const onCloth=this.cloth.visible && x>=-1.30 && x<=this.roll.position.x
+    const onCloth=this.cloth.visible && x>=-.5*clothWidth && x<=this.roll.position.x
       && footZ>=clothZ && footZ<=nearEdgeZ;
     return Math.max(0,deck,onCloth ? .061 : 0)-this.keeper.root.position.y;
   };
@@ -416,13 +417,13 @@ export class BossRewards {
     for(let j=0;j<=24;j++)for(let i=0;i<=42;i++){
       const u=Math.min(i/42,sheet),t=j/24;
       const wrinkle=.008*Math.sin(u*39+t*6)+.010*Math.sin(t*12+u*8)**2;
-      attr.setXYZ(j*43+i,(u-.5)*2.60,wrinkle,t*clothLength);
+      attr.setXYZ(j*43+i,(u-.5)*clothWidth,wrinkle,t*clothLength);
     }
     attr.needsUpdate=true;
     this.cloth.visible=sheet>.008;
     this.roll.visible=walk>.94 && b<packing.stowed;
     const r=.050+.082*Math.sqrt(1-sheet);
-    this.roll.position.set((sheet-.5)*2.60,.06+r,clothZ+.5*clothLength);
+    this.roll.position.set((sheet-.5)*clothWidth,.06+r,clothCenterZ);
     this.roll.scale.set(r,r,1);this.roll.rotation.set(0,0,-sheet*21);
     this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
       this.keeperFloor,b>=0,b>packing.rolled && b<packing.back+.23 ? {

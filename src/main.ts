@@ -48,6 +48,7 @@ import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCam
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
 import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
+import { clothCenterZ } from "./rewardCanvas";
 import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
 import { moccasin } from "./rewardModels";
@@ -1071,7 +1072,7 @@ function beginReward(corpse?:T.Vector3){
   } else {
     reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y);
   }
-  const cloth=reward.root.localToWorld(new T.Vector3(0,0,.83));clothClearing.set(cloth.x,cloth.z,0);
+  const cloth=reward.root.localToWorld(new T.Vector3(0,0,clothCenterZ));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
   hud();
@@ -4032,7 +4033,7 @@ function renderFrame(now: number) {
     if (vitality !== undefined) setHealth(vitality);
     if(reward){
       liftOpening.w=reward.soilRise;
-      clothClearing.z=1.55*reward.canvasCoverage;
+      clothClearing.z=reward.canvasCoverage;
       updateRewardChoice();
     }
     if (mode === "playing" && !bakeStudy() && !practice) {
