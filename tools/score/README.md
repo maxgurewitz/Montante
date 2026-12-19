@@ -14,13 +14,26 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 The New Game screen plays an extended version of *Before the Crossing*. Its 89.86-second loop moves from the flutes through the cellos, strings and horns to the oboe. [overture.py](overture.py) contains the notes and timing for this performance. Each pair in `beats` gives the duration of two beats in hundredths of a second. The `weights` distribute that time among the notes, and `offsets` let individual players lead or linger. The five recordings share the same performance and mix. The game loads the next one in advance and can leave any of them for the keeper’s dance. The listening page retains the shorter concert introduction.
 
-Long fights alternate the string theme and the Hunt. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. The flute and harp lead into the Hunt. An oboe and plucked cello answer before the strings return. With music on, combat resumes after six to eight seconds. The first pack can walk in during the last 1.4 seconds.
+In the standard game, long fights alternate the string theme and the Hunt. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. The flute and harp lead into the Hunt. An oboe and plucked cello answer before the strings return. With music on, combat resumes after six to eight seconds. The first pack can walk in during the last 1.4 seconds.
 
 Before a boss the score goes straight from combat into low strings while the fairy heals the player. The creature walks in after the opening bar and plants its feet in time for the horn and drum pickup. The victory music resolves into the keeper’s dance if you linger. The fatal blow cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
 
 [cadences.py](cadences.py) assigns alternate endings to specific bars of the score. [game_cues.py](game_cues.py) renders each ending with the previous notes still ringing in the hall. It writes one MP3 of endings per outgoing scene and a table in `links.json`. Each row gives the splice time in the original cue, the offset in that MP3 and the interval to the next pickup, all in seconds. Regenerate these files together when editing the tempo or the notes.
 
 [ford.ts](../../src/ford.ts) loads the recordings as scenes approach and schedules the next available ending on the audio clock. Full phrases continue according to `periods.json`. If an ending is unavailable, the score can still change on a bar line. Pausing preserves the positions of the original phrase, its ending and any scheduled pickup.
+
+## Four Acts preview
+
+Use [Music scenes](https://maxgurewitz.github.io/Montante/qa/?fixture=music) to play any of the four acts or three interludes. [acts.py](acts.py) gives each fight in a boss cycle its own theme and tempo. Each act repeats for as long as its fight lasts. Clearing the wave selects an ending at the next available bar. The interlude plays through to its last beat before the next act enters. This can take up to nine seconds including the end of the previous phrase.
+
+| Wave | Movement | Musical gesture | Time before repeating |
+| --- | --- | --- | --- |
+| 1 | First Light | Violins and cellos trade the falling F–E–D figure | 36.49 s |
+| 2 | The Pursuit | Bassoon and clarinet chase one another over plucked strings | 33.56 s |
+| 3 | The Hollow Waltz | Solo violin in three, with the E lowered to E flat | 39.27 s |
+| 4 | The Storm | Low strings start a chain of imitations that builds into brass and timpani | 37.64 s |
+
+The three interludes last about 5.6 seconds each. The fourth act goes directly into the boss entrance. [phrasing.py](phrasing.py) handles the timing and articulation shared by the acts and the overture. Run the same recording commands below to regenerate both arrangements.
 
 ## Editing
 

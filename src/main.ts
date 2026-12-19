@@ -598,10 +598,11 @@ function musicScene() {
     const actor=encounterBoss();
     // Call for the roll as the feet plant, before the roar or jaw clacks.
     if (actor && !actor.dead) return actor.walkingIn ? "approach" : "battle";
-    return reward?.descending || (!actor && !reward) ? "reprise" : "victory";
+    if(reward?.descending || (!actor && !reward))return fieldMusic(wave+1,0,musicStudy());
+    return "victory";
   }
-  if (reward) return reward.descending ? "wave" : "merchant";
-  return fieldMusic(wave,intermission);
+  if (reward) return reward.descending ? fieldMusic(wave,0,musicStudy()) : "merchant";
+  return fieldMusic(wave,intermission,musicStudy());
 }
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
@@ -616,6 +617,7 @@ const ui = (state: Mode, restartMusic=false) => {
   mode = state;
   if (playsScore()) {
     sound.score ??= new FordScore();
+    sound.score.fourActs=musicStudy();
     if (state!=="paused") sound.score.follow(musicScene(),restartMusic);
   } else if (sound.score) {
     sound.score.pause();
@@ -1586,8 +1588,12 @@ el("music-scenes-open").onclick=()=>musicDialog.showModal();
 musicDialog.onkeydown=e=>e.stopPropagation();
 if (devFixtures) {
   const starts = [
-    ["merchant","Merchant",1],["wave","First wave",1],["healing","Healing",1],["hunt","The Hunt",2],
-    ["approach","Chimera",5],["victory","Victory",5],["reprise","Next wave",6],["fall","Death",2],
+    ["dawn","I · First Light",1],["healing","Interlude I",1],
+    ["pursuit","II · Pursuit",2],["healing","Interlude II",2],
+    ["waltz","III · Waltz",3],["healing","Interlude III",3],
+    ["storm","IV · Storm",4],["approach","Chimera",5],
+    ["merchant","Merchant",1],["victory","Victory",5],
+    ["reprise","Next wave",6],["fall","Death",2],
   ] as const;
   for(const [cue,label,atWave] of starts) {
     const button=document.createElement("button");

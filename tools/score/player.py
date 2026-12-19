@@ -311,6 +311,10 @@ def master(mix):
         (109, -0.3),
         (112, -2.2),
     ]
+    return shape_mix(mix, seconds, shaping)
+
+
+def shape_mix(mix, clock, shaping):
     # Slow broadband gain control, then catch only isolated peaks.
     hop = 441
     blocks = mix[: len(mix) // hop * hop].reshape(-1, hop * 2)
@@ -323,7 +327,7 @@ def master(mix):
     gain *= 10 ** (
         np.interp(
             np.arange(len(gain)) * hop / SR,
-            [seconds(b * 6) + 0.34 for b, _ in shaping],
+            [clock(b * 6) + 0.34 for b, _ in shaping],
             [v for _, v in shaping],
         )
         / 20

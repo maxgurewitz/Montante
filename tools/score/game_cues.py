@@ -6,6 +6,7 @@ from bisect import bisect_right
 from itertools import pairwise
 from pathlib import Path
 
+import acts
 import numpy as np
 import overture
 from cadences import close, exits
@@ -138,6 +139,11 @@ def render():
     game_periods, game_links = render_phrases(output, cues, grid, seconds, performance, master)
     periods.update(game_periods)
     links.update(game_links)
+    act_periods, act_links = render_phrases(
+        output, acts.cues, acts.grid, acts.seconds, acts.performance, acts.master
+    )
+    periods.update(act_periods)
+    links.update(act_links)
     rows = [f'  "{key}": [\n    ' + ",\n    ".join(map(json.dumps, values)) + "\n  ]" for key, values in links.items()]
     (output / "links.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")
     (output / "periods.json").write_text(json.dumps(periods, indent=2) + "\n")

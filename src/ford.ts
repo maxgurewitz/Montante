@@ -13,6 +13,9 @@ const urls = import.meta.glob<string>("./ford/*.mp3", {eager:true, import:"defau
 const continuation:Record<Cue,Cue> = {
   // Load the overture one phrase ahead, with the keeper ready throughout.
   title:"cello", cello:"strings", strings:"horns", horns:"oboe", oboe:"title",
+  // Keep the character of each act for the duration of a long fight.
+  dawn:"dawn", rill:"pursuit", pursuit:"pursuit", hush:"waltz",
+  waltz:"waltz", omen:"storm", storm:"storm",
   merchant:"merchant", wave:"hunt", hunt:"wave", healing:"healing",
   approach:"approach", battle:"battle", victory:"merchant", reprise:"hunt",
   fall:"drag", drag:"return", return:"title",
@@ -22,6 +25,8 @@ const continuation:Record<Cue,Cue> = {
 // entire orchestral recording uncompressed alongside the battlefield.
 const upcoming:Partial<Record<Cue,Cue[]>> = {
   title:["merchant"], cello:["merchant"], strings:["merchant"], horns:["merchant"], oboe:["merchant"],
+  dawn:["rill","fall","drag"], pursuit:["hush","fall","drag"],
+  waltz:["omen","fall","drag"], storm:["approach","fall","drag"],
   merchant:["wave","reprise"], wave:["healing","fall","drag"],
   hunt:["healing","fall","drag"], reprise:["healing","fall","drag"],
   healing:["wave","hunt"], approach:["battle","fall","drag"],
@@ -54,16 +59,26 @@ export const entranceSeconds=links.approach[2][0]+links.approach[2][2];
 const bossLead=links.approach[3][0]-links.approach[2][0];
 const endings:Partial<Record<string,number[][]>>=links;
 
-export function fieldMusic(wave:number,intermission:number):Cue {
+const acts:Cue[]=["dawn","pursuit","waltz","storm"];
+const interludes:Cue[]=["rill","hush","omen"];
+
+export function fieldMusic(wave:number,intermission:number,fourActs=false):Cue {
   const coming=intermission>0 ? wave+1 : wave;
   if(isBossWave(coming))return "approach";
   // Request the answer early. Its recorded timing determines when it plays.
-  if(intermission>0 && intermission<1.55)return "healing";
+  const healing=intermission>0 && intermission<1.55;
+  if(fourActs){
+    const index=(coming-1)%5;
+    if(healing && index>0)return interludes[index-1];
+    return acts[index];
+  }
+  if(healing)return "healing";
   if(coming>1 && isBossWave(coming-1))return "reprise";
   return coming%5===2 || coming%5===4 ? "hunt" : "wave";
 }
 
 export class FordScore {
+  fourActs=false;
   private scene?:Cue;
   private request?:Cue;
   private requestedAt=0;
@@ -95,14 +110,16 @@ export class FordScore {
   waveLead(cleared:number,elapsed:number):number|undefined {
     if(!this.phrase || this.output?.context.state!=="running")return 0;
     const boss=isBossWave(cleared+1);
-    const cue=fieldMusic(cleared+1,0);
+    const cue=fieldMusic(cleared+1,0,this.fourActs);
     const scheduled=this.phrase.cue===cue && !this.request;
     if(boss) {
       if(scheduled && this.phrase.clip.start+bossLead>this.time && elapsed<5.5)return;
       return 0;
     }
     const downbeat=scheduled ? this.phrase.clip.start+.18-this.time : 0;
-    const wait=Math.max(0,Math.min(8-elapsed,Math.max(6-elapsed,downbeat)));
+    // Allow a broad final measure to finish over the full three-bar interlude.
+    const latest=this.fourActs && scheduled ? 9 : 8;
+    const wait=Math.max(0,Math.min(latest-elapsed,Math.max(6-elapsed,downbeat)));
     if(wait<=1.4)return wait;
   }
 
@@ -119,7 +136,8 @@ export class FordScore {
   }
 
   private prime(cue:Cue) {
-    const wanted=new Set<Bank>([cue,continuation[cue],...(upcoming[cue] ?? [])]);
+    const next:Cue[]=this.fourActs && (cue==="merchant" || cue==="victory") ? ["dawn"] : upcoming[cue] ?? [];
+    const wanted=new Set<Bank>([cue,continuation[cue],...next]);
     for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
     if(wanted.has("healing")){
       wanted.add("healing-links");
@@ -236,7 +254,7 @@ export class FordScore {
       clip.end=pickup+.1;
       clip.release=Math.min(.5,clip.end-now);
       this.end(clip);
-    } else if(!options && end-now>1) {
+    } else if(!options && end-now>1 && !interludes.includes(cue)) {
       // Leaving the death coda manually. Give the soloist a long release.
       pickup=now+1;
       clip.end=pickup+.25;

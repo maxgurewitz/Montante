@@ -13,6 +13,12 @@ exits = {
     "strings":  (17, "falling rest answer falling reed falling dominant falling dominant"),
     "horns":    (27, "horn falling horn dominant horn falling dominant"),
     "oboe":     (35, "reed answer reed answer sigh rest reed answer rest"),
+    # Four Acts has its own bar numbers. The last act leads to the boss
+    # directly, so its endings leave the bass on D under the incoming E flat.
+    "dawn":     (1,  "sigh settle fifth settle sigh settle fifth settle sigh settle fifth sigh settle fifth settle settle sigh settle fifth settle fifth sigh settle"),
+    "pursuit":  (28, "skip pluck skip pluck skip pluck skip pluck skip pluck skip skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck skip pluck"),
+    "waltz":    (59, "turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn veil turn"),
+    "storm":    (86, "shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow low shadow"),
     "merchant": (9,  "dance lift dance lift dance lift"),
     "wave":     (17, "settle sigh fifth sigh fifth settle fifth settle sigh fifth sigh settle sigh fifth settle"),
     "hunt":     (37, "settle sigh fifth settle sigh settle fifth settle fifth sigh fifth settle sigh fifth settle"),
@@ -78,6 +84,37 @@ def close(name, bar, clock_at):
         add("vc", "A2:2 E3 F3:.5 G3:.5 A3:.5 Bb3:.5 C#4", .256)
         add("vn", "-:4 F4, A4+", .334)
         return parts, lambda t: min(t, 3) * beat / 3 + max(0, t - 3) * .229, 6
+
+    if name in ("skip", "pluck"):
+        # The pursuit ends with just the two pursuers and the pizzicato bass.
+        if name == "skip":
+            add("cl", "F5:1.5 E5:.5 D5! -:3", .224)
+            add("bn", "-:2 A2! -:3", .193)
+        else:
+            add("bn", "A3! F3! D3! -:3", .236)
+            add("cl", "A4:2, -:4", .165)
+        add("vc", "D3:2 -:4", .334, "pizz")
+        add("va", "- A3 -:4", .205, "pizz")
+        return parts, lambda t: t * .228, 3
+
+    if name in ("turn", "veil"):
+        # Finish a waltz step on the common D of G minor and B flat.
+        add("vc", "D3:3, -:3", .252)
+        add("va", "-:2 Bb3= -:3", .177)
+        if name == "turn":
+            add("vn", "F5:1.5 Eb5:.5 D5:2, -:2", .256)
+        else:
+            add("hn", "Bb3:2 A3:2, -:2", .196)
+            add("cl", "D4:3, -:3", .156)
+        return parts, lambda t: t * .206, 4
+
+    if name in ("low", "shadow"):
+        add("cb", "D2:4, -:2", .217)
+        add("vc", "D3:3, -:3", .23, "trem")
+        add("hn", "F4:1.5 Eb4:.5 D4:2, -:2" if name == "shadow" else "A3:3, -:3", .267)
+        if name == "low":
+            add("ti", "D3:1.5 -:4.5", .269)
+        return parts, lambda t: t * .262, 3
 
     if name in ("settle", "sigh", "fifth"):
         # Different paths to D minor from the descending bass. Keep the

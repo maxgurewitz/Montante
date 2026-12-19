@@ -343,3 +343,74 @@ test("both uninterrupted walk-ins put the battle downbeat at the end of the entr
     } finally {boss.dispose();}
   }
 });
+
+const acts=["dawn","pursuit","waltz","storm"];
+const interludes=["rill","hush","omen"];
+
+test("the music fixture assigns four different acts in each boss cycle",()=>{
+  for(const base of [0,5,10]){
+    for(const [i,act] of acts.entries()){
+      const wave=base+i+1;
+      assert.equal(fieldMusic(wave,0,true),act);
+      assert.equal(fieldMusic(wave,.1,true),interludes[i] ?? "approach");
+      assert.equal(fieldMusic(wave,1.55,true),acts[i+1] ?? "approach");
+      assert.equal(links[act].length,[23,27,23,31][i]);
+    }
+    assert.equal(fieldMusic(base+5,0,true),"approach");
+  }
+  assert.deepEqual([1,2,3,4,5,6].map(w=>fieldMusic(w,0)),["wave","hunt","wave","hunt","approach","reprise"]);
+});
+
+test("long fights in the fixture repeat the current act until a wave clears",async()=>{
+  for(const act of acts){
+    const {score,sounds,tick}=rig();
+    score.fourActs=true;
+    score.follow(act); await flush(); tick(0);
+    tick(periods[act]-.2);
+    tick(periods[act]+.1);
+    assert.deepEqual(sounds.map(s=>s.cue),[act,act]);
+    sameSample(sounds.at(-1).when,periods[act]);
+  }
+});
+
+test("clearing a fight lets the whole interlude play and times the next entrance to its final bar",async()=>{
+  for(const [i,interlude] of interludes.entries()){
+    const wave=i+1;
+    const act=acts[i];
+    for(const cleared of [.3,4.2,periods[act]-.35,periods[act]+.5]){
+      const {score,sounds,tick}=rig();
+      score.fourActs=true;
+      score.follow(act); await flush(); tick(0);
+      if(cleared>periods[act]-1)tick(periods[act]-.7);
+      tick(cleared);
+      let start;
+      for(let frame=1;frame<=9*30;frame++){
+        const elapsed=frame/30;
+        score.follow(fieldMusic(wave,elapsed,true)); await flush(); tick(cleared+elapsed);
+        if(elapsed<2.8)continue;
+        const lead=score.waveLead(wave,elapsed);
+        if(lead===undefined)continue;
+        start=cleared+elapsed+lead;
+        break;
+      }
+      const [pause,next]=sounds.slice(-2);
+      assert.equal(pause.cue,interlude);
+      assert.equal(next.cue,acts[i+1]);
+      sameSample(next.when,pause.when+periods[interlude]);
+      assert.ok(start-cleared>=6 && start-cleared<=9);
+      sameSample(start,next.when+.18);
+    }
+  }
+});
+
+test("Storm hands off directly to the boss entrance without a fourth interlude",async()=>{
+  const {score,sounds,tick}=rig();
+  score.fourActs=true;
+  score.follow("storm"); await flush(); tick(0);
+  score.follow(fieldMusic(4,.01,true)); await flush(); tick(8.51);
+  assert.deepEqual(sounds.map(s=>s.cue),["storm","storm-links","approach"]);
+  const entrance=sounds.at(-1);
+  assert.equal(score.waveLead(4,2.9),undefined);
+  tick(entrance.when+2.4);
+  assert.equal(score.waveLead(4,entrance.when+2.4-8.5),0);
+});
