@@ -2,10 +2,7 @@ import * as T from "three";
 import { dayNight } from "./dayNight";
 import { cloudSpan, fighterGrid } from "./atmosphereCycle";
 
-export const weatherPreview = import.meta.env.DEV || import.meta.env.MODE === "qa";
-
-// Cloned materials share the same moving field, even if prepared before the
-// fixture opens. The texture is only requested by the atmosphere preview.
+// Clones prepared during loading share the same moving field once the bake arrives.
 export const weather = {
   field:null as T.Data3DTexture | null, slope:new T.Vector2(), drift:new T.Vector2(),
   fighter:null as T.Data3DTexture | null, shadow:new T.Vector3(),
@@ -13,10 +10,9 @@ export const weather = {
   layer:0, enabled:false,
 };
 export const shadowProjection={value:dayNight.shadowSlope};
-export const cloudUniforms:Record<string,T.IUniform> = weatherPreview ? {weather:{value:weather}} : {};
+export const cloudUniforms:Record<string,T.IUniform> = {weather:{value:weather}};
 
-export const cloudShader = weatherPreview ? /* glsl */ `
-#define WEATHER_PREVIEW
+export const cloudShader = /* glsl */ `
 struct Weather {
   highp sampler3D field;
   vec3 shadow;
@@ -39,9 +35,9 @@ vec2 cloudLight(vec3 p) {
 float cloudSun(vec3 p) {
   return weather.enabled ? 1.-cloudLight(p).r : 1.;
 }
-` : "float cloudSun(vec3 p){return 1.;}\n";
+`;
 
-export const fighterLightShader=weatherPreview ? /* glsl */ `
+export const fighterLightShader=/* glsl */ `
 #ifdef BAKED_FIGHTER
 vec4 fighterResponse(float cosine,float elevation){
   const vec2 grid=vec2(${fighterGrid[0]}.,${fighterGrid[1]}.);
@@ -59,4 +55,4 @@ vec3 fighterReflection(vec3 ray,float roughness,float cloud){
   return sky*(1.-.38*roughness)+4.3*sun*cloud*weather.direct;
 }
 #endif
-` : "";
+`;

@@ -1,5 +1,5 @@
 import { dayNight, daylightShader } from "./dayNight";
-import { cloudShader, cloudUniforms, fighterLightShader, weatherPreview } from "./cloudLight";
+import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
@@ -618,7 +618,7 @@ void main() {
     float shear = dot(u,v)/width;
     vec2 offset = vec2(width*position.x, shear*position.x + sqrt(max(.00000001,dot(v,v)-shear*shear))*position.y);
     vec2 shadow = c.xz + c.y*shadowSlope - shadowOrigin + offset;
-    gl_Position = vec4(shadow * (2./shadowSpan), ${weatherPreview ? "clamp(c.y/6.-1.,-.999,.999)" : "0."}, 1.);
+    gl_Position = vec4(shadow * (2./shadowSpan), clamp(c.y/6.-1.,-.999,.999), 1.);
     disc = position.xy;
     return;
   #endif

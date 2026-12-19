@@ -40,17 +40,17 @@ Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line
 
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 
+### Atmospheric lighting
+
+The game blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
+
+After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild `src/atmosphere.bin`. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
+
 ## QA fixtures
 
 Open [Ragdoll · killing blows](https://maxgurewitz.github.io/Montante/qa/?fixture=ragdoll) and press **New game**. Choose any regular enemy or the Chimera, then land one hit. You are invulnerable. **Moving** switches to a stationary target, and **¼ speed** slows both combat and the fall. After a kill, switch **Weighted** to **Original** to compare the same cut and starting pose with normal gameplay physics. **Replay** reruns the fall from contact. **Next** brings in another target. Right-drag or swipe outside the sticks to orbit.
 
 Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 160 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
-
-[Clouds & sunlight](https://maxgurewitz.github.io/Montante/qa/?fixture=atmosphere) opens by the pond at 17:39, the first boss's sunset. Drag the clock to change the time of day. Cloud cover, wind speed, sun shafts and dust follow the clock. Toggle **Effects** to compare the same scene with the original lighting.
-
-The preview blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
-
-After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild `src/atmosphere.bin`. The game loads this file only on entering the fixture. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
 
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
@@ -133,6 +133,6 @@ New runs begin at 7:30 a.m. The sky moves as enemies fall, with the first Chimer
 
 The flat landscape extends in every direction. Irregular beds of matted grass, brown soil and chipped shale are sampled in world coordinates, so patches reappear when you retrace your steps. Stands of tall grass bend under fighters and monsters, catch blood spray and can be cut by the sword. A small blue-white fairy circles the fighter and banks into turns as it follows.
 
-Each new game or fixture restart gets a fresh world seed. Pausing and advancing waves keep the same layout. To replay a layout, read `document.getElementById("game").dataset.seed` in the browser console and use that number in the URL, for example `/?seed=848` or `/qa/?fixture=atmosphere&seed=848`. Use `?seed=7189` for the original layout. The seed controls the environment only.
+Each new game or fixture restart gets a fresh world seed. Pausing and advancing waves keep the same layout. To replay a layout, read `document.getElementById("game").dataset.seed` in the browser console and use that number in the URL, for example `/?seed=848` or `/qa/?fixture=water&seed=848`. Use `?seed=7189` for the original layout. The seed controls the environment only.
 
 Characters, architecture, vegetation and airborne blood are built from procedural anisotropic Gaussian primitives. A custom shader projects each ellipsoid into screen space, evaluates the Gaussian footprint and shades it under the moving sun and moon. Sword hits send a directional spray from the point of contact. After dismemberment, blood drips from the low edges of the moving cut surfaces and pools where it lands. The flow tapers as the body settles. The thin films have translucent margins and view-dependent sky and brazier reflections. The cape uses a shoulder-pinned cloth grid with gravity, air resistance, and collision against the body, sword, and ground. Its motion deforms the Gaussian splats and carries blood marks with the fabric. The sky and ground use procedural shaders. On a killing hit, the game records the three-dimensional path of the blade through the posed enemy. Parts crossed by the edge split along the cut plane, and the surviving joints carry each piece into the ragdoll. The swordsman's joints and armor are fitted to a 1.90 m adult MakeHuman body. Exposed arm surfaces come from the same body mesh, and the face uses a compact adaptation of a credited head scan. The game makes no external asset requests at runtime. The [visual references](references/README.md) include two publisher samples of Berserk's interior artwork and five covers.

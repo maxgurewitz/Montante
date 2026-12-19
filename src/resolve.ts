@@ -13,19 +13,9 @@ export class SplatResolve {
   private readonly screen = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
-  private atmosphere?: Atmosphere;
 
-  setAtmosphere(study?: Atmosphere) {
-    if(this.atmosphere===study)return;
-    this.atmosphere=study;
-    if(study){
-      Object.assign(this.material.uniforms,study.composite);
-      this.material.defines.SUN_SHAFTS=1;
-    }else delete this.material.defines.SUN_SHAFTS;
-    this.material.needsUpdate=true;
-  }
-
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly fighter: THREE.Object3D) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly fighter: THREE.Object3D,
+    private readonly atmosphere: Atmosphere) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: renderer.extensions.has("EXT_color_buffer_float")
         ? THREE.HalfFloatType
@@ -37,6 +27,7 @@ export class SplatResolve {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         ...this.heat.uniforms,
+        ...atmosphere.composite,
         killPulse: killFlash.uniform,
         killFrame: killFlash.frame,
         colorMap: { value: this.target.texture },
@@ -52,24 +43,22 @@ export class SplatResolve {
         }`,
       fragmentShader: `
         uniform sampler2D colorMap, depthMap;
-        #ifdef SUN_SHAFTS
-          uniform sampler2D shaftMap;
-          uniform vec3 shaftColor;
-          uniform bool shaftsOn;
-          // Bilateral upsampling keeps bright air behind a silhouette from
-          // bleeding over it. Green stores linear eye depth in units of 64m.
-          float scattering(vec2 uv,float depth) {
-            vec2 size=vec2(textureSize(shaftMap,0));
-            vec2 sum=vec2(0.);
-            for(int i=0;i<4;i++){
-              vec2 offset=(vec2(i%2,i/2)-.5)/size;
-              vec2 s=texture2D(shaftMap,uv+offset).rg;
-              float delta=abs(s.g*64.-depth);
-              sum+=vec2(s.r,1.)/(1.+8.*delta*delta);
-            }
-            return sum.x/max(.2,sum.y);
+        uniform sampler2D shaftMap;
+        uniform vec3 shaftColor;
+        uniform bool shaftsOn;
+        // Bilateral upsampling keeps bright air behind a silhouette from
+        // bleeding over it. Green stores linear eye depth in units of 64m.
+        float scattering(vec2 uv,float depth) {
+          vec2 size=vec2(textureSize(shaftMap,0));
+          vec2 sum=vec2(0.);
+          for(int i=0;i<4;i++){
+            vec2 offset=(vec2(i%2,i/2)-.5)/size;
+            vec2 s=texture2D(shaftMap,uv+offset).rg;
+            float delta=abs(s.g*64.-depth);
+            sum+=vec2(s.r,1.)/(1.+8.*delta*delta);
           }
-        #endif
+          return sum.x/max(.2,sum.y);
+        }
         uniform vec2 dimensions, clipRange;
         varying vec2 uvScreen;
         float eyeDepth(vec2 uv) {
@@ -104,9 +93,7 @@ export class SplatResolve {
           }
           color /= coverage;
           color *= 1.-occlusion*.060;
-          #ifdef SUN_SHAFTS
-            if(shaftsOn)color+=shaftColor*scattering(uv,centerZ);
-          #endif
+          if(shaftsOn)color+=shaftColor*scattering(uv,centerZ);
           gl_FragColor = vec4(gradeScene(color),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -165,7 +152,7 @@ export class SplatResolve {
     this.material.uniforms.clipRange.value.set(camera.near, camera.far);
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(scene, camera);
-    this.atmosphere?.render(this.renderer,camera,this.target.depthTexture!,this.size);
+    this.atmosphere.render(this.renderer,camera,this.target.depthTexture!,this.size);
     this.heat.project(camera, this.size);
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.screen, this.camera);

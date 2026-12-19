@@ -1,5 +1,5 @@
 import { dayNight } from "./dayNight";
-import { cloudUniforms, shadowProjection, weatherPreview } from "./cloudLight";
+import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
@@ -37,10 +37,10 @@ export class FigureShadows {
       defines,
       uniforms: { ...source?.uniforms, ...this.uniforms },
       vertexShader: splatVertexShader,
-      // Green stores the tallest caster on the light ray for the QA shaft pass.
+      // Green stores the tallest caster on the light ray for the sun shaft pass.
       fragmentShader: `varying vec2 disc;void main(){if(dot(disc,disc)>1.)discard;
-        gl_FragColor=${weatherPreview ? "vec4(1.,gl_FragCoord.z,0.,1.)" : "vec4(1.)"};}`,
-      blending: weatherPreview ? THREE.CustomBlending : THREE.NoBlending,
+        gl_FragColor=vec4(1.,gl_FragCoord.z,0.,1.);}`,
+      blending: THREE.CustomBlending,
       blendEquation: THREE.MaxEquation,
       depthTest: false, depthWrite: false,
     });

@@ -126,7 +126,7 @@ function makeMotes(uniforms:T.ShaderMaterial["uniforms"]){
 }
 
 export class Atmosphere {
-  private readonly enabled=document.getElementById("weather-enabled") as HTMLInputElement;
+  readonly ready:Promise<void>;
   private readonly volume=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
   private readonly pass:T.Scene;
   private readonly camera=new T.Camera();
@@ -142,22 +142,14 @@ export class Atmosphere {
   };
 
   constructor(scene:T.Scene, shadows:FigureShadows){
-    this.enabled.disabled=true;
-    // Return movement keys to the game after a pointer comparison. Leave
-    // keyboard focus intact for someone tabbing through the controls.
-    this.enabled.onchange=()=>{
-      if(!this.enabled.matches(":focus-visible"))this.enabled.blur();
-    };
-    loadCloudMaps().then(({field,fighter,minutes})=>{
+    this.ready=loadCloudMaps().then(({field,fighter,minutes})=>{
       weather.field=field;
       weather.fighter=fighter;
       this.minutes=minutes;
       this.lastHour=-1;
-      this.enabled.disabled=false;
     }).catch(error=>{
-      console.error(error);
-      this.enabled.checked=false;
-      this.enabled.labels![0].lastChild!.textContent=" Lighting unavailable";
+      // The underlying day/night lighting remains usable if the asset fails.
+      console.warn("Falling back to clear skies",error);
     });
     this.uniforms={
       ...shadows.receiverUniforms,
@@ -203,10 +195,10 @@ export class Atmosphere {
       this.motes.geometry.setDrawRange(0,Math.ceil(light.count));
       this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(light.power);
     }
-    // Accumulate wind so scrubbing changes speed without teleporting clouds.
+    // Integrate drift so a change of hour never jumps the cloud bank.
     weather.drift.x+=dt*this.light.wind*.92;
     weather.drift.y+=dt*this.light.wind*.48;
-    weather.enabled=this.enabled.checked && !!weather.field;
+    weather.enabled=!!this.minutes;
     shadowProjection.value=weather.enabled ? weather.slope : dayNight.shadowSlope;
     u.seconds.value+=dt;
     u.focus.value.set(player.x,player.z);

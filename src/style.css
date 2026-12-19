@@ -641,19 +641,14 @@ small {
 #game[data-study] header { display:flex; justify-content:flex-end; }
 #game[data-study] .study-toggle { display:flex; align-items:center; gap:.45rem; min-height:2rem; }
 .pond-combat, #game[data-ponds] .study-toggle { display:none; }
-.atmosphere-toggle { display:none; }
 #game[data-ponds] .wave { visibility:hidden; }
 #game[data-ponds] #lighting-study {
   top:calc(1rem + env(safe-area-inset-top)); bottom:auto;
   display:flex; gap:.75rem; align-items:center;
   width:min(23rem,42vw); padding:1px 12px; background:#181617bf;
 }
-#game[data-atmosphere] #lighting-study {
-  background:#181617df;
-}
 #game[data-ponds] label[for="study-time"] { font-size:0; gap:0; }
-#game[data-ponds]:not([data-atmosphere]) .pond-combat,
-#game[data-atmosphere] .atmosphere-toggle {
+#game[data-ponds] .pond-combat {
   display:flex; gap:.32rem; align-items:center; font-variant:small-caps; accent-color:#d8b77b;
 }
 #game[data-ponds] #study-time { min-width:0; height:34px; }

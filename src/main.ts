@@ -141,16 +141,13 @@ const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 await paintLoadingProgress(46);
 const hero = new Figure(false, 0);
-if(import.meta.env.DEV || import.meta.env.MODE==="qa"){
-  hero.root.traverse(part=>{
-    if(part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather)
-      part.material.defines.BAKED_FIGHTER=1;
-  });
-}
+hero.root.traverse(part=>{
+  if(part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather)
+    part.material.defines.BAKED_FIGHTER=1;
+});
 const rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
 scene.add(rageSteam.mesh);
 const fighterTorso = hero.root.getObjectByName("spine")!;
-const resolve = new SplatResolve(renderer, fighterTorso);
 const healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
 const fighterBlood = new FighterBlood(hero);
@@ -329,7 +326,6 @@ const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
   { id: "ragdoll", label: "Ragdoll · killing blows", wave: 3 },
   { id: "back-roll", label: "Back roll · timed recovery", wave: 2 },
-  { id: "atmosphere", label: "Clouds & sunlight", wave: 2 },
   { id: "music", label: "Music · The Ford", wave: 1 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
@@ -379,8 +375,7 @@ aimLeadControl.oninput = () => {
   fixtureAimLead = aimLeadControl.valueAsNumber;
   aimLeadValue.value = fixtureAimLead.toFixed(2);
 };
-const atmosphereStudy = () => fixture?.id === "atmosphere";
-const pondStudy = () => fixture?.id === "water" || atmosphereStudy();
+const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
 const footworkStudy = () => fixture?.id === "footwork";
 const rollStudy = () => devFixtures && fixture?.id==="back-roll";
@@ -569,7 +564,8 @@ let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | u
 const bossHeadsHit = new Set<ChimeraHead>();
 const jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
-let atmosphere: Atmosphere | undefined;
+const atmosphere = new Atmosphere(scene,shadows);
+const resolve = new SplatResolve(renderer, fighterTorso, atmosphere);
 const impactPrograms = new ImpactPrograms(resolve,scene,camera);
 function bossFootfall(point:T.Vector3,kind:PawContact,yaw:number,pace:number){
   groundDirt.pawContact(point,kind,yaw,pace);
@@ -706,7 +702,6 @@ const ui = (state: Mode, restartMusic=false) => {
   el("footwork-tools").hidden = !practicing;
   const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
-  game.toggleAttribute("data-atmosphere",waterControls && atmosphereStudy());
   el("lighting-study").hidden = !studying && !waterControls;
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
@@ -3850,10 +3845,8 @@ function reset(startWave = fixture?.wave ?? 1) {
   ponds=standardRun() || pondStudy() || ragdollStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
   sound.setPond(ponds ? pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
-  pondEnemies.checked=!atmosphereStudy();
-  if(devFixtures && atmosphereStudy())atmosphere??=new Atmosphere(scene,shadows);
-  atmosphere?.reset(terrainSeed);
-  resolve.setAtmosphere(atmosphereStudy() ? atmosphere : undefined);
+  pondEnemies.checked=true;
+  atmosphere.reset(terrainSeed);
   nextSkidSplash=0;
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
   trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
@@ -3863,7 +3856,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : atmosphereStudy() ? 17.65 : start;
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
@@ -3971,8 +3964,7 @@ function reset(startWave = fixture?.wave ?? 1) {
     carry: 0,
     brace: 0,
   });
-  if(atmosphereStudy())player.set(1,0,2.8);
-  else if(ragdollStudy())player.set(1,0,3);
+  if(ragdollStudy())player.set(1,0,3);
   else if(pondStudy())player.set(8,0,1.7);
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
@@ -4283,7 +4275,7 @@ function renderFrame(now: number) {
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
-  if(atmosphereStudy())atmosphere?.update(mode==="playing" ? dt : 0,player,canvas.height);
+  atmosphere.update(!frozen && (mode==="playing" || mode==="dying") ? dt : 0,player,canvas.height);
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
   ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
@@ -4301,6 +4293,7 @@ async function prepareCombat() {
     impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, bombs.burst.nails, rageSteam.mesh),
     impactPrograms.prepareBoss(actor.bones),
     shadows.prepareBoss(renderer,actor),
+    atmosphere.ready,
   ];
   let prepared = 0;
   await Promise.all(programs.map(async task => {

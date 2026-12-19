@@ -12,7 +12,6 @@ uniform sampler2D figureMask;
 float projectedKeyVisibility() {
   vec2 uv=(shadowWorld.xz+shadowWorld.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
   vec2 edge=min(uv,1.-uv);
-  #ifdef WEATHER_PREVIEW
   if(weather.enabled){
     // Four bilinear taps with the baked variance of the nine-tap filter.
     vec2 d=vec2(weather.shadow.x);
@@ -20,7 +19,6 @@ float projectedKeyVisibility() {
               +texture2D(figureMask,uv+vec2(d.x,-d.y)).r+texture2D(figureMask,uv+vec2(-d.x,d.y)).r;
     return cloudSun(shadowWorld)*(1.-.25*mask*weather.shadow.y*smoothstep(0.,.025,min(edge.x,edge.y)));
   }
-  #endif
   float spread=(.55+3.15*daylight.diffusion)/1024.;
   float coverage=0.;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
