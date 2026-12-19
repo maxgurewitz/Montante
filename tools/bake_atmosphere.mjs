@@ -7,8 +7,9 @@ import { MathUtils } from "three";
 const source=await readFile(new URL("./cloud-noise.bin",import.meta.url));
 const path=new URL("../src/atmosphere.bin",import.meta.url);
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-const {atmosphereCycle,cloudSize:size,cloudSpan:span}=await server.ssrLoadModule("/src/atmosphereCycle.ts")
-  .finally(()=>server.close());
+const [{atmosphereCycle,cloudSize:size,cloudSpan:span,fighterGrid,minuteStride},{DayNightCycle}]=await Promise.all([
+  server.ssrLoadModule("/src/atmosphereCycle.ts"),server.ssrLoadModule("/src/dayNight.ts"),
+]).finally(()=>server.close());
 
 const {lerp,smoothstep}=MathUtils;
 function noise(u,v,channel){
@@ -31,7 +32,8 @@ function tile(fn,x,y){
 const density=(x,y)=>.76*noise(x/48+.38,y/48+.57,0)+.24*noise(x/32+.12,y/32+.28,1);
 const coords=Array.from({length:size},(_,i)=>((i+.5)/size-.5)*span);
 const bank=coords.flatMap(y=>coords.map(x=>tile(density,x,y)));
-const bytes=Buffer.alloc(size*size*2*atmosphereCycle.length);
+const [angles,rows,depth]=fighterGrid;
+const bytes=Buffer.alloc(size*size*2*atmosphereCycle.length+angles*rows*depth*4+1440*minuteStride*4);
 // Six significant bits compress well and still upload directly as linear RG8.
 const quantize=value=>Math.round(Math.round(63*value)*255/63);
 let k=0;
@@ -52,10 +54,38 @@ for(const stop of atmosphereCycle){
     bytes[k++]=stop.dust || stop.shafts ? quantize((1-cover)*tile(opening,x,y)/2.2) : 0;
   }
 }
+// The same table works through every pose. RG gives the wrapped direct and
+// hemispheric diffuse factors. BA prefilter the sun and silver sky highlights
+// on the sword and armor over all roughnesses, including the narrow glints.
+for(let z=0;z<depth;z++)for(let y=0;y<rows;y++)for(let x=0;x<angles;x++){
+  const diffusion=.5*z/(depth-1), wrap=.54*diffusion;
+  const cosine=x/(angles-1), roughness=y/(rows-1);
+  const spread=.14*(roughness+diffusion);
+  const exponent=lerp(54,12,roughness+.17*diffusion*(1-roughness));
+  const sun=1.65*smoothstep(cosine,.86-spread,.99)*(1-.38*roughness)+2.65*cosine**exponent;
+  bytes[k++]=Math.round(255*Math.max(0,(2*cosine-1+wrap)/(1+wrap)));
+  bytes[k++]=Math.round(255*smoothstep(2*roughness-1,-.8,.9));
+  bytes[k++]=Math.round(255*sun/4.3);
+  bytes[k++]=Math.round(255*smoothstep(cosine,.79-.20*roughness,.975));
+}
+
+// Render the moving silhouette live. Bake its projection, bilinear filter
+// radius and opacity, plus the sky colors and lookup depth at each clock tick.
+const clock=new DayNightCycle();
+for(let minute=0;minute<1440;minute++){
+  clock.setHour(minute/60);
+  const {diffusion:d,direct,ambient}=clock.uniform.value;
+  const profile=[clock.shadowSlope.x,clock.shadowSlope.y,
+    (.55+3.15*d)*Math.SQRT1_2/1024,.98-.30*d,.94-.32*d,
+    (.5+2*d*(depth-1))/depth,...direct.toArray(),...ambient.toArray()];
+  if(profile.length!==minuteStride)throw new Error("Unexpected lighting profile size");
+  for(const value of profile)k=bytes.writeFloatLE(value,k);
+}
+if(k!==bytes.length)throw new Error("Unexpected atmosphere bake size");
 if(process.argv.includes("--check")){
   if(!bytes.equals(gunzipSync(await readFile(path))))
     throw new Error("Cloud lighting is stale. Run pnpm bake:atmosphere.");
 }else{
   await writeFile(path,gzipSync(bytes,{level:9}));
 }
-console.log(atmosphereCycle.length,"cloud lighting maps,",size,"x",size);
+console.log(atmosphereCycle.length,"cloud maps, fighter response and 1440 shadow profiles");

@@ -139,6 +139,12 @@ const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 await paintLoadingProgress(46);
 const hero = new Figure(false, 0);
+if(import.meta.env.DEV || import.meta.env.MODE==="qa"){
+  hero.root.traverse(part=>{
+    if(part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather)
+      part.material.defines.BAKED_FIGHTER=1;
+  });
+}
 const rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
 scene.add(rageSteam.mesh);
 const fighterTorso = hero.root.getObjectByName("spine")!;
@@ -4065,8 +4071,8 @@ function renderFrame(now: number) {
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
-  shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
   if(atmosphereStudy())atmosphere?.update(mode==="playing" ? dt : 0,player,canvas.height);
+  shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
   ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();

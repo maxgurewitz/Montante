@@ -44,7 +44,9 @@ The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source
 
 [Clouds & sunlight](https://maxgurewitz.github.io/Montante/qa/?fixture=atmosphere) opens by the pond at 17:39, the first boss's sunset. Drag the clock to change the time of day. Cloud cover, wind speed, sun shafts and dust follow the clock. Toggle **Effects** to compare the same scene with the original lighting.
 
-The preview blends adjacent layers of a baked 3D texture as clouds drift. Scene depth and moving shadows still shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight. After editing `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild the maps. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
+The preview blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
+
+After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild `src/atmosphere.bin`. The game loads this file only on entering the fixture. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
 
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 

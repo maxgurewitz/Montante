@@ -3,6 +3,11 @@ import { DayNightCycle } from "./dayNight";
 
 export const cloudSize=256;
 export const cloudSpan=48;
+// The fighter lookup is indexed by incidence, elevation (or material
+// roughness for reflections) and sky diffusion. The clock also selects a
+// projected shadow and lighting profile for every minute of the study.
+export const fighterGrid=[128,32,8] as const;
+export const minuteStride=12;
 
 // Minutes past midnight, cover, wind, shafts and mote density in the units
 // of the original study. Hold the night look until the sky starts to lighten.

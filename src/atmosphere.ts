@@ -1,23 +1,31 @@
 import * as T from "three";
 import { dayNight } from "./dayNight";
-import { cloudShader, weather } from "./cloudLight";
+import { cloudShader, shadowProjection, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
 import fieldURL from "./atmosphere.bin?url";
-import { atmosphereAt, atmosphereCycle, cloudSize } from "./atmosphereCycle";
+import { atmosphereAt, atmosphereCycle, cloudSize, fighterGrid, minuteStride } from "./atmosphereCycle";
 
 async function loadCloudMaps(){
   const response=await fetch(fieldURL);
   if(!response.ok || !response.body)throw new Error("Cloud lighting unavailable");
   const stream=response.body.pipeThrough(new DecompressionStream("gzip"));
-  const data=new Uint8Array(await new Response(stream).arrayBuffer());
-  if(data.length!==cloudSize*cloudSize*2*atmosphereCycle.length)
-    throw new Error("Invalid cloud lighting bake");
-  const texture=new T.Data3DTexture(data,cloudSize,cloudSize,atmosphereCycle.length);
-  texture.format=T.RGFormat;
-  texture.minFilter=texture.magFilter=T.LinearFilter;
-  texture.wrapS=texture.wrapT=texture.wrapR=T.RepeatWrapping;
-  texture.needsUpdate=true;
-  return texture;
+  return unpackLighting(await new Response(stream).arrayBuffer());
+}
+
+export function unpackLighting(data:ArrayBuffer){
+  const cloudBytes=cloudSize*cloudSize*2*atmosphereCycle.length;
+  const [x,y,z]=fighterGrid, fighterBytes=x*y*z*4;
+  if(data.byteLength!==cloudBytes+fighterBytes+1440*minuteStride*4)
+    throw new Error("Invalid atmosphere lighting bake");
+  const field=new T.Data3DTexture(new Uint8Array(data,0,cloudBytes),cloudSize,cloudSize,atmosphereCycle.length);
+  field.format=T.RGFormat;
+  field.wrapS=field.wrapT=field.wrapR=T.RepeatWrapping;
+  const fighter=new T.Data3DTexture(new Uint8Array(data,cloudBytes,fighterBytes),x,y,z);
+  for(const map of [field,fighter]){
+    map.minFilter=map.magFilter=T.LinearFilter;
+    map.needsUpdate=true;
+  }
+  return {field,fighter,minutes:new Float32Array(data,cloudBytes+fighterBytes)};
 }
 
 function screenPass(uniforms:T.ShaderMaterial["uniforms"],fragmentShader:string){
@@ -125,6 +133,7 @@ export class Atmosphere {
   private readonly motes;
   private lastHour=-1;
   private light=atmosphereAt(dayNight.hour);
+  private minutes?:Float32Array;
   readonly composite={
     shaftMap:{value:this.volume.texture},
     shaftColor:{value:new T.Color()},
@@ -133,8 +142,16 @@ export class Atmosphere {
 
   constructor(scene:T.Scene, shadows:FigureShadows){
     this.enabled.disabled=true;
-    loadCloudMaps().then(texture=>{
-      weather.field=texture;
+    // Return movement keys to the game after a pointer comparison. Leave
+    // keyboard focus intact for someone tabbing through the controls.
+    this.enabled.onchange=()=>{
+      if(!this.enabled.matches(":focus-visible"))this.enabled.blur();
+    };
+    loadCloudMaps().then(({field,fighter,minutes})=>{
+      weather.field=field;
+      weather.fighter=fighter;
+      this.minutes=minutes;
+      this.lastHour=-1;
       this.enabled.disabled=false;
     }).catch(error=>{
       console.error(error);
@@ -155,6 +172,7 @@ export class Atmosphere {
 
   reset(){
     weather.enabled=false;
+    shadowProjection.value=dayNight.shadowSlope;
     weather.drift.set(0,0);
     this.uniforms.seconds.value=0;
     this.motes.visible=false;
@@ -167,6 +185,14 @@ export class Atmosphere {
     if(this.lastHour!==dayNight.hour){
       this.lastHour=dayNight.hour;
       const light=this.light=atmosphereAt(dayNight.hour);
+      if(this.minutes){
+        const offset=(Math.round(dayNight.hour*60)%1440)*minuteStride;
+        weather.slope.fromArray(this.minutes,offset);
+        weather.shadow.fromArray(this.minutes,offset+2);
+        weather.diffusion=this.minutes[offset+5];
+        weather.direct.fromArray(this.minutes,offset+6);
+        weather.ambient.fromArray(this.minutes,offset+9);
+      }
       weather.layer=light.layer;
       u.hue.value.setRGB(1,light.green,light.blue);
       u.dustLight.value=light.dustLight;
@@ -178,6 +204,7 @@ export class Atmosphere {
     weather.drift.x+=dt*this.light.wind*.92;
     weather.drift.y+=dt*this.light.wind*.48;
     weather.enabled=this.enabled.checked && !!weather.field;
+    shadowProjection.value=weather.enabled ? weather.slope : dayNight.shadowSlope;
     u.seconds.value+=dt;
     u.focus.value.set(player.x,player.z);
     u.pixels.value=height;

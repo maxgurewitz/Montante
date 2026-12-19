@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
@@ -159,15 +161,57 @@ test("cloud maps blend continuously through every stop and wrap at midnight",asy
 });
 
 test("cloned actors share the terrain's moving cloud field and light direction",async()=>{
-  const {weather}=await server.ssrLoadModule("/src/cloudLight.ts");
+  const {weather,shadowProjection}=await server.ssrLoadModule("/src/cloudLight.ts");
   const geometry=new BufferGeometry(), material=splatMesh(geometry).material, copy=material.clone();
   try {
     assert.equal(copy.uniforms.weather.value,weather);
-    assert.equal(weather.slope,dayNight.shadowSlope);
+    assert.equal(shadowProjection.value,dayNight.shadowSlope);
     assert.equal(weather.enabled,false);
     assert.equal(weather.field,null);
+    assert.equal(weather.fighter,null);
   } finally {
     material.dispose();copy.dispose();geometry.dispose();
+  }
+});
+
+test("fighter lighting and shadow projection follow the sky at every selectable minute",async()=>{
+  const {unpackLighting}=await server.ssrLoadModule("/src/atmosphere.ts");
+  const {minuteStride,fighterGrid}=await server.ssrLoadModule("/src/atmosphereCycle.ts");
+  const bytes=gunzipSync(readFileSync(new URL("../src/atmosphere.bin",import.meta.url)));
+  const {minutes,fighter}=unpackLighting(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+  const clock=new DayNightCycle();
+  const [angles,rows,depth]=fighterGrid;
+  assert.equal(minutes.length,1440*minuteStride);
+  for(let minute=0;minute<1440;minute++){
+    clock.setHour(minute/60);
+    const {direct,ambient,diffusion}=clock.uniform.value;
+    const start=minute*minuteStride;
+    const profile=minutes.subarray(start,start+minuteStride);
+    const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,"minute "+minute);
+    near(profile[0],clock.shadowSlope.x);
+    near(profile[1],clock.shadowSlope.y);
+    // The four samples retain the original nine-tap kernel's second moment.
+    near((profile[2]*1024)**2,.5*(.55+3.15*diffusion)**2);
+    near(profile[3],.98-.30*diffusion);
+    near(profile[4],.94-.32*diffusion);
+    near((profile[5]*depth-.5)/(depth-1),2*diffusion);
+    [...direct.toArray(),...ambient.toArray()].forEach((value,i)=>near(profile[6+i],value));
+  }
+  const {data}=fighter.image;
+  const pixel=(x,y,z)=>4*((z*rows+y)*angles+x);
+  for(let z=0;z<depth;z++){
+    const wrap=.27*z/(depth-1);
+    for(let x=0;x<angles;x++){
+      const expected=Math.max(0,(2*x/(angles-1)-1+wrap)/(1+wrap));
+      assert.ok(Math.abs(data[pixel(x,0,z)]/255-expected)<.002);
+    }
+    assert.equal(data[pixel(0,0,z)+1],0);
+    assert.equal(data[pixel(0,rows-1,z)+1],255);
+    for(const channel of [2,3]){
+      assert.equal(data[pixel(0,0,z)+channel],0);
+      assert.equal(data[pixel(angles-1,0,z)+channel],255);
+      assert.ok(data[pixel(angles-10,rows-1,z)+channel]>data[pixel(angles-10,0,z)+channel]);
+    }
   }
 });
 

@@ -1,5 +1,5 @@
 import { dayNight, daylightShader } from "./dayNight";
-import { cloudShader, cloudUniforms, weatherPreview } from "./cloudLight";
+import { cloudShader, cloudUniforms, fighterLightShader, weatherPreview } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
@@ -915,6 +915,7 @@ float paintField(vec3 p) {
 
 ${skyReflectionShader}
 ${cloudShader}
+${fighterLightShader}
 ${fairyLightShader}
 struct FairyLight { vec3 position; };
 uniform FairyLight companion;
@@ -1051,10 +1052,24 @@ void main() {
   float metal = materialFinish.x;
   float roughness = materialFinish.y;
   float cloud = cloudSun(cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
-  float sunlight = cloud*skyDiffuse(dot(normalWorld,key) + (coarse-.5)*.13);
-  float sky = smoothstep(-.8,.9,normalWorld.y);
-  vec3 fillLight = daylight.ambient*(.59+.68*sky);
-  vec3 illumination = fillLight + sunlight*daylight.direct;
+  float incidence=dot(normalWorld,key)+(coarse-.5)*.13;
+  float sunlight,sky;
+  vec3 directLight=daylight.direct, ambientLight=daylight.ambient;
+  #ifdef BAKED_FIGHTER
+  if(weather.enabled){
+    vec2 response=fighterResponse(.5+.5*incidence,.5+.5*normalWorld.y).rg;
+    sunlight=cloud*response.x;
+    sky=response.y;
+    directLight=weather.direct;
+    ambientLight=weather.ambient;
+  }else
+  #endif
+  {
+    sunlight=cloud*skyDiffuse(incidence);
+    sky=smoothstep(-.8,.9,normalWorld.y);
+  }
+  vec3 fillLight = ambientLight*(.59+.68*sky);
+  vec3 illumination = fillLight + sunlight*directLight;
   vec3 emberColor = vec3(1.0,.284,.056) * emberLight.w;
   float fireDiffuse = max(dot(normalWorld,emberLight.xyz),0.);
   illumination += emberColor * (.16 + fireDiffuse);
@@ -1068,7 +1083,7 @@ void main() {
       float fold=paintField(vec3(surface.x*115.,surface.y*320.,surface.z*135.));
       lit*=1.+detail*(.25*(pore-.5)-.14*smoothstep(.61,.79,fold));
       float sheen=pow(max(dot(normalWorld,normalize(key+viewDirection)),0.),18.);
-      lit+=.075*daylight.direct*sheen*baseColor;
+      lit+=.075*cloud*directLight*sheen*baseColor;
     }
   #endif
   #ifdef CINDER_VESSEL
@@ -1676,13 +1691,20 @@ void main() {
     #endif
     vec3 plateNormal = normalize(normalWorld + worldRelief * (.43+.36*roughness));
     vec3 reflected = reflect(-viewDirection,plateNormal);
-    vec3 reflection = skyReflection(reflected,roughness);
+    vec3 reflection;
+    #ifdef BAKED_FIGHTER
+    if(weather.enabled)reflection=fighterReflection(reflected,roughness,cloud);
+    else
+    #endif
+    {
+      reflection=skyReflection(reflected,roughness);
+      float reflectedKey=max(dot(reflected,key),0.);
+      reflection+=2.65*daylight.direct*pow(reflectedKey,mix(54.,12.,roughness+.17*daylight.diffusion*(1.-roughness)));
+    }
     if (emberLight.w > 0.) {
       float fireGlint = pow(max(0.,dot(reflected,emberLight.xyz)),mix(34.,6.,roughness));
       reflection += emberColor * (.06 + .13*fireDiffuse + 1.8*fireGlint);
     }
-    float reflectedKey = max(dot(reflected,key),0.);
-    reflection += 2.65*daylight.direct * pow(reflectedKey,mix(54.,12.,roughness+.17*daylight.diffusion*(1.-roughness)));
     float pigmentValue = max(baseColor.r,max(baseColor.g,baseColor.b));
     vec3 tint = mix(vec3(.82,.86,.90),baseColor/max(.025,pigmentValue),.53);
     float polished = mix(.48,1.03,sqrt(pigmentValue)) * mix(.65,1.22,small);
@@ -1694,18 +1716,18 @@ void main() {
         vec2 azimuth=reflected.xz/max(.001,length(reflected.xz));
         vec2 sunward=key.xz/max(.001,length(key.xz));
         float bearing=dot(azimuth,sunward);
-        float cloud=smoothstep(-.38,.65,bearing)*smoothstep(-.38,.08,reflected.y)
+        float horizonBand=smoothstep(-.38,.65,bearing)*smoothstep(-.38,.08,reflected.y)
                     *(1.-smoothstep(.30,.90,reflected.y));
-        vec3 groundBounce=.011*daylight.ambient+.006*daylight.direct;
+        vec3 groundBounce=.011*ambientLight+.006*cloud*directLight;
         reflection=groundBounce+reflection*(.085+.96*openSky)
-                   +(.43*daylight.ambient+.15*daylight.direct)*cloud;
+                   +(.43*ambientLight+.15*cloud*directLight)*horizonBand;
         float worn=.61*ironGrain.r+.24*ironGrain.g+.15*small;
         polished=(.27+.52*worn)*mix(.82,1.18,clamp((.54-roughness)*4.8,0.,1.));
         tint=mix(vec3(.96,.93,.87),tint,.28);
         lit*=.29+.93*worn;
       }
     #endif
-    lit = mix(lit,baseColor*(.38*daylight.ambient+.30*daylight.direct*sunlight) + reflection*tint*polished,metal);
+    lit = mix(lit,baseColor*(.38*ambientLight+.30*directLight*sunlight) + reflection*tint*polished,metal);
   }
   #ifdef BEAST_SURFACE
   if(metal==0.){

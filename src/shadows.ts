@@ -1,5 +1,5 @@
 import { dayNight } from "./dayNight";
-import { cloudUniforms, weatherPreview } from "./cloudLight";
+import { cloudUniforms, shadowProjection, weatherPreview } from "./cloudLight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
@@ -19,7 +19,7 @@ export class FigureShadows {
   private readonly uniforms = {
     shadowOrigin: { value: new THREE.Vector2() },
     shadowSpan: { value: 64 },
-    shadowSlope: { value: dayNight.shadowSlope },
+    shadowSlope: shadowProjection,
   };
 
   get receiverUniforms() {

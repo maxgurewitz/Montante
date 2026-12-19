@@ -210,7 +210,11 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       }
       // Sample the same projected mask as the ground, once per vertex.
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
-      float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*(.94-.32*daylight.diffusion));
+      float opacity=.94-.32*daylight.diffusion;
+      #ifdef WEATHER_PREVIEW
+        if(weather.enabled)opacity=weather.shadow.z;
+      #endif
+      float sun=cloudSun(p)*(1.-texture2D(figureMask,shadowUV).r*opacity);
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
