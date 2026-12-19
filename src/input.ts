@@ -43,11 +43,78 @@ export function bindRewardChoices(container: HTMLElement,
   return reset;
 }
 
+// Each control owns one contact. Capture keeps drags on the pad, but a
+// release can still be delivered elsewhere when the browser interrupts it.
+function bindPad(pad: HTMLElement, active: () => boolean, actions: {
+  press: (event: PointerEvent) => void;
+  move?: (event: PointerEvent) => void;
+  release?: (event: PointerEvent) => void;
+  reset: () => void;
+}) {
+  let owner: PointerEvent | undefined;
+  const reset = () => {
+    const id = owner?.pointerId;
+    owner = undefined;
+    actions.reset();
+    if (id !== undefined && pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
+  };
+  window.addEventListener("pointerdown", event => {
+    // Reused IDs and the first finger of a new gesture supersede stale holds.
+    if (owner && (owner.pointerId === event.pointerId ||
+        (event.isPrimary && event.pointerType === "touch" && owner.pointerType === "touch"))) reset();
+  }, true);
+  pad.onpointerdown = event => {
+    if (!active() || event.pointerType === "mouse") return;
+    event.preventDefault();
+    if (owner) {
+      if (pad.hasPointerCapture(owner.pointerId)) return;
+      reset();
+    }
+    owner = event;
+    try { pad.setPointerCapture(event.pointerId); }
+    catch { /* A quick tap may already be up. Window listeners still handle it. */ }
+    actions.press(event);
+  };
+  window.addEventListener("pointermove", event => {
+    if (owner?.pointerId !== event.pointerId) return;
+    if (!event.buttons) reset();
+    else actions.move?.(event);
+  }, true);
+  window.addEventListener("pointerup", event => {
+    if (owner?.pointerId !== event.pointerId) return;
+    try { actions.release?.(event); }
+    finally { reset(); }
+  }, true);
+  const cancel = (event: PointerEvent) => {
+    if (owner?.pointerId === event.pointerId) reset();
+  };
+  window.addEventListener("pointercancel", cancel, true);
+  window.addEventListener("lostpointercapture", cancel, true);
+
+  // If the entire pointer end sequence goes missing, the touch list still
+  // identifies which pads have fingers down. Touch targets stay at the start
+  // element even when dragged across the screen. Touch and pointer IDs differ.
+  const reconcile = (event: TouchEvent) => {
+    if (owner?.pointerType !== "touch") return;
+    for (const touch of event.touches) {
+      if (pad.contains(touch.target as Node)) return;
+    }
+    if (event.type === "touchend") {
+      // Give a normal pointerup its final flick sample before falling back.
+      const ending = owner;
+      requestAnimationFrame(() => { if (owner === ending) reset(); });
+    } else reset();
+  };
+  for (const name of ["touchmove", "touchend", "touchcancel"] as const)
+    window.addEventListener(name, reconcile, {capture:true, passive:true});
+  return reset;
+}
+
 export class Controls {
   readonly move = new Vector2();
   readonly blade = new Vector2();
-  private leapPointer: number | null = null;
-  get jumpHeld() { return this.leapPointer !== null || this.keys.has("Space"); }
+  private leapHeld = false;
+  get jumpHeld() { return this.leapHeld || this.keys.has("Space"); }
   readonly keys = new Set<string>();
   private readonly resetPads: Array<() => void> = [];
 
@@ -64,20 +131,17 @@ export class Controls {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
       const knob = pad.querySelector("i")!;
-      let pointer: number | null = null;
       let engaged = false;
       let ownsWindup = false;
       let crossed = false;
       const reset = () => {
         if(sword)releaseAttackCircle();
-        pointer = null;
         ownsWindup = false;
         crossed = false;
         engaged = false;
         value.set(0, 0);
         knob.style.transform = "";
       };
-      this.resetPads.push(reset);
       const drag = (event: PointerEvent) => {
         const rect = pad.getBoundingClientRect();
         const travel = pad.offsetWidth * .37;
@@ -105,47 +169,29 @@ export class Controls {
           ownsWindup = false;
         }
       };
-      pad.onpointerdown = (event) => {
-        if (!active() || pointer !== null || event.pointerType === "mouse") return;
-        event.preventDefault();
-        pointer = event.pointerId;
-        pad.setPointerCapture(pointer);
-        drag(event);
-      };
-      pad.onpointermove = (event) => {
-        if (event.pointerId !== pointer) return;
-        if (sword) {
-          for (const sample of event.getCoalescedEvents?.() ?? []) drag(sample);
-        }
-        drag(event);
-      };
-      pad.onpointerup = (event) => {
-        if (event.pointerId !== pointer) return;
-        // A fast flick can reach the rim on the release sample alone.
-        if (sword && (!crossed || engaged)) drag(event);
-        reset();
-      };
-      pad.onpointercancel = (event) => {
-        if (event.pointerId === pointer) reset();
-      };
-      pad.onlostpointercapture = (event) => {
-        if (event.target === pad && event.pointerId === pointer) reset();
-      };
+      this.resetPads.push(bindPad(pad, active, {
+        press: drag,
+        move(event) {
+          if (sword) {
+            for (const sample of event.getCoalescedEvents?.() ?? []) drag(sample);
+          }
+          drag(event);
+        },
+        release(event) {
+          // A fast flick can reach the rim on the release sample alone.
+          if (sword && (!crossed || engaged)) drag(event);
+        },
+        reset,
+      }));
     };
     stick("move", this.move, false);
     stick("blade", this.blade, true);
     const button = document.getElementById("leap")!;
-    button.onpointerdown = (event) => {
-      if (active() && event.pointerType !== "mouse" && this.leapPointer === null) {
-        event.preventDefault();
-        this.leapPointer = event.pointerId;
-        button.setPointerCapture(event.pointerId);
-        leap();
-      }
-    };
-    button.onpointerup = button.onpointercancel = button.onlostpointercapture = event => {
-      if (event.pointerId === this.leapPointer) this.leapPointer = null;
-    };
+    this.resetPads.push(bindPad(button, active, {
+      press: () => { this.leapHeld = true; leap(); },
+      reset: () => { this.leapHeld = false; },
+    }));
+    window.addEventListener("pagehide", () => this.reset());
     button.onclick = (event) => {
       if (event.detail === 0 && active()) leap();
     };
@@ -196,7 +242,6 @@ export class Controls {
   }
   reset() {
     this.keys.clear();
-    this.leapPointer = null;
     for (const reset of this.resetPads) reset();
   }
 }

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let server, Controls;
+before(async () => {
+  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({ Controls } = await server.ssrLoadModule("/src/input.ts"));
+});
+after(() => server?.close());
+
+function setup(t) {
+  const view = new EventTarget(), frames = [], strikes = [];
+  const pad = () => ({
+    knob:{style:{}}, captured:new Set(), offsetWidth:100,
+    querySelector(){ return this.knob; },
+    getBoundingClientRect:()=>({left:0, top:0, width:100, height:100}),
+    contains(target){ return target === this; },
+    setPointerCapture(id){ this.captured.add(id); },
+    hasPointerCapture(id){ return this.captured.has(id); },
+    releasePointerCapture(id){ this.captured.delete(id); },
+  });
+  const pads = {move:pad(), blade:pad(), leap:pad()};
+  globalThis.window = view;
+  globalThis.document = {getElementById:id=>pads[id]};
+  globalThis.requestAnimationFrame = fn=>frames.push(fn);
+  t.after(()=>{delete globalThis.window; delete globalThis.document; delete globalThis.requestAnimationFrame;});
+  const noop = ()=>{};
+  const controls = new Controls(()=>true,noop,noop,(x,y)=>{strikes.push([x,y]); return true;},noop,noop,noop,noop);
+  function send(type, pointerId, props={}) {
+    const event = Object.assign(new Event(type,{cancelable:true}),
+      {pointerId,pointerType:"touch",clientX:87,clientY:50,buttons:1},props);
+    view.dispatchEvent(event);
+    return event;
+  }
+  const down = (element,id,props)=>element.onpointerdown(send("pointerdown",id,props));
+  return {...pads, controls, strikes, send, down, paint:()=>frames.splice(0).forEach(fn=>fn())};
+}
+
+test("a missing pointer release clears just the lifted thumb, even with Leap held", t=>{
+  const {move,blade,leap,controls,down,send,paint,strikes}=setup(t);
+  down(move,11); down(blade,12); down(leap,13);
+  send("touchend",undefined,{touches:[{target:move,identifier:0},{target:leap,identifier:2}]});
+  paint();
+  assert.equal(controls.move.x,1);
+  assert.ok(controls.jumpHeld);
+  assert.equal(controls.blade.length(),0);
+  assert.equal(blade.knob.style.transform,"");
+  down(blade,14);
+  assert.equal(strikes.length,2);
+  send("touchcancel",undefined,{touches:[]});
+  assert.equal(controls.move.length()+controls.blade.length(),0);
+  assert.equal(controls.jumpHeld,false);
+});
+
+test("off-pad release preserves a final flick and a late touch fallback cannot cancel the next press", t=>{
+  const {blade,controls,strikes,down,send,paint}=setup(t);
+  blade.setPointerCapture=()=>{throw new Error("capture unavailable");};
+  down(blade,3,{clientX:50});
+  send("touchend",undefined,{touches:[]});
+  send("pointerup",3);
+  down(blade,3,{clientX:13});
+  paint();
+  assert.deepEqual(strikes,[[1,0],[-1,0]]);
+  assert.equal(controls.blade.x,-1);
+  send("pointermove",3,{buttons:0});
+  assert.equal(controls.blade.length(),0);
+});
+
+test("lost capture, reused IDs and a fresh primary touch recover interrupted holds", t=>{
+  const {move,blade,controls,down,send}=setup(t);
+  down(move,4); down(move,5,{clientX:13});
+  assert.equal(controls.move.x,1,"a second finger cannot take a captured stick");
+  send("lostpointercapture",4);
+  assert.equal(controls.move.length(),0);
+  down(move,6); down(blade,6);
+  assert.equal(controls.move.length(),0);
+  assert.equal(controls.blade.x,1);
+  down(move,7,{isPrimary:true});
+  assert.equal(controls.blade.length(),0);
+  send("pointercancel",6);
+  assert.equal(controls.move.x,1);
+  send("pagehide");
+  assert.equal(controls.move.length(),0);
+  assert.equal(move.captured.size,0);
+});
