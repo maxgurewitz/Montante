@@ -912,6 +912,7 @@ function spawnFirstPack() {
 }
 function stageFall(){
   if(!ragdollStudy())return;
+  shake=0;
   clearEnemies();
   fatalBossCut=undefined;
   boss?.dispose();
@@ -4070,8 +4071,10 @@ function updateGameplayCamera(dt: number) {
     const back=(big ? 11.6 : tall ? 8.4 : 6.65)+Math.max(0,distance-(big ? 4 : 2.6))*.91;
     // Keep the top of the portrait frame below the streamed terrain horizon.
     const slope=Math.max(.53,.58/zoom);
-    camera.position.set(back*Math.sin(cameraYaw)+Math.sin(phase*40)*shake,
-      back*slope+Math.sin(phase*51)*shake,back*Math.cos(cameraYaw)).add(cameraTarget);
+    // Suppress both the killing blow and the later body impacts on ordinary targets.
+    const bossShake=big && !reducedMotion.matches ? shake : 0;
+    camera.position.set(back*Math.sin(cameraYaw)+Math.sin(phase*40)*bossShake,
+      back*slope+Math.sin(phase*51)*bossShake,back*Math.cos(cameraYaw)).add(cameraTarget);
     camera.lookAt(cameraTarget);
     return;
   }
