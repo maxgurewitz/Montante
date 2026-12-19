@@ -1,4 +1,4 @@
-import { Group, MathUtils, Matrix4, Object3D, Quaternion, Vector2, Vector3, Euler } from "three";
+import { CatmullRomCurve3, Group, MathUtils, Matrix4, Object3D, Quaternion, Vector2, Vector3, Euler } from "three";
 import type { ChimeraBody } from "./chimeraBody";
 import type { Figure } from "./figures";
 import type { StaggerImpact } from "./heavyAttack";
@@ -9,6 +9,8 @@ import { groundY } from "./world";
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
 const q=()=>new Quaternion();
 const ease=MathUtils.smootherstep;
+export const rollWindow=.16;
+export const rollDuration=.68;
 type Launch=NonNullable<StaggerImpact["launch"]>;
 type Segment={ node:Object3D; start:Particle; end:Particle; axis:Vector3; bind:Quaternion };
 
@@ -41,9 +43,34 @@ export class PlayerKnockdown {
   settled=false;
   private rise?:GetUp;
   private riseTime=0;
+  private elapsed=0;
+  private contactTime?:number;
+  private jumpTime?:number;
+  private roll?:BackRoll;
+  private rollTime=0;
   readonly landingPoint=v();
   landed=false;
-  get gettingUp(){return !!this.rise;}
+  get gettingUp(){return !!this.rise || this.rolling;}
+  get rolling(){return !!this.roll && this.rollTime<rollDuration;}
+  get rollProgress(){return this.rollTime/rollDuration;}
+  get timeSinceContact(){return this.contactTime===undefined ? undefined : this.elapsed-this.contactTime;}
+  get jumpOffset(){
+    if(this.jumpTime!==undefined && this.contactTime!==undefined)return this.jumpTime-this.contactTime;
+  }
+
+  // A fresh press may buffer before actual torso contact. Neither holding
+  // jump nor a weapon or toe touching down can start the protected phase.
+  requestRoll(time:number){
+    if(this.fatal || this.rise || this.roll)return;
+    this.jumpTime=this.elapsed;
+    if(this.landed)this.tryRoll(time);
+  }
+  private tryRoll(time:number){
+    const offset=this.jumpOffset;
+    if(offset!==undefined && Math.abs(offset)<=rollWindow+1e-9){
+      return this.roll=new BackRoll(this.hero,time,this.guardSide,this.direction);
+    }
+  }
   get torsoAtRest(){
     return this.settled || (this.groundedFor > .15 &&
       this.torso.every(p=>p.p.distanceToSquared(p.previous)<(.44*ragdollStep)**2));
@@ -158,7 +185,7 @@ export class PlayerKnockdown {
   }
 
   pelvisVelocity() {
-    if (this.rise) return v();
+    if (this.rise || this.roll) return v();
     return this.pelvis.p.clone().sub(this.pelvis.previous).divideScalar(ragdollStep);
   }
 
@@ -188,8 +215,13 @@ export class PlayerKnockdown {
     this.sword.quaternion.copy(this.sword.parent!.getWorldQuaternion(parent).invert()).multiply(this.bladeFrame()).multiply(this.swordBind);
   }
   update(dt:number,time:number) {
+    this.elapsed+=dt;
     let finished = false;
-    if(this.rise){
+    if(this.roll){
+      this.rollTime=Math.min(rollDuration,this.rollTime+dt);
+      this.roll.pose(this.rollProgress);
+      finished=!this.rolling;
+    }else if(this.rise){
       this.riseTime+=dt;
       this.rise.pose(Math.min(1,this.riseTime/this.recovery));
       finished = this.riseTime >= this.recovery;
@@ -200,7 +232,20 @@ export class PlayerKnockdown {
         stepRagdoll(this.points,this.links,groundY,this.pin ? 30 : 10,this.pin);
         if(!this.landed){
           const contact=this.torso.find(p=>p.p.y<=groundY+p.radius+.009);
-          if(contact){this.landed=true;this.landingPoint.copy(contact.p);}
+          if(contact){
+            this.landed=true;
+            this.contactTime=this.elapsed-this.accumulator;
+            this.landingPoint.copy(contact.p);
+            if(this.jumpTime!==undefined){
+              this.poseBody();
+              const roll=this.tryRoll(time);
+              if(roll){
+                this.rollTime=Math.min(rollDuration,this.accumulator);
+                roll.pose(this.rollProgress);
+                break;
+              }
+            }
+          }
         }
         if(this.landed){
           this.groundedFor+=ragdollStep;
@@ -211,14 +256,130 @@ export class PlayerKnockdown {
           }
         }
       }
-      this.poseBody();
-      const speed=this.pelvis.p.distanceTo(this.pelvis.previous)/ragdollStep;
-      if(!this.fatal && this.groundedFor>.40 && (speed<.85 || this.groundedFor>1.2))
-        this.rise=new GetUp(this.hero,time,this.guardSide);
+      if(!this.roll){
+        this.poseBody();
+        const speed=this.pelvis.p.distanceTo(this.pelvis.previous)/ragdollStep;
+        if(!this.fatal && this.groundedFor>.40 && (speed<.85 || this.groundedFor>1.2))
+          this.rise=new GetUp(this.hero,time,this.guardSide);
+      }
     }
     this.hero.cloth?.update(time);
     this.hero.updateHair(time);
     return finished;
+  }
+}
+
+// In the new root frame +Z follows the throw. Each knot covers a tenth
+// of the motion. The pelvis rolls past the left shoulder, then the boots
+// stop travelling while the fighter transfers weight onto them.
+const track=(...points:Vector3[])=>new CatmullRomCurve3(points,false,"catmullrom");
+class BackRoll {
+  private readonly hip;
+  private readonly spine;
+  private readonly head;
+  private readonly fallen;
+  private readonly guard;
+  private readonly armPoles;
+  private readonly carriedBlade;
+  private readonly hips;
+  private readonly boots;
+  private readonly hands;
+  private readonly guardBlade;
+  private readonly guardSoles;
+  private travel=0;
+  constructor(private readonly hero:Figure,time:number,side:number,private readonly direction:Vector2){
+    const root=hero.root,joint=(name:string)=>root.getObjectByName(name)!;
+    this.hip=joint("hip");this.spine=joint("spine");this.head=joint("head");
+    // Rebase the ragdoll without snapping its orientation to the attack.
+    const origin=this.hip.getWorldPosition(v()), rotation=this.hip.getWorldQuaternion(q());
+    root.rotation.y=Math.atan2(direction.x,direction.y);
+    root.position.y=0;
+    this.hip.position.copy(root.worldToLocal(origin));
+    const inverse=root.getWorldQuaternion(q()).invert();
+    this.hip.quaternion.copy(inverse).multiply(rotation);
+    const capture=()=>hero.bones.map(({node})=>({node,pos:node.position.clone(),rot:node.quaternion.clone()}));
+    this.fallen=capture();
+    const local=(node:Object3D,offset=v())=>root.worldToLocal(node.localToWorld(offset));
+    const orient=(node:Object3D)=>inverse.clone().multiply(node.getWorldQuaternion(q()));
+    const sword=hero.bladeTip.parent!;
+    const feet=[joint("foot-left"),joint("foot-right")];
+    const arms=[joint("forearm-left"),joint("forearm-right")];
+    const ankles=feet.map(n=>local(n)), wrists=arms.map(n=>local(n,sword.position.clone()));
+    this.armPoles=arms.map(n=>local(n).sub(local(n.parent!)).normalize());
+    this.carriedBlade=orient(sword);
+    const y=this.hip.position.y;
+    hero.standingGuard(time,side);
+    this.guard=capture();
+    this.guardBlade=orient(sword);
+    this.guardSoles=feet.map(orient);
+    // Distance, height and unwrapped pitch. Keeping the angle continuous
+    // is important here since shortest-arc interpolation unwinds a flip.
+    const end=1.65;
+    this.hips=track(v(0,y,1.36),v(.26,.24,1.96),v(.50,.41,2.59),
+      v(.76,.61,3.31),v(1.04,.73,3.97),v(1.30,.69,4.57),v(1.51,.57,5.10),
+      v(1.63,.49,5.63),v(1.68,.68,5.95),v(1.66,.94,6.17),v(end,this.hip.position.y,Math.PI*2));
+    const finish=(p:Vector3)=>p.add(v(0,0,end));
+    this.boots=feet.map((n,i)=>{
+      const sign=i ? 1 : -1, plant=finish(local(n));
+      return track(ankles[i],v(.18*sign,.76,-.45),v(.23*sign,1.04,.28),
+        v(.24*sign,1.15,1.04),v(.24*sign,.99,1.59),v(.21*sign,.55+sign*.075,1.89),
+        v(.17*sign,i?.28:.13,plant.z+.10),plant,plant,plant,plant);
+    });
+    // Left palm braces beside the ear. Keep the blade outside the rolling
+    // shoulder so the boots can pass over the head without crossing it.
+    const brace=v(-.39,.065,1.05);
+    this.hands=[
+      track(wrists[0],v(-.32,.31,.92),v(-.38,.21,1.06),brace,brace,brace,brace,
+        v(-.35,.23,.88),v(-.27,.62,.89),v(-.16,1.03,1.12),finish(local(arms[0],sword.position.clone()))),
+      track(wrists[1],v(.49,.26,1.06),v(.62,.27,1.19),v(.68,.28,1.19),
+        v(.70,.31,1.10),v(.68,.31,.94),v(.64,.33,.81),v(.54,.42,.74),
+        v(.43,.76,.83),v(.25,1.14,1.05),finish(local(arms[1],sword.position.clone()))),
+    ];
+    this.pose(0);
+  }
+  pose(t:number){
+    const {x:distance,y:height,z:pitch}=this.hips.getPoint(t);
+    const root=this.hero.root;
+    root.position.x+=(distance-this.travel)*this.direction.x;
+    root.position.z+=(distance-this.travel)*this.direction.y;
+    this.travel=distance;
+    const curl=ease(t,0,.27)*(1-ease(t,.62,.96));
+    const bank=ease(t,.06,.30)*(1-ease(t,.46,.74));
+    this.hip.position.set(-.065*bank,height,0);
+    this.hip.quaternion.setFromEuler(new Euler(pitch,.10*bank,.43*bank,"ZXY"));
+    this.spine.rotation.set(-.86*curl,.19*bank,.09*bank);
+    this.head.rotation.set(-1.08*curl+.47*ease(t,.52,.74),-.27*bank,.25*bank);
+    const gather=1-ease(t,0,.20);
+    if(gather)for(const {node,pos,rot} of this.fallen){
+      node.position.lerp(pos,gather);
+      node.quaternion.slerp(rot,gather);
+    }
+    if(t===0)return;
+    const relative=(path:CatmullRomCurve3)=>path.getPoint(t).sub(v(0,0,distance));
+    const soles=this.guardSoles.map((sole,i)=>{
+      const angle=MathUtils.lerp(pitch,2*Math.PI,ease(t,i?.46:.38,.70));
+      return q().setFromAxisAngle(v(1,0,0),angle).slerp(sole,ease(t,.58,.73));
+    });
+    const sweep=MathUtils.lerp(.52,2.16,ease(t,0,.70));
+    const blade=q().setFromUnitVectors(v(0,1,0),v(Math.sin(sweep),.13,Math.cos(sweep)).normalize())
+      .slerp(this.carriedBlade,gather).slerp(this.guardBlade,ease(t,.64,1));
+    const hands=this.hands.map(relative);
+    // The weapon must clear the dirt even when a sideways fall leaves its
+    // edge inverted. Correct the arc in world space, independently of the wrist.
+    const axis=v(0,1,0).applyQuaternion(blade);
+    if(axis.y<0)blade.premultiply(q().setFromUnitVectors(axis,v(axis.x,0,axis.z).normalize()));
+    const poles=this.armPoles.map((start,i)=>{
+      const sign=i ? 1 : -1;
+      const pole=v(sign,.72,-.21).lerp(start,gather);
+      pole.y=Math.max(pole.y,.45*ease(t,0,.1));
+      return pole.lerp(v(sign,-.26,.52),ease(t,.55,.82));
+    });
+    this.hero.plantGetUpLimbs(this.boots.map(relative),soles,hands,blade,poles);
+    const rise=ease(t,.81,1);
+    if(rise)for(const {node,pos,rot} of this.guard){
+      node.position.lerp(pos,rise);
+      node.quaternion.slerp(rot,rise);
+    }
   }
 }
 

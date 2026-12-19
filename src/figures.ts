@@ -748,7 +748,8 @@ export class Figure {
 
   // Targets are in the root frame so planted boots and the supporting hand
   // can hold the ground while the pelvis and shoulders push upward.
-  plantGetUpLimbs(boots:THREE.Vector3[], soles:THREE.Quaternion[], hands:THREE.Vector3[], blade:THREE.Quaternion) {
+  plantGetUpLimbs(boots:THREE.Vector3[], soles:THREE.Quaternion[], hands:THREE.Vector3[], blade:THREE.Quaternion,
+    elbowPoles?:THREE.Vector3[]) {
     const hip=this.bones[0].node, weapon=this.weapon!.node;
     const rootRotation=this.root.getWorldQuaternion(new THREE.Quaternion());
     const inParent=(p:THREE.Vector3,parent:THREE.Object3D)=>parent.worldToLocal(this.root.localToWorld(p.clone()));
@@ -759,7 +760,9 @@ export class Figure {
       const sign=i ? 1 : -1;
       solveLimb(this.thighs[i],this.shins[i],this.feet[i].node.position,inParent(boots[i],hip),v([sign*.21,0,-1]));
       orient(this.feet[i].node,soles[i]);
-      solveLimb(this.arms[i],this.forearms[i],weapon.position,inParent(hands[i],this.spine.node),v([sign,-.26,.52]));
+      const pole=elbowPoles ? elbowPoles[i].clone().applyQuaternion(rootRotation)
+        .applyQuaternion(this.spine.node.getWorldQuaternion(new THREE.Quaternion()).invert()) : v([sign,-.26,.52]);
+      solveLimb(this.arms[i],this.forearms[i],weapon.position,inParent(hands[i],this.spine.node),pole);
     }
     orient(weapon,blade);
     this.fitGrips();

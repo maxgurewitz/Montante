@@ -42,6 +42,8 @@ The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source
 
 ## QA fixtures
 
+Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 160 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
+
 [Clouds & sunlight](https://maxgurewitz.github.io/Montante/qa/?fixture=atmosphere) opens by the pond at 17:39, the first boss's sunset. Drag the clock to change the time of day. Cloud cover, wind speed, sun shafts and dust follow the clock. Toggle **Effects** to compare the same scene with the original lighting.
 
 The preview blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
