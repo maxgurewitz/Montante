@@ -506,13 +506,17 @@ const impactPrograms = new ImpactPrograms(resolve,scene,camera);
 function bossFootfall(point:T.Vector3,kind:PawContact,yaw:number,pace:number){
   groundDirt.pawContact(point,kind,yaw,pace);
   const force=kind==="land" ? 1.55 : kind==="push" ? 1.1 : .56+.25*Math.min(1,pace/6);
-  if(ponds?.impact(point,force,kind==="land" ? .88 : .5,Math.sin(yaw),Math.cos(yaw)))
-    sound.splash(point,force);
+  const wet=ponds?.impact(point,force,kind==="land" ? .88 : .5,Math.sin(yaw),Math.cos(yaw));
+  if(wet)sound.splash(point,force);
   if(meadow?.root.visible)meadow.grid.press(point,-Math.sin(yaw)*pace,-Math.cos(yaw)*pace,
     kind==="land" ? 1.5 : .85,1.18,clock);
+  return !!wet;
 }
 function createChimera() {
-  return new Chimera(bossFootfall,sound.boss.bind(sound),sound.bossBreath.bind(sound));
+  return new Chimera((point,kind,yaw,pace)=>{
+    const wet=bossFootfall(point,kind,yaw,pace);
+    sound.chimeraPaw(point,kind,pace,wet);
+  },sound.boss.bind(sound),sound.bossBreath.bind(sound));
 }
 let preparedBoss:Chimera | undefined;
 function finishShaderPreparation() {

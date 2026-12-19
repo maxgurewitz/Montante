@@ -4,6 +4,43 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { Object3D } from "three";
 
+test("Chimera roars follow the jaw and each paw plant has a weighted surface contact",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const cues=JSON.parse(await readFile(new URL("../src/combat-foley.json",import.meta.url)));
+  const head=new Object3D(), at=head.position, heard=[];
+  const sound=new GameSound(at,()=>0,(_x,_z,mix)=>Object.assign(mix,{dirt:0,rock:1,grass:0}));
+  sound.scene="game";
+  sound.context={state:"running"};
+  sound.bank={};
+  sound.mixer={play(group,buffer,offset,duration,where,volume,rate,pan,placement){
+    const name=Object.keys(cues).find(key=>cues[key][0]===offset);
+    heard.push({name,duration,rate,placement,volume});
+  }};
+  sound.chimeraRoar(at,head);
+  assert.equal(heard[0].name,"lionEntrance");
+  assert.equal(heard[0].placement.follow,head);
+  assert.ok(heard[0].duration>=1.65);
+  for(let i=0;i<3;i++){
+    sound.boss("bite","windup",at,head);
+    sound.boss("bite","release",at,head);
+    const call=heard.at(-2);
+    assert.match(call.name,/^lionPounce/);
+    assert.ok(call.duration/call.rate>=1.64);
+    assert.equal(call.placement.follow,head);
+    assert.notEqual(call.name,heard.at(-4)?.name);
+    assert.equal(heard.at(-1).name,"bite");
+  }
+  heard.length=0;
+  sound.chimeraPaw(at,"step",1,false);
+  sound.chimeraPaw(at,"push",6,false);
+  sound.chimeraPaw(at,"land",6,true);
+  assert.deepEqual(heard.map(s=>s.name.replace(/\d$/,"")),["lionPad","rockRun","lionPad","rockPush","lionPad"]);
+  assert.notEqual(heard[0].name,heard[2].name);
+  assert.ok(heard[4].volume>heard[0].volume);
+});
+
 for(const species of ["turkey-vulture","bull","jackal"])
 test(species+" mouths its own cries, interrupts them on hits and leaves its last call where it fell",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});

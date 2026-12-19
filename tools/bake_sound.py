@@ -836,6 +836,37 @@ add("centipedeWarning0", centipede_cry(5,.61,[510,1120,1490,1260,1160,690]), cle
 add("centipedeWarning1", centipede_cry(6,.52,[730,1360,1730,1480,1410,950]), clean_peak=.69)
 add("centipedeChildDeath", centipede_cry(2,.54,[550,1340,1660,1620,1860,1440,520]), clean_peak=.77)
 
+# Leave the open call intact. The field recording supplies the changing
+# fundamental, while the isolated roars carry the rasp over the orchestra.
+waves["lionCall"] = pcm(download("lionCall.mp3", "https://cdn.freesound.org/previews/69/69570_706955-hq.mp3"),
+                        "highpass=f=54,lowpass=f=1400,lowpass=f=1700")
+waves["lionRoars"] = pcm(download("lionRoars.mp3", "https://cdn.freesound.org/previews/437/437980_2524442-hq.mp3"),
+                         "highpass=f=70,lowpass=f=6800")
+add("lionEntrance", layer(
+    (0, .63, take("lionCall", 16.05, 1.52, .96, .07, .22)),
+    (.105, 1, take("lionRoars", 43.83, 1.56, .94, .09, .34)),
+    (.48, .36, take("lionRoars", 72.96, 1.15, .89, .085, .19)),
+), clean_peak=.93)
+
+# Let a breath build with the crouch. The roar peaks as the jaws open
+# and breaks off when they snap shut just after the 1.64 s windup.
+for i, (call, rasp, pitch) in enumerate([(18.02, 72.96, .88), (19.91, 74.97, .91), (21.76, 11.73, .94)]):
+    add(f"lionPounce{i}", layer(
+        (0, .18, take("lionRoars", 68.27, .90, .92, .12, .22)),
+        (.29, .62, take("lionCall", call, 1.45, .94, .16, .18)),
+        (.59, 1, take("lionRoars", rasp, 1.20, pitch, .055, .22)),
+    ), clean_peak=.89)
+
+# A broad pad compressing soil, with a smaller trailing toe impact.
+# The contact surface itself is mixed at the moving paw in the game.
+for i, start in enumerate([12.494, 13.122, 13.749, 15.272]):
+    add(f"lionPad{i}", layer(
+        (0, .67, take("run", start, .24, .62+.018*i, .007, .095)),
+        (.006, .73, weight(.27, 149+i*5, 54+i*2)),
+        (.025, .42, take("body", 5.10, .18, .68+.027*i, .014, .1)),
+        (.072, .20, weight(.14, 186, 81)),
+    ))
+
 def save_bank(basename):
     bank = np.concatenate(chunks).astype("<f4")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1",

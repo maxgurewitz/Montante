@@ -276,5 +276,13 @@
   "centipedeBurst": [245.33169, 0.89],
   "centipedeWarning0": [246.28169, 0.61],
   "centipedeWarning1": [246.95169, 0.52],
-  "centipedeChildDeath": [247.53169, 0.54]
+  "centipedeChildDeath": [247.53169, 0.54],
+  "lionEntrance": [248.13169, 1.77216],
+  "lionPounce0": [249.96384, 1.95366],
+  "lionPounce1": [251.9775, 1.90869],
+  "lionPounce2": [253.94619, 1.86662],
+  "lionPad0": [255.87281, 0.38712],
+  "lionPad1": [256.31994, 0.37619],
+  "lionPad2": [256.75612, 0.36588],
+  "lionPad3": [257.182, 0.35609]
 }

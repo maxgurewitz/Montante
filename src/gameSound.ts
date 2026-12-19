@@ -6,6 +6,7 @@ import meadowURL from "./meadow-foley.mp3?url";
 import meadowClips from "./meadow-foley.json";
 import windURL from "./field-wind.mp3?url";
 import type { ChimeraAttack } from "./chimera";
+import type { PawContact } from "./groundDirt";
 import type { CentipedeCue } from "./centipede";
 import type { RewardCue, RewardId } from "./bossRewards";
 import { fittingCues } from "./rewardFitting";
@@ -124,6 +125,8 @@ export class GameSound {
   private lastSplash = -1;
   private lastDraw = -1;
   private lastFoot = -1;
+  private lastPaw = -1;
+  private lastPounce = -1;
   private lastCut = -1;
   private lastSqueal = -1;
   private centipedeWarning = 0;
@@ -358,6 +361,7 @@ export class GameSound {
     const [offset, duration] = wind ? [0,buffer.duration] : clips[clip];
     // Keep the pitch of long intakes steady. Release cues fade them out.
     const fixed = clip==="centipedeDeath" || clip==="centipedeChildDeath" ||
+      clip==="lionEntrance" || clip.startsWith("lionPounce") ||
       clip.startsWith("rageYell") || clip.startsWith("bullWarning") || clip.startsWith("jackalStrain");
     const pitch = fixed ? 1 : rate*(.965 + Math.random()*.07);
     const skip = (placement?.elapsed ?? 0)*pitch;
@@ -733,10 +737,16 @@ export class GameSound {
     this.vocal(at,beastNames[form],attacking?"Attack":"Stalk",at,at,attacking?(heavy?.82:.65):.43,heavy?.85:1);
   }
   chimeraRoar(at:Point,head:Object3D) {
-    // One long open throat with a lower, rougher layer under its crest.
-    const source={follow:head,creature:true};
-    this.play("threat","lionHeadWarning3",at,1.25,.8,0,source);
-    this.play("threat","lionHeadAttack2",at,.58,.65,0,source);
+    this.play("threat","lionEntrance",at,1.6,1,0,{follow:head,creature:true});
+  }
+  chimeraPaw(at:Point,kind:PawContact,pace:number,wet:boolean) {
+    const pad=this.lastPaw=(this.lastPaw+1+Math.floor(Math.random()*3))%4;
+    const effort=Math.min(1,pace/6);
+    const load=kind==="land" ? .92 : kind==="push" ? .58 : .43+.21*effort;
+    this.play("movement",`lionPad${pad}` as Clip,at,load*(wet?.72:1),kind==="land"?.76:.90+.10*effort);
+    if(wet)return; // Pond splash already provides the surface sound.
+    if(kind==="step")this.contact("movement",runClips,at,.54*load,.73+.08*effort,pad);
+    else this.contact("movement",kind==="land" ? impacts : pushes,at,.56*load,.74);
   }
   bossBreath(head:number,at:Point,actor:Object3D){
     this.vocal(actor,headNames[head],"Stalk",at,actor,.47);
@@ -745,7 +755,14 @@ export class GameSound {
     const name=attack==="charge"?"ramHead":attack==="fang"?"serpentHead":"lionHead";
     const wind=stage==="windup";
     const level=wind && (attack==="swipe" || attack==="sweep")?.66:.92;
-    this.vocal(actor,name,wind?"Warning":"Attack",at,actor,level,attack==="sweep"?.93:1);
+    // The pounce recording spans the whole crouch and the first part of
+    // the leap. Let it finish over the jaw snap without another vocal.
+    if(attack==="bite"){
+      if(wind){
+        this.lastPounce=(this.lastPounce+1+Math.floor(Math.random()*2))%3;
+        this.play("threat",`lionPounce${this.lastPounce}` as Clip,at,1.14,1,0,{follow:actor,creature:true});
+      }
+    }else this.vocal(actor,name,wind?"Warning":"Attack",at,actor,level,attack==="sweep"?.93:1);
     if(!wind)this.play("combat", releaseFoley[attack],at,.64,attack==="sweep"?.83:1,0,{follow:actor});
   }
 }
