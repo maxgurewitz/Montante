@@ -4066,7 +4066,7 @@ function renderFrame(now: number) {
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
   shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
-  if(atmosphereStudy())atmosphere?.update(mode==="playing" ? dt : 0,elapsed,player,canvas.height);
+  if(atmosphereStudy())atmosphere?.update(renderer,mode==="playing" ? dt : 0,elapsed,player);
   ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();

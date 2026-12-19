@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
-import { BufferGeometry } from "three";
+import { BufferGeometry, Texture, Vector3 } from "three";
 
 let server, DayNightCycle, waveHour, dayNight, splatMesh;
 before(async () => {
@@ -155,6 +155,45 @@ test("cloned actors share the terrain's moving cloud field and light direction",
     assert.equal(weather.field,null);
   } finally {
     material.dispose();copy.dispose();geometry.dispose();
+  }
+});
+
+test("the cloud map is reused across frames and rebuilt on a new interval, long move or sun turn",async()=>{
+  const {CloudMap}=await server.ssrLoadModule("/src/atmosphere.ts");
+  const {weather}=await server.ssrLoadModule("/src/cloudLight.ts");
+  const map=new CloudMap(), source=new Texture(), player=new Vector3();
+  const originalHour=dayNight.hour;
+  let draws=0, target=null;
+  const renderer={
+    getRenderTarget:()=>target,
+    setRenderTarget:t=>{target=t;},
+    render:()=>{draws++;},
+  };
+  const update=t=>map.update(renderer,player,t,source);
+  try {
+    dayNight.setHour(17.55);
+    update(0);
+    for(let i=1;i<30;i++)update(i/60);
+    assert.equal(draws,1);
+    assert.ok(weather.phase>.96 && weather.phase<1);
+    update(.5);
+    assert.equal(draws,2);
+    assert.equal(weather.phase,0);
+    player.x=11;
+    update(.5);
+    assert.equal(draws,3);
+    assert.equal(weather.origin.x,8);
+    dayNight.setHour(6.5);
+    update(.5);
+    assert.equal(draws,4);
+    assert.equal(target,null);
+  } finally {
+    dayNight.setHour(originalHour);
+    weather.field=null;
+    weather.phase=0;
+    weather.origin.set(0,0);
+    weather.drift.set(0,0);
+    source.dispose();
   }
 });
 
