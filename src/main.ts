@@ -591,13 +591,17 @@ function musicScene() {
   if (mode==="dying" || mode==="dead") return mode==="dead" || deathScene?.procession?.pulling ? "drag" : "fall";
   if (isBossWave(wave)) {
     const actor=encounterBoss();
-    if (!actor || actor.dead) return "victory";
-    return actor.entering ? "approach" : "battle";
+    // Call for the roll as the feet plant, before the roar or jaw clacks.
+    if (actor && !actor.dead) return actor.walkingIn ? "approach" : "battle";
+    return reward?.descending || (!actor && !reward && !rewardPending) ? "reprise" : "victory";
   }
-  if (reward) return "merchant";
-  if (intermission>0) return "healing";
-  if (wave>1 && isBossWave(wave-1)) return "reprise";
-  return wave%5===2 || wave%5===4 ? "hunt" : "wave";
+  if (reward) return reward.descending ? "wave" : "merchant";
+  // Ask for the next pickup while the fairy is still over the player.
+  if (intermission>0 && intermission<1.55) return "healing";
+  const coming=intermission>0 ? wave+1 : wave;
+  if (isBossWave(coming)) return "approach";
+  if (coming>1 && isBossWave(coming-1)) return "reprise";
+  return coming%5===2 || coming%5===4 ? "hunt" : "wave";
 }
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
@@ -848,6 +852,7 @@ function nextWave(staged = false) {
   queued = drillForm()!==undefined ? 1 : 3 + 2 * (wave - 1);
   spawnDelay = 0.4;
   intermission = 0;
+  const entranceSeconds=musicStudy() ? ford?.entranceSeconds : undefined;
   const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
   if(isBossWave(wave) && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
@@ -874,7 +879,7 @@ function nextWave(staged = false) {
       clack:sound.centipedeStep.bind(sound),
       slide:trees.slide.bind(trees),
       sound:sound.centipede.bind(sound),
-    });
+    },entranceSeconds);
     scene.add(elder.root);
   } else if(isBossWave(wave)){
     queued=0;
@@ -885,7 +890,7 @@ function nextWave(staged = false) {
     spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size,Chimera.entryDistance,trees.slots);
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
-    else boss.beginEntrance(sound.chimeraRoar.bind(sound));
+    else boss.beginEntrance(sound.chimeraRoar.bind(sound),entranceSeconds);
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
   waveSize = queued;
@@ -1549,7 +1554,7 @@ function startRun(scenario: typeof fixture) {
   if (standardRun()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !footworkStudy()) announceWave();
-  ui("playing",true);
+  ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
   if (mode === "menu" || mode === "paused") {
@@ -3620,6 +3625,10 @@ function advanceWave(dt: number) {
   }
   intermission += dt;
   if (intermission > 2.8 && !healing.active) {
+    // The score gets one extra breath and, at most, a short wait for its
+    // pickup. A silent mixer or a late download cannot stall progression.
+    if (sound.score && !isBossWave(wave) && sound.enabled && sound.volume.music && sound.volume.game &&
+        (intermission<3.65 || (intermission<6.15 && sound.score.pickupPending))) return;
     nextWave();
   }
 }

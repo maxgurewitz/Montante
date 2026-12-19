@@ -1,8 +1,11 @@
 // Each recording starts just before its downbeat. Its period excludes the
 // extra room decay, which can keep playing over the next phrase.
 import periods from "./ford/periods.json";
+import links from "./ford/links.json";
 
 type Cue = keyof typeof periods;
+type Bank = Cue | `${Cue}-links`;
+function linkBank(cue:Cue):Bank {return `${cue}-links`;}
 const urls = import.meta.glob<string>("./ford/*.mp3", {eager:true, import:"default", query:"?url"});
 
 // What to play if the same scene lasts longer than the written music.
@@ -21,7 +24,7 @@ const upcoming:Partial<Record<Cue,Cue[]>> = {
   battle:["fall","drag","victory"], victory:["reprise"],
 };
 
-async function decode(cue:Cue) {
+async function decode(cue:Bank) {
   const response = await fetch(urls[`./ford/${cue}.mp3`]);
   if (!response.ok) throw new Error(`Could not load The Ford – ${cue}`);
   const data = await response.arrayBuffer();
@@ -30,107 +33,223 @@ async function decode(cue:Cue) {
 
 // Keep the soloists audible over the field wind without raising the brass.
 const levels:Partial<Record<Cue,number>>={title:1.42, healing:1.35, drag:1.35, return:1.42};
-type Voice = {cue:Cue; start:number; source:AudioBufferSourceNode; gain:GainNode; fading:boolean};
-type Cursor = {cue:Cue; offset:number; due?:number};
+
+// Audio time is relative to the first downbeat's lead-in. Pausing freezes
+// this timeline, including any cadence and pickup that straddle the pause.
+type Clip = {
+  buffer:AudioBuffer; start:number; offset:number; end:number;
+  level:number; attack:number; release:number;
+  source?:AudioBufferSourceNode; gain?:GainNode;
+};
+type Phrase = {cue:Cue; clip:Clip};
+const splice=.065, tail=1.45;
+// Three bars of the low pedal, then the horn and timpani from bar 59.
+export const entranceSeconds=links.approach[2][0]+links.approach[2][2];
+const endings:Partial<Record<string,number[][]>>=links;
 
 export class FordScore {
   private scene?:Cue;
-  private pending?:Cursor;
-  private readonly voices = new Set<Voice>();
-  private readonly buffers = new Map<Cue,AudioBuffer>();
-  private readonly loading = new Set<Cue>();
-  private readonly retry = new Map<Cue,number>();
-  private wanted = new Set<Cue>();
+  private request?:Cue;
+  private requestedAt=0;
+  private phrase?:Phrase;
+  private queuedLoop?:Phrase;
+  private readonly clips=new Set<Clip>();
+  private output?:GainNode;
+  private origin=0;
+  private pausedAt=0;
+  private readonly buffers=new Map<Bank,AudioBuffer>();
+  private readonly loading=new Set<Bank>();
+  private readonly retry=new Map<Bank,number>();
+  private wanted=new Set<Bank>();
 
-  constructor(private readonly load = decode) {}
+  constructor(private readonly load=decode) {}
 
-  private prepare(cue:Cue) {
-    if (this.buffers.has(cue) || this.loading.has(cue) || (this.retry.get(cue) ?? 0)>performance.now()) return;
-    this.loading.add(cue);
-    this.load(cue).then(buffer=>{
-      if (this.wanted.has(cue)) this.buffers.set(cue,buffer);
-      this.retry.delete(cue);
+  private get time() {
+    return this.output ? this.output.context.currentTime-this.origin : this.pausedAt;
+  }
+
+  // A bounded breather in the game can wait for a *scheduled* entrance.
+  // Missing audio, suspended browsers and slow downloads never block play.
+  get pickupPending() {
+    return !!this.phrase && this.output?.context.state==="running" &&
+      (this.phrase.clip.start>this.time || !!this.request && this.buffers.has(this.request));
+  }
+
+  private prepare(key:Bank) {
+    if(this.buffers.has(key) || this.loading.has(key) || (this.retry.get(key) ?? 0)>performance.now())return;
+    this.loading.add(key);
+    this.load(key).then(buffer=>{
+      if(this.wanted.has(key))this.buffers.set(key,buffer);
+      this.retry.delete(key);
     }).catch(error=>{
-      this.retry.set(cue,performance.now()+5000);
+      this.retry.set(key,performance.now()+5000);
       console.warn(error);
-    }).finally(()=>this.loading.delete(cue));
+    }).finally(()=>this.loading.delete(key));
   }
 
   private prime(cue:Cue) {
-    this.wanted = new Set([cue,continuation[cue],...(upcoming[cue] ?? [])]);
-    for(const key of this.buffers.keys()) if(!this.wanted.has(key)) this.buffers.delete(key);
-    for(const key of this.wanted) this.prepare(key);
+    const wanted=new Set<Bank>([cue,continuation[cue],...(upcoming[cue] ?? [])]);
+    for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
+    if(wanted.has("healing"))wanted.add("healing-links");
+    this.wanted=wanted;
+    for(const key of this.buffers.keys())if(!wanted.has(key))this.buffers.delete(key);
+    for(const key of wanted)this.prepare(key);
   }
 
-  follow(scene:Cue, restart=false) {
-    if (!restart && this.scene===scene) return;
+  follow(scene:Cue,restart=false) {
+    if(!restart && this.scene===scene)return;
+    const previous=this.scene;
     this.scene=scene;
-    // The cello can already have entered by the time a distant enemy
-    // reaches the player's foot. Don't play the same entrance twice.
-    if (scene==="drag" && this.current()?.cue==="drag") return;
-    this.fade(scene==="fall" ? .13 : scene==="battle" ? .42 : .85);
-    this.pending={cue:scene,offset:0};
+    // The written silence after the impact belongs to the cello's pickup.
+    // An early grab mustn't skip it, or a late grab replay the cello.
+    if(previous==="fall" && scene==="drag")return;
+    if(scene==="fall" || restart || (!this.output && previous!==scene)) {
+      this.clear(scene==="fall" ? .29 : .18);
+    } else if(this.queuedLoop && this.queuedLoop.clip.start>this.time) {
+      this.stop(this.queuedLoop.clip,0);
+      this.clips.delete(this.queuedLoop.clip);
+      this.queuedLoop=undefined;
+    }
+    this.request=scene;
+    this.requestedAt=this.time;
     this.prime(scene);
   }
 
-  private current() {
-    let playing:Voice|undefined;
-    for (const voice of this.voices) if (!voice.fading && voice.start<=voice.source.context.currentTime) playing=voice;
-    return playing;
+  private stop(clip:Clip,fade:number) {
+    const {source,gain}=clip;
+    if(!source || !gain)return;
+    const now=source.context.currentTime;
+    // Never extend a scheduled stop into the next recording in a bank.
+    const until=Math.min(now+fade,Math.max(now,this.origin+clip.end));
+    const level=gain.gain.value;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(clip.start>this.time ? 0 : level,now);
+    gain.gain.linearRampToValueAtTime(0,until);
+    source.stop(until);
+    clip.source=clip.gain=undefined;
   }
 
-  private fade(duration:number) {
-    for (const voice of this.voices) {
-      if (voice.fading && duration>.06) continue;
-      voice.fading=true;
-      const {source,gain,start}=voice;
-      const now=source.context.currentTime;
-      const level=gain.gain.value;
-      gain.gain.cancelScheduledValues(now);
-      gain.gain.setValueAtTime(start>now ? 0 : level,now);
-      gain.gain.linearRampToValueAtTime(0,now+duration);
-      source.stop(now+duration);
-    }
+  private clear(fade:number) {
+    for(const clip of this.clips)this.stop(clip,fade);
+    this.clips.clear();
+    this.phrase=this.queuedLoop=undefined;
   }
 
   pause() {
-    const voice=this.current();
-    if (voice) {
-      this.pending={cue:voice.cue,offset:voice.source.context.currentTime-voice.start};
-      // The next phrase may already be queued and have evicted this one.
-      this.buffers.set(voice.cue,voice.source.buffer!);
-      this.prime(voice.cue);
+    this.pausedAt=this.time;
+    for(const clip of this.clips)this.stop(clip,.06);
+    this.output=undefined;
+  }
+
+  private play(clip:Clip) {
+    const output=this.output!, ctx=output.context;
+    const source=ctx.createBufferSource(), gain=ctx.createGain();
+    const elapsed=Math.max(0,this.time-clip.start), when=this.origin+clip.start+elapsed;
+    source.buffer=clip.buffer;
+    source.connect(gain).connect(output);
+    clip.source=source;
+    clip.gain=gain;
+    const attack=elapsed ? Math.min(.075,clip.end-clip.start-elapsed) : clip.attack;
+    gain.gain.setValueAtTime(attack ? 0 : clip.level,when);
+    if(attack)gain.gain.linearRampToValueAtTime(clip.level,when+attack);
+    source.onended=()=>{source.disconnect();gain.disconnect();};
+    source.start(when,clip.offset+elapsed);
+    this.end(clip);
+  }
+
+  private end(clip:Clip) {
+    const {source,gain}=clip;
+    if(!source || !gain || !clip.release)return;
+    const end=this.origin+clip.end;
+    const from=Math.max(source.context.currentTime,end-clip.release);
+    gain.gain.cancelScheduledValues(from);
+    gain.gain.setValueAtTime(clip.level,from);
+    gain.gain.linearRampToValueAtTime(0,end);
+    source.stop(end);
+  }
+
+  private start(cue:Cue,at:number,attack=0):Phrase {
+    const buffer=this.buffers.get(cue)!;
+    const clip={buffer,start:at,end:at+periods[cue]+2.5,offset:0,level:levels[cue] ?? 1,attack,release:0};
+    this.clips.add(clip);
+    this.play(clip);
+    return {cue,clip};
+  }
+
+  private connect(from:Phrase,to:Cue,now:number) {
+    const {cue,clip}=from, end=clip.start+periods[cue];
+    const options=endings[`${cue}-${to}`] ?? endings[cue];
+    const bank=this.buffers.get(linkBank(cue));
+    const exit=options?.find(([cut])=>clip.start+cut>=now+.07);
+    let pickup=end;
+    if(exit && bank){
+      const [cut,offset,duration]=exit;
+      const start=clip.start+cut;
+      pickup=start+duration;
+      // Both recordings contain the same playing notes for the first
+      // 180 ms. Splice there, before the next bar's attacks diverge.
+      clip.end=start+splice;
+      clip.release=splice;
+      this.end(clip);
+      const bridge={buffer:bank,start,offset,end:pickup+tail,level:clip.level,attack:splice,release:.025};
+      this.clips.add(bridge);
+      this.play(bridge);
+    } else if(exit) {
+      // If the alternate ending is missing, still hand off at a bar line
+      // instead of keeping the last scene playing for the entire movement.
+      if(now-this.requestedAt<.9 && !this.retry.has(linkBank(cue)))return;
+      pickup=clip.start+exit[0];
+      clip.end=pickup+.1;
+      clip.release=Math.min(.5,clip.end-now);
+      this.end(clip);
+    } else if(!options && end-now>1) {
+      // Leaving the death coda manually. Give the soloist a long release.
+      pickup=now+1;
+      clip.end=pickup+.25;
+      clip.release=1.25;
+      this.end(clip);
     }
-    this.fade(.06);
+    this.phrase=this.start(to,Math.max(pickup,now));
+    this.request=undefined;
+    this.prime(to);
   }
 
   update(output:GainNode) {
-    const ctx=output.context, now=ctx.currentTime;
-    if (!this.pending) return;
-    const {cue,offset,due}=this.pending;
-    // Queue ahead on the audio clock. Frame time and rendering stalls
-    // must not push successive downbeats further apart.
-    if (due!==undefined && due>now+1) return;
-    const buffer=this.buffers.get(cue);
-    if (!buffer) { this.prepare(cue); return; }
-    const when=Math.max(now,due ?? now);
-    const source=ctx.createBufferSource(), gain=ctx.createGain();
-    source.buffer=buffer;
-    source.connect(gain).connect(output);
-    const voice={cue,start:when-offset,source,gain,fading:false};
-    gain.gain.value=levels[cue] ?? 1;
-    if (due===undefined) {
-      gain.gain.setValueAtTime(0,when);
-      gain.gain.linearRampToValueAtTime(levels[cue] ?? 1,when+(offset ? .08 : cue==="fall" ? .06 : .34));
+    const resume=!this.output;
+    if(resume){
+      this.origin=output.context.currentTime-this.pausedAt;
+      this.output=output;
     }
-    source.onended=()=>{
-      this.voices.delete(voice);
-      source.disconnect();
-      gain.disconnect();
-    };
-    source.start(when,offset);
-    this.voices.add(voice);
-    this.pending={cue:continuation[cue], offset:0, due:voice.start+periods[cue]};
-    if (due!==undefined) this.prime(cue);
+    const now=this.time;
+    for(const clip of this.clips) {
+      if(clip.end<=now)this.clips.delete(clip);
+      else if(resume)this.play(clip);
+    }
+    if(this.queuedLoop) {
+      if(this.queuedLoop.clip.start>now)return;
+      this.phrase=this.queuedLoop;
+      this.queuedLoop=undefined;
+      this.prime(this.request ?? this.phrase.cue);
+    }
+    const current=this.phrase;
+    if(this.request) {
+      const to=this.request;
+      if(!this.buffers.has(to)){this.prepare(to);return;}
+      if(!current) {
+        this.phrase=this.start(to,now,to==="fall" ? .04 : .22);
+        this.request=undefined;
+        return;
+      }
+      if(current.clip.start>now)return;
+      if(current.cue!==to){this.connect(current,to,now);return;}
+      this.request=undefined;
+    }
+    if(!current)return;
+    const due=current.clip.start+periods[current.cue];
+    if(due>now+1)return;
+    const next=continuation[current.cue];
+    if(!this.buffers.has(next)){this.prepare(next);return;}
+    this.queuedLoop=this.start(next,Math.max(now,due));
+    this.prime(next);
   }
 }

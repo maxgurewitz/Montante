@@ -72,6 +72,7 @@ const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAt
 
 const stareDistance=10.8, roarStart=1.25, roarEnd=roarStart+1.65;
 type Entrance = {
+  walkSeconds?:number;
   still:number;
   look:number;
   onRoar:(point:T.Vector3,head:T.Object3D)=>void;
@@ -81,8 +82,8 @@ export class Chimera {
   static readonly entryDistance=stareDistance+5;
   private entrance?:Entrance;
   // The rig can be prewarmed several waves before it enters the arena.
-  beginEntrance(onRoar:Entrance["onRoar"]) {
-    this.entrance={still:0,look:0,onRoar};
+  beginEntrance(onRoar:Entrance["onRoar"],duration?:number) {
+    this.entrance={still:0,look:0,onRoar,walkSeconds:duration && duration-roarEnd};
     this.timer=0;
   }
 
@@ -95,7 +96,7 @@ export class Chimera {
   private readonly headHp = headProfiles.map(profile=>profile.hp);
   readonly maximum = this.headHp.reduce((sum,hp)=>sum+hp,0);
   hp = this.maximum;
-  get entering() {return !!this.entrance;}
+  get walkingIn() {return this.entrance?.still===0;}
   get dead() { return this.hp===0; }
 
   private attackHead:ChimeraHead = Lion;
@@ -986,7 +987,7 @@ export class Chimera {
   private walkIn(entry:Entrance,dt:number,dist:number,diff:number) {
     const turn=Math.atan2(Math.sin(diff),Math.cos(diff));
     // Limit the walk even if the fighter sprints away during the reveal.
-    if(entry.still>0 || dist<=stareDistance || this.timer>=4.8) {
+    if(entry.still>0 || dist<=stareDistance || this.timer>=(entry.walkSeconds ?? 4.8)) {
       if(!entry.still) for(const leg of this.legs) {
         if(leg.stepping) leg.from.copy(leg.planted);
       }
@@ -999,7 +1000,12 @@ export class Chimera {
     this.root.rotation.y+=this.turnRate*dt;
     const yaw=this.root.rotation.y;
     const brake=ease(dist,stareDistance,stareDistance+1.5)*(1-ease(this.timer,4.15,4.8));
-    const pace=(.48+1.65*brake)*ease(this.timer,0,.48)*Math.max(0,Math.cos(turn));
+    // Meet the end of the phrase with planted feet. Leave the stare and
+    // roar at their performed speeds, and let a rushing player cut in.
+    const stride=entry.walkSeconds
+      ? T.MathUtils.clamp((dist-stareDistance)/Math.max(.2,entry.walkSeconds-this.timer),.28,2.13)
+      : .48+1.65*brake;
+    const pace=stride*ease(this.timer,0,.48)*Math.max(0,Math.cos(turn));
     this.root.position.x-=Math.sin(yaw)*pace*dt;
     this.root.position.z-=Math.cos(yaw)*pace*dt;
     this.approachSpeed=pace;

@@ -201,11 +201,13 @@ export class CentipedeBoss {
   private readonly endKits:{head:ElderHead;tail:StingTail}[]=[];
   readonly deathPosition=v();
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
-  get entering() {return !!this.entrance;}
+  get walkingIn() {return this.entrance?.stare===0;}
   get dead() {return this.bodies.every(b=>b.hp<=0);}
   get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
 
-  constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={}) {
+  private readonly walkSeconds?:number;
+  constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={},duration?:number) {
+    this.walkSeconds=duration && duration-stareDuration;
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
     this.setae=new CentipedeSetae(rings);
     // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
@@ -571,7 +573,7 @@ export class CentipedeBoss {
     if(entrance) {
       // Bound the walk in case the player runs away or a tree blocks
       // the approach. Once planted, track with the neck and eyes.
-      if(entrance.stare>0 || distance<=stareDistance || entrance.walk>=4) {
+      if(entrance.stare>0 || distance<=stareDistance || entrance.walk>=(this.walkSeconds ?? 4)) {
         b.speed=0;
         entrance.stare+=dt;
         entrance.turn=damp(entrance.turn,clamp(delta(front.yaw,desired),-.94,.94),7,dt);
@@ -593,7 +595,10 @@ export class CentipedeBoss {
     let pace=retreat ? -3.85 : stalk ? 3.94 : 5.08+5.57*smooth(separation,4,10);
     if(entrance) {
       yaw=desired+.14*sin(entrance.walk*3.6)*smooth(distance,stareDistance,stareDistance+2.8);
-      pace=2.75*smooth(entrance.walk,0,.38)*(.24+.76*smooth(distance,stareDistance,stareDistance+1.7));
+      const stride=this.walkSeconds
+        ? clamp((distance-stareDistance)/(crawlSpeed*Math.max(.2,this.walkSeconds-entrance.walk)),.32,2.75)
+        : 2.75*(.24+.76*smooth(distance,stareDistance,stareDistance+1.7));
+      pace=stride*smooth(entrance.walk,0,.38);
     } else if(fleeing) {
       const away=desired+PI;
       yaw=away+clamp(delta(away,b.sector),-.94,.94);

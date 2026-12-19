@@ -206,6 +206,7 @@ export class BossRewards {
   get claimedItem(){return this.claimed;}
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
   get guiding(){return this.retreat<0 && this.age>5.25;}
+  get descending(){return this.retreat>=packing.descend;}
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
 

@@ -12,9 +12,11 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 [Open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music). Use **Settings** to activate audio on the title screen and adjust the mix. **Music scenes** starts a fresh run at a chosen scene. The ordinary game and other scenarios do not load the score.
 
-The fixture follows actual play. Long fights alternate the string theme and the Hunt. The boss entrance gives way to the battle music when the creature can attack. The victory music resolves into the keeper’s dance if you linger. The blow that kills the player cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
+The fixture follows actual play. Long fights alternate the string theme and the Hunt. When a wave ends the orchestra finishes its gesture under the fairy. Her phrase ends differently depending on whether the strings, the Hunt or a boss comes next. With the music on, the next wave gets a short breather of 3.65 to 6.15 seconds in total. The bosses walk in over low strings and plant their feet in time for the horn and drum pickup. The victory music resolves into the keeper’s dance if you linger. The fatal blow cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
 
-[game_cues.py](game_cues.py) routes each note of the revised performance into a separate phrase before adding the hall sound. This preserves the end of each note without leaking the next section into a repeat. [ford.ts](../../src/ford.ts) schedules the next phrase using the written duration in `periods.json` so the room can continue ringing. MP3s are loaded and decoded as scenes approach.
+[cadences.py](cadences.py) assigns alternate endings to specific bars of the score. [game_cues.py](game_cues.py) renders each ending with the previous notes still ringing in the hall. It writes one MP3 of endings per outgoing scene and a table in `links.json`. Each row gives the splice time in the original cue, the offset in that MP3 and the interval to the next pickup, all in seconds. Regenerate these files together when editing the tempo or the notes.
+
+[ford.ts](../../src/ford.ts) loads the recordings as scenes approach and schedules the next available ending on the audio clock. Full phrases continue according to `periods.json`. If an ending is unavailable, the score can still change on a bar line. Pausing preserves the positions of the original phrase, its ending and any scheduled pickup.
 
 ## Editing
 

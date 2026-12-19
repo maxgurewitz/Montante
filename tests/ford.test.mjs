@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {test} from "node:test";
+import {after,test} from "node:test";
+import {Texture,TextureLoader,Vector3} from "three";
 import {createServer} from "vite";
 
 const periods=JSON.parse(await readFile(new URL("../src/ford/periods.json",import.meta.url)));
+const links=JSON.parse(await readFile(new URL("../src/ford/links.json",import.meta.url)));
 const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-const {FordScore}=await server.ssrLoadModule("/src/ford.ts").finally(()=>server.close());
+after(()=>server.close());
+const {FordScore,entranceSeconds}=await server.ssrLoadModule("/src/ford.ts");
+const sameSample=(a,b)=>assert.ok(Math.abs(a-b)<1/32000, a+" vs "+b);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
 function rig(load=async cue=>({cue})) {
   const score=new FordScore(load);
   const sounds=[];
   const context={
-    currentTime:0,
+    currentTime:0, state:"running",
     createGain:()=>({gain:{value:1,setValueAtTime(){},linearRampToValueAtTime(){},cancelScheduledValues(){}},
       connect(){},disconnect(){}}),
     createBufferSource:()=>({
@@ -43,7 +47,7 @@ test("long fights continue on the music clock with the last bow release still so
   assert.equal(sounds[0].source.end,undefined);
   tick(next+periods.hunt-.5);
   assert.equal(sounds[2].cue,"wave");
-  assert.equal(sounds[2].when,next+periods.hunt);
+  sameSample(sounds[2].when,next+periods.hunt);
 });
 
 test("the fatal blow cancels even an already queued phrase and the cello leads back to the title",async()=>{
@@ -78,10 +82,14 @@ test("pausing just before a change preserves the audible phrase and its offset",
   assert.equal(sounds.at(-1).cue,"merchant");
   score.pause();
   tick(80);
-  assert.equal(sounds.at(-1).cue,"victory");
-  assert.equal(sounds.at(-1).offset,periods.victory-.5);
+  // Both the current voice and its queued successor resume together.
+  const [restored,next]=sounds.slice(2);
+  assert.equal(restored.cue,"victory");
+  sameSample(restored.offset,periods.victory-.5);
+  assert.equal(next.cue,"merchant");
+  sameSample(next.when,80.5);
   tick(80.1);
-  assert.equal(sounds.at(-1).when,80.5);
+  assert.equal(sounds.length,4);
 });
 
 test("a slow load from a previous scene cannot start a stale cue",async()=>{
@@ -96,4 +104,123 @@ test("a slow load from a previous scene cannot start a stale cue",async()=>{
   await flush();
   tick(1);
   assert.deepEqual(sounds.map(s=>s.cue),["battle"]);
+});
+
+test("changes wait for a bar line, splice the matching tail and land on the new pickup",async()=>{
+  for(const [from,to] of [["title","merchant"],["merchant","wave"],["wave","healing"],
+    ["hunt","healing"],["battle","victory"],["victory","reprise"],["reprise","healing"]]){
+    const {score,sounds,tick}=rig();
+    score.follow(from);
+    await flush();
+    tick(1);
+    const [cut,offset,duration]=links[from][1];
+    const request=1+cut-.37;
+    tick(request);
+    score.follow(to);
+    await flush();
+    tick(request);
+    const [music,bridge,entry]=sounds;
+    assert.equal(bridge.cue,from+"-links");
+    sameSample(bridge.when,1+cut);
+    assert.equal(bridge.offset,offset);
+    assert.ok(music.source.end>bridge.when && music.source.end<bridge.when+.1);
+    assert.ok(bridge.source.end>entry.when);
+    assert.equal(entry.cue,to);
+    sameSample(entry.when,bridge.when+duration);
+    assert.equal(score.pickupPending,true);
+    tick(entry.when+.001);
+    assert.equal(score.pickupPending,false);
+  }
+});
+
+test("the fairy's answer anticipates the next wave or the low pedal of a boss",async()=>{
+  for(const to of ["wave","hunt","approach"]){
+    const {score,sounds,tick}=rig();
+    score.follow("healing");
+    await flush();
+    tick(0);
+    score.follow(to);
+    tick(1.55);
+    const [cut,offset,duration]=(links["healing-"+to]??links.healing)[0];
+    assert.equal(sounds[1].offset,offset);
+    sameSample(sounds[2].when,cut+duration);
+    assert.equal(sounds[2].cue,to);
+  }
+});
+
+test("an early wave change preserves the healing phrase and its scheduled lead-in",async()=>{
+  const {score,sounds,tick}=rig();
+  score.follow("wave"); await flush(); tick(0);
+  score.follow("healing"); tick(.9);
+  const healing=sounds[2];
+  assert.equal(healing.cue,"healing");
+  assert.ok(healing.when>2.45);
+  score.follow("hunt"); await flush(); tick(2.45);
+  assert.equal(sounds.length,3);
+  tick(healing.when+.04);
+  assert.equal(sounds[3].cue,"healing-links");
+  assert.equal(sounds[4].cue,"hunt");
+  assert.ok(sounds[4].when>healing.when+3);
+});
+
+test("pausing inside a cadence preserves the new phrase's exact remaining delay",async()=>{
+  const {score,sounds,tick}=rig();
+  score.follow("approach"); await flush(); tick(0);
+  score.follow("battle"); tick(5.1);
+  const [,bridge,battle]=sounds;
+  sameSample(battle.when,entranceSeconds);
+  tick(7);
+  score.pause();
+  tick(34);
+  const [resume,next]=sounds.slice(-2);
+  assert.equal(resume.cue,"approach-links");
+  assert.ok(Math.abs(resume.offset-(bridge.offset+7-bridge.when))<.0001);
+  sameSample(next.when,34+entranceSeconds-7);
+  assert.equal(next.cue,"battle");
+});
+
+test("a late transition download keeps the outgoing music and reselects a future bar",async()=>{
+  let finish;
+  const {score,sounds,tick}=rig(cue=>cue==="wave-links" ? new Promise(resolve=>{finish=()=>resolve({cue});}) : Promise.resolve({cue}));
+  score.follow("wave");await flush();tick(0);
+  score.follow("healing");tick(.6);
+  assert.equal(sounds[0].source.end,undefined);
+  finish();await flush();tick(2);
+  assert.equal(sounds[1].when,links.wave[1][0]);
+});
+
+test("a missing cadence falls back to a bar line without holding the next scene",async()=>{
+  const {score,sounds,tick}=rig(cue=>cue==="battle-links" ? new Promise(()=>{}) : Promise.resolve({cue}));
+  score.follow("battle"); await flush(); tick(0);
+  score.follow("victory"); tick(.2);
+  assert.equal(sounds.length,1);
+  tick(1);
+  assert.equal(sounds[1].cue,"victory");
+  sameSample(sounds[1].when,links.battle[0][0]);
+  assert.ok(sounds[0].source.end<sounds[1].when+.15);
+});
+
+test("both uninterrupted walk-ins put the battle downbeat at the end of the entrance",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Chimera}=await server.ssrLoadModule("/src/chimera.ts");
+  const {CentipedeBoss}=await server.ssrLoadModule("/src/centipede.ts");
+  for(const hz of [24,60])for(const Boss of [Chimera,CentipedeBoss]){
+    const lion=Boss===Chimera;
+    const boss=lion ? new Chimera() : new CentipedeBoss(new Vector3(),0,{},entranceSeconds);
+    const player=new Vector3(0,0,Boss.entryDistance*(lion ? -1 : 1));
+    const {score,sounds,tick}=rig();
+    try {
+      if(lion)boss.beginEntrance(()=>{},entranceSeconds);
+      score.follow("approach"); await flush(); tick(0);
+      let frames=0;
+      while(boss.entrance && frames<10*hz){
+        if(lion)boss.update(1/hz,player);
+        else boss.update(1/hz,player,true);
+        if(!boss.walkingIn)score.follow("battle");
+        tick(++frames/hz);
+      }
+      assert.equal(sounds.at(-1).cue,"battle");
+      assert.ok(Math.abs(frames/hz-sounds.at(-1).when)<2/hz);
+    } finally {boss.dispose();}
+  }
 });

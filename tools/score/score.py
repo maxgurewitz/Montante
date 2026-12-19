@@ -128,7 +128,7 @@ def put(part, b, t, d, n, p, art="leg"):
     notes.append(Note(part, b * 6 + t, d, key(n), p, art))
 
 
-def line(part, b, melody, p, art="leg", octave=0):
+def phrase(part, b, melody, p, art="leg", octave=0):
     """Bar separator |, duration in eighths, optional articulation and +/~ dynamics."""
     marks = {"!": "stacc", "=": "portato", "_": "ten", ",": "lift", "^": "accent"}
     for j, bar in enumerate(melody.split("|")):
@@ -141,9 +141,13 @@ def line(part, b, melody, p, art="leg", octave=0):
             pitch, _, duration = token.rstrip("".join(marks)).partition(":")
             d = float(duration or "1")
             if pitch != "-":
-                put(part, b + j, a, d, key(pitch) + octave * 12, vol * accent, stroke)
+                yield Note(part, (b + j) * 6 + a, d, key(pitch) + octave * 12, vol * accent, stroke)
             a += d
         assert a == 6, (part, b + j, bar, a)
+
+
+def line(part, b, melody, p, art="leg", octave=0):
+    notes.extend(phrase(part, b, melody, p, art, octave))
 
 
 # The falling turn F-E-D and the leap from A to F belong to the swordsman.

@@ -127,12 +127,12 @@ def bow_onset(samples):
     return np.argmax(power > 0.09 * power.max()) * frame / SR
 
 
-def play(n, rng, tied):
+def play(n, rng, tied, clock=seconds):
     part = n.part
     root, _, path = pick(n, rng)
     hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or sampled_short(n) or n.art == "pizz"
     y, rate, tone = material(path, root, hit)
-    secs = seconds(n.at + n.played_length) - seconds(n.at)
+    secs = clock(n.at + n.played_length) - clock(n.at)
     pan, db = chairs[part][1:]
     if part == "v2" and n.length == 0.5:
         db += 0.3
@@ -180,7 +180,7 @@ def play(n, rng, tied):
             release = min(0.092 if strings else 0.058, secs * 0.27)
             if n.art == "lift":
                 release = min(0.056, secs * 0.25)
-    delay = seconds(n.at) - lead + rng.normal(0, 0.010 if n.length >= 1 else 0.005)
+    delay = clock(n.at) - lead + rng.normal(0, 0.010 if n.length >= 1 else 0.005)
     dur = min((len(y) - start * rate) / speed / SR - 0.003, secs + lead + release)
     t = np.arange(int(dur * SR)) / SR
     assert len(t), path
