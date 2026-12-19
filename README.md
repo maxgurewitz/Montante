@@ -50,7 +50,7 @@ When aiming behind you in normal play, the fighter steps under the raised sword,
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
-To test individual transitions, [open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music) or choose **Music · The Ford**. **Music scenes** on the title or pause screen restarts the fixture at a chosen encounter. The fixture previews four new acts, one per wave before the boss. Choose **Interlude II** to hear the chase give way to the waltz, or **IV · Storm** to play the last wave before the Chimera arrives.
+To test individual transitions, [open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music) or choose **Music · The Ford**. **Music scenes** on the title or pause screen restarts the fixture at a chosen encounter. The standard game and fixture share four acts, one per wave before the boss. Choose **Interlude II** to hear the chase give way to the waltz, or **IV · Storm** to play the last wave before the Chimera arrives.
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 

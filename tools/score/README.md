@@ -14,7 +14,7 @@ The revised performance gives the cellos a countermelody, turns the hunt into a 
 
 The New Game screen plays an extended version of *Before the Crossing*. Its 89.86-second loop moves from the flutes through the cellos, strings and horns to the oboe. [overture.py](overture.py) contains the notes and timing for this performance. Each pair in `beats` gives the duration of two beats in hundredths of a second. The `weights` distribute that time among the notes, and `offsets` let individual players lead or linger. The five recordings share the same performance and mix. The game loads the next one in advance and can leave any of them for the keeper’s dance. The listening page retains the shorter concert introduction.
 
-In the standard game, long fights alternate the string theme and the Hunt. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. The flute and harp lead into the Hunt. An oboe and plucked cello answer before the strings return. With music on, combat resumes after six to eight seconds. The first pack can walk in during the last 1.4 seconds.
+The four combat acts repeat each boss cycle. Between ordinary waves the orchestra completes its gesture and the fairy gets about 5.6 seconds of music. With music on, combat resumes after six to nine seconds. The first pack can walk in during the last 1.4 seconds.
 
 Before a boss the score goes straight from combat into low strings while the fairy heals the player. The creature walks in after the opening bar and plants its feet in time for the horn and drum pickup. The victory music resolves into the keeper’s dance if you linger. The fatal blow cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
 
@@ -22,7 +22,7 @@ Before a boss the score goes straight from combat into low strings while the fai
 
 [ford.ts](../../src/ford.ts) loads the recordings as scenes approach and schedules the next available ending on the audio clock. Full phrases continue according to `periods.json`. If an ending is unavailable, the score can still change on a bar line. Pausing preserves the positions of the original phrase, its ending and any scheduled pickup.
 
-## Four Acts preview
+## Four Acts
 
 Use [Music scenes](https://maxgurewitz.github.io/Montante/qa/?fixture=music) to play any of the four acts or three interludes. [acts.py](acts.py) gives each fight in a boss cycle its own theme and tempo. Each act repeats for as long as its fight lasts. Clearing the wave selects an ending at the next available bar. The interlude plays through to its last beat before the next act enters. This can take up to nine seconds including the end of the previous phrase.
 

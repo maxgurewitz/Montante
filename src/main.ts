@@ -599,11 +599,11 @@ function musicScene() {
     const actor=encounterBoss();
     // Call for the roll as the feet plant, before the roar or jaw clacks.
     if (actor && !actor.dead) return actor.walkingIn ? "approach" : "battle";
-    if(reward?.descending || (!actor && !reward))return fieldMusic(wave+1,0,musicStudy());
+    if(reward?.descending || (!actor && !reward))return fieldMusic(wave+1,0);
     return "victory";
   }
-  if (reward) return reward.descending ? fieldMusic(wave,0,musicStudy()) : "merchant";
-  return fieldMusic(wave,intermission,musicStudy());
+  if (reward) return reward.descending ? fieldMusic(wave,0) : "merchant";
+  return fieldMusic(wave,intermission);
 }
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
@@ -618,7 +618,6 @@ const ui = (state: Mode, restartMusic=false) => {
   mode = state;
   if (playsScore()) {
     sound.score ??= new FordScore();
-    sound.score.fourActs=musicStudy();
     if (state!=="paused") sound.score.follow(musicScene(),restartMusic);
   } else if (sound.score) {
     sound.score.pause();

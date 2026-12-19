@@ -4,22 +4,23 @@ import periods from "./ford/periods.json";
 import links from "./ford/links.json";
 import { isBossWave } from "./waves";
 
-type Cue = keyof typeof periods;
+type Cue = keyof typeof continuation;
 type Bank = Cue | `${Cue}-links`;
 function linkBank(cue:Cue):Bank {return `${cue}-links`;}
-const urls = import.meta.glob<string>("./ford/*.mp3", {eager:true, import:"default", query:"?url"});
+// Keep the earlier concert cues in the score archive, out of the game bundle.
+const urls = import.meta.glob<string>(["./ford/*.mp3","!./ford/{wave,hunt,healing,reprise}*.mp3"],
+  {eager:true, import:"default", query:"?url"});
 
 // What to play if the same scene lasts longer than the written music.
-const continuation:Record<Cue,Cue> = {
+const continuation = {
   // Load the overture one phrase ahead, with the keeper ready throughout.
   title:"cello", cello:"strings", strings:"horns", horns:"oboe", oboe:"title",
   // Keep the character of each act for the duration of a long fight.
   dawn:"dawn", rill:"pursuit", pursuit:"pursuit", hush:"waltz",
   waltz:"waltz", omen:"storm", storm:"storm",
-  merchant:"merchant", wave:"hunt", hunt:"wave", healing:"healing",
-  approach:"approach", battle:"battle", victory:"merchant", reprise:"hunt",
+  merchant:"merchant", approach:"approach", battle:"battle", victory:"merchant",
   fall:"drag", drag:"return", return:"title",
-};
+} as const satisfies Partial<Record<keyof typeof periods,keyof typeof periods>>;
 
 // Decode likely transitions before they are needed, without keeping an
 // entire orchestral recording uncompressed alongside the battlefield.
@@ -27,10 +28,8 @@ const upcoming:Partial<Record<Cue,Cue[]>> = {
   title:["merchant"], cello:["merchant"], strings:["merchant"], horns:["merchant"], oboe:["merchant"],
   dawn:["rill","fall","drag"], pursuit:["hush","fall","drag"],
   waltz:["omen","fall","drag"], storm:["approach","fall","drag"],
-  merchant:["wave","reprise"], wave:["healing","fall","drag"],
-  hunt:["healing","fall","drag"], reprise:["healing","fall","drag"],
-  healing:["wave","hunt"], approach:["battle","fall","drag"],
-  battle:["fall","drag","victory"], victory:["reprise"],
+  merchant:["dawn"], approach:["battle","fall","drag"],
+  battle:["fall","drag","victory"], victory:["dawn"],
 };
 
 async function decode(cue:Bank) {
@@ -41,7 +40,7 @@ async function decode(cue:Bank) {
 }
 
 // Keep the soloists audible over the field wind without raising the brass.
-const levels:Partial<Record<Cue,number>>={healing:1.35, drag:1.35, return:1.42};
+const levels:Partial<Record<Cue,number>>={drag:1.35, return:1.42};
 
 // Audio time is relative to the first downbeat's lead-in. Pausing freezes
 // this timeline, including any cadence and pickup that straddle the pause.
@@ -62,23 +61,16 @@ const endings:Partial<Record<string,number[][]>>=links;
 const acts:Cue[]=["dawn","pursuit","waltz","storm"];
 const interludes:Cue[]=["rill","hush","omen"];
 
-export function fieldMusic(wave:number,intermission:number,fourActs=false):Cue {
+export function fieldMusic(wave:number,intermission:number):Cue {
   const coming=intermission>0 ? wave+1 : wave;
   if(isBossWave(coming))return "approach";
   // Request the answer early. Its recorded timing determines when it plays.
-  const healing=intermission>0 && intermission<1.55;
-  if(fourActs){
-    const index=(coming-1)%5;
-    if(healing && index>0)return interludes[index-1];
-    return acts[index];
-  }
-  if(healing)return "healing";
-  if(coming>1 && isBossWave(coming-1))return "reprise";
-  return coming%5===2 || coming%5===4 ? "hunt" : "wave";
+  const index=(coming-1)%5;
+  if(intermission>0 && intermission<1.55 && index>0)return interludes[index-1];
+  return acts[index];
 }
 
 export class FordScore {
-  fourActs=false;
   private scene?:Cue;
   private request?:Cue;
   private requestedAt=0;
@@ -110,7 +102,7 @@ export class FordScore {
   waveLead(cleared:number,elapsed:number):number|undefined {
     if(!this.phrase || this.output?.context.state!=="running")return 0;
     const boss=isBossWave(cleared+1);
-    const cue=fieldMusic(cleared+1,0,this.fourActs);
+    const cue=fieldMusic(cleared+1,0);
     const scheduled=this.phrase.cue===cue && !this.request;
     if(boss) {
       if(scheduled && this.phrase.clip.start+bossLead>this.time && elapsed<5.5)return;
@@ -118,7 +110,7 @@ export class FordScore {
     }
     const downbeat=scheduled ? this.phrase.clip.start+.18-this.time : 0;
     // Allow a broad final measure to finish over the full three-bar interlude.
-    const latest=this.fourActs && scheduled ? 9 : 8;
+    const latest=scheduled ? 9 : 8;
     const wait=Math.max(0,Math.min(latest-elapsed,Math.max(6-elapsed,downbeat)));
     if(wait<=1.4)return wait;
   }
@@ -136,13 +128,9 @@ export class FordScore {
   }
 
   private prime(cue:Cue) {
-    const next:Cue[]=this.fourActs && (cue==="merchant" || cue==="victory") ? ["dawn"] : upcoming[cue] ?? [];
+    const next=upcoming[cue] ?? [];
     const wanted=new Set<Bank>([cue,continuation[cue],...next]);
     for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
-    if(wanted.has("healing")){
-      wanted.add("healing-links");
-      wanted.add("approach");
-    }
     this.wanted=wanted;
     for(const key of this.buffers.keys())if(!wanted.has(key))this.buffers.delete(key);
     for(const key of wanted)this.prepare(key);
@@ -230,7 +218,7 @@ export class FordScore {
 
   private connect(from:Phrase,to:Cue,now:number) {
     const {cue,clip}=from, end=clip.start+periods[cue];
-    const options=endings[`${cue}-${to}`] ?? endings[cue];
+    const options=endings[cue];
     const bank=this.buffers.get(linkBank(cue));
     const exit=options?.find(([cut])=>clip.start+cut>=now+.07);
     let pickup=end;

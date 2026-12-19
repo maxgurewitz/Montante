@@ -97,20 +97,20 @@ test("New Game can leave every movement at a matching cadence or its last bar",a
 
 test("long fights continue on the music clock with the last bow release still sounding",async()=>{
   const {score,sounds,tick}=rig();
-  score.follow("wave");
+  score.follow("dawn");
   await flush();
   tick(2);
-  const next=2+periods.wave;
+  const next=2+periods.dawn;
   tick(next-1.1);
   assert.equal(sounds.length,1);
   tick(next-.7);
-  score.follow("wave");
+  score.follow("dawn");
   tick(next-.2);
-  assert.deepEqual(sounds.map(s=>[s.cue,s.when]),[["wave",2],["hunt",next]]);
+  assert.deepEqual(sounds.map(s=>[s.cue,s.when]),[["dawn",2],["dawn",next]]);
   assert.equal(sounds[0].source.end,undefined);
-  tick(next+periods.hunt-.5);
-  assert.equal(sounds[2].cue,"wave");
-  sameSample(sounds[2].when,next+periods.hunt);
+  tick(next+periods.dawn-.5);
+  assert.equal(sounds[2].cue,"dawn");
+  sameSample(sounds[2].when,next+periods.dawn);
 });
 
 test("the fatal blow cancels even an already queued phrase and the cello leads back to the title",async()=>{
@@ -170,8 +170,8 @@ test("a slow load from a previous scene cannot start a stale cue",async()=>{
 });
 
 test("changes wait for a bar line, splice the matching tail and land on the new pickup",async()=>{
-  for(const [from,to] of [["title","merchant"],["merchant","wave"],["wave","healing"],
-    ["hunt","healing"],["battle","victory"],["victory","reprise"],["reprise","healing"]]){
+  for(const [from,to] of [["title","merchant"],["merchant","dawn"],["dawn","rill"],
+    ["pursuit","hush"],["waltz","omen"],["storm","approach"],["battle","victory"],["victory","dawn"]]){
     const {score,sounds,tick}=rig();
     score.follow(from);
     await flush();
@@ -193,44 +193,40 @@ test("changes wait for a bar line, splice the matching tail and land on the new 
   }
 });
 
-test("the fairy's two arrangements both have time to answer before combat",async()=>{
-  for(const to of ["wave","hunt"]){
-    const {score,sounds,tick}=rig();
-    score.follow("healing");
-    await flush();
-    tick(0);
-    score.follow(to);
-    tick(1.55);
-    const [cut,offset,duration]=(links["healing-"+to]??links.healing)[0];
-    assert.equal(sounds[1].offset,offset);
-    sameSample(sounds[2].when,cut+duration);
-    assert.ok(sounds[2].when>5.5 && sounds[2].when<5.7);
-    assert.equal(sounds[2].cue,to);
+test("both the keeper and victory preload First Light for the upcoming cycle",async()=>{
+  for(const cue of ["merchant","victory"]){
+    const loaded=[];
+    const {score,sounds,tick}=rig(async key=>{loaded.push(key);return {cue:key};});
+    score.follow(cue); await flush(); tick(0);
+    assert.ok(loaded.includes("dawn"));
+    assert.ok(!loaded.some(key=>["wave","hunt","reprise","healing"].includes(key)));
+    score.follow(fieldMusic(cue==="merchant" ? 1 : 6,0));
+    tick(.5);
+    assert.equal(sounds.at(-1).cue,"dawn");
   }
 });
 
-test("an early wave change preserves the healing phrase and its scheduled lead-in",async()=>{
+test("an early request for The Pursuit preserves the scheduled interlude",async()=>{
   const {score,sounds,tick}=rig();
-  score.follow("wave"); await flush(); tick(0);
-  score.follow("healing"); tick(.9);
+  score.follow("dawn"); await flush(); tick(0);
+  score.follow("rill"); tick(.9);
   const healing=sounds[2];
-  assert.equal(healing.cue,"healing");
-  assert.ok(healing.when>2.45);
-  score.follow("hunt"); await flush(); tick(2.45);
+  assert.equal(healing.cue,"rill");
+  sameSample(healing.when,links.dawn[0][0]+links.dawn[0][2]);
+  score.follow("pursuit"); await flush(); tick(healing.when-.1);
   assert.equal(sounds.length,3);
   tick(healing.when+.04);
-  assert.equal(sounds[3].cue,"healing-links");
-  assert.equal(sounds[4].cue,"hunt");
-  assert.ok(sounds[4].when>healing.when+5.5);
+  assert.equal(sounds[3].cue,"pursuit");
+  sameSample(sounds[3].when,healing.when+periods.rill);
 });
 
-test("ordinary waves approach during the pickup and start fighting after six to eight seconds",async()=>{
+test("ordinary waves approach during the pickup and start fighting after six to nine seconds",async()=>{
   for(const wave of [1,2,3,6,7,8]) {
     const {score,tick,sounds}=rig();
     score.follow(fieldMusic(wave,0)); await flush(); tick(0);
     const cleared=5;
     let start;
-    for(let i=1;i<=8*60;i++){
+    for(let i=1;i<=9*60;i++){
       const elapsed=i/60;
       score.follow(fieldMusic(wave,elapsed)); await flush(); tick(cleared+elapsed);
       if(elapsed<2.8)continue;
@@ -240,7 +236,7 @@ test("ordinary waves approach during the pickup and start fighting after six to 
       start=elapsed+lead;
       break;
     }
-    assert.ok(start>=6 && start<=8);
+    assert.ok(start>=6 && start<=9);
     assert.equal(sounds.at(-1).cue,fieldMusic(wave+1,0));
     sameSample(cleared+start,sounds.at(-1).when+.18);
     assert.equal(score.waveLead(wave,9),0);
@@ -250,12 +246,12 @@ test("ordinary waves approach during the pickup and start fighting after six to 
 test("every boss follows combat directly, with a bar of the low strings before the walk-in",async()=>{
   for(const wave of [4,9,14]){
     const {score,sounds,tick}=rig();
-    score.follow("hunt"); await flush(); tick(0);
+    score.follow(fieldMusic(wave,0)); await flush(); tick(0);
     for(let i=1;i<=6*60;i++) {
       const elapsed=i/60;
       score.follow(fieldMusic(wave,elapsed)); await flush(); tick(8+elapsed);
       if(elapsed<2.8 || score.waveLead(wave,elapsed)===undefined)continue;
-      assert.deepEqual(sounds.map(s=>s.cue),["hunt","hunt-links","approach"]);
+      assert.deepEqual(sounds.map(s=>s.cue),["storm","storm-links","approach"]);
       score.follow("battle"); await flush(); tick(8+elapsed+5.9);
       assert.equal(sounds.at(-1).cue,"battle");
       assert.ok(Math.abs(sounds.at(-1).when-(8+elapsed+entranceSeconds))<.02);
@@ -283,12 +279,12 @@ test("pausing inside a cadence preserves the new phrase's exact remaining delay"
 
 test("a late transition download keeps the outgoing music and reselects a future bar",async()=>{
   let finish;
-  const {score,sounds,tick}=rig(cue=>cue==="wave-links" ? new Promise(resolve=>{finish=()=>resolve({cue});}) : Promise.resolve({cue}));
-  score.follow("wave");await flush();tick(0);
-  score.follow("healing");tick(.6);
+  const {score,sounds,tick}=rig(cue=>cue==="dawn-links" ? new Promise(resolve=>{finish=()=>resolve({cue});}) : Promise.resolve({cue}));
+  score.follow("dawn");await flush();tick(0);
+  score.follow("rill");tick(.6);
   assert.equal(sounds[0].source.end,undefined);
   finish();await flush();tick(2);
-  assert.equal(sounds[1].when,links.wave[1][0]);
+  assert.equal(sounds[1].when,links.dawn[1][0]);
 });
 
 test("the lift waits for the audible victory pickup, including across a pause",async()=>{
@@ -347,24 +343,23 @@ test("both uninterrupted walk-ins put the battle downbeat at the end of the entr
 const acts=["dawn","pursuit","waltz","storm"];
 const interludes=["rill","hush","omen"];
 
-test("the music fixture assigns four different acts in each boss cycle",()=>{
+test("normal play assigns four different acts in each boss cycle",()=>{
   for(const base of [0,5,10]){
     for(const [i,act] of acts.entries()){
       const wave=base+i+1;
-      assert.equal(fieldMusic(wave,0,true),act);
-      assert.equal(fieldMusic(wave,.1,true),interludes[i] ?? "approach");
-      assert.equal(fieldMusic(wave,1.55,true),acts[i+1] ?? "approach");
+      assert.equal(fieldMusic(wave,0),act);
+      assert.equal(fieldMusic(wave,.1),interludes[i] ?? "approach");
+      assert.equal(fieldMusic(wave,1.55),acts[i+1] ?? "approach");
       assert.equal(links[act].length,[23,27,23,31][i]);
     }
-    assert.equal(fieldMusic(base+5,0,true),"approach");
+    assert.equal(fieldMusic(base+5,0),"approach");
   }
-  assert.deepEqual([1,2,3,4,5,6].map(w=>fieldMusic(w,0)),["wave","hunt","wave","hunt","approach","reprise"]);
+  assert.deepEqual([1,2,3,4,5,6].map(w=>fieldMusic(w,0)),["dawn","pursuit","waltz","storm","approach","dawn"]);
 });
 
-test("long fights in the fixture repeat the current act until a wave clears",async()=>{
+test("long fights repeat the current act until a wave clears",async()=>{
   for(const act of acts){
     const {score,sounds,tick}=rig();
-    score.fourActs=true;
     score.follow(act); await flush(); tick(0);
     tick(periods[act]-.2);
     tick(periods[act]+.1);
@@ -379,14 +374,13 @@ test("clearing a fight lets the whole interlude play and times the next entrance
     const act=acts[i];
     for(const cleared of [.3,4.2,periods[act]-.35,periods[act]+.5]){
       const {score,sounds,tick}=rig();
-      score.fourActs=true;
       score.follow(act); await flush(); tick(0);
       if(cleared>periods[act]-1)tick(periods[act]-.7);
       tick(cleared);
       let start;
       for(let frame=1;frame<=9*30;frame++){
         const elapsed=frame/30;
-        score.follow(fieldMusic(wave,elapsed,true)); await flush(); tick(cleared+elapsed);
+        score.follow(fieldMusic(wave,elapsed)); await flush(); tick(cleared+elapsed);
         if(elapsed<2.8)continue;
         const lead=score.waveLead(wave,elapsed);
         if(lead===undefined)continue;
@@ -405,9 +399,8 @@ test("clearing a fight lets the whole interlude play and times the next entrance
 
 test("Storm hands off directly to the boss entrance without a fourth interlude",async()=>{
   const {score,sounds,tick}=rig();
-  score.fourActs=true;
   score.follow("storm"); await flush(); tick(0);
-  score.follow(fieldMusic(4,.01,true)); await flush(); tick(8.51);
+  score.follow(fieldMusic(4,.01)); await flush(); tick(8.51);
   assert.deepEqual(sounds.map(s=>s.cue),["storm","storm-links","approach"]);
   const entrance=sounds.at(-1);
   assert.equal(score.waveLead(4,2.9),undefined);
