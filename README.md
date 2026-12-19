@@ -50,7 +50,7 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 Open [Ragdoll · killing blows](https://maxgurewitz.github.io/Montante/qa/?fixture=ragdoll) and press **New game**. Choose any regular enemy or the Chimera, then land one hit. You are invulnerable. **Moving** switches to a stationary target, and **¼ speed** slows both combat and the fall. After a kill, switch **Weighted** to **Original** to compare the same cut and starting pose with normal gameplay physics. **Replay** reruns the fall from contact. **Next** brings in another target. Right-drag or swipe outside the sticks to orbit.
 
-Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 160 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
+Open [Back roll · timed recovery](https://maxgurewitz.github.io/Montante/qa/?fixture=back-roll) and start a new game. Let the vulture's spray throw you, then tap **Space** or **Leap** as your body hits the ground. A fresh press up to 350 ms before or after contact starts a protected 0.68-second backward roll. The readout shows how early or late you were. Health refills after either recovery so you can keep practicing. This move is exclusive to the fixture.
 
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 

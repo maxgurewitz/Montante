@@ -9,7 +9,7 @@ import { groundY } from "./world";
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
 const q=()=>new Quaternion();
 const ease=MathUtils.smootherstep;
-export const rollWindow=.16;
+export const rollWindow=.35;
 export const rollDuration=.68;
 export const rollPlants=[.56,.60] as const;
 type Launch=NonNullable<StaggerImpact["launch"]>;

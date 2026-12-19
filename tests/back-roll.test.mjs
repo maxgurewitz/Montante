@@ -95,7 +95,7 @@ test("no press, a held early press and a fatal throw cannot enter a roll",t=>{
 });
 
 test("the free palm carries the tuck until both toe plants, then the heels settle without skating",t=>{
-  for(const [attack,delay,yaw] of [[heavyAttacks.acid,0,0],[heavyAttacks.pounce,.1,1.18],[heavyAttacks.charge,.05,-2]]){
+  for(const [attack,delay,yaw] of [[heavyAttacks.acid,0,0],[heavyAttacks.pounce,.1,1.18],[heavyAttacks.charge,.05,-2],[heavyAttacks.acid,.325,0]]){
     const {hero,fall,step,press,now}=launch(t,attack,false,yaw);
     const dt=1/120;
     while(!fall.landed && now()<2)step(dt);
