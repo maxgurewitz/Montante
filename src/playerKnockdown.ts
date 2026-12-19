@@ -11,6 +11,7 @@ const q=()=>new Quaternion();
 const ease=MathUtils.smootherstep;
 export const rollWindow=.16;
 export const rollDuration=.68;
+export const rollPlants=[.56,.60] as const;
 type Launch=NonNullable<StaggerImpact["launch"]>;
 type Segment={ node:Object3D; start:Particle; end:Particle; axis:Vector3; bind:Quaternion };
 
@@ -263,15 +264,16 @@ export class PlayerKnockdown {
           this.rise=new GetUp(this.hero,time,this.guardSide);
       }
     }
-    this.hero.cloth?.update(time);
+    this.hero.cloth?.update(time,0,0,this.rollProgress);
     this.hero.updateHair(time);
     return finished;
   }
 }
 
-// In the new root frame +Z follows the throw. Each knot covers a tenth
-// of the motion. The pelvis rolls past the left shoulder, then the boots
-// stop travelling while the fighter transfers weight onto them.
+// +Z follows the throw. Sample the backward jump into shoulder support,
+// then the floor roll through toe contact and the push back up to guard.
+// Each knot spans a tenth of the protected recovery.
+const rollToe=v(0,-.065,-.178);
 const track=(...points:Vector3[])=>new CatmullRomCurve3(points,false,"catmullrom");
 class BackRoll {
   private readonly hip;
@@ -286,6 +288,8 @@ class BackRoll {
   private readonly hands;
   private readonly guardBlade;
   private readonly guardSoles;
+  private readonly fallenSoles;
+  private readonly toePlants;
   private travel=0;
   constructor(private readonly hero:Figure,time:number,side:number,private readonly direction:Vector2){
     const root=hero.root,joint=(name:string)=>root.getObjectByName(name)!;
@@ -307,33 +311,37 @@ class BackRoll {
     const ankles=feet.map(n=>local(n)), wrists=arms.map(n=>local(n,sword.position.clone()));
     this.armPoles=arms.map(n=>local(n).sub(local(n.parent!)).normalize());
     this.carriedBlade=orient(sword);
+    this.fallenSoles=feet.map(orient);
     const y=this.hip.position.y;
     hero.standingGuard(time,side);
     this.guard=capture();
     this.guardBlade=orient(sword);
     this.guardSoles=feet.map(orient);
-    // Distance, height and unwrapped pitch. Keeping the angle continuous
-    // is important here since shortest-arc interpolation unwinds a flip.
+    // Keep the back low as the legs fold in. The pelvis crests *after*
+    // the feet pass the face, and stays high until both toes take weight.
+    // Unwrapped pitch avoids taking a quaternion shortcut across inversion.
     const end=1.65;
-    this.hips=track(v(0,y,1.36),v(.26,.24,1.96),v(.50,.41,2.59),
-      v(.76,.61,3.31),v(1.04,.73,3.97),v(1.30,.69,4.57),v(1.51,.57,5.10),
-      v(1.63,.49,5.63),v(1.68,.68,5.95),v(1.66,.94,6.17),v(end,this.hip.position.y,Math.PI*2));
+    this.hips=track(v(0,y,1.36),v(.24,.255,2.10),v(.42,.442,2.87),
+      v(.60,.658,3.54),v(.82,.75,4.04),v(1.065,.768,4.51),v(1.28,.707,4.96),
+      v(1.43,.59,5.29),v(1.56,.663,5.73),v(1.635,.873,6.04),v(end,this.hip.position.y,2*Math.PI));
     const finish=(p:Vector3)=>p.add(v(0,0,end));
-    this.boots=feet.map((n,i)=>{
-      const sign=i ? 1 : -1, plant=finish(local(n));
-      return track(ankles[i],v(.18*sign,.76,-.45),v(.23*sign,1.04,.28),
-        v(.24*sign,1.15,1.04),v(.24*sign,.99,1.59),v(.21*sign,.55+sign*.075,1.89),
-        v(.17*sign,i?.28:.13,plant.z+.10),plant,plant,plant,plant);
+    this.toePlants=feet.map(foot=>finish(local(foot,rollToe.clone())));
+    this.boots=feet.map((_,i)=>{
+      const sign=i ? 1 : -1;
+      // The free leg trails the shoulder-side leg into the catch.
+      return track(ankles[i],v(.18*sign,.74,-.34),v(.225*sign,1.01,.53),
+        v(.225*sign,.88,1.235),v(.20*sign,.654,1.53),v(.18*sign,.405,1.686),
+        v(.17*sign,.16,1.69));
     });
-    // Left palm braces beside the ear. Keep the blade outside the rolling
-    // shoulder so the boots can pass over the head without crossing it.
-    const brace=v(-.39,.065,1.05);
+    // The empty palm stays on the dirt until after the toes catch.
+    // Carry the sword outboard in the other hand throughout the tuck.
+    const brace=v(-.365,.036,.955);
     this.hands=[
-      track(wrists[0],v(-.32,.31,.92),v(-.38,.21,1.06),brace,brace,brace,brace,
-        v(-.35,.23,.88),v(-.27,.62,.89),v(-.16,1.03,1.12),finish(local(arms[0],sword.position.clone()))),
-      track(wrists[1],v(.49,.26,1.06),v(.62,.27,1.19),v(.68,.28,1.19),
-        v(.70,.31,1.10),v(.68,.31,.94),v(.64,.33,.81),v(.54,.42,.74),
-        v(.43,.76,.83),v(.25,1.14,1.05),finish(local(arms[1],sword.position.clone()))),
+      track(wrists[0],v(-.32,.285,.91),brace,brace,brace,brace,brace,
+        v(-.365,.073,.941),v(-.28,.42,.83),v(-.13,.94,.95),finish(local(arms[0],sword.position.clone()))),
+      track(wrists[1],v(.49,.29,1.05),v(.61,.29,1.12),v(.665,.27,1.115),
+        v(.70,.25,1.05),v(.69,.23,.925),v(.63,.25,.77),v(.50,.32,.64),
+        v(.37,.61,.73),v(.23,1.04,.935),finish(local(arms[1],sword.position.clone()))),
     ];
     this.pose(0);
   }
@@ -343,26 +351,40 @@ class BackRoll {
     root.position.x+=(distance-this.travel)*this.direction.x;
     root.position.z+=(distance-this.travel)*this.direction.y;
     this.travel=distance;
-    const curl=ease(t,0,.27)*(1-ease(t,.62,.96));
-    const bank=ease(t,.06,.30)*(1-ease(t,.46,.74));
-    this.hip.position.set(-.065*bank,height,0);
-    this.hip.quaternion.setFromEuler(new Euler(pitch,.10*bank,.43*bank,"ZXY"));
-    this.spine.rotation.set(-.86*curl,.19*bank,.09*bank);
-    this.head.rotation.set(-1.08*curl+.47*ease(t,.52,.74),-.27*bank,.25*bank);
-    const gather=1-ease(t,0,.20);
+    const curl=ease(t,0,.215)*(1-ease(t,.59,1));
+    const bank=ease(t,.025,.265)*(1-ease(t,.46,.735));
+    this.hip.position.set(-.075*bank,height,0);
+    this.hip.quaternion.setFromEuler(new Euler(pitch,.10*bank,.35*bank,"ZXY"));
+    this.spine.rotation.set(-.91*curl,.17*bank,.10*bank);
+    this.head.rotation.set(-1.15*curl+.49*ease(t,.51,.775),-.31*bank,.24*bank);
+    const gather=1-ease(t,0,.16);
     if(gather)for(const {node,pos,rot} of this.fallen){
       node.position.lerp(pos,gather);
       node.quaternion.slerp(rot,gather);
     }
     if(t===0)return;
     const relative=(path:CatmullRomCurve3)=>path.getPoint(t).sub(v(0,0,distance));
-    const soles=this.guardSoles.map((sole,i)=>{
-      const angle=MathUtils.lerp(pitch,2*Math.PI,ease(t,i?.46:.38,.70));
-      return q().setFromAxisAngle(v(1,0,0),angle).slerp(sole,ease(t,.58,.73));
+    const soles:Quaternion[]=[];
+    const boots=this.boots.map((path,i)=>{
+      const plant=rollPlants[i];
+      const phase=t/plant;
+      // Point the toes past the head, then pivot on the ball of the
+      // planted foot. The heel comes down as the knee drives forward.
+      const angle=1.37+1.79*ease(phase,.04,.55)+2.38*ease(phase,.48,1.12);
+      const sole=q().setFromAxisAngle(v(1,0,0),angle)
+        .slerp(this.fallenSoles[i],1-ease(t,0,.11))
+        .slerp(this.guardSoles[i],ease(t,plant-.03,.753));
+      soles.push(sole);
+      const planted=this.toePlants[i].clone().sub(rollToe.clone().applyQuaternion(sole));
+      const swing=path.getPoint(Math.min(1,phase)).lerp(planted,ease(phase,.78,1));
+      swing.z-=distance;
+      // Begin from the thrown leg's actual extension. Pulling the ankle
+      // inward at full speed would pop the nearly straight knee into flexion.
+      return swing.lerp(path.points[0],(1-Math.min(1,t/.10))**3);
     });
-    const sweep=MathUtils.lerp(.52,2.16,ease(t,0,.70));
+    const sweep=MathUtils.lerp(.52,2.16,ease(t,0,.71));
     const blade=q().setFromUnitVectors(v(0,1,0),v(Math.sin(sweep),.13,Math.cos(sweep)).normalize())
-      .slerp(this.carriedBlade,gather).slerp(this.guardBlade,ease(t,.64,1));
+      .slerp(this.carriedBlade,gather).slerp(this.guardBlade,ease(t,.665,1));
     const hands=this.hands.map(relative);
     // The weapon must clear the dirt even when a sideways fall leaves its
     // edge inverted. Correct the arc in world space, independently of the wrist.
@@ -370,12 +392,14 @@ class BackRoll {
     if(axis.y<0)blade.premultiply(q().setFromUnitVectors(axis,v(axis.x,0,axis.z).normalize()));
     const poles=this.armPoles.map((start,i)=>{
       const sign=i ? 1 : -1;
-      const pole=v(sign,.72,-.21).lerp(start,gather);
-      pole.y=Math.max(pole.y,.45*ease(t,0,.1));
-      return pole.lerp(v(sign,-.26,.52),ease(t,.55,.82));
+      const pole=start.clone().lerp(v(sign,.72,-.21),MathUtils.smoothstep(t,0,.132));
+      // Sweep outwards around the shoulder-to-wrist line as the arm
+      // folds back, so an extended elbow never flips to the other side.
+      pole.x+=sign*.53*Math.sin(Math.PI*Math.min(1,t/.132));
+      return pole.lerp(v(sign,-.26,.52),ease(t,.63,.88));
     });
-    this.hero.plantGetUpLimbs(this.boots.map(relative),soles,hands,blade,poles);
-    const rise=ease(t,.81,1);
+    this.hero.plantGetUpLimbs(boots,soles,hands,blade,poles);
+    const rise=ease(t,.875,1);
     if(rise)for(const {node,pos,rot} of this.guard){
       node.position.lerp(pos,rise);
       node.quaternion.slerp(rot,rise);

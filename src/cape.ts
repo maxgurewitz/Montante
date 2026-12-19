@@ -73,7 +73,7 @@ export class CapeCloth {
     }
     p.y = Math.max(p.y, groundY + 0.035);
   }
-  update(time: number, run = 0, glide = 0) {
+  update(time: number, run = 0, glide = 0, roll = 0) {
     this.node.updateWorldMatrix(true, false);
     this.inverse.copy(this.node.matrixWorld).invert();
     this.anchor.setFromMatrixPosition(this.node.matrixWorld);
@@ -106,6 +106,11 @@ export class CapeCloth {
         cap.r = r;
       }
       const slipstream = T.MathUtils.smoothstep(run,.36,.94);
+      // Rolling onto the shoulders traps the train against the back.
+      // Carry the fabric over with the spine, then let gravity take over
+      // as the torso straightens. Damp the energy from the rapid rotation.
+      const wrap = T.MathUtils.smoothstep(roll,.16,.42)*(1-T.MathUtils.smoothstep(roll,.78,1));
+      const fold=wrap*(1-T.MathUtils.smoothstep(roll,.59,.86));
       const chin = this.capsules[0].b.y;
       this.collarStep.subVectors(this.anchor,this.lastAnchor).multiplyScalar(dt>0 ? step/dt : 0);
       while (this.remainder >= step) {
@@ -113,9 +118,15 @@ export class CapeCloth {
         for (let i = 0; i < this.grid.pos.length; i++) {
           const p = this.grid.pos[i],
             previous = this.grid.prev[i];
-          const target = this.scratch
-            .copy(this.shape[i])
-            .applyMatrix4(this.node.matrixWorld);
+          const target = this.scratch.copy(this.shape[i]);
+          if(fold){
+            // The loose end spills to the free side rather than standing
+            // straight up when the back is upside down.
+            const hem=fold*(Math.floor(i/columns)/(rows-1))**2;
+            target.x-=.68*hem;
+            target.y+=.57*hem;
+          }
+          target.applyMatrix4(this.node.matrixWorld);
           if (i < columns) {
             p.copy(target);
             previous.copy(p);
@@ -123,11 +134,11 @@ export class CapeCloth {
           }
           // Air resistance slows the cloth in world space. The weak restoring
           // force represents bending stiffness in the folded heavy fabric.
-          const vel = this.vx.subVectors(p, previous).multiplyScalar(0.978);
+          const vel = this.vx.subVectors(p, previous).multiplyScalar(0.978-.16*wrap);
           if (spread) vel.lerp(this.collarStep,.075*spread);
           previous.copy(p);
           p.add(vel);
-          p.addScaledVector(target.sub(p), (9+155*spread) * step * step);
+          p.addScaledVector(target.sub(p), (9+155*spread+1350*wrap) * step * step);
           p.y -= 9.81 * step * step;
         }
         for (let pass = 0; pass < 5; pass++) {
@@ -151,6 +162,7 @@ export class CapeCloth {
             if (local.z<clearance && overBack>0) {
               local.z=T.MathUtils.lerp(local.z,clearance,overBack);
               p.copy(local).applyMatrix4(this.node.matrixWorld);
+              if (roll>0) p.y=Math.max(p.y,groundY+.035);
             }
           }
         }

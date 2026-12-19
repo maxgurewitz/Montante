@@ -7,7 +7,7 @@ import { killFlash, type KillPulse } from "./killFlash";
 import { Chimera, type ChimeraHead } from "./chimera";
 import { CentipedeBoss, type SegmentHit } from "./centipede";
 import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumble, lethalLaunch, type HeavyAttack, type StaggerImpact } from "./heavyAttack";
-import { PlayerKnockdown, rollWindow } from "./playerKnockdown";
+import { PlayerKnockdown, rollPlants, rollWindow } from "./playerKnockdown";
 import { PoseHistory, RagdollStudy } from "./ragdollStudy";
 import { DeathScene } from "./deathScene";
 import { DeathDrag } from "./deathDrag";
@@ -2618,7 +2618,7 @@ function updateHero(dt: number) {
       if(knockdown.rollProgress>0){
         trees.slide(player,.24);
         for(const foot of [0,1]){
-          const plant=foot ? .70 : .64;
+          const plant=rollPlants[foot];
           if(rollBefore<plant && knockdown.rollProgress>=plant){
             const point=plantStep(foot,foot ? .62 : .89);
             groundDirt.pawContact(point,"step",hero.root.rotation.y,4);

@@ -3,11 +3,11 @@ import { after, before, test } from "node:test";
 import { Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, Figure, PlayerKnockdown, heavyAttacks, rollWindow, rollDuration;
+let server, Figure, PlayerKnockdown, heavyAttacks, rollWindow, rollDuration, rollPlants;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure}=await server.ssrLoadModule("/src/figures.ts"));
-  ({PlayerKnockdown,rollWindow,rollDuration}=await server.ssrLoadModule("/src/playerKnockdown.ts"));
+  ({PlayerKnockdown,rollWindow,rollDuration,rollPlants}=await server.ssrLoadModule("/src/playerKnockdown.ts"));
   ({heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts"));
 });
 after(()=>server?.close());
@@ -91,5 +91,44 @@ test("no press, a held early press and a fatal throw cannot enter a roll",t=>{
     }
     assert.equal(stood,kind!=="fatal");
     assert.equal(fall.rollProgress,0);
+  }
+});
+
+test("the free palm carries the tuck until both toe plants, then the heels settle without skating",t=>{
+  for(const [attack,delay,yaw] of [[heavyAttacks.acid,0,0],[heavyAttacks.pounce,.1,1.18],[heavyAttacks.charge,.05,-2]]){
+    const {hero,fall,step,press,now}=launch(t,attack,false,yaw);
+    const dt=1/120;
+    while(!fall.landed && now()<2)step(dt);
+    for(let i=0;i<Math.round(delay/dt);i++)step(dt);
+    press();
+    const hip=hero.root.getObjectByName("hip");
+    const feet=["left","right"].map(side=>hero.root.getObjectByName("foot-"+side));
+    const toes=[],heels=[];
+    let support;
+    while(fall.rolling){
+      step(dt);
+      const phase=fall.rollProgress;
+      const palm=hero.supportPalm(new Vector3());
+      if(phase>.26 && phase<.63){
+        support??=palm;
+        assert.ok(palm.y<.055 && palm.distanceTo(support)<.012,"the supporting hand must stay planted");
+      }
+      for(const [i,foot] of feet.entries()){
+        const toe=foot.localToWorld(new Vector3(0,-.065,-.178));
+        const heel=foot.localToWorld(new Vector3(0,-.068,.044));
+        if(!toes[i] && phase>=rollPlants[i]){
+          toes[i]=toe;
+          heels[i]=heel.y;
+          assert.ok(toe.y<.04 && heel.y>toe.y+.09,"toes first");
+          assert.ok(hip.getWorldPosition(new Vector3()).y>.67,"keep the pelvis up through the catch");
+          assert.ok(palm.distanceTo(support)<.012);
+        }
+        if(toes[i] && phase<.88)assert.ok(toe.distanceTo(toes[i])<.008,"the boot pivots on the toe");
+        if(phase>.79 && phase<.85){
+          assert.ok(heels[i]-heel.y>.085 && palm.y>.32,"settle heels and press off the mat");
+        }
+      }
+    }
+    assert.equal(toes.length,2);
   }
 });
