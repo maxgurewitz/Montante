@@ -2837,7 +2837,7 @@ function updateHero(dt: number) {
       updateAttackTiming();
       slashSteps.begin(groundDirt.boots, gait.phase, speed, side, true);
     }
-    if (verticalAimStudy() && wheel.preparingCut && heightAim.ariaPressed === "true") {
+    if (wheel.preparingCut && (!verticalAimStudy() || heightAim.ariaPressed === "true")) {
       wheel.aimHeight(verticalAim(player, wheel.aimHeading, hero.restingBladeLength + 1.35, enemies), dt);
     }
     swing = wheel.phase;
