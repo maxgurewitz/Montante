@@ -112,10 +112,6 @@ uniform vec4 eyeRotation[2];
 #ifdef LION_PAW
 uniform vec2 pawLoad;
 #endif
-#ifdef FAIRY_LIGHT
-attribute float fairyJoint;
-uniform mat4 fairyBones[13];
-#endif
 #ifdef LION_LIMB
 attribute vec4 coatChart;
 uniform vec4 jointReturn;
@@ -556,10 +552,6 @@ void main() {
       +outerProduct(center-(back*rest).xyz,vec3(0.,smoothSlope(.25,.73,center.y),0.))
       +outerProduct((span*rest).xyz,vec3(0.,0.,(1.-upper)*collarSlope));
   #endif
-  #ifdef FAIRY_LIGHT
-    mat4 fairyFrame=fairyBones[int(fairyJoint)];
-    posed=(fairyFrame*vec4(posed,1.)).xyz;
-  #endif
   mat3 modelView = mat3(modelViewMatrix);
   #ifdef SWORD_BLADE
     if (center.y >= ${greatsword.heel}) {
@@ -577,9 +569,6 @@ void main() {
     modelView*=collarAxes;
   #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE)
     modelView=modelView*mat3(skin);
-  #endif
-  #ifdef FAIRY_LIGHT
-    modelView*=mat3(fairyFrame);
   #endif
   mat3 axes = modelView * mat3(
     rotateBy(posedRotation, vec3(size.x, 0., 0.)),
@@ -1935,21 +1924,15 @@ void main() {
       lit+=fairyHealing*light*vec3(.095,.45,1.);
     }
   #endif
-  #ifdef FAIRY_LIGHT
-    float rim = 1. - max(0.,dot(normalWorld,viewDirection));
-    float moon = max(0.,dot(normalWorld,normalize(vec3(-.42,.75,-.50))));
-    lit = baseColor * (.67 + .23*sky + .49*moon) + vec3(.012,.043,.084)*rim*rim;
-  #else
-    vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
-    vec3 diffusePigment=baseColor;
-    #ifdef FIGHTER_BLOOD
-      diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);
-    #endif
-    #ifdef LIQUID_BLOOD
-      if(tealBlood)diffusePigment=vec3(.001,.10,.086)*dropTint;
-    #endif
-    lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
+  vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
+  vec3 diffusePigment=baseColor;
+  #ifdef FIGHTER_BLOOD
+    diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);
   #endif
+  #ifdef LIQUID_BLOOD
+    if(tealBlood)diffusePigment=vec3(.001,.10,.086)*dropTint;
+  #endif
+  lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;

@@ -6,8 +6,9 @@ import { FairyFigure } from "./fairyFigure";
 // The forewing has a long leading edge; the rounder hindwing ends in a swallowtail.
 function wingMaterial(hind: boolean) {
   const canvas=document.createElement("canvas");
-  canvas.width=256; canvas.height=256;
+  canvas.width=canvas.height=512;
   const ctx=canvas.getContext("2d")!;
+  ctx.scale(2,2);
   const shape=new Path2D(hind
     ? "M 8 128 C 48 127 100 125 164 114 C 179 129 196 146 182 159 Q 193 179 170 184 Q 175 201 151 204 C 149 225 150 242 140 249 Q 133 247 129 213 Q 102 223 93 208 Q 68 217 63 194 Q 43 200 34 177 Q 19 165 8 128 Z"
     : "M 8 135 C 18 98 71 41 133 21 C 163 11 212 4 245 8 C 242 27 233 53 219 63 Q 223 75 202 89 Q 203 105 179 113 Q 174 131 146 135 Q 127 150 106 142 C 68 152 31 140 8 135 Z");
@@ -37,7 +38,7 @@ function wingMaterial(hind: boolean) {
   ctx.strokeStyle="#ccf4ff";ctx.lineWidth=2.4;ctx.stroke(shape);
   ctx.restore();
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
-  return new T.MeshBasicMaterial({map,side:T.DoubleSide,transparent:true,depthWrite:false,alphaTest:.04});
+  return new T.MeshBasicMaterial({map,side:T.DoubleSide,transparent:true,opacity:.9,depthWrite:false,alphaTest:.04,forceSinglePass:true});
 }
 
 function aura() {
@@ -49,7 +50,15 @@ function aura() {
   ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
   const sprite=new T.Sprite(new T.SpriteMaterial({map,blending:T.AdditiveBlending,depthWrite:false}));
-  sprite.renderOrder=3;
+  // Keep the additive halo behind the whole figure. A billboard through the
+  // waist used to bleach whichever limbs happened to swing behind its plane.
+  sprite.material.onBeforeCompile = shader => {
+    shader.vertexShader=shader.vertexShader.replace("#include <logdepthbuf_vertex>", `
+      vec4 rear=projectionMatrix*(mvPosition-vec4(0.,0.,.26,0.));
+      gl_Position.z=rear.z/rear.w*gl_Position.w;
+      #include <logdepthbuf_vertex>
+    `);
+  };
   return sprite;
 }
 
@@ -87,14 +96,23 @@ export class Fairy {
     this.root.scale.setScalar(.70);
     this.root.add(this.body,this.halo);
     this.body.add(this.figure.mesh);
-    const plane=new T.PlaneGeometry(.46,.51).rotateX(-Math.PI/2).translate(.46*(.5-8/256),0,0);
+    // Narrow the leading edge at the wing joint so the downstroke clears
+    // the shoulders. Ease back into the full butterfly outline past the arms.
+    const wingPlane=(u:number,v:number)=>new T.PlaneGeometry(.46,.51,u,v)
+      .rotateX(-Math.PI/2).translate(.46*(.5-8/256),0,0);
+    const forewing=wingPlane(24,12),hindwing=wingPlane(1,1);
+    const wing=forewing.getAttribute("position");
+    for(let i=0;i<wing.count;i++){
+      const x=wing.getX(i),z=wing.getZ(i);
+      if(z<0)wing.setZ(i,z*(.21+.79*T.MathUtils.smoothstep(x,.01,.20)));
+    }
     for(const hind of [true,false]) {
-      const material=wingMaterial(hind);
+      const material=wingMaterial(hind),plane=hind?hindwing:forewing;
       for(const side of [-1,1]) {
         const pivot=new T.Group(), mesh=new T.Mesh(plane,material);
         mesh.scale.x=side;
         mesh.renderOrder=hind?1:2;
-        pivot.position.set(side*.023,.088+(hind?-.006:.006),.026);
+        pivot.position.set(side*.017,hind?.082:.097,.024);
         pivot.add(mesh);this.body.add(pivot);
         this.wings.push({pivot,side,hind});
       }

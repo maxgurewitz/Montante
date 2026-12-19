@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Vector2, Vector3 } from "three";
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, PerspectiveCamera, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, Fairy, FairyHealing;
@@ -11,7 +11,7 @@ before(async () => {
   const gradient = () => ({ addColorStop() { } });
   const context = {
     createRadialGradient: gradient, createLinearGradient: gradient, save() { }, clip() { },
-    fillRect() { }, stroke() { }, beginPath() { }, ellipse() { }, fill() { }, restore() { }
+    translate() { }, scale() { }, fill() { }, fillRect() { }, stroke() { }, beginPath() { }, ellipse() { }, fill() { }, restore() { }
   };
   globalThis.document = { createElement: () => ({ getContext: () => context }) };
   globalThis.Path2D = class { };
@@ -38,6 +38,35 @@ function rig() {
   const healing = new FairyHealing(fairy, root);
   return { root, torso, fairy, healing };
 }
+
+test("the close and gameplay fairy share a continuous posed mesh and valid joint bindings", () => {
+  const {fairy}=rig();
+  const mesh=fairy.figure.mesh, geometry=mesh.geometry;
+  const joints=mesh.material.uniforms.joints.value;
+  const binding=geometry.getAttribute("binding");
+  const bends=new Set();
+  for (let i=0;i<binding.count;i++) {
+    const bone=binding.getX(i), weight=binding.getZ(i);
+    assert.ok(joints[bone] && weight>=0 && weight<=1);
+    if (weight>0) assert.ok(joints[bone+1]);
+    if (weight>0 && weight<1) bends.add(bone);
+  }
+  assert.equal(bends.size,4,"both elbows and knees have blended vertices");
+  const camera=new PerspectiveCamera(46);
+  fairy.root.updateMatrixWorld();
+  function triangles(distance) {
+    camera.position.copy(fairy.root.position);
+    camera.position.z+=distance;
+    camera.updateMatrixWorld();
+    mesh.onBeforeRender(null,null,camera);
+    const {start,count}=geometry.drawRange;
+    assert.ok(count>0 && start+count<=geometry.index.count);
+    return count/3;
+  }
+  const close=triangles(.45), field=triangles(14);
+  assert.ok(field<close/4);
+  assert.equal(triangles(.45),close);
+});
 
 test("the fairy heals 36 before each boss and 12 after other regular waves, capped at full health", async () => {
   const { waveHealTarget } = await server.ssrLoadModule("/src/waves.ts");
