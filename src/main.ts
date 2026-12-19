@@ -1000,6 +1000,7 @@ function equipReward(id:RewardId){
   }
   if(id==="feather-cloak"){
     fighterCloak().visible=true;
+    sound.setCloak(true);
     el("cloak-hint").hidden=false;
     return;
   }
@@ -3702,6 +3703,7 @@ function reset(startWave = fixture?.wave ?? 1) {
   if(equippedGem)equippedGem.visible=false;
   gemFlash.value=0;
   if(equippedCloak)equippedCloak.visible=false;
+  sound.setCloak(false);
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
   for (const d of deaths) d.dispose();
@@ -4045,7 +4047,10 @@ function renderFrame(now: number) {
   }
   if (practice) updateFootworkCamera();
   const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
-  sound.skid(skidWeight && ponds?.wet(player.x,player.z) ? 0 : skidWeight,velocity.length()/sprintSpeed,
+  const pace=velocity.length()/sprintSpeed;
+  const arc=mode==="playing" && !frozen && !knockdown ? flight?.arc : undefined;
+  sound.glide(arc?.glideSeconds && arc.height>0 ? arc.glide : 0,pace);
+  sound.skid(skidWeight && ponds?.wet(player.x,player.z) ? 0 : skidWeight,pace,
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
   if (mode!=="paused") sound.score?.follow(musicScene());
   sound.updateMix();

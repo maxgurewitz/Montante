@@ -1,4 +1,4 @@
-"""Bake the looping stereo field wind with NumPy and ffmpeg."""
+"""Bake stereo field wind and the feather cloak's glide with NumPy and ffmpeg."""
 from pathlib import Path
 import subprocess
 
@@ -43,11 +43,53 @@ def bake():
             audio[start:start + head, side] += block[:head]
             audio[:window - head, side] += block[head:]
     audio *= .80 / np.max(np.abs(audio))
-    target = Path(__file__).resolve().parents[1] / "src" / "field-wind.mp3"
+    encode(audio, rate, "field-wind.mp3", "48k")
+
+
+def glide():
+    # A broad pocket of air under the cloak, with irregular little shivers
+    # along the trailing feathers. All components wrap at the same sample.
+    rate = 24000
+    count = 4 * rate
+    rng = np.random.default_rng(58113)
+    freq = np.fft.rfftfreq(count, 1 / rate)
+
+    def band(low, high):
+        noise = np.fft.rfft(rng.standard_normal(count))
+        response = (1 - np.exp(-(freq / low)**2)) * np.exp(-(freq / high)**2)
+        x = np.fft.irfft(noise * response)
+        return x / x.std()
+
+    pressure = .85 + .13 * band(.3, 1.8)
+    billow = band(95, 480)
+    flutter = band(5, 13)
+    sides = []
+    for side in range(2):
+        lift = np.roll(pressure, side * 1300)
+        flicks = np.maximum(0, .6 * flutter + .7 * band(7, 21))
+        breath = .49 * billow + .33 * band(125, 620) + .32 * band(630, 1950)
+        rustle = .12 * band(1800, 5650) * (.8 + flicks) * (1 + .22 * band(30, 90))
+        air = (breath + rustle) * lift * (1 + .073 * flutter)
+
+        # Play the spread once before entering the loop at half a second.
+        attack = air[-rate // 2:].copy()
+        t = np.arange(len(attack)) / rate
+        swell = np.exp(-((t - .134 - side * .015) / .094)**2)
+        attack *= 1 + .9 * swell
+        attack += (.57 * band(100, 335)[:len(t)] + .21 * band(800, 4000)[:len(t)]) * swell
+        attack *= 1 - np.exp(-t / .036)
+        sides.append(np.concatenate((attack, air)))
+    audio = np.column_stack(sides)
+    encode(.87 * audio / np.max(np.abs(audio)), rate, "feather-glide.mp3", "80k")
+
+
+def encode(audio, rate, filename, bitrate):
+    target = Path(__file__).resolve().parents[1] / "src" / filename
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(rate),
-                    "-ac", "2", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "48k", str(target)],
+                    "-ac", "2", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", bitrate, str(target)],
                    input=audio.astype("<f4").tobytes(), check=True)
 
 
 if __name__ == "__main__":
     bake()
+    glide()

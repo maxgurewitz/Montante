@@ -5,6 +5,7 @@ import bankURL from "./combat-foley.mp3?url";
 import meadowURL from "./meadow-foley.mp3?url";
 import meadowClips from "./meadow-foley.json";
 import windURL from "./field-wind.mp3?url";
+import glideURL from "./feather-glide.mp3?url";
 import type { ChimeraAttack } from "./chimera";
 import type { PawContact } from "./groundDirt";
 import type { CentipedeCue } from "./centipede";
@@ -107,6 +108,10 @@ export class GameSound {
   private loadingWind?: Promise<void>;
   private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;meter:AnalyserNode;started:number};
   private windOffset=0;
+  private hasCloak=false;
+  private glideBank?:AudioBuffer;
+  private loadingGlide?:Promise<void>;
+  private glideLoop?:{source:AudioBufferSourceNode;gain:GainNode};
   private playbackReady?: Promise<void>;
   private fairyRequest = 0;
   private scene: SoundScene = "silent";
@@ -183,8 +188,18 @@ export class GameSound {
     if(foley)this.prepare();
   }
 
+  setCloak(equipped:boolean){
+    this.hasCloak=equipped;
+    if(equipped)this.prepare();
+    else this.stopGlide();
+  }
+
   private prepare() {
     if (this.muted) return;
+    if(this.hasCloak && !this.glideBank && !this.loadingGlide){
+      this.loadingGlide=this.decode(glideURL).then(bank=>{this.glideBank=bank;})
+        .catch(()=>{}).finally(()=>{this.loadingGlide=undefined;});
+    }
     if(this.pondFoley && !this.pondBank && !this.loadingPond){
       this.loadingPond=this.decode(this.pondFoley.url).then(bank=>{this.pondBank=bank;})
         .catch(()=>{}).finally(()=>{this.loadingPond=undefined;});
@@ -299,6 +314,7 @@ export class GameSound {
   }
 
   private stopEffects() {
+    this.stopGlide();
     this.stopSlide();
     this.stopFairyVoice();
     this.mixer?.stopAll();
@@ -500,6 +516,37 @@ export class GameSound {
   featherBeat(at: Point) {
     this.play("movement", "springForward",at,.36,.86);
     this.play("combat", "swing",at,.34,1.15);
+  }
+  private stopGlide(){
+    if(!this.glideLoop || !this.context)return;
+    const {source,gain}=this.glideLoop,now=this.context.currentTime;
+    gain.gain.setTargetAtTime(0,now,.039);
+    source.stop(now+.2);
+    this.glideLoop=undefined;
+  }
+  glide(spread:number,speed:number){
+    const ctx=this.context;
+    if(!spread || !this.hasCloak || !this.active || this.muted || ctx?.state!=="running" || !this.glideBank || !this.mixer){
+      this.stopGlide();
+      return;
+    }
+    const now=ctx.currentTime, pace=Math.min(1.4,speed);
+    if(!this.glideLoop){
+      const source=ctx.createBufferSource(), gain=ctx.createGain();
+      source.buffer=this.glideBank;
+      // Let the cloak catch air once, then loop only the feather rustle.
+      source.loop=true;
+      source.loopStart=.5;
+      source.loopEnd=this.glideBank.duration;
+      gain.gain.value=0;
+      source.connect(gain).connect(this.mixer.input("movement"));
+      source.onended=()=>{source.disconnect();gain.disconnect();};
+      source.start(now);
+      this.glideLoop={source,gain};
+    }
+    const {source,gain}=this.glideLoop;
+    gain.gain.setTargetAtTime(spread*(.23+.115*pace),now,.03);
+    source.playbackRate.setTargetAtTime(.89+.12*pace,now,.085);
   }
   landed(at: Point, force: number) {
     const rate=1.04-.15*force;

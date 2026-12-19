@@ -4,6 +4,49 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "vite";
 import { Object3D } from "three";
 
+test("the cloak catches air once per glide, follows speed and fades out on release or interruption",async t=>{
+  const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  t.after(()=>server.close());
+  const {GameSound}=await server.ssrLoadModule("/src/gameSound.ts");
+  const sound=new GameSound({x:0,z:0},()=>0,()=>{});
+  const decoded=[], started=[], stopped=[];
+  const control=()=>({setTargetAtTime(value){this.value=value;}});
+  sound.scene="game";
+  sound.bank=sound.fairyBank=sound.fieldWind={};
+  sound.decode=async url=>{decoded.push(url);return {duration:4.5};};
+  sound.context={state:"running",currentTime:1,
+    createBufferSource:()=>({playbackRate:control(),connect(node){return node;},
+      start(){started.push(this);},stop(at){stopped.push(at);}}),
+    createGain:()=>({gain:control(),connect(){}})};
+  sound.mixer={input(group){assert.equal(group,"movement");return {};},stopAll(){}};
+  sound.prepare();
+  sound.glide(1,1);
+  assert.equal(decoded.length,0);
+  sound.setCloak(true);
+  await sound.loadingGlide;
+  assert.equal(decoded.length,1);
+  assert.match(decoded[0],/feather-glide/);
+  sound.glide(0,1);
+  assert.equal(started.length,0);
+  sound.glide(.5,.4);
+  const {source,gain}=sound.glideLoop, quiet=gain.gain.value,slow=source.playbackRate.value;
+  assert.equal(source.buffer,sound.glideBank);
+  assert.equal(source.loop,true);
+  assert.equal(source.loopStart,.5);
+  assert.equal(source.loopEnd,4.5);
+  sound.glide(1,1);
+  assert.equal(started.length,1);
+  assert.ok(gain.gain.value>quiet && source.playbackRate.value>slow);
+  sound.glide(0,1);
+  assert.equal(gain.gain.value,0);
+  assert.ok(stopped[0]>1 && stopped[0]<1.3);
+  sound.glide(1,1);
+  sound.setScene("silent");
+  assert.equal(started.length,2);
+  assert.equal(stopped.length,2);
+  assert.equal(sound.glideLoop,undefined);
+});
+
 test("Chimera roars follow the jaw and each paw plant has a weighted surface contact",async t=>{
   const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   t.after(()=>server.close());
