@@ -49,3 +49,8 @@ time {margin-left: auto}
   #current {font-size: 21px}
   #detail {min-height: 4.4em}
 }
+.takes {display: flex; border-block: 1px solid var(--hair); margin: 0 0 18px}
+.takes button {flex: 1; min-height: 44px; font-size: 17px; color: var(--dim)}
+.takes button:hover, .takes [aria-pressed=true] {color: var(--gold)}
+.takes [aria-pressed=true] {box-shadow: 0 1px var(--gold); background: linear-gradient(transparent, #e2c08b0d)}
+.takes [aria-pressed=true]::before {content: ''; display: inline-block; width: 6px; height: 6px; transform: rotate(45deg); background: currentColor; margin: 0 10px 3px 0}

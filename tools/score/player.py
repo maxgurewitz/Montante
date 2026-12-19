@@ -93,8 +93,14 @@ def material(path, root, short):
     return y / max(ref, 0.0001), r, root
 
 
+def sampled_short(n):
+    return n.art == "spic" or (n.art == "stacc" and n.part in ("vn", "v2", "va", "vc", "hn", "hn2", "bn"))
+
+
 def pick(n, rng):
-    bank = files(n.part, n.art)
+    # A bounced bow or tongued sample has a real transient. Winds without
+    # short samples get a separate tonguing envelope in play().
+    bank = files(n.part, "spic" if sampled_short(n) else n.art)
     dist = min(abs(n.pitch - a) for a, _, _ in bank)
     usable = [i for i in bank if abs(n.pitch - i[0]) <= dist + 0.01]
     if n.part == "roll":
@@ -111,12 +117,12 @@ def pick(n, rng):
 def play(n, rng, tied):
     part = n.part
     root, _, path = pick(n, rng)
-    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or n.art in ("spic", "pizz")
+    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or sampled_short(n) or n.art == "pizz"
     y, rate, tone = material(path, root, hit)
-    secs = seconds(n.at + n.length) - seconds(n.at)
+    secs = seconds(n.at + n.played_length) - seconds(n.at)
     pan, db = chairs[part][1:]
     if part == "v2" and n.length == 0.5:
-        db += 1.7
+        db += 0.3
     if part == "ti":
         db += 1.9
     speed = rate / SR * 2 ** (((n.pitch - tone if root else 0) + rng.normal(0, 0.025)) / 12)
@@ -124,48 +130,57 @@ def play(n, rng, tied):
     if hit:
         lead = 0.009
         release = 0.07
-        if n.art == "spic":
-            secs = min(0.43, secs * 0.87 + 0.076)
-            db += 1.5
+        if sampled_short(n):
+            # Let a bow bounce clear of the next stroke, even at full tempo.
+            release = min(0.038, secs * 0.43)
+            db += 0.25 if part in ("vn", "va", "v2", "vc") else 1.45
         elif n.art == "pizz":
-            secs = min(0.81, secs + 0.27)
-            release = 0.19
+            release = 0.086
         else:
-            secs = secs + 0.9 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
+            secs = secs + 0.58 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
             release = 0.36
         attack = 0.002
     else:
         strings = part in ("vn", "v2", "va", "vc", "cb", "solo")
-        # Overlapping bow changes and slurs. Take running notes from the
-        # sustained bow, to avoid repeating a slow downbow every semiquaver.
-        if tied or secs < 0.38:
-            attack = min(secs * 0.52, 0.088 if strings else 0.053)
-            start = rng.uniform(0.32, 1.24)
-            lead = attack * 0.69
-        else:
-            attack = min(secs * 0.44, 0.105 if strings else 0.065)
-            lead = attack * 0.8
-            if n.art == "accent":
-                attack = 0.029
-            if n.art == "trem":
-                start = 0.19
-        release = min(0.19, secs * 0.34) if n.art != "accent" else 0.072
-        if n.art == "accent":
-            secs *= 0.86
-        if n.art == "trem":
+        # Only continue a bow/breath inside a slur. A lift or a written
+        # rest gives the next note a fresh attack, even at the same pitch.
+        if n.art in ("stacc", "accent"):
+            attack = min(0.024, secs * 0.31)
+            lead = attack * 0.65
+            start = 0.21 if secs < 0.29 else 0.0
+            release = min(0.055, secs * 0.28)
+        elif n.art == "trem":
+            start = 0.19
+            attack, lead, release = 0.08, 0.05, 0.11
             db -= 1.6
+        else:
+            attack = min(secs * 0.46, 0.079 if strings else 0.041)
+            if tied or secs < 0.33:
+                start = rng.uniform(0.26, 0.89)
+                attack *= 0.75 if tied else 0.55
+            lead = attack * 0.76
+            release = min(0.092 if strings else 0.058, secs * 0.27)
+            if n.art == "lift":
+                release = min(0.056, secs * 0.25)
     delay = seconds(n.at) - lead + rng.normal(0, 0.010 if n.length >= 1 else 0.005)
     dur = min((len(y) - start * rate) / speed / SR - 0.003, secs + lead + release)
     t = np.arange(int(dur * SR)) / SR
     assert len(t), path
     out = np.interp(t * SR * speed + start * rate, np.arange(len(y)), y)
     if not hit:
-        # Shape each note as one breath, with a quiet swell rather than a gate.
         env = np.sin(0.5 * np.pi * np.minimum(1, t / attack)) ** 2
         u = t / dur
-        env *= 1 - (0.10 + 0.17 * min(1, dur)) * (0.5 + 0.5 * np.cos(2 * np.pi * u))
-        if n.art == "accent":
-            env *= 1 + 0.44 * np.exp(-t / 0.12)
+        if n.art == "ten":
+            # Lean into the appoggiatura, then let the bow spend itself.
+            env *= np.interp(u, [0, 0.14, 0.42, 0.72, 1], [0.53, 0.77, 1.18, 0.95, 0.54])
+        elif n.art == "lift":
+            env *= 1.05 - 0.61 * u**1.6
+        elif n.art in ("accent", "stacc"):
+            env *= 0.73 + 0.77 * np.exp(-t / 0.105)
+        elif n.art == "trem":
+            env *= 0.53 + 0.61 * u
+        elif not tied:
+            env *= 0.82 + 0.18 * np.sin(np.pi * u)
         out *= env
         if n.power < 0.7:
             out = signal.lfilter([0.33, 0.40, 0.27], [1], out)
@@ -174,7 +189,7 @@ def play(n, rng, tied):
     out *= np.sin(0.5 * np.pi * np.minimum(1, (dur - t) / release)) ** 2
     # Keep the recorded timbre, controlling large loudness changes at sample splits.
     energy = np.sqrt(np.mean(out * out))
-    trim = np.clip(0.72 / max(energy, 0.005), 0.57, 1.7) ** 0.78 if not hit else 1.0
+    trim = np.clip(0.72 / max(energy, 0.005), 0.57, 1.7) ** 0.64 if not hit else 1.0
     return (
         delay,
         out * (10 ** (db / 20) * n.power * trim * rng.uniform(0.953, 1.048)),
@@ -208,7 +223,7 @@ def room(y):
             late *= np.clip((t - 0.031) / 0.050, 0, 1)
             ir = early + late * 0.25 / np.sqrt(np.sum(late**2))
             wet[:, a] += signal.oaconvolve(y[:, b], ir.astype("f"))[: len(y)]
-    return y + wet * 1.06
+    return y + wet * 1.03
 
 
 def render():
@@ -217,7 +232,7 @@ def render():
     previous = {}
     for n in sorted(notes, key=lambda event: event.at):
         connected = previous.get(n.part, 0) == n.at and n.at > 0 and n.at / 6 not in SECTIONS
-        previous[n.part] = n.at + n.length
+        previous[n.part] = n.at + n.length if n.art in ("leg", "ten") else None
         start, out, pan = play(n, rng, connected)
         i = int((start + 0.34) * SR)
         a = np.pi / 4 * (1 + pan)
@@ -238,8 +253,8 @@ def render():
         (24, 0.8),
         (28, 0),
         (32, -0.6),
-        (36, 0),
-        (40, -0.5),
+        (36, -2.6),
+        (40, -1.15),
         (47, 0.4),
         (51, 1),
         (52, -1.75),
@@ -247,27 +262,27 @@ def render():
         (57, 0.6),
         (58, -2),
         (59, -1),
-        (60, 1.05),
+        (60, -0.45),
         (63, 0),
         (64, 0.48),
         (67, 0),
-        (68, -0.4),
+        (68, -1.65),
         (72, 0.18),
-        (76, 0.7),
+        (76, -1),
         (79, 0.25),
         (82, 1.3),
-        (84, 1.0),
+        (84, -0.3),
         (88, -0.75),
         (91, -0.7),
-        (92, 0),
+        (92, -1.9),
         (96, 0.4),
         (99, 1.25),
         (100, 1.45),
         (101, 0),
         (103, 0.38),
         (107, 0.5),
-        (109, 1.7),
-        (112, 0.1),
+        (109, -0.3),
+        (112, -2.2),
     ]
     mix = signal.sosfilt(signal.butter(2, 35, fs=SR, btype="highpass", output="sos"), mix, axis=0)
     # Slow broadband gain control, then catch only isolated peaks.
@@ -277,8 +292,8 @@ def render():
     from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
     follow = gaussian_filter1d(maximum_filter1d(rms, 24), 32)
-    gain = 0.134 / np.median(follow[follow > np.max(follow) * 0.024])
-    gain *= np.maximum(1, follow * gain / 0.085) ** (-0.47)
+    gain = 0.098 / np.median(follow[follow > np.max(follow) * 0.024])
+    gain *= np.maximum(1, follow * gain / 0.090) ** (-0.31)
     gain *= 10 ** (
         np.interp(
             np.arange(len(gain)) * hop / SR,

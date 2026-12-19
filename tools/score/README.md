@@ -4,14 +4,17 @@
 
 This is an original score for an imagined run of Montante. It takes inspiration from the way Smetana develops a recurring melody through different scenes in *Vltava*. The player’s tune first emerges in the flutes, opens out in the strings and turns to D major after the Chimera falls. The next wave interrupts the resolution. As the body is dragged away, the cellos return to the tune and the flutes take us back to the title screen.
 
-The recording follows a fixed timeline. The game does not load it. Select a chapter on the listening page to hear a transition.
+The recording follows a fixed timeline. The game does not load it. Select a chapter to hear a transition. Switch between **Revised** and **First take** at any point to compare the same bar in the two arrangements. The player preserves your position as a fraction of that bar. The downloads follow the selected take.
+
+The revised performance gives the cellos a countermelody, turns the hunt into a scherzo and passes the falling violin motif from bassoon to horn to violins when the Chimera attacks. A single oboe introduces the D major return. The [first take](../../public/music/the-ford/first/) is archived with its original tempo map. Its rendering scripts are in [commit 9643d43](https://github.com/maxgurewitz/Montante/tree/9643d43/tools/score).
 
 ## Editing
 
-- [score.py](score.py) contains the music in concert pitch. Bars start at zero, with six eighth notes to a bar. The tempo list gives dotted quarter notes per minute. All parts use the same tempo curve.
+- [score.py](score.py) contains the music in concert pitch. Bars start at zero, with six eighth notes to a bar. Each pair in `pulses` sets the tempo of the two dotted-quarter beats in that bar. The `inflections` table lengthens or shortens individual spans for the entire ensemble. A factor of 1.2 gives a note a fifth more time.
+- In a melody, separate bars with `|` and use `-` for a rest. The duration after a pitch is measured in eighths. The suffixes `!`, `_`, `,` and `^` mean staccato, tenuto, a lift and an accent. Use `+` and `~` for louder and softer notes. For example, `F5:2.5_+ E5:.5 D5:1.5, -:.5 A4` holds the high F, slips through E, lifts off D and leaves a little space before the pickup.
 - [player.py](player.py) selects recordings, shapes note attacks and releases, and mixes the instruments into a stereo hall. It writes a 24-bit WAV.
 - [export.py](export.py) writes a [MIDI performance](../../public/music/the-ford/the-ford.mid) with tempo changes and markers and an [editable MusicXML score](../../public/music/the-ford/the-ford.mxl) in concert pitch. Playback in a notation program or DAW depends on its instruments. Timing nuances, room sound and mix automation are specific to the recording.
-- [package_score.py](package_score.py) writes the chaptered MP3 and the listening page’s waveform and timing data. If you change the chapter order, also update the listening notes in [listen.js](../../public/music/the-ford/listen.js).
+- [package_score.py](package_score.py) writes the chaptered MP3 and the listening page’s waveform, chapter times and bar positions. If you change the chapter order, also update the listening notes in [listen.js](../../public/music/the-ford/listen.js).
 
 ## Reproducing the recording
 

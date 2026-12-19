@@ -69,10 +69,9 @@ def write_midi():
         queue = []
         for n, until in events(part):
             pos = round(n.at * 480)
-            length = min(n.length, until - n.at) if part != "hp" else n.length
-            gap = {"leg": 0.989, "accent": 0.82, "spic": 0.54, "trem": 0.98, "pizz": 0.43}[n.art]
+            length = min(n.played_length, until - n.at) if part != "hp" else n.played_length
             vol = max(18, min(124, round(115 * math.sqrt(n.power))))
-            for kind, at in [("note_on", pos), ("note_off", pos + round(480 * gap * length))]:
+            for kind, at in [("note_on", pos), ("note_off", pos + round(480 * length))]:
                 queue.append((at, kind, n.pitch, vol))
         last = 0
         for at, kind, pitch, vol in sorted(queue):
@@ -123,7 +122,7 @@ def write_score():
                 obj = m.note.Unpitched()
             else:
                 obj = m.note.Note(n.pitch)
-                if obj.pitch.pitchClass == 8:
+                if obj.pitch.pitchClass == 8 and 52 <= n.at / 6 < 68:
                     obj.pitch.name = "A-"
             obj.quarterLength = length / 2
             obj.volume.velocity = max(15, min(125, round(115 * math.sqrt(n.power))))
@@ -132,8 +131,12 @@ def write_score():
                 if tech != last_technique:
                     staff.insert(offset, m.expressions.TextExpression(tech))
                     last_technique = tech
-            if n.art == "spic":
+            if n.art in ("spic", "stacc"):
                 obj.articulations.append(m.articulations.Staccato())
+            if n.art == "ten":
+                obj.articulations.append(m.articulations.Tenuto())
+            if n.art == "lift":
+                obj.articulations.append(m.articulations.DetachedLegato())
             if n.art == "accent":
                 obj.articulations.append(m.articulations.Accent())
             if n.art == "trem":
