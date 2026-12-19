@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Group, Vector3 } from "three";
+import { createServer } from "vite";
+
+let server, pistolTarget, pistolStats, PistolRound, Wheellock;
+before(async()=>{
+  server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  ({pistolTarget,pistolStats,PistolRound,Wheellock}=await server.ssrLoadModule("/src/wheellock.ts"));
+});
+after(async()=>{await server?.close();});
+
+const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
+function foe(z,x=0){
+  const root=new Group();
+  root.position.set(x,0,z);
+  return {fig:{root,form:2}};
+}
+
+test("the pistol is available on the study cloth only",async()=>{
+  const {drawRewards,rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  assert.ok(rewards.some(r=>r.id==="wheellock"));
+  const others=new Set(rewards.filter(r=>r.id!=="wheellock").map(r=>r.id));
+  assert.deepEqual(drawRewards(others,"wheellock"),[]);
+});
+
+test("only a distant nearest enemy in the requested direction triggers a draw",()=>{
+  const far=foe(-7), near=foe(1), side=foe(0,5);
+  assert.equal(pistolTarget(v(),0,[]),undefined);
+  assert.equal(pistolTarget(v(),0,[far,near]),undefined);
+  assert.equal(pistolTarget(v(),0,[far,side]),undefined);
+  assert.equal(pistolTarget(v(),-Math.PI/2,[far,side]),side);
+  assert.equal(pistolTarget(v(),0,[foe(-pistolStats.range-1)]),undefined);
+  assert.equal(pistolTarget(v(),pistolStats.cone-.01,[far]),far);
+  assert.equal(pistolTarget(v(),pistolStats.cone+.01,[far]),undefined);
+});
+
+test("one ball pierces the line once per target, even across long frames and enemy removal",()=>{
+  const front=foe(-3), middle=foe(-4), rear=foe(-8), side=foe(-6,1.7), behind=foe(2), beyond=foe(-10.1);
+  const enemies=[front,middle,rear,side,behind,beyond];
+  const round=new PistolRound(v(0,1,0),v(0,0,-1),10,12);
+  const hits=[];
+  function hit(e,r){
+    hits.push(e);
+    assert.equal(r.strike,12);
+    if(e===front)enemies.splice(enemies.indexOf(e),1);
+  }
+  assert.equal(round.advance(4/pistolStats.speed,enemies,hit),true);
+  assert.deepEqual(hits,[front,middle]);
+  assert.equal(round.advance(.15,enemies,hit),false);
+  assert.deepEqual(hits,[front,middle,rear]);
+  assert.equal(pistolStats.damage,2);
+});
+
+test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
+  const root=new Group(), hip=new Group(), thigh=new Group();
+  thigh.name="thigh-left";hip.add(thigh);root.add(hip);
+  const gun=new Wheellock({root,bones:[{node:hip}],supportPalm:p=>p.set(0,1,0)});
+  const enemies=[foe(-5),foe(-12)];
+  gun.equip();
+  assert.ok(gun.begin(0,0,enemies));
+  gun.cancel();
+  assert.equal(gun.remaining(.1),0);
+  assert.ok(gun.begin(.2,0,enemies));
+  const hits=[];
+  const weapon=gun.socket.children[0];
+  assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
+  let reports=0;
+  for(let i=0;i<120;i++){
+    const now=.2+i/90;
+    gun.poseAt(now);
+    gun.afterPose(now,()=>.5,origin=>{
+      assert.equal(weapon.scale.y,1.3);
+      assert.ok(weapon.scale.x>weapon.scale.y);
+      assert.ok(weapon.getWorldPosition(v()).distanceTo(v(0,1,0))<.001);
+      assert.ok(origin.z<-.6);
+      return ++reports;
+    });
+    gun.update(1/90,now,enemies,e=>hits.push(e));
+  }
+  assert.equal(reports,1);
+  assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
+  assert.deepEqual(hits,[enemies[0]]);
+  assert.equal(gun.begin(2,0,enemies),false);
+  assert.equal(gun.begin(1+pistolStats.cooldown,0,enemies),true);
+  gun.reset();
+  assert.equal(gun.active,false);
+  assert.equal(gun.effects.root.visible,false);
+  assert.equal(gun.remaining(0),0);
+  assert.equal(gun.begin(0,0,enemies),false);
+});

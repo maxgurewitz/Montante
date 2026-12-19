@@ -211,7 +211,8 @@ small {
   font-size:.88em;
 }
 .ability-cooldowns > span { display:none; align-items:center; gap:.25em; }
-#game:is([data-bombs],[data-whirlwind]) .ability-cooldowns,
+#game:is([data-bombs],[data-whirlwind],[data-pistol]) .ability-cooldowns,
+#game[data-pistol] .ability-cooldowns .pistol-indicator,
 #game[data-bombs] .bomb-indicator, #game[data-whirlwind] .whirl-indicator { display:flex; }
 @media (max-width:720px) {
   .key-hints, .ability-cooldowns { column-gap:6px; letter-spacing:.01em; }
@@ -243,6 +244,18 @@ small {
   text-transform: uppercase;
   pointer-events: auto;
   touch-action: none;
+}
+.pistol-indicator { --ring-fill:var(--pistol-fill); --ring-color:#efcf9a; }
+#blade .pistol-indicator {
+  display:none; position:absolute; left:50%; transform:translateX(-50%); bottom:calc(100% + 14px);
+  width:36px; height:36px; background:#221c18a8; border-radius:50%; color:var(--ring-color);
+}
+#game[data-pistol] #blade .pistol-indicator { display:block; }
+#blade .pistol-indicator svg { position:absolute; inset:20%; width:60%; height:60%; }
+#blade .charge-ring { width:100%; height:100%; margin:0; }
+#game[data-pistol="charging"] #blade svg { opacity:.56; }
+@media (prefers-reduced-motion:no-preference) {
+  #game[data-pistol="ready"] #blade .charge-ring { animation:ability-ready .65s ease-out; }
 }
 #game[data-bombs] :is(#leap,.bomb-indicator) { --ring-fill:var(--bomb-fill); --ring-color:#ffcb83; }
 #game[data-whirlwind] :is(#blade,.whirl-indicator) { --ring-fill:var(--whirl-fill); --ring-color:#afdedb; }

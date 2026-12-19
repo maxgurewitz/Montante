@@ -1,3 +1,4 @@
+import { Wheellock, pistolStats, type PistolRound } from "./wheellock";
 import { RidingOutfit } from "./ridingOutfit";
 import { gameplayRecorder } from "./recording";
 import { Atmosphere } from "./atmosphere";
@@ -47,7 +48,7 @@ import { cloud } from "./splats";
 import { CinderBombs, bombCooldown, bombDamage, mainBlast, fixtureBlast, blastContact, blastBlow } from "./cinderBombs";
 import { SlamWave } from "./slamWave";
 import { RageSteam } from "./rageSteam";
-import { PairedFitting, CloakFitting, BeltFitting, swordFitAt, type RewardFitting } from "./rewardFitting";
+import { PairedFitting, CloakFitting, BeltFitting, PistolFitting, swordFitAt, type RewardFitting } from "./rewardFitting";
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
@@ -326,6 +327,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "wheellock", label: "Wheellock pistol", wave: 1 },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
@@ -378,6 +380,9 @@ aimLeadControl.oninput = () => {
 };
 const pondStudy = () => fixture?.id === "water";
 const bakeStudy = () => fixture?.id === "lighting-study";
+const pistolStudy = () => devFixtures && fixture?.id === "wheellock";
+let pistol:Wheellock<Enemy>|undefined;
+let ranksHoldUntil=0;
 const ridingStudy = () => devFixtures && fixture?.id === "riding-boots";
 const poseStudy = () => fixture?.id === "footwork" || ridingStudy();
 let ridingOutfit: RidingOutfit | undefined;
@@ -481,9 +486,9 @@ let equippedGloves:T.Mesh[] | undefined;
 let equippedArmbands:T.Mesh[] | undefined;
 let berserker:BerserkerArmbands | undefined;
 let bombCast: {elapsed:number; windup:number; heading:number; released:boolean} | undefined;
-const chargeIndicators={bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge")};
+const chargeIndicators={pistol:el("pistol-charge"),bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge")};
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
-function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, duration:number, active=false) {
+function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:number, duration:number, active=false) {
   const state=active || remaining>0 ? "charging" : "ready";
   const previous=game.dataset[key];
   if(state==="ready" && previous===state)return;
@@ -498,6 +503,7 @@ function chargeRing(key:"bombs"|"whirlwind", fill:string, remaining:number, dura
       {duration:420,easing:"ease-out"});
 }
 function updateChargeRings() {
+  if(pistol && ownedRewards.has("wheellock"))chargeRing("pistol","--pistol-fill",pistol.remaining(clock),pistolStats.cooldown);
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
     whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
@@ -599,7 +605,7 @@ let bossView = 0;
 function gameplayZoom() {
   const longEdge = Math.max(1,camera.aspect);
   const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
-  const zoom = base * (1 - .085*sprintView);
+  const zoom = (pistolStudy() ? Math.min(1,base) : base) * (1 - .085*sprintView);
   // Open the lens as well as pulling back. A narrow landscape phone lens
   // would otherwise push a distant opponent deep into the scene fog.
   const framedZoom = T.MathUtils.lerp(zoom,bossZoom(zoom),bossView);
@@ -885,6 +891,23 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
 function spawnFirstPack() {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
 }
+function spawnPistolRanks(){
+  // Look for a clear lane ahead of the camera. The last target survives a
+  // clean pass with one hit left so both damage and fallback can be tested.
+  const from=player.clone().setY(1);
+  let yaw=cameraYaw;
+  for(const offset of [0,.32,-.32,.65,-.65,1,-1,1.6,-1.6,Math.PI]){
+    const candidate=cameraYaw+offset;
+    const end=from.clone().add(new T.Vector3(-10*Math.sin(candidate),0,-10*Math.cos(candidate)));
+    if(projectileBlock(from,end,.55)>1){yaw=candidate;break;}
+  }
+  for(const [i,form] of [monkeyForm,2,0].entries()){
+    const distance=5+i*2.2;
+    addEnemy(form,player.x-distance*Math.sin(yaw),player.z-distance*Math.cos(yaw));
+  }
+  ranksHoldUntil=clock+4;
+  intermission=0;
+}
 function nextWave(staged = false, lead = 0) {
   packLead=lead;
   brushingBoss = undefined;
@@ -896,10 +919,16 @@ function nextWave(staged = false, lead = 0) {
   wave++;
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
-  if(pondStudy())wave=fixture!.wave;
-  else dayNight.setHour(waveHour(wave)+fixtureHourOffset);
+  if(pondStudy() || pistolStudy())wave=fixture!.wave;
+  if(!pondStudy())dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
+  if (pistolStudy()) {
+    queued=0;waveSize=3;
+    if (!staged) spawnPistolRanks();
+    hud();
+    return;
+  }
   if (poseStudy()) { queued = waveSize = 0; hud(); return; }
   if (verticalAimStudy()) {
     // Fixed starting bearings for A/B tests. Let the same pack fight
@@ -1038,6 +1067,12 @@ function equipReward(id:RewardId){
     updateChargeRings();
     return;
   }
+  if(id==="wheellock"){
+    pistol!.equip();
+    sound.prepareWheellock();
+    updateChargeRings();
+    return;
+  }
   if(id==="cinder-bombs"){
     bombs.belt.equip();
     updateChargeRings();
@@ -1130,7 +1165,7 @@ function beginReward(corpse?:T.Vector3){
       ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
     reward.openAfterBoss(ownedRewards,postBossRewardSite(corpse),cameraYaw,preview);
   } else {
-    reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y);
+    reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y,pistolStudy() ? "wheellock" : undefined);
   }
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,clothCenterZ));clothClearing.set(cloth.x,cloth.z,0);
   scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
@@ -1151,6 +1186,7 @@ function wearableFitting(slot:RewardSlot):RewardFitting|undefined {
     case "berserker-armbands": return new PairedFitting(slot,fighterArmbands(),slot.id);
     case "gale-gloves": return new PairedFitting(slot,fighterGloves(),slot.id);
     case "feathered-moccasins": return new PairedFitting(slot,fighterBoots(),slot.id);
+    case "wheellock": return new PistolFitting(slot,pistol!.socket);
     case "cinder-bombs": return new BeltFitting(slot,bombs.belt);
     case "feather-cloak": return new CloakFitting(slot,fighterCloak());
     // The sword fittings use the blade's socket and the pommel as their targets.
@@ -1324,6 +1360,7 @@ function canStartAction() {
 }
 function leap() {
   if (!canStartAction()) return;
+  if(pistol?.active)pistol.cancel();
   if (knockdown) {
     knockdown.requestRoll(clock);
     return;
@@ -1468,6 +1505,8 @@ function redirectStrike(x: number, z: number) {
 }
 function strike(x: number, z: number) {
   if (!canStartAction() || whirlwind.active || offBalance()) return false;
+  if (pistol?.lifting) return false;
+  if (pistol?.active) pistol.cancel();
   if (swing >= 0) return redirectStrike(x,z);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
@@ -1486,6 +1525,7 @@ function strike(x: number, z: number) {
   let heading = hero.root.rotation.y;
   if (directional) {
     heading = stickHeading(x, z);
+    if (!flight && !reward && ownedRewards.has("wheellock") && pistol?.begin(clock,heading,enemies)) return true;
   } else {
     let best = 3.6 + (hero.bladeTip.position.y - greatsword.tip);
     const target=encounterBoss()?.aimPoint(player,best,withinArmReach);
@@ -1627,7 +1667,7 @@ function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   fixture = scenario;
   if (needsReset) reset();
-  if (standardRun()) beginReward();
+  if (standardRun() || pistolStudy()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
@@ -1649,7 +1689,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1811,9 +1851,9 @@ function fallMotion(actor:Figure|Chimera):FallMotion{
   const drive=new T.Vector3(observedPlayerVelocity.x,0,observedPlayerVelocity.y).clampLength(0,10);
   return {history:poseHistory,drive,away,contact:fallContact};
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bombStrike?:number) {
-  const ranged=bombStrike!==undefined, carry=ranged ? 1 : attack.carry;
-  e.hp = Math.max(0, e.hp - (ranged ? bombDamage : 1));
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ranged?:{strike:number;damage:number}) {
+  const carry=ranged ? 1 : attack.carry;
+  e.hp = Math.max(0, e.hp - (ranged?.damage ?? 1));
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   if (e.hp <= 0) {
@@ -1823,7 +1863,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, bo
     if(e.fig.archer)sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Death");
     e.fig.gaze?.stop();
     wounds.delete(e);
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(bombStrike ?? strikeNumber,clock),fallMotion(e.fig)), enemyBloodReceiver);
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(ranged?.strike ?? strikeNumber,clock),fallMotion(e.fig)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -2066,6 +2106,18 @@ function* bombTargets() {
   }
 }
 
+function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
+  // After the cheap swept test, place the wound on the animated skin.
+  const hit=blastContact(e.fig.bones,point,{radius:2,staggerRadius:2,scale:1});
+  const contact=hit?.point ?? point;
+  const travel=round.direction.clone().normalize();
+  const across=new T.Vector3(-travel.z,0,travel.x).multiplyScalar(.09);
+  const patch=new T.Triangle(contact.clone().sub(across),contact.clone().add(across),contact.clone().addScaledVector(travel,.2));
+  const plane=new T.Plane().setFromNormalAndCoplanarPoint(across.cross(travel).normalize(),contact);
+  const blow:Blow={point:contact,travel,sweep:[patch],plane,speed:32,edgeFraction:.5,edgeSide:1};
+  if(hit && e.hp>pistolStats.damage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,pistolStats.damage);
+  damageEnemy(e,travel.x,travel.z,1,blow,{strike:round.strike,damage:pistolStats.damage});
+}
 function detonateBomb(center:T.Vector3, strike:number) {
   const {radius,staggerRadius}=bombs.blast;
   if(ponds?.impact(center,1.35,1.05))sound.splash(center,1.4);
@@ -2085,7 +2137,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
     }
     const {blow,patch}=blastBlow(center,hit.point);
     if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
-    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,strike);
+    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,{strike,damage:bombDamage});
   }
   if(elder && !elder.dead) {
     for(const hit of elder.blastContacts(center,radius,staggerRadius)) {
@@ -2344,6 +2396,7 @@ function moveRunner(x: number, z: number, dt: number, airborne = flight) {
 
 function startObstacleCatch(obstacle: ObstacleStumble, normal: T.Vector2, airborne: boolean) {
   interruptWindup();
+  pistol?.cancel();
   releaseTurnPlant();
   const {foot, support} = catchFoot(obstacle.heading);
   stagger = {obstacle, foot, support, direction: normal, age: 0,
@@ -2368,6 +2421,7 @@ function advanceObstacleCatch(dt: number, landingSpeed?: number) {
 function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDirection?:T.Vector2, attackWeight?:StaggerImpact) {
   hurt = 1;
   clearBombCast();
+  pistol?.cancel();gait.pistol=undefined;
   const fatal = health === 0;
   // A fresh launch can catch the fighter on the ground or halfway through rising.
   // Lighter follow-ups deal damage while the current fall continues.
@@ -2781,7 +2835,7 @@ function updateHero(dt: number) {
       (phaseStep > 0 ? normalStep/phaseStep : 1);
     gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!pistol?.active && !gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -3000,9 +3054,15 @@ function updateHero(dt: number) {
       bombs.hand.visible=pose.holding;
     } else clearBombCast();
   }
+  gait.pistol=pistol?.poseAt(clock);
+  if(gait.pistol)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
   gait.wheelGuard = wheelingEnabled() && swing < 0 &&
     !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);
+  if(gait.pistol)pistol!.afterPose(clock,projectileBlock,origin=>{
+    sound.wheellock(origin);
+    return ++strikeNumber;
+  });
   if(bombCast && !bombCast.released){
     if(bombCast.elapsed>=bombCast.windup && flight && flight.arc.height>0)releaseBombCast();
     else hero.supportPalm(bombs.hand.position);
@@ -3283,7 +3343,7 @@ function updateEnemies(dt: number) {
       dx = player.x - p.x,
       dz = player.z - p.z,
       d = Math.max(0.01, Math.hypot(dx, dz));
-    if (verticalAimStudy() && !liveTargets()) {
+    if ((verticalAimStudy() && !liveTargets()) || (pistolStudy() && clock<ranksHoldUntil && !e.stagger)) {
       e.fig.throwPhase = e.cycle;
       e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
       poseHistory.sample(e.fig, dt);
@@ -3677,6 +3737,7 @@ function advanceWave(dt: number) {
       clearReward();
       hud();
       intermission=0;
+      if (pistolStudy()) spawnPistolRanks();
       if (standardRun() && wave===1) {
         spawnFirstPack();
         announceWave();
@@ -3758,6 +3819,12 @@ function reset() {
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();
   bombs.reset(standardRun() ? mainBlast : fixtureBlast);
+  if(pistolStudy() && !pistol){
+    pistol=new Wheellock<Enemy>(hero);
+    scene.add(pistol.effects.root);
+  }
+  pistol?.reset();gait.pistol=undefined;
+  delete game.dataset.pistol;game.style.removeProperty("--pistol-fill");
   clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
@@ -3772,11 +3839,11 @@ function reset() {
   sound.setCloak(false);
   el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
-  if (devFixtures && ridingStudy()) {
+  if (devFixtures && (ridingStudy() || pistolStudy())) {
     ridingOutfit ??= new RidingOutfit(hero);
     ridingToggle.ariaPressed = "true";
   }
-  ridingOutfit?.show(ridingStudy());
+  ridingOutfit?.show(ridingStudy() || pistolStudy());
   for (const d of deaths) d.dispose();
   deaths.length = 0;
   jostledHeads.clear();
@@ -3798,7 +3865,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !poseStudy() && !verticalAimStudy()){
+  if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -3860,7 +3927,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy() || pistolStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   updateGround(player.x,player.z);
@@ -3994,10 +4061,12 @@ function updateGameplayCamera(dt: number) {
   camera.position.lerp(desired,-Math.expm1(-dt*followRate));
   // Keep the user's orbit and lead the runner in the direction of travel.
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
+  // Frame the back of the firing lane above the controls, even on phones.
+  const ahead=lookAhead+.75*sprintView+(pistolStudy() && ownedRewards.has("wheellock") ? 2.2 : 0);
   desired.set(
-    player.x - (lookAhead+.75*sprintView)*sin + lead*velocity.x + Math.sin(phase*43)*shake,
+    player.x - ahead*sin + lead*velocity.x + Math.sin(phase*43)*shake,
     cameraAimHeight + lift + Math.cos(phase*56)*shake,
-    player.z - (lookAhead+.75*sprintView)*cos + lead*velocity.y,
+    player.z - ahead*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
   camera.lookAt(cameraTarget);
@@ -4068,6 +4137,7 @@ function renderFrame(now: number) {
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
+        pistol?.update(step,clock,enemies,pistolImpact);
         if(procession){
           if(meadow?.root.visible && !procession.departed){
             meadow.grid.press(player,0,0,.58,1,clock);

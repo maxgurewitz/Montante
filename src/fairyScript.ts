@@ -59,6 +59,7 @@ export const rewardWords = {
   "feather-cloak": reward("Feather cloak", "You can leap higher. Press Leap again in midair to climb. Hold it as you fall to glide and steer."),
   "sanguine-amethyst": reward("Sanguine amethyst", "Blood from your kills will flow back to heal you."),
   "gale-gloves": reward("Gale gloves", "Hold attack and keep circling the fighter with your mouse to spin your sword.", "Keep circling the attack stick to spin your sword."),
+  "wheellock": reward("Wheellock pistol", "Once the pistol is ready, strike toward the nearest foe from afar. The shot will pierce the ranks behind them."),
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
   "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
   "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),

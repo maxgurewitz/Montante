@@ -2211,6 +2211,14 @@ export class Figure {
       this.head.node.rotation.x-=.44*orbit;
       this.head.node.rotation.y+=whirl.direction*(.15+.19*Math.sin(stepAngle+.4))*orbit;
     }
+    const pistol=gait?.pistol;
+    if(pistol){
+      const {draw,reach,kick}=pistol;
+      hip.rotation.y+=.11*draw-.26*reach;
+      this.spine.node.rotation.y+=.18*draw-.49*reach+.13*kick;
+      this.spine.node.rotation.x+=.06*reach-.16*kick;
+      this.head.node.rotation.y+=.27*reach;
+    }
     const cast = gait?.bombCast;
     if (cast) {
       hip.position.x += .064*(cast.draw-cast.reach);
@@ -2753,7 +2761,7 @@ export class Figure {
         contact.x-=.21*sweep;
         contact.y+=.31*sweep;
         contact.z-=.15*(1-fitting.press);
-      } else if(fitting.kind==="cinder-bombs"){
+      } else if(fitting.kind==="cinder-bombs" || fitting.kind==="wheellock"){
         contact.x-=.10*sweep;
         contact.y+=.10*(1-fitting.press);
       }
@@ -2778,11 +2786,22 @@ export class Figure {
     }
     this.restoreSwordHand();
     const guardWeight=(1-.50*leftCatch)*(1-.28*engagement)*(1-.87*wheelWeight)*(1-overhead)*(1-evadeWeight)*(1-orbit)*
-      (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0));
+      (1-(guard?.weight??0))*(1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0));
     for(const swivel of this.swivels)swivel.opening=THREE.MathUtils.lerp(Math.PI,.85,Math.max(engagement,steering));
     solveLimb(this.arms[1], this.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,
       entry ? p=>entry.point(entry.elbow,p) : undefined,this.swivels[1]);
     const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
+    if(pistol){
+      const {draw,reach,kick,aim}=pistol;
+      const handAtBelt=this.spine.node.worldToLocal(pistol.grip.clone());
+      const line=new THREE.Vector3(.078,.008+.12*kick,-.573+.075*kick)
+        .applyAxisAngle(axisY,aim-this.root.rotation.y).applyQuaternion(inChest)
+        .add(this.arms[0].node.position);
+      handAtBelt.lerp(line,reach);
+      handAtBelt.x-=.12*Math.sin(Math.PI*reach);
+      support.lerp(handAtBelt,draw);
+      leftElbow.lerp(new THREE.Vector3(-.56,-1,.12),draw);
+    }
     if(pickup && !dock)support.lerp(this.spine.node.worldToLocal(pickup.target.clone()),pickup.weight);
     if(cast){
       // The left palm comes off the grip, scoops at the belt and opens downrange.

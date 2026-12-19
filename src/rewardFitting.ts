@@ -3,7 +3,7 @@ import type { Figure } from "./figures";
 import type { RewardId, RewardSlot } from "./bossRewards";
 import type { BombBelt } from "./bombBelt";
 
-type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs";
+type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs" | "wheellock";
 const ease=MathUtils.smootherstep, half=1.80, fastened=1.36;
 const gloveSetDown=.72, pressAt=fastened-.30;
 export const swordFitAt={"sanguine-amethyst":1.33,"grafted-point":1.30} as const;
@@ -15,6 +15,7 @@ export const fittingCues={
   "gale-gloves":[[gloveSetDown+pressAt,"fitGlove"],[gloveSetDown+half+pressAt,"fitGlove"]],
   "berserker-armbands":[[pressAt,"fitCuff"],[half+pressAt,"fitCuff"]],
   "feather-cloak":[[1.05,"fitFeathers"],[cloakFastened,"fitClasp"]],
+  "wheellock":[[.61,"fitSteelSlide"],[beltFastened-.16,"fitCord"],[beltFastened,"fitSteelSeat"]],
   "cinder-bombs":[[.61,"fitPots"],[beltFastened-.22,"fitCord"]],
   "sanguine-amethyst":[[swordFitAt["sanguine-amethyst"]-.07,"fitGem"]],
   "grafted-point":[[.75,"fitSteelSlide"],[swordFitAt["grafted-point"],"fitSteelSeat"]],
@@ -131,6 +132,34 @@ abstract class SingleFitting implements RewardFitting {
   }
   abstract update(t:number,hero:Figure):void;
   abstract finish(equipped:boolean):void;
+}
+
+export class PistolFitting extends SingleFitting {
+  readonly claimAt=beltFastened;
+  readonly doneAt=2.35;
+  private readonly rest;
+  private readonly palm=new Vector3();
+  private readonly turn=new Quaternion();
+  constructor(slot:RewardSlot,private readonly socket:Object3D){
+    const pistol=slot.model.children[0];
+    super(slot,new DressingPose("wheellock",socket,new Vector3()),pistol.position.clone());
+    this.rest={position:pistol.position.clone(), turn:pistol.quaternion.clone()};
+  }
+  update(t:number,hero:Figure){
+    if(t<.5 || t>=this.claimAt)return;
+    this.slot.inHand=true;
+    const {model}=this.slot, gun=model.children[0];
+    const grip=hero.supportPalm(this.palm).lerp(this.socket.getWorldPosition(this.pose.target),ease(t,1.55,this.claimAt));
+    gun.position.lerpVectors(this.rest.position,model.worldToLocal(grip),ease(t,.5,.69));
+    model.getWorldQuaternion(this.turn).invert();
+    this.turn.multiply(this.socket.getWorldQuaternion(gun.quaternion));
+    gun.quaternion.slerpQuaternions(this.rest.turn,this.turn,ease(t,.98,this.claimAt));
+  }
+  finish(){
+    const gun=this.slot.model.children[0];
+    gun.position.copy(this.rest.position);
+    gun.quaternion.copy(this.rest.turn);
+  }
 }
 
 export class BeltFitting extends SingleFitting {

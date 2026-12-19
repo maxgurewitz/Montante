@@ -350,7 +350,42 @@ export class GameSound {
     mixer.update(this.windLoop?.meter);
   }
 
+  private pistolReport?: AudioBuffer;
   private waveAir?: AudioBuffer;
+  // Render once at equip time. A dry snap, pressure pulse and turbulent
+  // blast arrive together, followed by much darker, scattered returns.
+  prepareWheellock(){
+    if(!this.context || this.pistolReport)return;
+    const rate=32000, buffer=this.context.createBuffer(1,Math.ceil(1.36*rate),rate);
+    const pcm=buffer.getChannelData(0);
+    let low=0, mid=0, rumble=0;
+    for(let i=0;i<pcm.length;i++){
+      const n=2*Math.random()-1, t=i/rate;
+      low+=.034*(n-low);
+      mid+=.29*(n-mid);
+      rumble+=.021*(low-rumble);
+      const snap=(n-mid)*1.6*Math.exp(-120*t);
+      const crack=(mid-low)*2.8*Math.exp(-30*t);
+      const pressure=Math.sin(2*Math.PI*(51*t+2.75*(1-Math.exp(-41*t))))*.73*Math.exp(-20*t);
+      const blast=(low*3.4+rumble*4.1)*Math.exp(-8*t);
+      pcm[i]=.91*Math.tanh(snap+crack+pressure+blast);
+    }
+    for(const [seconds,gain] of [[.046,.27],[.115,.19],[.182,.13],[.273,.078],[.41,.048]]){
+      const delay=Math.round(seconds*rate);
+      let echo=0;
+      for(let i=pcm.length-1;i>=delay;i--){
+        echo+=.26*(pcm[i-delay]-echo);
+        pcm[i]+=echo*gain;
+      }
+    }
+    this.pistolReport=buffer;
+  }
+  wheellock(at:Point){
+    if(!this.active || this.muted || this.context?.state!=="running")return;
+    this.prepareWheellock();
+    const report=this.pistolReport!;
+    this.mixer?.play("combat",report,0,report.duration,at,1.16,.97+Math.random()*.055);
+  }
   private pressureSound(ctx:AudioContext) {
     const rate=16000, buffer=ctx.createBuffer(1,Math.ceil(rate*.85),rate);
     const data=buffer.getChannelData(0);

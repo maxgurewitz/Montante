@@ -5,6 +5,7 @@ import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
 import { graftSections, pointCenter, swordPoint } from "./greatsword";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
+import { pistolOnCloth } from "./wheellockModel";
 import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
@@ -55,13 +56,14 @@ export const rewards=[
   {id:"feather-cloak", ...rewardWords["feather-cloak"], model:foldedFeatherCloak, footprint:[.84,.88]},
   {id:"sanguine-amethyst", ...rewardWords["sanguine-amethyst"], model:displayAmethyst, footprint:[.25,.28]},
   {id:"gale-gloves", ...rewardWords["gale-gloves"], model:displayGaleGloves, footprint:[.53,.48]},
+  {id:"wheellock", ...rewardWords.wheellock, model:pistolOnCloth, footprint:[.68,.21]},
   {id:"cinder-bombs", ...rewardWords["cinder-bombs"], model:displayCinderBombs, footprint:[.35,.33]},
   {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
   {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
-const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands"]);
+const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands","wheellock"]);
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>, guaranteed?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
@@ -271,6 +273,7 @@ export class BossRewards {
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
     for(const choice of rewards){
+      if(choice.id==="wheellock" && !import.meta.env.DEV && import.meta.env.MODE!=="qa")continue;
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
       const [width,length]=choice.footprint;
       // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
@@ -295,19 +298,19 @@ export class BossRewards {
     this.root.add(this.clods);
     this.open(owned,position,yaw,preview);
   }
-  openAtGameStart(owned:ReadonlySet<RewardId>,player:T.Vector3,facing:number) {
+  openAtGameStart(owned:ReadonlySet<RewardId>,player:T.Vector3,facing:number,only?:RewardId) {
     // The cloth extends back toward the fighter. Leave room to walk up
     // to its nearest edge even if the player stays still through the reveal.
     const forward=v(-Math.sin(facing),0,-Math.cos(facing));
     const site=player.clone().addScaledVector(forward,nearEdgeZ+openingCanvasGap);
-    this.open(owned,site,facing,"sanguine-amethyst");
+    this.open(owned,site,facing,"sanguine-amethyst",only);
     this.holdingOpeningShot=true;
   }
   openAfterBoss(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
     this.open(owned,position,yaw,guaranteed);
     this.victoryElapsed=0;
   }
-  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
+  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,only?:RewardId) {
     this.victoryElapsed=undefined;
     this.holdingOpeningShot=false;
     this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
@@ -317,7 +320,8 @@ export class BossRewards {
     this.reminderDue=offerReadyAt+reminderDelay;
     this.root.position.set(position.x,groundY,position.z);
     this.root.rotation.y=yaw;
-    this.choices=drawRewards(owned,guaranteed);
+    this.choices=only ? rewards.filter(item=>item.id===only && !owned.has(only) && this.inventory.has(only))
+      : drawRewards(owned,guaranteed);
     this.slots.length=0;
     for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
     for(const [i,choice] of this.choices.entries()) {
