@@ -14,7 +14,7 @@ import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
-export type VolumeChannel = "game" | "effects";
+export type VolumeChannel = "game" | "effects" | "music";
 type PondFoley = typeof import("./ponds").pondFoley;
 type SoundScene = "silent" | "menu" | "game";
 type Clip = keyof typeof clips;
@@ -86,7 +86,9 @@ export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
   private effects?: GainNode;
-  readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100};
+  private music?: GainNode;
+  score?: import("./ford").FordScore;
+  readonly volume: Record<VolumeChannel, number> = {game: 100, effects: 100, music: 60};
   private bank?: AudioBuffer;
   private pondFoley?:PondFoley;
   private pondBank?:AudioBuffer;
@@ -137,7 +139,7 @@ export class GameSound {
     private readonly sampleSurface:(x:number,z:number,out:GroundMix)=>GroundMix) {
     try { this.muted = readPreference(localStorage, "muted") === "1"; } catch { /* Optional storage. */ }
     try { this.creatureAirEnabled = readPreference(localStorage,"creature-air") !== "0"; } catch { /* Optional storage. */ }
-    for (const channel of ["game", "effects"] as const) {
+    for (const channel of ["game", "effects", "music"] as const) {
       try {
         const value = readPreference(localStorage, "volume-" + channel);
         if (value !== null && Number.isFinite(Number(value))) this.volume[channel] = Math.min(100, Math.max(0, Number(value)));
@@ -156,7 +158,7 @@ export class GameSound {
     if (!Number.isFinite(value)) return;
     const percent = Math.round(Math.min(100, Math.max(0, value)));
     this.volume[channel] = percent;
-    const bus = channel === "game" ? this.master : this.effects;
+    const bus = channel === "game" ? this.master : channel === "music" ? this.music : this.effects;
     if (bus && this.context) bus.gain.setTargetAtTime(channel==="game" && this.muted?0:percent/100, this.context.currentTime, .012);
     try { localStorage.setItem("montante-volume-"+channel, String(percent)); } catch { /* Optional storage. */ }
   }
@@ -242,6 +244,11 @@ export class GameSound {
         limiter.attack.value = .002;
         limiter.release.value = .11;
         effects.connect(trim).connect(limiter).connect(master).connect(ctx.destination);
+        if (import.meta.env.DEV || import.meta.env.MODE === "qa") {
+          this.music = ctx.createGain();
+          this.music.gain.value = this.volume.music / 100;
+          this.music.connect(trim);
+        }
         this.mixer = new SpatialMixer(ctx, effects, this.listener, this.viewYaw);
         this.mixer.setCreatureAir(this.creatureAirEnabled);
         this.effects = effects;
@@ -276,6 +283,7 @@ export class GameSound {
   }
 
   private stopAll() {
+    this.score?.pause();
     if(this.windLoop && this.context && this.fieldWind){
       const {source,gain,started}=this.windLoop, now=this.context.currentTime;
       this.windOffset=(this.windOffset+now-started)%this.fieldWind.duration;
@@ -302,6 +310,7 @@ export class GameSound {
   updateMix() {
     const ctx=this.context, mixer=this.mixer;
     if(this.scene === "silent" || this.muted || ctx?.state!=="running" || !mixer)return;
+    if(this.music) this.score?.update(this.music);
     if(this.fieldWind && !this.windLoop){
       const source=ctx.createBufferSource(), gain=ctx.createGain();
       source.buffer=this.fieldWind;

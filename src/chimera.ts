@@ -95,6 +95,7 @@ export class Chimera {
   private readonly headHp = headProfiles.map(profile=>profile.hp);
   readonly maximum = this.headHp.reduce((sum,hp)=>sum+hp,0);
   hp = this.maximum;
+  get entering() {return !!this.entrance;}
   get dead() { return this.hp===0; }
 
   private attackHead:ChimeraHead = Lion;

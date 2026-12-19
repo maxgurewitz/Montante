@@ -116,7 +116,7 @@
             <button id="new-run" hidden>New game</button>
             <button id="main-menu" hidden>Main menu</button>
           </div>
-          <div class="menu-preferences"><button type="button" id="settings-open">Settings</button><button type="button" id="sound-toggle" aria-label="Sound effects" aria-pressed="true">Sound on</button></div>
+          <div class="menu-preferences"><button type="button" id="settings-open">Settings</button><button type="button" id="music-scenes-open" hidden>Music scenes</button><button type="button" id="sound-toggle" aria-label="Sound effects" aria-pressed="true">Sound on</button></div>
           <small id="hint"><span class="touch-hint">Left stick to move · Right stick to attack · Leap to evade or vault</span><span class="desktop-hint">WASD to move · Aim with the mouse and left-click to attack · Space to leap</span><span class="touch-hint whirl-hint"> · Keep circling the attack stick for Whirlwind</span><span class="desktop-hint whirl-hint"> · Hold left click and keep circling the fighter for Whirlwind</span><span id="cloak-hint" hidden> · Leap again in midair · Hold to glide and steer</span></small>
         </div>
       </div>
@@ -130,6 +130,10 @@
         <input id="volume-game" type="range" min="0" max="100" step="1">
         <label for="volume-effects">Effects volume <output for="volume-effects"></output></label>
         <input id="volume-effects" type="range" min="0" max="100" step="1">
+        <div id="music-setting" hidden>
+          <label for="volume-music">Music volume <output for="volume-music"></output></label>
+          <input id="volume-music" type="range" min="0" max="100" step="1">
+        </div>
         <label class="setting-toggle">Outdoor monster voices <input id="creature-air" type="checkbox" checked></label>
         <div id="wheel-setting" hidden>
           <label class="setting-toggle">Wheeling sword style <input id="wheel-enabled" type="checkbox" checked></label>
@@ -139,6 +143,12 @@
           <input id="jackal-aim-lead" type="range" min="0" max="1" step="0.01">
         </div>
         <form method="dialog" class="menu-actions"><button autofocus>Done</button></form>
+      </dialog>
+      <dialog class="game-dialog" id="music-scenes" aria-labelledby="music-title">
+        <h2 id="music-title">The Ford</h2>
+        <p>Restart the music fixture at a scene</p>
+        <div class="menu-actions" id="music-options"></div>
+        <form method="dialog" class="menu-actions"><button>Cancel</button></form>
       </dialog>
       <dialog class="game-dialog" id="scenario-dialog" aria-labelledby="scenario-title">
         <h2 id="scenario-title">Choose a scenario</h2>

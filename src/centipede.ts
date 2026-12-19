@@ -201,6 +201,7 @@ export class CentipedeBoss {
   private readonly endKits:{head:ElderHead;tail:StingTail}[]=[];
   readonly deathPosition=v();
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
+  get entering() {return !!this.entrance;}
   get dead() {return this.bodies.every(b=>b.hp<=0);}
   get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
 

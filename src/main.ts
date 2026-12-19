@@ -286,7 +286,7 @@ settings.onkeydown = e => e.stopPropagation();
 const creatureAirToggle = el("creature-air") as HTMLInputElement;
 creatureAirToggle.checked = sound.creatureAirEnabled;
 creatureAirToggle.onchange = () => sound.setCreatureAir(creatureAirToggle.checked);
-for (const channel of ["game", "effects"] as const) {
+for (const channel of ["game", "effects", "music"] as const) {
   const control = el("volume-"+channel) as HTMLInputElement;
   const output = settings.querySelector('output[for="'+control.id+'"]') as HTMLOutputElement;
   control.value = String(sound.volume[channel]);
@@ -315,6 +315,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "music", label: "Music · The Ford", wave: 1 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
   { id: "footwork", label: "Footwork", wave: 2 },
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1 },
@@ -331,6 +332,7 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
+const ford = (import.meta.env.DEV || import.meta.env.MODE === "qa") ? await import("./ford") : undefined;
 const {Ponds,pondFoley}=await pondAssets;
 let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
@@ -349,7 +351,9 @@ let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // The comparison switch belongs to fixtures. Leaving a study must restore
 // the same guard, footwork and swing selection as the published game.
-const canCompareStyles = () => devFixtures && !!fixture;
+const musicStudy = () => devFixtures && fixture?.id==="music";
+const standardRun = () => !fixture || musicStudy();
+const canCompareStyles = () => devFixtures && !standardRun();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
@@ -582,6 +586,19 @@ const recorder=gameplayRecorder(canvas,sound,()=>{
     } : undefined,
   };
 });
+function musicScene() {
+  if (mode==="ready" || mode==="menu") return "title";
+  if (mode==="dying" || mode==="dead") return mode==="dead" || deathScene?.procession?.pulling ? "drag" : "fall";
+  if (isBossWave(wave)) {
+    const actor=encounterBoss();
+    if (!actor || actor.dead) return "victory";
+    return actor.entering ? "approach" : "battle";
+  }
+  if (reward) return "merchant";
+  if (intermission>0) return "healing";
+  if (wave>1 && isBossWave(wave-1)) return "reprise";
+  return wave%5===2 || wave%5===4 ? "hunt" : "wave";
+}
 function syncMediaScene(state: Mode) {
   recorder.sync(state);
   if (document.hidden) sound.setScene("silent");
@@ -589,10 +606,18 @@ function syncMediaScene(state: Mode) {
   else if (state === "playing" || state === "dying") sound.setScene("game");
   else sound.setScene("silent");
 }
-const ui = (state: Mode) => {
+const ui = (state: Mode, restartMusic=false) => {
   cancelRewardPress();
   if (state !== "playing") waveEntrance?.cancel();
   mode = state;
+  if (ford && musicStudy()) {
+    sound.score ??= new ford.FordScore();
+    if (state!=="paused") sound.score.follow(musicScene(),restartMusic);
+  } else if (sound.score) {
+    sound.score.pause();
+    sound.score=undefined;
+  }
+  el("music-setting").hidden = el("music-scenes-open").hidden = !musicStudy();
   syncMediaScene(state);
   game.dataset.mode = state;
   el("wheel-setting").hidden = !canCompareStyles();
@@ -869,7 +894,7 @@ function nextWave(staged = false) {
     addEnemy(2,player.x+2.5,player.z-9.5);
     queued-=2;
     spawnDelay=4;
-  }else if (!staged || fixture) spawnFirstPack();
+  }else if (!staged || !standardRun()) spawnFirstPack();
   if (!staged) announceWave();
   hud();
 }
@@ -1521,10 +1546,10 @@ function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   fixture = scenario;
   if (needsReset) reset();
-  if (!scenario) beginReward();
+  if (standardRun()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !footworkStudy()) announceWave();
-  ui("playing");
+  ui("playing",true);
 }
 function chooseScenario(scenario: typeof fixture) {
   if (mode === "menu" || mode === "paused") {
@@ -1541,14 +1566,52 @@ function requestNewGame() {
   if (devFixtures) scenarioDialog.showModal();
   else chooseScenario(fixture);
 }
+// These start real encounters so the scene picker also exercises the exits
+// from each cue, including the keeper, the post-wave refill and the drag.
+const musicDialog=el("music-scenes") as HTMLDialogElement;
+el("music-scenes-open").onclick=()=>musicDialog.showModal();
+musicDialog.onkeydown=e=>e.stopPropagation();
+if (devFixtures) {
+  const starts = [
+    ["merchant","Merchant",1],["wave","First wave",1],["healing","Healing",1],["hunt","The Hunt",2],
+    ["approach","Chimera",5],["victory","Victory",5],["reprise","Next wave",6],["fall","Death",2],
+  ] as const;
+  for(const [cue,label,atWave] of starts) {
+    const button=document.createElement("button");
+    button.textContent=label;
+    button.onclick=()=>{
+      musicDialog.close();
+      if (!musicStudy()) return;
+      reset(atWave);
+      if (cue==="merchant") beginReward();
+      else if (cue==="healing") {
+        queued=0;
+        setHealth(55);
+        advanceWave(1/60);
+      } else if (cue==="victory") {
+        stageBossAftermath(boss!);
+        dialogue.say(fairyWords.victory);
+      } else if (cue==="fall") {
+        const attacker=addEnemy(2,player.x+.6,player.z-1.7);
+        hurtHero(maxHealth/incomingDamageScale,attacker.fig.root,{strength:1});
+        return;
+      } else {
+        spawnFirstPack();
+        announceWave();
+      }
+      ui("playing",true);
+    };
+    el("music-options").append(button);
+  }
+}
 function launch() {
-  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || footworkStudy() || waterStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open || musicDialog.open) return;
+  if (mode === "ready" && (bakeStudy() || footworkStudy() || waterStudy() || musicStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
 function toggle() {
-  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
+  if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open || musicDialog.open) return;
   if (mode === "playing") ui("paused");
   else if (mode === "paused") launch();
 }
@@ -3532,7 +3595,7 @@ function advanceWave(dt: number) {
       clearReward();
       hud();
       intermission=0;
-      if (!fixture && wave===1) {
+      if (standardRun() && wave===1) {
         spawnFirstPack();
         announceWave();
       }
@@ -3574,9 +3637,9 @@ function clearEnemies() {
   struck.clear();
   waveStruck.clear();
 }
-function reset() {
+function reset(startWave = fixture?.wave ?? 1) {
   ponds?.dispose();
-  ponds=!fixture || waterStudy() ? new Ponds(terrainSeed,shadows,waterStudy()) : undefined;
+  ponds=standardRun() || waterStudy() ? new Ponds(terrainSeed,shadows,waterStudy()) : undefined;
   sound.setPond(ponds ? pondFoley : undefined);
   if(ponds)scene.add(ponds.mesh);
   pondEnemies.checked=true;
@@ -3588,7 +3651,7 @@ function reset() {
   stanceFreeze.textContent = "Freeze";
   cloak.visible = !footworkStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
-  const start = waveHour(fixture?.wave ?? 1);
+  const start = waveHour(startWave);
   const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
@@ -3603,7 +3666,7 @@ function reset() {
   gait.rage=0;
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();
-  bombs.reset(fixture ? fixtureBlast : mainBlast);
+  bombs.reset(standardRun() ? mainBlast : fixtureBlast);
   clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
@@ -3664,7 +3727,7 @@ function reset() {
   setHealth(maxHealth);
   kills = 0;
   killFlash.reset();
-  wave = (fixture?.wave ?? 1) - 1;
+  wave = startWave - 1;
   lastBossDefeated = undefined;
   spawnBag.length = 0;
   swing = -1;
@@ -3834,7 +3897,10 @@ function renderFrame(now: number) {
   const dt = Math.min(0.2, elapsed) * (practice && stanceSlow.ariaPressed === "true" ? .25 : 1);
   last = now;
   if (mode === "paused" || mode === "menu") {
-    if (!redraw) return;
+    if (!redraw) {
+      if (sound.score && mode==="menu") sound.updateMix();
+      return;
+    }
   } else if (elapsed < 2) {
     sampleSeconds += elapsed;
     sampleFrames++;
@@ -3955,6 +4021,7 @@ function renderFrame(now: number) {
   const skidWeight = mode === "playing" && !frozen && !flight && !knockdown ? gait.skid ?? 0 : 0;
   sound.skid(skidWeight && ponds?.wet(player.x,player.z) ? 0 : skidWeight,velocity.length()/sprintSpeed,
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
+  if (mode!=="paused") sound.score?.follow(musicScene());
   sound.updateMix();
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);

@@ -251,8 +251,7 @@ def room(y):
     return y + wet * 1.03
 
 
-def render():
-    mix = np.zeros((int((grid[-1] + 3.2) * SR), 2), dtype="f")
+def performance():
     rng = np.random.default_rng(109)
     previous = {}
     for n in sorted(notes, key=lambda event: event.at):
@@ -261,10 +260,14 @@ def render():
         start, out, pan = play(n, rng, connected)
         i = int((start + 0.34) * SR)
         a = np.pi / 4 * (1 + pan)
-        mix[i : i + len(out), 0] += out * np.cos(a)
-        mix[i : i + len(out), 1] += out * np.sin(a)
-    print(len(notes), "notes rendered", flush=True)
-    mix = room(mix)
+        yield n.at, i, out * np.cos(a), out * np.sin(a)
+
+
+def hall(mix):
+    return signal.sosfilt(signal.butter(2, 35, fs=SR, btype="highpass", output="sos"), room(mix), axis=0)
+
+
+def master(mix):
     # Keep the boss entrance hushed; save the largest swell for the
     # exchange just before the major resolution. Let the cello ebb away.
     shaping = [
@@ -309,7 +312,6 @@ def render():
         (109, -0.3),
         (112, -2.2),
     ]
-    mix = signal.sosfilt(signal.butter(2, 35, fs=SR, btype="highpass", output="sos"), mix, axis=0)
     # Slow broadband gain control, then catch only isolated peaks.
     hop = 441
     blocks = mix[: len(mix) // hop * hop].reshape(-1, hop * 2)
@@ -327,12 +329,24 @@ def render():
         )
         / 20
     )
-    mix *= np.interp(np.arange(len(mix)) / hop, np.arange(len(gain)), gain)[:, None]
+    envelope = np.interp(np.arange(len(mix)) / hop, np.arange(len(gain)), gain)
+    mix *= envelope[:, None]
     peaks = np.max(abs(mix[: len(mix) // hop * hop].reshape(-1, hop * 2)), axis=1)
     safety = np.maximum(1, gaussian_filter1d(maximum_filter1d(peaks, 16), 3) / 0.84)
-    mix /= np.interp(np.arange(len(mix)) / hop, np.arange(len(safety)), safety)[:, None]
+    correction = np.interp(np.arange(len(mix)) / hop, np.arange(len(safety)), safety)
+    mix /= correction[:, None]
     mix = np.tanh(mix * 1.23)
-    mix *= 0.858 / np.max(abs(mix))
+    trim = 0.858 / np.max(abs(mix))
+    return mix * trim, envelope / correction * 1.23, trim
+
+
+def render():
+    mix = np.zeros((int((grid[-1] + 3.2) * SR), 2), dtype="f")
+    for _, i, left, right in performance():
+        mix[i : i + len(left), 0] += left
+        mix[i : i + len(right), 1] += right
+    print(len(notes), "notes rendered", flush=True)
+    mix, _, _ = master(hall(mix))
     sf.write("The Ford.wav", mix, SR, subtype="PCM_24")
     print("Peak, RMS", abs(mix).max(), np.mean(mix**2) ** 0.5, flush=True)
 

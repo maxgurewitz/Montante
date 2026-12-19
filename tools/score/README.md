@@ -4,9 +4,17 @@
 
 This is an original score for an imagined run of Montante. It takes inspiration from the way Smetana develops a recurring melody through different scenes in *Vltava*. The player’s tune first emerges in the flutes, opens out in the strings and turns to D major after the Chimera falls. The next wave interrupts the resolution. As the body is dragged away, the cellos return to the tune and the flutes take us back to the title screen.
 
-The recording follows a fixed timeline. The game does not load it. Select a chapter to hear a transition. Switch between **Revised** and **First take** at any point to compare the same bar in the two arrangements. The player preserves your position as a fraction of that bar. The downloads follow the selected take.
+The listening page follows a fixed timeline. Select a chapter to hear a transition. Switch between **Revised** and **First take** at any point to compare the same bar in the two arrangements. The player preserves your position as a fraction of that bar. The downloads follow the selected take.
 
 The revised performance gives the cellos a countermelody, turns the hunt into a scherzo and passes the falling violin motif from bassoon to horn to violins when the Chimera attacks. A single oboe introduces the D major return. The [first take](../../public/music/the-ford/first/) is archived with its original tempo map. Its rendering scripts are in [commit 9643d43](https://github.com/maxgurewitz/Montante/tree/9643d43/tools/score).
+
+## Playing the score
+
+[Open the music fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=music). Use **Settings** to activate audio on the title screen and adjust the mix. **Music scenes** starts a fresh run at a chosen scene. The ordinary game and other scenarios do not load the score.
+
+The fixture follows actual play. Long fights alternate the string theme and the Hunt. The boss entrance gives way to the battle music when the creature can attack. The victory music resolves into the keeper’s dance if you linger. The blow that kills the player cuts the orchestra short. The cello joins the drag and the opening flute returns over the replay screen.
+
+[game_cues.py](game_cues.py) routes each note of the revised performance into a separate phrase before adding the hall sound. This preserves the end of each note without leaking the next section into a repeat. [ford.ts](../../src/ford.ts) schedules the next phrase using the written duration in `periods.json` so the room can continue ringing. MP3s are loaded and decoded as scenes approach.
 
 ## Editing
 
@@ -31,6 +39,8 @@ env/bin/python "$score/fetch.py"
 env/bin/python "$score/player.py"
 env/bin/python "$score/export.py"
 env/bin/python "$score/package_score.py"
+env/bin/python "$score/game_cues.py"
+cp ford/* "$score/../../src/ford/"
 cp the-ford.mp3 the-ford.mid the-ford.mxl recording.js "$dest/"
 ```
 
