@@ -8,6 +8,8 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
 
+[Listen to The Ford](https://maxgurewitz.github.io/Montante/music/the-ford/) · [Orchestral score and rendering notes](tools/score/)
+
 ## Play locally
 
 Use Node.js 22.12 or later and pnpm 10.

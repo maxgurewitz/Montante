@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1619">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Ccircle cx='24' cy='24' r='24' fill='%23e2c08b'/%3E%3Cpath fill='%230d1619' d='M22 3h4v11h10v3H26v19l-2 8-2-8V17H12v-3h10z'/%3E%3C/svg%3E">
+  <title>The Ford · Montante</title>
+  <link rel="stylesheet" href="score.css">
+  <script defer src="recording.js"></script>
+  <script defer src="listen.js"></script>
+  <script defer src="cover.js"></script>
+</head>
+<body>
+<main>
+  <section aria-labelledby="title">
+    <div class="cover">
+      <canvas width="1440" height="1120" aria-hidden="true"></canvas>
+      <div class="titles"><div class="eyebrow">Montante</div><h1 id="title">The Ford</h1></div>
+    </div>
+    <div class="player">
+      <audio src="the-ford.mp3" preload="metadata" aria-label="The Ford, full orchestra"></audio>
+      <button id="play" aria-label="Play" type="button">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M10 5l17 11-17 11z"/><path d="M7 6h6v20H7zm12 0h6v20h-6z"/>
+        </svg>
+      </button>
+      <div class="timeline">
+        <div class="wave">
+          <svg id="peaks" viewBox="0 0 432 100" preserveAspectRatio="none" aria-hidden="true">
+            <path id="remaining"/><path id="elapsed"/>
+          </svg>
+          <input type="range" min="0" step="0.05" value="0" aria-label="Seek within the recording">
+        </div>
+        <div class="times"><span id="clock">0:00</span><span id="end"></span></div>
+      </div>
+    </div>
+    <div class="caption">
+      <div id="current" aria-live="polite"></div>
+      <div id="detail"></div>
+    </div>
+    <nav aria-label="Download files">
+      <a href="the-ford.mp3" download>MP3</a><a href="the-ford.mid" download>MIDI</a><a href="the-ford.mxl" download>MusicXML</a>
+    </nav>
+  </section>
+  <section class="cues" aria-labelledby="chapters">
+    <header><h2 id="chapters">Orchestral study</h2><span>6/8</span></header>
+    <ol></ol>
+  </section>
+</main>
+</body>
+</html>

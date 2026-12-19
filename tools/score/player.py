@@ -1,0 +1,301 @@
+"""Off-line chamber orchestra player for The Ford. Requires the samples from fetch.py."""
+
+import re
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+from scipy import signal
+
+from score import SECTIONS, grid, key, notes, seconds
+
+SR = 44100
+# path, stage position, trim (dB)
+chairs = {
+    "fl": ("Woodwinds/Flute/susvib", -0.20, -2),
+    "fl2": ("Woodwinds/Flute/susNV", -0.07, -3),
+    "ob": ("Woodwinds/Oboe/Vib", 0.10, -3.0),
+    "cl": ("Woodwinds/Clarinet/susLong", -0.05, -1),
+    "bn": ("Woodwinds/Bassoon/sus", 0.26, -1.7),
+    "hn": ("Brass/F Horn/sus", -0.36, -1.0),
+    "hn2": ("Brass/F Horn/sus", -0.23, -1.7),
+    "tb": ("Brass/Tenor Trombone/sus", 0.33, -2.2),
+    "tr": ("Brass/Trumpet/sus", 0.16, -3.8),
+    "vn": ("Strings/Violin Section/susVib", -0.49, 0),
+    "v2": ("Strings/Violin Section/susVib", -0.19, -0.8),
+    "solo": ("Strings/Solo Violin/Arco Vib", -0.30, -3),
+    "va": ("Strings/Viola Section/susvib", 0.19, 0),
+    "vc": ("Strings/Cello Section/susvib", 0.45, 1.0),
+    "cb": ("Strings/Solo Contrabass/SusNV", 0.23, 1.8),
+    "hp": ("Strings/Harp", -0.55, -1.4),
+    "gl": ("Percussion/Glock", 0.4, -6.5),
+    "ti": ("Percussion/Timpani", -0.14, 3.6),
+    "bd": ("VSCO 1 Percussion/drums/bass", 0.05, 5.0),
+    "cy": ("VSCO 1 Percussion/varMetal/Cymbals/clash", 0.31, -4),
+    "roll": ("VSCO 1 Percussion/varMetal/Cymbals/susp", 0.27, -3),
+}
+
+
+@lru_cache(None)
+def files(part, art):
+    inst = Path("samples") / chairs[part][0]
+    if art in ["spic", "trem", "pizz"]:
+        name = art
+        if part in ("bn", "hn", "hn2"):
+            name = "stac"
+        if part == "vc" and art == "pizz":
+            name = "pizzT"
+        if part in ("vn", "v2"):
+            name = name.title()
+        inst = inst.with_name(name)
+    result = []
+    for path in sorted(inst.glob("*.wav")):
+        m = re.search("(?:^|_)([A-G]#?[0-8])_", path.stem + "_")
+        root = key(m[1]) + (0 if part in ("hp", "solo") else 12) if m else 0
+        if part == "ti":
+            root = [41.5, 46.9, 49.5, 52.4, 54.5][int(path.stem[7]) - 1]
+        v = re.search("_v([1-4])", path.stem)
+        result.append((root, int(v[1]) if v else 1, path))
+    assert result, (part, art, inst)
+    return result
+
+
+def fine_pitch(x, rate, n):
+    # Estimate player intonation from the first few harmonics, leaving vibrato intact.
+    a = x[round(0.18 * rate) : round(1.5 * rate)]
+    if len(a) < 0.32 * rate:
+        return 0
+    amp = abs(np.fft.rfft(a * np.hanning(len(a)), 131072))
+    cents = np.arange(-75, 76)
+    f = 440 * 2 ** ((n - 69 + cents * 0.01) / 12) * 131072 / rate
+    level = sum(np.interp(h * f, np.arange(len(amp)), amp) ** 1.35 / h**0.4 for h in range(1, 7))
+    return 0.01 * np.average(cents, weights=level + 0.00000001)
+
+
+@lru_cache(210)
+def material(path, root, short):
+    stereo, r = sf.read(str(path), always_2d=True, dtype="float32")
+    y = stereo.mean(axis=1)
+    win = int(0.012 * r)
+    amps = np.sqrt(np.mean(y[: len(y) // win * win].reshape(-1, win) ** 2, axis=1))
+    ref = np.percentile(amps[:125], 91) if not short else max(amps) * 0.66
+    onset = np.argmax(amps > ref * (0.08 if short else 0.18))
+    y = y[max(0, onset - 1) * win :].copy()
+    if not short:
+        y = signal.sosfilt(
+            signal.butter(
+                2, max(26, 440 * 2 ** ((root - 69) / 12) * 0.37), fs=r, btype="highpass", output="sos"
+            ),
+            y,
+        ).astype("f")
+        root += np.clip(fine_pitch(y, r, root), -0.27, 0.27)
+    return y / max(ref, 0.0001), r, root
+
+
+def pick(n, rng):
+    bank = files(n.part, n.art)
+    dist = min(abs(n.pitch - a) for a, _, _ in bank)
+    usable = [i for i in bank if abs(n.pitch - i[0]) <= dist + 0.01]
+    if n.part == "roll":
+        usable = [i for i in bank if ("roll2" in i[2].name) == (n.length >= 4)]
+    if n.part == "bd":
+        usable = [i for i in bank if ("_mp_" in i[2].name) == (n.power < 0.79)]
+    if len(usable) > 1:
+        level = max if n.power > rng.uniform(0.45, 0.64) else min
+        level = level(i[1] for i in usable)
+        usable = [i for i in usable if i[1] == level]
+    return usable[rng.integers(len(usable))]
+
+
+def play(n, rng, tied):
+    part = n.part
+    root, _, path = pick(n, rng)
+    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or n.art in ("spic", "pizz")
+    y, rate, tone = material(path, root, hit)
+    secs = seconds(n.at + n.length) - seconds(n.at)
+    pan, db = chairs[part][1:]
+    if part == "v2" and n.length == 0.5:
+        db += 1.7
+    if part == "ti":
+        db += 1.9
+    speed = rate / SR * 2 ** (((n.pitch - tone if root else 0) + rng.normal(0, 0.025)) / 12)
+    start = 0
+    if hit:
+        lead = 0.009
+        release = 0.07
+        if n.art == "spic":
+            secs = min(0.43, secs * 0.87 + 0.076)
+            db += 1.5
+        elif n.art == "pizz":
+            secs = min(0.81, secs + 0.27)
+            release = 0.19
+        else:
+            secs = secs + 0.9 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
+            release = 0.36
+        attack = 0.002
+    else:
+        strings = part in ("vn", "v2", "va", "vc", "cb", "solo")
+        # Overlapping bow changes and slurs. Take running notes from the
+        # sustained bow, to avoid repeating a slow downbow every semiquaver.
+        if tied or secs < 0.38:
+            attack = min(secs * 0.52, 0.088 if strings else 0.053)
+            start = rng.uniform(0.32, 1.24)
+            lead = attack * 0.69
+        else:
+            attack = min(secs * 0.44, 0.105 if strings else 0.065)
+            lead = attack * 0.8
+            if n.art == "accent":
+                attack = 0.029
+            if n.art == "trem":
+                start = 0.19
+        release = min(0.19, secs * 0.34) if n.art != "accent" else 0.072
+        if n.art == "accent":
+            secs *= 0.86
+        if n.art == "trem":
+            db -= 1.6
+    delay = seconds(n.at) - lead + rng.normal(0, 0.010 if n.length >= 1 else 0.005)
+    dur = min((len(y) - start * rate) / speed / SR - 0.003, secs + lead + release)
+    t = np.arange(int(dur * SR)) / SR
+    assert len(t), path
+    out = np.interp(t * SR * speed + start * rate, np.arange(len(y)), y)
+    if not hit:
+        # Shape each note as one breath, with a quiet swell rather than a gate.
+        env = np.sin(0.5 * np.pi * np.minimum(1, t / attack)) ** 2
+        u = t / dur
+        env *= 1 - (0.10 + 0.17 * min(1, dur)) * (0.5 + 0.5 * np.cos(2 * np.pi * u))
+        if n.art == "accent":
+            env *= 1 + 0.44 * np.exp(-t / 0.12)
+        out *= env
+        if n.power < 0.7:
+            out = signal.lfilter([0.33, 0.40, 0.27], [1], out)
+    else:
+        out *= np.minimum(1, t / attack)
+    out *= np.sin(0.5 * np.pi * np.minimum(1, (dur - t) / release)) ** 2
+    # Keep the recorded timbre, controlling large loudness changes at sample splits.
+    energy = np.sqrt(np.mean(out * out))
+    trim = np.clip(0.72 / max(energy, 0.005), 0.57, 1.7) ** 0.78 if not hit else 1.0
+    return (
+        delay,
+        out * (10 ** (db / 20) * n.power * trim * rng.uniform(0.953, 1.048)),
+        pan + rng.normal(0, 0.035),
+    )
+
+
+def room(y):
+    # Short asymmetric early reflections and a diffuse tail that darkens
+    # over time. Cross-feed lets each chair excite both sides of the hall.
+    rng = np.random.default_rng(245)
+    t = np.arange(round(SR * 3.65)) / SR
+    wet = np.zeros_like(y)
+    for a in range(2):
+        for b in range(2):
+            early = np.zeros(len(t))
+            for i, d in enumerate([0.016, 0.022, 0.033, 0.042, 0.061, 0.075, 0.09]):
+                early[int((d + rng.uniform(-0.004, 0.004) + 0.007 * (a != b)) * SR)] = (
+                    0.108 - 0.009 * i
+                ) * rng.choice([-1, 1])
+            seed = rng.normal(size=len(t))
+
+            def band(hz, seed=seed):
+                return signal.sosfilt(signal.butter(2, hz, fs=SR, output="sos"), seed)
+
+            late = (
+                0.68 * band(4500) * np.exp(-t * 3.7)
+                + 0.56 * band(1700) * np.exp(-t * 2.65)
+                + 0.15 * seed * np.exp(-t * 5.3)
+            )
+            late *= np.clip((t - 0.031) / 0.050, 0, 1)
+            ir = early + late * 0.25 / np.sqrt(np.sum(late**2))
+            wet[:, a] += signal.oaconvolve(y[:, b], ir.astype("f"))[: len(y)]
+    return y + wet * 1.06
+
+
+def render():
+    mix = np.zeros((int((grid[-1] + 3.2) * SR), 2), dtype="f")
+    rng = np.random.default_rng(109)
+    previous = {}
+    for n in sorted(notes, key=lambda event: event.at):
+        connected = previous.get(n.part, 0) == n.at and n.at > 0 and n.at / 6 not in SECTIONS
+        previous[n.part] = n.at + n.length
+        start, out, pan = play(n, rng, connected)
+        i = int((start + 0.34) * SR)
+        a = np.pi / 4 * (1 + pan)
+        mix[i : i + len(out), 0] += out * np.cos(a)
+        mix[i : i + len(out), 1] += out * np.sin(a)
+    print(len(notes), "notes rendered", flush=True)
+    mix = room(mix)
+    # Keep the boss entrance hushed; save the largest swell for the
+    # exchange just before the major resolution. Let the cello ebb away.
+    shaping = [
+        (0, -1),
+        (4, 0),
+        (7, -1),
+        (9, -0.6),
+        (14, 0),
+        (16, 0.7),
+        (19, -0.5),
+        (24, 0.8),
+        (28, 0),
+        (32, -0.6),
+        (36, 0),
+        (40, -0.5),
+        (47, 0.4),
+        (51, 1),
+        (52, -1.75),
+        (55, -1),
+        (57, 0.6),
+        (58, -2),
+        (59, -1),
+        (60, 1.05),
+        (63, 0),
+        (64, 0.48),
+        (67, 0),
+        (68, -0.4),
+        (72, 0.18),
+        (76, 0.7),
+        (79, 0.25),
+        (82, 1.3),
+        (84, 1.0),
+        (88, -0.75),
+        (91, -0.7),
+        (92, 0),
+        (96, 0.4),
+        (99, 1.25),
+        (100, 1.45),
+        (101, 0),
+        (103, 0.38),
+        (107, 0.5),
+        (109, 1.7),
+        (112, 0.1),
+    ]
+    mix = signal.sosfilt(signal.butter(2, 35, fs=SR, btype="highpass", output="sos"), mix, axis=0)
+    # Slow broadband gain control, then catch only isolated peaks.
+    hop = 441
+    blocks = mix[: len(mix) // hop * hop].reshape(-1, hop * 2)
+    rms = np.sqrt(np.mean(blocks**2, axis=1))
+    from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+
+    follow = gaussian_filter1d(maximum_filter1d(rms, 24), 32)
+    gain = 0.134 / np.median(follow[follow > np.max(follow) * 0.024])
+    gain *= np.maximum(1, follow * gain / 0.085) ** (-0.47)
+    gain *= 10 ** (
+        np.interp(
+            np.arange(len(gain)) * hop / SR,
+            [seconds(b * 6) + 0.34 for b, _ in shaping],
+            [v for _, v in shaping],
+        )
+        / 20
+    )
+    mix *= np.interp(np.arange(len(mix)) / hop, np.arange(len(gain)), gain)[:, None]
+    peaks = np.max(abs(mix[: len(mix) // hop * hop].reshape(-1, hop * 2)), axis=1)
+    safety = np.maximum(1, gaussian_filter1d(maximum_filter1d(peaks, 16), 3) / 0.84)
+    mix /= np.interp(np.arange(len(mix)) / hop, np.arange(len(safety)), safety)[:, None]
+    mix = np.tanh(mix * 1.23)
+    mix *= 0.858 / np.max(abs(mix))
+    sf.write("The Ford.wav", mix, SR, subtype="PCM_24")
+    print("Peak, RMS", abs(mix).max(), np.mean(mix**2) ** 0.5, flush=True)
+
+
+if __name__ == "__main__":
+    render()
