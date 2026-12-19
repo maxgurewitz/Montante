@@ -135,7 +135,7 @@ def write_score():
                 obj.articulations.append(m.articulations.Staccato())
             if n.art == "ten":
                 obj.articulations.append(m.articulations.Tenuto())
-            if n.art == "lift":
+            if n.art in ("lift", "portato"):
                 obj.articulations.append(m.articulations.DetachedLegato())
             if n.art == "accent":
                 obj.articulations.append(m.articulations.Accent())

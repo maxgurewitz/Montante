@@ -94,7 +94,9 @@ def material(path, root, short):
 
 
 def sampled_short(n):
-    return n.art == "spic" or (n.art == "stacc" and n.part in ("vn", "v2", "va", "vc", "hn", "hn2", "bn"))
+    return n.art in ("spic", "portato") or (
+        n.art == "stacc" and n.part in ("vn", "v2", "va", "vc", "hn", "hn2", "bn")
+    )
 
 
 def pick(n, rng):
@@ -114,6 +116,17 @@ def pick(n, rng):
     return usable[rng.integers(len(usable))]
 
 
+def bow_onset(samples):
+    """Find the first clear bow sound in the opening 150 ms of a stroke."""
+    frame = round(SR * 0.004)
+    count = min(len(samples) // frame, 38)
+    if not count:
+        return 0.0
+    frames = samples[: count * frame].reshape(count, frame)
+    power = np.mean(frames**2, axis=1)
+    return np.argmax(power > 0.09 * power.max()) * frame / SR
+
+
 def play(n, rng, tied):
     part = n.part
     root, _, path = pick(n, rng)
@@ -127,10 +140,17 @@ def play(n, rng, tied):
         db += 1.9
     speed = rate / SR * 2 ** (((n.pitch - tone if root else 0) + rng.normal(0, 0.025)) / 12)
     start = 0
+    strings = part in ("vn", "v2", "va", "vc", "cb", "solo")
     if hit:
         lead = 0.009
         release = 0.07
-        if sampled_short(n):
+        attack = 0.002
+        if n.art == "portato":
+            # Keep the bounce, letting the bow ring as it lifts.
+            attack = 0.044
+            release = min(0.09, secs * 0.64)
+            db -= 2.65
+        elif sampled_short(n):
             # Let a bow bounce clear of the next stroke, even at full tempo.
             release = min(0.038, secs * 0.43)
             db += 0.25 if part in ("vn", "va", "v2", "vc") else 1.45
@@ -139,9 +159,7 @@ def play(n, rng, tied):
         else:
             secs = secs + 0.58 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
             release = 0.36
-        attack = 0.002
     else:
-        strings = part in ("vn", "v2", "va", "vc", "cb", "solo")
         # Only continue a bow/breath inside a slur. A lift or a written
         # rest gives the next note a fresh attack, even at the same pitch.
         if n.art in ("stacc", "accent"):
@@ -186,7 +204,14 @@ def play(n, rng, tied):
             out = signal.lfilter([0.33, 0.40, 0.27], [1], out)
     else:
         out *= np.minimum(1, t / attack)
+        if n.art == "portato":
+            out *= 1 - 0.48 * (t / dur) ** 1.7
     out *= np.sin(0.5 * np.pi * np.minimum(1, (dur - t) / release)) ** 2
+    if strings and 36 <= n.at / 6 < 52:
+        # In the Hunt, keep short bows and the longer answering strokes
+        # together with the winds. Preserve a little natural anticipation.
+        offset = bow_onset(out) - lead
+        delay -= offset - np.clip(offset, -0.010, 0.004)
     # Keep the recorded timbre, controlling large loudness changes at sample splits.
     energy = np.sqrt(np.mean(out * out))
     trim = np.clip(0.72 / max(energy, 0.005), 0.57, 1.7) ** 0.64 if not hit else 1.0

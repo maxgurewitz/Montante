@@ -109,6 +109,8 @@ class Note:
         """Sounding length before release, in eighths, shared with the MIDI."""
         if self.art == "stacc":
             return min(self.length * 0.36, 0.63)
+        if self.art == "portato":
+            return self.length * 0.67
         if self.art == "spic":
             return min(self.length * 0.55, 0.91)
         if self.art == "pizz":
@@ -128,7 +130,7 @@ def put(part, b, t, d, n, p, art="leg"):
 
 def line(part, b, melody, p, art="leg", octave=0):
     """Bar separator |, duration in eighths, optional articulation and +/~ dynamics."""
-    marks = {"!": "stacc", "_": "ten", ",": "lift", "^": "accent"}
+    marks = {"!": "stacc", "=": "portato", "_": "ten", ",": "lift", "^": "accent"}
     for j, bar in enumerate(melody.split("|")):
         a = 0
         vol = p[j] if isinstance(p, list) else p
@@ -136,7 +138,7 @@ def line(part, b, melody, p, art="leg", octave=0):
             accent = 1.13 ** (s.count("+") - s.count("~"))
             token = s.rstrip("+~")
             stroke = marks.get(token[-1], art)
-            pitch, _, duration = token.rstrip("!_,^").partition(":")
+            pitch, _, duration = token.rstrip("".join(marks)).partition(":")
             d = float(duration or "1")
             if pitch != "-":
                 put(part, b + j, a, d, key(pitch) + octave * 12, vol * accent, stroke)
@@ -250,7 +252,7 @@ voicings = {
 chords = {k: list(map(key, v.split())) for k, v in voicings.items()}
 
 
-def current(b, h, p):
+def current(b, h, p, viola_bow="stacc"):
     # Six bows to a group. Sometimes the answering half bars are left to
     # the woodwinds. The last note of each slur lifts clear of the next.
     c = chords[h]
@@ -267,7 +269,7 @@ def current(b, h, p):
         art = "lift" if i % 6 == 5 else "leg"
         put("v2", b, i / 2, 0.5, pitch, p * (1, 0.80, 0.84, 0.93, 0.72, 0.58)[i % 6], art)
     for i in (1, 2, 4) if b % 2 else (1, 4, 5):
-        put("va", b, i, 1, c[1 if i in (1, 4) else 2], p * 0.84, "stacc")
+        put("va", b, i, 1, c[1 if i in (1, 4) else 2], p * 0.84, viola_bow)
 
 
 # First strain. The melody takes its time over a descending bass. Its
@@ -375,6 +377,7 @@ line("va", 33, "D4:4, -:2 | Bb3:4 -:2 | C#4:2, -:4", 0.113)
 put("gl", 32, 2, 2, "D6", 0.085)
 
 
+# In the Hunt, = marks a softly separated portato bow.
 # A scherzo. The opening leap passes between the cellos and the first
 # violins. The middle parts dart in and out of the gaps between calls.
 def drums(b, pitch, p, beats=(0,)):
@@ -390,8 +393,8 @@ line(
     "vc",
     36,
     """
- F3:2.5_ E3:.5 D3! - A2! | A3:2, - D4:2 C4! | Bb3:2, - G3:1.5 A3:.5 Bb3! | A3:2^ -:3 A2! |
- F3:2.5_ E3:.5 D3:2 F3! | A3:1.5 C4:.5 - F4:2 E4, | D4:2 C4! Bb3! A3! G3! | A3:3_ E3, - A2!
+ F3:2.5_ E3:.5 D3=~ - A2=~ | A3:2, - D4:2 C4= | Bb3:2, - G3:1.5 A3:.5 Bb3= | A3:2.5, -:2.5 A2=~ |
+ F3:2.5_ E3:.5 D3:2 F3= | A3:1.5 C4:.5 - F4:2 E4, | D4:2 C4= Bb3=~ A3= G3=~ | A3:3_ E3:1.5, -:.5 A2=
 """,
     [0.44, 0.39, 0.41, 0.35, 0.49, 0.45, 0.53, 0.46],
 )
@@ -399,8 +402,8 @@ line(
     "vn",
     36,
     """
- -:3 A4! D5:.5 E5:.5 F5! | -:3 A5! G5! F5! | D5:1.5 C5:.5 Bb4! - D5! G5! | E5:2, - C#5! - E5! |
- D5:3_ - D5! E5! | F5:2 A5! C6:2_ A5, | Bb5:3_ A5! G5! D5! | E5:1.5 D5:.5 C#5:2, - A4
+ -:3 A4= D5:.5 E5:.5 F5=~ | -:3 A5= G5=~ F5=~ | D5:1.5 C5:.5 Bb4= - D5= G5= | E5:2.5, -:.5 C#5:1.5=~ -:.5 E5= |
+ D5:3.5_ -:.5 D5= E5= | F5:2 A5= C6:2_ A5, | Bb5:3_ A5= G5=~ D5=~ | E5:1.5 D5:.5 C#5:2.5, -:.5 A4
 """,
     [0.283, 0.315, 0.29, 0.304, 0.39, 0.44, 0.49, 0.36],
 )
@@ -419,13 +422,13 @@ line(
 line(
     "v2",
     36,
-    "- A4! - - F4! - | - F4! A4! -:3 | - D4! - - Bb4! - | - E4! -:4 | - F4! - - Bb4! - | - F4! A4! - F4! A4! | - D4! G4! - D4! G4! | E4:3, -:3",
+    "- A4= - - F4= - | - F4= A4= -:3 | - D4= - - Bb4= - | - E4= -:4 | - F4= - - Bb4= - | - F4= A4= - F4= A4= | - D4= G4= - D4= G4= | E4:3, -:3",
     0.232,
 )
 line(
     "va",
     36,
-    "- D4! F4! - - D4! | - A3! D4! -:3 | - Bb3! - - D4! - | - C#4! -:4 | - D4! - - F4! - | - C4! D4! - C4! F4! | - Bb3! D4! - Bb3! D4! | C#4:2, -:4",
+    "- D4= F4= - - D4= | - A3= D4= -:3 | - Bb3= - - D4= - | - C#4= -:4 | - D4= - - F4= - | - C4= D4= - C4= F4= | - Bb3= D4= - Bb3= D4= | C#4:2, -:4",
     0.22,
 )
 line("hn", 40, "-:3 Bb3:2 D4, | C4:2, - A3:2, - | G3:2 Bb3 D4:2, - | C#4:2, -:4", 0.24)
@@ -442,21 +445,21 @@ line(
     "vn",
     44,
     """
- F5:1.5 E5:.5 D5! -:2 A5 | G5:1.5 F5:.5 E5! -:2 C6 | Bb5:2_ A5 F5! D5! F5! | E5:1.5 F5:.5 G5 A5:2_ E5, |
- G5:2 F5! D5 G5 Bb5, | A5 G5 F5 E5! D5! Bb4! | C#5 E5 G5 Bb5:1.5_ A5:.5 G5 | A5:1.5^ -:4.5
+ F5:1.5 E5:.5 D5:1.5= -:1.5 A5 | G5:1.5 F5:.5 E5:1.5= -:1.5 C6 | Bb5:2_ A5 F5= D5= F5= | E5:1.5 F5:.5 G5 A5:2_ E5, |
+ G5:2 F5= D5 G5 Bb5, | A5 G5 F5 E5= D5= Bb4= | C#5 E5 G5 Bb5:1.5_ A5:.5 G5 | A5:2.5^ -:3.5
 """,
     [0.446, 0.48, 0.53, 0.49, 0.55, 0.54, 0.66, 0.66],
 )
 line(
     "vc",
     44,
-    "D3^ - A3! D4:1.5 C4:.5 A3! | C3^ - G3! C4:1.5 Bb3:.5 G3! | Bb2:2, - D3! F3! Bb3! | A2:2, - C#3! E3! A3! | G2:2, - Bb2 D3 G3 | E3! G3! Bb3! D4:2, - | C#4:1.5^ Bb3:.5 G3:2^ E3! C#3! | A2:1.5^ -:4.5",
+    "D3^ - A3= D4:1.5 C4:.5 A3= | C3^ - G3= C4:1.5 Bb3:.5 G3= | Bb2:2, - D3= F3= Bb3= | A2:2, - C#3= E3= A3= | G2:2, - Bb2 D3 G3 | E3= G3= Bb3= D4:2, - | C#4:1.5^ Bb3:.5 G3:2^ E3= C#3= | A2:2.5^ -:3.5",
     0.428,
 )
 line(
     "cb",
     44,
-    "D2:2, -:4 | C2:2, -:4 | Bb1:2, -:4 | A1:2, -:4 | G2:2, -:4 | E2:2, -:4 | C#2:3^ -:3 | A1:1.5^ -:4.5",
+    "D2:2, -:4 | C2:2, -:4 | Bb1:2, -:4 | A1:2, -:4 | G2:2, -:4 | E2:2, -:4 | C#2:3^ -:3 | A1:2.5^ -:3.5",
     0.26,
 )
 line(
@@ -473,7 +476,7 @@ line(
 )
 line("fl", 48, "Bb5:3_ A5! G5! F5! | E5 G5 Bb5 D6:2 C6! | Bb5 A5 G5 E5 G5 Bb5 | A5:1.5^ -:4.5", 0.276)
 for j, h in enumerate(["d", "c", "b", "a", "g", "e", "dim"]):
-    current(44 + j, h, 0.29 + 0.016 * j)
+    current(44 + j, h, 0.29 + 0.016 * j, "portato")
 drums(50, "A2", 0.344, (3, 5))
 drums(51, "A2", 0.51)
 
