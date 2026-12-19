@@ -95,7 +95,12 @@ export class EnemyProjectiles {
     vertexShader:`varying vec2 p; void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec2 p; void main(){gl_FragColor=vec4(.035,.026,.025,.42*(1.-smoothstep(.15,1.,length(p))));}`,
   });
-  constructor(private readonly dirt?:GroundDirt) {}
+  constructor(private readonly dirt?:GroundDirt) {
+    // Include both shots and their shadows in the initial scene compile.
+    this.acquire("rock",this.root.position,0);
+    this.acquire("greatarrow",this.root.position,0);
+    this.clear();
+  }
   get active() {return this.shots.some(shot=>shot.mesh.visible && shot.embeddedFor===0);}
   private acquire(kind:ProjectileKind,from:T.Vector3,damage:number) {
     let shot=this.shots.find(s=>s.kind===kind && !s.mesh.visible && !s.wake?.visible);

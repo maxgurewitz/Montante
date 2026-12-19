@@ -78,7 +78,7 @@ import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
 import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnSlot, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
-import { ImpactPrograms } from "./impactPrograms";
+import { creatureSurfaces, ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
 import { FordScore, fieldMusic, entranceSeconds as scoredEntranceSeconds } from "./ford";
@@ -158,7 +158,7 @@ const slamWave = new SlamWave();
 const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at),
   {player:hero.root.position, targets:bombTargets});
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
-let vultureAcid: VultureAcid | undefined;
+const vultureAcid = new VultureAcid((at,first)=>sound.acidSplash(at,first));
 const playerBeforeStep = new T.Vector3();
 const observedPlayerVelocity = new T.Vector2();
 const shotOrigin = new T.Vector3();
@@ -3547,10 +3547,7 @@ function updateEnemies(dt: number) {
       }
     }
     if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
-      if(!vultureAcid) {
-        vultureAcid=new VultureAcid((at,first)=>sound.acidSplash(at,first));
-        scene.add(vultureAcid.mesh);
-      }
+      if (!vultureAcid.mesh.parent) scene.add(vultureAcid.mesh);
       beak.getWorldPosition(shotOrigin);
       sound.updateAcidSpray(p,beak,acidStart*vultureSpit.interval);
       for(let i=acidStart;i<acidEnd;i++) vultureAcid.emit(shotOrigin,e.aimPoint,e.acidCast,e.damage,i);
@@ -3632,7 +3629,7 @@ function advanceWave(dt: number) {
     }
     return;
   }
-  if (enemies.length || enemyProjectiles.active || vultureAcid?.active || (boss && !boss.dead)) return;
+  if (enemies.length || enemyProjectiles.active || vultureAcid.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && !isBossWave(wave)) {
     healing.start(health, waveHealTarget(wave, health, maxHealth), "wave");
   }
@@ -3645,7 +3642,7 @@ function advanceWave(dt: number) {
 }
 function clearEnemies() {
   enemyProjectiles.clear();
-  vultureAcid?.clear();
+  vultureAcid.clear();
   for (const { fig } of enemies) {
     sound.endEnemyWindup(fig.root.position);
     scene.remove(fig.root);
@@ -3822,8 +3819,8 @@ let redraw = true;
 // A texture can finish while the paused battlefield is still visible.
 enemyImageLoads.onUpgrade = (path,texture) => {
   // A slow connection can deliver the full coat after the loading screen.
-  // Upload on arrival so entering view never has to upload the boss atlases.
-  if (path.startsWith("./chimera-")) renderer.initTexture(texture);
+  // Upload on arrival instead of waiting for a creature to enter view.
+  if (path.startsWith("./chimera-") || path.startsWith("./creatures/")) renderer.initTexture(texture);
   redraw = true;
 };
 function resize() {
@@ -3979,7 +3976,7 @@ function renderFrame(now: number) {
           observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
           observedPlayerVelocity.y+=((player.z-playerBeforeStep.z)/step-observedPlayerVelocity.y)*blend;
         }
-        vultureAcid?.advance(step,playerBeforeStep,player,projectileBlock,acidHit);
+        vultureAcid.advance(step,playerBeforeStep,player,projectileBlock,acidHit);
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
@@ -4074,15 +4071,27 @@ async function prepareCombat() {
   await paintLoadingProgress(60);
   const programs = [
     impactPrograms.prepareBattlefield(hero, trees, slamWave.mesh, healing.sparks, bombs.burst.smoke, bombs.burst.shards, bombs.burst.nails, rageSteam.mesh),
-    impactPrograms.prepareBoss(actor.bones),
-    shadows.prepareBoss(renderer,actor),
+    resolve.prepare(vultureAcid.mesh,scene,camera),
+    // Sword and arrow wakes composite directly onto the screen.
+    renderer.compileAsync(wind.scene,camera),
     atmosphere.ready,
   ];
+  // Build one temporary rig per species while the battlefield shaders link.
+  // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
+  const surfaces = creatureSurfaces(actor.bones);
+  const previews: Figure[] = [];
+  for (let form = 0; form < bestiary.length; form++) {
+    const fig = new Figure(true,form);
+    previews.push(fig);
+    surfaces.push(...creatureSurfaces(fig.bones));
+    await paintLoadingProgress(60 + Math.round(12 * (form + 1) / bestiary.length));
+  }
+  programs.push(impactPrograms.prepareCreatures(surfaces), shadows.prepareCreatures(renderer,surfaces));
   let prepared = 0;
   await Promise.all(programs.map(async task => {
     await task;
     prepared++;
-    loadingProgress(60 + Math.round(20 * prepared / programs.length));
+    loadingProgress(72 + Math.round(8 * prepared / programs.length));
   }));
   // The lift adds a spotlight, which also changes the world materials' programs.
   await paintLoadingProgress(85);
@@ -4091,7 +4100,8 @@ async function prepareCombat() {
   finally { rewardStage.close(); }
   await paintLoadingProgress(94);
   finishShaderPreparation();
-  resolve.primeMeshes(actor.bones.map(({node})=>node.children[0] as T.Mesh),scene,camera,spareSprays.flatMap(spill=>spill.meshes));
+  resolve.primeMeshes(surfaces,scene,camera,spareSprays.flatMap(spill=>spill.meshes));
+  for (const fig of previews) fig.dispose();
   shadows.update(renderer,hero,enemies,actor);
   last=performance.now();
   renderFrame(last);

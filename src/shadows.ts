@@ -80,10 +80,10 @@ export class FigureShadows {
   }
 
   private readonly shadowPrograms = new Map<string, THREE.ShaderMaterial>();
-  prepareBoss(renderer: THREE.WebGLRenderer, boss: Caster) {
+  prepareCreatures(renderer: THREE.WebGLRenderer, meshes: readonly THREE.Mesh[]) {
     const group = new THREE.Group(), geometry = new THREE.BufferGeometry();
-    for (const {node} of boss.bones) {
-      const source = casterMesh(node).material as THREE.ShaderMaterial;
+    for (const mesh of meshes) {
+      const source = mesh.material as THREE.ShaderMaterial;
       for (const cut of [false,true]) {
         const material = this.material(source);
         if (cut) material.defines.CUT_SECTION=1;

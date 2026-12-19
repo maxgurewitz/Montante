@@ -42,6 +42,7 @@ import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
+import { prepareSkinCells } from "./skinCells";
 import { elbowBind, gloveBindYaw, humanFit as body } from "./humanFit";
 import { buildHeroPart, buildSwordPoint, type HeroPart } from "./heroSurface";
 import { amethystSeat } from "./swordAmethyst";
@@ -111,7 +112,12 @@ const parts = new Map<string, { mesh: THREE.Mesh; users: number }>();
 function acquire(key: string, useDistanceLod: boolean, draw: () => Splat[]) {
   let part = parts.get(key);
   if (!part) {
-    part = { mesh: cloud(draw(), useDistanceLod, key.startsWith("enemy")), users: 0 };
+    const enemy = key.startsWith("enemy");
+    const mesh = cloud(draw(), useDistanceLod, enemy);
+    if (enemy) prepareSkinCells(mesh.geometry);
+    // Reserve one reference for each loaded bestiary part. The keys only
+    // depend on species and anatomy, never on the random spawn variant.
+    part = { mesh, users: enemy ? 1 : 0 };
     parts.set(key, part);
   }
   part.users++;

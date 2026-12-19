@@ -8,6 +8,25 @@ import { endGrainDefines, struckTreeDefines, type TreeField } from "./trees";
 
 type Defines = T.ShaderMaterial["defines"];
 
+// Severing uses the full surface. Standing creatures can also draw a
+// reduced mesh with its own buffers and a different joint material.
+export function creatureSurfaces(bones: readonly { node: T.Group }[]) {
+  const meshes: T.Mesh[] = [];
+  for (const { node } of bones) {
+    const surface = node.children[0] as T.Mesh;
+    meshes.push(surface);
+    for (const child of surface.children) {
+      if (!(child instanceof T.LOD)) continue;
+      for (const { object } of child.levels) {
+        if (object instanceof T.Mesh &&
+            (object.geometry !== surface.geometry || object.material !== surface.material))
+          meshes.push(object);
+      }
+    }
+  }
+  return meshes;
+}
+
 // Three releases a linked program with its last material. Keep one small mesh
 // per impact variant so the next wound or fallen tree can reuse it across runs.
 export class ImpactPrograms {
@@ -39,18 +58,16 @@ export class ImpactPrograms {
       }
       this.splat(group,{...base.defines,FIGHTER_BLOOD:1,...(blade ? {BLADE_BLOOD:1} : {})});
     }
-    for (const base of [{BEAST_SURFACE:1},{BEAST_SURFACE:1,REBUILT_CREATURE:1},
-      {BEAST_SURFACE:1,JACKAL_COAT:1},{BEAST_SURFACE:1,JACKAL_COAT:1,CHIMERA_GAZE:1},
-      {BEAST_SURFACE:1,REBUILT_CREATURE:1,JACKAL_COAT:1}]) {
-      this.splat(group,base);
-      this.splat(group,{...base,...injuryDefines});
-    }
     this.splat(group,{LIQUID_BLOOD:1});
     this.splat(group,{BLOODIED_TISSUE:1});
     this.splat(group,{EXPOSED_ORGAN:1});
     this.splat(group,{BLOODIED_BONE:1});
     const timber = trees.slots[0].model.material;
-    this.splat(group,{...timber.defines,...struckTreeDefines});
+    const scarred: Defines = {...timber.defines,...struckTreeDefines};
+    this.splat(group,scarred);
+    // The stump loses its canopy bake when the crown separates.
+    const {TREE_TRANSFER, ...stump} = scarred;
+    this.splat(group,stump);
     this.splat(group,endGrainDefines);
     for (const mesh of effects) {
       const preview = mesh.clone(false);
@@ -63,10 +80,12 @@ export class ImpactPrograms {
     return this.resolve.prepare(group,this.scene,this.camera);
   }
 
-  prepareBoss(bones: readonly {node:T.Group}[]) {
+  prepareCreatures(meshes: readonly T.Mesh[]) {
     const group = new T.Group();
-    for (const {node} of bones) {
-      const base = (node.children[0] as T.Mesh).material as T.ShaderMaterial;
+    // Use the source materials so gaze, fur, articulated joints and any
+    // future species-specific features get their exact wound programs.
+    for (const mesh of meshes) {
+      const base = mesh.material as T.ShaderMaterial;
       this.splat(group,base.defines);
       this.splat(group,{...base.defines,...injuryDefines});
     }
