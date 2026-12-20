@@ -4,7 +4,7 @@ import { bestiary } from "./bestiary";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
 
-export const pistolStats={cooldown:6, aimSeconds:.5, near:3.8, range:16, cone:20*Math.PI/180, speed:84, damage:2} as const;
+export const pistolStats={cooldown:6, aimSeconds:1.5, near:3.8, range:16, cone:20*Math.PI/180, speed:84, damage:2} as const;
 type Target={fig:{root:T.Object3D; form:number}};
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
@@ -139,9 +139,9 @@ export class Wheellock<E extends Target>{
       this.target.y+=T.MathUtils.clamp(bestiary[draw.foe.fig.form].hip,.74,1.22);
     }
     pose.aim=Math.atan2(p.x-this.target.x,p.z-this.target.z);
-    // Draw, extend and settle the sights before the lock releases.
+    // Keep the draw brisk, then track the target at full extension until firing.
     pose.draw=ease(t,0,.15)*(1-ease(t,seatedAt,doneAt));
-    pose.reach=ease(t,.14,reportAt-.11)*(1-ease(t,reportAt+.17,seatedAt));
+    pose.reach=ease(t,.14,.39)*(1-ease(t,reportAt+.17,seatedAt));
     pose.kick=ease(t,reportAt,reportAt+.045)*(1-ease(t,reportAt+.045,reportAt+.19));
     return pose;
   }

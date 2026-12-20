@@ -61,7 +61,7 @@ function equippedGun(){
 }
 
 test("moving during the draw lowers the pistol without spending a shot, even just before release",()=>{
-  for(const at of [0,.075,.25,.499]){
+  for(const at of [0,.075,.25,.5,1,1.499]){
     const gun=equippedGun(), enemies=[foe(-5)];
     assert.ok(gun.begin(0,0,enemies));
     gun.poseAt(at);
@@ -70,7 +70,7 @@ test("moving during the draw lowers the pistol without spending a shot, even jus
     gun.cancelAim(at);
     gun.cancelAim(at+.04);
     assert.equal(gun.lifting,false);
-    for(const now of [at+.06,at+.18,.75]){
+    for(const now of [at+.06,at+.18,1.75]){
       gun.poseAt(now);
       gun.afterPose(now,()=>1,assert.fail);
       gun.update(.2,now,enemies,assert.fail);
@@ -79,36 +79,40 @@ test("moving during the draw lowers the pistol without spending a shot, even jus
       assert.ok(gun.pose.reach<=reach);
     }
     assert.equal(gun.active,false);
-    assert.ok(gun.begin(.8,0,enemies));
+    assert.ok(gun.begin(1.8,0,enemies));
   }
 });
 
-test("a fresh attack can interrupt lowering and fires once after a full half second",()=>{
+test("a fresh attack can interrupt lowering and fires once after 1.5 seconds of aiming",()=>{
   const gun=equippedGun(), enemies=[foe(-5),foe(-10)];
   assert.ok(gun.begin(0,0,enemies));
   gun.poseAt(.2);
   gun.cancelAim(.2);
-  assert.ok(gun.begin(.25,0,enemies));
+  const start=.25, fireAt=start+1.5;
+  assert.ok(gun.begin(start,0,enemies));
   let reports=0;
   const frame=now=>{
     gun.poseAt(now);
     gun.afterPose(now,()=>1,()=>++reports);
   };
-  frame(.749);
+  frame(start+.5);
   assert.equal(gun.pose.reach,1);
   assert.equal(reports,0);
-  frame(.75);
+  frame(fireAt-.001);
+  assert.equal(gun.pose.reach,1);
+  assert.equal(reports,0);
+  frame(fireAt);
   assert.equal(reports,1);
-  assert.equal(gun.remaining(.75),pistolStats.cooldown);
-  gun.cancelAim(.751);
-  frame(.80);
+  assert.equal(gun.remaining(fireAt),pistolStats.cooldown);
+  gun.cancelAim(fireAt+.001);
+  frame(fireAt+.05);
   assert.ok(gun.pose.kick>.9);
   gun.cancel();
   const hits=[];
-  gun.update(.2,.95,enemies,e=>hits.push(e));
+  gun.update(.2,fireAt+.2,enemies,e=>hits.push(e));
   assert.deepEqual(hits,enemies);
   assert.equal(reports,1);
-  assert.equal(gun.remaining(1),pistolStats.cooldown-.25);
+  assert.equal(gun.remaining(fireAt+.25),pistolStats.cooldown-.25);
 });
 
 test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
@@ -121,7 +125,7 @@ test("only a discharged ball spends the cooldown and a tree truncates the wake a
   const weapon=gun.socket.children[0];
   assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
   let reports=0;
-  for(let i=0;i<120;i++){
+  for(let i=0;i/90<pistolStats.aimSeconds+.8;i++){
     const now=.2+i/90;
     gun.poseAt(now);
     gun.afterPose(now,()=>.5,origin=>{
@@ -136,8 +140,9 @@ test("only a discharged ball spends the cooldown and a tree truncates the wake a
   assert.equal(reports,1);
   assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
   assert.deepEqual(hits,[enemies[0]]);
-  assert.equal(gun.begin(2,0,enemies),false);
-  assert.equal(gun.begin(1+pistolStats.cooldown,0,enemies),true);
+  const ready=.2+pistolStats.aimSeconds+pistolStats.cooldown;
+  assert.equal(gun.begin(ready-.01,0,enemies),false);
+  assert.equal(gun.begin(ready,0,enemies),true);
   gun.reset();
   assert.equal(gun.active,false);
   assert.equal(gun.effects.root.visible,false);
