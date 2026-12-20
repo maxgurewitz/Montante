@@ -206,7 +206,10 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){
         p.y+=liftOpening.w;
       }else if(canvasClearing.z>0.){
-        p.y=mix(p.y,modelMatrix[3].y-.04,canvasPress(root,.23));
+        // Taller plumes can lean or project over the cloth from farther
+        // away. Taper their full silhouette, including the wind offset.
+        float press=canvasPress(root,.23+.78*size);
+        p=mix(p,vec3(root.x,modelMatrix[3].y-.04,root.y),press);
       }
       // Sample the same projected mask as the ground, once per vertex.
       vec2 shadowUV=(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5;
