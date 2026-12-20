@@ -35,6 +35,15 @@ test("only a distant nearest enemy in the requested direction triggers a draw",(
   assert.equal(pistolTarget(v(),pistolStats.cone+.01,[far]),undefined);
 });
 
+test("the wheellock reaches a third closer without changing its far limit",()=>{
+  const near=3.8*2/3, edge=foe(-near), closer=foe(-3), far=foe(-16);
+  assert.equal(pistolTarget(v(),0,[edge]),edge);
+  assert.equal(pistolTarget(v(),0,[closer,far]),closer);
+  assert.equal(pistolTarget(v(),0,[closer,foe(-near+.001)]),undefined);
+  assert.equal(pistolTarget(v(),0,[far]),far);
+  assert.equal(pistolTarget(v(),0,[foe(-16.001)]),undefined);
+});
+
 test("one ball pierces the line once per target, even across long frames and enemy removal",()=>{
   const front=foe(-3), middle=foe(-4), rear=foe(-8), side=foe(-6,1.7), behind=foe(2), beyond=foe(-10.1);
   const enemies=[front,middle,rear,side,behind,beyond];
