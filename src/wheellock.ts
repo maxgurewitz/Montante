@@ -9,6 +9,7 @@ type Target={fig:{root:T.Object3D; form:number}};
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
+const drawnDepth=1.4;
 
 // Choose the nearest opponent BEFORE testing the cone. A foe at the
 // player's back in melee range must still leave the sword available.
@@ -57,19 +58,19 @@ export class Wheellock<E extends Target>{
   private readonly mount=new T.Group();
   readonly socket=new T.Group();
   readonly effects=new PowderShot(pistolStats.speed);
-  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,aim:0,seat:0};
+  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,aim:0,seat:0,sightPitch:0,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly rest=new T.Quaternion().setFromEuler(new T.Euler(0,-1.56,.12));
   private readonly turn=new T.Quaternion();
   private readonly aim=new T.Quaternion();
   private readonly palm=new T.Vector3();
   private readonly target=new T.Vector3();
-  // A slight cant presents the steel wheel to the overhead camera.
-  private readonly cant=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI+.40);
+  // Hold the lock upright so the sights sit directly above the hand.
+  private readonly upright=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),Math.PI);
   private round?:PistolRound<E>;
   private drawing?:{
     foe:E;
     start:number;
-    fired?:{at:number;pitch:number;yawOffset:number};
+    fired?:{at:number;yawOffset:number};
     lower?:{start:number;reach:number;draw:number};
   };
   private readyAt=0;
@@ -154,7 +155,10 @@ export class Wheellock<E extends Target>{
     const t=now-draw.start;
     this.target.copy(draw.foe.fig.root.position);
     this.target.y+=T.MathUtils.clamp(bestiary[draw.foe.fig.form].hip,.74,1.22);
-    pose.aim=Math.atan2(p.x-this.target.x,p.z-this.target.z);
+    const dx=p.x-this.target.x,dz=p.z-this.target.z;
+    pose.aim=Math.atan2(dx,dz);
+    // Keep a shoulder-level presentation even against short, close targets.
+    pose.sightPitch=T.MathUtils.clamp(Math.atan2(this.target.y-p.y-1.76,Math.hypot(dx,dz)),-.18,-.07);
     // Keep the draw brisk, then track the target at full extension until firing.
     pose.draw=ease(t,0,.15);
     pose.reach=ease(t,.14,.39);
@@ -170,16 +174,15 @@ export class Wheellock<E extends Target>{
     // Scale about the palm, only after the weapon clears the belt. The
     // muzzle transform below also carries the flash and smoke out with it.
     const raised=ease(reach,.06,.85);
-    this.gun.scale.set(1+.46*raised,1+.30*raised,1+.40*raised);
+    this.gun.scale.set(1+.46*raised,1+.30*raised,1+(drawnDepth-1)*raised);
     const dx=this.palm.x-this.target.x,dz=this.palm.z-this.target.z;
-    const pitch=draw.fired?.pitch ?? Math.atan2(this.target.y-this.palm.y-muzzle.z*this.gun.scale.z,Math.hypot(dx,dz));
     const yaw=draw.fired ? this.hero.root.rotation.y+draw.fired.yawOffset : Math.atan2(dx,dz);
-    this.aim.setFromEuler(new T.Euler(Math.PI/2+pitch+.39*kick,yaw,0,"YXZ")).multiply(this.cant);
+    this.aim.setFromEuler(new T.Euler(Math.PI/2+this.pose.sightPitch+.39*kick,yaw,0,"YXZ")).multiply(this.upright);
     this.socket.getWorldQuaternion(this.turn).invert().multiply(this.aim);
     this.gun.quaternion.identity().slerp(this.turn,reach);
     if(this.pose.seat)this.gun.rotateX(-.21*this.pose.seat);
     if(!this.lifting || now<draw.start+pistolStats.aimSeconds)return;
-    draw.fired={at:now,pitch,yawOffset:yaw-this.hero.root.rotation.y};
+    draw.fired={at:now,yawOffset:yaw-this.hero.root.rotation.y};
     this.readyAt=now+pistolStats.cooldown;
     const origin=this.gun.localToWorld(muzzle.clone());
     const direction=this.target.clone().sub(origin);

@@ -207,7 +207,7 @@ export interface RunPose {
   strideScale?: number;
   whirl?: Whirlwind;
   galeEntry?: WhirlwindEntry;
-  pistol?: {grip:Vector3;draw:number;reach:number;kick:number;aim:number;seat:number};
+  pistol?: {grip:Vector3;draw:number;reach:number;kick:number;aim:number;seat:number;sightPitch:number;sightHeight:number};
   bombCast?: { draw:number; reach:number; aim:number };
   glide?: number;
   landingReach?: number;

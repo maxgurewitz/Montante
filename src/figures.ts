@@ -2213,12 +2213,19 @@ export class Figure {
     }
     const pistol=gait?.pistol;
     if(pistol){
-      const {draw,reach,kick,seat}=pistol;
-      hip.rotation.y+=.11*draw-.26*reach;
-      this.spine.node.rotation.y+=.18*draw-.49*reach+.13*kick;
-      this.spine.node.rotation.x+=.06*reach-.16*kick-.09*seat;
-      this.head.node.rotation.y+=.27*reach+.25*seat;
-      this.head.node.rotation.x-=.30*seat;
+      const {draw,reach,kick,seat,aim,sightPitch}=pistol;
+      // Turn the left shoulder into the shot regardless of which guard
+      // the sword was in. Look down the sights independently of the chest.
+      const chest=this.spine.node, head=this.head.node;
+      hip.rotation.y=THREE.MathUtils.lerp(hip.rotation.y+.11*draw,-.32,reach);
+      chest.rotation.y=THREE.MathUtils.lerp(chest.rotation.y+.18*draw,-.55,reach)+.13*kick;
+      chest.rotation.x=THREE.MathUtils.lerp(chest.rotation.x,-.15,reach)+.10*kick-.09*seat;
+      chest.rotation.z=THREE.MathUtils.lerp(chest.rotation.z,-.045,reach);
+      head.rotation.y+=.25*seat;
+      head.rotation.x-=.30*seat;
+      const gaze=new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(sightPitch,aim-this.root.rotation.y,.22,"YXZ"));
+      head.quaternion.slerp(hip.quaternion.clone().multiply(chest.quaternion).invert().multiply(gaze),reach);
     }
     const cast = gait?.bombCast;
     if (cast) {
@@ -2573,6 +2580,7 @@ export class Figure {
       blade.lerp(new THREE.Vector3(Math.sin(bladeBearing),pitch,-Math.cos(bladeBearing)).normalize(),orbit).normalize();
     }
     if(cast)blade.lerp(new THREE.Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
+    if(pistol)blade.lerp(new THREE.Vector3(.78,.51,.36).normalize(),pistol.reach).normalize();
     const guard=impact?.guard;
     if (guard) {
       blade.lerp(new THREE.Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
@@ -2685,6 +2693,9 @@ export class Figure {
       if (leadDelta.length() > reach)
         wrist.copy(leadDelta.setLength(reach).add(this.arms[1].node.position));
     }
+    // Carry the sword low and outside the extended pistol arm.
+    if(pistol)wrist.lerp(new THREE.Vector3(.19,-.35,-.19).applyQuaternion(inChest)
+      .add(this.arms[1].node.position),pistol.reach);
     const lowWheel = wheel && blade.y < 0;
     if ((special && a >= cutStart) || lowWheel) {
       const handHeight =
@@ -2793,11 +2804,20 @@ export class Figure {
       entry ? p=>entry.point(entry.elbow,p) : undefined,this.swivels[1]);
     const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
     if(pistol){
-      const {draw,reach,kick,aim}=pistol;
+      const {draw,reach,kick,aim,sightPitch,sightHeight}=pistol;
       const handAtBelt=this.spine.node.worldToLocal(pistol.grip.clone());
-      const line=new THREE.Vector3(.078,.008+.12*kick,-.573+.075*kick)
-        .applyAxisAngle(axisY,aim-this.root.rotation.y).applyQuaternion(inChest)
-        .add(this.arms[0].node.position);
+      // Solve the grip in the aiming frame. The leading eye is just behind
+      // the sights, with a little elbow flex left to absorb the recoil.
+      const shoulder=this.arms[0].node.position;
+      const yaw=aim-this.root.rotation.y;
+      const eye=new THREE.Vector3(-.034,.128,-.067).applyQuaternion(this.head.node.quaternion)
+        .add(this.head.node.position).sub(shoulder).applyQuaternion(torso).applyAxisAngle(axisY,-yaw);
+      const span=this.forearms[0].node.position.length()+hand.length()-.0025;
+      const across=clamp(eye.x,-.05,.20);
+      const rise=clamp(eye.y-sightHeight+(span+eye.z)*Math.tan(sightPitch),-.025,.045);
+      const forward=Math.sqrt(span*span-across*across-rise*rise);
+      const line=new THREE.Vector3(across,rise+.12*kick,-forward+.075*kick)
+        .applyAxisAngle(axisY,yaw).applyQuaternion(inChest).add(shoulder);
       handAtBelt.lerp(line,reach);
       handAtBelt.x-=.12*Math.sin(Math.PI*reach);
       support.lerp(handAtBelt,draw);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Group, Vector3 } from "three";
+import { Group, Texture, TextureLoader, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, pistolTarget, pistolStats, PistolRound, Wheellock;
@@ -59,6 +59,36 @@ test("one ball pierces the line once per target, even across long frames and ene
   assert.equal(round.advance(.15,enemies,hit),false);
   assert.deepEqual(hits,[front,middle,rear]);
   assert.equal(pistolStats.damage,2);
+});
+
+test("either sword guard settles into a straight shoulder-height aim down the barrel",async t=>{
+  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const hero=new Figure(false,0);
+  t.after(()=>hero.dispose());
+  const gun=new Wheellock(hero), weapon=gun.socket.children[0];
+  gun.equip();
+  for(const side of [-1,1])for(const range of [2.54,5,15]){
+    const yaw=side*.8;
+    hero.root.rotation.y=yaw;
+    assert.ok(gun.begin(0,yaw,[foe(-range*Math.cos(yaw),-range*Math.sin(yaw))]));
+    const pistol=gun.poseAt(1);
+    hero.animate(1,0,-1,side,0,{phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0,wheelGuard:true,pistol});
+    gun.afterPose(1,()=>1,assert.fail);
+    const shoulder=hero.arms[0].node.getWorldPosition(v());
+    const hand=hero.supportPalm(v()), elbow=hero.forearms[0].node.getWorldPosition(v());
+    const length=shoulder.distanceTo(elbow)+elbow.distanceTo(hand);
+    assert.ok(shoulder.distanceTo(hand)>.99*length);
+    assert.ok(Math.abs(hand.y-shoulder.y)<.05);
+    assert.ok(hand.distanceTo(weapon.getWorldPosition(v()))<.001);
+    const eye=hero.head.node.localToWorld(v(-.034,.128,-.067));
+    const gaze=hero.head.node.localToWorld(v(-.034,.128,-1.067)).sub(eye);
+    const breech=weapon.localToWorld(v(0,-.105,.079));
+    const bore=weapon.localToWorld(v(0,-.497,.079)).sub(breech).normalize();
+    assert.ok(gaze.dot(bore)>.995);
+    assert.ok(eye.sub(breech).cross(bore).length()<.09);
+    gun.cancel();
+  }
 });
 
 function equippedGun(supportPalm=p=>p.set(0,1,0)){
