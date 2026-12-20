@@ -61,10 +61,10 @@ test("one ball pierces the line once per target, even across long frames and ene
   assert.equal(pistolStats.damage,2);
 });
 
-function equippedGun(){
+function equippedGun(supportPalm=p=>p.set(0,1,0)){
   const root=new Group(), hip=new Group(), thigh=new Group();
   thigh.name="thigh-left";hip.add(thigh);root.add(hip);
-  const gun=new Wheellock({root,bones:[{node:hip}],supportPalm:p=>p.set(0,1,0)});
+  const gun=new Wheellock({root,bones:[{node:hip}],supportPalm});
   gun.equip();
   return gun;
 }
@@ -124,6 +124,44 @@ test("a fresh attack can interrupt lowering and fires once after 1.5 seconds of 
   assert.equal(gun.remaining(fireAt+.25),pistolStats.cooldown-.25);
 });
 
+test("recovery follows the moving belt, seats the pistol, and releases the hand after one second",()=>{
+  const gun=equippedGun(p=>p.copy(gun.pose.grip));
+  const weapon=gun.socket.children[0], enemies=[foe(-6)];
+  let reports=0;
+  // A late simulation tick must still give a full second after the actual shot.
+  const fired=1.53125;
+  const frame=age=>{
+    gun.poseAt(fired+age);
+    gun.afterPose(fired+age,()=>1,()=>++reports);
+  };
+  assert.ok(gun.begin(0,0,enemies));
+  frame(0);
+  assert.equal(gun.recovering,true);
+  gun.cancelAim(fired+.1);
+  frame(.35);
+  assert.ok(gun.pose.reach>0 && gun.pose.reach<1);
+  gun.socket.parent.rotation.y=1.2;
+  gun.socket.parent.position.set(2,0,3);
+  frame(.57);
+  assert.ok(gun.pose.draw===1 && gun.pose.reach===0);
+  assert.ok(weapon.position.y>.1 && weapon.position.z>.07);
+  assert.ok(weapon.getWorldPosition(v()).distanceTo(gun.pose.grip)<.001);
+  frame(.78);
+  assert.equal(weapon.position.length(),0);
+  assert.equal(weapon.quaternion.w,1);
+  assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
+  assert.equal(gun.pose.draw,1);
+  frame(.90);
+  assert.ok(gun.pose.draw>0 && gun.pose.draw<1);
+  frame(.999);
+  assert.equal(gun.recovering,true);
+  frame(1);
+  assert.equal(gun.active,false);
+  assert.equal(gun.recovering,false);
+  assert.equal(gun.remaining(fired+1),pistolStats.cooldown-1);
+  assert.equal(reports,1);
+});
+
 test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
   const gun=equippedGun(), enemies=[foe(-5),foe(-12)];
   assert.ok(gun.begin(0,0,enemies));
@@ -134,7 +172,7 @@ test("only a discharged ball spends the cooldown and a tree truncates the wake a
   const weapon=gun.socket.children[0];
   assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
   let reports=0;
-  for(let i=0;i/90<pistolStats.aimSeconds+.8;i++){
+  for(let i=0;i/90<pistolStats.aimSeconds+pistolStats.recoverySeconds+.1;i++){
     const now=.2+i/90;
     gun.poseAt(now);
     gun.afterPose(now,()=>.5,origin=>{

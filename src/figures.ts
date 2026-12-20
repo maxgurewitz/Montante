@@ -2213,11 +2213,12 @@ export class Figure {
     }
     const pistol=gait?.pistol;
     if(pistol){
-      const {draw,reach,kick}=pistol;
+      const {draw,reach,kick,seat}=pistol;
       hip.rotation.y+=.11*draw-.26*reach;
       this.spine.node.rotation.y+=.18*draw-.49*reach+.13*kick;
-      this.spine.node.rotation.x+=.06*reach-.16*kick;
-      this.head.node.rotation.y+=.27*reach;
+      this.spine.node.rotation.x+=.06*reach-.16*kick-.09*seat;
+      this.head.node.rotation.y+=.27*reach+.25*seat;
+      this.head.node.rotation.x-=.30*seat;
     }
     const cast = gait?.bombCast;
     if (cast) {

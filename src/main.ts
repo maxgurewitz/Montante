@@ -1369,7 +1369,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function canStartAction() {
-  return mode === "playing" && !bakeStudy() && !poseFrozen() && !reward?.waitingForOpeningLift;
+  return mode === "playing" && !bakeStudy() && !poseFrozen() && !reward?.waitingForOpeningLift && !pistol?.recovering;
 }
 function leap() {
   if (!canStartAction()) return;
