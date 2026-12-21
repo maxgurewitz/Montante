@@ -48,7 +48,7 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 ## QA fixtures
 
-Open [Next dawn](https://maxgurewitz.github.io/Montante/qa/?fixture=next-dawn), press **New game** and stand still. You start with one hit point at dusk. After the pack drags you away, choose **Play again?** to watch the blood fade overnight. At sunrise the fighter returns to the fallen sword, picks it up and meets the reward giver on the same field. Choose an item to play from the first wave with full health.
+Open [Next dawn](https://maxgurewitz.github.io/Montante/qa/?fixture=next-dawn), press **New game** and stand still. You start with one hit point at dusk. After the pack drags you away, choose **Play again?** to watch the blood fade overnight. Each night the surrounding landscape gets a fresh seed, preserving the small clearing around the fallen sword. At sunrise the fighter walks back to retrieve it and meets the reward giver. Add `&seed=7189` to keep a fixed world for comparisons. Choose an item to play from the first wave with full health.
 
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 

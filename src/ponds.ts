@@ -6,6 +6,7 @@ import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
+import type { ReturnSite } from "./worldSeed";
 import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
 import { PondSpray } from "./pondSpray";
 import url from "./pond-foley.mp3?url";
@@ -244,8 +245,8 @@ export class Ponds {
       }
     }
   }
-  constructor(seed:number,shadows:FigureShadows,study=false){
-    this.layout=new PondLayout(seed,study);
+  constructor(seed:number,shadows:FigureShadows,study=false,clearing?:ReturnSite){
+    this.layout=new PondLayout(seed,study,clearing);
     for(const tex of [this.atlas,this.eddies,this.bed]){
       tex.minFilter=tex.magFilter=T.LinearFilter;
       tex.wrapS=tex.wrapT=T.RepeatWrapping;

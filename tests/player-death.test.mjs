@@ -290,3 +290,57 @@ test("the fighter walks back to the same fallen blade, grips it before lifting a
   shot.dispose();
   assert.equal(blade.parent,hand);
 });
+
+test("the overnight dissolve captures one frame and changes the landscape exactly once before dawn",()=>{
+  const hero=new Figure(false,0), camera=new PerspectiveCamera();
+  camera.position.set(0,12,8);
+  for(const start of [16.9,19,22,1,5.8]){
+    const shot=new DawnReturn(hero,start,camera,new Vector3(),()=>true);
+    let captures=0, swaps=0, draws=0, disposed=0;
+    const renderer={
+      domElement:{width:900,height:600},autoClear:true,
+      copyFramebufferToTexture(tex){
+        captures++;
+        tex.addEventListener("dispose",()=>disposed++);
+      },
+      render(){draws++;assert.equal(this.autoClear,false);},
+    };
+    for(let i=0;i<420;i++){
+      shot.elapsed=i/60;
+      shot.blendNight(renderer,current=>{
+        swaps++;
+        assert.equal(current,shot);
+        assert.equal(shot.walking,false);
+        if(start===16.9)assert.ok(shot.hour>22 && shot.hour<24);
+      });
+    }
+    assert.equal(swaps,1);
+    assert.equal(captures,1);
+    assert.equal(disposed,1);
+    assert.ok(draws>20 && renderer.autoClear);
+    shot.dispose();
+  }
+});
+
+test("the new dawn terrain keeps the full approach and reward site dry and free of trees",async()=>{
+  const {PondLayout}=await server.ssrLoadModule("/src/pondField.ts");
+  const {openingDistance}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const hero=new Figure(false,0), camera=new PerspectiveCamera();
+  for(let i=0;i<100;i++){
+    hero.root.position.set(145*Math.sin(i*7),0,98*Math.cos(i*3));
+    hero.root.rotation.y=i*.31;
+    const shot=new DawnReturn(hero,16.9,camera,new Vector3(),()=>true);
+    const site=shot.clearing();
+    const layout=new PondLayout(Math.imul(i,0xa7b831d5),false,site);
+    const lift=shot.stand.clone().addScaledVector(shot.back,-openingDistance);
+    assert.ok(layout.dryClearing(lift,shot.back.clone().negate()));
+    for(let step=0;step<=6;step+=.5){
+      const p=shot.stand.clone().addScaledVector(shot.back,step);
+      assert.ok(!layout.wet(p.x,p.z));
+      assert.ok(site.blocks(p.x,p.z));
+      layout.dryTree(p);
+      assert.ok(!site.blocks(p.x,p.z) && !layout.wet(p.x,p.z));
+    }
+    shot.dispose();
+  }
+});

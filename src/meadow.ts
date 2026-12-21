@@ -4,6 +4,7 @@ import type { BloodPigment } from "./enemyWounds";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, meadowRange, stalkGeometry, stalkHeight } from "./meadowRender";
 import { noise } from "./groundSurface";
+import type { Clearing } from "./worldSeed";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
 const span=5, rows=26, cells=rows*rows, pitch=span/rows;
@@ -27,6 +28,9 @@ function tileDistanceSq(i:number,j:number,x:number,z:number){
   const dz=Math.max(0,Math.abs((j+.5)*span-z)-span/2);
   return dx*dx+dz*dz;
 }
+
+type OldStalk={x:number;z:number;height:number;phase:number;gold:number;cut:number};
+type Roots=Map<number,OldStalk|null>;
 
 // The jittered planting grid doubles as a spatial index. Even a footprint
 // across a tile boundary only visits a handful of roots, never the field.
@@ -54,7 +58,24 @@ class MeadowTile {
     g.instanceCount=0;
   }
 
-  grow(x:number,z:number,seed:number,site:Site){
+  // Snapshot only roots near the sword, including their cut lengths. An
+  // empty cell here should stay empty even if the new seed grows a thicket.
+  preserve(area:Clearing) {
+    const keep:Roots=new Map();
+    for(let i=0;i<cells;i++){
+      const k=this.index[i];
+      const px=k<0 ? this.x*span+(i%rows+.5)*pitch : this.plant.getX(k);
+      const pz=k<0 ? this.z*span+(Math.floor(i/rows)+.5)*pitch : this.plant.getY(k);
+      // Break up the border so an old stand cannot end in a perfect circle.
+      const edge=area.radius+1.55*noise(px*1.4,pz*1.4,217);
+      if((px-area.x)**2+(pz-area.z)**2>edge*edge)continue;
+      keep.set(i,k<0 ? null : {x:px,z:pz,height:this.plant.getZ(k),phase:this.plant.getW(k),
+        gold:this.pigment.getX(k),cut:this.track.getW(k)});
+    }
+    return keep;
+  }
+
+  grow(x:number,z:number,seed:number,site:Site,retained?:Roots){
     this.x=x;this.z=z;
     this.geometry.boundingSphere!.center.set((x+.5)*span,.75,(z+.5)*span);
     let state=Math.imul(x,73856093)^Math.imul(z,19349663)^seed;
@@ -85,17 +106,21 @@ class MeadowTile {
     let count=0;
     this.index.fill(-1);
     for(let i=0;i<cells;i++){
-      const px=x*span+(i%rows+.05+.90*rand())*pitch;
-      const pz=z*span+(Math.floor(i/rows)+.05+.90*rand())*pitch;
-      const density=densityAt(px,pz);
-      // Keep jitter in neighbouring cells independent of the clearing mask.
+      // Consume the same random sequence outside the preserved patch.
+      const sx=x*span+(i%rows+.05+.90*rand())*pitch;
+      const sz=z*span+(Math.floor(i/rows)+.05+.90*rand())*pitch;
       const chance=rand(),growth=rand(),phase=rand();
-      if(chance>=density)continue;
-      const height=stalkHeight(density,stand.x,growth);
-      const gold=T.MathUtils.clamp(.12+.94*stand.y+.19*(.5-field.w),0,1);
+      const old=retained?.get(i);
+      if(old===null)continue;
+      const px=old?.x ?? sx, pz=old?.z ?? sz;
+      if(old && site.cover.pondDepth && site.cover.pondDepth(px,pz)>-.2)continue;
+      const density=densityAt(px,pz);
+      if(!old && chance>=density)continue;
+      const height=old?.height ?? stalkHeight(density,stand.x,growth);
+      const gold=old?.gold ?? T.MathUtils.clamp(.12+.94*stand.y+.19*(.5-field.w),0,1);
       this.index[i]=count;
-      this.plant.setXYZW(count,px,pz,height,phase*Math.PI*2);
-      this.track.setXYZW(count,0,0,0,2);
+      this.plant.setXYZW(count,px,pz,height,old?.phase ?? phase*Math.PI*2);
+      this.track.setXYZW(count,0,0,0,old?.cut ?? 2);
       this.pigment.setXYZW(count,gold,0,0,0);
       const ix=Math.floor(px),iz=Math.floor(pz),u=px-ix,v=pz-iz;
       const cell=(iz-z*span+1)*stride+ix-x*span+1;
@@ -119,7 +144,20 @@ export class MeadowGrid {
   private readonly pending:number[]=[];
   private readonly bounds=new T.Box3();
 
-  constructor(private readonly seed:number,private readonly site:Site) {}
+  private retained?:Map<string,Roots>;
+  constructor(private seed:number,private readonly site:Site) {}
+
+  reseed(seed:number,area:Clearing){
+    this.seed=seed;
+    this.retained=new Map();
+    for(const tile of this.slots){
+      if(!tile)continue;
+      if(tileDistanceSq(tile.x,tile.z,area.x,area.z)<=(area.radius+1.55)**2)
+        this.retained.set(tile.x+","+tile.z,tile.preserve(area));
+      // Stream will recycle these same buffers at their new coordinates.
+      tile.x=Infinity;
+    }
+  }
 
   stream(x:number,z:number,view?:T.Frustum){
     const cx=Math.floor(x/span),cz=Math.floor(z/span);
@@ -148,7 +186,7 @@ export class MeadowGrid {
         this.tiles.push(tile);
       }
       this.slots[tileSlot(i,j)]=tile;
-      tile.grow(i,j,this.seed,this.site);
+      tile.grow(i,j,this.seed,this.site,this.retained?.get(i+","+j));
     }
   }
 
@@ -196,6 +234,25 @@ export class MeadowGrid {
       stalks+=smooth(Math.min(plant.getZ(i),track.getW(i)),.22,.85);
     });
     return Math.min(1,stalks*pitch*pitch/(Math.PI*r*r));
+  }
+
+  // Track the steel as a line so stems fall to either side of the blade.
+  bedBlade(grip:T.Vector3,tip:T.Vector3,weight:number,now:number){
+    const x=tip.x-grip.x,z=tip.z-grip.z, length=Math.hypot(x,z);
+    if(length<.01)return;
+    const u=x/length,v=z/length;
+    this.within((grip.x+tip.x)*.5,(grip.z+tip.z)*.5,length*.5+1.5,(tile,i,dx,dz)=>{
+      const along=u*dx+v*dz, across=v*dx-u*dz;
+      const end=Math.max(0,Math.abs(along)-length*.5);
+      const d=Math.hypot(across,end);
+      const phase=tile.plant.getW(i);
+      const bend=.985*weight*(1-smooth(d,.45,1.2+.2*Math.cos(phase)));
+      if(bend<=0)return;
+      const angle=Math.atan2(-u,v)+(across<0 ? Math.PI : 0)+.24*Math.sin(phase)
+        +Math.sign(along*across)*Math.min(1,end*1.45);
+      tile.track.setXYZ(i,bend*Math.cos(angle),bend*Math.sin(angle),now);
+      tile.track.needsUpdate=true;
+    });
   }
 
   press(p:T.Vector3,vx:number,vz:number,r:number,weight:number,now:number){

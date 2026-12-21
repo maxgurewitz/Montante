@@ -7,6 +7,24 @@ export function nextWorldSeed(override:string|null, previous?:number){
   return seed===previous ? (seed+1) | 0 : seed;
 }
 
+// Only the patch at the fallen sword survives a dawn restart. Its centre
+// stays in world space even after the terrain window streams out and back.
+export class Clearing {
+  constructor(readonly x:number,readonly z:number,readonly radius=3.25){}
+  contains(x:number,z:number){
+    return (x-this.x)**2+(z-this.z)**2<=this.radius**2;
+  }
+}
+
+// The landscape generators share the same exclusion area, so trunks and
+// banks cannot obstruct the walk to the sword or the keeper's platform.
+export interface ReturnSite {
+  x:number;
+  z:number;
+  area:Clearing;
+  blocks:(x:number,z:number)=>boolean;
+}
+
 // Place both landmarks together so a bank can never push the starting
 // oak back into the camera's view of the keeper and the canvas.
 export function openingLayout(seed:number){

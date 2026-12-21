@@ -1,4 +1,5 @@
 import { bakedBytes, horizonShader, horizonSize } from "./lightingBake";
+import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
@@ -55,7 +56,11 @@ class GroundCover {
     this.texture.wrapS = this.texture.wrapT = T.RepeatWrapping;
   }
 
-  setSeed(seed:number){
+  private saved?:{area:Clearing; samples:Uint8Array};
+  setSeed(seed:number,area?:Clearing){
+    // Keep a bounded copy of the old texels, including the previous blend
+    // if two deaths were nearby. Never chain samplers across playthroughs.
+    this.saved=area ? {area,samples:this.data.slice()} : undefined;
     this.seed=seed;
     this.left=this.bottom=Infinity;
   }
@@ -83,6 +88,17 @@ class GroundCover {
       data[i]=Math.round(data[i]*(1-bank));
       data[i+1]=Math.round(data[i+1]*(1-.88*bank));
       data[i+3]=Math.round(lerp(data[i+3],225+data[i+2]*.11,bank));
+    }
+    if(this.saved){
+      const {area,samples}=this.saved;
+      const d2=(x-area.x)**2+(z-area.z)**2;
+      // Preserve all four bilinear neighbours at the edge of the clearing.
+      const outer=area.radius+3;
+      if(d2<outer*outer){
+        const weight=1-T.MathUtils.smoothstep(Math.sqrt(d2),area.radius+Math.SQRT2,outer);
+        const source=((z & mask)*span + (x & mask))*4;
+        for(let c=0;c<4;c++)data[i+c]=Math.round(lerp(data[i+c],samples[source+c],weight));
+      }
     }
   }
 

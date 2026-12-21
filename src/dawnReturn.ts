@@ -1,4 +1,6 @@
-import { Euler, Group, MathUtils, Quaternion, Vector3, type PerspectiveCamera } from "three";
+import { Euler, FramebufferTexture, Group, MathUtils, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
+import { Clearing } from "./worldSeed";
 import type { Figure } from "./figures";
 import { startingHour, sunriseHour } from "./dayNight";
 import { sprintSpeed, stepFrequency, type RunPose } from "./motion";
@@ -7,6 +9,7 @@ const {lerp, smootherstep:ease}=MathUtils;
 const firstLight=6.4, walkTime=3.25, bendAt=firstLight+walkTime;
 const graspAt=bendAt+.87, liftAt=graspAt+.2, standAt=liftAt+1.12;
 const end=standAt+.63;
+const dissolveTime=.68;
 export const approachDistance=5.8;
 
 // Hours stay unwrapped across midnight. Linger on either side of the
@@ -29,6 +32,7 @@ export function returnHour(from:number, elapsed:number) {
 
 export class DawnReturn {
   readonly grip = new Vector3();
+  readonly tip=new Vector3();
   readonly rotation = new Quaternion();
   private readonly axis=new Vector3(0,1,0);
   readonly stand:Vector3;
@@ -47,17 +51,25 @@ export class DawnReturn {
   private readonly at=new Vector3();
   private readonly pose:RunPose={phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0};
   private readonly dock;
+  private readonly changeAt:number;
+  private changed=false;
+  private previous?:FramebufferTexture;
+  private dissolve?:FullScreenQuad;
   elapsed=0;
   get hour(){return returnHour(this.from,this.elapsed);}
   get faded(){return ease(this.elapsed,.38,firstLight-.82);}
   get walking(){return this.elapsed>=firstLight;}
   get finished(){return this.elapsed>=end;}
   get lifting(){return this.elapsed>=liftAt;}
+  get bladeWeight(){return ease(this.elapsed,0,1.4);}
 
   constructor(private hero:Figure, private from:number, camera:PerspectiveCamera, target:Vector3,
     clear:(stand:Vector3,back:Vector3)=>boolean) {
+    // Death after midnight has less darkness left before sunrise.
+    this.changeAt=from<sunriseHour || from>=19.6 ? 1.5 : from>=18.4 ? 2.62 : 3.18;
     const weapon=hero.bladeTip.parent!;
     weapon.getWorldPosition(this.grip);
+    hero.bladeTip.getWorldPosition(this.tip);
     weapon.getWorldQuaternion(this.rotation);
     this.dock={grip:this.grip,rotation:this.rotation};
     this.arms=["left","right"].map(side=>[
@@ -87,6 +99,55 @@ export class DawnReturn {
     this.bearing=Math.atan2(Math.sin(delta),Math.cos(delta));
     this.yaw=this.initialYaw+this.bearing;
     this.pose.travelAngle=this.yaw;
+  }
+
+  // Hold one already-resolved frame on the GPU while the surrounding
+  // landscape changes. The living field continues to render underneath.
+  blendNight(renderer:WebGLRenderer,swap:(shot:DawnReturn)=>void){
+    if(this.elapsed<this.changeAt)return;
+    if(!this.changed){
+      this.changed=true;
+      const {width,height}=renderer.domElement;
+      this.previous=new FramebufferTexture(width,height);
+      renderer.copyFramebufferToTexture(this.previous);
+      this.dissolve=new FullScreenQuad(new ShaderMaterial({
+        transparent:true,depthTest:false,depthWrite:false,
+        uniforms:{still:{value:this.previous},weight:{value:1}},
+        vertexShader:`varying vec2 at;
+          void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+        fragmentShader:`uniform sampler2D still; uniform float weight; varying vec2 at;
+          void main(){gl_FragColor=vec4(texture2D(still,at).rgb,weight);}`,
+      }));
+      swap(this);
+      return;
+    }
+    if(!this.dissolve)return;
+    const age=this.elapsed-this.changeAt;
+    if(age>=dissolveTime){this.dropStill();return;}
+    const material=this.dissolve.material as ShaderMaterial;
+    material.uniforms.weight.value=1-ease(age,0,dissolveTime);
+    const clear=renderer.autoClear;
+    renderer.autoClear=false;
+    try{this.dissolve.render(renderer);}
+    finally{renderer.autoClear=clear;}
+  }
+
+  private dropStill(){
+    this.previous?.dispose();
+    this.dissolve?.material.dispose();
+    this.dissolve?.dispose();
+    this.previous=this.dissolve=undefined;
+  }
+
+  clearing(){
+    const area=new Clearing(this.grip.x,this.grip.z);
+    const {x,z}=this.stand, dx=this.back.x, dz=this.back.z;
+    // Keep the approach, camera orbit and reward platform unobstructed.
+    const blocks=(u:number,v:number)=>{
+      const along=(u-x)*dx+(v-z)*dz, side=(u-x)*dz-(v-z)*dx;
+      return area.contains(u,v) || (along>=-6.6 && along<=approachDistance+1 && Math.abs(side)<(along>0 ? 3.45 : 2.15));
+    };
+    return {x,z,area,blocks};
   }
 
   // Ease into the last step without sliding the planted feet through the bow.
@@ -133,7 +194,10 @@ export class DawnReturn {
   }
 
   frame(camera:PerspectiveCamera,target:Vector3,zoom:number,base:{height:number;back:number;aim:number;lead:number}) {
-    const t=this.elapsed, move=ease(t,0,firstLight), pull=ease(t,graspAt-.26,end);
+    const t=this.elapsed, pull=ease(t,graspAt-.26,end);
+    // Keep the sword in exact registration through the dissolve.
+    const stop=this.changeAt/firstLight+.17;
+    const move=stop*ease(t,0,this.changeAt)+(1-stop)*ease(t,this.changeAt+dissolveTime,firstLight);
     // Arc around the sword arm as he arrives so the cloak never covers the grasp.
     const close=ease(t,firstLight+.15,bendAt+.35)*(1-pull);
     const angle=this.initialYaw+this.bearing*move+1.14*close;
@@ -150,6 +214,7 @@ export class DawnReturn {
   }
 
   dispose(){
+    this.dropStill();
     if(this.rest.parent){
       this.hero.restoreSwordHand();
       this.rest.removeFromParent();

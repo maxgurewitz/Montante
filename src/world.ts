@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLightShader } from "./fairyLight";
 import { grassPigmentShader, groundSurface } from "./groundSurface";
-import { referenceSeed } from "./worldSeed";
+import { referenceSeed, type Clearing } from "./worldSeed";
 
 export const groundY = -0.035;
 
@@ -111,6 +111,8 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
   scene.add(ground, grass);
   let lastX = Infinity, lastZ = Infinity;
   const tuft = new THREE.Object3D();
+  let clearing:Clearing|undefined;
+  const retained:{matrix:THREE.Matrix4; growth:number; gold:number}[]=[];
   function update(x: number, z: number) {
     const cx = Math.floor(x/cell), cz = Math.floor(z/cell);
     if (cx === lastX && cz === lastZ) return;
@@ -118,6 +120,12 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
     ground.position.set(cx*cell, groundY, cz*cell);
     cover.update(cx*cell,cz*cell);
     let count = 0;
+    if(clearing && Math.abs(clearing.x-x)<reach*cell && Math.abs(clearing.z-z)<reach*cell){
+      for(const {matrix,growth,gold} of retained){
+        habitat.setXY(count,growth,gold);
+        grass.setMatrixAt(count++,matrix);
+      }
+    }
     for (let b = cz-reach; b <= cz+reach; b++) {
       for (let a = cx-reach; a <= cx+reach; a++) {
         const rand = random(Math.imul(a,73856093) ^ Math.imul(b,19349663) ^ seed ^ 271883);
@@ -136,6 +144,7 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
               pz+u*Math.sin(angle)+v*Math.cos(angle));
             tuft.rotation.y = rand()*Math.PI*2;
             const size=.58+rand()*.8;
+            if(clearing?.contains(tuft.position.x,tuft.position.z) || count===capacity)continue;
             if(cover.pondDepth && cover.pondDepth(tuft.position.x,tuft.position.z)>-.85)continue;
             cover.sample(tuft.position.x,tuft.position.z,rootField);
             samplePatches(tuft.position.x,tuft.position.z,rootField,stand);
@@ -154,12 +163,22 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
     grass.instanceMatrix.needsUpdate = true;
     habitat.needsUpdate = true;
   }
-  function setSeed(next:number){
-    if(next===seed)return;
+  function setSeed(next:number,area?:Clearing){
+    if(next===seed && !clearing && !area)return;
+    clearing=area;
+    retained.length=0;
+    if(area){
+      const m=new THREE.Matrix4();
+      for(let i=0;i<grass.count;i++){
+        grass.getMatrixAt(i,m);
+        if(area.contains(m.elements[12],m.elements[14]))
+          retained.push({matrix:m.clone(),growth:habitat.getX(i),gold:habitat.getY(i)});
+      }
+    }
     // Refill the current cell in place. Footsteps, shadows and the lift
     // still refer to these same samplers, textures and grass instances.
     seed=next;
-    cover.setSeed(seed);
+    cover.setSeed(seed,area);
     lastX=lastZ=Infinity;
   }
   function setPonds(depth?: (x:number,z:number)=>number){

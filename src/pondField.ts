@@ -1,5 +1,5 @@
 import * as T from "three";
-import { openingLayout, referenceSeed } from "./worldSeed";
+import { openingLayout, referenceSeed, type ReturnSite } from "./worldSeed";
 import atlasURL from "./pond-atlas.bin?url&inline";
 
 // These are the same bytes the surface shader samples. Keep the tree, bank,
@@ -20,10 +20,22 @@ const clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
 export class PondLayout {
   private readonly sites=new Map<number,ReturnType<PondLayout["generate"]>>();
   private readonly opening;
-  constructor(private readonly seed:number,study=false){
+  constructor(private readonly seed:number,study=false,private readonly clearing?:ReturnSite){
     // Translate the entire grid with the opening so streaming, shoreline
     // queries and rendering all agree at the boundaries of neighbouring cells.
     this.opening=study ? {...openingLayout(referenceSeed).pond,x:8} : openingLayout(seed).pond;
+    if(clearing){
+      // A dropped blade may be anywhere on the map. If a bank crosses the
+      // return route, put it at the dry intersection of four pond cells.
+      const {x,z,blocks}=clearing;
+      for(let v=z-8;v<=z+8;v+=.5)for(let u=x-8;u<=x+8;u+=.5){
+        if(!blocks(u,v) || this.depth(u,v)<-.55)continue;
+        this.opening.x=x-(Math.floor((x-this.opening.x)/span)+.5)*span;
+        this.opening.z=z-(Math.floor((z-this.opening.z)/span)+.5)*span;
+        this.sites.clear();
+        return;
+      }
+    }
   }
   private generate(i:number,j:number){
     if(i===0 && j===0){
@@ -73,13 +85,13 @@ export class PondLayout {
     return true;
   }
   dryTree(point:T.Vector3){
-    if(this.depth(point.x,point.z)<-2.2)return;
+    if(this.depth(point.x,point.z)<-2.2 && !this.clearing?.blocks(point.x,point.z))return;
     // Move the entire tree (including collision and shadow) to dry ground.
     const p=this.site(this.column(point.x),this.row(point.z));
     const a=Math.atan2(point.z-p.z,point.x-p.x);
     for(let r=1;r<=18;r++)for(let i=0;i<12;i++){
       const x=point.x+r*Math.cos(a+i*Math.PI/6), z=point.z+r*Math.sin(a+i*Math.PI/6);
-      if(this.depth(x,z)<-2.2){point.x=x;point.z=z;return;}
+      if(this.depth(x,z)<-2.2 && !this.clearing?.blocks(x,z)){point.x=x;point.z=z;return;}
     }
   }
 }

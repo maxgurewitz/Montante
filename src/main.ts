@@ -89,7 +89,7 @@ import { onAudioInput } from "./audioStart";
 import { FordScore, fieldMusic, entranceSeconds as scoredEntranceSeconds } from "./ford";
 import { addWorldLighting, dayNight, waveHour } from "./dayNight";
 import { createGround, groundY } from "./world";
-import { nextWorldSeed } from "./worldSeed";
+import { nextWorldSeed, type ReturnSite } from "./worldSeed";
 import { Meadow } from "./meadow";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 
@@ -1733,8 +1733,8 @@ function advanceDawn(shot:DawnReturn,dt:number) {
     deathScene!.fadeBlood(shot.faded);
     meadow?.fadeBlood(shot.faded);
   } else {
-    // Reset the run only once the old blood has faded. The original field,
-    // downed trees, ponds and the camera survive this handoff.
+    // The landscape already changed during the night. Now reset the
+    // fighter and wave state without moving the camera or planting again.
     if(!walking) {
       meadow?.fadeBlood(0);
       reset(true);
@@ -3877,6 +3877,27 @@ function clearEnemies() {
   struck.clear();
   waveStruck.clear();
 }
+function plantWorld(clearing?:ReturnSite){
+  ground.setSeed(terrainSeed,clearing?.area);
+  game.dataset.seed=String(terrainSeed);
+  ponds?.dispose();
+  ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy(),clearing) : undefined;
+  sound.setPond(ponds ? pondFoley : undefined);
+  if(ponds)scene.add(ponds.mesh);
+  pondEnemies.checked=true;
+  atmosphere.reset(terrainSeed);
+  ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
+  trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
+  trees.reset(terrainSeed,standardRun());
+  groundDirt.wet=ponds?.wet;
+  if(clearing)meadow?.grid.reseed(terrainSeed,clearing.area);
+}
+function renewAtNight(shot:DawnReturn){
+  const next=nextWorldSeed(seedOverride,terrainSeed);
+  if(next===terrainSeed)return; // An explicit QA seed pins the world.
+  terrainSeed=next;
+  plantWorld(shot.clearing());
+}
 function reset(returning=false) {
   if(!returning){
     dawn?.dispose();
@@ -3887,19 +3908,9 @@ function reset(returning=false) {
   // The ready screen already shows the world for the upcoming run.
   if(!returning){
     if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
-    ground.setSeed(terrainSeed);
-    game.dataset.seed=String(terrainSeed);
-    ponds?.dispose();
-    ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
-    sound.setPond(ponds ? pondFoley : undefined);
-    if(ponds)scene.add(ponds.mesh);
-    pondEnemies.checked=true;
-    atmosphere.reset(terrainSeed);
+    plantWorld();
   }
   nextSkidSplash=0;
-  ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
-  trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
-  groundDirt.wet=ponds?.wet;
   if (poseStudy()) {
     stanceAngle = 0;
     stanceView.textContent = (ridingStudy() ? ridingViews : stanceViews)[0];
@@ -3976,7 +3987,6 @@ function reset(returning=false) {
       meadow=new Meadow(ground,terrainSeed,shadows);
       scene.add(meadow.root);
     }
-    trees.reset(terrainSeed,standardRun());
   }
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
@@ -4294,6 +4304,8 @@ function renderFrame(now: number) {
     const groundCenter = keeperReturnTime > 0 || deathScene?.procession ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     meadow?.update(deathScene?.procession ? cameraTarget : player,clock,camera);
+    // Part a dense stand around the steel. It springs back after the lift.
+    if(dawn && !dawn.lifting)meadow?.grid.bedBlade(dawn.grip,dawn.tip,dawn.bladeWeight,clock);
     footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
     const touchSeconds = fairy.update(dt, dawn && !dawn.walking ? dawn.grip : player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
@@ -4328,6 +4340,7 @@ function renderFrame(now: number) {
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();
   resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
+  dawn?.blendNight(renderer,renewAtNight);
   recorder.render(now);
 }
 

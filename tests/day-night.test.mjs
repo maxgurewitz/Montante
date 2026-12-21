@@ -486,3 +486,39 @@ test("skid strips grow from the boot, meet at shared edges around bends and stop
     trail.update(25);assert.equal(trail.mesh.visible,false);
   } finally {trail.mesh.geometry.dispose();trail.mesh.material.dispose();grass.geometry.dispose();terrain.dispose();}
 });
+
+test("reseeded ground keeps only the sword patch, even after streaming away and returning",async()=>{
+  const {Clearing}=await server.ssrLoadModule("/src/worldSeed.ts");
+  const {createGround}=await server.ssrLoadModule("/src/world.ts");
+  const {Scene,Vector4}=await import("three");
+  const scene=new Scene(), ground=createGround(scene,-549468079);
+  const area=new Clearing(-.25,3.5);
+  const sample=(x,z)=>ground.cover.sample(x,z,new Vector4()).toArray();
+  const grass=ground.turf.mesh;
+  const local=()=>{
+    const a=grass.instanceMatrix.array, tufts=[];
+    for(let j=0;j<grass.count*16;j+=16)
+      if(area.contains(a[j+12],a[j+14]))tufts.push([...a.slice(j,j+16)]);
+    return {tufts,soil:[sample(area.x,area.z),sample(area.x+3,area.z),sample(-3.1,4)]};
+  };
+  try{
+    ground.update(0,0);
+    const old=local(), far=sample(17,7);
+    assert.ok(old.tufts.length>0);
+    ground.setSeed(-42,area);
+    ground.update(0,0);
+    assert.deepEqual(local(),old);
+    const fresh=sample(17,7);
+    assert.notDeepEqual(fresh,far);
+    ground.update(-180,250);
+    ground.update(0,0);
+    assert.deepEqual(local(),old);
+    assert.deepEqual(sample(17,7),fresh);
+    ground.setSeed(-42);
+    ground.update(0,0);
+    assert.notDeepEqual(local().soil,old.soil);
+    assert.deepEqual(sample(17,7),fresh);
+  }finally{
+    for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
+  }
+});

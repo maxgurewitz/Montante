@@ -245,3 +245,20 @@ test("vertical strokes leave narrow cuts, and high swings pass over pressed gras
   assert.ok(strip.some(s=>s.dx<-.6 && s.cut>.65 && s.cut<1.1));
   assert.ok(strip.filter(s=>Math.abs(s.dz)>.2).every(s=>s.cut===2));
 });
+
+test("a new seed preserves the grass and cuts at the sword without keeping distant stands",async()=>{
+  const {Clearing}=await server.ssrLoadModule("/src/worldSeed.ts");
+  const grid=field(),area=new Clearing(0,0);
+  const local=()=>nearby(grid,0,0,3.1).map(({dx,dz,cut})=>[dx,dz,cut]).sort();
+  const distant=()=>nearby(grid,0,0,13).filter(({dx,dz})=>dx*dx+dz*dz>36).map(({dx,dz})=>[dx,dz]).sort();
+  const [root]=nearby(grid,0,0,2);
+  root.tile.track.setW(root.i,.17);
+  const patch=local(),fieldBefore=distant();
+  grid.reseed(-42,area);
+  grid.stream(0,0);
+  assert.deepEqual(local(),patch);
+  assert.notDeepEqual(distant(),fieldBefore);
+  grid.stream(170,150);
+  grid.stream(0,0);
+  assert.deepEqual(local(),patch);
+});
