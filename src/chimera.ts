@@ -5,6 +5,7 @@ import type { GroundDirt } from "./groundDirt";
 import { ChimeraImpact, impactPulse, type HitRegion } from "./chimeraImpact";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
+import type { ChimeraPart } from "./chimeraSkeleton";
 import type { FallMotion } from "./weightedRagdoll";
 import { bladeBlow, bladeContact, type Blow } from "./sever";
 import { prepareSkinCells } from "./skinCells";
@@ -1592,35 +1593,35 @@ export class Chimera {
   }
   createCorpse(scene:T.Scene, blow:Blow, contact:T.Mesh=this.torso,pulse=unaccented,motion?:FallMotion) {
     const bones:CorpseBone[]=[];
-    const limb=(node:T.Group, kind:string, tip:T.Vector3, radius:number, parent?:CorpseBone) => {
-      const bone:CorpseBone={node,kind,tip:tip.toArray(),radius:radius*this.size,parent};
+    const limb=(node:T.Group, kind:string, skeleton:ChimeraPart, tip:T.Vector3, radius:number, parent?:CorpseBone) => {
+      const bone:CorpseBone={node,kind,skeleton,tip:tip.toArray(),radius:radius*this.size,parent};
       bones.push(bone);
       return bone;
     };
-    const barrel=limb(this.body,"spine",v(0,.04,-.80),.46);
+    const barrel=limb(this.body,"spine","barrel",v(0,.04,-.80),.46);
     barrel.base=[0,.02,.76];
     barrel.rib=[.49,.24,.30];
     for(const leg of this.legs) {
-      const upper=limb(leg.hip,leg.rear?"thigh":"arm",leg.knee.position,.18,barrel);
-      const lower=limb(leg.knee,leg.rear?"shin":"forearm",leg.ankle.position,.105,upper);
-      const ankle=limb(leg.ankle,"shin",leg.paw.position,.07,lower);
-      limb(leg.paw,"foot",v(0,.015,-.23),.085,ankle);
+      const upper=limb(leg.hip,leg.rear?"thigh":"arm","upper",leg.knee.position,.18,barrel);
+      const lower=limb(leg.knee,leg.rear?"shin":"forearm","lower",leg.ankle.position,.105,upper);
+      const ankle=limb(leg.ankle,"shin","ankle",leg.paw.position,.07,lower);
+      limb(leg.paw,"foot","paw",v(0,.015,-.23),.085,ankle);
     }
     const withHead=(i:ChimeraHead,parent:CorpseBone) => {
-      const skull=limb(this.heads[i].node,"head",i===Ram?ramLip:v(0,-.09,i===Lion?-.48:-.36),
+      const skull=limb(this.heads[i].node,"head",i===Lion?"lion":i===Ram?"ram":"serpent",i===Ram?ramLip:v(0,-.09,i===Lion?-.48:-.36),
         i===Lion?.265:i===Ram?.225:.14,parent);
       const jaw=this.jaws.get(i);
-      if(jaw) limb(jaw.node,"jaw",v(0,-.04,-.31),.07,skull);
+      if(jaw) limb(jaw.node,"jaw",i===Lion?"lionJaw":"serpentJaw",v(0,-.04,-.31),.07,skull);
     };
     for(const i of [Lion,Ram]) {
-      const neck=limb(this.necks[i].node,"neck",this.heads[i].node.position,i===Lion?.24:.14,barrel);
+      const neck=limb(this.necks[i].node,"neck",i===Lion?"lionNeck":"ramNeck",this.heads[i].node.position,i===Lion?.24:.14,barrel);
       withHead(i,neck);
     }
     // Serpent render nodes are siblings positioned on a world-space chain.
     // Restore their anatomical parentage for the corpse's joint constraints.
     let previous=barrel;
     for(const [i,part] of this.tail.entries()) {
-      const link=limb(part.node,"tail",v(0,0,-.16),.15-.005*i,previous);
+      const link=limb(part.node,"tail","tail",v(0,0,-.16),.15-.005*i,previous);
       link.base=[0,0,.16];
       previous=link;
     }

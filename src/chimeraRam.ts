@@ -285,7 +285,7 @@ function skullSkin():Surface {
   };
 }
 
-function hornSkin(side:number):Surface {
+export function ramHornProfile(side:number) {
   // Both projections describe one horn: it leaves the poll laterally, sweeps
   // behind the ear, descends, then hooks forward and inward to a free point.
   const stations=[
@@ -297,6 +297,11 @@ function hornSkin(side:number):Surface {
   ];
   const center=curve(stations.map(([x,y,z])=>fromPlate(side>0?x:1-x,y,z)));
   const size=curve(stations.map((p)=>v(p[3],0,0)));
+  return {center,size};
+}
+
+function hornSkin(side:number):Surface {
+  const {center,size}=ramHornProfile(side);
   return (a,t)=>{
     const c=center.getPoint(t), axis=center.getTangent(t);
     const sideAxis=v(side,0,0).addScaledVector(axis,-axis.x*side).normalize();

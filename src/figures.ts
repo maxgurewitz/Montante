@@ -1,6 +1,7 @@
 import { killFlash, unaccented } from "./killFlash";
 import { openedOrgan, OrganSpill } from "./organSpill";
 import { CorpseDecay } from "./corpseDecay";
+import type { ChimeraPart } from "./chimeraSkeleton";
 import { exposedBone } from "./exposedBone";
 import { EnemyWounds, enableInjury } from "./enemyWounds";
 import { FighterInjuries } from "./fighterInjuries";
@@ -90,6 +91,7 @@ export interface CorpseBone {
   tip: V;
   base?: V;
   kind?: string;
+  skeleton?: ChimeraPart;
   radius?: number;
   // A third contact lets a broad rib cage roll onto its flank.
   rib?: V;
@@ -2871,6 +2873,8 @@ export class Figure {
 
 type Fragment = {
   node: THREE.Group;
+  skeleton: number | ChimeraPart;
+  boneToCut?: THREE.Matrix4;
   tip: V;
   offset: THREE.Vector3;
   side: number;
@@ -2905,7 +2909,7 @@ const segmentMass: Record<string, number> = {
 
 export class DeathFX {
   private readonly fall: WeightedRagdoll;
-  private readonly decay?: CorpseDecay;
+  private readonly decay = new CorpseDecay();
   readonly boss:boolean;
   private age = 0;
   private accumulator = 0;
@@ -2914,7 +2918,6 @@ export class DeathFX {
   private readonly fragments: Fragment[] = [];
   private readonly remains = new THREE.Group();
   caster?: {root: THREE.Group; bones: {node: THREE.Group}[]};
-  private sinkDepth = 1;
   readonly blood: BloodSpill;
   private readonly floor: number;
   private readonly organs: OrganSpill[] = [];
@@ -2939,7 +2942,6 @@ export class DeathFX {
     const massScale = fig.massScale;
     scene.add(this.remains);
     this.boss=fig.form===undefined;
-    if (fig.form!==undefined) this.decay=new CorpseDecay(fig.form);
     this.fall=new WeightedRagdoll(fig.form===undefined ? "boss" : bestiary[fig.form].sizeClass,motion);
     if (finalContact || motion) this.caster = {root: this.remains, bones: this.fragments};
     const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
@@ -2963,8 +2965,13 @@ export class DeathFX {
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
       const kind = bone.kind ?? bone.node.name.split("-")[0];
+      const skeleton=fig.form ?? bone.skeleton;
+      if(skeleton===undefined)throw new Error("Missing skeletal profile for "+kind);
       const split = section(mesh, blow, mesh === finalContact);
       const frame = split ? mesh : bone.node;
+      // The jaw pivots about a hinge. Its sliced skin and cut plane are in
+      // mesh coordinates, while the unsliced bones are relative to the hinge.
+      const boneToCut=split && bone.skeleton ? mesh.matrix.clone().invert() : undefined;
       const rotation = frame.getWorldQuaternion(new THREE.Quaternion());
       const origin = frame.getWorldPosition(new THREE.Vector3());
       const socket = bone.node.localToWorld(bone.base ? v(bone.base) : new THREE.Vector3());
@@ -3066,7 +3073,7 @@ export class DeathFX {
         this.fall.track(start,bone.node,kind,incoming);
         this.fall.track(end,bone.node,kind,incoming);
         const f: Fragment = {
-          node, tip: bone.tip,
+          node, tip: bone.tip, skeleton, boneToCut,
           start,
           end,
           axis,
@@ -3150,7 +3157,7 @@ export class DeathFX {
   update(dt: number): boolean {
     this.age += dt;
     if (this.age > 12) return false;
-    if (this.decay && this.age >= 4) {
+    if (this.age >= 4) {
       // Freeze the final simulation pose. From here the wind only advances
       // a shader clock, and open cuts no longer feed fresh blood.
       this.caster=undefined;
@@ -3161,7 +3168,7 @@ export class DeathFX {
     }
     this.accumulator += Math.min(dt, 0.08);
     while (this.accumulator >= ragdollStep) {
-      if (this.age < 4) this.fall.step(this.points,this.links,this.floor);
+      this.fall.step(this.points,this.links,this.floor);
       this.accumulator -= ragdollStep;
     }
     const axis = new THREE.Vector3();
@@ -3180,19 +3187,13 @@ export class DeathFX {
         .applyQuaternion(f.node.quaternion)
         .add(f.start.p);
     }
-    if (this.caster && this.age >= 10 && this.age - dt < 10) {
-      // Lower the entire Chimera, including raised horns and paws.
-      const bounds = new THREE.Box3().setFromObject(this.remains);
-      this.sinkDepth = Math.max(1, bounds.max.y - this.floor + .2);
-    }
-    if (this.age > 10) this.remains.position.y = -this.sinkDepth * clamp((this.age - 10) / 2, 0, 1);
     for (const spring of this.fur) spring.update(this.age);
     for (const organ of this.organs) organ.update(dt);
     this.blood.update(dt);
     return true;
   }
   dispose() {
-    this.decay?.dispose();
+    this.decay.dispose();
     for (const organ of this.organs) organ.dispose();
     for (const bone of this.fractures) disposeMesh(bone);
     for (const node of this.cutNodes) node.removeFromParent();

@@ -1024,7 +1024,8 @@ function nextWave(staged = false, lead = 0) {
   hud();
 }
 function stageBossAftermath(actor:Chimera){
-  actor.root.position.copy(player).add(new T.Vector3(-3.9,0,-2.6));
+  // Keep the staged remains in view, clear of the oak on the left.
+  actor.root.position.copy(player).add(new T.Vector3(3.9,0,-2.6));
   actor.hp=0; kills=1;
   setHealth(35); // Give the post-boss fixture a visible refill.
   const point=actor.root.position.clone().add(new T.Vector3(.18,1.8,0));

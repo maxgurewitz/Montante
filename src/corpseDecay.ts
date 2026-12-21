@@ -1,10 +1,11 @@
 import * as T from "three";
 import { beastBind } from "./creatureSculpt";
+import { traceChimera, type ChimeraPart } from "./chimeraSkeleton";
 import { dayNight, daylightShader } from "./dayNight";
 import { jackalForm, monkeyForm, vultureForm } from "./bestiary";
 
 type Point = [number, number, number];
-type Piece = { node: T.Group; tip: Point; side: number };
+type Piece = { node: T.Group; tip: Point; side: number; skeleton: number | ChimeraPart; boneToCut?: T.Matrix4 };
 type Sample = { a: T.Vector3; b: T.Vector3; r0: number; r1: number; tint: number };
 const templates = new Map<string, Sample[]>();
 // Match the prevailing breeze over the grass and ponds.
@@ -12,7 +13,7 @@ const wind = new T.Vector2(.14,-.08).normalize();
 
 // Tapered shafts, joint ends and the skull share a capsule renderer.
 // Author them in joint space so a cut carries its portion of the skeleton.
-function anatomy(form: number, kind: string, tip: Point) {
+function anatomy(form: number | ChimeraPart, kind: string, tip: Point) {
   const key = [form, kind, ...tip].join("/");
   const cached = templates.get(key);
   if (cached) return cached;
@@ -21,6 +22,12 @@ function anatomy(form: number, kind: string, tip: Point) {
     samples.push({a: new T.Vector3(...a), b: new T.Vector3(...b), r0, r1, tint});
   };
   const bead = (p: Point, radius: number, tint = 1) => path(p,p,radius,radius,tint);
+  if(typeof form==="string"){
+    traceChimera(form,tip,path,bead);
+    // Both skulls pivot while hanging. Don't cache a neck pose per kill.
+    if(form!=="ramNeck" && form!=="lionNeck")templates.set(key,samples);
+    return samples;
+  }
   const { shoulder, chest, neck, pelvis, nose } = beastBind[form];
   const origin: Point = [0,0,0];
   const sides = [-1,1];
@@ -131,20 +138,21 @@ function grainTexture() {
 // Cut each shaft in the same local plane as the skin, then freeze both
 // ends in the final ragdoll pose. Short spans also distribute dust over
 // the full length of a limb without a second set of emission points.
-function skeletonGeometry(form: number, pieces: Piece[], floor: number) {
+function skeletonGeometry(pieces: Piece[], floor: number) {
   const centers: number[] = [], edges: number[] = [], grains: number[] = [];
   const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
   const bounds = new T.Box3();
   let left=Infinity, right=-Infinity;
-  for (const { node, tip, side } of pieces) {
+  for (const { node, tip, side, skeleton, boneToCut } of pieces) {
     const material = (node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
     const plane: T.Vector4 | undefined = side ? material.uniforms.cutPlane.value : undefined;
     const scale = node.matrixWorld.getMaxScaleOnAxis();
     const start = centers.length;
     let low = floor;
-    for (const bone of anatomy(form,node.name.split("-")[0],tip)) {
+    for (const bone of anatomy(skeleton,node.name.split("-")[0],tip)) {
       a.copy(bone.a);
       b.copy(bone.b);
+      if(boneToCut){a.applyMatrix4(boneToCut);b.applyMatrix4(boneToCut);}
       let {r0,r1} = bone;
       if (plane) {
         const da = plane.x*a.x+plane.y*a.y+plane.z*a.z+plane.w;
@@ -384,8 +392,8 @@ export function decayMaterials(floor: number, span: T.Vector2) {
   return {bone,powder};
 }
 
-function skeleton(form: number, pieces: Piece[], floor: number) {
-  const {geometry,span}=skeletonGeometry(form,pieces,floor);
+function skeleton(pieces: Piece[], floor: number) {
+  const {geometry,span}=skeletonGeometry(pieces,floor);
   const {bone,powder}=decayMaterials(floor,span);
   const bones=new T.Mesh(geometry,bone);
   const dust=new T.Mesh(geometry,powder);
@@ -399,7 +407,6 @@ function skeleton(form: number, pieces: Piece[], floor: number) {
 export class CorpseDecay {
   private layers?: ReturnType<typeof skeleton>;
   private progress=0;
-  constructor(private form:number) {}
 
   private bind = (object:T.Object3D) => {
     if (!(object instanceof T.Mesh) || !object.material.uniforms?.decay) return;
@@ -423,7 +430,7 @@ export class CorpseDecay {
       remains.updateWorldMatrix(true,true);
       remains.traverse(this.bind);
       for (const organ of organs) this.bind(organ.mesh);
-      this.layers=skeleton(this.form,pieces,floor);
+      this.layers=skeleton(pieces,floor);
       remains.add(this.layers.bones,this.layers.dust);
     }
     const {bones,dust}=this.layers;

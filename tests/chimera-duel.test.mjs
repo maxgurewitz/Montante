@@ -670,14 +670,14 @@ test("a physical bend travels both ways from the cut and settles with its root p
   }
 });
 
-test("a lethal chimera cut keeps its ragdoll pieces in the arena until they sink", () => {
-  for (const target of ["tail", "torso", "jaw", "leg"]) {
+test("a lethal Chimera cut reveals a three-headed skeleton in the fallen pose before it blows away", () => {
+  for (const target of ["tail", "torso", "jaw", "leg", "ram"]) {
     const scene = new Scene(), actor = new Chimera();
     scene.add(actor.root);
     actor.root.position.set(23, 0, -6);
     actor.update(1 / 60, new Vector3(25, 0, -4));
     const mesh = target === "tail" ? actor.tail[5].mesh : target === "jaw" ? actor.jaws.get(0).mesh :
-      target === "leg" ? actor.legs[2].hip.children[0] : actor.torso;
+      target === "leg" ? actor.legs[2].hip.children[0] : target === "ram" ? actor.heads[1].mesh : actor.torso;
     const at = (x, y, z) => mesh.localToWorld(new Vector3(x, y, z));
     const point = mesh.localToWorld(mesh.geometry.boundingBox.getCenter(new Vector3()));
     const normal = new Vector3(0, 0, 1).transformDirection(mesh.matrixWorld);
@@ -697,16 +697,46 @@ test("a lethal chimera cut keeps its ragdoll pieces in the arena until they sink
       for (let i=0; i<240; i++) assert.ok(corpse.update(1/60));
       assert.ok(halves.some((f,i) => f.start.p.distanceTo(first[i])>.2), target);
       assert.ok(corpse.points.every(p=>p.p.y>=0 && Number.isFinite(p.p.lengthSq())));
-      assert.ok(corpse.caster.root.parent === scene, "corpse survived the wave intermission");
-      const height = () => new Box3().setFromObject(corpse.caster.root).max.y;
-      const settled = height();
-      corpse.update(6);
-      assert.ok(Math.abs(height()-settled)<.001);
-      corpse.update(1);
-      assert.ok(height() < settled-.35);
-      corpse.update(.99);
-      assert.ok(height() < 0, "visible geometry remained at cleanup");
-      assert.equal(corpse.update(.02), false);
+      assert.equal(corpse.remains.parent, scene);
+      corpse.update(.1);
+      assert.equal(corpse.caster, undefined);
+      assert.equal(corpse.blood.outlets.length, 0);
+      const bones = corpse.remains.getObjectByName("Settled bones");
+      const dust = corpse.remains.getObjectByName("Bone dust");
+      assert.equal(bones.geometry, dust.geometry);
+      assert.ok(!bones.visible && !dust.visible);
+      const rest = bones.geometry.getAttribute("rest");
+      const settled = rest.array.slice();
+      assert.ok(settled.every(Number.isFinite));
+      const centers = Array.from({length:rest.count}, (_,i)=>new Vector3().fromBufferAttribute(rest,i));
+      for (const part of ["lion", "ram", "serpent", "barrel", "paw", "tail"]) {
+        const pieces = corpse.fragments.filter(f=>f.skeleton===part);
+        assert.ok(pieces.length, part);
+        for (const f of pieces) {
+          const pivot = f.node.getWorldPosition(new Vector3());
+          const clearance = f.skeleton==="tail" ? .18 : .6;
+          assert.ok(centers.some(c=>c.distanceTo(pivot)<clearance), target+" cut detached "+part);
+        }
+      }
+      corpse.update(1.45);
+      assert.ok(bones.visible && !dust.visible);
+      for (const f of halves) {
+        const surface = f.node.children[0];
+        surface.onBeforeRender();
+        assert.ok(surface.material.uniforms.decay.value>0 && surface.material.uniforms.decay.value<1);
+        surface.onAfterRender();
+        assert.equal(surface.material.uniforms.decay.value, 0);
+      }
+      corpse.update(1.4);
+      assert.ok(corpse.fragments.every(f=>!f.node.visible));
+      assert.ok(corpse.organs.every(o=>!o.mesh.visible));
+      corpse.update(1.5);
+      assert.ok(bones.visible && dust.visible);
+      corpse.update(2.5);
+      assert.ok(!bones.visible && dust.visible);
+      assert.deepEqual(rest.array, settled);
+      assert.equal(corpse.remains.position.y, 0);
+      assert.equal(corpse.update(1.2), false);
     } finally { corpse.dispose(); }
     assert.equal(scene.children.length, 0);
   }
