@@ -12,6 +12,7 @@ import { advanceAttack, heavyAttacks, greatarrowImpact, stompStagger, HeavyStumb
 import { PlayerKnockdown, rollPlants } from "./playerKnockdown";
 import { PoseHistory, type FallMotion } from "./weightedRagdoll";
 import { DeathScene } from "./deathScene";
+import { DawnReturn, approachDistance } from "./dawnReturn";
 import { DeathDrag } from "./deathDrag";
 import { ObstacleStumble } from "./stumble";
 import * as T from "three";
@@ -52,7 +53,7 @@ import { PairedFitting, CloakFitting, BeltFitting, PistolFitting, swordFitAt, ty
 import { BossCamera, bossZoom, gameplayFar, placeBossOffscreen } from "./bossCamera";
 import { featherJump, LeapArc, normalLeapCeiling, slamDamageFraction, slamRadius } from "./leapArc";
 import { liftRadius } from "./keeperLift";
-import { BossRewards, rewards, type RewardId, type RewardSlot } from "./bossRewards";
+import { BossRewards, openingDistance, openingLiftDistance, rewards, type RewardId, type RewardSlot } from "./bossRewards";
 import { clothCenterZ } from "./rewardCanvas";
 import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
@@ -340,6 +341,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "next-dawn", label: "Next dawn · reclaim the sword", wave: 1 },
   { id: "wheellock", label: "Wheellock pistol", wave: 1 },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
@@ -377,7 +379,9 @@ let fixture = fixtures.find(f => f.id === requestedFixture);
 const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // The comparison switch belongs to fixtures. Leaving a study must restore
 // the same guard, footwork and swing selection as the published game.
-const standardRun = () => !fixture;
+const dawnStudy = () => devFixtures && fixture?.id === "next-dawn";
+let dawn:DawnReturn|undefined;
+const standardRun = () => !fixture || dawnStudy();
 const playsScore = () => !devFixtures || standardRun();
 const verticalAimStudy = () => fixture?.id === "vertical-aim";
 const canCompareStyles = () => devFixtures && !standardRun() && !verticalAimStudy();
@@ -658,6 +662,7 @@ const recorder=gameplayRecorder(canvas,sound,()=>{
 });
 function musicScene() {
   if (mode==="ready" || mode==="menu") return "title";
+  if (dawn) return "merchant";
   if (mode==="dying" || mode==="dead") return mode==="dead" || deathScene?.procession?.pulling ? "drag" : "fall";
   if (isBossWave(wave)) {
     const actor=encounterBoss();
@@ -803,7 +808,7 @@ function keeperCameraSubject() {
 }
 
 function cameraLocked() {
-  return !!boss || elderEncounterActive() || !!keeperCameraSubject();
+  return !!dawn || !!boss || elderEncounterActive() || !!keeperCameraSubject();
 }
 
 function move(fig: Figure, x: number, z: number) {
@@ -936,6 +941,15 @@ function nextWave(staged = false, lead = 0) {
   if(!pondStudy())dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
+  if (dawnStudy() && staged && !dawn) {
+    // A real, normally avoidable attack makes the death and drag easy to preview.
+    setHealth(1);
+    queued=0;waveSize=2;
+    addEnemy(3,player.x+.35,player.z-3.4).timer=.18;
+    addEnemy(4,player.x-2.4,player.z-4.8);
+    hud();
+    return;
+  }
   if (pistolStudy()) {
     queued=0;waveSize=3;
     if (!staged) spawnPistolRanks();
@@ -1369,7 +1383,7 @@ function recoveryExitPhase() {
   return gait.special ? cutEnd + (1 - cutEnd) * 0.70 : cutEnd;
 }
 function canStartAction() {
-  return mode === "playing" && !bakeStudy() && !poseFrozen() && !reward?.waitingForOpeningLift && !pistol?.recovering;
+  return mode === "playing" && !dawn && !bakeStudy() && !poseFrozen() && !reward?.waitingForOpeningLift && !pistol?.recovering;
 }
 function leap() {
   if (!canStartAction()) return;
@@ -1676,13 +1690,78 @@ function updateAttackTiming() {
   gait.carry = attack.carry;
   gait.brace = attack.brace;
 }
+function startDawn() {
+  dawn=new DawnReturn(hero,dayNight.hour,camera,cameraTarget,(stand,back)=>{
+    const site=stand.clone().addScaledVector(back,-openingDistance);
+    if(ponds && !ponds.layout.dryClearing(site,back.clone().negate()))return false;
+    const lane=new T.Line3(stand.clone().addScaledVector(back,approachDistance),
+      stand.clone().addScaledVector(back,-openingLiftDistance));
+    const nearest=new T.Vector3();
+    return trees.slots.every(tree=>{
+      if(!tree.key || tree.top)return true;
+      const p=tree.mesh.position;
+      lane.closestPointToPoint(p,true,nearest);
+      // The close camera passes through the canopy before it reaches a trunk.
+      const behind=(p.x-stand.x)*back.x+(p.z-stand.z)*back.z;
+      return nearest.distanceTo(p)>(behind>0 ? 2.95 : 1.7)*tree.mesh.scale.x;
+    });
+  });
+  if(deathScene?.procession?.departed)deathScene.leaveBlade(scene);
+  game.setAttribute("data-returning","");
+  clearEnemies();
+  ui("playing");
+}
+function ageRemains(step:number) {
+  for (let i = hitSprays.length - 1; i >= 0; i--) {
+    if (!hitSprays[i].update(step)) {
+      recycleSpray(hitSprays[i]);
+      hitSprays.splice(i, 1);
+    }
+  }
+  for (let i = deaths.length - 1; i >= 0; i--) {
+    if (!deaths[i].update(step)) {
+      deaths[i].dispose();
+      deaths.splice(i, 1);
+    }
+  }
+}
+function advanceDawn(shot:DawnReturn,dt:number) {
+  const walking=shot.walking, lifting=shot.lifting;
+  shot.elapsed+=dt;
+  if(!shot.walking) {
+    if(hero.root.visible && shot.faded>=.55)deathScene!.leaveBlade(scene);
+    deathScene!.fadeBlood(shot.faded);
+    meadow?.fadeBlood(shot.faded);
+  } else {
+    // Reset the run only once the old blood has faded. The original field,
+    // downed trees, ponds and the camera survive this handoff.
+    if(!walking) {
+      meadow?.fadeBlood(0);
+      reset(true);
+    }
+    shot.poseHero(clock,dt,foot=>plantStep(foot,.28));
+    if(!lifting && shot.lifting)sound.reclaimBlade(shot.grip);
+    meadow?.grid.press(player,0,0,.6,.78,clock);
+  }
+  dayNight.setHour(shot.hour);
+  syncWorldLighting();
+  if(shot.finished){
+    shot.dispose();
+    dawn=undefined;
+    game.removeAttribute("data-returning");
+    controls.reset();
+    beginReward();
+  }
+}
 function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   fixture = scenario;
   if (needsReset) reset();
-  if (standardRun() || pistolStudy()) beginReward();
-  else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
+  if (!dawnStudy()) {
+    if (standardRun() || pistolStudy()) beginReward();
+    else if (fatalBossCut) dialogue.say(fairyWords.victory);
+    else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
+  }
   ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1702,7 +1781,8 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "dead" && dawnStudy() && deathScene) startDawn();
+  else if (mode === "ready" && (dawnStudy() || bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1746,7 +1826,7 @@ function interruptWindup() {
   if (!gait.special && swing >= 0 && swing < cutStart) unwinding = true;
 }
 const controls = new Controls(
-  () => mode === "playing",
+  () => mode === "playing" && !dawn,
   toggle,
   launch,
   strike,
@@ -1786,7 +1866,7 @@ function mouseOffset(e: PointerEvent) {
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
-  if (mode !== "playing" || bakeStudy()) return;
+  if (mode !== "playing" || dawn || bakeStudy()) return;
   if (e.pointerType === "mouse" && e.button === 0) {
     const dir = mouseOffset(e);
     attackCircle.reset();
@@ -3797,18 +3877,25 @@ function clearEnemies() {
   struck.clear();
   waveStruck.clear();
 }
-function reset() {
+function reset(returning=false) {
+  if(!returning){
+    dawn?.dispose();
+    dawn=undefined;
+    game.removeAttribute("data-returning");
+  }
   const startWave = fixture?.wave ?? 1;
   // The ready screen already shows the world for the upcoming run.
-  if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
-  ground.setSeed(terrainSeed);
-  game.dataset.seed=String(terrainSeed);
-  ponds?.dispose();
-  ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
-  sound.setPond(ponds ? pondFoley : undefined);
-  if(ponds)scene.add(ponds.mesh);
-  pondEnemies.checked=true;
-  atmosphere.reset(terrainSeed);
+  if(!returning){
+    if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+    ground.setSeed(terrainSeed);
+    game.dataset.seed=String(terrainSeed);
+    ponds?.dispose();
+    ponds=standardRun() || pondStudy() ? new Ponds(terrainSeed,shadows,pondStudy()) : undefined;
+    sound.setPond(ponds ? pondFoley : undefined);
+    if(ponds)scene.add(ponds.mesh);
+    pondEnemies.checked=true;
+    atmosphere.reset(terrainSeed);
+  }
   nextSkidSplash=0;
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
   trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
@@ -3823,7 +3910,7 @@ function reset() {
   cloak.visible = !poseStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
+  const hour = returning ? start : devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : dawnStudy() ? 16.9 : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;
@@ -3881,17 +3968,19 @@ function reset() {
   fighterBlood.reset();
   groundDirt.reset();
   footprints.reset();
-  meadow?.dispose();
-  meadow=undefined;
-  // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
-    meadow=new Meadow(ground,terrainSeed,shadows);
-    scene.add(meadow.root);
+  if(!returning){
+    meadow?.dispose();
+    meadow=undefined;
+    // Keep the ground visible in the dedicated pose and terrain studies.
+    if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
+      meadow=new Meadow(ground,terrainSeed,shadows);
+      scene.add(meadow.root);
+    }
+    trees.reset(terrainSeed,standardRun());
   }
   sound.setMeadow(!!meadow);
   nextGrassRustle=skidGrassContact=0;
   slamWave.reset();
-  trees.reset(terrainSeed,standardRun());
   flight = undefined;
   slamUntil = -Infinity;
   gait.special = undefined;
@@ -3942,17 +4031,21 @@ function reset() {
     carry: 0,
     brace: 0,
   });
-  if(pondStudy())player.set(8,0,1.7);
+  if(returning && dawn){
+    cameraYaw=dawn.yaw;
+    player.copy(dawn.stand).addScaledVector(dawn.back,approachDistance);
+  }
+  else if(pondStudy())player.set(8,0,1.7);
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy() || pistolStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
-  fairy.reset(player);
+  if(!returning)fairy.reset(player);
   updateGround(player.x,player.z);
   ponds?.field.follow(player.x,player.z);
   trees.update(player);
-  hero.root.rotation.y = 0;
+  hero.root.rotation.y = returning ? cameraYaw : 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
   galeWind.reset();
@@ -4122,7 +4215,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
+  if (mode === "playing" && !dawn && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
@@ -4138,6 +4231,12 @@ function renderFrame(now: number) {
       const step = dt / ticks;
       for (let tick = 0; tick < ticks; tick++) {
         clock += step;
+        if(dawn) {
+          advanceDawn(dawn,step);
+          trees.tick(step);
+          ageRemains(step*2);
+          continue;
+        }
         gemFlash.value=Math.max(0,gemFlash.value-step*4);
         playerBeforeStep.copy(player);
         gait.rage=health>0 ? rageSteam.effort(clock) : 0;
@@ -4176,18 +4275,7 @@ function renderFrame(now: number) {
         if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
         trees.tick(step);
         waveDt += step;
-        for (let i = hitSprays.length - 1; i >= 0; i--) {
-          if (!hitSprays[i].update(step)) {
-            recycleSpray(hitSprays[i]);
-            hitSprays.splice(i, 1);
-          }
-        }
-        for (let i = deaths.length - 1; i >= 0; i--) {
-          if (!deaths[i].update(step)) {
-            deaths[i].dispose();
-            deaths.splice(i, 1);
-          }
-        }
+        ageRemains(step);
       }
       flash = Math.max(0, flash - dt * 1.8);
       shake = Math.max(0, shake - dt * 0.55);
@@ -4197,7 +4285,9 @@ function renderFrame(now: number) {
       hero.animate(clock, 0, -1, 1, 0);
       for (const e of enemies) e.fig.animate(clock + e.phase, 0, -1, 1, 0);
     }
-    if (deathScene) {
+    if (dawn) {
+      dawn.frame(camera,cameraTarget,gameplayZoom(),{height:cameraHeight,back:cameraBack,aim:cameraAimHeight,lead:lookAhead});
+    } else if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
     } else if (!bakeStudy() && !practice) updateGameplayCamera(dt);
@@ -4206,7 +4296,7 @@ function renderFrame(now: number) {
     meadow?.update(deathScene?.procession ? cameraTarget : player,clock,camera);
     footprints.update(clock);
     const guiding = reward?.guiding ? reward : undefined;
-    const touchSeconds = fairy.update(dt, player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
+    const touchSeconds = fairy.update(dt, dawn && !dawn.walking ? dawn.grip : player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
     const vitality = healing.update(touchSeconds);
     if (vitality !== undefined) setHealth(vitality);
     if(reward){
@@ -4214,7 +4304,7 @@ function renderFrame(now: number) {
       clothClearing.z=reward.canvasCoverage;
       updateRewardChoice();
     }
-    if (mode === "playing" && !bakeStudy() && !practice) {
+    if (mode === "playing" && !dawn && !bakeStudy() && !practice) {
       advanceWave(waveDt);
       updateChargeRings();
       dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));

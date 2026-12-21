@@ -4,11 +4,13 @@ import { Matrix4, PerspectiveCamera, Scene, Texture, TextureLoader, Vector2, Vec
 import { createServer } from "vite";
 
 let server, Figure, PlayerKnockdown, DeathScene, DeathDrag, heavyAttacks, bossStagger, lethalLaunch;
+let DawnReturn, returnHour;
 before(async () => {
   server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure} = await server.ssrLoadModule("/src/figures.ts"));
   ({PlayerKnockdown} = await server.ssrLoadModule("/src/playerKnockdown.ts"));
   ({DeathScene} = await server.ssrLoadModule("/src/deathScene.ts"));
+  ({DawnReturn,returnHour} = await server.ssrLoadModule("/src/dawnReturn.ts"));
   ({DeathDrag} = await server.ssrLoadModule("/src/deathDrag.ts"));
   ({heavyAttacks,bossStagger,lethalLaunch} = await server.ssrLoadModule("/src/heavyAttack.ts"));
 });
@@ -178,6 +180,9 @@ test("the nearest hunter pulls one ankle off camera, leaving the sword, pool and
       }
     }
     assert.ok(gripped && departure>2 && departure<9);
+    death.fadeBlood(.5);
+    assert.equal(trail.material.uniforms.strength.value,.5);
+    assert.equal(pool.material.uniforms.age.value,11.5);
     for(const actor of [near,far,other]){
       assert.ok(actor.fig.root.position.clone().sub(anchor).dot(drag.direction)>10);
     }
@@ -236,4 +241,52 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
     assert.ok(death.showReplay && player.length()>5);
     assert.ok(death.trail.samples>45);
   }finally{death.dispose();}
+});
+
+test("the restart clock moves forward to the very next sunrise, including after midnight",()=>{
+  for(const start of [0,5.8,6.4,7.5,16.9,18.8,23.5]){
+    let previous=start;
+    assert.ok(Math.abs(returnHour(start,0)-start)<1e-8);
+    for(let frame=1;frame<=780;frame++){
+      const hour=returnHour(start,frame/60);
+      assert.ok(hour>=previous-1e-8 && hour-previous<.5);
+      previous=hour;
+    }
+    assert.equal(previous,start<6.4 ? 7.5 : 31.5);
+  }
+});
+
+test("the fighter walks back to the same fallen blade, grips it before lifting and keeps it in hand",()=>{
+  const scene=new Scene(), hero=new Figure(false,0), camera=new PerspectiveCamera();
+  scene.add(hero.root);
+  camera.position.set(-1,11,8);
+  const blade=hero.bladeTip.parent, hand=blade.parent;
+  const death=new DeathScene(hero,scene);
+  blade.position.set(2,.04,-3);
+  blade.quaternion.setFromAxisAngle(new Vector3(0,0,1),-Math.PI/2);
+  const tip=hero.bladeTip.getWorldPosition(new Vector3());
+  const shot=new DawnReturn(hero,16.9,camera,new Vector3(),()=>true);
+  death.leaveBlade(scene);
+  assert.equal(hero.root.visible,false);
+  assert.ok(hero.bladeTip.getWorldPosition(new Vector3()).distanceTo(tip)<1e-6);
+  death.dispose();
+  assert.equal(hero.root.visible,true);
+  let steps=0, gripped=false;
+  const at=new Vector3();
+  for(let frame=0;!shot.finished && frame<800;frame++){
+    shot.elapsed=frame/60;
+    if(!shot.walking)continue;
+    shot.poseHero(shot.elapsed,1/60,()=>steps++);
+    if(!shot.lifting){
+      assert.ok(blade.getWorldPosition(at).distanceTo(shot.grip)<1e-6);
+      assert.ok(hero.bladeTip.getWorldPosition(at).distanceTo(tip)<1e-6);
+      if(hero.palmAt(1,at).distanceTo(shot.grip)<.08)gripped=true;
+    }
+  }
+  assert.ok(shot.finished && gripped && steps>=4);
+  assert.ok(hero.root.position.distanceTo(shot.stand)<1e-6);
+  assert.equal(blade.parent,hand);
+  assert.ok(blade.getWorldPosition(at).y>.7);
+  shot.dispose();
+  assert.equal(blade.parent,hand);
 });

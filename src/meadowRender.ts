@@ -141,11 +141,11 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     fog:true,
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
-      liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},
+      liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+/*glsl*/`
     #include <fog_pars_vertex>
-    uniform float time;
+    uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     ${canvasPressShader}
     uniform float shadowSpan;
@@ -243,7 +243,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
         visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
       }
       float since=time-pigment.w;
-      float load=pigment.y*smoothstep(0.,.04,since);
+      float load=stainOpacity*pigment.y*smoothstep(0.,.04,since);
       float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;
       splash=vec4(load,(h-pigment.z)/(.025+.132*load),
         (crosswise+.30*axis.y)/(.37+.43*load),1.-smoothstep(.25,7.,since));

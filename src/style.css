@@ -520,6 +520,10 @@ small {
 }
 
 #game[data-mode="dead"] .menu :is(h1, .ornament) { display: none; }
+#game[data-returning] :is(header,#pads,#desktop-controls,#fairy-speech,#boss-hud) {
+  opacity:0;
+  pointer-events:none;
+}
 
 #boss-hud {
   width:min(260px,44vw); pointer-events:none; text-align:center; color:#f1dfc1;

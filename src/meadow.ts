@@ -308,6 +308,22 @@ export class Meadow {
     this.chaff=new Chaff(this.material);
     this.root.add(this.chaff.mesh);
   }
+  fadeBlood(amount:number) {
+    const opacity=this.material.uniforms.stainOpacity;
+    if(amount===1 && opacity.value>0) {
+      // Clear the old stains once, without regenerating or uncutting the field.
+      for(const {geometry,pigment} of this.grid.tiles){
+        let dirty=false;
+        for(let i=0;i<geometry.instanceCount;i++){
+          if(!pigment.getY(i))continue;
+          pigment.setY(i,0);
+          dirty=true;
+        }
+        if(dirty)pigment.needsUpdate=true;
+      }
+    }
+    opacity.value=1-amount;
+  }
   update(player:T.Vector3,time:number,camera:T.PerspectiveCamera){
     if(!this.root.visible)return;
     camera.updateMatrixWorld();

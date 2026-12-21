@@ -71,6 +71,18 @@ export class DeathScene {
     }
   }
 
+  leaveBlade(scene:Scene) {
+    // The returning camera can see past the edge where the procession exited.
+    scene.attach(this.sword);
+    this.hero.root.visible=false;
+  }
+
+  fadeBlood(amount:number) {
+    // Reuse the film's final drying interval without restarting its spread.
+    this.film.material.uniforms.age.value=11+amount;
+    if(this.trail)this.trail.material.uniforms.strength.value=1-amount;
+  }
+
   get showReplay() { return this.drag ? this.drag.departed : this.bleedTime>=2; }
 
   follow(camera: Camera, target: Vector3, dt: number) {
@@ -91,6 +103,7 @@ export class DeathScene {
   dispose() {
     this.face.traverse(n => { if (n instanceof Mesh) n.material = this.originalFace; });
     this.bleedingFace.dispose();
+    this.hero.root.visible=true;
     this.grip.add(this.sword);
     this.sword.position.copy(this.gripOffset);
     this.sword.quaternion.copy(this.gripRotation);

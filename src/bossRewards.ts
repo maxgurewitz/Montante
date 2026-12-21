@@ -81,6 +81,8 @@ const tau=2*Math.PI;
 const hatchZ=-1.53;
 const nearEdgeZ=clothZ+clothLength;
 const openingCanvasGap=1.75;
+export const openingDistance=nearEdgeZ+openingCanvasGap;
+export const openingLiftDistance=openingDistance-hatchZ;
 const liftStartsAt=.32, liftRattle=.018;
 // Allow a beat to find the undisturbed ground. A late music download must
 // never leave the lift waiting underground.
@@ -302,7 +304,7 @@ export class BossRewards {
     // The cloth extends back toward the fighter. Leave room to walk up
     // to its nearest edge even if the player stays still through the reveal.
     const forward=v(-Math.sin(facing),0,-Math.cos(facing));
-    const site=player.clone().addScaledVector(forward,nearEdgeZ+openingCanvasGap);
+    const site=player.clone().addScaledVector(forward,openingDistance);
     this.open(owned,site,facing,"sanguine-amethyst",only);
     this.holdingOpeningShot=true;
   }

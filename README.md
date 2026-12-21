@@ -48,6 +48,8 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 ## QA fixtures
 
+Open [Next dawn](https://maxgurewitz.github.io/Montante/qa/?fixture=next-dawn), press **New game** and stand still. You start with one hit point at dusk. After the pack drags you away, choose **Play again?** to watch the blood fade overnight. At sunrise the fighter returns to the fallen sword, picks it up and meets the reward giver on the same field. Choose an item to play from the first wave with full health.
+
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
 Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.

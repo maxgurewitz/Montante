@@ -487,6 +487,9 @@ export class GameSound {
     const pitch = descending && cue !== "canvasStow" ? .82 : 1;
     this.play("ambient", cue, at, keeperVolume[cue], pitch);
   }
+  reclaimBlade(at:Point) {
+    this.play("movement","fitSteelSlide",at,.77,.89);
+  }
   fitItem(id: RewardId, before: number, now: number, at: Point) {
     for (const [time, cue] of fittingCues[id]) {
       if (before < time && time <= now) this.play("movement",cue,at,.74);

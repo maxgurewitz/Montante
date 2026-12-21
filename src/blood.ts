@@ -613,7 +613,7 @@ export class BloodTrail extends T.Mesh<T.BufferGeometry,T.ShaderMaterial> {
     geometry.setDrawRange(0,0);
     const material=new T.ShaderMaterial({
       transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
-      uniforms:{daylight:dayNight.uniform,brazierCenters:{value:brazierCenters}},
+      uniforms:{daylight:dayNight.uniform,brazierCenters:{value:brazierCenters},strength:{value:1}},
       vertexShader:`
         varying vec2 trail;
         varying vec3 world;
@@ -625,6 +625,7 @@ export class BloodTrail extends T.Mesh<T.BufferGeometry,T.ShaderMaterial> {
       fragmentShader:`
         varying vec2 trail;
         varying vec3 world;
+        uniform float strength;
         uniform vec3 brazierCenters[4];
         ${skyReflectionShader}
         ${bloodLightingShader}
@@ -650,7 +651,7 @@ export class BloodTrail extends T.Mesh<T.BufferGeometry,T.ShaderMaterial> {
           // without mirroring the sun across the entire length of the mark.
           float glint=smoothstep(.79,1.,grain)*grit;
           c*=mix(vec3(.86,.072,.086),vec3(1.),glint);
-          gl_FragColor=vec4(c*(.37+.39*drag),cover*(.7+.3*grain)*smoothstep(.2,.72,s));
+          gl_FragColor=vec4(c*(.37+.39*drag),strength*cover*(.7+.3*grain)*smoothstep(.2,.72,s));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
