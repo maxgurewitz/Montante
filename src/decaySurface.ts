@@ -1,8 +1,6 @@
-// Keep the study out of the production shaders. In QA, compile it along
-// with the existing injury variants, never in the middle of a death.
-const qa = import.meta.env.DEV || import.meta.env.MODE === "qa";
-export const decayUniforms = (): Record<string,{value:number}> => qa ? { decay: { value: 0 } } : {};
-export const decayShader = qa ? /* glsl */`
+// Compile with the existing injury variants. Living creatures keep decay at zero.
+export const decayUniforms = () => ({ decay: { value: 0 } });
+export const decayShader = /* glsl */`
   #define CORPSE_DECAY
   uniform float decay;
   vec3 wither(vec3 color, vec3 p) {
@@ -20,4 +18,4 @@ export const decayShader = qa ? /* glsl */`
     color = mix(color, hide, dry);
     return mix(color,vec3(.29,.20,.11),.72*(1.-smoothstep(0.,.046,rim)));
   }
-` : "";
+`;

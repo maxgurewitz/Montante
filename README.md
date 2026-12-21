@@ -48,8 +48,6 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 ## QA fixtures
 
-Open [Corpse decay](https://maxgurewitz.github.io/Montante/qa/?fixture=corpse-decay) and press **New game** to loop a staged Minotaur kill. **Replay** repeats the fall, **Next beast** cycles through the ordinary enemies, and **Close-up** brings the camera in. Switch on **Live combat** to fight the selected creature alongside a wolf and a hyena. The study uses the same twelve seconds as a normal corpse, with patchy decay, a brief skeleton, and dust carried off by the wind. Add `&hour=18` to see it at dusk.
-
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
 Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. The first button cycles through low, high and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.

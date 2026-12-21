@@ -110,7 +110,7 @@ function anatomy(form: number, kind: string, tip: Point) {
   return samples;
 }
 
-// A single small, tileable noise volume for the entire study. Linear
+// A single small, tileable noise volume for all corpses. Linear
 // filtering gives continuous pores across adjacent bones and moving wisps.
 let noise: T.Data3DTexture | undefined;
 function grainTexture() {
@@ -370,18 +370,25 @@ const powderFragment = /* glsl */`
   }
 `;
 
-function skeleton(form: number, pieces: Piece[], floor: number) {
-  const {geometry,span}=skeletonGeometry(form,pieces,floor);
+export function decayMaterials(floor: number, span: T.Vector2) {
   const uniforms = {
     daylight:dayNight.uniform, age:{value:0}, floorY:{value:floor},
     wind:{value:wind}, span:{value:span}, grainMap:{value:grainTexture()},
   };
-  const bones=new T.Mesh(geometry,new T.ShaderMaterial({
+  const bone=new T.ShaderMaterial({
     uniforms, transparent:true, vertexShader:solidVertex, fragmentShader:solidFragment,
-  }));
-  const dust=new T.Mesh(geometry,new T.ShaderMaterial({
+  });
+  const powder=new T.ShaderMaterial({
     uniforms, transparent:true, depthWrite:false, vertexShader:powderVertex, fragmentShader:powderFragment,
-  }));
+  });
+  return {bone,powder};
+}
+
+function skeleton(form: number, pieces: Piece[], floor: number) {
+  const {geometry,span}=skeletonGeometry(form,pieces,floor);
+  const {bone,powder}=decayMaterials(floor,span);
+  const bones=new T.Mesh(geometry,bone);
+  const dust=new T.Mesh(geometry,powder);
   bones.name="Settled bones";
   bones.renderOrder=2;
   dust.name="Bone dust";

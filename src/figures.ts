@@ -1,5 +1,6 @@
 import { killFlash, unaccented } from "./killFlash";
 import { openedOrgan, OrganSpill } from "./organSpill";
+import { CorpseDecay } from "./corpseDecay";
 import { exposedBone } from "./exposedBone";
 import { EnemyWounds, enableInjury } from "./enemyWounds";
 import { FighterInjuries } from "./fighterInjuries";
@@ -2904,6 +2905,7 @@ const segmentMass: Record<string, number> = {
 
 export class DeathFX {
   private readonly fall: WeightedRagdoll;
+  private readonly decay?: CorpseDecay;
   readonly boss:boolean;
   private age = 0;
   private accumulator = 0;
@@ -2929,7 +2931,6 @@ export class DeathFX {
     finalContact?: THREE.Mesh,
     pulse=unaccented,
     motion?: FallMotion,
-    private readonly decay?: import("./corpseDecay").CorpseDecay,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
@@ -2938,6 +2939,7 @@ export class DeathFX {
     const massScale = fig.massScale;
     scene.add(this.remains);
     this.boss=fig.form===undefined;
+    if (fig.form!==undefined) this.decay=new CorpseDecay(fig.form);
     this.fall=new WeightedRagdoll(fig.form===undefined ? "boss" : bestiary[fig.form].sizeClass,motion);
     if (finalContact || motion) this.caster = {root: this.remains, bones: this.fragments};
     const byBone = new Map<CorpseBone, {pieces: Fragment[]; plane?: THREE.Plane}>();
@@ -3158,9 +3160,6 @@ export class DeathFX {
       return true;
     }
     this.accumulator += Math.min(dt, 0.08);
-    // Retire ordinary shadow proxies when the simulation settles. Only
-    // the much larger boss keeps casting through the final sinking phase.
-    if(this.age>=4 && !this.boss)this.caster=undefined;
     while (this.accumulator >= ragdollStep) {
       if (this.age < 4) this.fall.step(this.points,this.links,this.floor);
       this.accumulator -= ragdollStep;
@@ -3182,7 +3181,7 @@ export class DeathFX {
         .add(f.start.p);
     }
     if (this.caster && this.age >= 10 && this.age - dt < 10) {
-      // A horn or raised paw can protrude far above a settled quadruped.
+      // Lower the entire Chimera, including raised horns and paws.
       const bounds = new THREE.Box3().setFromObject(this.remains);
       this.sinkDepth = Math.max(1, bounds.max.y - this.floor + .2);
     }

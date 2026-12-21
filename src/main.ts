@@ -81,7 +81,6 @@ import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
 import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnSlot, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
-import { CorpseDecay } from "./corpseDecay";
 import { creatureSurfaces, ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
 import { GameSound } from "./gameSound";
@@ -341,7 +340,6 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "corpse-decay", label: "Corpse decay · bone & ash", wave: 2 },
   { id: "wheellock", label: "Wheellock pistol", wave: 1 },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
@@ -381,9 +379,8 @@ const wheelControl = el("wheel-enabled") as HTMLInputElement;
 // the same guard, footwork and swing selection as the published game.
 const standardRun = () => !fixture;
 const playsScore = () => !devFixtures || standardRun();
-const decayStudy = () => devFixtures && fixture?.id === "corpse-decay";
 const verticalAimStudy = () => fixture?.id === "vertical-aim";
-const canCompareStyles = () => devFixtures && !standardRun() && !verticalAimStudy() && !decayStudy();
+const canCompareStyles = () => devFixtures && !standardRun() && !verticalAimStudy();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
 const aimLeadValue = el("jackal-aim-value") as HTMLOutputElement;
@@ -412,27 +409,6 @@ ridingToggle.onclick = () => {
 turnOutfit.onclick = () => {
   turnOutfit.blur();
   cameraYaw += Math.PI / 2;
-};
-let decayForm = 0;
-const decayCombat = el("decay-combat");
-const decayClose = el("decay-close");
-el("decay-replay").onclick = () => {
-  el("decay-replay").blur();
-  startRun(fixture);
-};
-el("decay-next").onclick = () => {
-  el("decay-next").blur();
-  decayForm = (decayForm + 1) % bestiary.length;
-  startRun(fixture);
-};
-decayCombat.onclick = () => {
-  decayCombat.blur();
-  decayCombat.ariaPressed = String(decayCombat.ariaPressed !== "true");
-  startRun(fixture);
-};
-decayClose.onclick = () => {
-  decayClose.ariaPressed = String(decayClose.ariaPressed !== "true");
-  decayClose.blur();
 };
 const heightAim = el("height-aim");
 const aimCombat = el("aim-combat");
@@ -642,7 +618,6 @@ let bossView = 0;
 function gameplayZoom() {
   const longEdge = Math.max(1,camera.aspect);
   const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
-  if (decayStudy() && decayClose.ariaPressed === "true") return Math.min(2.35,1.65*longEdge);
   const zoom = (pistolStudy() ? Math.min(1,base) : base) * (1 - .085*sprintView);
   // Open the lens as well as pulling back. A narrow landscape phone lens
   // would otherwise push a distant opponent deep into the scene fog.
@@ -724,7 +699,6 @@ const ui = (state: Mode, restartMusic=false) => {
   el("footwork-tools").hidden = !practicing;
   game.toggleAttribute("data-riding", ridingStudy() && practicing);
   ridingToggle.hidden = turnOutfit.hidden = !ridingStudy();
-  el("decay-tools").hidden = !(decayStudy() && state === "playing");
   el("aim-tools").hidden = !(verticalAimStudy() && state === "playing");
   const waterControls=pondStudy() && state==="playing";
   game.toggleAttribute("data-ponds",waterControls);
@@ -930,33 +904,6 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
 function spawnFirstPack() {
   for (let i = 0, n = Math.min(queued, 3); i < n; i++) if (spawn()) queued--;
 }
-function stageDecay() {
-  intermission=queued=0;
-  if (decayCombat.ariaPressed==="true") {
-    waveSize=3;
-    addEnemy(decayForm,player.x,player.z-4);
-    addEnemy(3,player.x-2.6,player.z-3.1);
-    addEnemy(4,player.x+2.6,player.z-3.1);
-    return;
-  }
-  // Show an actual cross-section and weighted fall on a loop. No need to
-  // land a particular attack, or keep fighting while inspecting the remains.
-  const fig = new Figure(true,decayForm);
-  scene.add(fig.root);
-  // A level blow sends the small animals well past the phone viewport.
-  // Drive them down into the dirt instead, just for this staged strike.
-  const drop=Math.max(0,1-fig.massScale/1.8);
-  fig.root.position.set(player.x-2.25+1.18*drop,0,player.z-3.05+.86*drop);
-  fig.root.rotation.y=2.7;
-  fig.animate(.35,0,-1,1,0);
-  const point=fig.root.getObjectByName("spine")!.localToWorld(new T.Vector3(0,.19,0));
-  const travel=new T.Vector3(1,.12-2.35*drop,-.14).normalize();
-  const plane=new T.Plane().setFromNormalAndCoplanarPoint(new T.Vector3(-.12,1,0).normalize(),point);
-  const edge=(x:number,z:number)=>point.clone().add(new T.Vector3(x,.12*x,z));
-  const a=new T.Triangle(edge(-1,-1),edge(1,-1),edge(1,1));
-  const blow:Blow={point,travel,plane,speed:17,sweep:[a,new T.Triangle(a.a,a.c,edge(-1,1))],edgeFraction:.72,edgeSide:0};
-  addCorpse(new DeathFX(fig,scene,blow,undefined,undefined,undefined,fallMotion(fig),new CorpseDecay(fig.form)),enemyBloodReceiver);
-}
 function spawnPistolRanks(){
   // Look for a clear lane ahead of the camera. The last target survives a
   // clean pass with one hit left so both damage and fallback can be tested.
@@ -985,17 +932,10 @@ function nextWave(staged = false, lead = 0) {
   wave++;
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
-  if(pondStudy() || pistolStudy() || decayStudy())wave=fixture!.wave;
+  if(pondStudy() || pistolStudy())wave=fixture!.wave;
   if(!pondStudy())dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
-  if (decayStudy()) {
-    // The demonstration starts on the first playing frame, after the menu.
-    queued=waveSize=0;
-    if (decayCombat.ariaPressed==="true") stageDecay();
-    hud();
-    return;
-  }
   if (pistolStudy()) {
     queued=0;waveSize=3;
     if (!staged) spawnPistolRanks();
@@ -1742,7 +1682,7 @@ function startRun(scenario: typeof fixture) {
   if (needsReset) reset();
   if (standardRun() || pistolStudy()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
-  else if (!bakeStudy() && !poseStudy() && !verticalAimStudy() && !decayStudy()) announceWave();
+  else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1762,7 +1702,7 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy() || decayStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1937,8 +1877,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ra
     if(e.fig.archer)sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Death");
     e.fig.gaze?.stop();
     wounds.delete(e);
-    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(ranged?.strike ?? strikeNumber,clock),fallMotion(e.fig),
-      decayStudy() ? new CorpseDecay(e.fig.form) : undefined), enemyBloodReceiver);
+    addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(ranged?.strike ?? strikeNumber,clock),fallMotion(e.fig)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
     hud();
@@ -3806,10 +3745,6 @@ function prepareHeat() {
 }
 function advanceWave(dt: number) {
   if (verticalAimStudy()) return;
-  if (decayStudy() && decayCombat.ariaPressed !== "true") {
-    if (!deaths.length) stageDecay();
-    return;
-  }
   if (fatalBossCut || elderEncounterActive() || (pondStudy() && !pondEnemies.checked)) return;
   if (packLead>0) {
     packLead=Math.max(0,packLead-dt);
@@ -3865,7 +3800,7 @@ function clearEnemies() {
 function reset() {
   const startWave = fixture?.wave ?? 1;
   // The ready screen already shows the world for the upcoming run.
-  if(mode!=="ready" && !verticalAimStudy() && !decayStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+  if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   ground.setSeed(terrainSeed);
   game.dataset.seed=String(terrainSeed);
   ponds?.dispose();
@@ -3949,7 +3884,7 @@ function reset() {
   meadow?.dispose();
   meadow=undefined;
   // Keep the ground visible in the dedicated pose and terrain studies.
-  if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy() && !decayStudy()){
+  if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
     meadow=new Meadow(ground,terrainSeed,shadows);
     scene.add(meadow.root);
   }
@@ -4011,7 +3946,7 @@ function reset() {
   // This oak stands where the seeded shale field meets turf and exposed soil.
   else if(bakeStudy()) player.set(27.1,0,31.1);
   // Keep the opening view clear of the starting oak's canopy.
-  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy() || pistolStudy() || decayStudy()) player.set(7.5,0,3);
+  else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy() || pistolStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   fairy.reset(player);
   updateGround(player.x,player.z);
@@ -4146,8 +4081,7 @@ function updateGameplayCamera(dt: number) {
   // Keep the user's orbit and lead the runner in the direction of travel.
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   // Frame the back of the firing lane above the controls, even on phones.
-  const preview=decayStudy() && decayCombat.ariaPressed!=="true";
-  const ahead=(preview ? 3.05 : lookAhead)+.75*sprintView+(pistolStudy() && ownedRewards.has("wheellock") ? 2.2 : 0);
+  const ahead=lookAhead+.75*sprintView+(pistolStudy() && ownedRewards.has("wheellock") ? 2.2 : 0);
   desired.set(
     player.x - ahead*sin + lead*velocity.x + Math.sin(phase*43)*shake,
     cameraAimHeight + lift + Math.cos(phase*56)*shake,
@@ -4188,7 +4122,7 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy() && !decayStudy()) {
+  if (mode === "playing" && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);

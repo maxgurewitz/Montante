@@ -1,6 +1,7 @@
 import * as T from "three";
 import { BloodFilm, bloodMistMaterial, wetCutFace } from "./blood";
 import { injuryDefines } from "./enemyWounds";
+import { decayMaterials } from "./corpseDecay";
 import type { Figure } from "./figures";
 import { cloud } from "./splats";
 import type { SplatResolve } from "./resolve";
@@ -75,6 +76,9 @@ export class ImpactPrograms {
       group.add(preview);
     }
     for (const mesh of trees.particleMeshes) group.add(mesh.clone(false));
+    // Keep both programs warm even between waves with no remains on screen.
+    const {bone,powder}=decayMaterials(0,new T.Vector2(0,1));
+    group.add(new T.Mesh(this.sample.geometry,bone),new T.Mesh(this.sample.geometry,powder));
     group.add(new BloodFilm(1),new T.Mesh(this.sample.geometry,bloodMistMaterial()),
       new T.Mesh(this.sample.geometry,wetCutFace()));
     return this.resolve.prepare(group,this.scene,this.camera);

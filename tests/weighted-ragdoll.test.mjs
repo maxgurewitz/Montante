@@ -3,13 +3,12 @@ import { after, before, mock, test } from "node:test";
 import { Group, Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, Figure, DeathFX, PoseHistory, CorpseDecay;
+let server, Figure, DeathFX, PoseHistory;
 before(async()=>{
   mock.method(TextureLoader.prototype,"load",()=>new Texture());
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts"));
   ({PoseHistory}=await server.ssrLoadModule("/src/weightedRagdoll.ts"));
-  ({CorpseDecay}=await server.ssrLoadModule("/src/corpseDecay.ts"));
 });
 after(async()=>{mock.restoreAll();await server?.close();});
 
@@ -29,7 +28,7 @@ test("a point leaving a rotating, airborne limb inherits its own velocity",()=>{
   assert.ok(v.y>2.9 && v.z<0);
 });
 
-function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false,decay=false}={}){
+function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false}={}){
   const rig=new Figure(true,form),scene=new Scene(),events=[];
   scene.add(rig.root);
   rig.animate(0,0,-1,1,0);
@@ -40,7 +39,7 @@ function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut
   const blow={point,travel,speed,plane,sweep:cut?[a,b]:[]};
   const motion={history:new PoseHistory(),drive,away:new Vector3(0,0,-1),
     contact:(p,v,strength,boss)=>events.push({p,v,strength,boss})};
-  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,motion,decay ? new CorpseDecay(form) : undefined);
+  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,motion);
   const center=()=>{
     const sum=new Vector3();
     let mass=0;
@@ -97,7 +96,7 @@ test("a lighter target travels farther, running adds drive, and rising and desce
   assert.ok(up.y>0 && down.y<0 && down.z<-.08);
 });
 
-test("severed pieces inherit the same strike and despawn after sinking",()=>{
+test("severed pieces inherit the same strike and decay without sinking",()=>{
   const a=strike(0,{cut:true}), b=strike(0,{cut:true});
   try{
     assert.ok(a.body.fragments.some(f=>f.side!==0));
@@ -105,14 +104,15 @@ test("severed pieces inherit the same strike and despawn after sinking",()=>{
     assert.deepEqual(a.advance(45),b.advance(45));
     assert.ok(a.body.points.every(pt=>Number.isFinite(pt.p.lengthSq()) && pt.p.y>=pt.radius-1e-6));
     for(let i=0;i<600;i++)assert.ok(a.body.update(1/60));
-    assert.ok(a.body.remains.position.y<0);
+    assert.equal(a.body.remains.position.y,0);
+    assert.ok(a.body.remains.getObjectByName("Bone dust").visible);
     assert.equal(a.body.update(2),false);
   }finally{a.body.dispose();b.body.dispose();}
   assert.equal(a.scene.children.length,0);
 });
 
-test("the decay study freezes the real cut pieces and reuses the skeleton buffer for the gust",()=>{
-  const {body,advance,scene}=strike(0,{cut:true,decay:true});
+test("ordinary kills freeze the cut pieces and reuse the skeleton buffer for the gust",()=>{
+  const {body,advance,scene}=strike(0,{cut:true});
   let released=0;
   try {
     advance(232);
@@ -155,7 +155,7 @@ test("the decay study freezes the real cut pieces and reuses the skeleton buffer
 });
 
 test("a living enemy sharing the corpse's skin does not inherit its decay",()=>{
-  const {body,advance}=strike(3,{decay:true});
+  const {body,advance}=strike(3);
   const other=new Figure(true,3);
   try {
     advance(330);
