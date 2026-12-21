@@ -2870,6 +2870,7 @@ export class Figure {
 
 type Fragment = {
   node: THREE.Group;
+  tip: V;
   offset: THREE.Vector3;
   side: number;
   start: Particle;
@@ -2928,6 +2929,7 @@ export class DeathFX {
     finalContact?: THREE.Mesh,
     pulse=unaccented,
     motion?: FallMotion,
+    private readonly decay?: import("./corpseDecay").CorpseDecay,
   ) {
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
@@ -3062,7 +3064,7 @@ export class DeathFX {
         this.fall.track(start,bone.node,kind,incoming);
         this.fall.track(end,bone.node,kind,incoming);
         const f: Fragment = {
-          node,
+          node, tip: bone.tip,
           start,
           end,
           axis,
@@ -3146,6 +3148,15 @@ export class DeathFX {
   update(dt: number): boolean {
     this.age += dt;
     if (this.age > 12) return false;
+    if (this.decay && this.age >= 4) {
+      // Freeze the final simulation pose. From here the wind only advances
+      // a shader clock, and open cuts no longer feed fresh blood.
+      this.caster=undefined;
+      this.blood.outlets.length=0;
+      this.decay.update(this.age,this.remains,this.fragments,this.organs,this.floor);
+      this.blood.update(dt);
+      return true;
+    }
     this.accumulator += Math.min(dt, 0.08);
     // Retire ordinary shadow proxies when the simulation settles. Only
     // the much larger boss keeps casting through the final sinking phase.
@@ -3175,13 +3186,14 @@ export class DeathFX {
       const bounds = new THREE.Box3().setFromObject(this.remains);
       this.sinkDepth = Math.max(1, bounds.max.y - this.floor + .2);
     }
-    this.remains.position.y = -this.sinkDepth * clamp((this.age - 10) / 2, 0, 1);
+    if (this.age > 10) this.remains.position.y = -this.sinkDepth * clamp((this.age - 10) / 2, 0, 1);
     for (const spring of this.fur) spring.update(this.age);
     for (const organ of this.organs) organ.update(dt);
     this.blood.update(dt);
     return true;
   }
   dispose() {
+    this.decay?.dispose();
     for (const organ of this.organs) organ.dispose();
     for (const bone of this.fractures) disposeMesh(bone);
     for (const node of this.cutNodes) node.removeFromParent();

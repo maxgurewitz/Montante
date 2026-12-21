@@ -3,12 +3,13 @@ import { after, before, mock, test } from "node:test";
 import { Group, Plane, Scene, Texture, TextureLoader, Triangle, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, Figure, DeathFX, PoseHistory;
+let server, Figure, DeathFX, PoseHistory, CorpseDecay;
 before(async()=>{
   mock.method(TextureLoader.prototype,"load",()=>new Texture());
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure,DeathFX}=await server.ssrLoadModule("/src/figures.ts"));
   ({PoseHistory}=await server.ssrLoadModule("/src/weightedRagdoll.ts"));
+  ({CorpseDecay}=await server.ssrLoadModule("/src/corpseDecay.ts"));
 });
 after(async()=>{mock.restoreAll();await server?.close();});
 
@@ -28,7 +29,7 @@ test("a point leaving a rotating, airborne limb inherits its own velocity",()=>{
   assert.ok(v.y>2.9 && v.z<0);
 });
 
-function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false}={}){
+function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut=false,decay=false}={}){
   const rig=new Figure(true,form),scene=new Scene(),events=[];
   scene.add(rig.root);
   rig.animate(0,0,-1,1,0);
@@ -39,7 +40,7 @@ function strike(form,{travel=new Vector3(1,0,0),drive=new Vector3(),speed=25,cut
   const blow={point,travel,speed,plane,sweep:cut?[a,b]:[]};
   const motion={history:new PoseHistory(),drive,away:new Vector3(0,0,-1),
     contact:(p,v,strength,boss)=>events.push({p,v,strength,boss})};
-  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,motion);
+  const body=new DeathFX(rig,scene,blow,new Vector3(),undefined,undefined,motion,decay ? new CorpseDecay(form) : undefined);
   const center=()=>{
     const sum=new Vector3();
     let mass=0;
@@ -108,6 +109,51 @@ test("severed pieces inherit the same strike and despawn after sinking",()=>{
     assert.equal(a.body.update(2),false);
   }finally{a.body.dispose();b.body.dispose();}
   assert.equal(a.scene.children.length,0);
+});
+
+test("the decay study freezes the real cut pieces and reuses the skeleton buffer for the gust",()=>{
+  const {body,advance,scene}=strike(0,{cut:true,decay:true});
+  let released=0;
+  try {
+    advance(232);
+    assert.equal(body.remains.getObjectByName("Bone dust"),undefined);
+    const settled=advance(20);
+    const dust=body.remains.getObjectByName("Bone dust");
+    assert.ok(dust && dust.geometry.isInstancedBufferGeometry);
+    const rest=dust.geometry.getAttribute("rest");
+    assert.equal(dust.geometry.instanceCount,rest.count);
+    assert.ok(rest.count>100 && rest.count<3000);
+    assert.ok(rest.array.every(Number.isFinite));
+    assert.equal(body.blood.outlets.length,0);
+    assert.ok(body.fragments.some(f=>f.side && f.node.visible));
+    dust.geometry.addEventListener("dispose",()=>released++);
+    dust.material.addEventListener("dispose",()=>released++);
+    advance(170);
+    assert.ok(body.fragments.every(f=>!f.node.visible));
+    assert.ok(body.organs.every(o=>!o.mesh.visible));
+    assert.deepEqual(advance(240),settled);
+    assert.equal(body.remains.position.y,0);
+    assert.equal(dust.geometry.getAttribute("rest"),rest);
+    assert.ok(dust.material.uniforms.age.value>11);
+    assert.equal(body.update(1),false);
+  } finally { body.dispose(); }
+  assert.equal(released,2);
+  assert.equal(scene.children.length,0);
+});
+
+test("a living enemy sharing the corpse's skin does not inherit its decay",()=>{
+  const {body,advance}=strike(3,{decay:true});
+  const other=new Figure(true,3);
+  try {
+    advance(330);
+    const surface=body.fragments.find(f=>f.node.name==="hip").node.children[0];
+    const shared=other.bones.find(b=>b.node.name==="hip").node.children[0].material;
+    assert.equal(surface.material,shared);
+    surface.onBeforeRender();
+    assert.ok(shared.uniforms.decay.value>0 && shared.uniforms.decay.value<1);
+    surface.onAfterRender();
+    assert.equal(shared.uniforms.decay.value,0);
+  } finally {body.dispose();other.dispose();}
 });
 
 test("sharing pose history across enemies keeps their launch velocities independent",()=>{

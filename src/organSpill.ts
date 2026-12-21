@@ -67,7 +67,7 @@ export class OrganSpill {
   private points: T.Vector3[] = [];
   private last: T.Vector3[] = [];
   private spans: number[] = [];
-  private mesh: T.Mesh;
+  readonly mesh: T.Mesh;
   private origin: T.Vector3;
   private age = 0;
   private accumulator = 0;

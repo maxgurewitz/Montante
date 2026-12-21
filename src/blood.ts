@@ -1,3 +1,4 @@
+import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as T from "three";
@@ -27,7 +28,7 @@ export function wetCutFace() {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
-    uniforms: { daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented, brazierCenters: { value: brazierCenters } },
+    uniforms: { ...decayUniforms(), daylight:dayNight.uniform, killFrame: killFlash.frame, killPulse: unaccented, brazierCenters: { value: brazierCenters } },
     vertexShader: `
       varying vec3 world; varying vec3 local; varying float thickness;
       void main(){
@@ -37,6 +38,7 @@ export function wetCutFace() {
       }`,
     fragmentShader: `
       ${killGrade}
+      ${decayShader}
       varying vec3 world; varying vec3 local; varying float thickness;
       uniform vec3 brazierCenters[4];
       ${skyReflectionShader}
@@ -51,6 +53,9 @@ export function wetCutFace() {
         n=normalize(n+.08*grain*(tangent-n*dot(n,tangent)));
         vec3 fire;float power;nearestFire(world,fire,power);
         gl_FragColor=vec4(gradeAccent(wetBlood(n,view,thickness+.08*grain,fire,power)),1.);
+        #ifdef CORPSE_DECAY
+          if(decay>0.) gl_FragColor.rgb=wither(gl_FragColor.rgb,world);
+        #endif
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

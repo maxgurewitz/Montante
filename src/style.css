@@ -602,20 +602,23 @@ small {
   #game[data-riding] #footwork-tools button { min-height:32px; }
   #game[data-riding] #footwork-tools button:nth-child(n+4) { border-top:1px solid #cfbb985e; }
 }
-#aim-tools {
+:is(#aim-tools,#decay-tools) {
   position:absolute; top:calc(max(21px,env(safe-area-inset-top)) + 48px);
   left:50%; transform:translateX(-50%); z-index:4;
 }
-:is(#footwork-tools,#aim-tools):not([hidden]) {
+:is(#footwork-tools,#aim-tools,#decay-tools):not([hidden]) {
   display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
 }
-:is(#footwork-tools,#aim-tools) button {
+:is(#footwork-tools,#aim-tools,#decay-tools) button {
   min-height:36px; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
   color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif;
   letter-spacing:.04em; white-space:nowrap;
 }
-:is(#footwork-tools,#aim-tools) button + button { border-left:1px solid #cfbb985e; }
-:is(#footwork-tools,#aim-tools) button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+:is(#footwork-tools,#aim-tools,#decay-tools) button + button { border-left:1px solid #cfbb985e; }
+:is(#footwork-tools,#aim-tools,#decay-tools) button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+@media(max-width:355px) {
+  #decay-tools button { padding:0 4px; letter-spacing:0; font-size:11px; }
+}
 #lighting-study {
   bottom:max(.8rem,env(safe-area-inset-bottom));
   position:absolute; z-index:4; left:50%; transform:translateX(-50%);

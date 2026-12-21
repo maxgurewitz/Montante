@@ -1,3 +1,4 @@
+import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
 import { cloudShader, cloudUniforms, fighterLightShader } from "./cloudLight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -743,6 +744,9 @@ vec3 wetBlood(vec3 n, vec3 view, float thickness, vec3 fireDir, float fireEnergy
 `;
 
 const fragmentShader = /* glsl */ `
+#if defined(BEAST_SURFACE) || defined(BLOODIED_BONE) || defined(BLOODIED_TISSUE) || defined(EXPOSED_ORGAN)
+  ${decayShader}
+#endif
 #ifdef OFFER_GLOW
 uniform float offerGlow;
 #endif
@@ -1974,6 +1978,9 @@ void main() {
     }
   #endif
   if(accent>.001 && killPulse.x>.0001)lit=mix(lit,gradeAccent(lit),clamp(accent,0.,1.));
+  #ifdef CORPSE_DECAY
+    if(decay>0.) lit=wither(lit,cameraPosition+transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.)));
+  #endif
   gl_FragColor = vec4(lit, opacity);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -2275,6 +2282,7 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
     transparent: true,
     depthWrite: true,
     uniforms: {
+      ...decayUniforms(),
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
       daylight:dayNight.uniform,
       ...cloudUniforms,
