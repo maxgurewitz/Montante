@@ -119,8 +119,14 @@ test("the decay study freezes the real cut pieces and reuses the skeleton buffer
     assert.equal(body.remains.getObjectByName("Bone dust"),undefined);
     const settled=advance(20);
     const dust=body.remains.getObjectByName("Bone dust");
-    assert.ok(dust && dust.geometry.isInstancedBufferGeometry);
-    const rest=dust.geometry.getAttribute("rest");
+    const bones=body.remains.getObjectByName("Settled bones");
+    assert.ok(bones && dust && dust.geometry.isInstancedBufferGeometry);
+    assert.equal(bones.geometry,dust.geometry);
+    assert.equal(bones.material.depthWrite,true);
+    assert.equal(dust.material.depthWrite,false);
+    assert.equal(dust.visible,false);
+    const rest=bones.geometry.getAttribute("rest"), edge=bones.geometry.getAttribute("edge");
+    const centers=rest.array.slice(), axes=edge.array.slice();
     assert.equal(dust.geometry.instanceCount,rest.count);
     assert.ok(rest.count>100 && rest.count<3000);
     assert.ok(rest.array.every(Number.isFinite));
@@ -128,16 +134,23 @@ test("the decay study freezes the real cut pieces and reuses the skeleton buffer
     assert.ok(body.fragments.some(f=>f.side && f.node.visible));
     dust.geometry.addEventListener("dispose",()=>released++);
     dust.material.addEventListener("dispose",()=>released++);
+    bones.material.addEventListener("dispose",()=>released++);
     advance(170);
+    assert.ok(bones.visible && !dust.visible);
     assert.ok(body.fragments.every(f=>!f.node.visible));
     assert.ok(body.organs.every(o=>!o.mesh.visible));
-    assert.deepEqual(advance(240),settled);
+    assert.deepEqual(advance(90),settled);
+    assert.ok(bones.visible && dust.visible);
+    assert.deepEqual(rest.array,centers);
+    assert.deepEqual(edge.array,axes);
+    assert.deepEqual(advance(150),settled);
+    assert.ok(!bones.visible && dust.visible);
     assert.equal(body.remains.position.y,0);
     assert.equal(dust.geometry.getAttribute("rest"),rest);
     assert.ok(dust.material.uniforms.age.value>11);
     assert.equal(body.update(1),false);
   } finally { body.dispose(); }
-  assert.equal(released,2);
+  assert.equal(released,3);
   assert.equal(scene.children.length,0);
 });
 

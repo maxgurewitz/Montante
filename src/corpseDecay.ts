@@ -5,26 +5,22 @@ import { jackalForm, monkeyForm, vultureForm } from "./bestiary";
 
 type Point = [number, number, number];
 type Piece = { node: T.Group; tip: Point; side: number };
-type Sample = { p: T.Vector3; radius: number; tint: number };
+type Sample = { a: T.Vector3; b: T.Vector3; r0: number; r1: number; tint: number };
 const templates = new Map<string, Sample[]>();
 // Match the prevailing breeze over the grass and ponds.
 const wind = new T.Vector2(.14,-.08).normalize();
 
-// Small overlapping beads describe a continuous bone. Baking these paths
-// once in joint space lets a cut carry its own portion of the skeleton.
+// Tapered shafts, joint ends and the skull share a capsule renderer.
+// Author them in joint space so a cut carries its portion of the skeleton.
 function anatomy(form: number, kind: string, tip: Point) {
   const key = [form, kind, ...tip].join("/");
   const cached = templates.get(key);
   if (cached) return cached;
   const samples: Sample[] = [];
-  const bead = (p: Point, radius: number, tint = 1) =>
-    samples.push({ p: new T.Vector3(...p), radius, tint });
-  const path = (a: Point, b: Point, r: number, end = r, tint = 1) => {
-    const start = new T.Vector3(...a), to = new T.Vector3(...b);
-    const steps = Math.max(1, Math.ceil(start.distanceTo(to) / (.85 * Math.min(r, end))));
-    for (let i = 0; i < steps; i++)
-      samples.push({ p: start.clone().lerp(to, i/steps), radius: T.MathUtils.lerp(r,end,i/steps), tint });
+  const path = (a: Point, b: Point, r0: number, r1 = r0, tint = 1) => {
+    samples.push({a: new T.Vector3(...a), b: new T.Vector3(...b), r0, r1, tint});
   };
+  const bead = (p: Point, radius: number, tint = 1) => path(p,p,radius,radius,tint);
   const { shoulder, chest, neck, pelvis, nose } = beastBind[form];
   const origin: Point = [0,0,0];
   const sides = [-1,1];
@@ -63,12 +59,13 @@ function anatomy(form: number, kind: string, tip: Point) {
   } else if (kind === "head") {
     const r = form===0 ? .268 : form===vultureForm ? .13 : .163;
     const length = form===1 ? .82 : form===monkeyForm ? .19 : form===jackalForm || form===0 ? .47 : .34;
-    bead([0,1.13*r,0],r,.88);
+    path([0,r,.17*r],[0,1.24*r,-.31*r],r*.87,r*.94,.92);
     path([0,1.47*r,-.55*r],[0,.41*r,-length],r*.47,r*.28,.85);
     for (const s of sides) {
       bead([s*r*.62,r*1.17,-.80*r],r*.36,.035);
       path([0,r*1.7,-.64*r],[s*r*.98,r*1.45,-.63*r],r*.23,r*.17);
       path([s*r*.97,r*1.45,-.63*r],[s*r*.88,r*.69,-.67*r],r*.12,r*.16);
+      path([s*r*.72,r*1.61,-.52*r],[s*r*.71,r*1.23,.39*r],r*.15,r*.09,.77);
       path([s*r*.88,r*.69,-.67*r],[s*r*.27,.07,-length],r*.24,.029);
       for (let j=0; j<5; j++) bead([s*r*(.24+j*.11),.05,-length+j*.044],.023,.92);
       if (form===0) {
@@ -82,7 +79,14 @@ function anatomy(form: number, kind: string, tip: Point) {
       }
     }
   } else if (kind==="jaw") {
-    for (const s of sides) path([s*.088,0,0],[s*.036,tip[1],tip[2]],.023,.018,.76);
+    const width = form===0 ? .116 : .079;
+    for (const s of sides) {
+      const hinge:Point = [s*width,tip[1]-.023,tip[2]*.29];
+      const chin:Point = [s*width*.59,tip[1],tip[2]];
+      path([s*width,.034,0],hinge,.032,.038,.77);
+      path(hinge,chin,.038,.021,.86);
+      path(chin,[0,tip[1]-.008,tip[2]-.012],.022);
+    }
   } else if (kind==="neck" || kind==="tail") {
     const r = kind==="neck" ? .046 : .027;
     path(origin,tip,r,r*.8,.77);
@@ -91,8 +95,8 @@ function anatomy(form: number, kind: string, tip: Point) {
     const major = ["arm","thigh","shin","forearm"].includes(kind);
     const r = major ? (kind==="thigh" ? .049 : .035) : .022;
     const curve:Point = [tip[0]*.46+.017,tip[1]*.46,tip[2]*.46-.022];
-    path(origin,curve,r*1.12,r*.78);
-    path(curve,tip,r*.78,r*.98);
+    path(origin,curve,r*1.28,r*.77);
+    path(curve,tip,r*.77,r*1.12);
     for (const s of sides) {
       bead([s*r*.74,0,0],r*1.23,.88);
       bead([tip[0]+s*r*.71,tip[1],tip[2]],r*1.19,.94);
@@ -106,148 +110,287 @@ function anatomy(form: number, kind: string, tip: Point) {
   return samples;
 }
 
-function skeleton(form: number, pieces: Piece[], floor: number) {
-  const geometry = new T.InstancedBufferGeometry();
-  geometry.setAttribute("position",new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
-  geometry.setIndex([0,1,2,0,2,3]);
-  const centers: number[] = [], grains: number[] = [];
-  const point = new T.Vector3();
+// A single small, tileable noise volume for the entire study. Linear
+// filtering gives continuous pores across adjacent bones and moving wisps.
+let noise: T.Data3DTexture | undefined;
+function grainTexture() {
+  if (noise) return noise;
+  const size = 32, data = new Uint8Array(size**3 * 4);
+  let state = 2166136261;
+  for (let i=0; i<data.length; i++) {
+    state = (Math.imul(state,1664525)+1013904223) >>> 0;
+    data[i] = state >>> 24;
+  }
+  noise = new T.Data3DTexture(data,size,size,size);
+  noise.wrapS = noise.wrapT = noise.wrapR = T.RepeatWrapping;
+  noise.minFilter = noise.magFilter = T.LinearFilter;
+  noise.needsUpdate = true;
+  return noise;
+}
+
+// Cut each shaft in the same local plane as the skin, then freeze both
+// ends in the final ragdoll pose. Short spans also distribute dust over
+// the full length of a limb without a second set of emission points.
+function skeletonGeometry(form: number, pieces: Piece[], floor: number) {
+  const centers: number[] = [], edges: number[] = [], grains: number[] = [];
+  const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
+  const bounds = new T.Box3();
   let left=Infinity, right=-Infinity;
   for (const { node, tip, side } of pieces) {
     const material = (node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
     const plane: T.Vector4 | undefined = side ? material.uniforms.cutPlane.value : undefined;
     const scale = node.matrixWorld.getMaxScaleOnAxis();
-    for (const { p, radius, tint } of anatomy(form,node.name.split("-")[0],tip)) {
-      if (plane && plane.x*p.x+plane.y*p.y+plane.z*p.z+plane.w<0) continue;
-      point.copy(p).applyMatrix4(node.matrixWorld);
-      const r = scale*radius;
-      // A settled paw may have rolled just under the floor.
-      point.y = Math.max(floor+r*.6,point.y);
-      centers.push(point.x,point.y,point.z);
-      grains.push(r,tint,Math.random());
-      const downwind = point.x*wind.x+point.z*wind.y;
-      left=Math.min(left,downwind);
-      right=Math.max(right,downwind);
+    const start = centers.length;
+    let low = floor;
+    for (const bone of anatomy(form,node.name.split("-")[0],tip)) {
+      a.copy(bone.a);
+      b.copy(bone.b);
+      let {r0,r1} = bone;
+      if (plane) {
+        const da = plane.x*a.x+plane.y*a.y+plane.z*a.z+plane.w;
+        const db = plane.x*b.x+plane.y*b.y+plane.z*b.z+plane.w;
+        if (da<0 && db<0) continue;
+        if (da<0) { a.lerp(b,da/(da-db)); r0=T.MathUtils.lerp(r0,r1,da/(da-db)); }
+        if (db<0) { b.lerp(a,db/(db-da)); r1=T.MathUtils.lerp(r1,r0,db/(db-da)); }
+      }
+      a.applyMatrix4(node.matrixWorld);
+      b.applyMatrix4(node.matrixWorld);
+      low = Math.min(low,a.y-scale*r0*.65,b.y-scale*r1*.65);
+      bounds.expandByPoint(a).expandByPoint(b);
+      const count = Math.max(1,Math.ceil(a.distanceTo(b)/.085));
+      b.sub(a).divideScalar(count);
+      for (let i=0; i<count; i++) {
+        p.copy(a).addScaledVector(b,i+.5);
+        centers.push(p.x,p.y,p.z);
+        edges.push(b.x,b.y,b.z);
+        grains.push(scale*T.MathUtils.lerp(r0,r1,i/count),
+          scale*T.MathUtils.lerp(r0,r1,(i+1)/count),bone.tint,Math.random());
+        const downwind = p.x*wind.x+p.z*wind.y;
+        left=Math.min(left,downwind);
+        right=Math.max(right,downwind);
+      }
+    }
+    // The ragdoll tests joint contacts, so the underside of a jaw or a
+    // severed rib can miss the floor. Seat the whole piece once, rigidly.
+    if (low<floor) {
+      for (let i=start+1; i<centers.length; i+=3) centers[i]+=floor-low;
     }
   }
-  // A few broad, very low opacity footprints keep the bones grounded on
-  // the blood film after the costlier articulated shadow has retired.
-  const count=grains.length;
-  for (let i=0; i<count; i+=12) {
-    centers.push(centers[i],centers[i+1],centers[i+2]);
-    grains.push(-grains[i],0,grains[i+2]);
-  }
-  // Sparse powder follows the same departing grains. Draw it last so a
-  // translucent wisp cannot obscure a solid fragment still at rest.
-  for (let i=0; i<count; i+=42) {
-    centers.push(centers[i],centers[i+1],centers[i+2]);
-    grains.push(grains[i],-1,grains[i+2]);
-  }
-  geometry.instanceCount=grains.length/3;
+  // Two quads per span. The solid pass draws the bone and its contact
+  // shadow. The transparent pass reuses them for a wisp and a fine mote.
+  const geometry = new T.InstancedBufferGeometry();
+  geometry.setAttribute("position",new T.Float32BufferAttribute([
+    -1,-1,0, 1,-1,0, 1,1,0, -1,1,0,
+    -1,-1,1, 1,-1,1, 1,1,1, -1,1,1,
+  ],3));
+  geometry.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
+  geometry.instanceCount=grains.length/4;
   geometry.setAttribute("rest",new T.InstancedBufferAttribute(new Float32Array(centers),3));
-  geometry.setAttribute("grain",new T.InstancedBufferAttribute(new Float32Array(grains),3));
-  const bounds = new T.Box3().setFromBufferAttribute(geometry.getAttribute("rest") as T.InstancedBufferAttribute);
-  // Cover the maximum gust displacement without updating bounds per frame.
-  bounds.min.add(new T.Vector3(-1,0,-6));
+  geometry.setAttribute("edge",new T.InstancedBufferAttribute(new Float32Array(edges),3));
+  geometry.setAttribute("grain",new T.InstancedBufferAttribute(new Float32Array(grains),4));
+  bounds.min.add(new T.Vector3(-1,-1,-6));
   bounds.max.add(new T.Vector3(8,4,2));
   geometry.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
-  const material = new T.ShaderMaterial({
-    uniforms: {
-      daylight: dayNight.uniform, age: {value:0}, floorY:{value:floor},
-      wind: {value:wind}, span: {value:new T.Vector2(left,Math.max(.2,right-left))},
-    },
-    transparent:true,
-    vertexShader: /* glsl */`
-      ${daylightShader}
-      attribute vec3 rest,grain;
-      uniform float age,floorY;
-      uniform vec2 span,wind;
-      varying vec2 uvBone;
-      varying vec4 grainInfo;
-      varying vec3 centerView;
-      void main() {
-        // The gust reaches the windward side first.
-        vec2 crosswind=vec2(-wind.y,wind.x);
-        float seed=grain.z, jitter=fract(37.12*seed), ripple=fract(9.7*seed);
-        float across=(dot(rest.xz,wind)-span.x)/span.y;
-        float t=max(0.,age-7.65-1.45*across-.45*seed);
-        float flight=t/(1.3+.98*jitter);
-        if(flight>=1. || (grain.y<0. && t==0.) || (grain.x<0. && t>=.45)) {
-          gl_Position=vec4(2.,2.,2.,1.);
-          return;
-        }
-        uvBone=position.xy;
-        if(grain.x<0.) {
-          float height=max(0.,rest.y-floorY)*.27;
-          vec2 ground=rest.xz-.45*height*daylight.direction.xz;
-          ground+=vec2(uvBone.x,-uvBone.y)*(.066-grain.x*1.5+height*.3);
-          float shadow=.19*smoothstep(4.9,6.2,age)*(1.-smoothstep(0.,.45,t));
-          grainInfo=vec4(-1.,0.,shadow,0.);
-          centerView=(viewMatrix*vec4(ground.x,floorY,ground.y,1.)).xyz;
-          gl_Position=projectionMatrix*vec4(centerView,1.);
-          return;
-        }
-        float lift=smoothstep(0.,.42,t);
-        vec3 p=rest;
-        p.y-=max(0.,rest.y-floorY-grain.x)*.62*smoothstep(5.35,7.2,age);
-        p.xz+=wind*(t*lift*(.95+1.18*seed)+.29*t*t);
-        p.xz+=crosswind*(.20*sin(4.*t+rest.x*4.)+.78*(ripple-.5)*t)*lift;
-        p.y+=lift*(.1+.28*ripple+.15*sin(5.*t+rest.z*3.))+t*(.24+.48*jitter);
-        bool puff=grain.y<0.;
-        float radius=puff ? (.09+.26*t)*lift : mix(grain.x,.007+.012*seed,lift);
-        radius*=smoothstep(4.92,5.98,age)*(1.-.7*smoothstep(.52,1.,flight));
-        float opacity=(1.-smoothstep(.22,1.,flight))*(puff ? .15*lift : 1.);
-        grainInfo=vec4(radius,grain.y,opacity,lift);
-        centerView=(viewMatrix*vec4(p,1.)).xyz;
-        gl_Position=projectionMatrix*vec4(centerView+vec3(uvBone*radius,0.),1.);
-      }
-    `,
-    fragmentShader: /* glsl */`
-      ${daylightShader}
-      varying vec2 uvBone;
-      varying vec4 grainInfo;
-      varying vec3 centerView;
-      uniform mat4 projectionMatrix;
-      void main() {
-        float rr=dot(uvBone,uvBone);
-        if(rr>1. || grainInfo.z<.003) discard;
-        float z=sqrt(1.-rr);
-        if(grainInfo.x<0.) {
-          gl_FragDepth=gl_FragCoord.z;
-          gl_FragColor=vec4(.035,.013,.01,z*z*z*z*grainInfo.z);
-          return;
-        }
-        if(grainInfo.y<0.) {
-          gl_FragDepth=gl_FragCoord.z;
-          float wisps=.8+.2*sin(uvBone.x*13.+3.*sin(uvBone.y*7.));
-          gl_FragColor=vec4(.83,.75,.62,wisps*z*z*z*z*grainInfo.z);
-          return;
-        }
-        vec3 n=transpose(mat3(viewMatrix))*vec3(uvBone,z);
-        vec3 pos=cameraPosition+transpose(mat3(viewMatrix))*centerView+n*grainInfo.x;
-        vec3 m=sin(pos*15.+sin(pos.zxy*24.));
-        float stain=dot(m,vec3(.2,.23,.19))+.08*sin(dot(pos,vec3(92.,126.,-71.)));
-        float grit=fract(52.982*fract(dot(floor(pos*135.),vec3(.067,.0058,.037))));
-        vec3 ivory=mix(vec3(.17,.048,.022),vec3(.53,.418,.27),smoothstep(-.36,.2,stain+.27*grit));
-        float key=skyDiffuse(dot(n,daylight.direction));
-        vec3 shade=ivory*grainInfo.y*(.07+.57*daylight.ambient+.43*key*daylight.direct)*(.38+.43*z+.28*grit);
-        float opacity=grainInfo.z*smoothstep(.0,.45,z);
-        vec4 clip=projectionMatrix*vec4(centerView+vec3(uvBone,z)*grainInfo.x,1.);
-        gl_FragDepth=.5+.5*clip.z/clip.w;
-        gl_FragColor=vec4(mix(shade,vec3(.69,.55,.37),.59*grainInfo.w),opacity);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-  const mesh = new T.Mesh(geometry,material);
-  mesh.name="Bone dust";
-  mesh.renderOrder=2;
-  return mesh;
+  return {geometry,span:new T.Vector2(left,Math.max(.2,right-left))};
+}
+
+const gust = /* glsl */`
+  uniform float age;
+  uniform vec2 wind, span;
+  uniform highp sampler3D grainMap;
+  float gustTime(vec3 p) {
+    float across=clamp((dot(p.xz,wind)-span.x)/span.y,0.,1.);
+    return age-7.58-1.62*across;
+  }
+`;
+
+const solidVertex = /* glsl */`
+  ${gust}
+  ${daylightShader}
+  uniform float floorY;
+  attribute vec3 rest, edge;
+  attribute vec4 grain;
+  varying vec2 local;
+  flat varying vec4 shape;
+  flat varying vec3 spine;
+  varying vec3 eye;
+  void main() {
+    if(position.z>0.) {
+      float t=gustTime(rest);
+      if(t>.52) {gl_Position=vec4(2.,2.,2.,1.);return;}
+      float height=max(0.,rest.y-floorY);
+      vec2 ground=rest.xz-.25*height*daylight.direction.xz;
+      local=position.xy;
+      ground+=vec2(local.x,-local.y)*(.06+grain.x*1.25+height*.13);
+      shape=vec4(-1.,0.,0.,.15*smoothstep(4.9,6.2,age)*(1.-smoothstep(0.,.52,t)));
+      eye=(viewMatrix*vec4(ground.x,floorY,ground.y,1.)).xyz;
+    } else {
+      shape=grain;
+      spine=mat3(viewMatrix)*edge;
+      float len=length(spine.xy);
+      vec2 along=len>.00001 ? spine.xy/len : vec2(1.,0.);
+      local=position.xy*(vec2(.5*len,0.)+max(grain.x,grain.y));
+      vec2 offset=mat2(along,vec2(-along.y,along.x))*local;
+      eye=(viewMatrix*vec4(rest,1.)).xyz+vec3(offset,0.);
+    }
+    gl_Position=projectionMatrix*vec4(eye,1.);
+  }
+`;
+
+const solidFragment = /* glsl */`
+  ${gust}
+  ${daylightShader}
+  varying vec2 local;
+  flat varying vec4 shape;
+  flat varying vec3 spine;
+  varying vec3 eye;
+  uniform mat4 projectionMatrix;
+  void main() {
+    if(shape.x<0.) {
+      float falloff=1.-dot(local,local);
+      if(falloff<=0.) discard;
+      gl_FragDepth=gl_FragCoord.z;
+      gl_FragColor=vec4(.035,.013,.01,falloff*falloff*shape.w);
+      return;
+    }
+    // Intersect an oriented shaft with rounded ends. Continuous normals
+    // across its length avoid the repeated scallops of a string of spheres.
+    float len=length(spine.xy);
+    float slope=spine.z/max(.00001,length(spine));
+    float r=mix(shape.x,shape.y,clamp(.5+local.x/max(len,.00001),0.,1.));
+    float section=r*r-local.y*local.y;
+    if(section<=0.) discard;
+    float x=local.x+slope*sqrt(section);
+    float u=len>.00001 ? clamp(x/len,-.5,.5) : 0.;
+    float dx=local.x-u*len;
+    if(dx*dx>section) discard;
+    float dz=sqrt(max(0.,section-dx*dx));
+    vec2 along=len>.00001 ? spine.xy/len : vec2(1.,0.);
+    vec2 normalXY=mat2(along,vec2(-along.y,along.x))*vec2(dx,local.y);
+    vec3 n=transpose(mat3(viewMatrix))*vec3(normalXY,dz)/r;
+    vec3 hit=eye+vec3(0.,0.,u*spine.z+dz);
+    vec3 p=cameraPosition+transpose(mat3(viewMatrix))*hit;
+    vec4 weathering=texture(grainMap,p*.24);
+    vec4 pores=texture(grainMap,p*1.36);
+    vec4 grit=texture(grainMap,p*3.78);
+    float mottling=weathering.r*.48+pores.g*.34+grit.b*.18;
+    float front=gustTime(p)-(.04+.26*mottling+.12*grit.g);
+    if(front>0. || (age-4.88)<mottling*1.06) discard;
+
+    // Ochre in the cavities, pale straw on exposed ridges, with dark
+    // mineral seams and a broken, porous surface rather than a gloss.
+    float pits=smoothstep(.66,.91,pores.r*.68+grit.r*.32);
+    float seam=1.-smoothstep(.006,.043,abs(weathering.g+.23*pores.b-.56));
+    float patina=smoothstep(.24,.71,mottling+.1*n.y);
+    vec3 bone=mix(vec3(.185,.073,.012),vec3(.79,.575,.205),patina);
+    bone=mix(bone,vec3(.88,.767,.494),.64*smoothstep(.49,.78,pores.a+.1*weathering.b));
+    bone*=1.-.64*pits-.34*seam;
+    bone*=.68+.53*grit.a;
+    float key=skyDiffuse(dot(normalize(n+.30*(pores.rgb-.5)),daylight.direction));
+    vec3 shade=bone*shape.z*(.115+.53*daylight.ambient+.43*key*daylight.direct);
+    shade*=.53+.47*dz/r;
+    shade*=.73+.27*smoothstep(.025,.26,p.y);
+    float dry=smoothstep(-.17,0.,front);
+    gl_FragColor=vec4(mix(shade,vec3(.42,.281,.118),.55*dry),1.);
+    vec4 clip=projectionMatrix*vec4(hit,1.);
+    gl_FragDepth=.5+.5*clip.z/clip.w;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// Powder has its own blend pass. No bone-sized primitive ever takes
+// flight, and translucent layers can overlap without punching depth holes.
+const powderVertex = /* glsl */`
+  ${gust}
+  attribute vec3 rest,edge;
+  attribute vec4 grain;
+  varying vec2 uvDust;
+  varying vec3 dustField;
+  flat varying vec3 plume;
+  void main() {
+    bool veil=position.z>0.;
+    float seed=grain.w;
+    float jitter=fract(37.12*seed), ripple=fract(9.71*seed);
+    vec3 p=rest+edge*(ripple-.5);
+    float t=gustTime(p)-.065-.25*jitter;
+    float life=1.54+.83*ripple;
+    if(t<=0. || t>=life || (veil && mod(float(gl_InstanceID),4.)>0.)) {
+      gl_Position=vec4(2.,2.,2.,1.);
+      return;
+    }
+    vec2 across=vec2(-wind.y,wind.x);
+    float swirl=sin(dot(p.xz,vec2(2.4,3.1))+t*3.2);
+    float flight=t/life;
+    float spread=1.-exp(-2.1*t);
+    p.xz+=wind*t*(.93+.86*seed+.37*spread);
+    p.xz+=across*spread*(.24*swirl+(.24+.51*t)*(ripple-.5));
+    p.y+=spread*(.055+.21*seed+.10*swirl)+.085*t;
+    float density=smoothstep(0.,.24,t)*(1.-smoothstep(.12,1.,flight));
+    vec2 extent=veil ? vec2(.125+.48*t,.058+.185*t)*(.64+.64*jitter)
+                     : vec2(.009+.016*seed,.004+.005*ripple);
+    vec3 flow=mat3(viewMatrix)*vec3(wind.x,.1+.18*swirl,wind.y);
+    vec2 dir=normalize(flow.xy);
+    vec4 eye=viewMatrix*vec4(p,1.);
+    uvDust=position.xy;
+    vec2 offset=mat2(dir,vec2(-dir.y,dir.x))*(uvDust*extent);
+    eye.xy+=offset;
+    // Sample one moving field across neighboring wisps so thin, broken
+    // streams of powder survive even where many ribs overlap.
+    vec3 world=p+transpose(mat3(viewMatrix))*vec3(offset,0.);
+    dustField=vec3(.18*(dot(world.xz,wind)-1.62*age),.39*dot(world.xz,across),.27*world.y-.045*age);
+    plume=vec3(density*(veil ? .075 : .8),veil ? 1. : 0.,seed);
+    gl_Position=projectionMatrix*eye;
+  }
+`;
+
+const powderFragment = /* glsl */`
+  ${gust}
+  ${daylightShader}
+  varying vec2 uvDust;
+  varying vec3 dustField;
+  flat varying vec3 plume;
+  void main() {
+    float shape=1.-dot(uvDust,uvDust);
+    if(shape<=0.) discard;
+    float alpha=plume.x*shape*shape;
+    float seed=plume.z;
+    if(plume.y>0.) {
+      vec4 drift=texture(grainMap,dustField+.026*seed);
+      vec3 turbulence=texture(grainMap,dustField*2.7+.065*(drift.xyz-.5)+.01*seed).rgb;
+      float density=.60*drift.r+.30*turbulence.g+.10*turbulence.b;
+      alpha*=smoothstep(.24,.74,density)*1.35;
+    }
+    if(alpha<.004) discard;
+    vec3 tone=mix(vec3(.33,.215,.096),vec3(.78,.631,.37),seed);
+    tone*=.18+.63*daylight.ambient+.32*daylight.direct;
+    gl_FragColor=vec4(tone,alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+function skeleton(form: number, pieces: Piece[], floor: number) {
+  const {geometry,span}=skeletonGeometry(form,pieces,floor);
+  const uniforms = {
+    daylight:dayNight.uniform, age:{value:0}, floorY:{value:floor},
+    wind:{value:wind}, span:{value:span}, grainMap:{value:grainTexture()},
+  };
+  const bones=new T.Mesh(geometry,new T.ShaderMaterial({
+    uniforms, transparent:true, vertexShader:solidVertex, fragmentShader:solidFragment,
+  }));
+  const dust=new T.Mesh(geometry,new T.ShaderMaterial({
+    uniforms, transparent:true, depthWrite:false, vertexShader:powderVertex, fragmentShader:powderFragment,
+  }));
+  bones.name="Settled bones";
+  bones.renderOrder=2;
+  dust.name="Bone dust";
+  dust.renderOrder=3;
+  return {bones,dust};
 }
 
 export class CorpseDecay {
-  private bones?: ReturnType<typeof skeleton>;
+  private layers?: ReturnType<typeof skeleton>;
   private progress=0;
   constructor(private form:number) {}
 
@@ -269,17 +412,19 @@ export class CorpseDecay {
   };
 
   update(age:number, remains:T.Group, pieces:Piece[], organs:{mesh:T.Mesh}[], floor:number) {
-    if (!this.bones) {
+    if (!this.layers) {
       remains.updateWorldMatrix(true,true);
       remains.traverse(this.bind);
       for (const organ of organs) this.bind(organ.mesh);
-      this.bones=skeleton(this.form,pieces,floor);
-      remains.add(this.bones);
+      this.layers=skeleton(this.form,pieces,floor);
+      remains.add(this.layers.bones,this.layers.dust);
     }
+    const {bones,dust}=this.layers;
     const previous=this.progress;
     this.progress=Math.min(1,(age-4)/2.7);
-    this.bones.material.uniforms.age.value=age;
-    this.bones.visible=age>=4.9;
+    bones.material.uniforms.age.value=age;
+    bones.visible=age>=4.9 && age<9.65;
+    dust.visible=age>=7.58;
     if (previous<1 && this.progress===1) {
       for (const piece of pieces) piece.node.visible=false;
       for (const organ of organs) organ.mesh.visible=false;
@@ -287,8 +432,13 @@ export class CorpseDecay {
   }
 
   dispose() {
-    this.bones?.geometry.dispose();
-    this.bones?.material.dispose();
-    this.bones?.removeFromParent();
+    if (!this.layers) return;
+    const {bones,dust}=this.layers;
+    dust.material.dispose();
+    dust.removeFromParent();
+    bones.geometry.dispose();
+    bones.material.dispose();
+    bones.removeFromParent();
+    this.layers=undefined;
   }
 }
