@@ -341,7 +341,6 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "next-dawn", label: "Next dawn · reclaim the sword", wave: 1 },
   { id: "wheellock", label: "Wheellock pistol", wave: 1 },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
@@ -376,14 +375,13 @@ const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
-const wheelControl = el("wheel-enabled") as HTMLInputElement;
-// The comparison switch belongs to fixtures. Leaving a study must restore
-// the same guard, footwork and swing selection as the published game.
-const dawnStudy = () => devFixtures && fixture?.id === "next-dawn";
+const standardRun = () => !fixture;
 let dawn:DawnReturn|undefined;
-const standardRun = () => !fixture || dawnStudy();
 const playsScore = () => !devFixtures || standardRun();
 const verticalAimStudy = () => fixture?.id === "vertical-aim";
+// The comparison switch belongs to fixtures. Leaving a study must restore
+// the same guard, footwork and swing selection as the published game.
+const wheelControl = el("wheel-enabled") as HTMLInputElement;
 const canCompareStyles = () => devFixtures && !standardRun() && !verticalAimStudy();
 const wheelingEnabled = () => !canCompareStyles() || wheelControl.checked;
 const aimLeadControl = el("jackal-aim-lead") as HTMLInputElement;
@@ -926,14 +924,17 @@ function spawnPistolRanks(){
   ranksHoldUntil=clock+4;
   intermission=0;
 }
-function nextWave(staged = false, lead = 0) {
-  packLead=lead;
+function clearBoss() {
   brushingBoss = undefined;
   boss?.dispose();
   boss=undefined;
   elder?.dispose();
   elder=undefined;
   elderBurstAge=0;
+}
+function nextWave(staged = false, lead = 0) {
+  packLead=lead;
+  clearBoss();
   wave++;
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
@@ -941,15 +942,6 @@ function nextWave(staged = false, lead = 0) {
   if(!pondStudy())dayNight.setHour(waveHour(wave)+fixtureHourOffset);
   syncWorldLighting();
   if(pondStudy() && !pondEnemies.checked){ queued=waveSize=0; hud(); return; }
-  if (dawnStudy() && staged && !dawn) {
-    // A real, normally avoidable attack makes the death and drag easy to preview.
-    setHealth(1);
-    queued=0;waveSize=2;
-    addEnemy(3,player.x+.35,player.z-3.4).timer=.18;
-    addEnemy(4,player.x-2.4,player.z-4.8);
-    hud();
-    return;
-  }
   if (pistolStudy()) {
     queued=0;waveSize=3;
     if (!staged) spawnPistolRanks();
@@ -1711,7 +1703,9 @@ function startDawn() {
   });
   if(deathScene?.procession?.departed)deathScene.leaveBlade(scene);
   game.setAttribute("data-returning","");
+  // The overnight camera turn can reveal the procession beyond the old frame.
   clearEnemies();
+  clearBoss();
   ui("playing");
 }
 function ageRemains(step:number) {
@@ -1760,11 +1754,9 @@ function startRun(scenario: typeof fixture) {
   const needsReset = mode !== "ready" || scenario !== fixture;
   fixture = scenario;
   if (needsReset) reset();
-  if (!dawnStudy()) {
-    if (standardRun() || pistolStudy()) beginReward();
-    else if (fatalBossCut) dialogue.say(fairyWords.victory);
-    else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
-  }
+  if (standardRun() || pistolStudy()) beginReward();
+  else if (fatalBossCut) dialogue.say(fairyWords.victory);
+  else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
 }
 function chooseScenario(scenario: typeof fixture) {
@@ -1784,8 +1776,8 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "dead" && dawnStudy() && deathScene) startDawn();
-  else if (mode === "ready" && (dawnStudy() || bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  if (mode === "dead" && standardRun() && deathScene) startDawn();
+  else if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -3897,9 +3889,9 @@ function plantWorld(clearing?:ReturnSite){
   if(clearing)meadow?.grid.reseed(terrainSeed,clearing.area);
 }
 function renewAtNight(shot:DawnReturn){
-  const next=nextWorldSeed(seedOverride,terrainSeed);
-  if(next===terrainSeed)return; // An explicit QA seed pins the world.
-  terrainSeed=next;
+  // Even with a pinned seed, clear the path and lift site if the sword
+  // landed in water or among the trees.
+  terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   plantWorld(shot.clearing());
 }
 function reset(returning=false) {
@@ -3925,7 +3917,7 @@ function reset(returning=false) {
   cloak.visible = !poseStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
   const start = waveHour(startWave);
-  const hour = returning ? start : devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : dawnStudy() ? 16.9 : start;
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
   fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
   dayNight.uniform.value.surfaceBake=1;
   studyBake.checked=true;

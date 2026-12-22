@@ -4,6 +4,8 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
+After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
+
 [Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
 
 The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
@@ -47,8 +49,6 @@ The game blends adjacent layers of a baked 3D texture as clouds drift. The fight
 After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild `src/atmosphere.bin`. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
 
 ## QA fixtures
-
-Open [Next dawn](https://maxgurewitz.github.io/Montante/qa/?fixture=next-dawn), press **New game** and stand still. You start with one hit point at dusk. After the pack drags you away, choose **Play again?** to watch the blood fade overnight. Each night the surrounding landscape gets a fresh seed, preserving the small clearing around the fallen sword. At sunrise the fighter walks back to retrieve it and meets the reward giver. Add `&seed=7189` to keep a fixed world for comparisons. Choose an item to play from the first wave with full health.
 
 Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as Footwork. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
