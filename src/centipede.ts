@@ -283,6 +283,7 @@ export class CentipedeBoss {
     this.pose(child,0);
     this.updateFringe(0);
     this.fx.sound?.("split",child.front.pos);
+    return child;
   }
 
   bladeContacts(volume:BladeVolume,strike:number,within:(p:T.Vector3)=>boolean) {
@@ -337,8 +338,8 @@ export class CentipedeBoss {
     body.soloDeath=soloDeath;
   }
 
-  damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,slam=false) {
-    const body=hit.body;
+  damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,source:"sword"|"slam"|"blast"="sword") {
+    let body=hit.body;
     if(body.hp<=0 || strike===body.lastSwing)return;
     // A player who closes and hits first starts combat immediately.
     this.entrance=undefined;
@@ -348,29 +349,36 @@ export class CentipedeBoss {
     // frame. Carry the same blade plane into the shield at its root.
     this.wounds.slash(ring.shell,blow,a,b,amount,plateWound);
     if(hit.mesh!==ring.shell)this.wounds.slash(hit.mesh,blow,a,b,amount);
-    // Speed and combo bonuses change recoil and wounds, never the number
-    // of legs taken. Only the original four-ring crawler takes a double hit.
-    const minimal=body.length===minimumLength;
-    body.hp=Math.max(0,body.hp-(minimal && body.head.original && slam ? 2 : 1));
     ring.recoil=1;
     this.setae.strike(ring.shell,blow);
     if(ring===body.front)this.sideburns.strike(body.head.skull,blow);
     body.impulse.addScaledVector(blow.travel,Math.min(6,2+amount));
     body.impulse.y=0;
-    // A bare ring can still be struck. Take the nearest intact limb,
-    // even when earlier divisions left several adjacent sockets empty.
-    const limb=ring.arms.length ? ring : body.segments.reduce((best,other)=>
-      other.arms.length && (!best.arms.length || other.pos.distanceToSquared(ring.pos)<best.pos.distanceToSquared(ring.pos))
-        ? other : best,ring);
-    const severed=limb.arms.length>0;
-    if(severed) {
-      this.fallenArms.push(limb.severArm(hit.mesh,blow));
-      body.legLosses++;
+    // Count each slam strike against the limb budget. If a division
+    // happens mid-blow, only the half containing the struck ring takes
+    // the remaining cuts. Both halves inherit the same swing ID.
+    const cuts=source==="slam" ? amount : 1;
+    let severed=false, split=false;
+    for(let i=0;i<cuts && body.hp>0;i++){
+      const minimal=body.length===minimumLength;
+      const blastBonus=source==="blast" && minimal && body.head.original;
+      body.hp=Math.max(0,body.hp-(blastBonus ? 2 : 1));
+      const limb=ring.arms.length ? ring : body.segments.reduce((best,other)=>
+        other.arms.length && (!best.arms.length || other.pos.distanceToSquared(ring.pos)<best.pos.distanceToSquared(ring.pos))
+          ? other : best,ring);
+      if(limb.arms.length) {
+        this.fallenArms.push(limb.severArm(hit.mesh,blow));
+        body.legLosses++;
+        severed=true;
+      }
+      if(!minimal && body.legLosses===2){
+        if(!split)this.fx.sound?.("squeal",hit.point);
+        const child=this.split(body);
+        if(child.segments.includes(ring))body=child;
+        split=true;
+      }
     }
-    const split=!minimal && body.legLosses===2;
-    // One cry per accepted cut, even if it also severs a limb or splits
-    // the crawler. The fatal blow to the original starts a sustained cry.
-    if(body.hp)this.fx.sound?.("squeal",hit.point);
+    if(body.hp && !split)this.fx.sound?.("squeal",hit.point);
     if(body.hp===0) {
       this.regroup=true;
       this.deathPosition.copy(ring.pos);
@@ -385,10 +393,10 @@ export class CentipedeBoss {
         this.fx.sound?.("childDeath",body.head.mouth);
         if(body===this.hunter)this.passHunt();
       }
-    } else if(split) {
-      this.split(body);
-    } else if(slam)this.stagger(body,hit.point);
-    else if(!body.attack)body.flinch=.21;
+    } else if(!split) {
+      if(source!=="sword")this.stagger(body,hit.point);
+      else if(!body.attack)body.flinch=.21;
+    }
     return {severed,split,killed:body.hp===0};
   }
 

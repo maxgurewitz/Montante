@@ -1369,7 +1369,9 @@ let flight:
       travel: T.Vector2;
     }
   | undefined;
-let slamUntil = -Infinity, lastLeapPeak = 0;
+let slamUntil = -Infinity;
+// Retain the arc through the post-landing slam window.
+let lastLeap: LeapArc | undefined;
 const slamCutLead = { slam: .15, backSlam: .12 };
 let forwardLanding = -Infinity,
   backLanding = -Infinity,
@@ -1476,7 +1478,7 @@ function leap() {
   unwinding = false;
   leavingFollowThrough = false;
   releaseTurnPlant();
-  lastLeapPeak = 0;
+  lastLeap = arc;
   invincibleUntil = clock + jumpInvincibilitySeconds;
 }
 function leapStrike(): RunPose["special"] {
@@ -1592,7 +1594,7 @@ function strike(x: number, z: number) {
     attack = {
       carry: 1,
       brace: 0,
-      damage: 5,
+      damage: lastLeap!.slamDamage,
       windup: Math.max(backSlam ? .28 : .22, remainingFlight - slamCutLead[gait.special]),
       cut: backSlam ? .16 : .22,
       follow: 0.50,
@@ -1946,9 +1948,9 @@ function fallMotion(actor:Figure|Chimera):FallMotion{
   const drive=new T.Vector3(observedPlayerVelocity.x,0,observedPlayerVelocity.y).clampLength(0,10);
   return {history:poseHistory,drive,away,contact:fallContact};
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, ranged?:{strike:number;damage:number;slamStagger?:boolean}) {
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, damage:number, ranged?:{strike:number;slamStagger?:boolean}) {
   const carry=ranged ? 1 : attack.carry;
-  e.hp = Math.max(0, e.hp - (ranged?.damage ?? 1));
+  e.hp = Math.max(0, e.hp - damage);
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   if (e.hp <= 0) {
@@ -2130,7 +2132,7 @@ const bladePath = new BladeSweepPath();
 const contactInterval = new T.Vector2();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
-const wounds = new Map<Enemy, { blow: Blow; score: number; age: number }>();
+const wounds = new Map<Enemy, { blow: Blow; damage: number; score: number; age: number }>();
 function finishWounds(dt: number, endOfCut: boolean) {
   for (const [e, wound] of wounds) {
     wound.age += dt;
@@ -2139,7 +2141,7 @@ function finishWounds(dt: number, endOfCut: boolean) {
     struck.add(e);
     const dx = e.fig.root.position.x - player.x,
       dz = e.fig.root.position.z - player.z;
-    damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow);
+    damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow, wound.damage);
   }
 }
 function swordBlow(point:T.Vector3, dt:number) {
@@ -2174,7 +2176,7 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
 
 function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:T.Triangle;strike:number}) {
   const outcome=actor.damage(hit,blast ? bombDamage : attack.damage,blow,blast?.patch ?? bladeStart,
-    blast?.patch ?? bladeFinish,blast ? undefined : strikeNumber,!!gait.special || !!blast);
+    blast?.patch ?? bladeFinish,blast ? undefined : strikeNumber,blast ? "blast" : gait.special ? "slam" : "sword");
   if(!outcome)return;
   const {severed,split,killed}=outcome;
   const dismembered=severed || split || killed;
@@ -2214,7 +2216,7 @@ function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
   const plane=new T.Plane().setFromNormalAndCoplanarPoint(across.cross(travel).normalize(),contact);
   const blow:Blow={point:contact,travel,sweep:[patch],plane,speed:32,edgeFraction:.5,edgeSide:1};
   if(hit && e.hp>pistolStats.damage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,pistolStats.damage);
-  damageEnemy(e,travel.x,travel.z,1,blow,{strike:round.strike,damage:pistolStats.damage,slamStagger:true});
+  damageEnemy(e,travel.x,travel.z,1,blow,pistolStats.damage,{strike:round.strike,slamStagger:true});
 }
 function detonateBomb(center:T.Vector3, strike:number) {
   const {radius,staggerRadius}=bombs.blast;
@@ -2235,7 +2237,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
     }
     const {blow,patch}=blastBlow(center,hit.point);
     if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
-    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,{strike,damage:bombDamage});
+    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,bombDamage,{strike});
   }
   if(elder && !elder.dead) {
     for(const hit of elder.blastContacts(center,radius,staggerRadius)) {
@@ -2282,7 +2284,7 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
     dt,
     galeSpin,
   );
-  const radius = gait.special && !slamImpact ? slamRadius(lastLeapPeak) : 0;
+  const radius = gait.special && !slamImpact ? slamRadius(lastLeap!.peak) : 0;
   const slamReach = radius * slamDamageFraction;
   let contact: T.Vector3 | undefined;
   if (
@@ -2353,6 +2355,8 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
   }
   // Keep the follow-through so slicing tests see the blade cross the body.
   if (fatalBossCut) fatalBossCut.blow.sweep.push(bladeStart.clone(),bladeFinish.clone());
+  // Grounded swings count once against ordinary enemies even at a sprint.
+  const damage = gait.special ? attack.damage : 1;
   for (const e of [...enemies]) {
     if (
       struck.has(e) ||
@@ -2371,8 +2375,8 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
       const blow = swordBlow(hit.point,dt);
       const edgeAxis = new T.Vector3().setFromMatrixColumn(to, 0).normalize();
       blow.edgeSide = Math.sign(blow.travel.dot(edgeAxis));
-      if (!wounds.has(e)) sound.cut(hit.point, Math.min(1, blow.speed/16), e.hp<=1);
-      if (e.hp > 1) {
+      if (!wounds.has(e)) sound.cut(hit.point, Math.min(1, blow.speed/16), e.hp<=damage);
+      if (e.hp > damage) {
         const dx = e.fig.root.position.x - player.x,
           dz = e.fig.root.position.z - player.z;
         e.fig.wounds.slash(
@@ -2383,7 +2387,7 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
           attack.damage,
         );
         struck.add(e);
-        damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow);
+        damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow, damage);
         break;
       }
       const score =
@@ -2392,7 +2396,7 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
       const prior = wounds.get(e);
       if (!prior || score > prior.score) {
         if (prior) blow.sweep = prior.blow.sweep;
-        wounds.set(e, { blow, score, age: prior?.age ?? 0 });
+        wounds.set(e, { blow, damage, score, age: prior?.age ?? 0 });
       }
     }
     wounds.get(e)?.blow.sweep.push(bladeStart.clone(), bladeFinish.clone());
@@ -2751,7 +2755,6 @@ function updateHero(dt: number) {
     if (bombCast && arc.age>0 && arc.height===0) releaseBombCast();
     flight.elapsed += groundTime + airTime;
     const t = arc.doubled ? .23 + .77 * arc.phase : arc.phase;
-    lastLeapPeak = arc.peak;
     const plant = Math.min(1, flight.elapsed / flight.plantTime);
     const prevPlant = Math.min(1, previous / flight.plantTime);
     // Difference of integrated speeds, so a long frame crossing liftoff
@@ -4000,7 +4003,7 @@ function reset(returning=false) {
   forwardLanding = -Infinity;
   backLanding = -Infinity;
   gait.evadePose = undefined;
-  lastLeapPeak = 0;
+  lastLeap = undefined;
   gait.airKick = gait.glide = gait.landingReach = 0;
   nextLeap = 0;
   invincibleUntil = 0;

@@ -24,10 +24,10 @@ function inCombat(t,cues,fx) {
   boss.entrance=undefined;
   return boss;
 }
-function cut(actor,body,index,strike,amount=1,slam=false) {
+function cut(actor,body,index,strike,amount=1,source="sword") {
   const mesh=body.segments[index].shell, point=mesh.position.clone().add(new Vector3(.49,0,0));
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
-  return actor.damage({body,index,mesh,point},amount,blow,patch,patch,strike,slam);
+  return actor.damage({body,index,mesh,point},amount,blow,patch,patch,strike,source);
 }
 
 test("two distinct sweeps through the same ring take both arms but split at the midpoint",t=>{
@@ -67,7 +67,7 @@ test("an arm struck directly falls free, leaves the hit volume and sinks indepen
   const size=ring.shell.scale.x;
   const point=arm.hand.position.clone();
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
-  const result=boss.damage({body,index:7,mesh:arm.hand,point},5,blow,patch,patch,10,true);
+  const result=boss.damage({body,index:7,mesh:arm.hand,point},2.5,blow,patch,patch,10);
   assert.ok(result.severed && !result.split);
   assert.equal(ring.arms[0].side,1);
   body.visitSurface(mesh=>assert.ok(![arm.hand,arm.forearm,arm.upper].includes(mesh)));
@@ -82,11 +82,35 @@ test("an arm struck directly falls free, leaves the hit volume and sinks indepen
   assert.ok(ring.arms[0].hand.visible);
 });
 
+test("a slam counts as two cuts and a double jump follows the struck half after division",t=>{
+  const boss=spawn(t), original=boss.bodies[0];
+  const hit=cut(boss,original,0,1,2,"slam");
+  assert.ok(hit.split && !hit.killed);
+  assert.equal(boss.hp,boss.maximum-2);
+  assert.equal(original.front.arms.length,0);
+  assert.equal(original.legLosses,0);
+  const child=boss.bodies[1], ring=child.back;
+  const before=boss.hp;
+  assert.ok(cut(boss,child,15,2,3,"slam").split);
+  const tail=boss.bodies[2];
+  assert.equal(tail.back,ring);
+  assert.equal(child.legLosses,0);
+  assert.equal(tail.legLosses,1);
+  assert.equal(boss.hp,before-3);
+  for(const half of [child,tail])assert.equal(cut(boss,half,0,2,3,"slam"),undefined);
+  assert.equal(boss.hp,before-3);
+  // One more hit divides this crawler, leaving two hits for the child.
+  assert.ok(cut(boss,tail,7,3,3,"slam").killed);
+  assert.equal(boss.bodies[3].hp,0);
+  assert.equal(tail.hp,2);
+  assert.equal(boss.hp,before-6);
+});
+
 test("any two lost arms split one crawler, with independent counts and a spill at the seam",t=>{
   const spills=[];
   const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),b=boss.bodies[0];
   const seam=b.segments[15].shell.position.clone().lerp(b.segments[16].shell.position,.5);
-  assert.ok(cut(boss,b,0,0,5,true).severed);
+  assert.ok(cut(boss,b,0,0,2,"blast").severed);
   assert.equal(cut(boss,b,31,0),undefined);
   assert.ok(cut(boss,b,31,1).split);
   assert.deepEqual(spills,[["split",seam]]);
@@ -141,7 +165,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   }
   for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
   for(const b of boss.bodies.slice(1)){
-    assert.ok(!cut(boss,b,1,22,5,true).killed);
+    assert.ok(!cut(boss,b,1,22,2,"blast").killed);
     assert.ok(cut(boss,b,2,23,.25).killed);
   }
   assert.equal(boss.hp,8);
@@ -552,12 +576,12 @@ test("the brood bursts together at the end of the original's cry, even without a
   other.visitSurface(part=>assert.ok(!part.visible));
   assert.ok(body.head.skull.visible && body.hp===8);
   spills.length=0;
-  for(let i=0;i<3;i++)assert.ok(!cut(boss,body,1,8+i,1,true).killed);
+  for(let i=0;i<3;i++)assert.ok(!cut(boss,body,1,8+i,2,"slam").killed);
   assert.equal(body.hp,2);
   const survivors=boss.bodies.slice(1,3);
   assert.deepEqual(survivors.map(b=>b.length),[16,8]);
   for(const child of survivors)boss.begin(child,"pincers",child.head.mouth);
-  assert.ok(cut(boss,body,0,12,3,true).killed);
+  assert.ok(cut(boss,body,0,12,3,"slam").killed);
   assert.ok(boss.burstPending && boss.dead);
   assert.equal(boss.hp,0);
   assert.deepEqual(boss.deathPosition,body.front.pos);

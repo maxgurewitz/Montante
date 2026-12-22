@@ -30,6 +30,10 @@ export class LeapArc {
     this.duration = 2 * this.vy / gravity;
   }
 
+  // Only a successful second takeoff adds a strike. Peak height controls
+  // the shockwave's reach independently, including during a long glide.
+  get slamDamage() { return this.doubled ? 3 : 2; }
+
   boost() {
     if (!this.feathered || this.doubled || this.height <= 0) return false;
     this.doubled = true;

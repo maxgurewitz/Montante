@@ -35,6 +35,23 @@ test("ordinary leaps stay ballistic, cloaked leaps can take a second impulse at 
     near(slamRadius(feather.peak)/slamRadius(apex),feather.peak/apex);
   }
 });
+test("a slam counts two strikes until a second takeoff, even through gliding and landing",()=>{
+  for(const [rise,feathered,double] of [[.94,false,false],[normalLeapCeiling,false,false],[3.7,true,false],[2.1,true,true]]){
+    const arc=new LeapArc(rise,feathered);
+    assert.equal(arc.slamDamage,2);
+    assert.equal(arc.boost(),false);
+    arc.advance(.1,true);
+    if(double)assert.ok(arc.boost());
+    const hits=double ? 3 : 2;
+    assert.equal(arc.slamDamage,hits);
+    arc.advance(arc.remaining(true)*.8,true);
+    assert.equal(arc.slamDamage,hits);
+    arc.advance(5,false);
+    assert.equal(arc.height,0);
+    assert.equal(arc.slamDamage,hits);
+  }
+});
+
 test("opening the cloak brakes an existing fall, and releasing it resumes gravity",()=>{
   const arc=new LeapArc(2.5,true);arc.advance(arc.duration*.75,false);
   const downward=arc.vy,remaining=arc.remaining(true);
