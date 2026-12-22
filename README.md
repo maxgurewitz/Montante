@@ -70,7 +70,7 @@ Cuts leave open wounds in the shell that stay with each ring through a split. Li
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
-Turkey vultures can appear in regular waves only after you defeat the first Chimera. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
+Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
 
 Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. The jackal tracks you throughout the draw and commits its aim as the arrow leaves the bow. You can dodge during the arrow’s flight or use a tree for cover. Closing the distance early in the draw can provoke a stomp or a backhand. In this fixture, pause and open **Settings → Jackal aim lead** to try values from 0 (current position) to 1 (full predicted lead). The game default is `greatbow.aimLead` in `src/bestiary.ts`. [Open the jackal fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=jackal).
 
@@ -126,7 +126,7 @@ Holding the movement stick out builds from a walk to a 7.5 m/s sprint. Short win
 
 Enemies telegraph their attacks. Step out of reach during the windup, then close the distance as the blade swings. After a wave, the fairy touches your shoulder and restores up to 12 health, or up to 36 if a boss comes next. Defeating a boss refills your vitality completely. You can keep moving while she heals you. The camera follows the lift keeper while you browse. Choosing a reward returns camera control to you as you walk over to collect it.
 
-Later waves bring larger packs and quicker pursuit. Defeating the first Chimera adds Minotaurs, jackal archers and turkey vultures to the spawn pool for the rest of that run. You can face up to one vulture, one jackal and three monkeys at the same time. Each species has its own limit.
+Later waves bring larger packs and quicker pursuit. Defeating the first Chimera unlocks Minotaurs and jackal archers for the rest of that run. Defeating the first Centipede unlocks turkey vultures. You can face up to one vulture, one jackal and three monkeys at the same time. Each species has its own limit.
 
 ## World and rendering
 

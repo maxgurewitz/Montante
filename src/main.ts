@@ -80,7 +80,7 @@ import { EnemyProjectiles, fighterContact, type ProjectileKind } from "./enemyPr
 import { trackGreatarrow } from "./greatbow";
 import { jackalMeleeTravel } from "./jackalMotion";
 import { trackAcid, VultureAcid, type VultureCast } from "./vultureAcid";
-import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnSlot, type JackalMelee } from "./bestiary";
+import { vultureForm, vultureSpit, acidReleased, bestiary, hitsBySize, meleeAttacks, attackTravel, advanceMelee, meleeTiming, strikeBeat, monkeyAttack, monkeyForm, monkeyThrow, greatbow, jackalAttack, jackalForm, jackalFirstWave, jackalMelee, waveSpawnSlot, type BossKind, type JackalMelee } from "./bestiary";
 import { Figure, DeathFX } from "./figures";
 import { creatureSurfaces, ImpactPrograms } from "./impactPrograms";
 import { TreeField } from "./trees";
@@ -819,7 +819,8 @@ function move(fig: Figure, x: number, z: number) {
   if (fig === hero && livingBossBody()?.separate(p)) trees.slide(p, .24);
 }
 const spawnBag: number[] = [];
-let lastBossDefeated: "chimera" | "centipede" | undefined;
+const defeatedBosses = new Set<BossKind>();
+let lastBossDefeated: BossKind | undefined;
 const spawnFrustum = new T.Frustum();
 const viewProjection = new T.Matrix4();
 // Includes the tallest horns, the crocodile's tail and a margin for the
@@ -835,7 +836,7 @@ function drillForm() {
 function spawn() {
   const drill=drillForm();
   const slot = drill === undefined
-    ? waveSpawnSlot(spawnBag, lastBossDefeated !== undefined, enemies.map(e => e.fig.form))
+    ? waveSpawnSlot(spawnBag, defeatedBosses, enemies.map(e => e.fig.form))
     : -1;
   const form = drill ?? spawnBag[slot];
   const species = bestiary[form];
@@ -3365,8 +3366,11 @@ function archerLane(px:number,pz:number,distance:number,side:number) {
 }
 
 function finishBossEncounter(position:T.Vector3) {
-  if(!lastBossDefeated)spawnBag.length=0;
   lastBossDefeated=elder ? "centipede" : "chimera";
+  if(!defeatedBosses.has(lastBossDefeated)){
+    defeatedBosses.add(lastBossDefeated);
+    spawnBag.length=0;
+  }
   healing.start(health,maxHealth,"boss");
   // Pick the site now so the camera can settle there before the first tremor.
   if(health>0)beginReward(position);
@@ -4011,6 +4015,7 @@ function reset(returning=false) {
   killFlash.reset();
   wave = startWave - 1;
   lastBossDefeated = undefined;
+  defeatedBosses.clear();
   spawnBag.length = 0;
   swing = -1;
   side = 1;

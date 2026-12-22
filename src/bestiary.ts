@@ -179,17 +179,20 @@ export function monkeyAttack(distance: number) {
 export const jackalForm = bestiary.findIndex(entry => entry.species === "jackal");
 export const jackalFirstWave = 6;
 
-export function waveSpawnBag(firstBossDefeated: boolean) {
+export type BossKind = "chimera" | "centipede";
+
+export function waveSpawnBag(defeatedBosses: ReadonlySet<BossKind>) {
   const bag: number[] = [];
   for (const [form, species] of bestiary.entries()) {
-    if (!firstBossDefeated && (species.sizeClass === "large" || form === vultureForm)) continue;
+    if (species.sizeClass === "large" && !defeatedBosses.size) continue;
+    if (form === vultureForm && !defeatedBosses.has("centipede")) continue;
     for (let i = 0; i < species.frequency; i++) bag.push(form);
   }
   return bag;
 }
 
 // Choose a weighted slot without consuming it until off-screen placement succeeds.
-export function waveSpawnSlot(bag: number[], firstBossDefeated: boolean, liveForms: readonly number[]) {
+export function waveSpawnSlot(bag: number[], defeatedBosses: ReadonlySet<BossKind>, liveForms: readonly number[]) {
   const counts = new Map<number, number>();
   for (const form of liveForms) counts.set(form, (counts.get(form) ?? 0) + 1);
   const eligibleSlots = () => bag.flatMap((form, slot) => {
@@ -201,7 +204,7 @@ export function waveSpawnSlot(bag: number[], firstBossDefeated: boolean, liveFor
   // Start a fresh bag if every remaining species is capped. Melee is always available.
   if (!slots.length) {
     bag.length = 0;
-    bag.push(...waveSpawnBag(firstBossDefeated));
+    bag.push(...waveSpawnBag(defeatedBosses));
     slots = eligibleSlots();
   }
   return slots[Math.floor(Math.random() * slots.length)];

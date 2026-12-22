@@ -58,21 +58,24 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   assert.equal(shots.active,false);
 });
 
-test("the first boss victory adds the Minotaur, jackal and vulture at their normal frequencies",()=>{
-  const before=waveSpawnBag(false), after=waveSpawnBag(true);
+test("the first Chimera unlocks large enemies and the Centipede unlocks vultures at their normal frequency",()=>{
+  const before=waveSpawnBag(new Set()), afterChimera=waveSpawnBag(new Set(["chimera"]));
+  const afterCentipede=waveSpawnBag(new Set(["chimera","centipede"]));
   const locked = new Set(["bull","jackal","turkey-vulture"]);
   for (const [form,{species,frequency}] of bestiary.entries()) {
     assert.equal(before.filter(id=>id===form).length,locked.has(species) ? 0 : frequency,species);
-    assert.equal(after.filter(id=>id===form).length,frequency,species);
+    assert.equal(afterChimera.filter(id=>id===form).length,species==="turkey-vulture" ? 0 : frequency,species);
+    assert.equal(afterCentipede.filter(id=>id===form).length,frequency,species);
   }
 });
 
 test("one vulture, one jackal and three monkeys can coexist and each frees its own slot",async()=>{
   const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const defeated=new Set(["chimera","centipede"]);
   const full=[vultureForm,jackalForm,monkeyForm,monkeyForm,monkeyForm];
   const bag=[...full], live=[];
   while(live.length<5) {
-    const slot=waveSpawnSlot(bag,true,live);
+    const slot=waveSpawnSlot(bag,defeated,live);
     live.push(bag.splice(slot,1)[0]);
   }
   assert.deepEqual(live.sort(),[...full].sort());
@@ -80,20 +83,21 @@ test("one vulture, one jackal and three monkeys can coexist and each frees its o
     const remaining=[...full];
     remaining.splice(remaining.indexOf(form),1);
     const choices=[vultureForm,jackalForm,monkeyForm];
-    assert.equal(choices[waveSpawnSlot(choices,true,remaining)],form);
+    assert.equal(choices[waveSpawnSlot(choices,defeated,remaining)],form);
   }
 });
 
-test("capped ranged enemies cannot stall a wave or bypass the first boss unlock",async()=>{
+test("capped ranged enemies cannot stall a wave or bypass either boss unlock",async()=>{
   const {waveSpawnSlot,monkeyForm,vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
-  for(const unlocked of [false,true]) {
+  for(const defeated of [new Set(),new Set(["chimera"]),new Set(["chimera","centipede"])]) {
     const live=[monkeyForm,monkeyForm,monkeyForm];
-    if(unlocked) live.push(jackalForm,vultureForm);
+    if(defeated.has("chimera"))live.push(jackalForm);
+    if(defeated.has("centipede"))live.push(vultureForm);
     const bag=[...live];
-    const expected=waveSpawnBag(unlocked).filter(form=>!live.includes(form));
+    const expected=waveSpawnBag(defeated).filter(form=>!live.includes(form));
     const drawn=[];
     for(let i=0;i<expected.length;i++) {
-      const slot=waveSpawnSlot(bag,unlocked,live);
+      const slot=waveSpawnSlot(bag,defeated,live);
       drawn.push(bag.splice(slot,1)[0]);
     }
     assert.deepEqual(drawn.sort(),expected.sort());
@@ -511,11 +515,16 @@ test("a greatarrow throws a fan of clods and a raised dust column from its groun
   assert.ok(clods>=18 && dust>=32 && outerDust>=16 && high>3.8 && forward/dirt.index>.6);
 });
 
-test("vultures unlock after the first Chimera and are locked again on a fresh run",async()=>{
+test("vultures stay unlocked through later Chimeras until the run resets",async()=>{
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
-  assert.ok(!waveSpawnBag(false).includes(vultureForm));
-  assert.equal(waveSpawnBag(true).filter(form=>form===vultureForm).length,2);
-  assert.ok(!waveSpawnBag(false).includes(vultureForm));
+  const defeated=new Set(["chimera"]);
+  assert.ok(!waveSpawnBag(defeated).includes(vultureForm));
+  defeated.add("centipede");
+  assert.equal(waveSpawnBag(defeated).filter(form=>form===vultureForm).length,2);
+  defeated.add("chimera");
+  assert.ok(waveSpawnBag(defeated).includes(vultureForm));
+  defeated.clear();
+  assert.ok(!waveSpawnBag(defeated).includes(vultureForm));
 });
 
 test("the vulture emits a finite, dodgeable stream with bounded damage across frame rates",async()=>{
