@@ -70,7 +70,7 @@ type Effects = {
   dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
   crawl?(point:T.Vector3,direction:T.Vector3,pace:number,scale:number,hand:boolean):void;
   clack?(point:T.Vector3,pace:number,scale:number):void;
-  ichor?(event:IchorEvent,at:T.Vector3,yaw:number):void;
+  ichor?(event:IchorEvent,at:T.Vector3,yaw:number,recall?:boolean):void;
   slide?(point:T.Vector3,radius:number):void;
 };
 interface Strike {
@@ -252,7 +252,7 @@ export class CentipedeBoss {
     const tailHp=vitality(seam,false);
     const left=body.segments[seam-1],right=body.segments[seam];
     this.setae.separateAfter(left.shell);
-    this.fx.ichor?.("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw);
+    this.fx.ichor?.("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw,true);
     const fresh=this.kit();
     const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
     this.model.fitCollar(child.front.shell);
@@ -886,10 +886,13 @@ export class CentipedeBoss {
     if(b.defeat<b.ruptureAt)return;
     // A surviving child may still have a long, curved body. Distribute
     // goo down its spine, but give the whole brood a single blast sound.
+    const event=b.head.original ? "burst" : b.soloDeath ? "death" : "broodBurst";
     for(let i=0;i<b.length;i+=minimumLength) {
       const ring=b.segments[i+1], next=b.segments[i+2];
       const center=this.here.lerpVectors(ring.shell.position,next.shell.position,.5);
-      this.fx.ichor?.(b.head.original ? "burst" : b.soloDeath ? "death" : "broodBurst",center,ring.yaw);
+      // Direct kills already return blood from the killing blow. A child
+      // that falls with the original returns it from just its first burst.
+      this.fx.ichor?.(event,center,ring.yaw,event==="broodBurst" && i===0);
       if(b.head.original)this.fx.sound?.("burst",center);
       else if(b.soloDeath)this.fx.sound?.("childBurst",center);
     }

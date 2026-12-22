@@ -106,6 +106,32 @@ test("a slam counts as two cuts and a double jump follows the struck half after 
   assert.equal(boss.hp,before-6);
 });
 
+test("the amethyst returns one heal from each split, even when one slam makes two",async t=>{
+  const {BloodSpill}=await server.ssrLoadModule("/src/blood.ts");
+  const scene=new Scene(), spills=[];
+  let vitality=0;
+  const receiver={torso:new Scene(),alive:()=>true,absorb:points=>{vitality+=points;}};
+  const boss=spawn(t,[],{ichor(event,at,yaw,recall){
+    const spill=new BloodSpill(scene);
+    spills.push(spill);
+    spill.ichor(event,at,yaw);
+    if(recall)spill.recall(receiver);
+  }});
+  t.after(()=>spills.forEach(spill=>spill.dispose()));
+  const body=boss.bodies[0];
+  cut(boss,body,0,1);
+  assert.equal(spills.length,0);
+  cut(boss,body,0,2,3,"slam");
+  assert.equal(boss.bodies.length,3);
+  assert.equal(spills.length,2);
+  assert.equal(cut(boss,body,0,2,3,"slam"),undefined);
+  for(let frame=0;frame<90;frame++){
+    for(const spill of spills)spill.update(1/60);
+    if(frame<36)assert.equal(vitality,0);
+  }
+  assert.equal(vitality,6);
+});
+
 test("any two lost arms split one crawler, with independent counts and a spill at the seam",t=>{
   const spills=[];
   const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),b=boss.bodies[0];
@@ -550,8 +576,11 @@ test("a severed hand leaves a cut on its own exposed shield, even across a split
 });
 
 test("the brood bursts together at the end of the original's cry, even without audio playback",t=>{
-  const spills=[],cues=[];
-  const boss=spawn(t,cues,{ichor:(event,p)=>spills.push([event,p.clone()])}),body=boss.bodies[0];
+  const spills=[],cues=[],returns=[];
+  const boss=spawn(t,cues,{ichor(event,p,yaw,recall){
+    spills.push([event,p.clone()]);
+    if(recall)returns.push(event);
+  }}),body=boss.bodies[0];
   for(let i=0;i<6;i++)cut(boss,body,0,i);
   assert.equal(body.length,4);
   assert.equal(body.hp,8);
@@ -561,6 +590,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   const other=boss.bodies[3];
   assert.equal(other.length,4);
   spills.length=0;
+  returns.length=0;
   cut(boss,other,0,6);
   assert.ok(cut(boss,other,2,7).killed);
   assert.equal(cues.at(-1),"childDeath");
@@ -572,6 +602,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.deepEqual(spills.map(s=>s[0]),["jet"]);
   boss.update(.01,new Vector3(),false);
   assert.deepEqual(spills.map(s=>s[0]),["jet","death"]);
+  assert.deepEqual(returns,[],"a directly killed child already returned ichor on the hit");
   assert.equal(cues.at(-1),"childBurst");
   other.visitSurface(part=>assert.ok(!part.visible));
   assert.ok(body.head.skull.visible && body.hp===8);
@@ -604,6 +635,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   for(const b of [body,...survivors])b.visitSurface(part=>assert.ok(!part.visible));
   for(let i=0;i<70;i++)boss.update(1/30,new Vector3(3,0,2),false);
   assert.equal(spills.length,11);
+  assert.deepEqual(returns,["broodBurst","broodBurst"],"one heal per surviving child across six bursts");
   assert.equal(cues.filter(c=>c==="burst").length,1);
   assert.equal(cues.filter(c=>c==="childBurst").length,1);
   for(const b of boss.bodies)b.visitSurface(part=>assert.ok(!part.visible));

@@ -270,8 +270,10 @@ function sprayHit(blow: Blow, lethal: boolean, wounds: EnemyWounds, receiver?:Bl
   spill.begin(blow, lethal, wounds.blood, wounds.pigment);
   if(receiver)spill.recall(receiver);
 }
-function spillIchor(event:IchorEvent,point:T.Vector3,yaw:number) {
-  takeSpill()?.ichor(event,point,yaw,elder?.wounds.blood);
+function spillIchor(event:IchorEvent,point:T.Vector3,yaw:number,recall=false) {
+  const spill=takeSpill();
+  spill?.ichor(event,point,yaw,elder?.wounds.blood);
+  if(recall && ownedRewards.has("sanguine-amethyst"))spill?.recall(bossBloodReceiver);
   if(event==="burst")shake=Math.max(shake,.29);
 }
 function recycleSpray(spill: BloodSpill) {
