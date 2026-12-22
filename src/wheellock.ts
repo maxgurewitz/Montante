@@ -4,7 +4,7 @@ import { bestiary } from "./bestiary";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
 
-export const pistolStats={holdSeconds:2, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2} as const;
+export const pistolStats={holdSeconds:2, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
 type Target={fig:{root:T.Object3D; form:number}};
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
@@ -60,7 +60,9 @@ export class PistolRound<E extends Target>{
       const along=dx*x+dz*z;
       if(along<0 || along>this.limit)continue;
       const t=T.MathUtils.clamp(along,start,this.distance);
-      if(Math.hypot(dx-t*x,dz-t*z)>.21+.34*bestiary[enemy.fig.form].size)continue;
+      // Widen only across the shot so the ball still reaches each target on time.
+      const across=dx*z-dz*x;
+      if(Math.hypot(across/pistolStats.hitWidthScale,along-t)>.21+.34*bestiary[enemy.fig.form].size)continue;
       this.hit.add(enemy);
       impact(enemy,this,this.origin.clone().addScaledVector(this.direction,t));
     }

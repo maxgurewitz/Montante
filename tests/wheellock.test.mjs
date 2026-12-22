@@ -41,6 +41,22 @@ test("one ball pierces the line once per target, even across long frames and ene
   assert.equal(pistolStats.damage,2);
 });
 
+test("a diagonal shot doubles its lateral reach without hitting ahead of the ball",()=>{
+  const direction=v(.6,0,-.8), across=v(.8,0,.6);
+  function target(distance,offset){
+    const p=direction.clone().multiplyScalar(distance).addScaledVector(across,offset);
+    return foe(p.z,p.x);
+  }
+  // A size-one target previously registered within .55 on each side.
+  const left=target(4,-1.099), right=target(4,1.099), ahead=target(6.6,0);
+  const enemies=[left,right,target(4,-1.101),target(4,1.101),ahead];
+  const round=new PistolRound(v(),direction,10,1), hits=[];
+  round.advance(6/pistolStats.speed,enemies,e=>hits.push(e));
+  assert.deepEqual(hits,[left,right]);
+  round.advance(1/pistolStats.speed,enemies,e=>hits.push(e));
+  assert.deepEqual(hits,[left,right,ahead]);
+});
+
 test("either sword guard settles into a straight shoulder-height aim down the barrel",async t=>{
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
