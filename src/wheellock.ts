@@ -4,7 +4,7 @@ import { bestiary } from "./bestiary";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
 
-export const pistolStats={holdSeconds:5, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2} as const;
+export const pistolStats={holdSeconds:2, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2} as const;
 type Target={fig:{root:T.Object3D; form:number}};
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;

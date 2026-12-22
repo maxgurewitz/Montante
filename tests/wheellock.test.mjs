@@ -79,16 +79,16 @@ function equippedGun(supportPalm=p=>p.set(0,1,0)){
   return gun;
 }
 
-test("the draw needs a continuous five-second hold and never fires on its own",()=>{
+test("the draw needs a continuous two-second hold and never fires on its own",()=>{
   const gun=equippedGun();
   assert.ok(gun.press(0,0));
-  assert.equal(gun.poseAt(4.999),undefined);
-  gun.release(4.999);
-  assert.ok(gun.press(5,0));
-  assert.equal(gun.aiming(9.999),false);
-  assert.equal(gun.aiming(10),true);
-  assert.equal(gun.poseAt(10).draw,0);
-  for(const now of [10.5,12,36]){
+  assert.equal(gun.poseAt(1.999),undefined);
+  gun.release(1.999);
+  assert.ok(gun.press(2,0));
+  assert.equal(gun.aiming(3.999),false);
+  assert.equal(gun.aiming(4),true);
+  assert.equal(gun.poseAt(4).draw,0);
+  for(const now of [4.5,12,36]){
     assert.equal(gun.poseAt(now).reach,1);
     gun.afterPose(now,()=>Infinity,assert.fail);
     assert.ok(gun.sight.visible);
@@ -137,13 +137,14 @@ test("manual aim moves with the shooter, ignores the nearest foe and fires once 
 test("release during the draw completes the lift and hits at point-blank range",()=>{
   const gun=equippedGun();
   gun.press(0,0);
-  gun.release(5);
-  gun.poseAt(5.2);
-  gun.afterPose(5.2,()=>1,assert.fail);
-  gun.poseAt(5.4);
-  gun.afterPose(5.4,()=>1,()=>1);
+  const drawAt=pistolStats.holdSeconds;
+  gun.release(drawAt);
+  gun.poseAt(drawAt+.2);
+  gun.afterPose(drawAt+.2,()=>1,assert.fail);
+  gun.poseAt(drawAt+.4);
+  gun.afterPose(drawAt+.4,()=>1,()=>1);
   const hits=[], front=foe(-.35), rear=foe(.35);
-  gun.update(.001,5.401,[front,rear],e=>hits.push(e));
+  gun.update(.001,drawAt+.401,[front,rear],e=>hits.push(e));
   assert.deepEqual(hits,[front]);
 });
 
