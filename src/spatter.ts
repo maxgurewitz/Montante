@@ -15,6 +15,7 @@ type Receiver = {
 // A bounded set of bone-local marks follows the actual splat surface,
 // including switches between the near and far character geometry.
 export class FighterBlood {
+  private readonly bladeBloodOpacity = { value: 1 };
   private patches = new Map<
     T.Mesh,
     {
@@ -59,6 +60,7 @@ export class FighterBlood {
       // The stained surface keeps the live lighting, skinning and equipment
       // uniforms. Only the marks belong to this particular material variant.
       material.uniforms = {...original.uniforms, bloodMarks:{value:marks}};
+      if (blade) material.uniforms.bladeBloodOpacity = this.bladeBloodOpacity;
       mesh.traverse((n) => {
         if (n instanceof T.Mesh) n.material = material;
       });
@@ -193,6 +195,9 @@ export class FighterBlood {
         this.mark(receiver, point, sign*(0.036 + rand() * (lethal ? 0.1 : 0.07)));
     }
   }
+  fadeBlade(amount: number) {
+    this.bladeBloodOpacity.value = 1 - amount;
+  }
   reset() {
     for (const [mesh, patch] of this.patches) {
       mesh.traverse((n) => {
@@ -201,5 +206,6 @@ export class FighterBlood {
       patch.material.dispose();
     }
     this.patches.clear();
+    this.bladeBloodOpacity.value = 1;
   }
 }

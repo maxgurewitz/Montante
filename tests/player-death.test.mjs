@@ -256,6 +256,37 @@ test("the restart clock moves forward to the very next sunrise, including after 
   }
 });
 
+test("blood and ichor fade off the dropped sword and graft before the dawn walk",async t=>{
+  const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
+  const scene=new Scene(), hero=new Figure(false,0), blood=new FighterBlood(hero);
+  scene.add(hero.root);
+  hero.setSwordPoint(true);
+  const blade=hero.bladeHeel.parent.children[0], clean=blade.material;
+  const hit={point:new Vector3(40,1,0),edgeFraction:.43,edgeSide:1,speed:12};
+  blood.hit(hit,true);
+  blood.hit({...hit,edgeFraction:.93},true,"teal");
+  const death=new DeathScene(hero,scene);
+  t.after(()=>{death.dispose();blood.reset();hero.dispose();});
+  const shot=new DawnReturn(hero,16.9,new PerspectiveCamera(),new Vector3(),()=>true);
+  death.leaveBlade(scene);
+  const {bladeBloodOpacity,bloodMarks}=blade.material.uniforms;
+  assert.equal(hero.pointCaster.bones[0].node.material.uniforms.bladeBloodOpacity,bladeBloodOpacity);
+  assert.equal(bladeBloodOpacity.value,1);
+  for(const seconds of [1,3,5,6]){
+    shot.elapsed=seconds;
+    const previous=bladeBloodOpacity.value;
+    blood.fadeBlade(shot.faded);
+    assert.ok(bladeBloodOpacity.value<previous);
+  }
+  assert.equal(shot.walking,false);
+  assert.equal(bladeBloodOpacity.value,0);
+  assert.ok(bloodMarks.value[0].w>0 && bloodMarks.value[2].w<0);
+  blood.reset();
+  assert.equal(blade.material,clean);
+  blood.hit(hit,false);
+  assert.equal(blade.material.uniforms.bladeBloodOpacity.value,1);
+});
+
 test("the fighter walks back to the same fallen blade, grips it before lifting and keeps it in hand",()=>{
   const scene=new Scene(), hero=new Figure(false,0), camera=new PerspectiveCamera();
   scene.add(hero.root);

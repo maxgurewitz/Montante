@@ -1726,9 +1726,11 @@ function advanceDawn(shot:DawnReturn,dt:number) {
   const walking=shot.walking, lifting=shot.lifting;
   shot.elapsed+=dt;
   if(!shot.walking) {
-    if(hero.root.visible && shot.faded>=.55)deathScene!.leaveBlade(scene);
-    deathScene!.fadeBlood(shot.faded);
-    meadow?.fadeBlood(shot.faded);
+    const fade=shot.faded;
+    if(hero.root.visible && fade>=.55)deathScene!.leaveBlade(scene);
+    deathScene!.fadeBlood(fade);
+    fighterBlood.fadeBlade(fade);
+    meadow?.fadeBlood(fade);
   } else {
     // The landscape already changed during the night. Now reset the
     // fighter and wave state without moving the camera or planting again.

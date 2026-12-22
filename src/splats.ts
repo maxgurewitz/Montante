@@ -921,6 +921,9 @@ ${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
 uniform vec4 bloodMarks[8];
 #endif
+#ifdef BLADE_BLOOD
+uniform float bladeBloodOpacity;
+#endif
 #if defined(ENEMY_WOUNDS) || defined(LIQUID_BLOOD)
 uniform bool tealBlood;
 #endif
@@ -1825,6 +1828,9 @@ void main() {
         }
       }
     }
+    #ifdef BLADE_BLOOD
+    stain*=bladeBloodOpacity;
+    #endif
     if(stain>.001){
       #ifdef BLADE_BLOOD
       // A narrow polished edge reflects much more sky than cloth or skin.
