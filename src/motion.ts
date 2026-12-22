@@ -205,6 +205,7 @@ export interface RunPose {
   bladeTurn?: BladeTurn;
   redirect?: SwingRedirect;
   strideScale?: number;
+  walk?: { feet: { side:number; reach:number; lift:number; pitch:number }[]; weight:number };
   whirl?: Whirlwind;
   galeEntry?: WhirlwindEntry;
   pistol?: {grip:Vector3;draw:number;reach:number;kick:number;aim:number;seat:number;sightPitch:number;sightHeight:number};

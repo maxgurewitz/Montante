@@ -2159,6 +2159,18 @@ export class Figure {
       this.spine.node.rotation.x+=.075*gait.rage;
       this.head.node.rotation.x+=.29*gait.rage;
     }
+    const walk=gait?.walk;
+    if(walk){
+      // Transfer the weight over the planted leg. The pelvis leads the
+      // advancing leg and the shoulders turn gently in opposition.
+      const shift=Math.sin(phase)*walk.weight, turn=Math.cos(phase)*walk.weight;
+      hip.position.x-=.043*shift;
+      hip.position.y-=walk.weight*(.054+.027*Math.cos(2*phase+.35));
+      hip.rotation.y-=.095*turn;
+      hip.rotation.z+=.031*shift;
+      this.spine.node.rotation.y+=.18*turn;
+      this.spine.node.rotation.z-=.053*shift;
+    }
     const pickup=gait?.pickup;
     const fitting=pickup?.dressing;
     if(pickup){
@@ -2267,7 +2279,7 @@ export class Figure {
       entry.rotation(entry.chest,this.spine.node.quaternion);
       entry.rotation(entry.head,this.head.node.quaternion);
     }
-    const feet = this.thighs.map((_, i) =>
+    const feet = walk?.feet ?? this.thighs.map((_, i) =>
       runningFoot(phase / (Math.PI * 2) + i * 0.5, speed),
     );
     // Stride displacement follows travel, but the two leg lanes and boot
@@ -2294,7 +2306,7 @@ export class Figure {
         0.056,
         THREE.MathUtils.smoothstep(speed, 0, 0.68) * (1 - lowerLoad),
       ) + .16 * sidestep + .065 * retreat;
-      const target = new THREE.Vector3(
+      const target = walk ? new THREE.Vector3(walk.feet[i].side,body.ankleY+lift,-reach) : new THREE.Vector3(
         sign * (track + (slash ? 0 : bodyLoad) * (0.055 + 0.07 * brace)) * Math.cos(trackYaw) -
           Math.sin(travel) * reach,
         body.ankleY + lift,

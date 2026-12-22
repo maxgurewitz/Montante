@@ -619,15 +619,15 @@ const face = (figure: Figure, target: number, t: number) => {
 const primaryTouch = matchMedia("(pointer: coarse)");
 let sprintView = 0;
 let bossView = 0;
-function gameplayZoom() {
+function gameplayZoom(sprint=sprintView,bossLock=bossView) {
   const longEdge = Math.max(1,camera.aspect);
   const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
-  const zoom = (pistolStudy() ? Math.min(1,base) : base) * (1 - .085*sprintView);
+  const zoom = (pistolStudy() ? Math.min(1,base) : base) * (1 - .085*sprint);
   // Open the lens as well as pulling back. A narrow landscape phone lens
   // would otherwise push a distant opponent deep into the scene fog.
-  const framedZoom = T.MathUtils.lerp(zoom,bossZoom(zoom),bossView);
+  const framedZoom = T.MathUtils.lerp(zoom,bossZoom(zoom),bossLock);
   // Apply the extra widening after lock-on framing so it also reads during a duel.
-  return framedZoom * (reducedMotion.matches ? 1 : 1 - .03*sprintView);
+  return framedZoom * (reducedMotion.matches ? 1 : 1 - .03*sprint);
 }
 game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
 function selectControls(touch: boolean) {
@@ -1702,7 +1702,7 @@ function startDawn() {
       if(!tree.key || tree.top)return true;
       const p=tree.mesh.position;
       lane.closestPointToPoint(p,true,nearest);
-      // The close camera passes through the canopy before it reaches a trunk.
+      // Leave enough room for the fighter to enter under the canopy.
       const behind=(p.x-stand.x)*back.x+(p.z-stand.z)*back.z;
       return nearest.distanceTo(p)>(behind>0 ? 2.95 : 1.7)*tree.mesh.scale.x;
     });
@@ -1740,7 +1740,7 @@ function advanceDawn(shot:DawnReturn,dt:number) {
       meadow?.fadeBlood(0);
       reset(true);
     }
-    shot.poseHero(clock,dt,foot=>plantStep(foot,.28));
+    shot.poseHero(clock,foot=>plantStep(foot,.28));
     if(!lifting && shot.lifting)sound.reclaimBlade(shot.grip);
     meadow?.grid.press(player,0,0,.6,.78,clock);
   }
@@ -4297,7 +4297,7 @@ function renderFrame(now: number) {
       for (const e of enemies) e.fig.animate(clock + e.phase, 0, -1, 1, 0);
     }
     if (dawn) {
-      dawn.frame(camera,cameraTarget,gameplayZoom(),{height:cameraHeight,back:cameraBack,aim:cameraAimHeight,lead:lookAhead});
+      dawn.frame(camera,cameraTarget,gameplayZoom(0,0),{height:cameraHeight,back:cameraBack,aim:cameraAimHeight,lead:lookAhead});
     } else if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");

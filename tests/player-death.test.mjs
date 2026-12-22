@@ -4,13 +4,13 @@ import { Matrix4, PerspectiveCamera, Scene, Texture, TextureLoader, Vector2, Vec
 import { createServer } from "vite";
 
 let server, Figure, PlayerKnockdown, DeathScene, DeathDrag, heavyAttacks, bossStagger, lethalLaunch;
-let DawnReturn, returnHour;
+let DawnReturn, returnHour, approachDistance;
 before(async () => {
   server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure} = await server.ssrLoadModule("/src/figures.ts"));
   ({PlayerKnockdown} = await server.ssrLoadModule("/src/playerKnockdown.ts"));
   ({DeathScene} = await server.ssrLoadModule("/src/deathScene.ts"));
-  ({DawnReturn,returnHour} = await server.ssrLoadModule("/src/dawnReturn.ts"));
+  ({DawnReturn,returnHour,approachDistance} = await server.ssrLoadModule("/src/dawnReturn.ts"));
   ({DeathDrag} = await server.ssrLoadModule("/src/deathDrag.ts"));
   ({heavyAttacks,bossStagger,lethalLaunch} = await server.ssrLoadModule("/src/heavyAttack.ts"));
 });
@@ -247,7 +247,7 @@ test("the restart clock moves forward to the very next sunrise, including after 
   for(const start of [0,5.8,6.4,7.5,16.9,18.8,23.5]){
     let previous=start;
     assert.ok(Math.abs(returnHour(start,0)-start)<1e-8);
-    for(let frame=1;frame<=780;frame++){
+    for(let frame=1;frame<=900;frame++){
       const hour=returnHour(start,frame/60);
       assert.ok(hour>=previous-1e-8 && hour-previous<.5);
       previous=hour;
@@ -264,6 +264,9 @@ test("the fighter walks back to the same fallen blade, grips it before lifting a
   const death=new DeathScene(hero,scene);
   blade.position.set(2,.04,-3);
   blade.quaternion.setFromAxisAngle(new Vector3(0,0,1),-Math.PI/2);
+  // Make the approach oblique. A world yaw passed as a local stride
+  // angle makes the planted boots skate sideways on this path.
+  blade.rotateOnWorldAxis(new Vector3(0,1,0),-.84);
   const tip=hero.bladeTip.getWorldPosition(new Vector3());
   const shot=new DawnReturn(hero,16.9,camera,new Vector3(),()=>true);
   death.leaveBlade(scene);
@@ -271,24 +274,69 @@ test("the fighter walks back to the same fallen blade, grips it before lifting a
   assert.ok(hero.bladeTip.getWorldPosition(new Vector3()).distanceTo(tip)<1e-6);
   death.dispose();
   assert.equal(hero.root.visible,true);
-  let steps=0, gripped=false;
-  const at=new Vector3();
-  for(let frame=0;!shot.finished && frame<800;frame++){
+  let gripped=false;
+  const steps=[], boots=["foot-left","foot-right"].map(name=>hero.root.getObjectByName(name));
+  const at=new Vector3(), support=new Vector3();
+  for(let frame=0;!shot.finished && frame<900;frame++){
     shot.elapsed=frame/60;
     if(!shot.walking)continue;
-    shot.poseHero(shot.elapsed,1/60,()=>steps++);
+    shot.poseHero(shot.elapsed,foot=>steps.push({foot,time:shot.elapsed}));
+    if(steps.length){
+      const {foot,time}=steps.at(-1);
+      const age=shot.elapsed-time;
+      if(age>=.12 && age<=.38){
+        boots[foot].localToWorld(at.set(0,-.0786,-.06));
+        if(age<.12+1/60)support.copy(at);
+        assert.ok(Math.abs(at.y)<.001 && support.distanceTo(at)<.001,"boot drifted during support");
+      }
+    }
     if(!shot.lifting){
       assert.ok(blade.getWorldPosition(at).distanceTo(shot.grip)<1e-6);
       assert.ok(hero.bladeTip.getWorldPosition(at).distanceTo(tip)<1e-6);
       if(hero.palmAt(1,at).distanceTo(shot.grip)<.08)gripped=true;
     }
   }
-  assert.ok(shot.finished && gripped && steps>=4);
+  assert.ok(shot.finished && gripped && steps.length>=6);
+  for(let i=1;i<steps.length;i++){
+    assert.notEqual(steps[i].foot,steps[i-1].foot);
+    const gap=steps[i].time-steps[i-1].time;
+    assert.ok(gap>.48 && gap<.6);
+  }
   assert.ok(hero.root.position.distanceTo(shot.stand)<1e-6);
   assert.equal(blade.parent,hand);
   assert.ok(blade.getWorldPosition(at).y>.7);
   shot.dispose();
   assert.equal(blade.parent,hand);
+});
+
+test("the dawn walk and sword pickup hold the gameplay lens, range and heading",()=>{
+  const hero=new Figure(false,0);
+  const base={height:12.5,back:8.4,aim:.5,lead:1.1};
+  for(const zoom of [.74,1,1.28]){
+    const camera=new PerspectiveCamera(46,1,.12,200), target=new Vector3(0,.5,-1.1);
+    camera.position.set(0,12.5,8.4);
+    camera.zoom=zoom;
+    const shot=new DawnReturn(hero,16.9,camera,target,()=>true);
+    const offset=shot.back.clone().multiplyScalar(base.back+base.lead).setY(base.height-base.aim);
+    let entered=false;
+    for(let i=0;!shot.finished && i<900;i++){
+      shot.elapsed=i/60;
+      shot.frame(camera,target,zoom,base);
+      assert.ok(Math.abs(camera.zoom-zoom)<1e-6);
+      assert.ok(Math.abs(camera.position.distanceTo(target)-offset.length())<1e-6);
+      if(!shot.walking)continue;
+      assert.ok(camera.position.clone().sub(target).distanceTo(offset)<1e-6);
+      if(!entered){
+        camera.updateMatrixWorld();
+        const entry=shot.stand.clone().addScaledVector(shot.back,approachDistance).setY(2);
+        assert.ok(entry.project(camera).y < -1, "fighter appeared inside the viewport");
+        entered=true;
+      }
+    }
+    assert.ok(entered && shot.finished);
+    assert.ok(camera.position.distanceTo(shot.stand.clone().addScaledVector(shot.back,base.back).setY(base.height))<1e-6);
+    shot.dispose();
+  }
 });
 
 test("the overnight dissolve captures one frame and changes the landscape exactly once before dawn",()=>{
