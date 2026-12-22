@@ -3,10 +3,10 @@ import { after, before, test } from "node:test";
 import { Group, Texture, TextureLoader, Vector3 } from "three";
 import { createServer } from "vite";
 
-let server, pistolTarget, pistolStats, PistolRound, Wheellock;
+let server, pistolStats, PistolRound, Wheellock;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({pistolTarget,pistolStats,PistolRound,Wheellock}=await server.ssrLoadModule("/src/wheellock.ts"));
+  ({pistolStats,PistolRound,Wheellock}=await server.ssrLoadModule("/src/wheellock.ts"));
 });
 after(async()=>{await server?.close();});
 
@@ -22,26 +22,6 @@ test("the pistol is available on the study cloth only",async()=>{
   assert.ok(rewards.some(r=>r.id==="wheellock"));
   const others=new Set(rewards.filter(r=>r.id!=="wheellock").map(r=>r.id));
   assert.deepEqual(drawRewards(others,"wheellock"),[]);
-});
-
-test("only a distant nearest enemy in the requested direction triggers a draw",()=>{
-  const far=foe(-7), near=foe(1), side=foe(0,5);
-  assert.equal(pistolTarget(v(),0,[]),undefined);
-  assert.equal(pistolTarget(v(),0,[far,near]),undefined);
-  assert.equal(pistolTarget(v(),0,[far,side]),undefined);
-  assert.equal(pistolTarget(v(),-Math.PI/2,[far,side]),side);
-  assert.equal(pistolTarget(v(),0,[foe(-pistolStats.range-1)]),undefined);
-  assert.equal(pistolTarget(v(),pistolStats.cone-.01,[far]),far);
-  assert.equal(pistolTarget(v(),pistolStats.cone+.01,[far]),undefined);
-});
-
-test("the wheellock reaches a third closer without changing its far limit",()=>{
-  const near=3.8*2/3, edge=foe(-near), closer=foe(-3), far=foe(-16);
-  assert.equal(pistolTarget(v(),0,[edge]),edge);
-  assert.equal(pistolTarget(v(),0,[closer,far]),closer);
-  assert.equal(pistolTarget(v(),0,[closer,foe(-near+.001)]),undefined);
-  assert.equal(pistolTarget(v(),0,[far]),far);
-  assert.equal(pistolTarget(v(),0,[foe(-16.001)]),undefined);
 });
 
 test("one ball pierces the line once per target, even across long frames and enemy removal",()=>{
@@ -68,10 +48,10 @@ test("either sword guard settles into a straight shoulder-height aim down the ba
   t.after(()=>hero.dispose());
   const gun=new Wheellock(hero), weapon=gun.socket.children[0];
   gun.equip();
-  for(const side of [-1,1])for(const range of [2.54,5,15]){
+  for(const side of [-1,1]){
     const yaw=side*.8;
     hero.root.rotation.y=yaw;
-    assert.ok(gun.begin(0,yaw,[foe(-range*Math.cos(yaw),-range*Math.sin(yaw))]));
+    assert.ok(gun.press(-pistolStats.holdSeconds,yaw));
     const pistol=gun.poseAt(1);
     hero.animate(1,0,-1,side,0,{phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0,wheelGuard:true,pistol});
     gun.afterPose(1,()=>1,assert.fail);
@@ -99,75 +79,89 @@ function equippedGun(supportPalm=p=>p.set(0,1,0)){
   return gun;
 }
 
-test("moving during the draw lowers the pistol without spending a shot, even just before release",()=>{
-  for(const at of [0,.075,.25,.5,1,1.499]){
-    const gun=equippedGun(), enemies=[foe(-5)];
-    assert.ok(gun.begin(0,0,enemies));
-    gun.poseAt(at);
-    gun.afterPose(at,()=>1,assert.fail);
-    const reach=gun.pose.reach;
-    gun.cancelAim(at);
-    gun.cancelAim(at+.04);
-    assert.equal(gun.lifting,false);
-    for(const now of [at+.06,at+.18,1.75]){
-      gun.poseAt(now);
-      gun.afterPose(now,()=>1,assert.fail);
-      gun.update(.2,now,enemies,assert.fail);
-      assert.equal(gun.remaining(now),0);
-      assert.equal(gun.effects.root.visible,false);
-      assert.ok(gun.pose.reach<=reach);
-    }
-    assert.equal(gun.active,false);
-    assert.ok(gun.begin(1.8,0,enemies));
+test("the draw needs a continuous five-second hold and never fires on its own",()=>{
+  const gun=equippedGun();
+  assert.ok(gun.press(0,0));
+  assert.equal(gun.poseAt(4.999),undefined);
+  gun.release(4.999);
+  assert.ok(gun.press(5,0));
+  assert.equal(gun.aiming(9.999),false);
+  assert.equal(gun.aiming(10),true);
+  assert.equal(gun.poseAt(10).draw,0);
+  for(const now of [10.5,12,36]){
+    assert.equal(gun.poseAt(now).reach,1);
+    gun.afterPose(now,()=>Infinity,assert.fail);
+    assert.ok(gun.sight.visible);
   }
+  gun.cancel();
+  assert.equal(gun.sight.visible,false);
+  gun.release(36);
+  gun.afterPose(36,()=>1,assert.fail);
+  assert.equal(gun.holding,false);
+  assert.equal(gun.effects.root.visible,false);
 });
 
-test("a fresh attack can interrupt lowering and fires once after 1.5 seconds of aiming",()=>{
-  const gun=equippedGun(), enemies=[foe(-5),foe(-10)];
-  assert.ok(gun.begin(0,0,enemies));
-  gun.poseAt(.2);
-  gun.cancelAim(.2);
-  const start=.25, fireAt=start+1.5;
-  assert.ok(gun.begin(start,0,enemies));
+test("manual aim moves with the shooter, ignores the nearest foe and fires once along the sight",()=>{
+  const gun=equippedGun(p=>p.copy(gun.hero.root.position).setY(1));
+  const near=foe(-.85), across=foe(0,4), far=foe(0,9), enemies=[near,across,far];
+  const hits=[];
+  assert.ok(gun.press(0,0));
+  gun.poseAt(5.5);
+  gun.afterPose(5.5,()=>1,assert.fail);
+  const muzzle=gun.sight.position.clone();
+  gun.hero.root.position.x=1;
+  gun.aim(-Math.PI/2);
+  assert.equal(gun.poseAt(6).aim,-Math.PI/2);
+  gun.afterPose(6,()=>1,assert.fail);
+  assert.ok(gun.sight.position.x>muzzle.x+1.5);
+  const bore=v(0,0,-1).applyQuaternion(gun.sight.quaternion);
+  const start=gun.sight.position.clone();
+  assert.ok(bore.x>.99);
+  gun.release(6);
+  gun.aim(0);
   let reports=0;
-  const frame=now=>{
+  for(const now of [6.01,6.06,6.2]){
     gun.poseAt(now);
     gun.afterPose(now,()=>1,()=>++reports);
-  };
-  frame(start+.5);
-  assert.equal(gun.pose.reach,1);
-  assert.equal(reports,0);
-  frame(fireAt-.001);
-  assert.equal(gun.pose.reach,1);
-  assert.equal(reports,0);
-  frame(fireAt);
+    assert.equal(gun.sight.visible,false);
+    gun.update(.1,now,enemies,(e,r)=>{
+      assert.ok(r.direction.clone().normalize().distanceTo(bore)<1e-6);
+      hits.push(e);
+    });
+  }
+  assert.ok(gun.effects.root.position.distanceTo(start)<1e-6);
   assert.equal(reports,1);
-  assert.equal(gun.remaining(fireAt),pistolStats.cooldown);
-  gun.cancelAim(fireAt+.001);
-  frame(fireAt+.05);
-  assert.ok(gun.pose.kick>.9);
-  gun.cancel();
-  const hits=[];
-  gun.update(.2,fireAt+.2,enemies,e=>hits.push(e));
-  assert.deepEqual(hits,enemies);
-  assert.equal(reports,1);
-  assert.equal(gun.remaining(fireAt+.25),pistolStats.cooldown-.25);
+  assert.deepEqual(hits,[across,far]);
+});
+
+test("release during the draw completes the lift and hits at point-blank range",()=>{
+  const gun=equippedGun();
+  gun.press(0,0);
+  gun.release(5);
+  gun.poseAt(5.2);
+  gun.afterPose(5.2,()=>1,assert.fail);
+  gun.poseAt(5.4);
+  gun.afterPose(5.4,()=>1,()=>1);
+  const hits=[], front=foe(-.35), rear=foe(.35);
+  gun.update(.001,5.401,[front,rear],e=>hits.push(e));
+  assert.deepEqual(hits,[front]);
 });
 
 test("recovery follows the moving belt, seats the pistol, and releases the hand after one second",()=>{
   const gun=equippedGun(p=>p.copy(gun.pose.grip));
-  const weapon=gun.socket.children[0], enemies=[foe(-6)];
+  const weapon=gun.socket.children[0];
   let reports=0;
   // A late simulation tick must still give a full second after the actual shot.
-  const fired=1.53125;
+  const fired=5.53125;
   const frame=age=>{
     gun.poseAt(fired+age);
     gun.afterPose(fired+age,()=>1,()=>++reports);
   };
-  assert.ok(gun.begin(0,0,enemies));
+  assert.ok(gun.press(0,0));
+  gun.release(5.5);
   frame(0);
   assert.equal(gun.recovering,true);
-  gun.cancelAim(fired+.1);
+  assert.equal(gun.press(fired+.1,0),false);
   frame(.35);
   assert.ok(gun.pose.reach>0 && gun.pose.reach<1);
   gun.socket.parent.rotation.y=1.2;
@@ -186,43 +180,32 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
   frame(.999);
   assert.equal(gun.recovering,true);
   frame(1);
-  assert.equal(gun.active,false);
   assert.equal(gun.recovering,false);
-  assert.equal(gun.remaining(fired+1),pistolStats.cooldown-1);
+  assert.ok(gun.press(fired+1,0));
   assert.equal(reports,1);
 });
 
-test("only a discharged ball spends the cooldown and a tree truncates the wake and damage together",()=>{
-  const gun=equippedGun(), enemies=[foe(-5),foe(-12)];
-  assert.ok(gun.begin(0,0,enemies));
-  gun.cancel();
-  assert.equal(gun.remaining(.1),0);
-  assert.ok(gun.begin(.2,0,enemies));
-  const hits=[];
+test("cover truncates the sight, the wake and the hit test at the same point",()=>{
+  const gun=equippedGun(), enemies=[foe(-5),foe(-12)], hits=[];
   const weapon=gun.socket.children[0];
-  assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
-  let reports=0;
-  for(let i=0;i/90<pistolStats.aimSeconds+pistolStats.recoverySeconds+.1;i++){
-    const now=.2+i/90;
-    gun.poseAt(now);
-    gun.afterPose(now,()=>.5,origin=>{
-      assert.equal(weapon.scale.y,1.3);
-      assert.ok(weapon.scale.x>weapon.scale.y);
-      assert.ok(weapon.getWorldPosition(v()).distanceTo(v(0,1,0))<.001);
-      assert.ok(origin.z<-.6);
-      return ++reports;
-    });
-    gun.update(1/90,now,enemies,e=>hits.push(e));
-  }
-  assert.equal(reports,1);
-  assert.deepEqual(weapon.scale.toArray(),[1,1,1]);
+  assert.ok(gun.press(0,0));
+  gun.poseAt(5.5);
+  gun.afterPose(5.5,()=>.5,assert.fail);
+  const sightLength=gun.sight.material.uniforms.span.value;
+  assert.ok(sightLength>7 && sightLength<8.1);
+  gun.release(5.5);
+  gun.poseAt(5.51);
+  gun.afterPose(5.51,()=>.5,origin=>{
+    assert.equal(weapon.scale.y,1.3);
+    assert.ok(weapon.scale.x>weapon.scale.y);
+    assert.ok(weapon.getWorldPosition(v()).distanceTo(v(0,1,0))<.001);
+    assert.ok(origin.z<-.6);
+    return 1;
+  });
+  assert.equal(gun.effects.span.value,sightLength);
+  gun.update(.2,5.71,enemies,e=>hits.push(e));
   assert.deepEqual(hits,[enemies[0]]);
-  const ready=.2+pistolStats.aimSeconds+pistolStats.cooldown;
-  assert.equal(gun.begin(ready-.01,0,enemies),false);
-  assert.equal(gun.begin(ready,0,enemies),true);
   gun.reset();
-  assert.equal(gun.active,false);
   assert.equal(gun.effects.root.visible,false);
-  assert.equal(gun.remaining(0),0);
-  assert.equal(gun.begin(0,0,enemies),false);
+  assert.equal(gun.press(6,0),false);
 });

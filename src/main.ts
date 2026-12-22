@@ -503,7 +503,7 @@ let equippedGloves:T.Mesh[] | undefined;
 let equippedArmbands:T.Mesh[] | undefined;
 let berserker:BerserkerArmbands | undefined;
 let bombCast: {elapsed:number; windup:number; heading:number; released:boolean} | undefined;
-const chargeIndicators={pistol:el("pistol-charge"),bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge")};
+const chargeIndicators={bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge")};
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:number, duration:number, active=false) {
   const state=active || remaining>0 ? "charging" : "ready";
@@ -520,7 +520,6 @@ function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:nu
       {duration:420,easing:"ease-out"});
 }
 function updateChargeRings() {
-  if(pistol && ownedRewards.has("wheellock"))chargeRing("pistol","--pistol-fill",pistol.remaining(clock),pistolStats.cooldown);
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
     whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
@@ -924,7 +923,7 @@ function spawnPistolRanks(){
     const distance=5+i*2.2;
     addEnemy(form,player.x-distance*Math.sin(yaw),player.z-distance*Math.cos(yaw));
   }
-  ranksHoldUntil=clock+4;
+  ranksHoldUntil=clock+pistolStats.holdSeconds+5;
   intermission=0;
 }
 function clearBoss() {
@@ -1385,7 +1384,7 @@ function canStartAction() {
 }
 function leap() {
   if (!canStartAction()) return;
-  if(pistol?.active)pistol.cancel();
+  pistol?.cancel();
   if (knockdown) {
     knockdown.requestRoll(clock);
     return;
@@ -1530,8 +1529,7 @@ function redirectStrike(x: number, z: number) {
 }
 function strike(x: number, z: number) {
   if (!canStartAction() || whirlwind.active || offBalance()) return false;
-  if (pistol?.lifting) return false;
-  if (pistol?.active) pistol.cancel();
+  if (pistol?.aiming(clock)) return false;
   if (swing >= 0) return redirectStrike(x,z);
   if (bombCast) {
     if (flight || !bombCast.released) return false;
@@ -1550,7 +1548,6 @@ function strike(x: number, z: number) {
   let heading = hero.root.rotation.y;
   if (directional) {
     heading = stickHeading(x, z);
-    if (!flight && !reward && ownedRewards.has("wheellock") && !controls.moving && pistol?.begin(clock,heading,enemies)) return true;
   } else {
     let best = 3.6 + (hero.bladeTip.position.y - greatsword.tip);
     const target=encounterBoss()?.aimPoint(player,best,withinArmReach);
@@ -1620,7 +1617,16 @@ function beginBladePass() {
   groundDirt.beginCut();
   trees.beginCut();
 }
+// A held contact outlives the initial sword swing, even if the stick
+// crosses the dead zone. Keep the last deliberate heading while centered.
+function beginAttackHold(){
+  if(pistol && canStartAction() && !flight && !pickup && !offBalance() && !whirlwind.active)
+    return pistol.press(clock,hero.root.rotation.y);
+  return false;
+}
 function traceAttack(x:number,y:number,time:number) {
+  if(pistol?.holding && x*x+y*y>.04)pistol.aim(stickHeading(x,y));
+  if(pistol?.aiming(clock))return;
   if (!canStartAction() || !ownedRewards.has("gale-gloves")) return;
   if (whirlwind.active) {
     if (attackCircle.sample(x,y,time,-whirlwind.direction)) whirlwind.sustain();
@@ -1632,6 +1638,7 @@ function traceAttack(x:number,y:number,time:number) {
   }
   const direction=attackCircle.sample(x,y,time);
   if(!direction || !whirlwind.start(clock,-direction,hero.root,berserker?.attackRate(clock)))return;
+  pistol?.cancel();
   if (swing < 0) cutLungeVelocity.set(0,0);
   if(wounds.size)finishWounds(0,true);
   swing=-1;
@@ -1645,7 +1652,9 @@ function traceAttack(x:number,y:number,time:number) {
   sound.swing(false,.82,direction);
   updateChargeRings();
 }
-function releaseAttackCircle() {
+function endAttackHold(released:boolean) {
+  if(released)pistol?.release(clock);
+  else if(pistol && !pistol.recovering)pistol.cancel();
   attackCircle.reset();
   whirlwind.release();
 }
@@ -1833,8 +1842,8 @@ const controls = new Controls(
   refineAim,
   leap,
   traceAttack,
-  releaseAttackCircle,
-  () => pistol?.cancelAim(clock),
+  beginAttackHold,
+  endAttackHold,
 );
 action.onclick = launch;
 el("main-menu").onclick = () => {
@@ -1855,14 +1864,15 @@ replaceDialog.onclose = () => {
 pause.onclick = toggle;
 let lookPointer = -1,
   lookX = 0, mouseStrikePointer = -1;
-const cursorAim = new T.Vector2();
-function mouseOffset(e: PointerEvent) {
-  const rect = canvas.getBoundingClientRect();
+const cursorAim = new T.Vector2(), cursor = new T.Vector2(), halfCanvas = new T.Vector2();
+function mouseOffset(e?: PointerEvent) {
+  if(e){
+    const rect = canvas.getBoundingClientRect();
+    halfCanvas.set(rect.width*.5, rect.height*.5);
+    cursor.set(e.clientX-rect.left, e.clientY-rect.top).sub(halfCanvas);
+  }
   aimOrigin.copy(player).project(camera);
-  return cursorAim.set(
-    e.clientX - rect.left - (aimOrigin.x + 1) * .5 * rect.width,
-    e.clientY - rect.top - (1 - aimOrigin.y) * .5 * rect.height,
-  );
+  return cursorAim.set(cursor.x - aimOrigin.x*halfCanvas.x, cursor.y + aimOrigin.y*halfCanvas.y);
 }
 canvas.oncontextmenu = e => e.preventDefault();
 canvas.onpointerdown = (e) => {
@@ -1870,9 +1880,10 @@ canvas.onpointerdown = (e) => {
   if (e.pointerType === "mouse" && e.button === 0) {
     const dir = mouseOffset(e);
     attackCircle.reset();
+    const holding=beginAttackHold();
     traceAttack(dir.x/40,dir.y/40,e.timeStamp);
     dir.normalize();
-    if (strike(dir.x, dir.y) || ownedRewards.has("gale-gloves")) {
+    if (strike(dir.x, dir.y) || holding || ownedRewards.has("gale-gloves")) {
       mouseStrikePointer = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
     }
@@ -1903,12 +1914,12 @@ canvas.onpointerup = e => {
     const dir=mouseOffset(e);
     traceAttack(dir.x/40,dir.y/40,e.timeStamp);
     mouseStrikePointer = -1;
-    releaseAttackCircle();
+    endAttackHold(true);
   }
 };
 canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
   if (lookPointer === e.pointerId) lookPointer = -1;
-  if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; releaseAttackCircle(); }
+  if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; endAttackHold(false); }
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && mode === "playing") ui("paused");
@@ -2647,6 +2658,15 @@ function plantStep(foot:number,load:number){
 
 function updateHero(dt: number) {
   hurt = Math.max(0, hurt - dt * 3);
+  const aiming=pistol?.aiming(clock);
+  if(aiming && swing>=0){
+    // A thumb can cross the stick center and start another stroke just
+    // before the hold matures. Release its footwork and sword contact.
+    if(wounds.size)finishWounds(0,true);
+    swing=-1;
+    spinTravel=0;
+    unwinding=leavingFollowThrough=false;
+  }
   const directedGuard = gait.redirect && swing < 0;
   if (swing < 0 || unwinding || flight || gait.special || knockdown) gait.redirect = undefined;
   if (swing < 0 || flight || gait.special || knockdown || whirlwind.active) gait.wheel = undefined;
@@ -2693,8 +2713,6 @@ function updateHero(dt: number) {
   }
   if(pickup || reward?.waitingForOpeningLift) motion.set(0,0);
   else controls.movement(motion);
-  // Releasing one of two opposing controls can also start movement.
-  if (pistol?.lifting && motion.lengthSq() > .01) pistol.cancelAim(clock);
   const mx = motion.x,
     mz = motion.y;
   motion.set(
@@ -2707,7 +2725,7 @@ function updateHero(dt: number) {
   const freeFacing = swing < 0 || unwinding || swing >= (gait.special ? cutEnd : slashArc.end);
   const speedBefore = velocity.length();
   const winged=ownedRewards.has("feathered-moccasins");
-  const topSpeed=winged?wingedSprintSpeed:sprintSpeed;
+  const topSpeed=(winged?wingedSprintSpeed:sprintSpeed)*(aiming?pistolStats.aimSpeed:1);
   const airborne = flight;
   const regain = stagger?.heavy ? T.MathUtils.smoothstep(stagger.age/stagger.duration,.76,.98) : 1;
   const recovery = stagger
@@ -2935,7 +2953,7 @@ function updateHero(dt: number) {
       (phaseStep > 0 ? normalStep/phaseStep : 1);
     gait.phase = (gait.phase + phaseStep * (1 - .88 * (gait.skid ?? 0))) % (Math.PI * 2);
   }
-  if (!pistol?.lifting && !gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
+  if (!aiming && !gait.wheel && !gait.redirect && !whirlwind.active && freeFacing && (stagger?.obstacle || !offBalance()) && !armArc(gait.special) && stride > 0.04 && !flight) {
     const travel = angle(velocity.x, velocity.y);
     const lead =
       sliding && motion.lengthSq() > 0.01
@@ -3154,8 +3172,15 @@ function updateHero(dt: number) {
       bombs.hand.visible=pose.holding;
     } else clearBombCast();
   }
+  if(aiming && pistol?.holding){
+    // Camera follow and strafing can change the screen bearing without
+    // a pointer event. Keep the preview on the same bearing as release.
+    const mouse=mouseStrikePointer!==-1;
+    const dir=mouse ? mouseOffset() : controls.blade;
+    if(dir.lengthSq()>(mouse?64:.04))pistol.aim(stickHeading(dir.x,dir.y));
+  }
   gait.pistol=pistol?.poseAt(clock);
-  if(gait.pistol && pistol?.lifting)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
+  if(gait.pistol && aiming)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
   gait.wheelGuard = wheelingEnabled() && swing < 0 &&
     !flight && !whirlwind.active && !bombCast && !gait.impact && !gait.pickup;
   hero.animate(clock, stride, swing, side, hurt, gait);
@@ -3942,10 +3967,9 @@ function reset(returning=false) {
   bombs.reset(standardRun() ? mainBlast : fixtureBlast);
   if(pistolStudy() && !pistol){
     pistol=new Wheellock<Enemy>(hero);
-    scene.add(pistol.effects.root);
+    scene.add(pistol.effects.root,pistol.sight);
   }
   pistol?.reset();gait.pistol=undefined;
-  delete game.dataset.pistol;game.style.removeProperty("--pistol-fill");
   clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;

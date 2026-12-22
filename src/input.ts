@@ -49,13 +49,13 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
   press: (event: PointerEvent) => void;
   move?: (event: PointerEvent) => void;
   release?: (event: PointerEvent) => void;
-  reset: () => void;
+  reset: (released: boolean) => void;
 }) {
   let owner: PointerEvent | undefined;
-  const reset = () => {
+  const reset = (released = false) => {
     const id = owner?.pointerId;
     owner = undefined;
-    actions.reset();
+    actions.reset(released);
     if (id !== undefined && pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
   };
   window.addEventListener("pointerdown", event => {
@@ -83,7 +83,7 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
   window.addEventListener("pointerup", event => {
     if (owner?.pointerId !== event.pointerId) return;
     try { actions.release?.(event); }
-    finally { reset(); }
+    finally { reset(true); }
   }, true);
   const cancel = (event: PointerEvent) => {
     if (owner?.pointerId === event.pointerId) reset();
@@ -112,8 +112,6 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
 
 export class Controls {
   readonly move = new Vector2();
-  private readonly moveSample = new Vector2();
-  get moving(){return this.movement(this.moveSample).lengthSq()>.01;}
   readonly blade = new Vector2();
   private leapHeld = false;
   get jumpHeld() { return this.leapHeld || this.keys.has("Space"); }
@@ -128,8 +126,8 @@ export class Controls {
     refineAim: (x: number, z: number) => void,
     leap: () => void,
     traceAttack: (x:number,y:number,time:number)=>void,
-    releaseAttackCircle: () => void,
-    onMove: () => void,
+    beginAttackHold: () => void,
+    endAttackHold: (released: boolean) => void,
   ) {
     const stick = (id: string, value: Vector2, sword: boolean) => {
       const pad = document.getElementById(id)!;
@@ -137,8 +135,8 @@ export class Controls {
       let engaged = false;
       let ownsWindup = false;
       let crossed = false;
-      const reset = () => {
-        if(sword)releaseAttackCircle();
+      const reset = (released: boolean) => {
+        if(sword)endAttackHold(released);
         ownsWindup = false;
         crossed = false;
         engaged = false;
@@ -160,7 +158,6 @@ export class Controls {
         knob.style.transform =
           "translate(" + value.x * travel + "px," + value.y * travel + "px)";
         if (sword)traceAttack(value.x,value.y,event.timeStamp);
-        else if (this.moving) onMove();
         if (sword && value.length() > 0.38 && !engaged) {
           crossed = true;
           ownsWindup = strike(value.x, value.y);
@@ -174,7 +171,10 @@ export class Controls {
         }
       };
       this.resetPads.push(bindPad(pad, active, {
-        press: drag,
+        press(event) {
+          if (sword) beginAttackHold();
+          drag(event);
+        },
         move(event) {
           if (sword) {
             for (const sample of event.getCoalescedEvents?.() ?? []) drag(sample);
@@ -235,7 +235,6 @@ export class Controls {
       if (event.repeat) return;
       const dir = aim.get(event.code);
       if (dir) strike(...dir);
-      else if (this.moving) onMove();
     });
     window.addEventListener("keyup", (event) => this.keys.delete(event.code));
   }
