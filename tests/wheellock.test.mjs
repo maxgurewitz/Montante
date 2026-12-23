@@ -117,6 +117,24 @@ test("the draw needs a continuous two-second hold and never fires on its own",()
   assert.equal(gun.effects.root.visible,false);
 });
 
+test("draw indicator follows the held shot, stays full at aim and clears even on early release or cancellation",()=>{
+  const gun=equippedGun();
+  assert.equal(gun.drawRemaining(0),undefined);
+  gun.press(1,0);
+  assert.equal(gun.drawRemaining(1),pistolStats.holdSeconds);
+  gun.release(1.25);
+  assert.equal(gun.drawRemaining(1.25),undefined);
+  gun.press(2,0);
+  assert.equal(gun.drawRemaining(3),1);
+  gun.cancel();
+  assert.equal(gun.drawRemaining(3),undefined);
+  gun.press(4,0);
+  assert.equal(gun.drawRemaining(6),0);
+  assert.equal(gun.drawRemaining(9),0);
+  gun.release(9);
+  assert.equal(gun.drawRemaining(9),undefined);
+});
+
 test("manual aim moves with the shooter, ignores the nearest foe and fires once along the sight",()=>{
   const gun=equippedGun(p=>p.copy(gun.hero.root.position).setY(1));
   const near=foe(-.85), across=foe(0,4), far=foe(0,9), enemies=[near,across,far];

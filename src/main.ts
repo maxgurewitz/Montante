@@ -503,7 +503,7 @@ let equippedGloves:T.Mesh[] | undefined;
 let equippedArmbands:T.Mesh[] | undefined;
 let berserker:BerserkerArmbands | undefined;
 let bombCast: {elapsed:number; windup:number; heading:number; released:boolean} | undefined;
-const chargeIndicators={bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge")};
+const chargeIndicators={bombs:el("bomb-charge"), whirlwind:el("whirlwind-charge"), pistol:el("pistol-charge")};
 const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)");
 function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:number, duration:number, active=false) {
   const state=active || remaining>0 ? "charging" : "ready";
@@ -513,13 +513,22 @@ function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:nu
   const progress=active ? 0 : 1-Math.min(1,remaining/duration);
   game.style.setProperty(fill,progress+"turn");
   const ring=chargeIndicators[key];
-  const label=active ? "In use" : remaining>0 ? "Recharging" : "Ready";
+  const label=active ? "In use" : remaining<=0 ? "Ready" : key==="pistol" ? "Preparing shot" : "Recharging";
   if(ring.ariaLabel!==label)ring.ariaLabel=label;
   if(previous==="charging" && state==="ready" && game.dataset.controls==="desktop" && !reducedMotion.matches)
     ring.animate([{filter:"brightness(1)"},{filter:"brightness(1.45)",offset:.3},{filter:"brightness(1)"}],
       {duration:420,easing:"ease-out"});
 }
+function updatePistolRing(){
+  const remaining=pistol?.drawRemaining(clock);
+  if(remaining!==undefined)chargeRing("pistol","--pistol-fill",remaining,pistolStats.holdSeconds);
+  else if(game.dataset.pistol){
+    delete game.dataset.pistol;
+    game.style.removeProperty("--pistol-fill");
+  }
+}
 function updateChargeRings() {
+  if(pistol)updatePistolRing();
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
     whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
@@ -1655,6 +1664,7 @@ function traceAttack(x:number,y:number,time:number) {
 function endAttackHold(released:boolean) {
   if(released)pistol?.release(clock);
   else if(pistol && !pistol.recovering)pistol.cancel();
+  if(pistol)updatePistolRing();
   attackCircle.reset();
   whirlwind.release();
 }
@@ -3970,6 +3980,7 @@ function reset(returning=false) {
     scene.add(pistol.effects.root,pistol.sight);
   }
   pistol?.reset();gait.pistol=undefined;
+  updatePistolRing();
   clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;

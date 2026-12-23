@@ -97,6 +97,9 @@ export class Wheellock<E extends Target>{
     fired?:{at:number;yawOffset:number};
   };
   get holding(){return !!this.gesture && !this.gesture.released;}
+  drawRemaining(now:number){
+    if(this.gesture && !this.gesture.released)return Math.max(0,this.gesture.drawAt-now);
+  }
   get recovering(){return !!this.gesture?.fired;}
   aiming(now:number){return !!this.gesture && !this.recovering && now>=this.gesture.drawAt;}
 

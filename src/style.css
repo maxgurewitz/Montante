@@ -211,8 +211,20 @@ small {
   font-size:.88em;
 }
 .ability-cooldowns > span { display:none; align-items:center; gap:.25em; }
-#game:is([data-bombs],[data-whirlwind]) .ability-cooldowns,
+#game:is([data-bombs],[data-whirlwind],[data-pistol]) .ability-cooldowns,
 #game[data-bombs] .bomb-indicator, #game[data-whirlwind] .whirl-indicator { display:flex; }
+.pistol-indicator { --ring-fill:var(--pistol-fill); --ring-color:#ffdaa0; }
+#game[data-pistol] .pistol-indicator { display:flex; }
+#game[data-pistol] .pistol-indicator .charge-ring { opacity:.82; }
+/* Keep the key hints stationary as the draw starts and ends. */
+@media (min-width:1100px) {
+  #desktop-controls { position:relative; }
+  #game[data-pistol]:not([data-bombs],[data-whirlwind]) .ability-cooldowns { display:contents; }
+  .ability-cooldowns .pistol-indicator {
+    position:absolute; left:100%; inset-block:0; padding:0 12px;
+    background:#1c1515bd; color:#d9cdbb;
+  }
+}
 @media (max-width:720px) {
   .key-hints, .ability-cooldowns { column-gap:6px; letter-spacing:.01em; }
 }
@@ -226,6 +238,14 @@ small {
   -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));
   mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2px));
 }
+#blade .pistol-indicator {
+  display:none; position:absolute; inset:13%; width:auto; height:auto; margin:0;
+  opacity:.76; pointer-events:none;
+  background:conic-gradient(var(--ring-color) var(--ring-fill),#e4c49542 var(--ring-fill));
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+}
+#game[data-pistol="ready"] #blade .pistol-indicator { opacity:.92; --ring-color:#fff0c9; }
 #leap {
   position: absolute;
   right: calc(clamp(80px, 14vh, 134px) + 12px);
