@@ -17,11 +17,12 @@ function foe(z,x=0){
   return {fig:{root,form:2}};
 }
 
-test("the pistol is available on the study cloth only",async()=>{
+test("a normal reward draw offers the pistol until it is claimed",async()=>{
   const {drawRewards,rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  assert.ok(rewards.some(r=>r.id==="wheellock"));
-  const others=new Set(rewards.filter(r=>r.id!=="wheellock").map(r=>r.id));
-  assert.deepEqual(drawRewards(others,"wheellock"),[]);
+  const owned=new Set(rewards.filter(r=>r.id!=="wheellock").map(r=>r.id));
+  assert.deepEqual(drawRewards(owned).map(r=>r.id),["wheellock"]);
+  owned.add("wheellock");
+  assert.deepEqual(drawRewards(owned),[]);
 });
 
 test("one ball pierces the line once per target, even across long frames and enemy removal",()=>{
@@ -39,6 +40,42 @@ test("one ball pierces the line once per target, even across long frames and ene
   assert.equal(round.advance(.15,enemies,hit),false);
   assert.deepEqual(hits,[front,middle,rear]);
   assert.equal(pistolStats.damage,2);
+});
+
+test("a shot respects cover and hits the Chimera only once across overlapping parts",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {Chimera}=await server.ssrLoadModule("/src/chimera.ts");
+  const boss=new Chimera();
+  t.after(()=>boss.dispose());
+  const fire=limit=>new PistolRound(v(0,1.5,8),v(0,-.07,-1),limit,18);
+  const blocked=fire(2);
+  blocked.advance(1,[],assert.fail);
+  assert.equal(blocked.chimeraContact(boss),undefined);
+  const round=fire(16);
+  let hits=0, flying;
+  do{
+    flying=round.advance(1/120,[],assert.fail);
+    if(round.chimeraContact(boss))hits++;
+  }while(flying);
+  assert.equal(hits,1);
+});
+
+test("a shot reaches the low Centipede and cannot hit its new halves again",async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {CentipedeBoss}=await server.ssrLoadModule("/src/centipede.ts");
+  const {blastBlow}=await server.ssrLoadModule("/src/cinderBombs.ts");
+  const actor=new CentipedeBoss(v(),0);
+  t.after(()=>actor.dispose());
+  const round=new PistolRound(v(0,1.5,4),v(0,-.07,-1),16,23);
+  round.advance(5/pistolStats.speed,[],assert.fail);
+  const hits=round.centipedeContacts(actor);
+  assert.equal(hits.length,1);
+  const {blow,patch}=blastBlow(round.origin,hits[0].point);
+  actor.damage(hits[0],pistolStats.damage,blow,patch,patch,round.strike,"slam");
+  assert.equal(actor.bodies.length,2);
+  assert.equal(actor.hp,actor.maximum-2);
+  round.advance(1,[],assert.fail);
+  assert.deepEqual(round.centipedeContacts(actor),[]);
 });
 
 test("a diagonal shot doubles its lateral reach without hitting ahead of the ball",()=>{

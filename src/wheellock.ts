@@ -1,5 +1,8 @@
 import * as T from "three";
 import type { Figure } from "./figures";
+import type { Chimera } from "./chimera";
+import type { CentipedeBoss } from "./centipede";
+import { BladeVolume } from "./swordHitbox";
 import { bestiary } from "./bestiary";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
@@ -43,14 +46,40 @@ function sightLine(){
   return sight;
 }
 
+// Bosses have articulated hit regions instead of a single footprint.
+// Sweep the bore down to the ground so the same shot can strike a low
+// shell at close range. Keep the ends clipped to this step and tree cover.
+class PistolSweep extends BladeVolume {
+  readonly bore=new T.Triangle();
+  sweep(origin:T.Vector3,direction:T.Vector3,start:number,end:number){
+    const {a,b,c}=this.bore;
+    a.copy(origin).addScaledVector(direction,start);
+    b.copy(origin).addScaledVector(direction,end);
+    c.copy(b).y+=.01;
+    this.sizeCorners(8);
+    let i=0;
+    const width=.21*pistolStats.hitWidthScale;
+    for(const p of [a,b])for(const side of [-width,width]){
+      const x=p.x+side*direction.z, z=p.z-side*direction.x;
+      this.corners[i++].set(x,0,z);
+      this.corners[i++].set(x,Math.max(1,p.y+width),z);
+    }
+    this.build();
+    return this;
+  }
+}
+
 // The shot passes through each footprint once. Sweep the full step in
 // the ground plane so small enemies and dropped frames don't create gaps.
 export class PistolRound<E extends Target>{
   private readonly hit=new Set<E>();
+  private start=0;
+  private sweep?:PistolSweep;
+  private hitChimera=false;
   distance=0;
   constructor(readonly origin:T.Vector3,readonly direction:T.Vector3,readonly limit:number,readonly strike:number,private readonly muzzleDistance=0){}
   advance(dt:number,enemies:readonly E[],impact:(e:E,round:PistolRound<E>,point:T.Vector3)=>void){
-    const start=this.distance;
+    const start=this.start=this.distance;
     // Include the span of the outstretched arm on the first step so a
     // point-blank enemy between the shooter and the muzzle can still be hit.
     this.distance=Math.min(this.limit,Math.max(start,this.muzzleDistance)+dt*pistolStats.speed);
@@ -68,6 +97,21 @@ export class PistolRound<E extends Target>{
       impact(enemy,this,this.origin.clone().addScaledVector(this.direction,t));
     }
     return this.distance<this.limit;
+  }
+  private bossSweep(){
+    return (this.sweep??=new PistolSweep()).sweep(this.origin,this.direction,this.start,this.distance);
+  }
+  chimeraContact(actor:Chimera){
+    if(this.hitChimera || actor.dead || this.distance<=this.start)return;
+    const volume=this.bossSweep();
+    const [hit]=actor.contacts(volume.bore,volume.bore,false,new Set(),()=>true,volume);
+    if(hit)this.hitChimera=true;
+    return hit;
+  }
+  centipedeContacts(actor:CentipedeBoss){
+    if(actor.dead || this.distance<=this.start)return [];
+    // Each crawler struck by the ball passes its strike ID to both halves.
+    return actor.bladeContacts(this.bossSweep(),this.strike,()=>true);
   }
 }
 
@@ -230,8 +274,13 @@ export class Wheellock<E extends Target>{
     this.round=new PistolRound(this.from.clone(),direction.clone(),limit,fire(origin),offset);
     this.effects.start(now,origin,direction,span);
   }
-  update(dt:number,now:number,enemies:readonly E[],impact:(e:E,round:PistolRound<E>,point:T.Vector3)=>void){
-    if(this.round && !this.round.advance(dt,enemies,impact))this.round=undefined;
+  update(dt:number,now:number,enemies:readonly E[],impact:(e:E,round:PistolRound<E>,point:T.Vector3)=>void,
+    bossImpact?:(round:PistolRound<E>)=>void){
+    if(this.round){
+      const flying=this.round.advance(dt,enemies,impact);
+      bossImpact?.(this.round);
+      if(!flying)this.round=undefined;
+    }
     if(this.effects.root.visible)this.effects.update(now);
   }
 }

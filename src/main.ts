@@ -1062,6 +1062,13 @@ function fighterGloves(){
     return glove;
   });
 }
+function fighterPistol(){
+  if(!pistol){
+    pistol=new Wheellock<Enemy>(hero);
+    scene.add(pistol.effects.root,pistol.sight);
+  }
+  return pistol;
+}
 function fighterBoots(){
   return equippedBoots??=["foot-left","foot-right"].map((name,i)=>{
     const boot=moccasin(i===0?-1:1);
@@ -1099,7 +1106,7 @@ function equipReward(id:RewardId){
     return;
   }
   if(id==="wheellock"){
-    pistol!.equip();
+    fighterPistol().equip();
     sound.prepareWheellock();
     updateChargeRings();
     return;
@@ -1217,7 +1224,7 @@ function wearableFitting(slot:RewardSlot):RewardFitting|undefined {
     case "berserker-armbands": return new PairedFitting(slot,fighterArmbands(),slot.id);
     case "gale-gloves": return new PairedFitting(slot,fighterGloves(),slot.id);
     case "feathered-moccasins": return new PairedFitting(slot,fighterBoots(),slot.id);
-    case "wheellock": return new PistolFitting(slot,pistol!.socket);
+    case "wheellock": return new PistolFitting(slot,fighterPistol().socket);
     case "cinder-bombs": return new BeltFitting(slot,bombs.belt);
     case "feather-cloak": return new CloakFitting(slot,fighterCloak());
     // The sword fittings use the blade's socket and the pommel as their targets.
@@ -2195,14 +2202,19 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
   hud();
 }
 
-function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:T.Triangle;strike:number}) {
-  const outcome=actor.damage(hit,blast ? bombDamage : attack.damage,blow,blast?.patch ?? bladeStart,
-    blast?.patch ?? bladeFinish,blast ? undefined : strikeNumber,blast ? "blast" : gait.special ? "slam" : "sword");
+function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,ranged?:{kind:"bomb"|"pistol";patch:T.Triangle;strike:number}) {
+  // Each bomb has its own blast. A piercing shot counts as one slam for
+  // every independent body it passes through, even if that body splits.
+  const bomb=ranged?.kind==="bomb";
+  const damage=bomb ? bombDamage : ranged ? pistolStats.damage : attack.damage;
+  const strike=ranged?.strike ?? strikeNumber;
+  const outcome=actor.damage(hit,damage,blow,ranged?.patch ?? bladeStart,
+    ranged?.patch ?? bladeFinish,bomb ? undefined : strike,bomb ? "blast" : ranged || gait.special ? "slam" : "sword");
   if(!outcome)return;
   const {severed,split,killed}=outcome;
   const dismembered=severed || split || killed;
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,dismembered,actor.wounds.pigment);
-  if(!blast) {
+  if(!ranged) {
     sound.cut(hit.point,Math.min(1,blow.speed/16),dismembered);
     fighterBlood.hit(blow,dismembered,actor.wounds.pigment);
   }
@@ -2210,7 +2222,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,blast?:{patch:
   const receiver=killed && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
   if(actor.dead) {
     kills++;
-    actor.wounds.highlight(killFlash.trigger(blast?.strike ?? strikeNumber,clock));
+    actor.wounds.highlight(killFlash.trigger(strike,clock));
     dialogue.clear();
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
   sprayHit(blow,dismembered,actor.wounds,receiver);
@@ -2227,17 +2239,34 @@ function* bombTargets() {
   }
 }
 
-function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
-  // After the cheap swept test, place the wound on the animated skin.
-  const hit=blastContact(e.fig.bones,point,{radius:2,staggerRadius:2,scale:1});
-  const contact=hit?.point ?? point;
+function pistolBlow(round:PistolRound<Enemy>,contact:T.Vector3){
   const travel=round.direction.clone().normalize();
   const across=new T.Vector3(-travel.z,0,travel.x).multiplyScalar(.09);
   const patch=new T.Triangle(contact.clone().sub(across),contact.clone().add(across),contact.clone().addScaledVector(travel,.2));
   const plane=new T.Plane().setFromNormalAndCoplanarPoint(across.cross(travel).normalize(),contact);
   const blow:Blow={point:contact,travel,sweep:[patch],plane,speed:32,edgeFraction:.5,edgeSide:1};
+  return {blow,patch};
+}
+function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
+  // After the cheap swept test, place the wound on the animated skin.
+  const hit=blastContact(e.fig.bones,point,{radius:2,staggerRadius:2,scale:1});
+  const {blow,patch}=pistolBlow(round,hit?.point ?? point);
   if(hit && e.hp>pistolStats.damage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,pistolStats.damage);
-  damageEnemy(e,travel.x,travel.z,1,blow,pistolStats.damage,{strike:round.strike,slamStagger:true});
+  damageEnemy(e,blow.travel.x,blow.travel.z,1,blow,pistolStats.damage,{strike:round.strike,slamStagger:true});
+}
+function pistolBossImpact(round:PistolRound<Enemy>){
+  if(boss){
+    const hit=round.chimeraContact(boss);
+    if(!hit)return;
+    const {blow,patch}=pistolBlow(round,hit.point);
+    const fallen=boss.wound(hit,pistolStats.damage,blow,patch,patch,true,"slam");
+    finishBossHit(boss,hit.mesh,blow,fallen,round.strike);
+  }else if(elder){
+    for(const hit of round.centipedeContacts(elder)){
+      const {blow,patch}=pistolBlow(round,hit.point);
+      strikeElder(elder,hit,blow,{kind:"pistol",patch,strike:round.strike});
+    }
+  }
 }
 function detonateBomb(center:T.Vector3, strike:number) {
   const {radius,staggerRadius}=bombs.blast;
@@ -2263,7 +2292,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
   if(elder && !elder.dead) {
     for(const hit of elder.blastContacts(center,radius,staggerRadius)) {
       const {blow,patch}=blastBlow(center,hit.point);
-      strikeElder(elder,hit,blow,{patch,strike});
+      strikeElder(elder,hit,blow,{kind:"bomb",patch,strike});
     }
   }
   if(boss && !boss.dead){
@@ -3978,10 +4007,6 @@ function reset(returning=false) {
   for(const band of equippedArmbands ?? [])band.visible=false;
   clearBombCast();
   bombs.reset(standardRun() ? mainBlast : fixtureBlast);
-  if(pistolStudy() && !pistol){
-    pistol=new Wheellock<Enemy>(hero);
-    scene.add(pistol.effects.root,pistol.sight);
-  }
   pistol?.reset();gait.pistol=undefined;
   updatePistolRing();
   clearEnemies();
@@ -4308,7 +4333,7 @@ function renderFrame(now: number) {
         enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
         advanceSlamWave(step);
         bombs.update(step,detonateBomb,clock);
-        pistol?.update(step,clock,enemies,pistolImpact);
+        pistol?.update(step,clock,enemies,pistolImpact,pistolBossImpact);
         if(procession){
           if(meadow?.root.visible && !procession.departed){
             meadow.grid.press(player,0,0,.58,1,clock);

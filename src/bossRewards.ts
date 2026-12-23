@@ -63,7 +63,7 @@ export const rewards=[
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
 ] as const;
 export type RewardId=typeof rewards[number]["id"];
-const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands","wheellock"]);
+const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands"]);
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
 export function drawRewards(owned:ReadonlySet<RewardId>, guaranteed?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
@@ -275,7 +275,6 @@ export class BossRewards {
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
     for(const choice of rewards){
-      if(choice.id==="wheellock" && !import.meta.env.DEV && import.meta.env.MODE!=="qa")continue;
       const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
       const [width,length]=choice.footprint;
       // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
