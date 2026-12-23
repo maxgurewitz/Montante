@@ -343,7 +343,7 @@ let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
-  { id: "wheellock", label: "Wheellock pistol", wave: 1 },
+  { id: "wheellock", label: "Wheellock pistol", wave: 1, startingRewards: query.get("gloves")==="1" ? ["gale-gloves"] : [] },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
   { id: "water", label: "Water · shallow ponds", wave: 2 },
@@ -1626,21 +1626,24 @@ function beginBladePass() {
   groundDirt.beginCut();
   trees.beginCut();
 }
-// A held contact outlives the initial sword swing, even if the stick
-// crosses the dead zone. Keep the last deliberate heading while centered.
+// A contact can start at center. Only directional input starts the draw.
 function beginAttackHold(){
   if(pistol && canStartAction() && !flight && !pickup && !offBalance() && !whirlwind.active)
-    return pistol.press(clock,hero.root.rotation.y);
+    return pistol.press();
   return false;
 }
 function traceAttack(x:number,y:number,time:number) {
-  if(pistol?.holding && x*x+y*y>.04)pistol.aim(stickHeading(x,y));
-  if(pistol?.aiming(clock))return;
-  if (!canStartAction() || !ownedRewards.has("gale-gloves")) return;
+  // Once a spin starts, all further samples in that hold belong to the gloves.
   if (whirlwind.active) {
     if (attackCircle.sample(x,y,time,-whirlwind.direction)) whirlwind.sustain();
     return;
   }
+  if(pistol?.holding){
+    pistol.sampleHold(clock,x,y);
+    if(x*x+y*y>.04)pistol.aim(stickHeading(x,y));
+  }
+  if(pistol?.aiming(clock))return;
+  if (!canStartAction() || !ownedRewards.has("gale-gloves")) return;
   if(whirlwind.remaining(clock)>0 || flight || gait.special || bombCast || offBalance() || pickup){
     attackCircle.reset();
     return;

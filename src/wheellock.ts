@@ -4,7 +4,8 @@ import { bestiary } from "./bestiary";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
 
-export const pistolStats={holdSeconds:2, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+const minHoldDot=Math.cos(pistolStats.holdTolerance);
 type Target={fig:{root:T.Object3D; form:number}};
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
@@ -92,13 +93,15 @@ export class Wheellock<E extends Target>{
   private round?:PistolRound<E>;
   private gesture?:{
     drawAt:number;
+    anchor:number;
     yaw:number;
     released:boolean;
     fired?:{at:number;yawOffset:number};
   };
   get holding(){return !!this.gesture && !this.gesture.released;}
   drawRemaining(now:number){
-    if(this.gesture && !this.gesture.released)return Math.max(0,this.gesture.drawAt-now);
+    if(this.gesture && !this.gesture.released && this.gesture.drawAt!==Infinity)
+      return Math.max(0,this.gesture.drawAt-now);
   }
   get recovering(){return !!this.gesture?.fired;}
   aiming(now:number){return !!this.gesture && !this.recovering && now>=this.gesture.drawAt;}
@@ -120,10 +123,25 @@ export class Wheellock<E extends Target>{
     this.round=undefined;
     this.mount.quaternion.identity();
   }
-  press(now:number,yaw:number){
+  press(){
     if(this.gesture || !this.gun.visible)return false;
-    this.gesture={drawAt:now+pistolStats.holdSeconds,yaw,released:false};
+    this.gesture={drawAt:Infinity,anchor:0,yaw:0,released:false};
     return true;
+  }
+  sampleHold(now:number,x:number,y:number){
+    const hold=this.gesture;
+    if(!hold || hold.released || now>=hold.drawAt)return;
+    // Use the stick's engagement and release thresholds for both controls.
+    const radius=Math.hypot(x,y);
+    if(radius<.25){hold.drawAt=Infinity;return;}
+    if(hold.drawAt===Infinity && radius<=.38)return;
+    // Compare against the start of the hold in screen space. Checking only
+    // the previous sample would let a slow circle count as steady aim.
+    const direction=Math.atan2(y,x);
+    if(hold.drawAt===Infinity || Math.cos(direction-hold.anchor)<minHoldDot){
+      hold.anchor=direction;
+      hold.drawAt=now+pistolStats.holdSeconds;
+    }
   }
   aim(yaw:number){
     if(this.gesture && !this.gesture.released)this.gesture.yaw=yaw;

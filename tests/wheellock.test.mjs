@@ -57,6 +57,13 @@ test("a diagonal shot doubles its lateral reach without hitting ahead of the bal
   assert.deepEqual(hits,[left,right,ahead]);
 });
 
+function holdDirection(gun,now,yaw){
+  if(!gun.press())return false;
+  gun.sampleHold(now,-Math.sin(yaw),-Math.cos(yaw));
+  gun.aim(yaw);
+  return true;
+}
+
 test("either sword guard settles into a straight shoulder-height aim down the barrel",async t=>{
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
@@ -67,7 +74,7 @@ test("either sword guard settles into a straight shoulder-height aim down the ba
   for(const side of [-1,1]){
     const yaw=side*.8;
     hero.root.rotation.y=yaw;
-    assert.ok(gun.press(-pistolStats.holdSeconds,yaw));
+    assert.ok(holdDirection(gun,-pistolStats.holdSeconds,yaw));
     const pistol=gun.poseAt(1);
     hero.animate(1,0,-1,side,0,{phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0,wheelGuard:true,pistol});
     gun.afterPose(1,()=>1,assert.fail);
@@ -97,10 +104,10 @@ function equippedGun(supportPalm=p=>p.set(0,1,0)){
 
 test("the draw needs a continuous two-second hold and never fires on its own",()=>{
   const gun=equippedGun();
-  assert.ok(gun.press(0,0));
+  assert.ok(holdDirection(gun,0,0));
   assert.equal(gun.poseAt(1.999),undefined);
   gun.release(1.999);
-  assert.ok(gun.press(2,0));
+  assert.ok(holdDirection(gun,2,0));
   assert.equal(gun.aiming(3.999),false);
   assert.equal(gun.aiming(4),true);
   assert.equal(gun.poseAt(4).draw,0);
@@ -117,18 +124,75 @@ test("the draw needs a continuous two-second hold and never fires on its own",()
   assert.equal(gun.effects.root.visible,false);
 });
 
+test("a centered stick waits for direction and returning to center discards partial progress",()=>{
+  const gun=equippedGun();
+  gun.press();
+  gun.sampleHold(0,0,0);
+  gun.sampleHold(1,.2,.15);
+  assert.equal(gun.drawRemaining(3),undefined);
+  assert.equal(gun.aiming(3),false);
+  gun.sampleHold(3,.7,0);
+  gun.sampleHold(3.5,.32,0);
+  assert.equal(gun.drawRemaining(4),1);
+  gun.sampleHold(4,0,0);
+  assert.equal(gun.drawRemaining(4),undefined);
+  gun.sampleHold(5,.7,0);
+  assert.equal(gun.aiming(6.99),false);
+  gun.release(6.99);
+  assert.equal(gun.holding,false);
+});
+
+test("the draw allows jitter across the angle wrap and unlocks free steering once steady",()=>{
+  const gun=equippedGun();
+  gun.press();
+  const point=(t,degrees,r=1)=>{
+    const a=degrees*Math.PI/180;
+    gun.sampleHold(t,r*Math.cos(a),r*Math.sin(a));
+  };
+  point(0,179);
+  point(.8,-168,4);
+  point(1.8,165,.6);
+  assert.ok(gun.aiming(2));
+  point(2.05,0);
+  gun.sampleHold(2.1,0,0);
+  assert.equal(gun.drawRemaining(2.2),0);
+  assert.ok(gun.aiming(2.2));
+});
+
+test("large turns, slow circles and repeated wiggling restart the entire hold",()=>{
+  const gun=equippedGun();
+  gun.press();
+  const point=(t,degrees)=>{
+    const a=degrees*Math.PI/180;
+    gun.sampleHold(t,Math.cos(a),Math.sin(a));
+  };
+  point(0,0);
+  point(1.75,16);
+  assert.equal(gun.drawRemaining(1.75),2);
+  for(let i=0;i<=72;i++){
+    point(2+i*.1,i*5);
+    assert.equal(gun.aiming(2+i*.1),false);
+  }
+  for(let i=0;i<=10;i++){
+    point(10+i*.5,i%2?90:-90);
+    assert.equal(gun.drawRemaining(10+i*.5),2);
+  }
+  assert.equal(gun.aiming(16.99),false);
+  assert.equal(gun.aiming(17),true);
+});
+
 test("draw indicator follows the held shot, stays full at aim and clears even on early release or cancellation",()=>{
   const gun=equippedGun();
   assert.equal(gun.drawRemaining(0),undefined);
-  gun.press(1,0);
+  holdDirection(gun,1,0);
   assert.equal(gun.drawRemaining(1),pistolStats.holdSeconds);
   gun.release(1.25);
   assert.equal(gun.drawRemaining(1.25),undefined);
-  gun.press(2,0);
+  holdDirection(gun,2,0);
   assert.equal(gun.drawRemaining(3),1);
   gun.cancel();
   assert.equal(gun.drawRemaining(3),undefined);
-  gun.press(4,0);
+  holdDirection(gun,4,0);
   assert.equal(gun.drawRemaining(6),0);
   assert.equal(gun.drawRemaining(9),0);
   gun.release(9);
@@ -139,7 +203,7 @@ test("manual aim moves with the shooter, ignores the nearest foe and fires once 
   const gun=equippedGun(p=>p.copy(gun.hero.root.position).setY(1));
   const near=foe(-.85), across=foe(0,4), far=foe(0,9), enemies=[near,across,far];
   const hits=[];
-  assert.ok(gun.press(0,0));
+  assert.ok(holdDirection(gun,0,0));
   gun.poseAt(5.5);
   gun.afterPose(5.5,()=>1,assert.fail);
   const muzzle=gun.sight.position.clone();
@@ -170,7 +234,7 @@ test("manual aim moves with the shooter, ignores the nearest foe and fires once 
 
 test("release during the draw completes the lift and hits at point-blank range",()=>{
   const gun=equippedGun();
-  gun.press(0,0);
+  holdDirection(gun,0,0);
   const drawAt=pistolStats.holdSeconds;
   gun.release(drawAt);
   gun.poseAt(drawAt+.2);
@@ -192,11 +256,11 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
     gun.poseAt(fired+age);
     gun.afterPose(fired+age,()=>1,()=>++reports);
   };
-  assert.ok(gun.press(0,0));
+  assert.ok(holdDirection(gun,0,0));
   gun.release(5.5);
   frame(0);
   assert.equal(gun.recovering,true);
-  assert.equal(gun.press(fired+.1,0),false);
+  assert.equal(holdDirection(gun,fired+.1,0),false);
   frame(.35);
   assert.ok(gun.pose.reach>0 && gun.pose.reach<1);
   gun.socket.parent.rotation.y=1.2;
@@ -216,14 +280,14 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
   assert.equal(gun.recovering,true);
   frame(1);
   assert.equal(gun.recovering,false);
-  assert.ok(gun.press(fired+1,0));
+  assert.ok(holdDirection(gun,fired+1,0));
   assert.equal(reports,1);
 });
 
 test("cover truncates the sight, the wake and the hit test at the same point",()=>{
   const gun=equippedGun(), enemies=[foe(-5),foe(-12)], hits=[];
   const weapon=gun.socket.children[0];
-  assert.ok(gun.press(0,0));
+  assert.ok(holdDirection(gun,0,0));
   gun.poseAt(5.5);
   gun.afterPose(5.5,()=>.5,assert.fail);
   const sightLength=gun.sight.material.uniforms.span.value;
@@ -242,5 +306,5 @@ test("cover truncates the sight, the wake and the hit test at the same point",()
   assert.deepEqual(hits,[enemies[0]]);
   gun.reset();
   assert.equal(gun.effects.root.visible,false);
-  assert.equal(gun.press(6,0),false);
+  assert.equal(holdDirection(gun,6,0),false);
 });
