@@ -69,6 +69,25 @@ test("a game goes the same way alone, among other games, and after any number of
   }
 });
 
+test("a new game owes nothing to whoever stood, fought or fell in the last one", () => {
+  const plans = [{ seed: 7 }, { seed: 7, players: 2, companion: true, fixture: "chimera", gifts: everything }, { seed: 7, fixture: "footwork" }];
+  const fresh = plans.map(plan => lay(plan).save());
+  for (const plan of plans) {
+    const game = lay({ seed: 31, players: 2, fixture: "footwork", gifts: ["grafted-point", "gale-gloves"] });
+    play(game, 3, [fidget(r, 0, 4), fidget(r, 1, 5)]);
+    // Both are left in the grass, thrown there by a horn.
+    for (const seat of [0, 1]) {
+      const f = r.fighterIn(seat);
+      f.run.invincibleUntil = 0;
+      f.health = 1;
+      r.hurtFighter(f, 90, f.at.clone().setX(f.at.x + 1), 0, { strength: 1 });
+    }
+    play(game, 2);
+    assert.ok(r.fighterIn(0).downed || r.Fallen.has(r.fighterIn(0).id), "the blow was meant to be lethal");
+    for (const [i, bytes] of fresh.entries()) assert.deepEqual(lay(plans[i]).save(), bytes);
+  }
+});
+
 test("a game that was sent as bytes goes on like the original", () => {
   const game = lay({ seed: 31, players: 2, companion: true, fixture: "chimera" }), hand = brawler(r, 0);
   play(game, 8, [() => act({ k: "begin" })]);

@@ -1,17 +1,62 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
-import { Group, Plane, Scene, Triangle, Texture, TextureLoader, Vector2, Vector3 } from "three";
-import { createServer } from "vite";
+import { Group, Plane, Quaternion, Scene, Triangle, Texture, TextureLoader, Vector2, Vector3 } from "three";
+import { openRules } from "./rules.support.mjs";
 
-let server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
+let r, server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
 let jackalForm, waveSpawnBag, jackalAttack, jackalMelee, greatbow, bestiary;
+let throwRock, shootArrow, stepShots, shotViews, openStream, emitDrop, stepAcid, acidViews, incomingDamageScale;
 before(async () => {
-  server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
+  r=await openRules();
+  server={ssrLoadModule:r.load};
+  ({throwRock,shootArrow,stepShots,shotViews}=await r.load("/src/rules/shots.ts"));
+  ({openStream,emitDrop,stepAcid,acidViews}=await r.load("/src/rules/acid.ts"));
+  ({incomingDamageScale}=await r.load("/src/rules/fighter.ts"));
   ({EnemyProjectiles,fighterContact}=await server.ssrLoadModule("/src/enemyProjectiles.ts"));
   ({monkeyAttack,jackalForm,waveSpawnBag,jackalAttack,jackalMelee,greatbow,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
   ({steer,sprintSpeed}=await server.ssrLoadModule("/src/motion.ts"));
 });
-after(()=>server?.close());
+after(()=>r?.close());
+
+// One fighter in the open. Shots fly in whatever steps a test asks for, and
+// `block` stands in for the oaks.
+function field(block=()=>Infinity) {
+  new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({seed:3,players:1,fixture:"footwork"});
+  r.wood.projectileContact=block;
+  const f=r.fighterIn(0), landed=[], splashed=[], emitted=[];
+  let ticks=0, health=f.health=100;
+  r.setTime(0);
+  f.run.invincibleUntil=0;
+  r.listen((name,args)=>{
+    if(name==="shotLanded"){const [shot,kind,surface,at,travel]=args;landed.push({shot,kind,surface,at:at.clone(),travel:travel.clone()});}
+    if(name==="acidEmitted")emitted.push(args);
+    if(name==="acidSplashed")splashed.push({velocity:args[2].clone(),show:acid=>acid.splashed(...args)});
+  });
+  return {
+    f, landed, splashed, emitted,
+    get active(){return r.flying.shots.count>0;},
+    get surfaces(){return landed.map(({surface})=>surface);},
+    // What the last blows took, before the fighter's own toughness.
+    wounds(){const lost=(health-f.health)/incomingDamageScale;health=f.health;return Math.round(lost*1e6)/1e6;},
+    // The fighter goes where the test says, whatever hit them.
+    step(dt,to=f.at,rule=stepShots){
+      f.run.before.copy(f.at);
+      f.at.copy(to);
+      rule(dt);
+      f.at.copy(to);
+      r.setTime(ticks+=60*dt);
+    },
+  };
+}
+const upright=()=>new Quaternion();
+// A vulture in the middle of its breath, which is where a stream comes from.
+function breathe(form) {
+  const bird=r.addEnemy(form,0,-40), stream=openStream(8);
+  r.Attacking.add(bird,{choice:"spit",stream});
+  return {bird,stream,get row(){return r.AcidStream.of(stream);},stop(){r.Attacking.remove(bird);}};
+}
 
 test("the monkey chooses a swipe up close, a stone at medium range, and approaches from afar",()=>{
   assert.equal(monkeyAttack(1.5),"melee");
@@ -22,25 +67,22 @@ test("the monkey chooses a swipe up close, a stone at medium range, and approach
 
 test("a released stone hits a stationary fighter once and a normal sidestep can evade it",()=>{
   for (const hz of [30,60,120]) for (const range of [3.1,6.5,9.4]) for (const dodge of [false,true]) {
-    const shots=new EnemyProjectiles(), dt=1/hz, player=new Vector3(0,0,range), speed=new Vector2();
+    const world=field(), dt=1/hz, player=new Vector3(0,0,range), speed=new Vector2();
+    world.f.at.copy(player);
     const aim=player.clone();aim.y=.95;
-    shots.throwRock(new Vector3(0,1.35,0),aim,9);
+    throwRock(new Vector3(0,1.35,0),aim,9,upright());
     // The original aim vector can move or disappear once the thrower lets go.
     aim.x=20;
-    const contacts=[];
     for(let i=0;i<2*hz;i++) {
-      const before=player.clone();
       if(dodge) {
         steer(speed,new Vector2(1,0),sprintSpeed,dt);
         player.x+=speed.x*dt;
       }
-      shots.advance(dt,before,player,()=>Infinity,(kind,mesh,v,damage)=>{
-        assert.equal(damage,9);assert.ok(v.z>0);
-        contacts.push(kind);
-      });
+      world.step(dt,player);
     }
-    assert.deepEqual(contacts,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
-    assert.equal(shots.active,false);
+    assert.deepEqual(world.surfaces,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
+    assert.equal(world.wounds(),dodge?0:9);assert.ok(world.landed[0].travel.z>0);
+    assert.equal(world.active,false);
   }
 });
 
@@ -49,13 +91,20 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   assert.equal(fighterContact(from,to,vec(-1,3,2.5),vec(1,3,2.5)),Infinity);
   const hit=fighterContact(from,to,vec(-1,0,2.5),vec(1,0,2.5));
   assert.ok(hit>0&&hit<1);
-  const shots=new EnemyProjectiles(), player=vec(0,0,5), impacts=[];
-  const block=(p,q)=>p.z<=2&&q.z>=2?(2-p.z)/(q.z-p.z):Infinity;
-  shots.throwRock(from,vec(0,1,5),8);
-  for(let n=0;n<60;n++)shots.advance(1/60,player,player,block,kind=>impacts.push(kind));
-  assert.deepEqual(impacts,["tree"]);
-  shots.throwRock(from,to,8);shots.clear();
-  assert.equal(shots.active,false);
+  const world=field((p,q)=>p.z<=2&&q.z>=2?(2-p.z)/(q.z-p.z):Infinity);
+  world.f.at.copy(vec(0,0,5));
+  throwRock(from,vec(0,1,5),8,upright());
+  for(let n=0;n<60;n++)world.step(1/60);
+  assert.deepEqual(world.surfaces,["tree"]);
+  assert.equal(world.wounds(),0);
+  // Nothing of it is left to draw either.
+  throwRock(from,to,8,upright());
+  const shots=new EnemyProjectiles(), shown=()=>shots.root.children.filter(mesh=>mesh.visible).length;
+  shots.draw(1/60,shotViews());
+  assert.equal(shown(),2);
+  shots.clear();
+  assert.equal(shown(),0);
+  assert.equal(field().active,false);
 });
 
 test("the first Chimera unlocks large enemies and the Centipede unlocks vultures at their normal frequency",()=>{
@@ -75,7 +124,7 @@ test("one vulture, one jackal and three monkeys can coexist and each frees its o
   const full=[vultureForm,jackalForm,monkeyForm,monkeyForm,monkeyForm];
   const bag=[...full], live=[];
   while(live.length<5) {
-    const slot=waveSpawnSlot(bag,defeated,live);
+    const slot=waveSpawnSlot(bag,defeated,live,Math.random);
     live.push(bag.splice(slot,1)[0]);
   }
   assert.deepEqual(live.sort(),[...full].sort());
@@ -83,7 +132,7 @@ test("one vulture, one jackal and three monkeys can coexist and each frees its o
     const remaining=[...full];
     remaining.splice(remaining.indexOf(form),1);
     const choices=[vultureForm,jackalForm,monkeyForm];
-    assert.equal(choices[waveSpawnSlot(choices,defeated,remaining)],form);
+    assert.equal(choices[waveSpawnSlot(choices,defeated,remaining,Math.random)],form);
   }
 });
 
@@ -97,7 +146,7 @@ test("capped ranged enemies cannot stall a wave or bypass either boss unlock",as
     const expected=waveSpawnBag(defeated).filter(form=>!live.includes(form));
     const drawn=[];
     for(let i=0;i<expected.length;i++) {
-      const slot=waveSpawnSlot(bag,defeated,live);
+      const slot=waveSpawnSlot(bag,defeated,live,Math.random);
       drawn.push(bag.splice(slot,1)[0]);
     }
     assert.deepEqual(drawn.sort(),expected.sort());
@@ -278,21 +327,19 @@ test("greatarrows fly 30% slower than the previous speed along the same arc and 
     assert.ok(Math.abs(arrowGravity*time*time/8 - 15.36*formerTime*formerTime/8)<1e-10);
   }
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
-    const shots=new EnemyProjectiles(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
+    const world=field(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
+    world.f.at.copy(feet);
     const target=feet.clone();target.y=.95;
-    shots.shootArrow(new Vector3(0,2.45,0),target,51);
+    shootArrow(new Vector3(0,2.45,0),target,51);
     target.x=20;
-    const contacts=[];
     for(let i=0;i<2*hz;i++) {
-      const before=feet.clone();
       if(dodge){steer(speed,new Vector2(1,0),sprintSpeed,dt);feet.x+=speed.x*dt;}
-      shots.advance(dt,before,feet,()=>Infinity,(kind,mesh,direction,damage,projectile)=>{
-        assert.equal(projectile,"greatarrow");assert.equal(damage,51);assert.ok(direction.z>0);
-        contacts.push(kind);
-      });
+      world.step(dt,feet);
     }
-    assert.deepEqual(contacts,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
-    assert.equal(shots.active,false);
+    assert.deepEqual(world.surfaces,[dodge?"ground":"fighter"],JSON.stringify({range,hz,dodge}));
+    assert.equal(world.landed[0].kind,"greatarrow");assert.ok(world.landed[0].travel.z>0);
+    if(!dodge)assert.equal(world.wounds(),51);
+    assert.equal(world.active,false);
   }
 });
 
@@ -323,15 +370,14 @@ test("only an airborne greatarrow hit drives the fighter down and requires a get
 
 test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
   for (const [offset,expected] of [[.50,"fighter"],[.51,"ground"]]) {
-    const shots=new EnemyProjectiles(), fighter=new Vector3(offset,0,8), contacts=[];
-    shots.shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
-    for(let i=0;i<60 && shots.active;i++){
-      shots.advance(1/30,fighter,fighter,(_from,_to,radius)=>{
-        assert.equal(radius,.184);
-        return Infinity;
-      },kind=>contacts.push(kind));
-    }
-    assert.deepEqual(contacts,[expected]);
+    const world=field((_from,_to,radius)=>{
+      assert.equal(radius,.184);
+      return Infinity;
+    });
+    world.f.at.set(offset,0,8);
+    shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
+    for(let i=0;i<60 && world.active;i++)world.step(1/30);
+    assert.deepEqual(world.surfaces,[expected]);
   }
 });
 
@@ -339,21 +385,20 @@ test("a greatarrow bursts once at soil contact with weaker splash toward the edg
   const {groundY}=await server.ssrLoadModule("/src/world.ts");
   for(const hz of [30,120]){
     const fire=(x,y,blocked=false)=>{
-      const shots=new EnemyProjectiles(), feet=new Vector3(x,y,8), impacts=[];
-      shots.shootArrow(new Vector3(0,1.9,0),new Vector3(0,groundY,8),50);
-      const block=(a,b)=>blocked && a.z<7 && b.z>=7 ? (7-a.z)/(b.z-a.z) : Infinity;
-      for(let i=0;i<2*hz;i++)shots.advance(1/hz,feet,feet,block,
-        (kind,mesh,v,direct,projectile,splash)=>impacts.push({kind,direct,splash}));
-      assert.equal(impacts.length,1);
-      return impacts[0];
+      const world=field((a,b)=>blocked && a.z<7 && b.z>=7 ? (7-a.z)/(b.z-a.z) : Infinity);
+      world.f.at.set(x,y,8);
+      shootArrow(new Vector3(0,1.9,0),new Vector3(0,groundY,8),50);
+      for(let i=0;i<2*hz;i++)world.step(1/hz);
+      assert.equal(world.landed.length,1);
+      return {kind:world.surfaces[0],damage:world.wounds()};
     };
-    assert.deepEqual(fire(0,0),{kind:"fighter",direct:50,splash:0});
+    assert.deepEqual(fire(0,0),{kind:"fighter",damage:50});
     const near=fire(.55,0), edge=fire(greatbow.blastRadius-.02,0);
     assert.equal(near.kind,"ground");
-    assert.ok(near.splash>edge.splash && edge.splash>0 && near.splash<50);
-    assert.equal(fire(greatbow.blastRadius+.03,0).splash,0);
-    assert.equal(fire(0,1.4).splash,0);
-    assert.deepEqual(fire(.55,0,true),{kind:"tree",direct:50,splash:0});
+    assert.ok(near.damage>edge.damage && edge.damage>0 && near.damage<50);
+    assert.equal(fire(greatbow.blastRadius+.03,0).damage,0);
+    assert.equal(fire(0,1.4).damage,0);
+    assert.deepEqual(fire(.55,0,true),{kind:"tree",damage:0});
   }
 });
 
@@ -365,14 +410,11 @@ test("greatbow lead intercepts steady movement and a reversal after release evad
       const fighter=new Vector3(0,0,10),aim=new Vector3();
       trackGreatarrow(aim,from,fighter,speed,greatbow.release,lead);
       const travel=new Vector3(speed.x,0,speed.y).multiplyScalar(reverse ? -1 : 1);
-      const shots=new EnemyProjectiles(),contacts=[];
-      shots.shootArrow(from,aim,45);
-      for(let i=0;i<hz*2 && shots.active;i++){
-        const before=fighter.clone();
-        fighter.addScaledVector(travel,1/hz);
-        shots.advance(1/hz,before,fighter,()=>Infinity,kind=>contacts.push(kind));
-      }
-      assert.deepEqual(contacts,[expected],JSON.stringify({hz,lead,reverse,speed}));
+      const world=field();
+      world.f.at.copy(fighter);
+      shootArrow(from,aim,45);
+      for(let i=0;i<hz*2 && world.active;i++)world.step(1/hz,fighter.addScaledVector(travel,1/hz));
+      assert.deepEqual(world.surfaces,[expected],JSON.stringify({hz,lead,reverse,speed}));
     }
   }
 });
@@ -397,18 +439,24 @@ test("a led shot follows observable leap and glide arcs without changing the pla
 
 test("grounded greatarrows stay planted, fade independently and return to the pool fully visible",async()=>{
   const {greatArrowModel}=await server.ssrLoadModule("/src/greatbow.ts");
-  const shots=new EnemyProjectiles(), away=new Vector3(20,0,8), landed=[];
-  const fire=x=>shots.shootArrow(new Vector3(x,2.4,0),new Vector3(x,0,6),42);
-  const step=dt=>shots.advance(dt,away,away,()=>Infinity,(kind,mesh)=>{
-    assert.equal(kind,"ground");landed.push(mesh);
-  });
+  const shots=new EnemyProjectiles(), world=field(), landed=[];
+  world.f.at.set(20,0,8);
+  const fire=x=>{shootArrow(new Vector3(x,2.4,0),new Vector3(x,0,6),42);shots.draw(0,shotViews());};
+  const step=dt=>{
+    world.step(dt);
+    shots.draw(dt,shotViews());
+    const {surface,at}=world.landed[landed.length] ?? {};
+    if(!surface)return;
+    assert.equal(surface,"ground");
+    landed.push(shots.root.children.find(mesh=>mesh.visible && mesh.position.distanceTo(at)<.2 && mesh.onBeforeRender.length===0 && mesh.material.uniforms?.arrowVisibility));
+  };
   const alpha=mesh=>{mesh.onBeforeRender();return mesh.material.uniforms.arrowVisibility.value;};
   fire(0);
-  while(shots.active)step(1/60);
+  while(world.active)step(1/60);
   const first=landed[0], point=first.position.clone();
   step(5);
   fire(2);
-  while(shots.active)step(1/60);
+  while(world.active)step(1/60);
   const second=landed[1];
   assert.equal(alpha(first),1);
   step(2);
@@ -417,7 +465,7 @@ test("grounded greatarrows stay planted, fade independently and return to the po
   assert.equal(alpha(second),1);assert.equal(alpha(greatArrowModel()),1);
   step(.4);
   assert.ok(alpha(first)<fading && first.position.equals(point));
-  assert.equal(shots.active,false);
+  assert.equal(world.active,false);
   step(2);
   assert.ok(!first.visible && second.visible);
   fire(4);
@@ -425,18 +473,19 @@ test("grounded greatarrows stay planted, fade independently and return to the po
 });
 
 test("a tree stops a greatarrow, which stays embedded briefly without holding up the wave",()=>{
-  const shots=new EnemyProjectiles(),player=new Vector3(0,0,8),contacts=[];
-  const fire=()=>shots.shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
-  const block=(a,b)=>a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity;
-  let arrow;
-  const step=()=>shots.advance(1/60,player,player,block,(kind,mesh)=>{contacts.push(kind);arrow=mesh;});
-  fire();
-  for(let i=0;i<60;i++)step();
-  assert.deepEqual(contacts,["tree"]);assert.equal(shots.active,false);assert.ok(arrow.visible);
+  const shots=new EnemyProjectiles(),world=field((a,b)=>a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity);
+  world.f.at.set(0,0,8);
+  const fire=()=>shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
+  const step=()=>{world.step(1/60);shots.draw(1/60,shotViews());};
+  fire();step();
+  const arrow=shots.root.children.find(mesh=>mesh.visible && mesh.material.uniforms?.arrowVisibility);
+  for(let i=1;i<60;i++)step();
+  assert.deepEqual(world.surfaces,["tree"]);assert.equal(world.active,false);assert.ok(arrow.visible);
   const stopped=arrow.position.clone();
   for(let i=0;i<120;i++)step();
   assert.equal(arrow.visible,false);assert.ok(arrow.position.equals(stopped));
-  fire();assert.equal(shots.active,true);shots.clear();assert.equal(shots.active,false);
+  fire();step();assert.equal(world.active,true);assert.ok(arrow.visible);
+  shots.clear();assert.equal(arrow.visible,false);
 });
 
 test("greatarrow wakes stop at contact and each low pass lifts dirt along its own path",async()=>{
@@ -444,16 +493,17 @@ test("greatarrow wakes stop at contact and each low pass lifts dirt along its ow
   const counts=[];
   for(const hz of [30,120]){
     const dirt=new GroundDirt(new Group()), shots=new EnemyProjectiles(dirt);
-    const away=new Vector3(-30,0,0), impacts=[];
-    const advance=()=>shots.advance(1/hz,away,away,
-      (a,b)=>a.z<5 && b.z>=5 ? (5-a.z)/(b.z-a.z) : Infinity,kind=>impacts.push(kind));
-    shots.shootArrow(new Vector3(2,.8,0),new Vector3(2,.8,8),30);
-    shots.shootArrow(new Vector3(-2,5,0),new Vector3(-2,5,8),30);
+    const world=field((a,b)=>a.z<5 && b.z>=5 ? (5-a.z)/(b.z-a.z) : Infinity);
+    world.f.at.set(-30,0,0);
+    const show=dt=>shots.draw(dt,shotViews()), advance=()=>{world.step(1/hz);show(1/hz);};
+    shootArrow(new Vector3(2,.8,0),new Vector3(2,.8,8),30);
+    shootArrow(new Vector3(-2,5,0),new Vector3(-2,5,8),30);
+    show(0);
     for(let i=0;i<hz*.2;i++)advance();
     assert.equal(shots.arrowWakes.length,2);
     assert.ok(shots.arrowWakes.every(w=>w.visible));
-    for(let i=0;i<hz && shots.active;i++)advance();
-    assert.deepEqual(impacts,["tree","tree"]);
+    for(let i=0;i<hz && world.active;i++)advance();
+    assert.deepEqual(world.surfaces,["tree","tree"]);
     assert.ok(dirt.index>12);
     counts.push(dirt.index);
     for(let i=0;i<dirt.index;i++){
@@ -463,7 +513,7 @@ test("greatarrow wakes stop at contact and each low pass lifts dirt along its ow
     for(let i=0;i<hz*3;i++)advance();
     assert.ok(shots.arrowWakes.every(w=>!w.visible));
     assert.equal(dirt.index,counts.at(-1),"embedded arrows kept stirring up dirt");
-    shots.shootArrow(new Vector3(0,2,0),new Vector3(0,0,10),30);
+    shootArrow(new Vector3(0,2,0),new Vector3(0,0,10),30);
     for(let i=0;i<hz*.1;i++)advance();
     assert.ok(shots.arrowWakes[0].visible);
     shots.clear();
@@ -538,31 +588,44 @@ test("the vulture emits a finite, dodgeable stream with bounded damage across fr
   for(const hz of [30,60,120])for(const situation of ["stand","dodge","cover","invincible-start","pushed"]){
     const splashes=[];
     const acid=new VultureAcid((at,first)=>splashes.push({at:at.clone(),first}));
+    const world=field((a,b)=>situation==="cover" && a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity), {f}=world;
+    const cast=breathe(vultureForm);
     const origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
-    const player=new Vector3(0,0,6), cast={nextHit:0};
-    let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit;
+    const player=new Vector3(0,0,6);
+    f.at.copy(player);
+    if(situation==="invincible-start")f.run.invincibleUntil=Infinity;
+    let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit, nextHit=cast.row.nextHit;
     for(let frame=1;frame<5*hz;frame++){
-      const time=frame/hz, before=player.clone();
+      const time=frame/hz;
       phase=advanceAttack(phase,1/hz,duration,release,heavyAttacks.acid);
       const count=acidReleased(phase);
       while(emitted<count){
         const expected=windup+emitted*interval;
         assert.ok(time>=expected-1e-8 && time<=expected+1/hz+1e-8);
-        acid.emit(origin,aim,cast,8,emitted++);
+        emitDrop(cast.stream,origin,aim,emitted++);
+        acid.emitted(...world.emitted.pop().slice(1));
       }
+      if(emitted===vultureSpit.count)cast.stop();
       if(situation==="dodge" && phase>=vultureSpit.release)player.x+=4/hz;
       if(situation==="pushed" && firstHit!==undefined)
         player.z=6+.88*(1-Math.exp(-8*Math.min(time-firstHit,.48)));
-      acid.advance(1/hz,before,player,(a,b)=>situation==="cover" && a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity,
-        (_at,velocity,damage,staggersOnHit)=>{
-          assert.ok(velocity.z>0);assert.equal(damage,8);
-          contacts++;
-          if(situation==="invincible-start" && contacts===1)return false;
-          assert.equal(staggersOnHit,hits===0);
-          if(staggersOnHit){staggers++;firstHit=time;}
-          hits++;
-          return true;
-        });
+      world.step(1/hz,player,stepAcid);
+      for(const {velocity,show} of world.splashed.splice(0)){assert.ok(velocity.z>0);show(acid);}
+      acid.draw(1/hz,acidViews(()=>undefined));
+      const damage=world.wounds(), staggersOnHit=!!f.knocked;
+      r.Knocked.remove(f.id);
+      // While the stream still has a row, it says when a drop last met the fighter.
+      const met=r.AcidStream.get(cast.stream)?.nextHit ?? nextHit;
+      if(met!==nextHit){
+        contacts++;nextHit=met;
+        f.run.invincibleUntil=0;
+        if(situation==="invincible-start" && contacts===1){assert.equal(damage,0);continue;}
+      }
+      if(!damage)continue;
+      assert.equal(damage,8);
+      assert.equal(staggersOnHit,hits===0);
+      if(staggersOnHit){staggers++;firstHit=time;}
+      hits++;
     }
     assert.equal(emitted,vultureSpit.count);
     assert.ok(splashes.length>=3 && splashes.length<=5,"a stream must group its splashes");
@@ -572,12 +635,15 @@ test("the vulture emits a finite, dodgeable stream with bounded damage across fr
     if(situation==="dodge")assert.ok(splashes.every(s=>s.at.y<.15));
     assert.equal(hits,{stand:3,dodge:0,cover:0,"invincible-start":2,pushed:3}[situation]);
     assert.equal(staggers,hits>0 ? 1 : 0);
-    assert.equal(acid.active,false);
+    assert.equal(r.flying.drops.count+r.flying.streams.count,0);
     assert.equal(acid.mesh.count,0);
     const pools=acid.mesh.getObjectByName("Settled vulture acid");
     assert.ok(pools.count>0,"both direct impacts and runoff should reach the dirt");
-    acid.emit(origin,aim,cast,8,0);acid.clear();
-    assert.equal(acid.active,false);
+    emitDrop(openStream(8),origin,aim,0);
+    acid.draw(1/hz,acidViews(()=>undefined));
+    assert.ok(acid.mesh.count>0);
+    acid.clear();
+    assert.equal(acid.mesh.count,0);
     assert.equal(pools.count,0);
   }
 });
@@ -587,28 +653,34 @@ test("acid collects at ground impacts, stays harmless as the player crosses it, 
   const {groundY}=await server.ssrLoadModule("/src/world.ts");
   const acid=new VultureAcid(), pools=acid.mesh.getObjectByName("Settled vulture acid");
   const player=new Vector3(5,0,5), origin=new Vector3(0,1.5,0), aim=new Vector3(0,groundY,5);
-  const step=before=>acid.advance(1/60,before,player,()=>Infinity,()=>assert.fail("pool did damage"));
+  const world=field();
+  world.f.at.copy(player);
+  const step=()=>{
+    world.step(1/60,player,stepAcid);
+    for(const {show} of world.splashed.splice(0))show(acid);
+    acid.draw(1/60,acidViews(()=>undefined));
+    assert.equal(world.wounds(),0,"pool did damage");
+  };
+  const breath=(from,to)=>{const stream=openStream(8);for(let i=from;i<=to;i++)emitDrop(stream,origin,aim,i);};
   const radius=()=>Math.hypot(pools.instanceMatrix.array[0],pools.instanceMatrix.array[2]);
-  const cast={nextHit:0};
-  acid.emit(origin,aim,cast,8,0);
-  for(let i=0;i<60;i++)step(player);
+  breath(0,0);
+  for(let i=0;i<60;i++)step();
   assert.equal(pools.count,1);
   const first=radius();
-  for(let i=1;i<=6;i++)acid.emit(origin,aim,cast,8,i);
-  for(let i=0;i<90;i++)step(player);
+  breath(1,6);
+  for(let i=0;i<90;i++)step();
   assert.equal(pools.count,1);
   assert.ok(radius()>first*1.5);
   const center=new Vector3().fromArray(pools.instanceMatrix.array,12);
   assert.ok(center.distanceTo(aim)<.2 && Math.abs(center.y-groundY)<.01);
-  assert.equal(acid.active,false,"a lingering pool must not block wave completion");
+  assert.equal(r.flying.drops.count+r.flying.streams.count,0,"a lingering pool must not block wave completion");
   for(let i=0;i<300;i++){
-    const before=player.clone();
     player.x-=1/30;
-    step(before);
+    step();
   }
   assert.ok(player.distanceTo(new Vector3(-5,0,5))<1e-6);
   assert.equal(pools.count,1);
-  for(let i=0;i<300;i++)step(player);
+  for(let i=0;i<300;i++)step();
   assert.equal(pools.count,0);
 });
 
@@ -639,17 +711,17 @@ test("the vulture sweeps after a walker but a lateral run clears the stream",asy
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {vultureForm,vultureSpit,acidReleased}=await server.ssrLoadModule("/src/bestiary.ts");
-  const {trackAcid,VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
-  const bird=new Figure(true,vultureForm), acid=new VultureAcid();
+  const {trackAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
+  const bird=new Figure(true,vultureForm);
   t.after(()=>bird.dispose());
   for(const hz of [30,60,120])for(const range of [3.5,vultureSpit.preferredRange,vultureSpit.range]){
     for(const pace of [2,-2,4,-sprintSpeed]){
-      acid.clear();
-      const cast={nextHit:0,mouth:bird.acidMouth}, mouth=new Vector3(), motion=new Vector2(pace,0);
+      const world=field(), cast=breathe(vultureForm), mouth=new Vector3(), motion=new Vector2(pace,0);
       const aim=new Vector3(0,.86,-range),player=new Vector3(0,0,-range);
+      world.f.at.copy(player);
       let emitted=0,hits=0;
       for(let tick=0;tick<2*hz;tick++){
-        const t=tick/hz, before=player.clone();
+        const t=tick/hz;
         player.x=t*pace;
         if(emitted<vultureSpit.count){
           if(tick)trackAcid(aim,bird.root.position,mouth,player,motion,1/hz);
@@ -658,9 +730,10 @@ test("the vulture sweeps after a walker but a lateral run clears the stream",asy
           bird.animate(2+t,0,bird.throwPhase,1,0);
           bird.acidMouth.getWorldPosition(mouth);
           const count=acidReleased(bird.throwPhase);
-          while(emitted<count)acid.emit(mouth,aim,cast,8,emitted++);
+          while(emitted<count)emitDrop(cast.stream,mouth,aim,emitted++);
         }
-        acid.advance(1/hz,before,player,()=>Infinity,()=>{hits++;return true;});
+        world.step(1/hz,player,stepAcid);
+        if(world.wounds()>0)hits++;
       }
       const label=JSON.stringify({hz,range,pace});
       assert.ok(aim.x*Math.sign(pace)>1 && mouth.x*Math.sign(pace)>.1,label);
@@ -720,7 +793,7 @@ test("vulture feet have five textured toes with the hallux inside and a planted 
     const tip=pads.reduce((a,b)=>a.p[2]<b.p[2]?a:b);
     assert.ok(side*tip.p[0]<-.065);
     const pose=(beat,walk,cast=-1)=>{
-      bird.beastStep=beat;bird.gaitWeight=walk;bird.throwPhase=cast;
+      bird.stride.step=beat;bird.stride.weight=walk;bird.throwPhase=cast;
       bird.animate(1,walk,cast,1,0);
       bird.root.updateMatrixWorld(true);
       return Math.min(...pads.map(({p})=>new Vector3(...p).applyMatrix4(toes.matrixWorld).y))-groundY;
@@ -832,17 +905,24 @@ test(species+"s share a skull sculpt but track the player independently, includi
 
 test("simultaneous acid casts attach to their own moving mouths and clear all spray on reset",async()=>{
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
-  const acid=new VultureAcid(), away=new Vector3(0,0,10);
+  const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
+  const acid=new VultureAcid(), world=field();
+  world.f.at.set(0,0,10);
   const casts=[-3,3].map(x=>{
     const mouth=new Group();
     mouth.position.set(x,1.5,0);
-    return {mouth,nextHit:0};
+    return {mouth,...breathe(vultureForm)};
   });
-  const advance=()=>acid.advance(1/60,away,away,()=>Infinity,()=>assert.fail("unexpected hit"));
+  const advance=()=>{
+    world.step(1/60,world.f.at,stepAcid);
+    acid.draw(1/60,acidViews(bird=>casts.find(cast=>cast.bird===bird).mouth));
+    assert.equal(world.wounds(),0,"unexpected hit");
+  };
   for(let n=0;n<3;n++){
     for(const cast of casts){
       const p=cast.mouth.position;
-      acid.emit(p,new Vector3(p.x,.86,5),cast,8,n);
+      emitDrop(cast.stream,p,new Vector3(p.x,.86,5),n);
+      acid.emitted(...world.emitted.pop().slice(1));
       p.y+=.18;
     }
     advance();advance();

@@ -263,6 +263,8 @@ export class Figure {
     air: number;
   };
   readonly bones: Bone[] = [];
+  // Where a fighter's limbs hang before anything has moved them.
+  private readonly built?: { at: THREE.Vector3; turn: THREE.Quaternion }[];
   readonly bladeTip = new THREE.Object3D();
   readonly bladeHeel = new THREE.Object3D();
   readonly beast: boolean;
@@ -676,6 +678,7 @@ export class Figure {
     this.bladeHeel.position.y = greatsword.heel;
     this.bladeTip.position.y = greatsword.tip;
     (this.weapon?.node ?? this.root).add(this.bladeHeel, this.bladeTip);
+    if (!beast) this.built = this.bones.map(({ node }) => ({ at: node.position.clone(), turn: node.quaternion.clone() }));
     this.animate(0, 0, -1, 1, 0);
   }
 
@@ -920,9 +923,14 @@ export class Figure {
     this.armStep=step;
     for(const swivel of this.swivels)swivel.step=step;
   }
-  // A fighter who has only just arrived has no last pose.
+  // A fighter who has only just arrived has no last pose. Whoever used this
+  // skeleton before may have been lying in the grass.
   forgetStance() {
     this.restoreSwordHand();
+    this.built!.forEach(({at,turn},i)=>{
+      const {node}=this.bones[i];
+      node.position.copy(at);node.quaternion.copy(turn);
+    });
     for(const swivel of this.swivels){swivel.pole.set(0,0,0);swivel.grip.identity();swivel.opening=Math.PI;}
     for(const turn of this.gripTurns)turn.identity();
     for(const roll of this.gripRolls)roll.value=0;

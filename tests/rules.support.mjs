@@ -10,7 +10,7 @@ export async function openRules() {
   const load = path => vite.ssrLoadModule(path);
   await load("/src/rules/stableMath.ts");
   const modules = {};
-  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood", "presence", "luck", "moves"])
+  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood", "presence", "luck", "moves", "enemies", "stride"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
   return { ...modules, load, close: () => vite.close(), get now() { return time.now; } };
