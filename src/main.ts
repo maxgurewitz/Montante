@@ -2775,7 +2775,7 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
     gait.special = undefined;
     slamUntil = -Infinity;
     velocity.set(0, 0);
-  } else interruptWindup();
+  }
   releaseTurnPlant();
   if (knockdown) {
     stagger = undefined;
