@@ -760,7 +760,7 @@ small {
 #waiting-room button { min-height:40px; padding:0 18px; border:1px solid #b08d64; background:#241c1c; color:#f1e3c8; cursor:pointer; }
 #waiting-room button:disabled { opacity:.42; cursor:default; }
 .place .ways { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:4px; }
-.place .ways button { padding:0 12px; }
+#waiting-room .ways button { padding:0 12px; }
 #waiting-code { display:flex; align-items:center; gap:10px; margin-top:4px; }
 #waiting-code output { font:600 22px/1 ui-monospace,Menlo,monospace; letter-spacing:.16em; user-select:all; }
 #waiting-join { display:flex; justify-content:center; align-items:center; gap:8px; margin-bottom:12px; font:14px Georgia,serif; }
@@ -770,4 +770,19 @@ small {
 }
 #waiting-word { margin:0 0 12px; color:#e6c79a; font:14px/1.35 Georgia,serif; }
 #game[data-gathering] :is(#combat-footer,.fairy-hint) { display:none; }
+/* Nothing is at stake yet, so the panel can have the room the tallies use. */
+#game[data-gathering] :is(.vitals,.tally .eyebrow,#kills) { visibility:hidden; }
 @media (pointer:coarse) { #waiting-room { bottom:auto; top:max(12px,env(safe-area-inset-top)); } }
+@media (pointer:coarse) and (orientation:portrait) { #waiting-room { top:calc(62px + env(safe-area-inset-top)); } }
+/* A phone on its side: everything in two short rows, clear of both thumbs. */
+@media (max-height:460px) and (orientation:landscape) {
+  #waiting-room {
+    display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:10px 24px;
+    width:min(620px,76vw); padding:10px 14px;
+  }
+  #waiting-room .places { flex:1 0 100%; grid-template-columns:.55fr 1.45fr; gap:10px; margin:0; }
+  .place { min-height:80px; padding:8px 6px; }
+  #waiting-room .ways button { padding:0 9px; }
+  #waiting-join, #waiting-word { margin:0; }
+  #waiting-word { flex:1 0 100%; }
+}

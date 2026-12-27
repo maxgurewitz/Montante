@@ -57,6 +57,15 @@ function sash() {
 }
 
 export type Livery = "midnight" | "bone";
+// Dyes a cloak pale or back. Call it between fights. Fresh blood copies the
+// cloth's current dye.
+export function bleach(cloak: T.Mesh, pale: boolean) {
+  const material = cloak.material as T.ShaderMaterial;
+  if (!!material.defines.PALE_CLOTH === pale) return;
+  if (pale) material.defines.PALE_CLOTH = 1;
+  else delete material.defines.PALE_CLOTH;
+  material.needsUpdate = true;
+}
 export class Wardrobe {
   private readonly hood = hood();
   private readonly sash = sash();
@@ -72,15 +81,10 @@ export class Wardrobe {
     joint("hip").add(this.sash);
     for (const mesh of [this.hood, this.sash]) { mesh.frustumCulled = false; bind(mesh); }
   }
-  // Apply between fights. Fresh blood copies the cloth's current dye.
   wear(livery: Livery) {
     const pale = livery === "bone";
     this.hood.visible = this.sash.visible = pale;
     this.hair.visible = !pale;
-    const material = this.cape.material as T.ShaderMaterial;
-    if (!!material.defines.PALE_CLOTH === pale) return;
-    if (pale) material.defines.PALE_CLOTH = 1;
-    else delete material.defines.PALE_CLOTH;
-    material.needsUpdate = true;
+    bleach(this.cape, pale);
   }
 }

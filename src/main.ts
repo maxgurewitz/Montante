@@ -96,7 +96,7 @@ import { chance, seedChance } from "./chance";
 import { loadRun, saveRun, type Checkpoint } from "./checkpoint";
 import { Companion, type Sight } from "./companion";
 import { Absence, haunt } from "./apparition";
-import { Wardrobe, type Livery } from "./livery";
+import { Wardrobe, bleach, type Livery } from "./livery";
 import { PartnerMarker, WaitingRoom } from "./coopView";
 import { PartnerFeed } from "./partnerFeed";
 import { RoomLink, tickets, type Want } from "./roomLink";
@@ -834,7 +834,9 @@ const ui = (state: Mode, restartMusic=false) => {
       : state === "paused" || state === "menu"
         ? "Resume game"
         : waiting ? "Continue" : coop() && roomServer && invitedTo && !declined ? "Join the game" : "New game";
-  el("rejoin").hidden = !(state === "ready" && coop() && roomServer && tickets.load());
+  const shared = state === "ready" && coop(), rejoinable = shared && !!roomServer && !!tickets.load();
+  el("rejoin").hidden = !(rejoinable || shared && loadRun("pair"));
+  el("rejoin").textContent = rejoinable ? "Rejoin" : "Continue";
 };
 const healthLabel = el("health");
 const healthFill = el("fill");
@@ -1045,23 +1047,37 @@ function clearBoss() {
 }
 function checkpoint(stage:Checkpoint["stage"]){
   if(headless)return saveRoom(stage);
-  if(!soloRun() || health<=0)return;
-  saveRun({version:1,seed:terrainSeed,wave,stage,health,kills,owned:[...ownedRewards],
-    defeated:[...defeatedBosses],lastBoss:lastBossDefeated});
+  const paired=coop() && !!bench && !link;
+  if(!paired && (!soloRun() || health<=0))return;
+  // A fighter still on the ground when a boss falls is revived before the next wave.
+  const half=()=>({health:Math.max(health,paired ? revivedHealth : 0),owned:[...ownedRewards]});
+  saveRun({version:1,seed:terrainSeed,wave,stage,kills,...half(),
+    defeated:[...defeatedBosses],lastBoss:lastBossDefeated,...(paired && {partner:asFighter(1,half)})},paired ? "pair" : "solo");
 }
 function forgetRun(){
+  if(coop())return saveRun(undefined,"pair");
   savedRun=undefined;
   saveRun(undefined);
+}
+// Pick up a shared run with the companion where it was last saved.
+function resumePair(save:Checkpoint){
+  terrainSeed=save.seed;
+  reset(false,false);
+  enlistPartner("Companion",new Companion());
+  resumeRun(save);
 }
 function resumeRun(save:Checkpoint){
   // The world, fighter and hour are already on screen behind the menu.
   savedRun=undefined;
   clearEnemies();
-  for(const id of save.owned){ownedRewards.add(id);equipReward(id);}
+  eachFighter(()=>{
+    const half=seat ? save.partner! : save;
+    for(const id of half.owned){ownedRewards.add(id);equipReward(id);}
+    setHealth(half.health);
+  });
   for(const kind of save.defeated)defeatedBosses.add(kind);
   lastBossDefeated=save.lastBoss;
   kills=save.kills;
-  setHealth(save.health);
   if(save.stage==="reward"){
     wave=save.wave;
     clearBoss();
@@ -1069,7 +1085,7 @@ function resumeRun(save:Checkpoint){
     seedChance(terrainSeed,wave);
     dayNight.setHour(waveHour(wave,1));
     syncWorldLighting();
-    beginReward(player.clone().add(new T.Vector3(0,0,30)));
+    eachFighter(()=>beginReward(player.clone().add(new T.Vector3(0,0,30))));
   }else{
     wave=save.wave-1;
     nextWave();
@@ -1237,6 +1253,7 @@ function fighterCloak(){
     equippedCloak.visible=false;
     healing.bind(equippedCloak);
     cape.add(equippedCloak);
+    bleach(equippedCloak,livery==="bone");
   }
   return equippedCloak;
 }
@@ -3716,7 +3733,7 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   hud();
   // Online, the room decides when a run is over.
   if(health===0 && !link && !anyoneStanding()){
-    if(soloRun())forgetRun();
+    if(soloRun() || coop())forgetRun();
     // The end is told from the local fighter's side, even if their partner fell last.
     if(seat)asFighter(0,()=>{
       downed=false;
@@ -5045,6 +5062,7 @@ function beginExpedition() {
   if(!gathering || !bench)return;
   if(link){link.send({k:"begin"});return;}
   leaveWaitingRoom();
+  forgetRun();
   canvas.focus();
   eachFighter(()=>{setHealth(maxHealth);beginReward();});
 }
@@ -5745,7 +5763,10 @@ function dress(place: Place) {
   fairy = theirs; other.fairy = mine;
   healing.follow(theirs); other.healing.follow(mine);
   other.livery = livery; livery = own;
-  wardrobe.wear(livery); other.wardrobe!.wear(other.livery);
+  for (const f of [{ wardrobe, livery, equippedCloak }, other]) {
+    f.wardrobe!.wear(f.livery);
+    if (f.equippedCloak) bleach(f.equippedCloak, f.livery === "bone");
+  }
 }
 let seated = false, roomSeed = 0;
 function takePlace() {
@@ -5779,7 +5800,10 @@ function turnedAway(why: keyof typeof refusals) {
   const outside = !gathering;
   quitRoom();
   if (outside) { reset(); ui("ready"); el("subtitle").textContent = refusals[why]; }
-  else { waitingRoom.say(refusals[why]); showPlaces(); }
+  else {
+    waitingRoom.say(why === "unknown" ? "No game has that code. Check the letters and try again." : refusals[why]);
+    showPlaces();
+  }
 }
 // Hang up for good and go back to playing on this machine alone.
 function quitRoom() {
@@ -5794,8 +5818,9 @@ function quitRoom() {
   partnerName = "Companion";
 }
 function rejoin() {
-  const ticket = tickets.load();
-  if (!ticket || !roomServer || mode !== "ready") return;
+  const ticket = roomServer && tickets.load();
+  if (mode !== "ready") return;
+  if (!ticket) { const save = loadRun("pair"); if (save) resumePair(save); return; }
   joinRoom({ want: "return", ticket, seed: terrainSeed });
   el("subtitle").textContent = "Finding your game…";
   el("rejoin").hidden = true;

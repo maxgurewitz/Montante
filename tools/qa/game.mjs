@@ -27,6 +27,22 @@ window.qaState=()=>{
       swinging:bench.swing>=0,helpless:!!bench.knockdown,visible:bench.hero.root.visible}};
 };
 `;
+// Lets a script land a clean cut through the same path as the sword.
+export const smite = `
+// Strike everything within reach of a long arm, through the same path as the sword.
+window.qaSmite=(damage=1)=>{
+  if(health<=0||link&&!entered)return 0;
+  strikeNumber=++strikesStarted;
+  const blow=at=>{const s=[new T.Triangle(at.clone(),at.clone().setY(at.y+.6),at.clone().setX(at.x+.2)),new T.Triangle(at.clone().setX(at.x+.2),at.clone().setY(at.y+.6),at.clone().set(at.x+.2,at.y+.6,at.z))];
+    return {point:at,travel:new T.Vector3(1,0,0),plane:new T.Plane().setFromNormalAndCoplanarPoint(new T.Vector3(0,0,1),at),speed:14,edgeFraction:.5,edgeSide:1,sweep:s};};
+  if(elder&&!elder.dead){const b=elder.bodies.find(b=>b.hp>0),i=b.length>>1,mesh=b.segments[i].shell;const at=mesh.getWorldPosition(new T.Vector3());const w=blow(at);
+    bladeStart.copy(w.sweep[0]);bladeFinish.copy(w.sweep[1]);strikeElder(elder,{body:b,index:i,mesh,point:at},w);return 1;}
+  if(boss&&!boss.dead){const head=[0,1,2].find(i=>boss.hasHead(i)),mesh=boss.heads[head].mesh??boss.heads[head].node.children[0];const at=mesh.getWorldPosition(new T.Vector3());const w=blow(at);
+    reportClaw(boss,{mesh,head,point:at},damage,w,w.sweep[0],w.sweep[1],true,"sword",strikeNumber);return 1;}
+  for(const e of [...enemies]){const skin=e.fig.bones[1].node.children[0],at=skin.getWorldPosition(new T.Vector3()),p=e.fig.root.position;
+    damageEnemy(e,p.x-player.x,p.z-player.z,Math.hypot(p.x-player.x,p.z-player.z),blow(at),damage,undefined,{skin});}
+  return enemies.length;
+};`;
 // For checks that only read the game's state. Skips every shader, which is
 // most of the loading time without a graphics card.
 export const blind = `;renderer.render=()=>{};renderer.compileAsync=async o=>o;renderer.initTexture=()=>{};window.qaDraw=()=>{};`;

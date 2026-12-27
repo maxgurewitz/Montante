@@ -22,6 +22,12 @@ test("damaged, foreign and finished runs are ignored", () => {
     { stage: "boss" }, { owned: "all" }, { kills: -1 }])
     assert.equal(readCheckpoint(JSON.stringify({ ...save, ...change })), undefined, JSON.stringify(change));
 });
+test("a shared run keeps both halves", () => {
+  const pair = { ...save, partner: { health: 40, owned: ["feather-cloak"] } };
+  assert.deepEqual(readCheckpoint(JSON.stringify(pair)), pair);
+  for (const partner of [null, {}, { health: 0, owned: [] }, { health: 50 }])
+    assert.equal(readCheckpoint(JSON.stringify({ ...save, partner })), undefined, JSON.stringify(partner));
+});
 test("retired gifts are dropped without losing the run", () => {
   const read = readCheckpoint(JSON.stringify({ ...save, owned: ["gale-gloves", "old-boots", "gale-gloves"], defeated: ["hydra"], lastBoss: "hydra" }));
   assert.deepEqual(read.owned, ["gale-gloves"]);
