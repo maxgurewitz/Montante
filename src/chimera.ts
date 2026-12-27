@@ -486,7 +486,6 @@ export class Chimera {
     this.pose(dt,pace,0,0,undefined,reach,lift);
     this.settleHeads(dt);
     this.keep();
-    this.dress(dt);
     return this.hasHead(Lion) ? this.heads[Lion].node.localToWorld(v(0,-.17,-.44))
       : this.legs[1].paw.localToWorld(v(0,.015,-.14));
   }

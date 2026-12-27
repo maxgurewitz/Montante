@@ -33,7 +33,7 @@ export interface FighterCues {
   rollPlant(who: Entity, foot: number, at: Vector3): void;
   down(who: Entity): void;
   revived(who: Entity): void;
-  rage(who: Entity, tier: number): void;
+  rage(who: Entity, tier: 1 | 2 | 3, velocity: Vector2): void;
   // The blade met something: flesh, shell or bark.
   cut(who: Entity, blow: Blow, lethal: boolean, first: boolean): void;
   // The player began a stroke. The fairy need not explain how any more.

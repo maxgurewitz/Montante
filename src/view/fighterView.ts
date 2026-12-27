@@ -130,7 +130,7 @@ export class FighterView {
   // Nobody plays this fighter any more.
   hide() {
     this.absence.clear();
-    this.figure.root.visible = this.fairy.root.visible = false;
+    this.seen = this.figure.root.visible = this.fairy.root.visible = false;
     this.fairy.root.position.copy(below);
     this.healing.finish();
     this.slamWave.reset();
@@ -145,8 +145,7 @@ export class FighterView {
     const { dt, between } = moment;
     this.attend(f, dt);
     if (!this.visible) {
-      // The dust that they raised, or that others did, still settles.
-      this.dirt.update(dt, stillness, stillness, f.gait, false);
+      this.settle(f, dt);
       return;
     }
     this.track.update(dt);
@@ -269,7 +268,8 @@ export class FighterView {
   // `around` is what she keeps to when it isn't her fighter.
   fly(f: Fighter, dt: number, around: T.Vector3 = this.at) {
     const { fairy, lift } = this, { downed } = f, guiding = f.lift?.guiding ? lift : undefined;
-    if (!this.seen || !this.visible) { fairy.root.position.y = -1000; return; }
+    // She stays with the sword when its fighter has been taken away.
+    if (!this.seen) { fairy.root.position.y = -1000; return; }
     this.healing.show(f.refill);
     // She waits over a fallen fighter and shines brighter as help arrives.
     fairy.glow = damp(fairy.glow, downed ? 1 + .35 * downed.revival : 1, 4, dt);
@@ -279,8 +279,11 @@ export class FighterView {
   // Copied each frame, because the land holds on to these vectors.
   light() {
     const { value } = fairyLight, { root } = this.fairy;
-    (this.seat ? value.amber : value.position).copy(this.visible ? root.position : below);
+    (this.seat ? value.amber : value.position).copy(this.seen ? root.position : below);
   }
+
+  // Nobody moves them just now, but the dust still settles.
+  settle(f: Fighter, dt: number) { this.dirt.update(dt, stillness, stillness, f.gait, false); }
 
   // ---- What the rules just told
   step(foot: number, load: number, at: T.Vector3, velocity: T.Vector2) {

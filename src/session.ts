@@ -35,23 +35,22 @@ export interface Session {
 // After a long pause, let the time go instead of racing through it.
 const longestFrame = .2;
 
-function playTick(game: Game, inputs: readonly Input[], cues: CueLog, confirmed: boolean, poses?: Screen["posed"]) {
+function playTick(game: Game, inputs: readonly Input[], cues: CueLog, confirmed: boolean, poses?: Screen["posed"], rules = advance) {
   game.enter();
   const { tick } = Clock.of(arena);
   listen((name, args) => cues.hear(tick, confirmed, name, args));
   watchPoses(poses);
-  advance(inputs);
+  rules(inputs);
   listen(undefined);
   watchPoses(undefined);
 }
 
 // ---- Alone, or with a companion: one game, and every tick counts at once.
+// A scene after the run is played the same way, by rules of its own.
 export class LocalSession implements Session {
-  readonly game = new Game().enter();
-  readonly seat = 0;
-  private time = 0;
   readonly cues: CueLog;
-  constructor(private readonly screen: Screen) { this.cues = new CueLog(screen.play); }
+  constructor(private readonly screen: Screen, readonly game = new Game().enter(), readonly seat: Seat = 0,
+    private readonly rules: typeof advance = advance, private time = 0) { this.cues = new CueLog(screen.play); }
   get between() { return this.time / step; }
   frame(seconds: number) {
     this.time += Math.min(longestFrame, seconds);
@@ -64,7 +63,7 @@ export class LocalSession implements Session {
   advance(input: Input) {
     this.cues.begin();
     this.screen.turn();
-    playTick(this.game, [settle(input)], this.cues, true, this.screen.posed);
+    playTick(this.game, [settle(input)], this.cues, true, this.screen.posed, this.rules);
     this.screen.shown();
     this.cues.flush();
     this.cues.settle(Clock.of(arena).tick);
@@ -113,6 +112,9 @@ export class SharedSession implements Session {
     // A first guess at the way there and back. The room's answers tune it.
     this.run(6);
   }
+  // The run is over for this player. Whatever else the room says can wait for
+  // the next one.
+  rest() { this.lost = true; this.news = []; }
   hear(played: Played) {
     if (this.lost) return;
     this.news.push(played);

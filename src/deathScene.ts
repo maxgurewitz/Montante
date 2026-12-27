@@ -35,7 +35,6 @@ export class DeathScene {
     this.grip = this.sword.parent!;
     this.gripOffset = this.sword.position.clone();
     this.gripRotation = this.sword.quaternion.clone();
-    hero.root.attach(this.sword);
     this.film.name = "player-blood-pool";
     scene.add(this.film);
     if(drag){
@@ -72,6 +71,7 @@ export class DeathScene {
   }
 
   leaveBlade(scene:Scene) {
+    if(this.bladeLeft)return;
     // The returning camera can see past the edge where the procession exited.
     scene.attach(this.sword);
     this.hero.root.visible=false;
@@ -99,6 +99,9 @@ export class DeathScene {
     target.x += dx;
     target.z += dz;
   }
+
+  // The blade lies in the grass by itself, and nobody poses it any more.
+  get bladeLeft() { return this.sword.parent !== this.grip; }
 
   dispose() {
     this.face.traverse(n => { if (n instanceof Mesh) n.material = this.originalFace; });

@@ -418,6 +418,19 @@ function stepEnemy(e: Entity, dt: number) {
   follow?.(body);
 }
 
+// Walk an enemy that somebody else leads, in the scene after the run. It has
+// moved by `dx` and `dz` already. `grasp` bends the body once it has its pose.
+export function leadEnemy(e: Entity, dx: number, dz: number, dt: number, grasp?: (body: Figure) => void) {
+  Attacking.remove(e);
+  Reeling.remove(e);
+  Velocity.of(e).of.set(dx / dt, 0, dz / dt);
+  const { yaw } = Facing.of(e), distance = Math.hypot(dx, dz), sin = Math.sin(yaw), cos = Math.cos(yaw), body = embody(e);
+  body.advanceBeastFeet(distance, dt, distance ? (dx * cos - dz * sin) / distance : 0, distance ? -(dx * sin + dz * cos) / distance : 1);
+  strikePose(body, e, poseTime(e));
+  grasp?.(body);
+  posed(e, body.joints);
+}
+
 function reel(e: Entity, dt: number) {
   const hit = Reeling.of(e), before = 1 - hit.phase;
   hit.age = Math.min(hit.duration, hit.age + dt);

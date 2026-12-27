@@ -308,7 +308,7 @@ export function stepFighter(f: Fighter, dt: number, input: Input) {
 }
 
 // Thrown to the ground, and up again by a roll or on their knees.
-function tumble(f: Fighter, dt: number) {
+export function tumble(f: Fighter, dt: number) {
   const fall = f.knocked!, wasGrounded = fall.landed, rollBefore = fall.rollProgress;
   const finished = fall.update(dt, now);
   f.yaw = f.rig.root.rotation.y;

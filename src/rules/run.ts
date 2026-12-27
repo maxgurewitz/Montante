@@ -1,5 +1,5 @@
 import type { Checkpoint } from "../checkpoint";
-import { approachDistance, type Landing } from "../worldSeed";
+import type { Landing } from "../worldSeed";
 import { fixtureIds, fixtureOf, type FixtureId } from "./fixtures";
 import { everyFighter, fighterIn, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
@@ -35,8 +35,8 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   Object.assign(Study.add(arena), { fixture, smallBlast: !scene.campaign, ...study });
   giveLuck(arena, seed, 0);
   if (landing) {
-    const { standX, standZ, yaw } = landing;
-    stand(0, standX + approachDistance * Math.sin(yaw), standZ + approachDistance * Math.cos(yaw), yaw);
+    // The walk there is a scene of its own. The run begins sword in hand.
+    stand(0, landing.standX, landing.standZ, landing.yaw);
   } else {
     const [x, z] = scene.stand ?? [0, 3];
     stand(0, x, z);

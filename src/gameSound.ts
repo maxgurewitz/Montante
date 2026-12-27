@@ -514,7 +514,8 @@ export class GameSound {
     if(this.fairyVoice)this.mixer?.stop(this.fairyVoice);
     this.fairyVoice=undefined;
   }
-  windup() { this.play("combat", "windup", this.listener, .19); }
+  // A partner's blade and voice are heard from where they stand.
+  windup(at: Point = this.listener) { this.play("combat", "windup", at, .19); }
   brushGrass(at:Point,contact:number,pace:number,enemy=false){
     if(contact<.025 || !this.active || this.muted || !this.meadowBank || this.context?.state!=="running")return;
     this.lastBrush=(this.lastBrush+1+Math.floor(Math.random()*(brushes.length-1)))%brushes.length;
@@ -529,13 +530,13 @@ export class GameSound {
     const [start,duration]=shears[this.lastShear];
     this.mixer?.play("combat",this.meadowBank,start,duration,at,.27+.33*Math.min(1,count/8),.93+.14*Math.random());
   }
-  swing(slam: boolean, carry: number, side: number) {
+  swing(slam: boolean, carry: number, side: number, at: Point = this.listener) {
     if (slam) {
-      this.play("combat", "downstroke", this.listener, .87, .96);
+      this.play("combat", "downstroke", at, .87, .96);
       return;
     }
     this.lastSwing = (this.lastSwing + 1 + Math.floor(Math.random()*2)) % bladePasses.length;
-    this.play("combat", bladePasses[this.lastSwing], this.listener, .69+.16*carry, .94+.18*carry, .15*side);
+    this.play("combat", bladePasses[this.lastSwing], at, .69+.16*carry, .94+.18*carry, .15*side);
   }
   takeoff(forward: boolean, speed: number, at:Point) {
     const effort = Math.min(1, speed / 14);
@@ -806,15 +807,15 @@ export class GameSound {
     else this.contact("combat", impacts,at,.44,1.48);
   }
   wood(at: Point, felled: boolean) { this.play("combat", felled ? "woodBreak" : "woodCut", at, felled ? .94 : .78); }
-  hurt(heavy: boolean, launched: boolean) {
-    this.play("threat", heavy ? "heavyArmor" : "armor", this.listener, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
+  hurt(heavy: boolean, launched: boolean, at: Point = this.listener) {
+    this.play("threat", heavy ? "heavyArmor" : "armor", at, launched ? 1 : heavy ? .86 : .67, launched ? .79 : 1);
   }
-  rage(tier: 1 | 2 | 3) {
+  rage(tier: 1 | 2 | 3, at: Point = this.listener) {
     const cry = (["rageYell1","rageYell2","rageYell3"] as const)[tier-1];
-    this.play("voice", cry, this.listener, .80 + .065*tier);
+    this.play("voice", cry, at, .80 + .065*tier);
   }
-  bump(wood: boolean, force: number) {
-    this.play("combat", wood ? "barkBump" : "bodyBump", this.listener, .23+.53*force, 1.08-.24*force);
+  bump(wood: boolean, force: number, at: Point = this.listener) {
+    this.play("combat", wood ? "barkBump" : "bodyBump", at, .23+.53*force, 1.08-.24*force);
   }
   private vocal(actor:object,name:Voice,family:Family,at:Point,follow:Emitter,level:number,rate=1,elapsed=0){
     let register=this.registers.get(actor);

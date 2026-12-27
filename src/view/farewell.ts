@@ -1,0 +1,144 @@
+import { Line3, Vector2, Vector3 } from "three";
+import { openingDistance, openingLiftDistance } from "../keeperVisit";
+import { dayNight } from "../dayNight";
+import { DawnReturn } from "../dawnReturn";
+import { DeathDrag } from "../deathDrag";
+import { DeathScene } from "../deathScene";
+import { stepAcid, stepShots } from "../rules/enemies";
+import { livingCentipede, recallCentipede, stepCentipede } from "../rules/centipede";
+import { livingChimera, recallChimera, stepChimera } from "../rules/chimera";
+import { Game } from "../rules/ecs";
+import { everyFighter } from "../rules/fighter";
+import { arena, Clock } from "../rules/schema";
+import { tumble } from "../rules/stride";
+import { now, setTime, step } from "../rules/time";
+import { wood } from "../rules/wood";
+import { LocalSession, type Session } from "../session";
+import { approachDistance, type Landing } from "../worldSeed";
+import { gameplayFrame, type Cameraman } from "./cameraman";
+import type { Show } from "./show";
+import type { Stage } from "./stage";
+
+// The end of a run, as one player sees it: they fall, and the pack drags them
+// out of the picture. The rules know nothing of this. Everything that moves
+// here moves on a copy of the game, taken when the run itself was over.
+export class Farewell {
+  readonly scene: DeathScene;
+  private readonly drag?: DeathDrag;
+  private taken?: LocalSession;
+  constructor(private readonly stage: Stage, private readonly show: Show, private readonly run: Session) {
+    // Choose who takes them before the camera follows the fall.
+    this.drag = DeathDrag.plan(show.me!, stage.camera);
+    this.scene = new DeathScene(show.mine.figure, stage.scene, stage.ponds?.bleed, this.drag);
+    show.mourning = true;
+  }
+  // What to play and draw from now on.
+  get session(): Session { return this.taken ?? this.run; }
+  // The camera has stopped, and the others have come for them.
+  get leaving() { return !!this.scene.procession; }
+  get pulling() { return !!this.scene.procession?.pulling; }
+  // Enough has been seen to ask whether to play again.
+  get over() { return this.scene.showReplay; }
+
+  // After everything has been drawn where it is now.
+  update(dt: number) {
+    const { scene, show, stage } = this, fall = show.me?.knocked;
+    if (fall) scene.update(dt, fall.torsoAtRest);
+    if (this.leaving && !this.taken) this.setOff();
+    if (this.leaving && !scene.procession!.departed) stage.press(show.mine.at, 0, 0, .58, 1);
+    scene.follow(stage.camera, stage.target, dt);
+  }
+  private setOff() {
+    const { run, show } = this;
+    show.field.hush();
+    this.taken = new LocalSession(show, new Game().copy(run.game), run.seat, this.haul, run.between * step);
+    this.taken.game.enter();
+  }
+  // One tick of the scene.
+  private readonly haul = () => {
+    const clock = Clock.of(arena);
+    setTime(clock.tick);
+    for (const f of everyFighter()) f.recall();
+    recallChimera();
+    recallCentipede();
+    this.drag!.update(step, now);
+    for (const f of everyFighter()) if (f.knocked) tumble(f, step);
+    stepAcid(step);
+    stepShots(step);
+    // A boss that died with them still has to come down.
+    if (!livingChimera()) stepChimera(step);
+    if (!livingCentipede()) stepCentipede(step);
+    wood.tick(step);
+    clock.tick++;
+  };
+  leaveBlade() { this.scene.leaveBlade(this.stage.scene); }
+  dispose() { this.scene.dispose(); }
+}
+
+const nearest = new Vector3(), standstill = new Vector2();
+// The next fighter comes through the wood at first light and takes up the
+// sword that the last one dropped. The land changes in the dark on the way.
+export class Dawn {
+  readonly shot: DawnReturn;
+  // `plant` changes the land around the sword, and `wake` sets out the new run.
+  constructor(private readonly stage: Stage, private readonly show: Show, private readonly farewell: Farewell,
+    private readonly plant: (landing: Landing) => void, private readonly wake: (landing: Landing) => void) {
+    this.shot = new DawnReturn(show.mine.figure, dayNight.hour, stage.camera, stage.target, (stand, back) => this.clear(stand, back));
+    if (farewell.scene.procession?.departed) farewell.leaveBlade();
+    // The overnight camera turn can reveal the procession beyond the old frame.
+    show.field.clear();
+  }
+  // Dry ground for the lift, and no trunk on the way to the sword.
+  private clear(stand: Vector3, back: Vector3) {
+    const { ponds, trees } = this.stage;
+    if (ponds && !ponds.layout.dryClearing(stand.clone().addScaledVector(back, -openingDistance), back.clone().negate())) return false;
+    const lane = new Line3(stand.clone().addScaledVector(back, approachDistance), stand.clone().addScaledVector(back, -openingLiftDistance));
+    return trees.slots.every(({ key, top, mesh: { position: p, scale } }) => {
+      if (!key || top) return true;
+      lane.closestPointToPoint(p, true, nearest);
+      // Leave enough room for the fighter to enter under the canopy.
+      const behind = (p.x - stand.x) * back.x + (p.z - stand.z) * back.z;
+      return nearest.distanceTo(p) > (behind > 0 ? 2.95 : 1.7) * scale.x;
+    });
+  }
+
+  // Returns whether the run can begin.
+  update(dt: number) {
+    const { shot, stage, show, farewell } = this, { mine } = show, { meadow, sound, clock } = stage, { walking, lifting } = shot;
+    shot.elapsed += dt;
+    if (shot.walking) {
+      if (!walking) {
+        meadow?.fadeBlood(0);
+        this.wake(shot.landing);
+      }
+      shot.poseHero(clock, foot => mine.step(foot, .28, mine.dirt.bootContact(foot), standstill));
+      mine.settleCloth(0);
+      if (!lifting && shot.lifting) sound.reclaimBlade(shot.grip);
+      stage.press(mine.at, 0, 0, .6, .78);
+    } else {
+      const { faded } = shot;
+      if (mine.visible && faded >= .55) {
+        farewell.leaveBlade();
+        show.mate?.view.hide();
+      }
+      farewell.scene.fadeBlood(faded);
+      mine.blood.fadeBlade(faded);
+      meadow?.fadeBlood(faded);
+    }
+    if (show.me) mine.settle(show.me, dt);
+    show.remains.age(dt * 2);
+    stage.trees.tick(now, dt);
+    dayNight.setHour(shot.hour);
+    stage.syncLighting();
+    return shot.finished;
+  }
+  frame(cameraman: Cameraman) {
+    const { shot, stage: { camera, target, meadow, clock } } = this;
+    shot.frame(camera, target, cameraman.zoom(0, 0), gameplayFrame);
+    // Part a dense stand around the steel. It springs back after the lift.
+    if (!shot.lifting) meadow?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
+  }
+  // After the picture is drawn, so that the old land can fade over the new.
+  blend() { this.shot.blendNight(this.stage.renderer, () => this.plant(this.shot.landing)); }
+  dispose() { this.shot.dispose(); }
+}

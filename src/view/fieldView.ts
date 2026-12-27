@@ -135,6 +135,8 @@ export class FieldView {
     fig.dispose();
     this.beasts.delete(serial);
   }
+  // Nobody threatens anyone any more.
+  hush() { for (const { fig } of this.beasts.values()) this.stage.sound.endEnemyWindup(fig.root.position); }
   clear() {
     for (const beast of this.beasts.values()) this.dropBeast(beast);
     this.dropLion();
