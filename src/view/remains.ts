@@ -27,6 +27,8 @@ export class Remains {
   reserve(count: number) {
     while (this.spare.length + this.flying.length < count) this.spare.push(new BloodSpill(this.stage.scene));
   }
+  // For the shader compiler.
+  get meshes() { return this.spare.flatMap(({ meshes }) => meshes); }
   private spill(begin: (spill: BloodSpill) => void): Undo | undefined {
     const { spare, flying } = this;
     // Keep a severed head's blood in flight even if other hits fill the pool.

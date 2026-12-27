@@ -76,7 +76,7 @@ export const Run = component("Run", struct({
   // Where the last fighter's sword came down, and where the next one stands to
   // pick it up. The land leaves that path open.
   landing: optional(group({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() })),
-  stage: choice("waiting", "playing", "falling", "over"), overAt: maybe(),
+  stage: choice("waiting", "playing", "falling"),
   // Every stroke, shot and volley in a run has its own number.
   strikes: int(), kills: int(),
 }), arenas);
@@ -100,7 +100,7 @@ export const SpawnBag = component("SpawnBag", struct({ forms: list(group({ form:
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", struct({
-  fixture: oneOf(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(), checked: flag(),
+  fixture: oneOf(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(),
   // Two ways to swing can be compared, and a pose can be held still.
   wheel: flag(true), rearStep: flag(true), frozen: flag(),
   // The keeper is sure to bring this one after a boss.

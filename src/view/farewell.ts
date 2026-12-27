@@ -31,6 +31,7 @@ export class Farewell {
     this.drag = DeathDrag.plan(show.me!, stage.camera);
     this.scene = new DeathScene(show.mine.figure, stage.scene, stage.ponds?.bleed, this.drag);
     show.mourning = true;
+    stage.flash = 0;
   }
   // What to play and draw from now on.
   get session(): Session { return this.taken ?? this.run; }
@@ -51,6 +52,7 @@ export class Farewell {
   private setOff() {
     const { run, show } = this;
     show.field.hush();
+    run.rest?.();
     this.taken = new LocalSession(show, new Game().copy(run.game), run.seat, this.haul, run.between * step);
     this.taken.game.enter();
   }
@@ -80,9 +82,11 @@ const nearest = new Vector3(), standstill = new Vector2();
 // sword that the last one dropped. The land changes in the dark on the way.
 export class Dawn {
   readonly shot: DawnReturn;
-  // `plant` changes the land around the sword, and `wake` sets out the new run.
+  // `plant` changes the land around the sword, `wake` sets out the new run, and
+  // `rise` is for when the sword is up and the run can begin.
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly farewell: Farewell,
-    private readonly plant: (landing: Landing) => void, private readonly wake: (landing: Landing) => void) {
+    private readonly plant: (landing: Landing) => void, private readonly wake: (landing: Landing) => void,
+    private readonly rise: (landing: Landing) => void) {
     this.shot = new DawnReturn(show.mine.figure, dayNight.hour, stage.camera, stage.target, (stand, back) => this.clear(stand, back));
     if (farewell.scene.procession?.departed) farewell.leaveBlade();
     // The overnight camera turn can reveal the procession beyond the old frame.
@@ -102,7 +106,9 @@ export class Dawn {
     });
   }
 
-  // Returns whether the run can begin.
+  get walking() { return this.shot.walking; }
+  get grip() { return this.shot.grip; }
+
   update(dt: number) {
     const { shot, stage, show, farewell } = this, { mine } = show, { meadow, sound, clock } = stage, { walking, lifting } = shot;
     shot.elapsed += dt;
@@ -130,12 +136,15 @@ export class Dawn {
     stage.trees.tick(now, dt);
     dayNight.setHour(shot.hour);
     stage.syncLighting();
-    return shot.finished;
+    if (shot.finished) this.rise(shot.landing);
   }
   frame(cameraman: Cameraman) {
-    const { shot, stage: { camera, target, meadow, clock } } = this;
+    const { shot, stage: { camera, target } } = this;
     shot.frame(camera, target, cameraman.zoom(0, 0), gameplayFrame);
-    // Part a dense stand around the steel. It springs back after the lift.
+  }
+  // Part a dense stand around the steel. It springs back after the lift.
+  bedBlade() {
+    const { shot, stage: { meadow, clock } } = this;
     if (!shot.lifting) meadow?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
   }
   // After the picture is drawn, so that the old land can fade over the new.

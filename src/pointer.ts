@@ -1,0 +1,115 @@
+import { Vector2, Vector3 } from "three";
+import type { Hands } from "./hands";
+import type { Controls } from "./input";
+import type { Cameraman } from "./view/cameraman";
+
+const game = document.getElementById("game")!;
+const primaryTouch = matchMedia("(pointer: coarse)");
+
+interface Host {
+  // Whether the field takes presses at all, and whether it can be turned.
+  open(): boolean;
+  locked(): boolean;
+  // Where the fighter stands on the screen.
+  at(): Vector3;
+  resized(): void;
+}
+// The mouse and the fingers on the picture itself: the left button draws the
+// blade's path around the fighter, anything else turns the view.
+export class Pointer {
+  private looking = -1;
+  private lookX = 0;
+  private striking = -1;
+  private readonly aim = new Vector2();
+  private readonly cursor = new Vector2();
+  private readonly half = new Vector2();
+  private readonly feet = new Vector3();
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly controls: Controls, private readonly hands: Hands,
+    private readonly cameraman: Cameraman, private readonly host: Host) {
+    hands.pointing = () => this.striking === -1 ? undefined : this.offset();
+    game.dataset.controls = primaryTouch.matches ? "touch" : "desktop";
+    primaryTouch.addEventListener("change", e => { this.select(e.matches); host.resized(); });
+    game.addEventListener("pointerdown", e => this.select(e.pointerType !== "mouse"), true);
+    window.addEventListener("keydown", e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches("input,textarea,select"))) return;
+      if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (/^(Key[WASD]|Arrow(Up|Down|Left|Right)|Space)$/.test(e.code)) this.select(false);
+    }, true);
+    canvas.oncontextmenu = e => e.preventDefault();
+    canvas.onpointerdown = e => {
+      if (!host.open()) return;
+      if (e.pointerType === "mouse" && e.button === 0) this.begin(e);
+      else if (!host.locked() && (e.pointerType !== "mouse" || e.button === 2) && this.looking === -1) {
+        this.looking = e.pointerId;
+        this.lookX = e.clientX;
+        canvas.setPointerCapture(e.pointerId);
+      }
+    };
+    canvas.onpointermove = e => {
+      if (!host.open()) return;
+      if (e.pointerId === this.striking && (e.buttons & 1)) this.drag(e);
+      else if (e.pointerId === this.looking) {
+        if (!host.locked()) cameraman.yaw -= (e.clientX - this.lookX) * (window.visualViewport?.scale ?? 1) * .008;
+        this.lookX = e.clientX;
+      }
+    };
+    canvas.onpointerup = e => {
+      if (e.pointerId !== this.striking || e.button !== 0) return;
+      this.trace(e);
+      this.striking = -1;
+      hands.lift(true);
+    };
+    canvas.onpointercancel = canvas.onlostpointercapture = e => {
+      if (this.looking === e.pointerId) this.looking = -1;
+      if (this.striking === e.pointerId) { this.striking = -1; hands.lift(false); }
+    };
+  }
+  // Let go of everything, as when a menu opens.
+  release() {
+    this.controls.reset();
+    this.looking = this.striking = -1;
+    this.hands.forget();
+  }
+  private select(touch: boolean) {
+    const scheme = touch ? "touch" : "desktop";
+    if (scheme === game.dataset.controls) return;
+    this.release();
+    game.dataset.controls = scheme;
+  }
+
+  // The pointer's distance from the fighter, in pixels.
+  private offset(e?: PointerEvent) {
+    const { cursor, half, feet, aim, canvas } = this;
+    if (e) {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      half.set(width * .5, height * .5);
+      cursor.set(e.clientX - left, e.clientY - top).sub(half);
+    }
+    this.cameraman.project(feet.copy(this.host.at()));
+    return aim.set(cursor.x - feet.x * half.x, cursor.y + feet.y * half.y);
+  }
+  private trace(e: PointerEvent) {
+    const at = this.offset(e);
+    this.hands.trace(at.x / 40, at.y / 40, e.timeStamp);
+    return at;
+  }
+  private begin(e: PointerEvent) {
+    const { hands, canvas } = this;
+    hands.startCircle();
+    hands.press();
+    const { x, y } = this.trace(e).normalize();
+    hands.strike(x, y);
+    this.striking = e.pointerId;
+    canvas.setPointerCapture(e.pointerId);
+  }
+  private drag(e: PointerEvent) {
+    for (const sample of e.getCoalescedEvents?.() ?? []) this.trace(sample);
+    const at = this.trace(e).normalize();
+    if (at.lengthSq() > 0) this.hands.refineAim(at.x, at.y);
+  }
+}

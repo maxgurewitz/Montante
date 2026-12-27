@@ -188,13 +188,17 @@ export class FieldView {
     fig.root.updateMatrixWorld(true);
   }
 
-  private drawBeast(beast: Beast, { dt, between }: Moment, calls: boolean) {
+  private drawBeast(beast: Beast, { dt, between, idle }: Moment, calls: boolean) {
     const { id, fig, track } = beast, { stage, remains } = this, { sound } = stage, at = fig.root.position;
     const { form, prey: hunted, timer } = Enemy.of(id), attack = Attacking.get(id), { archer, acidMouth: beak } = fig, bull = form === 0;
     const prey = (this.views[seatOf(hunted)] ?? this.views[0]).at, reeling = Reeling.has(id), spitting = attack?.choice === "spit";
     track.update(dt);
     dressEnemy(fig, id);
     this.layBeast(beast, between);
+    if (idle) {
+      fig.animate(stage.clock + 1.7 * id, 0, -1, 1, 0);
+      fig.root.updateMatrixWorld(true);
+    }
     beast.velocity.copy(Velocity.of(id).of);
 
     // A cry or a drawn bow ends with whatever it belonged to.
@@ -402,13 +406,15 @@ export class FieldView {
       this.drinker(by, false));
   }
   // The keeper can be visited beside the remains, without a fight first.
-  layRemains(at: T.Vector3, blow: Blow, velocity: T.Vector3) {
+  layRemains(at: T.Vector3) {
     const { stage, remains } = this, rig = this.prepareLion();
     this.spareLion = undefined;
     rig.root.position.copy(at);
     stage.scene.add(rig.root);
     rig.root.updateMatrixWorld(true);
-    remains.add(rig.createCorpse(stage.scene, blow, velocity));
+    const point = new T.Vector3(.18, 1.8, 0).add(at), normal = new T.Vector3(.9, .22, .12).normalize();
+    remains.add(rig.createCorpse(stage.scene, { point, plane: new T.Plane().setFromNormalAndCoplanarPoint(normal, point), sweep: [],
+      travel: new T.Vector3(-.92, .16, -.24).normalize(), speed: 8, edgeFraction: .72, edgeSide: 1 }, new T.Vector3()));
   }
 
   // The centipede

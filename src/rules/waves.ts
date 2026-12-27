@@ -36,7 +36,6 @@ export function runLost() {
   const run = Run.of(arena);
   if (run.stage !== "playing") return;
   run.stage = "falling";
-  run.overAt = now;
   fx.lost();
 }
 

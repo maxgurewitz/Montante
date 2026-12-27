@@ -7,14 +7,14 @@ import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
 import { centipedeRig, recallCentipede } from "../rules/centipede";
 import { chimeraRig, recallChimera } from "../rules/chimera";
-import { centipede, chimera, Mind, Pack, Runner, seatOf, Stance, type Seat } from "../rules/schema";
+import { arena, centipede, chimera, Mind, Pack, Runner, seatOf, Stance, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
+import { fixture } from "../rules/waves";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, fighterIn, fighterOf, type Fighter } from "../rules/fighter";
 import type { Entity } from "../rules/ecs";
 import type { Controls } from "../input";
 import type { Checkpoint } from "../checkpoint";
-import type { Blast } from "../cinderBombs";
 import type { Screen } from "../session";
 import type { AirWake } from "../airWake";
 import { FieldView } from "./fieldView";
@@ -83,7 +83,7 @@ export class Show implements Screen {
     return Runner.has(f.id) ? f : undefined;
   }
   // Another run begins, in whichever game was entered.
-  begin(seat: Seat, blast: Blast, fairyToo = true) {
+  begin(seat: Seat, fairyToo = true) {
     const { stage, views, lifts, remains, field } = this, shared = everyFighter().length > 1;
     if (seat || shared) this.prepareSecond();
     this.seat = seat;
@@ -99,7 +99,7 @@ export class Show implements Screen {
     this.guide.reset();
     for (const view of views) {
       const f = this.present(view.seat);
-      if (f) view.reset(f.at, blast, fairyToo);
+      if (f) view.reset(f.at, fairyToo);
       else view.hide();
     }
     this.stage.resolve.fighter = this.mine.torso;
@@ -119,11 +119,18 @@ export class Show implements Screen {
     if (Pack.has(centipede)) this.field.posed(centipede, centipedeRig().joints);
   }
   // The partner has joined a run that is under way.
-  welcome(f: Fighter, blast: Blast) {
+  private welcome({ at }: Fighter) {
     const view = this.prepareSecond();
     this.lifts.seat(this.seat, true);
-    view.reset(f.at, blast);
-    view.track.take(f.at, f.yaw, Stance.of(f.id));
+    view.reset(at);
+  }
+  // Tell the player which wave this is.
+  announce() {
+    const { number } = Wave.of(arena);
+    // The pond study shows the same water again and again.
+    if (fixture().id === "water") return;
+    this.hud.announce(number);
+    this.guide.wave(number);
   }
 
   // ---- What the session asks for
@@ -138,7 +145,10 @@ export class Show implements Screen {
   }
   readonly posed: Screen["posed"] = (e, joints) => this.field.posed(e, joints);
   shown() {
-    for (const f of everyFighter()) this.views[f.seat]?.track.take(f.at, f.yaw, Stance.of(f.id));
+    for (const f of everyFighter()) {
+      if (!this.views[f.seat]?.present) this.welcome(f);
+      this.views[f.seat].track.take(f.at, f.yaw, Stance.of(f.id));
+    }
     this.field.shown();
   }
   readonly play: Screen["play"] = (name, args) => {
@@ -274,10 +284,7 @@ export class Show implements Screen {
     },
 
     // The run
-    wave: number => {
-      this.hud.announce(number);
-      this.guide.wave(number);
-    },
+    wave: () => this.announce(),
     bossFell: kind => { if (kind === "centipede") this.guide.elderBurst(); },
     checkpoint: stage => this.host.checkpoint(stage),
     lost: () => this.host.lost(),

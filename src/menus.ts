@@ -1,0 +1,163 @@
+import { onAudioInput } from "./audioStart";
+import type { Checkpoint } from "./checkpoint";
+import type { GameSound } from "./gameSound";
+import { fixtureIds, fixtureOf, type FixtureId } from "./rules/fixtures";
+import { devFixtures } from "./study";
+import { romans } from "./view/hud";
+
+const el = (id: string) => document.getElementById(id)!, game = el("game");
+const title = document.title, scenarioIds = [undefined, ...fixtureIds];
+
+// What the page is doing. Online, the fight goes on behind a pause.
+export type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
+
+export interface Occasion {
+  mode: Mode;
+  online: boolean;
+  // How the run stands, for under the title.
+  tally: string;
+  // The run that waits behind the title.
+  saved?: Checkpoint;
+  // A link brought the player here to join somebody.
+  invited: boolean;
+  // A shared run can be taken up again.
+  again?: "Rejoin" | "Continue";
+}
+interface Actions {
+  launch(): void;
+  toggle(): void;
+  toTitle(): void;
+  rejoin(): void;
+  // Somebody picked what to play, and meant it.
+  start(scenario: FixtureId | undefined): void;
+}
+
+// The title, the pause menu and the dialogs, which know the game only by what
+// they are told.
+export class Menus {
+  private readonly action = el("action") as HTMLButtonElement;
+  private readonly pause = el("pause") as HTMLButtonElement;
+  private readonly scenarios = el("scenario-dialog") as HTMLDialogElement;
+  private readonly replacing = el("replace-run") as HTMLDialogElement;
+  private readonly settings = el("settings") as HTMLDialogElement;
+  private occasion?: Occasion;
+  private pending?: { scenario: FixtureId | undefined };
+  // Which one is being played now.
+  scenario?: FixtureId;
+
+  constructor(private readonly actions: Actions, sound: GameSound) {
+    const { action, pause, scenarios, replacing, settings } = this;
+    action.onclick = actions.launch;
+    pause.onclick = actions.toggle;
+    el("main-menu").onclick = actions.toTitle;
+    el("rejoin").onclick = actions.rejoin;
+    el("new-run").onclick = () => this.askForNew();
+    el("cancel-scenario").onclick = () => scenarios.close();
+    for (const dialog of [scenarios, replacing, settings]) dialog.onkeydown = e => e.stopPropagation();
+    replacing.onclose = () => {
+      const { pending } = this;
+      this.pending = undefined;
+      if (replacing.returnValue === "replace" && pending && this.midway) actions.start(pending.scenario);
+    };
+    if (devFixtures) for (const scenario of scenarioIds) {
+      const button = document.createElement("button");
+      button.textContent = fixtureOf(scenario).label;
+      button.onclick = () => {
+        scenarios.close();
+        this.choose(scenario);
+      };
+      el("scenario-options").append(button);
+    }
+    this.wireSettings(sound);
+  }
+  // Something else is asking for the player's attention.
+  get busy() { return !!game.dataset.boot || this.replacing.open || this.scenarios.open || this.settings.open; }
+  private get midway() { const mode = this.occasion?.mode; return mode === "menu" || mode === "paused"; }
+
+  // ---- Choosing what to play
+  askForNew() {
+    if (!devFixtures) { this.choose(this.scenario); return; }
+    for (const [i, button] of el("scenario-options").querySelectorAll("button").entries())
+      button.autofocus = scenarioIds[i] === this.scenario;
+    this.scenarios.showModal();
+  }
+  private choose(scenario: FixtureId | undefined) {
+    if (!this.midway) { this.actions.start(scenario); return; }
+    this.pending = { scenario };
+    el("replace-message").textContent = "Starting " + (scenario ? "the " + fixtureOf(scenario).label + " fixture" : "a new game") +
+      " will overwrite your current run on " + this.occasion!.tally.split(" · ")[0].replace("Wave", "wave") + ".";
+    this.replacing.returnValue = "cancel";
+    this.replacing.showModal();
+  }
+
+  // ---- What stands on the page
+  show(occasion: Occasion) {
+    this.occasion = occasion;
+    const { mode, online, tally, saved, invited, again } = occasion, { action, pause } = this;
+    game.dataset.mode = mode;
+    const newRun = el("new-run");
+    newRun.hidden = mode !== "menu" && !saved && !(devFixtures && mode === "paused" && !online);
+    newRun.textContent = mode === "paused" ? "Restart scenario" : "New game";
+    el("main-menu").hidden = mode !== "paused" && mode !== "dead";
+    el("overlay").hidden = mode === "playing" || mode === "dying";
+    pause.disabled = mode !== "playing" && mode !== "paused";
+    pause.textContent = mode === "paused" ? "▷" : "Ⅱ";
+    pause.setAttribute("aria-label", mode === "paused" ? "Resume game" : "Pause game");
+    if (mode === "playing" || mode === "dying") {
+      action.blur();
+      return;
+    }
+    el("main-menu").textContent = online ? "Leave the game" : "Main menu";
+    document.querySelector("h1")!.textContent = mode === "paused" && !online ? title + " paused" : title;
+    this.say(online && mode === "paused" ? "The fight goes on while this menu is open." : mode !== "ready" ? tally
+      : saved ? "Wave " + romans(saved.wave) + " · " + saved.kills + " slain" : "");
+    action.textContent = mode === "dead" ? "Play again?" : mode === "paused" || mode === "menu" ? "Resume game"
+      : saved ? "Continue" : invited ? "Join the game" : "New game";
+    this.offer(again);
+  }
+  offer(again?: string) {
+    el("rejoin").hidden = !again;
+    if (again) el("rejoin").textContent = again;
+  }
+  say(text: string) { el("subtitle").textContent = text; }
+
+  // ---- Sound and settings
+  private wireSettings(sound: GameSound) {
+    const { settings } = this, toggle = el("sound-toggle") as HTMLButtonElement;
+    const showPreference = () => {
+      if (sound.awaitingPlayback) {
+        toggle.textContent = sound.score && sound.volume.music && sound.volume.game ? "Play music" : "Play sound";
+        toggle.removeAttribute("aria-pressed");
+        toggle.removeAttribute("aria-label");
+        return;
+      }
+      toggle.textContent = sound.enabled ? "Sound on" : "Sound off";
+      toggle.setAttribute("aria-label", "Game sound");
+      toggle.setAttribute("aria-pressed", String(sound.enabled));
+    };
+    sound.onPlaybackChange = showPreference;
+    toggle.onclick = () => {
+      if (sound.awaitingPlayback) sound.unlock();
+      else sound.toggle();
+      showPreference();
+    };
+    showPreference();
+    el("settings-open").onclick = () => settings.showModal();
+    const air = el("creature-air") as HTMLInputElement;
+    air.checked = sound.creatureAirEnabled;
+    air.onchange = () => sound.setCreatureAir(air.checked);
+    for (const channel of ["game", "effects", "music"] as const) {
+      const control = el("volume-" + channel) as HTMLInputElement;
+      const output = settings.querySelector(`output[for="${control.id}"]`) as HTMLOutputElement;
+      control.value = String(sound.volume[channel]);
+      output.value = control.value + "%";
+      control.oninput = () => {
+        sound.setVolume(channel, control.valueAsNumber);
+        output.value = control.value + "%";
+      };
+    }
+    // The sound button handles its own click. Unlocking on pointerdown there
+    // would turn the same tap into a mute when the click reaches the button.
+    onAudioInput(event => { if (event.target !== toggle) sound.unlock(); });
+  }
+}

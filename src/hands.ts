@@ -2,7 +2,7 @@ import { Vector2 } from "three";
 import type { Controls } from "./input";
 import { pistolAiming } from "./rules/arsenal";
 import type { Fighter } from "./rules/fighter";
-import type { Act, Input, View } from "./rules/input";
+import type { Act, Input, Score, View } from "./rules/input";
 import { now } from "./rules/time";
 import { AttackCircle } from "./whirlwind";
 
@@ -21,7 +21,9 @@ export class Hands {
   private readonly circle = new AttackCircle();
   private readonly way = new Vector2();
   // A mouse aims from the fighter, wherever the pointer is.
-  pointing?: () => Vector2;
+  pointing?: () => Vector2 | undefined;
+  // What the music would like the rules to wait for.
+  score?: () => Score | undefined;
   constructor(private readonly eyes: Eyes, private readonly me: () => Fighter | undefined) {}
 
   push(act: Act) {
@@ -65,13 +67,13 @@ export class Hands {
   // Everything since the last tick.
   read(controls: Controls): Input {
     const { yaw } = this.eyes, { x, y } = controls.movement(this.way), c = Math.cos(yaw), s = Math.sin(yaw);
-    const { acts } = this;
+    const { acts } = this, score = this.score?.();
     this.acts = [];
     let sight: number | undefined;
     if (this.me()?.has("wheellock")) {
       const mouse = this.pointing?.(), at = mouse ?? controls.blade;
       if (at.lengthSq() > (mouse ? 64 : .04)) sight = this.eyes.heading(at.x, at.y);
     }
-    return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }), view: this.eyes.view(), acts };
+    return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }), view: this.eyes.view(), acts, ...(score && { score }) };
   }
 }

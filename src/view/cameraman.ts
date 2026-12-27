@@ -63,6 +63,8 @@ export class Cameraman implements Eyes {
     const { stage: { camera, target }, yaw } = this, { position: p } = camera;
     return { eye: [p.x, p.y, p.z], look: [target.x, target.y, target.z], fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw };
   }
+  // Where something is in the picture, from -1 to 1 each way.
+  project(at: T.Vector3) { return at.project(this.stage.camera); }
   // Unproject a screen direction at the player's feet using the camera that
   // drew the last frame, including follow lag and ground foreshortening.
   heading(x: number, y: number) {

@@ -13,6 +13,7 @@ import { Wardrobe, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed, type RunPose } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { Handover } from "../rewardFitting";
+import { blast } from "../rules/arsenal";
 import { maxHealth, type Fighter } from "../rules/fighter";
 import { Bomb, flying, type Seat } from "../rules/schema";
 import { step as tickSeconds } from "../rules/time";
@@ -32,6 +33,8 @@ export interface Moment {
   // last two ticks.
   now: number;
   between: number;
+  // Nobody has begun yet. Everyone stands where they are, and breathes.
+  idle?: boolean;
 }
 // What happened by the last tick is shown a little later. Add this to an age.
 export const behind = ({ between }: Moment) => (between - 1) * tickSeconds;
@@ -71,7 +74,9 @@ export class FighterView {
   private readonly absence = new Absence(() => [this.figure.root, this.fairy.root]);
   private readonly cape: T.Object3D;
   private handover?: Handover;
-  private seen = true;
+  // In the picture, and in this run at all.
+  private seen = false;
+  present = false;
   private skidding = false;
   private nextSplash = 0;
   private nextRustle = 0;
@@ -105,10 +110,15 @@ export class FighterView {
     scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
   }
   get clock() { return this.stage.clock; }
+  // What flares up around them now and then, for the shader compiler.
+  get effects() {
+    const { slamWave, healing, steam, kit: { bombs: { burst } } } = this;
+    return [slamWave.mesh, healing.sparks, burst.smoke, burst.shards, burst.nails, steam.mesh];
+  }
   get visible() { return this.figure.root.visible; }
 
   // Another run, or another place: nothing that clings to them comes along.
-  reset(at: T.Vector3, blast?: Blast, fairyToo = true) {
+  reset(at: T.Vector3, fairyToo = true) {
     this.track.forget();
     this.handover = undefined;
     this.at.copy(at);
@@ -117,20 +127,20 @@ export class FighterView {
     this.steam.reset();
     this.slamWave.reset();
     this.healing.finish();
-    this.kit.bombs.reset(blast);
+    this.kit.bombs.reset(blast());
     this.kit.sync({ has: () => false });
     for (const wake of this.wakes) wake.reset();
     this.figure.injuries!.setHealth(maxHealth);
     this.wokenFor = Infinity;
     this.absence.clear();
-    this.seen = true;
+    this.seen = this.present = true;
     this.figure.root.visible = this.fairy.root.visible = true;
     if (fairyToo) this.fairy.reset(at);
   }
   // Nobody plays this fighter any more.
   hide() {
     this.absence.clear();
-    this.seen = this.figure.root.visible = this.fairy.root.visible = false;
+    this.seen = this.present = this.figure.root.visible = this.fairy.root.visible = false;
     this.fairy.root.position.copy(below);
     this.healing.finish();
     this.slamWave.reset();
@@ -153,6 +163,7 @@ export class FighterView {
     this.figure.injuries!.setHealth(f.health);
     if (!this.dressing(f, moment)) {
       this.track.lay(this.figure, between);
+      if (moment.idle) this.figure.animate(this.clock, 0, -1, 1, 0);
       this.settleCloth(f.run.stride, f.gait.glide, f.knocked?.rollProgress);
     }
     this.figure.root.updateMatrixWorld(true);

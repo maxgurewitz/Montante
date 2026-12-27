@@ -39,6 +39,12 @@ export class LiftView {
     haunt(ghost);
     return ghost;
   }
+  // Its lamp changes the shaders of everything around it, so let them be
+  // built with the lift in the picture.
+  async rehearse(build: () => Promise<unknown>) {
+    this.stage.scene.add(this.own.root);
+    try { await build(); } finally { this.own.close(); }
+  }
   // Which fighter this browser plays decides which lift is whose.
   seat(mine: Seat, shared: boolean) {
     this.clear();

@@ -5,7 +5,7 @@ import { listen } from "./rules/effects";
 import { idle, looked, repeat, settle, type Input } from "./rules/input";
 import { watchPoses } from "./rules/posing";
 import { arena, Clock, type Seat } from "./rules/schema";
-import { step } from "./rules/time";
+import { setTime, step } from "./rules/time";
 import { type Bytes, type Played } from "./wire";
 
 // What the screen gives to a game, and takes from it.
@@ -31,6 +31,7 @@ export interface Session {
   // How far the clock is between the newest two ticks, from 0 to 1.
   readonly between: number;
   frame(seconds: number): void;
+  rest?(): void;
 }
 // After a long pause, let the time go instead of racing through it.
 const longestFrame = .2;
@@ -98,7 +99,8 @@ export class SharedSession implements Session {
   // How far ahead of the room's news this browser is playing.
   get ahead() { return this.playedTo - this.confirmedTo; }
 
-  begin(state: Bytes) {
+  // `arrive` is called with the new state entered, before it is played on.
+  begin(state: Bytes, arrive: () => void) {
     this.verified.load(state).enter();
     this.confirmedTo = this.playedTo = Clock.of(arena).tick;
     this.news = [];
@@ -109,9 +111,13 @@ export class SharedSession implements Session {
     this.game.copy(this.verified);
     this.lost = false;
     this.time = 0;
+    this.look();
+    arrive();
     // A first guess at the way there and back. The room's answers tune it.
     this.run(6);
   }
+  // Back to the game on the screen, at the time that it shows.
+  private look() { this.game.enter(); setTime(Clock.of(arena).tick - 1); }
   // The run is over for this player. Whatever else the room says can wait for
   // the next one.
   rest() { this.lost = true; this.news = []; }
@@ -123,9 +129,8 @@ export class SharedSession implements Session {
   }
 
   frame(seconds: number) {
-    if (this.lost) return;
-    this.confirm();
-    if (this.lost) return;
+    if (!this.lost) this.confirm();
+    if (this.lost) { this.look(); return; }
     this.pace();
     this.time += Math.min(longestFrame, seconds) * this.rate;
     let ticks = Math.floor(this.time / step);
@@ -179,6 +184,7 @@ export class SharedSession implements Session {
     this.news = [];
     if (!right || this.playedTo < this.confirmedTo) this.replay();
     else cues.resume();
+    this.look();
     cues.flush();
     cues.settle(this.confirmedTo);
   }
@@ -194,7 +200,7 @@ export class SharedSession implements Session {
     game.copy(verified);
     this.playedTo = this.confirmedTo;
     while (this.playedTo < until) this.predict(this.mine.get(this.playedTo) ?? idle(), this.playedTo === until - 1);
-    game.enter();
+    this.look();
     screen.shown();
   }
   private predict(input: Input, newest: boolean) {
@@ -204,7 +210,7 @@ export class SharedSession implements Session {
     this.playedTo++;
   }
   private run(ticks: number) {
-    if (!ticks) { this.game.enter(); return; }
+    if (!ticks) { this.look(); return; }
     const first = this.playedTo, fresh: Input[] = [];
     for (let i = 0; i < ticks; i++) {
       const input = settle(this.screen.read());

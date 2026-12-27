@@ -27,8 +27,6 @@ export type Act =
 
 // A game on one machine can wait for its music. Shared games never do.
 export interface Score {
-  // How long a boss takes to walk in.
-  entrance?: number;
   // Let the bar finish before the next wave, then start it this early.
   hold?: boolean;
   lead?: number;
@@ -73,7 +71,7 @@ export function settle(input: Input): Input {
       const settled = { ...act } as Record<string, unknown>;
       for (const key in settled) if (typeof settled[key] === "number") settled[key] = round(settled[key] as number);
       return settled as Act;
-    }) };
+    }), ...(input.score && { score: input.score }) };
 }
 
 // Whether a tick depended on where a player was looking. Most don't.
