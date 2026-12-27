@@ -1,6 +1,7 @@
 import { MathUtils, Vector3, type Object3D } from "three";
 import { enemyWindupScale } from "./bestiary";
 import { StumbleSteps } from "./stumble";
+import { extend, num, vec3 } from "./rules/columns";
 
 export interface StaggerImpact {
   knockback: number;
@@ -55,12 +56,15 @@ export function advanceAttack(phase: number, dt: number, duration: number, relea
 
 const up = new Vector3(0, 1, 0);
 
-export class HeavyStumble extends StumbleSteps {
-  readonly blade = new Vector3();
-  readonly grip = new Vector3();
+const heavySteps = [.135, .30, .49, .70, .88];
+export class HeavyStumble extends extend(StumbleSteps, { blade: vec3(), grip: vec3(), knockback: num(), recovery: num() }) {
+  get contacts() { return heavySteps; }
+  get stepHeight() { return .22; }
 
-  constructor(readonly attack: StaggerImpact, tip: Object3D, heel: Object3D, root: Object3D) {
-    super([.135, .30, .49, .70, .88], .22);
+  constructor(attack: StaggerImpact, tip: Object3D, heel: Object3D, root: Object3D) {
+    super();
+    this.knockback = attack.knockback;
+    this.recovery = attack.recovery;
     const hand = heel.parent!;
     this.blade.subVectors(tip.getWorldPosition(new Vector3()), heel.getWorldPosition(new Vector3()))
       .normalize().applyAxisAngle(up, -root.rotation.y);
@@ -69,6 +73,6 @@ export class HeavyStumble extends StumbleSteps {
 
   distance(t: number) {
     const u = MathUtils.clamp(t / .86, 0, 1);
-    return this.attack.knockback * (1 - (1 - u) ** 1.48);
+    return this.knockback * (1 - (1 - u) ** 1.48);
   }
 }

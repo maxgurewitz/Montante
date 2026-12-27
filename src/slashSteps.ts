@@ -4,46 +4,25 @@ import { humanFit } from "./humanFit";
 import { cutProgress, sprintSpeed, stanceFraction } from "./motion";
 import { groundY } from "./world";
 import type { WheelingStroke } from "./wheelingStroke";
+import { choice, fixed, flag, group, maybe, num, optional, part, struct, vec3 } from "./rules/columns";
 
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
 const passLength = .48;
 const up = new Vector3(0,1,0);
 
-export class SlashSteps {
-  lead = 0;
-  braceFoot = 0;
-  coil = 0;
-  drive = 0;
-  catch = 0;
-  landed?: number;
-  readonly pivotFeet=new PivotSteps();
-  pivotWeight=0;
-  private pivotAge=0;
-  private pivotTravel=0;
-  private stepScale=1.9;
-  private adjustment=0;
-  private pivotYaw=0;
-  private pivotDirection=0;
-  private pivotState: "turning" | "landing" | "landed" = "turning";
-  private beatStart = 0;
-  private beatEnd = 0;
-  private beatOffset = 0;
-  private entrySpeed = 0;
-  private standingPass = false;
-  private pass?: WheelingStroke;
-  private readonly plan = { toes: [new Vector3(), new Vector3()], steps: 0, weight: 0 };
-  private readonly toes = [new Vector3(), new Vector3()];
-  private readonly strideToes = [new Vector3(), new Vector3()];
-  private readonly planted = [false, false];
-  private readonly lastContact = [-Infinity, -Infinity];
-  private time = 0;
-  private readonly drift = [new Vector3(), new Vector3()];
-  private readonly applied = [new Vector3(), new Vector3()];
-  private readonly point = new Vector3();
-  private readonly sole = new Quaternion();
-  private readonly angles = new Euler(0, 0, 0, "YXZ");
+const plan = { toes: [new Vector3(), new Vector3()], steps: 0, weight: 0 };
+const point = new Vector3(), sole = new Quaternion(), angles = new Euler(0, 0, 0, "YXZ");
 
+export class SlashSteps extends struct({
+  lead: num(), braceFoot: num(), coil: num(), drive: num(), catch: num(), landed: maybe(),
+  pivotFeet: part(PivotSteps), pivotWeight: num(), pivotAge: num(), pivotTravel: num(), stepScale: num(1.9),
+  adjustment: num(), pivotYaw: num(), pivotDirection: num(), pivotState: choice("turning", "landing", "landed"),
+  beatStart: num(), beatEnd: num(), beatOffset: num(), entrySpeed: num(), standingPass: flag(),
+  pass: optional(group({ phase: num(), stepHeading: num() })),
+  toes: fixed(vec3(), 2), strideToes: fixed(vec3(), 2), planted: fixed(flag(), 2), lastContact: fixed(num(-Infinity), 2),
+  time: num(), drift: fixed(vec3(), 2), applied: fixed(vec3(), 2),
+}) {
   begin(boots: readonly Object3D[], phase: number, speed: number, side: number, continuing = false) {
     this.entrySpeed = speed;
     this.standingPass = speed < .025;
@@ -70,7 +49,7 @@ export class SlashSteps {
     const direction=Math.sign(turn);
     if(this.pivotDirection===direction && this.pivotWeight>.05)return;
     this.pivotDirection=direction;
-    this.pass=wheel?.passing ? wheel : undefined;
+    this.pass=wheel?.passing ? {phase:wheel.phase,stepHeading:wheel.stepHeading} : undefined;
     // The full spin needs a drive, a transfer and a braking plant. Two
     // contacts would leave the same toe planted for over half a revolution.
     // The rear step changes facing in two contacts. Leave the last part
@@ -92,7 +71,8 @@ export class SlashSteps {
     if (!wheel) this.releaseContacts();
   }
 
-  updatePivot(root:Object3D,dt:number,active:boolean,openStance = 0) {
+  updatePivot(root:Object3D,dt:number,active:boolean,openStance = 0,wheel?: WheelingStroke) {
+    if(this.pass && wheel?.passing)this.pass={phase:wheel.phase,stepHeading:wheel.stepHeading};
     if(!this.pivotDirection || dt<=0)return;
     const delta=root.rotation.y-this.pivotYaw;
     const travel=Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)));
@@ -128,15 +108,15 @@ export class SlashSteps {
       for (let i=0;i<2;i++) {
         const sign=i ? 1 : -1;
         const leading=sign===this.pivotDirection;
-        this.plan.toes[i].set(sign*(leading ? .31 : .26),0,(leading ? -.365 : .095)-remaining)
+        plan.toes[i].set(sign*(leading ? .31 : .26),0,(leading ? -.365 : .095)-remaining)
           .applyAxisAngle(up,planned.stepHeading).add(root.position).setY(groundY);
       }
-      this.plan.steps=MathUtils.clamp((planned.phase-.15)/.21,0,2);
-      this.plan.weight=1-MathUtils.smoothstep(this.entrySpeed,0,1.8);
+      plan.steps=MathUtils.clamp((planned.phase-.15)/.21,0,2);
+      plan.weight=1-MathUtils.smoothstep(this.entrySpeed,0,1.8);
     }
     feet.update(root,this.pivotAge,this.stepScale*this.pivotTravel,this.pivotDirection,opening,landing,
-      planned ? 1-.28*this.plan.weight : sweep,planned ? this.plan : undefined);
-    if (planned && this.plan.steps===2) this.pivotState="landed";
+      planned ? 1-.28*plan.weight : sweep,planned ? plan : undefined);
+    if (planned && plan.steps===2) this.pivotState="landed";
     // The stance underneath a fully committed pivot must forget its old
     // world anchors. Reusing a toe from before the turn stretches the knee
     // as the gait regains control of the ankle.
@@ -249,7 +229,7 @@ export class SlashSteps {
     target.y += (.135 + .035 * Number(leading)) * lift * still;
     foot.pitch += still * lift * (leading ? -.30 : -.42);
     const grounded = MathUtils.lerp(Number(cycle < stance), Number(step === 0 || step === 1), still) >= .5;
-    const toe = this.point.copy(ball).applyQuaternion(this.sole.setFromEuler(this.angles.set(foot.pitch,soleYaw,0)))
+    const toe = point.copy(ball).applyQuaternion(sole.setFromEuler(angles.set(foot.pitch,soleYaw,0)))
       .add(target);
     root.localToWorld(toe);
     if (grounded) {

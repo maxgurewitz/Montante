@@ -1,4 +1,5 @@
 import { MathUtils, Vector2, Vector3, type Matrix4 } from "three";
+import { flag, group, maybe, num, optional, struct, vec2 } from "./rules/columns";
 
 const swingSpeed = MathUtils.degToRad(1000);
 export const swordSpeedLimit = MathUtils.degToRad(1400);
@@ -34,12 +35,9 @@ export function strikeTurn(facing: number, heading: number, side: number, speed:
 
 // Measure drag from the press that started this cut. Unwrapping the input
 // keeps a circle across the back of the fighter from flipping the correction.
-export class StrokeAim {
-  private bearing = 0;
-  private previous = 0;
-  private travel = 0;
-  private bodySweep = false;
-  private sweepEnd?: number;
+export class StrokeAim extends struct({
+  bearing: num(), previous: num(), travel: num(), bodySweep: flag(), sweepEnd: maybe(),
+}) {
   get turning() { return this.bodySweep; }
   get sweepDirection() { return Math.sign(this.travel); }
   get bodyHeading() { return this.bearing + (this.sweepEnd ?? this.travel); }
@@ -77,34 +75,27 @@ function approachSpeed(error: number, acceleration: number, dt: number) {
   return Math.sign(error) * (Math.sqrt(step * step + 2 * acceleration * Math.abs(error)) - step);
 }
 
-export class SwingRedirect {
-  yaw: number;
-  pitch: number;
-  readonly velocity: Vector2;
-  private readonly change = new Vector2();
-  private target = 0;
-  private pivot?: { start: number; goal: number; grip: number; pitch: number; releasing: boolean };
+const change = new Vector2();
+export class SwingRedirect extends struct({
+  yaw: num(), pitch: num(), velocity: vec2(), target: num(),
+  pivot: optional(group({ start: num(), goal: num(), grip: num(), pitch: num(), releasing: flag() })),
+  strokeDirection: num(), strokeStart: num(), furthest: num(), nextBearing: maybe(),
+  burstPass: num(-1), burstAge: num(Infinity), pass: num(), braking: num(), flank: num(1), age: num(),
+  done: flag(), pivotRate: num(), entrySpin: num(),
+}) {
   get bodyTurn() { return !!this.pivot; }
-  private strokeDirection = 0;
-  private strokeStart: number;
-  private furthest: number;
-  private nextBearing?: number;
   get awaitingCatch() { return this.nextBearing !== undefined; }
-  private burstPass = -1;
-  private burstAge = Infinity;
-  pass = 0;
-  braking = 0;
-  flank = 1;
-  age = 0;
-  done = false;
 
-  constructor(heel: Matrix4, momentum: Vector2, public pivotRate: number, readonly entrySpin = 0, outgoing = 0) {
+  constructor(heel: Matrix4, momentum: Vector2, pivotRate: number, entrySpin = 0, outgoing = 0) {
+    super();
+    this.pivotRate = pivotRate;
+    this.entrySpin = entrySpin;
     const edge = new Vector3(0, 1, 0).transformDirection(heel);
     this.yaw = Math.atan2(edge.x, -edge.z);
     this.strokeStart = this.furthest = this.yaw;
     this.strokeDirection = outgoing;
     this.pitch = Math.atan2(edge.y, Math.hypot(edge.x, edge.z));
-    this.velocity = momentum.clone();
+    this.velocity.copy(momentum);
   }
 
   turnWithBody(facing: number, travel: number, held: boolean) {
@@ -224,16 +215,16 @@ export class SwingRedirect {
         carryRate = -this.pivotRate;
       }
       const catchTorque = torque * (1 - .53 * follow);
-      this.change.set(carryRate+approachSpeed(bladeGoal - this.yaw, acceleration*catchTorque, dt),
+      change.set(carryRate+approachSpeed(bladeGoal - this.yaw, acceleration*catchTorque, dt),
         approachSpeed(pitch - this.pitch, acceleration, dt)).clampLength(0, maxSpeed);
       // Catch the falling tip even during a hard horizontal reversal. Reserve
       // torque for the turn so both components respond on the input frame.
       const impulse = acceleration * dt;
-      const tilt = MathUtils.clamp(this.change.y-this.velocity.y,-.76*impulse,.76*impulse);
-      const reversing = this.change.x * this.velocity.x < 0;
+      const tilt = MathUtils.clamp(change.y-this.velocity.y,-.76*impulse,.76*impulse);
+      const reversing = change.x * this.velocity.x < 0;
       // Catch the added speed before the far guard. A player-commanded
       // reversal still has to brake the full incoming momentum.
-      const catching = this.burstAge < 2*burstDuration && this.burstPass===this.pass && speed>Math.abs(this.change.x);
+      const catching = this.burstAge < 2*burstDuration && this.burstPass===this.pass && speed>Math.abs(change.x);
       // Catch the brief strike peak firmly with the whole body, then let the
       // remaining weight run into the plant before powering the backhand.
       const peakCatch = 1 + 5 * MathUtils.smoothstep(Math.abs(this.velocity.x), .50*swingSpeed, 1.10*swingSpeed);
@@ -241,7 +232,7 @@ export class SwingRedirect {
       const turn = Math.sqrt(impulse*impulse-tilt*tilt) * response;
       const load = MathUtils.clamp(this.velocity.x / swingSpeed,-1,1) * (reversing ? 1 : follow);
       this.braking = MathUtils.damp(this.braking,load,12,dt);
-      this.velocity.x += MathUtils.clamp(this.change.x-this.velocity.x,-turn,turn);
+      this.velocity.x += MathUtils.clamp(change.x-this.velocity.x,-turn,turn);
       this.velocity.y += tilt;
       this.velocity.clampLength(0,swordSpeedLimit);
       this.yaw += this.velocity.x * dt;

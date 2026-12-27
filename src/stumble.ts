@@ -1,12 +1,14 @@
 import { MathUtils, Vector2, Vector3, type Object3D } from "three";
 import { humanFit } from "./humanFit";
 import { sprintSpeed } from "./motion";
+import { extend, fixed, group, list, num, struct, vec2, vec3 } from "./rules/columns";
 
-export abstract class StumbleSteps {
-  constructor(private readonly contacts: readonly number[], private readonly stepHeight: number) {}
+export abstract class StumbleSteps extends struct({
+  footprints: list(group({ foot: num(), from: vec3(), to: vec3(), start: num(), end: num() }), 5), ankles: fixed(vec3(), 2),
+}) {
+  abstract get contacts(): readonly number[];
+  abstract get stepHeight(): number;
   abstract distance(t: number): number;
-  private footprints: { foot: number; from: Vector3; to: Vector3; start: number; end: number }[] = [];
-  readonly ankles = [new Vector3(), new Vector3()];
   get planted() { return this.footprints.length > 0; }
 
   protected footTarget(root: Object3D, direction: Vector2, distance: number, lateral: number) {
@@ -34,12 +36,12 @@ export abstract class StumbleSteps {
   // Each ankle stays at its world contact until the opposite boot catches
   // the weight. The final short step gathers the trailing foot under the hips.
   feet(t: number, root: Object3D) {
-    const step = this.footprints.find(s => t < s.end) ?? this.footprints[this.footprints.length - 1];
+    const step = this.footprints.find(s => t < s.end) ?? this.footprints.at(-1)!;
     const u = MathUtils.clamp((t - step.start) / (step.end - step.start), 0, 1);
     const lift = Math.sin(Math.PI * u);
     const other = 1 - step.foot;
     const index = this.footprints.indexOf(step);
-    this.ankles[other].copy(index ? this.footprints[index - 1].to : this.footprints[1].from);
+    this.ankles[other].copy(index ? this.footprints.slots[index - 1].to : this.footprints.slots[1].from);
     this.ankles[step.foot].lerpVectors(step.from, step.to, MathUtils.smoothstep(u, 0, 1));
     this.ankles[step.foot].y += this.stepHeight * (1 - .32 * index / (this.contacts.length - 1)) * lift;
     for (const ankle of this.ankles) root.worldToLocal(ankle);
@@ -49,23 +51,21 @@ export abstract class StumbleSteps {
 
 // A shallow hit skips off the bark. On a square hit the runner first steps
 // sideways along the rounded trunk, then leaves it on a forward diagonal.
-export class ObstacleStumble extends StumbleSteps {
-  readonly duration: number;
-  readonly strength: number;
-  readonly entrySpeed: number;
-  readonly heading = new Vector2();
-  private readonly offset = new Vector2();
-  private readonly delta = new Vector2();
-  private traveled = 0;
-  private catchSpeed: number;
-  private readonly exitFraction: number;
-  private readonly arcAngle: number;
-  private readonly releaseAngle: number;
+const delta = new Vector2(), obstacleSteps = [.38, .82];
+export class ObstacleStumble extends extend(StumbleSteps, {
+  duration: num(), strength: num(), entrySpeed: num(), heading: vec2(), offset: vec2(), traveled: num(), catchSpeed: num(),
+  exitFraction: num(), arcAngle: num(), releaseAngle: num(), normal: vec2(), tangent: vec2(), radius: num(), lift: num(),
+}) {
+  get contacts() { return obstacleSteps; }
+  get stepHeight() { return this.lift; }
 
-  private constructor(private readonly normal: Vector2, private readonly tangent: Vector2,
-    private readonly radius: number, speed: number, incidence: number, surfaceVelocity?: Vector2) {
+  private constructor(normal: Vector2, tangent: Vector2, radius: number, speed: number, incidence: number, surfaceVelocity?: Vector2) {
+    super();
+    this.normal.copy(normal);
+    this.tangent.copy(tangent);
+    this.radius = radius;
     const strength = MathUtils.clamp(speed * incidence / sprintSpeed, 0, 1);
-    super([.38, .82], .065 + .115 * strength);
+    this.lift = .065 + .115 * strength;
     this.strength = .18 + .78 * strength;
     this.duration = .28 + .16 * incidence;
     this.entrySpeed = speed * (.96 - .34 * incidence);
@@ -117,10 +117,10 @@ export class ObstacleStumble extends StumbleSteps {
   }
 
   advance(distance: number) {
-    this.delta.copy(this.offset).negate();
+    delta.copy(this.offset).negate();
     this.traveled += distance;
     this.sample(this.traveled, this.offset, this.heading);
-    return this.delta.add(this.offset);
+    return delta.add(this.offset);
   }
 
   protected override footTarget(root: Object3D, _direction: Vector2, distance: number, lateral: number) {

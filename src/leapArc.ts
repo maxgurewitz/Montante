@@ -1,4 +1,5 @@
 import { MathUtils, Vector2 } from "three";
+import { flag, num, struct } from "./rules/columns";
 
 // Vertical flight in metres. The cloak catches air on descent, so opening it
 // late brakes an existing fall and releasing it restores ordinary gravity.
@@ -13,19 +14,14 @@ export function slamRadius(peak: number) {
 // The inner three quarters deal damage. The outer quarter staggers.
 export const slamDamageFraction = .75;
 
-export class LeapArc {
-  height = 0;
-  peak = 0;
-  age = 0;
-  doubled = false;
-  glide = 0;
-  glideSeconds = 0;
-  kickAge = Infinity;
-  vy: number;
-  readonly duration: number;
-  private launchSpeed: number;
-
-  constructor(readonly rise: number, readonly feathered: boolean) {
+export class LeapArc extends struct({
+  height: num(), peak: num(), age: num(), doubled: flag(), glide: num(), glideSeconds: num(), kickAge: num(Infinity),
+  vy: num(), duration: num(), launchSpeed: num(), rise: num(), feathered: flag(),
+}) {
+  constructor(rise: number, feathered: boolean) {
+    super();
+    this.rise = rise;
+    this.feathered = feathered;
     this.vy = this.launchSpeed = Math.sqrt(2 * gravity * rise);
     this.duration = 2 * this.vy / gravity;
   }

@@ -2,6 +2,7 @@ import { MathUtils, Vector3, type Object3D } from "three";
 import { StumbleSteps } from "./stumble";
 import { WhirlwindEntry } from "./whirlwindEntry";
 import { PivotSteps } from "./pivotSteps";
+import { extend, flag, num, part, struct, vec3 } from "./rules/columns";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 7.5;
@@ -49,23 +50,11 @@ export class AttackCircle {
   }
 }
 
-export class Whirlwind {
-  readonly entryPose = new WhirlwindEntry();
-  readonly feet = new PivotSteps();
-  flank = 1;
-  bearing = 1.25;
-  supportFoot = 1;
-  readonly plant = new Vector3();
-  carryStep = 0;
-  private incomingYawSpeed = 0;
-  active=false;
-  direction=1;
-  age=0;
-  angle=0;
-  private readyAt=-Infinity;
-  private brakeAt=0;
-  private released=false;
-  private entryRate=1;
+export class Whirlwind extends struct({
+  entryPose: part(WhirlwindEntry), feet: part(PivotSteps), flank: num(1), bearing: num(1.25), supportFoot: num(1),
+  plant: vec3(), carryStep: num(), incomingYawSpeed: num(), active: flag(), direction: num(1), age: num(), angle: num(),
+  readyAt: num(-Infinity), brakeAt: num(), released: flag(), entryRate: num(1),
+}) {
   private get gatherTime() { return gather/this.entryRate; }
   private get brakeTime() { return brake/this.entryRate; }
   get entryAge() { return this.age*this.entryRate; }
@@ -133,7 +122,10 @@ export class Whirlwind {
   reset() { this.active=false;this.age=this.angle=0;this.readyAt=-Infinity;this.entryPose.reset(); }
 }
 
-export class DizzySteps extends StumbleSteps {
-  constructor(private readonly drift:number){super([.34,.77],.14);}
+const dizzySteps = [.34,.77];
+export class DizzySteps extends extend(StumbleSteps, { drift: num() }) {
+  get contacts() { return dizzySteps; }
+  get stepHeight() { return .14; }
+  constructor(drift = 0){super();this.drift=drift;}
   distance(t:number){return this.drift*(1-(1-t)**2);}
 }

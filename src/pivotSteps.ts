@@ -2,18 +2,19 @@ import { Euler, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { humanFit } from "./humanFit";
 import { groundY } from "./world";
 import type { WhirlwindEntry } from "./whirlwindEntry";
+import { fixed, maybe, num, quat, struct, vec3 } from "./rules/columns";
 
 const up = new Vector3(0,1,0);
 // Measured from the ankle to the front of the boot where it bears weight.
 const ball = new Vector3(0,-humanFit.ankleY,-.13);
 
-export class PivotSteps {
-  readonly ankles = [new Vector3(),new Vector3()];
-  readonly soles = [new Quaternion(),new Quaternion()];
-  phase = 0;
-  support = 0;
-  contactEnd = 1;
-  landed?: number;
+const destination = new Vector3(), offset = new Vector3(), soleAngles = new Euler(0,0,0,"YXZ");
+
+export class PivotSteps extends struct({
+  ankles: fixed(vec3(), 2), soles: fixed(quat(), 2), phase: num(), support: num(), contactEnd: num(1), landed: maybe(),
+  steps: num(), angle: num(), age: num(), yaw: num(), firstFoot: num(), beat: num(),
+  lastPosition: vec3(), velocity: vec3(), moving: num(), anchors: fixed(vec3(), 2), lastSupportToe: vec3(),
+}) {
   // The toe is loaded through the middle of stance. Both ends meet at
   // zero so swapping support feet cannot kick the pelvis sideways.
   get supportLoad() {
@@ -21,22 +22,7 @@ export class PivotSteps {
     return Math.sin(Math.PI * stance) ** 2;
   }
 
-  private steps = 0;
-  private angle = 0;
-  private age = 0;
-  private yaw = 0;
-  private firstFoot = 0;
-  private beat = 0;
-  private readonly lastPosition = new Vector3();
-  private readonly velocity = new Vector3();
-  private moving = 0;
   get travelling() { return this.moving > 0; }
-  private readonly anchors = [new Vector3(),new Vector3()];
-  private readonly lastSupportToe = new Vector3();
-  private readonly destination = new Vector3();
-  private readonly offset = new Vector3();
-  private readonly soleAngles = new Euler(0,0,0,"YXZ");
-
   start(root: Object3D, entry: WhirlwindEntry, foot: number) {
     for(let i=0;i<2;i++){
       const toe=this.anchors[i].copy(ball).applyQuaternion(entry.soles[i].last).add(entry.ankles[i].last);
@@ -109,8 +95,8 @@ export class PivotSteps {
     }
     this.beat=beat;
     const free=1-this.support;
-    this.touchdown(this.destination,free,root,direction,yawRate,(1-this.phase)*stepTime,(2-duration)*halfTime,openStance);
-    if (plan) this.destination.lerp(plan.toes[free],plan.weight);
+    this.touchdown(destination,free,root,direction,yawRate,(1-this.phase)*stepTime,(2-duration)*halfTime,openStance);
+    if (plan) destination.lerp(plan.toes[free],plan.weight);
     const sweep=Math.sin(Math.PI*this.phase)**2;
     for(let i=0;i<2;i++){
       const side=i ? 1 : -1, planted=i===this.support;
@@ -126,19 +112,19 @@ export class PivotSteps {
         this.lastSupportToe.copy(toe);
       }else{
         const sweepPhase=MathUtils.smootherstep(this.phase,0,1);
-        toe.lerp(this.destination,MathUtils.lerp(sweepPhase,this.phase,.6*this.moving));
+        toe.lerp(destination,MathUtils.lerp(sweepPhase,this.phase,.6*this.moving));
         // The free leg sweeps outside the planted knee, then gathers underneath.
         const width=(driving ? .40 : .27)*(1-.48*this.moving)*sweepScale;
         const rise=(driving ? .17 : .125)*(.45 + .55*sweepScale);
-        this.offset.set(side*width,rise,-side*direction*.14*sweepScale).multiplyScalar(sweep)
+        offset.set(side*width,rise,-side*direction*.14*sweepScale).multiplyScalar(sweep)
           .applyAxisAngle(up,root.rotation.y);
-        toe.add(this.offset);
+        toe.add(offset);
       }
       root.worldToLocal(toe);
       const heelLift=.06+(planted ? .37*this.phase**2 : .37*(1-this.phase)**2+.14*sweep);
       const toeOut=-side*.18 + direction*.33*(planted ? this.phase-.5 : .5-this.phase);
-      this.soles[i].setFromEuler(this.soleAngles.set(-heelLift,toeOut,0,"YXZ"));
-      toe.sub(this.offset.copy(ball).applyQuaternion(this.soles[i]));
+      this.soles[i].setFromEuler(soleAngles.set(-heelLift,toeOut,0,"YXZ"));
+      toe.sub(offset.copy(ball).applyQuaternion(this.soles[i]));
     }
     this.angle=angle;this.age=age;this.yaw=root.rotation.y;
     this.lastPosition.copy(root.position);

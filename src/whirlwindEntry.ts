@@ -1,35 +1,21 @@
 import { MathUtils, Quaternion, Vector3 } from "three";
+import { fixed, flag, num, part, quat, struct, vec3 } from "./rules/columns";
 
 const blendTime = .30;
 const carryTime = .14;
 
-function point() { return { last: new Vector3(), velocity: new Vector3() }; }
-function rotation() { return { last: new Quaternion(), axis: new Vector3(), speed: 0 }; }
+class PointTrack extends struct({ last: vec3(), velocity: vec3() }) {}
+class TurnTrack extends struct({ last: quat(), axis: vec3(), speed: num() }) {}
+const relative = new Quaternion(), carried = new Quaternion();
 
 // Track the authored targets before limb IK. Blending the wrists and sword in
 // their working spaces lets both hands stay on the hilt throughout the pivot.
-export class WhirlwindEntry {
-  readonly pelvis = point();
-  readonly ankles = [point(), point()];
-  readonly kneePoles = [point(), point()];
-  readonly grip = point();
-  readonly elbow = point();
-  readonly supportElbow = point();
-  readonly hips = rotation();
-  readonly chest = rotation();
-  readonly head = rotation();
-  readonly soles = [rotation(), rotation()];
-  readonly sword = rotation();
-  yawSpeed = 0;
-  private lastYaw = 0;
-  private lastTime = NaN;
-  private sampling = false;
-  private dt = 0;
-  private weight = 0;
-  private travel = 0;
-  private readonly relative = new Quaternion();
-  private readonly carried = new Quaternion();
-
+export class WhirlwindEntry extends struct({
+  pelvis: part(PointTrack), ankles: fixed(part(PointTrack), 2), kneePoles: fixed(part(PointTrack), 2),
+  grip: part(PointTrack), elbow: part(PointTrack), supportElbow: part(PointTrack),
+  hips: part(TurnTrack), chest: part(TurnTrack), head: part(TurnTrack), soles: fixed(part(TurnTrack), 2), sword: part(TurnTrack),
+  yawSpeed: num(), lastYaw: num(), lastTime: num(NaN), sampling: flag(), dt: num(), weight: num(), travel: num(),
+}) {
   reset() { this.lastTime = NaN; this.yawSpeed = 0; }
 
   frame(time: number, yaw: number, age?: number) {
@@ -53,7 +39,7 @@ export class WhirlwindEntry {
     return carryTime * (1 - (1-t)**3) / 3;
   }
 
-  point(track: ReturnType<typeof point>, value: Vector3) {
+  point(track: PointTrack, value: Vector3) {
     if (this.sampling) {
       track.velocity.subVectors(value, track.last).multiplyScalar(this.dt ? 1 / this.dt : 0).clampLength(0, 8);
       track.last.copy(value);
@@ -62,9 +48,9 @@ export class WhirlwindEntry {
     }
   }
 
-  rotation(track: ReturnType<typeof rotation>, value: Quaternion) {
+  rotation(track: TurnTrack, value: Quaternion) {
     if (this.sampling) {
-      const delta = this.relative.copy(track.last).invert().multiply(value);
+      const delta = relative.copy(track.last).invert().multiply(value);
       const sign = delta.w < 0 ? -1 : 1;
       track.axis.set(delta.x * sign, delta.y * sign, delta.z * sign);
       const sine = track.axis.length();
@@ -72,8 +58,8 @@ export class WhirlwindEntry {
       if (sine > 0) track.axis.multiplyScalar(1 / sine);
       track.last.copy(value);
     } else if (this.weight) {
-      this.carried.copy(track.last).multiply(this.relative.setFromAxisAngle(track.axis, track.speed * this.travel));
-      value.slerp(this.carried, this.weight);
+      carried.copy(track.last).multiply(relative.setFromAxisAngle(track.axis, track.speed * this.travel));
+      value.slerp(carried, this.weight);
     }
   }
 }

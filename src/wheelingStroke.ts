@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { leftBladeGuard } from "./swingRedirect";
+import { choice, flag, maybe, num, oneOf, struct, vec3 } from "./rules/columns";
 
 const up = new Vector3(0, 1, 0);
 const tau = 2 * Math.PI;
@@ -149,16 +150,20 @@ function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number,
   return p0 + t * (m0 + t * (3 * (p1 - p0) - 2 * m0 - m1 + t * (2 * (p0 - p1) + m0 + m1)));
 }
 
+// Working room for one hand or blade solve.
+const center = new Vector3(), axis = new Vector3(), grip = new Vector3(), travel = new Vector3(), inverse = new Quaternion();
+
 // One deliberate attack per crossing. At the outside shoulder the horizontal
 // motion turns around, but the blade and hands are already travelling upwards.
-export class WheelingStroke {
-  phase = 0;
-  pass = 0;
-  yawRate = 0;
-  facing: number;
-  private target: number;
+export class WheelingStroke extends struct({
+  phase: num(), pass: num(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: num(),
+  clock: num(), spinStart: num(), spinBearing: num(), spinWeight: num(),
+  attack: choice("falling", "rising", "spinning"), queued: oneOf("falling", "rising", "spinning"),
+  inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),
+  aimLead: num(), aimLeadRate: num(), lastPoseTime: maybe(), lastGrip: vec3(), lastAxis: vec3(), lastEdge: vec3(),
+  roll: num(), rearStep: flag(true),
+}) {
   get aimHeading() { return this.target; }
-  private lowTarget = 0;
   // Follow the target during preparation, then commit through contact
   // even if the enemy is killed or steps out of the way.
   get preparingCut() { return this.phase < .4; }
@@ -172,11 +177,6 @@ export class WheelingStroke {
     // Rising strokes already travel through a low target from below.
     return this.lowTarget * load * (this.rising ? .16 : this.passing ? .72 : 1);
   }
-  private flank: number;
-  private clock = 0;
-  private spinStart = 0;
-  private spinBearing = 0;
-  spinWeight = 0;
   get spinning() { return this.attack === "spinning"; }
   get passing() { return this.rearStep && this.spinning; }
   get turnArc() { return this.passing ? Math.abs(this.spinBearing-this.spinStart) : this.spinning ? tau : 0; }
@@ -193,33 +193,15 @@ export class WheelingStroke {
     const offset = (this.phase - this.contact) / .135;
     return Math.max(0, 1 - offset * offset) ** 2;
   }
-  private attack: Attack;
-  private queued?: Attack;
-  private inputFacing: number;
-  private inputHeading: number;
-  private inputAge = 0;
-  private rate = 0;
-  private linkWeight = 0;
-  private aimLead = 0;
-  private aimLeadRate = 0;
   get chestAim() { return this.aimLead * this.handWeight; }
-  private lastPoseTime?: number;
-  private readonly lastGrip = new Vector3();
-  private readonly lastAxis = new Vector3();
-  private readonly lastEdge = new Vector3();
-  private readonly axis = new Vector3();
-  private readonly grip = new Vector3();
-  private readonly travel = new Vector3();
-  private readonly inverse = new Quaternion();
-  private roll = 0;
   get palmRoll() { return .45 * Math.sin(this.roll); }
-  poseGrip(grip: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
+  poseGrip(wrist: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
     const path = this.passing ? (side>0 ? passingRight : passingLeft)
       : (side > 0 ? fromRight : fromLeft)[this.attack].palms;
-    const center = path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), this.grip);
+    path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), center);
     center.y -= .085 * this.lowCut;
     // IK expects the palm nearest the guard, not the midpoint of the grip.
-    grip.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
+    wrist.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
   }
   // Linked cuts retain the grip, but meet at the same body pose on both
   // sides of a pass boundary, regardless of which stroke comes next.
@@ -228,7 +210,9 @@ export class WheelingStroke {
   }
   get handWeight() { return MathUtils.lerp(this.strokeWeight, 1, this.linkWeight); }
 
-  constructor(facing: number, heading: number, side: number, private readonly rearStep = true) {
+  constructor(facing: number, heading: number, side: number, rearStep = true) {
+    super();
+    this.rearStep = rearStep;
     this.facing = this.inputFacing = this.target = facing;
     this.inputHeading = heading;
     this.flank = side;
@@ -400,23 +384,23 @@ export class WheelingStroke {
     // The rig already solved the hands, ground clearance and body pivot.
     // Measure the outer blade's travel including all three, in the blade frame.
     weapon.updateWorldMatrix(true, false);
-    this.grip.setFromMatrixPosition(weapon.matrixWorld);
-    this.axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
+    grip.setFromMatrixPosition(weapon.matrixWorld);
+    axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
     const dt = time - (this.lastPoseTime ?? time);
     if (dt > 0) {
       const arc = (side > 0 ? fromRight : fromLeft)[this.attack];
-      this.travel.copy(arc.normal);
+      travel.copy(arc.normal);
       if (this.queued) {
         const next = (side > 0 ? fromLeft : fromRight)[this.queued];
-        this.travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
+        travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
       }
-      this.travel.applyAxisAngle(up, this.chestAim).applyQuaternion(this.inverse.copy(basis).invert());
-      const bank = Math.atan2(this.travel.x, this.travel.z);
-      weapon.getWorldQuaternion(this.inverse).invert();
-      const oldEdge = this.travel.copy(this.lastEdge).applyQuaternion(this.inverse);
+      travel.applyAxisAngle(up, this.chestAim).applyQuaternion(inverse.copy(basis).invert());
+      const bank = Math.atan2(travel.x, travel.z);
+      weapon.getWorldQuaternion(inverse).invert();
+      const oldEdge = travel.copy(this.lastEdge).applyQuaternion(inverse);
       const carried = Math.atan2(-oldEdge.z, oldEdge.x);
-      const motion = this.travel.subVectors(this.axis, this.lastAxis).multiplyScalar(.72 * tip)
-        .add(this.grip).sub(this.lastGrip).applyQuaternion(this.inverse);
+      const motion = travel.subVectors(axis, this.lastAxis).multiplyScalar(.72 * tip)
+        .add(grip).sub(this.lastGrip).applyQuaternion(inverse);
       const speed = Math.hypot(motion.x, motion.z) / dt;
       const tangent = Math.atan2(-motion.z, motion.x);
 
@@ -433,8 +417,8 @@ export class WheelingStroke {
     weapon.rotateY(this.roll);
     weapon.updateWorldMatrix(false, false);
     this.lastEdge.setFromMatrixColumn(weapon.matrixWorld, 0).normalize();
-    this.lastAxis.copy(this.axis);
-    this.lastGrip.copy(this.grip);
+    this.lastAxis.copy(axis);
+    this.lastGrip.copy(grip);
     this.lastPoseTime = time;
   }
 

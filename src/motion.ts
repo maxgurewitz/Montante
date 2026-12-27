@@ -5,6 +5,7 @@ import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
 import type { DressingPose } from "./rewardFitting";
+import { flag, num, struct, vec2, vec3 } from "./rules/columns";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -26,15 +27,10 @@ export function slashDrivePhase(phase: number) {
 
 // Measure the blade after body turning, in world space. A single budget for
 // azimuth and elevation also bounds the angle between successive 3D directions.
-export class BladeTurn {
-  private readonly previous = new Vector3();
-  readonly velocity = new Vector2();
-  readonly rightGuard = new Vector2(2.16, .94);
-  bodyRate = 0;
-  private seconds = 0;
-  private facing = 0;
-  limited = false;
-
+export class BladeTurn extends struct({
+  previous: vec3(), velocity: vec2(), rightGuard: vec2(2.16, .94),
+  bodyRate: num(), seconds: num(), facing: num(), limited: flag(),
+}) {
   begin(heel: Matrix4, seconds: number, facing = 0) {
     this.previous.set(0, 1, 0).transformDirection(heel);
     this.seconds = seconds;
@@ -100,11 +96,7 @@ function skidFrom(speed: number, heading: number, change: number, winged: boolea
   if (skid) return { ...skid, entrySpeed: speed, entryHeading: heading, sign: Math.sign(change) };
 }
 
-export class SkidApproach {
-  private speed = 0;
-  private heading = 0;
-  private expires = -Infinity;
-
+export class SkidApproach extends struct({ speed: num(), heading: num(), expires: num(-Infinity) }) {
   reset() { this.expires = -Infinity; }
 
   update(now: number, velocity: Vector2, input: Vector2, winged: boolean) {
@@ -312,13 +304,9 @@ export function runningFoot(cycle: number, speed: number) {
 }
 
 const rageRates = [1.10, 1.16, 1.23, 1.30] as const;
-export class BerserkerArmbands {
-  private damage = 0;
-  private tier = 0;
-  private announced = 0;
-  private nextCry = -Infinity;
-  private expiresAt = -Infinity;
-
+export class BerserkerArmbands extends struct({
+  damage: num(), tier: num(), announced: num(), nextCry: num(-Infinity), expiresAt: num(-Infinity),
+}) {
   takeHit(now: number, lostVitality: number) {
     if (!(lostVitality > 0)) return;
     if (now >= this.expiresAt) this.damage = this.announced = 0;
