@@ -1,6 +1,5 @@
 import "./rules/stableMath";
 import { Vector3 } from "three";
-import { isBossWave } from "./bestiary";
 import { loadRun, saveRun, type Checkpoint } from "./checkpoint";
 import { dayNight } from "./dayNight";
 import { FordScore, fieldMusic } from "./ford";
@@ -31,7 +30,8 @@ import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { prepareShaders, uploadLate } from "./view/warmup";
-import { nextWorldSeed, returnSite, type Landing } from "./worldSeed";
+import { isBossWave } from "./waves";
+import { nextWorldSeed, returnSite } from "./worldSeed";
 
 await paintLoadingProgress(32);
 const el = (id: string) => document.getElementById(id)!;

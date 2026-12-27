@@ -59,7 +59,7 @@ export class ObstacleStumble extends extend(StumbleSteps, {
   get contacts() { return obstacleSteps; }
   get stepHeight() { return this.lift; }
 
-  private constructor(normal: Vector2, tangent: Vector2, radius: number, speed: number, incidence: number, surfaceVelocity?: Vector2) {
+  constructor(normal: Vector2, tangent: Vector2, radius: number, speed: number, incidence: number, surfaceVelocity?: Vector2) {
     super();
     this.normal.copy(normal);
     this.tangent.copy(tangent);

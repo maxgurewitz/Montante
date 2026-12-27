@@ -16,7 +16,7 @@ export const graceSeconds = 60;
 // ---- Joining
 export function stand(seat: Seat, x: number, z: number, yaw = 0) {
   const f = fighterIn(seat), { id } = f;
-  Position.add(id, { at: { x, y: 0, z } });
+  Position.add(id).at.set(x, 0, z);
   Facing.add(id);
   Runner.add(id);
   Health.add(id, { left: maxHealth, most: maxHealth });

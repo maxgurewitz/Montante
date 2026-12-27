@@ -2,8 +2,9 @@ import * as T from "three";
 import { AirWake } from "../airWake";
 import { Absence } from "../apparition";
 import type { BossRewards } from "../bossRewards";
-import type { BloodPigment, BloodReceiver } from "../blood";
+import type { BloodReceiver } from "../blood";
 import type { Blast } from "../cinderBombs";
+import type { BloodPigment } from "../enemyWounds";
 import { Fairy } from "../fairy";
 import { FairyHealing } from "../fairyHealing";
 import { fairyLight } from "../fairyLight";
@@ -45,7 +46,7 @@ const below = new T.Vector3(0, -1000, 0), stillness = new T.Vector2();
 // Everything on the screen that belongs to one fighter: their body and kit,
 // their fairy, and the wind, dust and blood that follow them.
 export class FighterView {
-  readonly figure = new Figure(false);
+  readonly figure = new Figure(false, 0);
   readonly fairy: Fairy;
   readonly livery: Livery;
   readonly dirt: GroundDirt;

@@ -2,7 +2,6 @@
 // extra room decay, which can keep playing over the next phrase.
 import periods from "./ford/periods.json";
 import links from "./ford/links.json";
-import { entranceSeconds } from "./fordTiming";
 import { isBossWave } from "./waves";
 
 type Cue = keyof typeof continuation;

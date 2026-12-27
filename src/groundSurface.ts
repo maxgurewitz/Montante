@@ -39,7 +39,7 @@ class GroundCover extends SoilField {
     this.left=this.bottom=Infinity;
   }
 
-  override write(x: number, z: number, data=this.data, i=((z & mask)*span + (x & mask))*4) {
+  override write(x: number, z: number, data: Uint8Array=this.data, i=((z & mask)*span + (x & mask))*4) {
     super.write(x,z,data,i);
     if(this.saved){
       const {area,samples}=this.saved;

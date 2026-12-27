@@ -62,7 +62,7 @@ export const rewards=[
   {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
   {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
-] as const satisfies readonly {readonly id:GiftId}[];
+] as const;
 export type RewardId=GiftId;
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);

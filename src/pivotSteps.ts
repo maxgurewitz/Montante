@@ -1,4 +1,4 @@
-import { Euler, MathUtils, Quaternion, Vector3, type Object3D } from "three";
+import { Euler, MathUtils, Vector3, type Object3D } from "three";
 import { humanFit } from "./humanFit";
 import { groundY } from "./world";
 import type { WhirlwindEntry } from "./whirlwindEntry";

@@ -84,6 +84,6 @@ export function* acidViews(billOf: (bird: Entity) => Object3D | undefined): Gene
   for (const e of flying.drops) {
     const { stream, index, life } = Drop.of(e), bird = birds.find(each => Attacking.of(each).stream === stream);
     yield { slot: e - drops.first, stream: serial(stream), index, at: place(e), velocity: Velocity.of(e).of,
-      age: acidLife - life, mouth: bird && billOf(bird) };
+      age: acidLife - life, mouth: bird ? billOf(bird) : undefined };
   }
 }

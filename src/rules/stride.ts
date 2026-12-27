@@ -6,7 +6,7 @@ import { catchArc, strikeTurn } from "../swingRedirect";
 import { verticalAim } from "../verticalAim";
 import { whirlwindBladeScale } from "../whirlwind";
 import { pistolStats } from "../wheellock";
-import { bombPose, clearBombCast, pistolAfterPose, pistolAiming, pistolPose, releaseBombCast } from "./arsenal";
+import { bombPose, pistolAfterPose, pistolAiming, pistolPose, releaseBombCast } from "./arsenal";
 import { traceBlade } from "./contact";
 import { fx } from "./effects";
 import { finishWounds, poseEnemy } from "./enemies";

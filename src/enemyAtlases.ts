@@ -55,6 +55,7 @@ export function enemyAtlas(path: AtlasPath): AtlasUniform {
       }
     });
   }
-  request();
+  // The room server never shows a creature. The preview is enough there.
+  if (typeof document !== "undefined") request();
   return uniform;
 }
