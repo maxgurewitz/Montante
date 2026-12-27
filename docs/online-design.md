@@ -1,0 +1,357 @@
+# Online co-op: design
+
+Status: agreed in outline, not built yet. This replaces the server that is live on `main`, which runs every game itself.
+
+Sections marked **(detail)** are choices I made while writing this down. We haven't discussed them, and they're collected again in [section 16](#16-details-we-havent-discussed).
+
+## 1. The idea
+
+The browsers run the game. The server introduces the players and decides whose input counts on each tick. It never runs the game and stores none of its data.
+
+```
+ browser A ── inputs ──▶ ┌──────────────────────┐ ◀── inputs ── browser B
+ runs the game           │ server               │           runs the game
+ ◀── what counted ────── │ orders inputs        │ ────── what counted ──▶
+                         │ no rules, no game    │
+                         │ data, no disk        │
+                         └──────────────────────┘
+```
+
+Both browsers apply the same inputs in the same order to the same rules, so they hold the same game. Each one also plays a little ahead of the server's decisions so that your own fighter responds at once, and corrects itself when a guess turns out wrong.
+
+## 2. Goals
+
+| Goal | How this design meets it |
+| --- | --- |
+| The server is cheap per game, above all in memory | It holds a room record and two connections. Target: under 10 kB per game, to be measured. |
+| Your own fighter responds at once | Each browser plays ahead and rolls back (unchanged from today). |
+| Poor mobile networks are handled well | QUIC packets that don't wait for each other, each repeating the last few ticks. |
+| A partner can drop out and come back | Their fighter is made safe. They get the game back from the most current copy that exists. |
+| A run survives a reload | The saved run and a recent backup copy live in the browser's storage. |
+| Sword contact is not degraded | The rules are untouched. Blades still meet the exact meshes. |
+| Single player needs no server | Unchanged. |
+
+Not goals for now: a fallback connection for browsers or networks without QUIC, direct browser-to-browser connections, preventing cheating, more than two players.
+
+## 3. Who holds what
+
+| Data | Where the truth is | Notes |
+| --- | --- | --- |
+| Which input counts on which tick | Server | Decided once and never revised. Includes joining, dropping out and coming back. |
+| The game state | Each browser, worked out from those inputs | Identical in both. A slower browser is behind, never different. |
+| A backup copy of the game | Each browser's own storage | Written every few seconds and when the page is hidden. |
+| The saved run (checkpoint) | Both browsers' storage | Written when a wave ends. |
+| Room code, seats, who is connected | Server, in memory | Forgotten ten minutes after the last player leaves. |
+
+The server's only knowledge of a game is two numbers: which tick it has reached, and how many ticks the run has been played in total.
+
+## 4. A tick, end to end
+
+A tick is one step of the rules, 1/60 of a second.
+
+```ts
+// Browser, every tick (src/session.ts, largely as today)
+input = read(sticks, buttons)                  // camera included 10 times a second
+send(input for tick t, plus the last few again)
+advance(predicted, [mine, guess(partner)])     // shown at once
+draw(predicted)
+
+on(decided ticks from the server) {            // may arrive late, twice or out of order
+  for (tick of decided, in order, each once) advance(verified, tick.inputs)
+  if (a guess was wrong) { predicted.copy(verified); replay my newer inputs }
+}
+
+// Server, every tick, for every room that has someone connected (Rust)
+for (seat of [0, 1])
+  counted[seat] = arrivedInTime(seat, t) ?? fillIn(seat)      // section 5
+remember(counted) until both browsers have confirmed it
+send(each browser, the newest decided ticks)
+t += 1
+```
+
+`verified` is the game as the server's decisions say it is. `predicted` is `verified` plus the player's own inputs that haven't been decided yet. Only `predicted` is drawn. Kill counts, wave changes and saves come from `verified`, so they never have to be taken back.
+
+## 5. Deciding which input counts
+
+Every input is labelled with the tick it is meant for. Each browser runs a few ticks ahead of the server so that its inputs arrive just in time. The server tells it how early or late its last input was, and the browser speeds up or slows down slightly to stay about two ticks early (as today).
+
+| Situation at tick `t` | What counts | Who is told what |
+| --- | --- | --- |
+| The input for `t` has arrived | That input | The sender: "as you sent". The partner: the input itself. |
+| It hasn't, and the player was heard from within half a second | Their last movement again, with no one-off actions | Both: "last movement again" |
+| Nothing for half a second (30 ticks) | Standing still | Both: "stopped" |
+| Nothing for three seconds (180 ticks) | The fighter is marked away: translucent and safe | An `away` action in the input stream |
+| A swing, leap or other one-off action arrives late | It counts on the next tick, if it is under a quarter of a second late (15 ticks) | Part of that tick's input |
+| A gift pick arrives late | It always counts | Part of that tick's input |
+
+Decisions are final. The player on the slow connection pays for it: their browser guesses further ahead and corrects more. The other player never waits.
+
+"Stopped" and "away after three seconds" are new. Today a silent fighter keeps repeating their last movement for up to 15 seconds.
+
+Nothing needs merging. An input says "on tick `t` I held the stick this way and pressed this", which is always valid to apply. When both players act on the same thing in the same tick, the rules decide, the same way on both machines.
+
+## 6. The connection
+
+QUIC, reached from the browser through WebTransport. One connection per player, from browser to server. No fallback for now.
+
+Two kinds of traffic share it:
+
+| | Used for | Behaviour |
+| --- | --- | --- |
+| Packets (QUIC datagrams) | Inputs up, decided ticks down, 60 times a second | Independent. A lost packet delays nothing else. |
+| The reliable channel (one QUIC stream) | Joining, room news, game copies, hashes | Arrives complete and in order. |
+
+### Packets, browser to server
+
+```ts
+{ confirmed: tick,            // "I have every decided tick below this"
+  first: tick, inputs: Input[] }   // the newest input and the two before it
+```
+
+An input that carries a one-off action is repeated in every packet until the server has decided its tick, up to 12 inputs per packet **(detail)**. So a swing survives a burst of lost packets.
+
+### Packets, server to browser
+
+```ts
+{ first: tick, ticks: Decided[],   // the newest decided tick and the one before it
+  early: ticks }                    // how early this browser's last input was
+
+Decided = [forSeat0, forSeat1]     // each: "as you sent" | "again" | "stopped" | an Input
+```
+
+The server also resends any tick a browser hasn't confirmed once it is older than that browser's measured round trip plus two ticks, oldest first, up to 12 ticks per packet **(detail)**. Without losses, a packet holds two ticks.
+
+The server keeps decided ticks only until both connected browsers have confirmed them. That is normally a handful. If a browser falls more than 64 ticks behind, it is treated as having lost the game and takes a copy (section 8).
+
+### An input
+
+```ts
+Input = { x, z, jump, sight?,      // stick, leap, pistol bearing
+          view?: View,             // camera, 10 times a second (section 9)
+          acts: Act[] }            // swing, leap, gift pick, ...
+```
+
+About 10 bytes without the camera and 46 with it, against 51 for every input today.
+
+## 7. The server
+
+Written in Rust. It replaces `server/*.ts`.
+
+```ts
+// One record per room, in one array. No objects are created per tick.
+Room = {
+  code, nonce,                 // five letters, and what makes its tokens its own
+  phase: gathering | running,
+  seed,                        // which run this is
+  tick, progress,              // where the game is, and how much has been played
+  seats: [Seat, Seat],
+  decided: bytes,              // ticks not yet confirmed by both browsers
+}
+Seat = {
+  presence: open | here | away | gone,
+  connection,
+  last: Input,                 // for "last movement again"
+  early: bytes,                // inputs that arrived ahead of their tick
+  late: Act[], word: Act[],    // late actions, and the room's own (away, back, join, begin)
+  newest, confirmed, heardAt,  // ticks
+  roundTrip,
+}
+```
+
+What it does:
+
+- **Lobby.** Invite codes, "Find a game", seats, the waiting room, who is connected.
+- **Ordering.** Section 5, on one 60 Hz clock for all rooms. A room with nobody connected doesn't tick.
+- **Passing a copy along.** On a rejoin it asks one browser for its game and streams it to the other. It never reads or keeps it.
+- **Comparing hashes.** Each browser reports a hash of its verified game every 60 ticks.
+- **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so `pnpm serve` still gives one address to open.
+
+It has no disk. Nothing is lost when it restarts except the rooms' tick counters, which the browsers bring back (section 8).
+
+### Seat tokens **(detail)**
+
+A token proves who holds a seat. Today the server remembers them. Here they are signed instead, so a server that has forgotten a room, or restarted, can still recognise its players:
+
+```ts
+token = nonce + sign(serverKey, code + seat + nonce)
+```
+
+`serverKey` comes from `ROOMS_KEY`, or is random at start-up. With a random key, a restart ends every room's tokens.
+
+### Settings
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `PORT`, `HOST` | Where to listen: QUIC on UDP, the site on TCP | `8787`, `0.0.0.0` |
+| `SITE_DIR` | The built game to serve | `dist-qa/` |
+| `MAX_ROOMS` | Rooms at once | Set after measuring |
+| `ROOMS_KEY` | Signs seat tokens. Set it so rooms survive a restart. | Random |
+| `CERT_FILE`, `KEY_FILE` | A real certificate. Without one, a self-signed certificate is made at start-up, good for 13 days, which only suits local play. | None |
+
+## 8. Joining, rejoining and restarts
+
+A browser that needs the game takes the most current copy that exists.
+
+| Where a copy can be | How current |
+| --- | --- |
+| A connected partner's browser | Fully current |
+| This browser's memory (the page never reloaded) | Current up to the drop |
+| This browser's storage | A few seconds old |
+| The checkpoint in this browser's storage | The start of the wave |
+
+The browser tells the server what it holds when it says hello: which run, and how far along.
+
+```ts
+// Server
+on(hello from a player who joins or returns) {
+  if (nobody else is connected) {
+    start(them, "yours")                   // the game is wherever their copy is
+    room.tick = theirs.tick; room.progress = theirs.progress
+  } else if (same run && theirs.progress > room.progress) {
+    start(them, "yours")                   // they are further along
+    copy = ask(them); start(the other, copy)
+  } else {
+    copy = ask(the connected player); start(them, copy)
+  }
+}
+
+// Browser, when told "yours"
+game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(seed)
+```
+
+"Progress" is the number of ticks the run has been played. It is kept in the game state and in the checkpoint, so it survives both **(detail)**.
+
+| Case | What happens |
+| --- | --- |
+| You reload while your partner fights on | You take their copy. |
+| Your connection drops for a moment | The same. Your fighter is safe in between. |
+| You're alone and reload | You continue from your stored copy and lose the few seconds since it was written. |
+| Both of you drop, then one returns | The first back continues from their own copy. The second takes the first one's. |
+| You left at wave 3, your partner played on to wave 8 and left, you return first | You resume wave 3. When your partner returns their save is further along, so the room switches to theirs. |
+| The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
+| A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
+| A friend joins the waiting room | They take the host's copy. The server adds a `join` action to the input stream. |
+| "Play again" after both fall | The server names a new seed. Both browsers build the new run from it. |
+
+Asking for a copy: the browser replies on the reliable channel with its verified game and that game's tick, compressed, about 10 kB. The receiver loads it and then asks for decided ticks from there by confirming up to that tick. The server holds on to decided ticks from the moment it asks until the receiver has caught up.
+
+## 9. Camera data
+
+The rules look at each player's camera in eight places, for example to bring enemies and bosses in from outside every player's view, to keep a lift in view, and to steer archers toward the clear side of the screen. So the camera is part of the input, and both browsers must feed the rules the same camera.
+
+Today the full camera rides in every input: 36 of its 51 bytes. Repeating inputs in packets would multiply that. The change:
+
+- **Sent 10 times a second.** The last camera a player sent is kept in the game state, one row per fighter, and the rules read it from there.
+- **Sent relative to the fighter (detail).** The rules rebuild the camera from the fighter's current position plus the stored offset. A running fighter carries their camera along, so what the rules see is at most a sixth of a second of camera *drift* out of date, not a sixth of a second of running.
+
+Single player sends the camera every tick, through the same code.
+
+Risk: an enemy could in principle be placed a little inside a view that has just widened. I'll check this in the scripted fights by comparing every spawn against the real camera, and stop to ask if any appear on screen.
+
+## 10. Backup copies and saved runs in the browser
+
+```ts
+// Every 5 seconds of confirmed play, and when the page is hidden
+storage["montante-room-copy"] = { room, seat, run, progress, tick, bytes }   // about 105 kB as text
+
+// When the verified game ends a wave
+storage["montante-room-run"] = { room, seat, checkpoint }                    // a few hundred bytes
+```
+
+The copy is this version's exact bytes. A copy from an older version of the game is ignored and the checkpoint is used, as single player does today.
+
+## 11. When the browsers disagree
+
+Both browsers send a hash of their verified game every 60 ticks. The server compares hashes for the same tick. If they differ, player two takes player one's copy.
+
+There is no referee: the server can't tell which copy was right. In every test so far the two JavaScript engines we have run (Chrome's, and the one Safari uses, by way of Bun) agreed on every check. Firefox is untested.
+
+## 12. Changes in the browser
+
+| File | Change |
+| --- | --- |
+| `src/wire.ts` | The new messages and packets. |
+| `src/roomLink.ts` | WebTransport in place of WebSocket. Reconnects with the seat token. |
+| `src/session.ts` | Takes decided ticks late, twice or out of order. Repeats inputs. Starts from a seed, a checkpoint or a copy. Hands out its verified game on request. |
+| `src/party.ts` | Says what it holds when joining. Stores backup copies and checkpoints. Hides online play when the browser has no WebTransport. |
+| `src/rules/input.ts`, `schema.ts` | The camera becomes optional in an input and is kept in the game state. A `join` action. A count of ticks played. |
+| `src/checkpoint.ts` | Carries the count of ticks played. |
+
+The rules for fighting, enemies, bosses, gifts and sword contact are not touched.
+
+## 13. What goes
+
+- `server/*.ts`, the server build and its Bun dependency.
+- The server's copy of every game, its skeleton warm-up and the 20-room limit.
+- Checkpoint files on the server.
+- The WebSocket connection.
+
+## 14. Accepted limits and risks
+
+| | |
+| --- | --- |
+| Who can't play online yet | iPhones on Safari older than 26.4, and the roughly 3–5% of networks that block QUIC. They see a message saying so. |
+| Cheating | A modified browser can cheat in its own game, including against a stranger from "Find a game". |
+| Lost runs | If both players lose their browser storage, the run is gone. The server has no copy. |
+| Young libraries | The Rust layer that browsers connect through is new. I'll confirm Chrome can connect before building the rest. |
+| Hosting | The host must pass UDP to the server and allow a real certificate. |
+| Memory per connection | QUIC keeps its state inside the server process. This will probably be most of the per-game memory, and it is unmeasured. |
+| What I can't test here | Safari, and real mobile networks. |
+
+## 15. How it will be checked
+
+| Check | How |
+| --- | --- |
+| The two message implementations agree | One file of example messages, read by both the TypeScript and the Rust tests. |
+| Ordering, late and silent inputs, resending, tokens, lobby | Rust unit tests with a clock the test controls. |
+| Rollback and rejoining in the browser | The existing session tests, against a small stand-in for the room. |
+| The whole thing | Two Chrome windows and the real server: lobby, a run through both bosses, falling, reloading, dropping, both leaving, a server restart. |
+| Poor networks | The same runs with the server dropping and delaying a share of packets. |
+| Enemies never appear on screen | Every spawn in the scripted fights compared against the real camera. |
+| **Memory per game** | A load generator in Rust fills rooms with pretend players. Target: under 10 kB per game. I'll report the real figure and what takes the space. |
+| CPU and traffic per game | The same run. |
+
+Nothing goes to `main` until all of this passes. Work is saved to the branch `claude/nice-faraday-vpiofk` until then.
+
+Order of work, data first:
+
+1. Messages, packets, the room record and the additions to the game state.
+2. Rules: camera in the state, `join`, ticks played.
+3. Session, connection, storage and the waiting room in the browser.
+4. The Rust server and the load generator.
+5. Remove the old server.
+6. Tests, measurements, README.
+
+## 16. Details we haven't discussed
+
+1. **Signed seat tokens** and `ROOMS_KEY` (section 7).
+2. **"Further along wins"** when a returning player's save is ahead of the live game, and the tick count that makes that comparison possible (section 8).
+3. **How packets repeat and resend**: two earlier inputs, actions until decided, resend after a round trip plus two ticks, give up at 64 ticks behind (section 6).
+4. **The camera sent relative to the fighter** (section 9).
+5. **Backup copy every 5 seconds** in `localStorage`, about 105 kB (section 10).
+6. **A self-signed certificate for local play**, with its fingerprint served to the page (section 7).
+7. **Player two takes player one's copy** on a mismatch, with no attempt to find out who was right (section 11).
+
+## 17. Where the ideas come from
+
+| Piece | Source |
+| --- | --- |
+| Only inputs travel, each machine runs the game with prediction and rollback | [GGPO](https://github.com/pond3r/ggpo), [Photon Quantum](https://doc.photonengine.com/quantum/v3/quantum-intro) |
+| A server that orders inputs and fills in late ones without running the game | Quantum's default, [Croquet's relay](https://croquet.io/croquet/croquet/tutorial-2_1_model_view_reflector.html) |
+| The server compares hashes | [Quantum](https://doc.photonengine.com/quantum/current/getting-started/faq) |
+| A rejoining player takes the game from a partner, or reuses their own | [Quantum's buddy and local snapshots](https://doc.photonengine.com/quantum/current/manual/game-session/reconnecting) |
+| Load a copy, then replay what came after | [Croquet's snapshots](https://docs.multisynq.io/tutorials/snapshots) |
+
+Mine, without a reference: the copy kept in browser storage across a reload, "further along wins", stopping a silent fighter, and the camera sent as an offset.
+
+## 18. Numbers behind this
+
+| | Value | Source |
+| --- | --- | --- |
+| One game's data | 80,832 bytes, 7–10 kB compressed | Measured |
+| An input today | 51 bytes, 36 of them camera | Measured |
+| Server today, per game | About 4 MB and 4% of a core | Measured |
+| Server today, fixed | About 150 MB | Measured |
+| Game data down to each player today | 3.3 kB/s | Measured |
+| Server in this design, per game | A few kB | Estimate, to be measured |
+| Game data down to each player in this design | About 2.5 kB/s, plus per-packet overhead | Estimate, to be measured |
