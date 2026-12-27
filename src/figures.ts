@@ -863,6 +863,46 @@ export class Figure {
     this.hair?.update(time);
   }
 
+  // The joints that carry the swordsman's whole pose. Cloth and hair follow
+  // from them, so a partner's browser only needs these.
+  private stance?: { points: THREE.Vector3[]; turns: THREE.Quaternion[]; dials: number[] };
+  private get joints() {
+    const arms=this.arms.flatMap((arm,i)=>[arm.node,this.forearms[i].node]);
+    const legs=this.thighs.flatMap((thigh,i)=>[thigh.node,this.shins[i].node,this.feet[i].node]);
+    return [this.bones[0].node,this.spine.node,this.head.node,...arms,...legs];
+  }
+  readonly stanceSize={points:2,dials:3,turns:14};
+  readStance() {
+    const stance=this.stance??={points:[new THREE.Vector3(),new THREE.Vector3()],
+      turns:Array.from({length:14},()=>new THREE.Quaternion()),dials:[0,0,0]};
+    const {points,turns,dials}=stance, sword=this.weapon!.node, hand=this.forearms[1].node;
+    this.joints.forEach((node,i)=>turns[i].copy(node.quaternion));
+    points[0].copy(this.bones[0].node.position);
+    if(sword.parent===hand){points[1].copy(sword.position);turns[13].copy(sword.quaternion);}
+    else {
+      // The blade leaves the hand while the fighter fits a gift to it.
+      hand.updateWorldMatrix(true,false);sword.updateWorldMatrix(true,false);
+      hand.matrixWorld.clone().invert().multiply(sword.matrixWorld).decompose(points[1],turns[13],new THREE.Vector3());
+    }
+    this.gripRolls.forEach((roll,i)=>dials[i]=roll.value);
+    dials[2]=this.bladeStretch.value-1;
+    return stance;
+  }
+  // Strike the pose in readStance()'s return value, then let the cloth settle.
+  takeStance(time:number,stride:number,glide?:number) {
+    const {points,turns,dials}=this.stance!;
+    this.joints.forEach((node,i)=>node.quaternion.copy(turns[i]));
+    this.bones[0].node.position.copy(points[0]);
+    const sword=this.weapon!.node;
+    this.restoreSwordHand();
+    sword.position.copy(points[1]);sword.quaternion.copy(turns[13]);
+    this.gripRolls.forEach((roll,i)=>roll.value=dials[i]);
+    this.bladeStretch.value=this.bladeHeel.scale.y=1+dials[2];
+    this.bladeTip.position.y=greatsword.heel+this.restingBladeLength*(1+dials[2]);
+    this.cloth!.update(time,stride,glide);
+    this.updateHair(time);
+  }
+
   animate(
     time: number,
     speed: number,

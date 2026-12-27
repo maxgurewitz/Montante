@@ -123,6 +123,8 @@ export class Wheellock<E extends Target>{
   readonly socket=new T.Group();
   readonly effects=new PowderShot(pistolStats.speed);
   readonly sight=sightLine();
+  // Tells a partner's game about each shot.
+  onShot?:(origin:T.Vector3,direction:T.Vector3,span:number)=>void;
   readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,aim:0,seat:0,sightPitch:0,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly rest=new T.Quaternion().setFromEuler(new T.Euler(0,-1.56,.12));
   private readonly turn=new T.Quaternion();
@@ -273,6 +275,19 @@ export class Wheellock<E extends Target>{
     draw.fired={at:now,yawOffset:yaw-this.hero.root.rotation.y};
     this.round=new PistolRound(this.from.clone(),direction.clone(),limit,fire(origin),offset);
     this.effects.start(now,origin,direction,span);
+    this.onShot?.(origin,direction,span);
+  }
+  // Where the gun sits while it is off the belt, relative to its hook.
+  readHold(now:number){
+    const draw=this.gesture, {position:p,quaternion:q,scale:s}=this.gun;
+    if(draw && now>=draw.drawAt)return [p.x,p.y,p.z,q.x,q.y,q.z,q.w,s.x,s.y,s.z];
+  }
+  takeHold(n?:readonly number[]){
+    if(!this.gun.visible)return;
+    this.mount.rotation.x=Math.max(-.035,this.thigh.rotation.x*.91);
+    this.mount.rotation.z=Math.min(0,this.thigh.rotation.z)*.8;
+    if(!n){this.gun.position.setScalar(0);this.gun.quaternion.identity();this.gun.scale.setScalar(1);return;}
+    this.gun.position.set(n[0],n[1],n[2]);this.gun.quaternion.set(n[3],n[4],n[5],n[6]).normalize();this.gun.scale.set(n[7],n[8],n[9]);
   }
   update(dt:number,now:number,enemies:readonly E[],impact:(e:E,round:PistolRound<E>,point:T.Vector3)=>void,
     bossImpact?:(round:PistolRound<E>)=>void){

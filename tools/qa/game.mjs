@@ -27,6 +27,9 @@ window.qaState=()=>{
       swinging:bench.swing>=0,helpless:!!bench.knockdown,visible:bench.hero.root.visible}};
 };
 `;
+// For checks that only read the game's state. Skips every shader, which is
+// most of the loading time without a graphics card.
+export const blind = `;renderer.render=()=>{};renderer.compileAsync=async o=>o;renderer.initTexture=()=>{};window.qaDraw=()=>{};`;
 const chrome = process.env.CHROME_PATH ?? ["/opt/pw-browsers/chromium"].find(existsSync);
 
 export async function serve(extra = "") {
@@ -72,6 +75,31 @@ function controlClock() {
   };
 }
 
+// Counts what crosses each line to a room, so steps can wait for all of it.
+function countLines() {
+  const Real = window.WebSocket, open = new Map();
+  window.WebSocket = class extends Real {
+    constructor(url, ...rest) {
+      const mine = /\/play$/.test(url), id = Math.random().toString(36).slice(2);
+      super(mine ? url + "?qa=" + id : url, ...rest);
+      if (!mine) return;
+      this.qa = { sent: 0, heard: 0 };
+      this.addEventListener("open", () => open.set(id, this.qa));
+      this.addEventListener("message", () => this.qa.heard++);
+      this.addEventListener("close", () => open.delete(id));
+    }
+    send(data) { if (this.qa) this.qa.sent++; super.send(data); }
+    close(...how) { for (const [id, line] of open) if (line === this.qa) open.delete(id); super.close(...how); }
+  };
+  const clock = performance.now.bind(performance);
+  window.qaSent = () => [...open].map(([id, line]) => id + ":" + line.sent);
+  window.qaHeard = async want => {
+    const until = clock() + 1000, behind = () => [...open].some(([id, line]) => line.heard < (want[id] ?? 0));
+    while (behind() && clock() < until) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+    return !behind();
+  };
+}
+
 export class Game {
   constructor(page, name) {
     this.page = page; this.name = name; this.errors = []; this.held = new Set(); this.mouse = false; this.time = 0;
@@ -84,6 +112,7 @@ export class Game {
     const page = await context.newPage(), game = new Game(page, name);
     // Silent audio keeps the decoder's real-time clock out of the simulation.
     await page.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, { "montante-muted": "1", ...storage });
+    await page.addInitScript(countLines);
     await page.addInitScript(controlClock);
     await page.goto(url);
     await game.ready();

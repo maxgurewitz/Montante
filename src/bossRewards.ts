@@ -308,11 +308,11 @@ export class BossRewards {
     this.open(owned,site,facing,"sanguine-amethyst",only);
     this.holdingOpeningShot=true;
   }
-  openAfterBoss(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId) {
-    this.open(owned,position,yaw,guaranteed);
+  openAfterBoss(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,offers?:readonly RewardId[]) {
+    this.open(owned,position,yaw,guaranteed,undefined,offers);
     this.victoryElapsed=0;
   }
-  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,only?:RewardId) {
+  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,only?:RewardId,offers?:readonly RewardId[]) {
     this.victoryElapsed=undefined;
     this.holdingOpeningShot=false;
     this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
@@ -322,7 +322,8 @@ export class BossRewards {
     this.reminderDue=offerReadyAt+reminderDelay;
     this.root.position.set(position.x,groundY,position.z);
     this.root.rotation.y=yaw;
-    this.choices=only ? rewards.filter(item=>item.id===only && !owned.has(only) && this.inventory.has(only))
+    // A partner's lift carries what their own game drew for them.
+    this.choices=offers ? offers.flatMap(id=>rewards.find(item=>item.id===id && this.inventory.has(id)) ?? []) : only ? rewards.filter(item=>item.id===only && !owned.has(only) && this.inventory.has(only))
       : drawRewards(owned,guaranteed);
     this.slots.length=0;
     for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
@@ -347,6 +348,9 @@ export class BossRewards {
     this.root.worldToLocal(slot.model.position.copy(hand));
     slot.shadow.visible=false;
   }
+  // How far this visit has come, for a player who joins in the middle of it.
+  get elapsed(){return this.age;}
+  get waiting(){return this.victoryElapsed!==undefined && this.age===0;}
   // The partner has waited long enough. The keeper packs up without a choice.
   withdraw(){if(this.selectable)this.retreat=0;}
   select(id:RewardId,owned:Set<RewardId>){

@@ -759,5 +759,15 @@ small {
 .place span { color:#c9b99f; font:12px/1.35 Georgia,serif; }
 #waiting-room button { min-height:40px; padding:0 18px; border:1px solid #b08d64; background:#241c1c; color:#f1e3c8; cursor:pointer; }
 #waiting-room button:disabled { opacity:.42; cursor:default; }
+.place .ways { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; margin-top:4px; }
+.place .ways button { padding:0 12px; }
+#waiting-code { display:flex; align-items:center; gap:10px; margin-top:4px; }
+#waiting-code output { font:600 22px/1 ui-monospace,Menlo,monospace; letter-spacing:.16em; user-select:all; }
+#waiting-join { display:flex; justify-content:center; align-items:center; gap:8px; margin-bottom:12px; font:14px Georgia,serif; }
+#waiting-join input {
+  min-height:40px; padding:0 8px; border:1px solid #b08d64; background:#120d0e; color:#f1e3c8; text-align:center;
+  font:600 16px ui-monospace,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase;
+}
+#waiting-word { margin:0 0 12px; color:#e6c79a; font:14px/1.35 Georgia,serif; }
 #game[data-gathering] :is(#combat-footer,.fairy-hint) { display:none; }
 @media (pointer:coarse) { #waiting-room { bottom:auto; top:max(12px,env(safe-area-inset-top)); } }

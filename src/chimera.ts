@@ -74,6 +74,9 @@ const lionBite = { ...headProfiles[Lion], wind: headProfiles[Lion].wind + heavyA
 const ramCharge = { ...headProfiles[Ram], wind: headProfiles[Ram].wind + heavyAttacks.charge.windupExtra };
 
 const stareDistance=10.8, roarStart=1.25, roarEnd=roarStart+1.65;
+const states=["stalk","wind","rush","rest","disengage","sidestep"] as const;
+const lionMoves:readonly LionMove[]=["bite","swipe","sweep"];
+const leapKinds:readonly LeapKind[]=["retreat","sidestep","turnaround"];
 type Entrance = {
   walkSeconds?:number;
   still:number;
@@ -217,7 +220,7 @@ export class Chimera {
   private snakeBeat = 0;
   private serpentAim = v(0,0,-2.4);
   private timer = 0;
-  private state: "stalk" | "wind" | "rush" | "rest" | "disengage" | "sidestep" = "stalk";
+  private state: typeof states[number] = "stalk";
   private readonly tactics = new ChimeraTactics();
   private locomotionLeap?: ChimeraLeap;
   private hit = false;
@@ -965,6 +968,7 @@ export class Chimera {
   }
 
   private beginLeap(kind:LeapKind,player:T.Vector3) {
+    this.moves++;
     // After a committed claw, spring across to a pouncing angle. After a
     // missed bite, cut the corner into claw range. The player can change
     // the opening while the chimera is airborne.
@@ -972,8 +976,11 @@ export class Chimera {
       ? (this.lionMove==="bite" ? 4.25 : 5.6) : undefined;
     const leap=this.tactics.planLeap(kind,this.root.position,this.root.rotation.y,player,
       this.headHp[Ram]>0,this.headHp[Lion]>0,nextReach);
+    this.takeOff(leap);
+  }
+  private takeOff(leap:ChimeraLeap) {
     this.locomotionLeap=leap;
-    this.state=kind==="sidestep" ? "sidestep" : "disengage";
+    this.state=leap.kind==="sidestep" ? "sidestep" : "disengage";
     this.timer=this.turnRate=this.approachSpeed=0;
     this.hit=false;
     const landingYaw=leap.facing(leap.touchdown);
@@ -1015,6 +1022,97 @@ export class Chimera {
     return pace;
   }
 
+  // ---- Shared fights
+  // One machine decides every attack. The others follow: they carry out the
+  // same decisions against the fighter they see, and drift toward its place.
+  follows=false;
+  private moves=0;
+  private order?:number[];
+  private readonly post=v();
+  private postYaw=0;
+  private hasPost=false;
+  private strayed=0;
+  report():number[] {
+    const {locomotionLeap:leap,root:{position:p,rotation}}=this;
+    return [this.moves,states.indexOf(this.state),this.timer,p.x,p.z,rotation.y,this.hp,...this.headHp,this.entrance ? this.entrance.still : -1,
+      this.attackHead,lionMoves.indexOf(this.lionMove),this.lead,this.chargeYaw,this.chargePace,this.serpentAim.x,this.serpentAim.z,this.stagger,
+      ...(leap ? [leapKinds.indexOf(leap.kind),leap.start.x,leap.start.z,leap.end.x,leap.end.z,leap.yaw,leap.landingYaw] : [])]
+      .map(n=>Math.round(n*1000)/1000);
+  }
+  // settle puts it exactly there, for someone who joins in the middle of a fight.
+  adopt(r:number[],settle=false) {
+    if(this.dead)return;
+    this.post.set(r[3],0,r[4]);this.postYaw=r[5];this.hasPost=true;
+    const leaping=this.locomotionLeap && !settle;
+    const p=this.root.position, far=Math.hypot(p.x-r[3],p.z-r[4])>5;
+    if(settle || (far && !leaping)){p.x=r[3];p.z=r[4];this.root.rotation.y=r[5];}
+    if(settle){this.hp=r[6];for(const i of headIds)this.headHp[i]=r[7+i];}
+    if(r[10]<0)this.entrance=undefined;
+    else if(this.entrance && settle)this.entrance.still=r[10];
+    const state=states[r[1]];
+    if(r[0]!==this.moves){
+      this.moves=r[0];
+      this.strayed=0;
+      if(state==="wind" || state==="rush" || r.length>19)this.order=r;
+      return;
+    }
+    // A blow or a late packet can leave the two out of step. Give it a moment
+    // to resolve itself before stepping in.
+    const odds=state!==this.state || Math.abs(r[2]-this.timer)>.45;
+    this.strayed=odds ? this.strayed+1 : 0;
+    if(this.strayed<16 && !settle)return;
+    this.strayed=0;
+    if(this.locomotionLeap || state==="sidestep" || state==="disengage")return;
+    this.state=state;this.timer=r[2];this.stagger=r[18];
+  }
+  private obey(r:number[],player:T.Vector3) {
+    this.entrance=undefined;
+    this.stagger=this.landingStagger=0;
+    this.turnRate=0;
+    const kind=leapKinds[r[19]];
+    if(kind) {
+      const {y}=this.root.position;
+      this.takeOff(new ChimeraLeap(kind,v(r[20],y,r[21]),v(r[22],y,r[23]),r[24],r[25]));
+      this.timer=r[2];
+      return;
+    }
+    this.locomotionLeap=undefined;
+    const choice=r[11] as ChimeraHead;
+    if(this.headHp[choice]<=0)return;
+    this.attackHead=choice;
+    this.lionMove=lionMoves[r[12]];
+    this.lead=r[13];
+    this.chargeYaw=r[14];this.chargePace=r[15];
+    this.serpentAim.set(r[16],0,r[17]);
+    this.serpentSide=this.serpentAim.x<-.12 ? -1 : 1;
+    if(choice===Lion)this.gatherLion(player);
+    else this.approachSpeed=0;
+    this.state="wind";
+    // The release still plays in full for someone who hears of it late.
+    this.timer=states[r[1]]==="wind" ? r[2] : this.attackProfile.wind*.86;
+    this.hit=false;
+    return "windup" as const;
+  }
+  private gatherLion(player:T.Vector3) {
+    this.lionStartYaw=this.root.rotation.y;
+    this.lionContact.reset();
+    this.trackLion(0,player,0);
+    for (const leg of this.legs) leg.from.copy(leg.planted);
+  }
+  private keepPost(dt:number) {
+    if(!this.hasPost || this.locomotionLeap)return;
+    const p=this.root.position, committed=this.state==="wind" || this.state==="rush";
+    const k=-Math.expm1(-(committed ? .8 : 2.6)*dt);
+    p.x+=(this.post.x-p.x)*k;p.z+=(this.post.z-p.z)*k;
+    if(!committed){
+      const turn=this.postYaw-this.root.rotation.y;
+      this.root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*k;
+    }
+  }
+  // The skin a blow struck, as a number the other machines understand.
+  skinOf(mesh:T.Object3D) { return this.bones.findIndex(bone=>bone.node.children[0]===mesh); }
+  skin(index:number) { return this.bones[index]?.node.children[0] as T.Mesh | undefined; }
+
   update(dt: number, player: T.Vector3, posture:SwordPosture="idle", playerYaw?:number, targetAlive=true) {
     let attackCue: "windup" | "release" | undefined;
     const previousStill=this.entrance?.still ?? 0;
@@ -1046,6 +1144,12 @@ export class Chimera {
       f.age += dt;
       if (f.age >= 0.46) this.flinches.delete(node);
     }
+    if (this.follows) {
+      const order=this.order;
+      this.order=undefined;
+      if(order && !this.dead)attackCue=this.obey(order,player);
+      this.keepPost(dt);
+    }
     const driver=this.attackHead;
     const def=this.attackProfile,
       p = this.root.position;
@@ -1058,7 +1162,7 @@ export class Chimera {
     const exposedRear = this.headHp[Serpent]<=0 && dist<7.4 && facing<-.18;
     this.tactics.observe(dt,player,p,posture,exposedRear,playerYaw);
     const recovering=this.state==="rest" && this.timer>=def.rest*.78;
-    if (targetAlive && !this.dead && !this.entrance && this.stagger===0 && (this.state==="stalk" || recovering)) {
+    if (!this.follows && targetAlive && !this.dead && !this.entrance && this.stagger===0 && (this.state==="stalk" || recovering)) {
       const kind=this.tactics.chooseLeap(dist,facing,recovering,this.headHp[Lion]>0,this.headHp[Serpent]>0);
       if(kind) this.beginLeap(kind,player);
     }
@@ -1102,7 +1206,8 @@ export class Chimera {
         p.x -= Math.sin(facing)*pace*dt;
         p.z -= Math.cos(facing)*pace*dt;
       }
-      if (this.timer>(posture==="recovery" ? .53 : .75) && choice!==undefined) {
+      if (!this.follows && this.timer>(posture==="recovery" ? .53 : .75) && choice!==undefined) {
+        this.moves++;
         this.attackHead=choice;
         if(choice===Serpent) {
           this.serpentAim.copy(this.root.worldToLocal(this.tactics.predict(player,.18,.63))).setY(0).clampLength(.45,2.85);
@@ -1388,6 +1493,7 @@ export class Chimera {
     return new T.Triangle(this.bindPoint(mesh,tri.a),this.bindPoint(mesh,tri.b),this.bindPoint(mesh,tri.c));
   }
 
+  hasHead(head:number) { return this.headHp[head]>0; }
   livingHeadAt(mesh:T.Mesh) {
     const part=this.headParts.get(mesh);
     return part!==undefined && this.headHp[part]>0 ? part : undefined;

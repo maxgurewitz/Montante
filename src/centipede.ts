@@ -64,6 +64,7 @@ function chargeProgress(phase:number) {
   return braking ? 1-travel : travel;
 }
 type Attack=keyof typeof tempo;
+const attacks=Object.keys(tempo) as Attack[];
 export type CentipedeCue = Attack | "hiss" | "split" | "squeal" | "burst" | "childDeath" | "childBurst" | "dig" | "clack";
 type Effects = {
   sound?(cue:CentipedeCue,position:T.Vector3):void;
@@ -103,6 +104,9 @@ export class Crawler {
   flinch=0;
   defeat=0;
   soloDeath=false;
+  // Attacks begun so far, and where another machine last saw each ring.
+  strikes=0;
+  readonly posts:number[]=[];
   get ruptureAt() {return this.soloDeath ? childBurstTime : burstTime;}
   attack?:Strike;
   readonly phase:number;
@@ -205,10 +209,93 @@ export class CentipedeBoss {
   get dead() {return this.bodies.every(b=>b.hp<=0);}
   get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
 
+  // ---- Shared fights
+  // One machine decides every attack and whose turn it is to hunt. The others
+  // follow, and draw each ring toward the place it holds there.
+  follows=false;
+  onReel?:(ring:number,from:T.Vector3)=>void;
+  private readonly rings:Segment[]=[];
+  report():number[][] {
+    const round=(n:number)=>Math.round(n*1000)/1000, near=(n:number)=>Math.round(n*100)/100;
+    return [[this.entrance ? this.entrance.stare : -1,this.hunter.index,this.huntRemaining,this.chargeDelay,+this.chargeUsed].map(round),
+      ...this.bodies.map(b=>{
+        const a=b.attack;
+        return [b.hp,b.legLosses,b.strikes,a ? attacks.indexOf(a.kind) : -1,a ? round(a.age) : 0,a ? near(a.target.x) : 0,a ? near(a.target.z) : 0,
+          a?.lashSide ?? 0,...[b.cooldown,b.flinch,b.escape,b.sector,b.biteRecovery,b.pincerRest,b.chargeRest,b.speed,b.front.yaw].map(round),
+          ...b.segments.flatMap(ring=>[near(ring.pos.x),near(ring.pos.z)])];
+      })];
+  }
+  adopt([whole,...bodies]:number[][],settle=false) {
+    if(whole[0]<0)this.entrance=undefined;
+    else if(settle && this.entrance)this.entrance.stare=whole[0];
+    this.hunter=this.bodies[whole[1]] ?? this.hunter;
+    [,,this.huntRemaining,this.chargeDelay]=whole;
+    this.chargeUsed=!!whole[4];
+    for(const [i,r] of bodies.entries()) {
+      const b=this.bodies[i];
+      // A split or a death reaches everyone with the blow that caused it.
+      if(!b || !b.hp || r.length!==17+2*b.length)continue;
+      [b.cooldown,b.flinch,b.escape,b.sector,b.biteRecovery,b.pincerRest,b.chargeRest]=r.slice(8,15);
+      b.posts.length=0;
+      b.posts.push(...r.slice(16));
+      if(r[2]>b.strikes || (settle && r[3]>=0)) {
+        b.strikes=r[2];
+        const kind=attacks[r[3]];
+        if(kind) {
+          const target=v().set(r[5],0,r[6]);
+          this.begin(b,kind,target);
+          b.strikes=r[2];
+          Object.assign(b.attack!,{age:Math.min(r[4],tempo[kind].windup*.8),lashSide:r[7]});
+        }
+      }
+      if(settle) {
+        b.front.yaw=r[16];b.speed=r[15];
+        b.segments.forEach((ring,n)=>{
+          ring.pos.set(r[17+2*n],0,r[18+2*n]);
+          if(n)ring.yaw=bearing(ring.pos,b.segments[n-1].pos);
+        });
+      }
+    }
+  }
+  private keepPosts(b:Crawler,dt:number) {
+    const {posts}=b;
+    if(posts.length!==1+2*b.length)return;
+    const far=Math.hypot(b.front.pos.x-posts[1],b.front.pos.z-posts[2])>6;
+    const k=far ? 1 : -Math.expm1(-(b.attack ? 1 : 3)*dt);
+    b.segments.forEach((ring,n)=>{
+      ring.pos.x+=(posts[1+2*n]-ring.pos.x)*k;
+      ring.pos.z+=(posts[2+2*n]-ring.pos.z)*k;
+    });
+    if(!b.attack)b.front.yaw+=delta(b.front.yaw,posts[0])*k;
+  }
+  // The skin a blow struck, as numbers the other machines understand. Rings
+  // keep their number when the body divides.
+  skinOf({body,index,mesh}:SegmentHit):[number,number] {
+    const ring=body.segments[index];
+    const places:[readonly T.Mesh[],number][]=[[ring.parts,0],[body.head.parts,100],[body.tail.parts,200]];
+    for(const [parts,base] of places)if(parts.includes(mesh))return [this.rings.indexOf(ring),base+parts.indexOf(mesh)];
+    return [this.rings.indexOf(ring),0];
+  }
+  skin(ringNumber:number,part:number):SegmentHit|undefined {
+    const ring=this.rings[ringNumber], body=this.bodies.find(b=>b.segments.includes(ring));
+    if(!ring || !body?.hp)return;
+    const mesh=(part>=200 ? body.tail.parts : part>=100 ? body.head.parts : ring.parts)[part%100] ?? ring.shell;
+    return {body,index:body.segments.indexOf(ring),mesh,point:mesh.position.clone()};
+  }
+  reel(ringNumber:number,from:T.Vector3) {
+    const body=this.skin(ringNumber,0)?.body;
+    if(body)this.stagger(body,from);
+  }
+  private reelFrom(body:Crawler,from:T.Vector3) {
+    this.stagger(body,from);
+    this.onReel?.(this.rings.indexOf(body.front),from);
+  }
+
   private readonly walkSeconds?:number;
   constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={},duration?:number) {
     this.walkSeconds=duration && duration-stareDuration;
     const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
+    this.rings.push(...rings);
     this.setae=new CentipedeSetae(rings);
     // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
     for(let i=0;i<maxBodies;i++){
@@ -326,7 +413,7 @@ export class CentipedeBoss {
         }
       });
       if(!hit)continue;
-      if(best>radius*radius)this.stagger(body,center);
+      if(best>radius*radius)this.reelFrom(body,center);
       else hits.push(hit);
     }
     return hits;
@@ -410,7 +497,7 @@ export class CentipedeBoss {
     for(const body of this.bodies) {
       if(body.hp<=0 || body.lastSwing===strike)continue;
       const d=Math.max(0,Math.min(...body.segments.map(r=>flat(r.pos,center)))-.65*body.scale);
-      if(d>=previous && d<next)this.stagger(body,center);
+      if(d>=previous && d<next)this.reelFrom(body,center);
     }
   }
   aimPoint(from:T.Vector3,reach:number,inArc:(point:T.Vector3)=>boolean) {
@@ -540,7 +627,7 @@ export class CentipedeBoss {
     }
     if(pack.length<2)return;
     for(const b of pack)b.sector+=dt*.36;
-    if(this.huntRemaining<=1e-8) {
+    if(this.huntRemaining<=1e-8 && !this.follows) {
       const outgoing=this.hunter;
       this.passHunt(this.huntRemaining);
       // Give the next hunter room. Without a retreat, a head already in
@@ -551,6 +638,7 @@ export class CentipedeBoss {
   }
 
   private begin(b:Crawler,kind:Attack,player:T.Vector3) {
+    b.strikes++;
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
     b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
     // Count from the windup so an interrupted bite cannot immediately restart.
@@ -908,7 +996,7 @@ export class CentipedeBoss {
     let hit:ReturnType<CentipedeBoss["contact"]>, struck:0|1=0;
     if(active)this.surround(player,dt);
     // The hunter gets first choice. Everyone else can only defend locally.
-    if(active && !this.entrance && this.time>=this.nextAttack) {
+    if(active && !this.follows && !this.entrance && this.time>=this.nextAttack) {
       for(let i=0;i<this.bodies.length;i++) {
         const b=this.bodies[(this.hunter.index+i)%this.bodies.length];
         if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
@@ -951,6 +1039,7 @@ export class CentipedeBoss {
       const a=b.attack;
       if(a)a.age+=dt;
       if(a?.kind==="charge")this.previousHead.copy(b.head.mouth);
+      if(this.follows)this.keepPosts(b,dt);
       if(active)this.steer(b,player,dt);
       this.pose(b,dt,active ? player : undefined);
     }

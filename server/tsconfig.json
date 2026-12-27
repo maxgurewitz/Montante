@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noEmit": true },
+  "include": ["../src/vite-env.d.ts", "lobby.ts", "room.ts", "stage.ts", "globals.d.ts"]
+}

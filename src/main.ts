@@ -95,9 +95,14 @@ import { loadingProgress, paintLoadingProgress } from "./loading";
 import { chance, seedChance } from "./chance";
 import { loadRun, saveRun, type Checkpoint } from "./checkpoint";
 import { Companion, type Sight } from "./companion";
-import { haunt } from "./ghostLift";
+import { Absence, haunt } from "./apparition";
 import { Wardrobe, type Livery } from "./livery";
 import { PartnerMarker, WaitingRoom } from "./coopView";
+import { PartnerFeed } from "./partnerFeed";
+import { RoomLink, tickets, type Want } from "./roomLink";
+import { mixPose, motionHead, numbers, packBlow, packPoint, packPose, packTriangles, Pose, poseLength, protocol, soundDeed, toBlow, toPoint,
+  toTriangles, type BossSave, type Deed, type EnemyReport, type Entry, type FighterSave, type FromRoom, type Motion, type Place, type Presence,
+  type RoomSave, type Snapshot, type TreeCut, type WorldNews } from "./wire";
 
 const pondAssets=import("./ponds");
 await paintLoadingProgress(32);
@@ -109,8 +114,10 @@ const replaceDialog = el("replace-run") as HTMLDialogElement;
 const pause = el("pause") as HTMLButtonElement;
 const canvas = el("field") as HTMLCanvasElement;
 let renderer: T.WebGLRenderer;
+// The room server runs this same file without a page or a graphics card.
+const headless = import.meta.env.SSR;
 try {
-  renderer = new T.WebGLRenderer({
+  renderer = headless ? (globalThis as unknown as {idle: T.WebGLRenderer}).idle : new T.WebGLRenderer({
     canvas,
     antialias: false,
     powerPreference: "high-performance",
@@ -198,6 +205,21 @@ interface Pilot {
 }
 let pilot: Pilot;
 let seat: Seat = 0;
+// ---- Two machines, one run
+// Online, a room runs the world and link is this browser's line to it. The
+// local fighter is always seat 0 here, whichever place they hold in the room.
+let link: RoomLink | undefined;
+let mySeat: Place = 0;
+// True while the loaded fighter is played on another machine.
+const remote = () => headless || (!!link && seat === 1);
+const deed = (d: Deed) => { if (link && !seat) link.deed(d); };
+// The room's voice. Everyone hears it unless a place is named.
+let tell: (m: WorldNews, to?: Place) => void = () => {};
+// What each distant fighter last reported. The room fills both.
+const streams = [0, 1].map(() => ({ feed: new PartnerFeed(), flags: 0, step: 0 }));
+const reported = (flag: number) => !!(streams[seat].flags & flag);
+const spinningBlade = () => remote() ? reported(Pose.spinning) : whirlwind.active;
+const floored = () => remote() ? reported(Pose.thrown) : !!knockdown;
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
@@ -227,9 +249,23 @@ type Enemy = {
   heavy?: HeavyAttack;
   // The fighter it is after.
   prey?: Seat;
+  // Everyone in a shared run knows an enemy by the same number.
+  id: number;
+  variant: number;
+  attacks: number;
+  choice: number;
+  post?: { x: number; z: number; yaw: number; vx: number; vz: number; age: number };
+  // The last of this player's deeds that touched it, and how long the room has disagreed.
+  touched: number;
+  doubt: number;
 };
+const attackChoices = ["melee", "spit", "bow", "backhand", "stomp", "throw"] as const;
+type AttackChoice = typeof attackChoices[number];
+let enemiesSpawned = 0;
 const maxHealth = 100;
 const incomingDamageScale = 3 / 4; // A full vitality bar absorbs 133⅓ points of incoming damage.
+// Online, opening the menu does not stop the fight.
+const live = () => mode === "playing" || (!!link && mode === "paused");
 let mode: Mode = "ready",
   health = maxHealth,
   kills = 0,
@@ -392,6 +428,15 @@ const fixtures: { id: string; label: string; wave: number; startingRewards?: Rew
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, startingRewards: ["feather-cloak"] },
 ];
 const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
+// Where rooms live. A page served by the room server names it in a meta tag.
+// A link may only point a test at this same computer, never at a stranger.
+const roomServer = headless ? undefined : (() => {
+  const asked = devFixtures ? query.get("server") : undefined;
+  if (asked && /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(asked)) return asked;
+  if (document.querySelector('meta[name="montante-rooms"]')) return location.origin.replace(/^http/, "ws") + "/play";
+  return (import.meta.env.VITE_ROOMS_URL as string | undefined) || undefined;
+})();
+const invitedTo = query.get("join")?.toUpperCase();
 const {Ponds,pondFoley}=await pondAssets;
 let ponds:import("./ponds").Ponds | undefined;
 let nextSkidSplash=0;
@@ -580,6 +625,7 @@ function amethystReceiver(source: "enemy" | "boss", owner: Seat = seat): BloodRe
     absorb: points => asFighter(owner, () => {
       if (health <= 0) return;
       if (source === "enemy") gemFlash.value = 1;
+      if (remote()) return;
       const gain = Math.min(maxHealth - health, points);
       if (gain > 0) {
         healing.credit(gain);
@@ -761,7 +807,7 @@ const ui = (state: Mode, restartMusic=false) => {
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
   const waiting = state === "ready" && soloRun() ? savedRun : undefined;
-  newRun.hidden = state !== "menu" && !waiting && !(devFixtures && state === "paused");
+  newRun.hidden = state !== "menu" && !waiting && !(devFixtures && state === "paused" && !link);
   newRun.textContent = state === "paused" ? "Restart scenario" : "New game";
   el("main-menu").hidden = state !== "paused" && state !== "dead";
   el("overlay").hidden = state === "playing" || state === "dying";
@@ -775,8 +821,10 @@ const ui = (state: Mode, restartMusic=false) => {
     action.blur();
     return;
   }
-  document.querySelector("h1")!.textContent = state === "paused" ? document.title + " paused" : document.title;
+  el("main-menu").textContent = link ? "Leave the game" : "Main menu";
+  document.querySelector("h1")!.textContent = state === "paused" && !link ? document.title + " paused" : document.title;
   el("subtitle").textContent =
+    link && state === "paused" ? "The fight goes on while this menu is open." :
     state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
       : waiting ? "Wave " + romans(waiting.wave) + " · " + waiting.kills + " slain" : "";
@@ -785,7 +833,8 @@ const ui = (state: Mode, restartMusic=false) => {
       ? "Play again?"
       : state === "paused" || state === "menu"
         ? "Resume game"
-        : waiting ? "Continue" : "New game";
+        : waiting ? "Continue" : coop() && roomServer && invitedTo && !declined ? "Join the game" : "New game";
+  el("rejoin").hidden = !(state === "ready" && coop() && roomServer && tickets.load());
 };
 const healthLabel = el("health");
 const healthFill = el("fill");
@@ -849,7 +898,7 @@ function livingBossBody() {
 }
 
 function cameraOpponent() {
-  if(mode!=="playing")return;
+  if(!live())return;
   if(elderEncounterActive())return elder;
   return boss && !boss.dead ? boss : undefined;
 }
@@ -933,9 +982,8 @@ function spawn() {
   addEnemy(form,x,z,drill===0);
   return true;
 }
-function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
+function addEnemy(form:number,x:number,z:number,heavyOpener=false,variant=form + bestiary.length * Math.floor(chance() * 200)) {
   const species=bestiary[form];
-  const variant = form + bestiary.length * Math.floor(chance() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
   fig.root.rotation.y = angle(player.x - x, player.z - z);
@@ -957,6 +1005,12 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
     voiceIn: form===vultureForm ? .42 : form===0 ? .65+chance()*.65 : .75 + chance()*3.1,
     ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(chance() * (form===0 ? 3 : 4)),
     pace: species.pace + Math.min(2, wave * 0.05),
+    id: ++enemiesSpawned,
+    variant,
+    attacks: 0,
+    choice: 0,
+    touched: 0,
+    doubt: 0,
   };
   enemies.push(enemy);
   return enemy;
@@ -990,6 +1044,7 @@ function clearBoss() {
   elderBurstAge=0;
 }
 function checkpoint(stage:Checkpoint["stage"]){
+  if(headless)return saveRoom(stage);
   if(!soloRun() || health<=0)return;
   saveRun({version:1,seed:terrainSeed,wave,stage,health,kills,owned:[...ownedRewards],
     defeated:[...defeatedBosses],lastBoss:lastBossDefeated});
@@ -1022,11 +1077,12 @@ function resumeRun(save:Checkpoint){
   hud();
   ui("playing");
 }
-function nextWave(staged = false, lead = 0) {
+function nextWave(staged = false, lead = 0, bossEntry?: BossSave) {
   packLead=lead;
   clearBoss();
   wave++;
-  seedChance(terrainSeed,wave);
+  // Two players in one world still draw their own gifts.
+  seedChance(terrainSeed+(link ? 7919*(mySeat+1) : 0),wave);
   if (!staged) checkpoint("fight");
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
@@ -1058,11 +1114,14 @@ function nextWave(staged = false, lead = 0) {
   intermission = 0;
   const entranceSeconds=playsScore() ? scoredEntranceSeconds : undefined;
   const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
-  if(isBossWave(wave) && (centipedeScenario || lastBossDefeated==="chimera")) {
+  // Its killer may still be choosing a gift when a player comes back.
+  const encounter=isBossWave(wave) && !(link && !bossEntry);
+  if(encounter && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
     readView(spawnFrustum,camera);
     const entry=new T.Vector3();
-    const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3,CentipedeBoss.entryDistance);
+    const yaw=bossEntry ? (entry.set(bossEntry.at[0],0,bossEntry.at[1]),bossEntry.at[2])
+      : placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3,CentipedeBoss.entryDistance);
     // The centipede's face looks along local +Z, opposite the Chimera rig.
     while(spareSprays.length+hitSprays.length<16)spareSprays.push(new BloodSpill(scene));
     elder=new CentipedeBoss(entry,yaw-Math.PI,{
@@ -1083,14 +1142,22 @@ function nextWave(staged = false, lead = 0) {
       slide:trees.slide.bind(trees),
       sound:sound.centipede.bind(sound),
     },entranceSeconds);
+    elder.follows=!!link;
+    if(link)elder.onReel=(ring,from)=>{if(!seat)deed({k:"reel",ring,from:packPoint(from)});};
+    if(headless)bossEntry={kind:"centipede",at:[entry.x,entry.z,yaw]};
     scene.add(elder.root);
-  } else if(isBossWave(wave)){
+  } else if(encounter){
     queued=0;
     boss=preparedBoss ?? createChimera();
     preparedBoss=undefined;
     scene.add(boss.root);
     readView(spawnFrustum,camera);
-    boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size,Chimera.entryDistance,trees.slots);
+    if(bossEntry){
+      boss.root.position.set(bossEntry.at[0],0,bossEntry.at[1]);
+      boss.root.rotation.y=bossEntry.at[2];
+    }else boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size,Chimera.entryDistance,trees.slots);
+    boss.follows=!!link;
+    if(headless)bossEntry={kind:"chimera",at:[boss.root.position.x,boss.root.position.z,boss.root.rotation.y]};
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
     else boss.beginEntrance(sound.chimeraRoar.bind(sound),entranceSeconds);
   }
@@ -1101,8 +1168,9 @@ function nextWave(staged = false, lead = 0) {
     addEnemy(2,player.x+2.5,player.z-9.5);
     queued-=2;
     spawnDelay=4;
-  }else if (!staged || !standardRun()) spawnFirstPack();
+  }else if ((!staged || !standardRun()) && !link) spawnFirstPack();
   if (!staged && !packLead) announceWave();
+  if (headless && !staged) openRoomWave(bossEntry);
   hud();
 }
 function stageBossAftermath(actor:Chimera){
@@ -1144,6 +1212,7 @@ function fighterGloves(){
 function fighterPistol(){
   if(!pistol){
     pistol=new Wheellock<Enemy>(hero);
+    pistol.onShot=(from,along,span)=>deed({k:"shot",from:packPoint(from),along:packPoint(along),span});
     scene.add(pistol.effects.root,pistol.sight);
   }
   return pistol;
@@ -1269,6 +1338,14 @@ function postBossRewardSite(corpse:T.Vector3){
       sightline.closestPointToPoint(crown,true,nearest);
       clear=Math.min(clear,p.distanceTo(trunk)-2,nearest.distanceTo(crown)-2.8*tree.mesh.scale.x);
     }
+    // Two players choose their ground at the same moment, so each keeps to
+    // the side of the clearing they already stand on.
+    if(link && bench){
+      let ax=player.x-bench.player.x, az=player.z-bench.player.z;
+      const apart=Math.hypot(ax,az);
+      if(apart<.4){ax=mySeat ? 1 : -1;az=0;}else{ax/=apart;az/=apart;}
+      clear-=6*Math.max(0,2.7-(p.x-(player.x+bench.player.x)/2)*ax-(p.z-(player.z+bench.player.z)/2)*az);
+    }
     // Each fighter has a lift, and neither should come up under the other.
     if(bench?.reward)clear-=6*Math.max(0,5-p.distanceTo(bench.reward.root.position));
     if(bench)clear-=3*Math.max(0,2-p.distanceTo(bench.player));
@@ -1285,6 +1362,7 @@ function postBossRewardSite(corpse:T.Vector3){
   return spot;
 }
 function beginReward(corpse?:T.Vector3){
+  if(remote())return;
   reward=rewardStage;
   if(corpse){
     const preview=devFixtures && fixture?.id==="boss-reward"
@@ -1297,6 +1375,7 @@ function beginReward(corpse?:T.Vector3){
     reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y,pistolStudy() ? "wheellock" : undefined);
   }
   openStage(reward);
+  deed({k:"lift",at:packPoint(reward.root.position),yaw:reward.root.rotation.y,offers:reward.choices.map(c=>c.id),hold:!!corpse});
 }
 function openStage(reward:BossRewards){
   giftOwed=undefined;
@@ -1360,6 +1439,7 @@ function claimPickup(){
   if(!pickup || !reward)return;
   const item=reward.choices.find(item=>item.id===pickup!.slot.id)!;
   if(reward.select(item.id,ownedRewards)){
+    deed({k:"pick",item:item.id});
     equipReward(item.id);
     stageReward("departing");
     describeReward(item);
@@ -1799,6 +1879,10 @@ function releaseBombCast() {
   if(!bombCast || bombCast.released) return;
   hero.supportPalm(bombs.hand.position);
   bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,nextStrike());
+  if(link && bombCast.released){
+    const {from,aims,times,strike}=bombs.volleyPath;
+    deed({k:"bombs",from:packPoint(from),aims:aims.flatMap(packPoint),times,strike});
+  }
 }
 function clearBombCast() {
   bombCast=undefined;
@@ -1890,7 +1974,10 @@ function advanceDawn(shot:DawnReturn,dt:number) {
     if(bench)bringPartner();
   }
 }
+// An invite link is followed once. After that the player chooses for themselves.
+let declined = false;
 function startRun(scenario: typeof fixture) {
+  quitRoom();
   leaveWaitingRoom();
   const replant = mode !== "ready" || !!savedRun;
   const needsReset = replant || scenario !== fixture;
@@ -1898,7 +1985,10 @@ function startRun(scenario: typeof fixture) {
   if (soloRun()) forgetRun();
   dismissPartner();
   if (needsReset) reset(false,replant);
-  if (coop()) openWaitingRoom();
+  if (coop()) {
+    openWaitingRoom();
+    if (invitedTo && !declined) { declined = true; joinRoom({want:"join",code:invitedTo,seed:terrainSeed}); }
+  }
   else if (standardRun() || pistolStudy()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
@@ -1921,7 +2011,8 @@ function requestNewGame() {
 }
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
-  if (mode === "dead" && standardRun() && deathScene) startDawn();
+  if (mode === "dead" && link) askAgain();
+  else if (mode === "dead" && standardRun() && deathScene) startDawn();
   else if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy() || coop()) && requestedFixture === fixture?.id) startRun(fixture);
   else if (mode === "ready" && soloRun() && savedRun) resumeRun(savedRun);
   else if (mode === "ready" || mode === "dead") requestNewGame();
@@ -1989,13 +2080,18 @@ const hands: Pilot = {
 pilot = hands;
 action.onclick = launch;
 el("main-menu").onclick = () => {
-  if (mode === "paused") ui("menu");
+  if (link) {
+    quitRoom();
+    reset();
+    ui("ready");
+  } else if (mode === "paused") ui("menu");
   else if (mode === "dead") {
     reset();
     ui("ready");
   }
 };
 el("new-run").onclick = requestNewGame;
+el("rejoin").onclick = rejoin;
 el("cancel-scenario").onclick = () => scenarioDialog.close();
 scenarioDialog.onkeydown = e => e.stopPropagation();
 replaceDialog.onkeydown = e => e.stopPropagation();
@@ -2064,11 +2160,12 @@ canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
   if (mouseStrikePointer === e.pointerId) { mouseStrikePointer = -1; endAttackHold(false); }
 };
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && mode === "playing") ui("paused");
+  if (link) link.sleep(document.hidden);
+  if (document.hidden && mode === "playing" && !link) ui("paused");
   else syncMediaScene(mode);
 });
 window.addEventListener("blur", () => {
-  if (mode === "playing") ui("paused");
+  if (mode === "playing" && !link) ui("paused");
 });
 
 let wind = new AirWake([0.56, 0.81, 0.98]);
@@ -2098,9 +2195,22 @@ function fallMotion(actor:Figure|Chimera):FallMotion{
   const drive=new T.Vector3(observedPlayerVelocity.x,0,observedPlayerVelocity.y).clampLength(0,10);
   return {history:poseHistory,drive,away,contact:fallContact};
 }
-function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, damage:number, ranged?:{strike:number;slamStagger?:boolean}) {
-  const carry=ranged ? 1 : attack.carry;
+type SkinCut = { skin: T.Object3D; a?: T.Triangle; b?: T.Triangle; damage?: number };
+function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, damage:number, ranged?:{strike:number;slamStagger?:boolean},
+  cut?: SkinCut, carry=ranged ? 1 : attack.carry) {
+  if (link && !remote() && cut) reportHit(e,dx,dz,d,blow,damage,cut,carry,ranged);
   e.hp = Math.max(0, e.hp - damage);
+  if (headless) {
+    // The room only keeps count. Both browsers show the fall.
+    if (e.hp <= 0) {
+      sound.endEnemyWindup(e.fig.root.position);
+      e.fig.dispose();
+      scene.remove(e.fig.root);
+      enemies.splice(enemies.indexOf(e), 1);
+      kills++;
+      return;
+    }
+  }
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,e.hp<=0);
   if (!ranged) fighterBlood.hit(blow, e.hp <= 0);
   if (e.hp <= 0) {
@@ -2192,10 +2302,13 @@ function advanceSlamWave(dt:number) {
   if(!slamWave.mesh.visible)return;
   const previous=slamWave.front;
   slamWave.advance(dt);
+  if(headless)return;
   // Emit at fixed travel intervals so the dust follows the front at any frame rate.
   const spacing=.37;
   for(let i=Math.floor(previous/spacing)+1;i<=Math.floor(slamWave.front/spacing);i++)
     groundDirt.waveCrest(slamWave.center,i*spacing,slamWave.radius);
+  // The player who struck the ground reports whom it threw back.
+  if(remote())return;
   for(const e of enemies){
     if(waveStruck.has(e))continue;
     const p=e.fig.root.position, dx=p.x-slamWave.center.x, dz=p.z-slamWave.center.z;
@@ -2204,10 +2317,13 @@ function advanceSlamWave(dt:number) {
     const force=(.7+.90*(1-Math.min(1,distance/slamWave.radius)))/bestiary[e.fig.form].mass;
     const direction=distance>.001 ? new T.Vector2(dx/distance,dz/distance) : new T.Vector2(0,1);
     staggerEnemy(e,direction,force,1,.10);
+    reportPush(e,direction,force,1,.10);
     waveStruck.add(e);
   }
-  if(boss && !boss.dead && !waveStruck.has(boss) && boss.catchGroundWave(slamWave.center,previous,slamWave.front))
+  if(boss && !boss.dead && !waveStruck.has(boss) && boss.catchGroundWave(slamWave.center,previous,slamWave.front)){
     waveStruck.add(boss);
+    deed({k:"quake",at:packPoint(slamWave.center),from:previous,to:slamWave.front});
+  }
   elder?.shockwave(slamWave.center,previous,slamWave.front,strikeNumber);
   if(!slamWave.mesh.visible)waveStruck.clear();
 }
@@ -2283,7 +2399,7 @@ let bladePath = new BladeSweepPath();
 let contactInterval = new T.Vector2();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
-let wounds = new Map<Enemy, { blow: Blow; damage: number; score: number; age: number }>();
+let wounds = new Map<Enemy, { blow: Blow; damage: number; score: number; age: number; skin: T.Object3D }>();
 function finishWounds(dt: number, endOfCut: boolean) {
   for (const [e, wound] of wounds) {
     wound.age += dt;
@@ -2294,7 +2410,7 @@ function finishWounds(dt: number, endOfCut: boolean) {
     if (e.hp <= 0) continue;
     const dx = e.fig.root.position.x - player.x,
       dz = e.fig.root.position.z - player.z;
-    damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow, wound.damage);
+    damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow, wound.damage, undefined, { skin: wound.skin });
   }
 }
 function swordBlow(point:T.Vector3, dt:number) {
@@ -2306,7 +2422,7 @@ function swordBlow(point:T.Vector3, dt:number) {
   return blow;
 }
 
-function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeof fallenHeadLines|undefined, strike:number) {
+function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeof fallenHeadLines|undefined, strike:number, echo=false) {
   const lethal=actor.dead || fallen!==undefined;
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,lethal);
   shake=Math.max(shake,lethal ? .18 : .08);
@@ -2321,25 +2437,29 @@ function finishBossHit(actor:Chimera, mesh:T.Mesh, blow:Blow, fallen:keyof typeo
     dialogue.say(fairyWords.victory);
   } else {
     const receiver=fallen!==undefined && ownedRewards.has("sanguine-amethyst") ? bossBloodReceiver : undefined;
-    sprayHit(blow, lethal, actor.wounds, receiver);
+    // The player who struck already saw this blood fly.
+    if(!echo || lethal)sprayHit(blow, lethal, actor.wounds, receiver);
     if(fallen)dialogue.say(fallenHeadLines[fallen]);
   }
   hud();
 }
 
 function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,ranged?:{kind:"bomb"|"pistol";patch:T.Triangle;strike:number}) {
+  if(link)return reportShell(actor,hit,blow,ranged);
   // Each bomb has its own blast. A piercing shot counts as one slam for
   // every independent body it passes through, even if that body splits.
   const bomb=ranged?.kind==="bomb";
   const damage=bomb ? bombDamage : ranged ? pistolStats.damage : attack.damage;
   const strike=ranged?.strike ?? strikeNumber;
-  const outcome=actor.damage(hit,damage,blow,ranged?.patch ?? bladeStart,
-    ranged?.patch ?? bladeFinish,bomb ? undefined : strike,bomb ? "blast" : ranged || gait.special ? "slam" : "sword");
+  landOnElder(actor,hit,blow,actor.damage(hit,damage,blow,ranged?.patch ?? bladeStart,
+    ranged?.patch ?? bladeFinish,bomb ? undefined : strike,bomb ? "blast" : ranged || gait.special ? "slam" : "sword"),strike,!!ranged);
+}
+function landOnElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,outcome:ReturnType<CentipedeBoss["damage"]>,strike:number,ranged:boolean,echo=false) {
   if(!outcome)return;
   const {severed,split,killed}=outcome;
   const dismembered=severed || split || killed;
   if(meadow?.root.visible)meadow.grid.stain(blow.point,blow.travel,clock,dismembered,actor.wounds.pigment);
-  if(!ranged) {
+  if(!ranged && !(echo && !dismembered)) {
     sound.cut(hit.point,Math.min(1,blow.speed/16),dismembered);
     fighterBlood.hit(blow,dismembered,actor.wounds.pigment);
   }
@@ -2350,7 +2470,7 @@ function strikeElder(actor:CentipedeBoss,hit:SegmentHit,blow:Blow,ranged?:{kind:
     actor.wounds.highlight(killFlash.trigger(strike,clock));
     dialogue.clear();
   } else if(split && actor.bodies.length===2)dialogue.say(fairyWords.split);
-  sprayHit(blow,dismembered,actor.wounds,receiver);
+  if(!echo || dismembered)sprayHit(blow,dismembered,actor.wounds,receiver);
   hud();
 }
 
@@ -2377,13 +2497,15 @@ function pistolImpact(e:Enemy,round:PistolRound<Enemy>,point:T.Vector3){
   const hit=blastContact(e.fig.bones,point,{radius:2,staggerRadius:2,scale:1});
   const {blow,patch}=pistolBlow(round,hit?.point ?? point);
   if(hit && e.hp>pistolStats.damage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,pistolStats.damage);
-  damageEnemy(e,blow.travel.x,blow.travel.z,1,blow,pistolStats.damage,{strike:round.strike,slamStagger:true});
+  damageEnemy(e,blow.travel.x,blow.travel.z,1,blow,pistolStats.damage,{strike:round.strike,slamStagger:true},
+    {skin:hit?.mesh ?? e.fig.bones[0].node.children[0],a:patch,b:patch,damage:pistolStats.damage});
 }
 function pistolBossImpact(round:PistolRound<Enemy>){
   if(boss){
     const hit=round.chimeraContact(boss);
     if(!hit)return;
     const {blow,patch}=pistolBlow(round,hit.point);
+    if(link)return reportClaw(boss,hit,pistolStats.damage,blow,patch,patch,true,"slam",round.strike);
     const fallen=boss.wound(hit,pistolStats.damage,blow,patch,patch,true,"slam");
     finishBossHit(boss,hit.mesh,blow,fallen,round.strike);
   }else if(elder){
@@ -2398,7 +2520,7 @@ function detonateBomb(center:T.Vector3, strike:number) {
   if(ponds?.impact(center,1.35,1.05))sound.splash(center,1.4);
   groundDirt.bombBurst(center,radius,staggerRadius);
   sound.burstBomb(center);
-  if(health<=0 || reward)return;
+  if(health<=0 || reward || remote())return;
   for (const e of [...enemies]) {
     const hit=blastContact(e.fig.bones,center,bombs.blast);
     if(!hit)continue;
@@ -2408,11 +2530,12 @@ function detonateBomb(center:T.Vector3, strike:number) {
       if(direction.lengthSq()<1e-6)direction.set(hit.point.x-center.x,hit.point.z-center.z);
       if(direction.lengthSq()<1e-6)direction.set(0,1);
       staggerEnemy(e,direction.normalize(),hit.pressure / bestiary[e.fig.form].mass**.78,1,0);
+      reportPush(e,direction,hit.pressure / bestiary[e.fig.form].mass**.78,1,0);
       continue;
     }
     const {blow,patch}=blastBlow(center,hit.point);
     if(e.hp>bombDamage)e.fig.wounds.slash(hit.mesh,blow,patch,patch,bombDamage);
-    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,bombDamage,{strike});
+    damageEnemy(e,dx,dz,Math.hypot(dx,dz),blow,bombDamage,{strike},{skin:hit.mesh,a:patch,b:patch,damage:bombDamage});
   }
   if(elder && !elder.dead) {
     for(const hit of elder.blastContacts(center,radius,staggerRadius)) {
@@ -2425,10 +2548,12 @@ function detonateBomb(center:T.Vector3, strike:number) {
     if(!hit)return;
     if(!hit.damaging){
       const travel=hit.point.clone().sub(center).normalize();
+      deed({k:"jolt",skin:boss.skinOf(hit.mesh),at:packPoint(hit.point),travel:packPoint(travel),force:.52*hit.pressure});
       boss.reactToImpact(hit,travel,.52*hit.pressure,"blast");
       return;
     }
     const {blow,patch}=blastBlow(center,hit.point);
+    if(link)return reportClaw(boss,{...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true,"blast",strike);
     const fallen=boss.wound({...hit,head:boss.livingHeadAt(hit.mesh)},bombDamage,blow,patch,patch,true,"blast");
     finishBossHit(boss,hit.mesh,blow,fallen,strike);
   }
@@ -2481,12 +2606,15 @@ function traceBladeStep(from: T.Matrix4, to: T.Matrix4, dt: number) {
       waveStruck.clear();
       slamWave.start(contact,radius);
     }
+    deed({k:"slam",at:packPoint(contact),radius,reach:slamReach,tip:packPoint(bladeStart.b)});
     if(ponds?.impact(contact,1.78,.85+.12*slamReach))sound.splash(contact,1.6);
     groundDirt.slam(contact,slamReach);
     sound.slam(contact,radius);
     shake = Math.max(shake, .23 + .018*radius);
     slamImpact = true;
   }
+  // A partner's browser reports what their own blade meets.
+  if(remote())return;
   bladeContacts(from,to,dt,slamReach,contact);
   if (gait.special && slamImpact && slamWave.mesh.visible) {
     // A target already hit by the blade keeps its stronger hit reaction.
@@ -2517,6 +2645,14 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
     for(const hit of boss.contacts(bladeStart,bladeFinish,bossHit,bossHeadsHit,inReach,swordHitbox)) {
       const blow=swordBlow(hit.point,dt);
       const firstContact = !bossHit;
+      if(link){
+        bossHit=true;
+        if(hit.head!==undefined)bossHeadsHit.add(hit.head);
+        if(firstContact)sound.cut(hit.point,Math.min(1,blow.speed/16),false);
+        fighterBlood.hit(blow,false);
+        reportClaw(boss,hit,attack.damage,blow,bladeStart,bladeFinish,firstContact,gait.special ? "slam" : "sword",strikeNumber);
+        continue;
+      }
       const fallen=boss.wound(hit,attack.damage,blow,bladeStart,bladeFinish,firstContact,gait.special ? "slam" : "sword");
       bossHit=true;
       if(hit.head!==undefined) bossHeadsHit.add(hit.head);
@@ -2562,7 +2698,8 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
           attack.damage,
         );
         struck.add(e);
-        damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow, damage);
+        damageEnemy(e, dx, dz, Math.hypot(dx, dz), blow, damage, undefined,
+          { skin: bone.node.children[0], a: bladeStart, b: bladeFinish, damage: attack.damage });
         break;
       }
       const score =
@@ -2571,7 +2708,7 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
       const prior = wounds.get(e);
       if (!prior || score > prior.score) {
         if (prior) blow.sweep = prior.blow.sweep;
-        wounds.set(e, { blow, damage, score, age: prior?.age ?? 0 });
+        wounds.set(e, { blow, damage, score, age: prior?.age ?? 0, skin: bone.node.children[0] });
       }
     }
     wounds.get(e)?.blow.sweep.push(bladeStart.clone(), bladeFinish.clone());
@@ -2582,6 +2719,13 @@ let knockdown: PlayerKnockdown | undefined;
 // runs from 0 to 1 while the partner stays close.
 let downed = false, revival = 0;
 let struckAt = -Infinity;
+// Online, a player who drops out leaves their fighter standing safe and still.
+// After a minute the fighter is gone until the next wave.
+let away = false, gone = false;
+// The local sword is in the cutting part of its stroke.
+let bladeLive = false;
+// How often this fighter has been revived, so a late report can't undo it.
+let lives = 0;
 // Where a boss fell, while its killer still owes this fighter a visit to the keeper.
 let giftOwed: T.Vector3 | undefined;
 let wardrobe: Wardrobe | undefined;
@@ -2717,11 +2861,19 @@ let wokeAt=-Infinity;
 const wakePoint=new T.Vector3();
 function updateRevival(dt:number){
   if(!downed || !bench)return;
-  const helped=standing(bench) && !bench.knockdown && player.distanceTo(bench.player)<reviveReach;
+  // Someone who dropped out is safe, and can't be reached until they return.
+  if(away)return;
+  const helped=standing(bench) && !asFighter(otherSeat(),floored) && player.distanceTo(bench.player)<reviveReach;
   // A blow to the rescuer holds the count for a moment. Walking off loses it slowly.
   if(helped){if(clock-bench.struckAt>1)revival=Math.min(1,revival+dt/reviveSeconds);}
   else revival=Math.max(0,revival-dt/12);
+  if(link){revival=Math.min(revival,.995);return;}
   if(revival<1)return;
+  if(headless)tell({k:"revived",seat});
+  rise();
+}
+function rise(){
+  lives++;
   downed=false;revival=0;
   wokeAt=clock;wakePoint.copy(player).setY(.35);
   setHealth(revivedHealth);
@@ -2882,6 +3034,7 @@ function updateHero(dt: number) {
       else sound.landed(knockdown.landingPoint, 1);
       shake = Math.max(shake, .16);
     }
+    bladeLive=false;
     if(knockdown.rollProgress>0){
       trees.slide(player,.24);
       for(const foot of [0,1]){
@@ -2928,6 +3081,7 @@ function updateHero(dt: number) {
   const winged=ownedRewards.has("feathered-moccasins");
   const topSpeed=(winged?wingedSprintSpeed:sprintSpeed)*(aiming?pistolStats.aimSpeed:1);
   const airborne = flight;
+  bladeLive = false;
   const regain = stagger?.heavy ? T.MathUtils.smoothstep(stagger.age/stagger.duration,.76,.98) : 1;
   const recovery = stagger
     ? T.MathUtils.smoothstep(stagger.age / stagger.duration, 0.12, 0.88)
@@ -3460,6 +3614,7 @@ function updateHero(dt: number) {
     else sound.landed(contact, Math.min(1, airborne.travel.length()/12));
   }
   const galeSpin = cutting && whirlwind.active ? whirlwind.direction * whirlwind.weight : 0;
+  bladeLive = cutting;
   if (cutting) {
     hero.bladeHeel.updateWorldMatrix(true, false);
     currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
@@ -3497,7 +3652,7 @@ function packFighter() {
     bossBloodReceiver,bossHeadsHit,jostledHeads,waveStruck,skidApproach,bladeTurn,bladePath,contactInterval,wounds,wind,galeWind,
     bootWind,sprintWind,shoulders,struck,bombs,ownedRewards,motion,velocity,bladeStart,bladeFinish,pilot,
     health,swing,side,cameraYaw,spinStart,spinTravel,returnOnCatch,unwinding,leavingFollowThrough,aimAngle,hurt,stride,
-    attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
+    away,gone,lives,attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
     equippedCloak,equippedBoots,reward,pickup,flight,slamUntil,lastLeap,forwardLanding,backLanding,backLead,nextLeap,
     invincibleUntil,slamImpact,rebound,turnPlant,knockdown,stagger,skidGrassContact,downed,revival,
     camera,bossCamera,cameraTarget,sprintView,bossView,keeperReturnTime,pairView,strikeNumber,rewardStage,giftOwed,struckAt,wardrobe,livery};
@@ -3509,7 +3664,7 @@ function loadFighter(f: Fighter) {
     bossBloodReceiver,bossHeadsHit,jostledHeads,waveStruck,skidApproach,bladeTurn,bladePath,contactInterval,wounds,wind,galeWind,
     bootWind,sprintWind,shoulders,struck,bombs,ownedRewards,motion,velocity,bladeStart,bladeFinish,pilot,
     health,swing,side,cameraYaw,spinStart,spinTravel,returnOnCatch,unwinding,leavingFollowThrough,aimAngle,hurt,stride,
-    attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
+    away,gone,lives,attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
     equippedCloak,equippedBoots,reward,pickup,flight,slamUntil,lastLeap,forwardLanding,backLanding,backLead,nextLeap,
     invincibleUntil,slamImpact,rebound,turnPlant,knockdown,stagger,skidGrassContact,downed,revival,
     camera,bossCamera,cameraTarget,sprintView,bossView,keeperReturnTime,pairView,strikeNumber,rewardStage,giftOwed,struckAt,wardrobe,livery} = f);
@@ -3528,12 +3683,12 @@ function eachFighter(act: () => void) {
   if (bench) asFighter(seat ? 0 : 1, act);
 }
 const otherSeat = (): Seat => seat ? 0 : 1;
-const standing = (f: Pick<Fighter, "health" | "downed"> | undefined) => !!f && f.health > 0 && !f.downed;
-const anyoneStanding = () => (health > 0 && !downed) || standing(bench);
+const standing = (f: Pick<Fighter, "health" | "downed" | "away"> | undefined) => !!f && f.health > 0 && !f.downed && !f.away;
+const anyoneStanding = () => (health > 0 && !downed && !away) || standing(bench);
 const sharingGifts = () => !!reward || !!bench?.reward;
 type HeroHit = { strength:number; direction?:T.Vector2; weight?:StaggerImpact; staggers?:boolean };
 function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,staggers=true}:HeroHit){
-  if(health===0 || clock<invincibleUntil || knockdown?.rolling || gathering)return false;
+  if(health===0 || clock<invincibleUntil || knockdown?.rolling || gathering || remote())return false;
   healing.finish();
   struckAt=clock;
   const before=health;
@@ -3550,7 +3705,7 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   }
   // While the partner still stands, a fall is not the end of the run.
   if(health===0 && bench){
-    if(standing(bench) || seat){
+    if(standing(bench) || seat || link){
       downed=true;revival=0;
       if(seat && standing(bench))dialogue.say(fairyWords.partnerDown);
     }
@@ -3559,7 +3714,8 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   if (health === 0 && wounds.size) finishWounds(0,true);
   if(staggers || health===0) receiveImpact(source.position,source.rotation.y,strength,direction,weight);
   hud();
-  if(health===0 && !anyoneStanding()){
+  // Online, the room decides when a run is over.
+  if(health===0 && !link && !anyoneStanding()){
     if(soloRun())forgetRun();
     // The end is told from the local fighter's side, even if their partner fell last.
     if(seat)asFighter(0,()=>{
@@ -3661,7 +3817,7 @@ function finishBossEncounter(position:T.Vector3) {
   if(anyoneStanding())checkpoint("reward");
   eachFighter(()=>{
     // A fallen fighter meets the keeper once their partner has revived them.
-    if(downed){giftOwed=position.clone();return;}
+    if(downed || headless){if(!reward && !gone)giftOwed=position.clone();return;}
     healing.start(health,maxHealth,"boss");
     if(health>0)beginReward(position);
   });
@@ -3677,7 +3833,7 @@ function updateElder(actor:CentipedeBoss,dt:number) {
       hurtHero(hit.damage,hit.source,{strength:1.12,direction:hit.direction,weight:hit.weight}));
   });
   eachFighter(()=>{
-    if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
+    if(health>0 && !knockdown && !remote() && actor.separate(player))trees.slide(player,.24);
   });
   if(!actor.dead || actor.burstPending)return;
   // Let the spray open up before the camera and fairy move to the reward.
@@ -3740,7 +3896,8 @@ function updateEnemies(dt: number) {
 let chimeraPrey: Seat = 0, preyHeld = 0;
 function bossPrey(committed: boolean, at: T.Vector3): Seat {
   if (!bench) return seat;
-  const there = otherSeat(), mine = health > 0 && !downed, theirs = standing(bench);
+  if (link) return chimeraPrey;
+  const there = otherSeat(), mine = health > 0 && !downed && !away, theirs = standing(bench);
   if (mine !== theirs) return chimeraPrey = mine ? seat : there;
   if (!committed && clock > preyHeld) {
     const near = player.distanceTo(at) <= bench.player.distanceTo(at) ? seat : there;
@@ -3751,7 +3908,7 @@ function bossPrey(committed: boolean, at: T.Vector3): Seat {
   return chimeraPrey;
 }
 function fightChimera(boss: Chimera, dt: number) {
-    const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
+    const posture=spinningBlade() ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
     boss.solid.capturePose();
     const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
     if(hit)hurtHero(hit.damage,boss.root,{strength:1.15,direction:hit.direction,weight:hit.impact});
@@ -3760,6 +3917,7 @@ function fightChimera(boss: Chimera, dt: number) {
       if(caught)hurtHero(caught.damage,boss.root,{strength:1.15,direction:caught.direction,weight:caught.impact});
     });
     eachFighter(()=>{
+      if (remote()) return;
       if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
       else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
     });
@@ -3769,7 +3927,8 @@ function fightChimera(boss: Chimera, dt: number) {
 function huntedBy(e: Enemy): Seat {
   if (!bench) return e.prey = undefined, seat;
   const p = e.fig.root.position, here = seat, there = otherSeat();
-  const mine = health > 0 && !downed, theirs = standing(bench);
+  const mine = health > 0 && !downed && !away, theirs = standing(bench);
+  if (link) return e.prey ??= seat;
   if (e.prey === undefined || (e.prey === here ? !mine && theirs : !theirs && mine)) {
     e.prey = !theirs || (mine && player.distanceToSquared(p) <= bench.player.distanceToSquared(p)) ? here : there;
   } else if (mine && theirs && e.cycle < 0) {
@@ -3779,7 +3938,33 @@ function huntedBy(e: Enemy): Seat {
   }
   return e.prey;
 }
+// Commit to an attack. The caller has already chosen its side and reach.
+function beginAttack(e: Enemy, choice: AttackChoice, heavy: boolean) {
+  const p = e.fig.root.position, {archer, acidMouth: beak} = e.fig;
+  e.attacks++;
+  e.choice = attackChoices.indexOf(choice);
+  if (heavy) {
+    e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
+    if (e.fig.form===0) sound.bullCall(p,e.fig.voiceHead,"Warning");
+  }
+  if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
+    archer.move=choice;
+    if (choice!=="bow") e.lastJackalMelee=choice;
+  }
+  if (choice==="spit" && beak) {
+    e.heavy = heavyAttacks.acid;
+    e.acidCast = {nextHit: 0, mouth: beak};
+    sound.vultureCall(p,beak,"Attack");
+  }
+  if (choice==="throw" || choice==="bow" || choice==="spit") {
+    e.aimPoint = player.clone();
+    if (choice==="throw") e.aimPoint.y += .95;
+  }
+  e.cycle = 0;
+  e.hit = false;
+}
 function updateEnemy(e: Enemy, dt: number, arrowLead: number) {
+  if (link) keepEnemyPost(e, dt);
   const p = e.fig.root.position,
     dx = player.x - p.x,
     dz = player.z - p.z,
@@ -3790,7 +3975,7 @@ function updateEnemy(e: Enemy, dt: number, arrowLead: number) {
     poseHistory.sample(e.fig, dt);
     return;
   }
-  if (d > 35) {
+  if (d > 35 && !link) {
     sound.endEnemyWindup(p);
     e.fig.dispose();
     enemies.splice(enemies.indexOf(e), 1);
@@ -3857,44 +4042,28 @@ function updateEnemy(e: Enemy, dt: number, arrowLead: number) {
       // The smaller hunters give an active sword cut room, then punish its recovery.
       const evading =
         (e.fig.form === 3 || e.fig.form === 4) &&
-        (whirlwind.active || (swing >= 0 && swing < cutEnd)) &&
+        (spinningBlade() || (swing >= 0 && swing < cutEnd)) &&
         d < 3.15;
       if (close) face(e.fig, angle(dx, dz), dt * 8);
       if (
         d <= range && (visible || choice==="melee" || choice==="backhand" || choice==="stomp") &&
-        !packLead && e.timer <= 0 &&
+        !link && !packLead && e.timer <= 0 &&
         !occupied &&
         !evading &&
         Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
       ) {
         // Pick once on commitment. A heavy is always separated from the next
         // by at least one ordinary attack, even if the player interrupts it.
+        let heavy = false;
         if (e.fig.form===0 || e.fig.form===1) {
           if (e.ordinaryBeforeHeavy===0) {
-            e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
-            if (bull) sound.bullCall(p,e.fig.voiceHead,"Warning");
+            heavy = true;
             e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(chance()*2);
           } else e.ordinaryBeforeHeavy--;
         }
-        if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
-          archer.move=choice;
-          if (choice!=="bow") {
-            e.lastJackalMelee=choice;
-            if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
-          }
-        }
-        if (choice==="spit" && beak) {
-          e.heavy = heavyAttacks.acid;
-          e.acidCast = {nextHit: 0, mouth: beak};
-          sound.vultureCall(p,beak,"Attack");
-        }
-        if (choice==="throw" || choice==="bow" || choice==="spit") {
-          e.aimPoint = player.clone();
-          if (choice==="throw") e.aimPoint.y += .95;
-        }
-        e.cycle = 0;
+        if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
         e.attackSide *= -1;
-        e.hit = false;
+        beginAttack(e, choice ?? "melee", heavy);
       } else {
         let vx = dx / d,
           vz = dz / d;
@@ -3986,7 +4155,7 @@ function updateEnemy(e: Enemy, dt: number, arrowLead: number) {
         }
         face(e.fig,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z),dt*(archer ? 4.5 : 9));
       }
-      if (e.cycle < (archer ? greatbow.meleeCancelUntil : .30) && d < shot.meleeRange) {
+      if (!link && e.cycle < (archer ? greatbow.meleeCancelUntil : .30) && d < shot.meleeRange) {
         e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
         if (archer) archer.move=undefined;
       } else if (previous < shot.release && e.cycle >= shot.release) {
@@ -4181,6 +4350,29 @@ function advanceWave(dt: number) {
     return;
   }
   if (gathering) return;
+  if (link) {
+    // The room sends the next wave. Only the lifts are cleared away here.
+    eachFighter(()=>{
+      if(!reward?.finished)return;
+      clearReward();
+      if(!seat)hud();
+    });
+    return;
+  }
+  // The room waits for each browser to say where its lift has come up.
+  if (headless && !sharingGifts()) {
+    const owed = (f: Pick<Fighter, "giftOwed" | "gone">) => !!f.giftOwed && !f.gone;
+    if (owed({giftOwed,gone}) || owed(bench!)) return;
+    if (opening) {
+      // The keeper has left the clearing. The first pack closes in.
+      opening=false;
+      intermission=0;
+      checkpoint("fight");
+      spawnFirstPack();
+      tell({k:"fight"});
+      return;
+    }
+  }
   if (sharingGifts()) {
     eachFighter(()=>{
       if(!reward?.finished)return;
@@ -4192,7 +4384,7 @@ function advanceWave(dt: number) {
       giftDeadline=undefined;
       intermission=0;
       if (pistolStudy()) spawnPistolRanks();
-      if (standardRun() && wave===1) {
+      if (standardRun() && wave===1 && !headless) {
         checkpoint("fight");
         spawnFirstPack();
         announceWave();
@@ -4209,12 +4401,14 @@ function advanceWave(dt: number) {
     return;
   }
   // Nobody is left behind. The next pack comes when both are on their feet.
-  if (bench && (downed || bench.downed || giftOwed || bench.giftOwed)) return;
+  if (bench && (laggard({downed,giftOwed,away,gone}) || laggard(bench))) return;
   if (enemies.length || enemyProjectiles.active || vultureAcid.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && !isBossWave(wave)) {
-    eachFighter(()=>healing.start(health, waveHealTarget(wave, health, maxHealth), "wave"));
+    if (headless) tell({k:"rest"});
+    else eachFighter(()=>healing.start(health, waveHealTarget(wave, health, maxHealth), "wave"));
   }
   intermission += dt;
+  if (headless && bench && [0,1].some(who=>asFighter(who as Seat,()=>!away && reported(Pose.mending)))) return;
   if (intermission > 2.8 && !healing.active && !bench?.healing.active) {
     const lead=sound.score && !isBossWave(wave) && sound.enabled && sound.volume.music && sound.volume.game
       ? sound.score.waveLead(wave,intermission) : 0;
@@ -4224,15 +4418,20 @@ function advanceWave(dt: number) {
 // Once one fighter has chosen, the other has half a minute before the keeper
 // packs up without them.
 let giftDeadline: number | undefined;
+const laggard = (f: Pick<Fighter, "downed" | "giftOwed" | "away" | "gone">) => !f.gone && (f.downed || f.away || !!f.giftOwed);
 function hurryGifts(dt: number) {
-  if (!bench) return;
-  const waiting = (f: Pick<Fighter, "reward" | "pickup">) => !!f.reward?.selectable && !f.pickup;
-  const settled = (f: Pick<Fighter, "reward" | "giftOwed" | "downed">) => !f.giftOwed && !f.downed && (!f.reward || !!f.reward.claimedItem);
-  const here = { reward, pickup, giftOwed, downed };
+  // Someone who just lost their connection still gets to choose.
+  if (!bench || (away && !gone) || (bench.away && !bench.gone)) return;
+  const choosing = (f: object) => headless && !!(streams[f === bench ? 1 : 0].flags & Pose.busy);
+  const waiting = (f: Pick<Fighter, "reward" | "pickup" | "gone">) => !!f.reward?.selectable && !f.pickup && !f.gone && !choosing(f);
+  const settled = (f: Pick<Fighter, "reward" | "giftOwed" | "downed" | "gone">) =>
+    f.gone || (!f.giftOwed && !f.downed && (!f.reward || !!f.reward.claimedItem));
+  const here = { reward, pickup, giftOwed, downed, gone };
   if (!(waiting(here) && settled(bench)) && !(waiting(bench) && settled(here))) { giftDeadline = undefined; return; }
   giftDeadline = (giftDeadline ?? 30) - dt;
   if (giftDeadline > 0) return;
   giftDeadline = undefined;
+  if (headless) tell({k:"withdraw"});
   eachFighter(() => { if (reward && !pickup) reward.withdraw(); });
 }
 function clearEnemies() {
@@ -4276,7 +4475,7 @@ function renewAtNight(shot:DawnReturn){
 function stripFighter() {
   cloak.visible = !poseStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
-  downed=false;revival=0;struckAt=-Infinity;giftOwed=undefined;pairView=0;
+  downed=false;revival=0;struckAt=-Infinity;giftOwed=undefined;pairView=0;lives=0;
   clearReward();ownedRewards.clear();
   berserker=undefined;
   rageSteam.reset();
@@ -4370,7 +4569,7 @@ function guardFighter(returning:boolean) {
   sprintWind.reset();bootWind.reset();
   gait.skid = 0;
 }
-function reset(returning=false,replant=mode!=="ready") {
+function reset(returning=false,replant=mode!=="ready",sameLand=false) {
   if(!returning){
     dawn?.dispose();
     dawn=undefined;
@@ -4380,7 +4579,8 @@ function reset(returning=false,replant=mode!=="ready") {
   // The ready screen already shows the world for the upcoming run.
   if(!returning){
     if(replant && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
-    plantWorld();
+    if(sameLand)trees.reset(terrainSeed,standardRun());
+    else plantWorld();
   }
   eachFighter(()=>{nextSkidSplash=0;});
   if (poseStudy()) {
@@ -4420,7 +4620,7 @@ function reset(returning=false,replant=mode!=="ready") {
   for (const spray of hitSprays) recycleSpray(spray);
   hitSprays.length = 0;
   footprints.reset();
-  if(!returning){
+  if(!returning && !sameLand && !headless){
     meadow?.dispose();
     meadow=undefined;
     // Keep the ground visible in the dedicated pose and terrain studies.
@@ -4540,7 +4740,7 @@ const pairFrame = { x: 0, z: 0, range: 1 };
 function framePair(sin: number, cos: number, dt: number) {
   const dx = bench ? bench.player.x-player.x : 0, dz = bench ? bench.player.z-player.z : 0;
   const gap = Math.hypot(dx,dz);
-  const together = !!bench && !deathScene && gap < (pairView>.5 ? pairReach+2.5 : pairReach);
+  const together = !!bench && !bench.gone && !deathScene && gap < (pairView>.5 ? pairReach+2.5 : pairReach);
   pairView = bench ? T.MathUtils.damp(pairView,together ? 1 : 0,2.1,dt) : 0;
   const lean = .43*pairView;
   pairFrame.x = lean*dx; pairFrame.z = lean*dz;
@@ -4646,7 +4846,7 @@ function recruit(): Fighter {
   enemyBloodReceiver=amethystReceiver("enemy",1);bossBloodReceiver=amethystReceiver("boss",1);
   rewardStage=new BossRewards(new Set(rewards.map(item=>item.id)),new T.Vector3(),0,
     (scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,()=>{});
-  haunt(rewardStage,new T.Color(.98,.86,.62));
+  haunt(rewardStage);
   wardrobe=new Wardrobe(hero,mesh=>healing.bind(mesh));
   livery="bone";
   wardrobe.wear(livery);
@@ -4695,12 +4895,32 @@ function bringPartner(owesGift=true) {
     if(owesGift)giftOwed=player.clone().add(new T.Vector3(0,0,30));
   });
 }
+function lightFairies() {
+  const amber=fairy.amber ? fairy : bench?.hero.root.visible && bench.fairy.amber ? bench.fairy : undefined;
+  if(amber)fairyLight.value.amber.copy(amber.root.position);
+  else fairyLight.value.amber.y=-1000;
+}
+// A partner whose connection drops turns translucent, and fades out if they
+// stay away too long.
+const absence=new Absence(()=>bench ? [bench.hero.root,bench.fairy.root] : []);
+let partnerHidden=false;
+function showAttendance(dt:number) {
+  const other=bench!, seen=absence.update(dt,other.gone ? "gone" : other.away ? "away" : "here");
+  // A hidden fairy must not light the ground either.
+  if(!seen)other.fairy.root.position.y=-1000;
+  if(seen!==partnerHidden)return;
+  partnerHidden=!seen;
+  if(seen)asFighter(1,()=>fairy.reset(player));
+  other.hero.root.visible=other.fairy.root.visible=seen;
+}
 function dismissPartner() {
   if(!bench)return;
+  absence.clear();
+  partnerHidden=false;
   asFighter(1,clearReward);
   scene.remove(...partnerScenery(bench));
   vigil.clear();
-  fairyLight.value.amber.y=-1000;
+  bench.fairy.root.position.y=-1000;
   veteran=bench;
   bench=undefined;
   pairView=0;
@@ -4714,15 +4934,20 @@ function notice(text:string) {
 }
 function updatePartnerView(dt:number) {
   const other=bench!;
-  fairyLight.value.amber.copy(other.fairy.root.position);
-  if(!other.hero.root.visible)fairyLight.value.amber.y=-1000;
+  showAttendance(dt);
   const fallen=downed ? {at:player,revival,livery} : other.downed ? {at:other.player,revival:other.revival,livery:other.livery} : undefined;
   vigil.update(dt,!!fallen && !deathScene,fallen?.at ?? player,fallen?.revival ?? 0,fallen?.livery==="bone");
-  partnerMarker.update(gathering || deathScene || dawn ? undefined : {name:partnerName,health:other.health,down:other.downed,revival:other.revival,
+  partnerMarker.update(gathering || deathScene || dawn || other.gone ? undefined : {name:partnerName,health:other.health,down:other.downed,
+    revival:other.revival,away:other.away,
     livery:other.livery,position:other.player},camera,canvas.clientWidth,canvas.clientHeight);
-  if(mode!=="playing" || dawn || gathering)notice("");
+  if(link && !link.up)notice("Connection lost. Reconnecting…");
+  else if(waitingTurn)notice("The fight is under way. You join when the next wave begins.");
+  else if(!live() || dawn || gathering)notice("");
+  else if(worldFrozen)notice("Waiting for "+partnerName+" to reconnect…");
+  else if(link && clock<absentUntil)notice(partnerName+" has left. They can return when the next wave begins.");
+  else if(other.away && !other.gone && !downed)notice(partnerName+" lost connection. Reconnecting…");
   else if(downed)notice(revival>.02 ? "Hold on…" : "You’re down. "+partnerName+" can revive you by standing close.");
-  else if(other.downed)notice(player.distanceTo(other.player)<reviveReach ? "Stay close…" : "Stand beside "+partnerName+" to revive them.");
+  else if(other.downed && !other.gone)notice(player.distanceTo(other.player)<reviveReach ? "Stay close…" : "Stand beside "+partnerName+" to revive them.");
   else if(giftDeadline!==undefined && giftDeadline<25)
     notice(reward?.selectable && !pickup ? partnerName+" has chosen. The keeper leaves in "+Math.ceil(giftDeadline)+"."
       : partnerName+" is still choosing · "+Math.ceil(giftDeadline));
@@ -4772,9 +4997,24 @@ function commandCompanion(dt:number) {
 }
 // ---- Waiting room
 const waitingRoom=new WaitingRoom({
-  companion(){enlistPartner("Companion",new Companion());showPlaces();},
+  companion(){quitRoom();enlistPartner("Companion",new Companion());showPlaces();},
+  invite(){joinRoom({want:"invite",seed:terrainSeed});},
+  find(){joinRoom({want:"find",seed:terrainSeed});},
+  join(code){joinRoom({want:"join",code,seed:terrainSeed});},
+  async share(){
+    const url=new URL(location.pathname,location.href);
+    url.searchParams.set("fixture","co-op");
+    url.searchParams.set("join",link?.ticket?.code ?? "");
+    if(query.has("server"))url.searchParams.set("server",query.get("server")!);
+    try{
+      if(primaryTouch.matches && navigator.share)await navigator.share({title:"Montante",url:url.href});
+      else await navigator.clipboard.writeText(url.href);
+      return "Copied";
+    }catch{return "Copy link";}
+  },
   begin:beginExpedition,
   leave(){
+    quitRoom();
     leaveWaitingRoom();
     dismissPartner();
     reset();
@@ -4783,8 +5023,13 @@ const waitingRoom=new WaitingRoom({
 });
 function showPlaces() {
   waitingRoom.update([{name:"You",livery,note:livery==="bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy"},
-    bench && {name:partnerName,livery:bench.livery,note:bench.livery==="bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy"}],!!bench);
+    bench && {name:partnerName,livery:bench.livery,note:bench.away ? "Reconnecting…" : bench.livery==="bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy"}],
+    !!bench && !bench.away && (!link || link.up),
+    {online:!!roomServer,code:link?.ticket?.code,seconds:(performance.now()-searchedAt)/1000,
+      state:!link ? "idle" : bench ? "together" : !link.up ? "calling" : searching ? "finding" : "inviting"});
 }
+// The panel changes its advice when nobody has turned up for a while.
+let searching=false, searchedAt=0, adviseAt=Infinity;
 function openWaitingRoom() {
   gathering=true;
   game.toggleAttribute("data-gathering",true);
@@ -4798,12 +5043,14 @@ function leaveWaitingRoom() {
 }
 function beginExpedition() {
   if(!gathering || !bench)return;
+  if(link){link.send({k:"begin"});return;}
   leaveWaitingRoom();
   canvas.focus();
   eachFighter(()=>{setHealth(maxHealth);beginReward();});
 }
 const beyondReach = new T.Vector3(0,-1000,0);
 function moveFighter(step:number) {
+  if(remote())return followPlayer(step);
   gemFlash.value=Math.max(0,gemFlash.value-step*4);
   playerBeforeStep.copy(player);
   gait.rage=health>0 ? rageSteam.effort(clock) : 0;
@@ -4813,7 +5060,7 @@ function moveFighter(step:number) {
     procession.update(step,clock);
   }
   updateHero(step);
-  if(bench)keepTogether();
+  if(bench && !bench.gone)keepTogether();
   if (step>0) {
     const blend=-Math.expm1(-step/.10);
     observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
@@ -4834,13 +5081,14 @@ function simulate(step:number) {
   eachFighter(()=>moveFighter(step));
   const procession=deathScene?.procession;
   // Shots pass over a fighter on the ground.
-  const lying=!!bench && downed;
+  const lying=!!bench && (downed || away);
   const partner=bench && standing(bench) ? {before:bench.playerBeforeStep,after:bench.player} : undefined;
   const from=lying ? beyondReach : playerBeforeStep, to=lying ? beyondReach : player;
   vultureAcid.advance(step,from,to,projectileBlock,acidHit,partner);
   enemyProjectiles.advance(step,from,to,projectileBlock,projectileImpact,partner);
   eachFighter(()=>{
     advanceSlamWave(step);
+    if(headless)return;
     bombs.update(step,detonateBomb,clock);
     pistol?.update(step,clock,enemies,pistolImpact,pistolBossImpact);
   });
@@ -4854,7 +5102,9 @@ function simulate(step:number) {
     if(sharingGifts()){
       const wait=sound.enabled && sound.volume.music>0 && sound.volume.game>0 && sound.score?.waitingForVictory;
       eachFighter(()=>reward?.update(step,!!pickup,wait));
-    }else if(!elder)updateEnemies(step);
+    }
+    // Online, the room's pack may set out while our lift is still sinking.
+    if(!elder && (link || !sharingGifts()))updateEnemies(step);
   }
   eachFighter(()=>{
     const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
@@ -4862,8 +5112,8 @@ function simulate(step:number) {
     rageSteam.update(step,clock);
     updateRevival(step);
     // Rejoin the keeper after a fall, or after catching up with the other fighter.
-    if(giftOwed && !downed && !knockdown && health>0 && !elder && (!boss || boss.dead) &&
-      bench && player.distanceTo(bench.player)<8)beginReward(coop() && wave===1 ? undefined : giftOwed);
+    if(giftOwed && !remote() && !downed && !knockdown && health>0 && !elder && (!boss || boss.dead) &&
+      bench && (bench.gone || player.distanceTo(bench.player)<8))beginReward(coop() && wave===1 ? undefined : giftOwed);
   });
   chimeraWake.update(step,boss,groundDirt);
   if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
@@ -4876,7 +5126,7 @@ function renderFrame(now: number) {
   const slow=practice && stanceSlow.ariaPressed==="true";
   const dt = Math.min(0.2, elapsed) * (slow ? .25 : 1);
   last = now;
-  if (mode === "paused" || mode === "menu") {
+  if ((mode === "paused" || mode === "menu") && !link) {
     if (!redraw) {
       if (sound.score && mode==="menu") sound.updateMix();
       return;
@@ -4901,13 +5151,15 @@ function renderFrame(now: number) {
     }
   }
   redraw = false;
-  if (mode === "playing" && !dawn && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
+  if (live() && !dawn && !bakeStudy() && !practice && !pondStudy() && !verticalAimStudy()) {
     const actor=encounterBoss();
     const remaining = actor ? actor.hp/actor.maximum : waveSize ? (queued+enemies.length)/waveSize : 0;
     dayNight.approachHour(waveHour(wave,1-remaining)+fixtureHourOffset,dt);
     syncWorldLighting();
   }
-  if (!frozen && (mode === "playing" || mode === "ready" || deathScene)) {
+  if (link) reportMotion(elapsed);
+  if (gathering && now > adviseAt) { adviseAt = Infinity; showPlaces(); }
+  if (!frozen && (live() || mode === "ready" || deathScene)) {
     phase += dt;
     let waveDt = 0;
     if (mode !== "ready" && !bakeStudy()) {
@@ -4916,6 +5168,7 @@ function renderFrame(now: number) {
       const ticks = Math.max(1, Math.ceil(dt * 45));
       const step = dt / ticks;
       for (let tick = 0; tick < ticks; tick++) {
+        if (link && !dawn && !roomRunning()) continue;
         clock += step;
         if(dawn) {
           advanceDawn(dawn,step);
@@ -4961,15 +5214,16 @@ function renderFrame(now: number) {
       const touchSeconds = fairy.update(dt, !seat && dawn && !dawn.walking ? dawn.grip : player, velocity, health <= 0,
         guiding?.itemMark, watch ?? guiding?.fairyMark);
       const vitality = healing.update(touchSeconds);
-      if (vitality !== undefined) setHealth(vitality);
+      if (vitality !== undefined && !remote()) setHealth(vitality);
     });
     if(bench)updatePartnerView(dt);
+    lightFairies();
     if(reward){
       liftOpening.w=reward.soilRise;
       clothClearing.z=reward.canvasCoverage;
       updateRewardChoice();
     }
-    if (mode === "playing" && !dawn && !bakeStudy() && !practice) {
+    if (live() && !dawn && !bakeStudy() && !practice) {
       advanceWave(waveDt);
       updateChargeRings();
       dialogue.setTutorialPrompt(gathering || downed || bench?.downed ? undefined : tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));
@@ -4985,12 +5239,12 @@ function renderFrame(now: number) {
     skidWeight>.025 && gait.plant ? groundDirt.bootContact(gait.plant.foot) : undefined,skidGrassContact);
   if (mode!=="paused") sound.score?.follow(musicScene());
   sound.updateMix();
-  if(mode === "playing" || mode === "dying") killFlash.update(dt);
+  if(live() || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
-  atmosphere.update(!frozen && (mode==="playing" || mode==="dying") ? dt : 0,player,canvas.height);
+  atmosphere.update(!frozen && (live() || mode==="dying") ? dt : 0,player,canvas.height);
   const others = bench ? [...enemies,{fig:bench.hero}] : enemies;
   shadows.update(renderer, hero, others,encounterBoss(),deaths,reward?.keeper);
-  ponds?.draw(renderer,camera,hero,others,clock,mode==="playing" || mode==="dying" ? dt : 0,
+  ponds?.draw(renderer,camera,hero,others,clock,live() || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();
   resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes,
@@ -4999,7 +5253,737 @@ function renderFrame(now: number) {
   recorder.render(now);
 }
 
+// ---- Playing online
+// The browser's half: report what this fighter does, repeat what the other
+// one did, and keep the pack where the room says it is.
+const still: Pilot = { jumpHeld: false, world: true, heading: 0, movement: out => out.set(0, 0), sighting: () => undefined };
+// The number of this player's own deed that killed each enemy. The room lists
+// it as alive until that deed arrives.
+const slain = new Map<number, number>();
+const partnerPlace = (): Place => mySeat ? 0 : 1;
+const seatOf = (place: Place): Seat => place === mySeat ? 0 : 1;
+let entered = false, waitingTurn = false, worldFrozen = false, absentUntil = -Infinity, sinceReport = 0;
+let places: [Presence, Presence] = ["open", "open"];
+function roomRunning() { return gathering || (link!.up && entered && !worldFrozen); }
+
+const milli = (n: number) => Math.round(n * 1000) + 0;
+function writeMotion(): Motion {
+  const p = camera.position, t = cameraTarget, hold = pistol?.readHold(clock);
+  const flags = (downed || health <= 0 ? Pose.down : 0) | (bladeLive ? Pose.cutting : 0) | (unwinding ? Pose.recovering : 0) |
+    (whirlwind.active ? Pose.spinning : 0) | (flight || rebound ? Pose.airborne : 0) | (pickup ? Pose.busy : 0) |
+    (healing.active ? Pose.mending : 0) | (knockdown ? Pose.thrown : 0) | (hold ? Pose.armed : 0);
+  const m = [clock, swing].map(milli);
+  m.push(lives, flags, ...[health, player.x, player.y, player.z, hero.root.rotation.y % (2 * Math.PI), velocity.x, velocity.y, gait.phase, stride,
+    p.x, p.y, p.z, t.x, t.y, t.z, camera.zoom, camera.aspect, cameraYaw % (2 * Math.PI)].map(milli));
+  const { points, turns, dials } = hero.readStance();
+  packPose(points, turns, dials, m);
+  if (hold) m.push(...hold.map(milli));
+  return m;
+}
+const stanceNumbers = poseLength(hero.stanceSize.points, hero.stanceSize.dials, hero.stanceSize.turns);
+const soundMotion = (m: unknown): m is Motion => numbers(m, motionHead + stanceNumbers, motionHead + stanceNumbers + 10);
+function reportMotion(elapsed: number) {
+  if (!link!.up || !(gathering || entered)) return;
+  sinceReport += elapsed;
+  if (sinceReport < .031) return;
+  sinceReport = 0;
+  link!.motion(writeMotion());
+}
+
+// The loaded fighter lives on another machine. Repeat their latest motion.
+function followPlayer(dt: number) {
+  const line = streams[seat], { feed } = line;
+  // Their choice can arrive before our copy of the lift is ready for it.
+  takePromisedGift();
+  gemFlash.value = Math.max(0, gemFlash.value - dt * 4);
+  playerBeforeStep.copy(player);
+  const latest = feed.latest;
+  const view = headless ? latest && { from: latest, to: latest, t: 1 } : feed.play(dt);
+  if (!view || away) {
+    velocity.set(0, 0); motion.set(0, 0); observedPlayerVelocity.set(0, 0);
+    line.flags = 0; swing = -1;
+    return;
+  }
+  const { from, to, t } = view, now = t < .5 ? from : to;
+  const at = (i: number) => (from[i] + (to[i] - from[i]) * t) / 1000;
+  const flags = line.flags = now[3];
+  player.set(at(5), at(6), at(7));
+  hero.root.rotation.y = from[8] / 1000 + delta(from[8] / 1000, to[8] / 1000) * t;
+  velocity.set(at(9), at(10));
+  motion.copy(velocity).divideScalar(sprintSpeed).clampLength(0, 1);
+  observedPlayerVelocity.copy(velocity);
+  const before = gait.phase, phaseLeap = Math.abs(to[11] - from[11]) > 3000;
+  gait.phase = phaseLeap ? now[11] / 1000 : at(11);
+  stride = at(12);
+  swing = now[1] / 1000;
+  unwinding = !!(flags & Pose.recovering);
+  // Reports from before a revival still say the fighter is on the ground.
+  if (now[2] >= lives) {
+    const vitality = Math.max(0, Math.min(maxHealth, now[4] / 1000)), down = !!(flags & Pose.down);
+    if (vitality < health) struckAt = clock;
+    if (vitality !== health) setHealth(vitality);
+    if (down && !downed) revival = 0;
+    downed = down;
+  }
+  if (headless) {
+    camera.position.set(at(13), at(14), at(15));
+    cameraTarget.set(at(16), at(17), at(18));
+    camera.zoom = T.MathUtils.clamp(at(19), .2, 5);
+    camera.aspect = T.MathUtils.clamp(at(20), .3, 4);
+    camera.lookAt(cameraTarget);
+    camera.updateProjectionMatrix();
+    cameraYaw = at(21);
+    return;
+  }
+  hero.bladeHeel.updateWorldMatrix(true, false);
+  previousBladeHeel.copy(hero.bladeHeel.matrixWorld);
+  const { points, turns, dials } = hero.readStance();
+  mixPose(from, to, motionHead, t, points, turns, dials);
+  hero.takeStance(clock, stride);
+  const winged = ownedRewards.has("feathered-moccasins"), speed = velocity.length();
+  const airborne = !!(flags & (Pose.airborne | Pose.thrown)), spin = flags & Pose.spinning ? 1 : 0;
+  const foot = gait.phase < Math.PI ? 0 : 1;
+  if (!airborne && !spin && stride > .045 && line.step !== foot && Math.abs(gait.phase - before) < Math.PI + 1) plantStep(foot, speed / sprintSpeed);
+  line.step = foot;
+  groundDirt.update(dt, velocity, motion, gait, !airborne, winged);
+  if (ponds && !airborne && speed > 2.1 && ponds.wet(player.x, player.z)) ponds.field.disturb(player.x, player.z, .27, Math.min(.32, dt * speed * .72));
+  if (meadow?.root.visible && player.y < .2) meadow.grid.press(player, velocity.x, velocity.y, .60 + .23 * Math.min(1, speed / sprintSpeed), .85, clock);
+  const cutting = !!(flags & Pose.cutting);
+  if (cutting) {
+    if (!bladeLive) sound.swing(false, .6, side);
+    hero.bladeHeel.updateWorldMatrix(true, false);
+    currentBladeHeel.copy(hero.bladeHeel.matrixWorld);
+    contactInterval.set(0, 1);
+    bladePath.trace(previousBladeHeel, currentBladeHeel, contactInterval, dt, traceBladeStep);
+  }
+  bladeLive = cutting;
+  wind.updatePoints(dt, cutting && !spin, bladeFinish.c, bladeFinish.b);
+  galeWind.updatePoints(dt, cutting && !!spin, bladeFinish.c, bladeFinish.b, 1.42 * spin);
+  const breeze = T.MathUtils.smoothstep(stride, .76, 1);
+  sprintWind.update(dt, breeze > 0, shoulders[0], shoulders[1], .78 * breeze);
+  const gun = motionHead + stanceNumbers;
+  if (pistol) pistol.takeHold(flags & Pose.armed && now.length >= gun + 10 ? now.slice(gun, gun + 10).map(n => n / 1000) : undefined);
+}
+// A pick can arrive a moment before this copy of the keeper is ready to give.
+const promised: (RewardId | undefined)[] = [undefined, undefined];
+function takePromisedGift() {
+  const id = promised[seat];
+  if (!id) return;
+  if (reward && !reward.select(id, ownedRewards)) return;
+  promised[seat] = undefined;
+  ownedRewards.add(id);
+  if (headless) return;
+  equipReward(id);
+  if (reward) stageReward("departing");
+}
+
+// ---- Deeds
+const inverse = new T.Matrix4();
+function skinSpace(mesh: T.Object3D) { mesh.updateWorldMatrix(true, false); return mesh.matrixWorld; }
+function touch(e: Enemy, d: Deed) { deed(d); e.touched = link!.sent; }
+function reportHit(e: Enemy, dx: number, dz: number, d: number, blow: Blow, damage: number, cut: SkinCut, carry: number,
+  ranged?: { strike: number; slamStagger?: boolean }) {
+  const space = skinSpace(cut.skin), last = blow.sweep.length;
+  const edge = cut.a && cut.b ? [cut.a, cut.b] : last > 1 ? [blow.sweep[last - 2], blow.sweep[last - 1]] : undefined;
+  touch(e, { k: "hit", id: e.id, away: [dx, dz, d], damage, cut: cut.damage ?? attack.damage, carry,
+    skin: Math.max(0, e.fig.bones.findIndex(bone => bone.node.children[0] === cut.skin)), blow: packBlow(blow, space),
+    edge: edge && packTriangles(edge, inverse.copy(space).invert()), strike: ranged?.strike ?? strikeNumber,
+    ranged: ranged && (ranged.slamStagger ? "pistol" : "bomb") });
+  if (e.hp <= damage) slain.set(e.id, link!.sent);
+}
+function reportPush(e: Enemy, direction: T.Vector2, force: number, lateral: number, drop: number) {
+  if (link) touch(e, { k: "push", id: e.id, to: [direction.x, direction.y], force, lateral, drop });
+}
+// Two blades can land on a boss at once. The room puts the blows in order and
+// both browsers open its wounds when they hear them back.
+function reportClaw(actor: Chimera, hit: { mesh: T.Mesh; head?: ChimeraHead; rest?: T.Vector3 }, damage: number, blow: Blow, a: T.Triangle, b: T.Triangle,
+  first: boolean, source: "sword" | "slam" | "blast", strike: number) {
+  const space = skinSpace(hit.mesh);
+  deed({ k: "claw", skin: actor.skinOf(hit.mesh), head: hit.head, rest: hit.rest && packPoint(hit.rest), blow: packBlow(blow, space),
+    edge: packTriangles([a, b], inverse.copy(space).invert()), damage, first, strike, source });
+  shake = Math.max(shake, .08);
+  if (first) sprayHit(blow, false, actor.wounds);
+}
+function reportShell(actor: CentipedeBoss, hit: SegmentHit, blow: Blow, ranged?: { kind: "bomb" | "pistol"; patch: T.Triangle; strike: number }) {
+  const { body, mesh } = hit, bomb = ranged?.kind === "bomb", strike = ranged?.strike ?? strikeNumber;
+  if (body.hp <= 0 || (!bomb && body.lastSwing === strike)) return;
+  if (!bomb) body.lastSwing = strike;
+  const space = skinSpace(mesh), [ring, part] = actor.skinOf(hit);
+  deed({ k: "shell", ring, part, blow: packBlow(blow, space),
+    edge: packTriangles([ranged?.patch ?? bladeStart, ranged?.patch ?? bladeFinish], inverse.copy(space).invert()),
+    damage: bomb ? bombDamage : ranged ? pistolStats.damage : attack.damage, strike, ranged: ranged?.kind,
+    source: bomb ? "blast" : ranged || gait.special ? "slam" : "sword" });
+  shake = Math.max(shake, .069);
+  sprayHit(blow, false, actor.wounds);
+  if (!ranged) {
+    sound.cut(hit.point, Math.min(1, blow.speed / 16), false);
+    fighterBlood.hit(blow, false, actor.wounds.pigment);
+  }
+}
+
+// Repeat a deed with its author's fighter loaded. echo marks one of our own
+// coming back from the room, quiet a wound from before we came in.
+function repeatDeed(d: Deed, echo = false, quiet = false) {
+  switch (d.k) {
+    case "hit": {
+      const e = enemies.find(e => e.id === d.id);
+      if (!e || e.hp <= 0) return;
+      const mesh = (e.fig.bones[d.skin] ?? e.fig.bones[0]).node.children[0] as T.Mesh, space = skinSpace(mesh);
+      const blow = toBlow(d.blow, space), damage = Math.min(d.damage, 8), lethal = e.hp <= damage;
+      if (!headless) {
+        const [a, b] = d.edge ? toTriangles(d.edge, space) : [];
+        if (a && b && !lethal) e.fig.wounds.slash(mesh, blow, a, b, d.cut);
+        if (!d.ranged) sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);
+      }
+      // Its own strokes and the partner's must not share a number.
+      strikeNumber = -d.strike;
+      damageEnemy(e, ...d.away, blow, damage, d.ranged && { strike: -d.strike, slamStagger: d.ranged === "pistol" }, undefined, d.carry);
+      return;
+    }
+    case "push": {
+      const e = enemies.find(e => e.id === d.id);
+      if (e) staggerEnemy(e, new T.Vector2(...d.to), Math.min(d.force, 3), d.lateral, d.drop);
+      return;
+    }
+    case "claw": {
+      const mesh = boss?.skin(d.skin);
+      if (!boss || boss.dead || !mesh) return;
+      const actor = boss, space = skinSpace(mesh), blow = toBlow(d.blow, space), [a, b] = toTriangles(d.edge, space);
+      const head = d.head !== undefined && actor.hasHead(d.head) ? d.head as ChimeraHead : undefined;
+      const fallen = actor.wound({ mesh, head, point: blow.point, rest: d.rest && toPoint(d.rest) }, Math.min(d.damage, 8), blow, a, b, d.first, d.source);
+      if (quiet) return;
+      if (!headless && d.source !== "blast" && (!echo || fallen || actor.dead))
+        sound.cut(blow.point, Math.min(1, blow.speed / 16), actor.dead || !!fallen);
+      finishBossHit(actor, mesh, blow, fallen, echo ? d.strike : -d.strike, echo);
+      return;
+    }
+    case "shell": {
+      const hit = elder?.skin(d.ring, d.part);
+      if (!elder || elder.dead || !hit) return;
+      const space = skinSpace(hit.mesh), blow = toBlow(d.blow, space), [a, b] = toTriangles(d.edge, space);
+      hit.point.copy(blow.point);
+      const outcome = elder.damage(hit, Math.min(d.damage, 8), blow, a, b, undefined, d.source);
+      if (!quiet) landOnElder(elder, hit, blow, outcome, echo ? d.strike : -d.strike, !!d.ranged, echo);
+      return;
+    }
+    case "jolt": {
+      const mesh = boss?.skin(d.skin);
+      if (boss && !boss.dead && mesh) boss.reactToImpact({ mesh, point: toPoint(d.at) }, toPoint(d.travel), Math.min(d.force, 2), "blast");
+      return;
+    }
+    case "quake": if (boss && !boss.dead) boss.catchGroundWave(toPoint(d.at), d.from, d.to); return;
+    case "reel": elder?.reel(d.ring, toPoint(d.from)); return;
+    case "wood": {
+      const cut = trees.scar(d.cut);
+      if (cut && !headless) sound.wood(cut.point, cut.felled);
+      return;
+    }
+    case "slam": {
+      const at = toPoint(d.at);
+      footprints.slam(toPoint(d.tip), at, clock, d.radius);
+      if (meadow?.root.visible) meadow.grid.press(at, 0, 0, Math.max(1.6, d.radius), 1.24, clock);
+      if (d.radius) slamWave.start(at, d.radius);
+      if (ponds?.impact(at, 1.78, .85 + .12 * d.reach)) sound.splash(at, 1.6);
+      groundDirt.slam(at, d.reach);
+      sound.slam(at, d.radius);
+      return;
+    }
+    case "bombs": {
+      const aims = d.times.map((_, i) => toPoint(d.aims, 3 * i));
+      bombs.copyVolley(toPoint(d.from), aims, d.times, -d.strike, clock);
+      return;
+    }
+    case "shot": {
+      const from = toPoint(d.from);
+      fighterPistol().effects.start(clock, from, toPoint(d.along), d.span);
+      sound.wheellock(from);
+      return;
+    }
+    case "lift": raiseLift(d); return;
+    case "pick": promised[seat] = d.item; takePromisedGift(); return;
+  }
+}
+function raiseLift(lift: { at: number[]; yaw: number; offers: RewardId[]; hold: boolean }) {
+  clearReward();
+  reward = rewardStage;
+  const at = toPoint(lift.at);
+  if (lift.hold) reward.openAfterBoss(ownedRewards, at, lift.yaw, undefined, lift.offers);
+  else reward.open(ownedRewards, at, lift.yaw, undefined, undefined, lift.offers);
+  openStage(reward);
+}
+
+// ---- What the room says about the pack
+function keepEnemyPost(e: Enemy, dt: number) {
+  const { post } = e;
+  if (!post || e.stagger) return;
+  post.age += dt;
+  const ahead = Math.min(post.age, .15), p = e.fig.root.position;
+  const dx = post.x + post.vx * ahead - p.x, dz = post.z + post.vz * ahead - p.z;
+  if (Math.hypot(dx, dz) > 2.5) { p.x += dx; p.z += dz; e.fig.root.rotation.y = post.yaw; return; }
+  const k = -Math.expm1(-(e.cycle >= 0 ? 1.4 : 4) * dt);
+  p.x += dx * k; p.z += dz * k;
+  if (e.cycle < 0) e.fig.root.rotation.y += delta(e.fig.root.rotation.y, post.yaw) * k;
+}
+function dropAttack(e: Enemy) {
+  sound.endEnemyWindup(e.fig.root.position);
+  e.cycle = -1; e.aimPoint = undefined; e.acidCast = undefined; e.heavy = undefined;
+  if (e.fig.archer) e.fig.archer.move = undefined;
+}
+function seeEnemy(r: EnemyReport, heard: number, settle: boolean) {
+  const [id, variant, x, z, yaw, hp, timer, cycle, attacks, choice, attackSide, heavy, reach, prey, vx, vz] = r;
+  let e = enemies.find(e => e.id === id);
+  if (!e) {
+    if (heard < (slain.get(id) ?? 0)) return;
+    e = addEnemy(variant % bestiary.length, x, z, false, variant);
+    e.id = id;
+    e.fig.root.rotation.y = yaw;
+    e.attacks = cycle >= 0 ? attacks - 1 : attacks;
+    settle = true;
+  }
+  // The room has not seen this player's last blow to it. Trust our own view.
+  if (heard < e.touched) { e.post = undefined; return; }
+  e.prey = seatOf(prey as Place);
+  e.hp = hp;
+  e.timer = timer;
+  e.post = { x, z, yaw, vx, vz, age: 0 };
+  if (e.cycle < 0 && !e.stagger) e.attackSide = attackSide;
+  if (cycle < 0) {
+    if (e.cycle < 0) { e.attacks = Math.max(e.attacks, attacks); e.doubt = 0; }
+    // Called off there but not here. Ours normally ends a moment later by itself.
+    else if (++e.doubt > 7) { dropAttack(e); e.doubt = 0; }
+    return;
+  }
+  e.doubt = 0;
+  if (attacks <= e.attacks || e.stagger) return;
+  if (e.cycle >= 0) dropAttack(e);
+  const beast = e;
+  beast.attackSide = attackSide;
+  beast.attackDistance = reach;
+  asFighter(beast.prey!, () => beginAttack(beast, attackChoices[choice] ?? "melee", !!heavy));
+  beast.attacks = attacks;
+  beast.cycle = settle ? cycle : Math.min(cycle, .3);
+}
+function seeWorld(s: Snapshot, settle = false) {
+  if (s.wave !== wave) return;
+  queued = s.queued; waveSize = s.size;
+  const heard = s.heard[mySeat];
+  if (downed) revival = s.help[mySeat];
+  if (bench) bench.revival = s.help[partnerPlace()];
+  giftDeadline = s.gifts > 0 ? s.gifts : undefined;
+  if (s.prey !== undefined) chimeraPrey = seatOf(s.prey);
+  const listed = new Set<number>();
+  for (const r of s.foes) { listed.add(r[0]); seeEnemy(r, heard, settle); }
+  for (const e of [...enemies]) {
+    if (listed.has(e.id)) continue;
+    // It wandered out of the fight, or a blow we never saw finished it.
+    dropAttack(e);
+    scene.remove(e.fig.root);
+    e.fig.dispose();
+    enemies.splice(enemies.indexOf(e), 1);
+  }
+  if (heard >= link!.sent && kills !== s.kills) { kills = s.kills; hud(); }
+  if (!s.boss) return;
+  if (boss && !fatalBossCut && s.boss.length === 1) boss.adopt(s.boss[0], settle);
+  else if (elder && s.boss.length > 1) elder.adopt(s.boss, settle);
+}
+
+// ---- Coming in, whether for the first time or after a dropped line
+function enterWorld(n: Entry) {
+  const sameLand = n.seed === terrainSeed, stays = sameLand && n.opening && gathering;
+  const from = { at: player.clone(), yaw: hero.root.rotation.y, view: cameraYaw, eye: camera.position.clone(), aim: cameraTarget.clone() };
+  const resuming = mode === "paused" ? "paused" : "playing";
+  terrainSeed = n.seed;
+  mySeat = n.seat;
+  leaveWaitingRoom();
+  absence.clear();
+  if (!bench) enlistPartner(partnerName, still);
+  dress(mySeat);
+  reset(false, false, sameLand);
+  slain.clear();
+  streams[1].feed.clear();
+  promised.fill(undefined);
+  worldFrozen = false;
+  for (const cut of n.cuts) trees.scar(cut, true);
+  kills = n.kills;
+  for (const kind of n.defeated) defeatedBosses.add(kind);
+  lastBossDefeated = n.last;
+  eachFighter(() => {
+    const f = n.fighters[seat ? partnerPlace() : mySeat];
+    player.copy(toPoint(f.at));
+    hero.root.rotation.y = f.yaw;
+    if (!seat && !stays) cameraYaw = f.yaw;
+    for (const id of f.owned) { ownedRewards.add(id); equipReward(id); }
+    lives = f.lives;
+    setHealth(f.health);
+    downed = f.down;
+    giftOwed = f.owed && toPoint(f.owed);
+    fairy.reset(player);
+    if (!seat && downed) {
+      knockdown = new PlayerKnockdown(hero, new T.Vector2(Math.sin(f.yaw), Math.cos(f.yaw)), { speed: .15, lift: .2, spin: .1 }, new T.Vector2(), 0, 1.5, side);
+      knockdown.held = true;
+    }
+  });
+  if (stays) {
+    player.copy(from.at);
+    hero.root.rotation.y = from.yaw;
+    cameraYaw = from.view;
+    camera.position.copy(from.eye);
+    cameraTarget.copy(from.aim);
+  } else {
+    camera.position.set(player.x + cameraBack * Math.sin(cameraYaw), cameraHeight, player.z + cameraBack * Math.cos(cameraYaw));
+    cameraTarget.set(player.x, cameraAimHeight, player.z);
+  }
+  camera.lookAt(cameraTarget);
+  updateGround(player.x, player.z);
+  ponds?.field.follow(player.x, player.z);
+  trees.update(player);
+  wave = n.wave - 1;
+  nextWave(true, 0, n.boss);
+  waveLabel.textContent = "Wave " + romans(wave);
+  // The entrance plays only for those who are there when the boss arrives.
+  for (const d of n.wounds) repeatDeed(d, false, true);
+  const lift = n.fighters[partnerPlace()].lift;
+  if (lift) asFighter(1, () => {
+    raiseLift({ ...lift, hold: false });
+    while (reward!.elapsed < lift.age && !reward!.finished) reward!.update(.1);
+  });
+  link!.sent = 0;
+  entered = true;
+  waitingTurn = false;
+  link!.send({ k: "ready" });
+  seeWorld(n.world, true);
+  hud();
+  ui(resuming, mode === "dead" || mode === "dying");
+  canvas.focus();
+}
+
+function hear(m: FromRoom) {
+  switch (m.k) {
+    case "seat": {
+      if (m.protocol !== protocol) return turnedAway("version");
+      mySeat = m.seat;
+      roomSeed = m.seed;
+      entered = waitingTurn = false;
+      if (gathering) takePlace();
+      return;
+    }
+    case "room": {
+      const here = partnerPlace(), was = places[here], is = m.seats[here];
+      places = m.seats;
+      if (m.phase === "gathering" && !gathering && !entered) {
+        // Back in a room that has not set out yet.
+        openWaitingRoom();
+        takePlace();
+        ui("playing");
+      }
+      if (gathering) {
+        if (is === "open") dismissPartner();
+        else if (!bench) { streams[1].feed.clear(); enlistPartner(partnerName, still); }
+        if (bench) bench.away = is === "away";
+        showPlaces();
+        return;
+      }
+      if (!bench) return;
+      bench.away = is !== "here";
+      bench.gone = is === "gone" || is === "open";
+      if (bench.gone && was !== is) { absentUntil = clock + 6; asFighter(1, clearReward); }
+      if (is === "here" && was !== is) streams[1].feed.clear();
+      return;
+    }
+    case "refused":
+      // The room stays open while it waits for its turn to begin.
+      if (m.why === "busy" && seated) waitingRoom.say(refusals.busy);
+      else turnedAway(m.why);
+      return;
+    case "motion": if (soundMotion(m.m)) streams[1].feed.push(m.m); return;
+    case "enter": enterWorld(m); return;
+    case "enter-later": waitingTurn = true; return;
+  }
+  // Everything below belongs to a run this browser has already entered.
+  if (!entered) return;
+  switch (m.k) {
+    case "world": seeWorld(m); return;
+    case "deed": {
+      if (!soundDeed(m.d)) return;
+      const d = m.d, echo = m.by === mySeat;
+      asFighter(seatOf(m.by), () => repeatDeed(d, echo));
+      return;
+    }
+    case "wave":
+      slain.clear();
+      wave = m.wave - 1;
+      nextWave(false, 0, m.boss);
+      return;
+    case "fight": intermission = 0; announceWave(); return;
+    case "rest":
+      eachFighter(() => { if (health > 0 && !downed && !away) healing.start(health, waveHealTarget(wave, health, maxHealth), "wave"); });
+      return;
+    case "withdraw": eachFighter(() => { if (reward && !pickup) reward.withdraw(); }); return;
+    case "revived": asFighter(seatOf(m.seat), rise); return;
+    case "frozen": worldFrozen = m.on; return;
+    case "fallen":
+      downed = false;
+      giveIn(new T.Vector2(Math.sin(hero.root.rotation.y), Math.cos(hero.root.rotation.y)), { speed: .15, lift: .2, spin: .1 });
+      ui("dying"); dialogue.clear(); el("impact").style.opacity = "0";
+      return;
+  }
+}
+
+// Each place in a room has its own cloak and fairy, on both screens.
+function dress(place: Place) {
+  const own: Livery = place ? "bone" : "midnight";
+  if (livery === own) return;
+  if (!bench) {
+    // The second fairy arrives with the second fighter.
+    enlistPartner(partnerName, still);
+    dress(place);
+    dismissPartner();
+    return;
+  }
+  const mine = fairy, theirs = bench.fairy, other = bench;
+  wardrobe ??= new Wardrobe(hero, mesh => healing.bind(mesh));
+  fairy = theirs; other.fairy = mine;
+  healing.follow(theirs); other.healing.follow(mine);
+  other.livery = livery; livery = own;
+  wardrobe.wear(livery); other.wardrobe!.wear(other.livery);
+}
+let seated = false, roomSeed = 0;
+function takePlace() {
+  if (seated) return;
+  seated = true;
+  if (roomSeed !== terrainSeed) {
+    terrainSeed = roomSeed;
+    reset(false, false);
+  }
+  dress(mySeat);
+  // Leave the spot beside the oak to whoever opened the room.
+  if (mySeat) { player.x += 1.9; trees.slide(player, .4); fairy.reset(player); }
+  showPlaces();
+}
+function joinRoom(want: Want, server = roomServer) {
+  if (!server) return;
+  quitRoom();
+  searching = want.want === "find";
+  searchedAt = performance.now();
+  adviseAt = searching ? searchedAt + 20000 : Infinity;
+  dismissPartner();
+  partnerName = "Your partner";
+  seated = entered = false;
+  places = ["open", "open"];
+  link = new RoomLink(server, want, { message: hear, line: up => { if (!up) entered = false; if (gathering) showPlaces(); } });
+  if (gathering) showPlaces();
+}
+const refusals = { full: "That game already has two players.", unknown: "That game has ended.", busy: "Every room is taken. Try again in a few minutes.",
+    version: "This page is out of date. Reload it to play online." };
+function turnedAway(why: keyof typeof refusals) {
+  const outside = !gathering;
+  quitRoom();
+  if (outside) { reset(); ui("ready"); el("subtitle").textContent = refusals[why]; }
+  else { waitingRoom.say(refusals[why]); showPlaces(); }
+}
+// Hang up for good and go back to playing on this machine alone.
+function quitRoom() {
+  if (!link) return;
+  dress(0);
+  link.leave();
+  link = undefined;
+  mySeat = 0;
+  entered = waitingTurn = worldFrozen = seated = false;
+  streams[1].feed.clear();
+  dismissPartner();
+  partnerName = "Companion";
+}
+function rejoin() {
+  const ticket = tickets.load();
+  if (!ticket || !roomServer || mode !== "ready") return;
+  joinRoom({ want: "return", ticket, seed: terrainSeed });
+  el("subtitle").textContent = "Finding your game…";
+  el("rejoin").hidden = true;
+}
+function askAgain() {
+  link!.send({ k: "again" });
+  el("subtitle").textContent = "Starting again…";
+}
+trees.onScar = cut => deed({ k: "wood", cut });
+
+// ---- The room's half
+// Runs only on the server, where both fighters are remote. Someone inside
+// hears everything. Someone waiting is let in when the next wave begins.
+let opening = false, bossEntry: BossSave | undefined, over = false, stuck = false;
+let keepRoom: (save: RoomSave | undefined) => void = () => {};
+let post: (to: Place, m: WorldNews | { k: "deed"; by: Place; d: Deed }) => void = () => {};
+let admitted: (place: Place) => void = () => {};
+const both: readonly Place[] = [0, 1];
+const inside: [boolean, boolean] = [false, false], ready: [boolean, boolean] = [false, false], heardFrom: [number, number] = [0, 0];
+const waitingIn = new Set<Place>();
+// What a player who comes back has to catch up on.
+const bossLog: Deed[] = [], cutLog: TreeCut[] = [];
+function saveRoom(stage: "fight" | "reward") {
+  const own = <R>(read: () => R) => both.map(place => asFighter(place, read)) as [R, R];
+  keepRoom({ version: 1, seed: terrainSeed, wave, stage: stage === "fight" ? "fight" : "gifts", kills,
+    health: own(() => Math.max(revivedHealth, health)), owned: own(() => [...ownedRewards]), defeated: [...defeatedBosses], last: lastBossDefeated });
+}
+function openRoomWave(entry?: BossSave) {
+  bossEntry = entry;
+  bossLog.length = 0;
+  tell({ k: "wave", wave, boss: entry });
+  for (const place of [...waitingIn]) admit(place);
+}
+function roomSnapshot(): Snapshot {
+  return {
+    k: "world", heard: [...heardFrom], wave, queued, size: waveSize, kills, gifts: giftDeadline ?? 0,
+    help: both.map(place => asFighter(place, () => revival)) as [number, number],
+    foes: enemies.map(e => {
+      const p = e.fig.root.position;
+      return [e.id, e.variant, p.x, p.z, e.fig.root.rotation.y, e.hp, e.timer, e.cycle, e.attacks, e.choice, e.attackSide, +!!e.heavy, e.attackDistance,
+        e.prey ?? 0, e.velocity.x, e.velocity.z].map(n => Math.round(n * 1000) / 1000);
+    }),
+    boss: elder ? elder.dead ? undefined : elder.report() : boss && !boss.dead ? [boss.report()] : undefined,
+    prey: elder || boss ? chimeraPrey : undefined,
+  };
+}
+function roomEntry(place: Place): Entry {
+  const living = elder ? !elder.dead : !!boss && !boss.dead;
+  const fighters = both.map(who => asFighter(who, (): FighterSave => ({
+    at: packPoint(player), yaw: hero.root.rotation.y, health, down: downed, lives, owned: [...ownedRewards], owed: giftOwed && packPoint(giftOwed),
+    lift: reward && !reward.claimedItem ? { at: packPoint(reward.root.position), yaw: reward.root.rotation.y, offers: reward.choices.map(c => c.id),
+      age: reward.elapsed } : undefined,
+  }))) as [FighterSave, FighterSave];
+  return { k: "enter", seat: place, seed: terrainSeed, wave, opening, kills, defeated: [...defeatedBosses], last: lastBossDefeated, fighters,
+    boss: living ? bossEntry : undefined, wounds: living ? bossLog : [], cuts: cutLog, world: roomSnapshot() };
+}
+// The moment between a boss's death and the gifts can't be entered halfway.
+const bossFalling = () => !!fatalBossCut || !!elder?.dead;
+function admit(place: Place) {
+  waitingIn.delete(place);
+  asFighter(place, () => {
+    if (gone) {
+      setHealth(Math.max(health, revivedHealth));
+      downed = false; revival = 0; lives++;
+      if (standing(bench)) player.copy(bench!.player).x += 1.5;
+    }
+    away = gone = false;
+    streams[place].feed.clear();
+    streams[place].flags = 0;
+    promised[place] = undefined;
+    if (reward) {
+      const unclaimed = !reward.claimedItem;
+      clearReward();
+      if (unclaimed) giftOwed = player.clone().add(new T.Vector3(0, 0, 30));
+    }
+  });
+  inside[place] = true;
+  ready[place] = false;
+  heardFrom[place] = 0;
+  post(place, roomEntry(place));
+  admitted(place);
+}
+export const room = headless ? {
+  listen(on: { post: typeof post; keep: typeof keepRoom; admitted: typeof admitted }) {
+    post = on.post; keepRoom = on.keep; admitted = on.admitted;
+    tell = (m, to) => { for (const place of both) if (inside[place] && (to === undefined || to === place)) post(place, m); };
+  },
+  // Begin a run, or pick one up from where it was last saved.
+  start(seed: number, save?: RoomSave, cuts: TreeCut[] = []) {
+    fixture = fixtures[0];
+    terrainSeed = save?.seed ?? seed;
+    if (!bench) enlistPartner("", still);
+    mode = "playing";
+    reset(false, false);
+    over = stuck = opening = false;
+    bossEntry = undefined;
+    bossLog.length = cutLog.length = 0;
+    promised.fill(undefined);
+    if (!save) for (const cut of cuts) { cutLog.push(cut); trees.scar(cut, true); }
+    for (const place of both) asFighter(place, () => {
+      away = true; gone = false;
+      if (place) player.x += 1.9;
+      streams[place].feed.clear();
+      if (!save) return;
+      for (const id of save.owned[place]) ownedRewards.add(id);
+      setHealth(save.health[place]);
+    });
+    if (save) {
+      kills = save.kills;
+      for (const kind of save.defeated) defeatedBosses.add(kind);
+      lastBossDefeated = save.last;
+    }
+    if (save?.stage === "fight") { wave = save.wave - 1; nextWave(); }
+    else {
+      wave = save?.wave ?? 1;
+      opening = wave === 1;
+      if (!opening) { clearBoss(); queued = waveSize = 0; seedChance(terrainSeed, wave); }
+      eachFighter(() => { giftOwed = player.clone().add(new T.Vector3(0, 0, 30)); });
+      saveRoom("reward");
+    }
+  },
+  again(seed: number) {
+    if (!over) return;
+    this.start(seed);
+    for (const place of both) if (inside[place]) admit(place);
+  },
+  join(place: Place) {
+    const lost = asFighter(place, () => gone);
+    if (over) { admit(place); post(place, { k: "fallen" }); }
+    else if (bossFalling() || (lost && !stuck && inside[place ? 0 : 1])) {
+      waitingIn.add(place);
+      if (lost) post(place, { k: "enter-later" });
+    } else admit(place);
+  },
+  ready(place: Place) { ready[place] = inside[place]; },
+  // The line dropped. The fighter stands safe and still, and the fight goes on.
+  drop(place: Place) {
+    inside[place] = ready[place] = false;
+    waitingIn.delete(place);
+    asFighter(place, () => { away = true; streams[place].flags = 0; });
+  },
+  // Too long gone to wait for.
+  forget(place: Place) {
+    this.drop(place);
+    asFighter(place, () => { gone = true; clearReward(); giftOwed = undefined; });
+  },
+  motion(place: Place, m: Motion) { if (ready[place] && soundMotion(m)) streams[place].feed.push(m); },
+  deed(place: Place, d: Deed) {
+    if (!ready[place]) return;
+    heardFrom[place]++;
+    if (!soundDeed(d)) return;
+    const shared = d.k === "claw" || d.k === "shell";
+    if (d.k === "wood") cutLog.push(d.cut);
+    if (shared && (elder ?? boss) && !(elder ?? boss)!.dead) bossLog.push(d);
+    for (const to of both) if (inside[to] && (shared || to !== place)) post(to, { k: "deed", by: place, d });
+    if (d.k === "slam" || d.k === "bombs" || d.k === "shot") return;
+    asFighter(place, () => repeatDeed(d));
+  },
+  get idle() { return over || !(inside[0] || inside[1]); },
+  get over() { return over; },
+  step(dt: number) {
+    if (this.idle) return;
+    if (!anyoneStanding()) {
+      // Someone on their feet may still come back in time to help.
+      const hope = both.some(place => asFighter(place, () => away && !gone && health > 0 && !downed));
+      if (hope !== stuck) tell({ k: "frozen", on: stuck = hope });
+      if (!hope) { over = true; keepRoom(undefined); tell({ k: "fallen" }); }
+      return;
+    }
+    if (stuck) tell({ k: "frozen", on: stuck = false });
+    clock += dt;
+    simulate(dt);
+    advanceWave(dt);
+    trees.update(shotOrigin.copy(player).add(bench!.player).multiplyScalar(.5));
+    (elder ?? boss)?.root.updateMatrixWorld(true);
+    if (!bossFalling()) for (const place of [...waitingIn]) if (!asFighter(place, () => gone)) admit(place);
+  },
+  snapshot() { if (!this.idle && !stuck) tell(roomSnapshot()); },
+  // For tests and the server's log.
+  get state() {
+    return { wave, kills, over, stuck, opening, queued, foes: enemies.map(e => ({ id: e.id, hp: e.hp, x: e.fig.root.position.x, z: e.fig.root.position.z, cycle: e.cycle })),
+      boss: encounterBoss()?.hp, fighters: both.map(place => asFighter(place, () => ({ health, downed, away, gone, revival, lives, owed: !!giftOwed,
+        owned: [...ownedRewards], lift: !!reward, x: player.x, z: player.z }))) };
+  },
+} : undefined;
+
 async function prepareCombat() {
+  if (headless) return;
   // Decode the opening during shader preparation. The mixer stays silent until ui("ready").
   if (playsScore()) {
     sound.score = new FordScore();
@@ -5047,5 +6031,7 @@ async function prepareCombat() {
   renderFrame(last);
   ui("ready");
   renderer.setAnimationLoop(renderFrame);
+  // A page that reloads in the middle of a game goes straight back to it.
+  if (coop() && tickets.resuming) rejoin();
 }
 export const combatReady = prepareCombat();

@@ -197,6 +197,27 @@ export class CinderBombs {
     this.onThrow?.(this.origin);
     return true;
   }
+  // Where the last volley was going, so a partner's game can show the same one.
+  get volleyPath() {
+    return {from:this.origin,aims:this.projectiles.map(p=>p.target),times:this.projectiles.map(p=>p.duration),strike:this.volley};
+  }
+  copyVolley(origin:T.Vector3, aims:readonly T.Vector3[], times:readonly number[], strike:number, now:number) {
+    this.releasedAt=this.time=now;
+    this.volley=strike;
+    this.origin.copy(origin);
+    this.hand.visible=false;
+    for(const [i,p] of this.projectiles.entries()){
+      if(!aims[i])break;
+      p.target.copy(aims[i]);
+      p.duration=times[i];
+      p.shell.position.copy(origin);
+      p.shell.rotation.set(0,p.slot*2.4,0);
+      positionEmber(p.shell,p.flare);
+      p.flare.material.uniforms.age.value=-1;
+      p.live=p.shell.visible=p.flare.visible=true;
+    }
+    this.onThrow?.(this.origin);
+  }
   update(dt:number, impact:(point:T.Vector3, strike:number)=>void, now=this.time+dt) {
     this.belt.update(dt);
     this.time=now;

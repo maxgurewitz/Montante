@@ -42,6 +42,48 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 `tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/falls.mjs` checks falling, reviving and restarting, and `tools/qa/coop-boss.mjs 5` puts both fighters in front of a boss. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
+`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both saw the same fight. The third argument sets the network delay in milliseconds. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/server-load.mjs 3` fills three rooms with pretend players in real time and reports what each one costs.
+
+### Playing online with a friend
+
+Online co-op needs [Bun](https://bun.sh) and is hidden behind the co-op QA fixture for now. The published site has no server, so it offers only the AI companion.
+
+```sh
+pnpm build:qa && pnpm build:server
+pnpm serve
+```
+
+Open `http://localhost:8787/?fixture=co-op`, press **New game**, then **Invite a friend**. Your friend joins with the five-letter code or the copied link. **Find a game** pairs you with whoever else is waiting. To try both sides alone, use a second browser profile or a private window.
+
+If a connection drops, the fighter stands translucent and safe while the other plays on. Returning within a minute resumes in the same spot. After that, the player rejoins when the next wave begins. **Rejoin** on the main menu returns to an unfinished run, even after the server restarts. Online games never pause.
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `PORT`, `HOST` | Where to listen | `8787`, `0.0.0.0` |
+| `MAX_ROOMS` | Fights at once. Each needs about 170 MB and a tenth of a core | `4` |
+| `ROOMS_DIR` | Where checkpoints are kept, for up to three days | `rooms/` |
+| `SITE_DIR` | The built game to serve | `dist-qa/` |
+
+To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=wss://your-server/play`.
+
+The same game code runs in both browsers and on the server:
+
+```ts
+// Server, one worker for each room
+every(tick)  { simulate(enemies, boss, waves); followPlayers(motions) }
+every(50 ms) { send(both, { enemies, boss, wave, revival }) }
+on(deed)     { apply(deed); pass it to the partner }   // hits, bombs, felled trees, gifts
+
+// Browser
+every(frame) {
+  simulate(me)                         // no waiting for the network
+  replay(partner, 100 ms behind)
+  steer(enemies, toward the server's)  // attacks begin when the server says so
+}
+```
+
+Each browser decides what its own fighter hits and what hits them, judged by what that player saw. The server decides everything else. That keeps the sword responsive, but a modified browser could cheat, so don't treat results as proof of anything.
+
 ### Writing fairy dialogue
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.

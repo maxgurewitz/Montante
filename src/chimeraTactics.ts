@@ -25,7 +25,7 @@ export class ChimeraLeap {
   readonly apex: number;
   readonly yawChange: number;
 
-  constructor(readonly kind: LeapKind, readonly start: Vector3, readonly end: Vector3, readonly yaw: number, landingYaw: number) {
+  constructor(readonly kind: LeapKind, readonly start: Vector3, readonly end: Vector3, readonly yaw: number, readonly landingYaw: number) {
     const lateral = kind === "sidestep";
     this.gather = lateral ? .23 : .32;
     this.takeoff = this.gather + this.push;

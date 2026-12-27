@@ -7,6 +7,7 @@ import { CanopyMotion, FallingLeaves, numberLeaves } from "./treeCanopy";
 import { breakTrunk, endGrain, poseFallenTree, stumpSection, trunkContact, WoodChips, type Fracture, type Gouge, type TrunkRing } from "./treeBreak";
 import { dressTree } from "./treeSurface";
 import { cloud, splatGeometry, type Splat } from "./splats";
+import { packPoint, type TreeCut } from "./wire";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=v(0,1,0), tau=Math.PI*2;
@@ -194,6 +195,9 @@ export class TreeField {
   private readonly models;
   private readonly damage = new Map<string, TreeDamage>();
   private readonly struck = new Set<string>();
+  // Cuts by a partner to trees outside this player's window.
+  private readonly distant: TreeCut[] = [];
+  onScar?: (cut:TreeCut)=>void;
   private readonly chips: WoodChips;
   private readonly leaves: FallingLeaves;
   private time = 0;
@@ -249,7 +253,21 @@ export class TreeField {
       const saved=this.damage.get(key);
       slot.canopy.reset(saved?.shed ?? 0);
       if(saved)this.showDamage(slot,saved);
+      for(let i=0;i<this.distant.length;i++)if(this.distant[i].tree===key)this.scar(this.distant.splice(i--,1)[0],true);
     }
+  }
+
+  // Repeat a cut that someone else made. An old one has already come to rest.
+  scar(cut:TreeCut,settled=false) {
+    const slot=this.slots.find(slot=>slot.key===cut.tree);
+    if(!slot){this.distant.push(cut);return;}
+    const ring=slot.model.rings[cut.ring];
+    if(slot.top || !ring)return;
+    const point=v().fromArray(cut.at), travel=v().fromArray(cut.travel);
+    const world=point.clone().applyMatrix4(slot.mesh.matrix);
+    const blow:Blow={point:world,travel,speed:cut.speed,edgeFraction:.5,edgeSide:1,sweep:[],
+      plane:new T.Plane().setFromNormalAndCoplanarPoint(v().fromArray(cut.normal).transformDirection(slot.mesh.matrix),world)};
+    return {point:world,felled:this.bite(slot,{point,ring},v().fromArray(cut.normal),cut.damage,blow,settled)};
   }
 
   beginCut() { this.struck.clear(); }
@@ -276,27 +294,36 @@ export class TreeField {
       const blow=makeBlow(point);
       const normal=blow.plane.normal.clone().transformDirection(inverse);
       if(normal.lengthSq()<.01)normal.copy(up);
-      const mark={point:hit.point,normal,size:.32+.10*Math.min(2,damage)};
-      const state:TreeDamage=this.damage.get(key) ?? {damage:0,marks:[],shed:0};
-      state.damage+=T.MathUtils.clamp(damage,1,1.65);
-      state.marks.push(mark);
-      this.damage.set(key,state);
       this.struck.add(key);
-      if(state.damage>=3){
-        state.cut=breakTrunk(hit.ring,mark,blow.travel.clone().transformDirection(inverse),this.time,blow.speed,model.rings[model.rings.length-1].center);
-      }
-      const outward=hit.point.clone().sub(hit.ring.center);outward.y=0;
-      this.chips.burst(blow,outward.transformDirection(mesh.matrix),!!state.cut);
-      this.showDamage(slot,state);
-      const push=blow.travel.clone().transformDirection(inverse);
-      push.y=0;
-      if(push.lengthSq()<.04) {push.subVectors(hit.ring.center,hit.point); push.y=0;}
-      const strength=.50+.24*Math.min(damage,2)+.20*Math.min(1,blow.speed/15)+(state.cut ? .30 : 0);
-      this.shake(slot,state,push.normalize(),strength,state.cut?54:Math.round(22+6*strength));
-      onCut?.(point, !!state.cut);
-      if(state.cut)result="felled"; else result??="cut";
+      this.onScar?.({tree:key,ring:model.rings.indexOf(hit.ring),at:packPoint(hit.point),normal:packPoint(normal),
+        travel:packPoint(blow.travel),speed:blow.speed,damage});
+      const felled=this.bite(slot,hit,normal,damage,blow);
+      onCut?.(point, felled);
+      if(felled)result="felled"; else result??="cut";
     }
     return result;
+  }
+
+  private bite(slot:TreeSlot,hit:{point:T.Vector3;ring:TrunkRing},normal:T.Vector3,damage:number,blow:Blow,settled=false) {
+    const {mesh,key,model}=slot, inverse=mesh.matrix.clone().invert();
+    const mark={point:hit.point,normal,size:.32+.10*Math.min(2,damage)};
+    const state:TreeDamage=this.damage.get(key) ?? {damage:0,marks:[],shed:0};
+    state.damage+=T.MathUtils.clamp(damage,1,1.65);
+    state.marks.push(mark);
+    this.damage.set(key,state);
+    if(state.damage>=3){
+      state.cut=breakTrunk(hit.ring,mark,blow.travel.clone().transformDirection(inverse),this.time-(settled ? 60 : 0),blow.speed,
+        model.rings[model.rings.length-1].center);
+    }
+    const outward=hit.point.clone().sub(hit.ring.center);outward.y=0;
+    if(!settled)this.chips.burst(blow,outward.transformDirection(mesh.matrix),!!state.cut);
+    this.showDamage(slot,state);
+    const push=blow.travel.clone().transformDirection(inverse);
+    push.y=0;
+    if(push.lengthSq()<.04) {push.subVectors(hit.ring.center,hit.point); push.y=0;}
+    const strength=.50+.24*Math.min(damage,2)+.20*Math.min(1,blow.speed/15)+(state.cut ? .30 : 0);
+    if(!settled)this.shake(slot,state,push.normalize(),strength,state.cut?54:Math.round(22+6*strength));
+    return !!state.cut;
   }
 
   private shake(slot:TreeSlot,state:TreeDamage,local:T.Vector3,strength:number,count:number) {
@@ -403,7 +430,7 @@ export class TreeField {
     this.openingOak=openingLayout(varyOpening ? seed : referenceSeed).oak;
     // Vary placement and choice among the baked oak models, never their geometry.
     this.placementSeed=0x97ab343 ^ referenceSeed ^ seed;
-    this.time=0;this.damage.clear();this.beginCut();this.chips.reset();this.leaves.reset();
+    this.time=0;this.damage.clear();this.distant.length=0;this.beginCut();this.chips.reset();this.leaves.reset();
     this.cellX=Infinity;
     for(const slot of this.slots){slot.key="";slot.canopy.reset(0);slot.release?.();slot.release=undefined;}
   }
