@@ -333,7 +333,9 @@ export class Figure {
   private gone = false;
   private readonly fur: FurSpring[] = [];
 
-  constructor(beast: boolean, variant: number) {
+  // The rules pose a bare figure: the bones and the skin a blade can meet,
+  // without the cloth, hair, eyes and wounds that only the screen needs.
+  constructor(beast: boolean, variant: number, readonly bare = false) {
     this.beast = beast;
     const form = Math.abs(Math.floor(variant)) % bestiary.length;
     this.form = form;
@@ -434,11 +436,11 @@ export class Figure {
         );
       }
       (parent?.node ?? this.root).add(node);
-      const limbCoat = beast && ((form===0 && kind==="arm") || form === jackalForm &&
+      const limbCoat = beast && !bare && ((form===0 && kind==="arm") || form === jackalForm &&
         (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck"));
-      if (beast && form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail")) {
+      if (beast && !bare && form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail")) {
         this.fur.push(new FurSpring(node,kind==="tail" ? v([0,0,.72]) : v([0,-.22,.25]),26));
-      } else if (beast && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
+      } else if (beast && !bare && form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
         const probe = kind === "head" ? v([0,.28,form === jackalForm ? .15 : -.28])
           : kind === "spine" ? v([.13,.63,.21])
           : v(tip).multiplyScalar(.75).add(v([0,0,.09]));
@@ -651,7 +653,7 @@ export class Figure {
       blade.material.uniforms.cuttingLength=this.cuttingLength;
       blade.material.uniforms.bladeStretch=this.bladeStretch;
       blade.traverse(node => { if (node instanceof THREE.Mesh) node.frustumCulled=false; });
-      this.cloth = new CapeCloth(cape.node, [
+      if (!bare) this.cloth = new CapeCloth(cape.node, [
         [hip.node, this.head.node, 0.21],
         ...this.arms.map((arm,i): [THREE.Object3D, THREE.Object3D, number] =>
           [arm.node,this.forearms[i].node,.104]),
@@ -664,11 +666,13 @@ export class Figure {
         ),
         [this.bladeHeel, this.bladeTip, 0.075],
       ]);
-      this.hair = new HairDynamics(hair.node, mesh.geometry, this.root, this.spine.node,
-        this.arms.map(arm=>arm.node), cape.node, this.cloth);
-      material.uniforms.hairOffsets = {value:this.hair.offsets};
-      material.uniforms.hairMantleDepth = {value:this.hair.mantleDepth};
-      this.injuries = new FighterInjuries(this);
+      if (!bare) {
+        this.hair = new HairDynamics(hair.node, mesh.geometry, this.root, this.spine.node,
+          this.arms.map(arm=>arm.node), cape.node, this.cloth!);
+        material.uniforms.hairOffsets = {value:this.hair.offsets};
+        material.uniforms.hairMantleDepth = {value:this.hair.mantleDepth};
+        this.injuries = new FighterInjuries(this);
+      }
     }
     this.bladeHeel.position.y = greatsword.heel;
     this.bladeTip.position.y = greatsword.tip;
@@ -934,7 +938,7 @@ export class Figure {
         gait,
       );
       this.fitGrips(gait?.wheel?.palmRoll, gait?.wheel ? greatsword.pommel + .035 : undefined);
-      this.cloth!.update(time,speed,gait?.glide);
+      this.cloth?.update(time,speed,gait?.glide);
       this.updateHair(time);
       return;
     }

@@ -78,8 +78,12 @@ export const Wave = component("Wave", struct({
 }), arenas);
 
 export const BossStory = component("BossStory", struct({
-  last: oneOf(...bossKinds), burstAge: num(), fallenAt: vec3(), aftermath: flag(),
+  last: oneOf(...bossKinds), defeated: names(...bossKinds), burstAge: num(), fallenAt: vec3(),
+  // Whom the boss is after, and until when it won't change its mind.
+  prey: entity(), decidedUntil: num(),
 }), arenas);
+// The kinds of enemy still to come before the bag is filled again.
+export const SpawnBag = component("SpawnBag", struct({ forms: list(group({ form: tiny() }), 48) }), arenas);
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", struct({
@@ -93,6 +97,7 @@ export class RunnerRow extends struct({
   // Where they stood at the start of the tick, and how fast enemies think they run.
   before: vec3(), observed: vec2(),
   stride: num(), hurt: num(), lives: int(), struckAt: num(-Infinity), wokeAt: num(-Infinity), invincibleUntil: num(),
+  // Leaning on the boss already, so it isn't tripped over again.
   brushing: flag(),
 }) {}
 export const Runner = component("Runner", RunnerRow, fighters);
