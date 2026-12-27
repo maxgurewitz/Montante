@@ -82,6 +82,13 @@ export class Show implements Screen {
     const f = fighterIn(seat);
     return Runner.has(f.id) ? f : undefined;
   }
+  // Everyone with a body in the clearing, even one who is fading out of it.
+  private *bodies(): Iterable<[FighterView, Fighter]> {
+    for (const view of this.views) {
+      const f = this.present(view.seat);
+      if (f) yield [view, f];
+    }
+  }
   // Another run begins, in whichever game was entered.
   begin(seat: Seat, fairyToo = true) {
     const { stage, views, lifts, remains, field } = this, shared = everyFighter().length > 1;
@@ -159,7 +166,7 @@ export class Show implements Screen {
   // ---- A frame
   draw(moment: Moment) {
     const { dt } = moment, { stage, mourning } = this;
-    for (const f of everyFighter()) this.views[f.seat].draw(f, moment);
+    for (const [view, f] of this.bodies()) view.draw(f, moment);
     this.remains.age(dt);
     this.field.draw(moment, !mourning && !this.handsOff);
     stage.flash = Math.max(0, stage.flash - dt * 1.8);
@@ -169,7 +176,7 @@ export class Show implements Screen {
   }
   // The fairies fly by the camera's side of things, after it has moved.
   drawFairies(dt: number, { around, watch = true }: { around?: Vector3; watch?: boolean } = {}) {
-    for (const f of everyFighter()) this.views[f.seat].fly(f, dt, f.seat === this.seat ? around : undefined);
+    for (const [view, f] of this.bodies()) view.fly(f, dt, f.seat === this.seat ? around : undefined);
     const fallen = watch && this.views.length > 1 ? everyFighter().find(f => f.downed && f.here) : undefined;
     this.vigil.update(dt, !!fallen, fallen ? this.views[fallen.seat].at : this.mine.at, fallen?.downed?.revival ?? 0, fallen?.seat === 1);
     for (const view of this.views) view.light();

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { blind, Game, launch, serve } from "./game.mjs";
+import { blind, Game, launch, pairSave, serve } from "./game.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -29,7 +29,7 @@ export async function openPair({ lag = 40, width = 640, height = 360, scale = 1,
   // Start from a saved room by leaving its file, and each player's ticket, where they belong.
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), tokens = ["host-token", "guest-token"], code = "BCDFG";
   if (save) writeFileSync(join(dir, code + ".json"), JSON.stringify({ code, tokens, keptAt: 0,
-    save: { version: 1, seed: 4242, wave: 2, stage: "fight", health: 100, kills: 0, owned: [], defeated: [], partner: { health: 100, owned: [] }, ...save } }));
+    save: pairSave(save) }));
   // `strays` counts how often a browser and the room disagreed. It should never happen.
   const rooms = await hostRooms({ lag, env, dir }), site = await serve(`
 { const { SharedSession: Shared } = await import("/src/session.ts"), { stray, replay } = Shared.prototype;

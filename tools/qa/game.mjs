@@ -105,6 +105,9 @@ function countLines() {
   };
 }
 
+// A run for two, as it is kept between waves.
+export const pairSave = save => ({ version: 1, seed: 4242, wave: 2, stage: "fight", health: 100, kills: 0, owned: [], defeated: [], partner: { health: 100, owned: [] }, ...save });
+
 export class Game {
   constructor(page, name) {
     this.page = page; this.name = name; this.errors = []; this.held = new Set(); this.mouse = false; this.time = 0;
@@ -121,6 +124,15 @@ export class Game {
     await page.addInitScript(controlClock);
     await page.goto(url);
     await game.ready();
+    return game;
+  }
+  // Go on from a shared run that was saved on this machine.
+  static async resume(browser, url, save, options = {}) {
+    const game = await Game.open(browser, url + "?fixture=co-op", options);
+    await game.draw(false);
+    await game.page.evaluate(s => localStorage.setItem("montante-pair", s), JSON.stringify(pairSave(save)));
+    await game.reload(); await game.draw(false);
+    await game.page.click("#rejoin");
     return game;
   }
   async ready() {
@@ -167,6 +179,20 @@ export class Game {
       await this.page.mouse.move(screen[0] + dx / l * height * .3, screen[1] + dy / l * height * .3);
       await this.page.mouse.down(); this.mouse = true;
     }
+  }
+  // Everything a run asks for: choose gifts, help a fallen partner, fight.
+  async play(s) {
+    const { me, partner: mate } = s;
+    if (await this.takeGift(s)) return;
+    if (!me.here || me.downed) { await this.keys(); return this.release(); }
+    const near = [...s.foes, ...s.boss?.parts ?? []].some(f => Math.hypot(f.at[0] - me.at[0], f.at[1] - me.at[2]) < 4.5);
+    if (mate?.here && mate.downed && !near) return this.stayBeside(s);
+    return this.brawl(s);
+  }
+  async stayBeside({ me, partner: mate }) {
+    await this.release();
+    if (Math.hypot(mate.at[0] - me.at[0], mate.at[2] - me.at[2]) > 1.2) await this.walk(mate.screen[0] - me.screen[0], mate.screen[1] - me.screen[1]);
+    else await this.keys();
   }
   async takeGift(s) {
     if (s.me.lift !== "offering" || !s.gift) return false;

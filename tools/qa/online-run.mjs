@@ -10,7 +10,7 @@ const o = await openPair({ lag, draw: !!folder, save: { wave: first, defeated: f
   owned: ["cinder-bombs", "sanguine-amethyst"], partner: { health: 100, owned: ["wheellock", "feather-cloak"] } } });
 const seen = { hits: [0, 0], falls: [0, 0], revived: [0, 0] }, gaps = [], shots = new Set();
 const shoot = async name => { if (folder && !shots.has(name)) { shots.add(name); await o.shoot(`${folder}/${name}`); } };
-const both = f => Promise.all(o.pair.map(f)), flat = p => [p[0], p[2]];
+const both = f => Promise.all(o.pair.map(f));
 try {
   await o.rejoin();
   let was = await both(g => g.state());
@@ -28,16 +28,7 @@ try {
     if (s[0].boss && s[0].boss.hp < s[0].boss.max) await shoot("boss-" + s[0].wave);
     was = s;
     if (s[0].wave > last || s.some(x => x.mode !== "playing")) break;
-    await both(async (g, i) => {
-      const { me, partner: mate } = s[i];
-      if (await g.takeGift(s[i])) return;
-      if (me.downed) return g.keys();
-      if (mate.downed) {
-        const d = Math.hypot(...flat(mate.at).map((n, k) => n - flat(me.at)[k]));
-        return d > 1.2 ? g.walk(mate.screen[0] - me.screen[0], mate.screen[1] - me.screen[1]) : g.keys();
-      }
-      return g.brawl(s[i]);
-    });
+    await both((g, i) => g.play(s[i]));
     await o.step(2);
   }
   for (const g of o.pair) { await g.keys(); await g.release(); }

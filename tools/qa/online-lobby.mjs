@@ -13,7 +13,7 @@ try {
   await host.page.click("#waiting-find");
   await o.step(30);
   assert.equal(await host.page.isDisabled("#waiting-begin"), true);
-  await o.step(640);
+  await o.step(620);
   assert.match(await host.page.textContent("#place-2 span"), /companion/i, "after twenty quiet seconds the companion is suggested");
   assert.equal(await shown(host, "#waiting-companion"), true);
   await guest.page.click("#waiting-find");
@@ -22,9 +22,9 @@ try {
   console.log("strangers meet");
 
   // They can see each other walk about before setting out.
-  const [x, , z] = (await guest.state()).at;
+  const [x, , z] = (await guest.state()).me.at;
   await guest.keys("KeyD"); await o.step(30); await guest.keys(); await o.step(20);
-  const walked = (await guest.state()).at, seen = (await host.state()).partner.at;
+  const walked = (await guest.state()).me.at, seen = (await host.state()).partner.at;
   assert.ok(Math.hypot(walked[0] - x, walked[2] - z) > 1, "the guest walked");
   assert.ok(Math.hypot(walked[0] - seen[0], walked[2] - seen[2]) < .1, "the host saw it");
 
@@ -34,7 +34,8 @@ try {
   assert.equal(await host.page.isDisabled("#waiting-begin"), true);
   await host.page.click("#waiting-leave");
   await o.step(4);
-  assert.deepEqual(await o.rooms.health(), { rooms: 0, worlds: 0, players: 0 });
+  await o.step(4);
+  assert.deepEqual(await o.rooms.health(), { rooms: 0, playing: 0, players: 0 });
   console.log("leaving the waiting room empties it");
 
   // A friend with a bad code, then the right one.
@@ -59,22 +60,17 @@ try {
   assert.deepEqual((await Promise.all(o.pair.map(g => o.room(g)))).map(r => r.seat), [0, 1]);
   console.log("they set out together");
 
-  // Both fall, and either can start again.
-  for (const g of o.pair) await g.page.evaluate(() => window.qaFall());
-  await o.until("the end of the run", async () => (await Promise.all(o.pair.map(g => g.state()))).every(s => s.mode === "dead"), 40);
-  assert.equal(await guest.page.textContent("#action"), "Play again?");
-  const before = (await host.state()).seed;
-  await guest.page.click("#action");
-  await o.until("a new run", async () => {
+  // Both take a gift, each from their own keeper, and the first wave comes.
+  await o.until("the first wave", async () => {
     const s = await Promise.all(o.pair.map(g => g.state()));
-    return s.every(x => x.mode === "playing" && x.health === 100 && x.partner.health === 100 && !x.partner.downed);
+    await Promise.all(o.pair.map((g, i) => g.takeGift(s[i])));
+    return s.every(x => x.foes.length);
   }, 40);
-  await o.step(20);
-  const s = await Promise.all(o.pair.map(g => g.state()));
-  assert.equal(s[0].seed, s[1].seed);
-  assert.notEqual(s[0].seed, before, "a new forest");
-  assert.ok(s.every(x => x.wave === 1 && x.reward));
-  console.log("they start again together");
+  const [h, g] = await Promise.all(o.pair.map(g => g.state()));
+  assert.equal(h.me.owned.length, 1); assert.equal(g.me.owned.length, 1);
+  assert.deepEqual([h.partner.owned, g.partner.owned], [g.me.owned, h.me.owned]);
+  assert.deepEqual((await Promise.all(o.pair.map(g => o.room(g)))).map(r => r.strays), [0, 0]);
+  console.log("each has a gift, and the first wave comes");
   for (const g of o.pair) assert.deepEqual(g.errors, []);
 } catch (error) {
   for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 500), JSON.stringify(await o.room(p)), await word(p), p.errors.slice(0, 3));
