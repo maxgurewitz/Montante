@@ -2,11 +2,14 @@ import type { Vector3 } from "three";
 import { choice, entity, extend, fixed, flag, group, int, list, mat4, maybe, members, names, num, oneOf, optional, part, quat, sign,
   struct, tiny, vec2, vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
+import { fixtureIds } from "./fixtures";
 import { ChimeraImpact } from "../chimeraImpact";
 import { LionContact, lionMoves } from "../chimeraSweep";
 import { ChimeraLeap, ChimeraTactics } from "../chimeraTactics";
+import { FairyRefill } from "../fairyRefill";
 import { HeavyStumble } from "../heavyAttack";
 import { gestureNames, JackalTail } from "../jackalMotion";
+import { giftIds, KeeperVisit } from "../keeperVisit";
 import { LeapArc } from "../leapArc";
 import { BerserkerArmbands, BladeTurn, SkidApproach } from "../motion";
 import { PlayerKnockdown } from "../playerKnockdown";
@@ -97,9 +100,11 @@ export const SpawnBag = component("SpawnBag", struct({ forms: list(group({ form:
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", struct({
-  fixture: tiny(), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(), checked: flag(),
+  fixture: oneOf(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(), checked: flag(),
   // Two ways to swing can be compared, and a pose can be held still.
   wheel: flag(true), rearStep: flag(true), frozen: flag(),
+  // The keeper is sure to bring this one after a boss.
+  gift: oneOf(...giftIds),
 }), arenas);
 
 // ---- A fighter: moving
@@ -192,9 +197,7 @@ export const Away = component("Away", struct({ since: num() }), fighters);
 export const Gone = component("Gone", struct({ since: num(), returning: flag() }), fighters);
 
 // ---- A fighter: gifts
-export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs",
-  "berserker-armbands", "grafted-point"] as const;
-export type GiftId = typeof giftIds[number];
+export { giftIds, type GiftId } from "../keeperVisit";
 export const Belongings = component("Belongings", struct({ gifts: names(...giftIds) }), fighters);
 export const Gloves = component("Gloves", GaleGloves, fighters);
 export const Whirling = component("Whirling", Whirlwind, fighters);
@@ -207,7 +210,9 @@ export const Drawing = component("Drawing", struct({
   fired: optional(group({ at: num(), yawOffset: num() })),
 }), fighters);
 // The keeper's fairy refills a fighter's health between waves.
-export const Refill = component("Refill", struct({ age: num(), owed: num(), given: num(), stage: tiny() }), fighters);
+export const Refill = component("Refill", FairyRefill, fighters);
+// The amethyst draws blood back from each kill. It arrives a little at a time.
+export const DrawnBlood = component("DrawnBlood", struct({ kills: list(group({ at: num() }), 16) }), fighters);
 // Walking to a gift, then putting it on.
 export const GiftWalk = component("GiftWalk", struct({
   gift: choice(...giftIds), stand: vec3(), mark: vec3(), elapsed: num(-1), claimed: flag(),
@@ -386,10 +391,8 @@ export const Round = component("PistolRound", struct({
 }), rounds);
 
 // ---- The keeper's lifts
-export const Lift = component("Lift", struct({
-  for: entity(), at: vec3(), yaw: num(), age: num(), retreat: num(-1), fromVictory: flag(), held: flag(), offered: flag(),
-  offers: list(group({ gift: choice(...giftIds), offset: num() }), 3), claimed: oneOf(...giftIds), readyAt: num(),
-}), lifts);
+// Each seat has its own, and only its fighter may take what it brings.
+export const Lift = component("Lift", KeeperVisit, lifts);
 
 // ---- Trees that a blade has touched
 // The rest of the wood follows from the seed.

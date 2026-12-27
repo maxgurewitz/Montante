@@ -1,6 +1,6 @@
 import { stepAcid, stepEnemies, stepShots } from "./enemies";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
-import { stepCentipede } from "./centipede";
+import { recallCentipede, stepCentipede } from "./centipede";
 import { stepChimera } from "./chimera";
 import { companionInput } from "./companion";
 import { fx } from "./effects";
@@ -26,7 +26,9 @@ export function advance(inputs: readonly Input[]) {
   setInputs(inputs);
   if (Companion.has(fighterAt(1))) setInputs([inputOf(0), companionInput(1)]);
 
+  // The skeletons may have posed for another game since this one's last tick.
   for (const f of everyFighter()) f.recall();
+  recallCentipede();
   for (const seat of [0, 1]) for (const act of inputOf(seat).acts) {
     if (act.k === "begin") begin();
     else attend(fighterIn(seat as Seat), act);

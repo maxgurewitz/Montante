@@ -5,7 +5,7 @@ import { Chimera } from "../chimera";
 import type { Checkpoint } from "../checkpoint";
 import { entranceSeconds } from "../fordTiming";
 import { isBossWave, waveHealTarget } from "../waves";
-import { dismissCentipede, livingCentipede, raiseCentipede } from "./centipede";
+import { centipedeIn, dismissCentipede, elderVictoryDelay, livingCentipede, raiseCentipede } from "./centipede";
 import { chimeraRig, dismissChimera, livingChimera, raiseChimera } from "./chimera";
 import { fx } from "./effects";
 import { addEnemy, spawnEnemy, spawnPistolRanks } from "./enemies";
@@ -15,7 +15,7 @@ import { everyFighter, fighterIn, maxHealth, type Fighter } from "./fighter";
 import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { inputOf } from "./input";
 import { giveLuck } from "./luck";
-import { arena, bossFalling, BossStory, Gone, living, OwedGift, Refill, Run, SpawnBag, Study, Wave, flying, type BossKind } from "./schema";
+import { arena, BossStory, chimera, Dying, Gone, living, OwedGift, Refill, Run, SpawnBag, Study, Wave, flying, type BossKind } from "./schema";
 import { welcomeBack } from "./presence";
 import { now } from "./time";
 
@@ -120,6 +120,8 @@ function stageAftermath() {
 }
 
 // ---- A boss falls
+// The last cut has landed. Nothing else begins until the body has come apart.
+export const bossFalling = () => Dying.has(chimera) || !!centipedeIn()?.dead && BossStory.of(arena).burstAge < elderVictoryDelay;
 export function finishBossEncounter(kind: BossKind, at: Vector3) {
   const story = BossStory.of(arena);
   story.last = kind;

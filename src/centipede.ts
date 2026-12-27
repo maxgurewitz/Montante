@@ -440,6 +440,7 @@ export class CentipedeBoss {
     row.flinch=.53;
     row.impulse.subVectors(body.front.pos,from).setY(0).normalize().multiplyScalar(4);
   }
+
   shockwave(center:T.Vector3,previous:number,next:number,strike:number) {
     for(const body of this.bodies) {
       if(body.hp<=0 || body.row.lastSwing===strike)continue;
@@ -1037,11 +1038,8 @@ export class CentipedeBoss {
   }
 
   // ---- The dressed copy
-  // The number of a ring is that of its entity, and the number of a piece of
-  // skin is its place in `bones`.
-
-  // Once the joints have been laid out for this frame, and with the game being
-  // shown entered. The head's eyes follow `watch`.
+  // Call this once the joints have been laid out for a frame, with the game
+  // that is being shown entered. The original's eyes follow `watch`.
   dress(dt:number,watch?:T.Vector3) {
     this.fit();
     this.clock+=dt;
@@ -1052,7 +1050,7 @@ export class CentipedeBoss {
       b.head.dress(dt,this.clock+b.phase,b.hp>0,b.head.original ? watch : undefined);
       b.head.locate();
       b.tail.locate();
-      for(const [i,ring] of b.segments.entries())this.setae!.join(this.rings.indexOf(ring),i<b.length-1);
+      for(const [i,ring] of b.segments.entries())this.setae!.join(ring.id-rings.first,i<b.length-1);
     }
     this.setae!.update(dt);
     this.sideburns!.update(dt);
@@ -1070,8 +1068,8 @@ export class CentipedeBoss {
   }
   // Let a severed arm tumble away from the joints it was cut at.
   drop(ring:Entity,side:number,joints:readonly T.Vector3[],size:number,blow:Blow) {
-    const {shell,armOn}=this.rings[ring-rings.first];
-    this.fallenArms.push(new FallenArm(armOn(side),shell,size,joints,blow));
+    const from=this.rings[ring-rings.first];
+    this.fallenArms.push(new FallenArm(from.armOn(side),from.shell,size,joints,blow));
   }
 
   dispose() {

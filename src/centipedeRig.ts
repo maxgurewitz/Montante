@@ -23,12 +23,16 @@ const along=v(), across=v(), vertical=v(), matrix=new T.Matrix4();
 function span(mesh:T.Mesh, start:T.Vector3, end:T.Vector3, width:number, heading:number) {
   along.subVectors(end,start);
   const length=along.length();
-  if(length<.00001) {mesh.scale.setScalar(.0001);return;}
+  mesh.position.copy(start);
+  if(length<.00001) {
+    mesh.quaternion.identity();
+    mesh.scale.setScalar(.0001);
+    return;
+  }
   along.divideScalar(length);
   across.set(cos(heading),0,-sin(heading));
   vertical.crossVectors(along,across).normalize();
   across.crossVectors(vertical,along);
-  mesh.position.copy(start);
   mesh.scale.set(width,width,length);
   mesh.quaternion.setFromRotationMatrix(matrix.makeBasis(across,vertical,along));
 }
@@ -342,8 +346,10 @@ export class ElderHead {
   // The eyes follow the prey and go out with the last breath. The beard swings
   // after the chin.
   dress(dt:number,time:number,alive:boolean,watch?:T.Vector3) {
-    (this.skull.material as T.ShaderMaterial).uniforms.eyeLife.value=alive ? 1 : 0;
-    if(watch)this.gaze!.track(watch,dt);
+    const gaze=this.gaze!;
+    if(alive)gaze.wake();
+    else gaze.stop();
+    if(watch)gaze.track(watch,dt);
     this.beard!.update(time);
   }
   // Find the mouth and the points of the pincers on joints that were laid out
@@ -351,7 +357,7 @@ export class ElderHead {
   locate() {
     const {skull,jaw}=this;
     const {x,w}=this.hinge.copy(skull.quaternion).invert().multiply(jaw.quaternion);
-    this.mouth.set(0,-.262-.29*Math.atan2(x,w),.45).applyMatrix4(skull.matrix);
+    this.mouth.set(0,-.262-.29*Math.atan(x/w),.45).applyMatrix4(skull.matrix);
     for(let i=0;i<2;i++)
       this.tips[i].set((i===0 ? -1 : 1)*pincerTip[0],pincerTip[1],pincerTip[2]).applyMatrix4(this.pincers[i].matrix);
   }
