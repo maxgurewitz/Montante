@@ -285,10 +285,12 @@ export class CentipedeBoss {
     this.root.updateMatrixWorld(true);
   }
 
-  private split(body:Crawler) {
+  // Every division spills as much blood as a kill does.
+  private split(body:Crawler,by?:Entity) {
     const seam=body.length/2;
     const tailHp=vitality(seam,false);
     const left=body.segments[seam-1],right=body.segments[seam];
+    drawBlood(by);
     fx.centipedeSpill("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw,true);
     const child=this.crawlers[this.bodies.length], ours=body.row, theirs=child.row;
     // The tail leaves with the rings it grew on. Each half grows the end it
@@ -377,7 +379,7 @@ export class CentipedeBoss {
     body.row.soloDeath=soloDeath;
   }
 
-  damage(hit:SegmentHit,amount:number,blow:Blow,strike?:number,source:CentipedeBlow="sword"):CentipedeOutcome|undefined {
+  damage(hit:SegmentHit,amount:number,blow:Blow,strike?:number,source:CentipedeBlow="sword",by?:Entity):CentipedeOutcome|undefined {
     const {mind}=this;
     let body=hit.body;
     if(body.hp<=0 || strike===body.row.lastSwing)return;
@@ -407,7 +409,7 @@ export class CentipedeBoss {
       }
       if(!minimal && body.row.legLosses===2){
         if(!split)fx.centipedeSound("squeal",hit.point);
-        const child=this.split(body);
+        const child=this.split(body,by);
         if(child.segments.includes(ring))body=child;
         split=true;
       }

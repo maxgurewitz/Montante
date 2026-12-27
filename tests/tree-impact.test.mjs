@@ -1,16 +1,51 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Scene, Triangle, Vector2, Vector3 } from "three";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, trees, ObstacleStumble;
+let r, trees, ObstacleStumble, bladeBlow;
 before(async () => {
-  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  const {TreeField} = await server.ssrLoadModule("/src/trees.ts");
-  ({ObstacleStumble} = await server.ssrLoadModule("/src/stumble.ts"));
+  r = await openRules();
+  const {TreeField} = await r.load("/src/trees.ts");
+  ({ObstacleStumble} = await r.load("/src/stumble.ts"));
+  ({bladeBlow} = await r.load("/src/sever.ts"));
   trees = new TreeField(new Scene(), 0);
 });
-after(async () => { await server?.close(); });
+after(async () => { await r?.close(); });
+
+// The wood as the rules know it, and the oaks that are drawn from it.
+function plant() {
+  new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({seed:7189,players:1,fixture:"footwork"});
+  const {trees:struck}=r.fighterIn(0).sword;
+  let ticks=0;
+  r.setTime(ticks);
+  trees.reset(r.Run.of(r.arena).seed,false);
+  const contacts=[];
+  r.listen((name,args)=>{
+    if(name==="bark"){trees.bite(...args);contacts.push(args.at(-1));assert.equal(r.scarred.count,1);}
+    if(name==="treeShaken")trees.shake(...args);
+  });
+  const show=()=>trees.show(r.scarred.list().map(e=>r.Scarred.of(e)));
+  return {
+    contacts,
+    // The opening oak, wherever it is drawn.
+    get slot(){return trees.slots.find(s=>s.key==="0,0");},
+    get scar(){return r.Scarred.of(r.scarred.list()[0]);},
+    walk(at){trees.update(at);show();},
+    beginCut(){struck.clear();},
+    strike(a,b,damage,allowed=true){
+      const result=r.wood.strike(a,b,damage,p=>{
+        assert.ok(Math.abs(p.y-a.a.y)<.01);
+        return bladeBlow(a,b,p,1/60);
+      },()=>allowed,struck);
+      show();
+      return result;
+    },
+    tick(dt){r.setTime(ticks+=60*dt);show();trees.tick(ticks/60,dt);},
+  };
+}
 
 test("a run seed changes tree placements and replays them at the same location", () => {
   const layout = seed => {
@@ -99,7 +134,7 @@ test("tree catches keep moving forward, round either shoulder and clear the bark
     const left=ObstacleStumble.fromImpact(incoming,n,radius,right.clone().negate());
     const straight=ObstacleStumble.fromImpact(incoming,n,radius);
     assert.ok(left.heading.dot(right)<-.99 && straight.heading.dot(right)>.99);
-    const l=left.advance(.65), r=straight.advance(.65);
+    const l=left.advance(.65).clone(), r=straight.advance(.65);
     assert.ok(Math.abs(l.dot(n)-r.dot(n))<1e-10 && Math.abs(l.dot(right)+r.dot(right))<1e-10);
   }
 });
@@ -122,29 +157,32 @@ test("catching distance scales with entry speed and a gentle push cannot trigger
 });
 
 test("the finite blade chips one trunk once per stroke, drops two passable pieces on the third, and preserves them on return", async () => {
-  const { bladeBlow } = await server.ssrLoadModule("/src/sever.ts");
-  trees.reset();
+  let world = plant();
   const origin = new Vector3();
-  trees.update(origin);
-  const slot = trees.slots.find(s => s.key === "0,0");
+  world.walk(origin);
+  let {slot} = world;
   const geometry = slot.mesh.geometry, shadow = slot.shadow;
   const chips = slot.mesh.parent.getObjectByName("Wood splinters");
   const {x,z} = slot.mesh.position;
-  const contacts = [];
+  const {contacts} = world;
   const cut = (height, damage=1, allowed=true) => {
     const a = new Triangle(new Vector3(x-.7,height,z-.8),new Vector3(x+.65,height,z-.8),new Vector3(x+.65,height,z+.8));
     const b = new Triangle(a.a.clone(),a.c.clone(),new Vector3(x-.7,height,z+.8));
-    return trees.strike(a,b,damage,p=>bladeBlow(a,b,p,1/60),()=>allowed,(point,felled)=>{
-      assert.ok(Math.abs(point.y-height)<.01);
-      contacts.push(felled);
-    });
+    return world.strike(a,b,damage,allowed);
   };
-  const sweep = (p, radius) => trees.firstImpact(new Vector3(p.x,0,p.z+2),0,-4,radius);
+  const sweep = (p, radius) => {
+    const hit = r.wood.firstImpact(new Vector3(p.x,0,p.z+2),0,-4,radius);
+    // The scene after a death asks the trees that are drawn.
+    assert.deepEqual(trees.firstImpact(new Vector3(p.x,0,p.z+2),0,-4,radius)?.normal,hit?.normal);
+    return hit;
+  };
   const assertPassable = (p) => {
     for(const radius of [.24,.50]){
       assert.equal(sweep(p,radius),undefined);
-      const inside=p.clone(); trees.slide(inside,radius);
-      assert.ok(inside.equals(p));
+      for(const wood of [trees,r.wood]){
+        const inside=p.clone(); wood.slide(inside,radius);
+        assert.ok(inside.equals(p));
+      }
     }
   };
   const footprint=slot.mesh.position.clone();
@@ -158,12 +196,14 @@ test("the finite blade chips one trunk once per stroke, drops two passable piece
   assert.equal(slot.mesh.material.defines.TREE_GOUGES,1);
   assert.equal(cut(1),undefined);
   assert.equal(chips.count,first);
-  trees.update(new Vector3(300,0,-350));
-  trees.update(origin);
-  trees.beginCut();
+  world.walk(new Vector3(300,0,-350));
+  world.walk(origin);
+  ({slot} = world);
+  assert.equal(slot.mesh.material.defines.TREE_GOUGES,1);
+  world.beginCut();
   assert.equal(cut(.95),"cut");
   assert.ok(sweep(footprint,.24));
-  trees.beginCut();
+  world.beginCut();
   assert.equal(cut(1.12),"felled");
   assert.deepEqual(contacts,[false,false,true]);
   assert.ok(chips.count-2*first>first);
@@ -174,14 +214,14 @@ test("the finite blade chips one trunk once per stroke, drops two passable piece
   const standing=slot.mesh.matrix.clone();
   assert.ok(standing.equals(slot.top.mesh.matrix));
   assertPassable(footprint); // Collision ends on the strike, before either piece moves.
-  trees.tick(.6);
+  world.tick(.6);
   assert.ok(!standing.equals(slot.mesh.matrix) && !standing.equals(slot.top.mesh.matrix));
   assertPassable(footprint);
-  trees.tick(4);
+  world.tick(4);
   assert.equal(chips.count,0);
   assert.ok(slot.settled);
   const lower=slot.mesh.matrix.clone(), crown=slot.top.mesh.matrix.clone();
-  const section=trees.damage.get(slot.key).cut.center;
+  const section=slot.cut.center;
   const tip=slot.model.rings.at(-1).center;
   const rootBase=new Vector3().applyMatrix4(lower);
   const lowerEnd=section.clone().applyMatrix4(lower);
@@ -192,65 +232,68 @@ test("the finite blade chips one trunk once per stroke, drops two passable piece
   assert.ok(upperEnd.distanceTo(lowerEnd)>.3);
   const lowerMid=rootBase.clone().lerp(lowerEnd,.5), upperMid=upperEnd.clone().lerp(crownTip,.5);
   for(const p of [footprint,lowerMid,upperMid])assertPassable(p);
-  trees.beginCut();assert.equal(cut(1),undefined);
-  trees.update(new Vector3(-600,0,400));
-  trees.update(origin);
+  world.beginCut();assert.equal(cut(1),undefined);
+  world.walk(new Vector3(-600,0,400));
+  world.walk(origin);
+  ({slot} = world);
+  world.tick(0);
   assert.ok(slot.settled && lower.equals(slot.mesh.matrix) && crown.equals(slot.top.mesh.matrix));
   for(const p of [footprint,lowerMid,upperMid])assertPassable(p);
-  trees.reset();trees.update(origin);
+  world=plant();world.walk(origin);
+  ({slot} = world);
   assert.equal(slot.mesh.geometry,geometry);
   assert.equal(slot.shadow,shadow);
   assert.equal(slot.top,undefined);
   assert.ok(standing.equals(slot.mesh.matrix) && sweep(footprint,.24));
   assert.equal(cut(1,5),"cut");
-  trees.beginCut();assert.equal(cut(1,5),"felled");
+  world.beginCut();assert.equal(cut(1,5),"felled");
 });
 
 test("a blade hit shakes only its tree and releases the matching canopy leaves once", async () => {
-  const {bladeBlow}=await server.ssrLoadModule("/src/sever.ts");
-  trees.reset();trees.update(new Vector3());
-  const slot=trees.slots.find(s=>s.key==="0,0");
+  const world=plant();world.walk(new Vector3());
+  let {slot}=world;
   const nearby=trees.slots.find(s=>s!==slot);
   const leaves=slot.mesh.parent.getObjectByName("Falling leaves");
   const {x,z}=slot.mesh.position;
   const a=new Triangle(new Vector3(x-.7,1,z-.8),new Vector3(x+.65,1,z-.8),new Vector3(x+.65,1,z+.8));
   const b=new Triangle(a.a.clone(),a.c.clone(),new Vector3(x-.7,1,z+.8));
-  const strike=()=>trees.strike(a,b,1,p=>bladeBlow(a,b,p,1/60),()=>true);
+  const strike=()=>world.strike(a,b,1);
   assert.equal(strike(),"cut");
   assert.equal(strike(),undefined);
-  trees.tick(.08);
-  const motion=slot.canopy, state=trees.damage.get(slot.key);
+  world.tick(.08);
+  const motion=slot.canopy, shed=()=>trees.shed.get(slot.key);
   assert.equal(motion.deform(new Vector3(1,.1,0)).x,1);
   assert.ok(motion.deform(new Vector3(0,5,0)).applyMatrix4(slot.placement).z>z+.15);
   assert.equal(nearby.canopy.flex.value.lengthSq(),0);
   const count=leaves.geometry.instanceCount;
-  assert.ok(count>0 && count<state.shed);
+  assert.ok(count>0 && count<shed());
   const sample=slot.model.leafStart;
   assert.equal(slot.model.geometry.getAttribute("leafOrder").getX(sample),1);
   const branch=motion.deform(new Vector3().fromBufferAttribute(slot.model.geometry.getAttribute("center"),sample)).applyMatrix4(slot.placement);
   const first=new Vector3().fromBufferAttribute(leaves.geometry.getAttribute("center"),0);
   assert.ok(first.distanceTo(branch)<.6 && first.y>1.8);
   assert.equal(leaves.geometry.getAttribute("pigment").getX(0),slot.model.geometry.getAttribute("pigment").getX(sample));
-  for(let i=0;i<32;i++)trees.tick(1/60);
-  assert.equal(leaves.geometry.instanceCount,state.shed);
-  assert.equal(slot.mesh.material.uniforms.releasedLeaves.value,state.shed);
+  for(let i=0;i<32;i++)world.tick(1/60);
+  assert.equal(leaves.geometry.instanceCount,shed());
+  assert.equal(slot.mesh.material.uniforms.releasedLeaves.value,shed());
   assert.ok(new Vector3().fromBufferAttribute(leaves.geometry.getAttribute("center"),0).y<first.y);
-  const total=state.shed;
-  trees.update(new Vector3(200,0,500));trees.update(new Vector3());
+  const total=shed();
+  world.walk(new Vector3(200,0,500));world.walk(new Vector3());
+  ({slot}=world);
   assert.equal(slot.canopy.released.value,total);
-  for(let i=0;i<480;i++)trees.tick(1/60);
+  for(let i=0;i<480;i++)world.tick(1/60);
   assert.equal(leaves.geometry.instanceCount,0);
   assert.equal(slot.canopy.flex.value.lengthSq(),0);
-  trees.bump(slot,new Vector2(1,0),5);
-  trees.tick(.1);
-  assert.ok(leaves.geometry.instanceCount>0 && state.shed>total);
-  assert.equal(state.damage,1);
-  trees.beginCut();assert.equal(strike(),"cut");
-  trees.beginCut();assert.equal(strike(),"felled");
-  trees.tick(.5);
-  assert.equal(slot.top.mesh.material.uniforms.releasedLeaves.value,state.shed);
+  r.wood.bump({oak:slot.oak},new Vector2(1,0),5);
+  world.tick(.1);
+  assert.ok(leaves.geometry.instanceCount>0 && shed()>total);
+  assert.equal(world.scar.damage,1);
+  world.beginCut();assert.equal(strike(),"cut");
+  world.beginCut();assert.equal(strike(),"felled");
+  world.tick(.5);
+  assert.equal(slot.top.mesh.material.uniforms.releasedLeaves.value,shed());
   assert.ok(leaves.geometry.instanceCount>total);
-  trees.reset();trees.update(new Vector3());
+  plant().walk(new Vector3());
   assert.equal(leaves.geometry.instanceCount,0);
   assert.equal(slot.canopy.released.value,0);
 });

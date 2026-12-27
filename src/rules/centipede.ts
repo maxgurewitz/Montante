@@ -90,7 +90,7 @@ export function stepCentipede(dt: number) {
 export function strikeCentipede(hit: SegmentHit, damage: number, blow: Blow, a: Triangle, b: Triangle, strike: number | undefined,
     source: CentipedeBlow, by: Entity): CentipedeOutcome | undefined {
   const rig = centipedeRig(), ring = hit.body.segments[hit.index].id, skin: number = hit.mesh.userData.skin;
-  const outcome = rig.damage(hit, damage, blow, source === "blast" ? undefined : strike, source);
+  const outcome = rig.damage(hit, damage, blow, source === "blast" ? undefined : strike, source, by);
   if (!outcome) return;
   const { split, killed } = outcome, over = rig.dead;
   if (killed) drawBlood(by);

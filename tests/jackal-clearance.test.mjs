@@ -34,7 +34,7 @@ test("the jackal carries, draws and lowers its greatbow clear of its moving body
     }
   }
   for (const limb of [...archer.limbs, ...archer.tips]) {
-    const mesh = limb.children[0];
+    const mesh = limb.children.find(child => child.isMesh);
     moving.push({ name: "stave", mesh, points: skinPoints(mesh, 2) });
   }
   for (const mesh of archer.strings) moving.push({ name: "string", mesh,

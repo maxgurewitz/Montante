@@ -11,7 +11,7 @@ before(async () => {
   ({ bladeLength } = await server.ssrLoadModule("/src/greatsword.ts"));
   ({ bladeContact } = await server.ssrLoadModule("/src/sever.ts"));
   ({ ramContact } = await server.ssrLoadModule("/src/chimeraRam.ts"));
-  ({ trunkContact } = await server.ssrLoadModule("/src/treeBreak.ts"));
+  ({ trunkContact } = await server.ssrLoadModule("/src/trunk.ts"));
 });
 after(() => server?.close());
 

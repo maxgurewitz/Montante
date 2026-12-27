@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, AttackCircle, Whirlwind, whirlwindDuration;
+let r, AttackCircle, GaleGloves, Whirlwind, whirlwindDuration;
 before(async()=>{
-  server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({AttackCircle,Whirlwind,whirlwindDuration}=await server.ssrLoadModule("/src/whirlwind.ts"));
+  r=await openRules();
+  ({AttackCircle,GaleGloves,Whirlwind,whirlwindDuration}=await r.load("/src/whirlwind.ts"));
 });
-after(async()=>{await server?.close()});
+after(async()=>{await r?.close()});
+
+// A spin out of a plain guard.
+const spin=(direction,attackRate)=>new Whirlwind(new GaleGloves().entry,direction,undefined,attackRate);
+// A fighter with the gloves on, in a quiet field. Each call plays one tick.
+function gloved() {
+  new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({seed:3,players:1,fixture:"footwork",gifts:["gale-gloves"]});
+  const f=r.fighterIn(0);
+  return {f,now:()=>r.now,tick:(...acts)=>r.advance([{...r.idle(),acts}])};
+}
 
 function trace(detector,from,to,start,ms,steps=20) {
   const results=[];
@@ -26,8 +37,7 @@ test("one quick rim circle triggers once in either direction across different sa
   }
 });
 test("armbands speed up the whirlwind draw and blade without spending its sustained duration",()=>{
-  const plain=new Whirlwind(), buffed=new Whirlwind();
-  plain.start(0,1);buffed.start(0,1,undefined,1.30);
+  const plain=spin(1), buffed=spin(1,1.30);
   plain.advance(.1);buffed.advance(.1);
   assert.ok(buffed.weight>plain.weight && buffed.angle>plain.angle);
   for(let i=0;i<Math.ceil((whirlwindDuration-.1)/.01);i++){
@@ -61,8 +71,7 @@ test("ordinary aiming, reversals, separate drags and slow turns never add up to 
 
 test("keeping the same orbit sustains Whirlwind for 7.5 seconds at different frame rates",()=>{
   for(const dt of [1/120,1/45,.129])for(const sign of [-1,1]){
-    const whirl=new Whirlwind();
-    assert.ok(whirl.start(10,sign));assert.ok(!whirl.start(11,sign));
+    const whirl=spin(sign);
     let yaw=0;
     while(!whirl.finished){
       whirl.sustain();
@@ -72,19 +81,35 @@ test("keeping the same orbit sustains Whirlwind for 7.5 seconds at different fra
     assert.equal(whirl.weight,0);assert.equal(whirl.pass,12);
     assert.ok(Math.abs(yaw-sign*whirl.angle)<1e-8);
     whirl.sustain();assert.equal(Math.abs(whirl.advance(dt)),0);
-    const end=10+whirl.age;
-    whirl.stop(end);assert.equal(whirl.remaining(end),5);
-    assert.ok(!whirl.start(end+4.99,sign));assert.ok(whirl.start(end+5,sign));
-    whirl.advance(.1);whirl.stop(end+5.1);assert.equal(whirl.remaining(end+5.1),5);
+  }
+});
+
+test("the gloves rest for five seconds after each spin, however short it was",()=>{
+  for(const way of [-1,1]){
+    const {f,now,tick}=gloved(), {gloves}=f;
+    tick({k:"whirl",way});
+    assert.ok(f.whirl);
+    for(let i=0;i<30;i++)tick({k:"sustain"},{k:"whirl",way});
+    assert.ok(f.whirl.age>.4,"a second circle doesn't start the spin again");
+    while(f.whirl)tick({k:"sustain"});
+    const end=now();
+    assert.ok(Math.abs(gloves.remaining(end)-5)<1e-9);
+    while(now()<end+4.95)tick({k:"whirl",way});
+    assert.ok(!f.whirl);
+    for(let i=0;i<4;i++)tick({k:"whirl",way});
+    assert.ok(f.whirl);
+    assert.ok(now()-end>=5 && now()-end<5.1);
+    r.stopWhirl(f,false);
+    assert.ok(Math.abs(gloves.remaining(now())-5)<1e-9);
   }
 });
 
 test("angular progress sustains the spin on sparse and coalesced events, while holding and jitter expire",()=>{
   for(const sign of [-1,1])for(const hz of [15,120]){
-    const detector=new AttackCircle(), whirl=new Whirlwind();
+    const detector=new AttackCircle();
     let angle=sign*(Math.PI*2), time=600;
     assert.deepEqual(trace(detector,0,angle,0,time),[sign]);
-    whirl.start(0,-sign);
+    const whirl=spin(-sign);
     for(let i=0;i<hz*4;i++){
       time+=1000/hz;angle+=sign*6/hz;
       for(let duplicate=0;duplicate<2;duplicate++){
@@ -105,12 +130,11 @@ test("angular progress sustains the spin on sparse and coalesced events, while h
 
 test("release gives one short follow-through, can finish mid-windup, and cannot be extended during braking",()=>{
   for(const releaseAt of [0,.06,1.4,7]){
-    const whirl=new Whirlwind();whirl.start(0,1);
+    const whirl=spin(1);
     for(let i=0;i<Math.round(releaseAt*100);i++){whirl.sustain();whirl.advance(.01);}
     const before=whirl.angle;whirl.release();
     for(let i=0;i<50;i++){whirl.sustain();whirl.release();assert.ok(whirl.advance(.01)>=-1e-9);}
     assert.ok(whirl.finished && whirl.age-releaseAt<.36);
     assert.ok(whirl.angle>before);assert.equal(whirl.weight,0);
-    whirl.stop(whirl.age);assert.ok(Math.abs(whirl.remaining(whirl.age)-5)<1e-9);
   }
 });

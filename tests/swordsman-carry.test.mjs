@@ -565,7 +565,7 @@ test("the four pots gather on their cords before transferring to the swinging hi
 
 test("Whirlwind inherits the moving cut and boot contact before either direction of pivot", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
+  const {GaleGloves,Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
   const hero=new Figure(false,0);
   const bones=["hip","spine","head","arm-left","arm-right","forearm-left","forearm-right",
     "shin-left","shin-right","foot-left","foot-right","weapon"].map(name=>hero.root.getObjectByName(name));
@@ -573,8 +573,8 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
   const dt=1/120;
   try {
     for(const phase of [.18,.43,.79])for(const side of [-1,1])for(const direction of [-1,1]){
-      const whirl=new Whirlwind();
-      const gait={phase:1.1,lean:.19,bank:.05,travelAngle:.2,carry:.65,brace:.12,spin:.28,galeEntry:whirl.entryPose};
+      const {entry:entryPose}=new GaleGloves();
+      const gait={phase:1.1,lean:.19,bank:.05,travelAngle:.2,carry:.65,brace:.12,spin:.28,galeEntry:entryPose};
       const phaseSpeed=phase<.3 ? .42 : 1.2;
       const facingSpeed=direction===side ? 3.2 : -4;
       hero.root.rotation.y=.41-facingSpeed*dt;
@@ -584,7 +584,7 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
       hero.animate(1,.56,phase,side,0,gait);
       const outgoing=positions();
       const blade=hero.weapon.node.getWorldQuaternion(hero.weapon.node.quaternion.clone());
-      assert.ok(whirl.start(1,direction,hero.root));
+      const whirl=new Whirlwind(entryPose,direction,hero.root);
       Object.assign(gait,{whirl,carry:0,brace:0,spin:0});
       hero.animate(1,.56,-1,whirl.flank,0,gait);
       const entry=positions();
@@ -617,17 +617,17 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
 
 test("the sustained Whirlwind extends both arms and counterbalances over alternating toe pivots", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
+  const {GaleGloves,Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
   const {groundY}=await server.ssrLoadModule("/src/world.ts");
   const hero=new Figure(false,0), dt=1/90;
   const world=bone=>bone.node.getWorldPosition(new Vector3());
   try {
     for(const direction of [-1,1])for(const flank of [-1,1])for(const speed of [0,5,8.9]){
-      const whirl=new Whirlwind();
-      const gait={phase:.4,lean:.2,bank:0,travelAngle:0,carry:0,brace:0,galeEntry:whirl.entryPose};
+      const {entry}=new GaleGloves();
+      const gait={phase:.4,lean:.2,bank:0,travelAngle:0,carry:0,brace:0,galeEntry:entry};
       hero.root.position.set(0,0,0);hero.root.rotation.y=0;
       hero.animate(0,.6,.15,flank,0,gait);
-      whirl.start(0,direction,hero.root);gait.whirl=whirl;
+      const whirl=gait.whirl=new Whirlwind(entry,direction,hero.root);
       const catches=[],anchor=new Vector3();
       let last=-1,highest=0;
       for(let i=1;i<=210;i++){
@@ -1342,7 +1342,7 @@ test("default rear strikes sweep the posed blade through the target only after t
       if(Math.abs(wheel.yawRate)>1.15)slash.beginPivot(hero.root,boots,wheel.yawRate,wheel);
       hero.root.rotation.y=wheel.facing;
       hero.root.position.addScaledVector(forward,(cutProgress(wheel.phase)-cutProgress(prev))*slash.passDistance(0));
-      slash.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight);
+      slash.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight,wheel);
       gait.spin=Math.max(-1,Math.min(1,wheel.yawRate/7));
       hero.animate(i*dt,0,wheel.phase,side,0,gait);
       hero.bladeHeel.updateWorldMatrix(true,false);
@@ -1409,7 +1409,7 @@ test("the Footwork comparison transfers weight and completes one revolution", as
       assert.ok(side * (wheel.facing-previous) >= -1e-8, "the spin reversed");
       if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(root, boots, wheel.yawRate, wheel);
       root.rotation.y = wheel.facing;
-      steps.updatePivot(root, 1/hz, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
+      steps.updatePivot(root, 1/hz, Math.abs(wheel.yawRate) > .3, wheel.handWeight, wheel);
       peak = Math.max(peak, Math.abs(wheel.yawRate));
       if (!contact && wheel.phase >= .5) {
         contact = {rate: Math.abs(wheel.yawRate), tick};
@@ -1453,7 +1453,7 @@ test("the Footwork comparison sweeps the target at belt height while spinning", 
       wheel.advance(dt, 0, 0, slash.pivotWeight * (2 * slash.pivotFeet.supportLoad - 1));
       if (Math.abs(wheel.yawRate) > 1.15) slash.beginPivot(hero.root, boots, wheel.yawRate, wheel);
       hero.root.rotation.y = wheel.facing;
-      slash.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
+      slash.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight, wheel);
       gait.spin = wheel.yawRate / 7;
       hero.animate(i * dt, 0, wheel.phase, side, 0, gait);
       const tip = hero.bladeTip.getWorldPosition(new Vector3());
@@ -1633,7 +1633,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       if (pass !== wheel.pass) steps.begin(boots, gait.phase, speed * 7.5, side, true);
       if (Math.abs(wheel.yawRate) > 1.15) steps.beginPivot(hero.root, boots, wheel.yawRate, wheel);
       hero.root.rotation.y = wheel.facing;
-      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight);
+      steps.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight, wheel);
       if (steps.pivotFeet.landed !== undefined && steps.pivotWeight > .6) transfers++;
       gait.spin = wheel.yawRate / 7;
       gait.phase += .09 * speed;
@@ -1801,7 +1801,7 @@ test("a short linked redirect lands its positioning step and carries the plant t
       hero.root.rotation.y = wheel.facing;
       const advance = steps.passDistance(0)*(cutProgress(wheel.phase)-cutProgress(wheel.pass===pass ? phase : 0));
       hero.root.translateZ(-advance);
-      steps.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight);
+      steps.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight, wheel);
       gait.spin = wheel.yawRate / 7;
       hero.animate(i*dt,0,wheel.phase,side,0,gait);
       if (steps.pivotWeight>.5) {
@@ -1822,7 +1822,8 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
   const monkey = new Figure(true, monkeyForm), goat = new Figure(true, 2);
   t.after(() => { monkey.dispose(); goat.dispose(); });
-  const origin = new Vector3(), low = { fig: monkey, hp: 1 }, tall = { fig: goat, hp: 2 };
+  const target = figure => ({ at: figure.root.position, pose: () => figure });
+  const origin = new Vector3(), low = target(monkey), tall = target(goat);
   const aim = (...targets) => verticalAim(origin, 0, 3.45, targets);
   monkey.root.position.set(0, 0, -2);
   monkey.animate(0, 0, -1, 1, 0);
@@ -1831,7 +1832,6 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   monkey.throwPhase = .17;
   monkey.animate(0, 0, .17, 1, 0);
   assert.ok(aim(low) > standing + .15);
-  assert.equal(aim({ ...low, hp: 0 }), 0);
   goat.root.position.set(0, 0, -2.1);
   goat.animate(0, 0, -1, 1, 0);
   monkey.root.position.x = .6;
@@ -1855,7 +1855,7 @@ test("both falling cuts lower the actual steel through standing and scooping mon
   const hero = new Figure(false, 0), monkey = new Figure(true, monkeyForm);
   t.after(() => { hero.dispose(); monkey.dispose(); });
   const path = new BladeSweepPath(), box = new SwordHitbox(), interval = new Vector2();
-  const dt = 1/60, targets = [{fig: monkey, hp: 1}];
+  const dt = 1/60, targets = [{at: monkey.root.position, pose: () => monkey}];
   monkey.root.position.z = -2;
   monkey.root.rotation.y = Math.PI;
   for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const enabled of [false, true]) {

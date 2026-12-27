@@ -122,7 +122,11 @@ test("a cleared wave leads to the next, saved on the way", () => {
   assert.deepEqual([wave.number, run.kills, r.fighterIn(1).health], [3, 8, 70]);
   assert.deepEqual([...r.fighterIn(0).belongings.gifts], ["gale-gloves"]);
   const strong = seat => { const hand = brawler(r, seat); return () => { r.fighterIn(seat).health = 100; return hand(); }; };
-  assert.ok(play(game, 90, [strong(0), strong(1)], () => wave.number === 4), "the wave was cleared");
+  assert.ok(play(game, 90, [strong(0), strong(1)], () => {
+    // No blow is aimed at the dead, and none waits for them.
+    for (const e of r.living.enemies) assert.ok(r.Health.of(e).left > 0);
+    return wave.number === 4;
+  }), "the wave was cleared");
   assert.equal(run.kills, 8 + 7);
   assert.deepEqual(cues("checkpoint").at(-1), ["checkpoint", "fight"]);
   const kept = r.takeCheckpoint("fight");
