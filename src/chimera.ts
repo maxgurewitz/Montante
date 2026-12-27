@@ -1288,6 +1288,33 @@ export class Chimera {
     }
   }
 
+  // True from the first sign of an attack until it has been spent. The beast
+  // finishes what it started before it looks for someone else.
+  get committed() {
+    return !!this.entrance || !!this.locomotionLeap || this.state==="wind" || this.state==="rush";
+  }
+  // Seconds until the current attack connects.
+  get landsIn() {
+    return this.state==="wind" ? Math.max(0,this.attackProfile.wind-this.timer) : this.state==="rush" ? 0 : undefined;
+  }
+  private readonly traceLine=new T.Line3();
+  private readonly tracePoint=new T.Vector3();
+  private partnerHit=false;
+  // The beast attacks one fighter at a time. The same jaws, horns and claws
+  // also catch a partner who stands in the way, once for each attack.
+  catchPartner(at:T.Vector3) {
+    if(!this.attackTrace(this.traceLine.start,this.traceLine.end)){this.partnerHit=false;return;}
+    if(this.partnerHit)return;
+    this.tracePoint.copy(at).y+=.9;
+    const near=this.traceLine.closestPointToPoint(this.tracePoint,true,this.contactBase);
+    const reach=this.attackHead===Ram ? .72 : .52;
+    if(Math.hypot(near.x-at.x,near.z-at.z)>reach+.35*(this.size-1) || Math.abs(near.y-this.tracePoint.y)>1.25)return;
+    this.partnerHit=true;
+    const spent=this.hit, hit=this.playerHit(this.attackProfile.damage);
+    this.hit=spent;
+    return hit;
+  }
+
   attackTrace(base:T.Vector3,tip:T.Vector3) {
     if(this.dead || this.state!=="rush" || this.locomotionLeap || !this.headHp[this.attackHead])return;
     const progress=this.timer/this.attackProfile.rush;

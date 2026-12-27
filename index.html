@@ -36,6 +36,7 @@
           >
             <i id="fill"></i>
           </div>
+          <div id="partner-vitals" hidden><span></span><div class="bar"><i></i></div></div>
         </section>
         <div class="wave">
           <span class="rule"></span><span id="wave" role="status"></span><span class="rule"></span>
@@ -130,6 +131,18 @@
         </div>
       </div>
       <div id="reward-choices" aria-label="Boss rewards"></div>
+      <div id="partner-marker" aria-hidden="true" hidden><i></i></div>
+      <div id="coop-notice" role="status" hidden></div>
+      <section id="waiting-room" aria-label="Waiting room" hidden>
+        <div class="places">
+          <div class="place" id="place-1"><i></i><strong></strong><span></span></div>
+          <div class="place" id="place-2"><i></i><strong></strong><span></span><button id="waiting-companion" type="button">AI companion</button></div>
+        </div>
+        <div class="menu-actions">
+          <button id="waiting-begin" type="button" disabled>Begin</button>
+          <button id="waiting-leave" type="button">Leave</button>
+        </div>
+      </section>
       <div id="fairy-speech" role="status" aria-label="Fairy" aria-atomic="true" hidden></div>
       <dialog class="game-dialog settings" id="settings" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>

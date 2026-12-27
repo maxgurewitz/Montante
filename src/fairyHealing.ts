@@ -94,6 +94,13 @@ export class FairyHealing {
     mat.needsUpdate = true;
   }
 
+  // The two fighters can trade fairies when they pick their colors.
+  follow(fairy: Fairy) {
+    this.finish();
+    this.fairy = fairy;
+    this.source.value = fairy.contactPoint;
+  }
+
   get active() { return !!this.refill; }
 
   start(from: number, to: number, encounter: keyof typeof refillSeconds) {

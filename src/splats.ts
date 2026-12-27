@@ -614,6 +614,11 @@ void main() {
   #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
+  #ifdef PALE_CLOTH
+    // Bleach the same weave. The folds keep their shading and only the dye changes.
+    float dye=dot(pigment,vec3(.3,.5,.2));
+    baseColor = vec3(.37,.335,.27)*(.40+min(1.05,11.*dye));
+  #endif
   #ifdef CHIMERA_RAM
   ramSample=ramMap;
   #endif
@@ -913,7 +918,7 @@ ${skyReflectionShader}
 ${cloudShader}
 ${fighterLightShader}
 ${fairyLightShader}
-struct FairyLight { vec3 position; };
+struct FairyLight { vec3 position,amber; vec4 halo,bend; };
 uniform FairyLight companion;
 ${chimeraEyeShader}
 ${killGrade}
@@ -1943,6 +1948,12 @@ void main() {
     if(tealBlood)diffusePigment=vec3(.001,.10,.086)*dropTint;
   #endif
   lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
+  if(companion.amber.y>-900.)
+    lit+=diffusePigment*amberIrradiance((viewMatrix*vec4(companion.amber,1.)).xyz-depth*vec3(cameraSlope,-1.),normal);
+  if(companion.halo.z>0.) {
+    vec3 beneath=transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.))+cameraPosition;
+    lit+=diffusePigment*haloIrradiance(companion.halo,companion.bend,beneath.xz-companion.halo.xy,beneath.y);
+  }
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;

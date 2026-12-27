@@ -347,6 +347,8 @@ export class BossRewards {
     this.root.worldToLocal(slot.model.position.copy(hand));
     slot.shadow.visible=false;
   }
+  // The partner has waited long enough. The keeper packs up without a choice.
+  withdraw(){if(this.selectable)this.retreat=0;}
   select(id:RewardId,owned:Set<RewardId>){
     if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
     owned.add(id);this.claimed=id;this.retreat=0;return true;

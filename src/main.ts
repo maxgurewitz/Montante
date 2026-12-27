@@ -59,7 +59,7 @@ import { Navigation } from "./navigation";
 import { amethystOnCloth, amethystSeat, swordAmethyst } from "./swordAmethyst";
 import { moccasin } from "./rewardModels";
 import { Fairy } from "./fairy";
-import { fairyLight } from "./fairyLight";
+import { Vigil, fairyLight, haloRadius } from "./fairyLight";
 import { FairyHealing } from "./fairyHealing";
 import { isBossWave, waveHealTarget } from "./waves";
 import { FigureShadows } from "./shadows";
@@ -94,6 +94,10 @@ import { Meadow } from "./meadow";
 import { loadingProgress, paintLoadingProgress } from "./loading";
 import { chance, seedChance } from "./chance";
 import { loadRun, saveRun, type Checkpoint } from "./checkpoint";
+import { Companion, type Sight } from "./companion";
+import { haunt } from "./ghostLift";
+import { Wardrobe, type Livery } from "./livery";
+import { PartnerMarker, WaitingRoom } from "./coopView";
 
 const pondAssets=import("./ponds");
 await paintLoadingProgress(32);
@@ -128,8 +132,8 @@ function syncWorldLighting() {
     vignette.style.opacity = String(lastVignette);
   }
 }
-const camera = new T.PerspectiveCamera(46, 1, 0.12, gameplayFar);
-const bossCamera = new BossCamera();
+let camera = new T.PerspectiveCamera(46, 1, 0.12, gameplayFar);
+let bossCamera = new BossCamera();
 const cameraHeight = 12.5,
   cameraBack = 8.4,
   cameraAimHeight = .5,
@@ -140,7 +144,7 @@ const seedOverride=query.get("seed");
 // The title screen already shows the landscape of the run waiting to resume.
 let savedRun=seedOverride || query.get("fixture") || query.get("boss") ? undefined : loadRun();
 let terrainSeed=savedRun?.seed ?? nextWorldSeed(seedOverride);
-const fairy = new Fairy();
+let fairy = new Fairy();
 fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
 const liftOpening=new T.Vector4(0,0,0,0), clothClearing=new T.Vector3();
@@ -149,27 +153,30 @@ const {update:updateGround,sampleSurface,lampUniforms,material:terrainMaterial,t
 const trees = new TreeField(scene,groundY);
 updateGround(0, 0);
 await paintLoadingProgress(46);
-const hero = new Figure(false, 0);
-hero.root.traverse(part=>{
-  if(part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather)
-    part.material.defines.BAKED_FIGHTER=1;
-});
-const rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
+let hero = new Figure(false, 0);
+function weather(fighter:Figure) {
+  fighter.root.traverse(part=>{
+    if(part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather)
+      part.material.defines.BAKED_FIGHTER=1;
+  });
+}
+weather(hero);
+let rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
 scene.add(rageSteam.mesh);
-const fighterTorso = hero.root.getObjectByName("spine")!;
-const healing = new FairyHealing(fairy, hero.root);
+let fighterTorso = hero.root.getObjectByName("spine")!;
+let healing = new FairyHealing(fairy, hero.root);
 for (const { node } of hero.bones) healing.bind(node.children[0] as T.Mesh);
-const fighterBlood = new FighterBlood(hero);
-const groundDirt = new GroundDirt(hero.root);
+let fighterBlood = new FighterBlood(hero);
+let groundDirt = new GroundDirt(hero.root);
 const footprints=new Footprints(sampleSurface,liftOpening,terrainMaterial,turf);
 scene.add(footprints.mesh);
-const slamWave = new SlamWave();
-const bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at),
+let slamWave = new SlamWave();
+let bombs = new CinderBombs(hero.root.getObjectByName("thigh-left"), at=>sound.castBombs(at),
   {player:hero.root.position, targets:bombTargets});
 const enemyProjectiles = new EnemyProjectiles(groundDirt);
 const vultureAcid = new VultureAcid((at,first)=>sound.acidSplash(at,first));
-const playerBeforeStep = new T.Vector3();
-const observedPlayerVelocity = new T.Vector2();
+let playerBeforeStep = new T.Vector3();
+let observedPlayerVelocity = new T.Vector2();
 const shotOrigin = new T.Vector3();
 const rockOrientation = new T.Quaternion();
 const rangedScreen = new T.Vector3();
@@ -177,6 +184,20 @@ const previousFist=new T.Vector3(), meleePoint=new T.Vector3();
 scene.add(bombs.root,enemyProjectiles.root);
 hero.bones[0].node.add(bombs.belt);
 scene.add(hero.root, groundDirt.mesh, fairy.root, healing.sparks, slamWave.mesh);
+// Two fighters can share the field. The code below always works on the one
+// whose state is loaded in the module's variables: normally the local player.
+// asFighter() swaps in the other one for the length of a call.
+type Seat = 0 | 1;
+interface Pilot {
+  readonly jumpHeld: boolean;
+  // Set when movement already points along the world's axes, not the screen's.
+  readonly world?: boolean;
+  heading?: number;
+  movement(out: T.Vector2): T.Vector2;
+  sighting(): number | undefined;
+}
+let pilot: Pilot;
+let seat: Seat = 0;
 type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
 let deathScene: DeathScene | undefined;
 type Enemy = {
@@ -204,6 +225,8 @@ type Enemy = {
   ordinaryBeforeHeavy: number;
   voiceIn: number;
   heavy?: HeavyAttack;
+  // The fighter it is after.
+  prey?: Seat;
 };
 const maxHealth = 100;
 const incomingDamageScale = 3 / 4; // A full vitality bar absorbs 133⅓ points of incoming damage.
@@ -226,7 +249,7 @@ let cameraYaw = 0;
 let spinStart = 0,
   spinTravel = 0;
 const spinLock = 0.12;
-const strokeAim = new StrokeAim();
+let strokeAim = new StrokeAim();
 let returnOnCatch = false;
 let unwinding = false,
   leavingFollowThrough = false;
@@ -239,6 +262,8 @@ const aimPlane = new T.Plane(new T.Vector3(0, 1, 0), 0);
 // Unproject a screen direction at the player's feet using the camera that
 // actually drew the last frame, including follow lag and ground foreshortening.
 function stickHeading(x: number, y: number) {
+  // A companion or a distant player already knows the bearing in the world.
+  if (pilot.heading !== undefined) return pilot.heading;
   aimOrigin.copy(player).project(camera);
   const length = Math.hypot(x, y);
   aimScreen.set(
@@ -285,11 +310,11 @@ function recycleSpray(spill: BloodSpill) {
   spill.detach();
   spareSprays.push(spill);
 }
-const struck = new Set<Enemy>();
-const motion = new T.Vector2(),
-  velocity = new T.Vector2(),
-  cameraTarget = new T.Vector3();
-const player = hero.root.position;
+let struck = new Set<Enemy>();
+let motion = new T.Vector2(),
+  velocity = new T.Vector2();
+let cameraTarget = new T.Vector3();
+let player = hero.root.position;
 // Read the camera's horizontal right axis during orbit and lock-on transitions.
 const sound = new GameSound(player,
   () => Math.atan2(-camera.matrixWorld.elements[2], camera.matrixWorld.elements[0]), sampleSurface);
@@ -333,7 +358,7 @@ for (const channel of ["game", "effects", "music"] as const) {
 onAudioInput(event => {
   if (event.target !== soundToggle) sound.unlock();
 });
-const gait: RunPose = {
+let gait: RunPose = {
   phase: 0,
   lean: 0,
   bank: 0,
@@ -341,12 +366,13 @@ const gait: RunPose = {
   carry: 0,
   brace: 0,
 };
-const entryVelocity = new T.Vector2();
-const slashSteps = new SlashSteps();
+let entryVelocity = new T.Vector2();
+let slashSteps = new SlashSteps();
 let attackTime = 0,
   attack = swingTiming(0, 0);
 const centipedeName="The Contankerous Centipede";
 const fixtures: { id: string; label: string; wave: number; startingRewards?: RewardId[] }[] = [
+  { id: "co-op", label: "Co-op · two fighters", wave: 1 },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, startingRewards: query.get("gloves")==="1" ? ["gale-gloves"] : [] },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2 },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2 },
@@ -381,7 +407,12 @@ const scenarioDialog = el("scenario-dialog") as HTMLDialogElement;
 const requestedFixture = (devFixtures && query.get("fixture")) ||
   (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture = fixtures.find(f => f.id === requestedFixture);
-const standardRun = () => !fixture;
+const coop = () => fixture?.id === "co-op";
+const soloRun = () => !fixture;
+// Both the ordinary game and a shared one run through the full campaign.
+const standardRun = () => !fixture || coop();
+// The two fighters gather in the clearing before a shared run begins.
+let gathering = false;
 let dawn:DawnReturn|undefined;
 const playsScore = () => !devFixtures || standardRun();
 const verticalAimStudy = () => fixture?.id === "vertical-aim";
@@ -442,7 +473,7 @@ const stanceView = el("stance-view");
 const stanceSlow = el("stance-slow");
 const stanceFreeze = el("stance-freeze");
 const stanceCloak = el("stance-cloak");
-const cloak = hero.root.getObjectByName("cape")!;
+let cloak = hero.root.getObjectByName("cape")!;
 const stanceViews = ["Low view", "High view", "Wide view"];
 const ridingViews = ["Detail", "Full", "Wide"];
 let stanceAngle = 0;
@@ -499,10 +530,10 @@ function elderEncounterActive() {
 function encounterBoss() { return elder ?? boss; }
 let brushingBoss: Chimera | undefined;
 let bossHit = false;
-const ownedRewards=new Set<RewardId>();
-const attackCircle=new AttackCircle();
-const whirlwind=new Whirlwind();
-const cutLungeVelocity=new T.Vector2();
+let ownedRewards=new Set<RewardId>();
+let attackCircle=new AttackCircle();
+let whirlwind=new Whirlwind();
+let cutLungeVelocity=new T.Vector2();
 let equippedGloves:T.Mesh[] | undefined;
 let equippedArmbands:T.Mesh[] | undefined;
 let berserker:BerserkerArmbands | undefined;
@@ -524,6 +555,7 @@ function chargeRing(key:keyof typeof chargeIndicators, fill:string, remaining:nu
       {duration:420,easing:"ease-out"});
 }
 function updatePistolRing(){
+  if(seat)return;
   const remaining=pistol?.drawRemaining(clock);
   if(remaining!==undefined)chargeRing("pistol","--pistol-fill",remaining,pistolStats.holdSeconds);
   else if(game.dataset.pistol){
@@ -532,19 +564,20 @@ function updatePistolRing(){
   }
 }
 function updateChargeRings() {
+  if(seat)return;
   if(pistol)updatePistolRing();
   if(ownedRewards.has("cinder-bombs"))chargeRing("bombs","--bomb-fill",bombs.remaining(clock),bombCooldown);
   if(ownedRewards.has("gale-gloves"))chargeRing("whirlwind","--whirl-fill",
     whirlwind.remaining(clock),whirlwindCooldown,whirlwind.active);
 }
 let equippedGem: T.Group | undefined;
-const gemFlash = {value:0};
+let gemFlash = {value:0};
 const gemOrientation = new T.Quaternion(), canvasOrientation = new T.Quaternion();
-function amethystReceiver(source: "enemy" | "boss"): BloodReceiver {
+function amethystReceiver(source: "enemy" | "boss", owner: Seat = seat): BloodReceiver {
   return {
     torso: fighterTorso,
-    alive: () => health > 0,
-    absorb(points) {
+    alive: () => asFighter(owner, () => health > 0),
+    absorb: points => asFighter(owner, () => {
       if (health <= 0) return;
       if (source === "enemy") gemFlash.value = 1;
       const gain = Math.min(maxHealth - health, points);
@@ -552,11 +585,11 @@ function amethystReceiver(source: "enemy" | "boss"): BloodReceiver {
         healing.credit(gain);
         setHealth(health + gain);
       }
-    },
+    }),
   };
 }
-const enemyBloodReceiver = amethystReceiver("enemy");
-const bossBloodReceiver = amethystReceiver("boss");
+let enemyBloodReceiver = amethystReceiver("enemy");
+let bossBloodReceiver = amethystReceiver("boss");
 let equippedCloak: T.Mesh | undefined;
 let equippedBoots: T.Mesh[] | undefined;
 let reward: BossRewards | undefined;
@@ -576,10 +609,12 @@ tutorialToggle.onchange = () => {
 };
 const cancelRewardPress=bindRewardChoices(choicesUI,handleRewardChoice);
 const marker=new T.Vector3(), choiceEdge=new T.Vector3();
-let strikeNumber=0;
+// Each stroke, shot and bomb has its own number across both fighters.
+let strikeNumber=0, strikesStarted=0;
+const nextStrike=()=>strikeNumber=++strikesStarted;
 let fatalBossCut: {blow: Blow; mesh?: T.Mesh; age: number; pulse?:KillPulse} | undefined;
-const bossHeadsHit = new Set<ChimeraHead>();
-const jostledHeads = new Set<number>();
+let bossHeadsHit = new Set<ChimeraHead>();
+let jostledHeads = new Set<number>();
 const shadows = new FigureShadows(scene,trees.slots);
 const atmosphere = new Atmosphere(scene,shadows);
 const resolve = new SplatResolve(renderer, fighterTorso, atmosphere);
@@ -631,6 +666,8 @@ const face = (figure: Figure, target: number, t: number) => {
 const primaryTouch = matchMedia("(pointer: coarse)");
 let sprintView = 0;
 let bossView = 0;
+// 1 while the view opens up to keep the partner in frame as well.
+let pairView = 0;
 function gameplayZoom(sprint=sprintView,bossLock=bossView) {
   const longEdge = Math.max(1,camera.aspect);
   const base = primaryTouch.matches ? longEdge : Math.min(1.28,.74*longEdge);
@@ -674,7 +711,7 @@ const recorder=gameplayRecorder(canvas,sound,()=>{
 });
 function musicScene() {
   if (mode==="ready" || mode==="menu") return "title";
-  if (dawn) return "merchant";
+  if (dawn || gathering) return "merchant";
   if (mode==="dying" || mode==="dead") return mode==="dead" || deathScene?.procession?.pulling ? "drag" : "fall";
   if (isBossWave(wave)) {
     const actor=encounterBoss();
@@ -723,7 +760,7 @@ const ui = (state: Mode, restartMusic=false) => {
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
-  const waiting = state === "ready" && standardRun() ? savedRun : undefined;
+  const waiting = state === "ready" && soloRun() ? savedRun : undefined;
   newRun.hidden = state !== "menu" && !waiting && !(devFixtures && state === "paused");
   newRun.textContent = state === "paused" ? "Restart scenario" : "New game";
   el("main-menu").hidden = state !== "paused" && state !== "dead";
@@ -757,6 +794,7 @@ function setHealth(value: number, attacker?: T.Object3D) {
   health = Math.min(maxHealth,value);
   if (health===maxHealth && healing.active) healing.finish();
   hero.injuries!.setHealth(health, attacker);
+  if (seat) return;
   const shown = health > 0 ? Math.max(1, Math.floor(health)) : 0;
   healthLabel.textContent = shown + " / " + maxHealth;
   healthMeter.setAttribute("aria-valuenow", String(shown));
@@ -795,7 +833,7 @@ function announceWave() {
     { opacity: 1, offset: 0.60, easing: "ease-in-out" },
     { opacity: 0 },
   ], 5000);
-  tutorial.enterWave(wave, !fixture);
+  tutorial.enterWave(wave, standardRun());
   // The wave lesson covers the whole cast in landscape on small screens.
   if (fixture?.id==="turkey-vulture" && wave===fixture.wave) return;
   if (encounterBoss()) {
@@ -835,7 +873,12 @@ const spawnBag: number[] = [];
 const defeatedBosses = new Set<BossKind>();
 let lastBossDefeated: BossKind | undefined;
 const spawnFrustum = new T.Frustum();
+const partnerFrustum = new T.Frustum();
 const viewProjection = new T.Matrix4();
+function readView(frustum: T.Frustum, view: T.Camera) {
+  view.updateMatrixWorld();
+  frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+}
 // Includes the tallest horns, the crocodile's tail and a margin for the
 // first step into view. Test the whole monster, not just its ground position.
 const spawnBounds = new T.Sphere(new T.Vector3(), 3.6);
@@ -854,13 +897,10 @@ function spawn() {
   const form = drill ?? spawnBag[slot];
   const species = bestiary[form];
   spawnBounds.radius = 3.6 * species.size;
-  camera.updateMatrixWorld();
-  spawnFrustum.setFromProjectionMatrix(
-    viewProjection.multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    ),
-  );
+  // Come for either fighter who can still fight, from outside both views.
+  const prey = bench && standing(bench) && (downed || health <= 0 || chance() < .5) ? bench.player : player;
+  readView(spawnFrustum, camera);
+  if (bench) readView(partnerFrustum, bench.camera);
   let x = 0,
     z = 0,
     ok = false;
@@ -871,10 +911,11 @@ function spawn() {
     // Walk outwards until this bearing leaves the current viewport. Stay
     // inside the 35-unit despawn range even on ultrawide screens.
     for (let distance = 7 + chance() * 2; distance < 32; distance += 1.5) {
-      x = player.x + distance * dx;
-      z = player.z + distance * dz;
+      x = prey.x + distance * dx;
+      z = prey.z + distance * dz;
       spawnBounds.center.set(x, 1.4 * species.size, z);
       if (spawnFrustum.intersectsSphere(spawnBounds)) continue;
+      if (bench && partnerFrustum.intersectsSphere(spawnBounds)) continue;
       if (
         !enemies.some(
           (e) =>
@@ -941,7 +982,7 @@ function spawnPistolRanks(){
   intermission=0;
 }
 function clearBoss() {
-  brushingBoss = undefined;
+  eachFighter(() => { brushingBoss = undefined; });
   boss?.dispose();
   boss=undefined;
   elder?.dispose();
@@ -949,7 +990,7 @@ function clearBoss() {
   elderBurstAge=0;
 }
 function checkpoint(stage:Checkpoint["stage"]){
-  if(!standardRun() || health<=0)return;
+  if(!soloRun() || health<=0)return;
   saveRun({version:1,seed:terrainSeed,wave,stage,health,kills,owned:[...ownedRewards],
     defeated:[...defeatedBosses],lastBoss:lastBossDefeated});
 }
@@ -1019,8 +1060,7 @@ function nextWave(staged = false, lead = 0) {
   const centipedeScenario=devFixtures && fixture?.id==="centipede" && wave===fixture.wave;
   if(isBossWave(wave) && (centipedeScenario || lastBossDefeated==="chimera")) {
     queued=0;
-    camera.updateMatrixWorld();
-    spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    readView(spawnFrustum,camera);
     const entry=new T.Vector3();
     const yaw=placeBossOffscreen(entry,player,cameraYaw,spawnFrustum,3.3,CentipedeBoss.entryDistance);
     // The centipede's face looks along local +Z, opposite the Chimera rig.
@@ -1049,8 +1089,7 @@ function nextWave(staged = false, lead = 0) {
     boss=preparedBoss ?? createChimera();
     preparedBoss=undefined;
     scene.add(boss.root);
-    camera.updateMatrixWorld();
-    spawnFrustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    readView(spawnFrustum,camera);
     boss.root.rotation.y=placeBossOffscreen(boss.root.position,player,cameraYaw,spawnFrustum,4*boss.size,Chimera.entryDistance,trees.slots);
     if(fixture?.id==="boss-reward" && wave===fixture.wave)stageBossAftermath(boss);
     else boss.beginEntrance(sound.chimeraRoar.bind(sound),entranceSeconds);
@@ -1172,17 +1211,23 @@ function equipReward(id:RewardId){
   }
   if(id==="feather-cloak"){
     fighterCloak().visible=true;
+    if(seat)return;
     sound.setCloak(true);
     el("cloak-hint").hidden=false;
     return;
   }
   for(const boot of fighterBoots()){boot.parent!.children[0].visible=false;boot.visible=true;}
 }
+// The page follows the local fighter's own visit to the keeper.
+function stageReward(stage:"arriving"|"offering"|"collecting"|"departing"|"empty") {
+  if(!seat)game.dataset.reward=stage;
+}
 function clearReward(){
   if(pickup?.fitting)endFitting();
+  pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;
+  if(seat)return;
   cancelRewardPress();
   dialogue.dismissInvitation();
-  pickup=undefined;gait.pickup=undefined;reward?.close();reward=undefined;
   choicesUI.replaceChildren();
   delete game.dataset.reward;liftOpening.set(0,0,0,0);clothClearing.z=0;
 }
@@ -1224,6 +1269,9 @@ function postBossRewardSite(corpse:T.Vector3){
       sightline.closestPointToPoint(crown,true,nearest);
       clear=Math.min(clear,p.distanceTo(trunk)-2,nearest.distanceTo(crown)-2.8*tree.mesh.scale.x);
     }
+    // Each fighter has a lift, and neither should come up under the other.
+    if(bench?.reward)clear-=6*Math.max(0,5-p.distanceTo(bench.reward.root.position));
+    if(bench)clear-=3*Math.max(0,2-p.distanceTo(bench.player));
     let outside=0;
     for(const side of [-1,1])for(const back of [true,false]){
       const corner=p.clone().addScaledVector(ahead,back?2.63:-1.58).addScaledVector(right,side*1.3);
@@ -1242,11 +1290,20 @@ function beginReward(corpse?:T.Vector3){
     const preview=devFixtures && fixture?.id==="boss-reward"
       ? rewards.find(item=>item.id===query.get("reward"))?.id : undefined;
     reward.openAfterBoss(ownedRewards,postBossRewardSite(corpse),cameraYaw,preview);
+  } else if (coop()) {
+    // Both lifts rise at once, so each looks for its own clear ground.
+    reward.open(ownedRewards,postBossRewardSite(player.clone().add(new T.Vector3(0,0,30))),cameraYaw,"sanguine-amethyst");
   } else {
     reward.openAtGameStart(ownedRewards,player,hero.root.rotation.y,pistolStudy() ? "wheellock" : undefined);
   }
+  openStage(reward);
+}
+function openStage(reward:BossRewards){
+  giftOwed=undefined;
+  scene.add(reward.root);
+  if(seat)return;
   const cloth=reward.root.localToWorld(new T.Vector3(0,0,clothCenterZ));clothClearing.set(cloth.x,cloth.z,0);
-  scene.add(reward.root);liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
+  liftOpening.set(reward.opening.x,reward.opening.z,liftRadius,0);
   game.dataset.reward="arriving";
   hud();
   for(const slot of reward.slots){
@@ -1257,6 +1314,7 @@ function beginReward(corpse?:T.Vector3){
   }
 }
 function describeReward(item:typeof rewards[number]){
+  if(seat)return;
   dialogue.explain(game.dataset.controls==="touch" ? item.touchDescription : item.description);
 }
 function wearableFitting(slot:RewardSlot):RewardFitting|undefined {
@@ -1280,6 +1338,12 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
     describeReward(reward.choices.find(item=>item.id===slot.id)!);
     return;
   }
+  walkToGift(reward,slot);
+  dialogue.dismissInvitation();
+  button.hidden=true;
+  hud();
+}
+function walkToGift(reward:BossRewards,slot:RewardSlot){
   const stand=slot.id==="grafted-point"
     ? new T.Vector3(slot.offset-.075,0,pointStandZ)
     : new T.Vector3(slot.offset+.12,0,1.51);
@@ -1290,16 +1354,14 @@ function handleRewardChoice(button:HTMLButtonElement,action:"inspect"|"equip"){
     trees.slots.every(t=>!t.key || t.top || Math.hypot(x-t.mesh.position.x,z-t.mesh.position.z)>.34*t.mesh.scale.x+r),.47);
   pickup={slot,stand,route,elapsed:-1};
   pickup.fitting=wearableFitting(slot);
-  dialogue.dismissInvitation();
-  game.dataset.reward="collecting";button.hidden=true;
-  hud();
+  stageReward("collecting");
 }
 function claimPickup(){
   if(!pickup || !reward)return;
   const item=reward.choices.find(item=>item.id===pickup!.slot.id)!;
   if(reward.select(item.id,ownedRewards)){
     equipReward(item.id);
-    game.dataset.reward="departing";
+    stageReward("departing");
     describeReward(item);
   }
 }
@@ -1320,7 +1382,7 @@ function cancelPickup(){
     slot.model.children[0].quaternion.copy(amethystOnCloth);
     slot.inHand=false;
   }
-  pickup=undefined;gait.pickup=undefined;game.dataset.reward="offering";
+  pickup=undefined;gait.pickup=undefined;stageReward("offering");
   hud();
 }
 function approachPickup(dt:number){
@@ -1665,7 +1727,7 @@ function strike(x: number, z: number) {
   return true;
 }
 function beginBladePass() {
-  strikeNumber++;
+  nextStrike();
   struck.clear();
   jostledHeads.clear();
   bossHit=false;
@@ -1736,7 +1798,7 @@ function stopWhirlwind(dizzy:boolean) {
 function releaseBombCast() {
   if(!bombCast || bombCast.released) return;
   hero.supportPalm(bombs.hand.position);
-  bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,++strikeNumber);
+  bombCast.released=bombs.release(bombs.hand.position,bombCast.heading,clock,nextStrike());
 }
 function clearBombCast() {
   bombCast=undefined;
@@ -1799,7 +1861,10 @@ function advanceDawn(shot:DawnReturn,dt:number) {
   shot.elapsed+=dt;
   if(!shot.walking) {
     const fade=shot.faded;
-    if(hero.root.visible && fade>=.55)deathScene!.leaveBlade(scene);
+    if(hero.root.visible && fade>=.55){
+      deathScene!.leaveBlade(scene);
+      if(bench)bench.hero.root.visible=bench.fairy.root.visible=false;
+    }
     deathScene!.fadeBlood(fade);
     fighterBlood.fadeBlade(fade);
     meadow?.fadeBlood(fade);
@@ -1822,15 +1887,19 @@ function advanceDawn(shot:DawnReturn,dt:number) {
     game.removeAttribute("data-returning");
     controls.reset();
     beginReward();
+    if(bench)bringPartner();
   }
 }
 function startRun(scenario: typeof fixture) {
+  leaveWaitingRoom();
   const replant = mode !== "ready" || !!savedRun;
   const needsReset = replant || scenario !== fixture;
   fixture = scenario;
-  if (standardRun()) forgetRun();
+  if (soloRun()) forgetRun();
+  dismissPartner();
   if (needsReset) reset(false,replant);
-  if (standardRun() || pistolStudy()) beginReward();
+  if (coop()) openWaitingRoom();
+  else if (standardRun() || pistolStudy()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
   ui("playing",mode!=="ready");
@@ -1853,8 +1922,8 @@ function requestNewGame() {
 function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "dead" && standardRun() && deathScene) startDawn();
-  else if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
-  else if (mode === "ready" && standardRun() && savedRun) resumeRun(savedRun);
+  else if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy() || coop()) && requestedFixture === fixture?.id) startRun(fixture);
+  else if (mode === "ready" && soloRun() && savedRun) resumeRun(savedRun);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -1908,6 +1977,16 @@ const controls = new Controls(
   beginAttackHold,
   endAttackHold,
 );
+const hands: Pilot = {
+  get jumpHeld() { return controls.jumpHeld; },
+  movement: out => controls.movement(out),
+  sighting() {
+    const mouse=mouseStrikePointer!==-1;
+    const dir=mouse ? mouseOffset() : controls.blade;
+    return dir.lengthSq()>(mouse?64:.04) ? stickHeading(dir.x,dir.y) : undefined;
+  },
+};
+pilot = hands;
 action.onclick = launch;
 el("main-menu").onclick = () => {
   if (mode === "paused") ui("menu");
@@ -1992,13 +2071,13 @@ window.addEventListener("blur", () => {
   if (mode === "playing") ui("paused");
 });
 
-const wind = new AirWake([0.56, 0.81, 0.98]);
-const galeWind = new AirWake([.42, .68, .90, 1.04], 14, .46, 1);
+let wind = new AirWake([0.56, 0.81, 0.98]);
+let galeWind = new AirWake([.42, .68, .90, 1.04], 14, .46, 1);
 const chimeraWake=new ChimeraWake();
-const bootWind = new AirWake([-.06,1.06], wingedSprintSpeed*.87, .34);
+let bootWind = new AirWake([-.06,1.06], wingedSprintSpeed*.87, .34);
 const windLeft=new T.Vector3(),windRight=new T.Vector3();
-const sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
-const shoulders = ["arm-left", "arm-right"].map((name) =>
+let sprintWind = new AirWake([-0.21, 1.21], sprintSpeed);
+let shoulders = ["arm-left", "arm-right"].map((name) =>
   hero.root.getObjectByName(name)!,
 );
 function addCorpse(corpse:DeathFX, receiver:BloodReceiver){
@@ -2031,6 +2110,7 @@ function damageEnemy(e: Enemy, dx: number, dz: number, d: number, blow: Blow, da
     if(e.fig.archer)sound.jackalCall(e.fig.root.position,e.fig.voiceHead,"Death");
     e.fig.gaze?.stop();
     wounds.delete(e);
+    bench?.wounds.delete(e);
     addCorpse(new DeathFX(e.fig, scene, blow, e.velocity,undefined,killFlash.trigger(ranged?.strike ?? strikeNumber,clock),fallMotion(e.fig)), enemyBloodReceiver);
     enemies.splice(enemies.indexOf(e), 1);
     kills++;
@@ -2107,7 +2187,7 @@ function staggerEnemy(e:Enemy,direction:T.Vector2,response:number,lateral:number
   e.timer = e.stagger.duration + 0.18;
 }
 
-const waveStruck=new Set<Enemy | Chimera>();
+let waveStruck=new Set<Enemy | Chimera>();
 function advanceSlamWave(dt:number) {
   if(!slamWave.mesh.visible)return;
   const previous=slamWave.front;
@@ -2131,7 +2211,7 @@ function advanceSlamWave(dt:number) {
   elder?.shockwave(slamWave.center,previous,slamWave.front,strikeNumber);
   if(!slamWave.mesh.visible)waveStruck.clear();
 }
-const skidApproach = new SkidApproach();
+let skidApproach = new SkidApproach();
 // World-space contact survives changes in heading while the runner pivots.
 let turnPlant:
   | {
@@ -2193,23 +2273,25 @@ function turnLimit(dt: number, freeLimit: number, winged: boolean) {
   if (t >= 1) turnPlant = undefined;
   return Math.min(cap, freeLimit);
 }
-const bladeStart = new T.Triangle(),
+let bladeStart = new T.Triangle(),
   bladeFinish = new T.Triangle();
-const bladeTurn = new BladeTurn();
+let bladeTurn = new BladeTurn();
 const previousBladeHeel = new T.Matrix4();
 const currentBladeHeel = new T.Matrix4();
 const swordHitbox = new SwordHitbox();
-const bladePath = new BladeSweepPath();
-const contactInterval = new T.Vector2();
+let bladePath = new BladeSweepPath();
+let contactInterval = new T.Vector2();
 // Give the edge a few contact samples to enter the body before choosing the
 // lethal section. The first contact on a broad sweep is often an outer arm.
-const wounds = new Map<Enemy, { blow: Blow; damage: number; score: number; age: number }>();
+let wounds = new Map<Enemy, { blow: Blow; damage: number; score: number; age: number }>();
 function finishWounds(dt: number, endOfCut: boolean) {
   for (const [e, wound] of wounds) {
     wound.age += dt;
     if (!endOfCut && wound.age < 0.085) continue;
     wounds.delete(e);
     struck.add(e);
+    // The partner's blade got there first.
+    if (e.hp <= 0) continue;
     const dx = e.fig.root.position.x - player.x,
       dz = e.fig.root.position.z - player.z;
     damageEnemy(e, dx, dz, Math.hypot(dx, dz), wound.blow, wound.damage);
@@ -2496,6 +2578,14 @@ function bladeContacts(from: T.Matrix4, to: T.Matrix4, dt: number, slamReach: nu
   }
 }
 let knockdown: PlayerKnockdown | undefined;
+// A fallen fighter whose partner still stands waits on the ground. revival
+// runs from 0 to 1 while the partner stays close.
+let downed = false, revival = 0;
+let struckAt = -Infinity;
+// Where a boss fell, while its killer still owes this fighter a visit to the keeper.
+let giftOwed: T.Vector3 | undefined;
+let wardrobe: Wardrobe | undefined;
+let livery: Livery = "midnight";
 let stagger:
   | {
       direction: T.Vector2;
@@ -2613,15 +2703,43 @@ function advanceObstacleCatch(dt: number, landingSpeed?: number) {
   return obstacle.touchdown(from, to);
 }
 
+function stageDeath(fall:PlayerKnockdown){
+  const drag=DeathDrag.plan(player,fall,camera,enemies,boss,elder,trees);
+  deathScene=new DeathScene(hero,scene,ponds?.bleed,drag);
+}
+// The fighter was already down when their partner fell too.
+function giveIn(direction:T.Vector2,launch:NonNullable<StaggerImpact["launch"]>){
+  knockdown=new PlayerKnockdown(hero,direction,launch,new T.Vector2(),0,0,side,true);
+  stageDeath(knockdown);
+}
+const reviveReach=haloRadius+.1, reviveSeconds=4, revivedHealth=40;
+let wokeAt=-Infinity;
+const wakePoint=new T.Vector3();
+function updateRevival(dt:number){
+  if(!downed || !bench)return;
+  const helped=standing(bench) && !bench.knockdown && player.distanceTo(bench.player)<reviveReach;
+  // A blow to the rescuer holds the count for a moment. Walking off loses it slowly.
+  if(helped){if(clock-bench.struckAt>1)revival=Math.min(1,revival+dt/reviveSeconds);}
+  else revival=Math.max(0,revival-dt/12);
+  if(revival<1)return;
+  downed=false;revival=0;
+  wokeAt=clock;wakePoint.copy(player).setY(.35);
+  setHealth(revivedHealth);
+  if(knockdown)knockdown.held=false;
+  invincibleUntil=clock+3.2;
+  sound.featherBeat(player);
+  if(!seat)dialogue.say(fairyWords.revived);
+  hud();
+}
 function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDirection?:T.Vector2, attackWeight?:StaggerImpact) {
   hurt = 1;
   clearBombCast();
   pistol?.cancel();gait.pistol=undefined;
-  const fatal = health === 0;
+  const fatal = health === 0 && !downed;
   // A fresh launch can catch the fighter on the ground or halfway through rising.
   // Lighter follow-ups deal damage while the current fall continues.
-  if (!fatal && knockdown && !attackWeight?.launch) return;
-  if (!fatal && !attackWeight && stagger?.heavy && offBalance()) return;
+  if (!fatal && !downed && knockdown && !attackWeight?.launch) return;
+  if (!fatal && !downed && !attackWeight && stagger?.heavy && offBalance()) return;
 
   const direction = strikeDirection?.clone() ?? (attackWeight
     ? new T.Vector2(-Math.sin(yaw), -Math.cos(yaw))
@@ -2631,11 +2749,11 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
   direction.normalize();
 
   let heavy: HeavyStumble | undefined;
-  if (attackWeight || fatal) {
+  if (attackWeight || fatal || downed) {
     stopWhirlwind(false);
     if (gait.redirect) side = gait.redirect.guardAt(hero.root.rotation.y);
     else if (swing >= cutEnd) side *= -1;
-    const launch = fatal ? lethalLaunch(strength, attackWeight) : attackWeight?.launch;
+    const launch = fatal || downed ? lethalLaunch(strength, attackWeight) : attackWeight?.launch;
     if (launch) {
       const carried = knockdown?.pelvisVelocity();
       const leapSpeed = flight && flight.elapsed >= flight.plantTime
@@ -2643,11 +2761,9 @@ function receiveImpact(source:T.Vector3, yaw:number, strength:number, strikeDire
         : 0;
       knockdown = new PlayerKnockdown(hero, direction, launch,
         carried ? new T.Vector2(carried.x, carried.z) : velocity,
-        carried?.y ?? leapSpeed, attackWeight?.recovery ?? 0, side, fatal, fatal ? carried : undefined);
-      if (fatal) {
-        const drag=DeathDrag.plan(player,knockdown,camera,enemies,boss,elder,trees);
-        deathScene=new DeathScene(hero,scene,ponds?.bleed,drag);
-      }
+        carried?.y ?? leapSpeed, attackWeight?.recovery ?? (downed ? 1.5 : 0), side, fatal, fatal ? carried : undefined);
+      knockdown.held = downed;
+      if (fatal) stageDeath(knockdown);
     } else if (attackWeight) {
       heavy = new HeavyStumble(attackWeight, hero.bladeTip, hero.bladeHeel, hero.root);
     }
@@ -2797,10 +2913,10 @@ function updateHero(dt: number) {
     gait.bladeTurn?.begin(previousBladeHeel, dt, hero.root.rotation.y);
   }
   if(pickup || reward?.waitingForOpeningLift) motion.set(0,0);
-  else controls.movement(motion);
+  else pilot.movement(motion);
   const mx = motion.x,
     mz = motion.y;
-  motion.set(
+  if(!pilot.world)motion.set(
     mx * Math.cos(cameraYaw) + mz * Math.sin(cameraYaw),
     -mx * Math.sin(cameraYaw) + mz * Math.cos(cameraYaw),
   );
@@ -2846,7 +2962,7 @@ function updateHero(dt: number) {
   if (flight) {
     const previous = flight.elapsed;
     const arc = flight.arc;
-    const hold = controls.jumpHeld && !gait.special;
+    const hold = pilot.jumpHeld && !gait.special;
     const groundTime = Math.min(dt, Math.max(0, flight.plantTime - previous));
     const oldAir = arc.age;
     const airTime = dt > groundTime ? arc.advance(dt - groundTime, hold) : 0;
@@ -3260,9 +3376,8 @@ function updateHero(dt: number) {
   if(aiming && pistol?.holding){
     // Camera follow and strafing can change the screen bearing without
     // a pointer event. Keep the preview on the same bearing as release.
-    const mouse=mouseStrikePointer!==-1;
-    const dir=mouse ? mouseOffset() : controls.blade;
-    if(dir.lengthSq()>(mouse?64:.04))pistol.aim(stickHeading(dir.x,dir.y));
+    const bearing=pilot.sighting();
+    if(bearing!==undefined)pistol.aim(bearing);
   }
   gait.pistol=pistol?.poseAt(clock);
   if(gait.pistol && aiming)face(hero,gait.pistol.aim,1-Math.exp(-dt*18));
@@ -3271,7 +3386,7 @@ function updateHero(dt: number) {
   hero.animate(clock, stride, swing, side, hurt, gait);
   if(gait.pistol)pistol!.afterPose(clock,projectileBlock,origin=>{
     sound.wheellock(origin);
-    return ++strikeNumber;
+    return nextStrike();
   });
   if(bombCast && !bombCast.released){
     if(bombCast.elapsed>=bombCast.windup && flight && flight.arc.height>0)releaseBombCast();
@@ -3376,10 +3491,51 @@ function updateHero(dt: number) {
     (.78+.45*boostedWake)*breeze,
   );
 }
+function packFighter() {
+  return {hero,player,rageSteam,fighterTorso,healing,fighterBlood,groundDirt,slamWave,fairy,playerBeforeStep,observedPlayerVelocity,
+    strokeAim,gait,entryVelocity,slashSteps,cloak,whirlwind,attackCircle,cutLungeVelocity,gemFlash,enemyBloodReceiver,
+    bossBloodReceiver,bossHeadsHit,jostledHeads,waveStruck,skidApproach,bladeTurn,bladePath,contactInterval,wounds,wind,galeWind,
+    bootWind,sprintWind,shoulders,struck,bombs,ownedRewards,motion,velocity,bladeStart,bladeFinish,pilot,
+    health,swing,side,cameraYaw,spinStart,spinTravel,returnOnCatch,unwinding,leavingFollowThrough,aimAngle,hurt,stride,
+    attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
+    equippedCloak,equippedBoots,reward,pickup,flight,slamUntil,lastLeap,forwardLanding,backLanding,backLead,nextLeap,
+    invincibleUntil,slamImpact,rebound,turnPlant,knockdown,stagger,skidGrassContact,downed,revival,
+    camera,bossCamera,cameraTarget,sprintView,bossView,keeperReturnTime,pairView,strikeNumber,rewardStage,giftOwed,struckAt,wardrobe,livery};
+}
+type Fighter = ReturnType<typeof packFighter>;
+function loadFighter(f: Fighter) {
+  ({hero,player,rageSteam,fighterTorso,healing,fighterBlood,groundDirt,slamWave,fairy,playerBeforeStep,observedPlayerVelocity,
+    strokeAim,gait,entryVelocity,slashSteps,cloak,whirlwind,attackCircle,cutLungeVelocity,gemFlash,enemyBloodReceiver,
+    bossBloodReceiver,bossHeadsHit,jostledHeads,waveStruck,skidApproach,bladeTurn,bladePath,contactInterval,wounds,wind,galeWind,
+    bootWind,sprintWind,shoulders,struck,bombs,ownedRewards,motion,velocity,bladeStart,bladeFinish,pilot,
+    health,swing,side,cameraYaw,spinStart,spinTravel,returnOnCatch,unwinding,leavingFollowThrough,aimAngle,hurt,stride,
+    attackTime,attack,nextSkidSplash,pistol,brushingBoss,bossHit,equippedGloves,equippedArmbands,berserker,bombCast,equippedGem,
+    equippedCloak,equippedBoots,reward,pickup,flight,slamUntil,lastLeap,forwardLanding,backLanding,backLead,nextLeap,
+    invincibleUntil,slamImpact,rebound,turnPlant,knockdown,stagger,skidGrassContact,downed,revival,
+    camera,bossCamera,cameraTarget,sprintView,bossView,keeperReturnTime,pairView,strikeNumber,rewardStage,giftOwed,struckAt,wardrobe,livery} = f);
+}
+// The fighter whose state is not loaded right now. Undefined when playing alone.
+let bench: Fighter | undefined;
+function asFighter<R>(who: Seat, act: () => R): R {
+  if (who === seat || !bench) return act();
+  const before = seat;
+  const swap = (to: Seat) => { const out = packFighter(); loadFighter(bench!); bench = out; seat = to; };
+  swap(who);
+  try { return act(); } finally { swap(before); }
+}
+function eachFighter(act: () => void) {
+  act();
+  if (bench) asFighter(seat ? 0 : 1, act);
+}
+const otherSeat = (): Seat => seat ? 0 : 1;
+const standing = (f: Pick<Fighter, "health" | "downed"> | undefined) => !!f && f.health > 0 && !f.downed;
+const anyoneStanding = () => (health > 0 && !downed) || standing(bench);
+const sharingGifts = () => !!reward || !!bench?.reward;
 type HeroHit = { strength:number; direction?:T.Vector2; weight?:StaggerImpact; staggers?:boolean };
 function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,staggers=true}:HeroHit){
-  if(health===0 || clock<invincibleUntil || knockdown?.rolling)return false;
+  if(health===0 || clock<invincibleUntil || knockdown?.rolling || gathering)return false;
   healing.finish();
+  struckAt=clock;
   const before=health;
   setHealth(Math.max(0, health - damage * incomingDamageScale), source);
   if(ponds && health<before && player.y<.3)ponds.bleed(player,.046,.032);
@@ -3388,14 +3544,28 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
     meadow.grid.stain(player.clone().setY(player.y+1),travel.normalize(),clock,health===0);
   }
   if(health>0)berserker?.takeHit(clock,before-health);
-  sound.hurt(!!weight, !!weight?.launch);
-  flash=.8;shake=Math.max(shake,weight ? .21 : .12);
+  if(!seat){
+    sound.hurt(!!weight, !!weight?.launch);
+    flash=.8;shake=Math.max(shake,weight ? .21 : .12);
+  }
+  // While the partner still stands, a fall is not the end of the run.
+  if(health===0 && bench){
+    if(standing(bench) || seat){
+      downed=true;revival=0;
+      if(seat && standing(bench))dialogue.say(fairyWords.partnerDown);
+    }
+  }
   // Resolve any contact the sword already made before it leaves the fighter's hands.
   if (health === 0 && wounds.size) finishWounds(0,true);
   if(staggers || health===0) receiveImpact(source.position,source.rotation.y,strength,direction,weight);
   hud();
-  if(health===0){
-    if(standardRun())forgetRun();
+  if(health===0 && !anyoneStanding()){
+    if(soloRun())forgetRun();
+    // The end is told from the local fighter's side, even if their partner fell last.
+    if(seat)asFighter(0,()=>{
+      downed=false;
+      giveIn(new T.Vector2(Math.sin(hero.root.rotation.y),Math.cos(hero.root.rotation.y)),{speed:.15,lift:.2,spin:.1});
+    });
     ui("dying");dialogue.clear();el("impact").style.opacity="0";
   }
   return true;
@@ -3424,19 +3594,23 @@ function resolveMovingBoss(actor: Chimera, dt: number) {
   }
 }
 
-function acidHit(source:T.Object3D, travel:T.Vector3, damage:number, staggers:boolean) {
+function acidHit(source:T.Object3D, travel:T.Vector3, damage:number, staggers:boolean, struck:0|1) {
   const direction=new T.Vector2(travel.x,travel.z).normalize();
-  return hurtHero(damage,source,{strength:1,direction,staggers,weight:staggers ? heavyAttacks.acid : undefined});
+  return asFighter(struck ? otherSeat() : seat,()=>
+    hurtHero(damage,source,{strength:1,direction,staggers,weight:staggers ? heavyAttacks.acid : undefined}));
 }
 const projectileBlock = trees.projectileContact.bind(trees);
-function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number) {
+function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Vector3,damage:number,projectile:ProjectileKind,splashDamage:number,
+  struck:0|1,partnerSplash:number) {
   const arrow=projectile==="greatarrow";
   if (kind==="fighter") {
     const direction=new T.Vector2(travel.x,travel.z).normalize();
-    if (arrow) {
-      const weight=greatarrowImpact(!knockdown && player.y>0);
-      hurtHero(damage,mesh,{strength:1.1,direction,weight});
-    } else hurtHero(damage,mesh,{strength:.50,direction,staggers:false});
+    asFighter(struck ? otherSeat() : seat,()=>{
+      if (arrow) {
+        const weight=greatarrowImpact(!knockdown && player.y>0);
+        hurtHero(damage,mesh,{strength:1.1,direction,weight});
+      } else hurtHero(damage,mesh,{strength:.50,direction,staggers:false});
+    });
     return;
   }
   if (kind==="ground") {
@@ -3447,6 +3621,7 @@ function projectileImpact(kind:"fighter"|"tree"|"ground",mesh:T.Mesh,travel:T.Ve
     footprints.divot(mesh.position,clock,.58);
     sound.slam(mesh.position);
     if (splashDamage>0) hurtHero(splashDamage,mesh,{strength:.64});
+    if (partnerSplash>0) asFighter(otherSeat(),()=>hurtHero(partnerSplash,mesh,{strength:.64}));
   } else if (arrow) sound.arrowHit(mesh.position);
   else sound.stoneImpact(mesh.position,kind==="tree");
 }
@@ -3482,23 +3657,33 @@ function finishBossEncounter(position:T.Vector3) {
     defeatedBosses.add(lastBossDefeated);
     spawnBag.length=0;
   }
-  healing.start(health,maxHealth,"boss");
   // Pick the site now so the camera can settle there before the first tremor.
-  if(health>0){
-    checkpoint("reward");
-    beginReward(position);
-  }
+  if(anyoneStanding())checkpoint("reward");
+  eachFighter(()=>{
+    // A fallen fighter meets the keeper once their partner has revived them.
+    if(downed){giftOwed=position.clone();return;}
+    healing.start(health,maxHealth,"boss");
+    if(health>0)beginReward(position);
+  });
 }
 function updateElder(actor:CentipedeBoss,dt:number) {
   if(actor.burstPending)sound.updateCentipedeDeath(actor.bodies[0].head.mouth,actor.bodies[0].defeat);
-  const hit=actor.update(dt,player,health>0 && !actor.dead);
-  if(hit)hurtHero(hit.damage,hit.source,{strength:1.12,direction:hit.direction,weight:hit.weight});
-  if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
+  // Its brood hunts one fighter at a time. Either can be caught by a strike.
+  const prey=bossPrey(actor.bodies.some(b=>!!b.attack),actor.bodies[0].front.pos);
+  asFighter(prey,()=>{
+    const partner=standing(bench) ? bench!.player : undefined;
+    const hit=actor.update(dt,player,health>0 && !actor.dead,partner);
+    if(hit)asFighter(hit.struck ? otherSeat() : seat,()=>
+      hurtHero(hit.damage,hit.source,{strength:1.12,direction:hit.direction,weight:hit.weight}));
+  });
+  eachFighter(()=>{
+    if(health>0 && !knockdown && actor.separate(player))trees.slide(player,.24);
+  });
   if(!actor.dead || actor.burstPending)return;
   // Let the spray open up before the camera and fairy move to the reward.
   const waitingForVictory=elderEncounterActive();
   elderBurstAge+=dt;
-  if(health>0 && waitingForVictory && elderBurstAge>=elderVictoryDelay) {
+  if(anyoneStanding() && waitingForVictory && elderBurstAge>=elderVictoryDelay) {
     dialogue.say(fairyWords.elderVictory);
     finishBossEncounter(actor.deathPosition);
   }
@@ -3545,338 +3730,379 @@ function updateEnemies(dt: number) {
       }
       return;
     }
-    const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
-    boss.solid.capturePose();
-    const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
-    if(hit)hurtHero(hit.damage,boss.root,{strength:1.15,direction:hit.direction,weight:hit.impact});
-    if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
-    else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
+    asFighter(bossPrey(boss.committed,boss.root.position),()=>fightChimera(boss!,dt));
     poseHistory.sample(boss,dt);
     return;
   }
   const arrowLead=fixture?.id==="jackal" ? fixtureAimLead : greatbow.aimLead;
-  for (const e of [...enemies]) {
-    const p = e.fig.root.position,
-      dx = player.x - p.x,
-      dz = player.z - p.z,
-      d = Math.max(0.01, Math.hypot(dx, dz));
-    if ((verticalAimStudy() && !liveTargets()) || (pistolStudy() && clock<ranksHoldUntil && !e.stagger)) {
-      e.fig.throwPhase = e.cycle;
-      e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
-      poseHistory.sample(e.fig, dt);
-      continue;
-    }
-    if (d > 35) {
-      sound.endEnemyWindup(p);
-      e.fig.dispose();
-      enemies.splice(enemies.indexOf(e), 1);
-      queued++;
-      continue;
-    }
-    const lastX = p.x,
-      lastZ = p.z;
-    let distance = 0;
-    const beak = e.fig.acidMouth;
-    const bull = e.fig.form===0;
-    let brakePlant=false;
-    let acidStart = 0, acidEnd = 0;
-    let releaseShot = false;
-    let stampContact = false;
-    let slapContact = false;
-    let meleeSide=0, tailStrike=false;
-    const archer=e.fig.archer;
-    e.timer -= dt;
-    e.voiceIn-=dt;
-    // Leave room for each stalking call before the next attack cue.
-    const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5)
-      : archer ? d<17 && (e.timer>1 || d>greatbow.range) : d<(bull ? 12 : 17);
-    if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && canCall && health>0){
-      if(beak)sound.vultureCall(p,beak,"Stalk");
-      else if(bull)sound.bullCall(p,e.fig.voiceHead,"Stalk");
-      else if(archer)sound.jackalCall(p,e.fig.voiceHead,"Stalk");
-      else sound.beast(e.fig.form,false,p);
-      e.voiceIn=3.6+chance()*4.8;
-    }
-    if (e.stagger) {
-      const hit = e.stagger,
-        prev = hit.age / hit.duration;
-      hit.age = Math.min(hit.duration, hit.age + dt);
-      const phase = hit.age / hit.duration;
-      const slide = hit.distance * ((1 - prev) ** 3 - (1 - phase) ** 3);
-      move(e.fig, hit.direction.x * slide, hit.direction.y * slide);
-      e.fig.recoil!.phase = phase;
-      if (phase >= 1) {
-        e.stagger = undefined;
-        e.fig.recoil = undefined;
-      }
-    } else {
-      if (e.cycle < 0 && health === 0) {
-        // The killer finishes its committed motion. An idle pack stays downrange.
-        e.pursuit = 0;
-      } else if (e.cycle < 0) {
-        const species = bestiary[e.fig.form];
-        const monkey = e.fig.form===monkeyForm;
-        const choice = beak ? "spit" : archer ? jackalAttack(d,e.lastJackalMelee) : monkey ? monkeyAttack(d) : undefined;
-        const ranged = beak ? vultureSpit : archer ? greatbow : monkey ? monkeyThrow : undefined;
-        // Approach from off screen before throwing, especially on narrow phone displays.
-        if (ranged) {
-          rangedScreen.copy(p).y+=archer ? 2.7 : beak ? 1.8 : .9;
-          rangedScreen.project(camera);
-        }
-        const visible = !ranged || (Math.abs(rangedScreen.x)<.87 && Math.abs(rangedScreen.y)<.74 && Math.abs(rangedScreen.z)<1);
-        const range = beak ? vultureSpit.range : archer ? greatbow.range : monkey ? monkeyThrow.throwRange
-          : meleeAttacks[e.fig.form].range;
-        const occupied =
-          enemies.filter((other) => other !== e && other.cycle >= 0).length >=
-          2;
-        const close = visible && d < range + 1.4;
-        // The smaller hunters give an active sword cut room, then punish its recovery.
-        const evading =
-          (e.fig.form === 3 || e.fig.form === 4) &&
-          (whirlwind.active || (swing >= 0 && swing < cutEnd)) &&
-          d < 3.15;
-        if (close) face(e.fig, angle(dx, dz), dt * 8);
-        if (
-          d <= range && (visible || choice==="melee" || choice==="backhand" || choice==="stomp") &&
-          !packLead && e.timer <= 0 &&
-          !occupied &&
-          !evading &&
-          Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
-        ) {
-          // Pick once on commitment. A heavy is always separated from the next
-          // by at least one ordinary attack, even if the player interrupts it.
-          if (e.fig.form===0 || e.fig.form===1) {
-            if (e.ordinaryBeforeHeavy===0) {
-              e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
-              if (bull) sound.bullCall(p,e.fig.voiceHead,"Warning");
-              e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(chance()*2);
-            } else e.ordinaryBeforeHeavy--;
-          }
-          if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
-            archer.move=choice;
-            if (choice!=="bow") {
-              e.lastJackalMelee=choice;
-              if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
-            }
-          }
-          if (choice==="spit" && beak) {
-            e.heavy = heavyAttacks.acid;
-            e.acidCast = {nextHit: 0, mouth: beak};
-            sound.vultureCall(p,beak,"Attack");
-          }
-          if (choice==="throw" || choice==="bow" || choice==="spit") {
-            e.aimPoint = player.clone();
-            if (choice==="throw") e.aimPoint.y += .95;
-          }
-          e.cycle = 0;
-          e.attackSide *= -1;
-          e.hit = false;
-        } else {
-          let vx = dx / d,
-            vz = dz / d;
-          if (close) {
-            // Work around the player while a packmate has the opening. After
-            // striking, back out far enough to make another running approach.
-            const radial = evading
-              ? -1
-              : T.MathUtils.clamp((d - (ranged?.preferredRange ?? range*.78))*.95,-1,1);
-            const flank =
-              e.attackSide *
-              (archer ? .32 : e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
-            vx = (dx * radial - dz * flank) / d;
-            vz = (dz * radial + dx * flank) / d;
-          }
-          if (archer && visible && choice==="bow" && !occupied) {
-            // Circle to the next firing position and ease onto the lead paw
-            // before the draw. The gait is driven by the actual distance moved.
-            const travel=T.MathUtils.smoothstep(e.timer,.16,.64);
-            const flank=.76*e.attackSide*travel;
-            const approach=T.MathUtils.clamp((d-greatbow.preferredRange)*.35,-.38,.38)*travel;
-            vx=(dx*approach-dz*flank)/d;
-            vz=(dz*approach+dx*flank)/d;
-          } else if (archer && !visible && d>greatbow.meleeRange && d<greatbow.range) {
-            const lane=archerLane(-dx,-dz,d,e.attackSide);
-            vx=lane.x; vz=lane.y;
-          }
-          if (!evading && (e.fig.form===3 || (e.fig.form===4 && e.attackSide>0))) {
-            const ahead=Math.min(.72,4/Math.max(1,observedPlayerVelocity.length()));
-            const x=dx+observedPlayerVelocity.x*ahead, z=dz+observedPlayerVelocity.y*ahead;
-            const blend=T.MathUtils.smoothstep(d,range*.65,range+2)*T.MathUtils.smoothstep(observedPlayerVelocity.length(),.5,3);
-            const length=Math.max(.1,Math.hypot(x,z));
-            vx=T.MathUtils.lerp(vx,x/length,blend);
-            vz=T.MathUtils.lerp(vz,z/length,blend);
-          }
-          for (const other of enemies) {
-            if (other === e) continue;
-            const q = other.fig.root.position,
-              ax = p.x - q.x,
-              az = p.z - q.z,
-              gap = Math.max(0.025, Math.hypot(ax, az));
-            const spacing = 0.65 * (species.size + other.fig.root.scale.x);
-            if (gap < spacing) {
-              vx += (ax / gap) * (spacing - gap) * 2;
-              vz += (az / gap) * (spacing - gap) * 2;
-            }
-          }
-          e.pursuit = T.MathUtils.damp(e.pursuit, e.pace, 4, dt);
-          const step = (e.pursuit * dt) / Math.max(1, Math.hypot(vx, vz)),
-            bx = p.x,
-            bz = p.z;
-          move(e.fig, vx * step, vz * step);
-          if (Math.hypot(bx - p.x, bz - p.z) < step * 0.2)
-            move(e.fig, -vz * step, vx * step);
-          distance = Math.hypot(p.x - bx, p.z - bz);
-          if (!close && distance > 0.0001)
-            face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
-        }
-      } else if (beak && e.aimPoint) {
-        const previous=e.cycle;
-        e.cycle=Math.min(1,advanceAttack(previous,dt,vultureSpit.duration,vultureSpit.release,e.heavy));
-        acidStart=acidReleased(previous);
-        acidEnd=acidReleased(e.cycle);
-        if(previous<vultureSpit.release) {
-          e.aimPoint.copy(player).y+=.86;
-          face(e.fig,angle(dx,dz),dt*8);
-        } else if(acidStart<vultureSpit.count) {
-          beak.getWorldPosition(shotOrigin);
-          trackAcid(e.aimPoint,p,shotOrigin,player,observedPlayerVelocity,dt);
-        }
-        e.fig.spitYaw=delta(e.fig.root.rotation.y,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z));
-        if(e.cycle>=1) {
-          sound.endEnemyWindup(p);
-          e.cycle=-1;
-          e.aimPoint=undefined;
-          e.acidCast=undefined;
-          e.heavy=undefined;
-          e.timer=(1.25+chance()*.65)*1.3;
-        }
-      } else if (e.aimPoint) {
-        const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
-        e.cycle=Math.min(1,advanceAttack(previous,dt,shot.duration,shot.release));
-        if (previous < shot.aimLock) {
-          if (archer) {
-            archer.releaseTip.getWorldPosition(shotOrigin);
-            trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,arrowLead,flight?.arc);
-          } else {
-            e.aimPoint.copy(player).y+=.95;
-          }
-          face(e.fig,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z),dt*(archer ? 4.5 : 9));
-        }
-        if (e.cycle < (archer ? greatbow.meleeCancelUntil : .30) && d < shot.meleeRange) {
-          e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
-          if (archer) archer.move=undefined;
-        } else if (previous < shot.release && e.cycle >= shot.release) {
-          releaseShot=true;
-        } else if (e.cycle >= 1) {
-          e.cycle=-1; e.aimPoint=undefined; e.timer=1.3+chance()*.85;
-          if (archer) archer.move=undefined;
-        }
-      } else if (archer && (archer.move==="stomp" || archer.move==="backhand")) {
-        const moveType=archer.move, timing=jackalMelee[moveType], previous=e.cycle;
-        archer.fist.getWorldPosition(previousFist);
-        e.cycle=Math.min(1,advanceAttack(previous,dt,timing.duration,timing.release));
-        if (previous<.42) face(e.fig,angle(dx,dz),dt*6);
-        const travel=moveType==="stomp" ? .42 : e.attackDistance;
-        const step=travel*(travel<0
-          ? T.MathUtils.smootherstep(e.cycle,.03,.32)-T.MathUtils.smootherstep(previous,.03,.32)
-          : jackalMeleeTravel(moveType,e.cycle)-jackalMeleeTravel(moveType,previous));
-        const yaw=e.fig.root.rotation.y;
-        move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
-        const cry=moveType==="stomp" ? .245 : .38;
-        if(previous<cry && e.cycle>=cry)sound.jackalCall(p,e.fig.voiceHead,moveType==="stomp" ? "Stomp" : "Attack");
-        stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
-        slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
-        if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+chance()*.55;}
-      } else {
-        const last = e.cycle;
-        const species = bestiary[e.fig.form];
-        const phase=advanceMelee(e.fig.form,last,dt,e.heavy?.windupExtra);
-        const {release}=meleeTiming[e.fig.form];
-        aimMelee(e,last<release ? dt : (phase-last)*species.attackTime);
-        e.cycle=phase;
-        if(last<release && e.cycle>=release){
-          if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
-          else sound.beast(e.fig.form,true,p,!!e.heavy);
-          e.voiceIn=3.2+chance()*3;
-        }
-        if(bull){
-          // The bull switches from strides to two posed braking steps.
-          const firstPlant=(species.contactAt+1)/2;
-          brakePlant=(last<firstPlant && e.cycle>=firstPlant) || e.cycle>=1;
-        }
-        const beat = strikeBeat(e.fig.form, e.cycle),
-          previous = strikeBeat(e.fig.form, last);
-        if (beat.beat !== previous.beat) e.hit = false;
-        tailStrike=e.fig.form===1 && beat.phase>=.65;
-        if(tailStrike && previous.phase<.65)e.hit=false;
-        const open=tailStrike ? .65 : meleeAttacks[e.fig.form].open;
-        const close=tailStrike ? .91 : species.recoverAt+.025;
-        if(!e.hit && beat.phase>=open && previous.phase<close) {
-          meleeSide=beat.beat%2 ? -e.attackSide : e.attackSide;
-          e.fig.meleePoints(meleeBefore,meleeSide,tailStrike);
-        }
-        const surge =
-          e.attackDistance *
-          (attackTravel(e.fig.form, e.cycle) - attackTravel(e.fig.form, last));
-        const yaw = e.fig.root.rotation.y;
-        if(surge>0)move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
-        if(ponds && last<species.contactAt && e.cycle>=species.contactAt &&
-          ponds.impact(p,.82*species.size,.5*species.size)){
-          groundDirt.pawContact(p,"land",yaw,5);
-          sound.splash(p,.74*species.size);
-        }
-        if (e.cycle >= 1) {
-          e.cycle = -1;
-          e.heavy = undefined;
-          e.timer = 1.05 + chance() * 0.95;
-        }
-      }
-    }
-    if (dt > 0) e.velocity.set((p.x - lastX) / dt, 0, (p.z - lastZ) / dt);
-    if (!distance) e.pursuit = T.MathUtils.damp(e.pursuit, 0, 12, dt);
-    const yaw = e.fig.root.rotation.y;
-    if (e.cycle >= 0) distance = Math.hypot(p.x - lastX, p.z - lastZ);
-    const localX =
-      distance > 0
-        ? ((p.x - lastX) * Math.cos(yaw) - (p.z - lastZ) * Math.sin(yaw)) /
-          distance
-        : 0;
-    const forward =
-      distance > 0
-        ? (-(p.x - lastX) * Math.sin(yaw) - (p.z - lastZ) * Math.cos(yaw)) /
-          distance
-        : 1;
-    const lastStep=bull || meadow ? e.fig.stepCount : 0;
-    const airborneAttack=e.cycle>=0 && !e.aimPoint && (e.fig.form===2 || e.fig.form===3 || e.fig.form===monkeyForm);
-    e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
-    if(meadow?.root.visible && !airborneAttack){
-      const size=e.fig.root.scale.x;
-      const contact=meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
-      if(e.fig.stepCount!==lastStep && distance>0 && d<15){
-        if(ponds?.impact(p,.39*size,.31*size,-e.velocity.x,-e.velocity.z)){
-          groundDirt.pawContact(p,"step",e.fig.root.rotation.y,e.velocity.length());
-          sound.splash(p,.26*size);
-        }else sound.brushGrass(p,contact,e.velocity.length()/sprintSpeed,true);
-      }
-    }
-    if(bull && !e.stagger && d<17){
-      if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
-      else if(e.fig.stepCount!==lastStep && e.cycle<bestiary[0].contactAt)
-        sound.bullHoof(p,e.cycle<0 ? .18 : .83);
-    }
-    e.fig.heavyLoad = !!e.heavy;
-    if (archer) {
-      archer.aim=e.aimPoint;
-      sound.updateBowDraw(p,e.fig.voiceHead,archer.move==="bow" ? e.cycle : -1);
-    }
-    e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
-    if(beak || bull || archer)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
+  for (const e of [...enemies]) asFighter(huntedBy(e), () => updateEnemy(e, dt, arrowLead));
+}
+let chimeraPrey: Seat = 0, preyHeld = 0;
+function bossPrey(committed: boolean, at: T.Vector3): Seat {
+  if (!bench) return seat;
+  const there = otherSeat(), mine = health > 0 && !downed, theirs = standing(bench);
+  if (mine !== theirs) return chimeraPrey = mine ? seat : there;
+  if (!committed && clock > preyHeld) {
+    const near = player.distanceTo(at) <= bench.player.distanceTo(at) ? seat : there;
+    // Change its mind only every few seconds, so one fighter can draw it off.
+    if (near !== chimeraPrey) preyHeld = clock + 5;
+    chimeraPrey = near;
+  }
+  return chimeraPrey;
+}
+function fightChimera(boss: Chimera, dt: number) {
+    const posture=whirlwind.active ? "cut" : swing<0 ? "idle" : unwinding || swing>=cutEnd ? "recovery" : swing<cutStart ? "windup" : "cut";
+    boss.solid.capturePose();
+    const hit=boss.update(dt,player,posture,hero.root.rotation.y,health>0);
+    if(hit)hurtHero(hit.damage,boss.root,{strength:1.15,direction:hit.direction,weight:hit.impact});
+    if(bench)asFighter(otherSeat(),()=>{
+      const caught=boss.catchPartner(player);
+      if(caught)hurtHero(caught.damage,boss.root,{strength:1.15,direction:caught.direction,weight:caught.impact});
+    });
+    eachFighter(()=>{
+      if (health > 0 && !boss.dead) resolveMovingBoss(boss, dt);
+      else if (knockdown && !knockdown.torsoAtRest && !boss.dead) knockdown.separateFrom(boss.solid);
+    });
+}
+// Go for the nearer fighter, but don't turn back and forth between two at
+// a similar distance. An attack in progress is always finished.
+function huntedBy(e: Enemy): Seat {
+  if (!bench) return e.prey = undefined, seat;
+  const p = e.fig.root.position, here = seat, there = otherSeat();
+  const mine = health > 0 && !downed, theirs = standing(bench);
+  if (e.prey === undefined || (e.prey === here ? !mine && theirs : !theirs && mine)) {
+    e.prey = !theirs || (mine && player.distanceToSquared(p) <= bench.player.distanceToSquared(p)) ? here : there;
+  } else if (mine && theirs && e.cycle < 0) {
+    const current = (e.prey === here ? player : bench.player).distanceTo(p);
+    const other = (e.prey === here ? bench.player : player).distanceTo(p);
+    if (other < .62 * current - .4) e.prey = e.prey === here ? there : here;
+  }
+  return e.prey;
+}
+function updateEnemy(e: Enemy, dt: number, arrowLead: number) {
+  const p = e.fig.root.position,
+    dx = player.x - p.x,
+    dz = player.z - p.z,
+    d = Math.max(0.01, Math.hypot(dx, dz));
+  if ((verticalAimStudy() && !liveTargets()) || (pistolStudy() && clock<ranksHoldUntil && !e.stagger)) {
+    e.fig.throwPhase = e.cycle;
     e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
-    e.fig.gaze?.track(player,dt);
-    poseHistory.sample(e.fig,dt);
-    if(meleeSide) {
-      const attack=meleeAttacks[e.fig.form];
-      const count=e.fig.meleePoints(meleeAfter,meleeSide,tailStrike);
+    poseHistory.sample(e.fig, dt);
+    return;
+  }
+  if (d > 35) {
+    sound.endEnemyWindup(p);
+    e.fig.dispose();
+    enemies.splice(enemies.indexOf(e), 1);
+    queued++;
+    return;
+  }
+  const lastX = p.x,
+    lastZ = p.z;
+  let distance = 0;
+  const beak = e.fig.acidMouth;
+  const bull = e.fig.form===0;
+  let brakePlant=false;
+  let acidStart = 0, acidEnd = 0;
+  let releaseShot = false;
+  let stampContact = false;
+  let slapContact = false;
+  let meleeSide=0, tailStrike=false;
+  const archer=e.fig.archer;
+  e.timer -= dt;
+  e.voiceIn-=dt;
+  // Leave room for each stalking call before the next attack cue.
+  const canCall=beak ? d<13 && (e.timer>1 || d>vultureSpit.range+2.5)
+    : archer ? d<17 && (e.timer>1 || d>greatbow.range) : d<(bull ? 12 : 17);
+  if(e.voiceIn<=0 && e.cycle<0 && !e.stagger && canCall && health>0){
+    if(beak)sound.vultureCall(p,beak,"Stalk");
+    else if(bull)sound.bullCall(p,e.fig.voiceHead,"Stalk");
+    else if(archer)sound.jackalCall(p,e.fig.voiceHead,"Stalk");
+    else sound.beast(e.fig.form,false,p);
+    e.voiceIn=3.6+chance()*4.8;
+  }
+  if (e.stagger) {
+    const hit = e.stagger,
+      prev = hit.age / hit.duration;
+    hit.age = Math.min(hit.duration, hit.age + dt);
+    const phase = hit.age / hit.duration;
+    const slide = hit.distance * ((1 - prev) ** 3 - (1 - phase) ** 3);
+    move(e.fig, hit.direction.x * slide, hit.direction.y * slide);
+    e.fig.recoil!.phase = phase;
+    if (phase >= 1) {
+      e.stagger = undefined;
+      e.fig.recoil = undefined;
+    }
+  } else {
+    if (e.cycle < 0 && health === 0) {
+      // The killer finishes its committed motion. An idle pack stays downrange.
+      e.pursuit = 0;
+    } else if (e.cycle < 0) {
+      const species = bestiary[e.fig.form];
+      const monkey = e.fig.form===monkeyForm;
+      const choice = beak ? "spit" : archer ? jackalAttack(d,e.lastJackalMelee) : monkey ? monkeyAttack(d) : undefined;
+      const ranged = beak ? vultureSpit : archer ? greatbow : monkey ? monkeyThrow : undefined;
+      // Approach from off screen before throwing, especially on narrow phone displays.
+      if (ranged) {
+        rangedScreen.copy(p).y+=archer ? 2.7 : beak ? 1.8 : .9;
+        rangedScreen.project(camera);
+      }
+      const visible = !ranged || (Math.abs(rangedScreen.x)<.87 && Math.abs(rangedScreen.y)<.74 && Math.abs(rangedScreen.z)<1);
+      const range = beak ? vultureSpit.range : archer ? greatbow.range : monkey ? monkeyThrow.throwRange
+        : meleeAttacks[e.fig.form].range;
+      const occupied =
+        enemies.filter((other) => other !== e && other.cycle >= 0 && other.prey === e.prey).length >=
+        2;
+      const close = visible && d < range + 1.4;
+      // The smaller hunters give an active sword cut room, then punish its recovery.
+      const evading =
+        (e.fig.form === 3 || e.fig.form === 4) &&
+        (whirlwind.active || (swing >= 0 && swing < cutEnd)) &&
+        d < 3.15;
+      if (close) face(e.fig, angle(dx, dz), dt * 8);
+      if (
+        d <= range && (visible || choice==="melee" || choice==="backhand" || choice==="stomp") &&
+        !packLead && e.timer <= 0 &&
+        !occupied &&
+        !evading &&
+        Math.abs(delta(e.fig.root.rotation.y, angle(dx, dz))) < 0.5
+      ) {
+        // Pick once on commitment. A heavy is always separated from the next
+        // by at least one ordinary attack, even if the player interrupts it.
+        if (e.fig.form===0 || e.fig.form===1) {
+          if (e.ordinaryBeforeHeavy===0) {
+            e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
+            if (bull) sound.bullCall(p,e.fig.voiceHead,"Warning");
+            e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(chance()*2);
+          } else e.ordinaryBeforeHeavy--;
+        }
+        if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
+          archer.move=choice;
+          if (choice!=="bow") {
+            e.lastJackalMelee=choice;
+            if (choice==="backhand") e.attackDistance=T.MathUtils.clamp(d-2.05,-.60,1.65);
+          }
+        }
+        if (choice==="spit" && beak) {
+          e.heavy = heavyAttacks.acid;
+          e.acidCast = {nextHit: 0, mouth: beak};
+          sound.vultureCall(p,beak,"Attack");
+        }
+        if (choice==="throw" || choice==="bow" || choice==="spit") {
+          e.aimPoint = player.clone();
+          if (choice==="throw") e.aimPoint.y += .95;
+        }
+        e.cycle = 0;
+        e.attackSide *= -1;
+        e.hit = false;
+      } else {
+        let vx = dx / d,
+          vz = dz / d;
+        if (close) {
+          // Work around the player while a packmate has the opening. After
+          // striking, back out far enough to make another running approach.
+          const radial = evading
+            ? -1
+            : T.MathUtils.clamp((d - (ranged?.preferredRange ?? range*.78))*.95,-1,1);
+          const flank =
+            e.attackSide *
+            (archer ? .32 : e.fig.form === 0 ? 0.3 : e.fig.form === 4 ? 1 : 0.72);
+          vx = (dx * radial - dz * flank) / d;
+          vz = (dz * radial + dx * flank) / d;
+        }
+        if (archer && visible && choice==="bow" && !occupied) {
+          // Circle to the next firing position and ease onto the lead paw
+          // before the draw. The gait is driven by the actual distance moved.
+          const travel=T.MathUtils.smoothstep(e.timer,.16,.64);
+          const flank=.76*e.attackSide*travel;
+          const approach=T.MathUtils.clamp((d-greatbow.preferredRange)*.35,-.38,.38)*travel;
+          vx=(dx*approach-dz*flank)/d;
+          vz=(dz*approach+dx*flank)/d;
+        } else if (archer && !visible && d>greatbow.meleeRange && d<greatbow.range) {
+          const lane=archerLane(-dx,-dz,d,e.attackSide);
+          vx=lane.x; vz=lane.y;
+        }
+        if (!evading && (e.fig.form===3 || (e.fig.form===4 && e.attackSide>0))) {
+          const ahead=Math.min(.72,4/Math.max(1,observedPlayerVelocity.length()));
+          const x=dx+observedPlayerVelocity.x*ahead, z=dz+observedPlayerVelocity.y*ahead;
+          const blend=T.MathUtils.smoothstep(d,range*.65,range+2)*T.MathUtils.smoothstep(observedPlayerVelocity.length(),.5,3);
+          const length=Math.max(.1,Math.hypot(x,z));
+          vx=T.MathUtils.lerp(vx,x/length,blend);
+          vz=T.MathUtils.lerp(vz,z/length,blend);
+        }
+        for (const other of enemies) {
+          if (other === e) continue;
+          const q = other.fig.root.position,
+            ax = p.x - q.x,
+            az = p.z - q.z,
+            gap = Math.max(0.025, Math.hypot(ax, az));
+          const spacing = 0.65 * (species.size + other.fig.root.scale.x);
+          if (gap < spacing) {
+            vx += (ax / gap) * (spacing - gap) * 2;
+            vz += (az / gap) * (spacing - gap) * 2;
+          }
+        }
+        e.pursuit = T.MathUtils.damp(e.pursuit, e.pace, 4, dt);
+        const step = (e.pursuit * dt) / Math.max(1, Math.hypot(vx, vz)),
+          bx = p.x,
+          bz = p.z;
+        move(e.fig, vx * step, vz * step);
+        if (Math.hypot(bx - p.x, bz - p.z) < step * 0.2)
+          move(e.fig, -vz * step, vx * step);
+        distance = Math.hypot(p.x - bx, p.z - bz);
+        if (!close && distance > 0.0001)
+          face(e.fig, angle(p.x - bx, p.z - bz), dt * 8);
+      }
+    } else if (beak && e.aimPoint) {
+      const previous=e.cycle;
+      e.cycle=Math.min(1,advanceAttack(previous,dt,vultureSpit.duration,vultureSpit.release,e.heavy));
+      acidStart=acidReleased(previous);
+      acidEnd=acidReleased(e.cycle);
+      if(previous<vultureSpit.release) {
+        e.aimPoint.copy(player).y+=.86;
+        face(e.fig,angle(dx,dz),dt*8);
+      } else if(acidStart<vultureSpit.count) {
+        beak.getWorldPosition(shotOrigin);
+        trackAcid(e.aimPoint,p,shotOrigin,player,observedPlayerVelocity,dt);
+      }
+      e.fig.spitYaw=delta(e.fig.root.rotation.y,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z));
+      if(e.cycle>=1) {
+        sound.endEnemyWindup(p);
+        e.cycle=-1;
+        e.aimPoint=undefined;
+        e.acidCast=undefined;
+        e.heavy=undefined;
+        e.timer=(1.25+chance()*.65)*1.3;
+      }
+    } else if (e.aimPoint) {
+      const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
+      e.cycle=Math.min(1,advanceAttack(previous,dt,shot.duration,shot.release));
+      if (previous < shot.aimLock) {
+        if (archer) {
+          archer.releaseTip.getWorldPosition(shotOrigin);
+          trackGreatarrow(e.aimPoint,shotOrigin,player,observedPlayerVelocity,e.cycle,arrowLead,flight?.arc);
+        } else {
+          e.aimPoint.copy(player).y+=.95;
+        }
+        face(e.fig,angle(e.aimPoint.x-p.x,e.aimPoint.z-p.z),dt*(archer ? 4.5 : 9));
+      }
+      if (e.cycle < (archer ? greatbow.meleeCancelUntil : .30) && d < shot.meleeRange) {
+        e.cycle=-1; e.aimPoint=undefined; e.timer=.08;
+        if (archer) archer.move=undefined;
+      } else if (previous < shot.release && e.cycle >= shot.release) {
+        releaseShot=true;
+      } else if (e.cycle >= 1) {
+        e.cycle=-1; e.aimPoint=undefined; e.timer=1.3+chance()*.85;
+        if (archer) archer.move=undefined;
+      }
+    } else if (archer && (archer.move==="stomp" || archer.move==="backhand")) {
+      const moveType=archer.move, timing=jackalMelee[moveType], previous=e.cycle;
+      archer.fist.getWorldPosition(previousFist);
+      e.cycle=Math.min(1,advanceAttack(previous,dt,timing.duration,timing.release));
+      if (previous<.42) face(e.fig,angle(dx,dz),dt*6);
+      const travel=moveType==="stomp" ? .42 : e.attackDistance;
+      const step=travel*(travel<0
+        ? T.MathUtils.smootherstep(e.cycle,.03,.32)-T.MathUtils.smootherstep(previous,.03,.32)
+        : jackalMeleeTravel(moveType,e.cycle)-jackalMeleeTravel(moveType,previous));
+      const yaw=e.fig.root.rotation.y;
+      move(e.fig,-Math.sin(yaw)*step,-Math.cos(yaw)*step);
+      const cry=moveType==="stomp" ? .245 : .38;
+      if(previous<cry && e.cycle>=cry)sound.jackalCall(p,e.fig.voiceHead,moveType==="stomp" ? "Stomp" : "Attack");
+      stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
+      slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
+      if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+chance()*.55;}
+    } else {
+      const last = e.cycle;
+      const species = bestiary[e.fig.form];
+      const phase=advanceMelee(e.fig.form,last,dt,e.heavy?.windupExtra);
+      const {release}=meleeTiming[e.fig.form];
+      aimMelee(e,last<release ? dt : (phase-last)*species.attackTime);
+      e.cycle=phase;
+      if(last<release && e.cycle>=release){
+        if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
+        else sound.beast(e.fig.form,true,p,!!e.heavy);
+        e.voiceIn=3.2+chance()*3;
+      }
+      if(bull){
+        // The bull switches from strides to two posed braking steps.
+        const firstPlant=(species.contactAt+1)/2;
+        brakePlant=(last<firstPlant && e.cycle>=firstPlant) || e.cycle>=1;
+      }
+      const beat = strikeBeat(e.fig.form, e.cycle),
+        previous = strikeBeat(e.fig.form, last);
+      if (beat.beat !== previous.beat) e.hit = false;
+      tailStrike=e.fig.form===1 && beat.phase>=.65;
+      if(tailStrike && previous.phase<.65)e.hit=false;
+      const open=tailStrike ? .65 : meleeAttacks[e.fig.form].open;
+      const close=tailStrike ? .91 : species.recoverAt+.025;
+      if(!e.hit && beat.phase>=open && previous.phase<close) {
+        meleeSide=beat.beat%2 ? -e.attackSide : e.attackSide;
+        e.fig.meleePoints(meleeBefore,meleeSide,tailStrike);
+      }
+      const surge =
+        e.attackDistance *
+        (attackTravel(e.fig.form, e.cycle) - attackTravel(e.fig.form, last));
+      const yaw = e.fig.root.rotation.y;
+      if(surge>0)move(e.fig, -Math.sin(yaw) * surge, -Math.cos(yaw) * surge);
+      if(ponds && last<species.contactAt && e.cycle>=species.contactAt &&
+        ponds.impact(p,.82*species.size,.5*species.size)){
+        groundDirt.pawContact(p,"land",yaw,5);
+        sound.splash(p,.74*species.size);
+      }
+      if (e.cycle >= 1) {
+        e.cycle = -1;
+        e.heavy = undefined;
+        e.timer = 1.05 + chance() * 0.95;
+      }
+    }
+  }
+  if (dt > 0) e.velocity.set((p.x - lastX) / dt, 0, (p.z - lastZ) / dt);
+  if (!distance) e.pursuit = T.MathUtils.damp(e.pursuit, 0, 12, dt);
+  const yaw = e.fig.root.rotation.y;
+  if (e.cycle >= 0) distance = Math.hypot(p.x - lastX, p.z - lastZ);
+  const localX =
+    distance > 0
+      ? ((p.x - lastX) * Math.cos(yaw) - (p.z - lastZ) * Math.sin(yaw)) /
+        distance
+      : 0;
+  const forward =
+    distance > 0
+      ? (-(p.x - lastX) * Math.sin(yaw) - (p.z - lastZ) * Math.cos(yaw)) /
+        distance
+      : 1;
+  const lastStep=bull || meadow ? e.fig.stepCount : 0;
+  const airborneAttack=e.cycle>=0 && !e.aimPoint && (e.fig.form===2 || e.fig.form===3 || e.fig.form===monkeyForm);
+  e.fig.advanceBeastFeet(airborneAttack ? 0 : distance, dt, localX, forward);
+  if(meadow?.root.visible && !airborneAttack){
+    const size=e.fig.root.scale.x;
+    const contact=meadow.grid.press(p,e.velocity.x,e.velocity.z,.38+.44*size,.77+.18*size,clock);
+    if(e.fig.stepCount!==lastStep && distance>0 && d<15){
+      if(ponds?.impact(p,.39*size,.31*size,-e.velocity.x,-e.velocity.z)){
+        groundDirt.pawContact(p,"step",e.fig.root.rotation.y,e.velocity.length());
+        sound.splash(p,.26*size);
+      }else sound.brushGrass(p,contact,e.velocity.length()/sprintSpeed,true);
+    }
+  }
+  if(bull && !e.stagger && d<17){
+    if(brakePlant)sound.bullHoof(p,e.cycle<0 ? .58 : 1);
+    else if(e.fig.stepCount!==lastStep && e.cycle<bestiary[0].contactAt)
+      sound.bullHoof(p,e.cycle<0 ? .18 : .83);
+  }
+  e.fig.heavyLoad = !!e.heavy;
+  if (archer) {
+    archer.aim=e.aimPoint;
+    sound.updateBowDraw(p,e.fig.voiceHead,archer.move==="bow" ? e.cycle : -1);
+  }
+  e.fig.throwPhase = !archer && e.aimPoint ? e.cycle : -1;
+  if(beak || bull || archer)e.fig.callGape=T.MathUtils.damp(e.fig.callGape,sound.callGape(p),24,dt);
+  e.fig.animate(clock + e.phase, 0, e.cycle, e.attackSide, 0);
+  e.fig.gaze?.track(player,dt);
+  poseHistory.sample(e.fig,dt);
+  if(meleeSide) {
+    const attack=meleeAttacks[e.fig.form];
+    const count=e.fig.meleePoints(meleeAfter,meleeSide,tailStrike);
+    // A swing meant for one fighter can catch both.
+    eachFighter(()=>{
       for(let i=0;i<count;i++) {
         const radius=tailStrike ? .28-.015*i : attack.radius;
         if(fighterContact(meleeBefore[i],meleeAfter[i],playerBeforeStep,player,radius)>1)continue;
@@ -3884,45 +4110,47 @@ function updateEnemies(dt: number) {
         hurtHero(e.damage,e.fig.root,{strength:attack.strength,weight:tailStrike ? undefined : e.heavy});
         break;
       }
-    }
-    if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
-      if (!vultureAcid.mesh.parent) scene.add(vultureAcid.mesh);
-      beak.getWorldPosition(shotOrigin);
-      sound.updateAcidSpray(p,beak,acidStart*vultureSpit.interval);
-      for(let i=acidStart;i<acidEnd;i++) vultureAcid.emit(shotOrigin,e.aimPoint,e.acidCast,e.damage,i);
-    }
-    if (stampContact && archer) {
-      archer.stampingFoot.getWorldPosition(meleePoint);
-      meleePoint.y=groundY;
-      sound.stomp(meleePoint);
-      const radius=jackalMelee.stomp.radius;
-      if(ponds?.impact(meleePoint,1.4,.94))sound.splash(meleePoint,1.15);
-      groundDirt.slam(meleePoint,radius);
-      const distance=Math.hypot(meleePoint.x-player.x,meleePoint.z-player.z);
-      shake=Math.max(shake,.13*Math.max(0,1-distance/5));
-      if (distance<radius && player.y<.68) {
-        const direction=new T.Vector2(player.x-meleePoint.x,player.z-meleePoint.z);
+    });
+  }
+  if (acidEnd>acidStart && beak && e.aimPoint && e.acidCast) {
+    if (!vultureAcid.mesh.parent) scene.add(vultureAcid.mesh);
+    beak.getWorldPosition(shotOrigin);
+    sound.updateAcidSpray(p,beak,acidStart*vultureSpit.interval);
+    for(let i=acidStart;i<acidEnd;i++) vultureAcid.emit(shotOrigin,e.aimPoint,e.acidCast,e.damage,i);
+  }
+  if (stampContact && archer) {
+    archer.stampingFoot.getWorldPosition(meleePoint);
+    meleePoint.y=groundY;
+    sound.stomp(meleePoint);
+    const radius=jackalMelee.stomp.radius;
+    if(ponds?.impact(meleePoint,1.4,.94))sound.splash(meleePoint,1.15);
+    groundDirt.slam(meleePoint,radius);
+    const distance=Math.hypot(meleePoint.x-player.x,meleePoint.z-player.z);
+    shake=Math.max(shake,.13*Math.max(0,1-distance/5));
+    eachFighter(()=>{
+      const direction=new T.Vector2(player.x-meleePoint.x,player.z-meleePoint.z);
+      if (direction.length()<radius && player.y<.68)
         hurtHero(e.damage,e.fig.root,{strength:1,direction,weight:stompStagger});
-      }
-    }
-    if (slapContact && archer) {
-      archer.fist.getWorldPosition(meleePoint);
-      if (fighterContact(previousFist,meleePoint,playerBeforeStep,player,.31)<=1) {
-        e.hit=true;
-        const dir=new T.Vector2(meleePoint.x-previousFist.x,meleePoint.z-previousFist.z).normalize();
-        hurtHero(Math.round(e.damage*.78),e.fig.root,{strength:.85,direction:dir});
-      }
-    }
-    if (releaseShot && e.aimPoint && archer) {
-      archer.releaseTip.getWorldPosition(shotOrigin);
-      enemyProjectiles.shootArrow(shotOrigin,e.aimPoint,Math.round(e.damage*greatbow.damageMultiplier));
-      sound.bowLoose(p);
-    } else if (releaseShot && e.aimPoint && e.fig.handStone) {
-      e.fig.handStone.getWorldPosition(shotOrigin);
-      e.fig.handStone.getWorldQuaternion(rockOrientation);
-      enemyProjectiles.throwRock(shotOrigin,e.aimPoint,e.damage,rockOrientation);
-      sound.stoneThrow(p);
-    }
+    });
+  }
+  if (slapContact && archer) {
+    archer.fist.getWorldPosition(meleePoint);
+    eachFighter(()=>{
+      if (fighterContact(previousFist,meleePoint,playerBeforeStep,player,.31)>1) return;
+      e.hit=true;
+      const dir=new T.Vector2(meleePoint.x-previousFist.x,meleePoint.z-previousFist.z).normalize();
+      hurtHero(Math.round(e.damage*.78),e.fig.root,{strength:.85,direction:dir});
+    });
+  }
+  if (releaseShot && e.aimPoint && archer) {
+    archer.releaseTip.getWorldPosition(shotOrigin);
+    enemyProjectiles.shootArrow(shotOrigin,e.aimPoint,Math.round(e.damage*greatbow.damageMultiplier));
+    sound.bowLoose(p);
+  } else if (releaseShot && e.aimPoint && e.fig.handStone) {
+    e.fig.handStone.getWorldPosition(shotOrigin);
+    e.fig.handStone.getWorldQuaternion(rockOrientation);
+    enemyProjectiles.throwRock(shotOrigin,e.aimPoint,e.damage,rockOrientation);
+    sound.stoneThrow(p);
   }
 }
 function prepareHeat() {
@@ -3930,6 +4158,9 @@ function prepareHeat() {
   heat.begin();
   if (mode==="dead" || mode==="dying") return;
   rageSteam.heat(heat,clock);
+  // The halo snaps back outward and bends the view as a fighter wakes.
+  const woke=(clock-wokeAt)/.75;
+  if(woke<1)heat.pulseAt(wakePoint,2.7,.06+.94*woke,.42*(1-woke));
   encounterBoss()?.emitHeat(heat);
   for (const e of enemies) {
     if (e.fig.archer?.move==="stomp" && e.fig.roarMouth) {
@@ -3949,10 +4180,16 @@ function advanceWave(dt: number) {
     if (!packLead) announceWave();
     return;
   }
-  if (reward) {
-    if (reward.finished) {
+  if (gathering) return;
+  if (sharingGifts()) {
+    eachFighter(()=>{
+      if(!reward?.finished)return;
       clearReward();
-      hud();
+      if(!seat)hud();
+    });
+    if (sharingGifts()) hurryGifts(dt);
+    else {
+      giftDeadline=undefined;
       intermission=0;
       if (pistolStudy()) spawnPistolRanks();
       if (standardRun() && wave===1) {
@@ -3971,16 +4208,32 @@ function advanceWave(dt: number) {
     }
     return;
   }
+  // Nobody is left behind. The next pack comes when both are on their feet.
+  if (bench && (downed || bench.downed || giftOwed || bench.giftOwed)) return;
   if (enemies.length || enemyProjectiles.active || vultureAcid.active || (boss && !boss.dead)) return;
   if (dt > 0 && intermission === 0 && !isBossWave(wave)) {
-    healing.start(health, waveHealTarget(wave, health, maxHealth), "wave");
+    eachFighter(()=>healing.start(health, waveHealTarget(wave, health, maxHealth), "wave"));
   }
   intermission += dt;
-  if (intermission > 2.8 && !healing.active) {
+  if (intermission > 2.8 && !healing.active && !bench?.healing.active) {
     const lead=sound.score && !isBossWave(wave) && sound.enabled && sound.volume.music && sound.volume.game
       ? sound.score.waveLead(wave,intermission) : 0;
     if (lead!==undefined) nextWave(false,lead);
   }
+}
+// Once one fighter has chosen, the other has half a minute before the keeper
+// packs up without them.
+let giftDeadline: number | undefined;
+function hurryGifts(dt: number) {
+  if (!bench) return;
+  const waiting = (f: Pick<Fighter, "reward" | "pickup">) => !!f.reward?.selectable && !f.pickup;
+  const settled = (f: Pick<Fighter, "reward" | "giftOwed" | "downed">) => !f.giftOwed && !f.downed && (!f.reward || !!f.reward.claimedItem);
+  const here = { reward, pickup, giftOwed, downed };
+  if (!(waiting(here) && settled(bench)) && !(waiting(bench) && settled(here))) { giftDeadline = undefined; return; }
+  giftDeadline = (giftDeadline ?? 30) - dt;
+  if (giftDeadline > 0) return;
+  giftDeadline = undefined;
+  eachFighter(() => { if (reward && !pickup) reward.withdraw(); });
 }
 function clearEnemies() {
   enemyProjectiles.clear();
@@ -3992,9 +4245,11 @@ function clearEnemies() {
   }
   enemies.length = 0;
   // A pack can be dismissed between blade contact and the end of the cut.
-  wounds.clear();
-  struck.clear();
-  waveStruck.clear();
+  eachFighter(() => {
+    wounds.clear();
+    struck.clear();
+    waveStruck.clear();
+  });
 }
 function plantWorld(clearing?:ReturnSite){
   ground.setSeed(terrainSeed,clearing?.area);
@@ -4008,7 +4263,7 @@ function plantWorld(clearing?:ReturnSite){
   ground.setPonds(ponds?.layout.depth.bind(ponds.layout));
   trees.drySite=ponds?.layout.dryTree.bind(ponds.layout);
   trees.reset(terrainSeed,standardRun());
-  groundDirt.wet=ponds?.wet;
+  eachFighter(()=>{groundDirt.wet=ponds?.wet;});
   if(clearing)meadow?.grid.reseed(terrainSeed,clearing.area);
 }
 function renewAtNight(shot:DawnReturn){
@@ -4017,37 +4272,11 @@ function renewAtNight(shot:DawnReturn){
   terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   plantWorld(shot.clearing());
 }
-function reset(returning=false,replant=mode!=="ready") {
-  if(!returning){
-    dawn?.dispose();
-    dawn=undefined;
-    game.removeAttribute("data-returning");
-  }
-  const startWave = fixture?.wave ?? 1;
-  // The ready screen already shows the world for the upcoming run.
-  if(!returning){
-    if(replant && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
-    plantWorld();
-  }
-  nextSkidSplash=0;
-  if (poseStudy()) {
-    stanceAngle = 0;
-    stanceView.textContent = (ridingStudy() ? ridingViews : stanceViews)[0];
-    if (ridingStudy()) stanceCloak.ariaPressed = "false";
-  }
-  stanceFreeze.ariaPressed = "false";
-  stanceFreeze.textContent = "Freeze";
+// Everything one fighter carries, wears or has started.
+function stripFighter() {
   cloak.visible = !poseStudy() || stanceCloak.ariaPressed === "true";
   observedPlayerVelocity.set(0,0);
-  const start = waveHour(startWave);
-  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
-  fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
-  dayNight.uniform.value.surfaceBake=1;
-  studyBake.checked=true;
-  if(bakeStudy() || pondStudy()){
-    studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
-    applyStudyTime();
-  }
+  downed=false;revival=0;struckAt=-Infinity;giftOwed=undefined;pairView=0;
   clearReward();ownedRewards.clear();
   berserker=undefined;
   rageSteam.reset();
@@ -4057,54 +4286,28 @@ function reset(returning=false,replant=mode!=="ready") {
   bombs.reset(standardRun() ? mainBlast : fixtureBlast);
   pistol?.reset();gait.pistol=undefined;
   updatePistolRing();
-  clearEnemies();
   gait.bladeTurn=undefined;gait.redirect=undefined;gait.wheel=undefined;
   attackCircle.reset();whirlwind.reset();gait.whirl=undefined;gait.galeEntry=undefined;
   for(const glove of equippedGloves ?? [])glove.visible=false;
-  delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");
-  delete game.dataset.bombs;
-  game.style.removeProperty("--bomb-fill");
   hero.setSwordPoint(false);
   if(equippedGem)equippedGem.visible=false;
   gemFlash.value=0;
   if(equippedCloak)equippedCloak.visible=false;
-  sound.setCloak(false);
-  el("cloak-hint").hidden=true;
   for(const boot of equippedBoots ?? []){boot.parent!.children[0].visible=true;boot.visible=false;}
-  if (devFixtures && (ridingStudy() || pistolStudy())) {
-    ridingOutfit ??= new RidingOutfit(hero);
-    ridingToggle.ariaPressed = "true";
-  }
-  ridingOutfit?.show(ridingStudy() || pistolStudy());
-  for (const d of deaths) d.dispose();
-  deaths.length = 0;
   jostledHeads.clear();
   bossHit=false;
   bossHeadsHit.clear();
-  fatalBossCut=undefined;
-  sprintView=0;
-  bossView=0;
-  keeperReturnTime=0;
-  camera.zoom = gameplayZoom();
-  camera.updateProjectionMatrix();
-  deathScene?.dispose();
-  deathScene = undefined;
-  for (const spray of hitSprays) recycleSpray(spray);
-  hitSprays.length = 0;
+  if(seat)return;
+  delete game.dataset.whirlwind;game.style.removeProperty("--whirl-fill");
+  delete game.dataset.bombs;
+  game.style.removeProperty("--bomb-fill");
+  sound.setCloak(false);
+  el("cloak-hint").hidden=true;
+}
+function standFighter(returning:boolean) {
   fighterBlood.reset();
   groundDirt.reset();
-  footprints.reset();
-  if(!returning){
-    meadow?.dispose();
-    meadow=undefined;
-    // Keep the ground visible in the dedicated pose and terrain studies.
-    if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
-      meadow=new Meadow(ground,terrainSeed,shadows);
-      scene.add(meadow.root);
-    }
-  }
-  sound.setMeadow(!!meadow);
-  nextGrassRustle=skidGrassContact=0;
+  skidGrassContact=0;
   slamWave.reset();
   flight = undefined;
   slamUntil = -Infinity;
@@ -4122,12 +4325,6 @@ function reset(returning=false,replant=mode!=="ready") {
   rebound = false;
   healing.finish();
   setHealth(maxHealth);
-  kills = 0;
-  killFlash.reset();
-  wave = startWave - 1;
-  lastBossDefeated = undefined;
-  defeatedBosses.clear();
-  spawnBag.length = 0;
   swing = -1;
   side = 1;
   spinTravel = 0;
@@ -4136,15 +4333,11 @@ function reset(returning=false,replant=mode!=="ready") {
   gait.strideScale = 1;
   unwinding = false;
   leavingFollowThrough = false;
-  flash = 0;
-  shake = 0;
   hurt = 0;
   knockdown = undefined;
   stagger = undefined;
   gait.impact = undefined;
   stride = 0;
-  dialogue.clear();
-  tutorial.reset();
   cameraYaw = ridingStudy() ? .48 : 0;
   velocity.set(0, 0);
   releaseTurnPlant();
@@ -4168,16 +4361,93 @@ function reset(returning=false,replant=mode!=="ready") {
   else if(fixture?.id==="turkey-vulture" || fixture?.id==="centipede" || poseStudy() || verticalAimStudy() || pistolStudy()) player.set(7.5,0,3);
   else player.set(0, 0, 3);
   if(!returning)fairy.reset(player);
-  updateGround(player.x,player.z);
-  ponds?.field.follow(player.x,player.z);
-  trees.update(player);
+}
+function guardFighter(returning:boolean) {
   hero.root.rotation.y = returning ? cameraYaw : 0;
   hero.animate(0, 0, -1, 1, 0);
   wind.reset();
   galeWind.reset();
   sprintWind.reset();bootWind.reset();
-  chimeraWake.reset();
   gait.skid = 0;
+}
+function reset(returning=false,replant=mode!=="ready") {
+  if(!returning){
+    dawn?.dispose();
+    dawn=undefined;
+    game.removeAttribute("data-returning");
+  }
+  const startWave = fixture?.wave ?? 1;
+  // The ready screen already shows the world for the upcoming run.
+  if(!returning){
+    if(replant && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+    plantWorld();
+  }
+  eachFighter(()=>{nextSkidSplash=0;});
+  if (poseStudy()) {
+    stanceAngle = 0;
+    stanceView.textContent = (ridingStudy() ? ridingViews : stanceViews)[0];
+    if (ridingStudy()) stanceCloak.ariaPressed = "false";
+  }
+  stanceFreeze.ariaPressed = "false";
+  stanceFreeze.textContent = "Freeze";
+  const start = waveHour(startWave);
+  const hour = devFixtures && fixture && query.has("hour") ? Number(query.get("hour")) : start;
+  fixtureHourOffset = Number.isFinite(hour) ? hour-start : 0;
+  dayNight.uniform.value.surfaceBake=1;
+  studyBake.checked=true;
+  if(bakeStudy() || pondStudy()){
+    studyTime.value=String(Math.round(T.MathUtils.euclideanModulo(start+fixtureHourOffset,24)*60)%1440);
+    applyStudyTime();
+  }
+  eachFighter(stripFighter);
+  giftDeadline=undefined;
+  clearEnemies();
+  if (devFixtures && (ridingStudy() || pistolStudy())) {
+    ridingOutfit ??= new RidingOutfit(hero);
+    ridingToggle.ariaPressed = "true";
+  }
+  ridingOutfit?.show(ridingStudy() || pistolStudy());
+  for (const d of deaths) d.dispose();
+  deaths.length = 0;
+  fatalBossCut=undefined;
+  sprintView=0;
+  bossView=0;
+  keeperReturnTime=0;
+  camera.zoom = gameplayZoom();
+  camera.updateProjectionMatrix();
+  deathScene?.dispose();
+  deathScene = undefined;
+  for (const spray of hitSprays) recycleSpray(spray);
+  hitSprays.length = 0;
+  footprints.reset();
+  if(!returning){
+    meadow?.dispose();
+    meadow=undefined;
+    // Keep the ground visible in the dedicated pose and terrain studies.
+    if(!bakeStudy() && !poseStudy() && !verticalAimStudy() && !pistolStudy()){
+      meadow=new Meadow(ground,terrainSeed,shadows);
+      scene.add(meadow.root);
+    }
+  }
+  sound.setMeadow(!!meadow);
+  nextGrassRustle=0;
+  kills = 0;
+  killFlash.reset();
+  wave = startWave - 1;
+  lastBossDefeated = undefined;
+  defeatedBosses.clear();
+  spawnBag.length = 0;
+  preyHeld = 0;
+  flash = 0;
+  shake = 0;
+  dialogue.clear();
+  tutorial.reset();
+  eachFighter(()=>standFighter(returning));
+  updateGround(player.x,player.z);
+  ponds?.field.follow(player.x,player.z);
+  trees.update(player);
+  eachFighter(()=>guardFighter(returning));
+  chimeraWake.reset();
   el("impact").style.opacity = "0";
   camera.position.set(player.x, cameraHeight, player.z + cameraBack);
   cameraTarget.set(player.x, cameraAimHeight, player.z - lookAhead);
@@ -4211,12 +4481,13 @@ function resize() {
   renderer.setSize(w, h, false);
   const aspectChanged = camera.aspect !== w / h;
   camera.aspect = w / h;
+  if (bench) bench.camera.aspect = w / h;
   if (!deathScene || aspectChanged) camera.zoom = gameplayZoom();
   camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize);
 resize();
-const rewardStage=new BossRewards(new Set(rewards.map(item=>item.id)),new T.Vector3(),0,
+let rewardStage=new BossRewards(new Set(rewards.map(item=>item.id)),new T.Vector3(),0,
   (scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,
   (cue,p,down)=>sound.machinery(cue,p,down),undefined,lampUniforms);
 preparedBoss=createChimera();
@@ -4225,6 +4496,7 @@ const desired = new T.Vector3();
 let last = performance.now();
 let sampleSeconds = 0,
   sampleFrames = 0;
+const fallenMark=new T.Vector3();
 function updateFootworkCamera() {
   // Keep a constant scale and let the player orbit even a frozen pose.
   const wide = stanceAngle === 2;
@@ -4260,6 +4532,25 @@ function updateFootworkCamera() {
   }
   camera.lookAt(cameraTarget);
 }
+// Favor the local fighter and back away until the partner fits as well. Past
+// the farthest useful view, return to the local fighter. The marker at the
+// edge of the screen then shows the way.
+const pairReach = 18, widestPair = 1.66;
+const pairFrame = { x: 0, z: 0, range: 1 };
+function framePair(sin: number, cos: number, dt: number) {
+  const dx = bench ? bench.player.x-player.x : 0, dz = bench ? bench.player.z-player.z : 0;
+  const gap = Math.hypot(dx,dz);
+  const together = !!bench && !deathScene && gap < (pairView>.5 ? pairReach+2.5 : pairReach);
+  pairView = bench ? T.MathUtils.damp(pairView,together ? 1 : 0,2.1,dt) : 0;
+  const lean = .43*pairView;
+  pairFrame.x = lean*dx; pairFrame.z = lean*dz;
+  // Partner's offset from the new center, across the screen and into it.
+  const across = Math.abs((1-lean)*(dx*cos-dz*sin))+1.1, into = Math.abs((1-lean)*(dx*sin+dz*cos))+1.1;
+  const tangent = Math.tan(T.MathUtils.degToRad(camera.fov/2))/camera.zoom;
+  const fit = Math.max(across/(.80*tangent*camera.aspect), .79*into/(.72*tangent))/keeperBaseRange;
+  pairFrame.range = 1+pairView*(T.MathUtils.clamp(fit,1,widestPair)-1);
+  return pairFrame;
+}
 function updateGameplayCamera(dt: number) {
   // Hold the fatal blow's framing until the lift has a place in the world.
   if (fatalBossCut || reward?.waitingForOpeningLift) return;
@@ -4287,9 +4578,12 @@ function updateGameplayCamera(dt: number) {
     return;
   }
   const cos = Math.cos(cameraYaw), sin = Math.sin(cameraYaw);
-  const back = cameraBack + 1.35*sprintView;
+  const pair = framePair(sin,cos,dt);
+  const back = (cameraBack + 1.35*sprintView)*pair.range;
+  // Lift the pair above the waiting room's panel.
+  if(gathering){pair.x+=1.5*sin;pair.z+=1.5*cos;}
   const lift = flight?.arc.feathered ? .94*Math.max(0,player.y-.95) : 0;
-  desired.set(player.x + back*sin,cameraHeight - .35*sprintView + .85*lift,player.z + back*cos);
+  desired.set(player.x + pair.x + back*sin,(cameraHeight - .35*sprintView)*pair.range + .85*lift,player.z + pair.z + back*cos);
   let followRate = 7, aimRate = 10;
   if (keeperReturnTime > 0) {
     // Ease the eye and its target back together as the fighter approaches the gift.
@@ -4300,14 +4594,280 @@ function updateGameplayCamera(dt: number) {
   // Keep the user's orbit and lead the runner in the direction of travel.
   const lead = 1.05*sprintView/Math.max(sprintSpeed,speed);
   // Frame the back of the firing lane above the controls, even on phones.
-  const ahead=lookAhead+.75*sprintView+(pistolStudy() && ownedRewards.has("wheellock") ? 2.2 : 0);
+  const ahead=lookAhead*pair.range+.75*sprintView+(pistolStudy() && ownedRewards.has("wheellock") ? 2.2 : 0);
   desired.set(
-    player.x - ahead*sin + lead*velocity.x + Math.sin(phase*43)*shake,
+    player.x + pair.x - ahead*sin + lead*velocity.x + Math.sin(phase*43)*shake,
     cameraAimHeight + lift + Math.cos(phase*56)*shake,
-    player.z - ahead*cos + lead*velocity.y,
+    player.z + pair.z - ahead*cos + lead*velocity.y,
   );
   cameraTarget.lerp(desired,-Math.expm1(-dt*aimRate));
   camera.lookAt(cameraTarget);
+}
+// ---- The second fighter
+const vigil=new Vigil();
+const partnerMarker=new PartnerMarker();
+const coopNotice=el("coop-notice");
+let partnerName="Companion";
+let veteran: Fighter | undefined;
+function recruit(): Fighter {
+  const local=packFighter();
+  hero=new Figure(false,0);
+  weather(hero);
+  player=hero.root.position;
+  fighterTorso=hero.root.getObjectByName("spine")!;
+  cloak=hero.root.getObjectByName("cape")!;
+  shoulders=["arm-left","arm-right"].map(name=>hero.root.getObjectByName(name)!);
+  rageSteam=new RageSteam(hero.root.getObjectByName("head")!);
+  fairy=new Fairy(true);
+  healing=new FairyHealing(fairy,hero.root);
+  for(const {node} of hero.bones)healing.bind(node.children[0] as T.Mesh);
+  fighterBlood=new FighterBlood(hero);
+  groundDirt=new GroundDirt(hero.root);
+  slamWave=new SlamWave();
+  bombs=new CinderBombs(hero.root.getObjectByName("thigh-left"),at=>sound.castBombs(at),{player,targets:bombTargets});
+  hero.bones[0].node.add(bombs.belt);
+  playerBeforeStep=new T.Vector3();observedPlayerVelocity=new T.Vector2();
+  strokeAim=new StrokeAim();entryVelocity=new T.Vector2();slashSteps=new SlashSteps();
+  gait={phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0};
+  attack=swingTiming(0,0);
+  struck=new Set();motion=new T.Vector2();velocity=new T.Vector2();
+  ownedRewards=new Set();attackCircle=new AttackCircle();whirlwind=new Whirlwind();cutLungeVelocity=new T.Vector2();
+  gemFlash={value:0};
+  bossHeadsHit=new Set();jostledHeads=new Set();waveStruck=new Set();
+  skidApproach=new SkidApproach();bladeStart=new T.Triangle();bladeFinish=new T.Triangle();bladeTurn=new BladeTurn();
+  bladePath=new BladeSweepPath();contactInterval=new T.Vector2();wounds=new Map();
+  wind=new AirWake([0.56,0.81,0.98]);galeWind=new AirWake([.42,.68,.90,1.04],14,.46,1);
+  bootWind=new AirWake([-.06,1.06],wingedSprintSpeed*.87,.34);sprintWind=new AirWake([-0.21,1.21],sprintSpeed);
+  equippedGloves=equippedArmbands=equippedBoots=undefined;
+  equippedGem=undefined;equippedCloak=undefined;pistol=undefined;berserker=undefined;bombCast=undefined;
+  reward=undefined;pickup=undefined;brushingBoss=undefined;giftOwed=undefined;
+  camera=camera.clone();cameraTarget=cameraTarget.clone();bossCamera=new BossCamera();
+  // seat is still 0 here, so name the owner of the blood that flows back.
+  enemyBloodReceiver=amethystReceiver("enemy",1);bossBloodReceiver=amethystReceiver("boss",1);
+  rewardStage=new BossRewards(new Set(rewards.map(item=>item.id)),new T.Vector3(),0,
+    (scene.getObjectByName("ground") as T.Mesh<T.BufferGeometry,T.Material>).material,()=>{});
+  haunt(rewardStage,new T.Color(.98,.86,.62));
+  wardrobe=new Wardrobe(hero,mesh=>healing.bind(mesh));
+  livery="bone";
+  wardrobe.wear(livery);
+  const recruited=packFighter();
+  loadFighter(local);
+  return recruited;
+}
+function partnerScenery(f:Fighter) {
+  return [f.hero.root,f.groundDirt.mesh,f.fairy.root,f.healing.sparks,f.slamWave.mesh,f.bombs.root,f.rageSteam.mesh,
+    ...(f.pistol ? [f.pistol.effects.root,f.pistol.sight] : [])];
+}
+function enlistPartner(name:string,control:Pilot) {
+  partnerName=name;
+  if(!bench){
+    bench=veteran ?? recruit();
+    veteran=undefined;
+    scene.add(...partnerScenery(bench));
+    bench.camera.aspect=camera.aspect;
+  }
+  asFighter(1,()=>{
+    stripFighter();
+    standFighter(false);
+    guardFighter(false);
+    groundDirt.wet=ponds?.wet;
+    pilot=control;
+  });
+  bringPartner(false);
+}
+// Let the partner come walking into the clearing from just out of sight.
+function bringPartner(owesGift=true) {
+  const right=new T.Vector3(Math.cos(cameraYaw),0,-Math.sin(cameraYaw)), back=new T.Vector3(Math.sin(cameraYaw),0,Math.cos(cameraYaw));
+  const entry=new T.Vector3();
+  for(const [aside,behind] of [[13,3],[12,8],[-13,3],[-12,8],[7,11],[0,13]]){
+    entry.copy(player).addScaledVector(right,aside).addScaledVector(back,behind);
+    if(!ponds || ponds.layout.depth(entry.x,entry.z)<-.4)break;
+  }
+  asFighter(1,()=>{
+    player.copy(entry).setY(0);
+    trees.slide(player,.4);
+    hero.root.visible=fairy.root.visible=true;
+    hero.root.rotation.y=angle(bench!.player.x-player.x,bench!.player.z-player.z);
+    fairy.reset(player);
+    camera.position.copy(bench!.camera.position);
+    cameraTarget.copy(bench!.cameraTarget);
+    cameraYaw=bench!.cameraYaw;
+    if(owesGift)giftOwed=player.clone().add(new T.Vector3(0,0,30));
+  });
+}
+function dismissPartner() {
+  if(!bench)return;
+  asFighter(1,clearReward);
+  scene.remove(...partnerScenery(bench));
+  vigil.clear();
+  fairyLight.value.amber.y=-1000;
+  veteran=bench;
+  bench=undefined;
+  pairView=0;
+  for(const e of enemies)e.prey=undefined;
+  partnerMarker.update(undefined,camera,1,1);
+  coopNotice.hidden=true;
+}
+function notice(text:string) {
+  coopNotice.hidden=!text;
+  if(coopNotice.textContent!==text)coopNotice.textContent=text;
+}
+function updatePartnerView(dt:number) {
+  const other=bench!;
+  fairyLight.value.amber.copy(other.fairy.root.position);
+  if(!other.hero.root.visible)fairyLight.value.amber.y=-1000;
+  const fallen=downed ? {at:player,revival,livery} : other.downed ? {at:other.player,revival:other.revival,livery:other.livery} : undefined;
+  vigil.update(dt,!!fallen && !deathScene,fallen?.at ?? player,fallen?.revival ?? 0,fallen?.livery==="bone");
+  partnerMarker.update(gathering || deathScene || dawn ? undefined : {name:partnerName,health:other.health,down:other.downed,revival:other.revival,
+    livery:other.livery,position:other.player},camera,canvas.clientWidth,canvas.clientHeight);
+  if(mode!=="playing" || dawn || gathering)notice("");
+  else if(downed)notice(revival>.02 ? "Hold on…" : "You’re down. "+partnerName+" can revive you by standing close.");
+  else if(other.downed)notice(player.distanceTo(other.player)<reviveReach ? "Stay close…" : "Stand beside "+partnerName+" to revive them.");
+  else if(giftDeadline!==undefined && giftDeadline<25)
+    notice(reward?.selectable && !pickup ? partnerName+" has chosen. The keeper leaves in "+Math.ceil(giftDeadline)+"."
+      : partnerName+" is still choosing · "+Math.ceil(giftDeadline));
+  else notice("");
+}
+// What the companion can see. Called with the companion's own state loaded.
+let giftThought=0;
+const incomingShot=new T.Vector2();
+function commandCompanion(dt:number) {
+  if(!(pilot instanceof Companion))return;
+  if(health<=0 || downed || mode!=="playing" || dawn){pilot.stop();return;}
+  if(reward){
+    if(reward.selectable && !pickup && (giftThought+=dt)>1.6){
+      giftThought=0;
+      walkToGift(reward,reward.slots[Math.floor(chance()*reward.slots.length)]);
+    }
+  }else giftThought=0;
+  const mate=bench!, foes:Sight["foes"]=[];
+  for(const e of enemies){
+    const {form,root}=e.fig, species=bestiary[form], p=root.position;
+    const beat=e.cycle>=0 && !e.aimPoint ? strikeBeat(form,e.cycle) : undefined;
+    foes.push({id:e,x:p.x,z:p.z,radius:.42*root.scale.x,ranged:!!e.fig.acidMouth || !!e.fig.archer || form===monkeyForm,huntsMe:e.prey===seat,
+      landsIn:beat && beat.phase<species.recoverAt ? Math.max(0,(species.contactAt-beat.phase)*species.attackTime*beat.span) : undefined});
+  }
+  if(boss && !boss.dead)foes.push({id:boss,x:boss.root.position.x,z:boss.root.position.z,radius:1.15*boss.size,ranged:false,
+    huntsMe:chimeraPrey===seat,landsIn:boss.landsIn});
+  if(elder)for(const body of elder.bodies){
+    if(!body.hp)continue;
+    let near=body.segments[0];
+    for(const ring of body.segments)if(ring.pos.distanceToSquared(player)<near.pos.distanceToSquared(player))near=ring;
+    const a=body.attack;
+    foes.push({id:body,x:near.pos.x,z:near.pos.z,radius:.5*body.scale,ranged:false,huntsMe:chimeraPrey===seat,
+      landsIn:a && a.age<a.windup+.2 ? Math.max(0,a.windup-a.age) : undefined});
+  }
+  const right={x:Math.cos(cameraYaw),z:-Math.sin(cameraYaw)}, apart=player.distanceTo(mate.player);
+  const post=gathering || apart>5 ? {x:mate.player.x+2.5*right.x,z:mate.player.z+2.5*right.z} : undefined;
+  const orders=pilot.think({
+    me:{x:player.x,z:player.z,swinging:swing>=0,airborne:!!flight,helpless:offBalance() || !!pickup,
+      canLeap:clock>=nextLeap && !flight && swing<0 && !pickup && !offBalance(),reach:1.75},
+    partner:{x:mate.player.x,z:mate.player.z,down:mate.downed,swinging:mate.swing>=0},
+    foes,
+    incoming:enemyProjectiles.approaching(player,.55,incomingShot) ? {dx:incomingShot.x,dz:incomingShot.y} : undefined,
+    post,
+  },dt);
+  if(orders.leap)leap();
+  if(orders.strike!==undefined)strike(0,-1);
+}
+// ---- Waiting room
+const waitingRoom=new WaitingRoom({
+  companion(){enlistPartner("Companion",new Companion());showPlaces();},
+  begin:beginExpedition,
+  leave(){
+    leaveWaitingRoom();
+    dismissPartner();
+    reset();
+    ui("ready");
+  },
+});
+function showPlaces() {
+  waitingRoom.update([{name:"You",livery,note:livery==="bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy"},
+    bench && {name:partnerName,livery:bench.livery,note:bench.livery==="bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy"}],!!bench);
+}
+function openWaitingRoom() {
+  gathering=true;
+  game.toggleAttribute("data-gathering",true);
+  waitingRoom.show(true);
+  showPlaces();
+}
+function leaveWaitingRoom() {
+  gathering=false;
+  game.toggleAttribute("data-gathering",false);
+  waitingRoom.show(false);
+}
+function beginExpedition() {
+  if(!gathering || !bench)return;
+  leaveWaitingRoom();
+  canvas.focus();
+  eachFighter(()=>{setHealth(maxHealth);beginReward();});
+}
+const beyondReach = new T.Vector3(0,-1000,0);
+function moveFighter(step:number) {
+  gemFlash.value=Math.max(0,gemFlash.value-step*4);
+  playerBeforeStep.copy(player);
+  gait.rage=health>0 ? rageSteam.effort(clock) : 0;
+  const procession=seat ? undefined : deathScene?.procession;
+  if(procession){
+    if(!procession.started)for(const e of enemies)sound.endEnemyWindup(e.fig.root.position);
+    procession.update(step,clock);
+  }
+  updateHero(step);
+  if(bench)keepTogether();
+  if (step>0) {
+    const blend=-Math.expm1(-step/.10);
+    observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
+    observedPlayerVelocity.y+=((player.z-playerBeforeStep.z)/step-observedPlayerVelocity.y)*blend;
+  }
+}
+// The pack, the trees and the camera all live around the fighters. Two people
+// can split up, but not walk out of each other's world.
+const farthestApart = 30;
+function keepTogether() {
+  const dx=player.x-bench!.player.x, dz=player.z-bench!.player.z, gap=Math.hypot(dx,dz);
+  if(gap<=farthestApart || deathScene || dawn)return;
+  player.x-=dx/gap*(gap-farthestApart);
+  player.z-=dz/gap*(gap-farthestApart);
+}
+function simulate(step:number) {
+  if(bench)asFighter(1,()=>commandCompanion(step));
+  eachFighter(()=>moveFighter(step));
+  const procession=deathScene?.procession;
+  // Shots pass over a fighter on the ground.
+  const lying=!!bench && downed;
+  const partner=bench && standing(bench) ? {before:bench.playerBeforeStep,after:bench.player} : undefined;
+  const from=lying ? beyondReach : playerBeforeStep, to=lying ? beyondReach : player;
+  vultureAcid.advance(step,from,to,projectileBlock,acidHit,partner);
+  enemyProjectiles.advance(step,from,to,projectileBlock,projectileImpact,partner);
+  eachFighter(()=>{
+    advanceSlamWave(step);
+    bombs.update(step,detonateBomb,clock);
+    pistol?.update(step,clock,enemies,pistolImpact,pistolBossImpact);
+  });
+  if(procession){
+    if(meadow?.root.visible && !procession.departed){
+      meadow.grid.press(player,0,0,.58,1,clock);
+      for(const e of enemies)meadow.grid.press(e.fig.root.position,0,0,.64*e.fig.root.scale.x,.9,clock);
+    }
+  }else{
+    if(elder)updateElder(elder,step);
+    if(sharingGifts()){
+      const wait=sound.enabled && sound.volume.music>0 && sound.volume.game>0 && sound.score?.waitingForVictory;
+      eachFighter(()=>reward?.update(step,!!pickup,wait));
+    }else if(!elder)updateEnemies(step);
+  }
+  eachFighter(()=>{
+    const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
+    if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}
+    rageSteam.update(step,clock);
+    updateRevival(step);
+    // Rejoin the keeper after a fall, or after catching up with the other fighter.
+    if(giftOwed && !downed && !knockdown && health>0 && !elder && (!boss || boss.dead) &&
+      bench && player.distanceTo(bench.player)<8)beginReward(coop() && wave===1 ? undefined : giftOwed);
+  });
+  chimeraWake.update(step,boss,groundDirt);
+  if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
+  trees.tick(step);
 }
 function renderFrame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000);
@@ -4363,43 +4923,7 @@ function renderFrame(now: number) {
           ageRemains(step*2);
           continue;
         }
-        gemFlash.value=Math.max(0,gemFlash.value-step*4);
-        playerBeforeStep.copy(player);
-        gait.rage=health>0 ? rageSteam.effort(clock) : 0;
-        const procession=deathScene?.procession;
-        if(procession){
-          if(!procession.started)for(const e of enemies)sound.endEnemyWindup(e.fig.root.position);
-          procession.update(step,clock);
-        }
-        updateHero(step);
-        if (step>0) {
-          const blend=-Math.expm1(-step/.10);
-          observedPlayerVelocity.x+=((player.x-playerBeforeStep.x)/step-observedPlayerVelocity.x)*blend;
-          observedPlayerVelocity.y+=((player.z-playerBeforeStep.z)/step-observedPlayerVelocity.y)*blend;
-        }
-        vultureAcid.advance(step,playerBeforeStep,player,projectileBlock,acidHit);
-        enemyProjectiles.advance(step,playerBeforeStep,player,projectileBlock,projectileImpact);
-        advanceSlamWave(step);
-        bombs.update(step,detonateBomb,clock);
-        pistol?.update(step,clock,enemies,pistolImpact,pistolBossImpact);
-        if(procession){
-          if(meadow?.root.visible && !procession.departed){
-            meadow.grid.press(player,0,0,.58,1,clock);
-            for(const e of enemies)meadow.grid.press(e.fig.root.position,0,0,.64*e.fig.root.scale.x,.9,clock);
-          }
-        }else{
-          if(elder)updateElder(elder,step);
-          if(reward){
-            const wait=sound.enabled && sound.volume.music>0 && sound.volume.game>0 && sound.score?.waitingForVictory;
-            reward.update(step,!!pickup,wait);
-          }else if(!elder)updateEnemies(step);
-        }
-        const tier=health>0 ? berserker?.takeTierCue(clock) : undefined;
-        if(tier){sound.rage(tier);rageSteam.burst(tier,clock,velocity);}
-        rageSteam.update(step,clock);
-        chimeraWake.update(step,boss,groundDirt);
-        if (deathScene && knockdown) deathScene.update(step, knockdown.torsoAtRest);
-        trees.tick(step);
+        simulate(step);
         waveDt += step;
         ageRemains(step);
       }
@@ -4416,17 +4940,30 @@ function renderFrame(now: number) {
     } else if (deathScene) {
       deathScene.follow(camera,cameraTarget,dt);
       if (deathScene.showReplay && mode === "dying") ui("dead");
-    } else if (!bakeStudy() && !practice) updateGameplayCamera(dt);
+    } else if (!bakeStudy() && !practice) {
+      if (bench) asFighter(1,()=>{
+        if (pilot instanceof Companion) cameraYaw=bench!.cameraYaw;
+        updateGameplayCamera(dt);
+      });
+      updateGameplayCamera(dt);
+    }
     const groundCenter = keeperReturnTime > 0 || deathScene?.procession ? cameraTarget : player;
     updateGround(groundCenter.x, groundCenter.z);
     meadow?.update(deathScene?.procession ? cameraTarget : player,clock,camera);
     // Part a dense stand around the steel. It springs back after the lift.
     if(dawn && !dawn.lifting)meadow?.grid.bedBlade(dawn.grip,dawn.tip,dawn.bladeWeight,clock);
     footprints.update(clock);
-    const guiding = reward?.guiding ? reward : undefined;
-    const touchSeconds = fairy.update(dt, dawn && !dawn.walking ? dawn.grip : player, velocity, health <= 0, guiding?.itemMark, guiding?.fairyMark);
-    const vitality = healing.update(touchSeconds);
-    if (vitality !== undefined) setHealth(vitality);
+    eachFighter(()=>{
+      const guiding = reward?.guiding ? reward : undefined;
+      // She waits over a fallen fighter and shines brighter as help arrives.
+      fairy.glow = T.MathUtils.damp(fairy.glow,downed ? 1+.35*revival : 1,4,dt);
+      const watch = downed ? fallenMark.copy(player).setY(1.05) : undefined;
+      const touchSeconds = fairy.update(dt, !seat && dawn && !dawn.walking ? dawn.grip : player, velocity, health <= 0,
+        guiding?.itemMark, watch ?? guiding?.fairyMark);
+      const vitality = healing.update(touchSeconds);
+      if (vitality !== undefined) setHealth(vitality);
+    });
+    if(bench)updatePartnerView(dt);
     if(reward){
       liftOpening.w=reward.soilRise;
       clothClearing.z=reward.canvasCoverage;
@@ -4435,7 +4972,7 @@ function renderFrame(now: number) {
     if (mode === "playing" && !dawn && !bakeStudy() && !practice) {
       advanceWave(waveDt);
       updateChargeRings();
-      dialogue.setTutorialPrompt(tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));
+      dialogue.setTutorialPrompt(gathering || downed || bench?.downed ? undefined : tutorial.prompt(game.dataset.controls === "touch", !!reward?.selectable));
       dialogue.update(dt,fairy.root,camera,canvas.clientWidth,canvas.clientHeight,!tutorial.enabled && !!reward?.fairySpeaking && !pickup);
     }
   }
@@ -4451,11 +4988,13 @@ function renderFrame(now: number) {
   if(mode === "playing" || mode === "dying") killFlash.update(dt);
   trees.update(deathScene?.procession ? cameraTarget : player);
   atmosphere.update(!frozen && (mode==="playing" || mode==="dying") ? dt : 0,player,canvas.height);
-  shadows.update(renderer, hero, enemies,encounterBoss(),deaths,reward?.keeper);
-  ponds?.draw(renderer,camera,hero,enemies,clock,mode==="playing" || mode==="dying" ? dt : 0,
+  const others = bench ? [...enemies,{fig:bench.hero}] : enemies;
+  shadows.update(renderer, hero, others,encounterBoss(),deaths,reward?.keeper);
+  ponds?.draw(renderer,camera,hero,others,clock,mode==="playing" || mode==="dying" ? dt : 0,
     deathScene?.procession ? cameraTarget : player);
   prepareHeat();
-  resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes);
+  resolve.render(scene, camera, wind, galeWind, sprintWind, bootWind, chimeraWake.air,...enemyProjectiles.arrowWakes,
+    ...(bench ? [bench.wind,bench.galeWind,bench.sprintWind,bench.bootWind] : []));
   dawn?.blendNight(renderer,renewAtNight);
   recorder.render(now);
 }

@@ -10,6 +10,7 @@ import { chromium } from "playwright-core";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const hook = `
 ;{const draw=renderer.render.bind(renderer);window.qaDraw=on=>{renderer.render=on?draw:()=>{}};}
+window.qaAt=(x,z)=>{const v=new T.Vector3(x,1,z).project(camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
 window.qaState=()=>{
   const v=new T.Vector3(), at=(x,y,z)=>{v.set(x,y,z).project(camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
   const actor=encounterBoss();
@@ -19,7 +20,11 @@ window.qaState=()=>{
     foes:enemies.map(e=>{const p=e.fig.root.position;return {form:e.fig.form,hp:e.hp,cycle:e.cycle,at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
     boss:actor&&{hp:actor.hp,max:actor.maximum,dead:actor.dead},
     reward:game.dataset.reward,gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
-    ...(globalThis.qaCoop?.()??{})};
+    downed, revival, gathering, swinging:swing>=0, notice:document.getElementById("coop-notice").textContent,
+    partner:bench&&{health:bench.health,downed:bench.downed,revival:bench.revival,owned:[...bench.ownedRewards],
+      at:[bench.player.x,bench.player.y,bench.player.z],screen:at(bench.player.x,bench.player.y+1,bench.player.z),
+      reward:bench.reward&&(bench.reward.selectable?"offering":bench.reward.claimedItem?"departing":"arriving"),
+      swinging:bench.swing>=0,helpless:!!bench.knockdown,visible:bench.hero.root.visible}};
 };
 `;
 const chrome = process.env.CHROME_PATH ?? ["/opt/pw-browsers/chromium"].find(existsSync);
@@ -48,7 +53,7 @@ function controlClock() {
     queue.set(++id, f); return id;
   };
   window.cancelAnimationFrame = i => { queue.delete(i) || caf(i); };
-  window.qaTakeClock = () => { t = real(); on = true; };
+  window.qaTakeClock = () => { t = Math.max(1e6, real()); on = true; };
   window.qaStep = (ms, count = 1) => {
     for (let i = 0; i < count; i++) {
       t += ms;

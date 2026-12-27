@@ -1,5 +1,5 @@
 import * as T from "three";
-import { fighterContact } from "./enemyProjectiles";
+import { fighterContact, type Travel } from "./enemyProjectiles";
 import { vultureSpit } from "./bestiary";
 import { groundY } from "./world";
 import { acidMaterial, acidMist, AcidSurface } from "./acidSurface";
@@ -139,7 +139,7 @@ export class VultureAcid {
     this.mesh.setMatrixAt(this.mesh.count++,this.transform.matrix);
   }
   advance(dt:number,before:T.Vector3,after:T.Vector3,block:Block,
-    hurt:(at:T.Object3D,velocity:T.Vector3,damage:number,staggers:boolean)=>boolean) {
+    hurt:(at:T.Object3D,velocity:T.Vector3,damage:number,staggers:boolean,struck:0|1)=>boolean,partner?:Travel) {
     // Settled acid ages independently of the active shots and the wave gate.
     this.pools.advance(dt);
     if(!this.mesh.count && !this.mist.count && !this.active && !this.surface.mesh.geometry.drawRange.count &&
@@ -188,7 +188,9 @@ export class VultureAcid {
       this.next.y-=.5*gravity*dt*dt;
       const floor=this.next.y<=groundY && this.next.y<p.y ? (groundY-p.y)/(this.next.y-p.y) : Infinity;
       const tree=block(p,this.next,d.radius);
-      const fighter=fighterContact(p,this.next,before,after,d.radius);
+      const first=fighterContact(p,this.next,before,after,d.radius);
+      const second=partner ? fighterContact(p,this.next,partner.before,partner.after,d.radius) : Infinity;
+      const fighter=Math.min(first,second);
       const hit=Math.min(floor,tree,fighter);
       p.lerp(this.next,T.MathUtils.clamp(hit,0,1));
       v.y-=gravity*dt*Math.min(hit,1);
@@ -199,7 +201,7 @@ export class VultureAcid {
           this.transform.position.copy(p);
           // Launch once per spray. Dodging through its leading drops
           // leaves the knockdown available for the first damaging hit.
-          if(hurt(this.transform,v,d.damage,hits===0))cast.hits=hits+1;
+          if(hurt(this.transform,v,d.damage,hits===0,second<first ? 1 : 0))cast.hits=hits+1;
         }
         this.splash(p,v,hit===floor);
         // Nearby drops share a splash. Keep this clock separate from damage

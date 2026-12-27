@@ -899,12 +899,13 @@ export class CentipedeBoss {
     b.visitSurface(part=>part.visible=false);
   }
 
-  update(dt:number,player:T.Vector3,active:boolean) {
+  // Any strike that misses the hunted fighter can still catch their partner.
+  update(dt:number,player:T.Vector3,active:boolean,partner?:T.Vector3) {
     this.time+=dt;
     this.nearestPalm=undefined;
     for(let i=this.fallenArms.length-1;i>=0;i--)
       if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
-    let hit:ReturnType<CentipedeBoss["contact"]>;
+    let hit:ReturnType<CentipedeBoss["contact"]>, struck:0|1=0;
     if(active)this.surround(player,dt);
     // The hunter gets first choice. Everyone else can only defend locally.
     if(active && !this.entrance && this.time>=this.nextAttack) {
@@ -975,7 +976,10 @@ export class CentipedeBoss {
           this.fx.dirt?.(at,"land",b.tail.yaw,4);
           this.fx.sound?.("dig",at);
         }
-        hit??=this.contact(b,player);
+        if(!hit){
+          hit=this.contact(b,player);
+          if(!hit && partner && (hit=this.contact(b,partner)))struck=1;
+        }
         if(a.age>windup+thrust+recover){
           b.attack=undefined;
           // Preserve the usual retreat and wait before a different attack.
@@ -994,7 +998,7 @@ export class CentipedeBoss {
     // mustn't spend the player's reaction time before the stare even begins.
     if(active && (!this.entrance || this.entrance.stare>0))this.chargeDelay=Math.max(0,this.chargeDelay-dt);
     this.updateFringe(dt);
-    return hit;
+    return hit && {...hit,struck};
   }
 
   dispose() {

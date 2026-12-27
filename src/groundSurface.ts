@@ -3,7 +3,7 @@ import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
-import { fairyLightShader } from "./fairyLight";
+import { fairyLight, fairyLightShader } from "./fairyLight";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 const span = 128;
@@ -323,7 +323,8 @@ ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
 varying vec3 terrainWorld;
-uniform vec3 fairyPosition;
+uniform vec3 fairyPosition,amberPosition;
+uniform vec4 vigilHalo,vigilBend;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
 uniform sampler2D soilHorizon,turfHorizon,shaleHorizon,mudHorizon,mudMaterial;
 const mat2 shaleTurn=mat2(.8,.6,-.6,.8);
@@ -531,6 +532,13 @@ vec3 groundColor() {
   float direct=skyDiffuse(ndl)*sunVisibility;
   vec3 light=(daylight.ambient*openSky+daylight.direct*direct)*(.81+.36*field.b)
     +fairyIrradiance(fairyPosition-terrainWorld,normal);
+  if(amberPosition.y>-900.)light+=amberIrradiance(amberPosition-terrainWorld,normal);
+  // Light slanting out from the fairy picks out the relief it lands on.
+  if(vigilHalo.z>0.){
+    vec2 from=terrainWorld.xz-vigilHalo.xy;
+    vec3 ray=normalize(vec3(-from.x,1.05,-from.y));
+    light+=haloIrradiance(vigilHalo,vigilBend,from,terrainWorld.y)*(.30+1.05*max(0.,dot(normal,ray)));
+  }
   if(lampSource.w>0.){
     vec4 lamp=lampAt(terrainWorld);
     light+=lampColor*lamp.w*max(0.,dot(normal,lamp.xyz))*.31831;
@@ -561,10 +569,11 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v5";
+  material.customProgramCacheKey = () => "ground-relief-v7";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
-      liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
+      liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},amberPosition:{value:fairyLight.value.amber},
+      vigilHalo:{value:fairyLight.value.halo},vigilBend:{value:fairyLight.value.bend},groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},
       mudHorizon:{value:horizons[3]},mudMaterial:{value:mudMaterial},
       groundSlopes:{value:detail.slopes},groundShale:{value:detail.shale},

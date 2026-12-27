@@ -42,6 +42,8 @@ export class PlayerKnockdown {
   private groundedFor=0;
   private quietFor=0;
   settled=false;
+  // Keeps a downed fighter on the ground until their partner has revived them.
+  held=false;
   private rise?:GetUp;
   private riseTime=0;
   private elapsed=0;
@@ -62,7 +64,7 @@ export class PlayerKnockdown {
   // A fresh press may buffer before actual torso contact. Neither holding
   // jump nor a weapon or toe touching down can start the protected phase.
   requestRoll(time:number){
-    if(this.fatal || this.rise || this.roll)return;
+    if(this.fatal || this.held || this.rise || this.roll)return;
     this.jumpTime=this.elapsed;
     if(this.landed)this.tryRoll(time);
   }
@@ -260,7 +262,7 @@ export class PlayerKnockdown {
       if(!this.roll){
         this.poseBody();
         const speed=this.pelvis.p.distanceTo(this.pelvis.previous)/ragdollStep;
-        if(!this.fatal && this.groundedFor>.40 && (speed<.85 || this.groundedFor>1.2))
+        if(!this.fatal && !this.held && this.groundedFor>.40 && (speed<.85 || this.groundedFor>1.2))
           this.rise=new GetUp(this.hero,time,this.guardSide);
       }
     }

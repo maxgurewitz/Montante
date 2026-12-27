@@ -3,7 +3,7 @@ import { canvasPressShader } from "./rewardCanvas";
 import * as THREE from "three";
 
 import { dayNight, daylightShader } from "./dayNight";
-import { fairyLightShader } from "./fairyLight";
+import { fairyLight, fairyLightShader } from "./fairyLight";
 import { grassPigmentShader, groundSurface } from "./groundSurface";
 import { referenceSeed, type Clearing } from "./worldSeed";
 
@@ -67,13 +67,14 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
   grass.material.onBeforeCompile = shader => {
     shader.uniforms.daylight=dayNight.uniform;
     shader.uniforms.imprintTime=turf.time;
-    shader.uniforms.fairyPosition={value:fairyPosition};
+    shader.uniforms.fairyPosition={value:fairyPosition};shader.uniforms.amberPosition={value:fairyLight.value.amber};
+    shader.uniforms.vigilHalo={value:fairyLight.value.halo};shader.uniforms.vigilBend={value:fairyLight.value.bend};
     // The tuft geometry has baked crease shading. Use its blade orientation
     // for two-sided transmission as the light passes across the field.
     shader.fragmentShader=daylightShader+shadowReceiver+'\nvarying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb*=tuftPigment*(daylight.ambient+daylight.direct*projectedKeyVisibility()*(.20+.60*skyDiffuse(abs(dot(normalize(tuftNormal),daylight.direction))))+tuftGlow);`);
-    shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite; attribute vec4 grassContact;\nuniform float imprintTime; uniform vec3 fairyPosition; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    shader.vertexShader=grassPigmentShader+daylightShader+fairyLightShader+'attribute vec2 bladePigment,grassSite; attribute vec4 grassContact;\nuniform float imprintTime; uniform vec3 fairyPosition,amberPosition; uniform vec4 vigilHalo,vigilBend; varying vec3 tuftNormal, tuftGlow, tuftPigment;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       // The oldest outer blades bleach first, particularly in a thinning clump.
       float tone=clamp(bladePigment.x+.28*(bladePigment.y-.65),0.,1.);
       vec2 leaf=grassSite;
@@ -82,7 +83,9 @@ export function createGround(scene: THREE.Scene, seed = referenceSeed, fairyPosi
       mat3 basis=mat3(instanceMatrix);
       vec3 scaleSq=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
       tuftNormal=normalize(mix(normalize(basis*(normal/scaleSq)),vec3(0.,1.,0.),.78*bent));
-      tuftGlow=fairyIrradiance(fairyPosition-(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz,tuftNormal);
+      vec3 leafAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+      tuftGlow=fairyIrradiance(fairyPosition-leafAt,tuftNormal)+amberIrradiance(amberPosition-leafAt,tuftNormal)
+        +haloIrradiance(vigilHalo,vigilBend,leafAt.xz-vigilHalo.xy,leafAt.y);
       #include <project_vertex>`);
     shader.uniforms.liftOpening={value:hatch};shader.uniforms.canvasClearing={value:canvasClearing};
     // Keep tuft origins, orientation and scale in their seeded instances.

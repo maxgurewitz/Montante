@@ -91,7 +91,9 @@ export class Fairy {
   private readonly outward=new T.Vector3();
   private readonly previous=new T.Vector3();
 
-  constructor() {
+  // Grows while the fairy watches over a fallen fighter who is being revived.
+  glow=1;
+  constructor(readonly amber=false) {
     this.root.name="Fairy companion";
     this.root.scale.setScalar(.70);
     this.root.add(this.body,this.halo);
@@ -117,6 +119,23 @@ export class Fairy {
         this.wings.push({pivot,side,hind});
       }
     }
+    if(amber)this.root.traverse(part=>{
+      if(!(part instanceof T.Mesh || part instanceof T.Sprite))return;
+      const material=part.material as T.Material;
+      if(material.userData.amber)return;
+      material.userData.amber=true;
+      const base=material.onBeforeCompile, key=material.customProgramCacheKey();
+      material.customProgramCacheKey=()=>key+"|amber";
+      // Trading red for blue turns every cool tone to its amber counterpart.
+      // Her skin is already warm, so only the cool dyes trade places.
+      const figure=part===this.figure.mesh;
+      material.onBeforeCompile=(shader,renderer)=>{
+        base.call(material,shader,renderer);
+        shader.fragmentShader=shader.fragmentShader.replace("#include <tonemapping_fragment>",
+          (figure ? "if(gl_FragColor.b>gl_FragColor.r)" : "")+`gl_FragColor.rgb=gl_FragColor.bgr*vec3(1.08,.80,.62);
+          #include <tonemapping_fragment>`);
+      };
+    });
   }
 
   reset(player: T.Vector3) {
@@ -184,7 +203,7 @@ export class Fairy {
   }
 
   update(dt: number, player: T.Vector3, travel: T.Vector2, fallen: boolean, gift?:T.Vector3, hover?:T.Vector3) {
-    this.halo.scale.setScalar(2.5 * dayNight.uniform.value.fairyGlowScale);
+    this.halo.scale.setScalar(2.5 * this.glow * dayNight.uniform.value.fairyGlowScale);
     this.time+=dt;
     if(this.touch)return this.touchShoulder(dt);
     const t=this.time, stride=fallen?0:Math.min(travel.length()/8,1);

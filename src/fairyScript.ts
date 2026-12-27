@@ -20,6 +20,8 @@ export const fairyWords = {
   noGifts: line("You’ve claimed every gift he carries.", "relief"),
   victory: line("The Chimera is slain!", "relief"),
   packLesson: line("Hear them? The packs come one after another. Each time a whole pack falls, I’ll come heal you."),
+  partnerDown: line("They’re down! Stand beside them, and I’ll wake them.", "alert"),
+  revived: line("Up you get! Stay close to each other.", "relief"),
   moveLesson: line("More are coming! Keep moving as you swing. Circle past their claws!"),
 };
 

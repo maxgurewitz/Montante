@@ -40,7 +40,7 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 ### Playing the game from a script
 
-`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. Set `CHROME_PATH` to choose another Chromium executable.
+`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/falls.mjs` checks falling, reviving and restarting, and `tools/qa/coop-boss.mjs 5` puts both fighters in front of a boss. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
 ### Writing fairy dialogue
 
@@ -63,6 +63,8 @@ Open [Footwork](https://maxgurewitz.github.io/Montante/qa/?fixture=footwork) and
 When aiming behind you in normal play, the fighter steps under the raised sword, cuts across the target and finishes facing it. The **Footwork** fixture keeps the original full spin for comparison.
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, **Minotaur heavy attack** to face a lone Minotaur that opens with a heavy horn attack, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
+
+Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter wears a bone cloak and hood and has an amber fairy. Each fighter has their own lift and gifts. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. The run ends when both are down. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 

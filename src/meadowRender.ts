@@ -150,7 +150,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     ${canvasPressShader}
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
-    struct Fairy { vec3 position; };
+    struct Fairy { vec3 position,amber; vec4 halo,bend; };
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
     attribute vec4 track;   // horizontal bend, last contact time, surviving height
@@ -248,7 +248,8 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       splash=vec4(load,(h-pigment.z)/(.025+.132*load),
         (crosswise+.30*axis.y)/(.37+.43*load),1.-smoothstep(.25,7.,since));
       irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
-        +occlusion*fairyIrradiance(fairy.position-p,vec3(0.,1.,0.));
+        +occlusion*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
+          +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y));
       light=tone*irradiance;
       vec4 mvPosition=viewMatrix*vec4(p,1.);
       gl_Position=projectionMatrix*mvPosition;
