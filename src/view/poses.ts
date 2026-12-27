@@ -167,6 +167,7 @@ function blendGrip(a: StanceRow, b: StanceRow, t: number, out: StanceRow) {
     out.swivels[i].opening = lerp(a.swivels[i].opening, b.swivels[i].opening, t);
   }
   out.armTime = b.armTime;
+  out.armStep = b.armStep;
 }
 const facing = new Quaternion();
 export class StanceTrack extends JointTrack {

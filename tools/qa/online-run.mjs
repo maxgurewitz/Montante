@@ -44,7 +44,7 @@ try {
   await o.step(12);
   const s = await both(g => g.state()), rooms = await both(g => o.room(g));
   gaps.sort((a, b) => a - b);
-  console.log(JSON.stringify({ wave: s.map(x => x.wave), mode: s.map(x => x.mode), kills: s.map(x => x.kills), health: s.map(x => x.me.health), boss: s[0].boss, ...seen,
+  console.log(JSON.stringify({ wave: s.map(x => x.wave), mode: s.map(x => x.mode), kills: s.map(x => x.kills), health: s.map(x => x.me.health), boss: s[0].boss && [s[0].boss.hp, s[0].boss.max], ...seen,
     gap: [.5, .95, 1].map(q => +(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))] ?? 0).toFixed(2)), late: o.late,
     rooms: rooms.map(({ ahead, strays, replays, played, longest }) => ({ ahead, strays, replays, played, longest })),
     played: Math.round(o.pair[0].time) + "s", took: Math.round((Date.now() - began) / 1000) + "s" }));

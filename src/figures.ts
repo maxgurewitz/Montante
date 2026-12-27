@@ -897,7 +897,7 @@ export class Figure {
       stance.gripTurns[i].copy(this.gripTurns[i]);stance.gripRolls[i]=this.gripRolls[i].value;
       held.pole.copy(pole);held.grip.copy(grip);held.opening=opening;
     }
-    stance.armTime=this.armTime;
+    stance.armTime=this.armTime;stance.armStep=this.armStep;
   }
   takeStance(stance:StanceRow) {
     this.restoreSwordHand();
@@ -913,6 +913,12 @@ export class Figure {
       swivel.pole.copy(pole);swivel.grip.copy(grip);swivel.opening=opening;
     }
     this.armTime=stance.armTime;
+    this.pace(stance.armStep);
+  }
+  // How far the arms and palms may turn in one step.
+  private pace(step:number) {
+    this.armStep=step;
+    for(const swivel of this.swivels)swivel.step=step;
   }
   // A fighter who has only just arrived has no last pose.
   forgetStance() {
@@ -921,6 +927,7 @@ export class Figure {
     for(const turn of this.gripTurns)turn.identity();
     for(const roll of this.gripRolls)roll.value=0;
     this.armTime=NaN;
+    this.pace(Infinity);
     this.setWhirlwindBlade(0);
   }
 
@@ -940,9 +947,8 @@ export class Figure {
     const load = swing < 0 ? 0 : Math.sin(Math.PI * a);
     if (!this.beast) {
       const elapsed=time-this.armTime;
-      this.armStep=elapsed>0 && elapsed<.12 ? elapsed*swivelRate : Infinity;
+      this.pace(elapsed>0 && elapsed<.12 ? elapsed*swivelRate : Infinity);
       this.armTime=time;
-      for(const swivel of this.swivels)swivel.step=this.armStep;
       this.swordsmanPose(
         time,
         speed,

@@ -60,8 +60,8 @@ export const idle = (): Input => ({ x: 0, z: 0, jump: false, view: plain, acts: 
 export const repeat = ({ x, z, jump, sight, view }: Input): Input => ({ x, z, jump, sight, view, acts: [] });
 
 // Both machines must feed the rules the same bits, so a number is rounded
-// before it is used, not only before it is sent.
-export const round = Math.fround;
+// before it is used, not only before it is sent. There is only one zero.
+export const round = (n: number) => Math.fround(n) + 0;
 const roundAll = (v: readonly [number, number, number]): [number, number, number] => [round(v[0]), round(v[1]), round(v[2])];
 export function settle(input: Input): Input {
   const { view } = input;

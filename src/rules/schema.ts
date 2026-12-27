@@ -137,7 +137,7 @@ export const heroJoints = 16;
 export class StanceRow extends struct({
   joints: fixed(group({ at: vec3(), turn: quat() }), heroJoints), bladeLength: num(1),
   gripTurns: fixed(quat(), 2), gripRolls: fixed(num(), 2),
-  swivels: fixed(group({ pole: vec3(), grip: quat(), opening: num(Math.PI) }), 2), armTime: num(NaN),
+  swivels: fixed(group({ pole: vec3(), grip: quat(), opening: num(Math.PI) }), 2), armTime: num(NaN), armStep: num(Infinity),
 }) {}
 export const Stance = component("Stance", StanceRow, fighters);
 
