@@ -231,13 +231,28 @@ game = memory ?? storedCopyIfNewerThanCheckpoint ?? build(checkpoint) ?? build(s
 | The server restarts mid-fight | Both browsers still have the game in memory. The first to reconnect sets the room's tick, and the other takes its copy if it is behind. |
 | A new device, or storage was cleared, and nobody else is connected | Nothing to continue from. The run is gone. |
 | A friend joins the waiting room | They take the host's copy. The server adds a `join` action to the input stream. |
-| "Play again" after both fall | The server names a new seed. Both browsers build the new run from it. |
+| "Play again" after both fall | The server adds an `again` action with a new seed to the input stream. The rules accept it only if the run is lost, and both browsers then build the new run from that seed. |
+
+The server can't see the game, so it can't check for itself that a run is lost before starting another. That is why "Play again" goes through the rules **(detail)**. It also means the server's tick is only a count of its decisions. The game's own clock restarts with a new run or a resumed checkpoint, and each browser remembers the difference. With every hash, a browser also reports which run it is in and how far along, which is how the server keeps `seed` and `progress` current.
 
 Asking for a copy: the browser replies on the reliable channel with its verified game and that game's tick, compressed, about 10 kB. The receiver loads it and then asks for decided ticks from there by confirming up to that tick. The server holds on to decided ticks from the moment it asks until the receiver has caught up.
 
 ## 9. Camera data
 
 The rules look at each player's camera in eight places, for example to bring enemies and bosses in from outside every player's view, to keep a lift in view, and to steer archers toward the clear side of the screen. So the camera is part of the input, and both browsers must feed the rules the same camera.
+
+| Use | What the camera decides | Where |
+| --- | --- | --- |
+| Enemies arriving | They appear outside every player's view. | `rules/enemies.ts`, spawn |
+| Bosses arriving | They walk in from just outside every view, down a visible lane. | `rules/entrance.ts` |
+| Ranged enemies | They come onto the screen before they throw or shoot. | `rules/enemies.ts`, `inView` |
+| Jackal archers | They work around toward the clearer side of the screen. | `rules/enemies.ts`, `archerLane` |
+| The gift lift | It rises in view and faces the camera. | `rules/gifts.ts` |
+| A partner walking in | They enter from just out of sight. | `rules/presence.ts`, `walkIn` |
+| The AI companion | It waits beside the player as seen on screen. | `rules/companion.ts` |
+| Wheellock practice | Targets line up ahead of the camera. | `rules/enemies.ts`, `spawnPistolRanks` |
+
+None of these touch sword contact, movement or damage.
 
 Today the full camera rides in every input: 36 of its 51 bytes. Repeating inputs in packets would multiply that. The change:
 
@@ -331,6 +346,8 @@ Order of work, data first:
 5. **Backup copy every 5 seconds** in `localStorage`, about 105 kB (section 10).
 6. **A self-signed certificate for local play**, with its fingerprint served to the page (section 7).
 7. **Player two takes player one's copy** on a mismatch, with no attempt to find out who was right (section 11).
+8. **"Play again" as an action that the rules accept or ignore**, and the server's tick as a plain count of decisions (section 8).
+9. **"Stopped"** means no movement, no leap and no one-off actions (section 5).
 
 ## 17. Where the ideas come from
 
@@ -355,3 +372,5 @@ Mine, without a reference: the copy kept in browser storage across a reload, "fu
 | Game data down to each player today | 3.3 kB/s | Measured |
 | Server in this design, per game | A few kB | Estimate, to be measured |
 | Game data down to each player in this design | About 2.5 kB/s, plus per-packet overhead | Estimate, to be measured |
+
+Building notes, with the code map and the traps, are in [online-build-notes.md](online-build-notes.md).
