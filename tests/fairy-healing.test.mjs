@@ -1,22 +1,24 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, PerspectiveCamera, Vector2, Vector3 } from "three";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, Fairy, FairyHealing;
+let rules, Fairy, FairyHealing;
 before(async () => {
-  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ Fairy } = await server.ssrLoadModule("/src/fairy.ts"));
-  ({ FairyHealing } = await server.ssrLoadModule("/src/fairyHealing.ts"));
+  rules = await openRules();
+  ({ Fairy } = await rules.load("/src/fairy.ts"));
+  ({ FairyHealing } = await rules.load("/src/fairyHealing.ts"));
   const gradient = () => ({ addColorStop() { } });
   const context = {
     createRadialGradient: gradient, createLinearGradient: gradient, save() { }, clip() { },
     translate() { }, scale() { }, fill() { }, fillRect() { }, stroke() { }, beginPath() { }, ellipse() { }, fill() { }, restore() { }
   };
-  globalThis.document = { createElement: () => ({ getContext: () => context }) };
+  // Pictures never finish loading here.
+  const picture = { addEventListener() { } };
+  globalThis.document = { createElement: () => ({ getContext: () => context }), createElementNS: () => picture };
   globalThis.Path2D = class { };
 });
-after(async () => { delete globalThis.document; delete globalThis.Path2D; await server?.close(); });
+after(async () => { delete globalThis.document; delete globalThis.Path2D; await rules?.close(); });
 
 function rig() {
   const root = new Group(), torso = new Group(), fairy = new Fairy();
@@ -37,6 +39,14 @@ function rig() {
   fairy.reset(root.position);
   const healing = new FairyHealing(fairy, root);
   return { root, torso, fairy, healing };
+}
+// The fighter whose health the rules refill.
+function patient() {
+  const { Game, setInputs, idle, layRun, fighterIn } = rules;
+  new Game().enter();
+  setInputs([idle()]);
+  layRun({ seed: 3, players: 1 });
+  return fighterIn(0);
 }
 
 test("the close and gameplay fairy share a continuous posed mesh and valid joint bindings", () => {
@@ -69,7 +79,7 @@ test("the close and gameplay fairy share a continuous posed mesh and valid joint
 });
 
 test("the fairy heals 36 before each boss and 12 after other regular waves, capped at full health", async () => {
-  const { waveHealTarget } = await server.ssrLoadModule("/src/waves.ts");
+  const { waveHealTarget } = await rules.load("/src/waves.ts");
   for (const wave of [4, 9, 14, 19]) {
     assert.equal(waveHealTarget(wave, 38, 100), 74);
     assert.equal(waveHealTarget(wave, 85, 100), 100);
@@ -84,21 +94,31 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
     ["wave", 38, 50, 2.125, 30], ["wave", 38, 74, 2.125, 60], ["wave", 96, 100, 2.125, 60],
     ["boss", 35, 100, 2.5, 60], ["boss", 25, 100, 2.5, 15],
   ]) {
-    const { root, torso, fairy, healing } = rig();
-    healing.start(hp, target, encounter);
+    const { root, torso, fairy, healing } = rig(), f = patient();
+    f.health = hp;
+    rules.startRefill(f, encounter, target);
     const dt = 1 / hz, travel = new Vector2(6, 1), tip = new Vector3();
     let current = hp, approach = 0, contact = 0, frames = 0, peakLight = 0;
-    while (healing.active && frames++ < 5 * hz) {
+    while (f.refill && frames++ < 5 * hz) {
       root.position.x += travel.x * dt; root.position.z += travel.y * dt;
       root.rotation.y += 1.7 * dt; torso.rotation.z = .19 * Math.sin(frames * dt * 9);
-      const seconds = fairy.update(dt, root.position, travel, false);
-      const next = healing.update(seconds);
+      // As in the game, a frame is drawn from what the rules have just done.
+      rules.stepRefill(f, dt);
+      healing.send(f.refill);
+      // On the last step the refill is over before she is drawn.
+      const seconds = fairy.update(dt, root.position, travel, false) || (f.refill ? 0 : dt), next = f.health;
+      healing.show(f.refill);
       if (!seconds) {
         approach += dt;
-        assert.equal(next, undefined);
+        assert.equal(next, hp);
         assert.ok(!healing.sparks.visible && healing.sparks.material.uniforms.light.value === 0);
       } else {
-        assert.ok(fairy.figure.fingertips(tip).distanceTo(fairy.contactPoint) < 1e-7);
+        if (f.refill) {
+          assert.ok(fairy.figure.fingertips(tip).distanceTo(fairy.contactPoint) < 1e-7);
+          // The first glint burns in her hand, not where it was a frame ago.
+          const glint = new Vector3().fromBufferAttribute(healing.sparks.geometry.getAttribute("center"), 0);
+          assert.ok(glint.distanceTo(tip.setY(tip.y + .015)) < 1e-6);
+        }
         contact += seconds;
         assert.ok(next > current && next <= target);
         assert.equal(healing.sparks.visible, next < target);
@@ -106,7 +126,9 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
         peakLight = Math.max(peakLight, healing.sparks.material.uniforms.light.value);
       }
     }
-    assert.ok(Math.abs(approach - 1.26) < dt + .01);
+    assert.ok(Math.abs(approach - 1.45) < dt + .01);
+    // Adding up sixtieths of a second is only right to the last few digits.
+    contact = Number(contact.toFixed(9));
     assert.ok(contact >= duration && contact < duration + dt);
     assert.equal(current, target);
     assert.equal(peakLight, 1);
@@ -116,17 +138,27 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
 });
 
 test("full vitality, death, and interrupted healing leave no pending refill or light", () => {
-  const { root, fairy, healing } = rig(), travel = new Vector2();
+  const { root, fairy, healing } = rig(), f = patient(), travel = new Vector2();
+  const step = seconds => {
+    rules.stepRefill(f, seconds);
+    healing.send(f.refill);
+    const touch = fairy.update(seconds, root.position, travel, false);
+    healing.show(f.refill);
+    return touch;
+  };
   for (const hp of [0, 100]) {
-    healing.start(hp, 100, "boss");
-    assert.equal(healing.active, false);
+    f.health = hp;
+    rules.startRefill(f, "boss", 100);
+    assert.equal(f.refill, undefined);
   }
-  healing.start(40, 52, "wave");
-  for (let i = 0; i < 20; i++)healing.update(fairy.update(.09, root.position, travel, false));
+  f.health = 40;
+  rules.startRefill(f, "wave", 52);
+  for (let i = 0; i < 20; i++) step(.09);
   assert.equal(healing.sparks.visible, true);
-  healing.finish();
-  assert.equal(fairy.update(.15, root.position, travel, false), 0);
-  assert.equal(healing.update(.15), undefined);
+  rules.finishRefill(f);
+  const { health } = f;
+  assert.equal(step(.15), 0);
+  assert.equal(f.health, health);
   assert.equal(healing.sparks.visible, false);
   assert.equal(healing.sparks.material.uniforms.light.value, 0);
 });

@@ -1,22 +1,87 @@
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
 import { Box3, Frustum, Matrix4, PerspectiveCamera, Plane, Scene, Sphere, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, Chimera, LionContact;
+let rules, Chimera, ChimeraHead, ChimeraLeap, LionContact, PoseTrack, upright;
 before(async () => {
   // Load the actual actor, including its skeleton and contact solver.
   // These tests advance combat without drawing or reading texture pixels.
   mock.method(TextureLoader.prototype, "load", () => new Texture());
-  server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: "custom" });
-  ({ Chimera } = await server.ssrLoadModule("/src/chimera.ts"));
-  ({ LionContact } = await server.ssrLoadModule("/src/chimeraSweep.ts"));
+  rules = await openRules();
+  ({ Chimera, ChimeraHead } = await rules.load("/src/chimera.ts"));
+  ({ ChimeraLeap } = await rules.load("/src/chimeraTactics.ts"));
+  ({ LionContact } = await rules.load("/src/chimeraSweep.ts"));
+  ({ PoseTrack, upright } = await rules.load("/src/view/poses.ts"));
+  // The columns are laid out with the first game, and a Chimera points at them.
+  new rules.Game().enter();
 });
-after(async () => { mock.restoreAll(); await server?.close(); });
+after(async () => { mock.restoreAll(); await rules?.close(); });
+
+let ticks = 0;
+const wait = seconds => rules.setTime(ticks += seconds * rules.ticksPerSecond);
+function newGame() {
+  ticks = 0;
+  new rules.Game().enter();
+  rules.setInputs([rules.idle()]);
+  rules.layRun({ seed: 1, players: 1, fixture: "chimera" });
+}
+
+// The Chimera of a new game: the bare one that the rules move, standing at the
+// origin. All it remembers is in columns, and these are the names that the
+// tests know them by. `hears` has a listener for each cue a test cares about.
+const columns = { state: "state", timer: "timer", attackHead: "attackHead", lionMove: "move", lead: "lead",
+  stagger: "stagger", landingStagger: "landingStagger", movingSpeed: "movingSpeed" };
+function beast(hears = {}, { entrance = false } = {}) {
+  newGame();
+  const rig = rules.raiseChimera(new Vector3(), 0);
+  // Most of these fights are already under way.
+  if (!entrance) rules.ChimeraEntrance.remove(rules.chimera);
+  rules.listen((name, args) => hears[name]?.(...args));
+  let bound, timer;
+  return Object.create(rig, {
+    ...Object.fromEntries(Object.entries(columns).map(([name, column]) =>
+      [name, { get: () => rig.mind[column], set(value) { rig.mind[column] = value; } }])),
+    headHp: { get: () => [0, 1, 2].map(i => rules.Health.get(rules.headAt(i))?.left ?? 0) },
+    // Every bound is written in the same row. Give each one an object of its
+    // own, so a test can tell the next from the last, and look back at it.
+    locomotionLeap: { get() {
+      const { leap } = rig;
+      if (!leap) return bound = undefined;
+      const { kind, start, end, yaw, landingYaw } = leap;
+      if (!bound || rig.mind.timer < timer || bound.kind !== kind || !bound.start.equals(start) || !bound.end.equals(end) ||
+        bound.yaw !== yaw || bound.landingYaw !== landingYaw) bound = new ChimeraLeap(kind, start, end, yaw, landingYaw);
+      timer = rig.mind.timer;
+      return bound;
+    } },
+    // One tick, of any length. The next one finds the beast in its columns.
+    update: { value(dt, ...prey) {
+      wait(dt);
+      const hit = rig.update(dt, ...prey);
+      rig.keep();
+      rig.recall();
+      return hit;
+    } },
+    wound: { value(hit, damage, blow, a, b, shared, source = "sword") {
+      return ChimeraHead[rules.woundChimera(hit, damage, blow, a, b, shared, source, rules.fighterAt(0), rules.nextStrike())];
+    } },
+    dispose: { value() { rules.listen(undefined); rules.dismissChimera(); } },
+  });
+}
+
+// The copy that the screen draws takes over the pose of the bare one, and adds
+// what only a player sees.
+function dress(shown, boss, dt = 0, prey, onBreath) {
+  const track = new PoseTrack(shown.joints.length);
+  track.take(boss.joints);
+  track.lay(shown.joints, 1);
+  upright(shown.root);
+  shown.dress(dt, prey, onBreath);
+}
 
 test("boss lock frames the fighter and animated heads through flanks, leaps and retreats", async () => {
-  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
-  const boss=new Chimera(), lock=new BossCamera(), player=new Vector3(8,0,-3);
+  const {BossCamera,bossZoom}=await rules.load("/src/bossCamera.ts");
+  const boss=beast(), lock=new BossCamera(), player=new Vector3(8,0,-3);
   const torso=new Vector3(), heads=[new Vector3(),new Vector3(),new Vector3()];
   try {
     for(const aspect of [844/390,390/844,16/9]){
@@ -49,8 +114,8 @@ test("boss lock frames the fighter and animated heads through flanks, leaps and 
 });
 
 test("boss lock keeps a sprinting fighter readable as the gap grows and the phone rotates", async () => {
-  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
-  const boss=new Chimera(), lock=new BossCamera(), player=new Vector3(480,0,-260);
+  const {BossCamera,bossZoom}=await rules.load("/src/bossCamera.ts");
+  const boss=beast(), lock=new BossCamera(), player=new Vector3(480,0,-260);
   const camera=new PerspectiveCamera(46,390/678,.12,200);
   const target=player.clone().add(new Vector3(0,.5,-1.1));
   camera.position.copy(player).add(new Vector3(0,12.5,8.4));
@@ -74,18 +139,26 @@ test("boss lock keeps a sprinting fighter readable as the gap grows and the phon
   } finally {boss.dispose();}
 });
 
+// What a player's screen tells the rules about its camera.
+const seenBy = (camera, look, yaw) => ({ ...rules.idle(), view: { eye: camera.position.toArray(), look: look.toArray(),
+  fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw } });
+
 test("a boss enters just outside the view when a sprint opens up the ground ahead", async () => {
-  const {placeBossOffscreen}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const {bossEntrance}=await rules.load("/src/rules/entrance.ts");
   const player=new Vector3(480,0,-260), entry=new Vector3(), radius=7.2;
+  newGame();
+  rules.fighterIn(0).at.copy(player);
   for(const aspect of [390/678,844/390,16/9]){
     const camera=new PerspectiveCamera(46,aspect,.12,200);
     camera.zoom=Math.max(1,aspect)*.84;camera.updateProjectionMatrix();
     for(const yaw of [0,1.63,-2.1]){
       const behind=new Vector3(Math.sin(yaw),0,Math.cos(yaw));
       camera.position.copy(player).addScaledVector(behind,11).y=12;
-      camera.lookAt(player.clone().addScaledVector(behind,-4));camera.updateMatrixWorld();
+      const look=player.clone().addScaledVector(behind,-4);
+      camera.lookAt(look);camera.updateMatrixWorld();
       const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      const facing=placeBossOffscreen(entry,player,yaw,frustum,radius);
+      rules.setInputs([seenBy(camera,look,yaw)]);
+      const facing=bossEntrance(entry,radius,12,false);
       assert.ok(!frustum.intersectsSphere(new Sphere(entry,radius)));
       assert.ok(entry.distanceTo(player)<=30);
       const toPlayer=player.clone().sub(entry).normalize();
@@ -94,30 +167,45 @@ test("a boss enters just outside the view when a sprint opens up the ground ahea
   }
 });
 
-test("a Chimera prefers an unobstructed walk-in while staying offscreen",async()=>{
-  const {placeBossOffscreen}=await server.ssrLoadModule("/src/bossCamera.ts");
+test("a Chimera prefers an unobstructed walk-in while staying offscreen",async t=>{
+  const {bossEntrance}=await rules.load("/src/rules/entrance.ts");
+  const {giveLuck}=await rules.load("/src/rules/luck.ts");
   const camera=new PerspectiveCamera(46,390/844,.12,200);
   camera.position.set(0,12.5,8.4);
-  camera.lookAt(0,.5,-1.1);
+  const look=new Vector3(0,.5,-1.1);
+  camera.lookAt(look);
   camera.updateMatrixWorld();
   const frustum=new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-  const entry=new Vector3(),tree={key:"0,0",mesh:{position:new Vector3(-3.65,0,-1.35),scale:new Vector3(.88,.88,.88)}};
-  placeBossOffscreen(entry,new Vector3(),0,frustum,7.2,Chimera.entryDistance,[tree]);
-  assert.ok(entry.x>=0 && entry.length()>=Chimera.entryDistance-.001);
-  assert.ok(!frustum.intersectsSphere(new Sphere(entry,7.2)));
+  const entry=new Vector3(),tree={x:-3.65,z:-1.35,scale:.88};
+  newGame();
+  rules.fighterIn(0).at.set(0,0,0);
+  rules.setInputs([seenBy(camera,look,0)]);
+  const wood=t.mock.method(rules.wood,"standing",()=>[tree]);
+  // Dice decide which flank it looks at first. The open lane wins either way.
+  for(let seed=0;seed<8;seed++){
+    giveLuck(rules.arena,seed,0);
+    bossEntrance(entry,7.2,Chimera.entryDistance);
+    assert.ok(entry.x>=0 && entry.length()>=Chimera.entryDistance-.001);
+    assert.ok(!frustum.intersectsSphere(new Sphere(entry,7.2)));
+  }
+  assert.ok(wood.mock.callCount());
 });
 
 for(const hz of [24,60])test("the Chimera walks, watches, roars once and only then attacks at "+hz+" Hz",()=>{
   const cues=[],steps=[],roars=[];
-  const boss=new Chimera((p,kind)=>steps.push(kind),(name,stage)=>cues.push([name,stage]));
-  const player=new Vector3(0,0,-Chimera.entryDistance);
-  let stop, muzzleHeight, lifted=false, opened=false, firstHit;
-  try {
-    boss.beginEntrance((point,node)=>{
+  const boss=beast({
+    chimeraPaw:(p,kind)=>steps.push(kind),
+    chimeraAttack:(name,stage)=>cues.push([name,stage]),
+    chimeraRoar(point,skin){
+      const node=boss.meshAt(skin).parent;
       assert.equal(node,boss.heads[0].node);
       assert.ok(point.distanceTo(node.getWorldPosition(new Vector3()))<1e-6);
       roars.push(boss.entrance.still);
-    });
+    },
+  },{entrance:true});
+  const player=new Vector3(0,0,-Chimera.entryDistance);
+  let stop, muzzleHeight, lifted=false, opened=false, firstHit;
+  try {
     for(let tick=0;tick<12*hz;tick++){
       const hit=boss.update(1/hz,player);
       if(hit){firstHit=hit;break;}
@@ -146,10 +234,9 @@ for(const hz of [24,60])test("the Chimera walks, watches, roars once and only th
 });
 
 test("striking during the Chimera's stare interrupts it without restarting the entrance",()=>{
-  const boss=new Chimera(), player=new Vector3(0,0,-10);
   let roars=0;
+  const boss=beast({chimeraRoar:()=>roars++},{entrance:true}), player=new Vector3(0,0,-10);
   try{
-    boss.beginEntrance(()=>roars++);
     for(let i=0;i<45;i++){
       player.x+=.07;
       boss.update(1/60,player);
@@ -165,7 +252,7 @@ test("striking during the Chimera's stare interrupts it without restarting the e
 });
 
 function duel(range, seconds) {
-  const boss = new Chimera();
+  const boss = beast();
   const player = new Vector3(0, 0, -range);
   const radial = new Vector3(), impulse = new Vector3();
   const hits = [], bounds = [];
@@ -207,7 +294,7 @@ test("a swordsman holding ground gets lion contacts and lateral bounds in both d
 });
 
 test("the lion's upper and lower canines occupy separate volumes and occlude on the bite", () => {
-  const boss = new Chimera();
+  const boss = beast();
   try {
     const skull = boss.heads[0].mesh, mandible = boss.jaws.get(0).mesh;
     function canine(mesh, upper) {
@@ -246,26 +333,26 @@ test("the ram can open at range and the lion fights after the gap closes", () =>
 });
 
 test("every chimera contact carries its stagger tier and a world-space attack direction", async () => {
-  const { bossStagger, heavyAttacks } = await server.ssrLoadModule("/src/heavyAttack.ts");
-  const { Figure } = await server.ssrLoadModule("/src/figures.ts");
-  const { PlayerKnockdown } = await server.ssrLoadModule("/src/playerKnockdown.ts");
+  const { bossStagger, heavyAttacks } = await rules.load("/src/heavyAttack.ts");
+  const { Figure } = await rules.load("/src/figures.ts");
+  const { PlayerKnockdown } = await rules.load("/src/playerKnockdown.ts");
   for (const [move, side, range, expected] of [
     ["charge", 0, 10, heavyAttacks.charge], ["bite", 0, 6.3, heavyAttacks.pounce],
     ["swipe", 0, 1.55, bossStagger], ["sweep", 1.7, 3, bossStagger], ["serpent", 0, -3, bossStagger],
   ]) {
     const cues = [];
-    const boss = new Chimera(undefined, (attack, stage, point) => {
+    const boss = beast({ chimeraAttack(attack, stage, point) {
       const head = boss.heads[boss.attackHead].node.getWorldPosition(new Vector3());
       assert.ok(head.distanceTo(point)<1e-5);
       cues.push([attack, stage]);
-    });
+    } });
     const player = new Vector3(side, 0, -range);
     try {
       // Rotate the entire encounter to catch impulses accidentally expressed in local space.
       boss.root.rotation.y = .81;
       player.applyAxisAngle(new Vector3(0, 1, 0), boss.root.rotation.y);
       boss.timer = .8;
-      if (move === "serpent") boss.headHp[0] = boss.headHp[1] = 0;
+      if (move === "serpent") for (const head of [0, 1]) behead(head);
       let contact;
       for (let tick = 0; !contact && tick < 300; tick++) contact = boss.update(1/60, player);
       assert.ok(contact, move);
@@ -305,6 +392,9 @@ test("every chimera contact carries its stagger tier and a world-space attack di
   }
 });
 
+// Take a head out of the fight without a blow.
+const behead = head => rules.Health.remove(rules.headAt(head));
+
 function cut(boss, mesh, head, damage = 1, newSwing = true, source = "sword") {
   const point = mesh.getWorldPosition(new Vector3());
   const triangle = new Triangle(point, point.clone().add(new Vector3(.12, 0, 0)), point.clone().add(new Vector3(0, .12, .03)));
@@ -314,14 +404,20 @@ function cut(boss, mesh, head, damage = 1, newSwing = true, source = "sword") {
 
 test("later Chimeras reuse the uploaded skin and start with their own intact rig", () => {
   const first = new Chimera();
+  const boss = beast({ chimeraWound: (_by, { skin, cut, blow, damage }) => first.slash(skin, cut, blow, damage) });
+  dress(first, boss);
   const surfaces = first.bones.map(({node}) => node.children[0]);
   const disposed = [];
   const observe = event => disposed.push(event.target);
   for (const mesh of surfaces) mesh.geometry.addEventListener("dispose", observe);
   try {
-    cut(first, first.heads[0].mesh, 0, first.headHp[0]);
-    assert.equal(first.headHp[0], 0);
+    cut(boss, boss.heads[0].mesh, 0, boss.headHp[0]);
+    assert.equal(boss.headHp[0], 0);
+    assert.ok(first.heads[0].mesh.material.defines.ENEMY_WOUNDS);
+    rules.listen(undefined);
+    rules.raiseChimera(new Vector3(), 0);
     const second = new Chimera();
+    dress(second, boss);
     try {
       for (const [i, {node}] of second.bones.entries()) {
         assert.equal(node.children[0].geometry, surfaces[i].geometry);
@@ -329,10 +425,11 @@ test("later Chimeras reuse the uploaded skin and start with their own intact rig
       }
       assert.equal(second.hp, second.maximum);
       assert.equal(second.heads[0].mesh.material.defines.ENEMY_WOUNDS, undefined);
-      assert.notEqual(second.legs[0].load, first.legs[0].load);
+      assert.notEqual(second.legs[0].splay, first.legs[0].splay);
       assert.notEqual(second.mane.offsets[0], first.mane.offsets[0]);
     } finally { second.dispose(); }
   } finally {
+    boss.dispose();
     first.dispose();
     for (const mesh of surfaces) mesh.geometry.removeEventListener("dispose", observe);
   }
@@ -340,16 +437,16 @@ test("later Chimeras reuse the uploaded skin and start with their own intact rig
 });
 
 test("the ram tracks across a stationary shoulder, keeps its poll seated and yields to a landing", async () => {
-  const { ramJoint, ramHeadCenter, ramLip } = await server.ssrLoadModule("/src/chimeraRam.ts");
+  const { ramJoint, ramHeadCenter, ramLip } = await rules.load("/src/chimeraRam.ts");
   for (const hz of [30,120]) {
-    const boss = new Chimera();
+    const boss = beast();
     try {
       assert.equal(boss.maximum,44.8);
       assert.deepEqual(boss.headHp,[15.4,18.2,11.2]);
       const neck=boss.necks[1].node, skull=boss.heads[1].node;
       const at=new Vector3(-5,0,-4), socket=ramJoint.clone().sub(ramHeadCenter);
       const pose=()=>{
-        boss.time+=1/hz;
+        wait(1/hz);
         boss.pose(1/hz,0,0,0,at);
         assert.ok(neck.localToWorld(ramJoint.clone()).distanceTo(skull.localToWorld(socket.clone()))<1e-6);
       };
@@ -371,7 +468,7 @@ test("the ram tracks across a stationary shoulder, keeps its poll seated and yie
       for(let i=0;i<Math.round(hz*.14);i++)pose();
       assert.ok(falling>before+.025 && neck.rotation.x<falling-.035);
       cut(boss,boss.heads[1].mesh,1,18.2);
-      assert.ok(boss.hanging.has(1) && !boss.dead);
+      assert.ok(boss.hangs(1) && !boss.dead);
       assert.equal(boss.headHp[1],0);
     } finally { boss.dispose(); }
   }
@@ -380,7 +477,7 @@ test("the ram tracks across a stationary shoulder, keeps its poll seated and yie
 test("left and right bounds keep their landing and paw contacts when the target reverses", () => {
   for (const hz of [30, 60, 120]) for (const side of [-1, 1]) {
     const contacts = [];
-    const boss = new Chimera((_p, kind) => contacts.push(kind));
+    const boss = beast({ chimeraPaw: (_p, kind) => contacts.push(kind) });
     const target = new Vector3(0, 0, -5.1);
     try {
       let leap, crossing, landed = false;
@@ -407,7 +504,7 @@ test("left and right bounds keep their landing and paw contacts when the target 
 
 test("repeated blows still force a retreat, and losing the lion changes the available follow-up", () => {
   for (const disableLion of [false, true]) {
-    const boss = new Chimera(), player = new Vector3(0, 0, -3.7);
+    const boss = beast(), player = new Vector3(0, 0, -3.7);
     try {
       boss.update(1 / 60, player);
       if (disableLion) cut(boss, boss.heads[0].mesh, 0, boss.headHp[0]);
@@ -433,7 +530,7 @@ const attackTargets = [
 
 test("a Chimera with a dead serpent bounds away from rear pressure and lands facing its attacker",()=>{
   for(const hz of [30,120]) for(const ramOnly of [false,true]){
-    const boss=new Chimera(), player=new Vector3(.4,0,3.3);
+    const boss=beast(), player=new Vector3(.4,0,3.3);
     try {
       boss.update(1/hz,player);
       if(ramOnly)cut(boss,boss.heads[0].mesh,0,boss.headHp[0]);
@@ -465,7 +562,7 @@ test("a Chimera with a dead serpent bounds away from rear pressure and lands fac
 
 test("sword hits recoil and wound the Chimera while each attack winds up and strikes", () => {
   for (const [move, x, z] of attackTargets) {
-    const cues = [], boss = new Chimera(undefined, (name, stage) => cues.push([name, stage]));
+    const cues = [], boss = beast({ chimeraAttack: (name, stage) => cues.push([name, stage]) });
     const player = new Vector3(x, 0, z), phases = [];
     try {
       boss.timer = .8;
@@ -478,7 +575,7 @@ test("sword hits recoil and wound the Chimera while each attack winds up and str
         const hp = boss.hp, age = boss.timer, head = boss.attackHead;
         const paw = boss.legs.find(l => !l.rear && Math.sign(l.hip.position.x) === boss.lead).paw;
         cut(boss, paw.children[0], undefined, 3);
-        assert.ok(boss.flinches.has(paw));
+        assert.ok(boss.flinches.some(f => boss.joints[f.joint] === paw));
         const headHp = boss.headHp[head];
         cut(boss, boss.heads[head].mesh, head, 1, false);
         assert.equal(boss.headHp[head], headHp - 1);
@@ -497,7 +594,7 @@ test("sword hits recoil and wound the Chimera while each attack winds up and str
 
 test("a jump slam interrupts a tell or released attack, even during the lion's pounce", () => {
   for (const [move, x, z] of attackTargets) for (const phase of ["wind", "rush"]) {
-    const boss = new Chimera(), player = new Vector3(x, 0, z);
+    const boss = beast(), player = new Vector3(x, 0, z);
     try {
       boss.timer = .8;
       for (let i = 0; i < 220 && boss.state !== phase; i++) boss.update(1/60, player);
@@ -516,7 +613,7 @@ test("a jump slam interrupts a tell or released attack, even during the lion's p
 });
 
 test("a sword cut can disable the attacking head while losing another head leaves its attack live", () => {
-  const boss = new Chimera(), player = new Vector3(0, 0, -1.55);
+  const boss = beast(), player = new Vector3(0, 0, -1.55);
   try {
     boss.timer = .8;
     boss.update(1/60, player);
@@ -531,7 +628,7 @@ test("a sword cut can disable the attacking head while losing another head leave
 });
 
 function firstLionAttack(range, side, move, motion, hz) {
-  const boss = new Chimera(), player = new Vector3(side, 0, -range);
+  const boss = beast(), player = new Vector3(side, 0, -range);
   const dt = 1 / hz, hits = [];
   let yawAtTakeoff, committed = false;
   try {
@@ -597,7 +694,7 @@ test("contacts between frames require a live attack and overlap with the player'
 });
 
 test("the full serpent shares one head pool, including neck seams and follow-through hits", () => {
-  const boss = new Chimera();
+  const boss = beast();
   const serpent = 2;
   function sweep(mesh, x, z) {
     const at = (dx, dy) => mesh.localToWorld(new Vector3(x + dx, dy, z));
@@ -643,9 +740,9 @@ test("the full serpent shares one head pool, including neck seams and follow-thr
 });
 
 test("a physical bend travels both ways from the cut and settles with its root planted", async () => {
-  const { SerpentSpine } = await server.ssrLoadModule("/src/chimeraDynamics.ts");
+  const { SerpentSpine } = await rules.load("/src/chimeraDynamics.ts");
   for (const hz of [30, 60, 120]) for (const sign of [-1, 1]) {
-    const spine = new SerpentSpine(12, .6);
+    const spine = new SerpentSpine(12, .6, new rules.SerpentChain());
     spine.goals.forEach((p, i) => p.set(i * .6, 2, 0));
     spine.reset();
     spine.strike(5, new Vector3(3.54, 2, 0), new Vector3(0, 0, sign), .85);
@@ -672,8 +769,17 @@ test("a physical bend travels both ways from the cut and settles with its root p
 
 test("a lethal Chimera cut reveals a three-headed skeleton in the fallen pose before it blows away", () => {
   for (const target of ["tail", "torso", "jaw", "leg", "ram"]) {
-    const scene = new Scene(), actor = new Chimera();
-    scene.add(actor.root);
+    const scene = new Scene(), shown = new Chimera();
+    scene.add(shown.root);
+    let corpse;
+    const actor = beast({
+      chimeraWound: (_by, { skin, cut, blow, damage }) => shown.slash(skin, cut, blow, damage),
+      // The bare skeleton still stands in its last pose while this is heard.
+      chimeraFell(_by, struck, skin, velocity) {
+        dress(shown, actor);
+        corpse = shown.createCorpse(scene, { ...struck, sweep: [a, b] }, velocity, shown.meshAt(skin));
+      },
+    });
     actor.root.position.set(23, 0, -6);
     actor.update(1 / 60, new Vector3(25, 0, -4));
     const mesh = target === "tail" ? actor.tail[5].mesh : target === "jaw" ? actor.jaws.get(0).mesh :
@@ -687,7 +793,8 @@ test("a lethal Chimera cut reveals a three-headed skeleton in the fallen pose be
       travel:new Vector3(1, -.16, 0).normalize(), speed:24, edgeSide:1, edgeFraction:.7 };
     actor.wound({ point,mesh }, actor.hp, blow, a, b, true);
     assert.ok(actor.dead);
-    const corpse = actor.createCorpse(scene, blow, mesh);
+    // The blade's follow-through has already ended.
+    rules.stepChimera(1 / 60);
     try {
       assert.ok(corpse.caps.length > 0, target);
       assert.ok(corpse.blood.outlets.length >= 2);
@@ -737,13 +844,13 @@ test("a lethal Chimera cut reveals a three-headed skeleton in the fallen pose be
       assert.deepEqual(rest.array, settled);
       assert.equal(corpse.remains.position.y, 0);
       assert.equal(corpse.update(1.2), false);
-    } finally { corpse.dispose(); }
+    } finally { corpse.dispose(); actor.dispose(); }
     assert.equal(scene.children.length, 0);
   }
 });
 
 test("ordinary enemy remains still use the finite sword sweep and release their scene objects", async () => {
-  const {Figure, DeathFX} = await server.ssrLoadModule("/src/figures.ts");
+  const {Figure, DeathFX} = await rules.load("/src/figures.ts");
   const scene = new Scene(), wolf = new Figure(true, 3);
   scene.add(wolf.root);
   wolf.root.updateWorldMatrix(true, true);
@@ -764,7 +871,7 @@ test("ordinary enemy remains still use the finite sword sweep and release their 
 });
 
 test("the posed chimera blocks a swept fighter at both flanks and lets a leap clear its body", () => {
-  const boss = new Chimera();
+  const boss = beast();
   try {
     for (const yaw of [0, .78, Math.PI]) {
       boss.root.position.set(37, 0, -65);
@@ -806,12 +913,12 @@ test("the posed chimera blocks a swept fighter at both flanks and lets a leap cl
 });
 
 test("each living eye follows the fighter in skull space, and a killed head holds its last gaze", () => {
-  const boss = new Chimera();
+  const shown = new Chimera(), boss = beast({ chimeraWound: (_by, { skin, cut, blow, damage }) => shown.slash(skin, cut, blow, damage) });
   boss.root.position.set(14,0,-31);
   boss.root.rotation.y = 1.25;
-  const snapshot = i => boss.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>q.toArray());
-  const looks = i => boss.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>new Vector3(0,0,1).applyQuaternion(q));
-  for(const {mesh} of boss.heads){
+  const snapshot = i => shown.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>q.toArray());
+  const looks = i => shown.heads[i].mesh.material.uniforms.eyeRotation.value.map(q=>new Vector3(0,0,1).applyQuaternion(q));
+  for(const {mesh} of shown.heads){
     const {finish,radii}=mesh.geometry.attributes;
     const globes=Array.from({length:finish.count},(_,i)=>i).filter(i=>finish.getX(i)===-6);
     assert.equal(globes.length,2);
@@ -823,6 +930,7 @@ test("each living eye follows the fighter in skull space, and a killed head hold
       const target=skull.localToWorld(new Vector3(side*3,.15,-2.3));
       target.y-=1.36;
       boss.update(1/60,target);
+      dress(shown,boss,1/60,target);
     }
   }
   try {
@@ -839,13 +947,13 @@ test("each living eye follows the fighter in skull space, and a killed head hold
     const last=snapshot(head), other=snapshot(0);
     approach(0,-1);
     assert.deepEqual(snapshot(head),last);
-    assert.equal(mesh.material.uniforms.eyeLife.value,0);
+    assert.equal(shown.heads[head].mesh.material.uniforms.eyeLife.value,0);
     assert.notDeepEqual(snapshot(0),other);
-  } finally { boss.dispose(); }
+  } finally { boss.dispose(); shown.dispose(); }
 });
 
 test("the upper legs and torso share one deforming coat through a stride", () => {
-  const boss=new Chimera(), target=new Vector3(-4,0,-8);
+  const boss=beast(), target=new Vector3(-4,0,-8);
   const bind=boss.legs.map(l=>l.hip.position.clone());
   try {
     for(let i=0;i<36;i++)boss.update(1/60,target);
@@ -868,8 +976,8 @@ test("the upper legs and torso share one deforming coat through a stride", () =>
 });
 
 test("the ram's flared neck root follows the same shoulder and rib poses as the lion coat", async () => {
-  const {ramShoulder,ramCollarFrame}=await server.ssrLoadModule("/src/chimeraRam.ts");
-  const boss=new Chimera(),collar=boss.necks[1].mesh,frame=collar.matrix.clone();
+  const {ramShoulder,ramCollarFrame}=await rules.load("/src/chimeraRam.ts");
+  const boss=beast(),collar=boss.necks[1].mesh,frame=collar.matrix.clone();
   const mesh=collar.geometry.attributes.center,torso=boss.torso.geometry.attributes.center;
   const roots=[], local=new Vector3(), point=new Vector3();
   // The first ring is the edge that meets the surrounding pelt.
@@ -887,9 +995,9 @@ test("the ram's flared neck root follows the same shoulder and rib poses as the 
       boss.state=posture;boss.attackHead=1;
       for(let i=0;i<24;i++){
         boss.timer=.75*boss.attackProfile.wind;
-        boss.time+=1/60;boss.pose(1/60,0,0,0,new Vector3(4,0,-3));
+        wait(1/60);boss.pose(1/60,0,0,0,new Vector3(4,0,-3));
       }
-      boss.root.updateWorldMatrix(true,true);
+      boss.bendSkin();
       for(const p of roots){
         const body=p.clone().add(ramShoulder);
         const reference=boss.torso.localToWorld(body.clone().applyMatrix4(boss.pelt.deformation(boss.torso,body,z=>boss.spineFrame(z))));
@@ -902,16 +1010,21 @@ test("the ram's flared neck root follows the same shoulder and rib poses as the 
 
 test("quiet chimera calls rotate between surviving mouths",()=>{
   const calls=[];
-  const boss=new Chimera(undefined,undefined,(head,at,node)=>{
-    assert.equal(node,boss.heads[head].node);
+  const shown=new Chimera(),boss=beast();
+  const onBreath=(head,at,skin)=>{
+    const node=shown.meshAt(skin).parent;
+    assert.equal(node,shown.heads[head].node);
     assert.ok(at.distanceTo(node.getWorldPosition(new Vector3()))<1e-6);
     calls.push(head);
-  });
+  };
   try{
     const target=new Vector3(0,0,-24);
-    const breathe=()=>{boss.state="stalk";boss.timer=0;boss.breathWait=0;boss.update(1/60,target);};
+    const breathe=()=>{
+      boss.state="stalk";boss.timer=0;shown.breath.wait=0;
+      boss.update(1/60,target);dress(shown,boss,1/60,target,onBreath);
+    };
     breathe();breathe();breathe();assert.deepEqual(calls,[0,1,2]);
-    boss.headHp[0]=0;breathe();breathe();assert.deepEqual(calls.slice(3),[1,2]);
-    boss.hp=0;breathe();assert.equal(calls.length,5);
-  }finally{boss.dispose();}
+    behead(0);breathe();breathe();assert.deepEqual(calls.slice(3),[1,2]);
+    behead(1);behead(2);breathe();assert.equal(calls.length,5);
+  }finally{boss.dispose();shown.dispose();}
 });

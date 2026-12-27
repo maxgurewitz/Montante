@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, readCheckpoint, chance, seedChance;
+let rules, readCheckpoint;
 before(async () => {
-  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ readCheckpoint } = await server.ssrLoadModule("/src/checkpoint.ts"));
-  ({ chance, seedChance } = await server.ssrLoadModule("/src/chance.ts"));
+  rules = await openRules();
+  ({ readCheckpoint } = await rules.load("/src/checkpoint.ts"));
+  new rules.Game().enter();
 });
-after(() => server?.close());
+after(() => rules?.close());
+
+// The arena's own dice decide who comes in a wave, and when.
+const seedChance = (seed, wave) => rules.giveLuck(rules.arena, seed, wave);
+const chance = () => rules.roll(rules.arena);
 
 const save = { version: 1, seed: -7, wave: 6, stage: "fight", health: 42.5, kills: 31,
   owned: ["gale-gloves"], defeated: ["chimera"], lastBoss: "chimera" };

@@ -1,24 +1,87 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { Group, Texture, TextureLoader, Vector3 } from "three";
-import { createServer } from "vite";
+import { Vector3 } from "three";
+import { openRules } from "./rules.support.mjs";
 
-let server, pistolStats, PistolRound, Wheellock;
+let rules, ringLeft, pistolStats, Wheellock;
 before(async()=>{
-  server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({pistolStats,PistolRound,Wheellock}=await server.ssrLoadModule("/src/wheellock.ts"));
+  rules=await openRules();
+  for(const name of ["moves","arsenal","enemies"])Object.assign(rules,await rules.load(`/src/rules/${name}.ts`));
+  ({pistolStats,Wheellock}=await rules.load("/src/wheellock.ts"));
+  ringLeft=await openRing();
 });
-after(async()=>{await server?.close();});
+after(async()=>{await rules?.close();});
 
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
-function foe(z,x=0){
-  const root=new Group();
-  root.position.set(x,0,z);
-  return {fig:{root,form:2}};
+
+// Seconds until the pistol is up, read from the ring that shows them. The page
+// only remembers what it is told, and it is only there while the ring is drawn.
+// Skins would load their pictures with it.
+async function openRing(){
+  const nodes={};
+  const node=()=>({dataset:{},setAttribute(){},
+    style:{setProperty(key,value){this[key]=value;},removeProperty(key){delete this[key];}}});
+  const page={getElementById:id=>nodes[id]??={...node(),parentElement:node()}};
+  const lay=()=>Object.assign(globalThis,{document:page,matchMedia:()=>({matches:false})});
+  const clear=()=>{delete globalThis.document;delete globalThis.matchMedia;};
+  lay();
+  const {Hud}=await rules.load("/src/view/hud.ts"), hud=new Hud({flash:0});
+  clear();
+  return f=>{
+    lay();
+    try{hud.draw(f,true);}finally{clear();}
+    const {dataset,style}=page.getElementById("game");
+    if(dataset.pistol)return (1-parseFloat(style["--pistol-fill"]))*pistolStats.holdSeconds;
+  };
+}
+
+// Lays a run on open ground, before anyone else has come.
+function newRun(gifts,fixture="wheellock"){
+  new rules.Game().enter();
+  rules.setInputs([rules.idle()]);
+  rules.layRun({seed:7,players:1,fixture,gifts});
+  const f=rules.fighterIn(0);
+  f.at.set(0,0,0);
+  return f;
+}
+// What the keeper brings after a boss to a fighter who owns these gifts.
+function drawRewards(owned){
+  const f=newRun([...owned],undefined);
+  rules.beginReward(f,v(0,0,-30));
+  return Array.from(f.lift.offers,({gift})=>({id:gift}));
+}
+// Stands still, with health to spare so that a second hit would show.
+function foe(z,x=0,health=20){
+  const e=rules.addEnemy(2,x,z);
+  rules.Health.of(e).left=health;
+  return e;
+}
+// Lets every ball fly on, and tells what they strike in order.
+function stepRounds(dt,hit,wound=assert.fail){
+  rules.listen((name,args)=>{
+    if(name==="enemyHit" || name==="enemyKilled"){
+      const [blow,{strike}]=args.slice(-2);
+      hit(args[0],{strike,direction:blow.travel});
+    }else if(name==="chimeraWound" || name==="centipedeStruck")wound(args[1]);
+  });
+  try{rules.stepRounds(dt);}finally{rules.listen();}
+}
+// A ball that has left the barrel.
+class PistolRound{
+  constructor(origin,direction,limit,strike){
+    this.id=rules.spawn(rules.rounds);
+    rules.Position.add(this.id,{at:origin});
+    rules.Round.add(this.id,{by:rules.fighterAt(0),direction,limit,strike});
+  }
+  // Returns whether it flies on.
+  advance(dt,hit,wound){
+    stepRounds(dt,hit,wound);
+    return rules.Round.has(this.id);
+  }
 }
 
 test("a normal reward draw offers the pistol until it is claimed",async()=>{
-  const {drawRewards,rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {rewards}=await rules.load("/src/bossRewards.ts");
   const owned=new Set(rewards.filter(r=>r.id!=="wheellock").map(r=>r.id));
   assert.deepEqual(drawRewards(owned).map(r=>r.id),["wheellock"]);
   owned.add("wheellock");
@@ -26,59 +89,52 @@ test("a normal reward draw offers the pistol until it is claimed",async()=>{
 });
 
 test("one ball pierces the line once per target, even across long frames and enemy removal",()=>{
-  const front=foe(-3), middle=foe(-4), rear=foe(-8), side=foe(-6,1.7), behind=foe(2), beyond=foe(-10.1);
-  const enemies=[front,middle,rear,side,behind,beyond];
+  newRun(["wheellock"]);
+  // The first one dies of the hit and is gone at once.
+  const front=foe(-3,0,1), middle=foe(-4), rear=foe(-8);
+  foe(-6,1.7);foe(2);foe(-10.1);
   const round=new PistolRound(v(0,1,0),v(0,0,-1),10,12);
   const hits=[];
   function hit(e,r){
     hits.push(e);
     assert.equal(r.strike,12);
-    if(e===front)enemies.splice(enemies.indexOf(e),1);
   }
-  assert.equal(round.advance(4/pistolStats.speed,enemies,hit),true);
+  assert.equal(round.advance(4/pistolStats.speed,hit),true);
   assert.deepEqual(hits,[front,middle]);
-  assert.equal(round.advance(.15,enemies,hit),false);
+  assert.equal(rules.Health.has(front),false);
+  assert.equal(round.advance(.15,hit),false);
   assert.deepEqual(hits,[front,middle,rear]);
   assert.equal(pistolStats.damage,2);
 });
 
-test("a shot respects cover and hits the Chimera only once across overlapping parts",async t=>{
-  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {Chimera}=await server.ssrLoadModule("/src/chimera.ts");
-  const boss=new Chimera();
-  t.after(()=>boss.dispose());
+test("a shot respects cover and hits the Chimera only once across overlapping parts",()=>{
+  newRun(["wheellock"]);
+  rules.raiseChimera(v(),0);
   const fire=limit=>new PistolRound(v(0,1.5,8),v(0,-.07,-1),limit,18);
   const blocked=fire(2);
-  blocked.advance(1,[],assert.fail);
-  assert.equal(blocked.chimeraContact(boss),undefined);
+  assert.equal(blocked.advance(1,assert.fail,()=>assert.fail("the ball went through the cover")),false);
   const round=fire(16);
   let hits=0, flying;
   do{
-    flying=round.advance(1/120,[],assert.fail);
-    if(round.chimeraContact(boss))hits++;
+    flying=round.advance(1/120,assert.fail,()=>hits++);
   }while(flying);
   assert.equal(hits,1);
 });
 
-test("a shot reaches the low Centipede and cannot hit its new halves again",async t=>{
-  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {CentipedeBoss}=await server.ssrLoadModule("/src/centipede.ts");
-  const {blastBlow}=await server.ssrLoadModule("/src/cinderBombs.ts");
-  const actor=new CentipedeBoss(v(),0);
-  t.after(()=>actor.dispose());
+test("a shot reaches the low Centipede and cannot hit its new halves again",()=>{
+  newRun(["wheellock"]);
+  const actor=rules.raiseCentipede(v(),0), hits=[];
   const round=new PistolRound(v(0,1.5,4),v(0,-.07,-1),16,23);
-  round.advance(5/pistolStats.speed,[],assert.fail);
-  const hits=round.centipedeContacts(actor);
+  round.advance(5/pistolStats.speed,assert.fail,wound=>hits.push(wound));
   assert.equal(hits.length,1);
-  const {blow,patch}=blastBlow(round.origin,hits[0].point);
-  actor.damage(hits[0],pistolStats.damage,blow,patch,patch,round.strike,"slam");
   assert.equal(actor.bodies.length,2);
   assert.equal(actor.hp,actor.maximum-2);
-  round.advance(1,[],assert.fail);
-  assert.deepEqual(round.centipedeContacts(actor),[]);
+  round.advance(1,assert.fail,wound=>hits.push(wound));
+  assert.equal(hits.length,1);
 });
 
 test("a diagonal shot doubles its lateral reach without hitting ahead of the ball",()=>{
+  newRun(["wheellock"]);
   const direction=v(.6,0,-.8), across=v(.8,0,.6);
   function target(distance,offset){
     const p=direction.clone().multiplyScalar(distance).addScaledVector(across,offset);
@@ -86,28 +142,92 @@ test("a diagonal shot doubles its lateral reach without hitting ahead of the bal
   }
   // A size-one target previously registered within .55 on each side.
   const left=target(4,-1.099), right=target(4,1.099), ahead=target(6.6,0);
-  const enemies=[left,right,target(4,-1.101),target(4,1.101),ahead];
+  target(4,-1.101);target(4,1.101);
   const round=new PistolRound(v(),direction,10,1), hits=[];
-  round.advance(6/pistolStats.speed,enemies,e=>hits.push(e));
+  round.advance(6/pistolStats.speed,e=>hits.push(e));
   assert.deepEqual(hits,[left,right]);
-  round.advance(1/pistolStats.speed,enemies,e=>hits.push(e));
+  round.advance(1/pistolStats.speed,e=>hits.push(e));
   assert.deepEqual(hits,[left,right,ahead]);
 });
 
+// The first fighter's pistol. The player's acts and the rules aim and fire it,
+// and after every step the screen draws it in the same hand.
+class Gun{
+  now=0;
+  block=()=>1;
+  constructor(t){
+    this.f=newRun(["wheellock"]);
+    this.hero=this.f.rig;
+    this.drawn=new Wheellock(this.hero);
+    this.drawn.equip();
+    t.mock.method(rules.wood,"projectileContact",(...ray)=>this.block(...ray));
+    // Every run has the same fighter, so leave their hip as it was.
+    const hip=this.hero.bones[0].node, parts=hip.children.slice(-2), {position,rotation}=hip.clone(false);
+    t.after(()=>{
+      hip.remove(...parts);
+      hip.position.copy(position);
+      hip.rotation.copy(rotation);
+    });
+  }
+  get socket(){return this.drawn.socket;}
+  get sight(){return this.drawn.sight;}
+  get effects(){return this.drawn.effects;}
+  at(now){this.now=now;rules.setTime(now*rules.ticksPerSecond);}
+  act(act){rules.perform(this.f,act);}
+  draw(){this.drawn.show(this.now,this.f.pistol,this.block);}
+
+  press(){
+    const before=this.f.pistol;
+    this.act({k:"press"});
+    return !before && !!this.f.pistol;
+  }
+  sampleHold(now,x,y,heading){this.at(now);this.act({k:"hold",x,y,heading});}
+  aim(yaw){this.sampleHold(this.now,-Math.sin(yaw),-Math.cos(yaw),yaw);}
+  release(now){this.at(now);this.act({k:"lift",fired:true});}
+  cancel(){this.act({k:"lift",fired:false});this.draw();}
+  // Another run begins without it.
+  reset(){newRun([]);this.drawn.reset();}
+
+  get holding(){return !!this.f.pistol && !this.f.pistol.released;}
+  get recovering(){return rules.pistolRecovering(this.f);}
+  aiming(now){this.at(now);return rules.pistolAiming(this.f);}
+  drawRemaining(now){this.at(now);return ringLeft(this.f);}
+
+  poseAt(now){
+    this.at(now);
+    const pose=rules.pistolPose(this.f);
+    if(pose)this.pose=pose;
+    return pose;
+  }
+  // `fire` hears of a shot once the screen has drawn it.
+  afterPose(now,block,fire){
+    this.at(now);
+    this.block=block;
+    let origin;
+    rules.listen((name,args)=>{
+      if(name!=="shot")return;
+      const [,muzzle,direction,span]=args;
+      origin=muzzle.clone();
+      this.drawn.fire(now,muzzle,direction,span);
+    });
+    try{rules.pistolAfterPose(this.f);}finally{rules.listen();}
+    this.draw();
+    if(origin)fire(origin);
+  }
+  update(dt,now,hit){
+    this.at(now);
+    stepRounds(dt,hit);
+    this.drawn.update(now);
+  }
+}
 function holdDirection(gun,now,yaw){
   if(!gun.press())return false;
-  gun.sampleHold(now,-Math.sin(yaw),-Math.cos(yaw));
-  gun.aim(yaw);
+  gun.sampleHold(now,-Math.sin(yaw),-Math.cos(yaw),yaw);
   return true;
 }
 
-test("either sword guard settles into a straight shoulder-height aim down the barrel",async t=>{
-  const {Figure}=await server.ssrLoadModule("/src/figures.ts");
-  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const hero=new Figure(false,0);
-  t.after(()=>hero.dispose());
-  const gun=new Wheellock(hero), weapon=gun.socket.children[0];
-  gun.equip();
+test("either sword guard settles into a straight shoulder-height aim down the barrel",t=>{
+  const gun=new Gun(t), {hero}=gun, weapon=gun.socket.children[0];
   for(const side of [-1,1]){
     const yaw=side*.8;
     hero.root.rotation.y=yaw;
@@ -131,16 +251,14 @@ test("either sword guard settles into a straight shoulder-height aim down the ba
   }
 });
 
-function equippedGun(supportPalm=p=>p.set(0,1,0)){
-  const root=new Group(), hip=new Group(), thigh=new Group();
-  thigh.name="thigh-left";hip.add(thigh);root.add(hip);
-  const gun=new Wheellock({root,bones:[{node:hip}],supportPalm});
-  gun.equip();
+function equippedGun(t,supportPalm=p=>p.set(0,1,0)){
+  const gun=new Gun(t);
+  t.mock.method(gun.hero,"supportPalm",supportPalm);
   return gun;
 }
 
-test("the draw needs a continuous two-second hold and never fires on its own",()=>{
-  const gun=equippedGun();
+test("the draw needs a continuous two-second hold and never fires on its own",t=>{
+  const gun=equippedGun(t);
   assert.ok(holdDirection(gun,0,0));
   assert.equal(gun.poseAt(1.999),undefined);
   gun.release(1.999);
@@ -161,8 +279,8 @@ test("the draw needs a continuous two-second hold and never fires on its own",()
   assert.equal(gun.effects.root.visible,false);
 });
 
-test("a centered stick waits for direction and returning to center discards partial progress",()=>{
-  const gun=equippedGun();
+test("a centered stick waits for direction and returning to center discards partial progress",t=>{
+  const gun=equippedGun(t);
   gun.press();
   gun.sampleHold(0,0,0);
   gun.sampleHold(1,.2,.15);
@@ -179,8 +297,8 @@ test("a centered stick waits for direction and returning to center discards part
   assert.equal(gun.holding,false);
 });
 
-test("the draw allows jitter across the angle wrap and unlocks free steering once steady",()=>{
-  const gun=equippedGun();
+test("the draw allows jitter across the angle wrap and unlocks free steering once steady",t=>{
+  const gun=equippedGun(t);
   gun.press();
   const point=(t,degrees,r=1)=>{
     const a=degrees*Math.PI/180;
@@ -196,8 +314,8 @@ test("the draw allows jitter across the angle wrap and unlocks free steering onc
   assert.ok(gun.aiming(2.2));
 });
 
-test("large turns, slow circles and repeated wiggling restart the entire hold",()=>{
-  const gun=equippedGun();
+test("large turns, slow circles and repeated wiggling restart the entire hold",t=>{
+  const gun=equippedGun(t);
   gun.press();
   const point=(t,degrees)=>{
     const a=degrees*Math.PI/180;
@@ -218,8 +336,8 @@ test("large turns, slow circles and repeated wiggling restart the entire hold",(
   assert.equal(gun.aiming(17),true);
 });
 
-test("draw indicator follows the held shot, stays full at aim and clears even on early release or cancellation",()=>{
-  const gun=equippedGun();
+test("draw indicator follows the held shot, stays full at aim and clears even on early release or cancellation",t=>{
+  const gun=equippedGun(t);
   assert.equal(gun.drawRemaining(0),undefined);
   holdDirection(gun,1,0);
   assert.equal(gun.drawRemaining(1),pistolStats.holdSeconds);
@@ -236,10 +354,10 @@ test("draw indicator follows the held shot, stays full at aim and clears even on
   assert.equal(gun.drawRemaining(9),undefined);
 });
 
-test("manual aim moves with the shooter, ignores the nearest foe and fires once along the sight",()=>{
-  const gun=equippedGun(p=>p.copy(gun.hero.root.position).setY(1));
-  const near=foe(-.85), across=foe(0,4), far=foe(0,9), enemies=[near,across,far];
-  const hits=[];
+test("manual aim moves with the shooter, ignores the nearest foe and fires once along the sight",t=>{
+  const gun=equippedGun(t,p=>p.copy(gun.hero.root.position).setY(1));
+  foe(-.85);
+  const across=foe(0,4), far=foe(0,9), hits=[];
   assert.ok(holdDirection(gun,0,0));
   gun.poseAt(5.5);
   gun.afterPose(5.5,()=>1,assert.fail);
@@ -259,7 +377,7 @@ test("manual aim moves with the shooter, ignores the nearest foe and fires once 
     gun.poseAt(now);
     gun.afterPose(now,()=>1,()=>++reports);
     assert.equal(gun.sight.visible,false);
-    gun.update(.1,now,enemies,(e,r)=>{
+    gun.update(.1,now,(e,r)=>{
       assert.ok(r.direction.clone().normalize().distanceTo(bore)<1e-6);
       hits.push(e);
     });
@@ -269,8 +387,8 @@ test("manual aim moves with the shooter, ignores the nearest foe and fires once 
   assert.deepEqual(hits,[across,far]);
 });
 
-test("release during the draw completes the lift and hits at point-blank range",()=>{
-  const gun=equippedGun();
+test("release during the draw completes the lift and hits at point-blank range",t=>{
+  const gun=equippedGun(t);
   holdDirection(gun,0,0);
   const drawAt=pistolStats.holdSeconds;
   gun.release(drawAt);
@@ -278,13 +396,14 @@ test("release during the draw completes the lift and hits at point-blank range",
   gun.afterPose(drawAt+.2,()=>1,assert.fail);
   gun.poseAt(drawAt+.4);
   gun.afterPose(drawAt+.4,()=>1,()=>1);
-  const hits=[], front=foe(-.35), rear=foe(.35);
-  gun.update(.001,drawAt+.401,[front,rear],e=>hits.push(e));
+  const hits=[], front=foe(-.35);
+  foe(.35);
+  gun.update(.001,drawAt+.401,e=>hits.push(e));
   assert.deepEqual(hits,[front]);
 });
 
-test("recovery follows the moving belt, seats the pistol, and releases the hand after one second",()=>{
-  const gun=equippedGun(p=>p.copy(gun.pose.grip));
+test("recovery follows the moving belt, seats the pistol, and releases the hand after one second",t=>{
+  const gun=equippedGun(t,p=>p.copy(gun.pose.grip));
   const weapon=gun.socket.children[0];
   let reports=0;
   // A late simulation tick must still give a full second after the actual shot.
@@ -300,8 +419,9 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
   assert.equal(holdDirection(gun,fired+.1,0),false);
   frame(.35);
   assert.ok(gun.pose.reach>0 && gun.pose.reach<1);
-  gun.socket.parent.rotation.y=1.2;
-  gun.socket.parent.position.set(2,0,3);
+  const [{node:hip}]=gun.hero.bones;
+  hip.rotation.y=1.2;
+  hip.position.set(2,0,3);
   frame(.57);
   assert.ok(gun.pose.draw===1 && gun.pose.reach===0);
   assert.ok(weapon.position.y>.1 && weapon.position.z>.07);
@@ -321,8 +441,8 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
   assert.equal(reports,1);
 });
 
-test("cover truncates the sight, the wake and the hit test at the same point",()=>{
-  const gun=equippedGun(), enemies=[foe(-5),foe(-12)], hits=[];
+test("cover truncates the sight, the wake and the hit test at the same point",t=>{
+  const gun=equippedGun(t), enemies=[foe(-5),foe(-12)], hits=[];
   const weapon=gun.socket.children[0];
   assert.ok(holdDirection(gun,0,0));
   gun.poseAt(5.5);
@@ -336,10 +456,9 @@ test("cover truncates the sight, the wake and the hit test at the same point",()
     assert.ok(weapon.scale.x>weapon.scale.y);
     assert.ok(weapon.getWorldPosition(v()).distanceTo(v(0,1,0))<.001);
     assert.ok(origin.z<-.6);
-    return 1;
   });
   assert.equal(gun.effects.span.value,sightLength);
-  gun.update(.2,5.71,enemies,e=>hits.push(e));
+  gun.update(.2,5.71,e=>hits.push(e));
   assert.deepEqual(hits,[enemies[0]]);
   gun.reset();
   assert.equal(gun.effects.root.visible,false);

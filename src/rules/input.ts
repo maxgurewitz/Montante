@@ -1,3 +1,4 @@
+import { gameplayFar } from "../bossCamera";
 import { PerspectiveCamera, Vector3 } from "three";
 import type { GiftId } from "./schema";
 
@@ -90,7 +91,7 @@ const target = new Vector3();
 export function cameraOf(seat: number): PerspectiveCamera {
   if (seen[seat]) return seen[seat];
   const lens = lenses[seat], { eye, look, fov, aspect } = viewOf(seat);
-  lens.fov = fov; lens.aspect = aspect; lens.near = .12; lens.far = 100;
+  lens.fov = fov; lens.aspect = aspect; lens.near = .12; lens.far = gameplayFar;
   lens.updateProjectionMatrix();
   lens.position.set(eye[0], eye[1], eye[2]);
   lens.lookAt(target.set(look[0], look[1], look[2]));

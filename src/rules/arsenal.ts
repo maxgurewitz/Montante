@@ -22,7 +22,8 @@ import { wood } from "./wood";
 export interface ArsenalCues {
   // Four vials leave the fist at once.
   bombsThrown(who: Entity, from: Vector3): void;
-  bombBurst(who: Entity, slot: number, at: Vector3, blast: Blast): void;
+  // `time` is when it landed, somewhere within the last tick.
+  bombBurst(who: Entity, slot: number, at: Vector3, blast: Blast, time: number): void;
   // `span` is how far the ball can fly from the muzzle before it meets a tree.
   shot(who: Entity, muzzle: Vector3, direction: Vector3, span: number): void;
 }
@@ -78,14 +79,14 @@ export function stepBombs(_dt: number) {
     if (now - thrownAt < duration) continue;
     const center = target.clone();
     destroy(e);
-    detonate(fighterOf(by), slot, center, strike);
+    detonate(fighterOf(by), slot, center, strike, thrownAt + duration);
   }
 }
 
 const away = new Vector2();
-function detonate(f: Fighter, slot: number, center: Vector3, strike: number) {
+function detonate(f: Fighter, slot: number, center: Vector3, strike: number, time: number) {
   const size = blast(), { radius, staggerRadius } = size;
-  fx.bombBurst(f.id, slot, center, size);
+  fx.bombBurst(f.id, slot, center, size, time);
   // A fallen fighter's last volley, and one that outlasts the fight, is spent.
   if (f.health <= 0 || sharingGifts()) return;
   for (const e of living.enemies) {

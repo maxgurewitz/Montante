@@ -1,31 +1,23 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import * as T from "three";
-import ts from "typescript";
+import { after, before, test } from "node:test";
+import { Vector3 } from "three";
+import { openRules } from "./rules.support.mjs";
 
-// The game entry needs a browser, so run its impact handler with a stub fighter.
-const source = await readFile(new URL("../src/main.ts",import.meta.url),"utf8");
-const handler = ["interruptWindup","receiveImpact"].map(name=>{
-  const body = source.match(new RegExp(`^function ${name}\\([\\s\\S]*?^}`,"m"));
-  assert.ok(body,`${name} is missing from main.ts`);
-  return body[0];
-}).join("\n");
-const {outputText} = ts.transpileModule(handler,{compilerOptions:{target:ts.ScriptTarget.ES2022}});
+let rules;
+before(async()=>{ rules=await openRules(); });
+after(()=>rules?.close());
 
 function hit(swing,weight) {
-  const state = {
-    T, swing, health:50, hurt:0, unwinding:false, leavingFollowThrough:false, cutStart:.3, cutEnd:.66,
-    side:1, spinTravel:0, rebound:false, slamUntil:0, gait:{}, player:new T.Vector3(), velocity:new T.Vector2(1,0),
-    hero:{root:new T.Object3D()}, pistol:undefined, downed:false, knockdown:undefined, stagger:undefined, flight:undefined,
-    HeavyStumble:class { plant(){} },
-    offBalance:()=>false, clearBombCast(){}, stopWhirlwind(){}, releaseTurnPlant(){},
-    catchFoot:()=>({foot:0,support:new T.Vector3()}),
-  };
-  runInNewContext(outputText,state);
-  state.receiveImpact(new T.Vector3(0,0,1),0,1,undefined,weight);
-  return state;
+  new rules.Game().enter();
+  rules.setInputs([rules.idle()]);
+  rules.layRun({seed:1,players:1,fixture:"chimera"});
+  const f=rules.fighterIn(0);
+  f.at.set(0,0,0);
+  f.velocity.set(1,0);
+  f.health=50;
+  f.swing=swing;
+  assert.ok(rules.hurtFighter(f,1,new Vector3(0,0,1),0,{strength:1,weight}),"the blow did not land");
+  return {swing:f.swing,unwinding:f.unwinding,stagger:f.stagger && {heavy:f.heavy}};
 }
 
 test("light hits stagger the fighter without stopping a sword swing",()=>{

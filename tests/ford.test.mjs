@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {after,test} from "node:test";
 import {Texture,TextureLoader,Vector3} from "three";
-import {createServer} from "vite";
+import {openRules} from "./rules.support.mjs";
 
 const periods=JSON.parse(await readFile(new URL("../src/ford/periods.json",import.meta.url)));
 const links=JSON.parse(await readFile(new URL("../src/ford/links.json",import.meta.url)));
-const server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-after(()=>server.close());
-const {FordScore,entranceSeconds,fieldMusic}=await server.ssrLoadModule("/src/ford.ts");
+const rules=await openRules();
+after(()=>rules.close());
+const {FordScore,fieldMusic}=await rules.load("/src/ford.ts");
+const {entranceSeconds}=await rules.load("/src/fordTiming.ts");
 const sameSample=(a,b)=>assert.ok(Math.abs(a-b)<1/32000, a+" vs "+b);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -317,26 +318,30 @@ test("a missing cadence falls back to a bar line without holding the next scene"
 
 test("both uninterrupted walk-ins put the battle downbeat at the end of the entrance",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {Chimera}=await server.ssrLoadModule("/src/chimera.ts");
-  const {CentipedeBoss}=await server.ssrLoadModule("/src/centipede.ts");
+  const {Chimera}=await rules.load("/src/chimera.ts");
+  const {CentipedeBoss}=await rules.load("/src/centipede.ts");
   for(const hz of [24,60])for(const Boss of [Chimera,CentipedeBoss]){
     const lion=Boss===Chimera;
-    const boss=lion ? new Chimera() : new CentipedeBoss(new Vector3(),0,{},entranceSeconds);
+    new rules.Game().enter();
+    rules.setInputs([rules.idle()]);
+    rules.layRun({seed:1,players:1,fixture:lion ? "chimera" : "centipede"});
+    const boss=(lion ? rules.raiseChimera : rules.raiseCentipede)(new Vector3(),0,entranceSeconds);
     const player=new Vector3(0,0,Boss.entryDistance*(lion ? -1 : 1));
     const {score,sounds,tick}=rig();
     try {
-      if(lion)boss.beginEntrance(()=>{},entranceSeconds);
       score.follow("approach"); await flush(); tick(0);
       let frames=0;
       while(boss.entrance && frames<10*hz){
-        if(lion)boss.update(1/hz,player);
+        rules.setTime(rules.ticksPerSecond*(frames+1)/hz);
+        boss.recall();
+        if(lion){boss.update(1/hz,player);boss.keep();}
         else boss.update(1/hz,player,true);
         if(!boss.walkingIn)score.follow("battle");
         tick(++frames/hz);
       }
       assert.equal(sounds.at(-1).cue,"battle");
       assert.ok(Math.abs(frames/hz-sounds.at(-1).when)<2/hz);
-    } finally {boss.dispose();}
+    } finally {(lion ? rules.dismissChimera : rules.dismissCentipede)();}
   }
 });
 

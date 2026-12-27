@@ -100,16 +100,18 @@ export class FairyHealing {
     this.source.value = fairy.contactPoint;
   }
 
-  // Called each frame with the fighter's refill, if there is one. She sets off
-  // when it begins, and the glints spread once her hand has reached a shoulder.
+  // Called each frame with the fighter's refill, if there is one, before she
+  // flies. She sets off when it begins.
+  send(refill: FairyRefill | undefined) {
+    if (!refill === !this.active) return;
+    if (!refill) { this.finish(); return; }
+    this.active = true;
+    this.fairy.beginHealing(this.shoulders, fairyFlight);
+  }
+  // After she has flown. The glints spread once her hand has reached a shoulder.
   show(refill: Pick<FairyRefill, "phase"> | undefined) {
-    if (!refill) { if (this.active) this.finish(); return; }
-    if (!this.active) {
-      this.active = true;
-      this.fairy.beginHealing(this.shoulders, fairyFlight);
-    }
+    if (!refill?.phase) return;
     const { phase } = refill;
-    if (!phase) return;
     this.light.value = T.MathUtils.smoothstep(phase, 0, .12) * (1 - T.MathUtils.smoothstep(phase, .77, 1));
     this.sparks.material.uniforms.phase.value = phase;
     this.sparks.visible = true;

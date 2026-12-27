@@ -282,11 +282,13 @@ export class FighterView {
     const { fairy, lift } = this, { downed } = f, guiding = f.lift?.guiding ? lift : undefined;
     // She stays with the sword when its fighter has been taken away.
     if (!this.seen) { fairy.root.position.y = -1000; return; }
-    this.healing.show(f.refill);
+    this.healing.send(f.refill);
     // She waits over a fallen fighter and shines brighter as help arrives.
     fairy.glow = damp(fairy.glow, downed ? 1 + .35 * downed.revival : 1, 4, dt);
     const watch = downed ? this.mark.copy(this.at).setY(1.05) : undefined;
     fairy.update(dt, around, f.velocity, f.health <= 0, guiding?.itemMark, watch ?? guiding?.fairyMark);
+    // The glints pour from where her hand is now.
+    this.healing.show(f.refill);
   }
   // Copied each frame, because the land holds on to these vectors.
   light() {
@@ -358,10 +360,10 @@ export class FighterView {
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
   // The blade met flesh or shell, and its blood stays on the steel.
   stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hit(blow, lethal, pigment); }
-  burst(slot: number, at: T.Vector3, { radius, staggerRadius }: Blast, now: number) {
+  burst(slot: number, at: T.Vector3, { radius, staggerRadius }: Blast, time: number) {
     const { ponds, sound } = this.stage;
     if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);
-    this.kit.bombs.explode(slot, at, now);
+    this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
     sound.burstBomb(at);
   }

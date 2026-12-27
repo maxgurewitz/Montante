@@ -13,7 +13,11 @@ export class FairyRefill extends struct({ from: num(), to: num(), duration: num(
     this.to = to;
     this.duration = refillSeconds[reason];
   }
-  get phase() { return MathUtils.clamp((this.age - fairyFlight) / this.duration, 0, 1); }
+  // Adding up ticks can end a hair short of the whole.
+  get phase() {
+    const phase = MathUtils.clamp((this.age - fairyFlight) / this.duration, 0, 1);
+    return phase > 1 - 1e-9 ? 1 : phase;
+  }
   get level() { return MathUtils.lerp(this.from, this.to, MathUtils.smoothstep(this.phase, 0, 1)); }
   // Blood can arrive while the fairy is healing the last kill of a wave. Shift
   // the refill by the vitality already received, so neither source is lost.

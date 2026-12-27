@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Texture, TextureLoader } from "three";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
 test("spawned and wounded enemies keep valid surface textures through a failed load and retry", async t => {
-  const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
+  const rules = await openRules();
   try {
-    const { Figure } = await server.ssrLoadModule("/src/figures.ts");
-    const { Chimera } = await server.ssrLoadModule("/src/chimera.ts");
+    const { Figure } = await rules.load("/src/figures.ts");
+    const { Chimera } = await rules.load("/src/chimera.ts");
     const requests = [];
     t.mock.method(TextureLoader.prototype, "load", (url, ready, _progress, fail) => {
       const texture = new Texture();
@@ -15,7 +15,20 @@ test("spawned and wounded enemies keep valid surface textures through a failed l
       return texture;
     });
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const boss = new Chimera(), bull = new Figure(true, 0);
+    // Only a page asks for the full pictures. The room server keeps the previews.
+    globalThis.document = {};
+    t.after(() => { delete globalThis.document; });
+    new rules.Game().enter();
+    rules.setInputs([rules.idle()]);
+    rules.layRun({ seed: 1, players: 1, fixture: "chimera" });
+    // The rules wound their own bare Chimera, and tell the drawn one of the cut.
+    const boss = new Chimera(), bull = new Figure(true, 0), { Vector3 } = await import("three");
+    const fought = rules.raiseChimera(new Vector3(), 0);
+    rules.listen((name, args) => {
+      if (name !== "chimeraWound") return;
+      const [, { skin, cut, blow, damage }] = args;
+      boss.slash(skin, cut, blow, damage);
+    });
     try {
       const plate = boss.torso.material.uniforms.creaturePlate;
       const bullPlate = bull.head.node.children[0].material.uniforms.creaturePlate;
@@ -34,12 +47,12 @@ test("spawned and wounded enemies keep valid surface textures through a failed l
       assert.equal(plate.value, original);
 
       // Wounding a mesh installs its cut shader before the replacement arrives.
-      const { Triangle, Plane, Vector3 } = await import("three");
-      const mesh = boss.heads[0].mesh, point = mesh.getWorldPosition(new Vector3());
+      const { Triangle, Plane } = await import("three");
+      const mesh = boss.heads[0].mesh, struck = fought.heads[0].mesh, point = struck.getWorldPosition(new Vector3());
       const face = new Triangle(point, point.clone().add(new Vector3(.12, 0, 0)), point.clone().add(new Vector3(0, .12, 0)));
-      boss.wound({ point, mesh, head: 0 }, 1, {
+      rules.woundChimera({ point, mesh: struck, head: 0 }, 1, {
         point, plane: new Plane(new Vector3(0, 1, 0), -point.y), travel: new Vector3(0, 0, 1), speed: 12,
-      }, face, face, true);
+      }, face, face, true, "sword", rules.fighterAt(0), rules.nextStrike());
       assert.ok(mesh.material.defines.ENEMY_WOUNDS);
       t.mock.timers.tick(750);
       const retry = requests.filter(isPlate)[1];
@@ -50,8 +63,9 @@ test("spawned and wounded enemies keep valid surface textures through a failed l
       assert.equal(boss.torso.material.uniforms.creaturePlate.value, retry.texture);
       assert.ok(bullPlate.value.isDataTexture, "another species still owns its preview");
     } finally {
+      rules.listen(undefined);
       boss.dispose();
       bull.dispose();
     }
-  } finally { await server.close(); }
+  } finally { await rules.close(); }
 });

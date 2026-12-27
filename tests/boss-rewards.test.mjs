@@ -1,20 +1,104 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { Group, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
-import { createServer } from "vite";
+import { openRules } from "./rules.support.mjs";
 
-let server, motion, GroundDirt, KillFlash, drawRewards, rewards, VoiceDeck, groundSurface, hitsBySize, bestiary;
+let rules, motion, GroundDirt, KillFlash, BossRewards, rewards, fittingTimes, groundY, VoiceDeck, groundSurface, hitsBySize, bestiary;
 before(async () => {
-  server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({VoiceDeck}=await server.ssrLoadModule("/src/gameSound.ts"));
-  ({groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts"));
-  ({hitsBySize,bestiary}=await server.ssrLoadModule("/src/bestiary.ts"));
-  motion = await server.ssrLoadModule("/src/motion.ts");
-  ({ GroundDirt } = await server.ssrLoadModule("/src/groundDirt.ts"));
-  ({ KillFlash } = await server.ssrLoadModule("/src/killFlash.ts"));
-  ({ drawRewards, rewards } = await server.ssrLoadModule("/src/bossRewards.ts"));
+  rules = await openRules();
+  ({VoiceDeck}=await rules.load("/src/gameSound.ts"));
+  ({groundSurface}=await rules.load("/src/groundSurface.ts"));
+  ({hitsBySize,bestiary}=await rules.load("/src/bestiary.ts"));
+  motion = await rules.load("/src/motion.ts");
+  ({ GroundDirt } = await rules.load("/src/groundDirt.ts"));
+  ({ KillFlash } = await rules.load("/src/killFlash.ts"));
+  ({ BossRewards, rewards } = await rules.load("/src/bossRewards.ts"));
+  ({ fittingTimes } = await rules.load("/src/keeperVisit.ts"));
+  ({ groundY } = await rules.load("/src/world.ts"));
 });
-after(async () => { await server?.close(); });
+after(async () => { await rules?.close(); });
+
+// Lays a new run, with other dice each time, for a fighter who owns these gifts.
+let runs=0;
+function newRun(owned,wanted){
+  new rules.Game().enter();
+  rules.setInputs([rules.idle()]);
+  rules.layRun({seed:++runs,players:1,gifts:[...owned],study:{gift:wanted}});
+  return rules.fighterIn(0);
+}
+const corpse=new Vector3(0,0,-30);
+// What the keeper brings after a boss, one of which can be asked for.
+function drawRewards(owned,wanted){
+  const f=newRun(owned,wanted);
+  rules.beginReward(f,corpse);
+  return Array.from(f.lift.offers,({gift})=>({id:gift}));
+}
+
+// The first fighter's lift. The rules know how far the keeper's visit has come,
+// and after every step the screen draws it.
+class LiftStage{
+  constructor(owned,site,yaw,terrain,noise,wanted,lampUniforms){
+    this.drawn=new BossRewards(terrain,noise,lampUniforms);
+    this.open(owned,site,yaw,wanted);
+  }
+  get visit(){return this.f.lift;}
+  get waitingForOpeningLift(){return !!this.visit?.holdingOpeningShot;}
+  get selectable(){return !!this.visit?.selectable;}
+  get guiding(){return !!this.visit?.guiding;}
+  get claimedItem(){return this.visit?.claimed;}
+
+  openAtGameStart(owned,player,facing){
+    this.begin(owned);
+    this.f.at.copy(player);
+    this.f.yaw=facing;
+    rules.beginReward(this.f);
+    this.drawn.show(this.visit,0);
+  }
+  openAfterBoss(owned,site,yaw,wanted){
+    this.begin(owned,wanted);
+    rules.beginReward(this.f,corpse);
+    // The rules would look for clear ground themselves.
+    this.visit.at.set(site.x,groundY,site.z);
+    this.visit.yaw=yaw;
+    this.drawn.show(this.visit,0);
+  }
+  // The same without the quiet moment before the lift stirs.
+  open(owned,site,yaw,wanted){
+    this.openAfterBoss(owned,site,yaw,wanted);
+    this.visit.arrival="sharing";
+    this.drawn.show(this.visit,0);
+  }
+  begin(owned,wanted){
+    this.drawn.close();
+    this.f=newRun(owned,wanted);
+  }
+  update(dt,collecting=false,waitingForVictory=false){
+    rules.setInputs([{...rules.idle(),score:{victory:waitingForVictory}}]);
+    rules.stepGifts(dt);
+    this.drawn.show(this.visit,dt,collecting);
+  }
+  // The fighter is at the cloth already and puts the gift on at once.
+  select(gift,owned){
+    const {f}=this;
+    rules.walkToGift(f,gift);
+    if(!f.giftWalk)return false;
+    const {stand,mark}=f.giftWalk;
+    f.at.copy(stand);
+    f.yaw=Math.atan2(stand.x-mark.x,stand.z-mark.z);
+    rules.approachPickup(f,fittingTimes[gift].doneAt);
+    if(!f.has(gift))return false;
+    owned.add(gift);
+    this.drawn.show(this.visit,0);
+    return true;
+  }
+  close(){rules.closeLift(this.f);this.drawn.show(this.visit,0);}
+
+  carry(slot,hand){this.drawn.carry(slot,hand);}
+  cameraLandmarks(keeper,marks){this.drawn.cameraLandmarks(keeper,marks);}
+  dispose(){this.drawn.dispose();}
+}
+for(const name of ["root","slots","keeper","opening","roll","cloth","lift","lamp","soilRise","groundFocus","canvasCoverage","fairySpeaking"])
+  Object.defineProperty(LiftStage.prototype,name,{get(){return this.drawn[name];}});
 
 test("each boss offers up to three distinct unclaimed rewards", () => {
   const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst","wheellock"];
@@ -78,7 +162,7 @@ test("rage accumulates lost vitality in tiers and gives every crossed threshold 
 });
 
 test("steam bursts from the posed head and leaves world-space vapor behind a turning fighter", async ()=>{
-  const {RageSteam}=await server.ssrLoadModule("/src/rageSteam.ts");
+  const {RageSteam}=await rules.load("/src/rageSteam.ts");
   const skull=new Object3D(), steam=new RageSteam(skull), dt=1/60;
   skull.position.set(10,2,-3);
   steam.burst(3,0,new Vector2(8,0));
@@ -113,14 +197,11 @@ function mockEncounterArt(t){
 
 test("only the opening canvas guarantees the amethyst alongside two random alternatives", async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(),owned=new Set(),site=new Vector3();
-  const stage=new BossRewards(owned,site,0,terrain,()=>{});
+  const stage=new LiftStage(owned,site,0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const gem="sanguine-amethyst", alternatives=new Set(),later=new Set();
-  let roll;
-  t.mock.method(Math,"random",()=>roll);
-  for(roll=.01;roll<1;roll+=.05){
+  for(let run=0;run<20;run++){
     stage.openAtGameStart(owned,site,0);
     const ids=stage.slots.map(slot=>slot.id);
     assert.equal(ids.length,3);
@@ -137,10 +218,9 @@ test("only the opening canvas guarantees the amethyst alongside two random alter
 
 test("the opening canvas clears a stationary fighter and preserves the starting camera bearing", async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const {BossCamera}=await rules.load("/src/bossCamera.ts");
   const terrain=new MeshBasicMaterial(),owned=new Set(),player=new Vector3(12,0,-17);
-  const stage=new BossRewards(owned,player,0,terrain,()=>{});
+  const stage=new LiftStage(owned,player,0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   for(const yaw of [0,1.15,-2.6]){
     stage.openAtGameStart(owned,player,yaw);
@@ -179,10 +259,9 @@ test("the opening canvas clears a stationary fighter and preserves the starting 
 
 test("the post-boss camera settles on the quiet lift site before the winch starts",async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const {BossCamera}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const {BossCamera}=await rules.load("/src/bossCamera.ts");
   const terrain=new MeshBasicMaterial(),owned=new Set(),site=new Vector3(2,0,-4),player=new Vector3(),sounds=[];
-  const stage=new BossRewards(owned,site,0,terrain,cue=>sounds.push(cue));
+  const stage=new LiftStage(owned,site,0,terrain,cue=>sounds.push(cue));
   t.after(()=>{stage.dispose();terrain.dispose()});
   for(const musicLead of [0,2.6,Infinity]){
     const camera=new PerspectiveCamera(46,390/844,.12,200),target=new Vector3(-2,1,-2),rig=new BossCamera();
@@ -213,10 +292,9 @@ test("the post-boss camera settles on the quiet lift site before the winch start
 
 test("the keeper lock frames the moving player, lift and gifts and widens during a retreat", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const {BossCamera,bossZoom}=await server.ssrLoadModule("/src/bossCamera.ts");
+  const {BossCamera,bossZoom}=await rules.load("/src/bossCamera.ts");
   const terrain=new MeshBasicMaterial(), site=new Vector3(284,0,-97);
-  const stage=new BossRewards(new Set(),site,.72,terrain,()=>{});
+  const stage=new LiftStage(new Set(),site,.72,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   stage.update(9.5);
   const keeper=new Vector3(), marks=[new Vector3(),new Vector3(),new Vector3()];
@@ -259,9 +337,8 @@ test("the keeper lock frames the moving player, lift and gifts and widens during
 
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves","berserker-armbands","wheellock"]);
-  const stage=new BossRewards(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
+  const stage=new LiftStage(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;
   // Track both shoes in a translated and rotated encounter. The plane seen
@@ -305,10 +382,9 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
 
 test("the grass footprint follows the roller independently of the raised lift",async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const {clothWidth,clothCenterZ}=await server.ssrLoadModule("/src/rewardCanvas.ts");
+  const {clothWidth,clothCenterZ}=await rules.load("/src/rewardCanvas.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set();
-  const stage=new BossRewards(owned,new Vector3(9,0,-3),.85,terrain,()=>{});
+  const stage=new LiftStage(owned,new Vector3(9,0,-3),.85,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const advance=seconds=>{
     for(let elapsed=0;elapsed<seconds;elapsed+=1/60)stage.update(Math.min(1/60,seconds-elapsed));
@@ -337,9 +413,8 @@ test("the grass footprint follows the roller independently of the raised lift",a
 
 test("the keeper sounds the draw from his jacket, ground contact, gathering roll and jacket tuck once per visit", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set(), cues=[];
-  const stage=new BossRewards(owned,new Vector3(9,0,-3),.85,terrain,(name,at)=>{
+  const stage=new LiftStage(owned,new Vector3(9,0,-3),.85,terrain,(name,at)=>{
     if(name.startsWith("canvas")) cues.push({name,at:at.clone()});
   });
   t.after(()=>{stage.dispose();terrain.dispose()});
@@ -375,9 +450,8 @@ test("the keeper sounds the draw from his jacket, ground contact, gathering roll
 
 test("the keeper carries the roll to his coat, feeds it through both hands and only then backs away",async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(),owned=new Set();
-  const stage=new BossRewards(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
+  const stage=new LiftStage(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   stage.update(9.5);
   assert.ok(stage.select(stage.slots[0].id,owned));
@@ -409,9 +483,8 @@ test("the keeper carries the roll to his coat, feeds it through both hands and o
 
 test("the keeper draws the roll from his coat and lowers it before unrolling",async t=>{
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(),owned=new Set();
-  const stage=new BossRewards(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
+  const stage=new LiftStage(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const {keeper,roll}=stage;
   const hand=side=>keeper.root.getObjectByName(side+" upper hand");
@@ -450,9 +523,8 @@ test("the keeper draws the roll from his coat and lowers it before unrolling",as
 
 test("rewards pulse on the open canvas, dim during pickup and relight after a cancelled approach", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set();
-  const stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{});
+  const stage=new LiftStage(owned,new Vector3(),0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const [first]=stage.slots, light=first.model.children[0].material.uniforms.offerGlow;
   for(const slot of stage.slots){
@@ -476,8 +548,7 @@ test("rewards pulse on the open canvas, dim during pickup and relight after a ca
 
 test("the fairy invites a choice once, after thirty playable seconds with the canvas open", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const terrain=new MeshBasicMaterial(), stage=new BossRewards(new Set(),new Vector3(),0,terrain,()=>{});
+  const terrain=new MeshBasicMaterial(), stage=new LiftStage(new Set(),new Vector3(),0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   stage.update(8.54);
   assert.ok(stage.selectable);
@@ -495,8 +566,7 @@ test("the fairy invites a choice once, after thirty playable seconds with the ca
 
 test("an interrupted pickup starts a fresh wait and a claimed reward dismisses the fairy", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
-  const terrain=new MeshBasicMaterial(), owned=new Set(), stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{});
+  const terrain=new MeshBasicMaterial(), owned=new Set(), stage=new LiftStage(owned,new Vector3(),0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   stage.update(38.34);
   stage.update(4,true);
@@ -511,9 +581,8 @@ test("an interrupted pickup starts a fresh wait and a claimed reward dismisses t
 
 test("the canopy spotlight switches at full extension and covers the reward slots in world space", async t => {
   mockEncounterArt(t);
-  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const {material,lampUniforms}=groundSurface(109);
-  const owned=new Set(),stage=new BossRewards(owned,new Vector3(-11,0,22),2.17,material,()=>{},undefined,lampUniforms);
+  const owned=new Set(),stage=new LiftStage(owned,new Vector3(-11,0,22),2.17,material,()=>{},undefined,lampUniforms);
   t.after(()=>{stage.dispose();material.dispose()});
   const {root,light}=stage.lamp;
   stage.update(2.50);
@@ -545,7 +614,7 @@ test("the canopy spotlight switches at full extension and covers the reward slot
 
 test("the four-armed keeper carries weight on the lower hands and passes the roller between the upper hands", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
+  const {LiftKeeper,keeperTravel}=await rules.load("/src/rewardModels.ts");
   const keeper=new LiftKeeper(), {root}=keeper;
   try{
     const sides=["left","right"];
@@ -605,8 +674,8 @@ test("the four-armed keeper carries weight on the lower hands and passes the rol
 });
 
 test("the lift carries the original terrain footprint and seats it flush at both ends of travel", async () => {
-  const { KeeperLift, liftRadius, liftRoof }=await server.ssrLoadModule("/src/keeperLift.ts");
-  const { groundY }=await server.ssrLoadModule("/src/world.ts");
+  const { KeeperLift, liftRadius, liftRoof }=await rules.load("/src/keeperLift.ts");
+  const { groundY }=await rules.load("/src/world.ts");
   const { Vector4, ShaderLib }=await import("three");
   const opening=new Vector4(-17,8,liftRadius,0), {material}=groundSurface(109,undefined,opening);
   const lift=new KeeperLift(material), well=new Group();
@@ -646,8 +715,8 @@ test("the lift carries the original terrain footprint and seats it flush at both
 
 test("the keeper fits through the ironwork on the way out and back", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const { KeeperLift } = await server.ssrLoadModule("/src/keeperLift.ts");
-  const { LiftKeeper, keeperCabinZ, keeperTravel } = await server.ssrLoadModule("/src/rewardModels.ts");
+  const { KeeperLift } = await rules.load("/src/keeperLift.ts");
+  const { LiftKeeper, keeperCabinZ, keeperTravel } = await rules.load("/src/rewardModels.ts");
   const lift = new KeeperLift(new MeshBasicMaterial()), keeper = new LiftKeeper();
   // Index the actual car and door triangles in their own frames. Keep the
   // walking deck out of the wall check so hands and boots can bear weight.
@@ -708,7 +777,7 @@ test("the keeper fits through the ironwork on the way out and back", async t => 
 
 test("the keeper's woven coat stays sewn at the seams while its hems swing and settle", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {LiftKeeper,keeperTravel}=await server.ssrLoadModule("/src/rewardModels.ts");
+  const {LiftKeeper,keeperTravel}=await rules.load("/src/rewardModels.ts");
   for(const hz of [30,120]){
     const keeper=new LiftKeeper(), floor=()=>0;
     try {
@@ -963,8 +1032,8 @@ test("kills share one 1.5-second flash cooldown and skipped kills do not extend 
 });
 
 test("only spills belonging to victims of the current strike receive its pigment boost", async () => {
-  const {EnemyWounds}=await server.ssrLoadModule("/src/enemyWounds.ts");
-  const {BloodSpill}=await server.ssrLoadModule("/src/blood.ts");
+  const {EnemyWounds}=await rules.load("/src/enemyWounds.ts");
+  const {BloodSpill}=await rules.load("/src/blood.ts");
   const scene=new Scene(), flash=new KillFlash();
   const blow={point:new Vector3(0,.8,0),travel:new Vector3(1,0,0),plane:new Plane(new Vector3(0,0,1),0),speed:8};
   const actors=Array.from({length:3},()=>new EnemyWounds());
@@ -1076,7 +1145,7 @@ test("common enemy durability follows size",()=>{
 });
 
 test("four returning blood jets restore three vitality in total as they reach the moving fighter", async () => {
-  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const { BloodSpill } = await rules.load("/src/blood.ts");
   const blow = { point: new Vector3(1, 1, -.5), travel: new Vector3(1, 0, 0), plane: new Plane(new Vector3(0, 0, 1), 0), speed: 10 };
   for (const hz of [30, 120]) {
     const torso = new Group(), earnt = [];
@@ -1108,7 +1177,7 @@ test("four returning blood jets restore three vitality in total as they reach th
 });
 
 test("ordinary wounds and an interrupted return cannot award vitality", async () => {
-  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const { BloodSpill } = await rules.load("/src/blood.ts");
   const blow = { point: new Vector3(1, 1, 0), travel: new Vector3(1, 0, 0), plane: new Plane(new Vector3(0, 0, 1), 0), speed: 10 };
   for (const lethal of [false, true]) {
     let alive = true;
@@ -1125,7 +1194,7 @@ test("ordinary wounds and an interrupted return cannot award vitality", async ()
 });
 
 test("a recycled hit spray keeps its GPU resources and starts clean for the next target", async () => {
-  const { BloodSpill } = await server.ssrLoadModule("/src/blood.ts");
+  const { BloodSpill } = await rules.load("/src/blood.ts");
   const scene=new Scene(), spill=new BloodSpill(scene);
   const blow={point:new Vector3(0,.25,0),travel:new Vector3(1,0,0),plane:new Plane(new Vector3(0,0,1)),speed:18};
   const flash=new KillFlash(), first=flash.trigger(1,0), next=flash.trigger(2,1.5);
@@ -1156,9 +1225,8 @@ test("a recycled hit spray keeps its GPU resources and starts clean for the next
 
 test("the prepared lift reopens at the new boss with a fresh offer and pickup pose", async t => {
   mockEncounterArt(t);
-  const {BossRewards,rewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set();
-  const stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{},"sanguine-amethyst");
+  const stage=new LiftStage(owned,new Vector3(),0,terrain,()=>{},"sanguine-amethyst");
   t.after(()=>{stage.dispose();terrain.dispose()});
   const gem=stage.slots.find(s=>s.id==="sanguine-amethyst"), keeper=stage.keeper;
   const initialRotation=gem.model.children[0].quaternion.clone();
