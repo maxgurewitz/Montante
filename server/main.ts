@@ -84,8 +84,9 @@ async function advance(ms: number) {
 const entry = '<meta name="montante-rooms">';
 async function page(path: string) {
   // The build may live under /qa/. Serve it from there and from the root.
-  const inner = normalize(decodeURIComponent(path)).replace(/^\/(qa\/)?/, "");
-  if (inner.startsWith("..")) return new Response("Not found", { status: 404 });
+  let inner = "..";
+  try { inner = normalize(decodeURIComponent(path)).replace(/^\/(qa\/)?/, ""); } catch { /* A malformed address names no file. */ }
+  if (inner.startsWith("..") || inner.includes("\0")) return new Response("Not found", { status: 404 });
   const file = Bun.file(join(site, inner || "index.html"));
   if (!await file.exists()) return new Response("Not found", { status: 404 });
   if (inner && inner !== "index.html") return new Response(file, { headers: { "cache-control": inner.startsWith("assets/") ? "public,max-age=31536000,immutable" : "no-cache" } });

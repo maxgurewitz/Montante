@@ -35,7 +35,7 @@ export class Lobby {
   constructor(private readonly makeWorld: (hear: (m: FromWorld) => void) => World, private readonly keeper: Keeper,
     private readonly now: () => number, private readonly limits_: Limits = limits, files: RoomFile[] = []) {
     for (const { code, tokens, save, keptAt } of files) {
-      if (now() - keptAt > limits_.keepMs) { keeper.remove(code); continue; }
+      if (save?.version !== 1 || now() - keptAt > limits_.keepMs) { keeper.remove(code); continue; }
       const seat = (token: string): Seat | undefined => token ? { token, presence: "away", since: now(), heardAt: now() } : undefined;
       this.rooms.set(code, { code, seed: save.seed, phase: "running", open: false, seats: [seat(tokens[0]), seat(tokens[1])], cuts: [], save });
     }
