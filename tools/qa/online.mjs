@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { blind, Game, launch, serve, smite } from "./game.mjs";
+import { blind, Game, launch, serve } from "./game.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -29,15 +29,17 @@ export async function openPair({ lag = 40, width = 640, height = 360, scale = 1,
   // Start from a saved room by leaving its file, and each player's ticket, where they belong.
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), tokens = ["host-token", "guest-token"], code = "BCDFG";
   if (save) writeFileSync(join(dir, code + ".json"), JSON.stringify({ code, tokens, keptAt: 0,
-    save: { version: 1, seed: 4242, wave: 2, stage: "fight", kills: 0, health: [100, 100], owned: [[], []], defeated: [], ...save } }));
-  const rooms = await hostRooms({ lag, env, dir }), site = await serve(`;window.qaRoom=()=>({up:!!link?.up,entered,frozen:worldFrozen,code:link?.ticket?.code,seat:mySeat,sent:link?.sent});
-window.qaLine=on=>link.sleep(!on);
-window.qaFall=()=>{setHealth(0);downed=true;revival=0;};
-window.qaHeal=()=>{if(health>0)setHealth(maxHealth);};
-window.qaFoes=()=>enemies.map(e=>({id:e.id,hp:e.hp,at:[e.fig.root.position.x,e.fig.root.position.z],cycle:e.cycle,staggered:!!e.stagger}));
-window.qaBoss=()=>elder?{hp:elder.hp,bodies:elder.bodies.filter(b=>b.hp>0).map(b=>b.length),rings:elder.bodies.flatMap(b=>b.hp?b.segments.map(r=>[r.pos.x,r.pos.z]):[]),states:elder.bodies.map(b=>b.attack?.kind??"-")}
-  :boss?{hp:boss.hp,heads:[0,1,2].map(i=>boss.hasHead(i)),at:[boss.root.position.x,boss.root.position.z],state:boss.report()[1],moves:boss.report()[0]}:undefined;
-` + smite + (draw ? "" : blind) + extra), browser = await launch();
+    save: { version: 1, seed: 4242, wave: 2, stage: "fight", health: 100, kills: 0, owned: [], defeated: [], partner: { health: 100, owned: [] }, ...save } }));
+  // `strays` counts how often a browser and the room disagreed. It should never happen.
+  const rooms = await hostRooms({ lag, env, dir }), site = await serve(`
+{ const { SharedSession: Shared } = await import("/src/session.ts"), { stray, replay } = Shared.prototype;
+  let strays=0, replays=0, played=0, longest=0;
+  Shared.prototype.stray=function(){strays++;const {game}=this;console.warn("stray at",this.confirmedTo);return stray.call(this);};
+  Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);return replay.call(this);};
+  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,strays,replays,played,longest};};
+  window.qaLine=on=>party.sleep(!on);
+}
+` + (draw ? "" : blind) + extra), browser = await launch();
   const at = extra => `${site.url}?fixture=co-op&server=${encodeURIComponent(rooms.url)}${extra}`;
   const open = (name, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
     storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: name + "-token" }) } : {} });
