@@ -10,7 +10,7 @@ export async function openRules() {
   const load = path => vite.ssrLoadModule(path);
   await load("/src/rules/stableMath.ts");
   const modules = {};
-  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood"])
+  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood", "presence", "luck"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   return { ...modules, load, close: () => vite.close() };
 }
@@ -40,5 +40,22 @@ export function brawler(rules, seat, { dodge = 0, seed = 1 } = {}) {
     }
     const view = { eye: [at.x, 12.5, at.z + 8.4], look: [at.x, .5, at.z - 1.1], fov: 46, aspect: 1.6, yaw: 0 };
     return settle({ ...idle(), x, z, view, acts });
+  };
+}
+
+// Someone who also plays with everything else on the controls.
+export function fidget(rules, seat, seed) {
+  const brawl = brawler(rules, seat, { dodge: .006, seed });
+  let dice = seed * 77 + 1, holding = 0, whirl = 0;
+  const roll = () => (dice = Math.imul(dice ^ dice >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (dice >>> 0) / 2 ** 32);
+  return () => {
+    const input = brawl(), acts = [...input.acts];
+    if (holding) {
+      acts.push({ k: "hold", x: roll() * 2 - 1, y: roll() * 2 - 1, heading: roll() * 6 - 3 });
+      if (!--holding) acts.push({ k: "lift", fired: roll() < .8 });
+    } else if (roll() < .008) { acts.push({ k: "press" }); holding = 10 + Math.floor(40 * roll()); }
+    if (whirl) { whirl--; if (roll() < .3) acts.push({ k: "sustain" }); }
+    else if (roll() < .006) { acts.push({ k: "whirl", way: roll() < .5 ? -1 : 1 }); whirl = 90; }
+    return rules.settle({ ...input, jump: roll() < .3, acts });
   };
 }
