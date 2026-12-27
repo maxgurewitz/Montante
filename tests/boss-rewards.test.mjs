@@ -156,7 +156,7 @@ test("the opening canvas clears a stationary fighter and preserves the starting 
     const rig=new BossCamera(),camera=new PerspectiveCamera(46,390/844,.12,200);
     const target=player.clone().addScaledVector(forward,1.1).setY(.5);
     camera.position.copy(player).addScaledVector(forward,-8.4).y=12.5;
-    for(let i=0;i<210;i++){
+    for(let i=0;i<255;i++){
       stage.update(1/30);
       const bearing=rig.followKeeper(camera,target,player,stage,Math.hypot(12,9.5),1/30);
       assert.ok(Math.abs(bearing-yaw)<1e-8);
@@ -218,7 +218,7 @@ test("the keeper lock frames the moving player, lift and gifts and widens during
   const terrain=new MeshBasicMaterial(), site=new Vector3(284,0,-97);
   const stage=new BossRewards(new Set(),site,.72,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
-  stage.update(8);
+  stage.update(9.5);
   const keeper=new Vector3(), marks=[new Vector3(),new Vector3(),new Vector3()];
   stage.cameraLandmarks(keeper,marks);
   for(const aspect of [390/844,844/390,16/9]){
@@ -268,7 +268,7 @@ test("the roller uncovers stationary moccasins on the canvas until pickup", asyn
   // by each shoe's splats must follow the roller in the canvas frame.
   const rest=model.children.map(shoe=>shoe.getWorldPosition(new Vector3()));
   let partial=false;
-  for (let i=0;i<8*90;i++) {
+  for (let i=0;i<9.5*90;i++) {
     stage.update(1/90);
     if (!model.visible) continue;
     const signs=[];
@@ -318,7 +318,7 @@ test("the grass footprint follows the roller independently of the raised lift",a
     const roller=stage.roll.getWorldPosition(new Vector3()).setY(pos.y);
     assert.ok(pos.distanceTo(roller)<1e-6);
   };
-  advance(5.5);
+  advance(6.94);
   assert.ok(stage.soilRise>1);
   assert.equal(stage.canvasCoverage,0);
   advance(.715);
@@ -335,7 +335,7 @@ test("the grass footprint follows the roller independently of the raised lift",a
   assert.ok(stage.soilRise>1);
 });
 
-test("the keeper sounds the ground contact, gathering roll and jacket tuck once per visit", async t => {
+test("the keeper sounds the draw from his jacket, ground contact, gathering roll and jacket tuck once per visit", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set(), cues=[];
@@ -347,7 +347,13 @@ test("the keeper sounds the ground contact, gathering roll and jacket tuck once 
     const advance=duration=>{
       for(let elapsed=0;elapsed<duration;elapsed+=step)stage.update(Math.min(step,duration-elapsed));
     };
-    advance(5.53);
+    advance(5.33);
+    assert.equal(cues.length,0);
+    advance(.06);
+    assert.deepEqual(cues.map(c=>c.name),["canvasStow"]);
+    assert.ok(cues[0].at.distanceTo(stage.keeper.coatPocket(new Vector3()))<.01);
+    cues.length=0;
+    advance(1.58);
     assert.equal(cues.length,0);
     advance(.10);
     assert.deepEqual(cues.map(c=>c.name),["canvasPlace"]);
@@ -373,7 +379,7 @@ test("the keeper carries the roll to his coat, feeds it through both hands and o
   const terrain=new MeshBasicMaterial(),owned=new Set();
   const stage=new BossRewards(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
-  stage.update(8);
+  stage.update(9.5);
   assert.ok(stage.select(stage.slots[0].id,owned));
   const {keeper,roll}=stage, start=keeper.root.position.clone();
   const near=()=>roll.localToWorld(new Vector3(0,0,-.605));
@@ -401,6 +407,47 @@ test("the keeper carries the roll to his coat, feeds it through both hands and o
   assert.ok(extent<.005 && keeper.root.position.z<start.z);
 });
 
+test("the keeper draws the roll from his coat and lowers it before unrolling",async t=>{
+  mockEncounterArt(t);
+  const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const terrain=new MeshBasicMaterial(),owned=new Set();
+  const stage=new BossRewards(owned,new Vector3(-7,0,13),1.24,terrain,()=>{});
+  t.after(()=>{stage.dispose();terrain.dispose()});
+  const {keeper,roll}=stage;
+  const hand=side=>keeper.root.getObjectByName(side+" upper hand");
+  const palm=side=>hand(side).localToWorld(new Vector3(0,-.033,.080));
+  const wrists=()=>["left","right"].map(side=>stage.root.worldToLocal(hand(side).getWorldPosition(new Vector3())));
+  let last,held,extent=0,drawn=false,placed=false;
+  for(let frame=1;frame<=9*60;frame++){
+    stage.update(1/60);
+    const t=frame/60;
+    stage.root.updateMatrixWorld(true);
+    // Neither hand may jump as it takes the roll or lets it go.
+    const now=wrists();
+    if(held && t>4.5)now.forEach((p,i)=>assert.ok(p.distanceTo(held[i])<.12,`hand ${i} jumped at ${t}`));
+    held=now;
+    if(t<5.36){assert.equal(roll.visible,false);continue;}
+    if(t<5.38)continue;
+    assert.ok(roll.visible);
+    const point=roll.localToWorld(new Vector3(0,0,-.605));
+    if(last)assert.ok(point.distanceTo(last)<.075,`roll jumped at ${t}`);
+    last=point;
+    if(t<6.09){
+      assert.ok(point.distanceTo(keeper.coatPocket(new Vector3()))<.001);
+      assert.ok(palm("right").distanceTo(roll.localToWorld(new Vector3(0,0,.40)))<.16);
+      assert.ok(roll.scale.z>=extent);
+      extent=roll.scale.z;drawn=true;
+    }else if(t>6.11 && t<6.99){
+      assert.equal(roll.scale.z,1);
+      assert.ok(palm("left").distanceTo(point)<.16);
+    }
+    if(t<7)assert.equal(stage.canvasCoverage,0);
+    else if(!placed){placed=true;assert.ok(Math.abs(roll.position.y-.192)<.01);}
+  }
+  assert.ok(drawn && placed && stage.selectable);
+  assert.equal(stage.canvasCoverage,1);
+});
+
 test("rewards pulse on the open canvas, dim during pickup and relight after a cancelled approach", async t => {
   mockEncounterArt(t);
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
@@ -414,7 +461,7 @@ test("rewards pulse on the open canvas, dim during pickup and relight after a ca
   }
   stage.update(4);
   assert.equal(light.value,0);
-  stage.update(3.1);
+  stage.update(4.54);
   const dim=light.value;
   stage.update(1);
   assert.ok(light.value>dim);
@@ -432,7 +479,7 @@ test("the fairy invites a choice once, after thirty playable seconds with the ca
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), stage=new BossRewards(new Set(),new Vector3(),0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
-  stage.update(7.1);
+  stage.update(8.54);
   assert.ok(stage.selectable);
   stage.update(29.97);
   assert.equal(stage.fairySpeaking,false);
@@ -451,7 +498,7 @@ test("an interrupted pickup starts a fresh wait and a claimed reward dismisses t
   const {BossRewards}=await server.ssrLoadModule("/src/bossRewards.ts");
   const terrain=new MeshBasicMaterial(), owned=new Set(), stage=new BossRewards(owned,new Vector3(),0,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
-  stage.update(36.9);
+  stage.update(38.34);
   stage.update(4,true);
   assert.equal(stage.fairySpeaking,false);
   stage.update(29.99);
@@ -489,7 +536,7 @@ test("the canopy spotlight switches at full extension and covers the reward slot
       assert.equal(part.material.uniforms.lampSource,lampUniforms.lampSource);
     });
   }
-  stage.update(5);
+  stage.update(6.44);
   assert.ok(stage.select(stage.slots[0].id,owned));
   stage.update(6.3);assert.ok(light.intensity>0);
   stage.update(.2);assert.equal(light.intensity,0);
@@ -1115,7 +1162,7 @@ test("the prepared lift reopens at the new boss with a fresh offer and pickup po
   t.after(()=>{stage.dispose();terrain.dispose()});
   const gem=stage.slots.find(s=>s.id==="sanguine-amethyst"), keeper=stage.keeper;
   const initialRotation=gem.model.children[0].quaternion.clone();
-  stage.update(8); stage.carry(gem,new Vector3(2,2,1));
+  stage.update(9.5); stage.carry(gem,new Vector3(2,2,1));
   gem.model.children[0].rotateZ(.9);
   assert.ok(stage.select(gem.id,owned));
   stage.close();
@@ -1129,6 +1176,6 @@ test("the prepared lift reopens at the new boss with a fresh offer and pickup po
   assert.equal(gem.offset,0); assert.ok(!gem.inHand);
   assert.ok(gem.mark.distanceTo(gem.model.getWorldPosition(new Vector3()))<1e-6);
   assert.ok(gem.model.children[0].quaternion.equals(initialRotation));
-  stage.update(8);
+  stage.update(9.5);
   assert.ok(gem.model.visible && gem.shadow.visible && stage.selectable);
 });
