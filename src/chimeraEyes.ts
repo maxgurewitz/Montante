@@ -116,6 +116,7 @@ export class ChimeraEyes {
     });
   }
   stop(){this.life.value=0;}
+  wake(){this.life.value=1;}
   track(player:T.Vector3,dt:number){
     if(!this.life.value)return;
     this.target.copy(player).y+=1.36;

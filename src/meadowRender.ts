@@ -4,6 +4,7 @@ import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
+import { stalkHeight } from "./soil";
 import type { FigureShadows } from "./shadows";
 
 // A single cutout shared by all panicles. Pale fibres run out from a denser,
@@ -39,11 +40,8 @@ function silk() {
 // The CPU can then skip its triangles for tiles entirely beyond the cutoff.
 export const meadowRange={shortLeaves:14, tallLeaf:24, horizon:50} as const;
 
-// Shared with the offline light bake. The scattering layer is measured in
-// world metres, so a short stalk can sit entirely in its neighbours' shade.
-export function stalkHeight(density:number, patch:number, growth:number) {
-  return (.51+.67*density+.19*patch)*(.78+.42*growth);
-}
+// Shared with the offline light bake.
+export { stalkHeight };
 export const canopyHeight=stalkHeight(1,1,1);
 
 // Each instance has a tapered stalk, three folded leaves, and a curved

@@ -1,40 +1,15 @@
 import * as T from "three";
 import type { Blow } from "./sever";
-import type { BladeVolume } from "./swordHitbox";
 import { splatGeometry, type Splat } from "./splats";
+import { fallSeconds, type TrunkRing } from "./trunk";
 
 const up = new T.Vector3(0, 1, 0);
-export type TrunkRing = { center: T.Vector3; radius: number };
 export type Gouge = { point: T.Vector3; normal: T.Vector3; size: number };
 export type Fracture = {
   center: T.Vector3; radius: number; plane: T.Plane; direction: T.Vector3;
   rootDirection: T.Vector3; rootAngle: number; crownAngle: number;
   rootDuration: number; duration: number; time: number;
 };
-
-// Sample only the load-bearing stem, using the same finite heel-to-tip sweep
-// as a creature hit. Leaves and the empty space under the crown can't take damage.
-export function trunkContact(rings: TrunkRing[], a: T.Triangle, b: T.Triangle, volume?: BladeVolume) {
-  const closest = new T.Vector3(), radial = new T.Vector3();
-  const surfaces = volume ? [volume] : [a, b];
-  let best = 1, hit: { point: T.Vector3; ring: TrunkRing } | undefined;
-  for (const ring of rings) {
-    if (volume && volume.bounds.distanceToPoint(ring.center) >= ring.radius) continue;
-    for (const surface of surfaces) {
-      surface.closestPointToPoint(ring.center, closest);
-      const gap = closest.distanceToSquared(ring.center) / (ring.radius ** 2);
-      if (!(gap < best)) continue;
-      best = gap;
-      radial.subVectors(closest, ring.center).y = 0;
-      if (radial.lengthSq() < .0001) radial.subVectors(a.a, ring.center).y = 0;
-      if (radial.lengthSq() < .0001) radial.set(0, 0, 1);
-      const point = ring.center.clone().addScaledVector(radial.normalize(), ring.radius);
-      point.y = closest.y;
-      hit = { point, ring };
-    }
-  }
-  return hit;
-}
 
 export function breakTrunk(ring: TrunkRing, gouge: Gouge, direction: T.Vector3, time: number, speed: number, tip: T.Vector3): Fracture {
   // Across-grain blows follow the blade. A near-vertical chop tears out a
@@ -63,7 +38,7 @@ export function breakTrunk(ring: TrunkRing, gouge: Gouge, direction: T.Vector3, 
     rootAngle:flatAngle(center,rootDirection,ring.radius-.36),
     crownAngle:flatAngle(crownLength,direction,.12-ring.radius),
     rootDuration:.62+.34*T.MathUtils.clamp(center.y/3,0,1),
-    duration:1.52-.30*T.MathUtils.clamp(speed/24,0,1)};
+    duration:fallSeconds(speed)};
 }
 
 const translation = new T.Matrix4(), axis = new T.Vector3(), cutEnd = new T.Vector3();

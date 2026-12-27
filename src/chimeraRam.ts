@@ -4,6 +4,7 @@ import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import { dorsalLocks } from "./lionMane";
 import { skinCells } from "./skinCells";
+import type { NeckSprings } from "./rules/schema";
 import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
@@ -23,21 +24,14 @@ export const ramJointAxis = v(-0.18,0.46,-0.87).normalize();
 // The poll can turn the horns onto a target before the muscles lower down
 // the neck have brought their weight around. These angles are shoulder-local.
 export class RamNeckMotion {
-  private readonly neckAngles = v();
-  private readonly neckSpeed = v();
-  private readonly pollAngles = v();
-  private readonly pollSpeed = v();
   private readonly mount = v();
-  private readonly lastMount = v();
-  private readonly mountSpeed = v();
   private readonly lag = v();
   private readonly local = v();
   private readonly upright = v();
   private readonly target = v();
   private readonly inverse = new T.Quaternion();
-  private initialized = false;
 
-  constructor(private readonly neck: T.Group, private readonly skull: T.Group) {}
+  constructor(private readonly neck: T.Group, private readonly skull: T.Group, private readonly springs: NeckSprings) {}
 
   private spring(angles:T.Vector3, speed:T.Vector3, goal:T.Vector3, rate:number, dt:number) {
     // Bounded substeps keep the heavy, slightly underdamped return consistent on phones.
@@ -51,20 +45,20 @@ export class RamNeckMotion {
 
   pose(dt:number, player:T.Vector3|undefined, time:number,
     {nod, bank, brace, lift, watchFlank}: {nod:number; bank:number; brace:number; lift:number; watchFlank:boolean}) {
-    const parent = this.neck.parent!;
+    const {springs} = this, parent = this.neck.parent!;
     parent.localToWorld(this.mount.copy(ramShoulder));
     parent.getWorldQuaternion(this.inverse).invert();
     this.upright.set(0,1,0).applyQuaternion(this.inverse);
-    const reset = !this.initialized || dt>.2 || this.mount.distanceToSquared(this.lastMount)>4;
+    const reset = !springs.initialized || dt>.2 || this.mount.distanceToSquared(springs.lastMount)>4;
     if (reset || dt<=0) {
-      this.mountSpeed.set(0,0,0);
+      springs.mountSpeed.set(0,0,0);
       this.lag.set(0,0,0);
     } else {
-      const velocity = this.local.subVectors(this.mount,this.lastMount).multiplyScalar(1/dt);
-      this.mountSpeed.lerp(velocity,-Math.expm1(-6*dt));
-      this.lag.subVectors(this.mountSpeed,velocity).applyQuaternion(this.inverse).clampLength(0,6);
+      const velocity = this.local.subVectors(this.mount,springs.lastMount).multiplyScalar(1/dt);
+      springs.mountSpeed.lerp(velocity,-Math.expm1(-6*dt));
+      this.lag.subVectors(springs.mountSpeed,velocity).applyQuaternion(this.inverse).clampLength(0,6);
     }
-    this.lastMount.copy(this.mount);
+    springs.lastMount.copy(this.mount);
 
     let gazeYaw=.16, gazePitch=0;
     if (player) {
@@ -90,9 +84,9 @@ export class RamNeckMotion {
       free*(.14+.51*gazeYaw)+.16*brace,
       free*(.20*gazeYaw+bank+rollLag)+.035
     );
-    if (reset) { this.neckAngles.copy(goal); this.neckSpeed.set(0,0,0); }
-    this.spring(this.neckAngles,this.neckSpeed,goal,9+5*brace,dt);
-    const neck=this.neckAngles;
+    if (reset) { springs.neckAngles.copy(goal); springs.neckSpeed.set(0,0,0); }
+    this.spring(springs.neckAngles,springs.neckSpeed,goal,9+5*brace,dt);
+    const neck=springs.neckAngles;
     this.neck.rotation.set(neck.x,neck.y,neck.z,"YXZ");
     this.neck.position.copy(ramShoulder);
     this.neck.position.y+=.075*nod-.13*brace;
@@ -102,11 +96,11 @@ export class RamNeckMotion {
     goal.set(free*(.84*gazePitch-.68*neck.x+.55*Math.atan2(this.upright.z,this.upright.y))-.30*brace+.35*lift,
       free*(gazeYaw-.78*neck.y+.055*Math.sin(time*1.27)),
       free*(.67*Math.atan2(-this.upright.x,this.upright.y)-.70*neck.z+.12*gazeYaw));
-    if (reset) { this.pollAngles.copy(goal); this.pollSpeed.set(0,0,0); }
-    this.spring(this.pollAngles,this.pollSpeed,goal,15+3*brace,dt);
-    const poll=this.pollAngles;
+    if (reset) { springs.pollAngles.copy(goal); springs.pollSpeed.set(0,0,0); }
+    this.spring(springs.pollAngles,springs.pollSpeed,goal,15+3*brace,dt);
+    const poll=springs.pollAngles;
     this.skull.rotation.set(poll.x,poll.y,poll.z,"YXZ");
-    this.initialized=true;
+    springs.initialized=true;
   }
 }
 const curve = (points:T.Vector3[]) => new T.CatmullRomCurve3(points,false,"catmullrom",0.45);

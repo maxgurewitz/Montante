@@ -2,8 +2,8 @@ import * as T from "three";
 import type { FigureShadows } from "./shadows";
 import type { BloodPigment } from "./enemyWounds";
 import { groundY, type createGround } from "./world";
-import { Chaff, meadowMaterial, meadowRange, stalkGeometry, stalkHeight } from "./meadowRender";
-import { noise } from "./groundSurface";
+import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
+import { meadowDensity, noise, stalkHeight } from "./soil";
 import type { Clearing } from "./worldSeed";
 
 type Site=Pick<ReturnType<typeof createGround>,"cover"|"samplePatches">;
@@ -84,16 +84,7 @@ class MeadowTile {
     const densityAt=(px:number,pz:number)=>{
       site.cover.sample(px,pz,field);
       site.samplePatches(px,pz,field,stand);
-      // Use the very same sod, broken shale pockets and damp hollows as
-      // the turf below, so tall stands follow its ragged boundaries.
-      const fertility=field.x+.075*(stand.x-.5)-.14*stand.z*smooth(field.y,.49,.65);
-      // A broad field spans multiple tiles. Keep only its high patches and
-      // let local ground variation fray the edges without splitting the stand.
-      const tall=noise(px*.10,pz*.10+.25,seed+2092)+.06*(stand.x-.5);
-      // Leave whole stretches as short turf, preserving spacing and light
-      // transmission inside the remaining stands.
-      const density=smooth(fertility,.24,.40)*smooth(tall,.56,.69);
-      return density>0 ? density*smooth(noise(px/17,pz/17,seed+4342),.41,.53) : 0;
+      return meadowDensity(seed,field,stand,px,pz);
     };
     // Sample the neighbouring stand a metre in each direction. The shared
     // border keeps edges continuous even when the next tile isn't resident.

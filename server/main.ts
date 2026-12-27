@@ -2,7 +2,7 @@
 // rooms. Run it with "pnpm serve" after "pnpm build:server".
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { Lobby, limits, type Conn, type FromWorld, type RoomFile, type ToWorld, type World } from "./lobby";
+import type { Conn, RoomFile } from "./lobby";
 
 declare const Bun: any;
 const env = process.env, root = import.meta.dirname + "/..";
@@ -31,33 +31,22 @@ const now = () => stepped ? virtual : Date.now();
 let parcels: { at: number; deliver(): void }[] = [];
 const carry = (deliver: () => void) => { if (lagMs) parcels.push({ at: virtual + lagMs, deliver }); else deliver(); };
 
-// ---- Worlds
-type Running = World & { step(ms: number): Promise<void>; stats(): Promise<unknown> };
-const worlds = new Set<Running>();
-function makeWorld(hear: (m: FromWorld) => void): World {
-  const worker = new Worker(join(root, "dist-server/room.js"));
-  const waiting: ToWorld[] = [], stepping: (() => void)[] = [], asking: ((stats: unknown) => void)[] = [];
-  let up = false;
-  worker.onmessage = ({ data: m }: MessageEvent) => {
-    if (m.k === "up") { up = true; for (const w of waiting.splice(0)) worker.postMessage(w); }
-    else if (m.k === "stepped") stepping.shift()?.();
-    else if (m.k === "stats") asking.shift()?.(m.stats);
-    else hear(m);
-  };
-  worker.onerror = (e: ErrorEvent) => { console.error("room crashed:", e.message); hear({ k: "failed" }); };
-  const world: Running = {
-    send(m) { if (up) worker.postMessage(m); else waiting.push(m); },
-    stop() { worlds.delete(world); worker.terminate(); for (const done of stepping.splice(0)) done(); },
-    step: ms => up ? new Promise<void>(done => { stepping.push(done); worker.postMessage({ k: "step", ms }); }) : Promise.resolve(),
-    stats: () => up ? new Promise(done => { asking.push(done); worker.postMessage({ k: "stats" }); }) : Promise.resolve(undefined),
-  };
-  worlds.add(world);
-  return world;
-}
-const lobby = new Lobby(makeWorld, keeper, now, {
-  ...limits, worlds: number("MAX_ROOMS", limits.worlds), graceMs: number("GRACE_MS", limits.graceMs), emptyMs: number("EMPTY_MS", limits.emptyMs),
+// ---- The games. The build made one file of the shared rules and the lobby.
+const { Lobby, limits } = await import(join(root, "dist-server/lobby.js")) as typeof import("./lobby");
+const lobby = new Lobby(keeper, now, {
+  ...limits, rooms: number("MAX_ROOMS", limits.rooms), graceMs: number("GRACE_MS", limits.graceMs), emptyMs: number("EMPTY_MS", limits.emptyMs),
 }, files);
-if (!stepped) setInterval(() => lobby.tick(), 250);
+const tickMs = 1000 / 60;
+if (!stepped) {
+  setInterval(() => lobby.tick(), 250);
+  let due = performance.now();
+  setInterval(() => {
+    const at = performance.now();
+    // After a long pause, let the time go instead of racing through it.
+    if (at - due > 500) due = at;
+    for (; due <= at; due += tickMs) lobby.step();
+  }, 4);
+}
 
 // QA names its lines and counts what crosses them, so a step can wait for
 // everything already sent and no result depends on how busy the machine is.
@@ -67,15 +56,15 @@ async function caughtUp(want: string) {
   for (const [id, count] of want.split(",").map(w => w.split(":")))
     for (let i = 0; i < 400 && lines.has(id) && lines.get(id)!.heard < Number(count); i++) await Bun.sleep(1);
 }
-async function advance(ms: number) {
+function advance(ms: number) {
   for (let left = ms; left > .01;) {
-    const part = Math.min(left, 1000 / 60);
+    const part = Math.min(left, tickMs);
     left -= part;
     virtual += part;
     const due = parcels.filter(p => p.at <= virtual);
     parcels = parcels.filter(p => p.at > virtual);
     for (const p of due) p.deliver();
-    await Promise.all([...worlds].map(world => world.step(part)));
+    lobby.step();
     lobby.tick();
   }
 }
@@ -93,7 +82,7 @@ async function page(path: string) {
   return new Response((await file.text()).replace("<head>", "<head>" + entry), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
 }
 
-type Socket = { data: { conn?: Conn; id: string; line: Line }; send(text: string): number; close(): void; getBufferedAmount(): number };
+type Socket = { data: { conn?: Conn; id: string; line: Line }; send(data: string | Uint8Array, compress?: boolean): number; close(): void; getBufferedAmount(): number };
 const server = Bun.serve({
   port: number("PORT", 8787), hostname: env.HOST ?? "0.0.0.0",
   async fetch(request: Request, self: any) {
@@ -102,27 +91,34 @@ const server = Bun.serve({
     if (pathname === "/health") return Response.json(lobby.status);
     if (stepped && pathname === "/step") {
       await caughtUp(searchParams.get("heard") ?? "");
-      await advance(Number(searchParams.get("ms")) || 0);
+      advance(Number(searchParams.get("ms")) || 0);
       return Response.json({ now: virtual, sent: Object.fromEntries([...lines].map(([id, line]) => [id, line.sent])) });
     }
-    if (stepped && pathname === "/stats") return Response.json(await Promise.all([...worlds].map(w => w.stats())));
+    if (stepped && pathname === "/stats") return Response.json(lobby.codes.map(code => {
+      const match = lobby.matchOf(code);
+      return { code, stage: match?.stage, hash: match?.game.enter().hash() };
+    }));
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("", { status: 405 });
     return page(pathname);
   },
   websocket: {
-    maxPayloadLength: 32 * 1024, idleTimeout: 60, perMessageDeflate: false,
+    maxPayloadLength: 32 * 1024, idleTimeout: 60, perMessageDeflate: true,
     open(ws: Socket) {
       if (stepped) lines.set(ws.data.id, ws.data.line);
       ws.data.conn = {
-        send: text => carry(() => {
+        send: data => carry(() => {
           // Someone who can't keep up would only fall further behind. Start them afresh.
-          if (ws.getBufferedAmount() > 2e6) ws.close(); else { ws.data.line.sent++; ws.send(text); }
+          if (ws.getBufferedAmount() > 2e6) ws.close(); else {
+            ws.data.line.sent++;
+            // Only a whole game is worth squeezing. A tick is a few bytes.
+            ws.send(data, data.length > 1000);
+          }
         }),
         close: () => carry(() => ws.close()),
       };
     },
-    message(ws: Socket, text: string | Uint8Array) { ws.data.line.heard++; if (typeof text === "string") carry(() => lobby.hear(ws.data.conn!, text)); },
+    message(ws: Socket, data: string | Uint8Array) { ws.data.line.heard++; carry(() => lobby.hear(ws.data.conn!, data)); },
     close(ws: Socket) { lines.delete(ws.data.id); const { conn } = ws.data; carry(() => lobby.drop(conn!)); },
   },
 });
-console.log(`Montante rooms on http://localhost:${server.port} (up to ${number("MAX_ROOMS", limits.worlds)} at once)`);
+console.log(`Montante rooms on http://localhost:${server.port} (up to ${number("MAX_ROOMS", limits.rooms)} at once)`);

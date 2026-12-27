@@ -1,6 +1,6 @@
 import { Euler, FramebufferTexture, Group, MathUtils, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
-import { Clearing } from "./worldSeed";
+import { approachDistance, type Landing } from "./worldSeed";
 import type { Figure } from "./figures";
 import { startingHour, sunriseHour } from "./dayNight";
 import type { RunPose } from "./motion";
@@ -10,7 +10,6 @@ const firstLight=6.4, stepTime=.53, steps=9, bendAt=firstLight+stepTime*steps+.1
 const graspAt=bendAt+.87, liftAt=graspAt+.2, standAt=liftAt+1.12;
 const end=standAt+.63;
 const dissolveTime=.68;
-export const approachDistance=5.8;
 const braking=1.2, stepLength=approachDistance/(steps-braking/2);
 
 // Each foot owns one fixed landing point for just over half its cycle.
@@ -162,15 +161,8 @@ export class DawnReturn {
     this.previous=this.dissolve=undefined;
   }
 
-  clearing(){
-    const area=new Clearing(this.grip.x,this.grip.z);
-    const {x,z}=this.stand, dx=this.back.x, dz=this.back.z;
-    // Keep the approach and reward platform unobstructed.
-    const blocks=(u:number,v:number)=>{
-      const along=(u-x)*dx+(v-z)*dz, side=(u-x)*dz-(v-z)*dx;
-      return area.contains(u,v) || (along>=-6.6 && along<=approachDistance+1 && Math.abs(side)<(along>0 ? 3.45 : 2.15));
-    };
-    return {x,z,area,blocks};
+  get landing():Landing{
+    return {x:this.grip.x,z:this.grip.z,standX:this.stand.x,standZ:this.stand.z,yaw:this.yaw};
   }
 
   poseHero(clock:number, step:(foot:number)=>void) {

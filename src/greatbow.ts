@@ -1,8 +1,9 @@
 import * as T from "three";
 import { greatbow, type JackalMove } from "./bestiary";
-import { JackalTail, jackalGesture, type JackalGesture } from "./jackalMotion";
+import { gestureNames, jackalGesture } from "./jackalMotion";
 import { jackalWrist } from "./jackalAnatomy";
 import type { LeapArc } from "./leapArc";
+import { ArcherBow } from "./rules/schema";
 import { cloud, type Splat } from "./splats";
 
 const vec = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -77,17 +78,25 @@ function staveTip(load:number,out:T.Vector3) {
     .77*Math.sin(a)+.30*Math.cos(a)+.65*Math.sin(b)+.07*Math.cos(b));
 }
 const restTip=staveTip(0,vec());
-const cordLengthSq=restTip.y**2+(.37-restTip.z)**2;
-const stringDepth=(tip:T.Vector3)=>tip.z+Math.sqrt(Math.max(0,cordLengthSq-tip.y**2));
+const cordLengthSq=restTip.y*restTip.y+(.37-restTip.z)*(.37-restTip.z);
+const stringDepth=(tip:T.Vector3)=>tip.z+Math.sqrt(Math.max(0,cordLengthSq-tip.y*tip.y));
 const fullDraw=stringDepth(staveTip(1,vec()));
 
 const bowTemplates:{inner?:T.Mesh;outer?:T.Mesh;cord?:T.Mesh;grip?:T.Mesh}={};
+const inverse=new T.Matrix4();
+const strained=gestureNames.indexOf("set");
+// During the draw the hands belong to the head, and otherwise to the chest.
+const followsHead=(move:JackalMove|undefined,phase:number)=>move==="bow" && phase>=.25 && phase<greatbow.release+.08;
+
 export class JackalArcher {
+  // What this archer remembers from one pose to the next. The rules put a row
+  // of the game here, so one skeleton can stand in for any jackal.
+  held=new ArcherBow();
   readonly bow=new T.Group();
   readonly hand=vec();
   readonly drawHand=vec();
   readonly drawElbow=vec();
-  readonly nocked=greatArrowModel();
+  readonly nocked:T.Object3D;
   readonly releaseTip=new T.Object3D();
   readonly fist=new T.Object3D();
   readonly gripContact=new T.Object3D();
@@ -98,16 +107,10 @@ export class JackalArcher {
   readonly palmAxis=vec();
   readonly foreAxis=vec();
   readonly wristCorrection=new T.Quaternion();
-  readonly tail=new JackalTail();
   readonly stampingFoot=new T.Object3D();
   move?:JackalMove;
   aim?:T.Vector3;
-  phase=0;
-  stepYaw?:number;
-  pivotStride=0;
   gesture=jackalGesture(undefined,0);
-  private lastMove?:JackalMove;
-  private interrupted?:{at:number;gesture:JackalGesture;grip:T.Vector3;draw:T.Vector3;rotation:T.Quaternion;head:boolean;from:T.Matrix4};
   private readonly headFrame=new T.Matrix4();
   private readonly chestFrame=new T.Matrix4();
   private readonly poseDelta=new T.Matrix4();
@@ -119,54 +122,66 @@ export class JackalArcher {
   private readonly axis=vec();
   private readonly limbs:T.Group[]=[];
   private readonly tips:T.Group[]=[];
-  private readonly strings:T.Mesh[]=[];
+  private readonly strings:T.Object3D[]=[];
   private readonly scratch=vec();
   private readonly tip=vec();
-  private carryTime=NaN;
-  private readonly carriedGrip=vec();
-  private readonly carryVelocity=vec();
   private readonly carryOffset=vec();
-  constructor(private readonly root:T.Group,private readonly armReach:number) {
-    bowTemplates.inner??=limb(false); bowTemplates.outer??=limb(true);
-    bowTemplates.cord??=cloud([{p:[0,0,0],s:[.012,.52,.012],c:0xd5bd8f}]);
-    bowTemplates.grip??=cloud(Array.from({length:15},(_,i)=>({p:[0,(i-7)*.019,0],s:[.078,.023,.064],c:i%3===0?0xa77c45:0x3e2a24})));
-    this.bow.add(bowTemplates.grip.clone(),this.nocked,this.releaseTip);
+  constructor(private readonly root:T.Group,private readonly armReach:number,bare=false) {
+    this.nocked=bare ? new T.Object3D() : greatArrowModel();
+    if(!bare){
+      bowTemplates.inner??=limb(false); bowTemplates.outer??=limb(true);
+      bowTemplates.cord??=cloud([{p:[0,0,0],s:[.012,.52,.012],c:0xd5bd8f}]);
+      bowTemplates.grip??=cloud(Array.from({length:15},(_,i)=>({p:[0,(i-7)*.019,0],s:[.078,.023,.064],c:i%3===0?0xa77c45:0x3e2a24})));
+      this.bow.add(bowTemplates.grip.clone());
+    }
+    this.bow.add(this.nocked,this.releaseTip);
     this.nocked.scale.setScalar(1/root.scale.x);
     for (const sign of [-1,1]) {
       const mount=new T.Group(),inner=new T.Group(),outer=new T.Group();
       mount.rotation.z=sign<0 ? Math.PI : 0;
       outer.position.set(0,.77,.30);
-      inner.add(bowTemplates.inner.clone(),outer);
-      outer.add(bowTemplates.outer.clone());
-      mount.add(inner);this.bow.add(mount);
-      const cord=bowTemplates.cord.clone();this.bow.add(cord);
+      inner.add(outer);
+      const cord=bare ? new T.Object3D() : bowTemplates.cord!.clone();
+      if(!bare){inner.add(bowTemplates.inner!.clone());outer.add(bowTemplates.outer!.clone());}
+      mount.add(inner);this.bow.add(mount,cord);
       this.limbs.push(inner);this.tips.push(outer);this.strings.push(cord);
     }
     root.add(this.bow);
   }
 
-  beginPose(time:number,phase:number) {
-    if(this.lastMove && this.lastMove!==this.move && this.phase>0 && this.phase<.975){
-      const head=this.lastMove==="bow" && this.phase>=.25 && this.phase<greatbow.release+.08;
-      this.interrupted={at:time,gesture:this.gesture,grip:this.hand.clone(),
-        draw:this.drawHand.clone(),rotation:this.bow.quaternion.clone(),head,
-        from:(head ? this.headFrame : this.chestFrame).clone().invert()};
+  // Everything of the bow that a pose can move.
+  get joints() { return [this.bow,this.nocked,...this.limbs,...this.tips,...this.strings]; }
+
+  // How far into a move the body is, while it still eases out of the last one.
+  private strain(move:JackalMove|undefined,phase:number,time:number) {
+    const gesture=jackalGesture(move,phase), {interrupted}=this.held;
+    this.exitWeight=interrupted ? 1-ease(time-interrupted.at,0,.18) : 0;
+    // Carry the cancelled pose into recoil or a new windup before solving
+    // hands and feet, so a hit can interrupt without teleporting the stave.
+    if(interrupted && this.exitWeight>0)for(let i=0;i<gestureNames.length;i++){
+      const name=gestureNames[i];
+      gesture[name]=T.MathUtils.lerp(gesture[name],interrupted.gesture[i],this.exitWeight);
     }
-    this.lastMove=this.move;
-    this.phase=phase;
-    this.gesture=jackalGesture(this.move,phase);
-    if(this.interrupted){
-      this.exitWeight=1-ease(time-this.interrupted.at,0,.18);
-      if(this.exitWeight===0){this.interrupted=undefined;return;}
-      // Carry the cancelled pose into recoil or a new windup before solving
-      // hands and feet, so a hit can interrupt without teleporting the stave.
-      for(const key of Object.keys(this.gesture) as (keyof JackalGesture)[])
-        this.gesture[key]=T.MathUtils.lerp(this.gesture[key],this.interrupted.gesture[key],this.exitWeight);
+    return gesture;
+  }
+  // `last` is when the pose before this one was struck.
+  beginPose(time:number,phase:number,last:number) {
+    const held=this.held, {lastMove}=held;
+    if(lastMove && lastMove!==this.move && held.phase>0 && held.phase<.975){
+      const given=this.strain(lastMove,held.phase,last);
+      held.interrupted={at:time,gesture:gestureNames.map(name=>given[name]),grip:held.hand,draw:held.drawHand,
+        rotation:held.turn,head:followsHead(lastMove,held.phase)} as NonNullable<ArcherBow["interrupted"]>;
+      held.interrupted!.from.copy(held.frame.get(inverse).invert());
     }
+    held.lastMove=this.move;
+    held.phase=phase;
+    this.gesture=this.strain(this.move,phase,time);
+    if(this.exitWeight===0)held.interrupted=undefined;
   }
 
-  pose(spine:T.Group,head:T.Group,leftShoulder:T.Group,time:number,stride:number,gait:number) {
-    const t=this.phase, g=this.gesture, shooting=this.move==="bow";
+  pose(spine:T.Group,head:T.Group,leftShoulder:T.Group,time:number,stride:number,gait:number,last:number) {
+    const held=this.held, {interrupted}=held;
+    const t=held.phase, g=this.gesture, shooting=this.move==="bow";
     const ready=shooting ? ease(t,.045,.36)*(1-ease(t,.85,1)) : 0;
     const breath=Math.sin(time*2.05), carried=1-ready;
     this.root.worldToLocal(leftShoulder.getWorldPosition(this.shoulder));
@@ -181,18 +196,17 @@ export class JackalArcher {
     // Let the hanging stave lag the shoulder in world space. A planted bow
     // hand takes over from this spring as the string comes under tension.
     const target=this.root.localToWorld(this.scratch.copy(this.hand));
-    const dt=time-this.carryTime;
-    this.carryTime=time;
-    if(!(dt>=0 && dt<.25) || target.distanceToSquared(this.carriedGrip)>4){
-      this.carriedGrip.copy(target);this.carryVelocity.set(0,0,0);
+    const dt=time-last, {carriedGrip,carryVelocity}=held;
+    if(!(dt>=0 && dt<.25) || target.distanceToSquared(carriedGrip)>4){
+      carriedGrip.copy(target);carryVelocity.set(0,0,0);
     }else{
       const rate=15, decay=Math.exp(-rate*dt);
-      this.carryOffset.subVectors(this.carriedGrip,target);
-      this.carryVelocity.addScaledVector(this.carryOffset,rate);
-      this.carriedGrip.copy(target).addScaledVector(this.carryOffset,decay).addScaledVector(this.carryVelocity,dt*decay);
-      this.carryVelocity.multiplyScalar((1-rate*dt)*decay).addScaledVector(this.carryOffset,-rate*decay);
+      this.carryOffset.subVectors(carriedGrip,target);
+      carryVelocity.addScaledVector(this.carryOffset,rate);
+      carriedGrip.copy(target).addScaledVector(this.carryOffset,decay).addScaledVector(carryVelocity,dt*decay);
+      carryVelocity.multiplyScalar((1-rate*dt)*decay).addScaledVector(this.carryOffset,-rate*decay);
     }
-    this.carryOffset.copy(this.carriedGrip);
+    this.carryOffset.copy(carriedGrip);
     this.root.worldToLocal(this.carryOffset).sub(this.hand).clampLength(0,.19);
     this.hand.add(this.carryOffset);
     // Carry the stave outside the left shoulder and cant the lower limb
@@ -217,7 +231,7 @@ export class JackalArcher {
         T.MathUtils.lerp(carryYaw,yaw,ready),T.MathUtils.lerp(this.bow.rotation.z,roll,ready),"YXZ");
       const fromShoulder=this.scratch.subVectors(this.cheek,this.shoulder);
       const along=fromShoulder.dot(this.axis), crossSq=Math.max(0,fromShoulder.lengthSq()-along*along);
-      const reach=Math.sqrt(Math.max(0,this.armReach**2-crossSq))-along;
+      const reach=Math.sqrt(Math.max(0,this.armReach*this.armReach-crossSq))-along;
       this.scratch.copy(this.cheek).addScaledVector(this.axis,Math.min(reach,.74+(fullDraw-.74)*g.pull+.055*g.follow));
       this.scratch.x+=.013*g.tremor;
       this.hand.lerp(this.scratch,ready);
@@ -225,13 +239,13 @@ export class JackalArcher {
       this.hand.z-=(t>greatbow.release ? 1.13 : .99)*liftArc;
       this.hand.x-=.39*liftArc;
     }
-    if(this.interrupted){
+    if(interrupted){
       // A hit moves the head and shoulders while the bow is being lowered.
       // Keep the outgoing contact in its moving frame through that recoil.
-      const saved=this.interrupted;
-      this.poseDelta.multiplyMatrices(saved.head ? this.headFrame : this.chestFrame,saved.from);
+      const saved=interrupted;
+      this.poseDelta.multiplyMatrices(saved.head ? this.headFrame : this.chestFrame,saved.from.get(inverse));
       this.hand.lerp(this.scratch.copy(saved.grip).applyMatrix4(this.poseDelta),this.exitWeight);
-      const arc=Math.sqrt(saved.gesture.set)*Math.sin(Math.PI*this.exitWeight);
+      const arc=Math.sqrt(saved.gesture[strained])*Math.sin(Math.PI*this.exitWeight);
       this.hand.z-=.93*arc;
       this.hand.x-=.43*arc;
       this.hand.y+=.12*arc;
@@ -302,21 +316,25 @@ export class JackalArcher {
         -.48-radius*Math.cos(angle)),g.slapWeight);
       this.drawHand.z-=.14*Math.sin(Math.PI*g.slapWeight);
     }
-    if(this.interrupted){
-      this.drawHand.lerp(this.scratch.copy(this.interrupted.draw).applyMatrix4(this.poseDelta),this.exitWeight);
+    if(interrupted){
+      this.drawHand.lerp(this.scratch.copy(interrupted.draw).applyMatrix4(this.poseDelta),this.exitWeight);
       const swingOut=Math.sin(Math.PI*this.exitWeight);
-      this.drawHand.x+=.51*this.interrupted.gesture.set*swingOut;
+      this.drawHand.x+=.51*interrupted.gesture[strained]*swingOut;
       this.drawHand.y+=.19*swingOut;
     }
     this.drawElbow.copy(this.drawHand).addScaledVector(this.axis,-.73);
     this.drawElbow.x+=.11;
     this.drawElbow.y+=.025;
+    held.hand.copy(this.hand);
+    held.drawHand.copy(this.drawHand);
+    held.turn.copy(this.bow.quaternion);
+    held.frame.copy(followsHead(this.move,t) ? this.headFrame : this.chestFrame);
   }
 }
 
 // Scale flight time and gravity together so slowing the arrow preserves its arc.
 const arrowFlightRate = .8 * .7;
-export const arrowGravity = 24 * arrowFlightRate ** 2;
+export const arrowGravity = 24 * arrowFlightRate * arrowFlightRate;
 export const arrowFlightTime = (distance:number) => Math.max(.25,distance/32) / arrowFlightRate;
 
 export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3, motion:T.Vector2,
@@ -333,6 +351,6 @@ export function trackGreatarrow(out:T.Vector3, from:T.Vector3, player:T.Vector3,
   }
   if(arc && arc.height>0)out.y+=(arc.heightAfter(horizon)-arc.height)*weight;
 }
-export function pointArrow(mesh:T.Mesh,velocity:T.Vector3,scratch:T.Vector3) {
-  mesh.quaternion.setFromUnitVectors(forward,scratch.copy(velocity).normalize());
+export function pointArrow(turn:T.Quaternion,velocity:T.Vector3,scratch:T.Vector3) {
+  turn.setFromUnitVectors(forward,scratch.copy(velocity).normalize());
 }

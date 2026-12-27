@@ -1,4 +1,4 @@
-import { Vector2, Vector3 } from "three";
+import type { Object3D, Vector2, Vector3 } from "three";
 import { Figure } from "../figures";
 import type { StaggerImpact } from "../heavyAttack";
 import type { RunPose } from "../motion";
@@ -6,10 +6,10 @@ import { cutEnd, cutStart } from "../motion";
 import type { Blow } from "../sever";
 import type { SwordPosture } from "../chimeraTactics";
 import type { Entity } from "./ecs";
-import { within } from "./ecs";
+import { nth, within } from "./ecs";
 import { arena, Away, Belongings, BombBelt, BombCast, DizzyWalk, Downed, Drawing, Facing, Fallen, fighterAt, fighters, Footwork, Gait,
-  GiftWalk, Gloves, Gone, Ground, Health, HeavySteps, Knocked, LeapMemory, Leaping, living, partnerOf, place, Rage, Redirecting, Run,
-  Runner, seatOf, SlamWave, Staggered, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling, type GiftId, type Seat } from "./schema";
+  GiftWalk, Gloves, Gone, Ground, Health, HeavySteps, Knocked, LeapMemory, Leaping, Lift, lifts, living, partnerOf, place, Rage, Redirecting, Run,
+  Runner, seatOf, SlamWave, Staggered, Stance, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling, type GiftId, type Seat } from "./schema";
 
 export const maxHealth = 100;
 // A full bar absorbs 133⅓ points of incoming damage.
@@ -53,6 +53,7 @@ export class Fighter {
   readonly gait: RunPose;
   // A bare skeleton, posed each tick for whichever game is being played.
   readonly rig: Figure;
+  readonly boots: readonly Object3D[];
   private readonly facing;
 
   constructor(readonly id: Entity) {
@@ -68,6 +69,10 @@ export class Fighter {
     this.velocity = this.run.velocity;
     this.motion = this.run.motion;
     this.rig = new Figure(false, 0, true);
+    this.boots = ["foot-left", "foot-right"].map(name => this.rig.root.getObjectByName(name)!);
+    // The skeleton stands wherever the columns say.
+    Object.defineProperty(this.rig.root, "position", { value: this.at, enumerable: true });
+    Knocked.of(id).hero = this.rig;
     this.gait = Object.create(Gait.of(id), {
       slash: { get: () => this.footwork.active ? this.footwork.steps : undefined },
       bladeTurn: { get: () => this.limited ? this.sword.turn : undefined },
@@ -82,10 +87,13 @@ export class Fighter {
   }
 
   get yaw() { return this.facing.yaw; }
-  set yaw(yaw: number) { this.facing.yaw = yaw; }
+  set yaw(yaw: number) { this.facing.yaw = this.rig.root.rotation.y = yaw; }
   get health() { return Health.get(this.id)?.left ?? 0; }
+  set health(left: number) { Health.of(this.id).left = left; }
   // Playing at all: not gone, and not waiting for the next wave.
   get here() { return Runner.has(this.id) && !Gone.has(this.id); }
+  // The player's line dropped a moment ago. Nothing can hurt them meanwhile.
+  get away() { return Away.has(this.id); }
   // Can fight, be hunted and be hurt.
   get standing() {
     return Health.has(this.id) && !Downed.has(this.id) && !Away.has(this.id) && !Gone.has(this.id) && !Fallen.has(this.id);
@@ -140,7 +148,19 @@ export class Fighter {
   get bombCast() { return BombCast.get(this.id); }
   get pistol() { return Drawing.get(this.id); }
   get giftWalk() { return GiftWalk.get(this.id); }
+  // The keeper's lift that came up for this fighter.
+  get lift() { return Lift.get(nth(lifts, this.seat)); }
   get slamWave() { return SlamWave.get(this.id); }
+
+  // Put the skeleton back as it stood at the end of the last tick.
+  recall() {
+    const { rig } = this;
+    rig.root.rotation.set(0, this.facing.yaw, 0);
+    rig.setSwordPoint(this.has("grafted-point"));
+    rig.takeStance(Stance.of(this.id));
+    rig.root.updateMatrixWorld(true);
+  }
+  keep() { this.rig.keepStance(Stance.of(this.id)); }
 }
 
 const handles: (Fighter | undefined)[] = [];
@@ -148,9 +168,8 @@ export const fighterOf = (e: Entity): Fighter => handles[seatOf(e)] ??= new Figh
 export const fighterIn = (seat: Seat) => fighterOf(fighterAt(seat));
 export const isFighter = (e: Entity) => within(fighters, e);
 // Everyone in the game, the first seat first.
-export function* everyFighter() {
-  for (const seat of [0, 1] as const) if (Runner.has(fighterAt(seat)) && !Gone.has(fighterAt(seat))) yield fighterIn(seat);
-}
+const seats = [0, 1] as const;
+export const everyFighter = () => seats.map(fighterIn).filter(f => f.here);
 export const anyoneStanding = () => living.standing.count > 0;
 // Each stroke, shot and volley has its own number, so none counts twice.
 export const nextStrike = () => ++Run.of(arena).strikes;

@@ -1,20 +1,16 @@
 import { bakedBytes, treeSeeds } from "./lightingBake";
-import { openingLayout, referenceSeed } from "./worldSeed";
+import { referenceSeed } from "./worldSeed";
 import * as T from "three";
 import type { Blow } from "./sever";
-import { BladeVolume } from "./swordHitbox";
 import { CanopyMotion, FallingLeaves, numberLeaves } from "./treeCanopy";
-import { breakTrunk, endGrain, poseFallenTree, stumpSection, trunkContact, WoodChips, type Fracture, type Gouge, type TrunkRing } from "./treeBreak";
+import { breakTrunk, endGrain, poseFallenTree, stumpSection, WoodChips, type Fracture, type Gouge } from "./treeBreak";
 import { dressTree } from "./treeSurface";
 import { cloud, splatGeometry, type Splat } from "./splats";
-import { packPoint, type TreeCut } from "./wire";
+import { Oak, seeded, slideOffTrunks, treeSpacing, trunkFlight, trunkImpact, trunkRings, trunkStem } from "./trunk";
 
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const up=v(0,1,0), tau=Math.PI*2;
 const polar=(a:number,r:number,y:number)=>v(Math.cos(a)*r,y,Math.sin(a)*r);
-function seeded(seed:number) {
-  return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;};
-}
 
 export function growTree(seed:number, viewer:T.Vector3) {
   const rand=seeded(seed), between=(lo:number,hi:number)=>lo+(hi-lo)*rand();
@@ -112,9 +108,9 @@ export function growTree(seed:number, viewer:T.Vector3) {
     }
   }
 
-  const lean=between(.52,.95), twist=between(-.7,.7), bend=between(-.38,.38);
-  const spine=limb([v(0,-.10,0),v(-.025,.48,.02),v(.04,1.27,-.03),v(-.16,2.14,.10),
-    v(-.42,2.89,.19),v(-.34,3.59,bend),v(.06,4.19,bend-.12),v(lean,4.94,.09),v(lean+.22,5.91,.17)],.35,.032,true);
+  // The rules cut and bump into this same stem.
+  const {twist,points}=trunkStem(rand);
+  const spine=limb(points,.35,.032,true);
   // Buttresses start high on the stem, splay into the soil, then divide.
   // Sink their ends below the ground so the tree appears to bear weight.
   for(let i=0;i<5;i++){
@@ -169,44 +165,46 @@ export function growTree(seed:number, viewer:T.Vector3) {
   dressTree(mat);
   mat.defines.TREE_SIGHTLINE=1;
   mat.uniforms.treeViewer={value:viewer};
-  const rings: TrunkRing[] = [];
-  for (let i=0; i<=80; i++) {
-    const t=i/80, center=spine.getPointAt(t);
-    if (center.y < .26) continue;
-    rings.push({center, radius:(.035+.315*(1-t)**.76)*(1+.45*Math.exp(-t*15))*1.04});
-  }
-  return {geometry:mesh.geometry,material:mat,shadow:splatGeometry(shadow), shadowSamples:shadow, rings, leafStart:wood.length, leafCount:leaves.length};
+  return {geometry:mesh.geometry,material:mat,shadow:splatGeometry(shadow), shadowSamples:shadow, rings:trunkRings(spine), leafStart:wood.length, leafCount:leaves.length};
 }
 
 export const struckTreeDefines = { TREE_FLEX:1, TREE_SHED:1, TREE_GOUGES:1, CUT_SECTION:1 };
 export const endGrainDefines = { TREE_SIGHTLINE:1, TREE_FLEX:1 };
 
 type Model = ReturnType<typeof growTree>;
-type TreeDamage = { damage: number; marks: Gouge[]; shed: number; cut?: Fracture };
 type Timber = { mesh: T.Mesh; shadow: T.BufferGeometry };
 export type TreeSlot = Timber & {
-  key: string; model: Model; top?: Timber; placement: T.Matrix4; canopy: CanopyMotion;
-  release?: () => void; settled: boolean;
+  key: string; oak?: Oak; model: Model; top?: Timber; placement: T.Matrix4; canopy: CanopyMotion;
+  release?: () => void; cut?: Fracture; settled: boolean;
+  // What the mesh shows now, to compare with what the game says.
+  scars: number; damage: number; lastCut: T.Vector3; felledAt: number;
 };
-const spacing=24;
+// What a game remembers of a tree that a blade has met.
+export interface Scar {
+  readonly column: number; readonly row: number; readonly damage: number;
+  readonly marks: Iterable<Gouge> & { readonly length: number };
+  readonly felled?: { readonly ring: number; readonly travel: T.Vector3; readonly speed: number; readonly at: number };
+}
+const keyOf=(column:number,row:number)=>column+","+row;
+
+// Draws the oaks around the camera. Which of them are cut or felled is for the
+// game to say: show() takes its rows, and a cut that was only guessed at
+// closes again if the row is gone. Splinters, leaves and swaying are its own.
 export class TreeField {
   readonly slots:TreeSlot[]=[];
   private readonly viewer=v();
   private readonly models;
-  private readonly damage = new Map<string, TreeDamage>();
-  private readonly struck = new Set<string>();
-  // Cuts by a partner to trees outside this player's window.
-  private readonly distant: TreeCut[] = [];
-  onScar?: (cut:TreeCut)=>void;
+  private readonly oaks = new Map<string, Oak>();
+  // Leaves that a tree has lost don't grow back when it comes into view again.
+  private readonly shed = new Map<string, number>();
   private readonly chips: WoodChips;
   private readonly leaves: FallingLeaves;
   private time = 0;
-  private cellX=Infinity;
-  private cellZ=Infinity;
-  private openingOak=openingLayout(referenceSeed).oak;
-  private placementSeed=0x97ab343;
+  private readonly center = new T.Vector2(Infinity, Infinity);
+  private seed = referenceSeed;
+  private varied = false;
   drySite?: (position:T.Vector3)=>void;
-  constructor(private readonly scene:T.Scene,private readonly floor:number){
+  constructor(private readonly scene:T.Scene,floor:number){
     this.models=treeSeeds.map(seed=>{
       const model=growTree(seed,this.viewer);
       const exposure=bakedBytes("oak-"+seed,model.geometry.getAttribute("center").count*4);
@@ -222,147 +220,116 @@ export class TreeField {
       mesh.name="Altus broadleaf";
       mesh.matrixAutoUpdate=false;
       scene.add(mesh);
-      this.slots.push({mesh,model,shadow:model.shadow,key:"",placement:new T.Matrix4(),canopy:new CanopyMotion(),settled:false});
+      this.slots.push({mesh,model,shadow:model.shadow,key:"",placement:new T.Matrix4(),canopy:new CanopyMotion(),settled:false,
+        scars:0,damage:0,lastCut:v(),felledAt:NaN});
     }
   }
 
   get particleMeshes() { return [this.chips.mesh,this.leaves.mesh]; }
 
+  private oak(x:number,z:number) {
+    const key=keyOf(x,z);
+    let oak=this.oaks.get(key);
+    if(!oak)this.oaks.set(key,oak=new Oak(x,z,this.seed,this.varied,this.drySite));
+    return oak;
+  }
+
+  // The nine nearest oaks are drawn. Crossing a boundary only changes a few.
   update(player:T.Vector3){
     this.viewer.copy(player).y+=1.05;
-    const cx=Math.round(player.x/spacing),cz=Math.round(player.z/spacing);
-    if(cx===this.cellX && cz===this.cellZ)return;
-    this.cellX=cx;this.cellZ=cz;
-    for(let z=cz-1;z<=cz+1;z++)for(let x=cx-1;x<=cx+1;x++){
-      // Congruent cells reuse a slot; crossing one edge only changes three trees.
-      const wrap=(n:number)=>((n+1)%3+3)%3;
-      const slot=this.slots[wrap(x)+3*wrap(z)], mesh=slot.mesh, key=x+","+z;
-      if(slot.key===key)continue;
-      slot.release?.(); slot.release=undefined; slot.key=key; slot.settled=false;
-      const rand=seeded(Math.imul(x,73856093)^Math.imul(z,19349663)^this.placementSeed);
-      rand(); const model=this.models[Math.floor(rand()*this.models.length)];
-      slot.model=model; mesh.geometry=model.geometry;mesh.material=model.material;slot.shadow=model.shadow;
-      const start=x===0 && z===0;
-      const offX=(rand()-.5)*spacing*.55,offZ=(rand()-.5)*spacing*.55;
-      mesh.position.set(start?this.openingOak.x:x*spacing+offX,this.floor,start?this.openingOak.z:z*spacing+offZ);
-      this.drySite?.(mesh.position);
-      mesh.rotation.y=rand()*tau;
-      mesh.scale.setScalar(start?this.openingOak.scale:.76+.39*rand());
-      mesh.updateMatrix();
-      slot.placement.copy(mesh.matrix);
-      const saved=this.damage.get(key);
-      slot.canopy.reset(saved?.shed ?? 0);
-      if(saved)this.showDamage(slot,saved);
-      for(let i=0;i<this.distant.length;i++)if(this.distant[i].tree===key)this.scar(this.distant.splice(i--,1)[0],true);
+    if(Math.hypot(player.x-this.center.x,player.z-this.center.y)<2)return;
+    this.center.set(player.x,player.z);
+    const cx=Math.round(player.x/treeSpacing),cz=Math.round(player.z/treeSpacing);
+    const near:{oak:Oak;distance:number}[]=[];
+    for(let z=cz-2;z<=cz+2;z++)for(let x=cx-2;x<=cx+2;x++){
+      const oak=this.oak(x,z);
+      near.push({oak,distance:(oak.position.x-player.x)**2+(oak.position.z-player.z)**2});
     }
+    near.sort((a,b)=>a.distance-b.distance);
+    const wanted=new Map(near.slice(0,this.slots.length).map(({oak})=>[keyOf(oak.column,oak.row),oak]));
+    const spare=this.slots.filter(slot=>!wanted.delete(slot.key));
+    for(const [key,oak] of wanted)this.plant(spare.pop()!,key,oak);
   }
 
-  // Repeat a cut that someone else made. An old one has already come to rest.
-  scar(cut:TreeCut,settled=false) {
-    const slot=this.slots.find(slot=>slot.key===cut.tree);
-    if(!slot){this.distant.push(cut);return;}
-    const ring=slot.model.rings[cut.ring];
-    if(slot.top || !ring)return;
-    const point=v().fromArray(cut.at), travel=v().fromArray(cut.travel);
-    const world=point.clone().applyMatrix4(slot.mesh.matrix);
-    const blow:Blow={point:world,travel,speed:cut.speed,edgeFraction:.5,edgeSide:1,sweep:[],
-      plane:new T.Plane().setFromNormalAndCoplanarPoint(v().fromArray(cut.normal).transformDirection(slot.mesh.matrix),world)};
-    return {point:world,felled:this.bite(slot,{point,ring},v().fromArray(cut.normal),cut.damage,blow,settled)};
+  private plant(slot:TreeSlot,key:string,oak:Oak) {
+    const {mesh}=slot;
+    slot.key=key; slot.oak=oak; slot.model=this.models[oak.model];
+    mesh.position.copy(oak.position); mesh.rotation.y=oak.turn; mesh.scale.setScalar(oak.scale);
+    slot.placement.copy(oak.matrix);
+    slot.canopy.reset(this.shed.get(key) ?? 0);
+    this.heal(slot);
   }
-
-  beginCut() { this.struck.clear(); }
-
-  private readonly localBlade = new BladeVolume();
-  strike(a:T.Triangle, b:T.Triangle, damage:number, makeBlow:(point:T.Vector3)=>Blow,
-    withinReach:(p:T.Vector3)=>boolean, onCut?:(point:T.Vector3, felled:boolean)=>void, volume?:BladeVolume) {
-    let result: "cut" | "felled" | undefined;
-    const bounds=(volume?.bounds.clone() ?? new T.Box3().setFromPoints([a.a,a.b,a.c,b.c])).expandByScalar(.8);
-    for(const slot of this.slots){
-      const {mesh, key, model}=slot;
-      if(slot.top || this.struck.has(key))continue;
-      const p=mesh.position;
-      if(p.x<bounds.min.x || p.x>bounds.max.x || p.z<bounds.min.z || p.z>bounds.max.z)continue;
-      const inverse=mesh.matrix.clone().invert();
-      const local=(tri:T.Triangle)=>new T.Triangle(tri.a.clone().applyMatrix4(inverse),
-        tri.b.clone().applyMatrix4(inverse),tri.c.clone().applyMatrix4(inverse));
-      const scratch=v();
-      const localVolume=volume && this.localBlade.mapFrom(volume,p=>scratch.copy(p).applyMatrix4(inverse));
-      const hit=trunkContact(model.rings,local(a),local(b),localVolume);
-      if(!hit)continue;
-      const point=hit.point.clone().applyMatrix4(mesh.matrix);
-      if(!withinReach(point))continue;
-      const blow=makeBlow(point);
-      const normal=blow.plane.normal.clone().transformDirection(inverse);
-      if(normal.lengthSq()<.01)normal.copy(up);
-      this.struck.add(key);
-      this.onScar?.({tree:key,ring:model.rings.indexOf(hit.ring),at:packPoint(hit.point),normal:packPoint(normal),
-        travel:packPoint(blow.travel),speed:blow.speed,damage});
-      const felled=this.bite(slot,hit,normal,damage,blow);
-      onCut?.(point, felled);
-      if(felled)result="felled"; else result??="cut";
-    }
-    return result;
-  }
-
-  private bite(slot:TreeSlot,hit:{point:T.Vector3;ring:TrunkRing},normal:T.Vector3,damage:number,blow:Blow,settled=false) {
-    const {mesh,key,model}=slot, inverse=mesh.matrix.clone().invert();
-    const mark={point:hit.point,normal,size:.32+.10*Math.min(2,damage)};
-    const state:TreeDamage=this.damage.get(key) ?? {damage:0,marks:[],shed:0};
-    state.damage+=T.MathUtils.clamp(damage,1,1.65);
-    state.marks.push(mark);
-    this.damage.set(key,state);
-    if(state.damage>=3){
-      state.cut=breakTrunk(hit.ring,mark,blow.travel.clone().transformDirection(inverse),this.time-(settled ? 60 : 0),blow.speed,
-        model.rings[model.rings.length-1].center);
-    }
-    const outward=hit.point.clone().sub(hit.ring.center);outward.y=0;
-    if(!settled)this.chips.burst(blow,outward.transformDirection(mesh.matrix),!!state.cut);
-    this.showDamage(slot,state);
-    const push=blow.travel.clone().transformDirection(inverse);
-    push.y=0;
-    if(push.lengthSq()<.04) {push.subVectors(hit.ring.center,hit.point); push.y=0;}
-    const strength=.50+.24*Math.min(damage,2)+.20*Math.min(1,blow.speed/15)+(state.cut ? .30 : 0);
-    if(!settled)this.shake(slot,state,push.normalize(),strength,state.cut?54:Math.round(22+6*strength));
-    return !!state.cut;
-  }
-
-  private shake(slot:TreeSlot,state:TreeDamage,local:T.Vector3,strength:number,count:number) {
-    const leaves=Math.min(count,slot.model.leafCount-state.shed);
-    state.shed+=leaves;
-    slot.canopy.hit(this.time,local,strength,leaves);
-  }
-
-  bump(slot:TreeSlot,normal:T.Vector2,inwardSpeed:number) {
-    if(inwardSpeed<1.2 || slot.top)return;
-    let state=this.damage.get(slot.key);
-    if(!state){
-      state={damage:0,marks:[],shed:0};
-      this.damage.set(slot.key,state);this.showDamage(slot,state);
-    }
-    const local=v(-normal.x,0,-normal.y).transformDirection(slot.placement.clone().invert());
-    const strength=.10+.31*T.MathUtils.clamp(inwardSpeed/7.5,0,1);
-    this.shake(slot,state,local,strength,Math.round(3+strength*16));
-  }
-
-  private showDamage(slot:TreeSlot,state:TreeDamage){
+  // Back to whole wood, as it was planted.
+  private heal(slot:TreeSlot) {
     const {mesh,model}=slot;
-    let scarred=mesh.material as T.ShaderMaterial;
-    if(scarred===model.material){
-      scarred=model.material.clone();
-      scarred.uniforms={...model.material.uniforms,treeFlex:slot.canopy.flex,releasedLeaves:slot.canopy.released,
-        cutPlane:{value:new T.Vector4(0,0,0,1)},
-        woodCuts:{value:Array.from({length:3},()=>new T.Vector4(0,0,0,-1))},
-        woodNormals:{value:Array.from({length:3},()=>up.clone())}};
-      Object.assign(scarred.defines,struckTreeDefines);
-      mesh.material=scarred;
-      slot.release=()=>scarred.dispose();
+    slot.release?.(); slot.release=undefined; slot.cut=undefined; slot.settled=false;
+    slot.scars=slot.damage=0; slot.felledAt=NaN;
+    mesh.geometry=model.geometry; mesh.material=model.material; slot.shadow=model.shadow;
+    mesh.matrix.copy(slot.placement); mesh.matrixWorldNeedsUpdate=true;
+    if(this.shed.get(slot.key))this.flexible(slot);
+  }
+
+  // Bring the trees in view up to date with the game.
+  show(scars:Iterable<Scar>) {
+    const cut=new Map<string,Scar>();
+    for(const scar of scars)cut.set(keyOf(scar.column,scar.row),scar);
+    for(const slot of this.slots){
+      const scar=cut.get(slot.key), count=scar?.marks.length ?? 0;
+      const last=scar && [...scar.marks][count-1];
+      if(count===slot.scars && (scar?.damage ?? 0)===slot.damage && Object.is(scar?.felled?.at ?? NaN,slot.felledAt) &&
+        (!last || last.point.equals(slot.lastCut)))continue;
+      // One more mark goes over the others. Anything else starts from whole wood.
+      if(slot.cut || count<=slot.scars)this.heal(slot);
+      if(!scar || !last)continue;
+      slot.scars=count; slot.damage=scar.damage; slot.lastCut.copy(last.point); slot.felledAt=scar.felled?.at ?? NaN;
+      this.showMarks(slot,scar);
+      if(scar.felled)this.split(slot,scar.felled,last);
     }
-    state.marks.forEach((mark,i)=>{
-      scarred.uniforms.woodCuts.value[i].set(mark.point.x,mark.point.y,mark.point.z,mark.size);
-      scarred.uniforms.woodNormals.value[i].copy(mark.normal);
-    });
-    const cut=state.cut;
-    if(!cut)return;
+  }
+
+  // A blade just bit in. The row says what is left of the tree; this is the
+  // moment itself.
+  bite(column:number,row:number,blow:Blow,outward:T.Vector3,push:T.Vector3,strength:number,felled:boolean) {
+    this.chips.burst(blow,outward,felled);
+    this.shake(column,row,push,strength,felled ? 54 : Math.round(22+6*strength));
+  }
+  shake(column:number,row:number,push:T.Vector3,strength:number,count=Math.round(3+strength*16)) {
+    const key=keyOf(column,row), slot=this.slots.find(slot=>slot.key===key);
+    if(!slot)return;
+    const before=this.shed.get(key) ?? 0, leaves=Math.min(count,slot.model.leafCount-before);
+    this.shed.set(key,before+leaves);
+    this.flexible(slot);
+    slot.canopy.hit(this.time,push,strength,leaves);
+  }
+
+  // The shared bark, with room for this tree's own movement and cuts.
+  private flexible(slot:TreeSlot) {
+    const {mesh,model}=slot;
+    if(mesh.material!==model.material)return mesh.material as T.ShaderMaterial;
+    const own=model.material.clone();
+    own.uniforms={...model.material.uniforms,treeFlex:slot.canopy.flex,releasedLeaves:slot.canopy.released,
+      cutPlane:{value:new T.Vector4(0,0,0,1)},
+      woodCuts:{value:Array.from({length:3},()=>new T.Vector4(0,0,0,-1))},
+      woodNormals:{value:Array.from({length:3},()=>up.clone())}};
+    Object.assign(own.defines,struckTreeDefines);
+    mesh.material=own;
+    slot.release=()=>own.dispose();
+    return own;
+  }
+
+  private showMarks(slot:TreeSlot,{marks}:Scar) {
+    const {uniforms}=this.flexible(slot);
+    let i=0;
+    for(const {point,normal,size} of marks){
+      uniforms.woodCuts.value[i].set(point.x,point.y,point.z,size);
+      uniforms.woodNormals.value[i++].copy(normal);
+    }
+  }
+
+  private split(slot:TreeSlot,felled:NonNullable<Scar["felled"]>,mark:Gouge) {
+    const {mesh,model}=slot, scarred=this.flexible(slot);
+    const cut=slot.cut=breakTrunk(model.rings[felled.ring],mark,felled.travel.clone(),felled.at,felled.speed,
+      model.rings[model.rings.length-1].center);
 
     // Complementary local clipping planes keep the actual trunk, branches and foliage.
     // Only low wood is needed for the stump; the crown reuses the standing tree's buffers.
@@ -403,20 +370,20 @@ export class TreeField {
 
   private poseFall(slot:TreeSlot,cut:Fracture){
     const lower=slot.mesh, crown=slot.top!.mesh;
-    slot.settled=poseFallenTree(cut,this.time-cut.time,lower.matrix,crown.matrix);
+    slot.settled=poseFallenTree(cut,Math.max(0,this.time-cut.time),lower.matrix,crown.matrix);
     for(const piece of [lower,crown]){
       piece.matrix.premultiply(slot.placement);
       piece.matrixWorldNeedsUpdate=true;
     }
   }
 
-  tick(dt:number){
-    this.time+=dt;this.chips.update(dt);
+  // The game's own time, which may step back a little after a wrong guess.
+  tick(now:number,dt:number){
+    this.time=now;this.chips.update(dt);
     for(const slot of this.slots){
-      if(!slot.top && !slot.canopy.active)continue;
-      const cut=this.damage.get(slot.key)?.cut;
+      const {cut}=slot;
       if(cut && !slot.settled)this.poseFall(slot,cut);
-      if(slot.canopy.active)slot.canopy.update(this.time,leaf=>{
+      if(slot.canopy.active)slot.canopy.update(now,leaf=>{
         const index=slot.model.leafStart+leaf, geom=slot.model.geometry;
         const onCrown=cut && cut.plane.distanceToPoint(v().fromBufferAttribute(geom.getAttribute("center"),index))>=0;
         const piece=onCrown ? slot.top!.mesh : slot.mesh;
@@ -426,77 +393,19 @@ export class TreeField {
     this.leaves.update(dt);
   }
 
-  reset(seed=referenceSeed,varyOpening=true){
-    this.openingOak=openingLayout(varyOpening ? seed : referenceSeed).oak;
-    // Vary placement and choice among the baked oak models, never their geometry.
-    this.placementSeed=0x97ab343 ^ referenceSeed ^ seed;
-    this.time=0;this.damage.clear();this.distant.length=0;this.beginCut();this.chips.reset();this.leaves.reset();
-    this.cellX=Infinity;
-    for(const slot of this.slots){slot.key="";slot.canopy.reset(0);slot.release?.();slot.release=undefined;}
+  // Another landscape, or the same one with its trees whole again.
+  reset(seed=referenceSeed,varied=true){
+    this.seed=seed;this.varied=varied;
+    this.time=0;this.oaks.clear();this.shed.clear();this.chips.reset();this.leaves.reset();
+    this.center.set(Infinity,Infinity);
+    for(const slot of this.slots){slot.key="";slot.oak=undefined;slot.canopy.reset(0);this.heal(slot);}
   }
 
-  private readonly shotRay = new T.Ray();
-  private readonly shotSphere = new T.Sphere();
-  private readonly shotLocal = new T.Matrix4();
-  private readonly shotEnd = v();
-  private readonly shotContact = v();
-
-  projectileContact(from:T.Vector3,to:T.Vector3,radius:number) {
-    let earliest=Infinity;
-    const ray=this.shotRay, sphere=this.shotSphere;
-    for (const {key,top,mesh,model,placement} of this.slots) {
-      if (!key || top) continue;
-      const margin=2*mesh.scale.x+radius;
-      if (mesh.position.x<Math.min(from.x,to.x)-margin || mesh.position.x>Math.max(from.x,to.x)+margin ||
-          mesh.position.z<Math.min(from.z,to.z)-margin || mesh.position.z>Math.max(from.z,to.z)+margin) continue;
-      this.shotLocal.copy(placement).invert();
-      ray.origin.copy(from).applyMatrix4(this.shotLocal);
-      this.shotEnd.copy(to).applyMatrix4(this.shotLocal);
-      ray.direction.subVectors(this.shotEnd,ray.origin);
-      const length=ray.direction.length();
-      if (!length) continue;
-      ray.direction.multiplyScalar(1/length);
-      for (const ring of model.rings) {
-        sphere.center.copy(ring.center);
-        sphere.radius=ring.radius+radius/mesh.scale.x;
-        if (sphere.containsPoint(ray.origin)) return 0;
-        if (ray.intersectSphere(sphere,this.shotContact)) {
-          const t=ray.origin.distanceTo(this.shotContact)/length;
-          if (t<=1 && t<earliest) earliest=t;
-        }
-      }
-    }
-    return earliest;
+  // The scene after a death is only drawn, so it asks the trees it can see.
+  private *standing() { for(const {oak,top} of this.slots)if(oak && !top)yield oak; }
+  projectileContact(from:T.Vector3,to:T.Vector3,radius:number) { return trunkFlight(this.standing(),from,to,radius); }
+  firstImpact(position:T.Vector3,dx:number,dz:number,bodyRadius:number) {
+    return trunkImpact(this.standing(),position,dx,dz,bodyRadius);
   }
-
-  firstImpact(position:T.Vector3,dx:number,dz:number,bodyRadius:number){
-    const span=dx*dx+dz*dz;
-    if(span<1e-14)return;
-    let earliest=Infinity,nx=0,nz=0,contactRadius=0;
-    let struck:TreeSlot|undefined;
-    for(const slot of this.slots){
-      const {key,mesh,top}=slot;
-      if(!key || top)continue;
-      const x=position.x-mesh.position.x,z=position.z-mesh.position.z;
-      const inward=-(x*dx+z*dz),radius=bodyRadius+.34*mesh.scale.x;
-      if(inward<=0)continue;
-      const gap=x*x+z*z-radius*radius,disc=inward*inward-span*gap;
-      if(disc<=0)continue;
-      const t=Math.max(0,gap/(inward+Math.sqrt(disc)));
-      if(t>1 || t>=earliest)continue;
-      earliest=t; nx=x+t*dx; nz=z+t*dz; contactRadius=radius; struck=slot;
-    }
-    if(struck)return {fraction:earliest,normal:new T.Vector2(nx,nz).normalize(),radius:contactRadius,slot:struck};
-  }
-  slide(position:T.Vector3,bodyRadius:number){
-    for(const {key,mesh,top} of this.slots){
-      if(!key || top)continue;
-      const dx=position.x-mesh.position.x,dz=position.z-mesh.position.z;
-      const limit=bodyRadius+.34*mesh.scale.x,dist=Math.hypot(dx,dz);
-      if(dist<limit){
-        position.x=mesh.position.x+(dist>1e-6?dx/dist:1)*limit;
-        position.z=mesh.position.z+(dist>1e-6?dz/dist:0)*limit;
-      }
-    }
-  }
+  slide(position:T.Vector3,bodyRadius:number) { slideOffTrunks(this.standing(),position,bodyRadius); }
 }

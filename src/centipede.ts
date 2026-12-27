@@ -1,14 +1,18 @@
 import * as T from "three";
 import { CentipedeSculpt } from "./centipedeSculpt";
-import { ElderHead, type FallenArm, Segment, StingTail } from "./centipedeRig";
+import { ElderHead, FallenArm, Segment, StingTail } from "./centipedeRig";
 import { CentipedeSetae } from "./centipedeSetae";
 import { EnemyWounds } from "./enemyWounds";
 import { bossStagger, heavyAttacks, heavyHeat } from "./heavyAttack";
 import type { HeatHaze } from "./heatHaze";
 import type { BladeVolume } from "./swordHitbox";
 import type { Blow } from "./sever";
-import type { PawContact } from "./groundDirt";
-import type { IchorEvent } from "./blood";
+import type { CentipedeWound } from "./rules/centipede";
+import { nth, type Entity } from "./rules/ecs";
+import { fx } from "./rules/effects";
+import { centipede, CentipedeEntrance, Crawler as CrawlerBody, crawlers, Facing, Health, Lunging, Pack, PartOf, Position, Ring, rings,
+  type CrawlerRow } from "./rules/schema";
+import { wood } from "./rules/wood";
 import clips from "./combat-foley.json";
 import { groundY } from "./world";
 
@@ -18,7 +22,7 @@ const delta=(a:number,b:number)=>atan2(sin(b-a),cos(b-a));
 const bearing=(from:T.Vector3,to:T.Vector3)=>atan2(to.x-from.x,to.z-from.z);
 const flat=(a:T.Vector3,b:T.Vector3)=>hypot(a.x-b.x,a.z-b.z);
 const v=()=>new T.Vector3();
-const minimumLength=4, maxBodies=8, segmentCount=minimumLength*maxBodies, jointLimit=.59;
+const minimumLength=4, maxBodies=crawlers.size, segmentCount=rings.size, jointLimit=.59;
 const elderSize=1.14;
 const originalHits=8, childHits=2;
 // Each remaining fork costs two limbs and adds one child. The original
@@ -64,68 +68,57 @@ function chargeProgress(phase:number) {
   return braking ? 1-travel : travel;
 }
 type Attack=keyof typeof tempo;
-const attacks=Object.keys(tempo) as Attack[];
 export type CentipedeCue = Attack | "hiss" | "split" | "squeal" | "burst" | "childDeath" | "childBurst" | "dig" | "clack";
-type Effects = {
-  sound?(cue:CentipedeCue,position:T.Vector3):void;
-  dirt?(point:T.Vector3,kind:PawContact,yaw:number,pace:number):void;
-  crawl?(point:T.Vector3,direction:T.Vector3,pace:number,scale:number,hand:boolean):void;
-  clack?(point:T.Vector3,pace:number,scale:number):void;
-  ichor?(event:IchorEvent,at:T.Vector3,yaw:number,recall?:boolean):void;
-  slide?(point:T.Vector3,radius:number):void;
-};
-interface Strike {
-  kind:Attack;
-  windup:number;
-  age:number;
-  target:T.Vector3;
-  spent:boolean;
-  lashSide:number;
-}
+// A pistol ball counts like a slam. A blast has no stroke number of its own.
+export type CentipedeBlow = "sword" | "slam" | "shot" | "blast";
+export interface CentipedeOutcome { severed:boolean; split:boolean; killed:boolean }
 export type SegmentHit={body:Crawler;index:number;mesh:T.Mesh;point:T.Vector3};
 
+// One crawler, under the names the rules use. It keeps nothing of its own from
+// one tick to the next: the numbers are in its rows, and which rings, arms and
+// tail it has is read from them again by fit().
 export class Crawler {
-  readonly impulse=v();
-  readonly stingTarget=v();
+  readonly id:Entity;
+  readonly row:CrawlerRow;
+  readonly segments:Segment[]=[];
+  readonly hull:{point:T.Vector3;radius:number}[]=[];
+  // Worked out from the start each tick.
   readonly push=v();
   readonly correction=v();
-  readonly hull:{point:T.Vector3;radius:number}[]=[];
-  scale=1;
-  speed=0;
-  grip=0;
-  lastSwing=-1;
-  legLosses=0;
-  cooldown=.62;
-  pincerRest=0;
-  biteRecovery=0;
-  chargeRest=0;
-  escape=0;
-  sector=0;
-  flinch=0;
-  defeat=0;
-  soloDeath=false;
-  // Attacks begun so far, and where another machine last saw each ring.
-  strikes=0;
-  readonly posts:number[]=[];
-  get ruptureAt() {return this.soloDeath ? childBurstTime : burstTime;}
-  attack?:Strike;
   readonly phase:number;
-  constructor(readonly segments:Segment[],readonly head:ElderHead,public tail:StingTail,
-    public hp:number,readonly index:number) {
+  constructor(readonly index:number,readonly head:ElderHead,private readonly rings:readonly Segment[],
+    private readonly tails:readonly StingTail[]) {
+    this.id=nth(crawlers,index);
+    this.row=CrawlerBody.of(this.id);
     this.phase=2.39*index;
-    segments.forEach((segment,i)=>{
-      segment.shell.userData.glowDots=i%2===1 ? index+1 : 0;
-    });
-    this.fitHull();
   }
+  get hp() {return Health.get(this.id)?.left ?? 0;}
+  set hp(left:number) {Health.of(this.id).left=left;}
+  get attack() {return Lunging.get(this.id);}
+  get scale() {return this.row.scale;}
+  get speed() {return this.row.speed;}
+  get tail() {return this.tails[this.row.tail];}
+  get ruptureAt() {return this.row.soloDeath ? childBurstTime : burstTime;}
   get front() {return this.segments[0];}
   get back() {return this.segments[this.segments.length-1];}
   get length() {return this.segments.length;}
   get damageScale() {return this.head.original ? 1 : .5;}
 
+  // A split hands over the hind half, so the rings stay in the order of their
+  // numbers from head to tail.
+  fit() {
+    const {segments,head,tail}=this, seen=this.hp>0 || this.row.defeat<this.ruptureAt;
+    segments.length=0;
+    for(const e of PartOf.from(this.id))segments.push(this.rings[e-rings.first]);
+    for(const [i,ring] of segments.entries())ring.fit(i===0,i%2===1 ? this.index+1 : 0,seen);
+    for(const mesh of head.parts)mesh.visible=seen;
+    for(const mesh of tail.parts)mesh.visible=seen;
+    this.fitHull();
+  }
+
   // Track the actual animated ends as well as the whole spine. The
   // radii include the reach of the walking hands and a clear strip of dirt.
-  fitHull() {
+  private fitHull() {
     this.hull.length=0;
     for(const r of this.segments)this.hull.push({point:r.pos,radius:2.03});
     this.hull.push({point:this.head.skull.position,radius:1.62},
@@ -136,16 +129,21 @@ export class Crawler {
   separateHull() {
     const d=this.correction;
     if(!d.lengthSq())return;
-    // Translate the articulated pose together, preserving joint lengths.
-    // Prior contact points stay in world space for the next swept hit.
+    // The planted palms stay in world space for the next step.
     for(const ring of this.segments)ring.pos.add(d);
-    this.visitSurface(mesh=>mesh.position.add(d));
-    this.head.mouth.add(d);
-    for(const tip of this.head.tips)tip.add(d);
-    this.tail.fork.add(d);
-    for(const tip of this.tail.tips)tip.add(d);
-    this.tail.tip.add(d);
+    this.row.shift.add(d);
+    this.carry(d);
     d.set(0,0,0);
+  }
+  // Translate the articulated pose together, preserving joint lengths.
+  carry(d:T.Vector3) {
+    const {head,tail}=this;
+    this.visitSurface(mesh=>mesh.position.add(d));
+    head.mouth.add(d);
+    for(const tip of head.tips)tip.add(d);
+    tail.fork.add(d);
+    for(const tip of tail.tips)tip.add(d);
+    tail.tip.add(d);
   }
 
   choose(player:T.Vector3,canCharge=true):Attack|undefined {
@@ -153,12 +151,12 @@ export class Crawler {
     const near=flat(player,a.pos)/this.scale, rear=flat(player,b.pos)/this.scale;
     const angle=Math.abs(delta(a.yaw,bearing(a.pos,player)));
     const behind=Math.abs(delta(b.yaw+PI,bearing(b.pos,player)));
-    if(this.pincerRest<=1e-8 && near<=3.98 && angle<.78)return "pincers";
-    if(this.biteRecovery>0)return;
+    if(this.row.pincerRest<=1e-8 && near<=3.98 && angle<.78)return "pincers";
+    if(this.row.biteRecovery>0)return;
     // Only guard the rump. Someone passing the tail can leave during
     // the windup, but lingering beside either hook invites a short sweep.
     if(rear<=tailRange && behind<=tailArc)return behind<.86 ? "sting" : "lash";
-    if(canCharge && this.chargeRest<=0 && near>=5 && near*this.scale<=14 && angle<.73)return "charge";
+    if(canCharge && this.row.chargeRest<=0 && near>=5 && near*this.scale<=14 && angle<.73)return "charge";
   }
 
   // Return the actual ring that carries a struck hand, head or tail.
@@ -169,32 +167,37 @@ export class Crawler {
   }
 }
 
+// The whole centipede. The rules share one bare copy between all games. It is
+// posed from the rows of whichever game was entered: recall() puts it back as
+// it stood at the end of the last tick, before anything is measured on it.
+//
+// The screen has a dressed copy with wounds, hairs, eyes and a beard. Its
+// joints are laid out from the bare copy's, and dress() does the rest. A game
+// has to exist before either is built.
 export class CentipedeBoss {
   static readonly entryDistance=stareDistance+7.5;
-  private readonly model=new CentipedeSculpt();
-  private readonly setae:CentipedeSetae;
-  private readonly sideburns:CentipedeSetae;
-  readonly root=this.model.root;
-  readonly bones=this.model.bones;
+  private readonly model:CentipedeSculpt;
+  private readonly setae?:CentipedeSetae;
+  private readonly sideburns?:CentipedeSetae;
+  readonly root:T.Group;
+  readonly bones:readonly {node:T.Mesh}[];
+  // Every part in the order it was made, which is the same in both copies.
+  readonly joints:readonly T.Mesh[];
   readonly wounds=new EnemyWounds(false,"teal");
   private readonly fallenArms:FallenArm[]=[];
+  private readonly rings:readonly Segment[];
+  private readonly tails:readonly StingTail[];
+  private readonly crawlers:readonly Crawler[];
+  // Everyone in the fight, living and dead, in order of birth.
   readonly bodies:Crawler[]=[];
   readonly maximum=vitality(segmentCount,true);
   readonly size=1.52;
-  readonly solid=this;
-  private time=0;
-  private entrance?:{walk:number;stare:number;turn:number;clicks:number}={walk:0,stare:0,turn:0,clicks:0};
-  private nextClack=0;
+  private readonly mind=Pack.of(centipede);
+  readonly deathPosition=this.mind.deathAt;
   private nearestPalm?:T.Vector3;
   private clackSpeed=0;
   private clackSize=1;
-  private nextAttack=0;
-  private regroup=false;
-  private readonly pack:Crawler[]=[];
-  private hunter:Crawler;
-  private huntRemaining=0;
-  private chargeDelay=chargeGrace;
-  private chargeUsed=false;
+  private clock=0;
   private readonly waypoint=v();
   private readonly scratch=v();
   private readonly here=v();
@@ -202,181 +205,129 @@ export class CentipedeBoss {
   private readonly bounds=new T.Box3();
   private readonly touch=v();
   private readonly previousHead=v();
-  private readonly endKits:{head:ElderHead;tail:StingTail}[]=[];
-  readonly deathPosition=v();
   get hp() {return this.bodies.reduce((sum,b)=>sum+b.hp,0);}
+  private get entrance() {return CentipedeEntrance.get(centipede);}
   get walkingIn() {return this.entrance?.stare===0;}
   get dead() {return this.bodies.every(b=>b.hp<=0);}
-  get burstPending() {return !this.bodies[0].hp && this.bodies[0].defeat<burstTime;}
+  get burstPending() {return !this.bodies[0].hp && this.bodies[0].row.defeat<burstTime;}
+  get hunter() {return this.crawlers[this.mind.hunter-crawlers.first];}
+  private get pack() {return [...this.mind.formation].map(e=>this.crawlers[e-crawlers.first]);}
 
-  // ---- Shared fights
-  // One machine decides every attack and whose turn it is to hunt. The others
-  // follow, and draw each ring toward the place it holds there.
-  follows=false;
-  onReel?:(ring:number,from:T.Vector3)=>void;
-  private readonly rings:Segment[]=[];
-  report():number[][] {
-    const round=(n:number)=>Math.round(n*1000)/1000, near=(n:number)=>Math.round(n*100)/100;
-    return [[this.entrance ? this.entrance.stare : -1,this.hunter.index,this.huntRemaining,this.chargeDelay,+this.chargeUsed].map(round),
-      ...this.bodies.map(b=>{
-        const a=b.attack;
-        return [b.hp,b.legLosses,b.strikes,a ? attacks.indexOf(a.kind) : -1,a ? round(a.age) : 0,a ? near(a.target.x) : 0,a ? near(a.target.z) : 0,
-          a?.lashSide ?? 0,...[b.cooldown,b.flinch,b.escape,b.sector,b.biteRecovery,b.pincerRest,b.chargeRest,b.speed,b.front.yaw].map(round),
-          ...b.segments.flatMap(ring=>[near(ring.pos.x),near(ring.pos.z)])];
-      })];
-  }
-  adopt([whole,...bodies]:number[][],settle=false) {
-    if(whole[0]<0)this.entrance=undefined;
-    else if(settle && this.entrance)this.entrance.stare=whole[0];
-    this.hunter=this.bodies[whole[1]] ?? this.hunter;
-    [,,this.huntRemaining,this.chargeDelay]=whole;
-    this.chargeUsed=!!whole[4];
-    for(const [i,r] of bodies.entries()) {
-      const b=this.bodies[i];
-      // A split or a death reaches everyone with the blow that caused it.
-      if(!b || !b.hp || r.length!==17+2*b.length)continue;
-      [b.cooldown,b.flinch,b.escape,b.sector,b.biteRecovery,b.pincerRest,b.chargeRest]=r.slice(8,15);
-      b.posts.length=0;
-      b.posts.push(...r.slice(16));
-      if(r[2]>b.strikes || (settle && r[3]>=0)) {
-        b.strikes=r[2];
-        const kind=attacks[r[3]];
-        if(kind) {
-          const target=v().set(r[5],0,r[6]);
-          this.begin(b,kind,target);
-          b.strikes=r[2];
-          Object.assign(b.attack!,{age:Math.min(r[4],tempo[kind].windup*.8),lashSide:r[7]});
-        }
-      }
-      if(settle) {
-        b.front.yaw=r[16];b.speed=r[15];
-        b.segments.forEach((ring,n)=>{
-          ring.pos.set(r[17+2*n],0,r[18+2*n]);
-          if(n)ring.yaw=bearing(ring.pos,b.segments[n-1].pos);
-        });
-      }
-    }
-  }
-  private keepPosts(b:Crawler,dt:number) {
-    const {posts}=b;
-    if(posts.length!==1+2*b.length)return;
-    const far=Math.hypot(b.front.pos.x-posts[1],b.front.pos.z-posts[2])>6;
-    const k=far ? 1 : -Math.expm1(-(b.attack ? 1 : 3)*dt);
-    b.segments.forEach((ring,n)=>{
-      ring.pos.x+=(posts[1+2*n]-ring.pos.x)*k;
-      ring.pos.z+=(posts[2+2*n]-ring.pos.z)*k;
-    });
-    if(!b.attack)b.front.yaw+=delta(b.front.yaw,posts[0])*k;
-  }
-  // The skin a blow struck, as numbers the other machines understand. Rings
-  // keep their number when the body divides.
-  skinOf({body,index,mesh}:SegmentHit):[number,number] {
-    const ring=body.segments[index];
-    const places:[readonly T.Mesh[],number][]=[[ring.parts,0],[body.head.parts,100],[body.tail.parts,200]];
-    for(const [parts,base] of places)if(parts.includes(mesh))return [this.rings.indexOf(ring),base+parts.indexOf(mesh)];
-    return [this.rings.indexOf(ring),0];
-  }
-  skin(ringNumber:number,part:number):SegmentHit|undefined {
-    const ring=this.rings[ringNumber], body=this.bodies.find(b=>b.segments.includes(ring));
-    if(!ring || !body?.hp)return;
-    const mesh=(part>=200 ? body.tail.parts : part>=100 ? body.head.parts : ring.parts)[part%100] ?? ring.shell;
-    return {body,index:body.segments.indexOf(ring),mesh,point:mesh.position.clone()};
-  }
-  reel(ringNumber:number,from:T.Vector3) {
-    const body=this.skin(ringNumber,0)?.body;
-    if(body)this.stagger(body,from);
-  }
-  private reelFrom(body:Crawler,from:T.Vector3) {
-    this.stagger(body,from);
-    this.onReel?.(this.rings.indexOf(body.front),from);
-  }
-
-  private readonly walkSeconds?:number;
-  constructor(entry:T.Vector3,heading:number,private readonly fx:Effects={},duration?:number) {
-    this.walkSeconds=duration && duration-stareDuration;
-    const rings=Array.from({length:segmentCount},(_,i)=>new Segment(this.model,i));
-    this.rings.push(...rings);
-    this.setae=new CentipedeSetae(rings);
+  constructor(bare=false) {
+    const model=this.model=new CentipedeSculpt(bare);
+    this.root=model.root;
+    this.bones=model.bones;
+    this.rings=Array.from({length:segmentCount},(_,i)=>new Segment(model,i));
+    const heads:ElderHead[]=[], tails:StingTail[]=[];
     // Keep shadow casters, skin cells and shared GPU buffers fixed on a split.
     for(let i=0;i<maxBodies;i++){
-      const head=new ElderHead(this.model,i===0), tail=new StingTail(this.model);
-      for(const mesh of [...head.parts,...tail.parts])mesh.visible=false;
-      this.endKits.push({head,tail});
+      heads.push(new ElderHead(model,i,bare));
+      tails.push(new StingTail(model));
     }
-    this.sideburns=new CentipedeSetae(this.endKits.map(kit=>kit.head));
+    this.tails=tails;
+    this.crawlers=heads.map((head,i)=>new Crawler(i,head,this.rings,tails));
+    this.joints=model.bones.map(({node})=>node);
+    if(bare)return;
+    this.setae=new CentipedeSetae([...this.rings]);
+    this.sideburns=new CentipedeSetae(heads);
     this.root.add(this.setae.mesh,this.sideburns.mesh);
-    const {head,tail}=this.kit();
-    const parent=new Crawler(rings,head,tail,this.maximum,0);
-    this.model.fitCollar(parent.front.shell);
-    parent.scale=elderSize;
-    this.bodies.push(parent);
-    this.hunter=parent;
-    for(let i=0;i<rings.length;i++) {
-      const ring=rings[i];
+  }
+
+  // `seconds` is how long the walk and the stare take together.
+  raise(entry:T.Vector3,heading:number,seconds?:number) {
+    Pack.add(centipede);
+    CentipedeEntrance.add(centipede).walkSeconds=seconds && seconds-stareDuration;
+    const {id}=this.crawlers[0];
+    CrawlerBody.add(id,{scale:elderSize});
+    Health.add(id,{left:this.maximum,most:this.maximum});
+    PartOf.set(id,centipede);
+    this.mind.hunter=id;
+    for(const [i,ring] of this.rings.entries()) {
+      Position.add(ring.id);
+      Facing.add(ring.id);
+      Ring.add(ring.id);
+      PartOf.set(ring.id,id);
       ring.yaw=heading+.63*sin(i*.51);
-      const from=i ? rings[i-1].pos : entry;
-      const step=i ? -.96*parent.scale : 0;
+      const from=i ? this.rings[i-1].pos : entry;
+      const step=i ? -.96*elderSize : 0;
       ring.pos.set(from.x+step*sin(ring.yaw),0,from.z+step*cos(ring.yaw));
-      ring.prior.copy(ring.pos);
+      ring.row.prior.copy(ring.pos);
+      ring.row.phase=ring.row.dragDistance=(i*.196)%1;
     }
-    tail.yaw=parent.back.yaw+PI;
-    this.pose(parent,0);
-    this.updateFringe(0);
-  }
-  private updateFringe(dt:number){
+    this.fit();
+    const [body]=this.bodies;
+    body.row.tailYaw=body.back.yaw+PI;
+    this.pose(body,0);
     this.root.updateMatrixWorld(true);
-    this.setae.update(dt);
-    this.sideburns.update(dt);
   }
-  private kit() {
-    const pair=this.endKits.shift()!;
-    for(const mesh of [...pair.head.parts,...pair.tail.parts])mesh.visible=true;
-    return pair;
+
+  // Which parts belong to whom in the game that was entered.
+  fit() {
+    const {bodies}=this;
+    bodies.length=0;
+    for(const b of this.crawlers) {
+      if(CrawlerBody.has(b.id)) {
+        bodies.push(b);
+        continue;
+      }
+      // This head has not grown yet, nor the tail that comes with it.
+      for(const mesh of b.head.parts)mesh.visible=false;
+      for(const mesh of this.tails[b.index].parts)mesh.visible=false;
+    }
+    for(const b of bodies)b.fit();
+  }
+
+  // Put the skeleton back as it stood at the end of the last tick.
+  recall() {
+    this.fit();
+    for(const b of this.bodies)this.pose(b,0,undefined,true);
+    this.root.updateMatrixWorld(true);
   }
 
   private split(body:Crawler) {
     const seam=body.length/2;
     const tailHp=vitality(seam,false);
     const left=body.segments[seam-1],right=body.segments[seam];
-    this.setae.separateAfter(left.shell);
-    this.fx.ichor?.("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw,true);
-    const fresh=this.kit();
-    const child=new Crawler(body.segments.splice(seam),fresh.head,body.tail,tailHp,this.bodies.length);
-    this.model.fitCollar(child.front.shell);
-    child.lastSwing=body.lastSwing;
-    body.tail=fresh.tail;
-    body.fitHull();
+    fx.centipedeSpill("split",this.here.lerpVectors(left.shell.position,right.shell.position,.5),right.yaw,true);
+    const child=this.crawlers[this.bodies.length], ours=body.row, theirs=child.row;
+    // The tail leaves with the rings it grew on. Each half grows the end it
+    // has lost.
+    CrawlerBody.add(child.id,{scale:ours.scale,lastSwing:ours.lastSwing,headAge:0,
+      tail:ours.tail,tailAge:ours.tailAge,tailYaw:ours.tailYaw});
+    Health.add(child.id,{left:tailHp,most:tailHp});
+    PartOf.set(child.id,centipede);
+    for(const ring of body.segments.slice(seam))PartOf.set(ring.id,child.id);
+    ours.tail=child.index;
+    ours.tailAge=0;
     body.hp-=tailHp;
-    body.legLosses=0;
-    child.scale=body.scale;
-    child.head.age=body.tail.age=0;
+    ours.legLosses=0;
+    this.fit();
     const side=child.index%2===1 ? 1 : -1;
     const yaw=child.front.yaw;
-    body.tail.yaw=body.back.yaw+PI+.66*side;
+    ours.tailYaw=body.back.yaw+PI+.66*side;
     child.front.yaw+=.67*side;
-    child.impulse.set(cos(yaw)*side*3.8-sin(yaw)*3,0,-sin(yaw)*side*3.8-cos(yaw)*3);
-    body.impulse.addScaledVector(child.impulse,-.57);
-    body.flinch=.18;
-    child.flinch=.24;
-    body.escape=1.16;
-    child.escape=1.32;
-    body.cooldown=1.53;
-    child.cooldown=1.74;
-    body.attack=undefined;
-    this.bodies.push(child);
+    theirs.impulse.set(cos(yaw)*side*3.8-sin(yaw)*3,0,-sin(yaw)*side*3.8-cos(yaw)*3);
+    ours.impulse.addScaledVector(theirs.impulse,-.57);
+    ours.flinch=.18;
+    theirs.flinch=.24;
+    ours.escape=1.16;
+    theirs.escape=1.32;
+    ours.cooldown=1.53;
+    theirs.cooldown=1.74;
+    Lunging.remove(body.id);
     if(this.hunter.head.original)this.passHunt();
-    this.regroup=true;
+    this.mind.regroup=true;
     this.pose(body,0);
     this.pose(child,0);
-    this.updateFringe(0);
-    this.fx.sound?.("split",child.front.pos);
+    this.root.updateMatrixWorld(true);
+    fx.centipedeSound("split",child.front.pos);
     return child;
   }
 
   bladeContacts(volume:BladeVolume,strike:number,within:(p:T.Vector3)=>boolean) {
     const hits:SegmentHit[]=[];
     for(const body of this.bodies) {
-      if(body.hp<=0 || body.lastSwing===strike)continue;
+      if(body.hp<=0 || body.row.lastSwing===strike)continue;
       // Overlapping shields can both touch a sweeping edge. Prefer the
       // shell centered under the blade, not the one nearest the head.
       volume.bounds.getCenter(this.here);
@@ -413,38 +364,32 @@ export class CentipedeBoss {
         }
       });
       if(!hit)continue;
-      if(best>radius*radius)this.reelFrom(body,center);
+      if(best>radius*radius)this.stagger(body,center);
       else hits.push(hit);
     }
     return hits;
   }
 
   private collapse(body:Crawler,soloDeath=false) {
-    body.hp=0;
-    body.attack=undefined;
-    body.soloDeath=soloDeath;
+    Health.remove(body.id);
+    Lunging.remove(body.id);
+    body.row.soloDeath=soloDeath;
   }
 
-  damage(hit:SegmentHit,amount:number,blow:Blow,a:T.Triangle,b:T.Triangle,strike?:number,source:"sword"|"slam"|"blast"="sword") {
+  damage(hit:SegmentHit,amount:number,blow:Blow,strike?:number,source:CentipedeBlow="sword"):CentipedeOutcome|undefined {
+    const {mind}=this;
     let body=hit.body;
-    if(body.hp<=0 || strike===body.lastSwing)return;
+    if(body.hp<=0 || strike===body.row.lastSwing)return;
     // A player who closes and hits first starts combat immediately.
-    this.entrance=undefined;
-    if(strike!==undefined)body.lastSwing=strike;
+    CentipedeEntrance.remove(centipede);
+    if(strike!==undefined)body.row.lastSwing=strike;
     const ring=body.segments[hit.index];
-    // The hand or arm that caught the blow can come off on this very
-    // frame. Carry the same blade plane into the shield at its root.
-    this.wounds.slash(ring.shell,blow,a,b,amount,plateWound);
-    if(hit.mesh!==ring.shell)this.wounds.slash(hit.mesh,blow,a,b,amount);
-    ring.recoil=1;
-    this.setae.strike(ring.shell,blow);
-    if(ring===body.front)this.sideburns.strike(body.head.skull,blow);
-    body.impulse.addScaledVector(blow.travel,Math.min(6,2+amount));
-    body.impulse.y=0;
+    ring.row.recoil=1;
+    body.row.impulse.addScaledVector(blow.travel,Math.min(6,2+amount)).y=0;
     // Count each slam strike against the limb budget. If a division
     // happens mid-blow, only the half containing the struck ring takes
     // the remaining cuts. Both halves inherit the same swing ID.
-    const cuts=source==="slam" ? amount : 1;
+    const cuts=source==="slam" || source==="shot" ? amount : 1;
     let severed=false, split=false;
     for(let i=0;i<cuts && body.hp>0;i++){
       const minimal=body.length===minimumLength;
@@ -454,50 +399,52 @@ export class CentipedeBoss {
         other.arms.length && (!best.arms.length || other.pos.distanceToSquared(ring.pos)<best.pos.distanceToSquared(ring.pos))
           ? other : best,ring);
       if(limb.arms.length) {
-        this.fallenArms.push(limb.severArm(hit.mesh,blow));
-        body.legLosses++;
+        const arm=limb.severArm(hit.mesh,blow);
+        fx.centipedeSevered(limb.id,arm.side,arm.joints(),limb.shell.scale.x,blow);
+        body.row.legLosses++;
         severed=true;
       }
-      if(!minimal && body.legLosses===2){
-        if(!split)this.fx.sound?.("squeal",hit.point);
+      if(!minimal && body.row.legLosses===2){
+        if(!split)fx.centipedeSound("squeal",hit.point);
         const child=this.split(body);
         if(child.segments.includes(ring))body=child;
         split=true;
       }
     }
-    if(body.hp && !split)this.fx.sound?.("squeal",hit.point);
+    if(body.hp && !split)fx.centipedeSound("squeal",hit.point);
     if(body.hp===0) {
-      this.regroup=true;
-      this.deathPosition.copy(ring.pos);
+      mind.regroup=true;
+      mind.deathAt.copy(ring.pos);
       this.collapse(body,!body.head.original);
       if(body.head.original) {
         // The brood falls with its source, even if it hasn't finished
         // splitting. Only the original awards the victory and reward.
-        this.pack.length=0;
-        this.hunter=body;
+        mind.formation.clear();
+        mind.hunter=body.id;
         for(const child of this.bodies)if(child.hp>0)this.collapse(child);
       } else {
-        this.fx.sound?.("childDeath",body.head.mouth);
+        fx.centipedeSound("childDeath",body.head.mouth);
         if(body===this.hunter)this.passHunt();
       }
     } else if(!split) {
       if(source!=="sword")this.stagger(body,hit.point);
-      else if(!body.attack)body.flinch=.21;
+      else if(!body.attack)body.row.flinch=.21;
     }
     return {severed,split,killed:body.hp===0};
   }
 
   private stagger(body:Crawler,from:T.Vector3) {
-    body.attack=undefined;
-    body.cooldown=.78;
-    body.flinch=.53;
-    body.impulse.subVectors(body.front.pos,from).setY(0).normalize().multiplyScalar(4);
+    const {row}=body;
+    Lunging.remove(body.id);
+    row.cooldown=.78;
+    row.flinch=.53;
+    row.impulse.subVectors(body.front.pos,from).setY(0).normalize().multiplyScalar(4);
   }
   shockwave(center:T.Vector3,previous:number,next:number,strike:number) {
     for(const body of this.bodies) {
-      if(body.hp<=0 || body.lastSwing===strike)continue;
+      if(body.hp<=0 || body.row.lastSwing===strike)continue;
       const d=Math.max(0,Math.min(...body.segments.map(r=>flat(r.pos,center)))-.65*body.scale);
-      if(d>=previous && d<next)this.reelFrom(body,center);
+      if(d>=previous && d<next)this.stagger(body,center);
     }
   }
   aimPoint(from:T.Vector3,reach:number,inArc:(point:T.Vector3)=>boolean) {
@@ -551,9 +498,8 @@ export class CentipedeBoss {
     return moved;
   }
 
-
   private spacePack() {
-    const pack=this.pack;
+    const {pack}=this;
     if(pack.length<2)return;
     const mobility=(c:Crawler)=>(c.attack ? .14 : c===this.hunter ? .45 : 1)/Math.sqrt(c.length);
     // Find the deepest conflict per pair. Move a whole crawler only
@@ -565,7 +511,7 @@ export class CentipedeBoss {
         const ax=a.correction.x-b.correction.x,az=a.correction.z-b.correction.z;
         // Open the gap with the growing ends over the first few frames
         // instead of teleporting both halves when a cut lands.
-        const growth=Math.min(a.head.age,a.tail.age,b.head.age,b.tail.age);
+        const growth=Math.min(a.row.headAge,a.row.tailAge,b.row.headAge,b.row.tailAge);
         const margin=.42+.58*smooth(growth,0,.32);
         let depth=.001,x=0,z=0;
         for(const p of a.hull)for(const q of b.hull){
@@ -576,8 +522,8 @@ export class CentipedeBoss {
           const d=Math.sqrt(d2);
           if(gap-d<=depth)continue;
           depth=gap-d;
-          x=d>1e-5 ? dx/d : cos(a.sector);
-          z=d>1e-5 ? dz/d : -sin(a.sector);
+          x=d>1e-5 ? dx/d : cos(a.row.sector);
+          z=d>1e-5 ? dz/d : -sin(a.row.sector);
         }
         if(depth<=.001)continue;
         clear=false;
@@ -596,63 +542,63 @@ export class CentipedeBoss {
   private passHunt(overrun=0) {
     // Birth order is stable even when the formation is re-sorted. Wrap
     // through the children, including the current one if it's the last.
-    const count=this.bodies.length;
+    const {mind}=this, count=this.bodies.length;
     let next=this.bodies[0];
     for(let i=1;i<=count;i++) {
       const b=this.bodies[(this.hunter.index+i)%count];
       if(b.hp>0 && !b.head.original){next=b;break;}
     }
-    this.hunter=next;
-    this.huntRemaining=huntDuration+overrun;
-    this.chargeDelay=chargeGrace;
-    this.chargeUsed=false;
+    mind.hunter=next.id;
+    mind.huntRemaining=huntDuration+overrun;
+    mind.chargeDelay=chargeGrace;
+    mind.chargeUsed=false;
   }
 
   private surround(player:T.Vector3,dt:number) {
-    const pack=this.pack;
-    if(this.regroup) {
-      this.regroup=false;
-      pack.length=0;
-      for(const b of this.bodies)if(b.hp>0) {
-        b.sector=bearing(player,b.front.pos);
-        pack.push(b);
+    const {mind}=this;
+    if(mind.regroup) {
+      mind.regroup=false;
+      const pack=this.bodies.filter(b=>b.hp>0);
+      for(const b of pack)b.row.sector=bearing(player,b.front.pos);
+      if(pack.length>1) {
+        // Preserve circular order and choose the rotation of the formation
+        // that requires the least displacement from the current bearings.
+        pack.sort((a,b)=>a.row.sector-b.row.sector);
+        const spacing=2*PI/pack.length;
+        const phase=pack.reduce((sum,b,i)=>sum+b.row.sector-i*spacing,0)/pack.length;
+        for(let i=0;i<pack.length;i++)pack[i].row.sector=phase+i*spacing;
       }
-      if(pack.length<2)return;
-      // Preserve circular order and choose the rotation of the formation
-      // that requires the least displacement from the current bearings.
-      pack.sort((a,b)=>a.sector-b.sector);
-      const spacing=2*PI/pack.length;
-      const phase=pack.reduce((sum,b,i)=>sum+b.sector-i*spacing,0)/pack.length;
-      for(let i=0;i<pack.length;i++)pack[i].sector=phase+i*spacing;
+      mind.formation.clear();
+      for(const b of pack)mind.formation.add(b.id);
     }
-    if(pack.length<2)return;
-    for(const b of pack)b.sector+=dt*.36;
-    if(this.huntRemaining<=1e-8 && !this.follows) {
+    if(mind.formation.size<2)return;
+    for(const b of this.pack)b.row.sector+=dt*.36;
+    if(mind.huntRemaining<=1e-8) {
       const outgoing=this.hunter;
-      this.passHunt(this.huntRemaining);
+      this.passHunt(mind.huntRemaining);
       // Give the next hunter room. Without a retreat, a head already in
       // biting range can keep defending against a stationary player.
-      if(outgoing!==this.hunter && flat(outgoing.front.pos,player)<8)outgoing.escape=1;
+      if(outgoing!==this.hunter && flat(outgoing.front.pos,player)<8)outgoing.row.escape=1;
     }
-    this.huntRemaining-=dt;
+    mind.huntRemaining-=dt;
   }
 
   private begin(b:Crawler,kind:Attack,player:T.Vector3) {
-    b.strikes++;
+    const {mind}=this;
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
-    b.attack={kind,windup:tempo[kind].windup,age:0,target:player.clone(),spent:false,lashSide};
+    Lunging.add(b.id,{kind,windup:tempo[kind].windup,target:player,lashSide});
     // Count from the windup so an interrupted bite cannot immediately restart.
-    if(kind==="pincers")b.pincerRest=tempo.pincers.repeatAfter;
+    if(kind==="pincers")b.row.pincerRest=tempo.pincers.repeatAfter;
     if(kind==="charge") {
-      b.chargeRest=7;
-      this.chargeUsed=true;
+      b.row.chargeRest=7;
+      mind.chargeUsed=true;
     }
-    this.fx.sound?.("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
-    this.nextAttack=this.time+1.52-.068*Math.max(0,this.pack.length-1);
+    fx.centipedeSound("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
+    mind.nextAttack=mind.time+1.52-.068*Math.max(0,mind.formation.size-1);
   }
 
   private steer(b:Crawler,player:T.Vector3,dt:number) {
-    const {front,back,scale,attack}=b;
+    const {front,scale,attack,row}=b, {mind,entrance}=this;
     const origin=front.pos;
     const before=attack ? attack.age/attack.windup : 0;
     const aim=attack?.target ?? player;
@@ -665,46 +611,45 @@ export class CentipedeBoss {
     if(steering)aim.lerp(player,-Math.expm1(-dt*8));
     const distance=flat(origin,aim), separation=distance/scale;
     const desired=bearing(origin,aim);
-    const entrance=this.entrance;
     if(entrance) {
       // Bound the walk in case the player runs away or a tree blocks
       // the approach. Once planted, track with the neck and eyes.
-      if(entrance.stare>0 || distance<=stareDistance || entrance.walk>=(this.walkSeconds ?? 4)) {
-        b.speed=0;
+      if(entrance.stare>0 || distance<=stareDistance || entrance.walk>=(entrance.walkSeconds ?? 4)) {
+        row.speed=0;
         entrance.stare+=dt;
         entrance.turn=damp(entrance.turn,clamp(delta(front.yaw,desired),-.94,.94),7,dt);
         return;
       }
       entrance.walk+=dt;
     }
-    const free=!attack && b.flinch<=0;
-    const fleeing=free && b.escape>0;
+    const free=!attack && row.flinch<=0;
+    const fleeing=free && row.escape>0;
     const circling=free && !fleeing && b!==this.hunter;
-    const recovering=Math.max(b.cooldown,b.biteRecovery)>.24;
+    const recovering=Math.max(row.cooldown,row.biteRecovery)>.24;
     const retreat=free && !fleeing && !circling && recovering && separation<3.75;
-    const stalk=free && !fleeing && !circling && !recovering && separation<4 && this.nextAttack>this.time;
+    const stalk=free && !fleeing && !circling && !recovering && separation<4 && mind.nextAttack>mind.time;
     const orbit=(b.index%2 ? 1 : -1);
-    const weave=.41*sin(this.time*3.54+b.phase)*smooth(separation,3,8);
+    const weave=.41*sin(mind.time*3.54+b.phase)*smooth(separation,3,8);
     let yaw=desired+(free ? weave : 0);
     if(stalk)yaw+=orbit*1.46;
     if(retreat)yaw-=orbit*.39;
     let pace=retreat ? -3.85 : stalk ? 3.94 : 5.08+5.57*smooth(separation,4,10);
     if(entrance) {
       yaw=desired+.14*sin(entrance.walk*3.6)*smooth(distance,stareDistance,stareDistance+2.8);
-      const stride=this.walkSeconds
-        ? clamp((distance-stareDistance)/(crawlSpeed*Math.max(.2,this.walkSeconds-entrance.walk)),.32,2.75)
+      const stride=entrance.walkSeconds
+        ? clamp((distance-stareDistance)/(crawlSpeed*Math.max(.2,entrance.walkSeconds-entrance.walk)),.32,2.75)
         : 2.75*(.24+.76*smooth(distance,stareDistance,stareDistance+1.7));
       pace=stride*smooth(entrance.walk,0,.38);
     } else if(fleeing) {
       const away=desired+PI;
-      yaw=away+clamp(delta(away,b.sector),-.94,.94);
+      yaw=away+clamp(delta(away,row.sector),-.94,.94);
       pace=10.78;
     } else if(circling) {
       const azimuth=bearing(player,origin);
-      const gap=delta(azimuth,b.sector);
+      const gap=delta(azimuth,row.sector);
       // Advance along the circumference instead of cutting across the player.
       const step=azimuth+clamp(gap,-.98,.98);
-      const radius=9.1+.48*this.pack.length+.5*sin(this.time*1.68+b.phase);
+      const radius=9.1+.48*mind.formation.size+.5*sin(mind.time*1.68+b.phase);
       this.waypoint.set(player.x+sin(step)*radius,0,player.z+cos(step)*radius);
       yaw=bearing(origin,this.waypoint);
       pace=clamp(flat(origin,this.waypoint)*3.35,.47,10.46);
@@ -712,12 +657,12 @@ export class CentipedeBoss {
         yaw=desired;
         pace=-3.3;
       }
-    } else if(free && this.chargeDelay>0 && separation>=5) {
+    } else if(free && mind.chargeDelay>0 && separation>=5) {
       // Ease into a stalking distance during the camera lead-in. Rushing
       // straight through this band would turn every opener into a bite.
       const standOff=this.bodies.length===1 ? stareDistance : 7.5;
       pace*=smooth(distance,standOff,standOff+4.5);
-    } else if(free && b.pincerRest>0 && !recovering && separation<5) {
+    } else if(free && row.pincerRest>0 && !recovering && separation<5) {
       // Ease back into biting range without running over the player or
       // winding the long spine into a tight orbit during the extra wait.
       yaw=desired;
@@ -743,8 +688,8 @@ export class CentipedeBoss {
     front.yaw+=clamp(turn,-rate*dt,rate*dt);
     const reverse=fleeing && Math.abs(turn)>1.82;
     const speed=!free ? 0 : crawlSpeed*(reverse ? -4.8 : pace*(1-.86*smooth(Math.abs(turn),.4,2.27)));
-    b.speed=damp(b.speed,speed,free ? 8.2 : 16,dt);
-    let travel=b.speed*dt;
+    row.speed=damp(row.speed,speed,free ? 8.2 : 16,dt);
+    let travel=row.speed*dt;
     if(attack?.kind==="charge") {
       // Brace, then launch along the current bearing. Integrate displacement
       // across frame boundaries so the rush has the same reach at low FPS.
@@ -760,8 +705,8 @@ export class CentipedeBoss {
     }
     origin.x+=sin(front.yaw)*travel;
     origin.z+=cos(front.yaw)*travel;
-    origin.addScaledVector(b.impulse,dt);
-    b.impulse.multiplyScalar(Math.exp(-5.6*dt));
+    origin.addScaledVector(row.impulse,dt);
+    row.impulse.multiplyScalar(Math.exp(-5.6*dt));
     if(free)origin.addScaledVector(b.push,dt);
     if(fleeing) {
       // The newborn can be facing straight into the player. Scuttle
@@ -777,21 +722,21 @@ export class CentipedeBoss {
   // Draw the long body back with the pincers. Carry the rings along
   // before applying the joint limits so they cannot buckle on reversal.
   haul(b:Crawler,dt:number,movement:T.Vector3,grip:number) {
-    this.entrance=undefined;
-    b.attack=undefined;
-    b.grip=grip;
+    CentipedeEntrance.remove(centipede);
+    Lunging.remove(b.id);
+    b.row.grip=grip;
     if(grip)for(let i=1;i<b.length;i++)b.segments[i].pos.add(movement);
     this.followSpine(b,dt);
   }
 
   private followSpine(b:Crawler,dt:number) {
-    const {front,back,scale,attack}=b, origin=front.pos;
+    const {front,back,scale,attack,row}=b, origin=front.pos;
     const bracing=attack?.kind==="lash" || attack?.kind==="sting";
     // Keep all spine tangents within one moving half-plane. A joint limit
     // alone permits a complete loop. With a half-turn at most, the whole
     // chain progresses along a common axis, even during a flank lash.
     const spacing=.96*scale;
-    this.fx.slide?.(origin,.61*scale);
+    wood.slide(origin,.61*scale);
     let low=front.yaw, high=front.yaw;
     for(let i=1;i<b.length;i++) {
       const ring=b.segments[i],lead=b.segments[i-1];
@@ -799,14 +744,12 @@ export class CentipedeBoss {
       const min=Math.max(lead.yaw-jointLimit,high-PI),max=Math.min(lead.yaw+jointLimit,low+PI);
       ring.yaw=clamp(lead.yaw+bend,min,max);
       ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
-      if(this.fx.slide) {
-        const {x,z}=ring.pos;
-        this.fx.slide(ring.pos,.56*scale);
-        if(x!==ring.pos.x || z!==ring.pos.z) {
-          // Project the tree correction back onto the permitted arc.
-          ring.yaw=clamp(lead.yaw+delta(lead.yaw,bearing(ring.pos,lead.pos)),min,max);
-          ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
-        }
+      const {x,z}=ring.pos;
+      wood.slide(ring.pos,.56*scale);
+      if(x!==ring.pos.x || z!==ring.pos.z) {
+        // Project the tree correction back onto the permitted arc.
+        ring.yaw=clamp(lead.yaw+delta(lead.yaw,bearing(ring.pos,lead.pos)),min,max);
+        ring.pos.set(lead.pos.x-spacing*sin(ring.yaw),0,lead.pos.z-spacing*cos(ring.yaw));
       }
       low=Math.min(low,ring.yaw);
       high=Math.max(high,ring.yaw);
@@ -821,15 +764,17 @@ export class CentipedeBoss {
       const offset=clamp(delta(rest,bearing(back.pos,attack.target))+sweep,-tailArc,tailArc);
       const reach=clamp(flat(back.pos,attack.target)/scale,1.05,tailReach)*scale;
       tailAim+=offset;
-      b.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+(attack.lashSide ? 1.2 : .956)*scale,back.pos.z+cos(tailAim)*reach);
+      row.stingTarget.set(back.pos.x+sin(tailAim)*reach,groundY+(attack.lashSide ? 1.2 : .956)*scale,back.pos.z+cos(tailAim)*reach);
     }
-    b.tail.yaw+=clamp(delta(b.tail.yaw,tailAim)*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
+    row.tailYaw+=clamp(delta(row.tailYaw,tailAim)*(1-Math.exp(-7*dt)),-6.1*dt,6.1*dt);
   }
 
-  private pose(b:Crawler,dt:number,listener?:T.Vector3) {
-    const a=b.attack;
-    const time=this.time+b.phase, size=b.scale;
-    const entrance=this.entrance, stare=entrance?.stare ?? 0;
+  // Take a step, or stand still to show what the rows already say.
+  private pose(b:Crawler,dt:number,listener?:T.Vector3,still=false) {
+    const {attack:a,row}=b, {mind,entrance}=this;
+    if(!still)row.shift.set(0,0,0);
+    const time=mind.time+b.phase, size=b.scale;
+    const stare=entrance?.stare ?? 0;
     const tension=smooth(stare,0,.36)*(1-smooth(stare,1.79,stareDuration));
     let phase=a ? (a.age-a.windup)/tempo[a.kind].thrust : -10;
     // Fit the brace and release to their own windows, so a longer rush
@@ -843,37 +788,38 @@ export class CentipedeBoss {
     const charge=a?.kind==="charge", bite=a?.kind==="pincers" || charge;
     const extension=charge ? chargeProgress(phase) : smooth(phase,0,lash ? .55 : 1);
     const thrust=extension*(1-smooth(phase,1.29,lash ? 2.78 : 3.61));
-    const fold=smooth(b.defeat,0,.53);
+    const fold=smooth(row.defeat,0,.53);
     for(let i=0;i<b.length;i++){
       const ring=b.segments[i];
       const lift=charge ? -.073*load*Math.exp(-i*.55) :
         bite ? load*.21*Math.exp(-i*1.35) : load*.19*Math.exp(-(b.length-1-i));
-      const foldAt=smooth(b.defeat-.034*i,0,.53);
-      const twist=foldAt*(1-.88*smooth(b.defeat,1,2));
+      const foldAt=smooth(row.defeat-.034*i,0,.53);
+      const twist=foldAt*(1-.88*smooth(row.defeat,1,2));
       const ripple=tension ? tension*sin(stare*7.3-i*.88) : 0;
-      const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt,ripple);
+      const palm=ring.pose(dt,size,time,lift+.29*sin(time*17-i)*twist,foldAt,ripple,row.shift,still);
       if(!b.hp || !dt || ring.pace<.35)continue;
+      const {direction}=ring.row;
       if(palm){
-        this.fx.crawl?.(palm,ring.direction,ring.pace,size,true);
+        fx.centipedeCrawl(palm,direction,ring.pace,size,true);
         // All fragments share the same sound budget. Favor a hand near
         // the player over a whole row of simultaneous distant contacts.
-        if(listener && this.time>=this.nextClack && (!this.nearestPalm ||
+        if(listener && mind.time>=mind.nextClack && (!this.nearestPalm ||
             palm.distanceToSquared(listener)<this.nearestPalm.distanceToSquared(listener))){
           this.nearestPalm=palm;
           this.clackSpeed=ring.pace;
           this.clackSize=size;
         }
       }
-      ring.dragDistance+=dt*ring.pace;
+      ring.row.dragDistance+=dt*ring.pace;
       const plume=charge && phase>=0 && phase<1.15 && i<3;
       const spacing=plume ? .55 : 1.67*size;
-      if(ring.dragDistance>spacing) {
-        ring.dragDistance%=spacing;
-        this.fx.crawl?.(ring.pos,ring.direction,ring.pace,plume ? 1.65*size : size,false);
+      if(ring.row.dragDistance>spacing) {
+        ring.row.dragDistance%=spacing;
+        fx.centipedeCrawl(ring.pos,direction,ring.pace,plume ? 1.65*size : size,false);
       }
     }
-    b.head.age+=dt;
-    b.tail.age+=dt;
+    row.headAge+=dt;
+    row.tailAge+=dt;
     // A quick pair, a held gape, then one last snap. Keep the tips
     // together across the contact frame even at low rendering rates.
     let clench=0;
@@ -883,13 +829,15 @@ export class CentipedeBoss {
     }
     b.head.pose(b.front,time,b.head.original ? elderSize : .925,bite?load:0,charge ? .42*thrust : bite ? thrust : 0,
       bite?smooth(phase,.39,.964)*(1-smooth(phase,1.46,2.76)):0,fold,
-      b.grip ? {tension:b.grip,turn:0,clench:b.grip} :
+      row.grip ? {tension:row.grip,turn:0,clench:row.grip} :
         entrance && tension ? {tension,turn:entrance.turn,clench} : undefined);
     if(entrance && listener && entrance.clicks<jawContacts.length && stare>=jawContacts[entrance.clicks]) {
       entrance.clicks++;
-      this.fx.sound?.("clack",b.head.mouth);
+      fx.centipedeSound("clack",b.head.mouth);
     }
-    b.tail.pose(b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,b.stingTarget,fold,a?.lashSide ?? 0);
+    b.tail.pose(row.tailAge,row.tailYaw,b.segments,b.head.skull.position,size,time,bite?0:load,bite?0:thrust,row.stingTarget,fold,
+      a?.lashSide ?? 0);
+    if(still && row.shift.lengthSq())b.carry(row.shift);
   }
 
   private closestContact(start:T.Vector3,end:T.Vector3,player:T.Vector3) {
@@ -961,73 +909,74 @@ export class CentipedeBoss {
   }
 
   private rupture(b:Crawler,dt:number) {
+    const {defeat,soloDeath}=b.row;
     if(b.head.original)for(const [i,index] of deathJets.entries()) {
       const at=burstTime*(.05+.26*i);
-      if(b.defeat-dt>=at || b.defeat<at)continue;
+      if(defeat-dt>=at || defeat<at)continue;
       const ring=b.segments[index];
-      this.fx.ichor?.("jet",ring.shell.position,ring.yaw+(i%2 ? 1 : -1)*1.23);
+      fx.centipedeSpill("jet",ring.shell.position,ring.yaw+(i%2 ? 1 : -1)*1.23,false);
     }
-    if(b.soloDeath && b.defeat-dt<.14 && b.defeat>=.14) {
+    if(soloDeath && defeat-dt<.14 && defeat>=.14) {
       const ring=b.segments[2];
-      this.fx.ichor?.("jet",ring.shell.position,ring.yaw+1.23);
+      fx.centipedeSpill("jet",ring.shell.position,ring.yaw+1.23,false);
     }
-    if(b.defeat<b.ruptureAt)return;
+    if(defeat<b.ruptureAt)return;
     // A surviving child may still have a long, curved body. Distribute
     // goo down its spine, but give the whole brood a single blast sound.
-    const event=b.head.original ? "burst" : b.soloDeath ? "death" : "broodBurst";
+    const event=b.head.original ? "burst" : soloDeath ? "death" : "broodBurst";
     for(let i=0;i<b.length;i+=minimumLength) {
       const ring=b.segments[i+1], next=b.segments[i+2];
       const center=this.here.lerpVectors(ring.shell.position,next.shell.position,.5);
       // Direct kills already return blood from the killing blow. A child
       // that falls with the original returns it from just its first burst.
-      this.fx.ichor?.(event,center,ring.yaw,event==="broodBurst" && i===0);
-      if(b.head.original)this.fx.sound?.("burst",center);
-      else if(b.soloDeath)this.fx.sound?.("childBurst",center);
+      fx.centipedeSpill(event,center,ring.yaw,event==="broodBurst" && i===0);
+      if(b.head.original)fx.centipedeSound("burst",center);
+      else if(soloDeath)fx.centipedeSound("childBurst",center);
     }
     b.visitSurface(part=>part.visible=false);
   }
 
   // Any strike that misses the hunted fighter can still catch their partner.
   update(dt:number,player:T.Vector3,active:boolean,partner?:T.Vector3) {
-    this.time+=dt;
+    const {mind,bodies}=this;
+    mind.time+=dt;
     this.nearestPalm=undefined;
-    for(let i=this.fallenArms.length-1;i>=0;i--)
-      if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
     let hit:ReturnType<CentipedeBoss["contact"]>, struck:0|1=0;
     if(active)this.surround(player,dt);
     // The hunter gets first choice. Everyone else can only defend locally.
-    if(active && !this.follows && !this.entrance && this.time>=this.nextAttack) {
-      for(let i=0;i<this.bodies.length;i++) {
-        const b=this.bodies[(this.hunter.index+i)%this.bodies.length];
-        if(!b.hp || b.escape>0 || b.cooldown>0 || b.flinch>0 || b.attack)continue;
-        const canCharge=b===this.hunter && this.chargeDelay<=1e-8 &&
-          (b.head.original || (!this.chargeUsed && !this.pack.some(other=>other.attack?.kind==="charge")));
+    if(active && !this.entrance && mind.time>=mind.nextAttack) {
+      for(let i=0;i<bodies.length;i++) {
+        const b=bodies[(this.hunter.index+i)%bodies.length], {row}=b;
+        if(!b.hp || row.escape>0 || row.cooldown>0 || row.flinch>0 || b.attack)continue;
+        const canCharge=b===this.hunter && mind.chargeDelay<=1e-8 &&
+          (b.head.original || (!mind.chargeUsed && !this.pack.some(other=>other.attack?.kind==="charge")));
         const kind=b.choose(player,canCharge);
         if(!kind)continue;
         this.begin(b,kind,player);
         break;
       }
     }
-    for(const b of this.bodies) {
+    for(const b of bodies) {
+      const {row}=b;
       if(!b.hp) {
-        if(b.defeat>=b.ruptureAt)continue;
-        b.head.gaze.stop();
-        b.defeat+=dt;
-        for(const ring of b.segments)ring.pos.addScaledVector(b.impulse,dt);
-        b.impulse.multiplyScalar(Math.exp(-4.5*dt));
+        if(row.defeat>=b.ruptureAt)continue;
+        row.defeat+=dt;
+        for(const ring of b.segments)ring.pos.addScaledVector(row.impulse,dt);
+        row.impulse.multiplyScalar(Math.exp(-4.5*dt));
         this.pose(b,dt);
         this.rupture(b,dt);
         continue;
       }
-      b.scale=damp(b.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);
-      b.flinch-=dt;
-      b.cooldown-=dt;
-      b.pincerRest-=dt;
-      b.biteRecovery-=dt;
-      b.chargeRest-=dt;
-      if(!b.attack)b.escape-=dt;
+      row.scale=damp(row.scale,.62+.52*Math.sqrt(b.length/segmentCount),3.8,dt);
+      row.flinch-=dt;
+      row.cooldown-=dt;
+      row.pincerRest-=dt;
+      row.biteRecovery-=dt;
+      row.chargeRest-=dt;
+      const a=b.attack;
+      if(!a)row.escape-=dt;
       b.push.set(0,0,0);
-      for(const other of this.bodies) {
+      for(const other of bodies) {
         if(!other.hp || other===b)continue;
         for(const p of other.hull) {
           const away=this.scratch.subVectors(b.front.pos,p.point).setY(0);
@@ -1036,64 +985,99 @@ export class CentipedeBoss {
         }
       }
       b.push.clampLength(0,4.2);
-      const a=b.attack;
       if(a)a.age+=dt;
       if(a?.kind==="charge")this.previousHead.copy(b.head.mouth);
-      if(this.follows)this.keepPosts(b,dt);
       if(active)this.steer(b,player,dt);
       this.pose(b,dt,active ? player : undefined);
     }
     if(active)this.spacePack();
-    for(const b of this.bodies) {
-      if(!b.hp)continue;
+    for(const b of bodies) {
       const a=b.attack;
-      if(b.head.original)b.head.gaze.track(player,dt);
-      if(a && active) {
-        const {windup}=a, {thrust,recover}=tempo[a.kind];
-        if(a.age>=windup && a.age-dt<windup){
-          const forward=a.kind==="pincers" || a.kind==="charge";
-          const end=forward ? b.front : b.back;
-          this.fx.sound?.(a.kind,forward ? b.head.mouth : b.tail.tip);
-          this.fx.dirt?.(end.pos,"push",end.yaw,a.kind==="charge" ? 10 : 3.5);
-        }
-        if(a.kind==="charge" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
-          this.fx.dirt?.(b.front.pos,"land",b.front.yaw,9);
-          this.fx.sound?.("dig",b.front.pos);
-        }
-        if(a.kind==="sting" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
-          const at=this.here.copy(b.tail.tip).setY(groundY);
-          this.fx.dirt?.(at,"land",b.tail.yaw,4);
-          this.fx.sound?.("dig",at);
-        }
-        if(!hit){
-          hit=this.contact(b,player);
-          if(!hit && partner && (hit=this.contact(b,partner)))struck=1;
-        }
-        if(a.age>windup+thrust+recover){
-          b.attack=undefined;
-          // Preserve the usual retreat and wait before a different attack.
-          // Chained bites use their own clock from the start of the windup.
-          if(a.kind==="pincers")b.biteRecovery=1.11;
-          else b.cooldown=1.11;
-        }
+      if(!b.hp || !a || !active)continue;
+      const {windup}=a, {thrust,recover}=tempo[a.kind];
+      if(a.age>=windup && a.age-dt<windup){
+        const forward=a.kind==="pincers" || a.kind==="charge";
+        const end=forward ? b.front : b.back;
+        fx.centipedeSound(a.kind,forward ? b.head.mouth : b.tail.tip);
+        fx.centipedeDirt(end.pos,"push",end.yaw,a.kind==="charge" ? 10 : 3.5);
+      }
+      if(a.kind==="charge" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
+        fx.centipedeDirt(b.front.pos,"land",b.front.yaw,9);
+        fx.centipedeSound("dig",b.front.pos);
+      }
+      if(a.kind==="sting" && a.age>=windup+thrust && a.age-dt<windup+thrust) {
+        const at=this.here.copy(b.tail.tip).setY(groundY);
+        fx.centipedeDirt(at,"land",b.row.tailYaw,4);
+        fx.centipedeSound("dig",at);
+      }
+      if(!hit){
+        hit=this.contact(b,player);
+        if(!hit && partner && (hit=this.contact(b,partner)))struck=1;
+      }
+      if(a.age>windup+thrust+recover){
+        // Preserve the usual retreat and wait before a different attack.
+        // Chained bites use their own clock from the start of the windup.
+        if(a.kind==="pincers")b.row.biteRecovery=1.11;
+        else b.row.cooldown=1.11;
+        Lunging.remove(b.id);
       }
     }
     if(this.nearestPalm) {
-      this.fx.clack?.(this.nearestPalm,this.clackSpeed,this.clackSize);
-      this.nextClack=this.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(this.time*43);
+      fx.centipedeStep(this.nearestPalm,this.clackSpeed,this.clackSize);
+      mind.nextClack=mind.time+.088-.048*smooth(this.clackSpeed,1,10)+.009*sin(mind.time*43);
     }
-    if(this.entrance && this.entrance.stare>=stareDuration)this.entrance=undefined;
+    const {entrance}=this;
     // Start the opening grace period once the head plants. A longer walk
     // mustn't spend the player's reaction time before the stare even begins.
-    if(active && (!this.entrance || this.entrance.stare>0))this.chargeDelay=Math.max(0,this.chargeDelay-dt);
-    this.updateFringe(dt);
+    const planted=!entrance || entrance.stare>0;
+    if(entrance && entrance.stare>=stareDuration)CentipedeEntrance.remove(centipede);
+    if(active && planted)mind.chargeDelay=Math.max(0,mind.chargeDelay-dt);
+    this.root.updateMatrixWorld(true);
     return hit && {...hit,struck};
+  }
+
+  // ---- The dressed copy
+  // The number of a ring is that of its entity, and the number of a piece of
+  // skin is its place in `bones`.
+
+  // Once the joints have been laid out for this frame, and with the game being
+  // shown entered. The head's eyes follow `watch`.
+  dress(dt:number,watch?:T.Vector3) {
+    this.fit();
+    this.clock+=dt;
+    for(let i=this.fallenArms.length-1;i>=0;i--)
+      if(!this.fallenArms[i].update(dt))this.fallenArms.splice(i,1);
+    this.root.updateMatrixWorld(true);
+    for(const b of this.bodies) {
+      b.head.dress(dt,this.clock+b.phase,b.hp>0,b.head.original ? watch : undefined);
+      b.head.locate();
+      b.tail.locate();
+      for(const [i,ring] of b.segments.entries())this.setae!.join(this.rings.indexOf(ring),i<b.length-1);
+    }
+    this.setae!.update(dt);
+    this.sideburns!.update(dt);
+  }
+  // Leave the mark of a blow, and shake the hairs around it. The hand or arm
+  // that caught the blow can come off on this very tick, so carry the same
+  // blade plane into the shield at its root.
+  mark({ring,skin,blow,a,b,damage}:CentipedeWound) {
+    const {shell}=this.rings[ring-rings.first], mesh=this.joints[skin];
+    this.wounds.slash(shell,blow,a,b,damage,plateWound);
+    if(mesh!==shell)this.wounds.slash(mesh,blow,a,b,damage);
+    this.setae!.strike(shell,blow);
+    const body=this.bodies.find(b=>b.front.shell===shell);
+    if(body)this.sideburns!.strike(body.head.skull,blow);
+  }
+  // Let a severed arm tumble away from the joints it was cut at.
+  drop(ring:Entity,side:number,joints:readonly T.Vector3[],size:number,blow:Blow) {
+    const {shell,armOn}=this.rings[ring-rings.first];
+    this.fallenArms.push(new FallenArm(armOn(side),shell,size,joints,blow));
   }
 
   dispose() {
     this.wounds.dispose();
-    this.setae.dispose();
-    this.sideburns.dispose();
+    this.setae?.dispose();
+    this.sideburns?.dispose();
     this.model.dispose();
   }
 }

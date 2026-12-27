@@ -1,4 +1,4 @@
-import { parse, protocol, type Deed, type FromRoom, type Motion, type ToRoom } from "./wire";
+import { parse, protocol, type Bytes, type FromRoom, type ToRoom } from "./wire";
 
 export type Ticket = { server: string; code: string; token: string };
 const key = "montante-room", tabKey = "montante-room-tab";
@@ -31,6 +31,8 @@ export type Want = { want: "invite" | "find"; seed: number } | { want: "join"; c
 const silence = 9000;
 type Handlers = {
   message(m: FromRoom): void;
+  // The game itself: what counted in a tick, or the whole state.
+  bytes(bytes: Bytes): void;
   // Called with false the moment the line drops, and true once it is back.
   line(up: boolean): void;
 };
@@ -49,8 +51,6 @@ export class RoomLink {
   private closed = false;
   private asleep = false;
   up = false;
-  // How many deeds this browser has sent since it last entered the room.
-  sent = 0;
   ticket?: Ticket;
   constructor(private readonly server: string, private readonly want: Want, private readonly on: Handlers) {
     if (want.want === "return") this.ticket = want.ticket;
@@ -61,13 +61,19 @@ export class RoomLink {
     let socket: WebSocket;
     try { socket = new WebSocket(this.server); } catch { this.again(); return; }
     this.socket = socket;
+    socket.binaryType = "arraybuffer";
     socket.onopen = () => {
       const { want, ticket } = this;
       this.post(ticket ? { k: "hello", protocol, want: "return", code: ticket.code, token: ticket.token, seed: want.seed }
         : { k: "hello", protocol, want: want.want, code: want.want === "join" ? want.code : undefined, seed: want.seed });
     };
     socket.onmessage = event => {
-      if (socket !== this.socket || typeof event.data !== "string") return;
+      if (socket !== this.socket) return;
+      if (typeof event.data !== "string") {
+        this.heardAt = performance.now();
+        if (this.up) this.on.bytes(new Uint8Array(event.data as ArrayBuffer));
+        return;
+      }
       const message = parse<FromRoom>(event.data);
       if (!message) return;
       this.heardAt = performance.now();
@@ -105,8 +111,7 @@ export class RoomLink {
   get tries() { return this.attempts; }
   private post(message: ToRoom) { if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message)); }
   send(message: ToRoom) { if (this.up) this.post(message); }
-  motion(m: Motion) { this.send({ k: "motion", m }); }
-  deed(d: Deed) { if (this.up) { this.sent++; this.post({ k: "deed", d }); } }
+  sendBytes(bytes: Bytes) { if (this.up && this.socket?.readyState === 1) this.socket.send(bytes as Uint8Array<ArrayBuffer>); }
   // Leaves for good. Hanging up without leaving keeps the seat.
   leave() { this.send({ k: "leave" }); tickets.forget(this.ticket); this.close(); }
   close() {

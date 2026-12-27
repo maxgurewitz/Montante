@@ -44,6 +44,7 @@ import { CapeCloth } from "./cape";
 import { BloodSpill, wetCutFace } from "./blood";
 import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
+import { BeastStride, type StanceRow } from "./rules/schema";
 import { prepareSkinCells } from "./skinCells";
 import { elbowBind, gloveBindYaw, humanFit as body } from "./humanFit";
 import { buildHeroPart, buildSwordPoint, type HeroPart } from "./heroSurface";
@@ -84,6 +85,8 @@ function generator(seed: number) {
     return x / 4294967296;
   };
 }
+
+const rhythm = (variant: number) => generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
 
 export interface CorpseBone {
   node: THREE.Group;
@@ -269,10 +272,11 @@ export class Figure {
   callGape = 0;
   readonly acidMouth?: THREE.Object3D;
   readonly gaze?: ChimeraEyes;
-  readonly handStone?: THREE.Mesh;
+  readonly handStone?: THREE.Object3D;
   readonly archer?: JackalArcher;
   readonly roarMouth?: RoarMouth;
-  private readonly phase: number;
+  // Animals of a kind breathe and step out of time with each other.
+  private phase: number;
   readonly form: number;
   get massScale() { return bestiary[this.form].mass; }
   get voiceHead() { return this.head.node; }
@@ -282,12 +286,12 @@ export class Figure {
     return skull.localToWorld(skull.geometry.boundingBox!.getCenter(out));
   }
   // With opposite feet half a stride apart, each integer is a new plant.
-  get stepCount() { return Math.floor(2*this.beastStep + this.phase/Math.PI); }
-  private beastStep = 0;
-  private gaitWeight = 0;
-  private readonly pawContacts: (THREE.Vector3 | undefined)[] = [];
-  private stepSide = 0;
-  private stepForward = 1;
+  get stepCount() { return Math.floor(2*this.stride.step + this.phase/Math.PI); }
+  // What an animal remembers from one pose to the next: its stride, the paws
+  // it has planted and the swing of its tail. The rules put a row of the game
+  // here, so that one skeleton can stand in for every animal of its kind.
+  stride!: BeastStride;
+  private lastPose = NaN;
   private readonly reptile: boolean;
   private readonly spine: Bone;
   private readonly head: Bone;
@@ -317,13 +321,6 @@ export class Figure {
   private readonly shins: Bone[] = [];
   private readonly pasterns: Bone[] = [];
   private readonly tail: Bone[] = [];
-  private readonly tailBends: {
-    yaw: number;
-    pitch: number;
-    yawSpeed: number;
-    pitchSpeed: number;
-  }[] = [];
-  private tailTime = NaN;
   private readonly tailBase = new THREE.Vector3();
   private readonly tailDir = new THREE.Vector3();
   private readonly tailBind = new THREE.Vector3();
@@ -339,9 +336,12 @@ export class Figure {
     this.beast = beast;
     const form = Math.abs(Math.floor(variant)) % bestiary.length;
     this.form = form;
-    if (beast) this.root.scale.setScalar(bestiary[form].size);
+    if (beast) {
+      this.root.scale.setScalar(bestiary[form].size);
+      this.stride = new BeastStride();
+    }
     this.reptile = beast && form === 1;
-    this.phase = generator(Math.floor(variant) * 7919 + 975)() * 2 * Math.PI;
+    this.phase = rhythm(variant);
     const jackal=beast && form===jackalForm;
     const add = (
       kind: HeroPart | EnemyPart,
@@ -392,7 +392,7 @@ export class Figure {
             : buildHeroPart(kind as HeroPart, side),
         ),
       );
-      if (beast) {
+      if (beast && !bare) {
         const surface = node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
         const mat = surface.material;
         if (layout) bindSculpt(mat, layout);
@@ -491,7 +491,7 @@ export class Figure {
         jackal ? jackalHinge : bird ? vultureHinge : jawSocket,
         [0, -0.03, form === 1 ? -0.46 : -0.32],
       );
-      if (bird || jackal || form===0) {
+      if (!bare && (bird || jackal || form===0)) {
         // The skull geometry is shared, but the direction of gaze belongs
         // to this animal. Keep its uniform references when wounds are added.
         const skull=this.head.node.children[0] as THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
@@ -522,7 +522,6 @@ export class Figure {
           i,
         );
         this.tail.push(parent);
-        this.tailBends.push({ yaw: 0, pitch: 0, yawSpeed: 0, pitchSpeed: 0 });
       }
     }
     for (const side of [-1, 1]) {
@@ -592,7 +591,7 @@ export class Figure {
     }
     if (beast && form === jackalForm) {
       for (const sign of [-1,1]) this.ears.push(add("ear",sign,this.head,jackalEarSocket(sign),[sign*.06,.36,0]));
-      this.archer = new JackalArcher(this.root,this.forearms[0].node.position.length()+v(this.forearms[0].tip).length());
+      this.archer = new JackalArcher(this.root,this.forearms[0].node.position.length()+v(this.forearms[0].tip).length(),bare);
       [this.archer.gripContact,this.archer.fist].forEach((contact,i)=>{
         contact.position.fromArray(jackalWrist(i===0 ? -1 : 1)).negate();
         this.hands[i].node.add(contact);
@@ -600,7 +599,7 @@ export class Figure {
       this.feet[1].node.add(this.archer.stampingFoot);
     }
     if (beast && form === monkeyForm) {
-      this.handStone = throwStoneModel();
+      this.handStone = bare ? new THREE.Object3D() : throwStoneModel();
       this.handStone.scale.setScalar(1 / this.root.scale.x);
       this.handStone.position.fromArray(this.forearms[1].tip);
       this.forearms[1].node.add(this.handStone);
@@ -680,6 +679,24 @@ export class Figure {
     this.animate(0, 0, -1, 1, 0);
   }
 
+  // Stand in for another animal of this kind.
+  wear(variant: number) { this.phase = rhythm(variant); }
+
+  // Every node that a beast's pose moves. A bare figure lists the same ones as
+  // a dressed figure, so the rules can hand a pose to the animal on screen.
+  private posable?: THREE.Object3D[];
+  get joints(): readonly THREE.Object3D[] {
+    if (this.posable) return this.posable;
+    const nodes = [this.root, ...this.bones.map(bone => bone.node)] as THREE.Object3D[];
+    // A throat swells, ribs fill, and a loaded arm thickens.
+    if (this.neck && !this.reptile)
+      nodes.push(...[this.neck, this.spine, ...this.arms].map(bone => bone.node.children[0]));
+    if (this.acidMouth) nodes.push(this.acidMouth);
+    if (this.handStone) nodes.push(this.handStone);
+    if (this.archer) nodes.push(...this.archer.joints);
+    return this.posable = nodes;
+  }
+
   // Keep the graft in the same local space and material as the original blade.
   // A bloodied material can be installed before or after the point is fitted.
   pointCaster?: {root:THREE.Group; bones:{node:THREE.Mesh}[]};
@@ -729,7 +746,7 @@ export class Figure {
     const hip=this.bones[0].node, chest=this.spine.node;
     const arm=this.arms[1], fore=this.forearms[1];
     const end=v(fore.tip);
-    const stride=.025*Math.sin(2*Math.PI*this.beastStep);
+    const stride=.025*Math.sin(2*Math.PI*this.stride.step);
     const low=Math.min(hip.position.y,.72+.28*lift+stride*lift);
     const drop=(hip.position.y-low)*reach;
     for(let i=0;i<2 && drop>0;i++){
@@ -867,44 +884,44 @@ export class Figure {
     this.hair?.update(time);
   }
 
-  // The joints that carry the swordsman's whole pose. Cloth and hair follow
-  // from them, so a partner's browser only needs these.
-  private stance?: { points: THREE.Vector3[]; turns: THREE.Quaternion[]; dials: number[] };
-  private get joints() {
-    const arms=this.arms.flatMap((arm,i)=>[arm.node,this.forearms[i].node]);
-    const legs=this.thighs.flatMap((thigh,i)=>[thigh.node,this.shins[i].node,this.feet[i].node]);
-    return [this.bones[0].node,this.spine.node,this.head.node,...arms,...legs];
-  }
-  readonly stanceSize={points:2,dials:3,turns:14};
-  readStance() {
-    const stance=this.stance??={points:[new THREE.Vector3(),new THREE.Vector3()],
-      turns:Array.from({length:14},()=>new THREE.Quaternion()),dials:[0,0,0]};
-    const {points,turns,dials}=stance, sword=this.weapon!.node, hand=this.forearms[1].node;
-    this.joints.forEach((node,i)=>turns[i].copy(node.quaternion));
-    points[0].copy(this.bones[0].node.position);
-    if(sword.parent===hand){points[1].copy(sword.position);turns[13].copy(sword.quaternion);}
-    else {
-      // The blade leaves the hand while the fighter fits a gift to it.
-      hand.updateWorldMatrix(true,false);sword.updateWorldMatrix(true,false);
-      hand.matrixWorld.clone().invert().multiply(sword.matrixWorld).decompose(points[1],turns[13],new THREE.Vector3());
+  // The next pose starts from the last one: joints ease toward their targets
+  // and the palms follow the shaft. This is all of it, for the rules to keep.
+  keepStance(stance:StanceRow) {
+    this.bones.forEach(({node},i)=>{
+      const joint=stance.joints[i];
+      joint.at.copy(node.position);joint.turn.copy(node.quaternion);
+    });
+    stance.bladeLength=this.bladeStretch.value;
+    for(let i=0;i<2;i++){
+      const {pole,grip,opening}=this.swivels[i], held=stance.swivels[i];
+      stance.gripTurns[i].copy(this.gripTurns[i]);stance.gripRolls[i]=this.gripRolls[i].value;
+      held.pole.copy(pole);held.grip.copy(grip);held.opening=opening;
     }
-    this.gripRolls.forEach((roll,i)=>dials[i]=roll.value);
-    dials[2]=this.bladeStretch.value-1;
-    return stance;
+    stance.armTime=this.armTime;
   }
-  // Strike the pose in readStance()'s return value, then let the cloth settle.
-  takeStance(time:number,stride:number,glide?:number) {
-    const {points,turns,dials}=this.stance!;
-    this.joints.forEach((node,i)=>node.quaternion.copy(turns[i]));
-    this.bones[0].node.position.copy(points[0]);
-    const sword=this.weapon!.node;
+  takeStance(stance:StanceRow) {
     this.restoreSwordHand();
-    sword.position.copy(points[1]);sword.quaternion.copy(turns[13]);
-    this.gripRolls.forEach((roll,i)=>roll.value=dials[i]);
-    this.bladeStretch.value=this.bladeHeel.scale.y=1+dials[2];
-    this.bladeTip.position.y=greatsword.heel+this.restingBladeLength*(1+dials[2]);
-    this.cloth!.update(time,stride,glide);
-    this.updateHair(time);
+    this.bones.forEach(({node},i)=>{
+      const joint=stance.joints[i];
+      node.position.copy(joint.at);node.quaternion.copy(joint.turn);
+    });
+    this.bladeStretch.value=this.bladeHeel.scale.y=stance.bladeLength;
+    this.bladeTip.position.y=greatsword.heel+this.restingBladeLength*stance.bladeLength;
+    for(let i=0;i<2;i++){
+      const swivel=this.swivels[i], {pole,grip,opening}=stance.swivels[i];
+      this.gripTurns[i].copy(stance.gripTurns[i]);this.gripRolls[i].value=stance.gripRolls[i];
+      swivel.pole.copy(pole);swivel.grip.copy(grip);swivel.opening=opening;
+    }
+    this.armTime=stance.armTime;
+  }
+  // A fighter who has only just arrived has no last pose.
+  forgetStance() {
+    this.restoreSwordHand();
+    for(const swivel of this.swivels){swivel.pole.set(0,0,0);swivel.grip.identity();swivel.opening=Math.PI;}
+    for(const turn of this.gripTurns)turn.identity();
+    for(const roll of this.gripRolls)roll.value=0;
+    this.armTime=NaN;
+    this.setWhirlwindBlade(0);
   }
 
   animate(
@@ -942,54 +959,102 @@ export class Figure {
       this.updateHair(time);
       return;
     }
+    this.lastPose = this.stride.posedAt;
+    this.stride.posedAt = time;
     if (this.acidMouth) {
       this.poseVulture(time);
+      if (this.callGape) this.openMouth();
       for (const spring of this.fur) spring.update(time);
       return;
     }
-    this.archer?.beginPose(time,a);
+    this.archer?.beginPose(time,a,this.lastPose);
     this.monsterPose(time, this.throwPhase >= 0 || this.archer ? 0 : a, d, hurt);
     if (this.archer) this.poseArcher(time,this.archer);
     if (this.handStone) {
       this.handStone.visible = this.throwPhase >= .14 && this.throwPhase < monkeyThrow.release;
       if (this.throwPhase >= 0) this.poseStoneThrow(this.throwPhase);
     }
+    if (this.callGape) this.openMouth();
     for (const spring of this.fur) spring.update(time);
   }
 
+  // An animal that is too far away to be posed still walks. When it comes
+  // closer its feet, tail and bow start again from wherever it stands.
+  forgetPose() {
+    this.stride.posedAt = NaN;
+    for (let i = 0; i < 4; i++) this.stride.paws[i] = undefined;
+    if (!this.archer) return;
+    const {held} = this.archer;
+    held.lastMove = held.interrupted = undefined;
+  }
+
+  // Part the jaws for a cry. The sound decides how far, so this belongs to the
+  // screen: it is laid over a finished pose and the rules never see it.
+  openMouth() {
+    const voice = this.callGape, jaw = this.jaw!.node.rotation;
+    if (this.form === 0) {
+      // Keep the horn toss intact, but let a continuing roar hold the jaw
+      // open through the follow-through and let short grunts part the lips.
+      jaw.x = Math.min(jaw.x,-Math.min(.55,.78*(.04+.61*voice)));
+    } else if (this.acidMouth) {
+      const gape = voice*(1-this.spitGape());
+      const throat = this.neck!.node.children[0].scale;
+      throat.x += .075*gape;throat.z += .057*gape;
+      jaw.x -= .42*gape;
+      this.roarMouth!.localCenter(this.acidMouth.position);
+    } else if (this.archer) {
+      const g = this.archer.gesture;
+      // The head stays with the string hand while the bow is drawn.
+      this.head.node.rotation.x += .108*voice*(1-g.set);
+      jaw.x = Math.min(jaw.x,-(.028+voice*(.70-.39*g.strain)));
+      this.neck!.node.children[0].scale.set(1+.102*voice,1,1+.084*voice);
+      for (const [i,ear] of this.ears.entries()) {
+        ear.node.rotation.x += .29*voice;
+        ear.node.rotation.z += (i===0 ? 1 : -1)*.093*voice;
+      }
+    }
+  }
+
   advanceBeastFeet(distance: number, dt: number, lateral = 0, forward = 1) {
+    const {stride} = this;
     if (this.archer) {
       // A committed attack has its own stepping pattern. Driving the walk
       // cycle from the lunge as well makes the feet shuffle through contact.
-      const bow=this.archer, yaw=this.root.rotation.y;
-      const yawDelta=yaw-(bow.stepYaw ?? yaw);
-      bow.stepYaw=yaw;
+      const bow=this.archer, {held}=bow, yaw=this.root.rotation.y;
+      const yawDelta=yaw-(held.stepYaw ?? yaw);
+      held.stepYaw=yaw;
       const arc=clamp(Math.atan2(Math.sin(yawDelta),Math.cos(yawDelta)),-5*dt,5*dt)*.34*this.root.scale.x;
       const pawTravel=bow.move ? 0 : Math.hypot(distance,arc);
       if(pawTravel>0){
         const turn=-Math.expm1(-11*dt);
-        this.stepSide+=(lateral*distance/pawTravel-this.stepSide)*turn;
-        this.stepForward+=(forward*distance/pawTravel-this.stepForward)*turn;
-        bow.pivotStride+=(arc/pawTravel-bow.pivotStride)*turn;
+        stride.side+=(lateral*distance/pawTravel-stride.side)*turn;
+        stride.forward+=(forward*distance/pawTravel-stride.forward)*turn;
+        held.pivotStride+=(arc/pawTravel-held.pivotStride)*turn;
       }
       distance=pawTravel;
     } else {
-      this.stepSide = lateral;
-      this.stepForward = forward;
+      stride.side = lateral;
+      stride.forward = forward;
     }
     const velocity = distance / Math.max(0.001, dt);
-    this.gaitWeight = THREE.MathUtils.damp(
-      this.gaitWeight,
+    stride.weight = THREE.MathUtils.damp(
+      stride.weight,
       clamp(velocity / 2.8, 0, 1),
       this.archer ? 9 : 14,
       dt,
     );
-    this.beastStep += distance / (this.stepLength() * 2 * this.root.scale.x);
+    stride.step += distance / (this.stepLength() * 2 * this.root.scale.x);
+  }
+  // How wide the bill opens for the stream.
+  private spitGape() {
+    const smooth = THREE.MathUtils.smootherstep;
+    const cycle = this.recoil?.interruptedSpit ?? this.throwPhase, {release} = vultureSpit;
+    return (1-smooth(this.recoil?.phase ?? 0,0,.43))*smooth(cycle,.266,release-.005)*(1-smooth(cycle,.701,.842));
   }
   private poseVulture(time: number) {
     const smooth = THREE.MathUtils.smootherstep;
     const cycle = this.recoil?.interruptedSpit ?? this.throwPhase, release = vultureSpit.release;
-    const gait = this.gaitWeight, beat = this.beastStep + this.phase / (Math.PI * 2);
+    const gait = this.stride.weight, beat = this.stride.step + this.phase / (Math.PI * 2);
     const sway = Math.sin(beat * Math.PI * 2) * gait;
     const bob = Math.cos(beat * Math.PI * 4) * gait;
     const idle = Math.sin(3.3*time+this.phase);
@@ -997,7 +1062,7 @@ export class Figure {
     // frames to collapse or the spread arms teleport behind the back.
     const hit=this.recoil?.phase ?? 0;
     const casting=1-smooth(hit,0,.43);
-    const flinch=smooth(hit,0,.135)*(1-hit)**2*(this.recoil?.strength ?? 0);
+    const flinch=smooth(hit,0,.135)*(1-hit)*(1-hit)*(this.recoil?.strength ?? 0);
     const twist = (this.recoil?.x ?? 0)*flinch;
     const gesture=(start:number,peak:number,hold:number,end:number)=>
       casting*smooth(cycle,start,peak)*(1-smooth(cycle,hold,end));
@@ -1007,8 +1072,7 @@ export class Figure {
     const rear = gesture(.10,.29,.30,release+.03);
     const brace = gesture(0,.23,.77,1);
     const heave = gesture(.285,release+.025,.735,.92);
-    const gape = gesture(.266,release-.005,.701,.842);
-    const voice = this.callGape*(1-gape);
+    const gape = this.spitGape();
     const after = gesture(.71,.81,.81,.98);
     const pulse = Math.sin((cycle-release)*41)*heave;
     const scan = (1-brace)*(1-.8*gait);
@@ -1022,12 +1086,12 @@ export class Figure {
       .115*Math.sin(time*1.84+this.phase)*scan-.07*sway-.14*twist,.035*idle);
     // The gullet swells ahead of the lunge. Only expand the skin so the
     // jaw and the origin of the stream keep their anatomical positions.
-    const swell = .29*rear+.14*load+.082*heave-.056*pulse+.075*voice;
+    const swell = .29*rear+.14*load+.082*heave-.056*pulse;
     this.neck!.node.children[0].scale.set(1+swell,1,1+.76*swell);
     this.head.node.rotation.set(-pitch-this.neck!.node.rotation.x-.033+.18*rear+.164*heave+
       .072*pulse-.18*after-.27*flinch, .29*Math.sin(time*2.08+this.phase)*scan-.04*idle,
       .20*Math.sin(time*2.71+this.phase)*scan+.13*rear-.043*pulse+.37*twist);
-    this.jaw!.node.rotation.x=-.023-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch-.42*voice;
+    this.jaw!.node.rotation.x=-.023-.08*load-.105*rear-.91*gape-.082*pulse-.39*flinch;
     // Follow the centre of the gape instead of emitting from a fixed
     // point under the bill when the lower mandible swings down.
     this.roarMouth!.localCenter(this.acidMouth!.position);
@@ -1050,13 +1114,13 @@ export class Figure {
       // contact for the longer loaded part of the stride.
       const t=(beat+i*.5)%1, stance=.57;
       const swing=clamp((t-stance)/(1-stance),0,1);
-      const lift=Math.sin(Math.PI*swing)**2*gait;
+      const lift=Math.pow(Math.sin(Math.PI*swing),2)*gait;
       const travel=(t<stance ? .5-t/stance : smooth(swing,0,1)-.5)*this.stepLength()*2*stance;
       const plant = gesture(.025+i*.079,.148+i*.079,.78+i*.056,.93+i*.056);
-      const stepUp=Math.sin(Math.PI*plant)**2;
+      const stepUp=Math.pow(Math.sin(Math.PI*plant),2);
       const contact = groundY+.063;
-      const ankle = v([side*(.19+.116*plant+.033*lift)+travel*this.stepSide*gait,
-        contact+.168*lift+.085*stepUp,-.052-travel*this.stepForward*gait+side*.164*plant]);
+      const ankle = v([side*(.19+.116*plant+.033*lift)+travel*this.stride.side*gait,
+        contact+.168*lift+.085*stepUp,-.052-travel*this.stride.forward*gait+side*.164*plant]);
       this.plantPaw(i,ankle,gait*(1-smooth(t,.49,stance))*(1-brace),.24,contact);
       // The heel peels up first. Counter-rotate at the ball to keep the
       // pads planted until push-off, then curl them on the return step.
@@ -1088,8 +1152,8 @@ export class Figure {
     }
   }
   private stepLength() {
-    if(this.archer)return .51+.57*this.gaitWeight;
-    return (0.55 + 0.59 * this.gaitWeight) * bestiary[this.form].stride;
+    if(this.archer)return .51+.57*this.stride.weight;
+    return (0.55 + 0.59 * this.stride.weight) * bestiary[this.form].stride;
   }
   // Keep a loaded paw in world space while the pelvis translates and turns.
   // Fade the constraint at toe-off, before the two-link limb runs out of reach.
@@ -1100,16 +1164,17 @@ export class Figure {
     reach: number,
     contactY = groundY + (index < 2 ? (this.archer ? .155 : .223) : .2),
   ) {
+    const {paws} = this.stride;
     if (weight <= 0) {
-      this.pawContacts[index] = undefined;
+      paws[index] = undefined;
       return;
     }
     const world = this.root.localToWorld(target.clone());
-    const anchor = this.pawContacts[index] ?? world.clone();
+    const anchor = paws[index] ?? world.clone();
     anchor.y =
       this.root.position.y +
       contactY * this.root.scale.y;
-    this.pawContacts[index] = anchor;
+    paws[index] = anchor;
     const drift = Math.hypot(anchor.x - world.x, anchor.z - world.z);
     const grip =
       weight *
@@ -1164,8 +1229,8 @@ export class Figure {
     const beatPose = strikeBeat(this.form, a);
     a = beatPose.phase;
     if (beatPose.beat % 2) side *= -1;
-    const gait = this.gaitWeight,
-      phase = this.beastStep + this.phase / (2 * Math.PI);
+    const gait = this.stride.weight,
+      phase = this.stride.step + this.phase / (2 * Math.PI);
     const sway = Math.sin(2 * Math.PI * phase) * gait;
     const { releaseAt, contactAt, recoverAt } = species;
     const wind =
@@ -1207,12 +1272,7 @@ export class Figure {
       0.3 * release -
       0.55 * snap
     );
-    if(bull){
-      // Keep the horn toss intact, but let a continuing roar hold the jaw
-      // open through the follow-through and let short grunts part the lips.
-      const gape=Math.max(-this.jaw!.node.rotation.x,.04+.61*this.callGape);
-      this.jaw!.node.rotation.x=-Math.min(.55,.78*gape);
-    }
+    if(bull)this.jaw!.node.rotation.x=-Math.min(.55,.78*Math.max(-this.jaw!.node.rotation.x,.04));
     const recoil =
       smooth(a, contactAt, recoverAt) * (1 - smooth(a, recoverAt, 1));
     if (this.reptile) {
@@ -1352,10 +1412,10 @@ export class Figure {
     // short alternating placements while pivoting in place with the bow.
     // Cadence comes from travel. Changing the time between footfalls
     // with speed made the trailing foot skip half a stride on takeoff.
-    const bound=archer ? (1-.84*Math.abs(archer.pivotStride))*(1-.83*Math.abs(this.stepSide)) : 0;
+    const bound=archer ? (1-.84*Math.abs(archer.held.pivotStride))*(1-.83*Math.abs(this.stride.side)) : 0;
     const lope=smooth(gait,.12,.67)*bound;
     if (archer) {
-      poseJackalTrunk(archer.gesture,time,beat,gait,this.stepSide,lope,hip,this.spine.node,this.neck!.node,this.head.node,this.jaw!.node,this.callGape);
+      poseJackalTrunk(archer.gesture,time,beat,gait,this.stride.side,lope,hip,this.spine.node,this.neck!.node,this.head.node,this.jaw!.node);
     }
     const hit = this.recoil;
     const flinch = hit
@@ -1421,13 +1481,13 @@ export class Figure {
         sign *
           ((bull ? 0.28 : reptile ? 0.24 : wolf ? 0.185 : hyena ? 0.17 : 0.15) +
             0.065 * brace) +
-          reach * stepBlend * this.stepSide,
+          reach * stepBlend * this.stride.side,
         groundY +
           (archer ? .155-jackalToeJoint[2]*Math.sin(.41*toeOff) : .223) +
           lift +
           arc * (height + (sign === side ? 0.34 : 0.18)) +
           (sign === side && !leaping ? 0.11 * wind * (1-set) : 0),
-        -reach * stepBlend * (this.stepForward + sign*(archer?.pivotStride ?? 0)) +
+        -reach * stepBlend * (this.stride.forward + sign*(archer?.held.pivotStride ?? 0)) +
           arc * (sign === side ? -0.45 : 0.6) +
           sign * side * (0.08 + 0.19 * brace) * (1 - stepBlend),
       );
@@ -1491,7 +1551,7 @@ export class Figure {
         pastern.rotateX(heelPitch);
         const g=archer.gesture;
         foot.rotation.set(-heelPitch+.62*roll-.41*toeOff+(i===1 ? -.76*g.knee : -.24*g.braceLift),
-          sign*(.14*g.set+.27*g.sweep)-.46*this.stepSide*stepBlend,0);
+          sign*(.14*g.set+.27*g.sweep)-.46*this.stride.side*stepBlend,0);
         this.toes[i].node.rotation.x=.48*toeOff+(i===1 ? .18*g.knee : 0);
         continue; // Hands and shoulders are solved against the stave after the feet settle.
       }
@@ -1662,7 +1722,7 @@ export class Figure {
         );
         arm.node.quaternion.slerp(poseArm, 1 - plantMix);
         fore.node.quaternion.slerp(poseFore, 1 - plantMix);
-      } else this.pawContacts[2 + i] = undefined;
+      } else this.stride.paws[2 + i] = undefined;
       if ((hyena || monkey) && attacking && a>0) {
         const sweep=smooth(a,releaseAt,recoverAt);
         const weight=smooth(a,.18,releaseAt)*(1-smooth(a,recoverAt,1));
@@ -1679,27 +1739,27 @@ export class Figure {
     }
   }
   private poseArcher(time:number,bow:JackalArcher) {
-    const g=bow.gesture, beat=2*Math.PI*this.beastStep+this.phase;
-    const stride=this.gaitWeight*Math.cos(beat-.36);
-    const gather=this.gaitWeight*Math.sin(beat-.83);
+    const g=bow.gesture, {step,weight}=this.stride, beat=2*Math.PI*step+this.phase;
+    const stride=weight*Math.cos(beat-.36);
+    const gather=weight*Math.sin(beat-.83);
     for (let i=0;i<2;i++) {
       const sign=i===0 ? -1 : 1;
       const shoulder=this.arms[i].node;
       shoulder.position.z=sign*(.114*stride+.134*g.brace-.115*g.follow+.131*g.coil-.169*g.sweep)
         -.046*gather-.052*g.heave+.04*g.recoil;
-      shoulder.position.y=beastBind[this.form].chest+.047*sign*this.gaitWeight*Math.sin(beat-.48)+
+      shoulder.position.y=beastBind[this.form].chest+.047*sign*weight*Math.sin(beat-.48)+
         (i===0 ? .06*g.drawLoad-.045*g.press : .10*g.strain+.014*g.tremor-.10*g.follow+.10*g.coil-.11*g.sweep);
     }
     for (const [i,ear] of this.ears.entries()) {
       const sign=i===0 ? -1 : 1;
-      const listen=Math.max(0,Math.sin(time*1.61+i*2.7))**12*(1-g.set);
-      const flick=Math.max(0,Math.cos(4.9*time+i*2.4+.74*Math.sin(3*time)))**24;
-      const pin=.54*g.strain+.22*g.recoil+.58*g.coil+.35*g.rear+.29*this.callGape;
-      ear.node.rotation.set(.08+.18*gather+.30*this.gaitWeight+.24*listen+.39*g.follow+pin+.17*flick,
+      const listen=Math.pow(Math.max(0,Math.sin(time*1.61+i*2.7)),12)*(1-g.set);
+      const flick=Math.pow(Math.max(0,Math.cos(4.9*time+i*2.4+.74*Math.sin(3*time))),24);
+      const pin=.54*g.strain+.22*g.recoil+.58*g.coil+.35*g.rear;
+      ear.node.rotation.set(.08+.18*gather+.30*weight+.24*listen+.39*g.follow+pin+.17*flick,
         sign*(.11+.69*listen-.24*g.strain+.23*g.absorb-.4*flick),
         -sign*(.07+.32*pin+.24*flick+.19*g.sweep+.062*stride));
     }
-    bow.pose(this.spine.node,this.head.node,this.arms[0].node,time,stride,this.gaitWeight);
+    bow.pose(this.spine.node,this.head.node,this.arms[0].node,time,stride,weight,this.lastPose);
     for(const i of [0,1]){
       const contact=i===0 ? bow.gripContact : bow.fist, wrist=bow.wristFrame;
       if(i===0)wrist.copy(bow.bow.quaternion);
@@ -1786,9 +1846,8 @@ export class Figure {
     strike: number,
     tailWhip: number,
   ) {
-    const elapsed = time - this.tailTime;
+    const elapsed = time - this.lastPose;
     const reset = !Number.isFinite(elapsed) || elapsed < 0 || elapsed > 0.2;
-    this.tailTime = time;
     const bull = this.form === 0,
       croc = this.reptile,
       goat = this.form === 2,
@@ -1802,14 +1861,14 @@ export class Figure {
       steps = Math.max(1, Math.ceil(dt * 120)),
       h = dt / steps;
     const archer=this.archer;
-    archer?.tail.advance(this.tailBase,this.root.rotation.y,this.root.scale.x,elapsed);
+    archer?.held.tail.advance(this.tailBase,this.root.rotation.y,this.root.scale.x,elapsed);
     const flick =
-      Math.max(0, Math.sin(time * 1.38 + this.phase)) ** 9 *
+      Math.pow(Math.max(0, Math.sin(time * 1.38 + this.phase)), 9) *
       Math.sin(time * 7.1 + this.phase);
     let parentYaw = heading, pitchLag = 0;
     for (let i = 0; i < this.tail.length; i++) {
       const t = i / (this.tail.length - 1),
-        state = this.tailBends[i];
+        state = this.stride.tail[i];
       const stride = Math.sin(beat - (croc ? 2.2 : 1.1) * t) * gait;
       // Absolute inclinations from horizontal. A crocodile's heavy distal
       // tail rests on the ground; a wolf carries its brush out behind a bound.
@@ -1825,7 +1884,7 @@ export class Figure {
         pitch = -0.79 - 0.27 * t + 0.12 * stride - 0.19 * load;
         yaw = 0.15 * stride + 0.28 * flick;
       } else if (archer) {
-        const g=archer.gesture, drive=archer.tail, distal=.22+.78*t;
+        const g=archer.gesture, drive=archer.held.tail, distal=.22+.78*t;
         const pad=Math.sin(beat-1.85*t)*gait;
         const idle=Math.sin(1.84*time+this.phase-1.95*t)*(1-.86*g.set)*(1-.74*gait);
         pitch=.88-.76*t-.58*gait-.21*g.set-.45*g.knee+.39*g.absorb+.26*g.coil
@@ -1842,7 +1901,7 @@ export class Figure {
         pitch = 0.9 + 0.13 * t - 0.43 * gait - 0.5 * load;
         yaw = 0.19 * stride - 0.32 * strike;
       }
-      yaw -= this.stepSide * gait * (croc ? 0.31 : 0.18);
+      yaw -= this.stride.side * gait * (croc ? 0.31 : 0.18);
       yaw -=
         (this.recoil?.x ?? 0) *
         (this.recoil?.strength ?? 0) *

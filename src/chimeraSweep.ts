@@ -1,8 +1,10 @@
 import * as T from "three";
+import { fixed, num, struct, vec2, vec3 } from "./rules/columns";
 
 const ease = T.MathUtils.smootherstep;
 export const wideSweep = { wind: 1.14, rush: 1.02, rest: 1.18, speed: 1.45, damage: 26 };
-export type LionMove = "bite" | "swipe" | "sweep";
+export const lionMoves = ["bite", "swipe", "sweep"] as const;
+export type LionMove = typeof lionMoves[number];
 const contactWindows = {
   bite: [.43, .84],
   swipe: [.27, .75],
@@ -27,15 +29,11 @@ export function sampleSweep(load: number, progress: number, reachAtContact: numb
 
 // Test both parts of the moving weapon (pad and claws, or upper and lower
 // jaws) against the player's upright capsule in the player's moving frame.
-export class LionContact {
-  private readonly previous = [new T.Vector3(), new T.Vector3()];
-  private readonly previousPlayer = new T.Vector3();
-  private readonly start = new T.Vector3();
-  private readonly motion = new T.Vector3();
-  private readonly closest = new T.Vector3();
-  private progress = -1;
-  readonly direction = new T.Vector2();
-
+// It remembers where both parts were at the last tick, to sweep from there.
+const start = new T.Vector3(), motion = new T.Vector3(), closest = new T.Vector3();
+export class LionContact extends struct({
+  previous: fixed(vec3(), 2), previousPlayer: vec3(), progress: num(-1), direction: vec2(),
+}) {
   reset() {
     this.progress = -1;
     this.direction.set(0,0);
@@ -50,19 +48,19 @@ export class LionContact {
       const to = Math.min(1, (close-this.progress)/span);
       for (let i = 0; i < 2; i++) {
         const point = i === 0 ? base : tip;
-        this.start.subVectors(this.previous[i],this.previousPlayer);
-        this.motion.subVectors(point,player).sub(this.start);
+        start.subVectors(this.previous[i],this.previousPlayer);
+        motion.subVectors(point,player).sub(start);
         // First minimize horizontal distance to the upright axis. If that
         // falls above or below the shaft, minimize distance to that end cap.
-        const a=this.start, d=this.motion;
+        const a=start, d=motion;
         const horizontal=d.x*d.x+d.z*d.z;
         let t=T.MathUtils.clamp(-(a.x*d.x+a.z*d.z)/Math.max(horizontal,1e-10),from,to);
         const y=a.y+t*d.y, cap=T.MathUtils.clamp(y,.35,1.54);
         if (y!==cap) t=T.MathUtils.clamp(-(a.dot(d)-cap*d.y)/Math.max(d.lengthSq(),1e-10),from,to);
-        this.closest.copy(a).addScaledVector(d,t);
-        this.closest.y-=T.MathUtils.clamp(this.closest.y,.35,1.54);
+        closest.copy(a).addScaledVector(d,t);
+        closest.y-=T.MathUtils.clamp(closest.y,.35,1.54);
         const weaponRadius = move==="bite" ? (i===0 ? .39 : .32) : (i===0 ? .26 : .20);
-        if (this.closest.lengthSq() <= (.34+weaponRadius)**2) {
+        if (closest.lengthSq() <= (.34+weaponRadius)**2) {
           this.direction.set(point.x-this.previous[i].x,point.z-this.previous[i].z).normalize();
           hit=true;
           break;

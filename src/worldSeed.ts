@@ -25,6 +25,20 @@ export interface ReturnSite {
   blocks:(x:number,z:number)=>boolean;
 }
 
+// What is left of a fallen fighter: their sword in the ground, and the spot
+// from which the next one picks it up, looking along the yaw.
+export interface Landing {x:number;z:number;standX:number;standZ:number;yaw:number}
+export const approachDistance=5.8;
+export function returnSite({x,z,standX,standZ,yaw}:Landing):ReturnSite {
+  const area=new Clearing(x,z), dx=Math.sin(yaw), dz=Math.cos(yaw);
+  // Keep the approach and reward platform unobstructed.
+  const blocks=(u:number,v:number)=>{
+    const along=(u-standX)*dx+(v-standZ)*dz, side=(u-standX)*dz-(v-standZ)*dx;
+    return area.contains(u,v) || (along>=-6.6 && along<=approachDistance+1 && Math.abs(side)<(along>0 ? 3.45 : 2.15));
+  };
+  return {x:standX,z:standZ,area,blocks};
+}
+
 // Place both landmarks together so a bank can never push the starting
 // oak back into the camera's view of the keeper and the canvas.
 export function openingLayout(seed:number){

@@ -1,4 +1,3 @@
-import { chance } from "./chance";
 export const hitsBySize = { small: 1, medium: 2, large: 3 } as const;
 
 export const bestiary = [
@@ -182,7 +181,9 @@ export const jackalFirstWave = 6;
 
 export type BossKind = "chimera" | "centipede";
 
-export function waveSpawnBag(defeatedBosses: ReadonlySet<BossKind>) {
+type Fallen = Pick<ReadonlySet<BossKind>, "has" | "size">;
+
+export function waveSpawnBag(defeatedBosses: Fallen) {
   const bag: number[] = [];
   for (const [form, species] of bestiary.entries()) {
     if (species.sizeClass === "large" && !defeatedBosses.size) continue;
@@ -193,7 +194,7 @@ export function waveSpawnBag(defeatedBosses: ReadonlySet<BossKind>) {
 }
 
 // Choose a weighted slot without consuming it until off-screen placement succeeds.
-export function waveSpawnSlot(bag: number[], defeatedBosses: ReadonlySet<BossKind>, liveForms: readonly number[]) {
+export function waveSpawnSlot(bag: number[], defeatedBosses: Fallen, liveForms: readonly number[], dice: () => number) {
   const counts = new Map<number, number>();
   for (const form of liveForms) counts.set(form, (counts.get(form) ?? 0) + 1);
   const eligibleSlots = () => bag.flatMap((form, slot) => {
@@ -208,7 +209,7 @@ export function waveSpawnSlot(bag: number[], defeatedBosses: ReadonlySet<BossKin
     bag.push(...waveSpawnBag(defeatedBosses));
     slots = eligibleSlots();
   }
-  return slots[Math.floor(chance() * slots.length)];
+  return slots[Math.floor(dice() * slots.length)];
 }
 
 export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,

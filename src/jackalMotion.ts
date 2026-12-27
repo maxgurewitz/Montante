@@ -1,5 +1,6 @@
 import * as T from "three";
 import { bestiary, greatbow, jackalForm, jackalMelee, type JackalMelee, type JackalMove } from "./bestiary";
+import { num, struct, vec3 } from "./rules/columns";
 
 const ease = T.MathUtils.smootherstep;
 const pulse = (t:number,a:number,b:number,c:number,d:number) => ease(t,a,b)*(1-ease(t,c,d));
@@ -52,19 +53,14 @@ export function jackalGesture(move:JackalMove|undefined,t:number) {
     footLift:pulse(slap,.19,.30,.35,.50)+.62*pulse(slap,.80,.88,.91,1)};
 }
 export type JackalGesture=ReturnType<typeof jackalGesture>;
+export const gestureNames=Object.keys(jackalGesture(undefined,0)) as (keyof JackalGesture)[];
 
 // Measure the motion of the tail socket in world space. The brush lags a
 // braking or sidestepping pelvis even in between strides or after a hit.
-export class JackalTail {
-  turn=0;
-  lateral=0;
-  lift=0;
-  private previous=new T.Vector3();
-  private velocity=new T.Vector3();
-  private sample=new T.Vector3();
-  private heading=NaN;
+const sample=new T.Vector3();
+export class JackalTail extends struct({turn:num(),lateral:num(),lift:num(),previous:vec3(),velocity:vec3(),heading:num(NaN)}) {
   advance(base:T.Vector3,heading:number,scale:number,dt:number) {
-    const step=this.sample.subVectors(base,this.previous).divideScalar(scale);
+    const step=sample.subVectors(base,this.previous).divideScalar(scale);
     this.previous.copy(base);
     const angle=heading-this.heading;
     this.heading=heading;
@@ -85,13 +81,13 @@ export class JackalTail {
 }
 
 export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,lope:number,
-  hip:T.Group,spine:T.Group,neck:T.Group,head:T.Group,jaw:T.Group,voice:number) {
+  hip:T.Group,spine:T.Group,neck:T.Group,head:T.Group,jaw:T.Group) {
   // Left supports the body during the first half of the stride. The pelvis
   // crosses onto that paw, compresses on contact and rises over midstance.
   const support=-Math.sin(beat+.16)*gait, stride=Math.cos(beat)*gait;
   const carry=Math.sin(2*beat-.68)*gait;
   const prowl=(1-Math.max(g.set,g.weight,g.plant,g.coil,g.sweep,g.catchStep))*(1-lope);
-  const listen=prowl*(.5+.5*Math.sin(2.83*time+.69*Math.sin(1.64*time)))**5;
+  const listen=prowl*Math.pow(.5+.5*Math.sin(2.83*time+.69*Math.sin(1.64*time)),5);
   const breath=Math.sin(time*2.05+.5*Math.sin(time*.81))*(1-.72*g.strain);
   hip.position.set(.105*support+.052*sideways*gait+.11*g.drawLoad-.11*g.press-.06*g.follow
       -.22*g.weight+.09*g.stompTravel+.16*g.coil-.22*g.hipTurn,
@@ -116,9 +112,9 @@ export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:num
     -.055*support-.14*g.brace-.21*g.weight+.19*g.plant+.11*g.coil-.16*g.sweep);
   // Gather over the first hind paw, drive past the leading paw and extend
   // during suspension. The shoulder and muzzle follow the pelvis in sequence.
-  const compression = (.5+.5*Math.cos(beat-.83))**3;
-  const catchLead = (.5+.5*Math.cos(beat-2.82))**6;
-  const suspended = (.5+.5*Math.cos(beat-5.42))**4;
+  const compression = Math.pow(.5+.5*Math.cos(beat-.83),3);
+  const catchLead = Math.pow(.5+.5*Math.cos(beat-2.82),6);
+  const suspended = Math.pow(.5+.5*Math.cos(beat-5.42),4);
   hip.position.x -= .064*support*lope;
   hip.position.y += lope*(-.129-.137*compression-.083*catchLead+.154*suspended);
   hip.position.z += lope*(.105*compression-.12*suspended);
@@ -137,10 +133,10 @@ export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:num
     yaw+.46*look,-.115*g.heave+.13*g.strain+.088*support-.07*listen);
   head.rotation.y+=look-yaw;
   head.rotation.z+=.23*listen+.055*Math.sin(time*2.28)*prowl-.115*g.rear+.23*g.trail;
-  head.rotation.x+=.108*voice+.049*listen-.65*nod-.84*load-.128*g.rear+.115*g.crumple+.17*g.trail-.085*g.recoil;
+  head.rotation.x+=.049*listen-.65*nod-.84*load-.128*g.rear+.115*g.crumple+.17*g.trail-.085*g.recoil;
   const gasp=.079+.042*(1+breath)+.101*gait+.19*g.follow+.18*g.rear+.174*g.coil;
-  jaw.rotation.x=-Math.max(gasp,.028+voice*(.70-.39*g.strain));
-  neck.children[0].scale.set(1+.102*voice,1,1+.084*voice);
+  jaw.rotation.x=-Math.max(gasp,.028);
+  neck.children[0].scale.set(1,1,1);
   const inhale=.029*breath+.037*g.heave+.026*g.rear-.048*g.crumple;
   spine.children[0].scale.set(1+.5*inhale,1,1+inhale);
 }

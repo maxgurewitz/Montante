@@ -1,86 +1,85 @@
-import { numbers, parse, protocol, soundDeed, type Deed, type Motion, type Place, type Presence, type RoomNews, type RoomSave, type ToRoom, type TreeCut } from "../src/wire";
+import "../src/rules/stableMath";
+import type { Checkpoint } from "../src/checkpoint";
+import { Block, type Game } from "../src/rules/ecs";
+import type { Seat } from "../src/rules/schema";
+import { parse, protocol, type Bytes, type FromRoom, type Presence, type ToRoom } from "../src/wire";
+import { Match } from "./room";
 
-// Who is in which room. The fight itself runs in a World, one worker each.
-// Nothing here touches sockets, disks or the real clock, so tests can drive it.
-export type Conn = { send(text: string): void; close(): void };
-export type ToWorld =
-  | { k: "start"; seed: number; save?: RoomSave; cuts: TreeCut[] }
-  | { k: "join" | "ready" | "drop" | "forget"; place: Place }
-  | { k: "motion"; place: Place; m: Motion } | { k: "deed"; place: Place; d: Deed }
-  | { k: "again"; seed: number };
-export type FromWorld = { k: "post"; to: Place; text: string } | { k: "keep"; save?: RoomSave } | { k: "admitted"; place: Place } | { k: "failed" };
-export type World = { send(m: ToWorld): void; stop(): void };
+// Who is in which room. All games lie side by side in one block of memory,
+// and one loop plays them all. Nothing here touches sockets, disks or the
+// real clock, so tests can drive it.
+export type Conn = { send(data: string | Bytes): void; close(): void };
 // A room as it is written to disk between waves.
-export type RoomFile = { code: string; tokens: [string, string]; save: RoomSave; keptAt: number };
+export type RoomFile = { code: string; tokens: [string, string]; save: Checkpoint; keptAt: number };
 export type Keeper = { write(file: RoomFile): void; remove(code: string): void };
 
-type Seat = { token: string; conn?: Conn; presence: Presence; since: number; heardAt: number };
+type Place = { token: string; conn?: Conn; presence: Presence; since: number; heardAt: number };
 type Room = {
-  code: string; seed: number; phase: "gathering" | "running"; open: boolean; seats: [Seat?, Seat?]; cuts: TreeCut[];
-  world?: World; save?: RoomSave; emptyAt?: number;
+  code: string; seed: number; phase: "gathering" | "running"; open: boolean; places: [Place?, Place?];
+  match?: Match; save?: Checkpoint; emptyAt?: number;
 };
-export type Limits = { worlds: number; rooms: number; graceMs: number; emptyMs: number; silentMs: number; keepMs: number };
-export const limits: Limits = { worlds: 4, rooms: 60, graceMs: 60_000, emptyMs: 600_000, silentMs: 15_000, keepMs: 3 * 86_400_000 };
+export type Limits = { rooms: number; graceMs: number; emptyMs: number; silentMs: number; keepMs: number };
+export const limits: Limits = { rooms: 60, graceMs: 60_000, emptyMs: 600_000, silentMs: 15_000, keepMs: 3 * 86_400_000 };
 
 // No vowels, so a code never spells anything, and none that sound or look alike.
 const letters = "BCDFGHJKLMNPQRSTVWXZ";
-const places: readonly Place[] = [0, 1];
-const other = (place: Place): Place => place ? 0 : 1;
+const seats: readonly Seat[] = [0, 1];
+const other = (seat: Seat): Seat => seat ? 0 : 1;
 const random = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 
 export class Lobby {
-  private tickedAt = 0;
+  private askedAt = 0;
   private readonly rooms = new Map<string, Room>();
-  private readonly seats = new Map<Conn, { room: Room; place: Place }>();
-  constructor(private readonly makeWorld: (hear: (m: FromWorld) => void) => World, private readonly keeper: Keeper,
-    private readonly now: () => number, private readonly limits_: Limits = limits, files: RoomFile[] = []) {
+  private readonly held = new Map<Conn, { room: Room; seat: Seat }>();
+  private readonly free: Game[];
+  constructor(private readonly keeper: Keeper, private readonly now: () => number, private readonly limits_: Limits = limits,
+      files: RoomFile[] = []) {
+    this.free = [...new Block(limits_.rooms).games];
     for (const { code, tokens, save, keptAt } of files) {
-      if (save?.version !== 1 || now() - keptAt > limits_.keepMs) { keeper.remove(code); continue; }
-      const seat = (token: string): Seat | undefined => token ? { token, presence: "away", since: now(), heardAt: now() } : undefined;
-      this.rooms.set(code, { code, seed: save.seed, phase: "running", open: false, seats: [seat(tokens[0]), seat(tokens[1])], cuts: [], save });
+      if (save?.version !== 1 || !save.partner || now() - keptAt > limits_.keepMs) { keeper.remove(code); continue; }
+      const place = (token: string): Place | undefined => token ? { token, presence: "away", since: now(), heardAt: now() } : undefined;
+      this.rooms.set(code, { code, seed: save.seed, phase: "running", open: false, places: [place(tokens[0]), place(tokens[1])], save });
     }
   }
   get status() {
     const rooms = [...this.rooms.values()];
-    return { rooms: rooms.length, worlds: rooms.filter(r => r.world).length, players: this.seats.size };
+    return { rooms: rooms.length, playing: rooms.filter(r => r.match).length, players: this.held.size };
   }
+  // What a room holds right now, for tests to compare with a browser.
+  matchOf(code: string) { return this.rooms.get(code)?.match; }
+  get codes() { return [...this.rooms.keys()]; }
+
   private code() {
     for (;;) {
       const code = Array.from({ length: 5 }, () => letters[random(letters.length)]).join("");
       if (!this.rooms.has(code)) return code;
     }
   }
-  private send(conn: Conn | undefined, m: RoomNews | { k: "motion"; m: Motion } | { k: "deed"; by: Place; d: Deed }) { conn?.send(JSON.stringify(m)); }
+  private send(conn: Conn | undefined, m: FromRoom) { conn?.send(JSON.stringify(m)); }
   private announce(room: Room) {
-    const presence = (s?: Seat): Presence => s?.presence ?? "open";
-    for (const seat of room.seats) this.send(seat?.conn, { k: "room", phase: room.phase, seats: [presence(room.seats[0]), presence(room.seats[1])] });
+    const presence = (seat: Seat): Presence => room.places[seat]?.presence ?? "open";
+    for (const place of room.places) this.send(place?.conn, { k: "room", phase: room.phase, seats: [presence(0), presence(1)] });
   }
 
-  hear(conn: Conn, text: string) {
-    const m = parse<ToRoom>(text), held = this.seats.get(conn);
+  // ---- What a browser says
+  hear(conn: Conn, data: string | Bytes) {
+    const held = this.held.get(conn);
+    if (typeof data !== "string") {
+      if (!held) return;
+      held.room.places[held.seat]!.heardAt = this.now();
+      held.room.match?.hear(held.seat, data);
+      return;
+    }
+    const m = parse<ToRoom>(data);
     if (!m) return;
     if (!held) { if (m.k === "hello") this.hello(conn, m); return; }
-    const { room, place } = held, seat = room.seats[place]!;
-    seat.heardAt = this.now();
+    const { room, seat } = held;
+    room.places[seat]!.heardAt = this.now();
     switch (m.k) {
-      case "motion": {
-        if (!numbers(m.m, 40, 200)) return;
-        const mate = room.seats[other(place)];
-        if (mate?.presence === "here") mate.conn?.send(text);
-        room.world?.send({ k: "motion", place, m: m.m });
-        return;
-      }
-      case "deed":
-        if (room.phase === "running") { room.world?.send({ k: "deed", place, d: m.d }); return; }
-        // Trees felled while waiting stay down when the run begins.
-        if (!soundDeed(m.d) || (m.d.k !== "wood" && m.d.k !== "slam")) return;
-        if (m.d.k === "wood" && room.cuts.length < 300) room.cuts.push(m.d.cut);
-        this.send(room.seats[other(place)]?.conn, { k: "deed", by: place, d: m.d });
-        return;
-      case "begin": this.begin(conn, room); return;
-      case "ready": room.world?.send({ k: "ready", place }); return;
-      case "again": room.world?.send({ k: "again", seed: random(2 ** 31) }); return;
-      case "leave": this.leave(conn, room, place); return;
+      case "begin": this.begin(room); return;
+      case "resync": room.match?.tell(seat); return;
+      case "again": this.again(room); return;
+      case "leave": this.leave(conn, room, seat); return;
     }
   }
 
@@ -91,142 +90,161 @@ export class Lobby {
       const room = this.rooms.get(String(m.code).toUpperCase());
       if (!room) return refuse("unknown");
       if (m.want === "return") {
-        const place = places.find(p => !!m.token && room.seats[p]?.token === m.token);
-        return place === undefined ? refuse("unknown") : this.comeBack(conn, room, place, refuse);
+        const seat = seats.find(s => !!m.token && room.places[s]?.token === m.token);
+        return seat === undefined ? refuse("unknown") : this.comeBack(conn, room, seat, refuse);
       }
-      const free = places.find(p => !room.seats[p]);
-      if (free === undefined || room.phase === "running") return refuse("full");
-      return this.sit(conn, room, free);
+      return room.places[1] || room.phase === "running" ? refuse("full") : this.sit(conn, room, 1);
     }
     if (m.want === "find") {
-      for (const room of this.rooms.values()) {
-        const free = places.find(p => !room.seats[p]);
-        if (room.open && room.phase === "gathering" && free !== undefined && room.seats[other(free)]?.presence === "here") return this.sit(conn, room, free);
-      }
+      for (const room of this.rooms.values())
+        if (room.open && room.phase === "gathering" && !room.places[1] && room.places[0]?.presence === "here") return this.sit(conn, room, 1);
     }
-    if ([...this.rooms.values()].filter(r => r.phase === "gathering" || r.world).length >= this.limits_.rooms) return refuse("busy");
-    const seed = Number.isInteger(m.seed) ? m.seed : random(2 ** 31);
-    const room: Room = { code: this.code(), seed, phase: "gathering", open: m.want === "find", seats: [undefined, undefined], cuts: [] };
+    const game = this.free.pop();
+    if (!game) return refuse("busy");
+    const seed = Number.isInteger(m.seed) ? m.seed | 0 : random(2 ** 31);
+    const room: Room = { code: this.code(), seed, phase: "gathering", open: m.want === "find", places: [undefined, undefined] };
+    room.match = new Match(game, seed, 1);
     this.rooms.set(room.code, room);
     this.sit(conn, room, 0);
   }
-  private sit(conn: Conn, room: Room, place: Place) {
-    const token = crypto.randomUUID();
-    room.seats[place] = { token, conn, presence: "here", since: this.now(), heardAt: this.now() };
-    this.welcome(conn, room, place);
+  private sit(conn: Conn, room: Room, seat: Seat) {
+    room.places[seat] = { token: crypto.randomUUID(), conn, presence: "here", since: this.now(), heardAt: this.now() };
+    if (seat) room.match!.join();
+    this.welcome(conn, room, seat);
     this.announce(room);
   }
-  private welcome(conn: Conn, room: Room, place: Place) {
+  // Tell them which seat is theirs, then send the game as it stands.
+  private welcome(conn: Conn, room: Room, seat: Seat) {
     room.emptyAt = undefined;
-    this.seats.set(conn, { room, place });
-    this.send(conn, { k: "seat", protocol, code: room.code, token: room.seats[place]!.token, seat: place, seed: room.seed });
+    this.held.set(conn, { room, seat });
+    this.send(conn, { k: "seat", protocol, code: room.code, token: room.places[seat]!.token, seat });
+    room.match!.connect(seat, bytes => conn.send(bytes));
   }
-  private comeBack(conn: Conn, room: Room, place: Place, refuse: (why: "busy" | "unknown") => void) {
-    const seat = room.seats[place]!;
+  private comeBack(conn: Conn, room: Room, seat: Seat, refuse: (why: "busy" | "unknown") => void) {
+    const place = room.places[seat]!;
     // The same place opened twice, or a line that has not noticed it is dead. The newest one wins.
-    if (seat.conn) { const old = seat.conn; this.seats.delete(old); seat.conn = undefined; room.world?.send({ k: "drop", place }); old.close(); }
-    if (room.phase === "running" && !room.world) {
+    if (place.conn) { const old = place.conn; this.held.delete(old); this.hangUp(room, seat); old.close(); }
+    if (!room.match) {
       if (!room.save) return refuse("unknown");
-      if (this.status.worlds >= this.limits_.worlds) return refuse("busy");
-      this.open(room);
+      const game = this.free.pop();
+      if (!game) return refuse("busy");
+      this.open(room, new Match(game, room.seed, 2, room.save));
       // Whoever comes back first waits for the other as if the line had just dropped.
-      for (const s of room.seats) if (s) { s.presence = "away"; s.since = this.now(); }
+      for (const s of seats) room.match!.away(s, !room.places[s]);
     }
-    seat.conn = conn;
-    seat.heardAt = this.now();
-    this.welcome(conn, room, place);
-    if (room.phase === "gathering") seat.presence = "here";
+    place.conn = conn;
+    place.heardAt = this.now();
+    place.presence = "here";
+    this.welcome(conn, room, seat);
+    room.match!.back(seat);
     this.announce(room);
-    if (room.phase === "running") room.world!.send({ k: "join", place });
   }
-  private open(room: Room) {
-    const world = room.world = this.makeWorld(m => { if (room.world === world) this.fromWorld(room, m); });
-    world.send({ k: "start", seed: room.seed, save: room.save, cuts: room.cuts });
-    for (const place of places) if (!room.seats[place]) world.send({ k: "forget", place });
+  private open(room: Room, match: Match) {
+    room.match = match;
+    match.onSave = save => {
+      room.save = save;
+      if (save) { room.seed = save.seed; this.write(room); } else this.keeper.remove(room.code);
+    };
   }
-  private begin(conn: Conn, room: Room) {
-    if (room.phase !== "gathering" || !places.every(p => room.seats[p]?.presence === "here")) return;
-    if (this.status.worlds >= this.limits_.worlds) return this.send(conn, { k: "refused", why: "busy" });
+  private close(room: Room) {
+    if (!room.match) return;
+    this.free.push(room.match.game);
+    room.match = undefined;
+  }
+  private begin(room: Room) {
+    if (room.phase !== "gathering" || !seats.every(s => room.places[s]?.presence === "here")) return;
     room.phase = "running";
-    this.open(room);
+    this.open(room, room.match!);
+    room.match!.begin();
     this.announce(room);
-    for (const place of places) room.world!.send({ k: "join", place });
   }
-  private fromWorld(room: Room, m: FromWorld) {
-    switch (m.k) {
-      case "post": room.seats[m.to]?.conn?.send(m.text); return;
-      case "admitted": {
-        const seat = room.seats[m.place];
-        if (!seat?.conn) return;
-        seat.presence = "here";
-        this.announce(room);
-        return;
-      }
-      case "keep":
-        room.save = m.save;
-        if (m.save) { room.seed = m.save.seed; this.write(room); } else this.keeper.remove(room.code);
-        return;
-      case "failed":
-        // The fight itself broke. Send everyone back in from the last checkpoint.
-        room.world!.stop();
-        room.world = undefined;
-        for (const seat of room.seats) seat?.conn?.close();
-        return;
-    }
+  private again(room: Room) {
+    const { match } = room;
+    if (match?.stage !== "falling") return;
+    room.seed = random(2 ** 31);
+    match.again(room.seed);
+    for (const seat of seats) if (!room.places[seat]?.conn) match.away(seat, !room.places[seat]);
   }
   private write(room: Room) {
-    if (room.save) this.keeper.write({ code: room.code, tokens: [room.seats[0]?.token ?? "", room.seats[1]?.token ?? ""], save: room.save, keptAt: this.now() });
+    if (room.save) this.keeper.write({ code: room.code, tokens: [room.places[0]?.token ?? "", room.places[1]?.token ?? ""], save: room.save, keptAt: this.now() });
   }
 
+  // ---- Leaving
   // The player chose to go. Their place is not held.
-  private leave(conn: Conn, room: Room, place: Place) {
-    this.seats.delete(conn);
-    room.seats[place] = undefined;
+  private leave(conn: Conn, room: Room, seat: Seat) {
+    this.held.delete(conn);
     conn.close();
-    if (room.phase === "running") { room.world?.send({ k: "forget", place }); this.write(room); }
-    if (!room.seats[0] && !room.seats[1]) this.end(room); else { this.watchEmpty(room); this.announce(room); }
+    this.vacate(room, seat);
   }
-  // The line dropped. Hold their place.
-  drop(conn: Conn) {
-    const held = this.seats.get(conn);
-    if (!held) return;
-    this.seats.delete(conn);
-    const { room, place } = held, seat = room.seats[place]!;
-    seat.conn = undefined;
-    // Someone who was already waiting for the next wave is no nearer to it.
-    if (seat.presence !== "gone") { seat.presence = "away"; seat.since = this.now(); }
-    room.world?.send({ k: "drop", place });
+  private vacate(room: Room, seat: Seat) {
+    room.places[seat] = undefined;
+    const rest = room.places[other(seat)];
+    if (!rest) return this.end(room);
+    if (room.phase === "running") {
+      room.match?.away(seat, true);
+      this.write(room);
+    } else {
+      // Whoever stays in the clearing becomes the host.
+      room.match = new Match(room.match!.game, room.seed, 1);
+      room.places = [rest, undefined];
+      if (rest.conn) this.welcome(rest.conn, room, 0);
+    }
     this.watchEmpty(room);
     this.announce(room);
   }
-  private watchEmpty(room: Room) { if (!room.seats.some(s => s?.conn)) room.emptyAt = this.now(); }
+  private hangUp(room: Room, seat: Seat) {
+    const place = room.places[seat]!;
+    place.conn = undefined;
+    place.presence = "away";
+    place.since = this.now();
+    room.match?.away(seat);
+  }
+  // The line dropped. Hold their place.
+  drop(conn: Conn) {
+    const held = this.held.get(conn);
+    if (!held) return;
+    this.held.delete(conn);
+    this.hangUp(held.room, held.seat);
+    this.watchEmpty(held.room);
+    this.announce(held.room);
+  }
+  private watchEmpty(room: Room) { if (!room.places.some(p => p?.conn)) room.emptyAt = this.now(); }
   private end(room: Room) {
-    room.world?.stop();
-    room.world = undefined;
+    this.close(room);
     this.rooms.delete(room.code);
     this.keeper.remove(room.code);
+  }
+
+  // ---- Time
+  // One tick of every game that someone is watching.
+  step() {
+    for (const room of this.rooms.values()) {
+      if (!room.match || !room.places.some(p => p?.conn)) continue;
+      try { room.match.step(); } catch (error) {
+        // The fight itself broke. Send everyone back in from the last checkpoint.
+        console.error("room", room.code, "failed:", error);
+        const lines = room.places.flatMap(p => p?.conn ?? []);
+        for (const conn of lines) { this.drop(conn); conn.close(); }
+        if (room.save) this.close(room); else this.end(room);
+      }
+    }
   }
   // Call a few times a second.
   tick() {
     const now = this.now(), { graceMs, emptyMs, silentMs, keepMs } = this.limits_;
-    if (now - this.tickedAt >= 2000) { this.tickedAt = now; for (const conn of this.seats.keys()) this.send(conn, { k: "tick" }); }
+    if (now - this.askedAt >= 2000) { this.askedAt = now; for (const conn of this.held.keys()) this.send(conn, { k: "tick" }); }
     for (const room of [...this.rooms.values()]) {
-      for (const place of places) {
-        const seat = room.seats[place];
-        if (!seat) continue;
-        if (seat.conn && now - seat.heardAt > silentMs) { const { conn } = seat; this.drop(conn); conn.close(); }
-        // Someone connected is only waiting to be let in, however long that takes.
-        if (room.world && !seat.conn && seat.presence === "away" && now - seat.since > graceMs) {
-          seat.presence = "gone";
-          room.world.send({ k: "forget", place });
-          this.announce(room);
-        }
+      for (const seat of seats) {
+        const place = room.places[seat];
+        if (!place) continue;
+        if (place.conn && now - place.heardAt > silentMs) { const { conn } = place; this.drop(conn); conn.close(); }
+        // Nobody waits in the clearing for someone who isn't coming back.
+        else if (room.phase === "gathering" && !place.conn && now - place.since > graceMs) this.vacate(room, seat);
       }
-      if (room.emptyAt === undefined || now - room.emptyAt < emptyMs) continue;
+      if (!this.rooms.has(room.code) || room.emptyAt === undefined || now - room.emptyAt < emptyMs) continue;
       // Nobody has been here for ten minutes. Keep only the checkpoint.
-      if (room.phase === "gathering" || !room.save) this.end(room);
-      else if (room.world) { room.world.stop(); room.world = undefined; }
-      else if (now - room.emptyAt > keepMs) this.end(room);
+      if (room.phase === "gathering" || !room.save || now - room.emptyAt > keepMs) this.end(room);
+      else this.close(room);
     }
   }
 }

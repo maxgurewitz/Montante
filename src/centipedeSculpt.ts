@@ -387,28 +387,32 @@ function stump(s:Carving) {
 
 const shapes = { skull:(s:Carving)=>face(s,false), broodSkull:(s:Carving)=>face(s,false,broodEyes),
   jaw:(s:Carving)=>face(s,true), crown, napePlate, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
+
+// The skeleton the rules pose and the one on the screen share every shape.
+const templates = new Map<string,T.Mesh>();
+let collar:T.BufferGeometry|undefined;
+
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
   private readonly eyeMaterials:T.ShaderMaterial[]=[];
-  private readonly templates = new Map<string,T.Mesh>();
-  private collar?:T.BufferGeometry;
+  constructor(private readonly bare=false) {}
 
   // A split promotes an existing ring. Retain its mesh, material and
   // wound bindings, sharing the same fitted socket across all heads.
   fitCollar(shell:T.Mesh) {
-    if(!this.collar) {
+    if(!collar) {
       const sculpt=new Carving();
       trunk(sculpt,true);
-      this.collar=splatGeometry(sculpt.splats);
-      prepareSkinCells(this.collar);
+      collar=splatGeometry(sculpt.splats);
+      prepareSkinCells(collar);
     }
-    shell.geometry=this.collar;
+    shell.geometry=collar;
   }
 
   part(name:keyof typeof shapes,side=1) {
     const key=side<0 ? name+"-left" : name;
-    let template=this.templates.get(key);
+    let template=templates.get(key);
     if (!template) {
       const sculpt = new Carving();
       shapes[name](sculpt);
@@ -431,7 +435,7 @@ export class CentipedeSculpt {
         material.uniforms.elderLink={value:new T.Vector4(elderPart[name],side,0,0)};
       }
       prepareSkinCells(template.geometry);
-      this.templates.set(key,template);
+      templates.set(key,template);
     }
     const node=template.clone();
     if(name==="trunk" || name==="forearm") {
@@ -447,7 +451,7 @@ export class CentipedeSculpt {
         }
       };
     }
-    if(name==="skull" || name==="broodSkull") {
+    if(!this.bare && (name==="skull" || name==="broodSkull")) {
       // Eyes follow independently. Reuse the same geometry and live atlas
       // uniform so a split during the preview upgrade cannot strand a head.
       const material=template.material as T.ShaderMaterial;
@@ -456,6 +460,8 @@ export class CentipedeSculpt {
       node.material=eyes;
       this.eyeMaterials.push(eyes);
     }
+    // Both skeletons give the same part the same number.
+    node.userData.skin=this.bones.length;
     this.bones.push({node});
     this.root.add(node);
     return node;
@@ -463,9 +469,10 @@ export class CentipedeSculpt {
 
   dispose() {
     this.root.removeFromParent();
-    this.collar?.dispose();
+    // Only the graphics memory is given back. The shapes are used again.
+    collar?.dispose();
     for(const m of this.eyeMaterials)m.dispose();
-    for(const mesh of this.templates.values()) {
+    for(const mesh of templates.values()) {
       mesh.geometry.dispose();
       (mesh.material as T.Material).dispose();
     }

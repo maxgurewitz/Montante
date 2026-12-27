@@ -322,8 +322,15 @@ export class BerserkerArmbands extends struct({
   takeTierCue(now: number) {
     if (now >= this.expiresAt || now < this.nextCry || this.announced >= this.tier) return;
     const tier = ++this.announced as 1 | 2 | 3;
-    this.nextCry = now + (tier === 1 ? .85 : 1.40);
+    this.nextCry = now + this.beat;
     return tier;
+  }
+  private get beat() { return this.announced === 1 ? .85 : 1.40; }
+  // How far the body leans into the latest cry.
+  effort(now: number) {
+    if (!this.announced) return 0;
+    const age = now - (this.nextCry - this.beat), duration = .35 + .19 * this.announced;
+    return MathUtils.smoothstep(age, 0, .075) * (1 - MathUtils.smootherstep(age, duration * .40, duration));
   }
 }
 

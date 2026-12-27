@@ -20,7 +20,21 @@ export type Act =
   | { k: "lift"; fired: boolean }
   | { k: "take"; gift: GiftId }
   // The waiting room's host is ready.
-  | { k: "begin" };
+  | { k: "begin" }
+  // Only the server may say these: a player's line dropped, or is back.
+  | { k: "away"; leaving?: boolean }
+  | { k: "back" };
+
+// A game on one machine can wait for its music. Shared games never do.
+export interface Score {
+  // How long a boss takes to walk in.
+  entrance?: number;
+  // Let the bar finish before the next wave, then start it this early.
+  hold?: boolean;
+  lead?: number;
+  // The victory theme is still playing, so the keeper's lift stays down.
+  victory?: boolean;
+}
 
 export interface View {
   // Enemies arrive from outside what the players can see.
@@ -39,6 +53,7 @@ export interface Input {
   sight?: number;
   view: View;
   acts: readonly Act[];
+  score?: Score;
 }
 
 const plain: View = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1, yaw: 0 };
@@ -61,9 +76,14 @@ export function settle(input: Input): Input {
     }) };
 }
 
+// Whether a tick depended on where a player was looking. Most don't.
+const asked = [false, false];
+export const looked = (seat: number) => asked[seat];
+export function viewOf(seat: number) { asked[seat] = true; return inputOf(seat).view; }
+
 // The input of each seat for the tick being played.
 let current: readonly Input[] = [];
-export function setInputs(inputs: readonly Input[]) { current = inputs; seen.fill(undefined); }
+export function setInputs(inputs: readonly Input[]) { current = inputs; seen.fill(undefined); asked.fill(false); }
 export const inputOf = (seat: number): Input => current[seat] ?? (current[seat - 1] ? repeat(current[seat - 1]) : idle());
 
 // What a player's screen shows, as a camera.
@@ -71,7 +91,7 @@ const lenses = [new PerspectiveCamera(), new PerspectiveCamera()], seen: (Perspe
 const target = new Vector3();
 export function cameraOf(seat: number): PerspectiveCamera {
   if (seen[seat]) return seen[seat];
-  const lens = lenses[seat], { eye, look, fov, aspect } = inputOf(seat).view;
+  const lens = lenses[seat], { eye, look, fov, aspect } = viewOf(seat);
   lens.fov = fov; lens.aspect = aspect; lens.near = .12; lens.far = 100;
   lens.updateProjectionMatrix();
   lens.position.set(eye[0], eye[1], eye[2]);

@@ -34,11 +34,13 @@ export class LionSkin {
     }
     return sets;
   }
-  attach(pieces:T.Mesh[],spine:T.Matrix4[]){
+  // A bare skin bends the same way for a blade to meet, but has no shader.
+  attach(pieces:T.Mesh[],spine:T.Matrix4[],bare=false){
     pieces.forEach((mesh,i)=>{
-      const mat=mesh.material as T.ShaderMaterial;
       const offset=i?lionMounts[i-1]:new T.Vector3(),fromBody=i?this.inverse[i-1]:new T.Matrix4();
       this.attachments.set(mesh,{offset,fromBody});
+      if(bare)return;
+      const mat=mesh.material as T.ShaderMaterial;
       Object.assign(mat.defines,{CHIMERA_SPINE:1,LION_SKIN:1});
       Object.assign(mat.uniforms,{limbFur:enemyAtlas("./chimera-lion-coat.webp"),spineFrames:{value:spine},limbFrames:{value:this.frames},
         bodyToSkin:{value:fromBody},bindOffset:{value:offset}});

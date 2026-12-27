@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from "three";
+import { choice, num, oneOf, optional, sign, struct, tiny, vec3 } from "./rules/columns";
 
 const { clamp, smootherstep } = MathUtils;
 const up = new Vector3(0, 1, 0);
@@ -7,48 +8,50 @@ export type SwordPosture = "idle" | "windup" | "cut" | "recovery";
 
 // A single ballistic bound. Distance and yaw are committed at the crouch.
 // Horizontal velocity ramps up on the ground and bleeds off on touchdown.
-export type LeapKind = "retreat" | "sidestep" | "turnaround";
+export const leapKinds = ["retreat", "sidestep", "turnaround"] as const;
+export type LeapKind = typeof leapKinds[number];
+const push = .12, brake = .15;
 
-export class ChimeraLeap {
-  readonly gather: number;
-  readonly push = .12;
-  readonly takeoff: number;
-  readonly flight: number;
-  readonly touchdown: number;
-  readonly brake = .15;
-  readonly finish: number;
-  readonly speed: number;
-  readonly direction: Vector3;
-  readonly travelYaw: number;
-  readonly localTravel: Vector3;
-  readonly landingTravel: Vector3;
-  readonly apex: number;
-  readonly yawChange: number;
+export class ChimeraLeap extends struct({
+  kind: choice(...leapKinds), start: vec3(), end: vec3(), yaw: num(), landingYaw: num(),
+}) {
+  constructor(kind: LeapKind, start: Vector3, end: Vector3, yaw: number, landingYaw: number) {
+    super();
+    this.kind = kind;
+    this.start = start;
+    this.end = end;
+    this.yaw = yaw;
+    this.landingYaw = landingYaw;
+  }
 
-  constructor(readonly kind: LeapKind, readonly start: Vector3, readonly end: Vector3, readonly yaw: number, readonly landingYaw: number) {
-    const lateral = kind === "sidestep";
-    this.gather = lateral ? .23 : .32;
-    this.takeoff = this.gather + this.push;
-    const distance = start.distanceTo(end);
-    this.direction = end.clone().sub(start).normalize();
-    this.localTravel = this.direction.clone().applyAxisAngle(up, -yaw);
-    this.travelYaw = Math.atan2(-this.direction.x, -this.direction.z);
-    this.flight = lateral ? .39 + .018 * distance : (kind === "turnaround" ? .55 : .43) + Math.min(distance, 7) * .024;
-    this.touchdown = this.takeoff + this.flight;
-    this.finish = this.touchdown + (lateral ? .34 : .46);
-    this.speed = distance / (.5 * this.push + this.flight + .5 * this.brake);
-    this.apex = 29 * this.flight ** 2 / 8;
-    const turn = signedAngle(landingYaw - yaw);
-    this.yawChange = kind === "turnaround" ? turn : clamp(turn, -.94, .94);
-    this.landingTravel = kind === "turnaround"
-      ? this.direction.clone().applyAxisAngle(up, -landingYaw) : this.localTravel;
+  // The rest of the bound follows from where it begins and ends.
+  get gather() { return this.kind === "sidestep" ? .23 : .32; }
+  get takeoff() { return this.gather + push; }
+  get flight() {
+    const distance = this.start.distanceTo(this.end);
+    return this.kind === "sidestep" ? .39 + .018 * distance
+      : (this.kind === "turnaround" ? .55 : .43) + Math.min(distance, 7) * .024;
+  }
+  get touchdown() { return this.takeoff + this.flight; }
+  get finish() { return this.touchdown + (this.kind === "sidestep" ? .34 : .46); }
+  get speed() { return this.start.distanceTo(this.end) / (.5 * push + this.flight + .5 * brake); }
+  get direction() { return this.end.clone().sub(this.start).normalize(); }
+  get travelYaw() { const { x, z } = this.direction; return Math.atan2(-x, -z); }
+  get localTravel() { return this.direction.applyAxisAngle(up, -this.yaw); }
+  get landingTravel() {
+    return this.kind === "turnaround" ? this.direction.applyAxisAngle(up, -this.landingYaw) : this.localTravel;
+  }
+  get apex() { return 29 * this.flight ** 2 / 8; }
+  get yawChange() {
+    const turn = signedAngle(this.landingYaw - this.yaw);
+    return this.kind === "turnaround" ? turn : clamp(turn, -.94, .94);
   }
 
   distance(t: number) {
-    const push = clamp(t - this.gather, 0, this.push);
+    const pushing = clamp(t - this.gather, 0, push);
     const flight = clamp(t - this.takeoff, 0, this.flight);
-    const brake = clamp(t - this.touchdown, 0, this.brake);
-    return this.speed * (.5 * push * push / this.push + flight + brake * (1 - .5 * brake / this.brake));
+    const braking = clamp(t - this.touchdown, 0, brake);
+    return this.speed * (.5 * pushing * pushing / push + flight + braking * (1 - .5 * braking / brake));
   }
 
   facing(t: number) {
@@ -69,46 +72,38 @@ export class ChimeraLeap {
   }
 }
 
-export class ChimeraTactics {
-  private previous?: Vector3;
-  private readonly velocity = new Vector3();
-  private readonly step = new Vector3();
-  private recentBlows = 0;
-  private missed = 0;
-  private threatTime = 0;
-  private rearTime = 0;
+// What it remembers of the fight so far, and of how the player moves.
+const change = new Vector3();
+export class ChimeraTactics extends struct({
+  previous: optional(vec3()), velocity: vec3(), recentBlows: num(), missed: num(), threatTime: num(), rearTime: num(), cooldown: num(),
+  lastSide: sign(0), lastLeap: oneOf(...leapKinds), closingSpeed: num(), chargeCooldown: num(), consecutiveBites: tiny(),
+  circlingSpeed: num(),
+}) {
   get needsTurnaround() { return this.rearTime >= .24 && (this.lastLeap !== "turnaround" || this.cooldown <= 0); }
-  private cooldown = 0;
-  private lastSide = 0;
-  private lastLeap?: LeapKind;
-  private closingSpeed = 0;
-  private chargeCooldown = 0;
-  private consecutiveBites = 0;
   get seekClaws() { return this.consecutiveBites >= 2; }
   attackReleased(lionBite: boolean) {
-    this.consecutiveBites = lionBite ? this.consecutiveBites + 1 : 0;
+    this.consecutiveBites = lionBite ? Math.min(2, this.consecutiveBites + 1) : 0;
   }
   get chargeReady() { return this.chargeCooldown <= 0; }
   chargeCommitted() { this.chargeCooldown = 10.5; }
-  circlingSpeed = 0;
 
   observe(dt: number, player: Vector3, boss: Vector3, posture: SwordPosture, exposedRear: boolean, playerYaw?: number) {
     if (dt <= 0) return;
     this.rearTime = exposedRear ? this.rearTime + dt : 0;
     if (this.previous) {
-      this.step.subVectors(player, this.previous).setY(0);
+      change.subVectors(player, this.previous).setY(0);
       // Fixture resets and teleports are discontinuities, not sprint velocity.
-      if (this.step.length() > Math.max(.9, 26 * dt)) this.velocity.set(0, 0, 0);
-      else this.velocity.lerp(this.step.multiplyScalar(1 / dt), -Math.expm1(-6 * dt));
+      if (change.length() > Math.max(.9, 26 * dt)) this.velocity.set(0, 0, 0);
+      else this.velocity.lerp(change.multiplyScalar(1 / dt), -Math.expm1(-6 * dt));
       this.previous.copy(player);
-    } else this.previous = player.clone();
+    } else this.previous = player;
 
-    this.step.subVectors(boss, player).setY(0);
-    const range = this.step.length();
-    this.step.divideScalar(range || 1);
-    this.closingSpeed = this.velocity.dot(this.step);
-    this.circlingSpeed = Math.abs(this.step.x * this.velocity.z - this.step.z * this.velocity.x);
-    const facingBoss = playerYaw === undefined || -Math.sin(playerYaw) * this.step.x - Math.cos(playerYaw) * this.step.z > .25;
+    change.subVectors(boss, player).setY(0);
+    const range = change.length();
+    change.divideScalar(range || 1);
+    this.closingSpeed = this.velocity.dot(change);
+    this.circlingSpeed = Math.abs(change.x * this.velocity.z - change.z * this.velocity.x);
+    const facingBoss = playerYaw === undefined || -Math.sin(playerYaw) * change.x - Math.cos(playerYaw) * change.z > .25;
     const threatening = (range < 4.9 && facingBoss && (posture === "windup" || posture === "cut"))
       || (range < 6.5 && this.closingSpeed > 4.2);
     this.threatTime = clamp(this.threatTime + (threatening ? dt : -2 * dt), 0, .55);

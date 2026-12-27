@@ -1,6 +1,8 @@
 import * as T from "three";
+import { choice, group, list, maybe, num, quat, struct, tiny, vec3, which } from "./rules/columns";
 
-export type HitRegion = "muzzle" | "barrel" | "foreleg" | "hindleg" | "serpent";
+export const hitRegions = ["muzzle", "barrel", "foreleg", "hindleg", "serpent"] as const;
+export type HitRegion = typeof hitRegions[number];
 const ease = T.MathUtils.smootherstep;
 
 // One outward deflection, a smaller rebound, then rest. All timings are in
@@ -12,28 +14,39 @@ export function impactPulse(age: number, delay: number, duration: number) {
     - 0.15*ease(t,0.39,0.68)*(1-ease(t,0.68,1));
 }
 
-export class ChimeraImpact {
-  age = 0;
-  footworkAge?: number;
-  readonly duration: number;
-  readonly snapshots = new Map<T.Object3D,{position:T.Vector3; rotation:T.Quaternion}>();
-  constructor(readonly region: HitRegion, readonly point: T.Vector3,
-    readonly direction: T.Vector3, readonly force: number, frames: T.Object3D[],
-    readonly face: number, readonly injuredHip?: T.Group) {
-    this.duration=0.44+0.28*force;
-    for (const frame of frames) this.snapshots.set(frame,{
-      position:frame.position.clone(),rotation:frame.quaternion.clone(),
-    });
+// A joint is known by its place in the skeleton's list of them.
+export type NumberedJoint = readonly [joint: number, node: T.Object3D];
+
+// The blow it is still reeling from, and the pose that the blow interrupted.
+export class ChimeraImpact extends struct({
+  region: choice(...hitRegions), point: vec3(), direction: vec3(), force: num(),
+  // Which head took it on the muzzle, and which leg was hit.
+  face: which(), injuredLeg: which(), age: num(), footworkAge: maybe(),
+  snapshots: list(group({ joint: tiny(), at: vec3(), turn: quat() }), 12),
+}) {
+  constructor(region: HitRegion, point: T.Vector3, direction: T.Vector3, force: number,
+    frames: readonly NumberedJoint[], face?: number, injuredLeg?: number) {
+    super();
+    this.region=region;
+    this.point=point;
+    this.direction=direction;
+    this.force=force;
+    this.face=face;
+    this.injuredLeg=injuredLeg;
+    for (const [joint,node] of frames) this.snapshots.push({joint,at:node.position,turn:node.quaternion});
   }
-  carryPose(frame:T.Object3D) {
+  get duration() { return 0.44+0.28*this.force; }
+  carryPose([joint,node]:NumberedJoint) {
     const amount=1-ease(this.age,0,0.17);
-    const previous=this.snapshots.get(frame);
-    if (!previous || amount===0) return;
-    frame.position.lerp(previous.position,amount);
-    frame.quaternion.slerp(previous.rotation,amount);
+    if (amount===0) return;
+    const previous=this.snapshots.find(frame=>frame.joint===joint);
+    if (!previous) return;
+    node.position.lerp(previous.at,amount);
+    node.quaternion.slerp(previous.turn,amount);
   }
-  bend(frame:T.Object3D, z:number) {
-    this.carryPose(frame);
+  bend(joint:NumberedJoint, z:number) {
+    const [,frame]=joint;
+    this.carryPose(joint);
     const distance=Math.abs(this.point.z-z);
     const pulse=this.force*impactPulse(this.age,0.012+0.040*distance,this.duration);
     const weight=1/(1+1.45*distance);

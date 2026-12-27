@@ -2,6 +2,7 @@
 // extra room decay, which can keep playing over the next phrase.
 import periods from "./ford/periods.json";
 import links from "./ford/links.json";
+import { entranceSeconds } from "./fordTiming";
 import { isBossWave } from "./waves";
 
 type Cue = keyof typeof continuation;
@@ -51,8 +52,6 @@ type Clip = {
 };
 type Phrase = {cue:Cue; clip:Clip};
 const splice=.065, tail=1.45;
-// Three bars of the low pedal, then the horn and timpani from bar 59.
-export const entranceSeconds=links.approach[2][0]+links.approach[2][2];
 // Coming out of a fight, let the low strings play one extra bar during
 // the refill. The walk still ends on the downbeat after the drum roll.
 const bossLead=links.approach[3][0]-links.approach[2][0];

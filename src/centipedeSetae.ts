@@ -222,6 +222,7 @@ export class CentipedeSetae {
     this.guides=parts.map((part,i)=>({
       shell:shells[i],
       next:this.face ? undefined : shells[i+1],
+      joined:true,
       arms:"arms" in part ? part.arms : [],
       left:new FringeSpring(),right:new FringeSpring(),
     }));
@@ -247,9 +248,8 @@ export class CentipedeSetae {
     this.mesh.onBeforeRender=renderer=>{material.uniforms.viewportHeight.value=renderer.getCurrentViewport(viewport).w;};
   }
 
-  separateAfter(shell:T.Mesh) {
-    this.guides.find(g=>g.shell===shell)!.next=undefined;
-  }
+  // The hairs behind a ring lie on the next one, until a split parts them.
+  join(i:number,joined:boolean) {this.guides[i].joined=joined;}
 
   // Sample the lip in the following ring's frame. Approximate its bevel
   // with a flattened ellipse so a closing seam only traps the hairs on
@@ -274,10 +274,10 @@ export class CentipedeSetae {
   update(dt:number) {
     let n=0;
     for(let i=0;i<this.guides.length;i++){
-      const {shell,arms,left,right,next}=this.guides[i];
+      const {shell,arms,left,right,next,joined}=this.guides[i];
       if(!shell.visible)continue;
       this.mesh.setMatrixAt(n,shell.matrix);
-      if(next){
+      if(next && joined){
         this.neighbor.copy(next.matrix).invert().multiply(shell.matrix);
         this.gap.setXYZ(n,this.clearance(-1),this.clearance(0),this.clearance(1));
       } else this.gap.setXYZ(n,1,1,1);
