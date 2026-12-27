@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { leftBladeGuard } from "./swingRedirect";
-import { choice, flag, maybe, num, oneOf, struct, vec3 } from "./rules/columns";
+import { choice, flag, int, maybe, num, oneOf, sign, struct, vec3 } from "./rules/columns";
 
 const up = new Vector3(0, 1, 0);
 const tau = 2 * Math.PI;
@@ -156,7 +156,7 @@ const center = new Vector3(), axis = new Vector3(), grip = new Vector3(), travel
 // One deliberate attack per crossing. At the outside shoulder the horizontal
 // motion turns around, but the blade and hands are already travelling upwards.
 export class WheelingStroke extends struct({
-  phase: num(), pass: num(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: num(),
+  phase: num(), pass: int(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: sign(),
   clock: num(), spinStart: num(), spinBearing: num(), spinWeight: num(),
   attack: choice("falling", "rising", "spinning"), queued: oneOf("falling", "rising", "spinning"),
   inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),

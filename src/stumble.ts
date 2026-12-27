@@ -1,10 +1,10 @@
 import { MathUtils, Vector2, Vector3, type Object3D } from "three";
 import { humanFit } from "./humanFit";
 import { sprintSpeed } from "./motion";
-import { extend, fixed, group, list, num, struct, vec2, vec3 } from "./rules/columns";
+import { extend, fixed, group, list, num, struct, tiny, vec2, vec3 } from "./rules/columns";
 
 export abstract class StumbleSteps extends struct({
-  footprints: list(group({ foot: num(), from: vec3(), to: vec3(), start: num(), end: num() }), 5), ankles: fixed(vec3(), 2),
+  footprints: list(group({ foot: tiny(), from: vec3(), to: vec3(), start: num(), end: num() }), 5), ankles: fixed(vec3(), 2),
 }) {
   abstract get contacts(): readonly number[];
   abstract get stepHeight(): number;

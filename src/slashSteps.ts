@@ -4,7 +4,7 @@ import { humanFit } from "./humanFit";
 import { cutProgress, sprintSpeed, stanceFraction } from "./motion";
 import { groundY } from "./world";
 import type { WheelingStroke } from "./wheelingStroke";
-import { choice, fixed, flag, group, maybe, num, optional, part, struct, vec3 } from "./rules/columns";
+import { choice, fixed, flag, group, num, optional, part, sign, struct, tiny, vec3, which } from "./rules/columns";
 
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
@@ -15,9 +15,9 @@ const plan = { toes: [new Vector3(), new Vector3()], steps: 0, weight: 0 };
 const point = new Vector3(), sole = new Quaternion(), angles = new Euler(0, 0, 0, "YXZ");
 
 export class SlashSteps extends struct({
-  lead: num(), braceFoot: num(), coil: num(), drive: num(), catch: num(), landed: maybe(),
+  lead: tiny(), braceFoot: tiny(), coil: num(), drive: num(), catch: num(), landed: which(),
   pivotFeet: part(PivotSteps), pivotWeight: num(), pivotAge: num(), pivotTravel: num(), stepScale: num(1.9),
-  adjustment: num(), pivotYaw: num(), pivotDirection: num(), pivotState: choice("turning", "landing", "landed"),
+  adjustment: num(), pivotYaw: num(), pivotDirection: sign(0), pivotState: choice("turning", "landing", "landed"),
   beatStart: num(), beatEnd: num(), beatOffset: num(), entrySpeed: num(), standingPass: flag(),
   pass: optional(group({ phase: num(), stepHeading: num() })),
   toes: fixed(vec3(), 2), strideToes: fixed(vec3(), 2), planted: fixed(flag(), 2), lastContact: fixed(num(-Infinity), 2),

@@ -19,6 +19,7 @@
     "study:wheel": "node tools/capture_motion.mjs"
   },
   "dependencies": {
+    "bitecs": "0.4.0",
     "three": "^0.180.0"
   },
   "devDependencies": {

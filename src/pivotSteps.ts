@@ -2,7 +2,7 @@ import { Euler, MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { humanFit } from "./humanFit";
 import { groundY } from "./world";
 import type { WhirlwindEntry } from "./whirlwindEntry";
-import { fixed, maybe, num, quat, struct, vec3 } from "./rules/columns";
+import { fixed, int, num, quat, struct, tiny, vec3, which } from "./rules/columns";
 
 const up = new Vector3(0,1,0);
 // Measured from the ankle to the front of the boot where it bears weight.
@@ -11,8 +11,8 @@ const ball = new Vector3(0,-humanFit.ankleY,-.13);
 const destination = new Vector3(), offset = new Vector3(), soleAngles = new Euler(0,0,0,"YXZ");
 
 export class PivotSteps extends struct({
-  ankles: fixed(vec3(), 2), soles: fixed(quat(), 2), phase: num(), support: num(), contactEnd: num(1), landed: maybe(),
-  steps: num(), angle: num(), age: num(), yaw: num(), firstFoot: num(), beat: num(),
+  ankles: fixed(vec3(), 2), soles: fixed(quat(), 2), phase: num(), support: tiny(), contactEnd: num(1), landed: which(),
+  steps: num(), angle: num(), age: num(), yaw: num(), firstFoot: tiny(), beat: int(),
   lastPosition: vec3(), velocity: vec3(), moving: num(), anchors: fixed(vec3(), 2), lastSupportToe: vec3(),
 }) {
   // The toe is loaded through the middle of stance. Both ends meet at

@@ -1,5 +1,5 @@
 import { MathUtils, Vector2, Vector3, type Matrix4 } from "three";
-import { flag, group, maybe, num, optional, struct, vec2 } from "./rules/columns";
+import { flag, group, int, maybe, num, optional, sign, struct, vec2 } from "./rules/columns";
 
 const swingSpeed = MathUtils.degToRad(1000);
 export const swordSpeedLimit = MathUtils.degToRad(1400);
@@ -79,8 +79,8 @@ const change = new Vector2();
 export class SwingRedirect extends struct({
   yaw: num(), pitch: num(), velocity: vec2(), target: num(),
   pivot: optional(group({ start: num(), goal: num(), grip: num(), pitch: num(), releasing: flag() })),
-  strokeDirection: num(), strokeStart: num(), furthest: num(), nextBearing: maybe(),
-  burstPass: num(-1), burstAge: num(Infinity), pass: num(), braking: num(), flank: num(1), age: num(),
+  strokeDirection: sign(0), strokeStart: num(), furthest: num(), nextBearing: maybe(),
+  burstPass: int(-1), burstAge: num(Infinity), pass: int(), braking: num(), flank: sign(), age: num(),
   done: flag(), pivotRate: num(), entrySpin: num(),
 }) {
   get bodyTurn() { return !!this.pivot; }

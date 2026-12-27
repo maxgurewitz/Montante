@@ -5,7 +5,7 @@ import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
 import type { DressingPose } from "./rewardFitting";
-import { flag, num, struct, vec2, vec3 } from "./rules/columns";
+import { flag, num, struct, tiny, vec2, vec3 } from "./rules/columns";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -305,7 +305,7 @@ export function runningFoot(cycle: number, speed: number) {
 
 const rageRates = [1.10, 1.16, 1.23, 1.30] as const;
 export class BerserkerArmbands extends struct({
-  damage: num(), tier: num(), announced: num(), nextCry: num(-Infinity), expiresAt: num(-Infinity),
+  damage: num(), tier: tiny(), announced: tiny(), nextCry: num(-Infinity), expiresAt: num(-Infinity),
 }) {
   takeHit(now: number, lostVitality: number) {
     if (!(lostVitality > 0)) return;

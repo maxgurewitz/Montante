@@ -5,7 +5,7 @@ import type { StaggerImpact } from "./heavyAttack";
 import { humanFit } from "./humanFit";
 import { ragdollStep, stepRagdoll, type Link, type Particle, type Pin } from "./ragdollPhysics";
 import { groundY } from "./world";
-import { fixed, flag, group, list, maybe, num, optional, part, quat, struct, vec2, vec3 } from "./rules/columns";
+import { fixed, flag, group, list, maybe, num, optional, part, quat, sign, struct, tiny, vec2, vec3 } from "./rules/columns";
 
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
 const q=()=>new Quaternion();
@@ -249,17 +249,17 @@ const joints:(Link & {minimum:number|undefined})[]=Array.from({length:48},()=>({
 const pinned:Pin={point:bodies[0],target:v()};
 
 export class PlayerKnockdown extends struct({
-  points:list(part(Body),21), links:list(group({a:num(),b:num(),length:num(),minimum:maybe()}),48),
-  torso:list(group({at:num()}),7), ankles:fixed(num(),2), shoulders:fixed(num(),2),
-  pin:optional(group({point:num(),target:vec3()})),
-  segments:list(group({start:num(),end:num(),axis:vec3(),bind:quat()}),11),
-  pelvis:num(), grip:num(), bladeTip:num(), bladeEdge:num(), trunkBind:quat(), hipBind:quat(), swordBind:quat(),
+  points:list(part(Body),21), links:list(group({a:tiny(),b:tiny(),length:num(),minimum:maybe()}),48),
+  torso:list(group({at:tiny()}),7), ankles:fixed(tiny(),2), shoulders:fixed(tiny(),2),
+  pin:optional(group({point:tiny(),target:vec3()})),
+  segments:list(group({start:tiny(),end:tiny(),axis:vec3(),bind:quat()}),11),
+  pelvis:tiny(), grip:tiny(), bladeTip:tiny(), bladeEdge:tiny(), trunkBind:quat(), hipBind:quat(), swordBind:quat(),
   accumulator:num(), groundedFor:num(), quietFor:num(), settled:flag(),
   // Keeps a downed fighter on the ground until their partner has revived them.
   held:flag(),
   rise:optional(part(GetUp)), riseTime:num(), elapsed:num(), contactTime:maybe(), jumpTime:maybe(),
   roll:optional(part(BackRoll)), rollTime:num(), landingPoint:vec3(), landed:flag(),
-  direction:vec2(), recovery:num(), guardSide:num(), fatal:flag(),
+  direction:vec2(), recovery:num(), guardSide:sign(), fatal:flag(),
 }) {
   // The figure this fall is posing. It is not part of the game's state.
   declare hero:Figure;
