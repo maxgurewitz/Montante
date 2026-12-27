@@ -1,0 +1,125 @@
+import * as T from "three";
+import { CinderBombs } from "../cinderBombs";
+import { featherCloak } from "../featherCloak";
+import type { Figure } from "../figures";
+import { berserkerArmband, galeGlove } from "../heroSurface";
+import { giftIds, type GiftId } from "../keeperVisit";
+import { bleach, type Livery } from "../livery";
+import type { RewardSlot } from "../bossRewards";
+import { BeltFitting, CloakFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
+import { moccasin } from "../rewardModels";
+import { cloud } from "../splats";
+import { amethystSeat, swordAmethyst } from "../swordAmethyst";
+import { Wheellock } from "../wheellock";
+
+// What the keeper has given a fighter, on their body. Each piece is modelled
+// the first time somebody reaches for it, and only shows once it is theirs.
+export class Kit {
+  readonly bombs: CinderBombs;
+  // A drop that flies home lights the stone up for a moment.
+  readonly gemFlash = { value: 0 };
+  pistol?: Wheellock;
+  private armbands?: T.Mesh[];
+  private gloves?: T.Mesh[];
+  private boots?: T.Mesh[];
+  private cloak?: T.Mesh;
+  private gem?: T.Group;
+  private readonly worn = new Set<GiftId>();
+
+  constructor(private readonly figure: Figure, private readonly scene: T.Scene, private readonly livery: Livery,
+    private readonly bind: (mesh: T.Mesh) => void) {
+    this.bombs = new CinderBombs(this.joint("thigh-left"));
+    figure.bones[0].node.add(this.bombs.belt);
+    scene.add(this.bombs.root);
+  }
+  private joint(name: string) { return this.figure.root.getObjectByName(name)!; }
+  private hang(mesh: T.Mesh, joint: string) {
+    mesh.visible = false;
+    this.bind(mesh);
+    this.joint(joint).add(mesh);
+    return mesh;
+  }
+
+  private armbandPair() {
+    return this.armbands ??= [-1, 1].map(side => {
+      const band = cloud(berserkerArmband(side));
+      band.name = "Berserker armband";
+      return this.hang(band, side < 0 ? "arm-left" : "arm-right");
+    });
+  }
+  private glovePair() {
+    return this.gloves ??= [-1, 1].map(side => {
+      const glove = cloud(galeGlove(side)), name = side < 0 ? "forearm-left" : "forearm-right";
+      const skin = (this.joint(name).children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>).material;
+      const material = glove.material as T.ShaderMaterial;
+      material.defines.FOREARM_SKIN = 1;
+      for (const uniform of ["elbowRest", "garmentTurn", "gripCenter", "gripTurn", "gripRoll"]) material.uniforms[uniform] = skin.uniforms[uniform];
+      return this.hang(glove, name);
+    });
+  }
+  private bootPair() { return this.boots ??= ["foot-left", "foot-right"].map((name, i) => this.hang(moccasin(i ? 1 : -1), name)); }
+  private featherCloak() {
+    if (this.cloak) return this.cloak;
+    const cloak = this.cloak = featherCloak(false), material = cloak.material as T.ShaderMaterial;
+    material.defines.CAPE_CLOTH = 1;
+    material.uniforms.capeBones = { value: this.figure.cloth!.bones };
+    cloak.frustumCulled = false;
+    this.hang(cloak, "cape");
+    bleach(cloak, this.livery === "bone");
+    return cloak;
+  }
+  private belted() {
+    if (this.pistol) return this.pistol;
+    const pistol = this.pistol = new Wheellock(this.figure);
+    this.scene.add(pistol.effects.root, pistol.sight);
+    return pistol;
+  }
+
+  // Wear exactly what the rules say this fighter owns.
+  sync(owned: { has(gift: GiftId): boolean }) {
+    for (const gift of giftIds) {
+      const own = owned.has(gift);
+      if (own === this.worn.has(gift)) continue;
+      if (own) this.worn.add(gift);
+      else this.worn.delete(gift);
+      this.wear(gift, own);
+    }
+  }
+  private wear(gift: GiftId, on: boolean) {
+    switch (gift) {
+      case "berserker-armbands": for (const band of this.armbandPair()) band.visible = on; return;
+      case "gale-gloves": for (const glove of this.glovePair()) glove.visible = on; return;
+      case "wheellock": if (on) this.belted().equip(); else this.pistol?.reset(); return;
+      case "cinder-bombs": if (on) this.bombs.belt.equip(); else this.bombs.belt.reset(); return;
+      case "grafted-point": this.figure.setSwordPoint(on); return;
+      case "feather-cloak": this.featherCloak().visible = on; return;
+      case "sanguine-amethyst":
+        if (!this.gem) {
+          this.gem = swordAmethyst(this.gemFlash);
+          this.gem.position.copy(amethystSeat);
+          this.figure.bladeHeel.parent!.add(this.gem);
+        }
+        this.gem.visible = on;
+        this.gemFlash.value = on ? .16 : 0;
+        return;
+      case "feathered-moccasins":
+        for (const boot of this.bootPair()) { boot.parent!.children[0].visible = !on; boot.visible = on; }
+        return;
+      default: return gift satisfies never;
+    }
+  }
+  // How a gift is put on, for the ones that are worn.
+  fitting(slot: RewardSlot): RewardFitting | undefined {
+    switch (slot.id) {
+      case "berserker-armbands": return new PairedFitting(slot, this.armbandPair(), slot.id);
+      case "gale-gloves": return new PairedFitting(slot, this.glovePair(), slot.id);
+      case "feathered-moccasins": return new PairedFitting(slot, this.bootPair(), slot.id);
+      case "wheellock": return new PistolFitting(slot, this.belted().socket);
+      case "cinder-bombs": return new BeltFitting(slot, this.bombs.belt);
+      case "feather-cloak": return new CloakFitting(slot, this.featherCloak());
+      // The sword fittings use the blade's socket and the pommel as their targets.
+      case "sanguine-amethyst": case "grafted-point": return undefined;
+      default: return slot.id satisfies never;
+    }
+  }
+}

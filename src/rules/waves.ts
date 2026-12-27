@@ -15,7 +15,7 @@ import { everyFighter, fighterIn, maxHealth, type Fighter } from "./fighter";
 import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { inputOf } from "./input";
 import { giveLuck } from "./luck";
-import { arena, BossStory, chimera, Dying, Gone, living, OwedGift, Refill, Run, SpawnBag, Study, Wave, flying, type BossKind } from "./schema";
+import { arena, Attacking, BossStory, chimera, Dying, Gone, living, OwedGift, Refill, Run, SpawnBag, Study, Wave, flying, type BossKind } from "./schema";
 import { welcomeBack } from "./presence";
 import { now } from "./time";
 
@@ -73,7 +73,7 @@ export function nextWave(staged = false, lead = 0) {
     addEnemy(monkeyForm, x, z - 2);
     const scooping = addEnemy(monkeyForm, x - 2.45, z - 3.65);
     addEnemy(2, x + 2.45, z - 3.65);
-    if (study.still) scooping.cycle = .17;
+    if (study.still && scooping) Attacking.add(scooping, { choice: "throw", cycle: .17 });
     return;
   }
   const drilling = first && scene.drill !== undefined, story = BossStory.of(arena);

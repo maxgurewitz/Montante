@@ -1,0 +1,358 @@
+import * as T from "three";
+import { AirWake } from "../airWake";
+import { Absence } from "../apparition";
+import type { BossRewards } from "../bossRewards";
+import type { BloodPigment, BloodReceiver } from "../blood";
+import type { Blast } from "../cinderBombs";
+import { Fairy } from "../fairy";
+import { FairyHealing } from "../fairyHealing";
+import { fairyLight } from "../fairyLight";
+import { Figure } from "../figures";
+import { GroundDirt } from "../groundDirt";
+import { Wardrobe, type Livery } from "../livery";
+import { sprintSpeed, wingedSprintSpeed, type RunPose } from "../motion";
+import { RageSteam } from "../rageSteam";
+import { Handover } from "../rewardFitting";
+import { maxHealth, type Fighter } from "../rules/fighter";
+import { Bomb, flying, type Seat } from "../rules/schema";
+import { step as tickSeconds } from "../rules/time";
+import { wood } from "../rules/wood";
+import type { Blow } from "../sever";
+import { SlamWave } from "../slamWave";
+import { FighterBlood } from "../spatter";
+import { groundY } from "../world";
+import { Kit } from "./kit";
+import { StanceTrack } from "./poses";
+import type { Stage } from "./stage";
+
+export interface Moment {
+  // How long since the last frame.
+  dt: number;
+  // The moment on show, on the game's clock, and how far it lies between the
+  // last two ticks.
+  now: number;
+  between: number;
+}
+// What happened by the last tick is shown a little later. Add this to an age.
+export const behind = ({ between }: Moment) => (between - 1) * tickSeconds;
+
+const { damp, smoothstep, smootherstep } = T.MathUtils;
+const below = new T.Vector3(0, -1000, 0), stillness = new T.Vector2();
+
+// Everything on the screen that belongs to one fighter: their body and kit,
+// their fairy, and the wind, dust and blood that follow them.
+export class FighterView {
+  readonly figure = new Figure(false);
+  readonly fairy: Fairy;
+  readonly livery: Livery;
+  readonly dirt: GroundDirt;
+  readonly kit: Kit;
+  readonly steam: RageSteam;
+  readonly blood: FighterBlood;
+  readonly track = new StanceTrack();
+  // Where they are on the screen now.
+  readonly at = this.figure.root.position;
+  readonly torso: T.Object3D;
+  // Seconds since they woke from the grass, for the bend in the air around them.
+  wokenFor = Infinity;
+  readonly wokenAt = new T.Vector3();
+  // The lift that comes up for this fighter.
+  lift?: BossRewards;
+  // The grass a skid tears through, for its sound.
+  skidStalks = 0;
+  readonly wakes: readonly AirWake[];
+  private readonly wind = new AirWake([.56, .81, .98]);
+  private readonly gale = new AirWake([.42, .68, .90, 1.04], 14, .46, 1);
+  private readonly sprint = new AirWake([-.21, 1.21], sprintSpeed);
+  private readonly bootWind = new AirWake([-.06, 1.06], wingedSprintSpeed * .87, .34);
+  private readonly shoulders: T.Object3D[];
+  private readonly healing: FairyHealing;
+  private readonly slamWave = new SlamWave();
+  private readonly absence = new Absence(() => [this.figure.root, this.fairy.root]);
+  private readonly cape: T.Object3D;
+  private handover?: Handover;
+  private seen = true;
+  private skidding = false;
+  private nextSplash = 0;
+  private nextRustle = 0;
+  private readonly attacker = new T.Object3D();
+  private readonly mark = new T.Vector3();
+  // Where the tip was a moment ago.
+  private readonly tip = new T.Vector3();
+  private readonly left = new T.Vector3();
+  private readonly right = new T.Vector3();
+
+  constructor(private readonly stage: Stage, readonly seat: Seat) {
+    const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
+    this.livery = seat ? "bone" : "midnight";
+    this.fairy = new Fairy(!!seat);
+    this.torso = joint("spine");
+    this.cape = joint("cape");
+    this.shoulders = [joint("arm-left"), joint("arm-right")];
+    this.wakes = [this.wind, this.gale, this.sprint, this.bootWind];
+    // The baked light of the land falls on the fighter as well.
+    figure.root.traverse(part => {
+      if (part instanceof T.Mesh && part.material instanceof T.ShaderMaterial && part.material.uniforms.weather) part.material.defines.BAKED_FIGHTER = 1;
+    });
+    this.steam = new RageSteam(joint("head"));
+    this.healing = new FairyHealing(this.fairy, figure.root);
+    const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
+    for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
+    this.blood = new FighterBlood(figure);
+    this.dirt = new GroundDirt(figure.root);
+    this.kit = new Kit(figure, scene, this.livery, bind);
+    if (seat) new Wardrobe(figure, bind).wear(this.livery);
+    scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
+  }
+  get clock() { return this.stage.clock; }
+  get visible() { return this.figure.root.visible; }
+
+  // Another run, or another place: nothing that clings to them comes along.
+  reset(at: T.Vector3, blast?: Blast, fairyToo = true) {
+    this.track.forget();
+    this.handover = undefined;
+    this.at.copy(at);
+    this.blood.reset();
+    this.dirt.reset();
+    this.steam.reset();
+    this.slamWave.reset();
+    this.healing.finish();
+    this.kit.bombs.reset(blast);
+    this.kit.sync({ has: () => false });
+    for (const wake of this.wakes) wake.reset();
+    this.figure.injuries!.setHealth(maxHealth);
+    this.wokenFor = Infinity;
+    this.absence.clear();
+    this.seen = true;
+    this.figure.root.visible = this.fairy.root.visible = true;
+    if (fairyToo) this.fairy.reset(at);
+  }
+  // Nobody plays this fighter any more.
+  hide() {
+    this.absence.clear();
+    this.figure.root.visible = this.fairy.root.visible = false;
+    this.fairy.root.position.copy(below);
+    this.healing.finish();
+    this.slamWave.reset();
+    this.kit.bombs.reset();
+    this.kit.sync({ has: () => false });
+    for (const wake of this.wakes) wake.reset();
+  }
+  set cloaked(cloaked: boolean) { this.cape.visible = cloaked; }
+
+  // ---- The body
+  draw(f: Fighter, moment: Moment) {
+    const { dt, between } = moment;
+    this.attend(f, dt);
+    if (!this.visible) {
+      // The dust that they raised, or that others did, still settles.
+      this.dirt.update(dt, stillness, stillness, f.gait, false);
+      return;
+    }
+    this.track.update(dt);
+    this.kit.sync(f.belongings.gifts);
+    this.figure.injuries!.setHealth(f.health);
+    if (!this.dressing(f, moment)) {
+      this.track.lay(this.figure, between);
+      this.settleCloth(f.run.stride, f.gait.glide, f.knocked?.rollProgress);
+    }
+    this.figure.root.updateMatrixWorld(true);
+    this.kit.gemFlash.value = Math.max(0, this.kit.gemFlash.value - dt * 4);
+    this.carryArms(f, moment);
+    this.stir(f, dt);
+    this.wade(f, dt);
+    this.wokenFor += dt;
+  }
+  // The cloak and the hair have a life of their own. The rules know nothing of it.
+  settleCloth(speed: number, glide?: number, roll?: number) {
+    const { figure, clock } = this;
+    if (roll === undefined) figure.cloth?.update(clock, speed, glide);
+    else figure.cloth?.update(clock, 0, 0, roll);
+    figure.updateHair(clock);
+  }
+  // A fighter whose player has lost the connection turns translucent, and
+  // fades out if they stay away too long.
+  private attend(f: Fighter, dt: number) {
+    const seen = this.absence.update(dt, !f.here ? "gone" : f.away ? "away" : "here");
+    if (seen !== this.seen) {
+      this.seen = seen;
+      this.figure.root.visible = this.fairy.root.visible = seen;
+      if (seen) this.fairy.reset(f.at);
+    }
+  }
+  // A fighter at the keeper's cloth is posed here. The rules only count how
+  // long they have been putting it on. Returns whether they are.
+  private dressing(f: Fighter, moment: Moment) {
+    const { lift, figure, clock } = this, walk = f.giftWalk, { handover } = this;
+    if (handover && walk?.gift !== handover.slot.id) {
+      handover.finish(f.has(handover.slot.id));
+      this.handover = undefined;
+    }
+    const slot = walk && lift?.slots.find(({ id }) => id === walk.gift);
+    if (!walk || !slot) return false;
+    this.handover ??= new Handover(lift!, slot, figure, this.kit.fitting(slot),
+      (before, now) => this.stage.sound.fitItem(slot.id, before, now, slot.id === "grafted-point" ? slot.mark : this.at));
+    if (walk.elapsed < 0) return false;
+    const elapsed = Math.max(0, walk.elapsed + behind(moment));
+    this.track.place(figure.root, moment.between);
+    const pickup = this.handover.pose(elapsed);
+    figure.animate(clock, f.run.stride, -1, f.sword.side, f.run.hurt, Object.create(f.gait, { pickup: { value: pickup } }) as RunPose);
+    figure.root.updateMatrixWorld(true);
+    this.handover.carry(elapsed, walk.claimed);
+    return true;
+  }
+  private carryArms(f: Fighter, moment: Moment) {
+    const { dt, now } = moment, { bombs: belt, pistol } = this.kit, { bombCast: cast } = f;
+    belt.hold(this.figure, !!cast && !cast.released && !!f.belt && now >= f.belt.readyAt);
+    belt.update(dt, now, flying.bombs.list().map(e => Bomb.of(e)).filter(bomb => bomb.by === f.id));
+    pistol?.show(now, f.pistol, wood.projectileContact);
+    pistol?.update(now);
+    this.slamWave.show(f.slamWave, behind(moment), (center, distance, radius) => this.dirt.waveCrest(center, distance, radius));
+  }
+
+  // ---- Wind and dust
+  private stir(f: Fighter, dt: number) {
+    const { figure, gait, at, shoulders } = { figure: this.figure, gait: f.gait, at: this.at, shoulders: this.shoulders }, { velocity, sword } = f;
+    const winged = f.has("feathered-moccasins"), speed = velocity.length(), falling = !!f.knocked;
+    const spin = f.whirl ? f.whirl.direction * f.whirl.weight : 0;
+    this.dirt.update(dt, velocity, f.motion, gait, !f.leap && !f.stroke?.rebound && !falling, winged);
+    this.steam.update(dt, this.clock);
+    this.wind.update(dt, sword.live && !spin, figure.bladeHeel, figure.bladeTip);
+    this.gale.update(dt, sword.live && spin !== 0, figure.bladeHeel, figure.bladeTip, 1.42 * Math.abs(spin));
+    const breeze = falling ? 0 : smoothstep(f.run.stride, .76, 1);
+    const boost = winged && !f.leap && !gait.plant && !falling ? smootherstep(speed, sprintSpeed * 1.06, wingedSprintSpeed) : 0;
+    if (boost) {
+      const dx = velocity.x / speed, dz = velocity.y / speed, sway = .035 * Math.sin(gait.phase);
+      this.left.set(at.x - .23 * dz - .16 * dx, groundY + .30 + sway, at.z + .23 * dx - .16 * dz);
+      this.right.set(at.x + .23 * dz - .16 * dx, groundY + .30 - sway, at.z - .23 * dx - .16 * dz);
+    }
+    this.bootWind.updatePoints(dt, boost > 0, this.left, this.right, boost * 1.32);
+    this.sprint.update(dt, breeze > 0, shoulders[0], shoulders[1], (.78 + .45 * boost) * breeze);
+  }
+  // Grass bends, water parts and the ground tears under them.
+  private wade(f: Fighter, dt: number) {
+    const { stage, at, dirt, clock } = this, { ponds, footprints, sound } = stage, { velocity, gait, turnPlant: plant } = f;
+    const speed = velocity.length(), effort = Math.min(1, speed / sprintSpeed), aloft = !!f.leap || !!f.stroke?.rebound, skid = gait.skid ?? 0;
+    this.skidStalks = 0;
+    if (f.knocked || !f.here) { this.endSkid(); return; }
+    if (ponds && !aloft && speed > 2.1 && ponds.wet(at.x, at.z)) ponds.field.disturb(at.x, at.z, .27, Math.min(.32, dt * speed * .72));
+    if (!f.leap && at.y < .2)
+      this.skidStalks = stage.press(at, velocity.x, velocity.y, .60 + .23 * effort + .29 * skid, .75 + .22 * effort + .3 * skid);
+    if (!plant || aloft || f.stagger || plant.elapsed >= .96 * plant.duration) { this.endSkid(); return; }
+    if (ponds?.wet(at.x, at.z)) {
+      this.endSkid();
+      if (clock < this.nextSplash) return;
+      ponds.impact(at, .42 + .5 * effort, .48, velocity.x, velocity.y);
+      sound.splash(at, .25 + .36 * effort, true);
+      this.nextSplash = clock + .16;
+      return;
+    }
+    const boot = dirt.boots[plant.foot];
+    if (!this.skidding) footprints.beginSkid(boot);
+    this.skidding = true;
+    footprints.skid(boot, clock, skid);
+  }
+  private endSkid() {
+    if (this.skidding) this.stage.footprints.endSkid();
+    this.skidding = false;
+  }
+  // What only the player who is here hears of their own feet.
+  hearFeet(f: Fighter, playing: boolean) {
+    const { stage: { sound, ponds }, at, dirt } = this, { gait, leap } = f, arc = playing && !f.knocked ? leap?.arc : undefined;
+    const skid = playing && !leap && !f.knocked ? gait.skid ?? 0 : 0, pace = f.velocity.length() / sprintSpeed;
+    sound.glide(arc?.glideSeconds && arc.height > 0 ? arc.glide : 0, pace);
+    sound.skid(skid && ponds?.wet(at.x, at.z) ? 0 : skid, pace,
+      skid > .025 && gait.plant ? dirt.bootContact(gait.plant.foot) : undefined, this.skidStalks);
+  }
+
+  // ---- The fairy
+  // `around` is what she keeps to when it isn't her fighter.
+  fly(f: Fighter, dt: number, around: T.Vector3 = this.at) {
+    const { fairy, lift } = this, { downed } = f, guiding = f.lift?.guiding ? lift : undefined;
+    if (!this.seen || !this.visible) { fairy.root.position.y = -1000; return; }
+    this.healing.show(f.refill);
+    // She waits over a fallen fighter and shines brighter as help arrives.
+    fairy.glow = damp(fairy.glow, downed ? 1 + .35 * downed.revival : 1, 4, dt);
+    const watch = downed ? this.mark.copy(this.at).setY(1.05) : undefined;
+    fairy.update(dt, around, f.velocity, f.health <= 0, guiding?.itemMark, watch ?? guiding?.fairyMark);
+  }
+  // Copied each frame, because the land holds on to these vectors.
+  light() {
+    const { value } = fairyLight, { root } = this.fairy;
+    (this.seat ? value.amber : value.position).copy(this.visible ? root.position : below);
+  }
+
+  // ---- What the rules just told
+  step(foot: number, load: number, at: T.Vector3, velocity: T.Vector2) {
+    const { stage, dirt, clock } = this, { ponds, sound, footprints } = stage;
+    sound.brushGrass(at, stage.press(at, velocity.x, velocity.y, .32, .99), load);
+    if (ponds?.impact(at, .35 + .49 * load, .22 + .12 * load, -velocity.x, -velocity.y)) { sound.splash(at, .2 + .5 * load); return; }
+    sound.step(load, foot, at);
+    footprints.plant(dirt.boots[foot], foot === 1, clock, load);
+  }
+  rollPlant(at: T.Vector3) { this.dirt.pawContact(at, "step", this.figure.root.rotation.y, 4); }
+  takeoff(foot: number, forward: boolean, travel: T.Vector2) {
+    const { ponds, sound } = this.stage, contact = this.dirt.pushOff(foot, travel.x, travel.y);
+    if (ponds?.impact(contact, .76, .48)) sound.splash(contact, .86);
+    sound.takeoff(forward, travel.length(), contact);
+  }
+  landed(travel: T.Vector2) {
+    const { stage, dirt, clock, at } = this, { ponds, sound, footprints } = stage;
+    for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1);
+    stage.press(at, 0, 0, 1.28, 1.14);
+    const contact = dirt.land(travel.x, travel.y);
+    if (ponds?.impact(contact, 1.24, .73)) sound.splash(contact, 1.23);
+    else sound.landed(contact, Math.min(1, travel.length() / 12));
+  }
+  thrown(at: T.Vector3, direction: T.Vector2) {
+    const { ponds, sound } = this.stage;
+    this.dirt.pawContact(at, "land", Math.atan2(-direction.x, -direction.y), 5);
+    if (ponds?.impact(at, 1.34, .88)) sound.splash(at, 1.25);
+    else sound.landed(at, 1);
+  }
+  blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
+    const { stage: { meadow, ponds, sound }, clock } = this;
+    if (meadow?.root.visible) {
+      const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.chaff);
+      if (severed && clock >= this.nextRustle) {
+        sound.cutGrass(nextTip, severed);
+        this.nextRustle = clock + .17;
+      }
+    }
+    this.tip.copy(nextTip);
+    ponds?.sweep(tip, nextTip);
+    this.dirt.bladeSweep(heel, tip, nextHeel, nextTip, dt, spin);
+  }
+  slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {
+    const { stage, clock } = this, { ponds, sound, footprints } = stage;
+    footprints.slam(tip, this.tip, clock, radius);
+    stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
+    if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
+    this.dirt.slam(at, reach);
+    sound.slam(at, radius);
+  }
+  hurt(f: Fighter, lost: number, from: T.Vector3, travel: T.Vector3) {
+    const { stage: { ponds, meadow }, at, clock } = this;
+    this.attacker.position.copy(from);
+    this.attacker.updateMatrixWorld();
+    this.figure.injuries!.setHealth(f.health, this.attacker);
+    if (!lost) return;
+    if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
+    if (meadow?.root.visible) meadow.grid.stain(this.mark.copy(at).setY(at.y + 1), travel, clock, f.health === 0);
+  }
+  woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
+  // The blade met flesh or shell, and its blood stays on the steel.
+  stain(blow: Blow, lethal: boolean, pigment?: BloodPigment) { this.blood.hit(blow, lethal, pigment); }
+  burst(slot: number, at: T.Vector3, { radius, staggerRadius }: Blast, now: number) {
+    const { ponds, sound } = this.stage;
+    if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);
+    this.kit.bombs.explode(slot, at, now);
+    this.dirt.bombBurst(at, radius, staggerRadius);
+    sound.burstBomb(at);
+  }
+  // Where returning blood flies, and what it does there. The rules count what
+  // it heals on their own.
+  receiver(alive: () => boolean, flashes: boolean): BloodReceiver {
+    return { torso: this.torso, alive, absorb: () => { if (flashes) this.kit.gemFlash.value = 1; } };
+  }
+}

@@ -1,0 +1,176 @@
+import * as T from "three";
+import { bossZoom, BossCamera } from "../bossCamera";
+import type { Eyes } from "../hands";
+import { sprintCameraEffort, sprintSpeed } from "../motion";
+import { centipedeIn, livingCentipede } from "../rules/centipede";
+import { livingChimera } from "../rules/chimera";
+import type { Fighter } from "../rules/fighter";
+import type { View } from "../rules/input";
+import { chimera, Dying } from "../rules/schema";
+import { bossFalling } from "../rules/waves";
+import type { FieldView } from "./fieldView";
+import type { LiftView } from "./liftView";
+import type { Stage } from "./stage";
+
+const { clamp, damp, degToRad, lerp, smoothstep } = T.MathUtils;
+export const gameplayFrame = { height: 12.5, back: 8.4, aim: .5, lead: 1.1 };
+const keeperRange = Math.hypot(gameplayFrame.height - gameplayFrame.aim, gameplayFrame.back + gameplayFrame.lead);
+// Past the farthest useful view the camera returns to its own fighter, and an
+// arrow at the edge of the picture shows the way to the partner.
+const pairReach = 18, widestPair = 1.66;
+
+const primaryTouch = matchMedia("(pointer: coarse)"), reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+export interface Subject {
+  me: Fighter;
+  // Where they stand on the screen, which lags the rules by part of a tick.
+  at: T.Vector3;
+  partner?: { at: T.Vector3 };
+  lift: LiftView;
+  field: FieldView;
+  // A panel covers the lower part of the picture.
+  gathering: boolean;
+}
+
+// One player's view of the game. The rules only hear where it looks.
+export class Cameraman implements Eyes {
+  yaw = 0;
+  // The pistol is checked against a row of targets that has to fit the picture.
+  range = false;
+  private sprint = 0;
+  // 1 while a boss or the keeper is in the frame as well.
+  private duel = 0;
+  // 1 while the view opens up to keep the partner in it.
+  private pair = 0;
+  private returning = 0;
+  private readonly bossCamera = new BossCamera();
+  private readonly desired = new T.Vector3();
+  private readonly frame = { x: 0, z: 0, range: 1 };
+  private readonly origin = new T.Vector3();
+  private readonly screen = new T.Vector2();
+  private readonly ray = new T.Raycaster();
+  private readonly plane = new T.Plane(new T.Vector3(0, 1, 0), 0);
+  private readonly hit = new T.Vector3();
+  // The point on the ground that a heading is measured from.
+  private readonly feet = new T.Vector3();
+  constructor(private readonly stage: Stage) {}
+
+  // The shot has not caught up with the fighter again after the keeper left.
+  get easingBack() { return this.returning > 0; }
+
+  // ---- What the hands ask
+  view(): View {
+    const { stage: { camera, target }, yaw } = this, { position: p } = camera;
+    return { eye: [p.x, p.y, p.z], look: [target.x, target.y, target.z], fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw };
+  }
+  // Unproject a screen direction at the player's feet using the camera that
+  // drew the last frame, including follow lag and ground foreshortening.
+  heading(x: number, y: number) {
+    const { stage: { camera }, origin, screen, ray, plane, hit, feet } = this, length = Math.hypot(x, y);
+    origin.copy(feet).project(camera);
+    screen.set(origin.x + .04 * x / (length * camera.aspect), origin.y - .04 * y / length);
+    ray.setFromCamera(screen, camera);
+    plane.constant = -feet.y;
+    if (ray.ray.intersectPlane(plane, hit)) return Math.atan2(-(hit.x - feet.x), -(hit.z - feet.z));
+    return Math.atan2(-x * Math.cos(this.yaw) - y * Math.sin(this.yaw), x * Math.sin(this.yaw) - y * Math.cos(this.yaw));
+  }
+
+  // ---- The lens
+  zoom(sprint = this.sprint, duel = this.duel) {
+    const longEdge = Math.max(1, this.stage.camera.aspect);
+    const base = primaryTouch.matches ? longEdge : Math.min(1.28, .74 * longEdge);
+    const zoom = (this.range ? Math.min(1, base) : base) * (1 - .085 * sprint);
+    // Open the lens as well as pulling back. A narrow landscape phone lens
+    // would otherwise push a distant opponent deep into the scene fog.
+    // Apply the extra widening after lock-on framing so it also reads during a duel.
+    return lerp(zoom, bossZoom(zoom), duel) * (reducedMotion.matches ? 1 : 1 - .03 * sprint);
+  }
+  setZoom(zoom: number) {
+    const { camera } = this.stage;
+    if (Math.abs(camera.zoom - zoom) <= .0001) return;
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  }
+  // Cut to the ordinary view of somebody standing here.
+  place(at: T.Vector3, yaw = 0) {
+    const { stage: { camera, target } } = this, { height, back, aim, lead } = gameplayFrame, s = Math.sin(yaw), c = Math.cos(yaw);
+    this.yaw = yaw;
+    this.sprint = this.duel = this.pair = this.returning = 0;
+    this.feet.copy(at);
+    camera.position.set(at.x + back * s, height, at.z + back * c);
+    target.set(at.x - lead * s, aim, at.z - lead * c);
+    this.setZoom(this.zoom());
+    camera.lookAt(target);
+  }
+  // Another cinematic is over, and the view should go on from where it is.
+  take(yaw: number, at: T.Vector3) { this.yaw = yaw; this.feet.copy(at); this.sprint = this.duel = this.pair = this.returning = 0; }
+
+  // ---- Who is in the picture besides the player
+  private opponent(field: FieldView) {
+    // Its last cry is part of the fight.
+    if (livingChimera() || livingCentipede() || (centipedeIn() && bossFalling())) return field.boss;
+  }
+  private visitor({ me, lift }: Subject) { return me.lift && !me.giftWalk && !me.lift.claimed ? lift.keeper : undefined; }
+  // The player can't turn a view that something else is holding.
+  locked(subject: Subject) { return !!subject.field.boss || !!this.visitor(subject); }
+
+  follow(subject: Subject, dt: number) {
+    const { me, at, field } = subject, { velocity } = me, { stage, desired } = this, { camera, target, shake, clock } = stage;
+    this.feet.copy(at);
+    // Hold the fatal blow's framing until the lift has a place in the world.
+    if (Dying.has(chimera) || me.lift?.holdingOpeningShot) return;
+    const keeper = this.visitor(subject), opponent = this.opponent(field), speed = velocity.length();
+    const effort = me.knocked || me.stagger ? 0 : me.leap ? this.sprint : sprintCameraEffort(speed, me.has("feathered-moccasins"));
+    this.sprint = damp(this.sprint, effort, effort > this.sprint ? 2.6 : 1.8, dt);
+    const { sprint } = this;
+    const visiting = keeper ? smoothstep(Math.hypot(at.x - keeper.opening.x, at.z - keeper.opening.z), 5, 16) : 0;
+    this.duel = damp(this.duel, opponent ? 1 : visiting, 4, dt);
+    this.setZoom(this.zoom());
+    if (keeper) {
+      this.returning = 1;
+      this.yaw = this.bossCamera.followKeeper(camera, target, at, keeper, keeperRange + 1.5 * sprint, dt);
+      return;
+    }
+    const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
+    if (opponent) {
+      this.yaw = this.bossCamera.follow(camera, target, at, opponent, sprint, shakeX, shakeY, dt);
+      return;
+    }
+    const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
+    const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
+    // Lift the pair above the waiting room's panel.
+    if (subject.gathering) { pair.x += 1.5 * sin; pair.z += 1.5 * cos; }
+    const lift = me.leap?.arc.feathered ? .94 * Math.max(0, at.y - .95) : 0;
+    desired.set(at.x + pair.x + away * sin, (height - .35 * sprint) * pair.range + .85 * lift, at.z + pair.z + away * cos);
+    let followRate = 7, aimRate = 10;
+    if (this.returning > 0) {
+      // Ease the eye and its target back together as the fighter approaches the gift.
+      this.returning = Math.max(0, this.returning - dt);
+      followRate = aimRate = 7 * smoothstep(1 - this.returning, 0, .45);
+    }
+    camera.position.lerp(desired, -Math.expm1(-dt * followRate));
+    // Keep the user's orbit and lead the runner in the direction of travel.
+    const running = 1.05 * sprint / Math.max(sprintSpeed, speed);
+    // Frame the back of the firing lane above the controls, even on phones.
+    const ahead = lead * pair.range + .75 * sprint + (this.range && me.has("wheellock") ? 2.2 : 0);
+    desired.set(at.x + pair.x - ahead * sin + running * velocity.x + shakeX, aim + lift + shakeY,
+      at.z + pair.z - ahead * cos + running * velocity.y);
+    target.lerp(desired, -Math.expm1(-dt * aimRate));
+    camera.lookAt(target);
+  }
+  // Favor the local fighter and back away until the partner fits as well.
+  private framePair({ at, partner }: Subject, sin: number, cos: number, dt: number) {
+    const { frame, stage: { camera } } = this, dx = partner ? partner.at.x - at.x : 0, dz = partner ? partner.at.z - at.z : 0;
+    const together = !!partner && Math.hypot(dx, dz) < (this.pair > .5 ? pairReach + 2.5 : pairReach);
+    this.pair = partner ? damp(this.pair, together ? 1 : 0, 2.1, dt) : 0;
+    const lean = .43 * this.pair;
+    frame.x = lean * dx;
+    frame.z = lean * dz;
+    // Partner's offset from the new center, across the screen and into it.
+    const across = Math.abs((1 - lean) * (dx * cos - dz * sin)) + 1.1, into = Math.abs((1 - lean) * (dx * sin + dz * cos)) + 1.1;
+    const tangent = Math.tan(degToRad(camera.fov / 2)) / camera.zoom;
+    const fit = Math.max(across / (.80 * tangent * camera.aspect), .79 * into / (.72 * tangent)) / keeperRange;
+    frame.range = 1 + this.pair * (clamp(fit, 1, widestPair) - 1);
+    return frame;
+  }
+}

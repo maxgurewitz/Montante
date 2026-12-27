@@ -6,6 +6,7 @@ import type { Blow } from "../sever";
 import { destroy, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, fighterOf, type Fighter } from "./fighter";
+import { drawBlood } from "./gifts";
 import { hurtFighter, resolveMovingBoss, separateKnocked } from "./harm";
 import { bossPrey } from "./hunt";
 import { posed } from "./posing";
@@ -87,6 +88,7 @@ function fall() {
   const { by, strike, skin, point, normal, constant, travel, speed, edgeFraction, edgeSide } = Dying.of(chimera);
   const blow: Blow = { point: point.clone(), plane: new Plane(normal.clone(), constant), sweep: [], travel: travel.clone(),
     speed, edgeFraction, edgeSide };
+  drawBlood(by);
   fx.chimeraFell(by, blow, skin, ChimeraPose.of(chimera).velocity.clone(), strike);
   destroy(chimera);
   finishBossEncounter("chimera", at);
@@ -104,7 +106,7 @@ export function woundChimera(hit: BossContact, damage: number, blow: Blow, a: Tr
     const { point, plane: { normal, constant }, travel, speed, edgeFraction, edgeSide } = blow;
     Run.of(arena).kills++;
     Dying.add(chimera, { by, strike, skin, point, normal, constant, travel, speed, edgeFraction, edgeSide });
-  }
+  } else if (fallen !== undefined) drawBlood(by);
   fx.chimeraWound(by, { skin, cut, blow, damage, strike, source, fallen, dead });
   return fallen;
 }

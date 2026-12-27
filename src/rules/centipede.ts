@@ -7,6 +7,7 @@ import { destroy, nth, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { anyoneStanding, everyFighter, fighterOf } from "./fighter";
 import { bodyRadius } from "./footing";
+import { drawBlood } from "./gifts";
 import { hurtFighter } from "./harm";
 import { bossPrey } from "./hunt";
 import { posed } from "./posing";
@@ -92,6 +93,7 @@ export function strikeCentipede(hit: SegmentHit, damage: number, blow: Blow, a: 
   const outcome = rig.damage(hit, damage, blow, source === "blast" ? undefined : strike, source);
   if (!outcome) return;
   const { split, killed } = outcome, over = rig.dead;
+  if (killed) drawBlood(by);
   if (over) Run.of(arena).kills++;
   fx.centipedeStruck(by, { ring, skin, blow, a, b, damage, strike, source }, { ...outcome, bodies: rig.bodies.length, over });
   fx.shake(by, split || killed ? .16 : .069);

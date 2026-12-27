@@ -128,8 +128,9 @@ export class Stage {
     this.vignette.style.opacity = String(this.lastVignette);
   }
 
+  // Returns how much standing grass was in the way.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
-    if (this.meadow?.root.visible) this.meadow.grid.press(at, vx, vz, radius, weight, this.clock);
+    return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {

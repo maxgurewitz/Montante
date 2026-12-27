@@ -19,9 +19,9 @@ export interface Screen {
   posed: Parameters<typeof watchPoses>[0];
   // The newest tick has been played, and its game is entered.
   shown(): void;
-  // A better guess replaced this tick. Whatever stood elsewhere a moment ago
-  // should glide to its new place, not jump.
-  corrected?(before: Game, after: Game): void;
+  // The newest tick is about to be played again, with a better guess. Whatever
+  // stood elsewhere a moment ago should ease to its new place, not jump.
+  again?(): void;
 }
 
 export interface Session {
@@ -78,8 +78,6 @@ const longestGuess = 40;
 export class SharedSession implements Session {
   readonly game = new Game();
   private readonly verified = new Game();
-  // The predicted game as it was before the latest news.
-  private readonly former = new Game();
   readonly cues: CueLog;
   private readonly mine = new Map<number, Input>();
   // What the guess in the predicted game assumed about the partner.
@@ -178,6 +176,7 @@ export class SharedSession implements Session {
     }
     this.news = [];
     if (!right || this.playedTo < this.confirmedTo) this.replay();
+    else cues.resume();
     cues.flush();
     cues.settle(this.confirmedTo);
   }
@@ -188,12 +187,11 @@ export class SharedSession implements Session {
     this.askAfresh();
   }
   private replay() {
-    const { game, former, verified, screen } = this, until = this.playedTo;
-    former.copy(game);
+    const { game, verified, screen } = this, until = this.playedTo;
+    screen.again?.();
     game.copy(verified);
     this.playedTo = this.confirmedTo;
     while (this.playedTo < until) this.predict(this.mine.get(this.playedTo) ?? idle(), this.playedTo === until - 1);
-    if (until >= this.confirmedTo) screen.corrected?.(former, game);
     game.enter();
     screen.shown();
   }

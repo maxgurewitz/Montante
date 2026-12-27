@@ -40,7 +40,7 @@ function traceStep(f: Fighter, from: Matrix4, to: Matrix4, dt: number) {
   finish.c.setFromMatrixPosition(to);
   finish.a.copy(start.a);
   finish.b.copy(start.c);
-  fx.blade(f.id, start.a, start.b, finish.c, finish.b, whirl ? whirl.direction * whirl.weight : 0);
+  fx.blade(f.id, start.a, start.b, finish.c, finish.b, whirl ? whirl.direction * whirl.weight : 0, dt);
   const falling = special && !sword.slamImpact;
   const radius = falling ? slamRadius(lastArc(f).peak) : 0, reach = radius * slamDamageFraction;
   let impact: Vector3 | undefined;

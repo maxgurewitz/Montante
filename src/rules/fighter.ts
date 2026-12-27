@@ -8,7 +8,7 @@ import type { SwordPosture } from "../chimeraTactics";
 import type { Entity } from "./ecs";
 import { nth, within } from "./ecs";
 import { arena, Away, Belongings, BombBelt, BombCast, DizzyWalk, Downed, Drawing, Facing, Fallen, fighterAt, fighters, Footwork, Gait,
-  GiftWalk, Gloves, Gone, Ground, Health, HeavySteps, Knocked, LeapMemory, Leaping, Lift, lifts, living, partnerOf, place, Rage, Redirecting, Run,
+  GiftWalk, Gloves, Gone, Ground, Health, HeavySteps, Knocked, LeapMemory, Leaping, Lift, lifts, living, partnerOf, place, Rage, Redirecting, Refill, Run,
   Runner, seatOf, SlamWave, Staggered, Stance, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling, type GiftId, type Seat } from "./schema";
 
 export const maxHealth = 100;
@@ -24,8 +24,8 @@ export interface FighterCues {
   featherBeat(who: Entity): void;
   windup(who: Entity): void;
   swing(who: Entity, slam: boolean, carry: number, side: number): void;
-  // The blade crossed this much air: its heel and tip before and after.
-  blade(who: Entity, heel: Vector3, tip: Vector3, nextHeel: Vector3, nextTip: Vector3, spin: number): void;
+  // The blade crossed this much air in `dt`: its heel and tip before and after.
+  blade(who: Entity, heel: Vector3, tip: Vector3, nextHeel: Vector3, nextTip: Vector3, spin: number, dt: number): void;
   slam(who: Entity, at: Vector3, tip: Vector3, radius: number, reach: number): void;
   bump(who: Entity, tree: boolean, strength: number): void;
   hurt(who: Entity, lost: number, heavy: boolean, launched: boolean, from: Vector3, travel: Vector3): void;
@@ -152,6 +152,7 @@ export class Fighter {
   get giftWalk() { return GiftWalk.get(this.id); }
   // The keeper's lift that came up for this fighter.
   get lift() { return Lift.get(nth(lifts, this.seat)); }
+  get refill() { return Refill.get(this.id); }
   get slamWave() { return SlamWave.get(this.id); }
 
   // Put the skeleton back as it stood at the end of the last tick.

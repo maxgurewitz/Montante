@@ -10,6 +10,7 @@ import type { Blow } from "./sever";
 import type { CentipedeWound } from "./rules/centipede";
 import { nth, type Entity } from "./rules/ecs";
 import { fx } from "./rules/effects";
+import { drawBlood } from "./rules/gifts";
 import { centipede, CentipedeEntrance, Crawler as CrawlerBody, crawlers, Facing, Health, Lunging, Pack, PartOf, Position, Ring, rings,
   type CrawlerRow } from "./rules/schema";
 import { wood } from "./rules/wood";
@@ -930,7 +931,9 @@ export class CentipedeBoss {
       const center=this.here.lerpVectors(ring.shell.position,next.shell.position,.5);
       // Direct kills already return blood from the killing blow. A child
       // that falls with the original returns it from just its first burst.
-      fx.centipedeSpill(event,center,ring.yaw,event==="broodBurst" && i===0);
+      const returns=event==="broodBurst" && i===0;
+      if(returns)drawBlood();
+      fx.centipedeSpill(event,center,ring.yaw,returns);
       if(b.head.original)fx.centipedeSound("burst",center);
       else if(soloDeath)fx.centipedeSound("childBurst",center);
     }

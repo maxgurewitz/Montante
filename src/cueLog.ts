@@ -22,6 +22,9 @@ export class CueLog {
   // Before each pass over ticks that have been played before.
   begin() { for (const entry of this.shown) entry.claimed = entry.confirmed; }
 
+  // The guess was right, and will not be played again. Its cues are taken.
+  resume() { for (const entry of this.shown) entry.claimed = true; }
+
   hear(tick: number, confirmed: boolean, name: CueName, args: readonly unknown[]) {
     if (!confirmed && official.has(name)) return;
     const who = typeof args[0] === "number" ? args[0] : 0;

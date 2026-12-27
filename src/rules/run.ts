@@ -18,7 +18,7 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ still: boolean; aimLead: number; aimHeight: boolean; smallBlast: boolean; wheel: boolean; rearStep: boolean }>;
+  study?: Partial<{ still: boolean; aimLead: number; aimHeight: boolean; smallBlast: boolean; wheel: boolean; rearStep: boolean; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
 }

@@ -103,7 +103,7 @@ function detonate(f: Fighter, slot: number, center: Vector3, strike: number) {
     }
     const { blow, patch } = blastBlow(center, hit.point);
     damageEnemy(e, f, dx, dz, blow, bombDamage,
-      { skin: bones.findIndex(bone => bone.node.children[0] === hit.mesh), a: patch, b: patch, depth: bombDamage, ranged: { strike } });
+      { skin: bones.findIndex(bone => bone.node.children[0] === hit.mesh), a: patch, b: patch, depth: bombDamage, strike });
   }
   // The rig throws back whatever the blast only shook.
   for (const hit of livingCentipede()?.blastContacts(center, radius, staggerRadius) ?? []) {
@@ -227,7 +227,7 @@ function shoot(e: Entity, f: Fighter, point: Vector3, direction: Vector3, strike
   const { bones } = poseEnemy(e), hit = blastContact(bones, point, { radius: 2, staggerRadius: 2 });
   const { blow, patch } = ballBlow(direction, hit?.point ?? point.clone()), { damage } = pistolStats;
   const skin = hit ? bones.findIndex(bone => bone.node.children[0] === hit.mesh) : 0;
-  damageEnemy(e, f, blow.travel.x, blow.travel.z, blow, damage, { skin, a: patch, b: patch, depth: damage, ranged: { strike, slamStagger: true } });
+  damageEnemy(e, f, blow.travel.x, blow.travel.z, blow, damage, { skin, a: patch, b: patch, depth: damage, strike, slamStagger: true });
 }
 
 // ---- The ring of pressure that a slam sends along the ground

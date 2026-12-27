@@ -963,7 +963,7 @@ export class Figure {
     this.stride.posedAt = time;
     if (this.acidMouth) {
       this.poseVulture(time);
-      this.finishPose(time);
+      if (!this.finishLater) this.finishPose(time);
       return;
     }
     this.archer?.beginPose(time,a,this.lastPose);
@@ -973,10 +973,11 @@ export class Figure {
       this.handStone.visible = this.throwPhase >= .14 && this.throwPhase < monkeyThrow.release;
       if (this.throwPhase >= 0) this.poseStoneThrow(this.throwPhase);
     }
-    this.finishPose(time);
+    if (!this.finishLater) this.finishPose(time);
   }
   // What the screen adds to a pose, whether it was struck here or by the rules:
   // an open mouth, and fur that lags behind the skin.
+  finishLater = false;
   finishPose(time: number) {
     if (this.callGape) this.openMouth();
     for (const spring of this.fur) spring.update(time);

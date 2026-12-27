@@ -1,5 +1,5 @@
 import type { Vector3 } from "three";
-import { choice, entity, extend, fixed, flag, group, int, list, mat4, maybe, members, names, num, oneOf, optional, part, quat, sign,
+import { choice, entity, fixed, flag, group, int, list, mat4, maybe, members, names, num, oneOf, optional, part, quat, sign,
   struct, tiny, vec2, vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
 import { fixtureIds } from "./fixtures";
@@ -82,7 +82,7 @@ export const Run = component("Run", struct({
 }), arenas);
 
 export const Wave = component("Wave", struct({
-  number: int(), size: tiny(), queued: tiny(), spawnDelay: num(), packLead: num(), intermission: num(), arrivals: int(),
+  number: int(), size: tiny(), queued: tiny(), spawnDelay: num(), packLead: num(), intermission: num(),
   // The keeper is still in the clearing, before the run's first pack.
   opening: flag(),
   // When a fighter who still hasn't chosen a gift loses the chance.
