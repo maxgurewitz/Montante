@@ -6,6 +6,7 @@ import { enemyImageLoads } from "../enemyAtlases";
 import { Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
+import { buildRigs } from "../rules/rigs";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
 
@@ -32,6 +33,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
     surfaces.push(...creatureSurfaces(fig.bones));
     await paintLoadingProgress(60 + Math.round(12 * (form + 1) / bestiary.length));
   }
+  // The rules' own skeletons share the shapes that were just built.
+  for (const _ of buildRigs());
   programs.push(impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces));
   let prepared = 0;
   await Promise.all(programs.map(async task => {

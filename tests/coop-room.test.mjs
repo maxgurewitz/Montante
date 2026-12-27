@@ -1,17 +1,19 @@
 // Two browsers and a room, without the pictures: the real sessions and the
 // real match, with a slow line between them.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { brawler, openRules } from "./rules.support.mjs";
 
 let r, wire, SharedSession, Match;
 before(async () => {
   r = await openRules();
+  // How fast this machine is must not matter here.
+  mock.method(performance, "now", () => 0);
   wire = await r.load("/src/wire.ts");
   ({ SharedSession } = await r.load("/src/session.ts"));
   ({ Match } = await r.load("/server/room.ts"));
 });
-after(() => r.close());
+after(() => { mock.restoreAll(); return r.close(); });
 
 const step = 1 / 60, save = { version: 1, seed: 99, wave: 3, stage: "fight", kills: 8, health: 100, owned: ["gale-gloves"], defeated: [], partner: { health: 100, owned: ["cinder-bombs"] } };
 // One browser. `lag` is how many ticks a message is on its way.
@@ -99,6 +101,44 @@ test("what the player does shows at once, and the partner sees it a moment later
     if (!seen && place(b) > farStart + .01) seen = t;
   });
   assert.ok(seen >= 3 && seen < 14, `the partner saw it after ${seen} ticks`);
+  settle(room);
+});
+
+test("a trembling thumb is not news, but a turn of the stick is", () => {
+  const room = open(), [a, b] = room.pair;
+  let t = 0, turn = 0;
+  a.hand = () => { t++; const way = turn + .02 * Math.sin(t); return { ...r.idle(), x: .8 * Math.cos(way), z: .8 * Math.sin(way) }; };
+  run(room, 1);
+  const before = b.moved;
+  run(room, 2);
+  // Only an enemy that came in from outside the partner's picture.
+  assert.ok(b.moved - before < 10, `${b.moved - before} replays`);
+  const place = p => { p.session.game.enter(); return r.fighterIn(0).at.z; }, z = place(b);
+  turn = Math.PI / 2;
+  run(room, 1);
+  assert.ok(place(b) > z + 1, "the partner sees a real turn");
+  settle(room);
+});
+
+test("a slow device puts its guesses right less often, and is still right", t => {
+  const room = open(), [a, b] = room.pair;
+  let way = 0, clock = 0;
+  // The partner never walks the same way twice.
+  a.hand = () => { way += .3; return { ...r.idle(), x: Math.cos(way), z: Math.sin(way) }; };
+  run(room, 1);
+  const quick = b.moved;
+  run(room, 2);
+  assert.ok(b.moved - quick > 110, "a quick one keeps up with every tick");
+  // Every look at the clock finds it 20 ms on, as if each replay took that long.
+  const real = performance.now;
+  performance.now = () => clock += 20;
+  t.after(() => { performance.now = real; });
+  const slow = b.moved;
+  run(room, 2);
+  assert.ok(b.moved - slow > 25 && b.moved - slow <= 60, `${b.moved - slow} replays in 120 frames`);
+  assert.ok(b.session.ahead < 20);
+  performance.now = real;
+  run(room, .1);
   settle(room);
 });
 

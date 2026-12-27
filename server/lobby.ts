@@ -1,6 +1,7 @@
 import "../src/rules/stableMath";
 import type { Checkpoint } from "../src/checkpoint";
 import { Block, type Game } from "../src/rules/ecs";
+import { buildRigs } from "../src/rules/rigs";
 import type { Seat } from "../src/rules/schema";
 import { parse, protocol, type Bytes, type FromRoom, type Presence, type ToRoom } from "../src/wire";
 import { Match } from "./room";
@@ -19,7 +20,12 @@ type Room = {
   match?: Match; save?: Checkpoint; emptyAt?: number;
 };
 export type Limits = { rooms: number; graceMs: number; emptyMs: number; silentMs: number; keepMs: number };
-export const limits: Limits = { rooms: 60, graceMs: 60_000, emptyMs: 600_000, silentMs: 15_000, keepMs: 3 * 86_400_000 };
+// One core carries about this many games at once when all of them are fighting.
+export const limits: Limits = { rooms: 20, graceMs: 60_000, emptyMs: 600_000, silentMs: 15_000, keepMs: 3 * 86_400_000 };
+
+// Build every skeleton before the first room opens, so that none of them has to
+// stop for one later.
+export function warmUp() { for (const _ of buildRigs()); }
 
 // No vowels, so a code never spells anything, and none that sound or look alike.
 const letters = "BCDFGHJKLMNPQRSTVWXZ";

@@ -97,6 +97,7 @@ function countLines() {
     close(...how) { for (const [id, line] of open) if (line === this.qa) open.delete(id); super.close(...how); }
   };
   const clock = performance.now.bind(performance);
+  window.qaClock = clock;
   window.qaSent = () => [...open].map(([id, line]) => id + ":" + line.sent);
   window.qaHeard = async want => {
     const until = clock() + 1000, behind = () => [...open].some(([id, line]) => line.heard < (want[id] ?? 0));

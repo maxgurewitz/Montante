@@ -60,6 +60,14 @@ export const idle = (): Input => ({ x: 0, z: 0, jump: false, view: plain, acts: 
 // A guess for a tick whose input hasn't come yet.
 export const repeat = ({ x, z, jump, sight, view }: Input): Input => ({ x, z, jump, sight, view, acts: [] });
 
+// A thumb is never quite still. Each tremble would tell the partner's browser
+// that it guessed wrong, so keep to the last heading until this one is new.
+export function steady(input: Input, { x, z }: Input): Input {
+  const size = Math.hypot(input.x, input.z), before = Math.hypot(x, z);
+  if (!size || !before || (size > .999) !== (before > .999) || Math.hypot(input.x - x, input.z - z) > .035) return input;
+  return { ...input, x, z };
+}
+
 // Both machines must feed the rules the same bits, so a number is rounded
 // before it is used, not only before it is sent. There is only one zero.
 export const round = (n: number) => Math.fround(n) + 0;

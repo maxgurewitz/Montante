@@ -77,7 +77,7 @@ export interface EnemyCues extends ShotCues, AcidCues {
 // It stands in for every animal of that kind in every game. Whatever it was
 // doing last, it is dressed again from the rows before anyone looks at it.
 const rigs: Figure[] = [];
-const rigOf = (form: number) => rigs[form] ??= new Figure(true, form, true);
+export const rigOf = (form: number) => rigs[form] ??= new Figure(true, form, true);
 
 // Each animal's joints as they were last posed, so that asking twice in a tick
 // costs nothing. It also means that a blade meets the body where it was at the

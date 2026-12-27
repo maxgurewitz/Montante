@@ -40,9 +40,9 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 ### Playing the game from a script
 
-`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/falls.mjs` checks falling, reviving and restarting, `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion, and `tools/qa/coop-boss.mjs 5` puts both fighters in front of a boss. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
+`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/coop.mjs shots 5 5` starts one at a boss, `tools/qa/falls.mjs both` checks falling, reviving and restarting, and `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
-`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both saw the same fight. The third argument sets the network delay in milliseconds. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/server-load.mjs 3` fills three rooms with pretend players in real time and reports what each one costs.
+`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both browsers and the server hold exactly the same game. The third argument sets the network delay in milliseconds. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. `tools/qa/server-load.mjs 20` fills twenty rooms with pretend players in real time and reports what each one costs.
 
 ### Playing online with a friend
 
@@ -60,29 +60,46 @@ If a connection drops, the fighter stands translucent and safe while the other p
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `PORT`, `HOST` | Where to listen | `8787`, `0.0.0.0` |
-| `MAX_ROOMS` | Fights at once. Each needs about 170 MB and a tenth of a core | `4` |
+| `MAX_ROOMS` | Games at once. While everyone is fighting, one core carries about twenty. Each needs about 4 MB, on top of 150 MB for the server | `20` |
 | `ROOMS_DIR` | Where checkpoints are kept, for up to three days | `rooms/` |
 | `SITE_DIR` | The built game to serve | `dist-qa/` |
 
 To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=wss://your-server/play`.
 
-The same game code runs in both browsers and on the server:
+### How the game is put together
+
+There is one game state and one set of rules. The same state and the same inputs always give the same next state, bit for bit, on any machine.
 
 ```ts
-// Server, one worker for each room
-every(tick)  { simulate(enemies, boss, waves); followPlayers(motions) }
-every(50 ms) { send(both, { enemies, boss, wave, revival }) }
-on(deed)     { apply(deed); pass it to the partner }   // hits, bombs, felled trees, gifts
+// src/rules: no screen, no sound, no clock, no Math.random
+advance(inputs)                    // one tick of 1/60 s, on the game that was entered
 
-// Browser
-every(frame) {
-  simulate(me)                         // no waiting for the network
-  replay(partner, 100 ms behind)
-  steer(enemies, toward the server's)  // attacks begin when the server says so
-}
+// The state lies in columns, one slot of the same block for each game
+const Health = component("Health", struct({ left: num(), most: num() }), bodies)
+game.enter(); game.save(); game.load(bytes); game.copy(other); game.hash()
+
+// Alone (src/session.ts)
+every(tick) { advance([input]); draw() }                         // never needs a server
+
+// Together, in each browser: two copies of the game
+every(tick)      { send(input); advance(predicted, [mine, guess(partner)]); draw() }
+on(news)         { advance(verified, news.inputs)                // what the room says counted
+                   if (guess was wrong) { predicted.copy(verified); replay to now } }
+
+// The room (server/room.ts)
+every(tick) { inputs = whatever arrived, or the last movement again
+              advance(inputs); send(both, inputs) }              // its state is the right one
+every(60 ticks) { send(hash) }                                   // on a mismatch: the whole state
 ```
 
-Each browser decides what its own fighter hits and what hits them, judged by what that player saw. The server decides everything else. That keeps the sword responsive, but a modified browser could cheat, so don't treat results as proof of anything.
+The room decides the order of inputs and plays the same rules, so it alone knows what really happened. A browser shows the player's own moves at once by playing ahead, and puts itself right when the partner did something else. Only inputs cross the line, about 3 KB a second.
+
+Four things keep the copies identical. Rules must follow them:
+
+- `src/rules/stableMath.ts` replaces the functions of `Math` that browsers round differently. It has to be imported first.
+- Dice belong to an entity: `roll(entity)`.
+- Everything that matters from one tick to the next lives in a component. A skeleton holds nothing between ticks. `src/view` can read the state, but never writes it.
+- Sights and sounds are cues: `fx.landed(who, travel)`. A cue from a guess can be taken back. Kills, waves and checkpoints wait until the room has confirmed them.
 
 ### Writing fairy dialogue
 

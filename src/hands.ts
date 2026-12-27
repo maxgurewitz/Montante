@@ -70,7 +70,8 @@ export class Hands {
     const { acts } = this, score = this.score?.();
     this.acts = [];
     let sight: number | undefined;
-    if (this.me()?.has("wheellock")) {
+    // The bearing changes with every step, and only a drawn pistol follows it.
+    if (this.me()?.pistol) {
       const mouse = this.pointing?.(), at = mouse ?? controls.blade;
       if (at.lengthSq() > (mouse ? 64 : .04)) sight = this.eyes.heading(at.x, at.y);
     }

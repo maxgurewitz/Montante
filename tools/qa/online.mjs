@@ -34,9 +34,11 @@ export async function openPair({ lag = 40, width = 640, height = 360, scale = 1,
   const rooms = await hostRooms({ lag, env, dir }), site = await serve(`
 { const { SharedSession: Shared } = await import("/src/session.ts"), { stray, replay } = Shared.prototype;
   let strays=0, replays=0, played=0, longest=0;
+  const spent=[];
   Shared.prototype.stray=function(){strays++;const {game}=this;console.warn("stray at",this.confirmedTo);return stray.call(this);};
-  Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);return replay.call(this);};
-  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,strays,replays,played,longest};};
+  Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);const from=qaClock();try{return replay.call(this);}finally{spent.push(qaClock()-from);}};
+  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,strays,replays,played,longest,
+    replayMs:[.5,.95,1].map(q=>+(spent.slice().sort((a,b)=>a-b)[Math.min(spent.length-1,Math.floor(spent.length*q))]??0).toFixed(1))};};
   window.qaLine=on=>party.sleep(!on);
 }
 ` + (draw ? "" : blind) + extra), browser = await launch();

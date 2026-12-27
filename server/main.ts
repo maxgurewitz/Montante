@@ -32,10 +32,11 @@ let parcels: { at: number; deliver(): void }[] = [];
 const carry = (deliver: () => void) => { if (lagMs) parcels.push({ at: virtual + lagMs, deliver }); else deliver(); };
 
 // ---- The games. The build made one file of the shared rules and the lobby.
-const { Lobby, limits } = await import(join(root, "dist-server/lobby.js")) as typeof import("./lobby");
+const { Lobby, limits, warmUp } = await import(join(root, "dist-server/lobby.js")) as typeof import("./lobby");
 const lobby = new Lobby(keeper, now, {
   ...limits, rooms: number("MAX_ROOMS", limits.rooms), graceMs: number("GRACE_MS", limits.graceMs), emptyMs: number("EMPTY_MS", limits.emptyMs),
 }, files);
+warmUp();
 const tickMs = 1000 / 60;
 if (!stepped) {
   setInterval(() => lobby.tick(), 250);

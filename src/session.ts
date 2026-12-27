@@ -2,7 +2,7 @@ import { CueLog, type Play } from "./cueLog";
 import { advance } from "./rules/advance";
 import { Game } from "./rules/ecs";
 import { listen } from "./rules/effects";
-import { idle, looked, repeat, settle, type Input } from "./rules/input";
+import { idle, looked, repeat, settle, steady, type Input } from "./rules/input";
 import { watchPoses } from "./rules/posing";
 import { arena, Clock, type Seat } from "./rules/schema";
 import { setTime, step } from "./rules/time";
@@ -90,6 +90,9 @@ export class SharedSession implements Session {
   private playedTo = 0;
   private readonly slacks: number[] = [];
   private rate = 1;
+  private lastMine = idle();
+  // Seconds until this device has caught its breath after the last replay.
+  private tired = 0;
   // Waiting for the whole state, after joining or falling out of step.
   private lost = true;
   constructor(readonly seat: Seat, private readonly screen: Screen, private readonly send: (first: number, inputs: readonly Input[]) => void,
@@ -129,7 +132,8 @@ export class SharedSession implements Session {
   }
 
   frame(seconds: number) {
-    if (!this.lost) this.confirm();
+    this.tired = Math.max(0, this.tired - seconds);
+    if (!this.lost && !this.tired) this.confirm();
     if (this.lost) { this.look(); return; }
     this.pace();
     this.time += Math.min(longestFrame, seconds) * this.rate;
@@ -195,13 +199,16 @@ export class SharedSession implements Session {
     this.askAfresh();
   }
   private replay() {
-    const { game, verified, screen } = this, until = this.playedTo;
+    const { game, verified, screen } = this, until = this.playedTo, began = performance.now();
     screen.again?.();
     game.copy(verified);
     this.playedTo = this.confirmedTo;
     while (this.playedTo < until) this.predict(this.mine.get(this.playedTo) ?? idle(), this.playedTo === until - 1);
     this.look();
     screen.shown();
+    // Where this is slow, put a guess right a little later rather than have
+    // every frame wait for it.
+    this.tired = 2 * (performance.now() - began) / 1000;
   }
   private predict(input: Input, newest: boolean) {
     const { seat, game, cues, lastFrom } = this, guess = repeat(lastFrom[1 - seat]);
@@ -213,7 +220,7 @@ export class SharedSession implements Session {
     if (!ticks) { this.look(); return; }
     const first = this.playedTo, fresh: Input[] = [];
     for (let i = 0; i < ticks; i++) {
-      const input = settle(this.screen.read());
+      const input = this.lastMine = steady(settle(this.screen.read()), this.lastMine);
       fresh.push(input);
       this.mine.set(this.playedTo, input);
       this.screen.turn();

@@ -18,24 +18,23 @@ const server = await createServer({
 import { sampleWheel } from "/tools/sample_wheel.mjs";
 export async function recordWheel() {
   await combatReady;
+  const { renderer, camera } = stage;
   renderer.setAnimationLoop(null);
-  reset();
-  controls.reset();
-  ui("playing");
-  clock = 3;
-  player.set(7.5, 0, 8);
-  fairy.reset(player);
-  trees.update(player);
-  updateGround(player.x, player.z);
-  cameraYaw = hero.root.rotation.y = 0;
-  camera.position.copy(player).add(new T.Vector3(0, 8, 7));
-  camera.lookAt(player);
+  startRun("footwork");
+  const f = show.me, start = new Vector3(7.5, 0, 8);
+  change(() => { f.at.copy(start); f.run.before.copy(start); f.yaw = 0; });
+  cameraman.place(start, 0);
+  camera.position.copy(start).add(new Vector3(0, 8, 7));
+  camera.lookAt(start);
   camera.updateMatrixWorld();
-  side = 1;
-  velocity.set(0, 0);
-  const tick = () => { clock += 1 / 120; updateHero(1 / 120); };
-  for (let i = 0; i < 5; i++) tick();
-  return sampleWheel(hero, player.clone(), camera, tick, strike, () => swing);
+  // The study steps at 120 Hz and the game at 60. The rules' own skeleton is
+  // what a blade is judged by, so sample that.
+  // The camera stands still, but the stick aims from wherever the feet are.
+  const play = () => { session.advance(show.read()); f.recall(); cameraman.take(0, f.at); };
+  let half = false;
+  const tick = () => { if (half) play(); half = !half; };
+  for (let i = 0; i < 3; i++) play();
+  return sampleWheel(f.rig, start, camera, tick, hands.strike, () => f.swing);
 }`;
     },
   }],
