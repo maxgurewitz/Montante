@@ -18,7 +18,7 @@ function hit(swing,weight) {
   const state = {
     T, swing, health:50, hurt:0, unwinding:false, leavingFollowThrough:false, cutStart:.3, cutEnd:.66,
     side:1, spinTravel:0, rebound:false, slamUntil:0, gait:{}, player:new T.Vector3(), velocity:new T.Vector2(1,0),
-    hero:{root:new T.Object3D()}, pistol:undefined, knockdown:undefined, stagger:undefined, flight:undefined,
+    hero:{root:new T.Object3D()}, pistol:undefined, downed:false, knockdown:undefined, stagger:undefined, flight:undefined,
     HeavyStumble:class { plant(){} },
     offBalance:()=>false, clearBombCast(){}, stopWhirlwind(){}, releaseTurnPlant(){},
     catchFoot:()=>({foot:0,support:new T.Vector3()}),
