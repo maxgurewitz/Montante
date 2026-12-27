@@ -88,10 +88,12 @@ const liftStartsAt=.32, liftRattle=.018;
 // Allow a beat to find the undisturbed ground. A late music download must
 // never leave the lift waiting underground.
 const victoryHold=1.8, maxVictoryHold=3.5;
-const canvasDown=5.56;
+// Reach into the coat as the last crawl settles, draw the roll through the
+// opening, then swing it down to the ground and push it open.
+const unpacking={reach:4.80,grip:5.36,drawn:6.10,placed:7.00,open:8.31,present:8.16,presented:8.71};
 const packing={grip:.55,rolled:1.83,tuck:2.82,stowed:3.48,back:3.57,
   inside:5.50,close:5.58,shut:6.34,descend:6.40,buried:8.40};
-const offerReadyAt=7.09, reminderDelay=30;
+const offerReadyAt=8.53, emptyRetreatAt=9.82, reminderDelay=30;
 export type RewardCue="winch"|"latch"|"canvas"|"canvasPlace"|"canvasStow"|"bell"|"door";
 type Noise=(cue:RewardCue,at:T.Vector3,down:boolean)=>void;
 
@@ -217,7 +219,7 @@ export class BossRewards {
   get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
   get claimedItem(){return this.claimed;}
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
-  get guiding(){return this.retreat<0 && this.age>5.25;}
+  get guiding(){return this.retreat<0 && this.age>unpacking.placed-.31;}
   get descending(){return this.retreat>=packing.descend;}
   get finished(){return this.retreat>=packing.buried+.18;}
   get empty(){return this.choices.length===0;}
@@ -363,7 +365,7 @@ export class BossRewards {
     if(this.retreat>=0)this.retreat+=dt;
     else if(this.age>=offerReadyAt){
       this.offered=true;
-      if(this.empty && this.age>8.38){this.retreat=0;}
+      if(this.empty && this.age>emptyRetreatAt){this.retreat=0;}
     }
     if (collecting) {
       this.reminderUntil=0;
@@ -374,9 +376,9 @@ export class BossRewards {
     }
     // The roller clips both the luminous surface and its spill onto the cloth.
     // Fade the invitation during the walk to collect an item, or back in if interrupted.
-    const showing=this.age>=canvasDown && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
+    const showing=this.age>=unpacking.placed && this.retreat<0 && !collecting && !this.slots.some(slot=>slot.inHand);
     this.glowFade=T.MathUtils.damp(this.glowFade,showing ? 1 : 0,12,dt);
-    const pulse=.39+.045*Math.sin((this.age-canvasDown)*2.9);
+    const pulse=.39+.045*Math.sin((this.age-unpacking.placed)*2.9);
     this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
@@ -384,7 +386,9 @@ export class BossRewards {
     if((before<2.50 && this.age>=2.50)||(back<packing.buried && this.retreat>=packing.buried))this.noise("latch",this.opening,this.retreat>=0);
     if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
     if((before<2.72 && this.age>=2.72)||(back<packing.close && this.retreat>=packing.close))this.noise("door",this.opening,this.retreat>=0);
-    if(before<canvasDown && this.age>=canvasDown)
+    if(before<unpacking.grip && this.age>=unpacking.grip)
+      this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),false);
+    if(before<unpacking.placed && this.age>=unpacking.placed)
       this.noise("canvasPlace",this.root.localToWorld(this.clothSoundAt.set(-.5*clothWidth,.06,clothCenterZ)),false);
     if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
     this.pose();
@@ -407,9 +411,12 @@ export class BossRewards {
     // Two long pulls: the carriage slows for each weight transfer, then the
     // planted limbs propel the body through. Contacts share this displacement.
     const walk=traverse-.018*Math.sin(traverse*tau*2);
-    const sheet=ease(a,canvasDown,6.87)*(1-ease(b,packing.grip,packing.rolled));
-    const liftRoll=ease(b,packing.rolled,packing.tuck);
-    const working=ease(a,5.02,5.53)*(1-liftRoll);
+    const sheet=ease(a,unpacking.placed,unpacking.open)*(1-ease(b,packing.grip,packing.rolled));
+    // The roll leaves the coat along the path that later puts it away.
+    const stowing=b>packing.rolled && b<packing.back+.23;
+    const drawing=b<0 && a>unpacking.reach && a<unpacking.placed;
+    const liftRoll=b<0 ? 1-ease(a,unpacking.drawn,unpacking.placed) : ease(b,packing.rolled,packing.tuck);
+    const working=1-liftRoll;
     const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
     this.lift.pose(lift,open,trembling*liftRattle*Math.sin(a*47),a>=2.62 && b<packing.shut);
     // Release on the first visible upward travel past the initial ground shake.
@@ -427,14 +434,15 @@ export class BossRewards {
     }
     attr.needsUpdate=true;
     this.cloth.visible=sheet>.008;
-    this.roll.visible=walk>.94 && b<packing.stowed;
+    this.roll.visible=a>unpacking.grip && b<packing.stowed;
     const r=.050+.082*Math.sqrt(1-sheet);
     this.roll.position.set((sheet-.5)*clothWidth,.06+r,clothCenterZ);
     this.roll.scale.set(r,r,1);this.roll.rotation.set(0,0,-sheet*21);
-    this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,6.72,7.27)*(1-ease(b,0,packing.grip)),
-      this.keeperFloor,b>=0,b>packing.rolled && b<packing.back+.23 ? {
-        roll:this.roll,lift:liftRoll,feed:ease(b,packing.tuck,packing.stowed),
-        release:ease(b,packing.stowed,packing.back+.23),
+    this.keeper.pose(a,walk*keeperTravel,working,sheet,ease(a,unpacking.present,unpacking.presented)*(1-ease(b,0,packing.grip)),
+      this.keeperFloor,b>=0,stowing || drawing ? {
+        roll:this.roll,lift:liftRoll,
+        feed:drawing ? 1-ease(a,unpacking.grip,unpacking.drawn) : ease(b,packing.tuck,packing.stowed),
+        release:drawing ? 1-ease(a,unpacking.reach,unpacking.grip) : ease(b,packing.stowed,packing.back+.23),
       }:undefined);
     for(const {id,model,shadow,inHand,reveal,offset} of this.slots){
       model.visible=id!==this.claimed && this.cloth.visible;
