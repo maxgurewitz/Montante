@@ -28,6 +28,18 @@ export function readPose(joints: readonly Object3D[], out: Float64Array) {
   }
   return out;
 }
+// Put the joints back the way they were read. A turn past a right angle comes
+// back as other angles than it was given in, so set a root's yaw again before
+// anyone reads it.
+export function takePose(joints: readonly Object3D[], from: Float64Array) {
+  let k = 0;
+  for (const joint of joints) {
+    joint.position.set(from[k++], from[k++], from[k++]);
+    joint.quaternion.set(from[k++], from[k++], from[k++], from[k++]);
+    joint.scale.set(from[k++], from[k++], from[k++]);
+    joint.visible = from[k++] === 1;
+  }
+}
 
 // Called when a creature has been posed for the last time in a tick. The
 // screen listens during the newest tick only.

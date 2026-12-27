@@ -148,7 +148,8 @@ export class Fairy {
     this.figure.pose(0,0,0,0,0,0,false,1);
   }
 
-  beginHealing(shoulders: T.Object3D[], timeScale: number) {
+  // `duration` is how long she takes to reach the nearer shoulder.
+  beginHealing(shoulders: T.Object3D[], duration: number) {
     let nearest = Infinity;
     for (const shoulder of shoulders) {
       const side = shoulder.name === "arm-left" ? -1 : 1;
@@ -169,7 +170,6 @@ export class Fairy {
       const distance = start.length();
       if (distance >= nearest) continue;
       nearest = distance;
-      const duration = timeScale * T.MathUtils.clamp(.36 + .13 * distance, .38, .78);
       this.touch = { surface: mesh, torso: shoulder.parent!, side, offset, start, duration, age: 0 };
     }
   }

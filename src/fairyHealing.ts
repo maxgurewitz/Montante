@@ -1,9 +1,8 @@
 import * as T from "three";
 import type { Fairy } from "./fairy";
+import { fairyFlight, type FairyRefill } from "./fairyRefill";
 
 type GlintAnchor = { joint: T.Object3D; offset: T.Vector3 };
-const healingTimeScale = 2.5;
-const refillSeconds = { wave: .85 * healingTimeScale, boss: 1 * healingTimeScale };
 
 // The first glint stays on her fingertips. The others travel from there to
 // points on the animated fighter, catching on his armor before lifting away.
@@ -15,7 +14,7 @@ export class FairyHealing {
   private readonly centers: T.InstancedBufferAttribute;
   private readonly point = new T.Vector3();
   private readonly shoulders: T.Object3D[];
-  private refill?: { from: number; to: number; duration: number; elapsed: number };
+  private active = false;
 
   constructor(private fairy: Fairy, fighter: T.Group) {
     this.source = { value: fairy.contactPoint };
@@ -101,32 +100,16 @@ export class FairyHealing {
     this.source.value = fairy.contactPoint;
   }
 
-  get active() { return !!this.refill; }
-
-  start(from: number, to: number, encounter: keyof typeof refillSeconds) {
-    if (from <= 0 || from >= to || this.active) return;
-    this.refill = { from, to, duration: refillSeconds[encounter], elapsed: 0 };
-    this.fairy.beginHealing(this.shoulders, healingTimeScale);
-  }
-
-  // Blood can arrive while the fairy is healing the last kill of a wave.
-  // Shift the refill by the vitality already received so neither source is lost.
-  credit(amount: number) {
-    if (this.refill) {
-      this.refill.from += amount;
-      this.refill.to += amount;
+  // Called each frame with the fighter's refill, if there is one. She sets off
+  // when it begins, and the glints spread once her hand has reached a shoulder.
+  show(refill: Pick<FairyRefill, "phase"> | undefined) {
+    if (!refill) { if (this.active) this.finish(); return; }
+    if (!this.active) {
+      this.active = true;
+      this.fairy.beginHealing(this.shoulders, fairyFlight);
     }
-  }
-
-  update(contactSeconds: number): number | undefined {
-    const refill = this.refill;
-    if (!refill || contactSeconds <= 0) return;
-    refill.elapsed += contactSeconds;
-    const phase = Math.min(1, refill.elapsed / refill.duration);
-    if (phase === 1) {
-      this.finish();
-      return refill.to;
-    }
+    const { phase } = refill;
+    if (!phase) return;
     this.light.value = T.MathUtils.smoothstep(phase, 0, .12) * (1 - T.MathUtils.smoothstep(phase, .77, 1));
     this.sparks.material.uniforms.phase.value = phase;
     this.sparks.visible = true;
@@ -142,11 +125,10 @@ export class FairyHealing {
       this.centers.setXYZ(i + 1, this.point.x, this.point.y, this.point.z);
     }
     this.centers.needsUpdate = true;
-    return T.MathUtils.lerp(refill.from, refill.to, T.MathUtils.smoothstep(phase, 0, 1));
   }
 
   finish() {
-    this.refill = undefined;
+    this.active = false;
     this.light.value = 0;
     this.sparks.visible = false;
     this.fairy.endHealing();

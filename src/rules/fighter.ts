@@ -36,6 +36,8 @@ export interface FighterCues {
   rage(who: Entity, tier: number): void;
   // The blade met something: flesh, shell or bark.
   cut(who: Entity, blow: Blow, lethal: boolean, first: boolean): void;
+  // The player began a stroke. The fairy need not explain how any more.
+  attacked(who: Entity): void;
   shake(who: Entity, strength: number): void;
 }
 

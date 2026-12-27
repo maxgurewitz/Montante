@@ -1,13 +1,13 @@
 import * as T from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { liftLighting } from "./liftLighting";
+import { liftRadius, liftRoof } from "./keeperVisit";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+export { liftRadius, liftRoof };
 const tau = Math.PI*2;
 const shellRadius = 1.00;
 const opening = .65;
-export const liftRadius = 1.19;
-export const liftRoof = 2.68;
 const soilSegments = 96;
 // Circumscribe the round opening so even the chords cover its edge at touchdown.
 const soilRadius = liftRadius / Math.cos(Math.PI / soilSegments);

@@ -1,3 +1,4 @@
+import { jetFlight, jetTurnsAt, returningJets, vitalityPerJet } from "./bloodReturn";
 import { decayShader, decayUniforms } from "./decaySurface";
 import { dayNight, daylightShader } from "./dayNight";
 import { killFlash, unaccented, killGrade } from "./killFlash";
@@ -262,8 +263,6 @@ type ReturnArc = {
   radius:number; heal:number;
 };
 const dropsPerJet = 3;
-const returningJets = 4;
-const vitalityPerKill = 3;
 type Drop = { p:T.Vector3; v:T.Vector3; radius:number; deposit:number; arc?:ReturnArc };
 type Pool = { p: T.Vector3; area: number; shown: number; yaw: number };
 
@@ -407,7 +406,7 @@ export class BloodSpill {
       sideways.y = .58 + .13 * lane;
       for (let j = 0; j < dropsPerJet; j++) {
         const drop = this.drops[first + j];
-        const turnAt = .14 + .022 * lane + .014 * j, duration = .54 + .091 * lane + .027 * j;
+        const turnAt = jetTurnsAt(lane, j), duration = jetFlight(lane, j);
         drop.v.y = Math.max(drop.v.y, 2.6 + .23 * lane);
         drop.p.y = Math.max(drop.p.y, groundY + .05);
         drop.radius = Math.max(.033, drop.radius * 1.43);
@@ -416,7 +415,7 @@ export class BloodSpill {
         const tangent = drop.v.clone();
         tangent.y -= 9.8 * turnAt;
         const control = start.clone().addScaledVector(tangent, duration / 3);
-        drop.arc = { start, control, curl: sideways, turnAt, duration, radius: drop.radius, heal: j === 0 ? vitalityPerKill / returningJets : 0 };
+        drop.arc = { start, control, curl: sideways, turnAt, duration, radius: drop.radius, heal: j === 0 ? vitalityPerJet : 0 };
         this.returning++;
       }
     }

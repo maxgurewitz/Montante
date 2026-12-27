@@ -14,7 +14,8 @@ export class SplatResolve {
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, private readonly fighter: THREE.Object3D,
+  // The flash of a kill spreads from this fighter.
+  constructor(private readonly renderer: THREE.WebGLRenderer, public fighter: THREE.Object3D,
     private readonly atmosphere: Atmosphere) {
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type: renderer.extensions.has("EXT_color_buffer_float")

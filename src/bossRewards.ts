@@ -1,17 +1,17 @@
-import { chance } from "./chance";
 import { rewardWords } from "./fairyScript";
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
 import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
 import { graftSections, pointCenter, swordPoint } from "./greatsword";
+import { giftIds, giftZ, hatchZ, liftHeight, liftRadius, liftRoof, liftStartsAt, liftTremble, nearEdgeZ, offerReadyAt, packing, unpacking,
+  type GiftId, type KeeperVisit } from "./keeperVisit";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { pistolOnCloth } from "./wheellockModel";
 import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
-import { KeeperLift, liftRadius, liftRoof } from "./keeperLift";
+import { KeeperLift } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
-import { groundY } from "./world";
 import { clothWidth, clothLength, clothZ, clothCenterZ } from "./rewardCanvas";
 
 function displayBoots(){
@@ -62,38 +62,13 @@ export const rewards=[
   {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
   {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
-] as const;
-export type RewardId=typeof rewards[number]["id"];
-const pausedOffers:ReadonlySet<RewardId>=new Set(["berserker-armbands"]);
+] as const satisfies readonly {readonly id:GiftId}[];
+export type RewardId=GiftId;
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};
-export function drawRewards(owned:ReadonlySet<RewardId>, guaranteed?:RewardId){
-  const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
-  for(let i=remaining.length-1;i>0;i--){
-    const j=Math.floor(chance()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
-  }
-  const offer=remaining.slice(0,3);
-  const requested=guaranteed && remaining.find(item=>item.id===guaranteed);
-  if(requested && !offer.includes(requested))offer[Math.floor(chance()*offer.length)]=requested;
-  return offer;
-}
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 const ease=(t:number,a:number,b:number)=>T.MathUtils.smootherstep(t,a,b);
 const tau=2*Math.PI;
-const hatchZ=-1.53;
-const nearEdgeZ=clothZ+clothLength;
-const openingCanvasGap=1.75;
-export const openingDistance=nearEdgeZ+openingCanvasGap;
-export const openingLiftDistance=openingDistance-hatchZ;
-const liftStartsAt=.32, liftRattle=.018;
-// Allow a beat to find the undisturbed ground. A late music download must
-// never leave the lift waiting underground.
-const victoryHold=1.8, maxVictoryHold=3.5;
-// Reach into the coat as the last crawl settles, draw the roll through the
-// opening, then swing it down to the ground and push it open.
-const unpacking={reach:4.80,grip:5.36,drawn:6.10,placed:7.00,open:8.31,present:8.16,presented:8.71};
-const packing={grip:.55,rolled:1.83,tuck:2.82,stowed:3.48,back:3.57,
-  inside:5.50,close:5.58,shut:6.34,descend:6.40,buried:8.40};
-const offerReadyAt=8.53, emptyRetreatAt=9.82, reminderDelay=30;
+const reminderDelay=30;
 export type RewardCue="winch"|"latch"|"canvas"|"canvasPlace"|"canvasStow"|"bell"|"door";
 type Noise=(cue:RewardCue,at:T.Vector3,down:boolean)=>void;
 
@@ -183,12 +158,13 @@ function earthTexture(){
   tex.wrapS=tex.wrapT=T.RepeatWrapping;return tex;
 }
 
+// The lift, the keeper and what lies on the cloth, drawn from one fighter's
+// visit. The visit itself belongs to the rules.
 export class BossRewards {
   readonly root=new T.Group();
   readonly fairyMark=v();
   readonly itemMark=v();
   readonly opening=v();
-  choices:ReturnType<typeof drawRewards>=[];
   private readonly inventory=new Map<RewardId,{slot:RewardSlot;rotation:T.Quaternion}>();
   readonly keeper=new LiftKeeper();
   private readonly lift:KeeperLift;
@@ -199,30 +175,28 @@ export class BossRewards {
   private readonly clods:T.InstancedMesh;
   private readonly seeds:{angle:number;speed:number;size:number;delay:number}[]=[];
   private readonly dummy=new T.Object3D();
+  // The visit on show, and how far it had come when it was last drawn.
+  private showing="";
   private age=0;
-  private victoryElapsed?:number;
-  private holdingOpeningShot=false;
   private retreat=-1;
-  private offered=false;
+  private afterBoss=false;
+  private selectable=false;
+  private claimed?:RewardId;
+  // How far its noises have been heard. A moment that is played again after a
+  // wrong guess stays quiet.
+  private heard={age:0,retreat:-1,winch:-1};
   private reminderDue=offerReadyAt+reminderDelay;
   private reminderUntil=0;
-  private claimed?:RewardId;
-  private lastWinch=-1;
   private readonly textures:T.Texture[]=[];
   private readonly lamp:RewardLamp;
   private readonly glow={value:0};
   private glowFade=0;
   get soilRise(){return this.lift.soilRise;}
-  get groundFocus(){return this.victoryElapsed===undefined ? 0 : 1-ease(this.age,0,1.9);}
-  get waitingForOpeningLift(){return this.holdingOpeningShot;}
+  get groundFocus(){return this.afterBoss ? 1-ease(this.age,0,1.9) : 0;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/clothWidth+.5 : 0;}
-  get selectable(){return this.offered && this.retreat<0 && this.choices.length>0;}
-  get claimedItem(){return this.claimed;}
+  // Nobody has chosen for a while, so the fairy says what to do.
   get fairySpeaking(){return this.selectable && this.age<this.reminderUntil;}
-  get guiding(){return this.retreat<0 && this.age>unpacking.placed-.31;}
-  get descending(){return this.retreat>=packing.descend;}
-  get finished(){return this.retreat>=packing.buried+.18;}
-  get empty(){return this.choices.length===0;}
+  get choices(){return this.slots.map(slot=>rewards[giftIds.indexOf(slot.id)]);}
 
   cameraLandmarks(keeper:T.Vector3, landmarks:T.Vector3[]){
     this.keeper.root.getWorldPosition(keeper);
@@ -233,7 +207,7 @@ export class BossRewards {
     for(let i=0;i<2;i++)this.root.localToWorld(landmarks[i+1].set((i-.5)*clothWidth,.15,nearEdgeZ));
   }
 
-  constructor(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,terrain:T.Material,private readonly noise:Noise,preview?:RewardId,lampUniforms=rewardLampUniforms()){
+  constructor(terrain:T.Material,private readonly noise:Noise,lampUniforms=rewardLampUniforms()){
     this.root.name="The lift keeper";
     const bronze=new T.MeshStandardMaterial({color:0xa58251,roughness:.50,metalness:.42});
     const iron=new T.MeshStandardMaterial({color:0x393838,roughness:.81,metalness:.22});
@@ -278,7 +252,7 @@ export class BossRewards {
     const shadowTex=new T.CanvasTexture(shadeCanvas);this.textures.push(shadowTex);
     const shade=new T.MeshBasicMaterial({map:shadowTex,transparent:true,depthWrite:false});
     for(const choice of rewards){
-      const centerZ=choice.id==="grafted-point" ? .98 : 1.08;
+      const centerZ=giftZ(choice.id);
       const [width,length]=choice.footprint;
       // A fixed fringe of light keeps small offerings visible at the gameplay camera distance.
       const haloWidth=width+.22, haloLength=length+.22;
@@ -300,40 +274,22 @@ export class BossRewards {
       this.seeds.push({angle:i*2.39996,speed:.36+fract(i*.427)*1.15,size:.019+.052*fract(i*.619+.23),delay:fract(i*.753+.161)});
     }
     this.root.add(this.clods);
-    this.open(owned,position,yaw,preview);
+    this.root.updateMatrixWorld(true);
+    this.pose();
   }
-  openAtGameStart(owned:ReadonlySet<RewardId>,player:T.Vector3,facing:number,only?:RewardId) {
-    // The cloth extends back toward the fighter. Leave room to walk up
-    // to its nearest edge even if the player stays still through the reveal.
-    const forward=v(-Math.sin(facing),0,-Math.cos(facing));
-    const site=player.clone().addScaledVector(forward,openingDistance);
-    this.open(owned,site,facing,"sanguine-amethyst",only);
-    this.holdingOpeningShot=true;
-  }
-  openAfterBoss(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,offers?:readonly RewardId[]) {
-    this.open(owned,position,yaw,guaranteed,undefined,offers);
-    this.victoryElapsed=0;
-  }
-  open(owned:ReadonlySet<RewardId>,position:T.Vector3,yaw:number,guaranteed?:RewardId,only?:RewardId,offers?:readonly RewardId[]) {
-    this.victoryElapsed=undefined;
-    this.holdingOpeningShot=false;
-    this.age=this.reminderUntil=this.glowFade=this.glow.value=0;
-    this.retreat=this.lastWinch=-1;
-    this.offered=false;
-    this.claimed=undefined;
+  private open({at,yaw,offers}:KeeperVisit) {
+    this.glowFade=this.glow.value=this.reminderUntil=0;
     this.reminderDue=offerReadyAt+reminderDelay;
-    this.root.position.set(position.x,groundY,position.z);
+    this.heard={age:0,retreat:-1,winch:-1};
+    this.root.position.copy(at);
     this.root.rotation.y=yaw;
-    // A partner's lift carries what their own game drew for them.
-    this.choices=offers ? offers.flatMap(id=>rewards.find(item=>item.id===id && this.inventory.has(id)) ?? []) : only ? rewards.filter(item=>item.id===only && !owned.has(only) && this.inventory.has(only))
-      : drawRewards(owned,guaranteed);
     this.slots.length=0;
     for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
-    for(const [i,choice] of this.choices.entries()) {
-      const {slot,rotation}=this.inventory.get(choice.id)!;
-      slot.offset=(i+.5-this.choices.length/2)*2.24/this.choices.length;
+    for(const {gift,offset} of offers) {
+      const {slot,rotation}=this.inventory.get(gift)!;
+      slot.offset=offset;
       slot.inHand=false;
-      slot.model.position.set(slot.offset,.142,choice.id==="grafted-point" ? .98 : 1.08);
+      slot.model.position.set(offset,.142,giftZ(gift));
       slot.model.children[0].quaternion.copy(rotation);
       slot.shadow.scale.x=-1; // Recompute the cropped quad at its new canvas position.
       this.root.localToWorld(slot.mark.copy(slot.model.position));
@@ -343,36 +299,35 @@ export class BossRewards {
     this.root.localToWorld(this.opening.set(0,0,hatchZ));
     this.root.localToWorld(this.itemMark.set(0,.15,1.08));
     this.root.localToWorld(this.fairyMark.set(.68,1.09,1.12));
-    this.pose();
   }
   carry(slot:RewardSlot,hand:T.Vector3){
     slot.inHand=true;
     this.root.worldToLocal(slot.model.position.copy(hand));
     slot.shadow.visible=false;
   }
-  // How far this visit has come, for a player who joins in the middle of it.
-  get elapsed(){return this.age;}
-  get waiting(){return this.victoryElapsed!==undefined && this.age===0;}
-  // The partner has waited long enough. The keeper packs up without a choice.
-  withdraw(){if(this.selectable)this.retreat=0;}
-  select(id:RewardId,owned:Set<RewardId>){
-    if(!this.selectable || owned.has(id) || !this.choices.some(c=>c.id===id))return false;
-    owned.add(id);this.claimed=id;this.retreat=0;return true;
+  // Whoever was reaching for it turned away.
+  layBack(slot:RewardSlot){
+    if(!slot.inHand)return;
+    slot.inHand=false;
+    slot.model.position.set(slot.offset,.142,giftZ(slot.id));
+    slot.model.children[0].quaternion.copy(this.inventory.get(slot.id)!.rotation);
   }
-  update(dt:number,collecting=false,waitingForVictory=false){
-    if(this.victoryElapsed!==undefined && this.age===0){
-      this.victoryElapsed+=dt;
-      const hold=waitingForVictory ? maxVictoryHold : victoryHold;
-      if(this.victoryElapsed<=hold)return;
-      dt=Math.min(dt,this.victoryElapsed-hold);
-    }
-    const before=this.age,back=this.retreat;
-    this.age+=dt;
-    if(this.retreat>=0)this.retreat+=dt;
-    else if(this.age>=offerReadyAt){
-      this.offered=true;
-      if(this.empty && this.age>emptyRetreatAt){this.retreat=0;}
-    }
+
+  // Called each frame with the fighter's visit, if there is one. `collecting`
+  // says that they are on their way to a gift, and `ahead` is the time since
+  // the last tick.
+  show(visit:KeeperVisit|undefined,dt:number,collecting=false,ahead=0){
+    if(!visit){this.close();return;}
+    const {at,yaw,offers}=visit, name=[at.x,at.z,yaw,...offers.map(offer=>offer.gift)].join();
+    if(name!==this.showing){this.showing=name;this.open(visit);}
+    const heard=this.heard, before=heard.age, back=heard.retreat;
+    this.afterBoss=visit.arrival==="victory";
+    this.age=visit.waiting ? 0 : visit.age+ahead;
+    this.retreat=visit.retreat<0 ? -1 : visit.retreat+ahead;
+    this.selectable=visit.selectable;
+    this.claimed=visit.claimed;
+    heard.age=Math.max(before,this.age);
+    heard.retreat=Math.max(back,this.retreat);
     if (collecting) {
       this.reminderUntil=0;
       if(Number.isFinite(this.reminderDue))this.reminderDue=this.age+reminderDelay;
@@ -388,18 +343,17 @@ export class BossRewards {
     this.glow.value=this.glowFade>.001 ? this.glowFade*pulse : 0;
     const moving=this.retreat>=0 ? this.retreat>packing.descend && this.retreat<packing.buried-.15 : this.age>.13 && this.age<2.49;
     const beat=Math.floor((this.retreat>=0?this.retreat+8:this.age)/.48);
-    if(moving && beat!==this.lastWinch){this.lastWinch=beat;this.noise("winch",this.opening,this.retreat>=0);}
-    if((before<2.50 && this.age>=2.50)||(back<packing.buried && this.retreat>=packing.buried))this.noise("latch",this.opening,this.retreat>=0);
-    if(before<2.66 && this.age>=2.66)this.noise("bell",this.opening,false);
-    if((before<2.72 && this.age>=2.72)||(back<packing.close && this.retreat>=packing.close))this.noise("door",this.opening,this.retreat>=0);
-    if(before<unpacking.grip && this.age>=unpacking.grip)
-      this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),false);
-    if(before<unpacking.placed && this.age>=unpacking.placed)
+    if(moving && beat>heard.winch){heard.winch=beat;this.noise("winch",this.opening,this.retreat>=0);}
+    const reached=(t:number)=>before<t && heard.age>=t, packed=(t:number)=>back<t && heard.retreat>=t;
+    if(reached(2.50) || packed(packing.buried))this.noise("latch",this.opening,this.retreat>=0);
+    if(reached(2.66))this.noise("bell",this.opening,false);
+    if(reached(2.72) || packed(packing.close))this.noise("door",this.opening,this.retreat>=0);
+    if(reached(unpacking.grip))this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),false);
+    if(reached(unpacking.placed))
       this.noise("canvasPlace",this.root.localToWorld(this.clothSoundAt.set(-.5*clothWidth,.06,clothCenterZ)),false);
-    if(back<packing.grip && this.retreat>=packing.grip)this.noise("canvas",this.itemMark,true);
+    if(packed(packing.grip))this.noise("canvas",this.itemMark,true);
     this.pose();
-    if(back<packing.tuck && this.retreat>=packing.tuck)
-      this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),true);
+    if(packed(packing.tuck))this.noise("canvasStow",this.keeper.coatPocket(this.clothSoundAt),true);
   }
   private readonly keeperFloor=(x:number,z:number)=>{
     const footZ=this.keeper.root.position.z+z;
@@ -411,7 +365,7 @@ export class BossRewards {
   };
   private pose(){
     const a=this.age,b=this.retreat;
-    const lift=ease(a,liftStartsAt,2.51)*(1-ease(b,packing.descend,packing.buried));
+    const lift=liftHeight(a,b);
     const open=ease(a,2.72,3.60)*(1-ease(b,packing.close,packing.shut));
     const traverse=ease(a,3.24,5.54)*(1-ease(b,packing.back,packing.inside));
     // Two long pulls: the carriage slows for each weight transfer, then the
@@ -423,10 +377,7 @@ export class BossRewards {
     const drawing=b<0 && a>unpacking.reach && a<unpacking.placed;
     const liftRoll=b<0 ? 1-ease(a,unpacking.drawn,unpacking.placed) : ease(b,packing.rolled,packing.tuck);
     const working=1-liftRoll;
-    const trembling=ease(a,0,.15)*(1-ease(a,.45,.75))+Math.sin(lift*Math.PI)*.40;
-    this.lift.pose(lift,open,trembling*liftRattle*Math.sin(a*47),a>=2.62 && b<packing.shut);
-    // Release on the first visible upward travel past the initial ground shake.
-    if(lift>0 && this.lift.soilRise>liftRattle)this.holdingOpeningShot=false;
+    this.lift.pose(lift,open,liftTremble(a,lift),a>=2.62 && b<packing.shut);
     this.lamp.setLit(lift===1);
     this.keeper.root.position.set(0,this.lift.root.position.y+.132*(1-walk)+.030*walk,
       hatchZ+keeperCabinZ+walk*keeperTravel);
@@ -472,6 +423,8 @@ export class BossRewards {
     this.clods.count=count;this.clods.instanceMatrix.needsUpdate=true;
   }
   close(){
+    this.showing="";
+    this.selectable=false;
     this.lamp.setLit(false);
     this.root.removeFromParent();
   }

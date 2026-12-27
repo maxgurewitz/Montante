@@ -14,6 +14,17 @@ export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethy
 export type GiftId = typeof giftIds[number];
 // Still being worked on. They stay with whoever has them.
 export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
+// Up to three that aren't owned yet, one of which can be asked for.
+export function drawGifts(owned: { has(gift: GiftId): boolean }, dice: () => number, wanted?: GiftId) {
+  const left = giftIds.filter(gift => !owned.has(gift) && !pausedGifts.has(gift));
+  for (let i = left.length - 1; i > 0; i--) {
+    const j = Math.floor(dice() * (i + 1));
+    [left[i], left[j]] = [left[j], left[i]];
+  }
+  const offer = left.slice(0, 3);
+  if (wanted && left.includes(wanted) && !offer.includes(wanted)) offer[Math.floor(dice() * offer.length)] = wanted;
+  return offer;
+}
 
 export const liftRadius = 1.19, liftRoof = 2.68;
 export const hatchZ = -1.53, nearEdgeZ = clothZ + clothLength;

@@ -212,7 +212,7 @@ export const Drawing = component("Drawing", struct({
 // The keeper's fairy refills a fighter's health between waves.
 export const Refill = component("Refill", FairyRefill, fighters);
 // The amethyst draws blood back from each kill. It arrives a little at a time.
-export const DrawnBlood = component("DrawnBlood", struct({ kills: list(group({ at: num() }), 16) }), fighters);
+export const DrawnBlood = component("DrawnBlood", struct({ kills: list(group({ at: num() }), 16), drunk: num() }), fighters);
 // Walking to a gift, then putting it on.
 export const GiftWalk = component("GiftWalk", struct({
   gift: choice(...giftIds), stand: vec3(), mark: vec3(), elapsed: num(-1), claimed: flag(),
@@ -230,7 +230,7 @@ export const attackChoices = ["melee", "spit", "bow", "backhand", "stomp", "thro
 export type AttackChoice = typeof attackChoices[number];
 export const Enemy = component("Enemy", struct({
   form: tiny(), variant: int(), damage: num(), timer: num(), pace: num(), pursuit: num(),
-  ordinaryBeforeHeavy: tiny(), attackSide: sign(), prey: entity(), attacks: int(), lastMove: oneOf("backhand", "stomp"),
+  ordinaryBeforeHeavy: tiny(), attackSide: sign(), prey: entity(), lastMove: oneOf("backhand", "stomp"),
 }), enemies);
 export const Attacking = component("Attacking", struct({
   choice: choice(...attackChoices), cycle: num(), distance: num(), hit: flag(), heavy: oneOf("horn", "jaws", "acid"),
@@ -248,7 +248,7 @@ export class ReelingRow extends struct({
 export const Reeling = component("Reeling", ReelingRow, enemies);
 // A cut runs on for a few contact samples before the deepest one tells.
 export const Wounded = component("Wounded", struct({
-  by: entity(), age: num(), damage: num(), score: num(), skin: tiny(), strike: int(),
+  by: entity(), age: num(), damage: num(), score: num(), skin: tiny(),
   point: vec3(), normal: vec3(), constant: num(), travel: vec3(), speed: num(), edgeFraction: num(), edgeSide: num(),
 }), enemies);
 
@@ -310,9 +310,10 @@ export class SerpentChain extends struct({
 }) {}
 export const Spine = component("SerpentSpine", SerpentChain, chimeras);
 export const ChimeraBlow = component("ChimeraBlow", ChimeraImpact, chimeras);
+// Room for every joint that can flinch. The tail has ripples instead.
 export const Flinching = component("ChimeraFlinches", struct({
   of: list(group({ joint: tiny(), axis: vec3(), direction: vec3(), strength: num(), age: num(), rotation: quat(), offset: vec3(),
-    residualRotation: quat(), residualOffset: vec3() }), 16),
+    residualRotation: quat(), residualOffset: vec3() }), 23),
 }), chimeras);
 // The jaws or the claw at the last tick, to sweep from.
 export const Claw = component("ChimeraClaw", LionContact, chimeras);

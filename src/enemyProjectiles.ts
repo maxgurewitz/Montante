@@ -5,6 +5,8 @@ import { groundY } from "./world";
 import { AirWake } from "./airWake";
 import type { GroundDirt } from "./groundDirt";
 
+export { fighterContact, launchVelocity } from "./shotMotion";
+
 let stone: T.Mesh | undefined;
 export function throwStoneModel() {
   if (!stone) {
@@ -42,8 +44,7 @@ const fadeSeconds = 3;
 
 // One stone or arrow as it should appear now.
 export interface ShotView {
-  // The entity and its serial number, to tell a new shot from the last one.
-  readonly id: number;
+  // Tells a new shot from the last one that had its place.
   readonly serial: number;
   readonly kind: ProjectileKind;
   readonly at: T.Vector3;

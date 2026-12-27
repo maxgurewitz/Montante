@@ -1,13 +1,15 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type Mesh, type Object3D, type ShaderMaterial } from "three";
 import type { Figure } from "./figures";
-import type { RewardId, RewardSlot } from "./bossRewards";
+import type { BossRewards, RewardId, RewardSlot } from "./bossRewards";
 import type { BombBelt } from "./bombBelt";
+import { pointCenter } from "./greatsword";
+import { fitting, fittingTimes } from "./keeperVisit";
+import type { RunPose } from "./motion";
+import { amethystOnCloth } from "./swordAmethyst";
 
 type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs" | "wheellock";
-const ease=MathUtils.smootherstep, half=1.80, fastened=1.36;
-const gloveSetDown=.72, pressAt=fastened-.30;
-export const swordFitAt={"sanguine-amethyst":1.33,"grafted-point":1.30} as const;
-const cloakFastened=2.12, beltFastened=1.92;
+const ease=MathUtils.smootherstep;
+const {half,fastened,gloveSetDown,cloakFastened,beltFastened}=fitting, pressAt=fastened-.30;
 // Each shoe, glove and cuff is drawn on separately. Mark the start of the pull
 // so the recorded leather or metal settles as the animated hand finishes pressing.
 export const fittingCues={
@@ -17,8 +19,8 @@ export const fittingCues={
   "feather-cloak":[[1.05,"fitFeathers"],[cloakFastened,"fitClasp"]],
   "wheellock":[[.61,"fitSteelSlide"],[beltFastened-.16,"fitCord"],[beltFastened,"fitSteelSeat"]],
   "cinder-bombs":[[.61,"fitPots"],[beltFastened-.22,"fitCord"]],
-  "sanguine-amethyst":[[swordFitAt["sanguine-amethyst"]-.07,"fitGem"]],
-  "grafted-point":[[.75,"fitSteelSlide"],[swordFitAt["grafted-point"],"fitSteelSeat"]],
+  "sanguine-amethyst":[[fittingTimes["sanguine-amethyst"].claimAt-.07,"fitGem"]],
+  "grafted-point":[[.75,"fitSteelSlide"],[fittingTimes["grafted-point"].claimAt,"fitSteelSeat"]],
 } as const satisfies Record<RewardId, readonly (readonly [number,string])[]>;
 const identity=new Quaternion();
 
@@ -57,8 +59,8 @@ export class PairedFitting implements RewardFitting {
   constructor(private readonly slot:RewardSlot, private readonly worn:Mesh[],
     kind:"berserker-armbands"|"gale-gloves"|"feathered-moccasins"){
     this.setDown=kind==="gale-gloves" ? gloveSetDown : 0;
-    this.claimAt=this.setDown+half+fastened;
-    this.doneAt=2*this.setDown+2*half+.32;
+    this.claimAt=fittingTimes[kind].claimAt;
+    this.doneAt=fittingTimes[kind].doneAt;
     const grip=kind==="gale-gloves" ? new Vector3(0,-.11,-.063) :
       kind==="feathered-moccasins" ? new Vector3(0,-.011,.036) : new Vector3(0,-.185,-.080);
     this.pose=new DressingPose(kind,worn[1].parent!,grip);
@@ -117,9 +119,12 @@ export class PairedFitting implements RewardFitting {
 }
 
 abstract class SingleFitting implements RewardFitting {
-  abstract readonly claimAt:number;
-  abstract readonly doneAt:number;
-  constructor(protected readonly slot:RewardSlot, readonly pose:DressingPose, private readonly clothGrip:Vector3){}
+  readonly claimAt:number;
+  readonly doneAt:number;
+  constructor(protected readonly slot:RewardSlot, readonly pose:DressingPose, private readonly clothGrip:Vector3){
+    this.claimAt=fittingTimes[pose.kind].claimAt;
+    this.doneAt=fittingTimes[pose.kind].doneAt;
+  }
   sample(t:number){
     const p=this.pose;
     p.engage=ease(t,0,.32)*(1-ease(t,this.claimAt,this.doneAt));
@@ -135,8 +140,6 @@ abstract class SingleFitting implements RewardFitting {
 }
 
 export class PistolFitting extends SingleFitting {
-  readonly claimAt=beltFastened;
-  readonly doneAt=2.35;
   private readonly rest;
   private readonly palm=new Vector3();
   private readonly turn=new Quaternion();
@@ -163,8 +166,6 @@ export class PistolFitting extends SingleFitting {
 }
 
 export class BeltFitting extends SingleFitting {
-  readonly claimAt=beltFastened;
-  readonly doneAt=2.35;
   private readonly rests;
   private readonly transform=new Matrix4();
   private readonly inverse=new Matrix4();
@@ -233,8 +234,6 @@ export class BeltFitting extends SingleFitting {
 const foldedClasp=new Vector3(-.11,.055,-.285);
 
 export class CloakFitting extends SingleFitting {
-  readonly claimAt=cloakFastened;
-  readonly doneAt=2.56;
   private readonly material:ShaderMaterial;
   private readonly origin=new Vector3();
   private readonly palm=new Vector3();
@@ -284,5 +283,58 @@ export class CloakFitting extends SingleFitting {
     for(const name of ["center","radii","rotation"])this.cloak.geometry.deleteAttribute("folded_"+name);
     delete this.material.defines.FITTING_CLOAK;
     this.material.needsUpdate=true;
+  }
+}
+
+// One gift on its way from the cloth to the fighter, drawn from how long they
+// have stood in front of it. Whatever is worn brings a fitting of its own. The
+// stone and the point go straight onto the sword.
+export class Handover {
+  private heard=-1;
+  private readonly palm=new Vector3();
+  private readonly cloth=new Quaternion();
+  private readonly turn=new Quaternion();
+  constructor(private readonly stage:BossRewards, readonly slot:RewardSlot, private readonly hero:Figure,
+    private readonly fitting:RewardFitting|undefined, private readonly sound:(before:number,now:number)=>void){}
+
+  // Before the fighter is posed: what their hands reach for.
+  pose(t:number):RunPose["pickup"] {
+    if(t<0)return;
+    if(t>this.heard){this.sound(this.heard,t);this.heard=t;}
+    const {slot:{id,mark:target,model}}=this;
+    if(this.fitting){
+      const dressing=this.fitting.sample(t);
+      return {target:dressing.target,weight:dressing.crouch,dressing};
+    }
+    if(id==="grafted-point"){
+      // Brace the loose socket on the cloth. Keeping both hands on the grip,
+      // feed the last stretch of the original point inside, then lift the blade.
+      const rotation=model.children[0].getWorldQuaternion(new Quaternion()), leadIn=.23*(1-ease(t,.75,1.25));
+      const grip=new Vector3(0,-pointCenter-leadIn,0).applyQuaternion(rotation).add(target);
+      return {target,weight:ease(t,0,.72)*(1-ease(t,1.34,2.08)),fitPoint:{grip,rotation}};
+    }
+    return {target,weight:ease(t,0,.50)*(1-ease(t,.58,1.07)),fitGem:this.gemTurn(t)};
+  }
+  private gemTurn(t:number){return ease(t,.58,1.24)*(1-ease(t,1.33,1.65));}
+
+  // After the fighter is posed: the gift goes where their hand is.
+  carry(t:number,owned:boolean){
+    const {stage,slot,hero,fitting}=this;
+    if(t<0)return;
+    if(fitting){fitting.update(t,hero);return;}
+    if(t<.50 || owned || slot.id==="grafted-point")return;
+    stage.carry(slot,hero.supportPalm(this.palm));
+    stage.root.getWorldQuaternion(this.cloth).invert();
+    hero.bladeHeel.parent!.getWorldQuaternion(this.turn).premultiply(this.cloth);
+    slot.model.children[0].quaternion.copy(amethystOnCloth).slerp(this.turn,this.gemTurn(t));
+  }
+
+  // Their hands are free again, with the gift or without it.
+  finish(owned:boolean){
+    if(this.fitting){
+      this.fitting.finish(owned);
+      this.hero.restoreSwordHand();
+    }
+    if(!owned)this.stage.layBack(this.slot);
   }
 }

@@ -28,7 +28,7 @@ import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { fx } from "./rules/effects";
 import { Bounding, chimera, ChimeraBlow, ChimeraEntrance, chimeraJoints, ChimeraPose, Claw, Facing, Flinching, Hanging, headAt, Health,
-  Legs, Mind, PartOf, place, RamNeck, Spine, Tactics, type ChimeraLeg } from "./rules/schema";
+  Legs, Mind, PartOf, place, Position, RamNeck, Spine, Tactics, type ChimeraLeg } from "./rules/schema";
 import { now } from "./rules/time";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -83,6 +83,7 @@ const massCenters = [v(0,-.16,-.30),v(0,-.025,-.16)];
 // The rules look at the shape of a skin and never at its surface.
 const plain = new T.MeshBasicMaterial();
 
+// The parts of a leg. Where its paw stands, and where it goes next, is a row.
 interface LegBones {
   readonly hip:T.Group; readonly knee:T.Group; readonly ankle:T.Group; readonly paw:T.Group;
   readonly rear:boolean; readonly side:number; readonly offset:number;
@@ -253,7 +254,6 @@ export class Chimera {
         const paw=this.attach(ankle,v(0,-pastern,0),foot).node;
         const splay=bare ? undefined : (foot.material as T.ShaderMaterial).uniforms.pawLoad.value as T.Vector2;
         hip.rotation.order="ZXY";
-        // Its bones, over its own row.
         const parts:LegBones={hip,knee,ankle,paw,rear,side,splay,offset:(side>0 ? 0.5 : 0)+(rear ? 0.19 : 0)};
         this.legs.push(Object.assign(Object.create(steps[i]) as ChimeraLeg,parts));
       }
@@ -270,6 +270,7 @@ export class Chimera {
     this.necks.push(lionNeck,ramNeck);
     this.heads.push(this.study(lionNeck.node,v(0,0.18,-0.49),model.lion),
       this.attach(ramNeck.node,ramHeadCenter,wool(model.ramHead)));
+    ramNeck.node.rotation.order=this.heads[Ram].node.rotation.order="YXZ";
     this.ramMotion=new RamNeckMotion(ramNeck.node,this.heads[Ram].node,RamNeck.of(chimera));
     this.hanging=[Lion,Ram].map(i=>new HangingHead(Hanging.of(headAt(i)),this.necks[i].node,this.heads[i].node,
       i===Ram ? ramJoint : v(0,.18,-.38),massCenters[i],i===Ram,this.size,this.trunkContact,this.jaws.get(i)?.node,
@@ -295,7 +296,7 @@ export class Chimera {
     }
     this.joints=[root,this.body,this.shoulders,this.ribs,this.pelvis,...bones.slice(1).map(bone=>bone.node)];
     if(this.joints.length!==chimeraJoints+1) throw new Error(`The Chimera has ${this.joints.length-1} joints, and columns for ${chimeraJoints}`);
-    this.numbers=new Map(this.joints.map((node,i)=>[node,[i,node]]));
+    this.numbers=new Map(this.joints.map((node,i)=>[node,[i,node] as const] as const));
     this.restPose=this.joints.map(({position,quaternion})=>({at:position.clone(),turn:quaternion.clone()}));
     if(bare) return;
     this.lionMouth=new RoarMouth(this.heads[Lion].node,v(0,-.13,-.49),this.jaws.get(Lion)!.node);
@@ -311,7 +312,7 @@ export class Chimera {
   // ---- Coming into the game, and from one tick to the next
   // A performed entrance ends with the roar, so many seconds from now.
   raise(at:T.Vector3,yaw:number,entranceSeconds?:number) {
-    for(const table of [Mind,Tactics,Legs,RamNeck,Spine,Flinching,Claw,ChimeraPose]) table.add(chimera);
+    for(const table of [Position,Facing,Mind,Tactics,Legs,RamNeck,Spine,Flinching,Claw,ChimeraPose]) table.add(chimera);
     for(const table of [ChimeraEntrance,Bounding,ChimeraBlow]) table.remove(chimera);
     for(const i of headIds) {
       const {hp}=headProfiles[i];
@@ -385,7 +386,7 @@ export class Chimera {
     for(const spring of this.furSprings) spring.update(this.breath.clock);
     for(const [i,eyes] of this.eyes.entries()) {
       if(this.hasHead(i)) eyes.wake(); else eyes.stop();
-      if(quarry) eyes.track(quarry,dt);
+      if(quarry && !this.dead) eyes.track(quarry,dt);
     }
     if(quarry && onBreath && !this.dead && !this.entrance) this.breathe(dt,onBreath);
   }
@@ -1659,17 +1660,17 @@ export class Chimera {
   cutAt({mesh,rest}:BossContact,blow:Blow,a:T.Triangle,b:T.Triangle):SkinCut {
     const toSkin=mesh.matrixWorld.clone().invert();
     const triangle=(t:T.Triangle,at:(p:T.Vector3)=>T.Vector3)=>new T.Triangle(at(t.a),at(t.b),at(t.c));
-    const place=(matrix:T.Matrix4,point:T.Vector3,at:(p:T.Vector3)=>T.Vector3)=>({point,plane:blow.plane.clone().applyMatrix4(matrix),
+    const onSkin=(matrix:T.Matrix4,point:T.Vector3,at:(p:T.Vector3)=>T.Vector3)=>({point,plane:blow.plane.clone().applyMatrix4(matrix),
       travel:blow.travel.clone().transformDirection(matrix),a:triangle(a,at),b:triangle(b,at)});
     if (this.pelt.has(mesh)) {
       const point=this.unbend(mesh,blow.point);
       const deformation=this.pelt.deformation(mesh,point,z=>this.spineFrame(z));
-      return place(deformation.invert().multiply(toSkin),point,p=>this.unbend(mesh,p));
+      return onSkin(deformation.invert().multiply(toSkin),point,p=>this.unbend(mesh,p));
     }
     if(mesh===this.necks[Ram].mesh && rest) toSkin.premultiply(ramCollarFrame(rest,this.ramCollar,new T.Matrix4()).invert());
     else rest=undefined;
     const at=(p:T.Vector3)=>p.clone().applyMatrix4(toSkin);
-    return place(toSkin,rest?.clone() ?? at(blow.point),at);
+    return onSkin(toSkin,rest?.clone() ?? at(blow.point),at);
   }
 
   // Returns the head that fell, if this blow took one. A first contact also

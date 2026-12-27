@@ -164,6 +164,13 @@ export class JackalArcher {
     }
     return gesture;
   }
+  // The gesture behind a pose that was struck elsewhere, from its row.
+  recall(held:ArcherBow,at:number) {
+    const own=this.held;
+    this.held=held;
+    this.gesture=this.strain(held.lastMove,held.phase,at);
+    this.held=own;
+  }
   // `last` is when the pose before this one was struck.
   beginPose(time:number,phase:number,last:number) {
     const held=this.held, {lastMove}=held;
