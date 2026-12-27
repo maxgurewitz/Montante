@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { createServer } from "vite";
+
+let server, readCheckpoint, chance, seedChance;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
+  ({ readCheckpoint } = await server.ssrLoadModule("/src/checkpoint.ts"));
+  ({ chance, seedChance } = await server.ssrLoadModule("/src/chance.ts"));
+});
+after(() => server?.close());
+
+const save = { version: 1, seed: -7, wave: 6, stage: "fight", health: 42.5, kills: 31,
+  owned: ["gale-gloves"], defeated: ["chimera"], lastBoss: "chimera" };
+
+test("a saved run survives the round trip", () => {
+  assert.deepEqual(readCheckpoint(JSON.stringify(save)), save);
+});
+test("damaged, foreign and finished runs are ignored", () => {
+  for (const text of [null, "", "{", "null", "[]", "{}"]) assert.equal(readCheckpoint(text), undefined);
+  for (const change of [{ version: 2 }, { wave: 0 }, { wave: 1.5 }, { health: 0 }, { health: 101 }, { seed: "x" },
+    { stage: "boss" }, { owned: "all" }, { kills: -1 }])
+    assert.equal(readCheckpoint(JSON.stringify({ ...save, ...change })), undefined, JSON.stringify(change));
+});
+test("retired gifts are dropped without losing the run", () => {
+  const read = readCheckpoint(JSON.stringify({ ...save, owned: ["gale-gloves", "old-boots", "gale-gloves"], defeated: ["hydra"], lastBoss: "hydra" }));
+  assert.deepEqual(read.owned, ["gale-gloves"]);
+  assert.deepEqual(read.defeated, []);
+  assert.equal(read.lastBoss, undefined);
+});
+test("a wave rolls the same way every time, and unlike its neighbours", () => {
+  const rolls = (seed, wave) => { seedChance(seed, wave); return Array.from({ length: 50 }, chance); };
+  assert.deepEqual(rolls(7189, 4), rolls(7189, 4));
+  assert.notDeepEqual(rolls(7189, 4), rolls(7189, 5));
+  assert.notDeepEqual(rolls(7189, 4), rolls(7190, 4));
+  const many = Array.from({ length: 4000 }, chance);
+  assert.ok(many.every(n => n >= 0 && n < 1));
+  assert.ok(Math.abs(many.reduce((a, b) => a + b) / many.length - .5) < .03);
+});

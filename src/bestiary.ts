@@ -1,3 +1,4 @@
+import { chance } from "./chance";
 export const hitsBySize = { small: 1, medium: 2, large: 3 } as const;
 
 export const bestiary = [
@@ -207,7 +208,7 @@ export function waveSpawnSlot(bag: number[], defeatedBosses: ReadonlySet<BossKin
     bag.push(...waveSpawnBag(defeatedBosses));
     slots = eligibleSlots();
   }
-  return slots[Math.floor(Math.random() * slots.length)];
+  return slots[Math.floor(chance() * slots.length)];
 }
 
 export const greatbow = {range:14, preferredRange:8.5, meleeRange:3.55,

@@ -92,6 +92,8 @@ import { createGround, groundY } from "./world";
 import { nextWorldSeed, type ReturnSite } from "./worldSeed";
 import { Meadow } from "./meadow";
 import { loadingProgress, paintLoadingProgress } from "./loading";
+import { chance, seedChance } from "./chance";
+import { loadRun, saveRun, type Checkpoint } from "./checkpoint";
 
 const pondAssets=import("./ponds");
 await paintLoadingProgress(32);
@@ -135,7 +137,9 @@ const cameraHeight = 12.5,
 const keeperBaseRange = Math.hypot(cameraHeight-cameraAimHeight,cameraBack+lookAhead);
 const query = new URLSearchParams(location.search);
 const seedOverride=query.get("seed");
-let terrainSeed=nextWorldSeed(seedOverride);
+// The title screen already shows the landscape of the run waiting to resume.
+let savedRun=seedOverride || query.get("fixture") || query.get("boss") ? undefined : loadRun();
+let terrainSeed=savedRun?.seed ?? nextWorldSeed(seedOverride);
 const fairy = new Fairy();
 fairyLight.value.position = fairy.root.position;
 // World XZ, cut radius and vertical displacement of the turf over the lift.
@@ -719,7 +723,8 @@ const ui = (state: Mode, restartMusic=false) => {
   controls.reset();
   lookPointer = mouseStrikePointer = -1;
   const newRun = el("new-run");
-  newRun.hidden = state !== "menu" && !(devFixtures && state === "paused");
+  const waiting = state === "ready" && standardRun() ? savedRun : undefined;
+  newRun.hidden = state !== "menu" && !waiting && !(devFixtures && state === "paused");
   newRun.textContent = state === "paused" ? "Restart scenario" : "New game";
   el("main-menu").hidden = state !== "paused" && state !== "dead";
   el("overlay").hidden = state === "playing" || state === "dying";
@@ -737,13 +742,13 @@ const ui = (state: Mode, restartMusic=false) => {
   el("subtitle").textContent =
     state === "dead" || state === "menu" || state === "paused"
       ? "Wave " + romans(wave) + " · " + kills + " slain"
-      : "";
+      : waiting ? "Wave " + romans(waiting.wave) + " · " + waiting.kills + " slain" : "";
   action.textContent =
     state === "dead"
       ? "Play again?"
       : state === "paused" || state === "menu"
         ? "Resume game"
-        : "New game";
+        : waiting ? "Continue" : "New game";
 };
 const healthLabel = el("health");
 const healthFill = el("fill");
@@ -860,12 +865,12 @@ function spawn() {
     z = 0,
     ok = false;
   for (let attempt = 0; attempt < 32 && !ok; attempt++) {
-    const bearing = drill!==undefined ? Math.PI : Math.random() * Math.PI * 2,
+    const bearing = drill!==undefined ? Math.PI : chance() * Math.PI * 2,
       dx = Math.sin(bearing),
       dz = Math.cos(bearing);
     // Walk outwards until this bearing leaves the current viewport. Stay
     // inside the 35-unit despawn range even on ultrawide screens.
-    for (let distance = 7 + Math.random() * 2; distance < 32; distance += 1.5) {
+    for (let distance = 7 + chance() * 2; distance < 32; distance += 1.5) {
       x = player.x + distance * dx;
       z = player.z + distance * dz;
       spawnBounds.center.set(x, 1.4 * species.size, z);
@@ -889,7 +894,7 @@ function spawn() {
 }
 function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
   const species=bestiary[form];
-  const variant = form + bestiary.length * Math.floor(Math.random() * 200);
+  const variant = form + bestiary.length * Math.floor(chance() * 200);
   const fig = new Figure(true, variant);
   fig.root.position.set(x, 0, z);
   fig.root.rotation.y = angle(player.x - x, player.z - z);
@@ -901,15 +906,15 @@ function addEnemy(form:number,x:number,z:number,heavyOpener=false) {
       species.damage * (1 + Math.min(0.6, Math.max(0, wave - 1) * 0.03)),
     ),
     phase: variant * 0.7,
-    timer: 0.65 + Math.random(),
+    timer: 0.65 + chance(),
     cycle: -1,
     hit: false,
     pursuit: 0,
     attackDistance: 0,
     velocity: new T.Vector3(),
-    attackSide: Math.random()<.5 ? 1 : -1,
-    voiceIn: form===vultureForm ? .42 : form===0 ? .65+Math.random()*.65 : .75 + Math.random()*3.1,
-    ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(Math.random() * (form===0 ? 3 : 4)),
+    attackSide: chance()<.5 ? 1 : -1,
+    voiceIn: form===vultureForm ? .42 : form===0 ? .65+chance()*.65 : .75 + chance()*3.1,
+    ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(chance() * (form===0 ? 3 : 4)),
     pace: species.pace + Math.min(2, wave * 0.05),
   };
   enemies.push(enemy);
@@ -943,10 +948,45 @@ function clearBoss() {
   elder=undefined;
   elderBurstAge=0;
 }
+function checkpoint(stage:Checkpoint["stage"]){
+  if(!standardRun() || health<=0)return;
+  saveRun({version:1,seed:terrainSeed,wave,stage,health,kills,owned:[...ownedRewards],
+    defeated:[...defeatedBosses],lastBoss:lastBossDefeated});
+}
+function forgetRun(){
+  savedRun=undefined;
+  saveRun(undefined);
+}
+function resumeRun(save:Checkpoint){
+  // The world, fighter and hour are already on screen behind the menu.
+  savedRun=undefined;
+  clearEnemies();
+  for(const id of save.owned){ownedRewards.add(id);equipReward(id);}
+  for(const kind of save.defeated)defeatedBosses.add(kind);
+  lastBossDefeated=save.lastBoss;
+  kills=save.kills;
+  setHealth(save.health);
+  if(save.stage==="reward"){
+    wave=save.wave;
+    clearBoss();
+    queued=waveSize=0;
+    seedChance(terrainSeed,wave);
+    dayNight.setHour(waveHour(wave,1));
+    syncWorldLighting();
+    beginReward(player.clone().add(new T.Vector3(0,0,30)));
+  }else{
+    wave=save.wave-1;
+    nextWave();
+  }
+  hud();
+  ui("playing");
+}
 function nextWave(staged = false, lead = 0) {
   packLead=lead;
   clearBoss();
   wave++;
+  seedChance(terrainSeed,wave);
+  if (!staged) checkpoint("fight");
   if (bakeStudy()) { queued=waveSize=0; hud(); return; }
   // Repeat a small encounter in the study, keeping the chosen hour.
   if(pondStudy() || pistolStudy())wave=fixture!.wave;
@@ -1785,9 +1825,11 @@ function advanceDawn(shot:DawnReturn,dt:number) {
   }
 }
 function startRun(scenario: typeof fixture) {
-  const needsReset = mode !== "ready" || scenario !== fixture;
+  const replant = mode !== "ready" || !!savedRun;
+  const needsReset = replant || scenario !== fixture;
   fixture = scenario;
-  if (needsReset) reset();
+  if (standardRun()) forgetRun();
+  if (needsReset) reset(false,replant);
   if (standardRun() || pistolStudy()) beginReward();
   else if (fatalBossCut) dialogue.say(fairyWords.victory);
   else if (!bakeStudy() && !poseStudy() && !verticalAimStudy()) announceWave();
@@ -1812,6 +1854,7 @@ function launch() {
   if (game.dataset.boot || replaceDialog.open || scenarioDialog.open || settings.open) return;
   if (mode === "dead" && standardRun() && deathScene) startDawn();
   else if (mode === "ready" && (bakeStudy() || poseStudy() || pondStudy() || verticalAimStudy() || pistolStudy()) && requestedFixture === fixture?.id) startRun(fixture);
+  else if (mode === "ready" && standardRun() && savedRun) resumeRun(savedRun);
   else if (mode === "ready" || mode === "dead") requestNewGame();
   else if (mode === "paused" || mode === "menu") ui("playing");
 }
@@ -3352,6 +3395,7 @@ function hurtHero(damage:number,source:T.Object3D,{strength,direction,weight,sta
   if(staggers || health===0) receiveImpact(source.position,source.rotation.y,strength,direction,weight);
   hud();
   if(health===0){
+    if(standardRun())forgetRun();
     ui("dying");dialogue.clear();el("impact").style.opacity="0";
   }
   return true;
@@ -3440,7 +3484,10 @@ function finishBossEncounter(position:T.Vector3) {
   }
   healing.start(health,maxHealth,"boss");
   // Pick the site now so the camera can settle there before the first tremor.
-  if(health>0)beginReward(position);
+  if(health>0){
+    checkpoint("reward");
+    beginReward(position);
+  }
 }
 function updateElder(actor:CentipedeBoss,dt:number) {
   if(actor.burstPending)sound.updateCentipedeDeath(actor.bodies[0].head.mouth,actor.bodies[0].defeat);
@@ -3548,7 +3595,7 @@ function updateEnemies(dt: number) {
       else if(bull)sound.bullCall(p,e.fig.voiceHead,"Stalk");
       else if(archer)sound.jackalCall(p,e.fig.voiceHead,"Stalk");
       else sound.beast(e.fig.form,false,p);
-      e.voiceIn=3.6+Math.random()*4.8;
+      e.voiceIn=3.6+chance()*4.8;
     }
     if (e.stagger) {
       const hit = e.stagger,
@@ -3602,7 +3649,7 @@ function updateEnemies(dt: number) {
             if (e.ordinaryBeforeHeavy===0) {
               e.heavy = e.fig.form===0 ? heavyAttacks.horn : heavyAttacks.jaws;
               if (bull) sound.bullCall(p,e.fig.voiceHead,"Warning");
-              e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(Math.random()*2);
+              e.ordinaryBeforeHeavy = (e.fig.form===0 ? 1 : 2) + Math.floor(chance()*2);
             } else e.ordinaryBeforeHeavy--;
           }
           if (archer && (choice==="bow" || choice==="backhand" || choice==="stomp")) {
@@ -3701,7 +3748,7 @@ function updateEnemies(dt: number) {
           e.aimPoint=undefined;
           e.acidCast=undefined;
           e.heavy=undefined;
-          e.timer=(1.25+Math.random()*.65)*1.3;
+          e.timer=(1.25+chance()*.65)*1.3;
         }
       } else if (e.aimPoint) {
         const previous=e.cycle, shot=archer ? greatbow : monkeyThrow;
@@ -3721,7 +3768,7 @@ function updateEnemies(dt: number) {
         } else if (previous < shot.release && e.cycle >= shot.release) {
           releaseShot=true;
         } else if (e.cycle >= 1) {
-          e.cycle=-1; e.aimPoint=undefined; e.timer=1.3+Math.random()*.85;
+          e.cycle=-1; e.aimPoint=undefined; e.timer=1.3+chance()*.85;
           if (archer) archer.move=undefined;
         }
       } else if (archer && (archer.move==="stomp" || archer.move==="backhand")) {
@@ -3739,7 +3786,7 @@ function updateEnemies(dt: number) {
         if(previous<cry && e.cycle>=cry)sound.jackalCall(p,e.fig.voiceHead,moveType==="stomp" ? "Stomp" : "Attack");
         stampContact=moveType==="stomp" && previous<timing.contact && e.cycle>=timing.contact;
         slapContact=moveType==="backhand" && e.cycle>=.47 && previous<=.75 && !e.hit;
-        if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+Math.random()*.55;}
+        if (e.cycle>=1) {archer.move=undefined;e.cycle=-1;e.timer=.78+chance()*.55;}
       } else {
         const last = e.cycle;
         const species = bestiary[e.fig.form];
@@ -3750,7 +3797,7 @@ function updateEnemies(dt: number) {
         if(last<release && e.cycle>=release){
           if(bull)sound.bullCall(p,e.fig.voiceHead,e.heavy ? "Charge" : "Attack");
           else sound.beast(e.fig.form,true,p,!!e.heavy);
-          e.voiceIn=3.2+Math.random()*3;
+          e.voiceIn=3.2+chance()*3;
         }
         if(bull){
           // The bull switches from strides to two posed braking steps.
@@ -3781,7 +3828,7 @@ function updateEnemies(dt: number) {
         if (e.cycle >= 1) {
           e.cycle = -1;
           e.heavy = undefined;
-          e.timer = 1.05 + Math.random() * 0.95;
+          e.timer = 1.05 + chance() * 0.95;
         }
       }
     }
@@ -3909,6 +3956,7 @@ function advanceWave(dt: number) {
       intermission=0;
       if (pistolStudy()) spawnPistolRanks();
       if (standardRun() && wave===1) {
+        checkpoint("fight");
         spawnFirstPack();
         announceWave();
       }
@@ -3969,7 +4017,7 @@ function renewAtNight(shot:DawnReturn){
   terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
   plantWorld(shot.clearing());
 }
-function reset(returning=false) {
+function reset(returning=false,replant=mode!=="ready") {
   if(!returning){
     dawn?.dispose();
     dawn=undefined;
@@ -3978,7 +4026,7 @@ function reset(returning=false) {
   const startWave = fixture?.wave ?? 1;
   // The ready screen already shows the world for the upcoming run.
   if(!returning){
-    if(mode!=="ready" && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
+    if(replant && !verticalAimStudy())terrainSeed=nextWorldSeed(seedOverride,terrainSeed);
     plantWorld();
   }
   nextSkidSplash=0;

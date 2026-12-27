@@ -1,3 +1,4 @@
+import { chance } from "./chance";
 import { Frustum, MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { BossRewards } from "./bossRewards";
 import type { TreeSlot } from "./trees";
@@ -13,7 +14,7 @@ export function bossZoom(gameplayZoom: number) {
 
 export function placeBossOffscreen(entry: Vector3, player: Vector3, yaw: number, frustum: Frustum, radius: number,
   minDistance=12, trees:readonly TreeSlot[]=[]) {
-  const flank = Math.random() < .5 ? 1 : -1;
+  const flank = chance() < .5 ? 1 : -1;
   const bearings = [0, flank*Math.PI/4, -flank*Math.PI/4, flank*Math.PI/2, -flank*Math.PI/2];
   const origin = new Vector3(player.x, 0, player.z), direction = new Vector3();
   let nearest = Infinity, bestCost = Infinity, heading = yaw;

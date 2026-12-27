@@ -1,3 +1,4 @@
+import { chance } from "./chance";
 import { rewardWords } from "./fairyScript";
 import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
@@ -68,11 +69,11 @@ export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;s
 export function drawRewards(owned:ReadonlySet<RewardId>, guaranteed?:RewardId){
   const remaining=rewards.filter(item=>!owned.has(item.id) && !pausedOffers.has(item.id));
   for(let i=remaining.length-1;i>0;i--){
-    const j=Math.floor(Math.random()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
+    const j=Math.floor(chance()*(i+1));[remaining[i],remaining[j]]=[remaining[j],remaining[i]];
   }
   const offer=remaining.slice(0,3);
   const requested=guaranteed && remaining.find(item=>item.id===guaranteed);
-  if(requested && !offer.includes(requested))offer[Math.floor(Math.random()*offer.length)]=requested;
+  if(requested && !offer.includes(requested))offer[Math.floor(chance()*offer.length)]=requested;
   return offer;
 }
 const v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);

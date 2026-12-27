@@ -6,6 +6,8 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
+Your run is saved in the browser at the start of each wave and after each boss. If you reload or close the page, choose **Continue** to resume from there. Dying or starting a new game clears the save.
+
 [Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
 
 The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
@@ -35,6 +37,10 @@ python3 ~/.codex/skills/game-motion-study/scripts/compare_tracks.py \
 ```
 
 The source and game takes share an opening shoe anchor, a standing-height scale and an elapsed timebase. The performances have independent timing. The source supplies tracked body and foot positions. The game export also includes the hands, elbows and prop.
+
+### Playing the game from a script
+
+`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. Set `CHROME_PATH` to choose another Chromium executable.
 
 ### Writing fairy dialogue
 

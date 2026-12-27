@@ -1,3 +1,4 @@
+import { chance } from "./chance";
 import { unaccented } from "./killFlash";
 import * as T from "three";
 import { splatMesh } from "./splats";
@@ -1251,7 +1252,7 @@ export class Chimera {
         this.breathHead=(id+1)%3;
         break;
       }
-      this.breathWait=3.5+Math.random()*2.5;
+      this.breathWait=3.5+chance()*2.5;
     }
     if(this.locomotionLeap || this.headHp[this.attackHead]===0) return;
     if (attackCue && this.onAttack) {

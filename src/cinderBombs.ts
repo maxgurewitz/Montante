@@ -1,3 +1,4 @@
+import { chance } from "./chance";
 import * as T from "three";
 import { bombModel, bombModelScale, wickTip } from "./cinderBombModel";
 import { groundY } from "./world";
@@ -172,7 +173,7 @@ export class CinderBombs {
     const age=(now-this.releasedAt)*attackRate;
     if(age<.25)return {draw:0,reach:1-ease(age,.045,.25),holding:false};
   }
-  release(origin:T.Vector3, heading:number, now:number, strike:number, random=Math.random) {
+  release(origin:T.Vector3, heading:number, now:number, strike:number, random=chance) {
     if(this.remaining(now)>0)return false;
     this.releasedAt=this.time=now;
     this.volley=strike;
