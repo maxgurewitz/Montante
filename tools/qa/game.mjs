@@ -9,43 +9,31 @@ import { chromium } from "playwright-core";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const hook = `
-;{const draw=renderer.render.bind(renderer);window.qaDraw=on=>{renderer.render=on?draw:()=>{}};}
-window.qaAt=(x,z)=>{const v=new T.Vector3(x,1,z).project(camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
-window.qaState=()=>{
-  const v=new T.Vector3(), at=(x,y,z)=>{v.set(x,y,z).project(camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
-  const actor=encounterBoss();
-  const gift=[...document.querySelectorAll("#reward-choices button")].find(b=>!b.hidden), box=gift?.getBoundingClientRect();
-  return {mode,wave,health,kills,swing,yaw:cameraYaw,seed:terrainSeed,clock,owned:[...ownedRewards],
-    at:[player.x,player.y,player.z],screen:at(player.x,player.y+1,player.z),
-    foes:enemies.map(e=>{const p=e.fig.root.position;return {form:e.fig.form,hp:e.hp,cycle:e.cycle,at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
-    boss:actor&&{hp:actor.hp,max:actor.maximum,dead:actor.dead},
-    reward:game.dataset.reward,gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
-    downed, revival, gathering, swinging:swing>=0, notice:document.getElementById("coop-notice").textContent,
-    partner:bench&&{health:bench.health,downed:bench.downed,revival:bench.revival,owned:[...bench.ownedRewards],
-      at:[bench.player.x,bench.player.y,bench.player.z],screen:at(bench.player.x,bench.player.y+1,bench.player.z),
-      reward:bench.reward&&(bench.reward.selectable?"offering":bench.reward.claimedItem?"departing":"arriving"),
-      swinging:bench.swing>=0,helpless:!!bench.knockdown,visible:bench.hero.root.visible}};
-};
+import * as rules from "/src/rules/schema.ts";
+;{const draw=stage.renderer.render.bind(stage.renderer);window.qaDraw=on=>{stage.renderer.render=on?draw:()=>{}};}
+{ const { arena, Wave, Run, Clock, living, Enemy, place } = rules, v = new Vector3();
+  const at=(x,y,z)=>{v.set(x,y,z).project(stage.camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
+  window.qaAt=(x,z)=>at(x,1,z);
+  const fighter=f=>f&&{here:f.here,health:f.health,downed:!!f.downed,revival:f.downed?.revival??0,owned:[...f.belongings.gifts],
+    at:f.at.toArray(),screen:at(f.at.x,f.at.y+1,f.at.z),swing:f.swing,swinging:f.swing>=0,helpless:f.offBalance,
+    lift:f.lift?(f.lift.selectable?"offering":f.lift.descending?"departing":"arriving"):undefined};
+  window.qaState=()=>{
+    const { game } = farewell?.session ?? session;
+    game.enter();
+    const wave=Wave.of(arena), run=Run.of(arena), { boss } = hud;
+    const gift=[...document.querySelectorAll("#reward-choices button")].find(b=>!b.hidden), box=gift?.getBoundingClientRect();
+    return {mode,wave:wave.number,queued:wave.queued,kills:run.kills,stage:run.stage,seed:run.seed,yaw:cameraman.yaw,clock:stage.clock,tick:Clock.of(arena).tick,
+      foes:living.enemies.list().map(e=>{const p=place(e),{form,hp}=Enemy.of(e);return {id:e,form,hp,at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
+      boss:boss&&{hp:boss.health,max:boss.maximum},
+      gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
+      waiting:run.stage==="waiting",online:party.online,notice:document.getElementById("coop-notice").textContent,
+      me:fighter(show.me),partner:fighter(show.mate?.f),partnerVisible:!!show.mate?.view.figure.root.visible};
+  };
+}
 `;
-// Lets a script land a clean cut through the same path as the sword.
-export const smite = `
-// Strike everything within reach of a long arm, through the same path as the sword.
-window.qaSmite=(damage=1)=>{
-  if(health<=0||link&&!entered)return 0;
-  strikeNumber=++strikesStarted;
-  const blow=at=>{const s=[new T.Triangle(at.clone(),at.clone().setY(at.y+.6),at.clone().setX(at.x+.2)),new T.Triangle(at.clone().setX(at.x+.2),at.clone().setY(at.y+.6),at.clone().set(at.x+.2,at.y+.6,at.z))];
-    return {point:at,travel:new T.Vector3(1,0,0),plane:new T.Plane().setFromNormalAndCoplanarPoint(new T.Vector3(0,0,1),at),speed:14,edgeFraction:.5,edgeSide:1,sweep:s};};
-  if(elder&&!elder.dead){const b=elder.bodies.find(b=>b.hp>0),i=b.length>>1,mesh=b.segments[i].shell;const at=mesh.getWorldPosition(new T.Vector3());const w=blow(at);
-    bladeStart.copy(w.sweep[0]);bladeFinish.copy(w.sweep[1]);strikeElder(elder,{body:b,index:i,mesh,point:at},w);return 1;}
-  if(boss&&!boss.dead){const head=[0,1,2].find(i=>boss.hasHead(i)),mesh=boss.heads[head].mesh??boss.heads[head].node.children[0];const at=mesh.getWorldPosition(new T.Vector3());const w=blow(at);
-    reportClaw(boss,{mesh,head,point:at},damage,w,w.sweep[0],w.sweep[1],true,"sword",strikeNumber);return 1;}
-  for(const e of [...enemies]){const skin=e.fig.bones[1].node.children[0],at=skin.getWorldPosition(new T.Vector3()),p=e.fig.root.position;
-    damageEnemy(e,p.x-player.x,p.z-player.z,Math.hypot(p.x-player.x,p.z-player.z),blow(at),damage,undefined,{skin});}
-  return enemies.length;
-};`;
 // For checks that only read the game's state. Skips every shader, which is
 // most of the loading time without a graphics card.
-export const blind = `;renderer.render=()=>{};renderer.compileAsync=async o=>o;renderer.initTexture=()=>{};window.qaDraw=()=>{};`;
+export const blind = `;stage.renderer.render=()=>{};stage.renderer.compileAsync=async o=>o;stage.renderer.initTexture=()=>{};window.qaDraw=()=>{};`;
 const chrome = process.env.CHROME_PATH ?? ["/opt/pw-browsers/chromium"].find(existsSync);
 
 export async function serve(extra = "") {
@@ -167,20 +155,20 @@ export class Game {
   }
   // A plain brawler: walk to the nearest enemy and swing. It never dodges.
   async brawl(s) {
-    const [x, , z] = s.at;
+    const [x, , z] = s.me.at, { screen } = s.me;
     const foe = s.foes.map(f => ({ ...f, d: Math.hypot(f.at[0] - x, f.at[1] - z) })).sort((a, b) => a.d - b.d)[0];
     if (!foe) { await this.keys(); return this.release(); }
-    const dx = foe.screen[0] - s.screen[0], dy = foe.screen[1] - s.screen[1], l = Math.hypot(dx, dy) || 1;
+    const dx = foe.screen[0] - screen[0], dy = foe.screen[1] - screen[1], l = Math.hypot(dx, dy) || 1;
     if (foe.d > 2.2) await this.walk(dx, dy); else await this.keys();
     if (this.mouse) return this.release();
-    if (foe.d < 3.6 && s.swing < 0) {
+    if (foe.d < 3.6 && !s.me.swinging) {
       const { height } = this.page.viewportSize();
-      await this.page.mouse.move(s.screen[0] + dx / l * height * .3, s.screen[1] + dy / l * height * .3);
+      await this.page.mouse.move(screen[0] + dx / l * height * .3, screen[1] + dy / l * height * .3);
       await this.page.mouse.down(); this.mouse = true;
     }
   }
   async takeGift(s) {
-    if (s.reward !== "offering" || !s.gift) return false;
+    if (s.me.lift !== "offering" || !s.gift) return false;
     await this.page.mouse.click(s.gift.x, s.gift.y);
     return true;
   }

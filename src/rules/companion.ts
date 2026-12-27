@@ -53,7 +53,7 @@ const shoots = (choice: string) => choice === "spit" || choice === "bow" || choi
 
 export function companionInput(seat: Seat): Input {
   const f = fighterIn(seat), mind = Companion.of(f.id), partner = f.partner, acts: Act[] = [];
-  if (!f.standing || !partner || Run.of(arena).stage !== "playing") mind.x = mind.z = 0;
+  if (!f.standing || !partner || Run.of(arena).stage === "falling") mind.x = mind.z = 0;
   else {
     chooseGift(f, mind, acts);
     think(f, partner, mind, acts);
@@ -134,7 +134,7 @@ function think(f: Fighter, partner: Fighter, mind: Mind, acts: Act[]) {
     return;
   }
   // With nothing to fight, stand at the partner's right hand.
-  const waits = sharingGifts() || apart > 5;
+  const waits = Run.of(arena).stage === "waiting" || sharingGifts() || apart > 5;
   if (foe && (from(foe) < 15 || !waits)) {
     const distance = from(foe), dx = foe.x - at.x, dz = foe.z - at.z, range = foe.radius + reach;
     if (distance > range) {
