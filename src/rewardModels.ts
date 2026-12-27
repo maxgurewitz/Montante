@@ -421,7 +421,7 @@ function crawlContact(distance:number, offset:number, side:number, hand:boolean,
 
 type KeeperSide={side:number;leg:Limb;support:KeeperArm;working:KeeperArm};
 
-type StowCanvas={roll:T.Group;lift:number;feed:number;release:number};
+type HeldCanvas={roll:T.Group;lift:number;feed:number;release:number};
 const pocket=v(-.16,.16,.123);
 export class LiftKeeper {
   readonly root=new T.Group();
@@ -463,7 +463,7 @@ export class LiftKeeper {
 
   // Work in the keeper's frame. The near spindle travels from the left
   // hand to the lapel. The other end swings across for the right hand.
-  private gather({roll,lift,feed,release}:StowCanvas){
+  private gather({roll,lift,feed,release}:HeldCanvas){
     const near=roll.position.clone().sub(this.root.position);
     near.z-=.605;
     const mouth=pocket.clone().applyMatrix4(this.trunk.matrix);
@@ -489,7 +489,7 @@ export class LiftKeeper {
   }
 
   pose(time:number,distance:number,work:number,roll:number,presenting:number,
-       floor:(x:number,z:number)=>number, retreating=false, canvas?:StowCanvas){
+       floor:(x:number,z:number)=>number, retreating=false, canvas?:HeldCanvas){
     const progress=distance/keeperTravel, moving=Math.sin(Math.PI*progress);
     const carZ=keeperCabinZ+distance;
     const spread=T.MathUtils.smootherstep(carZ,.99,1.49);
