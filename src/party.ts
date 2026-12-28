@@ -1,32 +1,37 @@
 import { loadRun } from "./checkpoint";
 import { WaitingRoom } from "./coopView";
-import type { Input } from "./rules/input";
-import { RoomLink, tickets, type Want } from "./roomLink";
+import { idle } from "./rules/input";
+import { canPlayOnline, RoomLink, tickets, type Host, type Ticket } from "./roomLink";
+import { edition, roomStore, type Kept } from "./roomStore";
 import type { Seat } from "./rules/schema";
-import { SharedSession, type Screen } from "./session";
+import { layShared, SharedSession, type Screen } from "./session";
 import { devFixtures, query } from "./study";
 import type { Company } from "./view/hud";
 import type { Show } from "./view/show";
-import { readFromRoom, writeInputs, type Bytes, type FromRoom } from "./wire";
+import { packCopy, protocol, readDown, unpackCopy, type Bytes, type Copy, type FromRoom, type Hello, type Refusal } from "./wire";
 
 const game = document.getElementById("game")!;
 const primaryTouch = matchMedia("(pointer: coarse)");
 // Where rooms live. A page served by the room server names it in a meta tag.
 // A link may only point a test at this same computer, never at a stranger.
-const server = (() => {
+const rooms: Host | undefined = (() => {
   const asked = devFixtures ? query.get("server") : undefined;
-  if (asked && /^wss?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(asked)) return asked;
-  if (document.querySelector('meta[name="montante-rooms"]')) return location.origin.replace(/^http/, "ws") + "/play";
-  return (import.meta.env.VITE_ROOMS_URL as string | undefined) || undefined;
+  if (asked && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/.test(asked)) return { url: new URL(asked).origin, local: true };
+  if (document.querySelector('meta[name="montante-rooms"]')) return { url: location.origin, local: true };
+  const url = import.meta.env.VITE_ROOMS_URL as string | undefined;
+  return url ? { url, local: false } : undefined;
 })();
-const refusals = {
+const host = canPlayOnline ? rooms : undefined;
+const refusals: Record<Refusal, string> = {
   full: "That game already has two players.", unknown: "That game has ended.", busy: "Every room is taken. Try again in a few minutes.",
-  version: "This page is out of date. Reload it to play online.",
+  version: "The two pages are different editions of the game. Reload both to play together.",
 };
+const tooOld = "This browser can't play online yet. The newest Chrome, Edge, Firefox or Safari can.";
+const unreachable = "The room can't be reached. Some networks block the kind of connection that it needs.";
 // How long to look for somebody before the panel changes its advice.
 const lateAfter = 20;
 
-interface Host {
+interface Stage {
   // The land of the run that is about to begin.
   seed(): number;
   // The companion steps in, and the two set off. Both on this machine alone.
@@ -47,8 +52,12 @@ export class Party {
   private readonly panel: WaitingRoom;
   private link?: RoomLink;
   private session?: SharedSession;
-  // Sits in a new place, but its game hasn't come yet.
-  private next?: SharedSession;
+  // Which room the session's game belongs to, and whether it has been on the screen.
+  private room = "";
+  private shown = false;
+  // The room said to start from a copy. These are the parts so far.
+  private awaited?: Extract<FromRoom, { k: "start" }>;
+  private parts: Bytes[] = [];
   private searching = false;
   private since = 0;
   private late = false;
@@ -56,29 +65,29 @@ export class Party {
   private followed = false;
   private readonly invitedTo = query.get("join")?.toUpperCase();
 
-  constructor(private readonly show: Show, private readonly screen: Screen, private readonly host: Host) {
+  constructor(private readonly show: Show, private readonly screen: Screen, private readonly stage: Stage) {
     this.panel = new WaitingRoom({
       companion: () => {
         const settled = !!this.session;
         this.leave();
-        if (settled) host.part();
-        host.enlist();
+        if (settled) stage.part();
+        stage.enlist();
         this.refresh();
       },
-      begin: () => { if (this.link) this.link.send({ k: "begin" }); else host.begin(); },
-      leave: () => host.leave(),
-      invite: () => this.join({ want: "invite", seed: host.seed() }),
-      find: () => this.join({ want: "find", seed: host.seed() }),
-      join: code => this.join({ want: "join", code, seed: host.seed() }),
+      begin: () => { if (this.link) this.link.send({ k: "begin" }); else stage.begin(); },
+      leave: () => stage.leave(),
+      invite: () => this.join("invite"),
+      find: () => this.join("find"),
+      join: code => this.join("join", code),
       share: () => this.share(),
     });
   }
   // True from the first call to a room until the player leaves it.
   get online() { return !!this.link; }
-  get invited() { return !!server && !!this.invitedTo && !this.followed; }
+  get invited() { return !!host && !!this.invitedTo && !this.followed; }
   get company(): Company { return { name: this.link ? "Your partner" : "Companion", offline: !!this.session && !this.link?.up }; }
   // How a shared run could go on from the title.
-  get again() { return server && tickets.load() ? "Rejoin" as const : loadRun("pair") ? "Continue" as const : undefined; }
+  get again() { return host && tickets.load() ? "Rejoin" as const : loadRun("pair") ? "Continue" as const : undefined; }
 
   // ---- The panel beside the clearing
   get waiting() { return this.panel.open; }
@@ -89,8 +98,8 @@ export class Party {
     this.refresh();
     if (this.invited) {
       this.followed = true;
-      this.join({ want: "join", code: this.invitedTo!, seed: this.host.seed() });
-    }
+      this.join("join", this.invitedTo);
+    } else if (rooms && !host) this.panel.say(tooOld);
   }
   close() {
     if (!this.panel.open) return;
@@ -99,6 +108,7 @@ export class Party {
   }
   // Called each frame while the panel is open.
   wait() {
+    if (this.link && !this.link.up && this.link.tries > 1) this.panel.say(unreachable);
     const late = this.searching && performance.now() - this.since > lateAfter * 1000;
     if (late !== this.late) { this.late = late; this.refresh(); }
   }
@@ -108,7 +118,7 @@ export class Party {
     this.panel.update([{ name: "You", livery: mine.livery, note: clothes(mine.livery) },
       mate && { name: this.company.name, livery: mate.view.livery, note: mate.f.away ? "Reconnecting…" : clothes(mate.view.livery) }],
       !!mate && !mate.f.away && (!link || link.up),
-      { online: !!server, code: link?.ticket?.code, seconds: this.searching ? (performance.now() - this.since) / 1000 : 0,
+      { online: !!host, code: link?.ticket?.code, seconds: this.searching ? (performance.now() - this.since) / 1000 : 0,
         state: !link ? "idle" : mate ? "together" : !link.up ? "calling" : this.searching ? "finding" : "inviting" });
   }
   private async share() {
@@ -124,58 +134,120 @@ export class Party {
   }
 
   // ---- The line to the room
-  private join(want: Want) {
-    if (!server) return;
+  private join(want: Hello["want"], code?: string, ticket?: Ticket) {
+    if (!host) return;
     if (this.link) this.leave();
-    this.searching = want.want === "find";
+    if (!ticket) roomStore.forget();
+    this.searching = want === "find";
     this.since = performance.now();
     this.late = false;
-    this.link = new RoomLink(server, want, { message: m => this.hear(m), bytes: bytes => this.take(bytes), line: () => this.refresh() });
+    const hello = (ticket?: Ticket): Hello => {
+      const common = { k: "hello" as const, protocol, edition, seed: this.stage.seed() };
+      return ticket ? { ...common, want: "return", code: ticket.code, token: ticket.token, holds: this.best(ticket.code)?.holds } : { ...common, want, code };
+    };
+    this.link = new RoomLink(host, ticket, { hello, message: m => this.hear(m), packet: bytes => this.session?.hear(readDown(bytes)),
+      line: up => { if (up) this.panel.say(""); this.refresh(); } });
     this.refresh();
   }
   // Take up the seat that this browser still has a ticket for.
   rejoin() {
-    const ticket = server && tickets.load();
+    const ticket = host && tickets.load();
     if (!ticket) return false;
-    this.join({ want: "return", ticket, seed: this.host.seed() });
+    this.join("return", undefined, ticket);
     return true;
   }
   // This same tab was in a game a moment ago.
-  get interrupted() { return !!server && tickets.resuming; }
+  get interrupted() { return !!host && tickets.resuming; }
   playAgain() { this.link?.send({ k: "again" }); }
-  sleep(on: boolean) { this.link?.sleep(on); }
-  leave() { this.link?.leave(); this.hangUp(); }
+  sleep(on: boolean) {
+    if (on && this.link) this.session?.keep();
+    this.link?.sleep(on);
+  }
+  leave() {
+    if (this.link) roomStore.forget();
+    this.link?.leave();
+    this.hangUp();
+  }
   private hangUp() {
-    this.link = this.session = this.next = undefined;
-    this.searching = false;
+    this.link = this.session = this.awaited = undefined;
+    this.parts = [];
+    this.searching = this.shown = false;
+  }
+
+  // The best game to go on from without anyone's help. What is in memory is
+  // never older than what was put away.
+  private best(room: string): Kept | undefined {
+    const holds = this.room === room ? this.session?.holds : undefined;
+    return holds ? { holds, state: this.session!.copy().state } : roomStore.best(room);
   }
 
   private hear(m: FromRoom) {
-    if (m.k === "seat") this.next = this.sit(m.seat);
-    else if (m.k === "refused") this.refused(m.why);
+    switch (m.k) {
+      case "seat":
+        // After a dropped line it is the same place, and the same session.
+        if (this.room !== m.code || this.session?.seat !== m.seat) this.sit(m.code, m.seat);
+        break;
+      case "start": this.start(m); break;
+      case "give": this.give(m.epoch); break;
+      case "part": this.take(m); break;
+      case "refused": this.refused(m.why); break;
+    }
     this.refresh();
   }
-  private sit(seat: Seat) {
-    return new SharedSession(seat, this.screen, (first: number, inputs: readonly Input[]) => this.link?.sendBytes(writeInputs(first, inputs)),
-      () => this.link?.send({ k: "resync" }));
-  }
-  private take(bytes: Bytes) {
-    const news = readFromRoom(bytes);
-    if (!("state" in news)) { this.session?.hear(news.played); return; }
-    const session = this.next ?? this.session;
-    if (!session) return;
-    session.begin(news.state, () => {
-      this.host.arrive(session, session === this.next);
-      this.session = session;
-      this.next = undefined;
+  private sit(room: string, seat: Seat) {
+    this.room = room;
+    const session: SharedSession = this.session = new SharedSession(seat, this.screen, {
+      packet: bytes => this.link?.sendPacket(bytes),
+      report: (tick, hash, { seed, progress }) => this.link?.send({ k: "report", tick, hash, seed, progress }),
+      arrive: moved => {
+        this.stage.arrive(session, moved || !this.shown);
+        this.shown = true;
+      },
+      keep: (copy, about) => { if (about.begun) roomStore.keep(room, copy, about); },
+      saved: save => roomStore.save(room, save),
     });
-    this.refresh();
+    this.shown = false;
   }
-  private refused(why: keyof typeof refusals) {
-    const settled = !!this.session;
+  private start(m: Extract<FromRoom, { k: "start" }>) {
+    const { session } = this;
+    if (!session) return;
+    this.awaited = undefined;
+    this.parts = [];
+    if (m.how === "copy") {
+      session.wait();
+      this.awaited = m;
+      return;
+    }
+    const from = (state: Copy["state"]) => session.begin(m.epoch, { tick: m.tick, last: [idle(), idle()], state });
+    const best = m.how === "yours" ? this.best(this.room) : undefined;
+    // The partner left the clearing. Their fighter can't fade out of a new game.
+    if (m.how === "fresh") this.shown = false;
+    from(!best ? layShared(m.seed) : "state" in best ? best.state : layShared(best.holds.seed, best.save));
+  }
+  // The partner's browser needs the game. The room passes it on unread.
+  private give(epoch: number) {
+    const { session, link } = this;
+    if (session?.holds) void packCopy(session.copy()).then(bytes => link?.send({ k: "copy", epoch, bytes }));
+  }
+  private take({ first, last, bytes }: Extract<FromRoom, { k: "part" }>) {
+    const { awaited, session } = this;
+    if (!awaited || !session) return;
+    if (first) this.parts = [];
+    this.parts.push(bytes);
+    if (!last) return;
+    void new Blob(this.parts).arrayBuffer().then((all: ArrayBuffer) => unpackCopy(new Uint8Array(all))).then(copy => {
+      if (this.awaited !== awaited) return;
+      this.awaited = undefined;
+      this.parts = [];
+      session.begin(awaited.epoch, copy);
+      this.refresh();
+    }).catch(() => { if (this.awaited === awaited) this.link?.send({ k: "lost" }); });
+  }
+  private refused(why: Refusal) {
+    const settled = this.shown;
     this.hangUp();
-    if (!this.panel.open) { this.host.leave(refusals[why]); return; }
-    if (settled) this.host.part();
+    if (!this.panel.open) { this.stage.leave(refusals[why]); return; }
+    if (settled) this.stage.part();
     this.panel.say(why === "unknown" && !settled ? "No game has that code. Check the letters and try again." : refusals[why]);
   }
 }

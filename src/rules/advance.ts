@@ -10,7 +10,7 @@ import { stepRevival } from "./harm";
 import { inputOf, setInputs, type Input } from "./input";
 import { perform } from "./moves";
 import { attend, held, stepPresence } from "./presence";
-import { begin } from "./run";
+import { begin, join, playAgain } from "./run";
 import { arena, Clock, Companion, fighterAt, Run, type Seat } from "./schema";
 import { stepFighter } from "./stride";
 import { now, setTime, step } from "./time";
@@ -21,7 +21,7 @@ import { wood } from "./wood";
 // the same next state, on the server and in every browser. Nothing here
 // draws, plays a sound or looks at a page. Enter the game before calling.
 export function advance(inputs: readonly Input[]) {
-  const clock = Clock.of(arena), dt = step;
+  const clock = Clock.of(arena), run = Run.of(arena);
   setTime(clock.tick);
   setInputs(inputs);
   if (Companion.has(fighterAt(1))) setInputs([inputOf(0), companionInput(1)]);
@@ -31,11 +31,17 @@ export function advance(inputs: readonly Input[]) {
   recallChimera();
   recallCentipede();
   for (const seat of [0, 1]) for (const act of inputOf(seat).acts) {
-    if (act.k === "begin") begin();
+    if (act.k === "join") join();
+    else if (act.k === "begin") begin();
+    // The new run's first tick is the next one.
+    else if (act.k === "again") { if (playAgain(act.seed)) return; }
     else attend(fighterIn(seat as Seat), act);
   }
   stepPresence();
-  if (!held()) play(dt);
+  if (!held()) {
+    if (run.stage === "playing") run.played++;
+    play(step);
+  }
   clock.tick++;
 }
 

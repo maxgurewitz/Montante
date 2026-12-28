@@ -1,6 +1,6 @@
 import { gameplayFar } from "../bossCamera";
-import { PerspectiveCamera, Vector3 } from "three";
-import type { GiftId } from "./schema";
+import { MathUtils, PerspectiveCamera, Vector3 } from "three";
+import { Companion, fighterAt, place, Seeing, type GiftId } from "./schema";
 
 // All that a player can do to a game. Everything else follows from the rules.
 //
@@ -20,11 +20,14 @@ export type Act =
   | { k: "hold"; x: number; y: number; heading?: number }
   | { k: "lift"; fired: boolean }
   | { k: "take"; gift: GiftId }
-  // The waiting room's host is ready.
+  // Only the room may say the rest. A second player has come into the clearing,
+  // the host is ready, a player's line dropped, or is back, and both fell and
+  // would like another run.
+  | { k: "join" }
   | { k: "begin" }
-  // Only the server may say these: a player's line dropped, or is back.
   | { k: "away"; leaving?: boolean }
-  | { k: "back" };
+  | { k: "back" }
+  | { k: "again"; seed: number };
 
 // A game on one machine can wait for its music. Shared games never do.
 export interface Score {
@@ -36,7 +39,6 @@ export interface Score {
 }
 
 export interface View {
-  // Enemies arrive from outside what the players can see.
   eye: readonly [number, number, number];
   look: readonly [number, number, number];
   fov: number;
@@ -50,15 +52,23 @@ export interface Input {
   jump: boolean;
   // The thumb's bearing on the blade stick, while it is off center.
   sight?: number;
-  view: View;
+  // Where this player is looking, whenever there is news of it. On the ground
+  // it is measured from their fighter (see Seeing).
+  view?: View;
   acts: readonly Act[];
   score?: Score;
 }
 
-const plain: View = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1, yaw: 0 };
-export const idle = (): Input => ({ x: 0, z: 0, jump: false, view: plain, acts: [] });
+export const idle = (): Input => ({ x: 0, z: 0, jump: false, acts: [] });
 // A guess for a tick whose input hasn't come yet.
-export const repeat = ({ x, z, jump, sight, view }: Input): Input => ({ x, z, jump, sight, view, acts: [] });
+export const repeat = ({ x, z, jump, sight }: Input): Input => ({ x, z, jump, sight, acts: [] });
+
+// A camera in the world, as steps from the fighter it follows.
+type Ground = { readonly x: number; readonly z: number };
+export function viewFrom({ eye, look, fov, aspect, yaw }: View, { x, z }: Ground): View {
+  return { eye: [eye[0] - x, eye[1], eye[2] - z], look: [look[0] - x, look[1], look[2] - z],
+    fov: MathUtils.clamp(fov, 6, 140), aspect: MathUtils.clamp(aspect, .2, 8), yaw };
+}
 
 // A thumb is never quite still. Each tremble would tell the partner's browser
 // that it guessed wrong, so keep to the last heading until this one is new.
@@ -75,7 +85,7 @@ const roundAll = (v: readonly [number, number, number]): [number, number, number
 export function settle(input: Input): Input {
   const { view } = input;
   return { x: round(input.x), z: round(input.z), jump: input.jump, ...(input.sight !== undefined && { sight: round(input.sight) }),
-    view: { eye: roundAll(view.eye), look: roundAll(view.look), fov: round(view.fov), aspect: round(view.aspect), yaw: round(view.yaw) },
+    ...(view && { view: { eye: roundAll(view.eye), look: roundAll(view.look), fov: round(view.fov), aspect: round(view.aspect), yaw: round(view.yaw) } }),
     acts: input.acts.map(act => {
       const settled = { ...act } as Record<string, unknown>;
       for (const key in settled) if (typeof settled[key] === "number") settled[key] = round(settled[key] as number);
@@ -86,11 +96,30 @@ export function settle(input: Input): Input {
 // Whether a tick depended on where a player was looking. Most don't.
 const asked = [false, false];
 export const looked = (seat: number) => asked[seat];
-export function viewOf(seat: number) { asked[seat] = true; return inputOf(seat).view; }
+// The camera of one player, in the world.
+export function viewOf(seat: number): View {
+  // A companion has no screen of its own. New enemies come from beyond its partner's.
+  if (Companion.has(fighterAt(seat))) seat = 1 - seat;
+  asked[seat] = true;
+  const { eye, look, fov, aspect, yaw } = Seeing.of(fighterAt(seat)), { x, z } = place(fighterAt(seat));
+  return { eye: [x + eye.x, eye.y, z + eye.z], look: [x + look.x, look.y, z + look.z], fov, aspect, yaw };
+}
+export function see(seat: number, { eye, look, fov, aspect, yaw }: View) {
+  const row = Seeing.get(fighterAt(seat));
+  if (!row) return;
+  row.eye.set(...eye);
+  row.look.set(...look);
+  row.fov = fov; row.aspect = aspect; row.yaw = yaw;
+}
 
 // The input of each seat for the tick being played.
 let current: readonly Input[] = [];
-export function setInputs(inputs: readonly Input[]) { current = inputs; seen.fill(undefined); asked.fill(false); }
+export function setInputs(inputs: readonly Input[]) {
+  current = inputs;
+  seen.fill(undefined);
+  asked.fill(false);
+  inputs.forEach(({ view }, seat) => { if (view) see(seat, view); });
+}
 export const inputOf = (seat: number): Input => current[seat] ?? (current[seat - 1] ? repeat(current[seat - 1]) : idle());
 
 // What a player's screen shows, as a camera.

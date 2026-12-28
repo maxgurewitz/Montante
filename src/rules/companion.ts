@@ -58,8 +58,7 @@ export function companionInput(seat: Seat): Input {
     chooseGift(f, mind, acts);
     think(f, partner, mind, acts);
   }
-  // It has no screen of its own. New enemies come from beyond its partner's.
-  return { x: mind.x, z: mind.z, jump: false, get view() { return viewOf(1 - seat); }, acts };
+  return { x: mind.x, z: mind.z, jump: false, acts };
 }
 
 // Look over the cloth for a moment, then take whatever seems nice.

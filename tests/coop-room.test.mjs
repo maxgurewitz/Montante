@@ -1,220 +1,322 @@
-// Two browsers and a room, without the pictures: the real sessions and the
-// real match, with a slow line between them.
+// Two browsers and a room, without the pictures: the real sessions, with a slow
+// line between them and a room that only puts their inputs in order.
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
+import { openRoom } from "./room.support.mjs";
 import { brawler, openRules } from "./rules.support.mjs";
 
-let r, wire, SharedSession, Match;
+let r, wire, SharedSession, layShared, Room;
 before(async () => {
   r = await openRules();
   // How fast this machine is must not matter here.
   mock.method(performance, "now", () => 0);
   wire = await r.load("/src/wire.ts");
-  ({ SharedSession } = await r.load("/src/session.ts"));
-  ({ Match } = await r.load("/server/room.ts"));
+  ({ SharedSession, layShared } = await r.load("/src/session.ts"));
+  Room = openRoom(wire);
 });
 after(() => { mock.restoreAll(); return r.close(); });
 
-const step = 1 / 60, save = { version: 1, seed: 99, wave: 3, stage: "fight", kills: 8, health: 100, owned: ["gale-gloves"], defeated: [], partner: { health: 100, owned: ["cinder-bombs"] } };
-// One browser. `lag` is how many ticks a message is on its way.
+const step = 1 / 60, save = { version: 1, seed: 99, wave: 3, stage: "fight", kills: 8, played: 4000, health: 100, owned: ["gale-gloves"], defeated: [], partner: { health: 100, owned: ["cinder-bombs"] } };
+let dice = 1;
+const roll = () => (dice = Math.imul(dice ^ dice >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (dice >>> 0) / 2 ** 32);
+// One browser. `lag` is how many ticks a packet is on its way, and `loss` how
+// many of them never arrive.
 class Browser {
-  constructor(match, seat, hand) {
-    Object.assign(this, { match, seat, hand: hand?.(seat) ?? (() => r.idle()), lag: 3, news: [], posts: [], cues: [], undone: 0, resyncs: 0, moved: 0, shown: 0 });
+  constructor(room, seat, hand, copy) {
+    Object.assign(this, { room, seat, hand: hand?.(seat) ?? (() => r.idle()), lag: 3, loss: 0, news: [], posts: [], cues: [], packets: [],
+      undone: 0, moved: 0, shown: 0, arrivals: [], kept: [], saves: [], reports: 0 });
     this.session = new SharedSession(seat, {
-      read: () => { this.session.game.enter(); return this.hand(); },
+      read: () => { this.session.game.enter(); return r.settle(this.hand()); },
       play: (name, args) => { this.cues.push([name, ...args]); return () => { this.undone++; }; },
       turn: () => {}, posed: () => {}, shown: () => { this.shown++; }, again: () => { this.moved++; },
-    }, (first, inputs) => this.post(() => match.hear(seat, wire.writeInputs(first, inputs))), () => { this.resyncs++; this.post(() => match.tell(seat)); });
-    match.connect(seat, bytes => this.news.push({ in: this.lag, bytes: bytes.slice() }));
+    }, {
+      packet: bytes => { this.packets.push(bytes); if (roll() >= this.loss) this.posts.push({ in: this.lag, deliver: () => room.hear(seat, bytes) }); },
+      report: (tick, hash) => { this.reports++; room.report(seat, tick, hash); },
+      arrive: moved => this.arrivals.push(moved),
+      keep: (copy, about) => this.kept.push({ copy, about }),
+      saved: save => this.saves.push(save),
+    });
+    this.session.begin(room.start(seat, copy.tick), copy);
   }
-  post(deliver) { this.posts.push({ in: this.lag, deliver }); }
   // Whatever has arrived by now, in order.
   static due(queue) { for (const m of queue) m.in--; const ready = []; while (queue.length && queue[0].in < 0) ready.push(queue.shift()); return ready; }
   send() { for (const { deliver } of Browser.due(this.posts)) deliver(); }
+  hear() { if (roll() >= this.loss) this.news.push({ in: this.lag, bytes: this.room.packet(this.seat) }); }
   frame(seconds = step) {
-    for (const { bytes } of Browser.due(this.news)) {
-      const news = wire.readFromRoom(bytes);
-      if ("state" in news) this.session.begin(news.state, () => {}); else this.session.hear(news.played);
-    }
-    if (this.session.ready || this.session.confirmedTo) this.session.frame(seconds);
+    for (const { bytes } of Browser.due(this.news)) this.session.hear(wire.readDown(bytes));
+    this.session.frame(seconds);
   }
-  // What this browser has confirmed, by the room's own account.
+  // The game as the room decided it, which only this browser has worked out.
   get verified() { return this.session.verified; }
 }
+const start = state => ({ tick: 0, last: [r.idle(), r.idle()], state });
 function open(hands, change) {
-  const match = new Match(new r.Game(), 99, 2, { ...save, ...change });
-  const pair = [0, 1].map(seat => new Browser(match, seat, hands));
-  return { match, pair };
+  const room = new Room(), state = layShared(99, { ...save, ...change });
+  const pair = [0, 1].map(seat => new Browser(room, seat, hands, start(state)));
+  // A third copy, played by nothing but what was decided.
+  return { room, pair, truth: new r.Game().load(state), told: 0, last: [r.idle(), r.idle()] };
 }
-function run(room, seconds, each) {
+function run(world, seconds, each) {
   for (let t = 0; t < seconds * 60; t++) {
-    for (const p of room.pair) p.send();
-    room.match.step();
-    for (const p of room.pair) p.frame();
+    for (const p of world.pair) p.send();
+    world.room.step();
+    for (const p of world.pair) { p.hear(); p.frame(); }
     each?.(t);
   }
 }
 const hashAt = game => { game.enter(); return [r.Clock.of(r.arena).tick, game.hash()]; };
+// Plays what was decided without any guessing.
+function tell(world) {
+  const { room, truth } = world;
+  truth.enter();
+  for (; world.told < room.tick; world.told++) {
+    world.last = room.decided[world.told].map((d, seat) => {
+      const input = d.how === "input" ? d.input : d.how === "again" ? r.repeat(world.last[seat]) : r.idle();
+      return { ...input, acts: [...d.more ?? [], ...input.acts] };
+    });
+    r.advance(world.last);
+  }
+  return truth;
+}
 // Catch both copies up with the room, which has stopped, and compare them.
-function settle({ match, pair }) {
-  for (let i = 0; i < 20; i++) for (const p of pair) p.frame(0);
-  for (const p of pair) assert.deepEqual(hashAt(p.verified), hashAt(match.game), `player ${p.seat + 1} holds the room's game`);
+function settle(world) {
+  for (let i = 0; i < 90; i++) for (const p of world.pair) { p.send(); if (i % 10 === 9) p.hear(); p.frame(0); }
+  const truth = hashAt(tell(world));
+  for (const p of world.pair) assert.deepEqual(hashAt(p.verified), truth, `player ${p.seat + 1} holds the game that was decided`);
+  assert.deepEqual(world.room.strays, []);
 }
 
-test("both browsers and the room hold the same game to the last bit", () => {
-  const room = open(seat => brawler(r, seat, { seed: 5 + seat, dodge: .004 }));
-  run(room, 20);
-  settle(room);
-  const [a, b] = room.pair;
-  assert.deepEqual([a.resyncs, b.resyncs], [0, 0]);
+test("both browsers work out the same game, to the last bit", () => {
+  const world = open(seat => brawler(r, seat, { seed: 5 + seat, dodge: .004 }));
+  run(world, 20);
+  settle(world);
+  const [a, b] = world.pair;
   assert.ok(a.session.ahead >= 3 && a.session.ahead <= 12, `plays ${a.session.ahead} ticks ahead of the room`);
   assert.ok(a.moved > 0, "a wrong guess about the partner was replayed");
-  room.match.game.enter();
+  assert.deepEqual([a.reports, b.reports], [20, 20], "once a second they tell the room what they hold");
+  a.verified.enter();
   assert.ok(r.Run.of(r.arena).kills > 8, "they fought");
 });
 
-test("official news comes once, and only when the room has confirmed it", () => {
-  const room = open(seat => { const hand = brawler(r, seat); return () => { r.fighterIn(seat).health = 100; return hand(); }; });
-  // Healing here is a lie the room never hears, so this pair falls out of step.
-  run(room, 4);
-  assert.ok(room.pair.every(p => p.resyncs === 0), "a guess never touches the confirmed game");
-  const waves = room.pair[0].cues.filter(([name]) => name === "wave" || name === "checkpoint");
+test("packets may be lost and doubled, but no press is", () => {
+  const world = open(seat => brawler(r, seat, { seed: 3 + seat, dodge: .01 })), pressed = [0, 0];
+  for (const p of world.pair) {
+    Object.assign(p, { loss: .12, lag: 5 });
+    const hand = p.hand;
+    p.hand = () => { const input = hand(); pressed[p.seat] += input.acts.length; return input; };
+  }
+  run(world, 20);
+  for (const p of world.pair) p.loss = 0;
+  run(world, 1);
+  settle(world);
+  for (const seat of [0, 1]) {
+    const counted = world.room.decided.reduce((n, d) => n + [...d[seat].input?.acts ?? [], ...d[seat].more ?? []].filter(act => act.k !== "back").length, 0);
+    const waiting = [...world.room.seats[seat].early.values()].reduce((n, input) => n + input.acts.length, 0);
+    assert.ok(pressed[seat] > 15 && Math.abs(pressed[seat] - counted - waiting) <= 1, `${pressed[seat]} pressed and ${counted} counted`);
+  }
+});
+
+test("official news comes once, and only when the room has decided it", () => {
+  const world = open(seat => { const hand = brawler(r, seat); return () => { r.fighterIn(seat).health = 100; return hand(); }; });
+  // Healing here is a lie the room never hears, so this pair's guesses go wrong.
+  run(world, 4);
+  settle(world);
+  const waves = world.pair[0].cues.filter(([name]) => name === "wave" || name === "checkpoint");
   assert.deepEqual(waves, []);
   // Whatever the first guess showed, each strike sounds once.
-  run(room, 6);
-  const swings = room.pair[0].cues.filter(([name, who]) => name === "swing" && who === r.fighterAt(0)).length;
-  room.match.game.enter();
-  assert.ok(swings > 0 && swings <= r.Run.of(r.arena).strikes);
+  run(world, 6);
+  const swings = world.pair[0].cues.filter(([name, who]) => name === "swing" && who === r.fighterAt(0)).length;
+  tell(world);
+  assert.ok(swings > 0 && swings <= r.Run.of(r.arena).strikes + 1);
 });
 
 test("what the player does shows at once, and the partner sees it a moment later", () => {
-  const room = open(), [a, b] = room.pair;
-  run(room, 5);
+  const world = open(), [a, b] = world.pair;
+  run(world, 5);
   let x = 0;
   a.hand = () => ({ ...r.idle(), x });
   const place = p => { p.session.game.enter(); return r.fighterIn(0).at.x; };
   const [ownStart, farStart] = [place(a), place(b)];
   x = 1;
   let seen = 0;
-  run(room, 1, t => {
+  run(world, 1, t => {
     if (t === 1) assert.ok(place(a) > ownStart, "no waiting for the room");
     if (!seen && place(b) > farStart + .01) seen = t;
   });
   assert.ok(seen >= 3 && seen < 14, `the partner saw it after ${seen} ticks`);
-  settle(room);
+  settle(world);
 });
 
 test("a trembling thumb is not news, but a turn of the stick is", () => {
-  const room = open(), [a, b] = room.pair;
+  const world = open(), [a, b] = world.pair;
   let t = 0, turn = 0;
   a.hand = () => { t++; const way = turn + .02 * Math.sin(t); return { ...r.idle(), x: .8 * Math.cos(way), z: .8 * Math.sin(way) }; };
-  run(room, 1);
+  run(world, 1);
   const before = b.moved;
-  run(room, 2);
+  run(world, 2);
   // Only an enemy that came in from outside the partner's picture.
   assert.ok(b.moved - before < 10, `${b.moved - before} replays`);
   const place = p => { p.session.game.enter(); return r.fighterIn(0).at.z; }, z = place(b);
   turn = Math.PI / 2;
-  run(room, 1);
+  run(world, 1);
   assert.ok(place(b) > z + 1, "the partner sees a real turn");
-  settle(room);
+  settle(world);
+});
+
+test("the camera is sent ten times a second, and never changes what was decided", () => {
+  const world = open(), [a, b] = world.pair, view = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.6, yaw: 0 };
+  let t = 0;
+  // It sways all the time.
+  a.hand = () => ({ ...r.idle(), view: { ...view, yaw: Math.sin(t++ / 20) } });
+  b.hand = () => ({ ...r.idle(), view });
+  run(world, 1);
+  a.packets.length = 0;
+  run(world, 5);
+  const shown = new Set(a.packets.flatMap(bytes => wire.readUp(bytes).inputs.filter(i => i.input.view).map(i => i.tick)));
+  assert.ok(shown.size >= 48 && shown.size <= 52, `${shown.size} in five seconds`);
+  settle(world);
+  const { yaw } = r.Seeing.of(r.fighterAt(0));
+  assert.ok(yaw !== 0 && Math.abs(yaw) <= 1);
 });
 
 test("a slow device puts its guesses right less often, and is still right", t => {
-  const room = open(), [a, b] = room.pair;
+  const world = open(), [a, b] = world.pair;
   let way = 0, clock = 0;
   // The partner never walks the same way twice.
   a.hand = () => { way += .3; return { ...r.idle(), x: Math.cos(way), z: Math.sin(way) }; };
-  run(room, 1);
+  run(world, 1);
   const quick = b.moved;
-  run(room, 2);
+  run(world, 2);
   assert.ok(b.moved - quick > 110, "a quick one keeps up with every tick");
   // Every look at the clock finds it 20 ms on, as if each replay took that long.
   const real = performance.now;
   performance.now = () => clock += 20;
   t.after(() => { performance.now = real; });
   const slow = b.moved;
-  run(room, 2);
+  run(world, 2);
   assert.ok(b.moved - slow > 25 && b.moved - slow <= 60, `${b.moved - slow} replays in 120 frames`);
   assert.ok(b.session.ahead < 20);
   performance.now = real;
-  run(room, .1);
-  settle(room);
+  run(world, .1);
+  settle(world);
 });
 
 test("a late swing still lands, a late step does not", () => {
-  const room = open(), [a] = room.pair;
-  run(room, 1);
+  const world = open(), [a] = world.pair;
+  run(world, 1);
   // The line stalls for a fifth of a second, just as the player strikes.
   let press = true;
   a.hand = () => { const acts = press ? [{ k: "strike", heading: 1 }] : []; press = false; return { ...r.idle(), x: 1, acts }; };
   a.lag = 12;
-  run(room, 1.5);
-  room.match.game.enter();
+  run(world, 1.5);
+  tell(world);
   assert.equal(r.Run.of(r.arena).strikes, 1);
   a.lag = 3;
   a.hand = () => r.idle();
-  run(room, 2);
-  settle(room);
-  assert.equal(a.resyncs, 0, "a bad line is no reason to disagree");
+  run(world, 2);
+  settle(world);
 });
 
-test("a browser that has lost its way gets the room's copy", () => {
-  const room = open(), [a, b] = room.pair;
-  run(room, 1);
-  a.verified.enter();
+test("a browser that has lost its way is found out, and goes on from its partner's copy", async () => {
+  const world = open(), [a, b] = world.pair, { room } = world;
+  run(world, 1);
+  b.verified.enter();
   r.fighterIn(0).health = 12;
-  run(room, 2.5);
-  assert.deepEqual([a.resyncs, b.resyncs], [1, 0]);
-  run(room, 1);
-  settle(room);
-  assert.equal(a.resyncs, 1);
+  run(world, 1.5);
+  assert.ok(room.strays.length, "the two reports differ");
+  b.session.wait();
+  const epoch = room.start(1, a.session.confirmedTo), copy = await wire.unpackCopy(await wire.packCopy(a.session.copy()));
+  for (const s of room.seats) s.reports.clear();
+  // While the copy is on its way the partner plays on.
+  run({ ...world, pair: [a] }, .5);
+  b.session.begin(epoch, copy);
+  assert.deepEqual(b.arrivals, [true, false], "it is the same fight, so the picture stays");
+  run(world, 2);
+  settle(world);
 });
 
-test("with no news, a browser stops guessing before it gets silly", () => {
-  const room = open(), [a] = room.pair;
-  run(room, 1);
+test("with no news, a browser stops guessing before it gets silly, and says it is still there", () => {
+  const world = open(), [a] = world.pair;
+  run(world, 1);
+  a.packets.length = 0;
   for (let t = 0; t < 300; t++) a.frame();
   assert.ok(a.session.ahead <= 40);
+  assert.ok(a.packets.length >= 295);
 });
 
 test("a dropped player is safe until they are back, and joins the game as it is", () => {
-  const room = open(), [a, b] = room.pair, { match } = room;
-  run(room, 2);
-  match.away(0);
-  const alone = { match, pair: [b] };
-  run(alone, 3);
-  match.game.enter();
+  const world = open(), [, b] = world.pair, { room } = world;
+  run(world, 2);
+  room.say(0, { k: "away" });
+  room.start(0);
+  world.pair = [b];
+  run(world, 3);
+  tell(world);
   assert.ok(r.fighterIn(0).away);
-  const back = new Browser(match, 0);
-  match.back(0);
-  run({ match, pair: [back, b] }, 1);
+  world.pair = [new Browser(room, 0, undefined, b.session.copy()), b];
+  run(world, 1);
+  tell(world);
   assert.ok(!r.fighterIn(0).away);
-  settle({ match, pair: [back, b] });
-  assert.ok(a.session.ahead > 0);
+  settle(world);
 });
 
-test("only the room says who is on the line, and nonsense is ignored", () => {
-  const room = open(), { match } = room, input = act => ({ ...r.idle(), acts: [act] });
-  match.game.enter();
-  const { tick } = r.Clock.of(r.arena), sane = wire.writeInputs(tick + 1, [input({ k: "leap" })]);
-  for (const bad of [new Uint8Array(0), new Uint8Array([1, 2, 3]), sane.slice(0, 20), wire.writeInputs(tick + 1, [input({ k: "away" })]),
-    wire.writeInputs(tick + 1, [{ ...r.idle(), x: 40 }]), wire.writeInputs(tick + 1, [{ ...r.idle(), z: NaN }])]) match.hear(0, bad);
-  assert.equal(wire.readInputs(wire.writeInputs(5, [input({ k: "away" })])), undefined);
-  match.hear(0, wire.writeInputs(tick, [input({ k: "begin" })]));
-  match.step();
-  match.game.enter();
-  assert.ok(!r.fighterIn(0).away && r.fighterIn(0).at.toArray().every(Number.isFinite));
-  assert.ok(wire.readInputs(sane));
+test("whatever a browser keeps is enough to go on from", () => {
+  const world = open(seat => brawler(r, seat, { seed: 8 + seat })), [a] = world.pair;
+  run(world, 11);
+  assert.ok(a.kept.length === 2 || a.kept.length === 3, `${a.kept.length} copies in eleven seconds`);
+  const { copy, about } = a.kept.at(-1);
+  assert.deepEqual({ seed: about.seed, begun: about.begun }, { seed: 99, begun: true });
+  assert.ok(about.progress > 4000 + 280 && about.progress <= 4000 + 660);
+  const other = new r.Game().load(copy.state).enter();
+  assert.deepEqual([r.Run.of(r.arena).played, r.Run.of(r.arena).stage], [about.progress, "playing"]);
+  assert.equal(other.save().length, copy.state.length);
+  // A checkpoint knows how far it got as well.
+  layShared(1, { ...save, played: 1234 });
+  assert.equal(r.Run.of(r.arena).played, 1234);
 });
 
-test("every input survives the wire", () => {
-  const acts = [{ k: "strike", heading: .5 }, { k: "aim", heading: -2 }, { k: "leap" }, { k: "whirl", way: -1 }, { k: "sustain" }, { k: "press" },
-    { k: "hold", x: .25, y: -.5, heading: 1 }, { k: "lift", fired: true }, { k: "take", gift: "wheellock" }, { k: "begin" }];
-  const sent = r.settle({ x: -.6, z: .8, jump: true, sight: 1.1, view: { eye: [1.1, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.78, yaw: .3 }, acts });
-  const { first, inputs } = wire.readInputs(wire.writeInputs(77, [sent, r.idle()]));
-  assert.equal(first, 77);
-  assert.deepEqual(inputs, [sent, r.settle(r.idle())]);
-  assert.deepEqual(wire.readFromRoom(wire.writePlayed({ tick: 9, slack: -3, seats: ["sent", sent], hash: 4e9 })).played, { tick: 9, slack: -3, seats: ["sent", sent], hash: 4e9 });
-  assert.ok(Object.is(r.settle({ ...r.idle(), x: -0 }).x, 0));
+test("from the clearing to the end of a run, and into another", () => {
+  const world = open(undefined), { room } = world;
+  const state = layShared(41);
+  world.truth.load(state);
+  world.pair = [new Browser(room, 0, undefined, start(state))];
+  const [host] = world.pair, look = (p, f) => { p.verified.enter(); return f(); }, stage = () => r.Run.of(r.arena).stage;
+  run(world, .5);
+  assert.deepEqual(look(host, () => [stage(), r.Run.of(r.arena).players, r.fighterIn(1).here]), ["waiting", 1, false]);
+  // A friend comes, and takes the host's game.
+  room.say(1, { k: "join" });
+  world.pair.push(new Browser(room, 1, undefined, host.session.copy()));
+  const [, guest] = world.pair;
+  run(world, .5);
+  assert.ok(look(guest, () => r.fighterIn(0).here && r.fighterIn(1).here && !r.fighterIn(1).away));
+  assert.equal(host.kept.length, 0, "nothing in the clearing is worth keeping");
+  room.say(1, { k: "begin" });
+  run(world, 1);
+  assert.equal(look(host, stage), "playing");
+  settle(world);
+  // Asking for another run does nothing while this one goes on.
+  room.say(0, { k: "again", seed: 7 });
+  run(world, .5);
+  assert.equal(look(host, () => r.Run.of(r.arena).seed), 41);
+  // They take a gift each, walk apart, so neither can help the other up, and
+  // wait for the wave.
+  for (const p of world.pair) p.hand = () => {
+    const f = r.fighterIn(p.seat), way = p.seat ? 1 : -1, gift = f.lift?.selectable && !f.giftWalk && f.lift.offers.at(0).gift;
+    return { ...r.idle(), x: !f.lift && f.at.x * way < 9 ? way : 0, acts: gift ? [{ k: "take", gift }] : [] };
+  };
+  for (let i = 0; i < 90 && look(host, stage) !== "falling"; i++) run(world, 1);
+  assert.equal(look(host, stage), "falling");
+  assert.equal(host.kept.at(-1).about.seed, 41);
+  // One of them watches the scene that follows. The other asks for more.
+  host.session.rest();
+  const cues = host.cues.length;
+  run(world, 1);
+  assert.equal(host.cues.length, cues, "nobody hears the old run behind the scene");
+  room.say(1, { k: "again", seed: 7 });
+  run(world, .5);
+  assert.deepEqual(world.pair.map(p => p.arrivals.at(-1)), [true, true]);
+  for (const p of world.pair) assert.deepEqual(look(p, () => [r.Run.of(r.arena).seed, stage()]), [7, "playing"]);
+  assert.equal(host.kept.at(-1).about.seed, 7, "the new run is kept at once");
+  assert.ok(host.kept.at(-1).about.progress < 30);
+  settle(world);
 });

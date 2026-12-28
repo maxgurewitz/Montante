@@ -13,8 +13,9 @@
     "build": "tsc --noEmit && vite build",
     "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist-qa",
     "preview:qa": "vite preview --base=/qa/ --outDir dist-qa",
-    "build:server": "tsc -p server && vite build -c server/vite.config.ts",
-    "serve": "bun server/main.ts",
+    "build:server": "cargo build --release --manifest-path server/Cargo.toml",
+    "test:server": "cargo test --manifest-path server/Cargo.toml",
+    "serve": "server/target/release/montante-rooms",
     "preview": "vite preview --host 0.0.0.0",
     "study:wheel": "node tools/capture_motion.mjs"
   },

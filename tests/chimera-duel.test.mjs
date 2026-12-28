@@ -140,8 +140,8 @@ test("boss lock keeps a sprinting fighter readable as the gap grows and the phon
 });
 
 // What a player's screen tells the rules about its camera.
-const seenBy = (camera, look, yaw) => ({ ...rules.idle(), view: { eye: camera.position.toArray(), look: look.toArray(),
-  fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw } });
+const seenBy = (camera, look, yaw) => ({ ...rules.idle(), view: rules.viewFrom({ eye: camera.position.toArray(), look: look.toArray(),
+  fov: camera.getEffectiveFOV(), aspect: camera.aspect, yaw }, rules.fighterIn(0).at) });
 
 test("a boss enters just outside the view when a sprint opens up the ground ahead", async () => {
   const {bossEntrance}=await rules.load("/src/rules/entrance.ts");

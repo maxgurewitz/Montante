@@ -15,7 +15,7 @@ import { livingCentipede } from "./rules/centipede";
 import { livingChimera } from "./rules/chimera";
 import { Game } from "./rules/ecs";
 import { fixtureOf, type FixtureId } from "./rules/fixtures";
-import { idle, setInputs, settle } from "./rules/input";
+import { setInputs, settle } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { arena, Clock, Companion, fighterAt, living, Run, Wave } from "./rules/schema";
 import { step } from "./rules/time";
@@ -97,9 +97,8 @@ function lay(plan: Partial<Plan> = {}) {
   const [x, z] = scene().stand ?? [0, 3];
   if (!plan.landing) cameraman.place(new Vector3(x, 0, z), study.yaw);
   home.clear().enter();
-  // Whoever is there from the start stands where the player will see them.
-  setInputs([{ ...idle(), view: cameraman.view() }]);
-  layRun({ seed, players: 1, ...study.plan(fixture), ...plan });
+  setInputs([]);
+  layRun({ seed, players: 1, view: cameraman.view(), ...study.plan(fixture), ...plan });
   session = new LocalSession(show, home);
   show.begin(0, !plan.landing);
   study.dress();
@@ -213,7 +212,7 @@ function rejoin() {
 
 // ---- What the rules say about the run
 function checkpoint(at: Checkpoint["stage"]) {
-  // A room keeps its own.
+  // A run for two in two places is saved as the room decided it, by the party.
   if (!party.online) saveRun(takeCheckpoint(at), coop() ? "pair" : "solo");
 }
 function lost() {
@@ -360,7 +359,12 @@ function advance(dt: number) {
     dayNight.approachHour(study.hour(number, 1 - remaining), dt);
     stage.syncLighting();
   }
-  if (dt && !study.bake && (live() || farewell)) (farewell?.session ?? session).frame(dt);
+  if (!dt || study.bake || !live() && !farewell) return;
+  const scene = farewell?.session;
+  if (!scene || scene === session) { session.frame(dt); return; }
+  // The room goes on meanwhile, and says when the next run begins.
+  if (session.rest) session.frame(dt);
+  if (farewell) scene.frame(dt);
 }
 function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;

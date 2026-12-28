@@ -1,11 +1,13 @@
 import type { Checkpoint } from "../checkpoint";
 import type { Landing } from "../worldSeed";
+import { playing } from "./ecs";
 import { fixtureIds, fixtureOf, type FixtureId } from "./fixtures";
 import { everyFighter, fighterIn, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
+import { see, viewFrom, type View } from "./input";
 import { giveLuck } from "./luck";
 import { stand, walkIn } from "./presence";
-import { arena, BossStory, Clock, Companion, OwedGift, Run, SpawnBag, Study, Wave, type GiftId } from "./schema";
+import { arena, Away, BossStory, Clock, Companion, OwedGift, Run, SpawnBag, Study, Wave, type GiftId } from "./schema";
 import { setTime } from "./time";
 import { nextWave } from "./waves";
 
@@ -21,10 +23,12 @@ export interface Plan {
   study?: Partial<{ still: boolean; aimLead: number; aimHeight: boolean; smallBlast: boolean; wheel: boolean; rearStep: boolean; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
+  // Whoever is there from the start stands where the player already sees them.
+  view?: View;
 }
 
 // Set the stage in an empty game. The run itself starts with a "begin".
-export function layRun({ seed, players, companion, fixture, gifts, study, landing }: Plan) {
+export function layRun({ seed, players, companion, fixture, gifts, study, landing, view }: Plan) {
   const scene = fixtureOf(fixture);
   setTime(0);
   Clock.add(arena);
@@ -40,8 +44,9 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   } else {
     const [x, z] = scene.stand ?? [0, 3];
     stand(0, x, z);
-    if (players > 1) enlist(companion);
   }
+  if (view) see(0, viewFrom(view, fighterIn(0).at));
+  if (!landing && players > 1) enlist(companion);
   for (const gift of gifts ?? scene.gifts ?? []) grant(fighterIn(0), gift);
   nextWave(true);
 }
@@ -51,6 +56,11 @@ export function enlist(companion = false) {
   Run.of(arena).players = 2;
   if (companion) Companion.add(f.id);
   walkIn(f, fighterIn(0));
+}
+
+export function join() {
+  const { stage, players } = Run.of(arena);
+  if (stage === "waiting" && players < 2) enlist();
 }
 
 export function begin() {
@@ -63,6 +73,17 @@ export function begin() {
     f.health = maxHealth;
     beginReward(f);
   }
+}
+// Both fell. Another run, on new ground, unless this one isn't over after all.
+export function playAgain(seed: number) {
+  if (Run.of(arena).stage !== "falling") return false;
+  const missing = ([0, 1] as const).filter(seat => { const f = fighterIn(seat); return !f.here || f.away; });
+  playing().clear();
+  layRun({ seed, players: 2 });
+  begin();
+  // Wait for them as if their line had only just dropped.
+  for (const seat of missing) Away.add(fighterIn(seat).id, { since: 0 });
+  return true;
 }
 // After a night in the grass, the partner has to catch up first.
 export function bringPartner(companion: boolean) {
@@ -79,7 +100,7 @@ export function takeCheckpoint(stage: Checkpoint["stage"]): Checkpoint {
     const f = fighterIn(seat);
     return { health: Math.max(f.health, pair ? 40 : 0), owned: [...f.belongings.gifts] };
   };
-  return { version: 1, seed: run.seed, wave: Wave.of(arena).number, stage, kills: run.kills, ...half(0),
+  return { version: 1, seed: run.seed, wave: Wave.of(arena).number, stage, kills: run.kills, played: run.played, ...half(0),
     defeated: [...story.defeated], lastBoss: story.last, ...(pair && { partner: half(1) }) };
 }
 // Pick up a run where it was last saved, on a stage laid from the same seed.
@@ -87,6 +108,7 @@ export function resume(save: Checkpoint) {
   const run = Run.of(arena), wave = Wave.of(arena), story = BossStory.of(arena);
   run.stage = "playing";
   run.kills = save.kills;
+  run.played = save.played ?? 0;
   story.last = save.lastBoss;
   for (const kind of save.defeated) story.defeated.add(kind);
   for (const f of everyFighter()) {

@@ -39,7 +39,7 @@ export function brawler(rules, seat, { dodge = 0, seed = 1 } = {}) {
       }
       if (f.lift?.selectable && !f.giftWalk) acts.push({ k: "take", gift: f.lift.offers.at(0).gift });
     }
-    const view = { eye: [at.x, 12.5, at.z + 8.4], look: [at.x, .5, at.z - 1.1], fov: 46, aspect: 1.6, yaw: 0 };
+    const view = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.6, yaw: 0 };
     return settle({ ...idle(), x, z, view, acts });
   };
 }

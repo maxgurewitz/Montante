@@ -1,0 +1,49 @@
+{
+  "up": [
+    {"says":{"epoch":0,"confirmed":0,"heard":0,"inputs":[{"tick":5,"input":{"x":0,"z":0,"jump":false,"acts":[]}},{"tick":4,"input":{"x":0,"z":0,"jump":false,"acts":[]}},{"tick":3,"input":{"x":0,"z":0,"jump":false,"acts":[]}}]},"bytes":"0000000000000000000503000000000000000000000100000000000000000002000000000000000000"},
+    {"says":{"epoch":255,"confirmed":70000,"heard":70003,"inputs":[{"tick":70010,"input":{"x":-0.5,"z":0.75,"jump":true,"sight":1.25,"view":{"eye":[1.5,12.5,8.25],"look":[0,0.5,-1.125],"fov":46,"aspect":1.75,"yaw":0.25},"acts":[{"k":"strike","heading":0.5},{"k":"strike"},{"k":"aim","heading":-2},{"k":"leap"},{"k":"whirl","way":-1},{"k":"sustain"},{"k":"press"},{"k":"hold","x":0.25,"y":-0.5,"heading":1},{"k":"hold","x":1,"y":0},{"k":"lift","fired":true},{"k":"take","gift":"wheellock"}]}},{"tick":70001,"input":{"x":1,"z":0,"jump":false,"acts":[{"k":"leap"}]}}]},"bytes":"ff00011170030001117a02000fbf0000003f4000003fa000003fc000004148000041040000000000003f000000bf900000423800003fe000003e8000000b003f000000007fc0000001c00000000203bf8000000405063e800000bf0000003f800000063f800000000000007fc000000701080409083f800000000000000102"},
+    {"says":{"epoch":7,"confirmed":12,"heard":12,"inputs":[]},"bytes":"070000000c000000000000"}
+  ],
+  "unsound": [
+    {"why":"too far along the stick","bytes":"000000000000000000010100004220000000000000"},
+    {"why":"no number","bytes":"00000000000000000001010000000000007fc00000"},
+    {"why":"endless","bytes":"000000000000000000010100007f80000000000000"},
+    {"why":"a bearing of no use","bytes":"000000000000000000010100020000000000000000447a0000"},
+    {"why":"a camera that looks at itself","bytes":"0000000000000000000101000400000000000000003fc0000041480000410400003fc000004148000041040000423800003fe000003e800000"},
+    {"why":"a camera that sees all round","bytes":"0000000000000000000101000400000000000000003fc000004148000041040000000000003f000000bf900000432a00003fe000003e800000"},
+    {"why":"a camera without a place","bytes":"0000000000000000000101000400000000000000007fc000000000000000000000000000003f000000bf900000423800003fe000003e800000"},
+    {"why":"a press that only the room can make","bytes":"000000000000000000010100080000000000000000010a00"},
+    {"why":"another","bytes":"000000000000000000010100080000000000000000010d00000001"},
+    {"why":"too many presses","bytes":"0000000000000000000101000800000000000000000d02020202020202020202020202"},
+    {"why":"a whirl too fast","bytes":"000000000000000000010100080000000000000000010340400000"}
+  ],
+  "down": [
+    {"says":{"newest":9,"early":2,"ticks":[{"tick":8,"seats":[{"how":"sent"},{"how":"again"}]},{"tick":9,"seats":[{"how":"stopped"},{"how":"input","input":{"x":0.5,"z":-0.5,"jump":false,"view":{"eye":[1.5,12.5,8.25],"look":[0,0.5,-1.125],"fov":46,"aspect":1.75,"yaw":0.25},"acts":[{"k":"strike","heading":0.5}]}}]}]},"bytes":"00000009820200010001000002030c3f000000bf0000003fc000004148000041040000000000003f000000bf900000423800003fe000003e80000001003f000000"},
+    {"says":{"newest":70000,"early":-128,"ticks":[{"tick":69400,"seats":[{"how":"sent","more":[{"k":"begin"}]},{"how":"again","more":[{"k":"take","gift":"wheellock"},{"k":"away","leaving":true},{"k":"away","leaving":false},{"k":"back"},{"k":"join"},{"k":"again","seed":-5}]}]}]},"bytes":"0001117000010258040109050608040a010a000b0c0dfffffffb"},
+    {"says":{"newest":0,"early":127,"ticks":[]},"bytes":"00000000ff00"}
+  ],
+  "toRoom": [
+    {"says":{"k":"hello","protocol":3,"edition":4000000000,"want":"invite","seed":31},"bytes":"0000000b0003ee6b2800000000001f00"},
+    {"says":{"k":"hello","protocol":3,"edition":1,"want":"find","seed":-1},"bytes":"0000000b00030000000101ffffffff00"},
+    {"says":{"k":"hello","protocol":3,"edition":1,"want":"join","seed":0,"code":"BCDFG"},"bytes":"000000100003000000010200000000014243444647"},
+    {"says":{"k":"hello","protocol":3,"edition":1,"want":"return","seed":5,"code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6"},"bytes":"000000280003000000010300000005034243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce6"},
+    {"says":{"k":"hello","protocol":3,"edition":1,"want":"return","seed":5,"code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6","holds":{"seed":-9,"progress":100000,"begun":true}},"bytes":"000000310003000000010300000005074243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce6fffffff7000186a001"},
+    {"says":{"k":"begin"},"bytes":"0000000001"},
+    {"says":{"k":"again"},"bytes":"0000000002"},
+    {"says":{"k":"leave"},"bytes":"0000000003"},
+    {"says":{"k":"lost"},"bytes":"0000000004"},
+    {"says":{"k":"copy","epoch":9,"bytes":[1,2,3]},"bytes":"000000040509010203"},
+    {"says":{"k":"report","tick":60,"hash":4000000000,"seed":-5,"progress":59},"bytes":"00000010060000003cee6b2800fffffffb0000003b"}
+  ],
+  "fromRoom": [
+    {"says":{"k":"seat","code":"BCDFG","token":"000a141e28323c46505a646e78828c96a0aab4bec8d2dce6","seat":1},"bytes":"0000001e004243444647000a141e28323c46505a646e78828c96a0aab4bec8d2dce601"},
+    {"says":{"k":"room","running":true,"seats":["here","gone"]},"bytes":"0000000301010103"},
+    {"says":{"k":"room","running":false,"seats":["away","open"]},"bytes":"0000000301000200"},
+    {"says":{"k":"refused","why":"full"},"bytes":"000000010200"},
+    {"says":{"k":"refused","why":"version"},"bytes":"000000010203"},
+    {"says":{"k":"start","how":"copy","epoch":3,"tick":70000,"seed":-2147483647},"bytes":"0000000a0302030001117080000001"},
+    {"says":{"k":"give","epoch":255},"bytes":"0000000104ff"},
+    {"says":{"k":"part","first":true,"last":false,"bytes":[1,2,3]},"bytes":"000000040501010203"},
+    {"says":{"k":"part","first":false,"last":true,"bytes":[]},"bytes":"000000010502"}
+  ]
+}

@@ -1,12 +1,14 @@
+import type { Checkpoint } from "./checkpoint";
 import { CueLog, type Play } from "./cueLog";
 import { advance } from "./rules/advance";
 import { Game } from "./rules/ecs";
 import { listen } from "./rules/effects";
-import { idle, looked, repeat, settle, steady, type Input } from "./rules/input";
+import { idle, looked, repeat, setInputs, settle, steady, type Input } from "./rules/input";
 import { watchPoses } from "./rules/posing";
-import { arena, Clock, type Seat } from "./rules/schema";
+import { layRun, resume, takeCheckpoint } from "./rules/run";
+import { arena, Clock, Run, type Seat } from "./rules/schema";
 import { setTime, step } from "./rules/time";
-import { type Bytes, type Played } from "./wire";
+import { packetTicks, writeUp, type Bytes, type Copy, type Decided, type Down, type Holding } from "./wire";
 
 // What the screen gives to a game, and takes from it.
 export interface Screen {
@@ -36,10 +38,9 @@ export interface Session {
 // After a long pause, let the time go instead of racing through it.
 const longestFrame = .2;
 
-function playTick(game: Game, inputs: readonly Input[], cues: CueLog, confirmed: boolean, poses?: Screen["posed"], rules = advance) {
+function playTick(game: Game, inputs: readonly Input[], hear: Parameters<typeof listen>[0], poses?: Screen["posed"], rules = advance) {
   game.enter();
-  const { tick } = Clock.of(arena);
-  listen((name, args) => cues.hear(tick, confirmed, name, args));
+  listen(hear);
   watchPoses(poses);
   rules(inputs);
   listen(undefined);
@@ -62,9 +63,11 @@ export class LocalSession implements Session {
     }
   }
   advance(input: Input) {
+    this.game.enter();
+    const { tick } = Clock.of(arena);
     this.cues.begin();
     this.screen.turn();
-    playTick(this.game, [settle(input)], this.cues, true, this.screen.posed, this.rules);
+    playTick(this.game, [settle(input)], (name, args) => this.cues.hear(tick, true, name, args), this.screen.posed, this.rules);
     this.screen.shown();
     this.cues.flush();
     this.cues.settle(Clock.of(arena).tick);
@@ -72,9 +75,42 @@ export class LocalSession implements Session {
 }
 
 // ---- Together: two copies of the game. One holds only what the room has
-// confirmed. The other is that copy, played on to where this browser's clock
-// is, with the player's own inputs and a guess at the partner's.
+// decided. The other is that copy, played on to where this browser's clock is,
+// with the player's own inputs and a guess at the partner's.
+//
+// The room counts ticks from the moment it opened. The game's own clock starts
+// over with every run. Everything here goes by the room's count.
 const longestGuess = 40;
+// The camera is news ten times a second. The rules look at it now and then.
+const viewEvery = 6;
+// Both browsers report the state after the same ticks, for the room to compare.
+const reportEvery = 60;
+// How often a copy is put away, in case the page goes and nobody else has one.
+const keepEvery = 300;
+// The most that is played in one go to catch up with the room.
+const longestCatchUp = 180;
+
+// What the session has to say, and to whom.
+export interface Outlet {
+  packet(bytes: Bytes): void;
+  report(tick: number, hash: number, about: Holding): void;
+  // The game on the screen isn't the one of a moment ago, or `moved` is false
+  // and it only skipped ahead. Its state is entered.
+  arrive(moved: boolean): void;
+  // The decided game has something worth keeping.
+  keep(copy: Copy, about: Holding): void;
+  saved(save: Checkpoint): void;
+}
+
+// A game for the room, from nothing but a seed or a checkpoint.
+export function layShared(seed: number, save?: Checkpoint): Bytes {
+  const game = new Game().enter();
+  setInputs([]);
+  layRun({ seed: save?.seed ?? seed, players: save ? 2 : 1 });
+  if (save) resume(save);
+  return game.save();
+}
+
 export class SharedSession implements Session {
   readonly game = new Game();
   private readonly verified = new Game();
@@ -82,52 +118,100 @@ export class SharedSession implements Session {
   private readonly mine = new Map<number, Input>();
   // What the guess in the predicted game assumed about the partner.
   private readonly guesses = new Map<number, Input>();
-  private news: Played[] = [];
-  private lastFrom: [Input, Input] = [idle(), idle()];
+  // What the room decided, until it has been played. It comes in any order.
+  private readonly news = new Map<number, Down["ticks"][number]["seats"]>();
+  private last: [Input, Input] = [idle(), idle()];
   private time = 0;
-  // The next tick to be played, in each copy.
+  // The next tick to be played, in each copy, and the newest the room spoke of.
   private confirmedTo = 0;
   private playedTo = 0;
+  private heardTo = 0;
+  // The first input that hasn't been sent, and the first that may show the camera.
+  private sentTo = 0;
+  private viewAt = 0;
+  // The room missed a camera that the predicted game has seen already.
+  private unseen = false;
+  private epoch = 0;
   private readonly slacks: number[] = [];
+  // Inputs before this one were sent before the clock was put right.
+  private paceFrom = 0;
+  private paced = false;
   private rate = 1;
   private lastMine = idle();
+  private untold = 0;
+  private keptAt = -Infinity;
   // Seconds until this device has caught its breath after the last replay.
   private tired = 0;
-  // Waiting for the whole state, after joining or falling out of step.
+  // Waiting for a game to go on from.
   private lost = true;
-  constructor(readonly seat: Seat, private readonly screen: Screen, private readonly send: (first: number, inputs: readonly Input[]) => void,
-    private readonly askAfresh: () => void) { this.cues = new CueLog(screen.play); }
+  private begun = false;
+  // The run is over for this player, and the scene that follows is played by
+  // someone else. Only keep up with what the room decides.
+  private resting = false;
+  constructor(readonly seat: Seat, private readonly screen: Screen, private readonly out: Outlet) { this.cues = new CueLog(screen.play); }
   get between() { return this.time / step; }
   get ready() { return !this.lost; }
   // How far ahead of the room's news this browser is playing.
   get ahead() { return this.playedTo - this.confirmedTo; }
 
-  // `arrive` is called with the new state entered, before it is played on.
-  begin(state: Bytes, arrive: () => void) {
-    this.verified.load(state).enter();
-    this.confirmedTo = this.playedTo = Clock.of(arena).tick;
-    this.news = [];
+  // ---- The decided game, for whoever needs it
+  private read<T>(what: () => T): T {
+    this.verified.enter();
+    try { return what(); } finally { this.game.enter(); }
+  }
+  private get about(): Holding {
+    const { seed, played, stage } = Run.of(arena);
+    return { seed, progress: played, begun: stage !== "waiting" };
+  }
+  // Undefined until there has been a game at all.
+  get holds() { return this.begun ? this.read(() => this.about) : undefined; }
+  copy(): Copy { return { tick: this.confirmedTo, last: this.last, state: this.verified.save() }; }
+  keep() { if (this.begun) this.out.keep(this.copy(), this.holds!); }
+
+  // ---- Starting, and starting again
+  // Another copy is on its way. Hold everything until it is here.
+  wait() { this.lost = true; }
+  begin(epoch: number, { tick, last, state }: Copy) {
+    const { verified, game } = this, before = this.begun && this.read(() => ({ seed: Run.of(arena).seed, tick: Clock.of(arena).tick }));
+    verified.load(state).enter();
+    const run = Run.of(arena), clock = Clock.of(arena).tick;
+    // A second is about as much as can pass without a cut.
+    const moved = !before || before.seed !== run.seed || Math.abs(clock - before.tick) > 60;
+    this.resting &&= !moved && run.stage === "falling";
+    this.epoch = epoch;
+    this.confirmedTo = this.playedTo = this.heardTo = this.sentTo = this.viewAt = this.paceFrom = tick;
+    this.last = [...last];
+    this.news.clear();
     this.mine.clear();
     this.guesses.clear();
-    this.slacks.length = 0;
     this.cues.forget();
-    this.game.copy(this.verified);
-    this.lost = false;
+    this.slacks.length = 0;
+    this.paced = this.unseen = this.lost = false;
+    this.begun = true;
     this.time = 0;
+    this.rate = 1;
+    game.copy(verified);
     this.look();
-    arrive();
+    this.out.arrive(moved);
     // A first guess at the way there and back. The room's answers tune it.
     this.run(6);
+    this.tell();
   }
   // Back to the game on the screen, at the time that it shows.
   private look() { this.game.enter(); setTime(Clock.of(arena).tick - 1); }
-  // The run is over for this player. Whatever else the room says can wait for
-  // the next one.
-  rest() { this.lost = true; this.news = []; }
-  hear(played: Played) {
+  rest() { this.resting = true; }
+
+  hear({ newest, early, ticks }: Down) {
     if (this.lost) return;
-    this.news.push(played);
-    this.slacks.push(played.slack);
+    for (const { tick, seats } of ticks) {
+      if (tick < this.confirmedTo || this.news.has(tick)) continue;
+      // Something from before this browser started afresh. The room will say it in full.
+      if (seats[this.seat].how === "sent" && !this.mine.has(tick)) continue;
+      this.news.set(tick, seats);
+      this.heardTo = Math.max(this.heardTo, tick + 1);
+    }
+    if (newest + early < this.paceFrom) return;
+    this.slacks.push(early);
     if (this.slacks.length > 120) this.slacks.shift();
   }
 
@@ -142,67 +226,83 @@ export class SharedSession implements Session {
     // Without news from the room, stop guessing before it gets silly.
     if (this.ahead + ticks > longestGuess) ticks = Math.max(0, longestGuess - this.ahead);
     this.run(ticks);
+    // Even then the room should know that somebody is there, and what is missing.
+    this.untold += seconds;
+    if (ticks || this.untold >= step) this.tell();
   }
   // Keep every input arriving just before the room needs it: early enough for
   // the bumps on the line, and no earlier, as that only adds guessing.
   private pace() {
-    const { slacks } = this;
-    if (slacks.length < 20) { this.rate = 1; return; }
-    const least = slacks.reduce((a, b) => Math.min(a, b)), aim = 2;
-    if (least < -4 && slacks.at(-1)! < 0) {
+    const { slacks } = this, aim = 2;
+    if (slacks.length < (this.paced ? 20 : 3)) { this.rate = 1; return; }
+    const least = slacks.reduce((a, b) => Math.min(a, b)), latest = slacks.at(-1)!;
+    if (least < -4 && latest < 0) {
       // Far behind. Catch up in one go.
-      this.time += Math.min(20, aim - least) * step;
+      this.time += Math.min(longestGuess, aim - latest) * step;
       slacks.length = 0;
+      this.paceFrom = this.playedTo;
+      this.paced = true;
       return;
     }
+    this.paced ||= slacks.length >= 20;
     this.rate = 1 + Math.max(-.04, Math.min(.08, (aim - least) * .015));
   }
 
-  // Play what the room has confirmed. If the guess was right all along, the
+  // ---- What the room decided
+  private meaning({ more, ...decided }: Decided, seat: number, tick: number): Input {
+    const input = decided.how === "input" ? decided.input : decided.how === "sent" ? this.mine.get(tick)!
+      : decided.how === "again" ? repeat(this.last[seat]) : idle();
+    return more ? { ...input, acts: [...more, ...input.acts] } : input;
+  }
+  // Play what has been decided. If the guess was right all along, the
   // predicted game already holds it.
   private confirm() {
-    if (!this.news.length) return;
-    const { seat, verified, cues } = this, partner = 1 - seat;
-    let right = true;
+    if (!this.news.has(this.confirmedTo)) return;
+    const { seat, verified, cues, news, mine, guesses, out } = this, partner = 1 - seat, until = this.confirmedTo + longestCatchUp;
+    let right = true, renewed = false, keep = false;
     cues.begin();
-    for (const { tick, seats, hash } of this.news) {
-      if (tick < this.confirmedTo) continue;
-      if (tick > this.confirmedTo) { this.stray(); return; }
-      const inputs = seats.map((counted, i) => {
-        const input = counted === "repeated" ? repeat(this.lastFrom[i])
-          : counted === "sent" ? i === seat ? this.mine.get(tick) : undefined : counted;
-        return input;
+    for (let seats; this.confirmedTo < until && (seats = news.get(this.confirmedTo));) {
+      const tick = this.confirmedTo, sent = mine.get(tick);
+      const inputs = this.last = [this.meaning(seats[0], 0, tick), this.meaning(seats[1], 1, tick)];
+      right &&= tick < this.playedTo && same(inputs[seat], sent) && same(inputs[partner], guesses.get(tick));
+      if (sent?.view && !inputs[seat].view) { this.unseen = true; this.viewAt = 0; }
+      else if (inputs[seat].view) this.unseen = false;
+      playTick(verified, inputs, (name, args) => {
+        if (name === "checkpoint") out.saved(takeCheckpoint(args[0] as Checkpoint["stage"]));
+        else if (name === "lost") keep = true;
+        if (!this.resting) cues.hear(tick, true, name, args);
       });
-      if (!inputs[0] || !inputs[1]) { this.stray(); return; }
-      right &&= tick < this.playedTo && same(inputs[seat]!, this.mine.get(tick)) && same(inputs[partner]!, this.guesses.get(tick));
-      this.lastFrom = [inputs[0], inputs[1]];
-      playTick(verified, this.lastFrom, cues, true);
       // The partner's camera moves all the time, but it only matters to
       // whatever comes in from outside their picture.
-      if (looked(partner)) right = false;
+      if (looked(partner) || this.unseen && looked(seat)) right = false;
       this.confirmedTo = tick + 1;
-      this.mine.delete(tick);
-      this.guesses.delete(tick);
-      if (hash !== undefined && verified.hash() !== hash) { this.stray(); return; }
+      for (const past of [news, mine, guesses]) past.delete(tick);
+      const { about } = this;
+      if (tick % reportEvery === 0) out.report(tick, verified.hash(), about);
+      // The rules laid a new run. Nothing that was shown belongs to it.
+      if (Clock.of(arena).tick === 0) { renewed = keep = true; cues.forget(); }
+      keep ||= about.begun && this.confirmedTo - this.keptAt >= keepEvery;
     }
-    this.news = [];
-    if (!right || this.playedTo < this.confirmedTo) this.replay();
+    this.keptAt = Math.min(this.keptAt, this.confirmedTo);
+    if (renewed) this.resting = right = false;
+    if (this.resting) this.playedTo = Math.max(this.playedTo, this.confirmedTo);
+    else if (!right || this.playedTo < this.confirmedTo) this.replay();
     else cues.resume();
     this.look();
+    if (renewed) out.arrive(true);
     cues.flush();
     cues.settle(this.confirmedTo);
-  }
-  // The two machines disagree. Ask for the room's own copy.
-  private stray() {
-    this.lost = true;
-    this.news = [];
-    this.askAfresh();
+    if (!keep) return;
+    this.keptAt = this.confirmedTo;
+    this.keep();
+    this.look();
   }
   private replay() {
     const { game, verified, screen } = this, until = this.playedTo, began = performance.now();
     screen.again?.();
     game.copy(verified);
     this.playedTo = this.confirmedTo;
+    this.unseen = false;
     while (this.playedTo < until) this.predict(this.mine.get(this.playedTo) ?? idle(), this.playedTo === until - 1);
     this.look();
     screen.shown();
@@ -210,25 +310,50 @@ export class SharedSession implements Session {
     // every frame wait for it.
     this.tired = 2 * (performance.now() - began) / 1000;
   }
+
+  // ---- Ahead of the room
   private predict(input: Input, newest: boolean) {
-    const { seat, game, cues, lastFrom } = this, guess = repeat(lastFrom[1 - seat]);
-    this.guesses.set(this.playedTo, guess);
-    playTick(game, seat ? [guess, input] : [input, guess], cues, false, newest ? this.screen.posed : undefined);
+    const { seat, game, cues, last, playedTo: tick } = this, guess = repeat(last[1 - seat]);
+    this.guesses.set(tick, guess);
+    playTick(game, seat ? [guess, input] : [input, guess], (name, args) => cues.hear(tick, false, name, args), newest ? this.screen.posed : undefined);
     this.playedTo++;
   }
   private run(ticks: number) {
     if (!ticks) { this.look(); return; }
-    const first = this.playedTo, fresh: Input[] = [];
     for (let i = 0; i < ticks; i++) {
-      const input = this.lastMine = steady(settle(this.screen.read()), this.lastMine);
-      fresh.push(input);
+      const input = this.lastMine = this.resting ? idle() : this.show(steady(settle(this.screen.read()), this.lastMine));
       this.mine.set(this.playedTo, input);
+      if (this.resting) { this.playedTo++; continue; }
       this.screen.turn();
       this.predict(input, true);
       this.screen.shown();
     }
-    this.send(first, fresh);
     this.cues.flush();
+  }
+  private show(input: Input): Input {
+    if (this.playedTo >= this.viewAt) { this.viewAt = this.playedTo + viewEvery; return input; }
+    const { view, ...rest } = input;
+    return rest;
+  }
+  // Every packet repeats the two inputs before the newest, as one lost packet
+  // is common and three in a row are not. Whatever was pressed goes along until
+  // the room has decided its tick.
+  private tell() {
+    const { mine, news, confirmedTo, playedTo, sentTo, epoch, heardTo: heard } = this, urgent: number[] = [];
+    for (let tick = playedTo - 1; tick >= confirmedTo; tick--) {
+      const input = mine.get(tick);
+      if (input && (tick >= sentTo || tick >= playedTo - 3 || input.acts.length && !news.has(tick))) urgent.push(tick);
+    }
+    let confirmed = confirmedTo;
+    while (news.has(confirmed)) confirmed++;
+    this.untold = 0;
+    this.sentTo = playedTo;
+    do {
+      const { bytes, count } = writeUp({ epoch, confirmed, heard: Math.max(heard, confirmed),
+        inputs: urgent.slice(0, packetTicks).map(tick => ({ tick, input: mine.get(tick)! })) });
+      this.out.packet(bytes);
+      urgent.splice(0, Math.max(1, count));
+    } while (urgent.length);
   }
 }
 

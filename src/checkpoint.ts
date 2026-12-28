@@ -10,10 +10,12 @@ export type Checkpoint = {
   stage: "fight" | "reward";
   health: number;
   kills: number;
+  // Ticks of play so far. Older saves don't say.
+  played?: number;
   owned: RewardId[];
   defeated: BossKind[];
   lastBoss?: BossKind;
-  // The AI companion's half of a shared run.
+  // The other half of a shared run.
   partner?: { health: number; owned: RewardId[] };
 };
 // Solo and shared runs are kept side by side.
@@ -27,7 +29,7 @@ export function readCheckpoint(text: string | null | undefined): Checkpoint | un
   try { save = JSON.parse(text); } catch { return; }
   if (!save || save.version !== 1 || (save.stage !== "fight" && save.stage !== "reward")) return;
   const whole = (n: unknown, low: number): n is number => Number.isInteger(n) && (n as number) >= low;
-  if (!Number.isInteger(save.seed) || !whole(save.wave, 1) || !whole(save.kills, 0)) return;
+  if (!Number.isInteger(save.seed) || !whole(save.wave, 1) || !whole(save.kills, 0) || !whole(save.played ?? 0, 0)) return;
   const alive = (health: unknown) => typeof health === "number" && health > 0 && health <= 100;
   if (!alive(save.health) || !Array.isArray(save.owned) || !Array.isArray(save.defeated)) return;
   const known = new Set<string>(rewards.map(item => item.id));
@@ -36,7 +38,7 @@ export function readCheckpoint(text: string | null | undefined): Checkpoint | un
   const { partner } = save;
   if (partner !== undefined && !(partner && alive(partner.health) && Array.isArray(partner.owned))) return;
   return {
-    version: 1, seed: save.seed!, wave: save.wave, stage: save.stage, health: save.health!, kills: save.kills,
+    version: 1, seed: save.seed!, wave: save.wave, stage: save.stage, health: save.health!, kills: save.kills, played: save.played ?? 0,
     owned: kept(save.owned),
     defeated: [...new Set(save.defeated.filter(kind => bosses.includes(kind)))],
     lastBoss: bosses.includes(save.lastBoss!) ? save.lastBoss : undefined,

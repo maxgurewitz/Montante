@@ -1,4 +1,10 @@
-import { parse, protocol, type Bytes, type FromRoom, type ToRoom } from "./wire";
+import { messagesFromRoom, writeToRoom, type Bytes, type FromRoom, type Hello, type ToRoom } from "./wire";
+
+// Where a room server lives. One on this computer signs its own certificate,
+// and says at /rooms.json which one to trust.
+export interface Host { readonly url: string; readonly local: boolean }
+// Not every browser speaks QUIC to a page yet, and there is no other way in.
+export const canPlayOnline = "WebTransport" in globalThis;
 
 export type Ticket = { server: string; code: string; token: string };
 const key = "montante-room", tabKey = "montante-room-tab";
@@ -27,77 +33,107 @@ export const tickets = {
   get resuming() { try { return !!read(sessionStorage, tabKey); } catch { return false; } },
 };
 
-export type Want = { want: "invite" | "find"; seed: number } | { want: "join"; code: string; seed: number } | { want: "return"; ticket: Ticket; seed: number };
-const silence = 9000;
-type Handlers = {
+// The room sends sixty packets a second. After this many milliseconds without
+// one the line is dead, whatever the network thinks. A new one takes longer.
+const silence = 4000, patience = 9000;
+interface Handlers {
+  // What to say first. It is asked again for each new line, as the game may
+  // have gone on since the last.
+  hello(ticket: Ticket | undefined): Hello;
   message(m: FromRoom): void;
-  // The game itself: what counted in a tick, or the whole state.
-  bytes(bytes: Bytes): void;
+  packet(bytes: Uint8Array): void;
   // Called with false the moment the line drops, and true once it is back.
   line(up: boolean): void;
-};
+}
+// Browsers are still changing over from one way to write packets to the other.
+type Packets = Omit<WebTransportDatagramDuplexStream, "writable"> & { writable?: WritableStream<Uint8Array>; createWritable?(): WritableStream<Uint8Array> };
+// What crossed one line, for checks that wait until all of it has arrived.
+export interface Tally { sent: { packets: number; bytes: number }; heard: { packets: number; bytes: number } }
+interface Line {
+  transport?: WebTransport;
+  stream?: WritableStreamDefaultWriter<Uint8Array>;
+  packets?: WritableStreamDefaultWriter<Uint8Array>;
+  tally: Tally;
+}
 
 // One browser's line to its room. If it drops, it keeps calling back with the
 // same private token until the room answers or says the game is over.
 export class RoomLink {
-  private socket?: WebSocket;
+  private line?: Line;
   private retry?: ReturnType<typeof setTimeout>;
   private attempts = 0;
   private heardAt = 0;
   private readonly watch = setInterval(() => {
-    // A dead network rarely says goodbye. The room is never quiet for this long.
-    if (this.up && performance.now() - this.heardAt > silence) { const socket = this.socket; this.drop(); socket?.close(); }
-  }, 1000);
+    // A dead network rarely says goodbye.
+    if (this.line && performance.now() - this.heardAt > (this.up ? silence : patience)) this.drop();
+  }, 500);
   private closed = false;
   private asleep = false;
   up = false;
-  ticket?: Ticket;
-  constructor(private readonly server: string, private readonly want: Want, private readonly on: Handlers) {
-    if (want.want === "return") this.ticket = want.ticket;
-    this.dial();
-  }
-  private dial() {
+  constructor(private readonly host: Host, public ticket: Ticket | undefined, private readonly on: Handlers) { void this.dial(); }
+
+  private async dial() {
     if (this.closed || this.asleep) return;
-    let socket: WebSocket;
-    try { socket = new WebSocket(this.server); } catch { this.again(); return; }
-    this.socket = socket;
-    socket.binaryType = "arraybuffer";
-    socket.onopen = () => {
-      const { want, ticket } = this;
-      this.post(ticket ? { k: "hello", protocol, want: "return", code: ticket.code, token: ticket.token, seed: want.seed }
-        : { k: "hello", protocol, want: want.want, code: want.want === "join" ? want.code : undefined, seed: want.seed });
-    };
-    socket.onmessage = event => {
-      if (socket !== this.socket) return;
-      if (typeof event.data !== "string") {
-        this.heardAt = performance.now();
-        if (this.up) this.on.bytes(new Uint8Array(event.data as ArrayBuffer));
-        return;
-      }
-      const message = parse<FromRoom>(event.data);
-      if (!message) return;
+    const line: Line = this.line = { tally: { sent: { packets: 0, bytes: 0 }, heard: { packets: 0, bytes: 0 } } };
+    this.heardAt = performance.now();
+    try {
+      const { url, options } = await address(this.host);
+      if (line !== this.line) return;
+      const transport = line.transport = new WebTransport(url, { congestionControl: "low-latency", ...options });
+      const over = () => { if (line === this.line) this.drop(); };
+      transport.closed.then(over, over);
+      await transport.ready;
+      const { readable, writable } = await transport.createBidirectionalStream(), packets = transport.datagrams as unknown as Packets;
+      if (line !== this.line) { transport.close(); return; }
+      line.stream = writable.getWriter();
+      line.packets = (packets.createWritable?.() ?? packets.writable!).getWriter();
+      // A slow frame may let a few packets pile up. One that waited longer than
+      // this to leave is of no use to anyone.
+      packets.incomingHighWaterMark = 64;
+      packets.outgoingMaxAge = 100;
+      this.post(this.on.hello(this.ticket));
+      void this.listen(line, packets.readable.getReader(), piece => {
+        line.tally.heard.packets++;
+        if (this.up) this.on.packet(piece);
+      });
+      const messages = messagesFromRoom();
+      await this.listen(line, readable.getReader(), piece => {
+        line.tally.heard.bytes += piece.length;
+        for (const m of messages.take(piece)) this.hear(m);
+      });
+      over();
+    } catch { if (line === this.line) this.drop(); }
+  }
+  private async listen(line: Line, from: ReadableStreamDefaultReader<Uint8Array>, take: (piece: Uint8Array) => void) {
+    for (;;) {
+      const { value, done } = await from.read().catch(() => ({ value: undefined, done: true }));
+      if (done || line !== this.line) return;
       this.heardAt = performance.now();
-      if (message.k === "tick") { this.post({ k: "tick" }); return; }
-      if (message.k === "refused" && !this.up) { if (message.why !== "busy") tickets.forget(this.ticket); this.close(); }
-      if (message.k === "seat") {
-        this.attempts = 0;
-        this.ticket = { server: this.server, code: message.code, token: message.token };
-        tickets.save(this.ticket);
-        if (!this.up) { this.up = true; this.on.line(true); }
-      }
-      this.on.message(message);
-    };
-    socket.onclose = () => { if (socket === this.socket) this.drop(); };
+      take(value!);
+    }
+  }
+  private hear(m: FromRoom) {
+    if (m.k === "refused" && !this.up) { if (m.why !== "busy") tickets.forget(this.ticket); this.close(); }
+    if (m.k === "seat") {
+      this.attempts = 0;
+      this.ticket = { server: this.host.url, code: m.code, token: m.token };
+      tickets.save(this.ticket);
+      if (!this.up) { this.up = true; this.on.line(true); }
+    }
+    this.on.message(m);
+  }
+
+  private hangUp() {
+    const transport = this.line?.transport;
+    this.line = undefined;
+    try { transport?.close(); } catch { /* It never got as far as a line. */ }
   }
   private drop() {
-    this.socket = undefined;
+    this.hangUp();
     if (this.up) { this.up = false; this.on.line(false); }
-    this.again();
-  }
-  private again() {
     if (this.closed || this.asleep) return;
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => this.dial(), Math.min(4000, 300 * 2 ** this.attempts++));
+    this.retry = setTimeout(() => { void this.dial(); }, Math.min(4000, 300 * 2 ** this.attempts++));
   }
   // A hidden tab stops drawing, so its fighter would stand helpless. Hang up
   // instead, and the room protects the fighter until the player looks back.
@@ -105,21 +141,47 @@ export class RoomLink {
     if (this.closed || on === this.asleep) return;
     this.asleep = on;
     clearTimeout(this.retry);
-    if (on) { const socket = this.socket; this.drop(); socket?.close(); }
-    else { this.attempts = 0; this.dial(); }
+    if (on) this.drop();
+    else { this.attempts = 0; void this.dial(); }
   }
+  // How often it has called without an answer.
   get tries() { return this.attempts; }
-  private post(message: ToRoom) { if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message)); }
+  get tally() { return this.line?.tally; }
+
+  private post(message: ToRoom) {
+    const { line } = this, bytes = writeToRoom(message);
+    if (!line?.stream) return;
+    line.tally.sent.bytes += bytes.length;
+    line.stream.write(bytes).catch(() => { /* The line is gone, and says so itself. */ });
+  }
   send(message: ToRoom) { if (this.up) this.post(message); }
-  sendBytes(bytes: Bytes) { if (this.up && this.socket?.readyState === 1) this.socket.send(bytes as Uint8Array<ArrayBuffer>); }
+  sendPacket(bytes: Bytes) {
+    const { line } = this;
+    if (!this.up || !line?.packets) return;
+    line.tally.sent.packets++;
+    line.packets.write(bytes).catch(() => { /* Another follows in a moment. */ });
+  }
   // Leaves for good. Hanging up without leaving keeps the seat.
-  leave() { this.send({ k: "leave" }); tickets.forget(this.ticket); this.close(); }
+  leave() {
+    this.send({ k: "leave" });
+    tickets.forget(this.ticket);
+    const transport = this.up ? this.line?.transport : undefined;
+    // The room hangs up once it has heard. Give it a moment.
+    if (transport) { this.line = undefined; setTimeout(() => { try { transport.close(); } catch { /* Already gone. */ } }, 1000); }
+    this.close();
+  }
   close() {
     this.closed = true; this.up = false;
     clearInterval(this.watch);
     clearTimeout(this.retry);
-    const socket = this.socket;
-    this.socket = undefined;
-    socket?.close();
+    this.hangUp();
   }
+}
+
+async function address({ url, local }: Host): Promise<{ url: string; options?: WebTransportOptions }> {
+  if (!local) return { url };
+  const { port, hash } = await (await fetch(url + "/rooms.json", { cache: "no-store" })).json() as { port: number; hash?: string };
+  const { hostname } = new URL(url), name = hostname === "localhost" ? "127.0.0.1" : hostname;
+  return { url: `https://${name}:${port}/play`, options: hash ? { serverCertificateHashes: [{ algorithm: "sha-256",
+    value: Uint8Array.from(atob(hash), c => c.charCodeAt(0)) }] } : undefined };
 }

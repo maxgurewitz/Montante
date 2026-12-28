@@ -2,7 +2,7 @@ import { Vector2 } from "three";
 import type { Controls } from "./input";
 import { pistolAiming } from "./rules/arsenal";
 import type { Fighter } from "./rules/fighter";
-import type { Act, Input, Score, View } from "./rules/input";
+import { viewFrom, type Act, type Input, type Score, type View } from "./rules/input";
 import { now } from "./rules/time";
 import { AttackCircle } from "./whirlwind";
 
@@ -67,14 +67,15 @@ export class Hands {
   // Everything since the last tick.
   read(controls: Controls): Input {
     const { yaw } = this.eyes, { x, y } = controls.movement(this.way), c = Math.cos(yaw), s = Math.sin(yaw);
-    const { acts } = this, score = this.score?.();
+    const { acts } = this, score = this.score?.(), f = this.me();
     this.acts = [];
     let sight: number | undefined;
     // The bearing changes with every step, and only a drawn pistol follows it.
-    if (this.me()?.pistol) {
+    if (f?.pistol) {
       const mouse = this.pointing?.(), at = mouse ?? controls.blade;
       if (at.lengthSq() > (mouse ? 64 : .04)) sight = this.eyes.heading(at.x, at.y);
     }
-    return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }), view: this.eyes.view(), acts, ...(score && { score }) };
+    return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }),
+      ...(f && { view: viewFrom(this.eyes.view(), f.at) }), acts, ...(score && { score }) };
   }
 }

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
 import { fairyScript } from "./src/fairyScript";
 import { bakeFairyVoice } from "./tools/bake_fairy_voice.mjs";
@@ -6,7 +8,15 @@ const id = "virtual:fairy-speech";
 // The rules bring their own arithmetic (src/rules/stableMath.ts), as a browser
 // and the server must agree on every last bit. "a ** b" would go around it.
 const supported = { "exponent-operator": false };
+// Two players need the very same rules. This number says which ones a page has.
+const edition = () => {
+  const hash = createHash("sha256"), src = import.meta.dirname + "/src/";
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts")).map(normalizePath).sort();
+  for (const name of files) hash.update(name).update(readFileSync(src + name));
+  return hash.digest().readUInt32BE();
+};
 export default defineConfig({
+  define: { __EDITION__: edition() },
   esbuild: { supported },
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{

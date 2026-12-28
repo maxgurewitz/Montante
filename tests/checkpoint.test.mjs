@@ -14,7 +14,7 @@ after(() => rules?.close());
 const seedChance = (seed, wave) => rules.giveLuck(rules.arena, seed, wave);
 const chance = () => rules.roll(rules.arena);
 
-const save = { version: 1, seed: -7, wave: 6, stage: "fight", health: 42.5, kills: 31,
+const save = { version: 1, seed: -7, wave: 6, stage: "fight", health: 42.5, kills: 31, played: 90210,
   owned: ["gale-gloves"], defeated: ["chimera"], lastBoss: "chimera" };
 
 test("a saved run survives the round trip", () => {
@@ -23,7 +23,7 @@ test("a saved run survives the round trip", () => {
 test("damaged, foreign and finished runs are ignored", () => {
   for (const text of [null, "", "{", "null", "[]", "{}"]) assert.equal(readCheckpoint(text), undefined);
   for (const change of [{ version: 2 }, { wave: 0 }, { wave: 1.5 }, { health: 0 }, { health: 101 }, { seed: "x" },
-    { stage: "boss" }, { owned: "all" }, { kills: -1 }])
+    { stage: "boss" }, { owned: "all" }, { kills: -1 }, { played: -1 }, { played: 1.5 }])
     assert.equal(readCheckpoint(JSON.stringify({ ...save, ...change })), undefined, JSON.stringify(change));
 });
 test("a shared run keeps both halves", () => {
@@ -31,6 +31,10 @@ test("a shared run keeps both halves", () => {
   assert.deepEqual(readCheckpoint(JSON.stringify(pair)), pair);
   for (const partner of [null, {}, { health: 0, owned: [] }, { health: 50 }])
     assert.equal(readCheckpoint(JSON.stringify({ ...save, partner })), undefined, JSON.stringify(partner));
+});
+test("a run saved before play was counted has none", () => {
+  const { played, ...old } = save;
+  assert.deepEqual(readCheckpoint(JSON.stringify(old)), { ...old, played: 0 });
 });
 test("retired gifts are dropped without losing the run", () => {
   const read = readCheckpoint(JSON.stringify({ ...save, owned: ["gale-gloves", "old-boots", "gale-gloves"], defeated: ["hydra"], lastBoss: "hydra" }));

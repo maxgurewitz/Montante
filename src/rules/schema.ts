@@ -77,6 +77,9 @@ export const Run = component("Run", struct({
   // pick it up. The land leaves that path open.
   landing: optional(group({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() })),
   stage: choice("waiting", "playing", "falling"),
+  // Ticks of play so far. Of two copies of a run, the one that is further
+  // along is the one to go on from.
+  played: int(),
   // Every stroke, shot and volley in a run has its own number.
   strikes: int(), kills: int(),
 }), arenas);
@@ -117,6 +120,14 @@ export class RunnerRow extends struct({
   brushing: flag(),
 }) {}
 export const Runner = component("Runner", RunnerRow, fighters);
+
+// What the player's own screen shows. Enemies, bosses and lifts come in where
+// the players can or can't see them. The camera goes along with its fighter,
+// so on the ground both points are kept as steps from the fighter's feet, and
+// a view that is a few ticks old still looks at the right place.
+export const Seeing = component("Seeing", struct({
+  eye: vec3(0, 12.5, 8.4), look: vec3(0, .5, -1.1), fov: num(46), aspect: num(1), yaw: num(),
+}), fighters);
 
 // How far a backward leap has folded the body.
 const backwardPose = group({ phase: num(), weight: num(), settle: num(), lead: tiny() });

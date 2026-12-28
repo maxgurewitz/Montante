@@ -5,7 +5,7 @@ import { viewOf, type Act } from "./input";
 import { land } from "./land";
 import { giveLuck } from "./luck";
 import { arena, Away, Belongings, Downed, Facing, Footwork, Gait, Gone, Ground, Health, Knocked, LeapMemory, living, OwedGift,
-  Position, Run, Runner, Stance, Sword, Wave, type Seat } from "./schema";
+  Position, Run, Runner, Seeing, Stance, Sword, Wave, type Seat } from "./schema";
 import { now } from "./time";
 import { runLost } from "./waves";
 import { wood } from "./wood";
@@ -27,6 +27,8 @@ export function stand(seat: Seat, x: number, z: number, yaw = 0) {
   Footwork.add(id);
   LeapMemory.add(id);
   Belongings.add(id);
+  // They kept their eyes open while they were out of the game.
+  Seeing.ensure(id);
   giveLuck(id, Run.of(arena).seed, Wave.of(arena).number);
   f.run.before.copy(f.at);
   f.yaw = yaw;
