@@ -134,7 +134,9 @@ export class SharedSession implements Session {
   private unseen = false;
   private epoch = 0;
   private readonly slacks: number[] = [];
-  // Inputs before this one were sent before the clock was put right.
+  // The newest input that the room had, when it last said so. And inputs before
+  // this one were sent before the clock was put right.
+  private reached = 0;
   private paceFrom = 0;
   private paced = false;
   private rate = 1;
@@ -193,7 +195,7 @@ export class SharedSession implements Session {
     const moved = !before || before.seed !== run.seed || Math.abs(clock - before.tick) > 60;
     this.resting &&= !moved && run.stage === "falling";
     this.epoch = epoch;
-    this.confirmedTo = this.playedTo = this.heardTo = this.sentTo = this.viewAt = this.paceFrom = tick;
+    this.confirmedTo = this.playedTo = this.heardTo = this.sentTo = this.viewAt = this.paceFrom = this.reached = tick;
     this.last = [...last];
     this.news.clear();
     this.mine.clear();
@@ -225,7 +227,13 @@ export class SharedSession implements Session {
       this.news.set(tick, seats);
       this.heardTo = Math.max(this.heardTo, tick + 1);
     }
-    if (newest + early < this.paceFrom) return;
+    // Only an input that has just arrived tells how early they are. While none
+    // do, the line is at fault and not the clock. The room counts no further
+    // back than this.
+    const reached = newest + early;
+    if (early <= -128 || reached <= this.reached) return;
+    this.reached = reached;
+    if (reached < this.paceFrom) return;
     this.slacks.push(early);
     if (this.slacks.length > 120) this.slacks.shift();
   }
@@ -251,8 +259,8 @@ export class SharedSession implements Session {
     const { slacks } = this, aim = 2;
     if (slacks.length < (this.paced ? 20 : 3)) { this.rate = 1; return; }
     const least = slacks.reduce((a, b) => Math.min(a, b)), latest = slacks.at(-1)!;
-    if (least < -4 && latest < 0) {
-      // Far behind. Catch up in one go.
+    if (least < (this.paced ? -4 : 0) && latest < 0) {
+      // Far behind, or only just here. Catch up in one go.
       this.time += Math.min(longestGuess, aim - latest) * step;
       slacks.length = 0;
       this.paceFrom = this.playedTo;
@@ -300,6 +308,13 @@ export class SharedSession implements Session {
     }
     this.keptAt = Math.min(this.keptAt, this.confirmedTo);
     if (renewed) this.resting = right = false;
+    // The room went on without this browser, which now leaps after it. How late
+    // its inputs were before that says nothing about the next ones.
+    if (this.playedTo < this.confirmedTo) {
+      this.slacks.length = 0;
+      this.paceFrom = this.confirmedTo;
+      this.paced = false;
+    }
     if (this.resting) this.playedTo = Math.max(this.playedTo, this.confirmedTo);
     else if (!right || this.playedTo < this.confirmedTo) this.replay();
     else cues.resume();

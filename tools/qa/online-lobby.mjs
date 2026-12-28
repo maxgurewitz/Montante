@@ -22,8 +22,9 @@ try {
   console.log("strangers meet");
 
   // They can see each other walk about before setting out.
-  const [x, , z] = (await guest.state()).me.at;
-  await guest.keys("KeyD"); await o.step(30); await guest.keys(); await o.step(20);
+  const { me: { at: [x, , z] }, partner: { at: [px, , pz] } } = await guest.state();
+  // Towards the host, as there may be a tree on any other side.
+  await guest.keys(Math.abs(px - x) > Math.abs(pz - z) ? px > x ? "KeyD" : "KeyA" : pz > z ? "KeyS" : "KeyW"); await o.step(30); await guest.keys(); await o.step(20);
   const walked = (await guest.state()).me.at, seen = (await host.state()).partner.at;
   assert.ok(Math.hypot(walked[0] - x, walked[2] - z) > 1, "the guest walked");
   assert.ok(Math.hypot(walked[0] - seen[0], walked[2] - seen[2]) < .1, "the host saw it");
@@ -69,7 +70,7 @@ try {
   const [h, g] = await Promise.all(o.pair.map(g => g.state()));
   assert.equal(h.me.owned.length, 1); assert.equal(g.me.owned.length, 1);
   assert.deepEqual([h.partner.owned, g.partner.owned], [g.me.owned, h.me.owned]);
-  assert.equal(await o.strays(), 0);
+  assert.equal(await o.faults(), 0);
   console.log("each has a gift, and the first wave comes");
   for (const g of o.pair) assert.deepEqual(g.errors, []);
 } catch (error) {

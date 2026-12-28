@@ -244,6 +244,23 @@ test("with no news, a browser stops guessing before it gets silly, and says it i
   assert.ok(a.packets.length >= 295);
 });
 
+test("a gap on the line is not taken for being late", () => {
+  for (const gap of [.5, 1, 3]) {
+    const world = open(seat => brawler(r, seat));
+    run(world, 2);
+    const [host, guest] = world.pair, usual = guest.session.ahead;
+    guest.loss = 1;
+    run(world, gap);
+    guest.loss = 0;
+    // It leaps after the room, and is where it was within a second.
+    run(world, 1);
+    assert.ok(guest.session.ahead <= usual + 3, `${guest.session.ahead} ticks ahead after ${gap} s without a word, and ${usual} before`);
+    run(world, 2);
+    assert.ok(guest.session.ahead >= usual - 2 && host.session.ahead <= usual + 3);
+    assert.deepEqual(world.room.strays, []);
+  }
+});
+
 test("a dropped player is safe until they are back, and joins the game as it is", () => {
   const world = open(), [, b] = world.pair, { room } = world;
   run(world, 2);

@@ -33,9 +33,11 @@ export const tickets = {
   get resuming() { try { return !!read(sessionStorage, tabKey); } catch { return false; } },
 };
 
-// The room sends sixty packets a second. After this many milliseconds without
-// one the line is dead, whatever the network thinks. A new one takes longer.
-const silence = 4000, patience = 9000;
+// The room sends sixty packets a second, and twice a second somebody looks if
+// any came. After this many looks in vain the line is dead, whatever the
+// network thinks. A new one takes longer. The clock would be a bad judge: a page
+// that froze for a while has packets waiting, and a freeze is a single look.
+const silence = 8, patience = 18;
 interface Handlers {
   // What to say first. It is asked again for each new line, as the game may
   // have gone on since the last.
@@ -62,10 +64,10 @@ export class RoomLink {
   private line?: Line;
   private retry?: ReturnType<typeof setTimeout>;
   private attempts = 0;
-  private heardAt = 0;
+  private quiet = 0;
   private readonly watch = setInterval(() => {
     // A dead network rarely says goodbye.
-    if (this.line && performance.now() - this.heardAt > (this.up ? silence : patience)) this.drop();
+    if (this.line && ++this.quiet > (this.up ? silence : patience)) this.drop();
   }, 500);
   private closed = false;
   private asleep = false;
@@ -75,7 +77,7 @@ export class RoomLink {
   private async dial() {
     if (this.closed || this.asleep) return;
     const line: Line = this.line = { tally: { sent: { packets: 0, bytes: 0 }, heard: { packets: 0, bytes: 0 } } };
-    this.heardAt = performance.now();
+    this.quiet = 0;
     try {
       const { url, options } = await address(this.host);
       if (line !== this.line) return;
@@ -108,7 +110,7 @@ export class RoomLink {
     for (;;) {
       const { value, done } = await from.read().catch(() => ({ value: undefined, done: true }));
       if (done || line !== this.line) return;
-      this.heardAt = performance.now();
+      this.quiet = 0;
       take(value!);
     }
   }

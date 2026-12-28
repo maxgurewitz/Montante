@@ -71,7 +71,8 @@ fn act<'a>(from: &mut Reader<'a>) -> Option<&'a [u8]> {
         act::STRIKE => bearing(from.f32()?),
         act::AIM => from.f32()?.abs() <= 1e4,
         act::WHIRL => from.f32()?.abs() <= 1.0,
-        act::HOLD => from.f32()?.abs() <= 1.001 && from.f32()?.abs() <= 1.001 && bearing(from.f32()?),
+        // A thumb may slide well past the edge of the stick.
+        act::HOLD => from.f32()?.abs() <= 1e4 && from.f32()?.abs() <= 1e4 && bearing(from.f32()?),
         act::LIFT | act::TAKE => from.u8().is_some(),
         act::LEAP | act::SUSTAIN | act::PRESS => true,
         _ => false,
@@ -130,6 +131,8 @@ pub struct Up<'a> {
     pub heard: u32,
     pub newest: u32,
     pub inputs: [Option<(u32, Input<'a>)>; PACKET_TICKS],
+    /// One of the inputs made no sense. Those before it count.
+    pub odd: bool,
 }
 impl<'a> Up<'a> {
     pub fn read(bytes: &'a [u8]) -> Option<Self> {
@@ -137,12 +140,16 @@ impl<'a> Up<'a> {
         let (epoch, confirmed) = (from.u8()?, from.u32()?);
         let heard = confirmed.checked_add(from.u8()? as u32)?;
         let (newest, count) = (from.u32()?, from.u8()? as usize);
-        let mut inputs = [None; PACKET_TICKS];
+        let (mut inputs, mut odd) = ([None; PACKET_TICKS], false);
         for slot in inputs.get_mut(..count)? {
             let tick = newest.checked_sub(from.u8()? as u32)?;
-            *slot = Some((tick, Input::read(&mut from)?));
+            *slot = Input::read(&mut from).map(|input| (tick, input));
+            odd = slot.is_none();
+            if odd {
+                break;
+            }
         }
-        Some(Self { epoch, confirmed, heard, newest, inputs })
+        Some(Self { epoch, confirmed, heard, newest, inputs, odd })
     }
 }
 

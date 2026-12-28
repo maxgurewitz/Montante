@@ -112,8 +112,9 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
       for (const g of pair) { await g.draw(true); await g.step(1); await g.shot(`${name}-${g.name}.png`); await g.draw(false); }
     },
     room: g => g.page.evaluate(() => window.qaRoom()),
-    // How often the two browsers disagreed. It should never happen.
-    async strays() { return (await rooms.stats()).reduce((n, room) => n + room.strays, 0); },
+    // How often the two browsers disagreed, or sent what the room couldn't
+    // read. Neither should ever happen.
+    async faults() { return (await rooms.stats()).reduce((n, room) => n + room.strays + room.odd, 0); },
     // Every enemy that came in, on either screen, and how far outside the picture.
     spawns: async () => (await Promise.all(pair.map(g => g.page.evaluate(() => window.qaSpawns)))).flat(),
     async gather() {

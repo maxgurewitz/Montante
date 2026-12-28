@@ -29,11 +29,12 @@ fn packets_from_a_browser() {
             assert_eq!(*tick, number(&sent["tick"]));
             assert_eq!(input.acts().count(), sent["input"]["acts"].as_array().unwrap().len());
         }
-        // One byte short is no packet at all.
-        assert!(Up::read(&bytes[..bytes.len() - 1]).is_none());
+        // One byte short, and something is missing.
+        assert!(Up::read(&bytes[..bytes.len() - 1]).is_none_or(|up| up.odd));
+        assert!(!up.odd);
     }
     for example in examples()["unsound"].as_array().unwrap() {
-        assert!(Up::read(&bytes(example)).is_none(), "{}", example["why"]);
+        assert!(Up::read(&bytes(example)).is_none_or(|up| up.odd && up.inputs[0].is_none()), "{}", example["why"]);
     }
 }
 

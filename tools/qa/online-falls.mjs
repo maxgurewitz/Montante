@@ -31,7 +31,7 @@ try {
     return s.every(x => x.foes.length);
   }, 40);
   await shoot("again");
-  assert.equal(await o.strays(), 0);
+  assert.equal(await o.faults(), 0);
   for (const g of o.pair) assert.deepEqual(g.errors, []);
   console.log("they fall, and start again together", Math.round(host.time) + " s played");
 } catch (error) {

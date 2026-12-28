@@ -178,8 +178,8 @@ impl Hall {
             let about = |r: &Room| {
                 let presence = |s: &Seat| format!("{:?}", s.presence).to_lowercase();
                 format!(
-                    r#"{{"code":"{}","running":{},"tick":{},"seed":{},"progress":{},"strays":{},"seats":["{}","{}"]}}"#,
-                    text(r.code), r.running, r.tick, r.seed, r.progress(), r.strays, presence(&r.seats[0]), presence(&r.seats[1])
+                    r#"{{"code":"{}","running":{},"tick":{},"seed":{},"progress":{},"strays":{},"odd":{},"seats":["{}","{}"]}}"#,
+                    text(r.code), r.running, r.tick, r.seed, r.progress(), r.strays, r.odd, presence(&r.seats[0]), presence(&r.seats[1])
                 )
             };
             return Some(format!("[{}]", self.lobby.rooms().map(about).collect::<Vec<_>>().join(",")));

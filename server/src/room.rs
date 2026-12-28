@@ -195,13 +195,15 @@ pub struct Room {
     decided: Decided,
     /// How often the two browsers disagreed. It should never happen.
     pub strays: u32,
+    /// How many inputs made no sense. A browser of ours never sends one.
+    pub odd: u32,
 }
 
 impl Room {
     pub fn new(code: Code, seed: u32, edition: u32, open: bool) -> Self {
         Self {
             code, running: false, open, edition, seed, tick: 0, progress: (0, 0), empty_at: None,
-            seats: Default::default(), decided: Decided::default(), strays: 0,
+            seats: Default::default(), decided: Decided::default(), strays: 0, odd: 0,
         }
     }
     /// How far along the run can be by now. It may be a little less.
@@ -344,6 +346,7 @@ impl Room {
             s.marked = false;
             s.word.push(&[act::BACK]);
         }
+        self.odd += up.odd as u32;
         s.heard_at = tick;
         s.confirmed = s.confirmed.max(up.confirmed);
         s.round_trip = (s.round_trip * 7 + (tick - up.heard) * 8) / 8;

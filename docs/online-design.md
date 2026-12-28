@@ -362,7 +362,7 @@ Mine, without a reference: the copy kept in browser storage across a reload, "fu
 
 ## 18. Numbers
 
-Measured here, with 400 games of pretend players who walk, strike and look around without a pause:
+Measured here, with 480 games of pretend players who walk, strike and look around without a pause:
 
 | | Before | Now |
 | --- | --- | --- |
@@ -370,7 +370,7 @@ Measured here, with 400 games of pretend players who walk, strike and look aroun
 | Memory for the server itself | About 150 MB | 4.4 MB |
 | Processor per game | 4% of a core | 0.1% of a core |
 | Games that one core carries | About 20 | About 1,000 |
-| Data down to each player, before QUIC adds its own | 3.3 kB/s | 1.5 kB/s |
+| Data down to each player, before QUIC adds its own | 3.3 kB/s | 1.6 kB/s |
 | Data up from each player, before QUIC adds its own | About 3 kB/s | 3.7 kB/s |
 
 So a full core's worth of games takes about 30 MB. The processor is the limit now, and not memory.

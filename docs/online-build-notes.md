@@ -26,6 +26,9 @@ For whoever works on [the design](online-design.md) next.
 - **A dead server says no goodbye.** A browser notices after a few seconds of silence. A check that restarts the server has to wait for that.
 - **An undone kill looks like an arrival.** When a guess is taken back, an enemy returns to where it was. That isn't somebody appearing on screen.
 - **Inputs are rounded** to 32 bits before the sender's own rules use them (`settle()`), so both machines compute with the same bits.
+- **The room's limits have to be as wide as the controls.** It refuses inputs that make no sense. A press is repeated until it counts, so one that is wrongly refused comes back in every packet. The checks fail if the room refuses anything at all.
+- **No news isn't lateness.** The room says how early the newest input was, and that figure falls while nothing arrives. Only an input that has just arrived says anything about the clock.
+- **A frozen page isn't a silent line.** Timers fire before the waiting packets are read, so silence is counted in looks and not in seconds.
 - **Changing any rule changes the edition**, a hash of the source. Two editions can't share a room, and a stored copy from another edition is ignored in favour of the checkpoint.
 
 ## Checks

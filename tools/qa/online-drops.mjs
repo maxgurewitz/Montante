@@ -83,7 +83,7 @@ try {
   [h, g] = await both(p => p.state());
   assert.deepEqual([h.wave, g.wave, g.me.owned.includes("feather-cloak"), h.me.owned.length >= 3], [saved, saved, true, true]);
   say("a restarted server resumes from the checkpoint");
-  assert.equal(await o.strays(), 0);
+  assert.equal(await o.faults(), 0);
 
   await guest.page.keyboard.press("Escape");
   await guest.step(1);

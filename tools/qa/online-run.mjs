@@ -35,14 +35,16 @@ try {
   }
   for (const g of o.pair) { await g.keys(); await g.release(); }
   await o.step(12);
-  const s = await both(g => g.state()), rooms = await both(g => o.room(g)), strays = await o.strays(), spawns = await o.spawns();
+  const s = await both(g => g.state()), rooms = await both(g => o.room(g)), faults = await o.faults(), spawns = await o.spawns();
   gaps.sort((a, b) => a - b);
   console.log(JSON.stringify({ wave: s.map(x => x.wave), mode: s.map(x => x.mode), kills: s.map(x => x.kills), health: s.map(x => x.me.health), boss: s[0].boss && [s[0].boss.hp, s[0].boss.max], ...seen,
     gap: [.5, .95, 1].map(q => +(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))] ?? 0).toFixed(2)), late: o.late,
-    strays, spawns: spawns.length, closest: Math.min(...spawns.map(s => s.outside)),
+    faults, spawns: spawns.length, closest: Math.min(...spawns.map(s => s.outside)),
     rooms: rooms.map(({ ahead, starts, replays, played, longest, replayMs }) => ({ ahead, starts, replays, played, longest, replayMs })),
     played: Math.round(o.pair[0].time) + "s", took: Math.round((Date.now() - began) / 1000) + "s" }));
-  assert.equal(strays, 0, "both browsers agree on every bit");
+  assert.equal(faults, 0, "both browsers agree on every bit, and the room can read all they say");
+  // There and back, and a few ticks for the bumps.
+  if (!loss) for (const { ahead } of rooms) assert.ok(ahead <= 2 * lag * .06 + 8, `${ahead} ticks ahead is more than the line needs`);
   assert.deepEqual(spawns.filter(s => s.outside < 0), [], "nobody appears out of thin air");
   assert.equal(s[0].wave, s[1].wave);
   assert.equal(s[0].kills, s[1].kills);
