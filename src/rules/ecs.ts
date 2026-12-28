@@ -11,8 +11,7 @@ import { clearLayout, copyState, layoutOf, rowView, type AnyStruct, type Cells, 
 //
 // Within a slot each component has a table, each field of it a column, and
 // each entity that carries it a row. So one game is still a single copy, to
-// roll back, to save or to send, while a server's games fill its memory
-// without a gap.
+// roll back, to save or to send, and a browser's few games lie side by side.
 //
 // Which entity has which component is written in the slot too, one bit each.
 // bitECS answers the questions, such as "every enemy that isn't reeling". It

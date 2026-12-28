@@ -42,7 +42,7 @@
     {"says":{"k":"refused","why":"full"},"bytes":"000000010200"},
     {"says":{"k":"refused","why":"version"},"bytes":"000000010203"},
     {"says":{"k":"start","how":"copy","epoch":3,"tick":70000,"seed":-2147483647},"bytes":"0000000a0302030001117080000001"},
-    {"says":{"k":"give","epoch":255},"bytes":"0000000104ff"},
+    {"says":{"k":"give","epoch":255,"tick":70001},"bytes":"0000000504ff00011171"},
     {"says":{"k":"part","first":true,"last":false,"bytes":[1,2,3]},"bytes":"000000040501010203"},
     {"says":{"k":"part","first":false,"last":true,"bytes":[]},"bytes":"000000010502"}
   ]

@@ -56,6 +56,9 @@ impl Ear for Crowd {
                     self.late += (seats[p.seat].how == rooms::wire::AGAIN) as u64;
                 }
                 p.packet(bytes);
+                if let Some(copy) = p.owed() {
+                    net.say(line, copy);
+                }
                 if !p.waiting && p.confirmed / 60 != before / 60 {
                     let tick = p.confirmed / 60 * 60;
                     net.say(line, framed(up::REPORT, &write_report(tick - 1, tick, p.seed, tick)));
@@ -66,9 +69,7 @@ impl Ear for Crowd {
                 let said = read_said(kind, bytes).expect("a known message");
                 let seated = matches!(said, Said::Seat { seat: 0, .. });
                 assert!(!matches!(said, Said::Refused(_)), "the room refused: {said:?}");
-                if let Some(answer) = self.all[at].player.hear(said) {
-                    net.say(line, answer);
-                }
+                self.all[at].player.hear(said);
                 if seated && self.all[at + 1].ready {
                     let (code, guest) = (self.all[at].player.code, at + 1);
                     net.say(self.all[guest].line, hello(Want::Join, Some(code)));

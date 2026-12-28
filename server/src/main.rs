@@ -34,8 +34,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         key = vec![0; 32];
         ring::rand::SystemRandom::new().fill(&mut key).map_err(|_| "no random numbers")?;
     }
-    // Checks can stand in for the clock, and add delay to everything that is said.
-    let checks = (setting("QA_STEPPED", 0) == 1).then(|| Checks { lag: setting("QA_LAG", 0.0), ..Default::default() });
+    // Checks can stand in for the clock, delay everything that is said and lose
+    // one packet in so many.
+    let checks = (setting("QA_STEPPED", 0) == 1).then(|| Checks { lag: setting("QA_LAG", 0.0), loss: setting("QA_LOSS", 0), ..Default::default() });
 
     let (config, hash) = certify(&host)?;
     // Two people to a room, and some room at the door.
@@ -229,6 +230,9 @@ impl Ear for Hall {
     fn hear(&mut self, line: LineId, word: Word, net: &mut Net) {
         if let Some(checks) = &mut self.checks {
             checks.count_heard(net.name(line), &word);
+            if matches!(word, Word::Packet(_)) && checks.unlucky() {
+                return;
+            }
             if checks.lag > 0.0 {
                 checks.post(line, match word {
                     Word::Ready => return,
@@ -272,7 +276,9 @@ impl Out for Mouth<'_> {
         if self.checks.is_none() {
             return self.net.packet(line, bytes);
         }
-        self.speak(line, Parcel::Send(bytes.to_vec()));
+        if !self.checks.as_mut().is_some_and(|checks| checks.unlucky()) {
+            self.speak(line, Parcel::Send(bytes.to_vec()));
+        }
     }
     fn close(&mut self, line: LineId) {
         if self.checks.is_none() {
@@ -305,10 +311,17 @@ struct Checks {
     now: f64,
     /// Milliseconds each way.
     lag: f64,
+    /// Of this many packets, about one gets lost.
+    loss: u32,
+    dice: u32,
     parcels: VecDeque<(f64, LineId, Parcel)>,
     tallies: BTreeMap<String, Tally>,
 }
 impl Checks {
+    fn unlucky(&mut self) -> bool {
+        self.dice = self.dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.loss > 0 && (self.dice >> 8) % self.loss == 0
+    }
     fn post(&mut self, line: LineId, parcel: Parcel) {
         self.parcels.push_back((self.now + self.lag, line, parcel));
     }

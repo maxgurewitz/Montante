@@ -126,7 +126,8 @@ export const Runner = component("Runner", RunnerRow, fighters);
 // so on the ground both points are kept as steps from the fighter's feet, and
 // a view that is a few ticks old still looks at the right place.
 export const Seeing = component("Seeing", struct({
-  eye: vec3(0, 12.5, 8.4), look: vec3(0, .5, -1.1), fov: num(46), aspect: num(1), yaw: num(),
+  // Until there is news of the real one, as wide as any screen.
+  eye: vec3(0, 12.5, 8.4), look: vec3(0, .5, -1.1), fov: num(46), aspect: num(2.4), yaw: num(),
 }), fighters);
 
 // How far a backward leap has folded the body.

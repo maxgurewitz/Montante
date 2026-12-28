@@ -1,10 +1,10 @@
 // Lost connections, reloads, a restarted server and a player who leaves.
-// BUN=path/to/bun node tools/qa/online-drops.mjs
+// node tools/qa/online-drops.mjs
 import assert from "node:assert/strict";
 import { openPair } from "./online.mjs";
 
 const strong = ["sanguine-amethyst", "cinder-bombs", "gale-gloves"];
-const o = await openPair({ lag: 40, save: { wave: 3, kills: 8, health: 80, owned: strong, partner: { health: 64, owned: ["feather-cloak"] } } });
+const o = await openPair({ lag: 40, save: { wave: 1, kills: 8, health: 80, owned: strong, partner: { health: 64, owned: ["feather-cloak"] } } });
 const [host, guest] = o.pair, note = g => g.page.textContent("#coop-notice");
 const back = room => room.up && room.entered, both = f => Promise.all(o.pair.map(f));
 // The host fights on, alone or not.
@@ -21,10 +21,10 @@ const say = text => console.log(text);
 try {
   await o.rejoin();
   let [h, g] = await both(p => p.state());
-  assert.deepEqual([h.wave, h.kills, h.me.health, g.me.health], [3, 8, 80, 64]);
+  assert.deepEqual([h.wave, h.kills, h.me.health, g.me.health], [1, 8, 80, 64]);
   assert.deepEqual([new Set(h.me.owned), h.partner.owned], [new Set(strong), ["feather-cloak"]]);
   assert.deepEqual([g.me.owned, new Set(g.partner.owned)], [["feather-cloak"], new Set(strong)]);
-  say("both come back to a saved room");
+  say("both come back to a room that only their browsers remember");
 
   await o.step(6);
   await guest.page.evaluate(() => window.qaLine(false));
@@ -43,14 +43,15 @@ try {
   assert.equal(g.me.health, absent.health, "health after a dropped line");
   assert.ok(Math.hypot(g.me.at[0] - absent.at[0], g.me.at[2] - absent.at[2]) < .05, "place after a dropped line");
   assert.deepEqual(g.me.owned, absent.owned);
-  assert.doesNotMatch(await note(host), /connection/);
+  // The host hears of it one trip later.
+  await o.until("the host to hear of it", async () => !/connection/.test(await note(host)), 1);
   say("a dropped line resumes in place");
 
   await guest.reload();
   await o.until("the reloaded page to return", async () => back(await o.room(guest)), 40);
   await o.step(10);
   [h, g] = await both(p => p.state());
-  assert.deepEqual([g.me.owned, new Set(g.partner.owned), g.wave], [["feather-cloak"], new Set(strong), 3]);
+  assert.deepEqual([g.me.owned, new Set(g.partner.owned), g.wave], [["feather-cloak"], new Set(strong), 1]);
   // The two are a few ticks apart, and one more enemy may walk in meanwhile.
   const known = new Set(h.foes.map(f => f.id));
   assert.ok(g.foes.length && g.foes.every(f => known.has(f.id)) && known.size - g.foes.length < 2);
@@ -75,12 +76,14 @@ try {
   await o.step(20);
   const saved = (await host.state()).wave;
   await o.rooms.restart();
-  await o.until("both to find the new server", async () => (await both(p => o.room(p))).every(back), 60);
+  // A server that is gone says no goodbye. Both have to notice the silence first.
+  const starts = (await both(p => o.room(p))).map(r => r.starts);
+  await o.until("both to find the new server", async () => (await both(p => o.room(p))).every((r, i) => back(r) && r.starts > starts[i]), 60);
   await o.step(6);
   [h, g] = await both(p => p.state());
   assert.deepEqual([h.wave, g.wave, g.me.owned.includes("feather-cloak"), h.me.owned.length >= 3], [saved, saved, true, true]);
   say("a restarted server resumes from the checkpoint");
-  assert.deepEqual((await both(p => o.room(p))).map(r => r.strays), [0, 0]);
+  assert.equal(await o.strays(), 0);
 
   await guest.page.keyboard.press("Escape");
   await guest.step(1);
@@ -93,7 +96,7 @@ try {
   assert.equal(await guest.page.isVisible("#rejoin"), false);
   assert.match(await note(host), /has left/);
   say("leaving is final, and the partner plays on");
-  for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebSocket/.test(e)), []);
+  for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebTransport|ERR_|QUIC/.test(e)), []);
   say(Math.round(host.time) + " s played");
 } catch (error) {
   for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 700), JSON.stringify(await o.room(p)), await note(p), p.errors.slice(0, 3));

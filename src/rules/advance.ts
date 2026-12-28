@@ -18,7 +18,7 @@ import { advanceWave, settleGifts } from "./waves";
 import { wood } from "./wood";
 
 // One tick of the whole game. The same state and the same inputs always give
-// the same next state, on the server and in every browser. Nothing here
+// the same next state, in every browser. Nothing here
 // draws, plays a sound or looks at a page. Enter the game before calling.
 export function advance(inputs: readonly Input[]) {
   const clock = Clock.of(arena), run = Run.of(arena);

@@ -6,4 +6,5 @@ pub mod net;
 pub mod pretend;
 pub mod room;
 pub mod site;
+mod tls;
 pub mod wire;

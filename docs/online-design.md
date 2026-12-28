@@ -1,8 +1,8 @@
 # Online co-op: design
 
-Status: agreed in outline, not built yet. This replaces the server that is live on `main`, which runs every game itself.
+Status: built. It replaces a server that ran every game itself. [Section 18](#18-numbers) has the measurements, and [section 19](#19-where-the-build-differs-from-the-plan) lists where the build differs from what was planned.
 
-Sections marked **(detail)** are choices I made while writing this down. We haven't discussed them, and they're collected again in [section 16](#16-details-we-havent-discussed).
+Sections marked **(detail)** are choices I made while writing this down. They're collected again in [section 16](#16-details-we-havent-discussed).
 
 ## 1. The idea
 
@@ -23,8 +23,8 @@ Both browsers apply the same inputs in the same order to the same rules, so they
 
 | Goal | How this design meets it |
 | --- | --- |
-| The server is cheap per game, above all in memory | It holds a room record and two connections. Target: under 10 kB per game, to be measured. |
-| Your own fighter responds at once | Each browser plays ahead and rolls back (unchanged from today). |
+| The server is cheap per game, above all in memory | It holds a room record and two connections. The target was 10 kB per game. It takes 30 kB, almost all of it inside the QUIC library (section 18). |
+| Your own fighter responds at once | Each browser plays ahead and rolls back (as before). |
 | Poor mobile networks are handled well | QUIC packets that don't wait for each other, each repeating the last few ticks. |
 | A partner can drop out and come back | Their fighter is made safe. They get the game back from the most current copy that exists. |
 | A run survives a reload | The saved run and a recent backup copy live in the browser's storage. |
@@ -50,7 +50,7 @@ The server's only knowledge of a game is two numbers: which tick it has reached,
 A tick is one step of the rules, 1/60 of a second.
 
 ```ts
-// Browser, every tick (src/session.ts, largely as today)
+// Browser, every tick (src/session.ts)
 input = read(sticks, buttons)                  // camera included 10 times a second
 send(input for tick t, plus the last few again)
 advance(predicted, [mine, guess(partner)])     // shown at once
@@ -73,7 +73,7 @@ t += 1
 
 ## 5. Deciding which input counts
 
-Every input is labelled with the tick it is meant for. Each browser runs a few ticks ahead of the server so that its inputs arrive just in time. The server tells it how early or late its last input was, and the browser speeds up or slows down slightly to stay about two ticks early (as today).
+Every input is labelled with the tick it is meant for. Each browser runs a few ticks ahead of the server so that its inputs arrive just in time. The server tells it how early or late its last input was, and the browser speeds up or slows down slightly to stay about two ticks early.
 
 | Situation at tick `t` | What counts | Who is told what |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Input = { x, z, jump, sight?,      // stick, leap, pistol bearing
           acts: Act[] }            // swing, leap, gift pick, ...
 ```
 
-About 10 bytes without the camera and 46 with it, against 51 for every input today.
+About 10 bytes without the camera and 46 with it, against 51 for every input before.
 
 ## 7. The server
 
@@ -140,7 +140,7 @@ Written in Rust. It replaces `server/*.ts`.
 ```ts
 // One record per room, in one array. No objects are created per tick.
 Room = {
-  code, nonce,                 // five letters, and what makes its tokens its own
+  code,                        // five letters
   phase: gathering | running,
   seed,                        // which run this is
   tick, progress,              // where the game is, and how much has been played
@@ -149,8 +149,7 @@ Room = {
 }
 Seat = {
   presence: open | here | away | gone,
-  connection,
-  last: Input,                 // for "last movement again"
+  connection, nonce,           // the nonce is what makes this player's token theirs
   early: bytes,                // inputs that arrived ahead of their tick
   late: Act[], word: Act[],    // late actions, and the room's own (away, back, join, begin)
   newest, confirmed, heardAt,  // ticks
@@ -184,7 +183,7 @@ token = nonce + sign(serverKey, code + seat + nonce)
 | --- | --- | --- |
 | `PORT`, `HOST` | Where to listen: QUIC on UDP, the site on TCP | `8787`, `0.0.0.0` |
 | `SITE_DIR` | The built game to serve | `dist-qa/` |
-| `MAX_ROOMS` | Rooms at once | Set after measuring |
+| `MAX_ROOMS` | Rooms at once. One core carries about a thousand. | `500` |
 | `ROOMS_KEY` | Signs seat tokens. Set it so rooms survive a restart. | Random |
 | `CERT_FILE`, `KEY_FILE` | A real certificate. Without one, a self-signed certificate is made at start-up, good for 13 days, which only suits local play. | None |
 
@@ -261,7 +260,7 @@ Today the full camera rides in every input: 36 of its 51 bytes. Repeating inputs
 
 Single player sends the camera every tick, through the same code.
 
-Risk: an enemy could in principle be placed a little inside a view that has just widened. I'll check this in the scripted fights by comparing every spawn against the real camera, and stop to ask if any appear on screen.
+Until a browser's first camera arrives, the rules assume a view as wide as any screen. An enemy could in principle still be placed a little inside a view that has just widened, so the scripted fights compare every arrival against the real camera of both players.
 
 ## 10. Backup copies and saved runs in the browser
 
@@ -310,7 +309,7 @@ The rules for fighting, enemies, bosses, gifts and sword contact are not touched
 | Lost runs | If both players lose their browser storage, the run is gone. The server has no copy. |
 | Young libraries | The Rust layer that browsers connect through is new. I'll confirm Chrome can connect before building the rest. |
 | Hosting | The host must pass UDP to the server and allow a real certificate. |
-| Memory per connection | QUIC keeps its state inside the server process. This will probably be most of the per-game memory, and it is unmeasured. |
+| Memory per connection | QUIC keeps its state inside the server process, about 14 kB per player. That is nearly all of a game's memory. |
 | What I can't test here | Safari, and real mobile networks. |
 
 ## 15. How it will be checked
@@ -323,7 +322,7 @@ The rules for fighting, enemies, bosses, gifts and sword contact are not touched
 | The whole thing | Two Chrome windows and the real server: lobby, a run through both bosses, falling, reloading, dropping, both leaving, a server restart. |
 | Poor networks | The same runs with the server dropping and delaying a share of packets. |
 | Enemies never appear on screen | Every spawn in the scripted fights compared against the real camera. |
-| **Memory per game** | A load generator in Rust fills rooms with pretend players. Target: under 10 kB per game. I'll report the real figure and what takes the space. |
+| **Memory per game** | A load generator in Rust fills rooms with pretend players. Results in section 18. |
 | CPU and traffic per game | The same run. |
 
 Nothing goes to `main` until all of this passes. Work is saved to the branch `claude/nice-faraday-vpiofk` until then.
@@ -361,16 +360,50 @@ Order of work, data first:
 
 Mine, without a reference: the copy kept in browser storage across a reload, "further along wins", stopping a silent fighter, and the camera sent as an offset.
 
-## 18. Numbers behind this
+## 18. Numbers
 
-| | Value | Source |
+Measured here, with 400 games of pretend players who walk, strike and look around without a pause:
+
+| | Before | Now |
 | --- | --- | --- |
-| One game's data | 80,832 bytes, 7–10 kB compressed | Measured |
-| An input today | 51 bytes, 36 of them camera | Measured |
-| Server today, per game | About 4 MB and 4% of a core | Measured |
-| Server today, fixed | About 150 MB | Measured |
-| Game data down to each player today | 3.3 kB/s | Measured |
-| Server in this design, per game | A few kB | Estimate, to be measured |
-| Game data down to each player in this design | About 2.5 kB/s, plus per-packet overhead | Estimate, to be measured |
+| Memory per game | About 4 MB | 30 kB |
+| Memory for the server itself | About 150 MB | 4.4 MB |
+| Processor per game | 4% of a core | 0.1% of a core |
+| Games that one core carries | About 20 | About 1,000 |
+| Data down to each player, before QUIC adds its own | 3.3 kB/s | 1.5 kB/s |
+| Data up from each player, before QUIC adds its own | About 3 kB/s | 3.7 kB/s |
 
-Building notes, with the code map and the traps, are in [online-build-notes.md](online-build-notes.md).
+So a full core's worth of games takes about 30 MB. The processor is the limit now, and not memory.
+
+What a settled connection holds, 13.3 kB in all:
+
+| | Bytes |
+| --- | --- |
+| The QUIC library's record of the connection | 6,200 |
+| Packets that wait for an acknowledgement | 1,200 |
+| Streams, their buffers and their limits | 2,700 |
+| Connection numbers, so that a phone can change networks | 1,300 |
+| Other queues in the library | 1,400 |
+| Keys and secrets | 500 |
+
+A room's own record, with its queues, is about 1 kB. Two bare library records already exceed the target of 10 kB per game, so reaching it would take another QUIC library or our own version of this one.
+
+One game's data is 80,832 bytes, or 7–10 kB compressed. It crosses the server when somebody joins or returns, and is never kept there.
+
+## 19. Where the build differs from the plan
+
+None of these change what players see or who holds what.
+
+| Plan | Build | Why |
+| --- | --- | --- |
+| One nonce per room | One per seat | A player who leaves takes their token with them. |
+| A copy names its seat | It names only the room | The ticket already says which seat it is. |
+| The server keeps each player's last input | It only says "again" | Both browsers know the last one. |
+| Nothing about two versions of the page | Each browser says which edition of the rules it has, and two different ones can't share a room | They would work out different games. |
+| Inputs are tied to a tick | Also to a count of how often that browser was told to start | Packets from before a fresh start can still arrive. |
+| Round trips measured by QUIC | By the ticks a browser says it has heard | It includes the browser's own delay. |
+| More than 64 ticks behind means lost | Counted from when the browser began to play, and only while it answers | A copy takes a while to arrive on a slow line. |
+| Undecided ticks are said again once they are older than a round trip | The same, once per round trip each. What a browser missed before it began is said at once. | Otherwise every packet repeats the same few, and a slow line never catches up. |
+| The TLS library's own session and keys | The handshake is dropped once it is done, and each key is kept as its 32 bytes | Together with handing freed memory back to the system, it saves about 7 kB per player. |
+
+The code map, and what is still open, are in [online-build-notes.md](online-build-notes.md).

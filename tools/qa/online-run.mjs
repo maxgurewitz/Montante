@@ -1,18 +1,20 @@
 // Two scripted players fight side by side online, and the script checks that
-// both browsers and the room play the very same game.
-// BUN=path/to/bun node tools/qa/online-run.mjs [first wave] [last wave] [one-way lag in ms] [folder for screenshots]
+// both browsers play the very same game, and that no enemy appears on screen.
+// node tools/qa/online-run.mjs [first wave] [last wave] [one-way lag in ms] [lose one packet in so many] [folder for screenshots]
 import assert from "node:assert/strict";
 import { openPair } from "./online.mjs";
 
-const [first = 1, last = 4, lag = 40] = process.argv.slice(2, 5).map(Number), folder = process.argv[5];
-const began = Date.now(), limit = Number(process.env.LIMIT ?? 50) * 1000;
-const o = await openPair({ lag, draw: !!folder, save: { wave: first, defeated: first > 5 ? ["chimera"] : [], lastBoss: first > 5 ? "chimera" : undefined,
+const [first = 1, last = 4, lag = 40, loss = 0] = process.argv.slice(2, 6).map(Number), folder = process.argv[6];
+const limit = Number(process.env.LIMIT ?? 50) * 1000;
+const o = await openPair({ lag, loss, draw: !!folder, save: { wave: first, defeated: first > 5 ? ["chimera"] : [], lastBoss: first > 5 ? "chimera" : undefined,
   owned: ["cinder-bombs", "sanguine-amethyst"], partner: { health: 100, owned: ["wheellock", "feather-cloak"] } } });
 const seen = { hits: [0, 0], falls: [0, 0], revived: [0, 0] }, gaps = [], shots = new Set();
 const shoot = async name => { if (folder && !shots.has(name)) { shots.add(name); await o.shoot(`${folder}/${name}`); } };
+let began;
 const both = f => Promise.all(o.pair.map(f));
 try {
   await o.rejoin();
+  began = Date.now();
   let was = await both(g => g.state());
   while (Date.now() - began < limit) {
     const s = await both(g => g.state());
@@ -33,13 +35,15 @@ try {
   }
   for (const g of o.pair) { await g.keys(); await g.release(); }
   await o.step(12);
-  const s = await both(g => g.state()), rooms = await both(g => o.room(g));
+  const s = await both(g => g.state()), rooms = await both(g => o.room(g)), strays = await o.strays(), spawns = await o.spawns();
   gaps.sort((a, b) => a - b);
   console.log(JSON.stringify({ wave: s.map(x => x.wave), mode: s.map(x => x.mode), kills: s.map(x => x.kills), health: s.map(x => x.me.health), boss: s[0].boss && [s[0].boss.hp, s[0].boss.max], ...seen,
     gap: [.5, .95, 1].map(q => +(gaps[Math.min(gaps.length - 1, Math.floor(gaps.length * q))] ?? 0).toFixed(2)), late: o.late,
-    rooms: rooms.map(({ ahead, strays, replays, played, longest, replayMs }) => ({ ahead, strays, replays, played, longest, replayMs })),
+    strays, spawns: spawns.length, closest: Math.min(...spawns.map(s => s.outside)),
+    rooms: rooms.map(({ ahead, starts, replays, played, longest, replayMs }) => ({ ahead, starts, replays, played, longest, replayMs })),
     played: Math.round(o.pair[0].time) + "s", took: Math.round((Date.now() - began) / 1000) + "s" }));
-  assert.deepEqual(rooms.map(r => r.strays), [0, 0], "browsers and room agree on every bit");
+  assert.equal(strays, 0, "both browsers agree on every bit");
+  assert.deepEqual(spawns.filter(s => s.outside < 0), [], "nobody appears out of thin air");
   assert.equal(s[0].wave, s[1].wave);
   assert.equal(s[0].kills, s[1].kills);
   for (const [i, j] of [[0, 1], [1, 0]]) {

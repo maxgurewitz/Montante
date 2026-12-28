@@ -1,5 +1,5 @@
 // Two weakened players fall together, and either can start a new run.
-// BUN=path/to/bun node tools/qa/online-falls.mjs [folder for screenshots]
+// node tools/qa/online-falls.mjs [folder for screenshots]
 import assert from "node:assert/strict";
 import { openPair } from "./online.mjs";
 
@@ -31,7 +31,7 @@ try {
     return s.every(x => x.foes.length);
   }, 40);
   await shoot("again");
-  assert.deepEqual((await both(g => o.room(g))).map(r => r.strays), [0, 0]);
+  assert.equal(await o.strays(), 0);
   for (const g of o.pair) assert.deepEqual(g.errors, []);
   console.log("they fall, and start again together", Math.round(host.time) + " s played");
 } catch (error) {

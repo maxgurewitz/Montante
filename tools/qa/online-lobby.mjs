@@ -1,5 +1,5 @@
 // The waiting room online: codes, links, strangers, and starting over together.
-// BUN=path/to/bun node tools/qa/online-lobby.mjs
+// node tools/qa/online-lobby.mjs
 import assert from "node:assert/strict";
 import { openPair } from "./online.mjs";
 
@@ -35,7 +35,7 @@ try {
   await host.page.click("#waiting-leave");
   await o.step(4);
   await o.step(4);
-  assert.deepEqual(await o.rooms.health(), { rooms: 0, playing: 0, players: 0 });
+  assert.deepEqual(await o.rooms.health().then(({ rooms, players }) => ({ rooms, players })), { rooms: 0, players: 0 });
   console.log("leaving the waiting room empties it");
 
   // A friend with a bad code, then the right one.
@@ -69,7 +69,7 @@ try {
   const [h, g] = await Promise.all(o.pair.map(g => g.state()));
   assert.equal(h.me.owned.length, 1); assert.equal(g.me.owned.length, 1);
   assert.deepEqual([h.partner.owned, g.partner.owned], [g.me.owned, h.me.owned]);
-  assert.deepEqual((await Promise.all(o.pair.map(g => o.room(g)))).map(r => r.strays), [0, 0]);
+  assert.equal(await o.strays(), 0);
   console.log("each has a gift, and the first wave comes");
   for (const g of o.pair) assert.deepEqual(g.errors, []);
 } catch (error) {

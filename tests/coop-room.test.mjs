@@ -51,7 +51,7 @@ class Browser {
 }
 const start = state => ({ tick: 0, last: [r.idle(), r.idle()], state });
 function open(hands, change) {
-  const room = new Room(), state = layShared(99, { ...save, ...change });
+  const room = new Room(), state = layShared(99, 0, { ...save, ...change });
   const pair = [0, 1].map(seat => new Browser(room, seat, hands, start(state)));
   // A third copy, played by nothing but what was decided.
   return { room, pair, truth: new r.Game().load(state), told: 0, last: [r.idle(), r.idle()] };
@@ -271,13 +271,13 @@ test("whatever a browser keeps is enough to go on from", () => {
   assert.deepEqual([r.Run.of(r.arena).played, r.Run.of(r.arena).stage], [about.progress, "playing"]);
   assert.equal(other.save().length, copy.state.length);
   // A checkpoint knows how far it got as well.
-  layShared(1, { ...save, played: 1234 });
+  layShared(1, 0, { ...save, played: 1234 });
   assert.equal(r.Run.of(r.arena).played, 1234);
 });
 
 test("from the clearing to the end of a run, and into another", () => {
   const world = open(undefined), { room } = world;
-  const state = layShared(41);
+  const state = layShared(41, 0);
   world.truth.load(state);
   world.pair = [new Browser(room, 0, undefined, start(state))];
   const [host] = world.pair, look = (p, f) => { p.verified.enter(); return f(); }, stage = () => r.Run.of(r.arena).stage;
@@ -285,8 +285,13 @@ test("from the clearing to the end of a run, and into another", () => {
   assert.deepEqual(look(host, () => [stage(), r.Run.of(r.arena).players, r.fighterIn(1).here]), ["waiting", 1, false]);
   // A friend comes, and takes the host's game.
   room.say(1, { k: "join" });
-  world.pair.push(new Browser(room, 1, undefined, host.session.copy()));
+  // They are in it only from the next tick on, so the copy waits for that.
+  const until = room.tick + 1;
+  host.session.copyFrom(until, copy => { world.pair.push(new Browser(room, 1, undefined, copy)); });
+  assert.equal(world.pair.length, 1);
+  run(world, .2);
   const [, guest] = world.pair;
+  assert.ok(room.seats[1].started >= until);
   run(world, .5);
   assert.ok(look(guest, () => r.fighterIn(0).here && r.fighterIn(1).here && !r.fighterIn(1).away));
   assert.equal(host.kept.length, 0, "nothing in the clearing is worth keeping");

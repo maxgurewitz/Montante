@@ -22,7 +22,10 @@ fn a_friend_joins_by_code_in_any_case_and_takes_the_hosts_game() {
     let guest = w.hello(Want::Join, |h| h.code = Some(code.map(|c| c.to_ascii_lowercase())));
     assert_eq!((w.player(guest).seat, w.player(guest).seed), (1, 31));
     assert_eq!(w.ends[guest].starts, [Start::Copy]);
-    assert!(w.player(guest).started, "the copy arrived in one piece");
+    let joined = w.room().tick;
+    assert!(!w.player(guest).started, "their own fighter only enters with the next tick");
+    w.play(2);
+    assert!(w.player(guest).started && w.player(guest).from > joined, "the copy arrived in one piece");
     assert_ne!(w.player(guest).token, w.player(host).token);
     assert_eq!(w.player(host).seats, [Here, Here]);
     w.play(5);
@@ -141,7 +144,8 @@ fn the_newest_tab_takes_the_seat() {
     assert_eq!(w.player(host).seats, [Here, Here]);
     let before = w.ends[guest].packets;
     w.play(5);
-    assert_eq!((w.ends[again].packets, w.ends[guest].packets), (5, before));
+    // One tick passes before the copy is there.
+    assert_eq!((w.ends[again].packets, w.ends[guest].packets), (4, before));
     let code = w.player(host).code;
     let thief = w.hello(Want::Return, |h| (h.code, h.token) = (Some(code), Some([7; 24])));
     assert_eq!(w.refusal(thief), Some(Refusal::Unknown));

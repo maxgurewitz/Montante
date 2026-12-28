@@ -6,9 +6,10 @@
 //! per line, as those would cost more memory than a game does.
 
 use crate::room::{LineId, Out};
+use crate::tls::{self, provider};
 use crate::wire::up;
 use bytes::{Buf, Bytes, BytesMut};
-use quinn_proto::crypto::rustls::{QuicClientConfig, QuicServerConfig};
+use quinn_proto::crypto::rustls::QuicClientConfig;
 use quinn_proto::{
     AcceptError, ClientConfig, Connection, ConnectionHandle, DatagramEvent, Dir, Endpoint, EndpointConfig, Event, ServerConfig, StreamEvent,
     StreamId, TransportConfig, VarInt,
@@ -41,6 +42,9 @@ const LONGEST_COPY: u32 = 256 * 1024;
 const MOST_WAITING: usize = 512 * 1024;
 /// QUIC gives up on a silent line after this many milliseconds.
 const SILENT_MS: u32 = 10_000;
+/// A line needs far more while it is being set up. Once lines have come or
+/// gone, what they no longer need goes back to the system this often.
+const TIDY: Duration = Duration::from_secs(30);
 
 struct Line {
     connection: Connection,
@@ -69,6 +73,9 @@ pub struct Net {
     buffer: Vec<u8>,
     most: usize,
     calls: bool,
+    /// Lines have come or gone since the memory was last tidied up.
+    untidy: bool,
+    tidied: Instant,
 }
 
 fn transport() -> Arc<TransportConfig> {
@@ -85,23 +92,14 @@ fn transport() -> Arc<TransportConfig> {
         .mtu_discovery_config(None);
     Arc::new(t)
 }
-/// The other provider knows more kinds of keys and keeps far more per line.
-#[allow(deprecated)]
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
-}
 
 /// What the server shows to prove who it is.
 pub fn server_config(chain: Vec<CertificateDer<'static>>, key: PrivateKeyDer<'static>) -> Result<ServerConfig, Box<dyn std::error::Error>> {
-    let mut tls = rustls::ServerConfig::builder_with_provider(provider())
+    let tls = rustls::ServerConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
         .with_single_cert(chain, key)?;
-    tls.alpn_protocols = vec![b"h3".to_vec()];
-    // Nothing to remember about a line that has gone.
-    tls.send_tls13_tickets = 0;
-    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-    let mut config = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
+    let mut config = ServerConfig::with_crypto(Arc::new(tls::Server::new(tls)?));
     config.transport_config(transport());
     Ok(config)
 }
@@ -111,8 +109,10 @@ impl Net {
         socket.set_nonblocking(true)?;
         enlarge_buffers(&socket);
         let calls = server.is_none();
-        let endpoint = Endpoint::new(Arc::new(EndpointConfig::default()), server.map(Arc::new), false, None);
-        Ok(Self { socket, endpoint, lines: Vec::new(), buffer: Vec::with_capacity(2048), most, calls })
+        let mut common = EndpointConfig::default();
+        common.supported_versions(vec![tls::QUIC]);
+        let endpoint = Endpoint::new(Arc::new(common), server.map(Arc::new), false, None);
+        Ok(Self { socket, endpoint, lines: Vec::new(), buffer: Vec::with_capacity(2048), most, calls, untidy: false, tidied: Instant::now() })
     }
     pub fn serve(socket: UdpSocket, config: ServerConfig, most: usize) -> std::io::Result<Self> {
         Self::new(socket, Some(config), most)
@@ -150,6 +150,7 @@ impl Net {
         if self.lines.len() <= handle.0 {
             self.lines.resize_with(handle.0 + 1, || None);
         }
+        self.untidy = true;
         self.lines[handle.0] = Some(Box::new(Line {
             connection, since: Instant::now(), session: None, talk: None, name: None,
             partial: Vec::new(), copying: None, waiting: Vec::new(), urgent: true, over: false,
@@ -440,10 +441,18 @@ impl Net {
             }
             self.flush(line);
         }
+        if self.untidy && self.tidied.elapsed() > TIDY {
+            self.untidy = false;
+            self.tidied = Instant::now();
+            #[cfg(target_env = "gnu")]
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
     }
     fn flush(&mut self, line: LineId) {
         let now = Instant::now();
-        let Self { lines, endpoint, socket, buffer, .. } = self;
+        let Self { lines, endpoint, socket, buffer, untidy, .. } = self;
         let Some(place) = lines.get_mut(line as usize) else { return };
         let Some(l) = place else { return };
         l.urgent = false;
@@ -462,6 +471,7 @@ impl Net {
         }
         if drained {
             *place = None;
+            *untidy = true;
         }
     }
 

@@ -173,6 +173,14 @@ impl World {
             Parcel::Packet(bytes) => {
                 end.packets += 1;
                 end.player.packet(&bytes);
+                if let Some(copy) = end.player.owed() {
+                    if end.lag > 0 {
+                        let due = self.ticks + end.lag;
+                        end.up.push_back((due, Parcel::Message(copy)));
+                    } else {
+                        self.say(line, copy);
+                    }
+                }
             }
             Parcel::Message(message) => {
                 assert_eq!(u32::from_be_bytes(message[..4].try_into().unwrap()) as usize, message.len() - 5);
@@ -180,14 +188,7 @@ impl World {
                 if let rooms::pretend::Said::Start { how, .. } = said {
                     end.starts.push(how);
                 }
-                if let Some(answer) = end.player.hear(said) {
-                    if end.lag > 0 {
-                        let due = self.ticks + end.lag;
-                        end.up.push_back((due, Parcel::Message(answer)));
-                    } else {
-                        self.say(line, answer);
-                    }
-                }
+                end.player.hear(said);
             }
         }
     }

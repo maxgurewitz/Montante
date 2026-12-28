@@ -32,6 +32,16 @@ const LOST_AFTER: u32 = 64;
 const GONE_AFTER: u32 = 600;
 /// Of what goes into one packet, the most that may be said again.
 const RESENT_BYTES: usize = 600;
+/// What a queue of ticks holds on a good line.
+const USUAL_BYTES: usize = 512;
+
+/// A bad moment on the line makes a queue grow. It shouldn't stay that large
+/// for the rest of the game.
+fn settle(queue: &mut Vec<u8>) {
+    if queue.capacity() > 4 * USUAL_BYTES && queue.len() < USUAL_BYTES {
+        queue.shrink_to(USUAL_BYTES);
+    }
+}
 
 /// A few presses, back to back.
 #[derive(Default)]
@@ -81,6 +91,10 @@ pub struct Seat {
     pub confirmed: u32,
     /// How long it takes to hear that a tick has arrived, in eighths.
     round_trip: u32,
+    /// What got lost is said again one tick after another, and only once per
+    /// round trip: the next tick to say, and when this pass over them began.
+    again: u32,
+    pass: u32,
     /// Which of the last 128 ticks had their input counted, newest first.
     counted: u128,
     /// Inputs that came ahead of their tick: tick, length, bytes.
@@ -96,7 +110,7 @@ impl Default for Seat {
         Self {
             presence: Presence::Open, line: None, nonce: None, since: 0, heard: 0,
             epoch: 0, playing: false, awaiting: false, marked: false,
-            started: 0, heard_at: 0, from: 0, began: 0, newest: 0, confirmed: 0, round_trip: 0, counted: 0,
+            started: 0, heard_at: 0, from: 0, began: 0, newest: 0, confirmed: 0, round_trip: 0, again: 0, pass: 0, counted: 0,
             early: Vec::new(), late: Acts::default(), word: Acts::default(), reports: [(u32::MAX, 0); 4],
         }
     }
@@ -122,6 +136,7 @@ impl Seat {
             }
             self.early.drain(at..at + 5 + length);
         }
+        settle(&mut self.early);
         found
     }
     fn holds_early(&self, tick: u32) -> bool {
@@ -152,6 +167,7 @@ impl Decided {
             self.first += 1;
         }
         self.bytes.drain(..at);
+        settle(&mut self.bytes);
         self.first = self.first.max(tick);
     }
     fn restart(&mut self, tick: u32) {
@@ -255,7 +271,8 @@ impl Room {
         }
         if how == Start::Copy {
             if let Some(line) = self.seats[1 - seat].line {
-                out.say(line, Say::Give { epoch }.write());
+                // Whoever has just come in only enters the game with the next tick.
+                out.say(line, Say::Give { epoch, tick: tick + 1 }.write());
             }
         }
     }
@@ -320,6 +337,7 @@ impl Room {
             s.awaiting = false;
             s.from = up.confirmed;
             s.began = tick;
+            (s.again, s.pass) = (up.confirmed, tick);
             s.marked = true;
         }
         if s.marked {
@@ -453,20 +471,26 @@ impl Room {
         self.decided.drop_before(needed.unwrap_or(self.tick).min(self.tick));
     }
     /// The newest two ticks, and before them whatever has been on its way for
-    /// longer than it should take.
-    fn write_packet(&self, seat: usize, packet: &mut [u8; PACKET_BYTES]) -> usize {
-        let (s, tick) = (&self.seats[seat], self.tick);
+    /// longer than it should take, or was decided before this browser began.
+    fn write_packet(&mut self, seat: usize, packet: &mut [u8; PACKET_BYTES]) -> usize {
+        let Self { decided, seats, tick, .. } = self;
+        let (s, tick) = (&mut seats[seat], *tick);
         let early = (s.newest as i64 - (tick - 1) as i64).clamp(-128, 127) + 128;
         packet[..4].copy_from_slice(&(tick - 1).to_be_bytes());
         packet[4] = early as u8;
-        let (mut count, mut length) = (0, 6);
+        let (mut count, mut length, mut full) = (0, 6, false);
         let overdue = s.round_trip / 8 + 2;
-        let mut from = Reader::new(&self.decided.bytes);
-        for at in self.decided.first..tick {
+        if tick - s.pass > overdue {
+            (s.again, s.pass) = (s.confirmed, tick);
+        }
+        let mut from = Reader::new(&decided.bytes);
+        for at in decided.first..tick {
             let size = u16::from_be_bytes(from.take(2).unwrap().try_into().unwrap());
             let mut entry = Reader::new(from.take(size as usize).unwrap());
             let new = at + 2 >= tick;
-            if at < s.confirmed || !new && (tick - at <= overdue || count + 2 >= PACKET_TICKS || length > RESENT_BYTES) {
+            let due = at >= s.again && (at < s.began || tick - at > overdue);
+            full |= count + 2 >= PACKET_TICKS || length > RESENT_BYTES;
+            if at < s.confirmed || !new && (!due || full) {
                 continue;
             }
             let before = length;
@@ -502,8 +526,12 @@ impl Room {
             }
             if fits {
                 count += 1;
+                if !new {
+                    s.again = at + 1;
+                }
             } else {
                 length = before;
+                full = true;
             }
         }
         packet[5] = count as u8;

@@ -7,9 +7,9 @@ import type { GiftCues } from "./gifts";
 import type { RunCues } from "./waves";
 import type { WoodCues } from "./wood";
 
-// What the rules want seen and heard. A cue never changes the game: on the
-// server nobody listens, and in a browser the same tick may be played again
-// after a wrong guess, so whoever shows a cue decides if it is new.
+// What the rules want seen and heard. A cue never changes the game. The same
+// tick may be played again after a wrong guess, so whoever shows a cue decides
+// if it is new.
 //
 // Points and directions in a cue may be scratch values. Copy what you keep.
 export interface Effects extends FighterCues, EnemyCues, ChimeraCues, CentipedeCues, ArsenalCues, GiftCues, WoodCues, RunCues {}

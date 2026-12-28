@@ -1,51 +1,92 @@
 // Two browsers and a room server on this machine, all on one scripted clock.
+// Build the server first: pnpm build:server
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { blind, Game, launch, pairSave, serve } from "./game.mjs";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
+const root = fileURLToPath(new URL("../../", import.meta.url)), binary = root + "server/target/release/montante-rooms";
 
-export async function hostRooms({ lag = 0, env = {}, dir = mkdtempSync(join(tmpdir(), "rooms-")), port = 20000 + Math.floor(Math.random() * 20000) } = {}) {
+export async function hostRooms({ lag = 0, loss = 0, env = {}, port = 20000 + Math.floor(Math.random() * 20000) } = {}) {
+  if (!existsSync(binary)) throw Error("Build the room server first: pnpm build:server");
   const start = async () => {
-    const child = spawn(process.env.BUN ?? "bun", ["server/main.ts"], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
-      env: { ...process.env, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, ROOMS_DIR: dir, ...env } });
+    const child = spawn(binary, [], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
+      env: { ...process.env, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, QA_LOSS: loss, ROOMS_KEY: "qa", ...env } });
     await new Promise((ok, no) => { child.stdout.once("data", ok); child.once("exit", code => no(Error("The room server stopped: " + code))); child.once("error", no); });
     return child;
   };
   let child = await start();
-  const ask = path => fetch(`http://127.0.0.1:${port}${path}`).then(r => r.json());
+  const url = `http://127.0.0.1:${port}`, ask = path => fetch(url + path).then(r => r.json());
   const stop = () => new Promise(done => { child.once("exit", done); child.kill(); });
   return {
-    url: `ws://127.0.0.1:${port}/play`, step: (ms, heard = []) => ask(`/step?ms=${ms}&heard=${heard.join(",")}`), stats: () => ask("/stats"), health: () => ask("/health"),
+    url, step: (ms, heard = []) => ask(`/step?ms=${ms}&heard=${heard.join(",")}`), stats: () => ask("/stats"), health: () => ask("/health"),
     async restart() { await stop(); child = await start(); },
-    async close() { await stop(); rmSync(dir, { recursive: true, force: true }); },
+    close: stop,
   };
 }
+// The proof of who holds a seat, as the server would sign it.
+export function tokenFor(code, seat, key = "qa") {
+  const nonce = Buffer.alloc(8, seat + 1);
+  return Buffer.concat([nonce, createHmac("sha256", key).update(code).update(Buffer.from([seat])).update(nonce).digest().subarray(0, 16)]).toString("hex");
+}
 
-export async function openPair({ lag = 40, width = 640, height = 360, scale = 1, env, extra = "", draw = false, save } = {}) {
-  // Start from a saved room by leaving its file, and each player's ticket, where they belong.
-  const dir = mkdtempSync(join(tmpdir(), "rooms-")), tokens = ["host-token", "guest-token"], code = "BCDFG";
-  if (save) writeFileSync(join(dir, code + ".json"), JSON.stringify({ code, tokens, keptAt: 0,
-    save: pairSave(save) }));
-  // `strays` counts how often a browser and the room disagreed. It should never happen.
-  const rooms = await hostRooms({ lag, env, dir }), site = await serve(`
-{ const { SharedSession: Shared } = await import("/src/session.ts"), { stray, replay } = Shared.prototype;
-  let strays=0, replays=0, played=0, longest=0;
+// Notes where every enemy first shows up, or jumps to, and how far outside this
+// player's real camera that is. The rules only know what the room was told of
+// it. An enemy whose death was guessed and taken back has been seen before.
+const watch = `
+{ const { Matrix4, Frustum, Vector3 } = await import("three"), { bestiary } = await import("/src/bestiary.ts"), { serial } = await import("/src/rules/ecs.ts"), { cameraOf } = await import("/src/rules/input.ts");
+  const frustum=new Frustum(), all=new Matrix4(), v=new Vector3(), known=new Map();
+  const spawns=window.qaSpawns=[], round=n=>+n.toFixed(2);
+  // Below zero, some of its body could be seen.
+  const outside=(camera,x,z,size)=>{
+    frustum.setFromProjectionMatrix(all.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    v.set(x,.9*size,z);
+    return round(Math.max(...frustum.planes.map(p=>-p.distanceToPoint(v)))-1.1*size);
+  };
+  const look=()=>{
+    if(mode!=="playing"||farewell||dawn)return;
+    session.game.enter();
+    stage.camera.updateMatrixWorld();
+    const run=rules.Run.of(rules.arena), {tick}=rules.Clock.of(rules.arena);
+    for(const e of rules.living.enemies.list()){
+      const {x,z}=rules.place(e),{form,variant}=rules.Enemy.of(e),{size}=bestiary[form],id=[run.seed,serial(e),form,variant].join(":"), was=known.get(id);
+      known.set(id,[x,z]);
+      if(was&&Math.hypot(was[0]-x,was[1]-z)<4)continue;
+      const mine=cameraOf(session.seat??0), {position:c}=stage.camera, {position:r}=mine;
+      spawns.push({outside:outside(stage.camera,x,z,size),told:outside(mine,x,z,size),jumped:!!was,form,tick,wave:rules.Wave.of(rules.arena).number,at:[round(x),round(z)],
+        eye:[c.x,c.y,c.z].map(round),toldEye:[r.x,r.y,r.z].map(round),aspect:[round(stage.camera.aspect),round(mine.aspect)]});
+    }
+  };
+  const { render }=stage;
+  stage.render=function(...a){look();return render.apply(this,a);};
+}
+`;
+
+export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, scale = 1, env, extra = "", draw = false, save } = {}) {
+  // Start from a saved room by leaving the run, and a ticket, in each browser.
+  const code = "BCDFG", rooms = await hostRooms({ lag, loss, env }), site = await serve(`
+{ const { SharedSession: Shared } = await import("/src/session.ts"), { replay, begin } = Shared.prototype;
+  let replays=0, played=0, longest=0, starts=0;
   const spent=[];
-  Shared.prototype.stray=function(){strays++;const {game}=this;console.warn("stray at",this.confirmedTo);return stray.call(this);};
+  Shared.prototype.begin=function(...a){starts++;return begin.apply(this,a);};
   Shared.prototype.replay=function(){replays++;const n=this.playedTo-this.confirmedTo;played+=n;longest=Math.max(longest,n);const from=qaClock();try{return replay.call(this);}finally{spent.push(qaClock()-from);}};
-  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,strays,replays,played,longest,
+  window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
     replayMs:[.5,.95,1].map(q=>+(spent.slice().sort((a,b)=>a-b)[Math.min(spent.length-1,Math.floor(spent.length*q))]??0).toFixed(1))};};
   window.qaLine=on=>party.sleep(!on);
+  const line=()=>{const l=party.link?.line;return l?.transport?.qa?{id:l.transport.qa,...l.tally}:undefined;};
+  window.qaSent=()=>{const l=line();return l?[l.id+":"+l.sent.packets+":"+l.sent.bytes]:[];};
+  window.qaHeard=async told=>{
+    const until=qaClock()+1000, behind=()=>{const l=line(),want=l&&told[l.id];return !!want&&(l.heard.packets<want[0]||l.heard.bytes<want[1]);};
+    while(behind()&&qaClock()<until)await new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=r;c.port2.postMessage(0);});
+    return !behind();
+  };
 }
-` + (draw ? "" : blind) + extra), browser = await launch();
+` + watch + (draw ? "" : blind) + extra), browser = await launch();
   const at = extra => `${site.url}?fixture=co-op&server=${encodeURIComponent(rooms.url)}${extra}`;
-  const open = (name, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
-    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: name + "-token" }) } : {} });
-  const pair = await Promise.all([open("host"), open("guest", "&seed=77")]);
+  const open = (name, seat, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
+    storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat) }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
+  const pair = await Promise.all([open("host", 0), open("guest", 1, "&seed=77")]);
   // Software rendering takes most of the time. Draw only what will be looked at.
   for (const g of pair) await g.draw(false);
   let late = 0;
@@ -71,6 +112,10 @@ export async function openPair({ lag = 40, width = 640, height = 360, scale = 1,
       for (const g of pair) { await g.draw(true); await g.step(1); await g.shot(`${name}-${g.name}.png`); await g.draw(false); }
     },
     room: g => g.page.evaluate(() => window.qaRoom()),
+    // How often the two browsers disagreed. It should never happen.
+    async strays() { return (await rooms.stats()).reduce((n, room) => n + room.strays, 0); },
+    // Every enemy that came in, on either screen, and how far outside the picture.
+    spawns: async () => (await Promise.all(pair.map(g => g.page.evaluate(() => window.qaSpawns)))).flat(),
     async gather() {
       const [host, guest] = pair;
       await host.page.click("#action"); await step(2);

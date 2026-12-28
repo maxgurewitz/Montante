@@ -204,8 +204,8 @@ export type FromRoom =
   // Go on from a new game, from the best one this browser has, or from the
   // copy that is on its way. This is the next tick to be decided.
   | { k: "start"; how: typeof starts[number]; epoch: number; tick: number; seed: number }
-  // The partner's browser needs a copy.
-  | { k: "give"; epoch: number }
+  // The partner's browser needs a copy, made once this tick can be played next.
+  | { k: "give"; epoch: number; tick: number }
   | { k: "part"; first: boolean; last: boolean; bytes: Bytes };
 
 const codeLetters = 5, tokenBytes = 24;
@@ -235,7 +235,7 @@ export function writeFromRoom(m: FromRoom): Bytes {
     case "room": pen.u8(m.running ? 1 : 0).u8(presences.indexOf(m.seats[0])).u8(presences.indexOf(m.seats[1])); break;
     case "refused": pen.u8(refusals.indexOf(m.why)); break;
     case "start": pen.u8(starts.indexOf(m.how)).u8(m.epoch).u32(m.tick).u32(m.seed); break;
-    case "give": pen.u8(m.epoch); break;
+    case "give": pen.u8(m.epoch).u32(m.tick); break;
     case "part": pen.u8((m.first ? 1 : 0) | (m.last ? 2 : 0)).all(m.bytes); break;
   }
   return framed(pen);
@@ -266,7 +266,7 @@ function readFromRoom(kind: number, bytes: Bytes): FromRoom {
     case "room": return { k, running: from.u8() === 1, seats: [presences[from.u8()], presences[from.u8()]] };
     case "refused": return { k, why: refusals[from.u8()] };
     case "start": return { k, how: starts[from.u8()], epoch: from.u8(), tick: from.u32(), seed: from.i32() };
-    case "give": return { k, epoch: from.u8() };
+    case "give": return { k, epoch: from.u8(), tick: from.u32() };
     case "part": { const flags = from.u8(); return { k, first: (flags & 1) !== 0, last: (flags & 2) !== 0, bytes: from.rest() }; }
     case undefined: throw new RangeError("Unknown message");
   }

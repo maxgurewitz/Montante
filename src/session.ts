@@ -102,11 +102,12 @@ export interface Outlet {
   saved(save: Checkpoint): void;
 }
 
-// A game for the room, from nothing but a seed or a checkpoint.
-export function layShared(seed: number, save?: Checkpoint): Bytes {
+// A game for the room, from nothing but a seed or a checkpoint. Whoever sits
+// in the second seat has to be in it.
+export function layShared(seed: number, seat: Seat, save?: Checkpoint): Bytes {
   const game = new Game().enter();
   setInputs([]);
-  layRun({ seed: save?.seed ?? seed, players: save ? 2 : 1 });
+  layRun({ seed: save?.seed ?? seed, players: save || seat ? 2 : 1 });
   if (save) resume(save);
   return game.save();
 }
@@ -145,6 +146,8 @@ export class SharedSession implements Session {
   // Waiting for a game to go on from.
   private lost = true;
   private begun = false;
+  // Somebody waits for a copy that is no older than this tick.
+  private owed?: { tick: number; give(copy: Copy): void };
   // The run is over for this player, and the scene that follows is played by
   // someone else. Only keep up with what the room decides.
   private resting = false;
@@ -166,6 +169,17 @@ export class SharedSession implements Session {
   // Undefined until there has been a game at all.
   get holds() { return this.begun ? this.read(() => this.about) : undefined; }
   copy(): Copy { return { tick: this.confirmedTo, last: this.last, state: this.verified.save() }; }
+  // The partner has only just come in, perhaps, and must be in their own copy.
+  copyFrom(tick: number, give: (copy: Copy) => void) {
+    this.owed = { tick, give };
+    this.payUp();
+  }
+  private payUp() {
+    const { owed } = this;
+    if (!owed || this.lost || this.confirmedTo < owed.tick) return;
+    this.owed = undefined;
+    owed.give(this.copy());
+  }
   keep() { if (this.begun) this.out.keep(this.copy(), this.holds!); }
 
   // ---- Starting, and starting again
@@ -188,6 +202,7 @@ export class SharedSession implements Session {
     this.slacks.length = 0;
     this.paced = this.unseen = this.lost = false;
     this.begun = true;
+    this.owed = undefined;
     this.time = 0;
     this.rate = 1;
     game.copy(verified);
@@ -292,6 +307,7 @@ export class SharedSession implements Session {
     if (renewed) out.arrive(true);
     cues.flush();
     cues.settle(this.confirmedTo);
+    this.payUp();
     if (!keep) return;
     this.keptAt = this.confirmedTo;
     this.keep();

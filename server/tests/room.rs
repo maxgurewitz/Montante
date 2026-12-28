@@ -53,6 +53,32 @@ fn both_browsers_hear_the_same_game_whatever_the_lines_lose() {
 }
 
 #[test]
+fn a_copy_over_a_slow_line_is_enough_to_catch_up_with() {
+    // Up to a third of a second each way, and on lines that lose some.
+    for (lag, loss) in [(3, 0), (6, 0), (12, 0), (18, 0), (6, 10), (12, 10)] {
+        let mut w = World::new();
+        let (host, guest) = w.running();
+        w.ends[host].lag = lag;
+        w.play_with(60, busy);
+        w.drop(guest);
+        w.play_with(120, busy);
+        let back = w.come_back(guest, None);
+        (w.ends[back].lag, w.ends[back].loss) = (lag, loss);
+        while w.player(back).waiting || !w.player(back).started {
+            w.play_with(1, busy);
+        }
+        // Its first packet goes up, and what it missed on four trips comes down,
+        // ten ticks at a time.
+        let trips = 2 * lag + 6 + 4 * lag / 10 + if loss > 0 { 6 * lag } else { 0 };
+        w.play_with(trips, busy);
+        let behind = w.room().tick - w.player(back).confirmed;
+        assert!(behind as usize <= lag + 3 + if loss > 0 { 3 * lag } else { 0 }, "lag {lag}, loss {loss}: {behind} ticks behind");
+        w.play_with(600, busy);
+        assert_eq!(w.ends[back].starts.len(), 1, "lag {lag}, loss {loss}: one copy is enough");
+    }
+}
+
+#[test]
 fn a_silent_player_walks_on_for_half_a_second_and_is_safe_after_three() {
     let mut w = World::new();
     let (host, guest) = w.running();

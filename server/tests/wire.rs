@@ -102,7 +102,7 @@ fn messages_to_a_browser() {
         Say::Refused(Refusal::Full),
         Say::Refused(Refusal::Version),
         Say::Start { how: Start::Copy, epoch: 3, tick: 70_000, seed: 0x8000_0001 },
-        Say::Give { epoch: 255 },
+        Say::Give { epoch: 255, tick: 70_001 },
         Say::Part { first: true, last: false, bytes: &[1, 2, 3] },
         Say::Part { first: false, last: true, bytes: &[] },
     ];

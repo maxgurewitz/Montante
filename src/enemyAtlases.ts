@@ -55,7 +55,7 @@ export function enemyAtlas(path: AtlasPath): AtlasUniform {
       }
     });
   }
-  // The room server never shows a creature. The preview is enough there.
+  // Unit tests have no page and never show a creature.
   if (typeof document !== "undefined") request();
   return uniform;
 }

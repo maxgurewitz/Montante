@@ -16,7 +16,7 @@ pub struct Limits {
     /// A line that says nothing for this long is dead.
     pub silent: u64,
 }
-pub const LIMITS: Limits = Limits { rooms: 2000, grace: 60_000, empty: 600_000, silent: 15_000 };
+pub const LIMITS: Limits = Limits { rooms: 500, grace: 60_000, empty: 600_000, silent: 15_000 };
 
 /// No vowels, so a code never spells anything, and none that sound or look alike.
 const LETTERS: &[u8; 20] = b"BCDFGHJKLMNPQRSTVWXZ";

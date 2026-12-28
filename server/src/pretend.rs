@@ -145,7 +145,7 @@ pub enum Said {
     Room { running: bool, seats: [Presence; 2] },
     Refused(Refusal),
     Start { how: Start, epoch: u8, tick: u32, seed: u32 },
-    Give { epoch: u8 },
+    Give { epoch: u8, tick: u32 },
     Part { first: bool, last: bool, bytes: Vec<u8> },
 }
 pub fn read_said(kind: u8, bytes: &[u8]) -> Option<Said> {
@@ -156,7 +156,7 @@ pub fn read_said(kind: u8, bytes: &[u8]) -> Option<Said> {
         1 => Said::Room { running: from.u8()? == 1, seats: [presence(from.u8()?)?, presence(from.u8()?)?] },
         2 => Said::Refused([Refusal::Full, Refusal::Unknown, Refusal::Busy, Refusal::Version].get(from.u8()? as usize).copied()?),
         3 => Said::Start { how: [Start::Fresh, Start::Yours, Start::Copy].get(from.u8()? as usize).copied()?, epoch: from.u8()?, tick: from.u32()?, seed: from.u32()? },
-        4 => Said::Give { epoch: from.u8()? },
+        4 => Said::Give { epoch: from.u8()?, tick: from.u32()? },
         5 => {
             let flags = from.u8()?;
             Said::Part { first: flags & 1 != 0, last: flags & 2 != 0, bytes: from.rest().to_vec() }
@@ -194,6 +194,7 @@ pub struct Player {
     /// How large its copy of the game is.
     pub copy_bytes: usize,
     pub copy: Vec<u8>,
+    pub owes: Option<(u8, u32)>,
     /// Keep all that was decided, not only what is still wanted.
     pub remembers: bool,
 }
@@ -202,7 +203,7 @@ impl Default for Player {
         Self {
             seat: 0, code: [0; 5], token: [0; 24], epoch: 0, tick: 0, confirmed: 0, heard: 0, waiting: true, started: false,
             seats: [Presence::Open; 2], running: false, refused: None, seed: 0, from: 0, sent: Vec::new(), decided: Vec::new(), early: 0, settling: 0,
-            copy_bytes: 12_000, copy: Vec::new(), remembers: false,
+            copy_bytes: 12_000, copy: Vec::new(), owes: None, remembers: false,
         }
     }
 }
@@ -216,9 +217,20 @@ impl Player {
         self.decided.clear();
         self.waiting = false;
         self.started = true;
+        self.owes = None;
     }
-    /// Takes a message in, and returns its answer if it has one.
-    pub fn hear(&mut self, said: Said) -> Option<Vec<u8>> {
+    /// The copy that somebody waits for, once it is due.
+    pub fn owed(&mut self) -> Option<Vec<u8>> {
+        let (epoch, tick) = self.owes?;
+        if self.waiting || self.confirmed < tick {
+            return None;
+        }
+        self.owes = None;
+        let mut bytes = self.confirmed.to_be_bytes().to_vec();
+        bytes.resize(self.copy_bytes.max(4), 7);
+        Some(write_copy(epoch, &bytes))
+    }
+    pub fn hear(&mut self, said: Said) {
         match said {
             Said::Seat { code, token, seat } => {
                 (self.code, self.token, self.seat) = (code, token, seat as usize);
@@ -234,11 +246,7 @@ impl Player {
                 }
             }
             // A copy names the tick that comes next. The rest is only bulk.
-            Said::Give { epoch } => {
-                let mut bytes = self.confirmed.to_be_bytes().to_vec();
-                bytes.resize(self.copy_bytes.max(4), 7);
-                return Some(write_copy(epoch, &bytes));
-            }
+            Said::Give { epoch, tick } => self.owes = Some((epoch, tick)),
             Said::Part { first, last, bytes } => {
                 if first {
                     self.copy.clear();
@@ -251,7 +259,6 @@ impl Player {
                 }
             }
         }
-        None
     }
     pub fn packet(&mut self, bytes: &[u8]) {
         let down = read_down(bytes).expect("the room writes what a browser can read");

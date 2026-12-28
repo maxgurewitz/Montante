@@ -93,7 +93,7 @@ export class Country {
 }
 const grassSamples = 24;
 
-// A server has many games in one process, so the last few are kept.
+// It takes a while to lay out, so the last few are kept.
 const known: Country[] = [];
 export function land(): Country {
   const { seed, landing } = Run.of(arena), { campaign, id } = fixtureOf(Study.of(arena).fixture);
@@ -102,6 +102,6 @@ export function land(): Country {
   const i = known.findIndex(country => country.is(seed, varied, watered, landing));
   const country = i < 0 ? new Country(seed, varied, watered, landing) : known.splice(i, 1)[0];
   known.unshift(country);
-  if (known.length > 32) known.pop();
+  if (known.length > 4) known.pop();
   return country;
 }

@@ -80,30 +80,18 @@ function controlClock() {
   };
 }
 
-// Counts what crosses each line to a room, so steps can wait for all of it.
-function countLines() {
-  const Real = window.WebSocket, open = new Map();
-  window.WebSocket = class extends Real {
+// Names each line to a room, so steps can wait for all that crossed it. The
+// game counts for itself (see RoomLink).
+function nameLines() {
+  const Real = window.WebTransport;
+  if (Real) window.WebTransport = class extends Real {
     constructor(url, ...rest) {
-      const mine = /\/play$/.test(url), id = Math.random().toString(36).slice(2);
-      super(mine ? url + "?qa=" + id : url, ...rest);
-      if (!mine) return;
-      this.qa = { sent: 0, heard: 0 };
-      this.addEventListener("open", () => open.set(id, this.qa));
-      this.addEventListener("message", () => this.qa.heard++);
-      this.addEventListener("close", () => open.delete(id));
+      const id = Math.random().toString(36).slice(2);
+      super(/\/play$/.test(url) ? url + "?qa=" + id : url, ...rest);
+      this.qa = id;
     }
-    send(data) { if (this.qa) this.qa.sent++; super.send(data); }
-    close(...how) { for (const [id, line] of open) if (line === this.qa) open.delete(id); super.close(...how); }
   };
-  const clock = performance.now.bind(performance);
-  window.qaClock = clock;
-  window.qaSent = () => [...open].map(([id, line]) => id + ":" + line.sent);
-  window.qaHeard = async want => {
-    const until = clock() + 1000, behind = () => [...open].some(([id, line]) => line.heard < (want[id] ?? 0));
-    while (behind() && clock() < until) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
-    return !behind();
-  };
+  window.qaClock = performance.now.bind(performance);
 }
 
 // A run for two, as it is kept between waves.
@@ -121,7 +109,7 @@ export class Game {
     const page = await context.newPage(), game = new Game(page, name);
     // Silent audio keeps the decoder's real-time clock out of the simulation.
     await page.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, { "montante-muted": "1", ...storage });
-    await page.addInitScript(countLines);
+    await page.addInitScript(nameLines);
     await page.addInitScript(controlClock);
     await page.goto(url);
     await game.ready();

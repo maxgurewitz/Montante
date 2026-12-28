@@ -252,7 +252,8 @@ pub enum Say<'a> {
     Room { running: bool, seats: [Presence; 2] },
     Refused(Refusal),
     Start { how: Start, epoch: u8, tick: u32, seed: u32 },
-    Give { epoch: u8 },
+    /// The game, once this tick can be played next.
+    Give { epoch: u8, tick: u32 },
     Part { first: bool, last: bool, bytes: &'a [u8] },
 }
 impl Say<'_> {
@@ -279,9 +280,10 @@ impl Say<'_> {
                 pen.extend(tick.to_be_bytes());
                 pen.extend(seed.to_be_bytes());
             }
-            Say::Give { epoch } => {
+            Say::Give { epoch, tick } => {
                 pen[4] = 4;
                 pen.push(epoch);
+                pen.extend(tick.to_be_bytes());
             }
             Say::Part { first, last, bytes } => {
                 pen[4] = 5;

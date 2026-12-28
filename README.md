@@ -42,11 +42,11 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 `tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/coop.mjs shots 5 5` starts one at a boss, `tools/qa/falls.mjs both` checks falling, reviving and restarting, and `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
-`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both browsers and the server hold exactly the same game. The third argument sets the network delay in milliseconds. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. `tools/qa/server-load.mjs 20` fills twenty rooms with pretend players in real time and reports what each one costs.
+`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both hold exactly the same game and that no enemy appeared on either screen. The third argument sets the network delay in milliseconds, and the fourth loses one packet in so many. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. Build the room server first. `server/target/release/montante-load <process id of a running server> 200` fills 200 rooms with pretend players in real time and reports what each one costs.
 
 ### Playing online with a friend
 
-Online co-op needs [Bun](https://bun.sh) and is hidden behind the co-op QA fixture for now. The published site has no server, so it offers only the AI companion.
+Online co-op is hidden behind the co-op QA fixture for now. The published site has no server, so it offers only the AI companion. The server is written in [Rust](https://rustup.rs). [docs/online-design.md](docs/online-design.md) explains how it all fits together.
 
 ```sh
 pnpm build:qa && pnpm build:server
@@ -55,16 +55,19 @@ pnpm serve
 
 Open `http://localhost:8787/?fixture=co-op`, press **New game**, then **Invite a friend**. Your friend joins with the five-letter code or the copied link. **Find a game** pairs you with whoever else is waiting. To try both sides alone, use a second browser profile or a private window.
 
-If a connection drops, the fighter stands translucent and safe while the other plays on. Returning within a minute resumes in the same spot. After that, the player rejoins when the next wave begins. **Rejoin** on the main menu returns to an unfinished run, even after the server restarts. Online games never pause.
+If a connection drops, the fighter stands translucent and safe while the other plays on. Returning within a minute resumes in the same spot. After that, the player rejoins when the next wave begins. **Rejoin** on the main menu returns to an unfinished run. The browsers keep the game, so a run outlives the server if `ROOMS_KEY` is set. Online games never pause.
+
+The game connects with WebTransport, which needs a recent Chrome, Edge, Firefox or Safari (26.4 on iPhone) and a network that lets UDP through. Others are told that they can't play online. There is no other kind of connection yet.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `PORT`, `HOST` | Where to listen | `8787`, `0.0.0.0` |
-| `MAX_ROOMS` | Games at once. While everyone is fighting, one core carries about twenty. Each needs about 4 MB, on top of 150 MB for the server | `20` |
-| `ROOMS_DIR` | Where checkpoints are kept, for up to three days | `rooms/` |
+| `PORT`, `HOST` | Where to listen: UDP for the games, TCP for the page | `8787`, `0.0.0.0` |
+| `MAX_ROOMS` | Games at once. The server uses one core, which carries about a thousand. Each needs about 30 kB, on top of 4 MB for the server | `500` |
+| `ROOMS_KEY` | Any long secret. It signs the players' places, so that they can return after the server restarts | Random |
+| `CERT_FILE`, `KEY_FILE` | A real certificate, read again every day. Without one the server makes its own, which only works for pages that it serves itself | None |
 | `SITE_DIR` | The built game to serve | `dist-qa/` |
 
-To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=wss://your-server/play`.
+To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=https://your-server:8787` and give the server a real certificate. `pnpm test:server` runs the server's own tests.
 
 ### How the game is put together
 
@@ -85,14 +88,14 @@ every(tick) { advance([input]); draw() }                         // never needs 
 every(tick)      { send(input); advance(predicted, [mine, guess(partner)]); draw() }
 on(news)         { advance(verified, news.inputs)                // what the room says counted
                    if (guess was wrong) { predicted.copy(verified); replay to now } }
+every(60 ticks)  { send(verified.hash()) }                       // on a mismatch: the host's copy
+every(5 seconds) { storage.keep(verified) }                      // to come back to
 
-// The room (server/room.ts)
-every(tick) { inputs = whatever arrived, or the last movement again
-              advance(inputs); send(both, inputs) }              // its state is the right one
-every(60 ticks) { send(hash) }                                   // on a mismatch: the whole state
+// The room (server/src/room.rs). It knows no rules and has no copy of the game
+every(tick)      { send(both, whatever arrived, or the last movement again) }
 ```
 
-The room decides the order of inputs and plays the same rules, so it alone knows what really happened. A browser shows the player's own moves at once by playing ahead, and puts itself right when the partner did something else. Only inputs cross the line, about 3 KB a second.
+The room only decides which inputs count in each tick. Both browsers work out the same game from that. A browser shows the player's own moves at once by playing ahead, and puts itself right when the partner did something else. Someone who joins or returns takes the game from their partner's browser, or from their own if nobody else is there. Only inputs cross the line, a few kB a second.
 
 Four things keep the copies identical. Rules must follow them:
 

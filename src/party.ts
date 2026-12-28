@@ -60,7 +60,8 @@ export class Party {
   private parts: Bytes[] = [];
   private searching = false;
   private since = 0;
-  private late = false;
+  // What the panel last showed, to notice when it no longer holds.
+  private told = "";
   // An invite link is followed once. After that the player chooses for themselves.
   private followed = false;
   private readonly invitedTo = query.get("join")?.toUpperCase();
@@ -109,11 +110,16 @@ export class Party {
   // Called each frame while the panel is open.
   wait() {
     if (this.link && !this.link.up && this.link.tries > 1) this.panel.say(unreachable);
-    const late = this.searching && performance.now() - this.since > lateAfter * 1000;
-    if (late !== this.late) { this.late = late; this.refresh(); }
+    // The partner comes and goes in the game itself, without a word from the room.
+    if (this.news() !== this.told) this.refresh();
+  }
+  private news() {
+    const { mate } = this.show, late = this.searching && performance.now() - this.since > lateAfter * 1000;
+    return [!!mate, !!mate?.f.away, mate?.view.livery, late].join();
   }
   private refresh() {
     if (!this.panel.open) return;
+    this.told = this.news();
     const { show: { mine, mate }, link } = this, clothes = (livery: string) => livery === "bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy";
     this.panel.update([{ name: "You", livery: mine.livery, note: clothes(mine.livery) },
       mate && { name: this.company.name, livery: mate.view.livery, note: mate.f.away ? "Reconnecting…" : clothes(mate.view.livery) }],
@@ -140,7 +146,6 @@ export class Party {
     if (!ticket) roomStore.forget();
     this.searching = want === "find";
     this.since = performance.now();
-    this.late = false;
     const hello = (ticket?: Ticket): Hello => {
       const common = { k: "hello" as const, protocol, edition, seed: this.stage.seed() };
       return ticket ? { ...common, want: "return", code: ticket.code, token: ticket.token, holds: this.best(ticket.code)?.holds } : { ...common, want, code };
@@ -188,7 +193,7 @@ export class Party {
         if (this.room !== m.code || this.session?.seat !== m.seat) this.sit(m.code, m.seat);
         break;
       case "start": this.start(m); break;
-      case "give": this.give(m.epoch); break;
+      case "give": this.give(m); break;
       case "part": this.take(m); break;
       case "refused": this.refused(m.why); break;
     }
@@ -222,12 +227,12 @@ export class Party {
     const best = m.how === "yours" ? this.best(this.room) : undefined;
     // The partner left the clearing. Their fighter can't fade out of a new game.
     if (m.how === "fresh") this.shown = false;
-    from(!best ? layShared(m.seed) : "state" in best ? best.state : layShared(best.holds.seed, best.save));
+    from(!best ? layShared(m.seed, session.seat) : "state" in best ? best.state : layShared(best.holds.seed, session.seat, best.save));
   }
   // The partner's browser needs the game. The room passes it on unread.
-  private give(epoch: number) {
+  private give({ epoch, tick }: Extract<FromRoom, { k: "give" }>) {
     const { session, link } = this;
-    if (session?.holds) void packCopy(session.copy()).then(bytes => link?.send({ k: "copy", epoch, bytes }));
+    session?.copyFrom(tick, copy => { void packCopy(copy).then(bytes => link?.send({ k: "copy", epoch, bytes })); });
   }
   private take({ first, last, bytes }: Extract<FromRoom, { k: "part" }>) {
     const { awaited, session } = this;
