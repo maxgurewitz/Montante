@@ -213,7 +213,7 @@ export function releaseAttacks(dt: number) {
 
 // The horn, the jaws, the claws: the body carries the blow.
 function sweepClaws(e: Entity, dt: number) {
-  const form = Enemy.form[e], species = bestiary[form], { radius, strength } = meleeAttacks[form], open = buttsHead(e) ? ramButt.open : meleeAttacks[form].open, yaw = Facing.yaw[e];
+  const form = Enemy.form[e], species = bestiary[form], { strength } = meleeAttacks[form], butts = buttsHead(e), { open, radius } = butts ? ramButt : meleeAttacks[form], yaw = Facing.yaw[e];
   const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = form === 1 && beat.phase >= .65;
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
@@ -221,7 +221,7 @@ function sweepClaws(e: Entity, dt: number) {
   const count = meleePoints(bodyOf(e), to, strikingSide(e, beat.beat), tail);
   for (let i = 0; i < count; i++) tipOf(e, i, start, from[i]);
   // A swing meant for one fighter can catch both.
-  for (const f of living.standing) for (let i = 0; i < count; i++) {
+  for (const f of living.standing) for (let i = butts ? count - 1 : 0; i < count; i++) {
     if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? .28 - .015 * i : radius) > 1) continue;
     Attacking.hit[e] = 1;
     strikeHero(f, e, Enemy.damage[e], Position.at(e), yaw, { strength, weight });

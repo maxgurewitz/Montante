@@ -15,6 +15,9 @@ export const ramButt = {
   range: 4.2, reach: 1.64, longest: 3.1,
   // The horns are only dangerous once the neck begins to whip.
   open: .60,
+  // A narrow blow from the brow alone. The rush arrives sooner than the leap,
+  // so this leaves as much time to step aside.
+  radius: .18,
   // A miss leaves nothing to stop it, so it stumbles on for one more step.
   // This begins after the last moment that could still have hit.
   stumble: { from: .74, to: .88, distance: .5 },

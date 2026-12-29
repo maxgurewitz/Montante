@@ -72,6 +72,24 @@ test("a sidestep makes the ram miss and stumble past", () => {
   assert.ok(hit.frames.at(-1).z - miss.frames.at(-1).z > .4);
 });
 
+test("walking aside as the run begins is soon enough", () => {
+  const view = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.6, yaw: 0 };
+  for (const distance of [2.4, 3.2, 4]) for (const [from, safe] of [[.37, true], [.46, false]]) {
+    new r.Game().enter();
+    r.setInputs([r.idle()]);
+    r.layRun({ seed: 1, players: 1, fixture: "ram-headbutt" });
+    const f = r.fighterAt(0), home = r.Position.at(f).clone(), e = r.addEnemy(ram, home.x, home.z - distance);
+    r.Enemy.prey[e] = f;
+    r.beginAttack(e, "melee", distance, f);
+    let hit = false;
+    for (let tick = 0; r.Attacking.has(e) && tick < 240; tick++) {
+      r.advance([r.settle({ ...r.idle(), view, x: r.Attacking.cycle[e] > from ? 1 : 0, z: 0, acts: [] })]);
+      hit ||= r.Attacking.has(e) && r.Attacking.hit[e] === 1;
+    }
+    assert.equal(hit, !safe, `${distance} m, walking from ${from}`);
+  }
+});
+
 test("rams still leap everywhere else", () => {
   const { frames } = attack(3.2, { fixture: "monkey" });
   assert.ok(frames.some(({ feet }) => feet[0].y > .4 && feet[1].y > .4));
