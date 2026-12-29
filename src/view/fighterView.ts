@@ -32,6 +32,8 @@ import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
 import { StanceTrack } from "./poses";
 import { snowLies } from "../season";
+import { wading } from "../snow";
+import { dragBoots } from "../snowWade";
 import type { Stage } from "./stage";
 
 export interface Moment {
@@ -47,7 +49,7 @@ export interface Moment {
 // What happened by the last tick is shown a little later. Add this to an age.
 export const behind = ({ between }: Moment) => (between - 1) * tickSeconds;
 
-const { damp, smoothstep, smootherstep } = T.MathUtils;
+const { clamp, damp, smoothstep, smootherstep } = T.MathUtils;
 // A slam from the ground hops.
 const rebounds = (f: Entity) => Swinging.has(f) && Swinging.rebound[f] === 1;
 const below = new T.Vector3(0, -1000, 0), stillness = new T.Vector2();
@@ -88,8 +90,12 @@ export class FighterView {
   private seen = false;
   present = false;
   private skidding = false;
+  // How far the boots have to be dragged through the snow by now.
+  private deepness = 0;
+  private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0 }));
   private nextSplash = 0;
   private nextRustle = 0;
+  private nextSheet = 0;
   private readonly attacker = new T.Object3D();
   private readonly mark = new T.Vector3();
   // Where the tip was a moment ago.
@@ -172,7 +178,7 @@ export class FighterView {
     this.kit.sync({ has: gift => Belongings.gifts.has(f, gift) });
     this.figure.injuries!.setHealth(healthOf(f));
     if (!this.dressing(f, moment)) {
-      this.track.lay(this.figure, between);
+      this.track.lay(this.figure, between, hero => dragBoots(hero, this.deepness));
       if (moment.idle) this.figure.animate(this.clock, 0, -1, 1, 0);
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
@@ -256,6 +262,7 @@ export class FighterView {
     const { stage, at, dirt, clock } = this, { ponds, footprints, sound } = stage, velocity = Runner.velocity.at(f), leaping = Leaping.has(f);
     const speed = velocity.length(), effort = Math.min(1, speed / sprintSpeed), aloft = leaping || rebounds(f), skid = Gait.skid[f];
     this.skidStalks = 0;
+    this.plough(f, dt, !aloft && !Knocked.has(f) && isHere(f));
     if (Knocked.has(f) || !isHere(f)) { this.endSkid(); return; }
     if (ponds && !aloft && speed > 2.1 && ponds.wet(at.x, at.z)) ponds.field.disturb(at.x, at.z, .27, Math.min(.32, dt * speed * .72));
     if (!leaping && at.y < .2)
@@ -273,6 +280,28 @@ export class FighterView {
     if (!this.skidding) footprints.beginSkid(boot);
     this.skidding = true;
     footprints.skid(boot, clock, skid);
+  }
+  // Boots leave a trail between their prints wherever they don't clear the snow.
+  private plough(f: Entity, dt: number, walking: boolean) {
+    const { stage: { snow }, at, dirt, ploughs, mark } = this, velocity = Runner.velocity.at(f), speed = velocity.length();
+    this.deepness = damp(this.deepness, snow && walking ? wading(snow.depthAt(at.x, at.z)) : 0, 9, dt);
+    if (!snow) return;
+    for (const [i, boot] of dirt.boots.entries()) {
+      const last = ploughs[i], sole = boot.localToWorld(mark.set(0, -.07, -.05)), depth = walking && speed > .4 ? snow.depthAt(sole.x, sole.z) : 0;
+      const sunk = depth < .055 ? 0 : clamp((depth - (sole.y - groundY)) / depth, 0, 1);
+      if (sunk < .06) { last.on = false; continue; }
+      const moved = Math.hypot(sole.x - last.at.x, sole.z - last.at.z);
+      if (last.on && moved < .05) continue;
+      if (last.on && moved < .8) {
+        snow.furrow(last.at, sole, .055 + .03 * sunk, .16 + .38 * sunk);
+        if ((last.gone += moved) > .17) {
+          last.gone = 0;
+          dirt.powder(sole.x, sole.z, velocity.x / speed, velocity.y / speed, .45 * wading(depth) * Math.min(1, speed / sprintSpeed), 3);
+        }
+      }
+      last.at.copy(sole);
+      last.on = true;
+    }
   }
   private endSkid() {
     if (this.skidding) this.stage.footprints.endSkid();
@@ -340,7 +369,7 @@ export class FighterView {
     else sound.landed(at, 1);
   }
   blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
-    const { stage: { meadow, ponds, sound }, clock } = this;
+    const { stage: { meadow, ponds, snow, sound }, clock } = this;
     if (meadow?.root.visible) {
       const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.chaff);
       if (severed && clock >= this.nextRustle) {
@@ -350,6 +379,13 @@ export class FighterView {
     }
     this.tip.copy(nextTip);
     ponds?.sweep(tip, nextTip);
+    snow?.sweep(tip, nextTip, (at, force) => {
+      const x = nextTip.x - tip.x, z = nextTip.z - tip.z, run = Math.hypot(x, z) || 1;
+      this.dirt.powder(at.x, at.z, x / run, z / run, force, 4 + Math.round(6 * force));
+      if (clock < this.nextSheet) return;
+      sound.sweepSnow(at, force);
+      this.nextSheet = clock + .19;
+    });
     this.dirt.bladeSweep(heel, tip, nextHeel, nextTip, dt, spin);
   }
   slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {

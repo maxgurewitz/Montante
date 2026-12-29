@@ -3,7 +3,7 @@ import { cloudShader } from "./cloudLight";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { rewardLampShader } from "./rewardLamp";
-import { seasonShader, winter } from "./season";
+import { seasonShader, snowLies, winter } from "./season";
 import type { FigureShadows } from "./shadows";
 import { shadowReceiver } from "./shadowReceiver";
 import type { BloodPigment } from "./enemyWounds";
@@ -288,9 +288,25 @@ float trodden(float fresh, vec2 mark) {
 }
 `;
 
+const { smoothstep } = T.MathUtils;
+const between = (bytes: Uint8Array, size: number, channels: number, channel: number, x: number, z: number) => {
+  const ix = Math.floor(x), iz = Math.floor(z), at = (i: number, j: number) => bytes[channels * (wrap(j, size) * size + wrap(i, size)) + channel] / 255;
+  const { lerp } = T.MathUtils;
+  return lerp(lerp(at(ix, iz), at(ix + 1, iz), x - ix), lerp(at(ix, iz + 1), at(ix + 1, iz + 1), x - ix), z - iz);
+};
+// How much a boot has to be dragged, from not at all to all the way.
+export const wading = (depth: number) => smoothstep(depth, .07, .15);
+
 export class Snow {
   readonly root = new T.Group();
   readonly map = new SnowMap();
+  private readonly soil = new T.Vector4();
+  private readonly start = new T.Vector3();
+  private readonly end = new T.Vector3();
+  private readonly levelBytes: Uint8Array;
+  private readonly driftData = driftBytes();
+  private readonly ragged = new T.Vector3();
+  private thrownFor = 0;
   private readonly pools: { x: number; z: number; area: number; side: number }[] = [];
   private readonly material: T.ShaderMaterial;
   private readonly levels: T.DataTexture;
@@ -298,9 +314,9 @@ export class Snow {
   private readonly shade: T.ShaderMaterial;
   private readonly flakes: T.Points<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(ground: ReturnType<typeof createGround>, shadows: FigureShadows, seed: number) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, seed: number) {
     const { map } = this;
-    this.levels = new T.DataTexture(depthMap(seed), levelSize, levelSize, T.RedFormat);
+    this.levels = new T.DataTexture(this.levelBytes = depthMap(seed), levelSize, levelSize, T.RedFormat);
     for (const texture of [this.levels, this.drifts]) {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.minFilter = texture.magFilter = T.LinearFilter;
@@ -462,6 +478,44 @@ export class Snow {
   furrow(from: T.Vector3, to: T.Vector3, width: number, load: number) {
     const dx = to.x - from.x, dz = to.z - from.z;
     this.map.stamp("furrow", (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
+  }
+
+  // The depth of the untrodden snow here in metres, none on a bare patch. The
+  // same as in freshSnow.
+  depthAt(x: number, z: number) {
+    if (!snowLies(x, z)) return 0;
+    const level = between(this.levelBytes, levelSize, 1, 0, x / levelPitch, z / levelPitch) * deepest;
+    const driftX = x / driftSpan * driftSize, driftZ = z / driftSpan * driftSize, high = between(this.driftData, driftSize, 2, 0, driftX, driftZ);
+    const inland = (.575 + .085 * level - this.ground.cover.sample(x, z, this.soil).y - .42 * (between(this.driftData, driftSize, 2, 1, driftX, driftZ) - .5)) / .075;
+    if (inland < 0) return 0;
+    const k = 1 - Math.min(1, inland);
+    return winter.depth.value * level * (.62 + .76 * high) * (.34 + .66 * Math.sqrt(1 - k * k));
+  }
+  // A blade goes through the snow, or so close over it that the air it drives
+  // along opens a trough. Calls `thrown` wherever that sends up a sheet of it.
+  sweep(from: T.Vector3, to: T.Vector3, thrown: (at: T.Vector3, force: number) => void) {
+    const distance = from.distanceTo(to), count = Math.min(12, Math.ceil(distance / .21)), speed = Math.min(1, distance / .2);
+    const { start, end } = this;
+    start.copy(from);
+    for (let i = 1; i <= count; i++) {
+      end.lerpVectors(from, to, i / count);
+      const depth = this.depthAt(end.x, end.z), over = Math.max(0, end.y - groundY - depth);
+      const force = speed * smoothstep(depth, .025, .13) * (1 - smoothstep(over, .1, 1.05));
+      if (force > .04) {
+        // It tears more than it cuts, so no stretch is like the last.
+        const { ragged } = this, side = .07 * (Math.random() - .5), across = (end.x - start.x) / distance * count, along = (end.z - start.z) / distance * count;
+        ragged.copy(end);
+        ragged.x += side * along;
+        ragged.z -= side * across;
+        this.furrow(start, ragged, (.07 + .11 * Math.min(1, over)) * (.65 + .8 * Math.random()), Math.min(.95, 1.15 * force) * (.6 + .4 * Math.random()));
+        this.thrownFor += distance / count;
+        if (this.thrownFor > .20) {
+          this.thrownFor = 0;
+          thrown(end, force);
+        }
+      }
+      start.copy(end);
+    }
   }
 
   // One drop, or what keeps running into a pool. Unlike on soil it stays, for

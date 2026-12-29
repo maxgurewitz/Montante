@@ -127,6 +127,7 @@ export class Stage {
       this.snow?.dispose();
       this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed) : undefined;
       if (this.snow) scene.add(this.snow.root);
+      this.sound.setSnow(this.snow?.depthAt.bind(this.snow));
     }
     trees.reset(seed, varied);
     if (clearing) return;

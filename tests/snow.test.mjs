@@ -135,3 +135,69 @@ test("nobody comes while the fighter wants to be alone", async () => {
   nextWave();
   assert.ok(living.enemies.count + Wave.queued[arena] > 0);
 });
+
+test("the depth of the snow is known underfoot, and a low blade carves deep snow but not thin snow or bare soil", async () => {
+  const { Snow } = await server.ssrLoadModule("/src/snow.ts"), { winter } = await server.ssrLoadModule("/src/season.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  let shale = 0;
+  const snow = Object.create(Snow.prototype), stamped = [];
+  const cover = { sample: (x, z, out) => out.set(0, shale, 0, 0) };
+  const { groundY } = await server.ssrLoadModule("/src/world.ts");
+  const drifts = new Uint8Array(2 * 1024 ** 2).fill(128);
+  Object.assign(snow, { ground: { cover }, soil: new (await server.ssrLoadModule("three")).Vector4(), driftData: drifts, levelBytes: new Uint8Array(128 ** 2).fill(230),
+    start: new Vector3(), end: new Vector3(), ragged: new Vector3(), thrownFor: 0, map: { stamp: (...mark) => stamped.push(mark) } });
+  assert.equal(snow.depthAt(3, 4), 0);
+  winter.cover.value = 1;
+  const deep = snow.depthAt(3, 4);
+  assert.ok(deep > .13 && deep < .2, `${deep}`);
+  let sheets = 0;
+  const swing = height => { stamped.length = sheets = 0; snow.sweep(new Vector3(0, groundY + height, 0), new Vector3(1.6, groundY + height, 0), () => sheets++); return stamped.length; };
+  assert.ok(swing(.2) > 5 && sheets > 2);
+  assert.equal(swing(1.6), 0);
+  shale = 1;
+  assert.equal(snow.depthAt(3, 4), 0);
+  assert.equal(swing(.2), 0);
+  winter.cover.value = 0;
+});
+
+test("a boot that swings through deep snow stays low, and one on the ground does not move", async () => {
+  const { HeroRig, standingGuard } = await server.ssrLoadModule("/src/swordsmanPose.ts"), { poseSwordsman } = await server.ssrLoadModule("/src/swordsmanPose.ts");
+  const { dragBoots } = await server.ssrLoadModule("/src/snowWade.ts"), { humanFit } = await server.ssrLoadModule("/src/humanFit.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  const rig = new HeroRig();
+  standingGuard(rig, 0, 1);
+  const ankle = i => rig.root.worldToLocal(rig.feet[i].localToWorld(new Vector3()));
+  let swung = 0, most = 0, highest = 0;
+  for (let k = 0; k < 24; k++) {
+    poseSwordsman(rig, k / 30, 1, -1, 1, 0, { phase: k / 24 * 2 * Math.PI, e: 0 });
+    const before = [ankle(0), ankle(1)], sword = rig.weapon.getWorldPosition(new Vector3());
+    dragBoots(rig, 1);
+    for (const i of [0, 1]) {
+      const now = ankle(i), lift = before[i].y - humanFit.ankleY;
+      if (lift < .012) assert.ok(now.distanceTo(before[i]) < 1e-6);
+      else {
+        assert.ok(now.y < before[i].y + 1e-6);
+        highest = Math.max(highest, now.y - humanFit.ankleY);
+        most = Math.max(most, Math.hypot(now.x - before[i].x, now.z - before[i].z));
+        if (lift > .2) swung++;
+      }
+    }
+    assert.ok(rig.weapon.getWorldPosition(new Vector3()).distanceTo(sword) < 1e-9);
+  }
+  assert.ok(swung > 4);
+  assert.ok(most < .01 && highest < .26, `${most} ${highest}`);
+});
+
+test("deeper snow swallows the ground, creaks less and is dragged through", async () => {
+  const { GameSound, snowVoices } = await server.ssrLoadModule("/src/gameSound.ts"), at = { x: 1, z: 2 }, heard = [];
+  const loudest = depth => { const { ground, ...snow } = snowVoices(depth); return Object.entries(snow).sort((a, b) => b[1] - a[1])[0][0]; };
+  assert.deepEqual([.04, .09, .16].map(loudest), ["thin", "packed", "deep"]);
+  assert.deepEqual(snowVoices(0), { thin: 0, packed: 0, deep: 0, ground: 1 });
+  assert.ok(snowVoices(.03).ground > snowVoices(.06).ground && snowVoices(.16).ground < .1);
+  const { default: clips } = await server.ssrLoadModule("/src/snow-foley.json"), sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 1, grass: 0, rock: 0 }));
+  Object.assign(sound, { scene: "game", bank: {}, snowBank: {}, context: { state: "running", currentTime: 1 } });
+  sound.mixer = { play: (_group, bank, start) => heard.push(bank === sound.snowBank ? Object.keys(clips).find(kind => clips[kind].some(([s]) => s === start)) : "ground") };
+  const step = depth => { heard.length = 0; sound.snowDepth = depth === undefined ? undefined : () => depth; sound.step(.9, 0, at); return heard.slice(); };
+  assert.deepEqual(step(undefined), ["ground"]);
+  assert.deepEqual(step(0), ["ground"]);
+  assert.deepEqual(step(.04), ["ground", "thin"]);
+  assert.deepEqual(step(.17), ["deep", "drag"]);
+});
