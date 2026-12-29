@@ -105,7 +105,7 @@ test("packets may be lost and doubled, but no press is", () => {
     const hand = p.hand;
     p.hand = () => { const input = hand(); pressed[p.seat] += input.acts.length; return input; };
   }
-  run(world, 20);
+  run(world, 30);
   for (const p of world.pair) p.loss = 0;
   run(world, 1);
   settle(world);
