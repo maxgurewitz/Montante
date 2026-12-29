@@ -10,7 +10,7 @@ import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { cutCentipede } from "./centipede";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
-import { woundDeeply } from "./enemies";
+import { finishWounds, woundDeeply } from "./enemies";
 import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
@@ -35,6 +35,12 @@ const across = new Vector3(), edgeAxis = new Vector3(), landing = new Vector3();
 export function sweepBlades(dt: number) {
   for (const f of everyFighter()) if (Stepping.cutting[f])
     path.trace(Stepping.from.at(f), Stepping.to.at(f), Stepping.interval.at(f), dt, (from, to, time) => sweepStep(f, from, to, time));
+}
+
+// A blade takes a few ticks to go through a body, and one that has stopped is
+// through already. Then the deepest cut it made on the way counts.
+export function finishCuts(dt: number) {
+  for (const f of everyFighter()) finishWounds(f, dt, !Stepping.cutting[f] || Stepping.interval.y[f] < 1);
 }
 
 function swordBlow(f: Entity, point: Vector3, dt: number): Blow {

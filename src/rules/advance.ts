@@ -8,7 +8,7 @@ import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCent
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
-import { sweepBlades } from "./contact";
+import { finishCuts, sweepBlades } from "./contact";
 import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
@@ -83,6 +83,7 @@ function play(dt: number) {
   // What the fighters struck.
   aimWheels(dt);
   sweepBlades(dt);
+  finishCuts(dt);
   stepRounds(dt);
   stepBombs();
   stepSlamWaves(dt);
