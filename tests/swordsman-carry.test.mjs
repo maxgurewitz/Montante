@@ -1783,7 +1783,7 @@ test("a short linked redirect lands its positioning step and carries the plant t
 
 test("vertical aim follows the intended target's posed head and ignores the flanks", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
+  const { lowCut, veryLowCut, verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
   const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
   const monkey = new Figure(true, monkeyForm), goat = new Figure(true, 2);
   t.after(() => { monkey.dispose(); goat.dispose(); });
@@ -1793,11 +1793,10 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   const aim = (...targets) => verticalAim(origin, 0, 3.45, targets, place, skull);
   monkey.root.position.set(0, 0, -2);
   monkey.animate(0, 0, -1, 1, 0);
-  const standing = aim(low);
-  assert.ok(standing > .9);
+  assert.equal(aim(low), lowCut);
   monkey.act.throwPhase = .17;
   monkey.animate(0, 0, .17, 1, 0);
-  assert.ok(aim(low) > standing + .15);
+  assert.equal(aim(low), veryLowCut);
   goat.root.position.set(0, 0, -2.1);
   goat.animate(0, 0, -1, 1, 0);
   monkey.root.position.x = .6;
@@ -1807,24 +1806,40 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   assert.equal(aim(low), 0);
   monkey.root.position.set(0, 0, 2);
   assert.equal(aim(low), 0);
-  assert.ok(verticalAim(origin, Math.PI, 3.45, [low], place, skull) > 1);
+  assert.equal(verticalAim(origin, Math.PI, 3.45, [low], place, skull), veryLowCut);
 });
 
-test("both falling cuts lower the actual steel through standing and scooping monkeys", async t => {
+test("vertical aim picks one of three heights and lets go at the edges", async () => {
+  const { lowCut, veryLowCut, verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
+  const aim = (height, distance, bearing = 0, reach = 3.45) => verticalAim(new Vector3(), 0, reach, [1],
+    () => new Vector3(-Math.sin(bearing) * distance, 0, -Math.cos(bearing) * distance), () => height);
+  const heights = new Set();
+  for (let height = 0; height < 4; height += .05) for (let distance = 1; distance < 2.9; distance += .1) heights.add(aim(height, distance));
+  assert.deepEqual([...heights].sort(), [0, lowCut, veryLowCut]);
+  assert.equal(aim(1.1, 3.8), 0, "out of reach of the original sword");
+  assert.equal(aim(1.1, 3.8, 0, 4.5), veryLowCut, "within reach of the graft");
+  assert.equal(aim(.84, 2, 33 * Math.PI / 180), 0, "too far to the side");
+  const partial = aim(.84, 2, 24 * Math.PI / 180);
+  assert.ok(partial > 0 && partial < veryLowCut);
+});
+
+// One falling cut at a beast, a monkey unless told otherwise, through the real aim, pose and steel.
+async function fallingCuts(t, form) {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
   const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
   const { cutProgress, swordContactInterval } = await server.ssrLoadModule("/src/motion.ts");
   const { BladeSweepPath, SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts");
   const { skinOf } = await server.ssrLoadModule("/src/skeleton.ts");
-  const hero = new Figure(false, 0), monkey = new Figure(true, monkeyForm);
+  const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
+  const hero = new Figure(false, 0), monkey = new Figure(true, form ?? monkeyForm);
   t.after(() => { hero.dispose(); monkey.dispose(); });
   const path = new BladeSweepPath(), box = new SwordHitbox(), interval = new Vector2();
-  const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
   const dt = 1/60, place = () => monkey.root.position, skull = () => headCenter(monkey.animal, new Vector3()).y;
-  monkey.root.position.z = -2;
-  monkey.root.rotation.y = Math.PI;
-  for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const enabled of [false, true]) {
+  return ({ side, distance = 2, bearing = 0, pose = -1, enabled = true, graft = false, afterLock }) => {
+    hero.setSwordPoint(graft);
+    monkey.root.position.set(-Math.sin(bearing) * distance, 0, -Math.cos(bearing) * distance);
+    monkey.root.rotation.y = Math.PI;
     monkey.act.throwPhase = pose;
     monkey.animate(0, 0, pose, 1, 0);
     monkey.root.updateMatrixWorld(true);
@@ -1834,25 +1849,64 @@ test("both falling cuts lower the actual steel through standing and scooping mon
     hero.animate(0, 0, -1, side, 0,moving(gait));
     slash.begin(hero.feet.map(f => f.node), 0, 0, side);
     Object.assign(gait, {wheel, slash, bladeTurn});
-    let hit = false;
+    let hit = false, locked = false;
     for (let i = 1; i < 120 && wheel.phase < 1; i++) {
       hero.bladeHeel.updateWorldMatrix(true, false);
       const prev = wheel.phase, from = hero.bladeHeel.matrixWorld.clone();
       bladeTurn.begin(from, dt, 0);
       wheel.advance(dt, 0, 0, 0);
+      if (!locked && !wheel.preparingCut) {
+        locked = true;
+        afterLock?.(monkey);
+        monkey.root.updateMatrixWorld(true);
+      }
       if (enabled) wheel.aimHeight(verticalAim(hero.root.position, wheel.aimHeading, hero.restingBladeLength + 1.35, [1], place, skull), dt);
       hero.root.position.z -= (cutProgress(wheel.phase) - cutProgress(prev)) * slash.passDistance(0);
       hero.animate(i * dt, 0, wheel.phase, side, 0,moving(gait));
       hero.bladeHeel.updateWorldMatrix(true, false);
       if (!swordContactInterval(prev, wheel.phase, undefined, interval)) continue;
       path.trace(from, hero.bladeHeel.matrixWorld, interval, dt, (a, b) => {
-        box.sweep(a, b);
+        box.sweep(a, b, graft);
         hit ||= monkey.bones.some(bone => box.skinContact(surfaceOf(skinOf, bone.node.children[0])));
       });
     }
-    assert.equal(hit, enabled, `side ${side} pose ${pose} enabled ${enabled}`);
+    assert.ok(locked);
     assert.equal(wheel.lowCut, 0);
+    return hit;
+  };
+}
+
+test("both falling cuts lower the actual steel through standing and scooping monkeys", async t => {
+  const cut = await fallingCuts(t);
+  for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const graft of [false, true]) {
+    const about = `side ${side} pose ${pose} graft ${graft}`;
+    assert.equal(cut({ side, pose, graft, enabled: false }), false, about);
+    for (const distance of graft ? [1.4, 2, 2.3, 2.6, 2.9, 3.5, 3.8] : [1.4, 2, 2.3, 2.6, 2.9])
+      assert.equal(cut({ side, pose, graft, distance }), true, `${about} distance ${distance}`);
   }
+});
+
+test("the grafted point reaches a beast of middling height at full stretch", async t => {
+  const cut = await fallingCuts(t, 4);
+  for (const side of [-1, 1]) for (const distance of [1.4, 2.3, 2.9, 3.2, 3.5, 3.8])
+    assert.equal(cut({ side, distance, graft: true }), true, `side ${side} distance ${distance}`);
+});
+
+test("a badly judged falling cut still misses a short enemy", async t => {
+  const cut = await fallingCuts(t);
+  for (const side of [-1, 1]) for (const graft of [false, true]) {
+    const about = `side ${side} graft ${graft}`;
+    assert.equal(cut({ side, graft, distance: graft ? 5.2 : 4.1 }), false, `${about}: out of reach`);
+    // The swing itself sweeps through one flank. The aim adds nothing to it.
+    const flank = side * 40 * Math.PI / 180;
+    assert.equal(cut({ side, graft, distance: 2.4, bearing: -flank }), false, `${about}: off to the side`);
+    for (const distance of [2.4, 3.5, 3.8]) for (const bearing of [flank, -flank])
+      assert.equal(cut({ side, graft, distance, bearing }), cut({ side, graft, distance, bearing, enabled: false }), `${about}: help on the flank`);
+    assert.equal(cut({ side, graft, afterLock: monkey => { monkey.root.position.z -= graft ? 3.2 : 2.1; } }), false, `${about}: stepped back`);
+  }
+  // Committed to a level cut at open ground, the blade doesn't dip for whoever arrives late.
+  for (const side of [-1, 1]) for (const graft of [false, true])
+    assert.equal(cut({ side, graft, distance: 8, afterLock: monkey => { monkey.root.position.z = -2; } }), false, "arrived after the lock");
 });
 
 test("the riding kit fits the moving leg bones and restores the original armor", async t => {
