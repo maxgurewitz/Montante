@@ -24,7 +24,14 @@ Two things make this renderer unusual:
 
 Frame times from a software renderer say nothing about a phone. What does carry over is the work that is asked of the driver, and to some extent the time the CPU spends asking.
 
-`tools/qa/game.mjs` runs the real game in headless Chromium on a clock that the script controls. Around that, the profiler replaced the WebGL functions before the page loaded:
+`tools/qa/game.mjs` runs the real game in headless Chromium on a clock that the script controls. Around that, two tools watch the WebGL functions from before the page loads:
+
+| Command | What it reports |
+| --- | --- |
+| `node tools/qa/render-profile.mjs [wave] [seconds]` | Plays from a wave. Lists every first draw and linked program after loading, the longest frames, and where the CPU time went. |
+| `node tools/qa/render-kills.mjs [enemies] [blows]` | Cuts down several enemies in one frame, again and again. Reports the time, new buffers and uploads, and what building the bodies spends its time on. |
+
+Both finish in about a minute and leave out the drawing itself. The idea, which lives in `tools/qa/render-support.mjs`:
 
 ```ts
 // Before any game code runs
@@ -49,11 +56,11 @@ Other tools, and what each can tell you:
 | Arm's offline compiler (`malioc`) | Comparing two versions of a shader. | An iPhone. It models Mali chips. |
 | Projecting the splat quads | Overlap per object. | Exact pixel counts, since quads include transparent corners. |
 
-For a problem that depends on many things happening at once, build that moment instead of waiting for it in play. The multi-kill numbers below come from a script that kills four enemies in one frame, 21 times, with the same random numbers on the old and the new code.
+For a problem that depends on many things happening at once, build that moment instead of waiting for it in play. That is what `render-kills.mjs` does, with the same random numbers every time, so that two versions can be compared. It uses the game's own classes, so it has to follow when `DeathFX` or `Remains` change.
 
 ## What we found and changed
 
-All times are CPU time on a development machine, not a phone.
+All times are CPU time on a development machine, not a phone. They come from the first versions of the tools. Expect other times on another machine or in another run, but the same counts.
 
 ### Shaders were linked, but never drawn
 
@@ -111,8 +118,8 @@ Loading in the software renderer went from about 29 to 54 seconds, nearly all of
 
 ## Checking a change
 
-1. Count first draws, links and new buffers in play, from a new game and from later waves. Nothing new should appear after the first frame, which is still behind the loading screen.
-2. Time the worst moment on the old and the new code, one after the other. Running both at once inflates the times.
+1. Run `render-profile.mjs` for a new game and for later waves. It should find no first draws and no linked programs after loading.
+2. Run `render-kills.mjs` on the old and the new code, one after the other. Running both at once inflates the times.
 3. Look at the very first occurrence separately. A warm-up run hides exactly the hitch you are after.
 4. Render the same moment on both versions with the same world and random numbers, and compare the pictures.
 5. Look for WebGL errors with drawing turned on, run `pnpm test` and `pnpm build`, and time the loading screen.
@@ -132,5 +139,3 @@ Loading in the software renderer went from about 29 to 54 seconds, nearly all of
 - **Many skeletons at once.** Bodies that fall together also turn to bones together.
 - **Not covered by the rehearsal:** putting on the feather cloak at the lift. The partner's lift and the closing scenes haven't been checked.
 - **A phone.** None of this has been profiled on one. Safari's Web Inspector on a connected Mac can record its frames.
-
-The profiling scripts were one-off tools and aren't in the repository. The sketch above has what is needed to write them again.
