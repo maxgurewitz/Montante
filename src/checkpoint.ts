@@ -1,8 +1,9 @@
 import { rewards, type RewardId } from "./bossRewards";
 import type { BossKind } from "./bestiary";
 
-// A run is saved between fights, never in the middle of one. "reward" means
-// the boss is dead and the keeper still owes the fighter a gift.
+// What a run comes down to between two fights, in words that every edition of
+// the game understands. "reward" means the boss is dead and the keeper still
+// owes the fighter a gift.
 export type Checkpoint = {
   version: 1;
   seed: number;
@@ -18,9 +19,6 @@ export type Checkpoint = {
   // The other half of a shared run.
   partner?: { health: number; owned: RewardId[] };
 };
-// Solo and shared runs are kept side by side.
-const keys = { solo: "montante-run", pair: "montante-pair" };
-export type RunKind = keyof typeof keys;
 const bosses: readonly BossKind[] = ["chimera", "centipede"];
 
 export function readCheckpoint(text: string | null | undefined): Checkpoint | undefined {
@@ -44,17 +42,4 @@ export function readCheckpoint(text: string | null | undefined): Checkpoint | un
     lastBoss: bosses.includes(save.lastBoss!) ? save.lastBoss : undefined,
     ...(partner && { partner: { health: partner.health, owned: kept(partner.owned) } }),
   };
-}
-
-export function loadRun(kind: RunKind = "solo"): Checkpoint | undefined {
-  try {
-    const save = readCheckpoint(localStorage.getItem(keys[kind]));
-    return !!save?.partner === (kind === "pair") ? save : undefined;
-  } catch { /* Optional storage. */ }
-}
-export function saveRun(save: Checkpoint | undefined, kind: RunKind = "solo") {
-  try {
-    if (save) localStorage.setItem(keys[kind], JSON.stringify(save));
-    else localStorage.removeItem(keys[kind]);
-  } catch { /* Optional storage. */ }
 }

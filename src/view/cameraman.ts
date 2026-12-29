@@ -106,6 +106,16 @@ export class Cameraman implements Eyes {
     this.setZoom(this.zoom());
     camera.lookAt(target);
   }
+  // Look again as when the game was left, though perhaps through a window of
+  // another shape. Whatever has to be in the picture is there at once.
+  resume(view: View, subject: Subject) {
+    const { stage: { camera, target } } = this;
+    this.place(subject.at, view.yaw);
+    camera.position.set(...view.eye);
+    target.set(...view.look);
+    camera.lookAt(target);
+    for (let second = 0; second < 4; second++) this.follow(subject, 1);
+  }
   // Another cinematic is over, and the view should go on from where it is.
   take(yaw: number, at: T.Vector3) { this.yaw = yaw; this.feet.copy(at); this.sprint = this.duel = this.pair = this.returning = 0; }
 

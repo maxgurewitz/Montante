@@ -111,8 +111,8 @@ export class Menus {
     document.querySelector("h1")!.textContent = mode === "paused" && !online ? title + " paused" : title;
     this.say(online && mode === "paused" ? "The fight goes on while this menu is open." : mode !== "ready" ? tally
       : saved ? "Wave " + romans(saved.wave) + " · " + saved.kills + " slain" : "");
-    action.textContent = mode === "dead" ? "Play again?" : mode === "paused" || mode === "menu" ? "Resume game"
-      : saved ? "Continue" : invited ? "Join the game" : "New game";
+    action.textContent = mode === "dead" ? "Play again?" : mode === "paused" ? "Resume game"
+      : saved || mode === "menu" ? "Continue" : invited ? "Join the game" : "New game";
     this.offer(again);
   }
   offer(again?: string) {
