@@ -184,8 +184,16 @@ function skeletonGeometry(pieces: Piece[], floor: number) {
       for (let i=start+1; i<centers.length; i+=3) centers[i]+=floor-low;
     }
   }
-  // Two quads per span. The solid pass draws the bone and its contact
-  // shadow. The transparent pass reuses them for a wisp and a fine mote.
+  const geometry=boneSpans(centers,edges,grains);
+  bounds.min.add(new T.Vector3(-1,-1,-6));
+  bounds.max.add(new T.Vector3(8,4,2));
+  geometry.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
+  return {geometry,span:new T.Vector2(left,Math.max(.2,right-left))};
+}
+
+// Two quads per span. The solid pass draws the bone and its contact
+// shadow. The transparent pass reuses them for a wisp and a fine mote.
+function boneSpans(centers:number[],edges:number[],grains:number[]) {
   const geometry = new T.InstancedBufferGeometry();
   geometry.setAttribute("position",new T.Float32BufferAttribute([
     -1,-1,0, 1,-1,0, 1,1,0, -1,1,0,
@@ -196,10 +204,12 @@ function skeletonGeometry(pieces: Piece[], floor: number) {
   geometry.setAttribute("rest",new T.InstancedBufferAttribute(new Float32Array(centers),3));
   geometry.setAttribute("edge",new T.InstancedBufferAttribute(new Float32Array(edges),3));
   geometry.setAttribute("grain",new T.InstancedBufferAttribute(new Float32Array(grains),4));
-  bounds.min.add(new T.Vector3(-1,-1,-6));
-  bounds.max.add(new T.Vector3(8,4,2));
-  geometry.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
-  return {geometry,span:new T.Vector2(left,Math.max(.2,right-left))};
+  return geometry;
+}
+// One span of bone and its dust, for the shader compiler.
+export function decaySample() {
+  const {bone,powder}=decayMaterials(0,new T.Vector2(0,1)), geometry=boneSpans([0,0,0],[0,.1,0],[.1,.1,0,0]);
+  return [new T.Mesh(geometry,bone),new T.Mesh(geometry,powder)];
 }
 
 const gust = /* glsl */`
@@ -378,7 +388,7 @@ const powderFragment = /* glsl */`
   }
 `;
 
-export function decayMaterials(floor: number, span: T.Vector2) {
+function decayMaterials(floor: number, span: T.Vector2) {
   const uniforms = {
     daylight:dayNight.uniform, age:{value:0}, floorY:{value:floor},
     wind:{value:wind}, span:{value:span}, grainMap:{value:grainTexture()},

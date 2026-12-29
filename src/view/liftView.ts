@@ -7,6 +7,7 @@ import { graftSections } from "../greatsword";
 import { bindRewardChoices } from "../input";
 import { liftRadius, type GiftId } from "../keeperVisit";
 import { clothCenterZ } from "../rewardCanvas";
+import { reveal } from "../rehearsal";
 import type { Fighter } from "../rules/fighter";
 import type { Seat } from "../rules/schema";
 import { behind, type FighterView, type Moment } from "./fighterView";
@@ -40,11 +41,21 @@ export class LiftView {
     return ghost;
   }
   // Its lamp changes the shaders of everything around it, so let them be
-  // built with the lift in the picture.
+  // built with the lift in the picture: first without the cabin, which hides
+  // down its shaft and takes the lamp with it, and then with it risen.
   async rehearse(build: () => Promise<unknown>) {
-    this.stage.scene.add(this.own.root);
-    try { await build(); } finally { this.own.close(); }
+    const { own: { root, cabin } } = this, shaft = cabin.parent!;
+    this.stage.scene.add(root);
+    const hide = reveal(root);
+    try {
+      cabin.removeFromParent();
+      await build();
+      shaft.add(cabin);
+      await build();
+    } finally { shaft.add(cabin); hide(); this.own.close(); }
   }
+  // Whoever casts a shadow from it, for the shader compiler.
+  get casters() { return this.own.keeper.bones.map(({ node }) => node); }
   // Which fighter this browser plays decides which lift is whose.
   seat(mine: Seat, shared: boolean) {
     this.clear();

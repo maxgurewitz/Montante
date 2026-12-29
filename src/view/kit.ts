@@ -75,6 +75,11 @@ export class Kit {
     return pistol;
   }
 
+  // Model every gift now, rather than when the keeper hands it over.
+  rehearse() {
+    this.sync({ has: () => true });
+    this.sync({ has: () => false });
+  }
   // Wear exactly what the rules say this fighter owns.
   sync(owned: { has(gift: GiftId): boolean }) {
     for (const gift of giftIds) {
