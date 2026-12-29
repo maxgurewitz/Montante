@@ -1,5 +1,6 @@
 import { Vector2, Vector3 } from "three";
 import { greatsword } from "../src/greatsword.ts";
+import { palmAt } from "../src/swordsmanPose.ts";
 
 // Fixed inputs and camera from the original study. Each revision gets the
 // same rehearsal. The fixed input camera supplies the aim axes.
@@ -38,7 +39,7 @@ export function sampleWheel(hero, origin, inputCamera, tick, strike, phase) {
       for (const [i,side] of ["left","right"].entries()) {
         pose[side+"_shoulder"] = point(hero.arms[i]);
         pose[side+"_elbow"] = point(hero.forearms[i]);
-        pose[side+"_hand"] = hero.palmAt(i,new Vector3()).sub(origin);
+        pose[side+"_hand"] = palmAt(hero,i,new Vector3()).sub(origin);
         pose[side+"_hip"] = point(hero.thighs[i]);
         pose[side+"_knee"] = point(hero.shins[i]);
         pose[side+"_foot"] = point(hero.feet[i],0,-.045,-.06);

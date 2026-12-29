@@ -25,7 +25,7 @@ const axisX = new Vector3(1, 0, 0), axisY = new Vector3(0, 1, 0);
 const tailBase = new Vector3(), tailDir = new Vector3(), tailBind = new Vector3();
 const tailFrame = new Quaternion(), tailInverse = new Quaternion();
 const wristFrame = new Quaternion(), wristCorrection = new Quaternion(), parentFrame = new Quaternion();
-const wristAngles = new Euler(), wristOffset = new Vector3(), palmAxis = new Vector3(), foreAxis = new Vector3();
+const wristAngles = new Euler(), wristOffset = new Vector3(), palmAxis = new Vector3();
 
 export class BeastRig extends Rig {
   readonly reptile: boolean;

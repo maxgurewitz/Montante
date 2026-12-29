@@ -1,6 +1,5 @@
 import type { Vector2, Vector3 } from "three";
 import type { SwordPosture } from "../chimeraTactics";
-import type { StaggerImpact } from "../heavyAttack";
 import { cutEnd, cutStart, type RunPose } from "../motion";
 import { human, skeletonOf } from "../rig";
 import type { Blow } from "../sever";

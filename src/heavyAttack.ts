@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import { enemyWindupScale } from "./bestiary";
-import { StumbleSteps, stumbleSteps } from "./stumble";
+import { stumbleSteps } from "./stumble";
 import { type Columns, num, vec3 } from "./rules/columns";
 import { HeroRig } from "./swordsmanPose";
 

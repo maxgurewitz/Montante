@@ -52,7 +52,7 @@ export interface ChimeraCues {
 }
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
-const { sin, cos, atan2, abs, hypot, PI } = Math;
+const { sin, cos, atan2, abs, hypot } = Math;
 const { smootherstep: ease, clamp, damp } = MathUtils, up = v(0, 1, 0);
 const signedAngle = (a: number) => atan2(sin(a), cos(a));
 const stareDistance = 10.8, headIds = [Lion, Ram, Serpent] as const;
@@ -60,7 +60,6 @@ export const chimeraEntryDistance = stareDistance + 5;
 export const chimeraVitality = headProfiles.reduce((sum, { hp }) => sum + hp, 0);
 
 // ---- Who is there
-export const chimeraIn = () => Mind.has(chimera);
 // While a blow can still reach it.
 export const chimeraLives = () => Mind.has(chimera) && headIds.some(hasHead);
 export const chimeraHealth = () => chimeraLives() ? Mind.left[chimera] : 0;

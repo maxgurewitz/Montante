@@ -12,7 +12,6 @@ import { finishCuts, sweepBlades } from "./contact";
 import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
-import { settleGifts } from "./waves";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
 import { hurtFighters, stepRevival } from "./harm";
 import { clearHits } from "./hits";
@@ -24,7 +23,7 @@ import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, 
 import { stepShots } from "./shots";
 import { poseFighters, runFighters, settleSwords, swingSwords, tumble } from "./stride";
 import { now, setTime, step } from "./time";
-import { advanceWave } from "./waves";
+import { advanceWave, settleGifts } from "./waves";
 import { wood } from "./wood";
 
 // One tick of the whole game. The same state and the same inputs always give

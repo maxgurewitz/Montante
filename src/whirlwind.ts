@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
-import { StumbleSteps, stumbleSteps } from "./stumble";
+import { stumbleSteps } from "./stumble";
 import { carryEntry, WhirlwindEntry, whirlwindEntry } from "./whirlwindEntry";
-import { PivotSteps, pivotSteps, startFeet } from "./pivotSteps";
+import { pivotSteps, startFeet } from "./pivotSteps";
 import { type Columns, flag, group, num, sign, tiny, vec3 } from "./rules/columns";
 import { Joint } from "./skeleton";
 

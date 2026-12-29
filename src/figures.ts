@@ -37,7 +37,6 @@ import { cloud } from "./splats";
 import { fitSwordPoint, HeroRig, poseSwordsman } from "./swordsmanPose";
 import { vultureAnkle, vultureToeJoint } from "./turkeyVulture";
 import { type FallMotion, WeightedRagdoll } from "./weightedRagdoll";
-import { groundY } from "./world";
 
 const v = (a: readonly [number, number, number]) => new THREE.Vector3(...a);
 const { clamp } = THREE.MathUtils;

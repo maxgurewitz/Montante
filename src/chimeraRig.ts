@@ -84,7 +84,6 @@ export function chimeraParts<P>(parts: readonly P[]) {
   };
 }
 export type ChimeraParts<P = Joint> = ReturnType<typeof chimeraParts<P>>;
-export type ChimeraLeg<P = Joint> = ChimeraParts<P>["legs"][number];
 
 // The head that a joint belongs to, by its place in the skeleton: 0 for the
 // lion, 1 for the ram and 2 for the serpent with its tail. -1 is the body.

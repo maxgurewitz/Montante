@@ -24,7 +24,6 @@ export const whirlwindEntry = {
 };
 export type WhirlwindEntry = Columns<typeof whirlwindEntry>;
 
-export function resetEntry(entry: WhirlwindEntry, e: number) { entry.lastTime[e] = NaN; entry.yawSpeed[e] = 0; }
 
 export function frameEntry(entry: WhirlwindEntry, e: number, time: number, yaw: number, age?: number) {
   entry.sampling[e] = Number(age === undefined);

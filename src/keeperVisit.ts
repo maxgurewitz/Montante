@@ -72,7 +72,6 @@ export function liftSelectable(lift: KeeperVisit, e: number) { return lift.age[e
 export function liftGuiding(lift: KeeperVisit, e: number) { return lift.retreat[e] < 0 && lift.age[e] > unpacking.placed - .31; }
 export function liftDescending(lift: KeeperVisit, e: number) { return lift.retreat[e] >= packing.descend; }
 export function liftFinished(lift: KeeperVisit, e: number) { return lift.retreat[e] >= packing.buried + .18; }
-export function liftSoilRise(lift: KeeperVisit, e: number) { return soilRise(lift.age[e], lift.retreat[e]); }
 
 export function advanceLift(lift: KeeperVisit, e: number, dt: number, victoryPlaying: boolean) {
   if (liftWaiting(lift, e)) {

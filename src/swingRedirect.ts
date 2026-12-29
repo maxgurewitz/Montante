@@ -207,7 +207,7 @@ export function advanceRedirect(redirect: SwingRedirect, e: number, seconds: num
     let pitch = MathUtils.lerp(.035, guardPitch, follow);
     let bladeGoal = end, carryRate = 0;
     if (redirect.pivot.on[e]) {
-      const pivot = redirect.pivot.on[e], remaining = redirect.pivot.goal[e] - facing;
+      const remaining = redirect.pivot.goal[e] - facing;
       // Carry the two-handed grip around with the hips. In the last step
       // the torso brakes and the hands let the edge pass the target.
       const releaseArc = Math.min(1.45, Math.abs(redirect.pivot.goal[e] - redirect.pivot.start[e]) * .52);

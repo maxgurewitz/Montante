@@ -141,17 +141,6 @@ export function poseSwordsman(rig: HeroRig, time: number, speed: number, swing: 
   fitGrips(rig, wheel ? wheelPalmRoll(wheel, e) : 0, wheel ? greatsword.pommel + .035 : undefined);
 }
 
-export function braceOnHands(rig: HeroRig) {
-  const { stance, e } = rig;
-  for (let i = 0; i < 2; i++) { stance.gripTurns.at(e*2+i).identity(); stance.gripRolls[e*2+i] = 0; }
-  for (let i = 0; i < 2; i++) {
-    const side = i ? 1 : -1;
-    const wrist = new Vector3(side*.25, groundY+.038, -.48+i*.035);
-    rig.root.localToWorld(wrist);
-    solveLimb(rig.arms[i], rig.forearms[i], v([0,-body.forearm,0]),
-      rig.spine.worldToLocal(wrist), v([side,.35,.7]));
-  }
-}
 export function standingGuard(rig: HeroRig, time:number, side:number) {
   swordsmanPose(rig, time,0,0,0,side<0 ? -1 : 1,0,0,0);
   fitGrips(rig);

@@ -35,7 +35,7 @@ export interface ChimeraWound {
 }
 
 const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
-const { smootherstep: ease, clamp, smoothstep } = MathUtils, up = v(0, 1, 0);
+const { smootherstep: ease, clamp } = MathUtils, up = v(0, 1, 0);
 const headIds = [Lion, Ram, Serpent];
 type Within = (point: Vector3) => boolean;
 const livingHead = (joint: number) => headAtJoint[joint] >= 0 && hasHead(headAtJoint[joint]) ? headAtJoint[joint] : -1;
