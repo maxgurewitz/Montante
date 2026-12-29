@@ -44,7 +44,7 @@ export class Guide {
     const { campaign, id, wave } = fixture();
     this.tutorial.enterWave(number, !!campaign);
     // The wave lesson covers the whole cast in landscape on small screens.
-    if (id === "turkey-vulture" && number === wave) return;
+    if ((id === "turkey-vulture" || id === "ram-headbutt") && number === wave) return;
     const elder = centipedeLives();
     if (elder || chimeraLives()) {
       this.dialogue.clear();

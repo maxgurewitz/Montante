@@ -7,6 +7,7 @@ import { jackalToeJoint } from "./jackalAnatomy";
 import { advanceJackalTail, jackalGesture, placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { solveLimb } from "./limbs";
 import { minotaurLip } from "./minotaur";
+import { type Butt, poseButt } from "./ramButt";
 import { Rig } from "./rig";
 import { type Columns, missing } from "./rules/columns";
 import type { archerBow, beastStride } from "./rules/schema";
@@ -96,6 +97,8 @@ export interface BeastMoment extends BeastMemory {
   move?: JackalMove;
   aim?: Vector3;
   recoil?: Recoil;
+  // The ram lowers its horns and keeps its hooves on the ground.
+  butt?: Butt;
 }
 // With opposite feet half a stride apart, each integer is a new plant.
 export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.floor(2 * stride.step[e] + rhythm / Math.PI);
@@ -107,7 +110,8 @@ export function poseBeast(rig: BeastRig, m: BeastMoment) {
   if (rig.acidMouth) return poseVulture(rig, m);
   const a = clamp(m.cycle, 0, 1);
   if (bow) beginBow(bow, m, a);
-  monsterPose(rig, m, throwing >= 0 || bow ? 0 : a, m.side < 0 ? -1 : 1);
+  monsterPose(rig, m, throwing >= 0 || bow || m.butt ? 0 : a, m.side < 0 ? -1 : 1);
+  if (m.butt) poseButt(rig, a, m.side < 0 ? -1 : 1, m.butt);
   if (bow) poseArcher(rig, m, bow);
   if (handStone) {
     handStone.visible = throwing >= .14 && throwing < monkeyThrow.release;

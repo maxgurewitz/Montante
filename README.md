@@ -133,6 +133,8 @@ Choose **Co-op · two fighters** to open the waiting room, add an **AI companion
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
+Choose **Ram headbutt** to try a replacement for the ram's leap. A lone ram scrapes a hoof back, tucks its chin and runs in low, then stops on its front hoof and whips its horns into you. Step aside once it starts running. A miss carries it one stumbling step too far. Rams in every other mode still leap. [Open the ram fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=ram-headbutt).
+
 In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. It creeps toward you, stops and watches you as a ripple passes down its legs and its pincers clack. Hitting it cuts the display short. In combat its pincers open before a lunge. A pulse at the mouth warns of a charge. It can follow a walking target as it accelerates, but commits to a straight line at full speed. Run sideways to evade it. Its forked tail can stab or make a short sweep if you linger near the rear.
 
 Each crawler splits evenly after losing any two legs. The halves flee briefly, then the smaller heads take ten-second turns pursuing you in the order they split off. Killing the pursuer immediately passes its turn to the next surviving child. The full-sized original circles until it is alone again. Any crawler can bite or strike with its tail if you get close.

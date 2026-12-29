@@ -165,6 +165,7 @@ export function acidReleased(phase: number) {
   return Math.max(0, Math.min(vultureSpit.count, 1 + Math.floor(elapsed / vultureSpit.interval)));
 }
 
+export const ramForm = bestiary.findIndex(entry => entry.species === "goat");
 export const monkeyForm = bestiary.findIndex(entry => entry.species === "monkey");
 
 export const monkeyThrow = {

@@ -3,7 +3,8 @@ import { bestiary, greatbow, jackalAttack, jackalForm, meleeAttacks, monkeyAttac
   vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
-import { bodyOf, moveOf } from "./bodies";
+import { ramButt } from "../ramButt";
+import { bodyOf, buttsHead, moveOf } from "./bodies";
 import { beginAttack } from "./attacks";
 import { entity, flag, group, maybeName, num, table, vec2 } from "./columns";
 import { destroy, Selection, without, type Entity } from "./ecs";
@@ -88,7 +89,7 @@ export function sizeUp(dt: number) {
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
-    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : meleeAttacks[form].range;
+    const range = bird ? vultureSpit.range : jackal ? greatbow.range : monkey ? monkeyThrow.throwRange : buttsHead(e) ? ramButt.range : meleeAttacks[form].range;
     // Approach from off screen before throwing, especially on narrow phone
     // displays. The camera only matters once the fighter is near enough.
     const close = distance < range + 1.4 &&
@@ -237,7 +238,7 @@ export function moveEnemies(dt: number) {
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
   const form = Enemy.form[e], yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground.
-  const airborne = Melee.has(e) && (form === 2 || form === 3 || form === monkeyForm);
+  const airborne = Melee.has(e) && !buttsHead(e) && (form === 2 || form === 3 || form === monkeyForm);
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   rig.root.rotation.set(0, yaw, 0);
