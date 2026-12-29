@@ -53,7 +53,7 @@ export class StudyTools {
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly cameraman: Cameraman, private readonly host: Host) {
     const { heightAim, combat, view, slowly, freeze, cloak, riding, turn, time, baked, pondEnemies, wheel, lead } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
-    on(riding, () => { flip(riding); this.outfit?.show(pressed(riding)); });
+    on(riding, () => { flip(riding); this.wearOutfit(pressed(riding)); });
     on(turn, () => { cameraman.yaw += Math.PI / 2; });
     on(heightAim, () => {
       flip(heightAim);
@@ -152,9 +152,13 @@ export class StudyTools {
       this.outfit ??= new RidingOutfit(this.show.mine.figure);
       this.riding.ariaPressed = "true";
     }
-    this.outfit?.show(riding);
+    this.wearOutfit(riding);
     this.cameraman.range = devFixtures && this.pistol;
   }
+  // The gauntlets make way for Gale Gloves.
+  private wearOutfit(on: boolean) { this.outfit?.show(on, !(this.pistol && query.get("gloves") === "1")); }
+  // Loose sleeves follow the arms of the pose that was just drawn.
+  settle() { this.outfit?.update(this.stage.clock); }
   // The rider is looked at from the side.
   get yaw() { return this.rides ? .48 : 0; }
   dress() { this.show.mine.cloaked = !this.poses || pressed(this.cloak); }

@@ -1909,7 +1909,7 @@ test("a badly judged falling cut still misses a short enemy", async t => {
     assert.equal(cut({ side, graft, distance: 8, afterLock: monkey => { monkey.root.position.z = -2; } }), false, "arrived after the lock");
 });
 
-test("the riding kit fits the moving leg bones and restores the original armor", async t => {
+test("the cuirassier dress fits the moving bones and restores the original armor", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts");
   const { humanFit } = await server.ssrLoadModule("/src/humanFit.ts");
@@ -1928,6 +1928,23 @@ test("the riding kit fits the moving leg bones and restores the original armor",
     assert.equal(riding.visible, true);
     const geo = riding.geometry;
     for (const attribute of Object.values(geo.attributes)) assert.ok(attribute.array.every(Number.isFinite));
+    const { uniforms, defines } = riding.material;
+    if (node.name.startsWith("arm")) {
+      // One sleeve covers the whole arm, and bends with the live elbow.
+      const forearm = hero.forearms[node.name.endsWith("left") ? 0 : 1].node;
+      assert.ok(defines.PANED_SLEEVE);
+      assert.equal(uniforms.garmentTurn.value, node.quaternion);
+      assert.equal(uniforms.elbowTurn.value, forearm.quaternion);
+      assert.equal(uniforms.gripTurn, forearm.children[0].material.uniforms.gripTurn);
+      const heights = geo.getAttribute("center"), ys = Array.from({ length: heights.count }, (_, n) => heights.getY(n));
+      assert.ok(Math.min(...ys) < -humanFit.upperArm - .155, "the sleeve reaches into the gauntlet");
+      assert.ok(Math.max(...ys) > .02, "the sleeve covers the shoulder");
+    }
+    if (node.name.startsWith("forearm")) {
+      assert.ok(defines.FOREARM_SKIN);
+      for (const name of ["garmentTurn", "elbowRest", "gripTurn", "gripRoll", "gripCenter"])
+        assert.equal(uniforms[name], stock[i].material.uniforms[name], name);
+    }
     if (node.name.startsWith("thigh")) {
       assert.ok(geo.hasAttribute("parentBind"));
       assert.equal(riding.material.uniforms.garmentTurn.value, node.quaternion);
@@ -1942,7 +1959,27 @@ test("the riding kit fits the moving leg bones and restores the original armor",
       assert.ok(points.some(p => p.z < -.23 && p.y > floor + .01), "toe clears ground");
     }
   }
-  assert.deepEqual(changed.sort(), ["foot-left","foot-right","hip","shin-left","shin-right","thigh-left","thigh-right"]);
+  assert.deepEqual(changed.sort(), ["arm-left","arm-right","foot-left","foot-right","forearm-left","forearm-right","hip","shin-left","shin-right","spine","thigh-left","thigh-right"]);
+  // The sleeves trail behind a swinging arm and settle once it rests.
+  const sleeve = hero.arms[0].node.children.find(m => m.material?.defines?.PANED_SLEEVE), lag = () => outfit.drift[0].lag.length();
+  hero.root.updateMatrixWorld(true);
+  outfit.update(0);
+  assert.equal(lag(), 0);
+  hero.arms[0].node.rotation.x += .5;
+  hero.root.updateMatrixWorld(true);
+  outfit.update(1 / 60);
+  assert.ok(lag() > .02);
+  for (let i = 2; i < 90; i++) outfit.update(i / 60);
+  assert.ok(lag() < .001);
+  // Other gloves replace the gauntlets, and leave the sleeves on.
+  outfit.show(true, false);
+  for (const { node } of hero.forearms)
+    for (const mesh of [node.children[0], node.children.find(m => m.material?.defines?.RIDING_OUTFIT)]) assert.equal(mesh.visible, false);
+  // The game shows the stock feet again whenever the moccasins come off.
+  hero.feet[0].node.children[0].visible = true;
+  outfit.update(2);
+  assert.equal(hero.feet[0].node.children[0].visible, false);
+  assert.ok(sleeve.visible);
   outfit.show(false);
   for (const mesh of stock) assert.ok(mesh.visible);
   hero.root.traverse(obj => { if (obj.material?.defines?.RIDING_OUTFIT) assert.equal(obj.visible, false); });

@@ -24,7 +24,7 @@ const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, bare: true, repeats: true, stand: besideOak },
-  { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2, bare: true, quiet: true, stand: besideOak },
+  { id: "riding-boots", label: "Cuirassier dress & riding boots", wave: 2, bare: true, quiet: true, stand: besideOak },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2, bare: true, stand: besideOak },
   { id: "water", label: "Water · shallow ponds", wave: 2, repeats: true, stand: [8, 1.7] },
   { id: "footwork", label: "Footwork", wave: 2, bare: true, quiet: true, stand: besideOak },

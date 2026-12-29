@@ -6,6 +6,7 @@ import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
+import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { minotaurMaterial } from "./minotaurSurface";
@@ -123,7 +124,7 @@ attribute vec3 radii;
 #ifdef PARENT_HINGE
 attribute vec3 parentBind;
 #endif
-#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
+#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
 uniform vec4 garmentTurn;
 #endif
 #ifdef FOREARM_SKIN
@@ -171,12 +172,13 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
 }
 #endif
+${sleeveBendShader}
 #ifdef KEEPER_SLEEVE
 uniform vec4 armOrient[3];
 uniform vec3 armStart[3],armLengths;
@@ -371,6 +373,10 @@ void main() {
       posed=wrist+rotateBy(shell,center-bindWrist);
       forearmAxes=mat3(rotateBy(shell,vec3(1.,0.,0.)),rotateBy(shell,vec3(0.,1.,0.)),rotateBy(shell,vec3(0.,0.,1.)));
     }
+  #endif
+  #ifdef PANED_SLEEVE
+    SleevePose sleevePose=poseOfSleeve();
+    posed=sleevePoint(center,sleevePose);
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -582,6 +588,14 @@ void main() {
     axes[0]+=viewShear*rotateBy(rotation,vec3(size.x,0.,0.)).y;
     axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
     axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
+  #endif
+  #ifdef PANED_SLEEVE
+    // Lay each footprint in the folded surface, so the folds catch the light.
+    vec3 sleeveX=rotateBy(rotation,vec3(1.,0.,0.)),sleeveY=rotateBy(rotation,vec3(0.,1.,0.));
+    vec3 sx=(sleevePoint(center+.002*sleeveX,sleevePose)-posed)*500.;
+    vec3 sy=(sleevePoint(center+.002*sleeveY,sleevePose)-posed)*500.;
+    vec3 sn=cross(sx,sy);
+    axes=modelView*mat3(sx*size.x,sy*size.y,sn*(size.z/max(.0001,length(sn))));
   #endif
   #ifdef PARENT_HINGE
     if(follow>0. || any(notEqual(parentBind.yz,vec2(0.)))){
@@ -1084,6 +1098,7 @@ void main() {
     // leather. Project in the moving bone's own frame, across patch seams.
     if(metal==0.){
       bool trousers=roughness>.92;
+      bool velvet=roughness>.955,linen=roughness>.985;
       vec2 grain=vec2(surface.x+.71*surface.z,surface.y+.46*surface.z);
       vec2 uv=1.-abs(mod(grain*(trousers ? 5.4 : 5.9),2.)-1.);
       vec2 cell=vec2(trousers ? 0. : 2.,0.);
@@ -1092,7 +1107,18 @@ void main() {
       float grainScale=1.-smoothstep(.003,.016,length(fwidth(surface)));
       float pores=grainScale*(paintField(surface*330.)-.5);
       float marbling=paintField(surface*91.+.57*coarse)-.5;
-      if(trousers){
+      if(linen){
+        // Thin cloth scatters light through its folds, which keeps them pale.
+        vec3 through=mix(illumination,vec3(dot(illumination,vec3(.28,.56,.16))),.35);
+        float weave=grainScale*(paintField(surface*vec3(610.,370.,610.))-.5);
+        lit=baseColor*(.66*through+.12*fillLight)*(1.+.12*weave+.09*marbling);
+      }else if(velvet){
+        // Upright pile is darkest face on and lights up where it turns away.
+        float turned=1.-abs(dot(normalWorld,viewDirection));
+        float pile=turned*turned*(.55+.45*turned);
+        lit=baseColor*illumination*(.62+.35*pores+.25*marbling)
+          +illumination*vec3(.052,.053,.062)*pile*(1.+.8*pores);
+      }else if(trousers){
         float grazing=pow(1.-abs(dot(normalWorld,viewDirection)),3.);
         // Diffuse sky light through warm fibers without losing the tan in shade.
         vec3 fabricLight=mix(illumination,vec3(dot(illumination,vec3(.28,.56,.16))),.56);

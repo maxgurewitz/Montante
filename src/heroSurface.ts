@@ -254,7 +254,7 @@ const burnishedSteel = { m: .73, rough: .32, continuous: true };
 const edgeShadow = 0x3a3835, latten = 0x9c825b;
 
 const breastFold=(u:number)=>.163+.178*Math.sin(Math.PI*.5*u);
-function cuirassHalf(side: number, back: boolean, u: number, v: number) {
+export function cuirassHalf(side: number, back: boolean, u: number, v: number) {
   const angle = Math.PI*.5*u, flank = Math.sin(angle), front = Math.cos(angle);
   const crest = 1-flank;
   const bottom = back ? .078-.011*crest : .078-.064*crest;

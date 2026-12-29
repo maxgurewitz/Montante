@@ -459,7 +459,8 @@ export function gloveCuffPoint(side:number, angle:number, y:number, ease:number)
 
 // The leather follows one continuous, posed hand surface. Each finger has its
 // own knuckles, web and fingertip, including the thumb crossing over the grip.
-export function gloveSurface(side: number, gale: boolean): Splat[] {
+export function gloveSurface(side: number, gale: boolean,
+    dye = gale ? { leather: 0x36464a, wear: 0x809397, seam: 0x879895 } : { leather: 0x49362c, wear: 0x8a6950, seam: 0x75563f }): Splat[] {
   const xyz = new Int16Array(bytes(gloveFit.p).buffer);
   const faces = new Uint16Array(bytes(gloveFit.f).buffer);
   const welts = bytes(gloveFit.welt), ambient=bytes(gloveFit.ambient);
@@ -482,8 +483,8 @@ export function gloveSurface(side: number, gale: boolean): Splat[] {
     points[i].z+=human.gripForward;
   }
   const result:Splat[]=[];
-  const leather=new T.Color(gale?0x36464a:0x49362c);
-  const wear=new T.Color(gale?0x809397:0x8a6950);
+  const leather=new T.Color(dye.leather);
+  const wear=new T.Color(dye.wear);
   const tangent=new T.Vector3(), bitangent=new T.Vector3(), pos=new T.Vector3();
   const color=new T.Color(), basis=new T.Matrix4();
   const dnAB=new T.Vector3(), dnAC=new T.Vector3(), across=new T.Vector3(), down=new T.Vector3();
@@ -537,7 +538,7 @@ export function gloveSurface(side: number, gale: boolean): Splat[] {
       center.y-=human.gripBelowElbow; center.z+=human.gripForward;
       result.push({p:center.toArray(),s:[.00095,length*.61,.00095],
         q:new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize()),
-        c:gale?0x879895:0x75563f,rough:.83});
+        c:dye.seam,rough:.83});
     }
   }
   const bind=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),gloveBindYaw(side));

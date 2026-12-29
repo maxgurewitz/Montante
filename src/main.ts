@@ -377,6 +377,7 @@ function draw(dt: number, practice: boolean) {
   const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
   if (!dawn) show.draw(moment(dt));
+  study.settle();
 
   // The camera, and whatever only has to be right around it.
   if (dawn) dawn.frame(cameraman);
