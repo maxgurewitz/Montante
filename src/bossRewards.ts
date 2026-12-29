@@ -196,6 +196,7 @@ export class BossRewards {
   private readonly glow={value:0};
   private glowFade=0;
   get soilRise(){return this.lift.soilRise;}
+  get cabin(){return this.lift.root;}
   get groundFocus(){return this.afterBoss ? 1-ease(this.age,0,1.9) : 0;}
   get canvasCoverage(){return this.cloth.visible ? this.roll.position.x/clothWidth+.5 : 0;}
   // Nobody has chosen for a while, so the fairy says what to do.

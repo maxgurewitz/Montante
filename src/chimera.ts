@@ -4,6 +4,7 @@ import { chimeraModel, type ChimeraStudy } from "./chimeraModel";
 import { ramJoint, ramLip, ramMesh, ramShoulder } from "./chimeraRam";
 import { ChimeraBend, chimeraParts, chimeraSize, chimeraSkeleton, type ChimeraParts } from "./chimeraRig";
 import type { ChimeraPart } from "./chimeraSkeleton";
+import type { CorpseStore } from "./corpseStore";
 import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { EnemyWounds } from "./enemyWounds";
@@ -161,7 +162,7 @@ export class Chimera {
 
   // ---- After it has fallen
   // The remains carry on at the speed the living body had.
-  createCorpse(scene: T.Scene, blow: Blow, velocity: T.Vector3, contact = this.meshAt(1)!, pulse = unaccented, motion?: FallMotion) {
+  createCorpse(scene: T.Scene, blow: Blow, velocity: T.Vector3, contact = this.meshAt(1)!, pulse = unaccented, motion?: FallMotion, store?: CorpseStore) {
     const bones: CorpseBone[] = [], { root, body, legs, necks, heads, jaws, tail } = this.parts;
     const limb = (node: T.Object3D, kind: string, skeleton: ChimeraPart, tip: T.Vector3, radius: number, parent?: CorpseBone) => {
       const bone: CorpseBone = { node: node as T.Group, kind, skeleton, tip: tip.toArray(), radius: radius * chimeraSize, parent };
@@ -194,7 +195,7 @@ export class Chimera {
     }
     withHead(Serpent, previous);
     return new DeathFX({ root: root as T.Group, bones, wounds: this.wounds, massScale: 4.8, dispose: () => this.dispose() },
-      scene, blow, velocity.clone(), contact, pulse, motion);
+      scene, blow, velocity.clone(), contact, pulse, motion, store);
   }
 
   dispose() {

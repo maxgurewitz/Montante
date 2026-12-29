@@ -3,6 +3,7 @@ import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
 import * as THREE from "three";
 import type { DeathFX, Figure } from "./figures";
+import { reveal } from "./rehearsal";
 import { splatVertexShader } from "./splats";
 
 type Caster = {root: THREE.Object3D; bones: readonly {node: THREE.Object3D}[]};
@@ -80,18 +81,21 @@ export class FigureShadows {
   }
 
   private readonly shadowPrograms = new Map<string, THREE.ShaderMaterial>();
-  prepareCreatures(renderer: THREE.WebGLRenderer, meshes: readonly THREE.Mesh[]) {
-    const group = new THREE.Group(), geometry = new THREE.BufferGeometry();
+  private readonly unseen: THREE.Mesh[] = [];
+  // `severed` is false for those whom no blade can cut.
+  prepareCreatures(renderer: THREE.WebGLRenderer, meshes: readonly THREE.Mesh[], severed = true) {
+    const group = new THREE.Group();
     for (const mesh of meshes) {
       const source = mesh.material as THREE.ShaderMaterial;
-      for (const cut of [false,true]) {
+      for (const cut of severed ? [false,true] : [false]) {
         const material = this.material(source);
         if (cut) material.defines.CUT_SECTION=1;
         const key=JSON.stringify(material.defines);
         if (this.shadowPrograms.has(key)) continue;
-        material.uniforms=this.uniforms;
         this.shadowPrograms.set(key,material);
-        group.add(new THREE.Mesh(geometry,material));
+        const proxy=new THREE.Mesh(mesh.geometry,material);
+        this.unseen.push(proxy);
+        group.add(proxy);
       }
     }
     if (!group.children.length) return Promise.resolve();
@@ -99,6 +103,19 @@ export class FigureShadows {
     renderer.setRenderTarget(this.mask);
     try { return renderer.compileAsync(group,this.identityView,this.casters); }
     finally { renderer.setRenderTarget(previous); }
+  }
+
+  // Cast each of them once, now that their programs are linked.
+  rehearse(renderer: THREE.WebGLRenderer) {
+    const staging=new THREE.Scene(), previous=renderer.getRenderTarget();
+    if (this.unseen.length) staging.add(...this.unseen);
+    const hide=reveal(staging);
+    renderer.setRenderTarget(this.mask);
+    try { renderer.render(staging,this.identityView); }
+    finally { hide(); renderer.setRenderTarget(previous); }
+    // The programs stay, but not whatever belonged to the models.
+    for (const {material} of this.unseen) (material as THREE.ShaderMaterial).uniforms=this.uniforms;
+    this.unseen.length=0;
   }
 
   private add(fig: Caster) {

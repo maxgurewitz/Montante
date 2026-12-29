@@ -1,4 +1,5 @@
 import * as T from "three";
+import { skinCells } from "./skinCells";
 
 // The two triangles are one finite patch swept by the live blade this tick.
 export interface Blow {
@@ -44,7 +45,12 @@ export function bladeBlow(
 
 // The held geometry remains shared. Only a cut part needs two materials
 // and a wound face. Both halves use the identical bone-local section.
-export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
+type Outline = Omit<T.BufferAttribute, "count"> & { count: number };
+const rimSlots = 24, rimDepth = .055;
+// How many corners the face of a cut can have. `blank` hands over a geometry
+// with that much room, once it is certain that the part is cut through.
+export const capCorners = 3 * rimSlots;
+export function section(mesh: T.Mesh, blow: Blow, finalContact: boolean, blank: () => T.BufferGeometry) {
   const plane = blow.plane
     .clone()
     .applyMatrix4(mesh.matrixWorld.clone().invert());
@@ -77,20 +83,34 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
     plane.constant = -T.MathUtils.clamp(-plane.constant, low + inset, high - inset);
   }
   let reached = 0;
-  for (let i = 0; i < centers.count; i++) {
+  const visit = (i: number) => {
     p.fromBufferAttribute(centers, i);
     const d = plane.distanceToPoint(p),
       side = d < 0 ? 0 : 1;
     means[side].add(p);
     counts[side]++;
-    if (Math.abs(d) > 0.055) continue;
+    if (Math.abs(d) > rimDepth) return;
     if (!finalContact) {
       world.copy(p).applyMatrix4(mesh.matrixWorld);
       if (blow.sweep.some(patch => patch.closestPointToPoint(world, closest).distanceToSquared(world) < .14 ** 2))
         reached++;
     }
     rim.push(plane.projectPoint(p, new T.Vector3()));
-  }
+  };
+  const cells = skinCells(mesh.geometry);
+  if (cells) {
+    // Most of a part lies well to one side of the blade, where only the sums count.
+    for (const { bounds, indices, sum } of cells) {
+      bounds.getCenter(p);
+      bounds.getSize(world);
+      const d = plane.distanceToPoint(p), { x, y, z } = plane.normal;
+      const reach = .5 * (Math.abs(x) * world.x + Math.abs(y) * world.y + Math.abs(z) * world.z) + rimDepth + 1e-6;
+      if (Math.abs(d) <= reach) { for (const i of indices) visit(i); continue; }
+      const side = d < 0 ? 0 : 1;
+      means[side].add(sum);
+      counts[side] += indices.length;
+    }
+  } else for (let i = 0; i < centers.count; i++) visit(i);
   if (
     Math.min(...counts) < Math.max(3, centers.count * 0.035) ||
     rim.length < 4 ||
@@ -109,13 +129,13 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
     .cross(plane.normal)
     .normalize();
   const v = new T.Vector3().crossVectors(plane.normal, u);
-  const bins: (T.Vector3 | undefined)[] = Array(24);
+  const bins: (T.Vector3 | undefined)[] = Array(rimSlots);
   for (const point of rim) {
     const rel = world.subVectors(point, center);
     const slot = Math.min(
-      23,
+      rimSlots - 1,
       Math.floor(
-        ((Math.atan2(rel.dot(v), rel.dot(u)) + Math.PI) * 24) / (2 * Math.PI),
+        ((Math.atan2(rel.dot(v), rel.dot(u)) + Math.PI) * rimSlots) / (2 * Math.PI),
       ),
     );
     if (!bins[slot] || rel.lengthSq() > bins[slot]!.distanceToSquared(center))
@@ -123,18 +143,15 @@ export function section(mesh: T.Mesh, blow: Blow, finalContact = false) {
   }
   const ring = bins.filter((p): p is T.Vector3 => !!p);
   if (ring.length < 3) return;
-  const vertices: number[] = [],
-    colors: number[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    vertices.push(
-      ...center.toArray(),
-      ...ring[i].toArray(),
-      ...ring[(i + 1) % ring.length].toArray(),
-    );
-    colors.push(0.19, 0.018, 0.025, 0.075, 0.009, 0.013, 0.075, 0.009, 0.013);
+  const cap = blank(), face = cap.getAttribute("position") as Outline;
+  for (const [i, point] of ring.entries()) {
+    const next = ring[(i + 1) % ring.length];
+    face.setXYZ(3 * i, center.x, center.y, center.z);
+    face.setXYZ(3 * i + 1, point.x, point.y, point.z);
+    face.setXYZ(3 * i + 2, next.x, next.y, next.z);
   }
-  const cap = new T.BufferGeometry();
-  cap.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
-  cap.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  // A narrow cut leaves the rest of the buffer unused.
+  face.count = 3 * ring.length;
+  face.needsUpdate = true;
   return { plane, means, cap, fractions: counts.map((n) => n / centers.count) };
 }

@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { HeatHaze, pulseRefraction } from "./heatHaze";
 import type { AirWake } from "./airWake";
 import type { Atmosphere } from "./atmosphere";
+import { reveal, understudy } from "./rehearsal";
 
 // Resolve the lit splats in linear color. Neighboring samples contribute across
 // a brush-width, with depth rejection to preserve the shape of a moving limb.
@@ -120,26 +121,45 @@ export class SplatResolve {
     finally { this.renderer.setRenderTarget(previous); }
   }
 
-  // compileAsync links shaders, but Three uploads attributes and builds vertex
-  // arrays only on a draw. Use the 1x1 color target before the first game frame.
-  primeMeshes(meshes: readonly THREE.Mesh[], scene: THREE.Scene, camera: THREE.Camera,
-    standby: readonly THREE.Mesh[]) {
-    const staging = new THREE.Scene();
-    staging.fog = scene.fog;
-    for (const mesh of meshes) {
-      const proxy = new THREE.Mesh(mesh.geometry,mesh.material);
-      proxy.frustumCulled = false;
-      staging.add(proxy);
+  // Draw everything in the scene once, shown or not, into the picture's own
+  // kind of target. It is still a single pixel before the first frame.
+  rehearse(scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    const hide = reveal(scene);
+    try { this.onTarget(() => this.renderer.render(scene, camera)); }
+    finally { hide(); }
+    this.atmosphere.rehearse(this.renderer, camera, this.target.depthTexture!);
+    this.settle();
+  }
+  // The same for what is not in the scene yet, under the scene's lights.
+  rehearseCast(cast: readonly THREE.Object3D[], scene: THREE.Scene, camera: THREE.Camera) {
+    const staging = understudy(scene).add(...cast), hide = reveal(staging);
+    try { this.onTarget(() => this.renderer.render(staging, camera)); }
+    finally {
+      hide();
+      staging.remove(...cast);
     }
-    // Use the actual idle effects so instanced attributes and VAOs are resident before impact.
-    staging.add(...standby);
+    this.settle();
+  }
+  // Wakes go straight onto the screen.
+  rehearseWake(wake: Pick<AirWake, "scene">, camera: THREE.Camera) {
+    const { renderer } = this, hide = reveal(wake.scene), clear = renderer.autoClear;
+    renderer.autoClear = false;
+    try { renderer.render(wake.scene, camera); }
+    finally {
+      renderer.autoClear = clear;
+      hide();
+    }
+  }
+  private onTarget(draw: () => void) {
     const previous = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.target);
-    try { this.renderer.render(staging,camera); }
-    finally {
-      staging.remove(...standby);
-      this.renderer.setRenderTarget(previous);
-    }
+    try { draw(); } finally { this.renderer.setRenderTarget(previous); }
+  }
+  // The browser draws in its own time. Reading a pixel back waits for it, so
+  // that the work is over before the loading screen goes.
+  private settle() {
+    const gl = this.renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
   render(

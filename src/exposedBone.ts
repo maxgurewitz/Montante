@@ -1,5 +1,5 @@
 import * as T from "three";
-import { cloud, type Splat } from "./splats";
+import { splatGeometry, splatMesh, type Splat } from "./splats";
 
 // Intersect the skeleton in the same bind space as the clipped skin. A
 // grazing cut through the outside of a muscle can leave the shaft intact.
@@ -10,6 +10,7 @@ export function exposedBone(
   plane: T.Plane,
   cap: T.BufferGeometry,
   retainedSide: number,
+  take: (kind: Stump) => T.Mesh,
 ) {
   const vertebra =
     kind === "spine" || kind === "neck" || kind === "hip" || kind === "tail";
@@ -59,6 +60,43 @@ export function exposedBone(
   const v = new T.Vector3().crossVectors(axis, u);
   const basis = new T.Matrix4().makeBasis(u, v, axis),
     q = new T.Quaternion().setFromRotationMatrix(basis);
+  const mesh = take(vertebra ? retainedSide < 0 ? "exposed-vertebrae" : "exposed-vertebrae-end"
+    : retainedSide < 0 ? "exposed-shaft" : "exposed-shaft-end");
+  mesh.position.copy(anchor);
+  mesh.quaternion.copy(q);
+  mesh.scale.setScalar(radius / modelRadius);
+  // No two stumps are stained alike.
+  const grain: T.Vector3 = (mesh.material as T.ShaderMaterial).uniforms.boneGrain.value;
+  grain.copy(anchor)
+    .applyQuaternion(q.clone().invert()).multiplyScalar(-1 / radius);
+  grain.z /= shownLength(retainedSide < 0);
+  return mesh;
+}
+
+// A broken end is the same for every bone but for its size. The side that the
+// blade came from keeps the longer one.
+export const stumps = ["exposed-vertebrae", "exposed-vertebrae-end", "exposed-shaft", "exposed-shaft-end"] as const;
+export type Stump = typeof stumps[number];
+// About the size of a real one, since the brushwork depends on it.
+const modelRadius = .025;
+const shownLength = (long: boolean) => long ? 2.8 : 1.65;
+const models = new Map<Stump, T.InstancedBufferGeometry>();
+export function stump(kind: Stump) {
+  const vertebra = kind.startsWith("exposed-vertebrae"), long = !kind.endsWith("-end"), length = shownLength(long);
+  let model = models.get(kind);
+  if (!model) models.set(kind, model = splatGeometry(fracture(vertebra, long, length)));
+  const mesh = splatMesh(model), { defines, uniforms } = mesh.material;
+  defines.BLOODIED_BONE = 1;
+  // In this frame the cut is at z=0 and the fractured tip is near z=1.
+  // Keeping it local lets the blood turn with the severed piece.
+  uniforms.boneFromPart = { value: new T.Matrix4().makeScale(1 / modelRadius, 1 / modelRadius, 1 / (modelRadius * length)) };
+  uniforms.boneGrain = { value: new T.Vector3() };
+  mesh.name = kind;
+  return mesh;
+}
+function fracture(vertebra: boolean, long: boolean, length: number) {
+  const radius = modelRadius, anchor = new T.Vector3(), q = new T.Quaternion();
+  const u = new T.Vector3(1, 0, 0), v = new T.Vector3(0, 1, 0), axis = new T.Vector3(0, 0, 1);
   const splats: Splat[] = [];
   const add = (
     x: number,
@@ -82,9 +120,8 @@ export function exposedBone(
       rough: 0.64,
     });
   };
-  const length = retainedSide < 0 ? 2.8 : 1.65;
   if (vertebra) {
-    for (let i = 0; i < (retainedSide < 0 ? 3 : 2); i++) {
+    for (let i = 0; i < (long ? 3 : 2); i++) {
       const z = i * 0.88;
       add(0, 0, z, 1.13, 1, 0.64, 0xb6a193);
       add(0, 0, z + 0.42, 0.87, 0.82, 0.23, 0x8b7168);
@@ -157,13 +194,5 @@ export function exposedBone(
       );
     }
   }
-  const mesh = cloud(splats);
-  const material = mesh.material as T.ShaderMaterial;
-  material.defines.BLOODIED_BONE = 1;
-  // In this frame the cut is at z=0 and the fractured tip is near z=1.
-  // Keeping it local lets the blood turn with the severed piece.
-  material.uniforms.boneFromPart = { value: new T.Matrix4().compose(anchor, q,
-    new T.Vector3(radius, radius, radius * length)).invert() };
-  mesh.name = vertebra ? "exposed-vertebrae" : "exposed-shaft";
-  return mesh;
+  return splats;
 }
