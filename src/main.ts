@@ -485,6 +485,8 @@ function draw(dt: number, practice: boolean) {
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
+  stage.season.update(moving ? dt : 0);
+  study.showSeason();
   stage.snow?.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
   heat.begin();

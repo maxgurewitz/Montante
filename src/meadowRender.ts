@@ -2,7 +2,7 @@ import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
-import { winter } from "./season";
+import { seasonShader, winter } from "./season";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { stalkHeight } from "./soil";
@@ -150,15 +150,14 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
-      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},snowCover:winter.cover,time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+/*glsl*/`
+      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
+    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     ${canvasPressShader}
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
-    uniform float snowCover;
     struct Fairy { vec3 position,amber; vec4 halo,bend; };
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
@@ -192,6 +191,8 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       vec2 axis=vec2(cos(phase),sin(phase));
       vec2 breeze=vec2(.14+.31*surge+.044*ripple,-.085+.076*cos(wave+root.x*.22));
       vec2 lean=breeze+axis*(.145+.065*lag);
+      float season=snowCover>0. && seasonTurn.w!=0. ? seasonAge(root) : 0.;
+      if(snowCover>0.)lean+=seasonGust(root,season-.12*h);
       vec2 curve=lean*h*(1.-fold)+pressed;
       float upright=sqrt(max(.025,1.-dot(curve,curve)));
       vec3 stem=vec3(root.x,0.,root.y)+size*h*vec3(curve.x,upright,curve.y);
@@ -228,10 +229,12 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
       if(snowCover>0.){
-        // Bleached to straw, with rime on the plumes and the tips.
-        leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*snowCover);
-        leaf=mix(leaf,vec3(.40,.43,.47),.55*snowCover*smoothstep(.55,1.,h));
-        head=mix(head,vec3(.46,.47,.48),.62*snowCover);
+        // Bleached to straw from the root up, with rime on the plumes and the tips.
+        float bleached=winterPart(season-.8*h,vec2(0.,.7),vec2(1.2,2.));
+        float rime=winterPart(season,vec2(1.1,2.),vec2(.1,.9));
+        leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*bleached);
+        leaf=mix(leaf,vec3(.40,.43,.47),.55*rime*smoothstep(.55,1.,h));
+        head=mix(head,vec3(.46,.47,.48),.62*rime);
       }
       head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);

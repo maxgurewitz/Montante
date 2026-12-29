@@ -59,7 +59,7 @@ export function nextWave(staged = false, lead = 0) {
     welcomeBack();
     save("fight");
   }
-  if (scene.quiet) return;
+  if (scene.quiet || Study.alone[arena]) return;
   const first = Wave.number[arena] === scene.wave;
   if (scene.id === "wheellock") {
     Wave.size[arena] = 3;
@@ -116,7 +116,7 @@ export function finishBossEncounter(kind: BossKind, at: Vector3) {
 // ---- Between fights
 export function advanceWave(dt: number) {
   const scene = fixture();
-  if (Run.stage.of(arena) !== "playing" || bossFalling()) return;
+  if (Run.stage.of(arena) !== "playing" || Study.alone[arena] || bossFalling()) return;
   if (Wave.packLead[arena] > 0) {
     Wave.packLead[arena] = Math.max(0, Wave.packLead[arena] - dt);
     if (!Wave.packLead[arena]) fx.wave(Wave.number[arena]);

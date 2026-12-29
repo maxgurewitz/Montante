@@ -1,5 +1,5 @@
 import * as T from "three";
-import { winter } from "./season";
+import { seasonShader, winter } from "./season";
 import { groundY } from "./world";
 import { greatbow } from "./bestiary";
 import { dayNight, daylightShader } from "./dayNight";
@@ -60,11 +60,12 @@ export class GroundDirt {
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY }, snowCover: winter.cover },
+      uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY }, snowCover: winter.cover, seasonTurn: winter.turn },
       vertexShader: `
         ${daylightShader}
+        ${seasonShader}
         attribute vec4 launch,shape;attribute vec3 v0;
-        uniform float now,floorY,snowCover;
+        uniform float now,floorY;
         varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
         void main(){
           float t=now-launch.w;dust=step(.5,shape.z);float life=mix(.48+.24*shape.y,.58+.35*shape.y,dust);
@@ -90,7 +91,7 @@ export class GroundDirt {
           tone+=abs(shape.w)*vec3(.066,.054,.038)*dust;
           if(shape.z>2.5)tone+=vec3(.132,.096,.058);
           // Boots throw up powder instead of soil.
-          if(snowCover>0.)tone=mix(tone,vec3(.27,.285,.30)+.06*shape.y,snowCover);
+          if(snowCover>0.)tone=mix(tone,mix(vec3(.27,.285,.30),vec3(.34,.375,.42),dust)+.07*shape.y,winterPart(seasonTurn.w==0. ? 0. : seasonAge(launch.xz),vec2(1.6,2.),vec2(.4,.9)));
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
           if(shape.z<0.){
@@ -423,6 +424,15 @@ export class GroundDirt {
           dust ? spin * (.7 + .55 * seed) : 0,
         );
       }
+    }
+  }
+  // Snow that something ploughs up: lumps that fall back, and a veil of powder.
+  powder(x: number, z: number, dx: number, dz: number, force: number, count: number) {
+    for (let i = 0; i < count; i++) {
+      const seed = Math.random(), side = 2 * Math.random() - 1, lump = i % 3 === 0;
+      const along = (1.1 + 3.6 * force) * (.5 + .8 * seed), aside = side * (.35 + 1.5 * force);
+      this.scatter(x + .12 * side * dz, z - .12 * side * dx, dx * along - dz * aside, (lump ? 2.1 : 1.8) * (.5 + 1.5 * force) * (.6 + .8 * Math.random()),
+        dz * along + dx * aside, (lump ? .036 : .15) * (.6 + .8 * seed) * (.6 + .8 * force), seed, lump ? 0 : 2);
     }
   }
   beginCut() {

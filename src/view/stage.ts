@@ -13,7 +13,8 @@ import { Lawn } from "../lawn";
 import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
-import { winter } from "../season";
+import type { BloodPigment } from "../enemyWounds";
+import { SeasonTurn, snowLies } from "../season";
 import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
@@ -59,6 +60,7 @@ export class Stage {
   meadow?: Meadow;
   lawn?: Lawn;
   snow?: Snow;
+  readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
@@ -125,12 +127,20 @@ export class Stage {
       this.snow?.dispose();
       this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed) : undefined;
       if (this.snow) scene.add(this.snow.root);
-      winter.cover.value = Number(snowy);
+      this.sound.setSnow(this.snow?.depthAt.bind(this.snow));
     }
     trees.reset(seed, varied);
     if (clearing) return;
     this.footprints.reset();
-    this.snow?.map.clear();
+    this.snow?.clear();
+    this.season.reset(snowy);
+  }
+
+  // Send the other season out over the land from here.
+  turnSeason(at: T.Vector3) {
+    if (!this.snow || this.season.running) return;
+    this.season.begin(at.x, at.z);
+    if (this.season.wintry) this.snow.clear();
   }
 
   // Bring the land around this spot into view.
@@ -153,14 +163,26 @@ export class Stage {
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
   // Blood reaches the ground. True when that is under water.
-  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment) => {
+  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment, speed) => {
     if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
     this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
+    // It also falls on the soil below, which shows where the snow has gaps.
+    if (this.snow && snowLies(p.x, p.z)) this.snow.bleed(p, radius, deposit, pigment, speed);
     return false;
   };
+  // The spray that a cut throws over whatever stands or lies behind it.
+  spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment?: BloodPigment) {
+    if (this.meadow?.root.visible) this.meadow.grid.stain(p, travel, this.clock, lethal, pigment);
+    if (this.snow && snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
+  }
+  // Something heavy comes down.
+  dent(at: T.Vector3, radius: number, load: number) {
+    if (this.snow && snowLies(at.x, at.z)) this.snow.round(at.x, at.z, radius, load);
+  }
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
     dirt.pawContact(point, kind, yaw, pace);
+    this.dent(point, kind === "land" ? .5 : .26, 1);
     const force = kind === "land" ? 1.55 : kind === "push" ? 1.1 : .56 + .25 * Math.min(1, pace / 6);
     const wet = !!this.ponds?.impact(point, force, kind === "land" ? .88 : .5, Math.sin(yaw), Math.cos(yaw));
     if (wet) this.sound.splash(point, force);
