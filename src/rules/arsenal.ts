@@ -4,7 +4,7 @@ import { assistLanding, type Blast, blastBlow, blastContact, bombCooldown, bombD
   flightTime, lanes, mainBlast, throwPose } from "../cinderBombs";
 import type { Blow } from "../sever";
 import { waveHeight, wavePace } from "../slamWave";
-import { Holster, type PistolDraw, pistolStats, PistolSweep } from "../wheellock";
+import { Holster, type PistolDraw, pistolStats, PistolSweep, stowAge } from "../wheellock";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { blastCentipede, cutCentipede, shakeCentipede } from "./centipede";
 import { chimeraLives } from "./chimera";
@@ -127,13 +127,30 @@ export const drawOf = (f: Entity) => readRow(Drawing, f) as unknown as PistolDra
 
 export const pistolAiming = (f: Entity) => Drawing.has(f) && !Drawing.fired.on[f] && now >= Drawing.drawAt[f];
 export const pistolRecovering = (f: Entity) => Drawing.has(f) && Drawing.fired.on[f] === 1;
+// From the release until the recoil has passed, both hands belong to the shot.
+export const pistolBusy = (f: Entity) => Drawing.has(f) && Drawing.released[f] === 1 &&
+  !(Drawing.fired.on[f] && now - Drawing.fired.at[f] >= pistolStats.recoilSeconds);
+export const pistolStowed = (f: Entity) => pistolRecovering(f) &&
+  stowAge(now, Drawing.fired.at[f], Drawing.fired.hurriedAt[f]) >= pistolStats.recoverySeconds;
+// Something else has begun, so the pistol goes home faster.
+export function pistolHurry(f: Entity) {
+  if (pistolRecovering(f)) Drawing.fired.hurriedAt[f] = Math.min(Drawing.fired.hurriedAt[f], now);
+}
 export function pistolCancel(f: Entity) { Drawing.remove(f); }
 
-export function pistolPress(f: Entity) { if (owns(f, "wheellock") && !Drawing.has(f)) Drawing.add(f); }
+export function pistolPress(f: Entity) {
+  if (!owns(f, "wheellock")) return;
+  if (!Drawing.has(f)) Drawing.add(f);
+  else if (Drawing.released[f]) {
+    Drawing.again[f] = 1;
+    Drawing.thumb.at(f).set(0, 0);
+  }
+}
 // x and y are where the thumb is on the blade stick. The heading is where that
 // points in the world.
 export function pistolHold(f: Entity, x: number, y: number, heading?: number) {
-  if (!Drawing.has(f) || Drawing.released[f]) return;
+  if (!Drawing.has(f)) return;
+  if (Drawing.released[f]) { Drawing.thumb.at(f).set(x, y); return; }
   if (now < Drawing.drawAt[f]) settleHold(f, x, y);
   if (heading !== undefined) Drawing.yaw[f] = heading;
 }
@@ -163,7 +180,9 @@ function settleHold(f: Entity, x: number, y: number) {
   Drawing.drawAt[f] = now + holdSeconds;
 }
 export function pistolLift(f: Entity, fired: boolean) {
-  if (!Drawing.has(f) || Drawing.released[f]) return;
+  if (!Drawing.has(f)) return;
+  Drawing.again[f] = 0;
+  if (Drawing.released[f]) return;
   // If the hand is still lifting, keep this heading until the bore is level.
   if (fired && now >= Drawing.drawAt[f]) Drawing.released[f] = 1;
   else pistolCancel(f);
@@ -171,7 +190,7 @@ export function pistolLift(f: Entity, fired: boolean) {
 
 export function pistolPose(f: Entity, sight?: number) {
   if (!Drawing.has(f) || now < Drawing.drawAt[f]) return;
-  if (Drawing.fired.on[f] && now - Drawing.fired.at[f] >= pistolStats.recoverySeconds) { pistolCancel(f); return; }
+  if (pistolStowed(f)) { pistolCancel(f); return; }
   // Camera follow and strafing can change the screen bearing without a new
   // sample. Keep the preview on the same bearing as the release.
   if (sight !== undefined && !Drawing.released[f]) Drawing.yaw[f] = sight;
@@ -182,8 +201,7 @@ export function pistolAfterPose(f: Entity) {
   const holster = holsterOf(f);
   if (!holster.carry(now, drawOf(f)) || !Drawing.released[f]) return;
   const { muzzle, from, direction, limit, offset, span } = holster.bore(Drawing.yaw[f], wood.projectileContact);
-  putRow(Drawing.fired, f, { at: now, yawOffset: Drawing.yaw[f] - Facing.yaw[f] });
-  Drawing.fired.on[f] = 1;
+  putRow(Drawing.fired, f, { at: now, yawOffset: Drawing.yaw[f] - Facing.yaw[f], hurriedAt: Infinity });
   const e = spawn(rounds);
   if (e) {
     Position.add(e, from);

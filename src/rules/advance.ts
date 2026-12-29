@@ -16,7 +16,7 @@ import { sharingGifts, stepGifts, stepRefill } from "./gifts";
 import { hurtFighters, stepRevival } from "./harm";
 import { clearHits } from "./hits";
 import { inputOf, setInputs, type Input } from "./input";
-import { perform } from "./moves";
+import { perform, resumeAfterShot } from "./moves";
 import { attend, held, stepPresence } from "./presence";
 import { begin, join, playAgain } from "./run";
 import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Study, Wheeling, type Seat } from "./schema";
@@ -109,6 +109,7 @@ function play(dt: number) {
 
 function followInputs() {
   for (const f of everyFighter()) {
+    resumeAfterShot(f);
     for (const act of inputOf(seatOf(f)).acts) perform(f, act);
     Runner.before.at(f).copy(Position.at(f));
     Gait.rage[f] = isStanding(f) && Rage.has(f) ? rageEffort(Rage, f, now) : 0;

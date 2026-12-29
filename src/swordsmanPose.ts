@@ -603,7 +603,8 @@ function swordsmanPose(
   }
   const pistol=gait?.pistol;
   if(pistol){
-    const {draw,reach,kick,seat,aim,sightPitch}=pistol;
+    const {aim,sightPitch}=pistol, ours=1-pistol.free;
+    const draw=pistol.draw*ours, reach=pistol.lead, kick=pistol.kick*ours, seat=pistol.seat*ours;
     // Turn the left shoulder into the shot regardless of which guard
     // the sword was in. Look down the sights independently of the chest.
     const chest=rig.spine, head=rig.head;
@@ -970,7 +971,7 @@ function swordsmanPose(
     blade.lerp(new Vector3(Math.sin(bladeBearing),pitch,-Math.cos(bladeBearing)).normalize(),orbit).normalize();
   }
   if(cast)blade.lerp(new Vector3(d*.68,.54,.48).normalize(),Math.max(cast.draw,cast.reach)).normalize();
-  if(pistol)blade.lerp(new Vector3(.78,.51,.36).normalize(),pistol.reach).normalize();
+  if(pistol)blade.lerp(new Vector3(.78,.51,.36).normalize(),pistol.lead).normalize();
   const guard=impact?.guard;
   if (guard) {
     blade.lerp(new Vector3(guardSide*.80,.46,-.31).normalize(),guard.weight);
@@ -1085,7 +1086,7 @@ function swordsmanPose(
   }
   // Carry the sword low and outside the extended pistol arm.
   if(pistol)wrist.lerp(new Vector3(.19,-.35,-.19).applyQuaternion(inChest)
-    .add(rig.arms[1].position),pistol.reach);
+    .add(rig.arms[1].position),pistol.lead);
   const lowWheel = wheel && blade.y < 0;
   if ((special && a >= cutStart) || lowWheel) {
     const handHeight =

@@ -559,3 +559,93 @@ test("cover truncates the sight, the wake and the hit test at the same point",t=
   assert.equal(gun.effects.root.visible,false);
   assert.equal(holdDirection(gun,6,0),false);
 });
+
+// Plays whole ticks, with a pistol that has just been fired.
+function afterShot(gifts=[]){
+  const f=newRun(["wheellock",...gifts],"footwork");
+  const tick=(...acts)=>rules.advance([{...rules.idle(),acts}]);
+  const wait=(seconds,...acts)=>{for(let i=0;i<Math.round(seconds*60);i++)tick(...acts);};
+  const aim={k:"hold",x:0,y:-1,heading:0}, lift={k:"lift",fired:true};
+  tick({k:"press"},aim);
+  wait(pistolStats.holdSeconds+.1,aim);
+  assert.ok(rules.pistolAiming(f));
+  const fire=()=>{
+    while(!rules.pistolRecovering(f))tick();
+    return rules.now;
+  };
+  return {f,tick,wait,aim,lift,fire,swinging:()=>rules.swingOf(f)>=0,holding:()=>rules.Drawing.has(f)};
+}
+
+test("a flick before the recoil has passed is kept, and the last one counts",()=>{
+  for(const early of [true,false]){
+    const g=afterShot();
+    g.tick(g.lift);
+    if(early)g.tick({k:"strike",heading:.4},g.lift);
+    const at=g.fire();
+    assert.ok(!g.swinging());
+    if(!early)g.tick({k:"strike",heading:2},g.lift);
+    g.tick({k:"strike",heading:.9});
+    g.tick({k:"aim",heading:1.1});
+    while(!g.swinging()){g.tick();assert.ok(rules.now-at<.25,"the swing was lost");}
+    assert.ok(rules.now-at>=pistolStats.recoilSeconds-1e-9);
+    assert.ok(Math.abs(rules.Sword.aim[g.f]-1.1)<1e-6);
+    assert.ok(g.holding());
+  }
+});
+
+test("a swing while the pistol is put away starts at once, and both hands are back for the cut",()=>{
+  const g=afterShot();
+  g.tick(g.lift);
+  const at=g.fire();
+  g.wait(.3);
+  g.tick({k:"strike",heading:.5},g.lift);
+  assert.ok(g.swinging() && g.holding());
+  while(g.holding()){g.tick();assert.ok(rules.swingOf(g.f)<.3);}
+  assert.ok(rules.now-at<.8);
+  assert.ok(g.swinging());
+});
+
+test("a leap right after the shot leaves the pistol to the free hand",()=>{
+  const g=afterShot();
+  g.tick(g.lift);
+  g.fire();
+  g.tick({k:"leap"});
+  assert.ok(rules.Leaping.has(g.f) && g.holding());
+  g.wait(.7);
+  assert.ok(!g.holding());
+  // Before the shot, a leap still calls it off.
+  const h=afterShot();
+  h.tick({k:"leap"});
+  assert.ok(rules.Leaping.has(h.f) && !h.holding());
+});
+
+test("a thumb that stays down begins the next draw once the pistol is home",()=>{
+  for(const held of [true,false]){
+    const g=afterShot();
+    g.tick(g.lift);
+    const at=g.fire();
+    g.wait(.3);
+    g.tick({k:"press"},g.aim,{k:"strike",heading:0});
+    if(!held)g.tick(g.lift);
+    while(rules.pistolRecovering(g.f))g.tick();
+    assert.equal(g.holding(),held);
+    if(!held)continue;
+    const home=rules.now;
+    assert.ok(home-at<pistolStats.recoverySeconds);
+    // The thumb never moves again.
+    while(!rules.pistolAiming(g.f)){g.tick();assert.ok(rules.now-home<2.1);}
+    assert.ok(rules.now-home>1.9);
+  }
+});
+
+test("bombs and Whirlwind wait for the hand that holds the pistol",()=>{
+  const g=afterShot(["cinder-bombs","gale-gloves"]), {f}=g;
+  g.tick(g.lift);
+  g.fire();
+  g.tick({k:"whirl",way:1});
+  assert.ok(!rules.Whirling.has(f));
+  g.tick({k:"leap"});
+  g.tick({k:"strike",heading:0});
+  while(rules.pistolRecovering(f)){assert.ok(!rules.BombCast.has(f));g.tick();}
+  assert.ok(rules.BombCast.has(f) || g.swinging(),"the attack was lost");
+});
