@@ -1,6 +1,6 @@
 import * as T from "three";
 import { trouserSurface } from "./fittedAnatomy";
-import { lineAt, skirtAngle, Surface, type ArmorCut } from "./heroSurface";
+import { fauld, lineAt, skirtAngle, Surface, tassetKeepers, tassetLames, tassetStraps, type ArmorCut } from "./heroSurface";
 import { gorgetLip, humanFit } from "./humanFit";
 import type { Splat } from "./splats";
 
@@ -195,10 +195,77 @@ function thighLames(u: number, t: number, relief: number) {
 }
 
 export const cuirassierCut: ArmorCut = {
-  half, fold, hem, collar, detail: 3, neck: .410,
+  half, fold, hem, collar, detail: 3, neck: .410, articulated: { waist: .915, overlap: .050 },
   // The caps move with the arms, so they are models of their own.
   shoulder() {},
   tasset: thighLames,
   lames: [0, .165, .235, .305, .375, .445, .515, .585, .655, .730, .820, 1],
   keepers: [.53, .80],
 };
+
+// ---- The hips
+// The steel here never flexes. The skirt is one ring on the hips. The first
+// lame of each thigh plate hinges on its hem, the next two fan out between
+// that one and the leg, and everything below is fast to the thigh. A share is
+// how much of the leg's motion a lame takes: in its turn, and in its place.
+export const slidingLames = [
+  { turn: .45, place: 0 }, { turn: .72, place: .62 }, { turn: .90, place: .90 },
+] as const;
+
+// Drop the cloth-like blend between two bones that the stock armor uses.
+const rigid = (s: Surface): Splat[] => s.items.map(({ parentWeight, parentSlope, ...item }) => item);
+
+// In the frame of the spine.
+export function skirt(): Splat[] {
+  const s = new Surface();
+  fauld(s, cuirassierCut);
+  // Dark cloth closes the waist when the body leans away from the skirt.
+  const p0 = (a: number) => {
+    const back = Math.cos(a) < 0, u = Math.asin(Math.min(1, Math.abs(Math.sin(a)))) / (Math.PI / 2);
+    return half(Math.sin(a) < 0 ? -1 : 1, back, u, 0);
+  };
+  s.sheet((u, v) => {
+    const p = p0(Math.PI * 2 * u), k = lerp(.90, .58, v);
+    return vector(p.x * k, p.y + .085 * v, p.z * k);
+  }, 44, 6, 0x15120f, { m: 0, rough: .94, continuous: true });
+  return rigid(s);
+}
+// The rest are in the frame of the thigh.
+export function slidingLame(side: number, index: number): Splat[] {
+  const s = new Surface();
+  tassetLames(s, side, cuirassierCut, index, index + 1);
+  if (!index) tassetStraps(s, side, cuirassierCut);
+  return rigid(s);
+}
+export function fixedLames(s: Surface, side: number) {
+  const own = new Surface();
+  tassetLames(own, side, cuirassierCut, slidingLames.length, cuirassierCut.lames.length - 1);
+  tassetKeepers(own, side, cuirassierCut);
+  s.items.push(...rigid(own));
+}
+// What each sliding lame turns about: the hem, then the middle of the leg.
+export function lamePivot(side: number, index: number) {
+  if (!index) { const p = thighLames(.45, 0, 0); p.x *= side; return p; }
+  return vector(0, thighLames(.45, cuirassierCut.lames[index], 0).y, 0);
+}
+
+const lean = new T.Quaternion(), still = new T.Quaternion(), a = new T.Vector3(), b = new T.Vector3();
+// The skirt gives a little as the body leans, and lets it twist freely.
+export function seatSkirt(spine: T.Object3D, out: T.Object3D) {
+  const q = spine.quaternion, n = Math.hypot(q.y, q.w) || 1;
+  lean.set(0, -q.y / n, 0, q.w / n).premultiply(q);
+  out.quaternion.slerpQuaternions(still, lean, .30);
+  out.position.copy(spine.position);
+}
+// Everything here is in the frame of the hips.
+export function seatLame(index: number, pivot: T.Vector3, skirt: T.Object3D, thigh: T.Object3D, out: T.Object3D) {
+  // As the thigh comes up, the lames ride up with it and slide in under the
+  // skirt. As it goes back, they are drawn out to bridge the hip.
+  reach.set(0, -1, 0).applyQuaternion(thigh.quaternion);
+  const raised = smoothstep(-reach.z, .08, .55);
+  const turn = lerp(slidingLames[index].turn, 1, raised), place = lerp(slidingLames[index].place, 1, raised);
+  out.quaternion.slerpQuaternions(skirt.quaternion, thigh.quaternion, turn);
+  a.copy(thigh.position).add(pivot).sub(skirt.position).applyQuaternion(skirt.quaternion).add(skirt.position);
+  b.copy(pivot).applyQuaternion(thigh.quaternion).add(thigh.position);
+  out.position.copy(a.lerp(b, place)).sub(b.copy(pivot).applyQuaternion(out.quaternion));
+}

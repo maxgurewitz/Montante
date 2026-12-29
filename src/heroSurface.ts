@@ -299,6 +299,10 @@ export interface ArmorCut {
   detail?: number;
   // How high the cuirass closes in beneath the collar.
   neck?: number;
+  // Hard plates that slide over one another instead of flexing: the skirt is
+  // left off the cuirass, tucks in this much at the waist, and each lame runs
+  // on up beneath the one above it.
+  articulated?: { waist: number; overlap: number };
 }
 
 const spineRise=humanFit.spineY-humanFit.pelvisY, spineSetback=humanFit.spineZ-humanFit.pelvisZ;
@@ -319,7 +323,7 @@ function skirtHem(angle:number){
 }
 function waistLame(cut:ArmorCut, angle:number, t:number){
   const p=waistSeam(cut,angle);
-  p.x*=.978; p.z*=.973; p.y+=.009;
+  p.x*=cut.articulated?.waist ?? .978; p.z*=cut.articulated?.waist ?? .973; p.y+=.009;
   p.lerp(cut.hem(angle),t);
   p.x+=.003*Math.sin(Math.PI*t)*Math.sin(angle);
   return p;
@@ -328,7 +332,7 @@ export const skirtAngle=(u:number)=>.055+2.10*(.25*u+.75*u**1.85);
 const tassetHangers=[.16,.48,.82];
 function mountAngle(center:number,u:number){return skirtAngle(center+(u-.5)*.052);}
 
-function fauld(s:Surface, cut:ArmorCut){
+export function fauld(s:Surface, cut:ArmorCut){
   const face:Sheet=(u,t)=>{
     const p=waistLame(cut,tau*u,t);
     p.y-=spineRise;p.z-=spineSetback;return p;
@@ -538,7 +542,7 @@ export function torso(s: Surface, cut: ArmorCut) {
     cut.shoulder(s,side);
   }
   gorget(s,cut.collar);
-  fauld(s,cut);
+  if(!cut.articulated)fauld(s,cut);
 }
 
 function cloakHem(w: number) {
@@ -859,16 +863,23 @@ const stockCut: ArmorCut = {
 // All of the lames are cut from one loft. The waist opens over the hip;
 // below it the same high-thigh and knee sections define every plate.
 export function tasset(s:Surface, side:number, cut:ArmorCut) {
-  const hipShare=(t:number)=>1-T.MathUtils.smootherstep(t,.016,.26);
-  const arc=(u:number,t:number,relief=0)=>{const p=cut.tasset(u,t,relief);p.x*=side;return p;};
+  tassetLames(s,side,cut,0,cut.lames.length-1);
+  tassetKeepers(s,side,cut);
+  tassetStraps(s,side,cut);
+}
+const hipShare=(t:number)=>1-T.MathUtils.smootherstep(t,.016,.26);
+const tassetArc=(side:number,cut:ArmorCut)=>(u:number,t:number,relief=0)=>{const p=cut.tasset(u,t,relief);p.x*=side;return p;};
 
-  const divisions=cut.lames;
-  for(let i=0;i<divisions.length-1;i++){
-    const begin=Math.max(0,divisions[i]-.006), end=divisions[i+1];
+export function tassetLames(s:Surface, side:number, cut:ArmorCut, from:number, to:number) {
+  const arc=tassetArc(side,cut), divisions=cut.lames, overlap=cut.articulated?.overlap ?? 0;
+  for(let i=from;i<to;i++){
+    const begin=Math.max(0,divisions[i]-.006-(i<5 ? overlap : 0)), end=divisions[i+1];
     const at=(v:number)=>mix(begin,end,v);
-    const face=(u:number,v:number,extra=0)=>arc(u,at(v),.001+.0018*v+extra);
-    s.sheet(face,25,i===0?12:i===divisions.length-2?8:4,
-      (_u,v)=>i && v<.11?0x39352f:0x504c42,plateSteel,.00085,(_u,v)=>hipShare(at(v)));
+    // Sliding lames lie like shingles, each clear of the one above it.
+    const under=(v:number)=>overlap && i ? .008*(1-v) : 0;
+    const face=(u:number,v:number,extra=0)=>arc(u,at(v),.001+.0018*v+extra-under(v));
+    s.sheet(face,25,i===0?12:i===divisions.length-2?8:overlap ? 7 : 4,
+      (_u,v)=>i && at(v)<divisions[i]+.05*(end-begin)?0x39352f:0x504c42,plateSteel,.00085,(_u,v)=>hipShare(at(v)));
     const start=s.items.length;
     const rimHeight = i===divisions.length-2 ? .0045 : .0032;
     const rimWidth=rimHeight/((end-begin)*(humanFit.thigh+.045));
@@ -884,7 +895,10 @@ export function tasset(s:Surface, side:number, cut:ArmorCut) {
       s.items[s.items.length-1].parentWeight=hipShare(at(v));
     }
   }
+}
 
+export function tassetKeepers(s:Surface, side:number, cut:ArmorCut) {
+  const arc=tassetArc(side,cut);
   // Two keepers follow the uncovered back of the trousers and terminate
   // under the riveted sides. The plate and both straps travel with the thigh.
   for(const level of cut.keepers){
@@ -903,7 +917,10 @@ export function tasset(s:Surface, side:number, cut:ArmorCut) {
     for(const t of [.14,.23])s.seam(lineAt(v=>strap(t,v),4),.0017,latten,brass);
     for(const v of [0,1])s.seam(lineAt(u=>strap(.14+.09*u,v),5),.0017,latten,brass);
   }
+}
 
+export function tassetStraps(s:Surface, side:number, cut:ArmorCut) {
+  const arc=tassetArc(side,cut);
   for(const center of tassetHangers){
     const strap:Sheet=(u,v)=>{
       const width=.052*(1-.94*T.MathUtils.smoothstep(v,.68,1));

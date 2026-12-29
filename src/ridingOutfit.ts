@@ -2,8 +2,8 @@ import * as T from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import type { Figure } from "./figures";
 import { trouserSurface } from "./fittedAnatomy";
-import { cuirassierCut, pauldron, swingPauldron, shadeUnderPauldrons } from "./cuirassierCut";
-import { lineAt, Surface, tasset, torso } from "./heroSurface";
+import { cuirassierCut, fixedLames, lamePivot, pauldron, seatLame, seatSkirt, shadeUnderPauldrons, skirt, slidingLame, slidingLames, swingPauldron } from "./cuirassierCut";
+import { lineAt, Surface, torso } from "./heroSurface";
 import { FurSpring } from "./fur";
 import { humanFit } from "./humanFit";
 import { gauntlet, panedSleeve } from "./panedSleeve";
@@ -55,7 +55,7 @@ function breeches(s: Surface, side: number) {
   };
   s.sheet(leg,48,46,(u,v)=> v>.82 && Math.cos(u*tau)>.2 ? woolShade : wool,cloth);
   s.seam(lineAt(t=>leg(.365,t),38),.0014,0x121115,piping);
-  tasset(s,side,cuirassierCut);
+  fixedLames(s,side);
 }
 
 // Measurements are in the shin frame, down from the knee. The shaft
@@ -225,6 +225,9 @@ export class RidingOutfit {
   // Loose sleeves trail a little behind the elbows.
   private readonly drift:FurSpring[]=[];
   private worn=false;
+  private readonly plates:T.Mesh[]=[];
+  // Sets the skirt, then the lames that slide between it and the legs.
+  private readonly hips:(()=>void)[]=[];
   // Each shoulder plate stays by the collar and lifts along with its arm.
   private readonly caps:{plate:T.Mesh;swing:T.Vector3;arm:T.Quaternion}[]=[];
   constructor(hero:Figure) {
@@ -238,21 +241,28 @@ export class RidingOutfit {
       material.defines.RIDING_OUTFIT=1;
       material.defines.BAKED_FIGHTER=1;
       material.uniforms.ridingAtlas=enemyAtlas("./tailor-materials.webp");
-      if(kind==="thigh" || kind==="spine"){
+      if(riding.geometry.hasAttribute("parentBind")){
         material.defines.PARENT_HINGE=1;
         material.uniforms.garmentTurn={value:node.quaternion};
       }
       node.add(riding);
       if(kind==="spine")for(const at of [-1,1]){
-        const plate=cloud(blackened(pauldron(at)));
+        const plate=this.plate(pauldron(at),riding);
         const steel=plate.material as T.ShaderMaterial,swing=new T.Vector3();
-        Object.assign(steel.defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1,PAULDRON:1});
-        steel.uniforms.ridingAtlas=material.uniforms.ridingAtlas;
+        steel.defines.PAULDRON=1;
         steel.uniforms.shoulderSwing={value:swing};
         // A raised plate leaves the bounds of the resting one.
         plate.frustumCulled=false;
-        riding.add(plate);
         this.caps.push({plate,swing,arm:hero.arms[at<0 ? 0 : 1].node.quaternion});
+      }
+      if(kind==="hip"){
+        const named=(name:string)=>hero.bones.find(b=>b.node.name===name)!.node;
+        const spine=named("spine"),ring=this.plate(skirt(),riding);
+        this.hips.push(()=>seatSkirt(spine,ring));
+        for(const at of [-1,1])for(const index of slidingLames.keys()){
+          const thigh=named(at<0 ? "thigh-left" : "thigh-right"),lame=this.plate(slidingLame(at,index),riding),pivot=lamePivot(at,index);
+          this.hips.push(()=>seatLame(index,pivot,ring,thigh,lame));
+        }
       }
       this.parts.push({original,riding,gauntlet:kind==="forearm"});
       if(kind!=="arm" && kind!=="forearm")continue;
@@ -274,6 +284,15 @@ export class RidingOutfit {
       }
     }
   }
+  // A piece of steel with a motion of its own, worn along with another part.
+  private plate(samples:Splat[],on:T.Mesh) {
+    const mesh=cloud(blackened(samples)),{defines,uniforms}=mesh.material as T.ShaderMaterial;
+    Object.assign(defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1});
+    uniforms.ridingAtlas=(on.material as T.ShaderMaterial).uniforms.ridingAtlas;
+    on.add(mesh);
+    this.plates.push(mesh);
+    return mesh;
+  }
   // Another pair of gloves can take the place of the gauntlets.
   show(active:boolean,gauntlets=true) {
     this.worn=active;
@@ -281,13 +300,14 @@ export class RidingOutfit {
       original.visible=!active;
       riding.visible=active && (gauntlets || !hand);
     }
-    for(const {plate} of this.caps)plate.visible=active;
+    for(const plate of this.plates)plate.visible=active;
   }
   update(time:number) {
     if(!this.worn)return;
     // Taking off a gift, such as the moccasins, brings back what it had covered.
     for(const {original} of this.parts)original.visible=false;
     for(const {swing,arm} of this.caps)swingPauldron(arm,swing);
+    for(const seat of this.hips)seat();
     for(const spring of this.drift)spring.update(time);
   }
 }

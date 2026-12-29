@@ -1946,8 +1946,7 @@ test("the cuirassier dress fits the moving bones and restores the original armor
         assert.equal(uniforms[name], stock[i].material.uniforms[name], name);
     }
     if (node.name.startsWith("thigh")) {
-      assert.ok(geo.hasAttribute("parentBind"));
-      assert.equal(riding.material.uniforms.garmentTurn.value, node.quaternion);
+      assert.ok(!geo.hasAttribute("parentBind"), "steel on the leg never flexes");
     }
     if (node.name.startsWith("foot")) {
       const positions = geo.getAttribute("center");
@@ -1988,6 +1987,27 @@ test("the cuirassier dress fits the moving bones and restores the original armor
   }
   assert.equal(swingPauldron(new Quaternion(), new Vector3()).length(), 0);
   assert.equal(swingPauldron(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1), new Vector3()).length(), 0, "a twist moves nothing");
+  // The skirt and the lames above the thighs are rigid too. A hanging leg's
+  // first lame hinges on the hem; a raised thigh carries every lame along.
+  const cut = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  assert.equal(outfit.plates.length, 2 + 1 + 2 * cut.slidingLames.length);
+  for (const { geometry } of outfit.plates) assert.ok(!geometry.hasAttribute("parentBind"));
+  const joint = name => hero.bones.find(b => b.node.name === name).node, ring = new Object3D(), lame = new Object3D();
+  const spine = joint("spine"), thigh = joint("thigh-right");
+  spine.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), .7);
+  cut.seatSkirt(spine, ring);
+  assert.ok(ring.quaternion.angleTo(new Quaternion()) < 1e-6, "the body twists freely inside the skirt");
+  spine.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -.6);
+  cut.seatSkirt(spine, ring);
+  const hem = cut.lamePivot(1, 0), onHem = hem.clone().add(thigh.position).sub(ring.position).applyQuaternion(ring.quaternion).add(ring.position);
+  thigh.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -.3);
+  cut.seatLame(0, hem, ring, thigh, lame);
+  assert.ok(hem.clone().applyQuaternion(lame.quaternion).add(lame.position).distanceTo(onHem) < 1e-6);
+  thigh.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 1.2);
+  for (const index of cut.slidingLames.keys()) {
+    cut.seatLame(index, cut.lamePivot(1, index), ring, thigh, lame);
+    assert.ok(lame.quaternion.angleTo(thigh.quaternion) < 1e-6 && lame.position.distanceTo(thigh.position) < 1e-6);
+  }
   // Other gloves replace the gauntlets, and leave the sleeves on.
   outfit.show(true, false);
   for (const { node } of hero.forearms)
