@@ -311,57 +311,61 @@ test("fresh runs avoid the last seed while explicit seeds survive restarts",asyn
   for(const seed of [0,-42,7189])assert.equal(nextWorldSeed(String(seed),seed),seed);
 });
 
+// Every clump of short grass that stands around a point.
+async function lawnAround(seed,ground,x=0,z=0){
+  const {LawnGrid}=await server.ssrLoadModule("/src/lawn.ts"),grid=new LawnGrid(seed,ground);
+  grid.stream(x,z);
+  return {grid,clumps:()=>[...grid.tiles.values()].flatMap(({plant,site,geometry})=>Array.from({length:geometry.instanceCount},(_,i)=>
+    [plant.getX(i),plant.getY(i),plant.getZ(i),plant.getW(i),site.getX(i),site.getY(i)])).sort((a,b)=>a[0]-b[0] || a[1]-b[1])};
+}
+
 test("restarting in the same cell refreshes both the ground map and grass",async()=>{
   const {createGround}=await server.ssrLoadModule("/src/world.ts");
   const {Scene}=await import("three");
   const scene=new Scene(),ground=createGround(scene,7189);
-  const texture=ground.cover.texture, grass=ground.turf.mesh;
-  function layout(seed){
+  const texture=ground.cover.texture;
+  async function layout(seed){
     ground.setSeed(seed);
     ground.update(0,0);
-    return {map:texture.image.data.slice(),tufts:grass.instanceMatrix.array.slice(0,grass.count*16)};
+    return {map:texture.image.data.slice(),lawn:(await lawnAround(seed,ground)).clumps()};
   }
   try{
-    const original=layout(7189), next=layout(-42);
+    const original=await layout(7189), next=await layout(-42);
     assert.notDeepEqual(original.map,next.map);
-    assert.notDeepEqual(original.tufts,next.tufts);
-    assert.deepEqual(layout(7189),original);
+    assert.notDeepEqual(original.lawn,next.lawn);
+    assert.deepEqual(await layout(7189),original);
   }finally{
     for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
   }
 });
 
-test("tufts and turf agree on green and worn patches as the terrain streams past the player",async()=>{
-  const {groundSurface}=await server.ssrLoadModule("/src/groundSurface.ts");
+test("short grass keeps its mixture of green and worn stands as the terrain streams past the player",async()=>{
   const {createGround}=await server.ssrLoadModule("/src/world.ts");
-  const {Scene,Matrix4,Vector3,Vector4}=await import("three");
-  const seed=7189,scene=new Scene(),ground=createGround(scene,seed);
-  const {material,cover,samplePatches}=groundSurface(seed);
-  const clumps=scene.getObjectByName("dead grass"),habitat=clumps.geometry.getAttribute("grassSite");
-  const field=new Vector4(), stand=new Vector3(), matrix=new Matrix4(),root=new Vector3();
+  const {Scene,Vector3,Vector4}=await import("three");
+  const seed=7189,scene=new Scene(),ground=createGround(scene,seed),{cover,samplePatches}=ground;
+  const field=new Vector4(), stand=new Vector3();
   let initial;
   try{
     for(const [x,z] of [[0,0],[-88,144],[0,0]]){
-      ground.update(x,z);cover.update(x,z);
+      ground.update(x,z);
+      const clumps=(await lawnAround(seed,ground,x,z)).clumps();
       let dry=0,green=0,olive=0,cool=0;
-      for(let i=0;i<clumps.count;i++){
-        clumps.getMatrixAt(i,matrix);root.setFromMatrixPosition(matrix);
-        cover.sample(root.x,root.z,field);
-        samplePatches(root.x,root.z,field,stand);
-        assert.ok(Math.abs(habitat.getX(i)-stand.x)<.00002 && Math.abs(habitat.getY(i)-stand.y)<.00002);
-        if(Math.abs(x-root.x)>8 || Math.abs(z-root.z)>8)continue;
+      for(const [px,pz,,,vigour,family] of clumps){
+        cover.sample(px,pz,field);
+        samplePatches(px,pz,field,stand);
+        // Tussocks shift the family a little, but never the vigour.
+        assert.ok(Math.abs(vigour-stand.x)<.001 && Math.abs(family-stand.y)<.082);
+        if(Math.abs(x-px)>8 || Math.abs(z-pz)>8)continue;
         if(stand.x<.38)dry++;
         if(stand.x>.59){green++;if(stand.y<.3)cool++;if(stand.y>.7)olive++;}
       }
       assert.ok(dry && green && cool && olive,"the playable view lost its mixture of grass stands");
       if(x===0){
-        const ring=[...habitat.array.slice(0,clumps.count*2)];
-        if(initial)assert.deepEqual(ring,initial);
-        initial=ring;
+        if(initial)assert.deepEqual(clumps,initial);
+        initial=clumps;
       }
     }
   }finally{
-    material.dispose();
     for(const mesh of scene.children){mesh.geometry.dispose();mesh.material.dispose();}
   }
 });
@@ -400,16 +404,12 @@ test("gravel deposits have dirt gaps between their walkable stone pockets",async
 
 test("left and right bootprints register at the planted soles, carry the ground mix, and fade on the game clock",async()=>{
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
-  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial,BufferGeometry,InstancedMesh,InstancedBufferAttribute}=await import("three");
+  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial}=await import("three");
   const ground=[
     {dirt:0,rock:1,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:0},{dirt:1,rock:0,grass:0,damp:1},
   ];
   const terrain=new MeshBasicMaterial();
-  const grass=new InstancedMesh(new BufferGeometry(),new MeshBasicMaterial(),2);
-  grass.setMatrixAt(0,new Matrix4().makeTranslation(1,0,-.08));
-  grass.setMatrixAt(1,new Matrix4().makeTranslation(1,0,-.8));
-  const blades=new InstancedBufferAttribute(new Float32Array(8),4);
-  const trail=new Footprints((x,z,out)=>Object.assign(out,ground[Math.round(x)]),new Vector4(),terrain,{mesh:grass,contact:blades,time:{value:0}});
+  const trail=new Footprints((x,z,out)=>Object.assign(out,ground[Math.round(x)]),new Vector4(),terrain);
   const boot=new Object3D(),m=new Matrix4(),origin=new Vector3();
   try{
     for(let i=0;i<3;i++){
@@ -426,43 +426,31 @@ test("left and right bootprints register at the planted soles, carry the ground 
     const strengths=[0,1,2].map(i=>Math.abs(contacts.getZ(i)));
     assert.ok(strengths[0]<strengths[1]*.3 && strengths[1]<strengths[2]*.8);
     assert.ok(contacts.getY(0)<contacts.getY(1) && contacts.getY(1)<contacts.getY(2));
-    assert.ok(blades.getY(0)<-.5 && blades.getW(0)>0,"the planted boot folds nearby blades forwards");
-    assert.equal(blades.getW(1),0,"blades outside the sole stand upright");
-    grass.setMatrixAt(0,new Matrix4().makeTranslation(12,0,3));
-    grass.instanceMatrix.needsUpdate=true;
-    trail.update(5);
-    assert.equal(blades.getW(0),0,"streaming a new tuft into a used slot clears its old impression");
     boot.position.y=2;trail.plant(boot,true,5,1);
     assert.equal(trail.mesh.count,3);
     trail.update(9);assert.equal(trail.mesh.visible,true);
     trail.update(20);assert.equal(trail.mesh.visible,false);
     trail.reset();assert.equal(trail.mesh.count,0);
     const previousTip=new Vector3(1,.065,1.8),tip=new Vector3(1,-.135,2.2);
-    grass.setMatrixAt(0,new Matrix4().makeTranslation(.8,0,2));
-    grass.setMatrixAt(1,new Matrix4().makeTranslation(1.2,0,2));
-    grass.instanceMatrix.needsUpdate=true;
     trail.slam(previousTip,tip,21,0);
     trail.mesh.getMatrixAt(0,m);origin.setFromMatrixPosition(m);
     assert.equal(origin.x,tip.x);assert.equal(origin.z,2);
     const scale=new Vector3().setFromMatrixScale(m), patch=trail.mesh.geometry.parameters;
     assert.ok(Math.abs(patch.width*scale.x-patch.height*scale.z)<1e-5,"the tip leaves a round divot");
-    assert.ok(blades.getX(0)<0 && blades.getX(1)>0,"the impact pushes blades away from the tip");
     trail.slam(previousTip,tip,22,4);assert.ok(contacts.getW(1)>contacts.getW(0));
     boot.position.set(1,.078,0);trail.plant(boot,true,23,1);
     trail.mesh.getMatrixAt(2,m);
     assert.ok(new Vector3().setFromMatrixScale(m).distanceTo(new Vector3(1,1,1))<1e-6);
     assert.equal(contacts.getW(2),0);
     trail.update(55);assert.equal(trail.mesh.visible,false);
-  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();grass.geometry.dispose();grass.material.dispose();}
+  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
 });
 
 test("skid strips grow from the boot, meet at shared edges around bends and stop when it lifts",async()=>{
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
-  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial,InstancedMesh,InstancedBufferAttribute}=await import("three");
+  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial}=await import("three");
   const boot=new Object3D(), terrain=new MeshBasicMaterial();
-  const grass=new InstancedMesh(new BufferGeometry(),terrain,0);
-  const turf={mesh:grass,contact:new InstancedBufferAttribute(new Float32Array(0),4),time:{value:0}};
-  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain,turf);
+  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain);
   try{
     boot.position.y=.08;
     trail.beginSkid(boot);
@@ -484,7 +472,7 @@ test("skid strips grow from the boot, meet at shared edges around bends and stop
     boot.position.y=1;boot.position.z-=1;trail.skid(boot,3,1);
     assert.equal(trail.mesh.count,count);
     trail.update(25);assert.equal(trail.mesh.visible,false);
-  } finally {trail.mesh.geometry.dispose();trail.mesh.material.dispose();grass.geometry.dispose();terrain.dispose();}
+  } finally {trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
 });
 
 test("reseeded ground keeps only the sword patch, even after streaming away and returning",async()=>{
@@ -494,24 +482,25 @@ test("reseeded ground keeps only the sword patch, even after streaming away and 
   const scene=new Scene(), ground=createGround(scene,-549468079);
   const area=new Clearing(-.25,3.5);
   const sample=(x,z)=>ground.cover.sample(x,z,new Vector4()).toArray();
-  const grass=ground.turf.mesh;
-  const local=()=>{
-    const a=grass.instanceMatrix.array, tufts=[];
-    for(let j=0;j<grass.count*16;j+=16)
-      if(area.contains(a[j+12],a[j+14]))tufts.push([...a.slice(j,j+16)]);
-    return {tufts,soil:[sample(area.x,area.z),sample(area.x+3,area.z),sample(-3.1,4)]};
-  };
+  let lawn;
+  const local=()=>({clumps:lawn.clumps().filter(([x,z])=>area.contains(x,z) && Math.hypot(x-area.x,z-area.z)<area.radius-1).map(c=>c.slice(0,6)),
+    soil:[sample(area.x,area.z),sample(area.x+3,area.z),sample(-3.1,4)]});
   try{
     ground.update(0,0);
+    lawn=await lawnAround(-549468079,ground);
     const old=local(), far=sample(17,7);
-    assert.ok(old.tufts.length>0);
+    assert.ok(old.clumps.length>0);
     ground.setSeed(-42,area);
+    lawn.grid.reseed(-42,area);
     ground.update(0,0);
+    lawn.grid.stream(0,0);
     assert.deepEqual(local(),old);
     const fresh=sample(17,7);
     assert.notDeepEqual(fresh,far);
     ground.update(-180,250);
+    lawn.grid.stream(-180,250);
     ground.update(0,0);
+    lawn.grid.stream(0,0);
     assert.deepEqual(local(),old);
     assert.deepEqual(sample(17,7),fresh);
     ground.setSeed(-42);

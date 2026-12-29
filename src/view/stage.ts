@@ -27,9 +27,8 @@ export interface Country {
   // old capture had them.
   varied: boolean;
   watered: boolean;
+  // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
-  // Short grass of standing blades, still under review.
-  lawn: boolean;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -77,10 +76,10 @@ export class Stage {
     const { scene, camera } = this;
     this.syncLights = addWorldLighting(scene);
     this.ground = createGround(scene, seed, fairyLight.value.position, this.liftOpening, this.clothClearing);
-    const { sampleSurface, material, turf } = this.ground;
+    const { sampleSurface, material } = this.ground;
     this.trees = new TreeField(scene, groundY);
     this.ground.update(0, 0);
-    this.footprints = new Footprints(sampleSurface, this.liftOpening, material, turf);
+    this.footprints = new Footprints(sampleSurface, this.liftOpening, material);
     scene.add(this.footprints.mesh);
     this.shadows = new FigureShadows(scene, this.trees.slots);
     this.atmosphere = new Atmosphere(scene, this.shadows);
@@ -94,8 +93,8 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, watered, grass, lawn } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.watered === watered && now.grass === grass && now.lawn === lawn;
+    const { scene, ground, trees, shadows } = this, { seed, varied, watered, grass } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.watered === watered && now.grass === grass;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -107,15 +106,17 @@ export class Stage {
       this.atmosphere.reset(seed);
       ground.setPonds(this.ponds?.layout.depth.bind(this.ponds.layout));
       trees.drySite = this.ponds?.layout.dryTree.bind(this.ponds.layout);
-      if (clearing) this.meadow?.grid.reseed(seed, clearing.area);
-      else {
+      if (clearing) {
+        this.meadow?.grid.reseed(seed, clearing.area);
+        this.lawn?.grid.reseed(seed, clearing.area);
+      } else {
+        this.lawn?.dispose();
+        this.lawn = new Lawn(ground, seed, shadows, grass);
+        scene.add(this.lawn.root);
         this.meadow?.dispose();
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
-      this.lawn?.dispose();
-      this.lawn = lawn ? new Lawn(ground, seed, shadows) : undefined;
-      if (this.lawn) scene.add(this.lawn.root);
       this.sound.setMeadow(!!this.meadow);
     }
     trees.reset(seed, varied);
@@ -138,20 +139,15 @@ export class Stage {
 
   // Returns how much standing grass was in the way.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
-    if (this.lawn?.root.visible) this.lawn.grid.press(at, vx, vz, radius, weight, this.clock);
+    this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
-  // Blood reaches the ground. True when that is under water. Undefined where
-  // the land takes no notice.
-  get bleed(): BloodSpill["waterContact"] {
-    const { ponds, lawn } = this;
-    if (!lawn) return ponds?.bleed;
-    return (p, radius, deposit, pigment) => {
-      if (ponds?.bleed(p, radius, deposit, pigment)) return true;
-      if (lawn.root.visible) lawn.grid.bleed(p, radius, deposit, this.clock, pigment);
-      return false;
-    };
-  }
+  // Blood reaches the ground. True when that is under water.
+  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment) => {
+    if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
+    this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
+    return false;
+  };
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
     dirt.pawContact(point, kind, yaw, pace);

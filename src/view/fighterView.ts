@@ -368,7 +368,7 @@ export class FighterView {
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
     if (meadow?.root.visible) meadow.grid.stain(this.mark.copy(at).setY(at.y + 1), travel, clock, healthOf(f) === 0);
     // The fighter's own wounds throw no drops that the lawn could catch.
-    if (lawn?.root.visible) for (let i = 0; i < 9; i++) {
+    if (lawn) for (let i = 0; i < 9; i++) {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
     }

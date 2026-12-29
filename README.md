@@ -165,9 +165,7 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 The [Terrain lighting bake](https://maxgurewitz.github.io/Montante/qa/?fixture=lighting-study) fixture frames an oak beside shale, soil, and matted grass. Press **New game**, scrub **Time of day**, and switch **Baked lighting** on or off to compare the same view.
 
-Tall grass in normal play uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
-
-The [Short grass](https://maxgurewitz.github.io/Montante/qa/?fixture=short-grass) fixture shows short grass as standing blades that sway in the wind and fold underfoot. Press **New game** and fight on it. Blood speckles the blades it falls on, pools soak them from the roots, and both darken as they dry. The same pack keeps coming until you turn **Enemies** off. Scrub the time of day, switch **Baked lighting** on or off, and turn **New blades** off to compare the painted turf and sparse tufts that normal games still use. It opens on seed 180. Add `seed` to the address to see it on other land.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
@@ -211,7 +209,7 @@ Later waves bring larger packs, harder blows and quicker pursuit. A run opens ge
 
 New runs begin at 7:30 a.m. The sky moves as enemies fall, with the first Chimera fighting through sunset as its health drops. Dusk and night pass over waves six and seven. Dawn breaks on wave eight, and the second boss arrives at 9 a.m. The sun stays above the horizon for roughly three quarters of every ten waves. Low sunlight casts long shadows west at sunrise and east at sunset. Midday brings shorter, sharper shadows, and moonlight gives the terrain and steel a cool cast at night.
 
-The flat landscape extends in every direction. Irregular beds of matted grass, brown soil and chipped shale are sampled in world coordinates, so patches reappear when you retrace your steps. Stands of tall grass bend under fighters and monsters, catch blood spray and can be cut by the sword. A small blue-white fairy circles the fighter and banks into turns as it follows.
+The flat landscape extends in every direction. Irregular beds of short grass, brown soil and chipped shale are sampled in world coordinates, so patches reappear when you retrace your steps. Both short and tall grass bend under fighters and monsters and catch blood spray. The sword can cut the tall stands. A small blue-white fairy circles the fighter and banks into turns as it follows.
 
 Each new game or fixture restart gets a fresh world seed. Pausing and advancing waves keep the same layout. To replay a layout, read `document.getElementById("game").dataset.seed` in the browser console and use that number in the URL, for example `/?seed=848` or `/qa/?fixture=water&seed=848`. Use `?seed=7189` for the original layout. The seed controls the environment only.
 

@@ -3,12 +3,11 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector3, Vector4 } from "three";
 
-let server, LawnGrid, SoilField, soilSampler, meadowDensity, turfCover, fixtures;
+let server, LawnGrid, SoilField, soilSampler, meadowDensity, turfCover;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   ({ LawnGrid } = await server.ssrLoadModule("/src/lawn.ts"));
   ({ SoilField, soilSampler, meadowDensity, turfCover } = await server.ssrLoadModule("/src/soil.ts"));
-  ({ fixtures } = await server.ssrLoadModule("/src/rules/fixtures.ts"));
 });
 after(async () => { await server?.close(); });
 
@@ -24,7 +23,7 @@ function clumps(grid) {
 }
 
 test("short grass grows only on turf, stays short and leaves room for the tall stands", () => {
-  const { seed, stand } = fixtures.find(f => f.id === "short-grass"), site = land(seed), grid = new LawnGrid(seed, site);
+  const seed = 180, stand = [10, 3], site = land(seed), grid = new LawnGrid(seed, site);
   grid.stream(...stand);
   const all = clumps(grid), field = new Vector4(), patch = new Vector3();
   assert.ok(all.length > 2000, `clumps: ${all.length}`);
@@ -96,11 +95,4 @@ test("the light bake gives tips more sun than crowns, and crowns more from a hig
   const sun = (up, height) => light[2 * (height * n + up)];
   for (const up of [6, 16, 31]) assert.ok(sun(up, 20) > sun(up, 0) + 60);
   assert.ok(sun(31, 0) > sun(6, 0) + 60);
-});
-
-test("only the review fixture asks for the new short grass", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const [main, study] = await Promise.all(["main", "study"].map(name => readFile(new URL(`../src/${name}.ts`, import.meta.url), "utf8")));
-  assert.match(main, /lawn: study\.lawn \}/);
-  assert.match(study, /get lawn\(\) \{ return devFixtures && this\.id === "short-grass"; \}/);
 });

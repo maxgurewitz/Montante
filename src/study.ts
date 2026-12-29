@@ -42,7 +42,6 @@ export class StudyTools {
   private readonly turn = button("riding-turn");
   private readonly time = input("study-time");
   private readonly baked = input("study-bake");
-  private readonly blades = input("lawn-blades");
   private readonly pondEnemies = input("pond-enemies");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
@@ -52,7 +51,7 @@ export class StudyTools {
   private hours = 0;
 
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly cameraman: Cameraman, private readonly host: Host) {
-    const { heightAim, combat, view, slowly, freeze, cloak, riding, turn, time, baked, blades, pondEnemies, wheel, lead } = this;
+    const { heightAim, combat, view, slowly, freeze, cloak, riding, turn, time, baked, pondEnemies, wheel, lead } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
     on(riding, () => { flip(riding); this.outfit?.show(pressed(riding)); });
     on(turn, () => { cameraman.yaw += Math.PI / 2; });
@@ -74,12 +73,11 @@ export class StudyTools {
       this.tell();
     });
     time.oninput = () => this.applyTime();
-    time.onpointerup = () => { if (this.water || this.lawn) time.blur(); };
-    baked.onchange = () => { if (this.bake || this.lawn) dayNight.uniform.value.surfaceBake = baked.checked ? 1 : 0; };
+    time.onpointerup = () => { if (this.water) time.blur(); };
+    baked.onchange = () => { if (this.bake) dayNight.uniform.value.surfaceBake = baked.checked ? 1 : 0; };
     el("lighting-study").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
-    blades.onchange = () => { blades.blur(); stage.lawn?.show(blades.checked); };
     pondEnemies.onchange = () => {
-      if (!this.scene.optionalEnemies) return;
+      if (!this.water) return;
       pondEnemies.blur();
       host.change(() => {
         Study.still[arena] = Number(!pondEnemies.checked);
@@ -95,8 +93,6 @@ export class StudyTools {
   }
   private get id(): string { return this.scene.id; }
   get water() { return this.id === "water"; }
-  // The new short grass, before it reaches the published game.
-  get lawn() { return devFixtures && this.id === "short-grass"; }
   // The land alone.
   get bake() { return this.id === "lighting-study"; }
   // The fighter alone, seen from close by.
@@ -111,14 +107,14 @@ export class StudyTools {
   get frozen() { return this.poses && pressed(this.freeze); }
   get pace() { return this.poses && pressed(this.slowly) ? .25 : 1; }
   // These keep the hour that their slider or their seed gives them.
-  get ownHour() { return this.bake || this.poses || this.water || this.lawn || this.aiming; }
+  get ownHour() { return this.bake || this.poses || this.water || this.aiming; }
   // The light of a wave, moved to the hour that the address asks for.
   hour(wave: number, progress?: number) { return waveHour(wave, progress) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, aimHeight: pressed(this.heightAim), wheel: !this.canCompareStyles || this.wheel.checked,
-      still: this.scene.optionalEnemies ? !this.pondEnemies.checked : this.aiming && !pressed(this.combat) };
+      still: this.water ? !this.pondEnemies.checked : this.aiming && !pressed(this.combat) };
   }
   private tell() { this.host.change(() => putRow(Study, arena, { ...this.settings(), frozen: this.frozen })); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -139,13 +135,12 @@ export class StudyTools {
     if (this.rides) cloak.ariaPressed = "false";
     freeze.ariaPressed = "false";
     freeze.textContent = "Freeze";
-    this.pondEnemies.checked = this.blades.checked = true;
-    this.stage.lawn?.show(true);
+    this.pondEnemies.checked = true;
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.uniform.value.surfaceBake = 1;
     baked.checked = true;
-    if (this.bake || this.water || this.lawn) {
+    if (this.bake || this.water) {
       time.value = String(Math.round(MathUtils.euclideanModulo(start + this.hours, 24) * 60) % 1440);
       this.applyTime();
     } else {
@@ -173,18 +168,17 @@ export class StudyTools {
   }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
-    const lighting = this.bake && playing, practice = this.poses && playing, ponds = this.water && playing, lawn = this.lawn && playing;
+    const lighting = this.bake && playing, practice = this.poses && playing, ponds = this.water && playing;
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-study", lighting);
     game.toggleAttribute("data-footwork", practice);
     game.toggleAttribute("data-riding", practice && this.rides);
     game.toggleAttribute("data-ponds", ponds);
-    game.toggleAttribute("data-lawn", lawn);
     el("footwork-tools").hidden = !practice;
     this.riding.hidden = this.turn.hidden = !this.rides;
     el("aim-tools").hidden = !(this.aiming && playing);
-    el("lighting-study").hidden = !lighting && !ponds && !lawn;
+    el("lighting-study").hidden = !lighting && !ponds;
   }
 
   // ---- The camera

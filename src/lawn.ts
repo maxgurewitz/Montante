@@ -9,6 +9,7 @@ import { gustShader } from "./meadowRender";
 import { canvasPressShader } from "./rewardCanvas";
 import type { FigureShadows } from "./shadows";
 import { lawnRange, meadowDensity, noise, turfCover } from "./soil";
+import type { Clearing } from "./worldSeed";
 import { groundY, type createGround } from "./world";
 
 // The short grass, planted the way the tall stands are: tiles of rooted
@@ -19,7 +20,9 @@ const span = 4, rows = 22, cells = rows * rows, pitch = span / rows;
 const near = 3, reach = Math.ceil(lawnRange.end / span), tallest = .50;
 export { pitch as lawnPitch, tallest as lawnHeight };
 const { clamp, lerp, smoothstep } = T.MathUtils;
-const key = (i: number, j: number) => i + "," + j;
+const key = (i: number, j: number) => (i + 32768) * 65536 + j + 32768;
+// What stood in each cell of a tile before the land changed, if anything.
+type Kept = Map<number, { plant: number[]; site: number[] } | null>;
 
 // Blades arch out from a shared crown. The vertex shader turns each ribbon
 // towards the eye, so a clump is as full from above as it is from the side.
@@ -77,7 +80,19 @@ class LawnTile {
     g.setAttribute("shelter", this.shelter);
   }
 
-  grow(x: number, z: number, seed: number, land: Land) {
+  // Ragged at the border, so that the old patch cannot end in a circle.
+  keep(area: Clearing) {
+    const kept: Kept = new Map(), { plant, site } = this;
+    for (let i = 0; i < cells; i++) {
+      const k = this.roots[i];
+      const px = k < 0 ? this.x * span + (i % rows + .5) * pitch : plant.getX(k), pz = k < 0 ? this.z * span + (Math.floor(i / rows) + .5) * pitch : plant.getY(k);
+      if (Math.hypot(px - area.x, pz - area.z) > area.radius + 1.2 * noise(px * 1.4, pz * 1.4, 217)) continue;
+      kept.set(i, k < 0 ? null : { plant: [px, pz, plant.getZ(k), plant.getW(k)], site: [site.getX(k), site.getY(k)] });
+    }
+    return kept;
+  }
+
+  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -90,7 +105,7 @@ class LawnTile {
       const px = x * span + (i - 1) / 2, pz = z * span + (j - 1) / 2, c = j * stride + i;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
-      tall[c] = meadowDensity(seed, field, stand, px, pz);
+      tall[c] = stands ? meadowDensity(seed, field, stand, px, pz) : 0;
       thick[c] = Math.min(1, turfCover(field, stand) * (.38 + .62 * smoothstep(stand.x, .3, .72)) + tall[c]);
     }
     const mix = (values: Float32Array, c: number, u: number, v: number) =>
@@ -98,25 +113,30 @@ class LawnTile {
     let count = 0;
     this.roots.fill(-1);
     for (let i = 0; i < cells; i++) {
-      const u = (i % rows + .05 + .9 * rand()) * pitch, v = (Math.floor(i / rows) + .05 + .9 * rand()) * pitch;
-      const chance = rand(), growth = rand(), phase = rand() * Math.PI * 2, px = x * span + u, pz = z * span + v;
+      let u = (i % rows + .05 + .9 * rand()) * pitch, v = (Math.floor(i / rows) + .05 + .9 * rand()) * pitch;
+      const chance = rand(), growth = rand(), phase = rand() * Math.PI * 2, old = kept?.get(i);
+      if (old === null) continue;
+      if (old) { u = old.plant[0] - x * span; v = old.plant[1] - z * span; }
+      const px = x * span + u, pz = z * span + v;
+      // Wet feet drown it. The bank of a pond is bare.
+      if (land.cover.pondDepth && land.cover.pondDepth(px, pz) > -.85) continue;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
       const cover = turfCover(field, stand);
-      if (cover <= .02) continue;
-      const a = Math.floor(2 * u), b = Math.floor(2 * v), c = (b + 1) * stride + a + 1, s = 2 * u - a, t = 2 * v - b;
+      if (!old && cover <= .02) continue;
+      const a = clamp(Math.floor(2 * u), 0, 2 * span - 1), b = clamp(Math.floor(2 * v), 0, 2 * span - 1), c = (b + 1) * stride + a + 1, s = 2 * u - a, t = 2 * v - b;
       const shade = mix(tall, c, s, t);
       // Tussocks half a metre across, on ground that is lush or worn. A patch
       // thins out and shrinks at its edge instead of ending in a wall.
       const tussock = noise(px * 1.9, pz * 1.9, seed + 811), lush = smoothstep(stand.x, .3, .72);
-      if (chance >= cover * (.38 + .62 * lush) * (1 - .8 * shade)) continue;
+      if (!old && chance >= cover * (.38 + .62 * lush) * (1 - .8 * shade)) continue;
       const height = tallest * (.42 + .58 * lush) * (.5 + .5 * cover) * (.56 + .44 * tussock) * (.72 + .28 * growth);
       this.roots[i] = count;
-      this.plant.setXYZW(count, px, pz, height, phase);
+      if (old) this.plant.set(old.plant, 4 * count); else this.plant.setXYZW(count, px, pz, height, phase);
       this.track.setXYZW(count, 0, 0, 0, 0);
       this.blood.setXYZW(count, 0, 0, 0, 0);
       this.shelter.setXYZW(count, mix(thick, c + 1, s, t), mix(thick, c + stride, s, t), mix(thick, c - 1, s, t), mix(thick, c - stride, s, t));
-      this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
+      if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
       count++;
     }
     this.geometry.instanceCount = count;
@@ -125,11 +145,29 @@ class LawnTile {
 }
 
 export class LawnGrid {
-  readonly tiles = new Map<string, LawnTile>();
+  readonly tiles = new Map<number, LawnTile>();
   private readonly spare: LawnTile[] = [];
   private readonly model = clump();
   private readonly box = new T.Box3();
-  constructor(private readonly seed: number, private readonly land: Land) {}
+  private kept?: Map<number, Kept>;
+  // `stands` is false where no tall grass grows for it to make room for.
+  constructor(private seed: number, private readonly land: Land, private readonly stands = true) {}
+
+  // New land, except for one clearing. The tiles grow again when next needed.
+  reseed(seed: number, area: Clearing) {
+    this.seed = seed;
+    this.kept = new Map();
+    for (const [name, tile] of this.tiles) {
+      if (this.distance(tile.x, tile.z, area.x, area.z) <= area.radius + 1.2) this.kept.set(name, tile.keep(area));
+      this.retire(name, tile);
+    }
+  }
+  private retire(name: number, tile: LawnTile) {
+    this.tiles.delete(name);
+    tile.geometry.instanceCount = 0;
+    if (tile.mesh) tile.mesh.visible = false;
+    this.spare.push(tile);
+  }
 
   private bounds(i: number, j: number, pad: number) {
     this.box.min.set(i * span - pad, groundY, j * span - pad);
@@ -145,16 +183,11 @@ export class LawnGrid {
     const cx = Math.floor(x / span), cz = Math.floor(z / span);
     const wanted = (i: number, j: number) => Math.max(Math.abs(i - cx), Math.abs(j - cz)) <= near ||
       (!!view && this.distance(i, j, x, z) < lawnRange.end && view.intersectsBox(this.bounds(i, j, 3)));
-    for (const [name, tile] of this.tiles) if (!wanted(tile.x, tile.z)) {
-      this.tiles.delete(name);
-      tile.geometry.instanceCount = 0;
-      if (tile.mesh) tile.mesh.visible = false;
-      this.spare.push(tile);
-    }
+    for (const [name, tile] of this.tiles) if (!wanted(tile.x, tile.z)) this.retire(name, tile);
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land);
+      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)));
       this.tiles.set(key(i, j), tile);
     }
   }
@@ -205,6 +238,12 @@ export class LawnGrid {
     });
   }
 
+  // Part the blades along a sword that lies or stands in them.
+  private readonly along = new T.Vector3();
+  bedBlade(grip: T.Vector3, tip: T.Vector3, weight: number, now: number) {
+    for (let i = 0; i <= 6; i++) this.press(this.along.lerpVectors(grip, tip, i / 6), 0, 0, .42, .9 * weight, now);
+  }
+
   // Blood reaches the ground here. A flying drop speckles the blades it falls
   // through. A drip adds its deposit to a pool, which soaks them from below.
   bleed(at: T.Vector3, radius: number, deposit: number, now: number, pigment: BloodPigment = "red") {
@@ -227,10 +266,10 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     defines: { OUTER_END: lawnRange.outer.toFixed(1), FADE: lawnRange.fade.toFixed(1), FIELD_END: lawnRange.end.toFixed(1), LAWN_HEIGHT: tallest.toFixed(3), CANOPY_MAX: (canopySize - 1).toFixed(1) },
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
-      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, focus: { value: new T.Vector2() } },
+      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, focus: { value: new T.Vector2() } },
     vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
     #include <fog_pars_vertex>
-    uniform float time, shadowSpan;
+    uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform sampler2D figureMask, canopyLight;
     struct Fairy { vec3 position,amber; vec4 halo,bend; };
@@ -306,8 +345,8 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.
       float luck=fract(own*17.31), dried=max(0.,time-blood.z);
-      float hit=smoothstep(luck*.92,luck*.92+.12,blood.x);
-      gore=vec4(h,.42+.5*fract(own*53.7),hit*(.20+.50*blood.x),blood.y*(.45+.75*luck));
+      float hit=smoothstep(luck*.92,luck*.92+.12,blood.x*stainOpacity);
+      gore=vec4(h,.42+.5*fract(own*53.7),hit*(.20+.50*blood.x),stainOpacity*blood.y*(.45+.75*luck));
       // It glistens at first, then darkens as it dries.
       float wet=1.-smoothstep(1.,14.,dried);
       vec3 pigment=blood.w>.5 ? mix(vec3(.003,.050,.046),vec3(.006,.20,.18),.25+.75*wet)
@@ -330,7 +369,6 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
   });
 }
 
-// It takes the place of the sparse tufts. Hidden, it gives them back.
 export class Lawn {
   readonly root = new T.Group();
   readonly grid: LawnGrid;
@@ -340,28 +378,30 @@ export class Lawn {
   private readonly view = new T.Frustum();
   private readonly projection = new T.Matrix4();
 
-  constructor(private readonly ground: ReturnType<typeof createGround>, seed: number, shadows: FigureShadows) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, seed: number, shadows: FigureShadows, stands: boolean) {
     this.canopyLight.minFilter = this.canopyLight.magFilter = T.LinearFilter;
     this.canopyLight.needsUpdate = true;
     this.material = lawnMaterial(shadows, ground.hatch, ground.canvasClearing, this.canopyLight);
-    this.grid = new LawnGrid(seed, ground);
+    this.grid = new LawnGrid(seed, ground, stands);
     this.root.name = "Short grass";
     this.root.position.y = groundY;
-    this.show(true);
   }
-  show(on: boolean) {
-    this.root.visible = on;
-    this.ground.turf.mesh.visible = !on;
-    this.ground.undergrowth.z = Number(on);
+  // The night after a death washes it clean.
+  fadeBlood(amount: number) {
+    const opacity = this.material.uniforms.stainOpacity;
+    if (amount === 1 && opacity.value > 0) for (const { blood } of this.grid.tiles.values()) {
+      blood.array.fill(0);
+      blood.needsUpdate = true;
+    }
+    opacity.value = 1 - amount;
   }
   update(player: T.Vector3, time: number, camera: T.PerspectiveCamera) {
-    if (!this.root.visible) return;
     camera.updateMatrixWorld();
     this.view.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.grid.stream(player.x, player.z, this.view);
     this.grid.draw(this.root, this.material, player.x, player.z, this.view);
     const { undergrowth, understory } = this.ground, { light } = this;
-    undergrowth.setX(player.x).setY(player.z);
+    undergrowth.set(player.x, player.z);
     // The bottom row of the bake is what filters through to the soil.
     const up = clamp(dayNight.uniform.value.direction.y, 0, 1) * (canopySize - 1), cell = Math.min(canopySize - 2, Math.floor(up));
     understory.set(lerp(light[2 * cell], light[2 * cell + 2], up - cell), light[1]).divideScalar(255);
@@ -369,7 +409,6 @@ export class Lawn {
     this.material.uniforms.time.value = time;
   }
   dispose() {
-    this.show(false);
     this.root.removeFromParent();
     this.grid.dispose();
     this.material.dispose();

@@ -59,25 +59,23 @@ export class FigureShadows {
       }
     }
     this.casters.background = new THREE.Color(0);
-    for (const name of ["ground", "dead grass"]) {
-      const mesh = scene.getObjectByName(name) as THREE.Mesh;
-      const material = mesh.material as THREE.MeshBasicMaterial;
-      const prepareSurface = material.onBeforeCompile.bind(material);
-      const surfaceKey = material.customProgramCacheKey();
-      material.customProgramCacheKey = () => surfaceKey + "|figure-shadow";
-      material.onBeforeCompile = (shader, renderer) => {
-        prepareSurface(shader, renderer);
-        Object.assign(shader.uniforms, this.receiverUniforms);
-        shader.vertexShader = 'varying vec3 shadowWorld;\n' + shader.vertexShader.replace(
-          '#include <project_vertex>', `#include <project_vertex>
-          vec4 receiver = vec4(transformed,1.);
-          #ifdef USE_INSTANCING
-            receiver = instanceMatrix * receiver;
-          #endif
-          shadowWorld = (modelMatrix * receiver).xyz;`);
-        shader.fragmentShader = "#define FIGURE_MASK\n" + shader.fragmentShader;
-      };
-    }
+    const mesh = scene.getObjectByName("ground") as THREE.Mesh;
+    const material = mesh.material as THREE.MeshBasicMaterial;
+    const prepareSurface = material.onBeforeCompile.bind(material);
+    const surfaceKey = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => surfaceKey + "|figure-shadow";
+    material.onBeforeCompile = (shader, renderer) => {
+      prepareSurface(shader, renderer);
+      Object.assign(shader.uniforms, this.receiverUniforms);
+      shader.vertexShader = 'varying vec3 shadowWorld;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>', `#include <project_vertex>
+        vec4 receiver = vec4(transformed,1.);
+        #ifdef USE_INSTANCING
+          receiver = instanceMatrix * receiver;
+        #endif
+        shadowWorld = (modelMatrix * receiver).xyz;`);
+      shader.fragmentShader = "#define FIGURE_MASK\n" + shader.fragmentShader;
+    };
   }
 
   private readonly shadowPrograms = new Map<string, THREE.ShaderMaterial>();
