@@ -26,6 +26,7 @@ import { Archer, ArcherBow, arena, Attacking, Beast, BeastStride, enemies, Enemy
   Reeling, Run, SpawnBag, BossStory, Study, Velocity, Wave, Wounded, type AttackChoice } from "./schema";
 import { shootArrow, throwRock, type ShotCues, type ShotKind } from "./shots";
 import { now, pass } from "./time";
+import { enemyDamageScale, enemyPaceBonus } from "../waves";
 import { fixture } from "./waves";
 import { wood } from "./wood";
 
@@ -225,7 +226,7 @@ export function addEnemy(form: number, x: number, z: number, heavyOpener = false
   if (form === jackalForm && !Archer.free) return 0;
   const e = spawn(enemies);
   if (!e) return 0;
-  const { number } = Wave.of(arena), species = bestiary[form], hits = hitsBySize[species.sizeClass];
+  const { number } = Wave.of(arena), species = bestiary[form], hits = hitsBySize[species.sizeClass], eased = !!fixture().campaign;
   giveLuck(e, Run.of(arena).seed, serial(e));
   const at = Position.add(e).at.set(x, 0, z), prey = toward ?? place(nearest(living.fighters.list(), at));
   Facing.add(e, { yaw: heading(prey.x - x, prey.z - z) });
@@ -233,10 +234,10 @@ export function addEnemy(form: number, x: number, z: number, heavyOpener = false
   Health.add(e, { left: hits, most: hits });
   Enemy.add(e, {
     form, variant: form + bestiary.length * Math.floor(roll(e) * 200),
-    damage: Math.round(species.damage * (1 + Math.min(.6, Math.max(0, number - 1) * .03))),
+    damage: Math.round(species.damage * enemyDamageScale(number, eased)),
     timer: .65 + roll(e), attackSide: roll(e) < .5 ? 1 : -1,
     ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(roll(e) * (form === 0 ? 3 : 4)),
-    pace: species.pace + Math.min(2, number * .05),
+    pace: species.pace + enemyPaceBonus(number, eased),
   });
   Beast.add(e);
   if (form === jackalForm) Archer.add(e);

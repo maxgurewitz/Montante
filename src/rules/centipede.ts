@@ -47,11 +47,12 @@ export const livingCentipede = () => Health.has(original) && Pack.has(centipede)
 export const centipedeIn = () => Pack.has(centipede) ? centipedeRig() : undefined;
 
 // It looks along +Z, so `heading` points from it to its prey. `seconds` is how
-// long the walk and the stare should take together.
-export function raiseCentipede(at: Vector3, heading: number, seconds?: number) {
+// long the walk and the stare should take together. `strength` is the share of
+// its full power that it has.
+export function raiseCentipede(at: Vector3, heading: number, seconds?: number, strength = 1) {
   const rig = centipedeRig();
   BossStory.of(arena).burstAge = 0;
-  rig.raise(at, heading, seconds);
+  rig.raise(at, heading, seconds, strength);
   posed(centipede, rig.joints);
   return rig;
 }

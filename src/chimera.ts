@@ -103,7 +103,7 @@ type Leg = LegBones & ChimeraLeg;
 export class Chimera {
   static readonly entryDistance=stareDistance+5;
   readonly size = 1.8;
-  readonly maximum = headProfiles.reduce((sum,{hp})=>sum+hp,0);
+  get maximum() { return this.mind.strength*headProfiles.reduce((sum,{hp})=>sum+hp,0); }
   readonly root = new T.Group();
   readonly bones: { node: T.Group }[] = [];
   // The root, then every joint in the order it was built. The bare and the
@@ -134,6 +134,8 @@ export class Chimera {
     if (attackHead===Lion && move==="bite") return lionBite;
     return attackHead===Lion && move==="sweep" ? wideSweep : headProfiles[attackHead];
   }
+  // A weaker beast leaves longer openings. Its tells keep their timing.
+  private get restSeconds() { return this.attackProfile.rest/this.mind.strength; }
   private get heavyAttack() {
     const {attackHead,move}=this.mind;
     if (attackHead===Ram) return heavyAttacks.charge;
@@ -311,15 +313,16 @@ export class Chimera {
 
   // ---- Coming into the game, and from one tick to the next
   // A performed entrance ends with the roar, so many seconds from now.
-  raise(at:T.Vector3,yaw:number,entranceSeconds?:number) {
+  raise(at:T.Vector3,yaw:number,entranceSeconds?:number,strength=1) {
     for(const table of [Position,Facing,Mind,Tactics,Legs,RamNeck,Spine,Flinching,Claw,ChimeraPose]) table.add(chimera);
     for(const table of [ChimeraEntrance,Bounding,ChimeraBlow]) table.remove(chimera);
     for(const i of headIds) {
-      const {hp}=headProfiles[i];
+      const hp=strength*headProfiles[i].hp;
       Hanging.remove(headAt(i));
       Health.add(headAt(i),{left:hp,most:hp});
       PartOf.set(headAt(i),chimera);
     }
+    this.mind.strength=strength;
     this.mind.left=this.maximum;
     this.mind.since=now;
     this.joints.forEach((node,i)=>{
@@ -459,7 +462,8 @@ export class Chimera {
     const center=this.body.getWorldPosition(v());
     if(center.distanceToSquared(from)<best && inArc(center)) return center;
   }
-  private playerHit(damage: number) {
+  private playerHit(fullDamage: number) {
+    const damage=fullDamage*this.mind.strength;
     const {mind}=this;
     mind.hit = true;
     const yaw = mind.attackHead === Serpent ? mind.gazeYaw : this.root.rotation.y;
@@ -521,7 +525,7 @@ export class Chimera {
     const suspension = Math.sin(beat-0.85)*running;
     const rock = Math.cos(beat-0.85)*running;
     const rest = mind.state === "rest";
-    const settle = rest ? 1-ease(mind.timer,0.09,this.attackProfile.rest*0.85) : 0;
+    const settle = rest ? 1-ease(mind.timer,0.09,this.restSeconds*0.85) : 0;
     const breath = Math.sin(this.time*2.3);
     const lion = driver===Lion;
     const swipe = lion && mind.move==="swipe";
@@ -1163,7 +1167,7 @@ export class Chimera {
     const diff = target-this.root.rotation.y, facing=Math.cos(diff);
     const exposedRear = !this.hasHead(Serpent) && dist<7.4 && facing<-.18;
     tactics.observe(dt,player,p,posture,exposedRear,playerYaw);
-    const recovering=mind.state==="rest" && mind.timer>=def.rest*.78;
+    const recovering=mind.state==="rest" && mind.timer>=this.restSeconds*.78;
     if (targetAlive && !this.entrance && mind.stagger===0 && (mind.state==="stalk" || recovering)) {
       const kind=tactics.chooseLeap(dist,facing,recovering,this.hasHead(Lion),this.hasHead(Serpent));
       if(kind) this.beginLeap(kind,player);
@@ -1208,7 +1212,7 @@ export class Chimera {
         p.x -= Math.sin(facing)*pace*dt;
         p.z -= Math.cos(facing)*pace*dt;
       }
-      if (mind.timer>(posture==="recovery" ? .53 : .75) && choice!==undefined) {
+      if (mind.timer>(posture==="recovery" ? .53 : .75)/mind.strength && choice!==undefined) {
         mind.attackHead=choice;
         if(choice===Serpent) {
           mind.serpentAim.copy(this.root.worldToLocal(tactics.predict(player,.18,.63))).setY(0).clampLength(.45,2.85);
@@ -1309,7 +1313,7 @@ export class Chimera {
         mind.state = "rest";
         mind.timer = 0;
       }
-    } else if (mind.state === "rest" && mind.timer >= def.rest) {
+    } else if (mind.state === "rest" && mind.timer >= this.restSeconds) {
       mind.state = "stalk";
       mind.timer = 0;
     }

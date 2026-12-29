@@ -27,10 +27,11 @@ const minimumLength=4, maxBodies=crawlers.size, segmentCount=rings.size, jointLi
 const elderSize=1.14;
 const originalHits=8, childHits=2;
 // Each remaining fork costs two limbs and adds one child. The original
-// head keeps its own health when a new branch is split from its body.
-function vitality(length:number,original:boolean) {
+// head keeps its own health when a new branch is split from its body. Only
+// that head is weaker in an early fight: the forks follow from the rings.
+function vitality(length:number,original:boolean,strength=1) {
   const forks=length/minimumLength-1;
-  return (2+childHits)*forks+(original ? originalHits : childHits);
+  return (2+childHits)*forks+(original ? Math.round(originalHits*strength) : childHits);
 }
 // The death cry plays at its baked rate. Keep the same timeline when
 // audio is muted, loading or unavailable, without waiting on a callback.
@@ -191,7 +192,7 @@ export class CentipedeBoss {
   private readonly crawlers:readonly Crawler[];
   // Everyone in the fight, living and dead, in order of birth.
   readonly bodies:Crawler[]=[];
-  readonly maximum=vitality(segmentCount,true);
+  get maximum() {return vitality(segmentCount,true,this.mind.strength);}
   readonly size=1.52;
   private readonly mind=Pack.of(centipede);
   readonly deathPosition=this.mind.deathAt;
@@ -235,8 +236,8 @@ export class CentipedeBoss {
   }
 
   // `seconds` is how long the walk and the stare take together.
-  raise(entry:T.Vector3,heading:number,seconds?:number) {
-    Pack.add(centipede);
+  raise(entry:T.Vector3,heading:number,seconds?:number,strength=1) {
+    Pack.add(centipede).strength=strength;
     CentipedeEntrance.add(centipede).walkSeconds=seconds && seconds-stareDuration;
     const {id}=this.crawlers[0];
     CrawlerBody.add(id,{scale:elderSize});
@@ -592,13 +593,13 @@ export class CentipedeBoss {
     const lashSide=kind==="lash" ? Math.sign(delta(b.back.yaw+PI,bearing(b.back.pos,player))) : 0;
     Lunging.add(b.id,{kind,windup:tempo[kind].windup,target:player,lashSide});
     // Count from the windup so an interrupted bite cannot immediately restart.
-    if(kind==="pincers")b.row.pincerRest=tempo.pincers.repeatAfter;
+    if(kind==="pincers")b.row.pincerRest=tempo.pincers.repeatAfter/mind.strength;
     if(kind==="charge") {
       b.row.chargeRest=7;
       mind.chargeUsed=true;
     }
     fx.centipedeSound("hiss",kind==="pincers" || kind==="charge" ? b.head.mouth : b.tail.tip);
-    mind.nextAttack=mind.time+1.52-.068*Math.max(0,mind.formation.size-1);
+    mind.nextAttack=mind.time+(1.52-.068*Math.max(0,mind.formation.size-1))/mind.strength;
   }
 
   private steer(b:Crawler,player:T.Vector3,dt:number) {
@@ -864,7 +865,7 @@ export class CentipedeBoss {
       if(flat(touch,player)>chargeHalfWidth)return;
       a.spent=true;
       return {source:b.head.skull,direction:new T.Vector2(sin(b.front.yaw),cos(b.front.yaw)),
-        damage:31*b.damageScale,weight:heavyAttacks.charge};
+        damage:31*b.damageScale*this.mind.strength,weight:heavyAttacks.charge};
     }
     if(a.spent || phase<(lash ? .35 : .48) || phase>1.25)return;
     const sting=a.kind!=="pincers";
@@ -898,7 +899,7 @@ export class CentipedeBoss {
       direction.set(p.x-prev.x,p.z-prev.z).normalize();
     }
     return {source,direction,
-      damage:(sting ? 26 : 19)*b.damageScale,
+      damage:(sting ? 26 : 19)*b.damageScale*this.mind.strength,
       weight:sting ? heavyAttacks.acid : bossStagger};
   }
 
@@ -1023,8 +1024,8 @@ export class CentipedeBoss {
       if(a.age>windup+thrust+recover){
         // Preserve the usual retreat and wait before a different attack.
         // Chained bites use their own clock from the start of the windup.
-        if(a.kind==="pincers")b.row.biteRecovery=1.11;
-        else b.row.cooldown=1.11;
+        if(a.kind==="pincers")b.row.biteRecovery=1.11/mind.strength;
+        else b.row.cooldown=1.11/mind.strength;
         Lunging.remove(b.id);
       }
     }

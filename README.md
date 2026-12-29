@@ -138,7 +138,7 @@ The camera follows the pursuer. Each turn starts with at least three seconds bef
 
 Cuts leave open wounds in the shell that stay with each ring through a split. Listen for rising squeals mixed with the hisses. A dying child convulses, sprays blue-green ichor and bursts as its short cry ends. Children still alive when the original dies burst with it at the end of its longer cry.
 
-The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
+The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless. [Practice against a lone vulture](https://maxgurewitz.github.io/Montante/qa/?fixture=turkey-vulture).
 
@@ -200,7 +200,7 @@ Holding the movement stick out builds from a walk to a 7.5 m/s sprint. Short win
 
 Enemies telegraph their attacks. Step out of reach during the windup, then close the distance as the blade swings. After a wave, the fairy touches your shoulder and restores up to 12 health, or up to 36 if a boss comes next. Defeating a boss refills your vitality completely. You can keep moving while she heals you. The camera follows the lift keeper while you browse. Choosing a reward returns camera control to you as you walk over to collect it.
 
-Later waves bring larger packs and quicker pursuit. Defeating the first Chimera unlocks Minotaurs and jackal archers for the rest of that run. Defeating the first Centipede unlocks turkey vultures. You can face up to one vulture, one jackal and three monkeys at the same time. Each species has its own limit.
+Later waves bring larger packs, harder blows and quicker pursuit. A run opens gently: two enemies at a time on wave one, up to nine from wave eleven. The first boss has 70% of its full strength, and each boss after it gains 10% until the fourth. Weaker bosses have less health, hit more softly and pause longer between attacks. Fixtures other than co-op skip this easing. The curves are in `src/waves.ts`. Defeating the first Chimera unlocks Minotaurs and jackal archers for the rest of that run. Defeating the first Centipede unlocks turkey vultures. You can face up to one vulture, one jackal and three monkeys at the same time. Each species has its own limit.
 
 ## World and rendering
 

@@ -4,7 +4,7 @@ import { CentipedeBoss } from "../centipede";
 import { Chimera } from "../chimera";
 import type { Checkpoint } from "../checkpoint";
 import { entranceSeconds } from "../fordTiming";
-import { isBossWave, waveHealTarget } from "../waves";
+import { aliveAtOnce, bossStrength, isBossWave, packSize, waveHealTarget } from "../waves";
 import { centipedeIn, dismissCentipede, elderVictoryDelay, livingCentipede, raiseCentipede } from "./centipede";
 import { chimeraRig, dismissChimera, livingChimera, raiseChimera } from "./chimera";
 import { fx } from "./effects";
@@ -30,6 +30,7 @@ export interface RunCues {
 
 const entry = new Vector3(), beyond = new Vector3();
 export const fixture = () => fixtureOf(Study.of(arena).fixture as FixtureId | undefined);
+const aliveLimit = () => aliveAtOnce(Wave.of(arena).number, !!fixture().campaign);
 
 // Nobody is left to fight on.
 export function runLost() {
@@ -76,19 +77,20 @@ export function nextWave(staged = false, lead = 0) {
     return;
   }
   const drilling = first && scene.drill !== undefined, story = BossStory.of(arena);
-  wave.queued = drilling ? 1 : 3 + 2 * (wave.number - 1);
+  wave.queued = drilling ? 1 : packSize(wave.number);
   wave.spawnDelay = .4;
   const walkIn = scene.campaign ? entranceSeconds : undefined;
   if (isBossWave(wave.number)) {
     wave.queued = 0;
+    const strength = bossStrength(wave.number, !!scene.campaign);
     if ((scene.id === "centipede" && first) || story.last === "chimera") {
       const yaw = bossEntrance(entry, 3.3, CentipedeBoss.entryDistance, false);
       // The centipede's face looks along local +Z, opposite the Chimera rig.
-      raiseCentipede(entry, yaw - Math.PI, walkIn);
+      raiseCentipede(entry, yaw - Math.PI, walkIn, strength);
     } else if (scene.id === "boss-reward" && first) stageAftermath();
     else {
       const yaw = bossEntrance(entry, 4 * chimeraRig().size, Chimera.entryDistance);
-      raiseChimera(entry, yaw, walkIn);
+      raiseChimera(entry, yaw, walkIn, strength);
     }
   }
   // New runs stage wave one for the HUD. Its pack arrives after the keeper leaves.
@@ -104,7 +106,7 @@ export function nextWave(staged = false, lead = 0) {
 }
 export function spawnFirstPack() {
   const wave = Wave.of(arena);
-  for (let i = 0, n = Math.min(wave.queued, 3); i < n; i++) if (spawnEnemy()) wave.queued--;
+  for (let i = 0, n = Math.min(wave.queued, 3, aliveLimit()); i < n; i++) if (spawnEnemy()) wave.queued--;
 }
 // The Chimera has just fallen, in view and clear of the oak on the left.
 function stageAftermath() {
@@ -170,7 +172,7 @@ export function advanceWave(dt: number) {
   }
   if (wave.queued > 0) {
     wave.spawnDelay -= dt;
-    if (wave.spawnDelay <= 0 && living.enemies.count < Math.min(9, wave.number + 3)) {
+    if (wave.spawnDelay <= 0 && living.enemies.count < aliveLimit()) {
       if (spawnEnemy()) wave.queued--;
       wave.spawnDelay = .8;
     }

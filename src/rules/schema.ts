@@ -291,7 +291,7 @@ const chain = (links: number) => ({ points: fixed(vec3(), links + 1), velocities
 // Each head has its own Health and is PartOf the Chimera, which dies with the
 // last of them. They also share one body: when `left` runs out, all three fall.
 export class ChimeraMind extends struct({
-  left: num(), since: num(),
+  left: num(), since: num(), strength: num(1),
   state: choice("stalk", "wind", "rush", "rest", "disengage", "sidestep"), timer: num(),
   attackHead: tiny(), move: choice(...lionMoves), hit: flag(), partnerHit: flag(), lead: sign(),
   chargeYaw: num(), chargePace: num(1), serpentSide: sign(), serpentAim: vec3(0, 0, -2.4),
@@ -358,7 +358,7 @@ export class PackMind extends struct({
   time: num(), nextAttack: num(), hunter: entity(), huntRemaining: num(), chargeDelay: num(3), chargeUsed: flag(),
   // The living crawlers in the order they stand around their prey.
   formation: members(crawlers.size), regroup: flag(),
-  nextClack: num(), deathAt: vec3(),
+  nextClack: num(), deathAt: vec3(), strength: num(1),
 }) {}
 export const Pack = component("CentipedePack", PackMind, centipedes);
 export const CentipedeEntrance = component("CentipedeEntrance", struct({

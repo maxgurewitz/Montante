@@ -43,12 +43,13 @@ export function livingChimera() {
 }
 
 // `entranceSeconds` is how long the walk, the stare and the roar should take
-// together. Left out, it walks until it is near enough.
-export function raiseChimera(at: Vector3, yaw: number, entranceSeconds?: number) {
+// together. Left out, it walks until it is near enough. `strength` is the share
+// of its full health and damage that it has.
+export function raiseChimera(at: Vector3, yaw: number, entranceSeconds?: number, strength = 1) {
   dismissChimera();
   spawn(chimeras);
   const rig = chimeraRig();
-  rig.raise(at, yaw, entranceSeconds);
+  rig.raise(at, yaw, entranceSeconds, strength);
   posed(chimera, rig.joints);
   return rig;
 }
