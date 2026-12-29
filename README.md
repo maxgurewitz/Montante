@@ -6,7 +6,7 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
-Your run is saved in the browser at the start of each wave and after each boss. If you reload or close the page, choose **Continue** to resume from there. Dying or starting a new game clears the save.
+Your run is saved in the browser every few seconds, and whenever you pause or leave. If you reload or close the page, it opens again at that very moment, stopped until you choose **Continue**. After an update of the game, or if that copy can't be used, the run continues from the start of the wave instead. Dying or starting a new game clears the save.
 
 [Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
 
@@ -40,7 +40,7 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 ### Playing the game from a script
 
-`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page and checks that the run continues. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/coop.mjs shots 5 5` starts one at a boss, `tools/qa/falls.mjs both` checks falling, reviving and restarting, and `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
+`tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page in the middle of the fight and checks that the run goes on from there. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/coop.mjs shots 5 5` starts one at a boss, `tools/qa/falls.mjs both` checks falling, reviving and restarting, and `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
 `tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both hold exactly the same game and that no enemy appeared on either screen. The third argument sets the network delay in milliseconds, and the fourth loses one packet in so many. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. Build the room server first. `server/target/release/montante-load <process id of a running server> 200` fills 200 rooms with pretend players in real time and reports what each one costs.
 
@@ -150,9 +150,9 @@ Open [Tan breeches & riding boots](https://maxgurewitz.github.io/Montante/qa/?fi
 
 When aiming behind you in normal play, the fighter steps under the raised sword, cuts across the target and finishes facing it.
 
-In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run in this tab. **Resume game** continues it. Selecting a new scenario asks you to confirm before replacing a suspended run.
+In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run. **Continue** takes it up again. Selecting a new scenario asks you to confirm before replacing a suspended run.
 
-Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter wears a bone cloak and hood and has an amber fairy. Their Feather cloak is white instead of raven black. Each fighter has their own lift and gifts. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. The run ends when both are down. It's saved between waves, and **Continue** on the main menu picks it up again after a reload. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
+Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter wears a bone cloak and hood and has an amber fairy. Their Feather cloak is white instead of raven black. Each fighter has their own lift and gifts. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
