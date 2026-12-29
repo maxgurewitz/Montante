@@ -53,7 +53,7 @@ export const bestiary = [
     hip: 1.57,
     pitch: -0.17,
     attackTime: 1.32,
-    lunge: 5.2,
+    lunge: 3.1,
   },
   {
     species: "wolf",
@@ -147,7 +147,9 @@ export const enemyWindupScale = 2/3;
 export const meleeAttacks = [
   { reach:1.8, radius:.49, strength:1, open:.445, range:7.4, windup:.45 },
   { reach:1.65, radius:.43, strength:.84, open:.39, range:4.1, windup:.38 },
-  { reach:1.05, radius:.35, strength:.92, open:.54, range:5, windup:.38 },
+  // The ram strikes with its brow alone, once the neck begins to whip. The rush
+  // is quick, so a narrow blow leaves time to step aside.
+  { reach:1.64, radius:.18, strength:.92, open:.60, range:4.2, windup:.38 },
   { reach:1.42, radius:.36, strength:.83, open:.52, range:6.2, windup:.34 },
   { reach:1.35, radius:.32, strength:.62, open:.45, range:4.2, windup:.32 },
   { reach:.87, radius:.24, strength:.55, open:.35, range:2.9, windup:.29 },
@@ -247,9 +249,9 @@ export function strikeBeat(form: number, cycle: number) {
 const leapPush=.065, leapBrake=.09, driveSpeed=2/3;
 export const meleeTiming=meleeAttacks.map((_,form)=>{
   const {releaseAt,contactAt,recoverAt}=bestiary[form];
-  const leap=form===2 || form===3 || form===monkeyForm;
-  const start=leap ? releaseAt-leapPush : releaseAt;
-  const end=leap ? recoverAt+leapBrake : form===0 ? 1 : contactAt+.05;
+  const leap=form===3 || form===monkeyForm, early=leap || form===ramForm;
+  const start=early ? releaseAt-leapPush : releaseAt;
+  const end=early ? recoverAt+leapBrake : form===0 ? 1 : contactAt+.05;
   const beats=form===4 ? hyenaBeats : [0,1];
   const windows=beats.slice(0,-1).map((at,i)=>{
     const span=beats[i+1]-at;
@@ -258,7 +260,7 @@ export const meleeTiming=meleeAttacks.map((_,form)=>{
   const push=windows[0].from;
   const release=beats[1]*releaseAt;
   return {leap,end,windows,plant:push*.78,push,release,
-    unplant:leap ? release : release+beats[1]*(contactAt-releaseAt)*.38};
+    unplant:early ? release : release+beats[1]*(contactAt-releaseAt)*.38};
 });
 
 // Only spend the part of this tick inside [from,to] at the adjusted rate.
@@ -286,12 +288,21 @@ export function advanceMelee(form:number,previous:number,dt:number,heavyExtra=0)
   return next;
 }
 
+// The ram's rush: a quick push, an even run and an abrupt stop as it hits.
+export function buttDrive(cycle: number) {
+  const { contactAt } = bestiary[ramForm], { push } = meleeTiming[ramForm];
+  const t = Math.min(1, Math.max(0, (cycle - push) / (contactAt - push))), ramp = .34, brake = .16;
+  const start = Math.min(t, ramp), stop = Math.max(0, t - 1 + brake);
+  return (start * start / (2 * ramp) + Math.max(0, t - ramp) - stop * stop / (2 * brake)) / (1 - (ramp + brake) / 2);
+}
+
 export function attackTravel(form: number, cycle: number) {
   const { beat, phase, count } = strikeBeat(form, cycle);
   const species = bestiary[form];
   const {leap,end}=meleeTiming[form];
   let drive: number;
-  if (leap) {
+  if (form === ramForm) drive = buttDrive(phase);
+  else if (leap) {
     // Integrate a short grounded push, constant airborne velocity, then
     // braking over the landing foot. Position and speed agree at liftoff.
     const push = leapPush,

@@ -10,10 +10,9 @@ import { num, readRow, table } from "./columns";
 import type { Entity } from "./ecs";
 import { everyFighter } from "./fighter";
 import { heading, turnTo } from "./footing";
-import { fixtureOf } from "./fixtures";
 import { posed } from "./posing";
-import { arena, Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
-  Stomp, Study, Throw, Wounded } from "./schema";
+import { Archer, Attacking, Backhand, Beast, Bomb, Bow, enemies, Enemy, Facing, flying, living, Melee, Position, Reeling, Spit,
+  Stomp, Throw, Wounded } from "./schema";
 import { now, pass, step } from "./time";
 
 // The bodies of the enemies: from their columns to the table of joints.
@@ -37,8 +36,6 @@ export const isPosed = (e: Entity) => posedIn[e] === pass;
 // Animals of a kind don't breathe together.
 export const poseTime = (e: Entity) => now + Enemy.variant[e] * .7;
 export const moveOf = (e: Entity): JackalMove | undefined => Bow.has(e) ? "bow" : Backhand.has(e) ? "backhand" : Stomp.has(e) ? "stomp" : undefined;
-// A trial: only its own fixture has rams that keep their hooves down.
-export const buttsHead = (e: Entity) => Enemy.form[e] === ramForm && !!fixtureOf(Study.fixture.of(arena)).butts;
 export const isHeavy = (e: Entity) => Spit.has(e) || (Melee.has(e) && Melee.heavy.of(e) !== undefined);
 // The bill follows the spray, off the line of the shoulders.
 const billYaw = (e: Entity) => turnTo(Facing.yaw[e], heading(Spit.aim.x[e] - Position.x[e], Spit.aim.z[e] - Position.z[e]));
@@ -64,7 +61,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.move = moveOf(e);
   moment.aim = Bow.has(e) ? Bow.aim.at(e) : undefined;
   moment.recoil = recoilOf(e);
-  moment.butt = Melee.has(e) && buttsHead(e) ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
+  moment.butt = Melee.has(e) && Enemy.form[e] === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
   return moment;
 }
 

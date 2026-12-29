@@ -16,8 +16,6 @@ export interface Fixture {
   quiet?: true;
   // The first wave is one of these alone.
   drill?: number;
-  // Rams lower their horns and charge on foot, where they otherwise leap.
-  butts?: true;
   // The same encounter comes back at the same hour.
   repeats?: true;
   stand?: readonly [x: number, z: number];
@@ -41,7 +39,7 @@ export const fixtures = [
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, bare: true, gifts: ["berserker-armbands"] },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1, bare: true, drill: 0 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, bare: true, drill: monkeyForm },
-  { id: "ram-headbutt", label: "Ram headbutt", wave: 1, bare: true, drill: ramForm, butts: true, repeats: true, stand: besideOak },
+  { id: "ram-headbutt", label: "Ram headbutt", wave: 1, bare: true, drill: ramForm, repeats: true, stand: besideOak },
   { id: "turkey-vulture", label: "Turkey vulture · acid stream", wave: 2, bare: true, drill: vultureForm, stand: besideOak },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, bare: true, drill: jackalForm, gifts: ["feather-cloak"] },
 ] as const satisfies readonly Fixture[];

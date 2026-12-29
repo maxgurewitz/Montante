@@ -30,16 +30,18 @@ test("a planted warning precedes the first push and cannot deal damage",()=>{
 
 test("each advancing melee pose runs at two thirds speed, with normal recovery",()=>{
   for(const form of meleeAttacks.keys()){
-    const {species,attackTime}=bestiary[form],{plant,push}=meleeTiming[form];
+    const {species,attackTime,contactAt}=bestiary[form],{plant,push,end}=meleeTiming[form];
     let rushes=0, moving=false;
     for(let i=0;i<1000;i++){
       const t=(i+.5)/1000, step=.00001;
       const advances=attackTravel(form,t+step)>attackTravel(form,t);
       if(advances && !moving)rushes++;
       moving=advances;
+      // The ram stops dead on contact, and the blow itself is as slow as its rush.
+      const slowBlow=species==="goat" && t>=contactAt && t<end;
       const rate=(advanceMelee(form,t,step*attackTime)-t)/step;
       if(t>=plant && t<push){assert.ok(rate<.6);continue;}
-      assert.ok(Math.abs(rate-(t<plant ? 1.5 : advances ? 2/3 : 1))<1e-8,`${species} at ${t}`);
+      assert.ok(Math.abs(rate-(t<plant ? 1.5 : advances || slowBlow ? 2/3 : 1))<1e-8,`${species} at ${t}`);
     }
     assert.equal(rushes,species==="hyena" ? 3 : 1);
   }

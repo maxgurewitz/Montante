@@ -1,15 +1,15 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackTravel, bestiary, greatbow, jackalMelee, meleeAttacks, meleeTiming, monkeyThrow, strikeBeat,
+import { acidReleased, attackTravel, bestiary, greatbow, jackalMelee, meleeAttacks, meleeTiming, monkeyThrow, ramForm, strikeBeat,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
 import { trackGreatarrow } from "../greatbow";
 import { advanceAttack, heavyAttacks, stompStagger } from "../heavyAttack";
 import { jackalMeleeTravel } from "../jackalMotion";
-import { buttTravel, ramButt } from "../ramButt";
+import { stumbleTravel } from "../ramButt";
 import { fighterContact, trackAcid } from "../shotMotion";
 import { groundY } from "../world";
 import { emitDrop, openStream } from "./acid";
-import { bodyOf, buttsHead, isHeavy, nextMeleeCycle, strikingSide, tipOf } from "./bodies";
+import { bodyOf, isHeavy, nextMeleeCycle, strikingSide, tipOf } from "./bodies";
 import { Selection, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter } from "./fighter";
@@ -85,8 +85,8 @@ export function advanceAttacks(dt: number) {
     const form = Enemy.form[e], last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
     aimMelee(e, last < meleeTiming[form].release ? dt : (cycle - last) * bestiary[form].attackTime);
     advance(e, cycle);
-    const distance = Attacking.distance[e], missed = !Attacking.hit[e], butts = buttsHead(e);
-    const travel = (at: number) => butts ? buttTravel(at, distance, missed) : distance * attackTravel(form, at);
+    const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
+    const travel = (at: number) => distance * attackTravel(form, at) + (stumbles ? stumbleTravel(at) : 0);
     surge(e, Math.max(0, travel(Attacking.cycle[e]) - travel(last)), dt);
   }
   for (const e of spits) {
@@ -150,12 +150,8 @@ function aimMelee(e: Entity, dt: number) {
   const yaw = heading(dx, dz) + (form === 1 ? Enemy.attackSide[e] * .32 : 0), limit = (steering ? .85 : bull ? 4 : 8) * dt;
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
-  if (buttsHead(e)) {
-    Attacking.distance[e] = clamp(Math.hypot(dx, dz) - ramButt.reach, .12, ramButt.longest);
-    return;
-  }
   const reach = Math.hypot(dx, dz) - meleeAttacks[form].reach;
-  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === 4 ? 1.1 : 1.28), .12, species.lunge) * beat.count;
+  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, species.lunge) * beat.count;
 }
 
 // ---- Once the body has its new pose
@@ -213,7 +209,7 @@ export function releaseAttacks(dt: number) {
 
 // The horn, the jaws, the claws: the body carries the blow.
 function sweepClaws(e: Entity, dt: number) {
-  const form = Enemy.form[e], species = bestiary[form], { strength } = meleeAttacks[form], butts = buttsHead(e), { open, radius } = butts ? ramButt : meleeAttacks[form], yaw = Facing.yaw[e];
+  const form = Enemy.form[e], species = bestiary[form], { open, radius, strength } = meleeAttacks[form], yaw = Facing.yaw[e];
   const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = form === 1 && beat.phase >= .65;
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
@@ -221,7 +217,7 @@ function sweepClaws(e: Entity, dt: number) {
   const count = meleePoints(bodyOf(e), to, strikingSide(e, beat.beat), tail);
   for (let i = 0; i < count; i++) tipOf(e, i, start, from[i]);
   // A swing meant for one fighter can catch both.
-  for (const f of living.standing) for (let i = butts ? count - 1 : 0; i < count; i++) {
+  for (const f of living.standing) for (let i = 0; i < count; i++) {
     if (fighterContact(from[i], to[i], Runner.before.at(f), Position.at(f), tail ? .28 - .015 * i : radius) > 1) continue;
     Attacking.hit[e] = 1;
     strikeHero(f, e, Enemy.damage[e], Position.at(e), yaw, { strength, weight });

@@ -13,10 +13,10 @@ after(() => r?.close());
 
 // One attack from start to finish. With `dodge` the fighter steps aside once
 // the ram has committed to its line.
-function attack(distance, { fixture = "ram-headbutt", dodge = false } = {}) {
+function attack(distance, { dodge = false, ...run } = {}) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 1, players: 1, fixture });
+  r.layRun({ seed: 1, players: 1, fixture: "ram-headbutt", ...run });
   const f = r.fighterAt(0), home = r.Position.at(f).clone(), dt = 1 / 60;
   const e = r.addEnemy(ram, home.x, home.z + distance), frames = [];
   r.Enemy.prey[e] = f;
@@ -30,7 +30,7 @@ function attack(distance, { fixture = "ram-headbutt", dodge = false } = {}) {
     r.poseEnemy(e);
     const rig = r.bodyOf(e), at = joint => joint.getWorldPosition(new Vector3()), points = Array.from({ length: 8 }, () => new Vector3());
     meleePoints(rig, points, 1, false);
-    frames.push({ cycle: r.Attacking.cycle[e], z: r.Position.z[e] - home.z, feet: rig.feet.map(at), head: at(rig.head), horn: points[2],
+    frames.push({ cycle: r.Attacking.cycle[e], z: r.Position.z[e] - home.z, feet: rig.feet.map(at), head: at(rig.head), horn: points[0],
       hands: rig.forearms.map(fore => fore.localToWorld(fore.tip.clone())) });
     r.releaseAttacks(dt);
     if (!hitAt && r.Attacking.has(e) && r.Attacking.hit[e]) hitAt = r.Attacking.cycle[e];
@@ -90,7 +90,8 @@ test("walking aside as the run begins is soon enough", () => {
   }
 });
 
-test("rams still leap everywhere else", () => {
-  const { frames } = attack(3.2, { fixture: "monkey" });
-  assert.ok(frames.some(({ feet }) => feet[0].y > .4 && feet[1].y > .4));
+test("rams lower their horns in an ordinary run too", () => {
+  const { frames, hitAt } = attack(3.2, { fixture: undefined });
+  assert.ok(hitAt >= .60 && hitAt < .66);
+  assert.ok(frames.every(({ feet }) => feet[0].y < .24 || feet[1].y < .24));
 });
