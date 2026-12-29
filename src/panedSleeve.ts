@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bodySurface, gloveCuffPoint, gloveSurface } from "./fittedAnatomy";
+import { gloveCuffPoint, gloveSurface } from "./fittedAnatomy";
 import { lineAt, Surface } from "./heroSurface";
 import { sleeve } from "./sleeveBend";
 import type { Splat } from "./splats";
@@ -20,8 +20,8 @@ const white = new T.Color(snow), shade = new T.Color();
 // Distance down the arm, then the reach outward, toward the body, and fore and
 // aft. Two puffs are drawn in by the tie above the elbow and by the gauntlet.
 const profile = [
-  [-.05, .044, .052, .066], [.012, .058, .058, .078], [.120, .090, .061, .090], [.165, .088, .062, .087],
-  [sleeve.tie, .055, .050, .060], [.325, .079, .066, .078], [.415, .046, .044, .046], [sleeve.end, .040, .038, .040],
+  [-.05, .040, .046, .058], [.060, .062, .056, .078], [.100, .072, .058, .080], [.165, .097, .064, .095], [.200, .092, .063, .089],
+  [sleeve.tie, .053, .048, .058], [.345, .070, .060, .069], [.441, .043, .042, .043], [sleeve.end, .037, .036, .037],
 ];
 function girth(s: number) {
   let i = 0;
@@ -39,10 +39,10 @@ function tube(side: number, s: number, a: number, relief = 0) {
 // Angles from the front of the arm, over its outside to the back. The strips
 // crowd the outside, and leave the linen open where the arm faces the chest.
 const panes = [8, 40, 72, 104, 136, 168, 204, 246, 292].map(degToRad);
-const top = .020;
+const top = .092;
 // How freely the cloth stands between its ties: none at each, all in the middle.
 const slack = (s: number) => s < sleeve.tie ? Math.sin(Math.PI * T.MathUtils.clamp((s - top) / (sleeve.tie - top), 0, 1))
-  : Math.sin(Math.PI * T.MathUtils.clamp((s - sleeve.tie) / (.43 - sleeve.tie), 0, 1));
+  : Math.sin(Math.PI * T.MathUtils.clamp((s - sleeve.tie) / (.455 - sleeve.tie), 0, 1));
 const halfPane = (s: number) => degToRad(lerp(15.5, 10.6, slack(s) ** .7));
 
 function linenPuffs(s: Surface, side: number) {
@@ -81,8 +81,8 @@ function strips(s: Surface, side: number) {
     for (const u of [0, 1]) s.sheet((x, v) => face(u, lerp(top, sleeve.end - .01, v), -.0055 * x), 2, 40, jet, velvet, .0008);
     // Braid: a flat cord with a lighter strand crossing back and forth over it.
     for (const u of [.075, .925]) {
-      s.seam(lineAt(v => face(u, lerp(top, .432, v), .0008), 46), .0021, gold, braid);
-      s.seam(lineAt(v => face(u + .028 * Math.sin(v * 150), lerp(top, .432, v), .0021), 92), .0010, paleGold, braid);
+      s.seam(lineAt(v => face(u, lerp(top, .459, v), .0008), 46), .0021, gold, braid);
+      s.seam(lineAt(v => face(u + .028 * Math.sin(v * 150), lerp(top, .459, v), .0021), 92), .0010, paleGold, braid);
     }
   }
 }
@@ -91,9 +91,9 @@ function strips(s: Surface, side: number) {
 function shoulderRoll(s: Surface, side: number) {
   const roll = (u: number, v: number, lift = 0) => {
     const a = tau * u, turn = Math.PI * (1.12 * v - .06), puff = Math.sin(turn);
-    const outside = smoothstep(Math.sin(a), -.75, .35);
-    return tube(side, .004 - (.022 + .005 * outside) * Math.cos(turn), a,
-      (.004 + .013 * outside) * puff + lift + .0012 * Math.cos(20 * a) * puff);
+    const outside = smoothstep(Math.sin(a), -.2, .85);
+    return tube(side, .074 + .020 * outside - (.024 + .003 * outside) * Math.cos(turn), a,
+      (.005 + .025 * outside) * puff + lift + .0012 * Math.cos(20 * a) * puff);
   };
   s.sheet((u, v) => roll(u, v), 52, 10, jet, velvet, .0009);
   for (let i = 0; i < 20; i++) {
@@ -128,10 +128,9 @@ function tie(s: Surface, side: number) {
 // One straight sleeve. The vertex shader bends it with the arm.
 export function panedSleeve(side: number): Splat[] {
   const s = new Surface();
-  // Dark cloth over the point of the shoulder closes the sleeve under the pauldron.
-  for (const item of bodySurface("arm", side)) if (item.p[1] > -.045) s.items.push({ ...item, c: jet, rough: velvet.rough });
+  // A dome of dark cloth closes the sleeve over the shoulder, under the pauldron.
   s.sheet((u, v) => {
-    const t = Math.PI * .5 * v, p = tube(side, -.054 * Math.sin(t), tau * u, -.002);
+    const t = Math.PI * .5 * v, p = tube(side, .066 - .026 * Math.sin(t) + .030 * smoothstep(-Math.sin(tau * u), .1, .9) * Math.cos(t), tau * u, -.002);
     p.x *= Math.cos(t); p.z *= Math.cos(t);
     return p;
   }, 32, 10, jet, velvet, .0009);
@@ -142,14 +141,17 @@ export function panedSleeve(side: number): Splat[] {
   return s.items;
 }
 
+// Thick leather over a large hand. It grows about the middle of the grip, so
+// the fingers still close around the hilt.
+const handSize = 1.2;
 // Black leather, with a stiff cuff that opens over the end of the sleeve.
 export function gauntlet(side: number): Splat[] {
   const s = new Surface();
   const cuff = (u: number, v: number, lift = 0) => {
     const a = tau * u, sn = Math.sin(a);
     // The mouth is cut higher on the outside of the arm.
-    const mouth = -.139 + .012 * sn - .005 * Math.cos(a), y = lerp(mouth, -.284, v);
-    return gloveCuffPoint(side, a, y, .0035 + .023 * (1 - v) ** 1.5 * (1 + .25 * sn) + lift);
+    const mouth = -.166 + .010 * sn - .005 * Math.cos(a), y = lerp(mouth, -.284, v);
+    return gloveCuffPoint(side, a, y, .0035 + .025 * (1 - v) ** 1.6 * (1 + .25 * sn) + lift, handSize);
   };
   s.sheet((u, v) => cuff(u, v), 46, 22, 0x1d1a17, gauntletLeather, .0008);
   s.sheet((u, v) => cuff(u, .55 * v, -.0035), 40, 9, 0x100f12, gauntletLeather, .0008);
@@ -161,5 +163,5 @@ export function gauntlet(side: number): Splat[] {
   s.seam(lineAt(t => cuff(t, .115 + .052 * (1 - 4 * Math.abs((t * points) % 1 - .5)), .0014), points * 4), .0012, paleGold, braid);
   // The side seam, sewn down to the wrist.
   s.sheet((u, v) => cuff(.70 + .02 * u, lerp(.2, 1, v), .0012), 3, 18, 0x25211d, gauntletLeather, .0006);
-  return s.items.concat(gloveSurface(side, false, { leather: 0x1b1815, wear: 0x3d3834, seam: 0x2f2b27 }));
+  return s.items.concat(gloveSurface(side, false, { leather: 0x1b1815, wear: 0x3d3834, seam: 0x2f2b27 }, handSize));
 }

@@ -377,6 +377,11 @@ void main() {
   #ifdef PANED_SLEEVE
     SleevePose sleevePose=poseOfSleeve();
     posed=sleevePoint(center,sleevePose);
+    #define GARMENT_POINT(p) sleevePoint(p,sleevePose)
+  #endif
+  #ifdef PAULDRON
+    posed=pauldronPoint(center);
+    #define GARMENT_POINT(p) pauldronPoint(p)
   #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
@@ -589,11 +594,11 @@ void main() {
     axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
     axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
   #endif
-  #ifdef PANED_SLEEVE
+  #ifdef GARMENT_POINT
     // Lay each footprint in the folded surface, so the folds catch the light.
     vec3 sleeveX=rotateBy(rotation,vec3(1.,0.,0.)),sleeveY=rotateBy(rotation,vec3(0.,1.,0.));
-    vec3 sx=(sleevePoint(center+.002*sleeveX,sleevePose)-posed)*500.;
-    vec3 sy=(sleevePoint(center+.002*sleeveY,sleevePose)-posed)*500.;
+    vec3 sx=(GARMENT_POINT(center+.002*sleeveX)-posed)*500.;
+    vec3 sy=(GARMENT_POINT(center+.002*sleeveY)-posed)*500.;
     vec3 sn=cross(sx,sy);
     axes=modelView*mat3(sx*size.x,sy*size.y,sn*(size.z/max(.0001,length(sn))));
   #endif

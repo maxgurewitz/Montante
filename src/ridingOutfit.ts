@@ -2,11 +2,12 @@ import * as T from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import type { Figure } from "./figures";
 import { trouserSurface } from "./fittedAnatomy";
-import { buildHeroPart, cuirassHalf, lineAt, Surface, tasset } from "./heroSurface";
+import { cuirassierCut, pauldron, swingPauldron, shadeUnderPauldrons } from "./cuirassierCut";
+import { lineAt, Surface, tasset, torso } from "./heroSurface";
 import { FurSpring } from "./fur";
 import { humanFit } from "./humanFit";
 import { gauntlet, panedSleeve } from "./panedSleeve";
-import { cloud } from "./splats";
+import { cloud, type Splat } from "./splats";
 
 const { lerp, smoothstep } = T.MathUtils;
 const tau = Math.PI * 2;
@@ -25,9 +26,11 @@ function seat(s: Surface) {
   const panel = (u: number, v: number) => {
     const a = tau*u, rear = Math.max(0, -Math.cos(a));
     const tuck = rear*(.005*Math.sin(5*a+v*12)*v + .0018*Math.cos(11*a+v*5));
-    const width = .179 + .011*Math.sin(v*3.9) - .061*v**4;
-    const depth = .109 + .018*Math.sin(v*4.1) - .058*v**5 + tuck;
-    return new T.Vector3(width*Math.sin(a), .092-.203*v, .012-depth*Math.cos(a));
+    // The top tucks up inside the steel skirt.
+    const inside = .030*(1-smoothstep(v,.10,.42));
+    const width = .186 + .011*Math.sin(v*3.9) - .064*v**4 - inside;
+    const depth = .112 + .018*Math.sin(v*4.1) - .061*v**5 + tuck - 1.3*inside;
+    return new T.Vector3(width*Math.sin(a), .060-.171*v, .012-depth*Math.cos(a));
   };
   s.sheet(panel, 54, 20, (u,v) => v>.84 ? woolShade : wool, cloth);
   s.seam(lineAt(v=>panel(.5,v),22),.0022,0x121115,piping);
@@ -36,7 +39,7 @@ function seat(s: Surface) {
 
 function breeches(s: Surface, side: number) {
   const leg = (u: number, v: number) => {
-    const a = tau*u, y = lerp(.038,-humanFit.thigh-.034,v);
+    const a = tau*u, y = lerp(.020,-humanFit.thigh-.034,v);
     const rear = Math.max(0,-Math.cos(a));
     // Diagonal folds gather between the two existing leather keepers.
     // Leave the straps proud of the fabric at their anchor points.
@@ -45,20 +48,23 @@ function breeches(s: Surface, side: number) {
       smoothstep(y,-.388,-.365)*(1-smoothstep(y,-.328,-.306)));
     const crease = Math.sin(30*v+3.6*Math.sin(a)+side*.45+1.6*Math.cos(4*a+v*7));
     const gather = lerp(.0015+.004*crease+.002*Math.sin(57*v+4*a),-.0012,pressure);
-    return trouserSurface(side,y,a,rear*gather*(.8+.2*Math.sin(5*a)));
+    // Loose behind the thigh, and drawn in at the top to turn under the skirt.
+    const fullness=.007*rear*smoothstep(-y,.10,.22)*(1-pressure)-.022*smoothstep(y,-.15,-.01)
+      -.009*smoothstep(-y,.33,.41);
+    return trouserSurface(side,y,a,fullness+rear*gather*(.8+.2*Math.sin(5*a)));
   };
   s.sheet(leg,48,46,(u,v)=> v>.82 && Math.cos(u*tau)>.2 ? woolShade : wool,cloth);
   s.seam(lineAt(t=>leg(.365,t),38),.0014,0x121115,piping);
-  tasset(s,side);
+  tasset(s,side,cuirassierCut);
 }
 
 // Measurements are in the shin frame, down from the knee. The shaft
 // follows the calf, collapses around the ankle and overlaps the heel cup.
 function bootLeg(s: Surface, side: number) {
   const calf = new T.CatmullRomCurve3([
-    new T.Vector3(.076,.082,.004), new T.Vector3(.083,.087,.010),
-    new T.Vector3(.081,.087,.016), new T.Vector3(.069,.073,.012),
-    new T.Vector3(.059,.064,.005), new T.Vector3(.055,.060,.001),
+    new T.Vector3(.066,.070,.006), new T.Vector3(.069,.075,.011),
+    new T.Vector3(.067,.074,.013), new T.Vector3(.061,.066,.010),
+    new T.Vector3(.056,.061,.005), new T.Vector3(.054,.059,.001),
     new T.Vector3(.057,.066,-.003),
   ]);
   const shaft = (u: number, v: number, extra=0) => {
@@ -68,12 +74,12 @@ function bootLeg(s: Surface, side: number) {
     const angle=34*v+2.1*sn+Math.sin(a*2+v*13)+side*.7;
     const fold=rumple*(.0021*Math.sin(angle)-.0009*Math.cos(2*angle)+.0014*Math.cos(17*v-3*a));
     const r=extra+fold;
-    return new T.Vector3(side*(shape.x+r)*sn,-lerp(.044,humanFit.shin+.012,v),shape.z-(shape.y+r)*c);
+    return new T.Vector3(side*(shape.x+r)*sn,-lerp(.096,humanFit.shin+.012,v),shape.z-(shape.y+r)*c);
   };
   // Cloth exposed between the bottom lame and the rolled boot top.
   s.sheet((u,v)=>{
-    const a=tau*u, r=.067+.003*Math.cos(a*2+13*v)+.003*Math.sin(v*8);
-    return new T.Vector3(side*r*Math.sin(a),.054-.151*v,-(r+.004)*Math.cos(a));
+    const a=tau*u, r=.060+.002*Math.cos(a*2+13*v)+.003*Math.sin(v*8);
+    return new T.Vector3(side*r*Math.sin(a),.012-.158*v,-(r+.004)*Math.cos(a));
   },36,16,wool,cloth);
   s.sheet(shaft,44,50,(_u,v)=>v>.89 ? 0x5a3320 : 0x74452a,calfskin);
   // Lapped back seam and burnished edges.
@@ -84,10 +90,10 @@ function bootLeg(s: Surface, side: number) {
   const cuff=(u:number,v:number,extra=0)=>{
     const a=tau*(.264+.979*u);
     const notch=Math.pow(Math.abs(2*u-1),18);
-    const y=.026-.014*Math.cos(a)+.006*Math.sin(a)+.012*notch
+    const y=.080-.010*Math.cos(a)+.004*Math.sin(a)+.012*notch+.020*Math.exp(-(((a-Math.PI)/.22)**2))*(1-v)
       +v*(.103-.024*notch+.007*Math.sin(2*a+.6));
-    const r=.091+.002*Math.sin(3*a+side)+.004*(1-v)+extra;
-    return new T.Vector3(side*Math.sin(a)*r,-y,.009-Math.cos(a)*(r+.005));
+    const r=.0795+.0015*Math.sin(3*a+side)+.003*(1-v)+extra;
+    return new T.Vector3(side*Math.sin(a)*r,-y,.004-Math.cos(a)*(r+.005));
   };
   s.sheet(cuff,52,12,0x965327,calfskin);
   // A return lip fills the gap at the top when looking down into the boot.
@@ -166,7 +172,7 @@ function ridingFoot(s:Surface,side:number) {
 function waistBelt(s:Surface) {
   const leather=0x8a5029, edge=0x5b3219;
   const belt=(side:number,back:boolean,u:number,v:number,lift=0)=>{
-    const p=cuirassHalf(side,back,u,.002+.074*v), grow=.0075+.002*Math.sin(Math.PI*v)+lift;
+    const p=cuirassierCut.half(side,back,u,.002+.074*v), grow=.0075+.002*Math.sin(Math.PI*v)+lift;
     const a=Math.PI*.5*u;
     p.x+=side*grow*Math.sin(a);p.z+=(back ? 1 : -1)*grow*Math.cos(a);
     return p;
@@ -196,15 +202,20 @@ function ridingPart(kind:string,side:number) {
     case "thigh": breeches(s,side); break;
     case "shin": bootLeg(s,side); break;
     case "foot": ridingFoot(s,side); break;
-    case "spine": s.items.push(...buildHeroPart("spine",0)); waistBelt(s); break;
+    case "spine": torso(s,cuirassierCut); waistBelt(s); return shadeUnderPauldrons(blackened(s.items));
     case "arm": return panedSleeve(side);
     case "forearm": return gauntlet(side);
     default: return;
   }
-  // Oil-blackened plate. The rivets and buckles keep their brass.
+  return blackened(s.items);
+}
+// Oil-blackened plate. The rivets and buckles keep their brass.
+// Brown-black, to hold its own against the blue of the sky.
+const oiled=new T.Color(.60,.47,.33);
+function blackened(items:Splat[]) {
   const steel=new T.Color();
-  return s.items.map(item => item.m && item.p && !fittings.has(Number(item.c))
-    ? {...item,m:.62*item.m,c:steel.set(item.c).multiplyScalar(.5).getHex()} : item);
+  return items.map(item => item.m && item.p && !fittings.has(Number(item.c))
+    ? {...item,m:.62*item.m,c:steel.set(item.c).multiply(oiled).getHex()} : item);
 }
 
 // Keep the stock rig, bone sockets and foot IK. Only the visible surfaces
@@ -214,6 +225,8 @@ export class RidingOutfit {
   // Loose sleeves trail a little behind the elbows.
   private readonly drift:FurSpring[]=[];
   private worn=false;
+  // Each shoulder plate stays by the collar and lifts along with its arm.
+  private readonly caps:{plate:T.Mesh;swing:T.Vector3;arm:T.Quaternion}[]=[];
   constructor(hero:Figure) {
     for(const {node} of hero.bones) {
       const [kind,side]=node.name.split("-");
@@ -230,6 +243,17 @@ export class RidingOutfit {
         material.uniforms.garmentTurn={value:node.quaternion};
       }
       node.add(riding);
+      if(kind==="spine")for(const at of [-1,1]){
+        const plate=cloud(blackened(pauldron(at)));
+        const steel=plate.material as T.ShaderMaterial,swing=new T.Vector3();
+        Object.assign(steel.defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1,PAULDRON:1});
+        steel.uniforms.ridingAtlas=material.uniforms.ridingAtlas;
+        steel.uniforms.shoulderSwing={value:swing};
+        // A raised plate leaves the bounds of the resting one.
+        plate.frustumCulled=false;
+        riding.add(plate);
+        this.caps.push({plate,swing,arm:hero.arms[at<0 ? 0 : 1].node.quaternion});
+      }
       this.parts.push({original,riding,gauntlet:kind==="forearm"});
       if(kind!=="arm" && kind!=="forearm")continue;
       // Share the live grip with the hand that these replace.
@@ -257,11 +281,13 @@ export class RidingOutfit {
       original.visible=!active;
       riding.visible=active && (gauntlets || !hand);
     }
+    for(const {plate} of this.caps)plate.visible=active;
   }
   update(time:number) {
     if(!this.worn)return;
     // Taking off a gift, such as the moccasins, brings back what it had covered.
     for(const {original} of this.parts)original.visible=false;
+    for(const {swing,arm} of this.caps)swingPauldron(arm,swing);
     for(const spring of this.drift)spring.update(time);
   }
 }

@@ -254,7 +254,7 @@ const burnishedSteel = { m: .73, rough: .32, continuous: true };
 const edgeShadow = 0x3a3835, latten = 0x9c825b;
 
 const breastFold=(u:number)=>.163+.178*Math.sin(Math.PI*.5*u);
-export function cuirassHalf(side: number, back: boolean, u: number, v: number) {
+function cuirassHalf(side: number, back: boolean, u: number, v: number) {
   const angle = Math.PI*.5*u, flank = Math.sin(angle), front = Math.cos(angle);
   const crest = 1-flank;
   const bottom = back ? .078-.011*crest : .078-.064*crest;
@@ -279,14 +279,36 @@ export function cuirassHalf(side: number, back: boolean, u: number, v: number) {
   return vector(x,y,-.026-sideDepth*front-(projection-sideDepth)*crest**1.15);
 }
 
+// The shapes that tell one suit of armor from another. The lames, borders,
+// rivets and straps are laid over whichever of these it is given.
+export interface ArmorCut {
+  // A quarter of the cuirass, from the keel or the spine to the flank.
+  half(side:number, back:boolean, u:number, v:number): Vec;
+  fold(u:number): number;
+  // The lower border of the steel skirt, in pelvis space.
+  hem(angle:number): Vec;
+  // Each band from the breast up: its heights, widths and depths, then how far
+  // the lowest rises and tucks in toward the nape.
+  collar: readonly (readonly number[])[];
+  shoulder(s:Surface, side:number): void;
+  // Where a thigh plate runs: across it, and from the skirt to its foot.
+  tasset(u:number, t:number, relief:number): Vec;
+  lames: readonly number[];
+  keepers: readonly number[];
+  // How much finer than usual to sample the cuirass.
+  detail?: number;
+  // How high the cuirass closes in beneath the collar.
+  neck?: number;
+}
+
 const spineRise=humanFit.spineY-humanFit.pelvisY, spineSetback=humanFit.spineZ-humanFit.pelvisZ;
 
 // Both borders below are in pelvis space. The broad steel waist lame and
 // the two tasset heads share the lower border, including at the centre V.
-function waistSeam(angle:number) {
+function waistSeam(cut:ArmorCut, angle:number) {
   const a=Math.acos(Math.cos(angle)), back=a>Math.PI*.5;
   const u=(back?Math.PI-a:a)/(Math.PI*.5);
-  const p=cuirassHalf(Math.sin(angle)<0?-1:1,back,u,0);
+  const p=cut.half(Math.sin(angle)<0?-1:1,back,u,0);
   p.y+=spineRise; p.z+=spineSetback;
   return p;
 }
@@ -295,20 +317,20 @@ function skirtHem(angle:number){
   return vector(.197*power(sin,.94), .103-(cos>0?.052:.019)*crest,
     -.009-.141*cos-.023*Math.max(0,cos)*crest);
 }
-function waistLame(angle:number, t:number){
-  const p=waistSeam(angle);
+function waistLame(cut:ArmorCut, angle:number, t:number){
+  const p=waistSeam(cut,angle);
   p.x*=.978; p.z*=.973; p.y+=.009;
-  p.lerp(skirtHem(angle),t);
+  p.lerp(cut.hem(angle),t);
   p.x+=.003*Math.sin(Math.PI*t)*Math.sin(angle);
   return p;
 }
-const skirtAngle=(u:number)=>.055+2.10*(.25*u+.75*u**1.85);
+export const skirtAngle=(u:number)=>.055+2.10*(.25*u+.75*u**1.85);
 const tassetHangers=[.16,.48,.82];
 function mountAngle(center:number,u:number){return skirtAngle(center+(u-.5)*.052);}
 
-function fauld(s:Surface){
+function fauld(s:Surface, cut:ArmorCut){
   const face:Sheet=(u,t)=>{
-    const p=waistLame(tau*u,t);
+    const p=waistLame(cut,tau*u,t);
     p.y-=spineRise;p.z-=spineSetback;return p;
   };
   // Anchor each horizontal course to the breast at the top and the pelvis
@@ -325,7 +347,7 @@ function fauld(s:Surface){
   for(let k=first;k<s.items.length;k++) s.items[k].parentWeight=1;
   for(const side of [-1,1])for(const center of tassetHangers){
     const strap:Sheet=(u,v)=>{
-      const angle=side*mountAngle(center,u),p=waistLame(angle,mix(.10,1,v));
+      const angle=side*mountAngle(center,u),p=waistLame(cut,angle,mix(.10,1,v));
       p.x+=.0045*Math.sin(angle);p.z-=spineSetback+.0045*Math.cos(angle);p.y-=spineRise;
       return p;
     };
@@ -412,21 +434,21 @@ function rolledRim(s:Surface,path:(t:number)=>Vec,radius:number){
   },66,6,0x5b5447,burnishedSteel,.0007);
 }
 
-function gorget(s:Surface) {
-  // The lowest lame spreads into a bib. The nested neck bands show a dark
-  // underturn and a burnished lip around their full circumference.
-  const bands = [
+const stockCollar = [
     [.375,.483,.148,.100,.174,.086],
     [.474,.506,.103,.087,.091,.075],
     [.499,gorgetLip.y,.091,gorgetLip.width,.079,gorgetLip.depth],
-  ];
-  for (const [i,[lo,hi,wide,narrow,deep,shallow]] of bands.entries()) {
+];
+function gorget(s:Surface, bands:ArmorCut["collar"]) {
+  // The lowest lame spreads into a bib. The nested neck bands show a dark
+  // underturn and a burnished lip around their full circumference.
+  for (const [i,[lo,hi,wide,narrow,deep,shallow,lift=.062,tuck=.048]] of bands.entries()) {
     const ring=(u:number,v:number,relief=0)=>{
       const a=tau*u, c=Math.cos(a);
-      const lower=lo+(i===0 ? .062*(1-Math.max(0,c))+.011*Math.max(0,-c) : -.008*c);
+      const lower=lo+(i===0 ? lift*(1-Math.max(0,c))+.011*Math.max(0,-c) : -.008*c);
       const upper=hi-gorgetLip.rise*c;
       const bow=i===0 ? v*(1.32-.32*v) : v;
-      const baseDepth=i===0 ? deep-.048*T.MathUtils.smoothstep(-c,0,.89) : deep;
+      const baseDepth=i===0 ? deep-tuck*T.MathUtils.smoothstep(-c,0,.89) : deep;
       return vector((mix(wide,narrow,bow)+relief)*Math.sin(a),mix(lower,upper,v),
         mix(i===0 ? -.043 : -.065,gorgetLip.z,v)-(mix(baseDepth,shallow,bow)+relief)*c);
     };
@@ -439,14 +461,15 @@ function gorget(s:Surface) {
   }
 }
 
-function torso(s: Surface) {
+export function torso(s: Surface, cut: ArmorCut) {
+  const { detail = 1, neck = .475 } = cut;
   for (const side of [-1,1]) {
     for (const back of [false,true]) {
-      const face:Sheet=(u,v)=>cuirassHalf(side,back,u,v);
-      if(back) s.sheet(face,20,16,0x59574d,plateSteel,.0010);
+      const face:Sheet=(u,v)=>cut.half(side,back,u,v);
+      if(back) s.sheet(face,20*detail,16*detail,0x59574d,plateSteel,.0010);
       else{
-        s.sheet((u,v)=>face(u,v*breastFold(u)),24,7,0x5f5a50,plateSteel,.0009);
-        s.sheet((u,v)=>face(u,mix(breastFold(u),1,v)),24,19,0x645f55,plateSteel,.0009);
+        s.sheet((u,v)=>face(u,v*cut.fold(u)),24*detail,7*detail,0x5f5a50,plateSteel,.0009);
+        s.sheet((u,v)=>face(u,mix(cut.fold(u),1,v)),24*detail,19*detail,0x645f55,plateSteel,.0009);
       }
       if(back){
         const edge:Sheet=(u,v)=>{
@@ -475,7 +498,7 @@ function torso(s: Surface) {
       // Fold the upper opening inward under the collar and shoulder wings.
       s.sheet((u,t)=>{
         const rim=face(u,1), a=u*Math.PI*.5;
-        return rim.lerp(vector(side*.081*Math.sin(a),.475,
+        return rim.lerp(vector(side*.081*Math.sin(a),neck,
           -.064+(back?1:-1)*.081*Math.cos(a)),t);
       },18,8,0x524f48,plateSteel,.0009);
       s.seam(lineAt(v=>face(1,v),16),.0029,edgeShadow,iron);
@@ -493,7 +516,7 @@ function torso(s: Surface) {
     }
     if(side<0){
       const keeper=(u:number,v:number,lift=0)=>{
-        const p=cuirassHalf(side,false,.27+.102*u,.003+.031*v);
+        const p=cut.half(side,false,.27+.102*u,.003+.031*v);
         p.x*=1.036+lift;p.z=(p.z+.024)*(1.048+lift)-.024;
         return p;
       };
@@ -505,17 +528,17 @@ function torso(s: Surface) {
     // The cuirass closes below the armholes. Run the leathers across the
     // side joint so the uncluttered central face retains its silhouette.
     const strap:Sheet=(u,v)=>{
-      const p=cuirassHalf(side,u>.5,1-.37*Math.abs(u-.5),.46+.048*v+.012*u);
+      const p=cut.half(side,u>.5,1-.37*Math.abs(u-.5),.46+.048*v+.012*u);
       p.x+=side*.005;return p;
     };
     s.sheet(strap,13,3,0x49382d,hide,.001);
     for (const t of [.16,.35]) s.seam(lineAt(v=>strap(t,v),4),.0022,latten,brass);
     for (const t of [0,1]) s.seam(lineAt(u=>strap(.16+.19*u,t),4),.0022,latten,brass);
     s.stud(strap(.92,.5),.0036,latten,brass);
-    shoulderWing(s,side);
+    cut.shoulder(s,side);
   }
-  gorget(s);
-  fauld(s);
+  gorget(s,cut.collar);
+  fauld(s,cut);
 }
 
 function cloakHem(w: number) {
@@ -807,33 +830,39 @@ function breeches(s:Surface,side:number) {
   s.sheet(outer,38,23,0x35343b,fabric,.0012);
 }
 
+function stockTasset(u:number,t:number,relief:number) {
+  const waistAngle=skirtAngle(u);
+  const waist=skirtHem(waistAngle);
+  waist.x-=humanFit.hipHalfWidth;
+  const upperAngle=mix(-.90,2.10,u);
+  const kneeAngle=mix(-1.27,2.10,u);
+  const upper=trouserSurface(1,-.17,upperAngle,.009+.002*Math.max(0,Math.cos(upperAngle)));
+  const knee=trouserSurface(1,-humanFit.thigh+.069,kneeAngle,.0075);
+  const hipEnd=.30;
+  const open=T.MathUtils.smoothstep(t,0,hipEnd);
+  const taper=T.MathUtils.clamp((t-hipEnd)/(1-hipEnd),0,1)**1.8;
+  const lipAngle=mix(waistAngle,mix(upperAngle,kneeAngle,taper),open);
+  const x=mix(waist.x,upper.x,open)+(knee.x-upper.x)*taper;
+  const z=mix(waist.z,upper.z,open)+(knee.z-upper.z)*taper;
+  const corner=Math.abs(2*u-1);
+  const hemRise=.043*corner**2+.014*corner**6;
+  const terminal=T.MathUtils.smoothstep(t,.82,1);
+  const dip=.009*Math.cos(lipAngle)*open*(1-terminal);
+  const y=mix(waist.y,-humanFit.thigh+.048,t)+hemRise*terminal-dip;
+  return vector(x+relief*Math.sin(lipAngle),y,z-relief*Math.cos(lipAngle));
+}
+const stockCut: ArmorCut = {
+  half: cuirassHalf, fold: breastFold, hem: skirtHem, collar: stockCollar, shoulder: shoulderWing, tasset: stockTasset,
+  lames: [0,.215,.294,.374,.455,.536,.618,.700,.779,.855,1], keepers: [.59,.85],
+};
+
 // All of the lames are cut from one loft. The waist opens over the hip;
 // below it the same high-thigh and knee sections define every plate.
-export function tasset(s:Surface, side:number) {
+export function tasset(s:Surface, side:number, cut:ArmorCut) {
   const hipShare=(t:number)=>1-T.MathUtils.smootherstep(t,.016,.26);
-  const arc=(u:number,t:number,relief=0)=>{
-    const waistAngle=skirtAngle(u);
-    const waist=skirtHem(waistAngle);
-    waist.x-=humanFit.hipHalfWidth;
-    const upperAngle=mix(-.90,2.10,u);
-    const kneeAngle=mix(-1.27,2.10,u);
-    const upper=trouserSurface(1,-.17,upperAngle,.009+.002*Math.max(0,Math.cos(upperAngle)));
-    const knee=trouserSurface(1,-humanFit.thigh+.069,kneeAngle,.0075);
-    const hipEnd=.30;
-    const open=T.MathUtils.smoothstep(t,0,hipEnd);
-    const taper=T.MathUtils.clamp((t-hipEnd)/(1-hipEnd),0,1)**1.8;
-    const lipAngle=mix(waistAngle,mix(upperAngle,kneeAngle,taper),open);
-    const x=mix(waist.x,upper.x,open)+(knee.x-upper.x)*taper;
-    const z=mix(waist.z,upper.z,open)+(knee.z-upper.z)*taper;
-    const corner=Math.abs(2*u-1);
-    const hemRise=.043*corner**2+.014*corner**6;
-    const terminal=T.MathUtils.smoothstep(t,.82,1);
-    const dip=.009*Math.cos(lipAngle)*open*(1-terminal);
-    const y=mix(waist.y,-humanFit.thigh+.048,t)+hemRise*terminal-dip;
-    return vector(side*(x+relief*Math.sin(lipAngle)),y,z-relief*Math.cos(lipAngle));
-  };
+  const arc=(u:number,t:number,relief=0)=>{const p=cut.tasset(u,t,relief);p.x*=side;return p;};
 
-  const divisions=[0,.215,.294,.374,.455,.536,.618,.700,.779,.855,1];
+  const divisions=cut.lames;
   for(let i=0;i<divisions.length-1;i++){
     const begin=Math.max(0,divisions[i]-.006), end=divisions[i+1];
     const at=(v:number)=>mix(begin,end,v);
@@ -858,7 +887,7 @@ export function tasset(s:Surface, side:number) {
 
   // Two keepers follow the uncovered back of the trousers and terminate
   // under the riveted sides. The plate and both straps travel with the thigh.
-  for(const level of [.59,.85]){
+  for(const level of cut.keepers){
     const outer=arc(.975,level,-.001), inner=arc(.025,level,-.001);
     const strap:Sheet=(u,v)=>{
       const a=mix(2.02,tau-1.02,u);
@@ -1085,10 +1114,10 @@ export function buildSwordPoint(): Splat[] {
 export function buildHeroPart(kind: HeroPart, side: number): Splat[] {
   const surface = new Surface();
   // The cuirass is authored directly around the fitted spine and shoulder sockets.
-  if (kind === "spine") { torso(surface); return surface.items; }
+  if (kind === "spine") { torso(surface,stockCut); return surface.items; }
   if (kind === "thigh") {
     breeches(surface,side);
-    tasset(surface,side);
+    tasset(surface,side,stockCut);
     return surface.items;
   }
   switch (kind) {

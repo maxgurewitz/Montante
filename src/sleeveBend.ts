@@ -4,7 +4,7 @@ import { humanFit } from "./humanFit";
 // from the shoulder to the gauntlet. Everything it does when the arm moves is
 // worked out here, in the vertex shader, from the pose alone. Heights below
 // are distances down the limb from the shoulder, in metres.
-export const sleeve = { elbow: humanFit.upperArm, tie: .235, end: .445, bend: .118 } as const;
+export const sleeve = { elbow: humanFit.upperArm, tie: .258, end: .472, bend: .118 } as const;
 
 export const sleeveBendShader = /* glsl */`
 #ifdef PANED_SLEEVE
@@ -50,7 +50,7 @@ vec3 sleevePoint(vec3 rest,SleevePose pose){
   float r=length(section);
   vec3 out_=rotateBy(turn,section/max(r,.0001));
 
-  float upper=hump(.035,${sleeve.tie},s),lower=hump(${sleeve.tie},.425,s),loose=max(upper,lower);
+  float upper=hump(.035,${sleeve.tie},s),lower=hump(${sleeve.tie},.452,s),loose=max(upper,lower);
   float zone=4.*t*(1.-t);
   zone*=zone;
   vec3 crook=ahead-down;
@@ -92,8 +92,27 @@ vec3 sleevePoint(vec3 rest,SleevePose pose){
 
   vec3 p=line+out_*r;
   // The top belongs to the shoulder girdle, as the deltoid does.
-  float girdle=smoothstep(-.046,.054,rest.y);
+  // It turns half as far as the arm at the roll, like the plate above it.
+  float girdle=smoothstep(-.17,-.02,rest.y);
   return girdle>0. ? rotateBy(normalize(mix(vec4(0.,0.,0.,1.),pose.socket,girdle)),p) : p;
+}
+#endif
+#ifdef PAULDRON
+// The arm's swing: an axis in the frame of the spine, scaled by the angle.
+uniform vec3 shoulderSwing;
+
+// The inner edge stays with the cuirass. Toward the arm the plate turns about
+// the shoulder joint, about half as far as the arm does. A lobe lifts when the
+// arm comes up on its own side, and lies still when it goes the other way.
+vec3 pauldronPoint(vec3 rest){
+  vec3 joint=vec3(sign(rest.x)*${humanFit.shoulderHalfWidth},${(humanFit.shoulderY - humanFit.spineY).toFixed(4)},${(humanFit.shoulderZ - humanFit.spineZ).toFixed(4)});
+  float near=smoothstep(.09,.235,abs(rest.x)),top=smoothstep(.22,.36,rest.y);
+  float fore=shoulderSwing.x>0. ? smoothstep(.07,-.07,rest.z) : smoothstep(-.17,-.03,rest.z);
+  float outward=shoulderSwing.z*sign(rest.x)>0. ? mix(.22,.52,top) : .10;
+  vec3 turn=near*shoulderSwing*vec3(mix(.06,.62,fore),0.,outward);
+  float angle=length(turn);
+  if(angle<.0001)return rest;
+  return joint+rotateBy(vec4(turn/angle*sin(.5*angle),cos(.5*angle)),rest-joint);
 }
 #endif
 `;

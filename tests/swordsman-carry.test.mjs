@@ -1938,7 +1938,7 @@ test("the cuirassier dress fits the moving bones and restores the original armor
       assert.equal(uniforms.gripTurn, forearm.children[0].material.uniforms.gripTurn);
       const heights = geo.getAttribute("center"), ys = Array.from({ length: heights.count }, (_, n) => heights.getY(n));
       assert.ok(Math.min(...ys) < -humanFit.upperArm - .155, "the sleeve reaches into the gauntlet");
-      assert.ok(Math.max(...ys) > .02, "the sleeve covers the shoulder");
+      assert.ok(Math.max(...ys) > -.05, "the sleeve closes at the shoulder, under the cap");
     }
     if (node.name.startsWith("forearm")) {
       assert.ok(defines.FOREARM_SKIN);
@@ -1971,6 +1971,23 @@ test("the cuirassier dress fits the moving bones and restores the original armor
   assert.ok(lag() > .02);
   for (let i = 2; i < 90; i++) outfit.update(i / 60);
   assert.ok(lag() < .001);
+  // The shoulder plates lie over the joints, still over a hanging arm, and
+  // learn how far and which way a raised one has swung.
+  const { swingPauldron } = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  assert.equal(outfit.caps.length, 2);
+  for (const [i, { plate, swing }] of outfit.caps.entries()) {
+    const at = plate.geometry.getAttribute("center"), arm = hero.arms[i].node, joint = arm.position;
+    const over = Array.from({ length: at.count }, (_, n) => new Vector3().fromBufferAttribute(at, n))
+      .filter(p => Math.hypot(p.x - joint.x, p.z - joint.z) < .008);
+    assert.ok(over.length > 0, "the plate reaches over the joint");
+    assert.ok(over.every(p => p.y > joint.y - .03), "the plate clears the sleeve");
+    assert.equal(plate.material.uniforms.shoulderSwing.value, swing);
+    arm.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), .8);
+    outfit.update(1.5);
+    assert.ok(swing.distanceTo(new Vector3(.8, 0, 0)) < 1e-6);
+  }
+  assert.equal(swingPauldron(new Quaternion(), new Vector3()).length(), 0);
+  assert.equal(swingPauldron(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1), new Vector3()).length(), 0, "a twist moves nothing");
   // Other gloves replace the gauntlets, and leave the sleeves on.
   outfit.show(true, false);
   for (const { node } of hero.forearms)
