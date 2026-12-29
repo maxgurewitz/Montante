@@ -79,7 +79,7 @@ const swingWaits = (f: Entity) => pistolBusy(f) || (pistolRecovering(f) && !pist
 export const recoveryExitPhase = (f: Entity) => Gait.special.of(f) ? cutEnd + (1 - cutEnd) * .70 : cutEnd;
 export function canAct(f: Entity) {
   const stage = Run.stage.of(arena);
-  return (stage === "playing" || stage === "waiting") && !Study.frozen[arena] && !waitingForLift(f);
+  return (stage === "playing" || stage === "waiting") && !waitingForLift(f);
 }
 
 const direction = new Vector2();
@@ -201,7 +201,7 @@ function redirectStrike(f: Entity, toward: number | undefined) {
 }
 export function refineAim(f: Entity, toward: number) {
   const redirect = Redirecting.has(f), swing = swingOf(f);
-  if (swing < 0 || isUnwinding(f) || Whirling.has(f) || Study.frozen[arena]) return;
+  if (swing < 0 || isUnwinding(f) || Whirling.has(f)) return;
   if (Gait.special.of(f)) {
     if (swing < spinLock) setStrikeHeading(f, toward);
     return;

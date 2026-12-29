@@ -605,24 +605,6 @@ small {
 #game:not([data-mode="playing"]) #fairy-speech { display:none; }
 #game[data-reward] :is(header,#pads) { z-index:5; }
 
-#game[data-riding] :is(.vitals,.wave,.tally .eyebrow,#kills) { display:none; }
-#game[data-riding] header { display:flex; justify-content:space-between; }
-#game[data-riding] #riding-tools { flex-wrap:wrap; }
-@media(max-width:640px) {
-  #game[data-riding] #riding-tools { display:grid; grid-template-columns:repeat(3,1fr); }
-  #game[data-riding] #riding-tools button { min-height:32px; }
-  #game[data-riding] #riding-tools button:nth-child(n+4) { border-top:1px solid #cfbb985e; }
-}
-#riding-tools:not([hidden]) {
-  display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
-}
-#riding-tools button {
-  min-height:36px; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
-  color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif;
-  letter-spacing:.04em; white-space:nowrap;
-}
-#riding-tools button + button { border-left:1px solid #cfbb985e; }
-#riding-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
 #winter-tools {
   position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:calc(1rem + env(safe-area-inset-top));
   display:flex; flex-wrap:wrap; justify-content:center; gap:0 1rem; width:max-content; max-width:62vw; padding:1px 12px;

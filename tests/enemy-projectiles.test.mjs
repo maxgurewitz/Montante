@@ -25,7 +25,7 @@ after(()=>r?.close());
 function field(block=()=>Infinity) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({seed:3,players:1,fixture:"riding-boots"});
+  r.layRun({seed:3,players:1,fixture:"monkey",study:{alone:true}});
   r.wood.projectileContact=block;
   const {Health,Position,Runner}=r, f=r.fighterAt(0), at=Position.at(f), landed=[], splashed=[], emitted=[];
   let ticks=0, health=Health.left[f]=100;

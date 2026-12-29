@@ -2,6 +2,7 @@ import * as T from "three";
 import { prepareSkinCells, skinCells } from "./skinCells";
 import type { CapeCloth } from "./cape";
 import type { Figure } from "./figures";
+import { humanFit } from "./humanFit";
 import type { Blow } from "./sever";
 import type { BloodPigment } from "./enemyWounds";
 import { bladeHalfWidthAt, bladeLength } from "./greatsword";
@@ -10,6 +11,8 @@ type Receiver = {
   mesh:T.Mesh; inverse:T.Matrix4; cloth?:CapeCloth;
   hinge?:{weights:T.BufferAttribute | T.InterleavedBufferAttribute; undo:T.Quaternion; radius:number};
   bounds:T.Box3; travel:number;
+  // The rest of a sleeve bends away from where it lies in the mesh.
+  elbow:number;
 };
 
 // A bounded set of bone-local marks follows the actual splat surface,
@@ -29,9 +32,9 @@ export class FighterBlood {
   private readonly clothBounds = new T.Box3();
   private readonly parts: Receiver[];
   constructor(private figure: Figure) {
-    this.parts = figure.bones.filter(b => b.node !== figure.bladeHeel.parent).map(({node}) => {
-      const mesh = node.children[0] as T.Mesh;
-      const cloth = node.name === "cape" ? figure.cloth : undefined;
+    const worn = figure.bones.filter(b => b.node !== figure.bladeHeel.parent).map(({node}) => node.children[0] as T.Mesh);
+    this.parts = [...worn, ...figure.outfit?.plates ?? []].map(mesh => {
+      const cloth = mesh.parent!.name === "cape" ? figure.cloth : undefined;
       if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
       else prepareSkinCells(mesh.geometry);
       // A weighted tasset can swing relative to its thigh, and the fauld
@@ -43,7 +46,8 @@ export class FighterBlood {
         for(let i=0;i<centers.count;i++)
           hinge.radius=Math.max(hinge.radius,weights.getX(i)*p.fromBufferAttribute(centers,i).length());
       }
-      return {mesh, inverse:new T.Matrix4(), cloth, hinge, bounds:new T.Box3(), travel:0};
+      return {mesh, inverse:new T.Matrix4(), cloth, hinge, bounds:new T.Box3(), travel:0,
+        elbow:(mesh.material as T.ShaderMaterial).defines.PANED_SLEEVE ? -humanFit.upperArm : -Infinity};
     });
   }
   private mark(mesh: T.Mesh, p: T.Vector3, r: number, blade = false) {
@@ -152,7 +156,7 @@ export class FighterBlood {
         let nearest = ray.direction.length();
         ray.direction.normalize();
         for (const part of this.parts) {
-          const {mesh,inverse,cloth,hinge}=part;
+          const {mesh,inverse,cloth,hinge,elbow}=part;
           localRay.copy(ray).applyMatrix4(inverse);
           if (!localRay.intersectsBox(cloth ? this.clothBounds : part.bounds))
             continue;
@@ -167,6 +171,7 @@ export class FighterBlood {
             if (cloth) p.fromArray(this.clothPoints,3*j);
             else {
               p.fromBufferAttribute(samples,j);
+              if(p.y<elbow)return;
               const weight=hinge?.weights.getX(j);
               if(hinge && weight) p.lerp(rotated.copy(p).applyQuaternion(hinge.undo),weight);
             }

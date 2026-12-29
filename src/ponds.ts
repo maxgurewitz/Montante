@@ -63,7 +63,7 @@ class Reflections {
       this.end.fromArray(tip).applyMatrix4(node.matrixWorld);
       const w=fig.beast ? (part==="head"?2.1:1.45) : 1;
       const tint=fig.beast ? (part==="head"?0x513432:0x372a26)
-        : part==="spine" ? 0x6e6966 : part==="arm" ? 0x895942 : 0x241c1e;
+        : part==="spine" ? 0x453d36 : part==="arm" ? 0x5f5852 : part==="thigh" ? 0x7d6044 : 0x241c1e;
       this.limb(w*r*fig.root.scale.x,tint);
     }
     if(!fig.beast){

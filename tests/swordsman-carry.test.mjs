@@ -1979,23 +1979,22 @@ test("a badly judged falling cut still misses a short enemy", async t => {
     assert.equal(cut({ side, graft, distance: 8, afterLock: monkey => { monkey.root.position.z = -2; } }), false, "arrived after the lock");
 });
 
-test("the cuirassier dress fits the moving bones and restores the original armor", async t => {
+test("the cuirassier dress fits the moving bones and takes the place of the plain armor", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts");
   const { humanFit } = await server.ssrLoadModule("/src/humanFit.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
   const stock = hero.bones.map(({ node }) => node.children[0]);
-  const outfit = new RidingOutfit(hero);
-  outfit.show(true);
+  const outfit = hero.outfit = new RidingOutfit(hero);
   const changed = [];
   for (const [i, { node }] of hero.bones.entries()) {
-    const riding = node.children.find(m => m.material?.defines?.RIDING_OUTFIT);
-    if (!riding) continue;
+    const riding = node.children[0];
+    if (!riding.material.defines.RIDING_OUTFIT) { assert.equal(riding, stock[i]); continue; }
     changed.push(node.name);
-    assert.equal(node.children[0], stock[i]);
-    assert.equal(stock[i].visible, false);
-    assert.equal(riding.visible, true);
+    assert.equal(stock[i].parent, null, "the plain surface is gone");
+    assert.equal(riding.parent, node);
+    assert.equal(!!riding.material.defines.FIGHTER_INJURY, /^(arm|forearm|spine)/.test(node.name), "wounds show on what is worn");
     const geo = riding.geometry;
     for (const attribute of Object.values(geo.attributes)) assert.ok(attribute.array.every(Number.isFinite));
     const { uniforms, defines } = riding.material;
@@ -2078,16 +2077,54 @@ test("the cuirassier dress fits the moving bones and restores the original armor
     cut.seatLame(index, cut.lamePivot(1, index), ring, thigh, lame);
     assert.ok(lame.quaternion.angleTo(thigh.quaternion) < 1e-6 && lame.position.distanceTo(thigh.position) < 1e-6);
   }
-  // Other gloves replace the gauntlets, and leave the sleeves on.
-  outfit.show(true, false);
-  for (const { node } of hero.forearms)
-    for (const mesh of [node.children[0], node.children.find(m => m.material?.defines?.RIDING_OUTFIT)]) assert.equal(mesh.visible, false);
-  // The game shows the stock feet again whenever the moccasins come off.
-  hero.feet[0].node.children[0].visible = true;
-  outfit.update(2);
-  assert.equal(hero.feet[0].node.children[0].visible, false);
-  assert.ok(sleeve.visible);
-  outfit.show(false);
-  for (const mesh of stock) assert.ok(mesh.visible);
-  hero.root.traverse(obj => { if (obj.material?.defines?.RIDING_OUTFIT) assert.equal(obj.visible, false); });
+  // Whatever poses the fighter settles the armor too.
+  hero.animate(3, 0, -1, 1, 0);
+  assert.ok(outfit.caps.every(({ swing }) => swing.length() > .1));
+  // Blood lands on the plates without changing how they move.
+  const { FighterBlood } = await server.ssrLoadModule("/src/spatter.ts");
+  const blood = new FighterBlood(hero), plate = outfit.caps[0].plate, clean = plate.material, chest = spine.children[0].material;
+  blood.mark(plate, new Vector3(), .1);
+  blood.mark(spine.children[0], new Vector3(), .1);
+  assert.ok(plate.material.defines.FIGHTER_BLOOD && plate.material.defines.PAULDRON);
+  assert.equal(plate.material.uniforms.shoulderSwing.value, outfit.caps[0].swing);
+  blood.reset();
+  assert.equal(plate.material, clean);
+  assert.equal(spine.children[0].material, chest);
+  // A second fighter shares the shapes, and moves and bleeds alone.
+  const mate = new Figure(false, 0), theirs = new RidingOutfit(mate);
+  t.after(() => mate.dispose());
+  for (const [i, { node }] of mate.bones.entries()) assert.equal(node.children[0].geometry, hero.bones[i].node.children[0].geometry);
+  assert.equal(theirs.caps[0].plate.geometry, plate.geometry);
+  assert.notEqual(theirs.caps[0].plate.material, plate.material);
+  assert.notEqual(theirs.caps[0].swing, outfit.caps[0].swing);
+  // Gale Gloves and moccasins take the place of the gauntlets and the boots,
+  // and give it back. Armbands go over the sleeves.
+  const { Kit } = await server.ssrLoadModule("/src/view/kit.ts");
+  const kit = new Kit(hero, new Object3D(), "midnight", () => {});
+  const under = kind => ["left", "right"].map(side => joint(`${kind}-${side}`).children[0].visible);
+  const own = (...gifts) => { kit.sync({ has: gift => gifts.includes(gift) }); outfit.update(4); };
+  own("gale-gloves", "feathered-moccasins", "berserker-armbands");
+  assert.deepEqual([under("forearm"), under("foot"), under("arm")], [[false, false], [false, false], [true, true]]);
+  // The band draws the puff in, and goes around all of what is left of it.
+  const { armband } = await server.ssrLoadModule("/src/sleeveBend.ts");
+  const squeeze = ["left", "right"].map(side => joint("arm-" + side).children[0].material.uniforms.cinch);
+  assert.deepEqual(squeeze.map(({ value }) => value), [1, 1]);
+  for (const side of ["left", "right"]) {
+    const arm = joint("arm-" + side), at = arm.children[0].geometry.getAttribute("center");
+    const around = arm.getObjectByName("Berserker armband").geometry.getAttribute("center"), reach = new Map();
+    const sector = p => Math.floor((Math.atan2(p.x, p.z) + Math.PI) / (Math.PI / 12));
+    for (let i = 0; i < around.count; i++) {
+      const p = new Vector3().fromBufferAttribute(around, i);
+      assert.ok(-p.y > armband.top - .01 && -p.y < armband.bottom + .01);
+      reach.set(sector(p), Math.max(reach.get(sector(p)) ?? 0, Math.hypot(p.x, p.z)));
+    }
+    assert.ok(reach.size >= 18);
+    for (let i = 0; i < at.count; i++) {
+      const p = new Vector3().fromBufferAttribute(at, i), over = reach.get(sector(p));
+      if (over && -p.y > armband.top && -p.y < armband.bottom) assert.ok(armband.girth * Math.hypot(p.x, p.z) < over, "the sleeve stays under the band");
+    }
+  }
+  own();
+  assert.deepEqual(squeeze.map(({ value }) => value), [0, 0]);
+  assert.deepEqual([under("forearm"), under("foot"), under("arm")], [[true, true], [true, true], [true, true]]);
 });

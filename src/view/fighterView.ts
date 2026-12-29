@@ -13,6 +13,7 @@ import { GroundDirt } from "../groundDirt";
 import { Wardrobe, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
+import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
 import { liftGuiding } from "../keeperVisit";
@@ -84,7 +85,6 @@ export class FighterView {
   private readonly healing: FairyHealing;
   private readonly slamWave = new SlamWave();
   private readonly absence = new Absence(() => [this.figure.root, this.fairy.root]);
-  private readonly cape: T.Object3D;
   private handover?: Handover;
   // In the picture, and in this run at all.
   private seen = false;
@@ -106,9 +106,9 @@ export class FighterView {
   constructor(private readonly stage: Stage, readonly seat: Seat) {
     const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
     this.livery = seat ? "bone" : "midnight";
+    const { plates } = figure.outfit = new RidingOutfit(figure);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
-    this.cape = joint("cape");
     this.shoulders = [joint("arm-left"), joint("arm-right")];
     this.wakes = [this.wind, this.gale, this.sprint, this.bootWind];
     // The baked light of the land falls on the fighter as well.
@@ -119,6 +119,7 @@ export class FighterView {
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
+    for (const plate of plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.kit = new Kit(figure, scene, this.livery, bind);
@@ -164,7 +165,6 @@ export class FighterView {
     this.kit.sync({ has: () => false });
     for (const wake of this.wakes) wake.reset();
   }
-  set cloaked(cloaked: boolean) { this.cape.visible = cloaked; }
 
   // ---- The body
   draw(f: Entity, moment: Moment) {

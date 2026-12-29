@@ -16,13 +16,20 @@ const server = await createServer({
       if (id !== root + "src/main.ts") return;
       return code + `
 import { sampleWheel } from "/tools/sample_wheel.mjs";
-import { Runner } from "/src/rules/schema.ts";
+import { destroy } from "/src/rules/ecs.ts";
+import { Runner, Study } from "/src/rules/schema.ts";
 import { recallStance, rigOf, setYaw, swingOf } from "/src/rules/fighter.ts";
 export async function recordWheel() {
   await combatReady;
   const { renderer, camera } = stage;
   renderer.setAnimationLoop(null);
-  startRun("riding-boots");
+  startRun("monkey");
+  // Nobody else comes to this field.
+  change(() => {
+    Study.alone[arena] = 1;
+    Wave.queued[arena] = 0;
+    for (const e of living.enemies.list()) destroy(e);
+  });
   const f = show.me, start = new Vector3(7.5, 0, 8);
   change(() => { Position.at(f).copy(start); Runner.before.at(f).copy(start); setYaw(f, 0); });
   cameraman.place(start, 0);

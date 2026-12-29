@@ -93,21 +93,19 @@ function subject(): Subject {
 }
 
 // ---- Setting out a run
-const bareGround: readonly (FixtureId | undefined)[] = ["riding-boots", "wheellock"];
 function country(): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: !bareGround.includes(fixture), winter: !!scene().winter };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: !!scene().winter };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
   const [x, z] = scene().stand ?? [0, 3];
-  if (!plan.landing) cameraman.place(new Vector3(x, 0, z), study.yaw);
+  if (!plan.landing) cameraman.place(new Vector3(x, 0, z));
   home.clear().enter();
   keptAt = 0;
   setInputs([]);
   layRun({ seed, players: 1, view: cameraman.view(), ...study.plan(fixture), ...plan });
   session = new LocalSession(show, home);
   show.begin(0, !plan.landing);
-  study.dress();
 }
 function clearScenes() {
   dawn?.dispose();
@@ -143,7 +141,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && fixture !== "wheellock" && !study.poses) show.announce();
+    if (!scene().campaign && fixture !== "wheellock") show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -230,7 +228,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (study.poses || fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (fixture === "wheellock" || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -421,10 +419,9 @@ function nextFrame(at: number) {
   }
   if (!halted) stage.adapt(elapsed);
   redraw = whole = false;
-  const practice = study.poses && mode === "playing";
-  const dt = halted || (practice && study.frozen) ? 0 : Math.min(.2, elapsed) * (practice ? study.pace : 1);
+  const dt = halted ? 0 : Math.min(.2, elapsed);
   advance(dt);
-  draw(dt, practice);
+  draw(dt);
   recorder.render(at);
   whole = true;
   if (mode === "playing" && Clock.tick[arena] - keptAt >= keepEvery) keep();
@@ -438,7 +435,7 @@ function hourNow() {
 function advance(dt: number) {
   stage.clock += dt;
   if (dawn) { dawn.update(dt); return; }
-  if (live() && !study.poses) {
+  if (live()) {
     dayNight.approachHour(hourNow(), dt);
     stage.syncLighting();
   }
@@ -453,19 +450,17 @@ function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;
   return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" };
 }
-function draw(dt: number, practice: boolean) {
+function draw(dt: number) {
   const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
   if (!dawn) show.draw(moment(dt));
-  study.settle();
 
   // The camera, and whatever only has to be right around it.
   if (dawn) dawn.frame(cameraman);
   else if (farewell) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") ui("dead");
-  } else if (practice) study.frame();
-  else if (dt) cameraman.follow(subject(), dt);
+  } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
@@ -480,7 +475,7 @@ function draw(dt: number, practice: boolean) {
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn && !practice)
+  if (live() && !dawn)
     guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
 
   // What is heard.

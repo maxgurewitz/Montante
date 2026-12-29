@@ -3,11 +3,11 @@ import { enemyAtlas } from "./enemyAtlases";
 import type { Figure } from "./figures";
 import { trouserSurface } from "./fittedAnatomy";
 import { cuirassierCut, fixedLames, lamePivot, pauldron, seatLame, seatSkirt, shadeUnderPauldrons, skirt, slidingLame, slidingLames, swingPauldron } from "./cuirassierCut";
-import { lineAt, Surface, torso } from "./heroSurface";
+import { coarser, lineAt, Surface, torso } from "./heroSurface";
 import { FurSpring } from "./fur";
 import { humanFit } from "./humanFit";
 import { gauntlet, panedSleeve } from "./panedSleeve";
-import { cloud, type Splat } from "./splats";
+import { cloudPair, type Splat } from "./splats";
 
 const { lerp, smoothstep } = T.MathUtils;
 const tau = Math.PI * 2;
@@ -218,14 +218,36 @@ function blackened(items:Splat[]) {
     ? {...item,m:.62*item.m,c:steel.set(item.c).multiply(oiled).getHex()} : item);
 }
 
-// Keep the stock rig, bone sockets and foot IK. Only the visible surfaces
-// change, and the original meshes are restored when leaving the study.
+// A surface and the reduced one that stands in for it from farther away.
+function each(mesh:T.Mesh,change:(part:T.Mesh)=>void) {
+  mesh.traverse(part=>{if(part instanceof T.Mesh)change(part);});
+}
+// Both fighters share the shapes, and each has materials of their own.
+const shapes=new Map<string,T.Mesh>(), distantShare=.58;
+function cut(name:string,samples:()=>Splat[]|undefined) {
+  let shape=shapes.get(name);
+  if(!shape){
+    const items=samples();
+    if(!items)return;
+    shapes.set(name,shape=cloudPair(items,coarser(distantShare,()=>samples()!)));
+  }
+  const mesh=shape.clone(), source=shape.material as T.ShaderMaterial, material=source.clone();
+  Object.assign(material.defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1});
+  material.uniforms={...source.uniforms,ridingAtlas:enemyAtlas("./tailor-materials.webp")};
+  each(mesh,part=>{part.material=material;});
+  return mesh;
+}
+
+// What a fighter wears. The rig, the bone sockets and the foot IK stay as they
+// are. Each surface takes the place of the plain one on its bone, so whatever
+// stains, wounds or covers that bone finds it there.
 export class RidingOutfit {
-  private readonly parts: { original:T.Object3D; riding:T.Mesh; gauntlet?:boolean }[]=[];
   // Loose sleeves trail a little behind the elbows.
   private readonly drift:FurSpring[]=[];
-  private worn=false;
-  private readonly plates:T.Mesh[]=[];
+  // The left and the right armband, and how far each draws its sleeve in.
+  private readonly cinches:{amount:T.IUniform<number>;band?:T.Object3D}[]=[{amount:{value:0}},{amount:{value:0}}];
+  // Steel with a motion of its own hangs beside the part that it belongs to.
+  readonly plates:T.Mesh[]=[];
   // Sets the skirt, then the lames that slide between it and the legs.
   private readonly hips:(()=>void)[]=[];
   // Each shoulder plate stays by the collar and lifts along with its arm.
@@ -233,79 +255,73 @@ export class RidingOutfit {
   constructor(hero:Figure) {
     for(const {node} of hero.bones) {
       const [kind,side]=node.name.split("-");
-      const samples=ridingPart(kind,side==="left" ? -1 : 1);
-      if(!samples)continue;
-      const original=node.children[0] as T.Mesh;
-      const riding=cloud(samples);
+      const riding=cut(node.name,()=>ridingPart(kind,side==="left" ? -1 : 1));
+      if(!riding)continue;
       const material=riding.material as T.ShaderMaterial;
-      material.defines.RIDING_OUTFIT=1;
-      material.defines.BAKED_FIGHTER=1;
-      material.uniforms.ridingAtlas=enemyAtlas("./tailor-materials.webp");
       if(riding.geometry.hasAttribute("parentBind")){
         material.defines.PARENT_HINGE=1;
         material.uniforms.garmentTurn={value:node.quaternion};
       }
-      node.add(riding);
       if(kind==="spine")for(const at of [-1,1]){
-        const plate=this.plate(pauldron(at),riding);
+        const plate=this.plate(node,"pauldron"+at,()=>pauldron(at));
         const steel=plate.material as T.ShaderMaterial,swing=new T.Vector3();
         steel.defines.PAULDRON=1;
         steel.uniforms.shoulderSwing={value:swing};
         // A raised plate leaves the bounds of the resting one.
-        plate.frustumCulled=false;
+        each(plate,part=>{part.frustumCulled=false;});
         this.caps.push({plate,swing,arm:hero.arms[at<0 ? 0 : 1].node.quaternion});
       }
       if(kind==="hip"){
         const named=(name:string)=>hero.bones.find(b=>b.node.name===name)!.node;
-        const spine=named("spine"),ring=this.plate(skirt(),riding);
+        const spine=named("spine"),ring=this.plate(node,"skirt",skirt);
         this.hips.push(()=>seatSkirt(spine,ring));
         for(const at of [-1,1])for(const index of slidingLames.keys()){
-          const thigh=named(at<0 ? "thigh-left" : "thigh-right"),lame=this.plate(slidingLame(at,index),riding),pivot=lamePivot(at,index);
+          const thigh=named(at<0 ? "thigh-left" : "thigh-right"),lame=this.plate(node,`lame${at}/${index}`,()=>slidingLame(at,index)),pivot=lamePivot(at,index);
           this.hips.push(()=>seatLame(index,pivot,ring,thigh,lame));
         }
       }
-      this.parts.push({original,riding,gauntlet:kind==="forearm"});
-      if(kind!=="arm" && kind!=="forearm")continue;
-      // Share the live grip with the hand that these replace.
-      const lower=hero.forearms[side==="left" ? 0 : 1];
-      const grip=(lower.node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material.uniforms;
-      for(const name of ["gripTurn","gripRoll","gripCenter"])material.uniforms[name]=grip[name];
-      if(kind==="forearm"){
-        material.defines.FOREARM_SKIN=1;
-        for(const name of ["garmentTurn","elbowRest"])material.uniforms[name]=grip[name];
-      }else{
-        material.defines.PANED_SLEEVE=1;
-        material.uniforms.garmentTurn={value:node.quaternion};
-        material.uniforms.elbowTurn={value:lower.node.quaternion};
-        material.uniforms.furLag={value:new T.Vector3()};
-        // The bent sleeve leaves the bounds of the straight one.
-        riding.frustumCulled=false;
-        this.drift.push(new FurSpring(riding,new T.Vector3(0,-humanFit.upperArm,0),19));
-      }
+      if(kind==="arm" || kind==="forearm")this.sleeve(hero,node,riding);
+      this.put(node,riding);
+      hero.injuries?.cover(node);
     }
   }
-  // A piece of steel with a motion of its own, worn along with another part.
-  private plate(samples:Splat[],on:T.Mesh) {
-    const mesh=cloud(blackened(samples)),{defines,uniforms}=mesh.material as T.ShaderMaterial;
-    Object.assign(defines,{RIDING_OUTFIT:1,BAKED_FIGHTER:1});
-    uniforms.ridingAtlas=(on.material as T.ShaderMaterial).uniforms.ridingAtlas;
-    on.add(mesh);
+  // Share the live grip with the hand that these replace.
+  private sleeve(hero:Figure,node:T.Object3D,riding:T.Mesh) {
+    const [kind,side]=node.name.split("-"), material=riding.material as T.ShaderMaterial;
+    const lower=hero.forearms[side==="left" ? 0 : 1];
+    const grip=(lower.node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material.uniforms;
+    for(const name of ["gripTurn","gripRoll","gripCenter"])material.uniforms[name]=grip[name];
+    if(kind==="forearm"){
+      material.defines.FOREARM_SKIN=1;
+      for(const name of ["garmentTurn","elbowRest"])material.uniforms[name]=grip[name];
+    }else{
+      material.defines.PANED_SLEEVE=1;
+      material.uniforms.garmentTurn={value:node.quaternion};
+      material.uniforms.elbowTurn={value:lower.node.quaternion};
+      material.uniforms.furLag={value:new T.Vector3()};
+      material.uniforms.cinch=this.cinches[side==="left" ? 0 : 1].amount;
+      // The bent sleeve leaves the bounds of the straight one.
+      each(riding,part=>{part.frustumCulled=false;});
+      this.drift.push(new FurSpring(riding,new T.Vector3(0,-humanFit.upperArm,0),19));
+    }
+  }
+  private put(node:T.Object3D,mesh:T.Mesh) {
+    const [plain]=node.children;
+    node.add(mesh);
+    node.children.splice(node.children.indexOf(mesh),1);
+    node.children[0]=mesh;
+    plain.parent=null;
+  }
+  private plate(node:T.Object3D,name:string,samples:()=>Splat[]) {
+    const mesh=cut(name,()=>blackened(samples()))!;
+    node.add(mesh);
     this.plates.push(mesh);
     return mesh;
   }
-  // Another pair of gloves can take the place of the gauntlets.
-  show(active:boolean,gauntlets=true) {
-    this.worn=active;
-    for(const {original,riding,gauntlet:hand} of this.parts) {
-      original.visible=!active;
-      riding.visible=active && (gauntlets || !hand);
-    }
-    for(const plate of this.plates)plate.visible=active;
-  }
+  gird(bands:readonly T.Object3D[]) { bands.forEach((band,i)=>{this.cinches[i].band=band;}); }
   update(time:number) {
-    if(!this.worn)return;
-    // Taking off a gift, such as the moccasins, brings back what it had covered.
-    for(const {original} of this.parts)original.visible=false;
+    // The puff gives way as the band slides home.
+    for(const {amount,band} of this.cinches)amount.value=band?.visible ? 1-smoothstep(band.position.length(),0,.13) : 0;
     for(const {swing,arm} of this.caps)swingPauldron(arm,swing);
     for(const seat of this.hips)seat();
     for(const spring of this.drift)spring.update(time);

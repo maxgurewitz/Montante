@@ -1,25 +1,27 @@
 import * as T from "three";
 import type { Figure } from "./figures";
 
+const regions=["head","arm","forearm","spine","cape"];
 export class FighterInjuries {
   private readonly state={value:new T.Vector2(0,1)};
   private readonly materials:T.ShaderMaterial[]=[];
   private readonly source=new T.Vector3();
   constructor(private fighter:Figure) {
-    const regions=["head","arm","forearm","spine","cape"];
-    for(const {node} of fighter.bones) {
-      const [name,side]=node.name.split("-");
-      const region=regions.indexOf(name);
-      if(region<0) continue;
-      const mesh=node.children[0] as T.Mesh;
-      const original=mesh.material as T.ShaderMaterial;
-      const mat=original.clone();
-      mat.defines.FIGHTER_INJURY=1;
-      mat.uniforms={...original.uniforms,injuryState:this.state,
-        injuryPart:{value:new T.Vector2(region,side==="left"?-1:1)}};
-      mesh.traverse(part=>{if(part instanceof T.Mesh)part.material=mat});
-      this.materials.push(mat);
-    }
+    for(const {node} of fighter.bones) this.cover(node);
+  }
+  // Wounds show on whatever this bone wears now.
+  cover(node:T.Object3D) {
+    const [name,side]=node.name.split("-");
+    const region=regions.indexOf(name);
+    if(region<0) return;
+    const mesh=node.children[0] as T.Mesh;
+    const original=mesh.material as T.ShaderMaterial;
+    const mat=original.clone();
+    mat.defines.FIGHTER_INJURY=1;
+    mat.uniforms={...original.uniforms,injuryState:this.state,
+      injuryPart:{value:new T.Vector2(region,side==="left"?-1:1)}};
+    mesh.traverse(part=>{if(part instanceof T.Mesh)part.material=mat});
+    this.materials.push(mat);
   }
 
   setHealth(health:number, attacker?:T.Object3D) {

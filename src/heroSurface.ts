@@ -47,6 +47,14 @@ const power = (x: number, e: number) => Math.sign(x) * Math.abs(x) ** e;
 
 // A patch is a continuous parametric skin. Its derivatives give each Gaussian
 // two tangents; the very short third radius follows the local surface normal.
+// The share of the samples to take along each side of a sheet and along each
+// seam. The same clothes can be cut again, coarser, to be seen from far away.
+let detail = 1;
+export function coarser<R>(share: number, build: () => R): R {
+  detail = share;
+  try { return build(); } finally { detail = 1; }
+}
+const thinned = (n: number) => detail < 1 ? Math.max(Math.min(n, 2), Math.round(n * detail)) : n;
 export class Surface {
   readonly items: Splat[] = [];
   sheet(
@@ -58,6 +66,7 @@ export class Surface {
     thickness = 0.0015,
     waist?: (u: number, v: number) => number,
   ) {
+    nu = thinned(nu); nv = thinned(nv);
     const normalAt = (u: number, v: number) => {
       const x = fn(u+.09/nu,v).sub(fn(u-.09/nu,v));
       return x.cross(fn(u,v+.09/nv).sub(fn(u,v-.09/nv))).normalize();
@@ -155,6 +164,8 @@ export class Surface {
     );
   }
   seam(points: Point[], radius: number, c: number, finish: Finish) {
+    const last = points.length - 1, step = detail < 1 ? Math.round(1 / detail) : 1;
+    if (step > 1) points = points.filter((_, i) => i % step === 0 || i === last);
     for (let i = 1; i < points.length; i++) {
       const a = new T.Vector3(...points[i - 1]),
         b = new T.Vector3(...points[i]);
@@ -771,11 +782,14 @@ function gloveCuff(s:Surface, side:number, gale:boolean) {
 }
 
 // An open-backed gold cuff can be pressed onto the upper arm with one hand.
-export function berserkerArmband(side: number) {
+// It lies on the keeper's cloth in a round of its own. On a fighter it follows
+// `worn`, the surface at an angle, a height down the band and a relief.
+export function berserkerArmband(side: number, worn?: (angle: number, v: number, relief: number) => T.Vector3) {
   const s = new Surface();
   const gold = {m:.76, rough:.32};
   const point = (u: number, v: number, relief = 0) => {
     const a = tau*(.595+.81*u);
+    if (worn) return worn(side < 0 ? -a : a, v, relief);
     const radius = mix(.115,.103,v) + relief;
     return vector(side*.059 + Math.sin(a)*radius, -.169-.063*v, -Math.cos(a)*radius);
   };
@@ -792,7 +806,7 @@ export function berserkerArmband(side: number) {
     const chevron = lineAt(t=>point((i+t)/12,.27+.46*(1-Math.abs(2*t-1)),.002),6);
     s.seam(chevron,.0033,0xe4b657,gold);
   }
-  fitClothing("arm",side,s.items);
+  if (!worn) fitClothing("arm",side,s.items);
   return s.items;
 }
 

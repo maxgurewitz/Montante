@@ -5,12 +5,14 @@ import { humanFit } from "./humanFit";
 // worked out here, in the vertex shader, from the pose alone. Heights below
 // are distances down the limb from the shoulder, in metres.
 export const sleeve = { elbow: humanFit.upperArm, tie: .258, end: .472, bend: .118 } as const;
+// An armband grips the upper puff, and leaves this much of its girth.
+export const armband = { top: .136, bottom: .194, girth: .68 } as const;
 
 export const sleeveBendShader = /* glsl */`
 #ifdef PANED_SLEEVE
 // The forearm's own turn, and the drift of loose cloth behind a moving arm.
 uniform vec4 elbowTurn,gripTurn;
-uniform float gripRoll;
+uniform float gripRoll,cinch;
 uniform vec3 gripCenter,furLag;
 
 float hump(float lo,float hi,float x){
@@ -59,6 +61,7 @@ vec3 sleevePoint(vec3 rest,SleevePose pose){
   vec3 out_=rotateBy(turn,section/max(r,.0001));
 
   float upper=hump(.035,${sleeve.tie},s),lower=hump(${sleeve.tie},.452,s),loose=max(upper,lower);
+  float held=cinch*smoothstep(${(armband.top - .045).toFixed(3)},${armband.top},s)*(1.-smoothstep(${armband.bottom},${(armband.bottom + .045).toFixed(3)},s));
   float zone=4.*t*(1.-t);
   zone*=zone;
   vec3 crook=ahead-down;
@@ -85,8 +88,9 @@ vec3 sleevePoint(vec3 rest,SleevePose pose){
   vec3 hang=pose.sag-along*dot(pose.sag,along);
   hang*=min(1.,1.6/max(.001,length(hang)));
   float below=dot(out_,hang);
-  line+=hang*(.0085*loose);
+  line+=hang*(.0085*loose*(1.-held));
   r+=loose*(.0065*below+.0024*max(0.,below)*sin(s*105.+1.7*around));
+  r*=1.-${(1 - armband.girth).toFixed(3)}*held;
 
   // The two halves press flat against each other where the bend is tightest.
   // This is the radius of the parabola, softly limiting the inner side.

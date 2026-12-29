@@ -59,7 +59,7 @@ export function nextWave(staged = false, lead = 0) {
     welcomeBack();
     save("fight");
   }
-  if (scene.quiet || Study.alone[arena]) return;
+  if (Study.alone[arena]) return;
   const first = Wave.number[arena] === scene.wave;
   if (scene.id === "wheellock") {
     Wave.size[arena] = 3;

@@ -127,7 +127,6 @@ test("a change of season runs outwards, and a place takes marks in its snow only
 test("nobody comes while the fighter wants to be alone", async () => {
   const { layRun } = await server.ssrLoadModule("/src/rules/run.ts"), { arena, living, Study, Wave } = await server.ssrLoadModule("/src/rules/schema.ts");
   const { nextWave } = await server.ssrLoadModule("/src/rules/waves.ts");
-  assert.ok(!fixtureOf("winter").quiet);
   layRun({ seed: 4, players: 1, fixture: "winter", study: { alone: true } });
   nextWave();
   assert.equal(living.enemies.count + Wave.queued[arena], 0);

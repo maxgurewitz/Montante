@@ -144,9 +144,7 @@ After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycl
 
 ## QA fixtures
 
-Normal games use the same strafing, backward steps, turning steps and contextual rising and falling swings as the riding kit fixture. The **Wheeling sword style** comparison switch only affects QA and development fixtures.
-
-Open [Tan breeches & riding boots](https://maxgurewitz.github.io/Montante/qa/?fixture=riding-boots) and press **New game** to practice without enemy waves. Attack, then move sideways or backward, or change your aim between linked attacks. **Riding kit** shows or hides the outfit, and **Turn** moves the camera a quarter turn. The view button cycles through detail, full and wide views. Use **¼ speed** or **Freeze** to study a step. Right-drag or swipe outside the sticks to orbit, even while frozen. **Cloak** restores the cape, which starts hidden so both legs are visible.
+The **Wheeling sword style** comparison switch only affects QA and development fixtures.
 
 When aiming behind you in normal play, the fighter steps under the raised sword, cuts across the target and finishes facing it.
 

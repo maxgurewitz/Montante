@@ -121,7 +121,7 @@ function deathSetup(t,aspect=1.4){
   t.mock.method(r.wood,"standing",()=>[]);
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({seed:5,players:1,fixture:"riding-boots"});
+  r.layRun({seed:5,players:1,fixture:"monkey",study:{alone:true}});
   r.setTime(0);
   const f=r.fighterAt(0), player=r.Position.at(f).set(0,0,0), rig=r.rigOf(f);
   r.Facing.yaw[f]=0;

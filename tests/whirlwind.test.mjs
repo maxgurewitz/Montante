@@ -17,7 +17,7 @@ const spin=(direction,attackRate)=>new Whirlwind(new GaleGloves().entry,directio
 function gloved() {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({seed:3,players:1,fixture:"riding-boots",gifts:["gale-gloves"]});
+  r.layRun({seed:3,players:1,fixture:"monkey",study:{alone:true},gifts:["gale-gloves"]});
   const f=r.fighterAt(0);
   return {f,rest:at=>glovesRemaining(r.Gloves,f,at),now:()=>r.now,tick:(...acts)=>r.advance([{...r.idle(),acts}])};
 }

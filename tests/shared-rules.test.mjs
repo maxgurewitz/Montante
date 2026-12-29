@@ -41,7 +41,7 @@ test("a game goes the same way alone, among other games, and after any number of
     { seed: 7 }, { seed: 21, players: 2 }, { seed: 8, players: 2, companion: true },
     { seed: 9, players: 2, companion: true, fixture: "chimera", gifts: everything },
     { seed: 10, fixture: "centipede", gifts: ["wheellock", "berserker-armbands"] },
-    { seed: 12, fixture: "grafted-whirlwind" }, { seed: 13, fixture: "jackal" }, { seed: 15, fixture: "riding-boots", gifts: ["cinder-bombs"], vulture: true },
+    { seed: 12, fixture: "grafted-whirlwind" }, { seed: 13, fixture: "jackal" }, { seed: 15, fixture: "monkey", study: { alone: true }, gifts: ["cinder-bombs"], vulture: true },
   ];
   const runs = plans.map((plan, n) => {
     const game = lay(plan);
@@ -75,10 +75,10 @@ test("a game goes the same way alone, among other games, and after any number of
 });
 
 test("a new game owes nothing to whoever stood, fought or fell in the last one", () => {
-  const plans = [{ seed: 7 }, { seed: 7, players: 2, companion: true, fixture: "chimera", gifts: everything }, { seed: 7, fixture: "riding-boots" }];
+  const plans = [{ seed: 7 }, { seed: 7, players: 2, companion: true, fixture: "chimera", gifts: everything }, { seed: 7, fixture: "monkey", study: { alone: true } }];
   const fresh = plans.map(plan => lay(plan).save());
   for (const plan of plans) {
-    const game = lay({ seed: 31, players: 2, fixture: "riding-boots", gifts: ["grafted-point", "gale-gloves"] });
+    const game = lay({ seed: 31, players: 2, fixture: "monkey", study: { alone: true }, gifts: ["grafted-point", "gale-gloves"] });
     play(game, 3, [fidget(r, 0, 4), fidget(r, 1, 5)]);
     // Both are left in the grass, thrown there by a horn.
     for (const seat of [0, 1]) {

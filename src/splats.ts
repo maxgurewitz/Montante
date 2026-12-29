@@ -2420,11 +2420,15 @@ export function cloud(
   const splats = metalBrushwork(source);
   const geometry = splatGeometry(splats);
   const mesh = splatMesh(geometry, beast);
-  const material = mesh.material;
   if (!character || geometry.hasAttribute("hairGuide") || splats.length < 160) return mesh;
   const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
   if (reduced.length > splats.length * 0.87) return mesh;
-  const coarse = splatGeometry(reduced);
+  return withDistant(mesh, splatGeometry(reduced));
+}
+// The same clothes cut twice, near and far.
+export const cloudPair = (near: Splat[], far: Splat[]) => withDistant(cloud(near), splatGeometry(metalBrushwork(far)));
+function withDistant(mesh: THREE.Mesh, coarse: THREE.BufferGeometry) {
+  const { geometry, material } = mesh;
   // The template owns both buffers. Three's native LOD clones only the mesh
   // nodes; each actor can pick its own level while sharing the underlying GPU data.
   const levels = new THREE.LOD();

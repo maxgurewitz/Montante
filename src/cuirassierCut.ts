@@ -49,7 +49,15 @@ const collar = [
 ];
 
 // ---- Shoulders
-const rail = (points: readonly (readonly [number, number, number])[]) => new T.CatmullRomCurve3(points.map(p => vector(...p)));
+// Every sheet asks for the same few heights again and again, on both shoulders.
+const rail = (points: readonly (readonly [number, number, number])[]) => {
+  const curve = new T.CatmullRomCurve3(points.map(p => vector(...p))), known = new Map<number, T.Vector3>();
+  return (v: number) => {
+    let at = known.get(v);
+    if (!at) known.set(v, at = curve.getPoint(v));
+    return at;
+  };
+};
 // From the foot of the front lobe, over the shoulder, to the foot of the rear
 // one. The plate is a narrow band on top of the shoulder, clear of the neck,
 // and spreads into broad round lobes over the upper chest and the back. Their
@@ -70,7 +78,7 @@ const brass = { m: .7, rough: .37 }, hide = { m: 0, rough: .65, continuous: true
 
 // The outer face of a plate, in the frame of the spine.
 function shell(u: number, v: number, relief = 0) {
-  const p = inner.getPoint(clamp(v, 0, 1)).lerp(outer.getPoint(clamp(v, 0, 1)), u);
+  const p = inner(clamp(v, 0, 1)).clone().lerp(outer(clamp(v, 0, 1)), u);
   // Full in the middle and turned down all around, like a shallow dish.
   const crown = Math.max(0, 1 - Math.abs(2 * u - 1) ** 2.5) * (1 - Math.abs(2 * v - 1) ** 9);
   const over = bump(v, .5, .20), turn = Math.PI * v, out = vector(.30 + .40 * over, Math.sin(turn), -Math.cos(turn)).normalize();
@@ -131,19 +139,18 @@ const canopy = (() => {
   return () => points ??= Array.from({ length: 24 * 72 }, (_, i) => shell((i % 24) / 23, Math.floor(i / 24) / 71).p);
 })();
 export function shadeUnderPauldrons(items: Splat[]): Splat[] {
-  const p = new T.Vector3(), light = new T.Vector3(), d = new T.Vector3(), color = new T.Color();
+  const p = new T.Vector3(), light = new T.Vector3(), color = new T.Color(), cover = canopy();
   return items.map(item => {
     p.fromArray(item.p);
     p.x = Math.abs(p.x);
-    if (p.x < .03 || p.y < .06) return item;
+    if (p.x < .03 || p.y < .06 || p.y > .42) return item;
     const back = p.z > -.02;
     light.set(.10, .62, back ? 1 : -1).normalize();
     let shade = 0;
-    for (const q of canopy()) {
-      d.subVectors(q, p);
-      const h = d.dot(light);
+    for (const q of cover) {
+      const x = q.x - p.x, y = q.y - p.y, z = q.z - p.z, h = x * light.x + y * light.y + z * light.z;
       if (h < .003 || h > .16) continue;
-      const aside = Math.sqrt(Math.max(0, d.lengthSq() - h * h)), blur = .014 + .22 * h;
+      const aside = Math.sqrt(Math.max(0, x * x + y * y + z * z - h * h)), blur = .014 + .22 * h;
       if (aside < blur + .006) shade = Math.max(shade, 1 - smoothstep(aside, .006, blur + .006));
     }
     // The collar lies over the edges of the plates.
