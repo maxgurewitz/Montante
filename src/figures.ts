@@ -41,7 +41,8 @@ import {
 } from "./motion";
 import { leftBladeGuard, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { CapeCloth } from "./cape";
-import { BloodSpill, wetCutFace } from "./blood";
+import type { BloodSpill } from "./blood";
+import { CorpseStore } from "./corpseStore";
 import { cloud, type Splat } from "./splats";
 import { section, type Blow } from "./sever";
 import { BeastStride, type StanceRow } from "./rules/schema";
@@ -3043,7 +3044,7 @@ const segmentMass: Record<string, number> = {
 
 export class DeathFX {
   private readonly fall: WeightedRagdoll;
-  private readonly decay = new CorpseDecay();
+  private readonly decay: CorpseDecay;
   readonly boss:boolean;
   private age = 0;
   private accumulator = 0;
@@ -3058,8 +3059,9 @@ export class DeathFX {
   private readonly fractures: THREE.Mesh[] = [];
   private readonly cutNodes: THREE.Group[] = [];
   private readonly fur: FurSpring[] = [];
-  private readonly caps: THREE.BufferGeometry[] = [];
-  private readonly cutMaterials: THREE.Material[] = [];
+  private readonly caps: ReturnType<CorpseStore["faces"]["take"]>[] = [];
+  private readonly skins: THREE.ShaderMaterial[] = [];
+  private readonly store: CorpseStore;
   constructor(
     private fig: CorpseRig,
     scene: THREE.Scene,
@@ -3068,11 +3070,16 @@ export class DeathFX {
     finalContact?: THREE.Mesh,
     pulse=unaccented,
     motion?: FallMotion,
+    // Without one the body brings its own parts and takes them along.
+    private readonly shared?: CorpseStore,
   ) {
+    const store = this.store = shared ?? new CorpseStore(scene);
+    this.decay = new CorpseDecay(store.skeletons);
     fig.root.updateWorldMatrix(true, true);
     this.floor = fig.root.getWorldPosition(new THREE.Vector3()).y;
     fig.wounds?.highlight(pulse);
-    this.blood = new BloodSpill(scene, blow, true, pulse);
+    this.blood = store.blood.take();
+    this.blood.begin(blow, true, pulse);
     const massScale = fig.massScale;
     scene.add(this.remains);
     this.boss=fig.form===undefined;
@@ -3101,7 +3108,8 @@ export class DeathFX {
       const kind = bone.kind ?? bone.node.name.split("-")[0];
       const skeleton=fig.form ?? bone.skeleton;
       if(skeleton===undefined)throw new Error("Missing skeletal profile for "+kind);
-      const split = section(mesh, blow, mesh === finalContact);
+      let faces: ReturnType<typeof store.faces.take> | undefined;
+      const split = section(mesh, blow, mesh === finalContact, () => (faces = store.faces.take()).cap);
       const frame = split ? mesh : bone.node;
       // The jaw pivots about a hinge. Its sliced skin and cut plane are in
       // mesh coordinates, while the unsliced bones are relative to the hinge.
@@ -3117,7 +3125,10 @@ export class DeathFX {
       const organ =
         split &&
         openedOrgan(kind, mesh, split.cap, split.plane, fig.form ?? 0);
-      if (split) this.caps.push(split.cap);
+      if (faces) {
+        this.caps.push(faces);
+        faces.material.uniforms.killPulse = pulse;
+      }
       for (const sign of split ? [-1, 1] : [0]) {
         let node = bone.node,
           startPos = socket.clone(),
@@ -3126,25 +3137,14 @@ export class DeathFX {
           node = new THREE.Group();
           mesh.getWorldScale(node.scale);
           node.name = (bone.node.name || kind) + (sign < 0 ? "-below-cut" : "-above-cut");
-          const mat = (mesh.material as THREE.ShaderMaterial).clone();
-          enableInjury(mat);
-          mat.uniforms.cutPlane = {
-            value: new THREE.Vector4(
-              ...split.plane.normal.toArray(),
-              split.plane.constant,
-            ).multiplyScalar(sign),
-          };
-          // Retain the actor's atlases and frozen skin pose on both cut faces.
-          const source = (mesh.material as THREE.ShaderMaterial).uniforms;
-          for (const [name, uniform] of Object.entries(source)) {
-            if (uniform.value?.isTexture || name === "brazierCenters") mat.uniforms[name] = uniform;
-          }
-          mat.uniforms.killPulse=pulse;
-          const face = wetCutFace();face.uniforms.killPulse=pulse;
-          this.cutMaterials.push(mat, face);
+          // Both halves keep the actor's atlases and frozen skin pose.
+          const mat = store.skin(mesh.material as THREE.ShaderMaterial);
+          mat.uniforms.cutPlane.value.set(...split.plane.normal.toArray(), split.plane.constant).multiplyScalar(sign);
+          mat.uniforms.killPulse.value = pulse.value;
+          this.skins.push(mat);
           node.add(
             new THREE.Mesh(mesh.geometry, mat),
-            new THREE.Mesh(split.cap, face),
+            faces!.sides[sign < 0 ? 0 : 1],
           );
           const exposed = exposedBone(
             kind,
@@ -3153,6 +3153,7 @@ export class DeathFX {
             split.plane,
             split.cap,
             sign,
+            kind => store.stump(kind),
           );
           if (exposed) {
             (exposed.material as THREE.ShaderMaterial).uniforms.killPulse=pulse;
@@ -3168,19 +3169,9 @@ export class DeathFX {
             const velocity = incoming
               .clone()
               .addScaledVector(blow.travel, Math.min(4, blow.speed * 0.14));
-            this.organs.push(
-              new OrganSpill(
-                scene,
-                organ.type,
-                node,
-                organ.anchor,
-                mesh.matrixWorld,
-                exit,
-                velocity,
-                fig.root.scale.x,
-                this.floor,pulse,
-              ),
-            );
+            const spilled = store.organ(organ.type);
+            spilled.spill(scene, node, organ.anchor, mesh.matrixWorld, exit, velocity, fig.root.scale.x, this.floor, pulse);
+            this.organs.push(spilled);
           }
           this.cutNodes.push(node);
           this.blood.addWound(node, split.cap);
@@ -3328,13 +3319,17 @@ export class DeathFX {
   }
   dispose() {
     this.decay.dispose();
-    for (const organ of this.organs) organ.dispose();
-    for (const bone of this.fractures) disposeMesh(bone);
+    const { store } = this;
+    for (const organ of this.organs) store.giveOrgan(organ);
+    for (const bone of this.fractures) store.giveStump(bone);
+    for (const faces of this.caps) store.faces.give(faces);
     for (const node of this.cutNodes) node.removeFromParent();
-    for (const cap of this.caps) cap.dispose();
-    for (const material of this.cutMaterials) material.dispose();
+    for (const skin of this.skins) store.giveSkin(skin);
+    store.blood.give(this.blood);
+    // The same body never comes back.
+    for (const list of [this.organs, this.fractures, this.caps, this.skins]) list.length = 0;
     this.remains.removeFromParent();
     this.fig.dispose();
-    this.blood.dispose();
+    if (!this.shared) store.dispose();
   }
 }

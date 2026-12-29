@@ -1,13 +1,15 @@
-import { Group, Mesh } from "three";
+import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
 import { CentipedeBoss } from "../centipede";
 import { Chimera } from "../chimera";
+import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
-import { Figure } from "../figures";
+import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
 import { buildRigs } from "../rules/rigs";
+import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
 
@@ -19,7 +21,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   mine.kit.rehearse();
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
-    impacts.prepareBattlefield(mine.figure, trees, ...remains.meshes),
+    impacts.prepareBattlefield(mine.figure, trees, ...remains.meshes, ...remains.store.stock()),
     // Sword and arrow wakes composite directly onto the screen.
     renderer.compileAsync(wake.scene, camera),
     atmosphere.ready,
@@ -28,11 +30,13 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof CentipedeBoss ? boss : field.prepareElder();
+  const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node)], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
     const fig = new Figure(true, form);
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));
+    skins.push(...fig.bones.map(({ node }) => node.children[0] as Mesh));
     await paintLoadingProgress(60 + Math.round(8 * (form + 1) / bestiary.length));
   }
   // The rules' own skeletons share the shapes that were just built.
@@ -56,7 +60,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
     const { material } = surfaces.find(surface => surface.geometry === geometry)!;
     return new Mesh(geometry, material);
   });
-  for (const done of impacts.rehearse(...actors, ...bodies)) await paintLoadingProgress(76 + Math.round(8 * done));
+  for (const done of impacts.rehearse(...actors, ...bodies, ...remains.store.stockSkins(skins))) await paintLoadingProgress(76 + Math.round(8 * done));
   shadows.rehearse(renderer);
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
@@ -68,8 +72,27 @@ export async function prepareShaders(stage: Stage, show: Show) {
     resolve.rehearse(scene, camera);
   });
   await paintLoadingProgress(94);
-  for (const fig of previews) fig.dispose();
+  // The previews die as they would in a run, so that the first blow finds the
+  // code and the shadows of a falling body as warm as everything else.
+  // One at a time, so that they share the parts that have just been drawn.
+  for (const fig of previews) {
+    const body = cutDown(fig, remains.store);
+    for (let i = 0; i < 30; i++) body.update(1 / 60);
+    shadows.update(renderer, mine.figure, show.others, lion, [body]);
+    body.dispose();
+  }
   shadows.update(renderer, mine.figure, show.others, lion);
+}
+// A level cut through the chest that nobody sees or hears.
+function cutDown(fig: Figure, store: CorpseStore) {
+  const stage = new Scene().add(fig.root);
+  fig.root.updateMatrixWorld(true);
+  const chest = fig.bones.find(({ node }) => node.name === "spine")!.node.children[0] as Mesh, point = chest.localToWorld(chest.geometry.boundingBox!.getCenter(new Vector3()));
+  const corner = (x: number, z: number) => new Vector3(x, 0, z).add(point), a = corner(-2, -2), b = corner(2, 2);
+  const blow = { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), sweep: [new Triangle(a, corner(2, -2), b), new Triangle(a, b, corner(-2, 2))],
+    travel: new Vector3(1, 0, 0), speed: 20, edgeFraction: .6, edgeSide: 1 };
+  const motion = { history: new PoseHistory(), drive: new Vector3(), away: new Vector3(0, 0, -1), contact() {} };
+  return new DeathFX(fig, stage, blow, new Vector3(), undefined, undefined, motion, store);
 }
 // A slow connection can deliver the full coat after the loading screen. Upload
 // it on arrival instead of waiting for a creature to enter view.

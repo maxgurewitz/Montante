@@ -3,7 +3,7 @@ import { unaccented } from "./killFlash";
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
 
-type Organ = "brain" | "gut";
+export type Organ = "brain" | "gut";
 export function openedOrgan(
   kind: string,
   mesh: T.Mesh,
@@ -63,33 +63,58 @@ export function openedOrgan(
 }
 
 const up = new T.Vector3(0, 1, 0);
+// One of these goes from body to body. Its splats never change in number or
+// colour, and `spill` lays them out for a new wound.
 export class OrganSpill {
-  private points: T.Vector3[] = [];
-  private last: T.Vector3[] = [];
-  private spans: number[] = [];
+  private readonly points: T.Vector3[];
+  private readonly last: T.Vector3[];
+  private readonly spans: number[] = [];
   readonly mesh: T.Mesh;
-  private origin: T.Vector3;
+  private readonly origin = new T.Vector3();
+  private node?: T.Object3D;
+  private readonly anchor = new T.Vector3();
+  private floor = 0;
   private age = 0;
   private accumulator = 0;
   private delta = new T.Vector3();
   private axis = new T.Vector3();
   private turn = new T.Quaternion();
-  private radius: number;
-  constructor(
+  private radius = 0;
+  constructor(readonly type: Organ) {
+    const gut = type === "gut", count = gut ? 25 : 5;
+    this.points = Array.from({ length: count }, () => new T.Vector3());
+    this.last = this.points.map(() => new T.Vector3());
+    const samples: Splat[] = [], p: Splat["p"] = [0, 0, 0], s: Splat["s"] = [0, 0, 0];
+    for (let i = 0; i < count; i++) {
+      if (!gut) {
+        samples.push({ p, s, c: 0x5a1620, m: 0, rough: .3 });
+        for (let j = 0; j < 7; j++) samples.push({ p, s, c: j % 3 ? 0x9b4543 : 0x853137, m: 0, rough: .24 });
+      } else if (i) samples.push({ p, s, c: i % 7 === 0 ? 0x42141c : 0x601c25, m: .065, rough: .23 });
+    }
+    this.mesh = cloud(samples);
+    for (const name of ["center", "radii", "rotation"])
+      (this.mesh.geometry.getAttribute(name) as T.BufferAttribute).setUsage(T.DynamicDrawUsage);
+    (this.mesh.material as T.ShaderMaterial).defines[gut ? "EXPOSED_ORGAN" : "BLOODIED_TISSUE"] = 1;
+    this.mesh.name = gut ? "intestinal-coil" : "brain-fragments";
+    this.mesh.frustumCulled = false;
+  }
+  spill(
     scene: T.Scene,
-    private type: Organ,
-    private node: T.Object3D,
-    private anchor: T.Vector3,
+    node: T.Object3D,
+    anchor: T.Vector3,
     matrix: T.Matrix4,
     normal: T.Vector3,
     velocity: T.Vector3,
     scale: number,
-    private floor: number,
+    floor: number,
     pulse=unaccented,
   ) {
-    this.origin = anchor.clone().applyMatrix4(matrix);
-    const gut = type === "gut",
-      count = gut ? 25 : 5;
+    this.node = node;
+    this.anchor.copy(anchor);
+    this.floor = floor;
+    this.age = this.accumulator = 0;
+    this.origin.copy(anchor).applyMatrix4(matrix);
+    const gut = this.type === "gut", count = this.points.length;
     this.radius = (gut ? 0.052 : 0.083) * scale;
     const lateral = new T.Vector3()
       .crossVectors(
@@ -98,61 +123,31 @@ export class OrganSpill {
       )
       .normalize();
     const cross = new T.Vector3().crossVectors(normal, lateral);
-    const samples: Splat[] = [];
+    const radii = this.mesh.geometry.getAttribute("radii");
     for (let i = 0; i < count; i++) {
       const t = i / (count - 1),
         angle = t * (gut ? Math.PI * 4.6 : Math.PI * 2);
-      const p = this.origin
-        .clone()
+      const p = this.points[i].copy(this.origin)
         .addScaledVector(normal, (0.025 + t * (gut ? 0.4 : 0.12)) * scale)
         .addScaledVector(
           lateral,
           (gut ? 0.125 : 0.09) * scale * (Math.cos(angle) - 1),
         )
         .addScaledVector(cross, (gut ? 0.12 : 0.09) * scale * Math.sin(angle));
-      this.points.push(p);
-      this.last.push(
-        p
-          .clone()
-          .addScaledVector(velocity, -(0.5 + 0.45 * t) / 60)
-          .addScaledVector(normal, (-(0.35 + t * 0.9) * scale) / 60)
-          .addScaledVector(lateral, (-Math.sin(angle) * scale * 0.55) / 60),
-      );
-      if (i) this.spans.push(p.distanceTo(this.points[i - 1]));
-      if (gut) {
-        if (i)
-          samples.push({
-            p: [0, 0, 0],
-            s: [this.radius, this.radius, this.radius],
-            c: i % 7 === 0 ? 0x42141c : 0x601c25,
-            m: 0.065,
-            rough: 0.23,
-          });
-      } else {
-        const r = this.radius * (1.25 - 0.42 * t);
-        samples.push({
-          p: [0, 0, 0],
-          s: [r * 1.23, r, r * 0.91],
-          c: 0x5a1620,
-          m: 0,
-          rough: 0.3,
-        });
-        for (let j = 0; j < 7; j++)
-          samples.push({
-            p: [0, 0, 0],
-            s: [r * 0.33, r * 0.61, r * 0.41],
-            c: j % 3 ? 0x9b4543 : 0x853137,
-            m: 0,
-            rough: 0.24,
-          });
-      }
+      this.last[i].copy(p)
+        .addScaledVector(velocity, -(0.5 + 0.45 * t) / 60)
+        .addScaledVector(normal, (-(0.35 + t * 0.9) * scale) / 60)
+        .addScaledVector(lateral, (-Math.sin(angle) * scale * 0.55) / 60);
+      if (i) this.spans[i - 1] = p.distanceTo(this.points[i - 1]);
+      if (gut) continue;
+      const r = this.radius * (1.25 - 0.42 * t);
+      radii.setXYZ(i * 8, r * 1.23, r, r * 0.91);
+      for (let j = 1; j < 8; j++) radii.setXYZ(i * 8 + j, r * 0.33, r * 0.61, r * 0.41);
     }
-    this.mesh = cloud(samples);
+    radii.needsUpdate = true;
     (this.mesh.material as T.ShaderMaterial).uniforms.killPulse=pulse;
-    (this.mesh.material as T.ShaderMaterial).defines[gut ? "EXPOSED_ORGAN" : "BLOODIED_TISSUE"] = 1;
-    this.mesh.name = type === "gut" ? "intestinal-coil" : "brain-fragments";
-    this.mesh.frustumCulled = false;
     this.mesh.position.copy(this.origin);
+    this.mesh.visible = true;
     scene.add(this.mesh);
     this.pose();
   }
@@ -168,7 +163,7 @@ export class OrganSpill {
   }
   private step() {
     const gut = this.type === "gut";
-    if (gut) this.points[0].copy(this.node.localToWorld(this.anchor.clone()));
+    if (gut) this.points[0].copy(this.node!.localToWorld(this.anchor.clone()));
     for (let i = gut ? 1 : 0; i < this.points.length; i++) {
       const p = this.points[i],
         last = this.last[i];
@@ -242,8 +237,12 @@ export class OrganSpill {
     centers.needsUpdate = rot.needsUpdate = true;
     if (this.type === "gut") radii.needsUpdate = true;
   }
-  dispose() {
+  detach() {
     this.mesh.removeFromParent();
+    this.node = undefined;
+  }
+  dispose() {
+    this.detach();
     this.mesh.geometry.dispose();
     (this.mesh.material as T.Material).dispose();
   }

@@ -138,7 +138,7 @@ function grainTexture() {
 // Cut each shaft in the same local plane as the skin, then freeze both
 // ends in the final ragdoll pose. Short spans also distribute dust over
 // the full length of a limb without a second set of emission points.
-function skeletonGeometry(pieces: Piece[], floor: number) {
+function layBones(pieces: Piece[], floor: number) {
   const centers: number[] = [], edges: number[] = [], grains: number[] = [];
   const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
   const bounds = new T.Box3();
@@ -184,34 +184,25 @@ function skeletonGeometry(pieces: Piece[], floor: number) {
       for (let i=start+1; i<centers.length; i+=3) centers[i]+=floor-low;
     }
   }
-  const geometry=boneSpans(centers,edges,grains);
   bounds.min.add(new T.Vector3(-1,-1,-6));
   bounds.max.add(new T.Vector3(8,4,2));
-  geometry.boundingSphere=bounds.getBoundingSphere(new T.Sphere());
-  return {geometry,span:new T.Vector2(left,Math.max(.2,right-left))};
+  return {centers,edges,grains,sphere:bounds.getBoundingSphere(new T.Sphere()),left,width:Math.max(.2,right-left)};
 }
 
 // Two quads per span. The solid pass draws the bone and its contact
 // shadow. The transparent pass reuses them for a wisp and a fine mote.
-function boneSpans(centers:number[],edges:number[],grains:number[]) {
+function boneSpans(capacity:number) {
   const geometry = new T.InstancedBufferGeometry();
   geometry.setAttribute("position",new T.Float32BufferAttribute([
     -1,-1,0, 1,-1,0, 1,1,0, -1,1,0,
     -1,-1,1, 1,-1,1, 1,1,1, -1,1,1,
   ],3));
   geometry.setIndex([0,1,2,0,2,3,4,5,6,4,6,7]);
-  geometry.instanceCount=grains.length/4;
-  geometry.setAttribute("rest",new T.InstancedBufferAttribute(new Float32Array(centers),3));
-  geometry.setAttribute("edge",new T.InstancedBufferAttribute(new Float32Array(edges),3));
-  geometry.setAttribute("grain",new T.InstancedBufferAttribute(new Float32Array(grains),4));
+  for (const [name,size] of [["rest",3],["edge",3],["grain",4]] as const)
+    geometry.setAttribute(name,new T.InstancedBufferAttribute(new Float32Array(capacity*size),size).setUsage(T.DynamicDrawUsage));
+  geometry.instanceCount=0;
   return geometry;
 }
-// One span of bone and its dust, for the shader compiler.
-export function decaySample() {
-  const {bone,powder}=decayMaterials(0,new T.Vector2(0,1)), geometry=boneSpans([0,0,0],[0,.1,0],[.1,.1,0,0]);
-  return [new T.Mesh(geometry,bone),new T.Mesh(geometry,powder)];
-}
-
 const gust = /* glsl */`
   uniform float age;
   uniform vec2 wind, span;
@@ -402,27 +393,60 @@ function decayMaterials(floor: number, span: T.Vector2) {
   return {bone,powder};
 }
 
-function skeleton(pieces: Piece[], floor: number) {
-  const {geometry,span}=skeletonGeometry(pieces,floor);
-  const {bone,powder}=decayMaterials(floor,span);
-  const bones=new T.Mesh(geometry,bone);
-  const dust=new T.Mesh(geometry,powder);
-  bones.name="Settled bones";
-  bones.renderOrder=2;
-  dust.name="Bone dust";
-  dust.renderOrder=3;
-  return {bones,dust};
+// The bones and the dust of one body. The next body uses them again.
+export class Skeleton {
+  readonly bones: T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
+  readonly dust: T.Mesh<T.InstancedBufferGeometry,T.ShaderMaterial>;
+  private readonly span=new T.Vector2(0,1);
+  constructor(capacity=0) {
+    const {bone,powder}=decayMaterials(0,this.span), geometry=boneSpans(capacity);
+    this.bones=new T.Mesh(geometry,bone);
+    this.dust=new T.Mesh(geometry,powder);
+    this.bones.name="Settled bones";
+    this.bones.renderOrder=2;
+    this.dust.name="Bone dust";
+    this.dust.renderOrder=3;
+  }
+  lay(pieces: Piece[], floor: number) {
+    const {centers,edges,grains,sphere,left,width}=layBones(pieces,floor), count=grains.length/4;
+    let {geometry}=this.bones;
+    if (geometry.getAttribute("rest").count<count) {
+      geometry.dispose();
+      this.bones.geometry=this.dust.geometry=geometry=boneSpans(count);
+    }
+    for (const [name,values] of [["rest",centers],["edge",edges],["grain",grains]] as const) {
+      const attribute=geometry.getAttribute(name) as T.InstancedBufferAttribute;
+      attribute.array.set(values);
+      attribute.needsUpdate=true;
+    }
+    geometry.instanceCount=count;
+    geometry.boundingSphere=sphere;
+    this.span.set(left,width);
+    // Both materials share their uniforms.
+    this.bones.material.uniforms.floorY.value=floor;
+  }
+  detach() { this.bones.removeFromParent(); this.dust.removeFromParent(); }
+  dispose() {
+    this.detach();
+    this.bones.geometry.dispose();
+    this.bones.material.dispose();
+    this.dust.material.dispose();
+  }
 }
+type Skeletons = { take():Skeleton; give(skeleton:Skeleton):void };
 
 export class CorpseDecay {
-  private layers?: ReturnType<typeof skeleton>;
+  private layers?: Skeleton;
   private progress=0;
+  private readonly unbind:(()=>void)[]=[];
+  constructor(private readonly skeletons:Skeletons) {}
 
   private bind = (object:T.Object3D) => {
     if (!(object instanceof T.Mesh) || !object.material.uniforms?.decay) return;
     // LOD surfaces can share materials with living enemies. Scope the
     // uniform to one draw, preserving their existing fur callbacks.
     const before=object.onBeforeRender, after=object.onAfterRender;
+    this.unbind.push(()=>{ object.onBeforeRender=before; object.onAfterRender=after; });
     object.onBeforeRender=(...args)=>{
       before.call(object,...args);
       object.material.uniforms.decay.value=this.progress;
@@ -440,7 +464,8 @@ export class CorpseDecay {
       remains.updateWorldMatrix(true,true);
       remains.traverse(this.bind);
       for (const organ of organs) this.bind(organ.mesh);
-      this.layers=skeleton(pieces,floor);
+      this.layers=this.skeletons.take();
+      this.layers.lay(pieces,floor);
       remains.add(this.layers.bones,this.layers.dust);
     }
     const {bones,dust}=this.layers;
@@ -456,13 +481,8 @@ export class CorpseDecay {
   }
 
   dispose() {
-    if (!this.layers) return;
-    const {bones,dust}=this.layers;
-    dust.material.dispose();
-    dust.removeFromParent();
-    bones.geometry.dispose();
-    bones.material.dispose();
-    bones.removeFromParent();
+    for (const undo of this.unbind.splice(0)) undo();
+    if (this.layers) this.skeletons.give(this.layers);
     this.layers=undefined;
   }
 }

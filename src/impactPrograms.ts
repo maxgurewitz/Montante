@@ -1,7 +1,6 @@
 import * as T from "three";
-import { BloodTrail, wetCutFace } from "./blood";
+import { BloodTrail } from "./blood";
 import { enableInjury } from "./enemyWounds";
-import { decaySample } from "./corpseDecay";
 import type { Figure } from "./figures";
 import { cloud } from "./splats";
 import type { SplatResolve } from "./resolve";
@@ -33,7 +32,7 @@ export function creatureSurfaces(bones: readonly { node: T.Group }[]) {
 // per impact variant so the next wound or fallen tree can reuse it across runs.
 export class ImpactPrograms {
   private readonly shaders = new Map<string,T.Mesh>();
-  // One speck stands in for the bones, organs and drops that a blow lays bare.
+  // One speck stands in for the cut face of a tree.
   private readonly sample = cloud([{ p: [0, 0, 0], s: [.01, .01, .01], c: 0 }]);
   private readonly kept: T.Object3D[] = [];
   // What has been linked, but never drawn.
@@ -71,10 +70,6 @@ export class ImpactPrograms {
       }
       stain(surface,{FIGHTER_BLOOD:1,...(blade ? {BLADE_BLOOD:1} : {})});
     }
-    const bare = (defines: Defines) => this.splat(group,this.sample,material => { material.defines = {...defines}; });
-    bare({BLOODIED_TISSUE:1});
-    bare({EXPOSED_ORGAN:1});
-    bare({BLOODIED_BONE:1});
     const {geometry, material: timber} = trees.slots[0].model, trunk = new T.Mesh(geometry,timber);
     this.splat(group,trunk,material => { Object.assign(material.defines,struckTreeDefines); });
     // The stump loses its canopy bake when the crown separates.
@@ -83,10 +78,8 @@ export class ImpactPrograms {
       delete material.defines.TREE_TRANSFER;
     });
     this.splat(group,new T.Mesh(this.sample.geometry,timber),material => { material.defines = {...endGrainDefines}; });
-    // Keep these warm even between waves with no remains on screen.
-    const face = new T.BufferGeometry();
-    for (const name of ["position","color"]) face.setAttribute(name,new T.Float32BufferAttribute(new Float32Array(9),3));
-    const kept = [...decaySample(),new T.Mesh(face,wetCutFace()),new BloodTrail()];
+    // Nothing else holds on to this between two deaths.
+    const kept = [new BloodTrail()];
     this.unseen.push(...kept,...effects);
     group.add(...kept,...effects);
     const linked = this.resolve.prepare(group,this.scene,this.camera);
