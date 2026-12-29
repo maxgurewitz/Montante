@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths, fixtures, fixtureOf;
+let server, snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, snowRegions, fixtures, fixtureOf;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths } = await server.ssrLoadModule("/src/snow.ts"));
+  ({ snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, snowRegions } = await server.ssrLoadModule("/src/snow.ts"));
   ({ fixtures, fixtureOf } = await server.ssrLoadModule("/src/rules/fixtures.ts"));
 });
 after(async () => { await server?.close(); });
@@ -67,25 +67,28 @@ test("the sheets close the ground from the player to the horizon", () => {
   assert.equal(ring.index.count / 3, 2 * (64 * 64 - 18 * 18));
 });
 
-test("every land has patches of all three depths and no other, laid out by its seed", () => {
-  const levels = depths.map(d => Math.round(255 * d / 2));
-  for (const seed of [1, 180, 848, -42]) {
-    const map = depthMap(seed);
-    for (const level of levels) {
-      const share = map.filter(b => b === level).length / map.length;
-      assert.ok(share > .12 && share < .65, `${share} of ${level} in ${seed}`);
-    }
-    assert.ok(map.every(b => levels.includes(b)));
-    assert.deepEqual(depthMap(seed), map);
-    // Patches are broad: few neighbours differ.
-    assert.ok(map.filter((b, i) => i % 128 && b !== map[i - 1]).length / map.length < .25);
-  }
-  assert.notDeepEqual(depthMap(1), depthMap(2));
-  // The three amounts of snow differ in how much lies at each depth.
-  const mean = amount => depthMap(7, amount).reduce((sum, b) => sum + b) / 128 ** 2;
+test("every land has broad regions of light, steady and heavy snow, laid out by its seed", () => {
+  const levels = snowfalls.map(({ depth }) => Math.round(255 * depth / 2)), part = (map, k) => map.filter((_, i) => i % 2 === k);
   assert.equal(snowfalls.length, 3);
-  assert.ok(mean(0) < .85 * mean(1) && mean(2) > 1.15 * mean(1));
-  assert.ok([0, 2].every(amount => depthMap(7, amount).every(b => levels.includes(b))));
+  for (const seed of [1, 180, 848, -42]) {
+    const map = snowRegions(seed), depth = part(map, 0), fall = part(map, 1);
+    const falls = levels.map(level => {
+      const there = fall.filter((_, i) => depth[i] === level);
+      assert.ok(Math.abs(there.length / depth.length - 1 / 3) < .02);
+      return there.reduce((sum, b) => sum + b, 0) / there.length / 255;
+    });
+    // More falls where more lies.
+    assert.ok(falls[0] < .12 && falls[1] > .15 && falls[1] < .45 && falls[2] > .75, `${falls}`);
+    assert.ok(depth.every(b => levels.includes(b)));
+    assert.deepEqual(snowRegions(seed), map);
+    // Regions are broad, and light snow never borders on heavy.
+    const beside = [...depth].map((b, i) => [levels.indexOf(b), levels.indexOf(depth[i % 128 ? i - 1 : i])]);
+    assert.ok(beside.filter(([a, b]) => a !== b).length / depth.length < .08);
+    assert.ok(beside.every(([a, b]) => Math.abs(a - b) < 2));
+  }
+  assert.notDeepEqual(snowRegions(1), snowRegions(2));
+  // One kind can be laid over everything.
+  assert.ok(part(snowRegions(1, 2), 0).every(b => b === levels[2]));
 });
 
 test("an oak's shadow tells its leaves from its wood, and a blow in winter brings down snow", async () => {
@@ -147,7 +150,7 @@ test("the depth of the snow is known underfoot, and a low blade carves deep snow
   const cover = { sample: (x, z, out) => out.set(0, shale, 0, 0) };
   const { groundY } = await server.ssrLoadModule("/src/world.ts");
   const drifts = new Uint8Array(2 * 1024 ** 2).fill(128);
-  Object.assign(snow, { ground: { cover }, soil: new (await server.ssrLoadModule("three")).Vector4(), driftData: drifts, levelBytes: new Uint8Array(128 ** 2).fill(230),
+  Object.assign(snow, { ground: { cover }, soil: new (await server.ssrLoadModule("three")).Vector4(), driftData: drifts, levelBytes: new Uint8Array(2 * 128 ** 2).fill(230),
     start: new Vector3(), end: new Vector3(), thrownFor: 0, map: { stamp: (...mark) => stamped.push(mark) } });
   assert.equal(snow.depthAt(3, 4), 0);
   winter.cover.value = 1;

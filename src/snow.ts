@@ -51,26 +51,34 @@ export function driftBytes() {
   return drifts = bytes;
 }
 
-// Snow lies at one of three depths, given as shares of the usual one: a thin
-// dusting, the common cover and deep drifts. Nothing in between ever rests.
-export const depths = [.5, 1, 1.8] as const;
-const usualDepth = .09;
-// How much winter there is: the share of the flakes that are in the air, and
-// where in the noise one depth gives way to the next. These three are all.
+// The three kinds of winter. Each goes with a depth, given as a share of the
+// usual one, and with the share of the flakes that fall there. How much of the
+// ground is covered follows from the depth. Nothing in between ever rests.
 export const snowfalls = [
-  { label: "Light", fall: .2, steps: [.55, .70] },
-  { label: "Steady", fall: .5, steps: [.40, .60] },
-  { label: "Heavy", fall: 1, steps: [.30, .43] },
+  { label: "Light", depth: .5, fall: .05 },
+  { label: "Steady", depth: 1, fall: .22 },
+  { label: "Heavy", depth: 1.8, fall: 1 },
 ] as const;
+const usualDepth = .09;
 const levelSize = 128, levelPitch = 2, deepest = 2;
-// Which depth lies where, in broad patches that the seed lays out. The tile
-// repeats after 256 metres, and its filtering slopes one depth into the next.
-export function depthMap(seed: number, amount = 1) {
-  const [thin, common] = snowfalls[amount].steps;
-  const bytes = new Uint8Array(levelSize ** 2);
+// Which of them reigns where: the depth, then the falling snow. The seed lays
+// out regions some 60 to 100 metres across, a third of the land for each, with
+// steady snow always between light and heavy. The tile repeats after 256
+// metres. At a border the depth changes within a few steps, the air slowly.
+// Given an amount, all of the land has that one.
+export function snowRegions(seed: number, amount?: number) {
+  const bytes = new Uint8Array(2 * levelSize ** 2), broad = new Float32Array(levelSize ** 2);
   for (let z = 0; z < levelSize; z++) for (let x = 0; x < levelSize; x++) {
-    const patch = .74 * tiled(x / levelSize, z / levelSize, 20, 20, seed + 811) + .26 * tiled(x / levelSize, z / levelSize, 52, 52, seed + 977);
-    bytes[z * levelSize + x] = Math.round(255 * depths[patch < thin ? 0 : patch < common ? 1 : 2] / deepest);
+    const u = x / levelSize, v = z / levelSize;
+    broad[z * levelSize + x] = .93 * tiled(u, v, 4, 4, seed + 811) + .07 * tiled(u, v, 26, 26, seed + 977);
+  }
+  const { lerp, smoothstep } = T.MathUtils, sorted = broad.slice().sort(), at = (share: number) => sorted[Math.floor(share * (sorted.length - 1))];
+  const thin = at(1 / 3), deep = at(2 / 3), [light, steady, heavy] = snowfalls;
+  for (let i = 0; i < broad.length; i++) {
+    const b = broad[i], kind = snowfalls[amount ?? (b < thin ? 0 : b < deep ? 1 : 2)];
+    bytes[2 * i] = Math.round(255 * kind.depth / deepest);
+    bytes[2 * i + 1] = 255 * (amount === undefined
+      ? lerp(lerp(light.fall, steady.fall, smoothstep(b, at(.18), at(.45))), heavy.fall, smoothstep(b, at(.55), at(.82))) : kind.fall);
   }
   return bytes;
 }
@@ -282,7 +290,7 @@ vec2 laidSnow(vec2 p) {
   vec2 lie=textureLod(snowDrifts,p/${driftSpan}+.5/${driftSize}.,0.).rg;
   float stones=textureLod(groundCover,(p+.5)/128.,0.).g;
   float level=textureLod(snowLevels,(p/${levelPitch}.+.5)/${levelSize}.,0.).r*${deepest}.;
-  float inland=(.575+.085*level-stones-.42*(lie.g-.5))/.075;
+  float inland=(.44+.22*level-stones-.42*(lie.g-.5))/.075;
   float height=${usualDepth}*level*(.62+.76*lie.r);
   // The wind sweeps ice clear, but for some low drifts. On the wet bank the
   // snow melts from below. That leaves a margin of mud, broad here and thin or
@@ -344,7 +352,7 @@ float snowShare(vec2 p) { return seasonTurn.w==0. ? 1. : winterPart(seasonAge(p)
 // patches close or open, and the edge keeps its shape as it runs.
 vec2 settled(vec2 lie, float full) {
   if(full<1.) {
-    lie.y-=(1.-full)*(15.2-3.2*(lie.x/${usualDepth}-1.));
+    lie.y-=(1.-full)*(16.5-lie.x/${usualDepth});
     lie.x*=.40+.60*full;
   }
   return vec2(curled(lie),lie.y);
@@ -412,9 +420,9 @@ export class Snow {
   private grainy = false;
   private readonly flakes: T.Points<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, private readonly seed: number, amount: number, private readonly ponds?: PondLayout) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, private readonly seed: number, amount: number | undefined, private readonly ponds?: PondLayout) {
     const { map } = this;
-    this.levels = new T.DataTexture(this.levelBytes = depthMap(seed, amount), levelSize, levelSize, T.RedFormat);
+    this.levels = new T.DataTexture(this.levelBytes = snowRegions(seed, amount), levelSize, levelSize, T.RGFormat);
     for (const texture of [this.levels, this.drifts, this.ice]) {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.minFilter = texture.magFilter = T.LinearFilter;
@@ -579,7 +587,7 @@ export class Snow {
       this.root.add(mesh);
     }
     this.root.position.y = groundY;
-    this.flakes = snowfall(shadows);
+    this.flakes = snowfall(shadows, this.levels);
     this.root.add(this.flakes);
   }
 
@@ -605,13 +613,18 @@ export class Snow {
     this.map.stamp(kind, (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
   }
 
+  // The kind of winter in this region, one of `snowfalls`.
+  kindAt(x: number, z: number) {
+    const near = (a: number) => wrap(Math.round(a / levelPitch), levelSize), depth = this.levelBytes[2 * (near(z) * levelSize + near(x))] / 255 * deepest;
+    return snowfalls.find(kind => Math.abs(kind.depth - depth) < .01)!;
+  }
   // The depth of the untrodden snow here in metres, none on a bare patch. The
   // same as in freshSnow.
   depthAt(x: number, z: number) {
     if (!snowLies(x, z)) return 0;
-    const level = between(this.levelBytes, levelSize, 1, 0, x / levelPitch, z / levelPitch) * deepest;
+    const level = between(this.levelBytes, levelSize, 2, 0, x / levelPitch, z / levelPitch) * deepest;
     const driftX = x / driftSpan * driftSize, driftZ = z / driftSpan * driftSize, high = between(this.driftData, driftSize, 2, 0, driftX, driftZ);
-    const inland = (.575 + .085 * level - this.ground.cover.sample(x, z, this.soil).y - .42 * (between(this.driftData, driftSize, 2, 1, driftX, driftZ) - .5)) / .075;
+    const inland = (.44 + .22 * level - this.ground.cover.sample(x, z, this.soil).y - .42 * (between(this.driftData, driftSize, 2, 1, driftX, driftZ) - .5)) / .075;
     const pond = this.ponds?.depth(x, z) ?? -9, ice = smoothstep(pond, -.35, .65);
     const firm = inland - 9.6 * Math.max(ice, smoothstep(pond, -2.3, -.7) * T.MathUtils.clamp(2.5 * high - .12, 0, 1.3));
     if (firm < 0) return 0;
@@ -679,9 +692,9 @@ export class Snow {
       data[wrap(j, 96) * 96 + wrap(i, 96)] = 255 * T.MathUtils.clamp(ponds.depth(i * 1.5, j * 1.5) / 6 + .5, 0, 1);
     ice.needsUpdate = true;
   }
-  // Another amount of snow, one of `snowfalls`.
-  lay(amount: number) {
-    this.levelBytes.set(depthMap(this.seed, amount));
+  // Another amount of snow, one of `snowfalls` everywhere or each in its regions.
+  lay(amount?: number) {
+    this.levelBytes.set(snowRegions(this.seed, amount));
     this.levels.needsUpdate = true;
     this.bedAt.x = Infinity;
   }
@@ -728,19 +741,19 @@ export class Snow {
   }
 }
 
-const mostFlakes = 1400;
-function snowfall(shadows: FigureShadows) {
+const mostFlakes = 4200;
+function snowfall(shadows: FigureShadows, levels: T.Texture) {
   const geometry = new T.BufferGeometry(), seeds = new Float32Array(mostFlakes * 3);
   let state = 40127;
   for (let i = 0; i < seeds.length; i++) seeds[i] = (state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296;
   geometry.setAttribute("position", new T.BufferAttribute(seeds, 3));
   const material = new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, pixels: { value: 1 }, fall: winter.fall, snowCover: winter.cover, seasonTurn: winter.turn },
+    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, pixels: { value: 1 }, snowLevels: { value: levels }, snowCover: winter.cover, seasonTurn: winter.turn },
     vertexShader: daylightShader + cloudShader + seasonShader + /* glsl */`
       uniform vec2 focus, shadowOrigin, shadowSlope;
-      uniform float seconds, pixels, fall, shadowSpan;
-      uniform sampler2D figureMask;
+      uniform float seconds, pixels, shadowSpan;
+      uniform sampler2D figureMask, snowLevels;
       varying vec4 tint;
       const vec3 room=vec3(26.,9.,26.);
       void main() {
@@ -755,11 +768,13 @@ function snowfall(shadows: FigureShadows) {
         vec2 q=abs(p.xz-focus)/(.5*room.xz);
         float edge=(1.-smoothstep(.8,1.,max(q.x,q.y)))*smoothstep(0.,.25,p.y)*(1.-smoothstep(.8,1.,p.y/room.y));
         float shade=texture2D(figureMask,(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5).r;
-        vec3 light=daylight.ambient*.80+daylight.direct*.30*cloudSun(p)*(1.-.8*shade);
-        tint=vec4(min(vec3(.97),light),.85*edge*clamp(fall*${mostFlakes}.-float(gl_VertexID),0.,1.));
+        vec3 light=daylight.ambient*1.35+daylight.direct*.55*cloudSun(p)*(1.-.8*shade);
+        // Each region has its own share of them. The last ones are faint.
+        float fall=textureLod(snowLevels,(p.xz/${levelPitch}.+.5)/${levelSize}.,0.).g;
+        tint=vec4(min(vec3(.97),light),.85*edge*clamp((fall*${mostFlakes}.-float(gl_VertexID))/60.,0.,1.));
         if(seasonTurn.w!=0.)tint.a*=winterPart(seasonAge(p.xz),vec2(0.,.8),vec2(0.,.8));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
-        gl_PointSize=clamp((.034+.040*own)*pixels/gl_Position.w,2.,10.);
+        gl_PointSize=clamp((.034+.040*own)*(1.+.8*fall)*pixels/gl_Position.w,2.,13.);
       }`,
     fragmentShader: /* glsl */`
       varying vec4 tint;

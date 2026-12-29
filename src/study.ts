@@ -23,6 +23,7 @@ export class StudyTools {
   private scene: Fixture = fixtureOf(undefined);
   private readonly time = input("winter-time");
   private readonly snowfall = el("snowfall") as HTMLSelectElement;
+  private readonly region = el("snow-region");
   private readonly enemies = input("winter-enemies");
   private readonly turnSeason = button("season-turn");
   private readonly moment = input("season-moment");
@@ -37,7 +38,7 @@ export class StudyTools {
     const { wheel, lead } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
     this.time.oninput = () => this.applyTime();
-    this.snowfall.replaceChildren(...snowfalls.map(({ label }, i) => new Option(label, String(i))));
+    this.snowfall.replaceChildren(new Option("By region", ""), ...snowfalls.map(({ label }, i) => new Option(label, String(i))));
     this.snowfall.onchange = () => { this.snowfall.blur(); this.applySnow(); };
     // The keys belong to the fighter again as soon as a slider is let go.
     this.enemies.onchange = () => {
@@ -98,7 +99,7 @@ export class StudyTools {
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
-    this.snowfall.value = "1";
+    this.snowfall.value = "";
     this.showTime();
     this.applySnow();
     this.stage.syncLighting();
@@ -119,13 +120,15 @@ export class StudyTools {
   // The controls follow the change of season as it runs.
   showSeason() {
     if (!this.snowy) return;
-    const { season } = this.stage, seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.wintry ? "End winter" : "Bring winter";
+    const { season, snow } = this.stage, { x, z } = this.show.mine.at, here = snow?.kindAt(x, z).label ?? "";
+    if (this.region.textContent !== here) this.region.textContent = here;
+    const seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.wintry ? "End winter" : "Bring winter";
     if (this.moment.value !== String(Number(seconds)) && document.activeElement !== this.moment) this.moment.value = seconds;
     el("season-seconds").textContent = season.seconds.toFixed(1) + " s";
     if (this.turnSeason.textContent !== label) this.turnSeason.textContent = label;
     this.turnSeason.disabled = season.running && !season.held;
   }
-  private applySnow() { this.stage.setSnowfall(Number(this.snowfall.value)); }
+  private applySnow() { this.stage.setSnowfall(this.snowfall.value ? Number(this.snowfall.value) : undefined); }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
     el("wheel-setting").hidden = !this.canCompareStyles;

@@ -14,8 +14,8 @@ import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
 import type { BloodPigment } from "../enemyWounds";
-import { SeasonTurn, snowLies, winter } from "../season";
-import { Snow, snowfalls } from "../snow";
+import { SeasonTurn, snowLies } from "../season";
+import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
@@ -140,10 +140,9 @@ export class Stage {
     this.season.reset(snowy);
   }
 
-  // How much winter there is, one of `snowfalls`.
-  private snowfall = 1;
-  setSnowfall(amount: number) {
-    winter.fall.value = snowfalls[amount].fall;
+  // One of `snowfalls` for all of the land, or none to give each its regions.
+  private snowfall?: number;
+  setSnowfall(amount?: number) {
     if (amount === this.snowfall) return;
     this.snowfall = amount;
     this.snow?.lay(amount);
