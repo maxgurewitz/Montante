@@ -19,6 +19,8 @@ export interface Fixture {
   // The same encounter comes back at the same hour.
   repeats?: true;
   stand?: readonly [x: number, z: number];
+  // The land it is played on, unless the address names another.
+  seed?: number;
 }
 const besideOak = [7.5, 3] as const;
 export const fixtures = [
@@ -28,6 +30,8 @@ export const fixtures = [
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2, bare: true, stand: besideOak },
   { id: "water", label: "Water · shallow ponds", wave: 2, repeats: true, stand: [8, 1.7] },
   { id: "footwork", label: "Footwork", wave: 2, bare: true, quiet: true, stand: besideOak },
+  // Lush and worn turf, bare soil and a tall stand, all in the first picture.
+  { id: "short-grass", label: "Short grass", wave: 2, bare: true, quiet: true, stand: besideOak, seed: 180 },
   // This oak stands where the seeded shale field meets turf and exposed soil.
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1, bare: true, quiet: true, stand: [27.1, 31.1] },
   { id: "chimera", label: "Chimera boss", wave: 5, bare: true },

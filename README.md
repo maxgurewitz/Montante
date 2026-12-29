@@ -167,6 +167,8 @@ The [Terrain lighting bake](https://maxgurewitz.github.io/Montante/qa/?fixture=l
 
 Tall grass in normal play uses the sun or moon direction, local stand density and the height of each bending stalk to sample baked light transmission.
 
+The [Short grass](https://maxgurewitz.github.io/Montante/qa/?fixture=short-grass) fixture shows short grass as standing blades that sway in the wind and fold underfoot. Press **New game** and walk around. Scrub the time of day, and turn **New blades** off to compare the painted turf and sparse tufts that normal games still use. It opens on seed 180. Add `seed` to the address to see it on other land.
+
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or tall grass geometry and spacing. It rebuilds the ground horizons, tree visibility and tall grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.

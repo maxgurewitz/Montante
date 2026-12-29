@@ -254,6 +254,16 @@ export function soilSampler(cover:SoilField){
   return {samplePatches,sampleSurface};
 }
 
+// Standing blades of short grass, in metres from the player. Each clump first
+// loses its outer blades, then all, and the painted ground takes over.
+export const lawnRange={outer:15, fade:21, end:29} as const;
+// How much of the ground at a point is turf, before the grain of the soil
+// frays it. The ground shader and sampleSurface work from the same edges.
+export function turfCover(field:T.Vector4,stand:T.Vector3){
+  const {smoothstep}=T.MathUtils, deposit=smoothstep(field.y,...gravelEdges);
+  return smoothstep(field.x-.13*deposit+turfBoost*(stand.x-.5),...turfEdges);
+}
+
 // How closely tall grass has grown at a point, from none to a full thicket.
 export function meadowDensity(seed:number,field:T.Vector4,stand:T.Vector3,px:number,pz:number){
   const {smoothstep}=T.MathUtils;

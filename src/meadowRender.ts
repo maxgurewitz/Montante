@@ -36,6 +36,15 @@ function silk() {
   return tex;
 }
 
+// A gust passes across every kind of grass at once. X is where its wave
+// stands at this root, Y how hard it blows there.
+export const gustShader=/*glsl*/`
+vec2 gustAt(vec2 root,float time){
+  float wave=dot(root,vec2(.71,-.38))-time*1.81+.74*sin(.87*root.y+.53*time);
+  return vec2(wave,smoothstep(-.69,1.,sin(wave)+.33*sin(2.43*wave-root.y*.61)));
+}
+`;
+
 // At each cutoff the shader has already narrowed that detail to zero.
 // The CPU can then skip its triangles for tiles entirely beyond the cutoff.
 export const meadowRange={shortLeaves:14, tallLeaf:24, horizon:50} as const;
@@ -141,7 +150,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+/*glsl*/`
+    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -174,8 +183,8 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float fold=length(pressed);
       // A gust passes across the stand. Secondary ripples travel across
       // its front, and the ears trail the stem before springing back.
-      float wave=dot(root,vec2(.71,-.38))-time*1.81+.74*sin(.87*root.y+.53*time);
-      float surge=smoothstep(-.69,1.,sin(wave)+.33*sin(2.43*wave-root.y*.61));
+      vec2 gust=gustAt(root,time);
+      float wave=gust.x,surge=gust.y;
       float ripple=sin(2.4*root.x+1.6*root.y-3.8*time+phase*.38);
       float lag=sin(phase+4.1*time-h*1.45);
       vec2 axis=vec2(cos(phase),sin(phase));
