@@ -1,3 +1,4 @@
+import type { CorpseStore } from "./corpseStore";
 import { unaccented } from "./killFlash";
 import * as T from "three";
 import { splatMesh } from "./splats";
@@ -1719,7 +1720,7 @@ export class Chimera {
 
   // ---- After it has fallen
   // The remains carry on at the speed the living body had.
-  createCorpse(scene:T.Scene, blow:Blow, velocity:T.Vector3, contact:T.Mesh=this.torso,pulse=unaccented,motion?:FallMotion) {
+  createCorpse(scene:T.Scene, blow:Blow, velocity:T.Vector3, contact:T.Mesh=this.torso,pulse=unaccented,motion?:FallMotion,store?:CorpseStore) {
     const bones:CorpseBone[]=[];
     const limb=(node:T.Group, kind:string, skeleton:ChimeraPart, tip:T.Vector3, radius:number, parent?:CorpseBone) => {
       const bone:CorpseBone={node,kind,skeleton,tip:tip.toArray(),radius:radius*this.size,parent};
@@ -1755,7 +1756,7 @@ export class Chimera {
     }
     withHead(Serpent,previous);
     return new DeathFX({root:this.root,bones,wounds:this.wounds,massScale:4.8,dispose:()=>this.dispose()},
-      scene,blow,velocity.clone(),contact,pulse,motion);
+      scene,blow,velocity.clone(),contact,pulse,motion,store);
   }
 
   dispose() {

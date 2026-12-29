@@ -347,7 +347,7 @@ export class FieldView {
     fig.gaze?.stop();
     this.beasts.delete(number);
     this.layBeast(beast, 1);
-    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, killFlash.trigger(strike, stage.clock), remains.fall(fig, fighterOf(by)));
+    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, killFlash.trigger(strike, stage.clock), remains.fall(fig, fighterOf(by)), remains.store);
     return remains.add(body, this.drinker(by, true));
   }
   shotLanded(_shot: Entity, kind: ShotKind, surface: "fighter" | "tree" | "ground", at: T.Vector3, travel: T.Vector3) {
@@ -402,7 +402,7 @@ export class FieldView {
     this.layLion(1);
     this.lion = undefined;
     const { rig, pulse = killFlash.trigger(strike, stage.clock) } = lion;
-    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, fighterOf(by))),
+    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, fighterOf(by)), remains.store),
       this.drinker(by, false));
   }
   // The keeper can be visited beside the remains, without a fight first.
@@ -414,7 +414,7 @@ export class FieldView {
     rig.root.updateMatrixWorld(true);
     const point = new T.Vector3(.18, 1.8, 0).add(at), normal = new T.Vector3(.9, .22, .12).normalize();
     remains.add(rig.createCorpse(stage.scene, { point, plane: new T.Plane().setFromNormalAndCoplanarPoint(normal, point), sweep: [],
-      travel: new T.Vector3(-.92, .16, -.24).normalize(), speed: 8, edgeFraction: .72, edgeSide: 1 }, new T.Vector3()));
+      travel: new T.Vector3(-.92, .16, -.24).normalize(), speed: 8, edgeFraction: .72, edgeSide: 1 }, new T.Vector3(), undefined, undefined, undefined, remains.store));
   }
 
   // The centipede

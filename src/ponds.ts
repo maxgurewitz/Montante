@@ -90,6 +90,17 @@ class Reflections {
     renderer.setClearColor(this.clear,alpha);
     return true;
   }
+  // Something to reflect may not come near for a while.
+  rehearse(renderer:T.WebGLRenderer,camera:T.Camera){
+    const {mesh}=this, old=renderer.getRenderTarget();
+    mesh.setMatrixAt(0,this.pose.matrix.makeScale(0,0,0));
+    mesh.setColorAt(0,this.color.setHex(0));
+    mesh.count=1;
+    renderer.setRenderTarget(this.target);
+    renderer.render(this.scene,camera);
+    renderer.setRenderTarget(old);
+    mesh.count=0;
+  }
   dispose(){
     this.target.dispose();
     this.mesh.dispose();this.mesh.material.dispose();this.mesh.geometry.dispose();
@@ -274,6 +285,7 @@ export class Ponds {
     this.mesh.add(this.spray.mesh);
   }
 
+  rehearse(renderer:T.WebGLRenderer,camera:T.Camera){ this.mirrors.rehearse(renderer,camera); }
   draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
     const {layout,mesh,pose}=this;
     this.field.follow(p.x,p.z);

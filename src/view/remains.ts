@@ -2,6 +2,7 @@ import { Vector3 } from "three";
 import { BloodSpill, type BloodReceiver, type IchorEvent } from "../blood";
 import type { Chimera } from "../chimera";
 import type { EnemyWounds } from "../enemyWounds";
+import { CorpseStore } from "../corpseStore";
 import { DeathFX, type Figure } from "../figures";
 import type { GroundDirt } from "../groundDirt";
 import type { Fighter } from "../rules/fighter";
@@ -19,9 +20,13 @@ export class Remains {
   readonly bodies: DeathFX[] = [];
   // How every living bone moved lately, for the body to fall on with.
   readonly history = new PoseHistory();
+  readonly store: CorpseStore;
   private readonly flying: { readonly spill: BloodSpill }[] = [];
   private readonly spare: BloodSpill[] = [];
-  constructor(private readonly stage: Stage, private readonly dirt: GroundDirt, private readonly calm: () => boolean) { this.reserve(spills); }
+  constructor(private readonly stage: Stage, private readonly dirt: GroundDirt, private readonly calm: () => boolean) {
+    this.store = new CorpseStore(stage.scene);
+    this.reserve(spills);
+  }
 
   // Have this many spills at hand, for a body that bursts.
   reserve(count: number) {

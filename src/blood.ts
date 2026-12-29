@@ -582,6 +582,12 @@ export class BloodSpill {
   detach() {
     for(const mesh of this.meshes) mesh.removeFromParent();
   }
+  // Let go of the body and the water until somebody else needs it.
+  rest() {
+    this.detach();
+    this.waterContact=this.receiver=undefined;
+    this.outlets.length=0;
+  }
   dispose() {
     this.detach();
     this.mist.geometry.dispose();

@@ -1,6 +1,6 @@
 import { Box3, BufferGeometry, Vector3 } from "three";
 
-type Cell = { bounds: Box3; indices: number[] };
+type Cell = { bounds: Box3; indices: number[]; sum: Vector3 };
 const byGeometry = new WeakMap<BufferGeometry, Cell[]>();
 
 // Rigs share immutable rest-pose geometry. Index it during preparation so
@@ -20,11 +20,12 @@ export function prepareSkinCells(geometry: BufferGeometry) {
       4096 * Math.floor((p.z - bounds.min.z) / width);
     let cell = cells.get(key);
     if (!cell) {
-      cell = {bounds: new Box3(), indices: []};
+      cell = {bounds: new Box3(), indices: [], sum: new Vector3()};
       cells.set(key, cell);
     }
     cell.indices.push(i);
     cell.bounds.expandByPoint(p);
+    cell.sum.add(p);
   }
   byGeometry.set(geometry, [...cells.values()]);
 }

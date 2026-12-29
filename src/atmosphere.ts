@@ -207,6 +207,14 @@ export class Atmosphere {
     this.composite.shaftsOn.value=weather.enabled && this.light.power>0;
   }
 
+  // The shafts are out at noon and at night. Draw them once anyway.
+  rehearse(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture){
+    const {shaftsOn}=this.composite, on=shaftsOn.value, previous=renderer.getRenderTarget();
+    shaftsOn.value=true;
+    try{ this.render(renderer,camera,depth,new T.Vector2(1,1)); }
+    finally{ shaftsOn.value=on; renderer.setRenderTarget(previous); }
+  }
+
   render(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,depth:T.DepthTexture,size:T.Vector2){
     if(!this.composite.shaftsOn.value)return;
     this.volume.setSize(Math.ceil(size.x/4),Math.ceil(size.y/4));

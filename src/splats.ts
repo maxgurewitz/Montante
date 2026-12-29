@@ -934,6 +934,7 @@ uniform bool tealBlood;
 #endif
 #ifdef BLOODIED_BONE
 uniform mat4 boneFromPart;
+uniform vec3 boneGrain;
 #endif
 #ifdef EYE_BLOOD
 uniform float eyeBleedTime;
@@ -1786,7 +1787,7 @@ void main() {
     vec3 fracture=(boneFromPart*vec4(surface,1.)).xyz;
     // Axial streaks carry the wet edge of the stump up only part of the shaft.
     // The recessed marrow can hold blood beyond that edge.
-    vec3 grain=vec3(fracture.xy*2.8,fracture.z*.85)+boneFromPart[3].xyz;
+    vec3 grain=vec3(fracture.xy*2.8,fracture.z*.85)+boneGrain;
     float streak=paintField(grain);
     float edge=.18+.60*streak+.13*(paintField(grain*2.7)-.5);
     float aa=clamp(fwidth(fracture.z),.05,.20);
