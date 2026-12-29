@@ -3,6 +3,7 @@ import { greatbow } from "./bestiary";
 import { dayNight, waveHour } from "./dayNight";
 import { rewards } from "./bossRewards";
 import { RidingOutfit } from "./ridingOutfit";
+import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
@@ -79,9 +80,9 @@ export class StudyTools {
       if (!this.water) return;
       pondEnemies.blur();
       host.change(() => {
-        Study.of(arena).still = !pondEnemies.checked;
+        Study.still[arena] = Number(!pondEnemies.checked);
         for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
-        Wave.of(arena).queued = 0;
+        Wave.queued[arena] = 0;
         if (pondEnemies.checked) nextWave();
       });
     };
@@ -115,7 +116,7 @@ export class StudyTools {
     return { aimLead: this.lead.valueAsNumber, aimHeight: pressed(this.heightAim), wheel: !this.canCompareStyles || this.wheel.checked,
       still: this.water ? !this.pondEnemies.checked : this.aiming && !pressed(this.combat) };
   }
-  private tell() { this.host.change(() => Object.assign(Study.of(arena), this.settings(), { frozen: this.frozen })); }
+  private tell() { this.host.change(() => putRow(Study, arena, { ...this.settings(), frozen: this.frozen })); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };

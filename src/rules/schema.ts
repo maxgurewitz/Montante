@@ -1,30 +1,35 @@
-import type { Vector3 } from "three";
-import { choice, entity, fixed, flag, group, int, list, mat4, maybe, members, names, num, oneOf, optional, part, quat, sign,
-  struct, tiny, vec2, vec3, which } from "./columns";
+import { entity, fixed, flag, group, int, list, mat4, maybe, maybeName, members, name, names, num, optional, quat, sign, tiny, vec2,
+  vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
 import { fixtureIds } from "./fixtures";
-import { ChimeraImpact } from "../chimeraImpact";
-import { LionContact, lionMoves } from "../chimeraSweep";
-import { ChimeraLeap, ChimeraTactics } from "../chimeraTactics";
-import { FairyRefill } from "../fairyRefill";
-import { HeavyStumble } from "../heavyAttack";
-import { gestureNames, JackalTail } from "../jackalMotion";
-import { giftIds, KeeperVisit } from "../keeperVisit";
-import { LeapArc } from "../leapArc";
-import { BerserkerArmbands, BladeTurn, SkidApproach } from "../motion";
-import { PlayerKnockdown } from "../playerKnockdown";
-import { SlashSteps } from "../slashSteps";
-import { ObstacleStumble } from "../stumble";
-import { StrokeAim, SwingRedirect } from "../swingRedirect";
-import { WheelingStroke } from "../wheelingStroke";
-import { DizzySteps, GaleGloves, Whirlwind } from "../whirlwind";
+import { hangingHead, serpentSpine } from "../chimeraDynamics";
+import { chimeraImpact } from "../chimeraImpact";
+import { lionContact, lionMoves } from "../chimeraSweep";
+import { chimeraLeap, chimeraTactics } from "../chimeraTactics";
+import { fairyRefill } from "../fairyRefill";
+import { heavyStumble } from "../heavyAttack";
+import { gestureNames, jackalTail } from "../jackalMotion";
+import { giftIds, keeperVisit } from "../keeperVisit";
+import { leapArc } from "../leapArc";
+import { berserkerArmbands, bladeTurn, skidApproach } from "../motion";
+import { playerKnockdown } from "../playerKnockdown";
+import { stance } from "../swordsmanPose";
+import { ramNeck } from "../chimeraRam";
+import { slashSteps } from "../slashSteps";
+import { obstacleStumble } from "../stumble";
+import { strokeAim, swingRedirect } from "../swingRedirect";
+import { wheelingStroke } from "../wheelingStroke";
+import { dizzySteps, galeGloves, whirlwind } from "../whirlwind";
 
 // Everything there is to know about a game, and nowhere else. If a rule needs
 // to remember something from one tick to the next, it has a column here.
 //
-// Meshes, skeletons, sounds and textures are not state. All games share one
-// copy of each shape, and a skeleton is posed from these columns when a rule
-// or the screen needs it.
+// A component is only data. What an entity is doing is which components it has,
+// and what happens next is up to the systems. docs/data-layout.md explains how
+// the columns lie in memory.
+//
+// Meshes, skeletons, sounds and textures are not state. A skeleton is posed
+// from these columns each tick, and the screen copies the pose.
 
 // ---- Who can be in a game
 // Kinds that share a component are numbered next to each other, so its table
@@ -58,25 +63,25 @@ export const headAt = (i: number): Entity => nth(heads, i);
 export const PartOf = new Link("PartOf", across(heads, rings));
 
 // ---- What any of them can have
-export const Position = component("Position", struct({ at: vec3() }), across(fighters, drops));
-export const Facing = component("Facing", struct({ yaw: num() }), across(fighters, rings));
-export const Velocity = component("Velocity", struct({ of: vec3() }), across(enemies, drops));
+export const Position = component("Position", vec3(), across(fighters, drops));
+export const Facing = component("Facing", group({ yaw: num() }), across(fighters, rings));
+export const Velocity = component("Velocity", vec3(), across(enemies, drops));
 // Having health is being alive. The dead lose it at the end of the tick.
-export const Health = component("Health", struct({ left: num(), most: num() }), across(heads, enemies));
+export const Health = component("Health", group({ left: num(), most: num() }), across(heads, enemies));
 // Each one rolls its own dice, so a guess about one fight can't change another.
-export const Luck = component("Luck", struct({ state: int() }), across(arenas, chimeras));
+export const Luck = component("Luck", group({ state: int() }), across(arenas, chimeras));
 
 // ---- The arena
-export const Clock = component("Clock", struct({ tick: int() }), arenas);
+export const Clock = component("Clock", group({ tick: int() }), arenas);
 
 export const bossKinds = ["chimera", "centipede"] as const;
 export type BossKind = typeof bossKinds[number];
-export const Run = component("Run", struct({
+export const Run = component("Run", group({
   seed: int(), players: tiny(1),
   // Where the last fighter's sword came down, and where the next one stands to
   // pick it up. The land leaves that path open.
-  landing: optional(group({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() })),
-  stage: choice("waiting", "playing", "falling"),
+  landing: optional({ x: num(), z: num(), standX: num(), standZ: num(), yaw: num() }),
+  stage: name("waiting", "playing", "falling"),
   // Ticks of play so far. Of two copies of a run, the one that is further
   // along is the one to go on from.
   played: int(),
@@ -84,7 +89,7 @@ export const Run = component("Run", struct({
   strikes: int(), kills: int(),
 }), arenas);
 
-export const Wave = component("Wave", struct({
+export const Wave = component("Wave", group({
   number: int(), size: tiny(), queued: tiny(), spawnDelay: num(), packLead: num(), intermission: num(),
   // The keeper is still in the clearing, before the run's first pack.
   opening: flag(),
@@ -93,278 +98,269 @@ export const Wave = component("Wave", struct({
   ranksHoldUntil: num(),
 }), arenas);
 
-export const BossStory = component("BossStory", struct({
-  last: oneOf(...bossKinds), defeated: names(...bossKinds), burstAge: num(), fallenAt: vec3(),
+export const BossStory = component("BossStory", group({
+  last: maybeName(...bossKinds), defeated: names(...bossKinds), burstAge: num(), fallenAt: vec3(),
   // Whom the boss is after, and until when it won't change its mind.
   prey: entity(), decidedUntil: num(),
 }), arenas);
 // The kinds of enemy still to come before the bag is filled again.
-export const SpawnBag = component("SpawnBag", struct({ forms: list(group({ form: tiny() }), 48) }), arenas);
+export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
 // What a quality check has changed about the ordinary game.
-export const Study = component("Study", struct({
-  fixture: oneOf(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(),
+export const Study = component("Study", group({
+  fixture: maybeName(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(),
   // Two ways to swing can be compared, and a pose can be held still.
   wheel: flag(true), rearStep: flag(true), frozen: flag(),
   // The keeper is sure to bring this one after a boss.
-  gift: oneOf(...giftIds),
+  gift: maybeName(...giftIds),
 }), arenas);
 
 // ---- A fighter: moving
-export class RunnerRow extends struct({
+export const Runner = component("Runner", group({
   velocity: vec2(), motion: vec2(),
   // Where they stood at the start of the tick, and how fast enemies think they run.
   before: vec3(), observed: vec2(),
   stride: num(), hurt: num(), lives: int(), struckAt: num(-Infinity), wokeAt: num(-Infinity), invincibleUntil: num(),
   // Leaning on the boss already, so it isn't tripped over again.
   brushing: flag(),
-}) {}
-export const Runner = component("Runner", RunnerRow, fighters);
+}), fighters);
 
 // What the player's own screen shows. Enemies, bosses and lifts come in where
 // the players can or can't see them. The camera goes along with its fighter,
 // so on the ground both points are kept as steps from the fighter's feet, and
 // a view that is a few ticks old still looks at the right place.
-export const Seeing = component("Seeing", struct({
+export const Seeing = component("Seeing", group({
   // Until there is news of the real one, as wide as any screen.
   eye: vec3(0, 12.5, 8.4), look: vec3(0, .5, -1.1), fov: num(46), aspect: num(2.4), yaw: num(),
 }), fighters);
 
 // How far a backward leap has folded the body.
-const backwardPose = group({ phase: num(), weight: num(), settle: num(), lead: tiny() });
+const backwardPose = { phase: num(), weight: num(), settle: num(), lead: tiny() };
 // How the body carries itself. The next pose starts from the last one.
-export const Gait = component("Gait", struct({
+export const Gait = component("Gait", group({
   phase: num(), lean: num(), bank: num(), travelAngle: num(), carry: num(), brace: num(), strideScale: num(1),
   air: num(), glide: num(), landingReach: num(), airKick: num(), skid: num(), spin: num(), armAim: num(), rage: num(),
-  special: oneOf("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
-  plant: optional(group({ foot: tiny(), weight: num(), load: num(), entrySpeed: num(), distance: num(), x: num(), z: num() })),
-  launchPose: optional(group({ weight: num(), crouch: num(), overhead: num(), pushFoot: which(), contactWeight: maybe(),
-    contactX: maybe(), contactZ: maybe(), drive: maybe() })),
+  special: maybeName("slam", "backSlam"), wheelGuard: flag(), limited: flag(),
+  plant: optional({ foot: tiny(), weight: num(), load: num(), entrySpeed: num(), distance: num(), x: num(), z: num() }),
+  launchPose: optional({ weight: num(), crouch: num(), overhead: num(), pushFoot: which(), contactWeight: maybe(),
+    contactX: maybe(), contactZ: maybe(), drive: maybe() }),
   evadePose: optional(backwardPose),
 }), fighters);
 
 // The skeleton as it stood at the end of the tick: every joint in its parent's
 // frame. The next stroke is measured from this blade, and these boots.
-export const heroJoints = 16;
-export class StanceRow extends struct({
-  joints: fixed(group({ at: vec3(), turn: quat() }), heroJoints), bladeLength: num(1),
-  gripTurns: fixed(quat(), 2), gripRolls: fixed(num(), 2),
-  swivels: fixed(group({ pole: vec3(), grip: quat(), opening: num(Math.PI) }), 2), armTime: num(NaN), armStep: num(Infinity),
-}) {}
-export const Stance = component("Stance", StanceRow, fighters);
+export const Stance = component("Stance", group(stance), fighters);
 
-export const Ground = component("Ground", struct({ skid: part(SkidApproach) }), fighters);
-export const TurnPlant = component("TurnPlant", struct({
+export const Ground = component("Ground", group({ skid: group(skidApproach) }), fighters);
+export const TurnPlant = component("TurnPlant", group({
   elapsed: num(), duration: num(), load: num(), entrySpeed: num(), entryHeading: num(), exitSpeed: num(), distance: num(),
   sign: sign(), foot: tiny(), anchor: vec3(),
 }), fighters);
 
-export const Leaping = component("Leaping", struct({
-  kind: choice("forward", "back"), elapsed: num(), arc: part(LeapArc), plantTime: num(), approachRatio: num(), foot: tiny(),
+export const Leaping = component("Leaping", group({
+  kind: name("forward", "back"), elapsed: num(), arc: group(leapArc), plantTime: num(), approachRatio: num(), foot: tiny(),
   contact: vec3(), travel: vec2(),
   backPoseAtKick: optional(backwardPose),
 }), fighters);
 // What the last leap still allows after it has landed.
-export const LeapMemory = component("LeapMemory", struct({
-  arc: part(LeapArc), slamUntil: num(-Infinity), forwardLanding: num(-Infinity), backLanding: num(-Infinity),
+export const LeapMemory = component("LeapMemory", group({
+  arc: group(leapArc), slamUntil: num(-Infinity), forwardLanding: num(-Infinity), backLanding: num(-Infinity),
   backLead: tiny(), next: num(),
 }), fighters);
 
 // ---- A fighter: the sword
 // What the blade has touched during this pass. Each thing is hit once.
-export const Sword = component("Sword", struct({
-  side: sign(), aim: num(), stroke: part(StrokeAim), turn: part(BladeTurn), strike: int(),
+export const Sword = component("Sword", group({
+  side: sign(), aim: num(), stroke: group(strokeAim), turn: group(bladeTurn), strike: int(),
   struck: members(enemies.size), jostled: members(heads.size), headsHit: members(heads.size), bossHit: flag(), trees: members(trees.size),
   carry: num(), brace: num(), damage: num(), windup: num(1), cut: num(), follow: num(), time: num(),
   spinStart: num(), spinTravel: num(), entry: vec2(), lunge: vec2(), slamImpact: flag(), live: flag(),
   // The gesture that began this stroke may still steer it.
   owned: flag(),
 }), fighters);
-export const Swinging = component("Swinging", struct({
+export const Swinging = component("Swinging", group({
   phase: num(), returnOnCatch: flag(), unwinding: flag(), leaving: flag(), rebound: flag(),
 }), fighters);
-export const Footwork = component("Footwork", struct({ steps: part(SlashSteps), active: flag() }), fighters);
-export const Redirecting = component("Redirecting", SwingRedirect, fighters);
-export const Wheeling = component("Wheeling", WheelingStroke, fighters);
+export const Footwork = component("Footwork", group({ steps: group(slashSteps), active: flag() }), fighters);
+export const Redirecting = component("Redirecting", group(swingRedirect), fighters);
+export const Wheeling = component("Wheeling", group(wheelingStroke), fighters);
 
 // A slam's ring runs out along the ground.
-export const SlamWave = component("SlamWave", struct({
+export const SlamWave = component("SlamWave", group({
   center: vec3(), radius: num(), front: num(), age: num(), struck: members(enemies.size), bossStruck: flag(), strike: int(),
 }), fighters);
 
 // ---- A fighter: trouble
-export const Staggered = component("Staggered", struct({
+export const Staggered = component("Staggered", group({
   direction: vec2(), strength: num(), duration: num(), age: num(), foot: tiny(), support: vec3(),
 }), fighters);
 // How the feet catch the fall. At most one of these.
-export const HeavySteps = component("HeavySteps", HeavyStumble, fighters);
-export const TripSteps = component("TripSteps", ObstacleStumble, fighters);
-export const DizzyWalk = component("DizzyWalk", DizzySteps, fighters);
-export const Knocked = component("Knocked", PlayerKnockdown, fighters);
+export const HeavySteps = component("HeavySteps", group(heavyStumble), fighters);
+export const TripSteps = component("TripSteps", group(obstacleStumble), fighters);
+export const DizzyWalk = component("DizzyWalk", group(dizzySteps), fighters);
+export const Knocked = component("Knocked", group(playerKnockdown), fighters);
 // On the ground until a partner has stood by for long enough.
-export const Downed = component("Downed", struct({ revival: num() }), fighters);
-export const Fallen = component("Fallen", struct({ at: num() }), fighters);
+export const Downed = component("Downed", group({ revival: num() }), fighters);
+export const Fallen = component("Fallen", group({ at: num() }), fighters);
 // The player's line dropped. After a minute the fighter is gone until the next wave.
-export const Away = component("Away", struct({ since: num() }), fighters);
-export const Gone = component("Gone", struct({ since: num(), returning: flag() }), fighters);
+export const Away = component("Away", group({ since: num() }), fighters);
+export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
 
 // ---- A fighter: gifts
 export { giftIds, type GiftId } from "../keeperVisit";
-export const Belongings = component("Belongings", struct({ gifts: names(...giftIds) }), fighters);
-export const Gloves = component("Gloves", GaleGloves, fighters);
-export const Whirling = component("Whirling", Whirlwind, fighters);
-export const Rage = component("Rage", BerserkerArmbands, fighters);
-export const BombBelt = component("BombBelt", struct({ readyAt: num(-Infinity), thrownAt: num(-Infinity) }), fighters);
-export const BombCast = component("BombCast", struct({ elapsed: num(), windup: num(), heading: num(), released: flag() }), fighters);
+export const Belongings = component("Belongings", group({ gifts: names(...giftIds) }), fighters);
+export const Gloves = component("Gloves", group(galeGloves), fighters);
+export const Whirling = component("Whirling", group(whirlwind), fighters);
+export const Rage = component("Rage", group(berserkerArmbands), fighters);
+export const BombBelt = component("BombBelt", group({ readyAt: num(-Infinity), thrownAt: num(-Infinity) }), fighters);
+export const BombCast = component("BombCast", group({ elapsed: num(), windup: num(), heading: num(), released: flag() }), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
-export const Drawing = component("Drawing", struct({
+export const Drawing = component("Drawing", group({
   drawAt: num(Infinity), anchor: num(), yaw: num(), released: flag(),
-  fired: optional(group({ at: num(), yawOffset: num() })),
+  fired: optional({ at: num(), yawOffset: num() }),
 }), fighters);
 // The keeper's fairy refills a fighter's health between waves.
-export const Refill = component("Refill", FairyRefill, fighters);
+export const Refill = component("Refill", group(fairyRefill), fighters);
 // The amethyst draws blood back from each kill. It arrives a little at a time.
-export const DrawnBlood = component("DrawnBlood", struct({ kills: list(group({ at: num() }), 16), drunk: num() }), fighters);
+export const DrawnBlood = component("DrawnBlood", group({ kills: list({ at: num() }, 16), drunk: num() }), fighters);
 // Walking to a gift, then putting it on.
-export const GiftWalk = component("GiftWalk", struct({
-  gift: choice(...giftIds), stand: vec3(), mark: vec3(), elapsed: num(-1), claimed: flag(),
+export const GiftWalk = component("GiftWalk", group({
+  gift: name(...giftIds), stand: vec3(), mark: vec3(), elapsed: num(-1), claimed: flag(),
 }), fighters);
-export const OwedGift = component("OwedGift", struct({ at: vec3() }), fighters);
+export const OwedGift = component("OwedGift", group({ at: vec3() }), fighters);
 
 // Plays the second fighter with the same controls as a person.
-export const Companion = component("Companion", struct({
+export const Companion = component("Companion", group({
   heading: num(), x: num(), z: num(), flank: sign(), flankFor: num(), rest: num(), judged: entity(), dodges: flag(),
   evading: num(), dawdle: num(),
 }), fighters);
 
 // ---- An enemy
-export const attackChoices = ["melee", "spit", "bow", "backhand", "stomp", "throw"] as const;
-export type AttackChoice = typeof attackChoices[number];
-export const Enemy = component("Enemy", struct({
-  form: tiny(), variant: int(), damage: num(), timer: num(), pace: num(), pursuit: num(),
-  ordinaryBeforeHeavy: tiny(), attackSide: sign(), prey: entity(), lastMove: oneOf("backhand", "stomp"),
+export const Enemy = component("Enemy", group({
+  form: tiny(), variant: int(), damage: num(), pace: num(), pursuit: num(),
+  // How long until it may attack again, and how many ordinary attacks it still
+  // makes before a heavy one.
+  timer: num(), ordinaryBeforeHeavy: tiny(), attackSide: sign(), prey: entity(), lastMove: maybeName("backhand", "stomp"),
 }), enemies);
-export const Attacking = component("Attacking", struct({
-  choice: choice(...attackChoices), cycle: num(), distance: num(), hit: flag(), heavy: oneOf("horn", "jaws", "acid"),
-  // Where the stone, the arrow or the spray is meant to go.
-  aim: vec3(), stream: entity(),
+
+// An enemy that attacks has this, and one of the six below it.
+export const Attacking = component("Attacking", group({
+  // How far it has come, from 0 to 1, and where it was at the last tick.
+  cycle: num(), before: num(),
+  // How far away its prey was when it began, and whether it has hit already.
+  distance: num(), hit: flag(),
+  // The horns, the claws, the bill or the bow as the last pose left them, in
+  // the body's own frame. The next stroke is swept from here.
+  tips: fixed(vec3(), 8),
 }), enemies);
+export const heavyMeleeKinds = ["horn", "jaws"] as const;
+export const Melee = component("Melee", group({ heavy: maybeName(...heavyMeleeKinds) }), enemies);
+// Where the spray, the arrow or the stone is meant to go.
+export const Spit = component("Spit", group({ aim: vec3(), stream: entity() }), enemies);
+export const Bow = component("Bow", group({ aim: vec3() }), enemies);
+export const Throw = component("Throw", group({ aim: vec3() }), enemies);
+export const Stomp = component("Stomp", group({}), enemies);
+export const Backhand = component("Backhand", group({}), enemies);
+export const attacks = { melee: Melee, spit: Spit, bow: Bow, throw: Throw, stomp: Stomp, backhand: Backhand };
+export type AttackKind = keyof typeof attacks;
+
+// A cut that is on its way through: how it lies, how fast the edge went and
+// which piece of skin it opened.
+const cutFields = {
+  by: entity(), age: num(), skin: tiny(), point: vec3(), normal: vec3(), constant: num(), travel: vec3(), speed: num(),
+  edgeFraction: num(), edgeSide: num(),
+};
 // Thrown back by a blow. x and z are its direction as the body feels it.
-export class ReelingRow extends struct({
+export const Reeling = component("Reeling", group({
   age: num(), duration: num(), distance: num(), direction: vec2(), x: num(), z: num(), strength: num(), drop: num(), air: num(),
   // A spray that was cut off: how far it had come, and where the neck pointed.
   interruptedSpit: maybe(), spitYaw: num(),
-}) {
-  get phase() { return this.age / this.duration; }
-}
-export const Reeling = component("Reeling", ReelingRow, enemies);
-// A cut runs on for a few contact samples before the deepest one tells.
-export const Wounded = component("Wounded", struct({
-  by: entity(), age: num(), damage: num(), score: num(), skin: tiny(),
-  point: vec3(), normal: vec3(), constant: num(), travel: vec3(), speed: num(), edgeFraction: num(), edgeSide: num(),
 }), enemies);
+// A cut runs on for a few contact samples before the deepest one tells.
+export const Wounded = component("Wounded", group({ ...cutFields, damage: num(), score: num() }), enemies);
 
 // Paws stay where they were planted, and a tail lags the hips. Without a time
 // for the last pose, the next one starts from rest.
-export class BeastStride extends struct({
-  step: num(), weight: num(), side: num(), forward: num(1), paws: fixed(optional(vec3()), 4), posedAt: num(NaN),
+export const beastStride = {
+  step: num(), weight: num(), side: num(), forward: num(1), paws: fixed(optional({ at: vec3() }), 4), posedAt: num(NaN),
   tail: fixed(group({ yaw: num(), pitch: num(), yawSpeed: num(), pitchSpeed: num() }), 8),
-}) {}
-export const Beast = component("Beast", BeastStride, enemies);
+};
+export const Beast = component("Beast", group(beastStride), enemies);
 
 // The jackal archer carries a bow, and remembers a pose it had to give up.
-export class ArcherBow extends struct({
-  stepYaw: maybe(), pivotStride: num(), tail: part(JackalTail), carriedGrip: vec3(), carryVelocity: vec3(),
+export const archerBow = {
+  stepYaw: maybe(), pivotStride: num(), tail: group(jackalTail), carriedGrip: vec3(), carryVelocity: vec3(),
   // The last pose, in case this is where it is interrupted: how far the move
   // had come, both hands, the bow, and the part of the body they follow.
-  lastMove: oneOf("bow", "backhand", "stomp"), phase: num(), hand: vec3(), drawHand: vec3(), turn: quat(), frame: mat4(),
-  interrupted: optional(group({ at: num(), gesture: fixed(num(), gestureNames.length), grip: vec3(), draw: vec3(), rotation: quat(),
-    head: flag(), from: mat4() })),
-}) {}
-export const Archer = component("Archer", ArcherBow, enemies, 3);
+  lastMove: maybeName("bow", "backhand", "stomp"), phase: num(), hand: vec3(), drawHand: vec3(), turn: quat(), frame: mat4(),
+  interrupted: optional({ at: num(), gesture: fixed(num(), gestureNames.length), grip: vec3(), draw: vec3(), rotation: quat(),
+    head: flag(), from: mat4() }),
+};
+export const Archer = component("Archer", group(archerBow), enemies);
 
 // ---- The Chimera
 export const Lion = 0, Ram = 1, Serpent = 2;
-const chain = (links: number) => ({ points: fixed(vec3(), links + 1), velocities: fixed(vec3(), links + 1),
-  lastGoals: fixed(vec3(), links + 1), ready: flag() });
 
 // Each head has its own Health and is PartOf the Chimera, which dies with the
 // last of them. They also share one body: when `left` runs out, all three fall.
-export class ChimeraMind extends struct({
+export const Mind = component("ChimeraMind", group({
   left: num(), since: num(),
-  state: choice("stalk", "wind", "rush", "rest", "disengage", "sidestep"), timer: num(),
-  attackHead: tiny(), move: choice(...lionMoves), hit: flag(), partnerHit: flag(), lead: sign(),
+  state: name("stalk", "wind", "rush", "rest", "disengage", "sidestep"), timer: num(),
+  attackHead: tiny(), move: name(...lionMoves), hit: flag(), partnerHit: flag(), lead: sign(),
   chargeYaw: num(), chargePace: num(1), serpentSide: sign(), serpentAim: vec3(0, 0, -2.4),
   lionAim: vec3(), lionStartYaw: num(), lionTravel: num(.55), clawStep: num(.6), swipeReach: num(1.5), sweepReach: num(1.24),
   counterUntil: num(-Infinity), bracedClaw: flag(),
   gazeYaw: num(NaN), gazePitch: num(), snakeBeat: num(),
   approachSpeed: num(), turnRate: num(), movingSpeed: num(), gaits: num(), lope: num(), sink: num(), standingHeight: num(.155),
   stagger: num(), landingStagger: num(), staggerSpeed: vec3(),
-}) {}
-export const Mind = component("ChimeraMind", ChimeraMind, chimeras);
-export const ChimeraEntrance = component("ChimeraEntrance", struct({ still: num(), look: num(), walkSeconds: maybe() }), chimeras);
-export const Tactics = component("ChimeraTactics", ChimeraTactics, chimeras);
-export const Bounding = component("ChimeraLeap", ChimeraLeap, chimeras);
-export class ChimeraLeg extends struct({
-  landed: flag(), planted: vec3(), from: vec3(), to: vec3(), previousCycle: num(), stepping: flag(), initialized: flag(),
-  brace: optional(group({ start: vec3(), end: vec3(), lift: num(), begin: num(), finish: num(), landed: flag() })),
-  pivotStep: optional(group({ from: vec3(), to: vec3(), start: num() })),
-}) {}
-export const Legs = component("ChimeraLegs", struct({ of: fixed(part(ChimeraLeg), 4) }), chimeras);
-export class NeckSprings extends struct({
-  neckAngles: vec3(), neckSpeed: vec3(), pollAngles: vec3(), pollSpeed: vec3(), lastMount: vec3(), mountSpeed: vec3(), initialized: flag(),
-}) {}
-export const RamNeck = component("RamNeck", NeckSprings, chimeras);
-// The serpent's body is a chain, and a blow runs along it both ways.
-export class SerpentChain extends struct({
-  ...chain(12),
-  ripples: list(group({ age: num(), duration: num(), joints: list(group({ index: tiny(), delay: num(), impulse: vec3() }), 12) }), 6),
-}) {}
-export const Spine = component("SerpentSpine", SerpentChain, chimeras);
-export const ChimeraBlow = component("ChimeraBlow", ChimeraImpact, chimeras);
-// Room for every joint that can flinch. The tail has ripples instead.
-export const Flinching = component("ChimeraFlinches", struct({
-  of: list(group({ joint: tiny(), axis: vec3(), direction: vec3(), strength: num(), age: num(), rotation: quat(), offset: vec3(),
-    residualRotation: quat(), residualOffset: vec3() }), 23),
 }), chimeras);
+export const ChimeraEntrance = component("ChimeraEntrance", group({ still: num(), look: num(), walkSeconds: maybe() }), chimeras);
+export const Tactics = component("ChimeraTactics", group(chimeraTactics), chimeras);
+export const Bounding = component("ChimeraLeap", group(chimeraLeap), chimeras);
+export const Legs = component("ChimeraLegs", fixed(group({
+  landed: flag(), planted: vec3(), from: vec3(), to: vec3(), previousCycle: num(), stepping: flag(), initialized: flag(),
+  brace: optional({ start: vec3(), end: vec3(), lift: num(), begin: num(), finish: num(), landed: flag() }),
+  pivotStep: optional({ from: vec3(), to: vec3(), start: num() }),
+}), 4), chimeras);
+export const RamNeck = component("RamNeck", group(ramNeck), chimeras);
+// The serpent's body is a chain, and a blow runs along it both ways.
+export const Spine = component("SerpentSpine", group(serpentSpine), chimeras);
+export const ChimeraBlow = component("ChimeraBlow", group(chimeraImpact), chimeras);
+// Room for every joint that can flinch. The tail has ripples instead.
+export const Flinching = component("ChimeraFlinches", list({
+  joint: tiny(), axis: vec3(), direction: vec3(), strength: num(), age: num(), rotation: quat(), offset: vec3(),
+  residualRotation: quat(), residualOffset: vec3(),
+}, 23), chimeras);
 // The jaws or the claw at the last tick, to sweep from.
-export const Claw = component("ChimeraClaw", LionContact, chimeras);
+export const Claw = component("ChimeraClaw", group(lionContact), chimeras);
 // The skeleton as it stood at the end of the tick. Position and Facing hold
 // its root. A link of the tail stretches between two points of its chain, and
 // a paw that carries weight is splayed.
 export const chimeraJoints = 39;
-export const ChimeraPose = component("ChimeraPose", struct({
+export const ChimeraPose = component("ChimeraPose", group({
   joints: fixed(group({ at: vec3(), turn: quat(), stretch: num(1) }), chimeraJoints), pawLoads: fixed(vec2(), 4),
   lastMass: fixed(vec3(), 2), massVelocity: fixed(vec3(), 2), lastCenter: vec3(), velocity: vec3(),
 }), chimeras);
 // The lion's or the ram's neck was cut, and its head hangs from the shoulder.
-export class HangingNeck extends struct({
-  ...chain(2), lengths: fixed(num(), 2), mount: vec3(), skullSocket: vec3(), socketHeight: num(), age: num(),
-  grounded: flag(), supportedTime: num(), resting: flag(), restAnchor: vec3(), restParent: quat(), jawPitch: num(), jawSpeed: num(),
-}) {}
-export const Hanging = component("HangingHead", HangingNeck, heads);
+export const Hanging = component("HangingHead", group(hangingHead), heads);
 // The last cut, while the blade is still travelling through. The remains will
 // come apart along it.
-export const Dying = component("ChimeraDying", struct({
-  by: entity(), age: num(), strike: int(), skin: tiny(),
-  point: vec3(), normal: vec3(), constant: num(), travel: vec3(), speed: num(), edgeFraction: num(), edgeSide: num(),
-}), chimeras);
+export const Dying = component("ChimeraDying", group({ ...cutFields, strike: int() }), chimeras);
 
 // ---- The centipede
 // One body to begin with. A split hands its hind rings to a new crawler, so a
 // crawler's rings are always a run of numbers, from its head to its tail. The
 // first crawler is the original. Each is where its first ring is.
-export class PackMind extends struct({
+export const Pack = component("CentipedePack", group({
   time: num(), nextAttack: num(), hunter: entity(), huntRemaining: num(), chargeDelay: num(3), chargeUsed: flag(),
   // The living crawlers in the order they stand around their prey.
   formation: members(crawlers.size), regroup: flag(),
   nextClack: num(), deathAt: vec3(),
-}) {}
-export const Pack = component("CentipedePack", PackMind, centipedes);
-export const CentipedeEntrance = component("CentipedeEntrance", struct({
+}), centipedes);
+export const CentipedeEntrance = component("CentipedeEntrance", group({
   walk: num(), stare: num(), turn: num(), clicks: tiny(), walkSeconds: maybe(),
 }), centipedes);
-export class CrawlerRow extends struct({
+export const Crawler = component("Crawler", group({
   scale: num(1), speed: num(), lastSwing: int(-1), legLosses: tiny(), cooldown: num(.62), pincerRest: num(),
   biteRecovery: num(), chargeRest: num(), escape: num(), sector: num(), flinch: num(), defeat: num(), soloDeath: flag(),
   impulse: vec3(), stingTarget: vec3(), headAge: num(2), tailAge: num(2), tailYaw: num(), grip: num(),
@@ -372,47 +368,51 @@ export class CrawlerRow extends struct({
   tail: tiny(),
   // How far its neighbours pushed it after its hands had been placed.
   shift: vec3(),
-}) {}
-export const Crawler = component("Crawler", CrawlerRow, crawlers);
-export const centipedeAttacks = ["charge", "pincers", "sting", "lash"] as const;
-export const Lunging = component("Lunging", struct({
-  kind: choice(...centipedeAttacks), windup: num(), age: num(), target: vec3(), spent: flag(), lashSide: sign(0),
+  // Where the last pose left its face, its mouth, the fork of the tail and both
+  // hooks. The others keep clear of them, and the next bite or lash is swept
+  // from there.
+  skull: vec3(), mouth: vec3(), fork: vec3(), tips: fixed(vec3(), 2),
 }), crawlers);
-export class RingRow extends struct({
+export const centipedeAttacks = ["charge", "pincers", "sting", "lash"] as const;
+export const Lunging = component("Lunging", group({
+  kind: name(...centipedeAttacks), windup: num(), age: num(), target: vec3(), spent: flag(), lashSide: sign(0),
+}), crawlers);
+export const Ring = component("Ring", group({
   prior: vec3(), direction: vec3(), dragDistance: num(), pace: num(), phase: num(), recoil: num(),
-  // The arm on the left, then the one on the right.
+  // The middle of its shell. Someone who leaps above it is clear of it.
+  height: num(),
+  // The arm on the right, then the one on the left.
   arms: fixed(group({ present: flag(true), planted: flag(), initialized: flag(), palm: vec3(), start: vec3() }), 2),
-}) {}
-export const Ring = component("Ring", RingRow, rings);
+}), rings);
 
 // ---- Things in the air
-export const Shot = component("Shot", struct({
-  kind: choice("rock", "greatarrow"), damage: num(), turn: quat(), distance: num(),
+export const Shot = component("Shot", group({
+  kind: name("rock", "greatarrow"), damage: num(), turn: quat(), distance: num(),
 }), shots);
 // An arrow that has come down. It hurts nobody, and nothing waits for it.
-export const Stuck = component("Stuck", struct({ left: num(), inSoil: flag() }), shots);
+export const Stuck = component("Stuck", group({ left: num(), inSoil: flag() }), shots);
 // One breath of acid. Its drops fly on after the beak has shut, or the bird
 // has died, and together they can hurt only so often.
-export const AcidStream = component("AcidStream", struct({ damage: num(), nextHit: num(-Infinity), hits: tiny() }), streams);
-export const Drop = component("AcidDrop", struct({ stream: entity(), index: tiny(), life: num() }), drops);
-export const Bomb = component("Bomb", struct({
+export const AcidStream = component("AcidStream", group({ damage: num(), nextHit: num(-Infinity), hits: tiny() }), streams);
+export const Drop = component("AcidDrop", group({ stream: entity(), index: tiny(), life: num() }), drops);
+export const Bomb = component("Bomb", group({
   by: entity(), slot: tiny(), from: vec3(), target: vec3(), thrownAt: num(), duration: num(), strike: int(),
 }), bombs);
-export const Round = component("PistolRound", struct({
+export const Round = component("PistolRound", group({
   by: entity(), direction: vec3(), limit: num(), strike: int(), start: num(), distance: num(), muzzle: num(),
   struck: members(enemies.size), hitChimera: flag(),
 }), rounds);
 
 // ---- The keeper's lifts
 // Each seat has its own, and only its fighter may take what it brings.
-export const Lift = component("Lift", KeeperVisit, lifts);
+export const Lift = component("Lift", group(keeperVisit), lifts);
 
 // ---- Trees that a blade has touched
 // The rest of the wood follows from the seed.
-export const Scarred = component("Scarred", struct({
+export const Scarred = component("Scarred", group({
   column: int(), row: int(), damage: num(),
-  marks: list(group({ point: vec3(), normal: vec3(), size: num() }), 3),
-  felled: optional(group({ ring: tiny(), travel: vec3(), speed: num(), at: num() })),
+  marks: list({ point: vec3(), normal: vec3(), size: num() }, 3),
+  felled: optional({ ring: tiny(), travel: vec3(), speed: num(), at: num() }),
 }), trees);
 
 // ---- Questions the rules ask
@@ -421,6 +421,9 @@ export const living = {
   fighters: new Selection(Runner, Health),
   // Those a blow can reach and an enemy will hunt.
   standing: new Selection(Runner, Health, without(Downed, Away, Gone, Fallen)),
+  // On their feet, more or less, and on the ground or on the way there.
+  upright: new Selection(Runner, without(Knocked, Gone)),
+  thrown: new Selection(Runner, Knocked, without(Gone)),
   crawlers: new Selection(Crawler, Health),
   heads: new Selection(Health, without(Runner, Enemy, Crawler)),
 };
@@ -432,4 +435,4 @@ export const stuckArrows = new Selection(Stuck);
 export const scarred = new Selection(Scarred);
 export const openLifts = new Selection(Lift);
 
-export const place = (e: Entity): Vector3 => Position.of(e).at;
+

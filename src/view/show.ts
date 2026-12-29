@@ -5,13 +5,14 @@ import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
-import { centipedeRig, recallCentipede } from "../rules/centipede";
-import { chimeraRig, recallChimera } from "../rules/chimera";
-import { arena, centipede, chimera, Mind, Pack, Runner, seatOf, Stance, Wave, type Seat } from "../rules/schema";
+import { recallCentipede, showCentipede } from "../rules/centipede";
+import { recallChimera, showChimera } from "../rules/chimera";
+import { watchPoses } from "../rules/posing";
+import { arena, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import { fixture } from "../rules/waves";
 import type { CueName, Effects } from "../rules/effects";
-import { everyFighter, fighterIn, fighterOf, type Fighter } from "../rules/fighter";
+import { everyFighter, isHere, recallStance } from "../rules/fighter";
 import type { Entity } from "../rules/ecs";
 import type { Controls } from "../input";
 import type { Checkpoint } from "../checkpoint";
@@ -72,18 +73,18 @@ export class Show implements Screen {
     return this.views[1];
   }
   // This player's own fighter, once the game has them.
-  get me(): Fighter | undefined { return this.present(this.seat); }
+  get me(): Entity | undefined { return this.present(this.seat); }
   get mine() { return this.views[this.seat]; }
   get mate() {
     const f = this.present(1 - this.seat as Seat), view = this.views[1 - this.seat];
-    return f && view && { f, view };
+    return f && view ? { f, view } : undefined;
   }
   private present(seat: Seat) {
-    const f = fighterIn(seat);
-    return Runner.has(f.id) ? f : undefined;
+    const f = fighterAt(seat);
+    return Runner.has(f) ? f : undefined;
   }
   // Everyone with a body in the clearing, even one who is fading out of it.
-  private *bodies(): Iterable<[FighterView, Fighter]> {
+  private *bodies(): Iterable<[FighterView, Entity]> {
     for (const view of this.views) {
       const f = this.present(view.seat);
       if (f) yield [view, f];
@@ -106,7 +107,7 @@ export class Show implements Screen {
     this.guide.reset();
     for (const view of views) {
       const f = this.present(view.seat);
-      if (f) view.reset(f.at, fairyToo);
+      if (f) view.reset(Position.at(f), fairyToo);
       else view.hide();
     }
     this.stage.resolve.fighter = this.mine.torso;
@@ -117,23 +118,25 @@ export class Show implements Screen {
   // Everyone holds the pose that the rules would find them in.
   private stand() {
     for (const f of everyFighter()) {
-      f.recall();
-      this.views[f.seat].track.forget();
+      recallStance(f);
+      this.views[seatOf(f)].track.forget();
     }
     recallChimera();
     recallCentipede();
-    if (Mind.has(chimera)) this.field.posed(chimera, chimeraRig().joints);
-    if (Pack.has(centipede)) this.field.posed(centipede, centipedeRig().joints);
+    watchPoses(this.posed);
+    showChimera();
+    showCentipede();
+    watchPoses(undefined);
   }
   // The partner has joined a run that is under way.
-  private welcome({ at }: Fighter) {
+  private welcome(f: Entity) {
     const view = this.prepareSecond();
     this.lifts.seat(this.seat, true);
-    view.reset(at);
+    view.reset(Position.at(f));
   }
   // Tell the player which wave this is.
   announce() {
-    const { number } = Wave.of(arena);
+    const number = Wave.number[arena];
     // The pond study shows the same water again and again.
     if (fixture().id === "water") return;
     this.hud.announce(number);
@@ -150,11 +153,11 @@ export class Show implements Screen {
     for (const { track } of this.views) track.again();
     this.field.again();
   }
-  readonly posed: Screen["posed"] = (e, joints) => this.field.posed(e, joints);
+  readonly posed: Screen["posed"] = (e, bones) => this.field.posed(e, bones);
   shown() {
     for (const f of everyFighter()) {
-      if (!this.views[f.seat]?.present) this.welcome(f);
-      this.views[f.seat].track.take(f.at, f.yaw, Stance.of(f.id));
+      if (!this.views[seatOf(f)]?.present) this.welcome(f);
+      this.views[seatOf(f)].track.take(f);
     }
     this.field.shown();
   }
@@ -176,9 +179,9 @@ export class Show implements Screen {
   }
   // The fairies fly by the camera's side of things, after it has moved.
   drawFairies(dt: number, { around, watch = true }: { around?: Vector3; watch?: boolean } = {}) {
-    for (const [view, f] of this.bodies()) view.fly(f, dt, f.seat === this.seat ? around : undefined);
-    const fallen = watch && this.views.length > 1 ? everyFighter().find(f => f.downed && f.here) : undefined;
-    this.vigil.update(dt, !!fallen, fallen ? this.views[fallen.seat].at : this.mine.at, fallen?.downed?.revival ?? 0, fallen?.seat === 1);
+    for (const [view, f] of this.bodies()) view.fly(f, dt, view === this.mine ? around : undefined);
+    const fallen = watch && this.views.length > 1 ? everyFighter().find(f => Downed.has(f) && isHere(f)) : undefined;
+    this.vigil.update(dt, !!fallen, fallen ? this.view(fallen).at : this.mine.at, fallen ? Downed.revival[fallen] : 0, !!fallen && seatOf(fallen) === 1);
     for (const view of this.views) view.light();
     if (this.views.length < 2) fairyLight.value.amber.set(0, -1000, 0);
   }
@@ -209,7 +212,7 @@ export class Show implements Screen {
       (this.field[name] as (...args: unknown[]) => Undo | void)(...args)])) as unknown as Pick<Handlers, FieldCue>,
 
     // Fighters
-    step: (who, foot, load, at) => this.view(who).step(foot, load, at, fighterOf(who).velocity),
+    step: (who, foot, load, at) => this.view(who).step(foot, load, at, Runner.velocity.at(who)),
     catchStep: (who, foot, heading, strength) => { this.view(who).dirt.catchStep(foot, heading, strength); },
     takeoff: (who, foot, forward, travel) => this.view(who).takeoff(foot, forward, travel),
     landed: (who, travel) => this.view(who).landed(travel),
@@ -226,7 +229,7 @@ export class Show implements Screen {
     slam: (who, at, tip, radius, reach) => this.view(who).slam(at, tip, radius, reach),
     bump: (who, tree, strength) => this.stage.sound.bump(tree, strength, this.from(who)),
     hurt: (who, lost, heavy, launched, from, travel) => {
-      this.view(who).hurt(fighterOf(who), lost, from, travel);
+      this.view(who).hurt(who, lost, from, travel);
       this.stage.sound.hurt(heavy, launched, this.from(who));
       if (!this.isMine(who)) return;
       this.stage.flash = .8;

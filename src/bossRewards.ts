@@ -3,8 +3,8 @@ import * as T from "three";
 import { keeperCabinZ, keeperTravel, LiftKeeper, moccasin } from "./rewardModels";
 import { berserkerArmband, buildSwordPoint, galeGlove } from "./heroSurface";
 import { graftSections, pointCenter, swordPoint } from "./greatsword";
-import { giftIds, giftZ, hatchZ, liftHeight, liftRadius, liftRoof, liftStartsAt, liftTremble, nearEdgeZ, offerReadyAt, packing, unpacking,
-  type GiftId, type KeeperVisit } from "./keeperVisit";
+import { type GiftId, giftIds, giftZ, hatchZ, type KeeperVisit, liftHeight, liftRadius, liftRoof, liftSelectable, liftStartsAt,
+  liftTremble, liftWaiting, nearEdgeZ, offerReadyAt, packing, unpacking } from "./keeperVisit";
 import { cloud } from "./splats";
 import { displayAmethyst } from "./swordAmethyst";
 import { pistolOnCloth } from "./wheellockModel";
@@ -12,7 +12,7 @@ import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
 import { KeeperLift } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
-import { clothWidth, clothLength, clothZ, clothCenterZ } from "./rewardCanvas";
+import { clothCenterZ, clothLength, clothWidth, clothZ } from "./rewardCanvas";
 
 function displayBoots(){
   const pair=new T.Group();
@@ -160,6 +160,10 @@ function earthTexture(){
 
 // The lift, the keeper and what lies on the cloth, drawn from one fighter's
 // visit. The visit itself belongs to the rules.
+function* laidOut({gift,offset,count,room}:KeeperVisit["offers"],e:number):Generator<[GiftId,number]> {
+  for(let k=e*room;k<e*room+count[e];k++)yield [gift.of(k),offset[k]];
+}
+
 export class BossRewards {
   readonly root=new T.Group();
   readonly fairyMark=v();
@@ -277,15 +281,15 @@ export class BossRewards {
     this.root.updateMatrixWorld(true);
     this.pose();
   }
-  private open({at,yaw,offers}:KeeperVisit) {
+  private open({at,yaw,offers}:KeeperVisit,e:number) {
     this.glowFade=this.glow.value=this.reminderUntil=0;
     this.reminderDue=offerReadyAt+reminderDelay;
     this.heard={age:0,retreat:-1,winch:-1};
-    this.root.position.copy(at);
-    this.root.rotation.y=yaw;
+    this.root.position.copy(at.at(e));
+    this.root.rotation.y=yaw[e];
     this.slots.length=0;
     for(const {slot} of this.inventory.values()) slot.model.visible=slot.shadow.visible=false;
-    for(const {gift,offset} of offers) {
+    for(const [gift,offset] of laidOut(offers,e)) {
       const {slot,rotation}=this.inventory.get(gift)!;
       slot.offset=offset;
       slot.inHand=false;
@@ -313,19 +317,18 @@ export class BossRewards {
     slot.model.children[0].quaternion.copy(this.inventory.get(slot.id)!.rotation);
   }
 
-  // Called each frame with the fighter's visit, if there is one. `collecting`
-  // says that they are on their way to a gift, and `ahead` is the time since
-  // the last tick.
-  show(visit:KeeperVisit|undefined,dt:number,collecting=false,ahead=0){
-    if(!visit){this.close();return;}
-    const {at,yaw,offers}=visit, name=[at.x,at.z,yaw,...offers.map(offer=>offer.gift)].join();
-    if(name!==this.showing){this.showing=name;this.open(visit);}
+  // Called each frame with the row of the fighter's visit. `collecting` says
+  // that they are on their way to a gift, and `ahead` is the time since the
+  // last tick.
+  show(visit:KeeperVisit,e:number,dt:number,collecting=false,ahead=0){
+    const {at,yaw,offers,age,retreat}=visit, name=[at.x[e],at.z[e],yaw[e],...laidOut(offers,e)].join();
+    if(name!==this.showing){this.showing=name;this.open(visit,e);}
     const heard=this.heard, before=heard.age, back=heard.retreat;
-    this.afterBoss=visit.arrival==="victory";
-    this.age=visit.waiting ? 0 : visit.age+ahead;
-    this.retreat=visit.retreat<0 ? -1 : visit.retreat+ahead;
-    this.selectable=visit.selectable;
-    this.claimed=visit.claimed;
+    this.afterBoss=visit.arrival.of(e)==="victory";
+    this.age=liftWaiting(visit,e) ? 0 : age[e]+ahead;
+    this.retreat=retreat[e]<0 ? -1 : retreat[e]+ahead;
+    this.selectable=liftSelectable(visit,e);
+    this.claimed=visit.claimed.of(e);
     heard.age=Math.max(before,this.age);
     heard.retreat=Math.max(back,this.retreat);
     if (collecting) {

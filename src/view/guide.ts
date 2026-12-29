@@ -2,10 +2,12 @@ import { FairyDialogue } from "../fairyDialogue";
 import { fairyWords, fallenHeadLines } from "../fairyScript";
 import { FairyTutorial } from "../fairyTutorial";
 import type { GameSound } from "../gameSound";
-import type { Fighter } from "../rules/fighter";
-import { livingCentipede } from "../rules/centipede";
-import { livingChimera } from "../rules/chimera";
-import { arena, Wave } from "../rules/schema";
+import { liftSelectable } from "../keeperVisit";
+import { centipedeLives } from "../rules/centipede";
+import { chimeraLives } from "../rules/chimera";
+import type { Entity } from "../rules/ecs";
+import { liftOf } from "../rules/fighter";
+import { arena, GiftWalk, Knocked, Leaping, Lift, Runner, Staggered, Wave } from "../rules/schema";
 import { fixture } from "../rules/waves";
 import type { FighterView } from "./fighterView";
 import type { LiftView } from "./liftView";
@@ -43,8 +45,8 @@ export class Guide {
     this.tutorial.enterWave(number, !!campaign);
     // The wave lesson covers the whole cast in landscape on small screens.
     if (id === "turkey-vulture" && number === wave) return;
-    const elder = livingCentipede();
-    if (elder || livingChimera()) {
+    const elder = centipedeLives();
+    if (elder || chimeraLives()) {
       this.dialogue.clear();
       this.dialogue.say(elder ? fairyWords.centipede : fairyWords.boss);
     } else if (!this.teach()) this.dialogue.say(number === 1 ? fairyWords.firstPack : fairyWords.moreEnemies);
@@ -69,11 +71,11 @@ export class Guide {
   revived() { this.dialogue.say(fairyWords.revived); }
 
   // `listening` is false while the fairy has no lessons to give.
-  draw(me: Fighter, view: FighterView, lift: LiftView, stage: Stage, dt: number, listening: boolean) {
-    const { dialogue, tutorial } = this, { camera, canvas } = stage, { velocity } = me;
-    if (velocity.lengthSq() > .5 && !me.giftWalk && !me.leap && !me.stagger && !me.knocked) tutorial.moved();
-    dialogue.setTutorialPrompt(listening && Wave.has(arena) ? tutorial.prompt(touch(), !!me.lift?.selectable) : undefined);
+  draw(me: Entity, view: FighterView, lift: LiftView, stage: Stage, dt: number, listening: boolean) {
+    const { dialogue, tutorial } = this, { camera, canvas } = stage, visit = liftOf(me), collecting = GiftWalk.has(me);
+    if (Runner.velocity.at(me).lengthSq() > .5 && !collecting && !Leaping.has(me) && !Staggered.has(me) && !Knocked.has(me)) tutorial.moved();
+    dialogue.setTutorialPrompt(listening && Wave.has(arena) ? tutorial.prompt(touch(), Lift.has(visit) && liftSelectable(Lift, visit)) : undefined);
     dialogue.update(dt, view.fairy.root, camera, canvas.clientWidth, canvas.clientHeight,
-      !tutorial.enabled && !!lift.keeper?.fairySpeaking && !me.giftWalk);
+      !tutorial.enabled && !!lift.keeper?.fairySpeaking && !collecting);
   }
 }

@@ -10,24 +10,31 @@ import { chromium } from "playwright-core";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const hook = `
 import * as rules from "/src/rules/schema.ts";
+import { healthOf, isOffBalance, swingOf } from "/src/rules/fighter.ts";
+import { liftSelectable } from "/src/keeperVisit.ts";
 ;{const draw=stage.renderer.render.bind(stage.renderer);window.qaDraw=on=>{stage.renderer.render=on?draw:()=>{}};}
-{ const { arena, Wave, Run, Clock, living, Enemy, place, chimera, PartOf } = rules, v = new Vector3();
+{ const { arena, Wave, Run, Clock, living, Enemy, Health, Position, Belongings, chimera, PartOf } = rules, v = new Vector3();
   const at=(x,y,z)=>{v.set(x,y,z).project(stage.camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
   window.qaAt=(x,z)=>at(x,1,z);
-  const fighter=f=>f&&{here:f.here,health:f.health,downed:!!f.downed,revival:f.downed?.revival??0,owned:[...f.belongings.gifts],
-    at:f.at.toArray(),screen:at(f.at.x,f.at.y+1,f.at.z),swing:f.swing,swinging:f.swing>=0,helpless:f.offBalance,
-    lift:f.lift?(f.lift.selectable?"offering":f.lift.descending?"departing":"arriving"):undefined};
+  const spot=e=>Position.at(e);
+  const fighter=f=>{
+    if(!f)return;
+    const p=spot(f), downed=Downed.has(f), visit=liftOf(f);
+    return {here:isHere(f),health:healthOf(f),downed,revival:downed?Downed.revival[f]:0,owned:Belongings.gifts.list(f),
+      at:p.toArray(),screen:at(p.x,p.y+1,p.z),swing:swingOf(f),swinging:swingOf(f)>=0,helpless:isOffBalance(f),
+      lift:Lift.has(visit)?(liftSelectable(Lift,visit)?"offering":liftDescending(Lift,visit)?"departing":"arriving"):undefined};
+  };
   window.qaState=()=>{
     const { game } = farewell?.session ?? session;
     game.enter();
-    const wave=Wave.of(arena), run=Run.of(arena), { boss } = hud;
+    const { boss } = hud, waves=Wave.number[arena], stageNow=Run.stage.of(arena);
     const gift=[...document.querySelectorAll("#reward-choices button")].find(b=>!b.hidden), box=gift?.getBoundingClientRect();
-    return {mode,wave:wave.number,queued:wave.queued,kills:run.kills,stage:run.stage,seed:run.seed,yaw:cameraman.yaw,clock:stage.clock,tick:Clock.of(arena).tick,
-      foes:living.enemies.list().map(e=>{const p=place(e),{form,hp}=Enemy.of(e);return {id:e,form,hp,at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
-      boss:boss&&{hp:boss.health,max:boss.maximum,parts:(living.crawlers.count?living.crawlers.list().flatMap(e=>PartOf.from(e).map(place)):boss.health>0?[place(chimera)]:[])
+    return {mode,wave:waves,queued:Wave.queued[arena],kills:Run.kills[arena],stage:stageNow,seed:Run.seed[arena],yaw:cameraman.yaw,clock:stage.clock,tick:Clock.tick[arena],
+      foes:living.enemies.list().map(e=>{const p=spot(e);return {id:e,form:Enemy.form[e],hp:Health.left[e],at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
+      boss:boss&&{hp:boss.health,max:boss.maximum,parts:(living.crawlers.count?living.crawlers.list().flatMap(e=>PartOf.from(e).map(spot)):boss.health>0?[spot(chimera)]:[])
         .map(p=>({at:[p.x,p.z],screen:at(p.x,p.y+.6,p.z),radius:living.crawlers.count?.3:1}))},
       gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
-      waiting:run.stage==="waiting",online:party.online,notice:document.getElementById("coop-notice").textContent,
+      waiting:stageNow==="waiting",online:party.online,notice:document.getElementById("coop-notice").textContent,
       me:fighter(show.me),partner:fighter(show.mate?.f),partnerVisible:!!show.mate?.view.figure.root.visible};
   };
 }

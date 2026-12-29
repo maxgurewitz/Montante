@@ -4,18 +4,85 @@ import clips from "../src/combat-foley.json" with {type:"json"};
 import { TextureLoader, Texture, Vector3, Quaternion, Matrix4, Scene, PerspectiveCamera } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let rules, posing, CentipedeBoss, blastBlow, SwordHitbox, recalled;
+let rules, rigs, skeletons, readRow, Centipede, blastBlow, SwordHitbox, recalled, outcome;
 before(async()=>{
   rules=await openRules();
-  posing=await rules.load("/src/rules/posing.ts");
-  ({CentipedeBoss}=await rules.load("/src/centipede.ts"));
+  rigs=await rules.load("/src/centipedeRig.ts");
+  skeletons=await rules.load("/src/skeleton.ts");
+  ({readRow}=await rules.load("/src/rules/columns.ts"));
+  ({Centipede}=await rules.load("/src/centipede.ts"));
   ({blastBlow}=await rules.load("/src/cinderBombs.ts"));
   ({SwordHitbox}=await rules.load("/src/swordHitbox.ts"));
 });
 after(()=>rules?.close());
 
-// The rules' own copy of the boss, alone with a fighter on open ground. The
-// tests say where its prey is, so the fighter only has to be there.
+// The pack by the names that the tests know it by. Everything is read from the
+// columns, and the parts are the joints of the rules or the meshes of a screen.
+function pack(screen) {
+  const {crawlers,rings,centipede,Pack,Crawler,Ring,Health,Lunging,Position,Facing,CentipedeEntrance}=rules, rig=rules.centipedeRig;
+  const nodes=screen ? screen.nodes : rig.bones.joints, parts=rigs.centipedeParts(nodes), point=()=>new Vector3();
+  // One object for each, however often it is asked for.
+  const once=(first,make)=>{
+    const made=new Map();
+    return e=>made.get(e) ?? made.set(e,make(e,e-first)).get(e);
+  };
+  const ring=once(rings.first,(e,i)=>{
+    const {shell,arms}=parts.rings[i];
+    const both=arms.map(([upper,forearm,hand],arm)=>({side:rigs.sideOf(arm),upper,forearm,hand,
+      get planted(){return Ring.arms.planted[rigs.armOf(e,arm)]===1;}}));
+    return {e,shell,
+      get arms(){return both.filter((_,arm)=>Ring.arms.present[rigs.armOf(e,arm)]);},
+      get pos(){return Position.at(e);},
+      get yaw(){return Facing.yaw[e];},
+      get pace(){return Ring.pace[e];}};
+  });
+  const head=once(0,i=>{
+    const {pincers,...rest}=parts.heads[i], e=crawlers.first+i;
+    return {...rest,pincers,...screen?.faces[i],original:!i,
+      get mouth(){return Crawler.mouth.at(e);},
+      // From the pose alone, which is there before the world matrices are.
+      get tips(){return pincers.map((p,k)=>{p.updateMatrix();return rigs.pincerPoint(p.matrix,k,point());});}};
+  });
+  const tail=once(0,i=>{
+    const {barbs}=parts.tails[i];
+    return {barbs,
+      get tips(){return barbs.map(b=>{b.updateMatrix();return rigs.hookPoint(b.matrix,point());});},
+      get tip(){const [a,b]=this.tips;return a.lerp(b,.5);}};
+  });
+  const lunge=once(crawlers.first,e=>({
+    get kind(){return Lunging.kind.of(e);},
+    get windup(){return Lunging.windup[e];},
+    get age(){return Lunging.age[e];},
+  }));
+  const body=once(crawlers.first,(e,index)=>({e,index,head:head(index),
+    get tail(){return tail(Crawler.tail[e]);},
+    get segments(){return rigs.ringsOf(e).map(ring);},
+    get length(){return rigs.ringsOf(e).length;},
+    get front(){return this.segments[0];},
+    get back(){return this.segments.at(-1);},
+    get hp(){return Health.has(e) ? Health.left[e] : 0;},
+    get scale(){return Crawler.scale[e];},
+    get speed(){return Crawler.speed[e];},
+    get attack(){return Lunging.has(e) ? lunge(e) : undefined;},
+    get hull(){return rules.hullOf(e);},
+    // Everything on it that can be struck.
+    get surface(){return rules.partsOf(e).map(({joint})=>nodes[joint.index]);},
+    choose(prey,canCharge=true){return rules.suitableLunge(e,prey,canCharge);},
+  }));
+  const original=crawlers.first;
+  return {screen,rig,nodes,
+    get bodies(){return Array.from({length:crawlers.size},(_,i)=>original+i).filter(e=>Crawler.has(e)).map(body);},
+    get hp(){return rules.centipedeHealth();},
+    get dead(){return rules.centipedeFallen();},
+    get burstPending(){return !Health.has(original) && Crawler.defeat[original]<clips.centipedeDeath[1];},
+    get hunter(){return body(Pack.hunter[centipede]);},
+    get time(){return Pack.time[centipede];},
+    get entrance(){return CentipedeEntrance.has(centipede) ? {stare:CentipedeEntrance.stare[centipede]} : undefined;},
+    begin:(body,kind,prey)=>rules.beginLunge(body.e,kind,prey),
+  };
+}
+
+// The boss of the rules, alone with a fighter on open ground.
 function spawn(t,cues=[],fx={}) {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   t.mock.method(rules.wood,"slide",()=>{});
@@ -26,63 +93,89 @@ function spawn(t,cues=[],fx={}) {
   const heard={sound:cue=>cues.push(cue),...fx};
   const names={centipedeSound:"sound",centipedeDirt:"dirt",centipedeCrawl:"crawl",centipedeStep:"clack",
     centipedeSpill:"ichor",centipedeSevered:"severed",centipedeStruck:"struck"};
-  rules.listen((name,args)=>heard[names[name]]?.(...args));
+  rules.listen((name,args)=>{
+    if(name==="centipedeStruck")outcome=args[2];
+    heard[names[name]]?.(...args);
+  });
   t.after(()=>rules.listen(undefined));
   recalled=false;
-  return rules.raiseCentipede(new Vector3(),0);
+  rules.raiseCentipede(new Vector3(),0);
+  return pack();
 }
-// The screen's copy, with its hairs, eyes and wounds. As in the game, it takes
-// each pose from the rules' copy, and hears from them what a blow has done.
+// The one on a screen, with its hairs, eyes and wounds. As in the game, it
+// takes each pose from the rules, and hears from them what a blow has done.
 function dressed(t,cues,fx) {
-  spawn(t,cues,{...fx,severed:(...arm)=>boss.drop(...arm),struck:(_,wound)=>boss.mark(wound)});
-  const boss=new CentipedeBoss();
-  t.after(()=>boss.dispose());
+  spawn(t,cues,{...fx,severed:(...arm)=>screen.drop(...arm),struck:(_,wound)=>screen.mark(wound)});
+  const screen=new Centipede(), boss=pack(screen);
+  t.after(()=>screen.dispose());
   show(boss,0);
   return boss;
 }
-function show(boss,dt,watch) {
-  const {joints}=rules.centipedeRig();
-  posing.takePose(boss.joints,posing.readPose(joints,new Float64Array(joints.length*posing.poseSize)));
-  boss.dress(dt,watch);
+function show({rig:{bones},screen},dt,watch) {
+  screen.show(skeletons.readPose(bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+  screen.dress(dt,watch);
 }
-function inCombat(t,cues,fx) {
-  const boss=spawn(t,cues,fx);
+// Past its entrance.
+function awake(boss) {
   rules.CentipedeEntrance.remove(rules.centipede);
   return boss;
 }
+const inCombat=(t,cues,fx)=>awake(spawn(t,cues,fx));
 
 // A tick puts the skeleton back first. Then come the blows, then the boss.
 function recall() {
   if(!recalled)rules.recallCentipede();
   recalled=true;
 }
+// What it strikes a fighter with in this tick. It leaves them alone unless `active`.
 function tick(boss,dt,player,active) {
   recall();
-  const rig=rules.centipedeRig(), hit=rig.update(dt,player,active);
+  const f=rules.fighterAt(0);
+  rules.Position.at(f).copy(player);
+  if(active)rules.Downed.remove(f); else rules.Downed.ensure(f);
+  const hit=caught(()=>rules.stepCentipede(dt));
   recalled=false;
-  if(boss!==rig)show(boss,dt,player);
+  if(boss.screen)show(boss,dt,player);
   return hit;
 }
-// Both copies number their crawlers and their skin alike, so a hit found on
-// either is dealt to the rules' copy.
-function strike(boss,{body,index,mesh,point},amount,blow,a,b,swing,source="sword") {
+function caught(act) {
+  rules.clearHits();
+  act();
+  const [hit]=readRow(rules.HeroHits,0);
+  rules.clearHits();
+  return hit;
+}
+function strike(boss,{who,joint},damage,blow,a,b,swing,source="sword") {
   recall();
-  const rig=rules.centipedeRig(), hit={body:rig.bodies[body.index],index,mesh:rig.joints[mesh.userData.skin],point};
-  const outcome=rules.strikeCentipede(hit,amount,blow,a,b,swing,source,rules.fighterIn(0).id);
-  if(boss!==rig)show(boss,0);
+  outcome=undefined;
+  rules.clearHits();
+  rules.strike(who,rules.fighterAt(0),damage,blow,{source,strike:swing,joint,patch:[a,b]});
+  rules.woundCentipede();
+  rules.clearHits();
+  if(boss.screen)show(boss,0);
   return outcome;
 }
 // A blow to the right side of a ring.
-function flank(body,index) {
-  const mesh=body.segments[index].shell, point=mesh.position.clone().add(new Vector3(.49,0,0));
-  return {hit:{body,index,mesh,point},...blastBlow(point.clone().add(new Vector3(1,0,0)),point)};
+function flank({e,shell}) {
+  const point=shell.position.clone().add(new Vector3(.49,0,0));
+  return {hit:{who:e,joint:rules.centipedeRig.ring(e).shell.index},...blastBlow(point.clone().add(new Vector3(1,0,0)),point)};
 }
-function cut(actor,body,index,swing,amount=1,source="sword") {
-  const {hit,blow,patch}=flank(body,index);
-  return strike(actor,hit,amount,blow,patch,patch,swing,source);
+// Undefined if this swing has struck the crawler already, which the blade would
+// have passed over.
+function cut(boss,body,index,swing,amount=1,source="sword") {
+  const {lastSwing}=rules.Crawler;
+  if(lastSwing[body.e]===swing)return;
+  lastSwing[body.e]=swing;
+  const {hit,blow,patch}=flank(body.segments[index]);
+  return strike(boss,hit,amount,blow,patch,patch,swing,source);
 }
-// An attack that is already under way.
-const lunge=(body,attack)=>rules.Lunging.add(body.id,attack);
+// A lunge that is already under way, and whether it catches somebody.
+const lunge=({e},attack)=>rules.Lunging.add(e,attack);
+function contact(player) {
+  const f=rules.fighterAt(0);
+  rules.Position.at(f).copy(player);
+  return caught(()=>rules.landLunges(f,0));
+}
 
 test("two distinct sweeps through the same ring take both arms but split at the midpoint",t=>{
   const cues=[],boss=spawn(t,cues),first=boss.bodies[0], oldTail=first.tail;
@@ -90,30 +183,32 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   const sweep=new SwordHitbox();
   const at=x=>new Matrix4().makeTranslation(pos.x+x,pos.y-.85,pos.z);
   sweep.sweep(at(-.31),at(.31),false,0);
-  assert.deepEqual(boss.bladeContacts(sweep,2,()=>false),[]);
-  const hits=boss.bladeContacts(sweep,2,()=>true);
+  // The rings that this stroke meets, and whichever crawler it struck before
+  // is left out.
+  const met=(stroke,within=()=>true)=>rules.cutCentipede(sweep,stroke,within);
+  assert.deepEqual(met(2,()=>false),[]);
+  const hits=met(2);
   assert.equal(hits.length,1);
-  assert.equal(hits[0].index,4);
+  assert.equal(hits[0].who,segment.e);
   const {blow,patch}=blastBlow(pos,hits[0].point);
-  assert.deepEqual(strike(boss,hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false});
-  assert.equal(strike(boss,hits[0],1,blow,patch,patch,2),undefined);
+  assert.deepEqual(strike(boss,hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false,bodies:1,over:false});
   assert.deepEqual(cues,["squeal"]);
-  assert.equal(boss.hp,boss.maximum-1);
+  assert.equal(boss.hp,rules.centipedeVitality-1);
   assert.equal(first.length,32);
-  assert.equal(boss.maximum,36);
+  assert.equal(rules.centipedeVitality,36);
   assert.equal(segment.arms.length,1);
-  assert.equal(boss.bladeContacts(sweep,2,()=>true).length,0);
-  const again=boss.bladeContacts(sweep,3,()=>true);
-  assert.equal(again[0].index,4);
+  assert.equal(met(2).length,0);
+  const again=met(3);
+  assert.equal(again[0].who,segment.e);
   assert.ok(strike(boss,again[0],1,blow,patch,patch,3).split);
   assert.deepEqual(cues,["squeal","squeal","split"]);
-  assert.equal(boss.hp,boss.maximum-2);
+  assert.equal(boss.hp,rules.centipedeVitality-2);
   assert.equal(segment.arms.length,0);
   assert.deepEqual(boss.bodies.map(b=>b.length),[16,16]);
   assert.equal(boss.bodies[1].tail,oldTail);
   assert.notEqual(first.tail,oldTail);
-  assert.equal(boss.bladeContacts(sweep,3,()=>true).length,0);
-  assert.ok(boss.bladeContacts(sweep,4,()=>true).length>0);
+  assert.equal(met(3).length,0);
+  assert.ok(met(4).length>0);
 });
 
 test("an arm struck directly falls free, leaves the hit volume and sinks independently",t=>{
@@ -121,10 +216,10 @@ test("an arm struck directly falls free, leaves the hit volume and sinks indepen
   const size=ring.shell.scale.x;
   const point=arm.hand.position.clone();
   const {blow,patch}=blastBlow(point.clone().add(new Vector3(1,0,0)),point);
-  const result=strike(boss,{body,index:7,mesh:arm.hand,point},2.5,blow,patch,patch,10);
+  const result=strike(boss,{who:ring.e,joint:boss.nodes.indexOf(arm.hand)},2.5,blow,patch,patch,10);
   assert.ok(result.severed && !result.split);
   assert.equal(ring.arms[0].side,1);
-  body.visitSurface(mesh=>assert.ok(![arm.hand,arm.forearm,arm.upper].includes(mesh)));
+  for(const part of [arm.hand,arm.forearm,arm.upper])assert.ok(!body.surface.includes(part));
   const hero=new Vector3(5,0,5);
   for(let i=0;i<15;i++)tick(boss,1/60,hero,true);
   assert.ok(arm.hand.visible && arm.hand.position.distanceTo(point)>.6);
@@ -140,16 +235,16 @@ test("a slam counts as two cuts and a double jump follows the struck half after 
   const boss=spawn(t), original=boss.bodies[0];
   const hit=cut(boss,original,0,1,2,"slam");
   assert.ok(hit.split && !hit.killed);
-  assert.equal(boss.hp,boss.maximum-2);
+  assert.equal(boss.hp,rules.centipedeVitality-2);
   assert.equal(original.front.arms.length,0);
-  assert.equal(original.row.legLosses,0);
+  assert.equal(rules.Crawler.legLosses[original.e],0);
   const child=boss.bodies[1], ring=child.back;
   const before=boss.hp;
   assert.ok(cut(boss,child,15,2,3,"slam").split);
   const tail=boss.bodies[2];
   assert.equal(tail.back,ring);
-  assert.equal(child.row.legLosses,0);
-  assert.equal(tail.row.legLosses,1);
+  assert.equal(rules.Crawler.legLosses[child.e],0);
+  assert.equal(rules.Crawler.legLosses[tail.e],1);
   assert.equal(boss.hp,before-3);
   for(const half of [child,tail])assert.equal(cut(boss,half,0,2,3,"slam"),undefined);
   assert.equal(boss.hp,before-3);
@@ -173,9 +268,9 @@ test("the amethyst returns one heal from each split, even when one slam makes tw
     if(recall)spill.recall(receiver);
   }});
   t.after(()=>spills.forEach(spill=>spill.dispose()));
-  const hero=rules.fighterIn(0), wounded=50, vitality=()=>hero.health-wounded;
+  const hero=rules.fighterAt(0), wounded=50, vitality=()=>rules.healthOf(hero)-wounded;
   rules.grant(hero,"sanguine-amethyst");
-  hero.health=wounded;
+  rules.Health.left[hero]=wounded;
   const body=boss.bodies[0];
   cut(boss,body,0,1);
   assert.equal(spills.length,0);
@@ -197,9 +292,7 @@ test("any two lost arms split one crawler, with independent counts and a spill a
   const spills=[];
   const boss=spawn(t,[],{ichor:(event,p)=>spills.push([event,p.clone()])}),b=boss.bodies[0];
   const seam=b.segments[15].shell.position.clone().lerp(b.segments[16].shell.position,.5);
-  // In a game a blast has no stroke number, but the boss heeds one if it is told.
-  const {hit,blow}=flank(b,0);
-  assert.ok(boss.damage(hit,2,blow,0,"blast").severed);
+  assert.ok(cut(boss,b,0,0,2,"blast").severed);
   assert.equal(cut(boss,b,31,0),undefined);
   assert.ok(cut(boss,b,31,1).split);
   assert.deepEqual(spills,[["split",seam]]);
@@ -218,7 +311,7 @@ test("any two lost arms split one crawler, with independent counts and a spill a
 test("seven divisions yield at most eight moving bodies with separate ends and conserved health",t=>{
   const boss=dressed(t), player=new Vector3(-5,0,3);
   const initial=new Set(boss.bodies[0].segments), headSize=boss.bodies[0].head.skull.scale.x;
-  const count=boss.bones.length;
+  const count=boss.screen.bones.length;
   for(let i=0;i<7;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
     const prior=boss.hp;
@@ -229,14 +322,14 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   }
   const all=boss.bodies.flatMap(b=>b.segments);
   assert.equal(new Set(all).size,initial.size);
-  assert.equal(boss.setae.mesh.count,initial.size);
-  assert.equal(boss.sideburns.mesh.count,8);
+  assert.equal(boss.screen.setae.mesh.count,initial.size);
+  assert.equal(boss.screen.sideburns.mesh.count,8);
   assert.ok(all.every(r=>initial.has(r)));
   assert.equal(new Set(boss.bodies.map(b=>b.head)).size,8);
   assert.equal(new Set(boss.bodies.map(b=>b.tail)).size,8);
-  assert.equal(boss.bones.length,count);
+  assert.equal(boss.screen.bones.length,count);
   assert.deepEqual(boss.bodies.map(b=>b.hp),[8,2,2,2,2,2,2,2]);
-  for(const {node} of boss.bones) {
+  for(const {node} of boss.screen.bones) {
     if(node.name==="centipede-stump" && !node.visible)continue;
     assert.ok(node.visible);
     assert.ok(node.scale.x>0);
@@ -252,7 +345,7 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
     assert.ok(b.head.skull.scale.x>.8 && b.tail.barbs.every(h=>h.scale.x>.65));
     assert.ok(b.head.skull.position.distanceTo(b.tail.tip)>1);
   }
-  for(const {node} of boss.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
+  for(const {node} of boss.screen.bones)assert.ok(node.matrixWorld.elements.every(Number.isFinite));
   for(const b of boss.bodies.slice(1)){
     assert.ok(!cut(boss,b,1,22,2,"blast").killed);
     assert.ok(cut(boss,b,2,23,.25).killed);
@@ -264,19 +357,19 @@ test("seven divisions yield at most eight moving bodies with separate ends and c
   assert.equal(boss.hp,0);
   assert.ok(boss.dead);
   for(let i=0;i<195;i++)tick(boss,1/60,player,false);
-  assert.ok(boss.bones.every(({node})=>!node.visible));
-  assert.equal(boss.setae.mesh.count,0);
-  assert.equal(boss.sideburns.mesh.count,0);
+  assert.ok(boss.screen.bones.every(({node})=>!node.visible));
+  assert.equal(boss.screen.setae.mesh.count,0);
+  assert.equal(boss.screen.sideburns.mesh.count,0);
 });
 
 for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks its pincers before combat at "+fps+" fps",t=>{
-  const clicks=[],player=new Vector3(0,0,CentipedeBoss.entryDistance);
+  const clicks=[],player=new Vector3(0,0,rules.centipedeEntryDistance);
   let steps=0;
   const boss=spawn(t,[],{clack:()=>steps++,sound:(cue,point)=>{
     if(cue==="clack"){
-      assert.ok(point===body.head.mouth);
+      assert.ok(point.equals(body.head.mouth));
       assert.ok(body.head.tips[0].distanceTo(body.head.tips[1])<.04);
-      clicks.push(boss.mind.time);
+      clicks.push(boss.time);
     }
   }});
   const body=boss.bodies[0],ring=body.segments[3];
@@ -288,10 +381,10 @@ for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks it
     peak=Math.max(peak,body.speed);
     if(stop)assert.ok(body.front.pos.distanceTo(player)>12.4);
     if(!boss.entrance?.stare)continue;
-    lastStare=boss.mind.time;
+    lastStare=boss.time;
     if(!stop) {
       stop=body.front.pos.clone();
-      stoppedAt=boss.mind.time;
+      stoppedAt=boss.time;
       stepCount=steps;
       assert.ok(stop.distanceTo(player)>12.4 && stop.distanceTo(player)<=12.5);
       player.x+=3.25;
@@ -310,20 +403,20 @@ for(const fps of [24,60])test("the Elder creeps up, stares, flexes and clicks it
   assert.equal(clicks.length,3);
   assert.ok(clicks[2]-clicks[1]>2*(clicks[1]-clicks[0]));
   assert.ok(lastStare-stoppedAt>=2 && lastStare-stoppedAt<2.3);
-  assert.ok(boss.mind.time-lastStare>.8);
-  assert.ok(Math.abs(boss.mind.time-stoppedAt-3)<1/fps);
+  assert.ok(boss.time-lastStare>.8);
+  assert.ok(Math.abs(boss.time-stoppedAt-3)<1/fps);
   assert.equal(body.attack?.kind,"charge");
 });
 
 for(const fps of [24,60])test("the first charge leaves room to sidestep after launch at "+fps+" fps",t=>{
   for(const dodge of [false,true]){
-    const boss=spawn(t),body=boss.bodies[0],player=new Vector3(0,0,CentipedeBoss.entryDistance);
+    const boss=spawn(t),body=boss.bodies[0],player=new Vector3(0,0,rules.centipedeEntryDistance);
     let launch,impact;
     for(let i=0;i<fps*9;i++){
-      if(dodge && launch!==undefined && boss.mind.time>launch+.3)player.x+=6/fps;
-      if(tick(boss,1/fps,player,true))impact=boss.mind.time;
+      if(dodge && launch!==undefined && boss.time>launch+.3)player.x+=6/fps;
+      if(tick(boss,1/fps,player,true))impact=boss.time;
       const a=body.attack;
-      if(a?.kind==="charge" && a.age>=a.windup)launch??=boss.mind.time-(a.age-a.windup);
+      if(a?.kind==="charge" && a.age>=a.windup)launch??=boss.time-(a.age-a.windup);
     }
     assert.ok(launch>7 && launch<7.25);
     if(dodge)assert.equal(impact,undefined);
@@ -353,10 +446,10 @@ for(const fps of [24,60])test("a charge can follow a walk but commits before a r
 test("a stopped charge only hits within reach of the mouth",t=>{
   const boss=inCombat(t),body=boss.bodies[0],mouth=body.head.mouth;
   boss.begin(body,"charge",mouth);
-  body.attack.age=body.attack.windup+1.65;
-  boss.previousHead.copy(mouth);
-  assert.equal(boss.contact(body,mouth.clone().add(new Vector3(8,0,0))),undefined);
-  assert.ok(boss.contact(body,mouth));
+  rules.Lunging.age[body.e]=body.attack.windup+1.65;
+  rules.Crawling.mouth.at(body.e).copy(mouth);
+  assert.equal(contact(mouth.clone().add(new Vector3(8,0,0))),undefined);
+  assert.ok(contact(mouth));
 });
 
 test("a hit interrupts the stare and a split never restarts it",t=>{
@@ -374,7 +467,7 @@ test("a hit interrupts the stare and a split never restarts it",t=>{
 for(const fps of [24,60])test("turns, reversals and flank lashes leave the spine uncrossed at "+fps+" fps",t=>{
   const boss=inCombat(t),b=boss.bodies[0],rib=b.back;
   const player=rib.pos.clone().addScaledVector(new Vector3(Math.cos(rib.yaw),0,-Math.sin(rib.yaw)),2.65);
-  b.row.cooldown=0;
+  rules.Crawler.cooldown[b.e]=0;
   const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z)/b.scale;
   for(let frame=0;frame<fps*12;frame++){
     const time=frame/fps;
@@ -418,30 +511,30 @@ test("the Elder drags its abdomen and low chin past planted hands and stirs dirt
 });
 
 test("the two terminal legs spread low, lift together and stab with the actual hooks",t=>{
-  const boss=inCombat(t),b=boss.bodies[0],{barbs,tips}=b.tail;
+  const boss=inCombat(t),b=boss.bodies[0],{barbs}=b.tail;
   assert.equal(new Set(barbs).size,2);
-  const spread=()=>tips[0].distanceTo(tips[1])/b.scale;
-  assert.ok(spread()>1.6 && tips.every(p=>p.y<b.back.shell.position.y));
+  const spread=()=>{const [left,right]=b.tail.tips;return left.distanceTo(right)/b.scale;};
+  assert.ok(spread()>1.6 && b.tail.tips.every(p=>p.y<b.back.shell.position.y));
   const player=b.back.pos.clone().addScaledVector(new Vector3(Math.sin(b.back.yaw),0,Math.cos(b.back.yaw)),-3);
-  b.row.cooldown=0;
+  rules.Crawler.cooldown[b.e]=0;
   for(let i=0;i<56;i++)tick(boss,1/60,player,true);
-  assert.ok(spread()>2 && tips.every(p=>p.y>b.back.shell.position.y));
+  assert.ok(spread()>2 && b.tail.tips.every(p=>p.y>b.back.shell.position.y));
   const hits=[];
   for(let i=0;i<16;i++){
     const hit=tick(boss,1/60,player,true);
-    if(hit)hits.push(hit.source);
+    if(hit)hits.push(barbs.some(barb=>barb.position.equals(hit.from)));
   }
-  assert.ok(spread()<.55 && barbs.includes(hits[0]));
-  assert.equal(hits.length,1);
+  assert.ok(spread()<.55);
+  assert.deepEqual(hits,[true]);
 });
 
 test("a swarm shares a bounded clatter of real, grounded hand contacts",t=>{
-  const plants=new Set(),heard=[];
+  const plants=[],heard=[];
   let time=0;
   const boss=spawn(t,[],{
-    crawl:(p,d,pace,size,hand)=>{if(hand)plants.add(p);},
+    crawl:(p,d,pace,size,hand)=>{if(hand)plants.push(p.clone());},
     clack:(p,pace,size)=>{
-      assert.ok(plants.has(p) && p.y<.1 && pace>.35 && size>0);
+      assert.ok(plants.some(q=>q.equals(p)) && p.y<.1 && pace>.35 && size>0);
       heard.push(time);
     },
   });
@@ -453,7 +546,7 @@ test("a swarm shares a bounded clatter of real, grounded hand contacts",t=>{
   }
   for(let i=0;i<240;i++){
     time=i/120;
-    plants.clear();
+    plants.length=0;
     tick(boss,1/120,player,i<180);
   }
   assert.ok(heard.length>10 && heard.at(-1)<1.5);
@@ -462,7 +555,7 @@ test("a swarm shares a bounded clatter of real, grounded hand contacts",t=>{
 
 for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end, telegraphs, hits once and can be sidestepped",t=>{
   const cues=[], boss=inCombat(t,cues), body=boss.bodies[0];
-  body.row.cooldown=0;
+  rules.Crawler.cooldown[body.e]=0;
   const player=kind==="pincers" ? new Vector3(0,0,3.6) :
     body.back.pos.clone().add(new Vector3(-Math.sin(body.back.yaw),0,-Math.cos(body.back.yaw)).multiplyScalar(2.7));
   const run=(actor,dodge)=>{
@@ -481,13 +574,13 @@ for(const kind of ["pincers","sting"])test(kind+" attack chooses the nearby end,
   assert.equal(hits.length,1);
   assert.equal(!!hits[0].weight.launch,kind==="sting");
   const other=inCombat(t);
-  other.bodies[0].row.cooldown=0;
+  rules.Crawler.cooldown[other.bodies[0].e]=0;
   assert.equal(run(other,true).length,0);
 });
 
 for(const fps of [24,60])test("the original can bite every 2.25 seconds at "+fps+" fps",t=>{
   const boss=inCombat(t),body=boss.bodies[0],player=new Vector3(0,0,3.6);
-  body.row.cooldown=0;
+  rules.Crawler.cooldown[body.e]=0;
   const starts=[];
   // A stationary target should stay in reach across successive recoveries.
   let hits=0;
@@ -510,7 +603,7 @@ test("children can repeat a bite before the normal wait for a charge or tail str
   for(let i=0;i<120;i++)tick(boss,1/60,player,false);
   boss.begin(child,"pincers",player);
   // Observe the available moves before the AI can select one.
-  boss.mind.nextAttack=Infinity;
+  rules.Pack.nextAttack[rules.centipede]=Infinity;
   for(let i=0;i<134;i++)tick(boss,1/60,player,true);
   assert.equal(child.attack,undefined);
   assert.equal(child.choose(ahead(3)),undefined);
@@ -528,20 +621,23 @@ test("bite and charge reach the wider boundary on the original and every child s
   for(let i=0;i<6;i++)cut(boss,parent,0,i);
   for(let i=0;i<90;i++)tick(boss,1/60,new Vector3(),false);
   for(const body of boss.bodies){
-    const mouth=body.head.mouth.set(0,.5,1);
-    for(const tip of body.head.tips)tip.copy(mouth).add(new Vector3(0,0,.3));
-    boss.previousHead.set(0,.5,-1);
+    const mouth=body.head.mouth.set(0,.5,1), ends=mouth.clone().add(new Vector3(0,0,.3));
+    for(const [i,tip] of body.head.tips.entries()){
+      body.head.pincers[i].position.add(ends).sub(tip);
+      body.head.pincers[i].updateMatrixWorld();
+    }
+    rules.Crawling.mouth.at(body.e).set(0,.5,-1);
     for(const [kind,base] of [["charge",.83],["pincers",.69]]){
       const width=(base*body.scale+.24)*1.5;
       const z=kind==="charge"?0:1.15;
       for(const side of [-1,1]){
         lunge(body,{kind,windup:1,age:1.2,spent:false});
         const player=new Vector3(side*(width+.001),0,z);
-        assert.equal(boss.contact(body,player),undefined);
+        assert.equal(contact(player),undefined);
         player.x=side*(width-.001);
-        assert.equal(boss.contact(body,player.clone().setY(3)),undefined);
-        assert.ok(boss.contact(body,player));
-        assert.equal(boss.contact(body,player),undefined);
+        assert.equal(contact(player.clone().setY(3)),undefined);
+        assert.ok(contact(player));
+        assert.equal(contact(player),undefined);
       }
     }
   }
@@ -551,11 +647,11 @@ for(const fps of [24,60])test("the Elder preserves charge timing and travel dist
   for(const dodge of [false,true]){
     const sounds=[],dust=[];
     let plumes=0,pulses=0,hits=0,peak=0,peakTime,halfSecondSpeed;
-    const boss=inCombat(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
+    const boss=awake(dressed(t,sounds,{dirt:(_,kind)=>dust.push(kind),crawl:(_,__,speed,size)=>{
       if(size>1.6 && speed>15)plumes++;
-    }});
+    }}));
     const b=boss.bodies[0],player=new Vector3(0,0,10);
-    b.row.cooldown=0;
+    rules.Crawler.cooldown[b.e]=0;
     for(let i=0;i<fps*3;i++){
       tick(boss,1/fps,player,true);
       assert.equal(b.attack,undefined);
@@ -568,7 +664,7 @@ for(const fps of [24,60])test("the Elder preserves charge timing and travel dist
       const hit=tick(boss,1/fps,player,true);
       if(!i)assert.equal(b.attack.kind,"charge");
       if(i===fps)assert.ok(b.front.pos.z<start.z-.6);
-      boss.emitHeat({pulseAt:p=>{assert.equal(p,b.head.mouth);pulses++}});
+      boss.screen.emitHeat({pulseAt:p=>{assert.ok(p.distanceTo(b.head.mouth)<1e-6);pulses++}});
       const elapsed=b.attack.age-b.attack.windup;
       if(elapsed>=0)travel+=last.distanceTo(b.front.pos);
       last.copy(b.front.pos);
@@ -621,9 +717,9 @@ test("a severed hand leaves a cut on its own exposed shield, even across a split
   const actor=dressed(t),parent=actor.bodies[0],ring=parent.segments[16];
   const mesh=ring.arms[0].hand,point=mesh.position.clone();
   const {blow,patch}=blastBlow(point.clone().addScalar(.43),point);
-  const hit={body:parent,index:16,mesh,point};
+  const hit={who:ring.e,joint:actor.nodes.indexOf(mesh)};
   assert.ok(strike(actor,hit,1,blow,patch,patch,1).severed);
-  assert.ok(!ring.parts.includes(mesh));
+  assert.ok(!parent.surface.includes(mesh));
   const u=ring.shell.material.uniforms, mark=u.cutCenters.value[0].clone();
   assert.ok(u.tealBlood.value && mark.w>0 && mark.y>.36 && mark.x>0);
   assert.equal(parent.segments[15].shell.material.uniforms.cutCenters,undefined);
@@ -648,8 +744,8 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.equal(body.length,4);
   assert.equal(body.hp,8);
   assert.equal(boss.bodies.length,4);
-  assert.ok(boss.firstImpact(new Vector3(2,0,0),-3,0));
-  assert.ok(!boss.firstImpact(new Vector3(2,4,0),-3,0));
+  assert.ok(rules.centipedeBody.firstImpact(new Vector3(2,0,0),-3,0));
+  assert.ok(!rules.centipedeBody.firstImpact(new Vector3(2,4,0),-3,0));
   const other=boss.bodies[3];
   assert.equal(other.length,4);
   spills.length=0;
@@ -667,7 +763,7 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.deepEqual(spills.map(s=>s[0]),["jet","death"]);
   assert.deepEqual(returns,[],"a directly killed child already returned ichor on the hit");
   assert.equal(cues.at(-1),"childBurst");
-  other.visitSurface(part=>assert.ok(!part.visible));
+  assert.ok(other.surface.every(part=>!part.visible));
   assert.ok(body.head.skull.visible && body.hp===8);
   spills.length=0;
   for(let i=0;i<3;i++)assert.ok(!cut(boss,body,1,8+i,2,"slam").killed);
@@ -678,12 +774,12 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.ok(cut(boss,body,0,12,3,"slam").killed);
   assert.ok(boss.burstPending && boss.dead);
   assert.equal(boss.hp,0);
-  assert.deepEqual(boss.deathPosition.clone(),body.front.pos.clone());
+  assert.deepEqual(rules.Pack.deathAt.at(rules.centipede).toArray(),body.front.pos.toArray());
   assert.deepEqual(spills,[]);
   for(const child of survivors) {
     assert.ok(!child.hp && !child.attack);
     assert.equal(cut(boss,child,0,12),undefined);
-    assert.equal(boss.separate(child.front.pos.clone()),false);
+    assert.equal(rules.centipedeBody.separate(child.front.pos.clone()),false);
   }
   const step=1/30, duration=clips.centipedeDeath[1];
   for(let i=0;i<Math.ceil(duration/step)-1;i++)assert.equal(tick(boss,step,new Vector3(3,0,2),false),undefined);
@@ -695,13 +791,13 @@ test("the brood bursts together at the end of the original's cry, even without a
   assert.deepEqual(spills.slice(4).map(s=>s[0]),["burst",...Array(6).fill("broodBurst")]);
   assert.equal(cues.at(-1),"burst");
   assert.ok(!boss.burstPending && boss.dead);
-  for(const b of [body,...survivors])b.visitSurface(part=>assert.ok(!part.visible));
+  for(const b of [body,...survivors])assert.ok(b.surface.every(part=>!part.visible));
   for(let i=0;i<70;i++)tick(boss,1/30,new Vector3(3,0,2),false);
   assert.equal(spills.length,11);
   assert.deepEqual(returns,["broodBurst","broodBurst"],"one heal per surviving child across six bursts");
   assert.equal(cues.filter(c=>c==="burst").length,1);
   assert.equal(cues.filter(c=>c==="childBurst").length,1);
-  for(const b of boss.bodies)b.visitSurface(part=>assert.ok(!part.visible));
+  for(const b of boss.bodies)assert.ok(b.surface.every(part=>!part.visible));
 });
 
 test("all offspring deal half the original's damage even after repeated divisions",t=>{
@@ -709,14 +805,14 @@ test("all offspring deal half the original's damage even after repeated division
   for(let i=0;i<6;i++)cut(boss,b,0,i);
   for(const body of boss.bodies){
     const factor=body===b ? 1 : .5;
-    assert.equal(body.damageScale,factor);
     lunge(body,{kind:"charge",windup:1,age:1.45,spent:false});
-    boss.previousHead.copy(body.head.mouth);
-    assert.equal(boss.contact(body,body.head.mouth.clone().setY(0)).damage,31*factor);
+    rules.Crawling.mouth.at(body.e).copy(body.head.mouth);
+    assert.equal(contact(body.head.mouth.clone().setY(0)).damage,31*factor);
     for(const kind of ["pincers","sting","lash"]){
       lunge(body,{kind,windup:1,age:1.2,spent:false});
+      for(const [i,tip] of body.tail.tips.entries())rules.Crawling.tips.at(body.e*2+i).copy(tip);
       const at=kind==="pincers" ? body.head.mouth : body.tail.tips[0];
-      assert.equal(boss.contact(body,at.clone().setY(0)).damage,(kind==="pincers"?19:26)*factor);
+      assert.equal(contact(at.clone().setY(0)).damage,(kind==="pincers"?19:26)*factor);
     }
   }
 });
@@ -784,7 +880,7 @@ test("the seven children take ten-second turns in birth order and never pass the
 });
 
 test("a dead hunter immediately hands off to the next living child, then the original when alone",t=>{
-  const boss=spawn(t),player=new Vector3(2,0,-14),center=new Vector3();
+  const boss=dressed(t),player=new Vector3(2,0,-14),center=new Vector3();
   let strike=0;
   for(let i=0;i<14;i++){
     const longest=boss.bodies.reduce((a,b)=>a.length>=b.length?a:b);
@@ -797,7 +893,7 @@ test("a dead hunter immediately hands off to the next living child, then the ori
   };
   const check=index=>{
     assert.equal(boss.hunter.index,index);
-    boss.cameraLandmarks(center,[]);
+    boss.screen.cameraLandmarks(center,[]);
     assert.ok(center.equals(boss.bodies[index].head.skull.position));
     for(let i=0;i<3*24;i++) {
       tick(boss,1/24,player,true);
@@ -849,7 +945,7 @@ test("the camera turns toward the hunting child even with the original right bes
     camera.position.copy(player).add(new Vector3(0,12,9));
     const target=player.clone();
     let yaw=0;
-    for(let i=0;i<60*3;i++)yaw=rig.follow(camera,target,player,boss,0,0,0,1/60);
+    for(let i=0;i<60*3;i++)yaw=rig.follow(camera,target,player,boss.screen,0,0,0,1/60);
     assert.ok(Math.cos(yaw-Math.atan2(player.x-head.x,player.z-head.z))>.999);
     camera.updateMatrixWorld();
     for(const point of [head,player,player.clone().setY(2)]){
@@ -875,7 +971,7 @@ test("each hunt reserves three seconds for the camera and splits do not reset th
     tick(boss,1/60,player,true);
     assert.equal(boss.hunter.index,b.index);
     if(b.attack?.kind==="charge" && b.attack.age===1/60)starts.push(i/60);
-    if(i===60*11)assert.ok(b.row.chargeRest<=0 && b.attack?.kind!=="charge");
+    if(i===60*11)assert.ok(rules.Crawler.chargeRest[b.e]<=0 && b.attack?.kind!=="charge");
   }
   assert.equal(starts.length,2);
   assert.equal(starts[0],3);
@@ -887,7 +983,7 @@ test("the opening and final lone crawlers can both charge again after their own 
   const boss=spawn(t),original=boss.bodies[0],player=new Vector3();
   const run=b=>{
     const charges=[];
-    b.row.cooldown=0;
+    rules.Crawler.cooldown[b.e]=0;
     // Allow the original to finish its previous cooldown across the split.
     for(let i=0;i<60*14 && charges.length<2;i++){
       player.set(Math.sin(b.front.yaw)*9,0,Math.cos(b.front.yaw)*9).add(b.front.pos);
@@ -920,7 +1016,7 @@ test("a circling crawler can defend itself locally but cannot launch a charge",t
 for(const side of [-1,1])test("only the rear is guarded by a short, dodgeable sweep on side "+side,t=>{
   for(const dodge of [false,true]){
     const cues=[],actor=inCombat(t,cues),b=actor.bodies[0],rib=b.back;
-    b.row.cooldown=0;
+    rules.Crawler.cooldown[b.e]=0;
     const across=new Vector3(Math.cos(rib.yaw)*side,0,-Math.sin(rib.yaw)*side);
     for(const index of [6,16,24,28]){
       const beside=b.segments[index].pos.clone().addScaledVector(across,2.4);
@@ -969,7 +1065,7 @@ test("divided Elders share projected skin but keep independent eyes and beard mo
   }
   assert.equal(skin,b.skull.material.uniforms.creaturePlate);
   assert.equal(skin,b.jaw.material.uniforms.creaturePlate);
-  for(const {node} of actor.bones) {
+  for(const {node} of actor.screen.bones) {
     const u=node.material.uniforms;
     assert.equal(u.creaturePlate ?? u.elderPlate,skin);
   }
@@ -995,8 +1091,7 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
     "feelers start just above the inner corners of the eyes");
   const rest=head.feelers[0].quaternion.clone();
   const pose=(load,snap,close)=>{
-    head.pose(body.front,.4,body.scale,load,snap,close,0);
-    actor.root.updateMatrixWorld(true);
+    poseHead(actor,body,{time:.4,size:body.scale,load,snap,close,fold:0});
     for(const [i,p] of head.pincers.entries()){
       const local=head.skull.worldToLocal(p.position.clone());
       assert.ok(Math.abs(local.x)<.13 && local.y<-.2 && local.z<.42);
@@ -1012,7 +1107,7 @@ test("the feelers stay rooted over the eyes while short pincers close from insid
 });
 
 test("the thicker seam hairs clear the rolled edge before bending over the next plate",t=>{
-  const boss=dressed(t), batch=boss.setae.mesh;
+  const boss=dressed(t), batch=boss.screen.setae.mesh;
   const {position,shaft,uv}=batch.geometry.attributes;
   const sides=new Set(), roots=new Set(), path=[];
   assert.equal(batch.count,boss.bodies[0].length);
@@ -1054,7 +1149,7 @@ test("the thicker seam hairs clear the rolled edge before bending over the next 
 });
 
 test("a rolling plate tucks the pinched side of the fringe until the seam splits",t=>{
-  const boss=dressed(t),body=boss.bodies[0],{seamGap}=boss.setae.mesh.geometry.attributes;
+  const boss=dressed(t),body=boss.bodies[0],{seamGap}=boss.screen.setae.mesh.geometry.attributes;
   const i=body.segments.length/2-1;
   const plate=body.segments[i].shell,next=body.segments[i+1].shell;
   const roll=angle=>{
@@ -1062,7 +1157,7 @@ test("a rolling plate tucks the pinched side of the fringe until the seam splits
     next.quaternion.copy(plate.quaternion);
     next.rotateZ(angle);
     next.updateMatrix();
-    boss.setae.update(0);
+    boss.screen.setae.update(0);
   };
   roll(0);
   assert.ok(seamGap.getX(i)>.9 && seamGap.getZ(i)>.9);
@@ -1078,7 +1173,7 @@ test("a rolling plate tucks the pinched side of the fringe until the seam splits
 
 test("the tufts behind the arms respond to the linked arm and release when severed",t=>{
   const boss=dressed(t),body=boss.bodies[0],ring=body.front;
-  const {position,uv,shaft,armSweep}=boss.setae.mesh.geometry.attributes;
+  const {position,uv,shaft,armSweep}=boss.screen.setae.mesh.geometry.attributes;
   const sides=[0,0];
   for(let i=0;i<position.count;i++){
     if(uv.getY(i)!==0 || uv.getX(i)<0 || position.getZ(i)<-.45)continue;
@@ -1089,15 +1184,15 @@ test("the tufts behind the arms respond to the linked arm and release when sever
   const arm=ring.arms.find(a=>a.side===1);
   arm.upper.quaternion.copy(ring.shell.quaternion);
   arm.upper.rotateY(Math.PI*.75);
-  boss.setae.update(0);
+  boss.screen.setae.update(0);
   assert.ok(armSweep.getY(0)>.7);
   cut(boss,body,0,1);
-  boss.setae.update(0);
+  boss.screen.setae.update(0);
   assert.equal(armSweep.getY(0),0);
 });
 
 test("dense cheek bristles fan backward, stay out of the eyes and recoil with the head",t=>{
-  const boss=dressed(t),body=boss.bodies[0],batch=boss.sideburns.mesh;
+  const boss=dressed(t),body=boss.bodies[0],batch=boss.screen.sideburns.mesh;
   const {position,uv,shaft,rightLag}=batch.geometry.attributes;
   const sides=[0,0];
   for(let i=0;i<position.count;i++){
@@ -1117,18 +1212,18 @@ test("dense cheek bristles fan backward, stay out of the eyes and recoil with th
 
 test("the seam trails a moving plate, overshoots on braking and settles at different frame rates",t=>{
   const boss=dressed(t), shell=boss.bodies[0].front.shell;
-  const {leftLag}=boss.setae.mesh.geometry.attributes;
+  const {leftLag}=boss.screen.setae.mesh.geometry.attributes;
   const lag=()=>leftLag.getZ(0);
   for(const fps of [24,60,120]){
     for(let i=0;i<fps/2;i++){
       shell.position.z+=4/fps;
       shell.updateMatrix();
-      boss.setae.update(1/fps);
+      boss.screen.setae.update(1/fps);
     }
     assert.ok(lag()<-.04 && lag()>-.09);
     let overshoot=0;
     for(let i=0;i<fps;i++){
-      boss.setae.update(1/fps);
+      boss.screen.setae.update(1/fps);
       overshoot=Math.max(overshoot,lag());
     }
     assert.ok(overshoot>.035 && Math.abs(lag())<.001);
@@ -1137,20 +1232,31 @@ test("the seam trails a moving plate, overshoots on braking and settles at diffe
 
 test("a blow kicks the near fringe harder, with no shared impulse across the brood",t=>{
   const boss=dressed(t), body=boss.bodies[0];
-  const {leftLag,rightLag}=boss.setae.mesh.geometry.attributes;
+  const {leftLag,rightLag}=boss.screen.setae.mesh.geometry.attributes;
   cut(boss,body,0,1);
-  for(let i=0;i<3;i++)boss.setae.update(1/60);
+  for(let i=0;i<3;i++)boss.screen.setae.update(1/60);
   assert.ok(rightLag.getX(0)<leftLag.getX(0) && leftLag.getX(0)<-.05);
   assert.equal(rightLag.getX(1),0);
   assert.equal(leftLag.getX(1),0);
   cut(boss,body,16,2);
   const child=boss.bodies[1];
   const frame=new Matrix4();
-  boss.setae.mesh.getMatrixAt(16,frame);
+  boss.screen.setae.mesh.getMatrixAt(16,frame);
   frame.elements.forEach((x,i)=>assert.ok(Math.abs(x-child.front.shell.matrix.elements[i])<1e-5));
-  for(let i=0;i<60;i++)boss.setae.update(1/60);
+  for(let i=0;i<60;i++)boss.screen.setae.update(1/60);
   assert.ok(Math.abs(rightLag.getX(0))<.001);
 });
+
+// Hold a head, or its first ring, in a pose of the test's own.
+function poseHead(boss,{e,front},how) {
+  const {rig}=boss;
+  rigs.poseHead(rig.head(e),e,front.e,rig.ring(front.e).shell,how);
+  settle(boss);
+}
+function settle({rig:{bones},screen}) {
+  skeletons.placeJoints(bones);
+  screen?.show(skeletons.readPose(bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+}
 
 // Compare the outer face of the helmet to the actual oriented ellipsoids
 // in the moving part. The ring and nape rotate independently of the scalp.
@@ -1173,7 +1279,7 @@ function assertCrownClear(samples,crown,part) {
 }
 
 test("the crown clears the scalp and collar through a bite, recoil and brood growth",t=>{
-  const actor=inCombat(t),parent=actor.bodies[0];
+  const actor=awake(dressed(t)),parent=actor.bodies[0], {Ring,Crawler}=rules;
   cut(actor,parent,4,1);
   assert.ok(cut(actor,parent,4,2).split);
   assert.equal(parent.front.shell.geometry,actor.bodies[1].front.shell.geometry);
@@ -1209,19 +1315,18 @@ test("the crown clears the scalp and collar through a bite, recoil and brood gro
       // Recoil rolls a one-armed ring much farther than a normal stride.
       [1,0,0,0,.5,0,1,1.05],[1,0,0,0,.5,0,-1,2.3],[1,1,0,0,.5,.21,-1,1.05],
     ]){
-      b.row.headAge=h.original?2:age;
-      b.front.row.recoil=recoil;
-      for(const [i,side] of [1,-1].entries())b.front.row.arms[i].present=side!==missing;
-      if(missing)b.front.row.phase=time*.9%1;
-      b.front.pose(0,b.scale,time,lift,0,turn?1:0,new Vector3(),false);
-      h.pose(b.front,time,h.original?1.14:.925,load,snap,snap,0,turn?{tension:1,turn,clench:0}:undefined);
-      actor.root.updateMatrixWorld(true);
+      Crawler.headAge[b.e]=h.original?2:age;
+      Ring.recoil[b.front.e]=recoil;
+      for(const [i,side] of [1,-1].entries())Ring.arms.present[rigs.armOf(b.front.e,i)]=Number(side!==missing);
+      if(missing)Ring.phase[b.front.e]=time*.9%1;
+      rigs.poseRing(actor.rig.ring(b.front.e),b.front.e,new Vector3(),{dt:0,size:b.scale,time,lift,fold:0,ripple:turn?1:0,still:false,seen:true});
+      poseHead(actor,b,{time,size:h.original?1.14:.925,load,snap,close:snap,fold:0,display:turn?{tension:1,turn,clench:0}:undefined});
       assert.ok(h.crown.matrixWorld.equals(h.skull.matrixWorld));
-      for(const part of [b.front.shell,h.neck,h.napePlate])assertCrownClear(surface,h.crown,part);
+      for(const part of [b.front.shell,h.neck,h.nape])assertCrownClear(surface,h.crown,part);
       // Both ends of the sliding plate must stay tucked into their seats.
-      const rear=h.napePlate.position.clone().sub(b.front.shell.position)
+      const rear=h.nape.position.clone().sub(b.front.shell.position)
         .applyAxisAngle(new Vector3(0,1,0),-b.front.yaw).divideScalar(b.front.shell.scale.x);
-      const front=h.skull.worldToLocal(new Vector3(0,0,1).applyMatrix4(h.napePlate.matrixWorld));
+      const front=h.skull.worldToLocal(new Vector3(0,0,1).applyMatrix4(h.nape.matrixWorld));
       assert.ok(Math.abs(rear.x)<.01 && rear.y>.13 && rear.y<.21 && rear.z>.07 && rear.z<.14);
       assert.ok(Math.abs(front.x)<.01 && front.z>-.53 && front.z<-.40 && front.y>.11 && front.y<.26);
     }
@@ -1232,8 +1337,7 @@ test("the eyebrows flick independently of the skull",t=>{
   const actor=spawn(t),b=actor.bodies[0],h=b.head;
   const previous=[],flicks=[0,0];
   for(let i=0;i<120;i++){
-    h.pose(b.front,i/60,b.scale,0,0,0,0);
-    actor.root.updateMatrixWorld(true);
+    poseHead(actor,b,{time:i/60,size:b.scale,load:0,snap:0,close:0,fold:0});
     const steps=h.feelers.map((f,j)=>{
       const q=h.skull.quaternion.clone().invert().multiply(f.quaternion);
       const d=previous[j]?.angleTo(q)??0;
@@ -1279,7 +1383,7 @@ test("the Elder's blue-green wounds and spills don't recolor reused red blood ef
   t.after(()=>{spill.dispose();other.dispose();});
   const {blow}=blastBlow(new Vector3(0,1,0),new Vector3(1,1,0));
   const check=(s,teal)=>s.meshes.forEach(m=>assert.equal(m.material.uniforms.tealBlood.value,teal));
-  spill.begin(blow,true,actor.wounds.blood,actor.wounds.pigment);
+  spill.begin(blow,true,actor.screen.wounds.blood,actor.screen.wounds.pigment);
   other.begin(blow,false);
   check(spill,true);
   check(other,false);

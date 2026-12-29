@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Matrix4, Object3D, PerspectiveCamera, Scene, Texture, TextureLoader, Vector2, Vector3 } from "three";
+import { openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
 let r, server, Figure, PlayerKnockdown, DeathScene, DeathDrag, heavyAttacks, bossStagger, lethalLaunch;
-let DawnReturn, returnHour, approachDistance, blastBlow;
+let DawnReturn, returnHour, approachDistance, blastBlow, falls, StanceTrack, keepStance;
 before(async () => {
   r = await openRules();
   server = {ssrLoadModule:r.load};
   ({Figure} = await server.ssrLoadModule("/src/figures.ts"));
-  ({PlayerKnockdown} = await server.ssrLoadModule("/src/playerKnockdown.ts"));
+  ({PlayerKnockdown} = await openColumns(r.load));
+  falls = await server.ssrLoadModule("/src/playerKnockdown.ts");
+  ({keepStance} = await server.ssrLoadModule("/src/swordsmanPose.ts"));
+  ({StanceTrack} = await server.ssrLoadModule("/src/view/poses.ts"));
   ({DeathScene} = await server.ssrLoadModule("/src/deathScene.ts"));
   ({DawnReturn,returnHour} = await server.ssrLoadModule("/src/dawnReturn.ts"));
   ({approachDistance} = await server.ssrLoadModule("/src/worldSeed.ts"));
@@ -119,13 +123,14 @@ function deathSetup(t,aspect=1.4){
   r.setInputs([r.idle()]);
   r.layRun({seed:5,players:1,fixture:"footwork"});
   r.setTime(0);
-  const f=r.fighterIn(0), player=f.at.set(0,0,0);
-  f.yaw=0;
-  f.recall();
-  f.health=0;
-  r.Fallen.add(f.id,{at:0});
-  r.Knocked.add(f.id,new PlayerKnockdown(f.rig,new Vector2(-1,0),lethalLaunch(.9),new Vector2(),0,0,1,true));
-  f.keep();
+  const f=r.fighterAt(0), player=r.Position.at(f).set(0,0,0), rig=r.rigOf(f);
+  r.Facing.yaw[f]=0;
+  r.recallStance(f);
+  r.Health.left[f]=0;
+  r.Fallen.add(f,{at:0});
+  r.Knocked.add(f);
+  falls.beginFall(r.Knocked,f,rig,new Vector2(-1,0),lethalLaunch(.9),new Vector2(),0,0,1,true);
+  keepStance(rig);
   const scene=new Scene(), hero=new Figure(false,0), aim=new Vector3(0,.5,-1);
   scene.add(hero.root);
   t.after(()=>hero.dispose());
@@ -133,15 +138,16 @@ function deathSetup(t,aspect=1.4){
   camera.position.set(0,12.5,8.4);
   camera.lookAt(aim);
   // What the page does in each tick of the scene, with the fighter it draws.
-  const show=()=>{hero.root.position.copy(f.at);hero.root.rotation.set(0,f.yaw,0);hero.takeStance(r.Stance.of(f.id));hero.root.updateMatrixWorld(true);};
+  const track=new StanceTrack();
+  const show=()=>{track.take(f);track.lay(hero,1);hero.root.updateMatrixWorld(true);};
   const play=(death,i)=>{
     r.setTime(i);
-    f.recall();
+    r.recallStance(f);
     r.recallChimera();r.recallCentipede();
     death.procession?.update(1/60,i/60);
-    r.tumble(f,1/60);
+    r.tumble(1/60);
     show();
-    death.update(1/60,f.knocked.torsoAtRest);
+    death.update(1/60,falls.torsoAtRest(r.Knocked,f));
     death.follow(camera,aim,1/60);
   };
   show();
@@ -151,21 +157,24 @@ function deathSetup(t,aspect=1.4){
 test("only a live visible enemy can start the drag, even if a closer archer is offscreen",t=>{
   const {f,camera,beast}=deathSetup(t,.48);
   const archer=beast(6,5.6,0),dead=beast(2,0,1);
-  assert.equal(DeathDrag.plan(f,camera)?.leader.beast,dead);
-  const at=r.place(dead).clone(), {blow,patch}=blastBlow(at,at);
-  r.damageEnemy(dead,f,0,1,blow,9,{skin:0,a:patch,b:patch,depth:1,carry:1});
+  assert.equal(DeathDrag.plan(f,camera)?.leader.e,dead);
+  const at=r.Position.at(dead).clone(), {blow,patch}=blastBlow(at,at);
+  r.clearHits();
+  r.strike(dead,f,r.Health.left[dead],blow,{source:"sword",strike:9,joint:0,patch:[patch,patch],depth:1,carry:1});
+  r.woundEnemies();
+  r.clearHits();
   assert.deepEqual(r.living.enemies.list(),[archer]);
   assert.equal(DeathDrag.plan(f,camera),undefined);
   const visible=beast(3,.3,-7);
   const drag=DeathDrag.plan(f,camera);
-  assert.equal(drag.leader.beast,visible);
+  assert.equal(drag.leader.e,visible);
 });
 
 test("the nearest hunter pulls one ankle off camera, leaving the sword, pool and a continuous trail",t=>{
   const {scene,hero,f,player,camera,play,beast}=deathSetup(t);
   const far=beast(2,-4,2),near=beast(3,1.7,-1),other=beast(4,3,2);
   const drag=DeathDrag.plan(f,camera);
-  assert.equal(drag.leader.beast,near);
+  assert.equal(drag.leader.e,near);
   const death=new DeathScene(hero,scene,undefined,drag);
   const trail=scene.getObjectByName("player-blood-trail"),pool=scene.getObjectByName("player-blood-pool");
   const matrix=new Matrix4();
@@ -185,10 +194,10 @@ test("the nearest hunter pulls one ankle off camera, leaving the sword, pool and
       assert.ok(camera.position.distanceTo(stop)<1e-7);
       assert.ok(anchor.distanceTo(new Vector3().setFromMatrixPosition(matrix))<1e-6);
       if(drag.distance>1 && !death.showReplay){
-        const hand=r.poseEnemy(near).forearms[1];
-        const contact=hand.node.localToWorld(new Vector3(...hand.tip));
-        assert.ok(f.knocked.ankleAt(f.knocked.nearestAnkle(contact)).distanceTo(contact)<.04);
-        assert.ok(f.knocked.points.at(f.knocked.pelvis).p.y<.55);
+        const hand=r.bodyOf(near).forearms[1], {Knocked}=r;
+        const contact=hand.localToWorld(hand.tip.clone());
+        assert.ok(falls.ankleAt(Knocked,f,falls.nearestAnkle(Knocked,f,contact)).distanceTo(contact)<.04);
+        assert.ok(Knocked.points.p.y[f*Knocked.points.room+Knocked.pelvis[f]]<.55);
         gripped=true;
         sword??=hero.bladeTip.getWorldPosition(new Vector3());
         assert.ok(hero.bladeTip.getWorldPosition(new Vector3()).distanceTo(sword)<.1);
@@ -206,7 +215,7 @@ test("the nearest hunter pulls one ankle off camera, leaving the sword, pool and
     assert.equal(trail.material.uniforms.strength.value,.5);
     assert.equal(pool.material.uniforms.age.value,11.5);
     for(const actor of [near,far,other]){
-      assert.ok(r.place(actor).clone().sub(anchor).dot(drag.direction)>10);
+      assert.ok(r.Position.at(actor).clone().sub(anchor).dot(drag.direction)>10);
     }
     const {position}=trail.geometry.attributes;
     const sample=i=>new Vector3().fromBufferAttribute(position,i);
@@ -245,7 +254,7 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
   else r.raiseCentipede(new Vector3(0,0,-3),0);
   const drag=DeathDrag.plan(f,camera);
   assert.ok(drag);
-  assert.ok(species==="chimera" ? drag.leader.lion : drag.leader.crawler);
+  assert.equal(drag.leader.kind,species==="chimera" ? "lion" : "crawler");
   const death=new DeathScene(hero,scene,undefined,drag);
   try {
     for(let i=1;i<=540 && !death.showReplay;i++)play(death,i);
@@ -419,7 +428,7 @@ test("the overnight dissolve captures one frame and changes the landscape exactl
 
 test("the new dawn terrain keeps the full approach and reward site dry and free of trees",async()=>{
   const {PondLayout}=await server.ssrLoadModule("/src/pondField.ts");
-  const {openingDistance}=await server.ssrLoadModule("/src/bossRewards.ts");
+  const {openingDistance}=await server.ssrLoadModule("/src/keeperVisit.ts");
   const {returnSite}=await server.ssrLoadModule("/src/worldSeed.ts");
   const hero=new Figure(false,0), camera=new PerspectiveCamera();
   for(let i=0;i<100;i++){

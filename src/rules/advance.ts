@@ -1,95 +1,156 @@
-import { stepAcid, stepEnemies, stepShots } from "./enemies";
+import { rageEffort, takeRageCue } from "../motion";
+import { verticalAim } from "../verticalAim";
+import { aimWheelHeight, wheelAimHeading, wheelPreparingCut } from "../wheelingStroke";
+import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
-import { recallCentipede, stepCentipede } from "./centipede";
-import { recallChimera, stepChimera } from "./chimera";
+import { skullHeight } from "./bodies";
+import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
+import { recallChimera, showChimera, stepChimera } from "./chimera";
+import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
+import { sweepBlades } from "./contact";
 import { fx } from "./effects";
-import { everyFighter, fighterIn, type Fighter } from "./fighter";
+import { stepEnemies, woundEnemies } from "./enemies";
+import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
+import { settleGifts } from "./waves";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
-import { stepRevival } from "./harm";
+import { hurtFighters, stepRevival } from "./harm";
+import { clearHits } from "./hits";
 import { inputOf, setInputs, type Input } from "./input";
 import { perform } from "./moves";
 import { attend, held, stepPresence } from "./presence";
 import { begin, join, playAgain } from "./run";
-import { arena, Clock, Companion, fighterAt, Run, type Seat } from "./schema";
-import { stepFighter } from "./stride";
+import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Study, Wheeling, type Seat } from "./schema";
+import { stepShots } from "./shots";
+import { poseFighters, runFighters, settleSwords, swingSwords, tumble } from "./stride";
 import { now, setTime, step } from "./time";
-import { advanceWave, settleGifts } from "./waves";
+import { advanceWave } from "./waves";
 import { wood } from "./wood";
 
 // One tick of the whole game. The same state and the same inputs always give
-// the same next state, in every browser. Nothing here
-// draws, plays a sound or looks at a page. Enter the game before calling.
+// the same next state, in every browser. Nothing here draws, plays a sound or
+// looks at a page. Enter the game before calling.
+//
+// `play` below is the whole order of the rules. Every line is a system: a
+// function that goes down some columns and writes others.
 export function advance(inputs: readonly Input[]) {
-  const clock = Clock.of(arena), run = Run.of(arena);
-  setTime(clock.tick);
+  setTime(Clock.tick[arena]);
   setInputs(inputs);
   if (Companion.has(fighterAt(1))) setInputs([inputOf(0), companionInput(1)]);
 
-  // The skeletons may have posed for another game since this one's last tick.
-  for (const f of everyFighter()) f.recall();
+  // The joints may have been posed for another game since this one's last tick.
+  for (const f of everyFighter()) recallStance(f);
   recallChimera();
   recallCentipede();
-  for (const seat of [0, 1]) for (const act of inputOf(seat).acts) {
+  for (const seat of [0, 1] as const) for (const act of inputOf(seat).acts) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
     // The new run's first tick is the next one.
     else if (act.k === "again") { if (playAgain(act.seed)) return; }
-    else attend(fighterIn(seat as Seat), act);
+    else attend(fighterAt(seat as Seat), act);
   }
   stepPresence();
   if (!held()) {
-    if (run.stage === "playing") run.played++;
+    if (Run.stage.of(arena) === "playing") Run.played[arena]++;
     play(step);
   }
-  clock.tick++;
+  Clock.tick[arena]++;
 }
 
 function play(dt: number) {
-  for (const f of everyFighter()) moveFighter(f, dt);
-  // Shots go where the fighters were a moment ago to where they are now.
+  clearHits();
+
+  // The fighters answer their players: Input -> Runner, Sword -> Position -> Joints.
+  followInputs();
+  settleSwords(dt);
+  tumble(dt);
+  runFighters(dt);
+  swingSwords(dt);
+  keepTogether();
+  observe(dt);
+  poseFighters(dt);
+
+  // Everything else decides, moves and takes its pose, and says what it struck.
   stepAcid(dt);
   stepShots(dt);
-  stepSlamWaves(dt);
-  stepBombs(dt);
-  stepRounds(dt);
   stepCentipede(dt);
   if (sharingGifts()) stepGifts(dt);
   else {
     stepChimera(dt);
     stepEnemies(dt);
   }
+
+  // What the fighters struck.
+  aimWheels(dt);
+  sweepBlades(dt);
+  stepRounds(dt);
+  stepBombs();
+  stepSlamWaves(dt);
+
+  // Now all of those blows land, each on whoever it met.
+  hurtFighters();
+  woundEnemies();
+  woundCentipede();
+  buryCentipede(dt);
+  woundChimera();
+  showCentipede();
+  showChimera();
+
+  // What a fight leaves behind.
+  announceRage();
   for (const f of everyFighter()) {
-    const tier = f.standing ? f.rage?.takeTierCue(now) : undefined;
-    if (tier) fx.rage(f.id, tier, f.velocity);
     stepRefill(f, dt);
     stepRevival(f, dt);
   }
   settleGifts();
   wood.tick(dt);
-  if (Run.of(arena).stage === "playing") advanceWave(dt);
+  if (Run.stage.of(arena) === "playing") advanceWave(dt);
 }
 
-function moveFighter(f: Fighter, dt: number) {
-  const { run, at, gait, rage } = f, { acts } = inputOf(f.seat);
-  for (const act of acts) perform(f, act);
-  run.before.copy(at);
-  gait.rage = f.standing ? rage?.effort(now) ?? 0 : 0;
-  stepFighter(f, dt, inputOf(f.seat));
-  keepTogether(f);
-  // Enemies lead a steady run, not every twitch of the stick.
-  const blend = -Math.expm1(-dt / .10), { observed, before } = run;
-  observed.x += ((at.x - before.x) / dt - observed.x) * blend;
-  observed.y += ((at.z - before.z) / dt - observed.y) * blend;
+function followInputs() {
+  for (const f of everyFighter()) {
+    for (const act of inputOf(seatOf(f)).acts) perform(f, act);
+    Runner.before.at(f).copy(Position.at(f));
+    Gait.rage[f] = isStanding(f) && Rage.has(f) ? rageEffort(Rage, f, now) : 0;
+  }
 }
+
 // The pack, the trees and the camera all live around the fighters. Two people
 // can split up, but not walk out of each other's world.
 const farthestApart = 30;
-function keepTogether(f: Fighter) {
-  const { partner, at } = f;
-  if (!partner?.here || Run.of(arena).stage === "falling") return;
-  const dx = at.x - partner.at.x, dz = at.z - partner.at.z, gap = Math.hypot(dx, dz);
-  if (gap <= farthestApart) return;
-  at.x -= dx / gap * (gap - farthestApart);
-  at.z -= dz / gap * (gap - farthestApart);
+function keepTogether() {
+  if (Run.stage.of(arena) === "falling") return;
+  for (const f of everyFighter()) {
+    const partner = mateOf(f);
+    if (!partner || !isHere(partner)) continue;
+    const dx = Position.x[f] - Position.x[partner], dz = Position.z[f] - Position.z[partner], gap = Math.hypot(dx, dz);
+    if (gap <= farthestApart) continue;
+    Position.x[f] -= dx / gap * (gap - farthestApart);
+    Position.z[f] -= dz / gap * (gap - farthestApart);
+  }
+}
+// Enemies lead a steady run, not every twitch of the stick.
+function observe(dt: number) {
+  const blend = -Math.expm1(-dt / .10), { observed, before } = Runner;
+  for (const f of everyFighter()) {
+    observed.x[f] += ((Position.x[f] - before.x[f]) / dt - observed.x[f]) * blend;
+    observed.y[f] += ((Position.z[f] - before.z[f]) / dt - observed.y[f]) * blend;
+  }
+}
+
+// A wheeling cut dips to the skull of whoever it is aimed at.
+function aimWheels(dt: number) {
+  if (!Study.aimHeight[arena]) return;
+  for (const f of everyFighter()) {
+    if (!Wheeling.has(f) || !wheelPreparingCut(Wheeling, f)) continue;
+    const reach = rigOf(f).restingBladeLength + 1.35;
+    aimWheelHeight(Wheeling, f, verticalAim(Position.at(f), wheelAimHeading(Wheeling, f), reach, living.enemies, e => Position.at(e), skullHeight), dt);
+  }
+}
+
+function announceRage() {
+  for (const f of everyFighter()) {
+    const tier = isStanding(f) && Rage.has(f) ? takeRageCue(Rage, f, now) : undefined;
+    if (tier) fx.rage(f, tier, Runner.velocity.at(f));
+  }
 }

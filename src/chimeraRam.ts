@@ -3,11 +3,12 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
 import { dorsalLocks } from "./lionMane";
-import { skinCells } from "./skinCells";
-import type { NeckSprings } from "./rules/schema";
+import { skinFrame, type Surface as Skinned } from "./skin";
+import type { Joint } from "./skeleton";
+import { type Columns, flag, vec3 } from "./rules/columns";
 import type { BladeVolume } from "./swordHitbox";
 import type { AtlasUniform } from "./enemyAtlases";
-import { splatGeometry, splatMesh, type Splat } from "./splats";
+import { type Splat, splatGeometry, splatMesh } from "./splats";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const tau = Math.PI*2;
@@ -23,85 +24,80 @@ export const ramJointAxis = v(-0.18,0.46,-0.87).normalize();
 
 // The poll can turn the horns onto a target before the muscles lower down
 // the neck have brought their weight around. These angles are shoulder-local.
-export class RamNeckMotion {
-  private readonly mount = v();
-  private readonly lag = v();
-  private readonly local = v();
-  private readonly upright = v();
-  private readonly target = v();
-  private readonly inverse = new T.Quaternion();
+export const ramNeck = {
+  neckAngles: vec3(), neckSpeed: vec3(), pollAngles: vec3(), pollSpeed: vec3(), lastMount: vec3(), mountSpeed: vec3(), initialized: flag(),
+};
+export type RamNeck = Columns<typeof ramNeck>;
+const mount = v(), lag = v(), local = v(), upright = v(), target = v(), inverse = new T.Quaternion();
 
-  constructor(private readonly neck: T.Group, private readonly skull: T.Group, private readonly springs: NeckSprings) {}
-
-  private spring(angles:T.Vector3, speed:T.Vector3, goal:T.Vector3, rate:number, dt:number) {
-    // Bounded substeps keep the heavy, slightly underdamped return consistent on phones.
-    const steps = Math.max(1,Math.ceil(dt*120)), h = dt/steps;
-    for (let i=0;i<steps;i++) {
-      const drag = Math.exp(-1.65*rate*h);
-      speed.multiplyScalar(drag).addScaledVector(this.local.subVectors(goal,angles),rate*rate*h);
-      angles.addScaledVector(speed,h);
-    }
+function spring(angles:T.Vector3, speed:T.Vector3, goal:T.Vector3, rate:number, dt:number) {
+  // Bounded substeps keep the heavy, slightly underdamped return consistent on phones.
+  const steps = Math.max(1,Math.ceil(dt*120)), h = dt/steps;
+  for (let i=0;i<steps;i++) {
+    const drag = Math.exp(-1.65*rate*h);
+    speed.multiplyScalar(drag).addScaledVector(local.subVectors(goal,angles),rate*rate*h);
+    angles.addScaledVector(speed,h);
   }
+}
 
-  pose(dt:number, player:T.Vector3|undefined, time:number,
-    {nod, bank, brace, lift, watchFlank}: {nod:number; bank:number; brace:number; lift:number; watchFlank:boolean}) {
-    const {springs} = this, parent = this.neck.parent!;
-    parent.localToWorld(this.mount.copy(ramShoulder));
-    parent.getWorldQuaternion(this.inverse).invert();
-    this.upright.set(0,1,0).applyQuaternion(this.inverse);
-    const reset = !springs.initialized || dt>.2 || this.mount.distanceToSquared(springs.lastMount)>4;
-    if (reset || dt<=0) {
-      springs.mountSpeed.set(0,0,0);
-      this.lag.set(0,0,0);
-    } else {
-      const velocity = this.local.subVectors(this.mount,springs.lastMount).multiplyScalar(1/dt);
-      springs.mountSpeed.lerp(velocity,-Math.expm1(-6*dt));
-      this.lag.subVectors(springs.mountSpeed,velocity).applyQuaternion(this.inverse).clampLength(0,6);
-    }
-    springs.lastMount.copy(this.mount);
-
-    let gazeYaw=.16, gazePitch=0;
-    if (player) {
-      // Track from the neutral poll, independently of last frame's head pose.
-      this.target.copy(player).y+=1.05;
-      parent.worldToLocal(this.target).sub(ramShoulder).sub(ramJoint);
-      gazeYaw=T.MathUtils.clamp(Math.atan2(-this.target.x,Math.max(.48,-this.target.z)),-.90,1.22);
-      gazePitch=T.MathUtils.clamp(Math.atan2(this.target.y,Math.hypot(this.target.x,this.target.z)),-.65,.38);
-    }
-    // While the lion leads, briefly check the exposed flank, then reacquire
-    // the player. The neck follows after the muzzle starts to turn.
-    if (watchFlank) {
-      const beat=(time+1.1)%5.7;
-      const glance=T.MathUtils.smootherstep(beat,.3,.78)*(1-T.MathUtils.smootherstep(beat,1.1,1.85));
-      gazeYaw+=glance*Math.min(.46,1.25-gazeYaw);
-      gazePitch+=.17*glance;
-    }
-    const free=1-brace, breath=Math.sin(time*2.3);
-    const pitchLag=.065*this.lag.y+.046*this.lag.z;
-    const rollLag=-.074*this.lag.x;
-    const goal=this.target.set(
-      free*(.09+.40*gazePitch+.074*breath+nod+pitchLag)+lift-1.02*brace,
-      free*(.14+.51*gazeYaw)+.16*brace,
-      free*(.20*gazeYaw+bank+rollLag)+.035
-    );
-    if (reset) { springs.neckAngles.copy(goal); springs.neckSpeed.set(0,0,0); }
-    this.spring(springs.neckAngles,springs.neckSpeed,goal,9+5*brace,dt);
-    const neck=springs.neckAngles;
-    this.neck.rotation.set(neck.x,neck.y,neck.z,"YXZ");
-    this.neck.position.copy(ramShoulder);
-    this.neck.position.y+=.075*nod-.13*brace;
-
-    // Stabilize the eyes against the rolling shoulder while the poll flexes
-    // over the moving neck. Let the horns settle into the committed lane.
-    goal.set(free*(.84*gazePitch-.68*neck.x+.55*Math.atan2(this.upright.z,this.upright.y))-.30*brace+.35*lift,
-      free*(gazeYaw-.78*neck.y+.055*Math.sin(time*1.27)),
-      free*(.67*Math.atan2(-this.upright.x,this.upright.y)-.70*neck.z+.12*gazeYaw));
-    if (reset) { springs.pollAngles.copy(goal); springs.pollSpeed.set(0,0,0); }
-    this.spring(springs.pollAngles,springs.pollSpeed,goal,15+3*brace,dt);
-    const poll=springs.pollAngles;
-    this.skull.rotation.set(poll.x,poll.y,poll.z,"YXZ");
-    springs.initialized=true;
+export function poseRamNeck(springs: RamNeck, e: number, bones: {neck: Joint; skull: Joint}, dt:number, player:T.Vector3|undefined, time:number,
+{nod, bank, brace, lift, watchFlank}: {nod:number; bank:number; brace:number; lift:number; watchFlank:boolean}) {
+  const {neck: base, skull} = bones, parent = base.parent!;
+  parent.localToWorld(mount.copy(ramShoulder));
+  parent.getWorldQuaternion(inverse).invert();
+  upright.set(0,1,0).applyQuaternion(inverse);
+  const reset = !springs.initialized[e] || dt>.2 || mount.distanceToSquared(springs.lastMount.at(e))>4;
+  if (reset || dt<=0) {
+    springs.mountSpeed.at(e).set(0,0,0);
+    lag.set(0,0,0);
+  } else {
+    const velocity = local.subVectors(mount,springs.lastMount.at(e)).multiplyScalar(1/dt);
+    springs.mountSpeed.at(e).lerp(velocity,-Math.expm1(-6*dt));
+    lag.subVectors(springs.mountSpeed.at(e),velocity).applyQuaternion(inverse).clampLength(0,6);
   }
+  springs.lastMount.at(e).copy(mount);
+
+  let gazeYaw=.16, gazePitch=0;
+  if (player) {
+    // Track from the neutral poll, independently of last frame's head pose.
+    target.copy(player).y+=1.05;
+    parent.worldToLocal(target).sub(ramShoulder).sub(ramJoint);
+    gazeYaw=T.MathUtils.clamp(Math.atan2(-target.x,Math.max(.48,-target.z)),-.90,1.22);
+    gazePitch=T.MathUtils.clamp(Math.atan2(target.y,Math.hypot(target.x,target.z)),-.65,.38);
+  }
+  // While the lion leads, briefly check the exposed flank, then reacquire
+  // the player. The neck follows after the muzzle starts to turn.
+  if (watchFlank) {
+    const beat=(time+1.1)%5.7;
+    const glance=T.MathUtils.smootherstep(beat,.3,.78)*(1-T.MathUtils.smootherstep(beat,1.1,1.85));
+    gazeYaw+=glance*Math.min(.46,1.25-gazeYaw);
+    gazePitch+=.17*glance;
+  }
+  const free=1-brace, breath=Math.sin(time*2.3);
+  const pitchLag=.065*lag.y+.046*lag.z;
+  const rollLag=-.074*lag.x;
+  const goal=target.set(
+    free*(.09+.40*gazePitch+.074*breath+nod+pitchLag)+lift-1.02*brace,
+    free*(.14+.51*gazeYaw)+.16*brace,
+    free*(.20*gazeYaw+bank+rollLag)+.035
+  );
+  if (reset) { springs.neckAngles.at(e).copy(goal); springs.neckSpeed.at(e).set(0,0,0); }
+  spring(springs.neckAngles.at(e),springs.neckSpeed.at(e),goal,9+5*brace,dt);
+  const neck=springs.neckAngles.at(e);
+  base.rotation.set(neck.x,neck.y,neck.z,"YXZ");
+  base.position.copy(ramShoulder);
+  base.position.y+=.075*nod-.13*brace;
+
+  // Stabilize the eyes against the rolling shoulder while the poll flexes
+  // over the moving neck. Let the horns settle into the committed lane.
+  goal.set(free*(.84*gazePitch-.68*neck.x+.55*Math.atan2(upright.z,upright.y))-.30*brace+.35*lift,
+    free*(gazeYaw-.78*neck.y+.055*Math.sin(time*1.27)),
+    free*(.67*Math.atan2(-upright.x,upright.y)-.70*neck.z+.12*gazeYaw));
+  if (reset) { springs.pollAngles.at(e).copy(goal); springs.pollSpeed.at(e).set(0,0,0); }
+  spring(springs.pollAngles.at(e),springs.pollSpeed.at(e),goal,15+3*brace,dt);
+  const poll=springs.pollAngles.at(e);
+  skull.rotation.set(poll.x,poll.y,poll.z,"YXZ");
+  springs.initialized[e]=1;
 }
 const curve = (points:T.Vector3[]) => new T.CatmullRomCurve3(points,false,"catmullrom",0.45);
 type SkinPoint = { p:T.Vector3; radial:T.Vector3; map?:T.Vector3 };
@@ -354,52 +350,54 @@ export function ramCollarFrame(rest:T.Vector3,frames:readonly T.Matrix4[],out:T.
   return out;
 }
 
-export function ramContact(mesh:T.Mesh, a:T.Triangle, b:T.Triangle, collar?:readonly T.Matrix4[],volume?:BladeVolume) {
-  const inverse=mesh.matrixWorld.clone().invert();
+// The ram's wool stands off its hide, and its collar bends with the spine. The
+// nearest point to the edge wins, or failing that, one that the blade covers.
+export function ramContact(surface:Skinned, a:T.Triangle, b:T.Triangle, collar?:readonly T.Matrix4[],volume?:BladeVolume) {
+  const skin=surface.skin!, matrix=skinFrame(surface);
+  const inverse=matrix.clone().invert();
   const local=(t:T.Triangle)=>new T.Triangle(t.a.clone().applyMatrix4(inverse),
     t.b.clone().applyMatrix4(inverse),t.c.clone().applyMatrix4(inverse));
   const first=local(a), second=local(b);
   const bounds=new T.Box3().setFromPoints([first.a,first.b,first.c,second.a,second.b,second.c]).expandByScalar(.046);
   if(volume) bounds.union(volume.bounds.clone().applyMatrix4(inverse));
-  const skin=mesh.geometry.boundingBox!.clone();
-  if(collar) for(const frame of collar)skin.union(mesh.geometry.boundingBox!.clone().applyMatrix4(frame));
-  if(!skin.intersectsBox(bounds)) return;
-  const positions=mesh.geometry.getAttribute("center"), finish=mesh.geometry.getAttribute("finish");
+  const reach=skin.box.clone();
+  if(collar) for(const frame of collar)reach.union(skin.box.clone().applyMatrix4(frame));
+  if(!reach.intersectsBox(bounds)) return;
+  const finish=skin.geometry.getAttribute("finish");
   const rest=v(), posed=v(), nearest=v(), world=v(), frame=new T.Matrix4();
   let index=-1, gap=.046**2;
   let graze=-1, grazeGap=Infinity;
-  const consider=(i:number)=>{
-    if(finish.getX(i)<0) return;
-    rest.fromBufferAttribute(positions,i);
-    posed.copy(rest);
-    if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
-    if(!bounds.containsPoint(posed)) return;
-    const d=Math.min(first.closestPointToPoint(posed,nearest).distanceToSquared(posed),
-      second.closestPointToPoint(posed,nearest).distanceToSquared(posed));
-    if(d<gap || (index>=0 && d===gap && i<index)) {gap=d;index=i;}
-    else if(index<0 && (d<grazeGap || (d===grazeGap && i<graze)) && volume &&
-      volume.contains(world.copy(posed).applyMatrix4(mesh.matrixWorld))) {
-      grazeGap=d;graze=i;
+  const posedCell=new T.Box3(), frameBounds=new T.Box3();
+  for(let cell=0;cell<skin.cells;cell++) {
+    const at=cell*6, {boxes}=skin;
+    posedCell.min.fromArray(boxes,at); posedCell.max.fromArray(boxes,at+3);
+    // The collar blends identity and the three spine transforms. Their
+    // union encloses every blended point even at full neck extension.
+    if(collar && !posedCell.intersectsBox(bounds)) {
+      const own=posedCell.clone();
+      for(const bone of collar) posedCell.union(frameBounds.copy(own).applyMatrix4(bone));
     }
-  };
-  const cells=skinCells(mesh.geometry);
-  if(cells) {
-    const posedCell=new T.Box3(), frameBounds=new T.Box3();
-    for(const cell of cells) {
-      posedCell.copy(cell.bounds);
-      // The collar blends identity and the three spine transforms. Their
-      // union encloses every blended point even at full neck extension.
-      if(collar && !posedCell.intersectsBox(bounds))
-        for(const bone of collar) posedCell.union(frameBounds.copy(cell.bounds).applyMatrix4(bone));
-      if(posedCell.intersectsBox(bounds)) for(const i of cell.indices) consider(i);
+    if(!posedCell.intersectsBox(bounds)) continue;
+    for(let k=skin.starts[cell];k<skin.starts[cell+1];k++) {
+      const i=skin.order[k];
+      if(finish.getX(i)<0) continue;
+      skin.point(i,rest);
+      posed.copy(rest);
+      if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
+      if(!bounds.containsPoint(posed)) continue;
+      const d=Math.min(first.closestPointToPoint(posed,nearest).distanceToSquared(posed),
+        second.closestPointToPoint(posed,nearest).distanceToSquared(posed));
+      if(d<gap || (index>=0 && d===gap && i<index)) {gap=d;index=i;}
+      else if(index<0 && (d<grazeGap || (d===grazeGap && i<graze)) && volume &&
+        volume.contains(world.copy(posed).applyMatrix4(matrix))) {
+        grazeGap=d;graze=i;
+      }
     }
-  } else {
-    for(let i=0;i<positions.count;i++) consider(i);
   }
   if(index<0) index=graze;
   if(index<0) return;
-  rest.fromBufferAttribute(positions,index);
+  skin.point(index,rest);
   posed.copy(rest);
   if(collar) posed.applyMatrix4(ramCollarFrame(rest,collar,frame));
-  return {point:mesh.localToWorld(posed),rest};
+  return {point:posed.applyMatrix4(matrix),rest};
 }

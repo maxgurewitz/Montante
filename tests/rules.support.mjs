@@ -10,34 +10,50 @@ export async function openRules() {
   const load = path => vite.ssrLoadModule(path);
   await load("/src/rules/stableMath.ts");
   const modules = {};
-  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood", "presence", "luck", "moves", "enemies", "stride"])
+  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood",
+    "presence", "luck", "moves", "enemies", "bodies", "attacks", "hits", "stride", "chimeraPose", "chimeraWounds"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
-  return { ...modules, load, close: () => vite.close(), get now() { return time.now; } };
+  const { liftSelectable } = await load("/src/keeperVisit.ts"), { Lift, GiftWalk, Belongings } = modules;
+  // The gift that lies at a place on a fighter's cloth, once it can be taken.
+  const offered = (f, k = 0) => {
+    const e = modules.liftOf(f);
+    return Lift.has(e) && liftSelectable(Lift, e) && !GiftWalk.has(f) ? Lift.offers.gift.of(e * Lift.offers.room + k) : undefined;
+  };
+  // A blow lands on a fighter at once, without waiting for the end of a tick.
+  const wound = (f, amount, from, launch = 0, knock = { strength: 1 }) => {
+    modules.clearHits();
+    modules.strikeHero(f, f, amount, from, launch, knock);
+    modules.hurtFighters();
+    modules.clearHits();
+  };
+  const ownedBy = f => Belongings.gifts.list(f);
+  return { offered, wound, ownedBy, ...modules, load, close: () => vite.close(), get now() { return time.now; } };
 }
 
 const angle = (x, z) => Math.atan2(-x, -z);
 // A plain brawler: walk to the nearest enemy and swing, and take any gift.
 export function brawler(rules, seat, { dodge = 0, seed = 1 } = {}) {
-  const { living, place, Crawler, PartOf, chimera, inputOf, fighterIn, settle, idle, Run, arena } = rules;
+  const { living, Position, PartOf, chimera, fighterAt, settle, idle } = rules;
   let dice = seed, next = 0;
   const roll = () => (dice = Math.imul(dice ^ dice >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (dice >>> 0) / 2 ** 32);
   return () => {
-    const f = fighterIn(seat), { at } = f, acts = [];
+    const f = fighterAt(seat), at = Position.at(f), acts = [];
     let x = 0, z = 0;
-    if (f.standing) {
-      const foes = [...living.enemies].map(e => ({ p: place(e), r: .4 }));
-      for (const e of living.crawlers) for (const ring of PartOf.from(e)) foes.push({ p: place(ring), r: .4 });
-      if (rules.livingChimera()) foes.push({ p: place(chimera), r: 1.1 });
+    if (rules.isStanding(f)) {
+      const foes = [...living.enemies].map(e => ({ p: Position.at(e), r: .4 }));
+      for (const e of living.crawlers) for (const ring of PartOf.from(e)) foes.push({ p: Position.at(ring), r: .4 });
+      if (rules.chimeraLives()) foes.push({ p: Position.at(chimera), r: 1.1 });
       let best, least = Infinity;
       for (const { p, r } of foes) { const d = Math.hypot(p.x - at.x, p.z - at.z) - r; if (d < least) { least = d; best = p; } }
       if (best) {
         const dx = best.x - at.x, dz = best.z - at.z, l = Math.hypot(dx, dz) || 1;
         if (least > 1.5) { x = dx / l; z = dz / l; }
-        if (least < 2.3 && f.swing < 0 && next-- <= 0) { acts.push({ k: "strike", heading: angle(dx, dz) }); next = 4 + Math.floor(12 * roll()); }
+        if (least < 2.3 && rules.swingOf(f) < 0 && next-- <= 0) { acts.push({ k: "strike", heading: angle(dx, dz) }); next = 4 + Math.floor(12 * roll()); }
         if (roll() < dodge) { acts.push({ k: "leap" }); x = -dz / l; z = dx / l; }
       }
-      if (f.lift?.selectable && !f.giftWalk) acts.push({ k: "take", gift: f.lift.offers.at(0).gift });
+      const gift = rules.offered(f);
+      if (gift) acts.push({ k: "take", gift });
     }
     const view = { eye: [0, 12.5, 8.4], look: [0, .5, -1.1], fov: 46, aspect: 1.6, yaw: 0 };
     return settle({ ...idle(), x, z, view, acts });

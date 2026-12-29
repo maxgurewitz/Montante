@@ -1,14 +1,14 @@
 import { loadRun } from "./checkpoint";
 import { WaitingRoom } from "./coopView";
 import { idle } from "./rules/input";
-import { canPlayOnline, RoomLink, tickets, type Host, type Ticket } from "./roomLink";
-import { edition, roomStore, type Kept } from "./roomStore";
-import type { Seat } from "./rules/schema";
-import { layShared, SharedSession, type Screen } from "./session";
+import { canPlayOnline, type Host, RoomLink, type Ticket, tickets } from "./roomLink";
+import { edition, type Kept, roomStore } from "./roomStore";
+import { Away, type Seat } from "./rules/schema";
+import { layShared, type Screen, SharedSession } from "./session";
 import { devFixtures, query } from "./study";
 import type { Company } from "./view/hud";
 import type { Show } from "./view/show";
-import { packCopy, protocol, readDown, unpackCopy, type Bytes, type Copy, type FromRoom, type Hello, type Refusal } from "./wire";
+import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, readDown, type Refusal, unpackCopy } from "./wire";
 
 const game = document.getElementById("game")!;
 const primaryTouch = matchMedia("(pointer: coarse)");
@@ -115,15 +115,15 @@ export class Party {
   }
   private news() {
     const { mate } = this.show, late = this.searching && performance.now() - this.since > lateAfter * 1000;
-    return [!!mate, !!mate?.f.away, mate?.view.livery, late].join();
+    return [!!mate, !!mate && Away.has(mate.f), mate?.view.livery, late].join();
   }
   private refresh() {
     if (!this.panel.open) return;
     this.told = this.news();
-    const { show: { mine, mate }, link } = this, clothes = (livery: string) => livery === "bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy";
+    const { show: { mine, mate }, link } = this, away = !!mate && Away.has(mate.f), clothes = (livery: string) => livery === "bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy";
     this.panel.update([{ name: "You", livery: mine.livery, note: clothes(mine.livery) },
-      mate && { name: this.company.name, livery: mate.view.livery, note: mate.f.away ? "Reconnecting…" : clothes(mate.view.livery) }],
-      !!mate && !mate.f.away && (!link || link.up),
+      mate && { name: this.company.name, livery: mate.view.livery, note: away ? "Reconnecting…" : clothes(mate.view.livery) }],
+      !!mate && !away && (!link || link.up),
       { online: !!host, code: link?.ticket?.code, seconds: this.searching ? (performance.now() - this.since) / 1000 : 0,
         state: !link ? "idle" : mate ? "together" : !link.up ? "calling" : this.searching ? "finding" : "inviting" });
   }

@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Fairy } from "./fairy";
-import { fairyFlight, type FairyRefill } from "./fairyRefill";
+import { fairyFlight } from "./fairyRefill";
 
 type GlintAnchor = { joint: T.Object3D; offset: T.Vector3 };
 
@@ -100,18 +100,16 @@ export class FairyHealing {
     this.source.value = fairy.contactPoint;
   }
 
-  // Called each frame with the fighter's refill, if there is one, before she
-  // flies. She sets off when it begins.
-  send(refill: FairyRefill | undefined) {
-    if (!refill === !this.active) return;
-    if (!refill) { this.finish(); return; }
+  // Called each frame before she flies. She sets off when a refill begins.
+  send(refilling: boolean) {
+    if (refilling === this.active) return;
+    if (!refilling) { this.finish(); return; }
     this.active = true;
     this.fairy.beginHealing(this.shoulders, fairyFlight);
   }
   // After she has flown. The glints spread once her hand has reached a shoulder.
-  show(refill: Pick<FairyRefill, "phase"> | undefined) {
-    if (!refill?.phase) return;
-    const { phase } = refill;
+  show(phase: number) {
+    if (!phase) return;
     this.light.value = T.MathUtils.smoothstep(phase, 0, .12) * (1 - T.MathUtils.smoothstep(phase, .77, 1));
     this.sparks.material.uniforms.phase.value = phase;
     this.sparks.visible = true;

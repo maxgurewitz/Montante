@@ -1,5 +1,7 @@
 import * as T from "three";
-import type { HangingNeck, SerpentChain } from "./rules/schema";
+import { type Columns, drop, fixed, flag, group, list, num, push, quat, table, tiny, vec3 } from "./rules/columns";
+import type { Joint } from "./skeleton";
+import type { Skin } from "./skin";
 
 const vec = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 type Collision = (point:T.Vector3, index:number) => void;
@@ -8,15 +10,19 @@ type Collision = (point:T.Vector3, index:number) => void;
 // stops. Interpolate moving anchors across substeps and solve link distances
 // after integration. Each chain supplies its own muscle strength and contacts.
 //
-// All a chain remembers is in its state. The rules keep that in columns. Hair,
-// which only the screen moves, leaves it out and gets a state of its own.
-export interface ChainState { readonly points:T.Vector3[]; readonly velocities:T.Vector3[]; readonly lastGoals:T.Vector3[]; ready:boolean }
+// What a chain remembers from one tick to the next is these columns. The rules
+// keep them in a component. Hair, which only the screen moves, leaves them out
+// and gets a small table of its own.
+export const chainOf = (links: number) => ({
+  points: fixed(vec3(), links + 1), velocities: fixed(vec3(), links + 1), lastGoals: fixed(vec3(), links + 1), ready: flag(),
+});
+type Chain = Columns<ReturnType<typeof chainOf>>;
 export class SecondaryChain {
   readonly goals:T.Vector3[];
+  // Row `e` of the columns: one point more than there are links.
   readonly points:T.Vector3[];
   readonly velocities:T.Vector3[];
   readonly lastGoals:T.Vector3[];
-  private readonly chain:ChainState;
   private readonly before:T.Vector3[];
   private readonly interpolated:T.Vector3[];
   private readonly delta=vec();
@@ -29,10 +35,9 @@ export class SecondaryChain {
   dampWithAnchor=false;
   private readonly anchorVelocity=vec();
 
-  constructor(readonly lengths:number[], state?:ChainState) {
-    const vectors=()=>Array.from({length:lengths.length+1},()=>vec());
-    this.chain=state ?? {points:vectors(),velocities:vectors(),lastGoals:vectors(),ready:false};
-    this.points=this.chain.points; this.velocities=this.chain.velocities; this.lastGoals=this.chain.lastGoals;
+  constructor(readonly lengths:ArrayLike<number>, private readonly chain:Chain=table(group(chainOf(lengths.length)),1), protected readonly e=0) {
+    const count=lengths.length+1, vectors=()=>Array.from({length:count},()=>vec());
+    this.points=chain.points.each(e,count); this.velocities=chain.velocities.each(e,count); this.lastGoals=chain.lastGoals.each(e,count);
     this.goals=vectors(); this.before=vectors(); this.interpolated=vectors();
     this.weights=this.points.map((_,i)=>i===0 ? 0 : 1);
     this.drive=this.points.map(()=>1);
@@ -45,11 +50,11 @@ export class SecondaryChain {
       this.lastGoals[i].copy(p);
       this.velocities[i].set(0,0,0);
     });
-    this.chain.ready=true;
+    this.chain.ready[this.e]=1;
   }
 
   advance(dt:number, stiffness:number, drag:number, gravity:number, collide?:Collision) {
-    if(!this.chain.ready || dt>.20 || this.goals[0].distanceToSquared(this.lastGoals[0])>16) {
+    if(!this.chain.ready[this.e] || dt>.20 || this.goals[0].distanceToSquared(this.lastGoals[0])>16) {
       this.reset();
       return;
     }
@@ -122,14 +127,19 @@ export class SecondaryChain {
 
 // A sword blow bends the struck section first. Two damped pulses travel
 // along the spine’s arc length, including when its muscles have gone slack.
+export const serpentSections = 12;
+export const serpentSpine = {
+  ...chainOf(serpentSections),
+  ripples: list({ age: num(), duration: num(), joints: list({ index: tiny(), delay: num(), impulse: vec3() }, serpentSections) }, 6),
+};
 export class SerpentSpine extends SecondaryChain {
-  constructor(count: number, private readonly spacing: number, private readonly spine: SerpentChain) {
-    super(Array(count).fill(spacing), spine);
+  constructor(private readonly spacing: number, private readonly spine: Columns<typeof serpentSpine>, e: number) {
+    super(Array<number>(serpentSections).fill(spacing), spine, e);
   }
 
   override reset() {
     super.reset();
-    this.spine.ripples.clear();
+    this.spine.ripples.count[this.e] = 0;
   }
 
   strike(link: number, point: T.Vector3, travel: T.Vector3, force: number) {
@@ -152,7 +162,7 @@ export class SerpentSpine extends SecondaryChain {
       }
     }
     bend.normalize();
-    const ripple = this.spine.ripples.push();
+    const { ripples } = this.spine, ripple = push(ripples, this.e);
     let lastDelay = 0;
     for (const sign of [-1, 1]) {
       const direction = bend.clone(), previous = tangent.clone();
@@ -164,11 +174,11 @@ export class SerpentSpine extends SecondaryChain {
         const distance = Math.abs(i - origin) * this.spacing;
         const delay = Math.max(0, distance - .5 * this.spacing) / 12;
         const impulse = direction.clone().multiplyScalar(7.8 * force * Math.exp(-.24 * distance));
-        ripple.joints.push({ index: i, delay, impulse });
+        push(ripples.joints, ripple, { index: i, delay, impulse });
         lastDelay = Math.max(lastDelay, delay);
       }
     }
-    ripple.duration = lastDelay + .19;
+    ripples.duration[ripple] = lastDelay + .19;
   }
 
   protected applyImpulses(step: number) {
@@ -176,16 +186,16 @@ export class SerpentSpine extends SecondaryChain {
     // substep. The normal link lengths, ground and trunk contacts still apply.
     const delivered = (t: number) => T.MathUtils.smoothstep(t, 0, .048)
       - .63 * T.MathUtils.smoothstep(t, .09, .19);
-    const { ripples } = this.spine;
-    for (let n = ripples.length - 1; n >= 0; n--) {
-      const wave = ripples.slots[n];
-      for (const { index, delay, impulse } of wave.joints) {
-        const t = wave.age - delay;
+    const { ripples } = this.spine, { joints, age } = ripples;
+    for (let n = ripples.count[this.e] - 1; n >= 0; n--) {
+      const wave = this.e * ripples.room + n;
+      for (let k = wave * joints.room, end = k + joints.count[wave]; k < end; k++) {
+        const t = age[wave] - joints.delay[k];
         if (t + step <= 0 || t >= .19) continue;
-        this.velocities[index].addScaledVector(impulse, delivered(t + step) - delivered(t));
+        this.velocities[joints.index[k]].addScaledVector(joints.impulse.at(k), delivered(t + step) - delivered(t));
       }
-      wave.age += step;
-      if (wave.age >= wave.duration) ripples.removeAt(n);
+      age[wave] += step;
+      if (age[wave] >= ripples.duration[wave]) drop(ripples, this.e, n);
     }
   }
 }
@@ -196,7 +206,7 @@ export class TrunkContact {
   private readonly world=new T.Matrix4();
   private readonly inverse=new T.Matrix4();
   private readonly local=vec();
-  update(body:T.Object3D) {
+  update(body:Joint) {
     body.updateWorldMatrix(true,false);
     this.world.copy(body.matrixWorld);
     this.inverse.copy(this.world).invert();
@@ -222,32 +232,28 @@ function setVertical(direction:T.Vector3,y:number) {
   direction.y=y;
 }
 
-const skullSupports = new WeakMap<T.BufferGeometry,T.Vector3[]>();
-
-// The extremal points on a sculpt never change. Only the jaw and the skull's
-// pose depend on the blow that makes this head go limp.
-export function skullGroundSamples(geometry:T.BufferGeometry) {
-  let probes=skullSupports.get(geometry);
-  if(!probes) {
-    probes=[];
-    const centers=geometry.getAttribute("center");
-    for(let j=0;j<96;j++) {
-      const y=1-2*(j+.5)/96, radius=Math.sqrt(1-y*y);
-      const x=radius*Math.cos(j*2.399963),z=radius*Math.sin(j*2.399963);
-      let best=-Infinity, index=0;
-      for(let i=0;i<centers.count;i+=2) {
-        const d=x*centers.getX(i)+y*centers.getY(i)+z*centers.getZ(i);
-        if(d>best){best=d;index=i;}
-      }
-      probes.push(vec().fromBufferAttribute(centers,index));
+function skullGroundSamples({points,count}:Skin) {
+  const probes:T.Vector3[]=[];
+  for(let j=0;j<96;j++) {
+    const y=1-2*(j+.5)/96, radius=Math.sqrt(1-y*y);
+    const x=radius*Math.cos(j*2.399963),z=radius*Math.sin(j*2.399963);
+    let best=-Infinity, index=0;
+    for(let i=0;i<count;i+=2) {
+      const d=x*points[i*3]+y*points[i*3+1]+z*points[i*3+2];
+      if(d>best){best=d;index=i;}
     }
-    skullSupports.set(geometry,probes);
+    probes.push(vec().fromArray(points,index*3));
   }
   return probes;
 }
 
 // One for the lion and one for the ram, made with the skeleton. What a hanging
-// neck remembers is in `state`, and begin() fills that in when the head falls.
+// neck remembers is in row `e` of its columns, and begin() fills that in when
+// the head falls.
+export const hangingHead = {
+  ...chainOf(2), lengths: fixed(num(), 2), mount: vec3(), skullSocket: vec3(), socketHeight: num(), age: num(),
+  grounded: flag(), supportedTime: num(), resting: flag(), restAnchor: vec3(), restParent: quat(), jawPitch: num(), jawSpeed: num(),
+};
 export class HangingHead {
   private readonly chain:SecondaryChain;
   private readonly neckAxis:T.Vector3;
@@ -262,45 +268,57 @@ export class HangingHead {
   private readonly perpendicular=vec();
   private readonly bearing=vec();
 
-  constructor(private readonly state:HangingNeck,private readonly neck:T.Group,private readonly skull:T.Group,
+  private readonly lengths:Float64Array;
+  private readonly mount:T.Vector3;
+  private readonly skullSocket:T.Vector3;
+  private readonly restAnchor:T.Vector3;
+  private readonly restParent:T.Quaternion;
+
+  constructor(private readonly state:Columns<typeof hangingHead>,private readonly e:number,private readonly neck:Joint,private readonly skull:Joint,
     private readonly joint:T.Vector3,private readonly mass:T.Vector3,private readonly ram:boolean,private readonly scale:number,
-    private readonly trunk:TrunkContact,private readonly jaw:T.Group|undefined,support:readonly T.Vector3[]) {
+    private readonly trunk:TrunkContact,private readonly jaw?:Joint) {
     this.neckAxis=joint.clone().normalize();
-    this.chain=new SecondaryChain(state.lengths,state);
+    this.lengths=state.lengths.subarray(e*2,e*2+2);
+    this.mount=state.mount.at(e);
+    this.skullSocket=state.skullSocket.at(e);
+    this.restAnchor=state.restAnchor.at(e);
+    this.restParent=state.restParent.at(e);
+    this.chain=new SecondaryChain(this.lengths,state,e);
     this.chain.relativeSpeedLimit=6.8;
     this.chain.dampWithAnchor=!ram;
     this.chain.weights[1]=1.8; this.chain.weights[2]=0.6;
-    this.groundProbes=support.map(p=>p.clone().sub(mass));
+    // The extremal points on a sculpt never change. Only the jaw and the skull's
+    // pose depend on the blow that makes this head go limp.
+    this.groundProbes=skullGroundSamples(skull.skin!).map(p=>p.sub(mass));
     if(!ram && jaw) {
-      const mesh=jaw.children[0] as T.Mesh, bounds=mesh.geometry.boundingBox!;
-      mesh.updateMatrix();
+      const {box:bounds}=jaw.skin!;
       for(const x of [bounds.min.x,bounds.max.x])
         for(const y of [bounds.min.y,bounds.max.y])
           for(const z of [bounds.min.z,bounds.max.z]) {
             const probe=vec();
-            this.jawProbes.push({local:vec(x,y,z).applyMatrix4(mesh.matrix),probe});
+            this.jawProbes.push({local:vec(x,y,z),probe});
             this.groundProbes.push(probe);
           }
     }
   }
 
   begin(inherited:T.Vector3,impulse:T.Vector3,mount:T.Vector3) {
-    const {state,chain,neck,skull,mass}=this;
-    state.mount.copy(mount);
+    const {state,e,chain,neck,skull,mass}=this;
+    this.mount.copy(mount);
     const pivot=neck.localToWorld(this.joint.clone());
-    state.skullSocket.copy(skull.worldToLocal(pivot.clone()));
+    this.skullSocket.copy(skull.worldToLocal(pivot.clone()));
     const anchor=neck.getWorldPosition(vec()), end=skull.localToWorld(mass.clone());
-    state.lengths[0]=anchor.distanceTo(pivot);
-    state.lengths[1]=pivot.distanceTo(end);
+    this.lengths[0]=anchor.distanceTo(pivot);
+    this.lengths[1]=pivot.distanceTo(end);
     chain.goals[0].copy(anchor); chain.goals[1].copy(pivot); chain.goals[2].copy(end);
     chain.reset();
     for(let i=1;i<=2;i++) chain.velocities[i].copy(inherited).addScaledVector(impulse,i===1?.32:.77);
-    state.jawPitch=this.jaw?.rotation.x ?? 0;
+    state.jawPitch[e]=this.jaw?.rotation.x ?? 0;
     this.probeJaw();
     const bottom=this.groundProbes.reduce((low,p)=>Math.min(low,p.y+mass.y),Infinity);
-    state.socketHeight=(.24+state.skullSocket.y-bottom)*this.scale;
+    state.socketHeight[e]=(.24+this.skullSocket.y-bottom)*this.scale;
   }
-  get minimumMountHeight() { return this.state.socketHeight-.65*this.state.lengths[0]; }
+  get minimumMountHeight() { return this.state.socketHeight[this.e]-.65*this.lengths[0]; }
   // The corners of the jaw reach lower as it falls open.
   private probeJaw() {
     if(!this.jawProbes.length) return;
@@ -314,8 +332,8 @@ export class HangingHead {
     const dir=this.supportAxis.subVectors(p,from).normalize();
     const dot=T.MathUtils.clamp(dir.dot(axis),-1,1);
     const limit=this.ram
-      ? (i===1 ? .89 : 1.02)+(Math.PI-1.02)*(1-T.MathUtils.smoothstep(this.state.age,0,.38))
-      : T.MathUtils.lerp(Math.PI,i===1 ? .16 : .21,T.MathUtils.smoothstep(this.state.age,0,.32));
+      ? (i===1 ? .89 : 1.02)+(Math.PI-1.02)*(1-T.MathUtils.smoothstep(this.state.age[this.e],0,.38))
+      : T.MathUtils.lerp(Math.PI,i===1 ? .16 : .21,T.MathUtils.smoothstep(this.state.age[this.e],0,.32));
     if(dot<Math.cos(limit)) {
       this.perpendicular.copy(dir).addScaledVector(axis,-dot);
       if(this.perpendicular.lengthSq()<.0001) this.perpendicular.set(1,0,0).addScaledVector(axis,-axis.x);
@@ -327,24 +345,24 @@ export class HangingHead {
   };
 
   impulse(travel:T.Vector3,strength:number) {
-    this.state.resting=false;
-    this.state.supportedTime=0;
+    this.state.resting[this.e]=0;
+    this.state.supportedTime[this.e]=0;
     this.chain.velocities[1].addScaledVector(travel,strength*.34);
     this.chain.velocities[2].addScaledVector(travel,strength);
   }
 
   update(dt:number) {
-    const {state}=this, parent=this.neck.parent!;
-    state.age+=dt;
+    const {state,e}=this, parent=this.neck.parent!;
+    state.age[e]+=dt;
     // Release the living attack's neck extension without snapping the joint.
-    this.neck.position.lerp(state.mount,-Math.expm1(-8*dt));
+    this.neck.position.lerp(this.mount,-Math.expm1(-8*dt));
     const [anchor,pivot,end]=this.chain.goals;
     this.neck.getWorldPosition(anchor);
-    if(state.resting) {
+    if(state.resting[e]) {
       parent.getWorldQuaternion(this.parentWorld);
-      if(anchor.distanceToSquared(state.restAnchor)<.012**2 && this.parentWorld.angleTo(state.restParent)<.014) return;
-      state.resting=false;
-      state.supportedTime=0;
+      if(anchor.distanceToSquared(this.restAnchor)<.012**2 && this.parentWorld.angleTo(this.restParent)<.014) return;
+      state.resting[e]=0;
+      state.supportedTime[e]=0;
     }
     const mountTravel=anchor.distanceTo(this.chain.points[0]);
     parent.getWorldQuaternion(this.parentWorld);
@@ -358,7 +376,7 @@ export class HangingHead {
       this.support[1].copy(lionSkullSupport).applyQuaternion(this.parentWorld);
       // When the chest compresses, fold at the base of the neck before the
       // chin reaches the ground. The skull can still hang from the raised joint.
-      const requiredRise=Math.min(.94,(state.socketHeight-anchor.y)/this.chain.lengths[0]);
+      const requiredRise=Math.min(.94,(state.socketHeight[e]-anchor.y)/this.chain.lengths[0]);
       if(this.support[0].y<requiredRise) {
         setVertical(this.support[0],requiredRise);
         if(this.support[1].y<-.55) setVertical(this.support[1],-.55);
@@ -366,11 +384,11 @@ export class HangingHead {
     }
     pivot.copy(anchor).addScaledVector(this.support[0],this.chain.lengths[0]);
     end.copy(pivot).addScaledVector(this.support[1],this.chain.lengths[1]);
-    if(this.ram) this.chain.advance(dt,18,state.grounded ? 14 : 3.25,14.5,this.contact);
+    if(this.ram) this.chain.advance(dt,18,state.grounded[e] ? 14 : 3.25,14.5,this.contact);
     else this.chain.advance(dt,126,9,7.6,this.contact);
 
     const [origin,elbow,weight]=this.chain.points;
-    const [upper,lower]=this.chain.lengths;
+    const [upper,lower]=this.lengths;
     // Close the exact two-link triangle after unilateral ground contacts.
     // A floor hit can move the heavy end substantially while the root remains
     // pinned. Re-solving the elbow keeps the skull seated on the neck.
@@ -396,26 +414,26 @@ export class HangingHead {
       if(untwist) this.neck.quaternion.slerp(this.orientation.setFromUnitVectors(this.neckAxis,this.direction),untwist);
       this.neck.getWorldQuaternion(this.parentWorld).invert();
       this.direction.subVectors(weight,elbow).applyQuaternion(this.parentWorld).normalize();
-      const skullAxis=this.bearing.copy(this.mass).sub(state.skullSocket).normalize();
+      const skullAxis=this.bearing.copy(this.mass).sub(this.skullSocket).normalize();
       this.temp.copy(skullAxis).applyQuaternion(this.skull.quaternion);
       this.skull.quaternion.premultiply(this.orientation.setFromUnitVectors(this.temp,this.direction));
       if(untwist) this.skull.quaternion.slerp(this.orientation.setFromUnitVectors(skullAxis,this.direction),untwist);
-      this.skull.position.copy(state.skullSocket).applyQuaternion(this.skull.quaternion).negate().add(this.joint);
+      this.skull.position.copy(this.skullSocket).applyQuaternion(this.skull.quaternion).negate().add(this.joint);
     }
     if(this.jaw) {
       const steps=Math.max(1,Math.ceil(dt*120)), h=dt/steps;
       for(let i=0;i<steps;i++){
-        state.jawSpeed+=( -0.32-state.jawPitch)*55*h;
-        state.jawSpeed*=Math.exp(-5*h);
-        state.jawPitch+=state.jawSpeed*h;
+        state.jawSpeed[e]+=( -0.32-state.jawPitch[e])*55*h;
+        state.jawSpeed[e]*=Math.exp(-5*h);
+        state.jawPitch[e]+=state.jawSpeed[e]*h;
       }
-      this.jaw.rotation.x=state.jawPitch;
+      this.jaw.rotation.x=state.jawPitch[e];
       this.probeJaw();
     }
     // When a horn or cheek contacts the floor, roll the whole assembly around
     // its socket. Raising just the mass would change the elbow plane and could
     // drive the other horn back into the dirt.
-    state.grounded=false;
+    state.grounded[e]=0;
     // Reserve air below the lion's jaw and room for loose mane tips when the
     // surviving heads dip the forequarters for a charge or a serpent strike.
     const clearance=this.ram ? .045 : .24*this.scale;
@@ -426,7 +444,7 @@ export class HangingHead {
         this.temp.copy(p).applyQuaternion(this.orientation).multiplyScalar(this.scale).add(weight);
         if(this.temp.y<low.y) low.copy(this.temp);
       }
-      if(this.ram && low.y<.085) state.grounded=true;
+      if(this.ram && low.y<.085) state.grounded[e]=1;
       if(low.y>=clearance) break;
       const arm=this.direction.subVectors(low,origin), horizontal=Math.hypot(arm.x,arm.z);
       const axis=this.perpendicular.set(-arm.z,0,arm.x);
@@ -443,14 +461,14 @@ export class HangingHead {
     }
     // Static friction supports a settled cheek or horn. Wake as soon as the
     // shoulder travels or rolls, or another blade supplies an impulse.
-    if(state.grounded && mountTravel<.13*dt && this.chain.velocities[2].lengthSq()<1.6**2) {
-      state.supportedTime+=dt;
-      if(state.supportedTime>.38) {
-        state.resting=true;
-        state.restAnchor.copy(anchor);
-        parent.getWorldQuaternion(state.restParent);
+    if(state.grounded[e] && mountTravel<.13*dt && this.chain.velocities[2].lengthSq()<1.6**2) {
+      state.supportedTime[e]+=dt;
+      if(state.supportedTime[e]>.38) {
+        state.resting[e]=1;
+        this.restAnchor.copy(anchor);
+        parent.getWorldQuaternion(this.restParent);
         this.chain.velocities.forEach(velocity=>velocity.set(0,0,0));
       }
-    } else state.supportedTime=0;
+    } else state.supportedTime[e]=0;
   }
 }

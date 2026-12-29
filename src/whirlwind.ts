@@ -1,8 +1,9 @@
-import { MathUtils, Vector3, type Object3D } from "three";
-import { StumbleSteps } from "./stumble";
-import { WhirlwindEntry } from "./whirlwindEntry";
-import { PivotSteps } from "./pivotSteps";
-import { extend, flag, num, part, sign, struct, tiny, vec3 } from "./rules/columns";
+import { MathUtils, Vector3 } from "three";
+import { StumbleSteps, stumbleSteps } from "./stumble";
+import { carryEntry, WhirlwindEntry, whirlwindEntry } from "./whirlwindEntry";
+import { PivotSteps, pivotSteps, startFeet } from "./pivotSteps";
+import { type Columns, flag, group, num, sign, tiny, vec3 } from "./rules/columns";
+import { Joint } from "./skeleton";
 
 const turn = 2*Math.PI;
 export const whirlwindDuration = 7.5;
@@ -52,74 +53,73 @@ export class AttackCircle {
 
 // What a fighter with gale gloves carries at all times: where the limbs and
 // the sword were last heading, so a spin can start from any stroke.
-export class GaleGloves extends struct({ entry: part(WhirlwindEntry), readyAt: num(-Infinity) }) {
-  remaining(now:number) { return Math.max(0,this.readyAt-now); }
-}
+export const galeGloves = { entry: group(whirlwindEntry), readyAt: num(-Infinity) };
+export type GaleGloves = Columns<typeof galeGloves>;
 
-export class Whirlwind extends struct({
-  feet: part(PivotSteps), flank: sign(), bearing: num(1.25), supportFoot: tiny(1), plant: vec3(),
+export function glovesRemaining(gloves: GaleGloves, e: number, now:number) { return Math.max(0,gloves.readyAt[e]-now); }
+
+
+export const whirlwind = {
+  feet: group(pivotSteps), flank: sign(), bearing: num(1.25), supportFoot: tiny(1), plant: vec3(),
   carryStep: num(), incomingYawSpeed: num(), direction: sign(), age: num(), angle: num(),
   brakeAt: num(inputGrace), released: flag(), entryRate: num(1),
-}) {
-  private get gatherTime() { return gather/this.entryRate; }
-  private get brakeTime() { return brake/this.entryRate; }
-  get entryAge() { return this.age*this.entryRate; }
-  get finished() { return this.age >= this.brakeAt + this.brakeTime; }
-  get weight() {
-    return MathUtils.smoothstep(Math.min(this.age,this.brakeAt),0,this.gatherTime) * this.stance;
-  }
-  get stance() { return 1-MathUtils.smoothstep(this.age,this.brakeAt,this.brakeAt+this.brakeTime); }
-  get pass() { return Math.floor(this.angle/turn); }
-  constructor(entry:WhirlwindEntry, direction:number, root?: Object3D, attackRate=1) {
-    super();
-    this.entryRate=attackRate;
-    this.direction=direction;
-    const blade = new Vector3(0,1,0).applyQuaternion(entry.sword.last);
-    const bladeBearing = Math.atan2(blade.x,-blade.z);
-    // Extend along the flank already carrying the blade. A reversed circle
-    // changes the pivot direction without hauling the sword across the chest.
-    this.flank = Math.abs(Math.sin(bladeBearing)) > .10 ? Math.sign(bladeBearing) : -direction;
-    this.bearing = this.flank * MathUtils.clamp(Math.abs(bladeBearing), .90, 1.65);
-    this.incomingYawSpeed = MathUtils.clamp(entry.yawSpeed,-14,14);
-    const [left,right] = entry.ankles;
-    this.supportFoot = Math.abs(left.last.y-right.last.y) > .015
-      ? Number(right.last.y < left.last.y) : Number(direction > 0);
-    this.plant.copy(entry.ankles[this.supportFoot].last);
-    root?.localToWorld(this.plant);
-    if (root) this.feet.start(root,entry,this.supportFoot);
-  }
-  sustain() {
-    if (!this.released && this.age < this.brakeAt)
-      this.brakeAt = Math.min(whirlwindDuration - this.brakeTime, this.age + inputGrace);
-  }
-  release() {
-    if (this.released) return;
-    this.released=true;
-    // Even a circle completed on pointer-up carries the blade out of its guard.
-    this.brakeAt=Math.min(this.brakeAt, Math.max(this.age, this.gatherTime * .6));
-  }
-  private travelAt(age:number) {
-    const driving=Math.min(age,this.brakeAt), ramp=Math.min(driving,this.gatherTime);
-    const drive=.5*ramp*ramp/this.gatherTime + driving-ramp;
-    const coast=age-driving, exitSpeed=Math.min(1,this.brakeAt/this.gatherTime);
-    return angularSpeed*(drive + exitSpeed*coast*(1-.5*coast/this.brakeTime));
-  }
-  advance(dt:number, attackRate=this.entryRate) {
-    const previousAge=this.age;
-    this.age=Math.min(this.brakeAt+this.brakeTime,this.age+dt);
-    // Integrate only the new travel at the current rate. Expiring rage must
-    // neither rewind the blade nor shorten the real-time input window.
-    const travel=(this.travelAt(this.age)-this.travelAt(previousAge))*attackRate;
-    this.angle+=travel;
-    this.carryStep = WhirlwindEntry.carry(this.age) - WhirlwindEntry.carry(previousAge);
-    return this.direction*travel + this.incomingYawSpeed * this.carryStep;
-  }
+};
+export type Whirlwind = Columns<typeof whirlwind>;
+
+function whirlGatherTime(whirl: Whirlwind, e: number) { return gather/whirl.entryRate[e]; }
+function whirlBrakeTime(whirl: Whirlwind, e: number) { return brake/whirl.entryRate[e]; }
+export function whirlEntryAge(whirl: Whirlwind, e: number) { return whirl.age[e]*whirl.entryRate[e]; }
+export function whirlFinished(whirl: Whirlwind, e: number) { return whirl.age[e] >= whirl.brakeAt[e] + whirlBrakeTime(whirl, e); }
+export function whirlWeight(whirl: Whirlwind, e: number) {
+  return MathUtils.smoothstep(Math.min(whirl.age[e],whirl.brakeAt[e]),0,whirlGatherTime(whirl, e)) * whirlStance(whirl, e);
+}
+export function whirlStance(whirl: Whirlwind, e: number) { return 1-MathUtils.smoothstep(whirl.age[e],whirl.brakeAt[e],whirl.brakeAt[e]+whirlBrakeTime(whirl, e)); }
+export function whirlPass(whirl: Whirlwind, e: number) { return Math.floor(whirl.angle[e]/turn); }
+export function beginWhirl(whirl: Whirlwind, e: number, entry: WhirlwindEntry, direction:number, root?: Joint, attackRate=1) {
+  whirl.entryRate[e] = attackRate;
+  whirl.direction[e] = direction;
+  const blade = new Vector3(0,1,0).applyQuaternion(entry.sword.last.at(e));
+  const bladeBearing = Math.atan2(blade.x,-blade.z);
+  // Extend along the flank already carrying the blade. A reversed circle
+  // changes the pivot direction without hauling the sword across the chest.
+  whirl.flank[e] = Math.abs(Math.sin(bladeBearing)) > .10 ? Math.sign(bladeBearing) : -direction;
+  whirl.bearing[e] = whirl.flank[e] * MathUtils.clamp(Math.abs(bladeBearing), .90, 1.65);
+  whirl.incomingYawSpeed[e] = MathUtils.clamp(entry.yawSpeed[e],-14,14);
+  const left = entry.ankles.last.y[e * 2], right = entry.ankles.last.y[e * 2 + 1];
+  whirl.supportFoot[e] = Math.abs(left-right) > .015 ? Number(right < left) : Number(direction > 0);
+  whirl.plant.at(e).copy(entry.ankles.last.at(e * 2 + whirl.supportFoot[e]));
+  root?.localToWorld(whirl.plant.at(e));
+  if (root) startFeet(whirl.feet, e, root, entry, whirl.supportFoot[e]);
+}
+export function sustainWhirl(whirl: Whirlwind, e: number) {
+  if (!whirl.released[e] && whirl.age[e] < whirl.brakeAt[e])
+    whirl.brakeAt[e] = Math.min(whirlwindDuration - whirlBrakeTime(whirl, e), whirl.age[e] + inputGrace);
+}
+export function releaseWhirl(whirl: Whirlwind, e: number) {
+  if (whirl.released[e]) return;
+  whirl.released[e] = 1;
+  // Even a circle completed on pointer-up carries the blade out of its guard.
+  whirl.brakeAt[e] = Math.min(whirl.brakeAt[e], Math.max(whirl.age[e], whirlGatherTime(whirl, e) * .6));
+}
+function whirlTravelAt(whirl: Whirlwind, e: number, age:number) {
+  const driving=Math.min(age,whirl.brakeAt[e]), ramp=Math.min(driving,whirlGatherTime(whirl, e));
+  const drive=.5*ramp*ramp/whirlGatherTime(whirl, e) + driving-ramp;
+  const coast=age-driving, exitSpeed=Math.min(1,whirl.brakeAt[e]/whirlGatherTime(whirl, e));
+  return angularSpeed*(drive + exitSpeed*coast*(1-.5*coast/whirlBrakeTime(whirl, e)));
+}
+export function advanceWhirl(whirl: Whirlwind, e: number, dt:number, attackRate=whirl.entryRate[e]) {
+  const previousAge=whirl.age[e];
+  whirl.age[e] = Math.min(whirl.brakeAt[e]+whirlBrakeTime(whirl, e),whirl.age[e]+dt);
+  // Integrate only the new travel at the current rate. Expiring rage must
+  // neither rewind the blade nor shorten the real-time input window.
+  const travel=(whirlTravelAt(whirl, e, whirl.age[e])-whirlTravelAt(whirl, e, previousAge))*attackRate;
+  whirl.angle[e] += travel;
+  whirl.carryStep[e] = carryEntry(whirl.age[e]) - carryEntry(previousAge);
+  return whirl.direction[e]*travel + whirl.incomingYawSpeed[e] * whirl.carryStep[e];
 }
 
-const dizzySteps = [.34,.77];
-export class DizzySteps extends extend(StumbleSteps, { drift: num() }) {
-  get contacts() { return dizzySteps; }
-  get stepHeight() { return .14; }
-  constructor(drift = 0){super();this.drift=drift;}
-  distance(t:number){return this.drift*(1-(1-t)**2);}
-}
+
+export const dizzyContacts = [.34,.77], dizzyStepHeight = .14;
+export const dizzySteps = { ...stumbleSteps, drift: num() };
+export type DizzySteps = Columns<typeof dizzySteps>;
+export const dizzyDistance = (steps: DizzySteps, e: number, t:number) => steps.drift[e]*(1-(1-t)**2);

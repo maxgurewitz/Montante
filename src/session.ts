@@ -64,13 +64,13 @@ export class LocalSession implements Session {
   }
   advance(input: Input) {
     this.game.enter();
-    const { tick } = Clock.of(arena);
+    const tick = Clock.tick[arena];
     this.cues.begin();
     this.screen.turn();
     playTick(this.game, [settle(input)], (name, args) => this.cues.hear(tick, true, name, args), this.screen.posed, this.rules);
     this.screen.shown();
     this.cues.flush();
-    this.cues.settle(Clock.of(arena).tick);
+    this.cues.settle(Clock.tick[arena]);
   }
 }
 
@@ -165,8 +165,7 @@ export class SharedSession implements Session {
     try { return what(); } finally { this.game.enter(); }
   }
   private get about(): Holding {
-    const { seed, played, stage } = Run.of(arena);
-    return { seed, progress: played, begun: stage !== "waiting" };
+    return { seed: Run.seed[arena], progress: Run.played[arena], begun: Run.stage.of(arena) !== "waiting" };
   }
   // Undefined until there has been a game at all.
   get holds() { return this.begun ? this.read(() => this.about) : undefined; }
@@ -188,12 +187,12 @@ export class SharedSession implements Session {
   // Another copy is on its way. Hold everything until it is here.
   wait() { this.lost = true; }
   begin(epoch: number, { tick, last, state }: Copy) {
-    const { verified, game } = this, before = this.begun && this.read(() => ({ seed: Run.of(arena).seed, tick: Clock.of(arena).tick }));
+    const { verified, game } = this, before = this.begun && this.read(() => ({ seed: Run.seed[arena], tick: Clock.tick[arena] }));
     verified.load(state).enter();
-    const run = Run.of(arena), clock = Clock.of(arena).tick;
+    const clock = Clock.tick[arena];
     // A second is about as much as can pass without a cut.
-    const moved = !before || before.seed !== run.seed || Math.abs(clock - before.tick) > 60;
-    this.resting &&= !moved && run.stage === "falling";
+    const moved = !before || before.seed !== Run.seed[arena] || Math.abs(clock - before.tick) > 60;
+    this.resting &&= !moved && Run.stage.of(arena) === "falling";
     this.epoch = epoch;
     this.confirmedTo = this.playedTo = this.heardTo = this.sentTo = this.viewAt = this.paceFrom = this.reached = tick;
     this.last = [...last];
@@ -215,7 +214,7 @@ export class SharedSession implements Session {
     this.tell();
   }
   // Back to the game on the screen, at the time that it shows.
-  private look() { this.game.enter(); setTime(Clock.of(arena).tick - 1); }
+  private look() { this.game.enter(); setTime(Clock.tick[arena] - 1); }
   rest() { this.resting = true; }
 
   hear({ newest, early, ticks }: Down) {
@@ -303,7 +302,7 @@ export class SharedSession implements Session {
       const { about } = this;
       if (tick % reportEvery === 0) out.report(tick, verified.hash(), about);
       // The rules laid a new run. Nothing that was shown belongs to it.
-      if (Clock.of(arena).tick === 0) { renewed = keep = true; cues.forget(); }
+      if (Clock.tick[arena] === 0) { renewed = keep = true; cues.forget(); }
       keep ||= about.begun && this.confirmedTo - this.keptAt >= keepEvery;
     }
     this.keptAt = Math.min(this.keptAt, this.confirmedTo);

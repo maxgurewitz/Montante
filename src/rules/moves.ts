@@ -1,229 +1,242 @@
 import { MathUtils, Vector2, Vector3 } from "three";
 import { greatsword } from "../greatsword";
-import { featherJump, LeapArc, normalLeapCeiling } from "../leapArc";
-import { armArc, cutEnd, cutStart, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
-import { strikeTurn, SwingRedirect } from "../swingRedirect";
-import { WheelingStroke } from "../wheelingStroke";
-import { DizzySteps, Whirlwind, whirlwindCooldown } from "../whirlwind";
+import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeiling, slamDamage } from "../leapArc";
+import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
+import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
+  redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
+import { beginWheel, linkWheel, steerWheel } from "../wheelingStroke";
+import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolCancel, pistolHold, pistolLift, pistolPress, pistolRecovering, startBombCast } from "./arsenal";
-import { livingCentipede } from "./centipede";
-import { livingChimera } from "./chimera";
+import { centipedeAimPoint } from "./centipede";
+import { chimeraAimPoint } from "./chimeraWounds";
 import { fx } from "./effects";
 import { finishWounds } from "./enemies";
-import { nextStrike, type Fighter } from "./fighter";
+import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, swingOf } from "./fighter";
 import { catchFoot, heading, releaseTurnPlant, turnTo } from "./footing";
 import { cancelPickup, waitingForLift, walkToGift } from "./gifts";
 import type { Act } from "./input";
-import { arena, DizzyWalk, Leaping, living, place, Redirecting, Run, Staggered, Study, Swinging, Wheeling, Whirling } from "./schema";
+import { arena, BombBelt, BombCast, DizzyWalk, Facing, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+  living, Position, Rage, Redirecting, Run, Runner, Staggered, Study, Swinging, Sword, TripSteps, Wheeling, Whirling } from "./schema";
 import { now } from "./time";
+import type { Entity } from "./ecs";
+import { copyRow, group, putRow, table } from "./columns";
+import { requestRoll } from "../playerKnockdown";
+import { beginPivot, beginSteps } from "../slashSteps";
+import { setWhirlwindBlade } from "../swordsmanPose";
+import { alongLine, plantSteps } from "../stumble";
 
 const { clamp } = MathUtils;
 export const spinLock = .12;
 export const slamCutLead = { slam: .15, backSlam: .12 };
 export const jumpInvincibilitySeconds = .5;
 
-export function perform(f: Fighter, act: Act) {
+export function perform(f: Entity, act: Act) {
   switch (act.k) {
-    case "strike": f.sword.owned = strike(f, act.heading); return;
-    case "aim": if (f.sword.owned) refineAim(f, act.heading); return;
+    case "strike": Sword.owned[f] = Number(strike(f, act.heading)); return;
+    case "aim": if (Sword.owned[f]) refineAim(f, act.heading); return;
     case "leap": leap(f); return;
     case "whirl": whirl(f, act.way); return;
-    case "sustain": f.whirl?.sustain(); return;
+    case "sustain": if (Whirling.has(f)) sustainWhirl(Whirling, f); return;
     case "press":
-      if (f.has("wheellock") && canAct(f) && !f.leap && !f.giftWalk && !f.offBalance && !f.whirl) pistolPress(f);
+      if (owns(f, "wheellock") && canAct(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f)) pistolPress(f);
       return;
-    case "hold": if (!f.whirl) pistolHold(f, act.x, act.y, act.heading); return;
+    case "hold": if (!Whirling.has(f)) pistolHold(f, act.x, act.y, act.heading); return;
     case "lift":
       if (act.fired) pistolLift(f, true);
       else if (!pistolRecovering(f)) pistolCancel(f);
-      f.whirl?.release();
-      f.sword.owned = false;
+      if (Whirling.has(f)) releaseWhirl(Whirling, f);
+      Sword.owned[f] = 0;
       return;
     case "take": walkToGift(f, act.gift); return;
   }
 }
 
 // A grounded slab has to clear the dirt before a dodge or movement cancel.
-export const recoveryExitPhase = (f: Fighter) => f.special ? cutEnd + (1 - cutEnd) * .70 : cutEnd;
-export function canAct(f: Fighter) {
-  const { stage } = Run.of(arena);
-  return (stage === "playing" || stage === "waiting") && !Study.of(arena).frozen && !waitingForLift(f) && !pistolRecovering(f);
+export const recoveryExitPhase = (f: Entity) => Gait.special.of(f) ? cutEnd + (1 - cutEnd) * .70 : cutEnd;
+export function canAct(f: Entity) {
+  const stage = Run.stage.of(arena);
+  return (stage === "playing" || stage === "waiting") && !Study.frozen[arena] && !waitingForLift(f) && !pistolRecovering(f);
 }
 
 const direction = new Vector2();
-export function leap(f: Fighter) {
+const Rising = table(group(leapArc), 1);
+export function leap(f: Entity) {
   if (!canAct(f)) return;
   pistolCancel(f);
-  if (f.knocked) { f.knocked.requestRoll(now); return; }
-  if (f.whirl || f.offBalance) return;
-  const { gait, velocity, memory, run, at } = f, flying = f.leap;
+  if (Knocked.has(f)) { requestRoll(Knocked, f, rigOf(f), now); return; }
+  if (Whirling.has(f) || isOffBalance(f)) return;
+  const velocity = Runner.velocity.at(f), at = Position.at(f), flying = Leaping.has(f);
   if (flying) {
-    if (f.swing < 0 && (!f.bombCast || f.bombCast.released) && flying.arc.boost()) {
-      run.invincibleUntil = now + jumpInvincibilitySeconds;
+    if (swingOf(f) < 0 && (!BombCast.has(f) || BombCast.released[f]) && boostArc(Leaping.arc, f)) {
+      Runner.invincibleUntil[f] = now + jumpInvincibilitySeconds;
       clearBombCast(f);
-      if (flying.kind === "back") {
-        const speed = flying.travel.length();
-        flying.travel.set(-Math.sin(f.yaw) * speed, -Math.cos(f.yaw) * speed);
-        flying.kind = "forward";
-        flying.backPoseAtKick = gait.evadePose;
-        if (f.trip) f.steady();
+      if (Leaping.kind.of(f) === "back") {
+        const speed = Leaping.travel.at(f).length();
+        Leaping.travel.at(f).set(-Math.sin(Facing.yaw[f]) * speed, -Math.cos(Facing.yaw[f]) * speed);
+        Leaping.kind.set(f, "forward");
+        copyRow(Leaping.backPoseAtKick, f, Gait.evadePose, f);
+        if (TripSteps.has(f)) steady(f);
       }
-      fx.featherBeat(f.id);
+      fx.featherBeat(f);
     }
     return;
   }
-  const { swing } = f, windingUp = swing >= 0 && swing < cutStart && !f.special;
-  if (now < memory.next || (swing >= 0 && !windingUp && swing < recoveryExitPhase(f))) return;
+  const swing = swingOf(f), windingUp = swing >= 0 && swing < cutStart && !Gait.special.of(f);
+  if (now < LeapMemory.next[f] || (swing >= 0 && !windingUp && swing < recoveryExitPhase(f))) return;
   if (swing >= 0) {
-    if (f.redirect) f.sword.side = f.redirect.guardAt(f.yaw);
-    else if (!windingUp) f.sword.side *= -1;
-    f.swing = -1;
-    f.sword.spinTravel = 0;
+    if (Redirecting.has(f)) Sword.side[f] = redirectGuardAt(Redirecting, f, Facing.yaw[f]);
+    else if (!windingUp) Sword.side[f] *= -1;
+    setSwing(f, -1);
+    Sword.spinTravel[f] = 0;
   }
   clearBombCast(f);
-  if (f.trip) f.steady();
+  if (TripSteps.has(f)) steady(f);
   cancelPickup(f);
   const speed = velocity.length(), forward = speed >= sprintSpeed * .12;
-  const feathered = f.has("feather-cloak");
+  const feathered = owns(f, "feather-cloak");
   const baseHeight = forward ? .83 + (normalLeapCeiling - .83) * Math.min(1, speed / sprintSpeed) : .94;
-  // Ballistic flight with the same strong downward acceleration for both jumps.
-  const arc = new LeapArc(baseHeight * (feathered ? featherJump.heightMultiplier : 1), feathered);
   const distance = (forward ? 1.04 * speed : 3.2) * (feathered ? 1.40 : 1);
   if (forward) direction.copy(velocity).normalize();
-  else direction.set(Math.sin(f.yaw), Math.cos(f.yaw));
+  else direction.set(Math.sin(Facing.yaw[f]), Math.cos(Facing.yaw[f]));
+  // Ballistic flight with the same strong downward acceleration for both jumps.
+  const rise = baseHeight * (feathered ? featherJump.heightMultiplier : 1);
+  beginArc(Rising, 0, rise, feathered);
   // Run through the last contact. Split the existing range between the board
   // stride and the airborne arc so takeoff speed scales with the approach.
   const plantTime = forward ? .14 : .1, entrySpeed = forward ? speed : 1;
   // The last 60% of ground contact ramps from entry speed to 120% of
   // average flight speed. Integrate that push when budgeting leap distance.
-  const airSpeed = (distance - .7 * entrySpeed * plantTime) / (arc.duration + .36 * plantTime);
-  const boots = f.boots.map(foot => foot.getWorldPosition(new Vector3()));
+  const airSpeed = (distance - .7 * entrySpeed * plantTime) / (Rising.duration[0] + .36 * plantTime);
+  const boots = rigOf(f).feet.map(foot => foot.getWorldPosition(new Vector3()));
   const foot = (boots[1].x - boots[0].x) * direction.x + (boots[1].z - boots[0].z) * direction.y > 0 ? 1 : 0;
-  if (!forward) memory.backLead = 1 - foot; // Direction of travel is behind the fighter.
+  if (!forward) LeapMemory.backLead[f] = 1 - foot; // Direction of travel is behind the fighter.
   const contact = boots[foot];
   const ahead = (contact.x - at.x) * direction.x + (contact.z - at.z) * direction.y;
   const placement = speed * plantTime * .44 - ahead;
   contact.x += direction.x * placement;
   contact.z += direction.y * placement;
-  Leaping.add(f.id, { kind: forward ? "forward" : "back", plantTime, approachRatio: entrySpeed / airSpeed, foot, contact, arc,
+  Leaping.add(f, { kind: forward ? "forward" : "back", plantTime, approachRatio: entrySpeed / airSpeed, foot, contact,
     travel: direction.multiplyScalar(airSpeed) });
-  memory.slamUntil = memory.forwardLanding = memory.backLanding = -Infinity;
-  gait.evadePose = undefined;
-  gait.special = undefined;
+  beginArc(Leaping.arc, f, rise, feathered);
+  LeapMemory.slamUntil[f] = LeapMemory.forwardLanding[f] = LeapMemory.backLanding[f] = -Infinity;
+  Gait.evadePose.on[f] = 0;
+  Gait.special.set(f, undefined);
   releaseTurnPlant(f);
-  run.invincibleUntil = now + jumpInvincibilitySeconds;
+  Runner.invincibleUntil[f] = now + jumpInvincibilitySeconds;
 }
 
-export const lastArc = (f: Fighter) => f.leap?.arc ?? f.memory.arc;
+// The arc they are on, or the last one there was.
+export const lastArc = (f: Entity) => Leaping.has(f) ? Leaping.arc : LeapMemory.arc;
 
 // ---- Aim
-export function setStrikeHeading(f: Fighter, toward: number) {
-  const { sword } = f, arc = armArc(f.special);
-  const offset = arc ? clamp(turnTo(sword.spinStart, toward), -arc.aim, arc.aim) : 0;
-  f.gait.armAim = -offset; // Local blade +X is negative world yaw.
-  sword.aim = arc ? sword.spinStart + offset : toward;
+export function setStrikeHeading(f: Entity, toward: number) {
+  const arc = armArc(Gait.special.of(f));
+  const offset = arc ? clamp(turnTo(Sword.spinStart[f], toward), -arc.aim, arc.aim) : 0;
+  Gait.armAim[f] = -offset; // Local blade +X is negative world yaw.
+  Sword.aim[f] = arc ? Sword.spinStart[f] + offset : toward;
 }
-export function withinArmReach(f: Fighter, point: Vector3) {
-  const arc = armArc(f.special);
-  return !arc || Math.abs(turnTo(f.sword.spinStart, heading(point.x - f.at.x, point.z - f.at.z))) <= arc.reach;
+export function withinArmReach(f: Entity, point: Vector3) {
+  const arc = armArc(Gait.special.of(f));
+  return !arc || Math.abs(turnTo(Sword.spinStart[f], heading(point.x - Position.x[f], point.z - Position.z[f]))) <= arc.reach;
 }
-export function startRedirect(f: Fighter, toward: number, heldTurn = 0) {
-  const { sword, rig, gait } = f, { turn: blade } = sword;
-  const loadedSide = Math.abs(blade.bodyRate) > 1.4 ? Math.sign(blade.bodyRate) : sword.side;
-  const turn = heldTurn || strikeTurn(f.yaw, toward, loadedSide, f.velocity.length());
+export function startRedirect(f: Entity, toward: number, heldTurn = 0) {
+  const rig = rigOf(f);
+  const loadedSide = Math.abs(Sword.turn.bodyRate[f]) > 1.4 ? Math.sign(Sword.turn.bodyRate[f]) : Sword.side[f];
+  const turn = heldTurn || strikeTurn(Facing.yaw[f], toward, loadedSide, Runner.velocity.at(f).length());
   rig.bladeHeel.updateWorldMatrix(true, false);
-  const redirect = f.redirect ?? Redirecting.add(f.id,
-    new SwingRedirect(rig.bladeHeel.matrixWorld, blade.velocity, blade.bodyRate, gait.spin, -sword.side));
+  if (!Redirecting.has(f)) {
+    Redirecting.add(f);
+    beginRedirect(Redirecting, f, rig.bladeHeel.matrixWorld, Sword.turn.velocity.at(f), Sword.turn.bodyRate[f], Gait.spin[f], -Sword.side[f]);
+  }
   if (turn) {
-    redirect.turnWithBody(f.yaw, turn, !!heldTurn);
-    f.footwork.steps.beginPivot(rig.root, f.boots, turn);
-  } else redirect.aim(toward, sword.side);
+    turnRedirect(Redirecting, f, Facing.yaw[f], turn, !!heldTurn);
+    beginPivot(Footwork.steps, f, rig.root, rig.feet, turn);
+  } else aimRedirect(Redirecting, f, toward, Sword.side[f]);
   setStrikeHeading(f, toward);
-  sword.spinTravel = 0;
+  Sword.spinTravel[f] = 0;
 }
-function redirectStrike(f: Fighter, toward: number | undefined) {
-  const { sword, stroke, redirect, wheel, swing } = f;
-  if (!f.gait.slash || !stroke || stroke.unwinding || f.leap || f.special || f.offBalance || toward === undefined) return false;
-  sword.stroke.begin(toward);
-  if (wheel) {
-    wheel.link(toward);
+function redirectStrike(f: Entity, toward: number | undefined) {
+  const redirect = Redirecting.has(f), swing = swingOf(f);
+  if (!Footwork.active[f] || swing < 0 || isUnwinding(f) || Leaping.has(f) || Gait.special.of(f) || isOffBalance(f) || toward === undefined) return false;
+  beginAim(Sword.stroke, f, toward);
+  if (Wheeling.has(f)) {
+    linkWheel(Wheeling, f, toward);
     setStrikeHeading(f, toward);
     return true;
   }
   // A repeated press at the same target asks for one backhand out of the
   // catch. Another press replaces that intention, even while braking.
-  stroke.returnOnCatch = !redirect?.awaitingCatch && Math.abs(turnTo(sword.aim, toward)) < .09;
-  if (!stroke.returnOnCatch) {
-    const continuing = redirect?.bodyTurn && Math.abs(turnTo(sword.aim, toward)) < .55 && redirect.guideTurn(toward);
+  Swinging.returnOnCatch[f] = Number(!(redirect && redirectAwaitsCatch(Redirecting, f)) && Math.abs(turnTo(Sword.aim[f], toward)) < .09);
+  if (!Swinging.returnOnCatch[f]) {
+    const continuing = redirect && redirectTurnsBody(Redirecting, f) && Math.abs(turnTo(Sword.aim[f], toward)) < .55 && guideRedirect(Redirecting, f, toward);
     if (continuing || (!redirect && swing < spinLock)) setStrikeHeading(f, toward);
     else startRedirect(f, toward);
   }
   return true;
 }
-export function refineAim(f: Fighter, toward: number) {
-  const { sword, stroke, redirect, wheel, swing } = f;
-  if (!stroke || stroke.unwinding || f.whirl || Study.of(arena).frozen) return;
-  if (f.special) {
+export function refineAim(f: Entity, toward: number) {
+  const redirect = Redirecting.has(f), swing = swingOf(f);
+  if (swing < 0 || isUnwinding(f) || Whirling.has(f) || Study.frozen[arena]) return;
+  if (Gait.special.of(f)) {
     if (swing < spinLock) setStrikeHeading(f, toward);
     return;
   }
-  if (!f.gait.slash || f.offBalance || f.leap) return;
-  const aim = sword.stroke, steered = aim.steer(toward);
-  if (wheel) {
+  if (!Footwork.active[f] || isOffBalance(f) || Leaping.has(f)) return;
+  const steered = steerAim(Sword.stroke, f, toward);
+  if (Wheeling.has(f)) {
     // The wheel follows the actual drag through the whole pass. StrokeAim
     // retains the one-turn limit for a single held gesture.
-    const bearing = aim.bodyHeading;
-    wheel.steer(turnTo(sword.aim, bearing));
+    const bearing = aimBodyHeading(Sword.stroke, f);
+    steerWheel(Wheeling, f, turnTo(Sword.aim[f], bearing));
     setStrikeHeading(f, bearing);
     return;
   }
-  if (!sword.spinTravel && !aim.turning && swing < slashArc.end) {
-    const raw = aim.bodyHeading, offset = turnTo(f.yaw, raw);
-    if (Math.abs(offset) > .68 && offset * aim.sweepDirection > 0 && aim.takeTurn()) {
-      stroke.returnOnCatch = false;
+  if (!Sword.spinTravel[f] && !aimTurning(Sword.stroke, f) && swing < slashArc.end) {
+    const raw = aimBodyHeading(Sword.stroke, f), offset = turnTo(Facing.yaw[f], raw);
+    if (Math.abs(offset) > .68 && offset * aimSweepDirection(Sword.stroke, f) > 0 && takeAimTurn(Sword.stroke, f)) {
+      Swinging.returnOnCatch[f] = 0;
       startRedirect(f, raw, offset);
       return;
     }
   }
-  if (aim.turning && redirect?.bodyTurn) {
-    if (redirect.guideTurn(aim.bodyHeading)) setStrikeHeading(f, aim.bodyHeading);
-  } else if (redirect ? redirect.steer(steered) : swing < slashDriveStart) {
-    if (sword.spinTravel) sword.spinTravel += turnTo(sword.aim, steered);
+  if (aimTurning(Sword.stroke, f) && redirect && redirectTurnsBody(Redirecting, f)) {
+    if (guideRedirect(Redirecting, f, aimBodyHeading(Sword.stroke, f))) setStrikeHeading(f, aimBodyHeading(Sword.stroke, f));
+  } else if (redirect ? steerRedirect(Redirecting, f, steered) : swing < slashDriveStart) {
+    if (Sword.spinTravel[f]) Sword.spinTravel[f] += turnTo(Sword.aim[f], steered);
     setStrikeHeading(f, steered);
   }
 }
 
 // ---- Strokes
-export function updateAttackTiming(f: Fighter) {
-  const { sword, gait } = f, { entry } = sword, speed = entry.length();
-  const alignment = speed ? (-Math.sin(sword.aim) * entry.x - Math.cos(sword.aim) * entry.y) / speed : 0;
+export function updateAttackTiming(f: Entity) {
+  const entry = Sword.entry.at(f), speed = entry.length();
+  const alignment = speed ? (-Math.sin(Sword.aim[f]) * entry.x - Math.cos(Sword.aim[f]) * entry.y) / speed : 0;
   const next = swingTiming(Math.min(1, speed / sprintSpeed), alignment);
   // Refining aim preserves the amount of windup already animated.
-  sword.time *= next.windup / sword.windup;
-  Object.assign(sword, next);
-  gait.carry = next.carry;
-  gait.brace = next.brace;
+  Sword.time[f] *= next.windup / Sword.windup[f];
+  putRow(Sword, f, next);
+  Gait.carry[f] = next.carry;
+  Gait.brace[f] = next.brace;
 }
-export function beginBladePass(f: Fighter) {
-  const { sword } = f;
-  sword.strike = nextStrike();
-  sword.struck.clear();
-  sword.jostled.clear();
-  sword.headsHit.clear();
-  sword.bossHit = false;
-  sword.trees.clear();
+export function beginBladePass(f: Entity) {
+  Sword.strike[f] = nextStrike();
+  Sword.struck.clear(f);
+  Sword.jostled.clear(f);
+  Sword.headsHit.clear(f);
+  Sword.bossHit[f] = 0;
+  Sword.trees.clear(f);
 }
 // The nearest thing worth swinging at when the player gave no direction.
-function nearestTarget(f: Fighter) {
-  const { at } = f, inReach = (p: Vector3) => withinArmReach(f, p);
-  let best = 3.6 + (f.rig.bladeTip.position.y - greatsword.tip), toward = f.yaw;
-  const target = (livingChimera() ?? livingCentipede())?.aimPoint(at, best, inReach);
+function nearestTarget(f: Entity) {
+  const at = Position.at(f), inReach = (p: Vector3) => withinArmReach(f, p);
+  let best = 3.6 + (rigOf(f).bladeTip.position.y - greatsword.tip), toward = Facing.yaw[f];
+  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach);
   if (target) {
     best = at.distanceTo(target);
     toward = heading(target.x - at.x, target.z - at.z);
   }
   for (const e of living.enemies) {
-    const p = place(e), distance = p.distanceTo(at);
+    const p = Position.at(e), distance = p.distanceTo(at);
     if (distance < best && inReach(p)) {
       best = distance;
       toward = heading(p.x - at.x, p.z - at.z);
@@ -231,92 +244,92 @@ function nearestTarget(f: Fighter) {
   }
   return toward;
 }
-export function strike(f: Fighter, toward?: number): boolean {
-  if (!canAct(f) || f.whirl || f.offBalance || pistolAiming(f)) return false;
-  if (f.swing >= 0) return redirectStrike(f, toward);
-  if (f.bombCast) {
-    if (f.leap || !f.bombCast.released) return false;
+export function strike(f: Entity, toward?: number): boolean {
+  if (!canAct(f) || Whirling.has(f) || isOffBalance(f) || pistolAiming(f)) return false;
+  if (swingOf(f) >= 0) return redirectStrike(f, toward);
+  if (BombCast.has(f)) {
+    if (Leaping.has(f) || !BombCast.released[f]) return false;
     clearBombCast(f);
   }
-  const { sword, gait, memory, velocity, footwork } = f, flying = f.leap;
+  const velocity = Runner.velocity.at(f), flying = Leaping.has(f);
   // A dodge can cancel the previous swing between physics steps.
-  finishWounds(f.id, 0, true);
+  finishWounds(f, 0, true);
   cancelPickup(f);
-  sword.spinStart = f.yaw;
-  Redirecting.remove(f.id);
-  Wheeling.remove(f.id);
-  footwork.active = false;
-  gait.special = flying ? flying.kind === "back" ? "backSlam" : "slam" : now <= memory.slamUntil ? "slam" : undefined;
-  memory.slamUntil = -Infinity;
+  Sword.spinStart[f] = Facing.yaw[f];
+  Redirecting.remove(f);
+  Wheeling.remove(f);
+  Footwork.active[f] = 0;
+  Gait.special.set(f, flying ? Leaping.kind.of(f) === "back" ? "backSlam" : "slam" : now <= LeapMemory.slamUntil[f] ? "slam" : undefined);
+  LeapMemory.slamUntil[f] = -Infinity;
   const aim = toward ?? nearestTarget(f);
   setStrikeHeading(f, aim);
-  sword.stroke.begin(aim);
-  fx.attacked(f.id);
-  const airtime = flying ? Math.max(0, flying.plantTime - flying.elapsed) + flying.arc.remaining() : 0;
-  if (gait.special === "backSlam" && flying && f.belt && now >= f.belt.readyAt) {
-    startBombCast(f, clamp(airtime * .55, .035, .19), sword.aim);
-    gait.special = undefined;
+  beginAim(Sword.stroke, f, aim);
+  fx.attacked(f);
+  const airtime = flying ? Math.max(0, Leaping.plantTime[f] - Leaping.elapsed[f]) + arcRemaining(Leaping.arc, f) : 0;
+  if (Gait.special.of(f) === "backSlam" && flying && BombBelt.has(f) && now >= BombBelt.readyAt[f]) {
+    startBombCast(f, clamp(airtime * .55, .035, .19), Sword.aim[f]);
+    Gait.special.set(f, undefined);
     return true;
   }
-  sword.spinTravel = 0;
-  sword.entry.copy(velocity);
-  sword.time = 0;
+  Sword.spinTravel[f] = 0;
+  Sword.entry.at(f).copy(velocity);
+  Sword.time[f] = 0;
   updateAttackTiming(f);
-  const stroke = Swinging.add(f.id);
-  stroke.rebound = gait.special === "slam" && !flying;
-  sword.slamImpact = false;
-  if (gait.special) {
-    const back = gait.special === "backSlam";
-    sword.carry = 1;
-    sword.brace = 0;
-    sword.damage = lastArc(f).slamDamage;
-    sword.windup = Math.max(back ? .28 : .22, airtime - slamCutLead[gait.special]);
-    sword.cut = back ? .16 : .22;
-    sword.follow = .50;
-    gait.carry = 1;
-    gait.brace = 0;
+  Swinging.add(f, { rebound: Gait.special.of(f) === "slam" && !flying });
+  Sword.slamImpact[f] = 0;
+  if (Gait.special.of(f)) {
+    const back = Gait.special.of(f) === "backSlam";
+    Sword.carry[f] = 1;
+    Sword.brace[f] = 0;
+    Sword.damage[f] = slamDamage(lastArc(f), f);
+    Sword.windup[f] = Math.max(back ? .28 : .22, airtime - slamCutLead[back ? "backSlam" : "slam"]);
+    Sword.cut[f] = back ? .16 : .22;
+    Sword.follow[f] = .50;
+    Gait.carry[f] = 1;
+    Gait.brace[f] = 0;
   } else {
-    if (!f.limited) { sword.turn.velocity.set(0, 0); sword.turn.bodyRate = 0; }
-    footwork.steps.begin(f.boots, gait.phase, sword.entry.length(), sword.side);
-    footwork.active = true;
-    const study = Study.of(arena);
+    if (!Gait.limited[f]) { Sword.turn.velocity.at(f).set(0, 0); Sword.turn.bodyRate[f] = 0; }
+    beginSteps(Footwork.steps, f, rigOf(f).feet, Gait.phase[f], Sword.entry.at(f).length(), Sword.side[f]);
+    Footwork.active[f] = 1;
     // Keep the old orbit only in the dedicated footwork comparison.
-    if (study.wheel) Wheeling.add(f.id, new WheelingStroke(sword.spinStart, sword.aim, sword.side, study.rearStep));
+    if (Study.wheel[arena]) {
+      Wheeling.add(f);
+      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
+    }
   }
-  fx.windup(f.id);
+  fx.windup(f);
   beginBladePass(f);
   return true;
 }
 
 // ---- The gale gloves
-function whirl(f: Fighter, way: number) {
-  const { sword, gait, gloves } = f;
-  if (!canAct(f) || f.whirl || !gloves || gloves.remaining(now) > 0 || pistolAiming(f) || f.leap || f.special || f.bombCast ||
-    f.offBalance || f.giftWalk) return;
-  const spin = Whirling.add(f.id, new Whirlwind(gloves.entry, Math.sign(way) || 1, f.rig.root, f.rage?.attackRate(now)));
+function whirl(f: Entity, way: number) {
+  if (!canAct(f) || Whirling.has(f) || !Gloves.has(f) || glovesRemaining(Gloves, f, now) > 0 || pistolAiming(f) || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) ||
+    isOffBalance(f) || GiftWalk.has(f)) return;
+  Whirling.add(f);
+  beginWhirl(Whirling, f, Gloves.entry, Math.sign(way) || 1, rigOf(f).root, Rage.has(f) ? rageAttackRate(Rage, f, now) : 1);
   pistolCancel(f);
-  if (f.swing < 0) sword.lunge.set(0, 0);
-  finishWounds(f.id, 0, true);
-  f.swing = -1;
-  sword.side = spin.flank;
-  sword.spinTravel = 0;
-  Object.assign(sword, swingTiming(0, 0));
-  gait.carry = gait.brace = 0;
+  if (swingOf(f) < 0) Sword.lunge.at(f).set(0, 0);
+  finishWounds(f, 0, true);
+  setSwing(f, -1);
+  Sword.side[f] = Whirling.flank[f];
+  Sword.spinTravel[f] = 0;
+  putRow(Sword, f, swingTiming(0, 0));
+  Gait.carry[f] = Gait.brace[f] = 0;
   beginBladePass(f);
-  fx.swing(f.id, false, .82, -spin.direction);
+  fx.swing(f, false, .82, -Whirling.direction[f]);
 }
-export function stopWhirl(f: Fighter, dizzy: boolean) {
-  const { whirl: spin, gloves, velocity } = f;
-  if (!spin) return;
-  Whirling.remove(f.id);
-  gloves!.readyAt = now + whirlwindCooldown;
-  f.rig.setWhirlwindBlade(0);
-  if (!dizzy || f.trip || f.heavy) return;
-  const way = spin.direction;
-  direction.set(way * Math.cos(f.yaw), -way * Math.sin(f.yaw)).addScaledVector(velocity, .33).normalize();
-  const steps = DizzyWalk.add(f.id, new DizzySteps(.55 + .065 * velocity.length()));
+export function stopWhirl(f: Entity, dizzy: boolean) {
+  if (!Whirling.has(f)) return;
+  const velocity = Runner.velocity.at(f), way = Whirling.direction[f], rig = rigOf(f);
+  Whirling.remove(f);
+  Gloves.readyAt[f] = now + whirlwindCooldown;
+  setWhirlwindBlade(rig, 0);
+  if (!dizzy || TripSteps.has(f) || HeavySteps.has(f)) return;
+  direction.set(way * Math.cos(Facing.yaw[f]), -way * Math.sin(Facing.yaw[f])).addScaledVector(velocity, .33).normalize();
   const { foot, support } = catchFoot(f, direction);
-  steps.plant(f.rig.root, direction, foot);
-  Staggered.add(f.id, { direction, foot, support, strength: .74, duration: .8 });
+  DizzyWalk.add(f, { drift: .55 + .065 * velocity.length() });
+  plantSteps(DizzyWalk, f, rig.feet, foot, dizzyContacts, t => dizzyDistance(DizzyWalk, f, t), alongLine(rig.root, direction));
+  Staggered.add(f, { direction, foot, support, strength: .74, duration: .8 });
   velocity.multiplyScalar(.28);
 }

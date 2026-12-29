@@ -1,10 +1,12 @@
 import { Vector2 } from "three";
 import type { Controls } from "./input";
 import { pistolAiming } from "./rules/arsenal";
-import type { Fighter } from "./rules/fighter";
+import type { Entity } from "./rules/ecs";
+import { isOffBalance, owns } from "./rules/fighter";
 import { viewFrom, type Act, type Input, type Score, type View } from "./rules/input";
+import { BombCast, Drawing, Gait, GiftWalk, Gloves, Leaping, Position, Whirling } from "./rules/schema";
 import { now } from "./rules/time";
-import { AttackCircle } from "./whirlwind";
+import { AttackCircle, glovesRemaining } from "./whirlwind";
 
 // What the hands need to know about the screen they are playing on.
 export interface Eyes {
@@ -24,7 +26,7 @@ export class Hands {
   pointing?: () => Vector2 | undefined;
   // What the music would like the rules to wait for.
   score?: () => Score | undefined;
-  constructor(private readonly eyes: Eyes, private readonly me: () => Fighter | undefined) {}
+  constructor(private readonly eyes: Eyes, private readonly me: () => Entity | undefined) {}
 
   push(act: Act) {
     // Only the last sample of a drag matters to a tick.
@@ -41,19 +43,21 @@ export class Hands {
   };
   readonly leap = () => this.push({ k: "leap" });
   // A contact can start at center. Only directional input starts the draw.
-  readonly press = () => { if (this.me()?.has("wheellock")) this.push({ k: "press" }); };
+  readonly press = () => { const f = this.me(); if (f && owns(f, "wheellock")) this.push({ k: "press" }); };
   readonly trace = (x: number, y: number, time: number) => {
     const f = this.me();
     if (!f) return;
     // Once a spin starts, all further samples in that hold belong to the gloves.
-    const { whirl } = f;
-    if (whirl) {
-      if (this.circle.sample(x, y, time, -whirl.direction)) this.push({ k: "sustain" });
+    if (Whirling.has(f)) {
+      if (this.circle.sample(x, y, time, -Whirling.direction[f])) this.push({ k: "sustain" });
       return;
     }
-    if (f.has("wheellock")) this.push({ k: "hold", x, y, heading: x * x + y * y > .04 ? this.eyes.heading(x, y) : undefined });
-    if (!f.has("gale-gloves") || pistolAiming(f)) return;
-    if (f.gloves!.remaining(now) > 0 || f.leap || f.special || f.bombCast || f.offBalance || f.giftWalk) { this.circle.reset(); return; }
+    if (owns(f, "wheellock")) this.push({ k: "hold", x, y, heading: x * x + y * y > .04 ? this.eyes.heading(x, y) : undefined });
+    if (!owns(f, "gale-gloves") || pistolAiming(f)) return;
+    if (glovesRemaining(Gloves, f, now) > 0 || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) || isOffBalance(f) || GiftWalk.has(f)) {
+      this.circle.reset();
+      return;
+    }
     const direction = this.circle.sample(x, y, time);
     if (direction) this.push({ k: "whirl", way: -direction });
   };
@@ -71,11 +75,11 @@ export class Hands {
     this.acts = [];
     let sight: number | undefined;
     // The bearing changes with every step, and only a drawn pistol follows it.
-    if (f?.pistol) {
+    if (f && Drawing.has(f)) {
       const mouse = this.pointing?.(), at = mouse ?? controls.blade;
       if (at.lengthSq() > (mouse ? 64 : .04)) sight = this.eyes.heading(at.x, at.y);
     }
     return { x: x * c + y * s, z: y * c - x * s, jump: controls.jumpHeld, ...(sight !== undefined && { sight }),
-      ...(f && { view: viewFrom(this.eyes.view(), f.at) }), acts, ...(score && { score }) };
+      ...(f && { view: viewFrom(this.eyes.view(), Position.at(f)) }), acts, ...(score && { score }) };
   }
 }

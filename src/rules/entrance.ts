@@ -1,8 +1,8 @@
-import { Frustum, MathUtils, Matrix4, Vector3, type PerspectiveCamera } from "three";
-import { everyFighter } from "./fighter";
+import { Frustum, MathUtils, Matrix4, type PerspectiveCamera, Vector3 } from "three";
+import { everyFighter, isStanding } from "./fighter";
 import { cameraOf, viewOf } from "./input";
 import { roll } from "./luck";
-import { arena } from "./schema";
+import { arena, Position, seatOf } from "./schema";
 import { wood } from "./wood";
 
 const combined = new Matrix4(), view = new Frustum();
@@ -12,9 +12,9 @@ export const readView = (camera: PerspectiveCamera, out = view) =>
 // Where a boss walks in from: just outside every player's view, down an open
 // lane if there is one. Returns the way it faces.
 export function bossEntrance(entry: Vector3, radius: number, minDistance: number, lanes = true) {
-  const fighters = [...everyFighter()], lead = fighters.find(f => f.standing) ?? fighters[0];
-  const origin = lead.at.clone().setY(0), { yaw } = viewOf(lead.seat);
-  const views = fighters.map(f => readView(cameraOf(f.seat), new Frustum()));
+  const fighters = everyFighter(), lead = fighters.find(isStanding) ?? fighters[0];
+  const origin = Position.at(lead).clone().setY(0), { yaw } = viewOf(seatOf(lead));
+  const views = fighters.map(f => readView(cameraOf(seatOf(f)), new Frustum()));
   const flank = roll(arena) < .5 ? 1 : -1, direction = new Vector3();
   let nearest = Infinity, bestCost = Infinity, heading = yaw;
   // Find where the entire boss clears a frustum plane on each approach.

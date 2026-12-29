@@ -1,6 +1,7 @@
 import { gameplayFar } from "../bossCamera";
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
-import { Companion, fighterAt, place, Seeing, type GiftId } from "./schema";
+import { putRow } from "./columns";
+import { Companion, fighterAt, Position, Seeing, type GiftId } from "./schema";
 
 // All that a player can do to a game. Everything else follows from the rules.
 //
@@ -101,15 +102,16 @@ export function viewOf(seat: number): View {
   // A companion has no screen of its own. New enemies come from beyond its partner's.
   if (Companion.has(fighterAt(seat))) seat = 1 - seat;
   asked[seat] = true;
-  const { eye, look, fov, aspect, yaw } = Seeing.of(fighterAt(seat)), { x, z } = place(fighterAt(seat));
-  return { eye: [x + eye.x, eye.y, z + eye.z], look: [x + look.x, look.y, z + look.z], fov, aspect, yaw };
+  const f = fighterAt(seat), { eye, look } = Seeing, x = Position.x[f], z = Position.z[f];
+  return { eye: [x + eye.x[f], eye.y[f], z + eye.z[f]], look: [x + look.x[f], look.y[f], z + look.z[f]],
+    fov: Seeing.fov[f], aspect: Seeing.aspect[f], yaw: Seeing.yaw[f] };
 }
-export function see(seat: number, { eye, look, fov, aspect, yaw }: View) {
-  const row = Seeing.get(fighterAt(seat));
-  if (!row) return;
-  row.eye.set(...eye);
-  row.look.set(...look);
-  row.fov = fov; row.aspect = aspect; row.yaw = yaw;
+export function see(seat: number, { eye, look, ...lens }: View) {
+  const f = fighterAt(seat);
+  if (!Seeing.has(f)) return;
+  putRow(Seeing, f, lens);
+  Seeing.eye.at(f).set(...eye);
+  Seeing.look.at(f).set(...look);
 }
 
 // The input of each seat for the tick being played.

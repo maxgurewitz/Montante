@@ -331,10 +331,7 @@ export class Handover {
 
   // Their hands are free again, with the gift or without it.
   finish(owned:boolean){
-    if(this.fitting){
-      this.fitting.finish(owned);
-      this.hero.restoreSwordHand();
-    }
+    this.fitting?.finish(owned);
     if(!owned)this.stage.layBack(this.slot);
   }
 }

@@ -1,5 +1,11 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
-import { heroJoints, StanceRow } from "../rules/schema";
+import type { Figure } from "../figures";
+import { heroJoints } from "../humanFit";
+import { copyRow, group, table } from "../rules/columns";
+import type { Entity } from "../rules/ecs";
+import { Facing, Position, Stance } from "../rules/schema";
+import { poseSize, readPose, type Bones } from "../skeleton";
+import { type Stance as OneStance, stance, takeStance } from "../swordsmanPose";
 
 // The game moves in ticks and the screen in frames. What is drawn lies between
 // the last two ticks, so motion stays smooth at any refresh rate.
@@ -13,6 +19,7 @@ const stride = 7;
 // Farther than this is not a correction, but another place.
 const farthest = 2.5;
 const p = new Vector3(), e = new Vector3(), q = new Quaternion(), r = new Quaternion(), was = new Quaternion();
+const at = new Vector3(), turn = new Quaternion();
 const up = new Vector3(0, 1, 0);
 const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 // A pose brings an upright body's turn back as a quaternion. Give its root a
@@ -121,67 +128,71 @@ abstract class JointTrack {
   }
 }
 
-// ---- A creature: the transforms of all its joints
+// ---- A creature: the rows of all its joints
+const lookSize = poseSize - stride, shownAt = lookSize - 1;
 export class PoseTrack extends JointTrack {
-  // How each joint is stretched, and whether it shows.
-  private lastLook = new Float64Array(this.count * 4);
-  private look = new Float64Array(this.count * 4);
+  // The rest of each row: how it is stretched and swollen, and whether it shows.
+  private lastLook = new Float64Array(this.count * lookSize);
+  private look = new Float64Array(this.count * lookSize);
+  private readonly numbers = new Float64Array(this.count * poseSize);
   protected swap() { [this.lastLook, this.look] = [this.look, this.lastLook]; }
   protected start() { this.lastLook.set(this.look); }
 
-  take(joints: readonly Object3D[]) {
-    const { look } = this;
-    for (let i = 0, k = 0; i < joints.length; i++, k += 4) {
-      const { position, quaternion, scale, visible } = joints[i];
-      this.write(i, position, quaternion);
-      scale.toArray(look, k);
-      look[k + 3] = Number(visible);
+  take(bones: Bones) {
+    const { look } = this, numbers = readPose(bones, this.numbers);
+    for (let i = 0, k = 0; i < this.count; i++, k += poseSize) {
+      this.write(i, at.fromArray(numbers, k), turn.fromArray(numbers, k + 3));
+      for (let j = 0; j < lookSize; j++) look[i * lookSize + j] = numbers[k + stride + j];
     }
     this.taken();
   }
-  // Pose the copy on the screen, which has the same joints in the same order.
-  lay(joints: readonly Object3D[], t: number) {
+  // The pose at a moment between the two ticks, for a model on the screen.
+  // Undefined until there has been one.
+  lay(t: number) {
     if (!this.posed) return;
-    const { lastLook, look, moved } = this;
-    for (let i = 0, k = 0; i < joints.length; i++, k += 4) {
-      const { position, quaternion, scale } = joints[i], seen = lastLook[k + 3] > 0, shows = moved ? look[k + 3] > 0 : seen;
+    const { lastLook, look, moved, numbers } = this;
+    for (let i = 0, k = 0, n = 0; i < this.count; i++, k += poseSize, n += lookSize) {
+      const seen = lastLook[n + shownAt] > 0, shows = moved ? look[n + shownAt] > 0 : seen;
       // A part that has just come into view has nothing to move from.
       const u = !moved ? 0 : shows && !seen ? 1 : t;
-      this.read(i, u, position, quaternion);
-      scale.set(lerp(lastLook[k], look[k], u), lerp(lastLook[k + 1], look[k + 1], u), lerp(lastLook[k + 2], look[k + 2], u));
-      joints[i].visible = shows;
+      this.read(i, u, at, turn);
+      at.toArray(numbers, k);
+      turn.toArray(numbers, k + 3);
+      for (let j = 0; j < shownAt; j++) numbers[k + stride + j] = lerp(lastLook[n + j], look[n + j], u);
+      numbers[k + poseSize - 1] = Number(shows);
     }
+    return numbers;
   }
 }
 
-// ---- A fighter: the columns of the skeleton, with the root before them
-type Rig = { readonly root: Object3D; takeStance(stance: StanceRow): void };
+// ---- A fighter: their row of the skeleton's columns, with the root before it
+const oneStance = (): OneStance => table(group(stance), 1);
 // Everything in a stance but the joints.
-function blendGrip(a: StanceRow, b: StanceRow, t: number, out: StanceRow) {
-  out.bladeLength = lerp(a.bladeLength, b.bladeLength, t);
+function blendGrip(a: OneStance, b: OneStance, t: number, out: OneStance) {
+  out.bladeLength[0] = lerp(a.bladeLength[0], b.bladeLength[0], t);
   for (let i = 0; i < 2; i++) {
-    out.gripTurns[i].slerpQuaternions(a.gripTurns[i], b.gripTurns[i], t);
+    out.gripTurns.at(i).slerpQuaternions(a.gripTurns.at(i), b.gripTurns.at(i), t);
     out.gripRolls[i] = a.gripRolls[i] + turnBy(a.gripRolls[i], b.gripRolls[i]) * t;
-    out.swivels[i].pole.lerpVectors(a.swivels[i].pole, b.swivels[i].pole, t);
-    out.swivels[i].grip.slerpQuaternions(a.swivels[i].grip, b.swivels[i].grip, t);
-    out.swivels[i].opening = lerp(a.swivels[i].opening, b.swivels[i].opening, t);
+    out.swivels.pole.at(i).lerpVectors(a.swivels.pole.at(i), b.swivels.pole.at(i), t);
+    out.swivels.grip.at(i).slerpQuaternions(a.swivels.grip.at(i), b.swivels.grip.at(i), t);
+    out.swivels.opening[i] = lerp(a.swivels.opening[i], b.swivels.opening[i], t);
   }
-  out.armTime = b.armTime;
-  out.armStep = b.armStep;
+  out.armTime[0] = b.armTime[0];
+  out.armStep[0] = b.armStep[0];
 }
 const facing = new Quaternion();
 export class StanceTrack extends JointTrack {
-  private last = new StanceRow();
-  private stance = new StanceRow();
-  private readonly shown = new StanceRow();
+  private last = oneStance();
+  private stance = oneStance();
   constructor() { super(1 + heroJoints); }
   protected swap() { [this.last, this.stance] = [this.stance, this.last]; }
-  protected start() { blendGrip(this.stance, this.stance, 0, this.last); }
+  protected start() { copyRow(this.last, 0, this.stance, 0); }
 
-  take(at: Vector3, yaw: number, stance: StanceRow) {
-    this.write(0, at, facing.setFromAxisAngle(up, yaw));
-    for (let i = 0; i < heroJoints; i++) this.write(i + 1, stance.joints[i].at, stance.joints[i].turn);
-    blendGrip(stance, stance, 0, this.stance);
+  take(f: Entity) {
+    const { joints } = Stance;
+    this.write(0, Position.at(f), facing.setFromAxisAngle(up, Facing.yaw[f]));
+    for (let i = 0; i < heroJoints; i++) this.write(i + 1, joints.at.at(f * heroJoints + i), joints.turn.at(f * heroJoints + i));
+    copyRow(this.stance, 0, Stance, f);
     this.taken();
   }
   // Where they stand and which way they face, whoever poses the rest.
@@ -190,13 +201,14 @@ export class StanceTrack extends JointTrack {
     this.read(0, t, root.position, root.quaternion);
     upright(root);
   }
-  lay(rig: Rig, t: number) {
+  lay(figure: Figure, t: number) {
     if (!this.posed) return;
-    const { last, stance, shown } = this;
-    this.place(rig.root, t);
-    for (let i = 0; i < heroJoints; i++) this.read(i + 1, t, shown.joints[i].at, shown.joints[i].turn);
+    const { last, stance } = this, hero = figure.hero!, shown = hero.stance;
+    this.place(figure.root, t);
+    for (let i = 0; i < heroJoints; i++) this.read(i + 1, t, shown.joints.at.at(i), shown.joints.turn.at(i));
     if (this.moved) blendGrip(last, stance, t, shown);
     else blendGrip(last, last, 0, shown);
-    rig.takeStance(shown);
+    takeStance(hero);
+    figure.wear();
   }
 }

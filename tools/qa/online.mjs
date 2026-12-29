@@ -48,13 +48,13 @@ const watch = `
     if(mode!=="playing"||farewell||dawn)return;
     session.game.enter();
     stage.camera.updateMatrixWorld();
-    const run=rules.Run.of(rules.arena), {tick}=rules.Clock.of(rules.arena);
+    const { arena, Clock, Enemy, Position, Run, Wave } = rules, tick=Clock.tick[arena];
     for(const e of rules.living.enemies.list()){
-      const {x,z}=rules.place(e),{form,variant}=rules.Enemy.of(e),{size}=bestiary[form],id=[run.seed,serial(e),form,variant].join(":"), was=known.get(id);
+      const {x,z}=Position.at(e),form=Enemy.form[e],{size}=bestiary[form],id=[Run.seed[arena],serial(e),form,Enemy.variant[e]].join(":"), was=known.get(id);
       known.set(id,[x,z]);
       if(was&&Math.hypot(was[0]-x,was[1]-z)<4)continue;
       const mine=cameraOf(session.seat??0), {position:c}=stage.camera, {position:r}=mine;
-      spawns.push({outside:outside(stage.camera,x,z,size),told:outside(mine,x,z,size),jumped:!!was,form,tick,wave:rules.Wave.of(rules.arena).number,at:[round(x),round(z)],
+      spawns.push({outside:outside(stage.camera,x,z,size),told:outside(mine,x,z,size),jumped:!!was,form,tick,wave:Wave.number[arena],at:[round(x),round(z)],
         eye:[c.x,c.y,c.z].map(round),toldEye:[r.x,r.y,r.z].map(round),aspect:[round(stage.camera.aspect),round(mine.aspect)]});
     }
   };

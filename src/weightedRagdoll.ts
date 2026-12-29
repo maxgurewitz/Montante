@@ -17,7 +17,7 @@ const releaseTime={small:.055,medium:.112,large:.205,boss:.28};
 // a point back through the bone also captures rotation and airborne motion.
 export class PoseHistory {
   private frames=new WeakMap<Object3D,{now:Matrix4; before:Matrix4; dt:number}>();
-  sample(actor:{root:Object3D; bones:{node:Object3D}[]},dt:number){
+  sample(actor:{readonly root:Object3D; readonly bones:readonly {readonly node:Object3D}[]},dt:number){
     if(dt<.0001)return;
     actor.root.updateMatrixWorld(true);
     for(const {node} of actor.bones){

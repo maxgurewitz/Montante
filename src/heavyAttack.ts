@@ -1,7 +1,8 @@
-import { MathUtils, Vector3, type Object3D } from "three";
+import { MathUtils, Vector3 } from "three";
 import { enemyWindupScale } from "./bestiary";
-import { StumbleSteps } from "./stumble";
-import { extend, num, vec3 } from "./rules/columns";
+import { StumbleSteps, stumbleSteps } from "./stumble";
+import { type Columns, num, vec3 } from "./rules/columns";
+import { HeroRig } from "./swordsmanPose";
 
 export interface StaggerImpact {
   knockback: number;
@@ -56,23 +57,20 @@ export function advanceAttack(phase: number, dt: number, duration: number, relea
 
 const up = new Vector3(0, 1, 0);
 
-const heavySteps = [.135, .30, .49, .70, .88];
-export class HeavyStumble extends extend(StumbleSteps, { blade: vec3(), grip: vec3(), knockback: num(), recovery: num() }) {
-  get contacts() { return heavySteps; }
-  get stepHeight() { return .22; }
+export const heavyContacts = [.135, .30, .49, .70, .88], heavyStepHeight = .22;
+export const heavyStumble = { ...stumbleSteps, blade: vec3(), grip: vec3(), knockback: num(), recovery: num() };
+export type HeavyStumble = Columns<typeof heavyStumble>;
 
-  constructor(attack: StaggerImpact, tip: Object3D, heel: Object3D, root: Object3D) {
-    super();
-    this.knockback = attack.knockback;
-    this.recovery = attack.recovery;
-    const hand = heel.parent!;
-    this.blade.subVectors(tip.getWorldPosition(new Vector3()), heel.getWorldPosition(new Vector3()))
-      .normalize().applyAxisAngle(up, -root.rotation.y);
-    root.getObjectByName("spine")!.worldToLocal(hand.getWorldPosition(this.grip));
-  }
+// Remember how the sword was held when the blow came.
+export function beginHeavySteps(steps: HeavyStumble, e: number, attack: StaggerImpact, rig: HeroRig) {
+  steps.knockback[e] = attack.knockback;
+  steps.recovery[e] = attack.recovery;
+  steps.blade.at(e).subVectors(rig.bladeTip.getWorldPosition(new Vector3()), rig.bladeHeel.getWorldPosition(new Vector3()))
+    .normalize().applyAxisAngle(up, -rig.root.rotation.y);
+  rig.spine.worldToLocal(rig.weapon.getWorldPosition(steps.grip.at(e)));
+}
 
-  distance(t: number) {
-    const u = MathUtils.clamp(t / .86, 0, 1);
-    return this.knockback * (1 - (1 - u) ** 1.48);
-  }
+export function heavyDistance(steps: HeavyStumble, e: number, t: number) {
+  const u = MathUtils.clamp(t / .86, 0, 1);
+  return steps.knockback[e] * (1 - (1 - u) ** 1.48);
 }

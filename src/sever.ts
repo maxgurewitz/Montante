@@ -1,6 +1,4 @@
-import { skinCells } from "./skinCells";
 import * as T from "three";
-import type { BladeVolume } from "./swordHitbox";
 
 // The two triangles are one finite patch swept by the live blade this tick.
 export interface Blow {
@@ -42,78 +40,6 @@ export function bladeBlow(
     edgeFraction,
     edgeSide: 0,
   };
-}
-
-const broadSphere = new T.Sphere();
-const broadPoint = new T.Vector3();
-const cutBounds = new T.Box3();
-
-// Test the swept surface against each posed part in its own ellipsoid space.
-export function bladeContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle, volume?: BladeVolume) {
-  return centerlineContact(mesh, a, b) ?? volume?.skinContact(mesh);
-}
-
-function centerlineContact(mesh: T.Mesh, a: T.Triangle, b: T.Triangle) {
-  broadSphere
-    .copy(mesh.geometry.boundingSphere!)
-    .applyMatrix4(mesh.matrixWorld);
-  if (
-    [a, b].every(
-      (tri) =>
-        tri
-          .closestPointToPoint(broadSphere.center, broadPoint)
-          .distanceToSquared(broadSphere.center) >
-        broadSphere.radius ** 2,
-    )
-  )
-    return;
-  const bounds = mesh.geometry.boundingBox!;
-  const center = bounds.getCenter(new T.Vector3());
-  const radius = bounds.getSize(new T.Vector3()).multiplyScalar(0.5);
-  const inverse = mesh.matrixWorld.clone().invert();
-  const unit = (p: T.Vector3) =>
-    p.clone().applyMatrix4(inverse).sub(center).divide(radius);
-  const origin = new T.Vector3();
-  for (const tri of [a, b]) {
-    const scaled = new T.Triangle(unit(tri.a), unit(tri.b), unit(tri.c));
-    const nearest = scaled.closestPointToPoint(origin, new T.Vector3());
-    const depth = 1 - nearest.length();
-    if (depth <= 0) continue;
-    const local = new T.Triangle(
-      tri.a.clone().applyMatrix4(inverse),
-      tri.b.clone().applyMatrix4(inverse),
-      tri.c.clone().applyMatrix4(inverse),
-    );
-    const samples = mesh.geometry.getAttribute("center");
-    const p = new T.Vector3(),
-      onBlade = new T.Vector3();
-    // Reject contacts in the empty corners of a horn, tapered limb or tail.
-    // A deep internal contact may already lie beneath the sampled skin.
-    let touched = depth > 0.58;
-    if (!touched) {
-      cutBounds.setFromPoints([local.a, local.b, local.c]).expandByScalar(.055);
-      const onEdge = (i: number) => {
-        p.fromBufferAttribute(samples, i);
-        return cutBounds.containsPoint(p) &&
-          local.closestPointToPoint(p, onBlade).distanceToSquared(p) < .055 ** 2;
-      };
-      const cells = skinCells(mesh.geometry);
-      if (cells) {
-        touched = cells.some(cell => cell.bounds.intersectsBox(cutBounds) &&
-          cell.indices.some(i => i % 2 === 0 && onEdge(i)));
-      } else {
-        for (let i = 0; !touched && i < samples.count; i += 2) touched = onEdge(i);
-      }
-    }
-    if (touched)
-      return {
-        point: nearest
-          .multiply(radius)
-          .add(center)
-          .applyMatrix4(mesh.matrixWorld),
-        depth,
-      };
-  }
 }
 
 // The held geometry remains shared. Only a cut part needs two materials

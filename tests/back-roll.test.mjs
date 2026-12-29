@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Vector2, Vector3 } from "three";
 import { createServer } from "vite";
+import { openColumns } from "./columns.support.mjs";
 
 let server, Figure, PlayerKnockdown, heavyAttacks, rollWindow, rollDuration, rollPlants;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure}=await server.ssrLoadModule("/src/figures.ts"));
-  ({PlayerKnockdown,rollWindow,rollDuration,rollPlants}=await server.ssrLoadModule("/src/playerKnockdown.ts"));
+  ({rollWindow,rollDuration,rollPlants}=await server.ssrLoadModule("/src/playerKnockdown.ts"));
+  ({PlayerKnockdown}=await openColumns(path=>server.ssrLoadModule(path)));
   ({heavyAttacks}=await server.ssrLoadModule("/src/heavyAttack.ts"));
 });
 after(()=>server?.close());

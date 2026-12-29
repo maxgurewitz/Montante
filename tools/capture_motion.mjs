@@ -16,13 +16,15 @@ const server = await createServer({
       if (id !== root + "src/main.ts") return;
       return code + `
 import { sampleWheel } from "/tools/sample_wheel.mjs";
+import { Runner } from "/src/rules/schema.ts";
+import { recallStance, rigOf, setYaw, swingOf } from "/src/rules/fighter.ts";
 export async function recordWheel() {
   await combatReady;
   const { renderer, camera } = stage;
   renderer.setAnimationLoop(null);
   startRun("footwork");
   const f = show.me, start = new Vector3(7.5, 0, 8);
-  change(() => { f.at.copy(start); f.run.before.copy(start); f.yaw = 0; });
+  change(() => { Position.at(f).copy(start); Runner.before.at(f).copy(start); setYaw(f, 0); });
   cameraman.place(start, 0);
   camera.position.copy(start).add(new Vector3(0, 8, 7));
   camera.lookAt(start);
@@ -30,11 +32,11 @@ export async function recordWheel() {
   // The study steps at 120 Hz and the game at 60. The rules' own skeleton is
   // what a blade is judged by, so sample that.
   // The camera stands still, but the stick aims from wherever the feet are.
-  const play = () => { session.advance(show.read()); f.recall(); cameraman.take(0, f.at); };
+  const play = () => { session.advance(show.read()); recallStance(f); cameraman.take(0, Position.at(f)); };
   let half = false;
   const tick = () => { if (half) play(); half = !half; };
   for (let i = 0; i < 3; i++) play();
-  return sampleWheel(f.rig, start, camera, tick, hands.strike, () => f.swing);
+  return sampleWheel(rigOf(f), start, camera, tick, hands.strike, () => swingOf(f));
 }`;
     },
   }],

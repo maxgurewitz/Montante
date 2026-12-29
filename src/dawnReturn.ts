@@ -1,4 +1,4 @@
-import { Euler, FramebufferTexture, Group, MathUtils, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
+import { Euler, FramebufferTexture, MathUtils, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { approachDistance, type Landing } from "./worldSeed";
 import type { Figure } from "./figures";
@@ -65,12 +65,11 @@ export class DawnReturn {
   private readonly target:Vector3;
   private readonly initialYaw:number;
   private readonly bearing:number;
-  private readonly rest=new Group();
   private readonly startZoom:number;
   private readonly arms;
   private readonly arc=new Euler();
   private readonly turn=new Quaternion();
-  private readonly rootTurn=new Quaternion();
+  private readonly armTurn=new Quaternion();
   private readonly at=new Vector3();
   private readonly pose:RunPose={phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0};
   private readonly dock;
@@ -196,16 +195,13 @@ export class DawnReturn {
       }
     }
     // Keep the actual weapon fixed in world space until fingers close.
-    // Preserve its local wrist offset, which the next IK solve also uses.
     const hold=1-ease(t,liftAt,liftAt+.28);
     if(hold>0) {
-      const blade=hero.bladeTip.parent!;
+      const blade=hero.bladeTip.parent!, arm=blade.parent!;
       const wrist=blade.getWorldPosition(this.at).lerp(this.grip,hold);
       blade.getWorldQuaternion(this.turn).slerp(this.rotation,hold);
-      if(!this.rest.parent)hero.root.add(this.rest);
-      this.rest.position.copy(hero.root.worldToLocal(wrist)).sub(blade.position);
-      this.rest.add(blade);
-      blade.quaternion.copy(hero.root.getWorldQuaternion(this.rootTurn).invert()).multiply(this.turn);
+      blade.position.copy(arm.worldToLocal(wrist));
+      blade.quaternion.copy(arm.getWorldQuaternion(this.armTurn).invert()).multiply(this.turn);
     }
   }
 
@@ -235,11 +231,5 @@ export class DawnReturn {
     camera.lookAt(target);
   }
 
-  dispose(){
-    this.dropStill();
-    if(this.rest.parent){
-      this.hero.restoreSwordHand();
-      this.rest.removeFromParent();
-    }
-  }
+  dispose(){this.dropStill();}
 }

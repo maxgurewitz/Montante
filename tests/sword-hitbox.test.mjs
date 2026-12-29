@@ -2,15 +2,18 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Box3, BufferGeometry, Float32BufferAttribute, Matrix4, Mesh, Plane, Sphere, Texture, TextureLoader, Triangle, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
+import { surfaceOf } from "./columns.support.mjs";
 
-let server, SwordHitbox, BladeSweepPath, BladeVolume, swordContactInterval, bladeLength, bladeContact, ramContact, trunkContact;
+let server, SwordHitbox, BladeSweepPath, BladeVolume, swordContactInterval, bladeLength, bladeContact, ramContact, trunkContact, skinOf;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   ({ SwordHitbox, BladeVolume, BladeSweepPath } = await server.ssrLoadModule("/src/swordHitbox.ts"));
   ({ swordContactInterval } = await server.ssrLoadModule("/src/motion.ts"));
   ({ bladeLength } = await server.ssrLoadModule("/src/greatsword.ts"));
-  ({ bladeContact } = await server.ssrLoadModule("/src/sever.ts"));
-  ({ ramContact } = await server.ssrLoadModule("/src/chimeraRam.ts"));
+  ({ skinOf } = await server.ssrLoadModule("/src/skeleton.ts"));
+  const { bladeContact: cutSkin } = await server.ssrLoadModule("/src/skin.ts"), { ramContact: cutRam } = await server.ssrLoadModule("/src/chimeraRam.ts");
+  bladeContact = (mesh, ...blade) => cutSkin(surfaceOf(skinOf, mesh), ...blade);
+  ramContact = (mesh, ...blade) => cutRam(surfaceOf(skinOf, mesh), ...blade);
   ({ trunkContact } = await server.ssrLoadModule("/src/trunk.ts"));
 });
 after(() => server?.close());
@@ -211,7 +214,9 @@ test("the fitted Whirlwind blade, its bloodied steel and its hitbox extend and r
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {FighterBlood}=await server.ssrLoadModule("/src/spatter.ts");
+  const {setWhirlwindBlade}=await server.ssrLoadModule("/src/swordsmanPose.ts");
   const hero=new Figure(false,0), blood=new FighterBlood(hero), volume=new SwordHitbox();
+  const spin=weight=>{setWhirlwindBlade(hero.hero,weight);hero.wear();};
   const weapon=hero.bladeHeel.parent;
   const pointAt=ratio=>weapon.localToWorld(new Vector3(.035,hero.bladeHeel.position.y+ratio*bladeLength,0));
   try {
@@ -219,7 +224,7 @@ test("the fitted Whirlwind blade, its bloodied steel and its hitbox extend and r
     const mesh=hero.pointCaster.bones[0].node;
     const stretch=mesh.material.uniforms.bladeStretch;
     for(const weight of [0,.5,1,.5,0]) {
-      hero.setWhirlwindBlade(weight);
+      spin(weight);
       const heel=hero.bladeHeel.getWorldPosition(new Vector3());
       const tip=hero.bladeTip.getWorldPosition(new Vector3());
       const length=1.5*(1+.5*weight)*bladeLength;
@@ -238,7 +243,7 @@ test("the fitted Whirlwind blade, its bloodied steel and its hitbox extend and r
       }
     }
     hero.setSwordPoint(false);
-    hero.setWhirlwindBlade(1);
+    spin(1);
     assert.equal(stretch.value,1);
     assert.ok(!mesh.visible);
     assert.equal(hero.restingBladeLength,bladeLength);
@@ -316,7 +321,7 @@ test("the falling slam sweeps a height-scaled damage core inside the stagger rin
 });
 
 test("indexed skin returns the same hits and wound anchors across a flexed ram collar", async () => {
-  const {prepareSkinCells} = await server.ssrLoadModule("/src/skinCells.ts");
+  const {Skin, bladeContact: cutSkin} = await server.ssrLoadModule("/src/skin.ts"), {ramContact: cutRam} = await server.ssrLoadModule("/src/chimeraRam.ts");
   const {EnemyWounds} = await server.ssrLoadModule("/src/enemyWounds.ts");
   const {splatGeometry,splatMesh} = await server.ssrLoadModule("/src/splats.ts");
   const samples = Array.from({length:1024}, (_,i) => {
@@ -324,7 +329,11 @@ test("indexed skin returns the same hits and wound anchors across a flexed ram c
     return {p:[.32*Math.cos(a), y, .34*Math.sin(a)], s:[.025,.025,.025], c:0x463626};
   });
   const mesh=splatMesh(splatGeometry(samples)), indexed=splatMesh(mesh.geometry.clone());
-  prepareSkinCells(indexed.geometry);
+  // The same points in a single box, so that a blade is compared with every one.
+  const whole=new Skin(mesh.geometry.clone()), {min,max}=whole.box;
+  Object.assign(whole,{boxes:Float64Array.of(...min,...max),starts:Uint32Array.of(0,whole.count),order:Uint32Array.from({length:whole.count},(_,i)=>i)});
+  const cells=skinOf(indexed.geometry);
+  assert.ok(cells.cells>1 && whole.cells===1);
   const frames=[-.45,.1,.67].map(a=>new Matrix4().makeRotationZ(a).setPosition(0,.04,a*.28));
   const from=new Matrix4(), to=new Matrix4();
   const wounds=new EnemyWounds(true);
@@ -335,8 +344,8 @@ test("indexed skin returns the same hits and wound anchors across a flexed ram c
     }
     for(const x of [-1.2,-.55,-.31,0,.24,.51,1.2]) {
       const {a,b,volume}=sweep(from.makeTranslation(x,-.3,-.13),to.makeTranslation(x+.03,-.25,.14));
-      for(const query of [m=>volume.skinContact(m),m=>bladeContact(m,a,b,volume),m=>ramContact(m,a,b,frames,volume)]) {
-        const exhaustive=query(mesh), fast=query(indexed);
+      for(const query of [s=>volume.skinContact(s),s=>cutSkin(s,a,b,volume),s=>cutRam(s,a,b,frames,volume)]) {
+        const exhaustive=query({skin:whole,matrixWorld:mesh.matrixWorld}), fast=query({skin:cells,matrixWorld:indexed.matrixWorld});
         assert.deepEqual(fast?.point.toArray(),exhaustive?.point.toArray());
         if(fast) hits++; else misses++;
       }

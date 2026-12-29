@@ -4,6 +4,7 @@ import { meadowDensity, SoilField, soilSampler, stalkHeight } from "../soil";
 import { Oak, treeSpacing } from "../trunk";
 import { returnSite, type Landing } from "../worldSeed";
 import { fixtureOf } from "./fixtures";
+import { readRow } from "./columns";
 import { arena, Run, Study } from "./schema";
 
 // The country the fight is in. All of it follows from the run's seed, so no
@@ -96,7 +97,7 @@ const grassSamples = 24;
 // It takes a while to lay out, so the last few are kept.
 const known: Country[] = [];
 export function land(): Country {
-  const { seed, landing } = Run.of(arena), { campaign, id } = fixtureOf(Study.of(arena).fixture);
+  const seed = Run.seed[arena], landing = Run.landing.on[arena] ? readRow(Run.landing, arena) as Landing : undefined, { campaign, id } = fixtureOf(Study.fixture.of(arena));
   const varied = !!campaign, watered = varied || id === "water";
   if (known[0]?.is(seed, varied, watered, landing)) return known[0];
   const i = known.findIndex(country => country.is(seed, varied, watered, landing));

@@ -3,11 +3,14 @@ import { after, before, test } from "node:test";
 import { Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let rules, ringLeft, pistolStats, Wheellock;
+let rules, ringLeft, pistolStats, Wheellock, Figure, skeletons, poseSwordsman, supportPalm;
 before(async()=>{
   rules=await openRules();
   for(const name of ["moves","arsenal","enemies"])Object.assign(rules,await rules.load(`/src/rules/${name}.ts`));
   ({pistolStats,Wheellock}=await rules.load("/src/wheellock.ts"));
+  ({Figure}=await rules.load("/src/figures.ts"));
+  ({poseSwordsman,supportPalm}=await rules.load("/src/swordsmanPose.ts"));
+  skeletons=await rules.load("/src/skeleton.ts");
   ringLeft=await openRing();
 });
 after(async()=>{await rules?.close();});
@@ -40,20 +43,21 @@ function newRun(gifts,fixture="wheellock"){
   new rules.Game().enter();
   rules.setInputs([rules.idle()]);
   rules.layRun({seed:7,players:1,fixture,gifts});
-  const f=rules.fighterIn(0);
-  f.at.set(0,0,0);
+  const f=rules.fighterAt(0);
+  rules.Position.at(f).set(0,0,0);
   return f;
 }
 // What the keeper brings after a boss to a fighter who owns these gifts.
 function drawRewards(owned){
   const f=newRun([...owned],undefined);
   rules.beginReward(f,v(0,0,-30));
-  return Array.from(f.lift.offers,({gift})=>({id:gift}));
+  const {offers}=rules.Lift, e=rules.liftOf(f);
+  return Array.from({length:offers.count[e]},(_,k)=>({id:offers.gift.of(e*offers.room+k)}));
 }
 // Stands still, with health to spare so that a second hit would show.
 function foe(z,x=0,health=20){
   const e=rules.addEnemy(2,x,z);
-  rules.Health.of(e).left=health;
+  rules.Health.left[e]=health;
   return e;
 }
 // Lets every ball fly on, and tells what they strike in order.
@@ -64,13 +68,19 @@ function stepRounds(dt,hit,wound=assert.fail){
       hit(args[0],{strike,direction:blow.travel});
     }else if(name==="chimeraWound" || name==="centipedeStruck")wound(args[1]);
   });
-  try{rules.stepRounds(dt);}finally{rules.listen();}
+  try{
+    rules.clearHits();
+    rules.stepRounds(dt);
+    rules.woundEnemies();
+    rules.woundCentipede();
+    rules.woundChimera();
+  }finally{rules.listen();}
 }
 // A ball that has left the barrel.
 class PistolRound{
   constructor(origin,direction,limit,strike){
     this.id=rules.spawn(rules.rounds);
-    rules.Position.add(this.id,{at:origin});
+    rules.Position.add(this.id,origin);
     rules.Round.add(this.id,{by:rules.fighterAt(0),direction,limit,strike});
   }
   // Returns whether it flies on.
@@ -123,12 +133,13 @@ test("a shot respects cover and hits the Chimera only once across overlapping pa
 
 test("a shot reaches the low Centipede and cannot hit its new halves again",()=>{
   newRun(["wheellock"]);
-  const actor=rules.raiseCentipede(v(),0), hits=[];
+  rules.raiseCentipede(v(),0);
+  const hits=[];
   const round=new PistolRound(v(0,1.5,4),v(0,-.07,-1),16,23);
   round.advance(5/pistolStats.speed,assert.fail,wound=>hits.push(wound));
   assert.equal(hits.length,1);
-  assert.equal(actor.bodies.length,2);
-  assert.equal(actor.hp,actor.maximum-2);
+  assert.equal(rules.living.crawlers.count,2);
+  assert.equal(rules.centipedeHealth(),rules.centipedeVitality-2);
   round.advance(1,assert.fail,wound=>hits.push(wound));
   assert.equal(hits.length,1);
 });
@@ -151,35 +162,47 @@ test("a diagonal shot doubles its lateral reach without hitting ahead of the bal
 });
 
 // The first fighter's pistol. The player's acts and the rules aim and fire it,
-// and after every step the screen draws it in the same hand.
+// and after every step the screen draws it in the same hand. `palm` puts that
+// hand somewhere, on an arm that is as long as it has to be.
 class Gun{
   now=0;
   block=()=>1;
-  constructor(t){
+  constructor(t,palm){
     this.f=newRun(["wheellock"]);
-    this.hero=this.f.rig;
+    this.palm=palm;
+    // The skeleton that the rules pose, and the fighter on the screen.
+    this.rig=rules.rigOf(this.f);
+    this.rig.bones.rest();
+    this.hero=new Figure(false,0);
+    t.after(()=>this.hero.dispose());
     this.drawn=new Wheellock(this.hero);
     this.drawn.equip();
     t.mock.method(rules.wood,"projectileContact",(...ray)=>this.block(...ray));
-    // Every run has the same fighter, so leave their hip as it was.
-    const hip=this.hero.bones[0].node, parts=hip.children.slice(-2), {position,rotation}=hip.clone(false);
-    t.after(()=>{
-      hip.remove(...parts);
-      hip.position.copy(position);
-      hip.rotation.copy(rotation);
-    });
+  }
+  // The screen takes the pose of the rules.
+  follow(){
+    const {rig,hero}=this, {bones}=hero.hero;
+    if(this.palm){
+      const {position,parent}=rig.forearms[0], to=parent.worldToLocal(this.palm(rig).clone());
+      position.add(to.sub(parent.worldToLocal(supportPalm(rig,v()))));
+    }
+    skeletons.writePose(bones,skeletons.readPose(rig.bones,new Float64Array(bones.joints.length*skeletons.poseSize)));
+    hero.root.position.copy(rig.root.position);
+    hero.root.quaternion.copy(rig.root.quaternion);
+    hero.wear();
+    hero.root.updateMatrixWorld(true);
   }
   get socket(){return this.drawn.socket;}
   get sight(){return this.drawn.sight;}
   get effects(){return this.drawn.effects;}
   at(now){this.now=now;rules.setTime(now*rules.ticksPerSecond);}
   act(act){rules.perform(this.f,act);}
-  draw(){this.drawn.show(this.now,this.f.pistol,this.block);}
+  draw(){this.drawn.show(this.now,rules.Drawing.has(this.f) ? rules.drawOf(this.f) : undefined,this.block);}
 
   press(){
-    const before=this.f.pistol;
+    const before=rules.Drawing.has(this.f);
     this.act({k:"press"});
-    return !before && !!this.f.pistol;
+    return !before && rules.Drawing.has(this.f);
   }
   sampleHold(now,x,y,heading){this.at(now);this.act({k:"hold",x,y,heading});}
   aim(yaw){this.sampleHold(this.now,-Math.sin(yaw),-Math.cos(yaw),yaw);}
@@ -188,7 +211,7 @@ class Gun{
   // Another run begins without it.
   reset(){newRun([]);this.drawn.reset();}
 
-  get holding(){return !!this.f.pistol && !this.f.pistol.released;}
+  get holding(){return rules.Drawing.has(this.f) && !rules.Drawing.released[this.f];}
   get recovering(){return rules.pistolRecovering(this.f);}
   aiming(now){this.at(now);return rules.pistolAiming(this.f);}
   drawRemaining(now){this.at(now);return ringLeft(this.f);}
@@ -203,6 +226,7 @@ class Gun{
   afterPose(now,block,fire){
     this.at(now);
     this.block=block;
+    this.follow();
     let origin;
     rules.listen((name,args)=>{
       if(name!=="shot")return;
@@ -230,10 +254,10 @@ test("either sword guard settles into a straight shoulder-height aim down the ba
   const gun=new Gun(t), {hero}=gun, weapon=gun.socket.children[0];
   for(const side of [-1,1]){
     const yaw=side*.8;
-    hero.root.rotation.y=yaw;
+    rules.setYaw(gun.f,yaw);
     assert.ok(holdDirection(gun,-pistolStats.holdSeconds,yaw));
     const pistol=gun.poseAt(1);
-    hero.animate(1,0,-1,side,0,{phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0,wheelGuard:true,pistol});
+    poseSwordsman(gun.rig,1,0,-1,side,0,{e:gun.f,phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0,wheelGuard:true,pistol});
     gun.afterPose(1,()=>1,assert.fail);
     const shoulder=hero.arms[0].node.getWorldPosition(v());
     const hand=hero.supportPalm(v()), elbow=hero.forearms[0].node.getWorldPosition(v());
@@ -251,11 +275,7 @@ test("either sword guard settles into a straight shoulder-height aim down the ba
   }
 });
 
-function equippedGun(t,supportPalm=p=>p.set(0,1,0)){
-  const gun=new Gun(t);
-  t.mock.method(gun.hero,"supportPalm",supportPalm);
-  return gun;
-}
+const equippedGun=(t,palm=()=>v(0,1,0))=>new Gun(t,palm);
 
 test("the draw needs a continuous two-second hold and never fires on its own",t=>{
   const gun=equippedGun(t);
@@ -355,14 +375,14 @@ test("draw indicator follows the held shot, stays full at aim and clears even on
 });
 
 test("manual aim moves with the shooter, ignores the nearest foe and fires once along the sight",t=>{
-  const gun=equippedGun(t,p=>p.copy(gun.hero.root.position).setY(1));
+  const gun=equippedGun(t,({root})=>root.position.clone().setY(1));
   foe(-.85);
   const across=foe(0,4), far=foe(0,9), hits=[];
   assert.ok(holdDirection(gun,0,0));
   gun.poseAt(5.5);
   gun.afterPose(5.5,()=>1,assert.fail);
   const muzzle=gun.sight.position.clone();
-  gun.hero.root.position.x=1;
+  rules.Position.x[gun.f]=1;
   gun.aim(-Math.PI/2);
   assert.equal(gun.poseAt(6).aim,-Math.PI/2);
   gun.afterPose(6,()=>1,assert.fail);
@@ -403,7 +423,7 @@ test("release during the draw completes the lift and hits at point-blank range",
 });
 
 test("recovery follows the moving belt, seats the pistol, and releases the hand after one second",t=>{
-  const gun=equippedGun(t,p=>p.copy(gun.pose.grip));
+  const gun=equippedGun(t,()=>gun.pose.grip);
   const weapon=gun.socket.children[0];
   let reports=0;
   // A late simulation tick must still give a full second after the actual shot.
@@ -419,7 +439,7 @@ test("recovery follows the moving belt, seats the pistol, and releases the hand 
   assert.equal(holdDirection(gun,fired+.1,0),false);
   frame(.35);
   assert.ok(gun.pose.reach>0 && gun.pose.reach<1);
-  const [{node:hip}]=gun.hero.bones;
+  const {hip}=gun.rig;
   hip.rotation.y=1.2;
   hip.position.set(2,0,3);
   frame(.57);
