@@ -14,8 +14,8 @@ import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
 import type { BloodPigment } from "../enemyWounds";
-import { SeasonTurn, snowLies } from "../season";
-import { Snow } from "../snow";
+import { SeasonTurn, snowLies, winter } from "../season";
+import { Snow, snowfalls } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
@@ -128,9 +128,9 @@ export class Stage {
       }
       this.sound.setMeadow(!!this.meadow);
       this.snow?.dispose();
-      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed, this.ponds?.layout) : undefined;
+      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed, this.snowfall, this.ponds?.layout) : undefined;
       this.ponds?.ice(this.snow?.map);
-      if (this.snow) scene.add(this.snow.root);
+      if (this.snow) scene.add(this.snow.root, this.snow.shed.mesh);
       this.sound.setSnow(this.snow?.depthAt.bind(this.snow), this.ponds?.frozen);
     }
     trees.reset(seed, varied);
@@ -140,11 +140,21 @@ export class Stage {
     this.season.reset(snowy);
   }
 
+  // How much winter there is, one of `snowfalls`.
+  private snowfall = 1;
+  setSnowfall(amount: number) {
+    winter.fall.value = snowfalls[amount].fall;
+    if (amount === this.snowfall) return;
+    this.snowfall = amount;
+    this.snow?.lay(amount);
+  }
+
   // Send the other season out over the land from here.
   turnSeason(at: T.Vector3) {
     if (!this.snow || this.season.running) return;
     this.season.begin(at.x, at.z);
     if (this.season.wintry) this.snow.clear();
+    else this.snow.shed.load(this.trees.slots);
   }
 
   // Bring the land around this spot into view.
@@ -180,8 +190,11 @@ export class Stage {
     if (this.snow && snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
   }
   // Something heavy comes down.
-  dent(at: T.Vector3, radius: number, load: number) {
-    if (this.snow && snowLies(at.x, at.z)) this.snow.round(at.x, at.z, radius, load);
+  // `run` is how far it pushes the snow along (dx, dz).
+  dent(at: T.Vector3, radius: number, load: number, dx = 0, dz = 0, run = 0) {
+    if (!this.snow || !snowLies(at.x, at.z)) return;
+    this.snow.round(at.x, at.z, radius, load);
+    this.snow.pile(at, dx, dz, radius, run);
   }
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {

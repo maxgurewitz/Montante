@@ -9,8 +9,6 @@ export const winter = {
   // spot, the seconds since it began, and 1 when winter comes, -1 when it goes.
   // Zero while nothing changes.
   turn: { value: new Vector4() },
-  // Metres of untrodden snow where it is neither thin nor drifted.
-  depth: { value: .09 },
   // The share of the flakes that are in the air.
   fall: { value: .5 },
 };

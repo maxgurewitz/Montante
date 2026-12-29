@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths, fixtures, fixtureOf;
+let server, snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths, fixtures, fixtureOf;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
-  ({ SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths } = await server.ssrLoadModule("/src/snow.ts"));
+  ({ snowfalls, SnowMap, strips, sheet, mapSize, mapSpan, depthMap, depths } = await server.ssrLoadModule("/src/snow.ts"));
   ({ fixtures, fixtureOf } = await server.ssrLoadModule("/src/rules/fixtures.ts"));
 });
 after(async () => { await server?.close(); });
@@ -81,6 +81,11 @@ test("every land has patches of all three depths and no other, laid out by its s
     assert.ok(map.filter((b, i) => i % 128 && b !== map[i - 1]).length / map.length < .25);
   }
   assert.notDeepEqual(depthMap(1), depthMap(2));
+  // The three amounts of snow differ in how much lies at each depth.
+  const mean = amount => depthMap(7, amount).reduce((sum, b) => sum + b) / 128 ** 2;
+  assert.equal(snowfalls.length, 3);
+  assert.ok(mean(0) < .85 * mean(1) && mean(2) > 1.15 * mean(1));
+  assert.ok([0, 2].every(amount => depthMap(7, amount).every(b => levels.includes(b))));
 });
 
 test("an oak's shadow tells its leaves from its wood, and a blow in winter brings down snow", async () => {
@@ -235,4 +240,19 @@ test("the winter land has ponds under ice, which carries whoever walks there and
   sound.hearIce(at, 4);
   sound.hearIce(at, 5);
   assert.deepEqual(heard, ["iceGroan"]);
+});
+
+test("what slides gathers snow in front of it, the more the longer and the wider it slides", async () => {
+  const { Snow } = await server.ssrLoadModule("/src/snow.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  const snow = Object.create(Snow.prototype), stamped = [];
+  Object.assign(snow, { map: { stamp: (...mark) => stamped.push(mark) } });
+  const heap = (width, run) => {
+    stamped.length = 0;
+    snow.push(new Vector3(), new Vector3(0, 0, .1), width, 1, run);
+    const [kind, , z, , across, length, load] = stamped.find(([kind]) => kind === "pile");
+    assert.ok(kind && z > .1);
+    return across * length * load;
+  };
+  assert.ok(heap(.12, .2) < .5 * heap(.12, 1.2));
+  assert.ok(heap(.08, .8) < .7 * heap(.16, .8));
 });

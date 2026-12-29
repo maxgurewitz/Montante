@@ -92,7 +92,7 @@ export class FighterView {
   private skidding = false;
   // How far the boots have to be dragged through the snow by now.
   private deepness = 0;
-  private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0 }));
+  private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
@@ -289,11 +289,11 @@ export class FighterView {
     for (const [i, boot] of dirt.boots.entries()) {
       const last = ploughs[i], sole = boot.localToWorld(mark.set(0, -.07, -.05)), depth = walking && speed > .4 ? snow.depthAt(sole.x, sole.z) : 0;
       const sunk = depth < .055 ? 0 : clamp((depth - (sole.y - groundY)) / depth, 0, 1);
-      if (sunk < .06) { last.on = false; continue; }
+      if (sunk < .06) { last.on = false; last.run = 0; continue; }
       const moved = Math.hypot(sole.x - last.at.x, sole.z - last.at.z);
       if (last.on && moved < .05) continue;
       if (last.on && moved < .8) {
-        snow.furrow(last.at, sole, .055 + .03 * sunk, .16 + .38 * sunk);
+        snow.push(last.at, sole, .055 + .03 * sunk, .16 + .38 * sunk, last.run += moved);
         if ((last.gone += moved) > .17) {
           last.gone = 0;
           dirt.powder(sole.x, sole.z, velocity.x / speed, velocity.y / speed, .45 * wading(depth) * Math.min(1, speed / sprintSpeed), 3);

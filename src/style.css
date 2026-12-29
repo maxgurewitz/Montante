@@ -615,6 +615,7 @@ small {
 #winter-tools label { display:flex; gap:.4rem; align-items:center; white-space:nowrap; }
 #winter-tools input[type=range] { width:5.5rem; min-width:0; height:34px; }
 #winter-tools button { width:auto; min-width:8.6rem; min-height:34px; margin:0; padding:0 .7rem; background:#3b2f27; border:1px solid #ad916d; color:inherit; font:inherit; letter-spacing:.03em; cursor:pointer; }
+#winter-tools select { min-height:34px; background:#3b2f27; border:1px solid #ad916d; color:inherit; font:inherit; }
 #winter-tools button:disabled { opacity:.55; cursor:default; }
 #winter-tools output { min-width:2.7rem; font-variant-numeric:tabular-nums; }
 #winter-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }

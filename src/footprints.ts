@@ -123,7 +123,11 @@ export class Footprints {
     this.dragEnd.copy(this.dragStart);
     this.dragSlot=this.previousStrip=-1;
     this.dragging=true;
+    this.pushed=0;
   }
+
+  // How far this slide has pushed the snow along.
+  private pushed=0;
 
   endSkid(){ this.dragging=false; this.dragSlot=-1; }
 
@@ -139,7 +143,8 @@ export class Footprints {
     // bends, or after a short run, so the trail can follow a curved slide.
     if(step<.004)return;
     if(this.snow && snowLies(point.x,point.z)){
-      this.snow.furrow(this.dragEnd,point,.10+.05*T.MathUtils.clamp(load,0,1),.9);
+      this.pushed+=step;
+      this.snow.push(this.dragEnd,point,.11+.07*T.MathUtils.clamp(load,0,1),.9,this.pushed);
       this.dragEnd.copy(point);
       return;
     }

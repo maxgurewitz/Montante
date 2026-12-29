@@ -7,7 +7,7 @@ import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave } from "./rules/waves";
-import { winter } from "./season";
+import { snowfalls } from "./snow";
 import type { Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
@@ -22,8 +22,7 @@ export const query = new URLSearchParams(location.search);
 export class StudyTools {
   private scene: Fixture = fixtureOf(undefined);
   private readonly time = input("winter-time");
-  private readonly snowDepth = input("snow-depth");
-  private readonly snowFall = input("snow-fall");
+  private readonly snowfall = el("snowfall") as HTMLSelectElement;
   private readonly enemies = input("winter-enemies");
   private readonly turnSeason = button("season-turn");
   private readonly moment = input("season-moment");
@@ -38,7 +37,8 @@ export class StudyTools {
     const { wheel, lead } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
     this.time.oninput = () => this.applyTime();
-    for (const slider of [this.snowDepth, this.snowFall]) slider.oninput = () => this.applySnow();
+    this.snowfall.replaceChildren(...snowfalls.map(({ label }, i) => new Option(label, String(i))));
+    this.snowfall.onchange = () => { this.snowfall.blur(); this.applySnow(); };
     // The keys belong to the fighter again as soon as a slider is let go.
     this.enemies.onchange = () => {
       this.enemies.blur();
@@ -60,7 +60,7 @@ export class StudyTools {
       if (!season.seconds) stage.turnSeason(show.mine.at);
       season.hold(seconds);
     };
-    for (const slider of [this.time, this.snowDepth, this.snowFall, this.moment]) slider.onpointerup = () => slider.blur();
+    for (const slider of [this.time, this.moment]) slider.onpointerup = () => slider.blur();
     el("winter-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     wheel.onchange = () => this.tell();
     lead.value = String(greatbow.aimLead);
@@ -98,8 +98,7 @@ export class StudyTools {
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
-    this.snowDepth.value = "9";
-    this.snowFall.value = "50";
+    this.snowfall.value = "1";
     this.showTime();
     this.applySnow();
     this.stage.syncLighting();
@@ -126,11 +125,7 @@ export class StudyTools {
     if (this.turnSeason.textContent !== label) this.turnSeason.textContent = label;
     this.turnSeason.disabled = season.running && !season.held;
   }
-  private applySnow() {
-    winter.depth.value = this.snowDepth.valueAsNumber / 100;
-    winter.fall.value = this.snowFall.valueAsNumber / 100;
-    el("snow-depth-value").textContent = this.snowDepth.value + " cm";
-  }
+  private applySnow() { this.stage.setSnowfall(Number(this.snowfall.value)); }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
     el("wheel-setting").hidden = !this.canCompareStyles;

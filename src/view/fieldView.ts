@@ -307,13 +307,14 @@ export class FieldView {
   }
   enemyBrakes(e: Entity, at: T.Vector3, last: boolean) {
     const beast = this.find(e);
+    if (beast) this.stage.dent(at, .22 * beast.fig.root.scale.x, .8, beast.velocity.x, beast.velocity.z, .14 * Math.hypot(beast.velocity.x, beast.velocity.z));
     if (beast && at.distanceTo(this.stage.ears) < 17) this.stage.sound.bullHoof(beast.fig.root.position, last ? .58 : 1);
   }
   enemyLands(e: Entity, at: T.Vector3) {
     const beast = this.find(e), { ponds, sound } = this.stage;
     if (!beast) return;
     const { size } = bestiary[beast.fig.form];
-    this.stage.dent(at, .34 * size, 1);
+    this.stage.dent(at, .34 * size, 1, beast.velocity.x, beast.velocity.z, .10 * Math.hypot(beast.velocity.x, beast.velocity.z));
     if (!ponds?.impact(at, .82 * size, .5 * size)) return;
     this.dirt.pawContact(at, "land", beast.fig.root.rotation.y, 5);
     sound.splash(at, .74 * size);

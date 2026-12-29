@@ -105,7 +105,7 @@ export class FallingLeaves {
       .multiply(new T.Quaternion(rot.getX(index),rot.getY(index),rot.getZ(index),rot.getW(index)));
     const snowy=snowLies(matrix.elements[12],matrix.elements[14]);
     this.powder.value=Number(snowy);
-    if(snowy)size.set(.022+.034*Math.random(),.018+.026*Math.random(),.02);
+    if(snowy)size.setScalar(.022+.05*Math.random()**2);
     const a=Math.random()*Math.PI*2, flex=motion.flex.value;
     const kick=new T.Vector3(local.x*.8+4*(flex.x+flex.z),.2+Math.random()*.6,local.z*.8+4*(flex.y+flex.w))
       .applyMatrix3(new T.Matrix3().setFromMatrix4(matrix));

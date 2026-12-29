@@ -6,6 +6,7 @@ import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
+import { tilePainter } from "./paint";
 import { seasonShader, snowLies, turnArrival, winter } from "./season";
 import { mapSpan, type SnowMap } from "./snow";
 import type { ReturnSite } from "./worldSeed";
@@ -125,13 +126,41 @@ void main(){
   gl_Position=screen;
 }`;
 
+// The seams of the ice repeat after this many metres. How far a spot is from
+// the nearest one, and a number for its plate: large plates, then small ones.
+const crackSpan=19.2;
+const crackShader=/* glsl */`
+vec2 iceHash(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.xx+q.yz)*q.zy);
+}
+vec2 cracks(vec2 p,float n){
+  vec2 cell=floor(p),f=p-cell,to=vec2(0.),own=vec2(0.);
+  float nearest=9.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 g=vec2(i,j),r=g+iceHash(mod(cell+g,n))-f;
+    float d=dot(r,r);
+    if(d<nearest){nearest=d;to=r;own=mod(cell+g,n);}
+  }
+  float edge=9.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 g=vec2(i,j),r=g+iceHash(mod(cell+g,n))-f,across=r-to;
+    if(dot(across,across)>.0001)edge=min(edge,dot(.5*(to+r),normalize(across)));
+  }
+  return vec2(sqrt(clamp(edge,0.,1.)),iceHash(own+7.).x);
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/1024.;
+  gl_FragColor=vec4(cracks(uv*6.,6.),cracks(uv*36.,36.));
+}`;
 const waterFragment=/* glsl */`
 #define FIGURE_MASK
 ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
 ${seasonShader}
-uniform sampler2D atlas,eddies,bedRelief,field,reflections,snowMap;
+uniform sampler2D atlas,eddies,bedRelief,field,reflections,snowMap,iceCracks;
 uniform vec2 mapCenter;
 uniform vec2 center;
 uniform vec3 companion;
@@ -146,69 +175,56 @@ vec2 iceHash(vec2 p){
   return fract((q.xx+q.yz)*q.zy);
 }
 // How far it is to the nearest crack, and a number for the floe inside it.
-vec2 cracks(vec2 p){
-  vec2 cell=floor(p),f=p-cell,to=vec2(0.),own=vec2(0.);
-  float nearest=9.;
-  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-    vec2 g=vec2(i,j),r=g+iceHash(cell+g)-f;
-    float d=dot(r,r);
-    if(d<nearest){nearest=d;to=r;own=cell+g;}
+// Ice lies on the water as a clear sheet, and all that is in the water shows
+// through it. How far each spot has come, from open to closed (x) and from a
+// bare skin to thick and cracked (y), and how fresh its crystals are (z).
+vec3 iceGrowth(vec2 p,float depth,vec4 sediment,vec2 wide,vec2 small){
+  if(seasonTurn.w==0.)return vec3(1.,1.,0.);
+  float age=seasonAge(p), seam=wide.x/.31, hair=small.x/1.9;
+  if(seasonTurn.w>0.){
+    // Needles shoot out from the bank, and from the middle of every plate, each
+    // plate along a grain of its own. The plates meet last where the seams stay.
+    float turn=6.283*wide.y, c=cos(turn), s=sin(turn);
+    vec2 grain=vec2(c*p.x+s*p.y,c*p.y-s*p.x), cross60=vec2(.5*grain.x+.866*grain.y,.5*grain.y-.866*grain.x);
+    float needle=max(texture2D(eddies,grain*vec2(.055,.85)).r,texture2D(eddies,cross60*vec2(.07,1.05)+.37).g);
+    float feather=texture2D(eddies,grain*vec2(.5,2.6)).r;
+    float comes=.62+1.05*min(depth,1.)-.42*min(1.,seam*.9)-1.5*(needle-.62)-.30*(feather-.5);
+    comes=clamp(comes,.25,1.75);
+    float since=age-comes;
+    return vec3(smoothstep(0.,.10,since),smoothstep(.25,1.5,since),smoothstep(0.,.05,since)*exp(-2.6*max(0.,since))*(.35+.65*smoothstep(.45,.62,feather)));
   }
-  float edge=9.;
-  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-    vec2 g=vec2(i,j),r=g+iceHash(cell+g)-f,across=r-to;
-    if(dot(across,across)>.0001)edge=min(edge,dot(.5*(to+r),normalize(across)));
-  }
-  return vec2(edge,iceHash(own+7.).x);
+  // It goes grey and wet, opens along the seams and breaks into floes, which
+  // shrink until the last of them is gone. The middle opens first.
+  float goes=.55+.45*min(1.,seam/.8)+1.0*min(1.,hair/.19)-.30*min(depth,1.)+.5*(sediment.r-.5);
+  return vec3(1.-smoothstep(goes,goes+.07,age),1.-smoothstep(.0,.9,age),.62*smoothstep(.1,.8,age)+.38*smoothstep(goes-.22,goes,age));
 }
-// Black ice over the dark bottom, cracked and frosted along the bank.
-vec4 iceOver(vec2 p,float depth,float edge,vec4 sediment,vec2 bedX,vec2 bedY){
+vec4 iceOver(vec4 under,vec2 p,float edge,vec2 wide,vec2 small,vec3 grown,vec3 light){
   vec2 warp=texture2D(eddies,p/7.3).rg-.5, fine=texture2D(eddies,p/1.9).rg-.5;
   vec2 q=abs(p-mapCenter);
   vec4 trace=textureLod(snowMap,p/${mapSpan}.,0.)*(1.-smoothstep(${mapSpan / 2 - 3}.,${mapSpan / 2 - 1}.,max(q.x,q.y)));
-  vec3 eye=normalize(cameraPosition-shadowWorld);
-  vec2 wide=cracks(p*.31+.42*warp+.03*fine);
-  vec2 small=cracks(p*1.9+.5*warp+.22*fine);
-  float seam=wide.x/.31, hair=small.x/1.9;
-  // Every floe froze with a slight tilt of its own.
-  vec3 n=normalize(vec3(.05*(wide.y-.5)+.035*fine.x,1.,.05*(fract(wide.y*7.)-.5)+.035*fine.y));
-  vec3 ray=reflect(-eye,n);
-  float direct=projectedKeyVisibility();
-  vec3 light=daylight.ambient+daylight.direct*direct*max(.05,daylight.direction.y);
-  // The bottom shows through, less and less with the depth.
-  vec2 relief=textureGrad(bedRelief,(p-.10*depth*eye.xz)/9.3,bedX,bedY).rg;
-  vec3 below=mix(vec3(.050,.060,.052),vec3(.012,.034,.044),smoothstep(0.,.7,depth));
-  below*=.62+.9*relief.r;
+  float seam=wide.x/.31, hair=small.x/1.9, thick=grown.y;
   // White planes hang down from the cracks into the ice.
-  float veil=.16*exp(-seam*8.)+.05*exp(-hair*26.)*step(.55,small.y);
+  float veil=.10*exp(-seam*9.)+.03*exp(-hair*28.)*step(.55,small.y);
   float seen=smoothstep(-.16,.12,warp.y+.5*fine.x);
-  float line=.62*(.25+.75*seen)*(1.-smoothstep(.006,.022,seam))+.30*seen*(1.-smoothstep(.002,.011,hair))*step(.55,small.y);
+  float line=.55*(.2+.8*seen)*(1.-smoothstep(.005,.020,seam))+.24*seen*(1.-smoothstep(.003,.017,hair))*step(.55,small.y);
   // Air that rose from the bottom froze on its way up.
   vec2 cell=floor(p*7.), own=iceHash(cell+91.);
   float bubble=step(.80,own.x)*smoothstep(.52,.72,texture2D(eddies,p/5.1).b+.32*own.y)*
     (1.-smoothstep(.10,.17,length(fract(p*7.)-.3-.4*own)));
-  float frost=1.-smoothstep(.0,.085,edge+.045*fine.x+.02*warp.y);
-  float rime=.10*smoothstep(.1,.42,warp.x+.6*fine.y);
+  float frost=1.-smoothstep(.0,.060,edge+.045*fine.x+.02*warp.y);
+  float rime=.05*smoothstep(.1,.42,warp.x+.6*fine.y);
   // Soles and steel scuff it. A hard blow shatters it white.
-  float scuff=trace.r*(.34+.5*smoothstep(.55,1.,trace.r)*(1.-smoothstep(.0,.05,hair)));
-  float white=clamp(veil+line+.20*bubble+.78*frost+rime+scuff,0.,1.);
-  vec3 color=mix(below,vec3(.27,.325,.375),white)*light;
-  vec3 sky=mix(horizonLight(ray),daylight.zenith,smoothstep(.11,1.12,ray.y));
-  float grazing=1.-max(0.,dot(n,eye)), smoothIce=1.-.75*white;
-  color=mix(color,sky,(.07+.70*pow(grazing,3.6))*smoothIce);
-  if(mirror){
-    vec4 silhouette=texture2D(reflections,screen.xy/screen.w*.5+.5+.012*fine);
-    color=mix(color,silhouette.rgb*light*.40,.55*silhouette.a*smoothIce);
-  }
+  float scuff=trace.r*(.30+.5*smoothstep(.55,1.,trace.r)*(1.-smoothstep(.0,.05,hair)));
+  float white=clamp(thick*(veil+line+.18*bubble+.70*frost+rime+scuff)+.42*grown.z,0.,1.);
+  // The sheet itself takes a little of the light, and gives back a cold tint.
+  vec3 color=mix(under.rgb*mix(vec3(1.),vec3(.66,.90,1.02),thick),vec3(.10,.17,.19)*light,.05+.09*thick);
+  color=mix(color,vec3(.27,.325,.375)*light,white);
   // Blood does not sink in here. It lies on top in a dark, wet film.
   float red=smoothstep(.10,.55,trace.b), teal=smoothstep(.10,.55,trace.a);
   color=mix(color,vec3(.11,.004,.006)*(light+.05),.92*red);
   color=mix(color,vec3(.003,.066,.064)*(light+.05),.92*teal);
-  float sun=max(dot(ray,daylight.direction),0.);
-  color+=daylight.direct*direct*(.10*pow(sun,60.)+1.1*pow(sun,700.))*smoothIce;
-  color+=fairyIrradiance(companion-shadowWorld,n)*(.05+.20*pow(max(0.,dot(ray,normalize(companion-shadowWorld))),40.));
-  if(vigilHalo.z>0.)color+=haloIrradiance(vigilHalo,vigilBend,shadowWorld.xz-vigilHalo.xy,0.)*.06;
-  return vec4(color,smoothstep(-.006,.004,edge));
+  float solid=max(white,.92*max(red,teal));
+  return vec4(color,smoothstep(-.006,.004,edge)*mix(under.a,1.,solid));
 }
 void main(){
   vec2 p=shadowWorld.xz;
@@ -216,20 +232,20 @@ void main(){
   vec4 sediment=texture2D(eddies,p/3.6);
   float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b;
   if(edge<-.006)discard;
-  float depth=basin.g, frozen=0.;
-  vec4 ice=vec4(0.);
-  vec2 bedX=dFdx(p)/9.3, bedY=dFdy(p)/9.3;
+  float depth=basin.g;
+  vec3 grown=vec3(0.);
+  vec2 wide=vec2(0.), small=vec2(0.), tilt=vec2(0.);
+  float open=1.;
   if(snowCover>0.){
-    // It freezes from the bank inwards, and the middle opens first.
-    float age=seasonAge(p)-.35*(sediment.r-.5);
-    frozen=winterPart(age,.5+.9*depth+vec2(0.,.35),1.1-.7*depth+vec2(0.,.35));
-    if(frozen>0.)ice=iceOver(p,depth,edge,sediment,bedX,bedY);
-    if(frozen>=1.){
-      gl_FragColor=ice;
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      return;
-    }
+    vec2 warp=texture2D(eddies,p/7.3).rg-.5, fine=texture2D(eddies,p/1.9).rg-.5;
+    wide=texture2D(iceCracks,(p+1.35*warp+.10*fine)/${crackSpan}).rg;
+    small=texture2D(iceCracks,(p+.27*warp+.12*fine)/${crackSpan}).ba;
+    wide.x*=wide.x; small.x*=small.x;
+    grown=iceGrowth(p,depth,sediment,wide,small);
+    // Every plate froze with a slight tilt of its own.
+    tilt=.05*(vec2(wide.y,fract(wide.y*7.))-.5)+.03*fine;
+    // The water falls still before it freezes, and wakes as the ice breaks up.
+    open=1.-max(grown.x,.8*winterPart(seasonAge(p),vec2(0.,.7),vec2(1.,2.4)));
   }
   // Wind moves along the same prevailing direction as the tall grass.
   vec2 breeze=vec2(.14,-.08)*now;
@@ -241,7 +257,8 @@ void main(){
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
   vec2 ripple=(wake.rg-128./255.)*activeArea;
-  vec2 slope=wind+ripple*.94;
+  ripple*=open;
+  vec2 slope=(wind*open+ripple*.94)+tilt*grown.x;
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
   vec3 eye=normalize(cameraPosition-shadowWorld);
   vec3 ray=reflect(-eye,n);
@@ -253,11 +270,12 @@ void main(){
   // Refract the bottom through local slopes. The silt stays visible even
   // in the centre. Reserve strong sky reflections for glancing angles.
   vec4 curl=texture2D(eddies,(p-breeze*.29)/5.6);
-  vec2 floorPos=p-(.11+.24*depth)*slope;
+  // Under ice the water still moves a little, and the bottom wavers.
+  vec2 floorPos=p-(.11+.24*depth)*(slope+.34*grown.x*(curl.rg-.5));
   vec2 relief=texture2D(bedRelief,floorPos/9.3+.022*(sediment.rg-.5)).rg;
   vec2 detail=clamp((relief*255.-60.)/195.,0.,1.);
   vec2 shade=clamp(relief*4.25,0.,1.);
-  float flicker=texture2D(eddies,(p+wind*.52+breeze*.23)/4.8).a;
+  float flicker=texture2D(eddies,(p+wind*.52*open+breeze*.23)/4.8).a;
   vec3 bed=mix(vec3(.085,.057,.031),vec3(.036,.055,.036),depth);
   bed*=.56+.46*sediment.g+.34*sediment.r;
   bed+=vec3(.08,.068,.045)*sediment.b*smoothstep(.23,.73,curl.g);
@@ -288,18 +306,18 @@ void main(){
   // crest and a shaded trough. Tint both with the current daylight.
   float face=dot(slope,vec2(.68,-.73));
   float chop=dot(ripple,vec2(.68,-.73));
-  color*=clamp(1.+1.75*face+3.2*chop,.44,1.6);
-  float glints=smoothstep(.086,.167,face)*(.22+.78*flicker);
+  color*=clamp(1.+(1.75*face+3.2*chop)*(1.-grown.x),.44,1.6);
+  float glints=smoothstep(.086,.167,face)*(.22+.78*flicker)*open;
   color+=daylight.direct*direct*(gleam+.28*glints);
   color+=fairyIrradiance(companion-shadowWorld,n)*(.046+.24*pow(max(0.,dot(ray,normalize(companion-shadowWorld))),34.));
   // Water scatters part of the halo and flashes where a ripple faces it.
   if(vigilHalo.z>0.)color+=haloIrradiance(vigilHalo,vigilBend,shadowWorld.xz-vigilHalo.xy,0.)*(.045+.5*max(0.,face));
   float line=1.-smoothstep(.0004,.006,abs(edge-.005+.004*b.x));
-  float foam=wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
-  color+=light*(.18*foam+.067*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
+  float foam=open*wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
+  color+=light*(.18*foam+.067*open*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
   float bank=smoothstep(-.006,.005,edge+.003*(b.x+b.y));
   gl_FragColor=vec4(color,bank*mix(.33,.85,smoothstep(0.,.76,depth)));
-  if(frozen>0.)gl_FragColor=mix(gl_FragColor,ice,frozen);
+  if(grown.x>0.)gl_FragColor=mix(gl_FragColor,iceOver(gl_FragColor,p,edge,wide,small,grown,light),grown.x);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -312,6 +330,8 @@ export class Ponds {
   private readonly eddies=new T.DataTexture(pondMaps.currents,128,128);
   private readonly bed=new T.DataTexture(pondMaps.bed,384,384,T.RGFormat);
   private readonly spray=new PondSpray(level);
+  private readonly cracks=tilePainter(1024,crackShader);
+  private cracked=false;
   private bladeDistance=0;
   private readonly charts=new T.InstancedBufferAttribute(new Float32Array(25*2),2);
   private readonly view=new T.Frustum();
@@ -400,7 +420,7 @@ export class Ponds {
         bedRelief:{value:this.bed},companion:{value:fairyLight.value.position},
         vigilHalo:{value:fairyLight.value.halo},vigilBend:{value:fairyLight.value.bend},now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false},
-        snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},mapCenter:{value:new T.Vector2()}},
+        snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:this.cracks.target.texture},mapCenter:{value:new T.Vector2()}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
     this.mesh=new T.InstancedMesh(geometry,material,25);
@@ -413,6 +433,7 @@ export class Ponds {
   rehearse(renderer:T.WebGLRenderer,camera:T.Camera){ this.mirrors.rehearse(renderer,camera); }
   draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
     const {layout,mesh,pose}=this;
+    if(winter.cover.value && !this.cracked){this.cracks.paint(renderer);this.cracked=true;}
     this.field.follow(p.x,p.z);
     this.field.update(dt);
     this.spray.update(dt);
@@ -442,7 +463,7 @@ export class Ponds {
     mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout,this.heightOf(p.x,p.z));
   }
   dispose(){
-    this.spray.dispose();
+    this.spray.dispose();this.cracks.dispose();
     this.mesh.removeFromParent();this.mesh.dispose();
     this.mesh.material.dispose();this.mesh.geometry.dispose();
     this.field.texture.dispose();this.atlas.dispose();this.eddies.dispose();this.bed.dispose();this.mirrors.dispose();

@@ -453,7 +453,6 @@ void main() {
             botany.x=smoothstep(0.,.55,t);
           }else if(seasonTurn.w<0.) {
             float grown=(age-1.8-.5*own)/.8;
-            t=age-.1-.7*own;
             if(grown>0.) {
               // They unfold from the trunk outward, a little too large at
               // first, and shiver until they are still.
@@ -461,12 +460,6 @@ void main() {
               size*=1.+2.9*u*u*u+1.9*u*u;
               posed+=.035*exp(-2.2*grown)*vec3(sin(31.*grown+own*40.),cos(27.*grown+own*70.),sin(29.*grown+own*90.));
               gone=false;
-            }else if(fract(own*57.)<.09 && t>0.) {
-              // The snow comes off the limbs in lumps.
-              posed.y-=4.4*t*t;
-              size=vec3(.030+.045*own,.026+.03*own,.02);
-              botany.x=-1.;
-              gone=posed.y<.05;
             }
           }
           if(gone) {gl_Position=vec4(2.,2.,2.,1.);return;}
