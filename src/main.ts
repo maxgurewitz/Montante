@@ -137,6 +137,7 @@ function startRun(next: FixtureId | undefined) {
   // The title already shows the land of the run that is about to begin.
   const newGround = mode !== "ready" || !!saved, stale = newGround || next !== fixture;
   fixture = menus.scenario = next;
+  if (devFixtures) nameInAddress(next);
   if (!next) forget();
   if (stale) reset(newGround);
   // Two fighters gather in the clearing first.
@@ -145,6 +146,14 @@ function startRun(next: FixtureId | undefined) {
     if (!scene().campaign && fixture !== "wheellock" && !study.poses) show.announce();
   }
   ui("playing", mode !== "ready");
+}
+// Reloading the page brings the same scenario back.
+function nameInAddress(id: FixtureId | undefined) {
+  const url = new URL(location.href), { searchParams: asks } = url;
+  asks.delete("boss");
+  if (id) asks.set("fixture", id); else asks.delete("fixture");
+  if (id !== "co-op") asks.delete("join");
+  history.replaceState(history.state, "", url);
 }
 function setOut() {
   if (!gathering() || !show.mate) return;

@@ -150,7 +150,7 @@ Open [Tan breeches & riding boots](https://maxgurewitz.github.io/Montante/qa/?fi
 
 When aiming behind you in normal play, the fighter steps under the raised sword, cuts across the target and finishes facing it.
 
-In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run. **Continue** takes it up again. Selecting a new scenario asks you to confirm before replacing a suspended run.
+In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run. **Continue** takes it up again. Selecting a new scenario asks you to confirm before replacing a suspended run. The address follows the scenario you choose, so a reload opens the page on it again. Then press **New game**. If the picker opens, your last scenario is already selected.
 
 Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter wears a bone cloak and hood and has an amber fairy. Their Feather cloak is white instead of raven black. Each fighter has their own lift and gifts. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
