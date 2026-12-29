@@ -137,8 +137,8 @@ export class Show implements Screen {
   // Tell the player which wave this is.
   announce() {
     const number = Wave.number[arena];
-    // These studies show the same land again and again.
-    if (fixture().optionalEnemies) return;
+    // The pond study shows the same water again and again.
+    if (fixture().id === "water") return;
     this.hud.announce(number);
     this.guide.wave(number);
   }

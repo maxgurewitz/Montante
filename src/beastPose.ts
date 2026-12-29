@@ -1,5 +1,5 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from "three";
-import { bestiary, jackalForm, type JackalMove, meleeTiming, monkeyForm, monkeyThrow, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
+import { bestiary, jackalForm, type JackalMove, meleeTiming, monkeyForm, monkeyThrow, ramForm, strikeBeat, vultureForm, vultureSpit } from "./bestiary";
 import type { V } from "./bodyParts";
 import { beginBow, type Bow, poseBow } from "./bowPose";
 import { beastBind, vultureLip } from "./creatureSculpt";
@@ -7,6 +7,7 @@ import { jackalToeJoint } from "./jackalAnatomy";
 import { advanceJackalTail, jackalGesture, placeJackalPaw, poseJackalTrunk } from "./jackalMotion";
 import { solveLimb } from "./limbs";
 import { minotaurLip } from "./minotaur";
+import { type Butt, poseButt } from "./ramButt";
 import { Rig } from "./rig";
 import { type Columns, missing } from "./rules/columns";
 import type { archerBow, beastStride } from "./rules/schema";
@@ -96,18 +97,22 @@ export interface BeastMoment extends BeastMemory {
   move?: JackalMove;
   aim?: Vector3;
   recoil?: Recoil;
+  // How far a ram runs with its horns down, and whether it has missed so far.
+  butt?: Butt;
 }
 // With opposite feet half a stride apart, each integer is a new plant.
 export const stepCount = ({ stride, e }: BeastMemory, rhythm: number) => Math.floor(2 * stride.step[e] + rhythm / Math.PI);
 
+const inPlace: Butt = { distance: 0, missed: false };
 export function poseBeast(rig: BeastRig, m: BeastMoment) {
   const { stride, e, time, throwPhase: throwing } = m, { bow, handStone } = rig;
   m.last = stride.posedAt[e];
   stride.posedAt[e] = time;
   if (rig.acidMouth) return poseVulture(rig, m);
-  const a = clamp(m.cycle, 0, 1);
+  const a = clamp(m.cycle, 0, 1), ram = rig.form === ramForm;
   if (bow) beginBow(bow, m, a);
-  monsterPose(rig, m, throwing >= 0 || bow ? 0 : a, m.side < 0 ? -1 : 1);
+  monsterPose(rig, m, throwing >= 0 || bow || ram ? 0 : a, m.side < 0 ? -1 : 1);
+  if (ram && a > 0) poseButt(rig, a, m.side < 0 ? -1 : 1, m.butt ?? inPlace);
   if (bow) poseArcher(rig, m, bow);
   if (handStone) {
     handStone.visible = throwing >= .14 && throwing < monkeyThrow.release;
@@ -383,10 +388,13 @@ export function meleePoints(rig: BeastRig, points:Vector3[],side:number,tail:boo
     fore.localToWorld(points[1].copy(fore.tip).multiplyScalar(.55));
     return 2;
   }
-  if(form===0 || form===2) {
-    const spread=form===0 ? .48 : .23;
-    head.localToWorld(points[0].set(-spread,.26,-.29));
-    head.localToWorld(points[1].set(spread,.26,-.29));
+  if(form===ramForm) {
+    head.localToWorld(points[0].set(0,.05,-.38));
+    return 1;
+  }
+  if(form===0) {
+    head.localToWorld(points[0].set(-.48,.26,-.29));
+    head.localToWorld(points[1].set(.48,.26,-.29));
     head.localToWorld(points[2].set(0,.05,-.38));
     return 3;
   }
@@ -422,12 +430,12 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     smooth(a, releaseAt, contactAt) * (1 - smooth(a, recoverAt, 1));
   const brace = Math.max(wind, release);
   const takeoff = clamp((a - releaseAt) / (recoverAt - releaseAt), 0, 1);
-  const leaping = wolf || goat || monkey;
+  const leaping = wolf || monkey;
   const arc = leaping ? 4 * takeoff * (1 - takeoff) : 0;
   const preload = leaping
     ? wind * (1 - smooth(a, releaseAt - 0.075, releaseAt))
     : wind;
-  const height = goat ? .28 : monkey ? .49 : .56;
+  const height = monkey ? .49 : .56;
   const landing = leaping
     ? smooth(a, recoverAt - 0.015, recoverAt + 0.06) *
       (1 - smooth(a, recoverAt + 0.06, 1))
@@ -471,7 +479,7 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     species.hip -
       0.12 * gait +
       (0.042 + 0.065 * flight) * gait * gather -
-      (wolf ? 0.38 : goat ? 0.33 : bull ? 0.22 : 0.14) * preload -
+      (wolf ? 0.38 : bull ? 0.22 : 0.14) * preload -
       0.046 * release +
       0.008 * breath +
       0.015 * release +
@@ -503,11 +511,10 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     side * (hyena ? 0.48 : 0.19) * (wind - twist),
     side * (hyena ? 0.23 : 0.1) * (wind - release),
   );
-  rig.spine.rotation.x += arc * (goat ? -0.28 : -0.48) - 0.22 * landing;
-  // The skull leads a horn toss, a downward butt, or a bite-and-shake.
+  rig.spine.rotation.x += arc * -0.48 - 0.22 * landing;
+  // The skull leads a horn toss or a bite-and-shake.
   if (reptile)
     rig.head.rotation.x -= 0.81 * rig.neck!.rotation.x;
-  if (goat) rig.spine.rotation.x -= 0.25 * wind + 0.26 * release;
   if (hyena)
     rig.spine.rotation.z +=
       0.16 * sway + side * (0.28 * wind - 0.34 * release);
@@ -516,7 +523,6 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   if (hyena) rig.head.rotation.x += 0.19;
   if (reptile) hip.position.y -= 0.18;
   if (bull) rig.head.rotation.x += -0.58 * wind + 0.62 * follow;
-  if (goat) rig.head.rotation.x += 0.14 * wind - 0.72 * follow;
   if (wolf) rig.spine.rotation.x += 0.22 * wind - 0.23 * release;
   if (hyena)
     rig.head.rotation.y +=
@@ -544,9 +550,6 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
     rig.spine.rotation.y += side * (0.22 * wind - 0.72 * follow);
     hip.rotation.y -= side * 0.42 * rebound;
     hip.position.y -= 0.12 * gait + 0.09 * wind;
-  } else if (goat) {
-    rig.spine.rotation.x += 0.73 * wind - 0.47 * follow;
-    hip.position.y += 0.19 * wind;
   } else if (wolf) {
     hip.position.z += 0.26 * preload - 0.21 * arc;
     rig.spine.rotation.x -= 0.46 * preload;
@@ -558,10 +561,10 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
   }
   // Compress the hind legs under the leapers. Horns dip, the jaws draw
   // back and the smaller rakers load their striking shoulder.
-  hip.position.y-=(goat ? .19 : monkey ? .14 : reptile ? .05 : .10)*coil;
+  hip.position.y-=(monkey ? .14 : reptile ? .05 : .10)*coil;
   hip.position.z+=(bull || wolf ? .06 : .13)*coil;
-  rig.spine.rotation.x-=(goat || wolf ? .26 : .12)*coil;
-  rig.head.rotation.x+=(bull || goat ? -.16 : .13)*coil;
+  rig.spine.rotation.x-=(wolf ? .26 : .12)*coil;
+  rig.head.rotation.x+=(bull ? -.16 : .13)*coil;
   if(reptile)rig.jaw!.rotation.x-=.18*coil;
   if (m.heavy) {
     // The bull sits into the hind hoof before driving its horns forward.
@@ -748,11 +751,9 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
           ? 0.75
           : 0.35
         : attacking
-          ? goat
-            ? 0.44
-            : reptile
-              ? 0.78
-              : 1.23
+          ? reptile
+            ? 0.78
+            : 1.23
           : reptile
             ? 0.62
             : 0.53;
@@ -807,34 +808,11 @@ function monsterPose(rig: BeastRig, m: BeastMoment, a: number, side: number) {
         ? 0.64 * wind - 0.62 * follow
         : 0.46 * release;
     }
-    if (goat) {
-      rig.arms[i].rotation.x -= 0.72 * preload + 0.82 * follow;
-      rig.forearms[i].rotation.x += 0.34 * arc;
-    }
-    if (wolf || goat) {
-      rig.arms[i].rotation.x +=
-        arc * (wolf ? 1.05 : -0.63) - 0.58 * landing;
+    if (wolf) {
+      rig.arms[i].rotation.x += 1.05 * arc - 0.58 * landing;
       rig.arms[i].rotation.z += sign * (0.49 * arc - 0.16 * landing);
     }
-    if (goat) {
-      // Both hands clear the skull, with one elbow leading. Hold at the
-      // apex until gravity pulls the chest and hooked claws down together.
-      const lift = smooth(a, 0.04, releaseAt - 0.09);
-      const chop = smooth(a, releaseAt + 0.035, contactAt);
-      const weight = lift * (1 - smooth(a, recoverAt, 1));
-      const arm = rig.arms[i].rotation;
-      arm.x = lerp(
-        arm.x,
-        (attacking ? 2.91 : 2.58) - 2.0 * chop,
-        weight,
-      );
-      arm.z = lerp(
-        arm.z,
-        sign * (0.44 - 0.23 * chop),
-        weight,
-      );
-      rig.forearms[i].rotation.x *= 1 - 0.76 * weight;
-    } else if (wolf && attacking) {
+    if (wolf && attacking) {
       rig.arms[i].rotation.y += sign * (0.63 * arc - 0.91 * follow);
       rig.arms[i].rotation.x += 0.73 * arc - 0.56 * landing;
     } else if (monkey && attacking) {

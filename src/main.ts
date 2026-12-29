@@ -92,7 +92,7 @@ function subject(): Subject {
 const bareGround: readonly (FixtureId | undefined)[] = ["lighting-study", "footwork", "riding-boots", "vertical-aim", "wheellock"];
 function country(): Country {
   const varied = !!scene().campaign;
-  return { seed, varied, watered: varied || study.water, grass: !bareGround.includes(fixture), lawn: study.lawn };
+  return { seed, varied, watered: varied || study.water, grass: !bareGround.includes(fixture) };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -115,7 +115,7 @@ function clearScenes() {
 }
 function reset(newGround = mode !== "ready") {
   clearScenes();
-  if (newGround && fixture !== "vertical-aim") seed = seedOverride ? nextWorldSeed(seedOverride, seed) : scene().seed ?? nextWorldSeed(null, seed);
+  if (newGround && fixture !== "vertical-aim") seed = nextWorldSeed(seedOverride, seed);
   study.reset(fixture);
   stage.plant(country());
   lay();
@@ -133,7 +133,7 @@ function startRun(next: FixtureId | undefined) {
   party.leave();
   party.close();
   // The title already shows the land of the run that is about to begin.
-  const own = fixtureOf(next).seed, newGround = mode !== "ready" || !!saved || (own !== undefined && !seedOverride && own !== seed), stale = newGround || next !== fixture;
+  const newGround = mode !== "ready" || !!saved, stale = newGround || next !== fixture;
   fixture = menus.scenario = next;
   if (!next) forget();
   if (stale) reset(newGround);
@@ -374,7 +374,7 @@ function moment(dt: number): Moment {
   return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" || study.bake };
 }
 function draw(dt: number, practice: boolean) {
-  const { camera, target, meadow, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
+  const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
   if (!dawn) show.draw(moment(dt));
 
@@ -388,7 +388,7 @@ function draw(dt: number, practice: boolean) {
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
-  stage.lawn?.update(middle, clock, camera);
+  lawn?.update(middle, clock, camera);
   dawn?.bedBlade();
   stage.footprints.update(clock);
   show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell });

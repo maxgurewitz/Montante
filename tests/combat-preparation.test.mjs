@@ -14,11 +14,9 @@ test("a fresh pack reuses the staged geometry, wound shaders and cut shadows", a
   const { FigureShadows } = await server.ssrLoadModule("/src/shadows.ts");
   const { enableInjury } = await server.ssrLoadModule("/src/enemyWounds.ts");
   const scene = new Scene();
-  for (const name of ["ground","dead grass"]) {
-    const mesh = new Mesh();
-    mesh.name = name;
-    scene.add(mesh);
-  }
+  const ground = new Mesh();
+  ground.name = "ground";
+  scene.add(ground);
   const programs = new Set(), shadowPrograms = new Set();
   const capture = set => group => {
     for (const mesh of group.children) set.add(JSON.stringify(mesh.material.defines));

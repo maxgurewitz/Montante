@@ -237,7 +237,7 @@ export function moveEnemies(dt: number) {
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
   const form = Enemy.form[e], yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground.
-  const airborne = Melee.has(e) && (form === 2 || form === 3 || form === monkeyForm);
+  const airborne = Melee.has(e) && (form === 3 || form === monkeyForm);
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);
   const rig = bodyOf(e);
   rig.root.rotation.set(0, yaw, 0);

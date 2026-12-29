@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { GroundMix } from "./groundSurface";
-import { groundY, type GrassContacts } from "./world";
+import { groundY } from "./world";
 
 const capacity=192;
 // Leave room for the displaced soil beyond the edges of the sole.
@@ -25,12 +25,11 @@ export class Footprints {
   private dragYaw=0;
   private startWidth=0;
   private endWidth=0;
-  private grassVersion=-1;
+  private readonly time={value:0};
   private next=0;
   private expires=0;
 
-  constructor(private sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4, terrain:T.MeshBasicMaterial,
-      private turf:GrassContacts){
+  constructor(private sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4, terrain:T.MeshBasicMaterial){
     const geometry=new T.PlaneGeometry(soleWidth*solePadding,soleLength*solePadding).rotateX(-Math.PI/2);
     geometry.setAttribute("contact",this.contact);
     geometry.setAttribute("skidJoin",this.skidJoin);
@@ -42,7 +41,7 @@ export class Footprints {
       // The ground's compile hook also installs the moving figure/tree shadow mask.
       terrain.onBeforeCompile(shader,renderer);
       shader.fragmentShader="#define BOOT_IMPRINT\n"+shader.fragmentShader;
-      shader.uniforms.imprintTime=turf.time;
+      shader.uniforms.imprintTime=this.time;
       shader.uniforms.bootHatch={value:hatch};
       shader.uniforms.liftOpening={value:new T.Vector4()};
       shader.vertexShader=`
@@ -175,68 +174,20 @@ export class Footprints {
     this.pose.updateMatrix();
     this.mesh.setMatrixAt(slot,this.pose.matrix);
     this.contact.needsUpdate=this.mesh.instanceMatrix.needsUpdate=true;
-    this.bendGrass(slot);
     this.expires=Math.max(this.expires,now+life);
     this.update(now);
     return slot;
   }
 
-  private bendGrass(index:number){
-    const soles=this.mesh.instanceMatrix.array, tufts=this.turf.mesh.instanceMatrix.array;
-    const base=16*index, lengthScale=Math.hypot(soles[base+8],soles[base+10]);
-    const forwardX=-soles[base+8]/lengthScale, forwardZ=-soles[base+10]/lengthScale;
-    const depth=Math.abs(this.contact.getZ(index));
-    const radius=this.contact.getW(index);
-    const halfWidth=soleWidth*.5*Math.hypot(soles[base],soles[base+2]);
-    let changed=false;
-    for(let i=0;i<this.turf.mesh.count;i++){
-      const dx=tufts[16*i+12]-soles[base+12], dz=tufts[16*i+14]-soles[base+14];
-      const distanceSq=dx*dx+dz*dz;
-      let pushX=forwardX,pushZ=forwardZ,extent:number;
-      if(radius>0){
-        extent=distanceSq/(radius*radius);
-        if(extent>=1)continue;
-        const distance=Math.sqrt(distanceSq);
-        pushX=distance>0 ? dx/distance : 0;
-        pushZ=distance>0 ? dz/distance : 1;
-      }else if(radius<0){
-        if(distanceSq>(radius*radius+halfWidth*halfWidth))continue;
-        const across=(dx*forwardZ-dz*forwardX)/halfWidth;
-        if(Math.abs(dx*forwardX+dz*forwardZ)>-radius)continue;
-        extent=across*across;
-      }else{
-        if(distanceSq>.10)continue;
-        const along=(dx*forwardX+dz*forwardZ)/.27, across=(dx*forwardZ-dz*forwardX)/.16;
-        extent=along*along+across*across;
-      }
-      const bend=(1.-T.MathUtils.smoothstep(extent,.24,1.))*Math.min(1,depth*2.3);
-      if(bend<=0)continue;
-      this.turf.contact.setXYZW(i,pushX*bend,pushZ*bend,this.contact.getX(index),this.contact.getY(index));
-      changed=true;
-    }
-    if(changed)this.turf.contact.needsUpdate=true;
-  }
-
   update(now:number){
-    this.turf.time.value=now;
+    this.time.value=now;
     this.mesh.visible=now<this.expires;
-    if(this.grassVersion===this.turf.mesh.instanceMatrix.version)return;
-    // Streaming reuses tuft slots. Restore only live tracks, oldest first.
-    this.grassVersion=this.turf.mesh.instanceMatrix.version;
-    this.turf.contact.array.fill(0);
-    for(let i=0;i<this.mesh.count;i++){
-      const index=(this.next+capacity-this.mesh.count+i)%capacity;
-      if(now<this.contact.getX(index)+this.contact.getY(index))this.bendGrass(index);
-    }
-    this.turf.contact.needsUpdate=true;
   }
 
   reset(){
     this.endSkid();
-    this.turf.contact.array.fill(0);
-    this.turf.contact.needsUpdate=true;
     this.mesh.count=0;
     this.mesh.visible=false;
-    this.next=this.expires=this.turf.time.value=0;
+    this.next=this.expires=this.time.value=0;
   }
 }

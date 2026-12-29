@@ -74,17 +74,6 @@ class GroundCover extends SoilField {
       return sampleTexel(this.data,span,x,z,out);
     return super.sample(x,z,out);
   }
-
-  tuftDensity(x: number, z: number) {
-    const ix = Math.floor(x), iz = Math.floor(z);
-    const sample = (ox: number, oz: number) => {
-      const i = (((iz+oz)&mask)*span + ((ix+ox)&mask))*4;
-      return this.data[i]/255 - .24*Math.max(0,this.data[i+1]/255-.46);
-    };
-    const u=x-ix, v=z-iz;
-    const turf = lerp(lerp(sample(0,0),sample(1,0),u),lerp(sample(0,1),sample(1,1),u),v);
-    return .035 + .965*T.MathUtils.smoothstep(turf,.41,.60);
-  }
 }
 
 // Water settles between clods. These parameters are shared by the offline
@@ -142,7 +131,7 @@ ${fairyLightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition,amberPosition;
 uniform vec4 vigilHalo,vigilBend;
-uniform vec3 undergrowth;
+uniform vec2 undergrowth;
 uniform vec2 understory;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
 uniform sampler2D soilHorizon,turfHorizon,shaleHorizon,mudHorizon,mudMaterial;
@@ -319,7 +308,7 @@ vec3 groundColor() {
 #endif
   // Under standing blades lies shaded thatch. Where they fade out in the
   // distance, the painted ones take over again.
-  float under=undergrowth.z*(1.-smoothstep(${lawnRange.fade.toFixed(1)},${lawnRange.end.toFixed(1)},distance(pos,undergrowth.xy)));
+  float under=1.-smoothstep(${lawnRange.fade.toFixed(1)},${lawnRange.end.toFixed(1)},distance(pos,undergrowth));
   grass=mix(grass,mix(grass*.34+soil*.30,grass*.62+soil*.40,step(.5,daylight.surfaceBake)),under);
   // Pebbles sit in the earth. Fine gravel stains it between the chips.
   vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
@@ -396,9 +385,9 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const horizons=["soil","turf","shale","mud"].map(name=>tile(bakedBytes(name,4*horizonSize*horizonSize),horizonSize));
   const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
-  // Around XY, Z tells how far standing blades have replaced the painted ones.
+  // Standing blades cover the turf around this point.
   // Understory holds the sun and the sky that reach the soil between them.
-  const undergrowth=new T.Vector3(), understory=new T.Vector2(1,1);
+  const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
   material.customProgramCacheKey = () => "ground-relief-v7";
   material.onBeforeCompile = shader => {

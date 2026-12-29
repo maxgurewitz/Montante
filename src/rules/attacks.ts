@@ -1,10 +1,11 @@
 import { MathUtils, Quaternion, Vector2, Vector3 } from "three";
-import { acidReleased, attackTravel, bestiary, greatbow, jackalMelee, meleeAttacks, meleeTiming, monkeyThrow, strikeBeat,
+import { acidReleased, attackTravel, bestiary, greatbow, jackalMelee, meleeAttacks, meleeTiming, monkeyThrow, ramForm, strikeBeat,
   vultureSpit, type JackalMelee } from "../bestiary";
 import { meleePoints } from "../beastPose";
 import { trackGreatarrow } from "../greatbow";
 import { advanceAttack, heavyAttacks, stompStagger } from "../heavyAttack";
 import { jackalMeleeTravel } from "../jackalMotion";
+import { stumbleTravel } from "../ramButt";
 import { fighterContact, trackAcid } from "../shotMotion";
 import { groundY } from "../world";
 import { emitDrop, openStream } from "./acid";
@@ -84,7 +85,9 @@ export function advanceAttacks(dt: number) {
     const form = Enemy.form[e], last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
     aimMelee(e, last < meleeTiming[form].release ? dt : (cycle - last) * bestiary[form].attackTime);
     advance(e, cycle);
-    surge(e, Math.max(0, Attacking.distance[e] * (attackTravel(form, Attacking.cycle[e]) - attackTravel(form, last))), dt);
+    const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
+    const travel = (at: number) => distance * attackTravel(form, at) + (stumbles ? stumbleTravel(at) : 0);
+    surge(e, Math.max(0, travel(Attacking.cycle[e]) - travel(last)), dt);
   }
   for (const e of spits) {
     const last = Attacking.cycle[e], aim = Spit.aim.at(e), prey = Enemy.prey[e], { duration, release, count } = vultureSpit;
@@ -148,7 +151,7 @@ function aimMelee(e: Entity, dt: number) {
   Facing.yaw[e] += clamp(turnTo(Facing.yaw[e], yaw), -limit, limit);
   if (steering) return;
   const reach = Math.hypot(dx, dz) - meleeAttacks[form].reach;
-  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === 4 ? 1.1 : 1.28), .12, species.lunge) * beat.count;
+  Attacking.distance[e] = clamp(bull ? Math.max(4.5, reach * 1.8) : reach * (form === ramForm ? 1 : form === 4 ? 1.1 : 1.28), .12, species.lunge) * beat.count;
 }
 
 // ---- Once the body has its new pose
