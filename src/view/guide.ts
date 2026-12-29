@@ -42,6 +42,8 @@ export class Guide {
   }
   wave(number: number) {
     const { campaign, id, wave } = fixture();
+    // Her speech would cover the ram, and its warning is what there is to see.
+    if (id === "ram-headbutt") { this.dialogue.clear(); return; }
     this.tutorial.enterWave(number, !!campaign);
     // The wave lesson covers the whole cast in landscape on small screens.
     if (id === "turkey-vulture" && number === wave) return;

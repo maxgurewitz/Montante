@@ -1,4 +1,4 @@
-import { jackalFirstWave, jackalForm, monkeyForm, vultureForm } from "../bestiary";
+import { jackalFirstWave, jackalForm, monkeyForm, ramForm, vultureForm } from "../bestiary";
 import type { GiftId } from "./schema";
 
 // A shortcut to one part of the game, for checking it by hand. Everything
@@ -39,6 +39,7 @@ export const fixtures = [
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, bare: true, gifts: ["berserker-armbands"] },
   { id: "minotaur", label: "Minotaur heavy attack", wave: 1, bare: true, drill: 0 },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, bare: true, drill: monkeyForm },
+  { id: "ram-headbutt", label: "Ram headbutt", wave: 1, bare: true, drill: ramForm, repeats: true, stand: besideOak },
   { id: "turkey-vulture", label: "Turkey vulture · acid stream", wave: 2, bare: true, drill: vultureForm, stand: besideOak },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, bare: true, drill: jackalForm, gifts: ["feather-cloak"] },
 ] as const satisfies readonly Fixture[];

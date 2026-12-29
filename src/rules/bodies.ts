@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { advanceMelee, bestiary, jackalForm, type JackalMove, strikeBeat } from "../bestiary";
+import { advanceMelee, bestiary, jackalForm, type JackalMove, ramForm, strikeBeat } from "../bestiary";
 import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
@@ -61,6 +61,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.move = moveOf(e);
   moment.aim = Bow.has(e) ? Bow.aim.at(e) : undefined;
   moment.recoil = recoilOf(e);
+  moment.butt = Melee.has(e) && Enemy.form[e] === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
   return moment;
 }
 
