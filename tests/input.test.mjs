@@ -105,3 +105,69 @@ test("lost capture, reused IDs and a fresh primary touch recover interrupted hol
   assert.equal(controls.move.length(),0);
   assert.equal(move.captured.size,0);
 });
+
+// A phone, and a clock that only moves when it is told to.
+function phone(t, ...hooks) {
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const pads=setup(t,...hooks);
+  Object.assign(globalThis.window,{innerWidth:400,innerHeight:200});
+  let now=0;
+  const at=(type,id,x,props={})=>{
+    const event=Object.assign(new Event(type,{cancelable:true}),{pointerId:id,pointerType:"touch",clientX:x,clientY:50,buttons:1},props);
+    Object.defineProperty(event,"timeStamp",{value:now});
+    globalThis.window.dispatchEvent(event);
+    return event;
+  };
+  const wait=ms=>{now+=ms;t.mock.timers.tick(ms);};
+  return {...pads,at,wait,touch:(pad,id,x)=>pad.onpointerdown(at("pointerdown",id,x)),
+    drag:(id,from,to,ms=16)=>{for(let i=1;i<=4;i++){wait(ms);at("pointermove",id,from+(to-from)*i/4);}}};
+}
+
+test("a thumb that slides off the glass without a word lets go", t=>{
+  const events=[], {blade,controls,touch,drag,wait,at}=phone(t,()=>events.push("press"),released=>events.push(released?"release":"cancel"));
+  touch(blade,1,50);
+  drag(1,340,397);
+  wait(60);
+  assert.deepEqual(events,["press"]);
+  wait(100);
+  assert.deepEqual(events,["press","release"]);
+  assert.equal(controls.blade.length(),0);
+  // If it was still down, it takes hold again.
+  at("pointermove",1,380);
+  assert.deepEqual(events,["press","release","press"]);
+  assert.equal(controls.blade.x,1);
+  // The system may also take the finger away as it crosses the edge.
+  drag(1,340,397);
+  at("pointercancel",1,397);
+  assert.equal(events.at(-1),"release");
+});
+
+test("a thumb at rest beside the edge keeps its hold", t=>{
+  const events=[], {move,controls,blade,touch,drag,wait}=phone(t,()=>{},released=>events.push(released));
+  touch(blade,1,50); touch(move,2,50);
+  drag(1,340,397); drag(1,397,398,40);
+  drag(2,60,87);
+  wait(5000);
+  assert.deepEqual(events,[]);
+  assert.ok(controls.blade.length()>.99);
+  assert.ok(controls.move.length()>.99);
+});
+
+test("a tap on a stuck stick takes it over while the other thumb is down", t=>{
+  const {move,blade,controls,down,send}=setup(t);
+  const finger=(target,identifier)=>({target,identifier});
+  down(move,1); down(blade,2);
+  // The end of the second finger never came. A real second finger changes nothing.
+  down(blade,3,{clientX:13});
+  send("touchstart",undefined,{touches:[finger(move,0),finger(blade,1),finger(blade,2)],changedTouches:[finger(blade,2)]});
+  assert.equal(controls.blade.x,1);
+  down(blade,4,{clientX:13});
+  send("touchstart",undefined,{touches:[finger(move,0),finger(blade,3)],changedTouches:[finger(blade,3)]});
+  assert.equal(controls.blade.x,-1);
+  send("pointerup",4,{clientX:13});
+  assert.equal(controls.blade.length(),0);
+  assert.equal(controls.move.x,1);
+  // A touch anywhere else also clears a stick that has no finger.
+  send("touchstart",undefined,{touches:[finger({},5)],changedTouches:[finger({},5)]});
+  assert.equal(controls.move.length(),0);
+});
