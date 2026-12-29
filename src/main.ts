@@ -141,7 +141,7 @@ function startRun(next: FixtureId | undefined) {
   if (!coop()) {
     change(begin);
     if (fixture === "boss-reward") guide.chimeraIsDead();
-    else if (!scene().campaign && fixture !== "wheellock" && fixture !== "vertical-aim" && !study.bake && !study.poses && !study.lawn) show.announce();
+    else if (!scene().campaign && fixture !== "wheellock" && fixture !== "vertical-aim" && !study.bake && !study.poses) show.announce();
   }
   ui("playing", mode !== "ready");
 }

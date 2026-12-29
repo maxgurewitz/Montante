@@ -14,6 +14,8 @@ export interface Fixture {
   bare?: true;
   // Nobody comes. The fighter, or the land, is what there is to look at.
   quiet?: true;
+  // A switch keeps the enemies away. Nothing announces the waves.
+  optionalEnemies?: true;
   // The first wave is one of these alone.
   drill?: number;
   // The same encounter comes back at the same hour.
@@ -28,10 +30,10 @@ export const fixtures = [
   { id: "wheellock", label: "Wheellock pistol", wave: 1, bare: true, repeats: true, stand: besideOak },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2, bare: true, quiet: true, stand: besideOak },
   { id: "vertical-aim", label: "Contextual vertical aiming", wave: 2, bare: true, stand: besideOak },
-  { id: "water", label: "Water · shallow ponds", wave: 2, repeats: true, stand: [8, 1.7] },
+  { id: "water", label: "Water · shallow ponds", wave: 2, repeats: true, optionalEnemies: true, stand: [8, 1.7] },
   { id: "footwork", label: "Footwork", wave: 2, bare: true, quiet: true, stand: besideOak },
   // Lush and worn turf, bare soil and a tall stand, all in the first picture.
-  { id: "short-grass", label: "Short grass", wave: 2, bare: true, quiet: true, stand: besideOak, seed: 180 },
+  { id: "short-grass", label: "Short grass", wave: 2, bare: true, repeats: true, optionalEnemies: true, stand: [10, 3], seed: 180 },
   // This oak stands where the seeded shale field meets turf and exposed soil.
   { id: "lighting-study", label: "Terrain lighting bake", wave: 1, bare: true, quiet: true, stand: [27.1, 31.1] },
   { id: "chimera", label: "Chimera boss", wave: 5, bare: true },

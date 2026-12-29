@@ -1,6 +1,7 @@
 import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
+import type { BloodSpill } from "../blood";
 import { gameplayFar } from "../bossCamera";
 import { addWorldLighting, dayNight } from "../dayNight";
 import { fairyLight } from "../fairyLight";
@@ -139,6 +140,17 @@ export class Stage {
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
     if (this.lawn?.root.visible) this.lawn.grid.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
+  }
+  // Blood reaches the ground. True when that is under water. Undefined where
+  // the land takes no notice.
+  get bleed(): BloodSpill["waterContact"] {
+    const { ponds, lawn } = this;
+    if (!lawn) return ponds?.bleed;
+    return (p, radius, deposit, pigment) => {
+      if (ponds?.bleed(p, radius, deposit, pigment)) return true;
+      if (lawn.root.visible) lawn.grid.bleed(p, radius, deposit, this.clock, pigment);
+      return false;
+    };
   }
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {

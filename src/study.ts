@@ -75,11 +75,11 @@ export class StudyTools {
     });
     time.oninput = () => this.applyTime();
     time.onpointerup = () => { if (this.water || this.lawn) time.blur(); };
-    baked.onchange = () => { if (this.bake) dayNight.uniform.value.surfaceBake = baked.checked ? 1 : 0; };
+    baked.onchange = () => { if (this.bake || this.lawn) dayNight.uniform.value.surfaceBake = baked.checked ? 1 : 0; };
     el("lighting-study").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     blades.onchange = () => { blades.blur(); stage.lawn?.show(blades.checked); };
     pondEnemies.onchange = () => {
-      if (!this.water) return;
+      if (!this.scene.optionalEnemies) return;
       pondEnemies.blur();
       host.change(() => {
         Study.still[arena] = Number(!pondEnemies.checked);
@@ -118,7 +118,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, aimHeight: pressed(this.heightAim), wheel: !this.canCompareStyles || this.wheel.checked,
-      still: this.water ? !this.pondEnemies.checked : this.aiming && !pressed(this.combat) };
+      still: this.scene.optionalEnemies ? !this.pondEnemies.checked : this.aiming && !pressed(this.combat) };
   }
   private tell() { this.host.change(() => putRow(Study, arena, { ...this.settings(), frozen: this.frozen })); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {

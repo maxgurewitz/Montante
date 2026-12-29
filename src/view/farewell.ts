@@ -32,7 +32,7 @@ export class Farewell {
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly run: Session) {
     // Choose who takes them before the camera follows the fall.
     this.drag = DeathDrag.plan(show.me!, stage.camera);
-    this.scene = new DeathScene(show.mine.figure, stage.scene, stage.ponds?.bleed, this.drag);
+    this.scene = new DeathScene(show.mine.figure, stage.scene, stage.bleed, this.drag);
     show.mourning = true;
     stage.flash = 0;
   }

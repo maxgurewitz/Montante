@@ -73,6 +73,31 @@ test("a boot folds the clumps under it away from its centre, across tile borders
   assert.deepEqual(clumps(grid), folded, "a lighter touch leaves them down");
 });
 
+test("drops speckle only the blades they fall on, pools soak from below, and new tiles are clean", () => {
+  const grid = new LawnGrid(180, land(180)), marked = () => [...grid.tiles.values()].flatMap(({ plant, blood, geometry }) =>
+    Array.from({ length: geometry.instanceCount }, (_, i) => ({ x: plant.getX(i), z: plant.getY(i), speckled: blood.getX(i), soaked: blood.getY(i), at: blood.getZ(i), teal: blood.getW(i) })))
+    .filter(c => c.speckled || c.soaked);
+  grid.stream(7, 3);
+  const [{ x, z }] = clumps(grid).filter(c => Math.hypot(c.x - 7, c.z - 3) < 3), p = new Vector3(x, 0, z);
+  grid.bleed(p, .03, 0, 5);
+  assert.ok(marked().length && marked().every(c => Math.hypot(c.x - x, c.z - z) < .25 && c.speckled > 0 && !c.soaked && c.at === 5 && !c.teal));
+  const first = Math.max(...marked().map(c => c.speckled));
+  for (let i = 0; i < 20; i++) grid.bleed(p, .03, .03, 6, "teal");
+  assert.equal(Math.max(...marked().map(c => c.soaked)), 1);
+  assert.equal(Math.max(...marked().map(c => c.speckled)), first);
+  assert.ok(marked().some(c => c.teal));
+  grid.stream(200, 200);
+  grid.stream(7, 3);
+  assert.equal(marked().length, 0);
+});
+
+test("the light bake gives tips more sun than crowns, and crowns more from a high sun", async () => {
+  const { bakedBytes, canopySize: n } = await server.ssrLoadModule("/src/lightingBake.ts"), light = bakedBytes("lawn", 2 * n * n);
+  const sun = (up, height) => light[2 * (height * n + up)];
+  for (const up of [6, 16, 31]) assert.ok(sun(up, 20) > sun(up, 0) + 60);
+  assert.ok(sun(31, 0) > sun(6, 0) + 60);
+});
+
 test("only the review fixture asks for the new short grass", async () => {
   const { readFile } = await import("node:fs/promises");
   const [main, study] = await Promise.all(["main", "study"].map(name => readFile(new URL(`../src/${name}.ts`, import.meta.url), "utf8")));
