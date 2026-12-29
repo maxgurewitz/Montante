@@ -44,7 +44,8 @@ export class Pointer {
     canvas.onpointerdown = e => {
       if (!host.open()) return;
       if (e.pointerType === "mouse" && e.button === 0) this.begin(e);
-      else if (!host.locked() && (e.pointerType !== "mouse" || e.button === 2) && this.looking === -1) {
+      // The newest finger turns the view, in case the end of the last one never came.
+      else if (!host.locked() && (e.pointerType !== "mouse" || e.button === 2)) {
         this.looking = e.pointerId;
         this.lookX = e.clientX;
         canvas.setPointerCapture(e.pointerId);
@@ -71,9 +72,10 @@ export class Pointer {
   }
   // Let go of everything, as when a menu opens.
   release() {
+    // Forget first, so that the rules still hear of the thumbs coming up.
+    this.hands.forget();
     this.controls.reset();
     this.looking = this.striking = -1;
-    this.hands.forget();
   }
   private select(touch: boolean) {
     const scheme = touch ? "touch" : "desktop";

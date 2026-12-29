@@ -16,6 +16,10 @@ export interface Eyes {
   heading(x: number, y: number): number;
 }
 
+const sampled = ({ k }: Act) => k === "aim" || k === "hold" || k === "sustain";
+// The room takes no more than this in one tick (MOST_ACTS in its wire.rs).
+const mostActs = 12;
+
 // Turns presses and drags into what the rules understand. Everything a player
 // does goes through here, and nothing else about the page reaches the game.
 export class Hands {
@@ -29,10 +33,15 @@ export class Hands {
   constructor(private readonly eyes: Eyes, private readonly me: () => Entity | undefined) {}
 
   push(act: Act) {
-    // Only the last sample of a drag matters to a tick.
-    const last = this.acts.at(-1);
-    if (last && last.k === act.k && (act.k === "aim" || act.k === "hold" || act.k === "sustain")) this.acts.pop();
-    if (this.acts.length < 12) this.acts.push(act);
+    const { acts } = this;
+    // Only the last sample of a drag matters to a tick. One movement of the
+    // thumb can be several kinds of sample, so look past the others.
+    if (sampled(act)) {
+      for (let i = acts.length - 1; i >= 0 && sampled(acts[i]); i--) {
+        if (acts[i].k === act.k) { acts.splice(i, 1); break; }
+      }
+    }
+    acts.push(act);
   }
   private readonly toward = (x: number, y: number) => x * x + y * y > 0 ? this.eyes.heading(x, y) : undefined;
 
@@ -71,8 +80,8 @@ export class Hands {
   // Everything since the last tick.
   read(controls: Controls): Input {
     const { yaw } = this.eyes, { x, y } = controls.movement(this.way), c = Math.cos(yaw), s = Math.sin(yaw);
-    const { acts } = this, score = this.score?.(), f = this.me();
-    this.acts = [];
+    // The rest waits for the next tick. A lost lift would leave the thumb down.
+    const acts = this.acts.splice(0, mostActs), score = this.score?.(), f = this.me();
     let sight: number | undefined;
     // The bearing changes with every step, and only a drawn pistol follows it.
     if (f && Drawing.has(f)) {

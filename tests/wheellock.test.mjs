@@ -649,3 +649,22 @@ test("bombs and Whirlwind wait for the hand that holds the pistol",()=>{
   while(rules.pistolRecovering(f)){assert.ok(!rules.BombCast.has(f));g.tick();}
   assert.ok(rules.BombCast.has(f) || g.swinging(),"the attack was lost");
 });
+
+test("the lift is heard however many samples of the thumb came with it",async()=>{
+  const {Hands}=await rules.load("/src/hands.ts");
+  const g=afterShot(), controls={movement:way=>way.set(0,0),blade:v(),jumpHeld:false};
+  const hands=new Hands({yaw:0,view:()=>({eye:[0,9,9],look:[0,0,0],fov:46,aspect:1.6,yaw:0}),heading:(x,y)=>Math.atan2(-x,-y)},()=>g.f);
+  for(let i=0;i<40;i++){
+    hands.trace(.02*i,-1,2000+i);
+    hands.refineAim(.02*i,-1);
+  }
+  hands.lift(true);
+  const {acts}=hands.read(controls);
+  assert.deepEqual(acts.map(({k})=>k),["hold","aim","lift"]);
+  assert.equal(acts[0].x,.78);
+  g.tick(...acts);
+  assert.equal(rules.Drawing.released[g.f],1);
+  // More than the room takes at once is told over several ticks.
+  for(let i=0;i<20;i++)hands.lift(true);
+  assert.deepEqual([1,2,3].map(()=>hands.read(controls).acts.length),[12,8,0]);
+});

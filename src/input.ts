@@ -43,6 +43,36 @@ export function bindRewardChoices(container: HTMLElement,
   return reset;
 }
 
+// Some browsers say nothing when a finger slides off the glass. Tell it from a
+// thumb at rest by how it last moved: it was about to cross the edge, and then
+// went silent.
+const slipSeconds = .12;
+class Slip {
+  private readonly path: { x: number; y: number; at: number }[] = [];
+  private timer?: ReturnType<typeof setTimeout>;
+  constructor(private readonly gone: () => void) {}
+  follow({ clientX: x, clientY: y, timeStamp: at }: PointerEvent) {
+    const { path } = this;
+    path.push({ x, y, at });
+    while (path[0].at < at - 80) path.shift();
+    clearTimeout(this.timer);
+    if (this.leaving) this.timer = setTimeout(this.gone, slipSeconds * 1000);
+  }
+  get leaving() {
+    const { path } = this, from = path[0], to = path.at(-1);
+    if (!from || !to || to.at <= from.at) return false;
+    const outward = (place: number, moved: number, size: number) => {
+      const speed = moved / (to.at - from.at), next = place + 40 * speed;
+      return Math.abs(speed) > .15 && (next <= 0 || next >= size);
+    };
+    return outward(to.x, to.x - from.x, window.innerWidth) || outward(to.y, to.y - from.y, window.innerHeight);
+  }
+  end() {
+    clearTimeout(this.timer);
+    this.path.length = 0;
+  }
+}
+
 // Each control owns one contact. Capture keeps drags on the pad, but a
 // release can still be delivered elsewhere when the browser interrupts it.
 function bindPad(pad: HTMLElement, active: () => boolean, actions: {
@@ -52,13 +82,31 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
   reset: (released: boolean) => void;
 }) {
   let owner: PointerEvent | undefined;
+  // A press that came while the pad still had an owner, and a finger that was
+  // taken to have left the glass.
+  let second: PointerEvent | undefined, slipped: number | undefined;
+  const slip = new Slip(() => {
+    const id = owner?.pointerId;
+    reset(true);
+    slipped = id;
+  });
   const reset = (released = false) => {
     const id = owner?.pointerId;
-    owner = undefined;
+    owner = slipped = undefined;
+    slip.end();
     actions.reset(released);
     if (id !== undefined && pad.hasPointerCapture(id)) pad.releasePointerCapture(id);
   };
+  const begin = (event: PointerEvent) => {
+    owner = event;
+    slipped = undefined;
+    try { pad.setPointerCapture(event.pointerId); }
+    catch { /* A quick tap may already be up. Window listeners still handle it. */ }
+    if (event.pointerType === "touch") slip.follow(event);
+    actions.press(event);
+  };
   window.addEventListener("pointerdown", event => {
+    second = undefined;
     // Reused IDs and the first finger of a new gesture supersede stale holds.
     if (owner && (owner.pointerId === event.pointerId ||
         (event.isPrimary && event.pointerType === "touch" && owner.pointerType === "touch"))) reset();
@@ -67,26 +115,30 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
     if (!active() || event.pointerType === "mouse") return;
     event.preventDefault();
     if (owner) {
-      if (pad.hasPointerCapture(owner.pointerId)) return;
+      if (pad.hasPointerCapture(owner.pointerId)) { second = event; return; }
       reset();
     }
-    owner = event;
-    try { pad.setPointerCapture(event.pointerId); }
-    catch { /* A quick tap may already be up. Window listeners still handle it. */ }
-    actions.press(event);
+    begin(event);
   };
   window.addEventListener("pointermove", event => {
+    // It was still there after all.
+    if (!owner && slipped === event.pointerId && event.buttons && active()) { begin(event); return; }
     if (owner?.pointerId !== event.pointerId) return;
-    if (!event.buttons) reset();
-    else actions.move?.(event);
+    if (!event.buttons) { reset(); return; }
+    if (event.pointerType === "touch") slip.follow(event);
+    actions.move?.(event);
   }, true);
   window.addEventListener("pointerup", event => {
+    if (slipped === event.pointerId) slipped = undefined;
     if (owner?.pointerId !== event.pointerId) return;
     try { actions.release?.(event); }
     finally { reset(true); }
   }, true);
   const cancel = (event: PointerEvent) => {
-    if (owner?.pointerId === event.pointerId) reset();
+    if (slipped === event.pointerId) slipped = undefined;
+    // The system takes over a finger that crosses the edge. To the player that
+    // is letting go, not calling the attack off.
+    if (owner?.pointerId === event.pointerId) reset(slip.leaving);
   };
   window.addEventListener("pointercancel", cancel, true);
   window.addEventListener("lostpointercapture", cancel, true);
@@ -96,16 +148,22 @@ function bindPad(pad: HTMLElement, active: () => boolean, actions: {
   // element even when dragged across the screen. Touch and pointer IDs differ.
   const reconcile = (event: TouchEvent) => {
     if (owner?.pointerType !== "touch") return;
-    for (const touch of event.touches) {
-      if (pad.contains(touch.target as Node)) return;
+    const here = Array.from(event.touches).filter(touch => pad.contains(touch.target as Node));
+    if (event.type === "touchstart" && second) {
+      // Every finger on this pad has only just come down, so its owner is long gone.
+      const fresh = second, changed = Array.from(event.changedTouches, touch => touch.identifier);
+      second = undefined;
+      if (here.length && here.every(touch => changed.includes(touch.identifier))) { reset(); begin(fresh); }
+      return;
     }
+    if (here.length) return;
     if (event.type === "touchend") {
       // Give a normal pointerup its final flick sample before falling back.
       const ending = owner;
-      requestAnimationFrame(() => { if (owner === ending) reset(); });
-    } else reset();
+      requestAnimationFrame(() => { if (owner === ending) reset(true); });
+    } else reset(slip.leaving);
   };
-  for (const name of ["touchmove", "touchend", "touchcancel"] as const)
+  for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"] as const)
     window.addEventListener(name, reconcile, {capture:true, passive:true});
   return reset;
 }
