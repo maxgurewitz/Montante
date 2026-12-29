@@ -102,6 +102,8 @@ export class QuatColumn {
 }
 interface Window { $i: number; $a: Float64Array; $b: Float64Array; $c: Float64Array; $d: Float64Array }
 function look<T>(prototype: T, i: number, a: Float64Array, b: Float64Array, c = b, d = c): T {
+  // Asked only once for each row, as the window is kept.
+  if (!(i >= 0 && i < a.length)) throw new RangeError(`Row ${i} of ${a.length}`);
   const window = Object.create(prototype as object) as Window;
   window.$i = i; window.$a = a; window.$b = b; window.$c = c; window.$d = d;
   return window as T;
@@ -151,6 +153,7 @@ export class Mat4Column {
   constructor(readonly cells: Float64Array) {}
   at(i: number): Matrix4 {
     if (this.windows[i]) return this.windows[i];
+    if (!(i >= 0 && i * 16 < this.cells.length)) throw new RangeError(`Row ${i} of ${this.cells.length / 16}`);
     const window = new Matrix4();
     // three.js only ever reads and writes the elements by number.
     window.elements = this.cells.subarray(i * 16, i * 16 + 16) as unknown as Matrix4["elements"];

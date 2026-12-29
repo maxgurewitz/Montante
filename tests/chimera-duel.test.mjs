@@ -706,6 +706,29 @@ function firstLionAttack(range, side, move, motion, hz) {
   } finally { boss.dispose(); }
 }
 
+test("a severed head swings from the shoulder and settles, while the beast fights on", () => {
+  const prey = new Vector3(0, 0, -5), place = new Vector3();
+  for (const i of [0, 1]) {
+    const boss = beast(), skull = boss.heads[i], height = () => skull.getWorldPosition(place).y;
+    try {
+      for (let t = 0; t < 30; t++) boss.update(1/60, prey);
+      const held = height();
+      cut(boss, skull, boss.headHp[i]);
+      assert.equal(boss.headHp[i], 0);
+      let travelled = 0, last = skull.getWorldPosition(new Vector3());
+      for (let t = 0; t < 180; t++) {
+        boss.update(1/60, prey);
+        for (const joint of boss.bones.joints) assert.ok(joint.matrixWorld.elements.every(Number.isFinite), `head ${i}, joint ${joint.index}, tick ${t}`);
+        travelled += last.distanceTo(skull.getWorldPosition(place));
+        last.copy(place);
+      }
+      assert.ok(height() < held - .3, `head ${i} hangs at ${height()}, and was held at ${held}`);
+      assert.ok(travelled > .5 && travelled < 60, `head ${i} travelled ${travelled}`);
+      assert.ok(!boss.dead);
+    } finally { boss.dispose(); }
+  }
+});
+
 test("the lion places its short swipe under its chest and leads walking targets with either paw and its jaws", () => {
   const hold = () => {};
   assert.deepEqual(firstLionAttack(1.55, 0, "swipe", hold, 60), [21]);

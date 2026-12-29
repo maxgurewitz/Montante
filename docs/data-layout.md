@@ -38,7 +38,7 @@ putRow(Gait.plant, f, { foot, load }); readRow(Gait.plant, f)
   while some of them come and go.
 - Anything that belongs to a part of a component is passed as its columns and
   its row: `advanceArc(Leaping.arc, f, dt, hold)`.
-- `Position.at(e)` is a window, not a copy. `clone()` it to keep it.
+- `Position.at(e)` is a window, not a copy. `clone()` it to keep it. It throws if the column has no such row.
 
 ## A game is one block of memory
 

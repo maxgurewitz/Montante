@@ -16,7 +16,7 @@ import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { drawBlood } from "./gifts";
 import { blowIn, cutOf, Hits, shove, Shoves, trianglesOf, type Wounder } from "./hits";
-import { arena, Bounding, chimera, ChimeraBlow, ChimeraEntrance, ChimeraPose, Dying, Flinching, Hanging, headAt, heads, Health,
+import { arena, Bounding, chimera, ChimeraBlow, ChimeraEntrance, ChimeraPose, Dying, Flinching, Hanging, headAt, Health,
   Lion, Mind, Position, Ram, Run, Serpent, Sword, Tactics } from "./schema";
 
 // What the fighters do to the Chimera.
@@ -200,7 +200,7 @@ function dropHead(head: number, blow: Blow, force: number) {
     if (kicked === neck || kicked.isBelow(neck)) drop(Flinching, chimera, k);
   }
   Hanging.add(headAt(head));
-  hanging[head].begin(ChimeraPose.massVelocity.at(chimera * heads.size + head), blow.travel.clone().multiplyScalar(2.4 * force),
+  hanging[head].begin(ChimeraPose.massVelocity.at(chimera * 2 + head), blow.travel.clone().multiplyScalar(2.4 * force),
     head === Lion ? lionShoulder : neck.position);
 }
 
