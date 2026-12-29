@@ -8,7 +8,7 @@ import type { PawContact } from "../groundDirt";
 import { bossStagger, heavyAttacks } from "../heavyAttack";
 import { cutEnd, slashArc } from "../motion";
 import type { Blow } from "../sever";
-import { chimeraAge, chimeraRig, hasHead, headProfiles, keepPose, observeHeads, placeRoot, placeSkin, poseChimera, profileOf, roarEnd,
+import { chimeraAge, chimeraRig, hasHead, headProfiles, keepPose, observeHeads, placeRoot, placeSkin, poseChimera, profileOf, restSeconds, roarEnd,
   roarStart, settleHeads, takePose } from "./chimeraPose";
 import { drop, missing, putRow } from "./columns";
 import { destroy, type Entity } from "./ecs";
@@ -62,6 +62,7 @@ export const chimeraVitality = headProfiles.reduce((sum, { hp }) => sum + hp, 0)
 // ---- Who is there
 // While a blow can still reach it.
 export const chimeraLives = () => Mind.has(chimera) && headIds.some(hasHead);
+export const chimeraMaximum = () => Mind.strength[chimera] * chimeraVitality;
 export const chimeraHealth = () => chimeraLives() ? Mind.left[chimera] : 0;
 export const chimeraWalksIn = () => ChimeraEntrance.has(chimera) && ChimeraEntrance.still[chimera] === 0;
 const isState = (...states: ReturnType<typeof Mind.state.of>[]) => states.includes(Mind.state.of(chimera));
@@ -85,16 +86,17 @@ function advanceBy(distance: number) {
 
 // ---- Coming and going
 // `entranceSeconds` is how long the walk, the stare and the roar should take
-// together. Left out, it walks until it is near enough.
-export function raiseChimera(at: Vector3, yaw: number, entranceSeconds?: number) {
+// together. Left out, it walks until it is near enough. `strength` is the share
+// of its full health and damage that it has.
+export function raiseChimera(at: Vector3, yaw: number, entranceSeconds?: number, strength = 1) {
   dismissChimera();
   const { bones, solid } = chimeraRig();
   Position.add(chimera, at);
   Facing.add(chimera, { yaw });
-  Mind.add(chimera, { left: chimeraVitality, since: now });
+  Mind.add(chimera, { left: strength * chimeraVitality, since: now, strength });
   for (const table of [Tactics, Legs, RamNeck, Spine, Flinching, Claw, ChimeraPose]) table.add(chimera);
   for (const i of headIds) {
-    const { hp } = headProfiles[i];
+    const hp = strength * headProfiles[i].hp;
     Health.add(headAt(i), { left: hp, most: hp });
     PartOf.set(headAt(i), chimera);
   }
@@ -200,7 +202,7 @@ function watch(prey: Entity, hunts: boolean, dt: number) {
   const at = Position.at(chimera), player = Position.at(prey), dx = player.x - at.x, dz = player.z - at.z, distance = hypot(dx, dz);
   const facing = cos(atan2(-dx, -dz) - Facing.yaw[chimera]);
   observePrey(Tactics, chimera, dt, player, at, postureOf(prey), !hasHead(Serpent) && distance < 7.4 && facing < -.18, Facing.yaw[prey]);
-  const recovering = isState("rest") && Mind.timer[chimera] >= profileOf().rest * .78;
+  const recovering = isState("rest") && Mind.timer[chimera] >= restSeconds() * .78;
   if (!hunts || ChimeraEntrance.has(chimera) || Mind.stagger[chimera] !== 0 || !(isState("stalk") || recovering)) return;
   const kind = chooseBound(Tactics, chimera, distance, facing, recovering, hasHead(Lion), hasHead(Serpent));
   if (kind) beginLeap(kind, player);
@@ -244,7 +246,7 @@ function act(player: Vector3, open: boolean, hunts: boolean, dt: number) {
   if (isState("stalk")) return stalk(player, open, dt);
   if (isState("wind")) return wind(player, dt);
   if (isState("rush")) return rush(dt);
-  if (Mind.timer[chimera] >= profileOf().rest) begin("stalk");
+  if (Mind.timer[chimera] >= restSeconds()) begin("stalk");
   return 0;
 }
 function begin(state: "stalk" | "wind" | "rush" | "rest", timer = 0) {
@@ -314,7 +316,7 @@ function stalk(player: Vector3, open: boolean, dt: number) {
     pace = Mind.approachSpeed[chimera] = damp(Mind.approachSpeed[chimera], pace * Math.max(0, cos(toward - Facing.yaw[chimera])), 3, dt);
     advanceBy(pace * dt);
   }
-  if (Mind.timer[chimera] > (open ? .53 : .75) && choice !== undefined) commit(choice, player, distance, facing);
+  if (Mind.timer[chimera] > (open ? .53 : .75) / Mind.strength[chimera] && choice !== undefined) commit(choice, player, distance, facing);
   return pace;
 }
 function commit(head: number, player: Vector3, distance: number, facing: number) {
@@ -486,7 +488,7 @@ function landAttack(prey: Entity, progress: number) {
 function strikeWith(f: Entity) {
   const yaw = Facing.yaw[chimera], from = attacksWith(Serpent) ? Mind.gazeYaw[chimera] : yaw;
   const direction = attacksWith(Lion) && !attacksWith(Lion, "bite") ? Claw.direction.at(chimera) : new Vector2(-sin(from), -cos(from));
-  strikeHero(f, chimera, profileOf().damage, Position.at(chimera), yaw, { strength: 1.15, direction, weight: heavyAttack() ?? bossStagger });
+  strikeHero(f, chimera, profileOf().damage * Mind.strength[chimera], Position.at(chimera), yaw, { strength: 1.15, direction, weight: heavyAttack() ?? bossStagger });
 }
 // The beast attacks one fighter at a time. The same jaws, horns and claws
 // also catch a partner who stands in the way, once for each attack.

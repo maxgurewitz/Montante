@@ -67,12 +67,12 @@ export interface CentipedeCues {
 type Attack = typeof centipedeAttacks[number];
 const minimumLength = 4, jointLimit = .59, elderSize = 1.14, originalHits = 8, childHits = 2;
 // Each remaining fork costs two limbs and adds one child. The original
-// head keeps its own health when a new branch is split from its body.
-function vitality(length: number, original: boolean) {
+// head keeps its own health when a new branch is split from its body. Only
+// that head is weaker in an early fight: the forks follow from the rings.
+function vitality(length: number, original: boolean, strength = 1) {
   const forks = length / minimumLength - 1;
-  return (2 + childHits) * forks + (original ? originalHits : childHits);
+  return (2 + childHits) * forks + (original ? Math.round(originalHits * strength) : childHits);
 }
-export const centipedeVitality = vitality(rings.size, true);
 // The death cry plays at its baked rate. Keep the same timeline when
 // audio is muted, loading or unavailable, without waiting on a callback.
 const deathJets = [3, 1, 2, 0], burstTime = clips.centipedeDeath[1], childBurstTime = clips.centipedeChildDeath[1];
@@ -116,6 +116,7 @@ export const centipedeIn = () => Pack.has(centipede);
 // Dead, whether or not it has burst.
 export const centipedeFallen = () => Pack.has(centipede) && !living.crawlers.count;
 const burstPending = () => !Health.has(original) && Crawler.defeat[original] < burstTime;
+export const centipedeMaximum = () => vitality(rings.size, true, Pack.strength[centipede]);
 export const centipedeHealth = () => living.crawlers.list().reduce((sum, e) => sum + Health.left[e], 0);
 export const walkingIn = () => CentipedeEntrance.has(centipede) && CentipedeEntrance.stare[centipede] === 0;
 
@@ -153,13 +154,14 @@ export const Crawling = table(group({
 
 // ---- Coming in
 // It looks along +Z, so `heading` points from it to its prey. `seconds` is how
-// long the walk and the stare should take together.
-export function raiseCentipede(at: Vector3, heading: number, seconds?: number) {
+// long the walk and the stare should take together. `strength` is the share of
+// its full power that it has.
+export function raiseCentipede(at: Vector3, heading: number, seconds?: number, strength = 1) {
   BossStory.burstAge[arena] = 0;
-  Pack.add(centipede, { hunter: original });
+  Pack.add(centipede, { hunter: original, strength });
   CentipedeEntrance.add(centipede, { walkSeconds: seconds && seconds - stareDuration });
   Crawler.add(original, { scale: elderSize });
-  Health.add(original, { left: centipedeVitality, most: centipedeVitality });
+  Health.add(original, { left: centipedeMaximum(), most: centipedeMaximum() });
   PartOf.set(original, centipede);
   for (let i = 0; i < rings.size; i++) {
     const e = nth(rings, i), yaw = heading + .63 * sin(i * .51), from = i ? Position.at(e - 1) : at, step = i ? -.96 * elderSize : 0;
@@ -316,13 +318,14 @@ export function beginLunge(e: Entity, kind: Attack, prey: Vector3) {
   const lashSide = kind === "lash" ? Math.sign(delta(Facing.yaw[back] + PI, bearing(Position.at(back), prey))) : 0;
   Lunging.add(e, { kind, windup: lungeTempo[kind].windup, target: prey, lashSide });
   // Count from the windup so an interrupted bite cannot immediately restart.
-  if (kind === "pincers") Crawler.pincerRest[e] = lungeTempo.pincers.repeatAfter;
+  if (kind === "pincers") Crawler.pincerRest[e] = lungeTempo.pincers.repeatAfter / Pack.strength[centipede];
   if (kind === "charge") {
     Crawler.chargeRest[e] = 7;
     Pack.chargeUsed[centipede] = 1;
   }
   fx.centipedeSound("hiss", forward ? Crawler.mouth.at(e) : stingerOf(e));
-  Pack.nextAttack[centipede] = Pack.time[centipede] + 1.52 - .068 * Math.max(0, Pack.formation.list(centipede).length - 1);
+  Pack.nextAttack[centipede] = Pack.time[centipede] +
+    (1.52 - .068 * Math.max(0, Pack.formation.list(centipede).length - 1)) / Pack.strength[centipede];
 }
 // Halfway between both hooks.
 const stinger = new Vector3();
@@ -745,14 +748,14 @@ export function landLunges(prey: Entity, dt: number) {
       landed = true;
       Lunging.spent[e] = 1;
       const { position, rotation } = hit.joint, base = kind === "charge" ? 31 : kind === "pincers" ? 19 : 26;
-      strikeHero(caught, e, base * damageScale(e), position, rotation.y, { strength: 1.12, direction: hit.direction,
+      strikeHero(caught, e, base * damageScale(e) * Pack.strength[centipede], position, rotation.y, { strength: 1.12, direction: hit.direction,
         weight: kind === "charge" ? heavyAttacks.charge : kind === "pincers" ? bossStagger : heavyAttacks.acid });
     }
     if (age <= windup + thrust + recover) continue;
     // Preserve the usual retreat and wait before a different attack.
     // Chained bites use their own clock from the start of the windup.
-    if (kind === "pincers") Crawler.biteRecovery[e] = 1.11;
-    else Crawler.cooldown[e] = 1.11;
+    if (kind === "pincers") Crawler.biteRecovery[e] = 1.11 / Pack.strength[centipede];
+    else Crawler.cooldown[e] = 1.11 / Pack.strength[centipede];
     Lunging.remove(e);
   }
 }

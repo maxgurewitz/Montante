@@ -99,13 +99,14 @@ test("both browsers work out the same game, to the last bit", () => {
 });
 
 test("packets may be lost and doubled, but no press is", () => {
-  const world = open(seat => brawler(r, seat, { seed: 3 + seat, dodge: .01 })), pressed = [0, 0];
+  // Late enough that there is always somebody to swing at.
+  const world = open(seat => brawler(r, seat, { seed: 3 + seat, dodge: .01 }), { wave: 8 }), pressed = [0, 0];
   for (const p of world.pair) {
     Object.assign(p, { loss: .12, lag: 5 });
     const hand = p.hand;
     p.hand = () => { const input = hand(); pressed[p.seat] += input.acts.length; return input; };
   }
-  run(world, 30);
+  run(world, 20);
   for (const p of world.pair) p.loss = 0;
   run(world, 1);
   settle(world);

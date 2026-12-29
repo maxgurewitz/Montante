@@ -139,7 +139,7 @@ test("a shot reaches the low Centipede and cannot hit its new halves again",()=>
   round.advance(5/pistolStats.speed,assert.fail,wound=>hits.push(wound));
   assert.equal(hits.length,1);
   assert.equal(rules.living.crawlers.count,2);
-  assert.equal(rules.centipedeHealth(),rules.centipedeVitality-2);
+  assert.equal(rules.centipedeHealth(),rules.centipedeMaximum()-2);
   round.advance(1,assert.fail,wound=>hits.push(wound));
   assert.equal(hits.length,1);
 });

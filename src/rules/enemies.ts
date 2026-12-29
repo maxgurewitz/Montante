@@ -2,6 +2,7 @@ import { Frustum, MathUtils, Matrix4, Sphere, type Triangle, Vector2, Vector3 } 
 import { bestiary, hitsBySize, jackalForm, monkeyForm, waveSpawnSlot } from "../bestiary";
 import type { BeastRig } from "../beastPose";
 import type { Blow } from "../sever";
+import { enemyDamageScale, enemyPaceBonus } from "../waves";
 import { pistolStats } from "../wheellock";
 import type { AcidCues } from "./acid";
 import { advanceAttacks, dropAttack, releaseAttacks } from "./attacks";
@@ -139,7 +140,7 @@ export function addEnemy(form: number, x: number, z: number, heavyOpener = false
   if (form === jackalForm && archers.count >= mostArchers) return 0;
   const e = spawn(enemies);
   if (!e) return 0;
-  const wave = Wave.number[arena], species = bestiary[form], hits = hitsBySize[species.sizeClass];
+  const wave = Wave.number[arena], species = bestiary[form], hits = hitsBySize[species.sizeClass], eased = !!fixture().campaign;
   giveLuck(e, Run.seed[arena], serial(e));
   Position.add(e, { x, y: 0, z });
   const prey = toward ?? Position.at(nearest(living.fighters.list(), Position.at(e)));
@@ -148,10 +149,10 @@ export function addEnemy(form: number, x: number, z: number, heavyOpener = false
   Health.add(e, { left: hits, most: hits });
   Enemy.add(e, {
     form, variant: form + bestiary.length * Math.floor(roll(e) * 200),
-    damage: Math.round(species.damage * (1 + Math.min(.6, Math.max(0, wave - 1) * .03))),
+    damage: Math.round(species.damage * enemyDamageScale(wave, eased)),
     timer: .65 + roll(e), attackSide: roll(e) < .5 ? 1 : -1,
     ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(roll(e) * (form === 0 ? 3 : 4)),
-    pace: species.pace + Math.min(2, wave * .05),
+    pace: species.pace + enemyPaceBonus(wave, eased),
   });
   Beast.add(e);
   if (form === jackalForm) Archer.add(e);

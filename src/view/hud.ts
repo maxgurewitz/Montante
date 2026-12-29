@@ -1,8 +1,8 @@
 import { PartnerMarker } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
 import { liftSelectable } from "../keeperVisit";
-import { centipedeHealth, centipedeLives, centipedeVitality } from "../rules/centipede";
-import { chimeraHealth, chimeraLives, chimeraVitality } from "../rules/chimera";
+import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
+import { chimeraHealth, chimeraLives, chimeraMaximum } from "../rules/chimera";
 import { missing } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
 import { healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
@@ -52,8 +52,8 @@ export class Hud {
 
   // The opponent whose life the bar at the bottom shows.
   get boss() {
-    if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeVitality };
-    if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraVitality };
+    if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
+    if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
   }
   // What a recording writes over the picture.
   get summary() {

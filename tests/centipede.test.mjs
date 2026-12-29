@@ -193,16 +193,16 @@ test("two distinct sweeps through the same ring take both arms but split at the 
   const {blow,patch}=blastBlow(pos,hits[0].point);
   assert.deepEqual(strike(boss,hits[0],1,blow,patch,patch,2),{severed:true,split:false,killed:false,bodies:1,over:false});
   assert.deepEqual(cues,["squeal"]);
-  assert.equal(boss.hp,rules.centipedeVitality-1);
+  assert.equal(boss.hp,rules.centipedeMaximum()-1);
   assert.equal(first.length,32);
-  assert.equal(rules.centipedeVitality,36);
+  assert.equal(rules.centipedeMaximum(),36);
   assert.equal(segment.arms.length,1);
   assert.equal(met(2).length,0);
   const again=met(3);
   assert.equal(again[0].who,segment.e);
   assert.ok(strike(boss,again[0],1,blow,patch,patch,3).split);
   assert.deepEqual(cues,["squeal","squeal","split"]);
-  assert.equal(boss.hp,rules.centipedeVitality-2);
+  assert.equal(boss.hp,rules.centipedeMaximum()-2);
   assert.equal(segment.arms.length,0);
   assert.deepEqual(boss.bodies.map(b=>b.length),[16,16]);
   assert.equal(boss.bodies[1].tail,oldTail);
@@ -235,7 +235,7 @@ test("a slam counts as two cuts and a double jump follows the struck half after 
   const boss=spawn(t), original=boss.bodies[0];
   const hit=cut(boss,original,0,1,2,"slam");
   assert.ok(hit.split && !hit.killed);
-  assert.equal(boss.hp,rules.centipedeVitality-2);
+  assert.equal(boss.hp,rules.centipedeMaximum()-2);
   assert.equal(original.front.arms.length,0);
   assert.equal(rules.Crawler.legLosses[original.e],0);
   const child=boss.bodies[1], ring=child.back;

@@ -39,6 +39,8 @@ export function profileOf() {
   const head = Mind.attackHead[chimera], move = Mind.move.of(chimera);
   return head === Ram ? ramCharge : head === Lion && move === "bite" ? lionBite : head === Lion && move === "sweep" ? wideSweep : headProfiles[head];
 }
+// A weaker beast leaves longer openings. Its tells keep their timing.
+export const restSeconds = () => profileOf().rest / Mind.strength[chimera];
 // The roar that ends its entrance.
 export const roarStart = 1.25, roarEnd = roarStart+1.65;
 
@@ -139,7 +141,7 @@ export function poseChimera(dt: number, pace: number, wind: number, rush: number
   const suspension = Math.sin(beat-0.85)*running;
   const rock = Math.cos(beat-0.85)*running;
   const rest = Mind.state.of(chimera) === "rest";
-  const settle = rest ? 1-ease(Mind.timer[chimera],0.09,profileOf().rest*0.85) : 0;
+  const settle = rest ? 1-ease(Mind.timer[chimera],0.09,restSeconds()*0.85) : 0;
   const breath = Math.sin(chimeraAge()*2.3);
   const lion = driver===Lion;
   const swipe = lion && Mind.move.of(chimera)==="swipe";

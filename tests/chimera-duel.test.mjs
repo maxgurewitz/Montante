@@ -473,7 +473,7 @@ test("later Chimeras reuse the uploaded skin and start with their own intact rig
         assert.equal(node.children[0].geometry, surfaces[i].geometry);
         assert.notEqual(node.children[0].material, surfaces[i].material);
       }
-      assert.equal(rules.chimeraHealth(), rules.chimeraVitality);
+      assert.equal(rules.chimeraHealth(), rules.chimeraMaximum());
       assert.equal(second.meshAt(boss.heads[0].index).material.defines.ENEMY_WOUNDS, undefined);
       assert.notEqual(second.splays[0], first.splays[0]);
       assert.notEqual(second.mane.offsets[0], first.mane.offsets[0]);

@@ -240,7 +240,7 @@ test("a boss is shared, and its death owes both fighters a gift", () => {
   assert.equal(r.living.enemies.count, 0);
   const strong = seat => { const hand = brawler(r, seat), f = r.fighterAt(seat); return () => { r.Health.left[f] = 100; return hand(); }; };
   play(game, 12, [strong(0), strong(1)]);
-  assert.ok(r.chimeraHealth() < r.chimeraVitality, "both can wound it");
+  assert.ok(r.chimeraHealth() < r.chimeraMaximum(), "both can wound it");
   assert.ok(play(game, 240, [strong(0), strong(1)], () => cues("bossFell").length > 0), "the Chimera fell");
   assert.deepEqual(cues("checkpoint").at(-1), ["checkpoint", "reward"]);
   assert.equal(r.takeCheckpoint("reward").lastBoss, "chimera");

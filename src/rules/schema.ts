@@ -304,7 +304,8 @@ export const Lion = 0, Ram = 1, Serpent = 2;
 // Each head has its own Health and is PartOf the Chimera, which dies with the
 // last of them. They also share one body: when `left` runs out, all three fall.
 export const Mind = component("ChimeraMind", group({
-  left: num(), since: num(),
+  // `strength` is the share of its full health and damage that it came with.
+  left: num(), since: num(), strength: num(1),
   state: name("stalk", "wind", "rush", "rest", "disengage", "sidestep"), timer: num(),
   attackHead: tiny(), move: name(...lionMoves), hit: flag(), partnerHit: flag(), lead: sign(),
   chargeYaw: num(), chargePace: num(1), serpentSide: sign(), serpentAim: vec3(0, 0, -2.4),
@@ -355,7 +356,7 @@ export const Pack = component("CentipedePack", group({
   time: num(), nextAttack: num(), hunter: entity(), huntRemaining: num(), chargeDelay: num(3), chargeUsed: flag(),
   // The living crawlers in the order they stand around their prey.
   formation: members(crawlers.size), regroup: flag(),
-  nextClack: num(), deathAt: vec3(),
+  nextClack: num(), deathAt: vec3(), strength: num(1),
 }), centipedes);
 export const CentipedeEntrance = component("CentipedeEntrance", group({
   walk: num(), stare: num(), turn: num(), clicks: tiny(), walkSeconds: maybe(),
