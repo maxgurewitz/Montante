@@ -8,6 +8,7 @@ import { Footprints } from "../footprints";
 import { GameSound } from "../gameSound";
 import type { GroundDirt, PawContact } from "../groundDirt";
 import { ImpactPrograms } from "../impactPrograms";
+import { Lawn } from "../lawn";
 import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
@@ -26,6 +27,8 @@ export interface Country {
   varied: boolean;
   watered: boolean;
   grass: boolean;
+  // Short grass of standing blades, still under review.
+  lawn: boolean;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -51,6 +54,7 @@ export class Stage {
   readonly sound: GameSound;
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
+  lawn?: Lawn;
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
@@ -89,8 +93,8 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, watered, grass } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.watered === watered && now.grass === grass;
+    const { scene, ground, trees, shadows } = this, { seed, varied, watered, grass, lawn } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.watered === watered && now.grass === grass && now.lawn === lawn;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -108,6 +112,9 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
+      this.lawn?.dispose();
+      this.lawn = lawn ? new Lawn(ground, seed, shadows) : undefined;
+      if (this.lawn) scene.add(this.lawn.root);
       this.sound.setMeadow(!!this.meadow);
     }
     trees.reset(seed, varied);
@@ -130,6 +137,7 @@ export class Stage {
 
   // Returns how much standing grass was in the way.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
+    if (this.lawn?.root.visible) this.lawn.grid.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
   // A boss puts its weight on the ground. True when that is under water.
