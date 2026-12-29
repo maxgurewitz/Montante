@@ -44,6 +44,8 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 `tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both hold exactly the same game and that no enemy appeared on either screen. The third argument sets the network delay in milliseconds, and the fourth loses one packet in so many. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. Build the room server first. `server/target/release/montante-load <process id of a running server> 200` fills 200 rooms with pretend players in real time and reports what each one costs.
 
+`tools/qa/render-profile.mjs 6` plays from wave six and lists shaders that are first drawn after loading, and the longest frames. `tools/qa/render-kills.mjs` measures a blow that kills four enemies at once. [docs/rendering-performance.md](docs/rendering-performance.md) explains how to use them to find and remove stutter.
+
 ### Playing online with a friend
 
 Online co-op is hidden behind the co-op QA fixture for now. The published site has no server, so it offers only the AI companion. The server is written in [Rust](https://rustup.rs). [docs/online-design.md](docs/online-design.md) explains how it all fits together.

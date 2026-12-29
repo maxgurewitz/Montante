@@ -202,10 +202,16 @@ let painted:ReturnType<typeof groundBytes>|undefined;
 export const soilBytes=()=>painted??=groundBytes();
 
 // Shared thresholds for the visible cover and the material under a boot.
-export const gravelEdges=[.49,.68] as const, turfEdges=[.41,.57] as const, shaleEdges=[.37,.72] as const;
+export const gravelEdges=[.49,.68] as const, shaleEdges=[.37,.72] as const;
+// How far grass spreads over plain soil. Pockets of gravel hold it back by as
+// much, so that it takes ground from the dirt and not from the stones.
+export const turfSpread = .16;
+export const turfEdges=[.41-turfSpread,.57-turfSpread] as const;
 export const stoneHeight=[.002,.013] as const;
 const soleSamples=[[0,0],[-.067,0],[.067,0],[0,-.085],[0,.085]] as const;
 export const patchWarp = [.37,-.28,.12,.19] as const;
+// Above one half, most turf is green and thick rather than worn to straw.
+export const vigorBase = .64;
 export const vigorGain = [1.65,.56,.52,.20] as const;
 export const familyGain = 1.9;
 export const turfBoost = .22;
@@ -218,7 +224,7 @@ export function soilSampler(cover:SoilField){
     const v=z/patchPeriod+field.z*patchWarp[1]+field.w*patchWarp[3];
     sampleTexel(patchBytes,patchSize,u*patchSize-.5,v*patchSize-.5,out);
     return out.set(
-      .53+vigorGain[0]*(out.x-.5)+vigorGain[1]*(field.z-.5)+vigorGain[2]*(field.x-.43)+vigorGain[3]*(field.w-.5),
+      vigorBase+vigorGain[0]*(out.x-.5)+vigorGain[1]*(field.z-.5)+vigorGain[2]*(field.x-.43)+vigorGain[3]*(field.w-.5),
       .5+familyGain*(out.y-.5),out.z
     ).clampScalar(0,1);
   }
@@ -235,7 +241,7 @@ export function soilSampler(cover:SoilField){
       samplePatches(px,pz,field,stand);
       const deposit=T.MathUtils.smoothstep(field.y+.18*grain,...gravelEdges);
       const gravel=deposit*stand.z;
-      const turf=T.MathUtils.smoothstep(field.x-.13*deposit+.24*grain+turfBoost*(stand.x-.5),...turfEdges);
+      const turf=T.MathUtils.smoothstep(field.x-.13*deposit-turfSpread*gravel+.24*grain+turfBoost*(stand.x-.5),...turfEdges);
       const stones=T.MathUtils.smoothstep(field.y+.16*grain,...shaleEdges)*(1-.89*turf)*stand.z;
       const chip=stones*T.MathUtils.smoothstep(shale.y*heightRange*stones,...stoneHeight);
       // Matted turf cushions the sole even between individual visible blades.
@@ -261,7 +267,7 @@ export const lawnRange={outer:15, fade:21, end:29} as const;
 // frays it. The ground shader and sampleSurface work from the same edges.
 export function turfCover(field:T.Vector4,stand:T.Vector3){
   const {smoothstep}=T.MathUtils, deposit=smoothstep(field.y,...gravelEdges);
-  return smoothstep(field.x-.13*deposit+turfBoost*(stand.x-.5),...turfEdges);
+  return smoothstep(field.x-(.13+turfSpread*stand.z)*deposit+turfBoost*(stand.x-.5),...turfEdges);
 }
 
 // How closely tall grass has grown at a point, from none to a full thicket.

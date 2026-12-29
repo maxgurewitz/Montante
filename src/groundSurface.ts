@@ -5,7 +5,7 @@ import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { bedPeriod, gravelEdges, heightRange, lawnRange, patchPeriod, patchSize, patchWarp, familyGain, sampleTexel, shaleEdges, shalePeriod,
-  slopeRange, soilBytes, SoilField, soilSampler, stoneHeight, texels, turfBoost, turfEdges, vigorGain } from "./soil";
+  slopeRange, soilBytes, SoilField, soilSampler, stoneHeight, texels, turfBoost, turfEdges, turfSpread, vigorBase, vigorGain } from "./soil";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 export { bedPeriod, heightRange, noise, shalePeriod, slopeRange, type GroundMix } from "./soil";
@@ -116,7 +116,7 @@ uniform sampler2D groundPatches;
 vec3 patchMix(vec2 pos,vec4 field) {
   vec2 uv=pos/${patchPeriod}. + field.b*vec2(${patchWarp[0]},${patchWarp[1]}) + field.a*vec2(${patchWarp[2]},${patchWarp[3]});
   vec3 clump=texture2D(groundPatches,uv).rgb;
-  float vigor=.53+dot(vec4(clump.r-.5,field.b-.5,field.r-.43,field.a-.5),vec4(${vigorGain.join(",")}));
+  float vigor=${vigorBase}+dot(vec4(clump.r-.5,field.b-.5,field.r-.43,field.a-.5),vec4(${vigorGain.join(",")}));
   return clamp(vec3(vigor,.5+${familyGain}*(clump.g-.5),clump.b),0.,1.);
 }
 `;
@@ -234,7 +234,7 @@ vec3 groundColor() {
   vec3 stand=patchMix(pos,field);
   float deposit=smoothstep(${gravelEdges.join(",")},field.g+(grain-.5)*.18);
   float gravel=deposit*stand.z;
-  float turf=smoothstep(${turfEdges.join(",")},field.r-deposit*.13+(grain-.5)*.24+${turfBoost}*(stand.x-.5));
+  float turf=smoothstep(${turfEdges.join(",")},field.r-deposit*.13-gravel*${turfSpread}+(grain-.5)*.24+${turfBoost}*(stand.x-.5));
   float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf)*stand.z;
   float damp=smoothstep(.45,.68,field.a + .13*(.5-grain))*(1.-.72*gravel);
   vec3 view=cameraPosition-terrainWorld;

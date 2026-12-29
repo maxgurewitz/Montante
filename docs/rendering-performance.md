@@ -1,0 +1,141 @@
+# Rendering performance
+
+How we find and remove stutter in the renderer, mostly on a machine without a graphics card. For whoever works on it next.
+
+## What a frame has to pay for
+
+A smooth frame on a phone has 16.7 ms at 60 Hz. Four kinds of work go over that, and each needs its own remedy.
+
+| Work | When it hurts | Remedy |
+| --- | --- | --- |
+| **Preparing pipelines.** The driver finishes a shader for one combination of program, vertex layout, blending and target format. | Once, the first time something appears. | Draw it while loading. |
+| **Making and uploading buffers and materials.** | When several things appear in the same frame. | Make them while loading and use them again. |
+| **Submitting draws.** Uniforms, sorting and state changes, on the CPU. | Every frame, with every object. | Fewer draws. |
+| **Shading pixels.** | Every frame, wherever layers overlap. | Smaller or fewer layers, simpler shaders, lower resolution. |
+
+The first two make single long frames. The last two make everything slow. So start by asking which of them you are looking at: a hitch on the first kill, or a crawl while bodies cover the ground?
+
+Two things make this renderer unusual:
+
+- Characters are made of **Gaussian splats**: many overlapping quads, one large shader, and depth written by the fragment shader. That rules out most early depth rejection, so overlap is expensive.
+- That shader is compiled in **many variants** through `defines` (species, wounds, cut sections, blood). Any of them can turn up for the first time in the middle of a fight.
+
+## Measuring without a graphics card
+
+Frame times from a software renderer say nothing about a phone. What does carry over is the work that is asked of the driver, and to some extent the time the CPU spends asking.
+
+`tools/qa/game.mjs` runs the real game in headless Chromium on a clock that the script controls. Around that, two tools watch the WebGL functions from before the page loads:
+
+| Command | What it reports |
+| --- | --- |
+| `node tools/qa/render-profile.mjs [wave] [seconds]` | Plays from a wave. Lists every first draw and linked program after loading, the longest frames, and where the CPU time went. |
+| `node tools/qa/render-kills.mjs [enemies] [blows]` | Cuts down several enemies in one frame, again and again. Reports the time, new buffers and uploads, and what building the bodies spends its time on. |
+
+Both finish in about a minute and leave out the drawing itself. The idea, which lives in `tools/qa/render-support.mjs`:
+
+```ts
+// Before any game code runs
+for (const draw of ["drawElements", "drawElementsInstanced", ...])
+  replace(WebGL2RenderingContext.prototype, draw, (original, args) => {
+    const pipeline = [program, vertexLayout, blending, colorMask, targetFormats];
+    if (!seen.has(pipeline)) { seen.add(pipeline); frame.firstDraws.push(name(program)); }
+    frame.draws++;
+    if (rasterize) original(...args);   // off for long runs
+  });
+// Likewise: linkProgram, createBuffer, bufferData, createVertexArray
+
+for (const frame of play(wave)) report(frame.cpuTime, frame.firstDraws, frame.links, frame.buffers);
+```
+
+Other tools, and what each can tell you:
+
+| Tool | Good for | Not good for |
+| --- | --- | --- |
+| Counting WebGL calls | Late pipelines, uploads, number of draws. Exact and repeatable. | What a draw costs. |
+| Chromium's CPU profiler (`Profiler` over CDP) | Which function fills a long frame. Read *inclusive* time under one root such as `DeathFX`. | Anything on the GPU. |
+| Arm's offline compiler (`malioc`) | Comparing two versions of a shader. | An iPhone. It models Mali chips. |
+| Projecting the splat quads | Overlap per object. | Exact pixel counts, since quads include transparent corners. |
+
+For a problem that depends on many things happening at once, build that moment instead of waiting for it in play. That is what `render-kills.mjs` does, with the same random numbers every time, so that two versions can be compared. It uses the game's own classes, so it has to follow when `DeathFX` or `Remains` change.
+
+## What we found and changed
+
+All times are CPU time on a development machine, not a phone. They come from the first versions of the tools. Expect other times on another machine or in another run, but the same counts.
+
+### Shaders were linked, but never drawn
+
+Wounds, blood and severed bodies were compiled while loading, but first drawn in the fight. Worse, the pass that was meant to draw enemies early used a scene without lights. Three.js puts the number of lights into the program key, so it prepared programs that the game never used.
+
+Now everything is drawn once behind the loading screen, in the real scene or under copies of its lights:
+
+```ts
+async function prepareShaders() {
+  link(everyVariant);
+  rehearse(variants, onRealGeometry, underSceneLights);  // hidden and empty things are shown for one draw
+  rehearse(shadowMask); rehearse(pondReflections); rehearse(bladeWakes);
+  for (const lamp of [off, on]) rehearse(scene, lamp);   // the keeper's lift adds a spotlight
+  for (const enemy of previews) killUnseen(enemy);       // warms the code and the shadows too
+}
+```
+
+| First draws after the loading screen | Before | After |
+| --- | --- | --- |
+| New game, wave 1 | 47 | 0 |
+| Wave 6 | 34 | 0 |
+
+See `src/view/warmup.ts`, `src/rehearsal.ts` and `src/impactPrograms.ts`.
+
+### Every body was built from scratch
+
+A death made new cut skin, wound faces, broken bones, organs, blood and a skeleton. The broken bones alone took about 40% of the time, since each was modelled again splat by splat.
+
+`src/corpseStore.ts` now keeps all of these. It is filled and drawn once while loading, and a body gives its parts back when it is gone.
+
+```ts
+class CorpseStore {
+  skin(source) { const skin = shelf[shaderKey(source)].pop() ?? clone(source); return refill(skin, source); }
+  giveSkin(skin) { shelf[shaderKey(skin)].push(skin); }  // never disposed, so its program stays warm
+}
+```
+
+| Four kills in one frame (median) | Before | After |
+| --- | --- | --- |
+| CPU time of that frame | 23 ms | 11 ms |
+| New GPU buffers | about 255 | 0 |
+
+### What it costs
+
+Loading in the software renderer went from about 29 to 54 seconds, nearly all of it from drawing the shaders. A real graphics chip is far quicker at this, but nobody has timed it on a phone. The store also holds its parts in memory for the whole session.
+
+## Rules for new effects
+
+- **Anything that can appear in a fight has to be drawn while loading.** Add it to `prepareShaders`. A new `define`, vertex layout, blend mode or target format is a new pipeline, even with the same shader.
+- **Rehearse under the lights of the real scene.** A light that comes or goes changes the programs of everything.
+- **Draw it with real geometry and all of its textures.** An empty draw range or an instance count of zero draws nothing, and so prepares nothing.
+- **Don't create buffers or materials during a fight.** Take them from a pool, and fill the existing uniform objects instead of replacing `material.uniforms`. Three.js and the shadows hold on to them.
+- **Reset whatever you reuse**, including `onBeforeRender`. `tests/corpse-store.test.mjs` compares a body made of used parts with a new one.
+- **Keep the brushwork's scale in mind when sharing a model.** The splat shader derives detail from a splat's local radii, so model it near its real size and scale it only a little.
+
+## Checking a change
+
+1. Run `render-profile.mjs` for a new game and for later waves. It should find no first draws and no linked programs after loading.
+2. Run `render-kills.mjs` on the old and the new code, one after the other. Running both at once inflates the times.
+3. Look at the very first occurrence separately. A warm-up run hides exactly the hitch you are after.
+4. Render the same moment on both versions with the same world and random numbers, and compare the pictures.
+5. Look for WebGL errors with drawing turned on, run `pnpm test` and `pnpm build`, and time the loading screen.
+6. Play it on a phone.
+
+## Traps
+
+- **Key pipelines by the target's formats, not its framebuffer.** Resizing makes a new framebuffer. Our first profiler counted those as new pipelines and gave wrong numbers.
+- **Linked doesn't mean ready.** We believe that iPhones finish a pipeline at its first draw, because Metal needs the layout and target formats for it. No phone has confirmed it here.
+- **Undrawn spares go to the top of the pile.** If the rehearsal takes more from a pool than was drawn, the first fight gets the parts that weren't.
+- **Conservative depth won't help.** `malioc` rejects it for the Mali chip we tried.
+
+## Still open
+
+- **Drawing bodies.** We estimated that one covers about three times as much screen in overlapping layers as a living enemy (0.36 against 0.12 layers per pixel). Both halves of a cut part draw the whole part and discard the rest. Simpler models, without the hidden half, are the most promising next step for late waves.
+- **Settled bodies.** Physics runs for a fixed four seconds, even if a body lies still sooner.
+- **Many skeletons at once.** Bodies that fall together also turn to bones together.
+- **Not covered by the rehearsal:** putting on the feather cloak at the lift. The partner's lift and the closing scenes haven't been checked.
+- **A phone.** None of this has been profiled on one. Safari's Web Inspector on a connected Mac can record its frames.
