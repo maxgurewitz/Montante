@@ -108,7 +108,10 @@ export class Stage {
       if (this.ponds) { this.ponds.mesh.removeFromParent(); this.ponds.dispose(); }
       this.ponds = varied ? new this.pondModule!.Ponds(seed, shadows, clearing) : undefined;
       this.sound.setPond(this.ponds ? this.pondModule!.pondFoley : undefined);
-      if (this.ponds) scene.add(this.ponds.mesh);
+      if (this.ponds) {
+        scene.add(this.ponds.mesh);
+        this.ponds.turned = (at, freezes) => this.sound.iceTurns(at, freezes);
+      }
       this.atmosphere.reset(seed);
       ground.setPonds(this.ponds?.layout.depth.bind(this.ponds.layout));
       trees.drySite = this.ponds?.layout.dryTree.bind(this.ponds.layout);
@@ -125,9 +128,10 @@ export class Stage {
       }
       this.sound.setMeadow(!!this.meadow);
       this.snow?.dispose();
-      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed) : undefined;
+      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed, this.ponds?.layout) : undefined;
+      this.ponds?.ice(this.snow?.map);
       if (this.snow) scene.add(this.snow.root);
-      this.sound.setSnow(this.snow?.depthAt.bind(this.snow));
+      this.sound.setSnow(this.snow?.depthAt.bind(this.snow), this.ponds?.frozen);
     }
     trees.reset(seed, varied);
     if (clearing) return;

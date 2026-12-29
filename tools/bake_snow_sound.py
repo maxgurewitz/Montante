@@ -4,6 +4,9 @@ Snow is heard when the bonds between its grains break. Each sound here is a
 crowd of such tiny cracks. How many, how bright and how evenly spaced they are
 tells thin crusted snow from packed snow, which creaks, and from a deep drift,
 which swallows nearly all of it.
+
+A blow on ice travels through the sheet as a bending wave, and its high notes
+outrun the low ones. Heard from the side, every crack is a falling whistle.
 """
 import json
 from pathlib import Path
@@ -108,6 +111,60 @@ ramp = np.sqrt(np.arange(m)/m)
 slide = long[:n].copy()
 slide[:m] = slide[:m]*ramp + long[n:n+m]*ramp[::-1]
 add("slide", slide, .20, loop=True)
+
+
+
+def bend(length, reach, low, high, fall):
+    """The falling whistle of a crack. The farther it has come, the slower it falls."""
+    t = np.arange(round(length*rate))/rate
+    pitch = np.clip(reach/np.square(t+np.sqrt(reach/high)), low, high)
+    return np.sin(2*np.pi*np.cumsum(pitch)/rate)*np.exp(-t/fall)*np.minimum(1, t/.0008)
+
+
+def knock(length, notes, fall):
+    """A hard thing on a stiff plate. It has no tune, and is over at once."""
+    t = np.arange(round(length*rate))/rate
+    return sum(np.sin(2*np.pi*note*t+rng.uniform(0, 6))*np.exp(-t/(fall*(notes[0]/note)**.6)) for note in notes)
+
+
+def mixed(length, *layers):
+    out = np.zeros(round(length*rate))
+    for sound, start, gain in layers:
+        i = round(start*rate)
+        part = sound[:len(out)-i]
+        out[i:i+len(part)] += gain*part/np.max(np.abs(part))
+    return out
+
+
+for i in range(4):
+    base = rng.uniform(410, 520)
+    toe = rng.uniform(.055, .075)
+    tap = lambda: knock(.16, base*np.array([1, 1.83, 2.94, 4.4, 6.1]), .017)
+    grit = cracks(.10, 60, press((.2, .3, 1)), 2600, 8200, .0008)
+    add("iceStep", mixed(.30, (tap(), 0, 1), (tap(), toe, .5), (grit, .004, .42), (grit, toe, .30),
+        (bend(.22, rng.uniform(.5, .9), 420, 6200, .045), .003, .30)), .15)
+for i in range(3):
+    # A sword or a body comes down. The sheet splits, and the split runs off.
+    hit = knock(.35, rng.uniform(120, 145)*np.array([1, 1.7, 2.9, 5.2, 8.8]), .06)
+    shatter = cracks(.55, 420, press((.05, .10, 1), (.35, .3, .25)), 1700, 8000, .0013)
+    add("iceHit", mixed(1.1, (hit, 0, 1), (shatter, .002, .62), (bend(.9, rng.uniform(4, 6), 170, 7500, .20), .006, .55),
+        (bend(.7, rng.uniform(2, 3), 260, 7000, .13), rng.uniform(.09, .14), .28)), .20)
+for i in range(3):
+    # Somewhere the whole sheet gives a little.
+    groan = mixed(2.4, (bend(2.3, rng.uniform(14, 24), 95, 2600, .55), 0, 1), (bend(1.9, rng.uniform(9, 14), 120, 2200, .42), rng.uniform(.25, .5), .6),
+        (band(rng.normal(size=round(1.6*rate)), 70, 240)*np.hanning(round(1.6*rate)), .1, .35))
+    echo = np.concatenate([np.zeros(round(.13*rate)), groan])[:len(groan)]
+    add("iceGroan", band(groan+.4*echo, 70, 1900), .16)
+for i in range(3):
+    # Needles shoot across the water, or the sheet falls apart.
+    out = [(cracks(1.5, 520, press((.35, .3, 1)), 2300, 8800, .0011), 0, .8)]
+    for start in np.sort(rng.uniform(.05, 1.1, 7)):
+        out.append((bend(.35, rng.uniform(.6, 2.2), 380, 8200, .07), start, rng.uniform(.25, .7)))
+    add("iceCrackle", mixed(1.6, *out), .16)
+grind = hush(length+blend, 1500, 7200, even) + .55*unit(cracks(length+blend, 1500, even, 2400, 8600, .0010)) + .35*hush(length+blend, 380, 560, even)
+slide = grind[:n].copy()
+slide[:m] = slide[:m]*ramp + grind[n:n+m]*ramp[::-1]
+add("iceSlide", slide, .17, loop=True)
 
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(rate),
                 "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "80k",

@@ -95,7 +95,7 @@ function subject(): Subject {
 // ---- Setting out a run
 const bareGround: readonly (FixtureId | undefined)[] = ["riding-boots", "wheellock"];
 function country(): Country {
-  return { seed, varied: !!scene().campaign, grass: !bareGround.includes(fixture), winter: !!scene().winter };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: !bareGround.includes(fixture), winter: !!scene().winter };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {

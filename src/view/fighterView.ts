@@ -311,6 +311,7 @@ export class FighterView {
   hearFeet(f: Entity, playing: boolean) {
     const { stage: { sound, ponds }, at, dirt } = this, leaping = Leaping.has(f), upright = playing && !Knocked.has(f), { arc } = Leaping;
     const skid = upright && !leaping ? Gait.skid[f] : 0, pace = Runner.velocity.at(f).length() / sprintSpeed;
+    sound.hearIce(ponds?.nearIce(at.x, at.z, this.mark) ? this.mark : undefined, this.clock);
     sound.glide(upright && leaping && arc.glideSeconds[f] && arc.height[f] > 0 ? arc.glide[f] : 0, pace);
     sound.skid(skid && ponds?.wet(at.x, at.z) ? 0 : skid, pace,
       skid > .025 && Gait.plant.on[f] ? dirt.bootContact(Gait.plant.foot[f]) : undefined, this.skidStalks);

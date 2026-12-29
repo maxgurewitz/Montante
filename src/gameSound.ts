@@ -121,7 +121,7 @@ export class GameSound {
   private get active() { return this.scene === "game"; }
   private muted = false;
   creatureAirEnabled = true;
-  private slide?: {surface:Surface|"stalks"|"snow";source:AudioBufferSourceNode;gain:GainNode}[];
+  private slide?: {surface:Surface|"stalks"|"snow"|"ice";source:AudioBufferSourceNode;gain:GainNode}[];
   private readonly mix:GroundMix={dirt:1,rock:0,grass:0,damp:0};
   private readonly drawing = new Map<Point, {
     strained: boolean; stave?: AudioBufferSourceNode;
@@ -135,6 +135,7 @@ export class GameSound {
   private lastFoot = -1;
   private lastSnow = -1;
   private snowDepth?:(x:number,z:number)=>number;
+  private onIce?:(x:number,z:number)=>boolean;
   private snowBank?:AudioBuffer;
   private loadingSnow?:Promise<void>;
   private lastPaw = -1;
@@ -196,8 +197,9 @@ export class GameSound {
   }
 
   // Given while the land can have snow on it.
-  setSnow(depth?:(x:number,z:number)=>number){
+  setSnow(depth?:(x:number,z:number)=>number, onIce?:(x:number,z:number)=>boolean){
     this.snowDepth=depth;
+    this.onIce=depth && onIce;
     if(depth)this.prepare();
   }
 
@@ -443,15 +445,37 @@ export class GameSound {
 
   private contact(group:SoundGroup, table:GroundClips, at:Point, volume:number, rate:number, index=0, pan=0) {
     if(!this.active || this.muted || !this.bank)return;
-    this.sampleSurface(at.x,at.z,this.mix);
-    const depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
+    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
     if(ground>.1)for(const surface of surfaces){
       const fraction=this.mix[surface];
       if(fraction>.035)this.play(group, table[surface][index],at,volume*ground*Math.sqrt(fraction),rate,pan);
     }
+    // A drift on the ice muffles it.
+    if(ice){
+      const blow=table===impacts;
+      this.snowClip(group,blow ? "iceHit" : "iceStep",at,volume*(blow ? .95 : 1.15)*(1-.8*Math.min(1,depth/.05)),rate,pan);
+    }
     // What falls into snow presses more of it than a boot does.
     if(depth)this.crunch(group,at,depth,volume*(table===impacts ? 1.25 : 1),rate*(table===impacts ? .84 : 1),pan);
   }
+
+  // Nothing of the soil is heard through ice.
+  private iceUnder(at:Point){
+    this.sampleSurface(at.x,at.z,this.mix);
+    if(!this.onIce?.(at.x,at.z))return false;
+    Object.assign(this.mix,{dirt:0,rock:0,grass:0});
+    return true;
+  }
+  // Far off in the ice, now and then, while someone is near it.
+  private nextGroan=0;
+  hearIce(at:Point|undefined,now:number){
+    if(!at){this.nextGroan=Math.max(this.nextGroan,now+3);return;}
+    if(now<this.nextGroan)return;
+    this.nextGroan=now+11+17*Math.random();
+    this.snowClip("ambient","iceGroan",at,.30+.16*Math.random(),.9+.2*Math.random());
+  }
+  // Water sets into ice here, or the ice breaks up.
+  iceTurns(at:Point,freezes:boolean){this.snowClip("ambient","iceCrackle",at,.62,freezes ? 1.08 : .80);}
 
   private crunch(group:SoundGroup, at:Point, depth:number, volume:number, rate:number, pan:number){
     const voices=snowVoices(depth);
@@ -506,11 +530,10 @@ export class GameSound {
     if(!at || weight<=.025 || !ctx || ctx.state!=="running" || !this.active || this.muted || !bank || !movement){
       this.stopSlide();return;
     }
-    this.sampleSurface(at.x,at.z,this.mix);
-    const depth=this.snowDepth?.(at.x,at.z) ?? 0, voices=depth ? snowVoices(depth) : undefined;
+    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, voices=depth ? snowVoices(depth) : undefined;
     const missing=(surface:string)=>!this.slide?.some(s=>s.surface===surface);
-    if(!this.slide || (stalks>0 && this.meadowBank && missing("stalks")) || (depth && this.snowBank && missing("snow"))){
-      const loop=(surface:Surface|"stalks"|"snow",buffer:AudioBuffer,[start,duration]:number[])=>{
+    if(!this.slide || (stalks>0 && this.meadowBank && missing("stalks")) || (depth && this.snowBank && missing("snow")) || (ice && this.snowBank && missing("ice"))){
+      const loop=(surface:Surface|"stalks"|"snow"|"ice",buffer:AudioBuffer,[start,duration]:number[])=>{
         const source=ctx.createBufferSource(),gain=ctx.createGain();
         source.buffer=buffer;source.loop=true;source.loopStart=start;source.loopEnd=start+duration;
         gain.gain.value=0;source.connect(gain).connect(movement);
@@ -521,10 +544,11 @@ export class GameSound {
       this.slide ??= surfaces.map(s=>loop(s,bank,clips[scrapes[s]]));
       if(stalks>0 && this.meadowBank && missing("stalks"))this.slide.push(loop("stalks",this.meadowBank,meadowClips.slide));
       if(depth && this.snowBank && missing("snow"))this.slide.push(loop("snow",this.snowBank,snowClips.slide[0]));
+      if(ice && this.snowBank && missing("ice"))this.slide.push(loop("ice",this.snowBank,snowClips.iceSlide[0]));
     }
     const pace=Math.min(1.4,speed), volume=weight*(.17+.38*pace);
     for(const {surface,source,gain} of this.slide){
-      const level=surface==="stalks" ? .91*Math.sqrt(stalks) : surface==="snow" ? (depth ? 1 : 0) : Math.sqrt(this.mix[surface])*(voices?.ground ?? 1);
+      const level=surface==="stalks" ? .91*Math.sqrt(stalks) : surface==="snow" ? (depth ? 1 : 0) : surface==="ice" ? (ice && !depth ? 1 : 0) : Math.sqrt(this.mix[surface])*(voices?.ground ?? 1);
       gain.gain.setTargetAtTime(volume*level,ctx.currentTime,.035);
       source.playbackRate.setTargetAtTime(.69+.38*pace,ctx.currentTime,.045);
     }
