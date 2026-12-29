@@ -233,22 +233,19 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float diffuse=.42+.22*abs(dot(tangent,daylight.direction))+.13*axis.x+rim;
       float occlusion=mix(.18,1.,smoothstep(0.,.90,h));
       occlusion=mix(occlusion,.57+.24*h,fold);
-      vec2 visibility=vec2(occlusion);
-      if(daylight.surfaceBake>.5){
-        // Look up direct and sky transmission at the wind-bent height.
-        // Grazing light enters from the bright edge of the stand.
-        float up=daylight.direction.y;
-        vec2 uvLight=vec2(up,stem.y/${canopyHeight.toFixed(4)});
-        vec2 through=texture2D(canopyLight,(uvLight*${canopySize-1}.+.5)/${canopySize}.).rg;
-        float sky=dot(shelter,vec4(.25));
-        float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
-        // Open up trampled paths and cut stubble. Retain soft bounce in
-        // dense stands, especially under diffuse light.
-        float standing=1.-.68*max(fold,1.-smoothstep(0.,size,track.w));
-        vec2 scatter=vec2(.14+.22*daylight.diffusion,.32);
-        visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),standing*vec2(toward,sky));
-        visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
-      }
+      // Look up direct and sky transmission at the wind-bent height.
+      // Grazing light enters from the bright edge of the stand.
+      float up=daylight.direction.y;
+      vec2 uvLight=vec2(up,stem.y/${canopyHeight.toFixed(4)});
+      vec2 through=texture2D(canopyLight,(uvLight*${canopySize-1}.+.5)/${canopySize}.).rg;
+      float sky=dot(shelter,vec4(.25));
+      float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+      // Open up trampled paths and cut stubble. Retain soft bounce in
+      // dense stands, especially under diffuse light.
+      float standing=1.-.68*max(fold,1.-smoothstep(0.,size,track.w));
+      vec2 scatter=vec2(.14+.22*daylight.diffusion,.32);
+      vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),standing*vec2(toward,sky));
+      visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
       float since=time-pigment.w;
       float load=stainOpacity*pigment.y*smoothstep(0.,.04,since);
       float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;

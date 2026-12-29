@@ -259,8 +259,8 @@ export class Ponds {
       }
     }
   }
-  constructor(seed:number,shadows:FigureShadows,study=false,clearing?:ReturnSite){
-    this.layout=new PondLayout(seed,study,clearing);
+  constructor(seed:number,shadows:FigureShadows,clearing?:ReturnSite){
+    this.layout=new PondLayout(seed,clearing);
     for(const tex of [this.atlas,this.eddies,this.bed]){
       tex.minFilter=tex.magFilter=T.LinearFilter;
       tex.wrapS=tex.wrapT=T.RepeatWrapping;

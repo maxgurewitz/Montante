@@ -34,8 +34,8 @@ export const treeShading = /* glsl */ `
   #ifdef TREE_TRANSFER
     float openSky=clamp(treeExposure.a+.55*treeExposure.y,0.,1.);
     float visible=clamp(treeExposure.a+dot(treeExposure.xyz,key),0.,1.);
-    treeSun=mix(1.,.12+.88*mix(visible,openSky,.38*daylight.diffusion),daylight.surfaceBake);
-    treeSky=mix(1.,.48+.52*openSky,daylight.surfaceBake);
+    treeSun=.12+.88*mix(visible,openSky,.38*daylight.diffusion);
+    treeSky=.48+.52*openSky;
     lit=baseColor*(treeSky*fillLight+treeSun*sunlight*daylight.direct+emberColor*(.16+fireDiffuse))*mix(.82,1.13,coarse);
   #endif
   if (botany.w > 0.) {

@@ -326,18 +326,15 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.
       float open=mix(mix(.22,1.,h),.62+.2*h,fold);
-      vec2 visibility=vec2(open);
-      if(daylight.surfaceBake>.5){
-        // Baked: how much sun and sky reach this height in a full lawn. Low
-        // light enters from the open side of a patch and rakes its tips.
-        float up=daylight.direction.y;
-        vec2 through=texture2D(canopyLight,(vec2(up,above/LAWN_HEIGHT)*CANOPY_MAX+.5)/(CANOPY_MAX+1.)).rg;
-        float sky=dot(shelter,vec4(.25));
-        float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
-        vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
-        visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
-        visibility*=mix(.62,1.,h);
-      }
+      // Baked: how much sun and sky reach this height in a full lawn. Low
+      // light enters from the open side of a patch and rakes its tips.
+      float up=daylight.direction.y;
+      vec2 through=texture2D(canopyLight,(vec2(up,above/LAWN_HEIGHT)*CANOPY_MAX+.5)/(CANOPY_MAX+1.)).rg;
+      float sky=dot(shelter,vec4(.25));
+      float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+      vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
+      vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
+      visibility*=mix(.62,1.,h);
       vec3 irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
         +open*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
         +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y));

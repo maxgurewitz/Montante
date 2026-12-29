@@ -22,7 +22,7 @@ export async function recordWheel() {
   await combatReady;
   const { renderer, camera } = stage;
   renderer.setAnimationLoop(null);
-  startRun("footwork");
+  startRun("riding-boots");
   const f = show.me, start = new Vector3(7.5, 0, 8);
   change(() => { Position.at(f).copy(start); Runner.before.at(f).copy(start); setYaw(f, 0); });
   cameraman.place(start, 0);

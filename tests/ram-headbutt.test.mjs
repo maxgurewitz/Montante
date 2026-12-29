@@ -16,7 +16,7 @@ after(() => r?.close());
 function attack(distance, { dodge = false, ...run } = {}) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 1, players: 1, fixture: "ram-headbutt", ...run });
+  r.layRun({ seed: 1, players: 1, fixture: "riding-boots", ...run });
   const f = r.fighterAt(0), home = r.Position.at(f).clone(), dt = 1 / 60;
   const e = r.addEnemy(ram, home.x, home.z + distance), frames = [];
   r.Enemy.prey[e] = f;
@@ -77,7 +77,7 @@ test("walking aside as the run begins is soon enough", () => {
   for (const distance of [2.4, 3.2, 4]) for (const [from, safe] of [[.37, true], [.46, false]]) {
     new r.Game().enter();
     r.setInputs([r.idle()]);
-    r.layRun({ seed: 1, players: 1, fixture: "ram-headbutt" });
+    r.layRun({ seed: 1, players: 1, fixture: "riding-boots" });
     const f = r.fighterAt(0), home = r.Position.at(f).clone(), e = r.addEnemy(ram, home.x, home.z - distance);
     r.Enemy.prey[e] = f;
     r.beginAttack(e, "melee", distance, f);

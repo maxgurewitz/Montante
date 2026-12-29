@@ -65,9 +65,9 @@ const controls = new Controls(() => mode === "playing" && !dawn, toggle, launch,
   hands.strike, hands.refineAim, hands.leap, hands.trace, hands.press, hands.lift);
 const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
-const study = new StudyTools(stage, show, cameraman, { restart: () => startRun(fixture), change });
+const study = new StudyTools(stage, show, cameraman, change);
 const pointer = new Pointer(canvas, controls, hands, cameraman, {
-  open: () => mode === "playing" && !dawn && !study.bake,
+  open: () => mode === "playing" && !dawn,
   locked: () => cameraman.locked(subject()),
   at: () => show.mine.at,
   resized: resize,
@@ -89,10 +89,9 @@ function subject(): Subject {
 }
 
 // ---- Setting out a run
-const bareGround: readonly (FixtureId | undefined)[] = ["lighting-study", "footwork", "riding-boots", "vertical-aim", "wheellock"];
+const bareGround: readonly (FixtureId | undefined)[] = ["riding-boots", "wheellock"];
 function country(): Country {
-  const varied = !!scene().campaign;
-  return { seed, varied, watered: varied || study.water, grass: !bareGround.includes(fixture) };
+  return { seed, varied: !!scene().campaign, grass: !bareGround.includes(fixture) };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -104,8 +103,6 @@ function lay(plan: Partial<Plan> = {}) {
   session = new LocalSession(show, home);
   show.begin(0, !plan.landing);
   study.dress();
-  if (fixture === "boss-reward") show.field.layRemains(Position.at(show.me!).clone().add(new Vector3(3.9, 0, -2.6)));
-  if (study.bake) study.overlook();
 }
 function clearScenes() {
   dawn?.dispose();
@@ -115,7 +112,7 @@ function clearScenes() {
 }
 function reset(newGround = mode !== "ready") {
   clearScenes();
-  if (newGround && fixture !== "vertical-aim") seed = nextWorldSeed(seedOverride, seed);
+  if (newGround) seed = nextWorldSeed(seedOverride, seed);
   study.reset(fixture);
   stage.plant(country());
   lay();
@@ -140,8 +137,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (fixture === "boss-reward") guide.chimeraIsDead();
-    else if (!scene().campaign && fixture !== "wheellock" && fixture !== "vertical-aim" && !study.bake && !study.poses) show.announce();
+    if (!scene().campaign && fixture !== "wheellock" && !study.poses) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -180,7 +176,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (study.ownHour || fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (study.poses || fixture === "wheellock" || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -356,13 +352,13 @@ function frame(at: number) {
 function advance(dt: number) {
   stage.clock += dt;
   if (dawn) { dawn.update(dt); return; }
-  if (live() && !study.ownHour) {
+  if (live() && !study.poses) {
     const { boss } = hud, size = Wave.size[arena];
     const remaining = boss ? boss.health / boss.maximum : size ? (Wave.queued[arena] + living.enemies.count) / size : 0;
     dayNight.approachHour(study.hour(Wave.number[arena], 1 - remaining), dt);
     stage.syncLighting();
   }
-  if (!dt || study.bake || !live() && !farewell) return;
+  if (!dt || !live() && !farewell) return;
   const scene = farewell?.session;
   if (!scene || scene === session) { session.frame(dt); return; }
   // The room goes on meanwhile, and says when the next run begins.
@@ -371,7 +367,7 @@ function advance(dt: number) {
 }
 function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;
-  return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" || study.bake };
+  return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" };
 }
 function draw(dt: number, practice: boolean) {
   const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
@@ -384,7 +380,7 @@ function draw(dt: number, practice: boolean) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") ui("dead");
   } else if (practice) study.frame();
-  else if (!study.bake && dt) cameraman.follow(subject(), dt);
+  else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
@@ -399,7 +395,7 @@ function draw(dt: number, practice: boolean) {
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn && !study.bake && !practice)
+  if (live() && !dawn && !practice)
     guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
 
   // What is heard.

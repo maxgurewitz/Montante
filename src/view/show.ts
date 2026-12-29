@@ -10,7 +10,6 @@ import { recallChimera, showChimera } from "../rules/chimera";
 import { watchPoses } from "../rules/posing";
 import { arena, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
-import { fixture } from "../rules/waves";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
 import type { Entity } from "../rules/ecs";
@@ -137,8 +136,6 @@ export class Show implements Screen {
   // Tell the player which wave this is.
   announce() {
     const number = Wave.number[arena];
-    // The pond study shows the same water again and again.
-    if (fixture().id === "water") return;
     this.hud.announce(number);
     this.guide.wave(number);
   }

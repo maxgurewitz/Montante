@@ -108,7 +108,7 @@ export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny()
 
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
-  fixture: maybeName(...fixtureIds), still: flag(), aimLead: num(.75), aimHeight: flag(true), smallBlast: flag(),
+  fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
   // Two ways to swing can be compared, and a pose can be held still.
   wheel: flag(true), rearStep: flag(true), frozen: flag(),
   // The keeper is sure to bring this one after a boss.

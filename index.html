@@ -41,10 +41,10 @@
         <div class="wave">
           <span class="rule"></span><span id="wave" role="status"></span><span class="rule"></span>
         </div>
-        <div id="footwork-tools" role="group" aria-label="Footwork study" hidden>
-          <button id="riding-toggle" aria-pressed="true" hidden>Riding kit</button>
-          <button id="riding-turn" title="Turn the camera a quarter turn" hidden>Turn</button>
-          <button id="stance-view" title="Switch camera angle">Low view</button>
+        <div id="riding-tools" role="group" aria-label="Riding kit study" hidden>
+          <button id="riding-toggle" aria-pressed="true">Riding kit</button>
+          <button id="riding-turn" title="Turn the camera a quarter turn">Turn</button>
+          <button id="stance-view" title="Switch camera angle">Detail</button>
           <button id="stance-slow" aria-pressed="false">¼ speed</button>
           <button id="stance-freeze" aria-pressed="false">Freeze</button>
           <button id="stance-cloak" aria-pressed="false">Cloak</button>
@@ -56,22 +56,11 @@
           </button>
         </section>
       </header>
-      <div id="aim-tools" role="group" aria-label="Vertical aiming study" hidden>
-        <button id="height-aim" aria-pressed="true">Height aim on</button>
-        <button id="aim-combat" aria-pressed="false">Live combat</button>
-        <button id="aim-reset">Reset</button>
-      </div>
       <div id="recording-result" hidden>
         <span id="recording-status" role="status"></span>
         <a id="download-recording" hidden>Download video</a>
         <button id="discard-recording" type="button">Discard</button>
       </div>
-      <section id="lighting-study" aria-label="Terrain preview" hidden>
-        <label for="study-time">Time of day <output id="study-hour" for="study-time"></output></label>
-        <input id="study-time" type="range" min="0" max="1439" step="1" value="450">
-        <label class="study-toggle"><input id="study-bake" type="checkbox" checked> Baked lighting</label>
-        <label class="pond-combat"><input id="pond-enemies" type="checkbox" checked> Enemies</label>
-      </section>
       <div id="combat-footer">
         <div id="boss-hud" hidden>
           <strong id="boss-name">The Hollow Chimera</strong>

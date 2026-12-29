@@ -19,7 +19,7 @@ import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
 import { Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
-  SpawnBag, Spit, Study, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+  SpawnBag, Spit, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
@@ -65,20 +65,18 @@ export interface EnemyCues extends ShotCues, AcidCues {
 
 // ---- A tick
 export function stepEnemies(dt: number) {
-  if (!Study.still[arena]) {
-    // The ranks that a pistol is tried on hold still until they are shaken.
-    if (now >= Wave.ranksHoldUntil[arena]) {
-      chooseTargets(dt);
-      sizeUp(dt);
-      grantAttackSlots();
-      steer(dt);
-      advanceAttacks(dt);
-    }
-    slideBack(dt);
-    moveEnemies(dt);
+  // The ranks that a pistol is tried on hold still until they are shaken.
+  if (now >= Wave.ranksHoldUntil[arena]) {
+    chooseTargets(dt);
+    sizeUp(dt);
+    grantAttackSlots();
+    steer(dt);
+    advanceAttacks(dt);
   }
+  slideBack(dt);
+  moveEnemies(dt);
   poseEnemies();
-  if (!Study.still[arena]) releaseAttacks(dt);
+  releaseAttacks(dt);
 }
 // Walk an enemy that somebody else leads, in the scene after the run. It has
 // moved by `dx` and `dz` already. `grasp` bends the body once it has its pose.
@@ -122,7 +120,7 @@ export function spawnEnemy(): boolean {
       bounds.center.set(x, 1.4 * size, z);
       if (views.some(view => view.intersectsSphere(bounds))) continue;
       if (living.enemies.list().some(e => Math.hypot(Position.x[e] - x, Position.z[e] - z) < .5 * (size + sizeOf(e)))) continue;
-      if (!addEnemy(form, x, z, drill === 0, prey)) return false;
+      if (!addEnemy(form, x, z, prey)) return false;
       if (drill === undefined) {
         bag.splice(slot, 1);
         keepBag();
@@ -136,7 +134,7 @@ export function spawnEnemy(): boolean {
 // Only so many jackals can have a bow at once.
 const mostArchers = 4, archers = new Selection(Archer);
 // Nobody comes, and the answer is zero, while there is no room for one more.
-export function addEnemy(form: number, x: number, z: number, heavyOpener = false, toward?: Vector3): Entity {
+export function addEnemy(form: number, x: number, z: number, toward?: Vector3): Entity {
   if (form === jackalForm && archers.count >= mostArchers) return 0;
   const e = spawn(enemies);
   if (!e) return 0;
@@ -151,7 +149,7 @@ export function addEnemy(form: number, x: number, z: number, heavyOpener = false
     form, variant: form + bestiary.length * Math.floor(roll(e) * 200),
     damage: Math.round(species.damage * enemyDamageScale(wave, eased)),
     timer: .65 + roll(e), attackSide: roll(e) < .5 ? 1 : -1,
-    ordinaryBeforeHeavy: heavyOpener ? 0 : Math.floor(roll(e) * (form === 0 ? 3 : 4)),
+    ordinaryBeforeHeavy: Math.floor(roll(e) * (form === 0 ? 3 : 4)),
     pace: species.pace + enemyPaceBonus(wave, eased),
   });
   Beast.add(e);
