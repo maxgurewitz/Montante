@@ -3,9 +3,11 @@ import { greatbow } from "./bestiary";
 import { dayNight, waveHour } from "./dayNight";
 import { RidingOutfit } from "./ridingOutfit";
 import { putRow } from "./rules/columns";
+import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
-import { arena, Study } from "./rules/schema";
+import { arena, flying, living, Study, Wave } from "./rules/schema";
+import { nextWave } from "./rules/waves";
 import { winter } from "./season";
 import { gameplayFrame, type Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -33,6 +35,9 @@ export class StudyTools {
   private readonly time = input("winter-time");
   private readonly snowDepth = input("snow-depth");
   private readonly snowFall = input("snow-fall");
+  private readonly enemies = input("winter-enemies");
+  private readonly turnSeason = button("season-turn");
+  private readonly moment = input("season-moment");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private outfit?: RidingOutfit;
@@ -60,7 +65,27 @@ export class StudyTools {
     this.time.oninput = () => this.applyTime();
     for (const slider of [this.snowDepth, this.snowFall]) slider.oninput = () => this.applySnow();
     // The keys belong to the fighter again as soon as a slider is let go.
-    for (const slider of [this.time, this.snowDepth, this.snowFall]) slider.onpointerup = () => slider.blur();
+    this.enemies.onchange = () => {
+      this.enemies.blur();
+      this.tell();
+      change(() => {
+        for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+        Wave.queued[arena] = 0;
+        if (this.enemies.checked) nextWave();
+      });
+    };
+    // The change runs out from the fighter. The slider holds it at any moment,
+    // and the button lets it run on.
+    on(this.turnSeason, () => {
+      const { season } = stage;
+      if (season.held) season.held = false; else stage.turnSeason(show.mine.at);
+    });
+    this.moment.oninput = () => {
+      const { season } = stage, seconds = this.moment.valueAsNumber;
+      if (!season.seconds) stage.turnSeason(show.mine.at);
+      season.hold(seconds);
+    };
+    for (const slider of [this.time, this.snowDepth, this.snowFall, this.moment]) slider.onpointerup = () => slider.blur();
     el("winter-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     wheel.onchange = () => this.tell();
     lead.value = String(greatbow.aimLead);
@@ -78,11 +103,12 @@ export class StudyTools {
   get frozen() { return this.poses && pressed(this.freeze); }
   get pace() { return this.poses && pressed(this.slowly) ? .25 : 1; }
   // The light of a wave, moved to the hour that the address asks for.
-  hour(wave: number, progress?: number) { return waveHour(wave, progress) + this.hours; }
+  // The slider of the winter study keeps it still.
+  hour(wave: number, progress?: number) { return (this.snowy ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked };
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.snowy && !this.enemies.checked };
   }
   private tell() { this.change(() => putRow(Study, arena, { ...this.settings(), frozen: this.frozen })); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -137,6 +163,15 @@ export class StudyTools {
     dayNight.setHour(usual + this.hours);
     this.stage.syncLighting();
     this.showTime();
+  }
+  // The controls follow the change of season as it runs.
+  showSeason() {
+    if (!this.snowy) return;
+    const { season } = this.stage, seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.wintry ? "End winter" : "Bring winter";
+    if (this.moment.value !== String(Number(seconds)) && document.activeElement !== this.moment) this.moment.value = seconds;
+    el("season-seconds").textContent = season.seconds.toFixed(1) + " s";
+    if (this.turnSeason.textContent !== label) this.turnSeason.textContent = label;
+    this.turnSeason.disabled = season.running && !season.held;
   }
   private applySnow() {
     winter.depth.value = this.snowDepth.valueAsNumber / 100;

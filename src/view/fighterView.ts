@@ -31,6 +31,7 @@ import { fallRollProgress } from "../playerKnockdown";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
 import { StanceTrack } from "./poses";
+import { snowLies } from "../season";
 import type { Stage } from "./stage";
 
 export interface Moment {
@@ -360,17 +361,19 @@ export class FighterView {
     sound.slam(at, radius);
   }
   hurt(f: Entity, lost: number, from: T.Vector3, travel: T.Vector3) {
-    const { stage: { ponds, meadow, lawn }, at, clock } = this;
+    const { stage, at, clock } = this;
     this.attacker.position.copy(from);
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
+    const { ponds, lawn, snow } = stage;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
-    if (meadow?.root.visible) meadow.grid.stain(this.mark.copy(at).setY(at.y + 1), travel, clock, healthOf(f) === 0);
-    // The fighter's own wounds throw no drops that the lawn could catch.
+    stage.spatter(this.mark.copy(at).setY(at.y + 1), travel, healthOf(f) === 0);
+    // The fighter's own wounds throw no drops that the lawn or the snow could catch.
     if (lawn) for (let i = 0; i < 9; i++) {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
+      if (snow && snowLies(at.x, at.z)) snow.bleed(this.mark, .012 + .016 * Math.random(), 0);
     }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
@@ -381,6 +384,7 @@ export class FighterView {
     if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);
     this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
+    this.stage.dent(at, .45 * radius, 1);
     sound.burstBomb(at);
   }
   // Where returning blood flies, and what it does there. The rules count what

@@ -93,11 +93,45 @@ test("an oak's shadow tells its leaves from its wood, and a blow in winter bring
   const falling = new FallingLeaves(0).mesh.material.uniforms;
   assert.equal(material.uniforms.snowCover, winter.cover);
   assert.equal(material.uniforms.snowPowder.value, 0);
-  assert.equal(falling.snowPowder, winter.cover);
+  // Each fall of leaves is told whether snow lies on the tree it leaves.
+  assert.equal(falling.snowPowder.value, 0);
   assert.equal(falling.snowCover.value, 0);
 });
 
 test("it only snows in the review fixture", () => {
   assert.deepEqual(fixtures.filter(f => f.winter).map(f => f.id), ["winter"]);
   assert.ok(!fixtureOf(undefined).winter);
+});
+
+test("a change of season runs outwards, and a place takes marks in its snow only once snow lies there", async () => {
+  const { SeasonTurn, snowLies, turnArrival, turnSeconds, winter } = await server.ssrLoadModule("/src/season.ts"), season = new SeasonTurn();
+  assert.ok(!snowLies(0, 0));
+  season.begin(3, -2);
+  assert.ok(season.wintry && season.running && winter.cover.value === 1);
+  assert.ok(turnArrival(3, -2) < .6 && turnArrival(20, -2) > 2 && turnArrival(400, 0) < 12);
+  season.update(3);
+  assert.ok(snowLies(3, -2) && !snowLies(30, -2));
+  season.hold(1);
+  season.update(5);
+  assert.equal(season.seconds, 1);
+  season.held = false;
+  season.update(turnSeconds);
+  assert.ok(!season.running && snowLies(30, -2));
+  season.begin(0, 0);
+  season.update(2);
+  assert.ok(!snowLies(0, 0) && snowLies(30, 0));
+  season.update(turnSeconds);
+  assert.ok(!season.wintry && winter.cover.value === 0 && !snowLies(0, 0));
+});
+
+test("nobody comes while the fighter wants to be alone", async () => {
+  const { layRun } = await server.ssrLoadModule("/src/rules/run.ts"), { arena, living, Study, Wave } = await server.ssrLoadModule("/src/rules/schema.ts");
+  const { nextWave } = await server.ssrLoadModule("/src/rules/waves.ts");
+  assert.ok(!fixtureOf("winter").quiet);
+  layRun({ seed: 4, players: 1, fixture: "winter", study: { alone: true } });
+  nextWave();
+  assert.equal(living.enemies.count + Wave.queued[arena], 0);
+  Study.alone[arena] = 0;
+  nextWave();
+  assert.ok(living.enemies.count + Wave.queued[arena] > 0);
 });

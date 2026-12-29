@@ -1,5 +1,5 @@
 import * as T from "three";
-import { winter } from "./season";
+import { seasonShader, winter } from "./season";
 import { groundY } from "./world";
 import { greatbow } from "./bestiary";
 import { dayNight, daylightShader } from "./dayNight";
@@ -60,11 +60,12 @@ export class GroundDirt {
     const material = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY }, snowCover: winter.cover },
+      uniforms: { daylight:dayNight.uniform, now: { value: 0 }, floorY: { value: groundY }, snowCover: winter.cover, seasonTurn: winter.turn },
       vertexShader: `
         ${daylightShader}
+        ${seasonShader}
         attribute vec4 launch,shape;attribute vec3 v0;
-        uniform float now,floorY,snowCover;
+        uniform float now,floorY;
         varying vec2 uvD;varying vec3 tone;varying float dust,alpha,eddy;
         void main(){
           float t=now-launch.w;dust=step(.5,shape.z);float life=mix(.48+.24*shape.y,.58+.35*shape.y,dust);
@@ -90,7 +91,7 @@ export class GroundDirt {
           tone+=abs(shape.w)*vec3(.066,.054,.038)*dust;
           if(shape.z>2.5)tone+=vec3(.132,.096,.058);
           // Boots throw up powder instead of soil.
-          if(snowCover>0.)tone=mix(tone,vec3(.27,.285,.30)+.06*shape.y,snowCover);
+          if(snowCover>0.)tone=mix(tone,vec3(.27,.285,.30)+.06*shape.y,winterPart(seasonTurn.w==0. ? 0. : seasonAge(launch.xz),vec2(1.6,2.),vec2(.4,.9)));
           tone*=daylight.ambient+daylight.direct*(.25+.50*daylight.direction.y);
           alpha=(1.-smoothstep(life*.34,life,t))*mix(.98,.42,dust);
           if(shape.z<0.){

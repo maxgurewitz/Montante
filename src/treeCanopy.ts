@@ -1,6 +1,6 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
-import { winter } from "./season";
+import { snowLies } from "./season";
 import { dressTree } from "./treeSurface";
 
 // Allocate an ID to each actual leaf. Successive groups come from different
@@ -74,6 +74,7 @@ export class FallingLeaves {
   private readonly position=new T.Vector3();
   private readonly rotation=new T.Quaternion();
   private readonly turn=new T.Quaternion();
+  private readonly powder:T.IUniform<number>;
 
   constructor(private readonly floor:number) {
     const seed:Splat={p:[0,0,0],s:[.04,.08,.005],c:0xb06e30,rough:.94};
@@ -86,9 +87,9 @@ export class FallingLeaves {
     this.geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
     const material=this.mesh.material as T.ShaderMaterial;
     dressTree(material);
-    // In winter these are lumps of snow, and none is held back.
+    // Where snow lies these are lumps of it, and none is held back.
     material.uniforms.snowCover={value:0};
-    material.uniforms.snowPowder=winter.cover;
+    this.powder=material.uniforms.snowPowder={value:0};
     for(const name of ["center","radii","pigment","rotation"])
       (this.geometry.getAttribute(name) as T.InstancedBufferAttribute).setUsage(T.DynamicDrawUsage);
     this.reset();
@@ -102,7 +103,8 @@ export class FallingLeaves {
     const tint=new T.Color().setRGB(rgba.getX(index),rgba.getY(index),rgba.getZ(index));
     const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().extractRotation(matrix))
       .multiply(new T.Quaternion(rot.getX(index),rot.getY(index),rot.getZ(index),rot.getW(index)));
-    const snowy=winter.cover.value>0;
+    const snowy=snowLies(matrix.elements[12],matrix.elements[14]);
+    this.powder.value=Number(snowy);
     if(snowy)size.set(.022+.034*Math.random(),.018+.026*Math.random(),.02);
     const a=Math.random()*Math.PI*2, flex=motion.flex.value;
     const kick=new T.Vector3(local.x*.8+4*(flex.x+flex.z),.2+Math.random()*.6,local.z*.8+4*(flex.y+flex.w))

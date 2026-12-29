@@ -78,6 +78,7 @@ export class Remains {
       else dirt.bodyImpact(at, velocity, strength);
       stage.press(at, velocity.x, velocity.z, radius * 1.25, .65 + strength);
       stage.sound.bodyImpact(at, strength);
+      stage.dent(at, radius * .62, Math.min(1, .45 + strength));
       if (boss && !this.calm()) stage.shakeBy(.095 * strength);
     } };
   }

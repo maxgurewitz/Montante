@@ -3,9 +3,10 @@ import { cloudShader } from "./cloudLight";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { rewardLampShader } from "./rewardLamp";
-import { winter } from "./season";
+import { seasonShader, winter } from "./season";
 import type { FigureShadows } from "./shadows";
 import { shadowReceiver } from "./shadowReceiver";
+import type { BloodPigment } from "./enemyWounds";
 import { groundY, type createGround } from "./world";
 
 // The snow remembers what trod on it in a map that moves along with the
@@ -16,8 +17,8 @@ const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // The map moves in whole metres, and so do the sheets of snow.
 // A fine one takes the marks. The others only carry the snow to the horizon.
 const sheets = [{ from: 0, to: 10, cell: .1 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
-export type Mark = "boot" | "round" | "furrow";
-const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2 };
+export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan";
+const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5 };
 
 // Smooth noise that repeats after one unit, with this many cells along each side.
 function tiled(x: number, z: number, across: number, along: number, seed: number) {
@@ -73,6 +74,7 @@ export function strips(from: number, to: number): [start: number, length: number
 }
 
 // Red is how far the snow is trodden down, green what was pushed up beside it.
+// Blue is the blood in it, and alpha the ichor.
 export class SnowMap {
   readonly target = new T.WebGLRenderTarget(mapSize, mapSize, {
     depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping,
@@ -101,7 +103,7 @@ export class SnowMap {
       blending: T.CustomBlending, blendEquation: T.MaxEquation, blendSrc: T.OneFactor, blendDst: T.OneFactor,
       vertexShader: /* glsl */`
         attribute vec4 place; // where in the map, half its width and half its length
-        attribute vec4 shape; // yaw, kind, load, foot
+        attribute vec4 shape; // yaw, kind, load, and the foot or the pigment
         varying vec2 at, extent;
         varying vec3 mark;
         varying float chance;
@@ -138,6 +140,27 @@ export class SnowMap {
             r*=1.+.08*sin(2.*a+chance)+.07*sin(3.*a-2.3*chance)+.045*sin(7.*a+1.7*chance)+.025*sin(13.*a-chance)*sin(5.*a+chance);
             edge=(r-1.)*min(extent.x,extent.y);
             press=(1.-.42*r*r);
+          } else if(mark.x>2.5) {
+            // Blood is warm. It sinks in where it lands and wicks outward.
+            float r=length(at/extent), a=atan(at.y/extent.y,at.x/extent.x), stain;
+            if(mark.x<3.5) {
+              r*=1.+.12*sin(3.*a+chance)+.08*sin(5.*a-2.*chance);
+              stain=.96*(1.-smoothstep(.40,1.18,r));
+              press=.50*(1.-smoothstep(.25,.80,r));
+            } else if(mark.x<4.5) {
+              r*=1.+.10*sin(3.*a+chance)+.07*sin(5.*a-2.3*chance)+.05*sin(9.*a+chance);
+              stain=1.-smoothstep(.62,1.22,r);
+              press=.66*(1.-smoothstep(.40,1.,r));
+            } else {
+              // A fan of fine drops from the wound, in streaks along the cut.
+              float t=.5+.5*at.y/extent.y, wide=extent.x*(.16+.84*clamp(t,0.,1.));
+              float q=at.x/wide;
+              float streak=.62+.38*sin(q*8.+chance)*sin(q*4.7-2.*chance);
+              stain=.66*streak*(1.-smoothstep(.35,1.,abs(q)))*smoothstep(.0,.10,t)*(1.-smoothstep(.30,1.,t));
+              press=0.;
+            }
+            gl_FragColor=vec4(press*mark.y,0.,mark.z>0. ? vec2(stain*mark.y,0.) : vec2(0.,stain*mark.y));
+            return;
           } else {
             vec2 q=vec2(at.x,max(0.,abs(at.y)-extent.y+extent.x));
             edge=length(q)-extent.x;
@@ -146,7 +169,7 @@ export class SnowMap {
           float size=min(extent.x,extent.y), soft=.018+.08*size;
           float inside=1.-smoothstep(-soft,soft,edge);
           float lip=smoothstep(-soft,soft,edge)*(1.-smoothstep(soft,.05+.12*size,edge));
-          gl_FragColor=vec4(inside*press*mark.y,lip*mark.y,0.,1.);
+          gl_FragColor=vec4(inside*press*mark.y,lip*mark.y,0.,0.);
         }`,
     });
     const quads = new T.Mesh(geometry, this.material);
@@ -178,7 +201,7 @@ export class SnowMap {
     if (!columns.length && !rows.length && !geometry.instanceCount) return;
     const previous = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(), auto = renderer.autoClear;
     renderer.getClearColor(color);
-    renderer.setClearColor(0, 1);
+    renderer.setClearColor(0, 0);
     renderer.autoClear = false;
     target.scissorTest = true;
     for (const [start, length] of columns) this.wipe(renderer, start, 0, length, mapSize);
@@ -219,7 +242,7 @@ export function sheet(hole: number, size: number, step: number) {
 }
 
 // How high the snow lies. All of its shaders ask, so they agree on every hollow.
-const relief = /* glsl */`
+const relief = seasonShader + /* glsl */`
 uniform sampler2D snowMap, groundCover, snowLevels, snowDrifts;
 uniform vec2 mapCenter;
 uniform float snowDepth;
@@ -239,13 +262,25 @@ vec2 freshSnow(vec2 p) {
   float stones=textureLod(groundCover,(p+.5)/128.,0.).g;
   float level=textureLod(snowLevels,(p/${levelPitch}.+.5)/${levelSize}.,0.).r*${deepest}.;
   float inland=(.575+.085*level-stones-.42*(lie.g-.5))/.075;
+  float full=1.;
+  if(seasonTurn.w!=0.) {
+    // It gathers in the drifts first and lies there longest. In between, the
+    // bare patches close or open, and the edge keeps its shape as it runs.
+    full=winterPart(seasonAge(p),vec2(.5,2.7),vec2(0.,2.4));
+    inland-=(1.-full)*(15.2-3.2*(level-1.));
+  }
   float k=1.-clamp(inland,0.,1.);
-  return vec2(snowDepth*level*(.62+.76*lie.r)*(.34+.66*sqrt(1.-k*k)),inland);
+  return vec2(snowDepth*level*(.62+.76*lie.r)*(.34+.66*sqrt(1.-k*k))*(.40+.60*full),inland);
 }
 vec2 troddenAt(vec2 p) {
   vec2 q=abs(p-mapCenter);
   float inside=1.-smoothstep(${half - 3}.,${half - 1}.,max(q.x,q.y));
   return textureLod(snowMap,p/${mapSpan}.,0.).rg*inside;
+}
+// Blood, and ichor.
+vec2 stainAt(vec2 p) {
+  vec2 q=abs(p-mapCenter);
+  return textureLod(snowMap,p/${mapSpan}.,0.).ba*(1.-smoothstep(${half - 3}.,${half - 1}.,max(q.x,q.y)));
 }
 float trodden(float fresh, vec2 mark) {
   // What is pressed never quite reaches the soil, except after a hard blow.
@@ -256,6 +291,7 @@ float trodden(float fresh, vec2 mark) {
 export class Snow {
   readonly root = new T.Group();
   readonly map = new SnowMap();
+  private readonly pools: { x: number; z: number; area: number; side: number }[] = [];
   private readonly material: T.ShaderMaterial;
   private readonly levels: T.DataTexture;
   private readonly drifts = new T.DataTexture(driftBytes(), driftSize, driftSize, T.RGFormat);
@@ -275,7 +311,7 @@ export class Snow {
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
         snowMap: { value: map.target.texture }, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
-        snowDepth: winter.depth, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
+        snowCover: winter.cover, seasonTurn: winter.turn, snowDepth: winter.depth, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
       vertexShader: relief + /* glsl */`
         #include <fog_pars_vertex>
         varying vec3 shadowWorld;
@@ -337,7 +373,27 @@ export class Snow {
           }
           // Pressed snow is denser, bluer and a little darker than powder.
           vec3 powder=vec3(.385,.425,.480)*(.96+.08*drift(p*7.));
-          vec3 color=light*mix(powder,vec3(.250,.300,.370),.85*mark.x);
+          vec3 skin=mix(powder,vec3(.250,.300,.370),.85*mark.x);
+          vec2 dye=stainAt(p);
+          float stain=max(dye.x,dye.y), wet=0.;
+          if(stain>.012) {
+            // Fine drops lie as separate specks. Where there is more, the snow
+            // between them drinks it and turns pink, and the middle stays deep
+            // red and wet.
+            bool ichor=dye.y>dye.x;
+            float grain=.6*drift(p*31.)+.4*drift(p*71.);
+            float specks=mix(smoothstep(.20,.75,stain),smoothstep(-.03,.07,grain+stain-.93),close);
+            float wash=smoothstep(.05,.80,stain+.12*(drift(p*13.)-.5));
+            wet=smoothstep(.72,.97,stain+.16*(grain-.5));
+            vec3 pale=ichor ? vec3(.13,.36,.35) : vec3(.44,.130,.135);
+            vec3 fresh=ichor ? vec3(.012,.150,.140) : vec3(.27,.012,.018);
+            vec3 deep=ichor ? vec3(.004,.070,.068) : vec3(.105,.004,.007);
+            skin=mix(skin,pale,.92*wash);
+            skin=mix(skin,mix(fresh,deep,wet),.95*specks);
+          }
+          vec3 color=light*skin;
+          // A few wet glints, never a sheet of glare.
+          if(wet>0.)color+=daylight.direct*sunlit*wet*.10*close*smoothstep(.62,.85,drift(p*43.))*pow(max(0.,dot(normal,normalize(sun+eye))),70.);
           // Under the curl of the edge it is dim and blue.
           float shoulder=smoothstep(-.05,.42,lie.y);
           color*=mix(vec3(.34,.42,.56),vec3(1.),shoulder);
@@ -408,7 +464,37 @@ export class Snow {
     this.map.stamp("furrow", (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
   }
 
+  // One drop, or what keeps running into a pool. Unlike on soil it stays, for
+  // as long as the snow does.
+  bleed(p: T.Vector3, radius: number, deposit: number, pigment: BloodPigment = "red", speed?: T.Vector3) {
+    const side = pigment === "teal" ? -1 : 1;
+    if (!deposit) {
+      const across = speed ? Math.hypot(speed.x, speed.z) : 0, width = Math.max(.034, radius * (1.55 + .2 * across));
+      this.map.stamp("drop", p.x, p.z, speed ? Math.atan2(speed.x, speed.z) : 0, width, width * (1 + .17 * across), 1, side);
+      return;
+    }
+    let pool = this.pools.find(q => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < .3 ** 2 && q.side === side);
+    if (!pool) {
+      this.pools.push(pool = { x: p.x, z: p.z, area: 0, side });
+      if (this.pools.length > 48) this.pools.shift();
+    }
+    pool.area = Math.min(.8, pool.area + deposit);
+    // Snow holds back what would spread over soil.
+    const reach = .78 * Math.sqrt(pool.area);
+    this.map.stamp("pool", pool.x, pool.z, pool.x * 9, reach, reach * .8, 1, side);
+  }
+  // The spray of a cut settles in a fan behind it.
+  spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment: BloodPigment = "red") {
+    const run = Math.hypot(travel.x, travel.z);
+    if (run < .05) return;
+    const length = lethal ? 1.25 : .75, x = travel.x / run, z = travel.z / run;
+    this.map.stamp("fan", p.x + .85 * x * length, p.z + .85 * z * length, Math.atan2(x, z), lethal ? .78 : .42, length, 1, pigment === "teal" ? -1 : 1);
+  }
+  // Snow that has fallen since, or none at all.
+  clear() { this.pools.length = 0; this.map.clear(); }
+
   update(renderer: T.WebGLRenderer, player: T.Vector3, time: number, height: number) {
+    this.root.visible = winter.cover.value > 0;
     this.map.update(renderer, player.x, player.z);
     this.root.position.x = this.map.center.x;
     this.root.position.z = this.map.center.y;
@@ -437,8 +523,8 @@ function snowfall(shadows: FigureShadows) {
   geometry.setAttribute("position", new T.BufferAttribute(seeds, 3));
   const material = new T.ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, pixels: { value: 1 }, fall: winter.fall },
-    vertexShader: daylightShader + cloudShader + /* glsl */`
+    uniforms: { ...shadows.receiverUniforms, focus: { value: new T.Vector2() }, seconds: { value: 0 }, pixels: { value: 1 }, fall: winter.fall, snowCover: winter.cover, seasonTurn: winter.turn },
+    vertexShader: daylightShader + cloudShader + seasonShader + /* glsl */`
       uniform vec2 focus, shadowOrigin, shadowSlope;
       uniform float seconds, pixels, fall, shadowSpan;
       uniform sampler2D figureMask;
@@ -458,6 +544,7 @@ function snowfall(shadows: FigureShadows) {
         float shade=texture2D(figureMask,(p.xz+p.y*shadowSlope-shadowOrigin)/shadowSpan+.5).r;
         vec3 light=daylight.ambient*.80+daylight.direct*.30*cloudSun(p)*(1.-.8*shade);
         tint=vec4(min(vec3(.97),light),.85*edge*clamp(fall*${mostFlakes}.-float(gl_VertexID),0.,1.));
+        if(seasonTurn.w!=0.)tint.a*=winterPart(seasonAge(p.xz),vec2(0.,.8),vec2(0.,.8));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
         gl_PointSize=clamp((.034+.040*own)*pixels/gl_Position.w,2.,10.);
       }`,

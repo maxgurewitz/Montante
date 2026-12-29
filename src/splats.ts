@@ -11,6 +11,7 @@ import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
+import { seasonShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
@@ -97,7 +98,7 @@ uniform vec4 cutPlane;
 uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
-uniform float snowCover;
+${seasonShader}
 #endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
@@ -106,6 +107,7 @@ flat varying vec4 treeExposure;
 #endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
+flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
 #endif
 #ifdef TREE_SHED
 attribute float leafOrder;
@@ -314,7 +316,10 @@ void main() {
   vec3 size=radii;
   #if defined(PLANAR_SHADOW) && defined(TREE_FLEX)
     // A bare crown throws the shadow of its twigs only.
-    if(snowCover>0. && finish.x<.8) size*=vec3(.20,1.,.20);
+    if(snowCover>0. && finish.x<.8) {
+      float bare=seasonTurn.w==0. ? 1. : winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(.4,1.1),vec2(1.9,2.9));
+      size*=mix(vec3(1.),vec3(.20,1.,.20),bare);
+    }
   #endif
   vec4 posedRotation=rotation;
   #ifdef PARENT_HINGE
@@ -421,14 +426,52 @@ void main() {
   #endif
   #ifdef TREE_BOTANY
     botany=treeSurface;
+    treeWinter=vec2(0.);
     if(snowCover>0.) {
+      // A change climbs from the trunk out to the twigs.
+      float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
+      treeWinter=vec2(winterPart(age,vec2(1.,2.),vec2(.1,1.)),winterPart(age,vec2(.4,1.1),vec2(1.9,2.9)));
       if(botany.w<0.) {
         // An oak holds on to a few withered sprays all winter, low and close
         // to the trunk. Everything else has long blown away.
         float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
         float inner=smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)));
-        if(spray>mix(.36,.07,inner)) {gl_Position=vec4(2.,2.,2.,1.);return;}
-      }else if(botany.w==0.) size.xz+=vec2(.007);   // snow along the twigs
+        bool clings=spray<=mix(.36,.07,inner);
+        if(clings) botany.x=winterPart(age,vec2(.2,.9),vec2(1.5,2.4));
+        else {
+          float own=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55), t;
+          bool gone=true;
+          if(seasonTurn.w>0.) {
+            // All of them let go at once, wither in the air and are dust
+            // before they land.
+            t=max(0.,age-.25-.55*own);
+            gone=t>1.5;
+            vec3 away=vec3(.32*center.x,.5,.32*center.z)+vec3(cos(own*40.),.5*own,sin(own*40.));
+            posed+=away*.9*(1.-exp(-2.*t));
+            posed.y=max(.03,posed.y-1.1*t*t);
+            size*=1.-smoothstep(.35,1.5,t);
+            botany.x=smoothstep(0.,.55,t);
+          }else if(seasonTurn.w<0.) {
+            float grown=(age-1.8-.5*own)/.8;
+            t=age-.1-.7*own;
+            if(grown>0.) {
+              // They unfold from the trunk outward, a little too large at
+              // first, and shiver until they are still.
+              float u=min(grown,1.)-1.;
+              size*=1.+2.9*u*u*u+1.9*u*u;
+              posed+=.035*exp(-2.2*grown)*vec3(sin(31.*grown+own*40.),cos(27.*grown+own*70.),sin(29.*grown+own*90.));
+              gone=false;
+            }else if(fract(own*57.)<.09 && t>0.) {
+              // The snow comes off the limbs in lumps.
+              posed.y-=4.4*t*t;
+              size=vec3(.030+.045*own,.026+.03*own,.02);
+              botany.x=-1.;
+              gone=posed.y<.05;
+            }
+          }
+          if(gone) {gl_Position=vec4(2.,2.,2.,1.);return;}
+        }
+      }else if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
     }
     #ifdef TREE_TRANSFER
       // Tree slots and fallen crowns use uniform scale. Carry the visibility
@@ -850,8 +893,9 @@ uniform vec3 treeViewer;
 flat varying vec4 treeExposure;
 #endif
 uniform sampler2D barkScan, leafScan;
-uniform float snowCover, snowPowder;
+uniform float snowPowder;
 flat varying vec4 botany;
+flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;
 #endif
