@@ -217,7 +217,10 @@ export const BombCast = component("BombCast", group({ elapsed: num(), windup: nu
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({
   drawAt: num(Infinity), anchor: num(), slack: num(), sampledAt: num(), yaw: num(), released: flag(),
-  fired: optional({ at: num(), yawOffset: num() }),
+  fired: optional({ at: num(), yawOffset: num(), hurriedAt: num(Infinity) }),
+  // What the player asked for while the hand was busy: a swing, and a new draw
+  // for as long as the thumb stays down.
+  swing: optional({ heading: maybe() }), again: flag(), thumb: vec2(),
 }), fighters);
 // The keeper's fairy refills a fighter's health between waves.
 export const Refill = component("Refill", group(fairyRefill), fighters);

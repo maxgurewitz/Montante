@@ -3,13 +3,14 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Scene, Vector3, Vector4 } from "three";
 
-let server,TreeField,Ponds,PondLayout,RippleField,createGround,BloodSpill;
+let server,TreeField,Ponds,PondLayout,RippleField,createGround,LawnGrid,BloodSpill;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({TreeField}=await server.ssrLoadModule("/src/trees.ts"));
   ({PondLayout,RippleField}=await server.ssrLoadModule("/src/pondField.ts"));
   ({Ponds}=await server.ssrLoadModule("/src/ponds.ts"));
   ({createGround}=await server.ssrLoadModule("/src/world.ts"));
+  ({LawnGrid}=await server.ssrLoadModule("/src/lawn.ts"));
   ({BloodSpill}=await server.ssrLoadModule("/src/blood.ts"));
 });
 after(async()=>{await server?.close();});
@@ -88,11 +89,12 @@ test("the bank is wet earth, excludes grass and restores the original ground aft
     }
   }
   assert.ok(rim>100);
-  const m=ground.turf.mesh;
-  for(let i=0;i<m.count;i++){
-    const p=new Vector3().fromArray(m.instanceMatrix.array,i*16+12);
-    assert.ok(ponds.depth(p.x,p.z)<-.84);
-  }
+  const lawn=new LawnGrid(7189,ground);
+  lawn.stream(8,1.7);
+  let clumps=0;
+  for(const {plant,geometry} of lawn.tiles.values())for(let i=0;i<geometry.instanceCount;i++,clumps++)
+    assert.ok(ponds.depth(plant.getX(i),plant.getY(i))<-.84);
+  assert.ok(clumps>100);
   ground.setPonds();
   ground.update(8,1.7);
   assert.deepEqual(at(8,0),dry);

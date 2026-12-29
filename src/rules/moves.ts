@@ -6,7 +6,8 @@ import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, b
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
 import { beginWheel, linkWheel, steerWheel } from "../wheelingStroke";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
-import { clearBombCast, pistolAiming, pistolCancel, pistolHold, pistolLift, pistolPress, pistolRecovering, startBombCast } from "./arsenal";
+import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
+  pistolStowed, startBombCast } from "./arsenal";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { fx } from "./effects";
@@ -15,11 +16,11 @@ import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, s
 import { catchFoot, heading, releaseTurnPlant, turnTo } from "./footing";
 import { cancelPickup, waitingForLift, walkToGift } from "./gifts";
 import type { Act } from "./input";
-import { arena, BombBelt, BombCast, DizzyWalk, Facing, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+import { arena, BombBelt, BombCast, DizzyWalk, Drawing, Facing, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
   living, Position, Rage, Redirecting, Run, Runner, Staggered, Study, Swinging, Sword, TripSteps, Wheeling, Whirling } from "./schema";
 import { now } from "./time";
 import type { Entity } from "./ecs";
-import { copyRow, group, putRow, table } from "./columns";
+import { copyRow, group, missing, putRow, table } from "./columns";
 import { requestRoll } from "../playerKnockdown";
 import { beginPivot, beginSteps } from "../slashSteps";
 import { setWhirlwindBlade } from "../swordsmanPose";
@@ -33,17 +34,20 @@ export const jumpInvincibilitySeconds = .5;
 export function perform(f: Entity, act: Act) {
   switch (act.k) {
     case "strike": Sword.owned[f] = Number(strike(f, act.heading)); return;
-    case "aim": if (Sword.owned[f]) refineAim(f, act.heading); return;
+    case "aim":
+      if (!Sword.owned[f]) return;
+      if (Drawing.has(f) && Drawing.swing.on[f]) Drawing.swing.heading[f] = act.heading;
+      else refineAim(f, act.heading);
+      return;
     case "leap": leap(f); return;
     case "whirl": whirl(f, act.way); return;
     case "sustain": if (Whirling.has(f)) sustainWhirl(Whirling, f); return;
     case "press":
-      if (owns(f, "wheellock") && canAct(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f)) pistolPress(f);
+      if (pistolRecovering(f) || pistolBusy(f) || canDraw(f)) pistolPress(f);
       return;
     case "hold": if (!Whirling.has(f)) pistolHold(f, act.x, act.y, act.heading); return;
     case "lift":
-      if (act.fired) pistolLift(f, true);
-      else if (!pistolRecovering(f)) pistolCancel(f);
+      pistolLift(f, act.fired);
       if (Whirling.has(f)) releaseWhirl(Whirling, f);
       Sword.owned[f] = 0;
       return;
@@ -51,18 +55,38 @@ export function perform(f: Entity, act: Act) {
   }
 }
 
+const canDraw = (f: Entity) => canAct(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f);
+// What the player asked for while the pistol kept a hand busy.
+export function resumeAfterShot(f: Entity) {
+  if (!Drawing.has(f)) return;
+  const waiting = Drawing.swing.on[f] === 1 && !swingWaits(f), heading = Drawing.swing.heading[f];
+  const stowed = pistolStowed(f), again = Drawing.again[f] === 1, { x, y } = Drawing.thumb.at(f);
+  if (waiting) Drawing.swing.on[f] = 0;
+  if (stowed) {
+    pistolCancel(f);
+    if (again && canDraw(f)) {
+      pistolPress(f);
+      pistolHold(f, x, y);
+    }
+  }
+  if (waiting && !strike(f, missing(heading) ? undefined : heading)) Sword.owned[f] = 0;
+}
+const throwsBombs = (f: Entity) => Leaping.has(f) && Leaping.kind.of(f) === "back" && BombBelt.has(f) && now >= BombBelt.readyAt[f];
+// The hand that puts the pistol away is also the one that throws.
+const swingWaits = (f: Entity) => pistolBusy(f) || (pistolRecovering(f) && !pistolStowed(f) && swingOf(f) < 0 && throwsBombs(f));
+
 // A grounded slab has to clear the dirt before a dodge or movement cancel.
 export const recoveryExitPhase = (f: Entity) => Gait.special.of(f) ? cutEnd + (1 - cutEnd) * .70 : cutEnd;
 export function canAct(f: Entity) {
   const stage = Run.stage.of(arena);
-  return (stage === "playing" || stage === "waiting") && !Study.frozen[arena] && !waitingForLift(f) && !pistolRecovering(f);
+  return (stage === "playing" || stage === "waiting") && !Study.frozen[arena] && !waitingForLift(f);
 }
 
 const direction = new Vector2();
 const Rising = table(group(leapArc), 1);
 export function leap(f: Entity) {
   if (!canAct(f)) return;
-  pistolCancel(f);
+  if (!pistolRecovering(f)) pistolCancel(f);
   if (Knocked.has(f)) { requestRoll(Knocked, f, rigOf(f), now); return; }
   if (Whirling.has(f) || isOffBalance(f)) return;
   const velocity = Runner.velocity.at(f), at = Position.at(f), flying = Leaping.has(f);
@@ -115,6 +139,7 @@ export function leap(f: Entity) {
   const placement = speed * plantTime * .44 - ahead;
   contact.x += direction.x * placement;
   contact.z += direction.y * placement;
+  pistolHurry(f);
   Leaping.add(f, { kind: forward ? "forward" : "back", plantTime, approachRatio: entrySpeed / airSpeed, foot, contact,
     travel: direction.multiplyScalar(airSpeed) });
   beginArc(Leaping.arc, f, rise, feathered);
@@ -245,7 +270,13 @@ function nearestTarget(f: Entity) {
   return toward;
 }
 export function strike(f: Entity, toward?: number): boolean {
-  if (!canAct(f) || Whirling.has(f) || isOffBalance(f) || pistolAiming(f)) return false;
+  if (!canAct(f) || Whirling.has(f) || isOffBalance(f)) return false;
+  if (swingWaits(f)) {
+    putRow(Drawing.swing, f, { heading: toward });
+    return true;
+  }
+  if (pistolAiming(f)) return false;
+  pistolHurry(f);
   if (swingOf(f) >= 0) return redirectStrike(f, toward);
   if (BombCast.has(f)) {
     if (Leaping.has(f) || !BombCast.released[f]) return false;
@@ -266,7 +297,7 @@ export function strike(f: Entity, toward?: number): boolean {
   beginAim(Sword.stroke, f, aim);
   fx.attacked(f);
   const airtime = flying ? Math.max(0, Leaping.plantTime[f] - Leaping.elapsed[f]) + arcRemaining(Leaping.arc, f) : 0;
-  if (Gait.special.of(f) === "backSlam" && flying && BombBelt.has(f) && now >= BombBelt.readyAt[f]) {
+  if (throwsBombs(f)) {
     startBombCast(f, clamp(airtime * .55, .035, .19), Sword.aim[f]);
     Gait.special.set(f, undefined);
     return true;
@@ -304,7 +335,7 @@ export function strike(f: Entity, toward?: number): boolean {
 
 // ---- The gale gloves
 function whirl(f: Entity, way: number) {
-  if (!canAct(f) || Whirling.has(f) || !Gloves.has(f) || glovesRemaining(Gloves, f, now) > 0 || pistolAiming(f) || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) ||
+  if (!canAct(f) || Whirling.has(f) || !Gloves.has(f) || glovesRemaining(Gloves, f, now) > 0 || pistolAiming(f) || pistolRecovering(f) || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) ||
     isOffBalance(f) || GiftWalk.has(f)) return;
   Whirling.add(f);
   beginWhirl(Whirling, f, Gloves.entry, Math.sign(way) || 1, rigOf(f).root, Rage.has(f) ? rageAttackRate(Rage, f, now) : 1);

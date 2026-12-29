@@ -360,13 +360,18 @@ export class FighterView {
     sound.slam(at, radius);
   }
   hurt(f: Entity, lost: number, from: T.Vector3, travel: T.Vector3) {
-    const { stage: { ponds, meadow }, at, clock } = this;
+    const { stage: { ponds, meadow, lawn }, at, clock } = this;
     this.attacker.position.copy(from);
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
     if (meadow?.root.visible) meadow.grid.stain(this.mark.copy(at).setY(at.y + 1), travel, clock, healthOf(f) === 0);
+    // The fighter's own wounds throw no drops that the lawn could catch.
+    if (lawn) for (let i = 0; i < 9; i++) {
+      const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
+      lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
+    }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
   // The blade met flesh or shell, and its blood stays on the steel.

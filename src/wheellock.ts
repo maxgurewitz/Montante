@@ -7,7 +7,10 @@ import { PowderShot } from "./powderShot";
 export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180,
   // Turning slower than this keeps the draw going, however far it goes. Gale
   // gloves need about three times the speed. The slack covers uneven samples.
-  turnRate:Math.PI, turnSlack:9*Math.PI/180, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+  turnRate:Math.PI, turnSlack:9*Math.PI/180, aimSpeed:.25, recoverySeconds:1,
+  // A swing waits out the recoil. From then on the sword hand is free, and the
+  // other one hurries the pistol home.
+  recoilSeconds:.2, hurry:1.8, handover:.28, range:16, speed:84, damage:2, hitWidthScale:2} as const;
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
@@ -70,8 +73,11 @@ export class PistolSweep extends BladeVolume {
 // How far the pistol's draw has come. The rules keep these numbers.
 export interface PistolDraw {
   readonly drawAt:number; readonly yaw:number; readonly released:boolean;
-  readonly fired?:{readonly at:number;readonly yawOffset:number};
+  readonly fired?:{readonly at:number;readonly yawOffset:number;readonly hurriedAt:number};
 }
+// How far the pistol is on its way back to the belt, in seconds of the unhurried motion.
+export const stowAge=(now:number,at:number,hurriedAt:number)=>
+  now-at+Math.max(0,now-hurriedAt)*(pistolStats.hurry-1);
 
 // Whoever wears it: the skeleton of the rules, or the figure on the screen.
 interface Frame { readonly matrixWorld:T.Matrix4; updateWorldMatrix(above:boolean,below:boolean):void }
@@ -86,7 +92,7 @@ export interface Wearer {
 export class Holster{
   readonly mount=new T.Group();
   readonly socket=new T.Group();
-  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
+  readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,free:0,lead:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
   private readonly turn=new T.Quaternion();
   private readonly barrelRotation=new T.Quaternion();
   private readonly palm=new T.Vector3();
@@ -124,12 +130,15 @@ export class Holster{
     const {pose}=this;
     this.socket.getWorldPosition(pose.grip);
     if(draw.fired){
-      const age=now-draw.fired.at;
+      const {at,hurriedAt}=draw.fired, age=stowAge(now,at,hurriedAt);
       // Follow the hips during recovery, even when turning away from the shot.
       // Clear the hook, drop the stock onto it, then let go and regrip the sword.
       pose.aim=this.body.root.rotation.y;
+      pose.free=ease(now-hurriedAt,0,pistolStats.handover);
       pose.kick=ease(age,0,.045)*(1-ease(age,.045,.2));
       pose.reach=1-ease(age,.14,.56);
+      // The rest of the body lets go at its own pace, from wherever it was.
+      pose.lead=(1-ease(stowAge(Math.min(now,hurriedAt),at,hurriedAt),.14,.56))*(1-pose.free);
       pose.seat=ease(age,.21,.53)*(1-ease(age,.57,seatedAt));
       this.socket.localToWorld(pose.grip.set(0,.115*pose.seat,.085*pose.seat));
       pose.draw=1-ease(age,.80,pistolStats.recoverySeconds);
@@ -137,16 +146,16 @@ export class Holster{
     }
     const t=now-draw.drawAt;
     pose.aim=draw.yaw;
-    pose.kick=pose.seat=0;
+    pose.kick=pose.seat=pose.free=0;
     pose.draw=ease(t,0,.15);
-    pose.reach=ease(t,.14,.39);
+    pose.reach=pose.lead=ease(t,.14,.39);
     return pose;
   }
   // Put the gun in the posed hand. True once the bore is level.
   carry(now:number,draw:PistolDraw){
     const {reach,kick,seat,sightPitch}=this.pose, {gun,socket}=this;
     this.body.palm(this.palm);
-    const lift=draw.fired ? 1-ease(now-draw.fired.at,.66,seatedAt) : ease(reach,0,.23);
+    const lift=draw.fired ? 1-ease(stowAge(now,draw.fired.at,draw.fired.hurriedAt),.66,seatedAt) : ease(reach,0,.23);
     socket.worldToLocal(gun.position.copy(this.palm)).multiplyScalar(lift);
     // Scale about the palm, only after the weapon clears the belt. The
     // muzzle transform below also carries the flash and smoke out with it.

@@ -32,7 +32,7 @@ export class Farewell {
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly run: Session) {
     // Choose who takes them before the camera follows the fall.
     this.drag = DeathDrag.plan(show.me!, stage.camera);
-    this.scene = new DeathScene(show.mine.figure, stage.scene, stage.ponds?.bleed, this.drag);
+    this.scene = new DeathScene(show.mine.figure, stage.scene, stage.bleed, this.drag);
     show.mourning = true;
     stage.flash = 0;
   }
@@ -119,11 +119,12 @@ export class Dawn {
   get grip() { return this.shot.grip; }
 
   update(dt: number) {
-    const { shot, stage, show, farewell } = this, { mine } = show, { meadow, sound, clock } = stage, { walking, lifting } = shot;
+    const { shot, stage, show, farewell } = this, { mine } = show, { meadow, lawn, sound, clock } = stage, { walking, lifting } = shot;
     shot.elapsed += dt;
     if (shot.walking) {
       if (!walking) {
         meadow?.fadeBlood(0);
+        lawn?.fadeBlood(0);
         this.wake(shot.landing);
       }
       shot.poseHero(clock, foot => mine.step(foot, .28, mine.dirt.bootContact(foot), standstill));
@@ -139,6 +140,7 @@ export class Dawn {
       farewell.scene.fadeBlood(faded);
       mine.blood.fadeBlade(faded);
       meadow?.fadeBlood(faded);
+      lawn?.fadeBlood(faded);
     }
     if (show.me) mine.settle(show.me, dt);
     show.remains.age(dt * 2);
@@ -153,8 +155,10 @@ export class Dawn {
   }
   // Part a dense stand around the steel. It springs back after the lift.
   bedBlade() {
-    const { shot, stage: { meadow, clock } } = this;
-    if (!shot.lifting) meadow?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
+    const { shot, stage: { meadow, lawn, clock } } = this;
+    if (shot.lifting) return;
+    meadow?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
+    lawn?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
   }
   // After the picture is drawn, so that the old land can fade over the new.
   blend() { this.shot.blendNight(this.stage.renderer, () => this.plant(this.shot.landing)); }

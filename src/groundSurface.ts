@@ -4,7 +4,7 @@ import { shadowReceiver } from "./shadowReceiver";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
-import { bedPeriod, gravelEdges, heightRange, patchPeriod, patchSize, patchWarp, familyGain, sampleTexel, shaleEdges, shalePeriod,
+import { bedPeriod, gravelEdges, heightRange, lawnRange, patchPeriod, patchSize, patchWarp, familyGain, sampleTexel, shaleEdges, shalePeriod,
   slopeRange, soilBytes, SoilField, soilSampler, stoneHeight, texels, turfBoost, turfEdges, vigorGain } from "./soil";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
@@ -74,17 +74,6 @@ class GroundCover extends SoilField {
       return sampleTexel(this.data,span,x,z,out);
     return super.sample(x,z,out);
   }
-
-  tuftDensity(x: number, z: number) {
-    const ix = Math.floor(x), iz = Math.floor(z);
-    const sample = (ox: number, oz: number) => {
-      const i = (((iz+oz)&mask)*span + ((ix+ox)&mask))*4;
-      return this.data[i]/255 - .24*Math.max(0,this.data[i+1]/255-.46);
-    };
-    const u=x-ix, v=z-iz;
-    const turf = lerp(lerp(sample(0,0),sample(1,0),u),lerp(sample(0,1),sample(1,1),u),v);
-    return .035 + .965*T.MathUtils.smoothstep(turf,.41,.60);
-  }
 }
 
 // Water settles between clods. These parameters are shared by the offline
@@ -142,6 +131,8 @@ ${fairyLightShader}
 varying vec3 terrainWorld;
 uniform vec3 fairyPosition,amberPosition;
 uniform vec4 vigilHalo,vigilBend;
+uniform vec2 undergrowth;
+uniform vec2 understory;
 uniform sampler2D groundCover,groundBed,groundSlopes,groundShale;
 uniform sampler2D soilHorizon,turfHorizon,shaleHorizon,mudHorizon,mudMaterial;
 const mat2 shaleTurn=mat2(.8,.6,-.6,.8);
@@ -315,6 +306,10 @@ vec3 groundColor() {
   // Parting the thatch exposes small gaps of soil between compressed blades.
   bladeCover*=1.-clamp(press*(markSize!=0. ? .87 : .12+.24*(1.-bladeTone)),0.,1.);
 #endif
+  // Under standing blades lies shaded thatch. Where they fade out in the
+  // distance, the painted ones take over again.
+  float under=1.-smoothstep(${lawnRange.fade.toFixed(1)},${lawnRange.end.toFixed(1)},distance(pos,undergrowth));
+  grass=mix(grass,mix(grass*.34+soil*.30,grass*.62+soil*.40,step(.5,daylight.surfaceBake)),under);
   // Pebbles sit in the earth. Fine gravel stains it between the chips.
   vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
@@ -344,6 +339,11 @@ vec3 groundColor() {
   float sunSlope=sun.y/max(.1,length(sun.xz));
   localSun*=1.-.52*smoothstep(sunSlope,sunSlope+.40,rimSlope);
 #endif
+  if(under>0. && daylight.surfaceBake>.5){
+    // What the blades overhead let through, from their own light bake.
+    vec2 through=mix(vec2(1.),mix(vec2(.12+.22*daylight.diffusion,.30),vec2(1.),understory),under*turf*leafy);
+    localSun*=through.x;openSky*=through.y;
+  }
   float sunVisibility=localSun*projectedKeyVisibility();
   float ndl=dot(normal,sun);
   float direct=skyDiffuse(ndl)*sunVisibility;
@@ -385,10 +385,13 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   const horizons=["soil","turf","shale","mud"].map(name=>tile(bakedBytes(name,4*horizonSize*horizonSize),horizonSize));
   const mudMaterial=tile(bakedBytes("mud-material",2*horizonSize*horizonSize),horizonSize,T.RGFormat);
   const lampUniforms=rewardLampUniforms();
+  // Standing blades cover the turf around this point.
+  // Understory holds the sun and the sky that reach the soil between them.
+  const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
   material.customProgramCacheKey = () => "ground-relief-v7";
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,lampUniforms,{daylight:dayNight.uniform,
+    Object.assign(shader.uniforms,lampUniforms,{undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},amberPosition:{value:fairyLight.value.amber},
       vigilHalo:{value:fairyLight.value.halo},vigilBend:{value:fairyLight.value.bend},groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},
@@ -411,5 +414,5 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
     mudMaterial.dispose(); detail.bed.dispose(); detail.slopes.dispose(); detail.shale.dispose(); cover.texture.dispose();
   });
   const {samplePatches,sampleSurface}=soilSampler(cover);
-  return { material, cover, samplePatches, sampleSurface, lampUniforms };
+  return { material, cover, undergrowth, understory, samplePatches, sampleSurface, lampUniforms };
 }

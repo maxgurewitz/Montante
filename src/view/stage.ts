@@ -1,6 +1,7 @@
 import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
+import type { BloodSpill } from "../blood";
 import { gameplayFar } from "../bossCamera";
 import { addWorldLighting, dayNight } from "../dayNight";
 import { fairyLight } from "../fairyLight";
@@ -8,6 +9,7 @@ import { Footprints } from "../footprints";
 import { GameSound } from "../gameSound";
 import type { GroundDirt, PawContact } from "../groundDirt";
 import { ImpactPrograms } from "../impactPrograms";
+import { Lawn } from "../lawn";
 import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
@@ -25,6 +27,7 @@ export interface Country {
   // old capture had them.
   varied: boolean;
   watered: boolean;
+  // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
 }
 
@@ -51,6 +54,7 @@ export class Stage {
   readonly sound: GameSound;
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
+  lawn?: Lawn;
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
@@ -72,10 +76,10 @@ export class Stage {
     const { scene, camera } = this;
     this.syncLights = addWorldLighting(scene);
     this.ground = createGround(scene, seed, fairyLight.value.position, this.liftOpening, this.clothClearing);
-    const { sampleSurface, material, turf } = this.ground;
+    const { sampleSurface, material } = this.ground;
     this.trees = new TreeField(scene, groundY);
     this.ground.update(0, 0);
-    this.footprints = new Footprints(sampleSurface, this.liftOpening, material, turf);
+    this.footprints = new Footprints(sampleSurface, this.liftOpening, material);
     scene.add(this.footprints.mesh);
     this.shadows = new FigureShadows(scene, this.trees.slots);
     this.atmosphere = new Atmosphere(scene, this.shadows);
@@ -102,8 +106,13 @@ export class Stage {
       this.atmosphere.reset(seed);
       ground.setPonds(this.ponds?.layout.depth.bind(this.ponds.layout));
       trees.drySite = this.ponds?.layout.dryTree.bind(this.ponds.layout);
-      if (clearing) this.meadow?.grid.reseed(seed, clearing.area);
-      else {
+      if (clearing) {
+        this.meadow?.grid.reseed(seed, clearing.area);
+        this.lawn?.grid.reseed(seed, clearing.area);
+      } else {
+        this.lawn?.dispose();
+        this.lawn = new Lawn(ground, seed, shadows, grass);
+        scene.add(this.lawn.root);
         this.meadow?.dispose();
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
@@ -130,8 +139,15 @@ export class Stage {
 
   // Returns how much standing grass was in the way.
   press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
+    this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock);
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
+  // Blood reaches the ground. True when that is under water.
+  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment) => {
+    if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
+    this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
+    return false;
+  };
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
     dirt.pawContact(point, kind, yaw, pace);

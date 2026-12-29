@@ -374,7 +374,7 @@ function moment(dt: number): Moment {
   return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" || study.bake };
 }
 function draw(dt: number, practice: boolean) {
-  const { camera, target, meadow, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
+  const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
   if (!dawn) show.draw(moment(dt));
 
@@ -388,6 +388,7 @@ function draw(dt: number, practice: boolean) {
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
+  lawn?.update(middle, clock, camera);
   dawn?.bedBlade();
   stage.footprints.update(clock);
   show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell });

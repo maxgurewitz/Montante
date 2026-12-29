@@ -41,7 +41,7 @@ export class Remains {
     const oldest = spare.length ? -1 : flying.findIndex(({ spill }) => !spill.isReturning);
     const spill = spare.pop() ?? (oldest >= 0 ? flying.splice(oldest, 1)[0].spill : undefined);
     if (!spill) return;
-    spill.waterContact = this.stage.ponds?.bleed;
+    spill.waterContact = this.stage.bleed;
     const flight = { spill };
     flying.push(flight);
     begin(spill);
@@ -84,7 +84,7 @@ export class Remains {
   add(body: DeathFX, receiver?: BloodReceiver): Undo {
     const { bodies, stage } = this;
     if (receiver) body.blood.recall(receiver);
-    body.blood.waterContact = stage.ponds?.bleed;
+    body.blood.waterContact = stage.bleed;
     bodies.push(body);
     if (bodies.length > mostBodies) {
       const oldest = bodies.findIndex(({ boss }) => !boss);
