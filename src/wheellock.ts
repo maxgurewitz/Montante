@@ -188,7 +188,7 @@ export class Wheellock{
   private readonly gun=wheellockModel();
   private readonly hook=beltHook();
   private readonly holster:Holster;
-  readonly effects=new PowderShot(pistolStats.speed);
+  readonly effects=new PowderShot(pistolStats.speed,pistolStats.range);
   readonly sight=sightLine();
   // Where a new pistol is hung when it is taken from the cloth.
   get socket(){return this.holster.socket;}
