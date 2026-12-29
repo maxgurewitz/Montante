@@ -17,8 +17,8 @@ const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // The map moves in whole metres, and so do the sheets of snow.
 // A fine one takes the marks. The others only carry the snow to the horizon.
 const sheets = [{ from: 0, to: 10, cell: .1 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
-export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan";
-const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5 };
+export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit";
+const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6 };
 
 // Smooth noise that repeats after one unit, with this many cells along each side.
 function tiled(x: number, z: number, across: number, along: number, seed: number) {
@@ -125,6 +125,12 @@ export class SnowMap {
         void main() {
           // Metres from the edge of the mark, less than zero inside.
           float edge, press;
+          if(mark.x>5.5) {
+            // Steel parts the snow and hardly pushes any of it aside.
+            float off=length(vec2(at.x,max(0.,abs(at.y)-extent.y+extent.x)))/extent.x;
+            gl_FragColor=vec4(exp(-1.4*off*off)*mark.y,.22*exp(-5.*(off-2.)*(off-2.))*mark.y,0.,0.);
+            return;
+          }
           if(mark.x<.5) {
             // A sole, waisted at the instep, with the heel dug in. Toes point to -Y.
             vec2 p=at/extent;
@@ -305,7 +311,6 @@ export class Snow {
   private readonly end = new T.Vector3();
   private readonly levelBytes: Uint8Array;
   private readonly driftData = driftBytes();
-  private readonly ragged = new T.Vector3();
   private thrownFor = 0;
   private readonly pools: { x: number; z: number; area: number; side: number }[] = [];
   private readonly material: T.ShaderMaterial;
@@ -475,9 +480,10 @@ export class Snow {
   boot(x: number, z: number, yaw: number, right: boolean, load: number) { this.map.stamp("boot", x, z, yaw, .092, .205, .72 + .28 * load, right ? 1 : -1); }
   round(x: number, z: number, radius: number, load: number) { this.map.stamp("round", x, z, 0, radius, radius, load); }
   // From one place to the next. Each stretch overlaps the last.
-  furrow(from: T.Vector3, to: T.Vector3, width: number, load: number) {
+  furrow(from: T.Vector3, to: T.Vector3, width: number, load: number) { this.line("furrow", from, to, width, load); }
+  private line(kind: Mark, from: T.Vector3, to: T.Vector3, width: number, load: number) {
     const dx = to.x - from.x, dz = to.z - from.z;
-    this.map.stamp("furrow", (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
+    this.map.stamp(kind, (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
   }
 
   // The depth of the untrodden snow here in metres, none on a bare patch. The
@@ -492,7 +498,7 @@ export class Snow {
     return winter.depth.value * level * (.62 + .76 * high) * (.34 + .66 * Math.sqrt(1 - k * k));
   }
   // A blade goes through the snow, or so close over it that the air it drives
-  // along opens a trough. Calls `thrown` wherever that sends up a sheet of it.
+  // along parts it. The line it leaves is far narrower than a boot. Calls `thrown` wherever that sends up a sheet of it.
   sweep(from: T.Vector3, to: T.Vector3, thrown: (at: T.Vector3, force: number) => void) {
     const distance = from.distanceTo(to), count = Math.min(12, Math.ceil(distance / .21)), speed = Math.min(1, distance / .2);
     const { start, end } = this;
@@ -502,12 +508,7 @@ export class Snow {
       const depth = this.depthAt(end.x, end.z), over = Math.max(0, end.y - groundY - depth);
       const force = speed * smoothstep(depth, .025, .13) * (1 - smoothstep(over, .1, 1.05));
       if (force > .04) {
-        // It tears more than it cuts, so no stretch is like the last.
-        const { ragged } = this, side = .07 * (Math.random() - .5), across = (end.x - start.x) / distance * count, along = (end.z - start.z) / distance * count;
-        ragged.copy(end);
-        ragged.x += side * along;
-        ragged.z -= side * across;
-        this.furrow(start, ragged, (.07 + .11 * Math.min(1, over)) * (.65 + .8 * Math.random()), Math.min(.95, 1.15 * force) * (.6 + .4 * Math.random()));
+        this.line("slit", start, end, .026, Math.min(1, 1.3 * force));
         this.thrownFor += distance / count;
         if (this.thrownFor > .20) {
           this.thrownFor = 0;

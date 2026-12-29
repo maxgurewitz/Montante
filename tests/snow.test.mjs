@@ -144,7 +144,7 @@ test("the depth of the snow is known underfoot, and a low blade carves deep snow
   const { groundY } = await server.ssrLoadModule("/src/world.ts");
   const drifts = new Uint8Array(2 * 1024 ** 2).fill(128);
   Object.assign(snow, { ground: { cover }, soil: new (await server.ssrLoadModule("three")).Vector4(), driftData: drifts, levelBytes: new Uint8Array(128 ** 2).fill(230),
-    start: new Vector3(), end: new Vector3(), ragged: new Vector3(), thrownFor: 0, map: { stamp: (...mark) => stamped.push(mark) } });
+    start: new Vector3(), end: new Vector3(), thrownFor: 0, map: { stamp: (...mark) => stamped.push(mark) } });
   assert.equal(snow.depthAt(3, 4), 0);
   winter.cover.value = 1;
   const deep = snow.depthAt(3, 4);
@@ -152,6 +152,8 @@ test("the depth of the snow is known underfoot, and a low blade carves deep snow
   let sheets = 0;
   const swing = height => { stamped.length = sheets = 0; snow.sweep(new Vector3(0, groundY + height, 0), new Vector3(1.6, groundY + height, 0), () => sheets++); return stamped.length; };
   assert.ok(swing(.2) > 5 && sheets > 2);
+  // Its line is thinner than half a sole.
+  assert.ok(stamped.every(([kind, , , , width]) => kind === "slit" && width < .046));
   assert.equal(swing(1.6), 0);
   shale = 1;
   assert.equal(snow.depthAt(3, 4), 0);
