@@ -924,13 +924,19 @@ function swordsmanPose(
   const attackYaw=d*Math.atan2(.61-drive*.34+.032*stride,-(.72+drive*.26-.027*stride))*(1-2*sweep);
   const onArc=smootherstep(a,0,cutStart)*(1-smootherstep(a,cutEnd,1));
   const followTravel = gait?.special ? .24 : .36+.12*carry;
-  const yaw = lerp(carryYaw,attackYaw,onArc)+d*(.24*coil-followTravel*overshoot);
+  let yaw = lerp(carryYaw,attackYaw,onArc)+d*(.24*coil-followTravel*overshoot);
   const restPitch = lerp(leftPitch,rightPitch,rightGuard);
 
   const attackPitch = Math.atan(
     0.53 + 0.21 * carry - (0.85 + 0.39 * carry) * cut + 0.08 * brace,
   );
-  const pitch = lerp(restPitch, attackPitch, engagement);
+  // Between a cut and the left guard, the blade would lie along the left
+  // forearm and fold its wrist. Carry it higher while that elbow goes past.
+  const plainCut = !!slash && !gait?.special && !wheel;
+  const clearing = plainCut ? (1-steering)*(d>0 ? smootherstep(a,.71,.91)*(1-smootherstep(a,.91,1.01))
+    : smootherstep(a,0,.057)*(1-smootherstep(a,.057,.284))) : 0;
+  const pitch = lerp(restPitch, attackPitch, engagement) + .58*clearing;
+  if (d>0) yaw -= .44*clearing;
   blade.set(
     Math.sin(yaw) * Math.cos(pitch),
     Math.sin(pitch),
@@ -1019,6 +1025,20 @@ function swordsmanPose(
     ).applyQuaternion(inChest).add(rig.arms[1].position);
     wrist.lerp(runningGrip, sprintCarry);
   }
+  // Attacks place the hilt themselves, and so does the end of a wheel. An
+  // ordinary cut hands over to the guard at its own pace: each arm in turn
+  // leaves or takes up its place around the chest, so they never tangle.
+  const settled = (1-steering)*(1-wheelWeight)*(1-leftCatch);
+  const parked = (arrive:readonly [number,number], leave:readonly [number,number]) => settled*(
+    !plainCut ? leftGuard*(1-engagement) : d>0 ? smootherstep(a,...arrive) : 1-smootherstep(a,...leave));
+  const restingLeft = parked([.76,.905],[.17,.73]);
+  if (plainCut) {
+    const held = d>0 ? smootherstep(a,.61,.85)*(1-smootherstep(a,.85,1.02)) : smootherstep(a,0,.042)*(1-smootherstep(a,.042,.437));
+    wrist.addScaledVector(v(d>0 ? [.028,.067,.205] : [.042,.028,.052]),settled*held);
+  }
+  // With the sword on the left, both arms have to come around the front of
+  // the breastplate. Hold the hilt far enough out for them to do it.
+  wrist.addScaledVector(v([-.025-.053*drive,.092+.057*drive+.177*drive*(1-drive),-.166+.055*drive]),restingLeft);
   wrist.lerp(
     new Vector3(
       0.012 + d * (0.138 - 0.235 * cut),
@@ -1130,6 +1150,16 @@ function swordsmanPose(
   if (sprintCarry > 0)
     rightElbow.lerp(new Vector3(.27,-1,.44).applyQuaternion(inChest), sprintCarry);
   const leftElbow = new Vector3(-1, -.39, .3);
+  // There the left elbow hangs outside the ribs, and the right one leads its
+  // forearm across the chest. A straighter wrist would put both inside it.
+  const freeArms = (1-grasp)*(1-overhead)*(1-evadeWeight)*(1-orbit)*(1-(guard?.weight??0))*
+    (1-(pickup?.weight??0))*(1-Math.max(cast?.draw??0,cast?.reach??0,pistol?.draw??0));
+  const aroundLeft = parked([.60,.86],[.09,.415])*freeArms, aroundRight = parked([.59,.765],[.56,1.47])*freeArms;
+  // The left elbow reaches its place by dropping under the grip.
+  const under = plainCut && d>0 ? settled*freeArms*smootherstep(a,.38,.55) : 0;
+  leftElbow.normalize().lerp(v([1.96,-1.77,-.43]),under);
+  rightElbow.lerp(v([-.12-.019*drive,.08,-.25]),aroundRight);
+  leftElbow.lerp(v([.02+.13*drive,-.23+.132*drive,-.15-.06*drive]),aroundLeft);
   if (leftCatch) rightElbow.lerp(new Vector3(.75, -.55, -.8), leftCatch);
   if (wheel) {
     // The outside arm folds first. Both elbows stay on their own side of
@@ -1190,7 +1220,10 @@ function swordsmanPose(
     stance.swivels.opening[rig.e*2+i] = opening;
     return { pole: stance.swivels.pole.at(rig.e*2+i), step, opening };
   };
-  solveLimb(rig.arms[1], rig.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight,
+  // Between a walk and a sprint, straightening the wrist would tuck the
+  // right elbow into the ribs.
+  const jog = smootherstep(speed,.1,.3)*(1-smootherstep(speed,.6,.8));
+  solveLimb(rig.arms[1], rig.forearms[1], hand, wrist, rightElbow,bladeInChest,guardWeight*(1-jog)*(1-aroundRight),
     entry ? p=>trackPoint(entry, e, entry.elbow, e, p) : undefined,swivel(1));
   const support = wrist.clone().addScaledVector(bladeInChest, -handSpacing);
   if(pistol){
@@ -1231,7 +1264,7 @@ function swordsmanPose(
     hand,
     support,
     leftElbow,
-    bladeInChest,guardWeight,entry ? p=>trackPoint(entry, e, entry.supportElbow, e, p) : undefined,swivel(0),
+    bladeInChest,guardWeight*(1-aroundLeft)*(1-under),entry ? p=>trackPoint(entry, e, entry.supportElbow, e, p) : undefined,swivel(0),
   );
   const native = torso
     .multiply(rig.arms[1].quaternion)

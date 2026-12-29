@@ -39,6 +39,76 @@ test("the sprint carry keeps the right elbow below the shoulder and both hands o
   } finally {figure.dispose();}
 });
 
+test("both arms go around the chest in either guard, at any pace", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const { cuirassierCut } = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  const figure=new Figure(false,0);
+  t.after(()=>figure.dispose());
+  // How far forward the breastplate stands, sampled over its face.
+  const plate=[];
+  for(const side of [-1,1])for(let u=0;u<=1;u+=.05)for(let h=0;h<=1;h+=.05)plate.push(cuirassierCut.half(side,false,u,h));
+  const chest=figure.bones.find(({node})=>node.name==="spine").node;
+  for(const side of [-1,1])for(const speed of [0,.25,.5,.75,1])for(let i=0;i<4;i++){
+    const phase=i*Math.PI/2;
+    // Give the elbows time to swing around.
+    for(let k=0;k<60;k++)figure.animate(k/60,speed,-1,side,0,{phase,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0});
+    figure.root.updateMatrixWorld(true);
+    for(const j of [0,1]){
+      const at=p=>chest.worldToLocal(p), shoulder=at(figure.arms[j].node.getWorldPosition(new Vector3()));
+      const elbow=at(figure.forearms[j].node.getWorldPosition(new Vector3())), palm=at(figure.palmAt(j,new Vector3()));
+      for(const [from,to,start] of [[shoulder,elbow,.5],[elbow,palm,0]])for(let s=start;s<=1;s+=.125){
+        const p=from.clone().lerp(to,s);
+        const near=plate.reduce((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)<Math.hypot(b.x-p.x,b.y-p.y)?a:b);
+        if(Math.hypot(near.x-p.x,near.y-p.y)<.03)assert.ok(p.z<near.z+.015,`arm ${j} is ${(p.z-near.z).toFixed(2)} m inside the chest, side ${side}, speed ${speed}`);
+      }
+    }
+  }
+});
+
+test("the arms stay untangled and the wrists natural between a cut and the left guard", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {swingPhase,swingTiming}=await server.ssrLoadModule("/src/motion.ts");
+  const figure=new Figure(false,0), dt=1/60, up=new Vector3(0,1,0);
+  t.after(()=>figure.dispose());
+  const limits={wrist:0,forearms:9,head:9};
+  // A cut from the right ends in the left guard. One from the left starts there.
+  for(const side of [1,-1])for(const speed of [0,.5,1]){
+    const turn=new BladeTurn(), timing=swingTiming(speed,1), slash=new SlashSteps();
+    const gait={phase:0,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
+    for(let k=0;k<30;k++)figure.animate(k*dt,speed,-1,side,0,moving(gait));
+    gait.bladeTurn=turn; gait.slash=slash;
+    slash.begin(figure.feet.map(foot=>foot.node),0,speed,side);
+    for(let i=1,rest=0;rest<20;i++){
+      const phase=swingPhase(i*dt,timing);
+      if(phase===1){rest++;delete gait.slash;}
+      figure.bladeHeel.updateWorldMatrix(true,false);
+      turn.begin(figure.bladeHeel.matrixWorld,dt,0);
+      gait.phase+=.2*speed;
+      figure.animate(i*dt,speed,rest?-1:phase,rest?-side:side,0,moving(gait));
+      if(side>0 ? phase<.68 : phase>.32)continue;
+      figure.root.updateMatrixWorld(true);
+      const shaft=up.clone().applyQuaternion(figure.weapon.node.getWorldQuaternion(new Quaternion()));
+      const heel=figure.bladeHeel.getWorldPosition(new Vector3());
+      const skull=figure.head.node.localToWorld(new Vector3(0,.132,-.015));
+      const reach=Math.max(0,skull.clone().sub(heel).dot(shaft));
+      limits.head=Math.min(limits.head,heel.addScaledVector(shaft,reach).distanceTo(skull));
+      const arms=[0,1].map(j=>{
+        const elbow=figure.forearms[j].node.getWorldPosition(new Vector3()), palm=figure.palmAt(j,new Vector3());
+        const bend=Math.asin(Math.abs(palm.clone().sub(elbow).normalize().dot(shaft)))*180/Math.PI;
+        limits.wrist=Math.max(limits.wrist,bend);
+        return [elbow,palm];
+      });
+      // The hands meet on the grip, so compare the sleeves only.
+      for(let m=0;m<=.75;m+=.075)for(let n=0;n<=.75;n+=.075)
+        limits.forearms=Math.min(limits.forearms,arms[0][0].clone().lerp(arms[0][1],m).distanceTo(arms[1][0].clone().lerp(arms[1][1],n)));
+    }
+  }
+  t.diagnostic(JSON.stringify(limits));
+  assert.ok(limits.wrist<54,`a wrist folded ${limits.wrist.toFixed(0)} degrees`);
+  assert.ok(limits.forearms>.065,`the forearms came within ${limits.forearms.toFixed(3)} m`);
+  assert.ok(limits.head>.125,`the blade passed ${limits.head.toFixed(3)} m from the head`);
+});
+
 test("the standing and moving guards bend at the elbows and keep the wrists in line with the grip", async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0);
