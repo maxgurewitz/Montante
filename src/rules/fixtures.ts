@@ -17,6 +17,8 @@ export interface Fixture {
   drill?: number;
   // The same encounter comes back at the same hour.
   repeats?: true;
+  // Snow lies on the ground.
+  winter?: true;
   stand?: readonly [x: number, z: number];
 }
 const besideOak = [7.5, 3] as const;
@@ -24,6 +26,7 @@ export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, repeats: true, stand: besideOak },
   { id: "riding-boots", label: "Tan breeches & riding boots", wave: 2, quiet: true, stand: besideOak },
+  { id: "winter", label: "Winter · first snow", wave: 1, quiet: true, winter: true, stand: besideOak },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },

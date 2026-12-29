@@ -623,6 +623,23 @@ small {
 }
 #riding-tools button + button { border-left:1px solid #cfbb985e; }
 #riding-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
+#winter-tools {
+  position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:calc(1rem + env(safe-area-inset-top));
+  display:flex; flex-wrap:wrap; justify-content:center; gap:0 1rem; width:max-content; max-width:62vw; padding:1px 12px;
+  background:#181617bf; border:1px solid #ad916d; color:#efe1c3; font:1rem Georgia,serif; font-variant:small-caps; accent-color:#d8b77b;
+}
+#winter-tools[hidden] { display:none; }
+#winter-tools label { display:flex; gap:.4rem; align-items:center; white-space:nowrap; }
+#winter-tools input { width:5.5rem; min-width:0; height:34px; }
+#winter-tools output { min-width:2.7rem; font-variant-numeric:tabular-nums; }
+#winter-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
+#game[data-winter] .wave { visibility:hidden; }
+@media (max-width:740px) {
+  #winter-tools { top:calc(4.1rem + env(safe-area-inset-top)); width:94vw; max-width:24rem; gap:0 .8rem; }
+  #winter-tools label:first-child { flex:1 1 100%; }
+  #winter-tools input { width:4.2rem; }
+  #winter-time { flex:1; }
+}
 
 #record {
   width: auto;

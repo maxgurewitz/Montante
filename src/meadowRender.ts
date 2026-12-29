@@ -2,6 +2,7 @@ import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
+import { winter } from "./season";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { stalkHeight } from "./soil";
@@ -149,7 +150,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
-      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
+      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},snowCover:winter.cover,time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
@@ -157,6 +158,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     ${canvasPressShader}
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
+    uniform float snowCover;
     struct Fairy { vec3 position,amber; vec4 halo,bend; };
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
@@ -225,6 +227,12 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
+      if(snowCover>0.){
+        // Bleached to straw, with rime on the plumes and the tips.
+        leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*snowCover);
+        leaf=mix(leaf,vec3(.40,.43,.47),.55*snowCover*smoothstep(.55,1.,h));
+        head=mix(head,vec3(.46,.47,.48),.62*snowCover);
+      }
       head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
       tone*=.81+.19*axis.y+.18*surge;

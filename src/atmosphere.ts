@@ -4,6 +4,7 @@ import { cloudShader, shadowProjection, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
 import fieldURL from "./atmosphere.bin?url";
 import { atmosphereAt, atmosphereCycle, cloudSize, cloudSpan, fighterGrid, minuteStride } from "./atmosphereCycle";
+import { winter } from "./season";
 import { referenceSeed } from "./worldSeed";
 
 async function loadCloudMaps(){
@@ -203,7 +204,8 @@ export class Atmosphere {
     u.seconds.value+=dt;
     u.focus.value.set(player.x,player.z);
     u.pixels.value=height;
-    this.motes.visible=weather.enabled && this.light.count>0 && this.light.dustLight>0;
+    // Snow lays the dust.
+    this.motes.visible=!winter.cover.value && weather.enabled && this.light.count>0 && this.light.dustLight>0;
     this.composite.shaftsOn.value=weather.enabled && this.light.power>0;
   }
 

@@ -10,6 +10,7 @@ import { canvasPressShader } from "./rewardCanvas";
 import type { FigureShadows } from "./shadows";
 import { lawnRange, meadowDensity, noise, turfCover } from "./soil";
 import type { Clearing } from "./worldSeed";
+import { winter } from "./season";
 import { groundY, type createGround } from "./world";
 
 // The short grass, planted the way the tall stands are: tiles of rooted
@@ -266,10 +267,10 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     defines: { OUTER_END: lawnRange.outer.toFixed(1), FADE: lawnRange.fade.toFixed(1), FIELD_END: lawnRange.end.toFixed(1), LAWN_HEIGHT: tallest.toFixed(3), CANOPY_MAX: (canopySize - 1).toFixed(1) },
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
-      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, focus: { value: new T.Vector2() } },
+      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, snowCover: winter.cover, focus: { value: new T.Vector2() } },
     vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
     #include <fog_pars_vertex>
-    uniform float time, shadowSpan, stainOpacity;
+    uniform float time, shadowSpan, stainOpacity, snowCover;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform sampler2D figureMask, canopyLight;
     struct Fairy { vec3 position,amber; vec4 halo,bend; };
@@ -290,6 +291,8 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Two blades of one clump never match, nor do two clumps.
       float own=fract(sin(phase*37.+shape.x*11.)*43.7);
       float size=plant.z*shape.y*(.78+.36*own);
+      // Under snow most of it lies flat. Dry tips stand out here and there.
+      if(snowCover>0.) size*=mix(1.,.72*step(.60,fract(phase*7.31)),snowCover);
       vec2 outward=vec2(cos(shape.x+phase),sin(shape.x+phase));
       float age=max(0.,time-track.z);
       vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
@@ -322,6 +325,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Older outer blades bleach first, above all where the turf is worn.
       vec2 leaf=vec2(site.x-(1.-smoothstep(.26,.80,site.x))*.3*own,site.y);
       vec3 tone=grassPigment(leaf,clamp(.25+.6*own+.3*h,0.,1.))*mix(.34,mix(1.9,.95,fold),h*h);
+      if(snowCover>0.) tone=mix(tone,vec3(.215,.160,.090)*mix(.55,1.25,own),.86*snowCover);
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.

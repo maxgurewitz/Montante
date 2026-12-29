@@ -9,6 +9,7 @@ import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { watchPoses } from "../rules/posing";
 import { arena, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { fixture } from "../rules/waves";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
@@ -136,6 +137,8 @@ export class Show implements Screen {
   // Tell the player which wave this is.
   announce() {
     const number = Wave.number[arena];
+    // Nobody comes through the snow.
+    if (fixture().winter) return;
     this.hud.announce(number);
     this.guide.wave(number);
   }

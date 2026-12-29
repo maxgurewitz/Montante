@@ -1,3 +1,4 @@
+import { MathUtils } from "three";
 import { greatbow } from "./bestiary";
 import { dayNight, waveHour } from "./dayNight";
 import { RidingOutfit } from "./ridingOutfit";
@@ -5,6 +6,7 @@ import { putRow } from "./rules/columns";
 import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
 import { arena, Study } from "./rules/schema";
+import { winter } from "./season";
 import { gameplayFrame, type Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
@@ -28,6 +30,9 @@ export class StudyTools {
   private readonly cloak = button("stance-cloak");
   private readonly riding = button("riding-toggle");
   private readonly turn = button("riding-turn");
+  private readonly time = input("winter-time");
+  private readonly snowDepth = input("snow-depth");
+  private readonly snowFall = input("snow-fall");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private outfit?: RidingOutfit;
@@ -52,6 +57,11 @@ export class StudyTools {
       freeze.textContent = pressed(freeze) ? "Play" : "Freeze";
       this.tell();
     });
+    this.time.oninput = () => this.applyTime();
+    for (const slider of [this.snowDepth, this.snowFall]) slider.oninput = () => this.applySnow();
+    // The keys belong to the fighter again as soon as a slider is let go.
+    for (const slider of [this.time, this.snowDepth, this.snowFall]) slider.onpointerup = () => slider.blur();
+    el("winter-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
     wheel.onchange = () => this.tell();
     lead.value = String(greatbow.aimLead);
     lead.oninput = () => { this.showLead(); this.tell(); };
@@ -64,6 +74,7 @@ export class StudyTools {
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
   // footwork and the swings are those of the published game.
   private get canCompareStyles() { return devFixtures && !this.scene.campaign; }
+  private get snowy() { return !!this.scene.winter; }
   get frozen() { return this.poses && pressed(this.freeze); }
   get pace() { return this.poses && pressed(this.slowly) ? .25 : 1; }
   // The light of a wave, moved to the hour that the address asks for.
@@ -94,6 +105,11 @@ export class StudyTools {
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
+    this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
+    this.snowDepth.value = "9";
+    this.snowFall.value = "50";
+    this.showTime();
+    this.applySnow();
     this.stage.syncLighting();
     const riding = devFixtures && (this.poses || this.pistol);
     if (riding) {
@@ -106,6 +122,23 @@ export class StudyTools {
   // The rider is looked at from the side.
   get yaw() { return this.poses ? .48 : 0; }
   dress() { this.show.mine.cloaked = !this.poses || pressed(this.cloak); }
+  private showTime() {
+    const minutes = this.time.valueAsNumber;
+    el("winter-hour").textContent = [Math.floor(minutes / 60), minutes % 60].map(n => String(n).padStart(2, "0")).join(":");
+  }
+  private applyTime() {
+    const usual = waveHour(this.scene.wave);
+    // Within half a day of the usual hour, so that the light takes the short way.
+    this.hours = MathUtils.euclideanModulo(this.time.valueAsNumber / 60 - usual + 12, 24) - 12;
+    dayNight.setHour(usual + this.hours);
+    this.stage.syncLighting();
+    this.showTime();
+  }
+  private applySnow() {
+    winter.depth.value = this.snowDepth.valueAsNumber / 100;
+    winter.fall.value = this.snowFall.valueAsNumber / 100;
+    el("snow-depth-value").textContent = this.snowDepth.value + " cm";
+  }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
     const practice = this.poses && playing;
@@ -113,6 +146,8 @@ export class StudyTools {
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-riding", practice);
     el("riding-tools").hidden = !practice;
+    game.toggleAttribute("data-winter", this.snowy && playing);
+    el("winter-tools").hidden = !(this.snowy && playing);
   }
 
   // ---- The camera

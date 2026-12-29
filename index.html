@@ -61,6 +61,11 @@
         <a id="download-recording" hidden>Download video</a>
         <button id="discard-recording" type="button">Discard</button>
       </div>
+      <section id="winter-tools" aria-label="Winter preview" hidden>
+        <label>Time of day <input id="winter-time" type="range" min="0" max="1439" step="1"> <output id="winter-hour" for="winter-time"></output></label>
+        <label>Snow depth <input id="snow-depth" type="range" min="0" max="20" step="1"> <output id="snow-depth-value" for="snow-depth"></output></label>
+        <label>Snowfall <input id="snow-fall" type="range" min="0" max="100" step="5"></label>
+      </section>
       <div id="combat-footer">
         <div id="boss-hud" hidden>
           <strong id="boss-name">The Hollow Chimera</strong>

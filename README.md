@@ -186,6 +186,8 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
 
+The [Winter](https://maxgurewitz.github.io/Montante/qa/?fixture=winter) fixture lays the first snow over the land. Boots, slides, landings and sword slams sink into it, and the marks stay until you walk about 16 metres away. The seed lays out broad patches of three depths, from a thin dusting to deep drifts. The sliders set the time of day, the usual depth of the snow and how much is falling. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Nobody comes to fight yet.
+
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.

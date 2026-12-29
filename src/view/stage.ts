@@ -13,6 +13,8 @@ import { Lawn } from "../lawn";
 import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
+import { winter } from "../season";
+import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
@@ -28,6 +30,8 @@ export interface Country {
   varied: boolean;
   // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
+  // It has snowed.
+  winter: boolean;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -54,6 +58,7 @@ export class Stage {
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
   lawn?: Lawn;
+  snow?: Snow;
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
@@ -92,8 +97,8 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, grass } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass;
+    const { scene, ground, trees, shadows } = this, { seed, varied, grass, winter: snowy } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && now.winter === snowy;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -117,9 +122,15 @@ export class Stage {
         if (this.meadow) scene.add(this.meadow.root);
       }
       this.sound.setMeadow(!!this.meadow);
+      this.snow?.dispose();
+      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed) : undefined;
+      if (this.snow) scene.add(this.snow.root);
+      winter.cover.value = Number(snowy);
     }
     trees.reset(seed, varied);
-    if (!clearing) this.footprints.reset();
+    if (clearing) return;
+    this.footprints.reset();
+    this.snow?.map.clear();
   }
 
   // Bring the land around this spot into view.

@@ -95,7 +95,7 @@ function subject(): Subject {
 // ---- Setting out a run
 const bareGround: readonly (FixtureId | undefined)[] = ["riding-boots", "wheellock"];
 function country(): Country {
-  return { seed, varied: !!scene().campaign, grass: !bareGround.includes(fixture) };
+  return { seed, varied: !!scene().campaign, grass: !bareGround.includes(fixture), winter: !!scene().winter };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -484,6 +484,7 @@ function draw(dt: number, practice: boolean) {
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
+  stage.snow?.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
   heat.begin();
   if (mode !== "dying" && mode !== "dead") show.heat(heat);
