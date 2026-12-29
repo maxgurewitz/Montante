@@ -7,6 +7,7 @@ import { seasonShader, snowLies, winter } from "./season";
 import type { FigureShadows } from "./shadows";
 import { shadowReceiver } from "./shadowReceiver";
 import type { BloodPigment } from "./enemyWounds";
+import type { PondLayout } from "./pondField";
 import { groundY, type createGround } from "./world";
 
 // The snow remembers what trod on it in a map that moves along with the
@@ -249,7 +250,7 @@ export function sheet(hole: number, size: number, step: number) {
 
 // How high the snow lies. All of its shaders ask, so they agree on every hollow.
 const relief = seasonShader + /* glsl */`
-uniform sampler2D snowMap, groundCover, snowLevels, snowDrifts;
+uniform sampler2D snowMap, groundCover, snowLevels, snowDrifts, iceMap;
 uniform vec2 mapCenter;
 uniform float snowDepth;
 float grainHash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -268,7 +269,16 @@ vec2 freshSnow(vec2 p) {
   float stones=textureLod(groundCover,(p+.5)/128.,0.).g;
   float level=textureLod(snowLevels,(p/${levelPitch}.+.5)/${levelSize}.,0.).r*${deepest}.;
   float inland=(.575+.085*level-stones-.42*(lie.g-.5))/.075;
-  float full=1.;
+  float full=1., drifted=1.;
+  // The wind sweeps ice clear, but for some low drifts. On the wet bank the
+  // snow melts from below. That leaves a margin of mud, broad here and thin or
+  // none at all there.
+  if(max(abs(p.x-mapCenter.x),abs(p.y-mapCenter.y))<60.) {
+    float pond=(textureLod(iceMap,(p/1.5+.5)/96.,0.).r-.5)*6.;
+    float ice=smoothstep(-.35,.65,pond);
+    inland-=9.6*max(ice,smoothstep(-2.3,-.7,pond)*clamp(2.5*lie.r-.12,0.,1.3));
+    drifted-=.45*ice;
+  }
   if(seasonTurn.w!=0.) {
     // It gathers in the drifts first and lies there longest. In between, the
     // bare patches close or open, and the edge keeps its shape as it runs.
@@ -276,7 +286,7 @@ vec2 freshSnow(vec2 p) {
     inland-=(1.-full)*(15.2-3.2*(level-1.));
   }
   float k=1.-clamp(inland,0.,1.);
-  return vec2(snowDepth*level*(.62+.76*lie.r)*(.34+.66*sqrt(1.-k*k))*(.40+.60*full),inland);
+  return vec2(snowDepth*level*(.62+.76*lie.r)*(.34+.66*sqrt(1.-k*k))*(.40+.60*full)*drifted,inland);
 }
 vec2 troddenAt(vec2 p) {
   vec2 q=abs(p-mapCenter);
@@ -312,6 +322,8 @@ export class Snow {
   private readonly levelBytes: Uint8Array;
   private readonly driftData = driftBytes();
   private thrownFor = 0;
+  private readonly ice = new T.DataTexture(new Uint8Array(96 * 96), 96, 96, T.RedFormat);
+  private readonly iceAt = new T.Vector2(Infinity, 0);
   private readonly pools: { x: number; z: number; area: number; side: number }[] = [];
   private readonly material: T.ShaderMaterial;
   private readonly levels: T.DataTexture;
@@ -319,10 +331,10 @@ export class Snow {
   private readonly shade: T.ShaderMaterial;
   private readonly flakes: T.Points<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, seed: number) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, seed: number, private readonly ponds?: PondLayout) {
     const { map } = this;
     this.levels = new T.DataTexture(this.levelBytes = depthMap(seed), levelSize, levelSize, T.RedFormat);
-    for (const texture of [this.levels, this.drifts]) {
+    for (const texture of [this.levels, this.drifts, this.ice]) {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.minFilter = texture.magFilter = T.LinearFilter;
       texture.needsUpdate = true;
@@ -332,7 +344,7 @@ export class Snow {
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
         snowMap: { value: map.target.texture }, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
-        snowCover: winter.cover, seasonTurn: winter.turn, snowDepth: winter.depth, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
+        snowCover: winter.cover, seasonTurn: winter.turn, snowDepth: winter.depth, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
       vertexShader: relief + /* glsl */`
         #include <fog_pars_vertex>
         varying vec3 shadowWorld;
@@ -460,7 +472,7 @@ export class Snow {
           gl_FragColor=vec4(vec3(.012,.016,.030),dark*(1.-troddenAt(p).x*.6)*smoothstep(0.,.010,here.x));
         }`,
     });
-    const shade = new T.Mesh(new T.PlaneGeometry(2 * half, 2 * half).rotateX(-Math.PI / 2).translate(0, .003, 0), this.shade);
+    const shade = new T.Mesh(new T.PlaneGeometry(2 * half, 2 * half).rotateX(-Math.PI / 2).translate(0, .007, 0), this.shade);
     shade.frustumCulled = false;
     shade.renderOrder = -3;
     this.root.add(shade);
@@ -493,9 +505,11 @@ export class Snow {
     const level = between(this.levelBytes, levelSize, 1, 0, x / levelPitch, z / levelPitch) * deepest;
     const driftX = x / driftSpan * driftSize, driftZ = z / driftSpan * driftSize, high = between(this.driftData, driftSize, 2, 0, driftX, driftZ);
     const inland = (.575 + .085 * level - this.ground.cover.sample(x, z, this.soil).y - .42 * (between(this.driftData, driftSize, 2, 1, driftX, driftZ) - .5)) / .075;
-    if (inland < 0) return 0;
-    const k = 1 - Math.min(1, inland);
-    return winter.depth.value * level * (.62 + .76 * high) * (.34 + .66 * Math.sqrt(1 - k * k));
+    const pond = this.ponds?.depth(x, z) ?? -9, ice = smoothstep(pond, -.35, .65);
+    const firm = inland - 9.6 * Math.max(ice, smoothstep(pond, -2.3, -.7) * T.MathUtils.clamp(2.5 * high - .12, 0, 1.3));
+    if (firm < 0) return 0;
+    const k = 1 - Math.min(1, firm);
+    return (1 - .45 * ice) * winter.depth.value * level * (.62 + .76 * high) * (.34 + .66 * Math.sqrt(1 - k * k));
   }
   // A blade goes through the snow, or so close over it that the air it drives
   // along parts it. The line it leaves is far narrower than a boot. Calls `thrown` wherever that sends up a sheet of it.
@@ -506,6 +520,9 @@ export class Snow {
     for (let i = 1; i <= count; i++) {
       end.lerpVectors(from, to, i / count);
       const depth = this.depthAt(end.x, end.z), over = Math.max(0, end.y - groundY - depth);
+      // On ice it only leaves a scratch where it touches.
+      const scratch = depth || !this.ponds?.wet(end.x, end.z) || !snowLies(end.x, end.z) ? 0 : 1 - smoothstep(over, .05, .30);
+      if (scratch > .1) this.line("slit", start, end, .018, .8 * scratch * speed);
       const force = speed * smoothstep(depth, .025, .13) * (1 - smoothstep(over, .1, 1.05));
       if (force > .04) {
         this.line("slit", start, end, .026, Math.min(1, 1.3 * force));
@@ -546,10 +563,21 @@ export class Snow {
     this.map.stamp("fan", p.x + .85 * x * length, p.z + .85 * z * length, Math.atan2(x, z), lethal ? .78 : .42, length, 1, pigment === "teal" ? -1 : 1);
   }
   // Snow that has fallen since, or none at all.
+  // Which of the land around the player is under ice.
+  private findIce(x: number, z: number) {
+    const { ponds, ice, iceAt } = this;
+    if (!ponds || Math.hypot(x - iceAt.x, z - iceAt.y) < 10) return;
+    iceAt.set(x, z);
+    const data = ice.image.data as Uint8Array, left = Math.round(x / 1.5) - 48, near = Math.round(z / 1.5) - 48;
+    for (let j = near; j < near + 96; j++) for (let i = left; i < left + 96; i++)
+      data[wrap(j, 96) * 96 + wrap(i, 96)] = 255 * T.MathUtils.clamp(ponds.depth(i * 1.5, j * 1.5) / 6 + .5, 0, 1);
+    ice.needsUpdate = true;
+  }
   clear() { this.pools.length = 0; this.map.clear(); }
 
   update(renderer: T.WebGLRenderer, player: T.Vector3, time: number, height: number) {
     this.root.visible = winter.cover.value > 0;
+    this.findIce(player.x, player.z);
     this.map.update(renderer, player.x, player.z);
     this.root.position.x = this.map.center.x;
     this.root.position.z = this.map.center.y;
@@ -563,6 +591,7 @@ export class Snow {
     this.map.dispose();
     this.levels.dispose();
     this.drifts.dispose();
+    this.ice.dispose();
     this.shade.dispose();
     this.material.dispose();
     this.flakes.material.dispose();

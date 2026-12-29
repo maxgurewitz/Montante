@@ -97,8 +97,8 @@ const grassSamples = 24;
 // It takes a while to lay out, so the last few are kept.
 const known: Country[] = [];
 export function land(): Country {
-  const seed = Run.seed[arena], landing = Run.landing.on[arena] ? readRow(Run.landing, arena) as Landing : undefined, { campaign } = fixtureOf(Study.fixture.of(arena));
-  const varied = !!campaign;
+  const seed = Run.seed[arena], landing = Run.landing.on[arena] ? readRow(Run.landing, arena) as Landing : undefined, { campaign, ponds } = fixtureOf(Study.fixture.of(arena));
+  const varied = !!(campaign || ponds);
   if (known[0]?.is(seed, varied, landing)) return known[0];
   const i = known.findIndex(country => country.is(seed, varied, landing));
   const country = i < 0 ? new Country(seed, varied, landing) : known.splice(i, 1)[0];

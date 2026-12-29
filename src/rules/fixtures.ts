@@ -9,8 +9,9 @@ export interface Fixture {
   wave: number;
   gifts?: readonly GiftId[];
   // The whole campaign, opened by the keeper's gift. The others play on open
-  // ground, without ponds.
+  // ground, without ponds unless they ask for them.
   campaign?: true;
+  ponds?: true;
   // Nobody comes. The fighter is what there is to look at.
   quiet?: true;
   // The first wave is one of these alone.
@@ -26,7 +27,7 @@ export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, repeats: true, stand: besideOak },
   { id: "riding-boots", label: "Cuirassier dress & riding boots", wave: 2, quiet: true, stand: besideOak },
-  { id: "winter", label: "Winter · first snow", wave: 2, repeats: true, winter: true, stand: besideOak },
+  { id: "winter", label: "Winter · first snow", wave: 2, repeats: true, winter: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },

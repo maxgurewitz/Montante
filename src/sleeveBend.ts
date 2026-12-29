@@ -17,7 +17,9 @@ float hump(float lo,float hi,float x){
   float t=clamp((x-lo)/(hi-lo),0.,1.);
   return 16.*t*t*(1.-t)*(1.-t);
 }
-struct SleevePose { vec4 fore,socket; vec3 ahead,sag; };
+// The raise is the arm's swing from hanging straight down, an axis and an
+// angle. The roll is its turn about its own length.
+struct SleevePose { vec4 fore; vec3 ahead,sag,axis; float raise,roll; };
 
 SleevePose poseOfSleeve(){
   SleevePose pose;
@@ -28,8 +30,14 @@ SleevePose poseOfSleeve(){
   pose.fore=followedBy(aim,elbowTurn);
   if(pose.fore.w<0.)pose.fore=-pose.fore;
   pose.ahead=rotateBy(pose.fore,from);
-  pose.socket=vec4(-garmentTurn.xyz,garmentTurn.w);
-  if(pose.socket.w<0.)pose.socket=-pose.socket;
+  vec3 limb=rotateBy(garmentTurn,vec3(0.,-1.,0.));
+  float across=length(limb.xz);
+  pose.axis=across>.0001 ? vec3(-limb.z,0.,limb.x)/across : vec3(1.,0.,0.);
+  pose.raise=atan(across,-limb.y);
+  vec4 level=vec4(-pose.axis*sin(.5*pose.raise),cos(.5*pose.raise));
+  vec4 spin=followedBy(garmentTurn,level);
+  if(spin.w<0.)spin=-spin;
+  pose.roll=2.*atan(spin.y,spin.w);
   pose.sag=transpose(mat3(modelMatrix))*vec3(0.,-1.,0.)+7.*furLag;
   return pose;
 }
@@ -94,7 +102,13 @@ vec3 sleevePoint(vec3 rest,SleevePose pose){
   // The top belongs to the shoulder girdle, as the deltoid does.
   // It turns half as far as the arm at the roll, like the plate above it.
   float girdle=smoothstep(-.17,-.02,rest.y);
-  return girdle>0. ? rotateBy(normalize(mix(vec4(0.,0.,0.,1.),pose.socket,girdle)),p) : p;
+  if(girdle<=0.)return p;
+  // Undo the roll and the raise separately. Blended as one turn, an arm that
+  // is both raised and rolled would be wrung and drawn into the chest.
+  float still=.5*pose.roll*clamp(1.+rest.y/.17,0.,1.),low=.5*pose.raise*girdle;
+  vec3 raised=rotateBy(vec4(0.,sin(.5*pose.roll-still),0.,cos(.5*pose.roll-still)),p);
+  raised=rotateBy(vec4(-pose.axis*sin(low),cos(low)),raised);
+  return rotateBy(vec4(0.,-sin(.5*pose.roll),0.,cos(.5*pose.roll)),raised);
 }
 #endif
 #ifdef PAULDRON

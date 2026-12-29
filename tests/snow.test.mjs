@@ -203,3 +203,37 @@ test("deeper snow swallows the ground, creaks less and is dragged through", asyn
   assert.deepEqual(step(.04), ["ground", "thin"]);
   assert.deepEqual(step(.17), ["deep", "drag"]);
 });
+
+test("the winter land has ponds under ice, which carries whoever walks there and rings under them", async () => {
+  const { SeasonTurn, winter } = await server.ssrLoadModule("/src/season.ts"), { Ponds } = await server.ssrLoadModule("/src/ponds.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  assert.ok(fixtureOf("winter").ponds);
+  const ponds = new Ponds(31, { receiverUniforms: {} }), { x, z } = ponds.layout.site(0, 0), at = new Vector3(x, 0, z), season = new SeasonTurn();
+  assert.ok(ponds.wet(x, z) && !ponds.frozen(x, z) && !ponds.nearIce(x, z, new Vector3()));
+  season.reset(true);
+  assert.ok(!ponds.wet(x, z) && ponds.frozen(x, z) && ponds.nearIce(x, z, new Vector3()));
+  assert.ok(!ponds.impact(at, 1, .5) && !ponds.bleed(at, .03, .1) && ponds.field.lifetime === 0);
+  assert.ok(ponds.heightOf(x, z) < .01 + (await server.ssrLoadModule("/src/world.ts")).groundY);
+  // The change is heard once for each pond.
+  const told = [];
+  ponds.turned = (_at, freezes) => told.push(freezes);
+  season.begin(x, z);
+  for (let i = 0; i < 40; i++) { season.update(.1); ponds.listen(ponds.layout.site(0, 0)); }
+  assert.deepEqual(told, [false]);
+  season.reset(false);
+  assert.ok(ponds.wet(x, z) && winter.cover.value === 0);
+
+  const { GameSound } = await server.ssrLoadModule("/src/gameSound.ts"), { default: clips } = await server.ssrLoadModule("/src/snow-foley.json"), heard = [];
+  const sound = new GameSound({ x: 0, z: 0 }, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 1, grass: 0, rock: 0 }));
+  Object.assign(sound, { scene: "game", bank: {}, snowBank: {}, context: { state: "running", currentTime: 1 }, snowDepth: () => 0, onIce: () => true });
+  sound.mixer = { play: (_group, bank, start) => heard.push(bank === sound.snowBank ? Object.keys(clips).find(kind => clips[kind].some(([s]) => s === start)) : "ground") };
+  sound.step(.9, 0, at);
+  sound.landed(at, 1);
+  // The last is the weight of the body.
+  assert.deepEqual(heard.splice(0), ["iceStep", "iceHit", "ground"]);
+  sound.hearIce(undefined, 0);
+  sound.hearIce(at, 1);
+  assert.deepEqual(heard, []);
+  sound.hearIce(at, 4);
+  sound.hearIce(at, 5);
+  assert.deepEqual(heard, ["iceGroan"]);
+});
