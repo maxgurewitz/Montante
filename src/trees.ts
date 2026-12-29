@@ -104,7 +104,8 @@ export function growTree(seed:number, viewer:T.Vector3) {
     }
     for(const f of [.30,.68,.93]){
       const at=a.clone().addScaledVector(d,f);at.y+=.065;
-      shadow.push(splat(at,len*.15,len*.20,.06,bark,new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())));
+      // Marked by its finish as foliage, which winter takes away.
+      shadow.push({...splat(at,len*.15,len*.20,.06,bark,new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())),rough:.5});
     }
   }
 

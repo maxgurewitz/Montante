@@ -224,7 +224,7 @@ test("switching between normal runs and fixtures updates targeting, flares and d
   const {smoke,shards,nails}=kit.burst;
   const flares=kit.root.children.filter(mesh=>mesh.material?.uniforms?.age);
   assert.equal(flares.length,4);
-  for(const [size,scale,range,fixture] of [[bombs.mainBlast,1.5,4],[bombs.fixtureBlast,1,2,"footwork"],[bombs.mainBlast,1.5,4]]){
+  for(const [size,scale,range,fixture] of [[bombs.mainBlast,1.5,4],[bombs.fixtureBlast,1,2,"riding-boots"],[bombs.mainBlast,1.5,4]]){
     kit.reset(fixture);
     assert.equal(kit.blast,size);
     kit.addTargets(targets);

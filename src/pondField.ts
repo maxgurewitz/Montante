@@ -1,5 +1,5 @@
 import * as T from "three";
-import { openingLayout, referenceSeed, type ReturnSite } from "./worldSeed";
+import { openingLayout, type ReturnSite } from "./worldSeed";
 import atlasURL from "./pond-atlas.bin?url&inline";
 
 // These are the same bytes the surface shader samples. Keep the tree, bank,
@@ -20,10 +20,10 @@ const clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
 export class PondLayout {
   private readonly sites=new Map<number,ReturnType<PondLayout["generate"]>>();
   private readonly opening;
-  constructor(private readonly seed:number,study=false,private readonly clearing?:ReturnSite){
+  constructor(private readonly seed:number,private readonly clearing?:ReturnSite){
     // Translate the entire grid with the opening so streaming, shoreline
     // queries and rendering all agree at the boundaries of neighbouring cells.
-    this.opening=study ? {...openingLayout(referenceSeed).pond,x:8} : openingLayout(seed).pond;
+    this.opening=openingLayout(seed).pond;
     if(clearing){
       // A dropped blade may be anywhere on the map. If a bank crosses the
       // return route, put it at the dry intersection of four pond cells.

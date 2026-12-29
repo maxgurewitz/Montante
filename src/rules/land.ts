@@ -39,16 +39,16 @@ export class Country {
   // the water moves to the bank.
   private readonly drift: number;
 
-  constructor(readonly seed: number, readonly varied: boolean, watered: boolean, landing?: Landing) {
+  constructor(readonly seed: number, readonly varied: boolean, landing?: Landing) {
     this.landing = landing && { x: landing.x, z: landing.z, standX: landing.standX, standZ: landing.standZ, yaw: landing.yaw };
-    if (watered) this.ponds = new PondLayout(seed, !varied, this.landing && returnSite(this.landing));
-    this.drift = watered ? 28 : 10;
+    if (varied) this.ponds = new PondLayout(seed, this.landing && returnSite(this.landing));
+    this.drift = varied ? 28 : 10;
     this.soil = new Soil(seed, this.ponds && ((x, z) => this.ponds!.depth(x, z)));
     this.sampler = soilSampler(this.soil);
   }
-  is(seed: number, varied: boolean, watered: boolean, landing?: Landing) {
+  is(seed: number, varied: boolean, landing?: Landing) {
     const own = this.landing;
-    return this.seed === seed && this.varied === varied && !!this.ponds === watered && !own === !landing &&
+    return this.seed === seed && this.varied === varied && !own === !landing &&
       (!own || !landing || own.x === landing.x && own.z === landing.z && own.standX === landing.standX && own.standZ === landing.standZ &&
         own.yaw === landing.yaw);
   }
@@ -97,11 +97,11 @@ const grassSamples = 24;
 // It takes a while to lay out, so the last few are kept.
 const known: Country[] = [];
 export function land(): Country {
-  const seed = Run.seed[arena], landing = Run.landing.on[arena] ? readRow(Run.landing, arena) as Landing : undefined, { campaign, id } = fixtureOf(Study.fixture.of(arena));
-  const varied = !!campaign, watered = varied || id === "water";
-  if (known[0]?.is(seed, varied, watered, landing)) return known[0];
-  const i = known.findIndex(country => country.is(seed, varied, watered, landing));
-  const country = i < 0 ? new Country(seed, varied, watered, landing) : known.splice(i, 1)[0];
+  const seed = Run.seed[arena], landing = Run.landing.on[arena] ? readRow(Run.landing, arena) as Landing : undefined, { campaign } = fixtureOf(Study.fixture.of(arena));
+  const varied = !!campaign;
+  if (known[0]?.is(seed, varied, landing)) return known[0];
+  const i = known.findIndex(country => country.is(seed, varied, landing));
+  const country = i < 0 ? new Country(seed, varied, landing) : known.splice(i, 1)[0];
   known.unshift(country);
   if (known.length > 4) known.pop();
   return country;

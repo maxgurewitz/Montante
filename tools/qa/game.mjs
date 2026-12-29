@@ -104,6 +104,13 @@ function nameLines() {
 // A run for two, as it is kept between waves.
 export const pairSave = save => ({ version: 1, seed: 4242, wave: 2, stage: "fight", health: 100, kills: 0, owned: [], defeated: [], partner: { health: 100, owned: [] }, ...save });
 
+// All that the page shows of the fight, but not how it is looked at.
+export const fight = ({ wave, queued, kills, stage, seed, tick, foes, boss, me, partner }) => ({ wave, queued, kills, stage, seed, tick,
+  foes: foes.map(({ screen, ...foe }) => foe), boss: boss && { ...boss, parts: boss.parts.map(({ at }) => at) }, me: { ...me, screen: 0 },
+  partner: partner && { ...partner, screen: 0 } });
+// What the browser keeps under this name.
+export const stored = (game, key) => game.page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
+
 export class Game {
   constructor(page, name) {
     this.page = page; this.name = name; this.errors = []; this.held = new Set(); this.mouse = false; this.time = 0;
@@ -147,6 +154,12 @@ export class Game {
   async scenario(label) {
     await this.page.click("#action"); await this.step(1);
     await this.page.locator("#scenario-options button").filter({ hasText: label }).click();
+  }
+  // Yes, the new run may take the place of the old one. The dialog tells the
+  // page only a moment after it has closed.
+  async replace() {
+    await this.page.locator("#replace-run button[value=replace]").click();
+    await this.page.waitForFunction(() => document.getElementById("game").dataset.mode === "playing", null, { polling: 20 });
   }
   async shot(path) { await this.page.screenshot({ path }); }
   async keys(...names) {

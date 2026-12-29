@@ -2,6 +2,7 @@ import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
+import { winter } from "./season";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { stalkHeight } from "./soil";
@@ -149,7 +150,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
-      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},time:{value:0},focus:{value:new T.Vector2()}},
+      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},snowCover:winter.cover,time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
@@ -157,6 +158,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     ${canvasPressShader}
     uniform float shadowSpan;
     uniform sampler2D figureMask, canopyLight;
+    uniform float snowCover;
     struct Fairy { vec3 position,amber; vec4 halo,bend; };
     uniform Fairy fairy;
     attribute vec4 plant;   // world x,z, natural height, phase
@@ -225,6 +227,12 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
+      if(snowCover>0.){
+        // Bleached to straw, with rime on the plumes and the tips.
+        leaf=mix(leaf,mix(vec3(.150,.112,.062),vec3(.265,.205,.118),gold),.92*snowCover);
+        leaf=mix(leaf,vec3(.40,.43,.47),.55*snowCover*smoothstep(.55,1.,h));
+        head=mix(head,vec3(.46,.47,.48),.62*snowCover);
+      }
       head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
       tone*=.81+.19*axis.y+.18*surge;
@@ -233,22 +241,19 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float diffuse=.42+.22*abs(dot(tangent,daylight.direction))+.13*axis.x+rim;
       float occlusion=mix(.18,1.,smoothstep(0.,.90,h));
       occlusion=mix(occlusion,.57+.24*h,fold);
-      vec2 visibility=vec2(occlusion);
-      if(daylight.surfaceBake>.5){
-        // Look up direct and sky transmission at the wind-bent height.
-        // Grazing light enters from the bright edge of the stand.
-        float up=daylight.direction.y;
-        vec2 uvLight=vec2(up,stem.y/${canopyHeight.toFixed(4)});
-        vec2 through=texture2D(canopyLight,(uvLight*${canopySize-1}.+.5)/${canopySize}.).rg;
-        float sky=dot(shelter,vec4(.25));
-        float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
-        // Open up trampled paths and cut stubble. Retain soft bounce in
-        // dense stands, especially under diffuse light.
-        float standing=1.-.68*max(fold,1.-smoothstep(0.,size,track.w));
-        vec2 scatter=vec2(.14+.22*daylight.diffusion,.32);
-        visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),standing*vec2(toward,sky));
-        visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
-      }
+      // Look up direct and sky transmission at the wind-bent height.
+      // Grazing light enters from the bright edge of the stand.
+      float up=daylight.direction.y;
+      vec2 uvLight=vec2(up,stem.y/${canopyHeight.toFixed(4)});
+      vec2 through=texture2D(canopyLight,(uvLight*${canopySize-1}.+.5)/${canopySize}.).rg;
+      float sky=dot(shelter,vec4(.25));
+      float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+      // Open up trampled paths and cut stubble. Retain soft bounce in
+      // dense stands, especially under diffuse light.
+      float standing=1.-.68*max(fold,1.-smoothstep(0.,size,track.w));
+      vec2 scatter=vec2(.14+.22*daylight.diffusion,.32);
+      vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),standing*vec2(toward,sky));
+      visibility*=mix(.58,1.,smoothstep(0.,.36,stem.y));
       float since=time-pigment.w;
       float load=stainOpacity*pigment.y*smoothstep(0.,.04,since);
       float crosswise=uv.x>=0. ? uv.x-.5 : position.x*3.;

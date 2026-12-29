@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { GroundMix } from "./groundSurface";
+import type { Snow } from "./snow";
 import { groundY } from "./world";
 
 const capacity=192;
@@ -25,6 +26,8 @@ export class Footprints {
   private dragYaw=0;
   private startWidth=0;
   private endWidth=0;
+  // While snow lies, it takes the marks instead of the soil, and keeps them.
+  snow?:Snow;
   private readonly time={value:0};
   private next=0;
   private expires=0;
@@ -86,6 +89,7 @@ export class Footprints {
     // A lifted heel can touch at the toe, and vice versa. A foot still in
     // its flight phase leaves no mark.
     if(center.y-.15*Math.abs(this.forward.y)>groundY+.13)return;
+    if(this.snow){this.snow.boot(center.x,center.z,Math.atan2(-this.forward.x,-this.forward.z),right,load);return;}
     const {dirt,grass,damp}=this.sample(center.x,center.z,this.mix);
     const pressure=T.MathUtils.clamp(load,.15,1);
     const depth=Math.min(1,.13+.60*dirt+.29*grass+.30*damp)*(.88+.12*pressure);
@@ -104,6 +108,7 @@ export class Footprints {
   }
 
   divot(point:T.Vector3,now:number,radius:number){
+    if(this.snow){this.snow.round(point.x,point.z,radius,1);return;}
     this.pose.position.copy(point);
     const {dirt,grass,damp}=this.sample(point.x,point.z,this.mix);
     this.pose.rotation.y=0;
@@ -131,6 +136,11 @@ export class Footprints {
     // Extend the live strip all the way to the boot. Start a new strip at
     // bends, or after a short run, so the trail can follow a curved slide.
     if(step<.004)return;
+    if(this.snow){
+      this.snow.furrow(this.dragEnd,point,.10+.05*T.MathUtils.clamp(load,0,1),.9);
+      this.dragEnd.copy(point);
+      return;
+    }
     if(this.dragSlot>=0 && (lastLength>=.48 ||
         (lastLength>.06 && (stepX*lastX+stepZ*lastZ)<.94*step*lastLength))){
       this.previousStrip=this.dragSlot;

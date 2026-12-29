@@ -12,7 +12,7 @@ const contactLasts = .085;
 function strokeAt(form) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 5, players: 1, fixture: "footwork" });
+  r.layRun({ seed: 5, players: 1, fixture: "riding-boots" });
   r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
   const f = r.fighterAt(0), at = r.Position.at(f), e = r.addEnemy(form, at.x + .64, at.z + .64);
   const whole = r.Health.left[e];

@@ -410,17 +410,6 @@ export class FieldView {
     return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store),
       this.drinker(by, false));
   }
-  // The keeper can be visited beside the remains, without a fight first.
-  layRemains(at: T.Vector3) {
-    const { stage, remains } = this, rig = this.prepareLion();
-    this.spareLion = undefined;
-    rig.root.position.copy(at);
-    stage.scene.add(rig.root);
-    rig.root.updateMatrixWorld(true);
-    const point = new T.Vector3(.18, 1.8, 0).add(at), normal = new T.Vector3(.9, .22, .12).normalize();
-    remains.add(rig.createCorpse(stage.scene, { point, plane: new T.Plane().setFromNormalAndCoplanarPoint(normal, point), sweep: [],
-      travel: new T.Vector3(-.92, .16, -.24).normalize(), speed: 8, edgeFraction: .72, edgeSide: 1 }, new T.Vector3(), undefined, undefined, undefined, remains.store));
-  }
 
   // The centipede
   centipedeSound(cue: CentipedeCue, at: T.Vector3) { this.stage.sound.centipede(cue, at); }

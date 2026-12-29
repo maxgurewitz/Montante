@@ -19,7 +19,7 @@ import { inputOf, setInputs, type Input } from "./input";
 import { perform, resumeAfterShot } from "./moves";
 import { attend, held, stepPresence } from "./presence";
 import { begin, join, playAgain } from "./run";
-import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Study, Wheeling, type Seat } from "./schema";
+import { arena, Clock, Companion, fighterAt, Gait, living, Position, Rage, Run, Runner, seatOf, Wheeling, type Seat } from "./schema";
 import { stepShots } from "./shots";
 import { poseFighters, runFighters, settleSwords, swingSwords, tumble } from "./stride";
 import { now, setTime, step } from "./time";
@@ -141,7 +141,6 @@ function observe(dt: number) {
 
 // A wheeling cut dips to the skull of whoever it is aimed at.
 function aimWheels(dt: number) {
-  if (!Study.aimHeight[arena]) return;
   for (const f of everyFighter()) {
     if (!Wheeling.has(f) || !wheelPreparingCut(Wheeling, f)) continue;
     const reach = rigOf(f).restingBladeLength + 1.35;

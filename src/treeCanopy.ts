@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
+import { winter } from "./season";
 import { dressTree } from "./treeSurface";
 
 // Allocate an ID to each actual leaf. Successive groups come from different
@@ -83,7 +84,11 @@ export class FallingLeaves {
     const surface = new Float32Array(capacity*4);
     for (let i=0;i<capacity;i++) surface[4*i+3]=-1;
     this.geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
-    dressTree(this.mesh.material as T.ShaderMaterial);
+    const material=this.mesh.material as T.ShaderMaterial;
+    dressTree(material);
+    // In winter these are lumps of snow, and none is held back.
+    material.uniforms.snowCover={value:0};
+    material.uniforms.snowPowder=winter.cover;
     for(const name of ["center","radii","pigment","rotation"])
       (this.geometry.getAttribute(name) as T.InstancedBufferAttribute).setUsage(T.DynamicDrawUsage);
     this.reset();
@@ -97,13 +102,15 @@ export class FallingLeaves {
     const tint=new T.Color().setRGB(rgba.getX(index),rgba.getY(index),rgba.getZ(index));
     const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().extractRotation(matrix))
       .multiply(new T.Quaternion(rot.getX(index),rot.getY(index),rot.getZ(index),rot.getW(index)));
+    const snowy=winter.cover.value>0;
+    if(snowy)size.set(.022+.034*Math.random(),.018+.026*Math.random(),.02);
     const a=Math.random()*Math.PI*2, flex=motion.flex.value;
     const kick=new T.Vector3(local.x*.8+4*(flex.x+flex.z),.2+Math.random()*.6,local.z*.8+4*(flex.y+flex.w))
       .applyMatrix3(new T.Matrix3().setFromMatrix4(matrix));
     kick.x+=.65*Math.cos(a); kick.z+=.65*Math.sin(a);
     if(this.leaves.length===capacity)this.leaves.shift();
     this.leaves.push({start,kick,size,tint,rotation,phase:a,frequency:3.4+Math.random()*2.7,
-      yaw:(Math.random()-.5)*4.6,sink:1.35+Math.random()*.75,age:0,landed:-1,rest:new T.Vector3()});
+      yaw:(Math.random()-.5)*4.6,sink:(1.35+Math.random()*.75)*(snowy ? 2.1 : 1),age:0,landed:-1,rest:new T.Vector3()});
   }
 
   update(dt:number) {

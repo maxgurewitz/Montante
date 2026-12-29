@@ -1,9 +1,10 @@
-import { loadRun } from "./checkpoint";
 import { WaitingRoom } from "./coopView";
+import { edition } from "./gameCopy";
 import { idle } from "./rules/input";
 import { canPlayOnline, type Host, hostNamed, RoomLink, type Ticket, tickets } from "./roomLink";
-import { edition, type Kept, roomStore } from "./roomStore";
+import { type Kept, roomStore } from "./roomStore";
 import { Away, type Seat } from "./rules/schema";
+import { runStore } from "./runStore";
 import { layShared, type Screen, SharedSession } from "./session";
 import { devFixtures, query } from "./study";
 import type { Company } from "./view/hud";
@@ -90,7 +91,7 @@ export class Party {
   get invited() { return !!host && !!this.invitedTo && !this.followed; }
   get company(): Company { return { name: this.link ? "Your partner" : "Companion", offline: !!this.session && !this.link?.up }; }
   // How a shared run could go on from the title.
-  get again() { return host && tickets.load(host) ? "Rejoin" as const : loadRun("pair") ? "Continue" as const : undefined; }
+  get again() { return host && tickets.load(host) ? "Rejoin" as const : runStore.best("pair") ? "Continue" as const : undefined; }
 
   // ---- The panel beside the clearing
   get waiting() { return this.panel.open; }

@@ -96,6 +96,9 @@ uniform vec4 cutPlane;
 #ifdef TREE_FLEX
 uniform vec4 treeFlex;
 #endif
+#if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
+uniform float snowCover;
+#endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
 attribute vec4 skyTransfer;
@@ -309,6 +312,10 @@ void main() {
   #endif
   vec3 posed=center;
   vec3 size=radii;
+  #if defined(PLANAR_SHADOW) && defined(TREE_FLEX)
+    // A bare crown throws the shadow of its twigs only.
+    if(snowCover>0. && finish.x<.8) size*=vec3(.20,1.,.20);
+  #endif
   vec4 posedRotation=rotation;
   #ifdef PARENT_HINGE
     vec4 undo=vec4(-garmentTurn.xyz,garmentTurn.w);
@@ -414,6 +421,15 @@ void main() {
   #endif
   #ifdef TREE_BOTANY
     botany=treeSurface;
+    if(snowCover>0.) {
+      if(botany.w<0.) {
+        // An oak holds on to a few withered sprays all winter, low and close
+        // to the trunk. Everything else has long blown away.
+        float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
+        float inner=smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)));
+        if(spray>mix(.36,.07,inner)) {gl_Position=vec4(2.,2.,2.,1.);return;}
+      }else if(botany.w==0.) size.xz+=vec2(.007);   // snow along the twigs
+    }
     #ifdef TREE_TRANSFER
       // Tree slots and fallen crowns use uniform scale. Carry the visibility
       // lobe with their rotation, without changing its magnitude.
@@ -676,6 +692,9 @@ void main() {
   clothUVStep=clothFootprint;
   #endif
   splatRadii = radii;
+  #ifdef TREE_BOTANY
+    splatRadii = size;
+  #endif
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
     if(finish.x == -6.) splatRotation=posedRotation;
@@ -831,7 +850,11 @@ uniform vec3 treeViewer;
 flat varying vec4 treeExposure;
 #endif
 uniform sampler2D barkScan, leafScan;
+uniform float snowCover, snowPowder;
 flat varying vec4 botany;
+#ifdef TREE_SHED
+uniform float releasedLeaves;
+#endif
 #endif
 #ifdef TREE_GOUGES
 uniform vec4 woodCuts[3];
