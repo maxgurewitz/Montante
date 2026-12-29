@@ -63,7 +63,7 @@ const watch = `
 }
 `;
 
-export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, scale = 1, env, extra = "", draw = false, save } = {}) {
+export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, scale = 1, env, extra = "", draw = false, save, linked = false } = {}) {
   // Start from a saved room by leaving the run, and a ticket, in each browser.
   const code = "BCDFG", rooms = await hostRooms({ lag, loss, env }), site = await serve(`
 { const { SharedSession: Shared } = await import("/src/session.ts"), { replay, begin } = Shared.prototype;
@@ -83,7 +83,10 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   };
 }
 ` + watch + (draw ? "" : blind) + extra), browser = await launch();
-  const at = extra => `${site.url}?fixture=co-op&server=${encodeURIComponent(rooms.url)}${extra}`;
+  // Either ask the server on this computer which certificate to trust, or have
+  // the link say so, as it does for a server anywhere else.
+  const { host } = new URL(rooms.url), server = linked ? `${host}&cert=${(await fetch(rooms.url + "/rooms.json").then(r => r.json())).hash}` : encodeURIComponent(rooms.url);
+  const at = extra => `${site.url}?fixture=co-op&server=${server}${extra}`;
   const open = (name, seat, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
     storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat) }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
   const pair = await Promise.all([open("host", 0), open("guest", 1, "&seed=77")]);

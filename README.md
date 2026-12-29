@@ -48,7 +48,7 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 ### Playing online with a friend
 
-Online co-op is hidden behind the co-op QA fixture for now. The published site has no server, so it offers only the AI companion. The server is written in [Rust](https://rustup.rs). [docs/online-design.md](docs/online-design.md) explains how it all fits together.
+Online co-op is hidden behind the co-op QA fixture for now. The published site has no server of its own, so it offers only the AI companion unless a link names a server ([below](#playing-over-the-internet-from-your-own-computer)). The server is written in [Rust](https://rustup.rs). [docs/online-design.md](docs/online-design.md) explains how it all fits together.
 
 ```sh
 pnpm build:qa && pnpm build:server
@@ -66,8 +66,29 @@ The game connects with WebTransport, which needs a recent Chrome, Edge, Firefox 
 | `PORT`, `HOST` | Where to listen: UDP for the games, TCP for the page | `8787`, `0.0.0.0` |
 | `MAX_ROOMS` | Games at once. The server uses one core, which carries about a thousand. Each needs about 30 kB, on top of 4 MB for the server | `500` |
 | `ROOMS_KEY` | Any long secret. It signs the players' places, so that they can return after the server restarts | Random |
-| `CERT_FILE`, `KEY_FILE` | A real certificate, read again every day. Without one the server makes its own, which only works for pages that it serves itself | None |
+| `CERT_FILE`, `KEY_FILE` | A real certificate, read again every day. Without one the server makes its own, which only works for pages that it serves itself or that open from its link | None |
+| `PUBLIC_ADDRESS` | Where the internet finds the server's UDP port, such as `name.example:41234`. With it, the server prints a link to play at | None |
+| `GAME_PAGE` | The page that the link opens | The published QA page |
 | `SITE_DIR` | The built game to serve | `dist-qa/` |
+
+#### Playing over the internet from your own computer
+
+The published QA page can use a server on your computer, through a tunnel that carries UDP. ngrok doesn't. [playit.gg](https://playit.gg) does. The server runs on a Mac or Linux and needs only [Rust](https://rustup.rs).
+
+1. Install playit from [its downloads](https://playit.gg/download), open it and sign in with the link that it shows.
+2. In playit's dashboard, add a tunnel for other software: protocol UDP, local port `8787`. It gives you an address and a port.
+3. Start the server with them. Any long secret will do for `ROOMS_KEY`, as long as it stays the same:
+
+   ```sh
+   cargo build --release --manifest-path server/Cargo.toml
+   PUBLIC_ADDRESS=name.example:41234 ROOMS_KEY=a-long-secret server/target/release/montante-rooms
+   ```
+
+4. Open the link that it prints on both devices, press **New game**, then **Invite a friend** on one of them. **Copy link** makes a link that also holds the code.
+
+The link holds the fingerprint of the server's certificate, which changes when the server restarts and every 12 days. Use the newly printed link after that. The waiting room shows which server a link leads to. Only open links from people you trust, as whoever runs the server sees your address and could spoil your game. The main game ignores such links.
+
+#### Hosting the rooms for good
 
 To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=https://your-server:8787` and give the server a real certificate. `pnpm test:server` runs the server's own tests.
 

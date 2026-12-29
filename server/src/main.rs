@@ -21,6 +21,8 @@ const TICK_MS: f64 = 1000.0 / 60.0;
 /// Someone who called has this long to say who they are.
 const NAMELESS: Duration = Duration::from_secs(10);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The page that a link opens. Only the test page takes a server from a link.
+const GAME_PAGE: &str = "https://maxgurewitz.github.io/Montante/qa/";
 
 fn setting<T: std::str::FromStr>(name: &str, usual: T) -> T {
     std::env::var(name).ok().and_then(|text| text.parse().ok()).unwrap_or(usual)
@@ -47,6 +49,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let listener = TcpListener::bind((&*host, port))?;
     std::thread::spawn(move || site.serve(listener));
     println!("Montante rooms on http://localhost:{port} (up to {} at once)", limits.rooms);
+    // Where the internet finds this server, if it is told.
+    let public = std::env::var("PUBLIC_ADDRESS").ok().filter(|name| !name.is_empty());
+    let page = setting("GAME_PAGE", GAME_PAGE.to_string());
+    let announce = |hash: &Option<String>| if let Some(public) = &public { println!("Play at {}", invitation(&page, public, hash)) };
+    announce(&hash);
+    // Every link holds the fingerprint of a certificate made here, so that one
+    // stays for as long as browsers let it. A real one may be new any day.
+    let lasts = if hash.is_some() { DAY * 12 } else { DAY };
 
     let mut hall = Hall { lobby: Lobby::new(limits, &key), began: Instant::now(), checks };
     let (mut due, mut certified, mut ticks) = (Instant::now(), Instant::now(), 0u32);
@@ -78,12 +88,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         if ticks >= 15 {
             ticks = 0;
             hall.look_after(&mut net);
-            if certified.elapsed() > DAY {
+            if certified.elapsed() > lasts {
                 certified = now;
                 match certify(&host) {
                     Ok((config, hash)) => {
                         net.renew(config);
                         *address.lock().unwrap() = describe(port, &hash);
+                        if hash.is_some() {
+                            announce(&hash);
+                        }
                     }
                     Err(why) => eprintln!("Still using the old certificate: {why}"),
                 }
@@ -96,7 +109,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 // ---- Who the server is
 /// A certificate from files, read again every day, or else one made here.
 /// Browsers trust the second kind for two weeks at most, and only if the page
-/// tells them its fingerprint.
+/// tells them its fingerprint. The page asks for it, or has it from a link.
 fn certify(host: &str) -> Result<(ServerConfig, Option<String>), Box<dyn Error>> {
     if let (Ok(cert), Ok(key)) = (std::env::var("CERT_FILE"), std::env::var("KEY_FILE")) {
         let chain = CertificateDer::pem_file_iter(cert)?.collect::<Result<Vec<_>, _>>()?;
@@ -118,13 +131,19 @@ fn describe(port: u16, hash: &Option<String>) -> String {
         None => format!(r#"{{"port":{port}}}"#),
     }
 }
+/// The link to share: the game's page, and where to find this server.
+fn invitation(page: &str, public: &str, hash: &Option<String>) -> String {
+    let cert = hash.as_ref().map(|hash| format!("&cert={hash}")).unwrap_or_default();
+    format!("{page}?fixture=co-op&server={public}{cert}")
+}
+/// The kind of base 64 that fits in a link as it is.
 fn base64(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut text = String::new();
     for three in bytes.chunks(3) {
         let n = three.iter().chain(&[0, 0]).take(3).fold(0u32, |n, &b| n << 8 | b as u32);
-        for i in 0..4 {
-            text.push(if i <= three.len() { LETTERS[(n >> (18 - 6 * i)) as usize & 63] as char } else { '=' });
+        for i in 0..=three.len() {
+            text.push(LETTERS[(n >> (18 - 6 * i)) as usize & 63] as char);
         }
     }
     text
@@ -373,5 +392,30 @@ impl Checks {
     fn forget(&mut self, net: &Net) {
         let up: Vec<_> = net.lines().filter_map(|line| net.name(line)).collect();
         self.tallies.retain(|name, _| up.contains(&&**name));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_leads_to_the_server_and_names_its_certificate() {
+        let (_, hash) = certify("0.0.0.0").unwrap();
+        let link = url::Url::parse(&invitation(GAME_PAGE, "some-name.example:41234", &hash)).unwrap();
+        let said: std::collections::HashMap<_, _> = link.query_pairs().into_owned().collect();
+        assert_eq!(said["fixture"], "co-op");
+        assert_eq!(said["server"], "some-name.example:41234");
+        // Nothing in it changes on its way through a link.
+        assert_eq!(said["cert"], hash.unwrap());
+        assert_eq!(said["cert"].len(), 43);
+        // A real certificate needs no introduction.
+        assert!(!invitation(GAME_PAGE, "some-name.example:41234", &None).contains("cert"));
+    }
+    #[test]
+    fn base64_is_the_kind_for_links() {
+        for (bytes, text) in [(&b""[..], ""), (b"f", "Zg"), (b"fo", "Zm8"), (b"foo", "Zm9v"), (&[0xfb, 0xff, 0xfe], "-__-")] {
+            assert_eq!(base64(bytes), text);
+        }
     }
 }

@@ -61,7 +61,10 @@ export class WaitingRoom {
   private readonly copy = el("waiting-copy") as HTMLButtonElement;
   private readonly join = el("waiting-join") as HTMLFormElement;
   private readonly word = el("waiting-word");
-  constructor(actions: { companion(): void; begin(): void; leave(): void; invite(): void; find(): void; join(code: string): void; share(): Promise<string> }) {
+  constructor(actions: { companion(): void; begin(): void; leave(): void; invite(): void; find(): void; join(code: string): void; share(): Promise<string> }, server?: string) {
+    const where = el("waiting-server");
+    where.hidden = !server;
+    where.textContent = "Server: " + server;
     const press = (button: HTMLButtonElement, act: () => void) => { button.onclick = () => { button.blur(); this.say(""); act(); }; };
     press(this.companion, actions.companion);
     press(this.begin, actions.begin);

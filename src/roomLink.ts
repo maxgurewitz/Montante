@@ -1,8 +1,17 @@
 import { messagesFromRoom, writeToRoom, type Bytes, type FromRoom, type Hello, type ToRoom } from "./wire";
 
 // Where a room server lives. One on this computer signs its own certificate,
-// and says at /rooms.json which one to trust.
-export interface Host { readonly url: string; readonly local: boolean }
+// and says at /rooms.json which one to trust. Of any other, whoever shares the
+// link has to say it: `cert` is the certificate's fingerprint.
+export interface Host { readonly url: string; readonly local: boolean; readonly cert?: string }
+// The server that a link names, as "address:port" and perhaps a fingerprint.
+export function hostNamed(server: string, cert?: string | null): Host | undefined {
+  if (/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/.test(server)) return { url: new URL(server).origin, local: true };
+  if (!/^([a-z0-9-]+(\.[a-z0-9-]+)*|\[[0-9a-f:]+\]):\d{1,5}$/i.test(server) || !URL.canParse("https://" + server)) return;
+  // A fingerprint that lost its end on the way here would only fail later.
+  if (cert && !/^[\w-]{43}$/.test(cert)) return;
+  return { url: new URL("https://" + server).origin, local: false, ...(cert && { cert }) };
+}
 // Not every browser speaks QUIC to a page yet, and there is no other way in.
 export const canPlayOnline = "WebTransport" in globalThis;
 
@@ -12,11 +21,12 @@ const read = (store: Storage, name: string): Ticket | undefined => {
   const t = JSON.parse(store.getItem(name) ?? "null");
   return t && [t.server, t.code, t.token].every(s => typeof s === "string") ? t : undefined;
 };
-// The token is the only proof of who holds a place. This tab's own ticket
-// comes first, so two tabs can sit in different rooms.
+// The token is the only proof of who holds a place, so only the server that
+// gave it may see it again. This tab's own ticket comes first, so two tabs can
+// sit in different rooms.
 export const tickets = {
-  load(): Ticket | undefined {
-    try { return read(sessionStorage, tabKey) ?? read(localStorage, key); } catch { return undefined; }
+  load({ url }: Host): Ticket | undefined {
+    try { return [read(sessionStorage, tabKey), read(localStorage, key)].find(ticket => ticket?.server === url); } catch { return undefined; }
   },
   save(ticket: Ticket) {
     const text = JSON.stringify(ticket);
@@ -30,7 +40,7 @@ export const tickets = {
     } catch { /* Optional storage. */ }
   },
   // True when this same tab was playing before it reloaded.
-  get resuming() { try { return !!read(sessionStorage, tabKey); } catch { return false; } },
+  resuming({ url }: Host) { try { return read(sessionStorage, tabKey)?.server === url; } catch { return false; } },
 };
 
 // The room sends sixty packets a second, and twice a second somebody looks if
@@ -180,10 +190,12 @@ export class RoomLink {
   }
 }
 
-async function address({ url, local }: Host): Promise<{ url: string; options?: WebTransportOptions }> {
-  if (!local) return { url };
+async function address({ url, local, cert }: Host): Promise<{ url: string; options?: WebTransportOptions }> {
+  if (!local) return { url: new URL("/play", url).href, options: trusting(cert) };
   const { port, hash } = await (await fetch(url + "/rooms.json", { cache: "no-store" })).json() as { port: number; hash?: string };
   const { hostname } = new URL(url), name = hostname === "localhost" ? "127.0.0.1" : hostname;
-  return { url: `https://${name}:${port}/play`, options: hash ? { serverCertificateHashes: [{ algorithm: "sha-256",
-    value: Uint8Array.from(atob(hash), c => c.charCodeAt(0)) }] } : undefined };
+  return { url: `https://${name}:${port}/play`, options: trusting(hash) };
 }
+// Fingerprints are written so that they fit in a link as they are.
+const trusting = (hash?: string): WebTransportOptions | undefined => hash ? { serverCertificateHashes: [{ algorithm: "sha-256",
+  value: Uint8Array.from(atob(hash.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0)) }] } : undefined;

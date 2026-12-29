@@ -164,6 +164,7 @@ What it does:
 - **Passing a copy along.** On a rejoin it asks one browser for its game and streams it to the other. It never reads or keeps it.
 - **Comparing hashes.** Each browser reports a hash of its verified game every 60 ticks.
 - **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so `pnpm serve` still gives one address to open.
+- **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and its waiting room says which one. A seat's token is only ever sent to the server that signed it.
 
 It has no disk. Nothing is lost when it restarts except the rooms' tick counters, which the browsers bring back (section 8).
 
@@ -185,7 +186,8 @@ token = nonce + sign(serverKey, code + seat + nonce)
 | `SITE_DIR` | The built game to serve | `dist-qa/` |
 | `MAX_ROOMS` | Rooms at once. One core carries about a thousand. | `500` |
 | `ROOMS_KEY` | Signs seat tokens. Set it so rooms survive a restart. | Random |
-| `CERT_FILE`, `KEY_FILE` | A real certificate. Without one, a self-signed certificate is made at start-up, good for 13 days, which only suits local play. | None |
+| `CERT_FILE`, `KEY_FILE` | A real certificate. Without one, a self-signed certificate is made at start-up, good for 13 days, which only suits local play and links that hold its fingerprint. | None |
+| `PUBLIC_ADDRESS`, `GAME_PAGE` | Where the internet finds the server, and the page to open. With the first, the server prints a link. | None, the QA page |
 
 ## 8. Joining, rejoining and restarts
 

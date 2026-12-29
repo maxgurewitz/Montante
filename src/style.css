@@ -769,6 +769,7 @@ small {
   font:600 16px ui-monospace,Menlo,monospace; letter-spacing:.12em; text-transform:uppercase;
 }
 #waiting-word { margin:0 0 12px; color:#e6c79a; font:14px/1.35 Georgia,serif; }
+#waiting-server { margin:0 0 12px; color:#c9b99f; font:12px/1.35 Georgia,serif; overflow-wrap:anywhere; }
 #game[data-gathering] :is(#combat-footer,.fairy-hint) { display:none; }
 /* Nothing is at stake yet, so the panel can have the room the tallies use. */
 #game[data-gathering] :is(.vitals,.tally .eyebrow,#kills) { visibility:hidden; }
@@ -783,6 +784,6 @@ small {
   #waiting-room .places { flex:1 0 100%; grid-template-columns:.55fr 1.45fr; gap:10px; margin:0; }
   .place { min-height:80px; padding:8px 6px; }
   #waiting-room .ways button { padding:0 9px; }
-  #waiting-join, #waiting-word { margin:0; }
-  #waiting-word { flex:1 0 100%; }
+  #waiting-join, #waiting-word, #waiting-server { margin:0; }
+  #waiting-word, #waiting-server { flex:1 0 100%; }
 }

@@ -1,7 +1,7 @@
 import { loadRun } from "./checkpoint";
 import { WaitingRoom } from "./coopView";
 import { idle } from "./rules/input";
-import { canPlayOnline, type Host, RoomLink, type Ticket, tickets } from "./roomLink";
+import { canPlayOnline, type Host, hostNamed, RoomLink, type Ticket, tickets } from "./roomLink";
 import { edition, type Kept, roomStore } from "./roomStore";
 import { Away, type Seat } from "./rules/schema";
 import { layShared, type Screen, SharedSession } from "./session";
@@ -13,10 +13,11 @@ import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, r
 const game = document.getElementById("game")!;
 const primaryTouch = matchMedia("(pointer: coarse)");
 // Where rooms live. A page served by the room server names it in a meta tag.
-// A link may only point a test at this same computer, never at a stranger.
+// Only a test page takes a link's word for it. It could lead to a stranger, so
+// the panel says where it leads.
+const asked = devFixtures ? query.get("server") : null, named = asked ? hostNamed(asked, query.get("cert")) : undefined;
 const rooms: Host | undefined = (() => {
-  const asked = devFixtures ? query.get("server") : undefined;
-  if (asked && /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/.test(asked)) return { url: new URL(asked).origin, local: true };
+  if (asked) return named;
   if (document.querySelector('meta[name="montante-rooms"]')) return { url: location.origin, local: true };
   const url = import.meta.env.VITE_ROOMS_URL as string | undefined;
   return url ? { url, local: false } : undefined;
@@ -27,6 +28,7 @@ const refusals: Record<Refusal, string> = {
   version: "The two pages are different editions of the game. Reload both to play together.",
 };
 const tooOld = "This browser can't play online yet. The newest Chrome, Edge, Firefox or Safari can.";
+const garbled = "This link is damaged or incomplete, so it leads to no server. Ask for it again.";
 const unreachable = "The room can't be reached. Some networks block the kind of connection that it needs.";
 // How long to look for somebody before the panel changes its advice.
 const lateAfter = 20;
@@ -81,14 +83,14 @@ export class Party {
       find: () => this.join("find"),
       join: code => this.join("join", code),
       share: () => this.share(),
-    });
+    }, named && !named.local ? new URL(named.url).host : undefined);
   }
   // True from the first call to a room until the player leaves it.
   get online() { return !!this.link; }
   get invited() { return !!host && !!this.invitedTo && !this.followed; }
   get company(): Company { return { name: this.link ? "Your partner" : "Companion", offline: !!this.session && !this.link?.up }; }
   // How a shared run could go on from the title.
-  get again() { return host && tickets.load() ? "Rejoin" as const : loadRun("pair") ? "Continue" as const : undefined; }
+  get again() { return host && tickets.load(host) ? "Rejoin" as const : loadRun("pair") ? "Continue" as const : undefined; }
 
   // ---- The panel beside the clearing
   get waiting() { return this.panel.open; }
@@ -100,7 +102,8 @@ export class Party {
     if (this.invited) {
       this.followed = true;
       this.join("join", this.invitedTo);
-    } else if (rooms && !host) this.panel.say(tooOld);
+    } else if (asked && !named) this.panel.say(garbled);
+    else if (rooms && !host) this.panel.say(tooOld);
   }
   close() {
     if (!this.panel.open) return;
@@ -131,7 +134,7 @@ export class Party {
     const url = new URL(location.pathname, location.href);
     url.searchParams.set("fixture", "co-op");
     url.searchParams.set("join", this.link?.ticket?.code ?? "");
-    if (query.has("server")) url.searchParams.set("server", query.get("server")!);
+    if (named) for (const key of ["server", "cert"]) if (query.has(key)) url.searchParams.set(key, query.get(key)!);
     try {
       if (primaryTouch.matches && navigator.share) await navigator.share({ title: "Montante", url: url.href });
       else await navigator.clipboard.writeText(url.href);
@@ -156,13 +159,13 @@ export class Party {
   }
   // Take up the seat that this browser still has a ticket for.
   rejoin() {
-    const ticket = host && tickets.load();
+    const ticket = host && tickets.load(host);
     if (!ticket) return false;
     this.join("return", undefined, ticket);
     return true;
   }
   // This same tab was in a game a moment ago.
-  get interrupted() { return !!host && tickets.resuming; }
+  get interrupted() { return !!host && tickets.resuming(host); }
   playAgain() { this.link?.send({ k: "again" }); }
   sleep(on: boolean) {
     if (on && this.link) this.session?.keep();
