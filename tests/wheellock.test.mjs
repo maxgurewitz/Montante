@@ -314,26 +314,96 @@ test("the draw allows jitter across the angle wrap and unlocks free steering onc
   assert.ok(gun.aiming(2.2));
 });
 
-test("large turns, slow circles and repeated wiggling restart the entire hold",t=>{
-  const gun=equippedGun(t);
+// Points the thumb along a bearing in degrees.
+const thumb=gun=>(now,degrees)=>{
+  const a=degrees*Math.PI/180;
+  gun.sampleHold(now,Math.cos(a),Math.sin(a));
+};
+
+test("sudden turns and repeated wiggling restart the entire hold",t=>{
+  const gun=equippedGun(t), point=thumb(gun);
   gun.press();
-  const point=(t,degrees)=>{
-    const a=degrees*Math.PI/180;
-    gun.sampleHold(t,Math.cos(a),Math.sin(a));
-  };
   point(0,0);
-  point(1.75,16);
+  point(1.75,30);
   assert.equal(gun.drawRemaining(1.75),2);
-  for(let i=0;i<=72;i++){
-    point(2+i*.1,i*5);
-    assert.equal(gun.aiming(2+i*.1),false);
-  }
   for(let i=0;i<=10;i++){
-    point(10+i*.5,i%2?90:-90);
-    assert.equal(gun.drawRemaining(10+i*.5),2);
+    point(2+i*.5,i%2?90:-90);
+    assert.equal(gun.drawRemaining(2+i*.5),2);
   }
-  assert.equal(gun.aiming(16.99),false);
-  assert.equal(gun.aiming(17),true);
+  assert.equal(gun.aiming(8.99),false);
+  assert.equal(gun.aiming(9),true);
+});
+
+test("the draw survives any amount of slow turning, and a fast turn restarts it",t=>{
+  const limit=pistolStats.turnRate*180/Math.PI;
+  for(const way of [-1,1])for(const ticks of [1,2,3]){
+    const turn=speed=>{
+      const gun=equippedGun(t), point=thumb(gun);
+      gun.press();
+      for(let i=0;i<=120;i+=ticks)point(i/60,way*speed*i/60);
+      return gun.aiming(2);
+    };
+    for(const speed of [20,90,.95*limit])assert.ok(turn(speed),`${speed} degrees a second`);
+    for(const speed of [1.25*limit,2*limit,720])assert.ok(!turn(speed),`${speed} degrees a second`);
+  }
+});
+
+test("no turn is both slow enough for the pistol and fast enough for the gloves",async t=>{
+  const {AttackCircle}=await rules.load("/src/whirlwind.ts");
+  let spins=0, draws=0;
+  for(let speed=0;speed<=900;speed+=20){
+    const gun=equippedGun(t), point=thumb(gun), circle=new AttackCircle();
+    gun.press();
+    let whirled=false;
+    for(let i=0;i<=120;i++){
+      const a=speed*i/60*Math.PI/180;
+      point(i/60,speed*i/60);
+      if(circle.sample(Math.cos(a),Math.sin(a),i*1000/60))whirled=true;
+    }
+    const drawn=gun.aiming(2);
+    assert.ok(!(whirled && drawn),`${speed} degrees a second does both`);
+    spins+=whirled;draws+=drawn;
+  }
+  assert.ok(spins && draws);
+});
+
+test("a staggering hit loses the charge even while the aim is steady",t=>{
+  const gun=equippedGun(t), point=thumb(gun);
+  gun.press();
+  point(0,0);
+  point(1.5,20);
+  assert.ok(rules.hurtFighter(gun.f,1,v(0,0,1),0,{strength:.5}));
+  point(1.6,20);
+  assert.equal(gun.holding,false);
+  assert.equal(gun.aiming(2),false);
+});
+
+test("a quick circle with a charged pistol keeps the shot and never starts the gloves",async t=>{
+  const gun=equippedGun(t), point=thumb(gun);
+  gun.f=newRun(["wheellock","gale-gloves"]);
+  const {Hands}=await rules.load("/src/hands.ts");
+  const hands=new Hands({yaw:0,heading:(x,y)=>Math.atan2(-x,-y)},()=>gun.f);
+  const circle=from=>{
+    for(let i=0;i<=30;i++){
+      const a=i/30*2*Math.PI;
+      gun.at(from+i/60);
+      hands.trace(Math.cos(a),Math.sin(a),(from+i/60)*1000);
+      for(const act of hands.acts.splice(0))gun.act(act);
+    }
+  };
+  gun.press();
+  point(0,0);
+  assert.ok(gun.aiming(2));
+  circle(2);
+  gun.act({k:"whirl",way:1});
+  assert.ok(gun.holding && gun.aiming(2.5) && !gun.f.whirl);
+  // The same circle during the charge belongs to the gloves.
+  gun.cancel();
+  hands.startCircle();
+  gun.at(3);
+  gun.press();
+  circle(3);
+  assert.ok(gun.f.whirl && !gun.f.pistol);
 });
 
 test("draw indicator follows the held shot, stays full at aim and clears even on early release or cancellation",t=>{

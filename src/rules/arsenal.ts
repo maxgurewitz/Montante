@@ -120,7 +120,6 @@ function detonate(f: Fighter, slot: number, center: Vector3, strike: number, tim
 }
 
 // ---- The wheellock
-const minHoldDot = Math.cos(pistolStats.holdTolerance);
 const holsters: Holster[] = [];
 const holsterOf = (f: Fighter) => holsters[f.seat] ??= new Holster(f.rig);
 
@@ -142,12 +141,24 @@ function settleHold(draw: NonNullable<Fighter["pistol"]>, x: number, y: number) 
   const radius = Math.hypot(x, y), waiting = draw.drawAt === Infinity;
   if (radius < .25) { draw.drawAt = Infinity; return; }
   if (waiting && radius <= .38) return;
-  // Compare against the start of the hold in screen space. Checking only
-  // the previous sample would let a slow circle count as steady aim.
-  const direction = Math.atan2(y, x);
-  if (!waiting && Math.cos(direction - draw.anchor) >= minHoldDot) return;
+  // The thumb drags a narrow cone around the stick, in screen space. The draw
+  // starts over only when the cone would have to turn too fast to keep up.
+  const { holdTolerance, holdSeconds, turnRate, turnSlack } = pistolStats, direction = Math.atan2(y, x);
+  if (!waiting) {
+    draw.slack = Math.min(turnSlack, draw.slack + turnRate * (now - draw.sampledAt));
+    draw.sampledAt = now;
+    const offset = turnTo(draw.anchor, direction), excess = Math.abs(offset) - holdTolerance;
+    if (excess <= 0) return;
+    if (excess <= draw.slack) {
+      draw.slack -= excess;
+      draw.anchor += Math.sign(offset) * excess;
+      return;
+    }
+  }
   draw.anchor = direction;
-  draw.drawAt = now + pistolStats.holdSeconds;
+  draw.slack = turnSlack;
+  draw.sampledAt = now;
+  draw.drawAt = now + holdSeconds;
 }
 export function pistolLift(f: Fighter, fired: boolean) {
   const draw = f.pistol;

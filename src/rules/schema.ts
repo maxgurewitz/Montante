@@ -218,7 +218,7 @@ export const BombBelt = component("BombBelt", struct({ readyAt: num(-Infinity), 
 export const BombCast = component("BombCast", struct({ elapsed: num(), windup: num(), heading: num(), released: flag() }), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", struct({
-  drawAt: num(Infinity), anchor: num(), yaw: num(), released: flag(),
+  drawAt: num(Infinity), anchor: num(), slack: num(), sampledAt: num(), yaw: num(), released: flag(),
   fired: optional(group({ at: num(), yawOffset: num() })),
 }), fighters);
 // The keeper's fairy refills a fighter's health between waves.

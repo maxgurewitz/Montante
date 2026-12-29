@@ -4,7 +4,10 @@ import { BladeVolume } from "./swordHitbox";
 import { beltHook, muzzle, wheellockModel } from "./wheellockModel";
 import { PowderShot } from "./powderShot";
 
-export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
+export const pistolStats={holdSeconds:2, holdTolerance:15*Math.PI/180,
+  // Turning slower than this keeps the draw going, however far it goes. Gale
+  // gloves need about three times the speed. The slack covers uneven samples.
+  turnRate:Math.PI, turnSlack:9*Math.PI/180, aimSpeed:.25, recoverySeconds:1, range:16, speed:84, damage:2, hitWidthScale:2} as const;
 type Block=(from:T.Vector3,to:T.Vector3,radius:number)=>number;
 const ease=T.MathUtils.smootherstep;
 const seatedAt=.76;
