@@ -96,3 +96,19 @@ test("the light bake gives tips more sun than crowns, and crowns more from a hig
   for (const up of [6, 16, 31]) assert.ok(sun(up, 20) > sun(up, 0) + 60);
   assert.ok(sun(31, 0) > sun(6, 0) + 60);
 });
+
+test("across many lands grass covers more ground than plain dirt, which never vanishes", () => {
+  const field = new Vector4(), stand = new Vector3();
+  let turf = 0, dirt = 0, lush = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const { cover, samplePatches } = land(seed * 7919);
+    for (let x = -30; x < 30; x += 3) for (let z = -30; z < 30; z += 3) {
+      cover.sample(x, z, field);
+      samplePatches(x, z, field, stand);
+      const sod = turfCover(field, stand), gravel = Math.min(1, Math.max(0, (field.y - .49) / .19)) * stand.z;
+      turf += sod / 8000; lush += sod * (stand.x > .45) / 8000; dirt += (1 - sod) * (1 - gravel) / 8000;
+    }
+  }
+  assert.ok(turf > .5 && dirt > .2 && dirt < .4, `${turf} turf, ${dirt} dirt`);
+  assert.ok(lush > .7 * turf);
+});
