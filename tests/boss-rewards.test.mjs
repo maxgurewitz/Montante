@@ -116,6 +116,31 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
   assert.deepEqual(drawRewards(new Set(ids.slice(1)),"berserker-armbands").map(item=>item.id),[ids[0]]);
 });
 
+test("the opening canvas holds back the complex rewards until a boss has fallen", () => {
+  const complex=["gale-gloves","wheellock","cinder-bombs"], opening=new Set(), later=new Set();
+  for(let seed=1;seed<=60;seed++)for(const players of [1,2]){
+    new rules.Game().enter();
+    rules.setInputs([rules.idle()]);
+    rules.layRun({seed,players});
+    rules.begin();
+    const fighters=players===2 ? [0,1] : [0];
+    for(const seat of fighters){
+      const gifts=Array.from(rules.fighterIn(seat).lift.offers,({gift})=>gift);
+      assert.equal(new Set(gifts).size,3);
+      assert.ok(gifts.includes("sanguine-amethyst"));
+      for(const gift of gifts)opening.add(gift);
+    }
+    for(const seat of fighters){
+      const f=rules.fighterIn(seat);
+      rules.closeLift(f);
+      rules.beginReward(f,corpse);
+      for(const {gift} of f.lift.offers)later.add(gift);
+    }
+  }
+  assert.deepEqual([...opening].sort(),["feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"]);
+  assert.ok(complex.every(gift=>later.has(gift)));
+});
+
 test("reward descriptions for inspection and pickup use no specific numbers", () => {
   const quantities = [
     /[\p{N}%]/u,

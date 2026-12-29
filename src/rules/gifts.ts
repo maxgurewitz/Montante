@@ -61,7 +61,7 @@ export function beginReward(f: Fighter, corpse?: Vector3) {
   const lift = Lift.add(nth(lifts, f.seat), { yaw, arrival: corpse ? "victory" : alone ? "opening" : "sharing" });
   lift.at.set(site.x, groundY, site.z);
   if (alone && fixture().id === "wheellock") lift.lay(f.has("wheellock") ? [] : ["wheellock"]);
-  else lift.lay(drawGifts(f.belongings.gifts, dice, corpse ? Study.of(arena).gift : "sanguine-amethyst"));
+  else lift.lay(drawGifts(f.belongings.gifts, dice, corpse ? Study.of(arena).gift : "sanguine-amethyst", !corpse));
   GiftWalk.remove(id);
   fx.liftCalled(id, lift.at, yaw);
 }

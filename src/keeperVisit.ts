@@ -14,9 +14,11 @@ export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethy
 export type GiftId = typeof giftIds[number];
 // Still being worked on. They stay with whoever has them.
 export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
+// These bring controls of their own. The keeper holds them back until a boss has fallen.
+export const complexGifts: ReadonlySet<GiftId> = new Set(["gale-gloves", "wheellock", "cinder-bombs"]);
 // Up to three that aren't owned yet, one of which can be asked for.
-export function drawGifts(owned: { has(gift: GiftId): boolean }, dice: () => number, wanted?: GiftId) {
-  const left = giftIds.filter(gift => !owned.has(gift) && !pausedGifts.has(gift));
+export function drawGifts(owned: { has(gift: GiftId): boolean }, dice: () => number, wanted?: GiftId, simpleOnly = false) {
+  const left = giftIds.filter(gift => !owned.has(gift) && !pausedGifts.has(gift) && !(simpleOnly && complexGifts.has(gift)));
   for (let i = left.length - 1; i > 0; i--) {
     const j = Math.floor(dice() * (i + 1));
     [left[i], left[j]] = [left[j], left[i]];
