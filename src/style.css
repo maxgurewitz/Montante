@@ -402,12 +402,13 @@ small {
   display: block;
   height: 100%;
   background: linear-gradient(90deg, #b48d5c, #e7cc98);
-  transform-origin: left;
-  transform: scaleX(var(--fill, 0));
+  /* Not a transform: the browser would play that on while loading blocks the
+     page, and the next step would start from behind what is on the screen. */
+  width: calc(100% * var(--fill, 0));
 }
 @media (prefers-reduced-motion: no-preference) {
   #boot-progress::before {
-    transition: transform var(--fill-time, 400ms) ease-out;
+    transition: width var(--fill-time, 400ms) ease-out;
   }
   #boot-progress {
     transition: opacity 150ms 120ms, visibility 0s 270ms;
