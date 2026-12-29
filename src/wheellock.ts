@@ -73,10 +73,17 @@ export interface PistolDraw {
   readonly fired?:{readonly at:number;readonly yawOffset:number};
 }
 
+// Whoever wears it: the skeleton of the rules, or the figure on the screen.
+interface Frame { readonly matrixWorld:T.Matrix4; updateWorldMatrix(above:boolean,below:boolean):void }
+export interface Wearer {
+  readonly root:{readonly position:T.Vector3;readonly rotation:{readonly y:number}};
+  readonly hip:Frame;
+  readonly thigh:{readonly rotation:{readonly x:number;readonly z:number}};
+  palm(out:T.Vector3):void;
+}
 // The hook on the belt, and the way of the lock from there into the hand and
 // back. The rules fire along this bore, and the screen hangs the gun on it.
 export class Holster{
-  private readonly thigh:T.Object3D;
   readonly mount=new T.Group();
   readonly socket=new T.Group();
   readonly pose={grip:new T.Vector3(),draw:0,reach:0,kick:0,aim:0,seat:0,sightPitch:-.07,sightHeight:muzzle.z*drawnDepth+.035};
@@ -90,11 +97,10 @@ export class Holster{
     // Distances run from the shooter's body, not from the end of the barrel.
     limit:0,offset:0,span:0};
 
-  constructor(private readonly hero:Figure,readonly gun:T.Object3D=new T.Group()){
-    this.thigh=hero.root.getObjectByName("thigh-left")!;
-    // It follows the hips without becoming part of the skeleton. The rules
-    // keep a pose as a list of joints, and this isn't one of them.
-    this.mount.parent=hero.bones[0].node;
+  constructor(private readonly body:Wearer,readonly gun:T.Object3D=new T.Group()){
+    // It follows the hips without becoming part of the skeleton, and three.js
+    // asks no more of a parent than this.
+    this.mount.parent=body.hip as T.Object3D;
     this.mount.add(this.socket);
     this.socket.position.set(-.144,.106,-.176);
     this.socket.quaternion.setFromEuler(new T.Euler(0,-1.56,.12));
@@ -103,7 +109,7 @@ export class Holster{
   // The lock hangs from the belt. The thigh can lift it forward but the
   // leg swinging back cannot pull it through the tassets.
   private hang(){
-    const {x,z}=this.thigh.rotation;
+    const {x,z}=this.body.thigh.rotation;
     this.mount.rotation.x=Math.max(-.035,x*.91);
     this.mount.rotation.z=Math.min(0,z)*.8;
   }
@@ -121,7 +127,7 @@ export class Holster{
       const age=now-draw.fired.at;
       // Follow the hips during recovery, even when turning away from the shot.
       // Clear the hook, drop the stock onto it, then let go and regrip the sword.
-      pose.aim=this.hero.root.rotation.y;
+      pose.aim=this.body.root.rotation.y;
       pose.kick=ease(age,0,.045)*(1-ease(age,.045,.2));
       pose.reach=1-ease(age,.14,.56);
       pose.seat=ease(age,.21,.53)*(1-ease(age,.57,seatedAt));
@@ -139,14 +145,14 @@ export class Holster{
   // Put the gun in the posed hand. True once the bore is level.
   carry(now:number,draw:PistolDraw){
     const {reach,kick,seat,sightPitch}=this.pose, {gun,socket}=this;
-    this.hero.supportPalm(this.palm);
+    this.body.palm(this.palm);
     const lift=draw.fired ? 1-ease(now-draw.fired.at,.66,seatedAt) : ease(reach,0,.23);
     socket.worldToLocal(gun.position.copy(this.palm)).multiplyScalar(lift);
     // Scale about the palm, only after the weapon clears the belt. The
     // muzzle transform below also carries the flash and smoke out with it.
     const raised=ease(reach,.06,.85);
     gun.scale.set(1+.46*raised,1+.30*raised,1+(drawnDepth-1)*raised);
-    const yaw=draw.fired ? this.hero.root.rotation.y+draw.fired.yawOffset : draw.yaw;
+    const yaw=draw.fired ? this.body.root.rotation.y+draw.fired.yawOffset : draw.yaw;
     this.barrelRotation.setFromEuler(this.barrel.set(Math.PI/2+sightPitch+.39*kick,yaw,0,"YXZ")).multiply(this.upright);
     socket.getWorldQuaternion(this.turn).invert().multiply(this.barrelRotation);
     gun.quaternion.identity().slerp(this.turn,reach);
@@ -156,7 +162,7 @@ export class Holster{
   // Share a single ray between the preview, tracer and swept hit test.
   // Check for cover all the way back to the shooter, even inside the barrel.
   bore(yaw:number,block:Block){
-    const {ray}=this, {direction,from,end}=ray, p=this.hero.root.position;
+    const {ray}=this, {direction,from,end}=ray, p=this.body.root.position;
     this.gun.localToWorld(ray.muzzle.copy(muzzle));
     direction.set(-Math.sin(yaw),Math.tan(this.pose.sightPitch),-Math.cos(yaw));
     ray.offset=Math.max(0,(ray.muzzle.x-p.x)*direction.x+(ray.muzzle.z-p.z)*direction.z);
@@ -179,7 +185,8 @@ export class Wheellock{
   get socket(){return this.holster.socket;}
 
   constructor(hero:Figure){
-    this.holster=new Holster(hero,this.gun);
+    this.holster=new Holster({root:hero.root,hip:hero.bones[0].node,thigh:hero.root.getObjectByName("thigh-left")!,
+      palm:out=>hero.supportPalm(out)},this.gun);
     hero.bones[0].node.add(this.holster.mount,this.hook);
     this.reset();
   }

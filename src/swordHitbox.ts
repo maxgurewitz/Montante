@@ -1,6 +1,6 @@
-import { Box3, Matrix4, Mesh, Quaternion, Triangle, type Vector2, Vector3 } from "three";
+import { Box3, Matrix4, Quaternion, Triangle, type Vector2, Vector3 } from "three";
 import { ConvexHull } from "three/addons/math/ConvexHull.js";
-import { skinCells } from "./skinCells";
+import { skinFrame, type SkinHit, type Surface } from "./skin";
 import { greatsword, swordPoint } from "./greatsword";
 
 // Sweep the padded cross-sections from one animated heel pose to the next.
@@ -35,6 +35,10 @@ export class BladeVolume {
   private readonly localFromWorld = new Matrix4();
   private readonly sample = new Vector3();
   private readonly face = new Triangle();
+  // The faces of the hull, four numbers each. A point is inside when it is
+  // behind all of them. The second list has them in the space of one skin.
+  private planes = new Float64Array(0);
+  private inSkin = new Float64Array(0);
 
   protected sizeCorners(count: number) {
     while (this.corners.length < count) this.corners.push(new Vector3());
@@ -44,6 +48,12 @@ export class BladeVolume {
   protected build() {
     this.bounds.setFromPoints(this.corners);
     this.hull.setFromPoints(this.corners);
+    const { faces } = this.hull;
+    if (this.planes.length !== faces.length * 4) {
+      this.planes = new Float64Array(faces.length * 4);
+      this.inSkin = new Float64Array(faces.length * 4);
+    }
+    faces.forEach(({ normal, constant }, i) => this.planes.set([normal.x, normal.y, normal.z, -constant], i * 4));
   }
 
   mapFrom(source: BladeVolume, transform: (p: Vector3) => Vector3) {
@@ -69,26 +79,38 @@ export class BladeVolume {
     return out;
   }
 
-  skinContact(mesh: Mesh) {
-    this.targetBounds.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrixWorld);
-    if (!this.bounds.intersectsBox(this.targetBounds)) return;
-    const skin = mesh.geometry.getAttribute("center");
-    const inside = (i: number) => this.contains(this.sample.fromBufferAttribute(skin, i).applyMatrix4(mesh.matrixWorld));
-    const cells = skinCells(mesh.geometry);
-    if (cells) {
-      this.targetBounds.copy(this.bounds).applyMatrix4(this.localFromWorld.copy(mesh.matrixWorld).invert());
-      let first = Infinity;
-      for (const cell of cells) {
-        if (cell.indices[0] >= first || !cell.bounds.intersectsBox(this.targetBounds)) continue;
-        for (const i of cell.indices) {
-          if (i >= first) break;
-          if (inside(i)) { first = i; break; }
-        }
-      }
-      if (Number.isFinite(first)) return {point: new Vector3().fromBufferAttribute(skin, first).applyMatrix4(mesh.matrixWorld), depth: 0};
-    } else {
-      for (let i = 0; i < skin.count; i++) if (inside(i)) return {point: this.sample.clone(), depth: 0};
+  // The first point of the skin that is inside. Bringing the faces of the hull
+  // into the skin's space keeps every distance as it was in the world.
+  //
+  //   n·(M p) + c  =  (Mᵀ n)·p + (n·t + c)
+  skinContact(surface: Surface): SkinHit | undefined {
+    const { skin } = surface, world = skinFrame(surface);
+    if (!skin || !this.bounds.intersectsBox(this.targetBounds.copy(skin.box).applyMatrix4(world))) return;
+    const { planes, inSkin } = this, m = world.elements, { tolerance } = this.hull;
+    for (let k = 0; k < planes.length; k += 4) {
+      const x = planes[k], y = planes[k + 1], z = planes[k + 2];
+      inSkin[k] = m[0] * x + m[1] * y + m[2] * z;
+      inSkin[k + 1] = m[4] * x + m[5] * y + m[6] * z;
+      inSkin[k + 2] = m[8] * x + m[9] * y + m[10] * z;
+      inSkin[k + 3] = m[12] * x + m[13] * y + m[14] * z + planes[k + 3];
     }
+    this.targetBounds.copy(this.bounds).applyMatrix4(this.localFromWorld.copy(world).invert());
+    const { points, starts, order } = skin;
+    let first = skin.count;
+    for (let cell = 0; cell < skin.cells; cell++) {
+      if (!skin.touches(cell, this.targetBounds)) continue;
+      // A cell has its points in order, so the first one inside is its lowest.
+      search: for (let k = starts[cell]; k < starts[cell + 1]; k++) {
+        const i = order[k];
+        if (i >= first) break;
+        const x = points[i * 3], y = points[i * 3 + 1], z = points[i * 3 + 2];
+        for (let f = 0; f < inSkin.length; f += 4)
+          if (inSkin[f] * x + inSkin[f + 1] * y + inSkin[f + 2] * z + inSkin[f + 3] > tolerance) continue search;
+        first = i;
+        break;
+      }
+    }
+    if (first < skin.count) return { point: skin.point(first, new Vector3()).applyMatrix4(world), depth: 0 };
   }
 }
 

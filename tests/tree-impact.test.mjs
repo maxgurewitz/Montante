@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Scene, Triangle, Vector2, Vector3 } from "three";
+import { columnsOf, openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-let r, trees, ObstacleStumble, bladeBlow;
+let r, trees, readRow, tripFrom, bladeBlow;
 before(async () => {
   r = await openRules();
   const {TreeField} = await r.load("/src/trees.ts");
-  ({ObstacleStumble} = await r.load("/src/stumble.ts"));
+  ({readRow} = await r.load("/src/rules/columns.ts"));
+  const stumble = await r.load("/src/stumble.ts"), {oneRow} = await openColumns(r.load);
+  const Trip = oneRow(stumble.obstacleStumble, undefined, {methods: {advance: stumble.advanceTripPath, distance: stumble.tripDistance, speedAt: stumble.tripSpeedAt}});
+  // The stumble that running into something this way starts, if any.
+  tripFrom = (...impact) => {
+    const trip = new Trip();
+    return stumble.tripFromImpact(() => ({trip: columnsOf(trip), e: 0}), ...impact) ? trip : undefined;
+  };
   ({bladeBlow} = await r.load("/src/sever.ts"));
   trees = new TreeField(new Scene(), 0);
 });
@@ -18,28 +26,28 @@ function plant() {
   new r.Game().enter();
   r.setInputs([r.idle()]);
   r.layRun({seed:7189,players:1,fixture:"footwork"});
-  const {trees:struck}=r.fighterIn(0).sword;
+  const f=r.fighterAt(0), struck=r.Sword.trees;
   let ticks=0;
   r.setTime(ticks);
-  trees.reset(r.Run.of(r.arena).seed,false);
+  trees.reset(r.Run.seed[r.arena],false);
   const contacts=[];
   r.listen((name,args)=>{
     if(name==="bark"){trees.bite(...args);contacts.push(args.at(-1));assert.equal(r.scarred.count,1);}
     if(name==="treeShaken")trees.shake(...args);
   });
-  const show=()=>trees.show(r.scarred.list().map(e=>r.Scarred.of(e)));
+  const show=()=>trees.show(r.scarred.list().map(e=>readRow(r.Scarred,e)));
   return {
     contacts,
     // The opening oak, wherever it is drawn.
     get slot(){return trees.slots.find(s=>s.key==="0,0");},
-    get scar(){return r.Scarred.of(r.scarred.list()[0]);},
+    get scar(){return readRow(r.Scarred,r.scarred.first);},
     walk(at){trees.update(at);show();},
-    beginCut(){struck.clear();},
+    beginCut(){struck.clear(f);},
     strike(a,b,damage,allowed=true){
       const result=r.wood.strike(a,b,damage,p=>{
         assert.ok(Math.abs(p.y-a.a.y)<.01);
         return bladeBlow(a,b,p,1/60);
-      },()=>allowed,struck);
+      },()=>allowed,struck,f);
       show();
       return result;
     },
@@ -109,7 +117,7 @@ test("tree catches keep moving forward, round either shoulder and clear the bark
       const contact = n.clone().multiplyScalar(radius), side = Math.sign(angle) || 1;
       let expected;
       for (const hz of [30,60,120]) {
-        const catchStep = ObstacleStumble.fromImpact(incoming,n,radius);
+        const catchStep = tripFrom(incoming,n,radius);
         const pos = contact.clone();
         let t = 0;
         while(t<1) {
@@ -131,8 +139,8 @@ test("tree catches keep moving forward, round either shoulder and clear the bark
       }
     }
     const incoming=n.clone().multiplyScalar(-4);
-    const left=ObstacleStumble.fromImpact(incoming,n,radius,right.clone().negate());
-    const straight=ObstacleStumble.fromImpact(incoming,n,radius);
+    const left=tripFrom(incoming,n,radius,right.clone().negate());
+    const straight=tripFrom(incoming,n,radius);
     assert.ok(left.heading.dot(right)<-.99 && straight.heading.dot(right)>.99);
     const l=left.advance(.65).clone(), r=straight.advance(.65);
     assert.ok(Math.abs(l.dot(n)-r.dot(n))<1e-10 && Math.abs(l.dot(right)+r.dot(right))<1e-10);
@@ -143,8 +151,8 @@ test("catching distance scales with entry speed and a gentle push cannot trigger
   const n=new Vector2(0,1), r=.54;
   for(const angle of [0,.65,-.65,1.25]) {
     const heading=new Vector2(Math.sin(angle),-Math.cos(angle));
-    const walk=ObstacleStumble.fromImpact(heading.clone().multiplyScalar(2),n,r);
-    const run=ObstacleStumble.fromImpact(heading.clone().multiplyScalar(4),n,r);
+    const walk=tripFrom(heading.clone().multiplyScalar(2),n,r);
+    const run=tripFrom(heading.clone().multiplyScalar(4),n,r);
     assert.ok(run.entrySpeed<4 && run.speedAt(1)<run.entrySpeed);
     assert.ok(Math.abs(run.distance(1)-2*walk.distance(1))<1e-10);
     assert.ok(run.strength>walk.strength);
@@ -152,8 +160,8 @@ test("catching distance scales with entry speed and a gentle push cannot trigger
     for(let i=0;i<100;i++)integrated+=run.speedAt((i+.5)/100)*run.duration/100;
     assert.ok(Math.abs(run.distance(1)-integrated)<.0001);
   }
-  assert.equal(ObstacleStumble.fromImpact(new Vector2(0,-.12),n,r),undefined);
-  assert.equal(ObstacleStumble.fromImpact(new Vector2(0,5),n,r),undefined);
+  assert.equal(tripFrom(new Vector2(0,-.12),n,r),undefined);
+  assert.equal(tripFrom(new Vector2(0,5),n,r),undefined);
 });
 
 test("the finite blade chips one trunk once per stroke, drops two passable pieces on the third, and preserves them on return", async () => {

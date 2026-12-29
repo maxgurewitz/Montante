@@ -1,5 +1,6 @@
-import { MathUtils, Matrix4, Object3D, Vector2, Vector3 } from "three";
+import { MathUtils, Matrix4, Vector2, Vector3 } from "three";
 import { humanFit } from "./humanFit";
+import type { Joint } from "./skeleton";
 
 type BodyHit = { fraction: number; normal: Vector2; radius: number };
 const uprightRadius = .24;
@@ -19,7 +20,7 @@ class BodyPart {
   private upSq = 1;
   private height = 0;
 
-  constructor(private readonly joint: Object3D, private readonly center: Vector3, private readonly radii: Vector3) {}
+  constructor(private readonly joint: Joint, private readonly center: Vector3, private readonly radii: Vector3) {}
 
   capturePose() {
     this.joint.updateWorldMatrix(true, false);
@@ -107,7 +108,7 @@ class BodyPart {
 export class ChimeraBody {
   private readonly parts: BodyPart[];
 
-  constructor(shoulders: Object3D, pelvis: Object3D, lion: Object3D, ram: Object3D) {
+  constructor(shoulders: Joint, pelvis: Joint, lion: Joint, ram: Joint) {
     const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
     this.parts = [
       new BodyPart(shoulders, v(0, -.02, -.36), v(.59, .60, .90)),

@@ -77,8 +77,9 @@ There is one game state and one set of rules. The same state and the same inputs
 // src/rules: no screen, no sound, no clock, no Math.random
 advance(inputs)                    // one tick of 1/60 s, on the game that was entered
 
-// The state lies in columns, one slot of the same block for each game
-const Health = component("Health", struct({ left: num(), most: num() }), bodies)
+// The state lies in columns, all in one block. A game is a copy of that block
+const Health = component("Health", group({ left: num(), most: num() }), bodies)
+Health.left[e] -= damage
 game.enter(); game.save(); game.load(bytes); game.copy(other); game.hash()
 
 // Alone (src/session.ts)
@@ -94,6 +95,8 @@ every(5 seconds) { storage.keep(verified) }                      // to come back
 // The room (server/src/room.rs). It knows no rules and has no copy of the game
 every(tick)      { send(both, whatever arrived, or the last movement again) }
 ```
+
+[How the rules hold and change a game](docs/data-layout.md) explains the columns, the order of a tick, and the skeletons.
 
 The room only decides which inputs count in each tick. Both browsers work out the same game from that. A browser shows the player's own moves at once by playing ahead, and puts itself right when the partner did something else. Someone who joins or returns takes the game from their partner's browser, or from their own if nobody else is there. Only inputs cross the line, a few kB a second.
 

@@ -1,8 +1,9 @@
 import * as T from "three";
 import type { BloodReceiver, IchorEvent } from "../blood";
 import { bestiary, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
-import { CentipedeBoss, type CentipedeCue } from "../centipede";
-import { Chimera, type ChimeraAttack } from "../chimera";
+import { forgetPose, poseBeast } from "../beastPose";
+import { Centipede } from "../centipede";
+import { Chimera } from "../chimera";
 import { ChimeraWake } from "../chimeraWake";
 import type { Undo } from "../cueLog";
 import { EnemyProjectiles } from "../enemyProjectiles";
@@ -12,15 +13,20 @@ import type { HeatHaze } from "../heatHaze";
 import { killFlash, type KillPulse } from "../killFlash";
 import { sprintSpeed } from "../motion";
 import { acidViews } from "../rules/acid";
-import type { CentipedeCues, CentipedeWound } from "../rules/centipede";
-import type { ChimeraWound } from "../rules/chimera";
+import { isHeavy, momentOf, poseTime } from "../rules/bodies";
+import type { CentipedeCue, CentipedeOutcome, CentipedeWound } from "../rules/centipede";
+import type { ChimeraAttack } from "../rules/chimera";
+import type { ChimeraWound } from "../rules/chimeraWounds";
+import { readRow } from "../rules/columns";
 import { serial, type Entity } from "../rules/ecs";
-import { dressEnemy, poseFar, type Struck } from "../rules/enemies";
-import { fighterOf } from "../rules/fighter";
-import { arena, Attacking, BossStory, centipede, chimera, Enemy, Health, living, Mind, Pack, place, Reeling, scarred, Scarred, seatOf,
-  Velocity, type AttackChoice } from "../rules/schema";
+import type { Struck } from "../rules/enemies";
+import { isStanding, owns } from "../rules/fighter";
+import { Archer, arena, Attacking, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, Health, living, Melee, Mind, Pack,
+  Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type AttackKind } from "../rules/schema";
 import { shotViews, type ShotKind } from "../rules/shots";
 import type { Blow } from "../sever";
+import type { Bones } from "../skeleton";
+import type { Scar } from "../trees";
 import { VultureAcid } from "../vultureAcid";
 import { behind, type FighterView, type Moment } from "./fighterView";
 import { PoseTrack, upright } from "./poses";
@@ -45,10 +51,10 @@ export class FieldView {
   readonly acid: VultureAcid;
   private readonly beasts = new Map<number, Beast>();
   private lion?: Actor<Chimera>;
-  private elder?: Actor<CentipedeBoss>;
+  private elder?: Actor<Centipede>;
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
-  private spareElder?: CentipedeBoss;
+  private spareElder?: Centipede;
   readonly lionWake = new ChimeraWake();
   private readonly cry = new T.Vector3();
   private readonly point = new T.Vector3();
@@ -61,9 +67,9 @@ export class FieldView {
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
-  get boss(): Chimera | CentipedeBoss | undefined { return this.elder?.rig ?? this.lion?.rig; }
+  get boss(): Chimera | Centipede | undefined { return this.elder?.rig ?? this.lion?.rig; }
   prepareLion() { return this.spareLion ??= new Chimera(); }
-  prepareElder() { return this.spareElder ??= new CentipedeBoss(); }
+  prepareElder() { return this.spareElder ??= new Centipede(); }
 
   // ---- Taking poses from the rules
   turn() { for (const track of this.tracks()) track.turn(); }
@@ -73,27 +79,24 @@ export class FieldView {
     if (this.lion) yield this.lion.track;
     if (this.elder) yield this.elder.track;
   }
-  posed(e: Entity, joints: readonly T.Object3D[]) {
-    if (e === chimera) this.chimera().track.take(joints);
-    else if (e === centipede) this.centipede().track.take(joints);
-    else this.beast(e).track.take(joints);
+  posed(e: Entity, bones: Bones) {
+    if (e === chimera) this.chimera().track.take(bones);
+    else if (e === centipede) this.centipede().track.take(bones);
+    else this.beast(e).track.take(bones);
   }
   // The tick is over. Those too far away for the rules to pose still walk.
   shown() {
     for (const e of living.enemies) {
       const { fig, track } = this.beast(e);
-      if (track.moved) continue;
-      poseFar(fig, e);
-      track.take(fig.joints);
+      if (!track.moved) track.take(poseFar(fig, e));
     }
   }
   private beast(e: Entity): Beast {
     const known = this.beasts.get(serial(e));
     if (known) return known;
-    const { form, variant } = Enemy.of(e), fig = new Figure(true, variant);
-    fig.finishLater = true;
+    const form = Enemy.form[e], fig = new Figure(true, Enemy.variant[e]);
     this.stage.scene.add(fig.root);
-    const beast: Beast = { id: e, serial: serial(e), fig, track: new PoseTrack(fig.joints.length), velocity: new T.Vector3(),
+    const beast: Beast = { id: e, serial: serial(e), fig, track: new PoseTrack(fig.nodes.length), velocity: new T.Vector3(),
       voiceIn: form === vultureForm ? .42 : form === 0 ? .65 + Math.random() * .65 : .75 + Math.random() * 3.1, spitting: false, reeling: false };
     this.beasts.set(beast.serial, beast);
     return beast;
@@ -104,7 +107,7 @@ export class FieldView {
     const rig = this.prepareLion();
     this.spareLion = undefined;
     this.stage.scene.add(rig.root);
-    return this.lion = { rig, serial: serial(chimera), track: new PoseTrack(rig.joints.length) };
+    return this.lion = { rig, serial: serial(chimera), track: new PoseTrack(rig.nodes.length) };
   }
   private centipede() {
     if (this.elder?.serial === serial(centipede)) return this.elder;
@@ -114,7 +117,7 @@ export class FieldView {
     // It bursts in many places at once.
     this.remains.reserve(16);
     this.stage.scene.add(rig.root);
-    return this.elder = { rig, serial: serial(centipede), track: new PoseTrack(rig.joints.length) };
+    return this.elder = { rig, serial: serial(centipede), track: new PoseTrack(rig.nodes.length) };
   }
   private dropLion() {
     if (!this.lion) return;
@@ -154,7 +157,7 @@ export class FieldView {
       if (Enemy.has(beast.id) && serial(beast.id) === beast.serial) this.drawBeast(beast, moment, calls);
       else this.dropBeast(beast);
     }
-    const watched = BossStory.of(arena).prey, prey = watched && fighterOf(watched).standing ? this.views[seatOf(watched)].at : undefined;
+    const watched = BossStory.prey[arena], prey = watched && isStanding(watched) ? this.views[seatOf(watched)].at : undefined;
     if (this.lion && (!Mind.has(chimera) || serial(chimera) !== this.lion.serial)) this.dropLion();
     if (this.elder && (!Pack.has(centipede) || serial(centipede) !== this.elder.serial)) this.dropElder();
     if (this.lion) {
@@ -168,38 +171,44 @@ export class FieldView {
     if (this.elder) {
       const { rig, track } = this.elder;
       track.update(dt);
-      track.lay(rig.joints, between);
+      this.layElder(between);
       rig.dress(dt, prey);
     }
     this.shots.draw(dt, flown(shotViews(), late));
     this.acid.draw(dt, flown(acidViews(bird => this.beasts.get(serial(bird))?.fig.acidMouth), late));
-    stage.trees.show(scarred.list().map(e => Scarred.of(e)));
+    stage.trees.show(scarred.list().map(e => readRow(Scarred, e) as Scar));
     stage.trees.tick(moment.now, dt);
   }
   private layLion(t: number) {
-    const { rig, track } = this.lion!;
-    track.lay(rig.joints, t);
+    const { rig, track } = this.lion!, pose = track.lay(t);
+    if (pose) rig.show(pose);
     upright(rig.root);
-    rig.root.updateMatrixWorld(true);
   }
-  private layBeast({ fig, track }: Beast, t: number) {
-    track.lay(fig.joints, t);
+  private layElder(t: number) {
+    const { rig, track } = this.elder!, pose = track.lay(t);
+    if (pose) rig.show(pose);
+  }
+  // An animal keeps time by its own clock, for its fur. While it lives, what it
+  // is doing says how far a cry can part its jaws.
+  private layBeast({ id, fig, track }: Beast, t: number, alive: boolean) {
+    const pose = track.lay(t);
+    if (pose) fig.show(pose, this.stage.clock + 1.7 * id, alive ? momentOf(id) : undefined);
     upright(fig.root);
     fig.root.updateMatrixWorld(true);
   }
 
   private drawBeast(beast: Beast, { dt, between, idle }: Moment, calls: boolean) {
     const { id, fig, track } = beast, { stage, remains } = this, { sound } = stage, at = fig.root.position;
-    const { form, prey: hunted, timer } = Enemy.of(id), attack = Attacking.get(id), { archer, acidMouth: beak } = fig, bull = form === 0;
-    const prey = (this.views[seatOf(hunted)] ?? this.views[0]).at, reeling = Reeling.has(id), spitting = attack?.choice === "spit";
+    const form = Enemy.form[id], timer = Enemy.timer[id], { archer, acidMouth: beak } = fig, bull = form === 0;
+    const prey = (this.views[seatOf(Enemy.prey[id])] ?? this.views[0]).at, reeling = Reeling.has(id), spitting = Spit.has(id);
     track.update(dt);
-    dressEnemy(fig, id);
-    this.layBeast(beast, between);
+    if (beak || bull || archer) fig.callGape = T.MathUtils.damp(fig.callGape, sound.callGape(at), 24, dt);
+    this.layBeast(beast, between, true);
     if (idle) {
       fig.animate(stage.clock + 1.7 * id, 0, -1, 1, 0);
       fig.root.updateMatrixWorld(true);
     }
-    beast.velocity.copy(Velocity.of(id).of);
+    beast.velocity.copy(Velocity.at(id));
 
     // A cry or a drawn bow ends with whatever it belonged to.
     if ((beast.spitting && !spitting) || (reeling && !beast.reeling)) sound.endEnemyWindup(at);
@@ -210,19 +219,16 @@ export class FieldView {
     const d = Math.hypot(prey.x - at.x, prey.z - at.z);
     const near = beak ? d < 13 && (timer > 1 || d > vultureSpit.range + 2.5) : archer ? d < 17 && (timer > 1 || d > greatbow.range)
       : d < (bull ? 12 : 17);
-    if (beast.voiceIn <= 0 && !attack && !reeling && near && calls) {
+    if (beast.voiceIn <= 0 && !Attacking.has(id) && !reeling && near && calls) {
       if (!this.call(beast, "Stalk")) sound.beast(form, false, at);
       beast.voiceIn = 3.6 + Math.random() * 4.8;
     }
-    if (archer) sound.updateBowDraw(at, fig.voiceHead, attack?.choice === "bow" ? attack.cycle : -1);
-    if (beak || bull || archer) fig.callGape = T.MathUtils.damp(fig.callGape, sound.callGape(at), 24, dt);
-    fig.finishPose(stage.clock);
+    if (archer) sound.updateBowDraw(at, fig.voiceHead, Bow.has(id) ? Attacking.cycle[id] : -1);
     fig.gaze?.track(prey, dt);
     remains.history.sample(fig, dt);
-    if (!this.leaps(form, attack?.choice)) this.wade(beast);
+    // The leapers have all four feet off the ground.
+    if (!Melee.has(id) || (form !== 2 && form !== 3 && form !== monkeyForm)) this.wade(beast);
   }
-  // The leapers have all four feet off the ground.
-  private leaps(form: number, choice?: AttackChoice) { return choice === "melee" && (form === 2 || form === 3 || form === monkeyForm); }
   private wade({ fig, velocity }: Beast) {
     const size = fig.root.scale.x;
     return this.stage.press(fig.root.position, velocity.x, velocity.z, .38 + .44 * size, .77 + .18 * size);
@@ -242,11 +248,10 @@ export class FieldView {
     this.lion?.rig.emitHeat(heat);
     this.elder?.rig.emitHeat(heat);
     for (const { id, fig } of this.beasts.values()) {
-      const attack = Attacking.get(id);
-      if (!attack || !fig.roarMouth) continue;
-      const { choice, cycle, heavy } = attack;
-      if (choice === "stomp") heat.add(fig.roarMouth, .92, cycle / .49, (cycle - .49) / .17);
-      if (!heavy) continue;
+      if (!Attacking.has(id) || !fig.roarMouth) continue;
+      const cycle = Attacking.cycle[id];
+      if (Stomp.has(id)) heat.add(fig.roarMouth, .92, cycle / .49, (cycle - .49) / .17);
+      if (!isHeavy(id)) continue;
       const { releaseAt, contactAt, size } = bestiary[fig.form];
       heat.add(fig.roarMouth, .84 * size, cycle / releaseAt, (cycle - releaseAt) / (contactAt - releaseAt));
     }
@@ -261,19 +266,19 @@ export class FieldView {
   // Whoever carries the amethyst draws the blood of their kills to them. The
   // stone lights up for an ordinary enemy only.
   private drinker(who: Entity, flashes: boolean): BloodReceiver | undefined {
-    if (!fighterOf(who).has("sanguine-amethyst")) return;
-    return this.view(who).receiver(() => (Health.get(who)?.left ?? 0) > 0, flashes);
+    if (!owns(who, "sanguine-amethyst")) return;
+    return this.view(who).receiver(() => Health.has(who) && Health.left[who] > 0, flashes);
   }
   private find(e: Entity) { return Enemy.has(e) ? this.beasts.get(serial(e)) : undefined; }
 
-  enemyWarns(e: Entity, choice: AttackChoice, heavy: boolean) {
+  enemyWarns(e: Entity, choice: AttackKind, heavy: boolean) {
     const beast = this.find(e), { sound } = this.stage;
     if (!beast) return;
     const { fig } = beast, at = fig.root.position;
     if (heavy && fig.form === 0) sound.bullCall(at, fig.voiceHead, "Warning");
     if (choice === "spit" && fig.acidMouth) sound.vultureCall(at, fig.acidMouth, "Attack");
   }
-  enemyStrikes(e: Entity, choice: AttackChoice, heavy: boolean) {
+  enemyStrikes(e: Entity, choice: AttackKind, heavy: boolean) {
     const beast = this.find(e), { sound } = this.stage;
     if (!beast) return;
     const { fig } = beast, at = fig.root.position;
@@ -321,12 +326,12 @@ export class FieldView {
   enemyHit(e: Entity, by: Entity, blow: Blow, { skin, a, b, depth = 1, ranged }: Struck): Undo | undefined {
     const beast = this.find(e);
     if (!beast) return;
-    const { fig } = beast, mesh = fig.bones[skin]?.node.children[0] as T.Mesh | undefined;
+    const { fig } = beast, mesh = fig.nodes[skin]?.children[0] as T.Mesh | undefined;
     this.stain(blow, false);
     if (!ranged) this.view(by).stain(blow, false);
     if (a && b && mesh) {
-      // The blade met the body where it stood at the start of the tick.
-      this.layBeast(beast, 0);
+      // The blade met the body where this tick has put it.
+      this.layBeast(beast, 1, true);
       fig.wounds.slash(mesh, blow, a, b, depth);
     }
     this.stage.sound.endEnemyWindup(fig.root.position);
@@ -346,8 +351,8 @@ export class FieldView {
     this.call(beast, "Death");
     fig.gaze?.stop();
     this.beasts.delete(number);
-    this.layBeast(beast, 1);
-    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, killFlash.trigger(strike, stage.clock), remains.fall(fig, fighterOf(by)), remains.store);
+    this.layBeast(beast, 1, false);
+    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, killFlash.trigger(strike, stage.clock), remains.fall(fig, by), remains.store);
     return remains.add(body, this.drinker(by, true));
   }
   shotLanded(_shot: Entity, kind: ShotKind, surface: "fighter" | "tree" | "ground", at: T.Vector3, travel: T.Vector3) {
@@ -367,8 +372,8 @@ export class FieldView {
   acidEmitted(stream: number, from: T.Vector3, velocity: T.Vector3, index: number) {
     this.acid.emitted(from, velocity, index);
     for (const { id, fig } of this.beasts.values()) {
-      const attack = Attacking.get(id);
-      if (attack?.choice === "spit" && attack.stream && serial(attack.stream) === stream && fig.acidMouth)
+      const from = Spit.has(id) && Spit.stream[id];
+      if (from && serial(from) === stream && fig.acidMouth)
         this.stage.sound.updateAcidSpray(fig.root.position, fig.acidMouth, index * vultureSpit.interval);
     }
   }
@@ -402,7 +407,7 @@ export class FieldView {
     this.layLion(1);
     this.lion = undefined;
     const { rig, pulse = killFlash.trigger(strike, stage.clock) } = lion;
-    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, fighterOf(by)), remains.store),
+    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store),
       this.drinker(by, false));
   }
   // The keeper can be visited beside the remains, without a fight first.
@@ -441,17 +446,16 @@ export class FieldView {
   centipedeSevered(ring: Entity, side: number, joints: readonly T.Vector3[], size: number, blow: Blow) {
     this.elder?.rig.drop(ring, side, joints, size, blow);
   }
-  centipedeStruck(by: Entity, wound: CentipedeWound, { severed, split, killed, over }: Parameters<CentipedeCues["centipedeStruck"]>[2]): Undo | undefined {
-    const { elder, stage, remains } = this, { blow, source, strike } = wound, dismembered = !!(severed || split || killed);
+  centipedeStruck(by: Entity, wound: CentipedeWound, { severed, split, killed, over }: CentipedeOutcome): Undo | undefined {
+    const { elder, stage, remains } = this, { blow, source, strike } = wound, dismembered = severed || split || killed;
     this.stain(blow, dismembered, "teal");
     if (source === "sword" || source === "slam") {
       stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), dismembered);
       this.view(by).stain(blow, dismembered, "teal");
     }
     if (!elder) return;
-    const { rig, track } = elder;
-    track.lay(rig.joints, 0);
-    rig.root.updateMatrixWorld(true);
+    const { rig } = elder;
+    this.layElder(1);
     rig.mark(wound);
     if (over) rig.wounds.highlight(killFlash.trigger(strike ?? 0, stage.clock));
     return remains.spray(blow, dismembered, rig.wounds, killed ? this.drinker(by, false) : undefined);
@@ -461,11 +465,26 @@ export class FieldView {
   nearest(to: T.Vector3) {
     let best = Infinity, found: T.Vector3 | undefined;
     for (const e of living.enemies) {
-      const d = place(e).distanceTo(to);
-      if (d < best) { best = d; found = this.point.copy(place(e)); }
+      const at = Position.at(e), d = at.distanceTo(to);
+      if (d < best) { best = d; found = this.point.copy(at); }
     }
     return found;
   }
+}
+
+// An enemy that is too far away for the rules to pose. It takes its stride from
+// the columns, and its figure remembers the paws and the tail by itself. When it
+// has been posed by the rules for a while, they start afresh.
+function poseFar({ animal, memory }: Figure, e: Entity) {
+  const rig = animal!, own = memory!, { stride, archer } = own, { bones, root } = rig;
+  if (!(poseTime(e) - stride.posedAt[own.e] < .2)) forgetPose(own, !!rig.bow);
+  for (const name of ["step", "weight", "side", "forward"] as const) stride[name][own.e] = Stride[name][e];
+  archer.pivotStride[own.e] = Archer.pivotStride[e];
+  bones.rest();
+  root.position.copy(Position.at(e));
+  root.rotation.set(0, Facing.yaw[e], 0);
+  poseBeast(rig, { ...momentOf(e), ...own });
+  return bones;
 }
 
 // Between two ticks a shot has not come as far as the rules say.

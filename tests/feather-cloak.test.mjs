@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { before,after,test } from "node:test";
 import { createServer } from "vite";
 import { Vector2 } from "three";
+import { openColumns } from "./columns.support.mjs";
 
 let server, featherJump, LeapArc, slamRadius, normalLeapCeiling;
 before(async()=>{
   server=await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
-  ({featherJump,LeapArc,slamRadius,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts"));
+  ({featherJump,slamRadius,normalLeapCeiling}=await server.ssrLoadModule("/src/leapArc.ts"));
+  ({LeapArc}=await openColumns(path=>server.ssrLoadModule(path)));
 });
 after(()=>server?.close());
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+" vs "+b);

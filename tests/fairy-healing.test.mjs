@@ -3,11 +3,12 @@ import { after, before, test } from "node:test";
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, PerspectiveCamera, Vector2, Vector3 } from "three";
 import { openRules } from "./rules.support.mjs";
 
-let rules, Fairy, FairyHealing;
+let rules, Fairy, FairyHealing, refillPhase;
 before(async () => {
   rules = await openRules();
   ({ Fairy } = await rules.load("/src/fairy.ts"));
   ({ FairyHealing } = await rules.load("/src/fairyHealing.ts"));
+  ({ refillPhase } = await rules.load("/src/fairyRefill.ts"));
   const gradient = () => ({ addColorStop() { } });
   const context = {
     createRadialGradient: gradient, createLinearGradient: gradient, save() { }, clip() { },
@@ -42,12 +43,14 @@ function rig() {
 }
 // The fighter whose health the rules refill.
 function patient() {
-  const { Game, setInputs, idle, layRun, fighterIn } = rules;
+  const { Game, setInputs, idle, layRun, fighterAt } = rules;
   new Game().enter();
   setInputs([idle()]);
   layRun({ seed: 3, players: 1 });
-  return fighterIn(0);
+  return fighterAt(0);
 }
+// What a player's screen is told about the refill.
+const refilling = f => rules.Refill.has(f), phaseOf = f => refilling(f) ? refillPhase(rules.Refill, f) : 0;
 
 test("the close and gameplay fairy share a continuous posed mesh and valid joint bindings", () => {
   const {fairy}=rig();
@@ -95,25 +98,25 @@ test("wave and boss refills begin at fingertip contact and stay attached to a tu
     ["boss", 35, 100, 2.5, 60], ["boss", 25, 100, 2.5, 15],
   ]) {
     const { root, torso, fairy, healing } = rig(), f = patient();
-    f.health = hp;
+    rules.Health.left[f] = hp;
     rules.startRefill(f, encounter, target);
     const dt = 1 / hz, travel = new Vector2(6, 1), tip = new Vector3();
     let current = hp, approach = 0, contact = 0, frames = 0, peakLight = 0;
-    while (f.refill && frames++ < 5 * hz) {
+    while (refilling(f) && frames++ < 5 * hz) {
       root.position.x += travel.x * dt; root.position.z += travel.y * dt;
       root.rotation.y += 1.7 * dt; torso.rotation.z = .19 * Math.sin(frames * dt * 9);
       // As in the game, a frame is drawn from what the rules have just done.
       rules.stepRefill(f, dt);
-      healing.send(f.refill);
+      healing.send(refilling(f));
       // On the last step the refill is over before she is drawn.
-      const seconds = fairy.update(dt, root.position, travel, false) || (f.refill ? 0 : dt), next = f.health;
-      healing.show(f.refill);
+      const seconds = fairy.update(dt, root.position, travel, false) || (refilling(f) ? 0 : dt), next = rules.Health.left[f];
+      healing.show(phaseOf(f));
       if (!seconds) {
         approach += dt;
         assert.equal(next, hp);
         assert.ok(!healing.sparks.visible && healing.sparks.material.uniforms.light.value === 0);
       } else {
-        if (f.refill) {
+        if (refilling(f)) {
           assert.ok(fairy.figure.fingertips(tip).distanceTo(fairy.contactPoint) < 1e-7);
           // The first glint burns in her hand, not where it was a frame ago.
           const glint = new Vector3().fromBufferAttribute(healing.sparks.geometry.getAttribute("center"), 0);
@@ -141,24 +144,24 @@ test("full vitality, death, and interrupted healing leave no pending refill or l
   const { root, fairy, healing } = rig(), f = patient(), travel = new Vector2();
   const step = seconds => {
     rules.stepRefill(f, seconds);
-    healing.send(f.refill);
+    healing.send(refilling(f));
     const touch = fairy.update(seconds, root.position, travel, false);
-    healing.show(f.refill);
+    healing.show(phaseOf(f));
     return touch;
   };
   for (const hp of [0, 100]) {
-    f.health = hp;
+    rules.Health.left[f] = hp;
     rules.startRefill(f, "boss", 100);
-    assert.equal(f.refill, undefined);
+    assert.equal(refilling(f), false);
   }
-  f.health = 40;
+  rules.Health.left[f] = 40;
   rules.startRefill(f, "wave", 52);
   for (let i = 0; i < 20; i++) step(.09);
   assert.equal(healing.sparks.visible, true);
   rules.finishRefill(f);
-  const { health } = f;
+  const health = rules.Health.left[f];
   assert.equal(step(.15), 0);
-  assert.equal(f.health, health);
+  assert.equal(rules.Health.left[f], health);
   assert.equal(healing.sparks.visible, false);
   assert.equal(healing.sparks.material.uniforms.light.value, 0);
 });

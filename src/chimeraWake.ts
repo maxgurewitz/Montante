@@ -2,6 +2,7 @@ import * as T from "three";
 import { AirWake } from "./airWake";
 import type { Chimera } from "./chimera";
 import type { GroundDirt } from "./groundDirt";
+import { attackTrace } from "./rules/chimera";
 
 // Sample the final posed bones, after the neck springs, recoil and foot IK.
 export class ChimeraWake {
@@ -20,8 +21,13 @@ export class ChimeraWake {
     this.air.reset();
   }
   update(dt:number,boss:Chimera|undefined,dirt:GroundDirt){
-    const trace=boss?.attackTrace(this.base,this.tip);
+    const trace=boss && attackTrace();
     const kind=trace?.kind;
+    if(trace) {
+      const node=boss.nodes[trace.joint];
+      this.base.copy(node.localToWorld(trace.from));
+      this.tip.copy(node.localToWorld(trace.to));
+    }
     if(kind!==this.last){
       this.carry.fill(0);
       this.struck=false;

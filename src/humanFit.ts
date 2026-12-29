@@ -34,3 +34,6 @@ export const gloveBindYaw = (side:number) => side * 1.88;
 
 // Upper steel lip in spine space. Its back sits slightly above its front.
 export const gorgetLip = { y:.529, z:-.067, width:.083, depth:.072, rise:.010 } as const;
+
+// How many joints of a fighter are kept from tick to tick, the hip first.
+export const heroJoints = 16;

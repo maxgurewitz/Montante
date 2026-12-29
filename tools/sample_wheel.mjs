@@ -1,5 +1,6 @@
 import { Vector2, Vector3 } from "three";
 import { greatsword } from "../src/greatsword.ts";
+import { palmAt } from "../src/swordsmanPose.ts";
 
 // Fixed inputs and camera from the original study. Each revision gets the
 // same rehearsal. The fixed input camera supplies the aim axes.
@@ -34,20 +35,20 @@ export function sampleWheel(hero, origin, inputCamera, tick, strike, phase) {
       strike(direction.x,direction.y);
     }
     if (step % 4 === 0) {
-      const pose = { head: point(hero.head.node,0,.13,-.015) };
+      const pose = { head: point(hero.head,0,.13,-.015) };
       for (const [i,side] of ["left","right"].entries()) {
-        pose[side+"_shoulder"] = point(hero.arms[i].node);
-        pose[side+"_elbow"] = point(hero.forearms[i].node);
-        pose[side+"_hand"] = hero.palmAt(i,new Vector3()).sub(origin);
-        pose[side+"_hip"] = point(hero.thighs[i].node);
-        pose[side+"_knee"] = point(hero.shins[i].node);
-        pose[side+"_foot"] = point(hero.feet[i].node,0,-.045,-.06);
+        pose[side+"_shoulder"] = point(hero.arms[i]);
+        pose[side+"_elbow"] = point(hero.forearms[i]);
+        pose[side+"_hand"] = palmAt(hero,i,new Vector3()).sub(origin);
+        pose[side+"_hip"] = point(hero.thighs[i]);
+        pose[side+"_knee"] = point(hero.shins[i]);
+        pose[side+"_foot"] = point(hero.feet[i],0,-.045,-.06);
       }
       const shoulders = pose.left_shoulder.clone().lerp(pose.right_shoulder,.5);
       const hips = pose.left_hip.clone().lerp(pose.right_hip,.5);
       pose.chest = shoulders.clone().lerp(hips,.30);
       pose.neck = shoulders.clone().lerp(pose.head,.36);
-      const prop = hero.weapon.node;
+      const prop = hero.weapon;
       pose.pommel = point(prop,0,greatsword.pommel);
       pose.grip = point(prop,0,.01);
       pose.guard_left = point(prop,-.34,.265);

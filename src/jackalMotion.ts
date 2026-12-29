@@ -1,6 +1,7 @@
 import * as T from "three";
 import { bestiary, greatbow, jackalForm, jackalMelee, type JackalMelee, type JackalMove } from "./bestiary";
-import { num, struct, vec3 } from "./rules/columns";
+import { type Columns, num, vec3 } from "./rules/columns";
+import { Joint } from "./skeleton";
 
 const ease = T.MathUtils.smootherstep;
 const pulse = (t:number,a:number,b:number,c:number,d:number) => ease(t,a,b)*(1-ease(t,c,d));
@@ -58,30 +59,32 @@ export const gestureNames=Object.keys(jackalGesture(undefined,0)) as (keyof Jack
 // Measure the motion of the tail socket in world space. The brush lags a
 // braking or sidestepping pelvis even in between strides or after a hit.
 const sample=new T.Vector3();
-export class JackalTail extends struct({turn:num(),lateral:num(),lift:num(),previous:vec3(),velocity:vec3(),heading:num(NaN)}) {
-  advance(base:T.Vector3,heading:number,scale:number,dt:number) {
-    const step=sample.subVectors(base,this.previous).divideScalar(scale);
-    this.previous.copy(base);
-    const angle=heading-this.heading;
-    this.heading=heading;
-    if(!Number.isFinite(angle) || !(dt>0 && dt<=.2) || step.lengthSq()>1){
-      if(dt===0 && Number.isFinite(angle) && step.lengthSq()===0)return;
-      this.velocity.set(0,0,0);this.turn=this.lateral=this.lift=0;return;
-    }
-    const blend=-Math.expm1(-12*dt), c=Math.cos(heading), s=Math.sin(heading);
-    step.divideScalar(dt);
-    // The difference from the trailing mean velocity picks out acceleration.
-    const dx=step.x-this.velocity.x, dy=step.y-this.velocity.y, dz=step.z-this.velocity.z;
-    this.velocity.lerp(step,-Math.expm1(-5*dt));
-    this.lateral+=(T.MathUtils.clamp(-.40*(dx*c-dz*s),-1,1)-this.lateral)*blend;
-    this.lift+=(T.MathUtils.clamp(.31*dy+.18*(dx*s+dz*c),-.8,.8)-this.lift)*blend;
-    const yawSpeed=Math.atan2(Math.sin(angle),Math.cos(angle))/dt;
-    this.turn+=(T.MathUtils.clamp(-yawSpeed*.23,-1,1)-this.turn)*blend;
+export const jackalTail = {turn:num(),lateral:num(),lift:num(),previous:vec3(),velocity:vec3(),heading:num(NaN)};
+export type JackalTail = Columns<typeof jackalTail>;
+
+export function advanceJackalTail(tail: JackalTail, e: number, base:T.Vector3, heading:number, scale:number, dt:number) {
+  const step=sample.subVectors(base,tail.previous.at(e)).divideScalar(scale);
+  tail.previous.at(e).copy(base);
+  const angle=heading-tail.heading[e];
+  tail.heading[e] = heading;
+  if(!Number.isFinite(angle) || !(dt>0 && dt<=.2) || step.lengthSq()>1){
+    if(dt===0 && Number.isFinite(angle) && step.lengthSq()===0)return;
+    tail.velocity.at(e).set(0,0,0);tail.turn[e] = tail.lateral[e] = tail.lift[e] = 0;return;
   }
+  const blend=-Math.expm1(-12*dt), c=Math.cos(heading), s=Math.sin(heading);
+  step.divideScalar(dt);
+  // The difference from the trailing mean velocity picks out acceleration.
+  const dx=step.x-tail.velocity.x[e], dy=step.y-tail.velocity.y[e], dz=step.z-tail.velocity.z[e];
+  tail.velocity.at(e).lerp(step,-Math.expm1(-5*dt));
+  tail.lateral[e] += (T.MathUtils.clamp(-.40*(dx*c-dz*s),-1,1)-tail.lateral[e])*blend;
+  tail.lift[e] += (T.MathUtils.clamp(.31*dy+.18*(dx*s+dz*c),-.8,.8)-tail.lift[e])*blend;
+  const yawSpeed=Math.atan2(Math.sin(angle),Math.cos(angle))/dt;
+  tail.turn[e] += (T.MathUtils.clamp(-yawSpeed*.23,-1,1)-tail.turn[e])*blend;
 }
 
+
 export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:number,sideways:number,lope:number,
-  hip:T.Group,spine:T.Group,neck:T.Group,head:T.Group,jaw:T.Group) {
+  hip:Joint,spine:Joint,neck:Joint,head:Joint,jaw:Joint) {
   // Left supports the body during the first half of the stride. The pelvis
   // crosses onto that paw, compresses on contact and rises over midstance.
   const support=-Math.sin(beat+.16)*gait, stride=Math.cos(beat)*gait;
@@ -136,9 +139,9 @@ export function poseJackalTrunk(g:JackalGesture,time:number,beat:number,gait:num
   head.rotation.x+=.049*listen-.65*nod-.84*load-.128*g.rear+.115*g.crumple+.17*g.trail-.085*g.recoil;
   const gasp=.079+.042*(1+breath)+.101*gait+.19*g.follow+.18*g.rear+.174*g.coil;
   jaw.rotation.x=-Math.max(gasp,.028);
-  neck.children[0].scale.set(1,1,1);
+  neck.swell.set(1,1,1);
   const inhale=.029*breath+.037*g.heave+.026*g.rear-.048*g.crumple;
-  spine.children[0].scale.set(1+.5*inhale,1,1+inhale);
+  spine.swell.set(1+.5*inhale,1,1+inhale);
 }
 
 export function placeJackalPaw(aim:T.Vector3,side:number,g:JackalGesture,stance:number) {

@@ -7,10 +7,9 @@ import { fighterContact, greatarrowRadius, launchVelocity, rockGravity, rockRadi
 import { groundY } from "../world";
 import { destroy, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
-import { fighterOf, type Fighter } from "./fighter";
 import { heading } from "./footing";
-import { hurtFighter } from "./harm";
-import { flying, living, place, Position, Shot, shots, Stuck, stuckArrows, Velocity } from "./schema";
+import { strikeHero } from "./hits";
+import { flying, Knocked, living, Position, Runner, Shot, shots, Stuck, stuckArrows, Velocity } from "./schema";
 import { wood } from "./wood";
 
 // Stones and arrows, from the hand or the string to whatever stops them.
@@ -31,49 +30,48 @@ function loose(kind: ShotKind, from: Vector3, damage: number): Entity {
   if (!e) {
     // The arrow that has stood the longest makes room.
     let oldest = 0;
-    for (const each of stuckArrows) if (!oldest || Stuck.of(each).left < Stuck.of(oldest).left) oldest = each;
+    for (const each of stuckArrows) if (!oldest || Stuck.left[each] < Stuck.left[oldest]) oldest = each;
     if (!oldest) return 0;
     destroy(oldest);
     e = spawn(shots);
   }
   Shot.add(e, { kind, damage });
-  Position.add(e).at.copy(from);
+  Position.add(e, from);
   Velocity.add(e);
   return e;
 }
 export function throwRock(from: Vector3, target: Vector3, damage: number, turn: Quaternion) {
   const e = loose("rock", from, damage);
   if (!e) return;
-  Shot.of(e).turn.copy(turn);
-  launchVelocity(from, target, Velocity.of(e).of);
+  Shot.turn.at(e).copy(turn);
+  launchVelocity(from, target, Velocity.at(e));
 }
 export function shootArrow(from: Vector3, target: Vector3, damage: number) {
   const e = loose("greatarrow", from, damage);
   if (!e) return;
-  const v = Velocity.of(e).of.subVectors(target, from), time = arrowFlightTime(Math.hypot(v.x, v.z));
+  const v = Velocity.at(e).subVectors(target, from), time = arrowFlightTime(Math.hypot(v.x, v.z));
   v.multiplyScalar(1 / time);
   v.y += .5 * arrowGravity * time;
-  pointArrow(Shot.of(e).turn, v, axis);
+  pointArrow(Shot.turn.at(e), v, axis);
 }
 
 export function stepShots(dt: number) {
   for (const e of stuckArrows) {
-    const stuck = Stuck.of(e);
-    stuck.left -= dt;
-    if (stuck.left <= 0) destroy(e);
+    Stuck.left[e] -= dt;
+    if (Stuck.left[e] <= 0) destroy(e);
   }
   for (const e of flying.shots) fly(e, dt);
 }
 
 function fly(e: Entity, dt: number) {
-  const shot = Shot.of(e), { kind, damage } = shot, p = place(e), v = Velocity.of(e).of;
+  const kind = Shot.kind.of(e), damage = Shot.damage[e], p = Position.at(e), v = Velocity.at(e);
   const arrow = kind === "greatarrow", radius = arrow ? greatarrowRadius : rockRadius, g = arrow ? arrowGravity : rockGravity;
   before.copy(p);
   next.copy(p).addScaledVector(v, dt);
   next.y -= .5 * g * dt * dt;
-  let caught: Fighter | undefined, fighterHit = Infinity;
-  for (const id of living.standing) {
-    const f = fighterOf(id), hit = fighterContact(p, next, f.run.before, f.at, radius);
+  let caught = 0, fighterHit = Infinity;
+  for (const f of living.standing) {
+    const hit = fighterContact(p, next, Runner.before.at(f), Position.at(f), radius);
     if (hit < fighterHit) { fighterHit = hit; caught = f; }
   }
   const treeHit = wood.projectileContact(p, next, radius), floor = groundY + (arrow ? 0 : radius);
@@ -82,9 +80,9 @@ function fly(e: Entity, dt: number) {
   p.lerp(next, fraction);
   v.y -= g * dt * fraction;
   if (arrow) {
-    pointArrow(shot.turn, v, axis);
-    shot.distance += Math.hypot(p.x - before.x, p.z - before.z);
-  } else shot.turn.multiply(spin.setFromAxisAngle(axisX, 12 * dt * fraction)).multiply(spin.setFromAxisAngle(axisZ, 4 * dt * fraction));
+    pointArrow(Shot.turn.at(e), v, axis);
+    Shot.distance[e] += Math.hypot(p.x - before.x, p.z - before.z);
+  } else Shot.turn.at(e).multiply(spin.setFromAxisAngle(axisX, 12 * dt * fraction)).multiply(spin.setFromAxisAngle(axisZ, 4 * dt * fraction));
   if (t > 1) return;
 
   const surface = t === treeHit ? "tree" : t === groundHit ? "ground" : "fighter";
@@ -92,17 +90,17 @@ function fly(e: Entity, dt: number) {
   const yaw = heading(v.x, v.z);
   if (surface === "fighter") {
     const direction = along.set(v.x, v.z).normalize();
-    hurtFighter(caught!, damage, p, yaw, arrow
-      ? { strength: 1.1, direction, weight: greatarrowImpact(!caught!.knocked && caught!.at.y > 0) }
+    strikeHero(caught, e, damage, p, yaw, arrow
+      ? { strength: 1.1, direction, weight: greatarrowImpact(!Knocked.has(caught) && Position.y[caught] > 0) }
       : { strength: .50, direction, staggers: false });
   } else if (arrow && surface === "ground") {
     // Resolve the burst at contact, before the shaft embeds and before
     // a fighter finishes this tick's movement. A high jump clears it.
-    for (const id of living.standing) {
-      const f = fighterOf(id), distance = feet.lerpVectors(f.run.before, f.at, t).distanceTo(p);
+    for (const f of living.standing) {
+      const distance = feet.lerpVectors(Runner.before.at(f), Position.at(f), t).distanceTo(p);
       if (distance >= greatbow.blastRadius) continue;
       const edge = MathUtils.smoothstep(distance, 0, greatbow.blastRadius);
-      hurtFighter(f, Math.round(damage * MathUtils.lerp(.6, .25, edge)), p, yaw, { strength: .64 });
+      strikeHero(f, e, Math.round(damage * MathUtils.lerp(.6, .25, edge)), p, yaw, { strength: .64 });
     }
   }
   if (!arrow || surface === "fighter") { destroy(e); return; }
@@ -115,7 +113,7 @@ function fly(e: Entity, dt: number) {
 // Finds a shot that will pass within reach soon, and the way it is flying.
 export function approaching(at: Vector3, within: number, direction: Vector2) {
   for (const e of flying.shots) {
-    const p = place(e), v = Velocity.of(e).of, x = p.x - at.x, z = p.z - at.z, speed = v.x * v.x + v.z * v.z;
+    const p = Position.at(e), v = Velocity.at(e), x = p.x - at.x, z = p.z - at.z, speed = v.x * v.x + v.z * v.z;
     if (speed < 1) continue;
     const time = -(x * v.x + z * v.z) / speed;
     if (time <= 0 || time > within || Math.hypot(x + v.x * time, z + v.z * time) > 1.1) continue;
@@ -128,13 +126,13 @@ export function approaching(at: Vector3, within: number, direction: Vector2) {
 // For the screen: every stone and arrow there is to see.
 export function* shotViews(): Generator<ShotView> {
   for (const e of flying.shots) {
-    const { kind, turn, distance } = Shot.of(e);
-    yield { serial: serial(e), kind, at: place(e), velocity: Velocity.of(e).of, turn, distance };
+    const kind = Shot.kind.of(e), turn = Shot.turn.at(e), distance = Shot.distance[e];
+    yield { serial: serial(e), kind, at: Position.at(e), velocity: Velocity.at(e), turn, distance };
   }
   for (const e of stuckArrows) {
     // It still points the way it flew.
-    const velocity = Velocity.of(e).of, turn = new Quaternion();
+    const velocity = Velocity.at(e), turn = new Quaternion();
     pointArrow(turn, velocity, axis);
-    yield { serial: serial(e), kind: "greatarrow", at: place(e), velocity, turn, distance: 0, stuck: Stuck.of(e) };
+    yield { serial: serial(e), kind: "greatarrow", at: Position.at(e), velocity, turn, distance: 0, stuck: { left: Stuck.left[e], inSoil: Stuck.inSoil[e] === 1 } };
   }
 }

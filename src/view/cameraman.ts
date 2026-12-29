@@ -2,11 +2,13 @@ import * as T from "three";
 import { bossZoom, BossCamera } from "../bossCamera";
 import type { Eyes } from "../hands";
 import { sprintCameraEffort, sprintSpeed } from "../motion";
-import { centipedeIn, livingCentipede } from "../rules/centipede";
-import { livingChimera } from "../rules/chimera";
-import type { Fighter } from "../rules/fighter";
+import { holdingOpeningShot } from "../keeperVisit";
+import { centipedeIn, centipedeLives } from "../rules/centipede";
+import { chimeraLives } from "../rules/chimera";
+import type { Entity } from "../rules/ecs";
+import { liftOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
-import { chimera, Dying } from "../rules/schema";
+import { chimera, Dying, GiftWalk, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
@@ -22,7 +24,7 @@ const pairReach = 18, widestPair = 1.66;
 const primaryTouch = matchMedia("(pointer: coarse)"), reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 export interface Subject {
-  me: Fighter;
+  me: Entity;
   // Where they stand on the screen, which lags the rules by part of a tick.
   at: T.Vector3;
   partner?: { at: T.Vector3 };
@@ -110,19 +112,22 @@ export class Cameraman implements Eyes {
   // ---- Who is in the picture besides the player
   private opponent(field: FieldView) {
     // Its last cry is part of the fight.
-    if (livingChimera() || livingCentipede() || (centipedeIn() && bossFalling())) return field.boss;
+    if (chimeraLives() || centipedeLives() || (centipedeIn() && bossFalling())) return field.boss;
   }
-  private visitor({ me, lift }: Subject) { return me.lift && !me.giftWalk && !me.lift.claimed ? lift.keeper : undefined; }
+  private visitor({ me, lift }: Subject) {
+    const visit = liftOf(me);
+    return Lift.has(visit) && !GiftWalk.has(me) && !Lift.claimed.of(visit) ? lift.keeper : undefined;
+  }
   // The player can't turn a view that something else is holding.
   locked(subject: Subject) { return !!subject.field.boss || !!this.visitor(subject); }
 
   follow(subject: Subject, dt: number) {
-    const { me, at, field } = subject, { velocity } = me, { stage, desired } = this, { camera, target, shake, clock } = stage;
+    const { me, at, field } = subject, velocity = Runner.velocity.at(me), visit = liftOf(me), leaping = Leaping.has(me), { stage, desired } = this, { camera, target, shake, clock } = stage;
     this.feet.copy(at);
     // Hold the fatal blow's framing until the lift has a place in the world.
-    if (Dying.has(chimera) || me.lift?.holdingOpeningShot) return;
+    if (Dying.has(chimera) || Lift.has(visit) && holdingOpeningShot(Lift, visit)) return;
     const keeper = this.visitor(subject), opponent = this.opponent(field), speed = velocity.length();
-    const effort = me.knocked || me.stagger ? 0 : me.leap ? this.sprint : sprintCameraEffort(speed, me.has("feathered-moccasins"));
+    const effort = Knocked.has(me) || Staggered.has(me) ? 0 : leaping ? this.sprint : sprintCameraEffort(speed, owns(me, "feathered-moccasins"));
     this.sprint = damp(this.sprint, effort, effort > this.sprint ? 2.6 : 1.8, dt);
     const { sprint } = this;
     const visiting = keeper ? smoothstep(Math.hypot(at.x - keeper.opening.x, at.z - keeper.opening.z), 5, 16) : 0;
@@ -142,7 +147,7 @@ export class Cameraman implements Eyes {
     const pair = this.framePair(subject, sin, cos, dt), away = (back + 1.35 * sprint) * pair.range;
     // Lift the pair above the waiting room's panel.
     if (subject.gathering) { pair.x += 1.5 * sin; pair.z += 1.5 * cos; }
-    const lift = me.leap?.arc.feathered ? .94 * Math.max(0, at.y - .95) : 0;
+    const lift = leaping && Leaping.arc.feathered[me] ? .94 * Math.max(0, at.y - .95) : 0;
     desired.set(at.x + pair.x + away * sin, (height - .35 * sprint) * pair.range + .85 * lift, at.z + pair.z + away * cos);
     let followRate = 7, aimRate = 10;
     if (this.returning > 0) {
@@ -154,7 +159,7 @@ export class Cameraman implements Eyes {
     // Keep the user's orbit and lead the runner in the direction of travel.
     const running = 1.05 * sprint / Math.max(sprintSpeed, speed);
     // Frame the back of the firing lane above the controls, even on phones.
-    const ahead = lead * pair.range + .75 * sprint + (this.range && me.has("wheellock") ? 2.2 : 0);
+    const ahead = lead * pair.range + .75 * sprint + (this.range && owns(me, "wheellock") ? 2.2 : 0);
     desired.set(at.x + pair.x - ahead * sin + running * velocity.x + shakeX, aim + lift + shakeY,
       at.z + pair.z - ahead * cos + running * velocity.y);
     target.lerp(desired, -Math.expm1(-dt * aimRate));

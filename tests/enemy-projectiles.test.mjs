@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { Group, Plane, Quaternion, Scene, Triangle, Texture, TextureLoader, Vector2, Vector3 } from "three";
+import { boneOf, bonesOf, columnsOf, openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-let r, server, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
+let r, server, LeapArc, PlayerKnockdown, EnemyProjectiles, fighterContact, monkeyAttack, steer, sprintSpeed;
 let jackalForm, waveSpawnBag, jackalAttack, jackalMelee, greatbow, bestiary;
 let throwRock, shootArrow, stepShots, shotViews, openStream, emitDrop, stepAcid, acidViews, incomingDamageScale;
 before(async () => {
   r=await openRules();
   server={ssrLoadModule:r.load};
+  ({LeapArc,PlayerKnockdown}=await openColumns(r.load));
   ({throwRock,shootArrow,stepShots,shotViews}=await r.load("/src/rules/shots.ts"));
   ({openStream,emitDrop,stepAcid,acidViews}=await r.load("/src/rules/acid.ts"));
   ({incomingDamageScale}=await r.load("/src/rules/fighter.ts"));
@@ -25,27 +27,30 @@ function field(block=()=>Infinity) {
   r.setInputs([r.idle()]);
   r.layRun({seed:3,players:1,fixture:"footwork"});
   r.wood.projectileContact=block;
-  const f=r.fighterIn(0), landed=[], splashed=[], emitted=[];
-  let ticks=0, health=f.health=100;
+  const {Health,Position,Runner}=r, f=r.fighterAt(0), at=Position.at(f), landed=[], splashed=[], emitted=[];
+  let ticks=0, health=Health.left[f]=100;
   r.setTime(0);
-  f.run.invincibleUntil=0;
+  Runner.invincibleUntil[f]=0;
   r.listen((name,args)=>{
     if(name==="shotLanded"){const [shot,kind,surface,at,travel]=args;landed.push({shot,kind,surface,at:at.clone(),travel:travel.clone()});}
     if(name==="acidEmitted")emitted.push(args);
     if(name==="acidSplashed")splashed.push({velocity:args[2].clone(),show:acid=>acid.splashed(...args)});
   });
   return {
-    f, landed, splashed, emitted,
+    f, at, landed, splashed, emitted,
     get active(){return r.flying.shots.count>0;},
     get surfaces(){return landed.map(({surface})=>surface);},
     // What the last blows took, before the fighter's own toughness.
-    wounds(){const lost=(health-f.health)/incomingDamageScale;health=f.health;return Math.round(lost*1e6)/1e6;},
+    wounds(){const lost=(health-Health.left[f])/incomingDamageScale;health=Health.left[f];return Math.round(lost*1e6)/1e6;},
     // The fighter goes where the test says, whatever hit them.
-    step(dt,to=f.at,rule=stepShots){
-      f.run.before.copy(f.at);
-      f.at.copy(to);
+    step(dt,to=at,rule=stepShots){
+      Runner.before.at(f).copy(at);
+      at.copy(to);
+      // Whatever struck is a row until everything has moved, as in a real tick.
+      r.clearHits();
       rule(dt);
-      f.at.copy(to);
+      r.hurtFighters();
+      at.copy(to);
       r.setTime(ticks+=60*dt);
     },
   };
@@ -54,8 +59,10 @@ const upright=()=>new Quaternion();
 // A vulture in the middle of its breath, which is where a stream comes from.
 function breathe(form) {
   const bird=r.addEnemy(form,0,-40), stream=openStream(8);
-  r.Attacking.add(bird,{choice:"spit",stream});
-  return {bird,stream,get row(){return r.AcidStream.of(stream);},stop(){r.Attacking.remove(bird);}};
+  r.Attacking.add(bird);
+  r.Spit.add(bird,{stream});
+  // While the stream still has a row, it says when a drop last met the fighter.
+  return {bird,stream,met:last=>r.AcidStream.has(stream) ? r.AcidStream.nextHit[stream] : last,stop(){r.dropAttack(bird);}};
 }
 
 test("the monkey chooses a swipe up close, a stone at medium range, and approaches from afar",()=>{
@@ -68,7 +75,7 @@ test("the monkey chooses a swipe up close, a stone at medium range, and approach
 test("a released stone hits a stationary fighter once and a normal sidestep can evade it",()=>{
   for (const hz of [30,60,120]) for (const range of [3.1,6.5,9.4]) for (const dodge of [false,true]) {
     const world=field(), dt=1/hz, player=new Vector3(0,0,range), speed=new Vector2();
-    world.f.at.copy(player);
+    world.at.copy(player);
     const aim=player.clone();aim.y=.95;
     throwRock(new Vector3(0,1.35,0),aim,9,upright());
     // The original aim vector can move or disappear once the thrower lets go.
@@ -92,7 +99,7 @@ test("swept collisions respect jump height and an intervening trunk",()=>{
   const hit=fighterContact(from,to,vec(-1,0,2.5),vec(1,0,2.5));
   assert.ok(hit>0&&hit<1);
   const world=field((p,q)=>p.z<=2&&q.z>=2?(2-p.z)/(q.z-p.z):Infinity);
-  world.f.at.copy(vec(0,0,5));
+  world.at.copy(vec(0,0,5));
   throwRock(from,vec(0,1,5),8,upright());
   for(let n=0;n<60;n++)world.step(1/60);
   assert.deepEqual(world.surfaces,["tree"]);
@@ -157,10 +164,11 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const {greatArrowLength}=await server.ssrLoadModule("/src/greatbow.ts");
-  const f=new Figure(true,jackalForm), a=f.archer;
+  const f=new Figure(true,jackalForm), {act}=f, a=f.animal.bow;
+  const [nocked]=f.nodes.filter(node=>node.name==="nocked"), [bow]=f.nodes.filter(node=>node.name==="bow");
   try {
     const contact=marker=>marker.getWorldPosition(new Vector3());
-    a.aim=new Vector3(1,1,-9); a.move="bow";
+    act.aim=new Vector3(1,1,-9); act.move="bow";
     let cordLength, startingPaw, planted, atDraw, fingerAtDraw;
     const fingertips=f.root.getObjectByName("fingertips-right"), palm=f.root.getObjectByName("hand-right");
     const fingerReach=()=>palm.worldToLocal(fingertips.localToWorld(new Vector3(-.074,-.012,.06))).length();
@@ -184,19 +192,19 @@ test("the jackal braces on its lead paw and draws a taut greatbow to its cheek b
         fingerAtDraw=fingerReach();
       }
       if(i===82){
-        assert.ok(!a.nocked.visible);
+        assert.ok(!nocked.visible);
         assert.ok(a.drawHand.distanceTo(a.hand)>atDraw+.15,"release hand followed the string forward");
         assert.ok(fingerReach()>fingerAtDraw+.08,"the fingers stayed hooked after release");
       }
     }
     const cutTime=greatbow.duration*1.7;
     for(let i=0;i<=70;i++)f.animate(greatbow.duration*(1+i/100),0,i/100,1,0);
-    const grip=a.hand.clone(), fingers=a.drawHand.clone(), angle=a.bow.quaternion.clone();
-    a.move=undefined;
+    const grip=a.hand.clone(), fingers=a.drawHand.clone(), angle=bow.quaternion.clone();
+    act.move=undefined;
     f.animate(cutTime+.016,0,-1,1,0);
-    assert.ok(!a.nocked.visible);
+    assert.ok(!nocked.visible);
     assert.ok(a.hand.distanceTo(grip)<.01 && a.drawHand.distanceTo(fingers)<.01);
-    assert.ok(a.bow.quaternion.angleTo(angle)<.02,"an interrupted draw snapped the bow around");
+    assert.ok(bow.quaternion.angleTo(angle)<.02,"an interrupted draw snapped the bow around");
     f.animate(cutTime+.23,0,-1,1,0);
     assert.ok(a.drawHand.distanceTo(fingers)>.2,"the cancelled draw stayed pinned to the cheek");
   } finally { f.dispose(); }
@@ -207,16 +215,17 @@ test("the jackal’s neck, ears and jaw respond to its voice while the shoulders
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
   const f=new Figure(true,jackalForm);
   t.after(()=>f.dispose());
+  const jaw=boneOf(f,"jaw").node, ear=boneOf(f,"ear-left").node, neck=boneOf(f,"neck").node;
   const pose=(phase,voice)=>{
     f.callGape=voice;
     f.animate(phase*greatbow.duration,0,phase,1,0);
-    return {jaw:f.jaw.node.rotation.x,ear:f.ears[0].node.rotation.x,neck:f.neck.node.rotation.x,
-      throat:f.neck.node.children[0].scale.z,back:f.spine.node.rotation.y};
+    return {jaw:jaw.rotation.x,ear:ear.rotation.x,neck:neck.rotation.x,
+      throat:neck.children[0].scale.z,back:f.spine.node.rotation.y};
   };
   const quiet=pose(-1,0), calling=pose(-1,1);
   assert.ok(calling.jaw<quiet.jaw-.4 && calling.throat>quiet.throat+.07);
   assert.ok(calling.ear>quiet.ear+.2);
-  f.archer.aim=new Vector3(0,0,-8); f.archer.move="bow";
+  f.act.aim=new Vector3(0,0,-8); f.act.move="bow";
   const pull=pose(.37,0), hold=pose(.76,0), loose=pose(greatbow.release+.018,0);
   assert.ok(Math.abs(pull.neck-hold.neck)>.2);
   assert.ok(Math.abs(loose.back-hold.back)<.12,"shoulders snapped forward with the string");
@@ -231,7 +240,7 @@ test("the jackal gathers its feet without crossing them when circling",async t=>
   for(let i=0;i<300;i++){
     const dx=(i<150?1:-1)*1.9/60;
     f.root.position.x+=dx;
-    f.advanceBeastFeet(Math.abs(dx),1/60,Math.sign(dx),0);
+    f.advanceFeet(Math.abs(dx),1/60,Math.sign(dx),0);
     f.animate(i/60,0,-1,1,0);
     const [left,right]=f.feet.map(({node})=>node.getWorldPosition(new Vector3()));
     assert.ok(right.x-left.x>.09,"hind paws crossed at frame "+i);
@@ -244,8 +253,8 @@ test("the jackal's brush lags a turn on either side and settles behind the hips"
   for(const hz of [30,120])for(const sign of [-1,1]){
     const f=new Figure(true,jackalForm);
     try{
-      f.archer.move="bow";f.archer.aim=new Vector3(0,1,-8);
-      const last=f.tail.at(-1);
+      f.act.move="bow";f.act.aim=new Vector3(0,1,-8);
+      const last=bonesOf(f,"tail").at(-1);
       const tip=()=>f.root.worldToLocal(last.node.localToWorld(new Vector3(...last.tip)));
       for(let i=0;i<=2*hz;i++){
         const time=i/hz;
@@ -292,10 +301,10 @@ test("the jackal steps through a pivot and catches its weight after the stomping
   const f=new Figure(true,jackalForm), hip=f.bones[0].node;
   const at=bone=>bone.getWorldPosition(new Vector3());
   try{
-    f.archer.move="stomp";
+    f.act.move="stomp";
     const pose=phase=>{
       f.animate(phase*jackalMelee.stomp.duration,0,phase,1,0);
-      return {foot:at(f.archer.stampingFoot),support:at(f.feet[0].node),pelvis:at(hip)};
+      return {foot:at(f.animal.bow.stampingFoot),support:at(f.feet[0].node),pelvis:at(hip)};
     };
     const base=pose(0), loaded=pose(.20), raised=pose(.49), descending=pose(.615);
     const landing=pose(jackalMelee.stomp.contact), catchWeight=pose(.745);
@@ -304,11 +313,11 @@ test("the jackal steps through a pivot and catches its weight after the stomping
     assert.ok(Math.abs(landing.foot.y-base.foot.y)<.025);
     assert.ok(landing.support.distanceTo(loaded.support)<.035);
     assert.ok(catchWeight.pelvis.y<landing.pelvis.y-.17 && catchWeight.foot.distanceTo(landing.foot)<.04);
-    pose(1);f.archer.move=undefined;
+    pose(1);f.act.move=undefined;
     const high=[0,0],low=[Infinity,Infinity];
     for(let i=0;i<150;i++){
       f.root.rotation.y+=2/60;
-      f.advanceBeastFeet(0,1/60);
+      f.advanceFeet(0,1/60);
       f.animate(3+i/60,0,-1,1,0);
       f.feet.forEach((paw,side)=>{
         const y=at(paw.node).y;high[side]=Math.max(high[side],y);low[side]=Math.min(low[side],y);
@@ -328,7 +337,7 @@ test("greatarrows fly 30% slower than the previous speed along the same arc and 
   }
   for (const hz of [30,60,120]) for (const range of [3.6,8.5,14]) for (const dodge of [false,true]) {
     const world=field(),dt=1/hz,feet=new Vector3(0,0,range),speed=new Vector2(dodge ? 4.5 : 0,0);
-    world.f.at.copy(feet);
+    world.at.copy(feet);
     const target=feet.clone();target.y=.95;
     shootArrow(new Vector3(0,2.45,0),target,51);
     target.x=20;
@@ -345,7 +354,6 @@ test("greatarrows fly 30% slower than the previous speed along the same arc and 
 
 test("only an airborne greatarrow hit drives the fighter down and requires a get-up",async t=>{
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
-  const {PlayerKnockdown}=await server.ssrLoadModule("/src/playerKnockdown.ts");
   const {greatarrowImpact}=await server.ssrLoadModule("/src/heavyAttack.ts");
   assert.equal(greatarrowImpact(false).launch,undefined);
   const impact=greatarrowImpact(true);
@@ -374,7 +382,7 @@ test("a greatarrow catches a grazing fighter within its .184 radius",()=>{
       assert.equal(radius,.184);
       return Infinity;
     });
-    world.f.at.set(offset,0,8);
+    world.at.set(offset,0,8);
     shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
     for(let i=0;i<60 && world.active;i++)world.step(1/30);
     assert.deepEqual(world.surfaces,[expected]);
@@ -386,7 +394,7 @@ test("a greatarrow bursts once at soil contact with weaker splash toward the edg
   for(const hz of [30,120]){
     const fire=(x,y,blocked=false)=>{
       const world=field((a,b)=>blocked && a.z<7 && b.z>=7 ? (7-a.z)/(b.z-a.z) : Infinity);
-      world.f.at.set(x,y,8);
+      world.at.set(x,y,8);
       shootArrow(new Vector3(0,1.9,0),new Vector3(0,groundY,8),50);
       for(let i=0;i<2*hz;i++)world.step(1/hz);
       assert.equal(world.landed.length,1);
@@ -411,7 +419,7 @@ test("greatbow lead intercepts steady movement and a reversal after release evad
       trackGreatarrow(aim,from,fighter,speed,greatbow.release,lead);
       const travel=new Vector3(speed.x,0,speed.y).multiplyScalar(reverse ? -1 : 1);
       const world=field();
-      world.f.at.copy(fighter);
+      world.at.copy(fighter);
       shootArrow(from,aim,45);
       for(let i=0;i<hz*2 && world.active;i++)world.step(1/hz,fighter.addScaledVector(travel,1/hz));
       assert.deepEqual(world.surfaces,[expected],JSON.stringify({hz,lead,reverse,speed}));
@@ -421,16 +429,15 @@ test("greatbow lead intercepts steady movement and a reversal after release evad
 
 test("a led shot follows observable leap and glide arcs without changing the player",async()=>{
   const {trackGreatarrow,arrowFlightTime}=await server.ssrLoadModule("/src/greatbow.ts");
-  const {LeapArc}=await server.ssrLoadModule("/src/leapArc.ts");
   const from=new Vector3(0,2.4,0),feet=new Vector3(0,0,10),aim=new Vector3(),still=new Vector2();
   const horizon=arrowFlightTime(10);
   for(const [age,hold] of [[.14,false],[.70,true]]){
     const arc=new LeapArc(4,true);
     arc.advance(age,hold);
     feet.y=arc.height;
-    trackGreatarrow(aim,from,feet,still,greatbow.release,0,arc);
+    trackGreatarrow(aim,from,feet,still,greatbow.release,0,columnsOf(arc),0);
     assert.equal(aim.y,feet.y);
-    trackGreatarrow(aim,from,feet,still,greatbow.release,1,arc);
+    trackGreatarrow(aim,from,feet,still,greatbow.release,1,columnsOf(arc),0);
     assert.equal(arc.height,feet.y);
     arc.advance(horizon,hold);
     assert.ok(Math.abs(aim.y-arc.height)<1e-6);
@@ -440,7 +447,7 @@ test("a led shot follows observable leap and glide arcs without changing the pla
 test("grounded greatarrows stay planted, fade independently and return to the pool fully visible",async()=>{
   const {greatArrowModel}=await server.ssrLoadModule("/src/greatbow.ts");
   const shots=new EnemyProjectiles(), world=field(), landed=[];
-  world.f.at.set(20,0,8);
+  world.at.set(20,0,8);
   const fire=x=>{shootArrow(new Vector3(x,2.4,0),new Vector3(x,0,6),42);shots.draw(0,shotViews());};
   const step=dt=>{
     world.step(dt);
@@ -474,7 +481,7 @@ test("grounded greatarrows stay planted, fade independently and return to the po
 
 test("a tree stops a greatarrow, which stays embedded briefly without holding up the wave",()=>{
   const shots=new EnemyProjectiles(),world=field((a,b)=>a.z<3 && b.z>=3 ? (3-a.z)/(b.z-a.z) : Infinity);
-  world.f.at.set(0,0,8);
+  world.at.set(0,0,8);
   const fire=()=>shootArrow(new Vector3(0,2.4,0),new Vector3(0,.95,8),51);
   const step=()=>{world.step(1/60);shots.draw(1/60,shotViews());};
   fire();step();
@@ -494,7 +501,7 @@ test("greatarrow wakes stop at contact and each low pass lifts dirt along its ow
   for(const hz of [30,120]){
     const dirt=new GroundDirt(new Group()), shots=new EnemyProjectiles(dirt);
     const world=field((a,b)=>a.z<5 && b.z>=5 ? (5-a.z)/(b.z-a.z) : Infinity);
-    world.f.at.set(-30,0,0);
+    world.at.set(-30,0,0);
     const show=dt=>shots.draw(dt,shotViews()), advance=()=>{world.step(1/hz);show(1/hz);};
     shootArrow(new Vector3(2,.8,0),new Vector3(2,.8,8),30);
     shootArrow(new Vector3(-2,5,0),new Vector3(-2,5,8),30);
@@ -533,7 +540,7 @@ test("the jackal's travelling lope gathers, suspends both paws, and loads the ne
     for(let frame=0;frame<4*hz;frame++){
       const distance=2.1/hz;
       f.root.position.z-=distance;
-      f.advanceBeastFeet(distance,1/hz);
+      f.advanceFeet(distance,1/hz);
       f.animate(frame/hz,0,-1,1,0);
       if(frame<hz)continue;
       lowestHip=Math.min(lowestHip,f.bones[0].node.position.y);
@@ -592,9 +599,9 @@ test("the vulture emits a finite, dodgeable stream with bounded damage across fr
     const cast=breathe(vultureForm);
     const origin=new Vector3(0,1.75,0), aim=new Vector3(0,.86,6);
     const player=new Vector3(0,0,6);
-    f.at.copy(player);
-    if(situation==="invincible-start")f.run.invincibleUntil=Infinity;
-    let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit, nextHit=cast.row.nextHit;
+    world.at.copy(player);
+    if(situation==="invincible-start")r.Runner.invincibleUntil[f]=Infinity;
+    let phase=0, emitted=0, hits=0, contacts=0, staggers=0, firstHit, nextHit=cast.met();
     for(let frame=1;frame<5*hz;frame++){
       const time=frame/hz;
       phase=advanceAttack(phase,1/hz,duration,release,heavyAttacks.acid);
@@ -612,13 +619,12 @@ test("the vulture emits a finite, dodgeable stream with bounded damage across fr
       world.step(1/hz,player,stepAcid);
       for(const {velocity,show} of world.splashed.splice(0)){assert.ok(velocity.z>0);show(acid);}
       acid.draw(1/hz,acidViews(()=>undefined));
-      const damage=world.wounds(), staggersOnHit=!!f.knocked;
-      r.Knocked.remove(f.id);
-      // While the stream still has a row, it says when a drop last met the fighter.
-      const met=r.AcidStream.get(cast.stream)?.nextHit ?? nextHit;
+      const damage=world.wounds(), staggersOnHit=r.Knocked.has(f);
+      r.Knocked.remove(f);
+      const met=cast.met(nextHit);
       if(met!==nextHit){
         contacts++;nextHit=met;
-        f.run.invincibleUntil=0;
+        r.Runner.invincibleUntil[f]=0;
         if(situation==="invincible-start" && contacts===1){assert.equal(damage,0);continue;}
       }
       if(!damage)continue;
@@ -654,7 +660,7 @@ test("acid collects at ground impacts, stays harmless as the player crosses it, 
   const acid=new VultureAcid(), pools=acid.mesh.getObjectByName("Settled vulture acid");
   const player=new Vector3(5,0,5), origin=new Vector3(0,1.5,0), aim=new Vector3(0,groundY,5);
   const world=field();
-  world.f.at.copy(player);
+  world.at.copy(player);
   const step=()=>{
     world.step(1/60,player,stepAcid);
     for(const {show} of world.splashed.splice(0))show(acid);
@@ -718,18 +724,18 @@ test("the vulture sweeps after a walker but a lateral run clears the stream",asy
     for(const pace of [2,-2,4,-sprintSpeed]){
       const world=field(), cast=breathe(vultureForm), mouth=new Vector3(), motion=new Vector2(pace,0);
       const aim=new Vector3(0,.86,-range),player=new Vector3(0,0,-range);
-      world.f.at.copy(player);
+      world.at.copy(player);
       let emitted=0,hits=0;
       for(let tick=0;tick<2*hz;tick++){
         const t=tick/hz;
         player.x=t*pace;
         if(emitted<vultureSpit.count){
           if(tick)trackAcid(aim,bird.root.position,mouth,player,motion,1/hz);
-          bird.spitYaw=Math.atan2(-aim.x,-aim.z);
-          bird.throwPhase=vultureSpit.release+t/vultureSpit.duration;
-          bird.animate(2+t,0,bird.throwPhase,1,0);
+          bird.act.spitYaw=Math.atan2(-aim.x,-aim.z);
+          bird.act.throwPhase=vultureSpit.release+t/vultureSpit.duration;
+          bird.animate(2+t,0,bird.act.throwPhase,1,0);
           bird.acidMouth.getWorldPosition(mouth);
-          const count=acidReleased(bird.throwPhase);
+          const count=acidReleased(bird.act.throwPhase);
           while(emitted<count)emitDrop(cast.stream,mouth,aim,emitted++);
         }
         world.step(1/hz,player,stepAcid);
@@ -744,7 +750,6 @@ test("the vulture sweeps after a walker but a lateral run clears the stream",asy
 
 test("the vulture's heavy spray throws the fighter to the ground before a full get-up",async t=>{
   const {Figure}=await server.ssrLoadModule("/src/figures.ts");
-  const {PlayerKnockdown}=await server.ssrLoadModule("/src/playerKnockdown.ts");
   const {heavyAttacks:{acid}}=await server.ssrLoadModule("/src/heavyAttack.ts");
   const hero=new Figure(false,0), direction=new Vector2(.6,.8);
   t.after(()=>hero.dispose());
@@ -774,12 +779,12 @@ test("vulture feet have five textured toes with the hallux inside and a planted 
   const {buildEnemyPart}=await server.ssrLoadModule("/src/enemySurface.ts");
   const bird=new Figure(true,vultureForm);
   t.after(()=>bird.dispose());
-  bird.phase=0;
+  bird.rhythm=0;
   for(const [i,side] of [-1,1].entries()){
-    const foot=bird.feet[i].node, toes=bird.toes[i].node;
+    const foot=bird.feet[i].node, toes=boneOf(bird,i ? "toes-right" : "toes-left").node, pastern=boneOf(bird,i ? "pastern-right" : "pastern-left").node;
     assert.equal(toes.parent,foot);
     const skin=foot.children[0].material;
-    for(const node of [bird.pasterns[i].node,foot,toes]){
+    for(const node of [pastern,foot,toes]){
       const {uniforms,defines}=node.children[0].material;
       assert.equal(defines.VULTURE_FOOT,1);
       assert.equal(uniforms.creaturePlate,bird.head.node.children[0].material.uniforms.creaturePlate);
@@ -793,7 +798,8 @@ test("vulture feet have five textured toes with the hallux inside and a planted 
     const tip=pads.reduce((a,b)=>a.p[2]<b.p[2]?a:b);
     assert.ok(side*tip.p[0]<-.065);
     const pose=(beat,walk,cast=-1)=>{
-      bird.stride.step=beat;bird.stride.weight=walk;bird.throwPhase=cast;
+      const {stride}=bird.memory;
+      stride.step[0]=beat;stride.weight[0]=walk;bird.act.throwPhase=cast;
       bird.animate(1,walk,cast,1,0);
       bird.root.updateMatrixWorld(true);
       return Math.min(...pads.map(({p})=>new Vector3(...p).applyMatrix4(toes.matrixWorld).y))-groundY;
@@ -813,16 +819,17 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
   const bird=new Figure(true,vultureForm);
   t.after(()=>bird.dispose());
   const position=obj=>obj.getWorldPosition(new Vector3());
+  const jaw=boneOf(bird,"jaw"), hands=bonesOf(bird,"hand-left","hand-right"), fingertips=bonesOf(bird,"fingertips-left","fingertips-right");
   const pose=phase=>{
-    bird.throwPhase=phase;
+    bird.act.throwPhase=phase;
     bird.animate(1+phase*vultureSpit.duration,0,phase,1,0);
     return {
       mouth:position(bird.acidMouth),
-      jaw:bird.jaw.node.rotation.x,
+      jaw:jaw.node.rotation.x,
       warning:bird.roarMouth.worldCenter(new Vector3()),
       feet:bird.feet.map(foot=>position(foot.node)),
-      hands:bird.hands.map(hand=>position(hand.node)),
-      curl:bird.fingertips.map(tip=>Math.abs(tip.node.rotation.z))
+      hands:hands.map(hand=>position(hand.node)),
+      curl:fingertips.map(tip=>Math.abs(tip.node.rotation.z))
     };
   };
   const rest=pose(-1), load=pose(.28), spit=pose(.43);
@@ -837,11 +844,11 @@ test("the vulture braces on both feet, extends the wing hands and lunges from th
     assert.ok(Math.abs(spit.hands[i].x)>Math.abs(rest.hands[i].x)+.27);
     assert.ok(rest.curl[i]>spit.curl[i]+.25);
   }
-  bird.recoil={phase:0,strength:1,x:1,z:0,drop:0,air:0,interruptedSpit:.43};
-  bird.throwPhase=-1;
+  bird.act.recoil={phase:0,strength:1,x:1,z:0,drop:0,air:0,interruptedSpit:.43};
+  bird.act.throwPhase=-1;
   bird.animate(1+.43*vultureSpit.duration,0,-1,1,0);
   assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)<.001);
-  bird.recoil.phase=.5;
+  bird.act.recoil.phase=.5;
   bird.animate(1.3+.43*vultureSpit.duration,0,-1,1,0);
   assert.ok(position(bird.acidMouth).distanceTo(spit.mouth)>.3);
 });
@@ -852,19 +859,20 @@ test("the Minotaur's skin crosses the jaw and elbows in bind pose and its lower 
   const {enemyAtlas}=await server.ssrLoadModule("/src/enemyAtlases.ts");
   const bull=new Figure(true,0);
   t.after(()=>bull.dispose());
-  for(const bone of [bull.head,bull.jaw,bull.spine,...bull.arms,...bull.forearms]){
+  const jawBone=boneOf(bull,"jaw");
+  for(const bone of [bull.head,jawBone,bull.spine,...bull.arms,...bull.forearms]){
     const {material}=bone.node.children[0];
     assert.equal(material.defines.MINOTAUR,1);
     assert.equal(material.uniforms.creaturePlate,enemyAtlas("./creatures/bull.webp"));
     assert.equal(material.uniforms.humanPlate,enemyAtlas("./creatures/centipede.webp"));
   }
-  for(const {node} of [bull.jaw,...bull.forearms]){
+  for(const {node} of [jawBone,...bull.forearms]){
     const {material,geometry}=node.children[0];
     assert.ok(node.position.equals(material.uniforms.hideOffset.value));
     assert.equal(material.uniforms.garmentTurn.value,node.quaternion);
     assert.ok(geometry.getAttribute("parentBind").array.some((v,i)=>i%3===0 && v>0 && v<1));
   }
-  const jaw=bull.jaw.node, finish=jaw.children[0].geometry.getAttribute("finish");
+  const jaw=jawBone.node, finish=jaw.children[0].geometry.getAttribute("finish");
   const centers=jaw.children[0].geometry.getAttribute("center");
   let lipWidth=0;
   for(let i=0;i<finish.count;i++)if(finish.getX(i)===-8)
@@ -907,14 +915,14 @@ test("simultaneous acid casts attach to their own moving mouths and clear all sp
   const {VultureAcid}=await server.ssrLoadModule("/src/vultureAcid.ts");
   const {vultureForm}=await server.ssrLoadModule("/src/bestiary.ts");
   const acid=new VultureAcid(), world=field();
-  world.f.at.set(0,0,10);
+  world.at.set(0,0,10);
   const casts=[-3,3].map(x=>{
     const mouth=new Group();
     mouth.position.set(x,1.5,0);
     return {mouth,...breathe(vultureForm)};
   });
   const advance=()=>{
-    world.step(1/60,world.f.at,stepAcid);
+    world.step(1/60,world.at,stepAcid);
     acid.draw(1/60,acidViews(bird=>casts.find(cast=>cast.bird===bird).mouth));
     assert.equal(world.wounds(),0,"unexpected hit");
   };
@@ -974,11 +982,11 @@ test("vulture skin stays registered through the jaw and wing joints during a cas
   const {vultureLip,vultureHinge}=await server.ssrLoadModule("/src/creatureSculpt.ts");
   const bird=new Figure(true,vultureForm);
   t.after(()=>bird.dispose());
-  const surface=bone=>bone.node.children[0];
-  const skull=surface(bird.head), jaw=surface(bird.jaw);
+  const surface=bone=>bone.node.children[0], jawBone=boneOf(bird,"jaw");
+  const skull=surface(bird.head), jaw=surface(jawBone);
   const atlas=skull.material.uniforms.creaturePlate;
   const plate=(mesh,p)=>p.applyMatrix4(mesh.material.uniforms.partToPlate.value);
-  for(const [bone,row] of [[bird.head,0],[bird.jaw,0],[bird.spine,1],[bird.arms[0],2],
+  for(const [bone,row] of [[bird.head,0],[jawBone,0],[bird.spine,1],[bird.arms[0],2],
     [bird.forearms[1],2],[bird.thighs[0],3],[bird.shins[1],3]]){
     const {uniforms,defines}=surface(bone).material;
     assert.equal(defines.REBUILT_CREATURE,1);
@@ -987,17 +995,17 @@ test("vulture skin stays registered through the jaw and wing joints during a cas
   }
   const upper=new Vector3(...vultureLip), lower=upper.clone().sub(new Vector3(...vultureHinge));
   assert.ok(plate(skull,upper.clone()).distanceTo(plate(jaw,lower.clone()))<1e-6);
-  for(const bone of [bird.neck,bird.arms[0],bird.forearms[0],bird.hands[0],bird.shins[0]]){
+  for(const bone of [boneOf(bird,"neck"),bird.arms[0],bird.forearms[0],boneOf(bird,"hand-left"),bird.shins[0]]){
     const {geometry,material}=surface(bone);
     assert.equal(material.uniforms.garmentTurn.value,bone.node.quaternion);
     const weights=geometry.getAttribute("parentBind");
     assert.ok(weights.array.some((value,i)=>i%3===0 && value>0 && value<1));
   }
   for(const phase of [0,.27,.43,.69,.89,1]){
-    bird.throwPhase=phase;
+    bird.act.throwPhase=phase;
     bird.animate(phase*vultureSpit.duration,0,phase,1,0);
     const a=bird.head.node.localToWorld(upper.clone());
-    const b=bird.jaw.node.localToWorld(lower.clone());
+    const b=jawBone.node.localToWorld(lower.clone());
     if(phase===.43)assert.ok(a.distanceTo(b)>.1);
     assert.ok(bird.acidMouth.getWorldPosition(new Vector3()).distanceTo(a.lerp(b,.5))<1e-6);
   }

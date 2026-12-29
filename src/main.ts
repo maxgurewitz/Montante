@@ -11,13 +11,15 @@ import { Menus, type Mode } from "./menus";
 import { Party } from "./party";
 import { Pointer } from "./pointer";
 import { gameplayRecorder } from "./recording";
-import { livingCentipede } from "./rules/centipede";
-import { livingChimera } from "./rules/chimera";
+import { liftDescending } from "./keeperVisit";
+import { centipedeLives, walkingIn } from "./rules/centipede";
+import { chimeraLives, chimeraWalksIn } from "./rules/chimera";
 import { Game } from "./rules/ecs";
 import { fixtureOf, type FixtureId } from "./rules/fixtures";
 import { setInputs, settle } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
-import { arena, Clock, Companion, fighterAt, living, Run, Wave } from "./rules/schema";
+import { isHere, liftOf } from "./rules/fighter";
+import { arena, Clock, Companion, Downed, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { step } from "./rules/time";
 import { bossFalling } from "./rules/waves";
 import { LocalSession, type Session, type SharedSession } from "./session";
@@ -78,12 +80,12 @@ menus.scenario = fixture;
 // Online, opening the menu does not stop the fight.
 const live = () => mode === "playing" || (party.online && mode === "paused");
 // Everyone walks about in the clearing until both are ready to set off.
-const gathering = () => coop() && !dawn && (mode === "playing" || mode === "paused") && Run.of(arena).stage === "waiting";
+const gathering = () => coop() && !dawn && (mode === "playing" || mode === "paused") && Run.stage.of(arena) === "waiting";
 // The player's own fighter, or the partner while they are out of the game.
 function subject(): Subject {
   const { mine, mate, lifts: lift, field } = show, me = show.me!, common = { lift, field, gathering: gathering() };
-  if (!me.here && mate) return { me: mate.f, at: mate.view.at, ...common };
-  return { me, at: mine.at, partner: mate?.f.here ? { at: mate.view.at } : undefined, ...common };
+  if (!isHere(me) && mate) return { me: mate.f, at: mate.view.at, ...common };
+  return { me, at: mine.at, partner: mate && isHere(mate.f) ? { at: mate.view.at } : undefined, ...common };
 }
 
 // ---- Setting out a run
@@ -102,7 +104,7 @@ function lay(plan: Partial<Plan> = {}) {
   session = new LocalSession(show, home);
   show.begin(0, !plan.landing);
   study.dress();
-  if (fixture === "boss-reward") show.field.layRemains(show.me!.at.clone().add(new Vector3(3.9, 0, -2.6)));
+  if (fixture === "boss-reward") show.field.layRemains(Position.at(show.me!).clone().add(new Vector3(3.9, 0, -2.6)));
   if (study.bake) study.overlook();
 }
 function clearScenes() {
@@ -217,7 +219,7 @@ function checkpoint(at: Checkpoint["stage"]) {
 }
 function lost() {
   if (scene().campaign && !party.online) forget();
-  if (show.me?.here) farewell = new Farewell(stage, show, session);
+  if (show.me && isHere(show.me)) farewell = new Farewell(stage, show, session);
   ui(farewell ? "dying" : "dead");
 }
 function startDawn() {
@@ -247,19 +249,19 @@ function startDawn() {
 
 // ---- A room's game
 function arrive(next: SharedSession, moved: boolean) {
-  const run = Run.of(arena), elsewhere = run.seed !== seed || mode === "ready" || !!farewell && run.stage !== "falling";
+  const falling = Run.stage.of(arena) === "falling", elsewhere = Run.seed[arena] !== seed || mode === "ready" || !!farewell && !falling;
   session = next;
   if (!moved && !elsewhere) { show.again(); return; }
   clearScenes();
-  seed = run.seed;
+  seed = Run.seed[arena];
   stage.plant(country());
   show.begin(next.seat);
-  cameraman.place(show.me!.at, elsewhere ? 0 : cameraman.yaw);
+  cameraman.place(Position.at(show.me!), elsewhere ? 0 : cameraman.yaw);
   if (elsewhere) {
-    dayNight.setHour(study.hour(Wave.of(arena).number));
+    dayNight.setHour(study.hour(Wave.number[arena]));
     stage.syncLighting();
   }
-  if (run.stage === "falling") lost();
+  if (falling) lost();
   else if (elsewhere || !live()) ui("playing", mode === "dead");
 }
 // The room is gone. Stay where we are, if there is nobody else here.
@@ -300,21 +302,22 @@ function musicScene() {
   if (mode === "ready" || mode === "menu") return "title";
   if (dawn || gathering()) return "merchant";
   if (mode === "dying" || mode === "dead") return mode === "dead" || farewell?.pulling ? "drag" : "fall";
-  const { number, intermission } = Wave.of(arena), lift = show.me?.lift;
+  const number = Wave.number[arena], intermission = Wave.intermission[arena], visit = show.me ? liftOf(show.me) : 0, visiting = Lift.has(visit);
+  const descending = visiting && liftDescending(Lift, visit);
   if (isBossWave(number)) {
-    const boss = livingCentipede() ?? livingChimera();
     // Call for the roll as the feet plant, before the roar or jaw clacks.
-    if (boss) return boss.walkingIn ? "approach" : "battle";
-    return lift?.descending || (!lift && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
+    if (centipedeLives()) return walkingIn() ? "approach" : "battle";
+    if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
+    return descending || (!visiting && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
   }
-  if (lift) return lift.descending ? fieldMusic(number, 0) : "merchant";
+  if (visiting) return descending ? fieldMusic(number, 0) : "merchant";
   return fieldMusic(number, intermission);
 }
 // On one machine, the next pack waits for the bar to end.
 hands.score = () => {
   const { score, volume } = sound;
   if (!score || party.online || !sound.enabled || !volume.music || !volume.game) return;
-  const { number, intermission } = Wave.of(arena), lead = isBossWave(number) ? 0 : score.waveLead(number, intermission);
+  const number = Wave.number[arena], intermission = Wave.intermission[arena], lead = isBossWave(number) ? 0 : score.waveLead(number, intermission);
   return { hold: lead === undefined, lead, victory: score.waitingForVictory };
 };
 document.addEventListener("visibilitychange", () => {
@@ -354,9 +357,9 @@ function advance(dt: number) {
   stage.clock += dt;
   if (dawn) { dawn.update(dt); return; }
   if (live() && !study.ownHour) {
-    const { number, queued, size } = Wave.of(arena), { boss } = hud;
-    const remaining = boss ? boss.health / boss.maximum : size ? (queued + living.enemies.count) / size : 0;
-    dayNight.approachHour(study.hour(number, 1 - remaining), dt);
+    const { boss } = hud, size = Wave.size[arena];
+    const remaining = boss ? boss.health / boss.maximum : size ? (Wave.queued[arena] + living.enemies.count) / size : 0;
+    dayNight.approachHour(study.hour(Wave.number[arena], 1 - remaining), dt);
     stage.syncLighting();
   }
   if (!dt || study.bake || !live() && !farewell) return;
@@ -368,7 +371,7 @@ function advance(dt: number) {
 }
 function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;
-  return { dt, between, now: (Clock.of(arena).tick - 1 + between) * step, idle: mode === "ready" || study.bake };
+  return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" || study.bake };
 }
 function draw(dt: number, practice: boolean) {
   const { camera, target, meadow, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
@@ -396,7 +399,7 @@ function draw(dt: number, practice: boolean) {
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
   if (live() && !dawn && !study.bake && !practice)
-    guide.draw(me, mine, lifts, stage, dt, !waiting && !me.downed && !show.mate?.f.downed);
+    guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);

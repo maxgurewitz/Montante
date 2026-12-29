@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-let r, AttackCircle, GaleGloves, Whirlwind, whirlwindDuration;
+let r, AttackCircle, GaleGloves, Whirlwind, whirlwindDuration, glovesRemaining;
 before(async()=>{
   r=await openRules();
-  ({AttackCircle,GaleGloves,Whirlwind,whirlwindDuration}=await r.load("/src/whirlwind.ts"));
+  ({AttackCircle,whirlwindDuration,glovesRemaining}=await r.load("/src/whirlwind.ts"));
+  ({GaleGloves,Whirlwind}=await openColumns(r.load));
 });
 after(async()=>{await r?.close()});
 
@@ -16,8 +18,8 @@ function gloved() {
   new r.Game().enter();
   r.setInputs([r.idle()]);
   r.layRun({seed:3,players:1,fixture:"footwork",gifts:["gale-gloves"]});
-  const f=r.fighterIn(0);
-  return {f,now:()=>r.now,tick:(...acts)=>r.advance([{...r.idle(),acts}])};
+  const f=r.fighterAt(0);
+  return {f,rest:at=>glovesRemaining(r.Gloves,f,at),now:()=>r.now,tick:(...acts)=>r.advance([{...r.idle(),acts}])};
 }
 
 function trace(detector,from,to,start,ms,steps=20) {
@@ -86,21 +88,21 @@ test("keeping the same orbit sustains Whirlwind for 7.5 seconds at different fra
 
 test("the gloves rest for five seconds after each spin, however short it was",()=>{
   for(const way of [-1,1]){
-    const {f,now,tick}=gloved(), {gloves}=f;
+    const {f,rest,now,tick}=gloved(), {Whirling}=r;
     tick({k:"whirl",way});
-    assert.ok(f.whirl);
+    assert.ok(Whirling.has(f));
     for(let i=0;i<30;i++)tick({k:"sustain"},{k:"whirl",way});
-    assert.ok(f.whirl.age>.4,"a second circle doesn't start the spin again");
-    while(f.whirl)tick({k:"sustain"});
+    assert.ok(Whirling.age[f]>.4,"a second circle doesn't start the spin again");
+    while(Whirling.has(f))tick({k:"sustain"});
     const end=now();
-    assert.ok(Math.abs(gloves.remaining(end)-5)<1e-9);
+    assert.ok(Math.abs(rest(end)-5)<1e-9);
     while(now()<end+4.95)tick({k:"whirl",way});
-    assert.ok(!f.whirl);
+    assert.ok(!Whirling.has(f));
     for(let i=0;i<4;i++)tick({k:"whirl",way});
-    assert.ok(f.whirl);
+    assert.ok(Whirling.has(f));
     assert.ok(now()-end>=5 && now()-end<5.1);
     r.stopWhirl(f,false);
-    assert.ok(Math.abs(gloves.remaining(now())-5)<1e-9);
+    assert.ok(Math.abs(rest(now())-5)<1e-9);
   }
 });
 

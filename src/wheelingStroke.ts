@@ -1,6 +1,7 @@
-import { CatmullRomCurve3, MathUtils, Quaternion, Vector3, type Object3D } from "three";
+import { CatmullRomCurve3, MathUtils, Quaternion, Vector3 } from "three";
 import { leftBladeGuard } from "./swingRedirect";
-import { choice, flag, int, maybe, num, oneOf, sign, struct, vec3 } from "./rules/columns";
+import { type Columns, flag, int, maybe, maybeName, missing, name, num, sign, vec3 } from "./rules/columns";
+import { Joint } from "./skeleton";
 
 const up = new Vector3(0, 1, 0);
 const tau = 2 * Math.PI;
@@ -155,279 +156,282 @@ const center = new Vector3(), axis = new Vector3(), grip = new Vector3(), travel
 
 // One deliberate attack per crossing. At the outside shoulder the horizontal
 // motion turns around, but the blade and hands are already travelling upwards.
-export class WheelingStroke extends struct({
+export const wheelingStroke = {
   phase: num(), pass: int(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: sign(),
   clock: num(), spinStart: num(), spinBearing: num(), spinWeight: num(),
-  attack: choice("falling", "rising", "spinning"), queued: oneOf("falling", "rising", "spinning"),
+  attack: name("falling", "rising", "spinning"), queued: maybeName("falling", "rising", "spinning"),
   inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),
   aimLead: num(), aimLeadRate: num(), lastPoseTime: maybe(), lastGrip: vec3(), lastAxis: vec3(), lastEdge: vec3(),
   roll: num(), rearStep: flag(true),
-}) {
-  get aimHeading() { return this.target; }
-  // Follow the target during preparation, then commit through contact
-  // even if the enemy is killed or steps out of the way.
-  get preparingCut() { return this.phase < .4; }
-  aimHeight(depth: number, dt: number) {
-    if (this.preparingCut) this.lowTarget = MathUtils.damp(this.lowTarget, depth, 24, dt);
-  }
-  get lowCut() {
-    if (!this.lowTarget) return 0;
-    const load = MathUtils.smootherstep(this.phase, .10, .46)
-      * (1 - MathUtils.smootherstep(this.phase, .64, .92));
-    // Rising strokes already travel through a low target from below.
-    return this.lowTarget * load * (this.rising ? .16 : this.passing ? .72 : 1);
-  }
-  get spinning() { return this.attack === "spinning"; }
-  get passing() { return this.rearStep && this.spinning; }
-  get turnArc() { return this.passing ? Math.abs(this.spinBearing-this.spinStart) : this.spinning ? tau : 0; }
-  get stepHeading() { return this.passing ? this.spinBearing : this.facing; }
-  // Mid-pass corrections need a footfall even when the heading change is
-  // too small to warrant a full spinning step. Ignore the opening windup.
-  get adjustmentArc() {
-    return !this.spinning && (this.pass > 0 || this.phase > .18)
-      ? Math.abs(this.target - this.facing) : 0;
-  }
-  get rising() { return this.attack === "rising"; }
-  private get contact() { return this.passing ? .59 : this.spinning ? .5 : this.rising ? .534 : .558; }
-  get impactPulse() {
-    const offset = (this.phase - this.contact) / .135;
-    return Math.max(0, 1 - offset * offset) ** 2;
-  }
-  get chestAim() { return this.aimLead * this.handWeight; }
-  get palmRoll() { return .45 * Math.sin(this.roll); }
-  poseGrip(wrist: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
-    const path = this.passing ? (side>0 ? passingRight : passingLeft)
-      : (side > 0 ? fromRight : fromLeft)[this.attack].palms;
-    path.getPoint((1 + this.phase * (path.points.length - 3)) / (path.points.length - 1), center);
-    center.y -= .085 * this.lowCut;
-    // IK expects the palm nearest the guard, not the midpoint of the grip.
-    wrist.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), this.handWeight);
-  }
-  // Linked cuts retain the grip, but meet at the same body pose on both
-  // sides of a pass boundary, regardless of which stroke comes next.
-  get strokeWeight() {
-    return MathUtils.smootherstep(this.phase, 0, .16) * (1 - MathUtils.smootherstep(this.phase, .8, 1));
-  }
-  get handWeight() { return MathUtils.lerp(this.strokeWeight, 1, this.linkWeight); }
+};
+export type WheelingStroke = Columns<typeof wheelingStroke>;
 
-  constructor(facing: number, heading: number, side: number, rearStep = true) {
-    super();
-    this.rearStep = rearStep;
-    this.facing = this.inputFacing = this.target = facing;
-    this.inputHeading = heading;
-    this.flank = side;
-    this.attack = directionalAttack(facing, heading);
-    this.beginPass(heading);
-  }
-
-  private beginPass(heading: number) {
-    this.target = this.facing + shortest(heading - this.facing);
-    if (!this.spinning) return;
-    this.spinStart = this.facing;
-    // Unwrap around the rear bearing once. A long drag across the front
-    // must not swap the sign of the bias halfway through the orbit.
-    const rear = this.spinStart + this.flank * Math.PI;
-    this.target = rear + shortest(heading - rear);
-    this.spinBearing = this.target;
-    this.aimLead = this.aimLeadRate = 0;
-  }
-
-  link(heading: number) {
-    // Repeated clicks at the same rear target should follow through into
-    // an ordinary return from the new stance, never another lap.
-    this.inputFacing = this.passing ? this.spinBearing : this.facing;
-    this.inputHeading = heading;
-    this.inputAge = 0;
-    this.queued = directionalAttack(this.inputFacing, heading);
-    // Finish the active orbit before starting another. A direct follow-up
-    // can steer a direct swing, but must never spend the next spin early.
-    if (!this.spinning && this.queued !== "spinning")
-      this.target = this.facing + shortest(heading - this.facing);
-  }
-
-  steer(change: number) {
-    this.inputHeading += change;
-    const next = this.queued !== undefined;
-    if (this.inputAge < .1) {
-      const attack = directionalAttack(this.inputFacing, this.inputHeading);
-      if (attack !== (this.queued ?? this.attack)) {
-        if (next) {
-          this.queued = attack;
-          if (!this.spinning && attack !== "spinning")
-            this.target = this.facing + shortest(this.inputHeading - this.facing);
-        } else {
-          this.attack = attack;
-          this.beginPass(this.inputHeading);
-        }
-        return;
-      }
-    }
-    if (next && (this.spinning || this.queued === "spinning")) return;
-    this.target += change;
-  }
-
-  private advanceSpin(dt: number) {
-    // One revolution, with the hip pivot fastest as the weapon reaches the
-    // requested bearing. Bias the first half towards a diagonal target and
-    // repay the difference on the way out. Both ends have zero velocity.
-    const u = MathUtils.smootherstep(this.phase, .06, .94);
-    const direction = this.flank;
-    const rear = this.spinStart + direction * Math.PI;
-    this.spinBearing += MathUtils.clamp(this.target - this.spinBearing, -3 * dt, 3 * dt);
-    const bias = MathUtils.clamp(this.spinBearing - rear, -Math.PI / 3, Math.PI / 3);
-    const yaw = this.spinStart + direction * tau * u + 4 * u * (1 - u) * bias;
-    this.yawRate = dt > 0 ? (yaw - this.facing) / dt : 0;
-    this.facing = yaw;
-    this.spinWeight = MathUtils.smoothstep(Math.abs(this.yawRate), .35, 5);
-  }
-
-  private advanceStep(dt:number) {
-    // Yield the first half of the pass to the feet. The shoulders trail
-    // the pivot, then the edge overtakes it as the second boot catches.
-    const t=this.clock-this.contact;
-    this.phase=this.clock+.52*t*Math.max(0,1-(t/.175)**2)**4;
-    const u=MathUtils.smootherstep(this.clock,.035,.76);
-    const steerRoom=1-MathUtils.smoothstep(this.clock,.24,.45);
-    const rear=this.spinStart+this.flank*Math.PI;
-    const bearing=MathUtils.clamp(this.target,rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
-    const correction=MathUtils.clamp(bearing-this.spinBearing,-3*dt,3*dt);
-    this.spinBearing+=steerRoom*correction;
-    const yaw=MathUtils.lerp(this.spinStart,this.spinBearing,u);
-    this.yawRate=dt>0 ? (yaw-this.facing)/dt : 0;
-    this.facing=yaw;
-    this.spinWeight=MathUtils.smoothstep(Math.abs(this.yawRate),.35,5);
-  }
-
-  get turnSettled() { return this.spinning ? this.phase >= .94 : Math.abs(this.target - this.facing) < .02 && Math.abs(this.yawRate) < .24; }
-
-  advance(dt: number, carry: number, brace: number, pivotPush = 0) {
-    this.inputAge += dt;
-    // Keep the stance loaded between passes. Late clicks blend in over time.
-    const linking = (this.queued && this.phase > .65) || (this.pass > 0 && this.phase < .12);
-    this.linkWeight = MathUtils.damp(this.linkWeight, Number(linking), 17, dt);
-    // A spin carries its own pivot. Only a direct cut needs to wait for
-    // the hips to catch a wide change in bearing.
-    const gathering = 1 - MathUtils.smootherstep(this.phase, .40, .54);
-    const turning = MathUtils.smoothstep(Math.abs(this.target - this.facing), .35, 1.9);
-    const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
-    const cruise = cadence * (this.spinning ? .86 : 1 - .54 * gathering * turning);
-    const acceleration = 3.6 * cadence * cadence;
-    const remaining = 1 - this.clock;
-    const targetRate = this.queued ? cruise : Math.min(cruise, Math.sqrt(2 * acceleration * remaining));
-    const oldRate = this.rate;
-    this.rate += MathUtils.clamp(targetRate - oldRate, -acceleration * dt, acceleration * dt);
-    this.clock += .5 * (oldRate + this.rate) * dt;
-    if (this.clock >= 1) {
-      if (this.queued) {
-        const newOrbit = this.spinning || this.queued === "spinning";
-        this.clock -= 1;
-        this.flank *= -1;
-        this.pass++;
-        this.lowTarget = 0;
-        this.attack = this.queued;
-        if (this.rearStep && newOrbit) this.attack = directionalAttack(this.facing,this.inputHeading);
-        if (newOrbit) this.beginPass(this.inputHeading);
-        this.queued = undefined;
-      } else this.clock = 1;
-    }
-
-    if (this.passing) {
-      this.advanceStep(dt);
-      return;
-    }
-    if (this.spinning) {
-      this.phase = this.clock;
-      this.advanceSpin(dt);
-      return;
-    }
-
-    // Redistribute time inside the stroke, keeping the total duration and
-    // the shared guard tangents. The falling path needs a stronger burst.
-    const t = this.clock - this.contact;
-    const burst = Math.max(0, 1 - (t / .23) ** 2) ** 5;
-    this.phase = this.clock + t * burst * (this.rising ? .56 : .90);
-
-    const error = this.target - this.facing;
-    const turnAcceleration = 14 + 4 * pivotPush;
-    const pivotLimit = 6.7;
-    // Allow half a simulation step for braking before the target.
-    const brake = 10;
-    const brakeStep = .5 * brake * dt;
-    const speed = Math.min(pivotLimit, Math.sqrt(2 * brake * Math.abs(error) + brakeStep * brakeStep) - brakeStep);
-    const next = this.yawRate + MathUtils.clamp(Math.sign(error) * speed - this.yawRate, -turnAcceleration * dt, turnAcceleration * dt);
-    const step = .5 * (next + this.yawRate) * dt;
-    const landed = step * error >= 0 && Math.abs(step) >= Math.abs(error) && Math.abs(next) <= turnAcceleration * dt;
-    this.facing += landed ? error : step;
-    this.yawRate = landed ? 0 : next;
-    // Let the upper body steer into a new bearing while the turning foot
-    // catches up. Ease out as the hips arrive and the hands settle in guard.
-    const lead = MathUtils.clamp(this.target - this.facing - .06 * this.yawRate, -.65, .65);
-    const rate = MathUtils.clamp(12 * (lead - this.aimLead), -4, 4);
-    this.aimLeadRate = MathUtils.damp(this.aimLeadRate, rate, 20, dt);
-    this.aimLead += this.aimLeadRate * dt;
-  }
-
-  blade(out: Vector3, side: number, rightYaw: number, rightPitch: number) {
-    const keys = this.passing ? stepThrough : profiles[this.attack];
-    const yaw = sampleArc(keys, "yaw", this.phase, side, rightYaw, leftBladeGuard.yaw);
-    const loopPitch = sampleArc(keys, "pitch", this.phase, side, rightPitch, leftBladeGuard.pitch);
-    const normal = (side > 0 ? fromRight : fromLeft)[this.attack].normal;
-    const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
-    const exit = 1 - MathUtils.smootherstep(this.phase, .64, .78);
-    const basePitch = this.spinning ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
-    const pitch = basePitch - .36 * this.lowCut * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
-    const steeredYaw = yaw - this.chestAim;
-    return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
-  }
-
-  alignEdge(weapon: Object3D, basis: Quaternion, blade: Vector3, tip: number, side: number, time: number) {
-    // The rig already solved the hands, ground clearance and body pivot.
-    // Measure the outer blade's travel including all three, in the blade frame.
-    weapon.updateWorldMatrix(true, false);
-    grip.setFromMatrixPosition(weapon.matrixWorld);
-    axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
-    const dt = time - (this.lastPoseTime ?? time);
-    if (dt > 0) {
-      const arc = (side > 0 ? fromRight : fromLeft)[this.attack];
-      travel.copy(arc.normal);
-      if (this.queued) {
-        const next = (side > 0 ? fromLeft : fromRight)[this.queued];
-        travel.lerp(next.normal, MathUtils.smootherstep(this.phase, .76, .97));
-      }
-      travel.applyAxisAngle(up, this.chestAim).applyQuaternion(inverse.copy(basis).invert());
-      const bank = Math.atan2(travel.x, travel.z);
-      weapon.getWorldQuaternion(inverse).invert();
-      const oldEdge = travel.copy(this.lastEdge).applyQuaternion(inverse);
-      const carried = Math.atan2(-oldEdge.z, oldEdge.x);
-      const motion = travel.subVectors(axis, this.lastAxis).multiplyScalar(.72 * tip)
-        .add(grip).sub(this.lastGrip).applyQuaternion(inverse);
-      const speed = Math.hypot(motion.x, motion.z) / dt;
-      const tangent = Math.atan2(-motion.z, motion.x);
-
-      // Bank into the cutting plane while the blade is outside. Across the
-      // body the two edges lie along the actual sweep, even during a redirect.
-      const front = MathUtils.smootherstep(-blade.z, -.28, .30);
-      const weight = front * MathUtils.smoothstep(speed, .25, 1.1);
-      const cutting = bank + weight * edgeTurn(tangent - bank);
-      const catchWeight = this.queued ? 0 : MathUtils.smootherstep(this.phase, .80, .98);
-      const change = MathUtils.lerp(edgeTurn(cutting - carried), shortest(-carried), catchWeight);
-      const bankStep = (14 + 2 * front + 8 * this.impactPulse) * dt;
-      this.roll = carried + MathUtils.clamp(change, -bankStep, bankStep);
-    }
-    weapon.rotateY(this.roll);
-    weapon.updateWorldMatrix(false, false);
-    this.lastEdge.setFromMatrixColumn(weapon.matrixWorld, 0).normalize();
-    this.lastAxis.copy(axis);
-    this.lastGrip.copy(grip);
-    this.lastPoseTime = time;
-  }
-
-  get raisedHilt() {
-    if (this.passing) return MathUtils.smootherstep(this.phase,.08,.35)*(1-MathUtils.smootherstep(this.phase,.40,.61));
-    if (this.spinning) return 0;
-    return MathUtils.smootherstep(this.phase, .06, .30) * (1 - MathUtils.smootherstep(this.phase, .42, .70));
-  }
-  get transfer() { return MathUtils.smootherstep(this.phase, .23, .58); }
-  get settle() { return MathUtils.smootherstep(this.phase, .38, .62) * (1 - MathUtils.smootherstep(this.phase, .66, .94)); }
-  get reach() { return Math.sin(Math.PI * this.phase) ** 2; }
+export function wheelAimHeading(wheel: WheelingStroke, e: number) { return wheel.target[e]; }
+// Follow the target during preparation, then commit through contact
+// even if the enemy is killed or steps out of the way.
+export function wheelPreparingCut(wheel: WheelingStroke, e: number) { return wheel.phase[e] < .4; }
+export function aimWheelHeight(wheel: WheelingStroke, e: number, depth: number, dt: number) {
+  if (wheelPreparingCut(wheel, e)) wheel.lowTarget[e] = MathUtils.damp(wheel.lowTarget[e], depth, 24, dt);
 }
+export function wheelLowCut(wheel: WheelingStroke, e: number) {
+  if (!wheel.lowTarget[e]) return 0;
+  const load = MathUtils.smootherstep(wheel.phase[e], .10, .46)
+    * (1 - MathUtils.smootherstep(wheel.phase[e], .64, .92));
+  // Rising strokes already travel through a low target from below.
+  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : wheelPassing(wheel, e) ? .72 : 1);
+}
+export function wheelSpinning(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "spinning"; }
+export function wheelPassing(wheel: WheelingStroke, e: number) { return wheel.rearStep[e] && wheelSpinning(wheel, e); }
+export function wheelTurnArc(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? Math.abs(wheel.spinBearing[e]-wheel.spinStart[e]) : wheelSpinning(wheel, e) ? tau : 0; }
+export function wheelStepHeading(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? wheel.spinBearing[e] : wheel.facing[e]; }
+// Mid-pass corrections need a footfall even when the heading change is
+// too small to warrant a full spinning step. Ignore the opening windup.
+export function wheelAdjustmentArc(wheel: WheelingStroke, e: number) {
+  return !wheelSpinning(wheel, e) && (wheel.pass[e] > 0 || wheel.phase[e] > .18)
+    ? Math.abs(wheel.target[e] - wheel.facing[e]) : 0;
+}
+export function wheelRising(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "rising"; }
+function wheelContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelRising(wheel, e) ? .534 : .558; }
+export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
+  const offset = (wheel.phase[e] - wheelContact(wheel, e)) / .135;
+  return Math.max(0, 1 - offset * offset) ** 2;
+}
+export function wheelChestAim(wheel: WheelingStroke, e: number) { return wheel.aimLead[e] * wheelHandWeight(wheel, e); }
+export function wheelPalmRoll(wheel: WheelingStroke, e: number) { return .45 * Math.sin(wheel.roll[e]); }
+export function poseWheelGrip(wheel: WheelingStroke, e: number, wrist: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
+  const path = wheelPassing(wheel, e) ? (side>0 ? passingRight : passingLeft)
+    : (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)].palms;
+  path.getPoint((1 + wheel.phase[e] * (path.points.length - 3)) / (path.points.length - 1), center);
+  center.y -= .085 * wheelLowCut(wheel, e);
+  // IK expects the palm nearest the guard, not the midpoint of the grip.
+  wrist.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), wheelHandWeight(wheel, e));
+}
+// Linked cuts retain the grip, but meet at the same body pose on both
+// sides of a pass boundary, regardless of which stroke comes next.
+export function wheelStrokeWeight(wheel: WheelingStroke, e: number) {
+  return MathUtils.smootherstep(wheel.phase[e], 0, .16) * (1 - MathUtils.smootherstep(wheel.phase[e], .8, 1));
+}
+export function wheelHandWeight(wheel: WheelingStroke, e: number) { return MathUtils.lerp(wheelStrokeWeight(wheel, e), 1, wheel.linkWeight[e]); }
+
+export function beginWheel(wheel: WheelingStroke, e: number, facing: number, heading: number, side: number, rearStep = true) {
+  wheel.rearStep[e] = Number(rearStep);
+  wheel.facing[e] = wheel.inputFacing[e] = wheel.target[e] = facing;
+  wheel.inputHeading[e] = heading;
+  wheel.flank[e] = side;
+  wheel.attack.set(e, directionalAttack(facing, heading));
+  beginWheelPass(wheel, e, heading);
+}
+
+function beginWheelPass(wheel: WheelingStroke, e: number, heading: number) {
+  wheel.target[e] = wheel.facing[e] + shortest(heading - wheel.facing[e]);
+  if (!wheelSpinning(wheel, e)) return;
+  wheel.spinStart[e] = wheel.facing[e];
+  // Unwrap around the rear bearing once. A long drag across the front
+  // must not swap the sign of the bias halfway through the orbit.
+  const rear = wheel.spinStart[e] + wheel.flank[e] * Math.PI;
+  wheel.target[e] = rear + shortest(heading - rear);
+  wheel.spinBearing[e] = wheel.target[e];
+  wheel.aimLead[e] = wheel.aimLeadRate[e] = 0;
+}
+
+export function linkWheel(wheel: WheelingStroke, e: number, heading: number) {
+  // Repeated clicks at the same rear target should follow through into
+  // an ordinary return from the new stance, never another lap.
+  wheel.inputFacing[e] = wheelPassing(wheel, e) ? wheel.spinBearing[e] : wheel.facing[e];
+  wheel.inputHeading[e] = heading;
+  wheel.inputAge[e] = 0;
+  wheel.queued.set(e, directionalAttack(wheel.inputFacing[e], heading));
+  // Finish the active orbit before starting another. A direct follow-up
+  // can steer a direct swing, but must never spend the next spin early.
+  if (!wheelSpinning(wheel, e) && wheel.queued.of(e) !== "spinning")
+    wheel.target[e] = wheel.facing[e] + shortest(heading - wheel.facing[e]);
+}
+
+export function steerWheel(wheel: WheelingStroke, e: number, change: number) {
+  wheel.inputHeading[e] += change;
+  const next = wheel.queued.of(e) !== undefined;
+  if (wheel.inputAge[e] < .1) {
+    const attack = directionalAttack(wheel.inputFacing[e], wheel.inputHeading[e]);
+    if (attack !== (wheel.queued.of(e) ?? wheel.attack.of(e))) {
+      if (next) {
+        wheel.queued.set(e, attack);
+        if (!wheelSpinning(wheel, e) && attack !== "spinning")
+          wheel.target[e] = wheel.facing[e] + shortest(wheel.inputHeading[e] - wheel.facing[e]);
+      } else {
+        wheel.attack.set(e, attack);
+        beginWheelPass(wheel, e, wheel.inputHeading[e]);
+      }
+      return;
+    }
+  }
+  if (next && (wheelSpinning(wheel, e) || wheel.queued.of(e) === "spinning")) return;
+  wheel.target[e] += change;
+}
+
+function advanceWheelSpin(wheel: WheelingStroke, e: number, dt: number) {
+  // One revolution, with the hip pivot fastest as the weapon reaches the
+  // requested bearing. Bias the first half towards a diagonal target and
+  // repay the difference on the way out. Both ends have zero velocity.
+  const u = MathUtils.smootherstep(wheel.phase[e], .06, .94);
+  const direction = wheel.flank[e];
+  const rear = wheel.spinStart[e] + direction * Math.PI;
+  wheel.spinBearing[e] += MathUtils.clamp(wheel.target[e] - wheel.spinBearing[e], -3 * dt, 3 * dt);
+  const bias = MathUtils.clamp(wheel.spinBearing[e] - rear, -Math.PI / 3, Math.PI / 3);
+  const yaw = wheel.spinStart[e] + direction * tau * u + 4 * u * (1 - u) * bias;
+  wheel.yawRate[e] = dt > 0 ? (yaw - wheel.facing[e]) / dt : 0;
+  wheel.facing[e] = yaw;
+  wheel.spinWeight[e] = MathUtils.smoothstep(Math.abs(wheel.yawRate[e]), .35, 5);
+}
+
+function advanceWheelStep(wheel: WheelingStroke, e: number, dt:number) {
+  // Yield the first half of the pass to the feet. The shoulders trail
+  // the pivot, then the edge overtakes it as the second boot catches.
+  const t=wheel.clock[e]-wheelContact(wheel, e);
+  wheel.phase[e] = wheel.clock[e]+.52*t*Math.max(0,1-(t/.175)**2)**4;
+  const u=MathUtils.smootherstep(wheel.clock[e],.035,.76);
+  const steerRoom=1-MathUtils.smoothstep(wheel.clock[e],.24,.45);
+  const rear=wheel.spinStart[e]+wheel.flank[e]*Math.PI;
+  const bearing=MathUtils.clamp(wheel.target[e],rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
+  const correction=MathUtils.clamp(bearing-wheel.spinBearing[e],-3*dt,3*dt);
+  wheel.spinBearing[e] += steerRoom*correction;
+  const yaw=MathUtils.lerp(wheel.spinStart[e],wheel.spinBearing[e],u);
+  wheel.yawRate[e] = dt>0 ? (yaw-wheel.facing[e])/dt : 0;
+  wheel.facing[e] = yaw;
+  wheel.spinWeight[e] = MathUtils.smoothstep(Math.abs(wheel.yawRate[e]),.35,5);
+}
+
+export function wheelTurnSettled(wheel: WheelingStroke, e: number) { return wheelSpinning(wheel, e) ? wheel.phase[e] >= .94 : Math.abs(wheel.target[e] - wheel.facing[e]) < .02 && Math.abs(wheel.yawRate[e]) < .24; }
+
+export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry: number, brace: number, pivotPush = 0) {
+  wheel.inputAge[e] += dt;
+  // Keep the stance loaded between passes. Late clicks blend in over time.
+  const linking = (wheel.queued.of(e) && wheel.phase[e] > .65) || (wheel.pass[e] > 0 && wheel.phase[e] < .12);
+  wheel.linkWeight[e] = MathUtils.damp(wheel.linkWeight[e], Number(linking), 17, dt);
+  // A spin carries its own pivot. Only a direct cut needs to wait for
+  // the hips to catch a wide change in bearing.
+  const gathering = 1 - MathUtils.smootherstep(wheel.phase[e], .40, .54);
+  const turning = MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .35, 1.9);
+  const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
+  const cruise = cadence * (wheelSpinning(wheel, e) ? .86 : 1 - .54 * gathering * turning);
+  const acceleration = 3.6 * cadence * cadence;
+  const remaining = 1 - wheel.clock[e];
+  const targetRate = wheel.queued.of(e) ? cruise : Math.min(cruise, Math.sqrt(2 * acceleration * remaining));
+  const oldRate = wheel.rate[e];
+  wheel.rate[e] += MathUtils.clamp(targetRate - oldRate, -acceleration * dt, acceleration * dt);
+  wheel.clock[e] += .5 * (oldRate + wheel.rate[e]) * dt;
+  if (wheel.clock[e] >= 1) {
+    const queued = wheel.queued.of(e);
+    if (queued) {
+      const newOrbit = wheelSpinning(wheel, e) || queued === "spinning";
+      wheel.clock[e] -= 1;
+      wheel.flank[e] *= -1;
+      wheel.pass[e]++;
+      wheel.lowTarget[e] = 0;
+      wheel.attack.set(e, queued);
+      if (wheel.rearStep[e] && newOrbit) wheel.attack.set(e, directionalAttack(wheel.facing[e],wheel.inputHeading[e]));
+      if (newOrbit) beginWheelPass(wheel, e, wheel.inputHeading[e]);
+      wheel.queued.set(e, undefined);
+    } else wheel.clock[e] = 1;
+  }
+
+  if (wheelPassing(wheel, e)) {
+    advanceWheelStep(wheel, e, dt);
+    return;
+  }
+  if (wheelSpinning(wheel, e)) {
+    wheel.phase[e] = wheel.clock[e];
+    advanceWheelSpin(wheel, e, dt);
+    return;
+  }
+
+  // Redistribute time inside the stroke, keeping the total duration and
+  // the shared guard tangents. The falling path needs a stronger burst.
+  const t = wheel.clock[e] - wheelContact(wheel, e);
+  const burst = Math.max(0, 1 - (t / .23) ** 2) ** 5;
+  wheel.phase[e] = wheel.clock[e] + t * burst * (wheelRising(wheel, e) ? .56 : .90);
+
+  const error = wheel.target[e] - wheel.facing[e];
+  const turnAcceleration = 14 + 4 * pivotPush;
+  const pivotLimit = 6.7;
+  // Allow half a simulation step for braking before the target.
+  const brake = 10;
+  const brakeStep = .5 * brake * dt;
+  const speed = Math.min(pivotLimit, Math.sqrt(2 * brake * Math.abs(error) + brakeStep * brakeStep) - brakeStep);
+  const next = wheel.yawRate[e] + MathUtils.clamp(Math.sign(error) * speed - wheel.yawRate[e], -turnAcceleration * dt, turnAcceleration * dt);
+  const step = .5 * (next + wheel.yawRate[e]) * dt;
+  const landed = step * error >= 0 && Math.abs(step) >= Math.abs(error) && Math.abs(next) <= turnAcceleration * dt;
+  wheel.facing[e] += landed ? error : step;
+  wheel.yawRate[e] = landed ? 0 : next;
+  // Let the upper body steer into a new bearing while the turning foot
+  // catches up. Ease out as the hips arrive and the hands settle in guard.
+  const lead = MathUtils.clamp(wheel.target[e] - wheel.facing[e] - .06 * wheel.yawRate[e], -.65, .65);
+  const rate = MathUtils.clamp(12 * (lead - wheel.aimLead[e]), -4, 4);
+  wheel.aimLeadRate[e] = MathUtils.damp(wheel.aimLeadRate[e], rate, 20, dt);
+  wheel.aimLead[e] += wheel.aimLeadRate[e] * dt;
+}
+
+export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side: number, rightYaw: number, rightPitch: number) {
+  const keys = wheelPassing(wheel, e) ? stepThrough : profiles[wheel.attack.of(e)];
+  const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw);
+  const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch);
+  const normal = (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)].normal;
+  const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
+  const exit = 1 - MathUtils.smootherstep(wheel.phase[e], .64, .78);
+  const basePitch = wheelSpinning(wheel, e) ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
+  const pitch = basePitch - .36 * wheelLowCut(wheel, e) * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
+  const steeredYaw = yaw - wheelChestAim(wheel, e);
+  return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
+}
+
+export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, basis: Quaternion, blade: Vector3, tip: number, side: number, time: number) {
+  // The rig already solved the hands, ground clearance and body pivot.
+  // Measure the outer blade's travel including all three, in the blade frame.
+  weapon.updateWorldMatrix(true, false);
+  grip.setFromMatrixPosition(weapon.matrixWorld);
+  axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
+  const dt = time - ((missing(wheel.lastPoseTime[e]) ? time : wheel.lastPoseTime[e]));
+  if (dt > 0) {
+    const arc = (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)];
+    travel.copy(arc.normal);
+    const queued = wheel.queued.of(e);
+    if (queued) {
+      const next = (side > 0 ? fromLeft : fromRight)[queued];
+      travel.lerp(next.normal, MathUtils.smootherstep(wheel.phase[e], .76, .97));
+    }
+    travel.applyAxisAngle(up, wheelChestAim(wheel, e)).applyQuaternion(inverse.copy(basis).invert());
+    const bank = Math.atan2(travel.x, travel.z);
+    weapon.getWorldQuaternion(inverse).invert();
+    const oldEdge = travel.copy(wheel.lastEdge.at(e)).applyQuaternion(inverse);
+    const carried = Math.atan2(-oldEdge.z, oldEdge.x);
+    const motion = travel.subVectors(axis, wheel.lastAxis.at(e)).multiplyScalar(.72 * tip)
+      .add(grip).sub(wheel.lastGrip.at(e)).applyQuaternion(inverse);
+    const speed = Math.hypot(motion.x, motion.z) / dt;
+    const tangent = Math.atan2(-motion.z, motion.x);
+
+    // Bank into the cutting plane while the blade is outside. Across the
+    // body the two edges lie along the actual sweep, even during a redirect.
+    const front = MathUtils.smootherstep(-blade.z, -.28, .30);
+    const weight = front * MathUtils.smoothstep(speed, .25, 1.1);
+    const cutting = bank + weight * edgeTurn(tangent - bank);
+    const catchWeight = wheel.queued.of(e) ? 0 : MathUtils.smootherstep(wheel.phase[e], .80, .98);
+    const change = MathUtils.lerp(edgeTurn(cutting - carried), shortest(-carried), catchWeight);
+    const bankStep = (14 + 2 * front + 8 * wheelImpactPulse(wheel, e)) * dt;
+    wheel.roll[e] = carried + MathUtils.clamp(change, -bankStep, bankStep);
+  }
+  weapon.rotateY(wheel.roll[e]);
+  weapon.updateWorldMatrix(false, false);
+  wheel.lastEdge.at(e).setFromMatrixColumn(weapon.matrixWorld, 0).normalize();
+  wheel.lastAxis.at(e).copy(axis);
+  wheel.lastGrip.at(e).copy(grip);
+  wheel.lastPoseTime[e] = time;
+}
+
+export function wheelRaisedHilt(wheel: WheelingStroke, e: number) {
+  if (wheelPassing(wheel, e)) return MathUtils.smootherstep(wheel.phase[e],.08,.35)*(1-MathUtils.smootherstep(wheel.phase[e],.40,.61));
+  if (wheelSpinning(wheel, e)) return 0;
+  return MathUtils.smootherstep(wheel.phase[e], .06, .30) * (1 - MathUtils.smootherstep(wheel.phase[e], .42, .70));
+}
+export function wheelTransfer(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .23, .58); }
+export function wheelSettle(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .38, .62) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .94)); }
+export function wheelReach(wheel: WheelingStroke, e: number) { return Math.sin(Math.PI * wheel.phase[e]) ** 2; }
+

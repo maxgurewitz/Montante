@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Group, Object3D, Quaternion, Texture, TextureLoader, Vector2, Vector3 } from "three";
 import { createServer } from "vite";
+import { moving, openColumns, surfaceOf } from "./columns.support.mjs";
 
-let server, Figure;
+let server, Figure, BladeTurn, SwingRedirect, StrokeAim, SlashSteps, WheelingStroke, GaleGloves, Whirlwind, LeapArc;
 before(async () => {
   server = await createServer({server:{middlewareMode:true,hmr:false,ws:false,watch:null},appType:"custom"});
   ({Figure} = await server.ssrLoadModule("/src/figures.ts"));
+  ({BladeTurn,SwingRedirect,StrokeAim,SlashSteps,WheelingStroke,GaleGloves,Whirlwind,LeapArc} = await openColumns(path => server.ssrLoadModule(path)));
 });
 after(async () => { await server?.close(); });
 
@@ -58,8 +60,7 @@ test("the standing and moving guards bend at the elbows and keep the wrists in l
 
 test("elbows and gloved hands stay continuous through cuts, reversals and circling aim",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {BladeTurn,swingPhase,swingTiming}=await server.ssrLoadModule("/src/motion.ts");
-  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {swingPhase,swingTiming}=await server.ssrLoadModule("/src/motion.ts");
   const {gloveBindYaw}=await server.ssrLoadModule("/src/humanFit.ts");
   const hero=new Figure(false,0), dt=1/120, up=new Vector3(0,1,0);
   t.after(()=>hero.dispose());
@@ -67,7 +68,7 @@ test("elbows and gloved hands stay continuous through cuts, reversals and circli
     const turn=new BladeTurn(), timing=swingTiming(speed,1);
     const gait={phase:0,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
     hero.root.rotation.y=0;
-    hero.animate(0,speed,-1,side,0,gait);
+    hero.animate(0,speed,-1,side,0,moving(gait));
     gait.bladeTurn=turn;
     let last;
     for(let i=1;i<360;i++){
@@ -81,7 +82,7 @@ test("elbows and gloved hands stay continuous through cuts, reversals and circli
         hero.root.rotation.y=gait.redirect.advance(dt,hero.root.rotation.y,phase,1,turn.rightGuard);
       }
       gait.phase+=12*dt;
-      hero.animate(time,speed,phase,side,0,gait);
+      hero.animate(time,speed,phase,side,0,moving(gait));
       const shaft=up.clone().applyQuaternion(hero.weapon.node.getWorldQuaternion(new Quaternion()));
       const frame=hero.forearms.map((forearm,j)=>{
         const shader=forearm.node.children[0].material.uniforms;
@@ -343,7 +344,6 @@ test("gliding fans out the cloak beneath its fixed collar and releasing it gathe
 
 test("either foot can lead a low glide and meet the ground on its heel", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {LeapArc} = await server.ssrLoadModule("/src/leapArc.ts");
   const {humanFit} = await server.ssrLoadModule("/src/humanFit.ts");
   const figure = new Figure(false,0);
   try {
@@ -358,7 +358,7 @@ test("either foot can lead a low glide and meet the ground on its heel", async t
         gait.glide = arc.glide;
         gait.landingReach = arc.landingReach;
         figure.root.position.y = arc.height;
-        figure.animate(arc.age,1,-1,1,0,gait);
+        figure.animate(arc.age,1,-1,1,0,moving(gait));
         if (arc.height > 1.15) continue;
         const boots = figure.feet.map(foot => foot.node.getWorldPosition(new Vector3()));
         assert.ok(boots[lead].z < boots[pushFoot].z);
@@ -490,8 +490,10 @@ test("both gloves slide on with the blade planted, and each moccasin goes onto a
     fit.finish(false);
     assert.ok(worn.every(m=>!m.visible) && model.children.every(m=>m.visible) && !slot.inHand);
     if(shoes)assert.ok(limbs.every(b=>b.node.children[0].visible));
-    hero.restoreSwordHand();
+    // Its own hand takes the sword again.
+    hero.animate(fit.doneAt+1,0,-1,1,0);
     assert.equal(hero.weapon.node.parent,hero.forearms[1].node);
+    assert.ok(hero.palmAt(1,palm).distanceTo(hero.weapon.node.getWorldPosition(point))<.008);
   }
 });
 
@@ -565,7 +567,6 @@ test("the four pots gather on their cords before transferring to the swinging hi
 
 test("Whirlwind inherits the moving cut and boot contact before either direction of pivot", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {GaleGloves,Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
   const hero=new Figure(false,0);
   const bones=["hip","spine","head","arm-left","arm-right","forearm-left","forearm-right",
     "shin-left","shin-right","foot-left","foot-right","weapon"].map(name=>hero.root.getObjectByName(name));
@@ -578,15 +579,15 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
       const phaseSpeed=phase<.3 ? .42 : 1.2;
       const facingSpeed=direction===side ? 3.2 : -4;
       hero.root.rotation.y=.41-facingSpeed*dt;
-      hero.animate(1-dt,.56,phase-phaseSpeed*dt,side,0,gait);
+      hero.animate(1-dt,.56,phase-phaseSpeed*dt,side,0,moving(gait));
       const before=positions();
       hero.root.rotation.y=.41;
-      hero.animate(1,.56,phase,side,0,gait);
+      hero.animate(1,.56,phase,side,0,moving(gait));
       const outgoing=positions();
       const blade=hero.weapon.node.getWorldQuaternion(hero.weapon.node.quaternion.clone());
       const whirl=new Whirlwind(entryPose,direction,hero.root);
       Object.assign(gait,{whirl,carry:0,brace:0,spin:0});
-      hero.animate(1,.56,-1,whirl.flank,0,gait);
+      hero.animate(1,.56,-1,whirl.flank,0,moving(gait));
       const entry=positions();
       assert.ok(entry.every((p,i)=>p.distanceTo(outgoing[i])<.0001),"a joint snapped on recognition");
       assert.ok(blade.angleTo(hero.weapon.node.getWorldQuaternion(blade.clone()))<1e-5,"blade roll snapped");
@@ -597,7 +598,7 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
       for(let i=1;i<=48;i++){
         whirl.sustain();
         hero.root.rotation.y+=whirl.advance(dt);
-        hero.animate(1+i*dt,.56,-1,whirl.flank,0,gait);
+        hero.animate(1+i*dt,.56,-1,whirl.flank,0,moving(gait));
         if(i===1){
           const first=hero.bladeTip.getWorldPosition(new Vector3()).sub(entry.at(-1));
           assert.ok(first.angleTo(incoming)<.2 && Math.abs(first.length()/incoming.length()-1)<.20,`lost the tip's incoming momentum at phase ${phase}`);
@@ -617,7 +618,6 @@ test("Whirlwind inherits the moving cut and boot contact before either direction
 
 test("the sustained Whirlwind extends both arms and counterbalances over alternating toe pivots", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {GaleGloves,Whirlwind}=await server.ssrLoadModule("/src/whirlwind.ts");
   const {groundY}=await server.ssrLoadModule("/src/world.ts");
   const hero=new Figure(false,0), dt=1/90;
   const world=bone=>bone.node.getWorldPosition(new Vector3());
@@ -626,7 +626,7 @@ test("the sustained Whirlwind extends both arms and counterbalances over alterna
       const {entry}=new GaleGloves();
       const gait={phase:.4,lean:.2,bank:0,travelAngle:0,carry:0,brace:0,galeEntry:entry};
       hero.root.position.set(0,0,0);hero.root.rotation.y=0;
-      hero.animate(0,.6,.15,flank,0,gait);
+      hero.animate(0,.6,.15,flank,0,moving(gait));
       const whirl=gait.whirl=new Whirlwind(entry,direction,hero.root);
       const catches=[],anchor=new Vector3();
       let last=-1,highest=0;
@@ -635,7 +635,7 @@ test("the sustained Whirlwind extends both arms and counterbalances over alterna
         hero.root.position.x+=Math.cos(i*dt)*speed*dt;
         hero.root.position.z+=Math.sin(i*dt)*speed*dt;
         whirl.sustain();hero.root.rotation.y+=whirl.advance(dt);
-        hero.animate(i*dt,speed/7.5,-1,whirl.flank,0,gait);
+        hero.animate(i*dt,speed/7.5,-1,whirl.flank,0,moving(gait));
         if(i*dt<.8)continue;
         const shoulders=hero.arms.map(world),hands=[hero.supportPalm(new Vector3()),world(hero.weapon)];
         for(let j=0;j<2;j++)assert.ok(hands[j].distanceTo(shoulders[j])>.595,"elbow folded during the turn");
@@ -699,7 +699,6 @@ test("enemy spray catches on the fitted breastplate, shoulder wings and moving t
 
 test("a standing cut passes on one foot, then gathers the rear boot after contact", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
   const {cutProgress}=await server.ssrLoadModule("/src/motion.ts");
   const hero=new Figure(false,0);
   t.after(()=>hero.dispose());
@@ -708,14 +707,14 @@ test("a standing cut passes on one foot, then gathers the rear boot after contac
   for(const side of [-1,1]){
     hero.root.position.set(0,0,0);
     const gait={phase:0,lean:0,bank:0,travelAngle:0,carry:0,brace:0};
-    hero.animate(0,0,-1,side,0,gait);
+    hero.animate(0,0,-1,side,0,moving(gait));
     const steps=new SlashSteps(), start=boots.map((_,i)=>toe(i));
     steps.begin(boots,gait.phase,0,side);gait.slash=steps;
     const rear=1-steps.lead, contacts=[], lifts=[0,0];
     for(let frame=0;frame<=100;frame++){
       const a=frame/100;
       hero.root.position.z=-steps.passDistance(0)*cutProgress(a);
-      hero.animate(a,0,a,side,0,gait);
+      hero.animate(a,0,a,side,0,moving(gait));
       if(steps.landed!==undefined)contacts.push(steps.landed);
       if(a<.60)assert.ok(Math.abs(toe(rear).z-start[rear].z)<.006,"rear toe slid before push-off");
       for(let i=0;i<2;i++)lifts[i]=Math.max(lifts[i],toe(i).y-start[i].y);
@@ -730,7 +729,6 @@ test("a standing cut passes on one foot, then gathers the rear boot after contac
 
 test("walking and sprinting slashes retain alternating planted toes while the chest turns across travel", async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
   const {stepFrequency,stanceFraction,swingTiming,swingPhase}=await server.ssrLoadModule("/src/motion.ts");
   const hero=new Figure(false,0);
   t.after(()=>hero.dispose());
@@ -741,7 +739,7 @@ test("walking and sprinting slashes retain alternating planted toes while the ch
     const speed=7.5*pace,dt=1/60, yaw=direction*Math.PI/2, steps=new SlashSteps();
     const gait={phase:.31,lean:.42*pace,bank:0,travelAngle:-yaw,carry:0,brace:pace};
     hero.root.position.set(0,0,0);hero.root.rotation.y=yaw;
-    hero.animate(0,pace,-1,1,0,gait);
+    hero.animate(0,pace,-1,1,0,moving(gait));
     steps.begin(boots,gait.phase,speed,1);gait.slash=steps;
     assert.equal(steps.passDistance(speed),0);
     const timing=swingTiming(pace,0), anchors=[], contacts=[];
@@ -750,7 +748,7 @@ test("walking and sprinting slashes retain alternating planted toes while the ch
       const time=n*dt, a=swingPhase(time,timing);
       if(a>.83)break;
       gait.phase=(gait.phase+dt*stepFrequency(pace))%(2*Math.PI);
-      hero.root.position.z-=speed*dt;hero.animate(time,pace,a,1,0,gait);
+      hero.root.position.z-=speed*dt;hero.animate(time,pace,a,1,0,moving(gait));
       if(steps.landed!==undefined)contacts.push(steps.landed);
       for(let i=0;i<2;i++){
         const p=toe(i), grounded=(gait.phase/(2*Math.PI)+i*.5)%1 < stanceFraction(pace);
@@ -774,7 +772,6 @@ test("walking and sprinting slashes retain alternating planted toes while the ch
 });
 
 test("mid-cut footfall timing nudges cadence smoothly across frame rates",async()=>{
-  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
   for(const dt of [1/30,1/60,1/144])for(const startPhase of [.3,1.55,2.7]){
     const steps=new SlashSteps(),cadence=13.8,duration=.37,begin=.3;
     steps.timeFootfall(startPhase,cadence,begin,duration);
@@ -797,24 +794,23 @@ test("a completed cut holds its finishing flank through the stride and opens the
   const axis=()=>new Vector3(0,1,0).applyQuaternion(hero.weapon.node.getWorldQuaternion(new Quaternion()));
   for(const speed of [0,.45,1])for(const side of [-1,1]){
     const gait={phase:1,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
-    hero.animate(0,speed,.998,side,0,gait);
+    hero.animate(0,speed,.998,side,0,moving(gait));
     const finish=axis();
     for(let i=0;i<24;i++){
       gait.phase+=.18;
-      hero.animate(i/60,speed,-1,-side,0,gait);
+      hero.animate(i/60,speed,-1,-side,0,moving(gait));
       const held=axis();
       assert.ok(-side*held.x>.48,"the blade returned in front of the runner");
       assert.ok(held.angleTo(finish)<.08,"the settled guard left its follow-through");
     }
     const held=axis();
-    hero.animate(.5,speed,.01,-side,0,gait);
+    hero.animate(.5,speed,.01,-side,0,moving(gait));
     assert.ok(held.angleTo(axis())<.035,"the next windup jumped to a new guard");
   }
 });
 
 test("ground cuts change the hips and knees even when a straight walk or sprint continues", async t => {
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
   const {sprintSpeed}=await server.ssrLoadModule("/src/motion.ts");
   const hero=new Figure(false,0);
   t.after(()=>hero.dispose());
@@ -825,11 +821,11 @@ test("ground cuts change the hips and knees even when a straight walk or sprint 
   const boots=hero.feet.map(f=>f.node);
   for(const speed of [.17,.5,1])for(const side of [-1,1]){
     const gait={phase:1.81,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
-    hero.animate(0,speed,-1,side,0,gait);
+    hero.animate(0,speed,-1,side,0,moving(gait));
     const base=pose(), slash=new SlashSteps();
     slash.begin(boots,gait.phase,speed*sprintSpeed,side);
     for(const phase of [.28,.60]){
-      hero.animate(0,speed,phase,side,0,{...gait,slash});
+      hero.animate(0,speed,phase,side,0,moving({...gait,slash}));
       const action=pose();
       assert.ok(base.hip.angleTo(action.hip)>.25,"pelvis ran through the cut");
       assert.ok(Math.max(...base.knees.map((p,i)=>p.distanceTo(action.knees[i])))>.09,
@@ -848,7 +844,7 @@ test("the free leg counters an airborne slam or bomb throw in the direction of t
       launchPose:forward ? {weight:1,pushFoot:0,drive:.8,overhead:.9,crouch:0,contactWeight:0} : undefined,
       evadePose:forward ? undefined : {phase:.5,lead:1,weight:1,settle:0}};
     const ankles=()=>hero.feet.map(f=>f.node.getWorldPosition(new Vector3()));
-    hero.animate(0,.7,-1,1,0,gait);
+    hero.animate(0,.7,-1,1,0,moving(gait));
     const ordinary=ankles();
     const attacks=[{special:forward?"slam":"backSlam"}];
     if(!forward)attacks.push({bombCast:{draw:0,reach:1,aim:0}});
@@ -864,7 +860,7 @@ test("the free leg counters an airborne slam or bomb throw in the direction of t
 });
 
 test("world-space blade speed stays within the swing budget while a sprinting fighter pivots",async t=>{
-  const {BladeTurn,swingTiming,swingPhase}=await server.ssrLoadModule("/src/motion.ts");
+  const {swingTiming,swingPhase}=await server.ssrLoadModule("/src/motion.ts");
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0);
   t.after(()=>figure.dispose());
@@ -876,7 +872,7 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
     const limiter=new BladeTurn();
     const gait={phase:0,lean:.42,bank:0,travelAngle:0,carry:1,brace:0};
     figure.root.rotation.y=Math.PI-.1;
-    figure.animate(0,1,-1,side,0,gait);
+    figure.animate(0,1,-1,side,0,moving(gait));
     gait.bladeTurn=limiter;
     let previous=direction(), limited=false, elapsed=0, peak=0, nearPeakTime=0;
     // Include a fast rate bonus, changing facing, the opposite guard and recovery.
@@ -887,7 +883,7 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
       gait.phase+=12*dt;
       if(elapsed<.35)figure.root.rotation.y+=side*8*dt;
       const phase=swingPhase(elapsed*1.3,timing);
-      figure.animate(elapsed,1,phase>=1 ? -1 : phase,phase>=1 ? -side : side,0,gait);
+      figure.animate(elapsed,1,phase>=1 ? -1 : phase,phase>=1 ? -side : side,0,moving(gait));
       const blade=direction(), turn=yaw(blade)-yaw(previous);
       const degreesPerSecond=180/(Math.PI*dt);
       const edgeSpeed=previous.angleTo(blade)*degreesPerSecond;
@@ -907,7 +903,6 @@ test("world-space blade speed stays within the swing budget while a sprinting fi
 });
 
 test("redirects inherit angular momentum, brake harder reversals for longer and settle on the requested flank",async()=>{
-  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   const heel=new Matrix4().makeRotationX(-Math.PI/2);
   const guard=new Vector2(2.18,.94);
@@ -964,7 +959,6 @@ test("redirects inherit angular momentum, brake harder reversals for longer and 
 });
 
 test("a directed swing accelerates through its aim and releases the burst on the far side",async()=>{
-  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   for(const hz of [30,60,120]){
     const swing=new SwingRedirect(new Matrix4().makeRotationX(-Math.PI/2),new Vector2(13,0),0);
@@ -984,7 +978,7 @@ test("a directed swing accelerates through its aim and releases the burst on the
 });
 
 test("each deliberate backhand rearms damage once after the edge actually reverses",async()=>{
-  const {SwingRedirect,returnArc}=await server.ssrLoadModule("/src/swingRedirect.ts");
+  const {returnArc}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   const heel=new Matrix4().makeRotationX(-Math.PI/2), guard=new Vector2(2.18,.94);
   for (const hz of [30,60,120]) {
@@ -1016,7 +1010,6 @@ test("each deliberate backhand rearms damage once after the edge actually revers
 });
 
 test("holding a circle bends one stroke and settles at the far guard",async()=>{
-  const {StrokeAim,SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   const heel=new Matrix4().makeRotationX(-Math.PI/2), guard=new Vector2(2.18,.94);
   for (const hz of [30,60,120]) for (const sign of [-1,1]) {
@@ -1040,7 +1033,6 @@ test("holding a circle bends one stroke and settles at the far guard",async()=>{
 });
 
 test("successive presses leading the blade around must catch its weight between cuts",async()=>{
-  const {SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   const guard=new Vector2(2.18,.94);
   for (const hz of [30,60,120]) {
@@ -1062,7 +1054,6 @@ test("successive presses leading the blade around must catch its weight between 
 });
 
 test("a wide held sweep commits one body turn and releases the sword across the front",async()=>{
-  const {StrokeAim,SwingRedirect}=await server.ssrLoadModule("/src/swingRedirect.ts");
   const {Matrix4,Vector2}=await import("three");
   for(const hz of [30,60,120])for(const direction of [-1,1])for(const fullCircle of [false,true]){
     const grip=direction*1.95, heel=new Matrix4().makeRotationY(-grip).multiply(new Matrix4().makeRotationX(-Math.PI/2));
@@ -1094,7 +1085,6 @@ test("a wide held sweep commits one body turn and releases the sword across the 
 });
 
 test("turning cut steps lift the crossing boot and transfer weight off the planted toe",async()=>{
-  const {SlashSteps}=await server.ssrLoadModule("/src/slashSteps.ts");
   const {humanFit}=await server.ssrLoadModule("/src/humanFit.ts");
   const {Group}=await import("three"), ball=new Vector3(0,-humanFit.ankleY,-.13);
   for(const direction of [-1,1]){
@@ -1132,14 +1122,13 @@ test("attack sectors are symmetric around the player's facing, including across 
 
 test("forward falls and either side rises from both guards, with either blade", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
   for (const graft of [false, true]) for (const side of [-1, 1]) for (const turn of [0, -.7, .7, -Math.PI / 3, Math.PI / 3, -2.1, 2.1]) {
     const gait = { phase: 0, lean: 0, bank: 0, carry: 0, brace: 0, wheelGuard: true };
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 2.9;
-    hero.animate(0, 0, -1, side, 0, gait);
+    hero.animate(0, 0, -1, side, 0,moving(gait));
     const heading = hero.root.rotation.y + turn;
     const wheel = gait.wheel = new WheelingStroke(hero.root.rotation.y, heading, side);
     assert.equal(wheel.rising, turn !== 0);
@@ -1148,7 +1137,7 @@ test("forward falls and either side rises from both guards, with either blade", 
     for (let tick = 1; tick < 120 && wheel.phase < .67; tick++) {
       wheel.advance(1/60, 0, 0);
       hero.root.rotation.y = wheel.facing;
-      hero.animate(tick/60, 0, wheel.phase, side, 0, gait);
+      hero.animate(tick/60, 0, wheel.phase, side, 0,moving(gait));
       const guard = hero.bladeHeel.getWorldPosition(new Vector3());
       const tip = hero.bladeTip.getWorldPosition(new Vector3());
       const skull = hero.head.node.localToWorld(new Vector3(0, .132, -.015));
@@ -1164,7 +1153,7 @@ test("forward falls and either side rises from both guards, with either blade", 
 });
 
 test("linked inputs use the planted stance for a step-through and current facing otherwise", async () => {
-  const { WheelingStroke, directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) for (const hz of [30, 60, 120]) for (const request of [.24,.52,.83]) {
     for (const turn of [0, -1.2, 1.2, -2.45, 2.45]) {
       const wheel = new WheelingStroke(2.8, 2.8, side);
@@ -1191,7 +1180,6 @@ test("linked inputs use the planted stance for a step-through and current facing
 });
 
 test("the initial flick can change sectors before commitment without the turn reclassifying itself", async () => {
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const wheel = new WheelingStroke(0, 0, 1);
   wheel.steer(.8);
   assert.ok(wheel.rising);
@@ -1207,7 +1195,7 @@ test("the initial flick can change sectors before commitment without the turn re
 });
 
 test("the Footwork comparison never winds extra turns into either full spin", async () => {
-  const { WheelingStroke, directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
+  const { directionalAttack } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) for (const aim of [-2.4, 2.4, Math.PI]) for (const request of [4, 27, 52]) {
     const wheel = new WheelingStroke(0, aim, side, false);
     const travel = [0,0];
@@ -1233,7 +1221,6 @@ test("the Footwork comparison never winds extra turns into either full spin", as
 });
 
 test("wheeling cuts carry blade velocity through each shoulder and settle after the last input", async () => {
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const aims = [0, 1, Math.PI];
   for (const side of [-1, 1]) for (const aim of aims) for (const next of aims) {
     const sample = (phase, flank) => {
@@ -1265,7 +1252,6 @@ test("wheeling cuts carry blade velocity through each shoulder and settle after 
 });
 
 test("all four wheels build speed into contact without rushing the whole pass", async () => {
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   for (const side of [-1, 1]) for (const arc of ["rising", "falling"]) for (const hz of [30, 60, 120]) {
     const wheel = new WheelingStroke(0, arc === "rising" ? 1 : 0, side);
     const blade = () => wheel.blade(new Vector3(), side, 2.16, .94);
@@ -1290,7 +1276,6 @@ test("all four wheels build speed into contact without rushing the whole pass", 
 const spinEdge = 125 * Math.PI / 180;
 const rearAims = [-spinEdge, Math.PI, spinEdge];
 test("default rear strikes turn onto the aim and repeated presses return from that stance",async()=>{
-  const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
   for(const side of [-1,1])for(const offset of rearAims)for(const hz of [30,60,120]){
     const start=-side*2.6, target=start+offset;
     const wheel=new WheelingStroke(start,target,side);
@@ -1315,9 +1300,7 @@ test("default rear strikes turn onto the aim and repeated presses return from th
 
 test("default rear strikes sweep the posed blade through the target only after the passing step",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const { WheelingStroke }=await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps }=await server.ssrLoadModule("/src/slashSteps.ts");
-  const { BladeTurn, cutProgress, swordContactInterval }=await server.ssrLoadModule("/src/motion.ts");
+  const { cutProgress, swordContactInterval }=await server.ssrLoadModule("/src/motion.ts");
   const { BladeSweepPath, SwordHitbox }=await server.ssrLoadModule("/src/swordHitbox.ts");
   const hero=new Figure(false,0), boots=hero.feet.map(f=>f.node);
   t.after(()=>hero.dispose());
@@ -1328,7 +1311,7 @@ test("default rear strikes sweep the posed blade through the target only after t
     const dt=1/60,forward=new Vector3(-Math.sin(aim),0,-Math.cos(aim));
     hero.root.rotation.y=0;
     hero.root.position.set(0,0,0);
-    hero.animate(0,0,-1,side,0,gait);
+    hero.animate(0,0,-1,side,0,moving(gait));
     slash.begin(boots,0,0,side);
     Object.assign(gait,{wheel,slash,bladeTurn});
     let hit=false,opening=0,turning=false;
@@ -1344,7 +1327,7 @@ test("default rear strikes sweep the posed blade through the target only after t
       hero.root.position.addScaledVector(forward,(cutProgress(wheel.phase)-cutProgress(prev))*slash.passDistance(0));
       slash.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight,wheel);
       gait.spin=Math.max(-1,Math.min(1,wheel.yawRate/7));
-      hero.animate(i*dt,0,wheel.phase,side,0,gait);
+      hero.animate(i*dt,0,wheel.phase,side,0,moving(gait));
       hero.bladeHeel.updateWorldMatrix(true,false);
       const grip=hero.palmAt(1,new Vector3()), support=hero.palmAt(0,new Vector3());
       const onHilt=hero.weapon.node.worldToLocal(support.clone());
@@ -1384,8 +1367,6 @@ test("default rear strikes sweep the posed blade through the target only after t
 });
 
 test("the Footwork comparison transfers weight and completes one revolution", async () => {
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   for (const side of [-1, 1]) for (const offset of rearAims) for (const hz of [30, 60, 120]) {
     const facing = -side * 2.6, target = facing + offset;
     const root = new Object3D(), boots = [new Object3D(), new Object3D()];
@@ -1433,9 +1414,6 @@ test("the Footwork comparison transfers weight and completes one revolution", as
 
 test("the Footwork comparison sweeps the target at belt height while spinning", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  const { BladeTurn } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node), dt = 1/60;
   t.after(() => hero.dispose());
   for (const side of [-1, 1]) for (const aim of rearAims) for (const graft of [false, true]) {
@@ -1443,7 +1421,7 @@ test("the Footwork comparison sweeps the target at belt height while spinning", 
     const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
     hero.setSwordPoint(graft);
     hero.root.rotation.y = 0;
-    hero.animate(0, 0, -1, side, 0, gait);
+    hero.animate(0, 0, -1, side, 0,moving(gait));
     slash.begin(boots, 0, 0, side);
     Object.assign(gait, { wheel, slash, bladeTurn });
     let closest = Infinity, crossingSpeed = 0;
@@ -1455,7 +1433,7 @@ test("the Footwork comparison sweeps the target at belt height while spinning", 
       hero.root.rotation.y = wheel.facing;
       slash.updatePivot(hero.root, dt, Math.abs(wheel.yawRate) > .3, wheel.handWeight, wheel);
       gait.spin = wheel.yawRate / 7;
-      hero.animate(i * dt, 0, wheel.phase, side, 0, gait);
+      hero.animate(i * dt, 0, wheel.phase, side, 0,moving(gait));
       const tip = hero.bladeTip.getWorldPosition(new Vector3());
       assert.ok(tip.y > 0, "the sweep clipped the ground");
       for (const hand of [0, 1]) {
@@ -1476,7 +1454,6 @@ test("the Footwork comparison sweeps the target at belt height while spinning", 
 
 test("the wheeling blade crosses the requested bearing from either guard, including after a drag", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
   const dt = 1/120;
@@ -1488,7 +1465,7 @@ test("the wheeling blade crosses the requested bearing from either guard, includ
       if (drag && frame === 32) wheel.steer(heading - .42);
       wheel.advance(dt, 0, 0);
       hero.root.rotation.y = wheel.facing;
-      hero.animate(frame * dt, 0, wheel.phase, side, 0, gait);
+      hero.animate(frame * dt, 0, wheel.phase, side, 0,moving(gait));
       if (wheel.phase >= .49 && wheel.phase <= .61) {
         const tip = hero.bladeTip.getWorldPosition(new Vector3()).sub(hero.root.position);
         const error = Math.atan2(-tip.x, -tip.z) - heading;
@@ -1501,15 +1478,13 @@ test("the wheeling blade crosses the requested bearing from either guard, includ
 
 test("linked wheels reverse the visible sweep without resetting the body between passes", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  const { BladeTurn, cutProgress } = await server.ssrLoadModule("/src/motion.ts");
+  const { cutProgress } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node);
   t.after(() => hero.dispose());
   const wheel = new WheelingStroke(0, 0, 1);
   const slash = new SlashSteps(), bladeTurn = new BladeTurn();
   const gait = { phase: 0, lean: 0, carry: 0, brace: 0 };
-  hero.animate(0, 0, -1, 1, 0, gait);
+  hero.animate(0, 0, -1, 1, 0,moving(gait));
   slash.begin(boots, 0, 0, 1);
   Object.assign(gait, { wheel, slash, bladeTurn });
   const crossings = [];
@@ -1525,7 +1500,7 @@ test("linked wheels reverse the visible sweep without resetting the body between
     if (pass !== wheel.pass) slash.begin(boots, 0, 0, side, true);
     hero.root.position.z -= slash.passDistance(0) * (cutProgress(wheel.phase) - cutProgress(pass === wheel.pass ? phase : 0));
     time += dt;
-    hero.animate(time, 0, wheel.phase, side, 0, gait);
+    hero.animate(time, 0, wheel.phase, side, 0,moving(gait));
     const tip = hero.bladeTip.getWorldPosition(new Vector3()).sub(hero.root.position);
     if (tip.z < -1 && lastX * tip.x < 0) crossings.push(Math.sign(tip.x));
     lastX = tip.x;
@@ -1558,7 +1533,6 @@ test("linked wheels reverse the visible sweep without resetting the body between
 });
 
 test("a slowing wheel finishes the airborne step after the cursor stops", async () => {
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   const root = new Object3D(), boots = [new Object3D(), new Object3D()];
   for (const [i, boot] of boots.entries()) {
     boot.position.set(i ? .2 : -.2, .08, 0);
@@ -1568,7 +1542,7 @@ test("a slowing wheel finishes the airborne step after the cursor stops", async 
     const steps = new SlashSteps();
     root.rotation.y = 0;
     steps.begin(boots, 0, 0, direction);
-    steps.beginPivot(root, boots, direction, { turnArc: 0 });
+    steps.beginPivot(root, boots, direction, new WheelingStroke(0, 0, 1));
     let touchdown = false;
     for (let tick = 0; tick < 100; tick++) {
       if (tick < 25) root.rotation.y += direction * .04;
@@ -1584,13 +1558,12 @@ test("a slowing wheel finishes the airborne step after the cursor stops", async 
 });
 
 test("continuing to sprint after a wheel hands the feet back to the running stride", async () => {
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   for (const hz of [30, 60, 120]) {
     const root = new Object3D(), boots = [new Object3D(), new Object3D()];
     root.add(...boots);
     const steps = new SlashSteps();
     steps.begin(boots, 0, 7.5, 1);
-    steps.beginPivot(root, boots, 1, { turnArc: 0 });
+    steps.beginPivot(root, boots, 1, new WheelingStroke(0, 0, 1));
     for (let tick = 0; tick < hz; tick++) {
       const turning = tick < hz / 3;
       root.position.z -= 7.5 / hz;
@@ -1604,9 +1577,6 @@ test("continuing to sprint after a wheel hands the feet back to the running stri
 
 test("the upward wheel inverts during a planted turn and rises clear of the ground with either blade", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  const { BladeTurn } = await server.ssrLoadModule("/src/motion.ts");
   const { greatsword } = await server.ssrLoadModule("/src/greatsword.ts");
   const hero = new Figure(false, 0), boots = hero.feet.map(foot => foot.node), dt = 1/120;
   t.after(() => hero.dispose());
@@ -1616,7 +1586,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
     const wheel = new WheelingStroke(0, -.56 * Math.PI, 1);
     const steps = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = { phase: 0, lean: .42 * speed, bank: 0, travelAngle: 0, carry: 0, brace: speed };
-    hero.animate(0, speed, -1, 1, 0, gait);
+    hero.animate(0, speed, -1, 1, 0,moving(gait));
     Object.assign(gait, { wheel, slash: steps, bladeTurn });
     steps.begin(boots, 0, speed * 7.5, 1);
     let lastGrip, raisedDuringTurn = 0, low = Infinity, crossedHigh = -Infinity, transfers = 0;
@@ -1638,7 +1608,7 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
       gait.spin = wheel.yawRate / 7;
       gait.phase += .09 * speed;
       gait.travelAngle = -wheel.facing;
-      hero.animate(i * dt, speed, wheel.phase, side, 0, gait);
+      hero.animate(i * dt, speed, wheel.phase, side, 0,moving(gait));
       const grip = hero.palmAt(1, new Vector3()), tip = hero.bladeTip.getWorldPosition(new Vector3());
       const support = hero.palmAt(0, new Vector3());
       const pointOnHilt = y => hero.weapon.node.localToWorld(new Vector3(0, y, 0));
@@ -1678,7 +1648,6 @@ test("the upward wheel inverts during a planted turn and rises clear of the grou
 
 test("all four wheeling cuts present a cutting edge through the front of a moving turn", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
   for (const hz of [30, 60, 120]) for (const graft of [false, true]) for (const arc of ["rising", "falling"]) {
@@ -1695,7 +1664,7 @@ test("all four wheeling cuts present a cutting edge through the front of a movin
       hero.root.position.z -= 4 / hz;
       hero.root.rotation.y = wheel.facing;
       gait.phase += 8 / hz;
-      hero.animate(tick / hz, .8, wheel.phase, wheel.pass ? -1 : 1, 0, gait);
+      hero.animate(tick / hz, .8, wheel.phase, wheel.pass ? -1 : 1, 0,moving(gait));
       const weapon = hero.weapon.node;
       const sample = weapon.localToWorld(new Vector3(0, .72 * hero.bladeTip.position.y, 0));
       const orientation = weapon.getWorldQuaternion(new Quaternion());
@@ -1718,8 +1687,6 @@ test("all four wheeling cuts present a cutting edge through the front of a movin
 
 test("a moving guard can strafe and retreat without reversing the boots or crossing knees", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   const { combatCadence, recoverFacing, sprintSpeed, stepFrequency } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
@@ -1751,7 +1718,7 @@ test("a moving guard can strafe and retreat without reversing the boots or cross
       gait.strideScale = 1/cadence;
       gait.lean = .42*speed;
       if (speed) gait.phase += dt * cadence * stepFrequency(speed);
-      hero.animate(frame*dt,speed,active ? wheel.phase : -1,active ? dir : -dir,0,gait);
+      hero.animate(frame*dt,speed,active ? wheel.phase : -1,active ? dir : -dir,0,moving(gait));
       const belt = forward(hip), right = new Vector3(-belt.z,0,belt.x);
       assert.ok(belt.angleTo(forward(hero.spine.node)) < 1, "waist over-rotated");
       for (const pair of [boots, hero.shins.map(b=>b.node)]) {
@@ -1772,8 +1739,6 @@ test("a moving guard can strafe and retreat without reversing the boots or cross
 
 test("a short linked redirect lands its positioning step and carries the plant through the next pass", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
   const { cutProgress } = await server.ssrLoadModule("/src/motion.ts");
   const hero = new Figure(false,0), boots = hero.feet.map(b => b.node);
   t.after(() => hero.dispose());
@@ -1803,7 +1768,7 @@ test("a short linked redirect lands its positioning step and carries the plant t
       hero.root.translateZ(-advance);
       steps.updatePivot(hero.root,dt,Math.abs(wheel.yawRate)>.3,wheel.handWeight, wheel);
       gait.spin = wheel.yawRate / 7;
-      hero.animate(i*dt,0,wheel.phase,side,0,gait);
+      hero.animate(i*dt,0,wheel.phase,side,0,moving(gait));
       if (steps.pivotWeight>.5) {
         const feet=steps.pivotFeet;
         if (pose(boots[1-feet.support]).y > .14) raised=true;
@@ -1822,14 +1787,15 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
   const monkey = new Figure(true, monkeyForm), goat = new Figure(true, 2);
   t.after(() => { monkey.dispose(); goat.dispose(); });
-  const target = figure => ({ at: figure.root.position, pose: () => figure });
-  const origin = new Vector3(), low = target(monkey), tall = target(goat);
-  const aim = (...targets) => verticalAim(origin, 0, 3.45, targets);
+  const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
+  const beasts = [monkey, goat], low = 0, tall = 1, origin = new Vector3();
+  const place = i => beasts[i].root.position, skull = i => headCenter(beasts[i].animal, new Vector3()).y;
+  const aim = (...targets) => verticalAim(origin, 0, 3.45, targets, place, skull);
   monkey.root.position.set(0, 0, -2);
   monkey.animate(0, 0, -1, 1, 0);
   const standing = aim(low);
   assert.ok(standing > .9);
-  monkey.throwPhase = .17;
+  monkey.act.throwPhase = .17;
   monkey.animate(0, 0, .17, 1, 0);
   assert.ok(aim(low) > standing + .15);
   goat.root.position.set(0, 0, -2.1);
@@ -1841,31 +1807,31 @@ test("vertical aim follows the intended target's posed head and ignores the flan
   assert.equal(aim(low), 0);
   monkey.root.position.set(0, 0, 2);
   assert.equal(aim(low), 0);
-  assert.ok(verticalAim(origin, Math.PI, 3.45, [low]) > 1);
+  assert.ok(verticalAim(origin, Math.PI, 3.45, [low], place, skull) > 1);
 });
 
 test("both falling cuts lower the actual steel through standing and scooping monkeys", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { verticalAim } = await server.ssrLoadModule("/src/verticalAim.ts");
   const { monkeyForm } = await server.ssrLoadModule("/src/bestiary.ts");
-  const { WheelingStroke } = await server.ssrLoadModule("/src/wheelingStroke.ts");
-  const { SlashSteps } = await server.ssrLoadModule("/src/slashSteps.ts");
-  const { BladeTurn, cutProgress, swordContactInterval } = await server.ssrLoadModule("/src/motion.ts");
+  const { cutProgress, swordContactInterval } = await server.ssrLoadModule("/src/motion.ts");
   const { BladeSweepPath, SwordHitbox } = await server.ssrLoadModule("/src/swordHitbox.ts");
+  const { skinOf } = await server.ssrLoadModule("/src/skeleton.ts");
   const hero = new Figure(false, 0), monkey = new Figure(true, monkeyForm);
   t.after(() => { hero.dispose(); monkey.dispose(); });
   const path = new BladeSweepPath(), box = new SwordHitbox(), interval = new Vector2();
-  const dt = 1/60, targets = [{at: monkey.root.position, pose: () => monkey}];
+  const { headCenter } = await server.ssrLoadModule("/src/beastPose.ts");
+  const dt = 1/60, place = () => monkey.root.position, skull = () => headCenter(monkey.animal, new Vector3()).y;
   monkey.root.position.z = -2;
   monkey.root.rotation.y = Math.PI;
   for (const side of [-1, 1]) for (const pose of [-1, .17]) for (const enabled of [false, true]) {
-    monkey.throwPhase = pose;
+    monkey.act.throwPhase = pose;
     monkey.animate(0, 0, pose, 1, 0);
     monkey.root.updateMatrixWorld(true);
     const wheel = new WheelingStroke(0, 0, side), slash = new SlashSteps(), bladeTurn = new BladeTurn();
     const gait = {phase: 0, lean: 0, carry: 0, brace: 0, wheelGuard: true};
     hero.root.position.set(0, 0, 0);
-    hero.animate(0, 0, -1, side, 0, gait);
+    hero.animate(0, 0, -1, side, 0,moving(gait));
     slash.begin(hero.feet.map(f => f.node), 0, 0, side);
     Object.assign(gait, {wheel, slash, bladeTurn});
     let hit = false;
@@ -1874,14 +1840,14 @@ test("both falling cuts lower the actual steel through standing and scooping mon
       const prev = wheel.phase, from = hero.bladeHeel.matrixWorld.clone();
       bladeTurn.begin(from, dt, 0);
       wheel.advance(dt, 0, 0, 0);
-      if (enabled) wheel.aimHeight(verticalAim(hero.root.position, wheel.aimHeading, hero.restingBladeLength + 1.35, targets), dt);
+      if (enabled) wheel.aimHeight(verticalAim(hero.root.position, wheel.aimHeading, hero.restingBladeLength + 1.35, [1], place, skull), dt);
       hero.root.position.z -= (cutProgress(wheel.phase) - cutProgress(prev)) * slash.passDistance(0);
-      hero.animate(i * dt, 0, wheel.phase, side, 0, gait);
+      hero.animate(i * dt, 0, wheel.phase, side, 0,moving(gait));
       hero.bladeHeel.updateWorldMatrix(true, false);
       if (!swordContactInterval(prev, wheel.phase, undefined, interval)) continue;
       path.trace(from, hero.bladeHeel.matrixWorld, interval, dt, (a, b) => {
         box.sweep(a, b);
-        hit ||= monkey.bones.some(bone => box.skinContact(bone.node.children[0]));
+        hit ||= monkey.bones.some(bone => box.skinContact(surfaceOf(skinOf, bone.node.children[0])));
       });
     }
     assert.equal(hit, enabled, `side ${side} pose ${pose} enabled ${enabled}`);

@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import { pointStandZ } from "./greatsword";
 import { clothLength, clothZ } from "./rewardCanvas";
-import { choice, group, list, num, oneOf, struct, vec3 } from "./rules/columns";
+import { type Columns, list, maybeName, num, push, vec3, name } from "./rules/columns";
 import { step } from "./rules/time";
 import { groundY } from "./world";
 
@@ -57,60 +57,65 @@ const soilRise = (age: number, retreat = -1) => {
 // The opening shot is held until the soil travels past its first tremble.
 const stirsAt = (() => { let age = 0; while (soilRise(age) <= liftRattle) age += step; return age; })();
 
-export class KeeperVisit extends struct({
+export const keeperVisit = {
   at: vec3(), yaw: num(),
   // "victory" follows a boss, and "opening" holds the camera and the fighter.
-  arrival: choice("opening", "sharing", "victory"), waited: num(),
+  arrival: name("opening", "sharing", "victory"), waited: num(),
   age: num(), retreat: num(-1),
-  offers: list(group({ gift: choice(...giftIds), offset: num() }), 3), claimed: oneOf(...giftIds),
-}) {
-  // Nothing has moved yet: the victory has its moment first.
-  get waiting() { return this.arrival === "victory" && this.age === 0; }
-  get holdingOpeningShot() { return this.arrival === "opening" && this.age < stirsAt; }
-  get empty() { return this.offers.length === 0; }
-  get selectable() { return this.age >= offerReadyAt && this.retreat < 0 && !this.empty; }
-  get guiding() { return this.retreat < 0 && this.age > unpacking.placed - .31; }
-  get descending() { return this.retreat >= packing.descend; }
-  get finished() { return this.retreat >= packing.buried + .18; }
-  get soilRise() { return soilRise(this.age, this.retreat); }
+  offers: list({ gift: name(...giftIds), offset: num() }, 3), claimed: maybeName(...giftIds),
+};
+export type KeeperVisit = Columns<typeof keeperVisit>;
 
-  advance(dt: number, victoryPlaying: boolean) {
-    if (this.waiting) {
-      this.waited += dt;
-      const hold = victoryPlaying ? maxVictoryHold : victoryHold;
-      if (this.waited <= hold) return;
-      dt = Math.min(dt, this.waited - hold);
-    }
-    this.age += dt;
-    if (this.retreat >= 0) this.retreat += dt;
-    else if (this.empty && this.age > emptyRetreatAt) this.retreat = 0;
-  }
-  lay(gifts: readonly GiftId[]) {
-    this.offers.clear();
-    for (const [i, gift] of gifts.entries()) this.offers.push({ gift, offset: (i + .5 - gifts.length / 2) * 2.24 / gifts.length });
-  }
-  offer(gift: GiftId) { return this.offers.find(offer => offer.gift === gift); }
-  claim(gift: GiftId) {
-    if (!this.selectable || !this.offer(gift)) return false;
-    this.claimed = gift;
-    this.retreat = 0;
-    return true;
-  }
-  // Somebody has waited long enough. The keeper packs up without a choice.
-  withdraw() { if (this.selectable) this.retreat = 0; }
+// Nothing has moved yet: the victory has its moment first.
+export function liftWaiting(lift: KeeperVisit, e: number) { return lift.arrival.of(e) === "victory" && lift.age[e] === 0; }
+export function holdingOpeningShot(lift: KeeperVisit, e: number) { return lift.arrival.of(e) === "opening" && lift.age[e] < stirsAt; }
+export function liftEmpty(lift: KeeperVisit, e: number) { return lift.offers.count[e] === 0; }
+export function liftSelectable(lift: KeeperVisit, e: number) { return lift.age[e] >= offerReadyAt && lift.retreat[e] < 0 && !liftEmpty(lift, e); }
+export function liftGuiding(lift: KeeperVisit, e: number) { return lift.retreat[e] < 0 && lift.age[e] > unpacking.placed - .31; }
+export function liftDescending(lift: KeeperVisit, e: number) { return lift.retreat[e] >= packing.descend; }
+export function liftFinished(lift: KeeperVisit, e: number) { return lift.retreat[e] >= packing.buried + .18; }
 
-  // From the keeper's own frame, whose cloth lies towards +Z, to the field.
-  local(x: number, y: number, z: number, out = new Vector3()) {
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    return out.set(this.at.x + x * c + z * s, groundY + y, this.at.z - x * s + z * c);
+export function advanceLift(lift: KeeperVisit, e: number, dt: number, victoryPlaying: boolean) {
+  if (liftWaiting(lift, e)) {
+    lift.waited[e] += dt;
+    const hold = victoryPlaying ? maxVictoryHold : victoryHold;
+    if (lift.waited[e] <= hold) return;
+    dt = Math.min(dt, lift.waited[e] - hold);
   }
-  opening(out?: Vector3) { return this.local(0, 0, hatchZ, out); }
-  mark(gift: GiftId, offset: number, out?: Vector3) { return this.local(offset, .142, giftZ(gift), out); }
-  // Where a fighter stands to put it on.
-  stand(gift: GiftId, offset: number, out?: Vector3) {
-    return gift === "grafted-point" ? this.local(offset - .075, 0, pointStandZ, out) : this.local(offset + .12, 0, 1.51, out);
-  }
+  lift.age[e] += dt;
+  if (lift.retreat[e] >= 0) lift.retreat[e] += dt;
+  else if (liftEmpty(lift, e) && lift.age[e] > emptyRetreatAt) lift.retreat[e] = 0;
 }
+export function layGifts(lift: KeeperVisit, e: number, gifts: readonly GiftId[]) {
+  lift.offers.count[e] = 0;
+  for (const [i, gift] of gifts.entries()) push(lift.offers, e, { gift, offset: (i + .5 - gifts.length / 2) * 2.24 / gifts.length });
+}
+// Which of the offers it is, or -1.
+export function offerOf({ offers }: KeeperVisit, e: number, gift: GiftId) {
+  for (let k = e * offers.room, end = k + offers.count[e]; k < end; k++) if (offers.gift.of(k) === gift) return k;
+  return -1;
+}
+export function claimGift(lift: KeeperVisit, e: number, gift: GiftId) {
+  if (!liftSelectable(lift, e) || offerOf(lift, e, gift) < 0) return false;
+  lift.claimed.set(e, gift);
+  lift.retreat[e] = 0;
+  return true;
+}
+// Somebody has waited long enough. The keeper packs up without a choice.
+export function withdrawLift(lift: KeeperVisit, e: number) { if (liftSelectable(lift, e)) lift.retreat[e] = 0; }
+
+// From the keeper's own frame, whose cloth lies towards +Z, to the field.
+export function liftLocal(lift: KeeperVisit, e: number, x: number, y: number, z: number, out = new Vector3()) {
+  const c = Math.cos(lift.yaw[e]), s = Math.sin(lift.yaw[e]);
+  return out.set(lift.at.x[e] + x * c + z * s, groundY + y, lift.at.z[e] - x * s + z * c);
+}
+export function liftOpening(lift: KeeperVisit, e: number, out?: Vector3) { return liftLocal(lift, e, 0, 0, hatchZ, out); }
+export function giftMark(lift: KeeperVisit, e: number, gift: GiftId, offset: number, out?: Vector3) { return liftLocal(lift, e, offset, .142, giftZ(gift), out); }
+// Where a fighter stands to put it on.
+export function giftStand(lift: KeeperVisit, e: number, gift: GiftId, offset: number, out?: Vector3) {
+  return gift === "grafted-point" ? liftLocal(lift, e, offset - .075, 0, pointStandZ, out) : liftLocal(lift, e, offset + .12, 0, 1.51, out);
+}
+
 export const giftZ = (gift: GiftId) => gift === "grafted-point" ? .98 : 1.08;
 
 // ---- Putting a gift on

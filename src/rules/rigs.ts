@@ -1,15 +1,18 @@
 import { bestiary } from "../bestiary";
+import { collarSkin } from "../centipedeSculpt";
+import { skeletonOf } from "../rig";
 import { centipedeRig } from "./centipede";
-import { chimeraRig } from "./chimera";
-import { rigOf } from "./enemies";
-import { fighterIn } from "./fighter";
+import { chimeraRig } from "./chimeraPose";
+import { rigOf } from "./fighter";
+import { fighterAt } from "./schema";
 
-// Build every skeleton that a game can ask for. The first of each kind takes a
+// Carve every skin that a game can ask for. The first of each kind takes a
 // while, and nobody should have to wait for it in the middle of a fight.
 export function* buildRigs() {
-  yield fighterIn(0);
-  yield fighterIn(1);
-  for (let form = 0; form < bestiary.length; form++) yield rigOf(form);
-  yield chimeraRig();
-  yield centipedeRig();
+  yield rigOf(fighterAt(0));
+  yield rigOf(fighterAt(1));
+  for (let form = 0; form < bestiary.length; form++) for (const shape of skeletonOf(form).shapes) yield shape.skin;
+  for (const { skin } of chimeraRig().bones.joints) yield skin;
+  for (const { skin } of centipedeRig.bones.joints) yield skin;
+  yield collarSkin();
 }

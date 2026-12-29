@@ -318,30 +318,33 @@ test("a missing cadence falls back to a bar line without holding the next scene"
 
 test("both uninterrupted walk-ins put the battle downbeat at the end of the entrance",async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
-  const {Chimera}=await rules.load("/src/chimera.ts");
-  const {CentipedeBoss}=await rules.load("/src/centipede.ts");
-  for(const hz of [24,60])for(const Boss of [Chimera,CentipedeBoss]){
-    const lion=Boss===Chimera;
+  const {ChimeraEntrance,CentipedeEntrance,chimera,centipede,Position}=rules;
+  const lion={fixture:"chimera",raise:rules.raiseChimera,distance:-rules.chimeraEntryDistance,recall:rules.recallChimera,step:rules.stepChimera,
+    enters:()=>ChimeraEntrance.has(chimera),walks:rules.chimeraWalksIn,dismiss:rules.dismissChimera};
+  const elder={fixture:"centipede",raise:rules.raiseCentipede,distance:rules.centipedeEntryDistance,recall:rules.recallCentipede,step:rules.stepCentipede,
+    enters:()=>CentipedeEntrance.has(centipede),walks:rules.walkingIn,dismiss:rules.dismissCentipede};
+  for(const hz of [24,60])for(const boss of [lion,elder]){
     new rules.Game().enter();
     rules.setInputs([rules.idle()]);
-    rules.layRun({seed:1,players:1,fixture:lion ? "chimera" : "centipede"});
-    const boss=(lion ? rules.raiseChimera : rules.raiseCentipede)(new Vector3(),0,entranceSeconds);
-    const player=new Vector3(0,0,Boss.entryDistance*(lion ? -1 : 1));
+    rules.layRun({seed:1,players:1,fixture:boss.fixture});
+    boss.raise(new Vector3(),0,entranceSeconds);
+    const player=Position.at(rules.fighterAt(0));
     const {score,sounds,tick}=rig();
     try {
       score.follow("approach"); await flush(); tick(0);
       let frames=0;
-      while(boss.entrance && frames<10*hz){
+      while(boss.enters() && frames<10*hz){
         rules.setTime(rules.ticksPerSecond*(frames+1)/hz);
+        player.set(0,0,boss.distance);
+        rules.clearHits();
         boss.recall();
-        if(lion){boss.update(1/hz,player);boss.keep();}
-        else boss.update(1/hz,player,true);
-        if(!boss.walkingIn)score.follow("battle");
+        boss.step(1/hz);
+        if(!boss.walks())score.follow("battle");
         tick(++frames/hz);
       }
       assert.equal(sounds.at(-1).cue,"battle");
       assert.ok(Math.abs(frames/hz-sounds.at(-1).when)<2/hz);
-    } finally {(lion ? rules.dismissChimera : rules.dismissCentipede)();}
+    } finally {boss.dismiss();rules.clearHits();}
   }
 });
 

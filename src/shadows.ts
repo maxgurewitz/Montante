@@ -6,7 +6,7 @@ import type { DeathFX, Figure } from "./figures";
 import { reveal } from "./rehearsal";
 import { splatVertexShader } from "./splats";
 
-type Caster = {root: THREE.Group; bones: readonly {node: THREE.Object3D}[]};
+type Caster = {root: THREE.Object3D; bones: readonly {node: THREE.Object3D}[]};
 function casterMesh(node:THREE.Object3D):THREE.Mesh{
   return node instanceof THREE.Mesh ? node : node.children[0] as THREE.Mesh;
 }

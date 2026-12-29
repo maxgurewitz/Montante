@@ -1,14 +1,17 @@
 import { PartnerMarker } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
-import { livingCentipede } from "../rules/centipede";
-import { livingChimera } from "../rules/chimera";
-import { maxHealth, type Fighter } from "../rules/fighter";
+import { liftSelectable } from "../keeperVisit";
+import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
+import { chimeraHealth, chimeraLives, chimeraMaximum } from "../rules/chimera";
+import { missing } from "../rules/columns";
+import type { Entity } from "../rules/ecs";
+import { healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
 import { reviveReach } from "../rules/harm";
 import { held } from "../rules/presence";
-import { arena, Run, Wave } from "../rules/schema";
+import { arena, Away, BombBelt, Downed, Drawing, Gloves, GiftWalk, Lift, Position, Run, Wave, Whirling } from "../rules/schema";
 import { now } from "../rules/time";
 import { pistolStats } from "../wheellock";
-import { whirlwindCooldown } from "../whirlwind";
+import { glovesRemaining, whirlwindCooldown } from "../whirlwind";
 import type { FighterView } from "./fighterView";
 import type { Stage } from "./stage";
 
@@ -49,18 +52,18 @@ export class Hud {
 
   // The opponent whose life the bar at the bottom shows.
   get boss() {
-    const elder = livingCentipede(), rig = elder ?? livingChimera();
-    return rig && { name: elder ? "The Contankerous Centipede" : "The Hollow Chimera", health: rig.hp, maximum: rig.maximum };
+    if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
+    if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
   }
   // What a recording writes over the picture.
   get summary() {
     return { health: this.health || 0, maximum: maxHealth, wave: romans(Math.max(1, this.wave || 1)), kills: this.kills || 0, boss: this.boss };
   }
-  get tally() { return "Wave " + romans(Math.max(1, Wave.of(arena).number)) + " · " + Run.of(arena).kills + " slain"; }
+  get tally() { return "Wave " + romans(Math.max(1, Wave.number[arena])) + " · " + Run.kills[arena] + " slain"; }
 
-  draw(me: Fighter, locked: boolean) {
-    const { kills } = Run.of(arena), { number: wave } = Wave.of(arena), { stage: { flash, sound } } = this;
-    this.drawHealth(me);
+  draw(me: Entity, locked: boolean) {
+    const kills = Run.kills[arena], wave = Wave.number[arena], { stage: { flash, sound } } = this;
+    this.drawHealth(healthOf(me));
     if (kills !== this.kills) put(el("kills"), String(this.kills = kills).padStart(2, "0"));
     this.wave = wave;
     const { boss } = this;
@@ -74,7 +77,7 @@ export class Hud {
       el("boss-health").style.transform = `scaleX(${boss.health / boss.maximum})`;
     }
     this.drawCharges(me);
-    const cloaked = me.has("feather-cloak");
+    const cloaked = owns(me, "feather-cloak");
     if (cloaked !== this.cloaked) {
       this.cloaked = cloaked;
       sound.setCloak(cloaked);
@@ -82,7 +85,7 @@ export class Hud {
     }
     el("impact").style.opacity = String(flash);
   }
-  private drawHealth({ health }: Fighter) {
+  private drawHealth(health: number) {
     if (health === this.health) return;
     // A blow slides the bar. A refill is drawn at the pace of the game itself.
     this.fill.style.transitionDuration = health < this.health ? "" : "0s";
@@ -96,10 +99,11 @@ export class Hud {
   // ---- The rings that fill as a gift gets ready again
   private readonly rings = { bombs: el("bomb-charge"), whirlwind: el("whirlwind-charge"), pistol: el("pistol-charge") };
   private readonly fills = { bombs: "--bomb-fill", whirlwind: "--whirl-fill", pistol: "--pistol-fill" };
-  private drawCharges({ belt, gloves, whirl, pistol }: Fighter) {
-    this.ring("bombs", belt && belt.readyAt - now, bombCooldown);
-    this.ring("whirlwind", gloves?.remaining(now), whirlwindCooldown, !!whirl);
-    this.ring("pistol", pistol && !pistol.released && pistol.drawAt < Infinity ? Math.max(0, pistol.drawAt - now) : undefined, pistolStats.holdSeconds);
+  private drawCharges(f: Entity) {
+    const drawing = Drawing.has(f) && !Drawing.released[f] && Drawing.drawAt[f] < Infinity;
+    this.ring("bombs", BombBelt.has(f) ? BombBelt.readyAt[f] - now : undefined, bombCooldown);
+    this.ring("whirlwind", Gloves.has(f) ? glovesRemaining(Gloves, f, now) : undefined, whirlwindCooldown, Whirling.has(f));
+    this.ring("pistol", drawing ? Math.max(0, Drawing.drawAt[f] - now) : undefined, pistolStats.holdSeconds);
   }
   private ring(key: keyof typeof this.rings, remaining: number | undefined, duration: number, active = false) {
     const before = game.dataset[key], fill = this.fills[key];
@@ -133,25 +137,26 @@ export class Hud {
   hush() { this.entrance?.cancel(); }
 
   // ---- The partner
-  drawPartner(me: Fighter, mate: { f: Fighter; view: FighterView } | undefined, company: Company, gathering: boolean) {
-    const { stage: { camera, canvas } } = this, { name } = company, playing = Run.of(arena).stage === "playing";
-    this.marker.update(!mate || gathering || !playing || !mate.f.here ? undefined : { name, health: mate.f.health, down: !!mate.f.downed,
-      revival: mate.f.downed?.revival ?? 0, away: mate.f.away, livery: mate.view.livery, position: mate.view.at },
+  drawPartner(me: Entity, mate: { f: Entity; view: FighterView } | undefined, company: Company, gathering: boolean) {
+    const { stage: { camera, canvas } } = this, { name } = company, playing = Run.stage.of(arena) === "playing";
+    this.marker.update(!mate || gathering || !playing || !isHere(mate.f) ? undefined : { name, health: healthOf(mate.f), down: Downed.has(mate.f),
+      revival: Downed.has(mate.f) ? Downed.revival[mate.f] : 0, away: Away.has(mate.f), livery: mate.view.livery, position: mate.view.at },
     camera, canvas.clientWidth, canvas.clientHeight);
     this.say(company.offline ? "Connection lost. Reconnecting…" : playing && !gathering && mate ? this.news(me, mate.f, company) : "");
   }
-  private news(me: Fighter, mate: Fighter, { name }: Company) {
-    if (this.joined && !mate.here) this.leftUntil = this.stage.clock + 8;
-    this.joined = mate.here;
-    if (!me.here) return "The fight is under way. You join when the next wave begins.";
+  private news(me: Entity, mate: Entity, { name }: Company) {
+    const both = isHere(mate), down = Downed.has(me);
+    if (this.joined && !both) this.leftUntil = this.stage.clock + 8;
+    this.joined = both;
+    if (!isHere(me)) return "The fight is under way. You join when the next wave begins.";
     if (held()) return "Waiting for " + name + " to reconnect…";
-    if (!mate.here) return this.stage.clock < this.leftUntil ? name + " has left. They can return when the next wave begins." : "";
-    if (mate.away && !me.downed) return name + " lost connection. Reconnecting…";
-    if (me.downed) return me.downed.revival > .02 ? "Hold on…" : "You’re down. " + name + " can revive you by standing close.";
-    if (mate.downed) return me.at.distanceTo(mate.at) < reviveReach ? "Stay close…" : "Stand beside " + name + " to revive them.";
-    const { hurryAt } = Wave.of(arena), seconds = hurryAt === undefined ? Infinity : Math.ceil(hurryAt - now);
+    if (!both) return this.stage.clock < this.leftUntil ? name + " has left. They can return when the next wave begins." : "";
+    if (Away.has(mate) && !down) return name + " lost connection. Reconnecting…";
+    if (down) return Downed.revival[me] > .02 ? "Hold on…" : "You’re down. " + name + " can revive you by standing close.";
+    if (Downed.has(mate)) return Position.at(me).distanceTo(Position.at(mate)) < reviveReach ? "Stay close…" : "Stand beside " + name + " to revive them.";
+    const hurryAt = Wave.hurryAt[arena], seconds = missing(hurryAt) ? Infinity : Math.ceil(hurryAt - now), visit = liftOf(me);
     if (seconds > 25) return "";
-    return me.lift?.selectable && !me.giftWalk ? name + " has chosen. The keeper leaves in " + seconds + "."
+    return Lift.has(visit) && liftSelectable(Lift, visit) && !GiftWalk.has(me) ? name + " has chosen. The keeper leaves in " + seconds + "."
       : name + " is still choosing · " + seconds;
   }
   private say(text: string) {

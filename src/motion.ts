@@ -1,11 +1,11 @@
-import { MathUtils, Vector2, Vector3, type Quaternion, type Matrix4 } from "three";
+import { MathUtils, type Matrix4, type Quaternion, Vector2, Vector3 } from "three";
 import type { SwingRedirect } from "./swingRedirect";
 import type { WheelingStroke } from "./wheelingStroke";
 import type { SlashSteps } from "./slashSteps";
 import type { Whirlwind } from "./whirlwind";
 import type { WhirlwindEntry } from "./whirlwindEntry";
 import type { DressingPose } from "./rewardFitting";
-import { flag, num, struct, tiny, vec2, vec3 } from "./rules/columns";
+import { type Columns, flag, num, tiny, vec2, vec3 } from "./rules/columns";
 
 export const sprintSpeed = 7.5;
 export const wingedSprintSpeed = 13.125;
@@ -27,36 +27,38 @@ export function slashDrivePhase(phase: number) {
 
 // Measure the blade after body turning, in world space. A single budget for
 // azimuth and elevation also bounds the angle between successive 3D directions.
-export class BladeTurn extends struct({
+export const bladeTurn = {
   previous: vec3(), velocity: vec2(), rightGuard: vec2(2.16, .94),
   bodyRate: num(), seconds: num(), facing: num(), limited: flag(),
-}) {
-  begin(heel: Matrix4, seconds: number, facing = 0) {
-    this.previous.set(0, 1, 0).transformDirection(heel);
-    this.seconds = seconds;
-    this.facing = facing;
-  }
+};
+export type BladeTurn = Columns<typeof bladeTurn>;
 
-  apply(blade: Vector3, bodyYaw: number, speedLimit: number) {
-    const start = this.previous;
-    const yaw = Math.atan2(start.x, -start.z);
-    const pitch = Math.atan2(start.y, Math.hypot(start.x, start.z));
-    const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
-    const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
-    const travel = Math.hypot(turn, tilt);
-    const budget = speedLimit * this.seconds;
-    this.limited = travel > budget;
-    const share = this.limited ? budget / travel : 1;
-    if (this.seconds > 0) {
-      this.velocity.set(turn, tilt).multiplyScalar(share / this.seconds);
-      this.bodyRate = signedTurn(this.facing, bodyYaw) / this.seconds;
-    }
-    if (!this.limited) return;
-    const localYaw = yaw + turn * share + bodyYaw;
-    const elevation = pitch + tilt * share;
-    blade.set(Math.sin(localYaw) * Math.cos(elevation), Math.sin(elevation), -Math.cos(localYaw) * Math.cos(elevation));
-  }
+export function beginBladeTurn(edge: BladeTurn, e: number, heel: Matrix4, seconds: number, facing = 0) {
+  edge.previous.at(e).set(0, 1, 0).transformDirection(heel);
+  edge.seconds[e] = seconds;
+  edge.facing[e] = facing;
 }
+
+export function applyBladeTurn(edge: BladeTurn, e: number, blade: Vector3, bodyYaw: number, speedLimit: number) {
+  const start = edge.previous.at(e);
+  const yaw = Math.atan2(start.x, -start.z);
+  const pitch = Math.atan2(start.y, Math.hypot(start.x, start.z));
+  const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
+  const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
+  const travel = Math.hypot(turn, tilt);
+  const budget = speedLimit * edge.seconds[e];
+  edge.limited[e] = Number(travel > budget);
+  const share = edge.limited[e] ? budget / travel : 1;
+  if (edge.seconds[e] > 0) {
+    edge.velocity.at(e).set(turn, tilt).multiplyScalar(share / edge.seconds[e]);
+    edge.bodyRate[e] = signedTurn(edge.facing[e], bodyYaw) / edge.seconds[e];
+  }
+  if (!edge.limited[e]) return;
+  const localYaw = yaw + turn * share + bodyYaw;
+  const elevation = pitch + tilt * share;
+  blade.set(Math.sin(localYaw) * Math.cos(elevation), Math.sin(elevation), -Math.cos(localYaw) * Math.cos(elevation));
+}
+
 
 // Clip this physics step to the part of the animation that carries the edge
 // through the target. A cancelled windup travels backwards and has no cut.
@@ -96,39 +98,41 @@ function skidFrom(speed: number, heading: number, change: number, winged: boolea
   if (skid) return { ...skid, entrySpeed: speed, entryHeading: heading, sign: Math.sign(change) };
 }
 
-export class SkidApproach extends struct({ speed: num(), heading: num(), expires: num(-Infinity) }) {
-  reset() { this.expires = -Infinity; }
+export const skidApproach = { speed: num(), heading: num(), expires: num(-Infinity) };
+export type SkidApproach = Columns<typeof skidApproach>;
 
-  update(now: number, velocity: Vector2, input: Vector2, winged: boolean) {
-    const speed = velocity.length();
-    const top = winged ? wingedSprintSpeed : sprintSpeed;
-    if (speed < 0.5 * sprintSpeed) {
-      this.reset();
-      return;
-    }
-    const pressure = input.length();
-    if (pressure <= 0.35) return;
+export function resetSkid(skid: SkidApproach, e: number) { skid.expires[e] = -Infinity; }
 
-    const heading = Math.atan2(-velocity.x, -velocity.y);
-    const aim = Math.atan2(-input.x, -input.y);
-    const change = signedTurn(heading, aim);
-    // Steering has already slowed and redirected the runner by the time a
-    // thumb sweeps around the rim or crosses the center of the stick.
-    const recent = now <= this.expires
-      ? skidFrom(this.speed, this.heading, signedTurn(this.heading, aim), winged)
-      : undefined;
-    const skid = recent ?? skidFrom(speed, heading, change, winged);
-    if (skid) {
-      this.reset();
-      return skid;
-    }
-    if (Math.abs(change) < 0.28 && pressure * top >= speed - 0.06) {
-      this.speed = speed;
-      this.heading = heading;
-      this.expires = now + 0.3;
-    }
+export function updateSkid(skid: SkidApproach, e: number, now: number, velocity: Vector2, input: Vector2, winged: boolean) {
+  const speed = velocity.length();
+  const top = winged ? wingedSprintSpeed : sprintSpeed;
+  if (speed < 0.5 * sprintSpeed) {
+    resetSkid(skid, e);
+    return;
+  }
+  const pressure = input.length();
+  if (pressure <= 0.35) return;
+
+  const heading = Math.atan2(-velocity.x, -velocity.y);
+  const aim = Math.atan2(-input.x, -input.y);
+  const change = signedTurn(heading, aim);
+  // Steering has already slowed and redirected the runner by the time a
+  // thumb sweeps around the rim or crosses the center of the stick.
+  const recent = now <= skid.expires[e]
+    ? skidFrom(skid.speed[e], skid.heading[e], signedTurn(skid.heading[e], aim), winged)
+    : undefined;
+  const slip = recent ?? skidFrom(speed, heading, change, winged);
+  if (slip) {
+    resetSkid(skid, e);
+    return slip;
+  }
+  if (Math.abs(change) < 0.28 && pressure * top >= speed - 0.06) {
+    skid.speed[e] = speed;
+    skid.heading[e] = heading;
+    skid.expires[e] = now + 0.3;
   }
 }
+
 
 // The velocity vector keeps its heading through a plant or skid. A reversal
 // first spends the old momentum, then accelerates on the new heading.
@@ -190,7 +194,14 @@ const backstepArc = { aim: Math.PI / 10, reach: Math.PI / 3 };
 export function armArc(move: RunPose["special"]) {
   return move === "backSlam" ? backstepArc : undefined;
 }
+// Animals of a kind breathe and step out of time with each other.
+export const rhythmOf = (variant: number) => {
+  const seed = (Math.floor(variant) * 7919 + 975) >>> 0;
+  return ((Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296 * 2 * Math.PI;
+};
 export interface RunPose {
+  // The row that every stroke, step and entry below is in.
+  e?: number;
   slash?: SlashSteps;
   wheel?: WheelingStroke;
   wheelGuard?: boolean;
@@ -304,35 +315,37 @@ export function runningFoot(cycle: number, speed: number) {
 }
 
 const rageRates = [1.10, 1.16, 1.23, 1.30] as const;
-export class BerserkerArmbands extends struct({
+export const berserkerArmbands = {
   damage: num(), tier: tiny(), announced: tiny(), nextCry: num(-Infinity), expiresAt: num(-Infinity),
-}) {
-  takeHit(now: number, lostVitality: number) {
-    if (!(lostVitality > 0)) return;
-    if (now >= this.expiresAt) this.damage = this.announced = 0;
-    this.damage = Math.min(45, this.damage + lostVitality);
-    this.tier = Math.floor(this.damage / 15);
-    this.expiresAt = now + 10;
-  }
+};
+export type BerserkerArmbands = Columns<typeof berserkerArmbands>;
 
-  attackRate(now: number) { return rageRates[now < this.expiresAt ? this.tier : 0]; }
-
-  // A heavy hit can cross two thresholds at once. Give each cry its own beat
-  // while granting the full attack rate on the hit itself.
-  takeTierCue(now: number) {
-    if (now >= this.expiresAt || now < this.nextCry || this.announced >= this.tier) return;
-    const tier = ++this.announced as 1 | 2 | 3;
-    this.nextCry = now + this.beat;
-    return tier;
-  }
-  private get beat() { return this.announced === 1 ? .85 : 1.40; }
-  // How far the body leans into the latest cry.
-  effort(now: number) {
-    if (!this.announced) return 0;
-    const age = now - (this.nextCry - this.beat), duration = .35 + .19 * this.announced;
-    return MathUtils.smoothstep(age, 0, .075) * (1 - MathUtils.smootherstep(age, duration * .40, duration));
-  }
+export function feedRage(rage: BerserkerArmbands, e: number, now: number, lostVitality: number) {
+  if (!(lostVitality > 0)) return;
+  if (now >= rage.expiresAt[e]) rage.damage[e] = rage.announced[e] = 0;
+  rage.damage[e] = Math.min(45, rage.damage[e] + lostVitality);
+  rage.tier[e] = Math.floor(rage.damage[e] / 15);
+  rage.expiresAt[e] = now + 10;
 }
+
+export function rageAttackRate(rage: BerserkerArmbands, e: number, now: number) { return rageRates[now < rage.expiresAt[e] ? rage.tier[e] : 0]; }
+
+// A heavy hit can cross two thresholds at once. Give each cry its own beat
+// while granting the full attack rate on the hit itself.
+export function takeRageCue(rage: BerserkerArmbands, e: number, now: number) {
+  if (now >= rage.expiresAt[e] || now < rage.nextCry[e] || rage.announced[e] >= rage.tier[e]) return;
+  const tier = ++rage.announced[e] as 1 | 2 | 3;
+  rage.nextCry[e] = now + rageBeat(rage, e);
+  return tier;
+}
+function rageBeat(rage: BerserkerArmbands, e: number) { return rage.announced[e] === 1 ? .85 : 1.40; }
+// How far the body leans into the latest cry.
+export function rageEffort(rage: BerserkerArmbands, e: number, now: number) {
+  if (!rage.announced[e]) return 0;
+  const age = now - (rage.nextCry[e] - rageBeat(rage, e)), duration = .35 + .19 * rage.announced[e];
+  return MathUtils.smoothstep(age, 0, .075) * (1 - MathUtils.smootherstep(age, duration * .40, duration));
+}
+
 
 export function swingTiming(speed: number, alignment: number) {
   const carry = speed * Math.max(0, alignment);
@@ -348,7 +361,7 @@ export function swingTiming(speed: number, alignment: number) {
 }
 export function swingPhase(
   time: number,
-  timing: ReturnType<typeof swingTiming>,
+  timing: Pick<ReturnType<typeof swingTiming>, "windup" | "cut" | "follow">,
 ) {
   if (time < timing.windup) return (cutStart * time) / timing.windup;
   time -= timing.windup;

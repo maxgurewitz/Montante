@@ -11,13 +11,14 @@ function hit(swing,weight) {
   new rules.Game().enter();
   rules.setInputs([rules.idle()]);
   rules.layRun({seed:1,players:1,fixture:"chimera"});
-  const f=rules.fighterIn(0);
-  f.at.set(0,0,0);
-  f.velocity.set(1,0);
-  f.health=50;
-  f.swing=swing;
-  assert.ok(rules.hurtFighter(f,1,new Vector3(0,0,1),0,{strength:1,weight}),"the blow did not land");
-  return {swing:f.swing,unwinding:f.unwinding,stagger:f.stagger && {heavy:f.heavy}};
+  const f=rules.fighterAt(0);
+  rules.Position.at(f).set(0,0,0);
+  rules.Runner.velocity.at(f).set(1,0);
+  rules.Health.left[f]=50;
+  rules.setSwing(f,swing);
+  rules.wound(f,1,new Vector3(0,0,1),0,{strength:1,weight});
+  assert.ok(rules.healthOf(f)<50,"the blow did not land");
+  return {swing:rules.swingOf(f),unwinding:rules.isUnwinding(f),stagger:rules.Staggered.has(f) && {heavy:rules.HeavySteps.has(f)}};
 }
 
 test("light hits stagger the fighter without stopping a sword swing",()=>{

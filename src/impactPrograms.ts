@@ -11,7 +11,7 @@ type Uniforms = T.ShaderMaterial["uniforms"];
 
 // Severing uses the full surface. Standing creatures can also draw a
 // reduced mesh with its own buffers and a different joint material.
-export function creatureSurfaces(bones: readonly { node: T.Group }[]) {
+export function creatureSurfaces(bones: readonly { readonly node: T.Object3D }[]) {
   const meshes: T.Mesh[] = [];
   for (const { node } of bones) {
     const surface = node.children[0] as T.Mesh;

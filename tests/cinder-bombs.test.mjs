@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { after, before, mock, test } from "node:test";
+import { after, before, test } from "node:test";
 import { BufferGeometry, Float32BufferAttribute, Group, Mesh, Sphere, Vector3 } from "three";
+import { surfaceOf } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-let rules, bombs, groundY, FighterView;
+let rules, bombs, groundY, FighterView, skinOf;
 before(async () => {
   rules=await openRules();
   for(const name of ["arsenal","enemies"])Object.assign(rules,await rules.load(`/src/rules/${name}.ts`));
   bombs=await rules.load("/src/cinderBombs.ts");
   ({groundY}=await rules.load("/src/world.ts"));
+  ({skinOf}=await rules.load("/src/skeleton.ts"));
   ({FighterView}=await rules.load("/src/view/fighterView.ts"));
 });
 after(async()=>{ await rules?.close(); });
@@ -19,14 +21,16 @@ const standing=new Map([[0,-1831565813],[.25,951241320],[.5,-121563218],[.75,485
 // Every roll shows what `random` says while `play` runs.
 function withDice(random,play){
   if(!random)return play();
-  const {Luck}=rules, luckOf=Luck.of.bind(Luck);
-  const loaded=mock.method(Luck,"of",e=>{
-    const luck=luckOf(e), wanted=random();
-    assert.ok(standing.has(wanted));
-    luck.state=standing.get(wanted);
-    return luck;
-  }).mock;
-  try{return play();}finally{loaded.restore();}
+  const {Luck}=rules, {state}=Luck;
+  Luck.state=new Proxy(state,{
+    get(){
+      const wanted=random();
+      assert.ok(standing.has(wanted));
+      return standing.get(wanted);
+    },
+    set(cells,e,value){cells[e]=value;return true;},
+  });
+  try{return play();}finally{Luck.state=state;}
 }
 
 // The first fighter's bombs. The rules throw them and let them land, and after
@@ -37,14 +41,14 @@ class Kit{
   now=0;
   // Where the hero's fist is.
   palm=new Vector3();
-  constructor(player=new Vector3()){this.reset();this.f.at.copy(player);}
+  constructor(player=new Vector3()){this.reset();rules.Position.at(this.f).copy(player);}
   // Another run begins. Outside of a fixture it is the campaign.
   reset(fixture){
     new rules.Game().enter();
     rules.setInputs([rules.idle()]);
     rules.layRun({seed:5,players:1,fixture,gifts:["cinder-bombs"]});
-    this.f=rules.fighterIn(0);
-    this.f.at.set(0,0,0);
+    this.f=rules.fighterAt(0);
+    rules.Position.at(this.f).set(0,0,0);
     this.drawn.reset(this.blast);
   }
   get blast(){return rules.blast();}
@@ -56,12 +60,13 @@ class Kit{
     return targets.map(({position,velocity})=>{
       const e=rules.addEnemy(2,position.x,position.z);
       assert.ok(e);
-      if(velocity)rules.Velocity.of(e).of.copy(velocity);
+      if(velocity)rules.Velocity.at(e).copy(velocity);
       return e;
     });
   }
-  remaining(now){return Math.max(0,this.f.belt.readyAt-now);}
-  throwPose(now,windupPhase){return bombs.throwPose(now,windupPhase,this.f.belt);}
+  get belt(){const {readyAt,thrownAt}=rules.BombBelt;return {readyAt:readyAt[this.f],thrownAt:thrownAt[this.f]};}
+  remaining(now){return Math.max(0,this.belt.readyAt-now);}
+  throwPose(now,windupPhase){return bombs.throwPose(now,windupPhase,this.belt);}
   windUp(yaw,now){
     this.at(now);
     rules.startBombCast(this.f,1,yaw);
@@ -70,17 +75,18 @@ class Kit{
   // Returns whether the volley left the hand.
   release(palm,yaw,now,strike=1,random){
     this.windUp(yaw,now);
-    rules.Run.of(rules.arena).strikes=strike-1;
+    rules.Run.strikes[rules.arena]=strike-1;
     this.hear(()=>withDice(random,()=>rules.releaseBombCast(this.f,palm)));
     this.draw(0);
-    return this.f.bombCast.released;
+    return rules.BombCast.released[this.f]===1;
   }
   endCast(){rules.clearBombCast(this.f);}
   update(dt,impact,now=this.now+dt){
     this.at(now);
     // A burst doesn't tell which volley it is from, so ask before it lands.
-    const strikes=rules.flying.bombs.list().map(e=>rules.Bomb.of(e)).map(({slot,strike})=>[slot,strike]);
-    this.hear(()=>rules.stepBombs(dt),(slot,at)=>impact(at,new Map(strikes).get(slot)));
+    const {Bomb}=rules, strikes=rules.flying.bombs.list().map(e=>[Bomb.slot[e],Bomb.strike[e]]);
+    rules.clearHits();
+    this.hear(()=>rules.stepBombs(),(slot,at)=>impact(at,new Map(strikes).get(slot)));
     this.draw(dt);
   }
 
@@ -253,8 +259,8 @@ test("the whole fan samples targets once, leads a closing target and stays fixed
   const samples=t.mock.method(rules.living.enemies,"list").mock;
   kit.release(palm,0,0,9,()=>.5);
   assert.equal(samples.callCount(),1);
-  kit.f.at.z+=.75;
-  for(const e of foes)rules.place(e).set(100,0,100);
+  rules.Position.z[kit.f]+=.75;
+  for(const e of foes)rules.Position.at(e).set(100,0,100);
   // Once they land, each blast looks for whom it meets.
   kit.update(.6,assert.fail);
   assert.equal(samples.callCount(),1);
@@ -379,6 +385,9 @@ test("smoke, shell fragments and nails burst at each landing and clear after the
   assert.ok(smoke.material.uniforms.impacts.value.every(p=>p.w<0));
 });
 
+// What a blast finds among the skins of these bones.
+const met=(bones,center,size)=>bombs.blastContact(bones.map(({node})=>surfaceOf(skinOf,node.children[0])),center,size);
+
 test("a blast can graze a posed extremity, with one outward hit per target",()=>{
   const subject=new Group(), display=bombs.displayCinderBombs();
   subject.position.set(14,0,6);subject.rotation.y=Math.PI/2;
@@ -390,13 +399,13 @@ test("a blast can graze a posed extremity, with one outward hit per target",()=>
   const tip=bones[2].node.getWorldPosition(new Vector3());
   assert.ok(tip.distanceTo(subject.position)>bombs.mainBlast.radius);
   const center=tip.clone().add(new Vector3(-1.1,0,0));
-  const hit=bombs.blastContact(bones,center,bombs.mainBlast);
-  assert.equal(hit.mesh,bones[2].node.children[0]);
+  const hit=met(bones,center,bombs.mainBlast);
+  assert.equal(hit.index,2);
   assert.ok(hit.damaging);
   const {blow}=bombs.blastBlow(center,hit.point);
   assert.ok(blow.travel.x>.8 && blow.travel.y>0);
   assert.ok(Math.abs(blow.plane.distanceToPoint(hit.point))<1e-6);
-  assert.equal(bombs.blastContact(bones,center.add(new Vector3(-4,0,0)),bombs.mainBlast),undefined);
+  assert.equal(met(bones,center.add(new Vector3(-4,0,0)),bombs.mainBlast),undefined);
   assert.equal(bombs.bombDamage,2);
 });
 
@@ -414,17 +423,17 @@ test("each grenade resolves the nearest body part once across both blast radii",
   for(const [size,radius,stagger] of [[bombs.mainBlast,2.25,4.5],[bombs.fixtureBlast,1.5,3]]){
     const core=bone(radius), rim=bone(stagger);
     for(const order of [[rim,core],[core,rim]]){
-      const hit=bombs.blastContact(order,center,size);
+      const hit=met(order,center,size);
       assert.ok(hit.damaging);
-      assert.equal(hit.mesh,core.node.children[0]);
+      assert.equal(order[hit.index],core);
     }
     core.node.position.x+=.001;
-    const near=bombs.blastContact([core],center,size), far=bombs.blastContact([rim],center,size);
+    const near=met([core],center,size), far=met([rim],center,size);
     assert.equal(near.damaging,false);
     assert.equal(far.damaging,false);
     assert.ok(near.pressure>far.pressure && far.pressure>0);
     rim.node.position.x+=.001;
-    assert.equal(bombs.blastContact([rim],center,size),undefined);
+    assert.equal(met([rim],center,size),undefined);
   }
   geometry.dispose();
 });

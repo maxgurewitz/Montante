@@ -1,7 +1,8 @@
 import * as T from "three";
-import { sculptSamples, vultureHinge, vultureOrbit, type SculptLayout } from "./creatureSculpt";
+import { type SculptLayout, sculptSamples, vultureHinge, vultureOrbit } from "./creatureSculpt";
 import { orbitalSculpt } from "./chimeraEyes";
 import type { EnemyPart, Sculpt, TubeRing } from "./enemySurface";
+import { Joint } from "./skeleton";
 
 type V = [number, number, number];
 export const vultureHock: V = [0, -.43, 0];
@@ -329,10 +330,10 @@ export function sculptVulture(s:Sculpt, part:EnemyPart, side:number,
 const axisY=new T.Vector3(0,1,0);
 const angles=new T.Euler();
 const frame=new T.Quaternion(), twist=new T.Quaternion();
-export function mantleWing(shoulder:T.Object3D, elbow:T.Object3D, wrist:T.Object3D,
+export function mantleWing(shoulder:Joint, elbow:Joint, wrist:Joint,
   side:number, cycle:number, beat:number, flinch:number, casting:number) {
   frame.copy(shoulder.parent!.quaternion);
-  function section(joint:T.Object3D,index:number,sweep:number,lift:number,pitch:number,raised:number) {
+  function section(joint:Joint,index:number,sweep:number,lift:number,pitch:number,raised:number) {
     const t=cycle-.031*index+.012*side;
     const smooth=T.MathUtils.smootherstep;
     const fan=casting*smooth(t,.08,.32)*(1-smooth(t,.71,.926));

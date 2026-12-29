@@ -1,23 +1,26 @@
 import { Line3, MathUtils, Vector3 } from "three";
 import { vitalityPerKill, vitalityReturned } from "../bloodReturn";
-import type { FairyRefill } from "../fairyRefill";
+import { beginRefill, creditRefill, refillLevel, refillPhase } from "../fairyRefill";
 import { pointStandZ } from "../greatsword";
-import { drawGifts, fittingTimes, liftRadius, openingDistance, type GiftId } from "../keeperVisit";
+import { advanceLift, claimGift, drawGifts, fittingTimes, type GiftId, giftMark, giftStand, holdingOpeningShot, layGifts,
+  liftFinished, liftOpening, liftRadius, liftSelectable, offerOf, openingDistance } from "../keeperVisit";
 import { sprintSpeed } from "../motion";
 import { Navigation } from "../navigation";
 import { groundY } from "../world";
-import { nth, type Entity } from "./ecs";
+import type { Entity } from "./ecs";
 import { fx } from "./effects";
-import { everyFighter, fighterIn, maxHealth, type Fighter } from "./fighter";
+import { everyFighter, healthOf, isHere, isStanding, liftOf, mateOf, maxHealth, owns, rigOf } from "./fighter";
 import { face, heading, turnTo } from "./footing";
 import { cameraOf, inputOf, viewOf } from "./input";
-import { land, type Country } from "./land";
+import { type Country, land } from "./land";
 import { giveLuck, roll } from "./luck";
-import { arena, BombBelt, DrawnBlood, GiftWalk, Gloves, Lift, lifts, openLifts, Rage, Refill, Run, Scarred, scarred, Study, Wave,
-  type Seat } from "./schema";
+import { arena, Belongings, BombBelt, DrawnBlood, Facing, fighterAt, GiftWalk, Gloves, Health, Lift, lifts, openLifts, Position,
+  Rage, Refill, Run, Runner, Scarred, scarred, type Seat, seatOf, Study, Wave } from "./schema";
 import { now } from "./time";
 import { fixture } from "./waves";
 import { wood } from "./wood";
+import { fitSwordPoint } from "../swordsmanPose";
+import { drop, push } from "./columns";
 
 // The rows say where the keeper is, what lies on the cloth, how far a gift has
 // been put on and how full the refill is. These only mark the turns.
@@ -35,64 +38,63 @@ export interface GiftCues {
 const { clamp } = MathUtils;
 
 // ---- What a fighter owns
-export function grant(f: Fighter, gift: GiftId) {
-  f.belongings.gifts.add(gift);
-  if (gift === "berserker-armbands") Rage.ensure(f.id);
-  else if (gift === "gale-gloves") Gloves.ensure(f.id);
-  else if (gift === "cinder-bombs") BombBelt.ensure(f.id);
-  else if (gift === "grafted-point") f.rig.setSwordPoint(true);
+export function grant(f: Entity, gift: GiftId) {
+  Belongings.gifts.add(f, gift);
+  if (gift === "berserker-armbands") Rage.ensure(f);
+  else if (gift === "gale-gloves") Gloves.ensure(f);
+  else if (gift === "cinder-bombs") BombBelt.ensure(f);
+  else if (gift === "grafted-point") fitSwordPoint(rigOf(f), true);
 }
 
 // ---- The keeper comes up
 export const sharingGifts = () => openLifts.count > 0;
 // The run opens on undisturbed ground. Nobody moves until it stirs.
-export const waitingForLift = (f: Fighter) => !!f.lift?.holdingOpeningShot;
+export const waitingForLift = (f: Entity) => Lift.has(liftOf(f)) && holdingOpeningShot(Lift, liftOf(f));
 
 // With a corpse, the lift rises near it. Without one, a run is about to begin.
-export function beginReward(f: Fighter, corpse?: Vector3) {
-  const { id, at, partner } = f, { seed } = Run.of(arena), dice = () => roll(id);
+export function beginReward(f: Entity, corpse?: Vector3) {
+  const at = Position.at(f), partner = mateOf(f), lift = liftOf(f);
   // A run that is picked up here brings the same gifts again.
-  giveLuck(id, seed, Wave.of(arena).number);
-  const alone = !corpse && !partner?.here;
-  const site = alone ? new Vector3(-Math.sin(f.yaw), 0, -Math.cos(f.yaw)).multiplyScalar(openingDistance).add(at)
+  giveLuck(f, Run.seed[arena], Wave.number[arena]);
+  const alone = !corpse && !isHere(partner);
+  const site = alone ? new Vector3(-Math.sin(Facing.yaw[f]), 0, -Math.cos(Facing.yaw[f])).multiplyScalar(openingDistance).add(at)
     // Both lifts rise at once, so each looks for its own clear ground.
     : liftSite(f, corpse ?? at.clone().setZ(at.z + 30));
-  const yaw = alone ? f.yaw : viewOf(f.seat).yaw;
-  const lift = Lift.add(nth(lifts, f.seat), { yaw, arrival: corpse ? "victory" : alone ? "opening" : "sharing" });
-  lift.at.set(site.x, groundY, site.z);
-  if (alone && fixture().id === "wheellock") lift.lay(f.has("wheellock") ? [] : ["wheellock"]);
-  else lift.lay(drawGifts(f.belongings.gifts, dice, corpse ? Study.of(arena).gift : "sanguine-amethyst", !corpse));
-  GiftWalk.remove(id);
-  fx.liftCalled(id, lift.at, yaw);
+  const yaw = alone ? Facing.yaw[f] : viewOf(seatOf(f)).yaw;
+  Lift.add(lift, { at: site.setY(groundY), yaw, arrival: corpse ? "victory" : alone ? "opening" : "sharing" });
+  layGifts(Lift, lift, alone && fixture().id === "wheellock" ? owns(f, "wheellock") ? [] : ["wheellock"]
+    : drawGifts({ has: gift => owns(f, gift) }, () => roll(f), corpse ? Study.gift.of(arena) : "sanguine-amethyst", !corpse));
+  GiftWalk.remove(f);
+  fx.liftCalled(f, site, yaw);
 }
 
 export function stepGifts(dt: number) {
   for (const e of openLifts) {
-    const lift = Lift.of(e), seat = (e - lifts.first) as Seat;
-    lift.advance(dt, !!inputOf(seat).score?.victory);
-    if (!lift.finished) continue;
+    const seat = (e - lifts.first) as Seat;
+    advanceLift(Lift, e, dt, !!inputOf(seat).score?.victory);
+    if (!liftFinished(Lift, e)) continue;
     Lift.remove(e);
-    fx.liftGone(fighterIn(seat).id);
+    fx.liftGone(fighterAt(seat));
   }
 }
 // The fighter has left the game, and so does everything that was under way.
-export function closeLift(f: Fighter) {
-  const e = nth(lifts, f.seat);
-  GiftWalk.remove(f.id);
-  Refill.remove(f.id);
-  DrawnBlood.remove(f.id);
+export function closeLift(f: Entity) {
+  const e = liftOf(f);
+  GiftWalk.remove(f);
+  Refill.remove(f);
+  DrawnBlood.remove(f);
   if (!Lift.has(e)) return;
   Lift.remove(e);
-  fx.liftGone(f.id);
+  fx.liftGone(f);
 }
 
 const ahead = new Vector3(), right = new Vector3(), spot = new Vector3(), roof = new Vector3(), screen = new Vector3(), corner = new Vector3();
 const fitting = new Vector3(), stance = new Vector3(), crown = new Vector3(), nearest = new Vector3(), sightline = new Line3();
 // Keep the lift and the walk to the canvas clear of trees, water and any
 // fallen boss, and in view of the fighter it is for.
-function liftSite(f: Fighter, corpse: Vector3) {
-  const { at, partner } = f, { yaw } = viewOf(f.seat), camera = cameraOf(f.seat), country = land(), { ponds } = country;
-  const best = at.clone(), oaks = [...wood.standing(at, 32)], grafting = !f.has("grafted-point");
+function liftSite(f: Entity, corpse: Vector3) {
+  const at = Position.at(f), partner = mateOf(f), { yaw } = viewOf(seatOf(f)), camera = cameraOf(seatOf(f)), country = land(), { ponds } = country;
+  const best = at.clone(), oaks = [...wood.standing(at, 32)], grafting = !owns(f, "grafted-point");
   let most = -Infinity;
   ahead.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   right.set(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -121,9 +123,9 @@ function liftSite(f: Fighter, corpse: Vector3) {
       clear = Math.min(clear, spot.distanceTo(trunk) - 2, nearest.distanceTo(crown) - 2.8 * scale);
     }
     // Each fighter has a lift, and neither should come up under the other.
-    if (partner?.here) {
-      if (partner.lift) clear -= 6 * Math.max(0, 5 - spot.distanceTo(partner.lift.at));
-      clear -= 3 * Math.max(0, 2 - spot.distanceTo(partner.at));
+    if (isHere(partner)) {
+      if (Lift.has(liftOf(partner))) clear -= 6 * Math.max(0, 5 - spot.distanceTo(Lift.at.at(liftOf(partner))));
+      clear -= 3 * Math.max(0, 2 - spot.distanceTo(Position.at(partner)));
     }
     let outside = 0;
     for (const side of [-1, 1]) for (const back of [true, false]) {
@@ -138,31 +140,29 @@ function liftSite(f: Fighter, corpse: Vector3) {
 }
 
 // ---- A fighter takes a gift
-export function walkToGift(f: Fighter, gift: GiftId) {
-  const { lift } = f, offer = lift?.offer(gift);
-  if (!offer || !lift?.selectable || f.giftWalk || f.has(gift) || !f.standing) return;
-  const walk = GiftWalk.add(f.id, { gift });
-  lift.stand(gift, offer.offset, walk.stand);
-  lift.mark(gift, offer.offset, walk.mark);
-  fx.giftChosen(f.id, gift);
+export function walkToGift(f: Entity, gift: GiftId) {
+  const lift = liftOf(f), offer = Lift.has(lift) && liftSelectable(Lift, lift) ? offerOf(Lift, lift, gift) : -1;
+  if (offer < 0 || GiftWalk.has(f) || owns(f, gift) || !isStanding(f)) return;
+  const offset = Lift.offers.offset[offer];
+  GiftWalk.add(f, { gift, stand: giftStand(Lift, lift, gift, offset), mark: giftMark(Lift, lift, gift, offset) });
+  fx.giftChosen(f, gift);
 }
-export function cancelPickup(f: Fighter) {
-  const walk = f.giftWalk;
-  if (!walk) return;
-  const { gift, claimed } = walk;
-  GiftWalk.remove(f.id);
-  if (!claimed) fx.giftDropped(f.id, gift);
+export function cancelPickup(f: Entity) {
+  if (!GiftWalk.has(f)) return;
+  const gift = GiftWalk.gift.of(f), claimed = GiftWalk.claimed[f];
+  GiftWalk.remove(f);
+  if (!claimed) fx.giftDropped(f, gift);
 }
 
 // Around the open shaft and between the trees. A route is only kept to save
 // time: the same clearing and the same goal always give the same one.
 const routes: { key: string; country: Country; way: Navigation }[] = [];
 const opening = new Vector3();
-function wayTo(f: Fighter, goal: Vector3) {
+function wayTo(f: Entity, goal: Vector3) {
   const country = land();
-  f.lift!.opening(opening);
+  liftOpening(Lift, liftOf(f), opening);
   let key = [opening.x, opening.z, goal.x, goal.z].join();
-  for (const e of scarred) { const { felled, column, row } = Scarred.of(e); if (felled) key += `;${column},${row}`; }
+  for (const e of scarred) if (Scarred.felled.on[e]) key += `;${Scarred.column[e]},${Scarred.row[e]}`;
   let route = routes.find(known => known.key === key && known.country === country);
   if (!route) {
     const { x: hx, z: hz } = opening;
@@ -170,72 +170,78 @@ function wayTo(f: Fighter, goal: Vector3) {
     routes.unshift(route = { key, country, way });
     if (routes.length > 8) routes.pop();
   }
-  return route.way.direction(f.at.x, f.at.z, goal.x, goal.z);
+  return route.way.direction(Position.x[f], Position.z[f], goal.x, goal.z);
 }
 
 // Walks the fighter up to the cloth and puts the gift on them. The screen poses
 // their hands from the time since they got there.
-export function approachPickup(f: Fighter, dt: number) {
-  const walk = f.giftWalk, { at, motion, velocity } = f;
-  if (!walk) return;
-  if (!f.lift) { cancelPickup(f); return; }
-  const { gift, stand, mark } = walk, distance = Math.hypot(stand.x - at.x, stand.z - at.z);
-  if (walk.elapsed < 0 && (distance > .075 || velocity.length() > .18)) {
+export function approachPickup(f: Entity, dt: number) {
+  if (!GiftWalk.has(f)) return;
+  const at = Position.at(f), motion = Runner.motion.at(f), velocity = Runner.velocity.at(f), lift = liftOf(f);
+  if (!Lift.has(lift)) { cancelPickup(f); return; }
+  const gift = GiftWalk.gift.of(f), stand = GiftWalk.stand.at(f), mark = GiftWalk.mark.at(f), distance = Math.hypot(stand.x - at.x, stand.z - at.z);
+  if (GiftWalk.elapsed[f] < 0 && (distance > .075 || velocity.length() > .18)) {
     motion.copy(wayTo(f, stand)).multiplyScalar(Math.min(1.48, distance * 5) / sprintSpeed);
     return;
   }
   motion.set(0, 0);
   const toward = heading(mark.x - at.x, mark.z - at.z);
   face(f, toward, 1 - Math.exp(-dt * 14));
-  if (Math.abs(turnTo(f.yaw, toward)) > .19) return;
-  walk.elapsed = Math.max(0, walk.elapsed) + dt;
+  if (Math.abs(turnTo(Facing.yaw[f], toward)) > .19) return;
+  GiftWalk.elapsed[f] = Math.max(0, GiftWalk.elapsed[f]) + dt;
   const { claimAt, doneAt } = fittingTimes[gift];
-  if (!walk.claimed && walk.elapsed >= claimAt) {
-    if (!f.lift.claim(gift)) { cancelPickup(f); return; }
-    walk.claimed = true;
+  if (!GiftWalk.claimed[f] && GiftWalk.elapsed[f] >= claimAt) {
+    if (!claimGift(Lift, lift, gift)) { cancelPickup(f); return; }
+    GiftWalk.claimed[f] = 1;
     grant(f, gift);
-    fx.giftTaken(f.id, gift);
+    fx.giftTaken(f, gift);
   }
-  if (walk.elapsed >= doneAt) GiftWalk.remove(f.id);
+  if (GiftWalk.elapsed[f] >= doneAt) GiftWalk.remove(f);
 }
 
 // ---- Healing
-export function startRefill(f: Fighter, reason: Parameters<FairyRefill["begin"]>[2], target = maxHealth) {
-  const { health } = f;
-  if (health > 0 && health < target && !Refill.has(f.id)) Refill.add(f.id).begin(health, target, reason);
+export function startRefill(f: Entity, reason: Parameters<typeof beginRefill>[4], target = maxHealth) {
+  const health = healthOf(f);
+  if (health <= 0 || health >= target || Refill.has(f)) return;
+  Refill.add(f);
+  beginRefill(Refill, f, health, target, reason);
 }
-export function finishRefill(f: Fighter) { Refill.remove(f.id); }
+export function finishRefill(f: Entity) { Refill.remove(f); }
 
 // Somebody who wears the sanguine amethyst has killed. Without a name, the
 // blood belongs to nobody's blow, and every amethyst drinks from it.
 export function drawBlood(who?: Entity) {
-  for (const f of everyFighter())
-    if ((!who || f.id === who) && f.health > 0 && f.has("sanguine-amethyst")) DrawnBlood.ensure(f.id).kills.push({ at: now });
+  for (const f of everyFighter()) {
+    if ((who && f !== who) || healthOf(f) <= 0 || !owns(f, "sanguine-amethyst")) continue;
+    DrawnBlood.ensure(f);
+    push(DrawnBlood.kills, f, { at: now });
+  }
 }
-function drink(f: Fighter) {
-  const blood = DrawnBlood.get(f.id);
-  if (!blood) return;
+function drink(f: Entity) {
+  if (!DrawnBlood.has(f)) return;
   // Nothing returns to the dead.
-  if (f.health <= 0) { DrawnBlood.remove(f.id); return; }
-  const { drunk } = blood;
+  if (healthOf(f) <= 0) { DrawnBlood.remove(f); return; }
+  const { kills, drunk } = DrawnBlood;
   let points = 0;
-  for (const { at } of blood.kills) points += vitalityReturned(now - at) - vitalityReturned(drunk - at);
-  blood.drunk = now;
-  blood.kills.keep(({ at }) => vitalityReturned(now - at) < vitalityPerKill);
-  if (!blood.kills.length) DrawnBlood.remove(f.id);
-  const gain = Math.min(maxHealth - f.health, points);
+  for (let k = kills.count[f] - 1; k >= 0; k--) {
+    const at = kills.at[f * kills.room + k], returned = vitalityReturned(now - at);
+    points += returned - vitalityReturned(drunk[f] - at);
+    if (returned >= vitalityPerKill) drop(kills, f, k);
+  }
+  drunk[f] = now;
+  if (!kills.count[f]) DrawnBlood.remove(f);
+  const gain = Math.min(maxHealth - healthOf(f), points);
   if (gain <= 0) return;
-  Refill.get(f.id)?.credit(gain);
-  f.health += gain;
-  if (f.health >= maxHealth) finishRefill(f);
+  if (Refill.has(f)) creditRefill(Refill, f, gain);
+  Health.left[f] += gain;
+  if (healthOf(f) >= maxHealth) finishRefill(f);
 }
-export function stepRefill(f: Fighter, dt: number) {
+export function stepRefill(f: Entity, dt: number) {
   drink(f);
-  const refill = Refill.get(f.id);
-  if (!refill) return;
-  refill.age += dt;
+  if (!Refill.has(f)) return;
+  Refill.age[f] += dt;
   // The fairy is still on her way to a shoulder.
-  if (!refill.phase) return;
-  f.health = Math.min(maxHealth, refill.level);
-  if (refill.phase >= 1) finishRefill(f);
+  if (!refillPhase(Refill, f)) return;
+  Health.left[f] = Math.min(maxHealth, refillLevel(Refill, f));
+  if (refillPhase(Refill, f) >= 1) finishRefill(f);
 }

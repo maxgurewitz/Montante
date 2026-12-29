@@ -5,11 +5,12 @@ import { fairyWords } from "../fairyScript";
 import type { FairyDialogue } from "../fairyDialogue";
 import { graftSections } from "../greatsword";
 import { bindRewardChoices } from "../input";
-import { liftRadius, type GiftId } from "../keeperVisit";
-import { clothCenterZ } from "../rewardCanvas";
+import { liftEmpty, liftGuiding, liftRadius, liftSelectable, type GiftId } from "../keeperVisit";
 import { reveal } from "../rehearsal";
-import type { Fighter } from "../rules/fighter";
-import type { Seat } from "../rules/schema";
+import { clothCenterZ } from "../rewardCanvas";
+import type { Entity } from "../rules/ecs";
+import { isStanding, liftOf } from "../rules/fighter";
+import { GiftWalk, Lift, seatOf, type Seat } from "../rules/schema";
 import { behind, type FighterView, type Moment } from "./fighterView";
 import type { Stage } from "./stage";
 
@@ -29,7 +30,7 @@ export class LiftView {
   private staged = false;
 
   constructor(private readonly stage: Stage, private readonly views: readonly FighterView[], private readonly dialogue: FairyDialogue,
-    private readonly me: () => Fighter | undefined, private readonly choose: (gift: GiftId) => void) {
+    private readonly me: () => Entity | undefined, private readonly choose: (gift: GiftId) => void) {
     this.own = new BossRewards(stage.ground.material, (cue, at, down) => stage.sound.machinery(cue, at, down), stage.ground.lampUniforms);
     this.cancelPress = bindRewardChoices(choicesUI, (button, action) => this.press(button, action));
   }
@@ -65,21 +66,24 @@ export class LiftView {
   }
   get keeper() { return this.staged ? this.own : undefined; }
 
-  draw(fighters: readonly Fighter[], moment: Moment) {
+  draw(fighters: readonly Entity[], moment: Moment) {
     for (const f of fighters) {
-      const lift = this.views[f.seat].lift, visit = f.lift;
+      const lift = this.views[seatOf(f)].lift, visit = liftOf(f), collecting = GiftWalk.has(f);
       if (!lift) continue;
-      if (visit && !lift.root.parent) this.stage.scene.add(lift.root);
-      lift.show(visit, moment.dt, !!f.giftWalk, behind(moment));
-      if (!visit) lift.root.removeFromParent();
+      if (!Lift.has(visit)) {
+        lift.close();
+        lift.root.removeFromParent();
+        if (lift === this.own && this.staged) this.lower();
+        continue;
+      }
+      if (!lift.root.parent) this.stage.scene.add(lift.root);
+      lift.show(Lift, visit, moment.dt, collecting, behind(moment));
       if (lift !== this.own) continue;
-      if (visit && !this.staged) this.raise();
-      else if (!visit && this.staged) this.lower();
-      if (!visit) continue;
+      if (!this.staged) this.raise();
       this.stage.liftOpening.w = lift.soilRise;
       this.stage.clothClearing.z = lift.canvasCoverage;
-      const stage = visit.claimed || visit.retreat >= 0 ? "departing" : f.giftWalk ? "collecting" : visit.selectable ? "offering"
-        : visit.empty && visit.guiding ? "empty" : "arriving";
+      const stage = Lift.claimed.of(visit) || Lift.retreat[visit] >= 0 ? "departing" : collecting ? "collecting" : liftSelectable(Lift, visit) ? "offering"
+        : liftEmpty(Lift, visit) && liftGuiding(Lift, visit) ? "empty" : "arriving";
       // Every gift is taken already.
       if (stage === "empty" && game.dataset.reward !== stage) this.dialogue.say(fairyWords.noGifts);
       game.dataset.reward = stage;
@@ -119,7 +123,7 @@ export class LiftView {
   // `open` is false while a menu covers the field.
   layButtons(open: boolean) {
     if (!this.staged) return;
-    const f = this.me(), { camera, canvas } = this.stage, ready = open && !!f?.lift?.selectable && !f.giftWalk && f.standing;
+    const f = this.me(), { camera, canvas } = this.stage, ready = open && !!f && this.offers(f) && isStanding(f);
     camera.updateMatrixWorld();
     const { slots } = this.own, width = canvas.clientWidth, height = canvas.clientHeight;
     for (const button of choicesUI.querySelectorAll("button")) {
@@ -127,6 +131,7 @@ export class LiftView {
       button.hidden = !ready || !slot || !this.place(button, slot, slots, width, height);
     }
   }
+  private offers(f: Entity) { const visit = liftOf(f); return Lift.has(visit) && liftSelectable(Lift, visit) && !GiftWalk.has(f); }
   private place(button: HTMLButtonElement, slot: RewardSlot, slots: readonly RewardSlot[], width: number, height: number) {
     const { mark, edge, stage: { camera } } = this;
     mark.copy(slot.mark).project(camera);
@@ -157,7 +162,7 @@ export class LiftView {
   }
   private press(button: HTMLButtonElement, action: "inspect" | "equip") {
     const f = this.me(), gift = this.own.slots.find(({ id }) => id === button.dataset.item)?.id;
-    if (button.hidden || !gift || !f?.lift?.selectable || f.giftWalk) return;
+    if (button.hidden || !gift || !f || !this.offers(f)) return;
     if (action === "inspect") { this.describe(gift); return; }
     this.choose(gift);
     this.dialogue.dismissInvitation();

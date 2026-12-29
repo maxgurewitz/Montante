@@ -4,12 +4,15 @@ import { dayNight } from "../dayNight";
 import { DawnReturn } from "../dawnReturn";
 import { DeathDrag } from "../deathDrag";
 import { DeathScene } from "../deathScene";
-import { stepAcid, stepShots } from "../rules/enemies";
-import { livingCentipede, recallCentipede, stepCentipede } from "../rules/centipede";
-import { livingChimera, recallChimera, stepChimera } from "../rules/chimera";
+import { torsoAtRest } from "../playerKnockdown";
+import { stepAcid } from "../rules/acid";
+import { buryCentipede, centipedeLives, recallCentipede, showCentipede, stepCentipede } from "../rules/centipede";
+import { chimeraLives, recallChimera, showChimera, stepChimera } from "../rules/chimera";
 import { Game } from "../rules/ecs";
-import { everyFighter } from "../rules/fighter";
-import { arena, Clock } from "../rules/schema";
+import { everyFighter, recallStance } from "../rules/fighter";
+import { clearHits } from "../rules/hits";
+import { arena, Clock, Knocked } from "../rules/schema";
+import { stepShots } from "../rules/shots";
 import { tumble } from "../rules/stride";
 import { now, setTime, step } from "../rules/time";
 import { wood } from "../rules/wood";
@@ -43,8 +46,8 @@ export class Farewell {
 
   // After everything has been drawn where it is now.
   update(dt: number) {
-    const { scene, show, stage } = this, fall = show.me?.knocked;
-    if (fall) scene.update(dt, fall.torsoAtRest);
+    const { scene, show, stage } = this, { me } = show;
+    if (me && Knocked.has(me)) scene.update(dt, torsoAtRest(Knocked, me));
     if (this.leaving && !this.taken) this.setOff();
     if (this.leaving && !scene.procession!.departed) stage.press(show.mine.at, 0, 0, .58, 1);
     scene.follow(stage.camera, stage.target, dt);
@@ -58,20 +61,26 @@ export class Farewell {
   }
   // One tick of the scene.
   private readonly haul = () => {
-    const clock = Clock.of(arena);
-    setTime(clock.tick);
-    for (const f of everyFighter()) f.recall();
+    setTime(Clock.tick[arena]);
+    for (const f of everyFighter()) recallStance(f);
     recallChimera();
     recallCentipede();
+    // Nobody is left for a stray arrow to hurt.
+    clearHits();
     this.drag!.update(step, now);
-    for (const f of everyFighter()) if (f.knocked) tumble(f, step);
+    tumble(step);
     stepAcid(step);
     stepShots(step);
     // A boss that died with them still has to come down.
-    if (!livingChimera()) stepChimera(step);
-    if (!livingCentipede()) stepCentipede(step);
+    if (!chimeraLives()) stepChimera(step);
+    if (!centipedeLives()) {
+      stepCentipede(step);
+      buryCentipede(step);
+    }
+    showChimera();
+    showCentipede();
     wood.tick(step);
-    clock.tick++;
+    Clock.tick[arena]++;
   };
   leaveBlade() { this.scene.leaveBlade(this.stage.scene); }
   dispose() { this.scene.dispose(); }

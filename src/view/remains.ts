@@ -5,7 +5,8 @@ import type { EnemyWounds } from "../enemyWounds";
 import { CorpseStore } from "../corpseStore";
 import { DeathFX, type Figure } from "../figures";
 import type { GroundDirt } from "../groundDirt";
-import type { Fighter } from "../rules/fighter";
+import type { Entity } from "../rules/ecs";
+import { Position, Runner } from "../rules/schema";
 import type { Blow } from "../sever";
 import { PoseHistory, type FallMotion } from "../weightedRagdoll";
 import type { Undo } from "../cueLog";
@@ -66,10 +67,11 @@ export class Remains {
   }
 
   // The body falls away from whoever struck it, and lands with its weight.
-  fall(actor: Figure | Chimera, by?: Pick<Fighter, "at" | "run">): FallMotion {
+  fall(actor: Figure | Chimera, by: Entity): FallMotion {
     const { stage, dirt, history } = this, { root } = actor;
-    const away = root.position.clone().sub(by?.at ?? stage.ears).setY(0).normalize();
-    const drive = new Vector3(by?.run.observed.x ?? 0, 0, by?.run.observed.y ?? 0).clampLength(0, 10);
+    const away = root.position.clone().sub(Runner.has(by) ? Position.at(by) : stage.ears).setY(0).normalize();
+    const drive = new Vector3();
+    if (Runner.has(by)) drive.set(Runner.observed.x[by], 0, Runner.observed.y[by]).clampLength(0, 10);
     return { history, drive, away, contact: (at, velocity, strength, boss) => {
       const radius = .33 + .62 * strength;
       if (stage.ponds?.impact(at, .45 + strength, radius, velocity.x, velocity.z)) stage.sound.splash(at, .45 + strength);

@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { Group, MeshBasicMaterial, Object3D, PerspectiveCamera, Plane, Scene, Texture, TextureLoader, Triangle, Vector2, Vector3, UniformsUtils } from "three";
+import { openColumns } from "./columns.support.mjs";
 import { openRules } from "./rules.support.mjs";
 
-let rules, motion, GroundDirt, KillFlash, BossRewards, rewards, fittingTimes, groundY, VoiceDeck, groundSurface, hitsBySize, bestiary;
+let rules, motion, GroundDirt, KillFlash, BossRewards, rewards, visits, fittingTimes, groundY, VoiceDeck, groundSurface, hitsBySize, bestiary, BerserkerArmbands, SkidApproach;
 before(async () => {
   rules = await openRules();
   ({VoiceDeck}=await rules.load("/src/gameSound.ts"));
   ({groundSurface}=await rules.load("/src/groundSurface.ts"));
   ({hitsBySize,bestiary}=await rules.load("/src/bestiary.ts"));
   motion = await rules.load("/src/motion.ts");
+  const { oneRow } = await openColumns(rules.load);
+  BerserkerArmbands = oneRow(motion.berserkerArmbands, undefined, { methods: { takeHit: motion.feedRage, attackRate: motion.rageAttackRate, takeTierCue: motion.takeRageCue } });
+  SkidApproach = oneRow(motion.skidApproach, undefined, { methods: { update: motion.updateSkid } });
   ({ GroundDirt } = await rules.load("/src/groundDirt.ts"));
   ({ KillFlash } = await rules.load("/src/killFlash.ts"));
   ({ BossRewards, rewards } = await rules.load("/src/bossRewards.ts"));
-  ({ fittingTimes } = await rules.load("/src/keeperVisit.ts"));
+  visits = await rules.load("/src/keeperVisit.ts");
+  ({ fittingTimes } = visits);
   ({ groundY } = await rules.load("/src/world.ts"));
 });
 after(async () => { await rules?.close(); });
@@ -24,14 +29,15 @@ function newRun(owned,wanted){
   new rules.Game().enter();
   rules.setInputs([rules.idle()]);
   rules.layRun({seed:++runs,players:1,gifts:[...owned],study:{gift:wanted}});
-  return rules.fighterIn(0);
+  return rules.fighterAt(0);
 }
 const corpse=new Vector3(0,0,-30);
 // What the keeper brings after a boss, one of which can be asked for.
 function drawRewards(owned,wanted){
   const f=newRun(owned,wanted);
   rules.beginReward(f,corpse);
-  return Array.from(f.lift.offers,({gift})=>({id:gift}));
+  const {offers}=rules.Lift, e=rules.liftOf(f);
+  return Array.from({length:offers.count[e]},(_,k)=>({id:offers.gift.of(e*offers.room+k)}));
 }
 
 // The first fighter's lift. The rules know how far the keeper's visit has come,
@@ -41,32 +47,37 @@ class LiftStage{
     this.drawn=new BossRewards(terrain,noise,lampUniforms);
     this.open(owned,site,yaw,wanted);
   }
-  get visit(){return this.f.lift;}
-  get waitingForOpeningLift(){return !!this.visit?.holdingOpeningShot;}
-  get selectable(){return !!this.visit?.selectable;}
-  get guiding(){return !!this.visit?.guiding;}
-  get claimedItem(){return this.visit?.claimed;}
+  get lifted(){return rules.liftOf(this.f);}
+  is(state){return rules.Lift.has(this.lifted) && state(rules.Lift,this.lifted);}
+  get waitingForOpeningLift(){return this.is(visits.holdingOpeningShot);}
+  get selectable(){return this.is(visits.liftSelectable);}
+  get guiding(){return this.is(visits.liftGuiding);}
+  get claimedItem(){return rules.Lift.has(this.lifted) ? rules.Lift.claimed.of(this.lifted) : undefined;}
+  draw(dt,collecting){
+    if(rules.Lift.has(this.lifted))this.drawn.show(rules.Lift,this.lifted,dt,collecting);
+    else this.drawn.close();
+  }
 
   openAtGameStart(owned,player,facing){
     this.begin(owned);
-    this.f.at.copy(player);
-    this.f.yaw=facing;
+    rules.Position.at(this.f).copy(player);
+    rules.setYaw(this.f,facing);
     rules.beginReward(this.f);
-    this.drawn.show(this.visit,0);
+    this.draw(0);
   }
   openAfterBoss(owned,site,yaw,wanted){
     this.begin(owned,wanted);
     rules.beginReward(this.f,corpse);
     // The rules would look for clear ground themselves.
-    this.visit.at.set(site.x,groundY,site.z);
-    this.visit.yaw=yaw;
-    this.drawn.show(this.visit,0);
+    rules.Lift.at.at(this.lifted).set(site.x,groundY,site.z);
+    rules.Lift.yaw[this.lifted]=yaw;
+    this.draw(0);
   }
   // The same without the quiet moment before the lift stirs.
   open(owned,site,yaw,wanted){
     this.openAfterBoss(owned,site,yaw,wanted);
-    this.visit.arrival="sharing";
-    this.drawn.show(this.visit,0);
+    rules.Lift.arrival.set(this.lifted,"sharing");
+    this.draw(0);
   }
   begin(owned,wanted){
     this.drawn.close();
@@ -75,23 +86,23 @@ class LiftStage{
   update(dt,collecting=false,waitingForVictory=false){
     rules.setInputs([{...rules.idle(),score:{victory:waitingForVictory}}]);
     rules.stepGifts(dt);
-    this.drawn.show(this.visit,dt,collecting);
+    this.draw(dt,collecting);
   }
   // The fighter is at the cloth already and puts the gift on at once.
   select(gift,owned){
-    const {f}=this;
+    const {f}=this, {GiftWalk}=rules;
     rules.walkToGift(f,gift);
-    if(!f.giftWalk)return false;
-    const {stand,mark}=f.giftWalk;
-    f.at.copy(stand);
-    f.yaw=Math.atan2(stand.x-mark.x,stand.z-mark.z);
+    if(!GiftWalk.has(f))return false;
+    const stand=GiftWalk.stand.at(f), mark=GiftWalk.mark.at(f);
+    rules.Position.at(f).copy(stand);
+    rules.setYaw(f,Math.atan2(stand.x-mark.x,stand.z-mark.z));
     rules.approachPickup(f,fittingTimes[gift].doneAt);
-    if(!f.has(gift))return false;
+    if(!rules.owns(f,gift))return false;
     owned.add(gift);
-    this.drawn.show(this.visit,0);
+    this.draw(0);
     return true;
   }
-  close(){rules.closeLift(this.f);this.drawn.show(this.visit,0);}
+  close(){rules.closeLift(this.f);this.draw(0);}
 
   carry(slot,hand){this.drawn.carry(slot,hand);}
   cameraLandmarks(keeper,marks){this.drawn.cameraLandmarks(keeper,marks);}
@@ -118,6 +129,10 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
 
 test("the opening canvas holds back the complex rewards until a boss has fallen", () => {
   const complex=["gale-gloves","wheellock","cinder-bombs"], opening=new Set(), later=new Set();
+  const {offers}=rules.Lift, giftsFor=seat=>{
+    const lift=rules.liftOf(rules.fighterAt(seat));
+    return Array.from({length:offers.count[lift]},(_,k)=>offers.gift.of(lift*offers.room+k));
+  };
   for(let seed=1;seed<=60;seed++)for(const players of [1,2]){
     new rules.Game().enter();
     rules.setInputs([rules.idle()]);
@@ -125,16 +140,16 @@ test("the opening canvas holds back the complex rewards until a boss has fallen"
     rules.begin();
     const fighters=players===2 ? [0,1] : [0];
     for(const seat of fighters){
-      const gifts=Array.from(rules.fighterIn(seat).lift.offers,({gift})=>gift);
+      const gifts=giftsFor(seat);
       assert.equal(new Set(gifts).size,3);
       assert.ok(gifts.includes("sanguine-amethyst"));
       for(const gift of gifts)opening.add(gift);
     }
     for(const seat of fighters){
-      const f=rules.fighterIn(seat);
+      const f=rules.fighterAt(seat);
       rules.closeLift(f);
       rules.beginReward(f,corpse);
-      for(const {gift} of f.lift.offers)later.add(gift);
+      for(const gift of giftsFor(seat))later.add(gift);
     }
   }
   assert.deepEqual([...opening].sort(),["feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"]);
@@ -156,7 +171,7 @@ test("reward descriptions for inspection and pickup use no specific numbers", ()
 });
 
 test("rage accumulates lost vitality in tiers and gives every crossed threshold its own cry", () => {
-  const bands=new motion.BerserkerArmbands();
+  const bands=new BerserkerArmbands();
   assert.equal(bands.attackRate(0),1.10);
   bands.takeHit(0,14.75);
   assert.equal(bands.takeTierCue(0),undefined);
@@ -921,7 +936,7 @@ test("sharp sprint turns keep their approach momentum through a thumb sweep or a
     const top = winged ? motion.wingedSprintSpeed : motion.sprintSpeed;
     const velocity = new Vector2(0, -(speed ?? top));
     const input = new Vector2(0, -1);
-    const approach = new motion.SkidApproach();
+    const approach = new SkidApproach();
     approach.update(0, velocity, input, winged);
     const dt = 1 / hz, angle = degrees * Math.PI / 180;
     for (let frame = 1; frame <= Math.ceil((gap + duration + 0.5) * hz); frame++) {

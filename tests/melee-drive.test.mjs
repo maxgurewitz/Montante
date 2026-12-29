@@ -75,7 +75,7 @@ test("the attack pose loads the hips over planted feet before launch",async t=>{
       let phase=0, anchors, shift=0;
       for(let tick=1;phase<push;tick++){
         phase=advanceMelee(form,phase,1/60);
-        f.advanceBeastFeet(0,1/60);
+        f.advanceFeet(0,1/60);
         f.animate(tick/60,0,phase,1,0);
         if(phase<plant || phase>push)continue;
         const points=feet();

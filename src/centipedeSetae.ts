@@ -1,6 +1,5 @@
 import * as T from "three";
 import { trunkPlate } from "./centipedeSculpt";
-import type { ElderHead, Segment } from "./centipedeRig";
 import { daylightShader, dayNight } from "./dayNight";
 import type { Blow } from "./sever";
 
@@ -203,6 +202,11 @@ void main() {
   #include <fog_fragment>
 }`;
 
+// What the hairs grow on, and the arms that press on them while attached.
+export interface Haired {
+  readonly shell:T.Mesh;
+  readonly arms:readonly {readonly upper:T.Object3D; readonly side:number; attached():boolean}[];
+}
 export class CentipedeSetae {
   readonly mesh:T.InstancedMesh<T.BufferGeometry,T.ShaderMaterial>;
   private readonly left:T.InstancedBufferAttribute;
@@ -213,17 +217,14 @@ export class CentipedeSetae {
   private readonly inverse=new T.Quaternion();
   private readonly local=new T.Vector3();
   private readonly guides;
-  private readonly face:boolean;
 
-  constructor(parts:Segment[]|ElderHead[]) {
-    // Retain the original ring order through all splits and collar changes.
-    this.face="skull" in parts[0];
-    const shells=parts.map(part=>"skull" in part ? part.skull : part.shell);
-    this.guides=parts.map((part,i)=>({
-      shell:shells[i],
-      next:this.face ? undefined : shells[i+1],
+  // `parts` are the rings in their original order, through all splits and
+  // collar changes, or else the skulls.
+  constructor(parts:readonly Haired[],private readonly face:boolean) {
+    this.guides=parts.map(({shell,arms},i)=>({
+      shell,arms,
+      next:face ? undefined : parts[i+1]?.shell,
       joined:true,
-      arms:"arms" in part ? part.arms : [],
       left:new FringeSpring(),right:new FringeSpring(),
     }));
     const geometry=fringeGeometry(this.face);
@@ -290,6 +291,7 @@ export class CentipedeSetae {
       // to the arm's rearward sweep, using its actual pose on this ring.
       this.armSweep.setXY(n,0,0);
       for(const arm of arms){
+        if(!arm.attached())continue;
         d.set(0,0,1).applyQuaternion(arm.upper.quaternion).applyQuaternion(this.inverse);
         this.armSweep.setComponent(n,arm.side<0 ? 0 : 1,Math.max(0,-d.z));
       }

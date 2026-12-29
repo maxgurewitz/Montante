@@ -6,6 +6,7 @@ import { bindSculpt, sculptSamples, type SculptLayout } from "./creatureSculpt";
 import study from "./creatures/centipede.json";
 import { enemyAtlas } from "./enemyAtlases";
 import { cloud, splatGeometry } from "./splats";
+import { skinOf } from "./skeleton";
 import { prepareSkinCells } from "./skinCells";
 
 type Point = [number,number,number];
@@ -388,56 +389,66 @@ function stump(s:Carving) {
 const shapes = { skull:(s:Carving)=>face(s,false), broodSkull:(s:Carving)=>face(s,false,broodEyes),
   jaw:(s:Carving)=>face(s,true), crown, napePlate, feeler, pincer, trunk, upper, forearm, hand, tailShield, tailLink, tailShank, barb, neck, stump };
 
-// The skeleton the rules pose and the one on the screen share every shape.
+export type CentipedePart = keyof typeof shapes;
+
+// Each shape is carved once. The rules measure the skin of the same mesh that
+// the screen draws.
 const templates = new Map<string,T.Mesh>();
+function template(name:CentipedePart,side:number) {
+  const key=side<0 ? name+"-left" : name;
+  let mesh=templates.get(key);
+  if(mesh)return mesh;
+  const sculpt = new Carving();
+  shapes[name](sculpt);
+  // Reflect sample frames, not the mesh transform. The camera-facing
+  // Gaussian quads have a fixed winding on either side of the body.
+  if(side<0)for(const {p,q} of sculpt.splats) {
+    p[0]*=-1;
+    if(q)q.set(q.x,-q.y,-q.z,q.w);
+  }
+  mesh=cloud(sculpt.splats,false,true);
+  mesh.name="centipede-"+name;
+  const material=mesh.material as T.ShaderMaterial;
+  if(name==="skull" || name==="broodSkull" || name==="jaw") {
+    material.defines.CENTIPEDE_FACE=1;
+    if(name==="broodSkull")material.defines.ELDER_BROOD=1;
+    bindSculpt(material,headLayout(name==="jaw"),enemyAtlas("./creatures/centipede.webp"));
+  }else {
+    material.defines.CENTIPEDE_SHELL=1;
+    material.uniforms.elderPlate=enemyAtlas("./creatures/centipede.webp");
+    material.uniforms.elderLink={value:new T.Vector4(elderPart[name],side,0,0)};
+  }
+  prepareSkinCells(mesh.geometry);
+  templates.set(key,mesh);
+  return mesh;
+}
+// The first ring of a crawler wears the socket of a neck. A split promotes
+// an ordinary ring, so all heads share the same fitted one.
 let collar:T.BufferGeometry|undefined;
+function collarGeometry() {
+  if(!collar) {
+    const sculpt=new Carving();
+    trunk(sculpt,true);
+    collar=splatGeometry(sculpt.splats);
+    prepareSkinCells(collar);
+  }
+  return collar;
+}
+export const centipedeSkin = (name:CentipedePart,side:number) => skinOf(template(name,side).geometry);
+export const collarSkin = () => skinOf(collarGeometry());
 
 export class CentipedeSculpt {
   readonly root = new T.Group();
   readonly bones:{node:T.Mesh}[] = [];
   private readonly eyeMaterials:T.ShaderMaterial[]=[];
-  constructor(private readonly bare=false) {}
 
-  // A split promotes an existing ring. Retain its mesh, material and
-  // wound bindings, sharing the same fitted socket across all heads.
-  fitCollar(shell:T.Mesh) {
-    if(!collar) {
-      const sculpt=new Carving();
-      trunk(sculpt,true);
-      collar=splatGeometry(sculpt.splats);
-      prepareSkinCells(collar);
-    }
-    shell.geometry=collar;
+  // Retain the mesh, its material and its wound bindings on a promotion.
+  fitCollar(shell:T.Mesh,front:boolean) {
+    shell.geometry=front ? collarGeometry() : template("trunk",1).geometry;
   }
 
-  part(name:keyof typeof shapes,side=1) {
-    const key=side<0 ? name+"-left" : name;
-    let template=templates.get(key);
-    if (!template) {
-      const sculpt = new Carving();
-      shapes[name](sculpt);
-      // Reflect sample frames, not the mesh transform. The camera-facing
-      // Gaussian quads have a fixed winding on either side of the body.
-      if(side<0)for(const {p,q} of sculpt.splats) {
-        p[0]*=-1;
-        if(q)q.set(q.x,-q.y,-q.z,q.w);
-      }
-      template=cloud(sculpt.splats,false,true);
-      template.name="centipede-"+name;
-      const material=template.material as T.ShaderMaterial;
-      if(name==="skull" || name==="broodSkull" || name==="jaw") {
-        material.defines.CENTIPEDE_FACE=1;
-        if(name==="broodSkull")material.defines.ELDER_BROOD=1;
-        bindSculpt(material,headLayout(name==="jaw"),enemyAtlas("./creatures/centipede.webp"));
-      }else {
-        material.defines.CENTIPEDE_SHELL=1;
-        material.uniforms.elderPlate=enemyAtlas("./creatures/centipede.webp");
-        material.uniforms.elderLink={value:new T.Vector4(elderPart[name],side,0,0)};
-      }
-      prepareSkinCells(template.geometry);
-      templates.set(key,template);
-    }
-    const node=template.clone();
+  part(name:CentipedePart,side=1) {
+    const from=template(name,side), node=from.clone();
     if(name==="trunk" || name==="forearm") {
       // Keep each limb's mottling fixed when it separates, while sharing
       // a single geometry and material across all rings.
@@ -451,17 +462,15 @@ export class CentipedeSculpt {
         }
       };
     }
-    if(!this.bare && (name==="skull" || name==="broodSkull")) {
+    if(name==="skull" || name==="broodSkull") {
       // Eyes follow independently. Reuse the same geometry and live atlas
       // uniform so a split during the preview upgrade cannot strand a head.
-      const material=template.material as T.ShaderMaterial;
+      const material=from.material as T.ShaderMaterial;
       const eyes=material.clone();
       eyes.uniforms={...material.uniforms};
       node.material=eyes;
       this.eyeMaterials.push(eyes);
     }
-    // Both skeletons give the same part the same number.
-    node.userData.skin=this.bones.length;
     this.bones.push({node});
     this.root.add(node);
     return node;

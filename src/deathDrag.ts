@@ -1,13 +1,14 @@
 import { Camera, Frustum, MathUtils, Matrix4, Sphere, Vector3 } from "three";
-import type { Crawler } from "./centipede";
-import type { PlayerKnockdown } from "./playerKnockdown";
-import { centipedeRig, livingCentipede } from "./rules/centipede";
-import { livingChimera } from "./rules/chimera";
+import { graspBoot } from "./beastPose";
+import { ringsOf } from "./centipedeRig";
+import { chimeraSize } from "./chimeraRig";
+import { ankleAt, nearestAnkle, pullAnkle } from "./playerKnockdown";
+import { bodyOf, poseEnemy } from "./rules/bodies";
+import { centipedeLives, haulCrawler, hullOf, stepCentipede } from "./rules/centipede";
+import { chimeraLives, dragReach, haulChimera } from "./rules/chimera";
 import type { Entity } from "./rules/ecs";
-import { leadEnemy, poseEnemy } from "./rules/enemies";
-import type { Fighter } from "./rules/fighter";
-import { centipede, chimera, Facing, living, place } from "./rules/schema";
-import { posed } from "./rules/posing";
+import { leadEnemy } from "./rules/enemies";
+import { Archer, Beast, chimera, Crawler, Facing, Knocked, living, Position } from "./rules/schema";
 import { wood } from "./rules/wood";
 import { groundY } from "./world";
 
@@ -16,8 +17,9 @@ const {smoothstep:smooth,clamp}=MathUtils;
 const v=()=>new Vector3();
 const flat=(a:Vector3,b:Vector3)=>hypot(a.x-b.x,a.z-b.z);
 // `pos` is a row of whichever game was entered, so the scene can be planned in
-// the run itself and played out on a copy of it.
-type Member={ pos:Vector3; size:number; reach:number; beast?:Entity; lion?:boolean; crawler?:Crawler };
+// the run itself and played out on a copy of it. A crawler goes where its first
+// ring goes.
+type Member={ kind:"beast"|"lion"|"crawler"; e:Entity; pos:Vector3; size:number; reach:number };
 
 function view(camera:Camera) {
   camera.updateMatrixWorld();
@@ -30,8 +32,8 @@ function view(camera:Camera) {
 // Choose the pack at the instant of the lethal blow, before the camera
 // follows the fall. An unseen archer cannot start a procession by itself.
 export class DeathDrag {
-  static plan(f:Fighter,camera:Camera) {
-    const screen=view(camera), hero=f.at;
+  static plan(f:Entity,camera:Camera) {
+    const screen=view(camera), hero=Position.at(f);
     const pack:Member[]=[];
     let nearest:Member|undefined, best=Infinity;
     const consider=(actor:Member,visible:boolean)=>{
@@ -40,18 +42,20 @@ export class DeathDrag {
       if(visible && distance<best){nearest=actor;best=distance;}
     };
     const seen=(pos:Vector3,y:number,r:number)=>screen.intersectsSphere(new Sphere(pos.clone().setY(y),r));
-    for(const beast of living.enemies){
-      const pos=place(beast), fig=poseEnemy(beast), size=fig.root.scale.x;
-      consider({pos,size,reach:1.01*size,beast},seen(pos,.86*size,.57*size) ||
-        screen.intersectsSphere(new Sphere(fig.voiceHead.getWorldPosition(v()),.34*size)));
+    for(const e of living.enemies){
+      poseEnemy(e);
+      const pos=Position.at(e), {head,root}=bodyOf(e), size=root.scale.x;
+      consider({kind:"beast",e,pos,size,reach:1.01*size},seen(pos,.86*size,.57*size) ||
+        screen.intersectsSphere(new Sphere(head.getWorldPosition(v()),.34*size)));
     }
-    const lion=livingChimera(), elder=livingCentipede();
-    if(lion)consider({pos:place(chimera),size:lion.size,reach:lion.dragReach,lion:true},seen(place(chimera),1.4,2.9));
-    if(elder)for(const crawler of elder.bodies){
-      if(!crawler.hp)continue;
-      const size=crawler.scale;
-      consider({pos:crawler.front.pos,size,reach:flat(crawler.front.pos,crawler.head.mouth)+.17,crawler},
-        crawler.hull.some(h=>seen(h.point,.42*size,.68*h.radius*size)));
+    if(chimeraLives()){
+      const pos=Position.at(chimera);
+      consider({kind:"lion",e:chimera,pos,size:chimeraSize,reach:dragReach()},seen(pos,1.4,2.9));
+    }
+    if(centipedeLives())for(const e of living.crawlers){
+      const size=Crawler.scale[e], pos=Position.at(ringsOf(e)[0]);
+      consider({kind:"crawler",e,pos,size,reach:flat(pos,Crawler.mouth.at(e))+.17},
+        hullOf(e).some(h=>seen(h.point,.42*size,.68*h.radius*size)));
     }
     if(!nearest)return;
     return new DeathDrag(f,camera,nearest,pack.filter(actor=>actor!==nearest));
@@ -80,17 +84,16 @@ export class DeathDrag {
   get pulling(){return this.graspTime>=.51;}
   get departed(){return this.outFor>.22;}
 
-  private constructor(private readonly f:Fighter,private readonly camera:Camera,readonly leader:Member,
+  private constructor(private readonly f:Entity,private readonly camera:Camera,readonly leader:Member,
     private readonly pack:Member[]){}
-  private get hero() {return this.f.at;}
-  private get fall():PlayerKnockdown {return this.f.knocked!;}
+  private get hero() {return Position.at(this.f);}
 
   // Pick a clear line through the trees, favoring the side the hunter is
   // already on, the foot end of the body and a reasonably near screen edge.
   private choosePath() {
     const {leader,hero,boot}=this;
-    this.ankle=this.fall.nearestAnkle(leader.pos);
-    boot.copy(this.fall.ankleAt(this.ankle));
+    this.ankle=nearestAnkle(Knocked,this.f,leader.pos);
+    boot.copy(ankleAt(Knocked,this.f,this.ankle));
     const outward=v().subVectors(boot,hero).setY(0).normalize();
     const hunter=v().subVectors(leader.pos,boot).setY(0).normalize();
     const screen=view(this.camera);
@@ -131,7 +134,7 @@ export class DeathDrag {
   }
 
   private move(actor:Member,to:Vector3,speed:number,dt:number,reach=0,lift=0) {
-    const {pos,beast,lion,crawler}=actor;
+    const {kind,e,pos}=actor, crawler=kind==="crawler", body=crawler ? ringsOf(e)[0] : e;
     const before=this.offset.copy(pos);
     const delta=this.motion.subVectors(to,pos).setY(0);
     const d=delta.length(), radius=.46*actor.size;
@@ -144,29 +147,20 @@ export class DeathDrag {
     pos.addScaledVector(delta.normalize(),Math.min(speed*dt,d));
     if(!reach)wood.slide(pos,radius);
     const travel=this.motion.subVectors(pos,before).setY(0), distance=travel.length();
-    const body=beast ?? (lion ? chimera : 0);
-    const yaw=body ? Facing.of(body).yaw : crawler!.front.yaw+PI;
+    // A ring looks along +z, and every other body along -z.
+    const yaw=Facing.yaw[body]+(crawler ? PI : 0);
     const facing=actor===this.leader && (reach || d<.8) ? atan2(this.direction.x,this.direction.z)
       : distance>.001 ? atan2(-travel.x,-travel.z) : yaw;
     const diff=facing-yaw;
     const turned=yaw+clamp(atan2(sin(diff),cos(diff)),-dt*6,dt*6);
-    if(body)Facing.of(body).yaw=turned;
-    if(crawler){
-      crawler.front.yaw=turned-PI;
-      centipedeRig().haul(crawler,dt,travel,reach);
-    }else if(lion){
-      const rig=livingChimera()!;
-      rig.root.position.copy(pos);
-      rig.root.rotation.y=turned;
-      this.contact.copy(rig.haul(dt,distance/dt,reach,lift));
-      posed(chimera,rig.joints);
-    }else if(beast){
-      leadEnemy(beast,travel.x,travel.z,dt,reach ? body=>{
-        this.contact.copy(this.boot).addScaledVector(this.direction,this.distance);
-        this.contact.y+=lift*actor.size*(.43+.037*sin(this.distance*4));
-        this.contact.copy(body.graspBoot(this.contact,reach,lift));
-      } : undefined);
-    }
+    Facing.yaw[body]=crawler ? turned-PI : turned;
+    if(crawler)haulCrawler(e,dt,travel,reach);
+    else if(kind==="lion")this.contact.copy(haulChimera(dt,distance/dt,reach,lift));
+    else leadEnemy(e,travel.x,travel.z,dt,reach ? rig=>{
+      this.contact.copy(this.boot).addScaledVector(this.direction,this.distance);
+      this.contact.y+=lift*actor.size*(.43+.037*sin(this.distance*4));
+      this.contact.copy(graspBoot(rig,{stride:Beast,archer:Archer,e},this.contact,reach,lift));
+    } : undefined);
   }
 
   update(dt:number,time:number) {
@@ -189,7 +183,7 @@ export class DeathDrag {
     // and give the laggards a little more speed to catch the procession.
     for(const [i,actor] of this.pack.entries()){
       const side=i%2 ? -1 : 1, row=Math.floor(i/2);
-      const gap=actor.crawler ? 3.1*actor.size : 1.15*actor.size;
+      const gap=actor.kind==="crawler" ? 3.1*actor.size : 1.15*actor.size;
       destination.copy(this.boot).setY(0)
         .addScaledVector(direction,this.distance-1.7-row*(1.48+gap*.57))
         .addScaledVector(across,side*(.89+gap+.18*sin(time*2+i)));
@@ -200,23 +194,21 @@ export class DeathDrag {
       for(const other of this.pack){
         if(other===actor)continue;
         offset.subVectors(actor.pos,other.pos).setY(0);
-        const space=(actor.crawler ? 1.68 : .68)*(actor.size+other.size);
+        const space=(actor.kind==="crawler" ? 1.68 : .68)*(actor.size+other.size);
         const separation=offset.length();
         if(separation<space)destination.addScaledVector(offset.normalize(),2.6*(space-separation));
       }
       this.move(actor,destination,clamp(flat(actor.pos,destination)*2.8,0,Math.max(4.2,pace+2)),dt);
     }
-    const elder=livingCentipede();
-    if(elder){
-      elder.update(dt,this.hero,false);
-      posed(centipede,elder.joints);
-      const head=leader.crawler?.head;
-      if(head)this.contact.lerpVectors(head.tips[0],head.tips[1],.5).lerp(head.mouth,.45);
+    if(centipedeLives()){
+      stepCentipede(dt);
+      const {e}=leader;
+      if(leader.kind==="crawler")this.contact.lerpVectors(Crawler.tips.at(e*2),Crawler.tips.at(e*2+1),.5).lerp(Crawler.mouth.at(e),.45);
     }
     if(this.pulling){
       this.contact.lerpVectors(this.boot,this.contact,smooth(this.graspTime,.51,.78));
       this.contact.y=clamp(this.contact.y,groundY+.068,.9);
-      this.fall.pull(this.ankle!,this.contact);
+      pullAnkle(Knocked,this.f,this.ankle!,this.contact);
       this.bounds.center.copy(this.hero).y=.28;
       this.screen.setFromProjectionMatrix(this.projection.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse));
       if(this.distance>2 && !this.screen.intersectsSphere(this.bounds))this.outFor+=dt;

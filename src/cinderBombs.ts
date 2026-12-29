@@ -2,6 +2,7 @@ import * as T from "three";
 import { bombModel, bombModelScale, wickTip } from "./cinderBombModel";
 import { groundY } from "./world";
 import type { Blow } from "./sever";
+import { skinFrame, type Surface } from "./skin";
 import { BombBelt } from "./bombBelt";
 import { CinderBurst } from "./cinderBurst";
 
@@ -212,29 +213,28 @@ export class CinderBombs {
 }
 
 // Check the posed surface, so blasts can graze a paw or the end of the serpent.
-export function blastContact(bones:readonly {node:T.Group}[], center:T.Vector3, {radius,staggerRadius}:Pick<Blast,"radius"|"staggerRadius">) {
-  const sphere=new T.Sphere(), sample=new T.Vector3();
-  let nearest=staggerRadius**2, hit:{mesh:T.Mesh;point:T.Vector3}|undefined;
-  for(const {node} of bones){
-    const mesh=node.children[0] as T.Mesh;
-    const geom=mesh.geometry;
-    mesh.updateWorldMatrix(true,false);
-    sphere.copy(geom.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+// Every third point of the skin is close enough to its neighbors.
+const sphere=new T.Sphere(), sample=new T.Vector3();
+export function blastContact(surfaces:readonly Surface[], center:T.Vector3, {radius,staggerRadius}:Pick<Blast,"radius"|"staggerRadius">) {
+  const point=new T.Vector3();
+  let nearest=staggerRadius**2, index=-1;
+  for(const [i,surface] of surfaces.entries()){
+    const {skin}=surface;
+    if(!skin)continue;
+    const world=skinFrame(surface);
+    sphere.copy(skin.sphere).applyMatrix4(world);
     if(sphere.distanceToPoint(center)>Math.sqrt(nearest))continue;
-    const samples=geom.getAttribute("center");
-    for(let i=0;i<samples.count;i+=3){
-      sample.fromBufferAttribute(samples,i).applyMatrix4(mesh.matrixWorld);
-      const distance=sample.distanceToSquared(center);
+    for(let k=0;k<skin.count;k+=3){
+      const distance=skin.point(k,sample).applyMatrix4(world).distanceToSquared(center);
       if(distance>nearest)continue;
       nearest=distance;
-      hit??={mesh,point:new T.Vector3()};
-      hit.mesh=mesh;
-      hit.point.copy(sample);
+      index=i;
+      point.copy(sample);
     }
   }
-  if(!hit)return;
+  if(index<0)return;
   const distance=Math.sqrt(nearest);
-  return {...hit, damaging:distance<=radius,
+  return {index, point, damaging:distance<=radius,
     pressure:1.15-.55*T.MathUtils.smoothstep(distance,radius,staggerRadius)};
 }
 

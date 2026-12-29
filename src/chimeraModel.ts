@@ -1,17 +1,17 @@
 import * as T from "three";
 import { orbitalSculpt } from "./chimeraEyes";
+import { serpentSections } from "./chimeraDynamics";
 import { ramHeadGeometry, ramNeckGeometry } from "./chimeraRam";
 import { sculptSamples, type SculptLayout } from "./creatureSculpt";
 import { lionLimbGeometry } from "./lionLimbs";
 import { dorsalLocks, LionMane } from "./lionMane";
 import { keepLionCheek, sculptLionMouth } from "./lionMouth";
-import { LionSkin } from "./lionSkin";
+import { partitionPelt } from "./lionSkin";
 import { splatGeometry, type Splat } from "./splats";
 import studies from "./chimera-study.json";
 
 const v = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
 const tau = Math.PI*2;
-export const serpentSections = 12;
 export const lionShoulder = v(.12,.24,-.90);
 
 // Lay tangent splats over curved skins, then comb individual mane locks through them.
@@ -103,12 +103,15 @@ function studyGeometry(row:0|2|3) {
   if(row===0) sculptLionMouth(skull,mandible);
   const maneMap=row===0 ? LionMane.dress(skull) : undefined;
   if (row===3) skull.push(...dorsalLocks(skull, v()));
-  const pieces = (row===3 ? LionSkin.partition(skull) : [skull]).map(splatGeometry);
+  const pieces = (row===3 ? partitionPelt(skull) : [skull]).map(splatGeometry);
   if (maneMap) {
     pieces[0].setAttribute("maneGuide",new T.InstancedBufferAttribute(maneMap,3));
     pieces[0].boundingSphere!.radius+=.26;
   }
-  return { layout, pieces, jaw:mandible.length ? splatGeometry(mandible) : undefined };
+  // The lower jaw is modelled around the middle of the skull too, so its skin
+  // hangs back from this hinge by as much.
+  const hinge = v(0,-h*.16,-d*.04);
+  return { layout, pieces, hinge, jaw:mandible.length ? splatGeometry(mandible) : undefined };
 }
 
 function buildModel() {

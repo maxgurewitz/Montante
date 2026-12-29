@@ -1,7 +1,7 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
-import { CentipedeBoss } from "../centipede";
+import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
@@ -29,7 +29,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Build one temporary rig per species while the battlefield shaders link.
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
-  const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof CentipedeBoss ? boss : field.prepareElder();
+  const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node)], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
