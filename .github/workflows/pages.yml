@@ -24,10 +24,16 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
-      - name: Build game and QA fixtures
-        run: |
-          pnpm build --base=./
-          pnpm exec vite build --mode qa --base=./ --outDir dist/qa
+      - run: pnpm build --base=./
+      # The last recordings that encyclopedia.yml made. Only the QA page shows
+      # them so far, so they come after the game is built.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: public/encyclopedia
+          key: encyclopedia-latest
+          restore-keys: encyclopedia-
+      - name: Build QA fixtures
+        run: pnpm exec vite build --mode qa --base=./ --outDir dist/qa
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

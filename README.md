@@ -190,6 +190,33 @@ Run `pnpm bake:lighting` after changing the ground height generators, oak shapes
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
+Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. So far it has three entries. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
+
+### Adding to the encyclopedia
+
+The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` has a scene with the same id, in which a scripted player shows the entry in the real game:
+
+```ts
+"jumping-slam": {
+  seed: 7, lens: 1.9, foes: [["crocodile", 1.2, 7]],   // species, metres to the right and ahead
+  *play(sight) {                               // one step for each tick
+    while (sight.foes[0].distance > 5) yield { move: ahead(), aim: ahead() }
+    yield { move, leap: true }
+    yield { move, aim, attack: true }
+  },
+  missing: seen => !seen.slammed ? "no slam" : undefined,   // a take without it is refused
+}
+```
+
+The scene never says which key to press. The recorder plays it once with a mouse and keys and once with thumbs, and both have to work.
+
+```sh
+node tools/encyclopedia/record.mjs --check              # play every scene both ways, film nothing
+node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
+```
+
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear some minutes after the game. If a take fails, the workflow run fails and the last good recording stays.
+
 ## Controls
 
 | Action | Touch | Keyboard and mouse |
