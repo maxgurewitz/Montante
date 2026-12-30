@@ -6,6 +6,7 @@ import { between, type Foe, foesOf, gap, halt, toward } from "./companionSenses"
 import type { Entity } from "./ecs";
 import { healthOf, isOffBalance, isStanding, liftOf, mateOf, owns, swingOf } from "./fighter";
 import { heading } from "./footing";
+import { grizzlyLandsIn, grizzlyLives } from "./grizzly";
 import { sharingGifts } from "./gifts";
 import { type Act, type Input, viewOf } from "./input";
 import { roll } from "./luck";

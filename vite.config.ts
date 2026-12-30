@@ -3,10 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
 import { cyclopsScript } from "./src/cyclopsScript";
 import { fairyScript } from "./src/fairyScript";
+import { grizzlyScript } from "./src/grizzlyScript";
 import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 
 const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
   ["virtual:fairy-speech", ["fairy", fairyScript]], ["virtual:cyclops-speech", ["cyclops", cyclopsScript]],
+  ["virtual:grizzly-speech", ["grizzly", grizzlyScript]],
 ]);
 // The rules bring their own arithmetic (src/rules/stableMath.ts), as a browser
 // and the server must agree on every last bit. "a ** b" would go around it.

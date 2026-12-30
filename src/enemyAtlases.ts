@@ -4,7 +4,7 @@ import previews from "./enemy-atlas-previews.json";
 type AtlasPath = keyof typeof previews;
 export type AtlasUniform = T.IUniform<T.Texture>;
 const urls = import.meta.glob<string>(
-  ["./creatures/*.webp", "./chimera-*.webp", "./beast-*.webp", "./guard-hair.webp", "./keeper-materials.webp", "./tailor-materials.webp"],
+  ["./creatures/*.webp", "./chimera-*.webp", "./grizzly-*.webp", "./beast-*.webp", "./guard-hair.webp", "./keeper-materials.webp", "./tailor-materials.webp"],
   { eager: true, import: "default", query: "?url" },
 );
 export const enemyImageLoads: { onUpgrade?: (path:AtlasPath, texture:T.Texture)=>void } = {};
@@ -42,7 +42,7 @@ export function enemyAtlas(path: AtlasPath): AtlasUniform {
     attempt++;
     loader.load(retryUrl, full => {
       full.colorSpace = colorSpace;
-      if (path.startsWith("./creatures/") || path.startsWith("./chimera-")) full.anisotropy = 4;
+      if (path.startsWith("./creatures/") || path.startsWith("./chimera-") || path.startsWith("./grizzly-")) full.anisotropy = 4;
       uniform.value = full;
       preview.dispose();
       enemyImageLoads.onUpgrade?.(path,full);

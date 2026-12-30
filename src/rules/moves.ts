@@ -11,6 +11,8 @@ import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pist
   pistolStowed, startBombCast } from "./arsenal";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
+import { grizzlyHolds, struggle } from "./grizzly";
+import { grizzlyAimPoint } from "./grizzlyWounds";
 import { fx } from "./effects";
 import { finishWounds } from "./enemies";
 import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, swingOf } from "./fighter";
@@ -34,7 +36,9 @@ export const jumpInvincibilitySeconds = .5;
 
 export function perform(f: Entity, act: Act) {
   switch (act.k) {
-    case "strike": Sword.owned[f] = Number(strike(f, act.heading)); return;
+    case "strike":
+      if (grizzlyHolds(f)) { struggle(); return; }
+      Sword.owned[f] = Number(strike(f, act.heading)); return;
     case "aim":
       if (!Sword.owned[f]) return;
       if (Drawing.has(f) && Drawing.swing.on[f]) Drawing.swing.heading[f] = act.heading;
@@ -256,7 +260,7 @@ export function beginBladePass(f: Entity) {
 function nearestTarget(f: Entity) {
   const at = Position.at(f), inReach = (p: Vector3) => withinArmReach(f, p);
   let best = 3.6 + (rigOf(f).bladeTip.position.y - greatsword.tip), toward = Facing.yaw[f];
-  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach) ?? cyclopsAimPoint(at, best, inReach);
+  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach) ?? cyclopsAimPoint(at, best, inReach) ?? grizzlyAimPoint(at, best, inReach);
   if (target) {
     best = at.distanceTo(target);
     toward = heading(target.x - at.x, target.z - at.z);

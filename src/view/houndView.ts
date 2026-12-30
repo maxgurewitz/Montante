@@ -5,8 +5,9 @@ import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
 import { chimeraLives } from "../rules/chimera";
 import { cyclopsLives } from "../rules/cyclops";
+import { grizzlyLives } from "../rules/grizzly";
 import { healthOf, liftOf, owns } from "../rules/fighter";
-import { arena, chimera, cyclops, Downed, GiftWalk, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
+import { arena, chimera, cyclops, Downed, GiftWalk, grizzly, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
 import { groundY } from "../world";
 import { behind, type Moment } from "./fighterView";
 import { HoundMood, type HoundScene } from "./houndMood";
@@ -44,6 +45,7 @@ function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
   for (const e of living.crawlers) for (const ring of PartOf.from(e)) consider(ring);
   if (chimeraLives()) consider(chimera);
   if (cyclopsLives()) consider(cyclops);
+  if (grizzlyLives()) consider(grizzly);
   const stage = Run.stage.of(arena);
   return {
     state: Hound.state.of(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),
@@ -62,7 +64,9 @@ export class HoundView {
   private effort = 0;
   private sit = 0;
   private crouch = 0;
-  private beat = 0;
+  private aloft = false;
+  private hind = 0;
+  private wade = 0;
   private readonly mood = new HoundMood((noise, level) => this.stage.sound.hound(noise, this.root.position, level));
   constructor(private readonly stage: Stage) { this.model.root.visible = false; }
   get root() { return this.model.root; }
@@ -88,13 +92,15 @@ export class HoundView {
     const leap = leaping ? Math.min(1, Math.max(0, Hound.age[f] + behind(moment)) / houndStats.leapSeconds) : -1;
     this.model.pose({ phase: this.phase, effort: this.effort, reach: this.reach, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose });
     this.model.watch(this.friend.copy(Position.at(f)).setY(Position.y[f] + groundY), dt);
-    // Quick little feet.
-    const beat = Math.floor(this.phase / Math.PI * 2);
-    if (beat !== this.beat && !leaping && speed > .5) {
-      if (!wet) this.stage.sound.hound("patter", root.position, Math.min(1, .4 + speed / 8));
-      else if (beat % 3 === 0) this.stage.sound.splash(root.position, .12);
-    }
-    this.beat = beat;
+    // Quick little feet, each heard as it comes down.
+    const pace = Math.max(speed, mood.pose.act === "chase" ? 3 : 0), feet = this.model.footfalls;
+    // Out of a leap it lands on its front feet and then the hind ones.
+    if (this.aloft && !leaping) feet.push(0, 1);
+    if (this.aloft || leaping) this.hind = .09;
+    else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
+    this.aloft = leaping;
+    if (!wet) for (const foot of feet) this.stage.sound.paw(root.position, foot < 2, pace);
+    else if (feet.length && (this.wade = (this.wade + 1) % 2)) this.stage.sound.splash(root.position, .10 + .05 * Math.random());
     if (!leaping && speed > .5) {
       const { x, y } = Hound.velocity.at(f), { ponds } = this.stage, at = root.position;
       this.stage.press(at, x, y, .55, .9);

@@ -1,0 +1,621 @@
+import { MathUtils, Vector2, Vector3 } from "three";
+import { grizzlyWords, type Moment, moments } from "../grizzlyScript";
+import type { PawContact } from "../groundDirt";
+import { bossStagger, heavyAttacks, type StaggerImpact } from "../heavyAttack";
+import { cutEnd, slashArc, sprintSpeed } from "../motion";
+import { carryFall, fallenPelvis, dropFall, fallCarried } from "../playerKnockdown";
+import type { Blow } from "../sever";
+import { destroy, type Entity } from "./ecs";
+import { fx } from "./effects";
+import { everyFighter, healthOf, isStanding, isUnwinding, mateOf, swingOf } from "./fighter";
+import { drawBlood } from "./gifts";
+import { type Dial, grizzlyRig, holdGrizzly, leapGrizzly, type Posture, poseGrizzly, resting, standGrizzly, walkGrizzly } from "./grizzlyPose";
+import type { GrizzlyWound } from "./grizzlyWounds";
+import { resolveMovingBoss, separateKnocked } from "./harm";
+import { blowIn, strikeHero } from "./hits";
+import { nearest } from "./hunt";
+import { giveLuck, roll } from "./luck";
+import { posed } from "./posing";
+import { arena, BossStory, Drawing, Facing, Gait, grizzly, type grizzlyAttacks, GrizzlyDying, GrizzlyEntrance, GrizzlyLegs, GrizzlyMind,
+  GrizzlyPose, Knocked, Leaping, living, Mauling, Position, Run, Runner, seatOf, Wave, Whirling } from "./schema";
+import { now } from "./time";
+import { finishBossEncounter } from "./waves";
+import { wood } from "./wood";
+
+// The Keening Grizzly: a bear with somebody alive inside it. The animal is
+// blind. It hunts whatever it hears, and goes for the place where it last heard
+// it. The person looks out through its face, and begs to be fed.
+//
+//   listen          who makes a noise, and where
+//   act             one of: walk in, stalk, wind, strike, rest, reel, maul
+//   holdGrizzly     the posture that goes with it
+//   walkGrizzly     paws that keep up with the body
+//   poseGrizzly     columns -> Joints
+//
+// What the fighters do to it is in grizzlyWounds.ts.
+
+export type GrizzlyAttack = typeof grizzlyAttacks[number];
+export type MaulStage = "caught" | "whip" | "slam" | "escaped";
+export interface GrizzlyCues {
+  grizzlyPaw(at: Vector3, kind: PawContact, yaw: number, pace: number): void;
+  grizzlyAttack(move: GrizzlyAttack, stage: "windup" | "release", at: Vector3, skin: number): void;
+  grizzlyScream(at: Vector3, skin: number): void;
+  // The one inside it speaks: line `pick` for this moment. The voice need not
+  // come from where the bear is.
+  grizzlyVoice(moment: Moment, pick: number, at: Vector3): void;
+  grizzlyMaul(who: Entity, stage: MaulStage, at: Vector3): void;
+  // Both paws come down, and the ground shakes this far.
+  grizzlyQuake(at: Vector3, radius: number): void;
+  grizzlyOak(at: Vector3): void;
+  grizzlyWound(by: Entity, wound: GrizzlyWound): void;
+  grizzlyFell(by: Entity, blow: Blow, skin: number, velocity: Vector3, strike: number): void;
+}
+
+const v = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+const { sin, cos, atan2, hypot, max, min, PI } = Math, { smootherstep: ease, clamp, damp, lerp } = MathUtils;
+const signedAngle = (a: number) => atan2(sin(a), cos(a));
+const Mind = GrizzlyMind, g = grizzly;
+
+// ---- Its attacks
+interface Profile { wind: number; strike: number; rest: number; damage: number }
+export const grizzlyProfiles: Record<GrizzlyAttack, Profile> = {
+  rake:   { wind: .95, strike: .36, rest: 1.05, damage: 20 },
+  bite:   { wind: 1.2, strike: .34, rest: 1.4, damage: 18 },
+  charge: { wind: 1.75, strike: 1.2, rest: 1.5, damage: 30 },
+  slam:   { wind: 1.55, strike: .30, rest: 1.8, damage: 28 },
+  voice:  { wind: 3, strike: .70, rest: 1.7, damage: 26 },
+  keen:   { wind: 1.3, strike: 1.4, rest: 1.6, damage: 8 },
+};
+export const grizzlyVitality = 48, quakeRadius = 9;
+const stareDistance = 16, quakeSpeed = 15;
+export const grizzlyEntryDistance = 24;
+// The aim holds still for the last part of every tell.
+const aimed = .8;
+const profileOf = () => grizzlyProfiles[Mind.attack.of(g)];
+const restSeconds = () => profileOf().rest * (Mind.stage[g] === 2 ? 4 / 3 : 1);
+
+// ---- Who is there
+// While a blow can still reach it.
+export const grizzlyLives = () => Mind.has(g) && !GrizzlyDying.has(g);
+export const grizzlyMaximum = () => Mind.strength[g] * grizzlyVitality;
+export const grizzlyHealth = () => grizzlyLives() ? Mind.left[g] : 0;
+export const grizzlyWalksIn = () => GrizzlyEntrance.has(g) && !GrizzlyEntrance.screamed[g];
+type State = ReturnType<typeof Mind.state.of>;
+const isState = (...states: State[]) => states.includes(Mind.state.of(g));
+export const isKeening = () => grizzlyLives() && isState("wind", "strike") && Mind.attack.of(g) === "keen";
+// Seconds until the current attack connects.
+export const grizzlyLandsIn = () => isState("wind") ? max(0, profileOf().wind - Mind.timer[g]) : isState("strike") ? 0 : undefined;
+
+const parts = () => grizzlyRig().parts;
+// Between its teeth.
+export const jawPoint = () => parts().head.localToWorld(v(0, -.17, -.40));
+const forward = () => v(-sin(Facing.yaw[g]), 0, -cos(Facing.yaw[g]));
+const flat = (a: Vector3, b: Vector3) => hypot(a.x - b.x, a.z - b.z);
+function begin(state: State, timer = 0) {
+  Mind.state.set(g, state);
+  Mind.timer[g] = timer;
+}
+
+// It goes through everything it could say at such a moment before it repeats
+// itself, and starts somewhere else in every run.
+function say(moment: Moment, at = jawPoint()) {
+  const { length } = grizzlyWords[moment], k = g * moments.length + moments.indexOf(moment);
+  fx.grizzlyVoice(moment, ((Run.seed[arena] >>> 0) + Mind.said[k]) % length, at);
+  Mind.said[k] = (Mind.said[k] + 1) % length;
+  Mind.speaksAt[g] = now + 5.5 + 3.5 * roll(g);
+}
+
+// ---- Coming and going
+export function raiseGrizzly(at: Vector3, yaw: number, strength = 1) {
+  dismissGrizzly();
+  Position.add(g, at);
+  Facing.add(g, { yaw });
+  Mind.add(g, { left: strength * grizzlyVitality, since: now, strength, heard: at, state: "stalk" });
+  for (const table of [GrizzlyPose, GrizzlyLegs]) table.add(g);
+  GrizzlyEntrance.add(g);
+  giveLuck(g, Run.seed[arena], Wave.number[arena]);
+  standGrizzly();
+  holdGrizzly({}, 0);
+  poseGrizzly();
+  grizzlyRig().solid.capturePose();
+  showGrizzly();
+}
+export function dismissGrizzly() { if (Mind.has(g)) destroy(g); }
+// Before anything else in a tick is measured on it.
+export function recallGrizzly() {
+  if (!Mind.has(g)) return;
+  poseGrizzly();
+  grizzlyRig().solid.capturePose();
+}
+export function showGrizzly() { if (Mind.has(g)) posed(g, grizzlyRig().bones); }
+
+// ---- A tick
+const before = v(), velocity = v();
+export function stepGrizzly(dt: number) {
+  if (!Mind.has(g)) return;
+  GrizzlyPose.kickAge[g] += dt;
+  if (GrizzlyDying.has(g)) {
+    GrizzlyDying.age[g] += dt;
+    if (GrizzlyDying.age[g] >= .085 || spent(GrizzlyDying.by[g])) fall();
+    return;
+  }
+  const at = Position.at(g), { solid } = grizzlyRig();
+  before.copy(at);
+  Mind.timer[g] += dt;
+  listen(dt);
+  const posture = act(dt);
+  wood.slide(at, 1.9);
+  velocity.subVectors(at, before).divideScalar(dt).setY(0);
+  if (at.y > .02) leapGrizzly(); else walkGrizzly(velocity, dt);
+  holdGrizzly(posture, dt);
+  poseGrizzly();
+  land();
+  if (Mauling.has(g)) shake(dt);
+  for (const f of everyFighter()) {
+    if (Mauling.has(g) && Mauling.who[g] === f) continue;
+    if (isStanding(f)) resolveMovingBoss(f, solid, dt);
+    else separateKnocked(f, solid);
+  }
+}
+const spent = (f: Entity) => !Whirling.has(f) && (swingOf(f) < 0 || isUnwinding(f) || swingOf(f) >= (Gait.special.of(f) ? cutEnd : slashArc.end));
+function fall() {
+  const at = Position.at(g).clone().setY(0), by = GrizzlyDying.by[g];
+  drawBlood(by);
+  say("death", at.clone().setY(1.6));
+  fx.grizzlyFell(by, blowIn(GrizzlyDying, g), GrizzlyDying.skin[g], velocity.set(0, 0, 0), GrizzlyDying.strike[g]);
+  dismissGrizzly();
+  finishBossEncounter("grizzly", at);
+}
+
+// ---- What it hears
+// From silence to a pistol shot, out of a hundred.
+export function noiseOf(f: Entity) {
+  if (Drawing.has(f) && Drawing.fired.on[f] && now - Drawing.fired.at[f] < .15) return 100;
+  if ((swingOf(f) >= 0 && !isUnwinding(f)) || Whirling.has(f)) return 62;
+  const pace = Runner.velocity.at(f).length() / sprintSpeed;
+  return Leaping.has(f) ? 30 : pace < .06 ? 0 : pace < .48 ? 14 : pace < .93 ? 42 : 80;
+}
+export const hearingRange = (noise: number) => noise >= 100 ? Infinity : noise < 14 ? 0 : 10 + (noise - 14) * .35;
+// A bang draws it to that place, wherever its prey is.
+export function startleGrizzly(at: Vector3) {
+  if (!grizzlyLives() || GrizzlyEntrance.has(g)) return;
+  Mind.heard.at(g).copy(at).setY(0);
+  Mind.quiet[g] = 0;
+  Mind.luredUntil[g] = now + 1.6;
+}
+export function noticeGrizzly(f: Entity) {
+  BossStory.prey[arena] = f;
+  Mind.heard.at(g).copy(Position.at(f)).setY(0);
+  Mind.quiet[g] = Mind.still[g] = 0;
+  Mind.luredUntil[g] = -Infinity;
+}
+const committed = () => isState("wind", "strike", "maul");
+function listen(dt: number) {
+  const able = living.standing.list(), at = Position.at(g);
+  Mind.quiet[g] += dt;
+  if (!able.length) { BossStory.prey[arena] ||= living.fighters.first; return; }
+  if (!able.includes(BossStory.prey[arena])) BossStory.prey[arena] = nearest(able, at);
+  if (GrizzlyEntrance.has(g)) { Mind.heard.at(g).copy(Position.at(BossStory.prey[arena])).setY(0); return; }
+  if (now < Mind.luredUntil[g]) { Mind.quiet[g] = 0; return; }
+  let loudest = 0, found = 0;
+  for (const f of able) {
+    const distance = flat(Position.at(f), at), noise = noiseOf(f), clear = distance < 5.4 ? 200 : distance < hearingRange(noise) ? noise + 14 / (1 + distance) : 0;
+    if (clear > loudest) { loudest = clear; found = f; }
+  }
+  if (found && (!committed() || found === BossStory.prey[arena])) { noticeGrizzly(found); return; }
+  // Hold still for long enough, and it catches the scent instead.
+  Mind.still[g] += dt;
+  if (Mind.still[g] > 4 && !committed()) {
+    noticeGrizzly(nearest(able, at));
+    Mind.still[g] = 2.4;
+  }
+}
+
+// ---- Deciding
+function choose(distance: number, facing: number): GrizzlyAttack | undefined {
+  const stage = Mind.stage[g], last = Mind.last.of(g), age = (since: number) => now - since;
+  if (stage === 2 && distance < 13 && facing > .8 && age(Mind.keenedAt[g]) > 13) return "keen";
+  if (stage > 0 && distance > 6 && distance < 20 && age(Mind.voiceAt[g]) > 17) return "voice";
+  if (distance > 11 && distance < 22 && facing > .95 && age(Mind.chargedAt[g]) > 6) return "charge";
+  if (distance > 9.5 || facing < .72) return;
+  const bites = Mind.bites[g] < 2 && age(Mind.mauledAt[g]) > 12;
+  const choices: GrizzlyAttack[] = [...(bites ? ["bite", "bite"] as const : []), ...(distance < 8 ? ["rake"] as const : []),
+    ...(stage > 0 && last !== "slam" ? ["slam"] as const : [])];
+  return choices[Math.floor(roll(g) * choices.length)];
+}
+function commit(attack: GrizzlyAttack) {
+  Mind.attack.set(g, attack);
+  Mind.last.set(g, attack);
+  Mind.bites[g] = attack === "bite" ? Mind.bites[g] + 1 : 0;
+  Mind.hit[g] = Mind.partnerHit[g] = Mind.again[g] = Mind.warned[g] = 0;
+  Mind.lead[g] = attack === "rake" ? -Mind.lead[g] : Mind.lead[g];
+  Mind.aim.at(g).copy(Mind.heard.at(g));
+  Mind.from.at(g).copy(Position.at(g));
+  if (attack === "charge") Mind.chargedAt[g] = now;
+  if (attack === "keen") Mind.keenedAt[g] = now;
+  if (attack === "voice") {
+    Mind.voiceAt[g] = now;
+    Mind.side[g] = roll(g) < .5 ? -1 : 1;
+  }
+  begin("wind");
+}
+
+// ---- Acting
+type Keys = readonly (readonly [number, Partial<Record<Dial, number>>, ...(readonly (Vector3 | undefined)[])])[];
+// The posture at a moment between a few drawn ones.
+function between(t: number, keys: Keys, rate = 15): Posture {
+  let i = 0;
+  while (i < keys.length - 2 && t >= keys[i + 1][0]) i++;
+  const [from, a, ...pawsA] = keys[i], [to, b, ...pawsB] = keys[min(i + 1, keys.length - 1)], k = to > from ? ease(t, from, to) : 1;
+  const posture: Posture = { rate, paws: [0, 1].map(j => {
+    const p = pawsA[j], q = pawsB[j];
+    return p && q ? p.clone().lerp(q, k) : k < .5 ? p : q;
+  }) };
+  for (const name of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<Dial>) posture[name] = lerp(a[name] ?? resting[name], b[name] ?? resting[name], k);
+  return posture;
+}
+function turnTowards(yaw: number, rate: number, dt: number) {
+  const turn = signedAngle(yaw - Facing.yaw[g]);
+  Facing.yaw[g] += clamp(turn * 4, -rate, rate) * dt;
+  return turn;
+}
+const yawTo = (p: Vector3) => atan2(Position.x[g] - p.x, Position.z[g] - p.z);
+const advanceBy = (distance: number) => { Position.at(g).addScaledVector(forward(), distance); };
+
+function act(dt: number): Posture {
+  if (GrizzlyEntrance.has(g)) return walkIn(dt);
+  if (Mauling.has(g)) return maul();
+  if (isState("wind")) return wind(dt);
+  if (isState("strike")) return strike(dt);
+  if (isState("rest")) return rest(dt);
+  if (isState("reel")) return reel(dt);
+  return stalk(dt);
+}
+const hanging = [v(-.30, 1.72, -.46), v(.30, 1.72, -.46)] as const;
+function walkIn(dt: number): Posture {
+  const { time, screamed } = GrizzlyEntrance, prey = Position.at(BossStory.prey[arena]), was = time[g];
+  // `time` runs from the first word, and again from the moment it stops.
+  time[g] += dt;
+  const calls = (t: number) => was < t && time[g] >= t;
+  if (!screamed[g]) {
+    if (calls(.35)) say("arrive", Position.at(g).clone().setY(3));
+    if (flat(prey, Position.at(g)) > stareDistance && time[g] < 6.5) {
+      turnTowards(yawTo(prey), 1.2, dt);
+      Mind.pace[g] = damp(Mind.pace[g], 3.4, 3, dt);
+      advanceBy(Mind.pace[g] * dt);
+      return prowling(.10);
+    }
+    screamed[g] = 1;
+    time[g] = 0;
+  }
+  Mind.pace[g] = 0;
+  turnTowards(yawTo(prey), .8, dt);
+  if (calls(2.1)) fx.grizzlyScream(jawPoint(), parts().head.index);
+  if (time[g] >= 4.4) {
+    GrizzlyEntrance.remove(g);
+    begin("stalk");
+  }
+  // It cocks its head at the silence, then rears up and screams.
+  return between(time[g], [
+    [0, { neckPitch: .02, headYaw: .1 }], [.7, { headYaw: .42, headRoll: .22, neckPitch: .16, jaw: .05 }], [1.3, { headYaw: -.36, headRoll: -.16, neckPitch: .12, jaw: .05 }],
+    [1.6, { crouch: .14, surge: .10, neckPitch: -.24, jaw: .1 }], [2.2, { rise: 1, neckPitch: .12, headPitch: .10, jaw: .80 }, v(-.52, 1.95, -.44), v(.52, 1.95, -.44)],
+    [3.3, { rise: 1, neckPitch: .22, headPitch: .16, headRoll: .1, jaw: .92 }, v(-.62, 2.0, -.34), v(.62, 2.0, -.34)],
+    [3.6, { rise: .92, neckPitch: .1, jaw: .5 }, ...hanging], [4.3, {}],
+  ], 9);
+}
+const breathing = () => now - Mind.since[g];
+function prowling(low: number): Posture {
+  const t = breathing();
+  return { crouch: .02 + low, neckPitch: -.16 - low, headPitch: .02 + low * .6, neckYaw: .10 * sin(1.3 * t), headRoll: .05 * sin(.9 * t), jaw: .16 + .05 * sin(2.3 * t), rate: 6 };
+}
+function stalk(dt: number): Posture {
+  const heard = Mind.heard.at(g), distance = flat(heard, Position.at(g)), turn = signedAngle(yawTo(heard) - Facing.yaw[g]), quiet = Mind.quiet[g];
+  if (!isStanding(BossStory.prey[arena])) { Mind.pace[g] = 0; return { neckPitch: -.4, headPitch: -.2, jaw: .1, rate: 3 }; }
+  const limp = Mind.stage[g] === 2 ? .72 : 1, searching = quiet > .5;
+  // Without a sound to follow it slows down, stops and turns its head about.
+  const pace = distance < 5.8 ? 0 : searching ? 1.9 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
+  turnTowards(yawTo(heard), searching ? 1.0 : 2.1, dt);
+  Mind.pace[g] = damp(Mind.pace[g], pace * limp * max(.12, cos(turn)), 4, dt);
+  advanceBy(Mind.pace[g] * dt);
+  const choice = !searching && Mind.timer[g] > (.62 + .3 * (Mind.stage[g] === 2 ? 1 : 0)) / Mind.strength[g] ? choose(distance, cos(turn)) : undefined;
+  if (choice) commit(choice);
+  else if (now > Mind.speaksAt[g]) say(quiet > 1.4 ? "search" : "stalk");
+  if (searching) return { neckPitch: .12, headPitch: -.12, neckYaw: .62 * sin(1.7 * breathing()), headRoll: .20 * sin(1.1 * breathing()), jaw: .06, rate: 4 };
+  return prowling(.06 + .03 * min(1, Mind.pace[g] / 6));
+}
+
+function wind(dt: number): Posture {
+  const attack = Mind.attack.of(g), { wind: seconds } = profileOf(), t = Mind.timer[g], k = t / seconds, aim = Mind.aim.at(g), lead = Mind.lead[g];
+  // The tick on which it begins to gather.
+  if (!Mind.warned[g]) fx.grizzlyAttack(attack, "windup", jawPoint(), parts().head.index);
+  Mind.warned[g] = 1;
+  if (k < aimed && attack !== "voice") aim.copy(Mind.heard.at(g));
+  if (attack === "voice") return prowlRound(t, seconds, dt);
+  Mind.pace[g] = damp(Mind.pace[g], 0, 7, dt);
+  advanceBy(Mind.pace[g] * dt);
+  if (k < aimed) turnTowards(yawTo(aim), 2.4, dt);
+  if (t >= seconds) release();
+  switch (attack) {
+    case "rake": return between(t, [[0, {}], [.55 * seconds, { crouch: .05, sway: -.05 * lead, chestYaw: -.30 * lead, roll: .08 * lead, neckYaw: .30 * lead, jaw: .30 }, ...raised(lead, .56, .95, -.62)],
+      [seconds, { crouch: .07, surge: .07, sway: -.07 * lead, chestYaw: -.42 * lead, chestPitch: .10, roll: .13 * lead, neckYaw: .36 * lead, jaw: .42 }, ...raised(lead, .66, 1.20, -.52)]], 10);
+    case "bite": return between(t, [[0, {}], [.5 * seconds, { crouch: .10, surge: .14, neckPitch: .10, headPitch: -.10, jaw: .28 }],
+      [seconds, { crouch: .15, surge: .22, pitch: -.05, neckPitch: .34, headPitch: -.16, headRoll: .16 * lead, jaw: .95 }]], 9);
+    case "charge": {
+      // It scrapes the ground with one paw.
+      const scrape = max(0, sin(t * PI * 2 / .58)), paw = v(lead * .27, .10 + .12 * scrape, -.62 + .34 * cos(t * PI * 2 / .58));
+      return { ...between(t, [[0, {}], [.4, { crouch: .10, neckPitch: -.42, headPitch: .16, jaw: .22 }], [seconds, { crouch: .17, surge: .16, neckPitch: -.52, headPitch: .34, jaw: .45 }]], 8),
+        paws: k < .86 ? (lead < 0 ? [paw] : [undefined, paw]) : [] };
+    }
+    case "slam": return between(t, [[0, {}], [.35, { crouch: .16, surge: .06, neckPitch: -.22 }], [.95, { rise: .96, neckPitch: .10, jaw: .5 }, v(-.40, 2.05, -.52), v(.40, 2.05, -.52)],
+      [seconds, { rise: 1.05, neckPitch: .24, headPitch: .1, chestPitch: .14, jaw: .85 }, v(-.36, 2.52, -.16), v(.36, 2.52, -.16)]], 8);
+    case "keen": return between(t, [[0, {}], [.6, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .04 }], [seconds, { crouch: .03, surge: .10, chestPitch: .12, neckPitch: .58, headPitch: .22, jaw: .35 }]], 7);
+  }
+}
+const raised = (lead: number, x: number, y: number, z: number) => lead < 0 ? [v(-x, y, z)] as const : [undefined, v(x, y, z)] as const;
+
+// It slips round behind its prey while the voice calls from the other side.
+const voiceArc = 2.5;
+function prowlRound(t: number, seconds: number, dt: number): Posture {
+  const aim = Mind.aim.at(g), at = Position.at(g), start = Mind.from.at(g), side = Mind.side[g];
+  if (t < seconds * .72) aim.lerp(Mind.heard.at(g), 1 - Math.exp(-3 * dt));
+  const angle = atan2(start.x - aim.x, start.z - aim.z), far = clamp(flat(start, aim), 10.5, 13), last = angle + side * voiceArc;
+  if (t - dt < .3 && t >= .3) say("lure", v(aim.x - sin(last) * 10, 2.5, aim.z - cos(last) * 10));
+  const k = ease(t, .15, seconds * .84), goal = v(aim.x + sin(angle + side * voiceArc * k) * far, 0, aim.z + cos(angle + side * voiceArc * k) * far);
+  goal.sub(at);
+  const step = min(goal.length(), 13 * dt);
+  if (step > 1e-4) at.addScaledVector(goal.normalize(), step);
+  turnTowards(t < seconds * .72 && step > .02 ? atan2(-goal.x, -goal.z) : yawTo(aim), 5, dt);
+  if (t >= seconds) release();
+  return t < seconds * .8 ? { crouch: .20, neckPitch: -.34, headPitch: .22, jaw: .05, rate: 6 }
+    : { crouch: .26, surge: .24, neckPitch: .06, headPitch: -.04, jaw: .6, rate: 9 };
+}
+function release() {
+  fx.grizzlyAttack(Mind.attack.of(g), "release", jawPoint(), parts().head.index);
+  Mind.from.at(g).copy(Position.at(g));
+  Mind.aimYaw[g] = yawTo(Mind.aim.at(g));
+  Mind.hit[g] = Mind.partnerHit[g] = 0;
+  begin("strike");
+  if (Mind.attack.of(g) === "keen") say("keen");
+}
+
+const lungeOf = (reach: number, most: number) => clamp(flat(Mind.aim.at(g), Mind.from.at(g)) - reach, 0, most);
+function strike(dt: number): Posture {
+  const attack = Mind.attack.of(g), { strike: seconds } = profileOf(), t = Mind.timer[g], k = min(1, t / seconds), last = min(1, max(0, t - dt) / seconds), lead = Mind.lead[g];
+  const lunge = (distance: number, until = .8) => advanceBy(distance * (ease(k, 0, until) - ease(last, 0, until)));
+  let posture: Posture;
+  switch (attack) {
+    case "rake":
+      lunge(lungeOf(5, 2.8));
+      posture = between(t, [[0, { chestYaw: -.42 * lead, sway: -.07 * lead, jaw: .5 }, ...raised(lead, .66, 1.20, -.55)], [.5 * seconds, { surge: -.12, chestYaw: .10 * lead, crouch: .06, jaw: .6 }, ...raised(lead, .16, .86, -1.24)],
+        [seconds, { surge: -.18, sway: .06 * lead, chestYaw: .48 * lead, roll: -.10 * lead, crouch: .10, neckYaw: -.2 * lead, jaw: .4 }, ...raised(lead, -.46, .44, -.92)]], 30);
+      break;
+    case "bite":
+      lunge(lungeOf(5.8, 3.8));
+      posture = between(t, [[0, { crouch: .13, surge: .16, neckPitch: .30, jaw: 1 }], [.6 * seconds, { surge: -.24, crouch: .12, neckPitch: -.20, headPitch: .06, jaw: .95 }], [seconds, { surge: -.30, crouch: .16, neckPitch: -.52, headPitch: -.10, jaw: .18 }]], 30);
+      break;
+    case "charge": posture = charge(t, k, dt); break;
+    case "slam":
+      lunge(lungeOf(4.8, 1.8));
+      posture = between(t, [[0, { rise: 1.05, neckPitch: .24, jaw: .85 }, v(-.36, 2.52, -.2), v(.36, 2.52, -.2)], [seconds, { rise: 0, crouch: .16, surge: -.10, neckPitch: -.42, jaw: .6 }, v(-.26, .09, -.86), v(.26, .09, -.86)]], 34);
+      break;
+    case "voice": {
+      const to = Mind.aim.at(g).clone().addScaledVector(v(-sin(Mind.aimYaw[g]), 0, -cos(Mind.aimYaw[g])), -3.8), from = Mind.from.at(g);
+      Position.at(g).lerpVectors(from, to, k).setY(k < 1 ? 2.1 * 4 * k * (1 - k) : 0);
+      Facing.yaw[g] = Mind.aimYaw[g];
+      posture = between(t, [[0, { crouch: .2, surge: .2, jaw: .8 }], [.4 * seconds, { pitch: .34, neckPitch: .1, jaw: 1 }, v(-.42, 1.35, -1.05), v(.42, 1.35, -1.05)],
+        [seconds, { pitch: -.26, crouch: .1, neckPitch: -.25, jaw: .7 }, v(-.30, .30, -1.12), v(.30, .30, -1.12)]], 22);
+      if (k >= 1) for (const { i, rear, side } of parts().legs) if (!rear || side) fx.grizzlyPaw(GrizzlyLegs.planted.at(g * 4 + i), "land", Facing.yaw[g], 9);
+      break;
+    }
+    case "keen":
+      posture = { crouch: .24, surge: -.10, chestPitch: -.22, neckPitch: -.24 + .05 * sin(t * 41), headPitch: .58 + .04 * sin(t * 57), headYaw: .22 * sin(t * 4.4), headRoll: .06 * sin(t * 33), jaw: 1.12, rate: 20 };
+  }
+  if (t >= seconds && isState("strike")) finish();
+  return posture;
+}
+function charge(t: number, k: number, dt: number): Posture {
+  const pace = 17 * (.35 + .65 * ease(t, 0, .22)) * (1 - .75 * ease(k, .82, 1)), at = Position.at(g), way = forward();
+  const step = pace * dt, trunk = wood.firstImpact(v().copy(at).addScaledVector(way, 1.8), way.x * step, way.z * step, 1.15);
+  if (trunk) {
+    const where = at.clone().addScaledVector(way, 3.6);
+    wood.bump(trunk, trunk.normal, 9);
+    fx.grizzlyOak(where);
+    for (const f of everyFighter()) if (flat(Position.at(f), where) < 20) fx.shake(f, .2);
+    Mind.drift.at(g).copy(way).multiplyScalar(-4.6);
+    stagger(2.6);
+  } else advanceBy(step);
+  Mind.pace[g] = pace;
+  const beat = sin(t * PI * 2 * 2.1);
+  return { crouch: .10 + .05 * beat, pitch: .10 * beat, chestPitch: -.14 * beat, surge: -.05 * beat, neckPitch: -.40 - .08 * beat, headPitch: .30, jaw: .5, rate: 22 };
+}
+function finish() {
+  const attack = Mind.attack.of(g), prey = BossStory.prey[arena];
+  if (attack === "slam") {
+    const paws = [0, 1].map(i => parts().legs[i].paw.getWorldPosition(v())), at = paws[0].add(paws[1]).multiplyScalar(.5).setY(0);
+    Mind.from.at(g).copy(at);
+    fx.grizzlyQuake(at, quakeRadius);
+    for (const f of everyFighter()) if (flat(Position.at(f), at) < 20) fx.shake(f, .30);
+  }
+  if (attack === "bite" && !Mauling.has(g)) for (const f of everyFighter()) if (flat(Position.at(f), Position.at(g)) < 12) fx.shake(f, .07);
+  if (attack === "bite" && !Mauling.has(g) && !Mind.hit[g] && !Mind.partnerHit[g] && roll(g) < .6) say("miss");
+  // The other paw goes after somebody who runs from the first, or swings.
+  if (attack === "rake" && !Mind.again[g] && isStanding(prey) && noiseOf(prey) >= 42 && flat(Position.at(prey), Position.at(g)) < 9) {
+    Mind.lead[g] *= -1;
+    Mind.again[g] = 1;
+    Mind.warned[g] = 0;
+    begin("wind", .42);
+    return;
+  }
+  if (!Mauling.has(g)) begin("rest");
+}
+function rest(dt: number): Posture {
+  const attack = Mind.attack.of(g), t = Mind.timer[g], seconds = restSeconds(), heave = .03 * sin(t * 7), lead = Mind.lead[g];
+  Mind.pace[g] = 0;
+  if (t >= seconds) begin("stalk");
+  else if (t > seconds * .7) turnTowards(yawTo(Mind.heard.at(g)), 1.4, dt);
+  const up = seconds * .72;
+  switch (attack) {
+    // The teeth are in the dirt.
+    case "bite": return between(t, [[0, { surge: -.26, crouch: .20, neckPitch: -.66, headPitch: -.22, jaw: .12 }], [up * .55, { surge: -.12, crouch: .16, neckPitch: -.62, headPitch: -.30, headYaw: .3 * sin(t * 13), jaw: .10 }],
+      [up, { crouch: .06, neckPitch: -.1, headRoll: .2 * sin(t * 15), jaw: .3 }], [seconds, {}]], 11);
+    case "slam": return between(t, [[0, { crouch: .18, surge: -.08, neckPitch: -.44, jaw: .5 }], [up, { crouch: .15 + heave, neckPitch: -.38, jaw: .42 }], [seconds, {}]], 9);
+    case "charge": case "voice": return between(t, [[0, { crouch: .16, pitch: -.12, neckPitch: -.28, jaw: .5 }], [up, { crouch: .10 + heave, neckPitch: -.30, jaw: .45 }], [seconds, {}]], 8);
+    case "keen": return between(t, [[0, { neckPitch: .1, jaw: .7 }], [up * .5, { crouch: .15 + heave, neckPitch: -.55, headPitch: -.25, jaw: .35 }], [up, { crouch: .13 + heave, neckPitch: -.5, headPitch: -.2, jaw: .35 }], [seconds, {}]], 6);
+    default: return between(t, [[0, { sway: .06 * lead, chestYaw: .40 * lead, crouch: .10, jaw: .35 }], [up, { crouch: .08 + heave, neckPitch: -.2, chestYaw: .1 * lead, jaw: .4 }], [seconds, {}]], 8);
+  }
+}
+// Knocked silly, by an oak or by a blow to the throat.
+export function stagger(seconds: number) {
+  if (Mauling.has(g)) letGo(v(0, .5, 0));
+  Position.y[g] = 0;
+  Mind.reeling[g] = seconds;
+  begin("reel");
+}
+function reel(dt: number): Posture {
+  const t = Mind.timer[g], seconds = Mind.reeling[g], fade = 1 - ease(t, seconds * .65, seconds), drift = Mind.drift.at(g);
+  Position.at(g).addScaledVector(drift, dt);
+  drift.multiplyScalar(Math.exp(-4 * dt));
+  if (t >= seconds) { drift.set(0, 0, 0); begin("stalk"); }
+  return { crouch: .16 * fade, sway: .10 * sin(t * 4.1) * fade, roll: .12 * sin(t * 4.1 + .6) * fade, neckPitch: -.35 * fade, headRoll: .45 * sin(t * 5.3) * fade, headYaw: .35 * sin(t * 7.1) * fade, jaw: .1 + .35 * fade, rate: 9 };
+}
+
+// ---- What its attacks hit
+const alreadyHit = (f: Entity) => seatOf(f) ? Mind.partnerHit : Mind.hit;
+function hitWith(f: Entity, damage: number, direction: Vector3, weight: StaggerImpact = bossStagger) {
+  alreadyHit(f)[g] = 1;
+  strikeHero(f, g, damage * Mind.strength[g], Position.at(g), Facing.yaw[g], { strength: 1.15, direction: new Vector2(direction.x, direction.z).normalize(), weight });
+}
+const screamStagger: StaggerImpact = { knockback: 1.1, recovery: 2.0 };
+function land() {
+  const attack = Mind.attack.of(g), t = Mind.timer[g];
+  if (attack === "slam" && isState("rest") && t < .6) { quake(t); return; }
+  if (!isState("strike") || Mauling.has(g)) return;
+  const { strike: seconds, damage } = profileOf(), k = t / seconds, way = forward(), { head, chest, legs } = parts();
+  for (const f of everyFighter()) {
+    if (!isStanding(f) || alreadyHit(f)[g] || GrizzlyEntrance.has(g)) continue;
+    const at = Position.at(f), body = v().copy(at).setY(at.y + .9), near = (p: Vector3, reach: number) => flat(p, at) < reach && Math.abs(p.y - body.y) < 1.9;
+    if (attack === "rake") {
+      const paw = legs[Mind.lead[g] < 0 ? 0 : 1].paw.localToWorld(v(0, -.03, -.20));
+      if (k > .15 && k < .95 && near(paw, 1.75)) hitWith(f, damage, way.clone().addScaledVector(v(cos(Facing.yaw[g]), 0, -sin(Facing.yaw[g])), -1.2 * Mind.lead[g]));
+    } else if (attack === "bite") {
+      if (k > .30 && near(jawPoint(), 1.6) && now >= Runner.invincibleUntil[f]) { bite(f); return; }
+    } else if (attack === "charge") {
+      // Its legs trample whoever its head passes over.
+      const under = (p: Vector3, reach: number) => flat(p, at) < reach && at.y < 2;
+      if (under(head.getWorldPosition(v()), 1.9) || under(chest.localToWorld(v(0, 0, -.3)), 1.9)) hitWith(f, damage, way, heavyAttacks.charge);
+    } else if (attack === "voice") {
+      if (k > .5 && (near(jawPoint(), 2.1) || near(chest.localToWorld(v(0, -.2, -.5)), 2.1))) hitWith(f, damage, way, heavyAttacks.pounce);
+    } else if (attack === "slam") {
+      const paws = legs.slice(0, 2).map(({ paw }) => paw.getWorldPosition(v()));
+      if (k > .55 && paws.some(p => flat(p, at) < 2.1 && p.y < 3)) hitWith(f, damage, way, heavyAttacks.pounce);
+    } else {
+      // The scream spreads as it goes on.
+      const angle = Math.abs(signedAngle(yawTo(at) - Facing.yaw[g])), distance = flat(at, Position.at(g));
+      if (k > .08 && distance < 13 && angle < .34 + .42 * k) hitWith(f, damage, v().subVectors(at, Position.at(g)), screamStagger);
+    }
+  }
+}
+// The shock runs along the ground. Someone in the air is clear of it.
+function quake(t: number) {
+  const center = Mind.from.at(g), front = min(quakeRadius, 2.4 + t * quakeSpeed);
+  for (const f of everyFighter()) {
+    if (!isStanding(f) || alreadyHit(f)[g] || Position.y[f] > .25 || flat(Position.at(f), center) > front || front >= quakeRadius) continue;
+    hitWith(f, 14, v().subVectors(Position.at(f), center), { knockback: 1.7, recovery: .95 });
+  }
+}
+
+// ---- The mauling
+// It catches somebody by the waist, rears up, whips them from side to side and
+// throws them down. Three presses of the attack, or a partner's heavy blow,
+// open the jaws.
+const lifted = .8, whipFrom = 1, whipSeconds = .42, whips = 4, held = whipFrom + whips * whipSeconds, thrownAt = held + .44, downAt = thrownAt + .14, maulSeconds = downAt + 1.3;
+const caughtBy: StaggerImpact = { knockback: 1, recovery: 1.5, launch: { speed: .4, lift: 1.6, spin: .4 } };
+export const grizzlyHolds = (f: Entity) => Mauling.has(g) && Mauling.who[g] === f && Mind.timer[g] < thrownAt;
+function bite(f: Entity) {
+  if (now - Mind.mauledAt[g] <= 12 || Knocked.has(f)) { hitWith(f, profileOf().damage, forward()); return; }
+  alreadyHit(f)[g] = 1;
+  strikeHero(f, g, 6 * Mind.strength[g], Position.at(g), Facing.yaw[g], { strength: 1, direction: new Vector2(-sin(Facing.yaw[g]), -cos(Facing.yaw[g])), weight: caughtBy });
+  Mauling.add(g, { who: f });
+  Mind.mauledAt[g] = now;
+  Mind.bites[g] = 0;
+  Mind.pace[g] = 0;
+  begin("maul");
+  fx.grizzlyMaul(f, "caught", jawPoint());
+  say("caught");
+}
+// How far the whip has gone, from one side to the other.
+const swayAt = (t: number) => t < whipFrom || t > held ? 0 : sin((t - whipFrom) / whipSeconds * PI) * min(1, (held - t) * 6);
+function maul(): Posture {
+  const t = Mind.timer[g], side = Mind.lead[g], sway = swayAt(t) * side;
+  if (t > thrownAt) return between(t, [[thrownAt, { rise: .3, chestPitch: -.1, neckPitch: -.3, jaw: .3 }, v(-.32, .7, -.9), v(.32, .7, -.9)],
+    [downAt, { rise: 0, crouch: .15, surge: -.16, neckPitch: -.66, headPitch: -.1, jaw: .75 }, v(-.27, .09, -.80), v(.27, .09, -.80)],
+    [downAt + .5, { crouch: .15, neckPitch: -.5, jaw: .5 }], [maulSeconds, {}]], 26);
+  if (t >= whipFrom && t < held) return { rise: .96, sway: -.07 * sway, roll: .10 * sway, chestYaw: .38 * sway, neckYaw: 1.0 * sway, headRoll: -.55 * sway, neckPitch: .10, headPitch: .06, jaw: .30, rate: 26,
+    paws: [v(-.44 - .1 * sway, 1.78, -.50), v(.44 - .1 * sway, 1.78, -.50)] };
+  return between(t, [[0, { surge: -.24, crouch: .15, neckPitch: -.30, jaw: .5 }], [.16, { surge: -.12, crouch: .17, neckPitch: -.36, jaw: .30 }], [lifted, { rise: .95, neckPitch: .16, headPitch: .06, jaw: .30 }, ...hanging],
+    [held, { rise: .98, neckPitch: .06, jaw: .30 }, ...hanging], [held + .16, { rise: 1.06, chestPitch: .16, neckPitch: .52, headPitch: .16, jaw: .30 }, v(-.40, 2.2, -.40), v(.40, 2.2, -.40)],
+    [thrownAt, { rise: .3, chestPitch: -.1, neckPitch: -.3, jaw: .30 }, v(-.32, .7, -.9), v(.32, .7, -.9)]], t > held ? 24 : 14);
+}
+function shake(dt: number) {
+  const f = Mauling.who[g], t = Mind.timer[g], was = t - dt;
+  if (t < thrownAt) {
+    if (t <= dt) return;
+    // The bite may have met somebody that nothing could hurt just then.
+    if (!isStanding(f) || !Knocked.has(f) || (t > 2.5 * dt && !fallCarried(Knocked, f))) { letGo(); begin("rest"); return; }
+    if (Mauling.presses[g] >= 3) {
+      fx.grizzlyMaul(f, "escaped", jawPoint());
+      Runner.invincibleUntil[f] = max(Runner.invincibleUntil[f], now + .8);
+      stagger(1.3);
+      say("escaped");
+      return;
+    }
+    // The teeth meet them where they are, and draw them in.
+    carryFall(Knocked, f, fallenPelvis(Knocked, f).clone().lerp(jawPoint(), .22 + .78 * ease(t, 0, .22)));
+    for (let i = 0; i < whips; i++) {
+      const at = whipFrom + (i + .5) * whipSeconds;
+      if (was >= at || t < at) continue;
+      // Being shaken hurts, but only the ground can kill.
+      const damage = min(4 * Mind.strength[g], max(0, healthOf(f) - 1));
+      if (damage > 0) strikeHero(f, g, damage, Position.at(g), Facing.yaw[g], { strength: .4, staggers: false });
+      fx.grizzlyMaul(f, "whip", jawPoint());
+    }
+    return;
+  }
+  if (was < thrownAt && fallCarried(Knocked, f)) dropFall(Knocked, f, forward().multiplyScalar(6).setY(-max(9, fallenPelvis(Knocked, f).y / (downAt - thrownAt))));
+  if (was < downAt && t >= downAt) {
+    if (isStanding(f)) strikeHero(f, g, 14 * Mind.strength[g], Position.at(g), Facing.yaw[g], { strength: 1.2, direction: new Vector2(-sin(Facing.yaw[g]), -cos(Facing.yaw[g])), staggers: false });
+    fx.grizzlyMaul(f, "slam", v().copy(Position.at(f)).setY(0));
+    fx.shake(f, .30);
+  }
+  if (t < maulSeconds) return;
+  Mauling.remove(g);
+  begin("stalk");
+}
+export function letGo(speed = v()) {
+  if (!Mauling.has(g)) return;
+  const f = Mauling.who[g];
+  if (Knocked.has(f) && fallCarried(Knocked, f)) dropFall(Knocked, f, speed);
+  Mauling.remove(g);
+}
+// Attack is pressed between its teeth.
+export function struggle() { Mauling.presses[g]++; }
+// A partner's heavy blow makes it drop whoever it holds.
+export function breakHold(by: Entity) {
+  const f = Mauling.who[g];
+  if (!grizzlyHolds(f) || by === f || mateOf(f) !== by) return;
+  fx.grizzlyMaul(f, "escaped", jawPoint());
+  stagger(1.6);
+  say("escaped");
+}
+// A hit before it has finished introducing itself starts the fight.
+export function provoke() {
+  if (!GrizzlyEntrance.has(g)) return;
+  GrizzlyEntrance.remove(g);
+  begin("stalk");
+}
+export const nextStage = () => {
+  const share = Mind.left[g] / grizzlyMaximum(), stage = share > .65 ? 0 : share > .30 ? 1 : 2;
+  if (stage <= Mind.stage[g]) return;
+  if (!Mauling.has(g)) say("hurt");
+  Mind.stage[g] = stage;
+};

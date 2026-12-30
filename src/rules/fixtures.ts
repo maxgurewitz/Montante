@@ -30,6 +30,7 @@ export const fixtures = [
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
   { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, stand: besideOak },
+  { id: "grizzly", label: "The Keening Grizzly", wave: 15, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },

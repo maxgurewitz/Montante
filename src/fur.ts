@@ -17,6 +17,8 @@ export class FurSpring {
     private node: T.Object3D,
     private probe: T.Vector3,
     private frequency: number,
+    // A bigger animal's hair lags by more, but not for its size.
+    private readonly size = 1,
   ) {
     const surface = (node as T.Mesh).isMesh ? node : node.children[0];
     surface.traverse((child) => {
@@ -70,6 +72,7 @@ export class FurSpring {
     this.lag
       .subVectors(this.tip, this.anchor)
       .applyQuaternion(this.orientation.invert())
+      .divideScalar(this.size)
       .clampLength(0, 0.32);
   }
 }

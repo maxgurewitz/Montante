@@ -5,6 +5,7 @@ import { centipedeRig } from "./centipede";
 import { chimeraRig } from "./chimeraPose";
 import { cyclopsRig } from "./cyclops";
 import { rigOf } from "./fighter";
+import { grizzlyRig } from "./grizzlyPose";
 import { fighterAt } from "./schema";
 
 // Carve every skin that a game can ask for. The first of each kind takes a
@@ -17,4 +18,5 @@ export function* buildRigs() {
   for (const { skin } of centipedeRig.bones.joints) yield skin;
   yield collarSkin();
   for (const { skin } of cyclopsRig.bones.joints) yield skin;
+  for (const { skin } of grizzlyRig().bones.joints) yield skin;
 }

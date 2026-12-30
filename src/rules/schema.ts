@@ -1,3 +1,4 @@
+import { moments } from "../grizzlyScript";
 import { entity, fixed, flag, group, int, list, mat4, maybe, maybeName, members, name, names, num, optional, quat, sign, tiny, vec2,
   vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
@@ -43,6 +44,7 @@ export const crawlers = kind(8);
 export const fighters = kind(2);
 export const enemies = kind(12);
 export const cyclopes = kind(1);
+export const grizzlies = kind(1);
 export const chimeras = kind(1);
 export const centipedes = kind(1);
 export const rings = kind(32);
@@ -56,6 +58,7 @@ export const arena = nth(arenas, 0);
 export const cyclops = nth(cyclopes, 0);
 export const chimera = nth(chimeras, 0);
 export const centipede = nth(centipedes, 0);
+export const grizzly = nth(grizzlies, 0);
 export type Seat = 0 | 1;
 export const fighterAt = (seat: number): Entity => nth(fighters, seat);
 export const seatOf = (fighter: Entity) => (fighter - fighters.first) as Seat;
@@ -77,7 +80,7 @@ export const Luck = component("Luck", group({ state: int() }), across(arenas, ch
 // ---- The arena
 export const Clock = component("Clock", group({ tick: int() }), arenas);
 
-export const bossKinds = ["chimera", "centipede", "cyclops"] as const;
+export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
 export type BossKind = typeof bossKinds[number];
 export const Run = component("Run", group({
   seed: int(), players: tiny(1),
@@ -434,6 +437,40 @@ export const Cyclops = component("Cyclops", group({
 export const Tremor = component("CyclopsTremor", group({
   center: vec3(), radius: num(), age: num(), front: num(), strike: int(), struck: members(fighters.size),
 }), cyclopes);
+
+// ---- The Keening Grizzly
+export const grizzlyAttacks = ["rake", "bite", "charge", "slam", "voice", "keen"] as const;
+export const GrizzlyMind = component("GrizzlyMind", group({
+  // `strength` is the share of its full health and damage that it came with.
+  left: num(), since: num(), strength: num(1), stage: tiny(),
+  // It is blind. This is where it last heard somebody, how long ago, and how
+  // long the one it hunts has been standing still.
+  heard: vec3(), quiet: num(), still: num(), luredUntil: num(-Infinity),
+  state: name("stalk", "wind", "strike", "rest", "reel", "maul"), timer: num(), attack: name(...grizzlyAttacks),
+  // The spot that an attack is meant for, which stays put near the end of the
+  // tell. `again` is the other paw following the first.
+  aim: vec3(), from: vec3(), aimYaw: num(), lead: sign(), side: sign(), again: flag(), hit: flag(), partnerHit: flag(),
+  bites: tiny(), last: maybeName(...grizzlyAttacks), mauledAt: num(-Infinity), voiceAt: num(-Infinity), keenedAt: num(-Infinity),
+  // When it next has something to say, and how much it has said of each kind.
+  speaksAt: num(), said: fixed(tiny(), moments.length),
+  chargedAt: num(-Infinity), pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
+}), grizzlies);
+export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag() }), grizzlies);
+// Whoever it has between its teeth.
+export const Mauling = component("Mauling", group({ who: entity(), presses: tiny(), hurt: num(), whips: tiny() }), grizzlies);
+// How it holds itself. The skeleton follows from this, the legs, and where it
+// stands. `reach` is the share of a leg that swings freely towards `paw`.
+export const grizzlyDials = ["rise", "crouch", "surge", "sway", "pitch", "roll", "chestPitch", "chestYaw", "neckPitch", "neckYaw",
+  "headPitch", "headYaw", "headRoll", "jaw"] as const;
+export const GrizzlyPose = component("GrizzlyPose", group({
+  dial: fixed(num(), grizzlyDials.length), reach: fixed(num(), 4), paw: fixed(vec3(), 4),
+  // The last blow, and how it shook the body.
+  kickAge: num(9), kick: vec3(), kicked: tiny(),
+}), grizzlies);
+export const GrizzlyLegs = component("GrizzlyLegs", fixed(group({
+  planted: vec3(), from: vec3(), to: vec3(), step: num(),
+}), 4), grizzlies);
+export const GrizzlyDying = component("GrizzlyDying", group({ ...cutFields, strike: int() }), grizzlies);
 
 // ---- Things in the air
 export const Shot = component("Shot", group({
