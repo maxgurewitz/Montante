@@ -1,6 +1,7 @@
 import { PartnerVitals } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
 import { liftSelectable } from "../keeperVisit";
+import { cyclopsHealth, cyclopsLives, cyclopsMaximum } from "../rules/cyclops";
 import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
 import { chimeraHealth, chimeraLives, chimeraMaximum } from "../rules/chimera";
 import { missing } from "../rules/columns";
@@ -53,6 +54,7 @@ export class Hud {
   // The opponent whose life the bar at the bottom shows.
   get boss() {
     if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
+    if (cyclopsLives()) return { name: "The Mistaken Cyclops", health: cyclopsHealth(), maximum: cyclopsMaximum() };
     if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
   }
   // What a recording writes over the picture.

@@ -1,6 +1,7 @@
 import type { ArsenalCues } from "./arsenal";
 import type { CentipedeCues } from "./centipede";
 import type { ChimeraCues } from "./chimera";
+import type { CyclopsCues } from "./cyclops";
 import type { EnemyCues } from "./enemies";
 import type { FighterCues } from "./fighter";
 import type { GiftCues } from "./gifts";
@@ -12,7 +13,7 @@ import type { WoodCues } from "./wood";
 // if it is new.
 //
 // Points and directions in a cue may be scratch values. Copy what you keep.
-export interface Effects extends FighterCues, EnemyCues, ChimeraCues, CentipedeCues, ArsenalCues, GiftCues, WoodCues, RunCues {}
+export interface Effects extends FighterCues, EnemyCues, ChimeraCues, CentipedeCues, CyclopsCues, ArsenalCues, GiftCues, WoodCues, RunCues {}
 export type CueName = keyof Effects;
 
 let audience: ((name: CueName, args: unknown[]) => void) | undefined;

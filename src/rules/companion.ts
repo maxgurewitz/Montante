@@ -1,3 +1,4 @@
+import { cyclopsLandsIn, cyclopsLives } from "./cyclops";
 import { Vector2, type Vector3 } from "three";
 import { bestiary, strikeBeat } from "../bestiary";
 import { liftSelectable } from "../keeperVisit";
@@ -8,7 +9,7 @@ import { heading } from "./footing";
 import { sharingGifts } from "./gifts";
 import { type Act, type Input, viewOf } from "./input";
 import { roll } from "./luck";
-import { arena, Attacking, BossStory, chimera, Companion, Crawler, Downed, Enemy, fighterAt, GiftWalk, Leaping, LeapMemory, Lift,
+import { cyclops, arena, Attacking, BossStory, chimera, Companion, Crawler, Downed, Enemy, fighterAt, GiftWalk, Leaping, LeapMemory, Lift,
   living, Lunging, Melee, PartOf, Position, Run, type Seat, seatOf } from "./schema";
 import { approaching } from "./shots";
 import { now, step } from "./time";
@@ -42,6 +43,10 @@ function foesOf(f: Entity, at: Vector3) {
   if (chimeraLives()) {
     const { x, z } = Position.at(chimera);
     foes.push({ id: chimera, x, z, radius: 1.15 * chimeraSize, huntsMe, landsIn: chimeraLandsIn() });
+  }
+  if (cyclopsLives()) {
+    const { x, z } = Position.at(cyclops);
+    foes.push({ id: cyclops, x, z, radius: 1.35, huntsMe, landsIn: cyclopsLandsIn() });
   }
   for (const e of living.crawlers) {
     const windup = Lunging.windup[e], age = Lunging.age[e], lunges = Lunging.has(e) && age < windup + .2;

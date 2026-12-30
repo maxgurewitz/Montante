@@ -6,6 +6,7 @@ import { pistolCancel } from "./arsenal";
 import { centipedeBody, centipedeLives } from "./centipede";
 import { chimeraLives } from "./chimera";
 import { chimeraRig } from "./chimeraPose";
+import { cyclopsBody, cyclopsLives } from "./cyclops";
 import { fx } from "./effects";
 import { DizzyWalk, Facing, Gait, Ground, HeavySteps, Leaping, LeapMemory, Position, Runner, Staggered, Swinging, TripSteps,
   TurnPlant } from "./schema";
@@ -26,7 +27,7 @@ export function face(f: Entity, target: number, share: number) {
 
 export const bodyRadius = .24;
 // Whatever large body is on the field and still stands in the way.
-const livingBossBody = () => chimeraLives() ? chimeraRig().solid : centipedeLives() ? centipedeBody : undefined;
+const livingBossBody = () => chimeraLives() ? chimeraRig().solid : centipedeLives() ? centipedeBody : cyclopsLives() ? cyclopsBody : undefined;
 
 export function shift(f: Entity, x: number, z: number) {
   Position.x[f] += x;

@@ -6,6 +6,7 @@ import { DeathDrag } from "../deathDrag";
 import { DeathScene } from "../deathScene";
 import { torsoAtRest } from "../playerKnockdown";
 import { stepAcid } from "../rules/acid";
+import { buryCyclops, cyclopsLives, recallCyclops, showCyclops, stepCyclops } from "../rules/cyclops";
 import { buryCentipede, centipedeLives, recallCentipede, showCentipede, stepCentipede } from "../rules/centipede";
 import { chimeraLives, recallChimera, showChimera, stepChimera } from "../rules/chimera";
 import { Game } from "../rules/ecs";
@@ -70,6 +71,7 @@ export class Farewell {
     for (const f of everyFighter()) recallStance(f);
     recallChimera();
     recallCentipede();
+    recallCyclops();
     // Nobody is left for a stray arrow to hurt.
     clearHits();
     this.drag!.update(step, now);
@@ -82,8 +84,13 @@ export class Farewell {
       stepCentipede(step);
       buryCentipede(step);
     }
+    if (!cyclopsLives()) {
+      stepCyclops(step);
+      buryCyclops(step);
+    }
     showChimera();
     showCentipede();
+    showCyclops();
     wood.tick(step);
     Clock.tick[arena]++;
   };

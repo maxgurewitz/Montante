@@ -9,6 +9,7 @@ import { woundShader } from "./woundShader";
 import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
+import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader } from "./season";
@@ -132,6 +133,19 @@ attribute vec3 parentBind;
 #if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
 uniform vec4 garmentTurn;
 #endif
+#ifdef CYCLOPS_HIDE
+attribute vec4 hideAt;       // where it was on him before he moved, and how open it lies
+attribute vec4 jointFollow;  // which other joint pulls it, how much, and how fast that changes
+uniform vec4 jointTurns[4];
+uniform vec3 jointPivots[4];
+uniform vec4 hideTurn;
+uniform float forearmRoll;   // how far his hand has turned against the elbow
+flat varying vec4 hideCenter;
+flat varying vec4 hideRotation;
+#endif
+#ifdef LOOSE_FLESH
+${looseFlesh}
+#endif
 #ifdef FOREARM_SKIN
 uniform vec4 elbowRest,gripTurn;
 uniform float gripRoll;
@@ -177,7 +191,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -327,6 +341,32 @@ void main() {
     float follow=parentBind.x;
     vec3 parentDelta=rotateBy(undo,center)-center;
     posed+=follow*parentDelta;
+  #endif
+  #ifdef CYCLOPS_HIDE
+    // Skin near a joint takes a share of its turn, about the joint itself.
+    // Whatever carries the skin on the far side works out the same place.
+    vec3 rolled=center, hideShear=vec3(0.);
+    #ifdef ROLLING_FOREARM
+      float half_=.5*forearmRoll*(1.-smoothstep(-1.04,-.12,center.y));
+      vec4 rolling=vec4(0.,sin(half_),0.,cos(half_));
+      posed=rolled=rotateBy(rolling,center);
+      posedRotation=followedBy(rotation,rolling);
+    #endif
+    if(jointFollow.y>0.) {
+      int slot=int(jointFollow.x+.5);
+      vec4 halfway=normalize(mix(vec4(0.,0.,0.,1.),jointTurns[slot],jointFollow.y));
+      vec3 arm=rolled-jointPivots[slot];
+      posed=jointPivots[slot]+rotateBy(halfway,arm);
+      // The skin also shears here, as the share changes along it.
+      vec4 further=normalize(mix(vec4(0.,0.,0.,1.),jointTurns[slot],jointFollow.y+.01));
+      hideShear=100.*(rotateBy(further,arm)-rotateBy(halfway,arm));
+      posedRotation=followedBy(posedRotation,halfway);
+    }
+    hideCenter=hideAt;
+    hideRotation=followedBy(rotation,hideTurn);
+  #endif
+  #ifdef LOOSE_FLESH
+    posed+=loosened(center);
   #endif
   #ifdef SHOULDER_SKIN
     // The deltoid originates on the shoulder girdle and inserts on the
@@ -639,6 +679,14 @@ void main() {
     rotateBy(posedRotation, vec3(0., size.y, 0.)),
     rotateBy(posedRotation, vec3(0., 0., size.z))
   );
+  #ifdef CYCLOPS_HIDE
+    if(jointFollow.y>0. && finish.x>=0.) {
+      vec3 tx=rotateBy(posedRotation,vec3(1.,0.,0.))+hideShear*jointFollow.z,ty=rotateBy(posedRotation,vec3(0.,1.,0.))+hideShear*jointFollow.w;
+      tx*=min(1.,4./length(tx)); ty*=min(1.,4./length(ty));
+      vec3 tz=cross(tx,ty);
+      axes=modelView*mat3(tx*size.x,ty*size.y,tz*size.z/max(.05,length(tz)));
+    }
+  #endif
   #ifdef SHOULDER_SKIN
     // Carry the change of rotation across each footprint as the muscle bends.
     vec3 viewShear=modelView*shoulderShear;
@@ -987,6 +1035,7 @@ float paintField(vec3 p) {
   vec2 rows = mix(layers.xz, layers.yw, t.x);
   return mix(rows.x, rows.y, t.y);
 }
+${cyclopsMaterial}
 
 ${skyReflectionShader}
 ${cloudShader}
@@ -1082,7 +1131,7 @@ void main() {
   if(flatness<.36 && materialFinish.x!=-1.){
     vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
     float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
-    #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
+    #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL) || defined(CYCLOPS_HIDE)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
     #else
@@ -1861,6 +1910,13 @@ void main() {
   }
   #endif
   #endif
+  #ifdef CYCLOPS_HIDE
+  // What later lights, such as the fairy's, fall on.
+  vec3 litPigment=baseColor;
+  {
+  ${cyclopsLighting}
+  }
+  #endif
   float accent=0.;
   #ifdef FIGHTER_INJURY
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
@@ -2027,6 +2083,9 @@ void main() {
   #endif
   vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
   vec3 diffusePigment=baseColor;
+  #ifdef CYCLOPS_HIDE
+    diffusePigment=litPigment;
+  #endif
   #ifdef FIGHTER_BLOOD
     diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);
   #endif
