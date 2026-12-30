@@ -1,10 +1,11 @@
 import { Vector3 } from "three";
+import { nextBoss } from "../bestiary";
 import type { Checkpoint } from "../checkpoint";
 import { entranceSeconds } from "../fordTiming";
 import { aliveAtOnce, bossStrength, isBossWave, packSize, waveHealTarget } from "../waves";
 import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipede, elderVictoryDelay, raiseCentipede } from "./centipede";
 import { chimeraEntryDistance, chimeraLives, dismissChimera, raiseChimera } from "./chimera";
-import { cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
+import { bringCyclops, cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { spawnEnemy, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
@@ -77,7 +78,8 @@ export function nextWave(staged = false, lead = 0) {
   if (isBossWave(Wave.number[arena])) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
-    // For now these two only come when they are asked for.
+    const next = scene.id === "centipede" && first ? "centipede" : nextBoss(BossStory.last.of(arena));
+    // For now this one only comes when it is asked for.
     if (scene.id === "grizzly" && first) {
       const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
       raiseGrizzly(entry, yaw, strength);
@@ -87,7 +89,10 @@ export function nextWave(staged = false, lead = 0) {
       const lead = Position.at(living.fighters.first);
       entry.sub(lead).setY(0).setLength(cyclopsEntryDistance).add(lead);
       raiseCyclops(entry, yaw - Math.PI, strength);
-    } else if ((scene.id === "centipede" && first) || BossStory.last.of(arena) === "chimera") {
+    } else if (next === "cyclops") {
+      const yaw = bossEntrance(entry, 4.5, cyclopsEntryDistance);
+      bringCyclops(entry, yaw - Math.PI, strength, entranceSeconds);
+    } else if (next === "centipede") {
       const yaw = bossEntrance(entry, 3.3, centipedeEntryDistance, false);
       // The centipede's face looks along local +Z, opposite the Chimera rig.
       raiseCentipede(entry, yaw - Math.PI, walkIn, strength);

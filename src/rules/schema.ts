@@ -228,9 +228,11 @@ export const BombCast = component("BombCast", group({ elapsed: num(), windup: nu
 // The hound that answers to the collar. Nobody can hurt it, so it has no health
 // and is no entity of its own.
 export const Hound = component("Hound", group({
-  at: vec3(), velocity: vec2(), yaw: num(), turn: num(), state: name("heel", "hunt", "leap", "come", "leave"),
+  at: vec3(), velocity: vec2(), yaw: num(), turn: num(), state: name("heel", "hunt", "leap", "come", "leave", "pet"),
   // How far a leap has come, or how long it has been on its way or waiting, at whom, and whether the jaws have shut.
   age: num(), waited: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+  // How long its fighter has stood about with nothing to do.
+  idle: num(),
 }), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({
@@ -423,6 +425,8 @@ export const Cyclops = component("Cyclops", group({
   state: name(...cyclopsStates), age: num(), move: name(...cyclopsMoves),
   // What he did last, and how many times running.
   last: maybeName(...cyclopsMoves), streak: tiny(), rest: num(),
+  // How long he walks before he leaps into a run. Zero once he has arrived.
+  leapsAt: num(),
   // The hand he reaches with, or the side that his trunk swings from.
   arm: which(), aim: vec3(), from: vec3(), launchYaw: num(), pace: num(),
   // Each fighter is struck once by one attack.
