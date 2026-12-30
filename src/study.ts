@@ -11,6 +11,7 @@ import { attend, welcomeBack } from "./rules/presence";
 import { enlist, type Plan } from "./rules/run";
 import { arena, fighterAt, flying, living, Run, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
+import { grassFall } from "./grassFall";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
@@ -52,6 +53,8 @@ export class StudyTools {
   private readonly angle = button("cape-view");
   private readonly partner = button("cape-partner");
   private readonly intruders = button("cape-enemies");
+  private readonly falls = input("grass-falls");
+  private readonly slow = el("grass-pace") as HTMLSelectElement;
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
@@ -131,6 +134,8 @@ export class StudyTools {
       if (this.foe.selectedIndex < 0) this.foe.value = "";
     };
     this.listFoes();
+    this.falls.onchange = () => { this.falls.blur(); grassFall.on = this.falls.checked; };
+    this.slow.onchange = () => this.slow.blur();
     this.newHair.onchange = () => { this.newHair.blur(); wearNewCoats(this.newHair.checked); };
     this.closer.onchange = () => { this.closer.blur(); cameraman.close = this.closer.checked; };
     this.still.onchange = () => { this.still.blur(); this.tell(); };
@@ -260,12 +265,13 @@ export class StudyTools {
   // ---- What the player sees
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
-    // Nobody disturbs the music until they are asked to.
-    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
+    // Nobody disturbs the music or the grass until they are asked to.
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music && !fixtureOf(fixture).grass;
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
     wearNewCoats(!!scene.hair && this.newHair.checked);
+    grassFall.on = !!scene.grass && this.falls.checked;
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
@@ -320,6 +326,8 @@ export class StudyTools {
     this.stage.syncLighting();
     this.showTime();
   }
+  // How fast time goes by.
+  get pace() { return this.scene.grass ? Number(this.slow.value) : 1; }
   // The controls follow the change of season as it runs.
   showSeason() {
     if (!this.studied) return;
@@ -346,6 +354,7 @@ export class StudyTools {
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
+    game.toggleAttribute("data-grass", !!this.scene.grass);
     el("season-music").hidden = !this.scene.music;
     el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);

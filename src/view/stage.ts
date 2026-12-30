@@ -250,10 +250,10 @@ export class Stage {
     this.vignette.style.opacity = String(this.lastVignette);
   }
 
-  // Returns how much standing grass was in the way.
-  press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number) {
-    this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock);
-    return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
+  // Returns how much standing grass was in the way. A landing has a `shock` of 1.
+  press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number, shock = 0) {
+    this.lawn?.grid.press(at, vx, vz, radius, weight, this.clock, shock);
+    return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock, shock) : 0;
   }
   // Blood reaches the ground. True when that is under water.
   readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment, speed) => {
@@ -289,7 +289,7 @@ export class Stage {
     const wet = !!this.ponds?.impact(point, force, kind === "land" ? .88 : .5, Math.sin(yaw), Math.cos(yaw));
     if (wet) this.sound.splash(point, force);
     if (kind === "land") this.shed(point, 2.4, 1.35);
-    this.press(point, -Math.sin(yaw) * pace, -Math.cos(yaw) * pace, kind === "land" ? 1.5 : .85, 1.18);
+    this.press(point, -Math.sin(yaw) * pace, -Math.cos(yaw) * pace, kind === "land" ? 1.5 : .85, 1.18, kind === "land" ? 1.6 : 0);
     return wet;
   }
 

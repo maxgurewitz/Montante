@@ -435,7 +435,7 @@ export class FighterView {
   landed(travel: T.Vector2) {
     const { stage, dirt, clock, at } = this, { ponds, sound, footprints } = stage;
     for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1);
-    stage.press(at, 0, 0, 1.28, 1.14);
+    stage.press(at, 0, 0, 1.28, 1.14, 1);
     const contact = dirt.land(travel.x, travel.y);
     if (ponds?.impact(contact, 1.24, .73)) sound.splash(contact, 1.23);
     else sound.landed(contact, Math.min(1, travel.length() / 12));
@@ -470,7 +470,7 @@ export class FighterView {
     const { stage, clock } = this, { ponds, sound, footprints } = stage;
     footprints.slam(tip, this.tip, clock, radius);
     stage.shed(at, Math.max(1.6, radius), 1);
-    stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
+    stage.press(at, 0, 0, Math.max(1.6, radius), 1.24, 1.6);
     if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
     this.dirt.slam(at, reach);
     sound.slam(at, radius);

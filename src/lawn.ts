@@ -1,3 +1,4 @@
+import { giveShader, grassFallShader, letFall, risen, shortGive } from "./grassFall";
 import * as T from "three";
 import type { BloodPigment } from "./enemyWounds";
 import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./blossoms";
@@ -73,6 +74,7 @@ class LawnTile {
   readonly roots = new Int16Array(cells);
   readonly plant = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4);
   readonly track = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
+  readonly fall = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
   // Vigour and family, how much taller it is in spring, and whether it is there
   // for spring alone.
   readonly site = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4);
@@ -98,6 +100,7 @@ class LawnTile {
     g.setIndex(model.index);
     g.setAttribute("plant", this.plant);
     g.setAttribute("track", this.track);
+    g.setAttribute("fall", this.fall);
     g.setAttribute("site", this.site);
     g.setAttribute("blood", this.blood);
     g.setAttribute("shelter", this.shelter);
@@ -123,14 +126,14 @@ class LawnTile {
     const out = order.map(k => !!site.getW(k) || by === "snow" && !shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow!));
     this.lasting = out.filter(own => !own).length;
     order.sort((a, b) => Number(out[a]) - Number(out[b]));
-    for (const { array, itemSize } of [plant, site, this.shelter, this.thicket, this.track, this.blood, this.bloom]) {
+    for (const { array, itemSize } of [plant, site, this.shelter, this.thicket, this.track, this.fall, this.blood, this.bloom]) {
       const was = array.slice(0, itemSize * count);
       order.forEach((from, to) => array.set(was.subarray(itemSize * from, itemSize * (from + 1)), itemSize * to));
     }
     const place = new Int16Array(count);
     order.forEach((from, to) => { place[from] = to; });
     this.roots.forEach((k, i) => { if (k >= 0) this.roots[i] = place[k]; });
-    this.bloom.needsUpdate = this.thicket.needsUpdate = this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
+    this.bloom.needsUpdate = this.thicket.needsUpdate = this.plant.needsUpdate = this.fall.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 
   grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, allYear = false) {
@@ -183,6 +186,7 @@ class LawnTile {
       this.roots[i] = count;
       if (old) this.plant.set(old.plant, 4 * count); else this.plant.setXYZW(count, px, pz, height, phase);
       this.track.setXYZW(count, 0, 0, 0, 0);
+      this.fall.setXYZW(count, 0, 0, 0, 0);
       this.blood.setXYZW(count, 0, 0, 0, 0);
       this.shelter.setXYZW(count, mix(thick, c + 1, s, t), mix(thick, c + stride, s, t), mix(thick, c - 1, s, t), mix(thick, c - stride, s, t));
       if (rich) this.thicket.setXYZW(count, mix(rich, c + 1, s, t), mix(rich, c + stride, s, t), mix(rich, c - 1, s, t), mix(rich, c - stride, s, t));
@@ -196,7 +200,7 @@ class LawnTile {
     this.count = count;
     this.order = "";
     this.geometry.instanceCount = count;
-    this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
+    this.plant.needsUpdate = this.fall.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 }
 
@@ -318,16 +322,18 @@ export class LawnGrid {
       }
   }
 
-  // Fold the clumps under a foot away from it, and along with its movement.
-  press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number, now: number) {
+  // Fold the clumps under a foot away from it, and along with its movement. A
+  // `shock` runs out over the ground from something heavy.
+  press(at: T.Vector3, vx: number, vz: number, radius: number, weight: number, now: number, shock = 0) {
     const speed = Math.hypot(vx, vz), drift = Math.min(.7, .19 * speed) / Math.max(.01, speed);
-    this.within(at, radius, ({ track }, k, dx, dz, d2) => {
+    this.within(at, radius, ({ track, fall, plant }, k, dx, dz, d2) => {
       const amount = Math.min(.97, weight * (1 - smoothstep(d2 / (radius * radius), .1, 1)));
       // A lighter touch must not pull flattened blades upright.
-      const was = Math.hypot(track.getX(k), track.getY(k)), flat = was * (1 - smoothstep(now - track.getZ(k), .4, 2.1 + 5.8 * was));
+      const was = Math.hypot(track.getX(k), track.getY(k)), flat = was * risen(was, now - track.getZ(k));
       if (amount <= flat) return;
       const away = 1 / Math.max(.005, Math.sqrt(d2)), x = dx * away + vx * drift, z = dz * away + vz * drift;
       const scale = amount / Math.max(.001, Math.hypot(x, z));
+      letFall(track, fall, k, now, shortGive, shock, Math.sqrt(d2), plant.getW(k));
       track.setXYZ(k, x * scale, z * scale, now);
       track.needsUpdate = true;
     });
@@ -373,7 +379,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
       liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
-    vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
+    vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + grassFallShader + /* glsl */`
     #include <fog_pars_vertex>
     uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -416,7 +422,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       }
       vec2 outward=vec2(cos(shape.x+phase),sin(shape.x+phase));
       float age=max(0.,time-track.z);
-      vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
+      vec2 pressed=bentNow(track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age)),time,0.,${giveShader(shortGive)});
       float fold=length(pressed);
       // The gusts that cross the tall stands comb the lawn as well, but
       // stiff short blades give way only a little.

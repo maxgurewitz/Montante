@@ -30,6 +30,8 @@ export interface Fixture {
   // The back of the cape is looked at from near by, with a sun on it.
   // A companion with the moon on theirs is there from the start.
   sun?: true;
+  // There it is for how the grass goes down under a landing.
+  grass?: true;
   stand?: readonly [x: number, z: number];
   // Only reached by its address.
   unlisted?: true;
@@ -40,6 +42,7 @@ export const fixtures = [
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "sun-and-moon", label: "Sun and moon on the capes", wave: 1, repeats: true, sun: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
+  { id: "grass", label: "Grass under a landing", wave: 2, repeats: true, seasons: true, ponds: true, grass: true },
   { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
   { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
