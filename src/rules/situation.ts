@@ -41,8 +41,9 @@ const overheadReach = 3.35, longestDive = 1.2, stepAway = 4.2;
 // ordinary cut slopes down, so not all of the extra length goes forward.
 const graft = .81 * (swordPoint.tip - greatsword.tip);
 const extraReach = (f: Entity) => Study.straight[arena] && owns(f, "grafted-point") ? graft : 0;
-// The spin is for this many at once.
-const crowd = 2;
+// The spin is for this many at once. Whoever is this near counts, since they
+// close in while he turns.
+const crowd = 2, crowdRoom = 5;
 // How long a boss stays open once its attack is over.
 const openSeconds = 1.1;
 
@@ -59,7 +60,7 @@ function aloneAt(at: { x: number; z: number }, toward: number, spot: { x: number
   return true;
 }
 
-// Whether enough of them are within reach, on whichever side, to turn the sword
+// Whether enough of them are near, on whichever side, to turn the sword
 // round on all of them. A boss is one of them.
 function crowdedAt(at: Vector3, reach: number) {
   let near = 0;
@@ -120,7 +121,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const high = !target || target.height > shoulderHigh, gap = target ? gapAtContact(f, toward, target.gap) : Infinity;
   const extra = extraReach(f), sure = sureReach + extra, step = stepAway + extra;
   // Only the strikes fixture keeps the spin for a crowd.
-  const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), sure);
+  const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), crowdRoom + extra);
   // Straight ahead, where the usual cut is the falling one.
   const straight = !!Study.straight[arena] && !!target?.alone && directionalAttack(facing, toward) === "falling";
   const situation: Situation =
