@@ -54,6 +54,8 @@ export class Show implements Screen {
   handsOff = false;
   // Nothing on the field calls out or shakes the picture any more.
   mourning = false;
+  // Where the last boss came down, until a new run.
+  bossFellAt?: Vector3;
   private readonly sweeps = new Sweeps((heel, tip, nextHeel, nextTip) =>
     [new Triangle(heel, tip, nextTip), new Triangle(heel, nextTip, nextHeel)]);
   private readonly vigil = new Vigil();
@@ -96,6 +98,7 @@ export class Show implements Screen {
     if (seat || shared) this.prepareSecond();
     this.seat = seat;
     this.mourning = false;
+    this.bossFellAt = undefined;
     field.clear();
     remains.clear();
     this.sweeps.clear();
@@ -297,7 +300,7 @@ export class Show implements Screen {
 
     // The run
     wave: () => this.announce(),
-    bossFell: kind => { if (kind === "centipede") this.guide.elderBurst(); },
+    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); },
     checkpoint: stage => this.host.checkpoint(stage),
     lost: () => this.host.lost(),
   };

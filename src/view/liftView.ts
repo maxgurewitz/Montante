@@ -5,12 +5,13 @@ import { fairyWords } from "../fairyScript";
 import type { FairyDialogue } from "../fairyDialogue";
 import { graftSections } from "../greatsword";
 import { bindRewardChoices } from "../input";
-import { liftEmpty, liftGuiding, liftRadius, liftSelectable, type GiftId } from "../keeperVisit";
+import { liftEmpty, liftGuiding, liftRadius, liftRoof, liftSelectable, type GiftId } from "../keeperVisit";
 import { reveal } from "../rehearsal";
-import { clothCenterZ } from "../rewardCanvas";
+import { clothCenterZ, clothLength, clothWidth } from "../rewardCanvas";
 import type { Entity } from "../rules/ecs";
 import { isStanding, liftOf } from "../rules/fighter";
 import { GiftWalk, Lift, seatOf, type Seat } from "../rules/schema";
+import { winter } from "../season";
 import { behind, type FighterView, type Moment } from "./fighterView";
 import type { Stage } from "./stage";
 
@@ -32,6 +33,7 @@ export class LiftView {
   constructor(private readonly stage: Stage, private readonly views: readonly FighterView[], private readonly dialogue: FairyDialogue,
     private readonly me: () => Entity | undefined, private readonly choose: (gift: GiftId) => void) {
     this.own = new BossRewards(stage.ground.material, (cue, at, down) => stage.sound.machinery(cue, at, down), stage.ground.lampUniforms);
+    this.snowOver(this.own);
     this.cancelPress = bindRewardChoices(choicesUI, (button, action) => this.press(button, action));
   }
   // Only a shared game needs the second one, and it takes a moment to build.
@@ -39,6 +41,7 @@ export class LiftView {
     if (this.ghost) return this.ghost;
     const ghost = this.ghost = new BossRewards(this.stage.ground.material, () => {});
     haunt(ghost);
+    this.snowOver(ghost);
     return ghost;
   }
   // Its lamp changes the shaders of everything around it, so let them be
@@ -77,6 +80,7 @@ export class LiftView {
         continue;
       }
       if (!lift.root.parent) this.stage.scene.add(lift.root);
+      this.snowUnder(lift);
       lift.show(Lift, visit, moment.dt, collecting, behind(moment));
       if (lift !== this.own) continue;
       if (!this.staged) this.raise();
@@ -88,6 +92,24 @@ export class LiftView {
       if (stage === "empty" && game.dataset.reward !== stage) this.dialogue.say(fairyWords.noGifts);
       game.dataset.reward = stage;
     }
+  }
+  // Snow lies on the roof, and the keeper sweeps a place for the cloth.
+  private readonly caps = new Map<BossRewards, { cap: T.Mesh; swept: number }>();
+  private snowOver(lift: BossRewards) {
+    const cap = this.stage.snow.cap(liftRadius);
+    cap.position.y = liftRoof;
+    lift.cabin.add(cap);
+    this.caps.set(lift, { cap, swept: 0 });
+  }
+  private snowUnder(lift: BossRewards) {
+    const held = this.caps.get(lift)!;
+    held.cap.visible = winter.cover.value > 0;
+    const open = lift.canvasCoverage;
+    if (open < held.swept) held.swept = open;
+    if (open < held.swept + .02) return;
+    held.swept = open;
+    const { elements: m } = lift.root.matrixWorld, { x, z } = this.mark.set(-clothWidth * (1 - open) / 2, 0, clothCenterZ).applyMatrix4(lift.root.matrixWorld);
+    this.stage.snow.sweepClear(x, z, Math.atan2(m[8], m[10]), clothWidth * open + .3, clothLength + .3);
   }
   private raise() {
     const { own, stage: { clothClearing, liftOpening } } = this;
