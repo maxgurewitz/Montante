@@ -118,9 +118,10 @@ export class Game {
     page.on("console", m => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) this.errors.push(m.text()); });
     page.on("response", r => { if (r.status() >= 400 && !r.url().endsWith("/favicon.ico")) this.errors.push(r.status() + " " + r.url()); });
   }
-  static async open(browser, url, { name = "game", width = 640, height = 360, scale = 1, storage = {}, context } = {}) {
+  static async open(browser, url, { name = "game", width = 640, height = 360, scale = 1, storage = {}, context, patience = 100000 } = {}) {
     context ??= await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
     const page = await context.newPage(), game = new Game(page, name);
+    game.patience = patience;
     // Silent audio keeps the decoder's real-time clock out of the simulation.
     await page.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, { "montante-muted": "1", ...storage });
     await page.addInitScript(nameLines);
@@ -140,7 +141,7 @@ export class Game {
   }
   async ready() {
     await this.page.waitForFunction(() => { const g = document.getElementById("game"); return !g.dataset.boot || g.dataset.boot === "failed"; },
-      null, { timeout: 100000, polling: 200 });
+      null, { timeout: this.patience, polling: 200 });
     if (await this.page.evaluate(() => document.getElementById("game").dataset.boot))
       throw Error("The game failed to start: " + await this.page.textContent("#subtitle") + "\n" + this.errors.join("\n"));
     await this.page.evaluate(() => window.qaTakeClock());
