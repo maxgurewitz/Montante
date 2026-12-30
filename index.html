@@ -53,9 +53,10 @@
         <a id="download-recording" hidden>Download video</a>
         <button id="discard-recording" type="button">Discard</button>
       </div>
-      <section id="winter-tools" aria-label="Winter preview" hidden>
+      <section id="winter-tools" aria-label="The seasons" hidden>
         <label>Time of day <input id="winter-time" type="range" min="0" max="1439" step="1"> <output id="winter-hour" for="winter-time"></output></label>
-        <label>Snow <select id="snowfall"></select> <output id="snow-region" for="snowfall"></output></label>
+        <label>Season <select id="season"></select></label>
+        <label id="snow-choice">Snow <select id="snowfall"></select> <output id="snow-region" for="snowfall"></output></label>
         <label><input id="winter-enemies" type="checkbox" checked> Enemies</label>
         <button id="season-turn" type="button">End winter</button>
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>

@@ -28,6 +28,14 @@ export const winter = {
   // How deep the untrodden snow is laid here. Snow tells it.
   laid: undefined as ((x: number, z: number) => number) | undefined,
 };
+// How much of spring, summer and autumn there is in the look of the land. None
+// of any is the look that the game has had all along, which is still that of
+// every ordinary run.
+export const seasonNames = ["spring", "summer", "autumn", "winter"] as const;
+export type SeasonName = typeof seasonNames[number];
+export const year = { look: { value: new Vector4(0, 0, 0, 0) } };
+export const yearShader = "\nuniform vec4 yearLook; // spring, summer, autumn\n";
+
 // By then the last leaf on the horizon is still.
 export const turnSeconds = 20;
 
@@ -87,6 +95,22 @@ export class SeasonTurn {
   private rate = 1;
   get running() { return winter.turn.value.w !== 0; }
   get seconds() { return this.running ? winter.turn.value.z : this.last.w ? turnSeconds : 0; }
+
+  // Snow lies over the look of one of the others. It comes on softly, or at once.
+  private readonly looks = new Vector4(0, 0, 0, 0);
+  look(name: SeasonName | undefined, now = false) {
+    this.looks.set(Number(name === "spring"), Number(name === "summer"), Number(name === "autumn"), 0);
+    if (now) year.look.value.copy(this.looks);
+  }
+  // True while it changes.
+  blend(dt: number) {
+    const { value } = year.look;
+    if (value.equals(this.looks)) return false;
+    value.lerp(this.looks, 1 - Math.exp(-3 * dt));
+    const { x, y, z } = this.looks;
+    if (Math.max(Math.abs(value.x - x), Math.abs(value.y - y), Math.abs(value.z - z)) < .004) value.copy(this.looks);
+    return true;
+  }
 
   settle(wintry: boolean) {
     this.wintry = wintry;

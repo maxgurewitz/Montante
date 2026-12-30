@@ -16,15 +16,15 @@ export interface Fixture {
   drill?: number;
   // The same encounter comes back at the same hour.
   repeats?: true;
-  // Snow lies on the ground.
-  winter?: true;
+  // A study of the four seasons, with a switch between them.
+  seasons?: true;
   stand?: readonly [x: number, z: number];
 }
 const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, repeats: true, stand: besideOak },
-  { id: "winter", label: "Winter · first snow", wave: 2, repeats: true, winter: true, ponds: true },
+  { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },

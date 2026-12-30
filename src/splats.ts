@@ -11,7 +11,7 @@ import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
-import { seasonShader } from "./season";
+import { seasonShader, yearShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
@@ -99,6 +99,7 @@ uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
 ${seasonShader}
+${yearShader}
 #endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
@@ -431,6 +432,16 @@ void main() {
   #ifdef TREE_BOTANY
     botany=treeSurface;
     treeWinter=vec2(0.);
+    if(botany.w<0. && yearLook.x+yearLook.y+yearLook.z>0.) {
+      // Young leaves in spring, a few trees in blossom. The crowns fill out in
+      // summer and have begun to thin in autumn.
+      float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
+      float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
+      botany.y=yearLook.x*step(tree,.24);
+      size*=1.-.24*yearLook.x*(1.-botany.y)+.26*yearLook.y;
+      // A falling leaf moves, and belongs to no tree.
+      if(modelMatrix[3].x!=0.)size*=1.-yearLook.z*step(one,.30);
+    }
     if(snowCover>0.) {
       // A change climbs from the trunk out to the twigs.
       float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
@@ -892,6 +903,7 @@ flat varying vec4 treeExposure;
 uniform sampler2D barkScan, leafScan;
 uniform float snowPowder;
 flat varying vec4 botany;
+uniform vec4 yearLook;
 flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;
