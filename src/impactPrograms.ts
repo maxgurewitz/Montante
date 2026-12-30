@@ -1,5 +1,6 @@
 import * as T from "three";
 import { BloodTrail } from "./blood";
+import { Coat } from "./coatLayer";
 import { enableInjury } from "./enemyWounds";
 import type { Figure } from "./figures";
 import { cloud } from "./splats";
@@ -16,6 +17,8 @@ export function creatureSurfaces(bones: readonly { readonly node: T.Object3D }[]
   for (const { node } of bones) {
     const surface = node.children[0] as T.Mesh;
     meshes.push(surface);
+    // The hair has buffers of its own.
+    surface.traverse(part => { if (part instanceof Coat) meshes.push(part); });
     for (const child of surface.children) {
       if (!(child instanceof T.LOD)) continue;
       for (const { object } of child.levels) {
