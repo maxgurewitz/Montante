@@ -244,7 +244,7 @@ node tools/encyclopedia/record.mjs --check              # play every scene both 
 node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
 ```
 
-Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films an entry when it is new or its scene has changed, and once a day whatever the game has outgrown. Then it publishes the site once more. Run the workflow by hand to refresh every outdated recording at once. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear a few minutes after the game. It uses Macs, the only GitHub machines with a graphics card. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 

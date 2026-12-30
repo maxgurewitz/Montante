@@ -10,7 +10,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { blind, Game, launch, serve } from "../qa/game.mjs";
-import { clipFolder, sceneIds, sceneStamp, sourceStamp } from "./source.mjs";
+import { clipFolder, sceneIds, sourceStamp } from "./source.mjs";
 
 const { values: { check, out }, positionals } = parseArgs({ allowPositionals: true,
   options: { check: { type: "boolean" }, out: { type: "string", default: clipFolder } } });
@@ -93,7 +93,7 @@ async function film(page, id, seed) {
   }
   renameSync(part, file(".mp4"));
   writeFileSync(file(".jpg"), images[Math.floor(images.length * .45)]);
-  writeFileSync(file(".json"), JSON.stringify({ id, source: sourceStamp(), scene: sceneStamp(id), fps, rows }));
+  writeFileSync(file(".json"), JSON.stringify({ id, source: sourceStamp(), fps, rows }));
   console.log(`${id}: ${rows.length} pictures in ${((Date.now() - began) / 1000).toFixed(0)} s`);
 }
 
