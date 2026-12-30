@@ -77,3 +77,15 @@ cp the-ford.mp3 the-ford.mid the-ford.mxl recording.js "$dest/"
 ```
 
 The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](https://versilian-studios.com/vsco-community/) samples released under CC0. The fetch script downloads about 600 MB from a [pinned revision](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e). Individual samples stay in the work directory.
+
+## The Bosses
+
+[bosses.py](bosses.py) has three dances from the Poland of Chopin, Moniuszko and Wieniawski. They are on trial in the [Music of the bosses](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-music) fixture, beside the Chimera’s battle from the main score. Bosses sound the same in every season.
+
+| Boss | Theme | Dance |
+| --- | --- | --- |
+| Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. |
+| Cyclops | *One-Eyed Polonaise* | A heavy polonaise. A nocturne interrupts it, and it returns over bass runs in chains of four, after Chopin’s Polonaise in A flat. |
+| Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. |
+
+Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.

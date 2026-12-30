@@ -1,0 +1,185 @@
+"""The Ford · the bosses. Three dances from the Poland of Chopin, Moniuszko and Wieniawski.
+
+The Chimera keeps the battle of the main score. The Centipede has an oberek that
+divides as it does, the Cyclops a polonaise that loses its way when he is blind,
+and the Bear a highland dance with good manners, which it keeps forgetting.
+"""
+
+from piece import Piece, breathe
+from score import key
+
+# A Hundred Feet. An oberek, two of its turns to the bar. The violins whirl over
+# plucked legs that never all land together.
+oberek = Piece(breathe(54, 36, seed=81, holds={7:1.06,15:1.08,23:1.03,27:1.12,35:1.1}),
+    {b:[(1.5,3,1.06)] for b in range(8, 16)},
+    [(0,1),(8,.6),(15,1),(16,-.6),(20,.4),(24,.4),(27,1),(28,.8),(36,.6)], {("vn",0):.02}, crest=28*6, seed=811, tight=True)
+p=oberek
+whirl="""
+ A5:.5 G#5:.5 A5:.5 F5:.5 D5! A5:.5 G#5:.5 A5:.5 F5:.5 D5! | E5:.5 F5:.5 G5:.5 F5:.5 E5! D5! A4:2^ |
+ G5:.5 F#5:.5 G5:.5 E5:.5 C#5! G5:.5 F#5:.5 G5:.5 E5:.5 C#5! | D5:.5 E5:.5 F5:.5 E5:.5 D5! C#5! A4:2^ |
+ A5:.5 G#5:.5 A5:.5 F5:.5 D5! A5:.5 G#5:.5 A5:.5 F5:.5 D5! | Bb5:.5 A5:.5 Bb5:.5 G5:.5 D5! G5:.5 F5:.5 G5:.5 D5:.5 Bb4! |
+ E5:.5 F5:.5 E5:.5 D5:.5 C#5! G5:.5 F5:.5 E5:.5 D5:.5 C#5! | """
+p.line("vn",0,whirl+"D5! F5! A5! D5:2^ -",[.5,.46,.5,.46,.52,.52,.5,.5])
+legs="D3 / A2 | D3 / A2 | A2 / E3 | D3 / A2 | D3 / A2 | G2 / D3 | A2 / E3 | D3 / A2"
+trot="A3 D4 F4 | A3 D4 F4 | G3 C#4 E4 | A3 D4 F4 / G3 C#4 E4 | A3 D4 F4 | Bb3 D4 G4 | G3 C#4 E4 | A3 D4 F4"
+p.chords(["vc"],0,legs,(0,3),1,.46,"pizz"); p.chords(["va","v2","cl"],0,trot,(1,2,4,5),.6,.2,"spic")
+p.line("bn",0,"D3! -:2 A2! -:2 | D3! -:2 A2! -:2 | A2! -:2 E3! -:2 | D3! -:2 A2! -:2 | D3! -:2 A2! -:2 | G2! -:2 D3! -:2 | A2! -:2 E3! -:2 | D3! -:2 A2! -:2",.26)
+p.line("cb",0,"D2:2, -:4 | -:6 | A1:2, -:4 | -:6 | D2:2, -:4 | G1:2, -:4 | A1:2, -:4 | D2:2, -:4",.3)
+p.line("fl",1,"-:4 A5:.5 Bb5:.5 A5! | -:6 | -:4 C#6:.5 D6:.5 E6! | -:6 | -:6 | -:6 | -:4 A5:.5 Bb5:.5 C6!",.2)
+# In F the reeds find the tune of a village band, over the drone of its bass.
+reeds="""
+ C5:.5 D5:.5 C5! A5:1.5_ G5:.5 F5! C5! | D5:.5 E5:.5 D5! Bb5:1.5_ A5:.5 G5! D5! | C5:.5 D5:.5 E5! Bb5:1.5_ A5:.5 G5! E5! | A5:2^ F5! A4! C5! F5! |
+ F5:1.5 E5:.5 D5! A5:2^ F5! | G5:1.5 F5:.5 D5! Bb5:2^ G5! | G5:1.5 F5:.5 Eb5! Bb5:2^ G5! | C#5! E5! G5! A5:2^ -"""
+p.line("ob",8,reeds,[.42,.42,.44,.44,.46,.5,.52,.54]); p.line("cl",8,reeds,.27,octave=-1)
+p.line("vc",8,"F2^ C3! C3! F2^ C3! C3! | Bb2^ F3! F3! G2^ D3! D3! | C3^ G3! G3! C3^ G3! G3! | F2^ C3! C3! F2^ C3! C3! | D3^ A3! A3! D3^ A3! A3! | G2^ D3! D3! G2^ D3! D3! | Eb3^ Bb3! Bb3! Eb3^ Bb3! Bb3! | A2^ E3! E3! A2^ -:2",.34)
+p.line("cb",8,"F1:5_ - | Bb1:3 G1:2, - | C2:5_ - | F1:5_ - | D2:5_ - | G1:5_ - | Eb2:5_ - | A1:4_ -:2",.26)
+p.chords(["va","v2"],8,"A3 F4 | Bb3 F4 / Bb3 G4 | Bb3 E4 | A3 F4 | A3 F4 | Bb3 G4 | Bb3 G4 | A3 C#4",(2,5),.7,.3,"spic")
+p.line("vn",9,"-:3 G5:.5 F#5:.5 G5:.5 F#5:.5 G5! | -:6 | -:3 F5:.5 E5:.5 F5:.5 E5:.5 F5! | -:3 A5:.5 G#5:.5 A5:.5 G#5:.5 A5! | -:3 Bb5:.5 A5:.5 Bb5:.5 A5:.5 Bb5! | -:3 Bb5:.5 A5:.5 Bb5:.5 A5:.5 Bb5! | A5:.5 G5:.5 E5:.5 C#5:.5 A4! C#5:.5 E5:.5 G5:.5 Bb5:.5 A5!",.26)
+# Cut in two, it goes on in both halves. Each bar fits over every other, so the
+# round can divide until the whole orchestra is crawling.
+crawl=["A4! D5! F5^ E5:1.5 D5:.5 C#5!","F5! E5! D5! G5:1.5^ F5:.5 E5!","D5:.5 E5:.5 F5! D5! C#5:.5 D5:.5 E5! C#5!","F5:.5 E5:.5 D5:.5 E5:.5 F5:.5 A5:.5 G5:.5 F5:.5 E5:.5 C#5:.5 A4!"]
+def crawler(part,first,power,octave=0,last=24):
+    p.line(part,first," | ".join(crawl[(b-first)%4] for b in range(first,last)),power,octave=octave)
+crawler("vc",16,.46,-1); crawler("va",17,.4,-1); crawler("vn",18,.44); crawler("fl",19,.3,1); crawler("bn",20,.3,-2); crawler("cl",21,.26); crawler("ob",22,.28)
+p.chords(["cb"],16,"D2 / A1 | "*7+"D2 / A1",(0,3),1.4,.34,"lift"); p.chords(["v2"],20,"F4 / E4 | "*3+"F4 / E4",(1,2,4,5),.6,.2,"spic")
+# Only heads and tails now, each half a bar behind the last, and climbing.
+for b,(low,high,bass) in enumerate([("D4","A4","D3"),("Eb4","Bb4","Eb3"),("E4","B4","E3")]):
+    q=24+b
+    for part,t,o,v in [("vc",0,-12,.5),("va",1.5,0,.44),("vn",3,12,.5),("fl",4.5,12,.34)]:
+        for k,s in enumerate((0,-1,7)): p.play(part,q,t+k*.5,.5,key(low)+o+s,v,"lift" if k==2 else "leg")
+    p.play("cb",q,0,3,key(bass)-12,.36); p.play("hn",q,0,2,key(low),.36,"accent"); p.play("hn",q,3,2,key(high),.38,"accent"); p.play("tb",q,3,2,bass,.36,"accent"); p.play("ti",q,3,1,"D3" if b<2 else "A2",.3)
+for part,o,v in [("vn",0,.6),("va",-1,.5),("vc",-1,.54),("fl",1,.34),("cl",0,.34),("ob",0,.34)]:
+    p.line(part,27,"A4:.5 Bb4:.5 C#5:.5 A4:.5 C#5:.5 D5:.5 E5:.5 C#5:.5 E5:.5 G5:.5 Bb5:.5 G5:.5",v,octave=o)
+p.line("cb",27,"A1:5_ -",.4); p.line("hn",27,"C#4:3^ E4:3^",.46); p.line("tr",27,"E5:3^ G5:3^",.36); p.line("tb",27,"A2:3^ C#3:3^",.4); p.play("roll",27,0,6,49,.24)
+# All of it at once. The horns throw the swordsman's falling turn across the whirl.
+end="E5:.5 F5:.5 G5:.5 E5:.5 C#5:.5 A4:.5 C#5:.5 E5:.5 G5:.5 Bb5:.5 A5^"
+p.line("vn",28,whirl+end,.6); p.line("fl",28,whirl+end,.3,octave=1); p.line("cl",28,whirl+end,.28)
+call="F5:2.5_ E5:.5 D5:3^ | D5:3^ A4:3^ | G5:2.5_ F5:.5 E5:3^ | F5:3^ E5:3^ | F5:2.5_ E5:.5 D5:3^ | G5:3^ Bb5:3^ | G5:2.5_ F5:.5 E5:3^ | C#5:2^ E5:2^ A5:2^"
+p.line("hn",28,call,.62,octave=-1); p.line("tr",28,call,.36)
+p.line("tb",28,"D3:3^ A2:3^ | D3:3^ A2:3^ | A2:3^ E3:3^ | D3:3^ A2:3^ | D3:3^ A2:3^ | G2:3^ D3:3^ | A2:3^ E3:3^ | A2:2^ C#3:2^ E3:2^",.38)
+p.line("vc",28,"D3^ A3! A3! A2^ A3! A3! | D3^ A3! A3! A2^ A3! A3! | A2^ G3! G3! E3^ G3! G3! | D3^ A3! A3! A2^ G3! G3! | D3^ A3! A3! A2^ A3! A3! | G2^ G3! G3! D3^ G3! G3! | A2^ G3! G3! E3^ G3! G3! | A2:2^ C#3:2^ E3:2^",.5)
+p.line("cb",28,"D2:3^ A1:3^ | D2:3^ A1:3^ | A1:3^ E2:3^ | D2:3^ A1:3^ | D2:3^ A1:3^ | G1:3^ D2:3^ | A1:3^ E2:3^ | A1:5_ -",.4)
+p.chords(["va","v2"],28,"D4 F4 | D4 F4 | C#4 E4 | D4 F4 / C#4 E4 | D4 F4 | D4 G4 | C#4 E4 | C#4 G4",(1,2,4,5),.7,.34,"spic"); p.line("bn",28,"D3! -:2 A2! -:2 | D3! -:2 A2! -:2 | A2! -:2 E3! -:2 | D3! -:2 A2! -:2 | D3! -:2 A2! -:2 | G2! -:2 D3! -:2 | A2! -:2 E3! -:2 | A2:5_ -",.32)
+for b,t,k,v in [(0,0,"D3",.3),(2,0,"A2",.24),(4,0,"D3",.28),(6,0,"A2",.28),(12,0,"D3",.28),(15,0,"A2",.36),(16,0,"D3",.24),(20,0,"D3",.26),(22,3,"A2",.28),(27,0,"A2",.38),(28,0,"D3",.52),(29,3,"A2",.38),(30,0,"A2",.44),(31,0,"D3",.4),(32,0,"D3",.48),(33,3,"D3",.4),(34,0,"A2",.46),(35,0,"A2",.5),(35,2,"A2",.5),(35,4,"A2",.54)]: p.play("ti",b,t,1.5,k,v)
+p.play("bd",28,0,2,36,.42); p.play("cy",28,0,3,49,.13); p.play("roll",35,0,6,49,.18)
+
+# The One-Eyed Polonaise. Three heavy beats with the polonaise's quick pair after
+# the first. He was a king once, or has been told so.
+polonaise = Piece(breathe(61, 26, beats=3, seed=82, holds={3:1.05,11:1.12,12:1.18,13:1.16,14:1.16,15:1.18,16:1.14,17:1.2,25:1.12}),
+    {b:[(1.5,2,.86)] for b in (4,6,8,10,18,20,22,24)},
+    [(0,-1),(3,.2),(4,.4),(10,.6),(12,-3),(16,-2.4),(17,-.6),(18,1),(26,.4)], {("hn",4):.03}, crest=18*6, seed=823)
+p=polonaise
+def step(desks,bar,harmony,power,art="stacc"):
+    p.chords(desks,bar,harmony,(0,2,3,4,5),.8,power,art); p.chords(desks,bar,harmony,(1,1.5),.4,power*.8,art)
+# The step itself, far down, before there is any tune to carry.
+step(["vc"],0,"D3 | D3 | Eb3 | D3 / A2",.46,"spic"); step(["bn"],0,"D2 | D2 | Eb2 | D2 / A2",.3)
+p.line("cb",0,"D2:2, -:2 D2! D2! | D2:2, -:2 D2! D2! | Eb2:2, -:2 Eb2! Eb2! | D2:2, - A1:3_",.38); p.line("hn",0,"-:3 A3:1.5_ Bb3:.5 A3, | -:3 D4:1.5_ Eb4:.5 D4, | -:3 G4:1.5_ F4:.5 Eb4, | F4:1.5_ E4:.5 D4 E4:3_",[.36,.4,.46,.52])
+p.line("tb",2,"Eb3:3_ Bb2:2, - | A2:3_ C#3:3_",.32)
+king="""
+ D5:1.5_ A4:.5 D5:.5 E5:.5 F5:2_ E5, | D5:.5 C#5:.5 D5! G5:2_ F5:.5 E5:.5 D5, | C#5:1.5_ D5:.5 E5, G5:1.5_ F5:.5 E5, | F5! D5:.5 E5:.5 F5:1.5_ E5:.5 D5:2, |
+ A5:1.5_ F5:.5 A5:.5 Bb5:.5 C6:2_ A5, | Bb5:.5 A5:.5 Bb5! D6:2_ C6:.5 Bb5:.5 F5, | G5:1.5_ F5:.5 E5, Bb5:1.5_ A5:.5 G5, | E5! C#5:.5 D5:.5 E5:1.5_ D5:.5 C#5:2,"""
+p.line("hn",4,king,[.6,.62,.6,.6,.62,.64,.62,.6],octave=-1); p.line("vn",4,king,[.46,.46,.46,.46,.54,.56,.54,.52]); p.line("cl",4,king,.24,octave=-1)
+step(["va","v2"],4,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.28,"spic")
+p.line("vc",4,"D3:2^ A2! D3! A2! F2! | G2:2^ D3! G2! Bb2! D3! | A2:2^ E3! A2! C#3! E3! | D3:2^ A2! D3:2^ - | F2:2^ C3! F3! C3! A2! | Bb2:2^ F3! Bb2! D3! F3! | E3:2^ Bb2! E3! G3! Bb3! | A3! G3! E3! C#3! A2:2^",.52)
+p.line("cb",4,"D2:2^ -:4 | G1:2^ -:4 | A1:2^ -:4 | D2:2^ - D2:2^ - | F1:2^ -:4 | Bb1:2^ -:4 | E2:2^ -:4 | A1:2^ -:2 A1:2^",.42); p.line("tb",4,"D3:2^ -:4 | G2:2^ -:4 | A2:2^ -:4 | D3:2^ -:4 | F3:3_ C3:2, - | Bb2:3_ F3:2, - | E3:3_ G3:2, - | A2:3_ E3:2, -",.36)
+p.line("fl",8,"-:3 C6:.5 A5:.5 F5:.5 A5:.5 C6! | -:3 D6:.5 Bb5:.5 F5:.5 Bb5:.5 D6! | -:3 Bb5:.5 G5:.5 E5:.5 G5:.5 Bb5! | A5:.5 G5:.5 E5:.5 C#5:.5 E5:.5 G5:.5 A5:2, -",.24)
+# Struck blind. The step stops, and he remembers a tune from before the hole in
+# his face. It is a nocturne in B flat, and nobody else is dancing.
+p.line("cl",12,"D5:2.5_ Eb5:.5 F5:2_ D5, | C5:2_ A4 Eb5:1.5_ D5:.5 C5, | Bb4:2_ D5 G5:2_ F5, | G5:1.5_ F5:.5 Eb5 Bb4:2, -",[.42,.4,.44,.4])
+p.line("solo",16,"Bb5:2_ A5:.5 G5:.5 E5:2_ G5 | A5:3_ -:3",[.52,.48])
+p.line("hp",12,"Bb2 F3 D4 F4 D4 F3 | F2 C3 A3 Eb4 A3 C3 | G2 D3 Bb3 D4 Bb3 D3 | Eb2 Bb2 G3 Bb3 G3 Bb2 | E3 Bb3 D4 G4 D4 Bb3 | A2 E3 C#4 E4 A4:2",.36)
+p.line("vc",12,"Bb2:5_ - | F2:3 A2:2, - | G2:3 Bb2:2, - | Eb3:3_ G3:2, - | E3:3_ D3:2 C#3 | A2:2, A2! A2:.5! A2:.5! A2! A2!",[.26,.26,.27,.28,.3,.46]); p.line("va",12,"F3:5_ - | Eb4:3_ C4:2, - | D4:3_ Bb3:2, - | Bb3:5_ - | Bb3:5_ - | G3:3_ C#4:3_",.18)
+p.line("hn",14,"-:3 D4:2_ Bb3, | -:3 G3:2_ Bb3, | D4:3_ Bb3:2, - | A3:3_ C#4:3_",[.24,.24,.24,.36])
+p.play("ti",16,3,3,"A2",.16)
+for t,d in ((1,1),(3,.5),(3.5,.5),(4,1),(5,1)): p.play("ti",17,t,d,"A2",.2+.035*t)
+p.line("bn",17,"-:3 A2:.5! A2:.5! A2! A2!",.34); p.play("roll",17,2,4,49,.24)
+# He gets up angry. The bass runs in chains of four, as in Chopin's great A flat.
+bars=king.split("|"); bars[4:6]=["A5:1.5_ F5:.5 F5:.5 G5:.5 A5:2_ F5,","D5:.5 C5:.5 D5! Bb5:2_ A5:.5 G5:.5 F5,"]
+p.line("tr",18," | ".join(bars[:8]),.44); p.line("hn",18,king,.62,octave=-1); p.line("ob",18,king,.3); p.line("vn",18,king,.62); p.line("fl",18,king,.26)
+chain={"D":"D3 C3 Bb2 A2 D3 C3 Bb2 A2 D3 C3 Bb2 A2","G":"G3 F3 Eb3 D3 G3 F3 Eb3 D3 G3 F3 Eb3 D3","A":"A3 G3 F3 E3 A3 G3 F3 E3 A3 G3 F3 E3","F":"F3 E3 D3 C3 F3 E3 D3 C3 F3 E3 D3 C3","B":"Bb3 A3 G3 F3 Bb3 A3 G3 F3 Bb3 A3 G3 F3","E":"E3 D3 C#3 Bb2 E3 D3 C#3 Bb2 E3 D3 C#3 Bb2"}
+for b,c in enumerate("DGADFBE"): p.run(["vc"],18+b,chain[c],.5); p.run(["bn"],18+b,chain[c],.28)
+p.line("vc",25,"A2^ C#3! E3! G3! A3:2^",.56); p.line("bn",25,"A2^ C#3! E3! G3! A3:2^",.34)
+step(["va","v2"],18,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.38,"spic")
+p.line("cb",18,"D2:3^ D2:2^ - | G1:3^ G1:2^ - | A1:3^ A1:2^ - | D2:3^ D2:2^ - | F1:3^ F1:2^ - | Bb1:3^ Bb1:2^ - | E2:3^ E2:2^ - | A1:2^ -:2 A1:2^",.46)
+p.line("tb",18,"D3^ D3:.5 D3:.5 D3! D3! D3! D3! | G2:3^ D3:2^ - | A2^ A2:.5 A2:.5 A2! A2! A2! A2! | D3:3^ A2:2^ - | F3^ F3:.5 F3:.5 F3! F3! F3! F3! | Bb2:3^ F3:2^ - | E3^ E3:.5 E3:.5 E3! E3! E3! E3! | A2:3_ C#3:2^ -",.4)
+for b,k,v in [(4,"D3",.42),(6,"A2",.36),(7,"D3",.38),(11,"A2",.42),(18,"D3",.56),(20,"A2",.46),(21,"D3",.48),(24,"A2",.44),(25,"A2",.52)]:
+    for t,d,f in ((0,1,1),(1,.5,.5),(1.5,.5,.55),(2,1,.7),(4,1,.6)): p.play("ti",b,t,d,k,v*f)
+p.play("bd",4,0,2,36,.36); p.play("bd",18,0,2,36,.5); p.play("cy",18,0,3,49,.15); p.play("roll",3,3,3,49,.2); p.play("roll",25,2,4,49,.2)
+
+# After You. A dance from the Tatra mountains, two beats to the bar, in the mode
+# of its fiddlers with the fourth raised and the seventh lowered. The bassoon
+# asks very nicely.
+goral = Piece(breathe(47, 40, seed=83, holds={0:1.6,1:1.7,2:1.55,3:1.75,11:1.05,19:1.12,20:1.6,21:1.65,22:1.55,23:1.6,31:1.04,39:1.14}),
+    {}, [(0,-2.4),(3,-1.8),(4,.8),(12,.8),(19,.6),(20,-3),(23,-1.6),(24,1),(32,1),(40,.4)], {("bn",0):.05}, crest=24*6, seed=837, tight=True)
+p=goral
+p.two("bn",0,"A3_ B3:.5 C4:.5 B3 A3, | G#3:.5 A3:.5 B3 A3:2, | F#3 G#3:.5 A3:.5 G#3 F#3, | E3:.5 F#3:.5 G#3 A3:2,",[.6,.54,.6,.56])
+p.line("vc",0,"D3:5_ - | D3:5_ - | D3:5_ - | A2:5_ -",.24); p.line("va",0,"A3:5_ - | A3:5_ - | A3:5_ - | E3:5_ -",.14)
+# Its stomach answers for it.
+p.line("cb",0,"-:6 | -:3 D2:1.5^ C2:1.5^ | -:6 | -:3 D2:1.5^ A1:1.5^",.5); p.line("tb",1,"-:3 D3:1.5^ C3:1.5^ | -:6 | -:3 D3:1.5^ A2:1.5^",.34)
+p.two("cl",1,"- - F#4:.5 G#4:.5 A4 | - - - - | - - G#4:.5 A4:.5 B4",.18)
+fiddle="""
+ A5:.5 G#5:.5 A5! F#5! D5! | G#5:.5 F#5:.5 E5! F#5:2^ | E5:.5 F#5:.5 G#5! B5! G#5! | F#5:.5 E5:.5 D5! D5:2^ |
+ C6:.5 B5:.5 A5! C6! A5! | A5:.5 G#5:.5 F#5! A5:2^ | G#5:.5 A5:.5 B5! G#5! E5! | F#5:.5 E5:.5 D5! D5:2^"""
+second="""
+ F#5:.5 E5:.5 F#5! D5! A4! | E5:.5 D5:.5 C#5! D5:2^ | B4:.5 D5:.5 E5! G#5! E5! | D5:.5 C#5:.5 A4! A4:2^ |
+ A5:.5 G#5:.5 F#5! A5! F#5! | F#5:.5 E5:.5 D5! F#5:2^ | E5:.5 F#5:.5 G#5! E5! B4! | D5:.5 C#5:.5 A4! A4:2^"""
+p.two("vn",4,fiddle,[.58,.54,.58,.54,.6,.56,.58,.54]); p.two("v2",4,second,.4); p.two("cl",8," | ".join(second.split("|")[4:]),.24)
+def stamp(bar,roots,power,cb=.36):
+    for b,(x,y) in enumerate(roots):
+        for t,k in ((0,x),(1.5,y),(3,x),(4.5,y)): p.play("vc",bar+b,t,1.2,k,power*(1 if t in (0,3) else .7),"accent" if t in (0,3) else "stacc")
+        for t in (0,3): p.play("cb",bar+b,t,1.4,key(x)-(12 if key(x)>=40 else 0),cb,"accent")
+D,E,A,G=("D3","A3"),("E3","B3"),("A2","E3"),("G2","D3"); drone=[D,D,E,D,D,D,E,D]
+stamp(4,drone,.5); p.chords(["va"],4,"F#4 | F#4 | G#4 | F#4 | F#4 | F#4 | G#4 | F#4",(1.5,4.5),1,.34,"spic"); p.chords(["bn"],4,"D3 | D3 | E3 | D3 | D3 | D3 | E3 | D3",(0,3),1.2,.3,"stacc")
+p.two("fl",7,"- - A5:.5 B5:.5 A5! | - - - - | - - - - | - - - - | - - A5:.5 B5:.5 C6!",.26)
+# Hunger. The horns push across the beat, as in a krakowiak, and the mode goes dark.
+maw="""
+ D4:.5 F4^ D4:.5 A4! F4! | G4:.5 F4^ E4:.5 F4:2^ | E4:.5 G4^ E4:.5 Bb4! G4! | A4:.5 G4^ E4:.5 F4:2^ |
+ F4:.5 A4^ F4:.5 D5! A4! | Bb4:.5 A4^ G4:.5 Bb4:2^ | A4:.5 G4^ F4:.5 E4! C#4! | D4! A3! D4:2^"""
+p.two("hn",12,maw,[.6,.56,.6,.58,.62,.62,.6,.6]); p.two("tb",12,maw,.38,octave=-1); p.two("bn",12,maw,.36,octave=-1); p.two("va",12,maw,.3)
+F,C,Bb=("F2","C3"),("C3","G3"),("Bb2","F3"); stamp(12,[D,D,C,F,D,G,A,D],.48)
+p.chords(["v2"],12,"D5 | D5 | C5 | C5 | D5 | D5 | C#5 | D5",(1.5,4.5),1,.3,"spic")
+p.two("vn",13,"- - F5:.5 E5:.5 D5! | - - - - | - - A5:.5 G5:.5 F5! | - - - - | - - Bb5:.5 A5:.5 G5! | A5:.5 G5:.5 E5! G5:.5 E5:.5 C#5! | D5:.5 E5:.5 F5:.5 G5:.5 A5:2^",.46)
+# It remembers itself. Would you mind, just this once?
+p.two("cl",20,"A4_ B4:.5 C5:.5 B4 A4, | G#4:.5 A4:.5 B4 A4:2, | - - - - | - - - -",.42); p.two("solo",22,"D6_ C6:.5 B5:.5 A5 F#5, | E5:.5 F#5:.5 G5 E5:2_",[.46,.42])
+p.line("vc",20,"D3:5_ - | D3:5_ - | D3:5_ - | A2:5_ -",.24); p.line("va",20,"F#3:5_ - | F#3:5_ - | F#3:5_ - | G3:3_ C#4:3_",.16); p.line("hp",20,"D3:1.5 A3:1.5 D4:3 | D3:1.5 A3:1.5 F#4:3 | D3:1.5 A3:1.5 D4:3 | A2:1.5 E3:1.5 C#4:3",.3)
+p.line("cb",21,"-:3 D2:1.5^ C2:1.5^ | -:6 | A1:1.5^ A1:1.5^ A1:1.5^ A1:1.5^",[.5,.4,.52]); p.line("tb",21,"-:3 D3:1.5^ C3:1.5^ | -:6 | -:3 A2:1.5^ A2:1.5^",.38); p.play("roll",23,1,5,49,.24)
+for t in (0,1.5,3,4.5): p.play("ti",23,t,1.4,"A2",.18+.06*t)
+# No more manners. The whole village band, and the bear in the middle of it.
+p.two("vn",24,fiddle,.64); p.two("fl",24,fiddle,.3); p.two("ob",24,second,.34); p.two("cl",24,second,.28); p.two("v2",24,second,.44); p.two("tr",24,"D5^ - A4^ D5! | E5^ - D5:2^ | E5^ - B4^ E5! | D5^ - D5:2^ | F#5^ - D5^ F#5! | E5^ - F#5:2^ | E5^ - B4^ E5! | D5^ - D5:2^",.4)
+p.two("hn",24,"D4:.5 F#4^ D4:.5 A4! F#4! | G#4:.5 F#4^ E4:.5 F#4:2^ | E4:.5 G#4^ E4:.5 B4! G#4! | A4:.5 G#4^ E4:.5 F#4:2^ | F#4:.5 A4^ F#4:.5 C5! A4! | A4:.5 G#4^ F#4:.5 A4:2^ | B4:.5 G#4^ E4:.5 G#4! E4! | F#4! E4! D4:2^",.6)
+stamp(24,drone,.54,.42); p.chords(["tb"],24,"D3 | D3 | E3 | D3 | D3 | D3 | E3 | D3",(0,3),1.2,.4,"accent"); p.chords(["bn"],24,"D3 | D3 | E3 | D3 | D3 | D3 | E3 | D3",(0,1.5,3,4.5),1.2,.34,"stacc"); p.chords(["va"],24,"F#4 | F#4 | G#4 | F#4 | F#4 | F#4 | G#4 | F#4",(1.5,4.5),1,.38,"spic")
+gallop="""
+ D5:.5 F#5:.5 A5:.5 F#5:.5 G#5:.5 F#5:.5 E5:.5 D5:.5 | E5:.5 G#5:.5 B5:.5 G#5:.5 A5:.5 G#5:.5 F#5:.5 E5:.5 | F#5:.5 A5:.5 D6:.5 A5:.5 C6:.5 A5:.5 F#5:.5 A5:.5 | G#5:.5 B5:.5 E6:.5 B5:.5 D6:.5 B5:.5 G#5:.5 E5:.5 |
+ F5:.5 Bb5:.5 D6:.5 Bb5:.5 C6:.5 Bb5:.5 A5:.5 F5:.5 | G5:.5 Bb5:.5 D6:.5 Bb5:.5 C6:.5 Bb5:.5 A5:.5 G5:.5 | E5:.5 G5:.5 A5:.5 G5:.5 C#6:.5 A5:.5 G5:.5 E5:.5 | C#5^ E5^ G5^ A5^"""
+p.two("vn",32,gallop,.62); p.two("fl",32,gallop,.32); p.two("cl",32,gallop,.28,octave=-1)
+over="A4:3_ F#4 | B4:3_ G#4 | D5:3_ A4 | B4:2^ G#4:2^ | D5:3_ Bb4 | D5:2^ Bb4:2^ | A4:2^ G4:2^ | E4^ G4^ A4^ C#5^"
+p.two("hn",32,over,.62); p.two("tr",32,over,.42); p.two("ob",32,over,.3)
+stamp(32,[D,E,D,E,Bb,G,A,A],.56,.44); p.chords(["tb"],32,"D3 | E3 | D3 | E3 | Bb2 | G2 | A2 | A2",(0,3),1.3,.42,"accent"); p.chords(["bn"],32,"D3 | E3 | D3 | E3 | Bb2 | G2 | A2 | A2",(0,1.5,3,4.5),1.2,.34,"stacc")
+p.chords(["va","v2"],32,"D4 F#4 | B3 E4 | A3 F#4 | B3 G#4 | D4 F4 | D4 G4 | C#4 G4 | C#4 G4",(1.5,4.5),1,.38,"spic")
+for b,k,v in [(4,"D3",.42),(6,"A2",.3),(8,"D3",.38),(11,"D3",.34),(12,"D3",.4),(16,"D3",.4),(18,"A2",.4),(19,"D3",.42),(24,"D3",.56),(26,"A2",.36),(28,"D3",.48),(31,"D3",.44),(32,"D3",.52),(34,"D3",.46),(38,"A2",.5),(39,"A2",.54)]: p.play("ti",b,0,1.4,k,v); p.play("ti",b,3,1.4,k,v*.8)
+p.play("bd",4,0,2,36,.36); p.play("bd",12,0,2,36,.36); p.play("bd",24,0,2,36,.5); p.play("cy",24,0,3,49,.15); p.play("bd",32,0,2,36,.42); p.play("roll",38,0,12,49,.2)
+
+# Keep the tune in front of the dancing.
+oberek.seat(0, 8, vn=1.5, vc=-2.5, ti=-4)
+oberek.seat(8, 16, ob=2, cl=1.5, cb=-4, vc=-2.5, vn=-1, ti=-3)
+oberek.seat(24, 28, vn=1, hn=1.5, cb=-3, vc=-1.5, ti=-2)
+oberek.seat(28, 36, vn=1, hn=1, ti=-3, cb=-1.5, vc=-1)
+polonaise.seat(4, 12, vn=1, hn=1, ti=-2.5, cb=-1.5)
+polonaise.seat(12, 16, cl=2, hp=-4.5, vc=-2)
+polonaise.seat(16, 18, solo=4, hp=-5, vc=-2.5, hn=-2)
+polonaise.seat(18, 26, vn=1.5, tr=1, ti=-3, cb=-1.5, vc=-.5)
+goral.seat(4, 12, vn=2, cl=1.5, v2=-1, ti=-4, vc=-2.5, cb=-3, va=-1)
+goral.seat(12, 20, hn=1.5, ti=-3, cb=-2.5, vc=-1.5)
+goral.seat(20, 24, cl=2.5, solo=4, cb=-4, hp=-3.5)
+goral.seat(24, 40, vn=1.5, hn=1, ti=-3, cb=-1.5, vc=-1)
+# Decibels beside the Chimera's battle.
+oberek.level, polonaise.level, goral.level = .8, .8, .8
+
+pieces = {"oberek": oberek, "polonaise": polonaise, "goral": goral}
+
+if __name__ == "__main__":
+    import sys
+
+    from year import write
+
+    write(pieces, "ford/bosses", sys.argv[1:])

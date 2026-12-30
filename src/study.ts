@@ -1,5 +1,5 @@
 import { MathUtils } from "three";
-import { greatbow } from "./bestiary";
+import { type BossKind, bossOrder, greatbow } from "./bestiary";
 import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
@@ -39,6 +39,9 @@ export class StudyTools {
   private readonly position = input("theme-position");
   // The themes of the seasons, once their fixture has asked for them.
   private music?: SeasonMusic;
+  // The fixture that the rows of buttons were made for, and the boss picked there.
+  private musicFor?: string;
+  private boss: BossKind = "chimera";
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
@@ -63,7 +66,8 @@ export class StudyTools {
       change(() => {
         for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
         Wave.queued[arena] = 0;
-        if (this.enemies.checked) nextWave();
+        // It also sends a boss away.
+        if (this.enemies.checked || this.scene.music === "bosses") nextWave();
       });
     };
     // The change runs out from the fighter. The slider holds it at any moment,
@@ -110,20 +114,22 @@ export class StudyTools {
   private showFight() {
     const { foe, count } = this, asks = new URL(location.href);
     el("fight-many").hidden = isBoss(foe.value as Foe);
-    for (const [key, value] of [["foe", foe.value], ["count", count.value]]) if (this.scene.picks && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value]]) if (this.scene.picks && !this.scene.music && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
-  // the four waves of the season that is chosen.
+  // the four waves of the season that is chosen. The bosses need one row.
   private async openMusic() {
-    if (!devFixtures || this.music) return;
-    const { SeasonMusic, themes } = await import("./seasonMusic");
-    if (this.music) return;
-    const music = this.music = new SeasonMusic(), through = input("theme-through"), { position } = this;
+    if (!devFixtures || this.musicFor === this.id) return;
+    const { SeasonMusic, themes, bossThemes } = await import("./seasonMusic");
+    if (!this.scene.music || this.musicFor === this.id) return;
+    this.musicFor = this.id;
+    this.music?.stop();
+    const music = this.music ??= new SeasonMusic(), through = input("theme-through"), { position } = this;
+    const bosses = this.scene.music === "bosses", four = bossOrder.map(kind => bossThemes[kind]);
+    const themesNow = () => bosses ? four : themes[this.picked ?? "spring"];
     let wave = 0;
-    const listen = (at = 0) => {
-      void music.play(themes[this.picked ?? "spring"][wave], at);
-    };
+    const listen = (at = 0) => { void music.play(themesNow()[wave], at); };
     const row = (id: string, labels: readonly string[], act: (i: number) => void) => {
       const buttons = labels.map((label, i) => {
         const node = document.createElement("button"), title = document.createElement("small");
@@ -135,31 +141,36 @@ export class StudyTools {
       el(id).replaceChildren(...buttons.map(({ node }) => node));
       return buttons;
     };
-    const seasons = row("theme-seasons", seasonNames.map(name => name[0].toUpperCase() + name.slice(1)), i => {
+    el("theme-seasons").hidden = bosses;
+    const seasons = row("theme-seasons", bosses ? [] : seasonNames.map(name => name[0].toUpperCase() + name.slice(1)), i => {
       if (this.picked !== seasonNames[i]) { this.season.value = seasonNames[i]; this.applySeason(); }
       listen();
     });
-    const waves = row("theme-waves", themes.spring.map((_, i) => `Wave ${i + 1}`), i => {
+    const waves = row("theme-waves", bosses ? ["Chimera", "Centipede", "Cyclops", "Bear"] : themes.spring.map((_, i) => `Wave ${i + 1}`), i => {
       if (music.playing && wave === i) { music.stop(); return; }
       wave = i;
       listen();
+      if (!bosses || this.boss === bossOrder[i]) return;
+      this.boss = bossOrder[i];
+      this.tell();
+      if (this.enemies.checked) this.change(() => pickFight(this.boss, 1));
     });
     // Without a tick the theme repeats. With one the season plays on.
     music.after = theme => {
-      const season = themes[this.picked ?? "spring"], i = season.indexOf(theme);
+      const season = themesNow(), i = season.indexOf(theme);
       return through.checked && i >= 0 ? season[(i + 1) % season.length] : theme;
     };
     through.onchange = () => through.blur();
     position.oninput = () => { if (music.playing) listen(position.valueAsNumber); };
     position.onpointerup = () => position.blur();
     this.showMusic = () => {
-      const { volume } = this.stage.sound, name = this.picked ?? "spring";
+      const { volume } = this.stage.sound, name = this.picked ?? "spring", now = themesNow();
       music.update(volume.music / 100 * volume.game / 100);
       const { playing, loading, time } = music;
-      if (playing) wave = Math.max(0, themes[name].indexOf(playing));
+      if (playing) wave = Math.max(0, now.indexOf(playing));
       seasons.forEach(({ node }, i) => node.setAttribute("aria-pressed", String(seasonNames[i] === name)));
       waves.forEach(({ node, title }, i) => {
-        if (title.textContent !== themes[name][i].title) title.textContent = themes[name][i].title;
+        if (title.textContent !== now[i].title) title.textContent = now[i].title;
         node.setAttribute("aria-pressed", String(!!playing && i === wave));
       });
       position.disabled = !playing || loading;
@@ -184,7 +195,7 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) };
+      ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -249,7 +260,7 @@ export class StudyTools {
   private applySnow() { this.stage.setSnowfall(this.snowfall.value ? Number(this.snowfall.value) : undefined); }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
-    const picks = devFixtures && !!this.scene.picks;
+    const picks = devFixtures && !!this.scene.picks && !this.scene.music;
     el("fight-tools").hidden = !(picks && playing);
     game.toggleAttribute("data-fight", picks && playing);
     if (playing) this.showFight();
@@ -258,6 +269,7 @@ export class StudyTools {
     game.toggleAttribute("data-winter", this.studied && playing);
     game.toggleAttribute("data-music", !!this.scene.music);
     el("season-music").hidden = !this.scene.music;
+    el("enemies-label").textContent = this.scene.music === "bosses" ? "Fight the boss" : "Enemies";
     this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
   }
