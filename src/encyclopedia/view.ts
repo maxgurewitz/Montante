@@ -1,5 +1,5 @@
 import "./encyclopedia.css";
-import { entries, type Entry, hasControls, howTo, kindNames, type EntryKind, type Scheme } from "./entries";
+import { type Entry, hasControls, howTo, kindNames, shown, type EntryKind, type Scheme } from "./entries";
 import { Overlay } from "./overlay";
 import type { Track } from "./track";
 
@@ -37,7 +37,7 @@ export class Encyclopedia {
   private readonly tabs = new Map<string, HTMLButtonElement>();
   private readonly groups = new Map<EntryKind, { tab: HTMLButtonElement; section: HTMLElement }>();
   private scheme: Scheme = "desktop";
-  private entry: Entry = entries[0];
+  private entry: Entry = shown[0];
   private track?: Track;
   private frame = 0;
 
@@ -54,11 +54,11 @@ export class Encyclopedia {
     list.append(kinds);
     for (const kind of Object.keys(kindNames) as EntryKind[]) {
       const group = make("section"), kindTab = press(kindNames[kind], () => {
-        if (this.entry.kind !== kind) this.show(entries.find(entry => entry.kind === kind)!);
+        if (this.entry.kind !== kind) this.show(shown.find(entry => entry.kind === kind)!);
       });
       this.groups.set(kind, { tab: kindTab, section: group });
       kinds.append(kindTab);
-      for (const entry of entries) if (entry.kind === kind) {
+      for (const entry of shown) if (entry.kind === kind) {
         const tab = press(entry.name, () => this.show(entry));
         this.tabs.set(entry.id, tab);
         group.append(tab);
@@ -90,7 +90,7 @@ export class Encyclopedia {
   open(id?: string | null) {
     this.dialog.showModal();
     this.choose(game.dataset.controls === "touch" ? "touch" : "desktop");
-    this.show(entries.find(e => e.id === id) ?? this.entry);
+    this.show(shown.find(e => e.id === id) ?? this.entry);
     this.tabs.get(this.entry.id)!.focus();
   }
 

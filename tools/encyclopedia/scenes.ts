@@ -166,6 +166,14 @@ export const scenes: Record<string, Scene> = {
     },
     missing: seen => needs(seen, ["bombs"], 2),
   },
+  "berserker-armbands": {
+    seed: 5, lens: 1.5, gifts: ["berserker-armbands"], vitality: 40, foes: [["crocodile", 0, 3.6], ["wolf", 3.4, 3.4], ["wolf", -3.6, 3]],
+    *play(sight) {
+      yield* wait(.3, { aim: ahead(sight) });
+      yield* fight(sight, { reach: 2.8 });
+    },
+    missing: seen => needs(seen, ["rage"], 3),
+  },
   "grafted-point": {
     seed: 5, lens: 1.6, gifts: ["grafted-point"], foes: [["wolf", .5, 5.5], ["wolf", 9, 8]],
     *play(sight) {

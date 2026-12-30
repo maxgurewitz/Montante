@@ -1,4 +1,7 @@
+import { bossOrder } from "../bestiary";
 import { rewardWords } from "../fairyScript";
+import { pausedGifts } from "../keeperVisit";
+import { bossKinds } from "../rules/schema";
 
 export type EntryKind = "item" | "move" | "enemy";
 export const kindNames: Record<EntryKind, string> = { item: "Items", move: "Moves", enemy: "Enemies" };
@@ -34,6 +37,7 @@ export const entries: readonly Entry[] = [
   worn("cinder-bombs", "Four clay pots on one cord, still warm from the kiln. They seek out the nearest crowd.",
     { desktop: "Stand still and press Space to leap backward. Left-click before you land to scatter the bombs in front of you.",
       touch: "Stand still and tap Leap to go backward. Flick the right stick before you land to scatter the bombs in front of you." }),
+  worn("berserker-armbands", "The gold is worn smooth on the inside. Whoever had them last did not take them off to sleep."),
   worn("grafted-point", "A second smith’s work, sleeved over the first. The two never met, and the steel can’t tell."),
   worn("dog-collar", "It belongs to Mostaza, a black dachshund who has never lost a fight and sees no reason to start. Nothing can hurt him.",
     "He needs no orders. He leaps at whoever comes too close to you, then rests for a few seconds."),
@@ -90,6 +94,11 @@ export const entries: readonly Entry[] = [
   { id: "grizzly", kind: "enemy", name: "The Keening Grizzly",
     about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. The eyes are theirs, and they never leave you. It rakes, charges and bites, and shakes whoever it catches." },
 ];
+
+// A gift that the keeper doesn't offer yet, or a boss that only comes in a QA
+// fixture, waits here unseen. It appears by itself once the game has it.
+const waiting = new Set<string>([...pausedGifts, ...bossKinds.filter(kind => !bossOrder.includes(kind))]);
+export const shown = entries.filter(entry => !waiting.has(entry.id));
 
 // An enemy, or something that only has to be worn, has no controls to show.
 export const hasControls = ({ how }: Entry) => typeof how === "object" && how.desktop !== how.touch;

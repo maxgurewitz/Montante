@@ -225,6 +225,8 @@ Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu.
 
 ### Adding to the encyclopedia
 
+Write an entry for a gift or a boss while it is still in QA. The encyclopedia hides it until the normal game has it: once a gift leaves `pausedGifts` or a boss joins `bossOrder`, its entry appears by itself.
+
 The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` has a scene with the same id, in which a scripted player shows the entry in the real game:
 
 ```ts
