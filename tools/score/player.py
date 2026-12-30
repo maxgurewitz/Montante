@@ -39,7 +39,34 @@ chairs = {
     "td": ("VSCO 1 Percussion/drums/tenor/tenor_lower", -0.08, 1.5),
     "cy": ("VSCO 1 Percussion/varMetal/Cymbals/clash", 0.31, -4),
     "roll": ("VSCO 1 Percussion/varMetal/Cymbals/susp", 0.27, -3),
+    # Guests, each for a song or two. See dress.py.
+    "xy": ("Percussion/Xylo", 0.3, -2),
+    "wc": ("VSCO 1 Percussion/varWood", -0.35, -3),
+    "rt": ("Percussion", 0.42, -6),
+    "rl": ("Percussion", 0.42, -6),
+    "sb": ("Percussion", 0.35, -6),
+    "tm": ("VSCO 1 Percussion/varWood", -0.4, -4),
+    "tg": ("Percussion", 0.45, -9),
+    "go": ("VSCO 1 Percussion/varMetal/Gong", 0.05, 3),
+    "sn": ("Percussion", -0.25, -3),
+    # An upright piano has a chair for each voice, and one for its sour strings.
+    "pn": ("Keys/Upright Nr1", -0.12, 0),
+    "ps": ("Keys/Upright Nr1", -0.05, -9),
+    "pl": ("Keys/Upright Nr1", -0.22, -1),
+    "pm": ("Keys/Upright Nr1", -0.16, -2),
+    "pm2": ("Keys/Upright Nr1", -0.16, -2),
+    "og": ("Keys/Organ/Quiet", -0.1, 0),
+    "og2": ("Keys/Organ/Quiet", 0.1, 0),
+    "og3": ("Keys/Organ/Quiet", 0, 0),
 }
+# Which of the recordings in a folder of many things belong to the instrument.
+takes = {
+    "gd": "BDrumNewhit*.wav", "wc": "wood_click_f*.wav", "rt": "Ratchet1-Crank*.wav", "rl": "Ratchet1-Fast*.wav",
+    "sb": "Sleighbells_Hit*.wav", "tm": "tambourine_down*.wav", "tg": "Triangle3-Hit_v2*.wav", "go": "gong_hit_ff.wav",
+    "sn": "Snare2-HitSN_v[57]_*.wav",
+}
+piano = ("pn", "ps", "pl", "pm", "pm2")
+struck = {"hp", "gl", "ti", "bd", "cy", "roll", "gd", "td", "fa", "xy", *piano, *takes}
 
 
 @lru_cache(None)
@@ -55,9 +82,13 @@ def files(part, art):
             name = name.title()
         inst = inst.with_name(name)
     result = []
-    for path in sorted(inst.glob("BDrumNewhit*.wav" if part == "gd" else "*.wav")):
+    for path in sorted(inst.glob(takes.get(part, "*.wav"))):
         m = re.search("(?:^|_)([A-G]#?[0-8])_", path.stem + "_")
         root = key(m[1]) + (0 if part in ("hp", "solo") else 12) if m else 0
+        if part.startswith("og"):
+            root = int(re.search(r"_(\d+)_", path.stem)[1]) - 86
+        elif part in takes:
+            root = 0
         if part == "gd":
             # As recorded, it is lower than small loudspeakers go.
             root = 36
@@ -140,7 +171,7 @@ def bow_onset(samples):
 def play(n, rng, tied, clock=seconds, *, tight_bows=False):
     part = n.part
     root, _, path = pick(n, rng)
-    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll", "gd", "td", "fa") or sampled_short(n) or n.art == "pizz"
+    hit = part in struck or sampled_short(n) or n.art == "pizz"
     y, rate, tone = material(path, root, hit)
     secs = clock(n.at + n.played_length) - clock(n.at)
     pan, db = chairs[part][1:]
@@ -166,6 +197,11 @@ def play(n, rng, tied, clock=seconds, *, tight_bows=False):
             db += 0.25 if part in ("vn", "va", "v2", "vc") else 1.45
         elif n.art == "pizz":
             release = 0.086
+        elif part in ("pn", "ps"):
+            # The dampers fall soon after the key is let go.
+            secs, release = secs + 0.22, 0.16
+        elif part == "rl":
+            release = 0.05
         else:
             secs = secs + 0.58 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
             release = 0.36

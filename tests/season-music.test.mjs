@@ -43,3 +43,13 @@ test("three bosses have themes on trial, which the game itself does not reach fo
   }
   assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/bosses/);
 });
+test("eight songs have a version with new instruments, bar for bar as long, and the game knows nothing of them", () => {
+  const dressed = JSON.parse(readFileSync("src/ford/trial/periods.json", "utf8")), bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
+  assert.equal(Object.keys(dressed).length, 8);
+  for (const [name, period] of Object.entries(dressed)) {
+    assert.equal(period, periods[name] ?? bosses[name], name);
+    const rest = seconds(`src/ford/trial/${name}.mp3`) - period;
+    assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
+  }
+  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/trial/);
+});

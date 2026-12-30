@@ -91,3 +91,18 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 A `Note` can have a `slide`: how far it climbs into its pitch, sags at the end and shakes, in semitones. The elephant’s calls use it. Fetch the samples again if your cache is from before the tuba.
 
 Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.
+
+## Guests
+
+[dress.py](dress.py) adds new instruments to copies of eight finished pieces, on trial in both music fixtures. The bars keep their length, so the two versions can be exchanged at any moment. Run `python dress.py`, with names to render only some of them. It writes into `ford/trial`.
+
+| Song | Guests |
+| --- | --- |
+| *A Hundred Feet* | Xylophone, wood clicks and a ratchet |
+| *The Lone Sleigh* | Real sleigh bells |
+| *Ghost Mazurka* | An upright piano, a little out of tune |
+| *After You* | Tambourine and ratchet |
+| *One-Eyed Polonaise* | One stroke of a gong |
+| *Village Wedding* | Tambourine and triangle |
+| *The Hunt* | Snare drum |
+| *The Blizzard* | Organ |

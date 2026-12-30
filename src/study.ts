@@ -148,7 +148,7 @@ export class StudyTools {
     if (!this.scene.music || this.musicFor === this.id) return;
     this.musicFor = this.id;
     this.music?.stop();
-    const music = this.music ??= new SeasonMusic(), through = input("theme-through"), { position } = this;
+    const music = this.music ??= new SeasonMusic(), through = input("theme-through"), dressed = input("theme-dressed"), { position } = this;
     const bosses = this.scene.music === "bosses", four = bossOrder.map(kind => bossThemes[kind]);
     const themesNow = () => bosses ? four : themes[this.picked ?? "spring"];
     let wave = 0;
@@ -184,6 +184,13 @@ export class StudyTools {
       return through.checked && i >= 0 ? season[(i + 1) % season.length] : theme;
     };
     through.onchange = () => through.blur();
+    // The other version goes on from the same moment.
+    music.dressed = dressed.checked;
+    dressed.onchange = () => {
+      dressed.blur();
+      music.dressed = dressed.checked;
+      if (music.playing?.dressed) listen(music.time);
+    };
     position.oninput = () => { if (music.playing) listen(position.valueAsNumber); };
     position.onpointerup = () => position.blur();
     this.showMusic = () => {
@@ -193,7 +200,8 @@ export class StudyTools {
       if (playing) wave = Math.max(0, now.indexOf(playing));
       seasons.forEach(({ node }, i) => node.setAttribute("aria-pressed", String(seasonNames[i] === name)));
       waves.forEach(({ node, title }, i) => {
-        if (title.textContent !== now[i].title) title.textContent = now[i].title;
+        const text = now[i].title + (now[i].dressed ? " ✦" : "");
+        if (title.textContent !== text) title.textContent = text;
         node.setAttribute("aria-pressed", String(!!playing && i === wave));
       });
       position.disabled = !playing || loading;
