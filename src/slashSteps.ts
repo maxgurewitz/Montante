@@ -10,6 +10,8 @@ import { Joint } from "./skeleton";
 const ball = new Vector3(0, -humanFit.ankleY, -.13);
 const tau = Math.PI * 2;
 const passLength = .48;
+// A driving step sets off sooner than the cut and arrives with it.
+const lunge = (stroke: number) => MathUtils.smootherstep(stroke, .22, .62);
 const up = new Vector3(0,1,0);
 
 const plan = { toes: [new Vector3(), new Vector3()], steps: 0, weight: 0 };
@@ -20,22 +22,19 @@ export const slashSteps = {
   pivotFeet: group(pivotSteps), pivotWeight: num(), pivotAge: num(), pivotTravel: num(), stepScale: num(1.9),
   adjustment: num(), pivotYaw: num(), pivotDirection: sign(0), pivotState: name("turning", "landing", "landed"),
   beatStart: num(), beatEnd: num(), beatOffset: num(), entrySpeed: num(), standingPass: flag(),
-  // Chained cuts walk: how far behind the leading foot starts, and how much of
-  // the way the other has come up after it.
-  walking: flag(), trail: num(), gather: num(),
+  // How far a driving step goes, or none.
+  lunge: num(),
   pass: optional({ phase: num(), stepHeading: num() }),
   toes: fixed(vec3(), 2), strideToes: fixed(vec3(), 2), planted: fixed(flag(), 2), lastContact: fixed(num(-Infinity), 2),
   time: num(), drift: fixed(vec3(), 2), applied: fixed(vec3(), 2),
 };
 export type SlashSteps = Columns<typeof slashSteps>;
 
-export function beginSteps(steps: SlashSteps, e: number, boots: readonly Joint[], phase: number, speed: number, side: number, continuing = false, walking = false) {
-  steps.trail[e] = continuing && walking && steps.walking[e] && speed < .025 ? passLength * (1 - steps.gather[e]) : 0;
-  steps.walking[e] = Number(walking);
-  steps.gather[e] = 0;
+export function beginSteps(steps: SlashSteps, e: number, boots: readonly Joint[], phase: number, speed: number, side: number, continuing = false) {
   steps.entrySpeed[e] = speed;
   steps.standingPass[e] = Number(speed < .025);
   steps.pass.on[e] = 0;
+  steps.lunge[e] = 0;
   if (!continuing) steps.pivotWeight[e] = steps.pivotDirection[e] = 0;
   steps.beatOffset[e] = 0;
   const support = phase % tau < Math.PI ? 0 : 1;
@@ -155,7 +154,11 @@ export function passDistance(steps: SlashSteps, e: number, speed: number) {
   steps.entrySpeed[e] = Math.max(steps.entrySpeed[e], speed);
   return steps.entrySpeed[e] < .025 ? passLength : 0;
 }
-
+// How far the body goes along with this part of a cut.
+export function passTravel(steps: SlashSteps, e: number, speed: number, previous: number, next: number) {
+  const standing = (cutProgress(next) - cutProgress(previous)) * passDistance(steps, e, speed);
+  return steps.lunge[e] ? (lunge(next) - lunge(previous)) * steps.lunge[e] : standing;
+}
 export function timeFootfall(steps: SlashSteps, e: number, phase: number, cadence: number, now: number, untilCut: number) {
   // Aim to be bearing weight just after the nearest touchdown at mid-cut.
   // Ease a small adjustment into the current stride without restarting it.
@@ -183,19 +186,6 @@ export function poseSteps(steps: SlashSteps, e: number, stroke: number, cut: num
   steps.catch[e] = MathUtils.smootherstep(stroke,.51,.69) * (1-MathUtils.smootherstep(stroke,.73,1));
 }
 
-// Where a boot is while the body walks on over it. The leading one swings past
-// the other and lands a whole pass ahead of where the body still is.
-function walkingReach(steps: SlashSteps, e: number, leading: boolean, step: number, cut: number) {
-  return leading ? steps.trail[e] * (1 - step) - passLength * (step - cut) : passLength * (cut - steps.gather[e]);
-}
-const leadingStep = (stroke: number) => MathUtils.smoothstep(stroke, .15, .53);
-// The hips ride between the two boots.
-export function walkingBalance(steps: SlashSteps, e: number, stroke: number, cut: number, speed: number) {
-  if (!steps.walking[e] || !steps.standingPass[e]) return 0;
-  const still = 1 - MathUtils.smoothstep(speed * sprintSpeed, .15, 2.6);
-  return .5 * still * (1 - steps.pivotWeight[e]) * (walkingReach(steps, e, true, leadingStep(stroke), cut) + walkingReach(steps, e, false, 0, cut));
-}
-
 // Place the free foot, then pin the ball of each supporting boot in world
 // space. The correction dies away during its next swing, including on turns.
 export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, target: Vector3, foot: {pitch: number}, soleYaw: number, phase: number, speed: number, stroke: number, cut: number, travel: number, lockSole: boolean, openStance = 0, trackYaw = travel) {
@@ -205,8 +195,9 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   const still = 1 - MathUtils.smoothstep(speed * sprintSpeed, .15, 2.6);
   const moving = 1 - still;
   const leading = i === steps.lead[e];
-  const walking = steps.walking[e] === 1 && steps.standingPass[e] === 1;
-  const step = leading ? leadingStep(stroke) : walking ? steps.gather[e] : MathUtils.smoothstep(stroke, .60, .95);
+  const driving = steps.lunge[e] > 0;
+  const step = driving ? MathUtils.smoothstep(stroke, leading ? .12 : .38, leading ? .50 : .72)
+    : MathUtils.smoothstep(stroke, leading ? .15 : .60, leading ? .53 : .95);
   const lift = Math.sin(Math.PI * step);
   const load = Math.sin(Math.PI * stroke);
   const airborne = Math.max(0, (cycle - stance) / (1 - stance));
@@ -245,9 +236,8 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   // The rear foot pushes from its original spot and gathers on recovery.
   // Moving cancels the forward translation immediately, but the passing
   // foot needs to finish gathering from its current position.
-  if (walking) target.z += still * walkingReach(steps, e, leading, step, cut);
-  else if (steps.standingPass[e]) target.z -= passLength * still * (step - cut);
-  target.x += sign * (.065 * lift + .18 * openStance * (walking ? .4 : step)) * still;
+  if (steps.standingPass[e]) target.z -= still * (driving ? steps.lunge[e] * (step - lunge(stroke)) : passLength * (step - cut));
+  target.x += sign * (.065 * lift + .18 * openStance * step) * still;
   target.y += (.135 + .035 * Number(leading)) * lift * still;
   foot.pitch += still * lift * (leading ? -.30 : -.42);
   const grounded = MathUtils.lerp(Number(cycle < stance), Number(step === 0 || step === 1), still) >= .5;
@@ -269,7 +259,7 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   // The standing and moving gaits can disagree about which boot is down.
   // Ease off its old anchor even if the new stride is already in flight.
   const release = 1 - MathUtils.smoothstep(steps.time[e] - steps.lastContact[e * 2 + i], 0, .10);
-  const weight = (walking ? 1-steps.gather[e] : 1-MathUtils.smootherstep(stroke,.85,1)) *
+  const weight = (1-MathUtils.smootherstep(stroke,.85,1)) *
     Math.max(release, MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),1-step,still));
   const correction = steps.applied.at(e * 2 + i).copy(steps.drift.at(e * 2 + i)).clampLength(0,.52).multiplyScalar(weight);
   steps.strideToes.at(e * 2 + i).addVectors(toe, correction);

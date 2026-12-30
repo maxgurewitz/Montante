@@ -10,11 +10,11 @@ import { Joint, type JointTable } from "./skeleton";
 import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
-import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChained, wheelChestAim, wheelElbowLift, wheelGather, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTransfer, wheelTwist } from "./wheelingStroke";
+import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelPalmRoll,
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
-import { placeStep, poseSteps, releaseContacts, walkingBalance } from "./slashSteps";
+import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
 
 const { clamp, lerp, smoothstep, smootherstep } = MathUtils;
 const heroRhythm = rhythmOf(0);
@@ -428,24 +428,23 @@ function swordsmanPose(
     const support = (slash ? slash.lead[e] : Number(d > 0)) ? 1 : -1;
     const shift = support * weight * (.21 * wheelTransfer(wheel, e) - .105) * (1 - pivotWeight) * (1 - mobile);
     const wind = smootherstep(a, .04, .24) * (1 - wheelTransfer(wheel, e)) * (1-passWeight);
-    const chest = wheelTwist(wheel, e, d, true);
+    const turn = d * weight;
+    const hips = smootherstep(a, .14, .45);
+    const chest = smootherstep(a, .34, .62);
+    const recover = smootherstep(a, .66, .95);
     hip.position.x += shift * Math.cos(travel);
     hip.position.z -= shift * across + .085 * settle - .035 * wind;
     // Load before a rising cut, then extend through the crossing. A
     // descending cut carries the weight down into the receiving leg.
-    const lift = wheelChained(wheel, e) ? -.05 * settle - .025 : wheelRising(wheel, e) ? .06 * (settle - wind) : -.035 * settle;
+    const lift = wheelRising(wheel, e) ? .06 * (settle - wind) : -.035 * settle;
     hip.position.y -= (.104 * weight + .08 * settle - .067 * wind - lift) * (1 - .52 * mobile);
-    hip.rotation.y += weight * wheelTwist(wheel, e, d, false);
+    hip.rotation.y += turn * (-.37 + .81 * hips - .07 * recover);
     hip.rotation.z += .38 * shift;
     hip.rotation.x += .26 * drive * weight - .13 * settle;
-    rig.spine.rotation.y += wheelChestAim(wheel, e) + weight * chest;
-    rig.spine.rotation.z += weight * (wheelChained(wheel, e) ? .2 * chest : d * (.15 * smootherstep(a, .34, .62) - .075)) - .78 * shift;
+    rig.spine.rotation.y += wheelChestAim(wheel, e) + turn * (-.37 + 1.06 * chest - .32 * recover);
+    rig.spine.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
     rig.spine.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
       + .105 * wind - .15 * settle + 1.25 * lift;
-  }
-  if (wheel && slash) {
-    slash.gather[e] = slash.walking[e] ? wheelGather(wheel, e) : 0;
-    hip.position.z += walkingBalance(slash, e, a, cut, speed);
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.
@@ -796,7 +795,7 @@ function swordsmanPose(
       // A contact from before a turn may now be under the other thigh.
       // Guide it around the standing leg before solving knee extension.
       const lane = sign * (target.dot(lateral) - hip.position.dot(lateral));
-      const width = clamp(lane, .055 + .04 * gather, .46 - .055 * sidestep + .16 * (slash?.walking[e] ?? 0) * wheelWeight);
+      const width = clamp(lane, .055 + .04 * gather, .46 - .055 * sidestep);
       target.addScaledVector(lateral, sign * (width - lane));
     }
     const pivot = gait?.plant;
@@ -1172,7 +1171,6 @@ function swordsmanPose(
     const spread = .80 + .16 * raisedHilt;
     rightElbow.lerp(new Vector3(spread, -.65 + 1.08 * raisedHilt, .24 - .4 * wheelSettle(wheel, e)), wheelWeight);
     leftElbow.lerp(new Vector3(-spread, -.69 + 1.19 * raisedHilt, .23 - .28 * wheelSettle(wheel, e)), wheelWeight);
-    rightElbow.lerp(new Vector3(.55, 1.1, -.1), wheelWeight * wheelElbowLift(wheel, e));
     if (passing) {
       // The pommel elbow draws into the ribs as the sword arm opens.
       // Then the sword elbow folds across the chest to check the swing.
