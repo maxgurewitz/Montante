@@ -245,3 +245,24 @@ test("it begs from somebody on the move, not from one about to pet it", () => {
   moving.live(4, { gifts: true, pace: 1 });
   assert.ok(moving.acts.includes("beg"));
 });
+
+test("each beat of its feet is heard once: four to a stride at a walk, two at a trot and a run", async () => {
+  const { HoundFeet, Patter } = await server.ssrLoadModule("/src/houndFeet.ts");
+  for (const [speed, beats] of [[.7, 4], [2.6, 2], [6.8, 2]]) {
+    const feet = new HoundFeet(), patter = new Patter(), dt = 1 / 60, gaps = [];
+    let z = 0, heard = 0, from = 0, last = 0;
+    for (let i = 0; i < 600; i++) {
+      feet.update(dt, 0, z -= speed * dt, 0);
+      const beat = patter.beat(dt, feet.footfalls);
+      if (beat !== undefined) assert.ok(feet.feet[beat].down && feet.footfalls.includes(beat));
+      if (i === 120) from = feet.phase;
+      if (i <= 120 || beat === undefined) continue;
+      if (last) gaps.push(i - last);
+      last = i; heard++;
+    }
+    const strides = (feet.phase - from) / (2 * Math.PI);
+    assert.ok(Math.abs(heard / strides - beats) < .15, `${heard / strides} beats at ${speed} m/s`);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 3, `even: ${gaps}`);
+  }
+  assert.equal(new Patter().beat(1 / 60, []), undefined);
+});
