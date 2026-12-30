@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Figure } from "./figures";
+import type { HoundModel } from "./houndModel";
 import { braid } from "./panedSleeve";
 
 // The two fighters are the same man in the same clothes. Only the colors of the
@@ -53,7 +54,7 @@ const dyes: Record<string, Dye> = {
 
 // Every sample keeps its place and its finish, on the same buffers. Only the
 // pigment is another one.
-function recolor(mesh: T.Object3D, dye: Dye) {
+function recolor(mesh: T.Object3D, dye: (...paint: [...Parameters<Dye>, i: number]) => void) {
   const done = new Map<T.BufferGeometry, T.BufferGeometry>(), color = new T.Color();
   mesh.traverse(part => {
     if (!(part instanceof T.Mesh)) return;
@@ -62,7 +63,7 @@ function recolor(mesh: T.Object3D, dye: Dye) {
     if (!geometry) {
       const pigment = (from.getAttribute("pigment") as T.InstancedBufferAttribute).clone(), finish = from.getAttribute("finish");
       for (let i = 0; i < pigment.count; i++) {
-        dye(color.fromBufferAttribute(pigment, i), finish.getX(i), finish.getY(i));
+        dye(color.fromBufferAttribute(pigment, i), finish.getX(i), finish.getY(i), i);
         pigment.setXYZ(i, color.r, color.g, color.b);
       }
       const own = geometry = new T.InstancedBufferGeometry();
@@ -92,3 +93,19 @@ export function dressCape(parts: readonly T.Mesh[], livery: Livery) {
 }
 // The Feather cloak hides the woolen one, so it has to be as pale.
 export function bleach(cloak: T.Mesh) { recolor(cloak, wool); }
+
+// The second fighter's dog is as blond as he is, and darker along its back and
+// on its ears. What is white on the black one stays white, and so do nose, eyes
+// and claws keep their color.
+const honey = new T.Color(0xb98d57), ginger = new T.Color(0x74502c), coat = new T.Color();
+export function dressHound(model: HoundModel, livery: Livery) {
+  if (livery === "midnight") return;
+  const center = model.mesh.geometry.getAttribute("center");
+  recolor(model.mesh, (color, metal, rough, i) => {
+    if (metal < -1 || rough < .8) return;
+    const shade = light(color), z = center.getZ(i), dark = 1 - T.MathUtils.smoothstep(shade, .014, .045);
+    const ear = z < -.27 && Math.abs(center.getX(i)) > .046 ? .75 : 0, back = .6 * T.MathUtils.smoothstep(center.getY(i), .27, .325) * T.MathUtils.smoothstep(z, -.22, -.12);
+    color.lerp(coat.copy(honey).lerp(ginger, Math.max(ear, back)).multiplyScalar(Math.min(1.25, shade / .0098)), dark);
+  });
+  model.tint = 0x8a6a42;
+}

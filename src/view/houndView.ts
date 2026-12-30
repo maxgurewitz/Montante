@@ -2,6 +2,7 @@ import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { HoundFeet, Patter } from "../houndFeet";
 import { HoundModel } from "../houndModel";
 import type { Bliss } from "../petting";
+import { dressHound, type Livery } from "../livery";
 import type { Entity } from "../rules/ecs";
 import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
@@ -71,6 +72,7 @@ export class HoundView {
   private spin = 0;
   private gaze = 0;
   private readonly friend = new Vector3();
+  private readonly spot = new Vector3();
   private sit = 0;
   private crouch = 0;
   // How far it leans into the hand on its head.
@@ -80,9 +82,12 @@ export class HoundView {
   private readonly felt: Bliss = { nod: 0, tip: 0, thump: 0 };
   private aloft = false;
   private hind = 0;
-  private wade = 0;
+  private lap = 0;
   private readonly mood = new HoundMood((noise, level) => this.stage.sound.hound(noise, this.root.position, level));
-  constructor(private readonly stage: Stage) { this.model.root.visible = false; }
+  constructor(private readonly stage: Stage, livery: Livery) {
+    this.model.root.visible = false;
+    dressHound(this.model, livery);
+  }
   get root() { return this.model.root; }
 
   draw(f: Entity, track: HoundTrack, moment: Moment, time: number) {
@@ -95,7 +100,7 @@ export class HoundView {
     const scene = sceneOf(f, Math.max(speed, .4 * Math.abs(Hound.turn[f])), wet);
     if (dt) mood.update(dt, scene);
     if (!mood.rest) mood.roused();
-    this.sit = damp(this.sit, mood.rest > (scene.collaring || scene.petted ? .05 : 1.1) ? 1 : 0, mood.rest ? 5 : 14, dt);
+    this.sit = damp(this.sit, mood.rest > (scene.collaring || scene.petted ? .05 : wet ? Infinity : 1.1) ? 1 : 0, mood.rest ? 5 : 14, dt);
     this.crouch = damp(this.crouch, state === "hunt" && speed < 1.2 ? 1 : 0, 14, dt);
     this.petted = damp(this.petted, scene.petted ? 1 : 0, 6, dt);
     for (const key of ["nod", "tip", "thump"] as const) this.felt[key] = damp(this.felt[key], scene.petted ? this.bliss[key] : 0, 6, dt);
@@ -113,17 +118,44 @@ export class HoundView {
     // Quick little feet, each beat heard as it comes down.
     const pace = Math.max(speed, .5 * Math.abs(gait.turn)), feet = gait.footfalls;
     // Out of a leap it lands on its front feet and then the hind ones.
-    if (this.aloft && !leaping) feet.push(0, 1);
+    const landed = this.aloft && !leaping;
+    if (landed) feet.push(0, 1);
     if (this.aloft || leaping) this.hind = .09;
     else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
     this.aloft = leaping;
     const beat = this.patter.beat(dt, feet);
-    if (!wet) { if (beat !== undefined) this.stage.sound.paw(root.position, beat < 2, pace); }
-    else if (beat !== undefined && (this.wade = (this.wade + 1) % 2)) this.stage.sound.splash(root.position, .10 + .05 * Math.random());
+    if (wet) this.splash(feet, beat, pace, landed);
+    else if (beat !== undefined) this.stage.sound.paw(root.position, beat < 2, pace);
+    if (dt && mood.pose.act) this.dabble(dt);
     if (!leaping && speed > .5) {
       const { x, y } = Hound.velocity.at(f), { ponds } = this.stage, at = root.position;
       this.stage.press(at, x, y, .55, .9);
       if (ponds?.wet(at.x, at.z)) ponds.field.disturb(at.x, at.z, .18, Math.min(.2, dt * speed * .5));
+    }
+  }
+  // Each foot throws up some water where it comes down, and all of it does
+  // when it jumps in.
+  private splash(feet: readonly number[], beat: number | undefined, pace: number, landed: boolean) {
+    const { stage: { ponds, sound }, spot, gait, root } = this, effort = Math.min(1, pace / 6), ahead = -.6 * pace;
+    if (landed && ponds!.impact(root.position, .85, .5)) { sound.splash(root.position, .62); return; }
+    const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+    for (const foot of feet) {
+      const { atX, atZ } = gait.feet[foot];
+      ponds!.impact(spot.set(atX, root.position.y, atZ), .13 + .27 * effort, .12 + .08 * effort, -s * ahead, -c * ahead);
+    }
+    if (beat !== undefined) sound.splash(root.position, .06 + .20 * effort);
+  }
+  // Rings run out from its tongue, and drops fly when it shakes itself.
+  private dabble(dt: number) {
+    const { stage: { ponds }, spot, model, mood: { pose, drips } } = this;
+    if (!ponds || (this.lap += dt) < (drips ? .11 : .29)) return;
+    this.lap = 0;
+    if (pose.act === "drink" && pose.age > .45 && pose.age < houndActs.drink - .3) {
+      model.nose.getWorldPosition(spot);
+      if (ponds.wet(spot.x, spot.z)) ponds.field.disturb(spot.x, spot.z, .11, .13);
+    } else if (drips && pose.age < .75) {
+      const way = 2 * Math.PI * Math.random();
+      ponds.fling(this.root.position, .24, Math.sin(way), Math.cos(way));
     }
   }
 }

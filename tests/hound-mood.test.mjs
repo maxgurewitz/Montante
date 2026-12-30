@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createServer } from "vite";
 
-let server, HoundMood, houndActs;
+let server, HoundMood, houndActs, dressHound;
 before(async () => {
   server = await createServer({ appType: "custom", logLevel: "silent", server: { middlewareMode: true, hmr: false, ws: false } });
   ({ HoundMood, houndActs } = await server.ssrLoadModule("/src/view/houndMood.ts"));
+  // Before any test asks the server for its own copy of three.
+  ({ dressHound } = await server.ssrLoadModule("/src/livery.ts"));
 });
 after(() => server.close());
 
@@ -265,4 +267,40 @@ test("each beat of its feet is heard once: four to a stride at a walk, two at a 
     assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 3, `even: ${gaps}`);
   }
   assert.equal(new Patter().beat(1 / 60, []), undefined);
+});
+
+test("in a pond it stops to drink, and shakes itself only once it is out", () => {
+  const it = dog();
+  it.live(4, {});
+  const before = it.acts.length;
+  it.live(30, { wet: true });
+  const there = it.acts.slice(before);
+  assert.ok(there.length >= 2 && there.every(act => act === "drink"), `${there}`);
+  assert.ok(it.mood.pose.lie < .01 && !it.mood.drips);
+  it.live(3, {});
+  assert.ok(it.acts.includes("shake"));
+  const shakes = () => it.acts.filter(act => act === "shake").length;
+  assert.equal(shakes(), 1);
+  // Called away just as it starts, it is still wet.
+  it.live(2, { wet: true });
+  for (let i = 0; i < 300 && shakes() < 2; i++) it.live(1 / 60, {});
+  it.live(1, { speed: 5, pace: 5 });
+  assert.ok(!it.mood.drips);
+  it.live(3, {});
+  assert.equal(shakes(), 3);
+});
+
+test("the second fighter's dog is blond, with the same white and the same nose", async () => {
+  const { HoundModel } = await server.ssrLoadModule("/src/houndModel.ts");
+  const black = new HoundModel(), blond = new HoundModel();
+  dressHound(black, "midnight");
+  dressHound(blond, "bone");
+  const [a, b] = [black, blond].map(({ mesh }) => mesh.geometry.getAttribute("pigment")), center = black.mesh.geometry.getAttribute("center");
+  let coat = 0, kept = 0;
+  for (let i = 0; i < a.count; i++) {
+    const [x, y, z] = [center.getX(i), center.getY(i), center.getZ(i)];
+    if (Math.abs(x) > .05 && y > .2 && y < .27 && Math.abs(z) < .1) { coat++; assert.ok(b.getX(i) > 4 * a.getX(i) && b.getX(i) > b.getZ(i)); }
+    if (z < -.4905 && y > .4015 && black.mesh.geometry.getAttribute("finish").getY(i) < .2) { kept++; assert.equal(b.getX(i), a.getX(i)); }
+  }
+  assert.ok(coat > 500 && kept > 50);
 });

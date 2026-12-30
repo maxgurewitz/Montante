@@ -45,6 +45,9 @@ void main(){
   float t=(now-origin.z)/(.25+.24*force);
   if(t<0.||t>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
   bool drop=position.z>0.;
+  // What is shaken off a coat has no crown, and falls from the height of a back.
+  bool shaken=plume.z<0.;
+  if(shaken&&!drop){gl_Position=vec4(2.,2.,2.,1.);return;}
   float u=position.x;
   float angle=6.283185*(u+plume.w);
   vec2 outwards=vec2(cos(angle),sin(angle));
@@ -54,14 +57,14 @@ void main(){
   float energy=clamp(1.+bias+lobes,.2,1.65);
   float high=.12+.70*force;
   float lift=speed*sqrt(drop ? energy : 1.+bias+.41*lobes*position.y);
-  float y=4.*high*t*(lift-t);
+  float y=4.*high*t*(lift-t)+(shaken ? .42*(1.-t*t) : 0.);
   float variance=fract(position.z);
   // Slow inner spray falls almost vertically while faster beads fan outward.
   float trail=fract(variance*23.1);
   float fan=drop ? .48+1.08*trail : .29+.78*position.y;
   float expansion=drop ? energy : 1.+.47*bias+.13*lobes;
   float reach=(.41+force)*expansion*fan;
-  float radius=plume.z*.28+reach*t*(2.08-.85*t);
+  float radius=abs(plume.z)*.28+reach*t*(2.08-.85*t);
   vec3 world=vec3(origin.x,surface+max(0.,y),origin.y);
   world.xz+=outwards*radius;
   vec4 view=viewMatrix*vec4(world,1.);
