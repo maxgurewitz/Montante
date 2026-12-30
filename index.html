@@ -62,6 +62,8 @@
         <label>Time of day <input id="winter-time" type="range" min="0" max="1439" step="1"> <output id="winter-hour" for="winter-time"></output></label>
         <label>Season <select id="season"></select></label>
         <label id="snow-choice">Snow <select id="snowfall"></select> <output id="snow-region" for="snowfall"></output></label>
+        <label class="for-grass"><input id="grass-falls" type="checkbox" checked> New fall</label>
+        <label class="for-grass">Speed <select id="grass-pace"><option value="1">Normal</option><option value="0.25">Slow</option><option value="0.08">Very slow</option></select></label>
         <label class="for-music"><input id="winter-enemies" type="checkbox" checked> <span id="enemies-label">Enemies</span></label>
         <button id="season-turn" type="button">Next season</button>
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>

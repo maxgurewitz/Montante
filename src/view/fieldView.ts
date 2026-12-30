@@ -562,7 +562,7 @@ export class FieldView {
     this.stage.sound.grizzlyMaul(stage, at);
     if (stage === "slam") {
       if (!this.stage.ponds?.impact(at, 1.4, .8)) this.dirt.slam(at, 1.8);
-      this.stage.press(at, 0, 0, 1.9, 1.2);
+      this.stage.press(at, 0, 0, 1.9, 1.2, 1.6);
       this.stage.dent(at, .8, 1);
     } else if (stage !== "escaped") this.stage.spatter(at, this.point.set(Math.sin(at.x * 9), .2, Math.cos(at.z * 7)).normalize(), false);
     if (stage === "whip" && this.isMine(who)) this.stage.flash = .3;
@@ -570,7 +570,7 @@ export class FieldView {
   grizzlyQuake(at: T.Vector3, radius: number) {
     const { stage } = this;
     this.broken.burst();
-    stage.press(at, 0, 0, 2.6, 1.24);
+    stage.press(at, 0, 0, 2.6, 1.24, 1.6);
     stage.dent(at, 1.5, 1);
     stage.quakeBy(1 - .65 * T.MathUtils.smoothstep(at.distanceTo(stage.ears), 5, 26));
     if (stage.ponds?.impact(at, 1.9, 1.5)) stage.sound.splash(at, 1.6);
@@ -659,7 +659,7 @@ export class FieldView {
     stage.quakeBy({ landing: 1, fists: .85, fall: .6 }[kind] * near);
     footprints.divot(at, clock, kind === "fists" ? 1.5 : 1.9);
     stage.dent(at, kind === "fall" ? 2 : 1.4, 1);
-    stage.press(at, 0, 0, radius * .6, 1.6);
+    stage.press(at, 0, 0, radius * .6, 1.6, 1.6);
     if (stage.ponds?.impact(at, 1.9, 1.3)) sound.splash(at, 1);
     sound.slam(at, kind === "fall" ? 0 : 7);
   }
