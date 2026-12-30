@@ -19,7 +19,7 @@ const ids = positionals.length ? positionals : sceneIds(), fps = 30, width = 640
 // Lent to performer.ts from inside src/main.ts.
 const theater = `
 import { Performance } from "/tools/encyclopedia/performer.ts";
-{ let planted, nearer = 1; const v = new Vector3(), usual = cameraman.zoom.bind(cameraman);
+{ let nearer = 1; const v = new Vector3(), usual = cameraman.zoom.bind(cameraman);
   cameraman.zoom = (...how) => nearer * usual(...how);
   // The game trades sharpness for speed on a slow machine. A film can wait.
   stage.adapt = () => {};
@@ -33,8 +33,8 @@ import { Performance } from "/tools/encyclopedia/performer.ts";
       seed = land;
       stage.resize();
       study.reset(fixture);
-      if (planted !== land) stage.plant(country());
-      planted = land;
+      // Planting the same land again wipes the traces of the last take off it.
+      stage.plant(country());
       const { study: settings } = study.plan(fixture);
       lay({ gifts, study: { ...settings, alone: true } });
       change(() => { begin(); place(); });
