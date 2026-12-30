@@ -32,8 +32,8 @@ export interface Country {
   varied: boolean;
   // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
-  // Whether snow lies on it at first.
-  winter: boolean;
+  // The season it is in at first. Open ground without a year has none.
+  season?: SeasonName;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -66,6 +66,8 @@ export class Stage {
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
   shake = 0;
+  // A blow to the ground that the camera itself feels, from 0 to 1.
+  quake = 0;
   flash = 0;
   private pondModule?: PondModule;
   private country?: Country & { cleared: boolean };
@@ -102,8 +104,8 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, grass, winter: snowy } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass;
+    const { scene, ground, trees, shadows } = this, { seed, varied, grass, season } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && !now.season === !season;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -137,28 +139,25 @@ export class Stage {
       this.sound.setSnow(this.snow.depthAt.bind(this.snow), this.ponds?.frozen);
     }
     trees.reset(seed, varied);
-    if (clearing) { this.season.settle(snowy); return; }
+    if (clearing) { this.season.settle(season); return; }
     this.footprints.reset();
     this.snow.clear();
-    this.season.reset(snowy);
+    this.season.reset(season);
   }
 
-  // The look of one season, or of the ordinary game. Only the study of the
-  // seasons asks for it as yet.
   private petals?: Petals;
-  private allYear = false;
-  // Lay the grass out with all that the four seasons bring.
-  prepareYear(allYear: boolean) {
-    this.allYear = allYear;
-    this.dressGrass();
+  // The grass is laid out with all that the four seasons bring, where there is a year.
+  private dressGrass() {
+    const allYear = !!this.country?.season;
+    this.lawn?.grid.wear(allYear);
+    this.meadow?.grid.wear(allYear);
     if (allYear && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
   }
-  private dressGrass() { this.lawn?.grid.wear(this.allYear); this.meadow?.grid.wear(this.allYear); }
-  // At once, or spreading from a spot.
-  wear(name: SeasonName | undefined, at?: { x: number; z: number }) {
+  // It has been this season all along.
+  setSeason(name: SeasonName) {
+    if (this.season.wintry !== (name === "winter")) this.snow.clear();
     if (name === "spring") this.lawn?.grid.renew();
-    this.season.look(name, at, at && this.sightFrom(at));
-    this.follow();
+    this.season.reset(name);
   }
   // How far most of the land in the picture reaches from here.
   private sightFrom(at: { x: number; z: number }) {
@@ -173,7 +172,7 @@ export class Stage {
     return T.MathUtils.clamp(far.sort((a, b) => a - b)[Math.floor(.85 * far.length)], 8, 30);
   }
   // The light follows the look while it changes.
-  private readonly lit = new T.Vector4(0, 0, 0, 0);
+  private readonly lit = new T.Vector2();
   follow() {
     if (!this.lit.equals(year.look.value)) {
       this.lit.copy(year.look.value);
@@ -202,20 +201,22 @@ export class Stage {
 
   private bury() { this.lawn?.grid.bury(this.snow.laidAt.bind(this.snow)); }
 
-  // Send the other season out over the land from here, in so many seconds.
-  turnSeason(at: { x: number; z: number }, seconds?: number) {
+  // Send this season out over the land from here, in so many seconds.
+  turnSeason(name: SeasonName, at: { x: number; z: number }, seconds?: number) {
     if (this.season.running) return;
-    this.season.begin(at.x, at.z, seconds, this.sightFrom(at));
+    const { wintry } = this.season;
+    this.season.begin(name, at.x, at.z, seconds, this.sightFrom(at));
     if (this.season.wintry) this.snow.clear();
-    else this.snow.shed.load(this.trees.slots);
+    else if (wintry) this.snow.shed.load(this.trees.slots);
+    if (name === "spring") this.lawn?.grid.renew();
   }
 
   // Draw all that comes with winter once, while loading. Any run can come to it.
   rehearseWinter() {
-    const { season, snow, renderer } = this, { wintry } = season, height = this.canvas.height;
-    season.settle(true);
+    const { season, snow, renderer } = this, { name } = season, height = this.canvas.height;
+    season.settle("winter");
     snow.update(renderer, this.target, 0, height);
-    return () => season.settle(wintry);
+    return () => season.settle(name);
   }
 
   // A sword lies on the ground, in whatever grows or lies there.
@@ -231,6 +232,7 @@ export class Stage {
     this.trees.update(at);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
+  quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }
 
   syncLighting() {
     this.syncLights();

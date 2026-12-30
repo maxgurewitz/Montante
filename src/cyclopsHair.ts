@@ -222,5 +222,4 @@ export class CyclopsHair {
     };
   }
   dispose() { this.mesh.removeFromParent(); this.mesh.material.dispose(); }
-  static forget() { for (const geometry of shapes.values()) geometry.dispose(); shapes.clear(); }
 }

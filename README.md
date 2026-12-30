@@ -4,7 +4,7 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
-The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in winter and a quarter of the fighting takes place there. For now the other three seasons look alike. The change spreads over the land from the fallen boss while the time of day stays as it was. Winter changes what you see and hear, never the rules. `?seed=4002` begins in winter, and `?seed=4000` comes to it after the first boss.
+The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
 
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
@@ -168,7 +168,7 @@ Cuts leave open wounds in the shell that stay with each ring through a split. Li
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
-In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. He only appears in this fixture.
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. He only appears in this fixture. You start with the sanguine amethyst there: the blow that blinds him feeds it, as a kill does.
 
 - **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
 - **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
@@ -180,12 +180,14 @@ His eye takes double damage. At half his blood he loses it, and from then on he 
 
 Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
 
+It can use any of its six attacks from the start, and always does two others before it repeats one.
+
 - **Rake:** it follows a swipe of one hand with the other if you run or swing.
 - **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
 - **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
-- **Slam:** below 65% health, it rises and comes down with both hands. Leap over the shock wave.
-- **Thrown voice:** below 65% health, it calls from one side while it circles to pounce from the other.
-- **Keening:** below 30% health, it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+- **Slam:** it rises and comes down with both hands. Leap over the shock wave.
+- **Thrown voice:** it calls from one side while it circles to pounce from the other.
+- **Keening:** it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
 
 [Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
 
@@ -209,9 +211,9 @@ The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. In the seasons fixture each patch of grass is laid out once for the whole year, with its flowers, the extra growth of summer and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. Each patch of grass is laid out once for the whole year, with its flowers, the extra growth of spring and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
 
-Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
+Choose **The four seasons** to look at any part of the year without playing up to it. **Season** switches between spring, summer, autumn and winter. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
 
 In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
@@ -244,7 +246,7 @@ node tools/encyclopedia/record.mjs --check              # play every scene both 
 node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
 ```
 
-Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films an entry when it is new or its scene has changed, and once a day whatever the game has outgrown. Then it publishes the site once more. Run the workflow by hand to refresh every outdated recording at once. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear a few minutes after the game. It uses Macs, the only GitHub machines with a graphics card. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 

@@ -8,12 +8,8 @@ const root = resolve(import.meta.dirname, "../..");
 // Vite serves it, and copies it into a build. Git leaves it alone.
 export const clipFolder = resolve(root, "public/encyclopedia");
 
-const sceneText = () => readFileSync(resolve(root, "tools/encyclopedia/scenes.ts"), "utf8");
-// Each scene begins with its name and ends with a brace, two spaces in.
-const sceneBlocks = () => new Map([...sceneText().matchAll(/^  "?([a-z-]+)"?: \{\n[^]*?^  \},$/gm)].map(([text, id]) => [id, text]));
-export const sceneIds = () => [...sceneBlocks().keys()];
-const digest = text => createHash("sha256").update(text).digest("hex").slice(0, 16);
-export const sceneStamp = id => digest(sceneBlocks().get(id));
+// Each scene begins with its name, two spaces in.
+export const sceneIds = () => [...readFileSync(resolve(root, "tools/encyclopedia/scenes.ts"), "utf8").matchAll(/^  "?([a-z-]+)"?: \{$/gm)].map(([, id]) => id);
 
 // Everything that a recording could show. The page around it, the words and the
 // music can change without a new take.
@@ -29,17 +25,17 @@ export function sourceStamp() {
 }
 
 // The entries whose recording is missing from this folder or shows another game.
-// With `urgent`, only those that have none or whose own scene was rewritten.
-export function staleIds(folder = clipFolder, urgent = false) {
+export function staleIds(folder = clipFolder) {
   const stamp = sourceStamp();
   return sceneIds().filter(id => {
     const files = [".mp4", ".jpg", ".json"].map(ending => resolve(folder, id + ending));
-    if (!files.every(existsSync)) return true;
-    const { source, scene } = JSON.parse(readFileSync(files[2], "utf8"));
-    return urgent ? scene !== sceneStamp(id) : source !== stamp;
+    return !files.every(existsSync) || JSON.parse(readFileSync(files[2], "utf8")).source !== stamp;
   });
 }
 
-// "node tools/encyclopedia/source.mjs [--urgent]" lists them for the workflow.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  console.log(JSON.stringify(staleIds(clipFolder, process.argv.includes("--urgent"))));
+// "node tools/encyclopedia/source.mjs" shares them out between four machines.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const shares = [[], [], [], []];
+  staleIds().forEach((id, i) => shares[i % shares.length].push(id));
+  console.log(JSON.stringify(shares.filter(share => share.length).map(share => share.join(" "))));
+}

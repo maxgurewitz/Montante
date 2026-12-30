@@ -4,6 +4,7 @@ import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
+import { hideReady, hideTexture } from "../cyclopsSurface";
 import { Grizzly } from "../grizzly";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
@@ -35,7 +36,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
   // These two come only when they are asked for, so nobody else waits for them.
-  const giant = boss instanceof Cyclops ? boss : undefined;
+  const giant = boss instanceof Cyclops ? field.prepareGiant() : undefined;
   const bear = boss instanceof Grizzly ? boss : undefined;
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant?.bones.map(({ node }) => node) ?? [], ...bear ? creatureSurfaces(bear.bones) : []], previews: Figure[] = [];
@@ -70,6 +71,12 @@ export async function prepareShaders(stage: Stage, show: Show) {
   });
   for (const done of impacts.rehearse(...actors, ...bodies, ...remains.store.stockSkins(skins))) await paintLoadingProgress(76 + Math.round(8 * done));
   shadows.rehearse(renderer);
+  if (giant) {
+    // His creases must be there when he is first seen. A very slow connection
+    // brings them later.
+    await Promise.race([hideReady, new Promise(done => setTimeout(done, 15000))]);
+    renderer.initTexture(hideTexture()!);
+  }
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
   await paintLoadingProgress(88);

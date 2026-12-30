@@ -14,8 +14,6 @@ export interface Track {
   id: string;
   // The state of the game that was filmed. Another one asks for a new take.
   source: string;
-  // The script that was played.
-  scene: string;
   fps: number;
   rows: HandRow[];
 }

@@ -113,7 +113,7 @@ flat varying vec4 treeExposure;
 #endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
-flat varying vec3 crownYear;    // spring, summer and autumn in this crown
+flat varying vec2 crownYear;    // spring and autumn in this crown
 flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
 #endif
 #ifdef TREE_SHED
@@ -486,16 +486,16 @@ void main() {
     treeWinter=vec2(0.);
     // One leaf turns before another. A fallen one goes by where it is.
     float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
-    if(yearTurn.w>0. || dot(yearTo,vec4(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
-    crownYear=yearLook.xyz;
-    if(botany.w<0. && yearLook.x+yearLook.y+yearLook.z>0.) {
-      // Young leaves in spring, a few trees in blossom. The crowns fill out in
-      // summer and have begun to thin in autumn.
+    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
+    crownYear=yearLook;
+    if(botany.w<0. && yearLook.x+yearLook.y>0.) {
+      // Young leaves in spring, a few trees in blossom. The crowns have
+      // begun to thin in autumn.
       float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
       botany.y=yearLook.x*step(tree,.24);
-      size*=1.-.24*yearLook.x*(1.-botany.y)+.26*yearLook.y;
+      size*=1.-.24*yearLook.x*(1.-botany.y);
       // A falling leaf moves, and belongs to no tree.
-      if(modelMatrix[3].x!=0.)size*=1.-yearLook.z*step(one,.30);
+      if(modelMatrix[3].x!=0.)size*=1.-yearLook.y*step(one,.30);
     }
     if(snowCover>0.) {
       // A change climbs from the trunk out to the twigs.
@@ -793,6 +793,13 @@ void main() {
     disc = position.xy;
     return;
   #endif
+  #ifdef GRIZZLY_COAT
+    // Up close it fills the screen, and every splat that covers a pixel is
+    // shaded there. The hide on the far side of it is never seen, so leave it
+    // out. Hair that stands up along the outline stays.
+    if(finish.y>.3 && (finish.x>=0. || finish.x==-1. || finish.x==-2. || finish.x==-3.)
+      && dot(axes[2],c) > (finish.x==-1. ? .5 : .2)*length(axes[2])*length(c)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+  #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
   #ifdef CHIMERA_RAM
@@ -856,9 +863,17 @@ void main() {
     vec2 mid = (c.xy * d + xz) / denom;
     vec3 tx = d * ax + c.x * az;
     vec3 ty = d * ay + c.y * az;
-    vec2 rad = sqrt(max(vec2(0.), vec2(dot(tx, tx), dot(ty, ty))
-      - (xx * zz - xz * xz))) / denom;
-    slope = mid + position.xy * rad;
+    // Lay the quad along the ellipse. An upright box around a slanting hair
+    // is nearly all empty, and is shaded all the same.
+    vec2 spread = max(vec2(0.), vec2(dot(tx, tx), dot(ty, ty)) - (xx * zz - xz * xz));
+    float slant = dot(tx, ty) - (dot(ax, ay) * zz - xz.x * xz.y);
+    float tilt = .5 * (spread.x - spread.y), mean = .5 * (spread.x + spread.y);
+    float reach = length(vec2(tilt, slant));
+    vec2 along = reach > 1e-6 * mean ? vec2(tilt + reach, slant) : vec2(1., 0.);
+    if (tilt < 0.) along = reach > 1e-6 * mean ? vec2(slant, reach - tilt) : vec2(0., 1.);
+    along = normalize(along);
+    slope = mid + (along * (position.x * sqrt(mean + reach))
+      + vec2(-along.y, along.x) * (position.y * sqrt(max(0., mean - reach)))) / denom;
   } else {
     // A nearby ellipsoid can straddle the eye plane.
     slope = position.xy / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
@@ -868,6 +883,17 @@ void main() {
   localRay = inverseAxes * vec3(slope, -1.);
   vec2 ndc = slope * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   gl_Position = vec4(ndc, d + sqrt(zz) <= 0. ? 2. : 0., 1.);
+  #ifdef FLAT_DEPTH
+    // A flat splat is as deep as its quad, so the quad can carry the depth.
+    // Then nothing is shaded where a nearer splat has been drawn already.
+    if (d > sqrt(zz) + .001) {
+      vec3 sight = normalize(c), plane = finish.x >= 0. && finish.y < .3 ? sight : normalize(axes[2]);
+      if (dot(plane, sight) < 0.) plane = -plane;
+      plane = normalize(plane + sight*max(0., .25 - dot(plane, sight)));
+      float inverseDepth = clamp(dot(vec3(slope, -1.), plane)/dot(c, plane), 1./(d + 1.3*sqrt(zz) + .01), 1./max(.001, d - 1.3*sqrt(zz) - .01));
+      gl_Position.z = clamp(-projectionMatrix[2][2] + projectionMatrix[3][2]*inverseDepth, -1., 1.);
+    }
+  #endif
 }
 #endif
 `;
@@ -1004,7 +1030,7 @@ flat varying vec4 treeExposure;
 uniform sampler2D barkScan, leafScan;
 uniform float snowPowder;
 flat varying vec4 botany;
-flat varying vec3 crownYear;
+flat varying vec2 crownYear;
 flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;
@@ -1047,18 +1073,29 @@ uniform sampler2D creaturePlate;
 #if defined(GRIZZLY_COAT) && !defined(REBUILT_CREATURE)
 uniform vec3 coatOffset;
 uniform vec2 coatGroom;
-vec3 grizzlyTile(vec2 tile, vec2 uv) {
+vec3 grizzlyTile(vec2 tile, vec2 uv, vec2 dx, vec2 dy) {
   uv=1.-abs(mod(uv,2.)-1.);
-  return texture2D(creaturePlate,vec2((tile.x+.012+.976*uv.x)/3.,1.-(1.+tile.y+.012+.976*uv.y)*.25)).rgb;
+  const vec2 size=.976*vec2(1./3.,.25);
+  return textureGrad(creaturePlate,vec2((tile.x+.012+.976*uv.x)/3.,1.-(1.+tile.y+.012+.976*uv.y)*.25),dx*size,dy*size).rgb;
 }
 // The hides are laid over the body along its hair, in the pose it was carved
 // in, so that they run on from one part to the next.
 vec3 grizzlyHide(vec2 tile, vec3 p, vec3 n, float size) {
   p=(p+coatOffset)*size;
-  vec3 w=pow(abs(n),vec3(4.));
+  vec3 w=abs(n);
+  w*=w; w*=w;
   w/=w.x+w.y+w.z;
+  vec3 dx=dFdx(p),dy=dFdy(p);
   vec2 side=vec2(p.z*coatGroom.y+p.y*coatGroom.x,p.z*coatGroom.x-p.y*coatGroom.y);
-  return w.x*grizzlyTile(tile,side)+w.y*grizzlyTile(tile,vec2(p.x+.31,p.z+.17))+w.z*grizzlyTile(tile,vec2(p.x+.62,-p.y));
+  // Most skin faces one way, so most of the three views are left alone.
+  w=max(vec3(0.),w-.08);
+  w/=w.x+w.y+w.z;
+  vec3 hide=vec3(0.);
+  if(w.x>0.)hide+=w.x*grizzlyTile(tile,side,vec2(dx.z*coatGroom.y+dx.y*coatGroom.x,dx.z*coatGroom.x-dx.y*coatGroom.y),
+    vec2(dy.z*coatGroom.y+dy.y*coatGroom.x,dy.z*coatGroom.x-dy.y*coatGroom.y));
+  if(w.y>0.)hide+=w.y*grizzlyTile(tile,vec2(p.x+.31,p.z+.17),dx.xz,dy.xz);
+  if(w.z>0.)hide+=w.z*grizzlyTile(tile,vec2(p.x+.62,-p.y),dx.xy,dy.xy);
+  return hide;
 }
 #endif
 #ifdef VULTURE_FOOT
@@ -1193,6 +1230,13 @@ void main() {
     opacity *= arrowVisibility;
   #endif
   if (opacity < .025) discard;
+  #ifdef FLAT_DEPTH
+    // A soft rim would hide the skin behind it and show the ground instead.
+    if (materialFinish.x >= 0.) {
+      if (rr > 1.06) discard;
+      opacity = 1.;
+    }
+  #endif
 
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
   float depth = centerDepth + closest - surfaceOffset;
@@ -2295,7 +2339,7 @@ void main() {
       +beaconIrradiance(companion.beacon,companion.course,beneath.xz-companion.beacon.xy,beneath.y));
   }
   // Whatever writes a depth of its own can't be skipped behind something else.
-  #ifndef SOLID_SKIN
+  #if !defined(SOLID_SKIN) && !defined(FLAT_DEPTH)
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;

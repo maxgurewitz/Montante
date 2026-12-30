@@ -253,7 +253,7 @@ void main(){
   vec2 a=texture2D(atlas,(p-breeze*3.5)/5.3).ba-.5;
   vec2 b=texture2D(atlas,(p.yx+vec2(.13,-.21)*now)/2.18).ab-.5;
   float gust=.5+.5*sin(dot(p,vec2(.71,-.38))-1.81*now+.74*sin(.87*p.y+.53*now));
-  vec2 wind=(a+.46*b)*(.066+.164*gust)*(1.-.45*yearLook.y);
+  vec2 wind=(a+.46*b)*(.066+.164*gust);
   vec2 uv=(p-center)/${waterSpan}.;
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
@@ -287,7 +287,6 @@ void main(){
   bed*=1.+.35*yearLook.x;
   vec3 color=bed*light*(.85+.34*(flicker+curl.a));
   // Still, warm water turns green, more where it is deep.
-  color=mix(color,vec3(.026,.062,.020)*light,yearLook.y*(.22+.40*depth)*(.7+.6*sediment.g));
   color=mix(color,sky,.026+.037*depth+.78*pow(grazing,3.4));
   if(mirror){
     vec2 q=screen.xy/screen.w*.5+.5;

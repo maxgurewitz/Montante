@@ -249,13 +249,11 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float gold=clamp(pigment.x+.19*axis.x,0.,1.);
       vec3 leaf=mix(vec3(.038,.083,.024),vec3(.235,.185,.058),gold);
       vec3 head=mix(vec3(.53,.55,.54),vec3(.53,.381,.185),gold);
-      if(yearLook.x+yearLook.y+yearLook.z>0.) {
+      if(yearLook.x+yearLook.y>0.) {
         leaf=mix(leaf,mix(vec3(.052,.150,.028),vec3(.130,.225,.040),gold),yearLook.x);
-        leaf=mix(leaf,mix(vec3(.026,.110,.020),vec3(.075,.165,.026),gold),yearLook.y);
-        leaf=mix(leaf,mix(vec3(.090,.088,.028),vec3(.270,.150,.045),gold),yearLook.z);
+        leaf=mix(leaf,mix(vec3(.090,.088,.028),vec3(.270,.150,.045),gold),yearLook.y);
         // Full stems with soft golden tips.
-        head=mix(head,mix(vec3(.17,.26,.07),vec3(.38,.36,.12),gold),yearLook.y);
-        head=mix(head,mix(vec3(.55,.49,.40),vec3(.50,.32,.15),gold),yearLook.z);
+        head=mix(head,mix(vec3(.55,.49,.40),vec3(.50,.32,.15),gold),yearLook.y);
       }
       if(snowCover>0.){
         // Bleached to straw from the root up, with rime on the plumes and the tips.

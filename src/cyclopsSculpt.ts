@@ -454,16 +454,11 @@ export class CyclopsSculpt {
       Object.assign(material.uniforms,uniforms);
     }
   }
+  // The shapes stay for the next one, as the rules keep theirs.
   dispose() {
     this.root.removeFromParent();
     for(const material of this.materials)material.dispose();
     for(const hair of this.hair)hair.dispose();
-    CyclopsHair.forget();
-this.palette.texture.dispose();
-    for(const {node} of templates.values())for(const mesh of [node,...node.children] as T.Mesh[]) {
-      mesh.geometry.dispose();
-      (mesh.material as T.Material).dispose();
-      mesh.userData.shadow?.dispose();
-    }
+    this.palette.texture.dispose();
   }
 }
