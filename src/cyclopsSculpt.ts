@@ -22,7 +22,7 @@ export const cyclopsPalm:Point=[0,-.40,.17];
 
 const skin=new T.Color(0x75665a), pale=new T.Color(0x91806f), dusk=new T.Color(0x3c322d), socket=new T.Color(0x261b18);
 const blush=new T.Color(0x86594c), rosy=new T.Color(0x5c352f), nail=0x7d6b50, ivory=0xa8916b, cloth=new T.Color(0x23263c);
-const bone=new T.Color(0x9a8a68);
+const bone=new T.Color(0xc9ab72);
 
 // A measurement between the rows of a table, each led by its height.
 function between(rows:readonly Row[],h:number) {
@@ -375,8 +375,9 @@ export class CyclopsSculpt {
   private readonly materials:T.ShaderMaterial[]=[];
   private readonly joints=new Map<string,{node:T.Mesh;turns:T.Vector4[];roll:{value:number};uniforms:Record<string,T.IUniform>}>();
   private readonly hair:CyclopsHair[]=[];
-  // The wear of time, on everything that isn't bone.
+  // The wear of time, on everything that isn't bone, and later on his skull.
   readonly decay={value:0};
+  readonly boneDecay={value:0};
   readonly eye={cyclopsGaze:{value:new T.Vector4(0,0,1,.38)},cyclopsSight:{value:new T.Vector2(1,0)}};
 
   // Where every joint is, for his hide, and how his fat hangs from them.
@@ -396,7 +397,7 @@ export class CyclopsSculpt {
       const source=mesh.material as T.ShaderMaterial, material=source.clone();
       material.uniforms={...source.uniforms,...hideUniforms(),...bent};
       if(material.defines.SOLID_SKIN)Object.assign(material.uniforms,this.soft,{skinJoints:{value:this.palette.texture},ownJoint:{value:slotOf(key)}});
-      if(name!=="skull" && name!=="tusks")material.uniforms.decay=this.decay;
+      material.uniforms.decay=name==="skull" || name==="tusks" ? this.boneDecay : this.decay;
       if(name==="eye")Object.assign(material.uniforms,this.eye);
       mesh.material=material;
       this.materials.push(material);

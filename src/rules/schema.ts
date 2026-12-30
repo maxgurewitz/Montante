@@ -442,7 +442,7 @@ export const Tremor = component("CyclopsTremor", group({
   center: vec3(), radius: num(), age: num(), front: num(), strike: int(), struck: members(fighters.size),
 }), cyclopes);
 
-// ---- The Keening Grizzly
+// ---- The Hungry Bear
 export const grizzlyAttacks = ["rake", "bite", "charge", "slam", "voice", "keen"] as const;
 export const GrizzlyMind = component("GrizzlyMind", group({
   // `strength` is the share of its full health and damage that it came with.

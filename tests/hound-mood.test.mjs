@@ -202,3 +202,33 @@ test("it rears up to beg and comes down again without a jump", async () => {
   assert.ok(most < rise / 12, `${most} of ${rise}`);
   assert.ok(Math.abs(heights.at(-1) - low) < .12);
 });
+
+test("a hand has many ways to pet it, and moves from one to the next without a jump", async () => {
+  const { Petting } = await server.ssrLoadModule("/src/petting.ts");
+  const { Object3D } = await server.ssrLoadModule("three");
+  const spot = (x, y, z) => { const o = new Object3D(); o.position.set(x, y, z); o.updateMatrixWorld(); return o; };
+  let seed = 3;
+  const petting = new Petting({ root: spot(0, 0, 1.2), bones: [{ node: new Object3D() }] },
+    { head: spot(0, .75, .3), collar: spot(0, .6, .2) }, () => (seed = seed * 16807 % 2147483647) / 2147483647);
+  const touches = [], sides = new Set();
+  let last;
+  for (let t = 0; t < 40; t += 1 / 60) {
+    const { target } = petting.sample(t, 1);
+    if (petting.touch !== touches.at(-1)) touches.push(petting.touch);
+    if (petting.touch === "ear" || petting.touch === "neck") sides.add(petting.touch + petting.side);
+    if (last) assert.ok(target.distanceTo(last) < .06, `${petting.touch}: ${target.distanceTo(last)}`);
+    last = target.clone();
+  }
+  // Everything has had its turn before anything comes round again.
+  assert.equal(touches[0], "stroke");
+  assert.deepEqual(touches.slice(1, 7).sort(), ["chin", "crown", "ear", "neck", "pat", "stroke"]);
+  assert.equal(sides.size, 4);
+});
+
+test("it begs from somebody on the move, not from one about to pet it", () => {
+  const still = dog(), moving = dog();
+  still.live(4, { gifts: true });
+  assert.ok(!still.acts.includes("beg"));
+  moving.live(4, { gifts: true, pace: 1 });
+  assert.ok(moving.acts.includes("beg"));
+});

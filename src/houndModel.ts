@@ -1,4 +1,5 @@
 import * as T from "three";
+import type { Bliss } from "./petting";
 import { ChimeraEyes } from "./chimeraEyes";
 import { footings, houndSize, type Foot, type HoundFeet } from "./houndFeet";
 import { boneIndex, houndBones, houndEye, sculptHound, type BoneName, type PairedBone } from "./houndSculpt";
@@ -9,6 +10,7 @@ import { cloud, splatMesh, type Splat } from "./splats";
 // the collar that it answers to. It faces -Z, like everybody else.
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const unmoved: Bliss = { nod: 0, tip: 0, thump: 0 };
 const { smootherstep, smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, PI } = Math, tau = 2 * PI;
 
 class Leather {
@@ -72,6 +74,7 @@ export interface Stride {
   gaze?: number;
   // How far it leans into a hand on its head.
   petted?: number;
+  bliss?: Bliss;
 }
 const standing = { phase: 0, run: 0, go: 0, speed: 0, turn: 0, bend: 0, feet: footings.map(({ x, z }): Foot => ({ x, z, yaw: 0, lift: 0, tip: 0, down: true })) };
 const calm: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0 };
@@ -183,7 +186,7 @@ export class HoundModel {
     paw.quaternion.premultiply(bone);
   }
 
-  pose({ gait = standing, leap, sit, crouch, time, mood = calm, spin = 0, gaze = 0, petted = 0 }: Stride) {
+  pose({ gait = standing, leap, sit, crouch, time, mood = calm, spin = 0, gaze = 0, petted = 0, bliss = unmoved }: Stride) {
     const { phase, run, go, bend } = gait;
     const { act, age, sad, alert, joy } = mood, doing = (which: HoundPose["act"]) => act === which ? mood.weight : 0;
     const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), sniff = doing("sniff"), howl = doing("howl"), tilt = doing("tilt");
@@ -215,7 +218,7 @@ export class HoundModel {
     pelvis.position.set(.16 * (hl - hr), height - .08 * max(hl, hr), at.pelvis.z);
     // The shake starts at the ears and runs down the back. A happy tail wags the dog.
     const roll = (lag: number) => .42 * shake * sin(age * 34 - lag), wiggle = joy * .11 * sin(this.beat + .5);
-    chest.rotation.set(pitch + chestBend, .045 * sway + bend + .24 * chase - wiggle * .5, .8 * (fr - fl) + lean + roll(.9) + .16 * scratch + .05 * petted * sin(time * 1.3));
+    chest.rotation.set(pitch + chestBend, .045 * sway + bend + .24 * chase - wiggle * .5, .8 * (fr - fl) + lean + roll(.9) + .16 * scratch + .22 * bliss.tip + .03 * petted * sin(time * 1.3));
     pelvis.rotation.set(pitch + pelvisBend, -.045 * sway - bend - .24 * chase + wiggle, .8 * (hr - hl) + .8 * lean + roll(1.9) + .10 * scratch);
 
     // Hardly ever still. It is quick and wide with joy, short and stiff at a
@@ -243,6 +246,8 @@ export class HoundModel {
       }
       if (rear) {
         ahead += .085 * lie + .065 * beg; tip = lerp(tip, -1.25, lie);
+        // Scratched in the right place, a hind leg can't keep still.
+        if (side * bliss.tip < 0 && !scratch) lift += .030 * bliss.thump * sit * max(0, sin(time * 34));
         // The right hind foot goes at the ear.
         if (side > 0 && scratch) {
           const busy = scratch * smoothstep(age, .1, .3) * (1 - smoothstep(age, 1.45, 1.65));
@@ -266,7 +271,7 @@ export class HoundModel {
     // Nose to the ground, or to the sky.
     const nod = .05 * sin(age * 38) * sniff;
     neck.rotation.set(-.95 * sniff + .55 * howl + .22 * yawn - .34 * sad * (1 - howl) - .24 * alert - .42 * lie - .10 * tilt + .20 * bow -.62 * over - .46 * run * ground - .20 * crouch - .34 * air + go * .035 * sin(2 * phase), .45 * (glance * .4 * (1 - alert) + side) + .9 * bend + .5 * chase - .30 * scratch, roll(.3) * .6);
-    head.rotation.set(-.10 * sniff + nod + .50 * howl + .30 * yawn - .22 * sad * (1 - howl) + .20 * alert + .30 * lie + .16 * tilt + .16 * bow + .22 * beg - .38 * over + .40 * run * ground + .24 * crouch + .30 * air + .06 * look + petted * (.12 + .05 * sin(time * 5.6)) - go * .03 * sin(2 * phase + .5), .45 * (glance * .4 * (1 - alert) + side) + .8 * bend + .6 * chase, cocked * (1 - lie) + roll(0) * 1.5 + petted * .20 * sin(time * 1.3) + .48 * tilt * smoothstep(sin(age * 3.4 + .4), -.1, .3) - .42 * scratch);
+    head.rotation.set(-.10 * sniff + nod + .50 * howl + .30 * yawn - .22 * sad * (1 - howl) + .20 * alert + .30 * lie + .16 * tilt + .16 * bow + .22 * beg - .38 * over + .40 * run * ground + .24 * crouch + .30 * air + .06 * look + bliss.nod + petted * (.08 + .05 * sin(time * 5.6)) - go * .03 * sin(2 * phase + .5), .45 * (glance * .4 * (1 - alert) + side) + .8 * bend + .6 * chase, cocked * (1 - lie) + roll(0) * 1.5 + bliss.tip + petted * .06 * sin(time * 1.3) + .48 * tilt * smoothstep(sin(age * 3.4 + .4), -.1, .3) - .42 * scratch);
     // The jaws open on the way up, and shut on whoever it went for. At rest it
     // pants for a while after a run.
     const gape = leap < 0 ? 0 : smoothstep(leap, .10, .34) * (1 - smoothstep(leap, .50, .56)), pant = look * smoothstep(sin(time * .29 + .4), .1, .5);

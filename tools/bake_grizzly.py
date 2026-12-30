@@ -1,4 +1,4 @@
-"""Compose the Keening Grizzly's study plate from the plates of the other beasts,
+"""Compose the Hungry Bear's study plate from the plates of the other beasts,
 and carve its skull with the same sculptor as the Chimera's lion.
 
 Row 0 holds the head from the front, the side and the back. The six tiles below

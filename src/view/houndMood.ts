@@ -122,13 +122,15 @@ export class HoundMood {
     if (over && this.often("howl", 7)) this.play("howl");
     else if (this.often("fret", 2.4)) this.say(this.random() < .8 ? "whine" : "talk", 1);
   }
-  private amuse({ apart, gifts, collaring, petted, state }: HoundScene) {
+  private amuse({ apart, pace, gifts, collaring, petted, state }: HoundScene) {
     const { rest } = this;
     // Nothing is better than this. It says so now and then.
     if (petted) {
       if (this.often("enjoy", 3.2)) this.say(this.random() < .5 ? "talk" : this.random() < .6 ? "grumble" : "groan", .75);
       return;
     }
+    // It has seen them stop for it.
+    if (state === "pet") return;
     // It holds still for the collar, after a curious look at it.
     if (collaring) {
       if (state === "come" && !this.asked && rest > .25) { this.asked = true; this.play("tilt"); }
@@ -140,7 +142,8 @@ export class HoundMood {
       this.glee = 0;
       return this.play(this.random() < .6 ? "chase" : "bow");
     }
-    if (gifts && rest > .5 && this.often("beg", 9)) return this.play("beg");
+    // Somebody who stands still is about to pet it.
+    if (gifts && pace > .2 && rest > .3 && this.often("beg", 9)) return this.play("beg");
     if (rest > 15) { if (!this.settled) { this.settled = true; this.say("groan", .8); this.wait.set("snore", 7); }
       else if (this.often("snore", 3.4)) this.say("snore", .8);
       return;

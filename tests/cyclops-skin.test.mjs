@@ -105,3 +105,34 @@ test("his skull falls to the ground once nothing holds it up, and stays there", 
   skull.update(1 / 60, false);
   assert.deepEqual(bone.position.toArray(), [0, 0, 0]);
 });
+
+test("he leaves a whole skeleton, which lies there for a while and blows away with his skull", async () => {
+  const { GiantBones, boneAge } = await server.ssrLoadModule("/src/cyclopsBones.ts"), { groundY } = await server.ssrLoadModule("/src/world.ts");
+  const scene = new T.Scene(), head = new T.Group(), neck = new T.Group(), bones = new GiantBones(), skull = new T.Vector3(4, .2, 3);
+  head.position.set(4, 2, 2.6);
+  neck.position.set(4, 2, 2.3);
+  scene.add(head, neck);
+  scene.updateMatrixWorld(true);
+  const at = dead => bones.update(dead, dead > 1.8, head, neck, dead > 3 ? skull : undefined, scene), shown = () => scene.children.filter(({ name, visible }) => name === "Settled bones" && visible).length;
+  assert.equal(at(1), 0);
+  assert.equal(scene.children.length, 2);
+  for (let t = 1.9; t < 10; t += .1) assert.equal(at(t), 0, `the skull is whole after ${t} s`);
+  assert.equal(shown(), 2);
+  const rest = scene.children.find(({ name }) => name === "Settled bones").geometry.getAttribute("rest"), box = new T.Box3().setFromBufferAttribute(rest), size = box.getSize(new T.Vector3());
+  assert.ok(box.min.y > groundY - .01 && box.min.y < .12, `${box.min.y}`);
+  assert.ok(size.y > 1 && size.y < 1.7 && size.z > 5 && size.x > 3, size.toArray().join());
+  assert.ok(![...rest.array].some(Number.isNaN));
+  let before = 0;
+  for (let t = 10; t < 13; t += .1) { const worn = at(t); assert.ok(worn >= before); before = worn; }
+  assert.equal(before, 1, "then the wind takes it");
+  assert.equal(shown(), 0);
+  assert.equal(at(18), 1);
+  assert.equal(scene.children.length, 2, "nothing is left");
+  assert.ok(boneAge(8) === boneAge(6), "nothing moves while they lie there");
+  // The next one is alive.
+  assert.equal(at(0), 0);
+  assert.equal(at(2.5), 0);
+  assert.ok(scene.children.length > 2);
+  bones.dispose();
+  assert.equal(scene.children.length, 2);
+});

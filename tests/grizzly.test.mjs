@@ -1,4 +1,4 @@
-// The Keening Grizzly, played through the shared rules.
+// The Hungry Bear, played through the shared rules.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { brawler, fidget, openRules } from "./rules.support.mjs";

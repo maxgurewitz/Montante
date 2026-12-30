@@ -23,7 +23,7 @@ import { prepareSkinCells } from "./skinCells";
 import { splatMesh } from "./splats";
 import type { FallMotion } from "./weightedRagdoll";
 
-// The Keening Grizzly in a browser: one node for every joint of its skeleton.
+// The Hungry Bear in a browser: one node for every joint of its skeleton.
 // It takes its pose from the rules and moves only what no rule looks at: hair,
 // eyes, tongue, spit and wounds.
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);

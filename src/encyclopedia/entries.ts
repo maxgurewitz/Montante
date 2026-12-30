@@ -91,7 +91,7 @@ export const entries: readonly Entry[] = [
     about: "It walks on hands, and the fairy knows whose they are. It bites, charges and lashes with its forked tail. Cut away two legs and it splits in two. Kill the eldest and the whole brood dies with it." },
   { id: "cyclops", kind: "enemy", name: "The Mistaken Cyclops",
     about: "Travellers took his trunk for an eye socket and told the story everywhere. He has been trying to correct them ever since. He grabs, hammers the ground, and jumps to land on you. Hurt him badly enough and he goes blind, and charges at whatever he hears." },
-  { id: "grizzly", kind: "enemy", name: "The Keening Grizzly",
+  { id: "grizzly", kind: "enemy", name: "The Hungry Bear",
     about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. The eyes are theirs, and they never leave you. It rakes, charges and bites, and shakes whoever it catches." },
 ];
 

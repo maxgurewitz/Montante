@@ -42,7 +42,7 @@ export class Hud {
     if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
     if (cyclopsLives()) return { name: "The Mistaken Cyclops", health: cyclopsHealth(), maximum: cyclopsMaximum() };
     if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
-    if (grizzlyLives() && !grizzlyWalksIn()) return { name: "The Keening Grizzly", health: grizzlyHealth(), maximum: grizzlyMaximum() };
+    if (grizzlyLives() && !grizzlyWalksIn()) return { name: "The Hungry Bear", health: grizzlyHealth(), maximum: grizzlyMaximum() };
   }
   // What a recording writes over the picture.
   get summary() {

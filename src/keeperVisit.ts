@@ -13,7 +13,7 @@ export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethy
   "berserker-armbands", "grafted-point", "dog-collar"] as const;
 export type GiftId = typeof giftIds[number];
 // Still being worked on. They stay with whoever has them.
-export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands", "dog-collar"]);
+export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
 // These bring controls of their own. The keeper holds them back until a boss has fallen.
 export const complexGifts: ReadonlySet<GiftId> = new Set(["gale-gloves", "wheellock", "cinder-bombs"]);
 // Up to three that aren't owned yet, one of which can be asked for.
