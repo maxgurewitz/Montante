@@ -5,6 +5,8 @@ import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
 import { BrokenGround } from "../brokenGround";
+import { snowLies, snowTop } from "../season";
+import { LooseEarth } from "../looseEarth";
 import { ScreamWind } from "../screamWind";
 import { FallingShadow } from "../fallingShadow";
 import { SlamWave } from "../slamWave";
@@ -73,6 +75,8 @@ export class FieldView {
   private readonly tremor = new SlamWave();
   private readonly shadow = new FallingShadow();
   private readonly broken: BrokenGround;
+  private readonly earth = new LooseEarth(snowTop);
+  private readonly end = new T.Vector3();
   private readonly wind = new ScreamWind();
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
@@ -87,8 +91,8 @@ export class FieldView {
     private readonly remains: Remains, private readonly sweeps: Sweeps, private readonly isMine: (who: Entity) => boolean) {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
-    this.broken = new BrokenGround((x, z) => !!stage.ponds?.wet(x, z));
-    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh, this.wind.mesh);
+    this.broken = new BrokenGround(stage.ground.material, (x, z) => !!stage.ponds?.wet(x, z));
+    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh, this.earth.mesh, this.wind.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
@@ -210,6 +214,7 @@ export class FieldView {
     this.dropGrizzly();
     this.dropGiant();
     this.broken.reset();
+    this.earth.reset();
     this.wind.reset();
     this.shots.clear();
     this.acid.clear();
@@ -237,18 +242,19 @@ export class FieldView {
       rig.dress(dt, watched ? this.views[seatOf(watched)]?.at : undefined);
       this.remains.history.sample(rig, dt);
     }
-    // The ground shakes where its hands will come down, and breaks when they do.
+    // The ground trembles where its hands will come down, and breaks when they do.
     this.broken.show(grizzlySlamGround(), dt, {
-      jolt: (x, z, force) => {
+      pebble: (x, z, force) => {
         if (stage.ponds?.wet(x, z)) stage.ponds.field.disturb(x, z, .16, .10 * force);
-        else dirt.hop(x, z, force);
+        else this.earth.pebble(x, z, force, snowLies(x, z));
       },
-      quiver: (x, z, force) => {
-        const way = 2 * Math.PI * Math.random();
-        stage.press(this.point.set(x, 0, z), 4 * Math.cos(way), 4 * Math.sin(way), 1.1, force);
-      },
-      fell: (x, z, dx, dz) => { stage.press(this.point.set(x, 0, z), 3 * dx, 3 * dz, .95, 1.1); },
+      clod: (x, z, dx, dz, force) => { if (!stage.ponds?.wet(x, z)) this.earth.clod(x, z, dx, dz, force, snowLies(x, z) && Math.random() < .5); },
+      dust: (x, z, dx, dz, force) => { if (!stage.ponds?.wet(x, z)) dirt.puff(x, z, dx, dz, force); },
+      sway: (x, z, dx, dz, weight) => { stage.press(this.point.set(x, 0, z), 3 * dx, 3 * dz, .95, weight); },
+      part: (from, to, width) => { stage.cleave(this.point.set(from.x, 0, from.z), this.end.set(to.x, 0, to.z), width); },
+      rumble: strength => { stage.shakeBy(.045 * strength * (1 - T.MathUtils.smoothstep(this.point.copy(GrizzlyMind.aim.at(grizzly)).distanceTo(stage.ears), 6, 24))); },
     });
+    this.earth.update(dt);
     // Whatever is light goes into its mouth, and then flies from it.
     this.wind.blow(grizzlyBreath(), dt, {
       wet: (x, z) => !!stage.ponds?.wet(x, z),
@@ -564,8 +570,9 @@ export class FieldView {
   grizzlyQuake(at: T.Vector3, radius: number) {
     const { stage } = this;
     this.broken.burst();
-    stage.press(at, 0, 0, radius, 1.24);
-    stage.footprints.slam(at, at, stage.clock, radius);
+    stage.press(at, 0, 0, 2.6, 1.24);
+    stage.dent(at, 1.5, 1);
+    stage.quakeBy(1 - .65 * T.MathUtils.smoothstep(at.distanceTo(stage.ears), 5, 26));
     if (stage.ponds?.impact(at, 1.9, 1.5)) stage.sound.splash(at, 1.6);
     this.dirt.slam(at, radius * .6);
     stage.sound.slam(at, radius);

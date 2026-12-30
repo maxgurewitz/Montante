@@ -6,6 +6,7 @@ import type { CorpseStore } from "./corpseStore";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
 import { FurSpring } from "./fur";
+import { GrizzlyBack } from "./grizzlyBack";
 import { GrizzlyDrool } from "./grizzlyDrool";
 import { GrizzlyFlesh, mostPads } from "./grizzlyFlesh";
 import { grizzlyEye, headLayout } from "./grizzlyModel";
@@ -43,6 +44,7 @@ export class Grizzly {
   private readonly mouth: RoarMouth;
   private readonly tongue: GrizzlyTongue;
   private readonly drool: GrizzlyDrool;
+  private readonly back = new GrizzlyBack();
   // The hair on each skin.
   private readonly coats = new Map<T.Mesh, T.Mesh>();
   private clock = 0;
@@ -68,6 +70,10 @@ export class Grizzly {
           hides.push([node, mesh]);
           defines.LIVING_FAT = mostPads;
           defines.FLAT_DEPTH = 1;
+          if (name === "pelvis" || name === "chest" || name === "neck") {
+            defines.BENDING_BACK = 1;
+            Object.assign(uniforms, this.back.bind(name));
+          }
           Object.assign(uniforms, { creaturePlate: plate, furLag: { value: v() }, coatOffset: { value: rest[nodes.length].clone() },
           coatGroom: { value: /upper|lower|paw|fingers/.test(name) ? new T.Vector2(.2, .98) : new T.Vector2(.80, .60) } });
         }
@@ -98,6 +104,7 @@ export class Grizzly {
 
   show(numbers: ArrayLike<number>) {
     layPose(this.nodes, numbers);
+    this.back.update(this.parts);
     this.root.updateMatrixWorld(true);
   }
   // Its eyes stay on whoever it hunts, wherever the head is turned, in the
@@ -162,6 +169,7 @@ export class Grizzly {
     this.eyes.stop();
     this.drool.dispose();
     this.flesh.still();
+    this.back.still();
     return new DeathFX({ root: root as T.Group, bones, wounds: this.wounds, massScale: 4.8, dispose: () => this.dispose() },
       scene, blow, velocity.clone(), contact, pulse, motion, store);
   }

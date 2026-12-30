@@ -226,6 +226,15 @@ export class Stage {
     this.snow.bedBlade(grip, tip);
   }
 
+  // The ground splits. Grass falls to either side, and snow drops into the crack.
+  cleave(from: T.Vector3, to: T.Vector3, width: number) {
+    if (width > .03) {
+      this.meadow?.grid.bedBlade(from, to, .8, this.clock);
+      this.lawn?.grid.bedBlade(from, to, Math.min(1, 6 * width), this.clock);
+    }
+    if (snowLies(from.x, from.z)) this.snow.split(from, to, Math.max(.02, width));
+  }
+
   // Bring the land around this spot into view.
   center(at: T.Vector3) {
     this.ground.update(at.x, at.z);

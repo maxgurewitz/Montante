@@ -634,6 +634,7 @@ export class Snow {
     const heap = Math.min(1, Math.sqrt(2 * width * run / .6)), ahead = .06 + .20 * heap, on = (width * .7 + ahead * .45) / length;
     this.map.stamp("pile", at.x + on * dx, at.z + on * dz, Math.atan2(dx, dz), width * (1.15 + .5 * heap) + .02, ahead, .15 + .85 * heap);
   }
+  split(from: T.Vector3, to: T.Vector3, width: number) { this.line(width < .035 ? "slit" : "furrow", from, to, width * (width < .035 ? 1 : 1.25), 1); }
   private line(kind: Mark, from: T.Vector3, to: T.Vector3, width: number, load: number) {
     const dx = to.x - from.x, dz = to.z - from.z;
     this.map.stamp(kind, (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);

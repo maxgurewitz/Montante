@@ -81,9 +81,10 @@ export class GroundDirt {
           p.xz+=drift;
           p.y+=mix(v0.y*t-6.3*t*t,v0.y*(1.-exp(-3.3*t))/3.3+.05*t,dust);
           if(shape.z>1.5)p.y-=.48*t*t;
-          p.y=max(p.y,floorY+.008);
-          vec4 eye=viewMatrix*vec4(p,1.);
           float size=shape.x*mix(1.-.25*t/life,1.+2.5*t/life,dust);
+          // A large puff rolls over the ground, which would cut it in half.
+          p.y=max(p.y,floorY+(shape.z>2.5 ? .72*size : .008));
+          vec4 eye=viewMatrix*vec4(p,1.);
           float a=shape.y*13.+t*(1.-dust)*7.;
           uvD=position.xy;eye.xy+=mat2(cos(a),sin(a),-sin(a),cos(a))*(uvD*vec2(1.,mix(.63,.85,dust))*size);
           gl_Position=projectionMatrix*eye;
@@ -322,18 +323,15 @@ export class GroundDirt {
       );
     }
   }
-  // A tremor throws a few crumbs straight up, and a breath of dust.
-  hop(x: number, z: number, force: number) {
-    for (let i = 0; i < 2; i++) {
-      const dust = i === 0, drift = () => (Math.random() - .5) * .9;
-      this.scatter(x + .2 * drift(), z + .2 * drift(), drift(), (dust ? .7 : 1.9 + 1.3 * Math.random()) * force, drift(),
-        dust ? .10 + .16 * force * Math.random() : .024 + .022 * Math.random(), Math.random(), dust ? 2 : 0);
-    }
-  }
   // Something light goes along with the air.
   waft(x: number, z: number, vx: number, vz: number, force: number) {
     const seed = Math.random(), dust = seed > .22;
     this.scatter(x, z, vx, (dust ? .35 + .5 * seed : 1.1 + 4 * seed) * force, vz, (dust ? .09 + .13 * seed : .025 + .02 * Math.random()) * (.6 + .4 * force), seed, dust ? 2 : 0, 0);
+  }
+  // Dry dust that shaken or breaking ground lets go, in soft pale puffs.
+  puff(x: number, z: number, vx: number, vz: number, force: number) {
+    const seed = Math.random();
+    this.scatter(x, z, vx, (.5 + 1.1 * seed) * force, vz, (.13 + .20 * Math.random()) * (.4 + force), seed, 3, .8 * (Math.random() - .5));
   }
   bombBurst(center: T.Vector3, damageRadius: number, staggerRadius: number) {
     this.waveCrest(center, .4 * damageRadius, damageRadius);
