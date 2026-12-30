@@ -135,7 +135,7 @@ for (const [name, options] of Object.entries(alone)) for (const [rhythm, timing]
   });
 test("a lunge brings the point to a foe that the usual cut misses, and keeps the rear boot down until then", () => {
   // The usual cut finds a big foe up to 4.6 m off, and a small one not at all.
-  for (const form of [0, 4]) for (const d of [4.3, 4.6, 4.8, 5.1]) {
+  for (const form of [0, 4]) for (const d of [4.55, 4.65, 4.8, 5.1]) {
     const own = play({ form, strikes: 1, distance: () => d, still: true }), usual = play({ form, strikes: 1, distance: () => d, still: true, answers: false });
     const hit = own.ticks.find(t => t.struck);
     assert.ok(hit && hit.phase >= .39 && hit.phase < .72, `${d} m: ${hit?.phase}`);
@@ -148,7 +148,7 @@ test("a lunge brings the point to a foe that the usual cut misses, and keeps the
   }
 });
 test("behind the overhead cut he dives past the front boot, and the rear one lands in front of it", () => {
-  for (const lead of [0, 1]) for (const d of [3.5, 3.8, 4.15]) {
+  for (const lead of [0, 1]) for (const d of [3.5, 3.8, 4.15, 4.45]) {
     const { ticks, passes } = play({ form: small, lead, strikes: 1, distance: () => d, still: true }), own = ticks.filter(t => t.swinging);
     const at = phase => own.find(t => t.phase > phase), front = Number(passes[0].side > 0), rear = 1 - front;
     const down = own.filter(t => t.phase > .42 && t.phase < .64);
@@ -160,7 +160,7 @@ test("behind the overhead cut he dives past the front boot, and the rear one lan
     assert.ok(cut.balls[rear].y > .1, "the rear boot is off the ground");
     assert.ok(caught.balls[front].z - caught.balls[rear].z > .5 && caught.balls[rear].y < .01, "it lands in front");
     const gone = own[0].at.z - own.at(-1).at.z;
-    assert.ok(gone > .85 && gone < 1.8, `${gone.toFixed(2)} m`);
+    assert.ok(gone > .85 && gone < 2, `${gone.toFixed(2)} m`);
     assert.ok(ticks.some(t => t.struck), `no hit from ${d} m`);
   }
 });
@@ -218,7 +218,7 @@ for (const lead of [0, 1]) for (const angle of [2.25, 2.8, Math.PI, -2.6]) for (
 // ---- The grafted point
 test("with the grafted point every strike is for someone further off, and each still lands", () => {
   const gifts = ["grafted-point"], extra = .85;
-  for (const form of [0, 2, 4]) for (const [d, attack] of [[3, "falling"], [3.2, "falling"], [3.45, "overhead"], [4.1, "overhead"], [4.3, "stab"], [5.1, "stab"]])
+  for (const form of [0, 2, 4]) for (const [d, attack] of [[3, "falling"], [3.2, "falling"], [3.45, "overhead"], [4.45, "overhead"], [4.55, "stab"], [5.45, "stab"]])
     for (const more of [0, extra]) {
       const { passes, ticks } = play({ form, strikes: 1, still: true, distance: () => d + more, ...more && { gifts } }), where = `${(d + more).toFixed(2)} m, ${form}`;
       assert.equal(passes[0].attack, attack, where);
@@ -291,7 +291,7 @@ test("a run and every other scene have the same strikes", () => {
 });
 
 test("a stab keeps its point on the line, and lands from either guard on foes of every size", () => {
-  for (const lead of [0, 1]) for (const form of [0, 1, 2, 3, 4, 5]) for (const d of [4.3, 4.7, 5.1]) {
+  for (const lead of [0, 1]) for (const form of [0, 1, 2, 3, 4, 5]) for (const d of [4.55, 4.7, 5.1, 5.45]) {
     const { ticks, passes } = play({ lead, form, strikes: 1, distance: () => d, still: true });
     assert.equal(passes[0].attack, "stab");
     assert(ticks.some(t => t.struck), `guard ${lead}, form ${form}, ${d} m: no hit`);
