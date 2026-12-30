@@ -357,6 +357,22 @@ export const scenes: Record<string, Scene> = {
     },
     missing: seen => needs(seen, ["split"]),
   },
+  cyclops: {
+    seed: 7, lens: 1.35, foes: [["cyclops", 0, 12]],
+    *play(sight) {
+      while (sight.entering) yield { aim: ahead(sight), unfilmed: true };
+      yield* boss(sight, 3.4);
+    },
+    missing: seen => needs(seen, ["attacked"]) ?? (seen.wounded < 2 ? "it was barely hurt" : undefined),
+  },
+  grizzly: {
+    seed: 7, lens: 1.35, foes: [["grizzly", 0, 14]],
+    *play(sight) {
+      while (sight.entering) yield { aim: ahead(sight), unfilmed: true };
+      yield* boss(sight, 3.4);
+    },
+    missing: seen => needs(seen, ["attacked"]) ?? (seen.wounded < 2 ? "it was barely hurt" : undefined),
+  },
 };
 
 // Eleven seconds of a longer fight: get out of the way of each attack, and
@@ -366,7 +382,7 @@ function* boss(sight: Sight, reach: number) {
   while (sight.seconds < until && nearest(sight)) {
     const foe = nearest(sight)!;
     if (sight.helpless) yield {};
-    else if (foe.species === "chimera" && foe.attacking) {
+    else if (foe.species !== "centipede" && foe.attacking) {
       yield* wait(.3, { move: aside(sight), aim: ahead(sight) });
       yield* wait(.1, { move: aside(sight), leap: true });
       while (sight.leaping) yield { move: aside(sight) };

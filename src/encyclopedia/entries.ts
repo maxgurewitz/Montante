@@ -86,6 +86,10 @@ export const entries: readonly Entry[] = [
     about: "Three beasts were sewn into one hide, and none of them agreed to it. Nothing has ever filled the hollow between them. The lion pounces and claws, the ram charges, and the serpent strikes from the tail. Each head has to be killed on its own." },
   { id: "centipede", kind: "enemy", name: "The Contankerous Centipede",
     about: "It walks on hands, and the fairy knows whose they are. It bites, charges and lashes with its forked tail. Cut away two legs and it splits in two. Kill the eldest and the whole brood dies with it." },
+  { id: "cyclops", kind: "enemy", name: "The Mistaken Cyclops",
+    about: "Travellers took his trunk for an eye socket and told the story everywhere. He has been trying to correct them ever since. He grabs, hammers the ground, and jumps to land on you. Hurt him badly enough and he goes blind, and charges at whatever he hears." },
+  { id: "grizzly", kind: "enemy", name: "The Keening Grizzly",
+    about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. It is blind and hunts by sound. It rakes, charges and bites, and shakes whoever it catches. Stand still and it loses you for a while." },
 ];
 
 export const howTo = ({ how }: Entry, scheme: Scheme) => typeof how === "object" ? how[scheme] : how ?? "";

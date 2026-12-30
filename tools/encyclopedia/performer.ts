@@ -5,11 +5,13 @@ import type { Scheme } from "../../src/encyclopedia/entries";
 import { feedRage } from "../../src/motion";
 import { centipedeLives, raiseCentipede } from "../../src/rules/centipede";
 import { chimeraLives, raiseChimera } from "../../src/rules/chimera";
+import { cyclopsLives, cyclopsWaking, raiseCyclops } from "../../src/rules/cyclops";
 import type { Entity } from "../../src/rules/ecs";
 import { addEnemy } from "../../src/rules/enemies";
 import { healthOf, isOffBalance, maxHealth } from "../../src/rules/fighter";
-import { arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Drawing, Enemy, Facing, flying, Gait, type GiftId, headAt, Health,
+import { arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, Facing, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
   Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Rage, Run, Runner, Swinging, Whirling } from "../../src/rules/schema";
+import { grizzlyHealth, grizzlyLives, raiseGrizzly } from "../../src/rules/grizzly";
 import { turnTo } from "../../src/rules/footing";
 import { now } from "../../src/rules/time";
 import { scenes, type Scene } from "./scenes";
@@ -163,6 +165,8 @@ export class Performance {
         const at = new Vector3(x + right, 0, z - ahead);
         if (species === "chimera") { raiseChimera(at, Math.PI); continue; }
         if (species === "centipede") { raiseCentipede(at, 0); continue; }
+        if (species === "cyclops") { raiseCyclops(at, 0); continue; }
+        if (species === "grizzly") { raiseGrizzly(at, Math.PI); continue; }
         const form = bestiary.findIndex(b => b.species === species);
         if (form < 0 || !addEnemy(form, x + right, z - ahead)) throw Error("Nobody came for " + species);
       }
@@ -182,7 +186,7 @@ export class Performance {
       get swinging() { return Swinging.has(theater.me()); },
       get helpless() { return isOffBalance(theater.me()); },
       get thrown() { const f = theater.me(); return Knocked.has(f) && !Knocked.landed[f] ? Knocked.elapsed[f] : undefined; },
-      get entering() { return ChimeraEntrance.has(chimera) || CentipedeEntrance.has(centipede); },
+      get entering() { return ChimeraEntrance.has(chimera) || CentipedeEntrance.has(centipede) || GrizzlyEntrance.has(grizzly) || cyclopsWaking(); },
       get hound() { const f = theater.me(); return Hound.has(f) ? Hound.at.at(f).distanceTo(Position.at(f)) : Infinity; },
       get seconds() { return performance.ticks / 60; },
       toward: foe => this.directions.get(foe?.id) ?? this.directions.get(undefined) ?? [0, -1],
@@ -204,6 +208,8 @@ export class Performance {
       const rings = PartOf.from(e).map(ring => Position.at(ring).clone()).sort((a, b) => a.distanceTo(at) - b.distanceTo(at));
       if (rings.length) foes.push(foe(e, "centipede", rings[0], !CentipedeEntrance.has(centipede) && rings[0].distanceTo(at) < 3));
     }
+    if (cyclopsLives()) foes.push(foe(cyclops, "cyclops", Position.at(cyclops).clone(), Cyclops.state.of(cyclops) === "attack"));
+    if (grizzlyLives()) foes.push(foe(grizzly, "grizzly", Position.at(grizzly).clone(), ["wind", "strike"].includes(GrizzlyMind.state.of(grizzly)!)));
     this.foes = foes.sort((a, b) => a.distance - b.distance);
     if (foes[0]) directions.set(undefined, directions.get(foes[0].id)!);
 
@@ -238,7 +244,8 @@ export class Performance {
     if (kills > seen.kills) seen.reach = Math.max(seen.reach, before.find(f => !foes.some(g => g.id === f.id))?.distance ?? 0);
     seen.kills = kills;
     const strength = (chimeraLives() ? [0, 1, 2].reduce((sum, i) => sum + (Health.has(headAt(i)) ? Health.left[headAt(i)] : 0), 0) : 0) +
-      (centipedeLives() ? living.crawlers.list().reduce((sum, e) => sum + (Health.has(e) ? Health.left[e] : 0), 0) : 0);
+      (centipedeLives() ? living.crawlers.list().reduce((sum, e) => sum + (Health.has(e) ? Health.left[e] : 0), 0) : 0) +
+      (cyclopsLives() ? Cyclops.left[cyclops] : 0) + grizzlyHealth();
     this.strongest = Math.max(this.strongest, strength);
     seen.wounded = this.strongest - strength;
     this.health = health;
