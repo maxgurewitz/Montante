@@ -53,3 +53,13 @@ test("eight songs have a version with new instruments, bar for bar as long, and 
   }
   assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/trial/);
 });
+test("the choir of The Blizzard sings with either set of instruments, and never in the game", () => {
+  const sung = JSON.parse(readFileSync("src/ford/sung/periods.json", "utf8"));
+  assert.deepEqual(Object.keys(sung), ["blizzard", "blizzard-old"]);
+  for (const [name, period] of Object.entries(sung)) {
+    assert.equal(period, periods.blizzard, name);
+    const rest = seconds(`src/ford/sung/${name}.mp3`) - period;
+    assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
+  }
+  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/sung/);
+});

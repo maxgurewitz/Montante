@@ -44,6 +44,8 @@ class Piece:
         self.bars = len(beats)
         # Endings for the bars after the first, in turn. See cadences.py.
         self.exits = ""
+        # Singers, for a piece that has them. See choir.py.
+        self.choir = None
         self.grid = np.r_[0, np.cumsum(steps)].tolist()
 
     def seconds(self, t):
@@ -108,7 +110,14 @@ class Piece:
             track.append((at, i, left, right))
             dry[i : i + len(left), 0] += left
             dry[i : i + len(right), 1] += right
-        mix, envelope, trim = player.shape_mix(player.hall(dry), self.seconds, self.shaping)
+        if self.choir:
+            # They stand in front, where the hall blurs their words less.
+            choir = self.choir.perform(self.seconds, len(dry))
+            dry += 0.45 * choir
+        wet = player.hall(dry)
+        if self.choir:
+            wet += 0.55 * choir
+        mix, envelope, trim = player.shape_mix(wet, self.seconds, self.shaping)
         # Begin with the first bow stroke, and let the hall ring out.
         mix = mix[round(0.16 * SR) :]
         mix[-SR:] *= np.linspace(1, 0, SR)[:, None] ** 1.5
