@@ -281,6 +281,13 @@ mat4 clothFrame(vec3 p){
 #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(VULTURE_PLUMAGE) || defined(GRIZZLY_COAT)
 uniform vec3 furLag;
 #endif
+#ifdef LIVING_FAT
+// See grizzlyFlesh.ts. Each pad is a middle and one over its reach squared,
+// where its fat has gone, and how fast that is going.
+uniform vec3 coatOffset,furLoose,fatSag[LIVING_FAT],fatFlow[LIVING_FAT];
+uniform vec4 fatPads[LIVING_FAT];
+uniform int fatCount;
+#endif
 #ifdef VULTURE_PLUMAGE
 attribute vec3 plumeRoot, plumeShaft;
 #endif
@@ -485,7 +492,13 @@ void main() {
   #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
-      vec3 lateral=furLag-rest*dot(furLag,rest);
+      vec3 trail=furLag;
+      #ifdef LIVING_FAT
+        // No two tufts are equally limp.
+        float limp=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
+        trail=mix(furLag,furLoose,limp)*(.7+.6*fract(limp*7.31));
+      #endif
+      vec3 lateral=trail-rest*dot(trail,rest);
       #ifdef JACKAL_COAT
         // Keep a slick coat close to the skin. Motion can comb the hairs
         // sideways or lift them slightly, but never drive the tips through it.
@@ -497,6 +510,9 @@ void main() {
         vec3 bent=normalize(rest+lateral*min(2.2,radii.y*14.));
       #elif defined(VULTURE) || defined(MINOTAUR)
         vec3 bent=normalize(rest+lateral*min(1.45,radii.y*24.));
+      #elif defined(LIVING_FAT)
+        // A bear's coat is dense. It tosses, but does not stream.
+        vec3 bent=normalize(rest+lateral*min(3.1,radii.y*37.));
       #else
         vec3 bent=normalize(rest+lateral*min(9.,radii.y*104.));
       #endif
@@ -505,6 +521,21 @@ void main() {
       posedRotation=vec4(swing.w*rotation.xyz+rotation.w*swing.xyz+cross(swing.xyz,rotation.xyz),
                          swing.w*rotation.w-dot(swing.xyz,rotation.xyz));
       posed+=(bent-rest)*radii.y;
+    }
+  #endif
+  #ifdef LIVING_FAT
+    mat3 fatAxes=mat3(1.);
+    for(int i=0;i<LIVING_FAT;i++){
+      if(i>=fatCount)break;
+      vec3 offPad=center+coatOffset-fatPads[i].xyz;
+      float d2=dot(offPad,offPad), near=1.-d2*fatPads[i].w;
+      if(near<=0.)continue;
+      // The wave needs a while to run out to the rim.
+      float d=sqrt(d2),late=4.2*d,c1=cos(late),s1=sin(late);
+      vec3 moved=c1*fatSag[i]-s1*fatFlow[i];
+      posed+=near*near*moved;
+      fatAxes+=outerProduct(moved,-4.*near*fatPads[i].w*offPad)
+        -outerProduct(near*near*4.2*(s1*fatSag[i]+c1*fatFlow[i]),offPad/max(d,.001));
     }
   #endif
   #ifdef VULTURE_PLUMAGE
@@ -624,6 +655,9 @@ void main() {
     }
   #endif
   vec3 c = (modelViewMatrix * vec4(posed, 1.0)).xyz;
+  #ifdef LIVING_FAT
+    modelView*=fatAxes;
+  #endif
   #ifdef FOREARM_SKIN
     modelView*=forearmAxes;
   #endif

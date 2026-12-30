@@ -5,6 +5,7 @@ import type { CorpseStore } from "./corpseStore";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
 import { FurSpring } from "./fur";
+import { GrizzlyFlesh, mostPads } from "./grizzlyFlesh";
 import { grizzlyEye, headLayout } from "./grizzlyModel";
 import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
@@ -34,12 +35,13 @@ export class Grizzly {
   readonly wounds = new EnemyWounds(true);
   readonly parts: GrizzlyParts<T.Object3D>;
   private readonly eyes: ChimeraEyes;
+  private readonly flesh: GrizzlyFlesh;
   private readonly furSprings: readonly FurSpring[];
   private readonly mouth: RoarMouth;
   private clock = 0;
 
   constructor() {
-    const nodes: T.Object3D[] = [], rest: T.Vector3[] = [];
+    const nodes: T.Object3D[] = [], rest: T.Vector3[] = [], hides: [T.Object3D, T.Mesh][] = [];
     for (const { at, parent } of grizzlySkeleton.shapes) rest.push(parent < 0 ? at.clone() : rest[parent].clone().add(at));
     for (const { name, at, size, order, parent, skin } of grizzlySkeleton.shapes) {
       const node = new T.Group();
@@ -55,8 +57,12 @@ export class Grizzly {
           Object.assign(defines, { CHIMERA_STUDY: 1, LION_MOUTH: 1, CHIMERA_COAT: 1 });
           uniforms.lionLowerJaw = { value: name === "jaw" ? 1 : 0 };
           uniforms.bossHide = enemyAtlas("./chimera-hide.webp");
-        } else Object.assign(uniforms, { creaturePlate: plate, furLag: { value: v() }, coatOffset: { value: rest[nodes.length].clone() },
+        } else {
+          hides.push([node, mesh]);
+          defines.LIVING_FAT = mostPads;
+          Object.assign(uniforms, { creaturePlate: plate, furLag: { value: v() }, coatOffset: { value: rest[nodes.length].clone() },
           coatGroom: { value: /upper|lower|paw|fingers/.test(name) ? new T.Vector2(.2, .98) : new T.Vector2(.80, .60) } });
+        }
         mesh.position.copy(skin.offset);
         prepareSkinCells(skin.geometry);
         node.add(mesh);
@@ -67,10 +73,12 @@ export class Grizzly {
     this.nodes = nodes;
     this.root = nodes[0];
     this.bones = nodes.filter(node => (node.children[0] as T.Mesh | undefined)?.isMesh).map(node => ({ node }));
-    const { pelvis, chest, neck, head, jaw } = this.parts = grizzlyParts(nodes);
+    this.flesh = new GrizzlyFlesh(nodes, new Map(nodes.map((node, i) => [node, rest[i]])));
+    for (const [node, { geometry, material }] of hides) Object.assign((material as T.ShaderMaterial).uniforms, this.flesh.bind(node, geometry.boundingSphere!));
+    const { head, jaw } = this.parts = grizzlyParts(nodes);
     this.eyes = new ChimeraEyes(head, meshOf(head), grizzlyEye);
     this.mouth = new RoarMouth(head, v(0, -.13, -.49), jaw);
-    this.furSprings = [new FurSpring(pelvis, v(0, .3, .2), 26), new FurSpring(chest, v(0, .5, -.4), 24), new FurSpring(neck, v(0, .2, -.2), 26), new FurSpring(head, v(0, .3, 0), 30)];
+    this.furSprings = [new FurSpring(head, v(0, .3, 0), 22, grizzlySize)];
   }
 
   show(numbers: ArrayLike<number>) {
@@ -83,6 +91,7 @@ export class Grizzly {
     this.root.updateMatrixWorld(true);
     this.clock += dt;
     for (const spring of this.furSprings) spring.update(this.clock);
+    this.flesh.update(dt);
     if (heard) this.eyes.track(heard, dt * .35);
   }
   emitHeat(haze: HeatHaze) {
@@ -98,6 +107,8 @@ export class Grizzly {
   }
 
   // ---- What the rules found
+  // A paw has come down with this speed.
+  footfall(at: T.Vector3, speed: number) { this.flesh.push(at, v(0, -speed, 0), 3.6); }
   meshAt(skin: number) { return this.nodes[skin]?.children[0] as T.Mesh | undefined; }
   slash(skin: number, cut: SkinCut, blow: Blow, damage: number) {
     const node = this.nodes[skin], mesh = this.meshAt(skin);
@@ -105,6 +116,7 @@ export class Grizzly {
     node.updateWorldMatrix(true, true);
     const world = node.matrixWorld, at = (p: T.Vector3) => p.clone().applyMatrix4(world);
     const triangle = ({ a, b, c }: T.Triangle) => new T.Triangle(at(a), at(b), at(c));
+    this.flesh.push(at(cut.point), blow.travel.clone().multiplyScalar(1.4 + .5 * damage), 2.8);
     this.wounds.slash(mesh, { ...blow, point: at(cut.point), plane: cut.plane.clone().applyMatrix4(world),
       travel: cut.travel.clone().transformDirection(world) }, triangle(cut.a), triangle(cut.b), damage);
   }
@@ -129,6 +141,7 @@ export class Grizzly {
     const skull = limb(head, "head", "lion", v(0, -.09, -.48), .28, limb(neck, "neck", "lionNeck", head.position, .22, ribs));
     limb(jaw, "jaw", "lionJaw", v(0, -.04, -.31), .07, skull);
     this.eyes.stop();
+    this.flesh.still();
     return new DeathFX({ root: root as T.Group, bones, wounds: this.wounds, massScale: 4.8, dispose: () => this.dispose() },
       scene, blow, velocity.clone(), contact, pulse, motion, store);
   }

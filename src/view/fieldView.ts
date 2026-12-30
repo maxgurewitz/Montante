@@ -452,6 +452,7 @@ export class FieldView {
 
   // The grizzly
   grizzlyPaw(at: T.Vector3, kind: PawContact, yaw: number, pace: number) {
+    this.grizzly?.rig.footfall(at, kind === "land" ? 2.6 : .35 + .07 * pace);
     this.stage.sound.chimeraPaw(at, kind, pace, this.stage.bossFootfall(this.dirt, at, kind, yaw, pace));
   }
   private get throat() { return this.grizzly?.rig.parts.head; }

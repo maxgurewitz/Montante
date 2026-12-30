@@ -127,10 +127,11 @@ class Carving {
 }
 
 // ---- The trunk
-// Mange has bared both flanks, and the ribs stand out under the skin.
+// Mange has bared both flanks, and the ribs stand out under the skin. Below
+// them hangs the belly, still in its fur.
 const bareFlank = (x: number, y: number, z: number, from: number, to: number) => {
   const ragged = .035 * sin(z * 31) + .03 * sin(y * 37 + z * 11);
-  return smooth(z + ragged, from, from + .10) * (1 - smooth(z + ragged, to - .10, to)) * (1 - smooth(y + ragged, .13, .23)) * smooth(abs(x), .09, .17);
+  return smooth(z + ragged, from, from + .10) * (1 - smooth(z + ragged, to - .10, to)) * (1 - smooth(y + ragged, .13, .23)) * smooth(abs(x), .09, .17) * smooth(y + ragged, -.30, -.18);
 };
 function flank(p: Vector3, bare: number, furred: Paint): Paint {
   if (bare < .4) return furred;
@@ -146,9 +147,10 @@ const under = (n: Vector3) => .34 * smooth(-n.y, .1, .9) - .06 * n.y;
 function pelvis() {
   const zone = (p: Vector3) => bareFlank(p.x, p.y - .05, p.z, -.95, -.14);
   const solid = ribs(blend(.13, ball(0, -.02, .10, .29, .34, .36), rod(v(0, .04, 0), v(0, .05, -.50), .255, .24), ball(0, .24, .02, .10, .09, .30),
-    both(s => blend(.08, ball(s * .18, -.05, .10, .165, .30, .27), ball(s * .20, .13, -.03, .09, .10, .14)))), zone, -.47);
+    ball(0, -.21, -.10, .27, .30, .38),
+    both(s => blend(.08, ball(s * .19, -.03, .11, .185, .31, .30), ball(s * .20, .13, -.03, .09, .10, .14)))), zone, -.47);
   const carving = new Carving();
-  carving.cover(solid, v(-.5, -.5, -.72), v(.5, .5, .55), .027, (p, n) => flank(p, zone(p),
+  carving.cover(solid, v(-.5, -.66, -.72), v(.5, .5, .55), .027, (p, n) => flank(p, zone(p),
     { hide: "coat", shade: under(n), hair: .15 + .06 * smooth(p.z, .1, .4), flow: v(0, -.55, 1), silver: .12 + .30 * smooth(n.y, .2, .9), thick: .9 }));
   carving.cover(rod(v(0, .12, .42), v(0, .0, .53), .06, .035), v(-.15, -.15, .30), v(.15, .25, .65), .026, () => ({ hide: "coat", shade: .2, hair: .13, flow: v(0, -1, .3) }));
   return carving;
@@ -157,11 +159,11 @@ function chest() {
   const zone = (p: Vector3) => bareFlank(p.x, p.y, p.z, -.16, .60);
   // The hump is the muscle that swings the forelegs. The shoulder blades slide
   // under the coat beside it, and the breast hangs between them.
-  const solid = ribs(blend(.12, ball(0, -.06, -.24, .315, .385, .48), ball(0, .29, -.36, .19, .26, .33), ball(0, -.20, -.52, .18, .24, .22),
+  const solid = ribs(blend(.12, ball(0, -.06, -.24, .315, .385, .48), ball(0, .29, -.36, .19, .26, .33), ball(0, -.20, -.52, .18, .24, .22), ball(0, -.24, -.02, .25, .27, .34),
     both(s => blend(.07, ball(s * .205, .06, -.40, .145, .30, .19), rod(v(s * .10, .36, -.30), v(s * .25, .02, -.48), .075, .10), ball(s * .225, -.16, -.34, .11, .17, .15))),
     rod(v(0, -.02, 0), v(0, -.01, .17), .265, .24)), zone, 0);
   const carving = new Carving();
-  carving.cover(solid, v(-.55, -.6, -.90), v(.55, .75, .46), .027, (p, n) => {
+  carving.cover(solid, v(-.55, -.68, -.90), v(.55, .75, .46), .027, (p, n) => {
     const hump = smooth(p.y, .18, .5);
     return flank(p, zone(p), { hide: "coat", shade: under(n) - .10 * hump, hair: .15 + .12 * hump + .07 * smooth(-n.y, .3, .9),
       flow: v(0, -.6 + .3 * hump, 1), silver: .42 * hump + .12 * smooth(n.y, .2, .9), thick: .9 + .8 * hump });
@@ -169,8 +171,8 @@ function chest() {
   return carving;
 }
 function neck() {
-  const carving = new Carving(), solid = blend(.12, rod(v(0, .02, .12), v(0, .05, -.30), .25, .20), ball(0, -.10, -.12, .17, .19, .24), both(s => rod(v(s * .16, .08, .10), v(s * .13, .02, -.30), .10, .09)));
-  carving.cover(solid, v(-.45, -.45, -.62), v(.45, .45, .45), .028, (_, n) =>
+  const carving = new Carving(), solid = blend(.12, rod(v(0, .02, .12), v(0, .05, -.30), .25, .20), ball(0, -.10, -.12, .17, .19, .24), ball(0, -.21, -.02, .14, .17, .22), both(s => rod(v(s * .16, .08, .10), v(s * .13, .02, -.30), .10, .09)));
+  carving.cover(solid, v(-.45, -.55, -.62), v(.45, .45, .45), .028, (_, n) =>
     ({ hide: "coat", shade: under(n), hair: .20, flow: v(n.x * .25, -.5, .9), silver: .04 + .22 * smooth(n.y, 0, .8), thick: 1.3 }));
   return carving;
 }
