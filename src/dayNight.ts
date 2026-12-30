@@ -65,11 +65,8 @@ export class DayNightCycle {
   private readonly moonKey = new T.Vector3();
   constructor() { this.setHour(startingHour); }
 
-  // The sky can be some hours ahead of where it belongs.
-  private ahead = 0;
-  setHour(hour: number, ahead = 0) {
-    this.ahead = ahead;
-    this.hour = T.MathUtils.euclideanModulo(hour+ahead,24);
+  setHour(hour: number) {
+    this.hour = T.MathUtils.euclideanModulo(hour,24);
     const daylight = T.MathUtils.smoothstep(this.hour,sunrise.hour,7.2) *
       (1-T.MathUtils.smoothstep(this.hour,16,goldenHour.hour));
     this.vignetteOpacity = 1-.8*daylight;
@@ -100,9 +97,9 @@ export class DayNightCycle {
     light.shadowStrength = directLuma/(directLuma+fillLuma)*(.96-.34*light.diffusion);
   }
 
-  approachHour(target: number, dt: number, ahead = 0) {
-    const hour = this.hour-this.ahead, gap = T.MathUtils.euclideanModulo(target-hour+12,24)-12;
-    this.setHour(hour + gap * -Math.expm1(-2*dt), ahead);
+  approachHour(target: number, dt: number) {
+    const gap = T.MathUtils.euclideanModulo(target-this.hour+12,24)-12;
+    this.setHour(this.hour + gap * -Math.expm1(-2*dt));
   }
 }
 

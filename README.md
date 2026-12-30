@@ -4,7 +4,7 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
-The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in winter and a quarter of the fighting takes place there. For now the other three seasons look alike. The change spreads over the land from the fallen boss while a whole day races past overhead. With reduced motion turned on, the sky keeps its pace. Winter changes what you see and hear, never the rules. `?seed=4002` begins in winter, and `?seed=4000` comes to it after the first boss.
+The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in winter and a quarter of the fighting takes place there. For now the other three seasons look alike. The change spreads over the land from the fallen boss while the time of day stays as it was. Winter changes what you see and hear, never the rules. `?seed=4002` begins in winter, and `?seed=4000` comes to it after the first boss.
 
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 

@@ -54,7 +54,6 @@ let fixture: FixtureId | undefined = requested;
 const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op", kind = (): RunKind => coop() ? "pair" : "solo";
 const playsScore = () => !devFixtures || !!scene().campaign;
 let mode: Mode = "ready";
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const stage = new Stage(canvas, seed), { sound } = stage;
 await stage.load();
@@ -439,8 +438,7 @@ function hourNow() {
   const { boss } = hud, size = Wave.size[arena];
   return study.hour(Wave.number[arena], 1 - (boss ? boss.health / boss.maximum : size ? (Wave.queued[arena] + living.enemies.count) / size : 0));
 }
-// The season changes from where the boss fell, while the sky races through a
-// whole day. It keeps its pace for whoever asked for less motion.
+// The season changes from where the boss fell, under the sky it fell under.
 function followSeason() {
   if (scene().campaign && stage.season.wintry !== inWinter()) stage.turnSeason(show.bossFellAt ?? show.mine.at);
 }
@@ -450,7 +448,7 @@ function advance(dt: number) {
   if (dawn) { dawn.update(dt); return; }
   if (live()) {
     followSeason();
-    dayNight.approachHour(hourNow(), dt, calm.matches ? 0 : 24 * stage.season.day);
+    dayNight.approachHour(hourNow(), dt);
     stage.syncLighting();
   }
   if (!dt || !live() && !farewell) return;
@@ -500,7 +498,7 @@ function draw(dt: number) {
   // The picture.
   const moving = live() || mode === "dying";
   if (moving) killFlash.update(dt);
-  stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height, calm.matches ? 1 : 1 + 14 * stage.season.rush);
+  stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
   stage.season.update(moving ? dt : 0);

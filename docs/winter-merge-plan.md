@@ -18,12 +18,10 @@ A run is equally likely to begin in any season. So a quarter of all runs begin i
 
 | When | What happens |
 | --- | --- |
-| A boss falls | It spreads from the body for 20 seconds. The sky races through one whole day and ends at the hour it began. Clouds fly past |
+| A boss falls | It spreads from the body for 20 seconds. The time of day stays as it was |
 | **Play again?** leads to another season | The new land fades in still in the old season. Then the other one spreads out from the sword, in the 10 to 12 seconds until the run begins |
 | **Play again?** leads to the same season | Blood fades overnight, and in winter fresh snow lies on the new land |
 | A saved run, a room online, the title | The season is simply there |
-
-With reduced motion the sky keeps its pace.
 
 ```ts
 followSeason() { if (season.wintry !== inWinter()) stage.turnSeason(whereTheBossFell); }  // every frame

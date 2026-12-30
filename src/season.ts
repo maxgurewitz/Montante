@@ -78,7 +78,6 @@ vec2 seasonGust(vec2 p, float age) {
 }
 `;
 
-const smooth = (t: number) => t * t * (3 - 2 * t);
 // Runs the change of season, or holds it still to be looked at.
 export class SeasonTurn {
   held = false;
@@ -86,14 +85,8 @@ export class SeasonTurn {
   wintry = false;
   private readonly last = new Vector4();
   private rate = 1;
-  private racing = false;
   get running() { return winter.turn.value.w !== 0; }
   get seconds() { return this.running ? winter.turn.value.z : this.last.w ? turnSeconds : 0; }
-
-  // How much of a whole day the sky has raced through meanwhile, and how fast
-  // it goes, from none to one.
-  get day() { return this.racing && this.running ? smooth(winter.turn.value.z / turnSeconds) : 0; }
-  get rush() { const t = winter.turn.value.z / turnSeconds; return this.racing && this.running ? 4 * t * (1 - t) : 0; }
 
   settle(wintry: boolean) {
     this.wintry = wintry;
@@ -103,15 +96,13 @@ export class SeasonTurn {
   }
   // As if nothing had ever changed.
   reset(wintry: boolean) { this.settle(wintry); this.last.set(0, 0, 0, 0); }
-  // The sky races along, unless the change has only these seconds in a scene
-  // with a sky of its own.
+  // The change takes its usual time, or only these seconds.
   begin(x: number, z: number, seconds?: number) {
     this.rate = seconds ? turnSeconds / seconds : 1;
     this.wintry = !this.wintry;
     this.last.set(x, z, 0, this.wintry ? 1 : -1);
     this.hold(0);
     this.held = false;
-    this.racing = !seconds;
   }
   // Show a moment of the latest change.
   hold(seconds: number) {
@@ -119,7 +110,6 @@ export class SeasonTurn {
     winter.cover.value = 1;
     winter.turn.value.copy(this.last).z = seconds;
     this.held = true;
-    this.racing = false;
   }
   update(dt: number) {
     if (!this.running || this.held) return;

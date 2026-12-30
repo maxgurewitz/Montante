@@ -176,8 +176,7 @@ export class Atmosphere {
     this.lastHour=-1;
   }
 
-  // The clouds can pass faster than the rest of the world, `rush` times.
-  update(dt:number,player:T.Vector3,height:number,rush=1){
+  update(dt:number,player:T.Vector3,height:number){
     const u=this.uniforms;
     if(this.lastHour!==dayNight.hour){
       this.lastHour=dayNight.hour;
@@ -197,8 +196,8 @@ export class Atmosphere {
       this.motes.geometry.setDrawRange(0,Math.ceil(light.count));
     }
     // Integrate drift so a change of hour never jumps the cloud bank.
-    weather.drift.x+=rush*dt*this.light.wind*.92;
-    weather.drift.y+=rush*dt*this.light.wind*.48;
+    weather.drift.x+=dt*this.light.wind*.92;
+    weather.drift.y+=dt*this.light.wind*.48;
     weather.enabled=!!this.minutes;
     shadowProjection.value=weather.enabled ? weather.slope : dayNight.shadowSlope;
     u.seconds.value+=dt;

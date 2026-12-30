@@ -124,22 +124,11 @@ test("a quarter of all runs begin in winter, each run spends a quarter of its wa
   assert.ok(!fixtureOf(undefined).winter);
 });
 
-test("the sky races through one day while the season changes, but not in a scene with a sky of its own", async () => {
-  const { SeasonTurn, turnSeconds } = await server.ssrLoadModule("/src/season.ts"), { DayNightCycle } = await server.ssrLoadModule("/src/dayNight.ts");
-  const season = new SeasonTurn(), sky = new DayNightCycle();
-  sky.setHour(18);
-  season.begin(0, 0);
-  let turned = 0;
-  for (let t = 0; t < turnSeconds + 1; t += 1 / 60) {
-    const before = sky.hour;
-    season.update(1 / 60);
-    sky.approachHour(18.5, 1 / 60, 24 * season.day);
-    turned += (sky.hour - before + 36) % 24 - 12;
-  }
-  assert.ok(!season.running && Math.abs(turned - 24.5) < .01 && Math.abs(sky.hour - 18.5) < .01, `${turned} ${sky.hour}`);
+test("a change of season can be fitted into the seconds of a scene", async () => {
+  const { SeasonTurn, turnSeconds } = await server.ssrLoadModule("/src/season.ts"), season = new SeasonTurn();
   season.begin(0, 0, 10);
   season.update(5);
-  assert.deepEqual([season.day, season.rush], [0, 0]);
+  assert.ok(season.running && Math.abs(season.seconds - turnSeconds / 2) < .01);
   season.update(5.1);
   assert.ok(!season.running);
   season.settle(false);
