@@ -60,9 +60,9 @@ test("the whole year is prepared with each tile, and the usual grass stands wher
     assert.ok(flowers(grid).length > 100);
     assert.deepEqual(read(grid), before);
     if (grid instanceof LawnGrid) {
-      assert.ok(read(grid, true).length > before.length, "summer has more");
-      for (const { site, bloom, shelter, thicket, geometry } of tiles(grid)) for (let i = 0; i < geometry.instanceCount; i++) {
-        assert.ok(site.getZ(i) >= 1 && !(site.getW(i) === 1 && bloom.getW(i)));
+      assert.ok(read(grid, true).length > before.length, "spring has more");
+      for (const { site, shelter, thicket, geometry } of tiles(grid)) for (let i = 0; i < geometry.instanceCount; i++) {
+        assert.ok(site.getZ(i) >= 1);
         assert.ok(thicket.getX(i) >= shelter.getX(i) - .01, "and deeper shade");
       }
     }
@@ -75,13 +75,13 @@ test("the whole year is prepared with each tile, and the usual grass stands wher
 test("a slam strips the flowers under it once, and their petals fly in their colors", () => {
   for (const [grid, wear] of [[new LawnGrid(7189, lush), true], [new MeadowGrid(7189, lush), true]]) {
     const season = new SeasonTurn();
-    season.look("spring");
+    season.reset("spring");
     grid.wear(wear); grid.stream(6, 9);
     const { x, z } = flowers(grid).sort((a, b) => Math.hypot(a.x - 6, a.z - 9) - Math.hypot(b.x - 6, b.z - 9))[0], at = new Vector3(x, 0, z), first = [], second = [];
-    season.look("summer");
+    season.reset("summer");
     grid.strip(at, 2, first);
     assert.equal(first.length, 0, "no flowers in summer");
-    season.look("spring");
+    season.reset("spring");
     grid.strip(at, 2, first);
     assert.ok(first.length > 5);
     assert.ok(first.every(flower => Math.hypot(flower.x - x, flower.z - z) <= 2));
@@ -100,15 +100,15 @@ test("a slam strips the flowers under it once, and their petals fly in their col
     assert.ok(petals.mesh.visible);
     petals.update(20);
     assert.ok(!petals.mesh.visible);
-    season.look(undefined);
+    season.reset();
   }
 });
 
 test("each season spreads from a spot in the same time, and as much of the view turns in each part of it", async () => {
   const { springAt, turnArrival, turnSeconds, winter } = await server.ssrLoadModule("/src/season.ts");
   const season = new SeasonTurn(), { value } = year.look, at = { x: 4, z: -7 };
-  season.look("spring");
-  season.look("summer", at);
+  season.reset("spring");
+  season.begin("summer", at.x, at.z);
   assert.ok(season.running && value.x === 1);
   // What the camera sees, half a metre at a time.
   const view = [];
@@ -123,10 +123,10 @@ test("each season spreads from a spot in the same time, and as much of the view 
   assert.ok(springAt(at.x + 400, at.z) < .05, "the horizon is done as well");
   season.update(1 / 20);
   assert.ok(!season.running);
-  assert.deepEqual(value.toArray(), [0, 1, 0, 0]);
+  assert.deepEqual(value.toArray(), [0, 0]);
   // The camera of a boss sees twice as far, and the change keeps pace with that.
-  season.look("spring");
-  season.look("summer", at, 22);
+  season.reset("spring");
+  season.begin("summer", at.x, at.z, undefined, 22);
   for (let k = 0; k < turnSeconds * 30; k++) season.update(1 / 60);
   const wide = [];
   for (let x = -18; x <= 18; x++) for (let z = -14; z <= 8; z++) wide.push(1 - springAt(at.x + x, at.z + z));
@@ -136,26 +136,23 @@ test("each season spreads from a spot in the same time, and as much of the view 
   season.hold(6);
   assert.ok(season.held && Math.abs(season.seconds - 6) < 1e-6 && springAt(at.x, at.z) < .5 && springAt(at.x + 60, at.z) === 1);
   // Winter comes over autumn, which stays until it is covered.
-  season.reset(false);
-  season.look("autumn");
-  season.begin(at.x, at.z);
-  season.look(undefined, at);
+  season.reset("autumn");
+  season.begin("winter", at.x, at.z);
   assert.equal(Math.floor(year.turn.value.w), 2);
   for (let k = 0; k < 60; k++) season.update(1 / 60);
   assert.ok(Math.abs(winter.turn.value.z - year.turn.value.z) < 1e-9);
   assert.ok(turnArrival(at.x, at.z) < turnArrival(at.x + 9, at.z));
-  season.reset(false);
-  season.look(undefined);
+  season.reset();
 });
 
-test("the light of an ordinary run stays as it was, and comes back after a season's look", () => {
+test("summer is the land and the light as they are without a year, and each other season has its own", () => {
   const read = () => { dayNight.setHour(9); const { direct, ambient, horizon, zenith } = dayNight.uniform.value; return [direct, ambient, horizon, zenith].flatMap(c => c.toArray()).concat(dayNight.fog.density); };
   const usual = read(), season = new SeasonTurn();
-  assert.deepEqual(year.look.value.toArray(), [0, 0, 0, 0]);
-  const seen = new Set([usual.join()]);
-  for (const name of ["spring", "summer", "autumn"]) { season.look(name); seen.add(read().join()); }
-  assert.equal(seen.size, 4);
-  season.look(undefined, { x: 0, z: 0 });
+  for (const name of ["spring", "autumn"]) { season.reset(name); assert.notDeepEqual(read(), usual); }
+  season.reset("spring");
+  season.begin("summer", 0, 0);
   for (let i = 0; i < 1300; i++) season.update(1 / 60);
+  assert.deepEqual(year.look.value.toArray(), [0, 0]);
   assert.deepEqual(read(), usual);
+  season.reset();
 });

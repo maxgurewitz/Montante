@@ -113,7 +113,7 @@ flat varying vec4 treeExposure;
 #endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
-flat varying vec3 crownYear;    // spring, summer and autumn in this crown
+flat varying vec2 crownYear;    // spring and autumn in this crown
 flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
 #endif
 #ifdef TREE_SHED
@@ -486,16 +486,16 @@ void main() {
     treeWinter=vec2(0.);
     // One leaf turns before another. A fallen one goes by where it is.
     float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
-    if(yearTurn.w>0. || dot(yearTo,vec4(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
-    crownYear=yearLook.xyz;
-    if(botany.w<0. && yearLook.x+yearLook.y+yearLook.z>0.) {
-      // Young leaves in spring, a few trees in blossom. The crowns fill out in
-      // summer and have begun to thin in autumn.
+    if(yearTurn.w>0. || dot(yearTo,vec2(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
+    crownYear=yearLook;
+    if(botany.w<0. && yearLook.x+yearLook.y>0.) {
+      // Young leaves in spring, a few trees in blossom. The crowns have
+      // begun to thin in autumn.
       float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
       botany.y=yearLook.x*step(tree,.24);
-      size*=1.-.24*yearLook.x*(1.-botany.y)+.26*yearLook.y;
+      size*=1.-.24*yearLook.x*(1.-botany.y);
       // A falling leaf moves, and belongs to no tree.
-      if(modelMatrix[3].x!=0.)size*=1.-yearLook.z*step(one,.30);
+      if(modelMatrix[3].x!=0.)size*=1.-yearLook.y*step(one,.30);
     }
     if(snowCover>0.) {
       // A change climbs from the trunk out to the twigs.
@@ -1030,7 +1030,7 @@ flat varying vec4 treeExposure;
 uniform sampler2D barkScan, leafScan;
 uniform float snowPowder;
 flat varying vec4 botany;
-flat varying vec3 crownYear;
+flat varying vec2 crownYear;
 flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;

@@ -106,38 +106,40 @@ test("an oak's shadow tells its leaves from its wood, and a blow in winter bring
   assert.equal(falling.snowCover.value, 0);
 });
 
-test("a quarter of all runs begin in winter, each run spends a quarter of its waves there, and only a boss ends a season", async () => {
-  const { isWintry } = await server.ssrLoadModule("/src/season.ts"), waves = Array.from({ length: 20 }, (_, i) => i + 1);
+test("a quarter of all runs begin in each season, the year goes round in its order, and only a boss ends a season", async () => {
+  const { seasonNames, seasonOf } = await server.ssrLoadModule("/src/season.ts"), waves = Array.from({ length: 20 }, (_, i) => i + 1);
+  assert.deepEqual(seasonNames, ["spring", "summer", "autumn", "winter"]);
   for (const seedOf of [i => i, i => i * 7919 | 0, () => Math.random() * 2 ** 32 | 0]) {
-    const share = Array.from({ length: 8000 }, (_, i) => Number(isWintry(seedOf(i), 1))).reduce((a, b) => a + b) / 8000;
-    assert.ok(Math.abs(share - .25) < .025, `${share}`);
-  }
-  for (let seed = 0; seed < 40; seed++) {
-    assert.equal(waves.filter(wave => isWintry(seed, wave)).length, 5);
-    for (const wave of waves) {
-      assert.equal(isWintry(seed, wave, wave % 5 === 0), isWintry(seed, wave % 5 ? wave : wave + 1));
-      if (wave % 5) assert.equal(isWintry(seed, wave), isWintry(seed, wave + 1));
+    const began = Array.from({ length: 8000 }, (_, i) => seasonOf(seedOf(i), 1));
+    for (const name of seasonNames) {
+      const share = began.filter(own => own === name).length / 8000;
+      assert.ok(Math.abs(share - .25) < .025, `${name} ${share}`);
     }
   }
-  // The fixtures have open ground without a year, but for the study of winter.
+  for (let seed = 0; seed < 40; seed++) for (const wave of waves) {
+    const now = seasonOf(seed, wave), next = seasonNames[(seasonNames.indexOf(now) + 1) % 4];
+    assert.equal(seasonOf(seed, wave + 1), wave % 5 ? now : next);
+    if (wave % 5 === 0) assert.equal(seasonOf(seed, wave, true), next);
+  }
+  // The fixtures have open ground without a year, but for the study of the seasons.
   assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons"]);
   assert.ok(!fixtureOf(undefined).seasons);
 });
 
 test("a change of season can be fitted into the seconds of a scene", async () => {
   const { SeasonTurn, turnSeconds } = await server.ssrLoadModule("/src/season.ts"), season = new SeasonTurn();
-  season.begin(0, 0, 10);
+  season.begin("winter", 0, 0, 10);
   season.update(5);
   assert.ok(season.running && Math.abs(season.seconds - turnSeconds / 2) < .01);
   season.update(5.1);
   assert.ok(!season.running);
-  season.settle(false);
+  season.reset();
 });
 
 test("a change of season runs outwards, and a place takes marks in its snow only once snow lies there", async () => {
   const { SeasonTurn, snowLies, turnArrival, turnSeconds, winter } = await server.ssrLoadModule("/src/season.ts"), season = new SeasonTurn();
   assert.ok(!snowLies(0, 0));
-  season.begin(3, -2);
+  season.begin("winter", 3, -2);
   assert.ok(season.wintry && season.running && winter.cover.value === 1);
   assert.ok(turnArrival(3, -2) < 1.6 && turnArrival(8, -2) > 4 && turnArrival(400, 0) < 17);
   season.update(6);
@@ -148,11 +150,12 @@ test("a change of season runs outwards, and a place takes marks in its snow only
   season.held = false;
   season.update(turnSeconds);
   assert.ok(!season.running && snowLies(30, -2));
-  season.begin(0, 0);
+  season.begin("spring", 0, 0);
   season.update(4);
   assert.ok(!snowLies(0, 0) && snowLies(30, 0));
   season.update(turnSeconds);
   assert.ok(!season.wintry && winter.cover.value === 0 && !snowLies(0, 0));
+  season.reset();
 });
 
 test("nobody comes while the fighter wants to be alone", async () => {
@@ -239,17 +242,17 @@ test("the winter land has ponds under ice, which carries whoever walks there and
   assert.ok(fixtureOf("seasons").ponds);
   const ponds = new Ponds(31, { receiverUniforms: {} }), { x, z } = ponds.layout.site(0, 0), at = new Vector3(x, 0, z), season = new SeasonTurn();
   assert.ok(ponds.wet(x, z) && !ponds.frozen(x, z) && !ponds.nearIce(x, z, new Vector3()));
-  season.reset(true);
+  season.reset("winter");
   assert.ok(!ponds.wet(x, z) && ponds.frozen(x, z) && ponds.nearIce(x, z, new Vector3()));
   assert.ok(!ponds.impact(at, 1, .5) && !ponds.bleed(at, .03, .1) && ponds.field.lifetime === 0);
   assert.ok(ponds.heightOf(x, z) < .01 + (await server.ssrLoadModule("/src/world.ts")).groundY);
   // The change is heard once for each pond.
   const told = [];
   ponds.turned = (_at, freezes) => told.push(freezes);
-  season.begin(x, z);
+  season.begin("spring", x, z);
   for (let i = 0; i < 40; i++) { season.update(.1); ponds.listen(ponds.layout.site(0, 0)); }
   assert.deepEqual(told, [false]);
-  season.reset(false);
+  season.reset();
   assert.ok(ponds.wet(x, z) && winter.cover.value === 0);
 
   const { GameSound } = await server.ssrLoadModule("/src/gameSound.ts"), { default: clips } = await server.ssrLoadModule("/src/snow-foley.json"), heard = [];

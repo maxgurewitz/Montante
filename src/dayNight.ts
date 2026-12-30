@@ -50,13 +50,13 @@ const sky = [
   { ...midnight, hour:24 },
 ];
 
-// What each season does to it: spring is clear and a little cool, summer warm
-// and strong, autumn low and amber with more haze.
+// What two of the seasons do to it: spring is clear and a little cool, autumn low
+// and amber with more haze. Summer has the light as it is.
 const seasonLight = {
-  direct: [[.97,1.02,1.07],[1.12,1.04,.88],[1.10,.94,.74]],
-  ambient: [[1.00,1.07,1.10],[1.00,1.05,.96],[1.06,.98,.90]],
-  horizon: [[.96,1.03,1.05],[1.05,1.03,.95],[1.16,.98,.78]],
-  zenith: [[.96,1.04,1.05],[.94,1.01,1.03],[1.05,.98,.90]],
+  direct: [[.97,1.02,1.07],[1.10,.94,.74]],
+  ambient: [[1.00,1.07,1.10],[1.06,.98,.90]],
+  horizon: [[.96,1.03,1.05],[1.16,.98,.78]],
+  zenith: [[.96,1.04,1.05],[1.05,.98,.90]],
 } as const;
 
 const lightColors = ["direct","ambient","horizon","zenith"] as const;
@@ -87,18 +87,19 @@ export class DayNightCycle {
     const light = this.uniform.value;
     for (const name of lightColors)
       light[name].lerpColors(a[name],b[name],t);
-    const { x: spring, y: summer, z: autumn } = year.look.value;
-    if (spring || summer || autumn) for (const name of lightColors) {
-      const tint = (c: number) => 1 + spring*(seasonLight[name][0][c]-1) + summer*(seasonLight[name][1][c]-1) + autumn*(seasonLight[name][2][c]-1);
+    const orbit = (this.hour-6)*Math.PI/12, altitude = Math.sin(orbit), east = Math.cos(orbit);
+    light.twilight = T.MathUtils.smoothstep(altitude,-.27,-.075)*(1-T.MathUtils.smoothstep(altitude,.17,.55));
+    // A low sun is red enough by itself. Any more, and blood would be lost in it.
+    const spring = year.look.value.x, autumn = year.look.value.y*(1-light.twilight);
+    if (spring || autumn) for (const name of lightColors) {
+      const tint = (c: number) => 1 + spring*(seasonLight[name][0][c]-1) + autumn*(seasonLight[name][1][c]-1);
       light[name].r *= tint(0); light[name].g *= tint(1); light[name].b *= tint(2);
     }
     light.diffusion = T.MathUtils.lerp(a.diffusion,b.diffusion,t);
     // Mist lies over the wet land of a spring morning.
     const morning = T.MathUtils.smoothstep(this.hour,4.5,6)*(1-T.MathUtils.smoothstep(this.hour,7.5,10));
-    this.fog.density = T.MathUtils.lerp(a.fog,b.fog,t)*(1+1.1*spring*morning-.15*summer+.55*autumn);
+    this.fog.density = T.MathUtils.lerp(a.fog,b.fog,t)*(1+1.1*spring*morning+.55*autumn);
 
-    const orbit = (this.hour-6)*Math.PI/12, altitude = Math.sin(orbit), east = Math.cos(orbit);
-    light.twilight = T.MathUtils.smoothstep(altitude,-.27,-.075)*(1-T.MathUtils.smoothstep(altitude,.17,.55));
     // The distant air catches the horizon glow. The foreground stays clear
     // enough for the low sun and the open sky to light opposite faces.
     this.fog.color.copy(light.horizon).lerp(light.zenith,.25*light.twilight);
