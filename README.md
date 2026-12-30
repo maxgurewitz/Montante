@@ -134,7 +134,7 @@ Four things keep the copies identical. Rules must follow them:
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
 
-The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
 
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 

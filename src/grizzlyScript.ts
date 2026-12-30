@@ -1,89 +1,93 @@
-// What the one inside the grizzly says. It is starving, and very polite about
-// it. The captions and the build-time voice baker share these lines, as they
-// do the fairy's, but the voice is its own.
+// What the one inside the grizzly says. It wants to be allowed to eat you. It
+// asks, apologises and says thank you, is ashamed of it, and cannot stop. It
+// should be pitiful and frightening in the same line: no threats, no gloating
+// and no jokes. The captions and the build-time voice baker share these lines,
+// as they do the fairy's, but the voice is its own.
 export type Moment = keyof typeof grizzlyWords;
 export type Appetite = "starved" | "ravenous";
 
 export const grizzlyWords = {
   // From the reeds, before it shows itself.
   arrive: [
-    "Hello? I smelled you. I’m so hungry…",
-    "Is somebody there? Somebody warm?",
-    "Please don’t go. I haven’t eaten since the snow…",
-    "Oh, thank goodness. I am so very hungry.",
+    "Excuse me? I’m sorry to bother you…",
+    "Hello? Please don’t be frightened. I only want to ask…",
+    "Forgive me. Might I ask you for something?",
+    "Oh, thank goodness. Somebody I can ask.",
   ],
-  // While it follows.
+  // While it follows. It never demands. It asks.
   stalk: [
-    "Please let me eat you.",
-    "I’m so hungry. You can’t know how hungry.",
-    "Just one bite. A small one. Please.",
-    "You wouldn’t miss an arm. You have two.",
-    "It hurts, being this empty.",
-    "I’ll be quick. I promise I’ll be quick.",
-    "I ate the bark. I ate the snow. It isn’t enough.",
-    "You smell like supper.",
-    "I’m begging you. Hold still and let me eat.",
-    "My belly is talking. It only says your name.",
-    "I would say thank you. After every bite.",
-    "Don’t make me chase you. I’m so tired and so hungry.",
-    "Please. I’d let you eat me.",
-    "I can hear your heart. It sounds delicious.",
-    "Nobody ever says yes. Won’t you say yes?",
-    "I’ve been hungry longer than you’ve been alive.",
+    "Please may I eat you?",
+    "Would you let me? Only if you don’t mind.",
+    "I’m sorry to ask again. May I eat you now?",
+    "Could you lie down for me? Please?",
+    "I’d be so grateful. I’d be grateful the whole time.",
+    "May I start with your hands? I’d be careful.",
+    "I don’t want to take you. I want you to say yes.",
+    "It’s a terrible thing to ask. I know. Please?",
+    "You could close your eyes. I’d tell you when.",
+    "I’ve asked everyone so nicely. They all screamed.",
+    "Please. I’m so hungry I’ve forgotten my name.",
+    "Would it be all right if I ate all of you?",
+    "I wouldn’t waste any. I promise. Not any of you.",
+    "I’d stop if you asked me to. I’d try to stop.",
+    "I’m so ashamed. Please let me eat you.",
+    "Is it my teeth? I’m sorry about my teeth.",
+    "I’ll cry, if that’s all right. I always cry.",
+    "You’re being so patient with me. May I?",
   ],
   // It has lost them.
   search: [
-    "Where did you go? I’m still hungry.",
-    "Don’t hide. Please. I’m starving.",
-    "Say something. Anything. I’ll find you.",
-    "I can wait. No. No, I can’t wait.",
-    "Little supper? Are you there?",
-    "Breathe a little louder. For me?",
+    "Did I upset you? I’m sorry. Please come back.",
+    "Where are you? I hadn’t finished asking.",
+    "You don’t have to come out. But would you?",
+    "I’ll wait. I’m very good. Please don’t make me wait.",
+    "Was it something I said? I can ask more nicely.",
+    "Please don’t leave me alone with it. With the hunger.",
   ],
   // Thrown to the far side of its prey.
   lure: [
-    "Over here! Please, bring me something to eat!",
-    "Come closer. I’m too weak to bite.",
-    "This way. I only want to hold you. In my mouth.",
-    "Turn around. Look how thin I am!",
-    "I’m over here. I’m so hungry I can’t stand…",
+    "Over here, please. If it’s no trouble.",
+    "Would you come closer? I’m too weak to beg loudly.",
+    "I’m behind you. I’m sorry. I should have said.",
+    "Please turn around. I’d like to ask you properly.",
+    "Could you help me? I only need a little of you…",
   ],
   miss: [
-    "No! No, I was so close!",
-    "Dirt. It’s always dirt.",
-    "Please, that was my only bite!",
-    "Why won’t you let me eat?",
-    "I nearly tasted you!",
+    "Sorry! I’m sorry! Please, may I try again?",
+    "Please don’t move! Please! I asked you nicely!",
+    "Oh, please! I was so close!",
+    "Forgive me! Hold still for me? Please?",
+    "Why won’t you let me? I said please!",
   ],
   // With somebody between its teeth.
   caught: [
-    "Thank you! Oh, thank you!",
-    "You’re so warm! I’m sorry! You’re so warm!",
-    "Finally! Finally! Don’t wriggle!",
-    "Mine! Please! Let me swallow!",
-    "I’m sorry. I’m sorry. I’m so hungry!",
+    "Thank you! Oh, thank you! Thank you!",
+    "I’m sorry! I’m sorry! You’re so kind!",
+    "Is this all right? Please say it’s all right!",
+    "Nearly done! I promise! You’re being so good!",
+    "Please don’t cry! You’ll make me cry!",
   ],
   escaped: [
-    "No! Come back! I hadn’t finished!",
-    "I could still taste you!",
-    "Please! Get back in my mouth!",
+    "No, please! You were letting me!",
+    "Come back! Please! I’d said thank you!",
+    "I’m sorry! Did I hurt you? Please get back in!",
   ],
   // As it gets weaker.
   hurt: [
-    "It hurts less than the hunger.",
-    "Stop! You’re letting all my strength out! I need to eat!",
-    "I’m bleeding. I’m bleeding, and I’m still hungry.",
+    "You can hurt me. That’s fair. Then may I eat?",
+    "Please stop. I’m only asking. I’m only asking…",
+    "I don’t mind the sword. Just let me have a little.",
   ],
   // The scream itself.
   keen: [
-    "Feed me!",
-    "I’m so hungry!",
-    "Let me eat you! Please!",
-    "Hungry! Hungry! Hungry!",
+    "Please! Please! Please!",
+    "Let me eat you! I’m begging you!",
+    "I asked so nicely!",
+    "Say yes! Please say yes!",
   ],
   death: [
-    "Oh… I’m not hungry any more.",
-    "It’s quiet. My belly is finally quiet…",
+    "Thank you for listening. Nobody ever listens…",
+    "I’m sorry I asked. I was only so hungry…",
   ],
 } as const satisfies Record<string, readonly string[]>;
 export const moments = Object.keys(grizzlyWords) as Moment[];
