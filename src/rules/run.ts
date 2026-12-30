@@ -37,7 +37,7 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   Wave.add(arena, { number: scene.wave - 1 });
   BossStory.add(arena);
   SpawnBag.add(arena);
-  Study.add(arena, { fixture, smallBlast: !scene.campaign, answers: !!scene.answers, straight: !!scene.straight, ...study });
+  Study.add(arena, { fixture, smallBlast: !scene.campaign, ...study });
   giveLuck(arena, seed, 0);
   if (landing) {
     // The walk there is a scene of its own. The run begins sword in hand.
