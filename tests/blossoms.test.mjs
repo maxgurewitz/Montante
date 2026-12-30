@@ -87,12 +87,35 @@ test("a slam strips the flowers under it once, and their petals fly in their col
   }
 });
 
+test("one look passes into the next in its time, and what only summer has comes and goes with it", () => {
+  const season = new SeasonTurn(), { value } = year.look;
+  season.look("spring", 0);
+  assert.ok(!season.blending && value.x === 1);
+  season.look("summer", 4);
+  let last = 0;
+  for (let i = 0; i < 4 * 60 - 2; i++) {
+    season.blend(1 / 60);
+    assert.ok(season.blending && value.y >= last && Math.abs(value.x + value.y - 1) < 1e-6);
+    last = value.y;
+  }
+  for (let i = 0; i < 4; i++) season.blend(1 / 60);
+  assert.deepEqual(value.toArray(), [0, 1, 0, 0]);
+  season.look(undefined, 0);
+  const grid = new LawnGrid(7189, { ...lush, samplePatches: (_x, _z, _field, out) => out.set(.45, .3, 0) }), count = () => tiles(grid).reduce((n, { geometry }) => n + geometry.instanceCount, 0);
+  grid.stream(6, 9);
+  const usual = count();
+  grid.wear({ lush: 1, flowers: true }); grid.stream(6, 9);
+  let guests = 0;
+  for (const { bloom, geometry } of tiles(grid)) for (let i = 0; i < geometry.instanceCount; i++) guests += Number(!bloom.getW(i) && bloom.getX(i) > 0);
+  assert.ok(count() > usual && guests > 0 && guests <= count() - usual, `${usual}, ${count()}, ${guests}`);
+});
+
 test("the light of an ordinary run stays as it was, and comes back after a season's look", () => {
   const read = () => { dayNight.setHour(9); const { direct, ambient, horizon, zenith } = dayNight.uniform.value; return [direct, ambient, horizon, zenith].flatMap(c => c.toArray()).concat(dayNight.fog.density); };
   const usual = read(), season = new SeasonTurn();
   assert.deepEqual(year.look.value.toArray(), [0, 0, 0, 0]);
   const seen = new Set([usual.join()]);
-  for (const name of ["spring", "summer", "autumn"]) { season.look(name, true); seen.add(read().join()); }
+  for (const name of ["spring", "summer", "autumn"]) { season.look(name, 0); seen.add(read().join()); }
   assert.equal(seen.size, 4);
   season.look(undefined);
   for (let i = 0; i < 600 && season.blend(1 / 60); i++);

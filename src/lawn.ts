@@ -156,16 +156,20 @@ class LawnTile {
       if (land.cover.pondDepth && land.cover.pondDepth(px, pz) > -.85) continue;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
-      if (dress.lush) field.x += lushTurf * dress.lush;
-      const cover = turfCover(field, stand);
+      const turf = field.x, coverAt = (rich: number) => { field.x = turf + lushTurf * rich; return turfCover(field, stand); };
+      const rich = dress.lush ?? 0, cover = coverAt(rich);
       if (!old && cover <= .02) continue;
       const a = clamp(Math.floor(2 * u), 0, 2 * span - 1), b = clamp(Math.floor(2 * v), 0, 2 * span - 1), c = (b + 1) * stride + a + 1, s = 2 * u - a, t = 2 * v - b;
       const shade = mix(tall, c, s, t);
       // Tussocks half a metre across, on ground that is lush or worn. A patch
       // thins out and shrinks at its edge instead of ending in a wall.
       const tussock = noise(px * 1.9, pz * 1.9, seed + 811), lush = smoothstep(stand.x, .3, .72);
-      if (!old && chance >= cover * lerp(.38 + .62 * lush, 1, .7 * (dress.lush ?? 0)) * (1 - .8 * shade)) continue;
-      const height = tallest * lerp(.42 + .58 * lush, 1, .45 * (dress.lush ?? 0)) * (.5 + .5 * cover) * (.56 + .44 * tussock) * (.72 + .28 * growth);
+      const room = (level: number) => coverAt(level) * lerp(.38 + .62 * lush, 1, .7 * level) * (1 - .8 * shade);
+      if (!old && chance >= room(rich)) continue;
+      // Some clumps are there for summer alone, others for spring as well. They
+      // grow in and shrink away with the season. A flower never sits on the first.
+      const guest = old || !rich || chance < room(0) ? 0 : chance < room(.5) ? .5 : 1;
+      const height = tallest * lerp(.42 + .58 * lush, 1, .45 * rich) * (.5 + .5 * cover) * (.56 + .44 * tussock) * (.72 + .28 * growth);
       this.roots[i] = count;
       if (old) this.plant.set(old.plant, 4 * count); else this.plant.setXYZW(count, px, pz, height, phase);
       this.track.setXYZW(count, 0, 0, 0, 0);
@@ -173,8 +177,8 @@ class LawnTile {
       this.shelter.setXYZW(count, mix(thick, c + 1, s, t), mix(thick, c + stride, s, t), mix(thick, c - 1, s, t), mix(thick, c - stride, s, t));
       if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
       // Its phase picks, so that the grass itself stands as in every season.
-      const pick = phase * 23.17 % 1, blooms = dress.flowers && pick < .84 * flowering(seed, px, pz);
-      paintFlower(this.bloom, count, blooms ? flowerColor(seed, px, pz, phase * 51.7 % 1, false, tint) : tint.setRGB(0, 0, 0), blooms ? .62 + .38 * growth : 0);
+      const pick = phase * 23.17 % 1, blooms = dress.flowers && guest < 1 && pick < .84 * flowering(seed, px, pz);
+      paintFlower(this.bloom, count, blooms ? flowerColor(seed, px, pz, phase * 51.7 % 1, false, tint) : tint.setRGB(guest ** 2, 0, 0), blooms ? .62 + .38 * growth : 0);
       count++;
     }
     this.bloom.needsUpdate = true;
@@ -358,7 +362,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     attribute vec4 shape; // angle, relative height, arch, distance from the crown
     attribute vec4 plant; // world x,z, height, phase
     attribute vec4 track; // horizontal bend, contact time, flowers gone
-    attribute vec4 bloom; // color of the flowers, size
+    attribute vec4 bloom; // color of the flowers, size. Without flowers, which seasons it comes for
     attribute vec4 shelter; // neighbouring grass toward +X, +Z, -X, -Z
     attribute vec2 site;  // vigour and family, as in the ground
     attribute vec4 blood; // speckled, soaked, time of the last drop, ichor
@@ -376,6 +380,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Two blades of one clump never match, nor do two clumps.
       float own=fract(sin(phase*37.+shape.x*11.)*43.7);
       float size=plant.z*shape.y*(.78+.36*own);
+      if(bloom.a==0. && bloom.r>0.)size*=min(1.,yearLook.y+(bloom.r<.75 ? yearLook.x : 0.));
       // Under snow most of it lies flat. Dry tips stand out here and there.
       float season=0., laid=0.;
       if(snowCover>0.) {
@@ -407,7 +412,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       across*=inversesqrt(max(.08,dot(across,across)));
       float above=p.y;
       if(head) {
-        float open=bloom.a*yearLook.x*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
+        float open=bloom.a*yearLook.x*(snowCover>0. ? 1.-winterPart(season,vec2(0.,.3),vec2(1.7,3.4)) : 1.)*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
         p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(1.+.22*yearLook.y)*coverage;

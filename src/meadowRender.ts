@@ -190,10 +190,13 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float range=distance(root,focus);
       float size=plant.z;
       float coverage=1.-smoothstep(FIELD_END-15.-3.*sin(phase),FIELD_END,range);
-      bool spike=bloom.a>.5 && uv.x>=0. && yearLook.x>0.;
+      // Flowers come last, once the snow is off the stalks.
+      float spring=yearLook.x;
+      if(snowCover>0.)spring*=1.-winterPart(seasonAge(root),vec2(0.,.3),vec2(1.8,3.4));
+      bool spike=bloom.a>.5 && uv.x>=0. && spring>0.;
       if(uv.x>=0.) {
         // In spring a stalk ends in flowers or in nothing.
-        coverage*=mix(1.,spike ? 1.35 : 0.,yearLook.x);
+        coverage*=mix(1.,spike ? 1.35 : 0.,spring);
         if(spike)tex.x+=2.;
       }
       float age=max(0.,time-track.z);
@@ -262,7 +265,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
         head=mix(head,vec3(.46,.47,.48),.62*rime);
       }
       head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
-      if(spike)head=bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7));
+      if(spike)head=mix(head,bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7)),smoothstep(0.,.6,spring));
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
       tone*=.81+.19*axis.y+.18*surge;
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
