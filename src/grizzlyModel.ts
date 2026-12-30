@@ -247,8 +247,10 @@ function hand(side: number) {
 // The skull comes from the grizzly's own plate, carved like the lion's. It
 // shares the lion's landmarks, so its sockets, lids, lips and palate fit.
 export const headSize = .66;
-// The lids are half shut, and droop towards the temples.
-export const grizzlyEye = { place: [.140, .153, -.368], normal: [.40, .14, -.90], radius: .070, lidHeight: .70, lidTilt: .26,
+// Wide open and wet, set to the front like a person's, under lids that droop
+// towards the temples. They turn only as far as a person's can, so that the
+// iris never slips behind a lid.
+export const grizzlyEye = { place: [.136, .156, -.372], normal: [.33, .26, -.90], radius: .086, lidHeight: .90, lidTilt: -.17, lashes: 72, reach: [.52, .16],
   front: [.118, .363, .051, .026], side: [.218, .356, .039, .026], mid: .501 };
 export const jawHinge = v(0, -1.13 * .16, -1.12 * .04);
 export const headLayout = (): SculptLayout => {
@@ -256,8 +258,21 @@ export const headLayout = (): SculptLayout => {
   local.setPosition(study.size[0] / 2, study.size[1] / 2, -study.size[2] / 2);
   return { study, row: 0, local, boss: true, form: 5, part: "head", start: 0, end: 1 } as SculptLayout;
 };
+// A nose halfway to a person's: a bridge that starts between the eyes, a broad
+// tip as dark as the leather it was, two wings and the nostrils beneath them.
+const noseSkin = hex(0x805a4a), noseTip = hex(0x5d3f38), nostril = hex(0x140907);
+const flesh = blend(.034, rod(v(0, .185, -.442), v(0, .062, -.562), .027, .037), ball(0, .034, -.578, .045, .036, .037), both(s => ball(s * .052, .014, -.556, .027, .027, .036)), ball(0, -.004, -.556, .015, .022, .032));
+function nose(): Splat[] {
+  const carving = new Carving();
+  const holes = both(s => ball(s * .027, -.004, -.580, .0145, .0165, .019));
+  carving.cover(p => max(flesh(p), -holes(p)), v(-.09, -.05, -.68), v(.09, .23, -.42), .0075, () => ({ hide: "ribs" }));
+  return carving.splats.map(splat => {
+    const p = v(...splat.p as [number, number, number]), c = noseSkin.clone().lerp(noseTip, smooth(-p.z, .53, .60)).lerp(nostril, 1 - smooth(holes(p), .000, .005));
+    return { ...splat, c, skin: "face" as const };
+  });
+}
 function head() {
-  const skull = sculptSamples(headLayout()).filter(({ p }) => keepLionCheek(p)), mandible: Splat[] = [], carving = new Carving();
+  const skull = sculptSamples(headLayout()).filter(({ p }) => keepLionCheek(p) && flesh(v(...p as [number, number, number])) > .002), mandible: Splat[] = [], carving = new Carving();
   // A ruff combed back from the cheeks, the crown and the throat.
   const normal = v(), at = v(), flow = v();
   for (const { p, q } of skull) {
@@ -268,7 +283,7 @@ function head() {
     flow.set(at.x * 1.4, .25 + at.y * 1.2 - .5 * smooth(-at.y, 0, .3), 1.1);
     carving.tuft(at, normal, .10 + .14 * back, flow, .20, .16 + .40 * back);
   }
-  skull.push(...orbitalSculpt(grizzlyEye, skull));
+  skull.push(...orbitalSculpt(grizzlyEye, skull), ...nose());
   sculptLionMouth(skull, mandible);
   skull.push(...carving.splats);
   return { skull: splatGeometry(skull), jaw: splatGeometry(mandible) };

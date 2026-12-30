@@ -13,6 +13,8 @@ const specs=[
 // the baked pupil beneath the moving globe. Bare sculpts need only a socket.
 type Skull = number | {
   place:number[]; normal:number[]; radius:number; depth?:number; lidHeight?:number; lidTilt?:number;
+  lashes?:number;   // how many pieces go around a lid
+  reach?:readonly number[];   // how far it can turn to the side, and up or down
   front?:number[]; side?:number[]; mid?:number;
 };
 function socket(kind:Skull, side:number) {
@@ -22,7 +24,7 @@ function socket(kind:Skull, side:number) {
   axis.x*=side;
   const right=up.clone().cross(axis).normalize(), vertical=axis.clone().cross(right);
   const rest=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(right,vertical,axis));
-  return {center,right,vertical,axis,rest,r:s.radius};
+  return {center,right,vertical,axis,rest,r:s.radius,reach:"reach" in s ? s.reach : undefined};
 }
 
 // A globe, a hooded upper lid, and a lower lid carried by the cheek shelf.
@@ -74,7 +76,7 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
       const depth=T.MathUtils.lerp(relief,skinDepth,smooth(t,.50,1));
       return center.clone().addScaledVector(right,x*r).addScaledVector(vertical,y*r).addScaledVector(axis,depth*r);
     }
-    const around=48, rings=11;
+    const around=typeof kind==="number" ? 48 : kind.lashes ?? 48, rings=11;
     for(let j=0;j<rings;j++)for(let i=0;i<around;i++){
       const a=2*Math.PI*(i+.5+.20*(j%2))/around,t=(j+.5)/rings;
       const du=lid(a+Math.PI/around,t).sub(lid(a-Math.PI/around,t));
@@ -83,7 +85,7 @@ export function orbitalSculpt(kind:Skull,skull:Splat[]) {
       const normal=dv.clone().cross(du).normalize(),u=du.normalize();
       const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(u,normal.clone().cross(u),normal));
       const pigment=new T.Color(t<.12 ? 0x87605a : 0x796352);
-      samples.push({p:lid(a,t).toArray(),s:[.76*w,.80*h,.0022],q,c:pigment,rough:.54+.41*t,skin:"orbit"});
+      samples.push({p:lid(a,t).toArray(),s:[.76*w,.80*h,around>48 ? .001 : .0022],q,c:pigment,rough:.54+.41*t,skin:"orbit"});
     }
   }
   return samples;
@@ -117,7 +119,8 @@ export class ChimeraEyes {
   }
   stop(){this.life.value=0;}
   wake(){this.life.value=1;}
-  track(player:T.Vector3,dt:number){
+  // Eyes that never quite hold still are off by this much.
+  track(player:T.Vector3,dt:number,drift?:{x:number; y:number}){
     if(!this.life.value)return;
     this.target.copy(player).y+=1.36;
     this.skull.worldToLocal(this.target);
@@ -126,8 +129,8 @@ export class ChimeraEyes {
       const s=this.sockets[i],dir=this.direction.subVectors(this.target,s.center);
       const x=dir.dot(s.right), y=dir.dot(s.vertical), z=dir.dot(s.axis);
       if(dir.lengthSq()<1e-10)continue;
-      const yaw=T.MathUtils.clamp(Math.atan2(x,Math.max(.0001,z)),-.98,.98);
-      const pitch=T.MathUtils.clamp(Math.atan2(y,Math.hypot(x,z)),-.76,.69);
+      const yaw=T.MathUtils.clamp(Math.atan2(x,Math.max(.0001,z))+(drift?.x ?? 0),-(s.reach?.[0] ?? .98),s.reach?.[0] ?? .98);
+      const pitch=T.MathUtils.clamp(Math.atan2(y,Math.hypot(x,z))+(drift?.y ?? 0),-(s.reach?.[1] ?? .76),s.reach?.[1] ?? .69);
       this.turn.setFromEuler(this.local.set(-pitch,yaw,0)).premultiply(s.rest);
       this.rotations[i].slerp(this.turn,follow);
     }
@@ -161,22 +164,29 @@ vec4 orbitalStudy(float column,vec2 uv,float side){
 }
 #endif
 #ifdef GRIZZLY_COAT
-// Not an animal's: a clear brown iris in wet white, red at the corners.
+// Not an animal's: a dark-ringed iris in the whites that only people show, which
+// stay bright under the brow. Wide pupils and small glints tell you from a
+// distance where it looks.
 vec3 personEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   vec3 q=normalize(sphere);
-  float radial=length(q.xy),r=radial/.62,a=atan(q.y,q.x+.00001);
-  float fiber=.5+.5*sin(47.*a+3.*sin(11.*a)+6.*r);
-  vec3 iris=mix(vec3(.10,.045,.018),vec3(.34,.17,.065),fiber*(.45+.55*smoothstep(.45,.85,r)));
-  iris*=1.-.80*smoothstep(.80,1.,r);
-  iris=mix(vec3(.003),iris,smoothstep(.36,.44,r));
+  float radial=length(q.xy),r=radial/.61,a=atan(q.y,q.x+.00001);
+  float fiber=.5+.5*sin(41.*a+3.*sin(9.*a)+5.*r),fine=.5+.5*sin(97.*a+4.*sin(7.*a));
+  vec3 iris=mix(vec3(.030,.066,.092),vec3(.17,.29,.35),.25+.50*fiber+.25*fine);
+  iris=mix(iris,vec3(.20,.115,.035),.62*(1.-smoothstep(.50,.70,r+.07*fiber)));
+  iris*=1.-.94*smoothstep(.76,.93,r);
+  iris=mix(vec3(.002),iris,smoothstep(.43,.48,r));
   float vein=sin(a*15.+4.*sin(5.*a)+radial*17.);
-  vec3 white=mix(vec3(.74,.70,.64),vec3(.52,.23,.19),smoothstep(.62,.98,radial));
-  white=mix(white,vec3(.55,.10,.08),.45*smoothstep(.86,1.,vein)*smoothstep(.58,.9,radial));
-  vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.03,r));
-  float glint=1.-smoothstep(.03,.13,length(q.xy-vec2(-.20,.26)));
+  vec3 white=mix(vec3(.72,.68,.62),vec3(.56,.27,.22),smoothstep(.66,1.,radial));
+  white=mix(white,vec3(.60,.12,.09),.42*smoothstep(.88,1.,vein)*smoothstep(.62,.9,radial));
+  vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.04,r));
+  // The upper lid lays its shadow across the top.
+  float shade=1.-.60*smoothstep(.10,.58,q.y);
+  vec3 light=daylight.ambient*(.62+.30*sky)+daylight.direct*(.10+.34*max(0.,.35+.65*dot(n,key)));
+  float glint=1.-smoothstep(.03,.075,length(q.xy-vec2(-.17,.19)));
+  glint+=.25*(1.-smoothstep(.02,.06,length(q.xy-vec2(.15,-.17))));
   float wet=pow(max(0.,dot(n,normalize(viewDir+key))),60.);
-  vec3 color=pigment*(.75*daylight.ambient+.55*daylight.direct*max(0.,.35+.65*dot(n,key)))*(.32+.30*sky)+pigment*.02;
-  return color+eyeLife*(vec3(.75,.80,.86)*glint*(.20+.5*daylight.ambient)+.12*wet*daylight.direct);
+  vec3 color=pigment*light*shade+pigment*.05*eyeLife;
+  return color+eyeLife*(vec3(.80,.85,.92)*glint*(.18+.5*daylight.ambient)+.05*wet*daylight.direct);
 }
 #endif
 vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){

@@ -22,7 +22,7 @@ import { cyclops, arena, Bomb, BombBelt, BombCast, bombs, chimera, Drawing, Enem
 import { now } from "./time";
 import { wood } from "./wood";
 import { supportPalm } from "../swordsmanPose";
-import { grizzlyLives, startleGrizzly } from "./grizzly";
+import { grizzlyLives } from "./grizzly";
 import { blastGrizzly, cutGrizzly, shakeGrizzly } from "./grizzlyWounds";
 import { blastChimera, cutChimera, shakeChimera } from "./chimeraWounds";
 
@@ -94,7 +94,6 @@ const away = new Vector2();
 function detonate(f: Entity, slot: number, center: Vector3, number: number, time: number) {
   const size = blast(), { staggerRadius } = size, carry = Sword.carry[f];
   fx.bombBurst(f, slot, center, size, time);
-  startleGrizzly(center);
   // A fallen fighter's last volley, and one that outlasts the fight, is spent.
   if (healthOf(f) <= 0 || sharingGifts()) return;
   for (const e of living.enemies) {

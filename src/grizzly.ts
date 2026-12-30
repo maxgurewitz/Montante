@@ -1,5 +1,6 @@
 import * as T from "three";
 import { ChimeraEyes } from "./chimeraEyes";
+import { addCoatLayer, matchCoat } from "./coatLayer";
 import type { ChimeraPart } from "./chimeraSkeleton";
 import type { CorpseStore } from "./corpseStore";
 import { EnemyWounds } from "./enemyWounds";
@@ -38,6 +39,8 @@ export class Grizzly {
   private readonly flesh: GrizzlyFlesh;
   private readonly furSprings: readonly FurSpring[];
   private readonly mouth: RoarMouth;
+  // The hair on each skin.
+  private readonly coats = new Map<T.Mesh, T.Mesh>();
   private clock = 0;
 
   constructor() {
@@ -80,20 +83,22 @@ export class Grizzly {
     this.eyes = new ChimeraEyes(head, meshOf(head), grizzlyEye);
     this.mouth = new RoarMouth(head, v(0, -.13, -.49), jaw);
     this.furSprings = [new FurSpring(head, v(0, .3, 0), 22, grizzlySize)];
+    for (const { node } of this.bones) this.coats.set(meshOf(node), addCoatLayer(meshOf(node)));
   }
 
   show(numbers: ArrayLike<number>) {
     layPose(this.nodes, numbers);
     this.root.updateMatrixWorld(true);
   }
-  // Its eyes are clear, but they never find anybody. They follow whatever it
-  // hears, a little late.
-  dress(dt: number, heard?: T.Vector3) {
+  // Its eyes stay on whoever it hunts, wherever the head is turned, in the
+  // small quick jumps that people's eyes make.
+  dress(dt: number, prey?: T.Vector3) {
     this.root.updateMatrixWorld(true);
     this.clock += dt;
     for (const spring of this.furSprings) spring.update(this.clock);
     this.flesh.update(dt);
-    if (heard) this.eyes.track(heard, dt * .35);
+    const jump = Math.floor(this.clock * 2.7);
+    if (prey) this.eyes.track(prey, dt, { x: .035 * Math.sin(jump * 12.9), y: .025 * Math.sin(jump * 78.2) });
   }
   emitHeat(haze: HeatHaze) {
     const state = GrizzlyMind.state.of(grizzly), attack = GrizzlyMind.attack.of(grizzly), winding = state === "wind";
@@ -120,6 +125,7 @@ export class Grizzly {
     this.flesh.push(at(cut.point), blow.travel.clone().multiplyScalar(1.4 + .5 * damage), 2.8);
     this.wounds.slash(mesh, { ...blow, point: at(cut.point), plane: cut.plane.clone().applyMatrix4(world),
       travel: cut.travel.clone().transformDirection(world) }, triangle(cut.a), triangle(cut.b), damage);
+    matchCoat(mesh, this.coats.get(mesh)!);
   }
 
   // ---- After it has fallen
@@ -150,6 +156,7 @@ export class Grizzly {
   dispose() {
     this.wounds.dispose();
     for (const { node } of this.bones) (meshOf(node).material as T.Material).dispose();
+    for (const hair of this.coats.values()) (hair.material as T.Material).dispose();
     this.root.removeFromParent();
   }
 }
