@@ -48,8 +48,12 @@ export const cyclopsMaterial = /* glsl */`
 #ifdef CYCLOPS_HIDE
 uniform sampler2D hideRelief;
 uniform sampler2D hornStudy;
+#ifdef SOLID_SKIN
+varying vec4 hideCenter;
+#else
 flat varying vec4 hideCenter;
 flat varying vec4 hideRotation;
+#endif
 vec3 hideTurned(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 // Look at the tile from three sides. Returns how open the skin lies, and bends
 // the normal by the slope of the creases.
@@ -112,8 +116,12 @@ export const cyclopsLighting = /* glsl */`
   }else
   #endif
   {
+    #ifdef SOLID_SKIN
+    vec3 at=hideCenter.xyz, rest=normalize(restNormal);
+    #else
     vec3 at=hideCenter.xyz+hideTurned(hideRotation,splatRadii*unitSurface);
     vec3 rest=hideTurned(hideRotation,vec3(0.,0.,1.));
+    #endif
     float footprint=length(fwidth(at));
   if(roughness>.8){
     vec3 slope=vec3(0.);
@@ -132,9 +140,13 @@ export const cyclopsLighting = /* glsl */`
     float pores=near>0. ? mix(.82,hideCreases(at.zxy+3.1,rest.zxy,.31,finer),near) : .82;
     slope+=.55*near*finer.yzx;
     // Turn the slope with the skin.
+    #ifdef SOLID_SKIN
+    vec3 tilt=hideTurned(normalize(skinTurn),slope);
+    #else
     vec4 undo=vec4(-hideRotation.xyz,hideRotation.w);
-    vec3 tilt=mat3(modelViewMatrix)*hideTurned(splatRotation,hideTurned(undo,slope));
-    vec3 bumped=normalize(normalWorld-1.05*(transpose(mat3(viewMatrix))*tilt));
+    vec3 tilt=transpose(mat3(viewMatrix))*(mat3(modelViewMatrix)*hideTurned(splatRotation,hideTurned(undo,slope)));
+    #endif
+    vec3 bumped=normalize(normalWorld-1.05*tilt);
     float crease=1.-smoothstep(.16,.86,open);
     float blotch=paintField(at*2.3+4.4), dust=paintField(at*vec3(5.1,3.3,5.1)+9.);
     vec3 skin=baseColor*mix(vec3(.44,.46,.50),vec3(.80,.76,.70),blotch);
@@ -153,6 +165,10 @@ export const cyclopsLighting = /* glsl */`
     float rim=pow(1.-clamp(dot(bumped,viewDirection),0.,1.),4.);
     lit+=skin*rim*.35*fillLight*open3;
     litPigment=skin*open3;
+    #ifdef SOLID_SKIN
+    // The inside of his cheeks, seen through his open mouth.
+    if(!gl_FrontFacing){litPigment=vec3(.030,.010,.009);lit=litPigment*(.9*fillLight+.12*sunny);}
+    #endif
   }else if(roughness>.5){
     // Heavy cotton, folded many times over, and filthy.
     float visible=1.-smoothstep(.002,.012,footprint);

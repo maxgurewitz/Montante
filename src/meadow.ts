@@ -2,6 +2,7 @@ import * as T from "three";
 import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./blossoms";
 import type { FigureShadows } from "./shadows";
 import type { BloodPigment } from "./enemyWounds";
+import { springAt } from "./season";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { meadowDensity, noise, stalkHeight } from "./soil";
@@ -145,7 +146,7 @@ export class MeadowGrid {
   private retained?:Map<string,Roots>;
   constructor(private seed:number,private readonly site:Site) {}
 
-  // In spring the stands are in flower instead of in seed.
+  // Give the stalks the flowers that they open in spring.
   flowers=false;
   wear(flowers:boolean){
     if(flowers===this.flowers)return;
@@ -312,7 +313,7 @@ export class MeadowGrid {
 
   // Something heavy comes down and knocks the flowers off their stalks here.
   strip(at:T.Vector3,radius:number,stripped:Flower[]){
-    if(!this.flowers)return;
+    if(!this.flowers || springAt(at.x,at.z)<.5)return;
     this.within(at.x,at.z,radius,({plant,track,bloom},i,_dx,_dz,d2)=>{
       const height=plant.getZ(i);
       if(!bloom.getW(i) || track.getW(i)<.9*height || plant.getW(i)*9.7%1<smooth(Math.sqrt(d2)/radius,.6,1))return;
@@ -346,10 +347,10 @@ export class MeadowGrid {
       const ear=plant.getZ(i)*.95;
       if(before>=ear && height<ear){
         const x=plant.getX(i),z=plant.getY(i);
-        const flower=this.flowers && tile.bloom.getW(i)>0;
+        const spring=this.flowers && springAt(x,z)>.5, flower=spring && tile.bloom.getW(i)>0;
         // A cut spike drops where it stood.
         if(flower)clippings.emit(x,y+groundY,z,tx*thrust*.25,tz*thrust*.25,now,true,readFlower(tile.bloom,i,tint));
-        else if(!this.flowers)clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
+        else if(!spring)clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
         if(before-height>.37)clippings.emit(x,y+groundY,z,tx*thrust*.73,tz*thrust*.73,now,false);
         severed++;
       }else if(before<ear && before-height>.035)severed++;

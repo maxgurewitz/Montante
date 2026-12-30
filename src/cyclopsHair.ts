@@ -15,7 +15,7 @@ const { sin, cos, abs, exp, max, hypot, sign } = Math;
 // Where his hair swings: his upper back, lower back, either armpit, belly
 // and either thigh.
 export const hairPlaces: readonly (readonly [number, number, number])[] = [[0, 3.75, -.70], [0, 2.85, -.60], [1.15, 3.15, 0], [-1.15, 3.15, 0], [0, 2.75, 1.05], [.36, 1.5, 0], [-.36, 1.5, 0]];
-const segments = 6;
+const segments = 4;
 
 let seed = 1;
 const chance = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ seed >>> 15, seed | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -216,7 +216,7 @@ export class CyclopsHair {
     const viewport = new T.Vector4(), at = new T.Vector3(), eye = new T.Vector3(), { geometry } = this.mesh;
     this.mesh.onBeforeRender = (renderer, _scene, camera) => {
       material.uniforms.viewportHeight.value = renderer.getCurrentViewport(viewport).w;
-      const away = at.setFromMatrixPosition(this.mesh.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = Math.min(1, Math.max(.22, fullHair / away));
+      const away = at.setFromMatrixPosition(this.mesh.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = Math.min(1, Math.max(.12, (fullHair / away) ** 1.6));
       geometry.instanceCount = Math.ceil(geometry.userData.hairs * kept);
       material.uniforms.thicker.value = 1 / kept;
     };

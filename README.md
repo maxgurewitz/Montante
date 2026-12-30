@@ -211,17 +211,17 @@ The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. In the seasons fixture each patch of grass is laid out once for the whole year, with its flowers, the extra growth of summer and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
 
-Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
+Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
 
-In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. **Next season** sends the coming or going of winter out over the land from where you stand, and the slider beside the button holds it at any moment. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
+In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
-Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. So far it has three entries. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
+Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
 
 ### Adding to the encyclopedia
 
@@ -235,7 +235,7 @@ The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` h
     yield { move, leap: true }
     yield { move, aim, attack: true }
   },
-  missing: seen => !seen.slammed ? "no slam" : undefined,   // a take without it is refused
+  missing: seen => needs(seen, ["slam"], 1),   // a take without it is refused
 }
 ```
 
@@ -246,7 +246,7 @@ node tools/encyclopedia/record.mjs --check              # play every scene both 
 node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
 ```
 
-Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear some minutes after the game. If a take fails, the workflow run fails and the last good recording stays.
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films an entry when it is new or its scene has changed, and once a day whatever the game has outgrown. Then it publishes the site once more. Run the workflow by hand to refresh every outdated recording at once. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 

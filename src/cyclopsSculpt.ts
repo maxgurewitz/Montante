@@ -7,7 +7,8 @@ import { Sculpt, type TubeRing } from "./enemySurface";
 import { forearmRoll } from "./cyclopsPosture";
 import { prepareSkinCells } from "./skinCells";
 import { skinOf } from "./skeleton";
-import { cloud, type Splat } from "./splats";
+import { SkinJoints, skinSurfaces, slotOf } from "./solidSkin";
+import { cloud, splatGeometry, splatMesh, type Splat } from "./splats";
 
 // What the Mistaken Cyclops looks like, in metres. He faces +Z, his left is +X,
 // and every limb hangs down from its joint. cyclopsBody.ts has the shape of his
@@ -297,19 +298,21 @@ function skull(s:Carving) {
 const numbered=<K extends string>(name:K,count:number,shape:(s:Carving,i:number)=>void)=>
   Object.fromEntries(Array.from({length:count},(_,i)=>[name+i,(s:Carving)=>shape(s,i)])) as Record<`${K}${number}`,(s:Carving)=>void>;
 const shapes:Record<string,(s:Carving)=>void>={
-  hips:belt,chest:s=>{nipples(s);core(s,[.74,.02,-.04],[.32,.44,.36]);core(s,[-.74,.02,-.04],[.32,.44,.36]);},upperArm:s=>core(s,[0,-.22,0],[.25,.40,.27]),thigh:s=>core(s,[0,-.05,0],[.32,.34,.34]),head:insideHead,jaw:insideJaw,tusks,skull,eye,upperLid:s=>lid(s,1),lowerLid:s=>lid(s,-1),ear,
+  hips:belt,chest:nipples,head:insideHead,jaw:insideJaw,tusks,skull,eye,upperLid:s=>lid(s,1),lowerLid:s=>lid(s,-1),ear,
   [`trunk${cyclopsLimbs.trunkLinks-1}`]:trunkTip,fingertips:fingernails,thumb:thumbnail,foot:toenails,
   ...numbered("tail",cyclopsLimbs.tailLinks,tail),panel,cords,
 };
 export type CyclopsPart=string;
 
 // Each part is carved once. The rules measure the same skin that is drawn.
-const templates=new Map<string,T.Mesh>();
+// `node` is what the screen hangs from the joint, and `node.children` whatever
+// is not hide.
+const templates=new Map<string,{skin:T.BufferGeometry;node:T.Mesh}>();
 const keyOf=(name:CyclopsPart,side:number)=>side<0 ? name+"-right" : name;
 function template(name:CyclopsPart,side:number) {
   const key=keyOf(name,side);
-  let mesh=templates.get(key);
-  if(mesh)return mesh;
+  const known=templates.get(key);
+  if(known)return known;
   const sculpt=new Carving();
   shapes[name]?.(sculpt);
   // The other side is a mirror image. Reflect the samples and not the mesh.
@@ -318,14 +321,36 @@ function template(name:CyclopsPart,side:number) {
     const {q}=splat;
     if(q)splat.q=new T.Quaternion(q.x,-q.y,-q.z,q.w);
   }
-  if(bindOf(key))fleshOf(sculpt,key);
-  const {splats}=sculpt;
-  mesh=cloud(splats,false,true);
-  mesh.name="cyclops-"+key;
+  const loose=sculpt.splats.slice(), hide=skinSurfaces(pigment).get(key);
+  if(hide)fleshOf(sculpt,key);
+  const {splats}=sculpt, skin=splatGeometry(splats);
+  prepareSkinCells(skin);
+  const extra=loose.length ? splatPart(name,key,loose) : undefined;
+  let node=extra;
+  if(hide) {
+    prepareSkinCells(hide);
+    node=splatMesh(hide,true);
+    const material=node.material as T.ShaderMaterial;
+    if(name==="head"||name==="jaw"||name==="neck")material.side=T.DoubleSide;
+    Object.assign(material.defines,{CYCLOPS_HIDE:1,SOLID_SKIN:1,...name.startsWith("trunk") && {CYCLOPS_TRUNK:1}});
+    material.transparent=false;
+    if(extra)node.add(extra);
+    // His shadow needs far fewer of them.
+    const thin=8, wide=Math.sqrt(thin)*1.05;
+    node.userData.shadow=splatGeometry([...loose,...splats.slice(loose.length).filter((_,i)=>i%thin===0).map(s=>({...s,s:[s.s[0]*wide,s.s[1]*wide,s.s[2]*wide] as Point}))]);
+  }
+  node!.name="cyclops-"+key;
+  const made={skin,node:node!};
+  templates.set(key,made);
+  return made;
+}
+// Whatever is not hide: cloth, horn, his eye, and what is inside him.
+function splatPart(name:CyclopsPart,key:string,splats:Hide[]) {
+  const mesh=cloud(splats,false,true);
   // Where each sample was on him before he moved, and which other joint pulls it.
   const at=bindOf(key), spot=new T.Vector3(), undo=new T.Quaternion(), turned=new T.Quaternion();
   const add=(name:string,size:number,value:(s:Hide)=>readonly number[])=>
-    mesh!.geometry.setAttribute(name,new T.InstancedBufferAttribute(Float32Array.from(splats.flatMap(s=>value(s) as number[])),size));
+    mesh.geometry.setAttribute(name,new T.InstancedBufferAttribute(Float32Array.from(splats.flatMap(s=>value(s) as number[])),size));
   add("hideAt",4,({hide,p})=>hide ?? (at ? [...spot.fromArray(p).applyQuaternion(at.turn).add(at.at).toArray(),1] : [p[0]+3.7*key.length,p[1],p[2],1]));
   // How fast that pull changes across the sample, along either side of it.
   add("jointFollow",4,({follow,q})=>{
@@ -337,39 +362,49 @@ function template(name:CyclopsPart,side:number) {
   });
   const {defines}=mesh.material as T.ShaderMaterial;
   defines.CYCLOPS_HIDE=1;
-  if(name.startsWith("trunk"))defines.CYCLOPS_TRUNK=1;
+  mesh.name="cyclops-"+key;
   if(name==="eye")defines.CYCLOPS_EYE=1;
-  prepareSkinCells(mesh.geometry);
-  templates.set(key,mesh);
   return mesh;
 }
-export const cyclopsSkin=(name:CyclopsPart,side=1)=>skinOf(template(name,side).geometry);
+export const cyclopsSkin=(name:CyclopsPart,side=1)=>skinOf(template(name,side).skin);
 
+const unbent=()=>({jointTurns:{value:Array.from({length:4},()=>new T.Vector4(0,0,0,1))},jointPivots:{value:Array.from({length:4},()=>new T.Vector3())}});
 export class CyclopsSculpt {
   readonly root=new T.Group();
   readonly bones:{node:T.Mesh}[]=[];
   private readonly materials:T.ShaderMaterial[]=[];
-  private readonly joints=new Map<string,{node:T.Mesh;turns:T.Vector4[];roll:{value:number}}>();
+  private readonly joints=new Map<string,{node:T.Mesh;turns:T.Vector4[];roll:{value:number};uniforms:Record<string,T.IUniform>}>();
   private readonly hair:CyclopsHair[]=[];
   // The wear of time, on everything that isn't bone.
   readonly decay={value:0};
   readonly eye={cyclopsGaze:{value:new T.Vector4(0,0,1,.38)},cyclopsSight:{value:new T.Vector2(1,0)}};
 
+  // Where every joint is, for his hide, and how his fat hangs from them.
+  private readonly palette=new SkinJoints();
+  private readonly soft={softAt:{value:Array.from({length:7},()=>new T.Vector4(0,-99,0,1))},softSway:{value:Array.from({length:7},()=>new T.Vector3())}};
+  private readonly carriers=new Map<string,T.Object3D>();
+
   part(name:CyclopsPart,side=1) {
-    const key=keyOf(name,side), node=template(name,side).clone(), source=node.material as T.ShaderMaterial, material=source.clone();
-    material.uniforms={...source.uniforms,...hideUniforms()};
-    const bind=bindOf(key), turns=Array.from({length:4},()=>new T.Vector4(0,0,0,1)), pivots=Array.from({length:4},()=>new T.Vector3());
+    const key=keyOf(name,side), {node:first}=template(name,side), node=first.clone(), bind=bindOf(key);
+    // A clone only has a copy in words of this.
+    node.userData=first.userData;
+    const {jointTurns,jointPivots}=unbent(), turns=jointTurns.value, pivots=jointPivots.value;
     childrenOf[key]?.forEach((child,i)=>pivots[i+1].copy(bindOf(child).at).sub(bind.at).applyQuaternion(bind.turn.clone().invert()));
-    material.uniforms.jointTurns={value:turns};
-    material.uniforms.jointPivots={value:pivots};
-    material.uniforms.hideTurn={value:bind ? bind.turn : still};
-    const roll=material.uniforms.forearmRoll={value:0};
-    if(name==="forearm")material.defines.ROLLING_FOREARM=1;
-    if(bind)this.joints.set(key,{node,turns,roll});
-    if(name!=="skull" && name!=="tusks")material.uniforms.decay=this.decay;
-    if(name==="eye")Object.assign(material.uniforms,this.eye);
-    node.material=material;
-    this.materials.push(material);
+    const bent={jointTurns,jointPivots,hideTurn:{value:bind ? bind.turn : still},forearmRoll:{value:0}};
+    // What hangs from another joint comes later, so these are all this part's own.
+    for(const mesh of [node,...node.children] as T.Mesh[]) {
+      const source=mesh.material as T.ShaderMaterial, material=source.clone();
+      material.uniforms={...source.uniforms,...hideUniforms(),...bent};
+      if(material.defines.SOLID_SKIN)Object.assign(material.uniforms,this.soft,{skinJoints:{value:this.palette.texture},ownJoint:{value:slotOf(key)}});
+      if(name!=="skull" && name!=="tusks")material.uniforms.decay=this.decay;
+      if(name==="eye")Object.assign(material.uniforms,this.eye);
+      mesh.material=material;
+      this.materials.push(material);
+    }
+    if(bind) {
+      this.joints.set(key,{node,turns,roll:bent.forearmRoll,uniforms:bent});
+      this.carriers.set(key,node);
+    }
     this.bones.push({node});
     this.root.add(node);
     return node;
@@ -398,25 +433,37 @@ export class CyclopsSculpt {
       turns[0].set(undone.x,undone.y,undone.z,undone.w);
     }
   }
+  // Once every joint is where it belongs in the world.
+  lay() { this.palette.read(this.carriers); }
   // Grow the hair of one part, on the mesh that wears its skin.
   hairOn(node:T.Mesh,part:string) {
-    const hair=new CyclopsHair(part,(node.material as T.ShaderMaterial).uniforms,this.decay,cyclopsLimbs.tailLink);
+    const hair=new CyclopsHair(part,this.joints.get(part)?.uniforms ?? unbent(),this.decay,cyclopsLimbs.tailLink);
     node.add(hair.mesh);
     this.hair.push(hair);
     return hair;
   }
-  // Let this part's skin swing. Each spring has a middle and a reach.
-  loosen(node:T.Mesh,at:readonly T.Vector4[],by:readonly T.Vector3[]) {
-    const material=node.material as T.ShaderMaterial;
-    material.defines.LOOSE_FLESH=1;
-    material.uniforms.fleshAt={value:at};
-    material.uniforms.fleshSway={value:by};
+  // Fat that swings: the middle of each place and how far it reaches, as he was
+  // modelled, and how far it has swung in the world.
+  soften(at:readonly T.Vector4[],by:readonly T.Vector3[]){this.soft.softAt.value=[...at];this.soft.softSway.value=[...by];}
+  // The same in the frame of one joint, for the hair and the cloth on it.
+  loosen(part:string,at:readonly T.Vector4[],by:readonly T.Vector3[]) {
+    const {node,uniforms}=this.joints.get(part)!;
+    Object.assign(uniforms,{fleshAt:{value:at},fleshSway:{value:by}});
+    for(const {material} of node.children as T.Mesh<T.BufferGeometry,T.ShaderMaterial>[]) if(material?.defines?.CYCLOPS_HIDE) {
+      material.defines.LOOSE_FLESH=1;
+      Object.assign(material.uniforms,uniforms);
+    }
   }
   dispose() {
     this.root.removeFromParent();
     for(const material of this.materials)material.dispose();
     for(const hair of this.hair)hair.dispose();
     CyclopsHair.forget();
-    for(const mesh of templates.values()){mesh.geometry.dispose();(mesh.material as T.Material).dispose();}
+this.palette.texture.dispose();
+    for(const {node} of templates.values())for(const mesh of [node,...node.children] as T.Mesh[]) {
+      mesh.geometry.dispose();
+      (mesh.material as T.Material).dispose();
+      mesh.userData.shadow?.dispose();
+    }
   }
 }

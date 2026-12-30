@@ -10,6 +10,7 @@ import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
+import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader, yearShader } from "./season";
@@ -84,6 +85,9 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
+#ifdef SOLID_SKIN
+${solidSkinShader}
+#else
 #ifdef LIFT_OCCUPANT
 uniform mat4 worldToLift;
 flat varying float cabinLight;
@@ -109,6 +113,7 @@ flat varying vec4 treeExposure;
 #endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
+flat varying vec3 crownYear;    // spring, summer and autumn in this crown
 flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
 #endif
 #ifdef TREE_SHED
@@ -479,11 +484,14 @@ void main() {
   #ifdef TREE_BOTANY
     botany=treeSurface;
     treeWinter=vec2(0.);
+    // One leaf turns before another. A fallen one goes by where it is.
+    float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
+    if(yearTurn.w>0. || dot(yearTo,vec4(1.))>0.)yearAt(modelMatrix[3].x!=0. ? modelMatrix[3].xz : center.xz,botany.w<0. ? .5*one : 0.);
+    crownYear=yearLook.xyz;
     if(botany.w<0. && yearLook.x+yearLook.y+yearLook.z>0.) {
       // Young leaves in spring, a few trees in blossom. The crowns fill out in
       // summer and have begun to thin in autumn.
       float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
-      float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
       botany.y=yearLook.x*step(tree,.24);
       size*=1.-.24*yearLook.x*(1.-botany.y)+.26*yearLook.y;
       // A falling leaf moves, and belongs to no tree.
@@ -887,6 +895,7 @@ void main() {
     }
   #endif
 }
+#endif
 `;
 
 export const skyReflectionShader = `${daylightShader}
@@ -971,24 +980,34 @@ flat varying float cabinLight;
 #ifdef CHIMERA_RAM
 flat varying vec3 ramSample;
 #endif
+#ifdef SOLID_SKIN
+${solidVaryings}
+vec2 cameraSlope;
+const mat3 inverseAxes=mat3(1.);
+#else
 varying vec3 localPlane;
 varying vec3 localRay;
 varying mat3 inverseAxes;
-varying vec3 baseColor;
 varying vec2 cameraSlope;
+#endif
+varying vec3 baseColor;
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
 uniform sampler2D steelFinish;
 flat varying vec3 bend, cutEdge;
 #endif
 flat varying vec2 materialFinish;
+#ifndef SOLID_SKIN
 flat varying vec3 splatCenter;
+#endif
 #ifdef REWARD_SURFACE
 flat varying vec3 textile;
 #endif
+#ifndef SOLID_SKIN
 flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
 varying float centerDepth;
+#endif
 #ifdef REWARD_SURFACE
 uniform sampler2D rewardAtlas,tailorAtlas;
 #endif
@@ -1011,7 +1030,7 @@ flat varying vec4 treeExposure;
 uniform sampler2D barkScan, leafScan;
 uniform float snowPowder;
 flat varying vec4 botany;
-uniform vec4 yearLook;
+flat varying vec3 crownYear;
 flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;
@@ -1190,6 +1209,12 @@ uniform float arrowVisibility;
 #endif
 
 void main() {
+  #ifdef SOLID_SKIN
+  // A closed surface, which the card has cut into triangles already.
+  cameraSlope=viewAt.xy/-viewAt.z;
+  float depth=-viewAt.z, rr=0., opacity=1.;
+  vec3 unitSurface=vec3(0.,0.,1.), surface=splatCenter, normal=normalize(viewNormal);
+  #else
   // In unit-covariance coordinates, the squared distance of closest
   // approach is the Mahalanobis distance of this viewing ray.
   float dd = dot(localRay, localRay);
@@ -1258,11 +1283,12 @@ void main() {
     normal=normalize(transpose(inverseAxes)*(curved*splatRadii));
   }
   #endif
-  vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
-  vec3 key = daylight.direction;
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #endif
+  vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
+  vec3 key = daylight.direction;
   #ifdef FITTED_STEEL
     if(cutEdge.x!=0.){
       vec2 d=splatRadii.xy*unitSurface.xy;
@@ -2312,7 +2338,8 @@ void main() {
     lit+=diffusePigment*(haloIrradiance(companion.halo,companion.bend,beneath.xz-companion.halo.xy,beneath.y)
       +beaconIrradiance(companion.beacon,companion.course,beneath.xz-companion.beacon.xy,beneath.y));
   }
-  #ifndef FLAT_DEPTH
+  // Whatever writes a depth of its own can't be skipped behind something else.
+  #if !defined(SOLID_SKIN) && !defined(FLAT_DEPTH)
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;
