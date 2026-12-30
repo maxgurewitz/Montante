@@ -20,16 +20,18 @@ export interface HoundScene {
   // How far away its fighter is, how fast they go, and what is left of them.
   apart: number; pace: number; health: number;
   downed: boolean; over: boolean;
+  // It has just bitten somebody.
+  bitten: boolean;
   // Whether anybody it would bite is close, and whether the field is won.
   danger: boolean; won: boolean;
   wet: boolean;
   // The keeper has laid out his gifts.
   gifts: boolean;
 }
-export interface HoundPose { act?: HoundAct; age: number; weight: number; sad: number; alert: number; lie: number; pant: number; joy: number }
+export interface HoundPose { act?: HoundAct; age: number; weight: number; sad: number; alert: number; lie: number; pant: number; joy: number; wag: number }
 
 export class HoundMood {
-  readonly pose: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0 };
+  readonly pose: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0, wag: 0 };
   // How long it has been left in peace.
   rest = 0;
   private act?: HoundAct;
@@ -43,6 +45,13 @@ export class HoundMood {
   private sat = false;
   private last?: HoundScene;
   private glee = 0;
+  // How long it stays proud of a bite.
+  private proud = 0;
+  // And of a field that is won.
+  private happy = 0;
+  // Left to itself the tail stirs for a moment, now and then.
+  private stir = 0;
+  private calm = 2;
   private tension = 0;
   private boredom = 3;
   private readonly wait = new Map<string, number>();
@@ -96,7 +105,9 @@ export class HoundMood {
     this.tension = danger ? 1.5 : Math.max(0, this.tension - dt);
     this.glee = Math.max(0, this.glee - dt);
     if (scene.wet) this.soaked = true;
-    if (last && scene.won && !last.won) this.glee = 9;
+    if (last && scene.won && !last.won) { this.glee = 9; this.happy = 7; }
+    this.happy = danger ? 0 : Math.max(0, this.happy - dt);
+    this.proud = last && scene.bitten && !last.bitten ? 3 : Math.max(0, this.proud - dt);
     if (last && !downed && !over && scene.health < last.health - 4 && this.often("fret", 3.5)) this.say("whine", .9);
     // Sometimes once is not enough. The first comes with the hunt itself.
     if (last && state === "hunt" && last.state !== "hunt" && this.random() < .35) {
@@ -126,7 +137,31 @@ export class HoundMood {
     pose.lie = ease(pose.lie, !this.act && !scene.petted && !scene.wet && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
     pose.pant = ease(pose.pant, (this.winded > 1 || scene.petted) && !danger && still ? 1 : 0, 6);
     pose.joy = ease(pose.joy, this.glee > 0 || scene.collaring || scene.petted ? 1 : 0, 6);
+    const wag = this.wagging(dt, scene);
+    // It is quick to be glad and slow to get over it.
+    pose.wag = ease(pose.wag, wag, wag > pose.wag ? 9 : 2.2);
     if (pose.weight < .02 && !this.act) pose.act = undefined;
+  }
+  // How hard its tail goes, from not at all to with the whole hind end.
+  private wagging(dt: number, { state, speed, pace, apart, danger, health, downed, over, petted, collaring }: HoundScene) {
+    if (downed || over) return 0;
+    if (state === "leap") return .1;
+    if (petted || this.proud > 0) return 1;
+    if (this.happy > 0) return .9;
+    if (!danger && (this.act === "bow" || this.act === "chase")) return .95;
+    // Stiff and barely moving while it watches somebody.
+    if (state === "hunt" || this.tension > 0) return .1;
+    if (collaring) return .85;
+    if (health < 25) return .08;
+    if (this.act === "beg") return .7;
+    if (state === "pet" || state === "come") return .65;
+    if (this.act === "tilt") return .45;
+    // They come over to it.
+    if (speed < .5 && pace > .4 && apart < 3) return .55;
+    if (speed > .5) return .32;
+    if (this.stir > 0) this.stir -= dt;
+    else if ((this.calm -= dt) < 0) { this.stir = .8 + 1.2 * this.random(); this.calm = 3 + 4 * this.random(); }
+    return this.stir > 0 ? .42 : this.rest > 22 ? 0 : .07;
   }
   private fret(over: boolean, still: boolean) {
     if (this.act && this.act !== "howl") this.stop();

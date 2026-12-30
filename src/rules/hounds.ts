@@ -357,6 +357,9 @@ function leap(f: Entity, dt: number) {
   fx.houndLands(f, at, velocity.length());
 }
 
+// It has just had somebody between its teeth. After a miss it is ready again much sooner.
+export const biteLanded = (f: Entity) => !!Hound.bitten[f] && Hound.readyAt[f] - now > (biteSeconds + missSeconds) / 2;
+
 const jaws = new Vector3(), reach = { scale: 1, radius: .95, staggerRadius: .95 };
 function bite(f: Entity) {
   const prey = Hound.prey[f], at = Hound.at.at(f), yaw = Hound.yaw[f];
