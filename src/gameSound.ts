@@ -1008,16 +1008,17 @@ export class GameSound {
     const [start,duration]=takes[take], {gain,group}=houndLevels[noise];
     this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(.96+.08*Math.random()));
   }
-  // One small foot comes down. The front feet carry more of a dog.
+  // A small foot comes down, or two at once. The front feet carry more of a dog.
   paw(at:Point,front:boolean,pace:number) {
     if(!this.active || this.muted)return;
     const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
-    const weight=(front ? 1 : .74)*(.55+.45*Math.min(1,pace/7))*(.82+.36*Math.random());
+    const weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
     const under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
     const {click,rate}=ice ? {click:1.1,rate:1.05} : pawGround[under];
     if(click*ground>.08)this.hound("claw",at,weight*click*ground,rate);
-    // Its soles are the boots' recordings, small and quick.
-    if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .11 : .07)*weight*ground,1.7+.3*Math.random());
+    // Its soles are the boots' recordings, small and quick. They are let in where
+    // the sole meets the ground, so that it is one tap with the nails.
+    if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .13 : .10)*weight*ground,1.7+.3*Math.random(),0,{elapsed:.016});
     if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
   }
   // Its jaws clap shut on somebody, and it growls through its teeth.
