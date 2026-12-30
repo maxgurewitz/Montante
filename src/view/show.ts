@@ -79,7 +79,7 @@ export class Show implements Screen {
     this.lifts.prepareGhost();
     return this.views[1];
   }
-  // Everyone rides with the short cape, or nobody does.
+  // Everyone wears the riding cape, or nobody does.
   ride(on: boolean) { for (const view of this.views) view.riding = on; }
   // This player's own fighter, once the game has them.
   get me(): Entity | undefined { return this.present(this.seat); }

@@ -113,7 +113,8 @@ export class CapeHang implements Drape {
             const least = .098 + .030 * smoothstep(-local.y, .05, .4);
             if (over && local.z < least) p.copy(local.setZ(lerp(local.z, least, over))).applyMatrix4(node.matrixWorld);
           }
-          p.y = Math.max(p.y, groundY + .035);
+          // Lying on the ground, its folds need room as well.
+          p.y = Math.max(p.y, groundY + .035 + .055 * smoothstep(lower, 0, .4));
           // A limb moves the cloth aside, but doesn't throw it.
           prev[i].add(touched.subVectors(p, touched).multiplyScalar(.85));
         }

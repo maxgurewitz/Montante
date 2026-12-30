@@ -20,7 +20,7 @@ export interface Fixture {
   repeats?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
-  // The fighter rides with a cape on one shoulder in place of the cloak.
+  // The riding cape is looked at from near by, beside the old cloak.
   cape?: true;
   stand?: readonly [x: number, z: number];
   // Only reached by its address.
