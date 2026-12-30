@@ -19,16 +19,16 @@ const tints = {
 export const fairyTint = (amber: boolean) => tints[amber ? "amber" : "blue"];
 
 // A fairy keeping watch over the fallen bends her light into a halo, the way
-// ice crystals ring the moon. A partner inside it feeds the light, which draws
-// in and comes to a focus on the body.
+// ice crystals ring the moon. A partner inside it feeds the light, which runs
+// round the dimmed ring clockwise, from the top of the picture, until it closes.
 export class Vigil {
   update(dt: number, down: boolean, at: Vector3, revival: number, amber: boolean) {
     const { halo, bend } = fairyLight.value;
     halo.z = MathUtils.damp(halo.z, down ? 1 : 0, down ? 2.6 : 3.4, dt);
     if (halo.z < .004) halo.z = 0;
     bend.w += dt;
-    // On waking, the gathered light rushes back out as it fades.
-    if (!down) { halo.w = MathUtils.damp(halo.w, 0, 9, dt); return; }
+    // On waking, the ring is whole, and flares as it fades.
+    if (!down) { if (halo.w > .95) halo.w = 1; return; }
     halo.x = at.x; halo.y = at.z; halo.w = revival;
     [bend.x, bend.y, bend.z] = fairyTint(amber).bent;
   }
@@ -110,15 +110,24 @@ vec3 haloIrradiance(vec4 halo, vec4 bend, vec2 from, float height) {
   float a=atan(from.y,from.x), t=bend.w;
   float wander=1.+.016*sin(3.*a+.9*t)+.011*sin(5.*a-1.3*t);
   float shimmer=.80+.13*sin(2.*a-.55*t)+.10*sin(7.*a+1.1*t)*sin(3.*a-.7*t);
-  float gather=halo.w*halo.w*(3.-2.*halo.w);
+  // How far round this is, as the player sees it, and how far the light has come.
+  vec2 right=normalize(vec2(viewMatrix[0][0],viewMatrix[2][0])+vec2(1e-5,0.));
+  vec2 ahead=vec2(right.y,-right.x);
+  float turn=fract(atan(dot(from,right),dot(from,ahead))/6.2831853+1.), done=clamp(halo.w,0.,1.);
+  float soft=.012/max(.3,r), closed=smoothstep(.985,1.,done);
+  float full=max(closed,(1.-smoothstep(done-soft,done+soft,turn))*smoothstep(0.,.02,done));
   vec3 rim=haloBand(r,${haloRadius.toFixed(2)}*wander,.10,.40)*shimmer;
-  // The gathering light is a caustic: narrower and brighter as it closes in.
-  float reach=mix(${haloRadius.toFixed(2)},.34,gather);
-  vec3 focus=haloBand(r,reach*wander,mix(.12,.30,gather),mix(.24,.34,gather));
-  float pool=exp(-r*r/mix(2.6,.55,gather));
+  vec3 lane=haloBand(r,${haloRadius.toFixed(2)}*wander,.21,.27);
+  // The end that is still running burns brightest.
+  float gap=6.2831853*r*min(abs(turn-done),1.-abs(turn-done));
+  vec3 head=exp(-gap*gap/.045)*haloBand(r,${haloRadius.toFixed(2)},.24,.26)*smoothstep(.0,.03,done)*(1.-closed);
+  float pool=exp(-r*r/2.6), within=1.-smoothstep(1.55,1.95,r);
   // Sunlight would drown a glow that is plain to see at night.
   float sun=dot(daylight.direct,vec3(.3,.5,.2));
-  vec3 light=rim*(1.75-.25*gather)*(1.+.62*sun)+focus*smoothstep(0.,.08,halo.w)*(1.1+1.9*gather)+pool*(.16+.95*gather*gather);
+  // Untouched, the ring is as bright as ever. Once it fills, the rest of it dims.
+  float waiting=mix(1.75,.55,smoothstep(0.,.06,done));
+  vec3 light=(rim*waiting*(1.-full)+lane*full*(3.1+1.3*closed)+head*4.6)*(1.+.62*sun)
+    +within*full*(.34+.30*closed)*(1.+.8*sun)+pool*(.16+.45*done*done);
   return bend.rgb*light*halo.z*(1.-smoothstep(.35,1.7,height));
 }
 // One bowed band, like an arc of ice light around the sun. Its crest leans the

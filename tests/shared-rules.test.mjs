@@ -11,7 +11,7 @@ before(async () => {
 });
 after(() => r.close());
 
-const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point"];
+const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point", "dog-collar"];
 const heard = [];
 function lay(plan) {
   const game = new r.Game().enter();
@@ -41,6 +41,7 @@ test("a game goes the same way alone, among other games, and after any number of
     { seed: 7 }, { seed: 21, players: 2 }, { seed: 8, players: 2, companion: true },
     { seed: 9, players: 2, companion: true, fixture: "chimera", gifts: everything },
     { seed: 10, fixture: "centipede", gifts: ["wheellock", "berserker-armbands"] },
+    { seed: 11, players: 2, companion: true, fixture: "cyclops", gifts: ["wheellock", "cinder-bombs", "gale-gloves"] },
     { seed: 12, fixture: "grafted-whirlwind" }, { seed: 13, fixture: "jackal" }, { seed: 15, fixture: "monkey", study: { alone: true }, gifts: ["cinder-bombs"], vulture: true },
   ];
   const runs = plans.map((plan, n) => {
@@ -175,7 +176,7 @@ test("a downed fighter gets up when the partner stands close", () => {
   assert.ok(r.Downed.revival[a] > .3);
   play(game, 2.4);
   assert.ok(!r.Downed.has(a) && r.isStanding(a));
-  assert.equal(r.healthOf(a), 40);
+  assert.equal(r.healthOf(a), 67);
   assert.equal(cues("revived").length, 1);
   // Once both are down, nobody can help.
   r.Runner.invincibleUntil[a] = r.Runner.invincibleUntil[b] = 0;

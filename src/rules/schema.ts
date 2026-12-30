@@ -6,6 +6,7 @@ import { fixtureIds } from "./fixtures";
 import { hangingHead, serpentSpine } from "../chimeraDynamics";
 import { chimeraImpact } from "../chimeraImpact";
 import { lionContact, lionMoves } from "../chimeraSweep";
+import { cyclopsPosture } from "../cyclopsPosture";
 import { chimeraLeap, chimeraTactics } from "../chimeraTactics";
 import { fairyRefill } from "../fairyRefill";
 import { heavyStumble } from "../heavyAttack";
@@ -42,6 +43,7 @@ export const heads = kind(3);
 export const crawlers = kind(8);
 export const fighters = kind(2);
 export const enemies = kind(12);
+export const cyclopes = kind(1);
 export const grizzlies = kind(1);
 export const chimeras = kind(1);
 export const centipedes = kind(1);
@@ -53,6 +55,7 @@ export const drops = kind(120);
 export const streams = kind(4);
 
 export const arena = nth(arenas, 0);
+export const cyclops = nth(cyclopes, 0);
 export const chimera = nth(chimeras, 0);
 export const centipede = nth(centipedes, 0);
 export const grizzly = nth(grizzlies, 0);
@@ -77,7 +80,7 @@ export const Luck = component("Luck", group({ state: int() }), across(arenas, ch
 // ---- The arena
 export const Clock = component("Clock", group({ tick: int() }), arenas);
 
-export const bossKinds = ["chimera", "centipede", "grizzly"] as const;
+export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
 export type BossKind = typeof bossKinds[number];
 export const Run = component("Run", group({
   seed: int(), players: tiny(1),
@@ -211,6 +214,9 @@ export const Fallen = component("Fallen", group({ at: num() }), fighters);
 export const Away = component("Away", group({ since: num() }), fighters);
 export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
 
+// Shut in the fist of the Cyclops. Three strokes open it.
+export const Held = component("Held", group({ strokes: tiny(), readyAt: num() }), fighters);
+
 // ---- A fighter: gifts
 export { giftIds, type GiftId } from "../keeperVisit";
 export const Belongings = component("Belongings", group({ gifts: names(...giftIds) }), fighters);
@@ -219,6 +225,13 @@ export const Whirling = component("Whirling", group(whirlwind), fighters);
 export const Rage = component("Rage", group(berserkerArmbands), fighters);
 export const BombBelt = component("BombBelt", group({ readyAt: num(-Infinity), thrownAt: num(-Infinity) }), fighters);
 export const BombCast = component("BombCast", group({ elapsed: num(), windup: num(), heading: num(), released: flag() }), fighters);
+// The hound that answers to the collar. Nobody can hurt it, so it has no health
+// and is no entity of its own.
+export const Hound = component("Hound", group({
+  at: vec3(), velocity: vec2(), yaw: num(), state: name("heel", "hunt", "leap", "come", "leave"),
+  // How far a leap has come, or how long it has been on its way or waiting, at whom, and whether the jaws have shut.
+  age: num(), waited: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+}), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({
   drawAt: num(Infinity), anchor: num(), slack: num(), sampledAt: num(), yaw: num(), released: flag(),
@@ -241,6 +254,13 @@ export const OwedGift = component("OwedGift", group({ at: vec3() }), fighters);
 export const Companion = component("Companion", group({
   heading: num(), x: num(), z: num(), flank: sign(), flankFor: num(), rest: num(), judged: entity(), dodges: flag(),
   evading: num(), dawdle: num(),
+  // With gifts in hand. The leap button is held, a crowd has been close for
+  // this long, and this much longer to turn their back leap toward a group.
+  hold: flag(), crowded: num(), bracing: num(),
+  // A leap that is meant to come down on somebody, and the wait for the next.
+  plunging: flag(), plungeIn: num(),
+  // Where the pistol points, how far off their eye is, and the wait to draw again.
+  aim: num(), waver: num(), drawIn: num(),
 }), fighters);
 
 // ---- An enemy
@@ -393,6 +413,30 @@ export const Ring = component("Ring", group({
   // The arm on the right, then the one on the left.
   arms: fixed(group({ present: flag(true), planted: flag(), initialized: flag(), palm: vec3(), start: vec3() }), 2),
 }), rings);
+
+// ---- The Mistaken Cyclops
+export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede"] as const;
+export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "dying"] as const;
+export const Cyclops = component("Cyclops", group({
+  // `strength` is the share of his full health and damage that he came with.
+  left: num(), strength: num(1), time: num(),
+  state: name(...cyclopsStates), age: num(), move: name(...cyclopsMoves),
+  // What he did last, and how many times running.
+  last: maybeName(...cyclopsMoves), streak: tiny(), rest: num(),
+  // The hand he reaches with, or the side that his trunk swings from.
+  arm: which(), aim: vec3(), from: vec3(), launchYaw: num(), pace: num(),
+  // Each fighter is struck once by one attack.
+  struck: members(fighters.size),
+  // Half of his blood costs him his eye. After that he only knows what he hears.
+  blind: flag(), heard: vec3(), heardAt: num(-Infinity), wince: num(),
+  lastSwing: int(-1), step: which(), fallenAt: vec3(),
+  feet: fixed(group({ at: vec3(), yaw: num(), from: vec3(), fromYaw: num(), to: vec3(), toYaw: num(), t: num(1), span: num(.4) }), 2),
+  ...cyclopsPosture,
+}), cyclopes);
+// The ring that runs out through the ground from his fists and his feet.
+export const Tremor = component("CyclopsTremor", group({
+  center: vec3(), radius: num(), age: num(), front: num(), strike: int(), struck: members(fighters.size),
+}), cyclopes);
 
 // ---- The Keening Grizzly
 export const grizzlyAttacks = ["rake", "bite", "charge", "slam", "voice", "keen"] as const;

@@ -5,11 +5,12 @@ import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
+import { recallCyclops, showCyclops } from "../rules/cyclops";
 import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { recallGrizzly, showGrizzly } from "../rules/grizzly";
 import { watchPoses } from "../rules/posing";
-import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
@@ -33,6 +34,7 @@ const fieldCues = ["enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "en
   "enemyWounded", "enemyKilled", "shotLanded", "acidEmitted", "acidSplashed", "chimeraPaw", "chimeraAttack", "chimeraRoar", "chimeraFell",
   "grizzlyPaw", "grizzlyAttack", "grizzlyMaul", "grizzlyQuake", "grizzlyOak", "grizzlyFell",
   "centipedeSound", "centipedeCry", "centipedeDirt", "centipedeCrawl", "centipedeStep", "centipedeSpill", "centipedeSevered",
+  "cyclopsVoice", "cyclopsStep", "cyclopsWhoosh", "cyclopsImpact", "cyclopsCaught", "cyclopsThrew", "cyclopsPried",
 ] as const satisfies readonly CueName[];
 type FieldCue = typeof fieldCues[number];
 
@@ -56,6 +58,8 @@ export class Show implements Screen {
   handsOff = false;
   // Nothing on the field calls out or shakes the picture any more.
   mourning = false;
+  // Where the last boss came down, until a new run.
+  bossFellAt?: Vector3;
   private readonly sweeps = new Sweeps((heel, tip, nextHeel, nextTip) =>
     [new Triangle(heel, tip, nextTip), new Triangle(heel, nextTip, nextHeel)]);
   private readonly vigil = new Vigil();
@@ -98,6 +102,7 @@ export class Show implements Screen {
     if (seat || shared) this.prepareSecond();
     this.seat = seat;
     this.mourning = false;
+    this.bossFellAt = undefined;
     field.clear();
     remains.clear();
     this.sweeps.clear();
@@ -126,10 +131,12 @@ export class Show implements Screen {
     }
     recallChimera();
     recallCentipede();
+    recallCyclops();
     recallGrizzly();
     watchPoses(this.posed);
     showChimera();
     showCentipede();
+    showCyclops();
     showGrizzly();
     watchPoses(undefined);
   }
@@ -149,18 +156,18 @@ export class Show implements Screen {
   // ---- What the session asks for
   read(): Input { return this.hands.read(this.controls); }
   turn() {
-    for (const { track } of this.views) track.turn();
+    for (const view of this.views) view.turn();
     this.field.turn();
   }
   again() {
-    for (const { track } of this.views) track.again();
+    for (const view of this.views) view.again();
     this.field.again();
   }
   readonly posed: Screen["posed"] = (e, bones) => this.field.posed(e, bones);
   shown() {
     for (const f of everyFighter()) {
       if (!this.views[seatOf(f)]?.present) this.welcome(f);
-      this.views[seatOf(f)].track.take(f);
+      this.views[seatOf(f)].take(f);
     }
     this.field.shown();
   }
@@ -197,6 +204,8 @@ export class Show implements Screen {
   }
   // Everyone in the picture except the player's own fighter.
   get others() { return [...this.field.figures, ...this.views.filter(view => view !== this.mine && view.visible).map(({ figure }) => ({ fig: figure }))]; }
+  // The dogs, for the shadows.
+  get hounds() { return this.views.flatMap(({ kit: { hound } }) => hound?.root.visible ? [hound.model] : []); }
   heat(heat: HeatHaze) {
     for (const { steam, wokenFor, wokenAt } of this.views) {
       steam.heat(heat, this.stage.clock);
@@ -243,7 +252,7 @@ export class Show implements Screen {
     },
     thrown: (who, at, direction) => this.view(who).thrown(at, direction),
     rollPlant: (who, _foot, at) => this.view(who).rollPlant(at),
-    down: who => { if (!this.isMine(who)) this.guide.partnerDown(); },
+    down: () => {},
     revived: who => {
       this.view(who).woke();
       this.stage.sound.featherBeat(this.view(who).at);
@@ -274,8 +283,14 @@ export class Show implements Screen {
     giftDropped: () => {},
     giftTaken: (who, gift) => {
       if (gift === "wheellock") this.stage.sound.prepareWheellock();
+      if (gift === "dog-collar") this.stage.sound.hound("yip", Hound.at.at(who));
       if (this.isMine(who)) this.lifts.describe(gift);
     },
+
+    // Their dog
+    houndBarks: (_who, at) => { this.stage.sound.hound("bark", at); },
+    houndBites: (_who, at) => { this.stage.sound.houndBite(at); },
+    houndLands: (who, at, speed) => { this.view(who).dirt.pawContact(at, "step", Hound.yaw[who], speed); },
 
     // The wood
     bark: (column, row, blow, outward, push, strength, felled) => {
@@ -311,10 +326,16 @@ export class Show implements Screen {
       else if (outcome.split && outcome.bodies === 2) this.guide.elderSplit();
       return undo;
     },
+    cyclopsStruck: (by, wound, outcome) => {
+      const undo = this.field.cyclopsStruck(by, wound, outcome);
+      if (outcome.killed) this.guide.hush();
+      else if (outcome.blinded) this.guide.giantBlinded();
+      return undo;
+    },
 
     // The run
     wave: () => this.announce(),
-    bossFell: kind => { if (kind === "centipede") this.guide.elderBurst(); },
+    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); if (kind === "cyclops") this.guide.giantFell(); },
     checkpoint: stage => this.host.checkpoint(stage),
     lost: () => this.host.lost(),
   };

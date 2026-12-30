@@ -1,5 +1,5 @@
 import { type Camera, type Object3D, Vector3 } from "three";
-import { placeBubble } from "./fairyDialogue";
+import { placeBubble } from "./speechBubble";
 import type { GameSound } from "./gameSound";
 
 // The grizzly's captions. It interrupts itself, and nobody else.

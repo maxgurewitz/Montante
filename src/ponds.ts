@@ -7,7 +7,7 @@ import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
 import { tilePainter } from "./paint";
-import { seasonShader, snowLies, turnArrival, winter } from "./season";
+import { seasonShader, snowLies, turnAge, winter, year, yearShader } from "./season";
 import { mapSpan, type SnowMap } from "./snow";
 import type { ReturnSite } from "./worldSeed";
 import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
@@ -160,6 +160,7 @@ ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
 ${seasonShader}
+${yearShader}
 uniform sampler2D atlas,eddies,bedRelief,field,reflections,snowMap,iceCracks;
 uniform vec2 mapCenter;
 uniform vec2 center;
@@ -229,7 +230,7 @@ void main(){
   vec2 p=shadowWorld.xz;
   vec2 basin=texture2D(atlas,shore).rg;
   vec4 sediment=texture2D(eddies,p/3.6);
-  float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b;
+  float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b+.016*yearLook.x;
   if(edge<-.006)discard;
   float depth=basin.g;
   vec3 grown=vec3(0.);
@@ -251,7 +252,7 @@ void main(){
   vec2 a=texture2D(atlas,(p-breeze*3.5)/5.3).ba-.5;
   vec2 b=texture2D(atlas,(p.yx+vec2(.13,-.21)*now)/2.18).ab-.5;
   float gust=.5+.5*sin(dot(p,vec2(.71,-.38))-1.81*now+.74*sin(.87*p.y+.53*now));
-  vec2 wind=(a+.46*b)*(.066+.164*gust);
+  vec2 wind=(a+.46*b)*(.066+.164*gust)*(1.-.45*yearLook.y);
   vec2 uv=(p-center)/${waterSpan}.;
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
@@ -282,7 +283,10 @@ void main(){
   bed=mix(bed*(.47+.53*shade.r),rock,smoothstep(.025,.16,detail.r));
   vec3 leaf=mix(vec3(.006,.013,.004),vec3(.094,.127,.039),detail.g);
   bed=mix(bed*(.62+.38*shade.g),leaf,smoothstep(.018,.18,detail.g));
+  bed*=1.+.35*yearLook.x;
   vec3 color=bed*light*(.85+.34*(flicker+curl.a));
+  // Still, warm water turns green, more where it is deep.
+  color=mix(color,vec3(.026,.062,.020)*light,yearLook.y*(.22+.40*depth)*(.7+.6*sediment.g));
   color=mix(color,sky,.026+.037*depth+.78*pow(grazing,3.4));
   if(mirror){
     vec2 q=screen.xy/screen.w*.5+.5;
@@ -322,6 +326,10 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// The same for the ponds of every land.
+const cracks=tilePainter(1024,crackShader);
+let cracked=false;
+
 export class Ponds {
   readonly layout:PondLayout;
   readonly field=new RippleField();
@@ -330,8 +338,6 @@ export class Ponds {
   private readonly eddies=new T.DataTexture(pondMaps.currents,128,128);
   private readonly bed=new T.DataTexture(pondMaps.bed,384,384,T.RGFormat);
   private readonly spray=new PondSpray(level);
-  private readonly cracks=tilePainter(1024,crackShader);
-  private cracked=false;
   private bladeDistance=0;
   private readonly charts=new T.InstancedBufferAttribute(new Float32Array(25*2),2);
   private readonly view=new T.Frustum();
@@ -359,7 +365,7 @@ export class Ponds {
   private listen(site:{x:number;z:number}){
     const turn=winter.turn.value;
     if(!turn.w || turn.z<.3){this.told.clear();return;}
-    const age=turn.z-turnArrival(site.x,site.z);
+    const age=turnAge(site.x,site.z);
     if(this.told.has(site) || age<.5 || age>1.6)return;
     this.told.add(site);
     this.turned?.(site,turn.w>0);
@@ -375,7 +381,7 @@ export class Ponds {
   private heightOf(x:number,z:number){
     const {cover,turn:{value:turn}}=winter;
     if(!cover.value)return level;
-    const age=turn.z-turnArrival(x,z), s=T.MathUtils.smoothstep(age,.5,2.2);
+    const age=turnAge(x,z), s=T.MathUtils.smoothstep(age,.5,2.2);
     return T.MathUtils.lerp(level,iceLevel,turn.w ? turn.w>0 ? s : 1-s : 1);
   }
   impact(p:T.Vector3,force:number,radius:number,dx=0,dz=0){
@@ -415,11 +421,11 @@ export class Ponds {
     const geometry=new T.PlaneGeometry(2,2);
     geometry.setAttribute("chart",this.charts);
     const material=new T.ShaderMaterial({
-      transparent:true, depthWrite:true,
+      transparent:true, depthWrite:true, polygonOffsetUnits:-64,
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
         bedRelief:{value:this.bed},fairies:fairyLight,now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false},
-        snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:this.cracks.target.texture},mapCenter:{value:new T.Vector2()}},
+        yearLook:year.look,snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:cracks.target.texture},mapCenter:{value:new T.Vector2()}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
     this.mesh=new T.InstancedMesh(geometry,material,25);
@@ -429,10 +435,13 @@ export class Ponds {
     this.mesh.add(this.spray.mesh);
   }
 
-  rehearse(renderer:T.WebGLRenderer,camera:T.Camera){ this.mirrors.rehearse(renderer,camera); }
+  rehearse(renderer:T.WebGLRenderer,camera:T.Camera){
+    this.mirrors.rehearse(renderer,camera);
+    if(!cracked){cracks.paint(renderer);cracked=true;}
+  }
   draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
     const {layout,mesh,pose}=this;
-    if(winter.cover.value && !this.cracked){this.cracks.paint(renderer);this.cracked=true;}
+    if(winter.cover.value && !cracked){cracks.paint(renderer);cracked=true;}
     this.field.follow(p.x,p.z);
     this.field.update(dt);
     this.spray.update(dt);
@@ -456,13 +465,15 @@ export class Ponds {
     }
     mesh.visible=mesh.count>0;
     if(!mesh.visible)return;
+    // Ice lies so close to the ground that depth alone cannot tell them apart.
+    mesh.material.polygonOffset=winter.cover.value>0;
     this.charts.needsUpdate=true;
     mesh.instanceMatrix.needsUpdate=true;
     mesh.material.uniforms.now.value=time;
     mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout,this.heightOf(p.x,p.z));
   }
   dispose(){
-    this.spray.dispose();this.cracks.dispose();
+    this.spray.dispose();
     this.mesh.removeFromParent();this.mesh.dispose();
     this.mesh.material.dispose();this.mesh.geometry.dispose();
     this.field.texture.dispose();this.atlas.dispose();this.eddies.dispose();this.bed.dispose();this.mirrors.dispose();

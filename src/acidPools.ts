@@ -82,7 +82,8 @@ export class AcidPools {
         }`,
     }),capacity);
 
-  constructor(){
+  // `melt` tells how high the bottom of the hole is that a patch eats itself.
+  constructor(private readonly melt:(x:number,z:number,radius:number)=>number=()=>0){
     this.mesh.name="Settled vulture acid";
     this.mesh.geometry.setAttribute("age",this.age);
     this.mesh.frustumCulled=false;
@@ -118,7 +119,7 @@ export class AcidPools {
       pool.age+=dt;
       if(pool.age>=lifetime)continue;
       pool.radius=T.MathUtils.damp(pool.radius,Math.sqrt(pool.area),6,dt);
-      this.pose.position.set(pool.x,groundY+.006,pool.z);
+      this.pose.position.set(pool.x,groundY+.006+this.melt(pool.x,pool.z,pool.radius),pool.z);
       this.pose.rotation.y=pool.yaw;
       this.pose.scale.set(.87*pool.radius,1,1.14*pool.radius);
       this.pose.updateMatrix();

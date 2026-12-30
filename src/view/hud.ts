@@ -1,14 +1,11 @@
 import { PartnerVitals } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
-import { liftSelectable } from "../keeperVisit";
+import { cyclopsHealth, cyclopsLives, cyclopsMaximum } from "../rules/cyclops";
 import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
 import { grizzlyHealth, grizzlyLives, grizzlyMaximum, grizzlyWalksIn } from "../rules/grizzly";
 import { chimeraHealth, chimeraLives, chimeraMaximum } from "../rules/chimera";
-import { missing } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
 import { healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
-import { reviveReach } from "../rules/harm";
-import { held } from "../rules/presence";
 import { arena, Away, BombBelt, Downed, Drawing, Gloves, GiftWalk, Lift, Position, Run, Wave, Whirling } from "../rules/schema";
 import { now } from "../rules/time";
 import { pistolStats } from "../wheellock";
@@ -27,13 +24,6 @@ export function romans(n: number) {
 }
 const put = (node: HTMLElement, text: string) => { if (node.textContent !== text) node.textContent = text; };
 
-// How things stand between this player and the rest of the room.
-export interface Company {
-  name: string;
-  // This browser has lost the room.
-  offline?: boolean;
-}
-
 // The numbers and rings around the picture. It is told nothing: each frame it
 // reads the game and changes only what is different.
 export class Hud {
@@ -41,19 +31,16 @@ export class Hud {
   private kills = NaN;
   private wave = NaN;
   private cloaked = false;
-  // The partner was in the fight a moment ago, and leaving it is news for a while.
-  private joined = false;
-  private leftUntil = -Infinity;
   private readonly label = el("health");
   private readonly fill = el("fill");
   private readonly partner = new PartnerVitals();
-  private readonly notice = el("coop-notice");
   private entrance?: Animation;
   constructor(private readonly stage: Stage) {}
 
   // The opponent whose life the bar at the bottom shows.
   get boss() {
     if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
+    if (cyclopsLives()) return { name: "The Mistaken Cyclops", health: cyclopsHealth(), maximum: cyclopsMaximum() };
     if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
     if (grizzlyLives() && !grizzlyWalksIn()) return { name: "The Keening Grizzly", health: grizzlyHealth(), maximum: grizzlyMaximum() };
   }
@@ -139,37 +126,14 @@ export class Hud {
   hush() { this.entrance?.cancel(); }
 
   // ---- The partner
-  drawPartner(me: Entity, mate: { f: Entity; view: FighterView } | undefined, company: Company, gathering: boolean) {
-    const { name } = company, playing = Run.stage.of(arena) === "playing";
-    this.partner.update(!mate || gathering || !playing || !isHere(mate.f) ? undefined : { name, health: healthOf(mate.f), down: Downed.has(mate.f),
+  // Only their name and health. Whatever needs saying about them is the fairy's to say.
+  drawPartner(mate: { f: Entity; view: FighterView } | undefined, name: string, gathering: boolean) {
+    this.partner.update(!mate || gathering || Run.stage.of(arena) !== "playing" || !isHere(mate.f) ? undefined : { name, health: healthOf(mate.f), down: Downed.has(mate.f),
       revival: Downed.has(mate.f) ? Downed.revival[mate.f] : 0, away: Away.has(mate.f), livery: mate.view.livery });
-    this.say(company.offline ? "Connection lost. Reconnecting…" : playing && !gathering && mate ? this.news(me, mate.f, company) : "");
-  }
-  private news(me: Entity, mate: Entity, { name }: Company) {
-    const both = isHere(mate), down = Downed.has(me);
-    if (this.joined && !both) this.leftUntil = this.stage.clock + 8;
-    this.joined = both;
-    if (!isHere(me)) return "The fight is under way. You join when the next wave begins.";
-    if (held()) return "Waiting for " + name + " to reconnect…";
-    if (!both) return this.stage.clock < this.leftUntil ? name + " has left. They can return when the next wave begins." : "";
-    if (Away.has(mate) && !down) return name + " lost connection. Reconnecting…";
-    if (down) return Downed.revival[me] > .02 ? "Hold on…" : "You’re down. " + name + " can revive you by standing close.";
-    if (Downed.has(mate)) return Position.at(me).distanceTo(Position.at(mate)) < reviveReach ? "Stay close…" : "Stand beside " + name + " to revive them.";
-    const hurryAt = Wave.hurryAt[arena], seconds = missing(hurryAt) ? Infinity : Math.ceil(hurryAt - now), visit = liftOf(me);
-    if (seconds > 25) return "";
-    return Lift.has(visit) && liftSelectable(Lift, visit) && !GiftWalk.has(me) ? name + " has chosen. The keeper leaves in " + seconds + "."
-      : name + " is still choosing · " + seconds;
-  }
-  private say(text: string) {
-    this.notice.hidden = !text;
-    put(this.notice, text);
   }
   clear() {
     this.health = NaN;
-    this.joined = false;
-    this.leftUntil = -Infinity;
     this.partner.update(undefined);
-    this.say("");
     el("impact").style.opacity = "0";
   }
 }

@@ -1,0 +1,123 @@
+// The dog that comes with the collar.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { openRules } from "./rules.support.mjs";
+
+let r, houndStats;
+const heard = [];
+before(async () => { r = await openRules(); ({ houndStats } = await r.load("/src/rules/hounds.ts")); });
+after(() => r.close());
+function lay(plan) {
+  const game = new r.Game().enter();
+  heard.length = 0;
+  r.setInputs([r.idle()]);
+  r.layRun({ players: 1, seed: 5, gifts: ["dog-collar"], ...plan });
+  r.listen((name, args) => heard.push([name, r.now, ...args]));
+  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+  return game;
+}
+const tick = (seconds, each = () => {}) => { for (let i = 0; i < seconds * 60; i++) { r.advance([r.idle()]); each(); } };
+const near = f => Math.hypot(r.Hound.at.x[f] - r.Position.x[f], r.Hound.at.z[f] - r.Position.z[f]);
+
+test("the dog runs in, sits by its fighter and finds them again after they were carried off", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0);
+  assert.ok(near(f) > 8);
+  tick(4);
+  assert.ok(near(f) < 2.6 && near(f) > .7);
+  assert.ok(r.Hound.velocity.at(f).length() < .05);
+  r.Position.x[f] += 60;
+  tick(4);
+  assert.ok(near(f) < 2.6);
+});
+
+test("each bite takes one hit from one enemy, and five seconds pass before the next", () => {
+  for (const seed of [5, 6, 7]) {
+    lay({ seed, fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0), { x, z } = r.Position.at(f);
+    const e = r.addEnemy(0, x + 3, z - 2), other = r.addEnemy(0, x - 3, z - 2);
+    for (const each of [e, other]) r.Health.left[each] = 50;
+    let left = 100;
+    tick(24, () => {
+      r.Health.left[f] = 100;
+      const now = r.Health.left[e] + r.Health.left[other];
+      assert.ok(left - now === 0 || left - now === houndStats.damage);
+      left = now;
+    });
+    const bites = heard.filter(([name]) => name === "houndBites").map(([, at]) => at);
+    assert.equal(100 - left, bites.length);
+    assert.ok(bites.length >= 3, `it only bit ${bites.length} times`);
+    for (let i = 1; i < bites.length; i++) assert.ok(bites[i] - bites[i - 1] >= 5 - 1e-9);
+  }
+});
+
+test("a bite can kill, and the kill is its fighter's", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0), { x, z } = r.Position.at(f);
+  r.addEnemy(4, x + 3, z - 2);
+  tick(8, () => { r.Health.left[f] = 100; });
+  assert.equal(r.living.enemies.count, 0);
+  assert.equal(r.Run.kills[r.arena], 1);
+  assert.equal(heard.find(([name]) => name === "enemyKilled")[4], f);
+});
+
+test("it bites every boss once they have made their entrance", () => {
+  for (const fixture of ["chimera", "centipede", "cyclops"]) {
+    lay({ fixture });
+    const f = r.fighterAt(0), health = () => ({ chimera: r.chimeraHealth, centipede: r.centipedeHealth, cyclops: r.cyclopsHealth })[fixture](), whole = health();
+    tick(40, () => {
+      if (r.Health.has(f)) r.Health.left[f] = 100;
+      if (heard.some(([name]) => name === "houndBites")) return;
+      assert.equal(health(), whole);
+    });
+    const bites = heard.filter(([name]) => name === "houndBites").length;
+    assert.ok(bites >= 2 && bites <= 8, `${fixture}: ${bites} bites`);
+    assert.ok(health() < whole);
+  }
+});
+
+const take = { k: "take", gift: "dog-collar" };
+const act = (...acts) => r.advance([{ ...r.idle(), acts }]);
+function reachForCollar() {
+  lay({ fixture: "dog-collar", gifts: undefined });
+  const f = r.fighterAt(0), lift = r.liftOf(f);
+  assert.ok(r.Lift.has(lift) && !r.Hound.has(f));
+  assert.deepEqual([r.Lift.offers.count[lift], r.Lift.offers.gift.of(lift * r.Lift.offers.room)], [1, "dog-collar"]);
+  for (let i = 0; i < 30 * 60 && !r.GiftWalk.has(f); i++) act(take);
+  for (let i = 0; i < 10 * 60 && !r.Hound.has(f); i++) act();
+  assert.equal(r.Hound.state.of(f), "come");
+  assert.ok(near(f) > 8 && !r.owns(f, "dog-collar"));
+  return { f, lift };
+}
+
+test("its fixture has the keeper offer the collar, and the dog comes, sits and has it put on", () => {
+  const { f, lift } = reachForCollar();
+  let seated = 0, claimed = 0;
+  for (let i = 0; i < 12 * 60 && r.GiftWalk.has(f); i++) {
+    act();
+    if (r.Hound.waited[f] > .4) seated ||= r.now;
+    if (r.owns(f, "dog-collar")) claimed ||= r.now;
+  }
+  // Nobody fastens a collar on a dog that isn't there yet.
+  assert.ok(seated && claimed > seated + 1);
+  assert.ok(near(f) > .8 && near(f) < 1.4);
+  assert.ok(Math.abs(Math.atan2(r.Hound.at.x[f] - r.Position.x[f], r.Hound.at.z[f] - r.Position.z[f]) - Math.atan2(-Math.sin(r.Facing.yaw[f]), -Math.cos(r.Facing.yaw[f]))) < .25);
+  assert.equal(r.Hound.state.of(f), "heel");
+  tick(12);
+  assert.ok(!r.Lift.has(lift));
+  assert.equal(r.Wave.number[r.arena], 3);
+  assert.ok(r.living.enemies.count > 0);
+});
+
+test("the dog runs off again if its fighter turns away with the collar, and comes back for it", () => {
+  const { f } = reachForCollar();
+  tick(1.5);
+  r.cancelPickup(f);
+  tick(.1);
+  assert.equal(r.Hound.state.of(f), "leave");
+  tick(6);
+  assert.ok(!r.Hound.has(f) && !r.owns(f, "dog-collar"));
+  act(take);
+  tick(14);
+  assert.ok(r.owns(f, "dog-collar") && r.Hound.has(f));
+});

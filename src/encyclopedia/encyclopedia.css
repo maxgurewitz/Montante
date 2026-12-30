@@ -1,0 +1,45 @@
+#encyclopedia { width:min(860px,94vw); max-width:none; max-height:min(680px,94vh); max-height:min(680px,94dvh); padding:18px 20px; overflow-y:auto; }
+#encyclopedia .pages { display:grid; grid-template-columns:150px minmax(0,1fr); gap:20px; margin:14px 0; text-align:left; }
+#encyclopedia h3 { font:normal 21px Georgia,serif; margin:0 0 8px; }
+#encyclopedia h4 { font:600 11px system-ui,sans-serif; letter-spacing:.12em; text-transform:uppercase; color:#c5a06b; margin:0 0 4px; }
+#encyclopedia nav { display:grid; gap:14px; align-content:start; }
+#encyclopedia nav button { display:block; width:100%; min-height:40px; padding:6px 10px; border:0; border-left:2px solid transparent;
+  background:transparent; color:#e0cfb2; font:inherit; font-size:16px; letter-spacing:0; text-transform:none; text-align:left; cursor:pointer; }
+#encyclopedia nav button[aria-current="true"] { border-left-color:#c5a06b; background:#3a2c27; color:#fff2da; }
+#encyclopedia button:focus-visible { outline:1px solid #edce8c; outline-offset:2px; }
+#encyclopedia .screen { position:relative; aspect-ratio:16/9; background:#120d0e; overflow:hidden; cursor:pointer; }
+#encyclopedia .screen > video, #encyclopedia .screen > canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+#encyclopedia .screen > canvas { pointer-events:none; }
+#encyclopedia .missing { display:none; position:absolute; inset:0; margin:auto; height:1.4em; text-align:center; color:#c9b595; }
+#encyclopedia [data-missing] > :not(.missing) { visibility:hidden; }
+#encyclopedia [data-missing] > .missing { display:block; }
+#encyclopedia .schemes { display:flex; margin:10px 0; }
+#encyclopedia .schemes button { flex:0 1 auto; min-height:36px; padding:5px 14px; border:1px solid #ab8e6999; background:transparent; color:#d5be9d;
+  font:inherit; font-size:14px; letter-spacing:.02em; text-transform:none; cursor:pointer; }
+#encyclopedia .schemes button + button { border-left:0; }
+#encyclopedia .schemes button[aria-pressed="true"] { background:#ab8e69; color:#1d1514; }
+#encyclopedia p { margin:0 0 10px; line-height:1.45; }
+#encyclopedia .how { color:#fff2da; }
+#encyclopedia .how:empty { display:none; }
+#encyclopedia .how + p { margin:0; }
+#encyclopedia .how:not(:empty) + p { color:#cdbb9d; }
+@media (max-width:620px) {
+  #encyclopedia { padding:14px; }
+  #encyclopedia .pages { grid-template-columns:minmax(0,1fr); gap:12px; }
+  #encyclopedia nav { grid-auto-flow:column; grid-auto-columns:max-content; overflow-x:auto; gap:16px; touch-action:pan-x; }
+  #encyclopedia nav button { border-left:0; border-bottom:2px solid transparent; }
+  #encyclopedia nav button[aria-current="true"] { border-bottom-color:#c5a06b; }
+}
+@media (orientation:landscape) and (max-height:520px) {
+  /* A phone on its side: the picture and the words next to each other. */
+  #encyclopedia { padding:10px 14px; }
+  #encyclopedia h2 { font-size:20px; }
+  #encyclopedia .pages { grid-template-columns:116px minmax(0,1fr); gap:14px; margin:8px 0; }
+  #encyclopedia article { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); column-gap:14px; grid-template-rows:auto auto auto 1fr; font-size:14px; }
+  #encyclopedia .menu-actions { position:absolute; top:6px; right:14px; margin:0; }
+  #encyclopedia .menu-actions button { min-height:36px; padding:4px 12px; font-size:13px; }
+  #encyclopedia .screen { grid-row:1 / 5; align-self:start; }
+  #encyclopedia h3 { font-size:18px; }
+  #encyclopedia .schemes { margin:0 0 8px; }
+  #encyclopedia .schemes button { padding:4px 9px; font-size:13px; }
+}

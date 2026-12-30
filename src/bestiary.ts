@@ -182,7 +182,7 @@ export function monkeyAttack(distance: number) {
 export const jackalForm = bestiary.findIndex(entry => entry.species === "jackal");
 export const jackalFirstWave = 6;
 
-export type BossKind = "chimera" | "centipede" | "grizzly";
+export type BossKind = "chimera" | "centipede" | "cyclops" | "grizzly";
 
 type Fallen = Pick<ReadonlySet<BossKind>, "has" | "size">;
 

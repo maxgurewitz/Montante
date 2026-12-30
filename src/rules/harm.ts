@@ -157,7 +157,7 @@ export function separateKnocked(f: Entity, body: SolidBody) {
 
 // ---- Getting a partner back on their feet
 // The ring of light on the grass shows how near is near enough.
-export const reviveReach = haloRadius + .1, reviveSeconds = 4, revivedHealth = 40;
+export const reviveReach = haloRadius + .1, reviveSeconds = 4, revivedHealth = Math.round(maxHealth * 2 / 3);
 export function stepRevival(f: Entity, dt: number) {
   const partner = mateOf(f);
   // Someone who dropped out is safe, and can't be reached until they return.
@@ -173,7 +173,7 @@ export function rise(f: Entity) {
   Runner.lives[f]++;
   Runner.wokeAt[f] = now;
   Runner.invincibleUntil[f] = now + 3.2;
-  Health.left[f] = Math.min(maxHealth, revivedHealth);
+  Health.left[f] = revivedHealth;
   if (Knocked.has(f)) Knocked.held[f] = 0;
   fx.revived(f);
 }

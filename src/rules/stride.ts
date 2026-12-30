@@ -4,7 +4,7 @@ import { armArc, beginBladeTurn, combatCadence, cutEnd, cutProgress, cutStart, r
 import { fallRollProgress, rollPlants, updateFall } from "../playerKnockdown";
 import { clearRow, copyRow, flag, group, mat4, num, putRow, table, vec2, which } from "./columns";
 import { type Doing, everyFighter, gaitOf, isOffBalance, isUnwinding, owns, rigOf, setSwing, setYaw, steady, swingOf } from "./fighter";
-import { arena, BombCast, DizzyWalk, Facing, fighters, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+import { Held, arena, BombCast, DizzyWalk, Facing, fighters, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
   living, Position, Rage, Redirecting, Runner, seatOf, Staggered, Study, Swinging, Sword, TripSteps, TurnPlant, Wheeling, Whirling } from "./schema";
 import { now } from "./time";
 import type { Entity } from "./ecs";
@@ -108,8 +108,9 @@ export function tumble(dt: number) {
 export function runFighters(dt: number) {
   for (const f of living.upright) {
     const input = inputOf(seatOf(f)), at = Position.at(f), velocity = Runner.velocity.at(f), motion = Runner.motion.at(f);
-    if (GiftWalk.has(f) || waitingForLift(f)) motion.set(0, 0);
+    if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f)) motion.set(0, 0);
     else motion.set(input.x, input.z).clampLength(0, 1);
+    if (Held.has(f)) velocity.set(0, 0);
     if (GiftWalk.has(f) && !Leaping.has(f) && !Staggered.has(f) && !Swinging.has(f)) approachPickup(f, dt);
     const stroke = swingOf(f), special = Gait.special.of(f), speedBefore = velocity.length();
     if (!Redirecting.has(f) && !Wheeling.has(f) && !special && stroke >= 0 && !isUnwinding(f) && stroke < spinLock) updateAttackTiming(f);

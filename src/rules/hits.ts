@@ -28,9 +28,9 @@ export function strikeHero(who: Entity, by: Entity, damage: number, from: Vector
 }
 
 // ---- By a fighter
-// A cut, a ball or a blast that opened the skin of an enemy or a boss. `who`
+// A cut, a ball, a blast or a hound's bite that opened the skin of an enemy or a boss. `who`
 // is an enemy, a head or the body of the Chimera, or a ring of a centipede.
-export const wounders = ["sword", "slam", "shot", "blast"] as const;
+export const wounders = ["sword", "slam", "shot", "blast", "bite"] as const;
 export type Wounder = typeof wounders[number];
 export const Hits = table(list({
   who: entity(), by: entity(), source: name(...wounders), damage: num(), strike: int(),

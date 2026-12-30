@@ -1,6 +1,7 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
 import { greatArrowLength, greatArrowModel } from "./greatbow";
+import { snowTop } from "./season";
 import { groundY } from "./world";
 import { AirWake } from "./airWake";
 import type { GroundDirt } from "./groundDirt";
@@ -105,7 +106,7 @@ export class EnemyProjectiles {
     model.wake!.updatePoints(dt,true,this.left,this.right,1.35);
   }
   private placeShadow({shadow,mesh,kind}:Model,velocity:T.Vector3) {
-    shadow.position.set(mesh.position.x,groundY+.014,mesh.position.z);
+    shadow.position.set(mesh.position.x,groundY+.014+snowTop(mesh.position.x,mesh.position.z),mesh.position.z);
     if (kind==="greatarrow") {
       const axis=this.axis.copy(velocity).normalize();
       shadow.position.x-=greatArrowLength*.5*axis.x; shadow.position.z-=greatArrowLength*.5*axis.z;

@@ -4,6 +4,7 @@ import { entranceSeconds } from "../fordTiming";
 import { aliveAtOnce, bossStrength, isBossWave, packSize, waveHealTarget } from "../waves";
 import { centipedeEntryDistance, centipedeFallen, centipedeLives, dismissCentipede, elderVictoryDelay, raiseCentipede } from "./centipede";
 import { chimeraEntryDistance, chimeraLives, dismissChimera, raiseChimera } from "./chimera";
+import { cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismissCyclops, raiseCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { spawnEnemy, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
@@ -50,6 +51,7 @@ export function nextWave(staged = false, lead = 0) {
   Wave.packLead[arena] = lead;
   dismissChimera();
   dismissCentipede();
+  dismissCyclops();
   dismissGrizzly();
   Wave.number[arena]++;
   giveLuck(arena, Run.seed[arena], Wave.number[arena]);
@@ -75,9 +77,16 @@ export function nextWave(staged = false, lead = 0) {
   if (isBossWave(Wave.number[arena])) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
+    // For now these two only come when they are asked for.
     if (scene.id === "grizzly" && first) {
       const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
       raiseGrizzly(entry, yaw, strength);
+    } else if (scene.id === "cyclops" && first) {
+      const yaw = bossEntrance(entry, 3.3, cyclopsEntryDistance);
+      // He was here before anybody, crouched in the open.
+      const lead = Position.at(living.fighters.first);
+      entry.sub(lead).setY(0).setLength(cyclopsEntryDistance).add(lead);
+      raiseCyclops(entry, yaw - Math.PI, strength);
     } else if ((scene.id === "centipede" && first) || BossStory.last.of(arena) === "chimera") {
       const yaw = bossEntrance(entry, 3.3, centipedeEntryDistance, false);
       // The centipede's face looks along local +Z, opposite the Chimera rig.
@@ -98,7 +107,7 @@ export function spawnFirstPack() {
 
 // ---- A boss falls
 // The last cut has landed. Nothing else begins until the body has come apart.
-export const bossFalling = () => Dying.has(chimera) || GrizzlyDying.has(grizzly) || centipedeFallen() && BossStory.burstAge[arena] < elderVictoryDelay;
+export const bossFalling = () => Dying.has(chimera) || cyclopsFalling() || GrizzlyDying.has(grizzly) || centipedeFallen() && BossStory.burstAge[arena] < elderVictoryDelay;
 export function finishBossEncounter(kind: BossKind, at: Vector3) {
   BossStory.last.set(arena, kind);
   if (!BossStory.defeated.has(arena, kind)) {
@@ -155,7 +164,7 @@ export function advanceWave(dt: number) {
   }
   // Nobody is left behind. The next pack comes when both are on their feet.
   if (everyFighter().some(f => Downed.has(f) || Away.has(f) || OwedGift.has(f))) return;
-  if (living.enemies.count || flying.shots.count || flying.drops.count || chimeraLives() || centipedeLives() || grizzlyLives()) return;
+  if (living.enemies.count || flying.shots.count || flying.drops.count || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return;
   if (Wave.intermission[arena] === 0 && !isBossWave(Wave.number[arena]))
     for (const f of everyFighter()) startRefill(f, "wave", waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
   Wave.intermission[arena] += dt;
@@ -187,7 +196,7 @@ function hurryGifts(dt: number) {
 // A gift that was owed while its fighter was on the ground, or out of the game.
 export function settleGifts() {
   for (const f of everyFighter()) {
-    if (!OwedGift.has(f) || !isStanding(f) || Knocked.has(f) || centipedeLives() || chimeraLives() || grizzlyLives() || bossFalling()) continue;
+    if (!OwedGift.has(f) || !isStanding(f) || Knocked.has(f) || centipedeLives() || chimeraLives() || cyclopsLives() || grizzlyLives() || bossFalling()) continue;
     const partner = mateOf(f);
     if (partner && !Gone.has(partner) && Position.at(f).distanceTo(Position.at(partner)) >= 8) continue;
     beyond.copy(OwedGift.at.at(f));

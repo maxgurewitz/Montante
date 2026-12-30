@@ -4,13 +4,11 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
-After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
+The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in winter and a quarter of the fighting takes place there. For now the other three seasons look alike. The change spreads over the land from the fallen boss while the time of day stays as it was. Winter changes what you see and hear, never the rules. `?seed=4002` begins in winter, and `?seed=4000` comes to it after the first boss.
+
+After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
 Your run is saved in the browser every few seconds, and whenever you pause or leave. If you reload or close the page, it opens again at that very moment, stopped until you choose **Continue**. After an update of the game, or if that copy can't be used, the run continues from the start of the wave instead. Dying or starting a new game clears the save.
-
-[Swordsman fit study](docs/swordsman-fit.png) · [Landscape gameplay](docs/landscape-gameplay.png)
-
-The front and side fit views show the body with the arms relaxed and the sword and cloak hidden. The third view shows the normal shoulder carry.
 
 The Ford, Montante’s orchestral score, follows the action from the title screen through combat, healing, boss encounters and death. If your browser blocks autoplay, tap the title screen or select **Play music** to hear the opening. Adjust **Music volume** independently of effects in **Settings**.
 
@@ -134,9 +132,13 @@ Four things keep the copies identical. Rules must follow them:
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
 
+She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
+
 The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
 
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
+
+The Mistaken Cyclops speaks the same invented language through a longer throat: lower, slower and rasping. His lines are in `src/cyclopsScript.ts`, grouped by what he is doing when he says them, and `src/cyclopsSpeech.ts` picks one. They are baked into a bank of their own, which only loads for his fight, along with how far his jaw opens for each.
 
 ### Atmospheric lighting
 
@@ -152,7 +154,7 @@ When aiming behind you in normal play, the fighter steps under the raised sword,
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run. **Continue** takes it up again. Selecting a new scenario asks you to confirm before replacing a suspended run. The address follows the scenario you choose, so a reload opens the page on it again. Then press **New game**. If the picker opens, your last scenario is already selected.
 
-Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter is the same man in other colors: copper hair, dark skin, green cloth and a bone cloak. Their Feather cloak is white instead of raven black. Their fairy is amber, and so is the light that heals them. When the partner is out of view, a band of their fairy's light pulses on the ground and points the way. Only your own kills make the picture flash. Each fighter has their own lift and gifts. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
+Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter is the same man in other colors: light blond hair with brown streaks, fair skin, green cloth and a bone cloak. Their Feather cloak is white instead of raven black. Their fairy is amber, and so is the light that heals them. When the partner is out of view, a band of their fairy's light pulses on the ground and points the way. Only your own kills make the picture flash. Each fighter has their own lift and gifts. The companion uses every gift with the same controls and limits as a player (`src/rules/companionGifts.ts`): it spins the Gale gloves in a crowd, hops back to bomb a group, shoots while nobody is close, comes down on enemies from a Feather cloak leap and keeps its distance with the Grafted point. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. Their fairy's light runs round the ring as you do, and closes it when they wake with two thirds of their vitality. The AI companion does the same for you, before anything else. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
 
@@ -166,7 +168,17 @@ Cuts leave open wounds in the shell that stay with each ring through a split. Li
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
-Choose **The Keening Grizzly** to face a third boss, which so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. He only appears in this fixture.
+
+- **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
+- **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
+- **Standing jump.** Watch his shadow. It stops following you just before he lands on it with both feet.
+- **Trunk sweep.** It crosses two hundred degrees in front of him at the height of a knee. Leap over it.
+- **Stampede.** He runs in a straight line. An oak in his way stuns him.
+
+His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
+
+Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
 
 - **Rake:** it follows a swipe of one hand with the other if you run or swing.
 - **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
@@ -189,6 +201,8 @@ Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped
 
 Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=gale-gloves). To try the longer blade immediately, choose [Gale gloves + Grafted point](https://maxgurewitz.github.io/Montante/qa/?fixture=grafted-whirlwind).
 
+Choose **Dog collar combat** to have the keeper offer you the collar. Take it, and Mostaza, a black dachshund, trots in and sits down to have it put on. He stays with you for wave three and beyond. For now the collar comes only with this fixture. He bites a nearby enemy for one hit, then rests for five seconds. Nothing can hurt him, and his kills count as yours. He has moods as well: he growls at a threat, whines when you are hurt, howls when you fall, dances when the wave is cleared, shakes himself dry after a pond, begs at the keeper's cloth between waves, and yawns, sniffs, scratches or lies down when left in peace. [Open the Dog collar combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=dog-collar).
+
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
@@ -197,11 +211,40 @@ Add `hour` to a development or QA fixture URL to start that scenario at a partic
 
 Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
 
-The [Winter](https://maxgurewitz.github.io/Montante/qa/?fixture=winter) fixture lays the first snow over the land. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. **End winter** and **Bring winter** send the change of season out over the land from where you stand, and the slider beside the button holds it at any moment. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
+Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Bring winter** and **End winter** play the change, which leads into spring. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
+
+In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. **End winter** and **Bring winter** send the change of season out over the land from where you stand, and the slider beside the button holds it at any moment. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
+
+Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. So far it has three entries. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
+
+### Adding to the encyclopedia
+
+The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` has a scene with the same id, in which a scripted player shows the entry in the real game:
+
+```ts
+"jumping-slam": {
+  seed: 7, lens: 1.9, foes: [["crocodile", 1.2, 7]],   // species, metres to the right and ahead
+  *play(sight) {                               // one step for each tick
+    while (sight.foes[0].distance > 5) yield { move: ahead(), aim: ahead() }
+    yield { move, leap: true }
+    yield { move, aim, attack: true }
+  },
+  missing: seen => !seen.slammed ? "no slam" : undefined,   // a take without it is refused
+}
+```
+
+The scene never says which key to press. The recorder plays it once with a mouse and keys and once with thumbs, and both have to work.
+
+```sh
+node tools/encyclopedia/record.mjs --check              # play every scene both ways, film nothing
+node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
+```
+
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear some minutes after the game. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 
@@ -245,4 +288,4 @@ The flat landscape extends in every direction. Irregular beds of short grass, br
 
 Each new game or fixture restart gets a fresh world seed. Pausing and advancing waves keep the same layout. To replay a layout, read `document.getElementById("game").dataset.seed` in the browser console and use that number in the URL, for example `/?seed=848` or `/qa/?fixture=chimera&seed=848`. Use `?seed=7189` for the original layout. The seed controls the environment only.
 
-Characters, architecture, vegetation and airborne blood are built from procedural anisotropic Gaussian primitives. A custom shader projects each ellipsoid into screen space, evaluates the Gaussian footprint and shades it under the moving sun and moon. Sword hits send a directional spray from the point of contact. After dismemberment, blood drips from the low edges of the moving cut surfaces and pools where it lands. The flow tapers as the body settles. The thin films have translucent margins and view-dependent sky and brazier reflections. The cape uses a shoulder-pinned cloth grid with gravity, air resistance, and collision against the body, sword, and ground. Its motion deforms the Gaussian splats and carries blood marks with the fabric. The sky and ground use procedural shaders. On a killing hit, the game records the three-dimensional path of the blade through the posed enemy. Parts crossed by the edge split along the cut plane. Each piece inherits the moving joints’ momentum and an impulse from the blade. Heavier enemies brace briefly before falling. Their impacts disturb water, grass and soil, and only a boss death shakes the camera. The swordsman's joints and armor are fitted to a 1.90 m adult MakeHuman body. Exposed arm surfaces come from the same body mesh, and the face uses a compact adaptation of a credited head scan. The game makes no external asset requests at runtime. The [visual references](references/README.md) include two publisher samples of Berserk's interior artwork and five covers.
+Characters, architecture, vegetation and airborne blood are built from procedural anisotropic Gaussian primitives. A custom shader projects each ellipsoid into screen space, evaluates the Gaussian footprint and shades it under the moving sun and moon. Sword hits send a directional spray from the point of contact. After dismemberment, blood drips from the low edges of the moving cut surfaces and pools where it lands. The flow tapers as the body settles. The thin films have translucent margins and view-dependent sky and brazier reflections. The cape uses a shoulder-pinned cloth grid with gravity, air resistance, and collision against the body, sword, and ground. Its motion deforms the Gaussian splats and carries blood marks with the fabric. The sky and ground use procedural shaders. On a killing hit, the game records the three-dimensional path of the blade through the posed enemy. Parts crossed by the edge split along the cut plane. Each piece inherits the moving joints’ momentum and an impulse from the blade. Heavier enemies brace briefly before falling. Their impacts disturb water, grass and soil, and only a boss death shakes the camera. The swordsman's joints and armor are fitted to a 1.90 m adult MakeHuman body. Exposed arm surfaces come from the same body mesh, and the face uses a compact adaptation of a credited head scan. The game makes no external asset requests at runtime. [Sources and credits](references/README.md) lists the body, the head scan and the creature studies.

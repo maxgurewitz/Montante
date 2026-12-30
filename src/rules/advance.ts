@@ -9,6 +9,7 @@ import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
+import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
@@ -17,6 +18,7 @@ import { recallGrizzly, showGrizzly, stepGrizzly } from "./grizzly";
 import { woundGrizzly } from "./grizzlyWounds";
 import { hurtFighters, stepRevival } from "./harm";
 import { clearHits } from "./hits";
+import { stepHounds } from "./hounds";
 import { inputOf, setInputs, type Input } from "./input";
 import { perform, resumeAfterShot } from "./moves";
 import { attend, held, stepPresence } from "./presence";
@@ -44,6 +46,7 @@ export function advance(inputs: readonly Input[]) {
   recallChimera();
   recallCentipede();
   recallGrizzly();
+  recallCyclops();
   for (const seat of [0, 1] as const) for (const act of inputOf(seat).acts) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
@@ -76,6 +79,7 @@ function play(dt: number) {
   stepAcid(dt);
   stepShots(dt);
   stepCentipede(dt);
+  stepCyclops(dt);
   if (sharingGifts()) stepGifts(dt);
   else {
     stepChimera(dt);
@@ -90,17 +94,21 @@ function play(dt: number) {
   stepRounds(dt);
   stepBombs();
   stepSlamWaves(dt);
+  stepHounds(dt);
 
   // Now all of those blows land, each on whoever it met.
   hurtFighters();
   woundEnemies();
   woundCentipede();
   buryCentipede(dt);
+  woundCyclops();
+  buryCyclops(dt);
   woundChimera();
   woundGrizzly();
   showCentipede();
   showChimera();
   showGrizzly();
+  showCyclops();
 
   // What a fight leaves behind.
   announceRage();

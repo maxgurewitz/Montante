@@ -10,6 +10,7 @@ import { displayAmethyst } from "./swordAmethyst";
 import { pistolOnCloth } from "./wheellockModel";
 import { displayCinderBombs } from "./cinderBombs";
 import { foldedFeatherCloak } from "./featherCloak";
+import { displayDogCollar } from "./houndModel";
 import { KeeperLift } from "./keeperLift";
 import { RewardLamp, rewardLampUniforms } from "./rewardLamp";
 import { clothCenterZ, clothLength, clothWidth, clothZ } from "./rewardCanvas";
@@ -62,6 +63,7 @@ export const rewards=[
   {id:"berserker-armbands", ...rewardWords["berserker-armbands"], model:displayBerserkerArmbands, footprint:[.49,.28]},
   {id:"grafted-point", ...rewardWords["grafted-point"], model:displaySwordPoint,
     footprint:[2*graftSections[0][1]+.06,swordPoint.tip-swordPoint.socket]},
+  {id:"dog-collar", ...rewardWords["dog-collar"], model:displayDogCollar, footprint:[.46,.56]},
 ] as const;
 export type RewardId=GiftId;
 export type RewardSlot={id:RewardId;mark:T.Vector3;offset:number;model:T.Group;shadow:T.Mesh;inHand:boolean;reveal:(edge:number,offset:number)=>void};

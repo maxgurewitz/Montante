@@ -9,9 +9,10 @@ import { woundShader } from "./woundShader";
 import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
+import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
-import { seasonShader } from "./season";
+import { seasonShader, yearShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
@@ -99,6 +100,7 @@ uniform vec4 treeFlex;
 #endif
 #if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
 ${seasonShader}
+${yearShader}
 #endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
@@ -119,6 +121,10 @@ uniform vec4 eyeRotation[2];
 #ifdef LION_PAW
 uniform vec2 pawLoad;
 #endif
+#ifdef HOUND_SKIN
+attribute vec4 boneIds, boneWeights;
+uniform mat4 houndPose[26];
+#endif
 #ifdef LION_LIMB
 attribute vec4 coatChart;
 uniform vec4 jointReturn;
@@ -131,6 +137,19 @@ attribute vec3 parentBind;
 #endif
 #if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
 uniform vec4 garmentTurn;
+#endif
+#ifdef CYCLOPS_HIDE
+attribute vec4 hideAt;       // where it was on him before he moved, and how open it lies
+attribute vec4 jointFollow;  // which other joint pulls it, how much, and how fast that changes
+uniform vec4 jointTurns[4];
+uniform vec3 jointPivots[4];
+uniform vec4 hideTurn;
+uniform float forearmRoll;   // how far his hand has turned against the elbow
+flat varying vec4 hideCenter;
+flat varying vec4 hideRotation;
+#endif
+#ifdef LOOSE_FLESH
+${looseFlesh}
 #endif
 #ifdef FOREARM_SKIN
 uniform vec4 elbowRest,gripTurn;
@@ -177,7 +196,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -335,6 +354,32 @@ void main() {
     vec3 parentDelta=rotateBy(undo,center)-center;
     posed+=follow*parentDelta;
   #endif
+  #ifdef CYCLOPS_HIDE
+    // Skin near a joint takes a share of its turn, about the joint itself.
+    // Whatever carries the skin on the far side works out the same place.
+    vec3 rolled=center, hideShear=vec3(0.);
+    #ifdef ROLLING_FOREARM
+      float half_=.5*forearmRoll*(1.-smoothstep(-1.04,-.12,center.y));
+      vec4 rolling=vec4(0.,sin(half_),0.,cos(half_));
+      posed=rolled=rotateBy(rolling,center);
+      posedRotation=followedBy(rotation,rolling);
+    #endif
+    if(jointFollow.y>0.) {
+      int slot=int(jointFollow.x+.5);
+      vec4 halfway=normalize(mix(vec4(0.,0.,0.,1.),jointTurns[slot],jointFollow.y));
+      vec3 arm=rolled-jointPivots[slot];
+      posed=jointPivots[slot]+rotateBy(halfway,arm);
+      // The skin also shears here, as the share changes along it.
+      vec4 further=normalize(mix(vec4(0.,0.,0.,1.),jointTurns[slot],jointFollow.y+.01));
+      hideShear=100.*(rotateBy(further,arm)-rotateBy(halfway,arm));
+      posedRotation=followedBy(posedRotation,halfway);
+    }
+    hideCenter=hideAt;
+    hideRotation=followedBy(rotation,hideTurn);
+  #endif
+  #ifdef LOOSE_FLESH
+    posed+=loosened(center);
+  #endif
   #ifdef SHOULDER_SKIN
     // The deltoid originates on the shoulder girdle and inserts on the
     // humerus. Rotate between those frames through the top of the arm.
@@ -434,6 +479,16 @@ void main() {
   #ifdef TREE_BOTANY
     botany=treeSurface;
     treeWinter=vec2(0.);
+    if(botany.w<0. && yearLook.x+yearLook.y+yearLook.z>0.) {
+      // Young leaves in spring, a few trees in blossom. The crowns fill out in
+      // summer and have begun to thin in autumn.
+      float tree=fract(sin(dot(floor(modelMatrix[3].xz*4.),vec2(12.99,78.23)))*437.585);
+      float one=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55);
+      botany.y=yearLook.x*step(tree,.24);
+      size*=1.-.24*yearLook.x*(1.-botany.y)+.26*yearLook.y;
+      // A falling leaf moves, and belongs to no tree.
+      if(modelMatrix[3].x!=0.)size*=1.-yearLook.z*step(one,.30);
+    }
     if(snowCover>0.) {
       // A change climbs from the trunk out to the twigs.
       float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
@@ -647,6 +702,11 @@ void main() {
       +outerProduct(center-(back*rest).xyz,vec3(0.,smoothSlope(.25,.73,center.y),0.))
       +outerProduct((span*rest).xyz,vec3(0.,0.,(1.-upper)*collarSlope));
   #endif
+  #ifdef HOUND_SKIN
+    mat4 skin=boneWeights.x*houndPose[int(boneIds.x)]+boneWeights.y*houndPose[int(boneIds.y)]
+      +boneWeights.z*houndPose[int(boneIds.z)]+boneWeights.w*houndPose[int(boneIds.w)];
+    posed=(skin*vec4(posed,1.)).xyz;
+  #endif
   mat3 modelView = mat3(modelViewMatrix);
   #ifdef SWORD_BLADE
     if (center.y >= ${greatsword.heel}) {
@@ -665,7 +725,7 @@ void main() {
     modelView*=coatAxes;
   #elif defined(CHIMERA_RAM_NECK)
     modelView*=collarAxes;
-  #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE)
+  #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE) || defined(HOUND_SKIN)
     modelView=modelView*mat3(skin);
   #endif
   mat3 axes = modelView * mat3(
@@ -673,6 +733,14 @@ void main() {
     rotateBy(posedRotation, vec3(0., size.y, 0.)),
     rotateBy(posedRotation, vec3(0., 0., size.z))
   );
+  #ifdef CYCLOPS_HIDE
+    if(jointFollow.y>0. && finish.x>=0.) {
+      vec3 tx=rotateBy(posedRotation,vec3(1.,0.,0.))+hideShear*jointFollow.z,ty=rotateBy(posedRotation,vec3(0.,1.,0.))+hideShear*jointFollow.w;
+      tx*=min(1.,4./length(tx)); ty*=min(1.,4./length(ty));
+      vec3 tz=cross(tx,ty);
+      axes=modelView*mat3(tx*size.x,ty*size.y,tz*size.z/max(.05,length(tz)));
+    }
+  #endif
   #ifdef SHOULDER_SKIN
     // Carry the change of rotation across each footprint as the muscle bends.
     vec3 viewShear=modelView*shoulderShear;
@@ -917,6 +985,7 @@ flat varying vec4 treeExposure;
 uniform sampler2D barkScan, leafScan;
 uniform float snowPowder;
 flat varying vec4 botany;
+uniform vec4 yearLook;
 flat varying vec2 treeWinter;
 #ifdef TREE_SHED
 uniform float releasedLeaves;
@@ -1038,6 +1107,7 @@ float paintField(vec3 p) {
   vec2 rows = mix(layers.xz, layers.yw, t.x);
   return mix(rows.x, rows.y, t.y);
 }
+${cyclopsMaterial}
 
 ${skyReflectionShader}
 ${cloudShader}
@@ -1070,7 +1140,7 @@ ${bloodLightingShader}
 ${woundShader}
 #endif
 
-#ifdef JACKAL_COAT
+#if defined(JACKAL_COAT) || defined(HOUND_SKIN)
 float coatLuster(vec3 tangent, vec3 normal, vec3 eye, vec3 light) {
   vec3 halfway=normalize(eye+light);
   float along=dot(tangent,halfway);
@@ -1133,9 +1203,11 @@ void main() {
   if(flatness<.36 && materialFinish.x!=-1.){
     vec3 facing=normalize(transpose(inverseAxes)*vec3(0.,0.,1.));
     float side=dot(facing,vec3(-cameraSlope,1.))<0.?-1.:1.;
-    #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
+    #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL) || defined(CYCLOPS_HIDE)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
+    #elif defined(HOUND_SKIN)
+    vec3 curved=vec3(unitSurface.xy*.045,side);
     #else
     vec3 curved=vec3(unitSurface.xy*.30,side);
     #endif
@@ -1720,6 +1792,40 @@ void main() {
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
+  #ifdef HOUND_SKIN
+  vec3 socketP=orbitSpace(surface);
+  if(metal>-1.5 && metal<1. && socketP.z>-.75 && socketP.z<1.9 && length(socketP.xy/vec2(1.0,.60))<1.)discard;
+  if(metal==-6.){
+    if(rr>=1. || socketP.z<.0)discard;
+    vec3 eyeNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
+    lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
+  }else if(metal==-7.){
+    // Black lids, moist along the rim.
+    float rim=1.-smoothstep(.56,.68,roughness);
+    lit=vec3(.0042,.0036,.0040)*illumination*(.6+.8*coarse)
+      +rim*.03*daylight.direct*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),24.);
+  }else if(metal==0. && roughness>.5){
+    // A short coat, seen as hairs that run down the length of each patch.
+    vec4 turn=splatRotation;
+    vec3 over=vec3(1.,0.,0.),run=vec3(0.,1.,0.);
+    over+=2.*cross(turn.xyz,cross(turn.xyz,over)+turn.w*over);
+    run+=2.*cross(turn.xyz,cross(turn.xyz,run)+turn.w*run);
+    vec3 nap=vec3(dot(surface,over)*760.,dot(surface,run)*70.,dot(splatCenter,vec3(91.,57.,73.)));
+    float hairs=mix(paintField(nap),.5,smoothstep(.45,1.7,length(fwidth(nap.xy))));
+    vec3 grain=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
+    grain=normalize(grain+normalWorld*(hairs-.5)*.30);
+    lit=baseColor*(1.2*fillLight+.95*sunlight*directLight+.4*emberColor*fireDiffuse)*(.55+.85*hairs);
+    lit+=(.016+.075*hairs)*(cloud*coatLuster(grain,normalWorld,viewDirection,key)*directLight
+      +coatLuster(grain,normalWorld,viewDirection,emberLight.xyz)*emberColor)
+      +.050*hairs*ambientLight*(.22+pow(1.-max(0.,dot(normalWorld,viewDirection)),2.))*smoothstep(-.25,.95,normalWorld.y);
+  }else if(metal==0.){
+    // The wet, pebbled leather of the nose, and the inside of the mouth.
+    float pebble=paintField(surface*vec3(1250.,1250.,900.));
+    vec3 wetNormal=normalize(normalWorld+(pebble-.5)*.30*vec3(.6,1.,.4));
+    float wet=pow(max(0.,dot(wetNormal,normalize(key+viewDirection))),mix(60.,26.,step(.2,roughness)));
+    lit=baseColor*illumination*(.6+.7*pebble)+.30*wet*cloud*directLight+.050*ambientLight*smoothstep(.15,.95,wetNormal.y);
+  }else
+  #endif
   #ifdef VULTURE
   #ifndef REBUILT_CREATURE
   if(metal>=0.){
@@ -1871,6 +1977,16 @@ void main() {
       lit*=.81+.43*t+.42*filament;
       lit+=vec3(.033,.029,.023)*daylight.direct*(.26+.74*sheen)*t;
     #endif
+    #ifdef HOUND_SKIN
+      // Each hair is lit as part of the body beneath it, and shines along it.
+      vec3 bodyNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
+      bodyNormal=faceforward(bodyNormal,-viewDirection,bodyNormal);
+      float hairSun=cloud*skyDiffuse(dot(bodyNormal,key));
+      lit=baseColor*(1.25*ambientLight*(.55+.6*smoothstep(-.8,.9,bodyNormal.y))+1.05*hairSun*daylight.direct)*(.55+.9*fiber.r);
+      lit+=(.012+.062*fiber.r)*(cloud*coatLuster(tangent,bodyNormal,viewDirection,key)*daylight.direct
+        +coatLuster(tangent,bodyNormal,viewDirection,emberLight.xyz)*emberColor)
+        +.045*fiber.r*ambientLight*(.22+pow(1.-max(0.,dot(bodyNormal,viewDirection)),2.))*smoothstep(-.25,.95,bodyNormal.y);
+    #endif
     #ifdef JACKAL_COAT
       vec3 coatNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
       float glint=coatLuster(tangent,coatNormal,viewDirection,key);
@@ -1958,6 +2074,13 @@ void main() {
     #endif
   }
   #endif
+  #endif
+  #ifdef CYCLOPS_HIDE
+  // What later lights, such as the fairy's, fall on.
+  vec3 litPigment=baseColor;
+  {
+  ${cyclopsLighting}
+  }
   #endif
   float accent=0.;
   #ifdef FIGHTER_INJURY
@@ -2086,7 +2209,7 @@ void main() {
       +.44*rr+.17*unitSurface.y) : 1.;
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w,0.,tealBlood,dropTint);
   #endif
-  #ifdef JACKAL_COAT
+  #if defined(JACKAL_COAT) || defined(HOUND_SKIN)
     // On black fur even a partly transparent depth-writing strand reveals
     // the bright sky behind the animal. Resolve subpixel coverage before depth.
     if(materialFinish.x==-1.){
@@ -2127,6 +2250,9 @@ void main() {
   vec3 diffusePigment=baseColor;
   #ifdef GRIZZLY_COAT
     diffusePigment=hidePigment;
+  #endif
+  #ifdef CYCLOPS_HIDE
+    diffusePigment=litPigment;
   #endif
   #ifdef FIGHTER_BLOOD
     diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);

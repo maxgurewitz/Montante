@@ -81,6 +81,9 @@ export class DawnReturn {
   get hour(){return returnHour(this.from,this.elapsed);}
   get faded(){return ease(this.elapsed,.38,firstLight-.82);}
   get walking(){return this.elapsed>=firstLight;}
+  // The old picture has faded away over the new land.
+  get blended(){return this.changed && this.elapsed>=this.changeAt+dissolveTime;}
+  get remaining(){return end-this.elapsed;}
   get finished(){return this.elapsed>=end;}
   get lifting(){return this.elapsed>=liftAt;}
   get bladeWeight(){return ease(this.elapsed,0,1.4);}

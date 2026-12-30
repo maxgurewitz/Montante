@@ -3,6 +3,7 @@ import { collarSkin } from "../centipedeSculpt";
 import { skeletonOf } from "../rig";
 import { centipedeRig } from "./centipede";
 import { chimeraRig } from "./chimeraPose";
+import { cyclopsRig } from "./cyclops";
 import { rigOf } from "./fighter";
 import { grizzlyRig } from "./grizzlyPose";
 import { fighterAt } from "./schema";
@@ -16,5 +17,6 @@ export function* buildRigs() {
   for (const { skin } of chimeraRig().bones.joints) yield skin;
   for (const { skin } of centipedeRig.bones.joints) yield skin;
   yield collarSkin();
+  for (const { skin } of cyclopsRig.bones.joints) yield skin;
   for (const { skin } of grizzlyRig().bones.joints) yield skin;
 }

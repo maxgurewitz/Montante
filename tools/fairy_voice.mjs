@@ -15,10 +15,15 @@ const profiles = {
   explain: { hz:216, pace:1.04, smile:.70 }, invite: { hz:230, pace:1.10, smile:1 },
   alert: { hz:239, pace:1.14, smile:.30 }, relief: { hz:209, pace:.98, smile:.55 },
   hushed: { hz:199, pace:.83, smile:.08 },
-  // The grizzly. A huge throat: pulses far apart that gutter, low resonances,
+  // The Mistaken Cyclops says the same words through a far bigger throat. Its
+  // length lowers every resonance, and the growl is the rasp of the loose folds.
+  gloat: { hz:64, pace:.51, smile:.25, throat:.66, growl:.45 }, mutter: { hz:56, pace:.46, smile:0, throat:.64, growl:.30 },
+  snarl: { hz:72, pace:.59, smile:0, throat:.68, growl:.75 }, bellow: { hz:92, pace:.50, smile:0, throat:.72, growl:1 },
+  groan: { hz:60, pace:.40, smile:0, throat:.65, growl:.60 },
+  // The grizzly. A huge gullet: pulses far apart that gutter, low resonances,
   // and words that drag. It has a babble of its own.
-  starved: { hz:76, pace:.62, smile:0, throat:.72, fry:.40, tongue:"bear" },
-  ravenous: { hz:92, pace:.80, smile:0, throat:.76, fry:.52, tongue:"bear" },
+  starved: { hz:76, pace:.62, smile:0, gullet:.72, fry:.40, tongue:"bear" },
+  ravenous: { hz:92, pace:.80, smile:0, gullet:.76, fry:.52, tongue:"bear" },
 };
 
 function hash(text) {
@@ -70,8 +75,7 @@ export function scoreLine(text, delivery) {
         }
         const hushed=delivery==="hushed";
         notes.push({ ...syllable, at:time, seconds, hz:profile.hz*2**((hushed ? pitch*.56-2*progress : pitch)/12),
-          bend, smile, rebound, crest: (pickup ? 1.1 : 2.1) + 1.55*smile,
-          throat:profile.throat ?? 1, fry:profile.fry ?? 0,
+          bend, smile, rebound, gullet:profile.gullet ?? 1, fry:profile.fry ?? 0, throat:profile.throat, growl:profile.growl, crest: (pickup ? 1.1 : 2.1) + 1.55*smile,
           level: (pickup ? .79 : 1)*(final && exclaim ? 1.10 : 1)*(hushed ? 1-.33*progress : 1) });
         time += seconds - (i+1 < syllables.length ? .013 : 0);
       }
@@ -96,13 +100,12 @@ function renderSyllable(out, note) {
   const tone = new Float32Array(count);
   const onset = bank.onsets[note.onset];
   const unvoiced = onset === "sh" || onset === "k";
+  const { throat, growl } = note;
+  let pulses = 0;
 
   // Pitch comes from pulse spacing. A small lift in the vowel resonances
   // separately suggests a smile, leaving the consonant at its native colour.
-  let beat=0;
   for (let pulse=unvoiced ? attack : 0; pulse<count+join;) {
-    // Every other pulse of a rough voice comes weak.
-    const strength = beat++%2 ? 1-note.fry : 1;
     const u = Math.min(1,pulse/count);
     const crest = note.crest*Math.sin(Math.PI*u)*(1.25-.50*u);
     // A happy exclamation briefly softens and dips, then springs up on the same vowel.
@@ -110,17 +113,22 @@ function renderSyllable(out, note) {
     const catchInVoice = note.rebound ? Math.exp(-dipPhase*dipPhase) : 0;
     const inflection = note.bend*u + crest - (1.6+note.smile)*Math.exp(-pulse/(sampleRate*.022))
       - 4*catchInVoice;
-    const period = sampleRate/(note.hz*2**(inflection/12));
+    const wobble = growl ? growl*(.9*Math.sin(pulses*2.4)+.6*Math.sin(pulses*.73+note.seed)) : 0;
+    const period = sampleRate/(note.hz*2**((inflection+wobble)/12));
     const vowelWeight = Math.max(0,Math.min(1,(pulse-attack)/(.022*sampleRate)));
-    const grainStep = sourceStep*note.throat*(1+.078*note.smile*vowelWeight);
+    const grainStep = sourceStep*(1+.078*note.smile*vowelWeight)*(throat ?? note.gullet);
+    // One pulse of the small voice, however far apart the big one's pulses are.
+    const reach = throat ? Math.min(period,1.15*sourcePeriod/grainStep) : note.fry ? Math.min(period,sampleRate/105) : period;
+    // Every other pulse of a rough voice comes weak.
+    const force = pulses%2 ? 1-note.fry-.55*(growl ?? 0) : 1;
+    pulses++;
     const position = pulse<attack ? start+(vowel-start)*pulse/attack
       : vowel+(end-vowel-sourcePeriod)*Math.min(1,(pulse-attack)/(count-attack));
     const center = vowel + Math.round((position-vowel)/sourcePeriod)*sourcePeriod;
-    const reach = note.fry ? Math.min(period,sampleRate/105) : period;
     for (let i=Math.max(0,Math.ceil(pulse-reach)); i<Math.min(count,pulse+reach); i++) {
       const delta = i-pulse;
       const window = .5+.5*Math.cos(Math.PI*delta/reach);
-      tone[i] += strength*window*(1-.43*catchInVoice)*sampleAt(Math.max(start, Math.min(end-2,center+delta*grainStep)));
+      tone[i] += force*window*(1-.43*catchInVoice)*sampleAt(Math.max(start, Math.min(end-2,center+delta*grainStep)));
     }
     pulse += period;
   }
@@ -138,12 +146,40 @@ function renderSyllable(out, note) {
   }
 }
 
+// A chest the size of a hut: breath grinding along with the voice, folds that
+// can't take the strain, and a short dark echo inside him.
+function enlarge(out, growl) {
+  let peak = 0, seed = 7719, level = 0, breath = 0, low = 0, smooth = 0;
+  for (const v of out) peak = Math.max(peak,Math.abs(v));
+  for (let i=0; i<out.length; i++) {
+    const v = out[i]/peak;
+    seed = Math.imul(seed,1664525)+1013904223|0;
+    level += (Math.abs(v)-level)*.004;
+    breath += (seed/2147483648-breath)*.16;
+    low += (v-low)*.045;
+    const driven = Math.tanh((1.7+1.5*growl)*(v+.6*low)+(.6+1.6*growl)*level*breath);
+    smooth += (driven-smooth)*.72;
+    out[i] = smooth;
+  }
+  for (const [ms,gain] of [[19,.30],[31,.26],[53,.22],[83,.16]]) {
+    const delay = Math.round(ms*sampleRate/1000);
+    let dull = 0;
+    for (let i=out.length-1; i>=delay; i--) {
+      dull += (out[i-delay]-dull)*.22;
+      out[i] += gain*dull;
+    }
+  }
+  for (let i=0; i<sampleRate*.05; i++) out[out.length-1-i] *= i/(sampleRate*.05);
+}
+
 export function renderLine(text, delivery) {
   const notes = scoreLine(text, delivery);
   if (!notes.length) throw new Error("No speakable words in line: "+text);
   const last = notes.at(-1);
-  const out = new Float32Array(Math.ceil((last.at+last.seconds+.032)*sampleRate));
+  const giant = profiles[delivery].throat !== undefined, tail = giant ? .34 : .032;
+  const out = new Float32Array(Math.ceil((last.at+last.seconds+tail)*sampleRate));
   for (const note of notes) renderSyllable(out,note);
+  if (giant) enlarge(out,profiles[delivery].growl);
   let peak=0;
   for (const v of out) peak=Math.max(peak,Math.abs(v));
   const gain=delivery==="hushed" ? 18600 : 24500;

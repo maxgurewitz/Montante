@@ -3,12 +3,14 @@ import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
+import { Cyclops } from "../cyclops";
 import { Grizzly } from "../grizzly";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
+import { devFixtures } from "../study";
 import { buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
@@ -19,7 +21,8 @@ import type { Stage } from "./stage";
 export async function prepareShaders(stage: Stage, show: Show) {
   const { renderer, scene, camera, impacts, resolve, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
-  mine.kit.rehearse();
+  const thaw = stage.rehearseWinter();
+  mine.kit.rehearse(devFixtures);
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
     impacts.prepareBattlefield(mine.figure, trees, ...remains.meshes, ...remains.store.stock()),
@@ -31,10 +34,11 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
-  // Only a QA fixture brings the grizzly, so an ordinary run needn't wait for it.
+  // These two come only when they are asked for, so nobody else waits for them.
+  const giant = boss instanceof Cyclops ? boss : undefined;
   const bear = boss instanceof Grizzly ? boss : undefined;
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
-  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...(bear ? creatureSurfaces(bear.bones) : [])], previews: Figure[] = [];
+  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant?.bones.map(({ node }) => node) ?? [], ...bear ? creatureSurfaces(bear.bones) : []], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
     const fig = new Figure(true, form);
     previews.push(fig);
@@ -44,9 +48,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   }
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs());
-  const actors = [lion.root, elder.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
+  const actors = [lion.root, elder.root, ...giant ? [giant.root] : [], ...bear ? [bear.root] : [], ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
-    impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false));
+    impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
+    shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
   group.remove(...actors);
   let prepared = 0;
   await Promise.all(programs.map(async task => {
@@ -85,6 +90,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
     body.dispose();
   }
   shadows.update(renderer, mine.figure, show.others, lion);
+  thaw();
 }
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {
