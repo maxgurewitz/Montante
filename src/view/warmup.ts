@@ -8,6 +8,7 @@ import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
+import { devFixtures } from "../study";
 import { buildRigs } from "../rules/rigs";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
@@ -19,7 +20,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const { renderer, scene, camera, impacts, resolve, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
-  mine.kit.rehearse();
+  mine.kit.rehearse(devFixtures);
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
     impacts.prepareBattlefield(mine.figure, trees, ...remains.meshes, ...remains.store.stock()),

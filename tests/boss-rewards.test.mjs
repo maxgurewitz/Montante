@@ -112,7 +112,7 @@ for(const name of ["root","slots","keeper","opening","roll","cloth","lift","lamp
   Object.defineProperty(LiftStage.prototype,name,{get(){return this.drawn[name];}});
 
 test("each boss offers up to three distinct unclaimed rewards", () => {
-  const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst","wheellock","dog-collar"];
+  const ids = ["gale-gloves","cinder-bombs","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst","wheellock"];
   for(const id of ids){
     const choices=drawRewards(new Set(),id).map(r=>r.id);
     assert.equal(choices.length,3);assert.equal(new Set(choices).size,3);
@@ -123,7 +123,11 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
     assert.ok(!later.includes(id));
   }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
-  assert.ok(rewards.some(item=>item.id==="berserker-armbands"));
+  // These two are still being worked on. Only their fixtures bring them.
+  for(const id of ["berserker-armbands","dog-collar"]){
+    assert.ok(rewards.some(item=>item.id===id));
+    assert.ok(!drawRewards(new Set(),id).some(item=>item.id===id));
+  }
   assert.deepEqual(drawRewards(new Set(ids.slice(1)),"berserker-armbands").map(item=>item.id),[ids[0]]);
 });
 
@@ -152,7 +156,7 @@ test("the opening canvas holds back the complex rewards until a boss has fallen"
       for(const gift of giftsFor(seat))later.add(gift);
     }
   }
-  assert.deepEqual([...opening].sort(),["dog-collar","feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"]);
+  assert.deepEqual([...opening].sort(),["feather-cloak","feathered-moccasins","grafted-point","sanguine-amethyst"]);
   assert.ok(complex.every(gift=>later.has(gift)));
 });
 
@@ -377,7 +381,7 @@ test("the keeper lock frames the moving player, lift and gifts and widens during
 
 test("the roller uncovers stationary moccasins on the canvas until pickup", async t => {
   mockEncounterArt(t);
-  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves","berserker-armbands","wheellock","dog-collar"]);
+  const terrain=new MeshBasicMaterial(), owned=new Set(["grafted-point","cinder-bombs","gale-gloves","berserker-armbands","wheellock"]);
   const stage=new LiftStage(owned,new Vector3(12,0,-7),.84,terrain,()=>{});
   t.after(()=>{stage.dispose();terrain.dispose()});
   const slot=stage.slots.find(item=>item.id==="feathered-moccasins"), {model,shadow}=slot;

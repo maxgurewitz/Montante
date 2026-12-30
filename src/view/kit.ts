@@ -82,9 +82,10 @@ export class Kit {
     return pistol;
   }
 
-  // Model every gift now, rather than when the keeper hands it over.
-  rehearse() {
-    this.sync({ has: () => true });
+  // Model every gift now, rather than when the keeper hands it over. The dog
+  // takes a while, and so far it only comes with its fixture.
+  rehearse(withDog: boolean) {
+    this.sync({ has: gift => withDog || gift !== "dog-collar" });
     this.sync({ has: () => false });
   }
   // Wear exactly what the rules say this fighter owns.
