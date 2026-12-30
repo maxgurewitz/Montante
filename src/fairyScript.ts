@@ -20,9 +20,24 @@ export const fairyWords = {
   noGifts: line("You’ve claimed every gift he carries.", "relief"),
   victory: line("The Chimera is slain!", "relief"),
   packLesson: line("Hear them? The packs come one after another. Each time a whole pack falls, I’ll come heal you."),
-  partnerDown: line("They’re down! Stand beside them, and I’ll wake them.", "alert"),
   revived: line("Up you get! Stay close to each other.", "relief"),
+  partnerLeft: line("They’ve left us. They can come back when the next wave begins."),
   moveLesson: line("More are coming! Keep moving as you swing. Circle past their claws!"),
+};
+
+// How things stand with the partner in a shared run. She says one of these as
+// soon as it is true, and comes back to it for as long as it stays true.
+export const reminders = {
+  partnerDown: line("They’re down! Stand beside them, and I’ll wake them.", "alert"),
+  wakingThem: line("Stay close. They’re waking.", "hushed"),
+  down: line("Hold on! If they reach you, I can wake you.", "alert"),
+  wakingYou: line("Hold on… you’re waking.", "hushed"),
+  offline: line("We’ve lost the connection! I’m calling out to them.", "alert"),
+  partnerAway: line("Their connection dropped. Let’s hold out until they’re back.", "alert"),
+  standstill: line("We can’t go on without them. Let’s wait for their connection."),
+  nextWave: line("The fight has already begun. You’ll join it with the next wave."),
+  partnerChose: line("They’ve chosen. The keeper won’t wait much longer!", "invite"),
+  partnerChoosing: line("They’re still choosing a gift."),
 };
 
 const fallenHead = (name: string) => line(`The ${name} head has fallen limp!`, "relief");
@@ -65,5 +80,5 @@ export const rewardWords = {
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
   "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
   "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),
-  "dog-collar": reward("Dog collar", "A faithful dachshund will run at your side and leap at your enemies. Nothing can hurt it."),
+  "dog-collar": reward("Dog collar", "Mostaza your faithful hound. Ever at your side. He will come to your defense."),
 };

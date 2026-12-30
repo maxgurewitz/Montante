@@ -63,8 +63,9 @@ export function beginReward(f: Entity, corpse?: Vector3) {
     // Both lifts rise at once, so each looks for its own clear ground.
     : liftSite(f, corpse ?? at.clone().setZ(at.z + 30));
   const yaw = alone ? Facing.yaw[f] : viewOf(seatOf(f)).yaw;
+  const { offer } = fixture();
   Lift.add(lift, { at: site.setY(groundY), yaw, arrival: corpse ? "victory" : alone ? "opening" : "sharing" });
-  layGifts(Lift, lift, alone && fixture().id === "wheellock" ? owns(f, "wheellock") ? [] : ["wheellock"]
+  layGifts(Lift, lift, alone && offer ? owns(f, offer) ? [] : [offer]
     : drawGifts({ has: gift => owns(f, gift) }, () => roll(f), corpse ? Study.gift.of(arena) : "sanguine-amethyst", !corpse));
   GiftWalk.remove(f);
   fx.liftCalled(f, site, yaw);

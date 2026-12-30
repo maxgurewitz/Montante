@@ -20,7 +20,7 @@ import { fixtureOf, type FixtureId } from "./rules/fixtures";
 import { setInputs, settle, viewOf } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { isHere, liftOf } from "./rules/fighter";
-import { arena, Clock, Companion, Downed, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
+import { arena, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
 import { bossFalling } from "./rules/waves";
 import { type RunKind, runStore, type Waiting } from "./runStore";
@@ -145,7 +145,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && fixture !== "wheellock") show.announce();
+    if (!scene().campaign && !scene().offer) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -234,7 +234,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -487,9 +487,8 @@ function draw(dt: number) {
   if (waiting) { party.open(); party.wait(); } else if (party.waiting) { party.close(); canvas.focus(); }
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
-  hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn)
-    guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
+  hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
+  if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt);
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);

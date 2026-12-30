@@ -5,10 +5,11 @@ const el = (id: string) => document.getElementById(id)!;
 
 export type PartnerState = { name: string; health: number; down: boolean; revival: number; away?: boolean; livery: Livery };
 
-// The partner's vitality, under the local fighter's bar.
+// The partner's name and vitality, under the local fighter's bar. While they
+// are down it fills again as they are revived. The fairy says the rest.
 export class PartnerVitals {
   private readonly vitals = el("partner-vitals");
-  private text = "";
+  private shown = "";
   update(partner: PartnerState | undefined) {
     const { vitals } = this;
     vitals.hidden = !partner;
@@ -17,8 +18,7 @@ export class PartnerVitals {
     vitals.dataset.state = away ? "away" : down ? "down" : "up";
     vitals.style.setProperty("--partner", seatColors[livery]);
     vitals.style.setProperty("--partner-fill", String(down ? revival : health / 100));
-    const text = name + (away ? " · reconnecting…" : down ? " is down" : "");
-    if (text !== this.text) vitals.firstElementChild!.textContent = this.text = text;
+    if (name !== this.shown) vitals.firstElementChild!.textContent = this.shown = name;
   }
 }
 

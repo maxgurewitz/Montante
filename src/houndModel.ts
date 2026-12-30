@@ -40,9 +40,17 @@ function band(radius: number, width: number, depth = 1) {
   return s;
 }
 export function displayDogCollar() {
-  const group = new T.Group(), mesh = band(.135, .045).mesh("Dog collar");
-  mesh.position.y = -.040;
-  group.add(mesh);
+  // It lies with its wide edge down, so that the leather, the studs and the
+  // name plate all face whoever looks down at the cloth.
+  const s = new Leather(), hide = new T.Color(0x64170f), edge = new T.Color(0x360d09), brass = 0x9a7434, low = -.0605;
+  const ring = (u: number, t: number, out = 0) => v(Math.sin(tau * u) * (.215 - .070 * t + out), low + .052 * t + .6 * out, Math.cos(tau * u) * (.215 - .070 * t + out));
+  s.sheet((u, t) => ring(u, t, .008 * Math.sin(Math.PI * t)), 64, 8, (_p, _u, t) => t < .14 || t > .86 ? edge : hide, .55);
+  s.sheet((u, t) => ring(u, 1 - t, -.006), 56, 4, () => edge, .8);
+  for (let i = 1; i < 14; i++) s.oval(ring(i / 14, .5, .012), v(.0125, .009, .0125), brass, .32, .6);
+  s.oval(v(0, low + .012, .236), v(.011, .007, .016), brass, .32, .6);
+  s.sheet((u, t) => v(.046 * t * Math.sin(tau * u), low + .010, .292 + .046 * t * Math.cos(tau * u)), 28, 7, (_p, _u, t) => new T.Color(t > .82 ? 0x553a14 : 0x7d5c26), .30, .55);
+  const group = new T.Group();
+  group.add(s.mesh("Dog collar"));
   return group;
 }
 

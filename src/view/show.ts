@@ -244,7 +244,7 @@ export class Show implements Screen {
     },
     thrown: (who, at, direction) => this.view(who).thrown(at, direction),
     rollPlant: (who, _foot, at) => this.view(who).rollPlant(at),
-    down: who => { if (!this.isMine(who)) this.guide.partnerDown(); },
+    down: () => {},
     revived: who => {
       this.view(who).woke();
       this.stage.sound.featherBeat(this.view(who).at);

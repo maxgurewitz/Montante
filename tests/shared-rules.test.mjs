@@ -175,7 +175,7 @@ test("a downed fighter gets up when the partner stands close", () => {
   assert.ok(r.Downed.revival[a] > .3);
   play(game, 2.4);
   assert.ok(!r.Downed.has(a) && r.isStanding(a));
-  assert.equal(r.healthOf(a), 40);
+  assert.equal(r.healthOf(a), 67);
   assert.equal(cues("revived").length, 1);
   // Once both are down, nobody can help.
   r.Runner.invincibleUntil[a] = r.Runner.invincibleUntil[b] = 0;

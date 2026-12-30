@@ -84,12 +84,11 @@ export class HoundView {
     const leap = leaping ? Math.min(1, Math.max(0, Hound.age[f] + behind(moment)) / houndStats.leapSeconds) : -1;
     this.model.pose({ phase: this.phase, effort: this.effort, reach: this.reach, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose });
     this.model.watch(this.friend.copy(Position.at(f)).setY(Position.y[f] + groundY), dt);
-    // Quick little feet, and the tag that swings with every stride.
+    // Quick little feet.
     const beat = Math.floor(this.phase / Math.PI * 2);
     if (beat !== this.beat && !leaping && speed > .5) {
       if (!wet) this.stage.sound.hound("patter", root.position, Math.min(1, .4 + speed / 8));
       else if (beat % 3 === 0) this.stage.sound.splash(root.position, .12);
-      if (beat % 4 === 0) this.stage.sound.hound("jingle", root.position, .55);
     }
     this.beat = beat;
     if (!leaping && speed > .5) {
