@@ -301,6 +301,7 @@ for (const side of [1, -1]) {
   join("shin" + s, "thigh" + s, [0, -l.thigh, 0]);
   join("foot" + s, "shin" + s, [0, -l.shin, 0]);
 }
+export const bindOrder: readonly string[] = Object.keys(binds);
 export const bindOf = (name: string) => binds[name];
 // The turn of a joint against its parent while he was modelled.
 export function bindTurn(name: string) {
@@ -373,9 +374,17 @@ function owner(x: number, y: number, z: number) {
 // ---- From a solid to its skin
 const mirrored = (part: string) => part.endsWith("-right") ? part.slice(0, -6) : binds[part + "-right"] ? part + "-right" : part;
 const local = new Vector3(), undo = new Quaternion();
+// The samples again, joined into a surface. `corners` has three for each
+// triangle. Where the grain changes the two sides overlap by a triangle.
+export interface Patch { samples: Sample[]; corners: number[] }
 // One sample wherever the surface crosses a cell, moved onto it exactly.
-function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => boolean, out: Sample[]) {
+// Neighbours that share an edge of the grid are joined.
+function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => boolean, out: Sample[]): Patch {
+  const samples: Sample[] = [], twins: Sample[] = [], corners: number[] = [], kept: boolean[] = [];
+  // One more layer lies across the middle, where his two halves meet.
+  low = [low[0] - cell, low[1], low[2]];
   const [nx, ny, nz] = low.map((a, i) => ceil((high[i] - a) / cell) + 1), grid = new Float32Array(nx * ny * nz).fill(NaN), step = 4;
+  const place = new Int32Array(nx * ny * nz).fill(-1);
   const at = (i: number, j: number, k: number) => {
     const n = (k * ny + j) * nx + i;
     if (grid[n] !== grid[n]) grid[n] = cyclopsField(low[0] + i * cell, low[1] + j * cell, low[2] + k * cell);
@@ -402,7 +411,6 @@ function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => b
       gx /= g; gy /= g; gz /= g;
       x -= gx * back; y -= gy * back; z -= gz * back;
       const { part, slot, weight } = owner(x, y, z);
-      if (!keep(part)) continue;
       // How shut in it is: in a fold there is something close in front of it.
       let shut = 0;
       for (const [d, much] of [[.05, .30], [.14, .34], [.36, .36]]) shut += much * clamp(1 - cyclopsField(x + gx * d, y + gy * d, z + gz * d) / d, 0, 1);
@@ -413,7 +421,7 @@ function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => b
       }
       const { at: origin, turn } = binds[part];
       undo.copy(turn).invert();
-      out.push({ part, at: [x, y, z], p: local.set(x, y, z).sub(origin).applyQuaternion(undo).clone(), n: local.set(gx, gy, gz).applyQuaternion(undo).clone(), shade: 1 - shut, follow });
+      const sample: Sample = { part, at: [x, y, z], p: local.set(x, y, z).sub(origin).applyQuaternion(undo).clone(), n: local.set(gx, gy, gz).applyQuaternion(undo).clone(), shade: 1 - shut, follow };
       // He is the same on either side, so only his left half is worked out.
       const twin = mirrored(part), { at: across, turn: over } = binds[twin];
       let same: Follow | undefined;
@@ -422,20 +430,53 @@ function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => b
         same = { slot: slot ? childrenOf[twin].indexOf(mirrored(childrenOf[part][slot - 1])) + 1 : 0, weight, slope: [-a, b, c] };
       }
       undo.copy(over).invert();
-      out.push({ part: twin, at: [-x, y, z], p: local.set(-x, y, z).sub(across).applyQuaternion(undo).clone(), n: local.set(-gx, gy, gz).applyQuaternion(undo).clone(), shade: 1 - shut, follow: same });
+      const other: Sample = { part: twin, at: [-x, y, z], p: local.set(-x, y, z).sub(across).applyQuaternion(undo).clone(), n: local.set(-gx, gy, gz).applyQuaternion(undo).clone(), shade: 1 - shut, follow: same };
+      place[(k * ny + j) * nx + i] = samples.length;
+      samples.push(sample); twins.push(other); kept.push(keep(part));
+      if (i && keep(part)) out.push(sample, other);
     }
   }
+  // An edge of the grid that goes through his skin has a cell on each of its
+  // four sides, and those make a square.
+  const beside = [[ny * nx, nx], [1, ny * nx], [nx, 1]], stride = [1, nx, ny * nx];
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const n = (k * ny + j) * nx + i, here = grid[n];
+    if (here !== here) continue;
+    for (let d = 0; d < 3; d++) {
+      const there = grid[n + stride[d]];
+      if (there !== there || here < 0 === there < 0) continue;
+      const [u, v] = beside[d], a = place[n - u - v], b = place[n - v], c = place[n], e = place[n - u];
+      if (a < 0 || b < 0 || c < 0 || e < 0) continue;
+      const turned = here < 0;
+      for (const [p, q, r] of turned ? [[a, c, b], [a, e, c]] : [[a, b, c], [a, c, e]])
+        if ((kept[p] || kept[q] || kept[r]) && !torn(samples[p], samples[q], samples[r])) corners.push(p, q, r);
+    }
+  }
+  const half = samples.length;
+  for (let n = corners.length / 3 - 1; n >= 0; n--) corners.push(corners[n * 3] + half, corners[n * 3 + 2] + half, corners[n * 3 + 1] + half);
+  return { samples: [...samples, ...twins], corners };
 }
 export const cellOf = (part: string) => /^(head|jaw|trunk)/.test(part) ? .029 : /^(hand|knuckles|fingertips|thumb)/.test(part) ? .027 : part.startsWith("foot") ? .036 : .047;
+// His lips part. Nothing joins the upper one to the lower one.
+const jawOf = ({ part, follow }: Sample) => part === "jaw" ? 1 - (follow?.slot === 0 ? follow.weight : 0) : part === "head" && follow?.slot === 1 ? follow.weight : 0;
+function torn(...at: Sample[]) {
+  const [x, y, z] = at[0].at, open = at.map(jawOf);
+  // Past the corners of his mouth, and behind it, his cheek is whole.
+  if (abs(x) > .33 || z < headAt[2] + .2 || abs(y - headAt[1] - mouthLine(abs(x))) > .12) return false;
+  return max(...open) - min(...open) > .55;
+}
 let skin: Map<string, Sample[]> | undefined;
+const patches: Patch[] = [];
+export function cyclopsPatches(): readonly Patch[] { cyclopsFlesh(); return patches; }
 // Every sample of his skin, by the joint that carries it. Carved once.
 export function cyclopsFlesh() {
   if (skin) return skin;
   const all: Sample[] = [], fine = (part: string) => cellOf(part);
-  skinIn([0, .05, -1.35], [2.95, 4.95, 1.45], .047, part => fine(part) === .047, all);
-  skinIn([0, 3.50, -.95], [.95, 6.30, 2.30], .029, part => fine(part) === .029, all);
-  skinIn([2.0, .85, -.62], [3.9, 2.55, .60], .027, part => fine(part) === .027, all);
-  skinIn([0, -.03, -.72], [hipX + .62, .50, .82], .036, part => fine(part) === .036, all);
+  const add = (...grid: [Point, Point, number, (part: string) => boolean, Sample[]]) => patches.push(skinIn(...grid));
+  add([0, .05, -1.35], [2.95, 4.95, 1.45], .047, part => fine(part) === .047, all);
+  add([0, 3.50, -.95], [.95, 6.30, 2.30], .029, part => fine(part) === .029, all);
+  add([2.0, .85, -.62], [3.9, 2.55, .60], .027, part => fine(part) === .027, all);
+  add([0, -.03, -.72], [hipX + .62, .50, .82], .036, part => fine(part) === .036, all);
   skin = new Map();
   for (const sample of all) {
     const list = skin.get(sample.part);
