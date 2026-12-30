@@ -1,4 +1,5 @@
 import * as T from "three";
+import { snowTop } from "./season";
 import { groundY } from "./world";
 
 // How much of its way the front has covered, and how much of its life is gone.
@@ -47,7 +48,7 @@ export class SlamWave {
     this.mesh.visible=!!wave;
     if(!wave)return;
     const {center,radius}=wave, {t,progress}=wavePace(wave.age+ahead,radius), {front,fade}=this.mesh.material.uniforms;
-    this.mesh.position.copy(center);
+    this.mesh.position.copy(center).y+=snowTop(center.x,center.z);
     this.mesh.scale.setScalar(radius);
     front.value=progress;
     fade.value=1-T.MathUtils.smoothstep(t,.48,1);

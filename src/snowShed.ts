@@ -56,7 +56,7 @@ export class SnowShed {
         varying vec2 at;
         varying vec3 look; // one for a clump, how dense, and a number of its own
         void main() {
-          float t=seasonAge(root.xy)-from.w, own=fract(seed*83.), other=fract(seed*517.), third=fract(seed*2903.);
+          float t=(seasonAge(root.xy)-from.w)/seasonHaste, own=fract(seed*83.), other=fract(seed*517.), third=fract(seed*2903.);
           bool clump=seed<.24;
           gl_Position=vec4(2.,2.,2.,1.);
           at=position.xy;

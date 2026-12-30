@@ -29,7 +29,7 @@ export class VultureAcid {
   readonly mesh: T.InstancedMesh;
   private readonly surface:AcidSurface;
   private readonly mist=acidMist(sprayCapacity);
-  private readonly pools=new AcidPools();
+  private readonly pools:AcidPools;
   private readonly drops = new Map<number,AcidView>();
   private readonly spray=Array.from({length:sprayCapacity},()=>({
     position:new T.Vector3(),velocity:new T.Vector3(),radius:0,life:0,kind:"spray" as FleckKind,
@@ -42,7 +42,8 @@ export class VultureAcid {
   private readonly nextSplash = new Map<number,number>();
   private clock = 0;
 
-  constructor(private readonly onSplash?: (at:T.Vector3, first:boolean)=>void) {
+  constructor(private readonly onSplash?: (at:T.Vector3, first:boolean)=>void, melt?:(x:number,z:number,radius:number)=>number) {
+    this.pools=new AcidPools(melt);
     const material=acidMaterial();
     this.surface=new AcidSurface(acidCapacity*2,material);
     this.mesh=new T.InstancedMesh(new T.SphereGeometry(1,7,5),material,sprayCapacity+acidCapacity);

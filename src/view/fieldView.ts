@@ -62,7 +62,7 @@ export class FieldView {
   constructor(private readonly stage: Stage, private readonly views: readonly FighterView[], private readonly dirt: GroundDirt,
     private readonly remains: Remains, private readonly sweeps: Sweeps, private readonly isMine: (who: Entity) => boolean) {
     this.shots = new EnemyProjectiles(dirt);
-    this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first));
+    this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
     stage.scene.add(this.shots.root, this.acid.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.

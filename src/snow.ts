@@ -23,8 +23,8 @@ const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // The finest is laid in tiles, so that those out of sight need not be drawn.
 const tile = 3, finest = 6;
 const sheets = [{ from: 5.8, to: 10, cell: .2 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
-export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile";
-const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7 };
+export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile" | "cloth";
+const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7, cloth: 8 };
 
 // Smooth noise that repeats after one unit, with this many cells along each side.
 function tiled(x: number, z: number, across: number, along: number, seed: number) {
@@ -147,6 +147,15 @@ export class SnowMap {
         void main() {
           // Metres from the edge of the mark, less than zero inside.
           float edge, press;
+          if(mark.x>7.5) {
+            // Swept flat, with what was there heaped up around it.
+            vec2 q=abs(at)-extent+.06;
+            edge=length(max(q,0.))+min(max(q.x,q.y),0.)-.10;
+            edge+=.022*sin(at.x*9.+chance)*sin(at.y*11.-chance)+.012*sin(at.x*23.+at.y*17.);
+            float swept=1.-smoothstep(-.035,.035,edge);
+            gl_FragColor=vec4(swept,.62*smoothstep(-.035,.035,edge)*(1.-smoothstep(.05,.20,edge)),0.,0.);
+            return;
+          }
           if(mark.x>6.5) {
             // What was pushed along lies in front as a crescent, its horns
             // trailing past both ends of what pushed it.
@@ -170,7 +179,7 @@ export class SnowMap {
             float round=sqrt(max(0.,1.-pow(abs(p.y),3.4)));
             edge=(abs(side)-waist*round)*extent.x;
             edge=max(edge,(abs(p.y)-1.)*extent.y);
-            press=.80+.20*smoothstep(.25,.62,abs(p.y+.12));
+            press=.78+.18*smoothstep(.25,.62,abs(p.y+.12));
           } else if(mark.x<1.5) {
             // A blow throws snow out in tongues, never in a clean ring.
             float a=atan(at.y,at.x), r=length(at/extent);
@@ -201,7 +210,7 @@ export class SnowMap {
           } else {
             vec2 q=vec2(at.x,max(0.,abs(at.y)-extent.y+extent.x));
             edge=length(q)-extent.x;
-            press=.9+.1*cos(at.x/extent.x*9.);
+            press=.87+.09*cos(at.x/extent.x*9.);
           }
           float size=min(extent.x,extent.y), soft=.018+.08*size;
           float inside=1.-smoothstep(-soft,soft,edge);
@@ -339,6 +348,7 @@ void main() {
 // All of the snow's shaders ask here, so they agree on every hollow.
 const relief = seasonShader + /* glsl */`
 uniform sampler2D snowMap, snowBed;
+uniform float snowStain;
 uniform vec2 mapCenter;
 ` + laid + /* glsl */`
 float grainHash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -380,12 +390,13 @@ vec4 snowLie(vec2 p) {
 vec4 tracesAt(vec2 p) {
   vec2 q=abs(p-mapCenter);
   float far=max(q.x,q.y);
-  return far>${half - 1}. ? vec4(0.) : textureLod(snowMap,p/${mapSpan}.,0.)*(1.-smoothstep(${half - 3}.,${half - 1}.,far));
+  return far>${half - 1}. ? vec4(0.) : textureLod(snowMap,p/${mapSpan}.,0.)*(1.-smoothstep(${half - 3}.,${half - 1}.,far))*vec4(1.,1.,vec2(snowStain));
 }
 vec2 troddenAt(vec2 p) { return tracesAt(p).rg; }
 float trodden(float fresh, vec2 mark) {
-  // What is pressed never quite reaches the soil, except after a hard blow.
-  return fresh*(1.-.86*mark.x)+(.045+1.05*fresh)*mark.y*(1.-mark.x);
+  // What is pressed never quite reaches the soil, except after a hard blow or
+  // where it was swept.
+  return fresh*(1.-.86*mark.x-.14*smoothstep(.97,1.,mark.x))+(.045+1.05*fresh)*mark.y*(1.-mark.x);
 }
 `;
 
@@ -417,14 +428,17 @@ export class Snow {
   private readonly shade: T.ShaderMaterial;
   private readonly horizon: T.DataTexture;
   private readonly bed: Painter;
+  private readonly stain = { value: 1 };
+  private seed = 0;
+  private ponds?: PondLayout;
   private readonly bedAt = new T.Vector2(Infinity, 0);
   private readonly grain = tilePainter(512, grainShader);
   private grainy = false;
   private readonly flakes: T.Points<T.BufferGeometry, T.ShaderMaterial>;
 
-  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows, private readonly seed: number, amount: number | undefined, private readonly ponds?: PondLayout) {
+  constructor(private readonly ground: ReturnType<typeof createGround>, shadows: FigureShadows) {
     const { map } = this;
-    this.levels = new T.DataTexture(this.levelBytes = snowRegions(seed, amount), levelSize, levelSize, T.RGFormat);
+    this.levels = new T.DataTexture(this.levelBytes = new Uint8Array(2 * levelSize ** 2), levelSize, levelSize, T.RGFormat);
     for (const texture of [this.levels, this.drifts, this.ice]) {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.minFilter = texture.magFilter = T.LinearFilter;
@@ -438,10 +452,11 @@ export class Snow {
     this.bed = new Painter(new T.WebGLRenderTarget(bedSize, bedSize, { type: T.HalfFloatType, depthBuffer: false, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, magFilter: T.LinearFilter, minFilter: T.LinearFilter }),
       bedShader, { mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice } });
     this.root.name = "Snow";
+    winter.laid = this.laidAt.bind(this);
     this.material = new T.ShaderMaterial({
       fog: true,
       uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms, ...ground.lampUniforms,
-        snowMap: { value: map.target.texture }, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
+        snowMap: { value: map.target.texture }, snowStain: this.stain, mapCenter: { value: map.center }, groundCover: { value: ground.cover.texture },
         snowCover: winter.cover, seasonTurn: winter.turn, snowBed: { value: this.bed.target.texture }, snowGrain: { value: this.grain.target.texture }, snowHorizon: { value: horizon }, snowLevels: { value: this.levels }, snowDrifts: { value: this.drifts }, iceMap: { value: this.ice }, liftOpening: { value: ground.hatch }, fairy: fairyLight },
       vertexShader: relief + /* glsl */`
         #include <fog_pars_vertex>
@@ -450,6 +465,10 @@ export class Snow {
           vec3 p=(modelMatrix*vec4(position,1.)).xyz;
           // A boot is as wide as two of these cells, so look at a whole cell.
           vec2 mark=.25*(troddenAt(p.xz+vec2(.03,.03))+troddenAt(p.xz+vec2(-.03,.03))+troddenAt(p.xz+vec2(.03,-.03))+troddenAt(p.xz-vec2(.03,.03)));
+          #ifdef ROOF
+          // The foot of the wall.
+          if(position.y>=0.)
+          #endif
           p.y+=trodden(freshSnow(p.xz,snowShare(p.xz)).x,mark);
           shadowWorld=p;
           vec4 mvPosition=viewMatrix*vec4(p,1.);
@@ -620,6 +639,30 @@ export class Snow {
     this.map.stamp(kind, (from.x + to.x) / 2, (from.z + to.z) / 2, Math.atan2(dx, dz), width, Math.hypot(dx, dz) / 2 + width, load);
   }
 
+  // The snow on the roof of the keeper's lift, which was cut out of the land with
+  // it. It shows what lies there, and ends in a wall as high as that is deep.
+  cap(radius: number) {
+    const rings = 9, around = 48, position = [0, 0, 0], index: number[] = [], stride = around;
+    for (let r = 1; r <= rings + 1; r++) for (let a = 0; a < around; a++) {
+      const angle = 2 * Math.PI * a / around, reach = radius * Math.min(1, r / rings);
+      position.push(reach * Math.sin(angle), r > rings ? -.03 : 0, reach * Math.cos(angle));
+    }
+    for (let a = 0; a < around; a++) {
+      const b = (a + 1) % around;
+      index.push(0, 1 + a, 1 + b);
+      for (let r = 0; r < rings; r++) {
+        const i = 1 + r * stride;
+        index.push(i + a, i + stride + a, i + b, i + b, i + stride + a, i + stride + b);
+      }
+    }
+    const geometry = new T.BufferGeometry().setIndex(index);
+    geometry.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+    const { vertexShader, fragmentShader, uniforms } = this.material;
+    const mesh = new T.Mesh(geometry, new T.ShaderMaterial({ fog: true, vertexShader, fragmentShader, defines: { ROOF: 1 }, uniforms: { ...uniforms, liftOpening: { value: new T.Vector4() } } }));
+    mesh.name = "Snow on the lift";
+    return mesh;
+  }
+
   // The kind of winter in this region, one of `snowfalls`.
   kindAt(x: number, z: number) {
     const near = (a: number) => wrap(Math.round(a / levelPitch), levelSize), depth = this.levelBytes[2 * (near(z) * levelSize + near(x))] / 255 * deepest;
@@ -663,6 +706,16 @@ export class Snow {
     }
   }
 
+  // A sword lies in it, down on the soil. The hilt takes more room.
+  bedBlade(grip: T.Vector3, tip: T.Vector3) {
+    const dx = tip.x - grip.x, dz = tip.z - grip.z, length = Math.hypot(dx, dz), yaw = Math.atan2(dx, dz);
+    if (length < .1) return;
+    this.sweepClear(grip.x + .46 * dx, grip.z + .46 * dz, yaw, .08, 1.12 * length);
+    this.sweepClear(grip.x + .13 * dx / length, grip.z + .13 * dz / length, yaw, .42, .16);
+  }
+  // Swept down to the soil. The length turns away from Z by the yaw.
+  sweepClear(x: number, z: number, yaw: number, width: number, length: number) { this.map.stamp("cloth", x, z, yaw, width / 2, length / 2, 1); }
+
   // One drop, or what keeps running into a pool. Unlike on soil it stays, for
   // as long as the snow does.
   bleed(p: T.Vector3, radius: number, deposit: number, pigment: BloodPigment = "red", speed?: T.Vector3) {
@@ -699,6 +752,16 @@ export class Snow {
       data[wrap(j, 96) * 96 + wrap(i, 96)] = 255 * T.MathUtils.clamp(ponds.depth(i * 1.5, j * 1.5) / 6 + .5, 0, 1);
     ice.needsUpdate = true;
   }
+  // Fresh snow over another land.
+  settle(seed: number, ponds?: PondLayout, amount?: number) {
+    this.seed = seed;
+    this.ponds = ponds;
+    this.iceAt.x = Infinity;
+    this.lay(amount);
+    this.clear();
+  }
+  // What was spilled on it fades as it does on the soil.
+  fadeBlood(amount: number) { this.stain.value = 1 - amount; }
   // Another amount of snow, one of `snowfalls` everywhere or each in its regions.
   lay(amount?: number) {
     this.levelBytes.set(snowRegions(this.seed, amount));
@@ -726,9 +789,10 @@ export class Snow {
   update(renderer: T.WebGLRenderer, player: T.Vector3, time: number, height: number) {
     this.root.visible = winter.cover.value > 0;
     this.shed.update();
+    if (!this.root.visible) return;
     this.findIce(player.x, player.z);
     this.map.update(renderer, player.x, player.z);
-    if (winter.cover.value) this.layBed(renderer);
+    this.layBed(renderer);
     this.root.position.x = this.map.center.x;
     this.root.position.z = this.map.center.y;
     const { uniforms } = this.flakes.material;

@@ -71,6 +71,7 @@ class LawnTile {
   // The clumps in the tile. Those that show in winter come first.
   count = 0;
   standing = 0;
+  sorted = false;
 
   constructor(model: ReturnType<typeof clump>, public x: number, public z: number) {
     const g = this.geometry;
@@ -96,21 +97,23 @@ class LawnTile {
     return kept;
   }
 
-  private sort(snow: SnowDepth) {
+  sort(snow: SnowDepth) {
+    this.sorted = true;
     const { plant, count } = this, order = Array.from({ length: count }, (_, k) => k);
     const up = order.map(k => shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow));
     this.standing = up.filter(Boolean).length;
     order.sort((a, b) => Number(up[b]) - Number(up[a]));
-    for (const { array, itemSize } of [plant, this.site, this.shelter]) {
+    for (const { array, itemSize } of [plant, this.site, this.shelter, this.track, this.blood]) {
       const was = array.slice(0, itemSize * count);
       order.forEach((from, to) => array.set(was.subarray(itemSize * from, itemSize * (from + 1)), itemSize * to));
     }
     const place = new Int16Array(count);
     order.forEach((from, to) => { place[from] = to; });
     this.roots.forEach((k, i) => { if (k >= 0) this.roots[i] = place[k]; });
+    this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 
-  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, snow?: SnowDepth) {
+  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -158,7 +161,7 @@ class LawnTile {
       count++;
     }
     this.count = this.standing = count;
-    if (snow) this.sort(snow);
+    this.sorted = false;
     this.geometry.instanceCount = count;
     this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
@@ -175,7 +178,7 @@ export class LawnGrid {
   // How deep the snow is laid here in winter, where there is one.
   bury(snow?: SnowDepth) {
     this.snow = snow;
-    for (const [name, tile] of this.tiles) this.retire(name, tile);
+    for (const tile of this.tiles.values()) tile.sorted = false;
   }
   readonly tiles = new Map<number, LawnTile>();
   private readonly spare: LawnTile[] = [];
@@ -219,14 +222,18 @@ export class LawnGrid {
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.snow);
+      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)));
       this.tiles.set(key(i, j), tile);
     }
   }
 
   draw(root: T.Group, material: T.Material, x: number, z: number, view: T.Frustum) {
+    const settled = !!this.snow && winter.cover.value > 0 && !winter.turn.value.w;
+    // One tile in each picture is sorted, so that none of them takes long.
+    let left = 1;
     for (const tile of this.tiles.values()) {
-      const { geometry } = tile, wanted = winter.cover.value && !winter.turn.value.w ? tile.standing : tile.count, d = this.distance(tile.x, tile.z, x, z);
+      if (settled && !tile.sorted && left) { tile.sort(this.snow!); left--; }
+      const { geometry } = tile, wanted = settled && tile.sorted ? tile.standing : tile.count, d = this.distance(tile.x, tile.z, x, z);
       const seen = wanted > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
       if (tile.mesh) tile.mesh.visible = seen;
       if (!seen) continue;

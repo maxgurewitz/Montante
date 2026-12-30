@@ -34,6 +34,7 @@ import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { prepareShaders, uploadLate } from "./view/warmup";
+import { isWintry } from "./season";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
@@ -93,8 +94,11 @@ function subject(): Subject {
 }
 
 // ---- Setting out a run
-function country(): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: !!scene().winter };
+// Is it winter in this run by now? The study has a switch for that instead.
+const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives());
+// The title shows the season that a waiting run has come to.
+function country(at = saved?.seed === seed ? saved : undefined): Country {
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : !!scene().winter };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -169,6 +173,7 @@ function resumeRun(save: Checkpoint) {
     if (save.partner) enlist(true);
     resume(save);
   });
+  if (scene().campaign) stage.season.settle(inWinter());
   if (save.stage === "fight") show.announce();
   else {
     dayNight.setHour(study.hour(save.wave, 1));
@@ -189,7 +194,7 @@ function reopen(state: Uint8Array) {
   keptAt = Clock.tick[arena];
   seed = Run.seed[arena];
   // After a night in the grass the land lies around the old sword.
-  stage.plant(country(), Run.landing.on[arena] ? returnSite(readRow(Run.landing, arena) as Landing) : undefined);
+  stage.plant({ ...country(), winter: inWinter() }, Run.landing.on[arena] ? returnSite(readRow(Run.landing, arena) as Landing) : undefined);
   session = new LocalSession(show, home);
   show.begin(0);
   // A stopped game has a single picture to get everything right. The trees must
@@ -292,7 +297,9 @@ function startDawn() {
     // Even with a pinned seed, clear the path and lift site if the sword
     // landed in water or among the trees.
     seed = nextWorldSeed(seedOverride, seed);
-    stage.plant(country(), returnSite(landing));
+    const next = country(), { wintry } = stage.season;
+    stage.plant({ ...next, winter: wintry }, returnSite(landing));
+    return next.winter !== wintry;
   }, landing => {
     // The landscape already changed during the night. Now everyone else does.
     farewell!.dispose();
@@ -318,7 +325,7 @@ function arrive(next: SharedSession, moved: boolean) {
   if (!moved && !elsewhere) { show.again(); return; }
   clearScenes();
   seed = Run.seed[arena];
-  stage.plant(country());
+  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : !!scene().winter });
   show.begin(next.seat);
   cameraman.place(Position.at(show.me!), elsewhere ? 0 : cameraman.yaw);
   if (elsewhere) {
@@ -431,11 +438,16 @@ function hourNow() {
   const { boss } = hud, size = Wave.size[arena];
   return study.hour(Wave.number[arena], 1 - (boss ? boss.health / boss.maximum : size ? (Wave.queued[arena] + living.enemies.count) / size : 0));
 }
+// The season changes from where the boss fell, under the sky it fell under.
+function followSeason() {
+  if (scene().campaign && stage.season.wintry !== inWinter()) stage.turnSeason(show.bossFellAt ?? show.mine.at);
+}
 // Bring the game, or the scene that is played after it, to this moment.
 function advance(dt: number) {
   stage.clock += dt;
   if (dawn) { dawn.update(dt); return; }
   if (live()) {
+    followSeason();
     dayNight.approachHour(hourNow(), dt);
     stage.syncLighting();
   }
@@ -491,7 +503,7 @@ function draw(dt: number) {
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
   study.showSeason();
-  stage.snow?.update(renderer, middle, clock, canvas.height);
+  stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
   heat.begin();
   if (mode !== "dying" && mode !== "dead") show.heat(heat);

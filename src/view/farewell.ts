@@ -50,6 +50,11 @@ export class Farewell {
     if (me && Knocked.has(me)) scene.update(dt, torsoAtRest(Knocked, me));
     if (this.leaving && !this.taken) this.setOff();
     if (this.leaving && !scene.procession!.departed) stage.press(show.mine.at, 0, 0, .58, 1);
+    // The sword stays behind. Snow would hide it.
+    if (this.leaving) {
+      const { bladeTip } = show.mine.figure;
+      stage.snow.bedBlade(bladeTip.parent!.getWorldPosition(hilt), bladeTip.getWorldPosition(point));
+    }
     scene.follow(stage.camera, stage.target, dt);
   }
   private setOff() {
@@ -86,15 +91,17 @@ export class Farewell {
   dispose() { this.scene.dispose(); }
 }
 
-const nearest = new Vector3(), standstill = new Vector2();
+const hilt = new Vector3(), point = new Vector3(), nearest = new Vector3(), standstill = new Vector2();
 // The next fighter comes through the wood at first light and takes up the
 // sword that the last one dropped. The land changes in the dark on the way.
 export class Dawn {
   readonly shot: DawnReturn;
-  // `plant` changes the land around the sword, `wake` sets out the new run, and
+  private turns = false;
+  // `plant` changes the land around the sword, and says whether the season
+  // changes with it. `wake` sets out the new run, and
   // `rise` is for when the sword is up and the run can begin.
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly farewell: Farewell,
-    private readonly plant: (landing: Landing) => void, private readonly wake: (landing: Landing) => void,
+    private readonly plant: (landing: Landing) => boolean, private readonly wake: (landing: Landing) => void,
     private readonly rise: (landing: Landing) => void) {
     this.shot = new DawnReturn(show.mine.figure, dayNight.hour, stage.camera, stage.target, (stand, back) => this.clear(stand, back));
     if (farewell.scene.procession?.departed) farewell.leaveBlade();
@@ -119,12 +126,19 @@ export class Dawn {
   get grip() { return this.shot.grip; }
 
   update(dt: number) {
-    const { shot, stage, show, farewell } = this, { mine } = show, { meadow, lawn, sound, clock } = stage, { walking, lifting } = shot;
+    const { shot, stage, show, farewell } = this, { mine } = show, { meadow, lawn, snow, sound, clock } = stage, { walking, lifting } = shot;
     shot.elapsed += dt;
+    // The new land has just faded in, still in the old season. Now the other
+    // one comes to it, out from the sword, and is there when the run begins.
+    if (this.turns && shot.blended) {
+      this.turns = false;
+      stage.turnSeason(shot.grip, shot.remaining);
+    }
     if (shot.walking) {
       if (!walking) {
         meadow?.fadeBlood(0);
         lawn?.fadeBlood(0);
+        snow.fadeBlood(0);
         this.wake(shot.landing);
       }
       shot.poseHero(clock, foot => mine.step(foot, .28, mine.dirt.bootContact(foot), standstill));
@@ -141,6 +155,7 @@ export class Dawn {
       mine.blood.fadeBlade(faded);
       meadow?.fadeBlood(faded);
       lawn?.fadeBlood(faded);
+      snow.fadeBlood(faded);
     }
     if (show.me) mine.settle(show.me, dt);
     show.remains.age(dt * 2);
@@ -153,14 +168,15 @@ export class Dawn {
     const { shot, stage: { camera, target } } = this;
     shot.frame(camera, target, cameraman.zoom(0, 0), gameplayFrame);
   }
-  // Part a dense stand around the steel. It springs back after the lift.
+  // Part a dense stand around the steel, or the snow. Grass springs back after the lift.
   bedBlade() {
-    const { shot, stage: { meadow, lawn, clock } } = this;
-    if (shot.lifting) return;
-    meadow?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
-    lawn?.grid.bedBlade(shot.grip, shot.tip, shot.bladeWeight, clock);
+    const { shot } = this;
+    if (!shot.lifting) this.stage.bedBlade(shot.grip, shot.tip, shot.bladeWeight);
   }
   // After the picture is drawn, so that the old land can fade over the new.
-  blend() { this.shot.blendNight(this.stage.renderer, () => this.plant(this.shot.landing)); }
-  dispose() { this.shot.dispose(); }
+  blend() { this.shot.blendNight(this.stage.renderer, () => { this.turns = this.plant(this.shot.landing); }); }
+  dispose() {
+    this.shot.dispose();
+    this.stage.snow.fadeBlood(0);
+  }
 }

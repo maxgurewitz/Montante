@@ -106,9 +106,32 @@ test("an oak's shadow tells its leaves from its wood, and a blow in winter bring
   assert.equal(falling.snowCover.value, 0);
 });
 
-test("it only snows in the review fixture", () => {
+test("a quarter of all runs begin in winter, each run spends a quarter of its waves there, and only a boss ends a season", async () => {
+  const { isWintry } = await server.ssrLoadModule("/src/season.ts"), waves = Array.from({ length: 20 }, (_, i) => i + 1);
+  for (const seedOf of [i => i, i => i * 7919 | 0, () => Math.random() * 2 ** 32 | 0]) {
+    const share = Array.from({ length: 8000 }, (_, i) => Number(isWintry(seedOf(i), 1))).reduce((a, b) => a + b) / 8000;
+    assert.ok(Math.abs(share - .25) < .025, `${share}`);
+  }
+  for (let seed = 0; seed < 40; seed++) {
+    assert.equal(waves.filter(wave => isWintry(seed, wave)).length, 5);
+    for (const wave of waves) {
+      assert.equal(isWintry(seed, wave, wave % 5 === 0), isWintry(seed, wave % 5 ? wave : wave + 1));
+      if (wave % 5) assert.equal(isWintry(seed, wave), isWintry(seed, wave + 1));
+    }
+  }
+  // The fixtures have open ground without a year, but for the study of winter.
   assert.deepEqual(fixtures.filter(f => f.winter).map(f => f.id), ["winter"]);
   assert.ok(!fixtureOf(undefined).winter);
+});
+
+test("a change of season can be fitted into the seconds of a scene", async () => {
+  const { SeasonTurn, turnSeconds } = await server.ssrLoadModule("/src/season.ts"), season = new SeasonTurn();
+  season.begin(0, 0, 10);
+  season.update(5);
+  assert.ok(season.running && Math.abs(season.seconds - turnSeconds / 2) < .01);
+  season.update(5.1);
+  assert.ok(!season.running);
+  season.settle(false);
 });
 
 test("a change of season runs outwards, and a place takes marks in its snow only once snow lies there", async () => {
@@ -116,8 +139,8 @@ test("a change of season runs outwards, and a place takes marks in its snow only
   assert.ok(!snowLies(0, 0));
   season.begin(3, -2);
   assert.ok(season.wintry && season.running && winter.cover.value === 1);
-  assert.ok(turnArrival(3, -2) < .6 && turnArrival(20, -2) > 2 && turnArrival(400, 0) < 12);
-  season.update(3);
+  assert.ok(turnArrival(3, -2) < 1.6 && turnArrival(20, -2) > 4 && turnArrival(400, 0) < 16);
+  season.update(6);
   assert.ok(snowLies(3, -2) && !snowLies(30, -2));
   season.hold(1);
   season.update(5);
@@ -126,7 +149,7 @@ test("a change of season runs outwards, and a place takes marks in its snow only
   season.update(turnSeconds);
   assert.ok(!season.running && snowLies(30, -2));
   season.begin(0, 0);
-  season.update(2);
+  season.update(4);
   assert.ok(!snowLies(0, 0) && snowLies(30, 0));
   season.update(turnSeconds);
   assert.ok(!season.wintry && winter.cover.value === 0 && !snowLies(0, 0));
@@ -268,7 +291,8 @@ test("only the grass that shows above the snow is drawn in winter, and all of it
     const grid = new LawnGrid(5, land, false), root = new Group();
     if (depth !== undefined) grid.bury(() => depth);
     grid.stream(0, 0);
-    grid.draw(root, undefined, 0, 0, view);
+    // It is sorted tile by tile.
+    for (let i = 0; i < 90; i++) grid.draw(root, undefined, 0, 0, view);
     const tiles = [...grid.tiles.values()];
     // Every clump is still found where it grows.
     for (const { roots, plant, x, z } of tiles) roots.forEach((k, i) => k < 0 || assert.ok(Math.floor((plant.getX(k) - 4 * x) * 5.5) === i % 22 && Math.floor((plant.getY(k) - 4 * z) * 5.5) === Math.floor(i / 22)));

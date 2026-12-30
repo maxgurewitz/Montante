@@ -18,6 +18,7 @@ import type { Stage } from "./stage";
 export async function prepareShaders(stage: Stage, show: Show) {
   const { renderer, scene, camera, impacts, resolve, atmosphere, shadows, trees, ponds } = stage, { mine, field, remains, lifts } = show;
   await paintLoadingProgress(60);
+  const thaw = stage.rehearseWinter();
   mine.kit.rehearse();
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [
@@ -83,6 +84,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
     body.dispose();
   }
   shadows.update(renderer, mine.figure, show.others, lion);
+  thaw();
 }
 // A level cut through the chest that nobody sees or hears.
 function cutDown(fig: Figure, store: CorpseStore) {
