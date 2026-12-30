@@ -56,7 +56,7 @@ test("eight songs have a version with new instruments, bar for bar as long, and 
 test("the choir sings with either set of instruments, and never in the game", () => {
   const sung = JSON.parse(readFileSync("src/ford/sung/periods.json", "utf8"));
   const bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
-  assert.deepEqual(Object.keys(sung).sort(), ["blizzard", "mazurka", "polonaise"].flatMap(name => [name, `${name}-old`]));
+  assert.deepEqual(Object.keys(sung).sort(), ["blizzard", "dumka", "flood", "goral", "mazurka", "oberek", "polonaise", "wedding"].flatMap(name => ["dumka", "flood"].includes(name) ? [name] : [name, `${name}-old`]));
   for (const [name, period] of Object.entries(sung)) {
     const song = name.replace("-old", "");
     assert.equal(period, periods[song] ?? bosses[song], name);

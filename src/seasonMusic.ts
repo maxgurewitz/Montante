@@ -13,10 +13,11 @@ const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", 
 export interface Theme { title: string; url: string; period: number; dressed?: string; sung?: string; sungDressed?: string }
 interface Next { theme: Theme; placed: boolean }
 // Some have a second version, of the same length to the bar, with new instruments. Of those,
-// some can have a choir, with the old instruments or the new.
+// some can have a choir, with the old instruments or the new. Others have a
+// choir and only one set of instruments.
 const fresh = (file: string) => ({
   dressed: file in dressed ? urls[`./ford/trial/${file}.mp3`] : undefined,
-  ...file in voices && { sung: urls[`./ford/sung/${file}-old.mp3`], sungDressed: urls[`./ford/sung/${file}.mp3`] },
+  ...file in voices && { sung: urls[`./ford/sung/${file}${file in dressed ? "-old" : ""}.mp3`], sungDressed: urls[`./ford/sung/${file}.mp3`] },
 });
 const theme = (title: string, file: string): Theme => file in others
   ? { title, url: urls[`./ford/year/${file}.mp3`], period: others[file as keyof typeof others], ...fresh(file) }

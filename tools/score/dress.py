@@ -38,7 +38,7 @@ def hits(p, part, bars, places, power, length=.5):
 
 
 # Legs of bone, and pincers of wood. Each time it divides, more of them click.
-@dress("oberek", bosses.oberek, -0.8)
+@dress("oberek", bosses.oberek, 0)
 def centipede(p):
     tune = bosses.whirl
     p.line("xy", 0, tune + "D5! F5! A5! D5:2^ -", .32, octave=1)
@@ -50,15 +50,21 @@ def centipede(p):
         hits(p, "wc", (b,), sorted(patter[: b - 15]), .26)
     round_ = [bosses.crawl[(b + 1) % 4] for b in range(20, 24)]
     p.line("xy", 20, " | ".join(round_), .32, octave=1)
+    # Hardly a leg moves while it lies in the dark.
+    for b in (25, 27, 29, 45, 47):
+        hits(p, "wc", (b,), [(5, .7), (5.5, 1)], .16)
+    hits(p, "wc", (31,), [(2, .5), (3, .6), (4, .8), (4.5, .8), (5, 1), (5.5, 1.1)], .24)
+    hits(p, "wc", (49,), [(3, .5), (4, .7), (5, .9), (5.5, 1)], .24)
     for b, low in enumerate(("D5", "Eb5", "E5")):
         for t, up in ((0, 0), (1.5, 0), (3, 12), (4.5, 12)):
             for k, s in enumerate((0, -1, 7)):
-                p.play("xy", 24 + b, t + k * .5, .5, key(low) + up + s, .36)
-        hits(p, "wc", (24 + b,), [(t, 1) for t in (0, 1.5, 3, 4.5)], .28)
-    p.play("rt", 27, 0, 3, 60, .34)
-    p.play("rt", 27, 3, 3, 60, .42)
-    p.line("xy", 28, tune + bosses.end, .44, octave=1)
-    hits(p, "wc", range(28, 35), [(1, .8), (2, 1), (4, .8), (5, 1)], .24)
+                p.play("xy", 32 + b, t + k * .5, .5, key(low) + up + s, .36)
+        hits(p, "wc", (32 + b,), [(t, 1) for t in (0, 1.5, 3, 4.5)], .28)
+    p.play("rt", 35, 0, 3, 60, .34)
+    p.play("rt", 35, 3, 3, 60, .42)
+    # The bones wait for the second half of the last dance.
+    p.line("xy", 40, " | ".join((tune + bosses.end).split("|")[4:]), .44, octave=1)
+    hits(p, "wc", range(36, 43), [(1, .8), (2, 1), (4, .8), (5, 1)], .24)
 
 
 # Real bells, a long way off. They come nearer for his call, and go on without him.
