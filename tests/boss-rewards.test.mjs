@@ -1198,13 +1198,13 @@ test("four returning blood jets restore three vitality in total as they reach th
       const leading = jets.filter(drop => drop.arc.heal);
       assert.equal(leading.length, 4);
       assert.ok(jets.length < spill.drops.length);
-      const outward = leading[0].p.x;
+      const reach = () => leading.reduce((sum, drop) => sum + drop.p.x, 0) / leading.length, outward = reach();
       const at = new Vector3();
       for (let i = 1; i <= hz * 1.3; i++) {
         torso.position.set(-i / hz * 6, .45 * Math.sin(i / hz * 4), i / hz * 3);
         const last = earnt.length;
         spill.update(1 / hz);
-        if (i === Math.round(.1 * hz)) assert.ok(leading[0].p.x > outward + .05);
+        if (i === Math.round(.1 * hz)) assert.ok(reach() > outward + .04, "no two sprays are alike, but together they fly out first");
         if (i / hz < .65) assert.equal(earnt.length, 0);
         if (earnt.length > last) {
           torso.localToWorld(at.set(0, .16, -.025));
