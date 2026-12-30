@@ -348,9 +348,12 @@ function stalk(dt: number): Posture {
   const mark = Mind.mark.at(g), distance = flat(mark, Position.at(g)), turn = signedAngle(yawTo(mark) - Facing.yaw[g]);
   if (!isStanding(BossStory.prey[arena])) { Mind.pace[g] = 0; return { neckPitch: -.4, headPitch: -.2, jaw: .1, rate: 3 }; }
   const limp = Mind.stage[g] === 2 ? .72 : 1;
-  const pace = distance < 5.8 ? 0 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
-  turnTowards(yawTo(mark), 2.1, dt);
-  Mind.pace[g] = damp(Mind.pace[g], pace * limp * max(.12, cos(turn)), 4, dt);
+  // Whoever keeps to its flank is not safe there. It gives ground and whips
+  // round, the faster the longer they stay.
+  const pestered = clamp(Mind.timer[g] - .7, 0, 1.2) * (distance < 4.5 ? 1 : 0);
+  const pace = distance < 3.4 && pestered ? -2.6 * limp : distance < 5.8 ? 0 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
+  turnTowards(yawTo(mark), 2.1 + 2.4 * pestered, dt);
+  Mind.pace[g] = damp(Mind.pace[g], pace < 0 ? pace : pace * limp * max(.12, cos(turn)), 4, dt);
   advanceBy(Mind.pace[g] * dt);
   const choice = Mind.timer[g] > (.62 + .3 * (Mind.stage[g] === 2 ? 1 : 0)) / Mind.strength[g] ? choose(distance, cos(turn)) : undefined;
   if (choice) commit(choice);

@@ -31,7 +31,6 @@ function tread(phase: number, walk: number, run: number, i: number) {
   const right = i % 2, hind = right ? .5 : 0, land = i > 1 ? lerp(hind, .13 * right, run) : lerp(hind + lerp(.13, .23, walk), .45 + .14 * right, run), u = phase - land;
   return u - floor(u);
 }
-export const standShare = () => G.stand[g];
 
 function settle(i: number) {
   const k = first + i, { planted, yaw, lift, tip, raised } = GrizzlyLegs;

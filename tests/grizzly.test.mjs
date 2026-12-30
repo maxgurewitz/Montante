@@ -416,3 +416,16 @@ test("it walks and gallops on planted paws, while its back bends between hips an
   assert.ok(chestBend > .02 && twist > .08 && nod > .08, `back ${chestBend}, twist ${twist}, neck ${nod}`);
   assert.ok(elbow > .6 && hind > .5, `elbow ${elbow}, knee ${hind}`);
 });
+
+test("nobody is safe at its flank: it gives ground, whips round and strikes", () => {
+  lay();
+  enter();
+  const g = r.grizzly, f = r.fighterAt(0), used = new Set();
+  play(30, [() => {
+    const at = r.Position.at(f), x = r.Position.x[g] - at.x, z = r.Position.z[g] - at.z, l = Math.hypot(x, z) || 1, closer = l > 2.2 ? 1 : 0;
+    r.Health.left[f] = 100;
+    if (state() === "strike") used.add(r.GrizzlyMind.attack.of(g));
+    return { ...r.idle(), x: (closer * x - .6 * z) / l * .8, z: (closer * z + .6 * x) / l * .8 };
+  }]);
+  assert.ok(used.size >= 3, `it strikes with ${[...used].join()}`);
+});
