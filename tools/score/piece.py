@@ -81,7 +81,7 @@ class Piece:
 
     # Only some desks have recordings of a bouncing bow, a light tongue or a plucked string.
     def add(self, n):
-        if n.art in ("portato", "spic") and n.part not in ("vn", "v2", "va", "vc", "hn", "hn2", "bn"):
+        if n.art in ("portato", "spic") and n.part not in ("vn", "v2", "va", "vc", "hn", "hn2", "bn", "tu"):
             n.art = "lift"
         if n.art == "pizz" and n.part == "cb":
             n.art = "lift"

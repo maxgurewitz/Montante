@@ -85,7 +85,9 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 | Boss | Theme | Dance |
 | --- | --- | --- |
 | Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. |
-| Cyclops | *One-Eyed Polonaise* | A heavy polonaise. A nocturne interrupts it, and it returns over bass runs in chains of four, after Chopin’s Polonaise in A flat. |
+| Cyclops | *One-Eyed Polonaise* | A polonaise for an elephant, after Chopin’s in A flat and the double bass of Saint-Saëns’s *L’Éléphant*. The tuba has the tune and the greatest drum has his feet. He trips where a trombone falls off its note, tries a nocturne on tiptoe, and trumpets. |
 | Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. Notes go wrong on purpose: a fiddle out of tune, stamps that land a half step off, and flutes that run away in another key. `sour` and `sharpen` place them. |
+
+A `Note` can have a `slide`: how far it climbs into its pitch, sags at the end and shakes, in semitones. The elephant’s calls use it. Fetch the samples again if your cache is from before the tuba.
 
 Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.

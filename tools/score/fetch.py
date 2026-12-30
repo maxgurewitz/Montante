@@ -74,6 +74,16 @@ def wanted(p):
         return "_v2_rr1" in file
     if folder == "Brass/Tenor Trombone/sus":
         return "_v2_" in file
+    if folder == "Brass/Tuba/sus":
+        return "_v2_" in file or "_D3_v1_" in file or "_F0_v1_" in file
+    if folder == "Brass/Tuba/stac":
+        return "_v2_rr1" in file
+    if folder == "Brass/OldTrombone/Fall":
+        return file.endswith("_1.wav")
+    if folder == "Percussion" and "BDrumNewhit" in file:
+        return "_v5_" in file or "_v7_" in file
+    if folder == "VSCO 1 Percussion/drums/tenor/tenor_lower":
+        return "_ff_" in file
     if folder == "Brass/Trumpet/sus":
         return "_v1_" in file
     return False
