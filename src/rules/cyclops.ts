@@ -885,6 +885,8 @@ function wound(i: number) {
   if (killed) fall();
   else if (blinded) {
     Cyclops.blind[c] = 1;
+    // So much blood that an amethyst drinks from it, as it would from a kill.
+    drawBlood(by);
     const f = heldBy();
     if (f) letGo(f, 0);
     if (!airborne()) enter("clutch");

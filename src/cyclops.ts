@@ -156,6 +156,8 @@ export class Cyclops {
   }
 
   get head() { return this.parts.head; }
+  // The front of his eye, in the world.
+  eyeAt(out: T.Vector3) { return this.parts.eye.localToWorld(out.set(0, 0, .3)); }
 
   cameraLandmarks(center: T.Vector3, points: T.Vector3[]) {
     this.parts.chest.getWorldPosition(center);

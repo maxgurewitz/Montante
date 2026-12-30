@@ -636,7 +636,9 @@ export class FieldView {
     this.layGiant(1);
     giant.rig.mark(joint, blow, a, b, damage);
     if (killed) giant.rig.wounds.highlight(this.flare(by, strike));
-    return remains.spray(blow, heavy, giant.rig.wounds, killed ? this.drinker(by, false) : undefined);
+    // It runs out of his eye once that is gone, wherever the blow fell.
+    const from = blinded ? { ...blow, point: giant.rig.eyeAt(new T.Vector3()) } : blow;
+    return remains.spray(from, heavy, giant.rig.wounds, blinded || killed ? this.drinker(by, false) : undefined);
   }
 
   // How near the closest living enemy is to a point, and where.
