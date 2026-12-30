@@ -16,7 +16,7 @@ export const themes: Record<SeasonName, readonly Theme[]> = {
   spring: [theme("The Thaw", "thaw"), theme("Leaping Dance", "skocna"), theme("Village Wedding", "wedding"), theme("The Flood", "flood")],
   summer: [theme("First Light", "dawn"), theme("The Pursuit", "pursuit"), theme("The Hollow Waltz", "waltz"), theme("The Storm", "storm")],
   autumn: [theme("Dumka", "dumka"), theme("The Hunt", "hunt"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
-  winter: [theme("Under Ice", "ice"), theme("The Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
+  winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
 const fade = .35;
 
