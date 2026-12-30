@@ -20,7 +20,7 @@ import { fixtureOf, type FixtureId } from "./rules/fixtures";
 import { setInputs, settle, viewOf } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { isHere, liftOf } from "./rules/fighter";
-import { arena, Clock, Companion, Downed, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
+import { arena, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
 import { bossFalling } from "./rules/waves";
 import { type RunKind, runStore, type Waiting } from "./runStore";
@@ -486,9 +486,8 @@ function draw(dt: number) {
   if (waiting) { party.open(); party.wait(); } else if (party.waiting) { party.close(); canvas.focus(); }
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
-  hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn)
-    guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
+  hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
+  if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt);
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);
