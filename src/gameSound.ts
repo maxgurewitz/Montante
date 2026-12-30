@@ -1,4 +1,4 @@
-import { houndHz, houndNoise, type HoundNoise } from "./houndVoice";
+import { houndHz, houndNoise, houndTakes, type HoundNoise } from "./houndVoice";
 import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
@@ -99,11 +99,15 @@ export class VoiceDeck {
   }
 }
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
-  bark:{gain:.50,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.34,group:"combat"},whine:{gain:.26,group:"combat"},
+  bark:{gain:.56,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.40,group:"combat"},whine:{gain:.25,group:"combat"},
+  boof:{gain:.42,group:"combat"},talk:{gain:.36,group:"combat"},grumble:{gain:.34,group:"movement"},groan:{gain:.28,group:"movement"},
+  snore:{gain:.22,group:"movement"},snort:{gain:.20,group:"movement"},lick:{gain:.12,group:"movement"},
   howl:{gain:.42,group:"combat"},yawn:{gain:.30,group:"combat"},pant:{gain:.13,group:"movement"},sniff:{gain:.17,group:"movement"},
   sigh:{gain:.20,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
-  patter:{gain:.09,group:"movement"},
+  claw:{gain:.16,group:"movement"},pad:{gain:.17,group:"movement"},
 };
+// How much of its nails and of its soles is heard on each ground.
+const pawGround={rock:{claw:1,pad:.55},dirt:{claw:.50,pad:1},grass:{claw:.30,pad:.70}} as const;
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -980,11 +984,15 @@ export class GameSound {
     this.contact("movement",impacts,at,.42*weight,.66);
   }
   private readonly houndNoises=new Map<string,AudioBuffer>();
+  private readonly houndTake=new Map<HoundNoise,number>();
   // Whatever the dog has to say, in one of two ways.
   hound(noise:HoundNoise,at:Point,level=1) {
     const ctx=this.context;
     if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
-    const variant=Math.random()<.5?0:1, key=noise+variant;
+    // Never the same take twice running.
+    const last=this.houndTake.get(noise), takes=houndTakes[noise];
+    const variant=((last ?? -1)+1+Math.floor(Math.random()*(last===undefined ? takes : takes-1)))%takes, key=noise+variant;
+    this.houndTake.set(noise,variant);
     let buffer=this.houndNoises.get(key);
     if(!buffer){
       const data=houndNoise(noise,variant);
@@ -994,6 +1002,20 @@ export class GameSound {
     }
     const {gain,group}=houndLevels[noise];
     this.mixer.play(group,buffer,0,buffer.duration,at,gain*level,.95+.1*Math.random());
+  }
+  // One small foot comes down. The front feet carry more of a dog.
+  paw(at:Point,front:boolean,pace:number) {
+    if(!this.active || this.muted)return;
+    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, voices=snowVoices(depth), ground=depth ? voices.ground : 1;
+    const weight=(front ? 1 : .74)*(.55+.45*Math.min(1,pace/7))*(.82+.36*Math.random());
+    let claw=ice ? 1.1 : 0, pad=ice ? .4 : 0;
+    for(const surface of surfaces){claw+=this.mix[surface]*pawGround[surface].claw;pad+=this.mix[surface]*pawGround[surface].pad;}
+    if(claw*ground>.08)this.hound("claw",at,weight*claw*ground);
+    if(pad*ground>.08)this.hound("pad",at,weight*pad*ground);
+    // Grass and grit of its own weight: the boots' recordings, small and quick.
+    const under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
+    if(front && ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,.075*weight*ground,1.75+.25*Math.random());
+    if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
   }
   houndBite(at:Point) {this.play("combat","bite",at,.52,1.32);}
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
