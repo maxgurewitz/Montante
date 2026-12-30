@@ -72,6 +72,10 @@ const stareDistance = 16, screamEnd = 4.4, quakeSpeed = 15;
 export const grizzlyEntryDistance = 24;
 // The aim holds still for the last part of every tell.
 const aimed = .8;
+// The slam settles on its spot long before that, once it stands at its full
+// height, and the ground there begins to give. Its hands come down this far in
+// front of it.
+const slamSettles = 1.6, slamReach = 3.06;
 const profileOf = () => grizzlyProfiles[Mind.attack.of(g)];
 const restSeconds = () => profileOf().rest * (Mind.stage[g] === 2 ? 4 / 3 : 1);
 
@@ -86,6 +90,14 @@ const isState = (...states: State[]) => states.includes(Mind.state.of(g));
 export const isKeening = () => grizzlyLives() && isState("wind", "strike") && Mind.attack.of(g) === "keen";
 // Seconds until the current attack connects.
 export const grizzlyLandsIn = () => isState("wind") ? max(0, profileOf().wind - Mind.timer[g]) : isState("strike") ? 0 : undefined;
+
+// Where its hands will come down, how far the shock will run from there, and how
+// much of the warning has passed. Nothing until it has settled on the spot.
+export function grizzlySlamGround() {
+  if (!grizzlyLives() || !isState("wind", "strike") || Mind.attack.of(g) !== "slam") return;
+  const { wind, strike } = grizzlyProfiles.slam, passed = Mind.timer[g] + (isState("strike") ? wind : 0) - slamSettles;
+  return passed < 0 ? undefined : { at: Mind.aim.at(g), radius: quakeRadius, share: min(1, passed / (wind + strike - slamSettles)) };
+}
 
 const parts = () => grizzlyRig().parts;
 // Between its teeth.
@@ -328,11 +340,13 @@ function wind(dt: number): Posture {
   // The tick on which it begins to gather.
   if (!Mind.warned[g]) fx.grizzlyAttack(attack, "windup", jawPoint(), parts().head.index);
   Mind.warned[g] = 1;
-  if (k < aimed && attack !== "voice") aim.copy(Mind.mark.at(g));
+  const settles = attack === "slam" ? slamSettles : aimed * seconds;
+  if (t < settles && attack !== "voice") aim.copy(Mind.mark.at(g));
   if (attack === "voice") return prowlRound(t, seconds, dt);
   Mind.pace[g] = damp(Mind.pace[g], 0, 7, dt);
   advanceBy(Mind.pace[g] * dt);
-  if (k < aimed) turnTowards(yawTo(aim), 2.4, dt);
+  if (t < settles) turnTowards(yawTo(aim), 2.4, dt);
+  else if (attack === "slam" && t - dt < settles) aim.copy(Position.at(g)).addScaledVector(forward(), slamReach + clamp(flat(aim, Position.at(g)) - 4.8, 0, 1.8)).setY(0);
   if (t >= seconds) release();
   switch (attack) {
     // One arm goes far out and back, and the weight follows it.
@@ -403,7 +417,7 @@ function strike(dt: number): Posture {
       break;
     case "charge": posture = charge(t, k, dt); break;
     case "slam":
-      lunge(lungeOf(4.8, 1.8));
+      lunge(lungeOf(slamReach, 1.8));
       posture = between(t, [[0, { rise: 1.05, neckPitch: .24, jaw: .85 }, v(-.36, 2.52, -.2), v(.36, 2.52, -.2)], [seconds, { rise: 0, crouch: .16, surge: -.10, neckPitch: -.42, jaw: .6 }, v(-.26, .09, -.86), v(.26, .09, -.86)]], 34);
       break;
     case "voice": {
@@ -439,7 +453,7 @@ function charge(t: number, k: number, dt: number): Posture {
 function finish() {
   const attack = Mind.attack.of(g), prey = BossStory.prey[arena];
   if (attack === "slam") {
-    const paws = [0, 1].map(i => parts().legs[i].paw.getWorldPosition(v())), at = paws[0].add(paws[1]).multiplyScalar(.5).setY(0);
+    const at = Mind.aim.at(g).clone();
     Mind.from.at(g).copy(at);
     fx.grizzlyQuake(at, quakeRadius);
     for (const f of everyFighter()) if (flat(Position.at(f), at) < 20) fx.shake(f, .30);
@@ -454,7 +468,8 @@ function finish() {
     begin("wind", .42);
     return;
   }
-  if (!Mauling.has(g)) begin("rest");
+  if (Mind.reeling[g]) stagger(Mind.reeling[g]);
+  else if (!Mauling.has(g)) begin("rest");
 }
 function rest(dt: number): Posture {
   const attack = Mind.attack.of(g), t = Mind.timer[g], seconds = restSeconds(), heave = .03 * sin(t * 7), lead = Mind.lead[g];
@@ -479,11 +494,22 @@ export function stagger(seconds: number) {
   Mind.reeling[g] = seconds;
   begin("reel");
 }
+// Whatever it is doing, a heavy blow breaks it off and drives it back. In
+// mid-leap it comes down first, and hurts nobody.
+export function interrupt(travel: Vector3, force: number) {
+  const seconds = .55 + .3 * force;
+  Mind.hit[g] = Mind.partnerHit[g] = 1;
+  if (Position.y[g] > .02) { Mind.reeling[g] = seconds; return; }
+  if (isState("reel") && Mind.reeling[g] - Mind.timer[g] > seconds) return;
+  Mind.drift.at(g).addScaledVector(travel, 4.2 * force).setY(0).clampLength(0, 5);
+  Mind.pace[g] = 0;
+  stagger(seconds);
+}
 function reel(dt: number): Posture {
   const t = Mind.timer[g], seconds = Mind.reeling[g], fade = 1 - ease(t, seconds * .65, seconds), drift = Mind.drift.at(g);
   Position.at(g).addScaledVector(drift, dt);
   drift.multiplyScalar(Math.exp(-4 * dt));
-  if (t >= seconds) { drift.set(0, 0, 0); begin("stalk"); }
+  if (t >= seconds) { drift.set(0, 0, 0); Mind.reeling[g] = 0; begin("stalk"); }
   return { crouch: .16 * fade, sway: .10 * sin(t * 4.1) * fade, roll: .12 * sin(t * 4.1 + .6) * fade, neckPitch: -.35 * fade, headRoll: .45 * sin(t * 5.3) * fade, headYaw: .35 * sin(t * 7.1) * fade, jaw: .1 + .35 * fade, rate: 9 };
 }
 

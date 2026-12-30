@@ -189,9 +189,11 @@ It can use any of its six attacks from the start, and always does two others bef
 - **Rake:** it follows a swipe of one hand with the other if you stay within reach.
 - **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
 - **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
-- **Slam:** it slowly rises to its full height, holds its arms over you, and comes down with both hands. The long windup gives you time to run clear or to leap over the shock wave.
+- **Slam:** it slowly rises to its full height, holds its arms over you, and comes down with both hands. Once it stands at its full height it has settled on a spot, and the ground there gives way: cracks run out as far as the shock will reach (`src/brokenGround.ts`), and grit and grass tremble. That gives you time to run past the last crack or to leap over the shock wave.
 - **Thrown voice:** it calls from one side while it circles to pounce from the other.
 - **Keening:** it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+
+A jumping slam or a cinder bomb that connects staggers it and breaks off its attack. A cut from the ground doesn’t.
 
 [Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
 
