@@ -4,7 +4,7 @@ import { Vector3 } from "three";
 import { brawler, openRules } from "./rules.support.mjs";
 
 let r, heard = [];
-before(async () => { r = await openRules(); });
+before(async () => { r = await openRules(); ({ blastBlow: r.blastBlow } = await r.load("/src/cinderBombs.ts")); });
 after(() => r?.close());
 
 const cues = name => heard.filter(([n]) => n === name);
@@ -416,4 +416,51 @@ test("he stays out of an ordinary run", () => {
     }
     assert.ok(bosses >= 3, `${fixture}: ${bosses} boss waves`);
   }
+});
+
+test("whoever he holds falls to the ground when something else cuts him down, blinds him or makes him reel", () => {
+  for (const [name, state, at] of [["killed", "hold", .6], ["killed", "hold", 1.2], ["killed", "throw", .1], ["blinded", "hold", .6], ["reel", "hold", .6]]) {
+    lay();
+    const f = face(1.6), what = `${name} in ${state} at ${at}`;
+    r.Cyclops.arm[r.cyclops] = 1;
+    r.seize(f);
+    if (state === "throw") play(r.holdSeconds + .1, undefined, () => r.Cyclops.state.of(r.cyclops) === "throw");
+    play(at);
+    const c = r.cyclops;
+    assert.ok(r.Held.has(f), what);
+    assert.ok(r.Position.y[f] > .8, `${what}: only ${r.Position.y[f]}`);
+    r.Cyclops.left[c] = name === "killed" ? .5 : name === "blinded" ? r.cyclopsMaximum() / 2 + .1 : r.Cyclops.left[c];
+    // A hound bites after the hits on the fighters have been dealt with.
+    hit("shins", 1, name === "reel" ? "shot" : "bite");
+    assert.ok(!r.Held.has(f), what);
+    let highest = 0;
+    play(3, undefined, () => { highest = Math.max(highest, r.Position.y[f]); return false; });
+    assert.ok(r.Position.y[f] < .02, `${what}: ${r.Position.y[f]} m up`);
+    assert.ok(highest < 5, what);
+    // They can walk again, and right through what is left of him.
+    if (name !== "killed") continue;
+    play(3);
+    const at0 = r.Position.at(f), bones = r.Position.at(c);
+    at0.set(bones.x - 3, 0, bones.z);
+    play(3, () => ({ ...r.idle(), x: 1 }));
+    assert.ok(Math.abs(at0.y) < .02, what);
+  }
+});
+
+test("nobody is left standing on air, however they got there", () => {
+  lay();
+  const f = face(9);
+  r.Position.y[f] = 3;
+  play(.5);
+  assert.equal(r.Position.y[f], 0);
+  // Even if he is gone from one moment to the next.
+  lay();
+  face(1.6);
+  r.Cyclops.arm[r.cyclops] = 1;
+  r.seize(f);
+  play(.8);
+  assert.ok(r.Position.y[f] > .8);
+  r.dismissCyclops();
+  play(1);
+  assert.equal(r.Position.y[f], 0);
 });

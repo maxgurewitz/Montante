@@ -72,6 +72,13 @@ function throwDown(f: Entity, direction: Vector2, launch: NonNullable<StaggerImp
   beginFall(Knocked, f, rigOf(f), direction, launch, across, rising, recovery, Sword.side[f], fatal, falling);
 }
 
+// Whoever was held up in the air and is let go falls to the ground from there.
+// This is no hit: it takes nothing, nothing can turn it aside, and it happens
+// at once, whenever in the tick it is called.
+export function letFall(f: Entity, from: Vector3, yaw: number, strength: number, way: Vector2, weight: StaggerImpact) {
+  if (isStanding(f)) receiveImpact(f, from, yaw, strength, way, weight, false);
+}
+
 function receiveImpact(f: Entity, from: Vector3, yaw: number, strength: number, strikeDirection: Vector2 | undefined,
     weight: StaggerImpact | undefined, fatal: boolean) {
   const velocity = Runner.velocity.at(f), rig = rigOf(f), downed = Downed.has(f);

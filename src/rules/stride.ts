@@ -112,6 +112,9 @@ export function runFighters(dt: number) {
     if (GiftWalk.has(f) || waitingForLift(f) || Held.has(f)) motion.set(0, 0);
     else motion.set(input.x, input.z).clampLength(0, 1);
     if (Held.has(f)) velocity.set(0, 0);
+    // Nobody stands on air. Without a leap, a hop or a fist to keep them up,
+    // they come down.
+    else if (at.y > 0 && !Leaping.has(f) && !hopping(f)) at.y = Math.max(0, at.y - 9 * dt);
     if (GiftWalk.has(f) && !Leaping.has(f) && !Staggered.has(f) && !Swinging.has(f)) approachPickup(f, dt);
     turnToHound(f, dt);
     const stroke = swingOf(f), special = Gait.special.of(f), speedBefore = velocity.length();
