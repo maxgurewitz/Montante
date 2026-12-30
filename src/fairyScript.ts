@@ -13,6 +13,8 @@ export const fairyWords = {
   invitation: line("Go on, choose a gift!", "invite"),
   boss: line("Look out! The Hollow Chimera!", "alert"),
   centipede: line("Hush… I know those hands.", "hushed"),
+  grizzly: line("It’s starving. Don’t listen to it!", "alert"),
+  grizzlyVictory: line("There. It won’t be hungry again.", "relief"),
   split: line("Another head!", "alert"),
   elderVictory: line("The last of them has fallen!", "relief"),
   firstPack: line("Listen. Something’s coming.", "alert"),

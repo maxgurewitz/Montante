@@ -5,10 +5,11 @@ import { chimeraLandsIn, chimeraLives } from "./chimera";
 import type { Entity } from "./ecs";
 import { isOffBalance, isStanding, liftOf, mateOf, swingOf } from "./fighter";
 import { heading } from "./footing";
+import { grizzlyLandsIn, grizzlyLives } from "./grizzly";
 import { sharingGifts } from "./gifts";
 import { type Act, type Input, viewOf } from "./input";
 import { roll } from "./luck";
-import { arena, Attacking, BossStory, chimera, Companion, Crawler, Downed, Enemy, fighterAt, GiftWalk, Leaping, LeapMemory, Lift,
+import { arena, Attacking, BossStory, chimera, Companion, Crawler, Downed, Enemy, fighterAt, GiftWalk, grizzly, Leaping, LeapMemory, Lift,
   living, Lunging, Melee, PartOf, Position, Run, type Seat, seatOf } from "./schema";
 import { approaching } from "./shots";
 import { now, step } from "./time";
@@ -42,6 +43,10 @@ function foesOf(f: Entity, at: Vector3) {
   if (chimeraLives()) {
     const { x, z } = Position.at(chimera);
     foes.push({ id: chimera, x, z, radius: 1.15 * chimeraSize, huntsMe, landsIn: chimeraLandsIn() });
+  }
+  if (grizzlyLives()) {
+    const { x, z } = Position.at(grizzly);
+    foes.push({ id: grizzly, x, z, radius: 3.4, huntsMe, landsIn: grizzlyLandsIn() });
   }
   for (const e of living.crawlers) {
     const windup = Lunging.windup[e], age = Lunging.age[e], lunges = Lunging.has(e) && age < windup + .2;

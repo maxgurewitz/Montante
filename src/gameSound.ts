@@ -9,6 +9,7 @@ import snowClips from "./snow-foley.json";
 import windURL from "./field-wind.mp3?url";
 import glideURL from "./feather-glide.mp3?url";
 import type { ChimeraAttack } from "./rules/chimera";
+import type { GrizzlyAttack, MaulStage } from "./rules/grizzly";
 import type { PawContact } from "./groundDirt";
 import type { CentipedeCue } from "./rules/centipede";
 import type { RewardCue, RewardId } from "./bossRewards";
@@ -18,6 +19,7 @@ import type { Object3D } from "three";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
 import { primeOutput, setAudioSession, takePlaybackContext } from "./audioStart";
+import { url as grizzlyBankURL, cues as grizzlyCues } from "virtual:grizzly-speech";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects" | "music";
 type PondFoley = typeof import("./ponds").pondFoley;
@@ -107,6 +109,10 @@ export class GameSound {
   private loading?: Promise<void>;
   private fairyBank?: AudioBuffer;
   private loadingFairy?: Promise<void>;
+  private grizzlyBank?: AudioBuffer;
+  private loadingGrizzly?: Promise<void>;
+  private grizzlyRequest = 0;
+  private grizzlyVoice?: AudioBufferSourceNode;
   private fieldWind?: AudioBuffer;
   private loadingWind?: Promise<void>;
   private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;meter:AnalyserNode;started:number};
@@ -584,6 +590,32 @@ export class GameSound {
     if(this.fairyVoice)this.mixer?.stop(this.fairyVoice);
     this.fairyVoice=undefined;
   }
+  // Its voice is only fetched once there is a grizzly.
+  prepareGrizzly() {
+    if (this.grizzlyBank || this.loadingGrizzly || !this.context) return;
+    this.loadingGrizzly = this.decode(grizzlyBankURL).then(bank => { this.grizzlyBank = bank; })
+      .catch(() => {}).finally(() => { this.loadingGrizzly = undefined; });
+  }
+  grizzlyLine(text: string, from: Point, mouth?: Object3D) {
+    this.stopGrizzlyVoice();
+    const [offset, duration] = grizzlyCues[text], at = { x: from.x, z: from.z };
+    if (!this.active || this.muted) return duration;
+    this.prepareGrizzly();
+    const request = this.grizzlyRequest, asked = performance.now();
+    const speak = () => {
+      // Words that would come too late are left out.
+      if (request !== this.grizzlyRequest || !this.grizzlyBank || !this.active || this.muted || this.context?.state !== "running" || performance.now() - asked > 1500) return;
+      this.grizzlyVoice = this.mixer?.play("threat", this.grizzlyBank, offset, duration, at, 1.25, 1, 0, { follow: mouth, creature: true });
+    };
+    if (this.grizzlyBank && this.context?.state === "running") speak();
+    else void Promise.all([this.loadingGrizzly, this.playbackReady]).then(speak);
+    return duration;
+  }
+  stopGrizzlyVoice() {
+    this.grizzlyRequest++;
+    if (this.grizzlyVoice) this.mixer?.stop(this.grizzlyVoice);
+    this.grizzlyVoice = undefined;
+  }
   // A partner's blade and voice are heard from where they stand.
   windup(at: Point = this.listener) { this.play("combat", "windup", at, .19); }
   brushGrass(at:Point,contact:number,pace:number,enemy=false){
@@ -907,6 +939,24 @@ export class GameSound {
     if(wet)return; // Pond splash already provides the surface sound.
     if(kind==="step")this.contact("movement",runClips,at,.54*load,.73+.08*effort,pad);
     else this.contact("movement",kind==="land" ? impacts : pushes,at,.56*load,.74);
+  }
+  // The animal around the voice: the lion's throat, far lower.
+  grizzly(attack:GrizzlyAttack,stage:"windup"|"release",at:Point,actor:Object3D){
+    const wind=stage==="windup";
+    if(attack==="voice" && wind)return;
+    if(attack==="keen" && !wind){this.grizzlyScream(at,actor);return;}
+    this.vocal(actor,"lionHead",wind?"Warning":"Attack",at,actor,wind?.72:1,attack==="charge"||attack==="slam"?.62:.70);
+    if(!wind)this.play("combat",attack==="bite"?"bite":attack==="charge"?"charge":"claw",at,.72,.78,0,{follow:actor});
+  }
+  grizzlyScream(at:Point,actor:Object3D){
+    this.play("threat","lionEntrance",at,1.5,1,0,{follow:actor,creature:true});
+    this.vocal(actor,"lionHead","Attack",at,actor,.8,.55);
+  }
+  grizzlyMaul(stage:MaulStage,at:Point){
+    if(stage==="slam"){this.play("combat","groundSlam",at,1,.82);this.contact("combat",impacts,at,1.1,.7);return;}
+    if(stage==="escaped"){this.vocal(at,"lionHead","Attack",at,at,.9,.72);return;}
+    this.play("combat",stage==="caught"?"bite":"claw",at,stage==="caught"?.95:.5,stage==="caught"?.7:.62);
+    if(stage==="whip")this.play("threat","armor",at,.5,.9);
   }
   bossBreath(head:number,at:Point,actor:Object3D){
     this.vocal(actor,headNames[head],"Stalk",at,actor,.47);

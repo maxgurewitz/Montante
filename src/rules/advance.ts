@@ -13,6 +13,8 @@ import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
+import { recallGrizzly, showGrizzly, stepGrizzly } from "./grizzly";
+import { woundGrizzly } from "./grizzlyWounds";
 import { hurtFighters, stepRevival } from "./harm";
 import { clearHits } from "./hits";
 import { inputOf, setInputs, type Input } from "./input";
@@ -41,6 +43,7 @@ export function advance(inputs: readonly Input[]) {
   for (const f of everyFighter()) recallStance(f);
   recallChimera();
   recallCentipede();
+  recallGrizzly();
   for (const seat of [0, 1] as const) for (const act of inputOf(seat).acts) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
@@ -76,6 +79,7 @@ function play(dt: number) {
   if (sharingGifts()) stepGifts(dt);
   else {
     stepChimera(dt);
+    stepGrizzly(dt);
     stepEnemies(dt);
   }
 
@@ -93,8 +97,10 @@ function play(dt: number) {
   woundCentipede();
   buryCentipede(dt);
   woundChimera();
+  woundGrizzly();
   showCentipede();
   showChimera();
+  showGrizzly();
 
   // What a fight leaves behind.
   announceRage();

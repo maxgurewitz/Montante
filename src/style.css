@@ -528,7 +528,7 @@ small {
 }
 
 #game[data-mode="dead"] .menu :is(h1, .ornament) { display: none; }
-#game[data-returning] :is(header,#pads,#desktop-controls,#fairy-speech,#boss-hud) {
+#game[data-returning] :is(header,#pads,#desktop-controls,#fairy-speech,#grizzly-speech,#boss-hud) {
   opacity:0;
   pointer-events:none;
 }
@@ -588,7 +588,7 @@ small {
 }
 #reward-choices button:focus-visible { outline:1px solid #edce8c; outline-offset:4px; }
 #game:not([data-mode="playing"]) #reward-choices { display:none; }
-#fairy-speech {
+#fairy-speech, #grizzly-speech {
   position:absolute; z-index:4; pointer-events:none;
   width:max-content; max-width:min(30ch,calc(100% - 20px)); padding:5px 10px;
   /* Size speech by the shorter edge so rotating a phone keeps it readable. */
@@ -597,13 +597,15 @@ small {
   border:1px solid #92b2c7; border-radius:5px;
   box-shadow:0 2px 7px #070b1080;
 }
-#fairy-speech::after {
+#fairy-speech::after, #grizzly-speech::after {
   content:""; position:absolute; bottom:-5px; left:var(--tail);
   width:7px; height:7px; transform:translateX(-50%) rotate(45deg);
   background:#202a35; border:solid #92b2c7; border-width:0 1px 1px 0;
 }
-#fairy-speech.below::after { top:-5px; bottom:auto; border-width:1px 0 0 1px; }
-#game:not([data-mode="playing"]) #fairy-speech { display:none; }
+#fairy-speech.below::after, #grizzly-speech.below::after { top:-5px; bottom:auto; border-width:1px 0 0 1px; }
+#grizzly-speech { color:#f3d9c4; background:rgba(38,17,13,.94); border-color:#a0553f; }
+#grizzly-speech::after { background:#26110d; border-color:#a0553f; }
+#game:not([data-mode="playing"]) :is(#fairy-speech,#grizzly-speech) { display:none; }
 #game[data-reward] :is(header,#pads) { z-index:5; }
 
 #winter-tools {

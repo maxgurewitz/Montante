@@ -4,6 +4,7 @@ import { bestiary, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bes
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
+import { Grizzly } from "../grizzly";
 import { ChimeraWake } from "../chimeraWake";
 import type { Undo } from "../cueLog";
 import { EnemyProjectiles } from "../enemyProjectiles";
@@ -17,11 +18,13 @@ import { isHeavy, momentOf, poseTime } from "../rules/bodies";
 import type { CentipedeCue, CentipedeOutcome, CentipedeWound } from "../rules/centipede";
 import type { ChimeraAttack } from "../rules/chimera";
 import type { ChimeraWound } from "../rules/chimeraWounds";
+import type { GrizzlyAttack, MaulStage } from "../rules/grizzly";
+import type { GrizzlyWound } from "../rules/grizzlyWounds";
 import { readRow } from "../rules/columns";
 import { serial, type Entity } from "../rules/ecs";
 import type { Struck } from "../rules/enemies";
 import { isStanding, owns } from "../rules/fighter";
-import { Archer, arena, Attacking, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, Health, living, Melee, Mind, Pack,
+import { Archer, arena, Attacking, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, grizzly, GrizzlyMind, Health, living, Melee, Mind, Pack,
   Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type AttackKind } from "../rules/schema";
 import { shotViews, type ShotKind } from "../rules/shots";
 import type { Blow } from "../sever";
@@ -52,6 +55,7 @@ export class FieldView {
   private readonly beasts = new Map<number, Beast>();
   private lion?: Actor<Chimera>;
   private elder?: Actor<Centipede>;
+  private grizzly?: Actor<Grizzly>;
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
   private spareElder?: Centipede;
@@ -67,7 +71,8 @@ export class FieldView {
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
-  get boss(): Chimera | Centipede | undefined { return this.elder?.rig ?? this.lion?.rig; }
+  get boss(): Chimera | Centipede | Grizzly | undefined { return this.elder?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }
+  get bear() { return this.grizzly?.rig; }
   prepareLion() { return this.spareLion ??= new Chimera(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
@@ -78,9 +83,11 @@ export class FieldView {
     for (const { track } of this.beasts.values()) yield track;
     if (this.lion) yield this.lion.track;
     if (this.elder) yield this.elder.track;
+    if (this.grizzly) yield this.grizzly.track;
   }
   posed(e: Entity, bones: Bones) {
     if (e === chimera) this.chimera().track.take(bones);
+    else if (e === grizzly) this.keening().track.take(bones);
     else if (e === centipede) this.centipede().track.take(bones);
     else this.beast(e).track.take(bones);
   }
@@ -119,6 +126,19 @@ export class FieldView {
     this.stage.scene.add(rig.root);
     return this.elder = { rig, serial: serial(centipede), track: new PoseTrack(rig.nodes.length) };
   }
+  private keening() {
+    if (this.grizzly?.serial === serial(grizzly)) return this.grizzly;
+    this.dropGrizzly();
+    const rig = new Grizzly();
+    this.stage.sound.prepareGrizzly();
+    this.stage.scene.add(rig.root);
+    return this.grizzly = { rig, serial: serial(grizzly), track: new PoseTrack(rig.nodes.length) };
+  }
+  private dropGrizzly() {
+    if (!this.grizzly) return;
+    this.grizzly.rig.dispose();
+    this.grizzly = undefined;
+  }
   private dropLion() {
     if (!this.lion) return;
     this.lion.rig.root.removeFromParent();
@@ -144,6 +164,7 @@ export class FieldView {
     for (const beast of this.beasts.values()) this.dropBeast(beast);
     this.dropLion();
     this.dropElder();
+    this.dropGrizzly();
     this.shots.clear();
     this.acid.clear();
     this.lionWake.reset();
@@ -160,6 +181,14 @@ export class FieldView {
     const watched = BossStory.prey[arena], prey = watched && isStanding(watched) ? this.views[seatOf(watched)].at : undefined;
     if (this.lion && (!Mind.has(chimera) || serial(chimera) !== this.lion.serial)) this.dropLion();
     if (this.elder && (!Pack.has(centipede) || serial(centipede) !== this.elder.serial)) this.dropElder();
+    if (this.grizzly && (!GrizzlyMind.has(grizzly) || serial(grizzly) !== this.grizzly.serial)) this.dropGrizzly();
+    if (this.grizzly) {
+      const { rig, track } = this.grizzly;
+      track.update(dt);
+      this.layGrizzly(between);
+      rig.dress(dt, GrizzlyMind.heard.at(grizzly));
+      this.remains.history.sample(rig, dt);
+    }
     if (this.lion) {
       const { rig, track } = this.lion;
       track.update(dt);
@@ -183,6 +212,10 @@ export class FieldView {
     const { rig, track } = this.lion!, pose = track.lay(t);
     if (pose) rig.show(pose);
     upright(rig.root);
+  }
+  private layGrizzly(t: number) {
+    const { rig, track } = this.grizzly!, pose = track.lay(t);
+    if (pose) rig.show(pose);
   }
   private layElder(t: number) {
     const { rig, track } = this.elder!, pose = track.lay(t);
@@ -247,6 +280,7 @@ export class FieldView {
   heat(heat: HeatHaze) {
     this.lion?.rig.emitHeat(heat);
     this.elder?.rig.emitHeat(heat);
+    this.grizzly?.rig.emitHeat(heat);
     for (const { id, fig } of this.beasts.values()) {
       if (!Attacking.has(id) || !fig.roarMouth) continue;
       const cycle = Attacking.cycle[id];
@@ -414,6 +448,58 @@ export class FieldView {
     const { rig, pulse = this.flare(by, strike) } = lion;
     return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store),
       this.drinker(by, false));
+  }
+
+  // The grizzly
+  grizzlyPaw(at: T.Vector3, kind: PawContact, yaw: number, pace: number) {
+    this.stage.sound.chimeraPaw(at, kind, pace, this.stage.bossFootfall(this.dirt, at, kind, yaw, pace));
+  }
+  private get throat() { return this.grizzly?.rig.parts.head; }
+  grizzlyAttack(move: GrizzlyAttack, stage: "windup" | "release", at: T.Vector3) {
+    if (this.throat) this.stage.sound.grizzly(move, stage, at, this.throat);
+  }
+  grizzlyScream(at: T.Vector3) {
+    if (this.throat) this.stage.sound.grizzlyScream(at, this.throat);
+    this.stage.shakeBy(.12);
+  }
+  grizzlyMaul(who: Entity, stage: MaulStage, at: T.Vector3) {
+    this.stage.sound.grizzlyMaul(stage, at);
+    if (stage === "slam") {
+      if (!this.stage.ponds?.impact(at, 1.4, .8)) this.dirt.slam(at, 1.8);
+      this.stage.press(at, 0, 0, 1.9, 1.2);
+      this.stage.dent(at, .8, 1);
+    } else if (stage !== "escaped") this.stage.spatter(at, this.point.set(Math.sin(at.x * 9), .2, Math.cos(at.z * 7)).normalize(), false);
+    if (stage === "whip" && this.isMine(who)) this.stage.flash = .3;
+  }
+  grizzlyQuake(at: T.Vector3, radius: number) {
+    const { stage } = this;
+    stage.press(at, 0, 0, radius, 1.24);
+    stage.footprints.slam(at, at, stage.clock, radius);
+    if (stage.ponds?.impact(at, 1.9, 1.5)) stage.sound.splash(at, 1.6);
+    this.dirt.slam(at, radius * .6);
+    stage.sound.slam(at, radius);
+  }
+  grizzlyOak(at: T.Vector3) {
+    this.stage.sound.wood(at, true);
+    this.stage.sound.bump(true, 1, at);
+  }
+  grizzlyWound(by: Entity, { skin, cut, blow, damage, strike, dead }: GrizzlyWound): Undo | undefined {
+    const { grizzly: bear, remains } = this;
+    this.stain(blow, dead);
+    if (!bear) return;
+    bear.rig.slash(skin, cut, blow, damage);
+    if (!dead) return remains.spray(blow, false, bear.rig.wounds);
+    bear.pulse = this.flare(by, strike);
+    bear.rig.wounds.highlight(bear.pulse);
+    return this.sweeps.begin(grizzly, by);
+  }
+  grizzlyFell(by: Entity, struck: Blow, skin: number, velocity: T.Vector3, strike: number): Undo | undefined {
+    const { grizzly: bear, stage, remains } = this, blow = this.sweeps.finish(grizzly, struck);
+    if (!bear) return;
+    this.layGrizzly(1);
+    this.grizzly = undefined;
+    const { rig, pulse = this.flare(by, strike) } = bear;
+    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store), this.drinker(by, false));
   }
 
   // The centipede

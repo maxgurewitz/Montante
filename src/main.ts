@@ -13,6 +13,7 @@ import { Pointer } from "./pointer";
 import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
 import { centipedeLives, walkingIn } from "./rules/centipede";
+import { grizzlyLives, grizzlyWalksIn } from "./rules/grizzly";
 import { chimeraLives, chimeraWalksIn } from "./rules/chimera";
 import { readRow } from "./rules/columns";
 import { Game } from "./rules/ecs";
@@ -373,6 +374,7 @@ function musicScene() {
     // Call for the roll as the feet plant, before the roar or jaw clacks.
     if (centipedeLives()) return walkingIn() ? "approach" : "battle";
     if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
+    if (grizzlyLives()) return grizzlyWalksIn() ? "approach" : "battle";
     return descending || (!visiting && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
   }
   if (visiting) return descending ? fieldMusic(number, 0) : "merchant";

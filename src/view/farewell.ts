@@ -8,6 +8,7 @@ import { torsoAtRest } from "../playerKnockdown";
 import { stepAcid } from "../rules/acid";
 import { buryCentipede, centipedeLives, recallCentipede, showCentipede, stepCentipede } from "../rules/centipede";
 import { chimeraLives, recallChimera, showChimera, stepChimera } from "../rules/chimera";
+import { grizzlyLives, recallGrizzly, showGrizzly, stepGrizzly } from "../rules/grizzly";
 import { Game } from "../rules/ecs";
 import { everyFighter, recallStance } from "../rules/fighter";
 import { clearHits } from "../rules/hits";
@@ -65,6 +66,7 @@ export class Farewell {
     for (const f of everyFighter()) recallStance(f);
     recallChimera();
     recallCentipede();
+    recallGrizzly();
     // Nobody is left for a stray arrow to hurt.
     clearHits();
     this.drag!.update(step, now);
@@ -73,12 +75,14 @@ export class Farewell {
     stepShots(step);
     // A boss that died with them still has to come down.
     if (!chimeraLives()) stepChimera(step);
+    if (!grizzlyLives()) stepGrizzly(step);
     if (!centipedeLives()) {
       stepCentipede(step);
       buryCentipede(step);
     }
     showChimera();
     showCentipede();
+    showGrizzly();
     wood.tick(step);
     Clock.tick[arena]++;
   };

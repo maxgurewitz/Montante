@@ -3,6 +3,7 @@ import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
+import { Grizzly } from "../grizzly";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
@@ -30,8 +31,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
+  // Only a QA fixture brings the grizzly, so an ordinary run needn't wait for it.
+  const bear = boss instanceof Grizzly ? boss : undefined;
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
-  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node)], previews: Figure[] = [];
+  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...(bear ? creatureSurfaces(bear.bones) : [])], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
     const fig = new Figure(true, form);
     previews.push(fig);
@@ -98,7 +101,7 @@ function cutDown(fig: Figure, store: CorpseStore) {
 // it on arrival instead of waiting for a creature to enter view.
 export function uploadLate({ renderer }: Stage, arrived: () => void) {
   enemyImageLoads.onUpgrade = (path, texture) => {
-    if (path.startsWith("./chimera-") || path.startsWith("./creatures/")) renderer.initTexture(texture);
+    if (path.startsWith("./chimera-") || path.startsWith("./grizzly-") || path.startsWith("./creatures/")) renderer.initTexture(texture);
     arrived();
   };
 }

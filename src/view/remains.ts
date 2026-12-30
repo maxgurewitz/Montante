@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { BloodSpill, type BloodReceiver, type IchorEvent } from "../blood";
 import type { Chimera } from "../chimera";
+import type { Grizzly } from "../grizzly";
 import type { EnemyWounds } from "../enemyWounds";
 import { CorpseStore } from "../corpseStore";
 import { DeathFX, type Figure } from "../figures";
@@ -67,7 +68,7 @@ export class Remains {
   }
 
   // The body falls away from whoever struck it, and lands with its weight.
-  fall(actor: Figure | Chimera, by: Entity): FallMotion {
+  fall(actor: Figure | Chimera | Grizzly, by: Entity): FallMotion {
     const { stage, dirt, history } = this, { root } = actor;
     const away = root.position.clone().sub(Runner.has(by) ? Position.at(by) : stage.ears).setY(0).normalize();
     const drive = new Vector3();

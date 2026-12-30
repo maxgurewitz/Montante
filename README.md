@@ -134,6 +134,8 @@ Four things keep the copies identical. Rules must follow them:
 
 Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line("…")` and pass it to the fairy. The dev server and both production builds automatically bake the text into a compact MP3 bank. Repeated words keep their invented syllables, while punctuation and delivery shape pauses, stress, and pitch. Item descriptions and control-specific tutorial lines use the same workflow.
 
+The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 
 ### Atmospheric lighting
@@ -163,6 +165,17 @@ The camera follows the pursuer. Each turn starts with at least three seconds bef
 Cuts leave open wounds in the shell that stay with each ring through a split. Listen for rising squeals mixed with the hisses. A dying child convulses, sprays blue-green ichor and bursts as its short cry ends. Children still alive when the original dies burst with it at the end of its longer cry.
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
+
+Choose **The Keening Grizzly** to face a third boss, which so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you.
+
+- **Rake:** it follows a swipe of one hand with the other if you run or swing.
+- **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
+- **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
+- **Slam:** below 65% health, it rises and comes down with both hands. Leap over the shock wave.
+- **Thrown voice:** below 65% health, it calls from one side while it circles to pounce from the other.
+- **Keening:** below 30% health, it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+
+[Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 

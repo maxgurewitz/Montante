@@ -2,6 +2,7 @@ import { PartnerVitals } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
 import { liftSelectable } from "../keeperVisit";
 import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
+import { grizzlyHealth, grizzlyLives, grizzlyMaximum, grizzlyWalksIn } from "../rules/grizzly";
 import { chimeraHealth, chimeraLives, chimeraMaximum } from "../rules/chimera";
 import { missing } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
@@ -54,6 +55,7 @@ export class Hud {
   get boss() {
     if (centipedeLives()) return { name: "The Contankerous Centipede", health: centipedeHealth(), maximum: centipedeMaximum() };
     if (chimeraLives()) return { name: "The Hollow Chimera", health: chimeraHealth(), maximum: chimeraMaximum() };
+    if (grizzlyLives() && !grizzlyWalksIn()) return { name: "The Keening Grizzly", health: grizzlyHealth(), maximum: grizzlyMaximum() };
   }
   // What a recording writes over the picture.
   get summary() {

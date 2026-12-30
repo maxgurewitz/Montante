@@ -9,6 +9,28 @@ interface Line {
 
 const invitation: Line = {text: fairyWords.invitation};
 
+// Hang a caption over whoever speaks it. `anchor` is where, and is used up.
+export function placeBubble(bubble: HTMLElement, anchor: Vector3, camera: Camera, width: number, height: number) {
+  camera.updateMatrixWorld();
+  // The keeper can hold the camera while the fairy follows a distant fighter.
+  // Pin the caption at the near edge if she passes behind the camera.
+  anchor.applyMatrix4(camera.matrixWorldInverse);
+  const behind = anchor.z >= 0;
+  anchor.z = -Math.max(.001, Math.abs(anchor.z));
+  anchor.applyMatrix4(camera.projectionMatrix);
+  if (behind) anchor.y = -1;
+  const x = (1 + MathUtils.clamp(anchor.x, -1, 1)) * width * .5;
+  const y = (1 - MathUtils.clamp(anchor.y, -1, 1)) * height * .5;
+  const box = bubble.offsetWidth, h = bubble.offsetHeight;
+  const left = MathUtils.clamp(x - box * .5, 10, width - box - 10);
+  const below = y - h - 10 < 8;
+  const top = MathUtils.clamp(below ? y + 10 : y - h - 10, 8, height - h - 8);
+  bubble.classList.toggle("below", below);
+  bubble.style.left = left + "px";
+  bubble.style.top = top + "px";
+  bubble.style.setProperty("--tail", MathUtils.clamp(x - left, 8, box - 8) + "px");
+}
+
 export class FairyDialogue {
   private readonly anchor = new Vector3();
   private pending: Line[] = [];
@@ -79,19 +101,8 @@ export class FairyDialogue {
     }
     if (!this.current && !this.explanation && !this.pending.length && !this.prompt && (!inviting || this.invitationSpoken)) return;
 
-    camera.updateMatrixWorld();
     fairy.getWorldPosition(this.anchor);
     this.anchor.y += .16;
-    // The keeper can hold the camera while the fairy follows a distant fighter.
-    // Pin the caption at the near edge if she passes behind the camera.
-    this.anchor.applyMatrix4(camera.matrixWorldInverse);
-    const behind = this.anchor.z >= 0;
-    this.anchor.z = -Math.max(.001, Math.abs(this.anchor.z));
-    this.anchor.applyMatrix4(camera.projectionMatrix);
-    if (behind) this.anchor.y = -1;
-    const screenX = MathUtils.clamp(this.anchor.x, -1, 1);
-    const x = (1 + screenX) * width * .5;
-    const y = (1 - MathUtils.clamp(this.anchor.y, -1, 1)) * height * .5;
 
     if (!this.current) {
       const next = this.explanation ?? this.pending.shift() ?? this.prompt ?? invitation;
@@ -109,13 +120,6 @@ export class FairyDialogue {
       if (this.current === this.prompt) this.promptSpoken = true;
     }
 
-    const box = this.bubble.offsetWidth, h = this.bubble.offsetHeight;
-    const left = MathUtils.clamp(x - box * .5, 10, width - box - 10);
-    const below = y - h - 10 < 8;
-    const top = MathUtils.clamp(below ? y + 10 : y - h - 10, 8, height - h - 8);
-    this.bubble.classList.toggle("below", below);
-    this.bubble.style.left = left + "px";
-    this.bubble.style.top = top + "px";
-    this.bubble.style.setProperty("--tail", MathUtils.clamp(x - left, 8, box - 8) + "px");
+    placeBubble(this.bubble, this.anchor, camera, width, height);
   }
 }

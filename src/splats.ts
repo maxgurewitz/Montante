@@ -278,7 +278,7 @@ mat4 clothFrame(vec3 p){
   return (1.-freedom)*mat4(1.)+freedom*drape;
 }
 #endif
-#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(VULTURE_PLUMAGE)
+#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(VULTURE_PLUMAGE) || defined(GRIZZLY_COAT)
 uniform vec3 furLag;
 #endif
 #ifdef VULTURE_PLUMAGE
@@ -482,7 +482,7 @@ void main() {
     posed.xz+=flex*treeHeight*treeHeight;
     posed.y-=dot(center.xz,flex)*.34*treeHeight;
   #endif
-  #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT)
+  #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
     if(finish.x == -1.){
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
       vec3 lateral=furLag-rest*dot(furLag,rest);
@@ -919,8 +919,25 @@ vec3 lionBodyFur(vec3 p,float depth){
 uniform float hideTile;
 #endif
 #ifdef BEAST_SURFACE
-#if defined(REBUILT_CREATURE) || defined(VULTURE)
+#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(GRIZZLY_COAT)
 uniform sampler2D creaturePlate;
+#endif
+#if defined(GRIZZLY_COAT) && !defined(REBUILT_CREATURE)
+uniform vec3 coatOffset;
+uniform vec2 coatGroom;
+vec3 grizzlyTile(vec2 tile, vec2 uv) {
+  uv=1.-abs(mod(uv,2.)-1.);
+  return texture2D(creaturePlate,vec2((tile.x+.012+.976*uv.x)/3.,1.-(1.+tile.y+.012+.976*uv.y)*.25)).rgb;
+}
+// The hides are laid over the body along its hair, in the pose it was carved
+// in, so that they run on from one part to the next.
+vec3 grizzlyHide(vec2 tile, vec3 p, vec3 n, float size) {
+  p=(p+coatOffset)*size;
+  vec3 w=pow(abs(n),vec3(4.));
+  w/=w.x+w.y+w.z;
+  vec2 side=vec2(p.z*coatGroom.y+p.y*coatGroom.x,p.z*coatGroom.x-p.y*coatGroom.y);
+  return w.x*grizzlyTile(tile,side)+w.y*grizzlyTile(tile,vec2(p.x+.31,p.z+.17))+w.z*grizzlyTile(tile,vec2(p.x+.62,-p.y));
+}
 #endif
 #ifdef VULTURE_FOOT
 uniform vec3 footOffset;
@@ -1314,6 +1331,35 @@ void main() {
   lit=mix(baseColor,coat,.78)*illumination;
   #endif
   #ifdef BEAST_SURFACE
+  #ifdef GRIZZLY_COAT
+  // On the hides, the splat's own color is only a tint.
+  vec3 hidePigment=baseColor;
+  #endif
+  #if defined(GRIZZLY_COAT) && !defined(REBUILT_CREATURE)
+  if(metal>=0.){
+    if(roughness<.30){
+      // Worn horn.
+      float shine=pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),34.);
+      float grain=paintField(surface*vec3(160.,60.,160.));
+      lit=baseColor*(.72+.5*grain)*(1.15*fillLight+.6*sunlight*daylight.direct)+daylight.direct*.11*shine;
+    }else{
+      vec3 nz=vec3(0.,0.,1.);
+      vec3 localN=nz+2.*cross(splatRotation.xyz,cross(splatRotation.xyz,nz)+splatRotation.w*nz);
+      vec3 hide;
+      if(roughness>.90){
+        hide=grizzlyHide(vec2(0.,0.),surface,localN,1.55);
+        hide=mix(hide,grizzlyHide(vec2(2.,0.),surface,localN,1.9),.42);
+      }else if(roughness>.80)hide=grizzlyHide(vec2(2.,0.),surface,localN,2.2);
+      else if(roughness>.70)hide=grizzlyHide(vec2(0.,1.),surface,localN,2.4);
+      else if(roughness>.60)hide=grizzlyHide(vec2(1.,0.),surface,localN,1.7);
+      else if(roughness>.50)hide=grizzlyHide(vec2(2.,1.),surface,localN,2.4);
+      else hide=grizzlyHide(vec2(1.,1.),surface,localN,4.2);
+      hidePigment=hide*baseColor*2.;
+      lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+      if(roughness<.70)lit+=daylight.direct*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
+    }
+  }
+  #endif
   #ifdef REBUILT_CREATURE
   #ifdef LION_MOUTH
   if(metal==-8.){
@@ -1367,7 +1413,12 @@ void main() {
         vec3 reflection=reflect(-viewDirection,n);
         float band=reflection.y-.29;
         float skyband=exp(-18.*band*band)*smoothstep(-.6,.6,-reflection.z);
+        #ifdef GRIZZLY_COAT
+        // Old, stained teeth hardly mirror the sky.
+        lit=lit*vec3(.92,.82,.64)+daylight.ambient*.03*skyband*cavity;
+        #else
         lit+=daylight.ambient*.13*skyband*cavity;
+        #endif
       }else if(abs(roughness-.49)<.003){
         float papillae=paintField(surface*vec3(426.,178.,341.));
         lit*=.87+.26*papillae;
@@ -1397,7 +1448,11 @@ void main() {
     vec3 pos=orbitSpace(surface);
     if(pos.z<.08)discard;
     vec3 n=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
+    #ifdef GRIZZLY_COAT
+    lit=personEye(unitSurface,n,viewDirection,key,sky);
+    #else
     lit=eyeball(unitSurface,n,viewDirection,key,sky,emberLight);
+    #endif
   }else if(metal==-7.){
     #ifdef MINOTAUR
       float crease=1.-smoothstep(.04,.13,abs(roughness-.69));
@@ -1554,7 +1609,13 @@ void main() {
     }else{
       float ruff=smoothstep(.23,.52,coord.z);
       vec2 uv=.5-.5*cos(vec2(surface.x*3.1,(surface.z-.38*abs(surface.x))*2.5)*3.14159);
+      #ifdef GRIZZLY_COAT
+      vec3 mane=texture2D(creaturePlate,vec2((.012+.976*uv.x)/3.,.744-.244*uv.y)).rgb;
+      // The ears keep the short fur of the study.
+      ruff*=1.-smoothstep(.20,.27,abs(surface.x))*smoothstep(.28,.34,surface.y);
+      #else
       vec3 mane=texture2D(bossHide,vec2(.015,.52)+uv*vec2(.47,.46)).rgb;
+      #endif
       pigment=mix(pigment,mane,dorsal*ruff);
     }
     #endif
@@ -1564,6 +1625,9 @@ void main() {
     #endif
     #ifdef MINOTAUR
       pigment=minotaurHide(pigment,surface+hideOffset,coord,baseColor,roughness,coarse);
+    #endif
+    #ifdef GRIZZLY_COAT
+    hidePigment=pigment;
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
     #ifdef VULTURE
@@ -1726,7 +1790,7 @@ void main() {
     // Mirror at boundaries to keep the dye and grain continuous across splats.
     vec2 uv=1.-abs(mod(vec2((surface.x+.67*surface.z)*4.4,surface.y*3.8),2.)-1.);
     float grain=texture2D(guardHair,vec2(.12+.76*uv.x,.10+.72*uv.y)).r;
-    #if defined(CHIMERA_COAT) || defined(CHIMERA_RAM) || defined(CHIMERA_HIDE)
+    #if defined(CHIMERA_COAT) || defined(CHIMERA_RAM) || defined(CHIMERA_HIDE) || defined(GRIZZLY_COAT)
     // Short interlocking locks support the sparse, light-catching guard hairs.
     vec2 strandUV=.5+.5*unitSurface.xy;
     vec3 strands=texture2D(guardHair,strandUV).rgb;
@@ -1753,7 +1817,7 @@ void main() {
       float filament=.74+detail*(.22*cos(6.283*lane)+.10*sin(15.*lane));
       opacity*=nap*filament;
       if(opacity<.15)discard;
-    #elif defined(REBUILT_CREATURE) || defined(JACKAL_COAT)
+    #elif defined(REBUILT_CREATURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
       // A guard-hair tuft tapers to separated filaments. Integrate thin
       // strands at distance so turning the head does not produce a shimmer.
       float across=unitSurface.x-.12*sin(4.*t+seed*6.)*t;
@@ -2027,6 +2091,9 @@ void main() {
   #endif
   vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
   vec3 diffusePigment=baseColor;
+  #ifdef GRIZZLY_COAT
+    diffusePigment=hidePigment;
+  #endif
   #ifdef FIGHTER_BLOOD
     diffusePigment=mix(diffusePigment,tealMark ? vec3(.001,.10,.086)*stainTint : vec3(.13,.004,.006),stain);
   #endif

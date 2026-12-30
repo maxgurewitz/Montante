@@ -6,14 +6,14 @@ from pathlib import Path
 from PIL import Image
 
 src = Path(__file__).resolve().parents[1] / "src"
-atlases = sorted((*src.glob("chimera-*.webp"), *src.glob("beast-*.webp"),
+atlases = sorted((*src.glob("chimera-*.webp"), *src.glob("grizzly-*.webp"), *src.glob("beast-*.webp"),
                   src / "guard-hair.webp", src / "keeper-materials.webp", src / "tailor-materials.webp", *(src / "creatures").glob("*.webp")))
 previews = {}
 for path in atlases:
     with Image.open(path) as original:
         image = original.convert("RGBA")
     # Keep all three views and four body regions aligned to whole texels.
-    if path.parent.name == "creatures" or path.stem == "chimera-study":
+    if path.parent.name == "creatures" or path.stem in ("chimera-study", "grizzly-study"):
         size = (60, 80)
     elif path.stem in ("keeper-materials","tailor-materials"):
         size = (72, 48)

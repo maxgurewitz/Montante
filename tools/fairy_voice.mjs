@@ -15,6 +15,10 @@ const profiles = {
   explain: { hz:216, pace:1.04, smile:.70 }, invite: { hz:230, pace:1.10, smile:1 },
   alert: { hz:239, pace:1.14, smile:.30 }, relief: { hz:209, pace:.98, smile:.55 },
   hushed: { hz:199, pace:.83, smile:.08 },
+  // The grizzly. A huge throat: pulses far apart that gutter, low resonances,
+  // and words that drag. It has a babble of its own.
+  starved: { hz:76, pace:.62, smile:0, throat:.72, fry:.40, tongue:"bear" },
+  ravenous: { hz:92, pace:.80, smile:0, throat:.76, fry:.52, tongue:"bear" },
 };
 
 function hash(text) {
@@ -23,12 +27,12 @@ function hash(text) {
   return value >>> 0;
 }
 
-function pronunciation(word) {
+function pronunciation(word, tongue="") {
   const spelling = word.toLowerCase().replace(/['’]/g, "");
   const groups = spelling.match(/[aeiouy]+/g) ?? [spelling];
   if (groups.length > 1 && /[^l]e$/.test(spelling)) groups.pop();
   return groups.map((letters, i) => {
-    const seed = hash(spelling + ":" + i + letters);
+    const seed = hash(tongue + spelling + ":" + i + letters);
     return { seed, vowel: seed % bank.vowels.length, onset: (seed >>> 7) % bank.onsets.length,
       stressed: i === hash(spelling) % groups.length };
   });
@@ -45,7 +49,7 @@ export function scoreLine(text, delivery) {
     const clause = /[,;:—]/.test(ending);
     const register = (hash(phrase) % 401 - 200) / 125;
     for (const [index, word] of words.entries()) {
-      const syllables = pronunciation(word);
+      const syllables = pronunciation(word, profile.tongue);
       for (const [i, syllable] of syllables.entries()) {
         const within = (i+.5)/syllables.length;
         const progress = (index+within)/words.length;
@@ -67,12 +71,13 @@ export function scoreLine(text, delivery) {
         const hushed=delivery==="hushed";
         notes.push({ ...syllable, at:time, seconds, hz:profile.hz*2**((hushed ? pitch*.56-2*progress : pitch)/12),
           bend, smile, rebound, crest: (pickup ? 1.1 : 2.1) + 1.55*smile,
+          throat:profile.throat ?? 1, fry:profile.fry ?? 0,
           level: (pickup ? .79 : 1)*(final && exclaim ? 1.10 : 1)*(hushed ? 1-.33*progress : 1) });
         time += seconds - (i+1 < syllables.length ? .013 : 0);
       }
       time += .012 + hash(word.toLowerCase())%16/1000;
     }
-    time += ending==="…" && delivery==="hushed" ? .35 : clause ? .095 : .16;
+    time += ending==="…" && (delivery==="hushed" || profile.tongue) ? .35 : clause ? .095 : .16;
   }
   return notes;
 }
@@ -94,7 +99,10 @@ function renderSyllable(out, note) {
 
   // Pitch comes from pulse spacing. A small lift in the vowel resonances
   // separately suggests a smile, leaving the consonant at its native colour.
+  let beat=0;
   for (let pulse=unvoiced ? attack : 0; pulse<count+join;) {
+    // Every other pulse of a rough voice comes weak.
+    const strength = beat++%2 ? 1-note.fry : 1;
     const u = Math.min(1,pulse/count);
     const crest = note.crest*Math.sin(Math.PI*u)*(1.25-.50*u);
     // A happy exclamation briefly softens and dips, then springs up on the same vowel.
@@ -104,14 +112,15 @@ function renderSyllable(out, note) {
       - 4*catchInVoice;
     const period = sampleRate/(note.hz*2**(inflection/12));
     const vowelWeight = Math.max(0,Math.min(1,(pulse-attack)/(.022*sampleRate)));
-    const grainStep = sourceStep*(1+.078*note.smile*vowelWeight);
+    const grainStep = sourceStep*note.throat*(1+.078*note.smile*vowelWeight);
     const position = pulse<attack ? start+(vowel-start)*pulse/attack
       : vowel+(end-vowel-sourcePeriod)*Math.min(1,(pulse-attack)/(count-attack));
     const center = vowel + Math.round((position-vowel)/sourcePeriod)*sourcePeriod;
-    for (let i=Math.max(0,Math.ceil(pulse-period)); i<Math.min(count,pulse+period); i++) {
+    const reach = note.fry ? Math.min(period,sampleRate/105) : period;
+    for (let i=Math.max(0,Math.ceil(pulse-reach)); i<Math.min(count,pulse+reach); i++) {
       const delta = i-pulse;
-      const window = .5+.5*Math.cos(Math.PI*delta/period);
-      tone[i] += window*(1-.43*catchInVoice)*sampleAt(Math.max(start, Math.min(end-2,center+delta*grainStep)));
+      const window = .5+.5*Math.cos(Math.PI*delta/reach);
+      tone[i] += strength*window*(1-.43*catchInVoice)*sampleAt(Math.max(start, Math.min(end-2,center+delta*grainStep)));
     }
     pulse += period;
   }
@@ -131,7 +140,7 @@ function renderSyllable(out, note) {
 
 export function renderLine(text, delivery) {
   const notes = scoreLine(text, delivery);
-  if (!notes.length) throw new Error("No speakable words in fairy line: "+text);
+  if (!notes.length) throw new Error("No speakable words in line: "+text);
   const last = notes.at(-1);
   const out = new Float32Array(Math.ceil((last.at+last.seconds+.032)*sampleRate));
   for (const note of notes) renderSyllable(out,note);
