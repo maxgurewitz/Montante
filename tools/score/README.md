@@ -37,16 +37,16 @@ The three interludes last about 5.6 seconds each. The fourth act goes directly i
 
 ## The Year
 
-[year.py](year.py) holds first-wave themes for three more seasons. They turn the same falling F–E–D figure into another scene each. These are on trial: they can be heard in the [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture, but the game doesn't play them yet, and they have no interludes or alternate endings.
+Three more seasons have four waves each, beside the acts above, which belong to summer. All of them turn the falling F–E–D figure into another scene, and each fourth wave brings the first one back as a storm. They are on trial: they can be heard in the [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture, but the game doesn’t play them yet, and they have no interludes or alternate endings.
 
-| Season | Movement | Musical gesture | Time before repeating |
+| Wave | Spring, [spring.py](spring.py) | Autumn, [autumn.py](autumn.py) | Winter, [winter.py](winter.py) |
 | --- | --- | --- | --- |
-| Spring | The Thaw | Two flutes trickle over plucked strings until the violins sing above running water, in D major that keeps slipping to minor | 36.71 s |
-| Summer | First Light | As in the game | 36.49 s |
-| Autumn | Dumka | A slow cello lament breaks into a dance and returns in the violins | 41.09 s |
-| Winter | Under Ice | A solo violin holds the figure nearly still over the harp, while a slow song moves in the cellos | 38.18 s |
+| 1 | *The Thaw*: two flutes trickle over plucked strings until the violins sing | *Dumka*: a cello lament breaks into a dance | *Under Ice*: a solo violin, nearly still, over the harp |
+| 2 | *Leaping Dance*: a quick skočná in two | *The Hunt*: horn calls, a chase and a quarry in the reeds | *The Sleigh*: bells at a trot, and the driver’s song |
+| 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a memory of D major |
+| 4 | *The Flood*: the tune of The Thaw in the brass, over a river of strings | *Leaf Fall*: the lament in a gale, under falling runs | *The Blizzard*: the frozen tune in the horns, in chromatic snow |
 
-Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory. It writes the recordings into `ford/year` and prints their periods, which belong in [seasonMusic.ts](../../src/seasonMusic.ts).
+[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings and their `periods.json` into `ford/year`.
 
 ## Editing
 

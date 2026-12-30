@@ -83,41 +83,62 @@ export class StudyTools {
     lead.oninput = () => { this.showLead(); this.tell(); };
     this.showLead();
   }
-  // One button for each season. It brings the season along with its theme.
+  // A row for the seasons, each of which brings its land along, and a row for
+  // the four waves of the season that is chosen.
   private async openMusic() {
     if (!devFixtures || this.music) return;
-    const { SeasonMusic, themes } = await import("./seasonMusic"), music = this.music ??= new SeasonMusic();
-    if (el("themes").childElementCount) return;
-    el("themes").replaceChildren(...seasonNames.map(name => {
-      const play = document.createElement("button"), title = document.createElement("small");
-      play.type = "button";
-      play.dataset.theme = name;
-      title.textContent = themes[name].title;
-      play.append(name[0].toUpperCase() + name.slice(1), title);
-      play.onclick = () => {
-        play.blur();
-        if (music.playing === name) { music.stop(); return; }
-        if (this.season.value !== name) { this.season.value = name; this.applySeason(); }
-        this.listen(name);
-      };
-      return play;
-    }));
-    this.position.oninput = () => { if (music.playing) this.listen(music.playing, this.position.valueAsNumber); };
-    this.position.onpointerup = () => this.position.blur();
+    const { SeasonMusic, themes } = await import("./seasonMusic");
+    if (this.music) return;
+    const music = this.music = new SeasonMusic(), through = input("theme-through"), { position } = this;
+    let wave = 0;
+    const listen = (at = 0) => {
+      music.play(themes[this.picked ?? "spring"][wave], at).catch(error => { console.warn(error); el("theme-seconds").textContent = "Could not load"; });
+    };
+    const row = (id: string, labels: readonly string[], act: (i: number) => void) => {
+      const buttons = labels.map((label, i) => {
+        const node = document.createElement("button"), title = document.createElement("small");
+        node.type = "button";
+        node.append(label, title);
+        node.onclick = () => { node.blur(); act(i); };
+        return { node, title };
+      });
+      el(id).replaceChildren(...buttons.map(({ node }) => node));
+      return buttons;
+    };
+    const seasons = row("theme-seasons", seasonNames.map(name => name[0].toUpperCase() + name.slice(1)), i => {
+      if (this.picked !== seasonNames[i]) { this.season.value = seasonNames[i]; this.applySeason(); }
+      listen();
+    });
+    const waves = row("theme-waves", themes.spring.map((_, i) => `Wave ${i + 1}`), i => {
+      if (music.playing && wave === i) { music.stop(); return; }
+      wave = i;
+      listen();
+    });
+    // Without a tick the theme repeats. With one the season plays on.
+    music.after = theme => {
+      const season = themes[this.picked ?? "spring"], i = season.indexOf(theme);
+      return through.checked && i >= 0 ? season[(i + 1) % season.length] : theme;
+    };
+    through.onchange = () => through.blur();
+    position.oninput = () => { if (music.playing) listen(position.valueAsNumber); };
+    position.onpointerup = () => position.blur();
     this.showMusic = () => {
-      const { playing, loading, time } = music, { volume } = this.stage.sound;
+      const { volume } = this.stage.sound, name = this.picked ?? "spring";
       music.update(volume.music / 100 * volume.game / 100);
-      for (const play of el("themes").children as HTMLCollectionOf<HTMLElement>) play.setAttribute("aria-pressed", String(play.dataset.theme === playing));
-      this.position.disabled = !playing || loading;
-      if (playing) this.position.max = String(themes[playing].period);
-      if (document.activeElement !== this.position) this.position.value = String(time);
+      const { playing, loading, time } = music;
+      if (playing) wave = Math.max(0, themes[name].indexOf(playing));
+      seasons.forEach(({ node }, i) => node.setAttribute("aria-pressed", String(seasonNames[i] === name)));
+      waves.forEach(({ node, title }, i) => {
+        if (title.textContent !== themes[name][i].title) title.textContent = themes[name][i].title;
+        node.setAttribute("aria-pressed", String(!!playing && i === wave));
+      });
+      position.disabled = !playing || loading;
+      if (playing) position.max = String(playing.period);
+      if (document.activeElement !== position) position.value = String(time);
       el("theme-seconds").textContent = loading ? "Loading…" : `${Math.floor(time)} s`;
     };
   }
   private showMusic() {}
-  private listen(name: SeasonName, at = 0) {
-    this.music!.play(name, at).catch(error => { console.warn(error); el("theme-seconds").textContent = "Could not load"; });
-  }
   private get id(): string { return this.scene.id; }
   private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
