@@ -7,8 +7,9 @@ import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, furred, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
-import type { Plan } from "./rules/run";
-import { arena, flying, living, Study, Wave } from "./rules/schema";
+import { attend, welcomeBack } from "./rules/presence";
+import { enlist, type Plan } from "./rules/run";
+import { arena, fighterAt, flying, living, Run, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
@@ -19,6 +20,8 @@ import type { Stage } from "./view/stage";
 
 const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
+const pressed = (node: HTMLButtonElement) => node.ariaPressed === "true";
+const flip = (node: HTMLButtonElement) => { node.ariaPressed = String(!pressed(node)); };
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
 const foeNames: Record<Foe, string> = {
@@ -26,6 +29,7 @@ const foeNames: Record<Foe, string> = {
   "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
   cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
 };
+const capeViews = ["Whole", "Close", "Partner close", "In play"];
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -44,6 +48,10 @@ export class StudyTools {
   // The fixture that the rows of buttons were made for, and the boss picked there.
   private musicFor?: string;
   private boss: BossKind = "chimera";
+  private readonly sun = button("cape-sun");
+  private readonly angle = button("cape-view");
+  private readonly partner = button("cape-partner");
+  private readonly intruders = button("cape-enemies");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
@@ -68,14 +76,23 @@ export class StudyTools {
     // The keys belong to the fighter again as soon as a slider is let go.
     this.enemies.onchange = () => {
       this.enemies.blur();
-      this.tell();
-      change(() => {
-        for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
-        Wave.queued[arena] = 0;
-        // It also sends a boss away.
-        if (this.enemies.checked || this.scene.music === "bosses") nextWave();
-      });
+      // It also sends a boss away.
+      this.summon(this.enemies.checked || this.scene.music === "bosses");
     };
+    on(this.sun, () => { flip(this.sun); show.embroider(pressed(this.sun)); });
+    on(this.angle, () => { this.angle.textContent = capeViews[(capeViews.indexOf(this.angle.textContent!) + 1) % capeViews.length]; });
+    on(button("cape-turn"), () => { cameraman.yaw += Math.PI / 2; });
+    on(this.partner, () => {
+      flip(this.partner);
+      const come = pressed(this.partner);
+      change(() => {
+        if (Run.players[arena] < 2) enlist(true);
+        else attend(fighterAt(1), come ? { k: "back" } : { k: "away", leaving: true });
+        // There may be no next wave to come back with.
+        if (come) welcomeBack();
+      });
+    });
+    on(this.intruders, () => { flip(this.intruders); this.summon(pressed(this.intruders)); });
     // The change runs out from the fighter. The slider holds it at any moment,
     // and the button lets it run on.
     on(this.turnSeason, () => {
@@ -128,6 +145,14 @@ export class StudyTools {
     this.point.checked = query.get("point") === "1";
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
+  }
+  private summon(enemies: boolean) {
+    this.tell();
+    this.change(() => {
+      for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+      Wave.queued[arena] = 0;
+      if (enemies) nextWave();
+    });
   }
   // Only some of them have a coat to study.
   private readonly listFoes: () => void;
@@ -220,7 +245,7 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.scene.sun && !pressed(this.intruders),
       still: this.still.checked, ...this.scene.music === "bosses" ? { foe: this.boss, foeCount: 1 } : { foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) } };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
@@ -228,7 +253,7 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     this.listFoes();
     if (this.scene.campaign) return { fixture };
-    return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }), ...(this.picksFoe && this.point.checked && { gifts: ["grafted-point"] }) };
+    return { fixture, study: this.settings(), ...(this.scene.sun && { players: 2 as const, companion: true }), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }), ...(this.picksFoe && this.point.checked && { gifts: ["grafted-point"] }) };
   }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
@@ -253,6 +278,28 @@ export class StudyTools {
     this.stage.syncLighting();
     this.cameraman.close = !!scene.hair && this.closer.checked;
     this.cameraman.range = devFixtures && this.pistol;
+    this.sun.ariaPressed = this.partner.ariaPressed = "true";
+    this.intruders.ariaPressed = "false";
+    this.angle.textContent = capeViews[0];
+    this.show.embroider(!!scene.sun);
+  }
+  // The crests are looked at from near by, at the height of the eyes.
+  get near() { return !!this.scene.sun && this.angle.textContent !== capeViews[3]; }
+  frame() {
+    const { stage: { camera, target }, cameraman, show: { mine, mate } } = this, view = capeViews.indexOf(this.angle.textContent!), close = view === 1 || view === 2;
+    const { at } = view === 2 && mate?.view.visible ? mate.view : mine;
+    // Keep the boots clear of the touch sticks in portrait.
+    const portrait = camera.aspect < .85, beside = !close && mate?.view.visible && mate.view.at.distanceTo(at) < 3.2 ? mate.view.at : undefined;
+    cameraman.setZoom(Math.min(portrait ? .88 : 1, 2.05 * camera.aspect));
+    // Both fighters share the picture while they stand together.
+    const slope = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom * camera.aspect;
+    const back = close ? 1.75 : beside ? Math.max(4, (beside.distanceTo(at) / 2 + .75) / slope) : 3.4, height = close ? 1.45 : 1.75, aim = close ? 1.14 : portrait ? .80 : .90;
+    const sin = Math.sin(cameraman.yaw), cos = Math.cos(cameraman.yaw);
+    const x = beside ? (at.x + beside.x) / 2 : at.x, z = beside ? (at.z + beside.z) / 2 : at.z;
+    camera.position.set(x + back * sin, at.y + height, z + back * cos);
+    target.set(x, at.y + aim, z);
+    camera.lookAt(target);
+    cameraman.take(cameraman.yaw, at);
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -293,6 +340,8 @@ export class StudyTools {
     el("fight-tools").hidden = !(picks && playing);
     game.toggleAttribute("data-fight", picks && playing);
     if (playing) this.showFight();
+    game.toggleAttribute("data-cape", !!this.scene.sun && playing);
+    el("cape-tools").hidden = !(this.scene.sun && playing);
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);

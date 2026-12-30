@@ -6,6 +6,7 @@ import { breastAt } from "./cuirassierCut";
 import type { Figure } from "./figures";
 import { coarser, Surface } from "./heroSurface";
 import { enemyAtlas } from "./enemyAtlases";
+import { moonCrest, sunCrest } from "./capeCrests";
 import { cloudPair, type Splat } from "./splats";
 
 // A cavalryman's cape for one shoulder, after docs/reference/riding-cape-*.png.
@@ -43,23 +44,24 @@ const plait = (along: number, across: number) => {
   return Math.min(Math.abs(a - .5), Math.abs(b - .5)) < .17 ? paleGold : Math.abs(across - .5) > .42 ? shade : gold;
 };
 
+// Every sample remembers which part of the cloth it is sewn to.
+const onCloth = (s: Surface) => (at: (u: number, v: number) => [number, number, number, number?], nu: number, nv: number,
+  color: (u: number, v: number) => number, finish: { m: number; rough: number }, thickness = .0016) => {
+  const first = s.items.length, charts: [number, number, number][] = [];
+  s.sheet((u, v) => {
+    const [a, t, lift, rise = 0] = at(u, v), p = capeFace(a, t, lift);
+    p.y += rise;
+    return p;
+  }, nu, nv, (u, v) => {
+    const [a, t] = at(u, v);
+    charts.push([clamp(a, 0, 1), clamp(t, 0, 1), 0]);
+    return color(u, v);
+  }, finish, thickness);
+  charts.forEach((chart, i) => { s.items[first + i].rewardChart = chart; });
+};
+
 function cape(): Splat[] {
-  const s = new Surface();
-  // Every sample remembers which part of the cloth it is sewn to.
-  const lay = (at: (u: number, v: number) => [number, number, number, number?], nu: number, nv: number,
-    color: (u: number, v: number) => number, finish: { m: number; rough: number }, thickness = .0016) => {
-    const first = s.items.length, charts: [number, number, number][] = [];
-    s.sheet((u, v) => {
-      const [a, t, lift, rise = 0] = at(u, v), p = capeFace(a, t, lift);
-      p.y += rise;
-      return p;
-    }, nu, nv, (u, v) => {
-      const [a, t] = at(u, v);
-      charts.push([clamp(a, 0, 1), clamp(t, 0, 1), 0]);
-      return color(u, v);
-    }, finish, thickness);
-    charts.forEach((chart, i) => { s.items[first + i].rewardChart = chart; });
-  };
+  const s = new Surface(), lay = onCloth(s);
   lay((u, v) => [.985 * u, v, .003], 96, 64, pile, velvet, .0014);
   const dim = new T.Color(), red = (gain: number) => dim.set(crimson).multiplyScalar(gain).getHex();
   // The lining, in the shade of the cape.
@@ -148,6 +150,14 @@ function tassel(length: number): Splat[] {
   return s.items;
 }
 
+// What can be embroidered on the back of it.
+export type Crest = "sun" | "moon";
+const crest = (kind: Crest) => (): Splat[] => {
+  const s = new Surface();
+  (kind === "sun" ? sunCrest : moonCrest)(onCloth(s));
+  return s.items;
+};
+
 const cuts = new Map<string, T.Mesh>();
 function cut(name: string, samples: () => Splat[]) {
   let shape = cuts.get(name);
@@ -219,6 +229,15 @@ export class RidingCape {
     material.uniforms.capeBones = { value: this.hang.bones };
     this.trimmings = [cut("Cape cord", fastening), ...this.tassels.map(t => t.mesh)];
     joint("spine").add(...this.trimmings);
+  }
+  // The crest goes wherever the cape does, and is stained and lit along with it.
+  private crest?: T.Mesh;
+  embroider(kind: Crest | undefined) {
+    if (kind && !this.crest) {
+      this.mesh.add(this.crest = cut(`Cape ${kind}`, crest(kind)));
+      this.crest.traverse(part => { if (part instanceof T.Mesh) part.material = this.mesh.material; });
+    }
+    if (this.crest) this.crest.visible = !!kind;
   }
   show(on: boolean) { for (const part of this.trimmings) part.visible = on; }
   update(time: number) { for (const tassel of this.tassels) tassel.update(time); }
