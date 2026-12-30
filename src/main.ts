@@ -499,7 +499,7 @@ function draw(dt: number) {
   if (moving) killFlash.update(dt);
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
-  shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
+  shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
   study.showSeason();
   stage.snow.update(renderer, middle, clock, canvas.height);

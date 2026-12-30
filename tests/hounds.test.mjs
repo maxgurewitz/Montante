@@ -1,0 +1,77 @@
+// The dog that comes with the collar.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { openRules } from "./rules.support.mjs";
+
+let r, houndStats;
+const heard = [];
+before(async () => { r = await openRules(); ({ houndStats } = await r.load("/src/rules/hounds.ts")); });
+after(() => r.close());
+function lay(plan) {
+  const game = new r.Game().enter();
+  heard.length = 0;
+  r.setInputs([r.idle()]);
+  r.layRun({ players: 1, seed: 5, gifts: ["dog-collar"], ...plan });
+  r.listen((name, args) => heard.push([name, r.now, ...args]));
+  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+  return game;
+}
+const tick = (seconds, each = () => {}) => { for (let i = 0; i < seconds * 60; i++) { r.advance([r.idle()]); each(); } };
+const near = f => Math.hypot(r.Hound.at.x[f] - r.Position.x[f], r.Hound.at.z[f] - r.Position.z[f]);
+
+test("the dog runs in, sits by its fighter and finds them again after they were carried off", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0);
+  assert.ok(near(f) > 8);
+  tick(4);
+  assert.ok(near(f) < 2.6 && near(f) > .7);
+  assert.ok(r.Hound.velocity.at(f).length() < .05);
+  r.Position.x[f] += 60;
+  tick(4);
+  assert.ok(near(f) < 2.6);
+});
+
+test("each bite takes one hit from one enemy, and five seconds pass before the next", () => {
+  for (const seed of [5, 6, 7]) {
+    lay({ seed, fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0), { x, z } = r.Position.at(f);
+    const e = r.addEnemy(0, x + 3, z - 2), other = r.addEnemy(0, x - 3, z - 2);
+    for (const each of [e, other]) r.Health.left[each] = 50;
+    let left = 100;
+    tick(24, () => {
+      r.Health.left[f] = 100;
+      const now = r.Health.left[e] + r.Health.left[other];
+      assert.ok(left - now === 0 || left - now === houndStats.damage);
+      left = now;
+    });
+    const bites = heard.filter(([name]) => name === "houndBites").map(([, at]) => at);
+    assert.equal(100 - left, bites.length);
+    assert.ok(bites.length >= 3, `it only bit ${bites.length} times`);
+    for (let i = 1; i < bites.length; i++) assert.ok(bites[i] - bites[i - 1] >= 5 - 1e-9);
+  }
+});
+
+test("a bite can kill, and the kill is its fighter's", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0), { x, z } = r.Position.at(f);
+  r.addEnemy(4, x + 3, z - 2);
+  tick(8, () => { r.Health.left[f] = 100; });
+  assert.equal(r.living.enemies.count, 0);
+  assert.equal(r.Run.kills[r.arena], 1);
+  assert.equal(heard.find(([name]) => name === "enemyKilled")[4], f);
+});
+
+test("it bites both bosses once they have made their entrance", () => {
+  for (const fixture of ["chimera", "centipede"]) {
+    lay({ fixture });
+    const f = r.fighterAt(0), health = () => fixture === "chimera" ? r.chimeraHealth() : r.centipedeHealth(), whole = health();
+    tick(40, () => {
+      if (r.Health.has(f)) r.Health.left[f] = 100;
+      if (heard.some(([name]) => name === "houndBites")) return;
+      assert.equal(health(), whole);
+    });
+    const bites = heard.filter(([name]) => name === "houndBites").length;
+    assert.ok(bites >= 2 && bites <= 8, `${fixture}: ${bites} bites`);
+    assert.ok(health() < whole);
+  }
+});

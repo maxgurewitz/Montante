@@ -119,6 +119,10 @@ uniform vec4 eyeRotation[2];
 #ifdef LION_PAW
 uniform vec2 pawLoad;
 #endif
+#ifdef HOUND_SKIN
+attribute vec4 boneIds, boneWeights;
+uniform mat4 houndPose[26];
+#endif
 #ifdef LION_LIMB
 attribute vec4 coatChart;
 uniform vec4 jointReturn;
@@ -616,6 +620,11 @@ void main() {
       +outerProduct(center-(back*rest).xyz,vec3(0.,smoothSlope(.25,.73,center.y),0.))
       +outerProduct((span*rest).xyz,vec3(0.,0.,(1.-upper)*collarSlope));
   #endif
+  #ifdef HOUND_SKIN
+    mat4 skin=boneWeights.x*houndPose[int(boneIds.x)]+boneWeights.y*houndPose[int(boneIds.y)]
+      +boneWeights.z*houndPose[int(boneIds.z)]+boneWeights.w*houndPose[int(boneIds.w)];
+    posed=(skin*vec4(posed,1.)).xyz;
+  #endif
   mat3 modelView = mat3(modelViewMatrix);
   #ifdef SWORD_BLADE
     if (center.y >= ${greatsword.heel}) {
@@ -631,7 +640,7 @@ void main() {
     modelView*=coatAxes;
   #elif defined(CHIMERA_RAM_NECK)
     modelView*=collarAxes;
-  #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE)
+  #elif defined(CAPE_CLOTH) || defined(KEEPER_CLOTH) || defined(CHIMERA_SPINE) || defined(HOUND_SKIN)
     modelView=modelView*mat3(skin);
   #endif
   mat3 axes = modelView * mat3(
@@ -1019,7 +1028,7 @@ ${bloodLightingShader}
 ${woundShader}
 #endif
 
-#ifdef JACKAL_COAT
+#if defined(JACKAL_COAT) || defined(HOUND_SKIN)
 float coatLuster(vec3 tangent, vec3 normal, vec3 eye, vec3 light) {
   vec3 halfway=normalize(eye+light);
   float along=dot(tangent,halfway);
@@ -1085,6 +1094,8 @@ void main() {
     #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
+    #elif defined(HOUND_SKIN)
+    vec3 curved=vec3(unitSurface.xy*.045,side);
     #else
     vec3 curved=vec3(unitSurface.xy*.30,side);
     #endif
@@ -1622,6 +1633,40 @@ void main() {
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
+  #ifdef HOUND_SKIN
+  vec3 socketP=orbitSpace(surface);
+  if(metal>-1.5 && metal<1. && socketP.z>-.75 && socketP.z<1.9 && length(socketP.xy/vec2(1.0,.60))<1.)discard;
+  if(metal==-6.){
+    if(rr>=1. || socketP.z<.0)discard;
+    vec3 eyeNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface);
+    lit=eyeball(unitSurface,eyeNormal,viewDirection,key,sky,emberLight);
+  }else if(metal==-7.){
+    // Black lids, moist along the rim.
+    float rim=1.-smoothstep(.56,.68,roughness);
+    lit=vec3(.0042,.0036,.0040)*illumination*(.6+.8*coarse)
+      +rim*.03*daylight.direct*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),24.);
+  }else if(metal==0. && roughness>.5){
+    // A short coat, seen as hairs that run down the length of each patch.
+    vec4 turn=splatRotation;
+    vec3 over=vec3(1.,0.,0.),run=vec3(0.,1.,0.);
+    over+=2.*cross(turn.xyz,cross(turn.xyz,over)+turn.w*over);
+    run+=2.*cross(turn.xyz,cross(turn.xyz,run)+turn.w*run);
+    vec3 nap=vec3(dot(surface,over)*760.,dot(surface,run)*70.,dot(splatCenter,vec3(91.,57.,73.)));
+    float hairs=mix(paintField(nap),.5,smoothstep(.45,1.7,length(fwidth(nap.xy))));
+    vec3 grain=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);
+    grain=normalize(grain+normalWorld*(hairs-.5)*.30);
+    lit=baseColor*(1.2*fillLight+.95*sunlight*directLight+.4*emberColor*fireDiffuse)*(.55+.85*hairs);
+    lit+=(.016+.075*hairs)*(cloud*coatLuster(grain,normalWorld,viewDirection,key)*directLight
+      +coatLuster(grain,normalWorld,viewDirection,emberLight.xyz)*emberColor)
+      +.050*hairs*ambientLight*(.22+pow(1.-max(0.,dot(normalWorld,viewDirection)),2.))*smoothstep(-.25,.95,normalWorld.y);
+  }else if(metal==0.){
+    // The wet, pebbled leather of the nose, and the inside of the mouth.
+    float pebble=paintField(surface*vec3(1250.,1250.,900.));
+    vec3 wetNormal=normalize(normalWorld+(pebble-.5)*.30*vec3(.6,1.,.4));
+    float wet=pow(max(0.,dot(wetNormal,normalize(key+viewDirection))),mix(60.,26.,step(.2,roughness)));
+    lit=baseColor*illumination*(.6+.7*pebble)+.30*wet*cloud*directLight+.050*ambientLight*smoothstep(.15,.95,wetNormal.y);
+  }else
+  #endif
   #ifdef VULTURE
   #ifndef REBUILT_CREATURE
   if(metal>=0.){
@@ -1772,6 +1817,16 @@ void main() {
     #ifdef VULTURE
       lit*=.81+.43*t+.42*filament;
       lit+=vec3(.033,.029,.023)*daylight.direct*(.26+.74*sheen)*t;
+    #endif
+    #ifdef HOUND_SKIN
+      // Each hair is lit as part of the body beneath it, and shines along it.
+      vec3 bodyNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
+      bodyNormal=faceforward(bodyNormal,-viewDirection,bodyNormal);
+      float hairSun=cloud*skyDiffuse(dot(bodyNormal,key));
+      lit=baseColor*(1.25*ambientLight*(.55+.6*smoothstep(-.8,.9,bodyNormal.y))+1.05*hairSun*daylight.direct)*(.55+.9*fiber.r);
+      lit+=(.012+.062*fiber.r)*(cloud*coatLuster(tangent,bodyNormal,viewDirection,key)*daylight.direct
+        +coatLuster(tangent,bodyNormal,viewDirection,emberLight.xyz)*emberColor)
+        +.045*fiber.r*ambientLight*(.22+pow(1.-max(0.,dot(bodyNormal,viewDirection)),2.))*smoothstep(-.25,.95,bodyNormal.y);
     #endif
     #ifdef JACKAL_COAT
       vec3 coatNormal=normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*vec3(0.,0.,1.));
@@ -1988,7 +2043,7 @@ void main() {
       +.44*rr+.17*unitSurface.y) : 1.;
     lit = wetBlood(wetNormal,viewDirection,sqrt(max(0.,1.-rr))*.63,emberLight.xyz,emberLight.w,0.,tealBlood,dropTint);
   #endif
-  #ifdef JACKAL_COAT
+  #if defined(JACKAL_COAT) || defined(HOUND_SKIN)
     // On black fur even a partly transparent depth-writing strand reveals
     // the bright sky behind the animal. Resolve subpixel coverage before depth.
     if(materialFinish.x==-1.){

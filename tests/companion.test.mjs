@@ -8,7 +8,7 @@ let r;
 before(async () => { r = await openRules(); });
 after(() => r.close());
 
-const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point"];
+const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point", "dog-collar"];
 const heard = [];
 const count = (name, who) => heard.filter(([n, first]) => n === name && first === who).length;
 // A run from wave eight on, with a partner who fights too and doesn't tire.

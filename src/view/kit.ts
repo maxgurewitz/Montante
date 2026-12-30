@@ -12,6 +12,8 @@ import { moccasin } from "../rewardModels";
 import { cloud } from "../splats";
 import { amethystSeat, swordAmethyst } from "../swordAmethyst";
 import { Wheellock } from "../wheellock";
+import { HoundView } from "./houndView";
+import type { Stage } from "./stage";
 
 // What the keeper has given a fighter, on their body. Each piece is modelled
 // the first time somebody reaches for it, and only shows once it is theirs.
@@ -20,6 +22,7 @@ export class Kit {
   // A drop that flies home lights the stone up for a moment.
   readonly gemFlash = { value: 0 };
   pistol?: Wheellock;
+  hound?: HoundView;
   private armbands?: T.Mesh[];
   private gloves?: T.Mesh[];
   private boots?: T.Mesh[];
@@ -27,11 +30,11 @@ export class Kit {
   private gem?: T.Group;
   private readonly worn = new Set<GiftId>();
 
-  constructor(private readonly figure: Figure, private readonly scene: T.Scene, private readonly livery: Livery,
+  constructor(private readonly figure: Figure, private readonly stage: Stage, private readonly livery: Livery,
     private readonly bind: (mesh: T.Mesh) => void) {
     this.bombs = new CinderBombs(this.joint("thigh-left"));
     figure.bones[0].node.add(this.bombs.belt);
-    scene.add(this.bombs.root);
+    stage.scene.add(this.bombs.root);
   }
   private joint(name: string) { return this.figure.root.getObjectByName(name)!; }
   private hang(mesh: T.Mesh, joint: string) {
@@ -75,13 +78,14 @@ export class Kit {
   private belted() {
     if (this.pistol) return this.pistol;
     const pistol = this.pistol = new Wheellock(this.figure);
-    this.scene.add(pistol.effects.root, pistol.sight);
+    this.stage.scene.add(pistol.effects.root, pistol.sight);
     return pistol;
   }
 
-  // Model every gift now, rather than when the keeper hands it over.
-  rehearse() {
-    this.sync({ has: () => true });
+  // Model every gift now, rather than when the keeper hands it over. The dog
+  // takes a while, and so far it only comes with its fixture.
+  rehearse(withDog: boolean) {
+    this.sync({ has: gift => withDog || gift !== "dog-collar" });
     this.sync({ has: () => false });
   }
   // Wear exactly what the rules say this fighter owns.
@@ -112,6 +116,10 @@ export class Kit {
         this.gemFlash.value = on ? .16 : 0;
         return;
       case "feathered-moccasins": this.swap(this.bootPair(), on); return;
+      case "dog-collar":
+        if (on && !this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage)).root);
+        if (this.hound) this.hound.root.visible = on;
+        return;
       default: return gift satisfies never;
     }
   }
@@ -130,6 +138,8 @@ export class Kit {
       case "feather-cloak": return new CloakFitting(slot, this.featherCloak());
       // The sword fittings use the blade's socket and the pommel as their targets.
       case "sanguine-amethyst": case "grafted-point": return undefined;
+      // Tucked away with a snap. The dog comes running with its own.
+      case "dog-collar": return undefined;
       default: return slot.id satisfies never;
     }
   }

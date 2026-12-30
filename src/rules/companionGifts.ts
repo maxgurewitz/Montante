@@ -18,7 +18,8 @@ import { wood } from "./wood";
 // and the pistol takes two steady seconds and can miss. A function that returns
 // true has said where to go this tick.
 //
-// The moccasins, the armbands and the amethyst work by being worn.
+// The moccasins, the armbands and the amethyst work by being worn, and the dog
+// knows its own business.
 
 // While the partner is on the ground, this is the place to defend.
 export type Post = Spot | undefined;

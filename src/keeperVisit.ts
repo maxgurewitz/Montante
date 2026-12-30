@@ -10,10 +10,10 @@ import { groundY } from "./world";
 // been packing up. The rules keep both numbers, and the screen poses from them.
 
 export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs",
-  "berserker-armbands", "grafted-point"] as const;
+  "berserker-armbands", "grafted-point", "dog-collar"] as const;
 export type GiftId = typeof giftIds[number];
 // Still being worked on. They stay with whoever has them.
-export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
+export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands", "dog-collar"]);
 // These bring controls of their own. The keeper holds them back until a boss has fallen.
 export const complexGifts: ReadonlySet<GiftId> = new Set(["gale-gloves", "wheellock", "cinder-bombs"]);
 // Up to three that aren't owned yet, one of which can be asked for.
@@ -128,4 +128,5 @@ export const fittingTimes: Readonly<Record<GiftId, { claimAt: number; doneAt: nu
   "feathered-moccasins": pair(), "gale-gloves": pair(fitting.gloveSetDown), "berserker-armbands": pair(),
   "feather-cloak": { claimAt: fitting.cloakFastened, doneAt: 2.56 }, "wheellock": belt, "cinder-bombs": belt,
   "sanguine-amethyst": { claimAt: 1.33, doneAt: 1.65 }, "grafted-point": { claimAt: 1.30, doneAt: 2.08 },
+  "dog-collar": { claimAt: 1.33, doneAt: 1.65 },
 };
