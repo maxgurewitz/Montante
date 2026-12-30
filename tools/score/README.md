@@ -109,7 +109,13 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 
 ## Voices
 
-[sung.py](sung.py) gives *The Blizzard* a choir, on trial with either set of instruments. Run `python sung.py`. It prints the words and writes into `ford/sung`.
+[sung.py](sung.py) gives three songs a choir, on trial with either set of instruments. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
+
+| Song | Who sings | Dialect |
+| --- | --- | --- |
+| *The Blizzard* | Everyone, as in a wooden church | `storm`: broad and solemn |
+| *One-Eyed Polonaise* | The Cyclops’s guard of honor, all men, cut off whenever he trips | `guard`: blunt, with rolled *r* |
+| *Ghost Mazurka* | The dancers. Women first, and men only while they are alive | `hall`: *oo*, *l* and *sh* |
 
 [choir.py](choir.py) does the singing, in no language. As with the fairy’s speech, words are invented and keep their pronunciation. A tune needs only notes:
 
@@ -119,7 +125,7 @@ choir.sing(16, "hymn", .72, S="F5:3 F5:2 E5", A="A4:3 A4:2 A4", T="D4:3 D4:2 D4"
 ```
 
 - All the parts of a verse need the same rhythm, because they sing the same words.
-- The name of the verse chooses its words. Use a name again and its words return.
+- The name of the verse chooses its words. Use a name again and its words return. `unsung` leaves off the last syllables.
 - A `Dialect` lists the consonants, vowels and endings that words are made of. Change it for another people.
 - Consonants come before the beat, so that vowels land on it.
 - Sopranos sing C4–G5, altos A3–F5, tenors B2–G4 and basses A2–F4.

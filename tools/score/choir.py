@@ -20,7 +20,7 @@ from player import SR
 from scipy import signal
 
 samples = Path("samples/choir")
-real = r"(sash|hash|mos|ros|los)es|h[aeiou]t|sh[aeiou]t|vom|du|naz.*|.*(dik|kok|kunt|fuk|fak|fag|nig|rap|tit|kum).*"
+real = r"(sash|hash|mos|ros|los)es|h[aeiou]t|sh[aeiou]t|vom|du|sun|vuman|naz.*|.*(dik|kok|kunt|fuk|fak|fag|nig|rap|tit|kum).*"
 # Where each part stands, and its decibels.
 seats = {"S": (-0.35, 7.5), "A": (0.3, 7), "T": (-0.12, 7.5), "B": (0.15, 8)}
 # Three desks to a part. Each borrows a recording from a different pitch, and
@@ -37,6 +37,11 @@ class Dialect(NamedTuple):
 
 # Broad and solemn, like a hymn in a wooden church.
 storm = Dialect("m n l v r r s sh k d t ny ly v h", "ah ah ah oh oh eh eh oo ah-ee oh-oo ee", "- - - n m s")
+
+# Blunt and pompous, for a giant's own guard.
+guard = Dialect("b b br g gr gr d h m b k", "oh oh oo ah ah oo oh-oo eh", "m m n - k", 14)
+# A breath on cold glass.
+hall = Dialect("l l sh sh n m v ly h s", "oo oo oo oh ee oo-ee eh ah", "- - - n s", 14)
 
 
 class Syllable(NamedTuple):
@@ -156,6 +161,9 @@ consonants = {
     "t": Consonant(0.09, (), 0.02, (3200, 9500, 0.45, 0.55, 1.05)),
     "d": Consonant(0.08, ((0, 330, 0.4),), 0.02, (2600, 7000, 0.28, 0.75, 1.05)),
     "g": Consonant(0.08, ((0, 330, 0.4),), 0.028, (1200, 3400, 0.28, 0.72, 1.1)),
+    "b": Consonant(0.08, ((0, 330, 0.45),), 0.022, (300, 1500, 0.3, 0.72, 1.1)),
+    "br": Consonant(0.15, ((0, 1200, 0.55),), 0.03, (300, 1500, 0.3, 0, 0.3), trill=True),
+    "gr": Consonant(0.15, ((0, 1200, 0.55),), 0.03, (1200, 3400, 0.3, 0, 0.3), trill=True),
     "": Consonant(0.03, (), 0.05),
 }
 
@@ -200,6 +208,8 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
         y = y * (1 - shut) + through(y, *consonants[syllable.coda].closed) * shut
     elif syllable.coda == "s":
         end = held - 0.09
+    elif syllable.coda == "k":
+        end = held - 0.06
     y *= (1 - ramp(t, end - (0.02 if last else 0.04), tail if last else 0.06))[:, None]
     # The first syllable of a word leans forward, and every long one swells a little.
     y *= (1.1 if syllable.stressed else 0.92) * (1 + 0.12 * np.sin(np.pi * np.clip(t / max(held, 0.1), 0, 1)))[:, None]
@@ -209,24 +219,26 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
         noise += breath(t, band, -lead + a * lead, -lead + b * lead, rng)
     if syllable.coda == "s":
         noise += breath(t, (4800, 11500, 0.24), end - 0.02, end + 0.11, rng)
+    elif syllable.coda == "k":
+        noise += breath(t, (1300, 4600, 0.4), held + 0.01, held + 0.05, rng)
     # A desk is not one point in the room.
     side = np.pi / 4 * (1 + np.clip(seats[part][0] + 0.35 * (desk - 1), -0.9, 0.9))
     return lead, y + noise[:, None] * [np.cos(side), np.sin(side)]
 
 
 class Choir:
-    def __init__(self, dialect, seed=1):
-        self.dialect, self.seed, self.verses = dialect, seed, []
+    def __init__(self, dialect, seed=1, level=0):
+        self.dialect, self.seed, self.level, self.verses = dialect, seed, level, []
 
-    # Every part sings the same words at the same time, unless the notes differ
-    # in number: then the shorter part runs out of words first.
-    def sing(self, bar, text, power, **parts):
+    # Every part sings the same words at the same time. `unsung` syllables were
+    # still to come when something stopped them.
+    def sing(self, bar, text, power, unsung=0, **parts):
         verse = {part: [n for n in score.phrase(part, bar, music, power)] for part, music in parts.items()}
         counts = {len(v) for v in verse.values()}
         assert len(counts) == 1, (bar, {p: len(v) for p, v in verse.items()})
         starts = {tuple(n.at for n in v) for v in verse.values()}
         assert len(starts) == 1, (bar, starts)
-        words = sentence(self.dialect, text, counts.pop())
+        words = sentence(self.dialect, text, (count := counts.pop()) + unsung)[:count]
         self.verses.append((words, verse))
         return self
 
@@ -252,5 +264,5 @@ class Choir:
                         lead, y = utter(part, word, n.pitch, level, clock[i], off, room, not joined, desk, rng)
                         at = int((clock[i] - lead + 0.34) * SR)
                         y = y[: length - at]
-                        out[at : at + len(y)] += y * sides * n.power * 10 ** (db / 20) / desks**0.5
+                        out[at : at + len(y)] += y * sides * n.power * 10 ** ((db + self.level) / 20) / desks**0.5
         return out
