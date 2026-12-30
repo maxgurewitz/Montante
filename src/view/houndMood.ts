@@ -58,14 +58,14 @@ export class HoundMood {
     const some = (chance: number) => this.random() < chance;
     switch (act) {
       case "yawn": hear("yawn", .15); return;
-      case "scratch": if (some(.6)) hear("grumble", .3); if (some(.5)) hear("groan", 1.55); return;
-      case "bow": hear("yap", .35); hear("boof", 1.05); return;
-      case "chase": hear("yap", .1); hear("grumble", .9, 2.5); hear("boof", 2.1); return;
+      case "scratch": if (some(.6)) hear("grumble", .3); if (some(.5)) hear("grumble", 1.55); return;
+      case "bow": hear("yap", .35); hear(some(.5) ? "boof" : "talk", 1.05); return;
+      case "chase": hear("yap", .1); hear("grumble", .9); hear("talk", 2.2); return;
       // Head up and mouth open, it cries for them.
       case "howl": hear("whine", .3); hear("yawn", 1.1); return;
-      case "beg": hear(some(.5) ? "whine" : "talk", .8); hear(some(.5) ? "boof" : "grumble", 1.9); return;
-      case "tilt": hear(some(.5) ? "whine" : "talk", .3); return;
-      case "shake": if (some(.5)) hear("groan", .9); return;
+      case "beg": hear(some(.25) ? "whine" : "talk", .8); hear(some(.5) ? "boof" : "grumble", 1.9); return;
+      case "tilt": hear(some(.2) ? "whine" : "talk", .3); return;
+      case "shake": if (some(.6)) hear(some(.5) ? "talk" : "grumble", .9); return;
       // These it does in silence, until there is a recording to go by.
       case "sniff": case "drink": return;
       default: act satisfies never;
@@ -111,12 +111,12 @@ export class HoundMood {
       if (state === "heel" && this.often("growl", 3.2)) {
         const mind = this.random();
         // A grumble is soft, and has the whole fight to get through.
-        if (mind < .34) this.say("growl", .85); else if (mind < .66) this.say("boof", .9); else this.say("grumble", 1.3);
+        if (mind < .26) this.say("growl", .85); else if (mind < .37) this.say("boof", .9); else if (mind < .59) this.say("talk", .9); else this.say("grumble", 1.3);
       }
     } else if (still && !this.act) { if (pose.weight < .05 || scene.petted) this.amuse(scene); }
     else if (!still && state === "heel" && scene.pace > 4 && speed > 4 && this.often("gallop", 9)) {
       const mind = this.random();
-      if (mind < .25) this.say("yap", .7); else if (mind < .62) this.say("boof", .75); else this.say("grumble", 1.1);
+      if (mind < .2) this.say("yap", .7); else if (mind < .4) this.say("boof", .75); else if (mind < .7) this.say("talk", .8); else this.say("grumble", 1.1);
     }
 
     const ease = (now: number, to: number, quickness: number) => damp(now, to, quickness, dt);
@@ -132,14 +132,14 @@ export class HoundMood {
     if (this.act && this.act !== "howl") this.stop();
     if (!still || this.act) return;
     if (over && this.often("howl", 7)) this.play("howl");
-    else if (this.often("fret", 2.4)) this.say(this.random() < .8 ? "whine" : "talk", 1);
+    else if (this.often("fret", 2.4)) this.say(this.random() < .6 ? "whine" : "talk", 1);
   }
   private amuse({ apart, pace, gifts, collaring, petted, wet, state }: HoundScene) {
     const { rest } = this;
     // Nothing is better than this. It says so now and then, low and content.
     // Its talk has barks in it.
     if (petted) {
-      if (this.often("enjoy", 4)) this.say(this.random() < .6 ? "groan" : "grumble", .75);
+      if (this.often("enjoy", 4)) this.say("grumble", .75);
       return;
     }
     // It has seen them stop for it.
@@ -153,15 +153,15 @@ export class HoundMood {
     // It drinks where it stands, and shakes itself once it is out again.
     if (wet) { if (rest > .7 && this.often("drink", 8)) this.play("drink"); return; }
     if (this.soaked) { this.drips = true; return this.play("shake"); }
-    // It sits down beside them with a small groan.
-    if (rest > 1.2 && !this.sat) { this.sat = true; if (this.random() < .5) this.say("groan", .9); }
+    // It sits down beside them and has something to say about it.
+    if (rest > 1.2 && !this.sat) { this.sat = true; if (this.random() < .6) this.say(this.random() < .5 ? "talk" : "grumble", .85); }
     if (this.glee > 0) {
       this.glee = 0;
       return this.play(this.random() < .6 ? "chase" : "bow");
     }
     // Somebody who stands still is about to pet it.
     if (gifts && pace > .2 && rest > .3 && this.often("beg", 9)) return this.play("beg");
-    if (rest > 15) { if (!this.settled) { this.settled = true; this.say("groan", .8); this.wait.set("snore", 7); }
+    if (rest > 15) { if (!this.settled) { this.settled = true; this.say("grumble", .8); this.wait.set("snore", 7); }
       else if (this.often("snore", 3.4)) this.say("snore", .8);
       return;
     }

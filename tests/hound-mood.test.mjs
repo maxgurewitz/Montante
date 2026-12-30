@@ -31,12 +31,12 @@ function dog() {
   return { mood, heard, acts, live, said: noise => heard.filter(h => h.noise === noise).length };
 }
 
-test("it greets its fighter, keeps itself busy and then lies down with a groan", () => {
+test("it greets its fighter, keeps itself busy and then lies down with a grumble", () => {
   const it = dog();
   it.live(40, {});
   assert.equal(it.acts[0], "bow");
   assert.ok(new Set(it.acts).size >= 3, it.acts.join());
-  assert.ok(it.heard.some(h => h.noise === "groan" && h.time > 15 && h.time < 17));
+  assert.ok(it.heard.some(h => h.noise === "grumble" && h.time > 15 && h.time < 17));
   assert.ok(it.mood.pose.lie > .9);
   assert.equal(it.said("growl"), 0);
 });
@@ -96,7 +96,7 @@ test("nobody gets barked at for petting it", () => {
     it.heard.length = 0;
     it.live(1, { state: "pet", speed: 2 });
     it.live(60, { state: "pet", petted: true });
-    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["groan", "grumble"], act);
+    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["grumble"], act);
     assert.ok(it.heard.length >= 10);
   }
 });
@@ -305,14 +305,14 @@ test("the second fighter's dog is blond, with the same white and the same nose",
   assert.ok(coat > 500 && kept > 50);
 });
 
-test("it boofs and grumbles more than it yaps and barks", () => {
+test("it boofs, talks and grumbles more than it yaps and barks", () => {
   const it = dog();
   for (let i = 0; i < 60; i++) {
     it.live(3, { danger: true, won: false });
     it.live(1.2, { state: "hunt", speed: 7, danger: true, won: false });
     if (i % 6 === 5) { it.live(8, {}); it.live(5, { speed: 6, pace: 6 }); }
   }
-  const low = it.said("boof") + it.said("grumble") + it.said("groan"), sharp = it.said("yap") + it.said("bark");
+  const low = it.said("boof") + it.said("grumble") + it.said("talk"), sharp = it.said("yap") + it.said("bark");
   assert.ok(sharp > 5 && low > 2 * sharp, `${low} low, ${sharp} sharp`);
-  assert.ok(it.said("growl") > 5 && it.said("groan") > 0);
+  assert.ok(it.said("growl") > 5 && it.said("talk") > sharp);
 });
