@@ -647,6 +647,7 @@ small {
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
 #game:is([data-winter], [data-fight]) .wave { visibility:hidden; }
 #fight-tools button { min-width:0; }
+@media (min-width:741px) { #fight-tools { gap:.3rem .7rem; } #fight-foe { width:9rem; } }
 @media (max-width:740px) {
   #winter-tools { top:calc(4.1rem + env(safe-area-inset-top)); width:94vw; max-width:24rem; gap:0 .8rem; }
   #fight-tools { top:calc(4.1rem + env(safe-area-inset-top)); max-width:94vw; }

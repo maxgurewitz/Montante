@@ -14,7 +14,8 @@
     "build:qa": "tsc --noEmit && vite build --mode qa --base=/qa/ --outDir dist-qa",
     "preview:qa": "vite preview --base=/qa/ --outDir dist-qa",
     "preview": "vite preview --host 0.0.0.0",
-    "study:wheel": "node tools/capture_motion.mjs"
+    "study:wheel": "node tools/capture_motion.mjs",
+    "seed": "node tools/find_seed.mjs"
   },
   "dependencies": {
     "bitecs": "0.4.0",

@@ -5,6 +5,7 @@ import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
@@ -46,6 +47,7 @@ export class StudyTools {
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
+  private readonly point = el("fight-point") as HTMLInputElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -108,13 +110,16 @@ export class StudyTools {
     const fight = () => { this.showFight(); change(() => { const { foe, foeCount } = this.settings(); pickFight(foe, foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
+    // The fight goes on with the other sword.
+    this.point.checked = query.get("point") === "1";
+    this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
   }
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
-    const { foe, count } = this, asks = new URL(location.href);
+    const { foe, count, point } = this, asks = new URL(location.href);
     el("fight-many").hidden = isBoss(foe.value as Foe);
-    for (const [key, value] of [["foe", foe.value], ["count", count.value]]) if (this.scene.picks && !this.scene.music && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.picksFoe && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -185,6 +190,8 @@ export class StudyTools {
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
   // footwork and the swings are those of the published game.
   private get canCompareStyles() { return devFixtures && !this.scene.campaign; }
+  // The fixture of the bosses' music picks them with its own buttons.
+  private get picksFoe() { return !!this.scene.picks && !this.scene.music; }
   private get studied() { return !!this.scene.seasons; }
   // The season that is picked. The address can ask for one.
   get picked() { return this.studied ? this.season.value as SeasonName : undefined; }
@@ -201,7 +208,7 @@ export class StudyTools {
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
-    return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }) };
+    return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }), ...(this.picksFoe && this.point.checked && { gifts: ["grafted-point"] }) };
   }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 
@@ -260,7 +267,7 @@ export class StudyTools {
   private applySnow() { this.stage.setSnowfall(this.snowfall.value ? Number(this.snowfall.value) : undefined); }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
-    const picks = devFixtures && !!this.scene.picks && !this.scene.music;
+    const picks = devFixtures && this.picksFoe;
     el("fight-tools").hidden = !(picks && playing);
     game.toggleAttribute("data-fight", picks && playing);
     if (playing) this.showFight();
