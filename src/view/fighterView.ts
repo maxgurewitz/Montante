@@ -105,8 +105,6 @@ export class FighterView {
   // How far the boots have to be dragged through the snow by now.
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
-  // The riding cape is what they wear. The study can put them back in the old cloak.
-  riding = true;
   private cape?: RidingCape;
   private nextSplash = 0;
   private nextRustle = 0;
@@ -205,7 +203,7 @@ export class FighterView {
     }
     this.figure.injuries!.setHealth(healthOf(f));
     // The Feather cloak needs both shoulders.
-    this.wearCape(this.riding && !owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
+    this.wearCape(!owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {
       this.track.lay(this.figure, between, hero => {
         dragBoots(hero, this.deepness);
