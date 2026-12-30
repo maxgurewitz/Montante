@@ -42,8 +42,8 @@ Three more seasons have four waves each, beside the acts above, which belong to 
 | Wave | Spring, [spring.py](spring.py) | Autumn, [autumn.py](autumn.py) | Winter, [winter.py](winter.py) |
 | --- | --- | --- | --- |
 | 1 | *The Thaw*: two flutes trickle over plucked strings until the violins sing | *Dumka*: a cello lament breaks into a dance | *Under Ice*: a solo violin, nearly still, over the harp |
-| 2 | *Leaping Dance*: a quick skočná in two | *The Hunt*: horn calls, a chase and a quarry in the reeds | *The Sleigh*: bells at a trot, and the driver’s song |
-| 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a memory of D major |
+| 2 | *Leaping Dance*: a quick skočná in two | *The Hunt*: horn calls, a chase and a quarry in the reeds | *The Lone Sleigh*: one bell at a tired trot, and a traveller’s lament |
+| 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a painful memory in G minor |
 | 4 | *The Flood*: the tune of The Thaw in the brass, over a river of strings | *Leaf Fall*: the lament in a gale, under falling runs | *The Blizzard*: the frozen tune in the horns, in chromatic snow |
 
 [piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings and their `periods.json` into `ford/year`.
