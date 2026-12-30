@@ -299,7 +299,7 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
   const { steps } = Footwork, { root, feet } = rigOf(f), speed = Stepping.speed[f], pass = Wheeling.pass[f];
   let previous = Swinging.phase[f];
   if (Wheeling.queued.of(f)) {
-    weighUp(f, Wheeling.inputHeading[f]);
+    weighUp(f, Wheeling.inputHeading[f], false);
     reconsiderWheel(Wheeling, f);
   }
   advanceWheel(Wheeling, f, attackDt, Sword.carry[f], Sword.brace[f], steps.pivotWeight[f] * (2 * supportLoad(steps.pivotFeet, f) - 1));

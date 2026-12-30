@@ -182,10 +182,11 @@ export function startRedirect(f: Entity, toward: number, heldTurn = 0) {
   setStrikeHeading(f, toward);
   Sword.spinTravel[f] = 0;
 }
-export function weighUp(f: Entity, toward: number) {
-  const { situation, high } = readMoment(f, swingOf(f) >= 0 ? Wheeling.inputFacing[f] : Facing.yaw[f], toward);
+export function weighUp(f: Entity, toward: number, pressed = true) {
+  const { situation, high, crowded } = readMoment(f, swingOf(f) >= 0 ? Wheeling.inputFacing[f] : Facing.yaw[f], toward);
   Wheeling.situation.set(f, situation);
   Wheeling.high[f] = Number(high);
+  if (pressed) Wheeling.spins[f] = Number(crowded);
 }
 // This strike is under way.
 export function committed(f: Entity) {
