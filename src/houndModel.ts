@@ -11,7 +11,7 @@ import { cloud, splatMesh, type Splat } from "./splats";
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 const unmoved: Bliss = { nod: 0, tip: 0, thump: 0 };
-const { smootherstep, smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, PI } = Math, tau = 2 * PI;
+const { smootherstep, smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, sqrt, PI } = Math, tau = 2 * PI;
 
 class Leather {
   readonly splats: Splat[] = [];
@@ -77,7 +77,7 @@ export interface Stride {
   bliss?: Bliss;
 }
 const standing = { phase: 0, run: 0, go: 0, speed: 0, turn: 0, bend: 0, feet: footings.map(({ x, z }): Foot => ({ x, z, yaw: 0, lift: 0, tip: 0, down: true })) };
-const calm: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0 };
+const calm: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0, wag: .3 };
 const at = Object.fromEntries(houndBones.map(({ name, at: [x, y, z] }) => [name, v(x, y, z)])) as Record<BoneName, T.Vector3>;
 // A limb in profile: its two long bones, the foot below them, and the spot on
 // the ground that it stands on.
@@ -226,15 +226,14 @@ export class HoundModel {
     chest.position.set(.16 * (fl - fr), height - .10 * max(fl, fr), spine.z);
     pelvis.position.set(.16 * (hl - hr), height - .08 * max(hl, hr), at.pelvis.z);
     // The shake starts at the ears and runs down the back. A happy tail wags the dog.
-    const roll = (lag: number) => .42 * shake * sin(age * 34 - lag), wiggle = joy * .11 * sin(this.beat + .5);
+    const roll = (lag: number) => .42 * shake * sin(age * 34 - lag), wiggle = .13 * mood.wag ** 2 * ground * (1 - lie) * sin(this.beat + .5);
     chest.rotation.set(pitch + chestBend, .045 * sway + bend + .24 * chase - wiggle * .5, .8 * (fr - fl) + lean + roll(.9) + .16 * scratch + .22 * bliss.tip + .03 * petted * sin(time * 1.3));
     pelvis.rotation.set(pitch + pelvisBend, -.045 * sway - bend - .24 * chase + wiggle, .8 * (hr - hl) + .8 * lean + roll(1.9) + .10 * scratch);
 
-    // Hardly ever still. It is quick and wide with joy, short and stiff at a
-    // threat, low when it frets, and thumps the ground when it lies down.
-    const cheer = clamp(.45 + .55 * joy + .5 * bow + .3 * beg + .2 * still, 0, 1);
-    const wag = (.30 + .42 * cheer) * ground * (1 - .55 * alert) * (1 - .8 * sad) * (1 - .45 * lie) * (1 - .5 * run);
-    this.beat += clamp(time - this.clock, 0, .1) * lerp(lerp(19, 29, cheer), 11, max(sad, .6 * lie));
+    // Quick and wide with joy, slow and small when nothing is going on, and
+    // against the ground when it lies down.
+    const wag = .80 * mood.wag * (.4 + .6 * ground) * (1 - .35 * lie) * (1 - .25 * run);
+    this.beat += clamp(time - this.clock, 0, .1) * lerp(9, 31, sqrt(mood.wag));
     this.clock = time;
     const { beat } = this;
     // The whole hind end goes with it.
@@ -293,7 +292,7 @@ export class HoundModel {
       this.joint(`ear${letter}`).rotation.set(-.8 * headPitch - .62 * flap + .14 * alert - .30 * sad - .25 * yawn, 0, side * (.62 * flap + 1.15 * shake * max(0, sin(age * 34 * side)) + .10 * alert - .06 * sad) - .75 * cocked - .4 * tilt);
       this.joint(`earTip${letter}`).rotation.set(-.45 * flap - .10 * run * sin(phase - .4), 0, side * (.30 * run * sin(phase - .5) + .16 * air + .8 * shake * sin(age * 34 * side - .8)));
     }
-    this.joint("tail").rotation.set(-.34 + .30 * sit - .22 * alert - .35 * bow + .95 * sad * (1 - .6 * sit) + .30 * lie - .7 * (pitch + pelvisBend) + .22 * run, wag * sin(beat), 0);
+    this.joint("tail").rotation.set(-.34 + .30 * sit - .22 * alert - .35 * bow - .16 * mood.wag * (1 - lie) + .95 * sad * (1 - .6 * sit) + .30 * lie - .7 * (pitch + pelvisBend) + .22 * run, wag * sin(beat), 0);
     this.joint("tail2").rotation.set(-.14 * (1 - sit), .80 * wag * sin(beat - .7), 0);
     this.joint("tail3").rotation.set(-.16, .90 * wag * sin(beat - 1.5), 0);
     this.settle();
