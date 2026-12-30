@@ -48,6 +48,14 @@ export function grant(f: Entity, gift: GiftId) {
   else if (gift === "grafted-point") fitSwordPoint(rigOf(f), true);
 }
 
+// The strikes fixture puts the point on and takes it off.
+export function graftPoint(f: Entity, on: boolean) {
+  if (on === owns(f, "grafted-point")) return;
+  if (on) return grant(f, "grafted-point");
+  Belongings.gifts.delete(f, "grafted-point");
+  fitSwordPoint(rigOf(f), false);
+}
+
 // ---- The keeper comes up
 export const sharingGifts = () => openLifts.count > 0;
 // The run opens on undisturbed ground. Nobody moves until it stirs.
