@@ -1,39 +1,56 @@
 // Each recording starts just before its downbeat. Its period excludes the
 // extra room decay, which can keep playing over the next phrase.
-import periods from "./ford/periods.json";
-import links from "./ford/links.json";
+import concertPeriods from "./ford/periods.json";
+import concertLinks from "./ford/links.json";
+import yearPeriods from "./ford/year/periods.json";
+import yearLinks from "./ford/year/links.json";
+import type { SeasonName } from "./season";
 import { isBossWave } from "./waves";
 
-type Cue = keyof typeof continuation;
+// Every season has its own four waves and the three interludes between them.
+// The boss, the keeper, the title and the farewell are the same all year.
+const year = {
+  spring:{acts:["thaw","skocna","wedding","flood"], interludes:["eaves","blossom","freshet"]},
+  summer:{acts:["dawn","pursuit","waltz","storm"], interludes:["rill","hush","omen"]},
+  autumn:{acts:["dumka","chase","furiant","leaves"], interludes:["dusk","clearing","embers"]},
+  winter:{acts:["ice","sleigh","mazurka","blizzard"], interludes:["rime","lantern","whiteout"]},
+} as const satisfies Record<SeasonName,{acts:readonly string[],interludes:readonly string[]}>;
+type SeasonCue = typeof year[SeasonName]["acts" | "interludes"][number];
+const periods={...concertPeriods,...yearPeriods}, links={...concertLinks,...yearLinks};
+
+type Cue = keyof typeof shared | SeasonCue;
 type Bank = Cue | `${Cue}-links`;
 function linkBank(cue:Cue):Bank {return `${cue}-links`;}
 // Keep the earlier concert cues in the score archive, out of the game bundle.
-const urls = import.meta.glob<string>(["./ford/*.mp3","!./ford/{wave,hunt,healing,reprise}*.mp3"],
+const urls = import.meta.glob<string>(["./ford/*.mp3","./ford/year/*.mp3","!./ford/{wave,hunt,healing,reprise}*.mp3"],
   {eager:true, import:"default", query:"?url"});
 
 // What to play if the same scene lasts longer than the written music.
-const continuation = {
+const shared = {
   // Load the overture one phrase ahead, with the keeper ready throughout.
   title:"cello", cello:"strings", strings:"horns", horns:"oboe", oboe:"title",
-  // Keep the character of each act for the duration of a long fight.
-  dawn:"dawn", rill:"pursuit", pursuit:"pursuit", hush:"waltz",
-  waltz:"waltz", omen:"storm", storm:"storm",
   merchant:"merchant", approach:"approach", battle:"battle", victory:"merchant",
   fall:"drag", drag:"return", return:"title",
-} as const satisfies Partial<Record<keyof typeof periods,keyof typeof periods>>;
+} as const;
+const continuation = {...shared} as Record<Cue,Cue>;
 
 // Decode likely transitions before they are needed, without keeping an
 // entire orchestral recording uncompressed alongside the battlefield.
 const upcoming:Partial<Record<Cue,Cue[]>> = {
   title:["merchant"], cello:["merchant"], strings:["merchant"], horns:["merchant"], oboe:["merchant"],
-  dawn:["rill","fall","drag"], pursuit:["hush","fall","drag"],
-  waltz:["omen","fall","drag"], storm:["approach","fall","drag"],
-  merchant:["dawn"], approach:["battle","fall","drag"],
-  battle:["fall","drag","victory"], victory:["dawn"],
+  approach:["battle","fall","drag"], battle:["fall","drag","victory"],
 };
+for(const {acts,interludes} of Object.values(year)) {
+  for(const [i,act] of acts.entries()) {
+    // Keep the character of each act for the duration of a long fight.
+    continuation[act]=act;
+    upcoming[act]=[interludes[i] ?? "approach","fall","drag"];
+    if(interludes[i])continuation[interludes[i]]=acts[i+1];
+  }
+}
 
 async function decode(cue:Bank) {
-  const response = await fetch(urls[`./ford/${cue}.mp3`]);
+  const response = await fetch(urls[`./ford/${cue}.mp3`] ?? urls[`./ford/year/${cue}.mp3`]);
   if (!response.ok) throw new Error(`Could not load The Ford – ${cue}`);
   const data = await response.arrayBuffer();
   return new OfflineAudioContext(2,1,32000).decodeAudioData(data);
@@ -56,20 +73,22 @@ const splice=.065, tail=1.45;
 const bossLead=links.approach[3][0]-links.approach[2][0];
 const endings:Partial<Record<string,number[][]>>=links;
 
-const acts:Cue[]=["dawn","pursuit","waltz","storm"];
-const interludes:Cue[]=["rill","hush","omen"];
+const interludes=new Set<Cue>(Object.values(year).flatMap(season=>[...season.interludes]));
 
-export function fieldMusic(wave:number,intermission:number):Cue {
+// The season is that of the wave that is being fought or about to come.
+export function fieldMusic(wave:number,intermission:number,season:SeasonName="summer"):Cue {
   const coming=intermission>0 ? wave+1 : wave;
   if(isBossWave(coming))return "approach";
   // Request the answer early. Its recorded timing determines when it plays.
   const index=(coming-1)%5;
-  if(intermission>0 && intermission<1.55 && index>0)return interludes[index-1];
-  return acts[index];
+  if(intermission>0 && intermission<1.55 && index>0)return year[season].interludes[index-1];
+  return year[season].acts[index];
 }
 
 export class FordScore {
   private scene?:Cue;
+  // The first wave after the keeper’s visit or a fallen boss.
+  private opening:Cue="dawn";
   private request?:Cue;
   private requestedAt=0;
   private phrase?:Phrase;
@@ -97,10 +116,10 @@ export class FordScore {
 
   // Undefined keeps the field clear. A positive delay lets the next pack
   // start walking in, but holds attacks until the first note of the new wave.
-  waveLead(cleared:number,elapsed:number):number|undefined {
+  waveLead(cleared:number,elapsed:number,season:SeasonName="summer"):number|undefined {
     if(!this.phrase || this.output?.context.state!=="running")return 0;
     const boss=isBossWave(cleared+1);
-    const cue=fieldMusic(cleared+1,0);
+    const cue=fieldMusic(cleared+1,0,season);
     const scheduled=this.phrase.cue===cue && !this.request;
     if(boss) {
       if(scheduled && this.phrase.clip.start+bossLead>this.time && elapsed<5.5)return;
@@ -126,7 +145,7 @@ export class FordScore {
   }
 
   private prime(cue:Cue) {
-    const next=upcoming[cue] ?? [];
+    const next=cue==="merchant" || cue==="victory" ? [this.opening] : upcoming[cue] ?? [];
     const wanted=new Set<Bank>([cue,continuation[cue],...next]);
     for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
     this.wanted=wanted;
@@ -134,8 +153,13 @@ export class FordScore {
     for(const key of wanted)this.prepare(key);
   }
 
-  follow(scene:Cue,restart=false) {
-    if(!restart && this.scene===scene)return;
+  follow(scene:Cue,restart=false,opening=this.opening) {
+    const turned=opening!==this.opening;
+    this.opening=opening;
+    if(!restart && this.scene===scene) {
+      if(turned)this.prime(this.request ?? this.phrase?.cue ?? scene);
+      return;
+    }
     const previous=this.scene;
     this.scene=scene;
     // The written silence after the impact belongs to the cello's pickup.
@@ -240,7 +264,7 @@ export class FordScore {
       clip.end=pickup+.1;
       clip.release=Math.min(.5,clip.end-now);
       this.end(clip);
-    } else if(!options && end-now>1 && !interludes.includes(cue)) {
+    } else if(!options && end-now>1 && !interludes.has(cue)) {
       // Leaving the death coda manually. Give the soloist a long release.
       pickup=now+1;
       clip.end=pickup+.25;

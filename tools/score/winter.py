@@ -187,4 +187,27 @@ blizzard.seat(29, 32, cb=-6, vc=-3)
 blizzard.seat(12, 16, gl=5)
 # Decibels beside the four acts of summer.
 sleigh.level, mazurka.level, blizzard.level = -1, -.6, 0
-pieces = {"ice": ice, "sleigh": sleigh, "mazurka": mazurka, "blizzard": blizzard}
+# How to leave a wave at any bar.
+ice.exits = "frost toll"
+sleigh.exits = "toll frost"
+mazurka.exits = "turn veil"
+blizzard.exits = "shadow low"
+
+# Between the waves. Three bars while the fairy heals, each on its way to the next tune.
+rime = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=961, level=-7.2)
+p=rime
+p.line("solo",0,"F5:3_ E5:2, - | D5:4_ -:2 | -:6",[.27,.24,.2]); p.line("cl",1,"-:3 F4:2, - | E4:2 G4 E4:2, -",.16)
+p.line("hp",0,"D3 A3 E4 A4:2 - | Bb2 F3 D4 F4:2 - | A2:2 E3 A3:2 -",.18); p.line("va",0,"A3:5_ - | Bb3:5_ - | A3:4_ -:2",.1,"trem")
+p.play("gl",1,3,2,"D6",.06); p.play("gl",2,0,2,"A5",.07); p.play("gl",2,3,2,"A5",.08)
+lantern = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=962, level=-7.2)
+p=lantern
+p.line("cl",0,"F4:2.5_ E4:.5 D4:2, - | G4:3, -:3 | C#4:4_ -:2",.19); p.line("solo",1,"-:3 Bb4:1.5 A4:.5 G#4 | A4:3_ -:3",[.27,.24])
+p.line("hp",0,"D3:2 A3 F4:2 - | G2:2 D3 Bb3:2 - | A2:2 E3 C#4:2 -",.19); p.line("vc",0,"D3:5_ - | G2:4_ -:2 | A2:4_ -:2",.15)
+p.play("gl",0,0,2,"A5",.07); p.play("gl",1,0,2,"D6",.05)
+whiteout = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=963, level=-7.2)
+p=whiteout
+p.line("fl2",0,"F5:2.5_ Eb5:.5 D5:2, - | -:3 Bb5 A5 G5 | A5:2.5, -:3.5",[.2,.18,.16])
+p.line("cl",1,"D4:.5 C#4:.5 D4:.5 Eb4:.5 E4:.5 F4:.5 E4:.5 Eb4:.5 D4:.5 C#4:.5 D4, | -:3 C#4:.5 D4:.5 E4:.5 G4:.5 E4",.17)
+p.line("vc",0,"D3:5_ - | Eb3:5_ - | A2:5_ -",.17,"trem"); p.line("cb",0,"D2:5_ - | Eb2:5_ - | A1:4_ -:2",.15); p.line("hn",1,"-:3 G4:3 | E4:3, -:3",.17)
+p.line("hp",0,"D3:2 A3 D4:2 - | Eb3:2 Bb3 G4:2 - | A2:2 E3 -:3",.17); p.play("roll",2,2,3,49,.14)
+pieces = {"ice": ice, "rime": rime, "sleigh": sleigh, "lantern": lantern, "mazurka": mazurka, "whiteout": whiteout, "blizzard": blizzard}

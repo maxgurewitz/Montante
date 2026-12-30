@@ -46,7 +46,7 @@ for j,(bass,fifth,low,high) in enumerate([("F2","C3","A3","C4"),("F2","C3","A3",
         p.play("va",8+j,t,1,low,.27,"portato"); p.play("v2",8+j,t,1,high,.24,"portato")
 p.line("cb",8,"F2:1.5, -:4.5 | F2:1.5, -:4.5 | Bb1:1.5, -:4.5 | C2:1.5, -:4.5 | D2:1.5, -:4.5 | G1:1.5, -:4.5 | Bb1:1.5, -:4.5 | A1:3, -:3 | A1:5_ - | A1:4_ -:2 | D2:3, -:3 | G1:3, -:3 | A1:3, -:3 | D2:4_ -:2",[.27]*8+[.24,.2,.22,.21,.22,.18])
 p.line("bn",8,"F3! - C3! -:3 | F3! -:5 | Bb2! - F3! -:3 | C3! -:5 | D3! - A3! -:3 | G3! - D3! -:3 | Bb2! - F3! -:3 | A2:2, -:4 | A3:4_ -:2 | A2:4_ -:2",.25)
-# A horn from the far side of the valley. The hunt is coming.
+# A horn from the far side of the valley. The chase is coming.
 p.line("hn",11,"-:2 G4! G4:2, - | -:6 | -:6 | -:6 | -:2 E4! E4:2, - | A3:4_ -:2 | A3:4_ -:2 | A3:4_ -:2 | G3:4_ -:2 | G3:4_ -:2 | F3:4_ -:2",[.23,.2,.2,.2,.26,.2,.17,.19,.19,.2,.16])
 # The violins remember the lament, with the cello singing against them.
 p.line("vc",16,"C#4:4_ -:2 | A3:3_ G3 E3:2, | D3:2 A3:2 F4:2, | G3:2 Bb3:2 D4:2, | C#4:2 E4 C#4 G3:2 | F3:3_ A3:2, -",[.3,.29,.37,.36,.38,.26])
@@ -64,21 +64,21 @@ for desk in ("vc", "hp", "hn", "v2"):
 
 # The Hunt. Two horns call across the valley, and the strings give chase.
 # The quarry runs in clarinet and flute, always half a bar ahead.
-hunt = Piece(breathe(52, 32, seed=31, holds={3:1.1,11:1.05,15:1.08,23:1.1,31:1.06}),
+chase = Piece(breathe(52, 32, seed=31, holds={3:1.1,11:1.05,15:1.08,23:1.1,31:1.06}),
     {b:[(0,2,1.08)] for b in (4,8,24,28)},
     [(0,-.6),(4,-.4),(12,.2),(16,-1.6),(21,-1),(24,.8),(31,.5),(32,0)], {}, crest=-1, seed=751, tight=True)
-p=hunt
+p=chase
 p.line("hn",0,"F4:2= F4= A4:2= F4= | C4:2= C4= F4:3, | F4:2= F4= A4:2= F4= | Bb4:2= A4= G4:3,",[.5,.46,.48,.5])
 p.line("hn2",0,"A3:2= A3= C4:2= A3= | A3:2= A3= A3:3, | A3:2= A3= C4:2= A3= | D4:2= C4= Bb3:3,",[.44,.4,.42,.44])
 p.chords(["va","v2"],0,"C4 F4 | A3 F4 | C4 F4 | Bb3 E4",(0,),5.6,.15,"trem")
 p.line("vc",0,"F2 -:5 | F2 -:5 | F2 -:5 | C3 -:2 C#3 -:2",.36,"pizz")
 p.line("fl",1,"-:3 -:3 | -:6 | -:3 E5:.5 F5:.5 G5! Bb5!",.18)
-chase = """
+riders = """
  D5:2_ E5! F5:2_ E5! | D5:2_ A4! F4:2, A4! | Bb4:2_ D5! G5:2_ F5! | E5 D5 C#5 A4:2, A4! |
  D5:2_ E5! F5:2_ G5! | A5:2_ F5! D5:2_ F5! | G5 F5 E5 C#5:2_ E5! | D5:2^ - D5:2, -"""
 gallop = "A3 D4 | A3 D4 | Bb3 D4 | A3 C#4 | A3 D4 | A3 F4 | Bb3 E4/A3 G4 | A3 D4"
 ground = "D3/A2 | D3/F2 | G2/D3 | A2/E3 | D3/C3 | F2/A2 | E3/A2 | D3/A2"
-p.line("vn",4,chase,[.44,.4,.45,.42,.46,.5,.48,.42])
+p.line("vn",4,riders,[.44,.4,.45,.42,.46,.5,.48,.42])
 p.chords(["va","v2"],4,gallop,(1,2),.9,.2,"spic"); p.chords(["va","v2"],4,gallop,(4,5),.9,.18,"spic")
 p.chords(["vc"],4,ground,(0,3),2,.36,"pizz"); p.chords(["bn"],4,ground,(0,3),1,.24,"stacc")
 p.line("cl",4,"-:6 | -:3 F4 G4 A4! | G4:3_ -:3 | -:3 E4 F4 G4! | F4:3_ -:3 | -:3 A4 Bb4 C5! | Bb4:3 A4:2, - | F4:2, -:4",.23)
@@ -100,7 +100,7 @@ p.line("hn",18,"-:6 | -:3 A3:2= A3= | D4:3, -:3 | C4:2= C4= F4:3, | -:6 | E4:2= 
 p.line("vn",21,"-:6 | E5:.5 F5:.5 G5! E5! Bb5! G5! E5! | C#5:.5 D5:.5 E5! G5! A5! G5! E5!",[.2,.34,.42])
 p.play("roll",23,0,6,49,.2)
 # Hounds, horns and riders together.
-p.line("vn",24,chase,[.5,.46,.52,.48,.52,.56,.56,.5]); p.line("fl",24,chase,.24,octave=1); p.line("cl",24,chase,.24)
+p.line("vn",24,riders,[.5,.46,.52,.48,.52,.56,.56,.5]); p.line("fl",24,riders,.24,octave=1); p.line("cl",24,riders,.24)
 p.line("hn",24,"F4:2= F4= A4:2= F4= | D4:2= D4= F4:3, | D4:2= D4= G4:2= D4= | E4:2= E4= A4:3, | F4:2= F4= A4:2= F4= | A4:2= A4= F4:3, | G4:2= E4= C#4:2= E4= | D4:2^ - D4:2, -",.42)
 p.line("hn2",24,"A3:2= A3= D4:2= A3= | A3:2= A3= A3:3, | Bb3:2= Bb3= D4:2= Bb3= | C#4:2= C#4= E4:3, | A3:2= A3= D4:2= A3= | D4:2= D4= A3:3, | Bb3:3 A3:3 | A3:2^ - A3:2, -",.34)
 p.line("tr",27,"-:3 A4:2= A4= | A4:3, -:3 | -:3 A4:2= A4= | Bb4:3 A4:3 | A4:2^ - F4:2, -",.26)
@@ -215,10 +215,32 @@ leaves.seat(0, 4, fl=1.5, cl=1.5, cb=-4, vc=-3)
 leaves.seat(12, 16, vc=-1.5, ti=-2)
 leaves.seat(20, 30, vn=1, tr=1, ti=-2.5, vc=-1)
 leaves.seat(30, 32, vn=2, ti=-3, vc=-2.5, cb=-3)
-hunt.seat(12, 16, vc=-2)
-hunt.seat(24, 32, vn=1, ti=-3)
+chase.seat(12, 16, vc=-2)
+chase.seat(24, 32, vn=1, ti=-3)
 furiant.seat(24, 32, vn=1.5, ti=-4)
 furiant.seat(16, 20, vc=-1.5)
 # Decibels beside the four acts of summer.
-hunt.level, furiant.level, leaves.level = -1, -.7, .3
-pieces = {"dumka": dumka, "hunt": hunt, "furiant": furiant, "leaves": leaves}
+chase.level, furiant.level, leaves.level = -1, -.7, .3
+# How to leave a wave at any bar.
+dumka.exits = "lament hearth"
+chase.exits = "call spur skip"
+furiant.exits = "stamp bow-out"
+leaves.exits = "shadow low"
+
+# Between the waves. Three bars while the fairy heals, each on its way to the next tune.
+dusk = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=781, level=-7.2)
+p=dusk
+p.line("cl",0,"F4:2.5_ E4:.5 D4:2, - | -:6 | -:3 G4 A4 Bb4,",[.21,.2,.17])
+p.line("hn",1,"F4:2= F4= A4:2= F4= | C4:2= C4= E4:2, -",[.25,.22]); p.line("hn2",1,"A3:2= A3= C4:2= A3= | G3:2= G3= Bb3:2, -",[.2,.18])
+p.line("hp",0,"D3:2 A3 D4:2 - | F2:2 C3 A3:2 - | C3:2 G3 Bb3:2 -",.19); p.line("vc",0,"D3:4_ -:2 | F2:3, -:3 | C3:4, -:2",.16)
+clearing = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=782, level=-7.2)
+p=clearing
+p.line("bn",0,"A3:2_ G3 F3:2, - | E3:1.5 F3:.5 G3 Bb3:2, - | A3:2, - A2! C#3! E3!",[.23,.21,.21])
+p.line("ob",0,"-:3 D5:1.5 C5:.5 A4 | Bb4:3_ G4:2, - | C#5:2, -:4",[.2,.18,.15])
+p.line("hp",0,"D3:2 A3 D4:2 - | G2:2 D3 Bb3:2 - | A2:2 E3 C#4:2 -",.18); p.line("vc",0,"D3:4_ -:2 | G2:3, -:3 | A2:4_ -:2",.15); p.line("hn",1,"-:3 D4:2, - | E4:3, -:3",.15)
+embers = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=783, level=-7.2)
+p=embers
+p.line("vc",0,"F4:2.5_ E4:.5 D4:2, - | Bb3:3_ A3:2 G3 | A3:2, -:4",[.32,.28,.24])
+p.line("fl",1,"-:3 D6:.5 A5:.5 F5:.5 E5:.5 D5! | -:3 C#6:.5 A5:.5 G5:.5 E5:.5 C#5!",.17); p.line("cl",0,"-:3 A4:2, - | -:3 D4:3 | C#4:3, -:3",.15)
+p.line("hp",0,"D3:2 A3 D4:2 - | G2:2 D3 Bb3:2 - | A2:2 E3 -:3",.18); p.line("va",1,"D4:4_ -:2 | E4:4_ -:2",.12,"trem"); p.play("ti",2,3,2,"A2",.12)
+pieces = {"dumka": dumka, "dusk": dusk, "chase": chase, "clearing": clearing, "furiant": furiant, "embers": embers, "leaves": leaves}

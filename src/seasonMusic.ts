@@ -1,5 +1,5 @@
 // The four wave themes of each season, for the fixture that compares them. Only
-// the development and QA builds load this. The game itself plays summer's.
+// the development and QA builds load this. The game plays them through ford.ts.
 import type { SeasonName } from "./season";
 import summer from "./ford/periods.json";
 import others from "./ford/year/periods.json";
@@ -15,7 +15,7 @@ const theme = (title: string, file: string): Theme => file in others
 export const themes: Record<SeasonName, readonly Theme[]> = {
   spring: [theme("The Thaw", "thaw"), theme("Leaping Dance", "skocna"), theme("Village Wedding", "wedding"), theme("The Flood", "flood")],
   summer: [theme("First Light", "dawn"), theme("The Pursuit", "pursuit"), theme("The Hollow Waltz", "waltz"), theme("The Storm", "storm")],
-  autumn: [theme("Dumka", "dumka"), theme("The Hunt", "hunt"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
+  autumn: [theme("Dumka", "dumka"), theme("The Hunt", "chase"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
 class Missing extends Error {}

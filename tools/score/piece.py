@@ -42,6 +42,8 @@ class Piece:
             for span, length in zip(np.split(w, len(group)), group, strict=True):
                 steps.extend(span * length / (100 * sum(span)))
         self.bars = len(beats)
+        # Endings for the bars after the first, in turn. See cadences.py.
+        self.exits = ""
         self.grid = np.r_[0, np.cumsum(steps)].tolist()
 
     def seconds(self, t):
@@ -96,15 +98,19 @@ class Piece:
             if n.part == part and first * 6 <= n.at < last * 6:
                 n.power *= factor
 
-    def render(self):
+    # The recording, and what an alternative ending needs to join it.
+    def perform(self):
+        track = []
         dry = np.zeros((int((self.grid[-1] + 3.4) * SR), 2), dtype="f")
-        for _, i, left, right in phrasing.performance(
+        for at, i, left, right in phrasing.performance(
             self.notes, self.seconds, self.offsets, tight_from=self.tight_from, gentle_from=self.gentle_from, crest=self.crest, seed=self.seed
         ):
+            track.append((at, i, left, right))
             dry[i : i + len(left), 0] += left
             dry[i : i + len(right), 1] += right
-        mix, _, _ = player.shape_mix(player.hall(dry), self.seconds, self.shaping)
+        mix, envelope, trim = player.shape_mix(player.hall(dry), self.seconds, self.shaping)
         # Begin with the first bow stroke, and let the hall ring out.
         mix = mix[round(0.16 * SR) :]
         mix[-SR:] *= np.linspace(1, 0, SR)[:, None] ** 1.5
-        return mix * 10 ** (self.level / 20)
+        level = 10 ** (self.level / 20)
+        return mix * level, track, envelope, trim * level

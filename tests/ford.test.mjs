@@ -415,3 +415,60 @@ test("Storm hands off directly to the boss entrance without a fourth interlude",
   tick(entrance.when+2.4);
   assert.equal(score.waveLead(4,entrance.when+2.4-8.5),0);
 });
+
+const seasons=["spring","summer","autumn","winter"];
+const yearPeriods={...periods,...JSON.parse(await readFile(new URL("../src/ford/year/periods.json",import.meta.url)))};
+const yearLinks={...links,...JSON.parse(await readFile(new URL("../src/ford/year/links.json",import.meta.url)))};
+
+test("each season has its own four waves and interludes, and shares the boss",()=>{
+  const heard=new Set();
+  for(const season of seasons){
+    for(let wave=1;wave<5;wave++)heard.add(fieldMusic(wave,0,season));
+    for(let wave=1;wave<4;wave++)heard.add(fieldMusic(wave,.1,season));
+    assert.equal(fieldMusic(4,.1,season),"approach");
+    assert.equal(fieldMusic(5,0,season),"approach");
+  }
+  assert.equal(heard.size,28);
+  for(const cue of heard)assert.ok(yearPeriods[cue]>5,cue);
+});
+
+test("a wave cleared at any time in any season reaches the next one's downbeat in time",async()=>{
+  for(const season of seasons)for(let wave=1;wave<4;wave++){
+    const act=fieldMusic(wave,0,season), next=fieldMusic(wave+1,0,season), interlude=fieldMusic(wave,.1,season);
+    const bars=[0,...yearLinks[act].map(([cut])=>cut),yearPeriods[act]-.35];
+    // Just too late for a bar line, which is the longest wait.
+    for(const bar of bars.filter((_,i)=>i%5===0 || i===bars.length-1)){
+      const cleared=bar+.05, {score,sounds,tick}=rig();
+      score.follow(act); await flush(); tick(0);
+      if(cleared>yearPeriods[act]-1)tick(yearPeriods[act]-.7);
+      tick(cleared);
+      let start;
+      for(let frame=1;frame<=9*30;frame++){
+        const elapsed=frame/30;
+        score.follow(fieldMusic(wave,elapsed,season)); await flush(); tick(cleared+elapsed);
+        if(elapsed<2.8)continue;
+        const lead=score.waveLead(wave,elapsed,season);
+        if(lead===undefined)continue;
+        start=elapsed+lead;
+        break;
+      }
+      assert.deepEqual(sounds.slice(-2).map(s=>s.cue),[interlude,next]);
+      assert.ok(start>=6 && start<=9,`${act} takes ${start}`);
+      // A very slow bar may leave the first attack a moment ahead of the music.
+      assert.ok(Math.abs(cleared+start-sounds.at(-1).when-.18)<.3,`${act} at ${bar}`);
+    }
+  }
+});
+
+test("a fallen boss hands over to the first wave of the season that follows",async()=>{
+  for(const season of seasons){
+    const opening=fieldMusic(6,0,season), loaded=[];
+    const {score,sounds,tick}=rig(async key=>{loaded.push(key);return {cue:key};});
+    score.follow("battle"); await flush(); tick(0);
+    score.follow("victory",false,opening); await flush(); tick(.2);
+    assert.ok(loaded.includes(opening));
+    if(season!=="summer")assert.ok(!loaded.includes("dawn"));
+    tick(3); score.follow(opening,false,opening); await flush(); tick(3.1);
+    assert.equal(sounds.at(-1).cue,opening);
+  }
+});

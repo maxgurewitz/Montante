@@ -354,7 +354,7 @@ function ui(next: Mode, restartMusic = false) {
   if (!playing) hud.hush();
   if (playsScore()) {
     sound.score ??= new FordScore();
-    if (mode !== "paused") sound.score.follow(musicScene(), restartMusic);
+    if (mode !== "paused") sound.score.follow(musicScene(), restartMusic, openingMusic());
   } else if (sound.score) {
     sound.score.pause();
     sound.score = undefined;
@@ -374,6 +374,14 @@ function syncMedia() {
   else if (mode === "playing" || mode === "dying") sound.setScene("game");
   else sound.setScene("silent");
 }
+// The waves have the music of their season. A run begins with its first wave,
+// and the fall of a boss brings the next season in.
+const seasonOfWave = (wave: number) => seasonOf(Run.seed[arena], Math.max(1, wave));
+const field = (wave: number, intermission: number) => fieldMusic(wave, intermission, seasonOfWave(intermission > 0 ? wave + 1 : wave));
+function openingMusic() {
+  const number = Math.max(1, Wave.number[arena]);
+  return field(isBossWave(number) ? number + 1 : number, 0);
+}
 function musicScene() {
   if (mode === "ready" || mode === "menu") return "title";
   if (dawn || gathering()) return "merchant";
@@ -386,16 +394,16 @@ function musicScene() {
     if (cyclopsLives()) return cyclopsWaking() ? "approach" : "battle";
     if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
     if (grizzlyLives()) return grizzlyWalksIn() ? "approach" : "battle";
-    return descending || (!visiting && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
+    return descending || (!visiting && !bossFalling()) ? field(number + 1, 0) : "victory";
   }
-  if (visiting) return descending ? fieldMusic(number, 0) : "merchant";
-  return fieldMusic(number, intermission);
+  if (visiting) return descending ? field(number, 0) : "merchant";
+  return field(number, intermission);
 }
 // On one machine, the next pack waits for the bar to end.
 hands.score = () => {
   const { score, volume } = sound;
   if (!score || party.online || !sound.enabled || !volume.music || !volume.game) return;
-  const number = Wave.number[arena], intermission = Wave.intermission[arena], lead = isBossWave(number) ? 0 : score.waveLead(number, intermission);
+  const number = Wave.number[arena], intermission = Wave.intermission[arena], lead = isBossWave(number) ? 0 : score.waveLead(number, intermission, seasonOfWave(number + 1));
   return { hold: lead === undefined, lead, victory: score.waitingForVictory };
 };
 document.addEventListener("visibilitychange", () => {
@@ -499,7 +507,7 @@ function draw(dt: number) {
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);
-  if (mode !== "paused") sound.score?.follow(musicScene());
+  if (mode !== "paused") sound.score?.follow(musicScene(), false, openingMusic());
   sound.updateMix();
 
   // The picture.
