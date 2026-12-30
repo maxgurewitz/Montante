@@ -224,7 +224,8 @@ export class FieldView {
       const { rig, track } = this.grizzly;
       track.update(dt);
       this.layGrizzly(between);
-      rig.dress(dt, prey);
+      // Its eyes stay on them after they have fallen, too.
+      rig.dress(dt, watched ? this.views[seatOf(watched)]?.at : undefined);
       this.remains.history.sample(rig, dt);
     }
     if (this.lion) {

@@ -2,13 +2,15 @@ import { Camera, Frustum, MathUtils, Matrix4, Sphere, Vector3 } from "three";
 import { graspBoot } from "./beastPose";
 import { ringsOf } from "./centipedeRig";
 import { chimeraSize } from "./chimeraRig";
+import { grizzlySize } from "./grizzlyRig";
 import { ankleAt, nearestAnkle, pullAnkle } from "./playerKnockdown";
 import { bodyOf, poseEnemy } from "./rules/bodies";
 import { centipedeLives, haulCrawler, hullOf, stepCentipede } from "./rules/centipede";
 import { chimeraLives, dragReach, haulChimera } from "./rules/chimera";
 import type { Entity } from "./rules/ecs";
 import { leadEnemy } from "./rules/enemies";
-import { Archer, Beast, chimera, Crawler, Facing, Knocked, living, Position } from "./rules/schema";
+import { grizzlyDragReach, grizzlyLives, haulGrizzly } from "./rules/grizzly";
+import { Archer, Beast, chimera, Crawler, Facing, grizzly, Knocked, living, Position } from "./rules/schema";
 import { wood } from "./rules/wood";
 import { groundY } from "./world";
 
@@ -19,7 +21,7 @@ const flat=(a:Vector3,b:Vector3)=>hypot(a.x-b.x,a.z-b.z);
 // `pos` is a row of whichever game was entered, so the scene can be planned in
 // the run itself and played out on a copy of it. A crawler goes where its first
 // ring goes.
-type Member={ kind:"beast"|"lion"|"crawler"; e:Entity; pos:Vector3; size:number; reach:number };
+type Member={ kind:"beast"|"lion"|"bear"|"crawler"; e:Entity; pos:Vector3; size:number; reach:number };
 
 function view(camera:Camera) {
   camera.updateMatrixWorld();
@@ -51,6 +53,10 @@ export class DeathDrag {
     if(chimeraLives()){
       const pos=Position.at(chimera);
       consider({kind:"lion",e:chimera,pos,size:chimeraSize,reach:dragReach()},seen(pos,1.4,2.9));
+    }
+    if(grizzlyLives()){
+      const pos=Position.at(grizzly);
+      consider({kind:"bear",e:grizzly,pos,size:grizzlySize,reach:grizzlyDragReach},seen(pos,2.6,4.2));
     }
     if(centipedeLives())for(const e of living.crawlers){
       const size=Crawler.scale[e], pos=Position.at(ringsOf(e)[0]);
@@ -149,13 +155,19 @@ export class DeathDrag {
     const travel=this.motion.subVectors(pos,before).setY(0), distance=travel.length();
     // A ring looks along +z, and every other body along -z.
     const yaw=Facing.yaw[body]+(crawler ? PI : 0);
-    const facing=actor===this.leader && (reach || d<.8) ? atan2(this.direction.x,this.direction.z)
+    // The bear is too long to turn round beside the body. It keeps its face to
+    // it, and steps back or sideways to where it can take hold.
+    const facing=kind==="bear" && actor===this.leader ? atan2(pos.x-this.boot.x,pos.z-this.boot.z)
+      : actor===this.leader && (reach || d<.8) ? atan2(this.direction.x,this.direction.z)
       : distance>.001 ? atan2(-travel.x,-travel.z) : yaw;
-    const diff=facing-yaw;
-    const turned=yaw+clamp(atan2(sin(diff),cos(diff)),-dt*6,dt*6);
+    const diff=facing-yaw, turn=dt*(kind=="bear" ? 3.2 : 6);
+    const turned=yaw+clamp(atan2(sin(diff),cos(diff)),-turn,turn);
     Facing.yaw[body]=crawler ? turned-PI : turned;
     if(crawler)haulCrawler(e,dt,travel,reach);
-    else if(kind==="lion")this.contact.copy(haulChimera(dt,distance/dt,reach,lift));
+    else if(kind==="bear"){
+      const teeth=haulGrizzly(dt,travel,reach,lift);
+      if(actor===this.leader)this.contact.copy(teeth);
+    }else if(kind==="lion")this.contact.copy(haulChimera(dt,distance/dt,reach,lift));
     else leadEnemy(e,travel.x,travel.z,dt,reach ? rig=>{
       this.contact.copy(this.boot).addScaledVector(this.direction,this.distance);
       this.contact.y+=lift*actor.size*(.43+.037*sin(this.distance*4));

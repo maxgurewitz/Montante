@@ -143,7 +143,7 @@ function deathSetup(t,aspect=1.4){
   const play=(death,i)=>{
     r.setTime(i);
     r.recallStance(f);
-    r.recallChimera();r.recallCentipede();
+    r.recallChimera();r.recallCentipede();r.recallGrizzly();
     death.procession?.update(1/60,i/60);
     r.tumble(1/60);
     show();
@@ -246,6 +246,32 @@ test("the drag deposits blood into water and breaks the land strip at both banks
     assert.ok(used.every(x=>x<1 || x>2));
     for(let i=0;i<used.length;i+=3)assert.ok(Math.abs(used[i+2]-used[i])<.1);
   }finally{trail.dispose();}
+});
+
+for(const from of [[0,-9,0],[2,1.5,.8],[-4,2,3]])test(`the bear takes a boot in its teeth and backs out of the picture with it, from ${from.slice(0,2)}`,t=>{
+  const {hero,scene,f,player,camera,play}=deathSetup(t,1.6);
+  r.raiseGrizzly(new Vector3(from[0],0,from[1]),from[2]);
+  const drag=DeathDrag.plan(f,camera);
+  assert.equal(drag?.leader.kind,"bear");
+  const death=new DeathScene(hero,scene,undefined,drag), bear=r.Position.at(r.grizzly), was=bear.clone(), way=new Vector3();
+  let held=0;
+  try {
+    for(let i=1;i<=600 && !death.showReplay;i++){
+      was.copy(bear);
+      play(death,i);
+      if(drag.distance<1 || death.showReplay)continue;
+      const teeth=r.jawPoint(), {Knocked}=r, ankle=falls.ankleAt(Knocked,f,falls.nearestAnkle(Knocked,f,teeth));
+      assert.ok(ankle.distanceTo(teeth)<.12,`teeth ${teeth.toArray()} ankle ${ankle.toArray()}`);
+      // It walks backwards, on all fours.
+      way.subVectors(bear,was);
+      const yaw=r.Facing.yaw[r.grizzly];
+      assert.ok(way.x*Math.sin(yaw)+way.z*Math.cos(yaw)>=0);
+      assert.ok(bear.y===0);
+      held++;
+    }
+    assert.ok(death.showReplay && held>40 && player.length()>5,`${death.showReplay} ${held} ${player.length()}`);
+    assert.ok(death.trail.samples>45);
+  }finally{death.dispose();}
 });
 
 for(const species of ["chimera","centipede"])test(species+" can retrieve the player after the lethal blow",async t=>{
