@@ -425,6 +425,8 @@ export const Cyclops = component("Cyclops", group({
   state: name(...cyclopsStates), age: num(), move: name(...cyclopsMoves),
   // What he did last, and how many times running.
   last: maybeName(...cyclopsMoves), streak: tiny(), rest: num(),
+  // How long he walks before he leaps into a run. Zero once he has arrived.
+  leapsAt: num(),
   // The hand he reaches with, or the side that his trunk swings from.
   arm: which(), aim: vec3(), from: vec3(), launchYaw: num(), pace: num(),
   // Each fighter is struck once by one attack.

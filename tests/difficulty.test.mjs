@@ -8,16 +8,18 @@ before(async () => { r = await openRules(); waves = await r.load("/src/waves.ts"
 after(() => r.close());
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
-const theBoss = () => r.chimeraLives() ? { strength: r.Mind.strength[r.chimera], maximum: r.chimeraMaximum(), health: r.chimeraHealth() }
+const theBoss = () => r.cyclopsLives() ? { strength: r.Cyclops.strength[r.cyclops], maximum: r.cyclopsMaximum(), health: r.cyclopsHealth() }
+  : r.chimeraLives() ? { strength: r.Mind.strength[r.chimera], maximum: r.chimeraMaximum(), health: r.chimeraHealth() }
   : { strength: r.Pack.strength[r.centipede], maximum: r.centipedeMaximum(), health: r.centipedeHealth() };
+const order = ["chimera", "centipede", "cyclops"], bossOf = wave => order[(wave / 5 - 1) % 3];
+const present = () => order.filter(kind => ({ chimera: r.chimeraLives, centipede: r.centipedeLives, cyclops: r.cyclopsLives })[kind]());
 // Begin a run at the start of a wave.
 function reach(wave, fixture) {
   new r.Game().enter();
   r.setInputs([r.idle()]);
   r.layRun({ players: 1, seed: 5, fixture });
   if (!fixture) r.resume({ version: 1, seed: 5, wave, stage: "fight", health: 100, kills: 0, owned: [],
-    defeated: wave > 10 ? ["chimera", "centipede"] : wave > 5 ? ["chimera"] : [],
-    lastBoss: wave > 5 ? Math.ceil(wave / 5) % 2 ? "centipede" : "chimera" : undefined });
+    defeated: order.slice(0, Math.ceil(wave / 5) - 1), lastBoss: wave > 5 ? bossOf(5 * (Math.ceil(wave / 5) - 1)) : undefined });
 }
 
 test("packs grow as they always did, while crowds and blows start five waves behind", () => {
@@ -51,10 +53,10 @@ test("a wave never has more enemies on their feet than its limit, and loses none
 });
 
 test("bosses gain strength until the fourth, and practice bosses always have all of it", () => {
-  for (const [wave, strength, health] of [[5, .7, 31.36], [10, .8, 34], [15, .9, 40.32], [20, 1, 36], [25, 1, 44.8]]) {
+  for (const [wave, strength, health] of [[5, .7, 31.36], [10, .8, 34], [15, .9, 40.32], [20, 1, 44.8], [25, 1, 36], [30, 1, 44.8]]) {
     reach(wave);
     const boss = theBoss();
-    assert.equal(r.chimeraLives(), wave % 10 === 5, `wave ${wave}`);
+    assert.deepEqual(present(), [bossOf(wave)], `wave ${wave}`);
     assert.equal(boss.strength, strength);
     near(boss.maximum, health);
     near(boss.health, health);
