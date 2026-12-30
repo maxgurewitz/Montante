@@ -5,6 +5,7 @@ import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
 import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave, pickFight } from "./rules/waves";
@@ -43,6 +44,7 @@ export class StudyTools {
   private readonly lead = input("jackal-aim-lead");
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
+  private readonly point = el("fight-point") as HTMLInputElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -104,13 +106,16 @@ export class StudyTools {
     const fight = () => { this.showFight(); change(() => { const { foe, foeCount } = this.settings(); pickFight(foe, foeCount); }); };
     for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
     on(button("fight-again"), fight);
+    // The fight goes on with the other sword.
+    this.point.checked = query.get("point") === "1";
+    this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
   }
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
-    const { foe, count } = this, asks = new URL(location.href);
+    const { foe, count, point } = this, asks = new URL(location.href);
     el("fight-many").hidden = isBoss(foe.value as Foe);
-    for (const [key, value] of [["foe", foe.value], ["count", count.value]]) if (this.scene.picks && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.scene.picks && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
@@ -190,7 +195,7 @@ export class StudyTools {
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
     if (this.scene.campaign) return { fixture };
-    return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }) };
+    return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }), ...(this.scene.picks && this.point.checked && { gifts: ["grafted-point"] }) };
   }
   private showLead() { (el("jackal-aim-value") as HTMLOutputElement).value = this.lead.valueAsNumber.toFixed(2); }
 

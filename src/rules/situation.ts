@@ -1,4 +1,5 @@
 import type { Vector3 } from "three";
+import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
 import { lungeStance, shortestDive } from "../slashSteps";
 import { directionalAttack, type Situation } from "../wheelingStroke";
@@ -7,6 +8,7 @@ import { chimeraAimPoint } from "./chimeraWounds";
 import { bossesSeen } from "./companionSenses";
 import { cyclopsAimPoint } from "./cyclops";
 import type { Entity } from "./ecs";
+import { owns } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { grizzlyAimPoint } from "./grizzlyWounds";
 import { arena, Enemy, Exposed, Facing, living, Position, Runner, Study } from "./schema";
@@ -35,20 +37,35 @@ const pointReach = 3.3, longestLunge = 1.9;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
 const overheadReach = 3.35, longestDive = 1.2, stepAway = 4.2;
+// A grafted point moves all of this further out. The steps stay as long. An
+// ordinary cut slopes down, so not all of the extra length goes forward.
+const graft = .81 * (swordPoint.tip - greatsword.tip);
+const extraReach = (f: Entity) => Study.straight[arena] && owns(f, "grafted-point") ? graft : 0;
+// The spin is for this many at once.
+const crowd = 2;
 // How long a boss stays open once its attack is over.
 const openSeconds = 1.1;
 
 // How tall an enemy stands, whatever it is doing at the moment.
 const tall = (e: Entity) => 1.7 * bestiary[Enemy.form[e]].size;
 
-function aloneAt(at: { x: number; z: number }, toward: number, spot: { x: number; z: number }, who?: Entity) {
+function aloneAt(at: { x: number; z: number }, toward: number, spot: { x: number; z: number }, reach: number, who?: Entity) {
   for (const e of living.enemies) {
     if (e === who) continue;
     const p = Position.at(e), x = p.x - at.x, z = p.z - at.z;
     if (Math.hypot(p.x - spot.x, p.z - spot.z) < elbowRoom) return false;
-    if (Math.hypot(x, z) < sureReach && Math.abs(turnTo(toward, heading(x, z))) < sweep) return false;
+    if (Math.hypot(x, z) < reach && Math.abs(turnTo(toward, heading(x, z))) < sweep) return false;
   }
   return true;
+}
+
+// Whether enough of them are within reach, on whichever side, to turn the sword
+// round on all of them. A boss is one of them.
+function crowdedAt(at: Vector3, reach: number) {
+  let near = 0;
+  for (const e of living.enemies) if (Math.hypot(Position.x[e] - at.x, Position.z[e] - at.z) < reach) near++;
+  for (const { x, z, radius } of bossesSeen(at)) if (Math.hypot(x - at.x, z - at.z) - radius < reach - hideToMiddle) near++;
+  return near >= crowd;
 }
 
 export function bossAimPoint(from: Vector3, reach: number, within: (point: Vector3) => boolean) {
@@ -68,27 +85,27 @@ export function exposeBosses(dt: number) {
 
 type Target = { gap: number; height: number; boss: boolean; beside: boolean; open: boolean; alone: boolean };
 function targetOf(f: Entity, toward: number): Target | undefined {
-  const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward);
+  const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward), extra = extraReach(f), reach = sureReach + extra, limit = farthest + extra;
   const ahead = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z))) < cone;
   let target: Target | undefined, nearest: Entity | undefined;
   for (const e of living.enemies) {
     const p = Position.at(e), gap = Math.hypot(p.x - at.x, p.z - at.z);
-    if (gap < (target?.gap ?? farthest) && ahead(p)) {
+    if (gap < (target?.gap ?? limit) && ahead(p)) {
       target = { gap, height: tall(e), boss: false, beside: false, open: false, alone: false };
       nearest = e;
     }
   }
-  if (target) target.alone = aloneAt(at, toward, Position.at(nearest!), nearest);
+  if (target) target.alone = aloneAt(at, toward, Position.at(nearest!), reach, nearest);
   const bosses = bossesSeen(at);
   if (!bosses.length) return target;
-  const part = bossAimPoint(at, farthest, ahead), hide = livingBossBody()?.firstImpact(at, dx * farthest, dz * farthest);
-  const gap = Math.min(part ? Math.hypot(part.x - at.x, part.z - at.z) : Infinity, hide ? hide.fraction * farthest + hideToMiddle : Infinity);
-  if (gap >= (target?.gap ?? farthest)) return target;
+  const part = bossAimPoint(at, limit, ahead), hide = livingBossBody()?.firstImpact(at, dx * limit, dz * limit);
+  const gap = Math.min(part ? Math.hypot(part.x - at.x, part.z - at.z) : Infinity, hide ? hide.fraction * limit + hideToMiddle : Infinity);
+  if (gap >= (target?.gap ?? limit)) return target;
   const spot = part ?? { x: at.x + dx * gap, z: at.z + dz * gap };
   const boss = bosses.reduce((a, b) => Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(a.x - spot.x, a.z - spot.z) ? b : a);
   const round = Math.abs(turnTo(Facing.yaw[boss.body], heading(at.x - boss.x, at.z - boss.z)));
   return { gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
-    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot) };
+    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot, reach) };
 }
 const closing = (f: Entity, toward: number) => {
   const velocity = Runner.velocity.at(f);
@@ -97,34 +114,37 @@ const closing = (f: Entity, toward: number) => {
 const gapAtContact = (f: Entity, toward: number, gap: number) => gap - contactIn * Math.max(0, closing(f, toward));
 
 // The first of these that holds.
-export function readMoment(f: Entity, facing: number, toward: number): { situation: Situation; high: boolean } {
-  if (!Study.answers[arena]) return { situation: "plain", high: false };
+export function readMoment(f: Entity, facing: number, toward: number): { situation: Situation; high: boolean; crowded: boolean } {
+  if (!Study.answers[arena]) return { situation: "plain", high: false, crowded: true };
   const target = targetOf(f, toward), speed = Runner.velocity.at(f).length();
   const high = !target || target.height > shoulderHigh, gap = target ? gapAtContact(f, toward, target.gap) : Infinity;
+  const extra = extraReach(f), sure = sureReach + extra, step = stepAway + extra;
+  // Only the strikes fixture keeps the spin for a crowd.
+  const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), sure);
   // Straight ahead, where the usual cut is the falling one.
   const straight = !!Study.straight[arena] && !!target?.alone && directionalAttack(facing, toward) === "falling";
   const situation: Situation =
-    target?.open && gap <= sureReach ? "open"
+    target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
     // His distance at the press decides between the two, however fast he is met.
-    : straight && target!.gap > sureReach && target!.gap <= stepAway ? "near"
-    : straight && target!.gap > stepAway && gap < pointReach + longestLunge ? "lone"
-    : gap > sureReach && gap < sureReach + longestStep ? "far"
+    : straight && target!.gap > sure && target!.gap <= step ? "near"
+    : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
+    : gap > sure && gap < sure + longestStep ? "far"
     : Math.abs(turnTo(facing, toward)) > 1 ? "across"
     : target?.beside ? "beside"
     : target?.boss && target.height > overhead ? "raised"
     : "plain";
-  return { situation, high };
+  return { situation, high, crowded };
 }
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
-  return Math.min(longestStep, Math.max(.6, (target ? gapAtContact(f, toward, target.gap) : 0) - sureReach + .4));
+  return Math.min(longestStep, Math.max(.6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4));
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
-  return Math.min(longestDive, Math.max(shortestDive, (target ? gapAtContact(f, toward, target.gap) : 0) - overheadReach + .3));
+  return Math.min(longestDive, Math.max(shortestDive, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - overheadReach + .3));
 }
 export function lungeNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
-  return lungeStance + Math.min(longestLunge, Math.max(.3, (target ? gapAtContact(f, toward, target.gap) : 0) - pointReach + .4));
+  return lungeStance + Math.min(longestLunge, Math.max(.3, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - pointReach + .4));
 }

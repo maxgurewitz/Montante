@@ -21,10 +21,10 @@ export async function answerPlayer(r) {
   const { humanFit: { ankleY } } = await r.load("/src/humanFit.ts");
   const { palmAt } = await r.load("/src/swordsmanPose.ts"), { greatsword } = await r.load("/src/greatsword.ts");
   const { Position, Wheeling, Swinging } = r;
-  return function play({ fixture = "answers", answers, straight, crowd = [], strikes = 6, press = () => .5, heading = () => 0, distance = () => 2.2, walk = () => 0, lead = 0, hold = true, still = false, form = 0 } = {}) {
+  return function play({ fixture = "answers", answers, straight, crowd = [], strikes = 6, press = () => .5, heading = () => 0, distance = () => 2.2, walk = () => 0, lead = 0, hold = true, still = false, form = 0, gifts } = {}) {
     const game = new r.Game().enter();
     r.setInputs([r.idle()]);
-    r.layRun({ seed: 7, players: 1, fixture, study: { alone: true, ...answers !== undefined && { answers }, ...straight !== undefined && { straight } } });
+    r.layRun({ seed: 7, players: 1, fixture, ...gifts && { gifts }, study: { alone: true, ...answers !== undefined && { answers }, ...straight !== undefined && { straight } } });
     const f = r.fighterAt(0), passes = [], ticks = [];
     let foe, others = [], aim = 0, n = 0, stand;
     const place = () => {
@@ -70,7 +70,7 @@ export async function answerPlayer(r) {
       const point = (node, py = 0, pz = 0) => node.localToWorld(new Vector3(0, py, pz));
       const guard = point(hero.weapon, .265), tip = point(hero.bladeTip), pommel = point(hero.weapon, greatsword.pommel), neck = point(hero.arms[0]).lerp(point(hero.arms[1]), .5);
       const hips = point(hero.thighs[0]).lerp(point(hero.thighs[1]), .5), head = point(hero.head, .13), axis = tip.clone().sub(pommel).normalize();
-      ticks.push({ pass, swinging, phase: r.swingOf(f), aim, axis, tip: tip.clone().sub(at), at: at.clone(), struck: r.Sword.struck.has(f, foe),
+      ticks.push({ pass, swinging, phase: r.swingOf(f), aim, yaw: r.Facing.yaw[f], low: Math.min(tip.y, guard.y), axis, tip: tip.clone().sub(at), at: at.clone(), struck: r.Sword.struck.has(f, foe),
         trunk: gap(guard, tip, hips, neck), head: gap(guard, tip, head, head.clone().add(up)),
         arms: [0, 1].map(i => gap(guard, tip, point(hero.arms[i]), point(hero.forearms[i]))),
         off: [0, 1].map(i => palmAt(hero, i, new Vector3()).sub(pommel).cross(axis).length()),

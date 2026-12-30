@@ -177,6 +177,67 @@ test("a stab lands sooner than a cut, and takes as long to come back from", () =
   }
 });
 
+// ---- Someone behind
+const behind = { heading: k => (k + 1) * Math.PI, strikes: 3 };
+test("the spin is for two or more in reach, and only at someone behind", () => {
+  const beside = [1.5, -1.5], away = [3, -6];
+  assert.deepEqual(names(play(behind).passes), Array(3).fill("about"), "one alone");
+  assert.equal(play({ ...behind, crowd: [away], strikes: 1 }).passes[0].attack, "about", "the other one is far off");
+  assert.equal(play({ ...behind, crowd: [beside], strikes: 1 }).passes[0].attack, "spinning");
+  assert.equal(play({ ...behind, distance: () => 0, strikes: 1 }).passes[0].attack, "about", "nobody at all");
+  // The same crowd in front, or to the side, asks for no spin.
+  for (const aim of [0, 1.5, 2.1]) assert.notEqual(play({ heading: () => aim, crowd: [beside], strikes: 1 }).passes[0].attack, "spinning");
+  assert.equal(wide({ ...behind, fixture: "chimera", straight: undefined, strikes: 1 }).passes[0].attack, "spinning", "elsewhere nothing changes");
+});
+for (const lead of [0, 1]) for (const angle of [2.25, 2.8, Math.PI, -2.6]) for (const gifts of [undefined, ["grafted-point"]])
+  test(`about, ${angle.toFixed(1)} from ${lead ? "left" : "right"}${gifts ? " with the grafted point" : ""}: he faces them when the edge arrives, on planted boots`, () => {
+    const { passes, ticks } = play({ lead, gifts, strikes: 3, press: () => .8, heading: k => (k + 1) * angle });
+    const stands = (k, i) => [k - 2, k - 1, k, k + 1].every(n => ticks[n]?.balls[i].y < .002);
+    assert.deepEqual(names(passes), Array(3).fill("about"));
+    let last;
+    for (const [k, t] of ticks.entries()) {
+      if (t.swinging) assert.ok(t.trunk > .22 && t.head > .15 && Math.min(...t.arms) > .08 && Math.max(...t.off) < .02 && t.low > 0);
+      if (last) assert.ok(last.axis.angleTo(t.axis) * 60 < 27);
+      if (last && t.swinging && t.pass === last.pass && t.phase < .9) for (const i of [0, 1]) if (stands(k, i))
+        assert.ok(t.balls[i].distanceTo(last.balls[i]) < .03, `boot ${i} slides ${t.balls[i].distanceTo(last.balls[i]).toFixed(3)} at ${t.phase.toFixed(2)}`);
+      last = t;
+    }
+    passes.forEach((_, k) => {
+      const own = ticks.filter(t => t.pass === k && t.swinging), edge = own.find(t => t.phase >= .55), off = edge.yaw - (k + 1) * angle;
+      assert.ok(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < .1);
+      assert.ok(own.some(t => t.struck), `strike ${k}`);
+    });
+  });
+
+// ---- The grafted point
+test("with the grafted point every strike is for someone further off, and each still lands", () => {
+  const gifts = ["grafted-point"], extra = .85;
+  for (const form of [0, 2, 4]) for (const [d, attack] of [[3, "falling"], [3.2, "falling"], [3.45, "overhead"], [4.1, "overhead"], [4.3, "stab"], [5.1, "stab"]])
+    for (const more of [0, extra]) {
+      const { passes, ticks } = play({ form, strikes: 1, still: true, distance: () => d + more, ...more && { gifts } }), where = `${(d + more).toFixed(2)} m, ${form}`;
+      assert.equal(passes[0].attack, attack, where);
+      assert.ok(ticks.some(t => t.struck), `${attack} at ${where}`);
+      for (const t of ticks) if (t.swinging) assert.ok(t.trunk > .22 && t.head > .15 && Math.min(...t.arms) > .08 && t.low > 0, where);
+    }
+  // Its reach decides who is near enough for a wide cut or a spin.
+  assert.equal(play({ ...behind, crowd: [[3.7, -2.2]], strikes: 1 }).passes[0].attack, "about");
+  assert.equal(play({ ...behind, crowd: [[3.7, -2.2]], strikes: 1, gifts }).passes[0].attack, "spinning");
+  const bosses = wide({ fixture: "chimera", straight: undefined, distance: () => 3.9, strikes: 1 }), longer = wide({ fixture: "chimera", straight: undefined, distance: () => 3.9, strikes: 1, gifts });
+  assert.equal(bosses.passes[0].attack, longer.passes[0].attack, "elsewhere nothing changes");
+});
+const { graftPoint } = await r.load("/src/rules/gifts.ts");
+test("the grafted point goes on and off in the middle of a fight", () => {
+  const { step } = fight("wolf", 2), f = r.fighterAt(0), length = () => r.rigOf(f).bladeTip.position.y;
+  step(60);
+  const plain = length();
+  for (const on of [true, true, false, false, true]) {
+    graftPoint(f, on);
+    step(5);
+    assert.equal(r.owns(f, "grafted-point"), on);
+    assert.ok(on ? length() > plain + 1 : Math.abs(length() - plain) < 1e-9);
+  }
+});
+
 // ---- Bosses. None of them has rules of its own.
 const { fixtureOf, fixtures } = await r.load("/src/rules/fixtures.ts");
 const { readMoment, bossAimPoint } = await r.load("/src/rules/situation.ts");
