@@ -11,7 +11,7 @@ import { groundY } from "./world";
 // Each slab is whatever lies nearest to one of these. The rim runs halfway
 // between the last ring that breaks and the first that holds.
 const rings = [[.05, 2], [.21, 5], [.40, 7], [.60, 12], [.78, 14], [.915, 25], [1.085, 27], [1.27, 31]] as const, holds = 6;
-const size = 320, spread = 1.12, widest = .12;
+const size = 256, spread = 1.12, widest = .12;
 // Red is the distance to the nearest fracture, green and blue which way the
 // slab tips, and alpha how wide that fracture gapes. A few split deep, and the
 // rest stay hairlines.
