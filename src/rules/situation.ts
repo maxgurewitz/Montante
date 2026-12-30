@@ -137,7 +137,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
     : gap > sure && gap < sure + longestStep ? "far"
-    : aside > 1 ? "across"
+    : aside > 1 && crowded ? "across"
     : target?.beside ? "beside"
     : target?.boss && target.height > overhead ? "raised"
     : straight && target!.gap <= sure ? "near"
