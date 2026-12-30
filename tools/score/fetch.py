@@ -1,19 +1,28 @@
 """Download selected CC0 VS Chamber Orchestra Community Edition recordings into a local cache."""
 
+import hashlib
 import json
 import subprocess
 import urllib.parse
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 rev = "440300901dfe9275fd84e0b7763af1f8443ae62e"
 cache = Path("samples")
+# Singers from VocalSet, summed into the four parts of a choir. CC BY 4.0.
+singers = {
+    "S": "06943e75d638ccaf630eedff51cf177fe5bbd87b4ce7fe799c4db46b8df48209",
+    "A": "a0ab193e78f45a9e8925280bc19b6dfee215b87f968481d14fd3dcbb2d58b7cf",
+    "T": "72a8cbe9e7ee8e99a49ad0e771c70b4bcd0b7ac6f23cfd75bf8376c03257a26f",
+    "B": "3f78e9b59018dc2ef45bb30d1b57cb68f22768d15e1f1c1a4f93d0b5e4b3002f",
+}
 
 
-def get(url, path):
+def get(url, path, patience=75):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".part")
-    subprocess.run(["curl", "-sSfL", "--retry", "3", "--max-time", "75", url, "-o", str(tmp)], check=True)
+    subprocess.run(["curl", "-sSfL", "--retry", "3", "--max-time", str(patience), url, "-o", str(tmp)], check=True)
     tmp.rename(path)
 
 
@@ -25,6 +34,23 @@ def load(f):
             path,
         )
     assert path.stat().st_size == f["size"], str(path)
+
+
+def load_singers(part):
+    folder = cache / "choir" / part
+    if folder.exists():
+        return
+    pack = cache / f"choir-{part}.zip"
+    get(f"https://github.com/thepok/epic-choir/releases/download/v1.0/epic-choir-v1.0-{part}.zip", pack, 600)
+    assert hashlib.sha256(pack.read_bytes()).hexdigest() == singers[part], str(pack)
+    fresh = folder.with_name(part + ".part")
+    fresh.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(pack) as z:
+        for name in z.namelist():
+            if name.endswith(".wav"):
+                (fresh / Path(name).name).write_bytes(z.read(name))
+    fresh.rename(folder)
+    pack.unlink()
 
 
 def wanted(p):
@@ -109,3 +135,4 @@ if __name__ == "__main__":
         for i, _ in enumerate(pool.map(load, files)):
             if not i % 50:
                 print(i, flush=True)
+        list(pool.map(load_singers, singers))

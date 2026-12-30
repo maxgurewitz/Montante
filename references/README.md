@@ -1,5 +1,7 @@
 # Sources and credits
 
+[art-credits.txt](art-credits.txt) lists the makers of every recording, scan, texture and voice in the game, with their licenses. The game itself doesn’t publish it.
+
 Where the shapes and surfaces of the characters come from. The production build generates its characters and animations from TypeScript.
 
 ## Anatomical base for the body
@@ -51,3 +53,7 @@ The built-in image generator supplied the [jackal atlas](../src/creatures/jackal
 A bare-furred Egyptian jackal with an obsidian coat, cool graphite guard hairs, amber eyes, upright blade-shaped ears and a long tapered muzzle. The front, left profile and rear views register the skull, rib cage, arms and digitigrade legs. The model carries its greatbow in the left hand. Its ears, hocks and paws articulate separately.
 
 </details>
+
+## Choir
+
+Choir samples derived from VocalSet (Wilkins, Seetharaman, Wahl, Pardo 2018), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), https://doi.org/10.5281/zenodo.1442513, by way of [epic-choir](https://github.com/thepok/epic-choir) by thepok. [The score notes](../tools/score/README.md#voices) say how they were changed. Only the music fixtures play them.
