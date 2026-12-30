@@ -101,10 +101,11 @@ export class VoiceDeck {
 }
 export type HoundNoise=keyof typeof houndClips;
 // The takes are all about as loud. A bark is not a snore, though.
-const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
-  bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat"},growl:{gain:1.15,group:"combat"},
-  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat"},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement"},
-  groan:{gain:0.72,group:"movement"},snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
+// The low ones come often and from few takes, so their pitch wanders more.
+const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement";sway?:number}>={
+  bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat",sway:.08},growl:{gain:1.15,group:"combat"},
+  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat"},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement",sway:.08},
+  groan:{gain:0.72,group:"movement",sway:.08},snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
 };
 // Its nails click on rock. Earth takes the edge off them and grass most of the rest.
 const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
@@ -1005,8 +1006,8 @@ export class GameSound {
     const takes=houndClips[noise], last=this.houndTake.get(noise);
     const take=last===undefined ? Math.floor(Math.random()*takes.length) : (last+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
     this.houndTake.set(noise,take);
-    const [start,duration]=takes[take], {gain,group}=houndLevels[noise];
-    this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(.96+.08*Math.random()));
+    const [start,duration]=takes[take], {gain,group,sway=.04}=houndLevels[noise];
+    this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(1-sway+2*sway*Math.random()));
   }
   // A small foot comes down, or two at once. The front feet carry more of a dog.
   paw(at:Point,front:boolean,pace:number) {

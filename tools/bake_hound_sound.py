@@ -32,6 +32,14 @@ sounds = [
     ("claw", 38.80, 38.93, []), ("claw", 40.715, 40.84, []), ("claw", 43.63, 43.75, []), ("claw", 43.825, 43.95, []),
     ("claw", 34.425, 34.55, []), ("claw", 34.63, 34.75, []), ("claw", 34.79, 34.89, []),
 ]
+# It boofs, grumbles and groans the most, so those come at a few more pitches.
+# They follow the rest, whose places and sounds stay as they are.
+more = [
+    ("boof", 14.86, 15.07, [(.92, 1.06), (.85, 1.12)]), ("boof", 29.81, 30.03, [(1.08, .96), (.85, 1.12)]),
+    ("grumble", 13.39, 13.93, [(.91, 1.08)]), ("grumble", 42.05, 43.32, [(1.09, .94)]), ("grumble", 45.40, 46.12, [(.91, 1.08)]),
+    ("grumble", 47.57, 48.72, [(1.09, .94)]), ("grumble", 49.82, 50.40, [(.88, 1.12)]),
+    ("groan", 63.22, 64.10, [(1.08, .94), (.87, 1.14), (1.15, .9)]),
+]
 
 
 def measure(sound, step=hop):
@@ -99,10 +107,10 @@ if __name__ == "__main__":
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", sys.argv[1], "-ac", "1", "-ar", str(rate), "-f", "f32le", "pipe:1"], stdout=subprocess.PIPE, check=True).stdout
     video = np.frombuffer(raw, "<f4").astype(float)
     jobs = []
-    for kind, start, end, others in sounds:
+    for kind, start, end, pitches in [(*sound, [(1, 1), *others]) for *sound, others in sounds] + more:
         heard = video[int(start*rate):int(end*rate)]
         near = video[max(0, int((start - 3)*rate)):int((end + 3)*rate)]
-        jobs += [(heard, near, kind, pitch, slow, len(jobs) + k) for k, (pitch, slow) in enumerate([(1, 1), *others])]
+        jobs += [(heard, near, kind, pitch, slow, len(jobs) + k) for k, (pitch, slow) in enumerate(pitches)]
     with Pool() as pool:
         made = pool.map(bake, jobs, 1)
     gap, at, cues, chunks = np.zeros(round(.06*rate)), .06, {}, []
