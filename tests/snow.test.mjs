@@ -120,8 +120,8 @@ test("a quarter of all runs begin in winter, each run spends a quarter of its wa
     }
   }
   // The fixtures have open ground without a year, but for the study of winter.
-  assert.deepEqual(fixtures.filter(f => f.winter).map(f => f.id), ["winter"]);
-  assert.ok(!fixtureOf(undefined).winter);
+  assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons"]);
+  assert.ok(!fixtureOf(undefined).seasons);
 });
 
 test("a change of season can be fitted into the seconds of a scene", async () => {
@@ -158,7 +158,7 @@ test("a change of season runs outwards, and a place takes marks in its snow only
 test("nobody comes while the fighter wants to be alone", async () => {
   const { layRun } = await server.ssrLoadModule("/src/rules/run.ts"), { arena, living, Study, Wave } = await server.ssrLoadModule("/src/rules/schema.ts");
   const { nextWave } = await server.ssrLoadModule("/src/rules/waves.ts");
-  layRun({ seed: 4, players: 1, fixture: "winter", study: { alone: true } });
+  layRun({ seed: 4, players: 1, fixture: "seasons", study: { alone: true } });
   nextWave();
   assert.equal(living.enemies.count + Wave.queued[arena], 0);
   Study.alone[arena] = 0;
@@ -236,7 +236,7 @@ test("deeper snow swallows the ground, creaks less and is dragged through", asyn
 
 test("the winter land has ponds under ice, which carries whoever walks there and rings under them", async () => {
   const { SeasonTurn, winter } = await server.ssrLoadModule("/src/season.ts"), { Ponds } = await server.ssrLoadModule("/src/ponds.ts"), { Vector3 } = await server.ssrLoadModule("three");
-  assert.ok(fixtureOf("winter").ponds);
+  assert.ok(fixtureOf("seasons").ponds);
   const ponds = new Ponds(31, { receiverUniforms: {} }), { x, z } = ponds.layout.site(0, 0), at = new Vector3(x, 0, z), season = new SeasonTurn();
   assert.ok(ponds.wet(x, z) && !ponds.frozen(x, z) && !ponds.nearIce(x, z, new Vector3()));
   season.reset(true);

@@ -49,7 +49,7 @@ const seedOverride = query.get("seed");
 const waiting: Waiting | undefined = seedOverride || query.get("fixture") || query.get("boss") ? undefined : runStore.best("solo");
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
 let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
-const requested = devFixtures && knownFixture(query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
+const requested = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture: FixtureId | undefined = requested;
 const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op", kind = (): RunKind => coop() ? "pair" : "solo";
 const playsScore = () => !devFixtures || !!scene().campaign;
@@ -98,7 +98,7 @@ function subject(): Subject {
 const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives());
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : !!scene().winter };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : study.wintry };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -326,7 +326,7 @@ function arrive(next: SharedSession, moved: boolean) {
   if (!moved && !elsewhere) { show.again(); return; }
   clearScenes();
   seed = Run.seed[arena];
-  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : !!scene().winter });
+  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : study.wintry });
   show.begin(next.seat);
   cameraman.place(Position.at(show.me!), elsewhere ? 0 : cameraman.yaw);
   if (elsewhere) {
@@ -502,6 +502,7 @@ function draw(dt: number) {
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
+  stage.follow(dt);
   study.showSeason();
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
