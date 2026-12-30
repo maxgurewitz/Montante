@@ -6,21 +6,13 @@ import type { SeasonName } from "./season";
 import summer from "./ford/periods.json";
 import others from "./ford/year/periods.json";
 import dances from "./ford/bosses/periods.json";
-import dressed from "./ford/trial/periods.json";
-import voices from "./ford/sung/periods.json";
 
-const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/battle.mp3", "./ford/year/*.mp3", "./ford/bosses/*.mp3", "./ford/trial/*.mp3", "./ford/sung/*.mp3"], { eager: true, query: "?url", import: "default" });
-export interface Theme { title: string; url: string; period: number; dressed?: string; sung?: string; sungDressed?: string }
+const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/battle.mp3", "./ford/year/*.mp3", "./ford/bosses/*.mp3"], { eager: true, query: "?url", import: "default" });
+export interface Theme { title: string; url: string; period: number }
 interface Next { theme: Theme; placed: boolean }
-// Some have a second version, of the same length to the bar, with new instruments. Of those,
-// some can have a choir, with the old instruments or the new.
-const fresh = (file: string) => ({
-  dressed: file in dressed ? urls[`./ford/trial/${file}.mp3`] : undefined,
-  ...file in voices && { sung: urls[`./ford/sung/${file}-old.mp3`], sungDressed: urls[`./ford/sung/${file}.mp3`] },
-});
-const theme = (title: string, file: string): Theme => file in others
-  ? { title, url: urls[`./ford/year/${file}.mp3`], period: others[file as keyof typeof others], ...fresh(file) }
-  : { title, url: urls[`./ford/${file}.mp3`], period: summer[file as keyof typeof summer] };
+const lengths: Record<string, number> = { ...summer, ...others, ...dances };
+const theme = (title: string, file: string): Theme => ({ title, period: lengths[file],
+  url: urls[`./ford/${file in others ? "year/" : file in dances ? "bosses/" : ""}${file}.mp3`] });
 // In the order of the waves. A theme begins again after `period` seconds, while
 // its last notes still ring.
 export const themes: Record<SeasonName, readonly Theme[]> = {
@@ -29,13 +21,11 @@ export const themes: Record<SeasonName, readonly Theme[]> = {
   autumn: [theme("Dumka", "dumka"), theme("The Hunt", "chase"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
-// The Chimera keeps the battle of the main score. The others are on trial.
-const dance = (title: string, file: keyof typeof dances): Theme => ({ title, url: urls[`./ford/bosses/${file}.mp3`], period: dances[file], ...fresh(file) });
 export const bossThemes: Record<BossKind, Theme> = {
   chimera: theme("The Hollow Chimera", "battle"),
-  centipede: dance("A Hundred Feet", "oberek"),
-  cyclops: dance("One-Eyed Polonaise", "polonaise"),
-  grizzly: dance("After You", "goral"),
+  centipede: theme("A Hundred Feet", "oberek"),
+  cyclops: theme("One-Eyed Polonaise", "polonaise"),
+  grizzly: theme("After You", "goral"),
 };
 class Missing extends Error {}
 const fade = .35;
@@ -45,10 +35,6 @@ export class SeasonMusic {
   loading = false;
   // What to tell the listener when a theme won't load, until the next choice.
   trouble = "";
-  // Whether to play the versions with new instruments, where there are any.
-  dressed = true;
-  // Whether the choir sings, where there is one.
-  sung = true;
   // What follows the present round. A theme repeats unless this says otherwise.
   after = (theme: Theme) => theme;
   private context?: AudioContext;
@@ -119,7 +105,7 @@ export class SeasonMusic {
   }
 
   private load(theme: Theme) {
-    const url = this.sung && (this.dressed ? theme.sungDressed : theme.sung) || this.dressed && theme.dressed || theme.url;
+    const { url } = theme;
     let buffer = this.buffers.get(url);
     if (!buffer) {
       this.buffers.set(url, buffer = fetch(url).then(answer => {

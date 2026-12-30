@@ -38,7 +38,7 @@ def encode(path, samples):
     )
 
 
-def render_links(output, name, start, end, track, envelope, trim, clock_at, exits=exits):
+def render_links(output, name, start, end, track, envelope, trim, clock_at, exits=exits, voices=None):
     # Start with precisely the orchestra that was already playing. Rebuild
     # its last seconds without the next bar, so hall and note releases carry
     # on even if a new part would normally have entered early.
@@ -66,6 +66,16 @@ def render_links(output, name, start, end, track, envelope, trim, clock_at, exit
                     dry[lo:hi, 0] += left[lo-i:hi-i]
                     dry[lo:hi, 1] += right[lo-i:hi-i]
 
+            sung = 0
+            if voices is not None:
+                # The singers stop at the bar line, and only the hall goes on.
+                sung = np.zeros_like(dry)
+                heard = voices[cut - history : cut + round(.18 * SR)]
+                sung[:len(heard)] = heard
+                sung[:len(heard)] *= np.interp(np.arange(len(heard)), [history + .07 * SR, history + .18 * SR], [1, 0])[:, None]
+                dry += .45 * sung
+                sung = .55 * sung[history:]
+
             rng = np.random.default_rng(1100 + bar)
             previous = {}
             for n in sorted(parts, key=lambda note: note.at):
@@ -82,7 +92,7 @@ def render_links(output, name, start, end, track, envelope, trim, clock_at, exit
             # from the original crescendo as fewer players finish the cadence.
             gain[:] = np.interp(np.arange(length), [0, .12 * SR, .7 * SR],
                                 [gain[0], gain[int(.12 * SR)], np.median(envelope[cut-SR:cut])])
-            link = np.tanh(hall(dry)[history:] * gain[:, None]) * trim
+            link = np.tanh((hall(dry)[history:] + sung) * gain[:, None]) * trim
             link[:128] *= np.linspace(0, 1, 128)[:, None]
             link[-SR // 3:] *= np.linspace(1, 0, SR // 3)[:, None]
             # One file per outgoing cue. Each entry is the splice time in the

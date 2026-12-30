@@ -73,8 +73,15 @@ export class Show implements Screen {
     this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
+  // Whether the capes have their crests on.
+  private crests = false;
+  embroider(on: boolean) {
+    this.crests = on;
+    for (const view of this.views) view.embroider(on);
+  }
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
+    this.views[1].embroider(this.crests);
     this.lifts.prepareGhost();
     return this.views[1];
   }
@@ -289,7 +296,7 @@ export class Show implements Screen {
     },
 
     // Their dog
-    houndBarks: (_who, at) => { this.stage.sound.hound("bark", at); },
+    houndBarks: (_who, at) => { this.stage.sound.hound(Math.random() < .65 ? "bark" : "boof", at); },
     houndBites: (_who, at) => { this.stage.sound.houndBite(at); },
     houndLands: (who, at, speed) => { this.view(who).dirt.pawContact(at, "step", Hound.yaw[who], speed); },
 

@@ -4,7 +4,7 @@ import { HoundModel } from "../houndModel";
 import type { Bliss } from "../petting";
 import { dressHound, type Livery } from "../livery";
 import type { Entity } from "../rules/ecs";
-import { houndStats } from "../rules/hounds";
+import { biteLanded, houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
 import { chimeraLives } from "../rules/chimera";
 import { cyclopsLives } from "../rules/cyclops";
@@ -55,7 +55,7 @@ function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
   const stage = Run.stage.of(arena);
   return {
     state: Hound.state.of(f), petted: isPetted(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),
-    health: healthOf(f), downed: Downed.has(f), over: stage === "falling", danger: near && stage === "playing",
+    health: healthOf(f), downed: Downed.has(f), bitten: biteLanded(f), over: stage === "falling", danger: near && stage === "playing",
     won: !foes && !Wave.queued[arena], collaring: GiftWalk.has(f) && GiftWalk.gift.of(f) === "dog-collar", gifts: Lift.has(lift) && liftSelectable(Lift, lift),
   };
 }
@@ -143,7 +143,7 @@ export class HoundView {
       const { atX, atZ } = gait.feet[foot];
       ponds!.impact(spot.set(atX, root.position.y, atZ), .13 + .27 * effort, .12 + .08 * effort, -s * ahead, -c * ahead);
     }
-    if (beat !== undefined) sound.splash(root.position, .06 + .20 * effort);
+    if (beat !== undefined) sound.paw(root.position, beat < 2, pace, true);
   }
   // Rings run out from its tongue, and drops fly when it shakes itself.
   private dabble(dt: number) {

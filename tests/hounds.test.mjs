@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openRules } from "./rules.support.mjs";
 
-let r, houndStats;
+let r, houndStats, biteLanded;
 const heard = [];
-before(async () => { r = await openRules(); ({ houndStats } = await r.load("/src/rules/hounds.ts")); });
+before(async () => { r = await openRules(); ({ houndStats, biteLanded } = await r.load("/src/rules/hounds.ts")); });
 after(() => r.close());
 function lay(plan) {
   const game = new r.Game().enter();
@@ -37,15 +37,19 @@ test("each bite takes one hit from one enemy, and five seconds pass before the n
     const f = r.fighterAt(0), { x, z } = r.Position.at(f);
     const e = r.addEnemy(0, x + 3, z - 2), other = r.addEnemy(0, x - 3, z - 2);
     for (const each of [e, other]) r.Health.left[each] = 50;
-    let left = 100;
+    let left = 100, landed = false, proud = 0;
     tick(24, () => {
       r.Health.left[f] = 100;
+      // Its tail goes by this: once for each bite, and never for a miss.
+      if (biteLanded(f) && !landed) proud++;
+      landed = biteLanded(f);
       const now = r.Health.left[e] + r.Health.left[other];
       assert.ok(left - now === 0 || left - now === houndStats.damage);
       left = now;
     });
     const bites = heard.filter(([name]) => name === "houndBites").map(([, at]) => at);
     assert.equal(100 - left, bites.length);
+    assert.equal(proud, bites.length);
     assert.ok(bites.length >= 3, `it only bit ${bites.length} times`);
     for (let i = 1; i < bites.length; i++) assert.ok(bites[i] - bites[i - 1] >= 5 - 1e-9);
   }

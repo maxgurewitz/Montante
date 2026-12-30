@@ -12,7 +12,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false, petted: false };
+const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false, petted: false, bitten: false };
 function dog() {
   const heard = [], acts = [];
   let seed = 7, time = 0, before;
@@ -31,12 +31,12 @@ function dog() {
   return { mood, heard, acts, live, said: noise => heard.filter(h => h.noise === noise).length };
 }
 
-test("it greets its fighter, keeps itself busy and then lies down with a groan", () => {
+test("it greets its fighter, keeps itself busy and then lies down with a grumble", () => {
   const it = dog();
   it.live(40, {});
   assert.equal(it.acts[0], "bow");
   assert.ok(new Set(it.acts).size >= 3, it.acts.join());
-  assert.equal(it.said("groan"), 1);
+  assert.ok(it.heard.some(h => h.noise === "grumble" && h.time > 15 && h.time < 17));
   assert.ok(it.mood.pose.lie > .9);
   assert.equal(it.said("growl"), 0);
 });
@@ -96,7 +96,7 @@ test("nobody gets barked at for petting it", () => {
     it.heard.length = 0;
     it.live(1, { state: "pet", speed: 2 });
     it.live(60, { state: "pet", petted: true });
-    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["groan", "grumble"], act);
+    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["grumble"], act);
     assert.ok(it.heard.length >= 10);
   }
 });
@@ -112,10 +112,13 @@ test("it looks at its collar, holds still for it and only then jumps for joy", (
   assert.equal(it.acts.at(-1), "bow");
 });
 
-test("it never says the same thing twice running, and only a dog brings its sounds along", async () => {
+test("it never says the same thing twice running, and only a dog brings its sounds along", async t => {
+  // The same draws every time, so that every take has its turn in every run.
+  let seed = 7, under = "rock";
+  t.mock.method(Math, "random", () => (seed = seed * 16807 % 2147483647) / 2147483647);
   const { GameSound } = await server.ssrLoadModule("/src/gameSound.ts"), { default: clips } = await server.ssrLoadModule("/src/hound-voice.json");
   const at = { x: 0, z: 0 }, heard = [], loaded = [];
-  const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 0, grass: 0, rock: 1 }));
+  const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 0, grass: 0, rock: 0, [under]: 1 }));
   Object.assign(sound, { scene: "game", muted: false, bank: {}, decode: async url => { loaded.push(url); return {}; }, context: { state: "running", currentTime: 1 } });
   sound.mixer = { play: (_group, bank, start, length) => bank === sound.houndBank && heard.push([start, length]) };
   sound.prepare();
@@ -123,7 +126,7 @@ test("it never says the same thing twice running, and only a dog brings its soun
   sound.expectHound();
   sound.expectHound();
   await new Promise(done => setTimeout(done));
-  assert.equal(loaded.filter(url => /hound/.test(url)).length, 1);
+  assert.equal(loaded.filter(url => /hound/.test(url)).length, 2);
   let end = 0;
   for (const [noise, takes] of Object.entries(clips)) {
     assert.ok(takes.length >= 2, noise);
@@ -135,9 +138,23 @@ test("it never says the same thing twice running, and only a dog brings its soun
     assert.equal(new Set(heard.map(([start]) => start)).size, takes.length);
   }
   for (const [start, length] of Object.values(clips).flat().sort((a, b) => a[0] - b[0])) { assert.ok(start >= end); end = start + length; }
-  heard.length = 0;
-  sound.paw(at, true, 6);
-  assert.ok(clips.claw.some(([start]) => start === heard[0][0]));
+  // Its feet sound like what they stand on.
+  const { default: steps } = await server.ssrLoadModule("/src/hound-steps.json"), trod = [];
+  sound.mixer.play = (_group, bank, start) => bank === sound.stepBank && trod.push(start);
+  const treads = (ground, wet = false) => {
+    trod.length = 0;
+    for (let i = 0; i < 30; i++) sound.paw(at, true, 6, wet);
+    assert.equal(trod.length, 30, ground);
+    for (const [i, start] of trod.entries()) assert.ok(steps[ground].some(([from]) => from === start) && start !== trod[i - 1], ground);
+  };
+  for (const ground of ["dirt", "rock", "grass"]) { under = ground; treads(ground); }
+  treads("water", true);
+  sound.snowDepth = () => .005;
+  treads("grass");
+  sound.snowDepth = () => .12;
+  treads("snow");
+  sound.iceUnder = () => true;
+  treads("ice");
 });
 
 // It goes where `path` says, at 60 frames a second, and the skeleton with it.
@@ -303,4 +320,33 @@ test("the second fighter's dog is blond, with the same white and the same nose",
     if (z < -.4905 && y > .4015 && black.mesh.geometry.getAttribute("finish").getY(i) < .2) { kept++; assert.equal(b.getX(i), a.getX(i)); }
   }
   assert.ok(coat > 500 && kept > 50);
+});
+
+test("it boofs, talks and grumbles more than it yaps and barks", () => {
+  const it = dog();
+  for (let i = 0; i < 60; i++) {
+    it.live(3, { danger: true, won: false });
+    it.live(1.2, { state: "hunt", speed: 7, danger: true, won: false });
+    if (i % 6 === 5) { it.live(8, {}); it.live(5, { speed: 6, pace: 6 }); }
+  }
+  const low = it.said("boof") + it.said("grumble") + it.said("talk"), sharp = it.said("yap") + it.said("bark");
+  assert.ok(sharp > 5 && low > 2 * sharp, `${low} low, ${sharp} sharp`);
+  assert.ok(it.said("growl") > 5 && it.said("talk") > sharp);
+});
+
+test("its tail tells how it feels", () => {
+  const it = dog(), wag = (seconds, scene) => { it.live(seconds, scene); return it.mood.pose.wag; };
+  const watch = { danger: true, won: false };
+  assert.ok(wag(3, watch) < .15, "stiff before a fight");
+  // Proud of a bite for a moment, even with others about.
+  assert.ok(wag(.5, { ...watch, bitten: true }) > .9);
+  assert.ok(wag(6, { ...watch, bitten: true }) < .2);
+  assert.ok(wag(1, { state: "pet", petted: true }) > .95);
+  assert.ok(wag(2, { downed: true }) < .05);
+  assert.ok(wag(1, watch) < .2 && wag(1, {}) > .85, "glad of a won field at once");
+  // At peace it is mostly still, with a short wag now and then.
+  const quiet = dog(), seen = [];
+  quiet.live(12, {});
+  for (let i = 0; i < 100; i++) { quiet.live(.1, {}); seen.push(quiet.mood.pose.wag); }
+  assert.ok(seen.filter(w => w < .2).length > 25 && Math.max(...seen) > .3 && Math.max(...seen) < .9, seen.map(w => w.toFixed(1)).join(" "));
 });

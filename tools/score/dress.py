@@ -1,11 +1,6 @@
-"""The Ford · guests. New instruments for eight of the songs, on trial beside the old versions.
-
-Each function adds to a copy of a finished piece. Bars and tempo stay as they
-are, so a listener can change between the two versions at any moment.
-"""
+"""The Ford · guests. More instruments for eight of the songs, each added to a copy of a finished piece."""
 
 import copy
-import sys
 
 import autumn
 import bosses
@@ -21,7 +16,6 @@ def dress(name, piece, level=0):
         p = copy.deepcopy(piece)
         fn(p)
         p.level += level
-        p.exits = ""
         pieces[name] = p
         return p
     return put_on
@@ -37,28 +31,20 @@ def hits(p, part, bars, places, power, length=.5):
             p.play(part, b, t, length, 60, power * v)
 
 
-# Legs of bone, and pincers of wood. Each time it divides, more of them click.
-@dress("oberek", bosses.oberek, -0.8)
+# Bones, on a xylophone. The boss makes its own clicks and hisses, so the music
+# leaves those to it.
+@dress("oberek", bosses.oberek, 0)
 def centipede(p):
     tune = bosses.whirl
     p.line("xy", 0, tune + "D5! F5! A5! D5:2^ -", .32, octave=1)
-    hits(p, "wc", (1, 3, 5), [(4.5, .8), (5, 1), (5.5, 1.2)], .3)
-    hits(p, "rt", (7, 15), [(5, 1)], .34, 1)
-    hits(p, "wc", range(8, 15), [(2, .7), (5, 1)], .22)
-    patter = [(1, 1), (4, .9), (2, .8), (5, .8), (2.5, .7), (5.5, .7), (0.5, .6), (3.5, .6)]
-    for b in range(16, 24):
-        hits(p, "wc", (b,), sorted(patter[: b - 15]), .26)
     round_ = [bosses.crawl[(b + 1) % 4] for b in range(20, 24)]
     p.line("xy", 20, " | ".join(round_), .32, octave=1)
     for b, low in enumerate(("D5", "Eb5", "E5")):
         for t, up in ((0, 0), (1.5, 0), (3, 12), (4.5, 12)):
             for k, s in enumerate((0, -1, 7)):
-                p.play("xy", 24 + b, t + k * .5, .5, key(low) + up + s, .36)
-        hits(p, "wc", (24 + b,), [(t, 1) for t in (0, 1.5, 3, 4.5)], .28)
-    p.play("rt", 27, 0, 3, 60, .34)
-    p.play("rt", 27, 3, 3, 60, .42)
-    p.line("xy", 28, tune + bosses.end, .44, octave=1)
-    hits(p, "wc", range(28, 35), [(1, .8), (2, 1), (4, .8), (5, 1)], .24)
+                p.play("xy", 32 + b, t + k * .5, .5, key(low) + up + s, .36)
+    # They wait for the second half of the last dance.
+    p.line("xy", 40, " | ".join((tune + bosses.end).split("|")[4:]), .44, octave=1)
 
 
 # Real bells, a long way off. They come nearer for his call, and go on without him.
@@ -94,14 +80,13 @@ def mazurka(p):
     piano(24, " | ".join(winter.ghost.split("|")[4:]), "G2:6 | A2:6 | A2:6 | D2:6", "Bb3 D4 | A3 C#4 | A3 D4 | A3 D4", .52)
 
 
-# A tambourine, as for the bears that danced at fairs, and the grinding of teeth.
-@dress("goral", bosses.goral, -0.4)
+# A tambourine, as for the bears that danced at fairs.
+@dress("goral", bosses.goral, .5)
 def bear(p):
     hits(p, "tm", range(4, 12), [(1.5, .7), (3, 1), (4.5, .7)], .44, 1)
-    hits(p, "tm", (15, 19, 23), [(0, .6), (1.5, .7), (3, .85), (4.5, 1)], .4, 1)
+    hits(p, "tm", (14, 18, 23), [(0, .6), (1.5, .7), (3, .85), (4.5, 1)], .4, 1)
     hits(p, "tm", range(24, 40), [(0, .8), (1.5, .8), (3, 1), (4.5, .8)], .52, 1)
-    for b, t, d, v in ((3, 3, 3, .2), (21, 3, 3, .24), (27, 3, 3, .34), (31, 3, 3, .38), (35, 0, 6, .4), (38, 0, 12, .46)):
-        p.play("rl", b, t, d, 60, v)
+    bosses.freeze(p)
 
 
 # One stroke of the gong, and he sees nothing more.
@@ -141,9 +126,3 @@ def blizzard(p):
         p.play("og", 16 + b, 0, 6, key(winter.roots[c]) - (12 if key(winter.roots[c]) >= 48 else 0), .37)
     p.play("og", 29, 0, 15, "D2", .22)
     p.play("og2", 29, 0, 15, "A3", .12)
-
-
-if __name__ == "__main__":
-    from year import write
-
-    write(pieces, "ford/trial", sys.argv[1:])

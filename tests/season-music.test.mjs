@@ -33,35 +33,19 @@ test("every theme can be left within its bars, and every ending is in its record
     }
   }
 });
-test("three bosses have themes on trial, which the game itself does not reach for", () => {
-  const bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
-  assert.deepEqual(Object.keys(bosses), ["oberek", "polonaise", "goral"]);
-  for (const [name, period] of Object.entries(bosses)) {
+test("three bosses have dances of their own, which can be left at any time", () => {
+  const read = file => JSON.parse(readFileSync(`src/ford/bosses/${file}.json`, "utf8")), dances = read("periods"), links = read("links");
+  assert.deepEqual(Object.keys(dances), ["oberek", "polonaise", "goral"]);
+  assert.deepEqual(Object.keys(links), Object.keys(dances));
+  for (const [name, period] of Object.entries(dances)) {
     assert.ok(source.includes(`"${name}"`));
-    const rest = seconds(`src/ford/bosses/${name}.mp3`) - period;
+    const rest = seconds(`src/ford/bosses/${name}.mp3`) - period, length = seconds(`src/ford/bosses/${name}-links.mp3`);
     assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
+    let before = 0;
+    for (const [cut, offset, duration] of links[name]) {
+      assert.ok(cut > before && cut - before < 2.7 && cut < period, `${name} at ${cut}`);
+      assert.ok(duration > .5 && duration < 2.2 && offset + duration < length);
+      before = cut;
+    }
   }
-  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/bosses/);
-});
-test("eight songs have a version with new instruments, bar for bar as long, and the game knows nothing of them", () => {
-  const dressed = JSON.parse(readFileSync("src/ford/trial/periods.json", "utf8")), bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
-  assert.equal(Object.keys(dressed).length, 8);
-  for (const [name, period] of Object.entries(dressed)) {
-    assert.equal(period, periods[name] ?? bosses[name], name);
-    const rest = seconds(`src/ford/trial/${name}.mp3`) - period;
-    assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
-  }
-  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/trial/);
-});
-test("the choir sings with either set of instruments, and never in the game", () => {
-  const sung = JSON.parse(readFileSync("src/ford/sung/periods.json", "utf8"));
-  const bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
-  assert.deepEqual(Object.keys(sung).sort(), ["blizzard", "mazurka", "polonaise"].flatMap(name => [name, `${name}-old`]));
-  for (const [name, period] of Object.entries(sung)) {
-    const song = name.replace("-old", "");
-    assert.equal(period, periods[song] ?? bosses[song], name);
-    const rest = seconds(`src/ford/sung/${name}.mp3`) - period;
-    assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
-  }
-  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/sung/);
 });

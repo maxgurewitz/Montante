@@ -58,8 +58,6 @@
           <div id="theme-waves" role="group" aria-label="Theme"></div>
           <label>Position <input id="theme-position" type="range" min="0" step="0.1" value="0"> <output id="theme-seconds" for="theme-position">0 s</output></label>
           <label><input id="theme-through" type="checkbox"> Play all four</label>
-          <label><input id="theme-dressed" type="checkbox" checked> New instruments</label>
-          <label id="theme-sung-label"><input id="theme-sung" type="checkbox" checked> Vocals</label>
         </div>
         <label>Time of day <input id="winter-time" type="range" min="0" max="1439" step="1"> <output id="winter-hour" for="winter-time"></output></label>
         <label>Season <select id="season"></select></label>
@@ -69,6 +67,13 @@
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
+      <div id="cape-tools" role="group" aria-label="Sun and moon on the capes" hidden>
+        <button id="cape-sun" aria-pressed="true" title="With the sun and the moon, or plain">Crests</button>
+        <button id="cape-view" title="Switch the camera">Whole</button>
+        <button id="cape-turn" title="Turn the camera a quarter turn">Turn</button>
+        <button id="cape-partner" aria-pressed="true" title="Call the companion, or send them away">Partner</button>
+        <button id="cape-enemies" aria-pressed="false">Enemies</button>
+      </div>
       <section id="fight-tools" aria-label="The fight" hidden>
         <label>Fight <select id="fight-foe"></select></label>
         <label id="fight-many">How many <select id="fight-count"></select></label>

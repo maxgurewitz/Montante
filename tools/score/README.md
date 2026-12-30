@@ -37,7 +37,7 @@ The three interludes last about 5.6 seconds each. The fourth act goes directly i
 
 ## The Year
 
-Three more seasons have four waves each, beside the acts above, which belong to summer. All of them turn the falling F–E–D figure into another scene, and each fourth wave brings the first one back as a storm. The world’s season picks the set. The boss, the keeper, the title and the farewell sound the same all year.
+Three more seasons have four waves each, beside the acts above, which belong to summer. All of them turn the falling F–E–D figure into another scene, and each fourth wave brings the first one back as a storm. The world’s season picks the set. The bosses, the keeper, the title and the farewell sound the same all year.
 
 | Wave | Spring, [spring.py](spring.py) | Autumn, [autumn.py](autumn.py) | Winter, [winter.py](winter.py) |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Three more seasons have four waves each, beside the acts above, which belong to 
 | 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a painful memory in G minor |
 | 4 | *The Flood*: the tune of The Thaw in the brass, over a river of strings | *Leaf Fall*: the lament in a gale, under falling runs | *The Blizzard*: the frozen tune in the horns, in chromatic snow |
 
-[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings, their endings, `periods.json` and `links.json` into `ford/year`. The `exits` of a piece name its endings in [cadences.py](cadences.py), in turn, one for each bar after the first. Three interludes per season join the waves: *Eaves*, *Blossom* and *Freshet*; *Dusk*, *Clearing* and *Embers*; *Rime*, *Lantern* and *Whiteout*. Render a wave again after changing an ending that it uses. The [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture plays every theme by itself.
+[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings, their endings, `periods.json` and `links.json` into `ford/year`, and those of the bosses into `ford/bosses`. Copy both folders’ files, apart from `links/`, to `src/ford`. The `exits` of a piece name its endings in [cadences.py](cadences.py), in turn, one for each bar after the first. Three interludes per season join the waves: *Eaves*, *Blossom* and *Freshet*; *Dusk*, *Clearing* and *Embers*; *Rime*, *Lantern* and *Whiteout*. Render a wave again after changing an ending that it uses. The [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture plays every theme by itself.
 
 ## Editing
 
@@ -80,28 +80,30 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 
 ## The Bosses
 
-[bosses.py](bosses.py) has three dances from the Poland of Chopin, Moniuszko and Wieniawski. They are on trial in the [Music of the bosses](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-music) fixture, beside the Chimera’s battle from the main score. Bosses sound the same in every season.
+[bosses.py](bosses.py) has three dances from the Poland of Chopin, Moniuszko and Wieniawski. The Chimera keeps the battle of the main score. Bosses sound the same in every season, and the [Music of the bosses](https://maxgurewitz.github.io/Montante/qa/?fixture=boss-music) fixture plays each theme by itself.
 
 | Boss | Theme | Dance |
 | --- | --- | --- |
-| Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. |
+| Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. Two passages of kujawiak, the oberek’s slow sister, let it lie still. |
 | Cyclops | *One-Eyed Polonaise* | A polonaise for an elephant, after Chopin’s in A flat and the double bass of Saint-Saëns’s *L’Éléphant*. The tuba has the tune and the greatest drum has his feet. He trips where a trombone falls off its note, tries a nocturne on tiptoe, and trumpets. |
-| Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. Notes go wrong on purpose: a fiddle out of tune, stamps that land a half step off, and flutes that run away in another key. `sour` and `sharpen` place them. |
+| Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. Ten times the mask slips: a wrong note hangs in the air, there is an embarrassed silence, and the band goes on as if nothing had happened. `slips` lists them. |
 
 A `Note` can have a `slide`: how far it climbs into its pitch, sags at the end and shakes, in semitones. The elephant’s calls use it. Fetch the samples again if your cache is from before the tuba.
 
-Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.
+[year.py](year.py) renders them with the waves. `leave` chooses their endings: strong ones for the full band, and plain ones where few are playing.
+
+`Piece.insert` opens a finished piece before a bar and lays new bars in the gap.
 
 ## Guests
 
-[dress.py](dress.py) adds new instruments to copies of eight finished pieces, on trial in both music fixtures. The bars keep their length, so the two versions can be exchanged at any moment. Run `python dress.py`, with names to render only some of them. It writes into `ford/trial`.
+[dress.py](dress.py) adds instruments to copies of eight finished pieces, without changing their tempo. [year.py](year.py) renders these copies in place of the originals.
 
 | Song | Guests |
 | --- | --- |
-| *A Hundred Feet* | Xylophone, wood clicks and a ratchet |
+| *A Hundred Feet* | Xylophone |
 | *The Lone Sleigh* | Real sleigh bells |
 | *Ghost Mazurka* | An upright piano, a little out of tune |
-| *After You* | Tambourine and ratchet |
+| *After You* | Tambourine |
 | *One-Eyed Polonaise* | One stroke of a gong |
 | *Village Wedding* | Tambourine and triangle |
 | *The Hunt* | Snare drum |
@@ -109,13 +111,19 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 
 ## Voices
 
-[sung.py](sung.py) gives three songs a choir, on trial with either set of instruments. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
+[sung.py](sung.py) gives seven songs voices, on top of any guests. [year.py](year.py) prints the words when it renders them. In an ending, the singers stop at the bar line and the hall carries on.
 
 | Song | Who sings | Dialect |
 | --- | --- | --- |
 | *The Blizzard* | Everyone, as in a wooden church | `storm`: broad and solemn |
 | *One-Eyed Polonaise* | The Cyclops’s guard of honor, all men, cut off whenever he trips | `guard`: blunt, with rolled *r* |
 | *Ghost Mazurka* | The dancers. Women first, and men only while they are alive | `hall`: *oo*, *l* and *sh* |
+| *After You* | Mountain men. A few are caught holding the wrong note whenever the mask slips | `mountain`: shouted, with *h* and *y* |
+| *Village Wedding* | The women of the village, and men who agree | `village`: bright and open |
+| *The Flood* | Everyone, from the lowest voice up | `water`: nothing that stops the breath |
+| *Dumka* | A few old men, silent during the dance | `steppe`: dark and soft |
+
+The Centipede has neither voices nor clicks in its music, because the boss makes those sounds itself.
 
 [choir.py](choir.py) does the singing, in no language. As with the fairy’s speech, words are invented and keep their pronunciation. A tune needs only notes:
 

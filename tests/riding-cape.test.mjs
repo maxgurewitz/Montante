@@ -165,3 +165,26 @@ test("a cape that has turned inside out comes round again by itself", () => {
   assert.equal(cape.hang.drawn, 0);
   figure.dispose();
 });
+
+test("the sun is gold and the moon is silver, and both lie on the back between the collar and the braid", () => {
+  for (const kind of ["sun", "moon"]) {
+    const { figure, cape } = dressed(), plain = cape.mesh.children.length;
+    cape.embroider(undefined);
+    assert.equal(cape.mesh.children.length, plain, "nobody has a crest unless they ask for one");
+    cape.embroider(kind);
+    const crest = cape.mesh.children.at(-1), { rewardChart: chart, pigment } = crest.geometry.attributes;
+    assert.equal(crest.material, cape.mesh.material, "it moves with the cloth");
+    let s = Infinity, across = 0, t = Infinity, down = 0, red = 0, blue = 0;
+    for (let i = 0; i < chart.count; i++) {
+      s = Math.min(s, chart.getX(i)); across = Math.max(across, chart.getX(i));
+      t = Math.min(t, chart.getY(i)); down = Math.max(down, chart.getY(i));
+      red += pigment.getX(i); blue += pigment.getZ(i);
+    }
+    assert.ok(s > .015 && across < .48, `${kind} across ${s} to ${across}`);
+    assert.ok(t > .22 && down < .58, `${kind} down ${t} to ${down}`);
+    if (kind === "sun") assert.ok(red > 3 * blue); else assert.ok(red < 1.6 * blue);
+    cape.embroider(undefined);
+    assert.equal(crest.visible, false);
+    figure.dispose();
+  }
+});

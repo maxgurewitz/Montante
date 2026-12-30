@@ -3,6 +3,7 @@ import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./
 import type { FigureShadows } from "./shadows";
 import type { BloodPigment } from "./enemyWounds";
 import { springAt } from "./season";
+import { letFall, risen, tallGive } from "./grassFall";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { meadowDensity, noise, stalkHeight } from "./soil";
@@ -42,6 +43,7 @@ class MeadowTile {
   readonly index=new Int16Array(cells);
   readonly plant=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly track=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
+  readonly fall=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
   readonly pigment=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly shelter=new T.InstancedBufferAttribute(new Uint8Array(4*cells),4,true);
   // The color of its flower spike, and whether it has one.
@@ -56,6 +58,7 @@ class MeadowTile {
     g.setIndex(model.index);
     g.setAttribute("plant",this.plant);
     g.setAttribute("track",this.track);
+    g.setAttribute("fall",this.fall);
     g.setAttribute("pigment",this.pigment);
     g.setAttribute("shelter",this.shelter);
     g.setAttribute("bloom",this.bloom);
@@ -117,6 +120,7 @@ class MeadowTile {
       this.index[i]=count;
       this.plant.setXYZW(count,px,pz,height,old?.phase ?? phase*Math.PI*2);
       this.track.setXYZW(count,0,0,0,old?.cut ?? 2);
+      this.fall.setXYZW(count,0,0,0,0);
       this.pigment.setXYZW(count,gold,0,0,0);
       const ix=Math.floor(px),iz=Math.floor(pz),u=px-ix,v=pz-iz;
       const cell=(iz-z*span+1)*stride+ix-x*span+1;
@@ -127,7 +131,7 @@ class MeadowTile {
       count++;
     }
     this.geometry.instanceCount=count;
-    this.track.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=this.shelter.needsUpdate=this.bloom.needsUpdate=true;
+    this.track.needsUpdate=this.fall.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=this.shelter.needsUpdate=this.bloom.needsUpdate=true;
   }
 }
 
@@ -257,12 +261,14 @@ export class MeadowGrid {
       if(bend<=0)return;
       const angle=Math.atan2(-u,v)+(across<0 ? Math.PI : 0)+.24*Math.sin(phase)
         +Math.sign(along*across)*Math.min(1,end*1.45);
+      letFall(tile.track,tile.fall,i,now,tallGive);
       tile.track.setXYZ(i,bend*Math.cos(angle),bend*Math.sin(angle),now);
       tile.track.needsUpdate=true;
     });
   }
 
-  press(p:T.Vector3,vx:number,vz:number,r:number,weight:number,now:number){
+  // A `shock` runs out over the ground from something heavy.
+  press(p:T.Vector3,vx:number,vz:number,r:number,weight:number,now:number,shock=0){
     const speed=Math.hypot(vx,vz);
     const drift=Math.min(.73,.19*speed)/Math.max(.01,speed);
     let contact=0;
@@ -271,13 +277,14 @@ export class MeadowGrid {
       const amount=Math.min(.985,weight*(1-smooth(d2/(r*r),.08,1)));
       // Trailing contacts must not pull an already flattened stalk upright.
       const was=Math.hypot(track.getX(i),track.getY(i));
-      const flat=was*(1-smooth(now-track.getZ(i),.4,2.1+5.8*was));
+      const flat=was*risen(was,now-track.getZ(i));
       const height=Math.min(track.getW(i),tile.plant.getZ(i));
       contact+=(1-d2/(r*r))*smooth(height,.19,.96)*(1-.78*flat);
       if(amount<flat)return;
       const radial=(1-.65*drift*speed)/Math.max(.005,Math.sqrt(d2));
       const x=dx*radial+vx*drift,z=dz*radial+vz*drift;
       const scale=amount/Math.max(.001,Math.hypot(x,z));
+      letFall(track,tile.fall,i,now,tallGive,shock,Math.sqrt(d2),tile.plant.getW(i));
       track.setXYZ(i,x*scale,z*scale,now);
       track.needsUpdate=true;
     });
@@ -339,7 +346,7 @@ export class MeadowGrid {
       const {track,plant}=tile;
       const before=Math.min(plant.getZ(i),track.getW(i));
       const bend=Math.hypot(track.getX(i),track.getY(i));
-      const flat=bend*(1-smooth(now-track.getZ(i),.4,2.1+5.8*bend));
+      const flat=bend*risen(bend,now-track.getZ(i));
       const height=Math.max(.075,y/Math.sqrt(1-flat*flat));
       if(height>=before)return;
       // A grazing contact may remove just a few fibres before this

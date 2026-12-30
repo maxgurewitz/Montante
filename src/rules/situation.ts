@@ -1,8 +1,8 @@
-import type { Vector3 } from "three";
+import { MathUtils, type Vector3 } from "three";
 import { greatsword, swordPoint } from "../greatsword";
 import { bestiary } from "../bestiary";
-import { lungeStance, shortestDive } from "../slashSteps";
-import { directionalAttack, type Situation } from "../wheelingStroke";
+import { closestDive, lungeStance, shortestDive } from "../slashSteps";
+import type { Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { bossesSeen } from "./companionSenses";
@@ -37,6 +37,12 @@ const pointReach = 3.3, longestLunge = 2.2;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
 const overheadReach = 3.35, longestDive = 1.4, stepAway = 4.5;
+// How far off to the side they are still the answer. Near by, where any cut gets
+// there, only close to straight ahead. Further off that widens, until they are
+// the only ones that reach.
+const slimmest = MathUtils.degToRad(7.5), slim = MathUtils.degToRad(45), widest = MathUtils.degToRad(75);
+const straightWithin = (gap: number) => gap < stepAway ? MathUtils.mapLinear(Math.max(gap, sureReach), sureReach, stepAway, slimmest, slim)
+  : Math.min(widest, MathUtils.mapLinear(gap, stepAway, sureReach + longestStep, slim, widest));
 // A grafted point moves all of this further out. The steps stay as long. An
 // ordinary cut slopes down, so not all of the extra length goes forward.
 const graft = .81 * (swordPoint.tip - greatsword.tip);
@@ -122,8 +128,8 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const extra = extraReach(f), sure = sureReach + extra, step = stepAway + extra;
   // The spin is kept for a crowd.
   const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), crowdRoom + extra);
-  // Straight ahead, where the usual cut is the falling one.
-  const straight = !!Study.straight[arena] && !!target?.alone && directionalAttack(facing, toward) === "falling";
+  const aside = Math.abs(turnTo(facing, toward));
+  const straight = !!Study.straight[arena] && !!target?.alone && aside < straightWithin(target.gap - extra);
   const situation: Situation =
     target?.open && gap <= sure ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
@@ -131,11 +137,27 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
     : straight && target!.gap > sure && target!.gap <= step ? "near"
     : straight && target!.gap > step && gap < pointReach + longestLunge + extra ? "lone"
     : gap > sure && gap < sure + longestStep ? "far"
-    : Math.abs(turnTo(facing, toward)) > 1 ? "across"
+    : aside > 1 && crowded ? "across"
     : target?.beside ? "beside"
     : target?.boss && target.height > overhead ? "raised"
+    : straight && target!.gap <= sure ? "near"
     : "plain";
   return { situation, high, crowded };
+}
+// Which way the target of a straight strike lies: whoever is closest to the
+// line of the aim, not whoever is nearest.
+export function targetAlong(f: Entity, toward: number, within: number): { x: number; z: number } | undefined {
+  const at = Position.at(f), limit = farthest + extraReach(f);
+  const off = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z)));
+  let best = within, found: { x: number; z: number } | undefined;
+  const consider = (p: { x: number; z: number }) => { if (off(p) < best) { best = off(p); found = p; } };
+  for (const e of living.enemies) if (Math.hypot(Position.x[e] - at.x, Position.z[e] - at.z) < limit) consider(Position.at(e));
+  // A boss gives its nearest part, so ask close to the line first.
+  for (const share of [.25, .5, 1]) {
+    const part = bossAimPoint(at, limit, p => off(p) < share * within);
+    if (part) { consider(part); break; }
+  }
+  return found;
 }
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
@@ -143,7 +165,10 @@ export function stepNeeded(f: Entity, toward: number) {
 }
 export function diveNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
-  return Math.min(longestDive, Math.max(shortestDive, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - overheadReach + .3));
+  const gap = (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f);
+  // Someone within reach gets no more than the step of an ordinary cut.
+  if (gap < sureReach) return MathUtils.lerp(closestDive, shortestDive, MathUtils.clamp(gap - sureReach + 1, 0, 1));
+  return Math.min(longestDive, Math.max(shortestDive, gap - overheadReach + .3));
 }
 export function lungeNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);

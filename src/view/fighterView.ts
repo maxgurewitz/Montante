@@ -14,7 +14,7 @@ import { GroundDirt } from "../groundDirt";
 import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
-import { RidingCape } from "../ridingCape";
+import { type Crest, RidingCape } from "../ridingCape";
 import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
@@ -106,6 +106,13 @@ export class FighterView {
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
   private cape?: RidingCape;
+  // With a crest on the back of it, which a fixture can try on them: the sun
+  // on black and crimson, and the moon on green and amber.
+  private crest?: Crest;
+  embroider(on: boolean) {
+    this.crest = on ? this.livery === "bone" ? "moon" : "sun" : undefined;
+    this.cape?.embroider(this.crest);
+  }
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
@@ -226,6 +233,7 @@ export class FighterView {
       this.cape = new RidingCape(figure);
       const parts = [this.cape.mesh, ...this.cape.trimmings];
       dressCape(parts, this.livery);
+      this.cape.embroider(this.crest);
       for (const part of parts) healing.bind(part);
     }
     figure.wearCape(on ? this.cape : undefined);
@@ -427,7 +435,7 @@ export class FighterView {
   landed(travel: T.Vector2) {
     const { stage, dirt, clock, at } = this, { ponds, sound, footprints } = stage;
     for (const [i, boot] of dirt.boots.entries()) footprints.plant(boot, i === 1, clock, 1);
-    stage.press(at, 0, 0, 1.28, 1.14);
+    stage.press(at, 0, 0, 1.28, 1.14, 1);
     const contact = dirt.land(travel.x, travel.y);
     if (ponds?.impact(contact, 1.24, .73)) sound.splash(contact, 1.23);
     else sound.landed(contact, Math.min(1, travel.length() / 12));
@@ -462,7 +470,7 @@ export class FighterView {
     const { stage, clock } = this, { ponds, sound, footprints } = stage;
     footprints.slam(tip, this.tip, clock, radius);
     stage.shed(at, Math.max(1.6, radius), 1);
-    stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
+    stage.press(at, 0, 0, Math.max(1.6, radius), 1.24, 1.6);
     if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
     this.dirt.slam(at, reach);
     sound.slam(at, radius);

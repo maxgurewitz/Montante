@@ -60,6 +60,20 @@ class Piece:
         bars = [" ".join(stretch(token) for token in b.split()) for b in music.split("|")]
         self.line(part, bar, " | ".join(bars), power, art, octave)
 
+    # Open the piece before a bar, and lay new bars in the gap.
+    def insert(self, bar, beats, shaping):
+        steps, added = np.diff(self.grid), np.diff(Piece(beats, {}, [], {}, -1, 1).grid)
+        self.grid = np.r_[0, np.cumsum(np.r_[steps[: bar * 12], added, steps[bar * 12 :]])].tolist()
+        more = len(beats)
+        for n in self.notes:
+            assert n.at >= bar * 6 or n.at + n.length <= bar * 6 + 1e-6, n
+            n.at += more * 6 if n.at >= bar * 6 else 0
+        self.offsets = {(part, t + more * 6 * (t >= bar * 6)): v for (part, t), v in self.offsets.items()}
+        self.crest += more * 6 if self.crest >= bar * 6 else 0
+        before, after = [s for s in self.shaping if s[0] < bar], [(b + more, v) for b, v in self.shaping if b >= bar]
+        self.shaping = before + [(bar + b, v) for b, v in shaping] + after
+        self.bars += more
+
     # One pitch for each desk in every bar. After a slash the harmony moves
     # with the second half. A dash keeps a desk silent.
     def chords(self, desks, bar, harmony, times, length, power, art="portato"):
@@ -110,6 +124,7 @@ class Piece:
             track.append((at, i, left, right))
             dry[i : i + len(left), 0] += left
             dry[i : i + len(right), 1] += right
+        choir = None
         if self.choir:
             # They stand in front, where the hall blurs their words less.
             choir = self.choir.perform(self.seconds, len(dry))
@@ -122,4 +137,4 @@ class Piece:
         mix = mix[round(0.16 * SR) :]
         mix[-SR:] *= np.linspace(1, 0, SR)[:, None] ** 1.5
         level = 10 ** (self.level / 20)
-        return mix * level, track, envelope, trim * level
+        return mix * level, track, envelope, trim * level, choir

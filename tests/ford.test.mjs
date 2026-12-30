@@ -8,7 +8,7 @@ const periods=JSON.parse(await readFile(new URL("../src/ford/periods.json",impor
 const links=JSON.parse(await readFile(new URL("../src/ford/links.json",import.meta.url)));
 const rules=await openRules();
 after(()=>rules.close());
-const {FordScore,fieldMusic}=await rules.load("/src/ford.ts");
+const {FordScore,bossMusic,fieldMusic}=await rules.load("/src/ford.ts");
 const {entranceSeconds}=await rules.load("/src/fordTiming.ts");
 const sameSample=(a,b)=>assert.ok(Math.abs(a-b)<1/32000, a+" vs "+b);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -470,5 +470,32 @@ test("a fallen boss hands over to the first wave of the season that follows",asy
     if(season!=="summer")assert.ok(!loaded.includes("dawn"));
     tick(3); score.follow(opening,false,opening); await flush(); tick(3.1);
     assert.equal(sounds.at(-1).cue,opening);
+  }
+});
+
+test("each boss has its own battle, ready before it has walked in, and hands over to the victory",async()=>{
+  const bossPeriods={battle:periods.battle,...JSON.parse(await readFile(new URL("../src/ford/bosses/periods.json",import.meta.url)))};
+  const bossLinks={battle:links.battle,...JSON.parse(await readFile(new URL("../src/ford/bosses/links.json",import.meta.url)))};
+  assert.deepEqual(Object.values(bossMusic).sort(),Object.keys(bossPeriods).sort());
+  for(const cue of Object.values(bossMusic)){
+    const loaded=[], {score,sounds,tick}=rig(async key=>{loaded.push(key);return {cue:key};});
+    // Which boss it will be can become known late.
+    score.follow("approach"); await flush(); tick(0);
+    score.follow("approach",false,"dawn",cue); await flush();
+    assert.ok(loaded.includes(cue));
+    score.follow(cue,false,"dawn",cue); await flush(); tick(5.1);
+    const battle=sounds.at(-1);
+    assert.equal(battle.cue,cue);
+    sameSample(battle.when,entranceSeconds);
+    // It goes on for as long as the boss lives.
+    const again=battle.when+bossPeriods[cue];
+    tick(battle.when+1); await flush(); tick(again-.5); tick(again+.1);
+    assert.equal(sounds.at(-1).cue,cue);
+    sameSample(sounds.at(-1).when,again);
+    const [cut,offset,duration]=bossLinks[cue][1];
+    score.follow("victory",false,"dawn",cue); await flush(); tick(again+cut-.1);
+    const [bridge,victory]=sounds.slice(-2);
+    assert.deepEqual([bridge.cue,bridge.offset,victory.cue],[cue+"-links",offset,"victory"]);
+    sameSample(victory.when,again+cut+duration);
   }
 });

@@ -1,12 +1,13 @@
-"""The Ford · voices. A choir for three of the songs, on trial with either set of instruments."""
+"""The Ford · voices. Choirs for seven of the songs."""
 
 import copy
-import sys
 
+import autumn
 import bosses
 import dress
+import spring
 import winter
-from choir import Choir, guard, hall, storm
+from choir import Choir, guard, hall, mountain, steppe, storm, village, water
 
 
 def blizzard(piece):
@@ -82,28 +83,103 @@ def polonaise(piece):
 # their last words are the ones they came in with.
 def mazurka(piece):
     p = copy.deepcopy(piece)
-    c = p.choir = Choir(hall, seed=47, level=1.5)
-    c.sing(8, "dance", .34, S="A4:2 A4:2 A4:2 | B4:5 - | Bb4:2 Bb4:2 Bb4:2 | C#5:4 -:2", A="F4:2 F4:2 F4:2 | F4:5 - | G4:2 G4:2 G4:2 | G4:4 -:2")
-    c.sing(12, "dance", .345, S="D5:2 D5:2 D5:2 | C#5:5 - | D5:2 A4:2 C#5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | F4:4 -:2")
+    c = p.choir = Choir(hall, seed=47, level=6)
+    c.sing(8, "dance", .44, S="A4:2 A4:2 A4:2 | B4:5 - | Bb4:2 Bb4:2 Bb4:2 | C#5:4 -:2", A="F4:2 F4:2 F4:2 | F4:5 - | G4:2 G4:2 G4:2 | G4:4 -:2")
+    c.sing(12, "dance", .48, S="D5:2 D5:2 D5:2 | C#5:5 - | D5:2 A4:2 C#5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | F4:4 -:2")
     # For eight bars they are alive, and the men are with them.
-    c.sing(16, "lamps", .46, S="D5:2 D5:2 Bb4:2 | C5:4 -:2 | Bb4:2 Bb4:2 Eb5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | F#4:4 -:2 | G4:2 G4:2 G4:2 | F#4:4 -:2",
-        T="D4:2 D4:2 D4:2 | A3:4 -:2 | Bb3:2 Bb3:2 Bb3:2 | A3:4 -:2", B="G3:2 G3:2 G3:2 | F#3:4 -:2 | Eb3:2 Eb3:2 Eb3:2 | D3:4 -:2")
-    c.sing(20, "lamps", .54, S="Eb5:2 Eb5:2 C5:2 | D5:4 -:2 | Bb4:2 C#5:2 Bb4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | F4:4 -:2 | E4:2 G4:2 G4:2 | E4:4 -:2",
-        T="C4:2 C4:2 C4:2 | Bb3:4 -:2 | Bb3:2 E4:2 E4:2 | C#4:4 -:2", B="C3:2 C3:2 C3:2 | Bb2:4 -:2 | E3:2 E3:2 E3:2 | A2:4 -:2")
-    c.sing(24, "dance", .32, S="Bb4:2 Bb4:2 Bb4:2 | A4:5 - | A4:2 A4:2 A4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | D4:4 -:2")
+    c.sing(16, "lamps", .66, S="D5:2 D5:2 Bb4:2 | C5:4 -:2 | Bb4:2 Bb4:2 Eb5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | F#4:4 -:2 | G4:2 G4:2 G4:2 | F#4:4 -:2")
+    c.sing(16, "lamps", .52, T="D4:2 D4:2 D4:2 | A3:4 -:2 | Bb3:2 Bb3:2 Bb3:2 | A3:4 -:2", B="G3:2 G3:2 G3:2 | F#3:4 -:2 | Eb3:2 Eb3:2 Eb3:2 | D3:4 -:2")
+    c.sing(20, "lamps", .69, S="Eb5:2 Eb5:2 C5:2 | D5:4 -:2 | Bb4:2 C#5:2 Bb4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | F4:4 -:2 | E4:2 G4:2 G4:2 | E4:4 -:2")
+    c.sing(20, "lamps", .57, T="C4:2 C4:2 C4:2 | Bb3:4 -:2 | Bb3:2 E4:2 E4:2 | C#4:4 -:2", B="C3:2 C3:2 C3:2 | Bb2:4 -:2 | E3:2 E3:2 E3:2 | A2:4 -:2")
+    c.sing(24, "dance", .46, S="Bb4:2 Bb4:2 Bb4:2 | A4:5 - | A4:2 A4:2 A4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | D4:4 -:2")
+    # The violins shimmer on the very notes the women sing, and would hide them.
+    p.seat(8, 16, vn=-9, solo=-2, fl=-5, hn=-2, ob=-2)
+    p.seat(16, 24, vn=-2, fl=-3, cl=-3, hn=-2, v2=-2)
     return p
 
 
-pieces = {}
-for name, sing, old, level in (("blizzard", blizzard, winter.blizzard, 1.1), ("polonaise", polonaise, bosses.polonaise, .5), ("mazurka", mazurka, winter.mazurka, 0)):
-    pieces[name] = sing(dress.pieces[name])
-    other = pieces[f"{name}-old"] = sing(old)
-    other.exits = ""
-    other.level += level
+# Men of the mountains, on their best behavior. When the mask slips, one group is
+# caught holding the wrong note while the rest have already shut their mouths. In
+# the stampede the basses break into the song of its hunger just before that.
+def goral(piece):
+    p = copy.deepcopy(piece)
+    p.level -= .5
+    c = p.choir = Choir(mountain, seed=53, level=5)
 
-if __name__ == "__main__":
-    from year import write
+    # `caught` is the last note of the few who don't stop in time.
+    def men(bar, text, power, T, B, caught, unsung=0):
+        c.sing(bar, text, power, unsung, T=T + ":1 -:2", B=B + ":1 -:2")
+        c.sing(bar, text, power * .85, unsung, T=T.rsplit(" ", 1)[0] + f" {caught}:1.5 -:1.5")
 
-    for name in ("blizzard", "polonaise", "mazurka"):
-        print(f"{name}:", *pieces[name].choir.words(), sep="\n  ")
-    write(pieces, "ford/sung", sys.argv[1:])
+    first = "F#4:1.5 F#4:1.5 F#4:1.5 D4:1.5 | E4:1.5 C#4:1.5 D4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4"
+    below = "D4:1.5 D4:1.5 D4:1.5 A3:1.5 | B3:1.5 A3:1.5 A3:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3"
+    second = "F#4:1.5 F#4:1.5 F#4:1.5 F#4:1.5 | E4:1.5 E4:1.5 F#4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4"
+    under = "D4:1.5 D4:1.5 D4:1.5 D4:1.5 | B3:1.5 B3:1.5 D4:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3"
+    men(4, "dance", .64, first, below, "G#4")
+    men(8, "dance", .68, second, under, "Eb4")
+    men(12, "hunger", .72, "D4:3 F4:3 | F4:1.5 E4:1.5 F4:2.5 -:.5 | E4:3 G4:3 | F4:1.5 E4:1.5 F4", "D3:3 D3:3 | D3:1.5 D3:1.5 D3:2.5 -:.5 | C3:3 C3:3 | F3:1.5 C3:1.5 F3", "F#4")
+    men(16, "hunger", .76, "F4:3 F4:3 | G4:1.5 F4:1.5 G4:2.5 -:.5 | E4:3 E4:3 | D4:1.5 A3:1.5 D4", "D3:3 D3:3 | G3:1.5 D3:1.5 G3:2.5 -:.5 | A2:3 A2:3 | D3:1.5 A2:1.5 D3", "Eb4")
+    # Something is coming.
+    c.sing(23, "coming", .5, T="A3:1.5 A3:1.5 C#4:1.5 E4:1.5", B="A2:1.5 A2:1.5 A2:1.5 A2:1.5")
+    for bar, line, low, caught in ((24, first, below, "Eb4"), (28, second, under, "Eb4")):
+        # The first seven syllables are as they should be.
+        c.sing(bar, "dance", .84, T=line + ":1 -:2")
+        c.sing(bar, "dance", .84, 7, B=" | ".join(low.split(" | ")[:2]))
+        c.sing(bar + 2, "maw", .86, B="F4:3 D4:3 | F4:1.5 E4:1.5 F4:1.5 -:1.5")
+        c.sing(bar + 3, "dance", .7, T=f"-:3 {caught}:1.5 -:1.5")
+    men(32, "teeth", .86, "D4:1.5 D4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4:3 | F#4:1.5 F#4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4",
+        "D4:1.5 D4:1.5 D4:3 | B3:1.5 B3:1.5 E4:3 | A3:1.5 A3:1.5 D4:3 | B3:1.5 B3:1.5 B3", "G4")
+    men(36, "teeth", .9, "F4:1.5 F4:1.5 F4:3 | G4:1.5 G4:1.5 G4:3 | E4:1.5 E4:1.5 G4:3 | E4:1.5 E4:1.5 G4",
+        "D4:1.5 D4:1.5 D4:3 | D4:1.5 D4:1.5 D4:3 | C#4:1.5 C#4:1.5 A3:3 | C#4:1.5 C#4:1.5 C#4", "G#4")
+    return p
+
+
+# The women of the village sing the bride out of the house, and the men agree.
+def wedding(piece):
+    p = copy.deepcopy(piece)
+    c = p.choir = Choir(village, seed=59, level=7.5)
+    c.sing(8, "bride", .56, S="B4:3 A4 G4:2 | D4:2 B4:2 B4:2 | C5:3 B4 A4:2 | D4:2 A4:2 A4:2", A="G4:3 F#4 D4:2 | B3:2 G4:2 G4:2 | A4:3 G4 F#4:2 | D4:2 F#4:2 F#4:2")
+    for bar, T, B in ((9, "-:2 D4:2 B3:2", "-:2 G3:2 G3:2"), (11, "-:2 C4:2 A3:2", "-:2 D3:2 F#3:2")):
+        c.sing(bar, "yes", .5, T=T, B=B)
+    turn = {"S": "B4:3 A4 B4:2 | D5:2 E5:2 C5:2 | A4:2 C5:2 A4:2 | G4:4 -:2", "A": "G4:3 F#4 G4:2 | G4:2 G4:2 E4:2 | F#4:2 A4:2 F#4:2 | D4:4 -:2"}
+    c.sing(12, "village", .6, **turn)
+    # Her mother and her aunts, in the doorway.
+    c.sing(16, "door", .46, S="G4:3 F#4 E4:2 | E4:4 -:2 | A4:3 G4 F#4:2 | F#4:4 -:2", A="B3:3 B3 B3:2 | B3:4 -:2 | B3:3 B3 B3:2 | B3:4 -:2")
+    c.sing(24, "village", .7, **turn, T="D4:3 D4 D4:2 | D4:2 E4:2 E4:2 | D4:2 C4:2 C4:2 | B3:4 -:2", B="G3:3 D3 G3:2 | G3:2 C3:2 C3:2 | D3:2 D3:2 D3:2 | G3:4 -:2")
+    p.seat(8, 16, v2=-5, hn=-3, vn=-2.5, cl=-3, fl=-2)
+    p.seat(16, 20, solo=-1.5)
+    p.seat(24, 28, ob=-5, cl=-5, vn=-1.5, tr=-1.5, hn=-1.5)
+    return p
+
+
+# The voices come up as the water does, the lowest first.
+def flood(piece):
+    p = copy.deepcopy(piece)
+    c = p.choir = Choir(water, seed=61, level=3, swell=.4)
+    c.sing(12, "rise", .6, B="Bb2:3 D3:3 | D3:3 G3:3 | G3:3 Bb3:3 | A3:3 C#4:2.5 -:.5")
+    c.sing(13, "rise", .6, T="G3:3 Bb3:3 | Bb3:3 Eb4:3 | E4:3 E4:2.5 -:.5")
+    c.sing(14, "rise", .61, A="Eb4:3 G4:3 | G4:3 G4:2.5 -:.5")
+    c.sing(15, "rise", .66, S="C#5:3 E5:2.5 -:.5")
+    c.sing(16, "spate", .63, S="F5:3 D5:3 | F5:2 D5 Bb4:3 | G5:3 D5:3 | A4:3 E5:2.5 -:.5", A="A4:3 A4:3 | F4:2 F4 F4:3 | Bb4:3 Bb4:3 | E4:3 G4:2.5 -:.5",
+        T="D4:3 F4:3 | D4:2 D4 D4:3 | D4:3 D4:3 | C#4:3 C#4:2.5 -:.5", B="D3:3 D3:3 | Bb2:2 Bb2 D3:3 | G3:3 G3:3 | A2:3 A3:2.5 -:.5")
+    c.sing(20, "crest", .67, S="F5:3 F5:3 | D5:3 F5:3 | E5:3 G5:3 | E5:3 E5:2 C#5:1", A="A4:3 A4:3 | Bb4:3 Bb4:3 | Bb4:3 Bb4:3 | A4:3 G4:2 G4:1",
+        T="D4:3 D4:3 | D4:3 F4:3 | G4:3 E4:3 | C#4:3 C#4:2 C#4:1", B="F3:3 F3:3 | Bb2:3 Bb2:3 | E3:3 E3:3 | A2:3 A2:2 A2:1")
+    # It goes down again, and takes them with it.
+    c.sing(24, "ebb", .5, A="F4:3 F4:2.5 -:.5 | D4:3 G4:2.5 -:.5 | E4:3 E4:2.5 -:.5 | D4:5 -", T="A3:3 A3:2.5 -:.5 | Bb3:3 Bb3:2.5 -:.5 | A3:3 A3:2.5 -:.5 | A3:5 -")
+    p.seat(16, 24, tr=-2.5, ob=-4, v2=-2)
+    return p
+
+
+# A few old men, who know how this one goes. While the others dance they are silent.
+def dumka(piece):
+    p = copy.deepcopy(piece)
+    c = p.choir = Choir(steppe, seed=67, level=4, swell=.25)
+    c.sing(4, "lament", .4, T="A3:3 G3 F3:2 | E3:2 G3:2 Bb3:2 | C#4:2 E4:2 C#4:2 | D4:4 -:2", B="F3:3 E3 C3:2 | C3:2 C3:2 C3:2 | A2:2 A2:2 A2:2 | D3:4 -:2")
+    c.sing(16, "wait", .36, T="C#4:4 -:2 | A3:4 -:2", B="A2:4 -:2 | A2:4 -:2")
+    c.sing(18, "lament", .5, T="A3:3 A3 A3:2 | Bb3:2 Bb3:2 D4:2 | C#4:2 E4:2 C#4:2 | D4:4 -:2", B="D3:3 D3 D3:2 | G3:2 G3:2 D3:2 | A2:2 A2:2 A2:2 | D3:4 -:2")
+    return p
+
+
+pieces = {name: sing(dress.pieces.get(name) or piece) for name, sing, piece in (
+    ("blizzard", blizzard, winter.blizzard), ("polonaise", polonaise, bosses.polonaise), ("mazurka", mazurka, winter.mazurka),
+    ("goral", goral, bosses.goral), ("wedding", wedding, spring.wedding), ("flood", flood, spring.flood), ("dumka", dumka, autumn.dumka))}
