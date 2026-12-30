@@ -58,7 +58,40 @@ test("he sits in the clearing, gets up, and cries before he attacks", () => {
   assert.ok(Math.abs(r.cyclopsHealth() - 44.8) < 1e-6);
 });
 
-test("he only comes in his own fixture", () => {
+test("in a run he is the third boss, and leaps in on the beat of the music", async () => {
+  const { entranceSeconds } = await r.load("/src/fordTiming.ts");
+  for (const seed of [5, 6, 7, 8]) {
+    new r.Game().enter();
+    heard = [];
+    r.setInputs([r.idle()]);
+    r.layRun({ players: 1, seed });
+    r.listen((name, args) => { heard.push([name, ...args.map(a => a?.isVector3 ? a.clone() : a)]); });
+    r.resume({ version: 1, seed, wave: 15, stage: "fight", health: 100, kills: 0, owned: [], defeated: ["chimera", "centipede"], lastBoss: "centipede" });
+    assert.ok(r.cyclopsLives() && !r.chimeraLives() && !r.centipedeLives());
+    const f = r.fighterAt(0), away = () => Math.hypot(r.Position.x[r.cyclops] - r.Position.x[f], r.Position.z[r.cyclops] - r.Position.z[f]);
+    assert.ok(away() > 20, "out of sight");
+    // He is heard before he is seen, and hurts nobody.
+    play(4);
+    assert.ok(cues("cyclopsStep").length >= 4);
+    let landed = 0, t = 4;
+    for (; r.cyclopsWaking() && t < 20; t += 1 / 60) {
+      if (!landed && cues("cyclopsImpact").length) landed = t;
+      r.advance([r.idle()]);
+    }
+    assert.equal(cues("cyclopsImpact")[0][1], "landing");
+    assert.ok(away() > 6 && away() < 9.5, `seed ${seed}: ${away()} m away`);
+    assert.ok(Math.abs(t - entranceSeconds) < .1, `${t} s`);
+    assert.ok(cues("cyclopsVoice").some(([, cue]) => cue === "cry"));
+    assert.equal(lost(f), 0);
+    assert.equal(state(), "roam");
+    // From then on his leaps are meant.
+    attack("jump", f);
+    play(total("jump") + .1);
+    assert.ok(lost(f) > 0);
+  }
+});
+
+test("the other fixtures keep their own boss", () => {
   for (const fixture of ["chimera", "centipede"]) {
     lay({ fixture });
     assert.ok(!r.cyclopsIn(), fixture);
