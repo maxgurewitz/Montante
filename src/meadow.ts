@@ -122,7 +122,7 @@ class MeadowTile {
       this.shelter.setXYZW(count,sample(cell+1,u,v),sample(cell+stride,u,v),
         sample(cell-1,u,v),sample(cell-stride,u,v));
       const spike=flowers && phase*17.3%1<.80*flowering(seed,px,pz);
-      paintFlower(this.bloom,count,spike ? flowerColor(seed,px,pz,phase*57.1%1,tint) : tint.setRGB(0,0,0),Number(spike));
+      paintFlower(this.bloom,count,spike ? flowerColor(seed,px,pz,phase*57.1%1,true,tint) : tint.setRGB(0,0,0),Number(spike));
       count++;
     }
     this.geometry.instanceCount=count;

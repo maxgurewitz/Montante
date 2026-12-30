@@ -24,11 +24,27 @@ test("flowers stand in drifts that leave much of the grass green, and none is re
   for (const seed of [1, 7189, -40]) {
     let bare = 0, full = 0, n = 0;
     for (let x = -150; x < 150; x += 3) for (let z = -150; z < 150; z += 3) {
-      const thick = B.flowering(seed, x, z), { r, g, b } = B.flowerColor(seed, x, z, (n * .618) % 1, new Color());
+      const thick = B.flowering(seed, x, z), { r, g, b } = B.flowerColor(seed, x, z, (n * .618) % 1, n % 2 === 0, new Color());
       n++; bare += thick < .1; full += thick > .7;
-      assert.ok(!(r > .1 && b < .35 * r && g < .4 * r), `red at ${x}, ${z}`);
+      assert.ok(!(r > .1 && b < .35 * r && g < .26 * r), `red at ${x}, ${z}`);
     }
     assert.ok(bare / n > .25 && full / n > .2, `${bare / n} bare, ${full / n} full`);
+  }
+});
+
+test("any view of a field in flower shows many colors", () => {
+  const hue = new Color(), hsl = {};
+  for (const seed of [2, 7189, -40]) for (const tall of [false, true]) for (let k = 0; k < 40; k++) {
+    const cx = 37 * k - 700, cz = 53 * k - 900, counts = new Map();
+    let n = 0;
+    for (let x = -6; x < 6; x += .4) for (let z = -5; z < 5; z += .4) {
+      B.flowerColor(seed, cx + x, cz + z, (++n * .618) % 1, tall, hue).getHSL(hsl);
+      const name = hsl.s < .35 ? "pale" : Math.round(hsl.h * 10) % 10;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const seen = [...counts.values()].filter(c => c > .03 * n);
+    assert.ok(seen.length >= 3, `${seen.length} colors at ${cx}, ${cz}`);
+    assert.ok(Math.max(...seen) < .75 * n);
   }
 });
 

@@ -173,8 +173,8 @@ class LawnTile {
       this.shelter.setXYZW(count, mix(thick, c + 1, s, t), mix(thick, c + stride, s, t), mix(thick, c - 1, s, t), mix(thick, c - stride, s, t));
       if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
       // Its phase picks, so that the grass itself stands as in every season.
-      const pick = phase * 23.17 % 1, blooms = dress.flowers && pick < .72 * flowering(seed, px, pz);
-      paintFlower(this.bloom, count, blooms ? flowerColor(seed, px, pz, phase * 51.7 % 1, tint) : tint.setRGB(0, 0, 0), blooms ? .62 + .38 * growth : 0);
+      const pick = phase * 23.17 % 1, blooms = dress.flowers && pick < .84 * flowering(seed, px, pz);
+      paintFlower(this.bloom, count, blooms ? flowerColor(seed, px, pz, phase * 51.7 % 1, false, tint) : tint.setRGB(0, 0, 0), blooms ? .62 + .38 * growth : 0);
       count++;
     }
     this.bloom.needsUpdate = true;
@@ -409,7 +409,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       if(head) {
         float open=bloom.a*yearLook.x*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
-        p+=(u*position.x+v*position.y)*open*(.034+.020*own)*coverage+vec3(0.,.014,0.);
+        p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(1.+.22*yearLook.y)*coverage;
       p.y+=modelMatrix[3].y;
       if(liftOpening.w>0. && distance(root,liftOpening.xy)<liftOpening.z){

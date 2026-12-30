@@ -3,12 +3,27 @@ import { daylightShader, dayNight } from "./dayNight";
 import { noise } from "./soil";
 import { groundY } from "./world";
 
-// The flowers of spring. The seed divides the land into drifts, each with one
-// main colour and an accent, and leaves about half of the grass without any.
-// None of them is red, which belongs to blood.
-const violet = [.19, .055, .42], blue = [.050, .090, .42], pink = [.40, .060, .21], yellow = [.62, .37, .035], white = [.60, .58, .50];
-const drifts = [[violet, yellow], [pink, white], [blue, white], [yellow, violet], [white, blue], [violet, pink]];
-const across = 15;
+// The flowers of spring, after the fields of the Sierra Nevada: poppies, lupine
+// and goldfields from the foothills, shooting stars, penstemon and mule's ears
+// from the high meadows. The colors are linear. Paintbrush is coral here and
+// nothing is scarlet, because red belongs to blood.
+const flora = {
+  poppy: [.74, .245, .012], goldfields: [.72, .46, .025], creamCups: [.66, .60, .36], babyBlueEyes: [.150, .300, .620], owlsClover: [.36, .085, .34],
+  shootingStar: [.50, .085, .27], aster: [.32, .22, .54], skyLupine: [.075, .105, .47], yarrow: [.62, .61, .55],
+  lupine: [.150, .075, .44], penstemon: [.035, .070, .40], larkspur: [.24, .050, .40], mulesEars: [.68, .40, .022], alpineLily: [.72, .25, .025],
+  paintbrush: [.62, .185, .085], fireweed: [.44, .070, .26], cornLily: [.58, .60, .46],
+} as const;
+type Species = keyof typeof flora;
+// What grows together, the commonest first: in the short grass, and in the tall.
+const fields: readonly (readonly [short: readonly Species[], tall: readonly Species[]])[] = [
+  [["poppy", "skyLupine", "goldfields", "creamCups", "owlsClover"], ["lupine", "alpineLily", "mulesEars", "cornLily", "larkspur"]],
+  [["babyBlueEyes", "goldfields", "aster", "yarrow", "poppy"], ["penstemon", "mulesEars", "larkspur", "paintbrush", "cornLily"]],
+  [["shootingStar", "aster", "creamCups", "skyLupine", "goldfields"], ["paintbrush", "lupine", "fireweed", "mulesEars", "penstemon"]],
+  [["goldfields", "owlsClover", "babyBlueEyes", "poppy", "yarrow"], ["mulesEars", "penstemon", "alpineLily", "larkspur", "cornLily"]],
+  [["skyLupine", "poppy", "yarrow", "shootingStar", "goldfields"], ["larkspur", "alpineLily", "cornLily", "lupine", "mulesEars"]],
+  [["owlsClover", "creamCups", "poppy", "babyBlueEyes", "aster"], ["lupine", "paintbrush", "mulesEars", "penstemon", "fireweed"]],
+];
+const share = [.34, .60, .78, .90, 1], across = 10;
 const hash = (i: number, j: number, seed: number) => {
   let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ Math.imul(seed, 0x9e3779b1);
   h = Math.imul(h ^ h >>> 15, 0x85ebca6b);
@@ -19,17 +34,29 @@ const hash = (i: number, j: number, seed: number) => {
 export function flowering(seed: number, x: number, z: number) {
   return T.MathUtils.smoothstep(.86 * noise(x * .095, z * .095, seed + 5101) + .14 * noise(x * .7, z * .7, seed + 5209), .47, .62);
 }
-// The colour of the one that `chance` picks here, from 0 to 1 each.
-export function flowerColor(seed: number, x: number, z: number, chance: number, out: T.Color) {
-  // Ragged borders, so that no drift ends in a line.
-  const px = (x + 5 * noise(x * .5, z * .5, seed + 77)) / across, pz = (z + 5 * noise(x * .5, z * .5, seed + 78)) / across;
-  let nearest = Infinity, own = 0;
-  for (let j = Math.floor(pz) - 1; j <= Math.floor(pz) + 1; j++) for (let i = Math.floor(px) - 1; i <= Math.floor(px) + 1; i++) {
-    const d = (i + hash(i, j, seed) - px) ** 2 + (j + hash(i, j, seed + 1) - pz) ** 2;
-    if (d < nearest) { nearest = d; own = hash(i, j, seed + 2); }
+// The color of the one that `chance` picks here, from 0 to 1 each. Each kind
+// keeps to clumps, with a few of the others scattered among them.
+export function flowerColor(seed: number, x: number, z: number, chance: number, tall: boolean, out: T.Color) {
+  // Ragged borders, so that no field ends in a line.
+  const [i, j] = cellAt((x + 5 * noise(x * .5, z * .5, seed + 77)) / across, (z + 5 * noise(x * .5, z * .5, seed + 78)) / across, seed);
+  // Counted off this way, no two neighbors are alike.
+  const kinds = fields[(((i + 2 * j + seed) % fields.length) + fields.length) % fields.length][Number(tall)];
+  // Small flowers need more of their own kind around them to show from afar.
+  const clump = tall ? 1.6 : 2.5, stray = tall ? .28 : .14;
+  const [u, v] = cellAt(x / clump + .5 * noise(x * 1.3, z * 1.3, seed + 79), z / clump + .5 * noise(x * 1.3, z * 1.3, seed + 80), seed + 11);
+  const pick = chance < stray ? chance / stray : hash(u, v, seed + 13);
+  const [r, g, b] = flora[kinds[share.findIndex(most => pick <= most)]];
+  return out.setRGB(r, g, b).multiplyScalar(.80 + .40 * (chance * 13.7 % 1));
+}
+// The cell of an uneven grid that a point belongs to.
+const cell: [number, number] = [0, 0];
+function cellAt(x: number, z: number, seed: number): readonly [number, number] {
+  let nearest = Infinity;
+  for (let j = Math.floor(z) - 1; j <= Math.floor(z) + 1; j++) for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) {
+    const d = (i + hash(i, j, seed) - x) ** 2 + (j + hash(i, j, seed + 1) - z) ** 2;
+    if (d < nearest) { nearest = d; cell[0] = i; cell[1] = j; }
   }
-  const [main, accent] = drifts[Math.floor(own * drifts.length)], [r, g, b] = chance < .84 ? main : accent;
-  return out.setRGB(r, g, b).multiplyScalar(.78 + .44 * (chance * 13.7 % 1));
+  return cell;
 }
 // Bytes hold the square root, which keeps the dark tones apart.
 export function paintFlower(to: T.InstancedBufferAttribute, i: number, { r, g, b }: T.Color, size: number) {
