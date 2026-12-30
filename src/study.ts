@@ -1,10 +1,11 @@
 import { MathUtils } from "three";
 import { greatbow } from "./bestiary";
+import { wearNewCoats } from "./beastHair";
 import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
+import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, furred, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import { graftPoint } from "./rules/gifts";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
@@ -45,6 +46,9 @@ export class StudyTools {
   private readonly foe = el("fight-foe") as HTMLSelectElement;
   private readonly count = el("fight-count") as HTMLSelectElement;
   private readonly point = el("fight-point") as HTMLInputElement;
+  private readonly newHair = input("hair-new");
+  private readonly closer = input("hair-close");
+  private readonly still = input("hair-still");
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -98,7 +102,17 @@ export class StudyTools {
       node.append(...foes.filter(foe => isBoss(foe) === boss).map(option));
       return node;
     };
-    this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
+    this.listFoes = () => {
+      const { value } = this.foe;
+      if (this.scene.hair) this.foe.replaceChildren(new Option("All of them", ""), ...furred.map(option));
+      else this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
+      this.foe.value = value;
+      if (this.foe.selectedIndex < 0) this.foe.value = "";
+    };
+    this.listFoes();
+    this.newHair.onchange = () => { this.newHair.blur(); wearNewCoats(this.newHair.checked); };
+    this.closer.onchange = () => { this.closer.blur(); cameraman.close = this.closer.checked; };
+    this.still.onchange = () => { this.still.blur(); this.tell(); };
     this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
     const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
     this.foe.value = asked ?? "";
@@ -111,10 +125,14 @@ export class StudyTools {
     this.point.onchange = () => { this.point.blur(); this.showFight(); change(() => { const { me } = this.show; if (me !== undefined) graftPoint(me, this.point.checked); }); };
     el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
   }
+  // Only some of them have a coat to study.
+  private readonly listFoes: () => void;
   // Bosses come alone. The address keeps the choice for a reload.
   private showFight() {
     const { foe, count, point } = this, asks = new URL(location.href);
-    el("fight-many").hidden = isBoss(foe.value as Foe);
+    el("fight-many").hidden = !!this.scene.hair || isBoss(foe.value as Foe);
+    for (const node of document.querySelectorAll<HTMLElement>(".for-hair")) node.hidden = !this.scene.hair;
+    el("fight-point").parentElement!.hidden = !!this.scene.hair;
     for (const [key, value] of [["foe", foe.value], ["count", count.value], ["point", point.checked ? "1" : ""]]) if (this.scene.picks && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
     if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
@@ -189,11 +207,12 @@ export class StudyTools {
   // ---- What the rules should know
   private settings() {
     return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
-      foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) };
+      still: this.still.checked, foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
     this.scene = fixtureOf(fixture);
+    this.listFoes();
     if (this.scene.campaign) return { fixture };
     return { fixture, study: this.settings(), ...(this.pistol && query.get("gloves") === "1" && { gifts: ["gale-gloves"] }), ...(this.scene.picks && this.point.checked && { gifts: ["grafted-point"] }) };
   }
@@ -207,6 +226,7 @@ export class StudyTools {
     this.scene = fixtureOf(fixture);
     if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
+    wearNewCoats(!!scene.hair && this.newHair.checked);
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
     dayNight.setHour(start + this.hours);
@@ -217,6 +237,7 @@ export class StudyTools {
     this.season.value = begins;
     this.applySnow();
     this.stage.syncLighting();
+    this.cameraman.close = !!scene.hair && this.closer.checked;
     this.cameraman.range = devFixtures && this.pistol;
   }
   private applySeason() { this.stage.setSeason(this.picked!); }

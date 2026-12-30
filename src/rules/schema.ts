@@ -126,6 +126,8 @@ export const Study = component("Study", group({
   straight: flag(),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
+  // In the study of the hair they stand and are looked at.
+  still: flag(true),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
