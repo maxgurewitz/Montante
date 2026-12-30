@@ -129,6 +129,32 @@ export function recallGrizzly() {
 }
 export function showGrizzly() { if (Mind.has(g)) posed(g, grizzlyRig().bones); }
 
+// ---- After the run
+// From the middle of it to its teeth, once they are in the grass.
+export const grizzlyDragReach = 3.7;
+const sniffs: Posture = { crouch: .08, neckPitch: -.34, headPitch: -.06, jaw: .38 };
+const bites: Posture = { crouch: .27, surge: .02, pitch: -.13, chestPitch: -.20, neckPitch: -.62, headPitch: .10, jaw: .16 };
+const pulls: Posture = { crouch: .22, surge: .08, pitch: -.11, chestPitch: -.18, neckPitch: -.52, headPitch: .06, jaw: .16 };
+// It takes the boot in its teeth and backs away with it, tugging. Returns
+// where its teeth are. This is a scene that plays after the run, on a game set
+// aside for it.
+export function haulGrizzly(dt: number, travel: Vector3, reach: number, lift: number) {
+  Mind.state.set(g, "stalk");
+  GrizzlyEntrance.remove(g);
+  letGo();
+  Position.y[g] = max(0, Position.y[g] - 9 * dt);
+  velocity.copy(travel).divideScalar(dt).setY(0);
+  walkGrizzly(velocity, dt);
+  const posture: Posture = { rate: reach ? 12 : 7 }, tug = lift * sin(now * 5.2);
+  for (const name of ["crouch", "surge", "pitch", "chestPitch", "neckPitch", "headPitch", "jaw"] as const)
+    posture[name] = lerp(lerp(sniffs[name] ?? 0, bites[name] ?? 0, reach), pulls[name] ?? 0, lift);
+  // The mouth opens wide on the way down.
+  posture.jaw! += .5 * sin(PI * min(1, reach * 1.15)) * (1 - lift);
+  holdGrizzly({ ...posture, neckYaw: .10 * tug, headRoll: .09 * tug, neckPitch: posture.neckPitch! + .025 * tug }, dt);
+  poseGrizzly();
+  return jawPoint();
+}
+
 // ---- A tick
 const before = v(), velocity = v();
 export function stepGrizzly(dt: number) {
