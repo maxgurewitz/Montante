@@ -11,9 +11,10 @@ import { fairyLight } from "../fairyLight";
 import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { dress, type Livery } from "../livery";
+import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
+import { RidingCape } from "../ridingCape";
 import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
@@ -104,6 +105,9 @@ export class FighterView {
   // How far the boots have to be dragged through the snow by now.
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
+  // They would ride with the short cape rather than the cloak.
+  riding = false;
+  private cape?: RidingCape;
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
@@ -198,6 +202,8 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
+    // The Feather cloak needs both shoulders.
+    this.wearCape(this.riding && !owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
     if (!this.dressing(f, moment) && !this.pet(f, moment)) {
       this.track.lay(this.figure, between, hero => {
         dragBoots(hero, this.deepness);
@@ -212,6 +218,19 @@ export class FighterView {
     this.stir(f, dt);
     this.wade(f, dt);
     this.wokenFor += dt;
+  }
+  private wearCape(on: boolean) {
+    const { figure, healing } = this;
+    if (on === !!figure.cape) return;
+    if (on && !this.cape) {
+      this.cape = new RidingCape(figure);
+      const parts = [this.cape.mesh, ...this.cape.trimmings];
+      dressCape(parts, this.livery);
+      for (const part of parts) healing.bind(part);
+    }
+    figure.wearCape(on ? this.cape : undefined);
+    if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
+    this.blood.dress();
   }
   // The cloak and the hair have a life of their own. The rules know nothing of it.
   settleCloth(speed: number, glide?: number, roll?: number) {

@@ -62,6 +62,13 @@
         <label>Change <input id="season-moment" type="range" min="0" max="20" step="0.05"> <output id="season-seconds" for="season-moment"></output></label>
         <button id="frame-cost" type="button">Measure</button> <output id="frame-costs" for="frame-cost"></output>
       </section>
+      <div id="cape-tools" role="group" aria-label="Riding cape study" hidden>
+        <button id="cape-worn" aria-pressed="true" title="Compare it with the usual cloak">Cape</button>
+        <button id="cape-view" title="Switch the camera">Whole figure</button>
+        <button id="cape-turn" title="Turn the camera a quarter turn">Turn</button>
+        <button id="cape-partner" aria-pressed="false" title="Call a companion, in their own colors">Partner</button>
+        <button id="cape-enemies" aria-pressed="false">Enemies</button>
+      </div>
       <div id="combat-footer">
         <div id="boss-hud" hidden>
           <strong id="boss-name">The Hollow Chimera</strong>

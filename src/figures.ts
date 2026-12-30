@@ -4,7 +4,7 @@ import { bestiary, jackalForm, vultureForm } from "./bestiary";
 import type { BloodSpill } from "./blood";
 import { acquirePart, layoutOf, releasePart, type V } from "./bodyParts";
 import { recallBow } from "./bowPose";
-import { CapeCloth } from "./cape";
+import { CapeCloth, type Drape } from "./cape";
 import { ChimeraEyes } from "./chimeraEyes";
 import type { ChimeraPart } from "./chimeraSkeleton";
 import { CorpseDecay } from "./corpseDecay";
@@ -25,6 +25,7 @@ import { RoarMouth } from "./heatHaze";
 import { buildSwordPoint } from "./heroSurface";
 import { elbowBind } from "./humanFit";
 import { jackalOrbit, jackalSculpted } from "./jackalSculpt";
+import type { RidingCape } from "./ridingCape";
 import type { RidingOutfit } from "./ridingOutfit";
 import { killFlash, unaccented } from "./killFlash";
 import { minotaurLip, minotaurOrbit, minotaurSculpted } from "./minotaur";
@@ -104,7 +105,10 @@ export class Figure {
   callGape = 0;
   // Animals of a kind breathe and step out of time with each other.
   private readonly rhythm: number;
-  cloth?: CapeCloth;
+  // The woolen cloak that they were made with, and whatever hangs there now.
+  cloak?: { surface: THREE.Mesh; cloth: CapeCloth };
+  cloth?: Drape;
+  cape?: RidingCape;
   outfit?: RidingOutfit;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
@@ -259,13 +263,14 @@ export class Figure {
     blade.material.uniforms.bladeStretch = this.bladeStretch;
     blade.traverse(node => { if (node instanceof THREE.Mesh) node.frustumCulled = false; });
     const cape = one("cape").node, hip = one("hip").node;
-    this.cloth = new CapeCloth(cape, [
+    const cloth = this.cloth = new CapeCloth(cape, [
       [hip, head.node, 0.21],
       ...arms.map((arm, i): [THREE.Object3D, THREE.Object3D, number] => [arm.node, forearms[i].node, .104]),
       ...thighs.map((thigh, i): [THREE.Object3D, THREE.Object3D, number] => [thigh.node, shins[i].node, 0.115]),
       [bladeHeel, bladeTip, 0.075],
     ]);
-    this.hair = new HairDynamics(hair, locks.geometry, this.root, spine.node, arms.map(arm => arm.node), cape, this.cloth);
+    this.cloak = { surface: cape.children[0] as THREE.Mesh, cloth };
+    this.hair = new HairDynamics(hair, locks.geometry, this.root, spine.node, arms.map(arm => arm.node), cape, cloth);
     material.uniforms.hairOffsets = { value: this.hair.offsets };
     material.uniforms.hairMantleDepth = { value: this.hair.mantleDepth };
     return new FighterInjuries(this);
@@ -366,7 +371,23 @@ export class Figure {
     this.animal!.root.rotation.copy(this.root.rotation);
     advanceBeastFeet(this.animal!, { ...this.memory!, move: this.act.move }, distance, dt, lateral, forward);
   }
+  // Hang the riding cape from their shoulder, or the cloak on their back again.
+  wearCape(cape?: RidingCape) {
+    if (cape === this.cape) return;
+    this.cape?.show(false);
+    this.cape = cape;
+    cape?.show(true);
+    const { surface, cloth } = this.cloak!, { node } = this.bones.find(bone => bone.node.name === "cape")!;
+    const [worn] = node.children, next = cape?.mesh ?? surface;
+    node.children[0] = next;
+    worn.parent = null;
+    next.parent = node;
+    this.cloth = cape?.hang ?? cloth;
+    this.hair!.fallOn(node, this.cloth);
+    this.hairMaterial!.uniforms.hairMantleDepth.value = this.hair!.mantleDepth;
+  }
   updateHair(time: number) {
+    this.cape?.update(time);
     this.hair?.update(time);
     this.outfit?.update(time);
   }
@@ -375,7 +396,7 @@ export class Figure {
     if (this.gone) return;
     this.gone = true;
     this.injuries?.dispose();
-    this.cloth?.dispose();
+    this.cloak?.cloth.dispose();
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
