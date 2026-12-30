@@ -107,13 +107,13 @@ vec3 grassPigment(vec2 stand, float blade) {
   living=mix(living,olive,smoothstep(.39,.66,stand.y));
   vec3 thatch=mix(vec3(.150,.091,.046),vec3(.275,.207,.122),blade), worn=vec3(.155,.146,.060);
   if(yearLook.x+yearLook.y>0.) {
-    // Fresh and light in spring, olive and rust in autumn.
+    // Cool and dewy in spring, olive and rust in autumn.
     float family=smoothstep(.13,.66,stand.y);
-    living=mix(living,mix(vec3(.078,.185,.036),vec3(.165,.245,.040),family),yearLook.x);
+    living=mix(living,mix(vec3(.058,.144,.060),vec3(.133,.181,.082),family),yearLook.x);
     living=mix(living,mix(vec3(.098,.100,.030),vec3(.205,.125,.036),family),yearLook.y);
-    thatch=mix(thatch,mix(vec3(.080,.095,.032),vec3(.170,.200,.070),blade),.85*yearLook.x);
+    thatch=mix(thatch,mix(vec3(.080,.095,.032),vec3(.170,.200,.070),blade),.42*yearLook.x);
     thatch=mix(thatch,mix(vec3(.135,.062,.026),vec3(.300,.165,.066),blade),.80*yearLook.y);
-    worn=mix(mix(worn,vec3(.125,.205,.045),yearLook.x),vec3(.185,.115,.036),yearLook.y);
+    worn=mix(mix(worn,vec3(.133,.181,.082),.6*yearLook.x),vec3(.185,.115,.036),yearLook.y);
   }
   float vigor=stand.x+.19*(blade-.5);
   vec3 faded=mix(thatch,worn,smoothstep(.24,.49,vigor));
@@ -406,7 +406,7 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   // Understory holds the sun and the sky that reach the soil between them.
   const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v10";
+  material.customProgramCacheKey = () => "ground-relief-v11";
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,lampUniforms,{...yearUniforms,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},fairies:fairyLight,
