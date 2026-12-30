@@ -103,6 +103,8 @@ class Note:
     pitch: int
     power: float
     art: str
+    # How far it climbs into its pitch, how far it sags and how much it shakes, in semitones.
+    slide: tuple = ()
 
     @property
     def played_length(self):

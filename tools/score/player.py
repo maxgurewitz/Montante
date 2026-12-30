@@ -21,6 +21,9 @@ chairs = {
     "hn2": ("Brass/F Horn/sus", -0.23, -1.7),
     "tb": ("Brass/Tenor Trombone/sus", 0.33, -2.2),
     "tr": ("Brass/Trumpet/sus", 0.16, -3.8),
+    "tu": ("Brass/Tuba/sus", 0.22, 0.5),
+    # An old trombone, falling off its notes.
+    "fa": ("Brass/OldTrombone/Fall", 0.3, -1),
     "vn": ("Strings/Violin Section/susVib", -0.49, 0),
     "v2": ("Strings/Violin Section/susVib", -0.19, -0.8),
     "solo": ("Strings/Solo Violin/Arco Vib", -0.30, -3),
@@ -31,6 +34,9 @@ chairs = {
     "gl": ("Percussion/Glock", 0.4, -6.5),
     "ti": ("Percussion/Timpani", -0.14, 3.6),
     "bd": ("VSCO 1 Percussion/drums/bass", 0.05, 5.0),
+    # The greatest bass drum there is, and a field drum.
+    "gd": ("Percussion", 0.02, 6),
+    "td": ("VSCO 1 Percussion/drums/tenor/tenor_lower", -0.08, 1.5),
     "cy": ("VSCO 1 Percussion/varMetal/Cymbals/clash", 0.31, -4),
     "roll": ("VSCO 1 Percussion/varMetal/Cymbals/susp", 0.27, -3),
 }
@@ -41,7 +47,7 @@ def files(part, art):
     inst = Path("samples") / chairs[part][0]
     if art in ["spic", "trem", "pizz"]:
         name = art
-        if part in ("bn", "hn", "hn2"):
+        if part in ("bn", "hn", "hn2", "tu"):
             name = "stac"
         if part == "vc" and art == "pizz":
             name = "pizzT"
@@ -49,9 +55,12 @@ def files(part, art):
             name = name.title()
         inst = inst.with_name(name)
     result = []
-    for path in sorted(inst.glob("*.wav")):
+    for path in sorted(inst.glob("BDrumNewhit*.wav" if part == "gd" else "*.wav")):
         m = re.search("(?:^|_)([A-G]#?[0-8])_", path.stem + "_")
         root = key(m[1]) + (0 if part in ("hp", "solo") else 12) if m else 0
+        if part == "gd":
+            # As recorded, it is lower than small loudspeakers go.
+            root = 36
         if part == "ti":
             root = [41.5, 46.9, 49.5, 52.4, 54.5][int(path.stem[7]) - 1]
         v = re.search("_v([1-4])", path.stem)
@@ -94,7 +103,7 @@ def material(path, root, short):
 
 def sampled_short(n):
     return n.art in ("spic", "portato") or (
-        n.art == "stacc" and n.part in ("vn", "v2", "va", "vc", "hn", "hn2", "bn")
+        n.art == "stacc" and n.part in ("vn", "v2", "va", "vc", "hn", "hn2", "bn", "tu")
     )
 
 
@@ -108,6 +117,8 @@ def pick(n, rng):
         usable = [i for i in bank if ("roll2" in i[2].name) == (n.length >= 4)]
     if n.part == "bd":
         usable = [i for i in bank if ("_mp_" in i[2].name) == (n.power < 0.79)]
+    if n.part == "gd":
+        usable = [i for i in bank if ("_v5" in i[2].name) == (n.power < 0.3)]
     if len(usable) > 1:
         level = max if n.power > rng.uniform(0.45, 0.64) else min
         level = level(i[1] for i in usable)
@@ -129,7 +140,7 @@ def bow_onset(samples):
 def play(n, rng, tied, clock=seconds, *, tight_bows=False):
     part = n.part
     root, _, path = pick(n, rng)
-    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll") or sampled_short(n) or n.art == "pizz"
+    hit = part in ("hp", "gl", "ti", "bd", "cy", "roll", "gd", "td", "fa") or sampled_short(n) or n.art == "pizz"
     y, rate, tone = material(path, root, hit)
     secs = clock(n.at + n.played_length) - clock(n.at)
     pan, db = chairs[part][1:]
@@ -183,7 +194,15 @@ def play(n, rng, tied, clock=seconds, *, tight_bows=False):
     dur = min((len(y) - start * rate) / speed / SR - 0.003, secs + lead + release)
     t = np.arange(int(dur * SR)) / SR
     assert len(t), path
-    out = np.interp(t * SR * speed + start * rate, np.arange(len(y)), y)
+    reach = t * SR * speed
+    if n.slide:
+        # Climb into the note, shake it, and let it sag at the end.
+        rise, sag, shake = n.slide
+        u = t / dur
+        bend = -rise * np.clip(1 - u / 0.3, 0, 1) ** 1.5 - sag * np.clip((u - 0.62) / 0.38, 0, 1) ** 1.5
+        bend += shake * np.sin(2 * np.pi * 6.5 * t) * np.clip((u - 0.25) / 0.1, 0, 1)
+        reach = np.cumsum(speed * 2 ** (bend / 12))
+    out = np.interp(reach + start * rate, np.arange(len(y)), y)
     if not hit:
         env = np.sin(0.5 * np.pi * np.minimum(1, t / attack)) ** 2
         u = t / dur

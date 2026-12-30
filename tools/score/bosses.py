@@ -1,12 +1,12 @@
 """The Ford · the bosses. Three dances from the Poland of Chopin, Moniuszko and Wieniawski.
 
 The Chimera keeps the battle of the main score. The Centipede has an oberek that
-divides as it does, the Cyclops a polonaise that loses its way when he is blind,
+divides as it does, the Cyclops a polonaise for an elephant, who can't see his feet,
 and the Bear a highland dance with good manners, wrong notes and very little sanity.
 """
 
 from piece import Piece, breathe
-from score import key
+from score import Note, key
 
 # A Hundred Feet. An oberek, two of its turns to the bar. The violins whirl over
 # plucked legs that never all land together.
@@ -64,47 +64,71 @@ for b,t,k,v in [(0,0,"D3",.3),(2,0,"A2",.24),(4,0,"D3",.28),(6,0,"A2",.28),(12,0
 p.play("bd",28,0,2,36,.42); p.play("cy",28,0,3,49,.13); p.play("roll",35,0,6,49,.18)
 
 # The One-Eyed Polonaise. Three heavy beats with the polonaise's quick pair after
-# the first. He was a king once, or has been told so.
-polonaise = Piece(breathe(61, 26, beats=3, seed=82, holds={3:1.05,11:1.12,12:1.18,13:1.16,14:1.16,15:1.18,16:1.14,17:1.2,25:1.12}),
+# the first. He was a king once, or has been told so. The tuba has his tune, the
+# greatest drum his feet, and neither can see where it is going.
+polonaise = Piece(breathe(61, 26, beats=3, seed=82, holds={3:1.12,7:1.05,11:1.14,12:1.12,13:1.12,14:1.12,15:1.14,16:1.08,17:1.2,25:1.14}),
     {b:[(1.5,2,.86)] for b in (4,6,8,10,18,20,22,24)},
-    [(0,-1),(3,.2),(4,.4),(10,.6),(12,-3),(16,-2.4),(17,-.6),(18,1),(26,.4)], {("hn",4):.03}, crest=18*6, seed=823)
+    [(0,0),(3,.6),(4,.6),(10,.8),(12,-2.4),(16,-1.6),(17,.2),(18,1),(26,.6)], {}, crest=18*6, seed=823)
 p=polonaise
 def step(desks,bar,harmony,power,art="stacc"):
     p.chords(desks,bar,harmony,(0,2,3,4,5),.8,power,art); p.chords(desks,bar,harmony,(1,1.5),.4,power*.8,art)
-# The step itself, far down, before there is any tune to carry.
-step(["vc"],0,"D3 | D3 | Eb3 | D3 / A2",.46,"spic"); step(["bn"],0,"D2 | D2 | Eb2 | D2 / A2",.3)
-p.line("cb",0,"D2:2, -:2 D2! D2! | D2:2, -:2 D2! D2! | Eb2:2, -:2 Eb2! Eb2! | D2:2, - A1:3_",.38); p.line("hn",0,"-:3 A3:1.5_ Bb3:.5 A3, | -:3 D4:1.5_ Eb4:.5 D4, | -:3 G4:1.5_ F4:.5 Eb4, | F4:1.5_ E4:.5 D4 E4:3_",[.36,.4,.46,.52])
-p.line("tb",2,"Eb3:3_ Bb2:2, - | A2:3_ C#3:3_",.32)
+def feet(bar,power,places=(0,3)):
+    for i,t in enumerate(places): p.play("gd",bar,t,2,43,power*(1 if i==0 else .72)); p.play("bd",bar,t,2,36,power*(.8 if i==0 else .5))
+# An elephant's call: up into the note, a shake, and down again.
+def trumpet(bar,t,d,power,top="A5"):
+    for part,down in (("tr",0),("hn",-8),("tb",-24)):
+        p.add(Note(part,bar*6+t,d,key(top)+down,power*(1.1 if part=="tr" else .9),"leg",(7,5,.55)))
+# Down the stairs, on every drum there is.
+def tumble(bar,t,power):
+    for k,(part,note) in enumerate([("td",36),("td",36),("ti","D3"),("td",36),("ti","A2"),("gd",41)]): p.play(part,bar,t+k*.5,.5,note,power*(.7+.07*k))
+def slip(bar,t,note,power): p.play("fa",bar,t,1.5,note,power)
+# He is heard before he is seen, and not by accident.
+step(["tu"],0,"D2 | D2 | Eb2",.5); step(["vc"],0,"D3 | D3 | Eb3 | D3 / A2",.34,"spic"); p.line("cb",0,"D2:2, -:2 D2! D2! | D2:2, -:2 D2! D2! | Eb2:2, -:2 Eb2! Eb2! | D2:2, - A1:3_",.34)
+for b in range(3): feet(b,.62+.06*b); [p.play("ti",b,t,1,"D3",.3+.05*b) for t in (0,3,4,5)]
+p.line("hn",0,"-:3 A3:1.5_ Bb3:.5 A3, | -:3 D4:1.5_ Eb4:.5 D4, | -:3 G4:1.5_ F4:.5 Eb4, | -:6",[.42,.46,.52,.4])
+p.line("tb",0,"-:6 | -:3 A3:1.5_ Bb3:.5 A3, | -:3 Bb3:1.5_ Ab3:.5 G3, | -:6",.38)
+trumpet(3,0,3,.62); tumble(3,3,.62)
 king="""
  D5:1.5_ A4:.5 D5:.5 E5:.5 F5:2_ E5, | D5:.5 C#5:.5 D5! G5:2_ F5:.5 E5:.5 D5, | C#5:1.5_ D5:.5 E5, G5:1.5_ F5:.5 E5, | F5! D5:.5 E5:.5 F5:1.5_ E5:.5 D5:2, |
  A5:1.5_ F5:.5 A5:.5 Bb5:.5 C6:2_ A5, | Bb5:.5 A5:.5 Bb5! D6:2_ C6:.5 Bb5:.5 F5, | G5:1.5_ F5:.5 E5, Bb5:1.5_ A5:.5 G5, | E5! C#5:.5 D5:.5 E5:1.5_ D5:.5 C#5:2,"""
-p.line("hn",4,king,[.6,.62,.6,.6,.62,.64,.62,.6],octave=-1); p.line("vn",4,king,[.46,.46,.46,.46,.54,.56,.54,.52]); p.line("cl",4,king,.24,octave=-1)
-step(["va","v2"],4,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.28,"spic")
-p.line("vc",4,"D3:2^ A2! D3! A2! F2! | G2:2^ D3! G2! Bb2! D3! | A2:2^ E3! A2! C#3! E3! | D3:2^ A2! D3:2^ - | F2:2^ C3! F3! C3! A2! | Bb2:2^ F3! Bb2! D3! F3! | E3:2^ Bb2! E3! G3! Bb3! | A3! G3! E3! C#3! A2:2^",.52)
-p.line("cb",4,"D2:2^ -:4 | G1:2^ -:4 | A1:2^ -:4 | D2:2^ - D2:2^ - | F1:2^ -:4 | Bb1:2^ -:4 | E2:2^ -:4 | A1:2^ -:2 A1:2^",.42); p.line("tb",4,"D3:2^ -:4 | G2:2^ -:4 | A2:2^ -:4 | D3:2^ -:4 | F3:3_ C3:2, - | Bb2:3_ F3:2, - | E3:3_ G3:2, - | A2:3_ E3:2, -",.36)
-p.line("fl",8,"-:3 C6:.5 A5:.5 F5:.5 A5:.5 C6! | -:3 D6:.5 Bb5:.5 F5:.5 Bb5:.5 D6! | -:3 Bb5:.5 G5:.5 E5:.5 G5:.5 Bb5! | A5:.5 G5:.5 E5:.5 C#5:.5 E5:.5 G5:.5 A5:2, -",.24)
-# Struck blind. The step stops, and he remembers a tune from before the hole in
-# his face. It is a nocturne in B flat, and nobody else is dancing.
-p.line("cl",12,"D5:2.5_ Eb5:.5 F5:2_ D5, | C5:2_ A4 Eb5:1.5_ D5:.5 C5, | Bb4:2_ D5 G5:2_ F5, | G5:1.5_ F5:.5 Eb5 Bb4:2, -",[.42,.4,.44,.4])
-p.line("solo",16,"Bb5:2_ A5:.5 G5:.5 E5:2_ G5 | A5:3_ -:3",[.52,.48])
-p.line("hp",12,"Bb2 F3 D4 F4 D4 F3 | F2 C3 A3 Eb4 A3 C3 | G2 D3 Bb3 D4 Bb3 D3 | Eb2 Bb2 G3 Bb3 G3 Bb2 | E3 Bb3 D4 G4 D4 Bb3 | A2 E3 C#4 E4 A4:2",.36)
-p.line("vc",12,"Bb2:5_ - | F2:3 A2:2, - | G2:3 Bb2:2, - | Eb3:3_ G3:2, - | E3:3_ D3:2 C#3 | A2:2, A2! A2:.5! A2:.5! A2! A2!",[.26,.26,.27,.28,.3,.46]); p.line("va",12,"F3:5_ - | Eb4:3_ C4:2, - | D4:3_ Bb3:2, - | Bb3:5_ - | Bb3:5_ - | G3:3_ C#4:3_",.18)
-p.line("hn",14,"-:3 D4:2_ Bb3, | -:3 G3:2_ Bb3, | D4:3_ Bb3:2, - | A3:3_ C#4:3_",[.24,.24,.24,.36])
-p.play("ti",16,3,3,"A2",.16)
-for t,d in ((1,1),(3,.5),(3.5,.5),(4,1),(5,1)): p.play("ti",17,t,d,"A2",.2+.035*t)
-p.line("bn",17,"-:3 A2:.5! A2:.5! A2! A2!",.34); p.play("roll",17,2,4,49,.24)
-# He gets up angry. The bass runs in chains of four, as in Chopin's great A flat.
+# The tune walks in the tuba and the trombone, with the horns above. The strings only
+# hold up the train of his cloak.
+p.line("tu",4,king,.72,octave=-2); p.line("tb",4,king,.42,octave=-2); p.line("hn",4,king,.44,octave=-1)
+step(["va","v2"],4,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.27,"spic")
+p.line("cb",4,"D2:2^ -:2 D2! D2! | G1:2^ -:2 G1! G1! | A1:2^ -:2 A1! A1! | D2:2^ -:4 | F1:2^ -:2 F1! F1! | Bb1:2^ -:2 Bb1! Bb1! | E2:2^ -:2 E2! E2! | A1:2^ -:4",.4)
+p.line("vc",4,"D2:2^ -:4 | G2:2^ -:4 | A2:2^ -:4 | D3:2^ -:4 | F2:2^ -:4 | Bb2:2^ -:4 | E2:2^ -:4 | A2:2^ -:4",.4)
+for b in range(4,11): feet(b,.74,(0,3) if b!=9 else (0,3.5))
+feet(11,.74,(0,))
+p.line("vn",8," | ".join(king.split("|")[4:8]),.36); p.line("cl",4,king,.26,octave=-1)
+# Small birds, who find him very funny.
+p.line("fl",5,"-:4 D6:.5 Eb6:.5 D6! | -:6 | -:4 A5:.5 Bb5:.5 A5! | -:6 | -:4 D6:.5 Eb6:.5 D6! | -:6 | -:6",.24); p.line("ob",5,"-:4 Bb5:.5 C6:.5 Bb5! | -:6 | -:4 F5:.5 G5:.5 F5! | -:6 | -:4 F5:.5 G5:.5 F5! | -:6 | -:6",.24)
+# He treads on his own foot at the end of each phrase.
+slip(7,4,"C#4",.62); slip(11,2.5,"Bb3",.66); tumble(11,3,.66)
+# Struck blind. He remembers a nocturne from before the hole in his face, and
+# dances it on the tips of his toes. The drum still knows where he is.
+p.line("tu",12,"D5:2.5_ Eb5:.5 F5:2_ D5, | C5:2_ A4 Eb5:1.5_ D5:.5 C5, | Bb4:2_ D5 G5:2_ F5, | G5:1.5_ F5:.5 Eb5 Bb4:2, - | -:6 | -:6",[.62,.58,.62,.56,.5,.5],octave=-2)
+p.line("cl",12,"-:6 | -:6 | -:3 -:1.5 D5:.5 Eb5:.5 F5:.5 | Bb5:2_ G5 Eb5:2, - | -:6 | -:6",.28); p.line("solo",16,"Bb5:2_ A5:.5 G5:.5 E5:2_ G5 | A5:3_ -:3",[.62,.5])
+p.line("hp",12,"Bb3 F4 D5 F5 D5 F4 | A3 Eb4 C5 Eb5 C5 Eb4 | Bb3 D4 G4 Bb4 G4 D4 | Bb3 Eb4 G4 Bb4 G4 Eb4 | Bb3 D4 E4 Bb4 E4 D4 | A3 C#4 E4 A4:3",.24)
+p.line("cb",12,"Bb1:2 -:4 | F1:2 -:4 | G1:2 -:4 | Eb2:2 -:4 | E2:2 -:4 | A1:2 -:4",.24,"lift"); p.line("va",12,"F3:5_ - | Eb4:3_ C4:2, - | D4:3_ Bb3:2, - | Bb3:5_ - | Bb3:5_ - | G3:3_ C#4:3_",.16)
+for b in range(12,16):
+    for t in (0,2,4): p.play("gd",b,t,1,43,.2 if t==0 else .13)
+# And there was the pond.
+slip(16,4.5,"C#4",.5); tumble(17,0,.56); trumpet(17,3,3,.66); p.play("roll",17,2,4,49,.24)
+# He gets up angry, with every drum. The bass runs in chains of four, as in
+# Chopin's great A flat, and the tuba stamps.
 bars=king.split("|"); bars[4:6]=["A5:1.5_ F5:.5 F5:.5 G5:.5 A5:2_ F5,","D5:.5 C5:.5 D5! Bb5:2_ A5:.5 G5:.5 F5,"]
-p.line("tr",18," | ".join(bars[:8]),.44); p.line("hn",18,king,.62,octave=-1); p.line("ob",18,king,.3); p.line("vn",18,king,.62); p.line("fl",18,king,.26)
+p.line("tr",18," | ".join(bars[:8]),.5); p.line("hn",18,king,.66,octave=-1); p.line("tb",18,king,.5,octave=-2); p.line("vn",18,king,.4); p.line("ob",18,king,.24)
 chain={"D":"D3 C3 Bb2 A2 D3 C3 Bb2 A2 D3 C3 Bb2 A2","G":"G3 F3 Eb3 D3 G3 F3 Eb3 D3 G3 F3 Eb3 D3","A":"A3 G3 F3 E3 A3 G3 F3 E3 A3 G3 F3 E3","F":"F3 E3 D3 C3 F3 E3 D3 C3 F3 E3 D3 C3","B":"Bb3 A3 G3 F3 Bb3 A3 G3 F3 Bb3 A3 G3 F3","E":"E3 D3 C#3 Bb2 E3 D3 C#3 Bb2 E3 D3 C#3 Bb2"}
-for b,c in enumerate("DGADFBE"): p.run(["vc"],18+b,chain[c],.5); p.run(["bn"],18+b,chain[c],.28)
-p.line("vc",25,"A2^ C#3! E3! G3! A3:2^",.56); p.line("bn",25,"A2^ C#3! E3! G3! A3:2^",.34)
-step(["va","v2"],18,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.38,"spic")
-p.line("cb",18,"D2:3^ D2:2^ - | G1:3^ G1:2^ - | A1:3^ A1:2^ - | D2:3^ D2:2^ - | F1:3^ F1:2^ - | Bb1:3^ Bb1:2^ - | E2:3^ E2:2^ - | A1:2^ -:2 A1:2^",.46)
-p.line("tb",18,"D3^ D3:.5 D3:.5 D3! D3! D3! D3! | G2:3^ D3:2^ - | A2^ A2:.5 A2:.5 A2! A2! A2! A2! | D3:3^ A2:2^ - | F3^ F3:.5 F3:.5 F3! F3! F3! F3! | Bb2:3^ F3:2^ - | E3^ E3:.5 E3:.5 E3! E3! E3! E3! | A2:3_ C#3:2^ -",.4)
-for b,k,v in [(4,"D3",.42),(6,"A2",.36),(7,"D3",.38),(11,"A2",.42),(18,"D3",.56),(20,"A2",.46),(21,"D3",.48),(24,"A2",.44),(25,"A2",.52)]:
-    for t,d,f in ((0,1,1),(1,.5,.5),(1.5,.5,.55),(2,1,.7),(4,1,.6)): p.play("ti",b,t,d,k,v*f)
-p.play("bd",4,0,2,36,.36); p.play("bd",18,0,2,36,.5); p.play("cy",18,0,3,49,.15); p.play("roll",3,3,3,49,.2); p.play("roll",25,2,4,49,.2)
+for b,c in enumerate("DGADFBE"): p.run(["vc"],18+b,chain[c],.44); p.run(["bn"],18+b,chain[c],.26)
+p.line("vc",25,"A2^ C#3! E3! G3! A3:2^",.5); p.line("bn",25,"A2^ C#3! E3! G3! A3:2^",.34)
+step(["tu"],18,"D2 | G2 | A2 | D2 | F2 | Bb1 | E2 | A1",.62); step(["va","v2"],18,"D4 F4 | D4 G4 | C#4 E4 | D4 F4 | C4 F4 | D4 F4 | Bb3 E4 | C#4 E4",.34,"spic")
+p.line("cb",18,"D2:3^ D2:2^ - | G1:3^ G1:2^ - | A1:3^ A1:2^ - | D2:3^ D2:2^ - | F1:3^ F1:2^ - | Bb1:3^ Bb1:2^ - | E2:3^ E2:2^ - | A1:2^ -:2 A1:2^",.44)
+for b in range(18,26): feet(b,.92,(0,2,4) if b in (18,22,25) else (0,3))
+for b,k in [(18,"D3"),(19,"D3"),(20,"A2"),(21,"D3"),(22,"A2"),(23,"D3"),(24,"A2"),(25,"A2")]:
+    for t,d,f in ((0,1,1),(1,.5,.5),(1.5,.5,.55),(2,1,.7),(3,1,.75),(4,1,.6),(5,1,.6)): p.play("ti",b,t,d,k,.52*f)
+    for t in (1,1.5,4.5,5,5.5): p.play("td",b,t,.5,36,.4)
+slip(21,4,"C#4",.7); slip(25,4.5,"B3",.7)
+p.play("cy",18,0,3,49,.15); p.play("cy",22,0,3,49,.12); p.play("roll",3,2,4,49,.2); p.play("roll",25,2,4,49,.2)
 
 # After You. A dance from the Tatra mountains, two beats to the bar, in the mode
 # of its fiddlers with the fourth raised and the seventh lowered. The bassoon
@@ -195,14 +219,14 @@ oberek.seat(0, 8, vn=1.5, vc=-2.5, ti=-4)
 oberek.seat(8, 16, ob=2, cl=1.5, cb=-4, vc=-2.5, vn=-1, ti=-3)
 oberek.seat(24, 28, vn=1, hn=1.5, cb=-3, vc=-1.5, ti=-2)
 oberek.seat(28, 36, vn=1, hn=1, ti=-3, cb=-1.5, vc=-1)
-polonaise.seat(4, 12, vn=1, hn=1, ti=-2.5, cb=-1.5)
-polonaise.seat(12, 16, cl=2, hp=-4.5, vc=-2)
-polonaise.seat(16, 18, solo=4, hp=-5, vc=-2.5, hn=-2)
-polonaise.seat(18, 26, vn=1.5, tr=1, ti=-3, cb=-1.5, vc=-.5)
 goral.seat(4, 12, vn=2, cl=1.5, v2=-1, ti=-4, vc=-2.5, cb=-3, va=-1)
 goral.seat(12, 20, hn=1.5, ti=-3, cb=-2.5, vc=-1.5)
 goral.seat(20, 24, cl=2.5, solo=4, cb=-4, hp=-3.5)
 goral.seat(24, 40, vn=1.5, hn=1, ti=-3, cb=-1.5, vc=-1)
+polonaise.seat(0, 4, gd=-2.5, bd=-3, ti=-3, cb=-4, vc=-1, hn=3, tb=3, tu=2, tr=1)
+polonaise.seat(4, 12, gd=0, bd=-5, cb=-4, hn=2.5, tb=2.5)
+polonaise.seat(16, 18, solo=5, gd=-2, ti=-3, hp=-1, tr=2, hn=1, tb=1)
+polonaise.seat(18, 26, tr=3.5, hn=3, tb=2.5, vn=2, ob=2, gd=-2.5, bd=-7, ti=-5, td=-1, cb=-5, tu=-2, vc=-1)
 # Decibels beside the Chimera's battle.
 oberek.level, polonaise.level, goral.level = .8, .8, .8
 
