@@ -74,3 +74,34 @@ test("every point of his hide has one place, whichever joint draws it", () => {
   }
   assert.ok(places.size > 40000);
 });
+
+test("his skull falls to the ground once nothing holds it up, and stays there", async () => {
+  const { FallingSkull } = await server.ssrLoadModule("/src/cyclopsSkull.ts"), { groundY } = await server.ssrLoadModule("/src/world.ts");
+  const geometry = new T.BoxGeometry(1, 1.4, 1.2);
+  geometry.setAttribute("center", geometry.getAttribute("position"));
+  const head = new T.Group(), bone = new T.Mesh(geometry), skull = new FallingSkull(head, [bone]);
+  head.add(bone);
+  head.position.set(3, 2.6, -1);
+  head.rotation.set(1.2, .7, 0);
+  const lowest = () => {
+    head.updateMatrixWorld(true);
+    return new T.Box3().setFromObject(bone, true).min.y;
+  };
+  head.updateMatrixWorld(true);
+  assert.equal(skull.update(1 / 60, false), 0);
+  const thuds = [];
+  for (let t = 0; t < 180; t++) {
+    const thud = skull.update(1 / 60, true);
+    if (thud) thuds.push(t);
+    assert.ok(lowest() > groundY - .1, `under the ground after ${t} ticks`);
+  }
+  assert.equal(thuds.length, 1);
+  assert.ok(thuds[0] > 15 && thuds[0] < 60);
+  assert.ok(Math.abs(lowest() - groundY) < .08);
+  const at = skull.at.clone();
+  skull.update(1 / 60, true);
+  assert.ok(at.distanceTo(skull.at) < .002, "at rest");
+  // The next one still has his flesh.
+  skull.update(1 / 60, false);
+  assert.deepEqual(bone.position.toArray(), [0, 0, 0]);
+});
