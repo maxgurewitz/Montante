@@ -68,6 +68,9 @@ class LawnTile {
   readonly blood = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
   readonly geometry = new T.InstancedBufferGeometry();
   mesh?: T.Mesh;
+  // The clumps in the tile. Those that show in winter come first.
+  count = 0;
+  standing = 0;
 
   constructor(model: ReturnType<typeof clump>, public x: number, public z: number) {
     const g = this.geometry;
@@ -93,7 +96,21 @@ class LawnTile {
     return kept;
   }
 
-  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept) {
+  private sort(snow: SnowDepth) {
+    const { plant, count } = this, order = Array.from({ length: count }, (_, k) => k);
+    const up = order.map(k => shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow));
+    this.standing = up.filter(Boolean).length;
+    order.sort((a, b) => Number(up[b]) - Number(up[a]));
+    for (const { array, itemSize } of [plant, this.site, this.shelter]) {
+      const was = array.slice(0, itemSize * count);
+      order.forEach((from, to) => array.set(was.subarray(itemSize * from, itemSize * (from + 1)), itemSize * to));
+    }
+    const place = new Int16Array(count);
+    order.forEach((from, to) => { place[from] = to; });
+    this.roots.forEach((k, i) => { if (k >= 0) this.roots[i] = place[k]; });
+  }
+
+  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, snow?: SnowDepth) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -140,12 +157,26 @@ class LawnTile {
       if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
       count++;
     }
+    this.count = this.standing = count;
+    if (snow) this.sort(snow);
     this.geometry.instanceCount = count;
     this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 }
 
+type SnowDepth = (x: number, z: number) => number;
+// Does any blade of this clump show in the middle of winter? Most lie flat then,
+// and many end below the snow.
+const shows = (x: number, z: number, height: number, phase: number, snow: SnowDepth) =>
+  phase * 7.31 % 1 > .599 && .72 * 1.14 * height > .9 * snow(x, z);
+
 export class LawnGrid {
+  private snow?: SnowDepth;
+  // How deep the snow is laid here in winter, where there is one.
+  bury(snow?: SnowDepth) {
+    this.snow = snow;
+    for (const [name, tile] of this.tiles) this.retire(name, tile);
+  }
   readonly tiles = new Map<number, LawnTile>();
   private readonly spare: LawnTile[] = [];
   private readonly model = clump();
@@ -165,7 +196,7 @@ export class LawnGrid {
   }
   private retire(name: number, tile: LawnTile) {
     this.tiles.delete(name);
-    tile.geometry.instanceCount = 0;
+    tile.count = tile.standing = tile.geometry.instanceCount = 0;
     if (tile.mesh) tile.mesh.visible = false;
     this.spare.push(tile);
   }
@@ -188,17 +219,18 @@ export class LawnGrid {
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)));
+      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.snow);
       this.tiles.set(key(i, j), tile);
     }
   }
 
   draw(root: T.Group, material: T.Material, x: number, z: number, view: T.Frustum) {
     for (const tile of this.tiles.values()) {
-      const { geometry } = tile, d = this.distance(tile.x, tile.z, x, z);
-      const seen = geometry.instanceCount > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
+      const { geometry } = tile, wanted = winter.cover.value && !winter.turn.value.w ? tile.standing : tile.count, d = this.distance(tile.x, tile.z, x, z);
+      const seen = wanted > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
       if (tile.mesh) tile.mesh.visible = seen;
       if (!seen) continue;
+      geometry.instanceCount = wanted;
       if (!tile.mesh) {
         tile.mesh = new T.Mesh(geometry, material);
         tile.mesh.frustumCulled = false;
@@ -212,7 +244,7 @@ export class LawnGrid {
     for (let b = Math.floor((at.z - radius) / span); b <= Math.floor((at.z + radius) / span); b++)
       for (let a = Math.floor((at.x - radius) / span); a <= Math.floor((at.x + radius) / span); a++) {
         const tile = this.tiles.get(key(a, b));
-        if (!tile?.geometry.instanceCount) continue;
+        if (!tile?.count) continue;
         const u = at.x - a * span, v = at.z - b * span, { roots, plant } = tile;
         const low = (d: number) => Math.max(0, Math.floor((d - radius) / pitch)), high = (d: number) => Math.min(rows - 1, Math.floor((d + radius) / pitch));
         for (let j = low(v); j <= high(v); j++) for (let i = low(u); i <= high(u); i++) {
@@ -296,6 +328,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       if(snowCover>0.) {
         season=seasonTurn.w==0. ? 0. : seasonAge(root)-.25*own;
         laid=winterPart(season,vec2(.5,1.7),vec2(.9,1.6));
+        // LawnGrid knows which, and leaves out the others.
         size*=mix(1.,.72*step(.60,fract(phase*7.31)),laid);
         // Blades that the snow lets go spring up past their height and settle.
         if(seasonTurn.w<0. && season>1.6)size*=1.+.38*sin(9.*(season-1.6))*exp(-3.4*(season-1.6));

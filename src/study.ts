@@ -1,5 +1,6 @@
 import { MathUtils } from "three";
 import { greatbow } from "./bestiary";
+import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
@@ -55,6 +56,12 @@ export class StudyTools {
     on(this.turnSeason, () => {
       const { season } = stage;
       if (season.held) season.held = false; else stage.turnSeason(show.mine.at);
+    });
+    const cost = button("frame-cost"), costs = el("frame-costs");
+    on(cost, () => {
+      costs.textContent = "Measuring…";
+      // Let the words appear first.
+      setTimeout(() => { costs.textContent = measureFrame(stage); }, 60);
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;

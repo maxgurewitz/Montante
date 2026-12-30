@@ -130,6 +130,7 @@ export class Stage {
       this.snow?.dispose();
       this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed, this.snowfall, this.ponds?.layout) : undefined;
       this.ponds?.ice(this.snow?.map);
+      this.bury();
       if (this.snow) scene.add(this.snow.root, this.snow.shed.mesh);
       this.sound.setSnow(this.snow?.depthAt.bind(this.snow), this.ponds?.frozen);
     }
@@ -146,7 +147,10 @@ export class Stage {
     if (amount === this.snowfall) return;
     this.snowfall = amount;
     this.snow?.lay(amount);
+    this.bury();
   }
+
+  private bury() { this.lawn?.grid.bury(this.snow?.laidAt.bind(this.snow)); }
 
   // Send the other season out over the land from here.
   turnSeason(at: T.Vector3) {

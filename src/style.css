@@ -618,6 +618,8 @@ small {
 #winter-tools select { min-height:34px; background:#3b2f27; border:1px solid #ad916d; color:inherit; font:inherit; }
 #winter-tools button:disabled { opacity:.55; cursor:default; }
 #winter-tools output { min-width:2.7rem; font-variant-numeric:tabular-nums; }
+#winter-tools #frame-cost { min-width:0; }
+#winter-tools #frame-costs { min-width:0; font-size:.85rem; }
 #winter-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
 #game[data-winter] .wave { visibility:hidden; }
 @media (max-width:740px) {

@@ -20,7 +20,9 @@ export const mapSpan = 32, mapSize = 1024;
 const half = mapSpan / 2, texel = mapSpan / mapSize, capacity = 256;
 // The map moves in whole metres, and so do the sheets of snow.
 // A fine one takes the marks. The others only carry the snow to the horizon.
-const sheets = [{ from: 0, to: 10, cell: .1 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
+// The finest is laid in tiles, so that those out of sight need not be drawn.
+const tile = 3, finest = 6;
+const sheets = [{ from: 5.8, to: 10, cell: .2 }, { from: 9, to: 32, cell: 1 }, { from: 24, to: 224, cell: 8 }];
 export type Mark = "boot" | "round" | "furrow" | "drop" | "pool" | "fan" | "slit" | "pile";
 const marks: Record<Mark, number> = { boot: 0, round: 1, furrow: 2, drop: 3, pool: 4, fan: 5, slit: 6, pile: 7 };
 
@@ -579,13 +581,18 @@ export class Snow {
     shade.renderOrder = -3;
     this.root.add(shade);
     // They overlap a little, so that no light comes through between them.
-    for (const { from, to, cell } of sheets) {
-      const mesh = new T.Mesh(sheet(from, to, cell).translate(0, from ? -.006 : 0, 0), this.material);
-      mesh.frustumCulled = false;
-      // First of all, so that the ground under it need not be shaded.
+    // First of all, so that the ground under it need not be shaded.
+    const lay = (geometry: T.BufferGeometry, x = 0, z = 0) => {
+      const mesh = new T.Mesh(geometry, this.material);
+      mesh.position.set(x, 0, z);
       mesh.renderOrder = -10;
       this.root.add(mesh);
-    }
+      return mesh;
+    };
+    sheets.forEach(({ from, to, cell }, i) => { lay(sheet(from, to, cell).translate(0, -.006 - .004 * i, 0)).frustumCulled = false; });
+    const fine = sheet(0, tile / 2, .1);
+    fine.boundingSphere = new T.Sphere(new T.Vector3(0, .15, 0), tile / Math.SQRT2 + .2);
+    for (let x = tile / 2 - finest; x < finest; x += tile) for (let z = tile / 2 - finest; z < finest; z += tile) lay(fine, x, z);
     this.root.position.y = groundY;
     this.flakes = snowfall(shadows, this.levels);
     this.root.add(this.flakes);
@@ -618,10 +625,10 @@ export class Snow {
     const near = (a: number) => wrap(Math.round(a / levelPitch), levelSize), depth = this.levelBytes[2 * (near(z) * levelSize + near(x))] / 255 * deepest;
     return snowfalls.find(kind => Math.abs(kind.depth - depth) < .01)!;
   }
-  // The depth of the untrodden snow here in metres, none on a bare patch. The
-  // same as in freshSnow.
-  depthAt(x: number, z: number) {
-    if (!snowLies(x, z)) return 0;
+  // The depth of the untrodden snow here in metres, none on a bare patch.
+  depthAt(x: number, z: number) { return snowLies(x, z) ? this.laidAt(x, z) : 0; }
+  // The same in the middle of winter, whatever the season. As in laidSnow.
+  laidAt(x: number, z: number) {
     const level = between(this.levelBytes, levelSize, 2, 0, x / levelPitch, z / levelPitch) * deepest;
     const driftX = x / driftSpan * driftSize, driftZ = z / driftSpan * driftSize, high = between(this.driftData, driftSize, 2, 0, driftX, driftZ);
     const inland = (.44 + .22 * level - this.ground.cover.sample(x, z, this.soil).y - .42 * (between(this.driftData, driftSize, 2, 1, driftX, driftZ) - .5)) / .075;
@@ -709,7 +716,12 @@ export class Snow {
     bedAt.copy(center);
   }
   // Snow that has fallen since, or none at all.
-  clear() { this.pools.length = 0; this.map.clear(); }
+  clear() {
+    this.pools.length = 0;
+    this.map.clear();
+    // A mark that leaves no trace, so that the first step finds its shader ready.
+    this.map.stamp("round", this.map.center.x, this.map.center.y, 0, .1, .1, 0);
+  }
 
   update(renderer: T.WebGLRenderer, player: T.Vector3, time: number, height: number) {
     this.root.visible = winter.cover.value > 0;

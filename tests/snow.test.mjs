@@ -259,3 +259,29 @@ test("what slides gathers snow in front of it, the more the longer and the wider
   assert.ok(heap(.12, .2) < .5 * heap(.12, 1.2));
   assert.ok(heap(.08, .8) < .7 * heap(.16, .8));
 });
+
+test("only the grass that shows above the snow is drawn in winter, and all of it is there when the snow goes", async () => {
+  const { LawnGrid } = await server.ssrLoadModule("/src/lawn.ts"), { winter } = await server.ssrLoadModule("/src/season.ts"), { Group, Frustum, Vector3 } = await server.ssrLoadModule("three");
+  const cover = { sample: (x, z, out) => out.set(1, 0, 0, 0) }, land = { cover, samplePatches: (x, z, field, out) => out.set(1, .4, 0) };
+  const view = Object.assign(new Frustum(), { intersectsBox: () => true });
+  const drawn = depth => {
+    const grid = new LawnGrid(5, land, false), root = new Group();
+    if (depth !== undefined) grid.bury(() => depth);
+    grid.stream(0, 0);
+    grid.draw(root, undefined, 0, 0, view);
+    const tiles = [...grid.tiles.values()];
+    // Every clump is still found where it grows.
+    for (const { roots, plant, x, z } of tiles) roots.forEach((k, i) => k < 0 || assert.ok(Math.floor((plant.getX(k) - 4 * x) * 5.5) === i % 22 && Math.floor((plant.getY(k) - 4 * z) * 5.5) === Math.floor(i / 22)));
+    grid.press(new Vector3(1, 0, 1), 1, 0, .4, 1, 0);
+    return tiles.reduce((sum, { geometry, mesh }) => sum + (mesh?.visible ? geometry.instanceCount : 0), 0);
+  };
+  const all = drawn();
+  assert.ok(all > 1000);
+  assert.equal(drawn(.16), all);
+  winter.cover.value = 1;
+  const bare = drawn(0), deep = drawn(.25), buried = drawn(.6);
+  assert.ok(bare > .3 * all && bare < .5 * all && deep < bare && buried === 0, `${all} ${bare} ${deep}`);
+  winter.turn.value.w = -1;
+  assert.equal(drawn(.6), all);
+  winter.turn.value.w = winter.cover.value = 0;
+});
