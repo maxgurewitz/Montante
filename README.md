@@ -6,6 +6,8 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
 
+Choose **Encyclopedia** on the title screen or in the pause menu to read about items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. A link can lead to one entry: [the Gale gloves](https://maxgurewitz.github.io/Montante/?entry=gale-gloves).
+
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
 Your run is saved in the browser every few seconds, and whenever you pause or leave. If you reload or close the page, it opens again at that very moment, stopped until you choose **Continue**. After an update of the game, or if that copy can't be used, the run continues from the start of the wave instead. Dying or starting a new game clears the save.
@@ -220,8 +222,6 @@ In winter, picked under **Season** or opened [directly](https://maxgurewitz.gith
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
-
-Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
 
 ### Adding to the encyclopedia
 
