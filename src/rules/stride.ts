@@ -17,6 +17,7 @@ import { advanceTrip, bodyRadius, bootContact, endLeap, face, heading, impactOf,
 import { keepStance, poseSwordsman, supportPalm } from "../swordsmanPose";
 import { inputOf } from "./input";
 import { approachPickup, waitingForLift } from "./gifts";
+import { turnToHound } from "./hounds";
 import { beginBladePass, recoveryExitPhase, slamCutLead, spinLock, startRedirect, stopWhirl, updateAttackTiming } from "./moves";
 import { pistolStats } from "../wheellock";
 import { stepsPlanted, stepsTouchdown } from "../stumble";
@@ -112,6 +113,7 @@ export function runFighters(dt: number) {
     else motion.set(input.x, input.z).clampLength(0, 1);
     if (Held.has(f)) velocity.set(0, 0);
     if (GiftWalk.has(f) && !Leaping.has(f) && !Staggered.has(f) && !Swinging.has(f)) approachPickup(f, dt);
+    turnToHound(f, dt);
     const stroke = swingOf(f), special = Gait.special.of(f), speedBefore = velocity.length();
     if (!Redirecting.has(f) && !Wheeling.has(f) && !special && stroke >= 0 && !isUnwinding(f) && stroke < spinLock) updateAttackTiming(f);
     Stepping.freeFacing[f] = Number(stroke < 0 || isUnwinding(f) || stroke >= (special ? cutEnd : slashArc.end));
