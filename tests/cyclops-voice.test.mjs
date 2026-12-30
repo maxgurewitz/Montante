@@ -77,5 +77,5 @@ test("his tail flicks to one side and then the other, and the tip comes last", a
   assert.ok(top("tip") > top("base"), `${top("tip")} ${top("base")}`);
   for (let i = 1; i < film.length; i++) assert.ok(Math.abs(film[i].tip - film[i - 1].tip) < .3);
   for (let i = 0; i < 300; i++) flick.update(1 / 60, false);
-  assert.equal(flick.side, 0, "and it is still when he is dead");
+  assert.equal(Math.abs(flick.side), 0, "and it is still when he is dead");
 });
