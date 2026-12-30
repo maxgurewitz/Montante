@@ -6,6 +6,9 @@ import { Cyclops, cyclops, living } from "./rules/schema";
 import { placeBubble } from "./speechBubble";
 
 const mouthRate = 15;
+// He is a creature of few words. After a line he keeps quiet for at least this
+// long, unless something happens to him, and longer before he talks to himself.
+const silence = 7, musing = [16, 12] as const;
 
 // The Mistaken Cyclops talks to himself about whoever he is trying to squash.
 // This watches what he does, and picks something for him to say about it.
@@ -16,7 +19,7 @@ export class CyclopsSpeech {
   private state = "";
   private wince = 0;
   private quiet = 0;
-  private chatter = 3;
+  private chatter: number = musing[0];
   private won = false;
 
   constructor(private readonly bubble: HTMLElement, private readonly sound: GameSound) {}
@@ -25,7 +28,7 @@ export class CyclopsSpeech {
     this.finish();
     this.state = "";
     this.wince = this.quiet = 0;
-    this.chatter = 3;
+    this.chatter = musing[0];
     this.won = false;
   }
   private finish() {
@@ -49,7 +52,7 @@ export class CyclopsSpeech {
     this.current = { mouth, age: 0, length: Math.max(duration + .15, 1.2 + text.length / 18) };
     this.bubble.textContent = text;
     this.bubble.hidden = false;
-    this.chatter = 4 + 4 * Math.random();
+    this.chatter = musing[0] + musing[1] * Math.random();
   }
 
   private notice(giant: Giant, dt: number) {
@@ -70,17 +73,17 @@ export class CyclopsSpeech {
     }
     if (state !== was) {
       if (was === "rise") this.say(giant, "wakes", 1, true);
-      else if (state === "attack") this.say(giant, Cyclops.move.of(c), .6);
-      else if (state === "hold") this.say(giant, "holds", 1, true);
-      else if (state === "throw") this.say(giant, "throws", 1);
+      else if (state === "attack") this.say(giant, Cyclops.move.of(c), .25);
+      else if (state === "hold") this.say(giant, "holds", .6);
+      else if (state === "throw") this.say(giant, "throws", .4);
       else if (state === "recoil") this.say(giant, "pried", 1, true);
       else if (state === "clutch") this.say(giant, "blinded", 1, true);
       else if (state === "stunned") this.say(giant, "stunned", 1, true);
       else if (was === "attack") {
-        if (living.fighters.first && [...living.fighters].some(who => Cyclops.struck.has(c, who))) this.say(giant, "hits", .8);
-        else this.say(giant, "misses", .4);
+        if (living.fighters.first && [...living.fighters].some(who => Cyclops.struck.has(c, who))) this.say(giant, "hits", .4);
+        else this.say(giant, "misses", .15);
       }
-    } else if (smarts) this.say(giant, "hurt", .25);
+    } else if (smarts) this.say(giant, "hurt", .08);
     if (state !== "roam") return;
     this.chatter -= dt;
     if (this.chatter <= 0) this.say(giant, blind ? "blind" : "hunts", 1);
@@ -93,7 +96,7 @@ export class CyclopsSpeech {
       return;
     }
     this.sound.expectGiant();
-    this.quiet = hushed ? .4 : Math.max(0, this.quiet - dt);
+    this.quiet = Math.max(hushed ? .4 : 0, this.quiet - dt);
     this.notice(giant, dt);
     const { current } = this;
     giant.speech = current ? Number(current.mouth[Math.floor(current.age * mouthRate)] ?? 0) / 9 : 0;
@@ -101,7 +104,7 @@ export class CyclopsSpeech {
     current.age += dt;
     if (current.age >= current.length) {
       this.finish();
-      this.quiet = 1;
+      this.quiet = silence;
       return;
     }
     giant.head.localToWorld(this.anchor.set(0, 1.75, 0));
