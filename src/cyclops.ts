@@ -2,6 +2,7 @@ import * as T from "three";
 import { cyclopsLimbs } from "./cyclopsBody";
 import { HeavyTrunk } from "./heavyTrunk";
 import { type CyclopsHair, hairPlaces } from "./cyclopsHair";
+import { FallingSkull } from "./cyclopsSkull";
 import { cyclopsParts, cyclopsSkeleton } from "./cyclopsRig";
 import { CyclopsSculpt, navelAt, cyclopsHeights, nippleAt } from "./cyclopsSculpt";
 import { EnemyWounds } from "./enemyWounds";
@@ -30,6 +31,10 @@ export class Cyclops {
   private readonly loose: readonly { readonly node: T.Object3D; readonly sways: readonly T.Vector3[] }[];
   private readonly apron: Heft;
   private readonly trunk: HeavyTrunk;
+  private readonly skull: FallingSkull;
+  // How hard his skull hit the ground in this frame, if it did, and where.
+  thud = 0;
+  get skullAt() { return this.skull.at; }
   private strain = 0;
   // His hair, in five places that each swing on their own.
   private readonly hair: readonly { node: T.Object3D; heft: Heft }[];
@@ -58,6 +63,7 @@ export class Cyclops {
     this.bones = model.bones;
     const parts = this.parts = cyclopsParts(this.nodes);
     this.lasting = model.bones.filter(({ node }) => node === parts.skull || node === parts.tusks);
+    this.skull = new FallingSkull(parts.head, [parts.skull, parts.tusks]);
     const [x, h] = nippleAt, { chest, spine, hips } = cyclopsHeights;
     // The belly swings slowest and furthest, then his breasts, his flanks and
     // his backside. No two keep the same time, so a step runs through him as a
@@ -150,6 +156,7 @@ export class Cyclops {
     // Only bone still has a shadow once most of him is gone.
     this.bones = withered < .6 ? model.bones : this.lasting;
     parts.skull.visible = withered > 0;
+    this.thud = this.skull.update(dt, withered > .45);
     model.bend();
     this.root.updateMatrixWorld(true);
     model.lay();

@@ -246,6 +246,11 @@ export class FieldView {
       track.update(dt);
       this.layGiant(between);
       rig.dress(dt, { watch: prey, blind: Cyclops.blind[cyclops] === 1, alive, withered: cyclopsWithered(late), strain: trunkStrain() });
+      if (rig.thud) {
+        const at = rig.skullAt!.clone().setY(0);
+        dirt.bodyImpact(at, new T.Vector3(0, -rig.thud, 0), .55);
+        stage.sound.bodyImpact(at, .6);
+      }
       this.shadow.show(cyclopsShadow(), dt);
       this.tremor.show(Tremor.has(cyclops) ? { center: Tremor.center.at(cyclops), radius: Tremor.radius[cyclops], age: Tremor.age[cyclops], strike: Tremor.strike[cyclops] } : undefined,
         late, (center, distance, radius) => dirt.waveCrest(center, distance, radius));
