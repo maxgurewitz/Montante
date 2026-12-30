@@ -1,3 +1,4 @@
+import { giveShader, grassFallShader, tallGive } from "./grassFall";
 import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
@@ -162,7 +163,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
       fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
-    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+/*glsl*/`
+    vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+grassFallShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -201,7 +202,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
         if(spike)tex.x+=2.;
       }
       float age=max(0.,time-track.z);
-      vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
+      vec2 pressed=bentNow(track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age)),time,.03*h,${giveShader(tallGive)});
       float fold=length(pressed);
       // A gust passes across the stand. Secondary ripples travel across
       // its front, and the ears trail the stem before springing back.
