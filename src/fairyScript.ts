@@ -56,6 +56,7 @@ function reward(name: string, effect: string, touchEffect = effect) {
     touchDescription: touchEffect === effect ? description : line(name + "! " + touchEffect) };
 }
 
+const mostaza = line("Mostaza your faithful hound. Ever at your side. He will come to your defense.");
 export const rewardWords = {
   "feathered-moccasins": reward("Feathered moccasins", "You’ll sprint faster and take tighter turns."),
   "feather-cloak": reward("Feather cloak", "You can leap higher. Press Leap again in midair to climb. Hold it as you fall to glide and steer."),
@@ -65,5 +66,6 @@ export const rewardWords = {
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
   "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
   "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),
-  "dog-collar": reward("Dog collar", "Mostaza your faithful hound. Ever at your side. He will come to your defense."),
+  // She introduces the dog, and not the leather.
+  "dog-collar": { name: "Dog collar", effect: mostaza, touchEffect: mostaza, description: mostaza, touchDescription: mostaza },
 };

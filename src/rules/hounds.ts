@@ -10,11 +10,11 @@ import { chimeraLives } from "./chimera";
 import { blastChimera } from "./chimeraWounds";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
-import { everyFighter, isStanding, nextStrike } from "./fighter";
+import { everyFighter, isStanding, liftOf, nextStrike } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { strike } from "./hits";
 import { viewOf } from "./input";
-import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, Downed, Enemy, Health, Hound, Lift, living, openLifts, PartOf,
+import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, Downed, Enemy, GiftWalk, Health, Hound, Lift, living, openLifts, PartOf,
   Position, Run, Runner, seatOf, Wounded } from "./schema";
 import { now } from "./time";
 import { wood } from "./wood";
@@ -50,10 +50,47 @@ const eager = .9;
 const calledFrom = 9.5, lost = 24;
 
 export function callHound(f: Entity) {
-  if (Hound.has(f)) return;
+  if (Hound.has(f)) { Hound.state.set(f, "heel"); return; }
   Hound.add(f, { yaw: viewOf(seatOf(f)).yaw });
   comeFromBehind(f);
 }
+// Somebody holds up its collar. It trots in, sits down in front of them and
+// lets them put it on.
+export function fetchHound(f: Entity) {
+  if (!Hound.has(f)) {
+    callHound(f);
+    fx.houndBarks(f, Hound.at.at(f));
+  }
+  Hound.state.set(f, "come");
+  Hound.age[f] = Hound.waited[f] = 0;
+}
+const sits = .45, tooLong = 7;
+export const houndWaits = (f: Entity) => Hound.has(f) && Hound.waited[f] >= sits;
+// Beside the cloth, to the left of whoever stands there.
+export function collarSpot(f: Entity, out: Vector3) {
+  const yaw = Lift.yaw[liftOf(f)], c = Math.cos(yaw), s = Math.sin(yaw), x = -1.12, z = .26;
+  return out.copy(GiftWalk.stand.at(f)).setY(0).add(aside.set(x * c + z * s, 0, z * c - x * s));
+}
+const aside = new Vector3(), seat = new Vector3();
+function come(f: Entity, dt: number) {
+  if (!GiftWalk.has(f) || !Lift.has(liftOf(f))) { Hound.state.set(f, "leave"); Hound.age[f] = 0; return; }
+  const at = Hound.at.at(f), master = Position.at(f), distance = Math.hypot(collarSpot(f, seat).x - at.x, seat.z - at.z);
+  Hound.age[f] += dt;
+  // Something keeps it from getting there. Nobody waits forever.
+  if (distance > .1 && Hound.age[f] > tooLong) at.copy(seat);
+  if (distance > .1 && !Hound.waited[f]) { run(f, seat.x, seat.z, distance > 5 ? 6.2 : 3.4, dt); return; }
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 12));
+  const toward = heading(master.x - at.x, master.z - at.z);
+  face(f, toward, 9, dt);
+  if (Math.abs(turnTo(Hound.yaw[f], toward)) < .12) Hound.waited[f] += dt;
+}
+// They turned away with the collar still in their hand.
+function leave(f: Entity, dt: number) {
+  const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
+  if (distance > calledFrom + 2 || (Hound.age[f] += dt) > tooLong) { Hound.remove(f); return; }
+  run(f, at.x + dx / distance * 4, at.z + dz / distance * 4, 5, dt);
+}
+
 // From behind the camera, wherever that is.
 function comeFromBehind(f: Entity) {
   const { yaw } = viewOf(seatOf(f)), at = Hound.at.at(f).copy(Position.at(f)).setY(0);
@@ -68,7 +105,11 @@ export function stepHounds(dt: number) {
   for (const f of everyFighter()) {
     if (!Hound.has(f)) continue;
     const at = Hound.at.at(f), master = Position.at(f);
-    if (Hound.state.of(f) === "leap") { leap(f, dt); continue; }
+    switch (Hound.state.of(f)) {
+      case "leap": leap(f, dt); continue;
+      case "come": come(f, dt); continue;
+      case "leave": leave(f, dt); continue;
+    }
     if (Math.hypot(at.x - master.x, at.z - master.z) > lost) comeFromBehind(f);
     const prey = mayBite(f) && now >= Hound.readyAt[f] - eager ? choosePrey(f) : 0;
     if (!prey) { Hound.state.set(f, "heel"); heel(f, dt); }

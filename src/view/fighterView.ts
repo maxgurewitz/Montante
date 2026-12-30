@@ -152,6 +152,7 @@ export class FighterView {
     this.healing.finish();
     this.kit.bombs.reset(blast());
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
     this.figure.injuries!.setHealth(maxHealth);
     this.wokenFor = Infinity;
@@ -169,6 +170,7 @@ export class FighterView {
     this.slamWave.reset();
     this.kit.bombs.reset();
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
   }
 
@@ -182,6 +184,7 @@ export class FighterView {
     }
     this.track.update(dt);
     this.kit.sync({ has: gift => Belongings.gifts.has(f, gift) });
+    this.kit.showDog(Hound.has(f));
     if (Hound.has(f)) {
       this.houndTrack.update(dt);
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);

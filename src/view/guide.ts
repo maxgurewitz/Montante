@@ -68,7 +68,7 @@ export class Guide {
   draw(me: Entity, view: FighterView, lift: LiftView, stage: Stage, dt: number, listening: boolean) {
     const { dialogue, tutorial } = this, { camera, canvas } = stage, visit = liftOf(me), collecting = GiftWalk.has(me);
     if (Runner.velocity.at(me).lengthSq() > .5 && !collecting && !Leaping.has(me) && !Staggered.has(me) && !Knocked.has(me)) tutorial.moved();
-    dialogue.setTutorialPrompt(listening && Wave.has(arena) ? tutorial.prompt(touch(), Lift.has(visit) && liftSelectable(Lift, visit)) : undefined);
+    dialogue.setTutorialPrompt(listening && !collecting && Wave.has(arena) ? tutorial.prompt(touch(), Lift.has(visit) && liftSelectable(Lift, visit)) : undefined);
     dialogue.update(dt, view.fairy.root, camera, canvas.clientWidth, canvas.clientHeight,
       !tutorial.enabled && !!lift.keeper?.fairySpeaking && !collecting);
   }
