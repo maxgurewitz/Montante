@@ -6,7 +6,7 @@ import { sceneIds } from "../tools/encyclopedia/source.mjs";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: "custom", logLevel: "error", optimizeDeps: { noDiscovery: true } });
 test.after(() => server.close());
-const { enemyWords, entries, howTo } = await server.ssrLoadModule("/src/encyclopedia/entries.ts");
+const { enemyWords, entries, hasControls, howTo } = await server.ssrLoadModule("/src/encyclopedia/entries.ts");
 
 test("every entry has a scene, and the recorder finds them all", () => {
   const ids = entries.map(e => e.id), scenes = readFileSync(new URL("../tools/encyclopedia/scenes.ts", import.meta.url), "utf8");
@@ -27,4 +27,10 @@ test("enemies get a short story, everything else gets instructions", () => {
     assert.equal(!how, kind === "enemy", id);
     if (kind === "enemy") assert.ok(about.split(/\s+/).length <= enemyWords, id + " is too long");
   }
+});
+
+test("controls are drawn only for entries that have some of their own", () => {
+  const without = entries.filter(e => !hasControls(e));
+  assert.deepEqual(without.filter(e => e.kind !== "enemy").map(e => e.id), ["feathered-moccasins", "sanguine-amethyst", "grafted-point", "dog-collar"]);
+  assert.ok(entries.every(e => e.kind !== "enemy" || !hasControls(e)));
 });
