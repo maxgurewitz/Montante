@@ -6,12 +6,15 @@ import type { SeasonName } from "./season";
 import summer from "./ford/periods.json";
 import others from "./ford/year/periods.json";
 import dances from "./ford/bosses/periods.json";
+import dressed from "./ford/trial/periods.json";
 
-const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/battle.mp3", "./ford/year/*.mp3", "./ford/bosses/*.mp3"], { eager: true, query: "?url", import: "default" });
-export interface Theme { title: string; url: string; period: number }
+const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/battle.mp3", "./ford/year/*.mp3", "./ford/bosses/*.mp3", "./ford/trial/*.mp3"], { eager: true, query: "?url", import: "default" });
+export interface Theme { title: string; url: string; period: number; dressed?: string }
 interface Next { theme: Theme; placed: boolean }
+// Some have a second version, of the same length to the bar, with new instruments.
+const fresh = (file: string) => ({ dressed: file in dressed ? urls[`./ford/trial/${file}.mp3`] : undefined });
 const theme = (title: string, file: string): Theme => file in others
-  ? { title, url: urls[`./ford/year/${file}.mp3`], period: others[file as keyof typeof others] }
+  ? { title, url: urls[`./ford/year/${file}.mp3`], period: others[file as keyof typeof others], ...fresh(file) }
   : { title, url: urls[`./ford/${file}.mp3`], period: summer[file as keyof typeof summer] };
 // In the order of the waves. A theme begins again after `period` seconds, while
 // its last notes still ring.
@@ -22,7 +25,7 @@ export const themes: Record<SeasonName, readonly Theme[]> = {
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
 // The Chimera keeps the battle of the main score. The others are on trial.
-const dance = (title: string, file: keyof typeof dances): Theme => ({ title, url: urls[`./ford/bosses/${file}.mp3`], period: dances[file] });
+const dance = (title: string, file: keyof typeof dances): Theme => ({ title, url: urls[`./ford/bosses/${file}.mp3`], period: dances[file], ...fresh(file) });
 export const bossThemes: Record<BossKind, Theme> = {
   chimera: theme("The Hollow Chimera", "battle"),
   centipede: dance("A Hundred Feet", "oberek"),
@@ -37,11 +40,13 @@ export class SeasonMusic {
   loading = false;
   // What to tell the listener when a theme won't load, until the next choice.
   trouble = "";
+  // Whether to play the versions with new instruments, where there are any.
+  dressed = true;
   // What follows the present round. A theme repeats unless this says otherwise.
   after = (theme: Theme) => theme;
   private context?: AudioContext;
   private output?: GainNode;
-  private readonly buffers = new Map<Theme, Promise<AudioBuffer>>();
+  private readonly buffers = new Map<string, Promise<AudioBuffer>>();
   private voices: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
   // When the present round began, on the audio clock.
   private began = 0;
@@ -107,14 +112,15 @@ export class SeasonMusic {
   }
 
   private load(theme: Theme) {
-    let buffer = this.buffers.get(theme);
+    const url = this.dressed && theme.dressed || theme.url;
+    let buffer = this.buffers.get(url);
     if (!buffer) {
-      this.buffers.set(theme, buffer = fetch(theme.url).then(answer => {
+      this.buffers.set(url, buffer = fetch(url).then(answer => {
         if (answer.status === 404) throw new Missing(theme.title);
         if (!answer.ok) throw new Error(`Could not load ${theme.title}`);
         return answer.arrayBuffer();
       }).then(data => this.context!.decodeAudioData(data)));
-      buffer.catch(() => this.buffers.delete(theme));
+      buffer.catch(() => this.buffers.delete(url));
       // A decoded theme takes some fifteen megabytes, too much for a phone to
       // keep them all. Two are enough to hand one over to the next.
       if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value!);
