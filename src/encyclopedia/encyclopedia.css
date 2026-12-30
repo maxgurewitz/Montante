@@ -6,7 +6,7 @@
 #encyclopedia .kinds button { flex:1 1 auto; min-height:36px; padding:5px 0; border:0; border-bottom:2px solid #ab8e6955; background:transparent;
   color:#c5a06b; font:600 12px system-ui,sans-serif; letter-spacing:.04em; text-transform:none; cursor:pointer; }
 #encyclopedia .kinds button[aria-pressed="true"] { border-bottom-color:#c5a06b; color:#fff2da; }
-#encyclopedia nav section button { display:block; width:100%; min-height:40px; padding:6px 10px; border:0; border-left:2px solid transparent;
+#encyclopedia nav section button { display:block; width:100%; min-height:36px; padding:4px 10px; border:0; border-left:2px solid transparent;
   background:transparent; color:#e0cfb2; font:inherit; font-size:16px; letter-spacing:0; text-transform:none; text-align:left; cursor:pointer; }
 #encyclopedia nav section button[aria-current="true"] { border-left-color:#c5a06b; background:#3a2c27; color:#fff2da; }
 #encyclopedia button:focus-visible { outline:1px solid #edce8c; outline-offset:2px; }
@@ -18,6 +18,8 @@
 #encyclopedia [data-missing] > :not(.missing) { visibility:hidden; }
 #encyclopedia [data-missing] > .missing { display:block; }
 #encyclopedia .schemes { display:flex; margin:10px 0; }
+#encyclopedia .schemes[hidden] { display:none; }
+#encyclopedia .schemes[hidden] ~ .how, #encyclopedia .schemes[hidden] ~ .how:empty + p { margin-top:12px; }
 #encyclopedia .schemes button { flex:0 1 auto; min-height:36px; padding:5px 14px; border:1px solid #ab8e6999; background:transparent; color:#d5be9d;
   font:inherit; font-size:14px; letter-spacing:.02em; text-transform:none; cursor:pointer; }
 #encyclopedia .schemes button + button { border-left:0; }
@@ -32,7 +34,7 @@
   #encyclopedia .pages { grid-template-columns:minmax(0,1fr); gap:12px; }
   #encyclopedia nav { grid-template-columns:minmax(0,1fr); }
   #encyclopedia nav section:not([hidden]) { display:flex; gap:4px; overflow-x:auto; touch-action:pan-x; }
-  #encyclopedia nav section button { flex:none; width:auto; border-left:0; border-bottom:2px solid transparent; }
+  #encyclopedia nav section button { flex:none; width:auto; min-height:40px; border-left:0; border-bottom:2px solid transparent; }
   #encyclopedia nav section button[aria-current="true"] { border-bottom-color:#c5a06b; }
 }
 @media (orientation:landscape) and (max-height:520px) {

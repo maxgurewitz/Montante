@@ -2,7 +2,6 @@ import { Vector3 } from "three";
 import { bestiary, jackalMelee, strikeBeat } from "../../src/bestiary";
 import { type HandRow, keysFor } from "../../src/encyclopedia/track";
 import type { Scheme } from "../../src/encyclopedia/entries";
-import { feedRage } from "../../src/motion";
 import { centipedeLives, raiseCentipede } from "../../src/rules/centipede";
 import { chimeraLives, raiseChimera } from "../../src/rules/chimera";
 import { cyclopsLives, cyclopsWaking, raiseCyclops } from "../../src/rules/cyclops";
@@ -10,10 +9,9 @@ import type { Entity } from "../../src/rules/ecs";
 import { addEnemy } from "../../src/rules/enemies";
 import { healthOf, isOffBalance, maxHealth } from "../../src/rules/fighter";
 import { arena, Attacking, attacks, BombCast, centipede, CentipedeEntrance, chimera, ChimeraEntrance, Cyclops, cyclops, Drawing, Enemy, Facing, flying, Gait, type GiftId, grizzly, GrizzlyEntrance, GrizzlyMind, headAt, Health,
-  Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Rage, Run, Runner, Swinging, Whirling } from "../../src/rules/schema";
+  Hound, Knocked, Leaping, living, Melee, Mind, PartOf, Position, Run, Runner, Swinging, Whirling } from "../../src/rules/schema";
 import { grizzlyHealth, grizzlyLives, raiseGrizzly } from "../../src/rules/grizzly";
 import { turnTo } from "../../src/rules/footing";
-import { now } from "../../src/rules/time";
 import { scenes, type Scene } from "./scenes";
 
 type Pair = readonly [x: number, y: number];
@@ -45,7 +43,7 @@ export interface Sight {
   toward(foe: Foe | undefined): Pair;
 }
 // Everything that has happened in a take so far, once the film was running.
-export type Feat = "whirl" | "slam" | "back slam" | "second leap" | "glide" | "bombs" | "shot" | "roll" | "bite" | "rage" | "healed" | "missile" | "acid"
+export type Feat = "whirl" | "slam" | "back slam" | "second leap" | "glide" | "bombs" | "shot" | "roll" | "bite" | "healed" | "missile" | "acid"
   | "attacked" | "split" | "thrown" | "cut" | "turn";
 export interface Seen { feats: Partial<Record<Feat, true>>; kills: number; hurt: boolean; speed: number; reach: number; wounded: number }
 
@@ -160,7 +158,6 @@ export class Performance {
     theater.lay({ seed, lens: scene.lens, gifts: scene.gifts ?? [] }, () => {
       const me = theater.me(), { x, z } = Position.at(me), { vitality = maxHealth } = scene;
       Health.left[me] = vitality;
-      if (Rage.has(me)) feedRage(Rage, me, now, maxHealth - vitality);
       for (const [species, right, ahead] of scene.foes) {
         const at = new Vector3(x + right, 0, z - ahead);
         if (species === "chimera") { raiseChimera(at, Math.PI); continue; }
@@ -232,7 +229,6 @@ export class Performance {
     note("roll", Knocked.has(me) && !!Knocked.roll.on[me]);
     note("thrown", Knocked.has(me));
     note("bite", Hound.has(me) && !!Hound.bitten[me]);
-    note("rage", Rage.has(me) && Rage.tier[me] > 0);
     note("healed", health > this.health + .01);
     note("missile", flying.shots.count > 0);
     note("acid", flying.streams.count > 0);

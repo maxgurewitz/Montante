@@ -1,5 +1,5 @@
 import "./encyclopedia.css";
-import { entries, type Entry, howTo, kindNames, type EntryKind, type Scheme } from "./entries";
+import { entries, type Entry, hasControls, howTo, kindNames, type EntryKind, type Scheme } from "./entries";
 import { Overlay } from "./overlay";
 import type { Track } from "./track";
 
@@ -106,6 +106,7 @@ export class Encyclopedia {
     this.name.textContent = entry.name;
     this.about.textContent = entry.about;
     this.how.textContent = howTo(entry, this.scheme);
+    this.schemes.hidden = !hasControls(entry);
     void this.load(entry);
   }
   private choose(scheme: Scheme) {
@@ -142,7 +143,7 @@ export class Encyclopedia {
   }
   private readonly draw = () => {
     this.frame = requestAnimationFrame(this.draw);
-    if (this.track) this.overlay.draw(this.track, this.video.currentTime, this.scheme);
+    if (this.track && hasControls(this.entry)) this.overlay.draw(this.track, this.video.currentTime, this.scheme);
   };
   private stop() {
     cancelAnimationFrame(this.frame);
