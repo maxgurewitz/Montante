@@ -502,6 +502,37 @@ test("two fighters who slide at the same moment leave two furrows, and none from
   }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
 });
 
+test("a partner out of view is pointed at by a pulsing band of light inside the picture, and one in view is not",async()=>{
+  const {Beacon,fairyLight}=await server.ssrLoadModule("/src/fairyLight.ts");
+  const {PerspectiveCamera,Vector3}=await import("three");
+  const {beacon,course}=fairyLight.value, me=new Vector3(3,0,-4), mark=new Vector3();
+  const watch=(light,camera,at,seconds,more={})=>{
+    const seen=[];
+    for(let i=0;i<seconds*60;i++){light.update(1/60,camera,me,at && {at,amber:true,down:false,away:false,...more});seen.push(beacon.z);}
+    return seen;
+  };
+  const beats=seen=>seen.filter((z,i)=>i>1 && seen[i-1]>z && seen[i-1]>=seen[i-2]).length;
+  for(const aspect of [16/9,9/19]){
+    const camera=new PerspectiveCamera(38,aspect,.1,200), light=new Beacon();
+    camera.position.set(3,14,8);camera.lookAt(3,0,-4);
+    watch(light,camera,me.clone().add(new Vector3(1,0,1)),2);
+    assert.equal(beacon.z,0);
+    for(const way of [[1,0],[-1,0],[0,-1],[0,1],[-.6,.8]].map(([x,z])=>new Vector3(x,0,z))){
+      const at=me.clone().addScaledVector(way,45);
+      watch(light,camera,at,2);
+      const seen=watch(light,camera,at,8.5);
+      assert.ok(Math.hypot(course.x-way.x,course.y-way.z)<1e-6,"it leans toward the partner");
+      assert.equal(course.z,1);
+      mark.set(beacon.x,0,beacon.y).project(camera);
+      assert.ok(Math.abs(mark.x)<.95 && Math.abs(mark.y)<.95,`out of the picture at ${mark.x}, ${mark.y}`);
+      assert.ok(Math.max(...seen)>3*Math.min(...seen) && Math.min(...seen)>.2,"it pulses without going out");
+      assert.ok(beats(watch(light,camera,at,8.5,{down:true}))>beats(seen)*1.7,"a fallen partner's light beats faster");
+    }
+    watch(light,camera,undefined,3);
+    assert.equal(beacon.z,0);
+  }
+});
+
 test("reseeded ground keeps only the sword patch, even after streaming away and returning",async()=>{
   const {Clearing}=await server.ssrLoadModule("/src/worldSeed.ts");
   const {createGround}=await server.ssrLoadModule("/src/world.ts");
