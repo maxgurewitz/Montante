@@ -1,4 +1,5 @@
 import * as T from "three";
+import { Coat } from "./coatLayer";
 
 // A damped world-space follower at the outer edge of a fur-bearing bone.
 // Rotation moves the probe as well as translation (important for head shakes).
@@ -24,6 +25,7 @@ export class FurSpring {
     surface.traverse((child) => {
       // Real hair has springs of its own.
       if (!(child as T.Mesh).isMesh || child.name === "hair") return;
+      if (child instanceof Coat) { child.lag = this.lag; return; }
       child.onBeforeRender = (
         _renderer,
         _scene,
