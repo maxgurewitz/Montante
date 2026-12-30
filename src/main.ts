@@ -520,7 +520,7 @@ function draw(dt: number) {
   stage.follow();
   study.showSeason();
   stage.snow.update(renderer, middle, clock, canvas.height);
-  ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
+  ponds?.draw(renderer, camera, mine.figure, others, show.hounds, clock, moving ? dt : 0, middle);
   heat.begin();
   if (mode !== "dying" && mode !== "dead") show.heat(heat);
   stage.render(...show.wakes);
