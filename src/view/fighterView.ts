@@ -271,6 +271,7 @@ export class FighterView {
     figure.root.updateMatrixWorld(true);
     figure.animate(this.clock, Runner.stride[f], -1, Sword.side[f], Runner.hurt[f], { ...gaitOf(f, {}), pickup: this.petting.sample(this.petted, this.fondness) });
     this.petting.remember();
+    hound.bliss = this.petting.bliss();
     return true;
   }
   private carryArms(f: Entity, moment: Moment) {

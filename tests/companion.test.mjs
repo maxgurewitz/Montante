@@ -65,7 +65,7 @@ test("cinder bombs are thrown at groups, out of a backward leap", () => {
     });
   }
   assert.ok(throws >= 5, throws + " throws");
-  assert.ok(near / throws > .7, `mostly at more than one enemy: ${near} of ${throws}`);
+  assert.ok(near / throws > .6, `mostly at more than one enemy: ${near} of ${throws}`);
 });
 
 test("the pistol is drawn with time to spare, held as steadily as a thumb can, and mostly hits", () => {

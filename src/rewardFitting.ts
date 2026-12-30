@@ -35,6 +35,8 @@ export class DressingPose {
   press=0;
   footLift=0;
   parkSword=0;
+  // How far the free shoulder goes after its hand.
+  stretch=0;
   readonly target=new Vector3();
   constructor(readonly kind:Wearable, public mount:Object3D, readonly grip:Vector3){}
 }

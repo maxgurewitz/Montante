@@ -1,6 +1,7 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
 import { HoundFeet } from "../houndFeet";
 import { HoundModel } from "../houndModel";
+import type { Bliss } from "../petting";
 import type { Entity } from "../rules/ecs";
 import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
@@ -73,6 +74,9 @@ export class HoundView {
   private crouch = 0;
   // How far it leans into the hand on its head.
   private petted = 0;
+  // What the hand is doing to it, and how much of that has reached it.
+  bliss: Bliss = { nod: 0, tip: 0, thump: 0 };
+  private readonly felt: Bliss = { nod: 0, tip: 0, thump: 0 };
   private aloft = false;
   private hind = 0;
   private wade = 0;
@@ -93,6 +97,7 @@ export class HoundView {
     this.sit = damp(this.sit, mood.rest > (scene.collaring || scene.petted ? .05 : 1.1) ? 1 : 0, mood.rest ? 5 : 14, dt);
     this.crouch = damp(this.crouch, state === "hunt" && speed < 1.2 ? 1 : 0, 14, dt);
     this.petted = damp(this.petted, scene.petted ? 1 : 0, 6, dt);
+    for (const key of ["nod", "tip", "thump"] as const) this.felt[key] = damp(this.felt[key], scene.petted ? this.bliss[key] : 0, 6, dt);
     const leap = leaping ? Math.min(1, Math.max(0, Hound.age[f] + behind(moment)) / houndStats.leapSeconds) : -1;
     // After its own tail it goes twice round. Called away, it finishes the turn.
     const { gait } = this, round = 2 * Math.PI, chasing = mood.pose.act === "chase";
@@ -102,7 +107,7 @@ export class HoundView {
     const { x: atX, z: atZ } = root.position, yaw = Math.atan2(root.matrix.elements[8], root.matrix.elements[0]), master = Position.at(f);
     gait.update(dt, atX, atZ, yaw + this.spin, leaping);
     this.gaze = damp(this.gaze, Math.max(-1.15, Math.min(1.15, turnTo(yaw, heading(master.x - atX, master.z - atZ)))), 5, dt);
-    this.model.pose({ gait, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose, spin: this.spin, gaze: this.gaze, petted: this.petted });
+    this.model.pose({ gait, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose, spin: this.spin, gaze: this.gaze, petted: this.petted, bliss: this.felt });
     this.model.watch(this.friend.copy(Position.at(f)).setY(Position.y[f] + groundY), dt);
     // Quick little feet, each heard as it comes down.
     const pace = Math.max(speed, .5 * Math.abs(gait.turn)), feet = gait.footfalls;
