@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import { createServer } from "vite";
 import { Vector2, Vector3 } from "three";
 
-let server, Figure, RidingCape, RidingOutfit, capeLine, breastAt;
+let server, Figure, RidingCape, RidingOutfit, capeLine, breastAt, dressCape;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom" });
   const load = path => server.ssrLoadModule(path);
@@ -11,6 +11,7 @@ before(async () => {
   ({ RidingCape } = await load("/src/ridingCape.ts"));
   ({ RidingOutfit } = await load("/src/ridingOutfit.ts"));
   ({ capeLine } = await load("/src/capeCut.ts"));
+  ({ dressCape } = await load("/src/livery.ts"));
   ({ breastAt } = await load("/src/cuirassierCut.ts"));
 });
 after(() => server?.close());
@@ -50,6 +51,23 @@ test("it takes the place of the cloak and gives it back", () => {
   assert.equal(figure.cloth, cloth);
   assert.ok(cape.trimmings.every(part => !part.visible));
   figure.dispose();
+});
+
+test("the partner's lining is amber where the first fighter's is crimson, and dyeing one leaves the other", () => {
+  const lining = mesh => {
+    const { pigment, finish } = mesh.geometry.attributes, sum = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < finish.count; i++) if (finish.getX(i) === 0 && finish.getY(i) < .4) { n++; [0, 1, 2].forEach(k => { sum[k] += pigment.getComponent(i, k); }); }
+    assert.ok(n > 1000);
+    return sum.map(v => v / n);
+  };
+  const first = dressed(), second = dressed();
+  dressCape([first.cape.mesh], "midnight");
+  dressCape([second.cape.mesh], "bone");
+  const [r, g] = lining(first.cape.mesh), [r2, g2, b2] = lining(second.cape.mesh);
+  assert.ok(r > 12 * g, "crimson");
+  assert.ok(g2 > .25 * r2 && g2 > 5 * b2 && r2 > g2, "amber");
+  first.figure.dispose(); second.figure.dispose();
 });
 
 test("every sample is sewn to the cloth, and the cloth at rest leaves it in place", () => {

@@ -4,9 +4,10 @@ import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
+import { attend, welcomeBack } from "./rules/presence";
 import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
-import type { Plan } from "./rules/run";
-import { arena, flying, living, Study, Wave } from "./rules/schema";
+import { enlist, type Plan } from "./rules/run";
+import { arena, fighterAt, flying, living, Run, Study, Wave } from "./rules/schema";
 import { nextWave } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
@@ -36,6 +37,7 @@ export class StudyTools {
   private readonly moment = input("season-moment");
   private readonly cape = button("cape-worn");
   private readonly angle = button("cape-view");
+  private readonly partner = button("cape-partner");
   private readonly foes = button("cape-enemies");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
@@ -59,10 +61,20 @@ export class StudyTools {
     };
     on(this.cape, () => {
       flip(this.cape);
-      show.mine.riding = pressed(this.cape);
+      show.ride(pressed(this.cape));
     });
     on(this.angle, () => { this.angle.textContent = capeViews[(capeViews.indexOf(this.angle.textContent!) + 1) % capeViews.length]; });
     on(button("cape-turn"), () => { cameraman.yaw += Math.PI / 2; });
+    on(this.partner, () => {
+      flip(this.partner);
+      const come = pressed(this.partner), partner = fighterAt(1);
+      change(() => {
+        if (Run.players[arena] < 2) enlist(true);
+        else attend(partner, come ? { k: "back" } : { k: "away", leaving: true });
+        // There may be no next wave to come back with.
+        if (come) welcomeBack();
+      });
+    });
     on(this.foes, () => {
       flip(this.foes);
       this.summon(pressed(this.foes));
@@ -140,20 +152,24 @@ export class StudyTools {
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
     this.cape.ariaPressed = "true";
-    this.foes.ariaPressed = "false";
+    this.partner.ariaPressed = this.foes.ariaPressed = "false";
     this.angle.textContent = capeViews[0];
-    this.show.mine.riding = !!scene.cape;
+    this.show.ride(!!scene.cape);
   }
   // The cape is looked at from near by, at the height of the eyes.
   get near() { return !!this.scene.cape && this.angle.textContent !== capeViews[2]; }
   frame() {
-    const { stage: { camera, target }, cameraman, show: { mine: { at } } } = this, close = this.angle.textContent === capeViews[1];
+    const { stage: { camera, target }, cameraman, show: { mine: { at }, mate } } = this, close = this.angle.textContent === capeViews[1];
     // Keep the boots clear of the touch sticks in portrait.
-    const portrait = camera.aspect < .85, back = close ? 2.15 : 3.4, height = close ? 1.62 : 1.75, aim = (close ? 1.18 : .90) - (portrait ? .10 : 0);
-    const sin = Math.sin(cameraman.yaw), cos = Math.cos(cameraman.yaw);
+    const portrait = camera.aspect < .85, beside = !close && mate?.view.visible && mate.view.at.distanceTo(at) < 3.2 ? mate.view.at : undefined;
     cameraman.setZoom(Math.min(portrait ? .88 : 1, 2.05 * camera.aspect));
-    camera.position.set(at.x + back * sin, at.y + height, at.z + back * cos);
-    target.set(at.x, at.y + aim, at.z);
+    // Both fighters share the picture while they stand together.
+    const slope = Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom * camera.aspect;
+    const back = close ? 2.15 : beside ? Math.max(4, (beside.distanceTo(at) / 2 + .75) / slope) : 3.4, height = close ? 1.62 : 1.75, aim = (close ? 1.18 : .90) - (portrait ? .10 : 0);
+    const sin = Math.sin(cameraman.yaw), cos = Math.cos(cameraman.yaw);
+    const x = beside ? (at.x + beside.x) / 2 : at.x, z = beside ? (at.z + beside.z) / 2 : at.z;
+    camera.position.set(x + back * sin, at.y + height, z + back * cos);
+    target.set(x, at.y + aim, z);
     camera.lookAt(target);
     cameraman.take(cameraman.yaw, at);
   }

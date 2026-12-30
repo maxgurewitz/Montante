@@ -11,7 +11,7 @@ import { fairyLight } from "../fairyLight";
 import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { dress, type Livery } from "../livery";
+import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { RidingCape } from "../ridingCape";
@@ -224,7 +224,9 @@ export class FighterView {
     if (on === !!figure.cape) return;
     if (on && !this.cape) {
       this.cape = new RidingCape(figure);
-      for (const part of [this.cape.mesh, ...this.cape.trimmings]) healing.bind(part);
+      const parts = [this.cape.mesh, ...this.cape.trimmings];
+      dressCape(parts, this.livery);
+      for (const part of parts) healing.bind(part);
     }
     figure.wearCape(on ? this.cape : undefined);
     if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
