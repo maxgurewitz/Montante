@@ -22,7 +22,8 @@ export class FurSpring {
   ) {
     const surface = (node as T.Mesh).isMesh ? node : node.children[0];
     surface.traverse((child) => {
-      if (!(child as T.Mesh).isMesh) return;
+      // Real hair has springs of its own.
+      if (!(child as T.Mesh).isMesh || child.name === "hair") return;
       child.onBeforeRender = (
         _renderer,
         _scene,

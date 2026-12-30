@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { advanceBeastFeet, type BeastMemory, type BeastMoment, BeastRig, openMouth, poseBeast } from "./beastPose";
+import { BeastHair, hasHair, locksOn, newCoats } from "./beastHair";
 import { bestiary, jackalForm, vultureForm } from "./bestiary";
 import type { BloodSpill } from "./blood";
 import { acquirePart, layoutOf, releasePart, type V } from "./bodyParts";
@@ -118,6 +119,7 @@ export class Figure {
   private readonly gripRolls: { value: number }[] = [];
   private readonly ownedMaterials: THREE.ShaderMaterial[] = [];
   private readonly fur: FurSpring[] = [];
+  private grown?: BeastHair[];
   private readonly numbers: Float64Array;
   private gone = false;
   // Keep the graft in the same local space and material as the original blade.
@@ -184,6 +186,7 @@ export class Figure {
   private dressBeast({ node, tip }: Bone, { kind, side }: BoneShape) {
     const { form } = this, jackal = form === jackalForm, layout = layoutOf({ kind, side, form });
     const surface = node.children[0] as SplatMesh, mat = surface.material;
+    mat.uniforms.paintedLocks = locksOn(kind, form);
     if (layout) bindSculpt(mat, layout);
     if (form === 0 && layout && minotaurSculpted(kind)) {
       mat.defines.MINOTAUR = 1;
@@ -345,7 +348,24 @@ export class Figure {
     this.ruffle(time);
   }
   // Fur lags behind the skin.
-  private ruffle(time: number) { for (const spring of this.fur) spring.update(time); }
+  private ruffle(time: number) {
+    for (const spring of this.fur) spring.update(time);
+    if (newCoats.worn && !this.grown && this.animal && hasHair(this.form)) this.grow();
+    if (this.grown && newCoats.worn) this.root.updateWorldMatrix(true, true);
+    for (const hair of this.grown ?? []) {
+      hair.visible = newCoats.worn;
+      if (hair.visible) hair.update(time);
+    }
+  }
+  // Hair takes a moment to make, so only those who are seen with it have any.
+  private grow() {
+    const kinds = this.bones.map(({ node }) => node.name.split("-")[0]), count = new Map<string, number>();
+    this.grown = this.bones.flatMap(({ node, tip, key }, i) => {
+      const kind = kinds[i], tail = kind === "tail", index = tail ? count.get(kind) ?? 0 : 0;
+      count.set(kind, index + 1);
+      return BeastHair.on(node.children[0], { key, kind, index, form: this.form, last: tail && kinds.lastIndexOf(kind) === i }, v(tip)) ?? [];
+    });
+  }
 
   // Strike a pose without any rules, wherever the figure stands now.
   animate(time: number, speed: number, swing: number, side: number, hurt: number, gait?: RunPose) {
@@ -400,6 +420,7 @@ export class Figure {
     this.hair?.mantleDepth.dispose();
     this.hairMaterial?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
+    for (const hair of this.grown ?? []) hair.dispose();
     this.wounds.dispose();
     this.pointCaster?.bones[0].node.geometry.dispose();
     for (const bone of this.bones) {
@@ -466,6 +487,7 @@ export class DeathFX {
   private readonly caps: ReturnType<CorpseStore["faces"]["take"]>[] = [];
   private readonly skins: THREE.ShaderMaterial[] = [];
   private readonly coats: THREE.Material[] = [];
+  private readonly hair: BeastHair[] = [];
   private readonly store: CorpseStore;
   constructor(
     private fig: CorpseRig,
@@ -534,6 +556,8 @@ export class DeathFX {
         this.caps.push(faces);
         faces.material.uniforms.killPulse = pulse;
       }
+      const whole = split ? undefined : BeastHair.of(mesh);
+      if (whole) this.hair.push(whole);
       for (const sign of split ? [-1, 1] : [0]) {
         let node = bone.node,
           startPos = socket.clone(),
@@ -549,6 +573,8 @@ export class DeathFX {
           this.skins.push(mat);
           const half = new THREE.Mesh(mesh.geometry, mat);
           if (mat.uniforms.coatPass) this.coats.push(addCoatLayer(half).material as THREE.Material);
+          const hair = BeastHair.of(mesh);
+          if (hair) this.hair.push(hair.half(half, mat.uniforms.cutPlane.value));
           node.add(half, faces!.sides[sign < 0 ? 0 : 1]);
           const exposed = exposedBone(
             kind,
@@ -717,6 +743,8 @@ export class DeathFX {
         .add(f.start.p);
     }
     for (const spring of this.fur) spring.update(this.age);
+    if (this.hair.length) this.remains.updateWorldMatrix(true, true);
+    for (const hair of this.hair) hair.update(this.age);
     for (const organ of this.organs) organ.update(dt);
     this.blood.update(dt);
     return true;
@@ -729,6 +757,7 @@ export class DeathFX {
     for (const faces of this.caps) store.faces.give(faces);
     for (const node of this.cutNodes) node.removeFromParent();
     for (const coat of this.coats) coat.dispose();
+    for (const hair of this.hair.splice(0)) hair.dispose();
     this.coats.length = 0;
     for (const skin of this.skins) store.giveSkin(skin);
     store.blood.give(this.blood);

@@ -207,6 +207,8 @@ Choose **Dog collar combat** to have the keeper offer you the collar. Take it, a
 
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
+Choose **New hair on the enemies** to compare coats of real hairs with the painted ones that the enemies wear everywhere else. The macaque, hyena, wolf, Minotaur, ram and jackal stand in an arc around you, or pick one kind to see it from the front, the side and behind. **New hair** switches between the two coats, **Look closer** brings the camera down to them, and **Hold still** decides whether they fight. Cut one open to see how its hair parts. The new coats are in `src/beastHair.ts`. [Open the hair fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=hair).
+
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.

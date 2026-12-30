@@ -360,6 +360,9 @@ varying vec2 disc;
 #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
 uniform float coatPass;   // see coatLayer.ts
 #endif
+#if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
+uniform float paintedLocks;
+#endif
 void main() {
   #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
     if(coatPass>0. && (coatPass>1.5)!=(finish.x==-1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -578,6 +581,9 @@ void main() {
   #endif
   #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
     if(finish.x == -1.){
+      // Real hair covers for the locks.
+      if(paintedLocks==0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+      size*=vec3(paintedLocks,sqrt(paintedLocks),1.);
       vec3 rest=rotateBy(rotation,vec3(0.,1.,0.));
       vec3 trail=furLag;
       #ifdef LIVING_FAT
