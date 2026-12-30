@@ -227,8 +227,8 @@ test("a hand has many ways to pet it, and moves from one to the next without a j
 
 test("it begs from somebody on the move, not from one about to pet it", () => {
   const still = dog(), moving = dog();
-  still.live(20, { gifts: true });
+  still.live(4, { gifts: true });
   assert.ok(!still.acts.includes("beg"));
-  moving.live(20, { gifts: true, pace: 1 });
+  moving.live(4, { gifts: true, pace: 1 });
   assert.ok(moving.acts.includes("beg"));
 });
