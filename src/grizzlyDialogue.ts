@@ -7,17 +7,18 @@ export class GrizzlyDialogue {
   private remaining = 0;
   private readonly from = new Vector3();
   private readonly anchor = new Vector3();
-  private mouth?: Object3D;
+  private speaker?: () => Object3D | undefined;
   constructor(private readonly bubble: HTMLElement, private readonly sound: GameSound) {}
 
   get speaking() { return this.remaining > 0; }
-  // From its mouth, or from a place where it only seems to be.
-  say(text: string, from: Vector3, mouth?: Object3D) {
+  // The caption stays over the speaker as it moves, and over the last place it
+  // was seen once it's gone. A thrown voice sounds from `from` all the same.
+  say(text: string, from: Vector3, speaker?: () => Object3D | undefined, thrown = false) {
     this.from.copy(from);
-    this.mouth = mouth;
+    this.speaker = speaker;
     this.bubble.textContent = text;
     this.bubble.hidden = false;
-    this.remaining = Math.max(1.9, .5 + this.sound.grizzlyLine(text, from, mouth));
+    this.remaining = Math.max(1.9, .5 + this.sound.grizzlyLine(text, from, thrown ? undefined : speaker?.()));
   }
   clear() {
     this.remaining = 0;
@@ -28,7 +29,7 @@ export class GrizzlyDialogue {
     if (!this.remaining) return;
     this.remaining = Math.max(0, this.remaining - dt);
     if (!this.remaining) { this.bubble.hidden = true; return; }
-    if (this.mouth?.parent) this.mouth.getWorldPosition(this.from);
+    this.speaker?.()?.getWorldPosition(this.from);
     placeBubble(this.bubble, this.anchor.copy(this.from).setY(this.from.y + 2.6), camera, width, height);
   }
 }

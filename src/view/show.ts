@@ -313,8 +313,8 @@ export class Show implements Screen {
       this.guide.grizzlyRose();
     },
     grizzlyVoice: (moment, pick, at) => {
-      // A voice from the reeds has no face yet, and a thrown one never does.
-      this.guide.hunger(moment, pick, at, moment === "arrive" || moment === "lure" || moment === "death" ? undefined : this.field.bear?.parts.head);
+      // Look for its head anew each time. It isn't there yet when it first speaks.
+      this.guide.hunger(moment, pick, at, () => this.field.bear?.parts.head);
     },
     grizzlyWound: (by, wound) => {
       const undo = this.field.grizzlyWound(by, wound);

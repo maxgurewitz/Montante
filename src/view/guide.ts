@@ -95,8 +95,8 @@ export class Guide {
     this.dialogue.clear();
     this.dialogue.say(fairyWords.victory);
   }
-  hunger(moment: Moment, pick: number, from: Vector3, mouth?: Object3D) {
-    this.grizzly.say(grizzlyWords[moment][pick], from, mouth);
+  hunger(moment: Moment, pick: number, from: Vector3, speaker: () => Object3D | undefined) {
+    this.grizzly.say(grizzlyWords[moment][pick], from, moment === "death" ? undefined : speaker, moment === "lure");
     this.lastWords = moment === "death";
   }
   grizzlyRose() { this.dialogue.say(fairyWords.grizzly); }
