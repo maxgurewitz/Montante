@@ -1,3 +1,4 @@
+import { houndHz, houndNoise, type HoundNoise } from "./houndVoice";
 import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
@@ -95,6 +96,12 @@ export class VoiceDeck {
     return (key+chosen) as Clip;
   }
 }
+const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
+  bark:{gain:.50,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.34,group:"combat"},whine:{gain:.26,group:"combat"},
+  howl:{gain:.42,group:"combat"},yawn:{gain:.30,group:"combat"},pant:{gain:.13,group:"movement"},sniff:{gain:.17,group:"movement"},
+  sigh:{gain:.20,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
+  patter:{gain:.09,group:"movement"},
+};
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -940,6 +947,23 @@ export class GameSound {
     this.play("movement","groundSlam",at,.34*weight,1.12);
     this.contact("movement",impacts,at,.42*weight,.66);
   }
+  private readonly houndNoises=new Map<string,AudioBuffer>();
+  // Whatever the dog has to say, in one of two ways.
+  hound(noise:HoundNoise,at:Point,level=1) {
+    const ctx=this.context;
+    if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
+    const variant=Math.random()<.5?0:1, key=noise+variant;
+    let buffer=this.houndNoises.get(key);
+    if(!buffer){
+      const data=houndNoise(noise,variant);
+      buffer=ctx.createBuffer(1,data.length,houndHz);
+      buffer.copyToChannel(data,0);
+      this.houndNoises.set(key,buffer);
+    }
+    const {gain,group}=houndLevels[noise];
+    this.mixer.play(group,buffer,0,buffer.duration,at,gain*level,.95+.1*Math.random());
+  }
+  houndBite(at:Point) {this.play("combat","bite",at,.52,1.32);}
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);

@@ -68,7 +68,7 @@ export function begin() {
   const scene = fixtureOf(Study.fixture.of(arena));
   if (Run.stage.of(arena) !== "waiting") return;
   Run.stage.set(arena, "playing");
-  if (!scene.campaign && scene.id !== "wheellock") return;
+  if (!scene.campaign && !scene.offer) return;
   Wave.opening[arena] = 1;
   for (const f of everyFighter()) {
     Health.left[f] = maxHealth;

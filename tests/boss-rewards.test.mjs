@@ -123,7 +123,11 @@ test("each boss offers up to three distinct unclaimed rewards", () => {
     assert.ok(!later.includes(id));
   }
   assert.deepEqual(drawRewards(new Set(ids)),[]);
-  assert.ok(rewards.some(item=>item.id==="berserker-armbands"));
+  // These two are still being worked on. Only their fixtures bring them.
+  for(const id of ["berserker-armbands","dog-collar"]){
+    assert.ok(rewards.some(item=>item.id===id));
+    assert.ok(!drawRewards(new Set(),id).some(item=>item.id===id));
+  }
   assert.deepEqual(drawRewards(new Set(ids.slice(1)),"berserker-armbands").map(item=>item.id),[ids[0]]);
 });
 

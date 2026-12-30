@@ -1,0 +1,299 @@
+import { Plane, Triangle, Vector2, Vector3 } from "three";
+import { bestiary } from "../bestiary";
+import { chimeraSize } from "../chimeraRig";
+import { blastContact } from "../cinderBombs";
+import { liftOpening, liftRadius } from "../keeperVisit";
+import type { Blow } from "../sever";
+import { bodyOf, isPosed, poseEnemy } from "./bodies";
+import { blastCentipede } from "./centipede";
+import { chimeraLives } from "./chimera";
+import { blastChimera } from "./chimeraWounds";
+import { blastCyclops, cyclopsLives, cyclopsWaking } from "./cyclops";
+import type { Entity } from "./ecs";
+import { fx } from "./effects";
+import { everyFighter, isStanding, liftOf, nextStrike } from "./fighter";
+import { heading, livingBossBody, turnTo } from "./footing";
+import { strike } from "./hits";
+import { viewOf } from "./input";
+import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, cyclops, Downed, Enemy, GiftWalk, Health, Hound, Lift, living, openLifts, PartOf,
+  Position, Run, Runner, seatOf, Wounded } from "./schema";
+import { now } from "./time";
+import { wood } from "./wood";
+
+// The hound that comes with the dog collar. It keeps to its fighter's heel,
+// and every so often it leaps at whatever is close to them.
+//
+// It has no Health and isn't among the living, so nothing hunts it and no blow
+// can find it. Its bites count as its fighter's own.
+
+export interface HoundCues {
+  // It has picked somebody to go for.
+  houndBarks(who: Entity, at: Vector3): void;
+  // Its jaws shut on something.
+  houndBites(who: Entity, at: Vector3): void;
+  houndLands(who: Entity, at: Vector3, speed: number): void;
+}
+
+export const houndStats = {
+  damage: 1,
+  // From one bite to the next, and until it tries again after a miss.
+  biteSeconds: 5, missSeconds: .8,
+  // How close to the fighter somebody has to be, and how far off it leaps.
+  guard: 9, leapFrom: 2.2,
+  leapSeconds: .62, jawsAt: .34, leapHeight: .60,
+  speed: 9.2,
+} as const;
+const { damage, biteSeconds, missSeconds, guard, leapFrom, leapSeconds, jawsAt, leapHeight } = houndStats;
+const girth = .22, nose = .74, jawHeight = .60;
+// It sets off this long before it can bite again.
+const eager = .9;
+// Called from out of sight, it runs in. Farther than this, it finds its own way round.
+const calledFrom = 9.5, lost = 24;
+
+export function callHound(f: Entity) {
+  if (Hound.has(f)) { Hound.state.set(f, "heel"); return; }
+  Hound.add(f, { yaw: viewOf(seatOf(f)).yaw });
+  comeFromBehind(f);
+}
+// Somebody holds up its collar. It trots in, sits down in front of them and
+// lets them put it on.
+export function fetchHound(f: Entity) {
+  if (!Hound.has(f)) {
+    callHound(f);
+    fx.houndBarks(f, Hound.at.at(f));
+  }
+  Hound.state.set(f, "come");
+  Hound.age[f] = Hound.waited[f] = 0;
+}
+const sits = .45, tooLong = 7;
+export const houndWaits = (f: Entity) => Hound.has(f) && Hound.waited[f] >= sits;
+// Beside the cloth, to the left of whoever stands there.
+export function collarSpot(f: Entity, out: Vector3) {
+  const yaw = Lift.yaw[liftOf(f)], c = Math.cos(yaw), s = Math.sin(yaw), x = -1.12, z = .26;
+  return out.copy(GiftWalk.stand.at(f)).setY(0).add(aside.set(x * c + z * s, 0, z * c - x * s));
+}
+const aside = new Vector3(), seat = new Vector3();
+function come(f: Entity, dt: number) {
+  if (!GiftWalk.has(f) || !Lift.has(liftOf(f))) { Hound.state.set(f, "leave"); Hound.age[f] = 0; return; }
+  const at = Hound.at.at(f), master = Position.at(f), distance = Math.hypot(collarSpot(f, seat).x - at.x, seat.z - at.z);
+  Hound.age[f] += dt;
+  // Something keeps it from getting there. Nobody waits forever.
+  if (distance > .1 && Hound.age[f] > tooLong) at.copy(seat);
+  if (distance > .1 && !Hound.waited[f]) { run(f, seat.x, seat.z, distance > 5 ? 6.2 : 3.4, dt); return; }
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 12));
+  const toward = heading(master.x - at.x, master.z - at.z);
+  face(f, toward, 9, dt);
+  if (Math.abs(turnTo(Hound.yaw[f], toward)) < .12) Hound.waited[f] += dt;
+}
+// They turned away with the collar still in their hand.
+function leave(f: Entity, dt: number) {
+  const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
+  if (distance > calledFrom + 2 || (Hound.age[f] += dt) > tooLong) { Hound.remove(f); return; }
+  run(f, at.x + dx / distance * 4, at.z + dz / distance * 4, 5, dt);
+}
+
+// From behind the camera, wherever that is.
+function comeFromBehind(f: Entity) {
+  const { yaw } = viewOf(seatOf(f)), at = Hound.at.at(f).copy(Position.at(f)).setY(0);
+  at.x += calledFrom * Math.sin(yaw);
+  at.z += calledFrom * Math.cos(yaw);
+  wood.slide(at, girth);
+  Hound.velocity.at(f).set(0, 0);
+  Hound.state.set(f, "heel");
+}
+
+export function stepHounds(dt: number) {
+  for (const f of everyFighter()) {
+    if (!Hound.has(f)) continue;
+    const at = Hound.at.at(f), master = Position.at(f);
+    switch (Hound.state.of(f)) {
+      case "leap": leap(f, dt); continue;
+      case "come": come(f, dt); continue;
+      case "leave": leave(f, dt); continue;
+    }
+    if (Math.hypot(at.x - master.x, at.z - master.z) > lost) comeFromBehind(f);
+    const prey = mayBite(f) && now >= Hound.readyAt[f] - eager ? choosePrey(f) : 0;
+    if (!prey) { Hound.state.set(f, "heel"); heel(f, dt); }
+    else hunt(f, prey, dt);
+  }
+}
+// It stands guard over a fallen fighter, but starts nothing for one who is away.
+const mayBite = (f: Entity) => Run.stage.of(arena) === "playing" && (isStanding(f) || Downed.has(f));
+
+// ---- Whom it goes for
+const spot = new Vector3();
+// Where somebody stands and how wide they are. False for those it leaves alone.
+let width = 0;
+function find(e: Entity, from: Vector3) {
+  if (Enemy.has(e)) {
+    // A blade that is already through them will finish it.
+    if (!Health.has(e) || Wounded.has(e)) return false;
+    spot.copy(Position.at(e));
+    width = .42 * bestiary[Enemy.form[e]].size;
+    return true;
+  }
+  // Nobody disturbs a boss that is still making its entrance.
+  if (e === chimera) {
+    if (!chimeraLives() || ChimeraEntrance.has(chimera)) return false;
+    spot.copy(Position.at(chimera));
+    width = 1.15 * chimeraSize;
+    return true;
+  }
+  if (e === cyclops) {
+    // It can't reach him in the air.
+    if (!cyclopsLives() || cyclopsWaking() || Position.y[cyclops] > 0) return false;
+    spot.copy(Position.at(cyclops));
+    width = 1.35;
+    return true;
+  }
+  if (!Crawler.has(e) || !Health.has(e) || CentipedeEntrance.has(centipede)) return false;
+  let least = Infinity;
+  for (const ring of PartOf.from(e)) {
+    const distance = Position.at(ring).distanceToSquared(from);
+    if (distance < least) { least = distance; spot.copy(Position.at(ring)); }
+  }
+  width = .5 * Crawler.scale[e];
+  return least < Infinity;
+}
+// Whoever is closest to it, among those close to its fighter.
+function choosePrey(f: Entity): Entity {
+  const at = Hound.at.at(f), master = Position.at(f);
+  let chosen = 0, least = Infinity;
+  const consider = (e: Entity) => {
+    if (!find(e, at) || Math.hypot(spot.x - master.x, spot.z - master.z) - width > guard) return;
+    const distance = Math.hypot(spot.x - at.x, spot.z - at.z) - width;
+    if (distance < least) { least = distance; chosen = e; }
+  };
+  for (const e of living.enemies) consider(e);
+  consider(chimera);
+  consider(cyclops);
+  for (const e of living.crawlers) consider(e);
+  return chosen;
+}
+
+// ---- How it moves
+const wish = new Vector2();
+// Run toward a point, round whatever trunk is in the way.
+function run(f: Entity, x: number, z: number, pace: number, dt: number) {
+  const at = Hound.at.at(f), velocity = Hound.velocity.at(f);
+  wish.set(x - at.x, z - at.z);
+  const distance = wish.length();
+  if (distance > .001) wish.divideScalar(distance);
+  const trunk = distance > .3 && wood.firstImpact(at, wish.x * Math.min(1.6, distance), wish.y * Math.min(1.6, distance), girth + .08);
+  if (trunk) {
+    const { normal } = trunk, side = -wish.x * normal.y + wish.y * normal.x < 0 ? -1 : 1;
+    wish.set(-normal.y * side, normal.x * side).addScaledVector(normal, .25).normalize();
+  }
+  wish.multiplyScalar(Math.min(pace, distance * 5));
+  velocity.lerp(wish, -Math.expm1(-dt * 7));
+  coast(f, dt);
+}
+const opening = new Vector3();
+function coast(f: Entity, dt: number) {
+  const at = Hound.at.at(f), velocity = Hound.velocity.at(f);
+  at.x += velocity.x * dt;
+  at.z += velocity.y * dt;
+  if (velocity.length() > .35) face(f, heading(velocity.x, velocity.y), 11, dt);
+  wood.slide(at, girth);
+  livingBossBody()?.separate(at);
+  // The keeper's shaft is open.
+  for (const e of openLifts) {
+    liftOpening(Lift, e, opening);
+    const dx = at.x - opening.x, dz = at.z - opening.z, distance = Math.hypot(dx, dz), clear = liftRadius + .5;
+    if (distance >= clear || distance < .001) continue;
+    at.x = opening.x + dx / distance * clear;
+    at.z = opening.z + dz / distance * clear;
+  }
+}
+const face = (f: Entity, yaw: number, quickness: number, dt: number) => { Hound.yaw[f] += turnTo(Hound.yaw[f], yaw) * -Math.expm1(-dt * quickness); };
+
+// Close by, but out from under their feet. It sits until they walk off.
+function heel(f: Entity, dt: number) {
+  const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
+  const moving = Hound.velocity.at(f).length() > .4, near = 1.5;
+  if (distance > (moving ? near + .15 : 2.5) || distance < .8) {
+    const pace = Math.max(houndStats.speed, 1.2 * Runner.velocity.at(f).length());
+    run(f, master.x + dx / distance * near, master.z + dz / distance * near, distance > 5 ? pace : Math.min(pace, 2.2 + 1.9 * (distance - near)), dt);
+    return;
+  }
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 9));
+  coast(f, dt);
+}
+
+function hunt(f: Entity, prey: Entity, dt: number) {
+  const at = Hound.at.at(f);
+  if (Hound.state.of(f) !== "hunt") {
+    Hound.state.set(f, "hunt");
+    fx.houndBarks(f, at);
+  }
+  Hound.prey[f] = prey;
+  find(prey, at);
+  const dx = spot.x - at.x, dz = spot.z - at.z, distance = Math.hypot(dx, dz) || 1, toward = heading(dx, dz);
+  if (distance - width > leapFrom) { run(f, spot.x, spot.z, houndStats.speed, dt); return; }
+  // Crouch at the edge of its reach until it can bite again.
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 10));
+  coast(f, dt);
+  face(f, toward, 16, dt);
+  if (now + jawsAt < Hound.readyAt[f] || Math.abs(turnTo(Hound.yaw[f], toward)) > .5) return;
+  Hound.state.set(f, "leap");
+  Hound.age[f] = 0;
+  Hound.bitten[f] = 0;
+}
+
+// ---- The leap, and the bite in the middle of it
+function leap(f: Entity, dt: number) {
+  const at = Hound.at.at(f), velocity = Hound.velocity.at(f), age = Hound.age[f] += dt;
+  if (!Hound.bitten[f]) {
+    if (find(Hound.prey[f], at)) {
+      // Follow whoever it is, so as to be there when the jaws shut.
+      const dx = spot.x - at.x, dz = spot.z - at.z, distance = Math.hypot(dx, dz) || 1, gap = Math.max(0, distance - .5 * width - nose);
+      velocity.set(dx, dz).multiplyScalar(Math.min(11, gap / Math.max(dt, jawsAt - age + dt)) / distance);
+      face(f, heading(dx, dz), 18, dt);
+    }
+    if (age >= jawsAt) {
+      Hound.bitten[f] = 1;
+      Hound.readyAt[f] = now + (bite(f) ? biteSeconds : missSeconds);
+      // It pushes itself off again.
+      velocity.set(Math.sin(Hound.yaw[f]), Math.cos(Hound.yaw[f])).multiplyScalar(2.6);
+    }
+  }
+  at.x += velocity.x * dt;
+  at.z += velocity.y * dt;
+  wood.slide(at, girth);
+  const t = Math.min(1, age / leapSeconds);
+  at.y = leapHeight * Math.sin(Math.PI * t);
+  if (t < 1) return;
+  at.y = 0;
+  Hound.state.set(f, "heel");
+  fx.houndLands(f, at, velocity.length());
+}
+
+const jaws = new Vector3(), reach = { scale: 1, radius: .95, staggerRadius: .95 };
+function bite(f: Entity) {
+  const prey = Hound.prey[f], at = Hound.at.at(f), yaw = Hound.yaw[f];
+  if (!mayBite(f) || !find(prey, at)) return false;
+  jaws.set(at.x - nose * Math.sin(yaw), at.y + jawHeight, at.z - nose * Math.cos(yaw));
+  if (Enemy.has(prey)) {
+    if (!isPosed(prey)) poseEnemy(prey);
+    const hit = blastContact(bodyOf(prey).bones.joints, jaws, reach);
+    if (!hit) return false;
+    sink(f, prey, hit.index, hit.point);
+    return true;
+  }
+  // One bite, on the piece that is closest.
+  let part: { who: Entity; joint: number; point: Vector3 } | undefined;
+  for (const each of prey === chimera ? blastChimera(jaws, reach) : prey === cyclops ? blastCyclops(jaws, reach) : blastCentipede(jaws, reach))
+    if (!part || each.point.distanceToSquared(jaws) < part.point.distanceToSquared(jaws)) part = each;
+  if (!part) return false;
+  sink(f, part.who, part.joint, part.point);
+  return true;
+}
+function sink(f: Entity, who: Entity, joint: number, point: Vector3) {
+  const yaw = Hound.yaw[f], travel = new Vector3(-Math.sin(yaw), -.25, -Math.cos(yaw)).normalize();
+  const across = new Vector3(-travel.z, 0, travel.x).normalize().multiplyScalar(.11);
+  const patch = new Triangle(point.clone().sub(across), point.clone().add(across), point.clone().addScaledVector(travel, .16));
+  const plane = new Plane().setFromNormalAndCoplanarPoint(across.clone().cross(travel).normalize(), point);
+  const blow: Blow = { point, travel, sweep: [patch], plane, speed: 9, edgeFraction: .5, edgeSide: 1 };
+  strike(who, f, damage, blow, { source: "bite", strike: nextStrike(), joint, patch: [patch, patch], depth: damage, push: { x: travel.x, y: travel.z } });
+  fx.houndBites(f, point);
+}

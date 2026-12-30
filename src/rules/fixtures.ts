@@ -8,6 +8,8 @@ export interface Fixture {
   label: string;
   wave: number;
   gifts?: readonly GiftId[];
+  // The keeper opens it with this gift alone on the cloth.
+  offer?: GiftId;
   // The whole campaign, opened by the keeper's gift. The others play on open
   // ground, without ponds unless they ask for them.
   campaign?: true;
@@ -16,15 +18,15 @@ export interface Fixture {
   drill?: number;
   // The same encounter comes back at the same hour.
   repeats?: true;
-  // Snow lies on the ground.
-  winter?: true;
+  // A study of the four seasons, with a switch between them.
+  seasons?: true;
   stand?: readonly [x: number, z: number];
 }
 const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
-  { id: "wheellock", label: "Wheellock pistol", wave: 1, repeats: true, stand: besideOak },
-  { id: "winter", label: "Winter · first snow", wave: 2, repeats: true, winter: true, ponds: true },
+  { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
+  { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
   { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, stand: besideOak },
@@ -32,8 +34,10 @@ export const fixtures = [
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] },
+  { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
+  { id: "encyclopedia", label: "Encyclopedia", wave: 1, stand: [9, 9] },
 ] as const satisfies readonly Fixture[];
 export type FixtureId = typeof fixtures[number]["id"];
 export const fixtureIds = fixtures.map(f => f.id);

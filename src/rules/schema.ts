@@ -222,6 +222,13 @@ export const Whirling = component("Whirling", group(whirlwind), fighters);
 export const Rage = component("Rage", group(berserkerArmbands), fighters);
 export const BombBelt = component("BombBelt", group({ readyAt: num(-Infinity), thrownAt: num(-Infinity) }), fighters);
 export const BombCast = component("BombCast", group({ elapsed: num(), windup: num(), heading: num(), released: flag() }), fighters);
+// The hound that answers to the collar. Nobody can hurt it, so it has no health
+// and is no entity of its own.
+export const Hound = component("Hound", group({
+  at: vec3(), velocity: vec2(), yaw: num(), state: name("heel", "hunt", "leap", "come", "leave"),
+  // How far a leap has come, or how long it has been on its way or waiting, at whom, and whether the jaws have shut.
+  age: num(), waited: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+}), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({
   drawAt: num(Infinity), anchor: num(), slack: num(), sampledAt: num(), yaw: num(), released: flag(),
@@ -244,6 +251,13 @@ export const OwedGift = component("OwedGift", group({ at: vec3() }), fighters);
 export const Companion = component("Companion", group({
   heading: num(), x: num(), z: num(), flank: sign(), flankFor: num(), rest: num(), judged: entity(), dodges: flag(),
   evading: num(), dawdle: num(),
+  // With gifts in hand. The leap button is held, a crowd has been close for
+  // this long, and this much longer to turn their back leap toward a group.
+  hold: flag(), crowded: num(), bracing: num(),
+  // A leap that is meant to come down on somebody, and the wait for the next.
+  plunging: flag(), plungeIn: num(),
+  // Where the pistol points, how far off their eye is, and the wait to draw again.
+  aim: num(), waver: num(), drawIn: num(),
 }), fighters);
 
 // ---- An enemy

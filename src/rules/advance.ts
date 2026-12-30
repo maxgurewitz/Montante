@@ -16,6 +16,7 @@ import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from ".
 import { sharingGifts, stepGifts, stepRefill } from "./gifts";
 import { hurtFighters, stepRevival } from "./harm";
 import { clearHits } from "./hits";
+import { stepHounds } from "./hounds";
 import { inputOf, setInputs, type Input } from "./input";
 import { perform, resumeAfterShot } from "./moves";
 import { attend, held, stepPresence } from "./presence";
@@ -89,6 +90,7 @@ function play(dt: number) {
   stepRounds(dt);
   stepBombs();
   stepSlamWaves(dt);
+  stepHounds(dt);
 
   // Now all of those blows land, each on whoever it met.
   hurtFighters();

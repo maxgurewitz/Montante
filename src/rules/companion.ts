@@ -1,74 +1,37 @@
-import { cyclopsLandsIn, cyclopsLives } from "./cyclops";
-import { Vector2, type Vector3 } from "three";
-import { bestiary, strikeBeat } from "../bestiary";
+import { Vector2 } from "three";
+import { rageAttackRate } from "../motion";
 import { liftSelectable } from "../keeperVisit";
-import { chimeraLandsIn, chimeraLives } from "./chimera";
+import { beginSpin, braceForBombs, fly, plunge, spin, usePistol } from "./companionGifts";
+import { between, type Foe, foesOf, gap, halt, toward } from "./companionSenses";
 import type { Entity } from "./ecs";
-import { isOffBalance, isStanding, liftOf, mateOf, swingOf } from "./fighter";
+import { healthOf, isOffBalance, isStanding, liftOf, mateOf, owns, swingOf } from "./fighter";
 import { heading } from "./footing";
 import { sharingGifts } from "./gifts";
 import { type Act, type Input, viewOf } from "./input";
 import { roll } from "./luck";
-import { cyclops, arena, Attacking, BossStory, chimera, Companion, Crawler, Downed, Enemy, fighterAt, GiftWalk, Leaping, LeapMemory, Lift,
-  living, Lunging, Melee, PartOf, Position, Run, type Seat, seatOf } from "./schema";
+import { arena, Companion, Downed, fighterAt, GiftWalk, Health, Leaping, LeapMemory, Lift, Position, Rage, Run, type Seat, seatOf,
+  Whirling } from "./schema";
 import { approaching } from "./shots";
 import { now, step } from "./time";
-import { chimeraSize } from "../chimeraRig";
 
 // Plays the second fighter with the same controls as a person: a direction to
-// walk, a direction to swing, a leap, and a gift to take. It sees only what is
-// on the field, and thinks on every tick, so every machine that plays a tick
-// gives it the same thoughts.
-type Spot = { x: number; z: number };
-type Foe = Spot & {
-  id: Entity;
-  radius: number;
-  // Seconds until its current attack lands. Undefined while it isn't attacking.
-  landsIn?: number;
-  huntsMe: boolean;
-};
-
-const reach = 1.75, incoming = new Vector2();
-
-function foesOf(f: Entity, at: Vector3) {
-  const foes: Foe[] = [];
-  for (const e of living.enemies) {
-    const { x, z } = Position.at(e), form = Enemy.form[e], { size, recoverAt, contactAt, attackTime } = bestiary[form];
-    // Shots are dodged on their way, not while they are drawn.
-    const beat = Melee.has(e) ? strikeBeat(form, Attacking.cycle[e]) : undefined;
-    foes.push({ id: e, x, z, radius: .42 * size, huntsMe: Enemy.prey[e] === f,
-      landsIn: beat && beat.phase < recoverAt ? Math.max(0, (contactAt - beat.phase) * attackTime * beat.span) : undefined });
-  }
-  const huntsMe = BossStory.prey[arena] === f;
-  if (chimeraLives()) {
-    const { x, z } = Position.at(chimera);
-    foes.push({ id: chimera, x, z, radius: 1.15 * chimeraSize, huntsMe, landsIn: chimeraLandsIn() });
-  }
-  if (cyclopsLives()) {
-    const { x, z } = Position.at(cyclops);
-    foes.push({ id: cyclops, x, z, radius: 1.35, huntsMe, landsIn: cyclopsLandsIn() });
-  }
-  for (const e of living.crawlers) {
-    const windup = Lunging.windup[e], age = Lunging.age[e], lunges = Lunging.has(e) && age < windup + .2;
-    let near = 0, best = Infinity;
-    for (const ring of PartOf.from(e)) {
-      const distance = Position.at(ring).distanceToSquared(at);
-      if (distance < best) { best = distance; near = ring; }
-    }
-    foes.push({ id: e, x: Position.x[near], z: Position.z[near], radius: .5 * Crawler.scale[e], huntsMe,
-      landsIn: lunges ? Math.max(0, windup - age) : undefined });
-  }
-  return foes;
-}
+// walk, a direction to swing, a leap, a gift to take, and whatever each gift
+// adds to that (companionGifts.ts). It sees only what is on the field, and
+// thinks on every tick, so every machine that plays a tick gives it the same
+// thoughts.
+const incoming = new Vector2();
+// The grafted point is a blade's half longer. Let them come no closer than that.
+const reachOf = (f: Entity) => owns(f, "grafted-point") ? 2.6 : 1.75;
 
 export function companionInput(seat: Seat): Input {
   const f = fighterAt(seat), partner = mateOf(f), acts: Act[] = [];
+  Companion.hold[f] = 0;
   if (!isStanding(f) || !partner || Run.stage.of(arena) === "falling") halt(f);
   else {
     chooseGift(f, acts);
     think(f, partner, acts);
   }
-  return { x: Companion.x[f], z: Companion.z[f], jump: false, acts };
+  return { x: Companion.x[f], z: Companion.z[f], jump: Companion.hold[f] === 1, acts };
 }
 
 // Look over the cloth for a moment, then take whatever seems nice.
@@ -81,20 +44,15 @@ function chooseGift(f: Entity, acts: Act[]) {
   acts.push({ k: "take", gift: offers.gift.of(chosen) });
 }
 
-const halt = (f: Entity) => { Companion.x[f] = Companion.z[f] = 0; };
-function toward(f: Entity, dx: number, dz: number, pace = 1) {
-  const length = Math.hypot(dx, dz) || 1;
-  Companion.x[f] = dx / length * pace;
-  Companion.z[f] = dz / length * pace;
-}
 function swing(f: Entity, foe: Foe, acts: Act[]) {
   Companion.heading[f] = heading(foe.x - Position.x[f], foe.z - Position.z[f]);
-  Companion.rest[f] = .16 + .42 * roll(f);
+  // Armbands quicken the arm, and the wait between two cuts with it.
+  Companion.rest[f] = (.16 + .42 * roll(f)) / (Rage.has(f) ? rageAttackRate(Rage, f, now) : 1);
   acts.push({ k: "strike", heading: Companion.heading[f] });
 }
 
 function think(f: Entity, partner: Entity, acts: Act[]) {
-  const at = Position.at(f), mate = Position.at(partner), foes = foesOf(f, at), swinging = swingOf(f) >= 0, airborne = Leaping.has(f);
+  const at = Position.at(f), mate = Position.at(partner), foes = foesOf(f, at), swinging = swingOf(f) >= 0;
   Companion.rest[f] = Math.max(0, Companion.rest[f] - step);
   Companion.evading[f] = Math.max(0, Companion.evading[f] - step);
   if ((Companion.flankFor[f] -= step) <= 0) {
@@ -103,17 +61,24 @@ function think(f: Entity, partner: Entity, acts: Act[]) {
   }
   const flank = Companion.flank[f];
   if (isOffBalance(f) || GiftWalk.has(f)) { halt(f); return; }
-  const from = (p: Spot) => Math.hypot(p.x - at.x, p.z - at.z), apart = from(mate), down = Downed.has(partner);
+  // Standing beside a fallen partner wakes them, and nothing comes before that.
+  const down = Downed.has(partner), post = down ? mate : undefined, apart = between(at, mate);
+  if (Whirling.has(f)) { spin(f, foes, post, acts); return; }
+  if (Leaping.has(f)) { fly(f, foes, post, acts); return; }
+  Companion.plunging[f] = 0;
 
   // Get out of the way of a blow it has noticed. It misreads about one in
   // three, so it takes hits like anyone else.
-  const danger = foes.find(foe => foe.huntsMe && foe.landsIn !== undefined && foe.landsIn < .30 && from(foe) < foe.radius + 2.2);
+  const danger = foes.find(foe => foe.huntsMe && foe.landsIn !== undefined && foe.landsIn < .30 && gap(at, foe) < 2.2);
   if (!danger) Companion.judged[f] = 0;
   else if (Companion.judged[f] !== danger.id) {
     Companion.judged[f] = danger.id;
     Companion.dodges[f] = Number(roll(f) < .68);
   }
-  if (danger && Companion.dodges[f] && !airborne && !swinging) {
+  // Once they are half awake it costs less to take a plain blow than to leave
+  // them. A boss would only throw the two apart.
+  const stays = down && Downed.revival[partner] > .5 && healthOf(f) > 35;
+  if (danger && Companion.dodges[f] && !swinging && (!stays || danger.boss)) {
     const dx = at.x - danger.x, dz = at.z - danger.z;
     toward(f, dx * .35 - dz * flank, dz * .35 + dx * flank);
     if (Companion.evading[f] === 0 && now >= LeapMemory.next[f]) {
@@ -122,35 +87,44 @@ function think(f: Entity, partner: Entity, acts: Act[]) {
     }
     return;
   }
-  if (Companion.evading[f] > .35) return;
+  if (Companion.evading[f] > .35 && !down) return;
   // A shot in the air that will pass close by.
-  if (!airborne && approaching(at, .55, incoming)) {
+  if (approaching(at, .55, incoming)) {
     toward(f, -incoming.y * flank, incoming.x * flank);
     return;
   }
 
-  // Finish what is close, share out the pack, and guard a fallen partner.
+  // The gifts, while there is a use for them.
+  beginSpin(f, foes, post, acts);
+  if (!down && braceForBombs(f, foes, acts)) return;
+  if (usePistol(f, foes, post, acts)) return;
+
+  // Finish what is close, share out the pack, and guard a fallen partner. With
+  // the amethyst, one that is nearly dead is a drink.
+  const thirsty = owns(f, "sanguine-amethyst") && healthOf(f) < 70;
   let foe: Foe | undefined, least = Infinity;
   for (const each of foes) {
-    const near = Math.hypot(each.x - mate.x, each.z - mate.z);
-    const cost = from(each) + (each.huntsMe ? -1.2 : 0) + (down ? .8 * near : apart > 13 ? near : 0);
+    const near = between(each, mate);
+    const cost = between(at, each) + (each.huntsMe ? -1.2 : 0) + (thirsty && Health.left[each.id] <= 1 ? -1.4 : 0) + (down ? .8 * near : apart > 13 ? near : 0);
     if (cost < least) { least = cost; foe = each; }
   }
-  // Standing beside a fallen partner revives them. Swing at whatever comes
-  // near without walking away from the body.
+  const range = reachOf(f);
+  // Swing at whatever comes near without walking away from the body.
   if (down) {
-    if (apart > 1.15) toward(f, mate.x - at.x, mate.z - at.z);
+    // Slow down in time, or feathered boots carry them past.
+    if (apart > 1.15) toward(f, mate.x - at.x, mate.z - at.z, Math.min(1, .3 + apart * (owns(f, "feathered-moccasins") ? .1 : .25)));
     else halt(f);
-    if (foe && !swinging && from(foe) < foe.radius + reach) swing(f, foe, acts);
+    if (foe && !swinging && gap(at, foe) < range) swing(f, foe, acts);
     return;
   }
   // With nothing to fight, stand at the partner's right hand.
   const waits = Run.stage.of(arena) === "waiting" || sharingGifts() || apart > 5;
-  if (foe && (from(foe) < 15 || !waits)) {
-    const distance = from(foe), dx = foe.x - at.x, dz = foe.z - at.z, range = foe.radius + reach, resting = Companion.rest[f] > 0;
+  if (foe && (between(at, foe) < 15 || !waits)) {
+    const distance = gap(at, foe), dx = foe.x - at.x, dz = foe.z - at.z, resting = Companion.rest[f] > 0;
     if (distance > range) {
+      if (plunge(f, foes, acts)) return;
       // Curve in rather than running straight down the line of its attack.
-      const curve = distance < 7 ? .34 * flank : 0;
+      const curve = distance < 6.5 ? .34 * flank : 0;
       toward(f, dx - dz * curve, dz + dx * curve);
     } else if (swinging) toward(f, -dz * flank, dx * flank, .45);
     else if (resting) toward(f, -dx * .55 - dz * flank, -dz * .55 + dx * flank, .8);

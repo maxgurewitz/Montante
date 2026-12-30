@@ -27,7 +27,7 @@ const turnBy = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b 
 export const upright = ({ quaternion: { y, w }, rotation }: Object3D) => { rotation.set(0, 2 * Math.atan2(y, w), 0); };
 
 // The place and the turn of each joint in the last two ticks.
-abstract class JointTrack {
+export abstract class JointTrack {
   private before: Float64Array;
   private now: Float64Array;
   // The newest tick before it was played again.

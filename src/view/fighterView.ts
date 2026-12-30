@@ -21,7 +21,7 @@ import { liftGuiding } from "../keeperVisit";
 import { blast, drawOf } from "../rules/arsenal";
 import type { Entity } from "../rules/ecs";
 import { gaitOf, healthOf, isHere, liftOf, maxHealth, owns } from "../rules/fighter";
-import { Away, Belongings, Bomb, BombBelt, BombCast, Downed, Drawing, flying, Gait, GiftWalk, Knocked, Leaping, Lift, Position, Refill, Runner, type Seat,
+import { Away, Belongings, Bomb, BombBelt, BombCast, Downed, Drawing, flying, Gait, GiftWalk, Hound, Knocked, Leaping, Lift, Position, Refill, Runner, type Seat,
   SlamWave as Wave, Staggered, Swinging, Sword, TurnPlant, Whirling } from "../rules/schema";
 import { step as tickSeconds } from "../rules/time";
 import { wood } from "../rules/wood";
@@ -32,6 +32,7 @@ import { groundY } from "../world";
 import { fallRollProgress } from "../playerKnockdown";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
+import { HoundTrack } from "./houndView";
 import { StanceTrack } from "./poses";
 import { snowLies } from "../season";
 import { wading } from "../snow";
@@ -67,6 +68,8 @@ export class FighterView {
   readonly steam: RageSteam;
   readonly blood: FighterBlood;
   readonly track = new StanceTrack();
+  // Their dog, for as long as they own its collar.
+  readonly houndTrack = new HoundTrack();
   // Where they are on the screen now.
   readonly at = this.figure.root.position;
   readonly torso: T.Object3D;
@@ -85,7 +88,7 @@ export class FighterView {
   private readonly shoulders: T.Object3D[];
   private readonly healing: FairyHealing;
   private readonly slamWave = new SlamWave();
-  private readonly absence = new Absence(() => [this.figure.root, this.fairy.root]);
+  private readonly absence = new Absence(() => [this.figure.root, this.fairy.root, ...this.kit.hound ? [this.kit.hound.root] : []]);
   private handover?: Handover;
   // In the picture, and in this run at all.
   private seen = false;
@@ -125,7 +128,7 @@ export class FighterView {
     for (const plate of plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
-    this.kit = new Kit(figure, scene, this.livery, bind);
+    this.kit = new Kit(figure, stage, this.livery, bind);
     scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
   }
   get clock() { return this.stage.clock; }
@@ -139,6 +142,7 @@ export class FighterView {
   // Another run, or another place: nothing that clings to them comes along.
   reset(at: T.Vector3, fairyToo = true) {
     this.track.forget();
+    this.houndTrack.forget();
     this.handover = undefined;
     this.at.copy(at);
     this.blood.reset();
@@ -148,6 +152,7 @@ export class FighterView {
     this.healing.finish();
     this.kit.bombs.reset(blast());
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
     this.figure.injuries!.setHealth(maxHealth);
     this.wokenFor = Infinity;
@@ -165,6 +170,7 @@ export class FighterView {
     this.slamWave.reset();
     this.kit.bombs.reset();
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
   }
 
@@ -178,6 +184,11 @@ export class FighterView {
     }
     this.track.update(dt);
     this.kit.sync({ has: gift => Belongings.gifts.has(f, gift) });
+    this.kit.showDog(Hound.has(f));
+    if (Hound.has(f)) {
+      this.houndTrack.update(dt);
+      this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
+    }
     this.figure.injuries!.setHealth(healthOf(f));
     if (!this.dressing(f, moment)) {
       this.track.lay(this.figure, between, hero => dragBoots(hero, this.deepness));
@@ -205,6 +216,7 @@ export class FighterView {
     if (seen !== this.seen) {
       this.seen = seen;
       this.figure.root.visible = this.fairy.root.visible = seen;
+      if (this.kit.hound) this.kit.hound.root.visible = seen && Hound.has(f);
       if (seen) this.fairy.reset(Position.at(f));
     }
   }
@@ -328,6 +340,15 @@ export class FighterView {
     // The glints pour from where her hand is now.
     this.healing.show(refill ? refillPhase(Refill, f) : 0);
   }
+  // A new tick, the same one again, and what came of it.
+  turn() { this.track.turn(); this.houndTrack.turn(); }
+  again() { this.track.again(); this.houndTrack.again(); }
+  take(f: Entity) {
+    this.track.take(f);
+    if (Hound.has(f)) this.houndTrack.take(f);
+    else this.houndTrack.forget();
+  }
+
   // Copied each frame, because the land holds on to these vectors.
   light() {
     const { value } = fairyLight, { root } = this.fairy;
@@ -388,6 +409,7 @@ export class FighterView {
   slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {
     const { stage, clock } = this, { ponds, sound, footprints } = stage;
     footprints.slam(tip, this.tip, clock, radius);
+    stage.shed(at, Math.max(1.6, radius), 1);
     stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
     if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
     this.dirt.slam(at, reach);
@@ -418,6 +440,7 @@ export class FighterView {
     this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
     this.stage.dent(at, .45 * radius, 1);
+    this.stage.shed(at, .7 * radius, 1.2);
     sound.burstBomb(at);
   }
   // Where returning blood flies, and what it does there. The rules count what

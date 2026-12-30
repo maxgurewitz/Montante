@@ -27,7 +27,7 @@ export function face(f: Entity, target: number, share: number) {
 
 export const bodyRadius = .24;
 // Whatever large body is on the field and still stands in the way.
-const livingBossBody = () => chimeraLives() ? chimeraRig().solid : centipedeLives() ? centipedeBody : cyclopsLives() ? cyclopsBody : undefined;
+export const livingBossBody = () => chimeraLives() ? chimeraRig().solid : centipedeLives() ? centipedeBody : cyclopsLives() ? cyclopsBody : undefined;
 
 export function shift(f: Entity, x: number, z: number) {
   Position.x[f] += x;

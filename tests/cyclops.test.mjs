@@ -262,3 +262,18 @@ test("he can be fought with a sword from the start to the end", () => {
   assert.ok(moves.size >= 3, [...moves].join());
   assert.ok(highest < 7);
 });
+
+test("he stays out of an ordinary run", () => {
+  for (const fixture of ["", "co-op", "chimera", "centipede"]) {
+    lay({ fixture });
+    let bosses = 0;
+    for (let wave = 5; wave <= 30; wave += 5) {
+      r.Wave.number[r.arena] = wave - 1;
+      r.nextWave();
+      assert.equal(r.Wave.number[r.arena], wave);
+      bosses += r.chimeraLives() || r.centipedeLives() ? 1 : 0;
+      assert.ok(!r.cyclopsLives(), `${fixture}, wave ${wave}`);
+    }
+    assert.ok(bosses >= 3, `${fixture}: ${bosses} boss waves`);
+  }
+});

@@ -56,7 +56,7 @@ function play(dt) {
   followInputs(); settleSwords(); tumble(); runFighters(); swingSwords()  // Input → Position, Sword
   keepTogether(); observe(); poseFighters()                               // → Joints
   stepAcid(); stepShots(); stepCentipede(); stepChimera(); stepEnemies()  // move, pose → HeroHits
-  sweepBlades(); finishCuts(); stepRounds(); stepBombs(); stepSlamWaves() // → Hits, Shoves
+  sweepBlades(); finishCuts(); stepRounds(); stepBombs(); stepSlamWaves(); stepHounds() // → Hits, Shoves
   hurtFighters(); woundEnemies(); woundCentipede(); woundChimera()        // rows → Health, Reeling, …
   stepRefill(); stepRevival(); settleGifts(); advanceWave()               // what a fight leaves behind
 }

@@ -7,7 +7,6 @@ import { Away, type Seat } from "./rules/schema";
 import { runStore } from "./runStore";
 import { layShared, type Screen, SharedSession } from "./session";
 import { devFixtures, query } from "./study";
-import type { Company } from "./view/hud";
 import type { Show } from "./view/show";
 import { type Bytes, type Copy, type FromRoom, type Hello, packCopy, protocol, readDown, type Refusal, unpackCopy } from "./wire";
 
@@ -89,7 +88,9 @@ export class Party {
   // True from the first call to a room until the player leaves it.
   get online() { return !!this.link; }
   get invited() { return !!host && !!this.invitedTo && !this.followed; }
-  get company(): Company { return { name: this.link ? "Your partner" : "Companion", offline: !!this.session && !this.link?.up }; }
+  get partnerName() { return this.link ? "Your partner" : "Companion"; }
+  // This browser is in a shared run and has lost the room.
+  get offline() { return !!this.link && !!this.session && !this.link.up; }
   // How a shared run could go on from the title.
   get again() { return host && tickets.load(host) ? "Rejoin" as const : runStore.best("pair") ? "Continue" as const : undefined; }
 
@@ -126,7 +127,7 @@ export class Party {
     this.told = this.news();
     const { show: { mine, mate }, link } = this, away = !!mate && Away.has(mate.f), clothes = (livery: string) => livery === "bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy";
     this.panel.update([{ name: "You", livery: mine.livery, note: clothes(mine.livery) },
-      mate && { name: this.company.name, livery: mate.view.livery, note: away ? "Reconnecting…" : clothes(mate.view.livery) }],
+      mate && { name: this.partnerName, livery: mate.view.livery, note: away ? "Reconnecting…" : clothes(mate.view.livery) }],
       !!mate && !away && (!link || link.up),
       { online: !!host, code: link?.ticket?.code, seconds: this.searching ? (performance.now() - this.since) / 1000 : 0,
         state: !link ? "idle" : mate ? "together" : !link.up ? "calling" : this.searching ? "finding" : "inviting" });

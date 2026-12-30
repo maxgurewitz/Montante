@@ -21,7 +21,7 @@ import { fixtureOf, type FixtureId } from "./rules/fixtures";
 import { setInputs, settle, viewOf } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { isHere, liftOf } from "./rules/fighter";
-import { arena, Clock, Companion, Downed, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
+import { arena, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
 import { bossFalling } from "./rules/waves";
 import { type RunKind, runStore, type Waiting } from "./runStore";
@@ -50,7 +50,7 @@ const seedOverride = query.get("seed");
 const waiting: Waiting | undefined = seedOverride || query.get("fixture") || query.get("boss") ? undefined : runStore.best("solo");
 let saved: Checkpoint | undefined = waiting?.state ? undefined : waiting?.save;
 let seed = waiting?.seed ?? nextWorldSeed(seedOverride);
-const requested = devFixtures && knownFixture(query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
+const requested = devFixtures && knownFixture(query.get("fixture") === "winter" ? "seasons" : query.get("fixture")) || (query.get("boss") === "chimera" ? "chimera" : undefined);
 let fixture: FixtureId | undefined = requested;
 const scene = () => fixtureOf(fixture), coop = () => fixture === "co-op", kind = (): RunKind => coop() ? "pair" : "solo";
 const playsScore = () => !devFixtures || !!scene().campaign;
@@ -99,7 +99,7 @@ function subject(): Subject {
 const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives());
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : !!scene().winter };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : study.wintry };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -146,7 +146,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && fixture !== "wheellock") show.announce();
+    if (!scene().campaign && !scene().offer) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -154,6 +154,7 @@ function startRun(next: FixtureId | undefined) {
 function nameInAddress(id: FixtureId | undefined) {
   const url = new URL(location.href), { searchParams: asks } = url;
   asks.delete("boss");
+  asks.delete("entry");
   if (id) asks.set("fixture", id); else asks.delete("fixture");
   if (id !== "co-op") asks.delete("join");
   history.replaceState(history.state, "", url);
@@ -234,7 +235,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -326,7 +327,7 @@ function arrive(next: SharedSession, moved: boolean) {
   if (!moved && !elsewhere) { show.again(); return; }
   clearScenes();
   seed = Run.seed[arena];
-  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : !!scene().winter });
+  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : study.wintry });
   show.begin(next.seat);
   cameraman.place(Position.at(show.me!), elsewhere ? 0 : cameraman.yaw);
   if (elsewhere) {
@@ -488,9 +489,8 @@ function draw(dt: number) {
   if (waiting) { party.open(); party.wait(); } else if (party.waiting) { party.close(); canvas.focus(); }
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
-  hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn)
-    guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)), show.field.cyclopsRig);
+  hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
+  if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt, show.field.cyclopsRig);
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);
@@ -502,8 +502,9 @@ function draw(dt: number) {
   if (moving) killFlash.update(dt);
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
-  shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
+  shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
+  stage.follow(dt);
   study.showSeason();
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);

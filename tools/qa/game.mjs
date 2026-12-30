@@ -13,7 +13,7 @@ import * as rules from "/src/rules/schema.ts";
 import { healthOf, isOffBalance, swingOf } from "/src/rules/fighter.ts";
 import { liftSelectable } from "/src/keeperVisit.ts";
 ;{const draw=stage.renderer.render.bind(stage.renderer);window.qaDraw=on=>{stage.renderer.render=on?draw:()=>{}};}
-{ const { arena, Wave, Run, Clock, living, Enemy, Health, Position, Belongings, chimera, PartOf } = rules, v = new Vector3();
+{ const { arena, Wave, Run, Clock, living, Enemy, Health, Position, Belongings, chimera, Downed, PartOf } = rules, v = new Vector3();
   const at=(x,y,z)=>{v.set(x,y,z).project(stage.camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
   window.qaAt=(x,z)=>at(x,1,z);
   const spot=e=>Position.at(e);
@@ -34,7 +34,7 @@ import { liftSelectable } from "/src/keeperVisit.ts";
       boss:boss&&{hp:boss.health,max:boss.maximum,parts:(living.crawlers.count?living.crawlers.list().flatMap(e=>PartOf.from(e).map(spot)):boss.health>0?[spot(chimera)]:[])
         .map(p=>({at:[p.x,p.z],screen:at(p.x,p.y+.6,p.z),radius:living.crawlers.count?.3:1}))},
       gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
-      waiting:stageNow==="waiting",online:party.online,notice:document.getElementById("coop-notice").textContent,
+      waiting:stageNow==="waiting",online:party.online,speech:(node=>node.hidden?"":node.textContent)(document.getElementById("fairy-speech")),
       me:fighter(show.me),partner:fighter(show.mate?.f),partnerVisible:!!show.mate?.view.figure.root.visible};
   };
 }
@@ -118,9 +118,10 @@ export class Game {
     page.on("console", m => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) this.errors.push(m.text()); });
     page.on("response", r => { if (r.status() >= 400 && !r.url().endsWith("/favicon.ico")) this.errors.push(r.status() + " " + r.url()); });
   }
-  static async open(browser, url, { name = "game", width = 640, height = 360, scale = 1, storage = {}, context } = {}) {
+  static async open(browser, url, { name = "game", width = 640, height = 360, scale = 1, storage = {}, context, patience = 100000 } = {}) {
     context ??= await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
     const page = await context.newPage(), game = new Game(page, name);
+    game.patience = patience;
     // Silent audio keeps the decoder's real-time clock out of the simulation.
     await page.addInitScript(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, { "montante-muted": "1", ...storage });
     await page.addInitScript(nameLines);
@@ -140,7 +141,7 @@ export class Game {
   }
   async ready() {
     await this.page.waitForFunction(() => { const g = document.getElementById("game"); return !g.dataset.boot || g.dataset.boot === "failed"; },
-      null, { timeout: 100000, polling: 200 });
+      null, { timeout: this.patience, polling: 200 });
     if (await this.page.evaluate(() => document.getElementById("game").dataset.boot))
       throw Error("The game failed to start: " + await this.page.textContent("#subtitle") + "\n" + this.errors.join("\n"));
     await this.page.evaluate(() => window.qaTakeClock());

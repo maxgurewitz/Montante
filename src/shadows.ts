@@ -1,4 +1,4 @@
-import { winter } from "./season";
+import { winter, year } from "./season";
 import { dayNight } from "./dayNight";
 import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
@@ -33,7 +33,7 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
       if (source?.defines[name]) defines[name]=1;
     return new THREE.ShaderMaterial({
       defines,
@@ -52,7 +52,7 @@ export class FigureShadows {
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees){
       const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.treeFlex=slot.canopy.flex;
+      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.yearLook=year.look;timber.uniforms.treeFlex=slot.canopy.flex;
       for(const top of [false,true]){
         const proxy=new THREE.Mesh(slot.shadow,timber);
         proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
@@ -124,7 +124,7 @@ export class FigureShadows {
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;
       let material = this.rigid;
-      if (shader.defines.SWORD_BLADE || shader.defines.VULTURE_PLUMAGE || shader.defines.PARENT_HINGE || shader.defines.SHOULDER_SKIN || shader.defines.FOREARM_SKIN || shader.defines.PANED_SLEEVE || shader.defines.KEEPER_SLEEVE || shader.defines.KEEPER_HAND || shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.KEEPER_CLOTH || shader.defines.REBUILT_CREATURE) {
+      if (shader.defines.SWORD_BLADE || shader.defines.HOUND_SKIN || shader.defines.VULTURE_PLUMAGE || shader.defines.PARENT_HINGE || shader.defines.SHOULDER_SKIN || shader.defines.FOREARM_SKIN || shader.defines.PANED_SLEEVE || shader.defines.KEEPER_SLEEVE || shader.defines.KEEPER_HAND || shader.defines.LION_LIMB || shader.defines.CUT_SECTION || shader.defines.CHIMERA_SPINE || shader.defines.CHIMERA_SERPENT || shader.defines.FLOWING_HAIR || shader.defines.CAPE_CLOTH || shader.defines.KEEPER_CLOTH || shader.defines.REBUILT_CREATURE) {
         const cached = this.materials.get(shader);
         if (cached) material = cached;
         else {
@@ -144,7 +144,7 @@ export class FigureShadows {
     return proxies;
   }
 
-  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>, boss?: Caster, remains: readonly DeathFX[] = [], keeper?: Caster) {
+  update(renderer: THREE.WebGLRenderer, hero: Figure, enemies: ReadonlyArray<{ fig: Figure }>, boss?: Caster, remains: readonly DeathFX[] = [], keeper?: Caster, hounds: readonly Caster[] = []) {
     const origin = this.uniforms.shadowOrigin.value;
     const cell = this.uniforms.shadowSpan.value / this.mask.width;
     origin.set(Math.round(hero.root.position.x/cell)*cell, Math.round(hero.root.position.z/cell)*cell);
@@ -161,6 +161,7 @@ export class FigureShadows {
     if(hero.pointCaster?.bones[0].node.visible)active.add(hero.pointCaster);
     if(boss) active.add(boss);
     if(keeper?.root.visible) active.add(keeper);
+    for(const hound of hounds) active.add(hound);
     for(const corpse of remains) if(corpse.caster) active.add(corpse.caster);
     for (const [fig, meshes] of this.actors) {
       if (!active.has(fig)) {
