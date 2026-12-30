@@ -208,6 +208,26 @@ test("the spin is for two or more nearby, and only at someone behind", () => {
   // The same crowd in front, or to the side, asks for no spin.
   for (const aim of [0, 1.5, 2.1]) assert.notEqual(first({ heading: () => aim, crowd: [beside] }), "spinning");
 });
+test("the sword goes round him for a crowd, and never for one alone", () => {
+  const turn = a => Math.atan2(Math.sin(a), Math.cos(a));
+  // How far the blade travels around him, on top of the turn he has to make.
+  const round = options => {
+    const { ticks, passes } = play({ strikes: 1, still: true, ...options }), own = ticks.filter(t => t.swinging);
+    let sword = 0, body = 0;
+    for (let i = 1; i < own.length; i++) {
+      const [a, b] = [own[i - 1].axis, own[i].axis];
+      body += turn(own[i].yaw - own[i - 1].yaw);
+      if (Math.min(Math.hypot(a.x, a.z), Math.hypot(b.x, b.z)) > .35) sword += Math.abs(turn(Math.atan2(b.x, b.z) - Math.atan2(a.x, a.z)));
+    }
+    return { degrees: (sword - Math.abs(body)) * 180 / Math.PI, attack: passes[0].attack };
+  };
+  for (const lead of [0, 1]) for (const d of [2.2, 3.8, 5]) for (const aim of [0, .3, .7, 1.2, 1.6, 2.1, 2.4, 2.8, Math.PI, -2.4, -1.6, -.7]) {
+    const { degrees, attack } = round({ lead, heading: () => aim, distance: () => d });
+    assert.ok(degrees < 340 && !["spinning", "highCross", "lowCross"].includes(attack), `${attack} at ${d} m, ${aim.toFixed(1)}: ${degrees.toFixed(0)}°`);
+    if (attack === "about") assert.ok(degrees < 215, `${degrees.toFixed(0)}° while he turns about`);
+  }
+  assert.match(round({ heading: () => 1.6, crowd: [[1.5, 0]] }).attack, /Cross$/);
+});
 test("someone between the two ranges leaves both open, and the aim decides", () => {
   for (const side of [-1, 1]) for (const d of [2.7, 3.4, 4.6]) {
     // Beside him, whichever way he strikes.

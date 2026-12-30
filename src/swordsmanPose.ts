@@ -10,7 +10,7 @@ import { Joint, type JointTable } from "./skeleton";
 import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
-import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
+import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelDownright, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
   wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
@@ -1019,7 +1019,7 @@ function swordsmanPose(
     blade.set(0,1,0).applyQuaternion(orbitBasis);
   }
   if (redirect) poseRedirect(redirect, e, blade, rig.root.rotation.y);
-  if (gait?.bladeTurn) applyBladeTurn(gait.bladeTurn, e, blade, rig.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(wheel ? wheelImpactPulse(wheel, e) : strikePulse(drivePhase)), !!wheel && wheelOverhead(wheel, e));
+  if (gait?.bladeTurn) applyBladeTurn(gait.bladeTurn, e, blade, rig.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(wheel ? wheelImpactPulse(wheel, e) : strikePulse(drivePhase)), !!wheel && wheelDownright(wheel, e));
   const torso = hip.quaternion.clone().multiply(rig.spine.quaternion);
   const inChest = torso.clone().invert();
   const bladeInChest = blade.clone().applyQuaternion(inChest);

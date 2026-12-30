@@ -138,14 +138,14 @@ Choose **Co-op · two fighters** to open the waiting room, add an **AI companion
 
 Choose **Strikes that fit the moment** to practise the strikes, which answer where the enemy is and which way you are going. Pick who you fight at the top of the screen: a mix of enemies, one kind of enemy, or a boss, and how many enemies come at once. The same fight then comes again and again, in full health and without the keeper's gifts. Another choice, or **Start over**, begins at once. **Grafted point** puts the point on the sword or takes it off without a new start. The address keeps the choice, as in [five wolves](https://maxgurewitz.github.io/Montante/qa/?fixture=answers&foe=wolf&count=5) or [the Chimera](https://maxgurewitz.github.io/Montante/qa/?fixture=answers&foe=chimera).
 
-A run and every other fixture use the same strikes. The same moment always gets the same strike, from whichever side the sword is on, and any strike can follow any other. A strike aimed at 125° or more to the side comes before all of these. With two or more enemies within 5 m, on any side, it's the spin. Otherwise he turns about on the same two steps and cuts down in front of him. The first of these that holds decides the rest:
+A run and every other fixture use the same strikes. The same moment always gets the same strike, from whichever side the sword is on, and any strike can follow any other. A strike aimed at 125° or more to the side comes before all of these. With two or more enemies within 5 m, on any side, it's the spin. Otherwise he turns about on the same two steps with the sword held high and close, and cuts straight down in front of him. The first of these that holds decides the rest:
 
 1. A boss has just finished an attack, or had one broken off: the sword goes once round overhead before it cuts.
 2. You back away: a wide cut at full reach.
 3. The target is ahead, a step away, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
 4. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
 5. The target is just out of reach: a step that drives into the cut.
-6. The target is well off to the side: the overhead crossing again.
+6. The target is well off to the side, and two or more are within 5 m: the overhead crossing again. The sword only goes round him for a crowd, or for a boss that stands open.
 7. You stand beside a boss's body: a level cut.
 8. The part of a boss that you aim at is high: a rising cut.
 9. The target is straight ahead within reach, and alone: the cut from overhead again, with no more than an ordinary step.
