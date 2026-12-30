@@ -83,6 +83,22 @@ test("it goes for vultures first, then jackals, then monkeys, and only then for 
   }
 });
 
+test("with nobody left who strikes from afar, it goes for whoever is hurt before whoever is closer", async () => {
+  const { monkeyForm } = await r.load("/src/bestiary.ts");
+  for (const archer of [false, true]) {
+    lay({ fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0);
+    tick(3);
+    const { x, z } = r.Position.at(f), near = r.addEnemy(0, x + 1, z - 2.5), hurt = r.addEnemy(0, x + 1, z - 6);
+    const far = archer && r.addEnemy(monkeyForm, x + 1, z - 8);
+    tick(.05);
+    assert.equal(r.Hound.prey[f], archer ? far : near);
+    r.Health.left[hurt] = r.Health.most[hurt] - 1;
+    tick(.05);
+    assert.equal(r.Hound.prey[f], archer ? far : hurt);
+  }
+});
+
 test("it runs out to an archer, but leaves others who are that far away alone", async () => {
   const { jackalForm } = await r.load("/src/bestiary.ts");
   for (const [form, goes] of [[jackalForm, true], [0, false]]) {

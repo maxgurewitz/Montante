@@ -169,9 +169,14 @@ function find(e: Entity, from: Vector3) {
   width = .5 * Crawler.scale[e];
   return least < Infinity;
 }
-// Those who strike from afar, the most pressing first. The rest are all alike to it.
+// Those who strike from afar, the most pressing first. Of the rest, it goes for
+// whoever is hurt already.
 const pests = [vultureForm, jackalForm, monkeyForm];
-const rankOf = (e: Entity) => { const rank = Enemy.has(e) ? pests.indexOf(Enemy.form[e]) : -1; return rank < 0 ? pests.length : rank; };
+const isHurt = (e: Entity) => Health.has(e) && Health.left[e] < Health.most[e];
+const rankOf = (e: Entity) => {
+  const rank = Enemy.has(e) ? pests.indexOf(Enemy.form[e]) : -1;
+  return rank >= 0 ? rank : pests.length + (isHurt(e) ? 0 : 1);
+};
 // The most pressing of those near its fighter, and of those the closest to it.
 function choosePrey(f: Entity): Entity {
   const at = Hound.at.at(f), master = Position.at(f);
