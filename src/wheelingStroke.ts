@@ -416,7 +416,9 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   const gathering = 1 - MathUtils.smootherstep(wheel.phase[e], .40, .54);
   const turning = MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .35, 1.9);
   const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
-  const cruise = cadence * (wheelRound(wheel, e) ? .86 : 1 - .54 * gathering * turning);
+  // The point goes where he faces, so a stab waits longer for the turn.
+  const waiting = wheelThrusting(wheel, e) ? .80 * MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .25, .95) : .54 * turning;
+  const cruise = cadence * (wheelRound(wheel, e) ? .86 : 1 - gathering * waiting);
   // A stab is out sooner than any cut, and takes as long to come back from.
   const snap = wheelThrusting(wheel, e) ? 1 + .55 * (1 - MathUtils.smootherstep(wheel.clock[e], .36, .54)) : 1;
   const acceleration = 3.6 * cadence * cadence;

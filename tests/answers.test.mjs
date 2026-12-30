@@ -93,14 +93,37 @@ test("a driving step reaches a foe that the usual cut misses, on planted boots",
 
 // ---- The two that go in a straight line
 const alone = { near: { form: small, distance: () => 3.8 }, far: { form: tall, distance: () => 4.6 } };
-test("someone alone a step away gets the overhead cut, further off a stab, and in reach the usual cut", () => {
+test("someone alone straight ahead gets the overhead cut, and further off a stab", () => {
   for (const lead of [0, 1]) for (const form of [tall, 2, small]) {
-    assert.deepEqual(names(play({ form, lead }).passes), Array(6).fill("falling"));
+    assert.deepEqual(names(play({ form, lead }).passes), Array(6).fill("overhead"));
     assert.deepEqual(names(play({ ...alone.near, form, lead }).passes), Array(6).fill("overhead"));
     assert.deepEqual(names(play({ ...alone.far, form, lead }).passes), Array(6).fill("stab"));
   }
-  assert.deepEqual(names(play({ distance: k => [2.2, 3.8, 4.6][k % 3] }).passes), ["falling", "overhead", "stab", "falling", "overhead", "stab"]);
+  assert.deepEqual(names(play({ distance: k => [2.2, 3.8, 4.6][k % 3] }).passes), ["overhead", "overhead", "stab", "overhead", "overhead", "stab"]);
   assert.equal(play({ ...alone.near, walk: () => -1, strikes: 2 }).passes[1].attack, "highYield".replace("high", "low"), "whoever backs away is not carried forward");
+});
+test("the further off, the wider the angle at which only a straight strike gets there", () => {
+  const at = (distance, degrees, more) => play({ heading: () => degrees * Math.PI / 180, distance: () => distance, strikes: 1, still: true, ...more });
+  const straight = ["overhead", "stab"];
+  for (const side of [-1, 1]) for (const [d, inside, outside] of [[1.6, 6.5, 8.5], [3.2, 6.5, 8.5], [4, 26, 31], [4.45, 41, 47], [4.7, 58, 64], [5, 73, 77], [5.4, 73, 77]]) {
+    assert.ok(straight.includes(at(d, side * inside).passes[0].attack), `${d} m, ${inside}°`);
+    assert.ok(!straight.includes(at(d, side * outside).passes[0].attack), `${d} m, ${outside}°`);
+  }
+  // Wherever a wide strike is chosen up to there, it does get to its foe.
+  for (const lead of [0, 1]) for (const form of [small, tall]) for (const degrees of [-70, -50, -30, 30, 50, 70]) for (const d of [2.4, 3.6, 4.2, 4.6, 4.88, 5.1, 5.4]) {
+    const { passes, ticks } = at(d, degrees, { lead, form }), where = `${passes[0].attack} at ${d} m, ${degrees}°, guard ${lead}`;
+    assert.ok(ticks.some(t => t.struck), `${where}: no hit`);
+    if (!straight.includes(passes[0].attack)) continue;
+    // He turns on the steps of the strike, and neither boot is dragged round.
+    const own = ticks.filter(t => t.swinging);
+    for (let k = 2; k < own.length - 1; k++) if (own[k].phase < .9) for (const i of [0, 1])
+      if ([k - 2, k - 1, k, k + 1].every(n => own[n].balls[i].y < .002)) assert.ok(own[k].balls[i].distanceTo(own[k - 1].balls[i]) < .035, `${where}: boot ${i} slides at ${own[k].phase.toFixed(2)}`);
+  }
+});
+test("near by, the overhead cut comes with a step no longer than usual", () => {
+  const gone = d => { const own = play({ distance: () => d, strikes: 1, still: true }).ticks.filter(t => t.swinging); return own[0].at.z - own.at(-1).at.z; };
+  assert.ok(gone(2) > .3 && gone(2) < .55, `${gone(2)} m`);
+  assert.ok(gone(3) > gone(2) && gone(3.8) > gone(3) && gone(4.4) > gone(3.8));
 });
 test("a wide cut answers when it could meet somebody else", () => {
   // Beside the target, and then beside the fighter himself.
@@ -218,7 +241,7 @@ for (const lead of [0, 1]) for (const angle of [2.25, 2.8, Math.PI, -2.6]) for (
 // ---- The grafted point
 test("with the grafted point every strike is for someone further off, and each still lands", () => {
   const gifts = ["grafted-point"], extra = .85;
-  for (const form of [0, 2, 4]) for (const [d, attack] of [[3, "falling"], [3.2, "falling"], [3.45, "overhead"], [4.45, "overhead"], [4.55, "stab"], [5.45, "stab"]])
+  for (const form of [0, 2, 4]) for (const [d, attack] of [[2.4, "overhead"], [3.45, "overhead"], [4.45, "overhead"], [4.55, "stab"], [5.45, "stab"]])
     for (const more of [0, extra]) {
       const { passes, ticks } = play({ form, strikes: 1, still: true, distance: () => d + more, ...more && { gifts } }), where = `${(d + more).toFixed(2)} m, ${form}`;
       assert.equal(passes[0].attack, attack, where);

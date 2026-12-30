@@ -35,7 +35,7 @@ const inFight = () => r.living.enemies.count > 1;
 test("the gale gloves are spun in a crowd, kept up, and let go when it has thinned out", () => {
   let spins = 0, seconds = 0, crowd = 0, crowds = 0;
   const bossOut = () => r.chimeraLives() || r.cyclopsLives() || r.grizzlyLives() || r.living.crawlers.count > 0;
-  for (const seed of [1, 2]) {
+  for (const seed of [1, 2, 3, 4]) {
     const { mate, play } = lay(seed, ["gale-gloves"]);
     let was = false;
     play(95, () => {
