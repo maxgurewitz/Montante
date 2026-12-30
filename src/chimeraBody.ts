@@ -105,18 +105,11 @@ class BodyPart {
   }
 }
 
-export class ChimeraBody {
-  private readonly parts: BodyPart[];
+export const bodyPart = (joint: Joint, center: Vector3, radii: Vector3) => new BodyPart(joint, center, radii);
 
-  constructor(shoulders: Joint, pelvis: Joint, lion: Joint, ram: Joint) {
-    const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-    this.parts = [
-      new BodyPart(shoulders, v(0, -.02, -.36), v(.59, .60, .90)),
-      new BodyPart(pelvis, v(0, .025, .54), v(.51, .49, .70)),
-      new BodyPart(lion, v(0, .005, .08), v(.39, .37, .42)),
-      new BodyPart(ram, v(0, .015, -.02), v(.20, .23, .34)),
-    ];
-  }
+// A large body that nobody can walk through.
+export class SolidBody {
+  constructor(private readonly parts: readonly BodyPart[]) {}
 
   capturePose() {
     for (const part of this.parts) part.capturePose();
@@ -172,5 +165,17 @@ export class ChimeraBody {
       }
     }
     return hit;
+  }
+}
+
+export class ChimeraBody extends SolidBody {
+  constructor(shoulders: Joint, pelvis: Joint, lion: Joint, ram: Joint) {
+    const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+    super([
+      new BodyPart(shoulders, v(0, -.02, -.36), v(.59, .60, .90)),
+      new BodyPart(pelvis, v(0, .025, .54), v(.51, .49, .70)),
+      new BodyPart(lion, v(0, .005, .08), v(.39, .37, .42)),
+      new BodyPart(ram, v(0, .015, -.02), v(.20, .23, .34)),
+    ]);
   }
 }

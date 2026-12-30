@@ -1,3 +1,4 @@
+import { moments } from "../grizzlyScript";
 import { entity, fixed, flag, group, int, list, mat4, maybe, maybeName, members, name, names, num, optional, quat, sign, tiny, vec2,
   vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
@@ -5,6 +6,7 @@ import { fixtureIds } from "./fixtures";
 import { hangingHead, serpentSpine } from "../chimeraDynamics";
 import { chimeraImpact } from "../chimeraImpact";
 import { lionContact, lionMoves } from "../chimeraSweep";
+import { cyclopsPosture } from "../cyclopsPosture";
 import { chimeraLeap, chimeraTactics } from "../chimeraTactics";
 import { fairyRefill } from "../fairyRefill";
 import { heavyStumble } from "../heavyAttack";
@@ -41,6 +43,8 @@ export const heads = kind(3);
 export const crawlers = kind(8);
 export const fighters = kind(2);
 export const enemies = kind(12);
+export const cyclopes = kind(1);
+export const grizzlies = kind(1);
 export const chimeras = kind(1);
 export const centipedes = kind(1);
 export const rings = kind(32);
@@ -51,8 +55,10 @@ export const drops = kind(120);
 export const streams = kind(4);
 
 export const arena = nth(arenas, 0);
+export const cyclops = nth(cyclopes, 0);
 export const chimera = nth(chimeras, 0);
 export const centipede = nth(centipedes, 0);
+export const grizzly = nth(grizzlies, 0);
 export type Seat = 0 | 1;
 export const fighterAt = (seat: number): Entity => nth(fighters, seat);
 export const seatOf = (fighter: Entity) => (fighter - fighters.first) as Seat;
@@ -74,7 +80,7 @@ export const Luck = component("Luck", group({ state: int() }), across(arenas, ch
 // ---- The arena
 export const Clock = component("Clock", group({ tick: int() }), arenas);
 
-export const bossKinds = ["chimera", "centipede"] as const;
+export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
 export type BossKind = typeof bossKinds[number];
 export const Run = component("Run", group({
   seed: int(), players: tiny(1),
@@ -210,6 +216,9 @@ export const Fallen = component("Fallen", group({ at: num() }), fighters);
 export const Away = component("Away", group({ since: num() }), fighters);
 export const Gone = component("Gone", group({ since: num(), returning: flag() }), fighters);
 
+// Shut in the fist of the Cyclops. Three strokes open it.
+export const Held = component("Held", group({ strokes: tiny(), readyAt: num() }), fighters);
+
 // ---- A fighter: gifts
 export { giftIds, type GiftId } from "../keeperVisit";
 export const Belongings = component("Belongings", group({ gifts: names(...giftIds) }), fighters);
@@ -221,9 +230,11 @@ export const BombCast = component("BombCast", group({ elapsed: num(), windup: nu
 // The hound that answers to the collar. Nobody can hurt it, so it has no health
 // and is no entity of its own.
 export const Hound = component("Hound", group({
-  at: vec3(), velocity: vec2(), yaw: num(), state: name("heel", "hunt", "leap"),
-  // How far a leap has come, at whom, and whether the jaws have shut.
-  age: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+  at: vec3(), velocity: vec2(), yaw: num(), turn: num(), state: name("heel", "hunt", "leap", "come", "leave", "pet"),
+  // How far a leap has come, or how long it has been on its way or waiting, at whom, and whether the jaws have shut.
+  age: num(), waited: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+  // How long its fighter has stood about with nothing to do.
+  idle: num(),
 }), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({
@@ -406,6 +417,72 @@ export const Ring = component("Ring", group({
   // The arm on the right, then the one on the left.
   arms: fixed(group({ present: flag(true), planted: flag(), initialized: flag(), palm: vec3(), start: vec3() }), 2),
 }), rings);
+
+// ---- The Mistaken Cyclops
+export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede"] as const;
+export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "reel", "dying"] as const;
+export const Cyclops = component("Cyclops", group({
+  // `strength` is the share of his full health and damage that he came with.
+  left: num(), strength: num(1), time: num(),
+  state: name(...cyclopsStates), age: num(), move: name(...cyclopsMoves),
+  // What he did last, and how many times running.
+  last: maybeName(...cyclopsMoves), streak: tiny(), rest: num(),
+  // How long he walks before he leaps into a run. Zero once he has arrived.
+  leapsAt: num(),
+  // The hand he reaches with, or the side that his trunk swings from.
+  arm: which(), aim: vec3(), from: vec3(), launchYaw: num(), pace: num(),
+  // Each fighter is struck once by one attack.
+  struck: members(fighters.size),
+  // Half of his blood costs him his eye. After that he only knows what he hears.
+  blind: flag(), heard: vec3(), heardAt: num(-Infinity), wince: num(),
+  lastSwing: int(-1), step: which(), fallenAt: vec3(),
+  // The last blows, as long as his body still gives under them.
+  jolts: list({ joint: tiny(), point: vec3(), direction: vec3(), force: num(), age: num() }, 6),
+  // Which way a heavy blow drives him, and whether one met him in mid-air.
+  driven: vec3(), spoiled: flag(),
+  feet: fixed(group({ at: vec3(), yaw: num(), from: vec3(), fromYaw: num(), to: vec3(), toYaw: num(), t: num(1), span: num(.4) }), 2),
+  ...cyclopsPosture,
+}), cyclopes);
+// The ring that runs out through the ground from his fists and his feet.
+export const Tremor = component("CyclopsTremor", group({
+  center: vec3(), radius: num(), age: num(), front: num(), strike: int(), struck: members(fighters.size),
+}), cyclopes);
+
+// ---- The Hungry Bear
+export const grizzlyAttacks = ["rake", "bite", "charge", "slam", "voice", "keen"] as const;
+export const GrizzlyMind = component("GrizzlyMind", group({
+  // `strength` is the share of its full health and damage that it came with.
+  left: num(), since: num(), strength: num(1), stage: tiny(),
+  // Where the one it hunts is.
+  mark: vec3(),
+  state: name("stalk", "wind", "strike", "rest", "reel", "maul"), timer: num(), attack: name(...grizzlyAttacks),
+  // The spot that an attack is meant for, which stays put near the end of the
+  // tell. `again` is the other paw following the first.
+  aim: vec3(), from: vec3(), aimYaw: num(), lead: sign(), side: sign(), again: flag(), hit: flag(), partnerHit: flag(),
+  mauledAt: num(-Infinity),
+  // When it last did each of the things it does.
+  usedAt: fixed(num(-Infinity), grizzlyAttacks.length),
+  // When it next has something to say, and how much it has said of each kind.
+  speaksAt: num(), said: fixed(tiny(), moments.length),
+  pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
+}), grizzlies);
+export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag(), walkSeconds: maybe() }), grizzlies);
+// Whoever it has between its teeth.
+export const Mauling = component("Mauling", group({ who: entity(), presses: tiny(), hurt: num(), whips: tiny() }), grizzlies);
+// How it holds itself. The skeleton follows from this, the legs, and where it
+// stands. `reach` is the share of a leg that swings freely towards `paw`, and
+// `swipe` turns its palm to face the way it swings.
+export const grizzlyDials = ["rise", "crouch", "surge", "sway", "pitch", "roll", "chestPitch", "chestYaw", "neckPitch", "neckYaw",
+  "headPitch", "headYaw", "headRoll", "jaw", "swipe"] as const;
+export const GrizzlyPose = component("GrizzlyPose", group({
+  dial: fixed(num(), grizzlyDials.length), reach: fixed(num(), 4), paw: fixed(vec3(), 4),
+  // The last blow, and how it shook the body.
+  kickAge: num(9), kick: vec3(), kicked: tiny(),
+}), grizzlies);
+export const GrizzlyLegs = component("GrizzlyLegs", fixed(group({
+  planted: vec3(), from: vec3(), to: vec3(), step: num(),
+}), 4), grizzlies);
+export const GrizzlyDying = component("GrizzlyDying", group({ ...cutFields, strike: int() }), grizzlies);
 
 // ---- Things in the air
 export const Shot = component("Shot", group({

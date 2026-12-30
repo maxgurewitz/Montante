@@ -143,7 +143,7 @@ function deathSetup(t,aspect=1.4){
   const play=(death,i)=>{
     r.setTime(i);
     r.recallStance(f);
-    r.recallChimera();r.recallCentipede();
+    r.recallChimera();r.recallCentipede();r.recallGrizzly();
     death.procession?.update(1/60,i/60);
     r.tumble(1/60);
     show();
@@ -248,6 +248,32 @@ test("the drag deposits blood into water and breaks the land strip at both banks
   }finally{trail.dispose();}
 });
 
+for(const from of [[0,-9,0],[2,1.5,.8],[-4,2,3]])test(`the bear takes a boot in its teeth and backs out of the picture with it, from ${from.slice(0,2)}`,t=>{
+  const {hero,scene,f,player,camera,play}=deathSetup(t,1.6);
+  r.raiseGrizzly(new Vector3(from[0],0,from[1]),from[2]);
+  const drag=DeathDrag.plan(f,camera);
+  assert.equal(drag?.leader.kind,"bear");
+  const death=new DeathScene(hero,scene,undefined,drag), bear=r.Position.at(r.grizzly), was=bear.clone(), way=new Vector3();
+  let held=0;
+  try {
+    for(let i=1;i<=600 && !death.showReplay;i++){
+      was.copy(bear);
+      play(death,i);
+      if(drag.distance<1 || death.showReplay)continue;
+      const teeth=r.jawPoint(), {Knocked}=r, ankle=falls.ankleAt(Knocked,f,falls.nearestAnkle(Knocked,f,teeth));
+      assert.ok(ankle.distanceTo(teeth)<.12,`teeth ${teeth.toArray()} ankle ${ankle.toArray()}`);
+      // It walks backwards, on all fours.
+      way.subVectors(bear,was);
+      const yaw=r.Facing.yaw[r.grizzly];
+      assert.ok(way.x*Math.sin(yaw)+way.z*Math.cos(yaw)>=0);
+      assert.ok(bear.y===0);
+      held++;
+    }
+    assert.ok(death.showReplay && held>40 && player.length()>5,`${death.showReplay} ${held} ${player.length()}`);
+    assert.ok(death.trail.samples>45);
+  }finally{death.dispose();}
+});
+
 for(const species of ["chimera","centipede"])test(species+" can retrieve the player after the lethal blow",async t=>{
   const {hero,scene,f,player,camera,play}=deathSetup(t,.65);
   if(species==="chimera")r.raiseChimera(new Vector3(0,0,-4),Math.PI);
@@ -258,6 +284,45 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
   const death=new DeathScene(hero,scene,undefined,drag);
   try {
     for(let i=1;i<=540 && !death.showReplay;i++)play(death,i);
+    assert.ok(death.showReplay && player.length()>5);
+    assert.ok(death.trail.samples>45);
+  }finally{death.dispose();}
+});
+
+test("the Cyclops stoops for a boot, and backs away with it in his fist",async t=>{
+  const {hero,scene,f,player,camera,play}=deathSetup(t);
+  const {raiseCyclops,cyclopsRig,handAt}=await server.ssrLoadModule("/src/rules/cyclops.ts");
+  raiseCyclops(new Vector3(-2,0,-4.5),.4);
+  r.Cyclops.state.set(r.cyclops,"roam");
+  const {nearestAnkle,ankleAt}=falls;
+  const drag=DeathDrag.plan(f,camera);
+  assert.equal(drag.leader.kind,"giant");
+  const death=new DeathScene(hero,scene,undefined,drag), palm=new Vector3(), at=new Vector3(), feet=[new Vector3(),new Vector3()], was=[null,null];
+  let held=0,took=0,slid=0;
+  try {
+    for(let i=1;i<=840 && !death.showReplay;i++){
+      play(death,i);
+      if(!drag.pulling)continue;
+      took||=i/60;
+      if(drag.distance<1)continue;
+      held++;
+      const arm=r.Cyclops.arm[r.cyclops], yaw=r.Facing.yaw[r.cyclops];
+      handAt(arm,palm);
+      assert.ok(palm.distanceTo(ankleAt(r.Knocked,f,nearestAnkle(r.Knocked,f,palm)))<.12,`${palm.toArray()}`);
+      assert.ok(palm.y>.2 && palm.y<.9);
+      // His hand is in front of him, and he looks at what he drags.
+      assert.ok(at.copy(palm).sub(r.Position.at(r.cyclops)).dot({x:Math.sin(yaw),y:0,z:Math.cos(yaw)})>1.6);
+      assert.ok(r.Knocked.points.p.y[f*r.Knocked.points.room+r.Knocked.pelvis[f]]<.6);
+      // A foot that is down stays where it is.
+      for(const n of [0,1]){
+        const planted=r.Cyclops.feet.t[r.cyclops*2+n]>=1;
+        cyclopsRig.parts.feet[n].getWorldPosition(feet[n]);
+        if(planted && was[n])slid=Math.max(slid,feet[n].distanceTo(was[n]));
+        was[n]=planted ? feet[n].clone() : null;
+      }
+    }
+    assert.ok(took>0 && took<6,`${took}`);
+    assert.ok(held>60 && slid<.05,`${held} ${slid}`);
     assert.ok(death.showReplay && player.length()>5);
     assert.ok(death.trail.samples>45);
   }finally{death.dispose();}

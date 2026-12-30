@@ -1,3 +1,4 @@
+import { cyclopsAimPoint } from "./cyclops";
 import { MathUtils, Vector2, Vector3 } from "three";
 import { greatsword } from "../greatsword";
 import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeiling, slamDamage } from "../leapArc";
@@ -10,13 +11,15 @@ import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pist
   pistolStowed, startBombCast } from "./arsenal";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
+import { grizzlyHolds, struggle } from "./grizzly";
+import { grizzlyAimPoint } from "./grizzlyWounds";
 import { fx } from "./effects";
 import { finishWounds } from "./enemies";
 import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, swingOf } from "./fighter";
 import { catchFoot, heading, releaseTurnPlant, turnTo } from "./footing";
 import { cancelPickup, waitingForLift, walkToGift } from "./gifts";
 import type { Act } from "./input";
-import { arena, BombBelt, BombCast, DizzyWalk, Drawing, Facing, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
+import { Held, arena, BombBelt, BombCast, DizzyWalk, Drawing, Facing, Footwork, Gait, GiftWalk, Gloves, HeavySteps, Knocked, Leaping, LeapMemory,
   living, Position, Rage, Redirecting, Run, Runner, Staggered, Study, Swinging, Sword, TripSteps, Wheeling, Whirling } from "./schema";
 import { now } from "./time";
 import type { Entity } from "./ecs";
@@ -33,7 +36,9 @@ export const jumpInvincibilitySeconds = .5;
 
 export function perform(f: Entity, act: Act) {
   switch (act.k) {
-    case "strike": Sword.owned[f] = Number(strike(f, act.heading)); return;
+    case "strike":
+      if (grizzlyHolds(f)) { struggle(); return; }
+      Sword.owned[f] = Number(strike(f, act.heading)); return;
     case "aim":
       if (!Sword.owned[f]) return;
       if (Drawing.has(f) && Drawing.swing.on[f]) Drawing.swing.heading[f] = act.heading;
@@ -55,7 +60,7 @@ export function perform(f: Entity, act: Act) {
   }
 }
 
-const canDraw = (f: Entity) => canAct(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f);
+const canDraw = (f: Entity) => canAct(f) && !Held.has(f) && !Leaping.has(f) && !GiftWalk.has(f) && !isOffBalance(f) && !Whirling.has(f);
 // What the player asked for while the pistol kept a hand busy.
 export function resumeAfterShot(f: Entity) {
   if (!Drawing.has(f)) return;
@@ -85,7 +90,7 @@ export function canAct(f: Entity) {
 const direction = new Vector2();
 const Rising = table(group(leapArc), 1);
 export function leap(f: Entity) {
-  if (!canAct(f)) return;
+  if (!canAct(f) || Held.has(f)) return;
   if (!pistolRecovering(f)) pistolCancel(f);
   if (Knocked.has(f)) { requestRoll(Knocked, f, rigOf(f), now); return; }
   if (Whirling.has(f) || isOffBalance(f)) return;
@@ -255,7 +260,7 @@ export function beginBladePass(f: Entity) {
 function nearestTarget(f: Entity) {
   const at = Position.at(f), inReach = (p: Vector3) => withinArmReach(f, p);
   let best = 3.6 + (rigOf(f).bladeTip.position.y - greatsword.tip), toward = Facing.yaw[f];
-  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach);
+  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach) ?? cyclopsAimPoint(at, best, inReach) ?? grizzlyAimPoint(at, best, inReach);
   if (target) {
     best = at.distanceTo(target);
     toward = heading(target.x - at.x, target.z - at.z);
@@ -336,7 +341,7 @@ export function strike(f: Entity, toward?: number): boolean {
 
 // ---- The gale gloves
 function whirl(f: Entity, way: number) {
-  if (!canAct(f) || Whirling.has(f) || !Gloves.has(f) || glovesRemaining(Gloves, f, now) > 0 || pistolAiming(f) || pistolRecovering(f) || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) ||
+  if (!canAct(f) || Held.has(f) || Whirling.has(f) || !Gloves.has(f) || glovesRemaining(Gloves, f, now) > 0 || pistolAiming(f) || pistolRecovering(f) || Leaping.has(f) || Gait.special.of(f) || BombCast.has(f) ||
     isOffBalance(f) || GiftWalk.has(f)) return;
   Whirling.add(f);
   beginWhirl(Whirling, f, Gloves.entry, Math.sign(way) || 1, rigOf(f).root, Rage.has(f) ? rageAttackRate(Rage, f, now) : 1);

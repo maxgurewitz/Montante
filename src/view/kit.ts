@@ -7,7 +7,7 @@ import { giftIds, type GiftId } from "../keeperVisit";
 import { bleach, type Livery } from "../livery";
 import { sleeveArmband } from "../panedSleeve";
 import type { RewardSlot } from "../bossRewards";
-import { BeltFitting, CloakFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
+import { BeltFitting, CloakFitting, CollarFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
 import { moccasin } from "../rewardModels";
 import { cloud } from "../splats";
 import { amethystSeat, swordAmethyst } from "../swordAmethyst";
@@ -69,7 +69,7 @@ export class Kit {
     if (this.cloak) return this.cloak;
     const cloak = this.cloak = featherCloak(false), material = cloak.material as T.ShaderMaterial;
     material.defines.CAPE_CLOTH = 1;
-    material.uniforms.capeBones = { value: this.figure.cloth!.bones };
+    material.uniforms.capeBones = { value: this.figure.cloak!.cloth.bones };
     cloak.frustumCulled = false;
     this.hang(cloak, "cape");
     if (this.livery === "bone") bleach(cloak);
@@ -117,12 +117,18 @@ export class Kit {
         return;
       case "feathered-moccasins": this.swap(this.bootPair(), on); return;
       case "dog-collar":
-        if (on && !this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage)).root);
-        if (this.hound) this.hound.root.visible = on;
+        if (on) this.dog();
+        this.showDog(on);
         return;
       default: return gift satisfies never;
     }
   }
+  private dog() {
+    if (!this.hound) this.stage.scene.add((this.hound = new HoundView(this.stage)).root);
+    return this.hound;
+  }
+  // It is there before it wears the collar.
+  showDog(here: boolean) { if (this.hound) this.hound.root.visible = here; }
   // These take the place of what the fighter wore there.
   private swap(pair: T.Mesh[], on: boolean) {
     for (const item of pair) { item.parent!.children[0].visible = !on; item.visible = on; }
@@ -138,8 +144,7 @@ export class Kit {
       case "feather-cloak": return new CloakFitting(slot, this.featherCloak());
       // The sword fittings use the blade's socket and the pommel as their targets.
       case "sanguine-amethyst": case "grafted-point": return undefined;
-      // Tucked away with a snap. The dog comes running with its own.
-      case "dog-collar": return undefined;
+      case "dog-collar": return new CollarFitting(slot, this.figure, this.dog().model);
       default: return slot.id satisfies never;
     }
   }

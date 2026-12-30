@@ -1,0 +1,134 @@
+import * as T from "three";
+import type { Drape } from "./cape";
+import { ClothGrid } from "./clothGrid";
+import { capeLine } from "./capeCut";
+import { groundY } from "./world";
+
+const columns = 5, rows = 8, step = 1 / 120;
+const { clamp, lerp, smoothstep } = T.MathUtils;
+
+// How the riding cape hangs. It is sewn to the collar along its top row, rests
+// on the left shoulder and slides off the arm as that rises.
+export class CapeHang implements Drape {
+  private readonly grid = new ClothGrid(columns, rows, capeLine);
+  readonly bones = this.grid.bones;
+  private clock = NaN;
+  private remainder = 0;
+  private readonly anchor = new T.Vector3();
+  private readonly lastAnchor = new T.Vector3();
+  private readonly inverse = new T.Matrix4();
+  private readonly shoulder = new T.Vector3();
+  private readonly elbow = new T.Vector3();
+  private readonly wrist = new T.Vector3();
+  private readonly waist = new T.Vector3();
+  private readonly neck = new T.Vector3();
+  private readonly legs: { a: T.Vector3; b: T.Vector3 }[];
+  private readonly aside = new T.Vector3();
+  private readonly scratch = new T.Vector3();
+  private readonly line = new T.Vector3();
+  private readonly away = new T.Vector3();
+  private readonly velocity = new T.Vector3();
+  private readonly touched = new T.Vector3();
+  constructor(private readonly node: T.Object3D, private readonly arm: T.Object3D, private readonly forearm: T.Object3D,
+    private readonly hip: T.Object3D, private readonly head: T.Object3D, private readonly limbs: readonly (readonly [T.Object3D, T.Object3D])[]) {
+    this.legs = limbs.map(() => ({ a: new T.Vector3(), b: new T.Vector3() }));
+  }
+  // Keeps a point clear of a limb that is `from` thick at one end and `to` at the other.
+  private clear(p: T.Vector3, a: T.Vector3, b: T.Vector3, from: number, to: number, bias?: T.Vector3) {
+    const line = this.line.subVectors(b, a), away = this.away.subVectors(p, a);
+    const k = clamp(away.dot(line) / Math.max(1e-5, line.lengthSq()), 0, 1), r = lerp(from, to, smoothstep(k, 0, .45));
+    const gap = away.addScaledVector(line, -k).length();
+    if (gap >= r) return;
+    // A fold that would be caught on the limb slips off to the outside.
+    if (bias) away.addScaledVector(bias, .03);
+    away.setLength(r - gap);
+    p.add(away);
+  }
+  update(time: number, run = 0, _glide = 0, roll = 0) {
+    const { grid, node, anchor, lastAnchor, inverse } = this;
+    node.updateWorldMatrix(true, false);
+    inverse.copy(node.matrixWorld).invert();
+    anchor.setFromMatrixPosition(node.matrixWorld);
+    const dt = time - this.clock;
+    this.clock = time;
+    if (!(dt >= 0 && dt <= .2) || time === 0 || anchor.distanceToSquared(lastAnchor) > 4) {
+      grid.reset(node.matrixWorld);
+      this.remainder = 0;
+      // Let it settle onto the arms before anybody sees it.
+      this.fall(90, 0, 0);
+    } else {
+      this.remainder += dt;
+      const steps = Math.floor(this.remainder / step);
+      this.remainder -= steps * step;
+      this.fall(steps, run, roll);
+    }
+    lastAnchor.copy(anchor);
+    grid.updateBones(inverse);
+  }
+  private fall(steps: number, run: number, roll: number) {
+    const { grid, node, inverse, scratch, velocity, aside, shoulder, elbow, wrist, waist, neck, legs } = this, { pos, prev, rest } = grid;
+    this.arm.getWorldPosition(shoulder);
+    this.forearm.getWorldPosition(elbow);
+    this.forearm.localToWorld(wrist.set(0, -.27, 0));
+    this.hip.getWorldPosition(waist);
+    this.head.getWorldPosition(neck);
+    legs.forEach(({ a, b }, i) => { this.limbs[i][0].getWorldPosition(a); this.limbs[i][1].getWorldPosition(b); });
+    aside.set(-.55, .6, .55).transformDirection(node.matrixWorld);
+    // The plate on the shoulder lifts along with the arm, and the cape with the plate.
+    const raised = smoothstep(this.line.subVectors(elbow, shoulder).normalize().dot(this.away.set(0, 1, 0).transformDirection(node.matrixWorld)), -.75, .1);
+    const cap = lerp(.055, .125, raised);
+    const slipstream = smoothstep(run, .36, .94);
+    // In a roll the back turns under. The cape goes over with it, and spills to its own side.
+    const wrap = smoothstep(roll, .16, .42) * (1 - smoothstep(roll, .78, 1)), fold = wrap * (1 - smoothstep(roll, .59, .86));
+    for (let n = 0; n < steps; n++) {
+      for (let i = 0; i < pos.length; i++) {
+        const p = pos[i], lower = Math.floor(i / columns) / (rows - 1), target = scratch.copy(rest[i]);
+        target.x -= .45 * fold * lower ** 2;
+        target.y += .50 * fold * lower ** 2;
+        target.applyMatrix4(node.matrixWorld);
+        if (i < columns) { prev[i].copy(p.copy(target)); continue; }
+        velocity.subVectors(p, prev[i]).multiplyScalar(.972 - .16 * wrap).clampLength(0, 11 * step);
+        prev[i].copy(p);
+        p.add(velocity);
+        // Stiff over the shoulder, where the collar and the lining double it.
+        const hold = 10 + 150 * (1 - smoothstep(lower, .10, .38)) + 1350 * wrap;
+        p.addScaledVector(target.sub(p), hold * step * step);
+        p.y -= 9.81 * step * step;
+      }
+      for (let pass = 0; pass < 5; pass++) {
+        grid.constrain();
+        for (let i = columns; i < pos.length; i++) {
+          const p = pos[i], lower = Math.floor(i / columns) / (rows - 1), column = i % columns;
+          const touched = this.touched.copy(p);
+          // However wildly it is flung, the hem never comes over the shoulder.
+          const ceiling = neck.y - .06 - lerp(.30, .12, slipstream) * lower;
+          if (p.y > ceiling) p.y = ceiling;
+          this.clear(p, waist, neck, .20, .20);
+          this.clear(p, shoulder, elbow, cap, .125, aside);
+          this.clear(p, elbow, wrist, .110, .085, aside);
+          for (const { a, b } of legs) this.clear(p, a, b, .170, .135);
+          // The backplate is flatter than that, and the folds behind it need room.
+          if (column < 3 && !wrap) {
+            const local = scratch.copy(p).applyMatrix4(inverse), over = (1 - smoothstep(Math.abs(local.x), .19, .28)) * smoothstep(local.y, -.62, -.45);
+            const least = .098 + .030 * smoothstep(-local.y, .05, .4);
+            if (over && local.z < least) p.copy(local.setZ(lerp(local.z, least, over))).applyMatrix4(node.matrixWorld);
+          }
+          // Lying on the ground, its folds need room as well.
+          p.y = Math.max(p.y, groundY + .035 + .055 * smoothstep(lower, 0, .4));
+          // A limb moves the cloth aside, but doesn't throw it.
+          prev[i].add(touched.subVectors(p, touched).multiplyScalar(.85));
+        }
+      }
+    }
+  }
+  sample(p: T.Vector3, chart?: T.Vector2) {
+    if (!chart) return p;
+    const x = clamp(chart.x, 0, 1) * (columns - 1), y = clamp(chart.y, 0, 1) * (rows - 1);
+    const i = Math.min(columns - 2, Math.floor(x)), j = Math.min(rows - 2, Math.floor(y)), dx = x - i, dy = y - j;
+    const rest = this.velocity.copy(p);
+    p.set(0, 0, 0);
+    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++)
+      p.addScaledVector(this.scratch.copy(rest).applyMatrix4(this.bones[(j + v) * columns + i + u]), (u ? dx : 1 - dx) * (v ? dy : 1 - dy));
+    return p.lerp(rest, 1 - smoothstep(chart.y, .01, .12));
+  }
+}

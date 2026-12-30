@@ -2,6 +2,7 @@ import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
 import type { BloodSpill } from "../blood";
+import { Petals, type Flower } from "../blossoms";
 import { gameplayFar } from "../bossCamera";
 import { addWorldLighting, dayNight } from "../dayNight";
 import { fairyLight } from "../fairyLight";
@@ -14,7 +15,7 @@ import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
 import type { BloodPigment } from "../enemyWounds";
-import { SeasonTurn, snowLies, snowTop } from "../season";
+import { SeasonTurn, snowLies, snowTop, year, type SeasonName } from "../season";
 import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
@@ -31,8 +32,8 @@ export interface Country {
   varied: boolean;
   // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
-  // Whether snow lies on it at first.
-  winter: boolean;
+  // The season it is in at first. Open ground without a year has none.
+  season?: SeasonName;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -65,6 +66,8 @@ export class Stage {
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
   shake = 0;
+  // A blow to the ground that the camera itself feels, from 0 to 1.
+  quake = 0;
   flash = 0;
   private pondModule?: PondModule;
   private country?: Country & { cleared: boolean };
@@ -101,8 +104,8 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, grass, winter: snowy } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass;
+    const { scene, ground, trees, shadows } = this, { seed, varied, grass, season } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && !now.season === !season;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
@@ -128,6 +131,7 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
+      this.dressGrass();
       this.sound.setMeadow(!!this.meadow);
       this.snow.settle(seed, this.ponds?.layout, this.snowfall);
       this.ponds?.ice(this.snow.map);
@@ -135,10 +139,55 @@ export class Stage {
       this.sound.setSnow(this.snow.depthAt.bind(this.snow), this.ponds?.frozen);
     }
     trees.reset(seed, varied);
-    if (clearing) { this.season.settle(snowy); return; }
+    if (clearing) { this.season.settle(season); return; }
     this.footprints.reset();
     this.snow.clear();
-    this.season.reset(snowy);
+    this.season.reset(season);
+  }
+
+  private petals?: Petals;
+  // The grass is laid out with all that the four seasons bring, where there is a year.
+  private dressGrass() {
+    const allYear = !!this.country?.season;
+    this.lawn?.grid.wear(allYear);
+    this.meadow?.grid.wear(allYear);
+    if (allYear && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
+  }
+  // It has been this season all along.
+  setSeason(name: SeasonName) {
+    if (this.season.wintry !== (name === "winter")) this.snow.clear();
+    if (name === "spring") this.lawn?.grid.renew();
+    this.season.reset(name);
+  }
+  // How far most of the land in the picture reaches from here.
+  private sightFrom(at: { x: number; z: number }) {
+    const { camera } = this, ray = new T.Vector3(), far: number[] = [];
+    camera.updateMatrixWorld();
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
+      ray.set(i / 4 - 1, j / 4 - 1, .5).unproject(camera).sub(camera.position);
+      // Rays into the sky, or nearly, meet the strip under the horizon.
+      const reach = ray.y < 0 ? (groundY - camera.position.y) / ray.y : Infinity;
+      far.push(Math.hypot(camera.position.x + ray.x * reach - at.x, camera.position.z + ray.z * reach - at.z) || Infinity);
+    }
+    return T.MathUtils.clamp(far.sort((a, b) => a - b)[Math.floor(.85 * far.length)], 8, 30);
+  }
+  // The light follows the look while it changes.
+  private readonly lit = new T.Vector2();
+  follow() {
+    if (!this.lit.equals(year.look.value)) {
+      this.lit.copy(year.look.value);
+      dayNight.setHour(dayNight.hour);
+      this.syncLighting();
+    }
+    this.petals?.update(this.clock);
+  }
+  // Something heavy comes down on flowers and throws their petals up.
+  shed(at: T.Vector3, radius: number, force: number) {
+    if (!this.petals) return;
+    const flowers: Flower[] = [];
+    this.lawn?.grid.strip(at, radius, flowers);
+    if (this.meadow?.root.visible) this.meadow.grid.strip(at, radius, flowers);
+    this.petals.burst(at, flowers, force, this.clock);
   }
 
   // One of `snowfalls` for all of the land, or none to give each its regions.
@@ -152,20 +201,22 @@ export class Stage {
 
   private bury() { this.lawn?.grid.bury(this.snow.laidAt.bind(this.snow)); }
 
-  // Send the other season out over the land from here, in so many seconds.
-  turnSeason(at: { x: number; z: number }, seconds?: number) {
+  // Send this season out over the land from here, in so many seconds.
+  turnSeason(name: SeasonName, at: { x: number; z: number }, seconds?: number) {
     if (this.season.running) return;
-    this.season.begin(at.x, at.z, seconds);
+    const { wintry } = this.season;
+    this.season.begin(name, at.x, at.z, seconds, this.sightFrom(at));
     if (this.season.wintry) this.snow.clear();
-    else this.snow.shed.load(this.trees.slots);
+    else if (wintry) this.snow.shed.load(this.trees.slots);
+    if (name === "spring") this.lawn?.grid.renew();
   }
 
   // Draw all that comes with winter once, while loading. Any run can come to it.
   rehearseWinter() {
-    const { season, snow, renderer } = this, { wintry } = season, height = this.canvas.height;
-    season.settle(true);
+    const { season, snow, renderer } = this, { name } = season, height = this.canvas.height;
+    season.settle("winter");
     snow.update(renderer, this.target, 0, height);
-    return () => season.settle(wintry);
+    return () => season.settle(name);
   }
 
   // A sword lies on the ground, in whatever grows or lies there.
@@ -181,6 +232,7 @@ export class Stage {
     this.trees.update(at);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
+  quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }
 
   syncLighting() {
     this.syncLights();
@@ -227,6 +279,7 @@ export class Stage {
     const force = kind === "land" ? 1.55 : kind === "push" ? 1.1 : .56 + .25 * Math.min(1, pace / 6);
     const wet = !!this.ponds?.impact(point, force, kind === "land" ? .88 : .5, Math.sin(yaw), Math.cos(yaw));
     if (wet) this.sound.splash(point, force);
+    if (kind === "land") this.shed(point, 2.4, 1.35);
     this.press(point, -Math.sin(yaw) * pace, -Math.cos(yaw) * pace, kind === "land" ? 1.5 : .85, 1.18);
     return wet;
   }

@@ -566,6 +566,10 @@ function swordsmanPose(
       hip.position.x+=toward*.09*fitting.footLift;
       rig.head.rotation.x-=.26*fitting.footLift;
       rig.spine.rotation.z-=toward*.16*w;
+      rig.spine.rotation.x+=.05*fitting.stretch;
+      rig.spine.rotation.y+=toward*.66*fitting.stretch;
+      rig.head.rotation.x+=.20*fitting.stretch;
+      rig.head.rotation.y-=toward*.48*fitting.stretch;
       rig.spine.rotation.y+=toward*.19*fitting.reach*fitting.lift;
       rig.head.rotation.y+=toward*.36*fitting.reach*fitting.lift;
     }

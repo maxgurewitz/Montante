@@ -11,9 +11,10 @@ import { fairyLight } from "../fairyLight";
 import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { dress, type Livery } from "../livery";
+import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
+import { RidingCape } from "../ridingCape";
 import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
@@ -32,7 +33,8 @@ import { groundY } from "../world";
 import { fallRollProgress } from "../playerKnockdown";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
-import { HoundTrack } from "./houndView";
+import { HoundTrack, isPetted } from "./houndView";
+import { Petting } from "../petting";
 import { StanceTrack } from "./poses";
 import { snowLies } from "../season";
 import { wading } from "../snow";
@@ -90,6 +92,12 @@ export class FighterView {
   private readonly slamWave = new SlamWave();
   private readonly absence = new Absence(() => [this.figure.root, this.fairy.root, ...this.kit.hound ? [this.kit.hound.root] : []]);
   private handover?: Handover;
+  // Their hand on the dog: how far down they are, and for how long.
+  private petting?: Petting;
+  private fondness = 0;
+  // How much of that is still seen in what they do next.
+  private rising = 0;
+  private petted = 0;
   // In the picture, and in this run at all.
   private seen = false;
   present = false;
@@ -97,6 +105,9 @@ export class FighterView {
   // How far the boots have to be dragged through the snow by now.
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
+  // The riding cape is what they wear. The study can put them back in the old cloak.
+  riding = true;
+  private cape?: RidingCape;
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
@@ -129,6 +140,8 @@ export class FighterView {
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.kit = new Kit(figure, stage, this.livery, bind);
+    // Cut it while the game loads, not in the first picture.
+    this.wearCape(true);
     scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
   }
   get clock() { return this.stage.clock; }
@@ -144,6 +157,7 @@ export class FighterView {
     this.track.forget();
     this.houndTrack.forget();
     this.handover = undefined;
+    this.fondness = this.rising = 0;
     this.at.copy(at);
     this.blood.reset();
     this.dirt.reset();
@@ -152,6 +166,7 @@ export class FighterView {
     this.healing.finish();
     this.kit.bombs.reset(blast());
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
     this.figure.injuries!.setHealth(maxHealth);
     this.wokenFor = Infinity;
@@ -169,6 +184,7 @@ export class FighterView {
     this.slamWave.reset();
     this.kit.bombs.reset();
     this.kit.sync({ has: () => false });
+    this.kit.showDog(false);
     for (const wake of this.wakes) wake.reset();
   }
 
@@ -182,13 +198,19 @@ export class FighterView {
     }
     this.track.update(dt);
     this.kit.sync({ has: gift => Belongings.gifts.has(f, gift) });
+    this.kit.showDog(Hound.has(f));
     if (Hound.has(f)) {
       this.houndTrack.update(dt);
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
-    if (!this.dressing(f, moment)) {
-      this.track.lay(this.figure, between, hero => dragBoots(hero, this.deepness));
+    // The Feather cloak needs both shoulders.
+    this.wearCape(this.riding && !owns(f, "feather-cloak") && GiftWalk.gift.of(f) !== "feather-cloak");
+    if (!this.dressing(f, moment) && !this.pet(f, moment)) {
+      this.track.lay(this.figure, between, hero => {
+        dragBoots(hero, this.deepness);
+        if (this.rising) this.petting!.leave(hero, smootherstep(this.rising, 0, 1));
+      });
       if (moment.idle) this.figure.animate(this.clock, 0, -1, 1, 0);
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
@@ -198,6 +220,19 @@ export class FighterView {
     this.stir(f, dt);
     this.wade(f, dt);
     this.wokenFor += dt;
+  }
+  private wearCape(on: boolean) {
+    const { figure, healing } = this;
+    if (on === !!figure.cape) return;
+    if (on && !this.cape) {
+      this.cape = new RidingCape(figure);
+      const parts = [this.cape.mesh, ...this.cape.trimmings];
+      dressCape(parts, this.livery);
+      for (const part of parts) healing.bind(part);
+    }
+    figure.wearCape(on ? this.cape : undefined);
+    if (on) figure.injuries!.cover(figure.root.getObjectByName("cape")!);
+    this.blood.dress();
   }
   // The cloak and the hair have a life of their own. The rules know nothing of it.
   settleCloth(speed: number, glide?: number, roll?: number) {
@@ -236,6 +271,28 @@ export class FighterView {
     figure.animate(clock, Runner.stride[f], -1, Sword.side[f], Runner.hurt[f], { ...gaitOf(f, {}), pickup });
     figure.root.updateMatrixWorld(true);
     this.handover.carry(elapsed, GiftWalk.claimed[f] === 1);
+    return true;
+  }
+  // Down on their haunches beside the dog, with a hand on its head. The rules
+  // only say that they are at it. Returns whether they are.
+  private pet(f: Entity, moment: Moment) {
+    const { figure, kit: { hound } } = this, { dt } = moment, busy = Swinging.has(f) || Leaping.has(f) || Knocked.has(f) || Staggered.has(f) || Whirling.has(f) ||
+      Drawing.has(f) || BombCast.has(f) || Downed.has(f) || GiftWalk.has(f) || !!Gait.special.of(f);
+    if (!hound || busy || !isPetted(f)) {
+      // Up again without a word, and quicker still with the sword.
+      this.rising = this.fondness ? 1 : Math.max(0, this.rising - dt / (busy ? .12 : .30));
+      this.fondness = this.petted = 0;
+      return false;
+    }
+    this.rising = 0;
+    this.fondness = Math.min(1, this.fondness + dt / .6);
+    this.petting ??= new Petting(figure, hound.model);
+    this.petted += dt;
+    this.track.place(figure.root, moment.between);
+    figure.root.updateMatrixWorld(true);
+    figure.animate(this.clock, Runner.stride[f], -1, Sword.side[f], Runner.hurt[f], { ...gaitOf(f, {}), pickup: this.petting.sample(this.petted, this.fondness) });
+    this.petting.remember();
+    hound.bliss = this.petting.bliss();
     return true;
   }
   private carryArms(f: Entity, moment: Moment) {
@@ -406,6 +463,7 @@ export class FighterView {
   slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {
     const { stage, clock } = this, { ponds, sound, footprints } = stage;
     footprints.slam(tip, this.tip, clock, radius);
+    stage.shed(at, Math.max(1.6, radius), 1);
     stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
     if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
     this.dirt.slam(at, reach);
@@ -436,6 +494,7 @@ export class FighterView {
     this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
     this.stage.dent(at, .45 * radius, 1);
+    this.stage.shed(at, .7 * radius, 1.2);
     sound.burstBomb(at);
   }
   // Where returning blood flies, and what it does there. The rules count what

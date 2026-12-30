@@ -6,11 +6,13 @@ import { between, type Foe, foesOf, gap, halt, toward } from "./companionSenses"
 import type { Entity } from "./ecs";
 import { healthOf, isOffBalance, isStanding, liftOf, mateOf, owns, swingOf } from "./fighter";
 import { heading } from "./footing";
+import { grizzlyLandsIn, grizzlyLives } from "./grizzly";
+import { fixtureOf } from "./fixtures";
 import { sharingGifts } from "./gifts";
 import { type Act, type Input, viewOf } from "./input";
 import { roll } from "./luck";
-import { arena, Companion, Downed, fighterAt, GiftWalk, Health, Leaping, LeapMemory, Lift, Position, Rage, Run, type Seat, seatOf,
-  Whirling } from "./schema";
+import { arena, Companion, Downed, Facing, fighterAt, GiftWalk, Health, Leaping, LeapMemory, Lift, Position, Rage, Run, type Seat, seatOf,
+  Study, Whirling } from "./schema";
 import { approaching } from "./shots";
 import { now, step } from "./time";
 
@@ -118,7 +120,7 @@ function think(f: Entity, partner: Entity, acts: Act[]) {
     return;
   }
   // With nothing to fight, stand at the partner's right hand.
-  const waits = Run.stage.of(arena) === "waiting" || sharingGifts() || apart > 5;
+  const study = !!fixtureOf(Study.fixture.of(arena)).cape, waits = study || Run.stage.of(arena) === "waiting" || sharingGifts() || apart > 5;
   if (foe && (between(at, foe) < 15 || !waits)) {
     const distance = gap(at, foe), dx = foe.x - at.x, dz = foe.z - at.z, resting = Companion.rest[f] > 0;
     if (distance > range) {
@@ -132,8 +134,9 @@ function think(f: Entity, partner: Entity, acts: Act[]) {
     return;
   }
   if (!waits) { halt(f); return; }
-  const { yaw } = viewOf(seatOf(partner));
-  const dx = mate.x + 2.5 * Math.cos(yaw) - at.x, dz = mate.z - 2.5 * Math.sin(yaw) - at.z, distance = Math.hypot(dx, dz);
-  if (distance > .55) toward(f, dx, dz, Math.min(1, .28 + distance * .16));
+  // Where the clothes are looked at they stand closer, and stay there while the view goes round.
+  const yaw = study ? Facing.yaw[partner] : viewOf(seatOf(partner)).yaw, aside = study ? 1.6 : 2.5;
+  const dx = mate.x + aside * Math.cos(yaw) - at.x, dz = mate.z - aside * Math.sin(yaw) - at.z, distance = Math.hypot(dx, dz);
+  if (distance > (study ? .2 : .55)) toward(f, dx, dz, Math.min(1, .28 + distance * .16));
   else halt(f);
 }

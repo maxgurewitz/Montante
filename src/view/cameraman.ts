@@ -3,12 +3,14 @@ import { bossZoom, BossCamera } from "../bossCamera";
 import type { Eyes } from "../hands";
 import { sprintCameraEffort, sprintSpeed } from "../motion";
 import { holdingOpeningShot } from "../keeperVisit";
+import { cyclopsFalling, cyclopsLives } from "../rules/cyclops";
 import { centipedeIn, centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
+import { grizzlyLives } from "../rules/grizzly";
 import type { Entity } from "../rules/ecs";
 import { liftOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
-import { chimera, Dying, GiftWalk, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
+import { chimera, Dying, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
@@ -122,7 +124,7 @@ export class Cameraman implements Eyes {
   // ---- Who is in the picture besides the player
   private opponent(field: FieldView) {
     // Its last cry is part of the fight.
-    if (chimeraLives() || centipedeLives() || (centipedeIn() && bossFalling())) return field.boss;
+    if (chimeraLives() || centipedeLives() || cyclopsLives() || cyclopsFalling() || grizzlyLives() || (centipedeIn() && bossFalling())) return field.boss;
   }
   private visitor({ me, lift }: Subject) {
     const visit = liftOf(me);
@@ -135,7 +137,7 @@ export class Cameraman implements Eyes {
     const { me, at, field } = subject, velocity = Runner.velocity.at(me), visit = liftOf(me), leaping = Leaping.has(me), { stage, desired } = this, { camera, target, shake, clock } = stage;
     this.feet.copy(at);
     // Hold the fatal blow's framing until the lift has a place in the world.
-    if (Dying.has(chimera) || Lift.has(visit) && holdingOpeningShot(Lift, visit)) return;
+    if (Dying.has(chimera) || GrizzlyDying.has(grizzly) || Lift.has(visit) && holdingOpeningShot(Lift, visit)) return;
     const keeper = this.visitor(subject), opponent = this.opponent(field), speed = velocity.length();
     const effort = Knocked.has(me) || Staggered.has(me) ? 0 : leaping ? this.sprint : sprintCameraEffort(speed, owns(me, "feathered-moccasins"));
     this.sprint = damp(this.sprint, effort, effort > this.sprint ? 2.6 : 1.8, dt);
@@ -151,6 +153,7 @@ export class Cameraman implements Eyes {
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
     if (opponent) {
       this.yaw = this.bossCamera.follow(camera, target, at, opponent, sprint, shakeX, shakeY, dt);
+      this.tremble();
       return;
     }
     const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
@@ -174,6 +177,16 @@ export class Cameraman implements Eyes {
       at.z + pair.z - ahead * cos + running * velocity.y);
     target.lerp(desired, -Math.expm1(-dt * aimRate));
     camera.lookAt(target);
+  }
+  // The camera glides over anything as quick as a tremor, so a heavy one turns
+  // it by hand. It is aimed afresh every frame, so nothing adds up.
+  private tremble() {
+    const { camera, quake, clock } = this.stage;
+    if (!quake) return;
+    const much = .025 * quake * quake * (reducedMotion.matches ? .2 : 1);
+    camera.rotateX(much * (Math.sin(clock * 71) + .5 * Math.sin(clock * 113 + 1)));
+    camera.rotateY(.6 * much * (Math.sin(clock * 83 + 2) + .5 * Math.sin(clock * 127)));
+    camera.rotateZ(.5 * much * Math.sin(clock * 59 + 4));
   }
   // Favor the local fighter and back away until the partner fits as well.
   private framePair({ at, partner }: Subject, sin: number, cos: number, dt: number) {

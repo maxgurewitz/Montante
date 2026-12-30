@@ -1,5 +1,5 @@
 import { Vector2, Vector3 } from "three";
-import type { ChimeraBody } from "../chimeraBody";
+import type { SolidBody } from "../chimeraBody";
 import { haloRadius } from "../fairyLight";
 import { beginHeavySteps, lethalLaunch, type StaggerImpact } from "../heavyAttack";
 import { cutEnd, feedRage } from "../motion";
@@ -133,7 +133,7 @@ function receiveImpact(f: Entity, from: Vector3, yaw: number, strength: number, 
 
 // Attack volumes resolve first. A body check can displace the fighter during
 // a dodge or stagger, while the ram and jaws retain their own hit reactions.
-export function resolveMovingBoss(f: Entity, body: ChimeraBody, dt: number) {
+export function resolveMovingBoss(f: Entity, body: SolidBody, dt: number) {
   if (Knocked.has(f)) { separateKnocked(f, body); return; }
   const at = Position.at(f), velocity = Runner.velocity.at(f);
   if (Runner.brushing[f] && !body.touching(at, .10)) Runner.brushing[f] = 0;
@@ -148,7 +148,7 @@ export function resolveMovingBoss(f: Entity, body: ChimeraBody, dt: number) {
   startTrip(f, hit.normal, Leaping.has(f));
   if (Leaping.has(f)) Leaping.travel.at(f).copy(velocity);
 }
-export function separateKnocked(f: Entity, body: ChimeraBody) {
+export function separateKnocked(f: Entity, body: SolidBody) {
   // The dead come to rest and stay there.
   if (!Knocked.has(f) || (!isStanding(f) && torsoAtRest(Knocked, f))) return;
   separateFall(Knocked, f, rigOf(f), body);

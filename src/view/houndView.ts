@@ -1,14 +1,19 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
-import { HoundModel, houndSize } from "../houndModel";
+import { HoundFeet } from "../houndFeet";
+import { HoundModel } from "../houndModel";
+import type { Bliss } from "../petting";
 import type { Entity } from "../rules/ecs";
 import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
 import { chimeraLives } from "../rules/chimera";
-import { healthOf, liftOf } from "../rules/fighter";
-import { arena, chimera, Downed, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
+import { cyclopsLives } from "../rules/cyclops";
+import { grizzlyLives } from "../rules/grizzly";
+import { healthOf, liftOf, owns } from "../rules/fighter";
+import { arena, chimera, cyclops, Downed, GiftWalk, grizzly, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
+import { heading, turnTo } from "../rules/footing";
 import { groundY } from "../world";
 import { behind, type Moment } from "./fighterView";
-import { HoundMood, type HoundScene } from "./houndMood";
+import { houndActs, HoundMood, type HoundScene } from "./houndMood";
 import { JointTrack, upright } from "./poses";
 import type { Stage } from "./stage";
 
@@ -30,6 +35,8 @@ export class HoundTrack extends JointTrack {
   }
 }
 
+export const isPetted = (f: Entity) => Hound.has(f) && Hound.state.of(f) === "pet" && Hound.waited[f] > 0;
+
 // What there is for it to feel something about.
 const danger = 11;
 function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
@@ -42,25 +49,37 @@ function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
   for (const e of living.enemies) consider(e);
   for (const e of living.crawlers) for (const ring of PartOf.from(e)) consider(ring);
   if (chimeraLives()) consider(chimera);
+  if (cyclopsLives()) consider(cyclops);
+  if (grizzlyLives()) consider(grizzly);
   const stage = Run.stage.of(arena);
   return {
-    state: Hound.state.of(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),
+    state: Hound.state.of(f), petted: isPetted(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),
     health: healthOf(f), downed: Downed.has(f), over: stage === "falling", danger: near && stage === "playing",
-    won: !foes && !Wave.queued[arena], gifts: Lift.has(lift) && liftSelectable(Lift, lift),
+    won: !foes && !Wave.queued[arena], collaring: GiftWalk.has(f) && GiftWalk.gift.of(f) === "dog-collar", gifts: Lift.has(lift) && liftSelectable(Lift, lift),
   };
 }
+
+// It sets off gently and comes gently to rest, with an even turn between.
+const circling = (t: number) => { const u = MathUtils.clamp(t * 1.04, 0, 1), e = .14, whole = 1 - e; return u < e ? u * u / (2 * e * whole) : u > whole ? 1 - (1 - u) ** 2 / (2 * e * whole) : (u - e / 2) / whole; };
 
 // The hound on the screen. The rules say where it runs and when it leaps. How
 // it carries its legs, ears and tail is only there to be seen.
 export class HoundView {
   readonly model = new HoundModel();
-  private phase = 0;
-  private reach = 0;
+  private readonly gait = new HoundFeet();
+  private spin = 0;
+  private gaze = 0;
   private readonly friend = new Vector3();
-  private effort = 0;
   private sit = 0;
   private crouch = 0;
-  private beat = 0;
+  // How far it leans into the hand on its head.
+  private petted = 0;
+  // What the hand is doing to it, and how much of that has reached it.
+  bliss: Bliss = { nod: 0, tip: 0, thump: 0 };
+  private readonly felt: Bliss = { nod: 0, tip: 0, thump: 0 };
+  private aloft = false;
+  private hind = 0;
+  private wade = 0;
   private readonly mood = new HoundMood((noise, level) => this.stage.sound.hound(noise, this.root.position, level));
   constructor(private readonly stage: Stage) { this.model.root.visible = false; }
   get root() { return this.model.root; }
@@ -68,29 +87,37 @@ export class HoundView {
   draw(f: Entity, track: HoundTrack, moment: Moment, time: number) {
     const { root } = this, { dt } = moment, state = Hound.state.of(f);
     if (!track.posed) track.take(f);
+    this.model.collar.visible = owns(f, "dog-collar");
     track.place(root, moment.between);
     const speed = Hound.velocity.at(f).length(), leaping = state === "leap";
-    this.effort = damp(this.effort, leaping ? 0 : Math.min(1, speed / houndStats.speed), 12, dt);
-    // Quicker steps up to a run, and longer ones until its short legs reach no
-    // further. A foot goes back over the ground as fast as the dog goes on.
-    const steps = speed > .05 ? Math.min(5.2, 1.7 + .62 * speed) : 0;
-    this.phase += dt * steps * 2 * Math.PI;
-    this.reach = steps ? Math.min(.215, speed * .5 / steps / houndSize) : 0;
     const { mood } = this, wet = !leaping && !!this.stage.ponds?.wet(root.position.x, root.position.z);
-    if (dt) mood.update(dt, sceneOf(f, speed, wet));
+    const scene = sceneOf(f, Math.max(speed, .4 * Math.abs(Hound.turn[f])), wet);
+    if (dt) mood.update(dt, scene);
     if (!mood.rest) mood.roused();
-    this.sit = damp(this.sit, mood.rest > 1.1 ? 1 : 0, mood.rest ? 5 : 14, dt);
+    this.sit = damp(this.sit, mood.rest > (scene.collaring || scene.petted ? .05 : 1.1) ? 1 : 0, mood.rest ? 5 : 14, dt);
     this.crouch = damp(this.crouch, state === "hunt" && speed < 1.2 ? 1 : 0, 14, dt);
+    this.petted = damp(this.petted, scene.petted ? 1 : 0, 6, dt);
+    for (const key of ["nod", "tip", "thump"] as const) this.felt[key] = damp(this.felt[key], scene.petted ? this.bliss[key] : 0, 6, dt);
     const leap = leaping ? Math.min(1, Math.max(0, Hound.age[f] + behind(moment)) / houndStats.leapSeconds) : -1;
-    this.model.pose({ phase: this.phase, effort: this.effort, reach: this.reach, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose });
+    // After its own tail it goes twice round. Called away, it finishes the turn.
+    const { gait } = this, round = 2 * Math.PI, chasing = mood.pose.act === "chase";
+    if (chasing) this.spin = 2 * round * circling(mood.pose.age / houndActs.chase);
+    else this.spin += Math.max(-7 * dt, Math.min(7 * dt, Math.round(this.spin / round) * round - this.spin));
+    root.updateMatrix();
+    const { x: atX, z: atZ } = root.position, yaw = Math.atan2(root.matrix.elements[8], root.matrix.elements[0]), master = Position.at(f);
+    gait.update(dt, atX, atZ, yaw + this.spin, leaping);
+    this.gaze = damp(this.gaze, Math.max(-1.15, Math.min(1.15, turnTo(yaw, heading(master.x - atX, master.z - atZ)))), 5, dt);
+    this.model.pose({ gait, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose, spin: this.spin, gaze: this.gaze, petted: this.petted, bliss: this.felt });
     this.model.watch(this.friend.copy(Position.at(f)).setY(Position.y[f] + groundY), dt);
-    // Quick little feet.
-    const beat = Math.floor(this.phase / Math.PI * 2);
-    if (beat !== this.beat && !leaping && speed > .5) {
-      if (!wet) this.stage.sound.hound("patter", root.position, Math.min(1, .4 + speed / 8));
-      else if (beat % 3 === 0) this.stage.sound.splash(root.position, .12);
-    }
-    this.beat = beat;
+    // Quick little feet, each heard as it comes down.
+    const pace = Math.max(speed, .5 * Math.abs(gait.turn)), feet = gait.footfalls;
+    // Out of a leap it lands on its front feet and then the hind ones.
+    if (this.aloft && !leaping) feet.push(0, 1);
+    if (this.aloft || leaping) this.hind = .09;
+    else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
+    this.aloft = leaping;
+    if (!wet) for (const foot of feet) this.stage.sound.paw(root.position, foot < 2, pace);
+    else if (feet.length && (this.wade = (this.wade + 1) % 2)) this.stage.sound.splash(root.position, .10 + .05 * Math.random());
     if (!leaping && speed > .5) {
       const { x, y } = Hound.velocity.at(f), { ponds } = this.stage, at = root.position;
       this.stage.press(at, x, y, .55, .9);

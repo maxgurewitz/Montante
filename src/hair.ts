@@ -1,6 +1,6 @@
 import * as T from "three";
 import { HairContact, CapeHairContact } from "./hairContact";
-import type { CapeCloth } from "./cape";
+import type { Drape } from "./cape";
 
 // Four guides on each lock carry the free length below the scalp.
 export class HairDynamics {
@@ -8,8 +8,9 @@ export class HairDynamics {
   private readonly rest:T.Vector3[]=[];
   private readonly lengths:number[]=[];
   private readonly direction:T.Vector3[]=[];
-  private readonly contacts:HairContact[];
-  private readonly cape:CapeHairContact;
+  private readonly shoulders:HairContact[];
+  private contacts:HairContact[]=[];
+  private cape!:CapeHairContact;
   private readonly previous=new T.Matrix4();
   private readonly inverse=new T.Matrix4();
   private readonly previousRoot=new T.Vector3();
@@ -25,7 +26,7 @@ export class HairDynamics {
   private time=NaN;
 
   constructor(private node:T.Object3D, geometry:T.BufferGeometry, private actor:T.Object3D,
-    chest:T.Object3D, shoulders:T.Object3D[], cape:T.Group, cloth:CapeCloth) {
+    private chest:T.Object3D, shoulders:T.Object3D[], cape:T.Group, cloth:Drape) {
     const guides=geometry.getAttribute("hairGuide"), centers=geometry.getAttribute("center");
     const weights:number[]=[];
     for(let i=0;i<guides.count;i++) {
@@ -49,8 +50,14 @@ export class HairDynamics {
       }
       geometry.setAttribute("hairRestLink",new T.InstancedBufferAttribute(links,3));
     }
+    this.shoulders=shoulders.map(arm=>new HairContact(arm,-.09));
+    this.fallOn(cape,cloth);
+  }
+  // Lie on whatever hangs there now.
+  fallOn(cape:T.Group,cloth:Drape) {
+    this.cape?.texture.dispose();
     this.cape=new CapeHairContact(cape,cloth);
-    this.contacts=[new HairContact(chest,.30,{node:cape,cloth}),...shoulders.map(arm=>new HairContact(arm,-.09))];
+    this.contacts=[new HairContact(this.chest,.30,{node:cape,cloth}),...this.shoulders];
   }
 
   get mantleDepth() { return this.cape.texture; }

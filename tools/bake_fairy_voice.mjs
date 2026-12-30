@@ -4,7 +4,20 @@ import { join } from "node:path";
 import { Mp3Encoder } from "@breezystack/lamejs";
 import { renderLine, sampleRate, voiceSourceDigest } from "./fairy_voice.mjs";
 
-export function bakeFairyVoice(root, script) {
+// How far a mouth opens, from 0 to 9, fifteen times a second.
+export const mouthRate = 15;
+function mouthOf(pcm) {
+  const step = sampleRate/mouthRate, loud = [];
+  for (let at=0; at<pcm.length; at+=step) {
+    let sum=0, n=0;
+    for (let i=Math.floor(at); i<Math.min(pcm.length,at+step); i++) { sum += pcm[i]*pcm[i]; n++; }
+    loud.push(Math.sqrt(sum/n));
+  }
+  const most = Math.max(...loud);
+  return loud.map(v => Math.round(9*v/most)).join("");
+}
+
+export function bakeVoice(root, script, name = "fairy") {
   const lines = [...script].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0);
   const key = createHash("sha256").update(JSON.stringify(lines))
     .update(voiceSourceDigest)
@@ -12,7 +25,7 @@ export function bakeFairyVoice(root, script) {
     .update(readFileSync(join(root,"tools/bake_fairy_voice.mjs")))
     .update(readFileSync(join(root,"node_modules/@breezystack/lamejs/package.json"))).digest("hex").slice(0,16);
   const cache = join(root, "node_modules/.cache/montante");
-  const path = join(cache, "fairy-speech-"+key+".mp3"), manifest = path+".json";
+  const path = join(cache, name+"-speech-"+key+".mp3"), manifest = path+".json";
   if (existsSync(manifest) && existsSync(path)) return { path, cues: JSON.parse(readFileSync(manifest,"utf8")) };
 
   mkdirSync(cache,{recursive:true});
@@ -27,7 +40,7 @@ export function bakeFairyVoice(root, script) {
   }
   for (const [text,delivery] of lines) {
     const pcm = renderLine(text,delivery);
-    cues[text] = [cursor/sampleRate,(pcm.length+gap.length)/sampleRate];
+    cues[text] = [cursor/sampleRate,(pcm.length+gap.length)/sampleRate, mouthOf(pcm)];
     encode(pcm);
     encode(gap);
   }

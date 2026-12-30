@@ -13,7 +13,7 @@ export const giftIds = ["feathered-moccasins", "feather-cloak", "sanguine-amethy
   "berserker-armbands", "grafted-point", "dog-collar"] as const;
 export type GiftId = typeof giftIds[number];
 // Still being worked on. They stay with whoever has them.
-export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands", "dog-collar"]);
+export const pausedGifts: ReadonlySet<GiftId> = new Set(["berserker-armbands"]);
 // These bring controls of their own. The keeper holds them back until a boss has fallen.
 export const complexGifts: ReadonlySet<GiftId> = new Set(["gale-gloves", "wheellock", "cinder-bombs"]);
 // Up to three that aren't owned yet, one of which can be asked for.
@@ -121,6 +121,9 @@ export const giftZ = (gift: GiftId) => gift === "grafted-point" ? .98 : 1.08;
 // ---- Putting a gift on
 // Each of a pair is drawn on separately, and gloves need the sword put down.
 export const fitting = { half: 1.80, fastened: 1.36, gloveSetDown: .72, cloakFastened: 2.12, beltFastened: 1.92, belted: 2.35 };
+// The collar is lifted off the cloth, and then its fighter waits for the dog. It
+// goes over the dog's head and is fastened, and there is time for a pat.
+export const collaring = { called: .30, lifted: 1.15, awaited: 1.55, kneeling: 2.20, slipped: 2.78, fastened: 2.95, patted: 3.75, done: 4.35 };
 const pair = (setDown = 0) => ({ claimAt: setDown + fitting.half + fitting.fastened, doneAt: 2 * setDown + 2 * fitting.half + .32 });
 const belt = { claimAt: fitting.beltFastened, doneAt: fitting.belted };
 // When the gift is the fighter's own, and when their hands are free again.
@@ -128,5 +131,5 @@ export const fittingTimes: Readonly<Record<GiftId, { claimAt: number; doneAt: nu
   "feathered-moccasins": pair(), "gale-gloves": pair(fitting.gloveSetDown), "berserker-armbands": pair(),
   "feather-cloak": { claimAt: fitting.cloakFastened, doneAt: 2.56 }, "wheellock": belt, "cinder-bombs": belt,
   "sanguine-amethyst": { claimAt: 1.33, doneAt: 1.65 }, "grafted-point": { claimAt: 1.30, doneAt: 2.08 },
-  "dog-collar": { claimAt: 1.33, doneAt: 1.65 },
+  "dog-collar": { claimAt: collaring.fastened, doneAt: collaring.done },
 };

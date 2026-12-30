@@ -1,6 +1,8 @@
 import * as T from "three";
+import { flowerColor, flowering, paintFlower, readFlower, type Flower } from "./blossoms";
 import type { FigureShadows } from "./shadows";
 import type { BloodPigment } from "./enemyWounds";
+import { springAt } from "./season";
 import { groundY, type createGround } from "./world";
 import { Chaff, meadowMaterial, meadowRange, stalkGeometry } from "./meadowRender";
 import { meadowDensity, noise, stalkHeight } from "./soil";
@@ -42,6 +44,8 @@ class MeadowTile {
   readonly track=new T.InstancedBufferAttribute(new Float32Array(4*cells),4).setUsage(T.DynamicDrawUsage);
   readonly pigment=new T.InstancedBufferAttribute(new Float32Array(4*cells),4);
   readonly shelter=new T.InstancedBufferAttribute(new Uint8Array(4*cells),4,true);
+  // The color of its flower spike, and whether it has one.
+  readonly bloom=new T.InstancedBufferAttribute(new Uint8Array(4*cells),4,true);
   readonly geometry:T.InstancedBufferGeometry;
   mesh?:T.Mesh;
 
@@ -54,6 +58,7 @@ class MeadowTile {
     g.setAttribute("track",this.track);
     g.setAttribute("pigment",this.pigment);
     g.setAttribute("shelter",this.shelter);
+    g.setAttribute("bloom",this.bloom);
     g.boundingSphere=new T.Sphere(new T.Vector3(),span*.71+1.75);
     g.instanceCount=0;
   }
@@ -75,7 +80,7 @@ class MeadowTile {
     return keep;
   }
 
-  grow(x:number,z:number,seed:number,site:Site,retained?:Roots){
+  grow(x:number,z:number,seed:number,site:Site,retained?:Roots,flowers=false){
     this.x=x;this.z=z;
     this.geometry.boundingSphere!.center.set((x+.5)*span,.75,(z+.5)*span);
     let state=Math.imul(x,73856093)^Math.imul(z,19349663)^seed;
@@ -117,13 +122,16 @@ class MeadowTile {
       const cell=(iz-z*span+1)*stride+ix-x*span+1;
       this.shelter.setXYZW(count,sample(cell+1,u,v),sample(cell+stride,u,v),
         sample(cell-1,u,v),sample(cell-stride,u,v));
+      const spike=flowers && phase*17.3%1<.80*flowering(seed,px,pz);
+      paintFlower(this.bloom,count,spike ? flowerColor(seed,px,pz,phase*57.1%1,true,tint) : tint.setRGB(0,0,0),Number(spike));
       count++;
     }
     this.geometry.instanceCount=count;
-    this.track.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=this.shelter.needsUpdate=true;
+    this.track.needsUpdate=this.plant.needsUpdate=this.pigment.needsUpdate=this.shelter.needsUpdate=this.bloom.needsUpdate=true;
   }
 }
 
+const tint=new T.Color();
 type Touch=(tile:MeadowTile,i:number,dx:number,dz:number,d2:number)=>void;
 type Clippings=Pick<Chaff,"emit">;
 
@@ -137,6 +145,14 @@ export class MeadowGrid {
 
   private retained?:Map<string,Roots>;
   constructor(private seed:number,private readonly site:Site) {}
+
+  // Give the stalks the flowers that they open in spring.
+  flowers=false;
+  wear(flowers:boolean){
+    if(flowers===this.flowers)return;
+    this.flowers=flowers;
+    for(const tile of this.slots)if(tile)tile.x=Infinity;
+  }
 
   reseed(seed:number,area:Clearing){
     this.seed=seed;
@@ -177,7 +193,7 @@ export class MeadowGrid {
         this.tiles.push(tile);
       }
       this.slots[tileSlot(i,j)]=tile;
-      tile.grow(i,j,this.seed,this.site,this.retained?.get(i+","+j));
+      tile.grow(i,j,this.seed,this.site,this.retained?.get(i+","+j),this.flowers);
     }
   }
 
@@ -295,6 +311,20 @@ export class MeadowGrid {
     });
   }
 
+  // Something heavy comes down and knocks the flowers off their stalks here.
+  strip(at:T.Vector3,radius:number,stripped:Flower[]){
+    if(!this.flowers || springAt(at.x,at.z)<.5)return;
+    this.within(at.x,at.z,radius,({plant,track,bloom},i,_dx,_dz,d2)=>{
+      const height=plant.getZ(i);
+      if(!bloom.getW(i) || track.getW(i)<.9*height || plant.getW(i)*9.7%1<smooth(Math.sqrt(d2)/radius,.6,1))return;
+      track.setW(i,.68*height);
+      track.needsUpdate=true;
+      const color=readFlower(bloom,i,new T.Color()), x=plant.getX(i), z=plant.getY(i);
+      // A spike is many flowers.
+      for(const y of [.72,.80,.88,.96])stripped.push({x,y:groundY+y*height,z,color});
+    });
+  }
+
   // Rasterize each substep of the actual swept steel into the planting grid.
   // Sampling both axes also handles vertical and edge-on blade paths whose
   // projection onto the ground has zero triangle area.
@@ -317,7 +347,10 @@ export class MeadowGrid {
       const ear=plant.getZ(i)*.95;
       if(before>=ear && height<ear){
         const x=plant.getX(i),z=plant.getY(i);
-        clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
+        const spring=this.flowers && springAt(x,z)>.5, flower=spring && tile.bloom.getW(i)>0;
+        // A cut spike drops where it stood.
+        if(flower)clippings.emit(x,y+groundY,z,tx*thrust*.25,tz*thrust*.25,now,true,readFlower(tile.bloom,i,tint));
+        else if(!spring)clippings.emit(x,y+groundY,z,tx*thrust,tz*thrust,now,true);
         if(before-height>.37)clippings.emit(x,y+groundY,z,tx*thrust*.73,tz*thrust*.73,now,false);
         severed++;
       }else if(before<ear && before-height>.035)severed++;

@@ -1,4 +1,4 @@
-import { winter } from "./season";
+import { winter, yearUniforms } from "./season";
 import { dayNight } from "./dayNight";
 import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
@@ -33,8 +33,8 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
-      if (source?.defines[name]) defines[name]=1;
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHARTED_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+      if (source?.defines[name]) defines[name]=source.defines[name];
     return new THREE.ShaderMaterial({
       defines,
       uniforms: { ...source?.uniforms, ...this.uniforms },
@@ -52,7 +52,7 @@ export class FigureShadows {
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees){
       const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.treeFlex=slot.canopy.flex;
+      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
       for(const top of [false,true]){
         const proxy=new THREE.Mesh(slot.shadow,timber);
         proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
@@ -92,7 +92,7 @@ export class FigureShadows {
         const key=JSON.stringify(material.defines);
         if (this.shadowPrograms.has(key)) continue;
         this.shadowPrograms.set(key,material);
-        const proxy=new THREE.Mesh(mesh.geometry,material);
+        const proxy=new THREE.Mesh(mesh.userData.shadow ?? mesh.geometry,material);
         this.unseen.push(proxy);
         group.add(proxy);
       }
@@ -120,6 +120,7 @@ export class FigureShadows {
   private add(fig: Caster) {
     const proxies = fig.bones.map(({node}) => {
       const source = casterMesh(node);
+      const thin = source.userData.shadow as THREE.BufferGeometry | undefined;
       const lod = source.children.find(c => c instanceof THREE.LOD) as THREE.LOD | undefined;
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;
@@ -133,7 +134,8 @@ export class FigureShadows {
           shader.addEventListener("dispose", () => material.dispose());
         }
       }
-      const mesh = new THREE.Mesh(coarse?.geometry ?? source.geometry, material);
+      const mesh = new THREE.Mesh(thin ?? coarse?.geometry ?? source.geometry, material);
+      mesh.userData.caster = source;
       mesh.onBeforeRender = source.onBeforeRender;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
@@ -171,7 +173,8 @@ export class FigureShadows {
     }
     for (const fig of active) {
       let proxies = this.actors.get(fig);
-      if (proxies && proxies.length !== fig.bones.length) {
+      // Dressed otherwise since they were made.
+      if (proxies?.some((proxy, i) => proxy.userData.caster !== casterMesh(fig.bones[i].node))) {
         this.casters.remove(...proxies);
         proxies = undefined;
       }

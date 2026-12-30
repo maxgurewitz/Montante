@@ -1,4 +1,5 @@
-import { houndHz, houndNoise, type HoundNoise } from "./houndVoice";
+import houndURL from "./hound-voice.mp3?url";
+import houndClips from "./hound-voice.json";
 import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
@@ -10,15 +11,20 @@ import snowClips from "./snow-foley.json";
 import windURL from "./field-wind.mp3?url";
 import glideURL from "./feather-glide.mp3?url";
 import type { ChimeraAttack } from "./rules/chimera";
+import type { GrizzlyAttack, MaulStage } from "./rules/grizzly";
 import type { PawContact } from "./groundDirt";
 import type { CentipedeCue } from "./rules/centipede";
+import type { CyclopsVoice } from "./rules/cyclops";
 import type { RewardCue, RewardId } from "./bossRewards";
 import { fittingCues } from "./rewardFitting";
 import { SpatialMixer, type Emitter, type SoundGroup, type SoundPlacement, type SoundPoint as Point } from "./spatialMixer";
 import type { Object3D } from "three";
+import type { GiantText } from "./cyclopsScript";
 import type { FairyText } from "./fairyScript";
 import { readPreference } from "./preferences";
 import { primeOutput, setAudioSession, takePlaybackContext } from "./audioStart";
+import { url as grizzlyBankURL, cues as grizzlyCues } from "virtual:grizzly-speech";
+import { url as giantBankURL, cues as giantCues } from "virtual:cyclops-speech";
 import { url as fairyBankURL, cues as fairyCues } from "virtual:fairy-speech";
 export type VolumeChannel = "game" | "effects" | "music";
 type PondFoley = typeof import("./ponds").pondFoley;
@@ -61,6 +67,11 @@ type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };
 const bullLevels = { Stalk: .62, Warning: .94, Attack: .73, Charge: .97, Hurt: .63, Death: .82 };
 const jackalLevels = { Stalk: .57, Attack: .73, Stomp: .84, Strain: .84, Hurt: .61, Death: .68 };
+// The family, how loud, and how much slower than a bull.
+const giantCalls: Record<Exclude<CyclopsVoice, "cry">, readonly ["Stalk" | "Warning" | "Attack" | "Charge" | "Hurt" | "Death", number, number]> = {
+  breath: ["Stalk", .6, .55], groan: ["Hurt", .95, .46], warn: ["Stalk", .95, .60], effort: ["Attack", .95, .58], hurt: ["Hurt", .85, .56],
+  blinded: ["Death", 1.15, .66], stunned: ["Hurt", .95, .44], death: ["Death", 1.25, .50],
+};
 type JackalCall = keyof typeof jackalLevels;
 type VultureCall = keyof typeof vultureLevels;
 type BullCall = keyof typeof bullLevels;
@@ -88,12 +99,15 @@ export class VoiceDeck {
     return (key+chosen) as Clip;
   }
 }
+export type HoundNoise=keyof typeof houndClips;
+// The takes are all about as loud. A bark is not a snore, though.
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
-  bark:{gain:.50,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.34,group:"combat"},whine:{gain:.26,group:"combat"},
-  howl:{gain:.42,group:"combat"},yawn:{gain:.30,group:"combat"},pant:{gain:.13,group:"movement"},sniff:{gain:.17,group:"movement"},
-  sigh:{gain:.20,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
-  patter:{gain:.09,group:"movement"},
+  bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat"},growl:{gain:1.15,group:"combat"},
+  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat"},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement"},
+  groan:{gain:0.72,group:"movement"},snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
 };
+// Its nails click on rock. Earth takes the edge off them and grass most of the rest.
+const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -114,6 +128,10 @@ export class GameSound {
   private loading?: Promise<void>;
   private fairyBank?: AudioBuffer;
   private loadingFairy?: Promise<void>;
+  private grizzlyBank?: AudioBuffer;
+  private loadingGrizzly?: Promise<void>;
+  private grizzlyRequest = 0;
+  private grizzlyVoice?: AudioBufferSourceNode;
   private fieldWind?: AudioBuffer;
   private loadingWind?: Promise<void>;
   private windLoop?: {source:AudioBufferSourceNode;gain:GainNode;meter:AnalyserNode;started:number};
@@ -124,6 +142,9 @@ export class GameSound {
   private glideLoop?:{source:AudioBufferSourceNode;gain:GainNode};
   private playbackReady?: Promise<void>;
   private fairyRequest = 0;
+  private giantBank?: AudioBuffer;
+  private loadingGiant?: Promise<void>;
+  private giantVoice?: AudioBufferSourceNode;
   private scene: SoundScene = "silent";
   private get active() { return this.scene === "game"; }
   private muted = false;
@@ -225,6 +246,10 @@ export class GameSound {
     if(this.pondFoley && !this.pondBank && !this.loadingPond){
       this.loadingPond=this.decode(this.pondFoley.url).then(bank=>{this.pondBank=bank;})
         .catch(()=>{}).finally(()=>{this.loadingPond=undefined;});
+    }
+    if(this.hasHound && !this.houndBank && !this.loadingHound){
+      this.loadingHound=this.decode(houndURL).then(bank=>{this.houndBank=bank;})
+        .catch(()=>{}).finally(()=>{this.loadingHound=undefined;});
     }
     if(this.snowDepth && !this.snowBank && !this.loadingSnow){
       this.loadingSnow=this.decode(snowURL).then(bank=>{this.snowBank=bank;})
@@ -591,6 +616,53 @@ export class GameSound {
     if(this.fairyVoice)this.mixer?.stop(this.fairyVoice);
     this.fairyVoice=undefined;
   }
+  // Its voice is only fetched once there is a grizzly.
+  prepareGrizzly() {
+    if (this.grizzlyBank || this.loadingGrizzly || !this.context) return;
+    this.loadingGrizzly = this.decode(grizzlyBankURL).then(bank => { this.grizzlyBank = bank; })
+      .catch(() => {}).finally(() => { this.loadingGrizzly = undefined; });
+  }
+  // If the words have to wait for the recording, `late` says when they begin.
+  grizzlyLine(text: string, from: Point, mouth?: () => Object3D | undefined, late?: (duration: number) => void) {
+    this.stopGrizzlyVoice();
+    const [offset, duration] = grizzlyCues[text], at = { x: from.x, z: from.z };
+    if (!this.active || this.muted) return duration;
+    this.prepareGrizzly();
+    const request = this.grizzlyRequest;
+    const speak = () => {
+      if (request !== this.grizzlyRequest || !this.grizzlyBank || !this.active || this.muted || this.context?.state !== "running") return false;
+      this.grizzlyVoice = this.mixer?.play("threat", this.grizzlyBank, offset, duration, at, 1.25, 1, 0, { follow: mouth?.(), creature: true, speech: true });
+      return true;
+    };
+    if (this.grizzlyBank && this.context?.state === "running") speak();
+    else void Promise.all([this.loadingGrizzly, this.playbackReady]).then(() => { if (speak()) late?.(duration); });
+    return duration;
+  }
+  stopGrizzlyVoice() {
+    this.grizzlyRequest++;
+    if (this.grizzlyVoice) this.mixer?.stop(this.grizzlyVoice);
+    this.grizzlyVoice = undefined;
+  }
+  // What the Mistaken Cyclops says: how long it takes, and how his mouth moves.
+  giantLine(text:GiantText, head:Object3D): readonly [duration:number, mouth:string] {
+    this.stopGiantVoice();
+    const [offset,duration,mouth] = giantCues[text];
+    if (this.active && !this.muted && this.giantBank && this.context?.state === "running") {
+      const m=head.matrixWorld.elements;
+      this.giantVoice=this.mixer?.play("voice",this.giantBank,offset,duration,{x:m[12],z:m[14]},1.05,1,0,{follow:head});
+    }
+    return [duration,mouth];
+  }
+  stopGiantVoice(){
+    if(this.giantVoice)this.mixer?.stop(this.giantVoice);
+    this.giantVoice=undefined;
+  }
+  // His lines are only fetched once he is about to need them.
+  expectGiant() {
+    if (this.giantBank || this.loadingGiant || !this.context) return;
+    this.loadingGiant = this.decode(giantBankURL).then(bank => { this.giantBank = bank; })
+      .catch(() => {}).finally(() => { this.loadingGiant = undefined; });
+  }
   // A partner's blade and voice are heard from where they stand.
   windup(at: Point = this.listener) { this.play("combat", "windup", at, .19); }
   brushGrass(at:Point,contact:number,pace:number,enemy=false){
@@ -874,23 +946,88 @@ export class GameSound {
     else if(cue==="dig") this.contact("combat",impacts,at,1.13,.71);
     else if(cue==="split")this.play("combat","woodBreak",at,.36,1.51);
   }
-  private readonly houndNoises=new Map<string,AudioBuffer>();
-  // Whatever the dog has to say, in one of two ways.
-  hound(noise:HoundNoise,at:Point,level=1) {
-    const ctx=this.context;
-    if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
-    const variant=Math.random()<.5?0:1, key=noise+variant;
-    let buffer=this.houndNoises.get(key);
-    if(!buffer){
-      const data=houndNoise(noise,variant);
-      buffer=ctx.createBuffer(1,data.length,houndHz);
-      buffer.copyToChannel(data,0);
-      this.houndNoises.set(key,buffer);
+  private trumpet?:AudioBuffer;
+  private makeTrumpet(ctx:AudioContext) {
+    // Air forced down a long trunk: a buzzing reed that cracks upwards, with
+    // a groan under it, and more breath than voice at the end.
+    const hz=24000, length=1.55, buffer=ctx.createBuffer(1,hz*length,hz);
+    const data=buffer.getChannelData(0);
+    let phase=0,seed=7719,low=0,b1=0,b2=0,c1=0,c2=0;
+    for(let i=0;i<data.length;i++){
+      const t=i/hz, u=t/length;
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const noise=seed/2147483648-1;
+      low+=(noise-low)*.012;
+      const rise=1-Math.exp(-7*Math.max(0,t-.16)), fall=Math.max(0,u-.68)/.32;
+      const pitch=(168+246*rise-150*fall*fall)*(1+.022*Math.sin(2*Math.PI*23*t)+.9*low);
+      phase+=pitch/hz;
+      const saw=2*(phase%1)-1, reed=Math.tanh(3.2*saw+.7*noise)*(.72+.28*Math.sin(Math.PI*pitch*t/4));
+      // Two resonances: the skull, and the open end of the trunk.
+      const f1=2*Math.sin(Math.PI*(520+170*rise)/hz), f2=2*Math.sin(Math.PI*(1480+420*rise-500*fall)/hz);
+      b1+=f1*(reed-b2-.34*b1);b2+=f1*b1;
+      c1+=f2*(reed-c2-.30*c1);c2+=f2*c1;
+      const envelope=Math.min(1,t*16)*(1-fall)**1.3*(.55+.45*rise);
+      data[i]=.42*envelope*Math.tanh(.72*b1+.50*c1+.11*noise*(.3+u)+.35*Math.sin(2*Math.PI*62*t));
     }
-    const {gain,group}=houndLevels[noise];
-    this.mixer.play(group,buffer,0,buffer.duration,at,gain*level,.95+.1*Math.random());
+    return buffer;
   }
-  houndBite(at:Point) {this.play("combat","bite",at,.52,1.32);}
+  // He borrows the bull's chest, an octave down, and has a trunk of his own.
+  cyclops(cue:CyclopsVoice,at:Point) {
+    if(cue==="cry") {
+      const ctx=this.context;
+      if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
+      const buffer=this.trumpet??=this.makeTrumpet(ctx);
+      this.mixer.play("threat",buffer,0,buffer.duration,at,1.25,.92+.08*Math.random(),0,{creature:true});
+      return;
+    }
+    const [family,level,rate]=giantCalls[cue];
+    this.vocal(at,"bull",family,at,at,level,rate);
+  }
+  cyclopsWhoosh(kind:"hand"|"fists"|"trunk",at:Point) {this.play("combat","swing",at,kind==="fists" ? .95 : .8,kind==="fists" ? .48 : kind==="trunk" ? .70 : .57);}
+  cyclopsStep(at:Point,weight:number) {
+    this.play("movement","groundSlam",at,.34*weight,1.12);
+    this.contact("movement",impacts,at,.42*weight,.66);
+  }
+  private houndBank?:AudioBuffer;
+  private loadingHound?:Promise<void>;
+  private hasHound=false;
+  private readonly houndTake=new Map<HoundNoise,number>();
+  // Once there is a dog, or one is on offer.
+  expectHound(){
+    if(this.hasHound)return;
+    this.hasHound=true;
+    this.prepare();
+  }
+  hound(noise:HoundNoise,at:Point,level=1,rate=1) {
+    this.expectHound();
+    if(!this.active || this.muted || !this.houndBank || this.context?.state!=="running")return;
+    // Never the same take twice running.
+    const takes=houndClips[noise], last=this.houndTake.get(noise);
+    const take=last===undefined ? Math.floor(Math.random()*takes.length) : (last+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
+    this.houndTake.set(noise,take);
+    const [start,duration]=takes[take], {gain,group}=houndLevels[noise];
+    this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(.96+.08*Math.random()));
+  }
+  // One small foot comes down. The front feet carry more of a dog.
+  paw(at:Point,front:boolean,pace:number) {
+    if(!this.active || this.muted)return;
+    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
+    const weight=(front ? 1 : .74)*(.55+.45*Math.min(1,pace/7))*(.82+.36*Math.random());
+    const under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
+    const {click,rate}=ice ? {click:1.1,rate:1.05} : pawGround[under];
+    if(click*ground>.08)this.hound("claw",at,weight*click*ground,rate);
+    // Its soles are the boots' recordings, small and quick.
+    if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .11 : .07)*weight*ground,1.7+.3*Math.random());
+    if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
+  }
+  // Its jaws clap shut on somebody, and it growls through its teeth.
+  houndBite(at:Point) {
+    this.play("combat","bite",at,.45,1.32);
+    this.lastCut=(this.lastCut+1+Math.floor(Math.random()*2))%3;
+    this.play("combat",cuts[this.lastCut],at,.66,1.45);
+    this.hound("claw",at,1.5,.78);
+    this.hound("growl",at,1,1.12);
+  }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);
@@ -931,6 +1068,24 @@ export class GameSound {
     if(wet)return; // Pond splash already provides the surface sound.
     if(kind==="step")this.contact("movement",runClips,at,.54*load,.73+.08*effort,pad);
     else this.contact("movement",kind==="land" ? impacts : pushes,at,.56*load,.74);
+  }
+  // The animal around the voice: the lion's throat, far lower.
+  grizzly(attack:GrizzlyAttack,stage:"windup"|"release",at:Point,actor:Object3D){
+    const wind=stage==="windup";
+    if(attack==="voice" && wind)return;
+    if(attack==="keen" && !wind){this.grizzlyScream(at,actor);return;}
+    this.vocal(actor,"lionHead",wind?"Warning":"Attack",at,actor,wind?.72:1,attack==="charge"||attack==="slam"?.62:.70);
+    if(!wind)this.play("combat",attack==="bite"?"bite":attack==="charge"?"charge":"claw",at,.72,.78,0,{follow:actor});
+  }
+  grizzlyScream(at:Point,actor:Object3D){
+    this.play("threat","lionEntrance",at,1.5,1,0,{follow:actor,creature:true});
+    this.vocal(actor,"lionHead","Attack",at,actor,.8,.55);
+  }
+  grizzlyMaul(stage:MaulStage,at:Point){
+    if(stage==="slam"){this.play("combat","groundSlam",at,1,.82);this.contact("combat",impacts,at,1.1,.7);return;}
+    if(stage==="escaped"){this.vocal(at,"lionHead","Attack",at,at,.9,.72);return;}
+    this.play("combat",stage==="caught"?"bite":"claw",at,stage==="caught"?.95:.5,stage==="caught"?.7:.62);
+    if(stage==="whip")this.play("threat","armor",at,.5,.9);
   }
   bossBreath(head:number,at:Point,actor:Object3D){
     this.vocal(actor,headNames[head],"Stalk",at,actor,.47);

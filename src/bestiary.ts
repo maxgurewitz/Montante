@@ -182,7 +182,11 @@ export function monkeyAttack(distance: number) {
 export const jackalForm = bestiary.findIndex(entry => entry.species === "jackal");
 export const jackalFirstWave = 6;
 
-export type BossKind = "chimera" | "centipede";
+export type BossKind = "chimera" | "centipede" | "cyclops" | "grizzly";
+
+// They take turns, for as long as a run lasts.
+export const bossOrder: readonly BossKind[] = ["chimera", "centipede", "cyclops", "grizzly"];
+export const nextBoss = (last?: BossKind) => bossOrder[last ? (bossOrder.indexOf(last) + 1) % bossOrder.length : 0];
 
 type Fallen = Pick<ReadonlySet<BossKind>, "has" | "size">;
 

@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { defineConfig, normalizePath } from "vite";
+import { cyclopsScript } from "./src/cyclopsScript";
 import { fairyScript } from "./src/fairyScript";
-import { bakeFairyVoice } from "./tools/bake_fairy_voice.mjs";
+import { grizzlyScript } from "./src/grizzlyScript";
+import { bakeVoice } from "./tools/bake_fairy_voice.mjs";
 
-const id = "virtual:fairy-speech";
+const speeches = new Map<string, readonly [name: string, script: ReadonlyMap<string, string>]>([
+  ["virtual:fairy-speech", ["fairy", fairyScript]], ["virtual:cyclops-speech", ["cyclops", cyclopsScript]],
+  ["virtual:grizzly-speech", ["grizzly", grizzlyScript]],
+]);
 // The rules bring their own arithmetic (src/rules/stableMath.ts), as a browser
 // and the server must agree on every last bit. "a ** b" would go around it.
 const supported = { "exponent-operator": false };
@@ -20,11 +25,12 @@ export default defineConfig({
   esbuild: { supported },
   optimizeDeps: { esbuildOptions: { supported } },
   plugins: [{
-    name: "bake-fairy-speech",
-    resolveId(source) { if (source === id) return "\0" + id; },
+    name: "bake-speech",
+    resolveId(source) { if (speeches.has(source)) return "\0" + source; },
     load(source) {
-      if (source !== "\0" + id) return;
-      const { path, cues } = bakeFairyVoice(import.meta.dirname, fairyScript);
+      const speech = source.startsWith("\0") ? speeches.get(source.slice(1)) : undefined;
+      if (!speech) return;
+      const [name, script] = speech, { path, cues } = bakeVoice(import.meta.dirname, script, name);
       return `import url from ${JSON.stringify(normalizePath(path) + "?url")};
         export { url };
         export const cues = ${JSON.stringify(cues)};`;

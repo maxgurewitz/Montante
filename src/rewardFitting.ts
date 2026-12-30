@@ -3,11 +3,12 @@ import type { Figure } from "./figures";
 import type { BossRewards, RewardId, RewardSlot } from "./bossRewards";
 import type { BombBelt } from "./bombBelt";
 import { pointCenter } from "./greatsword";
-import { fitting, fittingTimes } from "./keeperVisit";
+import { collaring, fitting, fittingTimes } from "./keeperVisit";
+import type { HoundModel } from "./houndModel";
 import type { RunPose } from "./motion";
 import { amethystOnCloth } from "./swordAmethyst";
 
-type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs" | "wheellock";
+type Wearable = "berserker-armbands" | "gale-gloves" | "feathered-moccasins" | "feather-cloak" | "cinder-bombs" | "wheellock" | "dog-collar";
 const ease=MathUtils.smootherstep;
 const {half,fastened,gloveSetDown,cloakFastened,beltFastened}=fitting, pressAt=fastened-.30;
 // Each shoe, glove and cuff is drawn on separately. Mark the start of the pull
@@ -34,6 +35,8 @@ export class DressingPose {
   press=0;
   footLift=0;
   parkSword=0;
+  // How far the free shoulder goes after its hand.
+  stretch=0;
   readonly target=new Vector3();
   constructor(readonly kind:Wearable, public mount:Object3D, readonly grip:Vector3){}
 }
@@ -287,6 +290,77 @@ export class CloakFitting extends SingleFitting {
     delete this.material.defines.FITTING_CLOAK;
     this.material.needsUpdate=true;
   }
+}
+
+// The one gift that somebody else wears. The free hand lifts the collar off the
+// cloth by its rim and slips it over the dog's head, down to the neck.
+const rim=new Vector3(-.18,-.0345,0), middle=new Vector3(0,-.0345,0), hanging=new Quaternion().setFromEuler(new Euler(Math.PI,0,-Math.PI/2,"ZYX"));
+const tagUnderChin=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),Math.PI), snug=.56;
+export class CollarFitting implements RewardFitting {
+  readonly claimAt=collaring.fastened;
+  readonly doneAt=collaring.done;
+  readonly pose:DressingPose;
+  private size=1;
+  private readonly ring:Object3D;
+  private readonly rest:Quaternion;
+  private readonly turn=new Quaternion();
+  private readonly onDog=new Quaternion();
+  private readonly held=new Vector3();
+  private readonly place=new Vector3();
+  private readonly neck=new Vector3();
+  private readonly crown=new Vector3();
+  private readonly palm=new Vector3();
+  private readonly toward=new Vector3();
+  private readonly board=new Quaternion();
+  constructor(private readonly slot:RewardSlot,private readonly hero:Figure,private readonly dog:HoundModel){
+    this.pose=new DressingPose("dog-collar",hero.bones[0].node,new Vector3());
+    this.ring=slot.model.children[0];
+    this.rest=this.ring.quaternion.clone();
+  }
+  sample(t:number){
+    const {pose:p,hero:{root},dog,held,turn,neck,crown,toward}=this, {lifted,awaited,kneeling,slipped,fastened:clasped,patted,done}=collaring;
+    p.engage=ease(t,0,.32)*(1-ease(t,patted,done));
+    p.reach=ease(t,0,.5)*(1-ease(t,patted,done));
+    p.crouch=Math.max(ease(t,0,.5)*(1-ease(t,.6,lifted)),.86*ease(t,awaited+.03,kneeling)*(1-ease(t,patted-.10,done)));
+    // From the cloth to the chest, where it hangs from the fingers.
+    root.updateWorldMatrix(true,false);
+    root.localToWorld(held.set(-.17,1.20,-.44));
+    this.slot.model.parent!.getWorldQuaternion(this.board).multiply(this.rest);
+    turn.copy(this.board).slerp(this.onDog.copy(root.quaternion).multiply(hanging),ease(t,.60,lifted));
+    this.place.copy(rim).applyQuaternion(this.board).add(this.slot.mark);
+    p.target.copy(this.place).lerp(held,ease(t,.55,lifted));
+    this.size=1;
+    if(t<=awaited+.02)return p;
+
+    dog.collar.getWorldPosition(neck);
+    dog.head.getWorldPosition(crown);
+    dog.collar.getWorldQuaternion(this.onDog).multiply(tagUnderChin);
+    toward.copy(root.position).sub(neck).setY(0).normalize();
+    // In front of the nose, over the ears, and down.
+    const near=ease(t,awaited+.02,kneeling), slip=ease(t,kneeling-.08,slipped);
+    turn.slerp(this.onDog,ease(t,awaited+.10,kneeling+.12));
+    this.size=1-(1-snug)*ease(t,slipped-.14,clasped);
+    const way=this.place.copy(crown).addScaledVector(toward,.44).lerp(this.palm.copy(crown).addScaledVector(toward,.06),Math.min(1,2*slip))
+      .lerp(neck,Math.max(0,2*slip-1));
+    way.add(this.palm.copy(rim).sub(middle).multiplyScalar(this.size).applyQuaternion(turn));
+    p.target.lerp(way,near);
+    // Good dog.
+    const pat=ease(t,clasped+.04,clasped+.26), stroke=Math.sin((t-clasped-.26)*Math.PI*2/.36);
+    crown.addScaledVector(toward,.02-.05*stroke).setY(crown.y+.150+.018*stroke);
+    p.target.lerp(crown,pat).lerp(held,ease(t,patted,done));
+    return p;
+  }
+  update(t:number,hero:Figure){
+    if(t<.5 || t>=this.claimAt)return;
+    const {slot:{model},ring,size,turn,palm}=this;
+    this.slot.inHand=true;
+    hero.supportPalm(palm).sub(this.place.copy(rim).multiplyScalar(size).applyQuaternion(turn));
+    palm.lerp(this.slot.mark,1-ease(t,.5,.64));
+    model.parent!.worldToLocal(model.position.copy(palm));
+    ring.quaternion.copy(model.parent!.getWorldQuaternion(this.board).invert()).multiply(turn);
+    ring.scale.setScalar(size);
+  }
+  finish(){ this.ring.scale.setScalar(1); }
 }
 
 // One gift on its way from the cloth to the fighter, drawn from how long they

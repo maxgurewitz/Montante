@@ -4,7 +4,9 @@
 
 A dark-fantasy survival game with a pulled-back, oblique third-person camera built with TypeScript, Three.js and pnpm. An armored swordsman wields a two-handed montante against horned beasts under a changing sky.
 
-The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in winter and a quarter of the fighting takes place there. For now the other three seasons look alike. The change spreads over the land from the fallen boss while the time of day stays as it was. Winter changes what you see and hear, never the rules. `?seed=4002` begins in winter, and `?seed=4000` comes to it after the first boss.
+The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
+
+Choose **Encyclopedia** on the title screen or in the pause menu to read about items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. A link can lead to one entry: [the Gale gloves](https://maxgurewitz.github.io/Montante/?entry=gale-gloves).
 
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
@@ -136,11 +138,15 @@ Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
 
+The Hungry Bear has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
+
+The Mistaken Cyclops speaks the same invented language through a longer throat: lower, slower and rasping. His lines are in `src/cyclopsScript.ts`, grouped by what he is doing when he says them, and `src/cyclopsSpeech.ts` picks one. They are baked into a bank of their own, which only loads for his fight, along with how far his jaw opens for each.
 
 ### Atmospheric lighting
 
-The game blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
+The game blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cape and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
 
 After editing the sky in `src/dayNight.ts` or the presets in `src/atmosphereCycle.ts`, run `pnpm bake:atmosphere` to rebuild `src/atmosphere.bin`. Only regenerating the source noise requires NumPy and `python3 tools/bake_atmosphere.py`.
 
@@ -152,11 +158,13 @@ When aiming behind you in normal play, the fighter steps under the raised sword,
 
 In development and QA builds, tap **New game** and choose **Chimera boss** to start on wave five with full health, or **Normal game** to meet the lift keeper before wave one. From pause, **Main menu** suspends your run. **Continue** takes it up again. Selecting a new scenario asks you to confirm before replacing a suspended run. The address follows the scenario you choose, so a reload opens the page on it again. Then press **New game**. If the picker opens, your last scenario is already selected.
 
-Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter is the same man in other colors: light blond hair with brown streaks, fair skin, green cloth and a bone cloak. Their Feather cloak is white instead of raven black. Their fairy is amber, and so is the light that heals them. When the partner is out of view, a band of their fairy's light pulses on the ground and points the way. Only your own kills make the picture flash. Each fighter has their own lift and gifts. The companion uses every gift with the same controls and limits as a player (`src/rules/companionGifts.ts`): it spins the Gale gloves in a crowd, hops back to bomb a group, shoots while nobody is close, comes down on enemies from a Feather cloak leap and keeps its distance with the Grafted point. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. Their fairy's light runs round the ring as you do, and closes it when they wake with two thirds of their vitality. The AI companion does the same for you, before anything else. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
+Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter is the same man in other colors: light blond hair with brown streaks, fair skin, green cloth and a green riding cape lined with amber satin. Their Feather cloak is white instead of raven black. Their fairy is amber, and so is the light that heals them. When the partner is out of view, a band of their fairy's light pulses on the ground and points the way. Only your own kills make the picture flash. Each fighter has their own lift and gifts. The companion uses every gift with the same controls and limits as a player (`src/rules/companionGifts.ts`): it spins the Gale gloves in a crowd, hops back to bomb a group, shoots while nobody is close, comes down on enemies from a Feather cloak leap and keeps its distance with the Grafted point. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. Their fairy's light runs round the ring as you do, and closes it when they wake with two thirds of their vitality. The AI companion does the same for you, before anything else. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
 Choose **Chained cuts · composed rule** to fight wave three with cuts that follow the composed rule. Keep striking ahead of you: a rising cut on the right, a falling one, a rising one, then the sword crosses overhead and the same three follow on the left, with a step for every cut. Pausing ends the chain, and the next strike begins it again. Strikes behind you stay as they are. Normal play keeps its own cuts. [Open the chained cuts fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=chained-cuts).
 
 Choose **Rock-throwing monkey** to face a lone macaque. It draws a stone beside its ear at medium range and lunges with a swipe when you close in. A sideways step can dodge the stone. A hit costs vitality and lets you keep moving and swinging. [Open the monkey fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=monkey).
+
+Choose **Riding cape** to see the cavalryman's cape that every fighter wears on the left shoulder from near by: black velvet lined with crimson satin, edged with gold braid and held by a twisted cord. It follows the pictures in [docs/reference](docs/reference). Its row of buttons compares it with the old cloak, moves the camera close or out to where it is in play, turns it, and calls a partner or enemies. The partner's cape is green velvet lined with amber satin, like the light of their fairy. The Feather cloak still takes the place of either. [Open the riding cape fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=riding-cape).
 
 In QA, choose [The Contankerous Centipede](https://maxgurewitz.github.io/Montante/qa/?fixture=centipede) to start the fight. It creeps toward you, stops and watches you as a ripple passes down its legs and its pincers clack. Hitting it cuts the display short. In combat its pincers open before a lunge. A pulse at the mouth warns of a charge. It can follow a walking target as it accelerates, but commits to a straight line at full speed. Run sideways to evade it. Its forked tail can stab or make a short sweep if you linger near the rear.
 
@@ -167,6 +175,29 @@ The camera follows the pursuer. Each turn starts with at least three seconds bef
 Cuts leave open wounds in the shell that stay with each ring through a split. Listen for rising squeals mixed with the hisses. A dying child convulses, sprays blue-green ichor and bursts as its short cry ends. Children still alive when the original dies burst with it at the end of its longer cry.
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
+
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. In a run he is the third boss: he walks up from far off, and leaps the rest of the way. You start with the sanguine amethyst there: the blow that blinds him feeds it, as a kill does. Every cut makes his body give where it lands, but only a jumping slam, a pistol ball or a blast breaks off his attack and sends him reeling. His flesh withers and leaves his whole skeleton in the grass (`src/cyclopsBones.ts`), which turns to dust with his skull a few seconds later.
+
+- **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
+- **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
+- **Standing jump.** Watch his shadow. It stops following you just before he lands on it with both feet.
+- **Trunk sweep.** It crosses two hundred degrees in front of him at the height of a knee. Leap over it.
+- **Stampede.** He runs in a straight line. An oak in his way stuns him.
+
+His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
+
+Choose **The Hungry Bear** to face the fourth boss of a run. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
+
+It can use any of its six attacks from the start, and always does two others before it repeats one.
+
+- **Rake:** it follows a swipe of one hand with the other if you stay within reach.
+- **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
+- **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
+- **Slam:** it slowly rises to its full height, holds its arms over you, and comes down with both hands. The long windup gives you time to run clear or to leap over the shock wave.
+- **Thrown voice:** it calls from one side while it circles to pounce from the other.
+- **Keening:** it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+
+[Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 
@@ -180,21 +211,50 @@ Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped
 
 Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=gale-gloves). To try the longer blade immediately, choose [Gale gloves + Grafted point](https://maxgurewitz.github.io/Montante/qa/?fixture=grafted-whirlwind).
 
-Choose **Dog collar combat** to have the keeper offer you the collar. Take it, and Mostaza, a black dachshund, runs in to join you for wave three. For now the collar comes only with this fixture. He bites a nearby enemy for one hit, then rests for five seconds. Nothing can hurt him, and his kills count as yours. He has moods as well: he growls at a threat, whines when you are hurt, howls when you fall, dances when the wave is cleared, shakes himself dry after a pond, begs at the keeper's cloth between waves, and yawns, sniffs, scratches or lies down when left in peace. [Open the Dog collar combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=dog-collar).
+Choose **Dog collar combat** to have the keeper offer you the collar. Take it, and Mostaza, a black dachshund, trots in and sits down to have it put on. He stays with you for wave three and beyond. In the normal game the keeper may offer the collar on any visit. He bites a nearby enemy for one hit, then rests for five seconds. Nothing can hurt him, and his kills count as yours. He has moods as well: he growls at a threat, whines when you are hurt, howls when you fall, dances when the wave is cleared, shakes himself dry after a pond, begs at the keeper's cloth, and yawns, sniffs, scratches or lies down when left in peace. Stand still beside him while no enemy is on screen, and you go down to pet him: strokes, pats, a scratch on the head, behind an ear, down the neck or under the chin. [Open the Dog collar combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=dog-collar).
 
-Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
+Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. For now the armbands come only with this fixture. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. Each patch of grass is laid out once for the whole year, with its flowers, the extra growth of spring and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
 
-The [Winter](https://maxgurewitz.github.io/Montante/qa/?fixture=winter) fixture is there to look at winter by itself. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. **End winter** and **Bring winter** send the change of season out over the land from where you stand, and the slider beside the button holds it at any moment. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
+Choose **The four seasons** to look at any part of the year without playing up to it. **Season** switches between spring, summer, autumn and winter. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
+
+In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
+
+### Adding to the encyclopedia
+
+Write an entry for a gift or a boss while it is still in QA. The encyclopedia hides it until the normal game has it: once a gift leaves `pausedGifts` or a boss joins `bossOrder`, its entry appears by itself.
+
+The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` has a scene with the same id, in which a scripted player shows the entry in the real game:
+
+```ts
+"jumping-slam": {
+  seed: 7, lens: 1.9, foes: [["crocodile", 1.2, 7]],   // species, metres to the right and ahead
+  *play(sight) {                               // one step for each tick
+    while (sight.foes[0].distance > 5) yield { move: ahead(), aim: ahead() }
+    yield { move, leap: true }
+    yield { move, aim, attack: true }
+  },
+  missing: seen => needs(seen, ["slam"], 1),   // a take without it is refused
+}
+```
+
+The scene never says which key to press. The recorder plays it once with a mouse and keys and once with thumbs, and both have to work.
+
+```sh
+node tools/encyclopedia/record.mjs --check              # play every scene both ways, film nothing
+node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
+```
+
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear a few minutes after the game. It uses Macs, the only GitHub machines with a graphics card. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 
@@ -217,8 +277,6 @@ Choose one reward from the lift keeper at the start of a run and after each boss
 The **Wheellock pistol** can appear after any boss. Hold the attack stick in a steady direction or hold the left mouse button while pointing away from the fighter for two seconds. You can turn your aim as far as you like while the shot charges, as long as you turn slower than half a circle per second. A faster turn or a staggering hit loses the charge. The ring fills inside the stick or beside the desktop controls. Once full, steer the faint line freely and release to fire. You can move at a quarter of normal speed while aiming. The ball pierces enemies for two strikes apiece and staggers survivors like a jumping attack. Trees block the shot. The fighter then takes a second to latch the pistol back onto the harness. Swing or leap meanwhile, and the free hand hurries it home. A swing asked for during the shot follows once the recoil has passed. Keep holding to start preparing the next shot as soon as the pistol is back. Short attacks still swing the sword, and circling quickly with Gale gloves keeps Whirlwind going without drawing the pistol.
 
 Cinder bombs hang in a tied cluster from a ring on the fighter’s left hip. Attack during a backward leap to throw all four at once in a fan before landing. Each bomb keeps its angle and adjusts its distance to reach the nearest group in its path, or a lone enemy if there’s no group. Each blast damages nearby enemies and staggers those farther out. Lighter enemies are pushed farther. While the bombs recharge, a back-leap attack performs the usual sword slam. The ring on Leap fills and flashes when the next volley is ready.
-
-The fighter fastens the gold Berserker armbands around his arms. They quicken his sword swings from windup through recovery. As his wounds mount, bursts of rage quicken the swings further. Each surge brings a battle cry and steam rising from his head. His rage fades after a stretch without taking damage.
 
 With the Gale gloves equipped, trace a quick circle around the edge of the attack stick in either direction. On desktop, hold left click and circle the fighter. Keep circling in the same direction to sustain Whirlwind until the fighter tires. Release or stop circling to wind down early. You can steer while spinning, and the sword reaches farther. With the Grafted point fitted, the blade itself grows longer as the spin gathers speed. It retracts as the spin winds down. Enemy hits still deal damage, and heavy blows interrupt Whirlwind. The fighter stumbles briefly as the spin ends. The attack ring shows when Whirlwind is ready to use again.
 

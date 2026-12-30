@@ -1,5 +1,5 @@
 import { MathUtils } from "three";
-import type { HoundNoise } from "../houndVoice";
+import type { HoundNoise } from "../gameSound";
 
 // What the dog makes of it all. It greets its fighter, growls at whoever comes
 // close, frets when they are hurt, and dances when the field is won. Left alone
@@ -7,11 +7,15 @@ import type { HoundNoise } from "../houndVoice";
 
 const { damp } = MathUtils;
 // How long each of its little scenes takes.
-export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 2.0, howl: 2.5, beg: 2.6, tilt: 1.8 } as const;
+export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 3.2, howl: 2.5, beg: 3.1, tilt: 1.8 } as const;
 export type HoundAct = keyof typeof houndActs;
 
 export interface HoundScene {
-  state: "heel" | "hunt" | "leap";
+  state: "heel" | "hunt" | "leap" | "come" | "leave" | "pet";
+  // Its fighter is down beside it with a hand on its head.
+  petted: boolean;
+  // Its fighter kneels in front of it with the collar.
+  collaring: boolean;
   speed: number;
   // How far away its fighter is, how fast they go, and what is left of them.
   apart: number; pace: number; health: number;
@@ -32,6 +36,7 @@ export class HoundMood {
   private soaked = false;
   private winded = 0;
   private met = false;
+  private asked = false;
   private settled = false;
   private last?: HoundScene;
   private glee = 0;
@@ -47,16 +52,18 @@ export class HoundMood {
     const { pose, due } = this;
     pose.act = act; pose.age = 0;
     const hear = (noise: HoundNoise, ...times: number[]) => { for (const time of times) due.push({ in: time, noise, level: 1 }); };
+    const some = (chance: number) => this.random() < chance;
     switch (act) {
       case "yawn": hear("yawn", .15); return;
-      case "scratch": hear("scratch", .25, .95); return;
-      case "shake": hear("flap", .06); return;
-      case "sniff": hear("sniff", .3, .95); return;
-      case "bow": hear("yip", .35, .62, 1.05); return;
-      case "chase": hear("yip", .1, .75, 1.5); return;
-      case "howl": hear("howl", .3); return;
-      case "beg": hear("whine", .55); hear("yip", 1.8); return;
-      case "tilt": hear("whine", .3); return;
+      case "scratch": if (some(.6)) hear("grumble", .3); return;
+      case "bow": hear(some(.5) ? "yap" : "bark", .35); hear("yap", .62, 1.05); return;
+      case "chase": hear("yap", .1, .95, 1.7); hear(some(.5) ? "talk" : "yap", 2.5); return;
+      // Head up and mouth open, it cries for them.
+      case "howl": hear("whine", .3); hear("yawn", 1.1); return;
+      case "beg": hear(some(.5) ? "whine" : "talk", .8); hear(some(.6) ? "yap" : "boof", 1.9); return;
+      case "tilt": hear(some(.5) ? "whine" : "talk", .3); return;
+      // These it does in silence, until there is a recording to go by.
+      case "shake": case "sniff": return;
       default: act satisfies never;
     }
   }
@@ -69,11 +76,11 @@ export class HoundMood {
   private stop() { this.act = undefined; this.due.length = 0; }
 
   update(dt: number, scene: HoundScene) {
-    const { pose, last, due } = this, { state, speed, danger, downed, over } = scene, still = speed < .5 && state === "heel";
+    const { pose, last, due } = this, { state, speed, danger, downed, over } = scene, still = speed < .5 && (state === "heel" || state === "come" || state === "pet");
     for (const [what, left] of this.wait) this.wait.set(what, left - dt);
     if (this.act && (pose.age += dt) > houndActs[this.act]) this.act = undefined;
     // Whatever it was up to, it drops when there is somewhere to be.
-    if (this.act && !still) this.stop();
+    if (this.act && (!still || scene.petted)) this.stop();
     for (let i = due.length; i--;) if ((due[i].in -= dt) <= 0) this.say(due[i].noise, due.splice(i, 1)[0].level);
 
     this.rest = still && !danger ? this.rest + dt : 0;
@@ -83,40 +90,64 @@ export class HoundMood {
     if (scene.wet) this.soaked = true;
     if (last && scene.won && !last.won) this.glee = 9;
     if (last && !downed && !over && scene.health < last.health - 4 && this.often("fret", 3.5)) this.say("whine", .9);
+    // One bark is seldom enough. The first comes with the hunt itself.
+    if (last && state === "hunt" && last.state !== "hunt" && this.random() < .6) {
+      const again = .26 + .16 * this.random();
+      due.push({ in: again, noise: "bark", level: .9 });
+      if (this.random() < .35) due.push({ in: again * 2.1, noise: this.random() < .5 ? "yap" : "bark", level: .8 });
+    }
     this.last = { ...scene };
 
     if (over || downed) this.fret(over, still);
     else if (danger) {
-      if (state === "heel" && this.often("growl", 3.2)) this.say("growl", .8);
-    } else if (still && !this.act) this.amuse(scene);
-    else if (!still && state === "heel" && scene.pace > 4 && speed > 4 && this.often("gallop", 9)) this.say("yip", .7);
-    if (!this.act && still && this.winded > 1 && !danger && !downed && this.rest < 7 && this.often("pant", .36)) this.say("pant", Math.min(1, this.winded / 3));
+      if (state === "heel" && this.often("growl", 3.2)) {
+        const mind = this.random();
+        this.say(mind < .62 ? "growl" : mind < .86 ? "boof" : "grumble", .85);
+      }
+    } else if (still && !this.act) { if (pose.weight < .05 || scene.petted) this.amuse(scene); }
+    else if (!still && state === "heel" && scene.pace > 4 && speed > 4 && this.often("gallop", 9)) this.say("yap", .7);
 
     const ease = (now: number, to: number, quickness: number) => damp(now, to, quickness, dt);
-    pose.weight = ease(pose.weight, this.act ? 1 : 0, 13);
+    pose.weight = ease(pose.weight, this.act ? 1 : 0, 9);
     pose.sad = ease(pose.sad, over || downed ? 1 : scene.health < 25 && !danger ? .5 : 0, 5);
     pose.alert = ease(pose.alert, this.tension > 0 && state !== "leap" ? 1 : 0, 8);
-    pose.lie = ease(pose.lie, !this.act && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
-    pose.pant = ease(pose.pant, this.winded > 1 && !danger && still ? 1 : 0, 6);
-    pose.joy = ease(pose.joy, this.glee > 0 ? 1 : 0, 6);
+    pose.lie = ease(pose.lie, !this.act && !scene.petted && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
+    pose.pant = ease(pose.pant, (this.winded > 1 || scene.petted) && !danger && still ? 1 : 0, 6);
+    pose.joy = ease(pose.joy, this.glee > 0 || scene.collaring || scene.petted ? 1 : 0, 6);
     if (pose.weight < .02 && !this.act) pose.act = undefined;
   }
   private fret(over: boolean, still: boolean) {
     if (this.act && this.act !== "howl") this.stop();
     if (!still || this.act) return;
     if (over && this.often("howl", 7)) this.play("howl");
-    else if (this.often("fret", 2.4)) this.say("whine", 1);
+    else if (this.often("fret", 2.4)) this.say(this.random() < .8 ? "whine" : "talk", 1);
   }
-  private amuse({ apart, gifts }: HoundScene) {
+  private amuse({ apart, pace, gifts, collaring, petted, state }: HoundScene) {
     const { rest } = this;
+    // Nothing is better than this. It says so now and then.
+    if (petted) {
+      if (this.often("enjoy", 3.2)) this.say(this.random() < .5 ? "talk" : this.random() < .6 ? "grumble" : "groan", .75);
+      return;
+    }
+    // It has seen them stop for it.
+    if (state === "pet") return;
+    // It holds still for the collar, after a curious look at it.
+    if (collaring) {
+      if (state === "come" && !this.asked && rest > .25) { this.asked = true; this.play("tilt"); }
+      return;
+    }
     if (!this.met && apart < 4) { this.met = true; return this.play("bow"); }
     if (this.soaked) { this.soaked = false; return this.play("shake"); }
     if (this.glee > 0) {
       this.glee = 0;
       return this.play(this.random() < .6 ? "chase" : "bow");
     }
-    if (gifts && rest > 1 && this.often("beg", 9)) return this.play("beg");
-    if (rest > 15) { if (!this.settled) { this.settled = true; this.say("sigh", .8); } return; }
+    // Somebody who stands still is about to pet it.
+    if (gifts && pace > .2 && rest > .3 && this.often("beg", 9)) return this.play("beg");
+    if (rest > 15) { if (!this.settled) { this.settled = true; this.say("groan", .8); this.wait.set("snore", 7); }
+      else if (this.often("snore", 3.4)) this.say("snore", .8);
+      return;
+    }
     if (rest < this.boredom) return;
     this.boredom = rest + 2.6 + 2.6 * this.random();
     if (rest < 3.2) this.boredom = Math.max(this.boredom, 5);

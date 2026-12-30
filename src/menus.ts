@@ -1,12 +1,13 @@
+import type { Encyclopedia } from "./encyclopedia/view";
 import { onAudioInput } from "./audioStart";
 import type { Checkpoint } from "./checkpoint";
 import type { GameSound } from "./gameSound";
 import { fixtureIds, fixtureOf, type FixtureId } from "./rules/fixtures";
-import { devFixtures } from "./study";
+import { devFixtures, query } from "./study";
 import { romans } from "./view/hud";
 
 const el = (id: string) => document.getElementById(id)!, game = el("game");
-const title = document.title, scenarioIds = [undefined, ...fixtureIds];
+const title = document.title, scenarioIds = [undefined, ...fixtureIds.filter(id => !fixtureOf(id).unlisted)];
 
 // What the page is doing. Online, the fight goes on behind a pause.
 export type Mode = "ready" | "menu" | "playing" | "paused" | "dying" | "dead";
@@ -40,6 +41,9 @@ export class Menus {
   private readonly scenarios = el("scenario-dialog") as HTMLDialogElement;
   private readonly replacing = el("replace-run") as HTMLDialogElement;
   private readonly settings = el("settings") as HTMLDialogElement;
+  private encyclopedia?: Encyclopedia;
+  // A link to one entry leads straight to it.
+  private asked = query.get("entry");
   private occasion?: Occasion;
   private pending?: { scenario: FixtureId | undefined };
   // Which one is being played now.
@@ -69,9 +73,16 @@ export class Menus {
       el("scenario-options").append(button);
     }
     this.wireSettings(sound);
+    el("encyclopedia-open").onclick = () => void this.openEncyclopedia();
+  }
+  private async openEncyclopedia(entry?: string | null) {
+    const { Encyclopedia } = await import("./encyclopedia/view");
+    if (this.occasion?.mode === "playing" || (!entry && this.busy)) return;
+    this.encyclopedia ??= new Encyclopedia();
+    this.encyclopedia.open(entry);
   }
   // Something else is asking for the player's attention.
-  get busy() { return !!game.dataset.boot || this.replacing.open || this.scenarios.open || this.settings.open; }
+  get busy() { return !!game.dataset.boot || this.replacing.open || this.scenarios.open || this.settings.open || !!this.encyclopedia?.dialog.open; }
   private get midway() { const mode = this.occasion?.mode; return mode === "menu" || mode === "paused"; }
 
   // ---- Choosing what to play
@@ -95,6 +106,8 @@ export class Menus {
     this.occasion = occasion;
     const { mode, online, tally, saved, invited, again } = occasion, { action, pause } = this;
     game.dataset.mode = mode;
+    if (this.asked && mode === "ready") void this.openEncyclopedia(this.asked);
+    this.asked = null;
     const newRun = el("new-run");
     newRun.hidden = mode !== "menu" && !saved && !(devFixtures && mode === "paused" && !online);
     newRun.textContent = mode === "paused" ? "Restart scenario" : "New game";

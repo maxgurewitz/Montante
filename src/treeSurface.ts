@@ -1,7 +1,7 @@
 import * as T from "three";
 import barkUrl from "./oak-bark.webp?inline";
 import leafUrl from "./broadleaf.webp?inline";
-import { winter } from "./season";
+import { winter, yearUniforms } from "./season";
 
 // Inline both compact studies with the tree code so a missing texture request
 // cannot leave a standing tree or a freshly severed crown black on a phone.
@@ -29,6 +29,7 @@ export function dressTree(mat: T.ShaderMaterial) {
   mat.uniforms.leafScan = leafScan;
   mat.uniforms.snowCover = winter.cover;
   mat.uniforms.seasonTurn = winter.turn;
+  Object.assign(mat.uniforms, yearUniforms);
   mat.uniforms.snowPowder = { value: 0 };
 }
 
@@ -38,6 +39,13 @@ export const treeShading = /* glsl */ `
   #ifdef TREE_TRANSFER
     float openSky=clamp(treeExposure.a+.55*treeExposure.y,0.,1.);
     float visible=clamp(treeExposure.a+dot(treeExposure.xyz,key),0.,1.);
+    // The bake is of a crown with the usual leaves. Light has to pass this much
+    // less of them in spring and autumn.
+    float leaves=1.+dot(crownYear,vec2(-.40,-.30));
+    if(leaves!=1.) {
+      openSky=pow(max(openSky,1e-3),leaves);
+      visible=pow(max(visible,1e-3),leaves);
+    }
     treeSun=.12+.88*mix(visible,openSky,.38*daylight.diffusion);
     treeSky=.48+.52*openSky;
     // The bake is of a crown in full leaf. Far more light comes through a bare one.
@@ -83,7 +91,15 @@ export const treeShading = /* glsl */ `
     float facing = dot(normalWorld,key);
     float transmission = .30*max(0.,-facing);
     vec3 light = daylight.ambient*treeSky+daylight.direct*cloud*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
-    vec3 blade=botany.x>0. ? mix(baseColor,vec3(.150,.082,.042)*(.6+3.*baseColor.g),.85*botany.x) : baseColor;
+    vec3 grown=baseColor;
+    if(crownYear.x+crownYear.y>0.) {
+      // The sprays keep their own light and dark in every season.
+      float tone=clamp((dot(baseColor,vec3(.3,.6,.1))-.05)/.42,0.,1.);
+      vec3 lime=mix(vec3(.10,.20,.024),vec3(.44,.58,.11),tone), petal=mix(vec3(.50,.30,.36),vec3(.92,.80,.80),tone);
+      grown=mix(grown,mix(lime,petal,botany.y),crownYear.x);
+      grown=mix(grown,baseColor*vec3(1.10,.80,.52),crownYear.y);
+    }
+    vec3 blade=botany.x>0. ? mix(grown,vec3(.150,.082,.042)*(.6+3.*baseColor.g),.85*botany.x) : grown;
     lit = blade*(.28+1.44*leaf.rgb*leaf.rgb)*light;
   }
   if (treeWinter.x>0. && botany.w>=0.) {

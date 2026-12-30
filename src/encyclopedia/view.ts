@@ -1,0 +1,163 @@
+import "./encyclopedia.css";
+import { type Entry, hasControls, howTo, kindNames, shown, type EntryKind, type Scheme } from "./entries";
+import { Overlay } from "./overlay";
+import type { Track } from "./track";
+
+// The recordings lie beside the page (see tools/encyclopedia/record.mjs).
+const clip = (id: string, ending: string) => new URL("encyclopedia/" + id + ending, document.baseURI).href;
+const game = document.getElementById("game")!;
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.textContent = text;
+  return node;
+}
+function press(text: string, act: () => void) {
+  const button = make("button", "", text);
+  button.type = "button";
+  button.onclick = act;
+  return button;
+}
+
+export class Encyclopedia {
+  readonly dialog = make("dialog", "game-dialog");
+  private readonly list = make("nav");
+  private readonly article = make("article");
+  private readonly name = make("h3");
+  private readonly about = make("p");
+  private readonly how = make("p", "how");
+  private readonly screen = make("div", "screen");
+  private readonly video = make("video");
+  private readonly hands = make("canvas");
+  private readonly missing = make("p", "missing", "The recording for this entry isn’t ready yet.");
+  private readonly schemes = make("div", "schemes");
+  private readonly overlay = new Overlay(this.hands);
+  private readonly tabs = new Map<string, HTMLButtonElement>();
+  private readonly groups = new Map<EntryKind, { tab: HTMLButtonElement; section: HTMLElement }>();
+  private scheme: Scheme = "desktop";
+  private entry: Entry = shown[0];
+  private track?: Track;
+  private frame = 0;
+
+  constructor() {
+    const { dialog, list, article, video, screen, hands, missing, schemes, name, about, how } = this;
+    dialog.id = "encyclopedia";
+    const title = make("h2", "", "Encyclopedia");
+    title.id = "encyclopedia-title";
+    dialog.setAttribute("aria-labelledby", title.id);
+    list.setAttribute("aria-label", "Entries");
+    const kinds = make("div", "kinds");
+    kinds.setAttribute("role", "group");
+    kinds.setAttribute("aria-label", "Kinds of entries");
+    list.append(kinds);
+    for (const kind of Object.keys(kindNames) as EntryKind[]) {
+      const group = make("section"), kindTab = press(kindNames[kind], () => {
+        if (this.entry.kind !== kind) this.show(shown.find(entry => entry.kind === kind)!);
+      });
+      this.groups.set(kind, { tab: kindTab, section: group });
+      kinds.append(kindTab);
+      for (const entry of shown) if (entry.kind === kind) {
+        const tab = press(entry.name, () => this.show(entry));
+        this.tabs.set(entry.id, tab);
+        group.append(tab);
+      }
+      list.append(group);
+    }
+    Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "auto" });
+    // Tapping the picture stops it, to look at the hands.
+    screen.onclick = () => { if (video.paused) void video.play().catch(() => {}); else video.pause(); };
+    video.onerror = () => this.fail();
+    screen.append(video, hands, missing);
+    schemes.setAttribute("role", "group");
+    schemes.setAttribute("aria-label", "Show controls for");
+    for (const [scheme, label] of [["desktop", "Mouse and keys"], ["touch", "Touch"]] as const) {
+      const button = press(label, () => this.choose(scheme));
+      button.dataset.scheme = scheme;
+      schemes.append(button);
+    }
+    article.append(name, screen, schemes, how, about);
+    const pages = make("div", "pages"), actions = make("div", "menu-actions");
+    pages.append(list, article);
+    actions.append(press("Done", () => dialog.close()));
+    dialog.append(title, pages, actions);
+    dialog.onkeydown = e => e.stopPropagation();
+    dialog.addEventListener("close", () => this.stop());
+    game.append(dialog);
+  }
+
+  open(id?: string | null) {
+    this.dialog.showModal();
+    this.choose(game.dataset.controls === "touch" ? "touch" : "desktop");
+    this.show(shown.find(e => e.id === id) ?? this.entry);
+    this.tabs.get(this.entry.id)!.focus();
+  }
+
+  private show(entry: Entry) {
+    this.entry = entry;
+    for (const [id, tab] of this.tabs) tab.setAttribute("aria-current", String(id === entry.id));
+    for (const [kind, { tab, section }] of this.groups) {
+      tab.setAttribute("aria-pressed", String(kind === entry.kind));
+      section.hidden = kind !== entry.kind;
+    }
+    this.tabs.get(entry.id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
+    address(entry.id);
+    this.name.textContent = entry.name;
+    this.about.textContent = entry.about;
+    this.how.textContent = howTo(entry, this.scheme);
+    this.schemes.hidden = !hasControls(entry);
+    void this.load(entry);
+  }
+  private choose(scheme: Scheme) {
+    this.scheme = scheme;
+    for (const button of this.schemes.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.scheme === scheme));
+    this.how.textContent = howTo(this.entry, scheme);
+  }
+
+  private async load(entry: Entry) {
+    const { video, overlay, screen } = this;
+    screen.removeAttribute("data-missing");
+    this.track = undefined;
+    overlay.clear();
+    video.poster = clip(entry.id, ".jpg");
+    try {
+      const reply = await fetch(clip(entry.id, ".json"));
+      if (!reply.ok) throw Error(String(reply.status));
+      const track = await reply.json() as Track;
+      // Somebody may have turned the page meanwhile.
+      if (this.entry !== entry || !this.dialog.open) return;
+      this.track = track;
+      // A new address each time the recording changes.
+      video.src = clip(entry.id, ".mp4") + "?" + track.source;
+      if (!calm.matches) await video.play().catch(() => {});
+    } catch { if (this.entry === entry) this.fail(); }
+    cancelAnimationFrame(this.frame);
+    if (this.dialog.open) this.draw();
+  }
+  private fail() {
+    if (!this.dialog.open) return;
+    this.track = undefined;
+    this.overlay.clear();
+    this.screen.setAttribute("data-missing", "");
+  }
+  private readonly draw = () => {
+    this.frame = requestAnimationFrame(this.draw);
+    if (this.track && hasControls(this.entry)) this.overlay.draw(this.track, this.video.currentTime, this.scheme);
+  };
+  private stop() {
+    cancelAnimationFrame(this.frame);
+    this.track = undefined;
+    this.video.pause();
+    this.video.removeAttribute("src");
+    this.video.load();
+    address();
+  }
+}
+
+// An open entry has an address of its own.
+function address(entry?: string) {
+  const url = new URL(location.href);
+  if (entry) url.searchParams.set("entry", entry); else url.searchParams.delete("entry");
+  history.replaceState(history.state, "", url);
+}

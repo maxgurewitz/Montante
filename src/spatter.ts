@@ -1,6 +1,6 @@
 import * as T from "three";
 import { prepareSkinCells, skinCells } from "./skinCells";
-import type { CapeCloth } from "./cape";
+import type { Drape } from "./cape";
 import type { Figure } from "./figures";
 import { humanFit } from "./humanFit";
 import type { Blow } from "./sever";
@@ -8,7 +8,7 @@ import type { BloodPigment } from "./enemyWounds";
 import { bladeHalfWidthAt, bladeLength } from "./greatsword";
 
 type Receiver = {
-  mesh:T.Mesh; inverse:T.Matrix4; cloth?:CapeCloth;
+  mesh:T.Mesh; inverse:T.Matrix4; cloth?: Drape;
   hinge?:{weights:T.BufferAttribute | T.InterleavedBufferAttribute; undo:T.Quaternion; radius:number};
   bounds:T.Box3; travel:number;
   // The rest of a sleeve bends away from where it lies in the mesh.
@@ -30,10 +30,14 @@ export class FighterBlood {
   >();
   private clothPoints = new Float32Array(0);
   private readonly clothBounds = new T.Box3();
-  private readonly parts: Receiver[];
-  constructor(private figure: Figure) {
+  private parts: Receiver[] = [];
+  constructor(private figure: Figure) { this.dress(); }
+  // Look again at what they wear.
+  dress() {
+    const { figure } = this;
+    this.reset();
     const worn = figure.bones.filter(b => b.node !== figure.bladeHeel.parent).map(({node}) => node.children[0] as T.Mesh);
-    this.parts = [...worn, ...figure.outfit?.plates ?? []].map(mesh => {
+    this.parts = [...worn, ...figure.outfit?.plates ?? [], ...figure.cape?.trimmings.slice(0, 1) ?? []].map(mesh => {
       const cloth = mesh.parent!.name === "cape" ? figure.cloth : undefined;
       if (cloth) this.clothPoints = new Float32Array(mesh.geometry.getAttribute("center").count * 3);
       else prepareSkinCells(mesh.geometry);
@@ -103,7 +107,7 @@ export class FighterBlood {
     if (distance > reach) return;
     // Trace a fan of returning drops. The first skin, cloth or plate along
     // each ray catches the drop and shields the surfaces behind it.
-    const p = new T.Vector3(), rotated=new T.Vector3();
+    const p = new T.Vector3(), rotated=new T.Vector3(), chart=new T.Vector2();
     let clothPosed = false;
     const bounds = new T.Box3();
     for (const part of this.parts) {
@@ -161,9 +165,12 @@ export class FighterBlood {
           if (!localRay.intersectsBox(cloth ? this.clothBounds : part.bounds))
             continue;
           const samples = mesh.geometry.getAttribute("center");
+          // Every so many samples are enough to catch a drop.
+          const every = cloth ? Math.max(2,Math.round(samples.count/4000)) : 2;
           if (cloth && !clothPosed) {
-            for (let j=0;j<samples.count;j+=2) {
-              cloth.sample(p.fromBufferAttribute(samples,j)).toArray(this.clothPoints,3*j);
+            for (let j=0;j<samples.count;j+=every) {
+              const charts = mesh.geometry.getAttribute("rewardChart");
+              cloth.sample(p.fromBufferAttribute(samples,j), charts && chart.set(charts.getX(j),charts.getY(j))).toArray(this.clothPoints,3*j);
             }
             clothPosed = true;
           }
@@ -190,7 +197,7 @@ export class FighterBlood {
               for (const j of cell.indices) if (j % 2 === 0) consider(j);
             }
           } else {
-            for (let j=0;j<samples.count;j+=2) consider(j);
+            for (let j=0;j<samples.count;j+=every) consider(j);
           }
         }
         if (receiver) break;

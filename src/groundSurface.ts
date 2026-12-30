@@ -1,6 +1,7 @@
 import { bakedBytes, horizonShader, horizonSize } from "./lightingBake";
 import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
+import { yearShader, yearUniforms } from "./season";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -10,6 +11,8 @@ import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 export { bedPeriod, heightRange, noise, shalePeriod, slopeRange, type GroundMix } from "./soil";
 const span = 128;
+// How much further the turf reaches into bare soil in spring.
+export const springTurf = .135;
 const mask = span - 1;
 const lerp = T.MathUtils.lerp;
 
@@ -97,14 +100,23 @@ export function makeDetail() {
 // Calibrate against the clumps in the reference: cool fescue, deep meadow
 // green and yellow-green blades; worn ground keeps ochre tips and pale thatch.
 // The colors below are linear reflectances, before sky and sun illumination.
-export const grassPigmentShader = /* glsl */`
+export const grassPigmentShader = yearShader + /* glsl */`
 vec3 grassPigment(vec2 stand, float blade) {
   vec3 fescue=vec3(.075,.126,.058), meadow=vec3(.043,.111,.023), olive=vec3(.142,.157,.050);
   vec3 living=mix(fescue,meadow,smoothstep(.13,.38,stand.y));
   living=mix(living,olive,smoothstep(.39,.66,stand.y));
-  vec3 thatch=mix(vec3(.150,.091,.046),vec3(.275,.207,.122),blade);
+  vec3 thatch=mix(vec3(.150,.091,.046),vec3(.275,.207,.122),blade), worn=vec3(.155,.146,.060);
+  if(yearLook.x+yearLook.y>0.) {
+    // Fresh and light in spring, olive and rust in autumn.
+    float family=smoothstep(.13,.66,stand.y);
+    living=mix(living,mix(vec3(.078,.185,.036),vec3(.165,.245,.040),family),yearLook.x);
+    living=mix(living,mix(vec3(.098,.100,.030),vec3(.205,.125,.036),family),yearLook.y);
+    thatch=mix(thatch,mix(vec3(.080,.095,.032),vec3(.170,.200,.070),blade),.85*yearLook.x);
+    thatch=mix(thatch,mix(vec3(.135,.062,.026),vec3(.300,.165,.066),blade),.80*yearLook.y);
+    worn=mix(mix(worn,vec3(.125,.205,.045),yearLook.x),vec3(.185,.115,.036),yearLook.y);
+  }
   float vigor=stand.x+.19*(blade-.5);
-  vec3 faded=mix(thatch,vec3(.155,.146,.060),smoothstep(.24,.49,vigor));
+  vec3 faded=mix(thatch,worn,smoothstep(.24,.49,vigor));
   return mix(faded,living,smoothstep(.38,.59,vigor))*mix(.73,1.13,blade);
 }
 `;
@@ -224,6 +236,7 @@ vec2 reliefGradient(float height,vec2 pos) {
 #endif
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
+  yearAt(pos,0.);
   vec4 field=texture2D(groundCover,(pos+.5)/${span}.);
   GroundUV uv;
   uv.bed=pos/bedPeriod+field.b*vec2(.19,-.13);
@@ -234,9 +247,10 @@ vec3 groundColor() {
   vec3 stand=patchMix(pos,field);
   float deposit=smoothstep(${gravelEdges.join(",")},field.g+(grain-.5)*.18);
   float gravel=deposit*stand.z;
-  float turf=smoothstep(${turfEdges.join(",")},field.r-deposit*.13-gravel*${turfSpread}+(grain-.5)*.24+${turfBoost}*(stand.x-.5));
+  float turf=smoothstep(${turfEdges.join(",")},field.r+${springTurf}*yearLook.x-deposit*.13-gravel*${turfSpread}+(grain-.5)*.24+${turfBoost}*(stand.x-.5));
   float stones=smoothstep(${shaleEdges.join(",")},field.g+(grain-.5)*.16)*(1.-.89*turf)*stand.z;
   float damp=smoothstep(.45,.68,field.a + .13*(.5-grain))*(1.-.72*gravel);
+  damp=min(1.,damp+.22*yearLook.x*(1.-gravel)*(1.-turf));
   vec3 view=cameraPosition-terrainWorld;
   float footprint=max(length(dFdx(pos)),length(dFdy(pos)));
   float resolved=1.-smoothstep(.045,.14,footprint);
@@ -287,6 +301,8 @@ vec3 groundColor() {
 #endif
   vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
+  // Spring rain has soaked it.
+  soil*=1.-.28*yearLook.x;
   soil*=mix(vec3(1.),mud.r*vec3(.97,.91,.87),damp);
   // bed.g carries the variation painted by each procedural blade stroke.
   float bladeTone=clamp(1.27*bed.g+.32*(bed.a-bed.b),0.,1.);
@@ -390,9 +406,9 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   // Understory holds the sun and the sky that reach the soil between them.
   const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v7";
+  material.customProgramCacheKey = () => "ground-relief-v10";
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,lampUniforms,{undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
+    Object.assign(shader.uniforms,lampUniforms,{...yearUniforms,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},fairies:fairyLight,
       groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},

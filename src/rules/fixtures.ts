@@ -20,17 +20,24 @@ export interface Fixture {
   repeats?: true;
   // Cuts to the front follow each other as in the composed rule.
   chain?: true;
-  // Snow lies on the ground.
-  winter?: true;
+  // A study of the four seasons, with a switch between them.
+  seasons?: true;
+  // The riding cape is looked at from near by, beside the old cloak.
+  cape?: true;
   stand?: readonly [x: number, z: number];
+  // Only reached by its address.
+  unlisted?: true;
 }
 const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
-  { id: "winter", label: "Winter · first snow", wave: 2, repeats: true, winter: true, ponds: true },
+  { id: "riding-cape", label: "Riding cape", wave: 1, repeats: true, cape: true, stand: besideOak },
+  { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
+  { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, gifts: ["sanguine-amethyst"], stand: besideOak },
+  { id: "grizzly", label: "The Hungry Bear", wave: 15, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
@@ -39,6 +46,8 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "chained-cuts", label: "Chained cuts · composed rule", wave: 3, chain: true },
+  // Where the recordings of the encyclopedia are made.
+  { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
 export type FixtureId = typeof fixtures[number]["id"];
 export const fixtureIds = fixtures.map(f => f.id);

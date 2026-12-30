@@ -117,8 +117,10 @@ export class EnemyWounds {
       // Share atlas/light uniforms, while each injured part owns its cuts.
       material.uniforms = { ...original.uniforms, killPulse: this.blood };
       enableInjury(material,this.pigment);
+      // Only what shares this skin, such as how it looks from far away. Other
+      // parts can hang from the same joint, and theirs bends in another way.
       mesh.traverse((node) => {
-        if ((node as T.Mesh).isMesh) (node as T.Mesh).material = material;
+        if ((node as T.Mesh).material === original) (node as T.Mesh).material = material;
       });
       patch = { material, next: 0 };
       this.patches.set(mesh, patch);

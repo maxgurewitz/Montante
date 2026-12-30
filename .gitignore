@@ -3,3 +3,6 @@ dist/
 .DS_Store
 dist-qa/
 server/target/
+public/encyclopedia/
+__pycache__/
+*.pyc

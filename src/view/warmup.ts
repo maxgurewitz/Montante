@@ -3,6 +3,8 @@ import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
+import { Cyclops } from "../cyclops";
+import { hideReady, hideTexture } from "../cyclopsSurface";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
@@ -32,8 +34,9 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
+  const giant = field.prepareGiant(), bear = field.prepareBear();
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
-  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node)], previews: Figure[] = [];
+  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
     const fig = new Figure(true, form);
     previews.push(fig);
@@ -43,7 +46,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   }
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs());
-  const actors = [lion.root, elder.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
+  const actors = [lion.root, elder.root, giant.root, bear.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
     impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
@@ -65,6 +68,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   });
   for (const done of impacts.rehearse(...actors, ...bodies, ...remains.store.stockSkins(skins))) await paintLoadingProgress(76 + Math.round(8 * done));
   shadows.rehearse(renderer);
+  // His creases must be there when he is first seen. In a run that is a long
+  // time from now, so nobody waits for them.
+  const creases = hideReady.then(() => renderer.initTexture(hideTexture()!));
+  if (boss instanceof Cyclops) await Promise.race([creases, new Promise(done => setTimeout(done, 15000))]);
   ponds?.rehearse(renderer, camera);
   resolve.rehearseWake(wake, camera);
   await paintLoadingProgress(88);
@@ -102,7 +109,7 @@ function cutDown(fig: Figure, store: CorpseStore) {
 // it on arrival instead of waiting for a creature to enter view.
 export function uploadLate({ renderer }: Stage, arrived: () => void) {
   enemyImageLoads.onUpgrade = (path, texture) => {
-    if (path.startsWith("./chimera-") || path.startsWith("./creatures/")) renderer.initTexture(texture);
+    if (path.startsWith("./chimera-") || path.startsWith("./grizzly-") || path.startsWith("./creatures/")) renderer.initTexture(texture);
     arrived();
   };
 }

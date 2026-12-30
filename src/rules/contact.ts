@@ -8,9 +8,11 @@ import { groundY } from "../world";
 import { startSlamWave } from "./arsenal";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { cutCentipede } from "./centipede";
+import { cutCyclops } from "./cyclops";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { finishWounds, woundDeeply } from "./enemies";
+import { cutGrizzly } from "./grizzlyWounds";
 import { everyFighter, owns, rigOf } from "./fighter";
 import { strike } from "./hits";
 import { lastArc, withinArmReach } from "./moves";
@@ -90,11 +92,16 @@ function findHits(f: Entity, from: Matrix4, to: Matrix4, dt: number, slamReach: 
   const bark = wood.strike(start, finish, Sword.damage[f], point => swordBlow(f, point, dt), inReach, Sword.trees, f, hitbox);
   if (bark) fx.shake(f, bark === "felled" ? .12 : .045);
 
-  for (const { who, joint, point } of cutCentipede(hitbox, number, inReach))
+  for (const { who, joint, point } of [...cutCentipede(hitbox, number, inReach), ...cutCyclops(hitbox, number, inReach)])
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
   jostleHeads(start, finish, dt, f, inReach, hitbox);
   for (const { who, joint, point } of cutChimera(start, finish, inReach, hitbox, f)) {
     strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, again: Sword.bossHit[f] === 1, patch });
+    Sword.bossHit[f] = 1;
+  }
+
+  for (const { who, joint, point } of cutGrizzly(start, finish, inReach, hitbox, f)) {
+    strike(who, f, Sword.damage[f], swordBlow(f, point, dt), { source, strike: number, joint, patch });
     Sword.bossHit[f] = 1;
   }
 

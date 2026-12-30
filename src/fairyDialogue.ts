@@ -1,6 +1,7 @@
-import { MathUtils, Vector3, type Camera, type Object3D } from "three";
+import { Vector3, type Camera, type Object3D } from "three";
 import { fairyWords, type FairyText } from "./fairyScript";
 import type { GameSound } from "./gameSound";
+import { placeBubble } from "./speechBubble";
 
 interface Line {
   text: FairyText;
@@ -13,6 +14,7 @@ const invitation: Line = {text: fairyWords.invitation};
 const settling = .3, patience = 12;
 
 export class FairyDialogue {
+  get speaking() { return !!this.current; }
   private readonly anchor = new Vector3();
   private pending: Line[] = [];
   private prompt?: Line;
@@ -111,20 +113,6 @@ export class FairyDialogue {
     }
     if (!this.current && !reminding && !this.explanation && !this.pending.length && !this.prompt && (!inviting || this.invitationSpoken)) return;
 
-    camera.updateMatrixWorld();
-    fairy.getWorldPosition(this.anchor);
-    this.anchor.y += .16;
-    // The keeper can hold the camera while the fairy follows a distant fighter.
-    // Pin the caption at the near edge if she passes behind the camera.
-    this.anchor.applyMatrix4(camera.matrixWorldInverse);
-    const behind = this.anchor.z >= 0;
-    this.anchor.z = -Math.max(.001, Math.abs(this.anchor.z));
-    this.anchor.applyMatrix4(camera.projectionMatrix);
-    if (behind) this.anchor.y = -1;
-    const screenX = MathUtils.clamp(this.anchor.x, -1, 1);
-    const x = (1 + screenX) * width * .5;
-    const y = (1 - MathUtils.clamp(this.anchor.y, -1, 1)) * height * .5;
-
     if (!this.current) {
       const next = this.explanation ?? (reminding ? this.reminder! : this.pending.shift() ?? this.prompt ?? invitation);
       if (next === this.reminder) this.reminded.set(next.text, this.clock);
@@ -142,13 +130,8 @@ export class FairyDialogue {
       if (this.current === this.prompt) this.promptSpoken = true;
     }
 
-    const box = this.bubble.offsetWidth, h = this.bubble.offsetHeight;
-    const left = MathUtils.clamp(x - box * .5, 10, width - box - 10);
-    const below = y - h - 10 < 8;
-    const top = MathUtils.clamp(below ? y + 10 : y - h - 10, 8, height - h - 8);
-    this.bubble.classList.toggle("below", below);
-    this.bubble.style.left = left + "px";
-    this.bubble.style.top = top + "px";
-    this.bubble.style.setProperty("--tail", MathUtils.clamp(x - left, 8, box - 8) + "px");
+    fairy.getWorldPosition(this.anchor);
+    this.anchor.y += .16;
+    placeBubble(this.bubble, this.anchor, camera, width, height);
   }
 }
