@@ -201,7 +201,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -304,6 +304,12 @@ mat4 clothFrame(vec3 p){
 #endif
 #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(VULTURE_PLUMAGE) || defined(GRIZZLY_COAT)
 uniform vec3 furLag;
+#endif
+#ifdef GRIZZLY_TONGUE
+// See grizzlyTongue.ts: the way of the tip to the side, up and out, its roll,
+// and the curl of the last part.
+uniform vec4 tongueReach;
+uniform float tongueCurl;
 #endif
 #ifdef LIVING_FAT
 // See grizzlyFlesh.ts. Each pad is a middle and one over its reach squared,
@@ -592,6 +598,20 @@ void main() {
       posed+=(bent-rest)*radii.y;
     }
   #endif
+  #ifdef GRIZZLY_TONGUE
+    if(finish.x==-8. && abs(finish.y-.49)<.003){
+      // It bends more and more towards the tip, and every slice of it turns
+      // with the line down its middle.
+      const float long_=.29;
+      float t=clamp((-.12-center.z)/long_,0.,1.), t3=t*t*t;
+      vec3 middle=vec3(0.,mix(-.182,-.226,smoothstep(0.,.8,t)),center.z);
+      float pitch=(2.*t*tongueReach.y+4.*t3*tongueCurl)/long_, yaw=-2.*t*tongueReach.x/long_;
+      vec4 turned=normalize(vec4(.5*pitch,.5*yaw,.5*tongueReach.w*t,1.));
+      posed=middle+rotateBy(turned,center-middle)+vec3(tongueReach.x*t*t,tongueReach.y*t*t+tongueCurl*t3*t,-tongueReach.z*t);
+      posedRotation=followedBy(rotation,turned);
+      size*=1.+tongueReach.z*2.4;
+    }
+  #endif
   #ifdef LIVING_FAT
     mat3 fatAxes=mat3(1.);
     for(int i=0;i<LIVING_FAT;i++){
@@ -852,6 +872,9 @@ void main() {
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
     if(finish.x == -6.) splatRotation=posedRotation;
+  #endif
+  #ifdef GRIZZLY_TONGUE
+    splatRotation=posedRotation;
   #endif
   centerDepth = -c.z;
 
@@ -1614,6 +1637,12 @@ void main() {
         float papillae=paintField(surface*vec3(426.,178.,341.));
         lit*=.87+.26*papillae;
         lit+=vec3(.027,.020,.022)*pow(max(0.,1.-abs(dot(n,viewDirection))),3.)*cavity;
+        #ifdef GRIZZLY_TONGUE
+        // Wet, with small buds that break up the shine.
+        float buds=smoothstep(.45,.75,paintField(surface*vec3(610.,300.,520.)));
+        lit=pigment*light*(.62+.38*exposure)*(.76+.34*papillae-.16*buds);
+        lit+=(daylight.direct*.30*pow(max(0.,dot(n,normalize(lamp+viewDirection))),46.)+daylight.ambient*.10*pow(max(0.,1.-abs(dot(n,viewDirection))),2.))*(.25+1.3*papillae);
+        #endif
       }
     }
   }else

@@ -6,11 +6,13 @@ import type { CorpseStore } from "./corpseStore";
 import { EnemyWounds } from "./enemyWounds";
 import { DeathFX, type CorpseBone } from "./figures";
 import { FurSpring } from "./fur";
+import { GrizzlyDrool } from "./grizzlyDrool";
 import { GrizzlyFlesh, mostPads } from "./grizzlyFlesh";
 import { grizzlyEye, headLayout } from "./grizzlyModel";
 import { bindSculpt } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { grizzlyParts, grizzlySize, grizzlySkeleton, type GrizzlyParts } from "./grizzlyRig";
+import { GrizzlyTongue } from "./grizzlyTongue";
 import { RoarMouth, type HeatHaze } from "./heatHaze";
 import { unaccented } from "./killFlash";
 import type { SkinCut } from "./rules/chimeraWounds";
@@ -23,7 +25,7 @@ import type { FallMotion } from "./weightedRagdoll";
 
 // The Keening Grizzly in a browser: one node for every joint of its skeleton.
 // It takes its pose from the rules and moves only what no rule looks at: hair,
-// eyes and wounds.
+// eyes, tongue, spit and wounds.
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 
 export class Grizzly {
@@ -39,6 +41,8 @@ export class Grizzly {
   private readonly flesh: GrizzlyFlesh;
   private readonly furSprings: readonly FurSpring[];
   private readonly mouth: RoarMouth;
+  private readonly tongue: GrizzlyTongue;
+  private readonly drool: GrizzlyDrool;
   // The hair on each skin.
   private readonly coats = new Map<T.Mesh, T.Mesh>();
   private clock = 0;
@@ -82,8 +86,14 @@ export class Grizzly {
     const { head, jaw } = this.parts = grizzlyParts(nodes);
     this.eyes = new ChimeraEyes(head, meshOf(head), grizzlyEye);
     this.mouth = new RoarMouth(head, v(0, -.13, -.49), jaw);
+    this.tongue = new GrizzlyTongue(jaw);
+    const { defines, uniforms } = meshOf(jaw).material as T.ShaderMaterial;
+    defines.GRIZZLY_TONGUE = 1;
+    Object.assign(uniforms, { tongueReach: { value: this.tongue.reach }, tongueCurl: this.tongue.curl });
     this.furSprings = [new FurSpring(head, v(0, .3, 0), 22, grizzlySize)];
     for (const { node } of this.bones) this.coats.set(meshOf(node), addCoatLayer(meshOf(node)));
+    this.drool = new GrizzlyDrool(meshOf(head), meshOf(jaw));
+    this.root.add(this.drool.mesh);
   }
 
   show(numbers: ArrayLike<number>) {
@@ -97,6 +107,8 @@ export class Grizzly {
     this.clock += dt;
     for (const spring of this.furSprings) spring.update(this.clock);
     this.flesh.update(dt);
+    this.tongue.update(dt);
+    this.drool.update(dt);
     const jump = Math.floor(this.clock * 2.7);
     if (prey) this.eyes.track(prey, dt, { x: .035 * Math.sin(jump * 12.9), y: .025 * Math.sin(jump * 78.2) });
   }
@@ -148,6 +160,7 @@ export class Grizzly {
     const skull = limb(head, "head", "lion", v(0, -.09, -.48), .28, limb(neck, "neck", "lionNeck", head.position, .22, ribs));
     limb(jaw, "jaw", "lionJaw", v(0, -.04, -.31), .07, skull);
     this.eyes.stop();
+    this.drool.dispose();
     this.flesh.still();
     return new DeathFX({ root: root as T.Group, bones, wounds: this.wounds, massScale: 4.8, dispose: () => this.dispose() },
       scene, blow, velocity.clone(), contact, pulse, motion, store);
@@ -155,6 +168,7 @@ export class Grizzly {
 
   dispose() {
     this.wounds.dispose();
+    this.drool.dispose();
     for (const { node } of this.bones) (meshOf(node).material as T.Material).dispose();
     for (const hair of this.coats.values()) (hair.material as T.Material).dispose();
     this.root.removeFromParent();
