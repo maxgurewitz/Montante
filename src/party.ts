@@ -133,7 +133,7 @@ export class Party {
   private refresh() {
     if (!this.panel.open) return;
     this.told = this.news();
-    const { show: { mine, mate }, link } = this, away = !!mate && Away.has(mate.f), clothes = (livery: string) => livery === "bone" ? "Bone cloak, amber fairy" : "Midnight cloak, blue fairy";
+    const { show: { mine, mate }, link } = this, away = !!mate && Away.has(mate.f), clothes = (livery: string) => livery === "bone" ? "Green cape, amber fairy" : "Black cape, blue fairy";
     this.panel.update([{ name: "You", livery: mine.livery, note: clothes(mine.livery) },
       mate && { name: this.partnerName, livery: mate.view.livery, note: away ? "Reconnecting…" : clothes(mate.view.livery) }],
       !!mate && !away && (!link || link.up),

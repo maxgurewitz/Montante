@@ -78,11 +78,10 @@ export function nextWave(staged = false, lead = 0) {
   if (isBossWave(Wave.number[arena])) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
-    const next = scene.id === "centipede" && first ? "centipede" : nextBoss(BossStory.last.of(arena));
-    // For now this one only comes when it is asked for.
-    if (scene.id === "grizzly" && first) {
+    const next = first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena));
+    if (next === "grizzly") {
       const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
-      raiseGrizzly(entry, yaw, strength);
+      raiseGrizzly(entry, yaw, strength, walkIn);
     } else if (scene.id === "cyclops" && first) {
       const yaw = bossEntrance(entry, 3.3, cyclopsEntryDistance);
       // He was here before anybody, crouched in the open.

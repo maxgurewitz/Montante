@@ -117,6 +117,8 @@ export const Study = component("Study", group({
   fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
   // Two ways to swing can be compared.
   wheel: flag(true), rearStep: flag(true),
+  // Cuts to the front follow the composed rule of the montante.
+  chain: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
@@ -418,7 +420,7 @@ export const Ring = component("Ring", group({
 
 // ---- The Mistaken Cyclops
 export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede"] as const;
-export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "dying"] as const;
+export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "reel", "dying"] as const;
 export const Cyclops = component("Cyclops", group({
   // `strength` is the share of his full health and damage that he came with.
   left: num(), strength: num(1), time: num(),
@@ -434,6 +436,10 @@ export const Cyclops = component("Cyclops", group({
   // Half of his blood costs him his eye. After that he only knows what he hears.
   blind: flag(), heard: vec3(), heardAt: num(-Infinity), wince: num(),
   lastSwing: int(-1), step: which(), fallenAt: vec3(),
+  // The last blows, as long as his body still gives under them.
+  jolts: list({ joint: tiny(), point: vec3(), direction: vec3(), force: num(), age: num() }, 6),
+  // Which way a heavy blow drives him, and whether one met him in mid-air.
+  driven: vec3(), spoiled: flag(),
   feet: fixed(group({ at: vec3(), yaw: num(), from: vec3(), fromYaw: num(), to: vec3(), toYaw: num(), t: num(1), span: num(.4) }), 2),
   ...cyclopsPosture,
 }), cyclopes);
@@ -460,7 +466,7 @@ export const GrizzlyMind = component("GrizzlyMind", group({
   speaksAt: num(), said: fixed(tiny(), moments.length),
   pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
 }), grizzlies);
-export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag() }), grizzlies);
+export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag(), walkSeconds: maybe() }), grizzlies);
 // Whoever it has between its teeth.
 export const Mauling = component("Mauling", group({ who: entity(), presses: tiny(), hurt: num(), whips: tiny() }), grizzlies);
 // How it holds itself. The skeleton follows from this, the legs, and where it

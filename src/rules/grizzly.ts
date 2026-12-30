@@ -5,6 +5,7 @@ import { bossStagger, heavyAttacks, type StaggerImpact } from "../heavyAttack";
 import { cutEnd, slashArc, sprintSpeed } from "../motion";
 import { carryFall, fallenPelvis, dropFall, fallCarried } from "../playerKnockdown";
 import type { Blow } from "../sever";
+import { missing } from "./columns";
 import { destroy, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, healthOf, isStanding, isUnwinding, mateOf, swingOf } from "./fighter";
@@ -67,7 +68,7 @@ export const grizzlyProfiles: Record<GrizzlyAttack, Profile> = {
   keen:   { wind: 1.3, strike: 1.4, rest: 1.6, damage: 8 },
 };
 export const grizzlyVitality = 48, quakeRadius = 9;
-const stareDistance = 16, quakeSpeed = 15;
+const stareDistance = 16, screamEnd = 4.4, quakeSpeed = 15;
 export const grizzlyEntryDistance = 24;
 // The aim holds still for the last part of every tell.
 const aimed = .8;
@@ -106,13 +107,15 @@ function say(moment: Moment, at = jawPoint()) {
 }
 
 // ---- Coming and going
-export function raiseGrizzly(at: Vector3, yaw: number, strength = 1) {
+// `entranceSeconds` is how long the walk, the stare and the scream should take
+// together. Left out, it walks until it is near enough.
+export function raiseGrizzly(at: Vector3, yaw: number, strength = 1, entranceSeconds?: number) {
   dismissGrizzly();
   Position.add(g, at);
   Facing.add(g, { yaw });
   Mind.add(g, { left: strength * grizzlyVitality, since: now, strength, mark: at, state: "stalk" });
   for (const table of [GrizzlyPose, GrizzlyLegs]) table.add(g);
-  GrizzlyEntrance.add(g);
+  GrizzlyEntrance.add(g, { walkSeconds: entranceSeconds && entranceSeconds - screamEnd });
   giveLuck(g, Run.seed[arena], Wave.number[arena]);
   standGrizzly();
   holdGrizzly({}, 0);
@@ -269,15 +272,17 @@ function act(dt: number): Posture {
 }
 const hanging = [v(-.30, 1.72, -.46), v(.30, 1.72, -.46)] as const;
 function walkIn(dt: number): Posture {
-  const { time, screamed } = GrizzlyEntrance, prey = Position.at(BossStory.prey[arena]), was = time[g];
+  const { time, screamed, walkSeconds } = GrizzlyEntrance, seconds = walkSeconds[g], prey = Position.at(BossStory.prey[arena]), was = time[g];
   // `time` runs from the first word, and again from the moment it stops.
   time[g] += dt;
   const calls = (t: number) => was < t && time[g] >= t;
   if (!screamed[g]) {
     if (calls(.35)) say("arrive", Position.at(g).clone().setY(3));
-    if (flat(prey, Position.at(g)) > stareDistance && time[g] < 6.5) {
+    const left = flat(prey, Position.at(g)) - stareDistance, limit = missing(seconds) ? 6.5 : seconds;
+    if (left > 0 && time[g] < limit) {
       turnTowards(yawTo(prey), 1.2, dt);
-      Mind.pace[g] = damp(Mind.pace[g], 3.4, 3, dt);
+      // In a run it stops on the beat of the music.
+      Mind.pace[g] = damp(Mind.pace[g], missing(seconds) ? 3.4 : clamp(left / max(.2, limit - time[g]), .6, 5), 3, dt);
       advanceBy(Mind.pace[g] * dt);
       return prowling(.10);
     }
@@ -287,7 +292,7 @@ function walkIn(dt: number): Posture {
   Mind.pace[g] = 0;
   turnTowards(yawTo(prey), .8, dt);
   if (calls(2.1)) fx.grizzlyScream(jawPoint(), parts().head.index);
-  if (time[g] >= 4.4) {
+  if (time[g] >= screamEnd) {
     GrizzlyEntrance.remove(g);
     begin("stalk");
   }

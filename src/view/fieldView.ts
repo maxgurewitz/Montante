@@ -74,6 +74,7 @@ export class FieldView {
   private spareLion?: Chimera;
   private spareElder?: Centipede;
   private standIn?: Giant;
+  private spareBear?: Grizzly;
   readonly lionWake = new ChimeraWake();
   private readonly cry = new T.Vector3();
   private readonly point = new T.Vector3();
@@ -90,9 +91,10 @@ export class FieldView {
   get cyclopsRig() { return this.giant?.rig; }
   get boss(): Chimera | Centipede | Giant | Grizzly | undefined { return this.elder?.rig ?? this.giant?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }
   prepareLion() { return this.spareLion ??= new Chimera(); }
-  // Another of him, that is never on the field. It is drawn once while the game
-  // loads, and holds on to every program that he needs.
+  // Another of each of these two, that is never on the field. It is drawn once
+  // while the game loads, and holds on to every program that they need.
   prepareGiant() { return this.standIn ??= new Giant(); }
+  prepareBear() { return this.spareBear ??= new Grizzly(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
   // ---- Taking poses from the rules
@@ -643,6 +645,7 @@ export class FieldView {
     if (!giant) return;
     this.layGiant(1);
     giant.rig.mark(joint, blow, a, b, damage);
+    giant.rig.ripple(blow);
     if (killed) giant.rig.wounds.highlight(this.flare(by, strike, source));
     // It runs out of his eye once that is gone, wherever the blow fell.
     const from = blinded ? { ...blow, point: giant.rig.eyeAt(new T.Vector3()) } : blow;
