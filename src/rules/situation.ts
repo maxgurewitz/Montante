@@ -33,10 +33,10 @@ const overhead = 2.3, shoulderHigh = 1.5;
 // give when someone else stands this near the target, or inside its own sweep.
 const elbowRoom = 1.2, tooNear = 2.5, sweep = 1.9;
 // How far the point gets from the spot, and the most that a lunge adds to it.
-const pointReach = 3.3, longestLunge = 1.9;
+const pointReach = 3.3, longestLunge = 2.2;
 // The same for the cut from overhead. It takes whoever is a step away, and the
 // lunge whoever is further off.
-const overheadReach = 3.35, longestDive = 1.2, stepAway = 4.2;
+const overheadReach = 3.35, longestDive = 1.4, stepAway = 4.5;
 // A grafted point moves all of this further out. The steps stay as long. An
 // ordinary cut slopes down, so not all of the extra length goes forward.
 const graft = .81 * (swordPoint.tip - greatsword.tip);
