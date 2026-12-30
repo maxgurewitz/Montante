@@ -36,7 +36,7 @@ test("it greets its fighter, keeps itself busy and then lies down with a groan",
   it.live(40, {});
   assert.equal(it.acts[0], "bow");
   assert.ok(new Set(it.acts).size >= 3, it.acts.join());
-  assert.equal(it.said("groan"), 1);
+  assert.ok(it.heard.some(h => h.noise === "groan" && h.time > 15 && h.time < 17));
   assert.ok(it.mood.pose.lie > .9);
   assert.equal(it.said("growl"), 0);
 });
@@ -303,4 +303,16 @@ test("the second fighter's dog is blond, with the same white and the same nose",
     if (z < -.4905 && y > .4015 && black.mesh.geometry.getAttribute("finish").getY(i) < .2) { kept++; assert.equal(b.getX(i), a.getX(i)); }
   }
   assert.ok(coat > 500 && kept > 50);
+});
+
+test("it boofs and grumbles more than it yaps and barks", () => {
+  const it = dog();
+  for (let i = 0; i < 60; i++) {
+    it.live(3, { danger: true, won: false });
+    it.live(1.2, { state: "hunt", speed: 7, danger: true, won: false });
+    if (i % 6 === 5) { it.live(8, {}); it.live(5, { speed: 6, pace: 6 }); }
+  }
+  const low = it.said("boof") + it.said("grumble") + it.said("groan"), sharp = it.said("yap") + it.said("bark");
+  assert.ok(sharp > 5 && low > 2 * sharp, `${low} low, ${sharp} sharp`);
+  assert.ok(it.said("growl") > 5 && it.said("groan") > 0);
 });

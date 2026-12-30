@@ -289,7 +289,7 @@ export class Show implements Screen {
     },
 
     // Their dog
-    houndBarks: (_who, at) => { this.stage.sound.hound("bark", at); },
+    houndBarks: (_who, at) => { this.stage.sound.hound(Math.random() < .65 ? "bark" : "boof", at); },
     houndBites: (_who, at) => { this.stage.sound.houndBite(at); },
     houndLands: (who, at, speed) => { this.view(who).dirt.pawContact(at, "step", Hound.yaw[who], speed); },
 
