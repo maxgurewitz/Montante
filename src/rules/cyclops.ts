@@ -81,6 +81,9 @@ const thrown: StaggerImpact = { knockback: 3.2, recovery: 1.5, launch: { speed: 
 const dropped: StaggerImpact = { knockback: 2.2, recovery: 1.0, launch: { speed: 3.4, lift: 1.6, spin: 1.2 } };
 const crushed: StaggerImpact = { knockback: 2.6, recovery: 1.5, launch: { speed: 3.8, lift: 3.2, spin: 2.4 } };
 export const cyclopsEntryDistance = 12;
+// In a run he comes up out of sight, and leaps the rest of the way. He lands
+// this far in front of them.
+const arrivalWalk = 2.5, arrivalGap = 8;
 // From his last breath until only the skull is left, and the keeper may come.
 export const cyclopsFallSeconds = 1.35, cyclopsBareSeconds = 4.1;
 
@@ -91,7 +94,7 @@ export const cyclopsFallen = () => Cyclops.has(c) && Cyclops.left[c] <= 0;
 export const cyclopsFalling = () => cyclopsFallen() && Cyclops.age[c] < cyclopsBareSeconds;
 export const cyclopsHealth = () => Cyclops.has(c) ? Cyclops.left[c] : 0;
 export const cyclopsMaximum = () => cyclopsHealthFull * Cyclops.strength[c];
-export const cyclopsWaking = () => cyclopsLives() && (stateOf() === "crouch" || stateOf() === "rise");
+export const cyclopsWaking = () => cyclopsLives() && (Cyclops.leapsAt[c] > 0 || stateOf() === "crouch" || stateOf() === "rise");
 const stateOf = () => Cyclops.state.of(c), moveOf = () => Cyclops.move.of(c);
 const attacks = (move: CyclopsMove) => stateOf() === "attack" && moveOf() === move;
 function enter(state: State) {
@@ -106,6 +109,15 @@ export const cyclopsRig = rig;
 const touchable = bones.joints.filter(({ shape }) => (shape as typeof cyclopsSkeleton.shapes[number]).touchable && shape.name !== "root");
 const eyeParts = [parts.upperLid, parts.eye, parts.lowerLid];
 
+// He has been walking for a while when anybody first hears him. The roar that
+// follows his landing ends after `seconds`, on the beat of the music.
+export function bringCyclops(at: Vector3, yaw: number, strength: number, seconds: number) {
+  const { windup, strike } = cyclopsTempo.jump, leapsAt = seconds - riseSeconds - strike - windup, back = arrivalWalk * leapsAt;
+  raiseCyclops(lead.copy(at).add(lean.set(-sin(yaw) * back, 0, -cos(yaw) * back)), yaw, strength);
+  enter("roam");
+  Cyclops.leapsAt[c] = leapsAt;
+  Cyclops.pace[c] = arrivalWalk;
+}
 export function raiseCyclops(at: Vector3, yaw: number, strength = 1) {
   Position.ensure(c); Facing.ensure(c);
   Position.at(c).copy(at).setY(0);
@@ -141,7 +153,7 @@ export function stepCyclops(dt: number) {
   runTremor(dt);
   if (cyclopsFallen()) die(dt);
   else {
-    const prey = bossPrey(stateOf() !== "roam", Position.at(c));
+    const prey = bossPrey(stateOf() !== "roam" || Cyclops.leapsAt[c] > 0, Position.at(c));
     hear(dt);
     act(prey, dt);
   }
@@ -258,9 +270,14 @@ function act(prey: Entity, dt: number) {
       turn(delta(Facing.yaw[c], bearing(at, Position.at(prey))), .8, dt);
       if (passes(.05, dt)) fx.cyclopsVoice("groan", mouth());
       if (passes(.85, dt)) fx.cyclopsVoice("cry", mouth());
-      if (age >= riseSeconds) rest(.3);
+      if (age < riseSeconds) return;
+      Cyclops.leapsAt[c] = 0;
+      rest(.3);
       return;
-    case "roam": roam(prey, dt); return;
+    case "roam":
+      if (Cyclops.leapsAt[c]) arrive(prey, dt);
+      else roam(prey, dt);
+      return;
     case "attack": attack(prey, dt); return;
     case "hold": hold(dt); return;
     case "throw":
@@ -276,6 +293,13 @@ function act(prey: Entity, dt: number) {
     case "recoil": if (age >= recoilSeconds) rest(); return;
     case "stunned": if (age >= stunnedSeconds) rest(); return;
   }
+}
+
+function arrive(prey: Entity, dt: number) {
+  const mark = markOf(prey);
+  turn(delta(Facing.yaw[c], bearing(Position.at(c), mark)), 1.4, dt);
+  walk(mark, arrivalWalk, dt);
+  if (Cyclops.age[c] >= Cyclops.leapsAt[c]) beginMove("jump", mark);
 }
 
 function attack(prey: Entity, dt: number) {
@@ -441,7 +465,12 @@ function runTremor(dt: number) {
 function leap(mark: Vector3, flown: number, dt: number) {
   const { strike } = cyclopsTempo.jump, at = Position.at(c), from = Cyclops.from.at(c), aim = Cyclops.aim.at(c);
   if (flown < 0) return;
-  if (flown < jumpLock) {
+  if (Cyclops.leapsAt[c] && flown < dt) {
+    // The first time, he only means to be seen.
+    aim.copy(mark).setY(0);
+    aim.add(lean.copy(from).sub(aim).clampLength(0, arrivalGap));
+    wood.slide(aim, bodyWidth);
+  } else if (!Cyclops.leapsAt[c] && flown < jumpLock) {
     // The shadow slides after them until he starts to fall.
     lead.copy(mark).setY(0).sub(from).clampLength(0, 14).add(from);
     aim.lerp(lead, 1 - exp(-4.5 * dt));
@@ -457,6 +486,7 @@ function leap(mark: Vector3, flown: number, dt: number) {
   if (!passes(cyclopsTempo.jump.windup + strike, dt)) return;
   at.set(aim.x, 0, aim.z);
   fx.cyclopsImpact("landing", at, cyclopsReach.ring);
+  if (Cyclops.leapsAt[c]) { enter("rise"); return; }
   crush(at, cyclopsReach.underfoot, harm.jump, crushed);
   shakeGround(at);
 }
@@ -889,7 +919,10 @@ function wound(i: number) {
     drawBlood(by);
     const f = heldBy();
     if (f) letGo(f, 0);
-    if (!airborne()) enter("clutch");
+    if (!airborne()) {
+      Cyclops.leapsAt[c] = 0;
+      enter("clutch");
+    }
     fx.cyclopsVoice("blinded", mouth());
   } else if (stateOf() === "crouch") {
     // Whoever strikes first doesn't have to wait for him to stand up.

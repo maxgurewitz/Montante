@@ -184,6 +184,10 @@ export const jackalFirstWave = 6;
 
 export type BossKind = "chimera" | "centipede" | "cyclops" | "grizzly";
 
+// They take turns, for as long as a run lasts.
+const bossOrder: readonly BossKind[] = ["chimera", "centipede", "cyclops"];
+export const nextBoss = (last?: BossKind) => bossOrder[last ? (bossOrder.indexOf(last) + 1) % bossOrder.length : 0];
+
 type Fallen = Pick<ReadonlySet<BossKind>, "has" | "size">;
 
 export function waveSpawnBag(defeatedBosses: Fallen) {
