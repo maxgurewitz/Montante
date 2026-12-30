@@ -253,3 +253,17 @@ test("a boss is shared, and its death owes both fighters a gift", () => {
   assert.ok(play(game, 30, [], () => r.offered(a) && r.offered(b)));
   assert.equal(r.Wave.number[r.arena], 5);
 });
+
+test("the moccasins quicken a fighter who is aiming the pistol by the same share as one who is running", () => {
+  const pace = (gifts, aiming) => {
+    const game = lay({ seed: 7, fixture: "encyclopedia", study: { alone: true }, gifts }), f = r.living.fighters.first;
+    let t = 0;
+    play(game, 5, [() => ({ ...r.idle(), x: 1, acts: !aiming ? [] : t++ ? [{ k: "hold", x: 0, y: -1, heading: 0 }] : [{ k: "press" }] })]);
+    return r.Runner.velocity.at(f).length();
+  };
+  const run = pace(["wheellock"]), wingedRun = pace(["wheellock", "feathered-moccasins"]);
+  const aim = pace(["wheellock"], true), wingedAim = pace(["wheellock", "feathered-moccasins"], true);
+  assert.ok(aim < .3 * run && wingedAim < .3 * wingedRun, `${aim} of ${run}, ${wingedAim} of ${wingedRun}`);
+  assert.ok(wingedAim > 1.5 * aim);
+  assert.ok(Math.abs(wingedAim / aim - wingedRun / run) < .01);
+});
