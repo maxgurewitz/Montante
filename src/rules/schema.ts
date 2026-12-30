@@ -426,7 +426,7 @@ export const Ring = component("Ring", group({
 }), rings);
 
 // ---- The Mistaken Cyclops
-export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede"] as const;
+export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede", "rush"] as const;
 export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "reel", "dying"] as const;
 export const Cyclops = component("Cyclops", group({
   // `strength` is the share of his full health and damage that he came with.
@@ -438,6 +438,8 @@ export const Cyclops = component("Cyclops", group({
   leapsAt: num(),
   // The hand he reaches with, or the side that his trunk swings from.
   arm: which(), aim: vec3(), from: vec3(), launchYaw: num(), pace: num(),
+  // How long into a rush he threw himself at them. Zero while he still runs.
+  lungeAt: num(),
   // Each fighter is struck once by one attack.
   struck: members(fighters.size),
   // Half of his blood costs him his eye. After that he only knows what he hears.
