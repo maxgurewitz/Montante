@@ -190,7 +190,7 @@ function limb(rear: boolean, lower: boolean, side: number) {
     : rear ? blend(.09, ball(0, -.08, -.03, .150, .27, .19), ball(side * .03, -.12, .09, .125, .24, .13), rod(v(0, -.1, 0), v(0, -length, -.01), .135, .098))
       : blend(.08, ball(side * .02, -.06, -.02, .150, .25, .19), ball(0, -.17, .085, .115, .23, .12), rod(v(0, -.1, 0), v(0, -length, 0), .130, .112));
   carving.cover(solid, v(-.35, -length - .16, -.35), v(.35, .35, .40), .025, (p, n) => {
-    return { hide: lower ? "short" : "coat", shade: (lower ? .16 + .22 * smooth(-p.y, .1, .4) : .06) + .18 * smooth(n.z, .2, 1) + .2 * smooth(-side * n.x, .2, 1), hair: lower ? .085 + .05 * smooth(n.z, .2, .9) : .14,
+    return { hide: lower ? "short" : "coat", shade: (lower ? .34 + .22 * smooth(-p.y, .1, .4) : .06 + .26 * smooth(-p.y, .1, .4)) + .18 * smooth(n.z, .2, 1) + .2 * smooth(-side * n.x, .2, 1), hair: lower ? .085 + .05 * smooth(n.z, .2, .9) : .14,
         flow: v(0, -1, .30), silver: lower ? .05 : .14, thick: lower ? .7 : .85 };
   });
   return carving;

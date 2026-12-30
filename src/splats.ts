@@ -1543,6 +1543,10 @@ void main() {
       else hide=grizzlyHide(vec2(1.,1.),surface,localN,4.2);
       hidePigment=hide*baseColor*2.;
       lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+      // The sky catches the nap along the edge of every limb, and so sets the
+      // brown of the coat off from the brown of the ground.
+      float edge=1.-abs(dot(normalWorld,viewDirection));
+      lit+=(.055+.9*hidePigment)*daylight.ambient*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
       if(roughness<.70)lit+=daylight.direct*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
     }
   }
