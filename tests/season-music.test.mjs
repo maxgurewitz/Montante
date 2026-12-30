@@ -15,7 +15,7 @@ test("each recording outlasts its period, so its last notes ring into what follo
   }
 });
 test("the fixture has the four waves of every season", () => {
-  const used = [...source.matchAll(/theme\("[^"]+", "(\w+)"\)/g)].map(match => match[1]);
+  const used = [...source.slice(0, source.indexOf("bossThemes")).matchAll(/theme\("[^"]+", "(\w+)"\)/g)].map(match => match[1]);
   assert.equal(used.length, 16);
   assert.equal(new Set(used).size, 16);
   assert.deepEqual(used.filter(name => name in periods).sort(), themes.toSorted());
@@ -32,4 +32,14 @@ test("every theme can be left within its bars, and every ending is in its record
       before = cut;
     }
   }
+});
+test("three bosses have themes on trial, which the game itself does not reach for", () => {
+  const bosses = JSON.parse(readFileSync("src/ford/bosses/periods.json", "utf8"));
+  assert.deepEqual(Object.keys(bosses), ["oberek", "polonaise", "goral"]);
+  for (const [name, period] of Object.entries(bosses)) {
+    assert.ok(source.includes(`"${name}"`));
+    const rest = seconds(`src/ford/bosses/${name}.mp3`) - period;
+    assert.ok(rest > 2 && rest < 4.5, `${name} rings for ${rest.toFixed(2)} s`);
+  }
+  assert.doesNotMatch(readFileSync("src/ford.ts", "utf8"), /ford\/bosses/);
 });

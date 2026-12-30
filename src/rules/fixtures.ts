@@ -18,10 +18,6 @@ export interface Fixture {
   drill?: number;
   // The same encounter comes back at the same hour.
   repeats?: true;
-  // Strikes answer where the enemy is and which way the fighter is going.
-  answers?: true;
-  // The stab and the overhead cut are still tried out on their own.
-  straight?: true;
   // Who comes, and how many of them, is picked beside the picture. The same
   // fight then comes back each time it is won, without a gift from the keeper.
   picks?: true;
@@ -29,8 +25,8 @@ export interface Fixture {
   hair?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
-  // There it is only for the music that each of them brings.
-  music?: true;
+  // There it is only for the music, of the seasons or of the bosses.
+  music?: "seasons" | "bosses";
   stand?: readonly [x: number, z: number];
   // Only reached by its address.
   unlisted?: true;
@@ -40,11 +36,12 @@ export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
-  { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: true, ponds: true },
-  { id: "chimera", label: "Chimera boss", wave: 5, answers: true },
-  { id: "centipede", label: "The Contankerous Centipede", wave: 5, answers: true, stand: besideOak },
-  { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, answers: true, gifts: ["sanguine-amethyst"], stand: besideOak },
-  { id: "grizzly", label: "The Hungry Bear", wave: 15, answers: true, stand: besideOak },
+  { id: "season-music", label: "Music of the seasons", wave: 2, repeats: true, seasons: true, music: "seasons", ponds: true },
+  { id: "boss-music", label: "Music of the bosses", wave: 5, seasons: true, music: "bosses", picks: true },
+  { id: "chimera", label: "Chimera boss", wave: 5 },
+  { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
+  { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, gifts: ["sanguine-amethyst"], stand: besideOak },
+  { id: "grizzly", label: "The Hungry Bear", wave: 15, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
@@ -52,7 +49,7 @@ export const fixtures = [
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
-  { id: "answers", label: "Strikes that fit the moment", wave: 3, answers: true, straight: true, picks: true },
+  { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
   { id: "hair", label: "New hair on the enemies", wave: 3, picks: true, hair: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },

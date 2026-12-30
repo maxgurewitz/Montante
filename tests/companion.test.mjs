@@ -33,7 +33,8 @@ function lay(seed, gifts, plan = {}) {
 const inFight = () => r.living.enemies.count > 1;
 
 test("the gale gloves are spun in a crowd, kept up, and let go when it has thinned out", () => {
-  let spins = 0, seconds = 0, crowd = 0;
+  let spins = 0, seconds = 0, crowd = 0, crowds = 0;
+  const bossOut = () => r.chimeraLives() || r.cyclopsLives() || r.grizzlyLives() || r.living.crawlers.count > 0;
   for (const seed of [1, 2]) {
     const { mate, play } = lay(seed, ["gale-gloves"]);
     let was = false;
@@ -41,14 +42,15 @@ test("the gale gloves are spun in a crowd, kept up, and let go when it has thinn
       const is = r.Whirling.has(mate);
       if (is && !was) {
         spins++;
-        crowd += [...r.living.enemies].filter(e => r.Position.at(e).distanceTo(r.Position.at(mate)) < 4.5).length;
+        // A boss is worth a spin without anybody else.
+        if (!bossOut()) crowds++, crowd += [...r.living.enemies].filter(e => r.Position.at(e).distanceTo(r.Position.at(mate)) < 4.5).length;
       }
       if (is) seconds += 1 / 60;
       was = is;
     });
   }
   assert.ok(spins >= 4, spins + " spins");
-  assert.ok(crowd / spins >= 2, "there are enemies around when it starts");
+  assert.ok(crowds && crowd / crowds >= 2, "there are enemies around when it starts");
   assert.ok(seconds / spins > .9 && seconds / spins < 7, "about as long as it pays: " + seconds / spins);
 });
 

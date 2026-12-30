@@ -638,6 +638,7 @@ small {
 :is(#winter-tools, #fight-tools) :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
 #season-music { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem 1rem; padding:.3rem 0; }
 #theme-seasons, #theme-waves { flex:1 1 100%; display:grid; grid-template-columns:repeat(4,1fr); gap:.4rem; }
+#theme-seasons[hidden] { display:none; }
 #winter-tools #season-music button { min-width:0; min-height:40px; padding:.1rem .6rem; line-height:1.2; font-variant:small-caps; text-transform:none; }
 #winter-tools #season-music small { display:block; font:italic .85em/1.2 Georgia,serif; letter-spacing:0; text-transform:none; opacity:.85; }
 #winter-tools #season-music small:empty { display:none; }

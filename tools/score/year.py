@@ -16,12 +16,13 @@ from player import SR
 
 pieces = spring.pieces | autumn.pieces | winter.pieces
 
-if __name__ == "__main__":
+
+def write(pieces, folder, names=()):
     from game_cues import encode, render_links
 
-    output = Path("ford/year")
+    output = Path(folder)
     (output / "links").mkdir(parents=True, exist_ok=True)
-    for name in sys.argv[1:] or pieces:
+    for name in names or pieces:
         piece = pieces[name]
         mix, track, envelope, trim = piece.perform()
         length = round(piece.grid[-1], 2)
@@ -38,4 +39,9 @@ if __name__ == "__main__":
     (output / "periods.json").write_text(json.dumps(lengths, indent=2) + "\n")
     found = [(name, output / "links" / f"{name}.json") for name in pieces]
     rows = [f'  "{name}": [\n    ' + ",\n    ".join(map(json.dumps, json.loads(path.read_text()))) + "\n  ]" for name, path in found if path.exists()]
-    (output / "links.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")
+    if rows:
+        (output / "links.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")
+
+
+if __name__ == "__main__":
+    write(pieces, "ford/year", sys.argv[1:])

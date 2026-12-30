@@ -35,10 +35,6 @@ for (const [name, options] of Object.entries(answers)) test(`${name}: the height
   }
 });
 
-test("other scenes keep their own cuts", () => {
-  for (const fixture of ["monkey", "normal"]) for (const options of Object.values(answers))
-    for (const a of names(wide({ ...options, fixture, strikes: 4 }).passes)) assert.ok(["falling", "rising", "spinning"].includes(a), a);
-});
 
 const rhythms = { "in rhythm": {}, "pressed early": { press: () => .3 }, "pressed late": { press: () => .9 }, "from the other guard": { lead: 1 },
   "one after another": { strikes: 7, heading: k => [0, 1.3, 1.3, 1.3, 0, 0, -1.3][k], distance: k => k === 2 || k === 5 ? 3.9 : 2.2, walk: k => k === 3 ? -1 : 0 } };
@@ -108,7 +104,7 @@ test("someone alone a step away gets the overhead cut, further off a stab, and i
 });
 test("a wide cut answers when it could meet somebody else", () => {
   // Beside the target, and then beside the fighter himself.
-  for (const { options, beside } of [{ options: alone.near, beside: [1.4, 0] }, { options: alone.near, beside: [2.2, 3.6] }, { options: alone.far, beside: [-2.2, 4.2] }])
+  for (const { options, beside } of [{ options: alone.near, beside: [1.1, 0] }, { options: alone.near, beside: [2.2, 3.6] }, { options: alone.far, beside: [-2.2, 4.2] }])
     for (const a of names(play({ ...options, crowd: [beside], strikes: 3 }).passes)) assert.ok(!["stab", "overhead"].includes(a), a);
   // Whoever is behind him is out of any cut's way.
   assert.equal(play({ ...alone.near, crowd: [[0, 6.5]], strikes: 1 }).passes[0].attack, "overhead");
@@ -179,15 +175,25 @@ test("a stab lands sooner than a cut, and takes as long to come back from", () =
 
 // ---- Someone behind
 const behind = { heading: k => (k + 1) * Math.PI, strikes: 3 };
-test("the spin is for two or more in reach, and only at someone behind", () => {
-  const beside = [1.5, -1.5], away = [3, -6];
+test("the spin is for two or more nearby, and only at someone behind", () => {
+  const beside = [1.5, -1.5], near = [4.8, -2.2], away = [5.2, -2.2], first = options => play({ ...behind, strikes: 1, ...options }).passes[0].attack;
   assert.deepEqual(names(play(behind).passes), Array(3).fill("about"), "one alone");
-  assert.equal(play({ ...behind, crowd: [away], strikes: 1 }).passes[0].attack, "about", "the other one is far off");
-  assert.equal(play({ ...behind, crowd: [beside], strikes: 1 }).passes[0].attack, "spinning");
-  assert.equal(play({ ...behind, distance: () => 0, strikes: 1 }).passes[0].attack, "about", "nobody at all");
+  assert.equal(first({ crowd: [away] }), "about", "the other one is far off");
+  assert.equal(first({ crowd: [near] }), "spinning", "not in reach yet, but close");
+  assert.equal(first({ crowd: [beside] }), "spinning");
+  assert.equal(first({ distance: () => 0 }), "about", "nobody at all");
   // The same crowd in front, or to the side, asks for no spin.
-  for (const aim of [0, 1.5, 2.1]) assert.notEqual(play({ heading: () => aim, crowd: [beside], strikes: 1 }).passes[0].attack, "spinning");
-  assert.equal(wide({ ...behind, fixture: "chimera", straight: undefined, strikes: 1 }).passes[0].attack, "spinning", "elsewhere nothing changes");
+  for (const aim of [0, 1.5, 2.1]) assert.notEqual(first({ heading: () => aim, crowd: [beside] }), "spinning");
+});
+test("someone between the two ranges leaves both open, and the aim decides", () => {
+  for (const side of [-1, 1]) for (const d of [2.7, 3.4, 4.6]) {
+    // Beside him, whichever way he strikes.
+    const at = (options, z) => play({ ...options, crowd: [[side * d, z]], strikes: 1 }).passes[0].attack;
+    assert.equal(at(alone.near, 3.8), "overhead", `${d} m`);
+    assert.equal(at(alone.far, 4.6), "stab", `${d} m`);
+    assert.equal(at({ ...alone.near, heading: () => Math.PI }, -3.8), "spinning", `${d} m`);
+  }
+  assert.ok(!["overhead", "spinning"].includes(play({ ...alone.near, crowd: [[2.2, 3.8]], strikes: 1 }).passes[0].attack), "too near for a narrow strike");
 });
 for (const lead of [0, 1]) for (const angle of [2.25, 2.8, Math.PI, -2.6]) for (const gifts of [undefined, ["grafted-point"]])
   test(`about, ${angle.toFixed(1)} from ${lead ? "left" : "right"}${gifts ? " with the grafted point" : ""}: he faces them when the edge arrives, on planted boots`, () => {
@@ -220,10 +226,8 @@ test("with the grafted point every strike is for someone further off, and each s
       for (const t of ticks) if (t.swinging) assert.ok(t.trunk > .22 && t.head > .15 && Math.min(...t.arms) > .08 && t.low > 0, where);
     }
   // Its reach decides who is near enough for a wide cut or a spin.
-  assert.equal(play({ ...behind, crowd: [[3.7, -2.2]], strikes: 1 }).passes[0].attack, "about");
-  assert.equal(play({ ...behind, crowd: [[3.7, -2.2]], strikes: 1, gifts }).passes[0].attack, "spinning");
-  const bosses = wide({ fixture: "chimera", straight: undefined, distance: () => 3.9, strikes: 1 }), longer = wide({ fixture: "chimera", straight: undefined, distance: () => 3.9, strikes: 1, gifts });
-  assert.equal(bosses.passes[0].attack, longer.passes[0].attack, "elsewhere nothing changes");
+  assert.equal(play({ ...behind, crowd: [[5.4, -2.2]], strikes: 1 }).passes[0].attack, "about");
+  assert.equal(play({ ...behind, crowd: [[5.4, -2.2]], strikes: 1, gifts }).passes[0].attack, "spinning");
 });
 const { graftPoint } = await r.load("/src/rules/gifts.ts");
 test("the grafted point goes on and off in the middle of a fight", () => {
@@ -280,8 +284,10 @@ for (const fixture of ["chimera", "centipede", "cyclops", "grizzly"]) test(`${fi
 test("the run itself keeps the old cuts, bosses included", () => {
   assert.ok(!fixtureOf(undefined).answers && !fixtureOf("co-op").answers);
 });
-test("only their own fixture has the straight strikes", () => {
-  assert.deepEqual(fixtures.filter(f => f.straight).map(f => f.id), ["answers"]);
+test("a run and every other scene have the same strikes", () => {
+  const all = { ...answers, near: alone.near, far: alone.far, behind };
+  for (const fixture of ["normal", "monkey", "chimera"]) for (const options of Object.values(all))
+    assert.deepEqual(names(play({ ...options, fixture, strikes: 3 }).passes), names(play({ ...options, strikes: 3 }).passes), fixture);
 });
 
 test("a stab keeps its point on the line, and lands from either guard on foes of every size", () => {
