@@ -10,6 +10,7 @@ import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
+import type { SeasonMusic } from "./seasonMusic";
 import type { Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
 import type { Stage } from "./view/stage";
@@ -30,6 +31,9 @@ export class StudyTools {
   private readonly enemies = input("winter-enemies");
   private readonly turnSeason = button("season-turn");
   private readonly moment = input("season-moment");
+  private readonly position = input("theme-position");
+  // The themes of the seasons, once their fixture has asked for them.
+  private music?: SeasonMusic;
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   // How far from its usual hour a fixture plays.
@@ -79,6 +83,41 @@ export class StudyTools {
     lead.oninput = () => { this.showLead(); this.tell(); };
     this.showLead();
   }
+  // One button for each season. It brings the season along with its theme.
+  private async openMusic() {
+    if (!devFixtures || this.music) return;
+    const { SeasonMusic, themes } = await import("./seasonMusic"), music = this.music ??= new SeasonMusic();
+    if (el("themes").childElementCount) return;
+    el("themes").replaceChildren(...seasonNames.map(name => {
+      const play = document.createElement("button"), title = document.createElement("small");
+      play.type = "button";
+      play.dataset.theme = name;
+      title.textContent = themes[name].title;
+      play.append(name[0].toUpperCase() + name.slice(1), title);
+      play.onclick = () => {
+        play.blur();
+        if (music.playing === name) { music.stop(); return; }
+        if (this.season.value !== name) { this.season.value = name; this.applySeason(); }
+        this.listen(name);
+      };
+      return play;
+    }));
+    this.position.oninput = () => { if (music.playing) this.listen(music.playing, this.position.valueAsNumber); };
+    this.position.onpointerup = () => this.position.blur();
+    this.showMusic = () => {
+      const { playing, loading, time } = music, { volume } = this.stage.sound;
+      music.update(volume.music / 100 * volume.game / 100);
+      for (const play of el("themes").children as HTMLCollectionOf<HTMLElement>) play.setAttribute("aria-pressed", String(play.dataset.theme === playing));
+      this.position.disabled = !playing || loading;
+      if (playing) this.position.max = String(themes[playing].period);
+      if (document.activeElement !== this.position) this.position.value = String(time);
+      el("theme-seconds").textContent = loading ? "Loading…" : `${Math.floor(time)} s`;
+    };
+  }
+  private showMusic() {}
+  private listen(name: SeasonName, at = 0) {
+    this.music!.play(name, at).catch(error => { console.warn(error); el("theme-seconds").textContent = "Could not load"; });
+  }
   private get id(): string { return this.scene.id; }
   private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
@@ -106,7 +145,10 @@ export class StudyTools {
   // ---- What the player sees
   // Before a fixture is laid out, everything goes back to how it starts.
   reset(fixture: FixtureId | undefined) {
+    // Nobody disturbs the music until they are asked to.
+    if (this.id !== fixtureOf(fixture).id) this.enemies.checked = !fixtureOf(fixture).music;
     this.scene = fixtureOf(fixture);
+    if (this.scene.music) void this.openMusic(); else this.music?.stop();
     const { scene } = this;
     const start = waveHour(scene.wave), asked = devFixtures && scene.id && query.has("hour") ? Number(query.get("hour")) : start;
     this.hours = Number.isFinite(asked) ? asked - start : 0;
@@ -142,6 +184,7 @@ export class StudyTools {
   // The controls follow the change of season as it runs.
   showSeason() {
     if (!this.studied) return;
+    if (this.scene.music) this.showMusic();
     el("snow-choice").hidden = this.picked !== "winter";
     const { season, snow } = this.stage, { x, z } = this.show.mine.at, here = snow?.kindAt(x, z).label ?? "";
     if (this.region.textContent !== here) this.region.textContent = here;
@@ -157,6 +200,9 @@ export class StudyTools {
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);
+    game.toggleAttribute("data-music", !!this.scene.music);
+    el("season-music").hidden = !this.scene.music;
+    this.music?.pause(!playing);
     el("winter-tools").hidden = !(this.studied && playing);
   }
 }

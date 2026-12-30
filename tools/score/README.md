@@ -35,6 +35,19 @@ Before a boss the score goes straight from combat into low strings while the fai
 
 The three interludes last about 5.6 seconds each. The fourth act goes directly into the boss entrance. [phrasing.py](phrasing.py) handles the timing and articulation shared by the acts and the overture. Run the same recording commands below to regenerate both arrangements.
 
+## The Year
+
+[year.py](year.py) holds first-wave themes for three more seasons. They turn the same falling F–E–D figure into another scene each. These are on trial: they can be heard in the [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture, but the game doesn't play them yet, and they have no interludes or alternate endings.
+
+| Season | Movement | Musical gesture | Time before repeating |
+| --- | --- | --- | --- |
+| Spring | The Thaw | Two flutes trickle over plucked strings until the violins sing above running water, in D major that keeps slipping to minor | 36.71 s |
+| Summer | First Light | As in the game | 36.49 s |
+| Autumn | Dumka | A slow cello lament breaks into a dance and returns in the violins | 41.09 s |
+| Winter | Under Ice | A solo violin holds the figure nearly still over the harp, while a slow song moves in the cellos | 38.18 s |
+
+Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory. It writes the recordings into `ford/year` and prints their periods, which belong in [seasonMusic.ts](../../src/seasonMusic.ts).
+
 ## Editing
 
 - [score.py](score.py) contains the music in concert pitch. Bars start at zero, with six eighth notes to a bar. Each pair in `pulses` sets the tempo of the two dotted-quarter beats in that bar. The `inflections` table lengthens or shortens individual spans for the entire ensemble. A factor of 1.2 gives a note a fifth more time.

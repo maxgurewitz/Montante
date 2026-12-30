@@ -122,7 +122,7 @@ test("a quarter of all runs begin in each season, the year goes round in its ord
     if (wave % 5 === 0) assert.equal(seasonOf(seed, wave, true), next);
   }
   // The fixtures have open ground without a year, but for the study of the seasons.
-  assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons"]);
+  assert.deepEqual(fixtures.filter(f => f.seasons).map(f => f.id), ["seasons", "season-music"]);
   assert.ok(!fixtureOf(undefined).seasons);
 });
 

@@ -148,7 +148,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && !scene().offer) show.announce();
+    if (!scene().campaign && !scene().offer && !scene().music) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -359,7 +359,7 @@ function ui(next: Mode, restartMusic = false) {
     sound.score.pause();
     sound.score = undefined;
   }
-  el("music-setting").hidden = !playsScore();
+  el("music-setting").hidden = !playsScore() && !scene().music;
   syncMedia();
   study.open(playing);
   pointer.release();
