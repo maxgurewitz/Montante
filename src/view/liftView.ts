@@ -80,6 +80,8 @@ export class LiftView {
         continue;
       }
       if (!lift.root.parent) this.stage.scene.add(lift.root);
+      // It wants to be heard as soon as its collar is picked up.
+      if (lift.slots.some(({ id }) => id === "dog-collar")) this.stage.sound.expectHound();
       this.snowUnder(lift);
       lift.show(Lift, visit, moment.dt, collecting, behind(moment));
       if (lift !== this.own) continue;
