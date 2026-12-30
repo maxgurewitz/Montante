@@ -284,7 +284,7 @@ function head() {
     carving.tuft(at, normal, .10 + .14 * back, flow, .20, .16 + .40 * back);
   }
   skull.push(...orbitalSculpt(grizzlyEye, skull), ...nose());
-  sculptLionMouth(skull, mandible);
+  sculptLionMouth(skull, mandible, true);
   skull.push(...carving.splats);
   return { skull: splatGeometry(skull), jaw: splatGeometry(mandible) };
 }

@@ -2,6 +2,7 @@ import * as T from "three";
 import { cyclopsLimbs } from "./cyclopsBody";
 import { HeavyTrunk } from "./heavyTrunk";
 import { type CyclopsHair, hairPlaces } from "./cyclopsHair";
+import { GiantBones } from "./cyclopsBones";
 import { FallingSkull } from "./cyclopsSkull";
 import { cyclopsParts, cyclopsSkeleton } from "./cyclopsRig";
 import { CyclopsSculpt, navelAt, cyclopsHeights, nippleAt } from "./cyclopsSculpt";
@@ -32,6 +33,8 @@ export class Cyclops {
   private readonly apron: Heft;
   private readonly trunk: HeavyTrunk;
   private readonly skull: FallingSkull;
+  // The rest of his bones, once he has begun to come apart.
+  private readonly rest = new GiantBones();
   // How hard his skull hit the ground in this frame, if it did, and where.
   thud = 0;
   get skullAt() { return this.skull.at; }
@@ -120,8 +123,8 @@ export class Cyclops {
     this.root.updateMatrixWorld(true);
   }
   // Call this once he has taken his pose for a frame. `withered` runs from 0
-  // to 1 as his flesh goes, and leaves the skull.
-  dress(dt: number, { watch, blind = false, alive = true, withered = 0, strain = 0 }: { watch?: T.Vector3; blind?: boolean; alive?: boolean; withered?: number; strain?: number } = {}) {
+  // to 1 as his flesh goes, and leaves his bones. `dead` is how long ago he fell.
+  dress(dt: number, { watch, blind = false, alive = true, withered = 0, dead = 0, strain = 0 }: { watch?: T.Vector3; blind?: boolean; alive?: boolean; withered?: number; dead?: number; strain?: number } = {}) {
     const { model, parts } = this, { eye, head } = parts;
     for (const heft of [...this.fat, this.apron]) heft.update(dt);
     for (const { node, sways } of this.loose) {
@@ -154,8 +157,10 @@ export class Cyclops {
     model.eye.cyclopsSight.value.set(alive ? 1 : .25, blind ? 1 : 0);
     model.decay.value = withered;
     // Only bone still has a shadow once most of him is gone.
-    this.bones = withered < .6 ? model.bones : this.lasting;
-    parts.skull.visible = withered > 0;
+    const worn = model.boneDecay.value = this.rest.update(dead, withered > 0, head, parts.neck, this.skull.at, this.root.parent);
+    this.bones = withered < .6 ? model.bones : worn < .5 ? this.lasting : [];
+    parts.skull.visible = withered > 0 && worn < 1;
+    parts.tusks.visible = worn < 1;
     this.thud = this.skull.update(dt, withered > .45);
     model.bend();
     this.root.updateMatrixWorld(true);
@@ -176,6 +181,7 @@ export class Cyclops {
 
   dispose() {
     this.wounds.dispose();
+    this.rest.dispose();
     this.model.dispose();
   }
 }

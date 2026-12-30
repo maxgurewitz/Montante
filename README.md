@@ -6,6 +6,8 @@ A dark-fantasy survival game with a pulled-back, oblique third-person camera bui
 
 The year has four seasons of five waves each, and the fall of a boss ends one. The world’s seed says in which one a run begins, so a quarter of all runs begin in each. In spring both grasses are in flower, in mixed drifts after the fields of the Sierra Nevada, and a sword slam throws up the petals of the flowers under it. Summer is the land as it is laid out. Autumn is copper and olive, with thinner crowns and more haze. In winter the ground is under snow. The change spreads over the land from the fallen boss while the time of day stays as it was. The seasons change what you see and hear, never the rules. `?seed=180` begins in spring, `?seed=4003` in summer, `?seed=4000` in autumn and `?seed=4002` in winter.
 
+Choose **Encyclopedia** on the title screen or in the pause menu to read about items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. A link can lead to one entry: [the Gale gloves](https://maxgurewitz.github.io/Montante/?entry=gale-gloves).
+
 After death, choose **Play again?** to watch the blood fade overnight. The landscape changes around the clearing where the sword fell. At dawn the fighter walks back, reclaims the sword and meets the reward giver. If the next run begins in another season, that one spreads out from the sword overnight. Choose an item to begin wave one at full health. For a repeatable landscape, add `?seed=7189` to the game URL.
 
 Your run is saved in the browser every few seconds, and whenever you pause or leave. If you reload or close the page, it opens again at that very moment, stopped until you choose **Continue**. After an update of the game, or if that copy can't be used, the run continues from the start of the wave instead. Dying or starting a new game clears the save.
@@ -168,7 +170,7 @@ Cuts leave open wounds in the shell that stay with each ring through a split. Li
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
-In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. In a run he is the third boss: he walks up from far off, and leaps the rest of the way. You start with the sanguine amethyst there: the blow that blinds him feeds it, as a kill does.
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. In a run he is the third boss: he walks up from far off, and leaps the rest of the way. You start with the sanguine amethyst there: the blow that blinds him feeds it, as a kill does. His flesh withers and leaves his whole skeleton in the grass (`src/cyclopsBones.ts`), which turns to dust with his skull a few seconds later.
 
 - **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
 - **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
@@ -178,14 +180,14 @@ In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?
 
 His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
 
-Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
+Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
 
 It can use any of its six attacks from the start, and always does two others before it repeats one.
 
 - **Rake:** it follows a swipe of one hand with the other if you stay within reach.
 - **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
 - **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
-- **Slam:** it rises and comes down with both hands. Leap over the shock wave.
+- **Slam:** it slowly rises to its full height, holds its arms over you, and comes down with both hands. The long windup gives you time to run clear or to leap over the shock wave.
 - **Thrown voice:** it calls from one side while it circles to pounce from the other.
 - **Keening:** it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
 
@@ -220,8 +222,6 @@ In winter, picked under **Season** or opened [directly](https://maxgurewitz.gith
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
-
-Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. Enemies, and items that only have to be worn, show no controls. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
 
 ### Adding to the encyclopedia
 

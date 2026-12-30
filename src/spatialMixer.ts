@@ -3,7 +3,7 @@ import type { Object3D } from "three";
 
 export type SoundPoint = { x: number; z: number };
 export type Emitter = SoundPoint | Object3D;
-export interface SoundPlacement { follow?: Emitter; creature?: boolean }
+export interface SoundPlacement { follow?: Emitter; creature?: boolean; speech?: boolean }
 export type SoundGroup = "movement" | "combat" | "threat" | "ambient" | "voice";
 
 const groups: readonly SoundGroup[] = ["movement", "combat", "threat", "ambient", "voice"];
@@ -11,6 +11,8 @@ const groups: readonly SoundGroup[] = ["movement", "combat", "threat", "ambient"
 const limits = { movement: 8, combat: 18, threat: 12, ambient: 8, voice: 3 };
 const importance = { movement: 1, combat: 1.25, threat: 1.6, ambient: .8, voice: 2.1 };
 const voiceLimit = 24;
+// Words are never fainter than from here, in metres.
+const earshot = 11;
 
 interface Bus {
   meter: AnalyserNode;
@@ -25,6 +27,8 @@ interface Voice {
   filter: BiquadFilterNode;
   air?: CreatureAir;
   origin: Emitter;
+  // Words with a caption. Nothing may cut them off, and they carry further.
+  speech: boolean;
   group: SoundGroup;
   volume: number;
   panOffset: number;
@@ -77,8 +81,9 @@ export class SpatialMixer {
     at: SoundPoint, volume: number, rate: number, panOffset = 0, placement?: SoundPlacement) {
     const dx = at.x - this.listener.x, dz = at.z - this.listener.z;
     const distance = Math.hypot(dx, dz);
-    const level = volume * distanceGain(distance,this.windExposure(placement?.creature,dx,dz,distance),this.gust);
-    if (level < .006 || !this.makeRoom(group, level)) return;
+    const speech = !!placement?.speech;
+    const level = volume * distanceGain(speech ? Math.min(earshot,distance) : distance,this.windExposure(placement?.creature,dx,dz,distance),this.gust);
+    if (level < .006 || !this.makeRoom(group, level, speech)) return;
     const ctx = this.ctx;
     const source = ctx.createBufferSource(), gain = ctx.createGain();
     const pan = ctx.createStereoPanner(), filter = ctx.createBiquadFilter();
@@ -91,7 +96,7 @@ export class SpatialMixer {
     filter.connect(gain).connect(pan).connect(this.input(group));
     // Impacts often pass a scratch vector that is overwritten by the next collision.
     const origin = placement?.follow ?? (at === this.listener ? at : { x: at.x, z: at.z });
-    const voice = { source, gain, pan, filter, air, group, origin, volume, panOffset, level,
+    const voice = { source, gain, pan, filter, air, group, origin, speech, volume, panOffset, level,
       lastPan: 0, lastCutoff: 0, end: ctx.currentTime + duration/rate };
     const yaw = this.viewYaw();
     this.place(voice, dx, dz, distance, Math.cos(yaw), Math.sin(yaw), true);
@@ -104,24 +109,23 @@ export class SpatialMixer {
     return source;
   }
 
-  private makeRoom(group: SoundGroup, level: number) {
+  private makeRoom(group: SoundGroup, level: number, speech: boolean) {
     const now = this.ctx.currentTime;
     let count = 0, weakest: Voice | undefined, weakestInGroup: Voice | undefined;
     let lowest = Infinity, lowestInGroup = Infinity;
     for (const voice of this.voices.values()) {
+      if (voice.group === group) count++;
+      if (voice.speech) continue;
       const tail = Math.min(1, Math.max(0, (voice.end - now) / .16));
       const score = voice.level * importance[voice.group] * (.40 + .60*tail);
       if (score < lowest) { lowest = score; weakest = voice; }
-      if (voice.group === group) {
-        count++;
-        if (score < lowestInGroup) { lowestInGroup = score; weakestInGroup = voice; }
-      }
+      if (voice.group === group && score < lowestInGroup) { lowestInGroup = score; weakestInGroup = voice; }
     }
     if (count >= limits[group]) { weakest = weakestInGroup; lowest = lowestInGroup; }
     else if (this.voices.size < voiceLimit) return true;
     // A small margin keeps similar voices from repeatedly cutting into each other's attacks.
-    if (!weakest || level * importance[group] <= lowest * 1.10) return false;
-    this.stop(weakest.source);
+    if (!speech && (!weakest || level * importance[group] <= lowest * 1.10)) return false;
+    if (weakest) this.stop(weakest.source);
     return true;
   }
 
@@ -129,7 +133,7 @@ export class SpatialMixer {
     const now = this.ctx.currentTime;
     v.air?.place(distance,this.outdoors,now,initial);
     const exposure = this.windExposure(!!v.air,dx,dz,distance);
-    const level = v.volume * distanceGain(distance,exposure,this.gust);
+    const level = v.volume * distanceGain(v.speech ? Math.min(earshot,distance) : distance,exposure,this.gust);
     const pan = Math.max(-.9, Math.min(.9, .85*(dx*cos - dz*sin)/Math.max(2.5, distance) + v.panOffset));
     const airLoss = exposure ? 1.55+exposure*(.80+1.9*this.gust) : 1;
     const cutoff = Math.min(this.ctx.sampleRate*.46, 18000/((1 + (distance/10)**1.5)*airLoss));

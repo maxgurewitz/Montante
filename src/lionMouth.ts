@@ -105,7 +105,26 @@ function teeth(jaw:JawSurface,upper:boolean) {
   }
 }
 
-export function sculptLionMouth(skull:Splat[],mandible:Splat[]){
+// Shorter than the lion's, broad, thick and round at the end, with a pale coat
+// down the middle: a tongue that has said words. GRIZZLY_TONGUE moves it.
+function personTongue(jaw:JawSurface){
+  const spine=new T.CatmullRomCurve3([
+    v(.052,-.186,-.112),v(.082,-.206,-.180),v(.090,-.222,-.245),
+    v(.087,-.231,-.305),v(.076,-.236,-.355),v(.055,-.238,-.394),v(.030,-.239,-.410),v(.001,-.240,-.416),
+  ],false,"catmullrom",.45);
+  const edge=new T.Color(0x96474b),back=new T.Color(0x7e3a40),coat=new T.Color(0xb98a7e),tip=new T.Color(0xa9575b),under=new T.Color(0x8a3540);
+  jaw.sheet((u,t)=>{
+    const a=tau*u,e=spine.getPoint(t),s=Math.sin(a),across=Math.cos(a),x=e.x*across;
+    const thick=Math.sin(Math.PI*(.16+.84*t))**.42;
+    const groove=.0045*Math.exp(-((x/.013)**2))*Math.max(0,s)*smooth(t,.05,.25)*(1-smooth(t,.72,.92));
+    return v(x,e.y+.012+(s>0?.026:.015)*s*thick-groove,e.z);
+  },40,44,(u,t)=>{
+    const top=Math.max(0,Math.sin(tau*u)),middle=1-Math.abs(Math.cos(tau*u));
+    return Math.sin(tau*u)<0?under.clone():back.clone().lerp(edge,smooth(t,0,.35)).lerp(coat,.62*smooth(middle,.05,.7)*top*(1-smooth(t,.62,.95))).lerp(tip,smooth(t,.68,1));
+  },.49);
+}
+
+export function sculptLionMouth(skull:Splat[],mandible:Splat[],person=false){
   const top=new JawSurface(skull),bottom=new JawSurface(mandible);
   const upper=arcade(upperArc),lower=arcade(lowerArc);
   // Fill the underside of the muzzle to the dental arch. The roof recedes
@@ -181,7 +200,8 @@ export function sculptLionMouth(skull:Splat[],mandible:Splat[]){
     v(.041,-.180,-.103),v(.090,-.207,-.193),v(.090,-.231,-.271),
     v(.073,-.241,-.343),v(.045,-.248,-.392),v(.002,-.249,-.405),
   ]);
-  bottom.sheet((u,t)=>{
+  if(person) personTongue(bottom);
+  else bottom.sheet((u,t)=>{
     const a=tau*u,e=tongue.getPoint(t),s=Math.sin(a),x=e.x*Math.cos(a);
     const crest=s>0?.020:.010;
     const groove=.009*Math.exp(-((x/.012)**2))*Math.max(0,s)*Math.sin(Math.PI*t);
