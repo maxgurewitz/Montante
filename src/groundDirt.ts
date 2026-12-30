@@ -327,8 +327,13 @@ export class GroundDirt {
     for (let i = 0; i < 2; i++) {
       const dust = i === 0, drift = () => (Math.random() - .5) * .9;
       this.scatter(x + .2 * drift(), z + .2 * drift(), drift(), (dust ? .7 : 1.9 + 1.3 * Math.random()) * force, drift(),
-        dust ? .06 + .10 * force * Math.random() : .024 + .022 * Math.random(), Math.random(), dust ? 2 : 0);
+        dust ? .10 + .16 * force * Math.random() : .024 + .022 * Math.random(), Math.random(), dust ? 2 : 0);
     }
+  }
+  // Something light goes along with the air.
+  waft(x: number, z: number, vx: number, vz: number, force: number) {
+    const seed = Math.random(), dust = seed > .22;
+    this.scatter(x, z, vx, (dust ? .35 + .5 * seed : 1.1 + 4 * seed) * force, vz, (dust ? .09 + .13 * seed : .025 + .02 * Math.random()) * (.6 + .4 * force), seed, dust ? 2 : 0, 0);
   }
   bombBurst(center: T.Vector3, damageRadius: number, staggerRadius: number) {
     this.waveCrest(center, .4 * damageRadius, damageRadius);

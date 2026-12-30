@@ -127,6 +127,51 @@ test("the slam takes long enough that somebody beside it can run clear of the sh
   assert.ok(Object.entries(r.grizzlyProfiles).every(([attack, { wind }]) => attack === "slam" || wind < slam.wind));
 });
 
+// It draws breath from here, and the hands do nothing until it has stopped turning for `after` seconds.
+function keen(distance, after, hand) {
+  lay();
+  enter();
+  const f = r.fighterAt(0), before = r.healthOf(f);
+  provoke("keen", distance);
+  let struck;
+  play(5, [() => (r.grizzlyBreath()?.settled ?? -1) >= after ? hand() : r.idle()], () => {
+    if (state() === "strike" && struck === undefined && r.healthOf(f) < before) struck = mind("timer");
+    return state() === "rest";
+  });
+  return struck;
+}
+test("somebody who sees the scream coming can step out of its way, and nobody can stand in it", () => {
+  const still = [3, 6, 9, 12].map(distance => keen(distance, 0, r.idle));
+  assert.ok(still.every((t, i) => t > 0 && (!i || t > still[i - 1])), `it rolls out from its mouth: ${still}`);
+  for (const distance of [3, 5, 7, 9]) for (const x of [-1, 1]) assert.equal(keen(distance, .4, () => ({ ...r.idle(), x })), undefined, `${distance} m, ${x}`);
+  // Whoever takes off just as it arrives is untouched, as with any blow. In the air it finds them.
+  const leap = () => { let leapt = false; return () => { const acts = leapt ? [] : [{ k: "leap" }]; leapt = true; return { ...r.idle(), acts }; }; };
+  assert.ok(keen(6, .8, leap()), "it isn't a shock along the ground");
+  assert.equal(keen(6, 1.4, leap()), undefined);
+});
+test("it doesn't turn once its breath is caught", () => {
+  lay();
+  enter();
+  provoke("keen", 8);
+  const side = () => ({ ...r.idle(), x: .4 });
+  assert.ok(play(3, [side], () => r.grizzlyBreath().settled > 0));
+  const { yaw } = r.grizzlyBreath();
+  assert.notEqual(yaw, 0, "it followed them until then");
+  assert.ok(play(3, [side], () => { assert.ok(state() === "rest" || r.grizzlyBreath().yaw === yaw); return state() === "rest"; }));
+});
+test("a trunk keeps the scream off whoever stands behind it, and not off whoever stands before it", () => {
+  for (const [behind, safe] of [[1.3, true], [-1.3, false]]) {
+    lay();
+    enter();
+    const f = r.fighterAt(0), prey = r.Position.at(f), before = r.healthOf(f), oak = [...r.wood.standing(prey)].sort((a, b) => a.position.distanceTo(prey) - b.position.distanceTo(prey))[0].position;
+    // The bear stands to the south of the oak.
+    prey.set(oak.x, 0, oak.z - behind);
+    provoke("keen", 7);
+    play(5, [], () => state() === "rest");
+    assert.equal(r.healthOf(f) === before, safe, `${behind} m behind it`);
+  }
+});
+
 test("the ground gives where the slam will fall, long before it does, and the shock ends at its rim", () => {
   for (const [away, sideways] of [[3, 0], [6, 0], [9, 0]]) for (const inside of [true, false]) {
     lay();
