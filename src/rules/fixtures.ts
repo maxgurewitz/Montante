@@ -36,6 +36,7 @@ export const fixtures = [
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
+  { id: "encyclopedia", label: "Encyclopedia", wave: 1, stand: [9, 9] },
 ] as const satisfies readonly Fixture[];
 export type FixtureId = typeof fixtures[number]["id"];
 export const fixtureIds = fixtures.map(f => f.id);

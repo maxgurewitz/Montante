@@ -153,6 +153,7 @@ function startRun(next: FixtureId | undefined) {
 function nameInAddress(id: FixtureId | undefined) {
   const url = new URL(location.href), { searchParams: asks } = url;
   asks.delete("boss");
+  asks.delete("entry");
   if (id) asks.set("fixture", id); else asks.delete("fixture");
   if (id !== "co-op") asks.delete("join");
   history.replaceState(history.state, "", url);
