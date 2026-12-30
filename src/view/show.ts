@@ -283,7 +283,7 @@ export class Show implements Screen {
     giftDropped: () => {},
     giftTaken: (who, gift) => {
       if (gift === "wheellock") this.stage.sound.prepareWheellock();
-      if (gift === "dog-collar") this.stage.sound.hound("yip", Hound.at.at(who));
+      if (gift === "dog-collar") this.stage.sound.hound("yap", Hound.at.at(who));
       if (this.isMine(who)) this.lifts.describe(gift);
     },
 
