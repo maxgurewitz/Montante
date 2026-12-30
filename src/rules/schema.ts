@@ -112,6 +112,9 @@ export const BossStory = component("BossStory", group({
 // The kinds of enemy still to come before the bag is filled again.
 export const SpawnBag = component("SpawnBag", group({ forms: list({ form: tiny() }, 48) }), arenas);
 
+// How long a boss still stays open after its attack.
+export const Exposed = component("Exposed", group({ left: num(), striking: flag() }), across(crawlers, chimeras));
+
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
   fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
@@ -187,8 +190,6 @@ export const Sword = component("Sword", group({
   spinStart: num(), spinTravel: num(), entry: vec2(), lunge: vec2(), slamImpact: flag(), live: flag(),
   // The gesture that began this stroke may still steer it.
   owned: flag(),
-  // Which form the next answer takes.
-  variant: flag(),
 }), fighters);
 export const Swinging = component("Swinging", group({
   phase: num(), returnOnCatch: flag(), unwinding: flag(), leaving: flag(), rebound: flag(),

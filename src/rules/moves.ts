@@ -1,18 +1,15 @@
-import { cyclopsAimPoint } from "./cyclops";
 import { MathUtils, Vector2, Vector3 } from "three";
 import { greatsword } from "../greatsword";
 import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeiling, slamDamage } from "../leapArc";
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, linkWheel, type Situation, steerWheel, wheelDriving, wheelSpinning } from "../wheelingStroke";
+import { beginWheel, linkWheel, steerWheel, wheelDriving } from "../wheelingStroke";
+import { bossAimPoint, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
-import { centipedeAimPoint } from "./centipede";
-import { chimeraAimPoint } from "./chimeraWounds";
 import { grizzlyHolds, struggle } from "./grizzly";
-import { grizzlyAimPoint } from "./grizzlyWounds";
 import { fx } from "./effects";
 import { finishWounds } from "./enemies";
 import { isOffBalance, isUnwinding, nextStrike, owns, rigOf, setSwing, steady, swingOf } from "./fighter";
@@ -185,39 +182,14 @@ export function startRedirect(f: Entity, toward: number, heldTurn = 0) {
   setStrikeHeading(f, toward);
   Sword.spinTravel[f] = 0;
 }
-// ---- Strikes that answer the moment
-// The player says where. What lies there, and which way the fighter is going,
-// say how.
-// A plain cut is sure of what is nearer than this, and a driving step makes
-// up for the rest.
-const sureReach = 3.4, longestStep = 1.5, contactIn = .6;
-// How far the nearest enemy along the aim will be when the edge gets there.
-function gapTo(f: Entity, toward: number) {
-  const at = Position.at(f), velocity = Runner.velocity.at(f);
-  let nearest = Infinity;
-  for (const e of living.enemies) {
-    const x = Position.x[e] - at.x, z = Position.z[e] - at.z, distance = Math.hypot(x, z);
-    if (distance < nearest && Math.abs(turnTo(toward, heading(x, z))) < .45) nearest = distance;
-  }
-  return nearest - contactIn * Math.max(0, velocity.x * -Math.sin(toward) + velocity.y * -Math.cos(toward));
-}
-function situationOf(f: Entity, toward: number): Situation {
-  if (!Study.answers[arena]) return "plain";
-  const velocity = Runner.velocity.at(f), speed = velocity.length();
-  if (speed > 1 && -Math.sin(toward) * velocity.x - Math.cos(toward) * velocity.y < -.4 * speed) return "yielding";
-  const gap = gapTo(f, toward);
-  if (gap > sureReach && gap < sureReach + longestStep) return "far";
-  return Math.abs(turnTo(swingOf(f) >= 0 ? Wheeling.inputFacing[f] : Facing.yaw[f], toward)) > 1 ? "across" : "plain";
-}
 export function weighUp(f: Entity, toward: number) {
-  Wheeling.situation.set(f, situationOf(f, toward));
-  Wheeling.variant[f] = Sword.variant[f];
+  const { situation, high } = readMoment(f, swingOf(f) >= 0 ? Wheeling.inputFacing[f] : Facing.yaw[f], toward);
+  Wheeling.situation.set(f, situation);
+  Wheeling.high[f] = Number(high);
 }
-// This strike is under way. The next answer takes the other form.
+// This strike is under way.
 export function committed(f: Entity) {
-  if (Wheeling.situation.of(f) === "plain" || wheelSpinning(Wheeling, f)) return;
-  Sword.variant[f] = 1 - Sword.variant[f];
-  if (wheelDriving(Wheeling, f)) Footwork.steps.lunge[f] = clamp(gapTo(f, Wheeling.inputHeading[f]) - sureReach + .4, .6, longestStep);
+  if (wheelDriving(Wheeling, f)) Footwork.steps.lunge[f] = stepNeeded(f, Wheeling.inputHeading[f]);
 }
 function redirectStrike(f: Entity, toward: number | undefined) {
   const redirect = Redirecting.has(f), swing = swingOf(f);
@@ -295,7 +267,7 @@ export function beginBladePass(f: Entity) {
 function nearestTarget(f: Entity) {
   const at = Position.at(f), inReach = (p: Vector3) => withinArmReach(f, p);
   let best = 3.6 + (rigOf(f).bladeTip.position.y - greatsword.tip), toward = Facing.yaw[f];
-  const target = chimeraAimPoint(at, best, inReach) ?? centipedeAimPoint(at, best, inReach) ?? cyclopsAimPoint(at, best, inReach) ?? grizzlyAimPoint(at, best, inReach);
+  const target = bossAimPoint(at, best, inReach);
   if (target) {
     best = at.distanceTo(target);
     toward = heading(target.x - at.x, target.z - at.z);
