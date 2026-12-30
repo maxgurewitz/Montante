@@ -75,7 +75,7 @@ async function film(page, id, seed) {
   const file = name => resolve(folder, id + name), part = file(".part.mp4");
   const ffmpeg = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", String(fps), "-i", "-",
     "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", part], { stdio: ["pipe", "inherit", "inherit"] });
-  const closed = once(ffmpeg, "close"), rows = [], images = [];
+  const began = Date.now(), closed = once(ffmpeg, "close"), rows = [], images = [];
   await page.evaluate(([id, seed]) => window.perform(id, "desktop", seed), [id, seed]);
   for (;;) {
     const next = await page.evaluate(() => window.performance_.picture());
@@ -94,7 +94,7 @@ async function film(page, id, seed) {
   renameSync(part, file(".mp4"));
   writeFileSync(file(".jpg"), images[Math.floor(images.length * .45)]);
   writeFileSync(file(".json"), JSON.stringify({ id, source: sourceStamp(), scene: sceneStamp(id), fps, rows }));
-  console.log(`${id}: ${rows.length} pictures`);
+  console.log(`${id}: ${rows.length} pictures in ${((Date.now() - began) / 1000).toFixed(0)} s`);
 }
 
 const unknown = ids.filter(id => !sceneIds().includes(id));
@@ -104,6 +104,10 @@ const server = await serve(theater + (check ? blind : "")), browser = await laun
 let failed = 0;
 try {
   const { page, errors } = await Game.open(browser, server.url + "?fixture=encyclopedia", { width, height, patience: 300000 });
+  console.log(await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2"), info = gl?.getExtension("WEBGL_debug_renderer_info");
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "unknown graphics";
+  }));
   // The first step after loading is a long one.
   await page.evaluate(() => { window.qaDraw(false); window.qaStep(0); });
   for (const id of ids) try {

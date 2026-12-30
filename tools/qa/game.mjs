@@ -55,7 +55,9 @@ export async function serve(extra = "") {
 
 export async function launch() {
   return chromium.launch({ ...(chrome ? { executablePath: chrome } : { channel: "chrome" }),
-    args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--mute-audio"] });
+    // A Mac has a graphics card even among GitHub's machines. The others draw in software.
+    args: ["--no-sandbox", ...(process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]),
+      "--ignore-gpu-blocklist", "--mute-audio"] });
 }
 
 // Runs in the page before the game loads.
