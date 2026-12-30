@@ -1,7 +1,7 @@
 import { bakedBytes, horizonShader, horizonSize } from "./lightingBake";
 import type { Clearing } from "./worldSeed";
 import { shadowReceiver } from "./shadowReceiver";
-import { year, yearShader } from "./season";
+import { yearShader, yearUniforms } from "./season";
 import * as T from "three";
 import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -239,6 +239,7 @@ vec2 reliefGradient(float height,vec2 pos) {
 #endif
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
+  yearAt(pos,0.);
   vec4 field=texture2D(groundCover,(pos+.5)/${span}.);
   GroundUV uv;
   uv.bed=pos/bedPeriod+field.b*vec2(.19,-.13);
@@ -409,9 +410,9 @@ export function groundSurface(seed: number, fairyPosition=new T.Vector3(0,-1000,
   // Understory holds the sun and the sky that reach the soil between them.
   const undergrowth=new T.Vector2(), understory=new T.Vector2(1,1);
   const material = new T.MeshBasicMaterial();
-  material.customProgramCacheKey = () => "ground-relief-v8";
+  material.customProgramCacheKey = () => "ground-relief-v9";
   material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,lampUniforms,{yearLook:year.look,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
+    Object.assign(shader.uniforms,lampUniforms,{...yearUniforms,undergrowth:{value:undergrowth},understory:{value:understory},daylight:dayNight.uniform,
       liftOpening:{value:hatch},fairyPosition:{value:fairyPosition},fairies:fairyLight,
       groundCover:{value:cover.texture},groundPatches:{value:detail.patches},groundBed:{value:detail.bed},
       soilHorizon:{value:horizons[0]},turfHorizon:{value:horizons[1]},shaleHorizon:{value:horizons[2]},

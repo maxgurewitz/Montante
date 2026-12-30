@@ -1,4 +1,5 @@
-import { houndHz, houndNoise, houndTakes, type HoundNoise } from "./houndVoice";
+import houndURL from "./hound-voice.mp3?url";
+import houndClips from "./hound-voice.json";
 import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
@@ -98,16 +99,15 @@ export class VoiceDeck {
     return (key+chosen) as Clip;
   }
 }
+export type HoundNoise=keyof typeof houndClips;
+// The takes are all about as loud. A bark is not a snore, though.
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
-  bark:{gain:.56,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.40,group:"combat"},whine:{gain:.25,group:"combat"},
-  boof:{gain:.42,group:"combat"},talk:{gain:.36,group:"combat"},grumble:{gain:.34,group:"movement"},groan:{gain:.28,group:"movement"},
-  snore:{gain:.22,group:"movement"},snort:{gain:.20,group:"movement"},lick:{gain:.12,group:"movement"},
-  howl:{gain:.42,group:"combat"},yawn:{gain:.30,group:"combat"},pant:{gain:.13,group:"movement"},sniff:{gain:.17,group:"movement"},
-  sigh:{gain:.20,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
-  claw:{gain:.16,group:"movement"},pad:{gain:.17,group:"movement"},
+  bark:{gain:.88,group:"combat"},yap:{gain:.80,group:"combat"},boof:{gain:.75,group:"combat"},growl:{gain:.72,group:"combat"},
+  whine:{gain:.62,group:"combat"},talk:{gain:.66,group:"combat"},yawn:{gain:.62,group:"combat"},grumble:{gain:.55,group:"movement"},
+  groan:{gain:.45,group:"movement"},snore:{gain:.34,group:"movement"},claw:{gain:.42,group:"movement"},
 };
-// How much of its nails and of its soles is heard on each ground.
-const pawGround={rock:{claw:1,pad:.55},dirt:{claw:.50,pad:1},grass:{claw:.30,pad:.70}} as const;
+// Its nails click on rock. Earth takes the edge off them and grass most of the rest.
+const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -246,6 +246,10 @@ export class GameSound {
     if(this.pondFoley && !this.pondBank && !this.loadingPond){
       this.loadingPond=this.decode(this.pondFoley.url).then(bank=>{this.pondBank=bank;})
         .catch(()=>{}).finally(()=>{this.loadingPond=undefined;});
+    }
+    if(this.hasHound && !this.houndBank && !this.loadingHound){
+      this.loadingHound=this.decode(houndURL).then(bank=>{this.houndBank=bank;})
+        .catch(()=>{}).finally(()=>{this.loadingHound=undefined;});
     }
     if(this.snowDepth && !this.snowBank && !this.loadingSnow){
       this.loadingSnow=this.decode(snowURL).then(bank=>{this.snowBank=bank;})
@@ -983,38 +987,36 @@ export class GameSound {
     this.play("movement","groundSlam",at,.34*weight,1.12);
     this.contact("movement",impacts,at,.42*weight,.66);
   }
-  private readonly houndNoises=new Map<string,AudioBuffer>();
+  private houndBank?:AudioBuffer;
+  private loadingHound?:Promise<void>;
+  private hasHound=false;
   private readonly houndTake=new Map<HoundNoise,number>();
-  // Whatever the dog has to say, in one of two ways.
-  hound(noise:HoundNoise,at:Point,level=1) {
-    const ctx=this.context;
-    if(!this.active || this.muted || ctx?.state!=="running" || !this.mixer)return;
+  // Once there is a dog, or one is on offer.
+  expectHound(){
+    if(this.hasHound)return;
+    this.hasHound=true;
+    this.prepare();
+  }
+  hound(noise:HoundNoise,at:Point,level=1,rate=1) {
+    this.expectHound();
+    if(!this.active || this.muted || !this.houndBank || this.context?.state!=="running")return;
     // Never the same take twice running.
-    const last=this.houndTake.get(noise), takes=houndTakes[noise];
-    const variant=((last ?? -1)+1+Math.floor(Math.random()*(last===undefined ? takes : takes-1)))%takes, key=noise+variant;
-    this.houndTake.set(noise,variant);
-    let buffer=this.houndNoises.get(key);
-    if(!buffer){
-      const data=houndNoise(noise,variant);
-      buffer=ctx.createBuffer(1,data.length,houndHz);
-      buffer.copyToChannel(data,0);
-      this.houndNoises.set(key,buffer);
-    }
-    const {gain,group}=houndLevels[noise];
-    this.mixer.play(group,buffer,0,buffer.duration,at,gain*level,.95+.1*Math.random());
+    const takes=houndClips[noise], last=this.houndTake.get(noise);
+    const take=last===undefined ? Math.floor(Math.random()*takes.length) : (last+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
+    this.houndTake.set(noise,take);
+    const [start,duration]=takes[take], {gain,group}=houndLevels[noise];
+    this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(.96+.08*Math.random()));
   }
   // One small foot comes down. The front feet carry more of a dog.
   paw(at:Point,front:boolean,pace:number) {
     if(!this.active || this.muted)return;
-    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, voices=snowVoices(depth), ground=depth ? voices.ground : 1;
+    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
     const weight=(front ? 1 : .74)*(.55+.45*Math.min(1,pace/7))*(.82+.36*Math.random());
-    let claw=ice ? 1.1 : 0, pad=ice ? .4 : 0;
-    for(const surface of surfaces){claw+=this.mix[surface]*pawGround[surface].claw;pad+=this.mix[surface]*pawGround[surface].pad;}
-    if(claw*ground>.08)this.hound("claw",at,weight*claw*ground);
-    if(pad*ground>.08)this.hound("pad",at,weight*pad*ground);
-    // Grass and grit of its own weight: the boots' recordings, small and quick.
     const under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
-    if(front && ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,.075*weight*ground,1.75+.25*Math.random());
+    const {click,rate}=ice ? {click:1.1,rate:1.05} : pawGround[under];
+    if(click*ground>.08)this.hound("claw",at,weight*click*ground,rate);
+    // Its soles are the boots' recordings, small and quick.
+    if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .11 : .07)*weight*ground,1.7+.3*Math.random());
     if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
   }
   houndBite(at:Point) {this.play("combat","bite",at,.52,1.32);}
