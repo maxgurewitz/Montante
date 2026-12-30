@@ -8,6 +8,7 @@ import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
 import { nextWave } from "./rules/waves";
+import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { Cameraman } from "./view/cameraman";
 import type { Show } from "./view/show";
@@ -23,6 +24,7 @@ export const query = new URLSearchParams(location.search);
 export class StudyTools {
   private scene: Fixture = fixtureOf(undefined);
   private readonly time = input("winter-time");
+  private readonly season = el("season") as HTMLSelectElement;
   private readonly snowfall = el("snowfall") as HTMLSelectElement;
   private readonly region = el("snow-region");
   private readonly enemies = input("winter-enemies");
@@ -39,6 +41,8 @@ export class StudyTools {
     const { wheel, lead } = this;
     const on = (node: HTMLElement, act: () => void) => { node.onclick = () => { node.blur(); act(); }; };
     this.time.oninput = () => this.applyTime();
+    this.season.replaceChildren(...seasonNames.map(name => new Option(name[0].toUpperCase() + name.slice(1), name)));
+    this.season.onchange = () => { this.season.blur(); this.applySeason(); };
     this.snowfall.replaceChildren(new Option("By region", ""), ...snowfalls.map(({ label }, i) => new Option(label, String(i))));
     this.snowfall.onchange = () => { this.snowfall.blur(); this.applySnow(); };
     // The keys belong to the fighter again as soon as a slider is let go.
@@ -55,7 +59,7 @@ export class StudyTools {
     // and the button lets it run on.
     on(this.turnSeason, () => {
       const { season } = stage;
-      if (season.held) season.held = false; else stage.turnSeason(show.mine.at);
+      if (season.held) season.held = false; else this.turn();
     });
     const cost = button("frame-cost"), costs = el("frame-costs");
     on(cost, () => {
@@ -65,7 +69,7 @@ export class StudyTools {
     });
     this.moment.oninput = () => {
       const { season } = stage, seconds = this.moment.valueAsNumber;
-      if (!season.seconds) stage.turnSeason(show.mine.at);
+      if (!season.seconds) this.turn();
       season.hold(seconds);
     };
     for (const slider of [this.time, this.moment]) slider.onpointerup = () => slider.blur();
@@ -80,14 +84,16 @@ export class StudyTools {
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
   // footwork and the swings are those of the published game.
   private get canCompareStyles() { return devFixtures && !this.scene.campaign; }
-  private get snowy() { return !!this.scene.winter; }
+  private get studied() { return !!this.scene.seasons; }
+  // Does the study begin in winter? The address can ask for a season.
+  get wintry() { return this.studied && this.season.value === "winter"; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
-  hour(wave: number, progress?: number) { return (this.snowy ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
+  hour(wave: number, progress?: number) { return (this.studied ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.snowy && !this.enemies.checked };
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -108,9 +114,26 @@ export class StudyTools {
     this.time.value = String(Math.round(dayNight.hour * 60) % 1440);
     this.snowfall.value = "";
     this.showTime();
+    const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
+    this.season.value = begins;
+    this.stage.wear(this.dressed, true);
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
+  }
+  // Winter lies over the ordinary look of the land.
+  private get dressed(): SeasonName | undefined { return this.studied && !this.wintry ? this.season.value as SeasonName : undefined; }
+  private applySeason() {
+    const { stage } = this;
+    if (stage.season.wintry !== this.wintry || stage.season.running) { stage.season.reset(this.wintry); stage.snow.clear(); }
+    stage.wear(this.dressed);
+  }
+  // Winter goes into spring, and comes over whatever is there.
+  private turn() {
+    const { stage, show } = this;
+    stage.turnSeason(show.mine.at);
+    this.season.value = stage.season.wintry ? "winter" : "spring";
+    if (stage.season.wintry) stage.season.look(undefined); else stage.wear("spring");
   }
   private showTime() {
     const minutes = this.time.valueAsNumber;
@@ -126,7 +149,8 @@ export class StudyTools {
   }
   // The controls follow the change of season as it runs.
   showSeason() {
-    if (!this.snowy) return;
+    if (!this.studied) return;
+    el("snow-choice").hidden = !this.wintry;
     const { season, snow } = this.stage, { x, z } = this.show.mine.at, here = snow?.kindAt(x, z).label ?? "";
     if (this.region.textContent !== here) this.region.textContent = here;
     const seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.wintry ? "End winter" : "Bring winter";
@@ -140,7 +164,7 @@ export class StudyTools {
   open(playing: boolean) {
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
-    game.toggleAttribute("data-winter", this.snowy && playing);
-    el("winter-tools").hidden = !(this.snowy && playing);
+    game.toggleAttribute("data-winter", this.studied && playing);
+    el("winter-tools").hidden = !(this.studied && playing);
   }
 }

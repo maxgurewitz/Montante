@@ -7,7 +7,7 @@ import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
 import { tilePainter } from "./paint";
-import { seasonShader, snowLies, turnAge, winter } from "./season";
+import { seasonShader, snowLies, turnAge, winter, year, yearShader } from "./season";
 import { mapSpan, type SnowMap } from "./snow";
 import type { ReturnSite } from "./worldSeed";
 import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
@@ -160,6 +160,7 @@ ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
 ${seasonShader}
+${yearShader}
 uniform sampler2D atlas,eddies,bedRelief,field,reflections,snowMap,iceCracks;
 uniform vec2 mapCenter;
 uniform vec2 center;
@@ -229,7 +230,7 @@ void main(){
   vec2 p=shadowWorld.xz;
   vec2 basin=texture2D(atlas,shore).rg;
   vec4 sediment=texture2D(eddies,p/3.6);
-  float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b;
+  float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b+.016*yearLook.x;
   if(edge<-.006)discard;
   float depth=basin.g;
   vec3 grown=vec3(0.);
@@ -251,7 +252,7 @@ void main(){
   vec2 a=texture2D(atlas,(p-breeze*3.5)/5.3).ba-.5;
   vec2 b=texture2D(atlas,(p.yx+vec2(.13,-.21)*now)/2.18).ab-.5;
   float gust=.5+.5*sin(dot(p,vec2(.71,-.38))-1.81*now+.74*sin(.87*p.y+.53*now));
-  vec2 wind=(a+.46*b)*(.066+.164*gust);
+  vec2 wind=(a+.46*b)*(.066+.164*gust)*(1.-.45*yearLook.y);
   vec2 uv=(p-center)/${waterSpan}.;
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
@@ -282,7 +283,10 @@ void main(){
   bed=mix(bed*(.47+.53*shade.r),rock,smoothstep(.025,.16,detail.r));
   vec3 leaf=mix(vec3(.006,.013,.004),vec3(.094,.127,.039),detail.g);
   bed=mix(bed*(.62+.38*shade.g),leaf,smoothstep(.018,.18,detail.g));
+  bed*=1.+.35*yearLook.x;
   vec3 color=bed*light*(.85+.34*(flicker+curl.a));
+  // Still, warm water turns green, more where it is deep.
+  color=mix(color,vec3(.026,.062,.020)*light,yearLook.y*(.22+.40*depth)*(.7+.6*sediment.g));
   color=mix(color,sky,.026+.037*depth+.78*pow(grazing,3.4));
   if(mirror){
     vec2 q=screen.xy/screen.w*.5+.5;
@@ -421,7 +425,7 @@ export class Ponds {
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
         bedRelief:{value:this.bed},fairies:fairyLight,now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false},
-        snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:cracks.target.texture},mapCenter:{value:new T.Vector2()}},
+        yearLook:year.look,snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:cracks.target.texture},mapCenter:{value:new T.Vector2()}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
     this.mesh=new T.InstancedMesh(geometry,material,25);

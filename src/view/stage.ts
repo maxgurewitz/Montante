@@ -2,6 +2,7 @@ import * as T from "three";
 import { AirWake } from "../airWake";
 import { Atmosphere } from "../atmosphere";
 import type { BloodSpill } from "../blood";
+import { Petals, type Flower } from "../blossoms";
 import { gameplayFar } from "../bossCamera";
 import { addWorldLighting, dayNight } from "../dayNight";
 import { fairyLight } from "../fairyLight";
@@ -14,7 +15,7 @@ import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
 import type { BloodPigment } from "../enemyWounds";
-import { SeasonTurn, snowLies, snowTop } from "../season";
+import { SeasonTurn, snowLies, snowTop, type SeasonName } from "../season";
 import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
@@ -128,6 +129,7 @@ export class Stage {
         this.meadow = grass ? new Meadow(ground, seed, shadows) : undefined;
         if (this.meadow) scene.add(this.meadow.root);
       }
+      this.dressGrass();
       this.sound.setMeadow(!!this.meadow);
       this.snow.settle(seed, this.ponds?.layout, this.snowfall);
       this.ponds?.ice(this.snow.map);
@@ -139,6 +141,36 @@ export class Stage {
     this.footprints.reset();
     this.snow.clear();
     this.season.reset(snowy);
+  }
+
+  // The look of one season, or of the ordinary game. Only the study of the
+  // seasons asks for it as yet.
+  private petals?: Petals;
+  private worn?: SeasonName;
+  wear(name: SeasonName | undefined, now = false) {
+    this.worn = name;
+    this.season.look(name, now);
+    this.dressGrass();
+    if (name === "spring" && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
+    this.follow(0, now);
+  }
+  private dressGrass() {
+    const { worn } = this, flowers = worn === "spring";
+    this.lawn?.grid.wear({ lush: worn === "summer" ? 1 : flowers ? .5 : 0, flowers });
+    this.meadow?.grid.wear(flowers);
+  }
+  // The light follows the look while it changes.
+  follow(dt: number, now = false) {
+    if (this.season.blend(dt) || now) { dayNight.setHour(dayNight.hour); this.syncLighting(); }
+    this.petals?.update(this.clock);
+  }
+  // Something heavy comes down on flowers and throws their petals up.
+  shed(at: T.Vector3, radius: number, force: number) {
+    if (this.worn !== "spring" || !this.petals) return;
+    const flowers: Flower[] = [];
+    this.lawn?.grid.strip(at, radius, flowers);
+    if (this.meadow?.root.visible) this.meadow.grid.strip(at, radius, flowers);
+    this.petals.burst(at, flowers, force, this.clock);
   }
 
   // One of `snowfalls` for all of the land, or none to give each its regions.
@@ -227,6 +259,7 @@ export class Stage {
     const force = kind === "land" ? 1.55 : kind === "push" ? 1.1 : .56 + .25 * Math.min(1, pace / 6);
     const wet = !!this.ponds?.impact(point, force, kind === "land" ? .88 : .5, Math.sin(yaw), Math.cos(yaw));
     if (wet) this.sound.splash(point, force);
+    if (kind === "land") this.shed(point, 2.4, 1.35);
     this.press(point, -Math.sin(yaw) * pace, -Math.cos(yaw) * pace, kind === "land" ? 1.5 : .85, 1.18);
     return wet;
   }

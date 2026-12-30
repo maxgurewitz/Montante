@@ -409,6 +409,7 @@ export class FighterView {
   slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {
     const { stage, clock } = this, { ponds, sound, footprints } = stage;
     footprints.slam(tip, this.tip, clock, radius);
+    stage.shed(at, Math.max(1.6, radius), 1);
     stage.press(at, 0, 0, Math.max(1.6, radius), 1.24);
     if (ponds?.impact(at, 1.78, .85 + .12 * reach)) sound.splash(at, 1.6);
     this.dirt.slam(at, reach);
@@ -439,6 +440,7 @@ export class FighterView {
     this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
     this.stage.dent(at, .45 * radius, 1);
+    this.stage.shed(at, .7 * radius, 1.2);
     sound.burstBomb(at);
   }
   // Where returning blood flies, and what it does there. The rules count what
