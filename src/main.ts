@@ -442,7 +442,7 @@ function nextFrame(at: number) {
   }
   if (!halted) stage.adapt(elapsed);
   redraw = whole = false;
-  const dt = halted ? 0 : Math.min(.2, elapsed) * study.pace;
+  const dt = halted ? 0 : Math.min(.2, elapsed);
   advance(dt);
   draw(dt);
   recorder.render(at);
