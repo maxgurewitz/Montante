@@ -4,7 +4,8 @@ import { chimeraSize } from "../chimeraRig";
 import { chimeraLandsIn, chimeraLives } from "./chimera";
 import { cyclopsLandsIn, cyclopsLives } from "./cyclops";
 import type { Entity } from "./ecs";
-import { arena, Attacking, BossStory, chimera, Companion, Crawler, cyclops, Enemy, Health, living, Lunging, Melee, PartOf, Position } from "./schema";
+import { grizzlyLandsIn, grizzlyLives } from "./grizzly";
+import { arena, Attacking, BossStory, chimera, Companion, Crawler, cyclops, Enemy, grizzly, Health, living, Lunging, Melee, PartOf, Position } from "./schema";
 
 // What the companion can see on the field, and the legs it answers with.
 export type Spot = { x: number; z: number };
@@ -39,6 +40,10 @@ export function foesOf(f: Entity, at: Vector3) {
   if (cyclopsLives()) {
     const { x, z } = Position.at(cyclops);
     foes.push({ ...boss, id: cyclops, x, z, radius: 1.35, landsIn: cyclopsLandsIn() });
+  }
+  if (grizzlyLives()) {
+    const { x, z } = Position.at(grizzly);
+    foes.push({ ...boss, id: grizzly, x, z, radius: 3.4, landsIn: grizzlyLandsIn() });
   }
   for (const e of living.crawlers) {
     const windup = Lunging.windup[e], age = Lunging.age[e], lunges = Lunging.has(e) && age < windup + .2;

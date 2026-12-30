@@ -160,6 +160,25 @@ vec4 orbitalStudy(float column,vec2 uv,float side){
   return skin;
 }
 #endif
+#ifdef GRIZZLY_COAT
+// Not an animal's: a clear brown iris in wet white, red at the corners.
+vec3 personEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
+  vec3 q=normalize(sphere);
+  float radial=length(q.xy),r=radial/.62,a=atan(q.y,q.x+.00001);
+  float fiber=.5+.5*sin(47.*a+3.*sin(11.*a)+6.*r);
+  vec3 iris=mix(vec3(.10,.045,.018),vec3(.34,.17,.065),fiber*(.45+.55*smoothstep(.45,.85,r)));
+  iris*=1.-.80*smoothstep(.80,1.,r);
+  iris=mix(vec3(.003),iris,smoothstep(.36,.44,r));
+  float vein=sin(a*15.+4.*sin(5.*a)+radial*17.);
+  vec3 white=mix(vec3(.74,.70,.64),vec3(.52,.23,.19),smoothstep(.62,.98,radial));
+  white=mix(white,vec3(.55,.10,.08),.45*smoothstep(.86,1.,vein)*smoothstep(.58,.9,radial));
+  vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.03,r));
+  float glint=1.-smoothstep(.03,.13,length(q.xy-vec2(-.20,.26)));
+  float wet=pow(max(0.,dot(n,normalize(viewDir+key))),60.);
+  vec3 color=pigment*(.75*daylight.ambient+.55*daylight.direct*max(0.,.35+.65*dot(n,key)))*(.32+.30*sky)+pigment*.02;
+  return color+eyeLife*(vec3(.75,.80,.86)*glint*(.20+.5*daylight.ambient)+.12*wet*daylight.direct);
+}
+#endif
 vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   vec3 q=normalize(sphere);
   float radial=length(q.xy),r=radial/.57;

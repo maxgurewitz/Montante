@@ -14,6 +14,7 @@ import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
 import { cyclopsLives, cyclopsWaking } from "./rules/cyclops";
 import { centipedeLives, walkingIn } from "./rules/centipede";
+import { grizzlyLives, grizzlyWalksIn } from "./rules/grizzly";
 import { chimeraLives, chimeraWalksIn } from "./rules/chimera";
 import { readRow } from "./rules/columns";
 import { Game } from "./rules/ecs";
@@ -96,7 +97,7 @@ function subject(): Subject {
 
 // ---- Setting out a run
 // Is it winter in this run by now? The study has a switch for that instead.
-const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives());
+const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives());
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
   return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : study.wintry };
@@ -383,6 +384,7 @@ function musicScene() {
     if (centipedeLives()) return walkingIn() ? "approach" : "battle";
     if (cyclopsLives()) return cyclopsWaking() ? "approach" : "battle";
     if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
+    if (grizzlyLives()) return grizzlyWalksIn() ? "approach" : "battle";
     return descending || (!visiting && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
   }
   if (visiting) return descending ? fieldMusic(number, 0) : "merchant";

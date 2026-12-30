@@ -6,10 +6,11 @@ import { holdingOpeningShot } from "../keeperVisit";
 import { cyclopsFalling, cyclopsLives } from "../rules/cyclops";
 import { centipedeIn, centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
+import { grizzlyLives } from "../rules/grizzly";
 import type { Entity } from "../rules/ecs";
 import { liftOf, owns } from "../rules/fighter";
 import type { View } from "../rules/input";
-import { chimera, Dying, GiftWalk, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
+import { chimera, Dying, GiftWalk, grizzly, GrizzlyDying, Knocked, Leaping, Lift, Runner, Staggered } from "../rules/schema";
 import { bossFalling } from "../rules/waves";
 import type { FieldView } from "./fieldView";
 import type { LiftView } from "./liftView";
@@ -123,7 +124,7 @@ export class Cameraman implements Eyes {
   // ---- Who is in the picture besides the player
   private opponent(field: FieldView) {
     // Its last cry is part of the fight.
-    if (chimeraLives() || centipedeLives() || cyclopsLives() || cyclopsFalling() || (centipedeIn() && bossFalling())) return field.boss;
+    if (chimeraLives() || centipedeLives() || cyclopsLives() || cyclopsFalling() || grizzlyLives() || (centipedeIn() && bossFalling())) return field.boss;
   }
   private visitor({ me, lift }: Subject) {
     const visit = liftOf(me);
@@ -136,7 +137,7 @@ export class Cameraman implements Eyes {
     const { me, at, field } = subject, velocity = Runner.velocity.at(me), visit = liftOf(me), leaping = Leaping.has(me), { stage, desired } = this, { camera, target, shake, clock } = stage;
     this.feet.copy(at);
     // Hold the fatal blow's framing until the lift has a place in the world.
-    if (Dying.has(chimera) || Lift.has(visit) && holdingOpeningShot(Lift, visit)) return;
+    if (Dying.has(chimera) || GrizzlyDying.has(grizzly) || Lift.has(visit) && holdingOpeningShot(Lift, visit)) return;
     const keeper = this.visitor(subject), opponent = this.opponent(field), speed = velocity.length();
     const effort = Knocked.has(me) || Staggered.has(me) ? 0 : leaping ? this.sprint : sprintCameraEffort(speed, owns(me, "feathered-moccasins"));
     this.sprint = damp(this.sprint, effort, effort > this.sprint ? 2.6 : 1.8, dt);

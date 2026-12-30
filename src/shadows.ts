@@ -33,8 +33,8 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
-      if (source?.defines[name]) defines[name]=1;
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+      if (source?.defines[name]) defines[name]=source.defines[name];
     return new THREE.ShaderMaterial({
       defines,
       uniforms: { ...source?.uniforms, ...this.uniforms },

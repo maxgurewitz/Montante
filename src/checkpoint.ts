@@ -19,7 +19,7 @@ export type Checkpoint = {
   // The other half of a shared run.
   partner?: { health: number; owned: RewardId[] };
 };
-const bosses: readonly BossKind[] = ["chimera", "centipede", "cyclops"];
+const bosses: readonly BossKind[] = ["chimera", "centipede", "cyclops", "grizzly"];
 
 export function readCheckpoint(text: string | null | undefined): Checkpoint | undefined {
   if (!text) return;

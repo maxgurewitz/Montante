@@ -134,6 +134,8 @@ Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
 
+The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 
 The Mistaken Cyclops speaks the same invented language through a longer throat: lower, slower and rasping. His lines are in `src/cyclopsScript.ts`, grouped by what he is doing when he says them, and `src/cyclopsSpeech.ts` picks one. They are baked into a bank of their own, which only loads for his fight, along with how far his jaw opens for each.
@@ -175,6 +177,17 @@ In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?
 - **Stampede.** He runs in a straight line. An oak in his way stuns him.
 
 His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
+
+Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
+
+- **Rake:** it follows a swipe of one hand with the other if you run or swing.
+- **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
+- **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
+- **Slam:** below 65% health, it rises and comes down with both hands. Leap over the shock wave.
+- **Thrown voice:** below 65% health, it calls from one side while it circles to pounce from the other.
+- **Keening:** below 30% health, it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+
+[Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 

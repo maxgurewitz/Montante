@@ -13,7 +13,7 @@ import * as rules from "/src/rules/schema.ts";
 import { healthOf, isOffBalance, swingOf } from "/src/rules/fighter.ts";
 import { liftSelectable } from "/src/keeperVisit.ts";
 ;{const draw=stage.renderer.render.bind(stage.renderer);window.qaDraw=on=>{stage.renderer.render=on?draw:()=>{}};}
-{ const { arena, Wave, Run, Clock, living, Enemy, Health, Position, Belongings, chimera, Downed, PartOf } = rules, v = new Vector3();
+{ const { arena, Wave, Run, Clock, living, Enemy, Health, Position, Belongings, chimera, grizzly, GrizzlyMind, Downed, PartOf } = rules, v = new Vector3();
   const at=(x,y,z)=>{v.set(x,y,z).project(stage.camera);return [(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight];};
   window.qaAt=(x,z)=>at(x,1,z);
   const spot=e=>Position.at(e);
@@ -31,8 +31,8 @@ import { liftSelectable } from "/src/keeperVisit.ts";
     const gift=[...document.querySelectorAll("#reward-choices button")].find(b=>!b.hidden), box=gift?.getBoundingClientRect();
     return {mode,wave:waves,queued:Wave.queued[arena],kills:Run.kills[arena],stage:stageNow,seed:Run.seed[arena],yaw:cameraman.yaw,clock:stage.clock,tick:Clock.tick[arena],
       foes:living.enemies.list().map(e=>{const p=spot(e);return {id:e,form:Enemy.form[e],hp:Health.left[e],at:[p.x,p.z],screen:at(p.x,p.y+1,p.z)};}),
-      boss:boss&&{hp:boss.health,max:boss.maximum,parts:(living.crawlers.count?living.crawlers.list().flatMap(e=>PartOf.from(e).map(spot)):boss.health>0?[spot(chimera)]:[])
-        .map(p=>({at:[p.x,p.z],screen:at(p.x,p.y+.6,p.z),radius:living.crawlers.count?.3:1}))},
+      boss:boss&&{hp:boss.health,max:boss.maximum,parts:(living.crawlers.count?living.crawlers.list().flatMap(e=>PartOf.from(e).map(spot)):boss.health>0?[spot(GrizzlyMind.has(grizzly)?grizzly:chimera)]:[])
+        .map(p=>({at:[p.x,p.z],screen:at(p.x,p.y+.6,p.z),radius:living.crawlers.count?.3:GrizzlyMind.has(grizzly)?2.4:1}))},
       gift:gift&&{id:gift.dataset.item,x:box.x+box.width/2,y:box.y+box.height/2},
       waiting:stageNow==="waiting",online:party.online,speech:(node=>node.hidden?"":node.textContent)(document.getElementById("fairy-speech")),
       me:fighter(show.me),partner:fighter(show.mate?.f),partnerVisible:!!show.mate?.view.figure.root.visible};

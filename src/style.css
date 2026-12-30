@@ -612,6 +612,8 @@ small {
 }
 #giant-speech::after { background:#2c140d; border-color:#a5643a; border-width:0 2px 2px 0; bottom:-6px; }
 #giant-speech.below::after { top:-6px; bottom:auto; border-width:2px 0 0 2px; }
+#grizzly-speech { color:#f3d9c4; background:rgba(38,17,13,.94); border-color:#a0553f; }
+#grizzly-speech::after { background:#26110d; border-color:#a0553f; }
 #game[data-reward] :is(header,#pads) { z-index:5; }
 
 #winter-tools {
