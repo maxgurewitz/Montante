@@ -1,6 +1,7 @@
 // The Hungry Bear, played through the shared rules.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { Plane, Triangle, Vector3 } from "three";
 import { brawler, fidget, openRules } from "./rules.support.mjs";
 
 let r, words;
@@ -126,12 +127,83 @@ test("the slam takes long enough that somebody beside it can run clear of the sh
   assert.ok(Object.entries(r.grizzlyProfiles).every(([attack, { wind }]) => attack === "slam" || wind < slam.wind));
 });
 
+test("the ground gives where the slam will fall, long before it does, and the shock ends at its rim", () => {
+  for (const [away, sideways] of [[3, 0], [6, 0], [9, 0]]) for (const inside of [true, false]) {
+    lay();
+    enter();
+    const f = r.fighterAt(0), before = r.healthOf(f);
+    heard.length = 0;
+    provoke("slam", away);
+    assert.equal(r.grizzlySlamGround(), undefined);
+    assert.ok(play(3, [], () => r.grizzlySlamGround()));
+    const { at, radius } = r.grizzlySlamGround(), spot = at.clone(), shown = r.Clock.tick[r.arena];
+    let share = 0;
+    play(3, [], () => {
+      const ground = r.grizzlySlamGround();
+      // Nothing that they do moves it now.
+      r.Position.at(f).set(spot.x + radius + (inside ? -.4 : .4), 0, spot.z + sideways);
+      if (ground) { assert.ok(ground.at.distanceTo(spot) < 1e-9 && ground.share >= share); share = ground.share; }
+      return cues("grizzlyQuake").length;
+    });
+    assert.ok(share > .95);
+    const [quake] = cues("grizzlyQuake");
+    assert.ok(quake.args[0].distanceTo(spot) < 1e-9 && quake.args[1] === radius);
+    // From its middle to the rim, at a sprint.
+    assert.ok((quake.tick - shown) / 60 * 7.5 > radius);
+    const hands = r.grizzlyRig().parts.legs.slice(0, 2).map(({ paw }) => paw.getWorldPosition(new Vector3()));
+    assert.ok(hands[0].add(hands[1]).multiplyScalar(.5).setY(0).distanceTo(spot) < .4, "that is where its hands are");
+    play(.7, [], () => { r.Position.at(f).set(spot.x + radius + (inside ? -.4 : .4), 0, spot.z); return r.healthOf(f) < before; });
+    assert.equal(r.healthOf(f) < before, inside, `${inside ? "inside" : "outside"}, from ${away} m`);
+  }
+});
+
+// A cut across its chest, as the sword leaves it.
+function cut(source, damage = 2) {
+  const { chest } = r.grizzlyRig().parts, point = chest.getWorldPosition(new Vector3());
+  const patch = new Triangle(point, point.clone().add(new Vector3(.12, 0, 0)), point.clone().add(new Vector3(0, .12, .03)));
+  r.clearHits();
+  r.strike(r.grizzly, r.fighterAt(0), damage, { point, plane: new Plane(new Vector3(0, 1, 0), -point.y), travel: new Vector3(0, 0, 1), speed: 14, edgeFraction: .5, edgeSide: 1, sweep: [] },
+    { source, strike: 1, joint: chest.index, patch: [patch, patch] });
+  r.woundGrizzly();
+  r.clearHits();
+}
+test("a jumping slam breaks off whatever it is doing, and a cut from the ground does not", () => {
+  for (const [attack, distance] of [["rake", 6], ["bite", 9], ["charge", 16], ["slam", 6], ["voice", 12], ["keen", 9]]) for (const phase of ["wind", "strike"]) {
+    lay();
+    enter();
+    const f = r.fighterAt(0);
+    provoke(attack, distance);
+    assert.ok(play(5, [], () => state() === phase && mind("timer") > .1), attack);
+    cut("sword");
+    assert.equal(state(), phase, `${attack} goes on after a cut`);
+    const leaping = r.Position.y[r.grizzly] > .02, before = r.healthOf(f);
+    cut("slam");
+    if (leaping) assert.ok(play(1, [], () => state() !== "strike"), "it comes down first");
+    assert.equal(state(), "reel", `${attack}, ${phase}`);
+    assert.equal(r.grizzlySlamGround(), undefined);
+    assert.ok(r.Position.y[r.grizzly] < .02);
+    heard.length = 0;
+    assert.ok(play(2, [], () => state() !== "reel"), "it gathers itself");
+    assert.equal(cues("grizzlyQuake").length, 0);
+    assert.equal(r.healthOf(f), before, `${attack} hurt nobody`);
+  }
+});
+test("somebody who leaps at it and strikes on the way down staggers it", () => {
+  lay();
+  enter();
+  provoke("slam", 6.5);
+  let t = 0;
+  const hand = () => ({ ...r.idle(), z: 1, acts: ++t === 2 ? [{ k: "leap" }] : t === 14 ? [{ k: "strike", heading: Math.PI }] : [] });
+  assert.ok(play(2.5, [hand], () => state() === "reel"), "it reels");
+  assert.ok(mind("left") < r.grizzlyMaximum());
+});
+
 test("unhurt, it uses all six of its attacks, and does two others before it repeats one", () => {
   for (const seed of [5, 6, 7]) {
     lay({ seed });
     enter();
     let t = 0;
-    play(75, [() => { r.Health.left[r.fighterAt(0)] = 100; t++; return { ...r.idle(), x: .5 * Math.cos(t / 90), z: .5 * Math.sin(t / 90) }; }]);
+    play(120, [() => { r.Health.left[r.fighterAt(0)] = 100; t++; return { ...r.idle(), x: .5 * Math.cos(t / 90), z: .5 * Math.sin(t / 90) }; }]);
     // The second swipe of a pair has a warning of its own.
     const used = cues("grizzlyAttack").filter(cue => cue.args[1] === "windup").map(cue => cue.args[0]).filter((attack, i, all) => attack !== "rake" || all[i - 1] !== "rake");
     assert.equal(r.grizzlyHealth(), r.grizzlyMaximum());
