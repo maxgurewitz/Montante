@@ -194,7 +194,7 @@ Run `pnpm bake:lighting` after changing the ground height generators, oak shapes
 
 For a bundled mobile QA session, run `pnpm build:qa` and `pnpm preview:qa`. The preview serves the fixture menu at `/qa/` and redirects its root there.
 
-Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. So far it has three entries. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
+Choose **Encyclopedia** to add the encyclopedia to the title and the pause menu. It describes items, moves and enemies, each with a short recording. Keys and a mouse, or the two sticks and Leap, are drawn over it, whichever you are using, and you can switch between them. [Open the encyclopedia](https://maxgurewitz.github.io/Montante/qa/?fixture=encyclopedia&entry=gale-gloves).
 
 ### Adding to the encyclopedia
 
@@ -208,7 +208,7 @@ The words are in `src/encyclopedia/entries.ts`. `tools/encyclopedia/scenes.ts` h
     yield { move, leap: true }
     yield { move, aim, attack: true }
   },
-  missing: seen => !seen.slammed ? "no slam" : undefined,   // a take without it is refused
+  missing: seen => needs(seen, ["slam"], 1),   // a take without it is refused
 }
 ```
 
@@ -219,7 +219,7 @@ node tools/encyclopedia/record.mjs --check              # play every scene both 
 node tools/encyclopedia/record.mjs jumping-slam         # film one, needs ffmpeg
 ```
 
-Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films them again after each change to the game and then publishes the site once more, so new ones appear some minutes after the game. If a take fails, the workflow run fails and the last good recording stays.
+Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclopedia.yml` films an entry when it is new or its scene has changed, and once a day whatever the game has outgrown. Then it publishes the site once more. Run the workflow by hand to refresh every outdated recording at once. A scene that no longer works on its own land is tried on a few others. If a take fails, the workflow run fails and the last good recording stays.
 
 ## Controls
 

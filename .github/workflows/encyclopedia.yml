@@ -1,13 +1,16 @@
 name: Film the encyclopedia
 
-# The recordings of the encyclopedia come from the real game. After each change
-# to it, this films the entries again and then has the site published once more.
+# The recordings of the encyclopedia come from the real game. After a push,
+# this films the entries that are new or whose scene was rewritten. Once a day it
+# films all that show an older game. Then it has the site published once more.
 # The game itself never waits for it. Until a new take is ready, or if one
 # fails, the site keeps the last good one.
 on:
   push:
     branches: [main]
     paths: ["src/**", "tools/encyclopedia/**", "tools/qa/game.mjs", "pnpm-lock.yaml", ".github/workflows/encyclopedia.yml"]
+  schedule:
+    - cron: "23 9 * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,7 +38,9 @@ jobs:
           key: encyclopedia-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: encyclopedia-
       - id: stale
-        run: echo "ids=$(node tools/encyclopedia/source.mjs)" >> "$GITHUB_OUTPUT"
+        run: echo "ids=$(node tools/encyclopedia/source.mjs $URGENT)" >> "$GITHUB_OUTPUT"
+        env:
+          URGENT: ${{ github.event_name == 'push' && '--urgent' || '' }}
 
   film:
     needs: plan

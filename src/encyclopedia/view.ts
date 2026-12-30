@@ -35,6 +35,7 @@ export class Encyclopedia {
   private readonly schemes = make("div", "schemes");
   private readonly overlay = new Overlay(this.hands);
   private readonly tabs = new Map<string, HTMLButtonElement>();
+  private readonly groups = new Map<EntryKind, { tab: HTMLButtonElement; section: HTMLElement }>();
   private scheme: Scheme = "desktop";
   private entry: Entry = entries[0];
   private track?: Track;
@@ -47,15 +48,22 @@ export class Encyclopedia {
     title.id = "encyclopedia-title";
     dialog.setAttribute("aria-labelledby", title.id);
     list.setAttribute("aria-label", "Entries");
+    const kinds = make("div", "kinds");
+    kinds.setAttribute("role", "group");
+    kinds.setAttribute("aria-label", "Kinds of entries");
+    list.append(kinds);
     for (const kind of Object.keys(kindNames) as EntryKind[]) {
-      const group = make("section");
-      group.append(make("h4", "", kindNames[kind]));
+      const group = make("section"), kindTab = press(kindNames[kind], () => {
+        if (this.entry.kind !== kind) this.show(entries.find(entry => entry.kind === kind)!);
+      });
+      this.groups.set(kind, { tab: kindTab, section: group });
+      kinds.append(kindTab);
       for (const entry of entries) if (entry.kind === kind) {
         const tab = press(entry.name, () => this.show(entry));
         this.tabs.set(entry.id, tab);
         group.append(tab);
       }
-      if (group.childElementCount > 1) list.append(group);
+      list.append(group);
     }
     Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "auto" });
     // Tapping the picture stops it, to look at the hands.
@@ -89,6 +97,11 @@ export class Encyclopedia {
   private show(entry: Entry) {
     this.entry = entry;
     for (const [id, tab] of this.tabs) tab.setAttribute("aria-current", String(id === entry.id));
+    for (const [kind, { tab, section }] of this.groups) {
+      tab.setAttribute("aria-pressed", String(kind === entry.kind));
+      section.hidden = kind !== entry.kind;
+    }
+    this.tabs.get(entry.id)!.scrollIntoView({ block: "nearest", inline: "nearest" });
     address(entry.id);
     this.name.textContent = entry.name;
     this.about.textContent = entry.about;
