@@ -9,7 +9,13 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // Either edge can lead. Choose the one nearest the current grip orientation.
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
-type Attack = "rising" | "falling" | "spinning" | "chained";
+type Attack = "rising" | "falling" | "spinning" | "highCross" | "lowCross" | "risingDrive" | "fallingDrive" | "highYield" | "lowYield";
+// What a strike has to answer: a target well off to the side, one just out of
+// reach, or one that the fighter is backing away from. Anything else is plain,
+// and gets the cuts he always had. Each answer has two forms that take turns.
+export const situations = ["plain", "across", "far", "yielding"] as const;
+export type Situation = typeof situations[number];
+const answers = { across: ["highCross", "lowCross"], far: ["risingDrive", "fallingDrive"], yielding: ["highYield", "lowYield"] } as const;
 const risingFrom = MathUtils.degToRad(35);
 const spinningFrom = MathUtils.degToRad(125);
 
@@ -46,7 +52,36 @@ const stepThrough = {
   yaw: [0, 2.32, 2.65, 1.97, .52, -.59, -1.29, -1.74],
   pitch: [0, .69, .49, .39, .26, -.10, -.20, .16],
 };
-const profiles = { rising, falling, spinning };
+// Figueiredo's composed rule taken apart (tools/studies/composed-rule-1.json).
+// Crossing over: the sword goes once round above the head and comes down on
+// the far side, in one direction throughout.
+const highCross = {
+  yaw: [0, 1.02, -.58, -2.45, 1.70, -.55, -1.36, -1.80],
+  pitch: [0, .62, .60, .58, .46, -.06, -.16, .28],
+};
+const lowCross = {
+  yaw: [0, 1.02, -.58, -2.45, 1.70, -.55, -1.36, -1.80],
+  pitch: [0, .62, .64, .62, .36, -.14, .06, .38],
+};
+// The step that drives a rising wheel forwards, and its falling partner.
+const risingDrive = {
+  yaw: [0, 2.55, 2.75, 1.95, .62, -.90, -1.55, -1.85],
+  pitch: [0, .42, -.40, -.58, -.28, .42, .62, .50],
+};
+const fallingDrive = {
+  yaw: [0, 2.55, 2.80, 2.05, .80, -.62, -1.50, -1.92],
+  pitch: [0, .70, .92, .88, .62, -.10, -.24, .30],
+};
+// Stepping back behind a wide cut at the full length of the arms.
+const highYield = {
+  yaw: [0, 2.40, 2.45, 1.80, .72, -.70, -1.55, -1.92],
+  pitch: [0, .42, .30, .18, .10, .06, .12, .34],
+};
+const lowYield = {
+  yaw: [0, 2.40, 2.45, 1.80, .72, -.70, -1.55, -1.92],
+  pitch: [0, .36, .05, -.25, -.30, -.16, .10, .34],
+};
+const profiles = { rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
 
 // All paths arrive at each guard with the same tangent. A late input can
 // choose either return without changing the end of the current animation.
@@ -72,7 +107,24 @@ const passingLeft = handPath(false, [
   new Vector3(.04,.265,-.455), new Vector3(.135,.12,-.30),
   new Vector3(.18,.13,-.28),
 ]);
+// A stroke of the rule from either side, written for the right one.
+type Path = [number, number, number][];
+const composed = {
+  highCross: { normal: [-.45, 1, .10], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.18], [.14,.74,-.32], [.01,.38,-.56], [-.13,.16,-.40], [-.17,.14,-.31]] },
+  lowCross: { normal: [.20, 1, -.24], palms: [[.12,.62,-.36], [.03,.90,-.26], [-.02,.96,-.18], [.16,.62,-.36], [.02,.20,-.57], [-.13,.16,-.42], [-.17,.15,-.31]] },
+  risingDrive: { normal: [.75, 1, -.04], palms: [[.20,.50,-.27], [.20,.66,-.24], [.16,.44,-.34], [.04,.34,-.60], [-.06,.36,-.62], [-.14,.26,-.44], [-.17,.17,-.32]] },
+  fallingDrive: { normal: [-.80, 1, 0], palms: [[.19,.52,-.28], [.16,.84,-.24], [.10,.88,-.32], [.02,.60,-.58], [-.07,.28,-.60], [-.15,.13,-.42], [-.18,.14,-.31]] },
+  highYield: { normal: [-.10, 1, .08], palms: [[.20,.36,-.32], [.23,.36,-.36], [.16,.38,-.50], [.03,.40,-.62], [-.10,.36,-.56], [-.20,.24,-.41], [-.19,.16,-.33]] },
+  lowYield: { normal: [.22, 1, -.28], palms: [[.20,.34,-.32], [.23,.26,-.36], [.16,.20,-.50], [.03,.17,-.60], [-.10,.20,-.55], [-.20,.20,-.41], [-.19,.16,-.33]] },
+} as const satisfies Partial<Record<Attack, { normal: Path[number]; palms: Path }>>;
+function composedFrom(side: number) {
+  return Object.fromEntries(Object.entries(composed).map(([name, { normal: [x, y, z], palms }]) => [name, {
+    normal: new Vector3(side * x, y, z).normalize(),
+    palms: handPath(side > 0, palms.map(([x, y, z]) => new Vector3(side * x, y, z))),
+  }])) as Record<keyof typeof composed, { normal: Vector3; palms: CatmullRomCurve3 }>;
+}
 const fromRight = {
+  ...composedFrom(1),
   spinning: {
     normal: up,
     palms: handPath(true, [
@@ -102,6 +154,7 @@ const fromRight = {
   },
 };
 const fromLeft = {
+  ...composedFrom(-1),
   spinning: {
     normal: up,
     palms: handPath(false, [
@@ -131,48 +184,6 @@ const fromLeft = {
   },
 };
 
-// Figueiredo's composed rule, one wheel to a step: up, down and up again on
-// one side of the body, then over the head to do the same on the other. The
-// order and the turns follow tools/studies/composed-rule-1.json, written for
-// the right side. The wheels lean further over than Figueiredo's and cut
-// right across the front, because the game is seen from above.
-type Link = "opening" | "dropping" | "returning" | "crossing";
-const nextLink = { opening: "dropping", dropping: "returning", returning: "crossing", crossing: "dropping" } as const;
-const highStop = [-1.15, .46] as const, lowStop = [-1.15, -.10] as const;
-const chainPalms = (keys: [number, number, number][]) =>
-  new CatmullRomCurve3(keys.map(p => new Vector3(...p)), false, "catmullrom", .5);
-const highPalms = [-.10, .52, -.42] as [number, number, number], lowPalms = [-.12, .22, -.42] as [number, number, number];
-const chain = {
-  opening: {
-    yaw: [2.16, 2.45, 2.60, 2.30, 1.45, .25, -.80, highStop[0]],
-    pitch: [.94, .62, -.10, -.55, -.48, -.05, .30, highStop[1]],
-    palms: chainPalms([[.09,.20,-.35], [.18,.42,-.28], [.20,.50,-.27], [.22,.36,-.36], [.18,.27,-.46], [.05,.36,-.53], [-.05,.48,-.48], highPalms]),
-  },
-  dropping: {
-    yaw: [highStop[0], -.40, .60, 1.55, 2.12, 2.25, 1.25, -.10, lowStop[0]],
-    pitch: [highStop[1], .08, -.33, -.38, .12, .72, .66, .16, lowStop[1]],
-    palms: chainPalms([highPalms, [.02,.62,-.47], [.14,.66,-.46], [.24,.60,-.42], [.27,.52,-.36], [.24,.50,-.36], [.16,.44,-.46], [.02,.30,-.53], lowPalms]),
-  },
-  returning: {
-    yaw: [lowStop[0], -.50, .55, 1.60, 2.35, 2.25, 1.25, -.05, highStop[0]],
-    pitch: [lowStop[1], .35, .78, .82, .25, -.42, -.50, -.03, highStop[1]],
-    palms: chainPalms([lowPalms, [.0,.34,-.44], [.13,.42,-.38], [.20,.46,-.33], [.26,.50,-.33], [.27,.42,-.42], [.18,.32,-.50], [.03,.36,-.54], highPalms]),
-  },
-  crossing: {
-    yaw: [-highStop[0], 1.45, 1.75, 2.20, 2.55, 2.25, 1.25, -.05, highStop[0]],
-    pitch: [highStop[1], .72, .92, .80, .15, -.45, -.50, -.03, highStop[1]],
-    palms: chainPalms([[.10,.52,-.42], [.06,.72,-.38], [.08,.84,-.28], [.16,.78,-.26], [.24,.58,-.31], [.27,.42,-.42], [.18,.32,-.50], [.03,.36,-.54], highPalms]),
-  },
-};
-// He draws the sword back and round without hurry, then throws all of its
-// weight through the front and lets it run out.
-const chainRun = (phase: number) => .42 * MathUtils.smoothstep(phase, 0, .44) + .50 * MathUtils.smootherstep(phase, .27, .74) + .08 * MathUtils.smoothstep(phase, .55, 1);
-function along(keys: readonly number[], u: number) {
-  const at = u * (keys.length - 1), i = Math.min(Math.floor(at), keys.length - 2), t = at - i;
-  const [a, b, c, d] = [keys[Math.max(0, i - 1)], keys[i], keys[i + 1], keys[Math.min(keys.length - 1, i + 2)]];
-  return b + .5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-}
-
 function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
   const count = keys[channel].length;
   const along = phase * count;
@@ -194,20 +205,16 @@ function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number,
 }
 
 // Working room for one hand or blade solve.
-const before = new Vector3(), ahead = new Vector3();
 const center = new Vector3(), axis = new Vector3(), grip = new Vector3(), travel = new Vector3(), inverse = new Quaternion();
 
+const attacks = ["falling", "rising", "spinning", "highCross", "lowCross", "risingDrive", "fallingDrive", "highYield", "lowYield"] as const satisfies readonly Attack[];
 // One deliberate attack per crossing. At the outside shoulder the horizontal
 // motion turns around, but the blade and hands are already travelling upwards.
 export const wheelingStroke = {
   phase: num(), pass: int(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: sign(),
   clock: num(), spinStart: num(), spinBearing: num(), spinWeight: num(),
-  attack: name("falling", "rising", "spinning", "chained"), queued: maybeName("falling", "rising", "spinning", "chained"),
-  // Whether cuts to the front follow the composed rule, which part of it this
-  // one is, and the side of the body that it goes round.
-  chaining: flag(), link: name("opening", "dropping", "returning", "crossing"), hand: sign(),
-  // How far towards the guard the sword had gone when a late press caught it.
-  loose: num(),
+  attack: name(...attacks), queued: maybeName(...attacks),
+  situation: name(...situations), variant: flag(),
   inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),
   aimLead: num(), aimLeadRate: num(), lastPoseTime: maybe(), lastGrip: vec3(), lastAxis: vec3(), lastEdge: vec3(),
   roll: num(), rearStep: flag(true),
@@ -226,10 +233,9 @@ export function wheelLowCut(wheel: WheelingStroke, e: number) {
   const load = MathUtils.smootherstep(wheel.phase[e], .10, .46)
     * (1 - MathUtils.smootherstep(wheel.phase[e], .64, .92));
   // Rising strokes already travel through a low target from below.
-  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : wheelPassing(wheel, e) ? .72 : wheelChained(wheel, e) ? .6 : 1);
+  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : wheelPassing(wheel, e) ? .72 : 1);
 }
 export function wheelSpinning(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "spinning"; }
-export function wheelChained(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "chained"; }
 export function wheelPassing(wheel: WheelingStroke, e: number) { return wheel.rearStep[e] && wheelSpinning(wheel, e); }
 export function wheelTurnArc(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? Math.abs(wheel.spinBearing[e]-wheel.spinStart[e]) : wheelSpinning(wheel, e) ? tau : 0; }
 export function wheelStepHeading(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? wheel.spinBearing[e] : wheel.facing[e]; }
@@ -239,44 +245,19 @@ export function wheelAdjustmentArc(wheel: WheelingStroke, e: number) {
   return !wheelSpinning(wheel, e) && (wheel.pass[e] > 0 || wheel.phase[e] > .18)
     ? Math.abs(wheel.target[e] - wheel.facing[e]) : 0;
 }
-// The strokes that swing from one guard to the other.
-const authored = (wheel: WheelingStroke, e: number) => wheel.attack.of(e) as Exclude<Attack, "chained">;
-export function wheelRising(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "rising" || wheelChained(wheel, e) && wheel.link.of(e) !== "dropping"; }
-function wheelContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelChained(wheel, e) ? .56 : wheelRising(wheel, e) ? .534 : .558; }
+export function wheelRising(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "rising" || wheel.attack.of(e) === "risingDrive"; }
+export function wheelCrossing(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "highCross" || wheel.attack.of(e) === "lowCross"; }
+export function wheelDriving(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "risingDrive" || wheel.attack.of(e) === "fallingDrive"; }
+function wheelContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelRising(wheel, e) ? .534 : .558; }
 export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
   const offset = (wheel.phase[e] - wheelContact(wheel, e)) / .135;
   return Math.max(0, 1 - offset * offset) ** 2;
 }
 export function wheelChestAim(wheel: WheelingStroke, e: number) { return wheel.aimLead[e] * wheelHandWeight(wheel, e); }
 export function wheelPalmRoll(wheel: WheelingStroke, e: number) { return .45 * Math.sin(wheel.roll[e]); }
-// How far a chained cut is from the wheel itself and in the guard on either
-// side of it. A cut that nothing follows ends in the guard. A late press
-// catches the sword on its way there.
-function chainGuard(wheel: WheelingStroke, e: number) {
-  const phase = wheel.phase[e];
-  if (phase > .5) return MathUtils.smootherstep(phase, .72, 1) * (wheel.queued.of(e) && wheel.queued.of(e) !== "chained" ? 1 : 1 - wheel.linkWeight[e]);
-  return wheel.loose[e] * (1 - MathUtils.smootherstep(phase, 0, .35));
-}
-function chainDirection(wheel: WheelingStroke, e: number, u: number, out: Vector3) {
-  const keys = chain[wheel.link.of(e)], yaw = wheel.hand[e] * along(keys.yaw, u), pitch = along(keys.pitch, u);
-  return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-}
-// Across the plane that the point is travelling in.
-function chainNormal(wheel: WheelingStroke, e: number, out: Vector3) {
-  const u = MathUtils.clamp(chainRun(wheel.phase[e]), .06, .94);
-  return out.crossVectors(chainDirection(wheel, e, u - .06, before), chainDirection(wheel, e, u + .06, ahead)).normalize();
-}
 export function poseWheelGrip(wheel: WheelingStroke, e: number, wrist: Vector3, bladeInChest: Vector3, handSpacing: number, side: number) {
-  if (wheelChained(wheel, e)) {
-    chain[wheel.link.of(e)].palms.getPoint(chainRun(wheel.phase[e]), center);
-    center.x *= wheel.hand[e];
-    center.lerp(wheel.phase[e] > .5 === side > 0 ? leftCatch : rightCatch, chainGuard(wheel, e));
-    center.y -= .085 * wheelLowCut(wheel, e);
-    wrist.lerp(center.addScaledVector(bladeInChest, handSpacing / 2), wheelHandWeight(wheel, e));
-    return;
-  }
   const path = wheelPassing(wheel, e) ? (side>0 ? passingRight : passingLeft)
-    : (side > 0 ? fromRight : fromLeft)[authored(wheel, e)].palms;
+    : (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)].palms;
   path.getPoint((1 + wheel.phase[e] * (path.points.length - 3)) / (path.points.length - 1), center);
   center.y -= .085 * wheelLowCut(wheel, e);
   // IK expects the palm nearest the guard, not the midpoint of the grip.
@@ -289,40 +270,24 @@ export function wheelStrokeWeight(wheel: WheelingStroke, e: number) {
 }
 export function wheelHandWeight(wheel: WheelingStroke, e: number) { return MathUtils.lerp(wheelStrokeWeight(wheel, e), 1, wheel.linkWeight[e]); }
 
-export function beginWheel(wheel: WheelingStroke, e: number, facing: number, heading: number, side: number, rearStep = true, chaining = false) {
+// The answer to the situation, or the usual cut. A strike at someone behind
+// has its own turn whatever else is going on.
+function chooseAttack(wheel: WheelingStroke, e: number, facing: number, heading: number): Attack {
+  const usual = directionalAttack(facing, heading), situation = wheel.situation.of(e);
+  return usual === "spinning" || situation === "plain" ? usual : answers[situation][wheel.variant[e]];
+}
+// Look again at a cut that still waits its turn.
+export function reconsiderWheel(wheel: WheelingStroke, e: number) {
+  const queued = wheel.queued.of(e);
+  if (queued && queued !== "spinning" && !wheelSpinning(wheel, e)) wheel.queued.set(e, chooseAttack(wheel, e, wheel.inputFacing[e], wheel.inputHeading[e]));
+}
+export function beginWheel(wheel: WheelingStroke, e: number, facing: number, heading: number, side: number, rearStep = true) {
   wheel.rearStep[e] = Number(rearStep);
   wheel.facing[e] = wheel.inputFacing[e] = wheel.target[e] = facing;
   wheel.inputHeading[e] = heading;
   wheel.flank[e] = side;
-  wheel.chaining[e] = Number(chaining);
-  wheel.link.set(e, "opening");
-  wheel.loose[e] = 0;
-  wheel.hand[e] = side;
   wheel.attack.set(e, chooseAttack(wheel, e, facing, heading));
   beginWheelPass(wheel, e, heading);
-}
-
-function chooseAttack(wheel: WheelingStroke, e: number, facing: number, heading: number): Attack {
-  const attack = directionalAttack(facing, heading);
-  return wheel.chaining[e] && attack !== "spinning" ? "chained" : attack;
-}
-// Whether the next cuts follow the rule. One that is already waiting its turn
-// changes with it, as long as the sword is not yet on its way there.
-export function chainWheel(wheel: WheelingStroke, e: number, chaining: boolean) {
-  wheel.chaining[e] = Number(chaining);
-  if (wheel.queued.of(e) === "chained" && !chaining && wheel.phase[e] < .7)
-    wheel.queued.set(e, directionalAttack(wheel.inputFacing[e], wheel.inputHeading[e]));
-}
-// Take up the rule where the last cut left it, or begin it from this guard.
-function setAttack(wheel: WheelingStroke, e: number, attack: Attack, follows: boolean) {
-  const fromGuard = follows && !wheelChained(wheel, e);
-  const link: Link = follows && wheelChained(wheel, e) ? nextLink[wheel.link.of(e)] : "opening";
-  wheel.attack.set(e, attack);
-  if (attack !== "chained") return;
-  if (link === "opening") wheel.hand[e] = wheel.flank[e];
-  else if (link === "crossing") wheel.hand[e] *= -1;
-  wheel.link.set(e, link);
-  wheel.loose[e] = link === "opening" ? Number(fromGuard) : 1 - wheel.linkWeight[e];
 }
 
 function beginWheelPass(wheel: WheelingStroke, e: number, heading: number) {
@@ -361,7 +326,7 @@ export function steerWheel(wheel: WheelingStroke, e: number, change: number) {
         if (!wheelSpinning(wheel, e) && attack !== "spinning")
           wheel.target[e] = wheel.facing[e] + shortest(wheel.inputHeading[e] - wheel.facing[e]);
       } else {
-        setAttack(wheel, e, attack, false);
+        wheel.attack.set(e, attack);
         beginWheelPass(wheel, e, wheel.inputHeading[e]);
       }
       return;
@@ -430,7 +395,8 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
       wheel.flank[e] *= -1;
       wheel.pass[e]++;
       wheel.lowTarget[e] = 0;
-      setAttack(wheel, e, wheel.rearStep[e] && newOrbit ? chooseAttack(wheel, e, wheel.facing[e], wheel.inputHeading[e]) : queued, true);
+      wheel.attack.set(e, queued);
+      if (wheel.rearStep[e] && newOrbit) wheel.attack.set(e, chooseAttack(wheel, e, wheel.facing[e],wheel.inputHeading[e]));
       if (newOrbit) beginWheelPass(wheel, e, wheel.inputHeading[e]);
       wheel.queued.set(e, undefined);
     } else wheel.clock[e] = 1;
@@ -473,24 +439,15 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
 }
 
 export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side: number, rightYaw: number, rightPitch: number) {
-  if (wheelChained(wheel, e)) {
-    const keys = chain[wheel.link.of(e)], u = chainRun(wheel.phase[e]), guard = chainGuard(wheel, e);
-    const right = wheel.phase[e] > .5 !== side > 0;
-    // The rule opens from whichever guard he stands in.
-    const opening = wheel.link.of(e) === "opening" ? 1 - MathUtils.smootherstep(u, 0, .3) : 0;
-    const yaw = MathUtils.lerp(wheel.hand[e] * along(keys.yaw, u) + opening * ((right ? rightYaw : leftBladeGuard.yaw) - wheel.hand[e] * keys.yaw[0]),
-      right ? rightYaw : leftBladeGuard.yaw, guard) - wheelChestAim(wheel, e);
-    const pitch = MathUtils.lerp(along(keys.pitch, u) + opening * ((right ? rightPitch : leftBladeGuard.pitch) - keys.pitch[0]),
-      right ? rightPitch : leftBladeGuard.pitch, guard) - .36 * wheelLowCut(wheel, e) * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
-    return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-  }
-  const keys = wheelPassing(wheel, e) ? stepThrough : profiles[authored(wheel, e)];
+  const keys = wheelPassing(wheel, e) ? stepThrough : profiles[wheel.attack.of(e)];
   const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw);
   const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch);
-  const normal = (side > 0 ? fromRight : fromLeft)[authored(wheel, e)].normal;
+  const normal = (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)].normal;
   const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
   const exit = 1 - MathUtils.smootherstep(wheel.phase[e], .64, .78);
-  const basePitch = wheelSpinning(wheel, e) ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
+  // Going round overhead, the sword passes the front once before it cuts.
+  const down = wheelCrossing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .44, .56) : 1;
+  const basePitch = wheelSpinning(wheel, e) ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, down * exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
   const pitch = basePitch - .36 * wheelLowCut(wheel, e) * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
   const steeredYaw = yaw - wheelChestAim(wheel, e);
   return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
@@ -504,10 +461,10 @@ export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, 
   axis.setFromMatrixColumn(weapon.matrixWorld, 1).normalize();
   const dt = time - ((missing(wheel.lastPoseTime[e]) ? time : wheel.lastPoseTime[e]));
   if (dt > 0) {
-    const chained = wheelChained(wheel, e), queued = wheel.queued.of(e);
-    if (chained) chainNormal(wheel, e, travel);
-    else travel.copy((side > 0 ? fromRight : fromLeft)[authored(wheel, e)].normal);
-    if (queued && queued !== "chained" && !chained) {
+    const arc = (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)];
+    travel.copy(arc.normal);
+    const queued = wheel.queued.of(e);
+    if (queued) {
       const next = (side > 0 ? fromLeft : fromRight)[queued];
       travel.lerp(next.normal, MathUtils.smootherstep(wheel.phase[e], .76, .97));
     }
@@ -542,39 +499,9 @@ export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, 
 export function wheelRaisedHilt(wheel: WheelingStroke, e: number) {
   if (wheelPassing(wheel, e)) return MathUtils.smootherstep(wheel.phase[e],.08,.35)*(1-MathUtils.smootherstep(wheel.phase[e],.40,.61));
   if (wheelSpinning(wheel, e)) return 0;
-  if (wheelChained(wheel, e)) {
-    const link = wheel.link.of(e), high = link === "crossing" ? 1 : link === "dropping" ? .45 : .2;
-    return high * MathUtils.smootherstep(wheel.phase[e], .04, .22) * (1 - MathUtils.smootherstep(wheel.phase[e], .28, .52));
-  }
   return MathUtils.smootherstep(wheel.phase[e], .06, .30) * (1 - MathUtils.smootherstep(wheel.phase[e], .42, .70));
 }
 export function wheelTransfer(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .23, .58); }
-// How far the hips and the chest are turned after the sword. Cuts from guard
-// to guard turn from one side to the other. A chained cut may come from the
-// side where the last one ended, so he turns back first to load it.
-export function wheelTwist(wheel: WheelingStroke, e: number, side: number, chest: boolean) {
-  const a = wheel.phase[e], { smootherstep, lerp } = MathUtils;
-  if (!wheelChained(wheel, e))
-    return side * (chest ? -.37 + 1.06 * smootherstep(a, .34, .62) - .32 * smootherstep(a, .66, .95) : -.37 + .81 * smootherstep(a, .14, .45) - .07 * smootherstep(a, .66, .95));
-  const link = wheel.link.of(e), hand = wheel.hand[e], guard = chainGuard(wheel, e);
-  const from = link === "opening" ? -.37 * side : lerp(link === "crossing" ? -.37 * hand : .37 * hand, -.37 * side, wheel.loose[e]);
-  const loaded = lerp(from, hand * (chest ? -.50 : -.24), smootherstep(a, .02, .36));
-  const through = lerp(loaded, hand * (chest ? .69 : .38), chest ? smootherstep(a, .36, .62) : smootherstep(a, .28, .62));
-  return lerp(through, lerp(hand, side, a > .5 ? guard : 0) * .37, smootherstep(a, .66, .95));
-}
-// Between chained cuts nobody gathers their feet. The one behind only comes up
-// once it is clear that nothing follows.
-export function wheelGather(wheel: WheelingStroke, e: number) {
-  return MathUtils.smoothstep(wheel.phase[e], .68, .97) * (wheel.queued.of(e) && wheel.queued.of(e) !== "chained" ? 1 : 1 - wheel.linkWeight[e]);
-}
-// The right hand leads on the grip, so on that side the blade would fall
-// through its own elbow. It lifts to let the sword by underneath.
-export function wheelElbowLift(wheel: WheelingStroke, e: number) {
-  if (!wheelChained(wheel, e) || wheel.link.of(e) === "opening" || wheel.hand[e] < 0) return 0;
-  const phase = wheel.phase[e];
-  if (wheel.link.of(e) === "dropping") return MathUtils.smootherstep(phase, 0, .14) * (1 - MathUtils.smootherstep(phase, .32, .52));
-  return MathUtils.smootherstep(phase, .12, .32) * (1 - MathUtils.smootherstep(phase, .46, .68));
-}
 export function wheelSettle(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .38, .62) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .94)); }
 export function wheelReach(wheel: WheelingStroke, e: number) { return Math.sin(Math.PI * wheel.phase[e]) ** 2; }
 

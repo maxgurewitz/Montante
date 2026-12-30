@@ -18,13 +18,13 @@ import { keepStance, poseSwordsman, supportPalm } from "../swordsmanPose";
 import { inputOf } from "./input";
 import { approachPickup, waitingForLift } from "./gifts";
 import { turnToHound } from "./hounds";
-import { beginBladePass, duelling, recoveryExitPhase, slamCutLead, spinLock, startRedirect, stopWhirl, updateAttackTiming } from "./moves";
+import { beginBladePass, committed, recoveryExitPhase, slamCutLead, spinLock, startRedirect, stopWhirl, updateAttackTiming, weighUp } from "./moves";
 import { pistolStats } from "../wheellock";
 import { stepsPlanted, stepsTouchdown } from "../stumble";
 import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
-import { beatCorrection, beginPivot, beginSteps, passDistance, timeFootfall, updatePivot } from "../slashSteps";
-import { advanceWheel, chainWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled, wheelChained } from "../wheelingStroke";
+import { beatCorrection, beginPivot, beginSteps, passTravel, timeFootfall, updatePivot } from "../slashSteps";
+import { advanceWheel, reconsiderWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled } from "../wheelingStroke";
 import { supportLoad } from "../pivotSteps";
 import { advanceRedirect, catchArc, redirectCanReturn, redirectTurnsBody, strikeTurn } from "../swingRedirect";
 import { advanceArc, arcLandingReach, arcPhase, arcRemaining, steerGlide } from "../leapArc";
@@ -295,7 +295,10 @@ function leaveSlam(f: Entity, attackDt: number) {
 function wheelOn(f: Entity, dt: number, attackDt: number) {
   const { steps } = Footwork, { root, feet } = rigOf(f), speed = Stepping.speed[f], pass = Wheeling.pass[f];
   let previous = Swinging.phase[f];
-  if (Wheeling.queued.of(f) === "chained") chainWheel(Wheeling, f, duelling(f, Wheeling.inputHeading[f]));
+  if (Wheeling.queued.of(f)) {
+    weighUp(f, Wheeling.inputHeading[f]);
+    reconsiderWheel(Wheeling, f);
+  }
   advanceWheel(Wheeling, f, attackDt, Sword.carry[f], Sword.brace[f], steps.pivotWeight[f] * (2 * supportLoad(steps.pivotFeet, f) - 1));
   if (Wheeling.pass[f] !== pass) {
     finishWounds(f, 0, true);
@@ -304,12 +307,13 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     previous = 0;
     Sword.entry.at(f).copy(Runner.velocity.at(f));
     updateAttackTiming(f);
-    beginSteps(steps, f, feet, Gait.phase[f], speed, Sword.side[f], true, wheelChained(Wheeling, f));
+    beginSteps(steps, f, feet, Gait.phase[f], speed, Sword.side[f], true);
+    committed(f);
   }
   const next = Swinging.phase[f] = Wheeling.phase[f];
   if (Math.abs(Wheeling.yawRate[f]) > 1.15) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);
   setYaw(f, Wheeling.facing[f]);
-  cutStep(f, dt, (cutProgress(next) - cutProgress(previous)) * passDistance(steps, f, speed), wheelStepHeading(Wheeling, f));
+  cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
   if (previous < slashDriveStart && next >= slashDriveStart) fx.swing(f, false, Sword.carry[f], Sword.side[f]);
   Stepping.cutting[f] = Number(swordContactInterval(previous, next, undefined, Stepping.interval.at(f), !!wheelPassing(Wheeling, f)));
   if (next >= 1 && wheelTurnSettled(Wheeling, f) && steps.pivotWeight[f] < .08) {
@@ -541,7 +545,7 @@ function swingOn(f: Entity, dt: number, attackDt: number, rate: number) {
     setYaw(f, Sword.spinStart[f] + Sword.spinTravel[f] *
       smootherstep(Sword.time[f], Sword.windup[f] * spinLock / cutStart, Sword.windup[f] + .5 * Sword.cut[f]));
   } else if (!armArc(special) && (next >= spinLock || special) && !Stepping.freeFacing[f]) face(f, Sword.aim[f], attackDt * 14);
-  cutStep(f, dt, slash ? (cutProgress(next) - cutProgress(previous)) * passDistance(steps, f, speed) : 0, redirect ? Facing.yaw[f] : Sword.aim[f]);
+  cutStep(f, dt, slash ? passTravel(steps, f, speed, previous, next) : 0, redirect ? Facing.yaw[f] : Sword.aim[f]);
   // Let the air crest meet the fastest part of the cut. Slams keep their
   // separate downstroke cue from the moment the sword starts descending.
   const swish = special ? cutStart : slashDriveStart;

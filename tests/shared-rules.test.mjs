@@ -42,7 +42,7 @@ test("a game goes the same way alone, among other games, and after any number of
     { seed: 9, players: 2, companion: true, fixture: "chimera", gifts: everything },
     { seed: 10, fixture: "centipede", gifts: ["wheellock", "berserker-armbands"] },
     { seed: 11, players: 2, companion: true, fixture: "cyclops", gifts: ["wheellock", "cinder-bombs", "gale-gloves"] },
-    { seed: 12, fixture: "grafted-whirlwind" }, { seed: 13, fixture: "jackal" }, { seed: 14, fixture: "chained-cuts" }, { seed: 15, fixture: "monkey", study: { alone: true }, gifts: ["cinder-bombs"], vulture: true },
+    { seed: 12, fixture: "grafted-whirlwind" }, { seed: 13, fixture: "jackal" }, { seed: 14, fixture: "answers" }, { seed: 15, fixture: "monkey", study: { alone: true }, gifts: ["cinder-bombs"], vulture: true },
   ];
   const runs = plans.map((plan, n) => {
     const game = lay(plan);

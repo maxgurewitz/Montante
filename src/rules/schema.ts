@@ -117,9 +117,8 @@ export const Study = component("Study", group({
   fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
   // Two ways to swing can be compared.
   wheel: flag(true), rearStep: flag(true),
-  // When cuts to the front follow the composed rule of the montante: from the
-  // third in a row at a lone enemy, or from the first.
-  chain: name("never", "duel", "always"),
+  // Strikes answer where the enemy is and which way the fighter is going.
+  answers: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
@@ -188,6 +187,8 @@ export const Sword = component("Sword", group({
   spinStart: num(), spinTravel: num(), entry: vec2(), lunge: vec2(), slamImpact: flag(), live: flag(),
   // The gesture that began this stroke may still steer it.
   owned: flag(),
+  // Which form the next answer takes.
+  variant: flag(),
 }), fighters);
 export const Swinging = component("Swinging", group({
   phase: num(), returnOnCatch: flag(), unwinding: flag(), leaving: flag(), rebound: flag(),
