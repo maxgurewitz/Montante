@@ -1,10 +1,10 @@
 import { rageEffort, takeRageCue } from "../motion";
 import { verticalAim } from "../verticalAim";
-import { aimWheelHeight, wheelAimHeading, wheelPreparingCut } from "../wheelingStroke";
+import { aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
-import { exposeBosses } from "./situation";
+import { targetAlong, exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
@@ -155,10 +155,16 @@ function observe(dt: number) {
   }
 }
 
-// A wheeling cut dips to the skull of whoever it is aimed at.
+// A wheeling cut dips to the skull of whoever it is aimed at, and a straight one
+// leans towards them.
 function aimWheels(dt: number) {
   for (const f of everyFighter()) {
-    if (!Wheeling.has(f) || !wheelPreparingCut(Wheeling, f)) continue;
+    if (!Wheeling.has(f)) continue;
+    if (wheelPulling(Wheeling, f)) {
+      const { toward, within } = pullSearch(Wheeling, f);
+      pullWheel(Wheeling, f, Position.at(f), wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
+    }
+    if (!wheelPreparingCut(Wheeling, f)) continue;
     const reach = rigOf(f).restingBladeLength + 1.35;
     aimWheelHeight(Wheeling, f, verticalAim(Position.at(f), wheelAimHeading(Wheeling, f), reach, living.enemies, e => Position.at(e), skullHeight), dt);
   }
