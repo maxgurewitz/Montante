@@ -13,7 +13,7 @@ rate = 32000
 
 
 def field_recording(key, low_cut):
-    # CC0 recordings, see public/art-credits.txt. Only the cuts ship in the QA build.
+    # CC0 recordings, see references/art-credits.txt. Only the cuts ship in the QA build.
     path = cache/(key.split("_")[0]+".mp3")
     if not path.exists():
         url = f"https://cdn.freesound.org/previews/{key[:3]}/{key}-hq.mp3"
