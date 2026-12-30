@@ -200,11 +200,11 @@ test("his trunk covers two hundred degrees at the height of a knee", () => {
   }
 });
 
-function hit(part, damage) {
-  const joint = r.cyclopsRig.parts[part], point = joint.getWorldPosition(new Vector3());
+function hit(part, damage, source = "sword") {
+  const joint = [r.cyclopsRig.parts[part]].flat()[0], point = joint.getWorldPosition(new Vector3());
   r.clearHits();
   const blow = r.blastBlow(point.clone().add(new Vector3(0, 0, 1)), point);
-  r.strike(r.cyclops, r.fighterAt(0), damage, blow.blow, { source: "sword", strike: r.nextStrike(), joint: joint.index, patch: [blow.patch, blow.patch] });
+  r.strike(r.cyclops, r.fighterAt(0), damage, blow.blow, { source, strike: r.nextStrike(), joint: joint.index, patch: [blow.patch, blow.patch] });
   r.woundCyclops();
   r.clearHits();
 }
@@ -228,6 +228,64 @@ test("his eye bleeds twice as much, and he is blind from half his blood on", asy
   assert.equal(r.Cyclops.heardAt[r.cyclops], -Infinity);
   play(1.2, () => ({ ...r.idle(), x: 1, z: 0 }));
   assert.ok(r.Cyclops.heardAt[r.cyclops] > 0, "heard");
+});
+
+test("a sword moves his whole body and stops nothing, and a leaping slam breaks off his attack", async () => {
+  ({ blastBlow: r.blastBlow } = await r.load("/src/cinderBombs.ts"));
+  const { parts } = r.cyclopsRig, watched = { head: parts.head, chest: parts.chest, foot: parts.feet[0], other: parts.feet[1] };
+  const film = (part, source) => {
+    lay({ study: { immortal: true } });
+    attack("fists", face(3));
+    play(.4);
+    if (part) hit(part, 1, source);
+    const frames = [];
+    for (let i = 0; i < 60; i++) { play(1 / 60); frames.push(Object.fromEntries(Object.entries(watched).map(([name, joint]) => [name, joint.getWorldPosition(new Vector3())]))); }
+    return { frames, state: state(), age: age() };
+  };
+  const still = film(), apart = (a, name) => Math.max(...a.frames.map((frame, i) => frame[name].distanceTo(still.frames[i][name])));
+  for (const part of ["shins", "spine", "upperArms", "head"]) {
+    const struck = film(part, "sword");
+    assert.equal(struck.state, "attack", part);
+    assert.ok(Math.abs(struck.age - still.age) < 1e-9, "his attack keeps its time");
+    assert.ok(apart(struck, "head") > .18 && apart(struck, "head") < 1.2, `${part} ${apart(struck, "head")}`);
+    assert.ok(apart(struck, "chest") > .07, `${part} ${apart(struck, "chest")}`);
+    assert.ok(apart(struck, "other") < .02, "the other foot stays planted");
+    assert.ok(struck.frames[59].head.distanceTo(still.frames[59].head) < .06, "and he is back where he was");
+    const off = i => struck.frames[i].head.clone().sub(still.frames[i].head);
+    // It never jumps from one place to another.
+    for (let i = 1; i < 60; i++) assert.ok(off(i).distanceTo(off(i - 1)) < .20, `${part} ${i} ${off(i).distanceTo(off(i - 1))}`);
+  }
+  assert.ok(apart(film("shins", "sword"), "foot") > .1);
+  assert.equal(film("shins", "slam").state, "reel");
+  const f = r.fighterAt(0);
+  r.Health.left[f] = r.maxHealth;
+  play(1, undefined, () => state() === "roam");
+  assert.equal(state(), "roam");
+  assert.equal(lost(f), 0, "his fists never came down");
+});
+
+test("a slam that meets him in the air spoils his landing, and one from a partner opens his fist", async () => {
+  ({ blastBlow: r.blastBlow } = await r.load("/src/cinderBombs.ts"));
+  lay();
+  let f = face(6);
+  attack("jump", f);
+  play(r.cyclopsTempo.jump.windup + .7);
+  assert.ok(r.Position.y[r.cyclops] > 1);
+  hit("shins", 1, "slam");
+  assert.equal(state(), "attack");
+  play(.5);
+  assert.equal(state(), "reel");
+  assert.equal(lost(f), 0);
+  assert.ok(!r.Tremor.has(r.cyclops));
+  lay();
+  f = face(3);
+  r.Cyclops.arm[r.cyclops] = 1;
+  r.seize(f);
+  hit("shins", 1);
+  assert.equal(state(), "hold");
+  hit("shins", 1, "slam");
+  assert.equal(state(), "reel");
+  assert.ok(!r.Held.has(f));
 });
 
 test("the blow that blinds him heals whoever wears the amethyst, once", () => {

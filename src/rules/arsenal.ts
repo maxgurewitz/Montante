@@ -7,7 +7,7 @@ import { waveHeight, wavePace } from "../slamWave";
 import { Holster, type PistolDraw, pistolStats, PistolSweep, stowAge } from "../wheellock";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { blastCentipede, cutCentipede, shakeCentipede } from "./centipede";
-import { blastCyclops, cutCyclops, cyclopsLives } from "./cyclops";
+import { blastCyclops, cutCyclops, cyclopsLives, shakeCyclops } from "./cyclops";
 import { chimeraLives } from "./chimera";
 import { putRow, readRow } from "./columns";
 import { destroy, type Entity, spawn } from "./ecs";
@@ -283,7 +283,7 @@ export function stepSlamWaves(dt: number) {
       shove(e, "wave", { from: center, direction: away, response: (.7 + .90 * (1 - Math.min(1, distance / radius))) / mass(e), drop: .10 });
       SlamWave.struck.add(f, e);
     }
-    if (!SlamWave.bossStruck[f] && (shakeChimera(center, previous, front) || shakeGrizzly(center, previous, front))) SlamWave.bossStruck[f] = 1;
+    if (!SlamWave.bossStruck[f] && (shakeChimera(center, previous, front) || shakeGrizzly(center, previous, front) || shakeCyclops(center, previous, front))) SlamWave.bossStruck[f] = 1;
     shakeCentipede(center, previous, front, SlamWave.strike[f]);
     if (t >= 1) SlamWave.remove(f);
   }

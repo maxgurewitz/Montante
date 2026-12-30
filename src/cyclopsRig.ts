@@ -121,6 +121,18 @@ function wristLimits(q: Quaternion, side: number) {
   q.copy(above).multiply(turned.setFromAxisAngle(worldUp, roll * side));
 }
 
+// How blows push him out of his posture. Turns of his back and his head are
+// added to it. His hips, hands and feet move by so many metres, as seen from the ground
+// between his feet, so whichever foot was not struck stays planted.
+export const joltedParts = ["hips", "spine", "chest", "neck", "head", "trunk"] as const;
+export class Jolt {
+  readonly turns = Object.fromEntries(joltedParts.map(name => [name, v()])) as Record<typeof joltedParts[number], Vector3>;
+  readonly shift = v();
+  readonly hands = [v(), v()] as const;
+  readonly feet = [v(), v()] as const;
+  clear() { for (const each of [...Object.values(this.turns), this.shift, ...this.hands, ...this.feet]) each.set(0, 0, 0); }
+}
+
 export class CyclopsRig {
   readonly bones: Bones;
   readonly parts: ReturnType<typeof cyclopsParts<Joint>>;
@@ -130,7 +142,7 @@ export class CyclopsRig {
   }
   // `feet` are where his ankles would be on the ground, in the world. `time`
   // only moves his breath and what hangs from him.
-  pose(yaw: number, posture: Posture, feet: readonly { at: Vector3; yaw: number; pitch: number }[], time: number, effort = 0) {
+  pose(yaw: number, posture: Posture, feet: readonly { at: Vector3; yaw: number; pitch: number }[], time: number, effort = 0, jolt?: Jolt) {
     const { parts } = this, p = (name: Measure) => posture.get(name);
     this.bones.rest();
     const { root, hips, spine, chest, neck, head, eye, upperLid, lowerLid, jaw, ears, trunk, tail } = parts;
@@ -156,6 +168,12 @@ export class CyclopsRig {
     // The trunk hangs whichever way his face points, and is never quite still.
     // It lifts through its first three links, so that his lip is not torn.
     const idle = 1 - min(1, p("lift") * .8), hung = -.30 * lean - .5 * nod;
+    if (jolt) {
+      hips.position.add(jolt.shift);
+      for (const [joint, { x, y, z }] of [[hips, jolt.turns.hips], [spine, jolt.turns.spine], [chest, jolt.turns.chest], [neck, jolt.turns.neck], [head, jolt.turns.head]] as const) {
+        joint.rotation.x += x; joint.rotation.y += y; joint.rotation.z += z;
+      }
+    }
     trunk.forEach((link, i) => {
       const t = i / (trunk.length - 1), tip = max(0, (t - .55) / .45);
       const sway = idle * .055 * sin(time * 1.25 - i * .55), drift = idle * .035 * sin(time * .83 - i * .5);
@@ -164,6 +182,7 @@ export class CyclopsRig {
         link.scale.setScalar(p("stretch"));
       } else link.rotation.set((i === 1 ? .22 : i === 2 ? .20 : 0) * idle - (i === 1 ? .28 : i === 2 ? .22 : 0) * p("lift") - p("curl") - .42 * p("tip") * tip * tip + sway * t, 0, p("sweep") + drift);
     });
+    if (jolt) for (const link of trunk) { link.rotation.x += jolt.turns.trunk.x; link.rotation.z += jolt.turns.trunk.z; }
     tail.forEach((link, i) => {
       // It leaves his back above the belt, and arches out over the knot.
       if (!i) link.rotation.set(1.02 + p("tail") + .30 * lean, 0, p("wag") + .10 * sin(time * 1.1));
@@ -177,6 +196,7 @@ export class CyclopsRig {
       const ahead = point.set(sin(turn), 0, cos(turn)), target = reachFoot.copy(at);
       // The ankle rises as the heel does.
       target.y += l.ankle + groundY;
+      if (jolt) target.add(knocked.copy(jolt.feet[i]).applyQuaternion(root.quaternion));
       const knee = kneeWay.set(sin(turn + sideOf(i) * .28), .05, cos(turn + sideOf(i) * .28));
       const fold = bend(thigh, target, l.thigh, l.shin, knee, .9995);
       hang(thigh, elbow, knee);
@@ -188,7 +208,7 @@ export class CyclopsRig {
     // Arms. An elbow points back and out.
     for (const i of [0, 1]) {
       const { wrist, fingers, palm } = posture.hands[i], side = sideOf(i), upper = parts.upperArms[i], fore = parts.forearms[i], hand = parts.hands[i];
-      const target = root.localToWorld(reachHand.copy(wrist));
+      const target = root.localToWorld(jolt ? reachHand.copy(wrist).add(jolt.hands[i]) : reachHand.copy(wrist));
       // His elbows point back and a little out while his arms hang, down when he
       // reaches ahead, and out to the sides once his hands are over his head.
       chest.getWorldQuaternion(turned);
@@ -209,4 +229,4 @@ export class CyclopsRig {
     }
   }
 }
-const reachFoot = v(), kneeWay = v(), reachHand = v(), elbowWay = v(), creaseWay = v(), right = v(1, 0, 0);
+const knocked = v(), reachFoot = v(), kneeWay = v(), reachHand = v(), elbowWay = v(), creaseWay = v(), right = v(1, 0, 0);

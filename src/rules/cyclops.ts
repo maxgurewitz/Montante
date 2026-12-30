@@ -1,7 +1,7 @@
-import { MathUtils, type Triangle, Vector2, Vector3 } from "three";
+import { MathUtils, Quaternion, type Triangle, Vector2, Vector3 } from "three";
 import { blastContact, type Blast } from "../cinderBombs";
 import { atRest, Posture, sideOf, type Measure } from "../cyclopsPosture";
-import { CyclopsRig, cyclopsSkeleton } from "../cyclopsRig";
+import { CyclopsRig, cyclopsSkeleton, Jolt, joltedParts } from "../cyclopsRig";
 import { cyclopsPalm } from "../cyclopsSculpt";
 import { bossStagger, heavyAttacks, stompStagger, type StaggerImpact } from "../heavyAttack";
 import type { Blow } from "../sever";
@@ -9,12 +9,13 @@ import { claimRows, Joints, placeJoints } from "../skeleton";
 import { wavePace } from "../slamWave";
 import type { BladeVolume } from "../swordHitbox";
 import { groundY } from "../world";
+import { drop, push } from "./columns";
 import { destroy, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, healthOf, isStanding, nextStrike, setYaw } from "./fighter";
 import { bodyRadius } from "./footing";
 import { drawBlood } from "./gifts";
-import { blowIn, Hits, strikeHero, trianglesOf, type Wounder } from "./hits";
+import { blowIn, Hits, shove, Shoves, strikeHero, trianglesOf, type Wounder } from "./hits";
 import { bossPrey, nearest } from "./hunt";
 import { inputOf } from "./input";
 import { giveLuck, roll } from "./luck";
@@ -33,10 +34,14 @@ import { wood } from "./wood";
 //   stepFeet          columns -> where each foot stands
 //   settle, pose      columns -> Joints
 //   carry             whoever is in his fist goes where it goes
-//   woundCyclops      Hits -> his blood, his eye
+//   woundCyclops      Hits, Shoves -> his blood, his eye, his footing
+//
+// Every blow makes his body give where it landed, on top of whatever he is
+// doing, and a sword does no more than that. A leaping slam, a ball or a blast
+// breaks off his attack and sends him reeling.
 
 const { sin, cos, PI, hypot, atan2, exp, max, min, abs } = Math;
-const { smoothstep: smooth, clamp, lerp } = MathUtils;
+const { smoothstep: smooth, smootherstep: ease, clamp, lerp } = MathUtils;
 const delta = (a: number, b: number) => atan2(sin(b - a), cos(b - a));
 const bearing = (from: Vector3, to: Vector3) => atan2(to.x - from.x, to.z - from.z);
 const flat = (a: Vector3, b: Vector3) => hypot(a.x - b.x, a.z - b.z);
@@ -73,7 +78,7 @@ export const cyclopsTempo = {
 };
 export const jumpLock = .6, holdSeconds = 1.6, strokesToBreak = 3;
 export const cyclopsReach = { grab: 4.2, sweep: 4.2, sweepArc: 100 * PI / 180, underFists: 1.45, underfoot: 2.3, ring: 5 };
-const crouchSeconds = 2.2, riseSeconds = 1.9, clutchSeconds = 3, stunnedSeconds = 3, throwSeconds = .75, throwAt = .36;
+const crouchSeconds = 2.2, riseSeconds = 1.9, clutchSeconds = 3, stunnedSeconds = 3, reelSeconds = 1.25, throwSeconds = .75, throwAt = .36;
 const recoilSeconds = 1.3, bodyWidth = 1.12, jumpHeight = 4.6, stampedeSpeed = 11.5;
 // Raw blows. A fighter feels three quarters of them.
 const harm = { grab: 22 / .75, breakFree: 6 / .75, fists: 22 / .75, jump: 28 / .75, ring: 9 / .75, sweep: 16 / .75, stampede: 22 / .75 };
@@ -151,6 +156,7 @@ export function stepCyclops(dt: number) {
   Cyclops.age[c] += dt;
   Cyclops.wince[c] = max(0, Cyclops.wince[c] - dt / .45);
   runTremor(dt);
+  settleJolts(dt);
   if (cyclopsFallen()) die(dt);
   else {
     const prey = bossPrey(stateOf() !== "roam" || Cyclops.leapsAt[c] > 0, Position.at(c));
@@ -184,6 +190,7 @@ export function haulCyclops(dt: number, haul: Haul) {
   Position.y[c] = max(0, Position.y[c] - 9 * dt);
   for (const f of living.fighters) Held.remove(f);
   runTremor(dt);
+  settleJolts(dt);
   stepFeet(dt, haul.going);
   settle(dt, haul);
   pose();
@@ -249,6 +256,7 @@ export function beginMove(move: CyclopsMove, mark: Vector3) {
   Cyclops.last.set(c, move);
   Cyclops.move.set(c, move);
   Cyclops.struck.clear(c);
+  Cyclops.spoiled[c] = 0;
   const off = delta(Facing.yaw[c], bearing(Position.at(c), mark));
   Cyclops.arm[c] = abs(off) > .12 ? Number(off < 0) : Number(roll(c) < .5);
   Cyclops.aim.at(c).copy(mark).setY(0);
@@ -329,6 +337,13 @@ function act(prey: Entity, dt: number) {
       return;
     case "recoil": if (age >= recoilSeconds) rest(); return;
     case "stunned": if (age >= stunnedSeconds) rest(); return;
+    case "reel": {
+      const driven = Cyclops.driven.at(c), way = -Math.expm1(-4.5 * dt) / 4.5;
+      go(driven.x * way, driven.z * way);
+      driven.multiplyScalar(exp(-4.5 * dt));
+      if (age >= reelSeconds) rest(.35);
+      return;
+    }
   }
 }
 
@@ -523,6 +538,7 @@ function leap(mark: Vector3, flown: number, dt: number) {
   if (!passes(cyclopsTempo.jump.windup + strike, dt)) return;
   at.set(aim.x, 0, aim.z);
   fx.cyclopsImpact("landing", at, cyclopsReach.ring);
+  if (Cyclops.spoiled[c]) { reel(); return; }
   if (Cyclops.leapsAt[c]) { enter("rise"); return; }
   crush(at, cyclopsReach.underfoot, harm.jump, crushed);
   shakeGround(at);
@@ -600,7 +616,7 @@ function stepFeet(dt: number, hauled?: Vector2) {
     return;
   }
   const rushing = attacks("stampede") && Cyclops.age[c] > cyclopsTempo.stampede.windup;
-  const wide = state === "stunned" || state === "clutch" || attacks("fists") || attacks("jump") ? .82 : .64;
+  const wide = state === "stunned" || state === "clutch" || state === "reel" || attacks("fists") || attacks("jump") ? .82 : .64;
   let lifted = false;
   for (const i of [0, 1]) {
     const k = foot(i);
@@ -730,6 +746,16 @@ function choosePosture() {
       p.set({ crouch: lerp(1.05, .2, up), lean: lerp(1.28, .2, up) - .5 * jolt, nod: .42 * (1 - up), cock: .28 * sin(time * 2.1), look: .22 * sin(time * 1.6), lid: .05, jaw: .4,
         ears: -.3, lift: .05, curl: 0, tip: .2, grip0: .05, grip1: .05 });
       quick = 7;
+      break;
+    }
+    case "reel": {
+      // Thrown off his balance. His arms fly out to catch it.
+      const back = 1 - smooth(age, .62, reelSeconds), { x, z } = Cyclops.driven.at(c), yaw = Facing.yaw[c], wild = sin(age * 9) * back;
+      const way = hypot(x, z) || 1, ahead = (x * sin(yaw) + z * cos(yaw)) / way, across = (x * cos(yaw) - z * sin(yaw)) / way;
+      for (const i of [0, 1]) p.hand(i, between([1.5, 1.74, .26], [1.95, 2.75 + .45 * wild * sideOf(i) + .5 * across * sideOf(i), .75], back), between([-.1, -1, .14], [.45, -.55, .55], back), [-.75, -.55, .1]);
+      p.set({ crouch: .10 + .42 * back, lean: .10 + .42 * ahead * back, tilt: -.26 * across * back, twist: .20 * across * back, aside: .16 * across * back, nod: (.34 - .5 * max(0, -ahead)) * back, cock: -.18 * across * back,
+        jaw: .55 * back, lid: blind ? .08 : lerp(.74, .28, back), ears: .9 * back, lift: .95 * back, curl: .08, sweep: .10 * wild, tail: .32 + .5 * back, grip0: .05, grip1: .05 });
+      quick = 10;
       break;
     }
     case "dying": {
@@ -867,8 +893,132 @@ function pose() {
   }
   bones.root.position.copy(Position.at(c));
   const effort = stateOf() === "attack" || stateOf() === "clutch" ? 1 : cyclopsLives() ? .25 : 0;
-  rig.pose(Facing.yaw[c], measured, steps, Cyclops.time[c], effort);
+  rig.pose(Facing.yaw[c], measured, steps, Cyclops.time[c], effort, readJolts());
   placeJoints(bones);
+}
+
+// ---- How his body gives under a blow
+const jolt = new Jolt();
+const heightOf = { hips: 1.9, spine: 2.4, chest: 3.3, neck: 4.3, head: 4.9, trunk: 3.9 };
+const givesBy = { hips: .13, spine: .22, chest: .27, neck: .34, head: .38, trunk: .10 };
+const joltSeconds = (force: number) => .64 + .28 * force;
+// Out, a little past where he was, and to rest. There is too much of him to go quickly.
+function heavyPulse(age: number, seconds: number) {
+  const t = age / seconds;
+  return t <= 0 || t >= 1 ? 0 : ease(t, 0, .20) * (1 - ease(t, .22, .72)) - .14 * ease(t, .46, .74) * (1 - ease(t, .74, 1));
+}
+function settleJolts(dt: number) {
+  const { jolts } = Cyclops, { room, count, age, force } = jolts;
+  for (let k = count[c] - 1; k >= 0; k--) {
+    const at = c * room + k;
+    age[at] += dt;
+    // It takes a moment to run through all of him.
+    if (age[at] > joltSeconds(force[at]) + .25) drop(jolts, c, k);
+  }
+}
+// Where every blow has him now. One runs through him from where it landed.
+function readJolts() {
+  const { room, count, age, force, joint, point, direction } = Cyclops.jolts;
+  jolt.clear();
+  if (!count[c]) return;
+  const { turns, shift, hands, feet } = jolt;
+  for (let at = c * room, end = at + count[c]; at < end; at++) {
+    const p = point.at(at), d = direction.at(at), s = force[at], long = joltSeconds(s), struck = bones.joints[joint[at]];
+    const pulse = (away: number) => s * heavyPulse(age[at] - .035 * away, long);
+    for (const part of joltedParts) {
+      const away = abs(p.y - heightOf[part]), give = pulse(away) * givesBy[part] / (1 + .42 * away);
+      // He bends away from it, and turns if it caught him off his middle.
+      turns[part].x += give * (d.z - .45 * d.y);
+      turns[part].y += give * .8 * clamp(p.z * d.x - p.x * d.z, -1, 1);
+      turns[part].z -= give * d.x;
+    }
+    const near = pulse(0), hips = pulse(abs(p.y - heightOf.hips));
+    shift.x += .15 * hips * d.x;
+    shift.z += .15 * hips * d.z;
+    shift.y += .10 * hips * min(0, d.y);
+    for (const i of [0, 1]) {
+      const side = sideOf(i);
+      if ([parts.thighs[i], parts.shins[i], parts.feet[i]].includes(struck)) {
+        // The knee gives, and his weight drops onto that side.
+        shift.y -= .24 * near;
+        shift.x += .10 * near * side;
+        turns.hips.z -= .16 * near * side;
+        turns.chest.z += .12 * near * side;
+        turns.head.x += .12 * near;
+        feet[i].x += .34 * near * d.x;
+        feet[i].z += .34 * near * d.z;
+        feet[i].y += .13 * max(0, near);
+      }
+      const arm = [parts.upperArms[i], parts.forearms[i], parts.hands[i], parts.knuckles[i], parts.fingertips[i], parts.thumbs[i]].includes(struck);
+      // An arm that was hit is flung aside. The others swing with his back.
+      const flung = arm ? .62 * near : .16 * pulse(1);
+      hands[i].x += flung * d.x + (arm ? .16 * max(0, near) * side : 0);
+      hands[i].y += flung * .4 * d.y;
+      hands[i].z += flung * d.z;
+    }
+    if (parts.trunk.includes(struck)) {
+      turns.trunk.x -= .22 * near * d.z;
+      turns.trunk.z += .22 * near * d.x;
+    }
+  }
+  // Several at once don't fold him up.
+  for (const turn of Object.values(turns)) turn.clampLength(0, .42);
+  shift.clampLength(0, .34);
+  for (const each of [...hands, ...feet]) each.clampLength(0, .55);
+  return jolt;
+}
+const inward = new Vector3(), pushed = new Vector3();
+function give(struck: number, at: Vector3, travel: Vector3, force: number) {
+  const { root } = parts, point = root.worldToLocal(jointAt.copy(at));
+  // A blade mostly passes along him. What is left drives into him.
+  inward.set(-point.x, 0, -point.z);
+  if (inward.lengthSq() > 1e-6) inward.normalize();
+  pushed.copy(travel).normalize().applyQuaternion(lookBack.copy(root.quaternion).invert());
+  const down = pushed.y;
+  pushed.setY(0).multiplyScalar(.8).addScaledVector(inward, .7).normalize().setY(clamp(down, -1, 1));
+  push(Cyclops.jolts, c, { joint: struck, point, direction: pushed, force });
+}
+const lookBack = new Quaternion();
+// What a heavy blow breaks off. Whoever lies stunned or has just been blinded
+// is out of the fight for longer than that already, and so is whoever has
+// just missed.
+function stagger(from: Vector3, force: number) {
+  const at = Position.at(c), driven = Cyclops.driven.at(c);
+  if (airborne()) {
+    // He still has to come down, but he lands badly and hurts nobody.
+    if (Cyclops.leapsAt[c]) return;
+    driven.set(at.x - from.x, 0, at.z - from.z).setLength(1.6 + force);
+    Cyclops.spoiled[c] = 1;
+    return;
+  }
+  const state = stateOf();
+  if (state !== "roam" && state !== "attack" && state !== "hold" && state !== "throw" || Cyclops.leapsAt[c]) return;
+  if (state === "attack") {
+    const { windup, strike } = cyclopsTempo[moveOf()];
+    if (Cyclops.age[c] >= windup + strike) return;
+  }
+  driven.set(at.x - from.x, 0, at.z - from.z);
+  if (driven.lengthSq() < .01) driven.set(-sin(Facing.yaw[c]), 0, -cos(Facing.yaw[c]));
+  driven.setLength(2.2 + 1.8 * force);
+  reel();
+}
+function reel() {
+  const f = heldBy();
+  if (f) letGo(f, 0);
+  Cyclops.spoiled[c] = Cyclops.pace[c] = 0;
+  enter("reel");
+  fx.cyclopsVoice("hurt", mouth());
+}
+// The ground wave of a slam, or the edge of a blast.
+export function shakeCyclops(center: Vector3, previous: number, front: number) {
+  if (!cyclopsLives() || airborne()) return false;
+  for (const foot of parts.feet) {
+    const point = foot.getWorldPosition(new Vector3()), distance = flat(point, center);
+    if (distance > front + .3 || distance < previous - .4) continue;
+    shove(c, "wave", { from: center, joint: foot.index, point, response: .5 });
+    return true;
+  }
+  return false;
 }
 
 // ---- What the fighters hit
@@ -898,7 +1048,11 @@ export function cutCyclops(volume: BladeVolume, number: number, within: (p: Vect
 export function blastCyclops(center: Vector3, size: Blast): PartHit[] {
   if (!cyclopsLives()) return [];
   const found = blastContact(touchable, center, size);
-  return found?.damaging ? [{ who: c, joint: touchable[found.index].index, point: found.point }] : [];
+  if (!found) return [];
+  const joint = touchable[found.index].index;
+  if (found.damaging) return [{ who: c, joint, point: found.point }];
+  shove(c, "blast", { from: center, joint, point: found.point, response: .6 * found.pressure });
+  return [];
 }
 // The part of him that a fighter could be meant to swing at.
 export function cyclopsAimPoint(from: Vector3, reach: number, inArc: (point: Vector3) => boolean) {
@@ -944,12 +1098,19 @@ export const cyclopsBody = {
 export function woundCyclops() {
   if (!Cyclops.has(c)) return;
   for (let i = 0; i < Hits.count[0]; i++) if (Hits.who[i] === c && cyclopsLives()) wound(i);
+  for (let i = 0; i < Shoves.count[0]; i++) if (Shoves.who[i] === c && cyclopsLives()) {
+    const point = Shoves.point.at(i), from = Shoves.from.at(i), blast = Shoves.source.of(i) === "blast";
+    give(Shoves.joint[i], point, lean.copy(point).sub(from), Shoves.response[i]);
+    if (blast) stagger(from, Shoves.response[i]);
+  }
 }
 function wound(i: number) {
   const by = Hits.by[i], source = Hits.source.of(i), joint = Hits.joint[i], blow = blowIn(Hits, i), [a, b] = trianglesOf(i);
   const eye = eyeParts.some(part => part.index === joint), damage = Hits.damage[i] * (eye ? 2 : 1);
   const left = Cyclops.left[c] = max(0, Cyclops.left[c] - damage), killed = left === 0, blinded = !killed && !Cyclops.blind[c] && left <= cyclopsMaximum() / 2;
+  const force = clamp(.42 + damage * .14 + blow.speed * .012, .55, 1.3);
   Cyclops.wince[c] = 1;
+  give(joint, blow.point, blow.travel, force);
   if (killed) fall();
   else if (blinded) {
     Cyclops.blind[c] = 1;
@@ -966,7 +1127,11 @@ function wound(i: number) {
     // Whoever strikes first doesn't have to wait for him to stand up.
     enter("rise");
     Cyclops.age[c] = .45;
-  } else if (eye || roll(c) < .3) fx.cyclopsVoice("hurt", mouth());
+  } else {
+    const before = stateOf();
+    if (source !== "sword" && source !== "bite") stagger(Position.has(by) ? Position.at(by) : blow.point, force);
+    if (stateOf() === before && (eye || roll(c) < .3)) fx.cyclopsVoice("hurt", mouth());
+  }
   if (killed) {
     Run.kills[arena]++;
     drawBlood(by);
