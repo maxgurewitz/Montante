@@ -41,7 +41,6 @@ chairs = {
     "roll": ("VSCO 1 Percussion/varMetal/Cymbals/susp", 0.27, -3),
     # Guests, each for a song or two. See dress.py.
     "xy": ("Percussion/Xylo", 0.3, -2),
-    "rl": ("Percussion", 0.42, -6),
     "sb": ("Percussion", 0.35, -6),
     "tm": ("VSCO 1 Percussion/varWood", -0.4, -4),
     "tg": ("Percussion", 0.45, -9),
@@ -59,7 +58,7 @@ chairs = {
 }
 # Which of the recordings in a folder of many things belong to the instrument.
 takes = {
-    "gd": "BDrumNewhit*.wav", "rl": "Ratchet1-Fast*.wav",
+    "gd": "BDrumNewhit*.wav",
     "sb": "Sleighbells_Hit*.wav", "tm": "tambourine_down*.wav", "tg": "Triangle3-Hit_v2*.wav", "go": "gong_hit_ff.wav",
     "sn": "Snare2-HitSN_v[57]_*.wav",
 }
@@ -198,8 +197,6 @@ def play(n, rng, tied, clock=seconds, *, tight_bows=False):
         elif part in ("pn", "ps"):
             # The dampers fall soon after the key is let go.
             secs, release = secs + 0.22, 0.16
-        elif part == "rl":
-            release = 0.05
         else:
             secs = secs + 0.58 if part in ("hp", "gl") else max(secs + 0.21, 1.6)
             release = 0.36

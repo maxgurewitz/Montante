@@ -5,6 +5,7 @@ divides as it does, the Cyclops a polonaise for an elephant, who can't see his f
 and the Bear a highland dance with good manners, wrong notes and very little sanity.
 """
 
+import numpy as np
 from piece import Piece, breathe
 from score import Note, key
 
@@ -81,7 +82,7 @@ def trumpet(bar,t,d,power,top="A5"):
 # Down the stairs, on every drum there is.
 def tumble(bar,t,power):
     for k,(part,note) in enumerate([("td",36),("td",36),("ti","D3"),("td",36),("ti","A2"),("gd",41)]): p.play(part,bar,t+k*.5,.5,note,power*(.7+.07*k))
-def slip(bar,t,note,power): p.play("fa",bar,t,1.5,note,power)
+def fall(bar,t,note,power): p.play("fa",bar,t,1.5,note,power)
 # He is heard before he is seen, and not by accident.
 step(["tu"],0,"D2 | D2 | Eb2",.5); step(["vc"],0,"D3 | D3 | Eb3 | D3 / A2",.34,"spic"); p.line("cb",0,"D2:2, -:2 D2! D2! | D2:2, -:2 D2! D2! | Eb2:2, -:2 Eb2! Eb2! | D2:2, - A1:3_",.34)
 for b in range(3): feet(b,.62+.06*b); [p.play("ti",b,t,1,"D3",.3+.05*b) for t in (0,3,4,5)]
@@ -103,7 +104,7 @@ p.line("vn",8," | ".join(king.split("|")[4:8]),.36); p.line("cl",4,king,.26,octa
 # Small birds, who find him very funny.
 p.line("fl",5,"-:4 D6:.5 Eb6:.5 D6! | -:6 | -:4 A5:.5 Bb5:.5 A5! | -:6 | -:4 D6:.5 Eb6:.5 D6! | -:6 | -:6",.24); p.line("ob",5,"-:4 Bb5:.5 C6:.5 Bb5! | -:6 | -:4 F5:.5 G5:.5 F5! | -:6 | -:4 F5:.5 G5:.5 F5! | -:6 | -:6",.24)
 # He treads on his own foot at the end of each phrase.
-slip(7,4,"C#4",.62); slip(11,2.5,"Bb3",.66); tumble(11,3,.66)
+fall(7,4,"C#4",.62); fall(11,2.5,"Bb3",.66); tumble(11,3,.66)
 # Struck blind. He remembers a nocturne from before the hole in his face, and
 # dances it on the tips of his toes. The drum still knows where he is.
 p.line("tu",12,"D5:2.5_ Eb5:.5 F5:2_ D5, | C5:2_ A4 Eb5:1.5_ D5:.5 C5, | Bb4:2_ D5 G5:2_ F5, | G5:1.5_ F5:.5 Eb5 Bb4:2, - | -:6 | -:6",[.62,.58,.62,.56,.5,.5],octave=-2)
@@ -113,7 +114,7 @@ p.line("cb",12,"Bb1:2 -:4 | F1:2 -:4 | G1:2 -:4 | Eb2:2 -:4 | E2:2 -:4 | A1:2 -:
 for b in range(12,16):
     for t in (0,2,4): p.play("gd",b,t,1,43,.2 if t==0 else .13)
 # And there was the pond.
-slip(16,4.5,"C#4",.5); tumble(17,0,.56); trumpet(17,3,3,.66); p.play("roll",17,2,4,49,.24)
+fall(16,4.5,"C#4",.5); tumble(17,0,.56); trumpet(17,3,3,.66); p.play("roll",17,2,4,49,.24)
 # He gets up angry, with every drum. The bass runs in chains of four, as in
 # Chopin's great A flat, and the tuba stamps.
 bars=king.split("|"); bars[4:6]=["A5:1.5_ F5:.5 F5:.5 G5:.5 A5:2_ F5,","D5:.5 C5:.5 D5! Bb5:2_ A5:.5 G5:.5 F5,"]
@@ -127,7 +128,7 @@ for b in range(18,26): feet(b,.92,(0,2,4) if b in (18,22,25) else (0,3))
 for b,k in [(18,"D3"),(19,"D3"),(20,"A2"),(21,"D3"),(22,"A2"),(23,"D3"),(24,"A2"),(25,"A2")]:
     for t,d,f in ((0,1,1),(1,.5,.5),(1.5,.5,.55),(2,1,.7),(3,1,.75),(4,1,.6),(5,1,.6)): p.play("ti",b,t,d,k,.52*f)
     for t in (1,1.5,4.5,5,5.5): p.play("td",b,t,.5,36,.4)
-slip(21,4,"C#4",.7); slip(25,4.5,"B3",.7)
+fall(21,4,"C#4",.7); fall(25,4.5,"B3",.7)
 p.play("cy",18,0,3,49,.15); p.play("cy",22,0,3,49,.12); p.play("roll",3,2,4,49,.2); p.play("roll",25,2,4,49,.2)
 
 # After You. A dance from the Tatra mountains, two beats to the bar, in the mode
@@ -183,36 +184,70 @@ p.chords(["va","v2"],32,"D4 F#4 | B3 E4 | A3 F#4 | B3 G#4 | D4 F4 | D4 G4 | C#4 
 for b,k,v in [(4,"D3",.42),(6,"A2",.3),(8,"D3",.38),(11,"D3",.34),(12,"D3",.4),(16,"D3",.4),(18,"A2",.4),(19,"D3",.42),(24,"D3",.56),(26,"A2",.36),(28,"D3",.48),(31,"D3",.44),(32,"D3",.52),(34,"D3",.46),(38,"A2",.5),(39,"A2",.54)]: p.play("ti",b,0,1.4,k,v); p.play("ti",b,3,1.4,k,v*.8)
 p.play("bd",4,0,2,36,.36); p.play("bd",12,0,2,36,.36); p.play("bd",24,0,2,36,.5); p.play("cy",24,0,3,49,.15); p.play("bd",32,0,2,36,.42); p.play("roll",38,0,12,49,.2)
 
-# Something is wrong with it. `sour` moves chosen notes, by bar and eighth, off
-# their pitch in semitones. The dance never stops for them.
-def sour(part, places):
-    for bar, t, shift in places:
-        found = [n for n in goral.notes if n.part == part and abs(n.at - bar * 6 - t) < .01]
-        assert found, (part, bar, t)
-        for n in found:
-            n.pitch += shift
-            # It should sound meant.
-            n.power *= 1 if part in ("vn", "bn", "solo") else 1.4
-def sharpen(part, first, last, shift):
-    for n in goral.notes:
-        if n.part == part and first * 6 <= n.at < last * 6:
-            n.pitch += shift
-            n.power *= 1.6 if shift >= 1 else 1.15
-# The first polite phrase ends one step too high, and so does its echo later on.
-sour("bn",[(1,3,1)]); sour("cl",[(21,3,1)]); sour("solo",[(23,3,-1)])
-# A thin ringing in its ears, a half step above the drone.
-p.line("fl2",2,"-:3 Eb6:3_ | Eb6:4_ -:2",.13); p.line("fl2",21,"-:3 Eb6:3_ | Eb6:5_ -",.17)
-# The second fiddle is out of tune, and lands beside the first at the stamps.
-sour("v2",[(5,3,3),(7,3,6),(9,3,2),(11,3,6)]); sharpen("v2",4,12,.28)
-# The trombone's hunger is a half step hungrier than the horns'.
-sour("tb",[(13,3,1),(15,3,1),(17,3,1),(19,3,1)]); sour("vn",[(15,4.5,1),(17,4.5,1)])
-# In the stampede the tune itself misses, then the flutes run off with it in
-# another key, and by the end nobody agrees on the last chord.
-sour("vn",[(27,3,1),(31,3,1),(34,3,1),(36,3,-1)]); sour("v2",[(25,3,3),(29,3,2)]); sharpen("v2",24,32,.4)
-for first in (26,30,33,35,37): sharpen("fl",first,first+1,1)
-sour("tr",[(29,3,1),(33,4.5,1),(35,3,1),(37,3,1)]); sour("cl",[(27,3,1),(31,3,1),(39,4.5,1)]); sour("fl",[(39,3,1),(39,4.5,1)]); sour("tr",[(39,4.5,1)])
-# Feet in the wrong places.
-for b,t in ((29,2.25),(33,2.25),(35,.75),(37,2.25)): p.play("bd",b,t,1.5,36,.34)
+# Something is wrong with it, and now and then it shows. The tune stumbles, a wrong
+# note is left hanging with nobody to cover it, and there is a silence in which
+# everyone looks at the floor. Then the dance goes on, a little too briskly.
+# For each bar: how long the note hangs and how long nobody dares to breathe, in
+# seconds, and who gives the game away by how many semitones.
+slips = {
+    1: (1.0, .6, {"bn": 1}),
+    7: (.85, .6, {"v2": 6}),
+    11: (1.05, .75, {"v2": 6, "cl": 1}),
+    15: (.85, .55, {"tb": 1}),
+    19: (1.1, .8, {"tb": 1, "bn": 6}),
+    21: (1.0, .65, {"cl": 1}),
+    27: (.8, .5, {"vn": 1, "cl": 1}),
+    31: (.95, .65, {"vn": 1, "tr": 6}),
+    35: (1.05, .75, {"vn": 1, "tr": 1}),
+    # The worst is the last. After it the music begins again, all politeness.
+    39: (1.7, 1.2, {"tr": 1, "fl": 1, "cl": 6}),
+}
+drums = ("ti", "bd", "cy", "tm")
+# Everyone else lets go at once. Guests that come later need this too.
+def freeze(p):
+    kept = []
+    for n in p.notes:
+        bar, t = divmod(n.at + 1e-6, 6)
+        slip = slips.get(int(bar))
+        if slip and n.part not in slip[2] and n.part != "fl2":
+            if t > 3.1 or 3 <= t and n.length < 1 and n.part not in drums:
+                continue
+            if t < 3:
+                n.length = min(n.length, 3 - t)
+            elif n.part not in drums:
+                n.length = .6
+        kept.append(n)
+    p.notes = kept
+def slip(p):
+    steps = np.diff(p.grid)
+    for bar, (hang, silence, wrong) in slips.items():
+        a = bar * 12
+        steps[a + 3 : a + 6] *= 1.18
+        steps[a + 6 : a + 9] = hang / 3
+        steps[a + 9 : a + 12] = silence / 3
+        for later, pace in ((1, .88), (2, .95)):
+            if bar + later < p.bars:
+                steps[a + 12 * later : a + 12 * later + 12] *= pace
+        for part, shift in wrong.items():
+            found = [n for n in p.notes if n.part == part and abs(n.at - bar * 6 - 3) < .01]
+            assert len(found) == 1, (bar, part)
+            n = found[0]
+            # It droops when it notices.
+            n.pitch, n.length, n.art, n.slide = n.pitch + shift, 1.5, "leg", (0, .7, .22)
+            n.power *= 1.25
+            p.notes = [m for m in p.notes if m.part != part or not bar * 6 + 3.01 < m.at < bar * 6 + 6]
+        for n in p.notes:
+            # Softly, softly.
+            if bar * 6 + 6 <= n.at < bar * 6 + 9:
+                n.power *= .82
+    p.grid = np.r_[0, np.cumsum(steps)].tolist()
+    freeze(p)
+slip(goral)
+# A thin ringing in its ears, for as long as it forgets itself.
+for bar, v in ((1, .1), (11, .14), (19, .15), (21, .13), (31, .17), (35, .17), (39, .22)): p.play("fl2", bar, 3, 1.5, "Eb6", v)
+# In the last dances the flute has already begun to lose its head a bar before.
+for n in goral.notes:
+    if n.part == "fl" and int(n.at // 6) in (26, 30, 34, 38): n.pitch += 1; n.power *= 1.5
 
 # Keep the tune in front of the dancing.
 oberek.seat(0, 8, vn=1.5, vc=-2.5, ti=-4)

@@ -86,14 +86,13 @@ def mazurka(p):
     piano(24, " | ".join(winter.ghost.split("|")[4:]), "G2:6 | A2:6 | A2:6 | D2:6", "Bb3 D4 | A3 C#4 | A3 D4 | A3 D4", .52)
 
 
-# A tambourine, as for the bears that danced at fairs, and the grinding of teeth.
-@dress("goral", bosses.goral, -0.4)
+# A tambourine, as for the bears that danced at fairs.
+@dress("goral", bosses.goral, .5)
 def bear(p):
     hits(p, "tm", range(4, 12), [(1.5, .7), (3, 1), (4.5, .7)], .44, 1)
-    hits(p, "tm", (15, 19, 23), [(0, .6), (1.5, .7), (3, .85), (4.5, 1)], .4, 1)
+    hits(p, "tm", (14, 18, 23), [(0, .6), (1.5, .7), (3, .85), (4.5, 1)], .4, 1)
     hits(p, "tm", range(24, 40), [(0, .8), (1.5, .8), (3, 1), (4.5, .8)], .52, 1)
-    for b, t, d, v in ((3, 3, 3, .2), (21, 3, 3, .24), (27, 3, 3, .34), (31, 3, 3, .38), (35, 0, 6, .4), (38, 0, 12, .46)):
-        p.play("rl", b, t, d, 60, v)
+    bosses.freeze(p)
 
 
 # One stroke of the gong, and he sees nothing more.
