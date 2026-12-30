@@ -77,7 +77,7 @@ export function chooseTargets(dt: number) {
   }
 }
 const onScreen = new Vector3();
-function inView(seat: number, at: Vector3, height: number) {
+export function inView(seat: number, at: Vector3, height: number) {
   onScreen.set(at.x, at.y + height, at.z).project(cameraOf(seat));
   return Math.abs(onScreen.x) < .87 && Math.abs(onScreen.y) < .74 && Math.abs(onScreen.z) < 1;
 }

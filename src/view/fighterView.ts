@@ -32,7 +32,8 @@ import { groundY } from "../world";
 import { fallRollProgress } from "../playerKnockdown";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
-import { HoundTrack } from "./houndView";
+import { HoundTrack, isPetted } from "./houndView";
+import { Petting } from "../petting";
 import { StanceTrack } from "./poses";
 import { snowLies } from "../season";
 import { wading } from "../snow";
@@ -90,6 +91,12 @@ export class FighterView {
   private readonly slamWave = new SlamWave();
   private readonly absence = new Absence(() => [this.figure.root, this.fairy.root, ...this.kit.hound ? [this.kit.hound.root] : []]);
   private handover?: Handover;
+  // Their hand on the dog: how far down they are, and for how long.
+  private petting?: Petting;
+  private fondness = 0;
+  // How much of that is still seen in what they do next.
+  private rising = 0;
+  private petted = 0;
   // In the picture, and in this run at all.
   private seen = false;
   present = false;
@@ -144,6 +151,7 @@ export class FighterView {
     this.track.forget();
     this.houndTrack.forget();
     this.handover = undefined;
+    this.fondness = this.rising = 0;
     this.at.copy(at);
     this.blood.reset();
     this.dirt.reset();
@@ -190,8 +198,11 @@ export class FighterView {
       this.kit.hound?.draw(f, this.houndTrack, moment, this.clock);
     }
     this.figure.injuries!.setHealth(healthOf(f));
-    if (!this.dressing(f, moment)) {
-      this.track.lay(this.figure, between, hero => dragBoots(hero, this.deepness));
+    if (!this.dressing(f, moment) && !this.pet(f, moment)) {
+      this.track.lay(this.figure, between, hero => {
+        dragBoots(hero, this.deepness);
+        if (this.rising) this.petting!.leave(hero, smootherstep(this.rising, 0, 1));
+      });
       if (moment.idle) this.figure.animate(this.clock, 0, -1, 1, 0);
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
@@ -239,6 +250,27 @@ export class FighterView {
     figure.animate(clock, Runner.stride[f], -1, Sword.side[f], Runner.hurt[f], { ...gaitOf(f, {}), pickup });
     figure.root.updateMatrixWorld(true);
     this.handover.carry(elapsed, GiftWalk.claimed[f] === 1);
+    return true;
+  }
+  // Down on their haunches beside the dog, with a hand on its head. The rules
+  // only say that they are at it. Returns whether they are.
+  private pet(f: Entity, moment: Moment) {
+    const { figure, kit: { hound } } = this, { dt } = moment, busy = Swinging.has(f) || Leaping.has(f) || Knocked.has(f) || Staggered.has(f) || Whirling.has(f) ||
+      Drawing.has(f) || BombCast.has(f) || Downed.has(f) || GiftWalk.has(f) || !!Gait.special.of(f);
+    if (!hound || busy || !isPetted(f)) {
+      // Up again without a word, and quicker still with the sword.
+      this.rising = this.fondness ? 1 : Math.max(0, this.rising - dt / (busy ? .12 : .30));
+      this.fondness = this.petted = 0;
+      return false;
+    }
+    this.rising = 0;
+    this.fondness = Math.min(1, this.fondness + dt / .6);
+    this.petting ??= new Petting(figure, hound.model);
+    this.petted += dt;
+    this.track.place(figure.root, moment.between);
+    figure.root.updateMatrixWorld(true);
+    figure.animate(this.clock, Runner.stride[f], -1, Sword.side[f], Runner.hurt[f], { ...gaitOf(f, {}), pickup: this.petting.sample(this.petted, this.fondness) });
+    this.petting.remember();
     return true;
   }
   private carryArms(f: Entity, moment: Moment) {
