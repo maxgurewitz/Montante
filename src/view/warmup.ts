@@ -3,6 +3,7 @@ import { AirWake } from "../airWake";
 import { bestiary } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
+import { Cyclops } from "../cyclops";
 import type { CorpseStore } from "../corpseStore";
 import { enemyImageLoads } from "../enemyAtlases";
 import { DeathFX, Figure } from "../figures";
@@ -32,8 +33,10 @@ export async function prepareShaders(stage: Stage, show: Show) {
   // Only shared surfaces survive loading. Poses, wounds and AI stay per spawn.
   // A boss fixture already owns the staged one.
   const { boss } = field, lion = boss instanceof Chimera ? boss : field.prepareLion(), elder = boss instanceof Centipede ? boss : field.prepareElder();
+  // He comes only when he is asked for, so nobody else waits for him.
+  const giant = boss instanceof Cyclops ? boss : undefined;
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
-  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node)], previews: Figure[] = [];
+  const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant?.bones.map(({ node }) => node) ?? []], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
     const fig = new Figure(true, form);
     previews.push(fig);
@@ -43,7 +46,7 @@ export async function prepareShaders(stage: Stage, show: Show) {
   }
   // The rules' own skeletons share the shapes that were just built.
   for (const _ of buildRigs());
-  const actors = [lion.root, elder.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
+  const actors = [lion.root, elder.root, ...giant ? [giant.root] : [], ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
     impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
     shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));

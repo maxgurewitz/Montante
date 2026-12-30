@@ -9,6 +9,7 @@ import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
 import { companionInput } from "./companion";
 import { finishCuts, sweepBlades } from "./contact";
+import { buryCyclops, recallCyclops, showCyclops, stepCyclops, woundCyclops } from "./cyclops";
 import { fx } from "./effects";
 import { stepEnemies, woundEnemies } from "./enemies";
 import { everyFighter, isHere, isStanding, mateOf, recallStance, rigOf } from "./fighter";
@@ -42,6 +43,7 @@ export function advance(inputs: readonly Input[]) {
   for (const f of everyFighter()) recallStance(f);
   recallChimera();
   recallCentipede();
+  recallCyclops();
   for (const seat of [0, 1] as const) for (const act of inputOf(seat).acts) {
     if (act.k === "join") join();
     else if (act.k === "begin") begin();
@@ -74,6 +76,7 @@ function play(dt: number) {
   stepAcid(dt);
   stepShots(dt);
   stepCentipede(dt);
+  stepCyclops(dt);
   if (sharingGifts()) stepGifts(dt);
   else {
     stepChimera(dt);
@@ -94,9 +97,12 @@ function play(dt: number) {
   woundEnemies();
   woundCentipede();
   buryCentipede(dt);
+  woundCyclops();
+  buryCyclops(dt);
   woundChimera();
   showCentipede();
   showChimera();
+  showCyclops();
 
   // What a fight leaves behind.
   announceRage();

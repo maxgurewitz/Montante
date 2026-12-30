@@ -136,6 +136,8 @@ She says everything the player needs to know during a fight. Never put a message
 
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 
+The Mistaken Cyclops speaks the same invented language through a longer throat: lower, slower and rasping. His lines are in `src/cyclopsScript.ts`, grouped by what he is doing when he says them, and `src/cyclopsSpeech.ts` picks one. They are baked into a bank of their own, which only loads for his fight, along with how far his jaw opens for each.
+
 ### Atmospheric lighting
 
 The game blends adjacent layers of a baked 3D texture as clouds drift. The fighter samples a second texture for diffuse light and steel highlights. Each minute has a baked light color, shadow projection, softness and opacity. The game projects the current pose, cloak and sword so the shadow follows every movement. Scene depth and moving shadows shape the shafts, which render at a quarter of the screen width and height. The shaft pass turns off from 09:00 through 15:00 and overnight.
@@ -163,6 +165,16 @@ The camera follows the pursuer. Each turn starts with at least three seconds bef
 Cuts leave open wounds in the shell that stay with each ring through a split. Listen for rising squeals mixed with the hisses. A dying child convulses, sprays blue-green ichor and bursts as its short cry ends. Children still alive when the original dies burst with it at the end of its longer cry.
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
+
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. He only appears in this fixture.
+
+- **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
+- **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
+- **Standing jump.** Watch his shadow. It stops following you just before he lands on it with both feet.
+- **Trunk sweep.** It crosses two hundred degrees in front of him at the height of a knee. Leap over it.
+- **Stampede.** He runs in a straight line. An oak in his way stuns him.
+
+His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
 
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 

@@ -4,8 +4,9 @@ import type { Entity } from "../rules/ecs";
 import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
 import { chimeraLives } from "../rules/chimera";
+import { cyclopsLives } from "../rules/cyclops";
 import { healthOf, liftOf, owns } from "../rules/fighter";
-import { arena, chimera, Downed, GiftWalk, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
+import { arena, chimera, cyclops, Downed, GiftWalk, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
 import { groundY } from "../world";
 import { behind, type Moment } from "./fighterView";
 import { HoundMood, type HoundScene } from "./houndMood";
@@ -42,6 +43,7 @@ function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
   for (const e of living.enemies) consider(e);
   for (const e of living.crawlers) for (const ring of PartOf.from(e)) consider(ring);
   if (chimeraLives()) consider(chimera);
+  if (cyclopsLives()) consider(cyclops);
   const stage = Run.stage.of(arena);
   return {
     state: Hound.state.of(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),

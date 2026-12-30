@@ -10,7 +10,7 @@ export async function openRules() {
   const load = path => vite.ssrLoadModule(path);
   await load("/src/rules/stableMath.ts");
   const modules = {};
-  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "effects", "waves", "harm", "gifts", "wood",
+  for (const name of ["ecs", "schema", "run", "advance", "input", "time", "fighter", "chimera", "centipede", "cyclops", "effects", "waves", "harm", "gifts", "wood",
     "presence", "luck", "moves", "enemies", "bodies", "attacks", "hits", "stride", "chimeraPose", "chimeraWounds"])
     Object.assign(modules, await load(`/src/rules/${name}.ts`));
   const time = await load("/src/rules/time.ts");
@@ -34,7 +34,7 @@ export async function openRules() {
 const angle = (x, z) => Math.atan2(-x, -z);
 // A plain brawler: walk to the nearest enemy and swing, and take any gift.
 export function brawler(rules, seat, { dodge = 0, seed = 1 } = {}) {
-  const { living, Position, PartOf, chimera, fighterAt, settle, idle } = rules;
+  const { living, Position, PartOf, chimera, cyclops, fighterAt, settle, idle } = rules;
   let dice = seed, next = 0;
   const roll = () => (dice = Math.imul(dice ^ dice >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0, (dice >>> 0) / 2 ** 32);
   return () => {
@@ -44,6 +44,7 @@ export function brawler(rules, seat, { dodge = 0, seed = 1 } = {}) {
       const foes = [...living.enemies].map(e => ({ p: Position.at(e), r: .4 }));
       for (const e of living.crawlers) for (const ring of PartOf.from(e)) foes.push({ p: Position.at(ring), r: .4 });
       if (rules.chimeraLives()) foes.push({ p: Position.at(chimera), r: 1.1 });
+      if (rules.cyclopsLives()) foes.push({ p: Position.at(cyclops), r: 1.2 });
       let best, least = Infinity;
       for (const { p, r } of foes) { const d = Math.hypot(p.x - at.x, p.z - at.z) - r; if (d < least) { least = d; best = p; } }
       if (best) {

@@ -3,6 +3,7 @@ import { bossZoom, BossCamera } from "../bossCamera";
 import type { Eyes } from "../hands";
 import { sprintCameraEffort, sprintSpeed } from "../motion";
 import { holdingOpeningShot } from "../keeperVisit";
+import { cyclopsFalling, cyclopsLives } from "../rules/cyclops";
 import { centipedeIn, centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
 import type { Entity } from "../rules/ecs";
@@ -122,7 +123,7 @@ export class Cameraman implements Eyes {
   // ---- Who is in the picture besides the player
   private opponent(field: FieldView) {
     // Its last cry is part of the fight.
-    if (chimeraLives() || centipedeLives() || (centipedeIn() && bossFalling())) return field.boss;
+    if (chimeraLives() || centipedeLives() || cyclopsLives() || cyclopsFalling() || (centipedeIn() && bossFalling())) return field.boss;
   }
   private visitor({ me, lift }: Subject) {
     const visit = liftOf(me);

@@ -61,10 +61,10 @@ test("a bite can kill, and the kill is its fighter's", () => {
   assert.equal(heard.find(([name]) => name === "enemyKilled")[4], f);
 });
 
-test("it bites both bosses once they have made their entrance", () => {
-  for (const fixture of ["chimera", "centipede"]) {
+test("it bites every boss once they have made their entrance", () => {
+  for (const fixture of ["chimera", "centipede", "cyclops"]) {
     lay({ fixture });
-    const f = r.fighterAt(0), health = () => fixture === "chimera" ? r.chimeraHealth() : r.centipedeHealth(), whole = health();
+    const f = r.fighterAt(0), health = () => ({ chimera: r.chimeraHealth, centipede: r.centipedeHealth, cyclops: r.cyclopsHealth })[fixture](), whole = health();
     tick(40, () => {
       if (r.Health.has(f)) r.Health.left[f] = 100;
       if (heard.some(([name]) => name === "houndBites")) return;

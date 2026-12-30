@@ -1,0 +1,279 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { Vector3 } from "three";
+import { brawler, openRules } from "./rules.support.mjs";
+
+let r, heard = [];
+before(async () => { r = await openRules(); });
+after(() => r?.close());
+
+const cues = name => heard.filter(([n]) => n === name);
+function lay(plan = {}) {
+  const game = new r.Game().enter();
+  heard = [];
+  r.setInputs([r.idle()]);
+  r.layRun({ players: 1, seed: 7, fixture: "cyclops", ...plan });
+  r.listen((name, args) => { heard.push([name, ...args.map(a => a?.isVector3 ? a.clone() : a)]); });
+  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+  return game;
+}
+const state = () => r.Cyclops.state.of(r.cyclops), age = () => r.Cyclops.age[r.cyclops];
+function play(seconds, hand, until) {
+  for (let t = 0; t < Math.round(seconds * 60); t++) {
+    if (until?.()) return true;
+    r.advance([hand?.(t / 60) ?? r.idle()]);
+  }
+  return until ? until() : true;
+}
+// He stands in the open, with the fighter `distance` metres in front of him.
+function face(distance, off = 0) {
+  const f = r.fighterAt(0), at = r.Position.at(r.cyclops);
+  r.Cyclops.state.set(r.cyclops, "roam");
+  r.Cyclops.rest[r.cyclops] = 99;
+  let best = -1, yaw = 0;
+  // Somewhere without an oak in the way.
+  for (let x = -9; x <= 9; x += 3) for (let z = -9; z <= 9; z += 3) for (let k = 0; k < 8; k++) {
+    let clear = 0;
+    const a = k * Math.PI / 4;
+    while (clear < 14 && r.wood.open(x + Math.sin(a) * clear, z + Math.cos(a) * clear, 1.5)) clear += .5;
+    if (clear > best) { best = clear; yaw = a; at.set(x, 0, z); }
+  }
+  assert.ok(best > 9);
+  r.Facing.yaw[r.cyclops] = yaw;
+  r.Position.at(f).set(at.x + Math.sin(yaw + off) * distance, 0, at.z + Math.cos(yaw + off) * distance);
+  play(.6);
+  heard = [];
+  return f;
+}
+const attack = (move, f) => { r.beginMove(move, r.Position.at(f)); r.Cyclops.arm[r.cyclops] = 1; };
+const total = move => { const { windup, strike, recover } = r.cyclopsTempo[move]; return windup + strike + recover; };
+const lost = f => r.maxHealth - r.healthOf(f);
+
+test("he sits in the clearing, gets up, and cries before he attacks", () => {
+  lay();
+  assert.equal(state(), "crouch");
+  assert.equal(r.living.enemies.count, 0);
+  assert.ok(play(5, undefined, () => state() === "roam"));
+  assert.ok(cues("cyclopsVoice").some(([, cue]) => cue === "cry"));
+  assert.ok(Math.abs(r.cyclopsHealth() - 44.8) < 1e-6);
+});
+
+test("he only comes in his own fixture", () => {
+  for (const fixture of ["chimera", "centipede"]) {
+    lay({ fixture });
+    assert.ok(!r.cyclopsIn(), fixture);
+  }
+});
+
+test("whoever stays in front of his hand is held to his eye and thrown", () => {
+  lay();
+  const f = face(3);
+  attack("grab", f);
+  assert.ok(play(2, undefined, () => r.Held.has(f)), "caught");
+  const caughtAt = age();
+  assert.ok(caughtAt < .2);
+  play(.9);
+  assert.ok(r.Position.y[f] > 2, `lifted ${r.Position.y[f]}`);
+  assert.equal(lost(f), 0);
+  assert.ok(play(2, undefined, () => cues("cyclopsThrew").length > 0));
+  const from = r.Position.at(f).clone();
+  play(1.6);
+  assert.ok(!r.Held.has(f));
+  assert.ok(Math.abs(lost(f) - 22) < 1, `lost ${lost(f)}`);
+  assert.ok(Math.hypot(r.Position.x[f] - from.x, r.Position.z[f] - from.z) > 5, "thrown far");
+  assert.ok(play(5, undefined, () => !r.Knocked.has(f)), "gets up");
+  assert.ok(Math.abs(r.Position.y[f]) < .05);
+});
+
+test("three strokes open his fist", () => {
+  lay();
+  const f = face(3);
+  attack("grab", f);
+  play(2, undefined, () => r.Held.has(f));
+  const out = play(1.6, t => ({ ...r.idle(), acts: t % .3 < .02 ? [{ k: "strike" }] : [] }), () => !r.Held.has(f));
+  assert.ok(out, `strokes ${r.Held.strokes[f]}`);
+  assert.equal(state(), "recoil");
+  play(.1);
+  assert.ok(Math.abs(lost(f) - 6) < 1, `lost ${lost(f)}`);
+});
+
+test("a step to the side is enough to leave his hand empty", () => {
+  lay();
+  const f = face(3.4);
+  attack("grab", f);
+  play(.8);
+  const yaw = r.Facing.yaw[r.cyclops];
+  play(total("grab") - .8, () => ({ ...r.idle(), x: Math.cos(yaw), z: -Math.sin(yaw) }));
+  assert.equal(cues("cyclopsCaught").length, 0);
+  assert.equal(lost(f), 0, JSON.stringify(cues("hurt")));
+});
+
+test("his fists crush whoever is under them, and the ring goes five metres further", () => {
+  for (const [distance, damage] of [[2.8, 22], [7.4, 9], [11.5, 0]]) {
+    lay();
+    const f = face(distance);
+    attack("fists", f);
+    play(2.6);
+    assert.ok(Math.abs(lost(f) - damage) < .5, `${distance} m: ${lost(f)}`);
+  }
+});
+
+test("a leap clears the ring, the trunk and nothing else", () => {
+  for (const [move, distance, ahead] of [["fists", 7.2, .1], ["sweep", 3, .1]]) {
+    lay();
+    const f = face(distance), { windup, strike } = r.cyclopsTempo[move], jump = windup + strike * (move === "sweep" ? .15 : 1) - ahead;
+    attack(move, f);
+    let leapt = false;
+    play(2.4, t => t >= jump && !leapt ? (leapt = true, { ...r.idle(), acts: [{ k: "leap" }] }) : r.idle());
+    assert.equal(lost(f), 0, move + JSON.stringify(cues("hurt")));
+  }
+});
+
+test("his shadow follows until it settles, and he lands where it lies", () => {
+  lay();
+  let f = face(8);
+  attack("jump", f);
+  play(3);
+  assert.ok(Math.abs(lost(f) - 28) < .5, `stood still: ${lost(f)}`);
+  lay();
+  f = face(8);
+  attack("jump", f);
+  const { windup } = r.cyclopsTempo.jump;
+  const yaw = r.Facing.yaw[r.cyclops], run = () => ({ ...r.idle(), x: Math.cos(yaw), z: -Math.sin(yaw) });
+  play(windup - .3);
+  play(.3, run);
+  play(r.jumpLock + .03, run);
+  const { at, locked } = r.cyclopsShadow(), settled = at.clone();
+  assert.ok(locked);
+  assert.ok(r.Position.y[r.cyclops] > 3);
+  play(.42, run);
+  assert.ok(play(.1, undefined, () => cues("cyclopsImpact").length > 0));
+  assert.ok(Math.hypot(r.Position.x[r.cyclops] - settled.x, r.Position.z[r.cyclops] - settled.z) < .3);
+  play(1);
+  assert.ok(lost(f) < 10, `ran: ${lost(f)}`);
+});
+
+test("his trunk covers two hundred degrees at the height of a knee", () => {
+  for (const [off, distance, hit] of [[0, 3, true], [1.5, 3, true], [0, 5.4, false]]) {
+    lay();
+    const f = face(distance);
+    attack("sweep", f);
+    const at = r.Position.at(r.cyclops), yaw = r.Facing.yaw[r.cyclops];
+    play(r.cyclopsTempo.sweep.windup - .05);
+    r.Position.at(f).set(at.x + Math.sin(r.Facing.yaw[r.cyclops] + off) * distance, 0, at.z + Math.cos(r.Facing.yaw[r.cyclops] + off) * distance);
+    play(1.1);
+    assert.equal(lost(f) > 0, hit, `${off} rad, ${distance} m, ${yaw}`);
+    if (hit) assert.ok(Math.abs(lost(f) - 16) < .5);
+  }
+});
+
+function hit(part, damage) {
+  const joint = r.cyclopsRig.parts[part], point = joint.getWorldPosition(new Vector3());
+  r.clearHits();
+  const blow = r.blastBlow(point.clone().add(new Vector3(0, 0, 1)), point);
+  r.strike(r.cyclops, r.fighterAt(0), damage, blow.blow, { source: "sword", strike: r.nextStrike(), joint: joint.index, patch: [blow.patch, blow.patch] });
+  r.woundCyclops();
+  r.clearHits();
+}
+test("his eye bleeds twice as much, and he is blind from half his blood on", async () => {
+  ({ blastBlow: r.blastBlow } = await r.load("/src/cinderBombs.ts"));
+  lay();
+  const f = face(9), all = r.cyclopsHealth();
+  hit("chest", 1);
+  assert.ok(Math.abs(all - r.cyclopsHealth() - 1) < 1e-4);
+  hit("eye", 1);
+  assert.ok(Math.abs(all - r.cyclopsHealth() - 3) < 1e-4);
+  hit("eye", 10);
+  assert.equal(state(), "clutch");
+  assert.equal(r.Cyclops.blind[r.cyclops], 1);
+  play(3.2, undefined, () => state() === "roam");
+  // Standing still, nobody is there. Running gives them away.
+  r.Cyclops.heardAt[r.cyclops] = -Infinity;
+  const before = r.Cyclops.heard.at(r.cyclops).clone();
+  r.Position.at(f).set(before.x + 6, 0, before.z);
+  play(.5);
+  assert.equal(r.Cyclops.heardAt[r.cyclops], -Infinity);
+  play(1.2, () => ({ ...r.idle(), x: 1, z: 0 }));
+  assert.ok(r.Cyclops.heardAt[r.cyclops] > 0, "heard");
+});
+
+test("blind, he runs at a noise, and an oak stops him", () => {
+  lay();
+  const f = face(9);
+  r.Cyclops.blind[r.cyclops] = 1;
+  r.Cyclops.heard.at(r.cyclops).copy(r.Position.at(f));
+  attack("stampede", f);
+  play(2.4);
+  assert.ok(Math.abs(lost(f) - 22) < 1, `lost ${lost(f)}`);
+  // Now a trunk is in the way.
+  lay();
+  face(9);
+  const at = r.Position.at(r.cyclops);
+  let oak;
+  for (let i = 0; i < 64 && !oak; i++) {
+    const a = i * Math.PI / 32, found = r.wood.firstImpact(at, Math.sin(a) * 10, Math.cos(a) * 10, 1.12);
+    if (found && found.fraction > .2) oak = a;
+  }
+  assert.ok(oak !== undefined);
+  r.Facing.yaw[r.cyclops] = oak;
+  const mark = new Vector3(at.x + Math.sin(oak) * 10, 0, at.z + Math.cos(oak) * 10);
+  r.Cyclops.blind[r.cyclops] = 1;
+  r.Cyclops.heard.at(r.cyclops).copy(mark);
+  r.beginMove("stampede", mark);
+  assert.ok(play(3, undefined, () => state() === "stunned"));
+  assert.ok(play(3.2, undefined, () => state() === "roam"));
+});
+
+test("he never does the same thing three times running", () => {
+  assert.ok(!r.suitableMoves(3, 0, false, "grab", 2).includes("grab"));
+  assert.ok(r.suitableMoves(3, 0, false, "grab", 1).includes("grab"));
+  assert.ok(!r.suitableMoves(8, 0, false).includes("stampede"));
+  assert.deepEqual(r.suitableMoves(8, 0, true).sort(), ["jump", "stampede"]);
+});
+
+test("when he falls only his skull stays, and then the keeper comes", () => {
+  lay();
+  face(9);
+  hit("chest", 100);
+  assert.equal(r.cyclopsHealth(), 0);
+  assert.equal(r.Run.kills[r.arena], 1);
+  assert.ok(r.bossFalling());
+  play(r.cyclopsBareSeconds - .2);
+  assert.equal(cues("bossFell").length, 0);
+  assert.equal(r.cyclopsWithered(), 1);
+  play(1);
+  assert.equal(cues("bossFell")[0][1], "cyclops");
+  assert.ok(r.cyclopsIn(), "the skull is still there");
+  assert.ok(play(12, undefined, () => r.Lift.has(r.liftOf(r.fighterAt(0)))));
+});
+
+test("he can be fought with a sword from the start to the end", () => {
+  lay({ study: { immortal: true } });
+  const f = r.fighterAt(0), hand = brawler(r, 0, { dodge: .01 }), moves = new Set();
+  let highest = 0;
+  const done = play(240, () => {
+    r.Health.left[f] = 100;
+    if (state() === "attack") moves.add(r.Cyclops.move.of(r.cyclops));
+    for (const x of [r.Position.x[r.cyclops], r.Position.z[r.cyclops], r.Position.x[f], r.Position.z[f]]) assert.ok(Number.isFinite(x));
+    highest = Math.max(highest, r.Position.y[f]);
+    return hand();
+  }, () => r.cyclopsFallen());
+  assert.ok(done, `left ${r.cyclopsHealth()}`);
+  assert.ok(moves.size >= 3, [...moves].join());
+  assert.ok(highest < 7);
+});
+
+test("he stays out of an ordinary run", () => {
+  for (const fixture of ["", "co-op", "chimera", "centipede"]) {
+    lay({ fixture });
+    let bosses = 0;
+    for (let wave = 5; wave <= 30; wave += 5) {
+      r.Wave.number[r.arena] = wave - 1;
+      r.nextWave();
+      assert.equal(r.Wave.number[r.arena], wave);
+      bosses += r.chimeraLives() || r.centipedeLives() ? 1 : 0;
+      assert.ok(!r.cyclopsLives(), `${fixture}, wave ${wave}`);
+    }
+    assert.ok(bosses >= 3, `${fixture}: ${bosses} boss waves`);
+  }
+});

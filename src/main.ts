@@ -12,6 +12,7 @@ import { Party } from "./party";
 import { Pointer } from "./pointer";
 import { gameplayRecorder } from "./recording";
 import { liftDescending } from "./keeperVisit";
+import { cyclopsLives, cyclopsWaking } from "./rules/cyclops";
 import { centipedeLives, walkingIn } from "./rules/centipede";
 import { chimeraLives, chimeraWalksIn } from "./rules/chimera";
 import { readRow } from "./rules/columns";
@@ -95,7 +96,7 @@ function subject(): Subject {
 
 // ---- Setting out a run
 // Is it winter in this run by now? The study has a switch for that instead.
-const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives());
+const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives());
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
   return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : study.wintry };
@@ -380,6 +381,7 @@ function musicScene() {
   if (isBossWave(number)) {
     // Call for the roll as the feet plant, before the roar or jaw clacks.
     if (centipedeLives()) return walkingIn() ? "approach" : "battle";
+    if (cyclopsLives()) return cyclopsWaking() ? "approach" : "battle";
     if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
     return descending || (!visiting && !bossFalling()) ? fieldMusic(number + 1, 0) : "victory";
   }
@@ -488,7 +490,7 @@ function draw(dt: number) {
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(farewell || dawn ? undefined : show.mate, party.partnerName, waiting);
-  if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt);
+  if (live() && !dawn) guide.draw(me, mine, show.mate, { gathering: waiting, offline: party.offline }, lifts, stage, dt, show.field.cyclopsRig);
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);

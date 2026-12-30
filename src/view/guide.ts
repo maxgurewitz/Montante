@@ -1,8 +1,11 @@
+import type { Cyclops as Giant } from "../cyclops";
+import { CyclopsSpeech } from "../cyclopsSpeech";
 import { FairyDialogue } from "../fairyDialogue";
 import { fairyWords, fallenHeadLines, type FairyText, reminders } from "../fairyScript";
 import { FairyTutorial } from "../fairyTutorial";
 import type { GameSound } from "../gameSound";
 import { liftSelectable } from "../keeperVisit";
+import { cyclopsLives } from "../rules/cyclops";
 import { centipedeLives } from "../rules/centipede";
 import { chimeraLives } from "../rules/chimera";
 import { missing } from "../rules/columns";
@@ -34,10 +37,12 @@ export interface Company {
 // The fairy speaks to this player alone, about what they have just seen.
 export class Guide {
   readonly dialogue: FairyDialogue;
+  private readonly giant: CyclopsSpeech;
   private readonly tutorial = new FairyTutorial();
   private readonly toggle = el("tutorial-enabled") as HTMLInputElement;
   constructor(sound: GameSound) {
     this.dialogue = new FairyDialogue(el("fairy-speech"), sound);
+    this.giant = new CyclopsSpeech(el("giant-speech"), sound);
     this.toggle.checked = this.tutorial.enabled;
     this.toggle.onchange = () => {
       this.tutorial.setEnabled(this.toggle.checked);
@@ -47,6 +52,7 @@ export class Guide {
   }
   reset() {
     this.dialogue.reset();
+    this.giant.clear();
     this.tutorial.reset();
     this.together = false;
   }
@@ -60,10 +66,10 @@ export class Guide {
   }
   wave(number: number) {
     this.tutorial.enterWave(number, !!fixture().campaign);
-    const elder = centipedeLives();
-    if (elder || chimeraLives()) {
+    const elder = centipedeLives(), giant = cyclopsLives();
+    if (elder || giant || chimeraLives()) {
       this.dialogue.clear();
-      this.dialogue.say(elder ? fairyWords.centipede : fairyWords.boss);
+      this.dialogue.say(elder ? fairyWords.centipede : giant ? fairyWords.cyclops : fairyWords.boss);
     } else if (!this.teach()) this.dialogue.say(number === 1 ? fairyWords.firstPack : fairyWords.moreEnemies);
   }
 
@@ -79,6 +85,8 @@ export class Guide {
   hush() { this.dialogue.clear(); }
   elderSplit() { this.dialogue.say(fairyWords.split); }
   elderBurst() { this.dialogue.say(fairyWords.elderVictory); }
+  giantBlinded() { this.dialogue.say(fairyWords.blinded); }
+  giantFell() { this.dialogue.say(fairyWords.giantVictory); }
   revived() { this.dialogue.say(fairyWords.revived); }
 
   // ---- What the player should know about the other one
@@ -103,7 +111,7 @@ export class Guide {
     return Lift.has(visit) && liftSelectable(Lift, visit) && !GiftWalk.has(me) ? reminders.partnerChose : reminders.partnerChoosing;
   }
 
-  draw(me: Entity, view: FighterView, mate: { f: Entity; view: FighterView } | undefined, company: Company, lift: LiftView, stage: Stage, dt: number) {
+  draw(me: Entity, view: FighterView, mate: { f: Entity; view: FighterView } | undefined, company: Company, lift: LiftView, stage: Stage, dt: number, giant?: Giant) {
     const { dialogue, tutorial } = this, { camera, canvas } = stage, visit = liftOf(me), collecting = GiftWalk.has(me);
     // There are no lessons before a run, or while somebody is on the ground.
     const listening = !company.gathering && !Downed.has(me) && !(mate && Downed.has(mate.f));
@@ -113,5 +121,6 @@ export class Guide {
     // The partner's fairy speaks to somebody who has none in the fight.
     dialogue.update(dt, (isHere(me) || !mate ? view : mate.view).fairy.root, camera, canvas.clientWidth, canvas.clientHeight,
       !tutorial.enabled && !!lift.keeper?.fairySpeaking && !collecting);
+    this.giant.update(dt, giant, camera, canvas.clientWidth, canvas.clientHeight, dialogue.speaking);
   }
 }

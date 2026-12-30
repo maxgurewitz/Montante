@@ -5,6 +5,7 @@ import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
+import { recallCyclops, showCyclops } from "../rules/cyclops";
 import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { watchPoses } from "../rules/posing";
@@ -31,6 +32,7 @@ type Handlers = { [K in CueName]: (...args: Parameters<Effects[K]>) => Undo | vo
 const fieldCues = ["enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
   "enemyWounded", "enemyKilled", "shotLanded", "acidEmitted", "acidSplashed", "chimeraPaw", "chimeraAttack", "chimeraRoar", "chimeraFell",
   "centipedeSound", "centipedeCry", "centipedeDirt", "centipedeCrawl", "centipedeStep", "centipedeSpill", "centipedeSevered",
+  "cyclopsVoice", "cyclopsStep", "cyclopsWhoosh", "cyclopsImpact", "cyclopsCaught", "cyclopsThrew", "cyclopsPried",
 ] as const satisfies readonly CueName[];
 type FieldCue = typeof fieldCues[number];
 
@@ -127,9 +129,11 @@ export class Show implements Screen {
     }
     recallChimera();
     recallCentipede();
+    recallCyclops();
     watchPoses(this.posed);
     showChimera();
     showCentipede();
+    showCyclops();
     watchPoses(undefined);
   }
   // The partner has joined a run that is under way.
@@ -305,10 +309,16 @@ export class Show implements Screen {
       else if (outcome.split && outcome.bodies === 2) this.guide.elderSplit();
       return undo;
     },
+    cyclopsStruck: (by, wound, outcome) => {
+      const undo = this.field.cyclopsStruck(by, wound, outcome);
+      if (outcome.killed) this.guide.hush();
+      else if (outcome.blinded) this.guide.giantBlinded();
+      return undo;
+    },
 
     // The run
     wave: () => this.announce(),
-    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); },
+    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); if (kind === "cyclops") this.guide.giantFell(); },
     checkpoint: stage => this.host.checkpoint(stage),
     lost: () => this.host.lost(),
   };
