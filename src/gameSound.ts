@@ -1,5 +1,7 @@
 import houndURL from "./hound-voice.mp3?url";
 import houndClips from "./hound-voice.json";
+import houndStepsURL from "./hound-steps.mp3?url";
+import houndSteps from "./hound-steps.json";
 import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
@@ -107,8 +109,6 @@ const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement";sway?
   whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat",sway:.08},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement",sway:.08},
  snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
 };
-// Its nails click on rock. Earth takes the edge off them and grass most of the rest.
-const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -249,7 +249,7 @@ export class GameSound {
         .catch(()=>{}).finally(()=>{this.loadingPond=undefined;});
     }
     if(this.hasHound && !this.houndBank && !this.loadingHound){
-      this.loadingHound=this.decode(houndURL).then(bank=>{this.houndBank=bank;})
+      this.loadingHound=Promise.all([this.decode(houndURL),this.decode(houndStepsURL)]).then(([voice,steps])=>{this.houndBank=voice;this.stepBank=steps;})
         .catch(()=>{}).finally(()=>{this.loadingHound=undefined;});
     }
     if(this.snowDepth && !this.snowBank && !this.loadingSnow){
@@ -990,6 +990,8 @@ export class GameSound {
     this.contact("movement",impacts,at,.42*weight,.66);
   }
   private houndBank?:AudioBuffer;
+  private stepBank?:AudioBuffer;
+  private lastStep=0;
   private loadingHound?:Promise<void>;
   private hasHound=false;
   private readonly houndTake=new Map<HoundNoise,number>();
@@ -1010,17 +1012,15 @@ export class GameSound {
     this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(1-sway+2*sway*Math.random()));
   }
   // A small foot comes down, or two at once. The front feet carry more of a dog.
-  paw(at:Point,front:boolean,pace:number) {
-    if(!this.active || this.muted)return;
-    const ice=this.iceUnder(at), depth=this.snowDepth?.(at.x,at.z) ?? 0, ground=depth ? snowVoices(depth).ground : 1;
-    const weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
-    const under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
-    const {click,rate}=ice ? {click:1.1,rate:1.05} : pawGround[under];
-    if(click*ground>.08)this.hound("claw",at,weight*click*ground,rate);
-    // Its soles are the boots' recordings, small and quick. They are let in where
-    // the sole meets the ground, so that it is one tap with the nails.
-    if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .13 : .10)*weight*ground,1.7+.3*Math.random(),0,{elapsed:.016});
-    if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
+  paw(at:Point,front:boolean,pace:number,wet=false) {
+    if(!this.active || this.muted || !this.stepBank || this.context?.state!=="running")return;
+    // This also finds out what the ground is made of here.
+    const ice=this.iceUnder(at), under=surfaces.reduce((most,surface)=>this.mix[surface]>this.mix[most] ? surface : most);
+    const ground=wet ? "water" : ice ? "ice" : snowVoices(this.snowDepth?.(at.x,at.z) ?? 0).ground<.6 ? "snow" : under;
+    // Never the same step twice running.
+    const takes=houndSteps[ground], take=this.lastStep=(this.lastStep+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
+    const [start,duration]=takes[take], weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
+    this.mixer?.play("movement",this.stepBank,start,duration,at,.58*weight,.97+.06*Math.random());
   }
   // Its jaws clap shut on somebody, and it growls through its teeth.
   houndBite(at:Point) {

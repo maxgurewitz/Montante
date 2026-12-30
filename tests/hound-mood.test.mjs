@@ -112,10 +112,13 @@ test("it looks at its collar, holds still for it and only then jumps for joy", (
   assert.equal(it.acts.at(-1), "bow");
 });
 
-test("it never says the same thing twice running, and only a dog brings its sounds along", async () => {
+test("it never says the same thing twice running, and only a dog brings its sounds along", async t => {
+  // The same draws every time, so that every take has its turn in every run.
+  let seed = 7, under = "rock";
+  t.mock.method(Math, "random", () => (seed = seed * 16807 % 2147483647) / 2147483647);
   const { GameSound } = await server.ssrLoadModule("/src/gameSound.ts"), { default: clips } = await server.ssrLoadModule("/src/hound-voice.json");
   const at = { x: 0, z: 0 }, heard = [], loaded = [];
-  const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 0, grass: 0, rock: 1 }));
+  const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 0, grass: 0, rock: 0, [under]: 1 }));
   Object.assign(sound, { scene: "game", muted: false, bank: {}, decode: async url => { loaded.push(url); return {}; }, context: { state: "running", currentTime: 1 } });
   sound.mixer = { play: (_group, bank, start, length) => bank === sound.houndBank && heard.push([start, length]) };
   sound.prepare();
@@ -123,7 +126,7 @@ test("it never says the same thing twice running, and only a dog brings its soun
   sound.expectHound();
   sound.expectHound();
   await new Promise(done => setTimeout(done));
-  assert.equal(loaded.filter(url => /hound/.test(url)).length, 1);
+  assert.equal(loaded.filter(url => /hound/.test(url)).length, 2);
   let end = 0;
   for (const [noise, takes] of Object.entries(clips)) {
     assert.ok(takes.length >= 2, noise);
@@ -135,9 +138,23 @@ test("it never says the same thing twice running, and only a dog brings its soun
     assert.equal(new Set(heard.map(([start]) => start)).size, takes.length);
   }
   for (const [start, length] of Object.values(clips).flat().sort((a, b) => a[0] - b[0])) { assert.ok(start >= end); end = start + length; }
-  heard.length = 0;
-  sound.paw(at, true, 6);
-  assert.ok(clips.claw.some(([start]) => start === heard[0][0]));
+  // Its feet sound like what they stand on.
+  const { default: steps } = await server.ssrLoadModule("/src/hound-steps.json"), trod = [];
+  sound.mixer.play = (_group, bank, start) => bank === sound.stepBank && trod.push(start);
+  const treads = (ground, wet = false) => {
+    trod.length = 0;
+    for (let i = 0; i < 30; i++) sound.paw(at, true, 6, wet);
+    assert.equal(trod.length, 30, ground);
+    for (const [i, start] of trod.entries()) assert.ok(steps[ground].some(([from]) => from === start) && start !== trod[i - 1], ground);
+  };
+  for (const ground of ["dirt", "rock", "grass"]) { under = ground; treads(ground); }
+  treads("water", true);
+  sound.snowDepth = () => .005;
+  treads("grass");
+  sound.snowDepth = () => .12;
+  treads("snow");
+  sound.iceUnder = () => true;
+  treads("ice");
 });
 
 // It goes where `path` says, at 60 frames a second, and the skeleton with it.
