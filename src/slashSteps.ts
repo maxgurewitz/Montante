@@ -34,14 +34,16 @@ function thrustStep(stroke: number, far: number, front: boolean): [gone: number,
 // leaves the ground behind it, swings through and catches him well in front.
 // Someone further off first gets a short advance of both boots.
 const past = .42, caught = .50;
-export const shortestDive = past;
+// Behind a target within reach it shrinks to an ordinary step.
+export const shortestDive = past, closestDive = past / 2;
+const fullness = (dive: number) => Math.min(1, dive / past);
 const advanced = (dive: number) => Math.max(0, dive - past);
 const trailing = (dive: number) => Math.max(0, advanced(dive) - .10);
 function diveTravel(stroke: number, dive: number) {
-  return advanced(dive) * MathUtils.smootherstep(stroke, .04, .36) + past * MathUtils.smoothstep(stroke, .28, .62) + caught * MathUtils.smoothstep(stroke, .52, .95);
+  return advanced(dive) * MathUtils.smootherstep(stroke, .04, .36) + fullness(dive) * (past * MathUtils.smoothstep(stroke, .28, .62) + caught * MathUtils.smoothstep(stroke, .52, .95));
 }
 function diveStep(stroke: number, dive: number, front: boolean): [gone: number, lift: number] {
-  const a = advanced(dive), whole = a + past + caught;
+  const a = advanced(dive), whole = a + fullness(dive) * (past + caught);
   const first = front ? a : trailing(dive);
   const t = first ? front ? MathUtils.smoothstep(stroke, .03, .28) : MathUtils.smoothstep(stroke, .20, .42) : 0;
   const last = front ? MathUtils.smoothstep(stroke, .72, .95) : MathUtils.smoothstep(stroke, .49, .72);

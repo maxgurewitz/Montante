@@ -142,13 +142,16 @@ A run and every other fixture use the same strikes. The same moment always gets 
 
 1. A boss has just finished an attack, or had one broken off: the sword goes once round overhead before it cuts.
 2. You back away: a wide cut at full reach.
-3. The target is a step away, straight ahead, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
+3. The target is ahead, a step away, and nobody else is within 2.5 m in front or to the side, or within 1.2 m of the target: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
 4. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
 5. The target is just out of reach: a step that drives into the cut.
 6. The target is well off to the side: the overhead crossing again.
 7. You stand beside a boss's body: a level cut.
 8. The part of a boss that you aim at is high: a rising cut.
-9. Anything else: the usual cuts.
+9. The target is straight ahead within reach, and alone: the cut from overhead again, with no more than an ordinary step.
+10. Anything else: the usual cuts.
+
+How far to the side the overhead cut and the stab still answer depends on the distance. Within reach any cut gets there, so the aim has to be within 7.5° of straight ahead. From 3.4 m on that widens, to 45° at 4.5 m and 75° at 4.9 m, where no other cut reaches.
 
 The Grafted point moves every one of these distances 0.85 m out. The steps stay as long.
 
@@ -270,7 +273,7 @@ Recordings go to `public/encyclopedia/`, which Git ignores. On GitHub, `encyclop
 
 After a hit throws you, press **Leap** or **Space** within 350 ms before or after landing to roll back to your feet. The roll protects you from damage and knockback for 0.68 seconds. Holding jump through the hit won’t trigger it.
 
-On the ground, each flick or click selects a swing relative to where the character is facing at that instant. Aim less than 35° from straight ahead for a downward swing. From 35° to just under 125° on either side, the swing rises. At 125° or more, the character turns about: with a waist-high spin when two or more enemies are within 5 m, and otherwise with a cut straight down in front of him. Where the enemy is can call for another strike. Someone alone a step away gets a cut from overhead with a dive behind it, and someone alone further off gets a stab with a lunge. A crowd gets wide cuts. The full order is under **Strikes that fit the moment**. You can adjust your aim during a swing and choose a new attack with the next flick or click.
+On the ground, each flick or click selects a swing relative to where the character is facing at that instant. Aim less than 35° from straight ahead for a downward swing. From 35° to just under 125° on either side, the swing rises. At 125° or more, the character turns about: with a waist-high spin when two or more enemies are within 5 m, and otherwise with a cut straight down in front of him. Where the enemy is can call for another strike. Someone alone and straight ahead gets a cut from overhead, with a dive behind it if they are a step away, and someone alone further off gets a stab with a lunge. A crowd gets wide cuts. The full order is under **Strikes that fit the moment**. You can adjust your aim during a swing and choose a new attack with the next flick or click.
 
 Choose one reward from the lift keeper at the start of a run and after each boss. The opening canvas always offers the Sanguine amethyst alongside two random items. Gale gloves, the Wheellock pistol and Cinder bombs are held back until the first boss falls. Later visits draw at random from all unclaimed rewards. Wave one begins when his elevator returns underground. Feathered moccasins give you a faster start and better grip at the same speed. Their higher top speed takes a longer run-up. The feather cloak gives higher, longer leaps. Press Leap (Space on desktop) again in the air to climb higher, or hold it to glide on descent. Steer the open cloak with the left stick or WASD. Releasing Leap carries you along your last heading. A jumping sword slam hits as hard as two basic strikes, or three after a double jump. A slam from above the ordinary sprint-jump apex sends out a dust ring that knocks nearby beasts back. Its reach scales with the highest point of the jump. The Sanguine amethyst fits into the sword’s hilt. Streams of blood curl back from slain enemies and restore vitality as they reach the fighter. Each Centipede segment that splits or dies also sends healing ichor back to the fighter. Blood from ordinary enemies makes the stone flash bright purple on contact. The stone stays dark when it absorbs boss blood. The Grafted point sleeves over the sword tip and extends the cutting edge so you can strike from farther away.
 

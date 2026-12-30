@@ -314,7 +314,10 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     committed(f);
   }
   const next = Swinging.phase[f] = Wheeling.phase[f];
-  if (Math.abs(Wheeling.yawRate[f]) > 1.15) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);
+  // The lunge and the dive move both boots anyway, and those steps take the turn
+  // along. On the way back from them he may already turn to the next one.
+  const stepping = (steps.thrust[f] || steps.dives[f]) && next < .66;
+  if (Math.abs(Wheeling.yawRate[f]) > 1.15 && !stepping) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);
   setYaw(f, Wheeling.facing[f]);
   cutStep(f, dt, passTravel(steps, f, speed, previous, next), wheelStepHeading(Wheeling, f));
   if (previous < slashDriveStart && next >= slashDriveStart) fx.swing(f, false, Sword.carry[f], Sword.side[f]);
