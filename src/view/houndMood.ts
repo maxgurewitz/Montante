@@ -49,11 +49,11 @@ export class HoundMood {
     const hear = (noise: HoundNoise, ...times: number[]) => { for (const time of times) due.push({ in: time, noise, level: 1 }); };
     switch (act) {
       case "yawn": hear("yawn", .15); return;
-      case "scratch": hear("scratch", .25, .95); hear("jingle", .4, .8, 1.15); return;
-      case "shake": hear("flap", .06); hear("jingle", .05, .3, .55); return;
+      case "scratch": hear("scratch", .25, .95); return;
+      case "shake": hear("flap", .06); return;
       case "sniff": hear("sniff", .3, .95); return;
       case "bow": hear("yip", .35, .62, 1.05); return;
-      case "chase": hear("yip", .1, .75, 1.5); hear("jingle", .2, .6, 1.0, 1.4); return;
+      case "chase": hear("yip", .1, .75, 1.5); return;
       case "howl": hear("howl", .3); return;
       case "beg": hear("whine", .55); hear("yip", 1.8); return;
       case "tilt": hear("whine", .3); return;
