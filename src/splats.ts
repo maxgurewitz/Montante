@@ -10,6 +10,7 @@ import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
+import { solidSkinShader, solidVaryings } from "./solidSkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader, yearShader } from "./season";
@@ -84,6 +85,9 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
+#ifdef SOLID_SKIN
+${solidSkinShader}
+#else
 #ifdef LIFT_OCCUPANT
 uniform mat4 worldToLift;
 flat varying float cabinLight;
@@ -865,6 +869,7 @@ void main() {
   vec2 ndc = slope * vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
   gl_Position = vec4(ndc, d + sqrt(zz) <= 0. ? 2. : 0., 1.);
 }
+#endif
 `;
 
 export const skyReflectionShader = `${daylightShader}
@@ -949,24 +954,34 @@ flat varying float cabinLight;
 #ifdef CHIMERA_RAM
 flat varying vec3 ramSample;
 #endif
+#ifdef SOLID_SKIN
+${solidVaryings}
+vec2 cameraSlope;
+const mat3 inverseAxes=mat3(1.);
+#else
 varying vec3 localPlane;
 varying vec3 localRay;
 varying mat3 inverseAxes;
-varying vec3 baseColor;
 varying vec2 cameraSlope;
+#endif
+varying vec3 baseColor;
 flat varying vec4 emberLight;
 #ifdef FITTED_STEEL
 uniform sampler2D steelFinish;
 flat varying vec3 bend, cutEdge;
 #endif
 flat varying vec2 materialFinish;
+#ifndef SOLID_SKIN
 flat varying vec3 splatCenter;
+#endif
 #ifdef REWARD_SURFACE
 flat varying vec3 textile;
 #endif
+#ifndef SOLID_SKIN
 flat varying vec3 splatRadii;
 flat varying vec4 splatRotation;
 varying float centerDepth;
+#endif
 #ifdef REWARD_SURFACE
 uniform sampler2D rewardAtlas,tailorAtlas;
 #endif
@@ -1157,6 +1172,12 @@ uniform float arrowVisibility;
 #endif
 
 void main() {
+  #ifdef SOLID_SKIN
+  // A closed surface, which the card has cut into triangles already.
+  cameraSlope=viewAt.xy/-viewAt.z;
+  float depth=-viewAt.z, rr=0., opacity=1.;
+  vec3 unitSurface=vec3(0.,0.,1.), surface=splatCenter, normal=normalize(viewNormal);
+  #else
   // In unit-covariance coordinates, the squared distance of closest
   // approach is the Mahalanobis distance of this viewing ray.
   float dd = dot(localRay, localRay);
@@ -1218,11 +1239,12 @@ void main() {
     normal=normalize(transpose(inverseAxes)*(curved*splatRadii));
   }
   #endif
-  vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
-  vec3 key = daylight.direction;
   vec3 surface = splatRadii * unitSurface;
   surface = splatCenter + surface + 2. * cross(splatRotation.xyz,
     cross(splatRotation.xyz,surface) + splatRotation.w*surface);
+  #endif
+  vec3 viewDirection = transpose(mat3(viewMatrix)) * normalize(vec3(-cameraSlope, 1.));
+  vec3 key = daylight.direction;
   #ifdef FITTED_STEEL
     if(cutEdge.x!=0.){
       vec2 d=splatRadii.xy*unitSurface.xy;
@@ -2272,9 +2294,12 @@ void main() {
     lit+=diffusePigment*(haloIrradiance(companion.halo,companion.bend,beneath.xz-companion.halo.xy,beneath.y)
       +beaconIrradiance(companion.beacon,companion.course,beneath.xz-companion.beacon.xy,beneath.y));
   }
+  // Whatever writes a depth of its own can't be skipped behind something else.
+  #ifndef SOLID_SKIN
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;
   gl_FragDepth = ndcZ * 0.5 + 0.5;
+  #endif
 
   #ifdef REWARD_LAMP
     vec3 hitWorld = cameraPosition + transpose(mat3(viewMatrix)) * (depth*vec3(cameraSlope,-1.));

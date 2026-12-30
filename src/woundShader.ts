@@ -10,11 +10,15 @@ vec3 woundRotate(vec4 q, vec3 v) {
   return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
+#ifdef SOLID_SKIN
+vec3 woundNormalWorld(vec3 localNormal) { return normalize(woundRotate(skinTurn, woundRotate(hideTurn, localNormal))); }
+#else
 vec3 woundNormalWorld(vec3 localNormal) {
   vec4 inverseRotation = vec4(-splatRotation.xyz, splatRotation.w);
   vec3 scaled = splatRadii * woundRotate(inverseRotation, localNormal);
   return normalize(transpose(mat3(viewMatrix)) * (transpose(inverseAxes) * scaled));
 }
+#endif
 
 // Positive exit time for a ray starting inside a tapered wall, A*t²+B*t=C.
 // The alternative form avoids cancellation when the ray travels along the cut.
@@ -26,8 +30,14 @@ float woundWallExit(float a, float b, float c) {
 
 void shadeWounds(vec3 surface, vec3 skinLightNormal, vec3 viewDir, vec3 key,
                  inout vec3 lit, inout float eyeDepth,inout float accent) {
+  #ifdef SOLID_SKIN
+  vec4 backTurn = vec4(-hideTurn.xyz,hideTurn.w);
+  vec3 bindRay = woundRotate(backTurn, woundRotate(vec4(-skinTurn.xyz,skinTurn.w), transpose(mat3(viewMatrix))*vec3(cameraSlope,-1.)))/skinSize;
+  vec3 sampleNormal = woundRotate(backTurn, restNormal);
+  #else
   vec3 bindRay = woundRotate(splatRotation, localRay*splatRadii);
   vec3 sampleNormal = woundRotate(splatRotation, vec3(0.,0.,1.));
+  #endif
   bool fur = materialFinish.x == -1.;
   vec3 original = lit;
   vec3 wallColor = lit;

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import * as T from "three";
+import { createServer } from "vite";
+
+let server, body, solid, EnemyWounds;
+before(async () => {
+  server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: "custom", logLevel: "error" });
+  body = await server.ssrLoadModule("/src/cyclopsBody.ts");
+  solid = await server.ssrLoadModule("/src/solidSkin.ts");
+  ({ EnemyWounds } = await server.ssrLoadModule("/src/enemyWounds.ts"));
+});
+after(() => server?.close());
+
+test("a wound changes only the part that it is on", () => {
+  const skin = () => {
+    const geometry = new T.BufferGeometry(), at = new T.Float32BufferAttribute([0, 0, 0, .1, 0, 0, 0, .1, 0], 3);
+    geometry.setAttribute("position", at);
+    geometry.setAttribute("center", at);
+    geometry.setAttribute("rotation", new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], 4));
+    geometry.setAttribute("finish", new T.Float32BufferAttribute([0, 1, 0, 1, 0, 1], 2));
+    geometry.computeBoundingBox();
+    return geometry;
+  };
+  const material = () => new T.ShaderMaterial({ vertexShader: "", fragmentShader: "" });
+  const trunk = new T.Mesh(skin(), material()), before = trunk.material, arm = new T.Mesh(skin(), material()), hair = new T.Mesh(skin(), material());
+  const distant = new T.Mesh(skin(), before), other = [arm.material, hair.material];
+  trunk.add(arm, distant);
+  arm.add(hair);
+  trunk.updateMatrixWorld(true);
+  const v = (x, y, z) => new T.Vector3(x, y, z), point = v(0, 0, 0);
+  const patch = new T.Triangle(v(-1, 0, 0), v(1, 0, 0), v(0, 0, 1)), wounds = new EnemyWounds(false, "red");
+  wounds.slash(trunk, { point, travel: v(1, 0, 0), plane: new T.Plane(v(0, 1, 0), 0), speed: 20, edgeFraction: .5, edgeSide: 1, sweep: [] }, patch, patch, 1);
+  assert.notEqual(trunk.material, before, "the trunk shows its wound");
+  assert.equal(distant.material, trunk.material, "from far away as well");
+  assert.deepEqual([arm.material, hair.material], other);
+  wounds.dispose();
+});
+
+test("the hide of the Cyclops is closed except at his lips and where one patch laps over the next", () => {
+  for (const { samples, corners } of body.cyclopsPatches()) {
+    const edges = new Map(), n = new T.Vector3(), u = new T.Vector3(), w = new T.Vector3(), at = i => u.clone().fromArray(samples[i].at);
+    let out = 0;
+    for (let i = 0; i < corners.length; i += 3) {
+      const [p, q, r] = corners.slice(i, i + 3), from = at(p);
+      n.crossVectors(at(q).sub(from), at(r).sub(from));
+      w.copy(samples[p].n).applyQuaternion(body.bindOf(samples[p].part).turn);
+      if (n.dot(w) > 0) out++;
+      for (const [a, b] of [[p, q], [q, r], [r, p]]) { const key = Math.min(a, b) * 1e6 + Math.max(a, b); edges.set(key, (edges.get(key) ?? 0) + 1); }
+    }
+    assert.ok(out / (corners.length / 3) > .995, `${out} of ${corners.length / 3} face outwards`);
+    // An edge without a pair is a rim. There is none far from another patch.
+    const elsewhere = body.cyclopsPatches().filter(patch => patch.samples !== samples).flatMap(patch => [...new Set(patch.corners)].map(i => patch.samples[i]));
+    let loose = 0, where = [];
+    for (const [key, count] of edges) {
+      if (count % 2 === 0) continue;
+      const [x, y, z] = samples[Math.floor(key / 1e6)].at;
+      if (Math.abs(x) < .05) continue; // where his halves meet
+      if (Math.abs(x) < .4 && z > .25 && Math.abs(y - body.cyclopsHeights.head - .02) < .16) continue; // his lips
+      if (!elsewhere.some(({ at: [a, b, c] }) => Math.hypot(a - x, b - y, c - z) < .06)) { loose++; where.push([x, y, z].map(n => n.toFixed(2)).join()); }
+    }
+    assert.equal(loose, 0, `${loose} loose edges, ${where.slice(0, 5)}`);
+  }
+});
+
+test("every point of his hide has one place, whichever joint draws it", () => {
+  const places = new Map();
+  for (const geometry of solid.skinSurfaces(() => ({ r: 0, g: 0, b: 0 })).values()) {
+    const { hideAt, pulled } = geometry.attributes;
+    for (let i = 0; i < hideAt.count; i++) {
+      const key = [hideAt.getX(i), hideAt.getY(i), hideAt.getZ(i)].join(), pull = [pulled.getX(i), pulled.getY(i), pulled.getZ(i), pulled.getW(i)].join();
+      if (places.has(key)) assert.equal(places.get(key), pull); else places.set(key, pull);
+    }
+  }
+  assert.ok(places.size > 40000);
+});

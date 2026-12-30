@@ -71,9 +71,10 @@ export class Cyclops {
     ] as const;
     this.fat = soft.map(([[x, y, z], , node, height, hertz, most]) => new Heft(node, v().set(x, y - height, z), hertz, .105, most));
     this.apron = new Heft(parts.hips, v().set(0, -.6, .9), 1.05, .13, .55);
-    this.loose = ([[parts.hips, hips], [parts.spine, spine], [parts.chest, chest]] as const).map(([node, height]) => {
+    model.soften(soft.map(([[x, y, z], reach]) => new T.Vector4(x, y, z, reach)), this.fat.map(({ swung }) => swung));
+    this.loose = ([[parts.hips, "hips", hips], [parts.spine, "spine", spine], [parts.chest, "chest", chest]] as const).map(([node, part, height]) => {
       const sways = soft.map(v);
-      model.loosen(node as T.Mesh, soft.map(([[x, y, z], reach]) => new T.Vector4(x, y - height, z, reach)), sways);
+      model.loosen(part, soft.map(([[x, y, z], reach]) => new T.Vector4(x, y - height, z, reach)), sways);
       return { node, sways };
     });
     this.hair = hairPlaces.map(([x, y, z], i) => {
@@ -151,6 +152,7 @@ export class Cyclops {
     parts.skull.visible = withered > 0;
     model.bend();
     this.root.updateMatrixWorld(true);
+    model.lay();
   }
 
   get head() { return this.parts.head; }
