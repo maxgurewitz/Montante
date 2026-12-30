@@ -1,17 +1,17 @@
-import { Vector4 } from "three";
+import { Vector2, Vector4 } from "three";
 
 // ---- The year
 // The fall of a boss ends a season. The seed says in which one a run begins, so
-// a quarter of the runs begin in winter, and a quarter of all waves are fought
-// in it. Everyone who has the same game finds the same season. For now the
-// other three look alike.
+// a quarter of the runs begin in each. Everyone who has the same game finds the
+// same season.
+export const seasonNames = ["spring", "summer", "autumn", "winter"] as const;
+export type SeasonName = typeof seasonNames[number];
 export const wavesPerSeason = 5;
-const seasons = 4, winterSeason = 3;
-export function isWintry(seed: number, wave: number, bossFallen = false) {
+export function seasonOf(seed: number, wave: number, bossFallen = false): SeasonName {
   let h = Math.imul(seed ^ 0x5ea50, 0x9e3779b1);
   h = Math.imul(h ^ h >>> 15, 0x85ebca6b);
   const first = (h ^ h >>> 13) >>> 30;
-  return (first + Math.floor((wave - 1 + Number(bossFallen)) / wavesPerSeason)) % seasons === winterSeason;
+  return seasonNames[(first + Math.floor((wave - 1 + Number(bossFallen)) / wavesPerSeason)) % seasonNames.length];
 }
 
 // ---- How it looks
@@ -29,19 +29,17 @@ export const winter = {
   // How deep the untrodden snow is laid here. Snow tells it.
   laid: undefined as ((x: number, z: number) => number) | undefined,
 };
-// How much of spring, summer and autumn there is in the look of the land. None
-// of any is the look that the game has had all along, which is still that of
-// every ordinary run.
-export const seasonNames = ["spring", "summer", "autumn", "winter"] as const;
-export type SeasonName = typeof seasonNames[number];
+// How much of spring and of autumn there is in the look of the land. None of
+// either is summer. It is also what lies under the snow, and the look of the open
+// ground in the fixtures that have no year.
 export const year = {
   // All of the land taken together. The light goes by this.
-  look: { value: new Vector4(0, 0, 0, 0) },
+  look: { value: new Vector2() },
   // One place is on its way from `was` to `to`, as far as the change has come
   // there. `turn` is x and z of the spot where it began, the seconds since, and
   // which of the `yearSpans` it keeps to, plus a hundredth of the metres in sight.
-  was: { value: new Vector4(0, 0, 0, 0) },
-  to: { value: new Vector4(0, 0, 0, 0) },
+  was: { value: new Vector2() },
+  to: { value: new Vector2() },
   turn: { value: new Vector4(0, 0, 0, 0) },
 };
 export const yearUniforms = { yearWas: year.was, yearTo: year.to, yearTurn: year.turn };
@@ -98,10 +96,11 @@ float turnClock(vec2 p, vec4 turn, float sight) {
 #endif
 `;
 export const yearShader = clockShader + /* glsl */`
-uniform vec4 yearWas, yearTo, yearTurn;
-// Spring, summer and autumn in this place. Whoever reads it calls yearAt first.
+uniform vec2 yearWas, yearTo;
+uniform vec4 yearTurn;
+// Spring and autumn in this place. Whoever reads it calls yearAt first.
 // Some of what grows there can lag behind the rest.
-vec4 yearLook=vec4(0.);
+vec2 yearLook=vec2(0.);
 void yearAt(vec2 p, float lag) {
   if(yearTurn.w==0.){yearLook=yearTo;return;}
   vec2 span=yearTurn.w<2. ? vec2(${yearSpans[0].join(",")}) : yearTurn.w<3. ? vec2(${yearSpans[1].join(",")}) : vec2(${yearSpans[2].join(",")});
@@ -129,71 +128,61 @@ vec2 seasonGust(vec2 p, float age) {
 // Runs the change of season, or holds it still to be looked at.
 export class SeasonTurn {
   held = false;
-  // The present season, or the one that is on its way.
-  wintry = false;
+  // The present season, or the one that is on its way. None where there is no year.
+  name?: SeasonName;
+  // The latest change, at its beginning, for the snow and for the look.
   private readonly last = new Vector4();
   private readonly lastLook = new Vector4(0, 0, 0, 0);
   private rate = 1;
-  get running() { return winter.turn.value.w !== 0 || year.turn.value.w !== 0; }
-  get seconds() { return !this.running ? this.last.w || this.lastLook.w ? turnSeconds : 0 : winter.turn.value.w ? winter.turn.value.z : year.turn.value.z; }
+  get wintry() { return this.name === "winter"; }
+  get running() { return year.turn.value.w !== 0; }
+  get seconds() { return this.running ? year.turn.value.z : this.lastLook.w ? turnSeconds : 0; }
 
-  // Give the land the look of this season, at once or out from a spot. A coming
-  // or going winter that has just begun takes it along.
-  look(name: SeasonName | undefined, at?: { x: number; z: number }, sight = usualSight) {
-    const { look, was, to } = year, snow = winter.turn.value.w;
-    was.value.copy(look.value);
-    to.value.set(Number(name === "spring"), Number(name === "summer"), Number(name === "autumn"), 0);
-    if (at) {
-      this.lastLook.set(at.x, at.z, 0, (snow > 0 ? 2 : snow < 0 ? 3 : 1) + sight / 100);
-      if (!snow) { this.last.set(0, 0, 0, 0); this.rate = 1; }
-      this.show(0);
-      this.held = false;
-    } else {
-      this.lastLook.set(0, 0, 0, 0);
-      this.showLast();
-    }
-  }
-  private show(seconds: number) {
-    if (!this.lastLook.w) return;
-    const { look, was, to, turn } = year, t = Math.min(1, seconds / turnSeconds);
-    turn.value.copy(this.lastLook).z = seconds;
-    look.value.lerpVectors(was.value, to.value, t);
-  }
-  private showLast() { year.turn.value.set(0, 0, 0, 0); year.look.value.copy(year.to.value); }
-
-  settle(wintry: boolean) {
-    this.wintry = wintry;
+  // It is this season everywhere.
+  settle(name: SeasonName | undefined) {
+    this.aim(name);
     this.held = false;
-    winter.cover.value = Number(wintry);
+    winter.cover.value = Number(this.wintry);
     winter.turn.value.set(0, 0, 0, 0);
-    this.showLast();
+    year.turn.value.set(0, 0, 0, 0);
+    year.look.value.copy(year.to.value);
   }
   // As if nothing had ever changed.
-  reset(wintry: boolean) { this.settle(wintry); this.last.set(0, 0, 0, 0); this.lastLook.set(0, 0, 0, 0); }
-  // Winter comes, or goes. It takes its usual time, or only these seconds.
-  begin(x: number, z: number, seconds?: number, sight = usualSight) {
-    this.rate = seconds ? turnSeconds / seconds : 1;
-    this.wintry = !this.wintry;
-    this.last.set(x, z, 0, this.wintry ? sight : -sight);
-    this.lastLook.set(0, 0, 0, 0);
-    this.hold(0);
+  reset(name?: SeasonName) { this.settle(name); this.last.set(0, 0, 0, 0); this.lastLook.set(0, 0, 0, 0); }
+  // This season spreads from a spot. It takes the usual time, or these seconds.
+  begin(name: SeasonName, x: number, z: number, seconds = turnSeconds, sight = usualSight) {
+    const was = Number(this.wintry);
+    year.was.value.copy(year.look.value);
+    this.aim(name);
+    const snow = Number(this.wintry) - was;
+    this.rate = turnSeconds / seconds;
+    this.last.set(x, z, 0, snow * sight);
+    this.lastLook.set(x, z, 0, (snow > 0 ? 2 : snow < 0 ? 3 : 1) + sight / 100);
+    this.show(0);
     this.held = false;
   }
   // Show a moment of the latest change.
   hold(seconds: number) {
-    if (!this.last.w && !this.lastLook.w) return;
-    if (this.last.w) {
-      winter.cover.value = 1;
-      winter.turn.value.copy(this.last).z = seconds;
-    }
+    if (!this.lastLook.w) return;
     this.show(seconds);
     this.held = true;
   }
   update(dt: number) {
     if (!this.running || this.held) return;
     const seconds = this.seconds + dt * this.rate;
-    if (seconds >= turnSeconds) { this.settle(this.wintry); return; }
-    if (winter.turn.value.w) winter.turn.value.z = seconds;
-    this.show(seconds);
+    if (seconds >= turnSeconds) this.settle(this.name);
+    else this.show(seconds);
+  }
+  private aim(name: SeasonName | undefined) {
+    this.name = name;
+    year.to.value.set(Number(name === "spring"), Number(name === "autumn"));
+  }
+  private show(seconds: number) {
+    if (this.last.w) {
+      winter.cover.value = 1;
+      winter.turn.value.copy(this.last).z = seconds;
+    }
+    year.turn.value.copy(this.lastLook).z = seconds;
+    year.look.value.lerpVectors(year.was.value, year.to.value, Math.min(1, seconds / turnSeconds));
   }
 }

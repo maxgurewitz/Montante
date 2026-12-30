@@ -1,6 +1,7 @@
 import { Line3, Vector2, Vector3 } from "three";
 import { openingDistance, openingLiftDistance } from "../keeperVisit";
 import { dayNight } from "../dayNight";
+import type { SeasonName } from "../season";
 import { DawnReturn } from "../dawnReturn";
 import { DeathDrag } from "../deathDrag";
 import { DeathScene } from "../deathScene";
@@ -107,12 +108,12 @@ const hilt = new Vector3(), point = new Vector3(), nearest = new Vector3(), stan
 // sword that the last one dropped. The land changes in the dark on the way.
 export class Dawn {
   readonly shot: DawnReturn;
-  private turns = false;
-  // `plant` changes the land around the sword, and says whether the season
-  // changes with it. `wake` sets out the new run, and
+  private turns?: SeasonName;
+  // `plant` changes the land around the sword, and says which other
+  // season comes with it. `wake` sets out the new run, and
   // `rise` is for when the sword is up and the run can begin.
   constructor(private readonly stage: Stage, private readonly show: Show, private readonly farewell: Farewell,
-    private readonly plant: (landing: Landing) => boolean, private readonly wake: (landing: Landing) => void,
+    private readonly plant: (landing: Landing) => SeasonName | undefined, private readonly wake: (landing: Landing) => void,
     private readonly rise: (landing: Landing) => void) {
     this.shot = new DawnReturn(show.mine.figure, dayNight.hour, stage.camera, stage.target, (stand, back) => this.clear(stand, back));
     if (farewell.scene.procession?.departed) farewell.leaveBlade();
@@ -142,8 +143,8 @@ export class Dawn {
     // The new land has just faded in, still in the old season. Now the other
     // one comes to it, out from the sword, and is there when the run begins.
     if (this.turns && shot.blended) {
-      this.turns = false;
-      stage.turnSeason(shot.grip, shot.remaining);
+      stage.turnSeason(this.turns, shot.grip, shot.remaining);
+      this.turns = undefined;
     }
     if (shot.walking) {
       if (!walking) {

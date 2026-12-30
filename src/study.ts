@@ -85,8 +85,8 @@ export class StudyTools {
   // footwork and the swings are those of the published game.
   private get canCompareStyles() { return devFixtures && !this.scene.campaign; }
   private get studied() { return !!this.scene.seasons; }
-  // Does the study begin in winter? The address can ask for a season.
-  get wintry() { return this.studied && this.season.value === "winter"; }
+  // The season that is picked. The address can ask for one.
+  get picked() { return this.studied ? this.season.value as SeasonName : undefined; }
   // The light of a wave, moved to the hour that the address asks for.
   // The slider of the winter study keeps it still.
   hour(wave: number, progress?: number) { return (this.studied ? waveHour(this.scene.wave) : waveHour(wave, progress)) + this.hours; }
@@ -116,26 +116,16 @@ export class StudyTools {
     this.showTime();
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
-    this.stage.prepareYear(this.studied);
-    this.stage.wear(this.dressed);
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
   }
-  // Winter lies over the ordinary look of the land.
-  private get dressed(): SeasonName | undefined { return this.studied && !this.wintry ? this.season.value as SeasonName : undefined; }
-  private applySeason() {
-    const { stage } = this;
-    if (stage.season.wintry !== this.wintry) stage.snow.clear();
-    stage.season.reset(this.wintry);
-    stage.wear(this.dressed);
-  }
+  private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
   private next() {
-    const { stage, season, show: { mine: { at } } } = this, was = season.value;
-    season.value = seasonNames[(seasonNames.findIndex(name => name === was) + 1) % seasonNames.length];
-    if (this.wintry || was === "winter") stage.turnSeason(at);
-    stage.wear(this.dressed, at);
+    const { stage, season, show: { mine: { at } } } = this;
+    season.value = seasonNames[(seasonNames.findIndex(name => name === season.value) + 1) % seasonNames.length];
+    stage.turnSeason(this.picked!, at);
   }
   private showTime() {
     const minutes = this.time.valueAsNumber;
@@ -152,7 +142,7 @@ export class StudyTools {
   // The controls follow the change of season as it runs.
   showSeason() {
     if (!this.studied) return;
-    el("snow-choice").hidden = !this.wintry;
+    el("snow-choice").hidden = this.picked !== "winter";
     const { season, snow } = this.stage, { x, z } = this.show.mine.at, here = snow?.kindAt(x, z).label ?? "";
     if (this.region.textContent !== here) this.region.textContent = here;
     const seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : "Next season";

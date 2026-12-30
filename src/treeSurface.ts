@@ -40,8 +40,8 @@ export const treeShading = /* glsl */ `
     float openSky=clamp(treeExposure.a+.55*treeExposure.y,0.,1.);
     float visible=clamp(treeExposure.a+dot(treeExposure.xyz,key),0.,1.);
     // The bake is of a crown with the usual leaves. Light has to pass this much
-    // more or less of them in the other seasons.
-    float leaves=1.+dot(crownYear,vec3(-.40,.55,-.30));
+    // less of them in spring and autumn.
+    float leaves=1.+dot(crownYear,vec2(-.40,-.30));
     if(leaves!=1.) {
       openSky=pow(max(openSky,1e-3),leaves);
       visible=pow(max(visible,1e-3),leaves);
@@ -92,13 +92,12 @@ export const treeShading = /* glsl */ `
     float transmission = .30*max(0.,-facing);
     vec3 light = daylight.ambient*treeSky+daylight.direct*cloud*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
     vec3 grown=baseColor;
-    if(crownYear.x+crownYear.y+crownYear.z>0.) {
+    if(crownYear.x+crownYear.y>0.) {
       // The sprays keep their own light and dark in every season.
       float tone=clamp((dot(baseColor,vec3(.3,.6,.1))-.05)/.42,0.,1.);
       vec3 lime=mix(vec3(.10,.20,.024),vec3(.44,.58,.11),tone), petal=mix(vec3(.50,.30,.36),vec3(.92,.80,.80),tone);
       grown=mix(grown,mix(lime,petal,botany.y),crownYear.x);
-      grown=mix(grown,mix(vec3(.020,.078,.012),vec3(.115,.260,.034),tone),crownYear.y);
-      grown=mix(grown,baseColor*vec3(1.10,.80,.52),crownYear.z);
+      grown=mix(grown,baseColor*vec3(1.10,.80,.52),crownYear.y);
     }
     vec3 blade=botany.x>0. ? mix(grown,vec3(.150,.082,.042)*(.6+3.*baseColor.g),.85*botany.x) : grown;
     lit = blade*(.28+1.44*leaf.rgb*leaf.rgb)*light;

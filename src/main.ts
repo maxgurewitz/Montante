@@ -36,7 +36,7 @@ import { Hud } from "./view/hud";
 import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { prepareShaders, uploadLate } from "./view/warmup";
-import { isWintry } from "./season";
+import { seasonOf } from "./season";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
@@ -96,11 +96,12 @@ function subject(): Subject {
 }
 
 // ---- Setting out a run
-// Is it winter in this run by now? The study has a switch for that instead.
-const inWinter = () => isWintry(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives());
+// The season that the run has come to by now. The study has a switch for that
+// instead, and the other fixtures have open ground without a year.
+const seasonNow = () => scene().campaign ? seasonOf(Run.seed[arena], Wave.number[arena], isBossWave(Wave.number[arena]) && !chimeraLives() && !centipedeLives() && !cyclopsLives() && !grizzlyLives()) : study.picked;
 // The title shows the season that a waiting run has come to.
 function country(at = saved?.seed === seed ? saved : undefined): Country {
-  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: scene().campaign ? isWintry(seed, at?.wave ?? 1, at?.stage === "reward") : study.wintry };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", season: scene().campaign ? seasonOf(seed, at?.wave ?? 1, at?.stage === "reward") : study.picked };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
@@ -176,7 +177,7 @@ function resumeRun(save: Checkpoint) {
     if (save.partner) enlist(true);
     resume(save);
   });
-  if (scene().campaign) stage.season.settle(inWinter());
+  if (scene().campaign) stage.season.settle(seasonNow());
   if (save.stage === "fight") show.announce();
   else {
     dayNight.setHour(study.hour(save.wave, 1));
@@ -197,7 +198,7 @@ function reopen(state: Uint8Array) {
   keptAt = Clock.tick[arena];
   seed = Run.seed[arena];
   // After a night in the grass the land lies around the old sword.
-  stage.plant({ ...country(), winter: inWinter() }, Run.landing.on[arena] ? returnSite(readRow(Run.landing, arena) as Landing) : undefined);
+  stage.plant({ ...country(), season: seasonNow() }, Run.landing.on[arena] ? returnSite(readRow(Run.landing, arena) as Landing) : undefined);
   session = new LocalSession(show, home);
   show.begin(0);
   // A stopped game has a single picture to get everything right. The trees must
@@ -300,9 +301,9 @@ function startDawn() {
     // Even with a pinned seed, clear the path and lift site if the sword
     // landed in water or among the trees.
     seed = nextWorldSeed(seedOverride, seed);
-    const next = country(), { wintry } = stage.season;
-    stage.plant({ ...next, winter: wintry }, returnSite(landing));
-    return next.winter !== wintry;
+    const next = country(), { name } = stage.season;
+    stage.plant({ ...next, season: name }, returnSite(landing));
+    return next.season !== name ? next.season : undefined;
   }, landing => {
     // The landscape already changed during the night. Now everyone else does.
     farewell!.dispose();
@@ -328,7 +329,7 @@ function arrive(next: SharedSession, moved: boolean) {
   if (!moved && !elsewhere) { show.again(); return; }
   clearScenes();
   seed = Run.seed[arena];
-  stage.plant({ ...country(), winter: scene().campaign ? inWinter() : study.wintry });
+  stage.plant({ ...country(), season: seasonNow() });
   show.begin(next.seat);
   cameraman.place(Position.at(show.me!), elsewhere ? 0 : cameraman.yaw);
   if (elsewhere) {
@@ -445,7 +446,9 @@ function hourNow() {
 }
 // The season changes from where the boss fell, under the sky it fell under.
 function followSeason() {
-  if (scene().campaign && stage.season.wintry !== inWinter()) stage.turnSeason(show.bossFellAt ?? show.mine.at);
+  if (!scene().campaign) return;
+  const name = seasonNow()!;
+  if (stage.season.name !== name) stage.turnSeason(name, show.bossFellAt ?? show.mine.at);
 }
 // Bring the game, or the scene that is played after it, to this moment.
 function advance(dt: number) {
