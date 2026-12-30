@@ -2,7 +2,7 @@
 
 The Chimera keeps the battle of the main score. The Centipede has an oberek that
 divides as it does, the Cyclops a polonaise that loses its way when he is blind,
-and the Bear a highland dance with good manners, which it keeps forgetting.
+and the Bear a highland dance with good manners, wrong notes and very little sanity.
 """
 
 from piece import Piece, breathe
@@ -108,7 +108,7 @@ p.play("bd",4,0,2,36,.36); p.play("bd",18,0,2,36,.5); p.play("cy",18,0,3,49,.15)
 
 # After You. A dance from the Tatra mountains, two beats to the bar, in the mode
 # of its fiddlers with the fourth raised and the seventh lowered. The bassoon
-# asks very nicely.
+# asks very nicely. Hunger has cost it its wits, so some of the notes are wrong.
 goral = Piece(breathe(47, 40, seed=83, holds={0:1.6,1:1.7,2:1.55,3:1.75,11:1.05,19:1.12,20:1.6,21:1.65,22:1.55,23:1.6,31:1.04,39:1.14}),
     {}, [(0,-2.4),(3,-1.8),(4,.8),(12,.8),(19,.6),(20,-3),(23,-1.6),(24,1),(32,1),(40,.4)], {("bn",0):.05}, crest=24*6, seed=837, tight=True)
 p=goral
@@ -158,6 +158,37 @@ stamp(32,[D,E,D,E,Bb,G,A,A],.56,.44); p.chords(["tb"],32,"D3 | E3 | D3 | E3 | Bb
 p.chords(["va","v2"],32,"D4 F#4 | B3 E4 | A3 F#4 | B3 G#4 | D4 F4 | D4 G4 | C#4 G4 | C#4 G4",(1.5,4.5),1,.38,"spic")
 for b,k,v in [(4,"D3",.42),(6,"A2",.3),(8,"D3",.38),(11,"D3",.34),(12,"D3",.4),(16,"D3",.4),(18,"A2",.4),(19,"D3",.42),(24,"D3",.56),(26,"A2",.36),(28,"D3",.48),(31,"D3",.44),(32,"D3",.52),(34,"D3",.46),(38,"A2",.5),(39,"A2",.54)]: p.play("ti",b,0,1.4,k,v); p.play("ti",b,3,1.4,k,v*.8)
 p.play("bd",4,0,2,36,.36); p.play("bd",12,0,2,36,.36); p.play("bd",24,0,2,36,.5); p.play("cy",24,0,3,49,.15); p.play("bd",32,0,2,36,.42); p.play("roll",38,0,12,49,.2)
+
+# Something is wrong with it. `sour` moves chosen notes, by bar and eighth, off
+# their pitch in semitones. The dance never stops for them.
+def sour(part, places):
+    for bar, t, shift in places:
+        found = [n for n in goral.notes if n.part == part and abs(n.at - bar * 6 - t) < .01]
+        assert found, (part, bar, t)
+        for n in found:
+            n.pitch += shift
+            # It should sound meant.
+            n.power *= 1 if part in ("vn", "bn", "solo") else 1.4
+def sharpen(part, first, last, shift):
+    for n in goral.notes:
+        if n.part == part and first * 6 <= n.at < last * 6:
+            n.pitch += shift
+            n.power *= 1.6 if shift >= 1 else 1.15
+# The first polite phrase ends one step too high, and so does its echo later on.
+sour("bn",[(1,3,1)]); sour("cl",[(21,3,1)]); sour("solo",[(23,3,-1)])
+# A thin ringing in its ears, a half step above the drone.
+p.line("fl2",2,"-:3 Eb6:3_ | Eb6:4_ -:2",.13); p.line("fl2",21,"-:3 Eb6:3_ | Eb6:5_ -",.17)
+# The second fiddle is out of tune, and lands beside the first at the stamps.
+sour("v2",[(5,3,3),(7,3,6),(9,3,2),(11,3,6)]); sharpen("v2",4,12,.28)
+# The trombone's hunger is a half step hungrier than the horns'.
+sour("tb",[(13,3,1),(15,3,1),(17,3,1),(19,3,1)]); sour("vn",[(15,4.5,1),(17,4.5,1)])
+# In the stampede the tune itself misses, then the flutes run off with it in
+# another key, and by the end nobody agrees on the last chord.
+sour("vn",[(27,3,1),(31,3,1),(34,3,1),(36,3,-1)]); sour("v2",[(25,3,3),(29,3,2)]); sharpen("v2",24,32,.4)
+for first in (26,30,33,35,37): sharpen("fl",first,first+1,1)
+sour("tr",[(29,3,1),(33,4.5,1),(35,3,1),(37,3,1)]); sour("cl",[(27,3,1),(31,3,1),(39,4.5,1)]); sour("fl",[(39,3,1),(39,4.5,1)]); sour("tr",[(39,4.5,1)])
+# Feet in the wrong places.
+for b,t in ((29,2.25),(33,2.25),(35,.75),(37,2.25)): p.play("bd",b,t,1.5,36,.34)
 
 # Keep the tune in front of the dancing.
 oberek.seat(0, 8, vn=1.5, vc=-2.5, ti=-4)

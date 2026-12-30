@@ -86,6 +86,6 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 | --- | --- | --- |
 | Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. |
 | Cyclops | *One-Eyed Polonaise* | A heavy polonaise. A nocturne interrupts it, and it returns over bass runs in chains of four, after Chopin’s Polonaise in A flat. |
-| Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. |
+| Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. Notes go wrong on purpose: a fiddle out of tune, stamps that land a half step off, and flutes that run away in another key. `sour` and `sharpen` place them. |
 
 Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.
