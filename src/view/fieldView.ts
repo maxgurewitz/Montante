@@ -3,7 +3,12 @@ import type { BloodReceiver, IchorEvent } from "../blood";
 import { bestiary, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bestiary";
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
+import { Cyclops as Giant } from "../cyclops";
+import { FallingShadow } from "../fallingShadow";
+import { SlamWave } from "../slamWave";
+import { cyclopsShadow, cyclopsWithered, type CyclopsOutcome, type CyclopsVoice, type CyclopsWound } from "../rules/cyclops";
 import { Chimera } from "../chimera";
+import { Grizzly } from "../grizzly";
 import { ChimeraWake } from "../chimeraWake";
 import type { Undo } from "../cueLog";
 import { EnemyProjectiles } from "../enemyProjectiles";
@@ -17,11 +22,13 @@ import { isHeavy, momentOf, poseTime } from "../rules/bodies";
 import type { CentipedeCue, CentipedeOutcome, CentipedeWound } from "../rules/centipede";
 import type { ChimeraAttack } from "../rules/chimera";
 import type { ChimeraWound } from "../rules/chimeraWounds";
+import type { GrizzlyAttack, MaulStage } from "../rules/grizzly";
+import type { GrizzlyWound } from "../rules/grizzlyWounds";
 import { readRow } from "../rules/columns";
 import { serial, type Entity } from "../rules/ecs";
 import type { Struck } from "../rules/enemies";
 import { isStanding, owns } from "../rules/fighter";
-import { Archer, arena, Attacking, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, Health, living, Melee, Mind, Pack,
+import { Archer, arena, Attacking, Cyclops, cyclops, Tremor, Beast as Stride, BossStory, Bow, centipede, chimera, Enemy, Facing, grizzly, GrizzlyMind, Health, living, Melee, Mind, Pack,
   Position, Reeling, scarred, Scarred, seatOf, Spit, Stomp, Velocity, type AttackKind } from "../rules/schema";
 import { shotViews, type ShotKind } from "../rules/shots";
 import type { Blow } from "../sever";
@@ -46,12 +53,22 @@ interface Actor<Rig> { readonly rig: Rig; readonly serial: number; readonly trac
 // Everything that is out to get the fighters: how it looks and sounds, and
 // what it does to the ground. A body here takes the pose that the rules gave
 // it, and adds what only a player can notice.
+// How firmly the Cyclops holds his trunk. He strikes with it, lifts it to cry,
+// and otherwise lets it swing.
+const trunkStrain = () => {
+  const state = Cyclops.state.of(cyclops);
+  return state === "attack" ? Cyclops.move.of(cyclops) === "sweep" ? 1 : .12 : state === "rise" ? .35 : 0;
+};
 export class FieldView {
   readonly shots: EnemyProjectiles;
   readonly acid: VultureAcid;
   private readonly beasts = new Map<number, Beast>();
   private lion?: Actor<Chimera>;
   private elder?: Actor<Centipede>;
+  private grizzly?: Actor<Grizzly>;
+  private giant?: Actor<Giant>;
+  private readonly tremor = new SlamWave();
+  private readonly shadow = new FallingShadow();
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
   private spareElder?: Centipede;
@@ -63,11 +80,13 @@ export class FieldView {
     private readonly remains: Remains, private readonly sweeps: Sweeps, private readonly isMine: (who: Entity) => boolean) {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
-    stage.scene.add(this.shots.root, this.acid.mesh);
+    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
-  get boss(): Chimera | Centipede | undefined { return this.elder?.rig ?? this.lion?.rig; }
+  get bear() { return this.grizzly?.rig; }
+  get cyclopsRig() { return this.giant?.rig; }
+  get boss(): Chimera | Centipede | Giant | Grizzly | undefined { return this.elder?.rig ?? this.giant?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }
   prepareLion() { return this.spareLion ??= new Chimera(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
@@ -78,10 +97,14 @@ export class FieldView {
     for (const { track } of this.beasts.values()) yield track;
     if (this.lion) yield this.lion.track;
     if (this.elder) yield this.elder.track;
+    if (this.grizzly) yield this.grizzly.track;
+    if (this.giant) yield this.giant.track;
   }
   posed(e: Entity, bones: Bones) {
     if (e === chimera) this.chimera().track.take(bones);
+    else if (e === grizzly) this.keening().track.take(bones);
     else if (e === centipede) this.centipede().track.take(bones);
+    else if (e === cyclops) this.cyclops().track.take(bones);
     else this.beast(e).track.take(bones);
   }
   // The tick is over. Those too far away for the rules to pose still walk.
@@ -119,6 +142,34 @@ export class FieldView {
     this.stage.scene.add(rig.root);
     return this.elder = { rig, serial: serial(centipede), track: new PoseTrack(rig.nodes.length) };
   }
+  private keening() {
+    if (this.grizzly?.serial === serial(grizzly)) return this.grizzly;
+    this.dropGrizzly();
+    const rig = new Grizzly();
+    this.stage.sound.prepareGrizzly();
+    this.stage.scene.add(rig.root);
+    return this.grizzly = { rig, serial: serial(grizzly), track: new PoseTrack(rig.nodes.length) };
+  }
+  private dropGrizzly() {
+    if (!this.grizzly) return;
+    this.grizzly.rig.dispose();
+    this.grizzly = undefined;
+  }
+  private cyclops() {
+    if (this.giant?.serial === serial(cyclops)) return this.giant;
+    this.dropGiant();
+    const rig = new Giant();
+    this.stage.scene.add(rig.root);
+    return this.giant = { rig, serial: serial(cyclops), track: new PoseTrack(rig.nodes.length) };
+  }
+  private dropGiant() {
+    this.tremor.reset();
+    this.shadow.hide();
+    if (!this.giant) return;
+    this.giant.rig.root.removeFromParent();
+    this.giant.rig.dispose();
+    this.giant = undefined;
+  }
   private dropLion() {
     if (!this.lion) return;
     this.lion.rig.root.removeFromParent();
@@ -144,6 +195,8 @@ export class FieldView {
     for (const beast of this.beasts.values()) this.dropBeast(beast);
     this.dropLion();
     this.dropElder();
+    this.dropGrizzly();
+    this.dropGiant();
     this.shots.clear();
     this.acid.clear();
     this.lionWake.reset();
@@ -160,6 +213,15 @@ export class FieldView {
     const watched = BossStory.prey[arena], prey = watched && isStanding(watched) ? this.views[seatOf(watched)].at : undefined;
     if (this.lion && (!Mind.has(chimera) || serial(chimera) !== this.lion.serial)) this.dropLion();
     if (this.elder && (!Pack.has(centipede) || serial(centipede) !== this.elder.serial)) this.dropElder();
+    if (this.giant && (!Cyclops.has(cyclops) || serial(cyclops) !== this.giant.serial)) this.dropGiant();
+    if (this.grizzly && (!GrizzlyMind.has(grizzly) || serial(grizzly) !== this.grizzly.serial)) this.dropGrizzly();
+    if (this.grizzly) {
+      const { rig, track } = this.grizzly;
+      track.update(dt);
+      this.layGrizzly(between);
+      rig.dress(dt, GrizzlyMind.heard.at(grizzly));
+      this.remains.history.sample(rig, dt);
+    }
     if (this.lion) {
       const { rig, track } = this.lion;
       track.update(dt);
@@ -174,6 +236,15 @@ export class FieldView {
       this.layElder(between);
       rig.dress(dt, prey);
     }
+    if (this.giant) {
+      const { rig, track } = this.giant, alive = Cyclops.left[cyclops] > 0;
+      track.update(dt);
+      this.layGiant(between);
+      rig.dress(dt, { watch: prey, blind: Cyclops.blind[cyclops] === 1, alive, withered: cyclopsWithered(late), strain: trunkStrain() });
+      this.shadow.show(cyclopsShadow(), dt);
+      this.tremor.show(Tremor.has(cyclops) ? { center: Tremor.center.at(cyclops), radius: Tremor.radius[cyclops], age: Tremor.age[cyclops], strike: Tremor.strike[cyclops] } : undefined,
+        late, (center, distance, radius) => dirt.waveCrest(center, distance, radius));
+    }
     this.shots.draw(dt, flown(shotViews(), late));
     this.acid.draw(dt, flown(acidViews(bird => this.beasts.get(serial(bird))?.fig.acidMouth), late));
     stage.trees.show(scarred.list().map(e => readRow(Scarred, e) as Scar));
@@ -184,8 +255,16 @@ export class FieldView {
     if (pose) rig.show(pose);
     upright(rig.root);
   }
+  private layGrizzly(t: number) {
+    const { rig, track } = this.grizzly!, pose = track.lay(t);
+    if (pose) rig.show(pose);
+  }
   private layElder(t: number) {
     const { rig, track } = this.elder!, pose = track.lay(t);
+    if (pose) rig.show(pose);
+  }
+  private layGiant(t: number) {
+    const { rig, track } = this.giant!, pose = track.lay(t);
     if (pose) rig.show(pose);
   }
   // An animal keeps time by its own clock, for its fur. While it lives, what it
@@ -247,6 +326,7 @@ export class FieldView {
   heat(heat: HeatHaze) {
     this.lion?.rig.emitHeat(heat);
     this.elder?.rig.emitHeat(heat);
+    this.grizzly?.rig.emitHeat(heat);
     for (const { id, fig } of this.beasts.values()) {
       if (!Attacking.has(id) || !fig.roarMouth) continue;
       const cycle = Attacking.cycle[id];
@@ -416,6 +496,59 @@ export class FieldView {
       this.drinker(by, false));
   }
 
+  // The grizzly
+  grizzlyPaw(at: T.Vector3, kind: PawContact, yaw: number, pace: number) {
+    this.grizzly?.rig.footfall(at, kind === "land" ? 2.6 : .35 + .07 * pace);
+    this.stage.sound.chimeraPaw(at, kind, pace, this.stage.bossFootfall(this.dirt, at, kind, yaw, pace));
+  }
+  private get throat() { return this.grizzly?.rig.parts.head; }
+  grizzlyAttack(move: GrizzlyAttack, stage: "windup" | "release", at: T.Vector3) {
+    if (this.throat) this.stage.sound.grizzly(move, stage, at, this.throat);
+  }
+  grizzlyScream(at: T.Vector3) {
+    if (this.throat) this.stage.sound.grizzlyScream(at, this.throat);
+    this.stage.shakeBy(.12);
+  }
+  grizzlyMaul(who: Entity, stage: MaulStage, at: T.Vector3) {
+    this.stage.sound.grizzlyMaul(stage, at);
+    if (stage === "slam") {
+      if (!this.stage.ponds?.impact(at, 1.4, .8)) this.dirt.slam(at, 1.8);
+      this.stage.press(at, 0, 0, 1.9, 1.2);
+      this.stage.dent(at, .8, 1);
+    } else if (stage !== "escaped") this.stage.spatter(at, this.point.set(Math.sin(at.x * 9), .2, Math.cos(at.z * 7)).normalize(), false);
+    if (stage === "whip" && this.isMine(who)) this.stage.flash = .3;
+  }
+  grizzlyQuake(at: T.Vector3, radius: number) {
+    const { stage } = this;
+    stage.press(at, 0, 0, radius, 1.24);
+    stage.footprints.slam(at, at, stage.clock, radius);
+    if (stage.ponds?.impact(at, 1.9, 1.5)) stage.sound.splash(at, 1.6);
+    this.dirt.slam(at, radius * .6);
+    stage.sound.slam(at, radius);
+  }
+  grizzlyOak(at: T.Vector3) {
+    this.stage.sound.wood(at, true);
+    this.stage.sound.bump(true, 1, at);
+  }
+  grizzlyWound(by: Entity, { skin, cut, blow, damage, strike, dead }: GrizzlyWound): Undo | undefined {
+    const { grizzly: bear, remains } = this;
+    this.stain(blow, dead);
+    if (!bear) return;
+    bear.rig.slash(skin, cut, blow, damage);
+    if (!dead) return remains.spray(blow, false, bear.rig.wounds);
+    bear.pulse = this.flare(by, strike);
+    bear.rig.wounds.highlight(bear.pulse);
+    return this.sweeps.begin(grizzly, by);
+  }
+  grizzlyFell(by: Entity, struck: Blow, skin: number, velocity: T.Vector3, strike: number): Undo | undefined {
+    const { grizzly: bear, stage, remains } = this, blow = this.sweeps.finish(grizzly, struck);
+    if (!bear) return;
+    this.layGrizzly(1);
+    this.grizzly = undefined;
+    const { rig, pulse = this.flare(by, strike) } = bear;
+    return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store), this.drinker(by, false));
+  }
+
   // The centipede
   centipedeSound(cue: CentipedeCue, at: T.Vector3) { this.stage.sound.centipede(cue, at); }
   centipedeCry(mouth: T.Vector3, elapsed: number) { this.stage.sound.updateCentipedeDeath(this.cry.copy(mouth), elapsed); }
@@ -453,6 +586,51 @@ export class FieldView {
     rig.mark(wound);
     if (over) rig.wounds.highlight(this.flare(by, strike ?? 0));
     return remains.spray(blow, dismembered, rig.wounds, killed ? this.drinker(by, false) : undefined);
+  }
+
+  // The Cyclops
+  cyclopsVoice(cue: CyclopsVoice, at: T.Vector3) { this.stage.sound.cyclops(cue, at); }
+  cyclopsWhoosh(kind: "hand" | "fists" | "trunk", at: T.Vector3) { this.stage.sound.cyclopsWhoosh(kind, at); }
+  cyclopsStep(at: T.Vector3, yaw: number, weight: number) {
+    const { stage } = this, { ponds, sound, footprints, clock } = stage;
+    stage.bossFootfall(this.dirt, at, "land", yaw, 3.4 * weight);
+    footprints.divot(at, clock, .92);
+    if (ponds?.wet(at.x, at.z)) sound.splash(at, .8);
+    sound.cyclopsStep(at, weight);
+    stage.shakeBy(.055 * weight * (1 - T.MathUtils.smoothstep(at.distanceTo(stage.ears), 4, 20)));
+  }
+  cyclopsImpact(kind: "fists" | "landing" | "fall" | "oak" | "skid", at: T.Vector3, radius: number) {
+    const { stage, dirt } = this, { sound, footprints, clock } = stage;
+    if (kind === "oak") { sound.wood(at, true); sound.bodyImpact(at, 1); return; }
+    if (kind === "skid") { sound.bodyImpact(at, .6); return; }
+    dirt.slam(at, kind === "fall" ? 2.4 : 3.2);
+    footprints.divot(at, clock, kind === "fists" ? 1.5 : 1.9);
+    stage.dent(at, kind === "fall" ? 2 : 1.4, 1);
+    stage.press(at, 0, 0, radius * .6, 1.6);
+    if (stage.ponds?.impact(at, 1.9, 1.3)) sound.splash(at, 1);
+    sound.slam(at, kind === "fall" ? 0 : 7);
+  }
+  cyclopsCaught(who: Entity, at: T.Vector3) {
+    this.stage.sound.bodyImpact(at, .75);
+    this.stage.sound.hurt(true, false, this.isMine(who) ? undefined : at);
+  }
+  cyclopsPried(who: Entity, at: T.Vector3, strokes: number) {
+    this.stage.sound.cut(at, .5 + .2 * strokes, false);
+    if (this.isMine(who)) this.stage.shakeBy(.10);
+  }
+  cyclopsThrew(_who: Entity, at: T.Vector3) { this.stage.sound.cyclopsWhoosh("fists", at); }
+  cyclopsStruck(by: Entity, { joint, blow, a, b, damage, strike, source }: CyclopsWound, { eye, blinded, killed }: CyclopsOutcome): Undo | undefined {
+    const { giant, stage, remains } = this, heavy = eye || blinded || killed;
+    this.stain(blow, heavy);
+    if (source === "sword" || source === "slam") {
+      stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), heavy);
+      this.view(by).stain(blow, heavy);
+    }
+    if (!giant) return;
+    this.layGiant(1);
+    giant.rig.mark(joint, blow, a, b, damage);
+    if (killed) giant.rig.wounds.highlight(this.flare(by, strike));
+    return remains.spray(blow, heavy, giant.rig.wounds, killed ? this.drinker(by, false) : undefined);
   }
 
   // How near the closest living enemy is to a point, and where.

@@ -8,13 +8,16 @@ import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { blastCentipede } from "./centipede";
 import { chimeraLives } from "./chimera";
 import { blastChimera } from "./chimeraWounds";
+import { blastCyclops, cyclopsLives, cyclopsWaking } from "./cyclops";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
+import { grizzlyLives } from "./grizzly";
+import { blastGrizzly } from "./grizzlyWounds";
 import { everyFighter, isStanding, liftOf, nextStrike } from "./fighter";
 import { heading, livingBossBody, turnTo } from "./footing";
 import { strike } from "./hits";
 import { viewOf } from "./input";
-import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, Downed, Enemy, GiftWalk, Health, Hound, Lift, living, openLifts, PartOf,
+import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, cyclops, Downed, Enemy, GiftWalk, grizzly, GrizzlyEntrance, Health, Hound, Lift, living, openLifts, PartOf,
   Position, Run, Runner, seatOf, Wounded } from "./schema";
 import { now } from "./time";
 import { wood } from "./wood";
@@ -138,6 +141,19 @@ function find(e: Entity, from: Vector3) {
     width = 1.15 * chimeraSize;
     return true;
   }
+  if (e === cyclops) {
+    // It can't reach him in the air.
+    if (!cyclopsLives() || cyclopsWaking() || Position.y[cyclops] > 0) return false;
+    spot.copy(Position.at(cyclops));
+    width = 1.35;
+    return true;
+  }
+  if (e === grizzly) {
+    if (!grizzlyLives() || GrizzlyEntrance.has(grizzly)) return false;
+    spot.copy(Position.at(grizzly));
+    width = 2.4;
+    return true;
+  }
   if (!Crawler.has(e) || !Health.has(e) || CentipedeEntrance.has(centipede)) return false;
   let least = Infinity;
   for (const ring of PartOf.from(e)) {
@@ -158,6 +174,8 @@ function choosePrey(f: Entity): Entity {
   };
   for (const e of living.enemies) consider(e);
   consider(chimera);
+  consider(cyclops);
+  consider(grizzly);
   for (const e of living.crawlers) consider(e);
   return chosen;
 }
@@ -273,7 +291,8 @@ function bite(f: Entity) {
   }
   // One bite, on the piece that is closest.
   let part: { who: Entity; joint: number; point: Vector3 } | undefined;
-  for (const each of prey === chimera ? blastChimera(jaws, reach) : blastCentipede(jaws, reach))
+  for (const each of prey === chimera ? blastChimera(jaws, reach) : prey === cyclops ? blastCyclops(jaws, reach)
+    : prey === grizzly ? blastGrizzly(jaws, reach) : blastCentipede(jaws, reach))
     if (!part || each.point.distanceToSquared(jaws) < part.point.distanceToSquared(jaws)) part = each;
   if (!part) return false;
   sink(f, part.who, part.joint, part.point);

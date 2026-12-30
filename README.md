@@ -134,7 +134,11 @@ Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
 
+The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
+
+The Mistaken Cyclops speaks the same invented language through a longer throat: lower, slower and rasping. His lines are in `src/cyclopsScript.ts`, grouped by what he is doing when he says them, and `src/cyclopsSpeech.ts` picks one. They are baked into a bank of their own, which only loads for his fight, along with how far his jaw opens for each.
 
 ### Atmospheric lighting
 
@@ -164,6 +168,27 @@ Cuts leave open wounds in the shell that stay with each ring through a split. Li
 
 The centipede starts with 32 rings and can divide into eight four-ring crawlers. At that size, the original takes eight ordinary hits or four jumping slams to kill at full strength, and six hits or three slams on wave ten. Each child takes two hits. A jumping slam can sever both limbs needed for a split. Any extra damage follows the half you struck. Any crawler can start another bite after 2.25 seconds if you're still in reach. The health bar counts the whole brood, but killing the original immediately kills all remaining children, even those that could still split. The reward lift follows the original's final burst of ichor.
 
+In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?fixture=cyclops) to find him sitting in the grass. The Greeks took the hole for an elephant's trunk to be the socket of one eye, and here they were right. He only appears in this fixture.
+
+- **Grab.** He draws one hand back and sweeps it in along the grass. A step to the side leaves it empty. If he catches you, three strokes make him let go before he throws you.
+- **Hammer fists.** Both fists go up over his head. Get out from under them, then jump the ring that runs through the ground.
+- **Standing jump.** Watch his shadow. It stops following you just before he lands on it with both feet.
+- **Trunk sweep.** It crosses two hundred degrees in front of him at the height of a knee. Leap over it.
+- **Stampede.** He runs in a straight line. An oak in his way stuns him.
+
+His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
+
+Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
+
+- **Rake:** it follows a swipe of one hand with the other if you run or swing.
+- **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
+- **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
+- **Slam:** below 65% health, it rises and comes down with both hands. Leap over the shock wave.
+- **Thrown voice:** below 65% health, it calls from one side while it circles to pounce from the other.
+- **Keening:** below 30% health, it screams in a widening cone. Cuts to its head or throat do double damage and stop the scream.
+
+[Open the grizzly fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=grizzly).
+
 Turkey vultures can appear from wave eleven onward, after you defeat the Centipede for the first time that run. Sprint sideways to outrun the acid stream. The pools it leaves behind are harmless.
 
 Choose **Jackal greatbow** to face a lone wave-six archer with the Feather Cloak already equipped. Leap again in midair to double jump, or hold Leap to glide. The jackal tracks you throughout the draw and commits its aim as the arrow leaves the bow. You can dodge during the arrow’s flight or use a tree for cover. Closing the distance early in the draw can provoke a stomp or a backhand. In this fixture, pause and open **Settings → Jackal aim lead** to try values from 0 (current position) to 1 (full predicted lead). The game default is `greatbow.aimLead` in `src/bestiary.ts`. [Open the jackal fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=jackal).
@@ -184,11 +209,11 @@ The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars
 
 Add `hour` to a development or QA fixture URL to start that scenario at a particular hour. [Sunrise](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=6.5) and [sunset](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera&hour=17.8) open the fixture picker with the Chimera preselected.
 
-Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission.
+Tall and short grass both use the sun or moon direction, the density of their neighbours and the height of each bending blade to sample baked light transmission. In the seasons fixture each patch of grass is laid out once for the whole year, with its flowers, the extra growth of summer and the shade under it, so a change of season grows nothing anew. The baked light in the oaks follows how full their crowns are.
 
-Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Bring winter** and **End winter** play the change, which leads into spring. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
+Choose **The four seasons** to compare looks for the year that are not in the normal game yet. **Season** switches between spring, summer, autumn and winter. In spring the short and the tall grass are in flower, in mixed drifts after the fields of the Sierra Nevada that the seed lays out, and a sword slam throws up the petals of the flowers under it. Summer is deep green and covers most of the bare soil. Autumn is copper and olive, with thinner crowns and more haze. **Next season** goes on through the year in its order, so winter comes only after autumn and goes into spring. Each change spreads from where you stand and takes 20 seconds. It crosses the land that the camera shows at a pace that turns about as much of the picture every second. The slider beside the button holds it at any moment. Add `season` to the address to start in one of them. [Open the seasons fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons).
 
-In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. **End winter** and **Bring winter** send the change of season out over the land from where you stand, and the slider beside the button holds it at any moment. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
+In winter, picked under **Season** or opened [directly](https://maxgurewitz.github.io/Montante/qa/?fixture=seasons&season=winter), the ground is under snow. Boots, slides, landings and sword slams sink into it, and what they push along piles up in front of them. The marks stay until you walk about 16 metres away. The seed divides the land into regions 60 to 100 metres across. Light ones have a thin, patchy cover and a few flakes, heavy ones deep snow almost everywhere and dense snowfall, and steady ones lie in between. A slider sets the time of day. **Snow** names the region you are in, and can lay one of the three kinds over all of the land instead. The oaks are bare but for a few withered leaves, and a blow shakes the snow out of them. Blood soaks into the snow and stays there. The ponds are under clear ice, with the water below it. Ice takes scratches and blood, and has sounds of its own. In deep snow the fighter drags their boots and leaves a trail between the prints, the sword throws up a sheet of snow and cuts a thin line, and steps sound different at each depth. Clear **Enemies** to be alone. **Measure** times a picture on your device, whole and without each part of the land.
 
 Run `pnpm bake:lighting` after changing the ground height generators, oak shapes, or the geometry and spacing of either grass. It rebuilds the ground horizons, tree visibility and grass lighting in `src/light-bakes/`.
 

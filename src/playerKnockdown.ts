@@ -1,5 +1,5 @@
 import { CatmullRomCurve3, Euler, MathUtils, Matrix4, Quaternion, Vector2, Vector3 } from "three";
-import type { ChimeraBody } from "./chimeraBody";
+import type { SolidBody } from "./chimeraBody";
 import type { StaggerImpact } from "./heavyAttack";
 import { heroJoints, humanFit } from "./humanFit";
 import { type Link, type Particle, type Pin, ragdollStep, stepRagdoll } from "./ragdollPhysics";
@@ -388,6 +388,21 @@ export function pullAnkle(fall: PlayerKnockdown, e: number, ankle:number, target
   fall.settled[e] = 0;
 }
 
+// Somebody alive hangs from a pair of jaws. They cannot land, roll or get up
+// until they are let go, with the speed that they are thrown at.
+export function carryFall(fall: PlayerKnockdown, e: number, target:Vector3) {
+  putRow(fall.pin, e, {point:fall.pelvis[e],target});
+  fall.landed[e] = fall.groundedFor[e] = 0;
+  fall.contactTime[e] = fall.jumpTime[e] = NaN;
+}
+export const fallenPelvis = (fall: PlayerKnockdown, e: number) => fall.points.p.at(e*fall.points.room+fall.pelvis[e]);
+export const fallCarried = (fall: PlayerKnockdown, e: number) => !!fall.pin.on[e] && !fall.fatal[e];
+export function dropFall(fall: PlayerKnockdown, e: number, velocity:Vector3) {
+  fall.pin.on[e] = 0;
+  const {p,previous,room,count}=fall.points;
+  for(let i=e*room;i<e*room+count[e];i++)previous.at(i).copy(p.at(i)).addScaledVector(velocity,-ragdollStep);
+}
+
 function isBladePoint(fall: PlayerKnockdown, e: number, i:number) {
   return i===fall.grip[e] || i===fall.bladeTip[e] || i===fall.bladeEdge[e];
 }
@@ -395,7 +410,7 @@ function dropSword(fall: PlayerKnockdown, e: number, {weapon:sword}:HeroRig) {
   sword.position.copy(sword.parent!.worldToLocal(bodyAt(fall, e, fall.grip[e]).clone()));
 }
 
-export function separateFall(fall: PlayerKnockdown, e: number, hero: HeroRig, body: ChimeraBody) {
+export function separateFall(fall: PlayerKnockdown, e: number, hero: HeroRig, body: SolidBody) {
   // Shift the whole constrained pose, including its Verlet history, so a
   // passing shoulder cannot stretch limbs or inject a second launch impulse.
   const pivot = hero.hip.getWorldPosition(v());
@@ -481,7 +496,7 @@ export function updateFall(fall: PlayerKnockdown, e: number, hero:HeroRig, dt:nu
     while(fall.accumulator[e]+1e-9>=ragdollStep){
       fall.accumulator[e] -= ragdollStep;
       stepRagdoll(points,links,groundY,pin ? 30 : 10,pin);
-      if(!fall.landed[e]){
+      if(!fall.landed[e] && !fallCarried(fall, e)){
         const {torso}=fall, parts=Array.from({length:torso.count[e]},(_,k)=>torso.at[e*torso.room+k]);
         const contact=parts.find(at=>points[at].p.y<=groundY+points[at].radius+.009);
         if(contact!==undefined){

@@ -7,6 +7,7 @@ import { waveHeight, wavePace } from "../slamWave";
 import { Holster, type PistolDraw, pistolStats, PistolSweep, stowAge } from "../wheellock";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { blastCentipede, cutCentipede, shakeCentipede } from "./centipede";
+import { blastCyclops, cutCyclops, cyclopsLives } from "./cyclops";
 import { chimeraLives } from "./chimera";
 import { putRow, readRow } from "./columns";
 import { destroy, type Entity, spawn } from "./ecs";
@@ -16,11 +17,13 @@ import { turnTo } from "./footing";
 import { sharingGifts } from "./gifts";
 import { shove, strike } from "./hits";
 import { roll } from "./luck";
-import { arena, Bomb, BombBelt, BombCast, bombs, chimera, Drawing, Enemy, Facing, flying, living, PartOf, Position, Round, rounds,
+import { cyclops, arena, Bomb, BombBelt, BombCast, bombs, chimera, Drawing, Enemy, Facing, flying, grizzly, living, PartOf, Position, Round, rounds,
   seatOf, SlamWave, Study, Sword, Velocity } from "./schema";
 import { now } from "./time";
 import { wood } from "./wood";
 import { supportPalm } from "../swordsmanPose";
+import { grizzlyLives, startleGrizzly } from "./grizzly";
+import { blastGrizzly, cutGrizzly, shakeGrizzly } from "./grizzlyWounds";
 import { blastChimera, cutChimera, shakeChimera } from "./chimeraWounds";
 
 export interface ArsenalCues {
@@ -56,6 +59,8 @@ function targets() {
   const found: BombTarget[] = [];
   for (const e of living.enemies) found.push({ position: Position.at(e), velocity: Velocity.at(e) });
   if (chimeraLives()) found.push({ position: Position.at(chimera) });
+  if (grizzlyLives()) found.push({ position: Position.at(grizzly) });
+  if (cyclopsLives()) found.push({ position: Position.at(cyclops) });
   for (const e of living.crawlers) for (const ring of PartOf.from(e)) found.push({ position: Position.at(ring) });
   return found;
 }
@@ -89,6 +94,7 @@ const away = new Vector2();
 function detonate(f: Entity, slot: number, center: Vector3, number: number, time: number) {
   const size = blast(), { staggerRadius } = size, carry = Sword.carry[f];
   fx.bombBurst(f, slot, center, size, time);
+  startleGrizzly(center);
   // A fallen fighter's last volley, and one that outlasts the fight, is spent.
   if (healthOf(f) <= 0 || sharingGifts()) return;
   for (const e of living.enemies) {
@@ -109,8 +115,8 @@ function detonate(f: Entity, slot: number, center: Vector3, number: number, time
     if (away.lengthSq() < 1e-6) away.set(0, 1);
     shove(e, "blast", { from: center, direction: away.normalize(), response: hit.pressure / mass(e) ** .78 });
   }
-  // Both bosses see to those of their parts that a blast only shook.
-  for (const { who, joint, point } of [...blastCentipede(center, size), ...blastChimera(center, size)]) {
+  // The bosses see to those of their parts that a blast only shook.
+  for (const { who, joint, point } of [...blastCentipede(center, size), ...blastCyclops(center, size), ...blastChimera(center, size), ...blastGrizzly(center, size)]) {
     const { blow, patch } = blastBlow(center, point);
     strike(who, f, bombDamage, blow, { source: "blast", strike: number, joint, patch: [patch, patch] });
   }
@@ -232,10 +238,10 @@ export function stepRounds(dt: number) {
     }
     if (reached > start) {
       const volume = sweep.sweep(origin, direction, start, reached), { bore } = volume;
-      const [hit] = Round.hitChimera[e] ? [] : cutChimera(bore, bore, everywhere, volume);
+      const [hit] = Round.hitChimera[e] ? [] : [...cutChimera(bore, bore, everywhere, volume), ...cutGrizzly(bore, bore, everywhere, volume)];
       if (hit) Round.hitChimera[e] = 1;
       // Each crawler the ball strikes passes the shot's number to both halves.
-      for (const { who, joint, point } of [...(hit ? [hit] : []), ...cutCentipede(volume, number, everywhere)]) {
+      for (const { who, joint, point } of [...(hit ? [hit] : []), ...cutCentipede(volume, number, everywhere), ...cutCyclops(volume, number, everywhere)]) {
         const { blow, patch } = ballBlow(direction, point);
         strike(who, f, pistolStats.damage, blow, { source: "shot", strike: number, joint, patch: [patch, patch] });
       }
@@ -278,7 +284,7 @@ export function stepSlamWaves(dt: number) {
       shove(e, "wave", { from: center, direction: away, response: (.7 + .90 * (1 - Math.min(1, distance / radius))) / mass(e), drop: .10 });
       SlamWave.struck.add(f, e);
     }
-    if (!SlamWave.bossStruck[f] && shakeChimera(center, previous, front)) SlamWave.bossStruck[f] = 1;
+    if (!SlamWave.bossStruck[f] && (shakeChimera(center, previous, front) || shakeGrizzly(center, previous, front))) SlamWave.bossStruck[f] = 1;
     shakeCentipede(center, previous, front, SlamWave.strike[f]);
     if (t >= 1) SlamWave.remove(f);
   }

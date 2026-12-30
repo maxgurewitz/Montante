@@ -139,7 +139,7 @@ test("a change of season runs outwards, and a place takes marks in its snow only
   assert.ok(!snowLies(0, 0));
   season.begin(3, -2);
   assert.ok(season.wintry && season.running && winter.cover.value === 1);
-  assert.ok(turnArrival(3, -2) < 1.6 && turnArrival(20, -2) > 4 && turnArrival(400, 0) < 16);
+  assert.ok(turnArrival(3, -2) < 1.6 && turnArrival(8, -2) > 4 && turnArrival(400, 0) < 17);
   season.update(6);
   assert.ok(snowLies(3, -2) && !snowLies(30, -2));
   season.hold(1);

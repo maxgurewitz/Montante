@@ -5,10 +5,12 @@ import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
 import { killFlash } from "../killFlash";
 import type { Input } from "../rules/input";
+import { recallCyclops, showCyclops } from "../rules/cyclops";
 import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
+import { recallGrizzly, showGrizzly } from "../rules/grizzly";
 import { watchPoses } from "../rules/posing";
-import { arena, Away, chimera, Downed, fighterAt, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { arena, Away, chimera, Downed, fighterAt, grizzly, GrizzlyMind, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
@@ -30,7 +32,9 @@ type Handlers = { [K in CueName]: (...args: Parameters<Effects[K]>) => Undo | vo
 // These need nothing but the enemies and the ground.
 const fieldCues = ["enemyWarns", "enemyStrikes", "enemyLooses", "enemyStep", "enemyBrakes", "enemyLands", "enemyStomps", "enemyHit",
   "enemyWounded", "enemyKilled", "shotLanded", "acidEmitted", "acidSplashed", "chimeraPaw", "chimeraAttack", "chimeraRoar", "chimeraFell",
+  "grizzlyPaw", "grizzlyAttack", "grizzlyMaul", "grizzlyQuake", "grizzlyOak", "grizzlyFell",
   "centipedeSound", "centipedeCry", "centipedeDirt", "centipedeCrawl", "centipedeStep", "centipedeSpill", "centipedeSevered",
+  "cyclopsVoice", "cyclopsStep", "cyclopsWhoosh", "cyclopsImpact", "cyclopsCaught", "cyclopsThrew", "cyclopsPried",
 ] as const satisfies readonly CueName[];
 type FieldCue = typeof fieldCues[number];
 
@@ -127,9 +131,13 @@ export class Show implements Screen {
     }
     recallChimera();
     recallCentipede();
+    recallCyclops();
+    recallGrizzly();
     watchPoses(this.posed);
     showChimera();
     showCentipede();
+    showCyclops();
+    showGrizzly();
     watchPoses(undefined);
   }
   // The partner has joined a run that is under way.
@@ -257,7 +265,7 @@ export class Show implements Screen {
     cut: (who, blow, lethal, first) => {
       if (first) this.stage.sound.cut(blow.point, Math.min(1, blow.speed / 16), lethal);
       // The others say themselves whose blood it was.
-      if (Mind.has(chimera)) this.view(who).stain(blow, lethal);
+      if (Mind.has(chimera) || GrizzlyMind.has(grizzly)) this.view(who).stain(blow, lethal);
     },
     attacked: who => { if (this.isMine(who)) this.guide.attacked(); },
     shake: (who, strength) => { if (this.isMine(who)) this.stage.shakeBy(strength); },
@@ -275,7 +283,7 @@ export class Show implements Screen {
     giftDropped: () => {},
     giftTaken: (who, gift) => {
       if (gift === "wheellock") this.stage.sound.prepareWheellock();
-      if (gift === "dog-collar") this.stage.sound.hound("yip", Hound.at.at(who));
+      if (gift === "dog-collar") this.stage.sound.hound("yap", Hound.at.at(who));
       if (this.isMine(who)) this.lifts.describe(gift);
     },
 
@@ -299,16 +307,35 @@ export class Show implements Screen {
       else if (wound.fallen !== undefined) this.guide.headFell(wound.fallen);
       return undo;
     },
+    grizzlyScream: at => {
+      this.field.grizzlyScream(at);
+      this.guide.grizzlyRose();
+    },
+    grizzlyVoice: (moment, pick, at) => {
+      // A voice from the reeds has no face yet, and a thrown one never does.
+      this.guide.hunger(moment, pick, at, moment === "arrive" || moment === "lure" || moment === "death" ? undefined : this.field.bear?.parts.head);
+    },
+    grizzlyWound: (by, wound) => {
+      const undo = this.field.grizzlyWound(by, wound);
+      if (wound.dead) this.guide.grizzlyFell();
+      return undo;
+    },
     centipedeStruck: (by, wound, outcome) => {
       const undo = this.field.centipedeStruck(by, wound, outcome);
       if (outcome.over) this.guide.hush();
       else if (outcome.split && outcome.bodies === 2) this.guide.elderSplit();
       return undo;
     },
+    cyclopsStruck: (by, wound, outcome) => {
+      const undo = this.field.cyclopsStruck(by, wound, outcome);
+      if (outcome.killed) this.guide.hush();
+      else if (outcome.blinded) this.guide.giantBlinded();
+      return undo;
+    },
 
     // The run
     wave: () => this.announce(),
-    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); },
+    bossFell: (kind, at) => { this.bossFellAt = at.clone(); if (kind === "centipede") this.guide.elderBurst(); if (kind === "cyclops") this.guide.giantFell(); },
     checkpoint: stage => this.host.checkpoint(stage),
     lost: () => this.host.lost(),
   };

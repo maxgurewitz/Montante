@@ -81,6 +81,13 @@ const front = limb("upperL", "foreL", "pawL", v(0, .012, -.222), -1), hind = lim
 const spine = at.chest;
 // Rather bigger than life, so that it can be told from the grass it runs in.
 export const houndSize = 1.45;
+// Where a foot is in its stride: it comes down at 0. Diagonal pairs at a trot,
+// the hind foot a touch later. At a run first the front feet, one just after
+// the other, and then the back ones.
+function tread(phase: number, run: number, rear: boolean, side: number) {
+  const trot = (rear === side > 0 ? 0 : .5) - (rear ? .045 : 0), bound = (rear ? .52 : 0) + (side > 0 ? .11 : 0);
+  return (((phase / tau + lerp(trot, bound, run)) % 1) + 1) % 1;
+}
 let skin: T.InstancedBufferGeometry | undefined;
 
 export class HoundModel {
@@ -165,7 +172,12 @@ export class HoundModel {
     this.joint(`${names[2]}${letter}`).rotation.x = -tip - t2;
   }
 
+  // The feet that came down in this pose: the front two, then the hind two.
+  readonly footfalls: number[] = [];
+  private readonly strides = [0, 0, 0, 0];
+
   pose({ phase, effort, reach, leap, sit, crouch, time, mood = calm }: Stride) {
+    this.footfalls.length = 0;
     const { act, age, sad, alert, joy } = mood, doing = (which: HoundPose["act"]) => act === which ? mood.weight : 0;
     const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), sniff = doing("sniff"), howl = doing("howl"), tilt = doing("tilt");
     const shake = doing("shake") * sin(PI * clamp(age / .95, 0, 1)), beg = doing("beg"), chase = doing("chase"), lie = mood.lie;
@@ -195,10 +207,10 @@ export class HoundModel {
     pelvis.rotation.set(pitch + pelvisBend, -.045 * sway - .42 * chase + wiggle, -.035 * sway + roll(1.9) + .10 * scratch);
 
     for (const side of [-1, 1]) for (const rear of [false, true]) {
-      // Diagonal pairs at a trot. At a run first the front feet, one just
-      // after the other, and then the back ones.
-      const trot = rear === side > 0 ? 0 : .5, bound = (rear ? .52 : 0) + (side > 0 ? .11 : 0);
-      const u = (((phase / tau + lerp(trot, bound, run)) % 1) + 1) % 1, stand = lerp(.52, .34, run);
+      const foot = (rear ? 2 : 0) + (side > 0 ? 1 : 0), u = tread(phase, run, rear, side);
+      if (this.strides[foot] - u > .5 && go > .3 && leap < 0) this.footfalls.push(foot);
+      this.strides[foot] = u;
+      const stand = lerp(.52, .34, run);
       let ahead: number, lift = 0, tip = 0;
       if (u < stand) {
         ahead = lerp(.5, -.5, u / stand);

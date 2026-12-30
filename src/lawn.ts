@@ -11,7 +11,7 @@ import { canvasPressShader } from "./rewardCanvas";
 import type { FigureShadows } from "./shadows";
 import { lawnRange, meadowDensity, noise, turfCover } from "./soil";
 import type { Clearing } from "./worldSeed";
-import { seasonShader, winter, year } from "./season";
+import { seasonShader, springAt, winter, year, yearUniforms } from "./season";
 import { groundY, type createGround } from "./world";
 
 // The short grass, planted the way the tall stands are: tiles of rooted
@@ -73,17 +73,23 @@ class LawnTile {
   readonly roots = new Int16Array(cells);
   readonly plant = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4);
   readonly track = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
-  readonly site = new T.InstancedBufferAttribute(new Float32Array(2 * cells), 2);
+  // Vigour and family, how much taller it is in summer, and whether it is there
+  // for summer alone (1), for spring as well (a half) or all the year round (0).
+  readonly site = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4);
+  // How thickly its neighbours stand, for the baked light. Then the same in summer.
   readonly shelter = new T.InstancedBufferAttribute(new Uint8Array(4 * cells), 4, true);
+  readonly thicket = new T.InstancedBufferAttribute(new Uint8Array(4 * cells), 4, true);
   readonly blood = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
   // The color of its flowers, and their size. None where that is zero.
   readonly bloom = new T.InstancedBufferAttribute(new Uint8Array(4 * cells), 4, true);
   readonly geometry = new T.InstancedBufferGeometry();
   mesh?: T.Mesh;
-  // The clumps in the tile. Those that show in winter come first.
+  // The clumps in the tile. Those of the present season can come first, so that
+  // no work goes into the others: "snow" for winter, "guests" for the rest of the
+  // year. `upTo` is how many there are up to each rank.
   count = 0;
-  standing = 0;
-  sorted = false;
+  order: "" | "snow" | "guests" = "";
+  readonly upTo = [0, 0, 0];
 
   constructor(model: ReturnType<typeof clump>, public x: number, public z: number) {
     const g = this.geometry;
@@ -95,6 +101,7 @@ class LawnTile {
     g.setAttribute("site", this.site);
     g.setAttribute("blood", this.blood);
     g.setAttribute("shelter", this.shelter);
+    g.setAttribute("thicket", this.thicket);
     g.setAttribute("bloom", this.bloom);
   }
 
@@ -105,28 +112,29 @@ class LawnTile {
       const k = this.roots[i];
       const px = k < 0 ? this.x * span + (i % rows + .5) * pitch : plant.getX(k), pz = k < 0 ? this.z * span + (Math.floor(i / rows) + .5) * pitch : plant.getY(k);
       if (Math.hypot(px - area.x, pz - area.z) > area.radius + 1.2 * noise(px * 1.4, pz * 1.4, 217)) continue;
-      kept.set(i, k < 0 ? null : { plant: [px, pz, plant.getZ(k), plant.getW(k)], site: [site.getX(k), site.getY(k)] });
+      kept.set(i, k < 0 ? null : { plant: [px, pz, plant.getZ(k), plant.getW(k)], site: [site.getX(k), site.getY(k), 1, 0] });
     }
     return kept;
   }
 
-  sort(snow: SnowDepth) {
-    this.sorted = true;
-    const { plant, count } = this, order = Array.from({ length: count }, (_, k) => k);
-    const up = order.map(k => shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow));
-    this.standing = up.filter(Boolean).length;
-    order.sort((a, b) => Number(up[b]) - Number(up[a]));
-    for (const { array, itemSize } of [plant, this.site, this.shelter, this.track, this.blood, this.bloom]) {
+  arrange(by: "snow" | "guests", snow?: SnowDepth) {
+    this.order = by;
+    const { plant, site, count } = this, order = Array.from({ length: count }, (_, k) => k);
+    const rank = order.map(k => by === "guests" ? 2 * site.getW(k) :
+      site.getW(k) || !shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow!) ? 2 : 0);
+    for (let r = 0; r < 3; r++) this.upTo[r] = rank.filter(own => own <= r).length;
+    order.sort((a, b) => rank[a] - rank[b]);
+    for (const { array, itemSize } of [plant, site, this.shelter, this.thicket, this.track, this.blood, this.bloom]) {
       const was = array.slice(0, itemSize * count);
       order.forEach((from, to) => array.set(was.subarray(itemSize * from, itemSize * (from + 1)), itemSize * to));
     }
     const place = new Int16Array(count);
     order.forEach((from, to) => { place[from] = to; });
     this.roots.forEach((k, i) => { if (k >= 0) this.roots[i] = place[k]; });
-    this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
+    this.bloom.needsUpdate = this.thicket.needsUpdate = this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 
-  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, dress: Dress = {}) {
+  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, allYear = false) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -134,13 +142,16 @@ class LawnTile {
     // How thickly either grass stands, every half metre and one step beyond
     // the border. It leaves the tall stands their room, and tells each clump
     // from which sides its neighbours shade it.
-    const stride = 2 * span + 3, tall = new Float32Array(stride * stride), thick = new Float32Array(stride * stride);
+    const stride = 2 * span + 3, tall = new Float32Array(stride * stride), thick = new Float32Array(stride * stride), rich = allYear ? new Float32Array(stride * stride) : undefined;
     for (let j = 0; j < stride; j++) for (let i = 0; i < stride; i++) {
       const px = x * span + (i - 1) / 2, pz = z * span + (j - 1) / 2, c = j * stride + i;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
       tall[c] = stands ? meadowDensity(seed, field, stand, px, pz) : 0;
       thick[c] = Math.min(1, turfCover(field, stand) * (.38 + .62 * smoothstep(stand.x, .3, .72)) + tall[c]);
+      if (!rich) continue;
+      field.x += lushTurf;
+      rich[c] = Math.min(1, turfCover(field, stand) * lerp(.38 + .62 * smoothstep(stand.x, .3, .72), 1, .7) + tall[c]);
     }
     const mix = (values: Float32Array, c: number, u: number, v: number) =>
       lerp(lerp(values[c], values[c + 1], u), lerp(values[c + stride], values[c + stride + 1], u), v);
@@ -156,37 +167,41 @@ class LawnTile {
       if (land.cover.pondDepth && land.cover.pondDepth(px, pz) > -.85) continue;
       land.cover.sample(px, pz, field);
       land.samplePatches(px, pz, field, stand);
-      if (dress.lush) field.x += lushTurf * dress.lush;
-      const cover = turfCover(field, stand);
+      const turf = field.x, coverAt = (rich: number) => { field.x = turf + lushTurf * rich; return turfCover(field, stand); };
+      const cover = coverAt(Number(allYear)), usual = allYear ? coverAt(0) : cover;
       if (!old && cover <= .02) continue;
       const a = clamp(Math.floor(2 * u), 0, 2 * span - 1), b = clamp(Math.floor(2 * v), 0, 2 * span - 1), c = (b + 1) * stride + a + 1, s = 2 * u - a, t = 2 * v - b;
       const shade = mix(tall, c, s, t);
       // Tussocks half a metre across, on ground that is lush or worn. A patch
       // thins out and shrinks at its edge instead of ending in a wall.
       const tussock = noise(px * 1.9, pz * 1.9, seed + 811), lush = smoothstep(stand.x, .3, .72);
-      if (!old && chance >= cover * lerp(.38 + .62 * lush, 1, .7 * (dress.lush ?? 0)) * (1 - .8 * shade)) continue;
-      const height = tallest * lerp(.42 + .58 * lush, 1, .45 * (dress.lush ?? 0)) * (.5 + .5 * cover) * (.56 + .44 * tussock) * (.72 + .28 * growth);
+      const room = (level: number) => coverAt(level) * lerp(.38 + .62 * lush, 1, .7 * level) * (1 - .8 * shade);
+      if (!old && chance >= room(Number(allYear))) continue;
+      // The others grow in and shrink away with the season. A flower never sits on
+      // what is there for summer alone.
+      const guest = old || !allYear || chance < room(0) ? 0 : chance < room(.5) ? .5 : 1;
+      const tall1 = lerp(.42 + .58 * lush, 1, .45) * (.5 + .5 * cover), tall0 = (.42 + .58 * lush) * (.5 + .5 * usual), fuller = allYear ? tall1 / tall0 : 1;
+      const height = tallest * (guest ? tall1 : tall0) * (.56 + .44 * tussock) * (.72 + .28 * growth);
       this.roots[i] = count;
       if (old) this.plant.set(old.plant, 4 * count); else this.plant.setXYZW(count, px, pz, height, phase);
       this.track.setXYZW(count, 0, 0, 0, 0);
       this.blood.setXYZW(count, 0, 0, 0, 0);
       this.shelter.setXYZW(count, mix(thick, c + 1, s, t), mix(thick, c + stride, s, t), mix(thick, c - 1, s, t), mix(thick, c - stride, s, t));
-      if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
+      if (rich) this.thicket.setXYZW(count, mix(rich, c + 1, s, t), mix(rich, c + stride, s, t), mix(rich, c - 1, s, t), mix(rich, c - stride, s, t));
+      if (old) this.site.set(old.site, 4 * count); else this.site.setXYZW(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1), guest ? 1 : fuller, guest);
       // Its phase picks, so that the grass itself stands as in every season.
-      const pick = phase * 23.17 % 1, blooms = dress.flowers && pick < .84 * flowering(seed, px, pz);
+      const pick = phase * 23.17 % 1, blooms = allYear && guest < 1 && pick < .84 * flowering(seed, px, pz);
       paintFlower(this.bloom, count, blooms ? flowerColor(seed, px, pz, phase * 51.7 % 1, false, tint) : tint.setRGB(0, 0, 0), blooms ? .62 + .38 * growth : 0);
       count++;
     }
-    this.bloom.needsUpdate = true;
-    this.count = this.standing = count;
-    this.sorted = false;
+    this.bloom.needsUpdate = this.thicket.needsUpdate = true;
+    this.count = count;
+    this.order = "";
     this.geometry.instanceCount = count;
     this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 }
 
-// What the season adds to the grass: more of it on bare soil, and flowers.
-export type Dress = { lush?: number; flowers?: boolean };
 const tint = new T.Color();
 type SnowDepth = (x: number, z: number) => number;
 // Does any blade of this clump show in the middle of winter? Most lie flat then,
@@ -199,7 +214,7 @@ export class LawnGrid {
   // How deep the snow is laid here in winter, where there is one.
   bury(snow?: SnowDepth) {
     this.snow = snow;
-    for (const tile of this.tiles.values()) tile.sorted = false;
+    for (const tile of this.tiles.values()) if (tile.order === "snow") tile.order = "";
   }
   readonly tiles = new Map<number, LawnTile>();
   private readonly spare: LawnTile[] = [];
@@ -209,12 +224,22 @@ export class LawnGrid {
   // `stands` is false where no tall grass grows for it to make room for.
   constructor(private seed: number, private readonly land: Land, private readonly stands = true) {}
 
-  // The grass comes up anew in what the season has for it.
-  private dress: Dress = {};
-  wear(dress: Dress) {
-    if (dress.lush === this.dress.lush && dress.flowers === this.dress.flowers) return;
-    this.dress = dress;
+  // Prepare each tile, as it is laid out, for all that the year brings: flowers,
+  // and the thicker grass of summer with its shade. Then no season has to grow
+  // or work out anything when it comes.
+  private allYear = false;
+  wear(allYear: boolean) {
+    if (allYear === this.allYear) return;
+    this.allYear = allYear;
     for (const [name, tile] of this.tiles) this.retire(name, tile);
+  }
+
+  // What was stripped of its flowers has new ones in a new spring.
+  renew() {
+    for (const { track, count } of this.tiles.values()) {
+      for (let k = 0; k < count; k++) track.setW(k, 0);
+      track.needsUpdate = true;
+    }
   }
 
   // New land, except for one clearing. The tiles grow again when next needed.
@@ -228,7 +253,7 @@ export class LawnGrid {
   }
   private retire(name: number, tile: LawnTile) {
     this.tiles.delete(name);
-    tile.count = tile.standing = tile.geometry.instanceCount = 0;
+    tile.count = tile.geometry.instanceCount = 0;
     if (tile.mesh) tile.mesh.visible = false;
     this.spare.push(tile);
   }
@@ -251,18 +276,19 @@ export class LawnGrid {
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.dress);
+      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.allYear);
       this.tiles.set(key(i, j), tile);
     }
   }
 
   draw(root: T.Group, material: T.Material, x: number, z: number, view: T.Frustum) {
-    const settled = !!this.snow && winter.cover.value > 0 && !winter.turn.value.w;
+    const settled = !winter.turn.value.w && !year.turn.value.w, { x: spring, y: summer } = year.look.value;
+    const by = !settled ? "" : winter.cover.value > 0 ? this.snow ? "snow" : "" : this.allYear ? "guests" : "", rank = by === "snow" || !spring && !summer ? 0 : summer ? 2 : 1;
     // One tile in each picture is sorted, so that none of them takes long.
     let left = 1;
     for (const tile of this.tiles.values()) {
-      if (settled && !tile.sorted && left) { tile.sort(this.snow!); left--; }
-      const { geometry } = tile, wanted = settled && tile.sorted ? tile.standing : tile.count, d = this.distance(tile.x, tile.z, x, z);
+      if (by && tile.order !== by && left) { tile.arrange(by, this.snow); left--; }
+      const { geometry } = tile, wanted = by && tile.order === by ? tile.upTo[rank] : tile.count, d = this.distance(tile.x, tile.z, x, z);
       const seen = wanted > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
       if (tile.mesh) tile.mesh.visible = seen;
       if (!seen) continue;
@@ -273,7 +299,7 @@ export class LawnGrid {
         root.add(tile.mesh);
       }
       const green = 9 * (d < lawnRange.outer ? blades : coreBlades);
-      if (this.dress.flowers && year.look.value.x > 0) geometry.setDrawRange(0, headIndices + green);
+      if (this.allYear && spring > 0) geometry.setDrawRange(0, headIndices + green);
       else geometry.setDrawRange(headIndices, green);
     }
   }
@@ -311,7 +337,7 @@ export class LawnGrid {
 
   // Something heavy comes down and strips the flowers here. Says which they were.
   strip(at: T.Vector3, radius: number, stripped: Flower[]) {
-    if (!this.dress.flowers) return;
+    if (!this.allYear || springAt(at.x, at.z) < .5) return;
     this.within(at, radius, ({ track, plant, bloom }, k, _dx, _dz, d2) => {
       if (!bloom.getW(k) || track.getW(k) || plant.getW(k) * 9.7 % 1 < smoothstep(Math.sqrt(d2) / radius, .6, 1)) return;
       track.setW(k, 1);
@@ -348,7 +374,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     defines: { OUTER_END: lawnRange.outer.toFixed(1), FADE: lawnRange.fade.toFixed(1), FIELD_END: lawnRange.end.toFixed(1), LAWN_HEIGHT: tallest.toFixed(3), CANOPY_MAX: (canopySize - 1).toFixed(1) },
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
-      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, yearLook: year.look, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
+      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, ...yearUniforms, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
     vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
     #include <fog_pars_vertex>
     uniform float time, shadowSpan, stainOpacity;
@@ -360,7 +386,8 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     attribute vec4 track; // horizontal bend, contact time, flowers gone
     attribute vec4 bloom; // color of the flowers, size
     attribute vec4 shelter; // neighbouring grass toward +X, +Z, -X, -Z
-    attribute vec2 site;  // vigour and family, as in the ground
+    attribute vec4 thicket; // the same in summer
+    attribute vec4 site;  // vigour and family, as in the ground, growth in summer, seasons it is there for
     attribute vec4 blood; // speckled, soaked, time of the last drop, ichor
     varying vec3 light, ink;
     varying vec4 gore;    // place on the blade, centre and size of its splash, soaked height
@@ -376,6 +403,10 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Two blades of one clump never match, nor do two clumps.
       float own=fract(sin(phase*37.+shape.x*11.)*43.7);
       float size=plant.z*shape.y*(.78+.36*own);
+      yearAt(root,.5*own);
+      float richness=min(1.,yearLook.y+.5*yearLook.x);
+      size*=mix(1.,site.z,richness);
+      if(site.w>0.)size*=min(1.,yearLook.y+(site.w<.75 ? yearLook.x : 0.));
       // Under snow most of it lies flat. Dry tips stand out here and there.
       float season=0., laid=0.;
       if(snowCover>0.) {
@@ -407,7 +438,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       across*=inversesqrt(max(.08,dot(across,across)));
       float above=p.y;
       if(head) {
-        float open=bloom.a*yearLook.x*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
+        float open=bloom.a*yearLook.x*(snowCover>0. ? 1.-winterPart(season,vec2(0.,.3),vec2(1.7,3.4)) : 1.)*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
         p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(1.+.22*yearLook.y)*coverage;
@@ -434,8 +465,9 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // light enters from the open side of a patch and rakes its tips.
       float up=daylight.direction.y;
       vec2 through=texture2D(canopyLight,(vec2(up,above/LAWN_HEIGHT)*CANOPY_MAX+.5)/(CANOPY_MAX+1.)).rg;
-      float sky=dot(shelter,vec4(.25));
-      float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+      vec4 around=mix(shelter,thicket,richness);
+      float sky=dot(around,vec4(.25));
+      float toward=mix(dot(around,horizonWeights(daylight.direction.xz)),sky,up*up);
       vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
       vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
       visibility*=mix(.62,1.,h);

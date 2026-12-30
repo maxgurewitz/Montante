@@ -1,4 +1,4 @@
-import { winter, year } from "./season";
+import { winter, yearUniforms } from "./season";
 import { dayNight } from "./dayNight";
 import { cloudUniforms, shadowProjection } from "./cloudLight";
 import type { TreeSlot } from "./trees";
@@ -33,8 +33,8 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
-      if (source?.defines[name]) defines[name]=1;
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+      if (source?.defines[name]) defines[name]=source.defines[name];
     return new THREE.ShaderMaterial({
       defines,
       uniforms: { ...source?.uniforms, ...this.uniforms },
@@ -52,7 +52,7 @@ export class FigureShadows {
   constructor(scene: THREE.Scene, trees:readonly TreeSlot[]=[]) {
     for(const slot of trees){
       const timber=this.material();
-      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;timber.uniforms.yearLook=year.look;timber.uniforms.treeFlex=slot.canopy.flex;
+      timber.defines.TREE_FLEX=1;timber.uniforms.snowCover=winter.cover;timber.uniforms.seasonTurn=winter.turn;Object.assign(timber.uniforms,yearUniforms);timber.uniforms.treeFlex=slot.canopy.flex;
       for(const top of [false,true]){
         const proxy=new THREE.Mesh(slot.shadow,timber);
         proxy.frustumCulled=false;proxy.matrixAutoUpdate=false;
