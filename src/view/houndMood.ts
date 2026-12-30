@@ -80,7 +80,8 @@ export class HoundMood {
     for (const [what, left] of this.wait) this.wait.set(what, left - dt);
     if (this.act && (pose.age += dt) > houndActs[this.act]) this.act = undefined;
     // Whatever it was up to, it drops when there is somewhere to be.
-    if (this.act && (!still || scene.petted)) this.stop();
+    // On its way to a hand it swallows the yap it had coming, too.
+    if (state === "pet" || (this.act && !still)) this.stop();
     for (let i = due.length; i--;) if ((due[i].in -= dt) <= 0) this.say(due[i].noise, due.splice(i, 1)[0].level);
 
     this.rest = still && !danger ? this.rest + dt : 0;
@@ -124,9 +125,10 @@ export class HoundMood {
   }
   private amuse({ apart, pace, gifts, collaring, petted, state }: HoundScene) {
     const { rest } = this;
-    // Nothing is better than this. It says so now and then.
+    // Nothing is better than this. It says so now and then, low and content.
+    // Its talk has barks in it.
     if (petted) {
-      if (this.often("enjoy", 3.2)) this.say(this.random() < .5 ? "talk" : this.random() < .6 ? "grumble" : "groan", .75);
+      if (this.often("enjoy", 4)) this.say(this.random() < .6 ? "groan" : "grumble", .75);
       return;
     }
     // It has seen them stop for it.

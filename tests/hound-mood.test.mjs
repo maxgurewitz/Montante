@@ -83,7 +83,20 @@ test("it sits still and happy under a hand, and never lies down on them", () => 
   it.live(20, { state: "pet", petted: true });
   assert.ok(it.acts.length <= done + 1 && it.mood.pose.act === undefined);
   assert.ok(it.mood.pose.joy > .9 && it.mood.pose.lie < .1);
-  assert.ok(it.said("talk") + it.said("grumble") + it.said("groan") >= 4);
+});
+
+test("nobody gets barked at for petting it", () => {
+  for (const act of ["beg", "chase", "bow"]) {
+    const it = dog();
+    it.live(4, {});
+    it.mood.play(act);
+    it.live(.05, {});
+    it.heard.length = 0;
+    it.live(1, { state: "pet", speed: 2 });
+    it.live(60, { state: "pet", petted: true });
+    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["groan", "grumble"], act);
+    assert.ok(it.heard.length >= 10);
+  }
 });
 
 test("it looks at its collar, holds still for it and only then jumps for joy", () => {
