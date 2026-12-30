@@ -645,6 +645,7 @@ export class FieldView {
     if (!giant) return;
     this.layGiant(1);
     giant.rig.mark(joint, blow, a, b, damage);
+    giant.rig.ripple(blow);
     if (killed) giant.rig.wounds.highlight(this.flare(by, strike, source));
     // It runs out of his eye once that is gone, wherever the blow fell.
     const from = blinded ? { ...blow, point: giant.rig.eyeAt(new T.Vector3()) } : blow;

@@ -418,7 +418,7 @@ export const Ring = component("Ring", group({
 
 // ---- The Mistaken Cyclops
 export const cyclopsMoves = ["grab", "fists", "jump", "sweep", "stampede"] as const;
-export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "dying"] as const;
+export const cyclopsStates = ["crouch", "rise", "roam", "attack", "hold", "throw", "recoil", "clutch", "stunned", "reel", "dying"] as const;
 export const Cyclops = component("Cyclops", group({
   // `strength` is the share of his full health and damage that he came with.
   left: num(), strength: num(1), time: num(),
@@ -434,6 +434,10 @@ export const Cyclops = component("Cyclops", group({
   // Half of his blood costs him his eye. After that he only knows what he hears.
   blind: flag(), heard: vec3(), heardAt: num(-Infinity), wince: num(),
   lastSwing: int(-1), step: which(), fallenAt: vec3(),
+  // The last blows, as long as his body still gives under them.
+  jolts: list({ joint: tiny(), point: vec3(), direction: vec3(), force: num(), age: num() }, 6),
+  // Which way a heavy blow drives him, and whether one met him in mid-air.
+  driven: vec3(), spoiled: flag(),
   feet: fixed(group({ at: vec3(), yaw: num(), from: vec3(), fromYaw: num(), to: vec3(), toYaw: num(), t: num(1), span: num(.4) }), 2),
   ...cyclopsPosture,
 }), cyclopes);

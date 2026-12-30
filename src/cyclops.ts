@@ -184,6 +184,10 @@ export class Cyclops {
   }
   // The mesh that wears a joint's skin.
   mesh(index: number) { return this.nodes[index] as T.Mesh; }
+  // A blow runs through the fat around it.
+  ripple({ point, travel, speed }: Blow) {
+    for (const heft of this.fat) heft.kick(point, travel, 1.4 + .09 * Math.min(20, speed));
+  }
   mark(joint: number, blow: Blow, a: T.Triangle, b: T.Triangle, damage: number) { this.wounds.slash(this.mesh(joint), blow, a, b, damage); }
 
   dispose() {
@@ -207,6 +211,12 @@ class Heft {
   private known = false;
   constructor(private readonly node: T.Object3D, private readonly probe: T.Vector3, private readonly hertz: number,
     private readonly damping: number, private readonly most: number) {}
+  // Something struck near it, and leaves it swinging.
+  kick(from: T.Vector3, way: T.Vector3, speed: number) {
+    if (!this.known || way.lengthSq() < 1e-8) return;
+    const share = Math.exp(-.9 * from.distanceTo(this.at));
+    this.speed.addScaledVector(v().copy(way).normalize(), speed * share);
+  }
   update(dt: number) {
     const { node, anchor, last, at, speed, lag, most } = this;
     node.updateWorldMatrix(true, false);
