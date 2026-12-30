@@ -211,3 +211,53 @@ test("tutorial preferences survive reloads and only the first boss victory switc
   tutorial.setEnabled(true);tutorial.reset();tutorial.enterWave(5,true);tutorial.bossDefeated();
   assert.equal(new FairyTutorial(store).enabled,true);
 });
+
+test("a reminder is spoken as soon as it holds, comes back while it holds, and stops when it no longer does",async()=>{
+  const {reminders}=await server.ssrLoadModule("/src/fairyScript.ts");
+  const {dialogue,bubble,calls,tick}=scene();
+  const hold=(text,seconds)=>{for(let i=0;i<seconds*20;i++){dialogue.remind(text);tick(.05);}};
+  // It goes ahead of a lesson and of whatever is waiting to be said.
+  dialogue.setTutorialPrompt("Push the left stick to move.");
+  tick(.05);
+  dialogue.say("I hear more of them coming!");
+  dialogue.say("The ram head has fallen limp!");
+  tick(.05);
+  assert.equal(bubble.textContent,"I hear more of them coming!");
+  hold(reminders.partnerDown,3);
+  assert.equal(bubble.textContent,reminders.partnerDown);
+  hold(reminders.partnerDown,8);
+  assert.equal(calls.filter(text=>text===reminders.partnerDown).length,1);
+  hold(reminders.partnerDown,30);
+  const said=calls.filter(text=>text===reminders.partnerDown).length;
+  assert.ok(said===3||said===4,"about every twelve seconds, not "+said);
+  // Nothing written is left on the screen once they are up.
+  hold(reminders.wakingThem,1);
+  assert.equal(bubble.textContent,reminders.wakingThem);
+  dialogue.setTutorialPrompt(undefined);
+  dialogue.remind(undefined);tick(.05);
+  assert.ok(bubble.hidden||bubble.textContent!==reminders.wakingThem);
+});
+
+test("a state that flickers is not announced, and clearing the queue does not make her repeat herself",async()=>{
+  const {reminders}=await server.ssrLoadModule("/src/fairyScript.ts");
+  const {dialogue,bubble,calls,tick}=scene();
+  for(let i=0;i<20;i++){dialogue.remind(i%2?reminders.down:undefined);tick(.1);}
+  assert.deepEqual(calls,[]);
+  dialogue.remind(reminders.down);tick(.4);tick(.05);
+  assert.deepEqual(calls,[reminders.down]);
+  dialogue.clear();
+  assert.ok(bubble.hidden);
+  tick(1);dialogue.remind(reminders.down);tick(1);
+  assert.deepEqual(calls,[reminders.down]);
+  // The next run has its own.
+  dialogue.reset();
+  dialogue.remind(reminders.down);tick(.4);tick(.05);
+  assert.deepEqual(calls,[reminders.down,reminders.down]);
+});
+
+test("everything the page tells a player about their partner is a line she can speak",async()=>{
+  const {fairyScript,reminders}=await server.ssrLoadModule("/src/fairyScript.ts");
+  for(const text of Object.values(reminders)) assert.ok(fairyScript.has(text),text);
+  const {readFile}=await import("node:fs/promises"), page=await readFile(new URL("../index.html",import.meta.url),"utf8");
+  assert.doesNotMatch(page,/coop-notice/);
+});

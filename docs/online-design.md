@@ -250,7 +250,7 @@ The rules look at each player's camera in eight places, for example to bring ene
 | Jackal archers | They work around toward the clearer side of the screen. | `rules/enemies.ts`, `archerLane` |
 | The gift lift | It rises in view and faces the camera. | `rules/gifts.ts` |
 | A partner walking in | They enter from just out of sight. | `rules/presence.ts`, `walkIn` |
-| The AI companion | It waits beside the player as seen on screen. | `rules/companion.ts` |
+| The AI companion | It waits beside the player as seen on screen. | `rules/companion.ts`, `rules/companionGifts.ts` |
 | Wheellock practice | Targets line up ahead of the camera. | `rules/enemies.ts`, `spawnPistolRanks` |
 
 None of these touch sword contact, movement or damage.
