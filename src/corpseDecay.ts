@@ -6,7 +6,12 @@ import { jackalForm, monkeyForm, vultureForm } from "./bestiary";
 
 type Point = [number, number, number];
 type Piece = { node: T.Group; tip: Point; side: number; skeleton: number | ChimeraPart; boneToCut?: T.Matrix4 };
-type Sample = { a: T.Vector3; b: T.Vector3; r0: number; r1: number; tint: number };
+// Bones that already know where they lie. They are drawn in spans that are at
+// least this long, and longer where they are thick, or they would look beaded.
+export type Laid = { matrix: T.Matrix4; samples: readonly Sample[]; span: number };
+// The wind comes this long after a death, by the clock of the bones.
+export const windAt = 7.58, bonesGoneAt = 9.65;
+export type Sample = { a: T.Vector3; b: T.Vector3; r0: number; r1: number; tint: number };
 const templates = new Map<string, Sample[]>();
 // Match the prevailing breeze over the grass and ponds.
 const wind = new T.Vector2(.14,-.08).normalize();
@@ -138,18 +143,19 @@ function grainTexture() {
 // Cut each shaft in the same local plane as the skin, then freeze both
 // ends in the final ragdoll pose. Short spans also distribute dust over
 // the full length of a limb without a second set of emission points.
-function layBones(pieces: Piece[], floor: number) {
+function layBones(pieces: readonly (Piece | Laid)[], floor: number) {
   const centers: number[] = [], edges: number[] = [], grains: number[] = [];
   const a = new T.Vector3(), b = new T.Vector3(), p = new T.Vector3();
   const bounds = new T.Box3();
   let left=Infinity, right=-Infinity;
-  for (const { node, tip, side, skeleton, boneToCut } of pieces) {
-    const material = (node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
-    const plane: T.Vector4 | undefined = side ? material.uniforms.cutPlane.value : undefined;
-    const scale = node.matrixWorld.getMaxScaleOnAxis();
+  for (const piece of pieces) {
+    const whole = "samples" in piece, matrix = whole ? piece.matrix : piece.node.matrixWorld, boneToCut = whole ? undefined : piece.boneToCut;
+    const plane: T.Vector4 | undefined = whole || !piece.side ? undefined :
+      (piece.node.children[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material.uniforms.cutPlane.value;
+    const scale = matrix.getMaxScaleOnAxis(), length = whole ? piece.span : .085;
     const start = centers.length;
     let low = floor;
-    for (const bone of anatomy(skeleton,node.name.split("-")[0],tip)) {
+    for (const bone of whole ? piece.samples : anatomy(piece.skeleton,piece.node.name.split("-")[0],piece.tip)) {
       a.copy(bone.a);
       b.copy(bone.b);
       if(boneToCut){a.applyMatrix4(boneToCut);b.applyMatrix4(boneToCut);}
@@ -161,11 +167,11 @@ function layBones(pieces: Piece[], floor: number) {
         if (da<0) { a.lerp(b,da/(da-db)); r0=T.MathUtils.lerp(r0,r1,da/(da-db)); }
         if (db<0) { b.lerp(a,db/(db-da)); r1=T.MathUtils.lerp(r1,r0,db/(db-da)); }
       }
-      a.applyMatrix4(node.matrixWorld);
-      b.applyMatrix4(node.matrixWorld);
+      a.applyMatrix4(matrix);
+      b.applyMatrix4(matrix);
       low = Math.min(low,a.y-scale*r0*.65,b.y-scale*r1*.65);
       bounds.expandByPoint(a).expandByPoint(b);
-      const count = Math.max(1,Math.ceil(a.distanceTo(b)/.085));
+      const count = Math.max(1,Math.ceil(a.distanceTo(b)/(whole ? Math.max(length,5*scale*Math.max(r0,r1)) : length)));
       b.sub(a).divideScalar(count);
       for (let i=0; i<count; i++) {
         p.copy(a).addScaledVector(b,i+.5);
@@ -209,7 +215,7 @@ const gust = /* glsl */`
   uniform highp sampler3D grainMap;
   float gustTime(vec3 p) {
     float across=clamp((dot(p.xz,wind)-span.x)/span.y,0.,1.);
-    return age-7.58-1.62*across;
+    return age-${windAt.toFixed(2)}-1.62*across;
   }
 `;
 
@@ -407,7 +413,16 @@ export class Skeleton {
     this.dust.name="Bone dust";
     this.dust.renderOrder=3;
   }
-  lay(pieces: Piece[], floor: number) {
+  // How long the wind has been at a place, as the shaders have it.
+  blown(at: T.Vector3, age: number) {
+    return age-windAt-1.62*T.MathUtils.clamp((at.x*wind.x+at.z*wind.y-this.span.x)/this.span.y,0,1);
+  }
+  set age(age: number) {
+    this.bones.material.uniforms.age.value=age;
+    this.bones.visible=age>=4.9 && age<bonesGoneAt;
+    this.dust.visible=age>=windAt;
+  }
+  lay(pieces: readonly (Piece | Laid)[], floor: number) {
     const {centers,edges,grains,sphere,left,width}=layBones(pieces,floor), count=grains.length/4;
     let {geometry}=this.bones;
     if (geometry.getAttribute("rest").count<count) {
@@ -468,12 +483,9 @@ export class CorpseDecay {
       this.layers.lay(pieces,floor);
       remains.add(this.layers.bones,this.layers.dust);
     }
-    const {bones,dust}=this.layers;
     const previous=this.progress;
     this.progress=Math.min(1,(age-4)/2.7);
-    bones.material.uniforms.age.value=age;
-    bones.visible=age>=4.9 && age<9.65;
-    dust.visible=age>=7.58;
+    this.layers.age=age;
     if (previous<1 && this.progress===1) {
       for (const piece of pieces) piece.node.visible=false;
       for (const organ of organs) organ.mesh.visible=false;

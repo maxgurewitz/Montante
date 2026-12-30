@@ -84,7 +84,7 @@ export const cyclopsEntryDistance = 12;
 // In a run he comes up out of sight, and leaps the rest of the way. He lands
 // this far in front of them.
 const arrivalWalk = 2.5, arrivalGap = 8;
-// From his last breath until only the skull is left, and the keeper may come.
+// From his last breath until only his bones are left, and the keeper may come.
 export const cyclopsFallSeconds = 1.35, cyclopsBareSeconds = 4.1;
 
 // ---- Who is there
@@ -965,7 +965,7 @@ export function cyclopsShadow() {
   if (age < 0 || age >= strike) return;
   return { at: Cyclops.aim.at(c), radius: cyclopsReach.underfoot, near: age / strike, locked: age >= jumpLock };
 }
-// Only the skull is left. Whoever finds it will wonder what it was.
+// Only his bones are left. Whoever finds the skull will wonder what it was.
 export function buryCyclops(dt: number) {
   if (!cyclopsFallen() || !passes(cyclopsBareSeconds, dt)) return;
   const { x, z } = Position.at(c);

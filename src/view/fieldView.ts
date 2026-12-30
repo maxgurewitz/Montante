@@ -245,7 +245,7 @@ export class FieldView {
       const { rig, track } = this.giant, alive = Cyclops.left[cyclops] > 0;
       track.update(dt);
       this.layGiant(between);
-      rig.dress(dt, { watch: prey, blind: Cyclops.blind[cyclops] === 1, alive, withered: cyclopsWithered(late), strain: trunkStrain() });
+      rig.dress(dt, { watch: prey, blind: Cyclops.blind[cyclops] === 1, alive, withered: cyclopsWithered(late), dead: alive ? 0 : Cyclops.age[cyclops] + late, strain: trunkStrain() });
       if (rig.thud) {
         const at = rig.skullAt!.clone().setY(0);
         dirt.bodyImpact(at, new T.Vector3(0, -rig.thud, 0), .55);
