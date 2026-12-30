@@ -59,6 +59,8 @@ function* fight(sight: Sight, { reach = 2.5, patient = false, meet = 0 } = {}) {
     }
     else if (meet && dodged) {
       if (attacking && due < meet && distance < 5) {
+        // Off the spot, or the step of the stroke carries them into the blow.
+        yield* wait(.2, { move: away(sight), aim: ahead(sight) });
         yield* strike(() => ahead(sight));
         while (sight.swinging) yield { aim: ahead(sight) };
       } else yield { aim: ahead(sight) };
@@ -175,7 +177,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["rage"], 3),
   },
   "grafted-point": {
-    seed: 5, lens: 1.6, gifts: ["grafted-point"], foes: [["wolf", .5, 5.5], ["wolf", 9, 8]],
+    seed: 3, lens: 1.6, gifts: ["grafted-point"], foes: [["wolf", .5, 5.5], ["wolf", 9, 8]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* fight(sight, { reach: 3.5 });
@@ -194,7 +196,7 @@ export const scenes: Record<string, Scene> = {
 
   // ---- Moves
   "aimed-cuts": {
-    seed: 7, lens: 1.7, foes: [["wolf", 0, 5], ["wolf", 6.5, 1]],
+    seed: 5, lens: 1.7, foes: [["wolf", 0, 5], ["wolf", 6.5, 1]],
     *play(sight) {
       yield* wait(.3, { aim: ahead(sight) });
       yield* cutDown(sight);
@@ -299,7 +301,7 @@ export const scenes: Record<string, Scene> = {
   },
   hyena: {
     seed: 7, lens: 1.6, foes: [["hyena", 6, 0]],
-    *play(sight) { yield* fight(sight, { patient: true, meet: .6 }); },
+    *play(sight) { yield* fight(sight, { patient: true, meet: .8 }); },
     missing: seen => needs(seen, ["attacked"], 1) ?? unhurt(seen),
   },
   monkey: {
@@ -332,7 +334,7 @@ export const scenes: Record<string, Scene> = {
     missing: seen => needs(seen, ["missile"], 1) ?? unhurt(seen),
   },
   "turkey-vulture": {
-    seed: 7, lens: 1.3, foes: [["turkey-vulture", 0, 6]],
+    seed: 5, lens: 1.3, foes: [["turkey-vulture", 0, 6]],
     *play(sight) {
       while (!sight.acid) yield { aim: ahead(sight), unfilmed: !nearest(sight)?.attacking };
       while (sight.acid && nearest(sight)?.attacking) yield { move: aside(sight), aim: ahead(sight) };
