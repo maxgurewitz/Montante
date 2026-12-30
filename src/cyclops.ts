@@ -43,6 +43,9 @@ export class Cyclops {
   private readonly hair: readonly { node: T.Object3D; heft: Heft }[];
   private readonly combed: readonly { readonly node: T.Object3D; readonly hair: CyclopsHair }[];
   private readonly tuft: Heft;
+  // Lashes, which curl the same way whichever way he looks.
+  private readonly lashes: readonly CyclopsHair[];
+  private readonly flutter: Heft;
   private clock = 0;
   // How far his mouth is open for what he is saying, from 0 to 1.
   speech = 0;
@@ -95,6 +98,8 @@ export class Cyclops {
     this.trunk = new HeavyTrunk(parts.trunk, cyclopsLimbs.trunkLink, [
       { node: parts.chest, at: v().set(0, .05, .10), reach: 1.02 }, { node: parts.spine, at: v().set(0, .15, .25), reach: 1.05 }]);
     this.tuft = new Heft(parts.tail.at(-1)!, v().set(0, -.6, 0), 1.3, .14, .24);
+    this.lashes = [model.hairOn(parts.upperLid as T.Mesh, "upperLid"), model.hairOn(parts.lowerLid as T.Mesh, "lowerLid")];
+    this.flutter = new Heft(parts.upperLid, v().set(0, 0, .55), 3.1, .15, .045);
     this.combed = [["hips", parts.hips], ["spine", parts.spine], ["chest", parts.chest], ["neck", parts.neck], ["jaw", parts.jaw], ["head", parts.head], ["upperArm", parts.upperArms[0]],
       ["upperArm-right", parts.upperArms[1]], ["thigh", parts.thighs[0]], ["thigh-right", parts.thighs[1]], ["tuft", parts.tail.at(-1)!]].map(([name, node]) => ({ node: node as T.Object3D, hair: model.hairOn(node as T.Mesh, name as string) }));
   }
@@ -110,6 +115,8 @@ export class Cyclops {
       return lag;
     });
     this.tuft.update(dt);
+    this.flutter.update(dt);
+    for (const { sway } of this.lashes) for (const one of sway) one.copy(this.flutter.lag);
     for (const { node, hair } of combed) {
       node.getWorldQuaternion(turn).invert();
       hair.down.set(0, -1, 0).applyQuaternion(turn);

@@ -136,3 +136,22 @@ test("he leaves a whole skeleton, which lies there for a while and blows away wi
   bones.dispose();
   assert.equal(scene.children.length, 2);
 });
+
+test("his lashes line both lids, longest above and towards the corners, and are all drawn from afar", async () => {
+  const { CyclopsHair } = await server.ssrLoadModule("/src/cyclopsHair.ts"), { cyclopsLimbs } = await server.ssrLoadModule("/src/cyclopsBody.ts");
+  const joints = { jointTurns: { value: [] }, jointPivots: { value: [] } }, camera = new T.PerspectiveCamera();
+  camera.position.set(0, 0, 30);
+  camera.updateMatrixWorld();
+  const [upper, lower] = ["upperLid", "lowerLid"].map(part => {
+    const { mesh } = new CyclopsHair(part, joints, { value: 0 }), root = mesh.geometry.getAttribute("root"), all = mesh.geometry.userData.hairs;
+    mesh.onBeforeRender({ getCurrentViewport: v => v.set(0, 0, 640, 480) }, null, camera);
+    assert.equal(mesh.geometry.instanceCount, all);
+    const lashes = Array.from({ length: all }, (_, i) => ({ x: root.getX(i), z: root.getZ(i), long: root.getW(i) }));
+    for (const { x, z } of lashes) assert.ok(Math.hypot(x, z) > cyclopsLimbs.eye, "none grows out of his eye");
+    assert.ok(Math.min(...lashes.map(({ x }) => x)) < -.25 && Math.max(...lashes.map(({ x }) => x)) > .25);
+    return lashes;
+  });
+  const mean = of => of.reduce((sum, { long }) => sum + long, 0) / of.length;
+  assert.ok(upper.length > 200 && mean(upper) > 2 * mean(lower) * .9);
+  assert.ok(mean(upper.filter(({ x }) => Math.abs(x) > .2)) > mean(upper.filter(({ x }) => Math.abs(x) < .1)));
+});
