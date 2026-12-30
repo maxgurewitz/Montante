@@ -23,7 +23,7 @@ import { stepsPlanted, stepsTouchdown } from "../stumble";
 import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passDistance, timeFootfall, updatePivot } from "../slashSteps";
-import { advanceWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled } from "../wheelingStroke";
+import { advanceWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled, wheelChained } from "../wheelingStroke";
 import { supportLoad } from "../pivotSteps";
 import { advanceRedirect, catchArc, redirectCanReturn, redirectTurnsBody, strikeTurn } from "../swingRedirect";
 import { advanceArc, arcLandingReach, arcPhase, arcRemaining, steerGlide } from "../leapArc";
@@ -300,7 +300,7 @@ function wheelOn(f: Entity, dt: number, attackDt: number) {
     previous = 0;
     Sword.entry.at(f).copy(Runner.velocity.at(f));
     updateAttackTiming(f);
-    beginSteps(steps, f, feet, Gait.phase[f], speed, Sword.side[f], true);
+    beginSteps(steps, f, feet, Gait.phase[f], speed, Sword.side[f], true, wheelChained(Wheeling, f));
   }
   const next = Swinging.phase[f] = Wheeling.phase[f];
   if (Math.abs(Wheeling.yawRate[f]) > 1.15) beginPivot(steps, f, root, feet, Wheeling.yawRate[f], Wheeling);

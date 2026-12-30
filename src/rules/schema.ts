@@ -111,6 +111,8 @@ export const Study = component("Study", group({
   fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
   // Two ways to swing can be compared.
   wheel: flag(true), rearStep: flag(true),
+  // Cuts to the front follow the composed rule of the montante.
+  chain: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.
