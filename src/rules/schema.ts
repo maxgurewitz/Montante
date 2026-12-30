@@ -118,12 +118,12 @@ export const Exposed = component("Exposed", group({ left: num(), striking: flag(
 // What a quality check has changed about the ordinary game.
 export const Study = component("Study", group({
   fixture: maybeName(...fixtureIds), aimLead: num(.75), smallBlast: flag(),
-  // Two ways to swing can be compared.
+  // Ways to swing that a check can compare. The game has all of them on.
   wheel: flag(true), rearStep: flag(true),
   // Strikes answer where the enemy is and which way the fighter is going.
-  answers: flag(),
+  answers: flag(true),
   // And two of the answers go in a straight line, a stab and an overhead cut.
-  straight: flag(),
+  straight: flag(true),
   // Whom to fight and how many of them, where that can be picked.
   foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // Nobody comes, for as long as this is set.

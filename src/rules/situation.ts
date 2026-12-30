@@ -31,7 +31,7 @@ const hideToMiddle = .6;
 const overhead = 2.3, shoulderHigh = 1.5;
 // The straight strikes only meet what is on their line. A wide cut has more to
 // give when someone else stands this near the target, or inside its own sweep.
-const elbowRoom = 1.7, sweep = 1.9;
+const elbowRoom = 1.2, tooNear = 2.5, sweep = 1.9;
 // How far the point gets from the spot, and the most that a lunge adds to it.
 const pointReach = 3.3, longestLunge = 1.9;
 // The same for the cut from overhead. It takes whoever is a step away, and the
@@ -50,12 +50,12 @@ const openSeconds = 1.1;
 // How tall an enemy stands, whatever it is doing at the moment.
 const tall = (e: Entity) => 1.7 * bestiary[Enemy.form[e]].size;
 
-function aloneAt(at: { x: number; z: number }, toward: number, spot: { x: number; z: number }, reach: number, who?: Entity) {
+function aloneAt(at: { x: number; z: number }, toward: number, spot: { x: number; z: number }, room: number, who?: Entity) {
   for (const e of living.enemies) {
     if (e === who) continue;
     const p = Position.at(e), x = p.x - at.x, z = p.z - at.z;
     if (Math.hypot(p.x - spot.x, p.z - spot.z) < elbowRoom) return false;
-    if (Math.hypot(x, z) < reach && Math.abs(turnTo(toward, heading(x, z))) < sweep) return false;
+    if (Math.hypot(x, z) < room && Math.abs(turnTo(toward, heading(x, z))) < sweep) return false;
   }
   return true;
 }
@@ -86,7 +86,7 @@ export function exposeBosses(dt: number) {
 
 type Target = { gap: number; height: number; boss: boolean; beside: boolean; open: boolean; alone: boolean };
 function targetOf(f: Entity, toward: number): Target | undefined {
-  const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward), extra = extraReach(f), reach = sureReach + extra, limit = farthest + extra;
+  const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward), extra = extraReach(f), room = tooNear + extra, limit = farthest + extra;
   const ahead = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z))) < cone;
   let target: Target | undefined, nearest: Entity | undefined;
   for (const e of living.enemies) {
@@ -96,7 +96,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
       nearest = e;
     }
   }
-  if (target) target.alone = aloneAt(at, toward, Position.at(nearest!), reach, nearest);
+  if (target) target.alone = aloneAt(at, toward, Position.at(nearest!), room, nearest);
   const bosses = bossesSeen(at);
   if (!bosses.length) return target;
   const part = bossAimPoint(at, limit, ahead), hide = livingBossBody()?.firstImpact(at, dx * limit, dz * limit);
@@ -106,7 +106,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
   const boss = bosses.reduce((a, b) => Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(a.x - spot.x, a.z - spot.z) ? b : a);
   const round = Math.abs(turnTo(Facing.yaw[boss.body], heading(at.x - boss.x, at.z - boss.z)));
   return { gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
-    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot, reach) };
+    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(at, toward, spot, room) };
 }
 const closing = (f: Entity, toward: number) => {
   const velocity = Runner.velocity.at(f);
@@ -120,7 +120,7 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   const target = targetOf(f, toward), speed = Runner.velocity.at(f).length();
   const high = !target || target.height > shoulderHigh, gap = target ? gapAtContact(f, toward, target.gap) : Infinity;
   const extra = extraReach(f), sure = sureReach + extra, step = stepAway + extra;
-  // Only the strikes fixture keeps the spin for a crowd.
+  // The spin is kept for a crowd.
   const crowded = !Study.straight[arena] || crowdedAt(Position.at(f), crowdRoom + extra);
   // Straight ahead, where the usual cut is the falling one.
   const straight = !!Study.straight[arena] && !!target?.alone && directionalAttack(facing, toward) === "falling";
