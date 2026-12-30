@@ -134,9 +134,9 @@ test("a step to the side is enough to leave his hand empty", () => {
   lay();
   const f = face(3.4);
   attack("grab", f);
-  play(.8);
+  play(.5);
   const yaw = r.Facing.yaw[r.cyclops];
-  play(total("grab") - .8, () => ({ ...r.idle(), x: Math.cos(yaw), z: -Math.sin(yaw) }));
+  play(total("grab") - .5, () => ({ ...r.idle(), x: Math.cos(yaw), z: -Math.sin(yaw) }));
   assert.equal(cues("cyclopsCaught").length, 0);
   assert.equal(lost(f), 0, JSON.stringify(cues("hurt")));
 });
@@ -276,7 +276,7 @@ test("no blow folds an arm behind his back, whatever he is doing", async () => {
     blow?.();
     return Array.from({ length: 36 }, () => { play(1 / 60); return poses(); });
   };
-  for (const [move, at] of [[undefined, .1], ["grab", .8], ["grab", 1.5], ["fists", .9], ["sweep", .7], ["sweep", 1.1], ["jump", 1.2]]) {
+  for (const [move, at] of [[undefined, .1], ["grab", .8], ["grab", 1.5], ["fists", .9], ["sweep", .7], ["sweep", 1.1], ["jump", 1.2], ["rush", .5], ["rush", 1]]) {
     const still = film(move, at);
     for (const part of ["shins", "upperArms", "forearms", "hands", "spine"]) for (const from of [0, 2.1, 4.2]) {
       const struck = film(move, at, () => { for (let n = 0; n < 2; n++) hit(part, 1, "sword", from + n); });
@@ -463,4 +463,87 @@ test("nobody is left standing on air, however they got there", () => {
   r.dismissCyclops();
   play(1);
   assert.equal(r.Position.y[f], 0);
+});
+
+// He rushes at somebody `distance` away, who does as `plan` says. Its arguments
+// are the time, how far off he is, and a way to run: 0 is straight away from him,
+// and 1 is to the side of his open hand.
+function rushed(distance, arm, plan) {
+  lay();
+  const f = face(distance), c = r.cyclops, at = r.Position.at(f), him = r.Position.at(c);
+  r.beginMove("rush", at);
+  r.Cyclops.arm[c] = arm;
+  let way;
+  play(6, t => {
+    const dx = at.x - him.x, dz = at.z - him.z, yaw = Math.atan2(dx, dz);
+    const run = side => {
+      way ??= yaw + side * (arm ? -1 : 1) * Math.PI / 2;
+      const a = side ? way : yaw;
+      return { ...r.idle(), x: Math.sin(a), z: Math.cos(a) };
+    };
+    return plan(t, Math.hypot(dx, dz), run) ?? r.idle();
+  }, () => r.Held.has(f) || state() !== "attack");
+  return r.Held.has(f);
+}
+test("he runs down whoever stands, flees or bolts too soon, and a late cut away from his hand leaves him behind", () => {
+  for (const arm of [0, 1]) for (const distance of [5, 7, 10]) {
+    const what = `${distance} m, hand ${arm}`;
+    assert.ok(rushed(distance, arm, () => undefined), what + ": stands");
+    assert.ok(rushed(distance, arm, (t, _, run) => t > .4 ? run(0) : undefined), what + ": flees");
+    let cut = false;
+    assert.ok(rushed(distance, arm, (_, near, run) => (cut ||= near < 5.5) ? run(1) : undefined), what + ": into his hand");
+    if (distance === 5) continue;
+    for (const from of [6, 5]) {
+      cut = false;
+      assert.ok(!rushed(distance, arm, (_, near, run) => (cut ||= near < from) ? run(-1) : undefined), `${what}: cuts away at ${from}`);
+    }
+    // He is slow to turn on them after that.
+    assert.equal(state(), "roam");
+    assert.ok(age() < .1);
+  }
+  assert.ok(rushed(9, 0, (t, _, run) => t > .15 ? run(-1) : undefined), "too soon");
+});
+test("he skids on after a miss, stands stunned at an oak, and a slam breaks his rush off", () => {
+  lay();
+  const f = face(8), c = r.cyclops, at = r.Position.at(f), him = r.Position.at(c), from = him.clone();
+  attack("rush", f);
+  play(3, undefined, () => him.distanceTo(from) > 1);
+  // Gone, all of a sudden.
+  at.set(from.x - 14 * Math.sin(r.Facing.yaw[c] + 1.4), 0, from.z - 14 * Math.cos(r.Facing.yaw[c] + 1.4));
+  hit("shins", 1);
+  assert.equal(state(), "attack", "a sword doesn't");
+  hit("shins", 1, "slam");
+  assert.equal(state(), "reel");
+  lay();
+  face(3);
+  attack("rush", f);
+  assert.ok(play(2, undefined, () => r.Cyclops.lungeAt[c] > 0));
+  at.set(him.x - 9, 0, him.z);
+  const lunged = him.clone();
+  play(.8);
+  assert.equal(state(), "attack");
+  assert.ok(him.distanceTo(lunged) > 2, `${him.distanceTo(lunged)}`);
+  assert.ok(cues("cyclopsImpact").some(([, kind]) => kind === "skid"));
+  hit("shins", 1, "slam");
+  assert.equal(state(), "attack", "he pays for the miss already");
+  play(1.1);
+  assert.equal(state(), "roam");
+  // An oak right behind them.
+  lay();
+  face(3);
+  let tree;
+  for (let x = -30; x <= 30 && !tree; x += .5) for (let z = -30; z <= 30 && !tree; z += .5) {
+    const way = r.wood.firstImpact(new Vector3(x, 0, z), 0, 7, 1.12);
+    if (way && way.fraction > .5 && r.wood.open(x, z, 1.6)) tree = { x, z };
+  }
+  him.set(tree.x, 0, tree.z);
+  r.Facing.yaw[c] = 0;
+  at.set(tree.x, 0, tree.z + 11);
+  attack("rush", f);
+  assert.ok(play(3, undefined, () => state() === "stunned"), state());
+});
+test("he rushes from further off, and only while he can see", () => {
+  assert.ok(r.suitableMoves(9, 0, false).includes("rush"));
+  assert.ok(!r.suitableMoves(9, 0, true).includes("rush"));
+  assert.ok(!r.suitableMoves(2.5, 0, false).includes("rush"));
 });

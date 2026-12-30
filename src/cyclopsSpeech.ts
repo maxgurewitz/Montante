@@ -56,7 +56,7 @@ export class CyclopsSpeech {
   }
 
   private notice(giant: Giant, dt: number) {
-    const c = cyclops, state = Cyclops.state.of(c), was = this.state, blind = Cyclops.blind[c] === 1;
+    const c = cyclops, state = Cyclops.state.of(c), move = Cyclops.move.of(c), was = this.state, blind = Cyclops.blind[c] === 1;
     const wince = Cyclops.wince[c], smarts = wince > this.wince + .3;
     this.wince = wince;
     this.state = state;
@@ -73,7 +73,7 @@ export class CyclopsSpeech {
     }
     if (state !== was) {
       if (was === "rise") this.say(giant, "wakes", 1, true);
-      else if (state === "attack") this.say(giant, Cyclops.move.of(c), .25);
+      else if (state === "attack") this.say(giant, move === "rush" ? "grab" : move, .25);
       else if (state === "hold") this.say(giant, "holds", .6);
       else if (state === "throw") this.say(giant, "throws", .4);
       else if (state === "recoil") this.say(giant, "pried", 1, true);
