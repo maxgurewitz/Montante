@@ -63,6 +63,38 @@ test("a bite can kill, and the kill is its fighter's", () => {
   assert.equal(heard.find(([name]) => name === "enemyKilled")[6].source, "bite");
 });
 
+test("it goes for vultures first, then jackals, then monkeys, and only then for whoever is closest", async () => {
+  const { vultureForm, jackalForm, monkeyForm } = await r.load("/src/bestiary.ts"), order = [vultureForm, jackalForm, monkeyForm, 0];
+  // The more pressing they are, the farther off they stand, and the later they come.
+  for (let from = 0; from < order.length; from++) {
+    lay({ fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0);
+    tick(3);
+    const { x, z } = r.Position.at(f), pack = order.slice(from).map((form, i, { length }) => ({ form, z: z - 2.5 - 2.4 * (length - 1 - i) })).reverse();
+    for (const each of pack) each.e = r.addEnemy(each.form, x + 1, each.z);
+    tick(.1);
+    assert.equal(r.Hound.state.of(f), "hunt");
+    assert.equal(r.Enemy.form[r.Hound.prey[f]], order[from]);
+    const goal = pack.at(-1).e;
+    for (const { e } of pack) r.Health.left[e] = 100;
+    tick(6, () => { r.Health.left[f] = 100; });
+    assert.ok(r.Health.left[goal] < 100, `form ${order[from]} was never bitten`);
+    for (const { e } of pack) if (e !== goal) assert.equal(r.Health.left[e], 100);
+  }
+});
+
+test("it runs out to an archer, but leaves others who are that far away alone", async () => {
+  const { jackalForm } = await r.load("/src/bestiary.ts");
+  for (const [form, goes] of [[jackalForm, true], [0, false]]) {
+    lay({ fixture: "monkey", study: { alone: true } });
+    const f = r.fighterAt(0);
+    tick(3);
+    r.addEnemy(form, r.Position.x[f] + 1, r.Position.z[f] - 12);
+    tick(.1);
+    assert.equal(r.Hound.state.of(f) === "hunt", goes);
+  }
+});
+
 test("it bites every boss once they have made their entrance", () => {
   for (const fixture of ["chimera", "centipede", "cyclops"]) {
     lay({ fixture });

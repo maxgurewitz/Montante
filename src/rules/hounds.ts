@@ -1,5 +1,5 @@
 import { Plane, Triangle, Vector2, Vector3 } from "three";
-import { bestiary } from "../bestiary";
+import { bestiary, greatbow, jackalForm, monkeyForm, vultureForm } from "../bestiary";
 import { chimeraSize } from "../chimeraRig";
 import { blastContact } from "../cinderBombs";
 import { liftOpening, liftRadius, liftSelectable } from "../keeperVisit";
@@ -43,11 +43,12 @@ export const houndStats = {
   // From one bite to the next, and until it tries again after a miss.
   biteSeconds: 5, missSeconds: .8,
   // How close to the fighter somebody has to be, and how far off it leaps.
-  guard: 9, leapFrom: 2.2,
+  // Whoever strikes from afar it goes to meet, as far off as a greatbow shoots.
+  guard: 9, outpost: greatbow.range, leapFrom: 2.2,
   leapSeconds: .62, jawsAt: .34, leapHeight: .60,
   speed: 9.2,
 } as const;
-const { damage, biteSeconds, missSeconds, guard, leapFrom, leapSeconds, jawsAt, leapHeight } = houndStats;
+const { damage, biteSeconds, missSeconds, guard, outpost, leapFrom, leapSeconds, jawsAt, leapHeight } = houndStats;
 const girth = .22, nose = .74, jawHeight = .60;
 // It sets off this long before it can bite again.
 const eager = .9;
@@ -167,14 +168,18 @@ function find(e: Entity, from: Vector3) {
   width = .5 * Crawler.scale[e];
   return least < Infinity;
 }
-// Whoever is closest to it, among those close to its fighter.
+// Those who strike from afar, the most pressing first. The rest are all alike to it.
+const pests = [vultureForm, jackalForm, monkeyForm];
+const rankOf = (e: Entity) => { const rank = Enemy.has(e) ? pests.indexOf(Enemy.form[e]) : -1; return rank < 0 ? pests.length : rank; };
+// The most pressing of those near its fighter, and of those the closest to it.
 function choosePrey(f: Entity): Entity {
   const at = Hound.at.at(f), master = Position.at(f);
-  let chosen = 0, least = Infinity;
+  let chosen = 0, least = Infinity, first = Infinity;
   const consider = (e: Entity) => {
-    if (!find(e, at) || Math.hypot(spot.x - master.x, spot.z - master.z) - width > guard) return;
+    const rank = rankOf(e);
+    if (rank > first || !find(e, at) || Math.hypot(spot.x - master.x, spot.z - master.z) - width > (rank < pests.length ? outpost : guard)) return;
     const distance = Math.hypot(spot.x - at.x, spot.z - at.z) - width;
-    if (distance < least) { least = distance; chosen = e; }
+    if (rank < first || distance < least) { first = rank; least = distance; chosen = e; }
   };
   for (const e of living.enemies) consider(e);
   consider(chimera);
