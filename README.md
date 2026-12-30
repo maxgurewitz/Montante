@@ -178,11 +178,11 @@ In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?
 
 His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
 
-Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. It's blind and hunts by sound: running and swinging are loud, walking is quieter, and standing still makes it lose you until it catches your scent. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
+Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow.
 
 It can use any of its six attacks from the start, and always does two others before it repeats one.
 
-- **Rake:** it follows a swipe of one hand with the other if you run or swing.
+- **Rake:** it follows a swipe of one hand with the other if you stay within reach.
 - **Bite:** it rears back with its jaws wide, then lunges. If it catches you, it lifts you in its teeth, shakes you and slams you down. Attack three times to break free. In co-op, a partner's jumping slam also opens its jaws.
 - **Charge:** it scrapes the ground first. Put an oak in its way to stun it.
 - **Slam:** it rises and comes down with both hands. Leap over the shock wave.

@@ -339,7 +339,13 @@ uniform float shadowSpan;
 uniform vec2 shadowSlope;
 varying vec2 disc;
 #endif
+#if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
+uniform float coatPass;   // see coatLayer.ts
+#endif
 void main() {
+  #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
+    if(coatPass>0. && (coatPass>1.5)!=(finish.x==-1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  #endif
   #ifdef LION_LIMB
   hairUV=coatChart;
   #endif
@@ -891,6 +897,11 @@ void main() {
       if (dot(plane, sight) < 0.) plane = -plane;
       plane = normalize(plane + sight*max(0., .25 - dot(plane, sight)));
       float inverseDepth = clamp(dot(vec3(slope, -1.), plane)/dot(c, plane), 1./(d + 1.3*sqrt(zz) + .01), 1./max(.001, d - 1.3*sqrt(zz) - .01));
+      #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
+        // Hair hides nothing, so it can lie just over the skin, and fade in at
+        // the root instead of being cut off where the skin rises above it.
+        if (coatPass > 1.5) inverseDepth = 1./max(.05, 1./inverseDepth - .10);
+      #endif
       gl_Position.z = clamp(-projectionMatrix[2][2] + projectionMatrix[3][2]*inverseDepth, -1., 1.);
     }
   #endif
@@ -1230,9 +1241,9 @@ void main() {
     opacity *= arrowVisibility;
   #endif
   if (opacity < .025) discard;
-  #ifdef FLAT_DEPTH
+  #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
     // A soft rim would hide the skin behind it and show the ground instead.
-    if (materialFinish.x >= 0.) {
+    if (materialFinish.x != -1.) {
       if (rr > 1.06) discard;
       opacity = 1.;
     }
@@ -1275,7 +1286,7 @@ void main() {
     #if defined(VULTURE) || defined(MINOTAUR) || defined(CENTIPEDE_FACE) || defined(CENTIPEDE_SHELL) || defined(CYCLOPS_HIDE)
     // Let the sampled brow and cheek planes carry highlights across splats.
     vec3 curved=vec3(unitSurface.xy*.064,side);
-    #elif defined(HOUND_SKIN)
+    #elif defined(HOUND_SKIN) || (defined(GRIZZLY_COAT) && defined(REBUILT_CREATURE))
     vec3 curved=vec3(unitSurface.xy*.045,side);
     #else
     vec3 curved=vec3(unitSurface.xy*.30,side);
@@ -1532,6 +1543,10 @@ void main() {
       else hide=grizzlyHide(vec2(1.,1.),surface,localN,4.2);
       hidePigment=hide*baseColor*2.;
       lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+      // The sky catches the nap along the edge of every limb, and so sets the
+      // brown of the coat off from the brown of the ground.
+      float edge=1.-abs(dot(normalWorld,viewDirection));
+      lit+=(.055+.9*hidePigment)*daylight.ambient*edge*edge*edge*(.35+.65*smoothstep(-.4,.7,normalWorld.y));
       if(roughness<.70)lit+=daylight.direct*.05*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),18.);
     }
   }
@@ -1629,6 +1644,14 @@ void main() {
     #else
     lit=eyeball(unitSurface,n,viewDirection,key,sky,emberLight);
     #endif
+  #ifdef GRIZZLY_COAT
+  }else if(metal==-2.){
+    // The nose is a person's: bare, weathered and a little greasy.
+    float pore=paintField(surface*420.);
+    hidePigment=baseColor*(.72+.38*coarse+.22*pore);
+    lit=hidePigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
+    lit+=daylight.direct*.075*pow(max(0.,dot(normalWorld,normalize(key+viewDirection))),22.)*(.5+pore);
+  #endif
   }else if(metal==-7.){
     #ifdef MINOTAUR
       float crease=1.-smoothstep(.04,.13,abs(roughness-.69));
@@ -1803,6 +1826,9 @@ void main() {
       pigment=minotaurHide(pigment,surface+hideOffset,coord,baseColor,roughness,coarse);
     #endif
     #ifdef GRIZZLY_COAT
+    // No black pad: the skin of the cheeks runs on around the nose.
+    float pad=(1.-smoothstep(.75,1.25,length(vec2(surface.x/.105,(surface.y-.005)/.085))))*smoothstep(.42,.48,-surface.z);
+    pigment=mix(pigment,vec3(.235,.135,.105)*(.66+.62*coarse),pad);
     hidePigment=pigment;
     #endif
     lit=pigment*(1.30*fillLight+.52*sunlight*daylight.direct+emberColor*(.16+.50*fireDiffuse));
@@ -2037,6 +2063,10 @@ void main() {
       float filament=1.-smoothstep(.19-width*.28,.46+width*.28,abs(fract(lane)-.5));
       filament=mix(filament,.56,smoothstep(.19,.47,width));
       opacity*=envelope*(.24+.70*filament);
+      #ifdef GRIZZLY_COAT
+        // It comes out of the skin gradually, and thins to nothing.
+        opacity*=smoothstep(0.,.30,t)*(1.-.55*smoothstep(.6,1.,t));
+      #endif
       if(opacity<.085)discard;
     #endif
     vec3 tangent=normalize(transpose(mat3(viewMatrix))*inverse(inverseAxes)[1]);

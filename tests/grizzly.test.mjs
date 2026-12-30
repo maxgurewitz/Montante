@@ -27,7 +27,7 @@ function play(seconds, hands = [], until) {
 const state = () => r.GrizzlyMind.state.of(r.grizzly);
 const mind = field => r.GrizzlyMind[field][r.grizzly];
 const enter = () => assert.ok(play(20, [], () => r.grizzlyLives() && !r.GrizzlyEntrance.has(r.grizzly)), "it walks in and starts the fight");
-// Put it in front of a fighter who has just been heard, about to do one thing.
+// Put it in front of a fighter, about to do one thing.
 function provoke(attack, distance, stage = 0) {
   const g = r.grizzly, at = r.Position.at(g), prey = r.Position.at(r.fighterAt(0));
   at.set(prey.x, 0, prey.z + distance);
@@ -37,7 +37,7 @@ function provoke(attack, distance, stage = 0) {
   r.GrizzlyMind.stage[g] = stage;
   for (const field of ["hit", "partnerHit", "again", "warned"]) r.GrizzlyMind[field][g] = 0;
   r.GrizzlyMind.attack.set(g, attack);
-  r.GrizzlyMind.heard.at(g).copy(prey);
+  r.GrizzlyMind.mark.at(g).copy(prey);
   r.GrizzlyMind.aim.at(g).copy(prey);
   r.GrizzlyMind.from.at(g).copy(at);
   r.GrizzlyMind.state.set(g, "wind");
@@ -72,15 +72,16 @@ test("it has many ways to beg, and does not repeat itself before it has used the
   assert.ok(cues("grizzlyVoice").length > 6);
 });
 
-test("somebody who stands still is lost to it until it catches their scent", () => {
+test("it sees somebody who stands still, and comes for them", () => {
   lay();
   enter();
-  const g = r.grizzly, prey = r.Position.at(r.fighterAt(0));
-  r.Position.at(g).set(prey.x, 0, prey.z + 16);
-  play(1.5);
-  assert.ok(mind("quiet") > 1, "it hears nothing");
-  assert.ok(play(6, [], () => mind("quiet") < .1), "then it smells them");
-  assert.ok(play(1, [running(1, 0)], () => mind("quiet") === 0), "and running is loud");
+  const g = r.grizzly, at = r.Position.at(g), prey = r.Position.at(r.fighterAt(0));
+  at.set(prey.x + 11, 0, prey.z + 11);
+  r.GrizzlyMind.state.set(g, "stalk");
+  heard.length = 0;
+  play(.5);
+  assert.ok(r.GrizzlyMind.mark.at(g).distanceTo(prey.clone().setY(0)) < .1, "it knows where they are");
+  assert.ok(play(6, [], () => cues("grizzlyAttack").length), "and attacks");
 });
 
 for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["slam", 6, 0], ["voice", 12, 0], ["keen", 9, 0]])
@@ -90,8 +91,7 @@ for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["sl
     const before = r.healthOf(r.fighterAt(0));
     heard.length = 0;
     provoke(attack, distance, stage);
-    // Somebody who whistles while they wait.
-    play(5, [() => { r.noticeGrizzly(r.fighterAt(0)); return r.idle(); }], () => state() === "rest" && mind("timer") > .7);
+    play(5, [], () => state() === "rest" && mind("timer") > .7);
     const [wind, release] = cues("grizzlyAttack");
     assert.deepEqual([wind.args[0], wind.args[1], release.args[1]], [attack, "windup", "release"]);
     assert.ok(release.tick - wind.tick >= 40, "there is time to react");
@@ -187,7 +187,7 @@ test("an oak stops the charge", () => {
   r.Facing.yaw[g] = Math.atan2(away.x, away.z);
   r.recallGrizzly();
   const start = r.healthOf(r.fighterAt(0));
-  assert.ok(play(4, [() => { r.noticeGrizzly(r.fighterAt(0)); return r.idle(); }], () => cues("grizzlyOak").length), "it hits the trunk");
+  assert.ok(play(4, [], () => cues("grizzlyOak").length), "it hits the trunk");
   assert.equal(state(), "reel");
   assert.equal(r.healthOf(r.fighterAt(0)), start);
 });

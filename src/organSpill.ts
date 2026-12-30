@@ -27,6 +27,12 @@ export function openedOrgan(
     toPlate = new T.Matrix4();
     center = brain ? new T.Vector3(0,.197,-.05) : new T.Vector3(0,.21,.01);
     radii = brain ? new T.Vector3(.15,.145,.13) : new T.Vector3(.18,.26,.145);
+  } else if (!(mesh.material as T.ShaderMaterial).uniforms.partToPlate) {
+    // A trunk carved without a plate, like the grizzly's, is full of gut.
+    const box = mesh.geometry.boundingBox!;
+    toPlate = new T.Matrix4();
+    center = box.getCenter(new T.Vector3());
+    radii = box.getSize(new T.Vector3()).multiplyScalar(.27);
   } else {
     toPlate = (mesh.material as T.ShaderMaterial).uniforms.partToPlate.value;
     center = brain

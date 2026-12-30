@@ -35,11 +35,11 @@ export const grizzlyWords = {
     "I’ll cry, if that’s all right. I always cry.",
     "You’re being so patient with me. May I?",
   ],
-  // It has lost them.
-  search: [
+  // They keep their distance.
+  far: [
     "Did I upset you? I’m sorry. Please come back.",
-    "Where are you? I hadn’t finished asking.",
-    "You don’t have to come out. But would you?",
+    "Where are you going? I hadn’t finished asking.",
+    "You don’t have to stop running. But would you?",
     "I’ll wait. I’m very good. Please don’t make me wait.",
     "Was it something I said? I can ask more nicely.",
     "Please don’t leave me alone with it. With the hunger.",

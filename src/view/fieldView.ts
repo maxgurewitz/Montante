@@ -224,7 +224,7 @@ export class FieldView {
       const { rig, track } = this.grizzly;
       track.update(dt);
       this.layGrizzly(between);
-      rig.dress(dt, GrizzlyMind.heard.at(grizzly));
+      rig.dress(dt, prey);
       this.remains.history.sample(rig, dt);
     }
     if (this.lion) {

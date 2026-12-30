@@ -1,7 +1,7 @@
 // The fat and the hair of the grizzly, without a screen.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { BoxGeometry, Mesh, Object3D, Quaternion, Sphere, Vector3 } from "three";
+import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Mesh, Object3D, Plane, Quaternion, Sphere, Vector3 } from "three";
 import { createServer } from "vite";
 
 let server, GrizzlyFlesh, grizzlySkeleton, grizzlySize;
@@ -64,4 +64,12 @@ test("a jump to another place does not fling anything", () => {
   const { root, sag, tick } = bear();
   root.position.set(40, 0, 12);
   assert.ok(tick().length() < 1e-6 && sag.length() < 1e-6);
+});
+
+test("a cut through the trunk opens it, though it has no plate", async () => {
+  const { openedOrgan } = await server.ssrLoadModule("/src/organSpill.ts");
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), { uniforms: {} });
+  mesh.geometry.computeBoundingBox();
+  const cap = new BufferGeometry().setAttribute("position", new Float32BufferAttribute([-.4, -.4, 0, .4, -.4, 0, 0, .5, 0], 3));
+  assert.equal(openedOrgan("spine", mesh, cap, new Plane(new Vector3(0, 0, 1), 0), 0).type, "gut");
 });

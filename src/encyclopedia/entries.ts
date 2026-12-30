@@ -88,7 +88,7 @@ export const entries: readonly Entry[] = [
   { id: "cyclops", kind: "enemy", name: "The Mistaken Cyclops",
     about: "Travellers took his trunk for an eye socket and told the story everywhere. He has been trying to correct them ever since. He grabs, hammers the ground, and jumps to land on you. Hurt him badly enough and he goes blind, and charges at whatever he hears." },
   { id: "grizzly", kind: "enemy", name: "The Keening Grizzly",
-    about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. It is blind and hunts by sound. It rakes, charges and bites, and shakes whoever it catches. Stand still and it loses you for a while." },
+    about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. The eyes are theirs, and they never leave you. It rakes, charges and bites, and shakes whoever it catches." },
 ];
 
 // An enemy, or something that only has to be worn, has no controls to show.

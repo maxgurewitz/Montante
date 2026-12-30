@@ -22,11 +22,11 @@ import { now } from "./time";
 import { finishBossEncounter } from "./waves";
 import { wood } from "./wood";
 
-// The Keening Grizzly: a bear with somebody alive inside it. The animal is
-// blind. It hunts whatever it hears, and goes for the place where it last heard
-// it. The person looks out through its face, and begs to be fed.
+// The Keening Grizzly: a bear with somebody alive inside it. The
+// person looks out through its face, never takes their eyes off you, and begs to
+// be fed.
 //
-//   listen          who makes a noise, and where
+//   watch           whom it hunts
 //   act             one of: walk in, stalk, wind, strike, rest, reel, maul
 //   holdGrizzly     the posture that goes with it
 //   walkGrizzly     paws that keep up with the body
@@ -110,7 +110,7 @@ export function raiseGrizzly(at: Vector3, yaw: number, strength = 1) {
   dismissGrizzly();
   Position.add(g, at);
   Facing.add(g, { yaw });
-  Mind.add(g, { left: strength * grizzlyVitality, since: now, strength, heard: at, state: "stalk" });
+  Mind.add(g, { left: strength * grizzlyVitality, since: now, strength, mark: at, state: "stalk" });
   for (const table of [GrizzlyPose, GrizzlyLegs]) table.add(g);
   GrizzlyEntrance.add(g);
   giveLuck(g, Run.seed[arena], Wave.number[arena]);
@@ -142,7 +142,7 @@ export function stepGrizzly(dt: number) {
   const at = Position.at(g), { solid } = grizzlyRig();
   before.copy(at);
   Mind.timer[g] += dt;
-  listen(dt);
+  watch();
   const posture = act(dt);
   wood.slide(at, 1.9);
   velocity.subVectors(at, before).divideScalar(dt).setY(0);
@@ -167,48 +167,18 @@ function fall() {
   finishBossEncounter("grizzly", at);
 }
 
-// ---- What it hears
-// From silence to a pistol shot, out of a hundred.
-export function noiseOf(f: Entity) {
-  if (Drawing.has(f) && Drawing.fired.on[f] && now - Drawing.fired.at[f] < .15) return 100;
-  if ((swingOf(f) >= 0 && !isUnwinding(f)) || Whirling.has(f)) return 62;
-  const pace = Runner.velocity.at(f).length() / sprintSpeed;
-  return Leaping.has(f) ? 30 : pace < .06 ? 0 : pace < .48 ? 14 : pace < .93 ? 42 : 80;
-}
-export const hearingRange = (noise: number) => noise >= 100 ? Infinity : noise < 14 ? 0 : 10 + (noise - 14) * .35;
-// A bang draws it to that place, wherever its prey is.
-export function startleGrizzly(at: Vector3) {
-  if (!grizzlyLives() || GrizzlyEntrance.has(g)) return;
-  Mind.heard.at(g).copy(at).setY(0);
-  Mind.quiet[g] = 0;
-  Mind.luredUntil[g] = now + 1.6;
-}
+// ---- Whom it hunts
 export function noticeGrizzly(f: Entity) {
   BossStory.prey[arena] = f;
-  Mind.heard.at(g).copy(Position.at(f)).setY(0);
-  Mind.quiet[g] = Mind.still[g] = 0;
-  Mind.luredUntil[g] = -Infinity;
+  Mind.mark.at(g).copy(Position.at(f)).setY(0);
 }
 const committed = () => isState("wind", "strike", "maul");
-function listen(dt: number) {
-  const able = living.standing.list(), at = Position.at(g);
-  Mind.quiet[g] += dt;
+// It keeps its eyes on one of them, and turns to another who is plainly nearer.
+function watch() {
+  const able = living.standing.list(), at = Position.at(g), prey = BossStory.prey[arena];
   if (!able.length) { BossStory.prey[arena] ||= living.fighters.first; return; }
-  if (!able.includes(BossStory.prey[arena])) BossStory.prey[arena] = nearest(able, at);
-  if (GrizzlyEntrance.has(g)) { Mind.heard.at(g).copy(Position.at(BossStory.prey[arena])).setY(0); return; }
-  if (now < Mind.luredUntil[g]) { Mind.quiet[g] = 0; return; }
-  let loudest = 0, found = 0;
-  for (const f of able) {
-    const distance = flat(Position.at(f), at), noise = noiseOf(f), clear = distance < 5.4 ? 200 : distance < hearingRange(noise) ? noise + 14 / (1 + distance) : 0;
-    if (clear > loudest) { loudest = clear; found = f; }
-  }
-  if (found && (!committed() || found === BossStory.prey[arena])) { noticeGrizzly(found); return; }
-  // Hold still for long enough, and it catches the scent instead.
-  Mind.still[g] += dt;
-  if (Mind.still[g] > 4 && !committed()) {
-    noticeGrizzly(nearest(able, at));
-    Mind.still[g] = 2.4;
-  }
+  const closest = nearest(able, at), change = !able.includes(prey) || (!committed() && flat(Position.at(closest), at) < flat(Position.at(prey), at) - 4);
+  noticeGrizzly(change ? closest : prey);
 }
 
 // ---- Deciding
@@ -234,7 +204,7 @@ function commit(attack: GrizzlyAttack) {
   Mind.usedAt[g * grizzlyAttacks.length + grizzlyAttacks.indexOf(attack)] = now;
   Mind.hit[g] = Mind.partnerHit[g] = Mind.again[g] = Mind.warned[g] = 0;
   Mind.lead[g] = attack === "rake" ? -Mind.lead[g] : Mind.lead[g];
-  Mind.aim.at(g).copy(Mind.heard.at(g));
+  Mind.aim.at(g).copy(Mind.mark.at(g));
   Mind.from.at(g).copy(Position.at(g));
   if (attack === "voice") Mind.side[g] = roll(g) < .5 ? -1 : 1;
   begin("wind");
@@ -309,18 +279,16 @@ function prowling(low: number): Posture {
   return { crouch: .02 + low, neckPitch: -.16 - low, headPitch: .02 + low * .6, neckYaw: .10 * sin(1.3 * t), headRoll: .05 * sin(.9 * t), jaw: .16 + .05 * sin(2.3 * t), rate: 6 };
 }
 function stalk(dt: number): Posture {
-  const heard = Mind.heard.at(g), distance = flat(heard, Position.at(g)), turn = signedAngle(yawTo(heard) - Facing.yaw[g]), quiet = Mind.quiet[g];
+  const mark = Mind.mark.at(g), distance = flat(mark, Position.at(g)), turn = signedAngle(yawTo(mark) - Facing.yaw[g]);
   if (!isStanding(BossStory.prey[arena])) { Mind.pace[g] = 0; return { neckPitch: -.4, headPitch: -.2, jaw: .1, rate: 3 }; }
-  const limp = Mind.stage[g] === 2 ? .72 : 1, searching = quiet > .5;
-  // Without a sound to follow it slows down, stops and turns its head about.
-  const pace = distance < 5.8 ? 0 : searching ? 1.9 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
-  turnTowards(yawTo(heard), searching ? 1.0 : 2.1, dt);
+  const limp = Mind.stage[g] === 2 ? .72 : 1;
+  const pace = distance < 5.8 ? 0 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
+  turnTowards(yawTo(mark), 2.1, dt);
   Mind.pace[g] = damp(Mind.pace[g], pace * limp * max(.12, cos(turn)), 4, dt);
   advanceBy(Mind.pace[g] * dt);
-  const choice = !searching && Mind.timer[g] > (.62 + .3 * (Mind.stage[g] === 2 ? 1 : 0)) / Mind.strength[g] ? choose(distance, cos(turn)) : undefined;
+  const choice = Mind.timer[g] > (.62 + .3 * (Mind.stage[g] === 2 ? 1 : 0)) / Mind.strength[g] ? choose(distance, cos(turn)) : undefined;
   if (choice) commit(choice);
-  else if (now > Mind.speaksAt[g]) say(quiet > 1.4 ? "search" : "stalk");
-  if (searching) return { neckPitch: .12, headPitch: -.12, neckYaw: .62 * sin(1.7 * breathing()), headRoll: .20 * sin(1.1 * breathing()), jaw: .06, rate: 4 };
+  else if (now > Mind.speaksAt[g]) say(distance > 13 ? "far" : "stalk");
   return prowling(.06 + .03 * min(1, Mind.pace[g] / 6));
 }
 
@@ -329,7 +297,7 @@ function wind(dt: number): Posture {
   // The tick on which it begins to gather.
   if (!Mind.warned[g]) fx.grizzlyAttack(attack, "windup", jawPoint(), parts().head.index);
   Mind.warned[g] = 1;
-  if (k < aimed && attack !== "voice") aim.copy(Mind.heard.at(g));
+  if (k < aimed && attack !== "voice") aim.copy(Mind.mark.at(g));
   if (attack === "voice") return prowlRound(t, seconds, dt);
   Mind.pace[g] = damp(Mind.pace[g], 0, 7, dt);
   advanceBy(Mind.pace[g] * dt);
@@ -363,7 +331,7 @@ const swung = (lead: number, out: number, height: number, length: number) => {
 const voiceArc = 2.5;
 function prowlRound(t: number, seconds: number, dt: number): Posture {
   const aim = Mind.aim.at(g), at = Position.at(g), start = Mind.from.at(g), side = Mind.side[g];
-  if (t < seconds * .72) aim.lerp(Mind.heard.at(g), 1 - Math.exp(-3 * dt));
+  if (t < seconds * .72) aim.lerp(Mind.mark.at(g), 1 - Math.exp(-3 * dt));
   const angle = atan2(start.x - aim.x, start.z - aim.z), far = clamp(flat(start, aim), 10.5, 13), last = angle + side * voiceArc;
   if (t - dt < .3 && t >= .3) say("lure", v(aim.x - sin(last) * 10, 2.5, aim.z - cos(last) * 10));
   const k = ease(t, .15, seconds * .84), goal = v(aim.x + sin(angle + side * voiceArc * k) * far, 0, aim.z + cos(angle + side * voiceArc * k) * far);
@@ -445,8 +413,8 @@ function finish() {
   }
   if (attack === "bite" && !Mauling.has(g)) for (const f of everyFighter()) if (flat(Position.at(f), Position.at(g)) < 12) fx.shake(f, .07);
   if (attack === "bite" && !Mauling.has(g) && !Mind.hit[g] && !Mind.partnerHit[g] && roll(g) < .6) say("miss");
-  // The other paw goes after somebody who runs from the first, or swings.
-  if (attack === "rake" && !Mind.again[g] && isStanding(prey) && noiseOf(prey) >= 42 && flat(Position.at(prey), Position.at(g)) < 9) {
+  // The other paw goes after somebody who is still within reach.
+  if (attack === "rake" && !Mind.again[g] && isStanding(prey) && flat(Position.at(prey), Position.at(g)) < 9) {
     Mind.lead[g] *= -1;
     Mind.again[g] = 1;
     Mind.warned[g] = 0;
@@ -459,7 +427,7 @@ function rest(dt: number): Posture {
   const attack = Mind.attack.of(g), t = Mind.timer[g], seconds = restSeconds(), heave = .03 * sin(t * 7), lead = Mind.lead[g];
   Mind.pace[g] = 0;
   if (t >= seconds) begin("stalk");
-  else if (t > seconds * .7) turnTowards(yawTo(Mind.heard.at(g)), 1.4, dt);
+  else if (t > seconds * .7) turnTowards(yawTo(Mind.mark.at(g)), 1.4, dt);
   const up = seconds * .72;
   switch (attack) {
     // The teeth are in the dirt.
