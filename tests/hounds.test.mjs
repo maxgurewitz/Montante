@@ -75,3 +75,17 @@ test("it bites both bosses once they have made their entrance", () => {
     assert.ok(health() < whole);
   }
 });
+
+test("its fixture has the keeper offer the collar alone, and the dog comes once it is taken", () => {
+  lay({ fixture: "dog-collar", gifts: undefined });
+  const f = r.fighterAt(0), lift = r.liftOf(f);
+  assert.ok(r.Lift.has(lift) && !r.Hound.has(f));
+  assert.deepEqual([r.Lift.offers.count[lift], r.Lift.offers.gift.of(lift * r.Lift.offers.room)], [1, "dog-collar"]);
+  for (let i = 0; i < 40 * 60 && r.Lift.has(lift); i++)
+    r.advance([{ ...r.idle(), acts: r.liftSelectable?.(r.Lift, lift) ?? i > 600 ? [{ k: "take", gift: "dog-collar" }] : [] }]);
+  assert.ok(r.owns(f, "dog-collar") && r.Hound.has(f));
+  assert.ok(!r.Lift.has(lift));
+  tick(8);
+  assert.equal(r.Wave.number[r.arena], 3);
+  assert.ok(r.living.enemies.count > 0);
+});

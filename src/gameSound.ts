@@ -91,7 +91,7 @@ export class VoiceDeck {
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
   bark:{gain:.50,group:"combat"},yip:{gain:.36,group:"combat"},growl:{gain:.34,group:"combat"},whine:{gain:.26,group:"combat"},
   howl:{gain:.42,group:"combat"},yawn:{gain:.30,group:"combat"},pant:{gain:.13,group:"movement"},sniff:{gain:.17,group:"movement"},
-  sigh:{gain:.20,group:"movement"},jingle:{gain:.10,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
+  sigh:{gain:.20,group:"movement"},flap:{gain:.30,group:"movement"},scratch:{gain:.20,group:"movement"},
   patter:{gain:.09,group:"movement"},
 };
 export class GameSound {

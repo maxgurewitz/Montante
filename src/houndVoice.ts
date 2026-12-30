@@ -1,7 +1,7 @@
 // Everything a small dog has to say, made from scratch: a buzzing throat and
 // breath through a short muzzle, the tag on its collar, and its ears and feet.
 
-export const houndNoises = ["bark", "yip", "growl", "whine", "howl", "yawn", "pant", "sniff", "sigh", "jingle", "flap", "scratch", "patter"] as const;
+export const houndNoises = ["bark", "yip", "growl", "whine", "howl", "yawn", "pant", "sniff", "sigh", "flap", "scratch", "patter"] as const;
 export type HoundNoise = typeof houndNoises[number];
 export const houndHz = 24000;
 const { sin, cos, exp, PI, max, min, abs, tanh } = Math, tau = 2 * PI;
@@ -83,19 +83,12 @@ function speak({ seconds, pitch, throat = flat, breath = flat, rough = 0, waver 
 }
 
 function knock(noise: HoundNoise, variant: number, random: () => number) {
-  const out = new Float32Array(Math.ceil(houndHz * ({ jingle: .42, flap: .80, scratch: .75, patter: .035 }[noise as "jingle"] ?? .1)));
+  const out = new Float32Array(Math.ceil(houndHz * ({ flap: .80, scratch: .75, patter: .035 }[noise as "flap"] ?? .1)));
   const strike = (at: number, seconds: number, sound: (t: number) => number) => {
     const from = Math.floor(at * houndHz), count = min(out.length - from, Math.ceil(seconds * houndHz));
     for (let i = 0; i < count; i++) out[from + i] += sound(i / houndHz) * min(1, i / 12);
   };
-  if (noise === "jingle") {
-    // A brass tag against its ring.
-    for (let k = 0; k < 4; k++) {
-      const lift = 1 + .035 * random() + .02 * variant, level = [1, .55, .7, .3][k] * (.85 + .15 * random());
-      strike([0, .055, .12, .20][k] + .012 * abs(random()), .2, t => level * (sin(tau * 3270 * lift * t) * exp(-26 * t) + .7 * sin(tau * 5130 * lift * t) * exp(-34 * t)
-        + .45 * sin(tau * 7480 * lift * t) * exp(-48 * t)));
-    }
-  } else if (noise === "patter") {
+  if (noise === "patter") {
     // One small claw and pad.
     let low = 0;
     strike(0, .035, t => { low += .35 * (random() - low); return low * exp(-150 * t) + .16 * sin(tau * (1900 + 240 * variant) * t) * exp(-420 * t); });
