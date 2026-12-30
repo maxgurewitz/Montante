@@ -381,3 +381,38 @@ test("it speaks with the fairy's syllable bank, in a voice far below theirs", as
     assert.ok(pcm.length / sampleRate < 5.5 && pcm.some(sample => Math.abs(sample) > 2000), text);
   }
 });
+
+test("it walks and gallops on planted paws, while its back bends between hips and shoulders", () => {
+  lay();
+  enter();
+  const g = r.grizzly, f = r.fighterAt(0), { legs, pelvis, chest, neck } = r.grizzlyRig().parts;
+  const height = pair => (legs[pair].upper.getWorldPosition(r.Position.at(f).clone()).y + legs[pair + 1].upper.getWorldPosition(r.Position.at(f).clone()).y) / 2;
+  const knee = ({ upper, lower, paw }) => {
+    const [a, b, c] = [upper, lower, paw].map(joint => joint.getWorldPosition(r.Position.at(f).clone()));
+    return a.sub(b).angleTo(c.sub(b));
+  };
+  const watch = tick => {
+    const seen = [];
+    let slip = 0, last = [];
+    play(2.5, [() => {
+      tick();
+      const paws = legs.map(({ paw }) => paw.getWorldPosition(r.Position.at(f).clone()));
+      paws.forEach((at, i) => {
+        const k = g * 4 + i, down = !r.GrizzlyLegs.raised[k] && r.GrizzlyLegs.tip[k] < .02;
+        if (down && last[i]?.down && seen.length > 60) slip = Math.max(slip, Math.hypot(at.x - last[i].at.x, at.z - last[i].at.z));
+        last[i] = { at, down };
+      });
+      seen.push([height(2) - height(0), chest.rotation.x, pelvis.rotation.x, neck.rotation.x, knee(legs[0]), knee(legs[2]), chest.rotation.y]);
+      return r.idle();
+    }]);
+    const ranges = seen[0].map((_, i) => Math.max(...seen.slice(60).map(s => s[i])) - Math.min(...seen.slice(60).map(s => s[i])));
+    return { slip, ranges };
+  };
+  const ahead = distance => { const at = r.Position.at(g), yaw = r.Facing.yaw[g]; r.Position.at(f).set(at.x - Math.sin(yaw) * distance, 0, at.z - Math.cos(yaw) * distance); };
+  const walk = watch(() => { ahead(8); r.Health.left[f] = 100; r.GrizzlyMind.timer[g] = 0; });
+  assert.ok(walk.slip < .02, `a paw slips ${walk.slip}`);
+  const [rise, chestBend, , nod, elbow, hind, twist] = walk.ranges;
+  assert.ok(rise > .25, `hips and shoulders part by ${rise}`);
+  assert.ok(chestBend > .02 && twist > .08 && nod > .08, `back ${chestBend}, twist ${twist}, neck ${nod}`);
+  assert.ok(elbow > .6 && hind > .5, `elbow ${elbow}, knee ${hind}`);
+});

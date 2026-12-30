@@ -475,15 +475,20 @@ export const Mauling = component("Mauling", group({ who: entity(), presses: tiny
 // stands. `reach` is the share of a leg that swings freely towards `paw`, and
 // `swipe` turns its palm to face the way it swings.
 export const grizzlyDials = ["rise", "crouch", "surge", "sway", "pitch", "roll", "chestPitch", "chestYaw", "neckPitch", "neckYaw",
-  "headPitch", "headYaw", "headRoll", "jaw", "swipe"] as const;
+  "headPitch", "headYaw", "headRoll", "jaw", "swipe", "squat", "arch"] as const;
 export const GrizzlyPose = component("GrizzlyPose", group({
-  dial: fixed(num(), grizzlyDials.length), reach: fixed(num(), 4), paw: fixed(vec3(), 4),
+  dial: fixed(num(), grizzlyDials.length), drive: fixed(num(), grizzlyDials.length), reach: fixed(num(), 4), paw: fixed(vec3(), 4),
   // The last blow, and how it shook the body.
   kickAge: num(9), kick: vec3(), kicked: tiny(),
 }), grizzlies);
 export const GrizzlyLegs = component("GrizzlyLegs", fixed(group({
-  planted: vec3(), from: vec3(), to: vec3(), step: num(),
+  planted: vec3(), from: vec3(), yaw: num(), fromYaw: num(), since: num(), u: num(), lift: num(), tip: num(), raised: tiny(),
 }), 4), grizzlies);
+// How far it is in its stride, how much of that is a gallop, how much it moves at
+// all, how fast it goes and turns, and how far its shoulders turn ahead of its hips.
+export const GrizzlyGait = component("GrizzlyGait", group({
+  phase: num(), run: num(), go: num(), speed: num(), turn: num(), bend: num(), yaw: num(), stand: num(.6), busy: tiny(),
+}), grizzlies);
 export const GrizzlyDying = component("GrizzlyDying", group({ ...cutFields, strike: int() }), grizzlies);
 
 // ---- Things in the air
