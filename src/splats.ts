@@ -357,15 +357,16 @@ uniform float shadowSpan;
 uniform vec2 shadowSlope;
 varying vec2 disc;
 #endif
-#if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
+#if (defined(GRIZZLY_COAT) || defined(BEAST_SURFACE)) && !defined(PLANAR_SHADOW)
 uniform float coatPass;   // see coatLayer.ts
 #endif
 #if defined(REBUILT_CREATURE) || defined(VULTURE) || defined(JACKAL_COAT) || defined(GRIZZLY_COAT)
 uniform float paintedLocks;
 #endif
 void main() {
-  #if defined(GRIZZLY_COAT) && !defined(PLANAR_SHADOW)
-    if(coatPass>0. && (coatPass>1.5)!=(finish.x==-1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  #if (defined(GRIZZLY_COAT) || defined(BEAST_SURFACE)) && !defined(PLANAR_SHADOW)
+    // Feathers are solid but for their soft edge, so they take part in both.
+    if(coatPass>0. && finish.x>=-8.5 && (coatPass>1.5)!=(finish.x==-1.)){gl_Position=vec4(2.,2.,2.,1.);return;}
   #endif
   #ifdef LION_LIMB
   hairUV=coatChart;
@@ -1194,6 +1195,9 @@ ${minotaurMaterial}
 uniform sampler2D guardHair, beastHide, beastFront;
 uniform vec3 headScale;
 uniform vec4 faceSpec;
+#endif
+#if defined(BEAST_SURFACE) && !defined(GRIZZLY_COAT)
+uniform float coatPass;
 #endif
 #ifdef CUT_SECTION
 uniform vec4 cutPlane;
@@ -2388,6 +2392,15 @@ void main() {
       if(coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403))))discard;
     }
     opacity=1.;
+  #elif defined(BEAST_SURFACE) && !defined(GRIZZLY_COAT)
+    // Whatever writes depth hides what is behind it, so it has to be solid. A
+    // soft rim would blend with the sky or a tree that was there first, and
+    // then keep the skin behind it from covering that up. Only the long hair
+    // and the edges of feathers stay soft, in a pass that comes after all skin.
+    if(materialFinish.x!=-1.){
+      if((opacity<.5)!=(coatPass>1.5))discard;
+      if(coatPass<1.5)opacity=1.;
+    }
   #endif
   #ifdef SWORD_AMETHYST
     if(metal<.1){
@@ -2788,7 +2801,8 @@ export function splatMesh(geometry: THREE.BufferGeometry, beast = false) {
       daylight:dayNight.uniform,
       ...cloudUniforms,
       companion:fairyLight,
-      ...(beast ? beastTextures() : {}),
+      // Everything with this shader has to say so, or it takes the last one's.
+      ...(beast ? { ...beastTextures(), coatPass: { value: 0 } } : {}),
       ...(geometry.hasAttribute("plateBend") && {steelFinish:plateFinishSampler()}),
       killFrame: killFlash.frame, killPulse: unaccented,
       brazierCenters: { value: brazierCenters },

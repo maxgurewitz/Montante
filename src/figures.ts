@@ -20,7 +20,7 @@ import { FighterInjuries } from "./fighterInjuries";
 import { FurSpring } from "./fur";
 import { bowModel } from "./greatbow";
 import { bladeLength } from "./greatsword";
-import { addCoatLayer } from "./coatLayer";
+import { addCoatLayer, wearCoat } from "./coatLayer";
 import { HairDynamics } from "./hair";
 import { RoarMouth } from "./heatHaze";
 import { buildSwordPoint } from "./heroSurface";
@@ -170,9 +170,10 @@ export class Figure {
       if (bird || jackal || form === 0) {
         // The skull geometry is shared, but the direction of gaze belongs
         // to this animal. Keep its uniform references when wounds are added.
-        const face = skull.children[0] as SplatMesh, skin = face.material.clone();
-        skin.uniforms = { ...face.material.uniforms };
-        face.material = skin;
+        const face = skull.children[0] as SplatMesh, shared = face.material, skin = shared.clone();
+        skin.uniforms = { ...shared.uniforms };
+        // Its hair goes with it.
+        face.traverse(node => { if ((node as SplatMesh).material === shared) (node as SplatMesh).material = skin; });
         this.ownedMaterials.push(skin);
         this.gaze = new ChimeraEyes(skull, face, jackal ? jackalOrbit : bird ? vultureOrbit : minotaurOrbit);
       }
@@ -219,6 +220,7 @@ export class Figure {
       surface.material = joint;
       this.ownedMaterials.push(joint);
     }
+    wearCoat(surface);
     mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
     mat.uniforms.faceSpec.value.set(
       [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][form],
@@ -572,7 +574,8 @@ export class DeathFX {
           mat.uniforms.killPulse.value = pulse.value;
           this.skins.push(mat);
           const half = new THREE.Mesh(mesh.geometry, mat);
-          if (mat.uniforms.coatPass) this.coats.push(addCoatLayer(half).material as THREE.Material);
+          if (mat.defines.GRIZZLY_COAT) this.coats.push(addCoatLayer(half).material as THREE.Material);
+          else if (mat.defines.BEAST_SURFACE) wearCoat(half);
           const hair = BeastHair.of(mesh);
           if (hair) this.hair.push(hair.half(half, mat.uniforms.cutPlane.value));
           node.add(half, faces!.sides[sign < 0 ? 0 : 1]);
