@@ -10,11 +10,11 @@ import { Joint, type JointTable } from "./skeleton";
 import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
-import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelPalmRoll,
+import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelElbowLift, wheelGather, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelPalmRoll,
   wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
-import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
+import { placeStep, poseSteps, releaseContacts, walkingBalance } from "./slashSteps";
 
 const { clamp, lerp, smoothstep, smootherstep } = MathUtils;
 const heroRhythm = rhythmOf(0);
@@ -445,6 +445,10 @@ function swordsmanPose(
     rig.spine.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
     rig.spine.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
       + .105 * wind - .15 * settle + 1.25 * lift;
+  }
+  if (wheel && slash) {
+    slash.gather[e] = slash.walking[e] ? wheelGather(wheel, e) : 0;
+    hip.position.z += walkingBalance(slash, e, a, cut, speed);
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.
@@ -1171,6 +1175,7 @@ function swordsmanPose(
     const spread = .80 + .16 * raisedHilt;
     rightElbow.lerp(new Vector3(spread, -.65 + 1.08 * raisedHilt, .24 - .4 * wheelSettle(wheel, e)), wheelWeight);
     leftElbow.lerp(new Vector3(-spread, -.69 + 1.19 * raisedHilt, .23 - .28 * wheelSettle(wheel, e)), wheelWeight);
+    rightElbow.lerp(new Vector3(.55, 1.1, -.1), wheelWeight * wheelElbowLift(wheel, e));
     if (passing) {
       // The pommel elbow draws into the ribs as the sword arm opens.
       // Then the sword elbow folds across the chest to check the swing.

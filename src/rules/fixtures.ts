@@ -18,6 +18,8 @@ export interface Fixture {
   drill?: number;
   // The same encounter comes back at the same hour.
   repeats?: true;
+  // Cuts to the front follow each other as in the composed rule.
+  chain?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   stand?: readonly [x: number, z: number];
@@ -40,6 +42,7 @@ export const fixtures = [
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
+  { id: "chained-cuts", label: "Chained cuts · composed rule", wave: 3, chain: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];

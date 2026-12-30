@@ -5,7 +5,7 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, linkWheel, steerWheel } from "../wheelingStroke";
+import { beginWheel, linkWheel, steerWheel, wheelChained } from "../wheelingStroke";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -330,7 +330,8 @@ export function strike(f: Entity, toward?: number): boolean {
     // Keep the old orbit only in the dedicated footwork comparison.
     if (Study.wheel[arena]) {
       Wheeling.add(f);
-      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1);
+      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1, Study.chain[arena] === 1);
+      Footwork.steps.walking[f] = Number(wheelChained(Wheeling, f));
     }
   }
   fx.windup(f);

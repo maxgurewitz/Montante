@@ -21,7 +21,7 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; alone: boolean; gift: GiftId }>;
+  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; chain: boolean; alone: boolean; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
   // Whoever is there from the start stands where the player already sees them.
@@ -37,7 +37,7 @@ export function layRun({ seed, players, companion, fixture, gifts, study, landin
   Wave.add(arena, { number: scene.wave - 1 });
   BossStory.add(arena);
   SpawnBag.add(arena);
-  Study.add(arena, { fixture, smallBlast: !scene.campaign, ...study });
+  Study.add(arena, { fixture, smallBlast: !scene.campaign, chain: !!scene.chain, ...study });
   giveLuck(arena, seed, 0);
   if (landing) {
     // The walk there is a scene of its own. The run begins sword in hand.
