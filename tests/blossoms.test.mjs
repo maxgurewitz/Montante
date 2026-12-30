@@ -101,13 +101,13 @@ test("one look passes into the next in its time, and what only summer has comes 
   for (let i = 0; i < 4; i++) season.blend(1 / 60);
   assert.deepEqual(value.toArray(), [0, 1, 0, 0]);
   season.look(undefined, 0);
-  const grid = new LawnGrid(7189, { ...lush, cover: { sample: (_x, _z, out) => out.set(.42, 0, .5, .5) } }), count = () => tiles(grid).reduce((n, { geometry }) => n + geometry.instanceCount, 0);
+  const grid = new LawnGrid(7189, { ...lush, samplePatches: (_x, _z, _field, out) => out.set(.45, .3, 0) }), count = () => tiles(grid).reduce((n, { geometry }) => n + geometry.instanceCount, 0);
   grid.stream(6, 9);
   const usual = count();
   grid.wear({ lush: 1, flowers: true }); grid.stream(6, 9);
   let guests = 0;
   for (const { bloom, geometry } of tiles(grid)) for (let i = 0; i < geometry.instanceCount; i++) guests += Number(!bloom.getW(i) && bloom.getX(i) > 0);
-  assert.ok(count() > usual && guests > 0 && guests <= count() - usual);
+  assert.ok(count() > usual && guests > 0 && guests <= count() - usual, `${usual}, ${count()}, ${guests}`);
 });
 
 test("the light of an ordinary run stays as it was, and comes back after a season's look", () => {

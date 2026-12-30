@@ -412,7 +412,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       across*=inversesqrt(max(.08,dot(across,across)));
       float above=p.y;
       if(head) {
-        float open=bloom.a*yearLook.x*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
+        float open=bloom.a*yearLook.x*(snowCover>0. ? 1.-winterPart(season,vec2(0.,.3),vec2(1.7,3.4)) : 1.)*(1.-min(1.,track.w))*step(position.z,2.5+9.*step(.80,bloom.a));
         vec3 n=normalize(tangent+.55*eye), u=normalize(cross(n,vec3(.31,.12,.94))), v=cross(n,u);
         p+=(u*position.x+v*position.y)*open*(.047+.024*own)*coverage+vec3(0.,.014,0.);
       } else p+=across*position.x*(.0125+.006*own)*(.62+.45*site.x)*(1.+.22*yearLook.y)*coverage;

@@ -147,10 +147,10 @@ export class Stage {
   // seasons asks for it as yet.
   private petals?: Petals;
   private worn?: SeasonName;
-  wear(name: SeasonName | undefined, seconds?: number) {
+  wear(name: SeasonName | undefined, seconds?: number, wait?: number) {
     const { worn } = this;
     this.worn = name;
-    this.season.look(name, seconds);
+    this.season.look(name, seconds, wait);
     // The grass of both seasons stands while one becomes the other.
     this.dressGrass(this.season.blending ? worn : name);
     if (name === "spring" && !this.petals) this.scene.add((this.petals = new Petals()).mesh);

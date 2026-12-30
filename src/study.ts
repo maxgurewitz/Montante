@@ -142,7 +142,8 @@ export class StudyTools {
     const { stage, show } = this;
     stage.turnSeason(show.mine.at);
     this.season.value = stage.season.wintry ? "winter" : "spring";
-    stage.wear(this.dressed);
+    // Under the snow autumn stays until all of it is covered.
+    if (stage.season.wintry) stage.wear(undefined, 7, 11); else stage.wear("spring");
   }
   private showTime() {
     const minutes = this.time.valueAsNumber;

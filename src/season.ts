@@ -104,9 +104,9 @@ export class SeasonTurn {
   private passed = 0;
   private takes = 1;
   get blending() { return !year.look.value.equals(this.looks); }
-  look(name: SeasonName | undefined, seconds = lookSeconds) {
+  look(name: SeasonName | undefined, seconds = lookSeconds, wait = 0) {
     this.was.copy(year.look.value);
-    this.passed = 0;
+    this.passed = -wait;
     this.takes = seconds;
     this.looks.set(Number(name === "spring"), Number(name === "summer"), Number(name === "autumn"), 0);
     if (!seconds) year.look.value.copy(this.looks);
@@ -114,7 +114,7 @@ export class SeasonTurn {
   // True while it changes.
   blend(dt: number) {
     if (!this.blending) return false;
-    const t = Math.min(1, (this.passed += dt) / this.takes);
+    const t = Math.min(1, Math.max(0, this.passed += dt) / this.takes);
     if (t < 1) year.look.value.lerpVectors(this.was, this.looks, t * t * (3 - 2 * t)); else year.look.value.copy(this.looks);
     return true;
   }
