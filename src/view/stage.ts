@@ -15,7 +15,7 @@ import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
 import type { BloodPigment } from "../enemyWounds";
-import { SeasonTurn, snowLies, snowTop, type SeasonName } from "../season";
+import { SeasonTurn, snowLies, snowTop, year, type SeasonName } from "../season";
 import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
@@ -146,33 +146,45 @@ export class Stage {
   // The look of one season, or of the ordinary game. Only the study of the
   // seasons asks for it as yet.
   private petals?: Petals;
-  private worn?: SeasonName;
-  wear(name: SeasonName | undefined, seconds?: number, wait?: number) {
-    const { worn } = this;
-    this.worn = name;
-    this.season.look(name, seconds, wait);
-    // The grass of both seasons stands while one becomes the other.
-    this.dressGrass(this.season.blending ? worn : name);
-    if (name === "spring" && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
-    this.follow(0, true);
+  private allYear = false;
+  // Lay the grass out with all that the four seasons bring.
+  prepareYear(allYear: boolean) {
+    this.allYear = allYear;
+    this.dressGrass();
+    if (allYear && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
   }
-  private dressGrass(before = this.worn) {
-    const either = (name: SeasonName) => this.worn === name || before === name, flowers = either("spring");
-    this.lawn?.grid.wear({ lush: either("summer") ? 1 : flowers ? .5 : 0, flowers });
-    this.meadow?.grid.wear(flowers);
+  private dressGrass() { this.lawn?.grid.wear(this.allYear); this.meadow?.grid.wear(this.allYear); }
+  // At once, or spreading from a spot.
+  wear(name: SeasonName | undefined, at?: { x: number; z: number }) {
+    if (name === "spring") this.lawn?.grid.renew();
+    this.season.look(name, at, at && this.sightFrom(at));
+    this.follow();
+  }
+  // How far most of the land in the picture reaches from here.
+  private sightFrom(at: { x: number; z: number }) {
+    const { camera } = this, ray = new T.Vector3(), far: number[] = [];
+    camera.updateMatrixWorld();
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
+      ray.set(i / 4 - 1, j / 4 - 1, .5).unproject(camera).sub(camera.position);
+      // Rays into the sky, or nearly, meet the strip under the horizon.
+      const reach = ray.y < 0 ? (groundY - camera.position.y) / ray.y : Infinity;
+      far.push(Math.hypot(camera.position.x + ray.x * reach - at.x, camera.position.z + ray.z * reach - at.z) || Infinity);
+    }
+    return T.MathUtils.clamp(far.sort((a, b) => a - b)[Math.floor(.85 * far.length)], 8, 30);
   }
   // The light follows the look while it changes.
-  follow(dt: number, now = false) {
-    if (this.season.blend(dt) || now) {
+  private readonly lit = new T.Vector4(0, 0, 0, 0);
+  follow() {
+    if (!this.lit.equals(year.look.value)) {
+      this.lit.copy(year.look.value);
       dayNight.setHour(dayNight.hour);
       this.syncLighting();
-      if (!this.season.blending) this.dressGrass();
     }
     this.petals?.update(this.clock);
   }
   // Something heavy comes down on flowers and throws their petals up.
   shed(at: T.Vector3, radius: number, force: number) {
-    if (this.worn !== "spring" || !this.petals) return;
+    if (!this.petals) return;
     const flowers: Flower[] = [];
     this.lawn?.grid.strip(at, radius, flowers);
     if (this.meadow?.root.visible) this.meadow.grid.strip(at, radius, flowers);
@@ -193,7 +205,7 @@ export class Stage {
   // Send the other season out over the land from here, in so many seconds.
   turnSeason(at: { x: number; z: number }, seconds?: number) {
     if (this.season.running) return;
-    this.season.begin(at.x, at.z, seconds);
+    this.season.begin(at.x, at.z, seconds, this.sightFrom(at));
     if (this.season.wintry) this.snow.clear();
     else this.snow.shed.load(this.trees.slots);
   }

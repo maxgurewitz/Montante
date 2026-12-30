@@ -504,7 +504,7 @@ function draw(dt: number) {
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper, show.hounds);
   stage.season.update(moving ? dt : 0);
-  stage.follow(dt);
+  stage.follow();
   study.showSeason();
   stage.snow.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);

@@ -2,7 +2,7 @@ import * as T from "three";
 import { daylightShader } from "./dayNight";
 import { cloudShader } from "./cloudLight";
 import { canvasPressShader } from "./rewardCanvas";
-import { seasonShader, winter, year, yearShader } from "./season";
+import { seasonShader, winter, yearShader, yearUniforms } from "./season";
 import { bakedBytes, canopySize, horizonShader } from "./lightingBake";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { stalkHeight } from "./soil";
@@ -161,7 +161,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
     side:T.DoubleSide,
     uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),...shadows.receiverUniforms,
       liftOpening:{value:hatch},canvasClearing:{value:canvasClearing},stainOpacity:{value:1},
-      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},yearLook:year.look,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
+      fairy:fairyLight,silk:{value:silk()},canopyLight:{value:canopyLight},...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,time:{value:0},focus:{value:new T.Vector2()}},
     vertexShader:daylightShader+cloudShader+fairyLightShader+horizonShader+gustShader+seasonShader+yearShader+/*glsl*/`
     #include <fog_pars_vertex>
     uniform float time, stainOpacity;
@@ -191,6 +191,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
       float size=plant.z;
       float coverage=1.-smoothstep(FIELD_END-15.-3.*sin(phase),FIELD_END,range);
       // Flowers come last, once the snow is off the stalks.
+      yearAt(root,.09*phase);
       float spring=yearLook.x;
       if(snowCover>0.)spring*=1.-winterPart(seasonAge(root),vec2(0.,.3),vec2(1.8,3.4));
       bool spike=bloom.a>.5 && uv.x>=0. && spring>0.;

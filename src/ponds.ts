@@ -7,7 +7,7 @@ import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
 import { tilePainter } from "./paint";
-import { seasonShader, snowLies, turnAge, winter, year, yearShader } from "./season";
+import { seasonShader, snowLies, turnAge, winter, yearShader, yearUniforms } from "./season";
 import { mapSpan, type SnowMap } from "./snow";
 import type { ReturnSite } from "./worldSeed";
 import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
@@ -228,6 +228,7 @@ vec4 iceOver(vec4 under,vec2 p,float edge,vec2 wide,vec2 small,vec3 grown,vec3 l
 }
 void main(){
   vec2 p=shadowWorld.xz;
+  yearAt(p,0.);
   vec2 basin=texture2D(atlas,shore).rg;
   vec4 sediment=texture2D(eddies,p/3.6);
   float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b+.016*yearLook.x;
@@ -425,7 +426,7 @@ export class Ponds {
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
         bedRelief:{value:this.bed},fairies:fairyLight,now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false},
-        yearLook:year.look,snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:cracks.target.texture},mapCenter:{value:new T.Vector2()}},
+        ...yearUniforms,snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:cracks.target.texture},mapCenter:{value:new T.Vector2()}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
     this.mesh=new T.InstancedMesh(geometry,material,25);
