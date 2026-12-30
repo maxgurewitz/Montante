@@ -6,9 +6,16 @@ const columns = 5,
   rows = 8,
   step = 1 / 120;
 const clamp = T.MathUtils.clamp;
+// Whatever hangs from a fighter's shoulders.
+export interface Drape {
+  readonly bones: T.Matrix4[];
+  update(time: number, run?: number, glide?: number, roll?: number): void;
+  // Moves a point at rest to where the cloth has it now. Some cloths keep a chart of where each sample is sewn.
+  sample(p: T.Vector3, chart?: T.Vector2): T.Vector3;
+}
 // The fitted splats keep their authored folds. This smaller cloth carries
 // them in world space, with only the collar row fixed to the animated body.
-export class CapeCloth {
+export class CapeCloth implements Drape {
   private readonly grid=new ClothGrid(columns,rows,(s,t)=>{
     const u=2*s-1;
     return new T.Vector3(u*(.18+.2*t)-.11*t*t,.018-1.14*t,.08+.3*t+.09*t*t);

@@ -16,8 +16,12 @@ import type { Stage } from "./view/stage";
 
 const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
+const pressed = (node: HTMLButtonElement) => node.ariaPressed === "true";
+const flip = (node: HTMLButtonElement) => { node.ariaPressed = String(!pressed(node)); };
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
+
+const capeViews = ["Whole figure", "Close", "In play"];
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -30,6 +34,9 @@ export class StudyTools {
   private readonly enemies = input("winter-enemies");
   private readonly turnSeason = button("season-turn");
   private readonly moment = input("season-moment");
+  private readonly cape = button("cape-worn");
+  private readonly angle = button("cape-view");
+  private readonly foes = button("cape-enemies");
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
   // How far from its usual hour a fixture plays.
@@ -48,13 +55,18 @@ export class StudyTools {
     // The keys belong to the fighter again as soon as a slider is let go.
     this.enemies.onchange = () => {
       this.enemies.blur();
-      this.tell();
-      change(() => {
-        for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
-        Wave.queued[arena] = 0;
-        if (this.enemies.checked) nextWave();
-      });
+      this.summon(this.enemies.checked);
     };
+    on(this.cape, () => {
+      flip(this.cape);
+      show.mine.riding = pressed(this.cape);
+    });
+    on(this.angle, () => { this.angle.textContent = capeViews[(capeViews.indexOf(this.angle.textContent!) + 1) % capeViews.length]; });
+    on(button("cape-turn"), () => { cameraman.yaw += Math.PI / 2; });
+    on(this.foes, () => {
+      flip(this.foes);
+      this.summon(pressed(this.foes));
+    });
     // The change runs out from the fighter. The slider holds it at any moment,
     // and the button lets it run on.
     on(this.turnSeason, () => {
@@ -79,6 +91,14 @@ export class StudyTools {
     lead.oninput = () => { this.showLead(); this.tell(); };
     this.showLead();
   }
+  private summon(enemies: boolean) {
+    this.tell();
+    this.change(() => {
+      for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+      Wave.queued[arena] = 0;
+      if (enemies) nextWave();
+    });
+  }
   private get id(): string { return this.scene.id; }
   private get pistol() { return this.id === "wheellock"; }
   // The comparison switch belongs to fixtures. Everywhere else the guard, the
@@ -93,7 +113,7 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked };
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked || !!this.scene.cape && !pressed(this.foes) };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -119,6 +139,23 @@ export class StudyTools {
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
+    this.cape.ariaPressed = "true";
+    this.foes.ariaPressed = "false";
+    this.angle.textContent = capeViews[0];
+    this.show.mine.riding = !!scene.cape;
+  }
+  // The cape is looked at from near by, at the height of the eyes.
+  get near() { return !!this.scene.cape && this.angle.textContent !== capeViews[2]; }
+  frame() {
+    const { stage: { camera, target }, cameraman, show: { mine: { at } } } = this, close = this.angle.textContent === capeViews[1];
+    // Keep the boots clear of the touch sticks in portrait.
+    const portrait = camera.aspect < .85, back = close ? 2.15 : 3.4, height = close ? 1.62 : 1.75, aim = (close ? 1.18 : .90) - (portrait ? .10 : 0);
+    const sin = Math.sin(cameraman.yaw), cos = Math.cos(cameraman.yaw);
+    cameraman.setZoom(Math.min(portrait ? .88 : 1, 2.05 * camera.aspect));
+    camera.position.set(at.x + back * sin, at.y + height, at.z + back * cos);
+    target.set(at.x, at.y + aim, at.z);
+    camera.lookAt(target);
+    cameraman.take(cameraman.yaw, at);
   }
   private applySeason() { this.stage.setSeason(this.picked!); }
   // The year goes round in its order, out from where the fighter stands.
@@ -158,5 +195,7 @@ export class StudyTools {
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);
     el("winter-tools").hidden = !(this.studied && playing);
+    game.toggleAttribute("data-cape", !!this.scene.cape && playing);
+    el("cape-tools").hidden = !(this.scene.cape && playing);
   }
 }

@@ -69,7 +69,7 @@ export class Kit {
     if (this.cloak) return this.cloak;
     const cloak = this.cloak = featherCloak(false), material = cloak.material as T.ShaderMaterial;
     material.defines.CAPE_CLOTH = 1;
-    material.uniforms.capeBones = { value: this.figure.cloth!.bones };
+    material.uniforms.capeBones = { value: this.figure.cloak!.cloth.bones };
     cloak.frustumCulled = false;
     this.hang(cloak, "cape");
     if (this.livery === "bone") bleach(cloak);

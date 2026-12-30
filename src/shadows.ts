@@ -33,7 +33,7 @@ export class FigureShadows {
 
   private material(source?: THREE.ShaderMaterial) {
     const defines: Record<string,number> = { PLANAR_SHADOW:1 };
-    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
+    for (const name of ["SWORD_BLADE","VULTURE_PLUMAGE","PARENT_HINGE","SHOULDER_SKIN","FOREARM_SKIN","PANED_SLEEVE","HOUND_SKIN","REBUILT_CREATURE","FLOWING_HAIR","CAPE_CLOTH","CHARTED_CLOTH","KEEPER_CLOTH","CHIMERA_SPINE","LION_SKIN","CHIMERA_SERPENT","CHIMERA_RAM_NECK","LION_MANE","LION_LIMB","LION_PAW","LIVING_FAT","KEEPER_SLEEVE","KEEPER_HAND","CUT_SECTION"])
       if (source?.defines[name]) defines[name]=source.defines[name];
     return new THREE.ShaderMaterial({
       defines,
@@ -135,6 +135,7 @@ export class FigureShadows {
         }
       }
       const mesh = new THREE.Mesh(thin ?? coarse?.geometry ?? source.geometry, material);
+      mesh.userData.caster = source;
       mesh.onBeforeRender = source.onBeforeRender;
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
@@ -172,7 +173,8 @@ export class FigureShadows {
     }
     for (const fig of active) {
       let proxies = this.actors.get(fig);
-      if (proxies && proxies.length !== fig.bones.length) {
+      // Dressed otherwise since they were made.
+      if (proxies?.some((proxy, i) => proxy.userData.caster !== casterMesh(fig.bones[i].node))) {
         this.casters.remove(...proxies);
         proxies = undefined;
       }
