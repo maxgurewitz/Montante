@@ -84,7 +84,7 @@ function come(f: Entity, dt: number) {
   if (distance > .1 && !Hound.waited[f]) { run(f, seat.x, seat.z, distance > 5 ? 6.2 : 3.4, dt); return; }
   Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 12));
   const toward = heading(master.x - at.x, master.z - at.z);
-  face(f, toward, 9, dt);
+  steer(f, toward, dt);
   if (Math.abs(turnTo(Hound.yaw[f], toward)) < .12) Hound.waited[f] += dt;
 }
 // They turned away with the collar still in their hand.
@@ -193,7 +193,10 @@ function run(f: Entity, x: number, z: number, pace: number, dt: number) {
     const { normal } = trunk, side = -wish.x * normal.y + wish.y * normal.x < 0 ? -1 : 1;
     wish.set(-normal.y * side, normal.x * side).addScaledVector(normal, .25).normalize();
   }
-  wish.multiplyScalar(Math.min(pace, distance * 5));
+  // It goes where its nose points, so first it has to come about.
+  const yaw = heading(wish.x, wish.y), along = Math.max(0, Math.cos(turnTo(Hound.yaw[f], yaw))) ** 1.5;
+  steer(f, yaw, dt);
+  wish.set(-Math.sin(Hound.yaw[f]), -Math.cos(Hound.yaw[f])).multiplyScalar(Math.min(pace, distance * 5) * along);
   velocity.lerp(wish, -Math.expm1(-dt * 7));
   coast(f, dt);
 }
@@ -202,7 +205,6 @@ function coast(f: Entity, dt: number) {
   const at = Hound.at.at(f), velocity = Hound.velocity.at(f);
   at.x += velocity.x * dt;
   at.z += velocity.y * dt;
-  if (velocity.length() > .35) face(f, heading(velocity.x, velocity.y), 11, dt);
   wood.slide(at, girth);
   livingBossBody()?.separate(at);
   // The keeper's shaft is open.
@@ -214,19 +216,37 @@ function coast(f: Entity, dt: number) {
     at.z = opening.z + dz / distance * clear;
   }
 }
+// It takes a few steps to turn about, and fewer to bear off at a run.
+function steer(f: Entity, yaw: number, dt: number) {
+  const most = Math.min(8, 4.6 + .7 * Hound.velocity.at(f).length()), wanted = Math.max(-most, Math.min(most, 8 * turnTo(Hound.yaw[f], yaw)));
+  Hound.turn[f] += Math.max(-70 * dt, Math.min(70 * dt, wanted - Hound.turn[f]));
+  Hound.yaw[f] += Hound.turn[f] * dt;
+}
+// In the air it only has to bring its jaws round.
 const face = (f: Entity, yaw: number, quickness: number, dt: number) => { Hound.yaw[f] += turnTo(Hound.yaw[f], yaw) * -Math.expm1(-dt * quickness); };
 
 // Close by, but out from under their feet. It sits until they walk off.
 function heel(f: Entity, dt: number) {
   const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
   const moving = Hound.velocity.at(f).length() > .4, near = 1.5;
-  if (distance > (moving ? near + .15 : 2.5) || distance < .8) {
+  // Somebody backs into it. It gets out of the way as it stands.
+  if (distance < .8) {
+    wish.set(dx, dz).multiplyScalar(1.7 / distance);
+    Hound.velocity.at(f).lerp(wish, -Math.expm1(-dt * 9));
+    Hound.turn[f] = 0;
+    coast(f, dt);
+    return;
+  }
+  if (distance > (moving ? near + .15 : 2.5)) {
     const pace = Math.max(houndStats.speed, 1.2 * Runner.velocity.at(f).length());
     run(f, master.x + dx / distance * near, master.z + dz / distance * near, distance > 5 ? pace : Math.min(pace, 2.2 + 1.9 * (distance - near)), dt);
     return;
   }
   Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 9));
   coast(f, dt);
+  // It turns its head after them, and gets up and comes round when that won't do.
+  const toward = heading(-dx, -dz), off = Math.abs(turnTo(Hound.yaw[f], toward));
+  if (off > (Hound.turn[f] ? .1 : 1.25)) steer(f, toward, dt); else Hound.turn[f] = 0;
 }
 
 function hunt(f: Entity, prey: Entity, dt: number) {
@@ -242,7 +262,7 @@ function hunt(f: Entity, prey: Entity, dt: number) {
   // Crouch at the edge of its reach until it can bite again.
   Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 10));
   coast(f, dt);
-  face(f, toward, 16, dt);
+  steer(f, toward, dt);
   if (now + jawsAt < Hound.readyAt[f] || Math.abs(turnTo(Hound.yaw[f], toward)) > .5) return;
   Hound.state.set(f, "leap");
   Hound.age[f] = 0;

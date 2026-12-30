@@ -29,7 +29,7 @@ export const fixtures = [
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },
-  { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, stand: besideOak },
+  { id: "cyclops", label: "The Mistaken Cyclops", wave: 5, gifts: ["sanguine-amethyst"], stand: besideOak },
   { id: "grizzly", label: "The Keening Grizzly", wave: 15, stand: besideOak },
   { id: "cinder-bombs", label: "Cinder bombs combat", wave: 3, gifts: ["cinder-bombs"] },
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },

@@ -7,7 +7,7 @@ import type { HoundNoise } from "../gameSound";
 
 const { damp } = MathUtils;
 // How long each of its little scenes takes.
-export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 2.0, howl: 2.5, beg: 2.6, tilt: 1.8 } as const;
+export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 3.2, howl: 2.5, beg: 2.6, tilt: 1.8 } as const;
 export type HoundAct = keyof typeof houndActs;
 
 export interface HoundScene {
@@ -55,7 +55,7 @@ export class HoundMood {
       case "yawn": hear("yawn", .15); return;
       case "scratch": if (some(.6)) hear("grumble", .3); return;
       case "bow": hear(some(.5) ? "yap" : "bark", .35); hear("yap", .62, 1.05); return;
-      case "chase": hear("yap", .1, .75); hear(some(.5) ? "talk" : "yap", 1.5); return;
+      case "chase": hear("yap", .1, .95, 1.7); hear(some(.5) ? "talk" : "yap", 2.5); return;
       // Head up and mouth open, it cries for them.
       case "howl": hear("whine", .3); hear("yawn", 1.1); return;
       case "beg": hear(some(.5) ? "whine" : "talk", .45); hear(some(.6) ? "yap" : "boof", 1.8); return;

@@ -197,6 +197,29 @@ test("his eye bleeds twice as much, and he is blind from half his blood on", asy
   assert.ok(r.Cyclops.heardAt[r.cyclops] > 0, "heard");
 });
 
+test("the blow that blinds him heals whoever wears the amethyst, once", () => {
+  for (const worn of [true, false]) {
+    lay({ gifts: worn ? ["sanguine-amethyst"] : [] });
+    const f = face(9);
+    r.Health.left[f] = 30;
+    hit("eye", 1);
+    play(2);
+    assert.equal(r.healthOf(f), 30, "a scratch gives nothing");
+    face(9);
+    hit("eye", 11);
+    assert.equal(state(), "clutch");
+    play(2.8);
+    const healed = r.healthOf(f) - 30;
+    assert.ok(worn ? healed > 1 : healed === 0, `worn ${worn}: ${healed}`);
+    // He is only blinded once.
+    face(9);
+    r.Health.left[f] = 30;
+    hit("eye", 1);
+    play(2);
+    assert.equal(r.healthOf(f), 30);
+  }
+});
+
 test("blind, he runs at a noise, and an oak stops him", () => {
   lay();
   const f = face(9);

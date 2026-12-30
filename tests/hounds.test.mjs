@@ -59,6 +59,8 @@ test("a bite can kill, and the kill is its fighter's", () => {
   assert.equal(r.living.enemies.count, 0);
   assert.equal(r.Run.kills[r.arena], 1);
   assert.equal(heard.find(([name]) => name === "enemyKilled")[4], f);
+  // It is told as a bite, which the flash of the sword leaves alone.
+  assert.equal(heard.find(([name]) => name === "enemyKilled")[6].source, "bite");
 });
 
 test("it bites every boss once they have made their entrance", () => {
@@ -120,4 +122,23 @@ test("the dog runs off again if its fighter turns away with the collar, and come
   act(take);
   tick(14);
   assert.ok(r.owns(f, "dog-collar") && r.Hound.has(f));
+});
+
+test("it turns no faster than its feet can carry it round, and only runs where its nose points", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0), turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  tick(4);
+  // Its fighter goes round behind it.
+  const yaw = r.Hound.yaw[f];
+  r.Position.x[f] = r.Hound.at.x[f] + 6 * Math.sin(yaw);
+  r.Position.z[f] = r.Hound.at.z[f] + 6 * Math.cos(yaw);
+  let before = yaw, turned = 0;
+  tick(3, () => {
+    const now = r.Hound.yaw[f], step = turnTo(before, now), { x, y } = r.Hound.velocity.at(f), speed = Math.hypot(x, y);
+    assert.ok(Math.abs(step) * 60 <= 8.01);
+    turned += Math.abs(step);
+    if (speed > 1) assert.ok(Math.cos(turnTo(now, Math.atan2(-x, -y))) > .7);
+    before = now;
+  });
+  assert.ok(turned > 2.4 && near(f) < 2.6);
 });
