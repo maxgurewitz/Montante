@@ -35,6 +35,9 @@ hips = (ground["left_hip"] + ground["right_hip"]) / 2
 body = {n: (p - hips) / height[:, None] for n, p in ground.items()}
 first = [0] + [c["stop"] for c in cuts[:-1]]
 last = [c["stop"] for c in cuts]
+fps = study["fps"]
+said = ["no", "one", "two", "three", "four", "five", "six"][len(cuts)] + (" cuts" if all(c["side"] for c in cuts) else " parts")
+called = lambda c: f"{c['side']} {c['name']}".strip()
 title = lambda n: n.replace("_", " ").capitalize()
 
 def path(ax, p, estimated, a, b, color=None, width=2):
@@ -84,14 +87,15 @@ def bones(ax, p, i, color="#b9b8b1", width=1.2, alpha=1):
 
 def sheet(fig, heading, note):
     fig.text(.02, .988, heading, fontsize=15, fontweight="bold", va="top")
-    fig.text(.02, .962, note, fontsize=9, color=soft, va="top")
+    # A low sheet needs more of its height for the same gap.
+    fig.text(.02, min(.962, .988 - .3 / fig.get_figheight()), note, fontsize=9, color=soft, va="top")
 
 def save(fig, name):
     out.mkdir(parents=True, exist_ok=True)
     fig.savefig(out / f"{source.stem}-{name}.png", dpi=150)
     plt.close(fig)
 
-key = "Pale to dark is early to late. Numbers are frames, 30 a second. Large dots with bold numbers are the ends of the six cuts. Thin, faint line: hidden or out of the picture, so estimated."
+key = f"Pale to dark is early to late. Numbers are frames, {fps} a second. Large dots with bold numbers are the ends of the {said}. Thin, faint line: hidden or out of the picture, so estimated."
 
 # One map for each point.
 order = ["tip", "guard", "grip", "pommel", "right_hand", "left_hand", "right_elbow", "left_elbow", "head", "neck", "chest",
@@ -110,7 +114,8 @@ fig.tight_layout(rect=(0, 0, 1, .93))
 save(fig, "points")
 
 # The sword in each cut.
-fig, axes = plt.subplots(2, 3, figsize=(16, 10.6))
+rows = -(-len(cuts) // 3)
+fig, axes = plt.subplots(rows, 3, figsize=(16, 5.3 * rows + (rows == 1) * .6), squeeze=False)
 trio = ["tip", "guard", "pommel"]
 everything = np.concatenate([body[n] for n in [*trio, "head", "left_foot", "right_foot"]])
 for ax, c, a, b in zip(axes.flat, cuts, first, last):
@@ -121,11 +126,11 @@ for ax, c, a, b in zip(axes.flat, cuts, first, last):
         path(ax, body[n], guess[n], a, b, hue)
         number(ax, body[n], range(a, b + 1, 3) if n == "tip" else [a, *range(a + 6, b - 4, 6), b], body["guard"][a:b + 1].mean(0), hue, size=7)
     tidy(ax, everything, .06)
-    ax.set_title(f"Cut {c['cut']}: {c['side']} {c['name']}, frames {a} to {b}", fontsize=11, loc="left")
+    ax.set_title(f"{'Cut' if c['side'] else 'Part'} {c['cut']}: {called(c)}, frames {a} to {b}", fontsize=11, loc="left")
 fig.legend([plt.Line2D([], [], color=h, lw=2, marker="o", mec=paper) for h in hues], [title(n) for n in trio],
            loc="upper right", ncol=3, frameon=False, fontsize=10, bbox_to_anchor=(.985, .985))
-sheet(fig, "The sword, cut by cut", "Drawn around the hips, forwards to the right. Pale lines are the sword at every third frame.\nThe grey figure stands as it does at the end of the cut.")
-fig.tight_layout(rect=(0, 0, 1, .925))
+sheet(fig, "The sword, " + ("cut by cut" if cuts[0]["side"] else "part by part"), "Drawn around the hips, forwards to the right. Pale lines are the sword at every third frame.\nThe grey figure stands as it does at the end of the cut.")
+fig.tight_layout(rect=(0, 0, 1, .925 if rows > 1 else .86))
 save(fig, "sword")
 
 # Points that work together.
@@ -139,7 +144,7 @@ for ax, (name, members) in zip(axes.flat, groups):
     tidy(ax, np.concatenate([body[n] for n in members]))
     ax.set_title(name, fontsize=11, loc="left")
     ax.legend([plt.Line2D([], [], color=h, lw=2) for h in hues], [title(n) for n in members], frameon=False, loc="best", fontsize=8.5)
-sheet(fig, "Paths together, around the body", "The numbered dots are the first frame and the ends of the six cuts, so the same number in one panel is the same moment.")
+sheet(fig, "Paths together, around the body", f"The numbered dots are the first frame and the ends of the {said}, so the same number in one panel is the same moment.")
 fig.tight_layout(rect=(0, 0, 1, .935))
 save(fig, "together")
 
@@ -152,13 +157,13 @@ for n, hue in zip(trio, hues):
     path(ax, ground[n], guess[n], 0, len(frames) - 1, hue)
     number(ax, ground[n], sorted({0, *last}), ground[n].mean(0) + [0, -.3 if n == "head" else .4], hue)
 tidy(ax, np.concatenate([ground[n] for n in trio]), .05)
-ax.set_title("Head and feet across the floor. The fencer walks away from the camera, so the figure shrinks to the right.", fontsize=11, loc="left")
+ax.set_title("Head and feet across the floor." + (" The fencer walks away from the camera, so the figure shrinks to the right." if np.ptp(height) > .1 else ""), fontsize=11, loc="left")
 ax.legend([plt.Line2D([], [], color=h, lw=2) for h in hues], [title(n) for n in trio], frameon=False, loc="center right")
 t = np.arange(len(frames))
 def bands(ax):
     for c, a, b in zip(cuts, first, last):
         ax.axvline(b, color=rule, lw=1, zorder=0)
-        ax.text((a + b) / 2, 1.02, f"{c['cut']} {c['side']} {c['name']}", transform=ax.get_xaxis_transform(), ha="center", fontsize=8, color=soft)
+        ax.text((a + b) / 2, 1.02, f"{c['cut']} {called(c)}", transform=ax.get_xaxis_transform(), ha="center", fontsize=8, color=soft)
     ax.set_xlim(0, len(frames) - 1); ax.set_xticks(range(0, len(frames), 10)); ax.tick_params(length=0, colors=soft)
     for s in ("top", "right", "left"): ax.spines[s].set_visible(False)
     ax.grid(axis="y", color=rule, lw=.6)
@@ -170,8 +175,8 @@ ax = axes[2]
 angle = np.array([f["bladeAngle"] for f in frames])
 ax.plot(t, angle, color=hues[0], lw=2)
 for b in last: ax.plot(b, angle[b], "o", ms=8, color=hues[0], mec=paper); ax.annotate(str(b), (b, angle[b]), xytext=(0, 9), textcoords="offset points", ha="center", fontweight="bold")
-ax.set_yticks(range(-90, 811, 180)); bands(ax); ax.set_xlabel("Frame", color=soft)
+ax.set_yticks(range(-90, 811, 180) if np.ptp(angle) > 180 else range(0, 181, 30)); bands(ax); ax.set_xlabel("Frame", color=soft)
 ax.set_title("Blade angle in degrees. Up is a rising wheel, down a falling one; 360 is a full turn.\n", fontsize=11, loc="left")
-sheet(fig, "Steps and timing", "The camera's pan has been taken out. Dots mark the ends of the six cuts.")
+sheet(fig, "Steps and timing", f"The camera's pan has been taken out. Dots mark the ends of the {said}.")
 fig.tight_layout(rect=(0, 0, 1, .945))
 save(fig, "steps")

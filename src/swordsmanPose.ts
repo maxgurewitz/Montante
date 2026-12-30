@@ -10,8 +10,8 @@ import { Joint, type JointTable } from "./skeleton";
 import { leftBladeGuard, poseRedirect, strikePulse, strokeSpeedLimit, swordSpeedLimit } from "./swingRedirect";
 import { amethystSeat } from "./swordAmethyst";
 import { groundY } from "./world";
-import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelPalmRoll,
-  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelTransfer } from "./wheelingStroke";
+import { alignWheelEdge, poseWheelGrip, wheelBlade, wheelChestAim, wheelHandWeight, wheelImpactPulse, wheelLowCut, wheelLunge, wheelOverhead, wheelPalmRoll,
+  wheelPassing, wheelRaisedHilt, wheelReach, wheelRising, wheelSettle, wheelSpinning, wheelStrokeWeight, wheelThrusting, wheelTip, wheelTransfer } from "./wheelingStroke";
 import { whirlEntryAge, whirlStance, whirlWeight } from "./whirlwind";
 import { frameEntry, trackPoint, trackRotation } from "./whirlwindEntry";
 import { placeStep, poseSteps, releaseContacts } from "./slashSteps";
@@ -279,7 +279,7 @@ function swordsmanPose(
   const stepAngle=whirl ? whirl.feet.phase[e]*2*Math.PI : 0;
   const bladeBearing=whirl ? whirl.bearing[e]+whirl.direction[e]*(.07+.12*Math.sin(stepAngle-.9)) : 0;
   const wheel = gait?.wheel;
-  const raisedHilt = wheel ? wheelRaisedHilt(wheel, e) * (wheelRising(wheel, e) || wheelPassing(wheel, e) ? 1 : .62) : 0;
+  const raisedHilt = wheel ? wheelRaisedHilt(wheel, e) * (wheelRising(wheel, e) || wheelPassing(wheel, e) || wheelOverhead(wheel, e) ? 1 : .62) : 0;
   const wheelWeight = wheel ? wheelHandWeight(wheel, e) : 0;
   const passing = !!wheel && wheelPassing(wheel, e);
   const passWeight = passing ? wheelStrokeWeight(wheel, e) : 0;
@@ -428,7 +428,9 @@ function swordsmanPose(
     const support = (slash ? slash.lead[e] : Number(d > 0)) ? 1 : -1;
     const shift = support * weight * (.21 * wheelTransfer(wheel, e) - .105) * (1 - pivotWeight) * (1 - mobile);
     const wind = smootherstep(a, .04, .24) * (1 - wheelTransfer(wheel, e)) * (1-passWeight);
-    const turn = d * weight;
+    // A straight strike has hardly any turn in it.
+    const straight = wheelThrusting(wheel, e) || wheelOverhead(wheel, e), lunge = wheelLunge(wheel, e), tip = wheelTip(wheel, e);
+    const turn = d * weight * (wheelThrusting(wheel, e) ? .55 : straight ? .35 : 1);
     const hips = smootherstep(a, .14, .45);
     const chest = smootherstep(a, .34, .62);
     const recover = smootherstep(a, .66, .95);
@@ -445,6 +447,12 @@ function swordsmanPose(
     rig.spine.rotation.z += turn * (.15 * chest - .075) - .78 * shift;
     rig.spine.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
       + .105 * wind - .15 * settle + 1.25 * lift;
+    // Sit into the lunge with the back upright. Behind the overhead cut the
+    // whole trunk goes over the front boot, and the hips come up with it.
+    hip.position.y += weight * (.055 * tip - .13 * lunge);
+    hip.position.z -= weight * (.10 * tip + .09 * lunge);
+    hip.rotation.x -= weight * (.05 * lunge + .16 * tip);
+    rig.spine.rotation.x -= weight * (.14 * lunge + .24 * tip);
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.
@@ -1008,7 +1016,7 @@ function swordsmanPose(
     blade.set(0,1,0).applyQuaternion(orbitBasis);
   }
   if (redirect) poseRedirect(redirect, e, blade, rig.root.rotation.y);
-  if (gait?.bladeTurn) applyBladeTurn(gait.bladeTurn, e, blade, rig.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(wheel ? wheelImpactPulse(wheel, e) : strikePulse(drivePhase)));
+  if (gait?.bladeTurn) applyBladeTurn(gait.bladeTurn, e, blade, rig.root.rotation.y, redirect ? swordSpeedLimit : strokeSpeedLimit(wheel ? wheelImpactPulse(wheel, e) : strikePulse(drivePhase)), !!wheel && wheelOverhead(wheel, e));
   const torso = hip.quaternion.clone().multiply(rig.spine.quaternion);
   const inChest = torso.clone().invert();
   const bladeInChest = blade.clone().applyQuaternion(inChest);

@@ -122,6 +122,8 @@ export const Study = component("Study", group({
   wheel: flag(true), rearStep: flag(true),
   // Strikes answer where the enemy is and which way the fighter is going.
   answers: flag(),
+  // And two of the answers go in a straight line, a stab and an overhead cut.
+  straight: flag(),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.

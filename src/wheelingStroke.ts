@@ -9,14 +9,15 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 // Either edge can lead. Choose the one nearest the current grip orientation.
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
-type Attack = "rising" | "falling" | "spinning" | "highCross" | "lowCross" | "risingDrive" | "fallingDrive" | "highYield" | "lowYield";
+type Attack = "rising" | "falling" | "spinning" | "highCross" | "lowCross" | "risingDrive" | "fallingDrive" | "highYield" | "lowYield" | "stab" | "overhead";
 // What a strike has to answer (src/rules/situation.ts). A plain moment gets the
 // cuts he always had. Where there are two, they are for a high target and a low one.
-export const situations = ["plain", "open", "far", "yielding", "across", "beside", "raised"] as const;
+export const situations = ["plain", "open", "far", "yielding", "across", "beside", "raised", "lone", "low"] as const;
 export type Situation = typeof situations[number];
 const answers = {
   open: ["highCross", "lowCross"], across: ["highCross", "lowCross"], far: ["risingDrive", "fallingDrive"],
   yielding: ["highYield", "lowYield"], beside: ["highYield", "lowYield"], raised: ["rising", "rising"],
+  lone: ["stab", "stab"], low: ["overhead", "overhead"],
 } as const;
 const risingFrom = MathUtils.degToRad(35);
 const spinningFrom = MathUtils.degToRad(125);
@@ -83,7 +84,21 @@ const lowYield = {
   yaw: [0, 2.40, 2.45, 1.88, .84, -.82, -1.60, -1.92],
   pitch: [0, .36, .05, -.25, -.30, -.16, .10, .34],
 };
-const profiles = { rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
+// The two straight ones have studies of their own. The stab
+// (tools/studies/thrust-and-lunge.json) brings the point to the front beside
+// the hip. The arms go out first, and the lunge follows.
+const stab = {
+  yaw: [0, 1.30, .24, -.07, 0, 0, -.12, -1.20],
+  pitch: [0, .62, .20, .14, .17, .16, .22, .38],
+};
+// The overhead cut (tools/studies/overhead-lunge.json) goes up behind the
+// shoulder and over the crown. Its pitch is counted from behind: half a turn
+// is straight ahead, and more than that is on the way to the ground.
+const overheadCut = {
+  yaw: [0, 2.72, 2.94, 3.04, Math.PI, Math.PI, 2.74, 1.90],
+  pitch: [0, .84, .60, .84, 2.30, 3.40, 3.56, 3.20],
+};
+const profiles = { stab, overhead: overheadCut, rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
 
 // All paths arrive at each guard with the same tangent. A late input can
 // choose either return without changing the end of the current animation.
@@ -118,6 +133,8 @@ const composed = {
   fallingDrive: { normal: [-.80, 1, 0], palms: [[.19,.52,-.28], [.16,.84,-.24], [.10,.88,-.32], [.02,.60,-.58], [-.07,.28,-.60], [-.15,.13,-.42], [-.18,.14,-.31]] },
   highYield: { normal: [-.10, 1, .08], palms: [[.20,.36,-.32], [.23,.36,-.36], [.16,.38,-.50], [.03,.40,-.62], [-.10,.36,-.56], [-.20,.24,-.41], [-.19,.16,-.33]] },
   lowYield: { normal: [.22, 1, -.28], palms: [[.20,.34,-.32], [.23,.26,-.36], [.16,.20,-.50], [.03,.17,-.60], [-.10,.20,-.55], [-.20,.20,-.41], [-.19,.16,-.33]] },
+  stab: { normal: [0, 1, 0], palms: [[.26,.20,-.27], [.29,.13,-.17], [.25,.15,-.17], [.12,.38,-.62], [.15,.40,-.66], [.06,.30,-.52], [-.15,.17,-.35]] },
+  overhead: { normal: [1, 0, 0], palms: [[.13,.60,-.30], [.06,.94,-.19], [.02,1.0,-.20], [0,.74,-.52], [0,.27,-.60], [-.09,.14,-.45], [-.17,.15,-.32]] },
 } as const satisfies Partial<Record<Attack, { normal: Path[number]; palms: Path }>>;
 function composedFrom(side: number) {
   return Object.fromEntries(Object.entries(composed).map(([name, { normal: [x, y, z], palms }]) => [name, {
@@ -186,13 +203,14 @@ const fromLeft = {
   },
 };
 
-function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number) {
+function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number, side: number, right: number, left: number, over = false) {
   const count = keys[channel].length;
   const along = phase * count;
   const index = Math.min(Math.floor(along), count - 1), t = along - index;
   function value(i: number) {
     if (i === 0) return side > 0 ? right : left;
-    if (i === count) return side > 0 ? left : right;
+    // Over the crown, the same guard is reached from the other way round.
+    if (i === count) return over ? Math.PI - (channel === "yaw" ? -1 : 1) * (side > 0 ? left : right) : side > 0 ? left : right;
     return (channel === "yaw" ? side : 1) * keys[channel][i];
   }
   // Preserve the original angular velocity at both shared catches.
@@ -202,14 +220,14 @@ function sampleArc(keys: typeof rising, channel: "yaw" | "pitch", phase: number,
   const p0 = value(index), next = value(index + 1);
   const step = delta(next - p0), p1 = p0 + step;
   const m0 = index === 0 ? (side > 0 ? rightSlope : leftSlope) : .5 * (delta(p0 - value(index - 1)) + step);
-  const m1 = index + 1 === count ? (side > 0 ? leftSlope : rightSlope) : .5 * (step + delta(value(index + 2) - next));
+  const m1 = index + 1 === count ? (over && channel === "pitch" ? -1 : 1) * (side > 0 ? leftSlope : rightSlope) : .5 * (step + delta(value(index + 2) - next));
   return p0 + t * (m0 + t * (3 * (p1 - p0) - 2 * m0 - m1 + t * (2 * (p0 - p1) + m0 + m1)));
 }
 
 // Working room for one hand or blade solve.
 const center = new Vector3(), axis = new Vector3(), grip = new Vector3(), travel = new Vector3(), inverse = new Quaternion();
 
-const attacks = ["falling", "rising", "spinning", "highCross", "lowCross", "risingDrive", "fallingDrive", "highYield", "lowYield"] as const satisfies readonly Attack[];
+const attacks = ["falling", "rising", "spinning", "highCross", "lowCross", "risingDrive", "fallingDrive", "highYield", "lowYield", "stab", "overhead"] as const satisfies readonly Attack[];
 // One deliberate attack per crossing. At the outside shoulder the horizontal
 // motion turns around, but the blade and hands are already travelling upwards.
 export const wheelingStroke = {
@@ -233,12 +251,12 @@ export function aimWheelHeight(wheel: WheelingStroke, e: number, depth: number, 
 export function wheelLowCut(wheel: WheelingStroke, e: number) {
   if (!wheel.lowTarget[e]) return 0;
   // A crossing first has to come down from overhead.
-  const load = (wheelCrossing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .44, .56) : MathUtils.smootherstep(wheel.phase[e], .10, .46))
+  const load = (wheelCrossing(wheel, e) || wheelOverhead(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .44, .56) : MathUtils.smootherstep(wheel.phase[e], .10, .46))
     * (1 - MathUtils.smootherstep(wheel.phase[e], .64, .92));
   // Rising strokes already travel through a low target from below.
   // The low answers were made for one.
   const low = wheel.attack.of(e) === "lowCross" || wheel.attack.of(e) === "lowYield";
-  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : low ? .4 : wheelPassing(wheel, e) ? .72 : 1);
+  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : low || wheelOverhead(wheel, e) ? .4 : wheelThrusting(wheel, e) ? .6 : wheelPassing(wheel, e) ? .72 : 1);
 }
 export function wheelSpinning(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "spinning"; }
 export function wheelPassing(wheel: WheelingStroke, e: number) { return wheel.rearStep[e] && wheelSpinning(wheel, e); }
@@ -253,6 +271,8 @@ export function wheelAdjustmentArc(wheel: WheelingStroke, e: number) {
 export function wheelRising(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "rising" || wheel.attack.of(e) === "risingDrive"; }
 export function wheelCrossing(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "highCross" || wheel.attack.of(e) === "lowCross"; }
 export function wheelDriving(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "risingDrive" || wheel.attack.of(e) === "fallingDrive"; }
+export function wheelThrusting(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "stab"; }
+export function wheelOverhead(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "overhead"; }
 function wheelContact(wheel: WheelingStroke, e: number) { return wheelPassing(wheel, e) ? .59 : wheelSpinning(wheel, e) ? .5 : wheelRising(wheel, e) ? .534 : .558; }
 export function wheelImpactPulse(wheel: WheelingStroke, e: number) {
   const offset = (wheel.phase[e] - wheelContact(wheel, e)) / .135;
@@ -443,10 +463,21 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   wheel.aimLead[e] += wheel.aimLeadRate[e] * dt;
 }
 
+function aimBlade(out: Vector3, yaw: number, pitch: number) {
+  return out.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+}
 export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side: number, rightYaw: number, rightPitch: number) {
   const keys = wheelPassing(wheel, e) ? stepThrough : profiles[wheel.attack.of(e)];
-  const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw);
-  const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch);
+  const over = wheelOverhead(wheel, e);
+  const yaw = sampleArc(keys, "yaw", wheel.phase[e], side, rightYaw, leftBladeGuard.yaw, over);
+  const loopPitch = sampleArc(keys, "pitch", wheel.phase[e], side, rightPitch, leftBladeGuard.pitch, over);
+  if (over || wheelThrusting(wheel, e)) {
+    // These two keep to the line. No plane tilts them on the way through.
+    const front = (over ? -1 : 1) * MathUtils.smoothstep(Math.cos(yaw) * Math.cos(loopPitch), 0, .75);
+    // The point goes for the chest, and rises to that of someone tall.
+    const rise = !over && wheel.high[e] ? .07 * MathUtils.smootherstep(wheel.phase[e], .30, .50) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .85)) : 0;
+    return aimBlade(out, yaw - wheelChestAim(wheel, e), loopPitch + rise - .36 * wheelLowCut(wheel, e) * front);
+  }
   const normal = (side > 0 ? fromRight : fromLeft)[wheel.attack.of(e)].normal;
   const cutPitch = Math.atan((normal.z * Math.cos(yaw) - normal.x * Math.sin(yaw)) / normal.y);
   const exit = 1 - MathUtils.smootherstep(wheel.phase[e], .64, .78);
@@ -454,8 +485,7 @@ export function wheelBlade(wheel: WheelingStroke, e: number, out: Vector3, side:
   const down = wheelCrossing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .44, .56) : 1;
   const basePitch = wheelSpinning(wheel, e) ? loopPitch : MathUtils.lerp(loopPitch, cutPitch, down * exit * MathUtils.smootherstep(Math.cos(yaw), .15, .68));
   const pitch = basePitch - .36 * wheelLowCut(wheel, e) * MathUtils.smoothstep(Math.cos(yaw), 0, .75);
-  const steeredYaw = yaw - wheelChestAim(wheel, e);
-  return out.set(Math.sin(steeredYaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(steeredYaw) * Math.cos(pitch));
+  return aimBlade(out, yaw - wheelChestAim(wheel, e), pitch);
 }
 
 export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, basis: Quaternion, blade: Vector3, tip: number, side: number, time: number) {
@@ -503,10 +533,18 @@ export function alignWheelEdge(wheel: WheelingStroke, e: number, weapon: Joint, 
 
 export function wheelRaisedHilt(wheel: WheelingStroke, e: number) {
   if (wheelPassing(wheel, e)) return MathUtils.smootherstep(wheel.phase[e],.08,.35)*(1-MathUtils.smootherstep(wheel.phase[e],.40,.61));
-  if (wheelSpinning(wheel, e)) return 0;
+  if (wheelSpinning(wheel, e) || wheelThrusting(wheel, e)) return 0;
   return MathUtils.smootherstep(wheel.phase[e], .06, .30) * (1 - MathUtils.smootherstep(wheel.phase[e], .42, .70));
 }
 export function wheelTransfer(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .23, .58); }
 export function wheelSettle(wheel: WheelingStroke, e: number) { return MathUtils.smootherstep(wheel.phase[e], .38, .62) * (1 - MathUtils.smootherstep(wheel.phase[e], .66, .94)); }
+// How far into the lunge he is, and how far he tips over the front boot behind
+// an overhead cut.
+export function wheelLunge(wheel: WheelingStroke, e: number) {
+  return wheelThrusting(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .34, .58) * (1 - MathUtils.smootherstep(wheel.phase[e], .68, .94)) : 0;
+}
+export function wheelTip(wheel: WheelingStroke, e: number) {
+  return wheelOverhead(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .40, .62) * (1 - MathUtils.smootherstep(wheel.phase[e], .70, .95)) : 0;
+}
 export function wheelReach(wheel: WheelingStroke, e: number) { return Math.sin(Math.PI * wheel.phase[e]) ** 2; }
 

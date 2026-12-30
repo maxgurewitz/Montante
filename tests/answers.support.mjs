@@ -20,19 +20,20 @@ function gap(a, b, c, d) {
 export async function answerPlayer(r) {
   const { palmAt } = await r.load("/src/swordsmanPose.ts"), { greatsword } = await r.load("/src/greatsword.ts");
   const { Position, Wheeling, Swinging } = r;
-  return function play({ fixture = "answers", answers, strikes = 6, press = () => .5, heading = () => 0, distance = () => 2.2, walk = () => 0, lead = 0, hold = true, form = 0 } = {}) {
+  return function play({ fixture = "answers", answers, straight, crowd = [], strikes = 6, press = () => .5, heading = () => 0, distance = () => 2.2, walk = () => 0, lead = 0, hold = true, still = false, form = 0 } = {}) {
     const game = new r.Game().enter();
     r.setInputs([r.idle()]);
-    r.layRun({ seed: 7, players: 1, fixture, study: { alone: true, ...answers !== undefined && { answers } } });
+    r.layRun({ seed: 7, players: 1, fixture, study: { alone: true, ...answers !== undefined && { answers }, ...straight !== undefined && { straight } } });
     const f = r.fighterAt(0), passes = [], ticks = [];
-    let foe, aim = 0, n = 0;
+    let foe, others = [], aim = 0, n = 0, stand;
     const place = () => {
       const d = distance(n), [x, z] = forward(aim);
       Position.x[foe] = Position.x[f] + x * (d || 40);
       Position.z[foe] = Position.z[f] + z * (d || 40);
+      others.forEach((e, i) => { Position.x[e] = Position.x[foe] + crowd[i][0]; Position.z[e] = Position.z[foe] + crowd[i][1]; r.Health.left[e] = 900; });
     };
     const step = (acts = [], going = 0) => {
-      if (foe !== undefined) { if (hold) place(); r.Health.left[foe] = 900; }
+      if (foe !== undefined) { if (stand) { Position.x[foe] = stand.x; Position.z[foe] = stand.z; } else if (hold) place(); r.Health.left[foe] = 900; }
       const [x, z] = forward(aim);
       game.enter();
       r.advance([{ ...r.idle(), x: x * going, z: z * going, acts }]);
@@ -48,6 +49,11 @@ export async function answerPlayer(r) {
     aim = heading(0);
     foe = r.addEnemy(form, Position.x[f], Position.z[f] - 40);
     place();
+    // More of them, held at a place beside him.
+    others = crowd.map(() => r.addEnemy(form, Position.x[f], Position.z[f] - 40));
+    place();
+    // A foe who stands still stays there while the fighter comes to him.
+    if (still) stand = { x: Position.x[foe], z: Position.z[foe] };
     step([{ k: "strike", heading: aim }], walk(0));
     let pass = -1, resting = 0;
     for (let t = 0; t < 1500 && resting < 30; t++) {

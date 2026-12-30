@@ -20,6 +20,8 @@ export interface Fixture {
   repeats?: true;
   // Strikes answer where the enemy is and which way the fighter is going.
   answers?: true;
+  // The stab and the overhead cut are still tried out on their own.
+  straight?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // There it is only for the music that each of them brings.
@@ -45,7 +47,7 @@ export const fixtures = [
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
-  { id: "answers", label: "Strikes that fit the moment", wave: 3, answers: true },
+  { id: "answers", label: "Strikes that fit the moment", wave: 3, answers: true, straight: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];

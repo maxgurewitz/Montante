@@ -1,4 +1,4 @@
-import { MathUtils, type Matrix4, type Quaternion, Vector2, Vector3 } from "three";
+import { MathUtils, type Matrix4, Quaternion, Vector2, Vector3 } from "three";
 import type { SwingRedirect } from "./swingRedirect";
 import type { WheelingStroke } from "./wheelingStroke";
 import type { SlashSteps } from "./slashSteps";
@@ -19,6 +19,8 @@ export const slashArc = { start: .11, end: .85 } as const;
 // Leave the carry and the first landing harmless. At the longest
 // diagonal turn the padded heel follows the tip into the arc last.
 const stepThroughArc = { start: .505, end: .755 } as const;
+// The point only counts once it is in front and on its way out.
+const thrustArc = { start: .39, end: .72 } as const;
 export const slashDriveStart = .425;
 // The hands put the final drive into the edge as it crosses the aim line at mid-cut.
 export function slashDrivePhase(phase: number) {
@@ -39,21 +41,30 @@ export function beginBladeTurn(edge: BladeTurn, e: number, heel: Matrix4, second
   edge.facing[e] = facing;
 }
 
-export function applyBladeTurn(edge: BladeTurn, e: number, blade: Vector3, bodyYaw: number, speedLimit: number) {
+const aimed = new Vector3(), up = new Vector3(0, 1, 0), toward = new Quaternion(), part = new Quaternion();
+export function applyBladeTurn(edge: BladeTurn, e: number, blade: Vector3, bodyYaw: number, speedLimit: number, over = false) {
   const start = edge.previous.at(e);
   const yaw = Math.atan2(start.x, -start.z);
   const pitch = Math.atan2(start.y, Math.hypot(start.x, start.z));
   const turn = signedTurn(yaw, Math.atan2(blade.x, -blade.z) - bodyYaw);
   const tilt = Math.atan2(blade.y, Math.hypot(blade.x, blade.z)) - pitch;
-  const travel = Math.hypot(turn, tilt);
+  // Straight over the crown the bearing flips to the other side at once, though
+  // the blade has hardly moved. There only the angle between the two counts.
+  const ahead = over ? aimed.copy(blade).applyAxisAngle(up, bodyYaw) : undefined;
+  const travel = ahead ? start.angleTo(ahead) : Math.hypot(turn, tilt);
   const budget = speedLimit * edge.seconds[e];
   edge.limited[e] = Number(travel > budget);
   const share = edge.limited[e] ? budget / travel : 1;
   if (edge.seconds[e] > 0) {
-    edge.velocity.at(e).set(turn, tilt).multiplyScalar(share / edge.seconds[e]);
+    edge.velocity.at(e).set(ahead && Math.abs(turn) > 1 ? 0 : turn, tilt).multiplyScalar(share / edge.seconds[e]);
     edge.bodyRate[e] = signedTurn(edge.facing[e], bodyYaw) / edge.seconds[e];
   }
   if (!edge.limited[e]) return;
+  if (ahead) {
+    toward.setFromUnitVectors(start, ahead);
+    blade.copy(start).applyQuaternion(part.identity().slerp(toward, share)).applyAxisAngle(up, -bodyYaw);
+    return;
+  }
   const localYaw = yaw + turn * share + bodyYaw;
   const elevation = pitch + tilt * share;
   blade.set(Math.sin(localYaw) * Math.cos(elevation), Math.sin(elevation), -Math.cos(localYaw) * Math.cos(elevation));
@@ -62,8 +73,8 @@ export function applyBladeTurn(edge: BladeTurn, e: number, blade: Vector3, bodyY
 
 // Clip this physics step to the part of the animation that carries the edge
 // through the target. A cancelled windup travels backwards and has no cut.
-export function swordContactInterval(previous: number, next: number, special: RunPose["special"], interval: Vector2, passing = false) {
-  const arc = passing ? stepThroughArc : slashArc;
+export function swordContactInterval(previous: number, next: number, special: RunPose["special"], interval: Vector2, passing = false, thrusting = false) {
+  const arc = thrusting ? thrustArc : passing ? stepThroughArc : slashArc;
   const start = special ? cutStart : arc.start;
   const end = special ? cutEnd : arc.end;
   if (previous < 0 || next <= previous || next <= start || previous >= end) return false;

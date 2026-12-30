@@ -1,6 +1,7 @@
 import type { Vector3 } from "three";
 import { bestiary } from "../bestiary";
-import type { Situation } from "../wheelingStroke";
+import { lungeStance } from "../slashSteps";
+import { directionalAttack, type Situation } from "../wheelingStroke";
 import { centipedeAimPoint } from "./centipede";
 import { chimeraAimPoint } from "./chimeraWounds";
 import { bossesSeen } from "./companionSenses";
@@ -26,11 +27,24 @@ const contactIn = .6, cone = .45, farthest = 6;
 const hideToMiddle = .6;
 // A strike at a target above this meets it from below.
 const overhead = 2.3, shoulderHigh = 1.5;
+// The straight strikes only meet what is on their line. Nobody else may stand
+// this near the target, or a wide cut has more to give.
+const elbowRoom = 1.7;
+// How far the point gets from the spot, and the most that a lunge adds to it.
+const pointReach = 3.3, longestLunge = 1.5;
+// He brings the sword straight down on anyone no taller than himself.
+const ownHeight = 1.8;
 // How long a boss stays open once its attack is over.
 const openSeconds = 1.1;
 
 // How tall an enemy stands, whatever it is doing at the moment.
 const tall = (e: Entity) => 1.7 * bestiary[Enemy.form[e]].size;
+
+function aloneAt(spot: { x: number; z: number }, who?: Entity) {
+  for (const e of living.enemies)
+    if (e !== who && Math.hypot(Position.x[e] - spot.x, Position.z[e] - spot.z) < elbowRoom) return false;
+  return true;
+}
 
 export function bossAimPoint(from: Vector3, reach: number, within: (point: Vector3) => boolean) {
   return chimeraAimPoint(from, reach, within) ?? centipedeAimPoint(from, reach, within) ?? cyclopsAimPoint(from, reach, within) ?? grizzlyAimPoint(from, reach, within);
@@ -47,15 +61,19 @@ export function exposeBosses(dt: number) {
   }
 }
 
-type Target = { gap: number; height: number; boss: boolean; beside: boolean; open: boolean };
+type Target = { gap: number; height: number; boss: boolean; beside: boolean; open: boolean; alone: boolean };
 function targetOf(f: Entity, toward: number): Target | undefined {
   const at = Position.at(f), dx = -Math.sin(toward), dz = -Math.cos(toward);
   const ahead = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z))) < cone;
-  let target: Target | undefined;
+  let target: Target | undefined, nearest: Entity | undefined;
   for (const e of living.enemies) {
     const p = Position.at(e), gap = Math.hypot(p.x - at.x, p.z - at.z);
-    if (gap < (target?.gap ?? farthest) && ahead(p)) target = { gap, height: tall(e), boss: false, beside: false, open: false };
+    if (gap < (target?.gap ?? farthest) && ahead(p)) {
+      target = { gap, height: tall(e), boss: false, beside: false, open: false, alone: false };
+      nearest = e;
+    }
   }
+  if (target) target.alone = aloneAt(Position.at(nearest!), nearest);
   const bosses = bossesSeen(at);
   if (!bosses.length) return target;
   const part = bossAimPoint(at, farthest, ahead), hide = livingBossBody()?.firstImpact(at, dx * farthest, dz * farthest);
@@ -65,7 +83,7 @@ function targetOf(f: Entity, toward: number): Target | undefined {
   const boss = bosses.reduce((a, b) => Math.hypot(b.x - spot.x, b.z - spot.z) < Math.hypot(a.x - spot.x, a.z - spot.z) ? b : a);
   const round = Math.abs(turnTo(Facing.yaw[boss.body], heading(at.x - boss.x, at.z - boss.z)));
   return { gap, height: part ? part.y - at.y : shoulderHigh, boss: true, beside: round > .9 && round < 2.4,
-    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0 };
+    open: Exposed.has(boss.id) && !Exposed.striking[boss.id] && Exposed.left[boss.id] > 0, alone: aloneAt(spot) };
 }
 const closing = (f: Entity, toward: number) => {
   const velocity = Runner.velocity.at(f);
@@ -78,17 +96,26 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
   if (!Study.answers[arena]) return { situation: "plain", high: false };
   const target = targetOf(f, toward), speed = Runner.velocity.at(f).length();
   const high = !target || target.height > shoulderHigh, gap = target ? gapAtContact(f, toward, target.gap) : Infinity;
+  // Straight ahead, where the usual cut is the falling one.
+  const straight = !!Study.straight[arena] && !!target?.alone && directionalAttack(facing, toward) === "falling";
   const situation: Situation =
     target?.open && gap <= sureReach ? "open"
     : speed > 1 && closing(f, toward) < -.4 * speed ? "yielding"
+    // Running at him makes a stab all the better, so his distance now decides.
+    : straight && target!.gap > sureReach && gap < sureReach + longestStep ? "lone"
     : gap > sureReach && gap < sureReach + longestStep ? "far"
     : Math.abs(turnTo(facing, toward)) > 1 ? "across"
     : target?.beside ? "beside"
     : target?.boss && target.height > overhead ? "raised"
+    : straight && gap <= sureReach && target!.height < ownHeight ? "low"
     : "plain";
   return { situation, high };
 }
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
   return Math.min(longestStep, Math.max(.6, (target ? gapAtContact(f, toward, target.gap) : 0) - sureReach + .4));
+}
+export function lungeNeeded(f: Entity, toward: number) {
+  const target = targetOf(f, toward);
+  return lungeStance + Math.min(longestLunge, Math.max(.3, (target ? gapAtContact(f, toward, target.gap) : 0) - pointReach + .4));
 }
