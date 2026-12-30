@@ -4,3 +4,5 @@ dist/
 dist-qa/
 server/target/
 public/encyclopedia/
+__pycache__/
+*.pyc
