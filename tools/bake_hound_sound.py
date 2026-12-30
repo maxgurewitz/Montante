@@ -17,9 +17,10 @@ rate, size, hop = 32000, 1024, 64
 window = np.hanning(size + 1)[:-1]
 # What it is, where it starts and ends in the video, and at what other pitches
 # and lengths it is made once more.
+# What sounds like a bark at 52.40 is a cough.
 sounds = [
     ("bark", 11.00, 11.48, [(.93, 1.0)]), ("bark", 11.69, 12.27, [(.93, .95)]), ("bark", 12.87, 13.25, []),
-    ("bark", 18.30, 18.90, [(.90, 1.08)]), ("bark", 20.17, 20.74, []), ("bark", 52.40, 52.88, []),
+    ("bark", 18.30, 18.90, [(.90, 1.08)]), ("bark", 20.17, 20.74, []),
     ("yap", 17.42, 17.74, [(1.12, .95)]), ("yap", 23.00, 23.35, [(1.12, .90)]), ("yap", 27.05, 27.46, [(1.14, .92)]),
     ("boof", 14.86, 15.07, [(1.10, .95)]), ("boof", 29.81, 30.03, [(.92, 1.05)]),
     ("growl", 54.88, 55.50, [(.92, 1.15)]), ("growl", 55.78, 56.40, [(1.07, 1.1)]),
