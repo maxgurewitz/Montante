@@ -7,11 +7,32 @@ import { groundY } from "./world";
 const columns = 5, rows = 8, step = 1 / 120;
 const { clamp, lerp, smoothstep } = T.MathUtils;
 
+// Which way each patch between four points faces when it hangs at rest: out
+// from the body or in, seen from the line down the middle of it.
+const patches = (columns - 1) * (rows - 2);
+function facings(points: readonly T.Vector3[], out: number[]) {
+  for (let k = 0; k < patches; k++) {
+    const i = columns + k + Math.floor(k / (columns - 1));
+    const a = points[i], b = points[i + 1], c = points[i + columns], d = points[i + columns + 1];
+    normal.subVectors(d, a).cross(edge.subVectors(c, b)).normalize();
+    out[k] = normal.dot(edge.copy(a).add(b).add(c).add(d).setY(0).normalize());
+  }
+  return out;
+}
+const normal = new T.Vector3(), edge = new T.Vector3();
+
 // How the riding cape hangs. It is sewn to the collar along its top row, rests
 // on the left shoulder and slides off the arm as that rises.
 export class CapeHang implements Drape {
   private readonly grid = new ClothGrid(columns, rows, capeLine);
   readonly bones = this.grid.bones;
+  // Where every point would hang if he stood still, and how each patch faces there.
+  private readonly ties = this.grid.rest.map(() => new T.Vector3());
+  private readonly outward = facings(this.grid.rest, []).map(Math.sign);
+  private readonly faces: number[] = [];
+  private readonly local = this.grid.rest.map(() => new T.Vector3());
+  // How far the cloth has been drawn in, because it had turned inside out.
+  private drawn = 0;
   private clock = NaN;
   private remainder = 0;
   private readonly anchor = new T.Vector3();
@@ -44,6 +65,17 @@ export class CapeHang implements Drape {
     away.setLength(r - gap);
     p.add(away);
   }
+  // The links between the points are as content with a cape that is inside out,
+  // so somebody has to look.
+  private insideOut() {
+    const { local, faces, outward, inverse } = this;
+    this.grid.pos.forEach((p, i) => local[i].copy(p).applyMatrix4(inverse));
+    facings(local, faces);
+    let wrong = 0;
+    for (let k = 0; k < patches; k++) if (faces[k] * outward[k] < -.2) wrong++;
+    // A single turned corner rights itself. Once it's being drawn in, all of it has to be right.
+    return wrong > (this.drawn ? 0 : 1);
+  }
   update(time: number, run = 0, _glide = 0, roll = 0) {
     const { grid, node, anchor, lastAnchor, inverse } = this;
     node.updateWorldMatrix(true, false);
@@ -53,20 +85,24 @@ export class CapeHang implements Drape {
     this.clock = time;
     if (!(dt >= 0 && dt <= .2) || time === 0 || anchor.distanceToSquared(lastAnchor) > 4) {
       grid.reset(node.matrixWorld);
-      this.remainder = 0;
+      this.remainder = this.drawn = 0;
       // Let it settle onto the arms before anybody sees it.
       this.fall(90, 0, 0);
     } else {
       this.remainder += dt;
       const steps = Math.floor(this.remainder / step);
       this.remainder -= steps * step;
+      // The longer it is the wrong way round, the closer it's drawn to where it
+      // belongs, and then it's let out again.
+      this.drawn = clamp(this.drawn + (!roll && this.insideOut() ? dt / .25 : -dt / .5), 0, 1);
       this.fall(steps, run, roll);
     }
     lastAnchor.copy(anchor);
     grid.updateBones(inverse);
   }
   private fall(steps: number, run: number, roll: number) {
-    const { grid, node, inverse, scratch, velocity, aside, shoulder, elbow, wrist, waist, neck, legs } = this, { pos, prev, rest } = grid;
+    const { grid, node, inverse, scratch, velocity, aside, shoulder, elbow, wrist, waist, neck, legs, ties } = this, { pos, prev, rest } = grid;
+    ties.forEach((tie, i) => tie.copy(rest[i]).applyMatrix4(node.matrixWorld));
     this.arm.getWorldPosition(shoulder);
     this.forearm.getWorldPosition(elbow);
     this.forearm.localToWorld(wrist.set(0, -.27, 0));
@@ -113,6 +149,10 @@ export class CapeHang implements Drape {
             const least = .098 + .030 * smoothstep(-local.y, .05, .4);
             if (over && local.z < least) p.copy(local.setZ(lerp(local.z, least, over))).applyMatrix4(node.matrixWorld);
           }
+          // No point strays farther than this from where it belongs, or the hem would
+          // go round him in a quick turn and stay there.
+          const most = lerp(.05 + .45 * lower, .02, this.drawn) + 2 * wrap, far = p.distanceTo(ties[i]);
+          if (far > most) p.lerp(ties[i], 1 - most / far);
           // Lying on the ground, its folds need room as well.
           p.y = Math.max(p.y, groundY + .035 + .055 * smoothstep(lower, 0, .4));
           // A limb moves the cloth aside, but doesn't throw it.
