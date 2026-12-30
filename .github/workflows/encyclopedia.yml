@@ -22,7 +22,7 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      stale: ${{ steps.stale.outputs.ids }}
+      stale: ${{ steps.stale.outputs.shares }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -35,18 +35,19 @@ jobs:
           key: encyclopedia-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: encyclopedia-
       - id: stale
-        run: echo "ids=$(node tools/encyclopedia/source.mjs)" >> "$GITHUB_OUTPUT"
+        run: echo "shares=$(node tools/encyclopedia/source.mjs)" >> "$GITHUB_OUTPUT"
 
   film:
     needs: plan
     if: needs.plan.outputs.stale != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Of GitHub's machines, only a Mac has a graphics card. It films about eighty
+    # times faster. Five may run at once, so this leaves one free.
+    runs-on: macos-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: 8
       matrix:
-        id: ${{ fromJSON(needs.plan.outputs.stale) }}
+        ids: ${{ fromJSON(needs.plan.outputs.stale) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -55,14 +56,16 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+      - run: brew install --quiet ffmpeg
       # Chrome is already on this machine.
-      - run: node tools/encyclopedia/record.mjs --out clips "$ID"
+      - run: node tools/encyclopedia/record.mjs --out clips $IDS
         env:
-          ID: ${{ matrix.id }}
+          IDS: ${{ matrix.ids }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # The good takes count even if another one failed.
+        if: ${{ !cancelled() }}
         with:
-          name: clip-${{ matrix.id }}
+          name: clip-${{ strategy.job-index }}
           path: clips
           if-no-files-found: error
           retention-days: 3

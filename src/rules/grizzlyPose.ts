@@ -27,7 +27,7 @@ export interface Posture extends Partial<Record<Dial, number>> {
   rate?: number; pawRate?: number;
 }
 export const resting: Record<Dial, number> = { rise: 0, crouch: .02, surge: 0, sway: 0, pitch: 0, roll: 0, chestPitch: 0, chestYaw: 0, neckPitch: .10, neckYaw: 0,
-  headPitch: -.16, headYaw: 0, headRoll: 0, jaw: .10 };
+  headPitch: -.16, headYaw: 0, headRoll: 0, jaw: .10, swipe: 0 };
 export function holdGrizzly(posture: Posture, dt: number) {
   const { rate = 7, pawRate = rate * 1.6, paws } = posture, share = dt ? -Math.expm1(-rate * dt) : 1, quick = dt ? -Math.expm1(-pawRate * dt) : 1;
   const { dial, reach, paw } = GrizzlyPose;
@@ -110,7 +110,7 @@ export function leapGrizzly() {
 }
 
 // ---- The skeleton
-const target = v(), pole = v(), swing = v(), flat = new Quaternion(), above = new Quaternion(), tilt = new Quaternion(), right = v(1, 0, 0);
+const target = v(), pole = v(), arm = v(), trail = v(), swing = v(), flat = new Quaternion(), above = new Quaternion(), tilt = new Quaternion(), right = v(1, 0, 0);
 export function poseGrizzly() {
   const { bones, parts: { root, pelvis, chest, neck, head, jaw, legs, fingers } } = grizzlyRig(), { reach, paw } = GrizzlyPose;
   bones.rest();
@@ -147,16 +147,26 @@ export function poseGrizzly() {
     if (free) target.lerp(root.localToWorld(swing.copy(paw.at(k))), free);
     // Elbows bend back, or down once it stands on two legs, and knees forward.
     pole.set(side * (rear ? .22 : .30), rear ? .15 : -.9 * max(rise, free * .4), rear ? -1 : 1 - .7 * rise);
-    pole.applyQuaternion(root.quaternion).applyQuaternion(hold.getWorldQuaternion(above).invert());
+    pole.applyQuaternion(root.quaternion);
+    const swipe = free * dial("swipe");
+    if (swipe) {
+      // In a swipe the elbow trails outside the arc, and the claws lead.
+      arm.copy(target).sub(hold.localToWorld(swing.copy(upper.position)));
+      trail.set(-arm.z, 0, arm.x).multiplyScalar(side).normalize().setY(-.35);
+      pole.normalize().lerp(trail, swipe);
+    }
+    pole.applyQuaternion(hold.getWorldQuaternion(above).invert());
     reachWith(leg, hold.worldToLocal(target), pole.normalize());
+    if (swipe) lower.quaternion.multiply(tilt.setFromAxisAngle(up, side * swipe * Math.PI / 2));
     upper.updateWorldMatrix(false, true);
     // The sole lies flat, and claws that reach out follow the arm.
     flat.setFromAxisAngle(up, Facing.yaw[grizzly] - side * .10).multiply(tilt.setFromAxisAngle(right, -roll));
     foot.quaternion.copy(lower.getWorldQuaternion(above).invert()).multiply(flat);
-    if (free) foot.quaternion.slerp(tilt.setFromAxisAngle(right, -.95), free);
+    if (free) foot.quaternion.slerp(tilt.setFromAxisAngle(right, -.95 - .35 * dial("swipe")), free);
+    if (swipe) foot.quaternion.premultiply(tilt.setFromAxisAngle(up, side * swipe * Math.PI / 2));
     // Hands hang half closed, and spread to seize. On the ground the fingers
     // push off last.
-    if (i < 2) fingers[i].rotation.x = lerp(.35 * roll, lerp(-.75, .30, clamp((dial("jaw") - .25) / .25, 0, 1)), free);
+    if (i < 2) fingers[i].rotation.x = lerp(.35 * roll, lerp(lerp(-.75, .30, clamp((dial("jaw") - .25) / .25, 0, 1)), -.38, dial("swipe")), free);
   }
   placeJoints(bones);
 }

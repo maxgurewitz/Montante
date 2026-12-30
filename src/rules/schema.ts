@@ -450,18 +450,21 @@ export const GrizzlyMind = component("GrizzlyMind", group({
   // The spot that an attack is meant for, which stays put near the end of the
   // tell. `again` is the other paw following the first.
   aim: vec3(), from: vec3(), aimYaw: num(), lead: sign(), side: sign(), again: flag(), hit: flag(), partnerHit: flag(),
-  bites: tiny(), last: maybeName(...grizzlyAttacks), mauledAt: num(-Infinity), voiceAt: num(-Infinity), keenedAt: num(-Infinity),
+  mauledAt: num(-Infinity),
+  // When it last did each of the things it does.
+  usedAt: fixed(num(-Infinity), grizzlyAttacks.length),
   // When it next has something to say, and how much it has said of each kind.
   speaksAt: num(), said: fixed(tiny(), moments.length),
-  chargedAt: num(-Infinity), pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
+  pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
 }), grizzlies);
 export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag() }), grizzlies);
 // Whoever it has between its teeth.
 export const Mauling = component("Mauling", group({ who: entity(), presses: tiny(), hurt: num(), whips: tiny() }), grizzlies);
 // How it holds itself. The skeleton follows from this, the legs, and where it
-// stands. `reach` is the share of a leg that swings freely towards `paw`.
+// stands. `reach` is the share of a leg that swings freely towards `paw`, and
+// `swipe` turns its palm to face the way it swings.
 export const grizzlyDials = ["rise", "crouch", "surge", "sway", "pitch", "roll", "chestPitch", "chestYaw", "neckPitch", "neckYaw",
-  "headPitch", "headYaw", "headRoll", "jaw"] as const;
+  "headPitch", "headYaw", "headRoll", "jaw", "swipe"] as const;
 export const GrizzlyPose = component("GrizzlyPose", group({
   dial: fixed(num(), grizzlyDials.length), reach: fixed(num(), 4), paw: fixed(vec3(), 4),
   // The last blow, and how it shook the body.

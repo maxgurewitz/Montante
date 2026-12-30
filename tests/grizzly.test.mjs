@@ -37,7 +37,6 @@ function provoke(attack, distance, stage = 0) {
   r.GrizzlyMind.stage[g] = stage;
   for (const field of ["hit", "partnerHit", "again", "warned"]) r.GrizzlyMind[field][g] = 0;
   r.GrizzlyMind.attack.set(g, attack);
-  r.GrizzlyMind.last.set(g, attack);
   r.GrizzlyMind.heard.at(g).copy(prey);
   r.GrizzlyMind.aim.at(g).copy(prey);
   r.GrizzlyMind.from.at(g).copy(at);
@@ -84,7 +83,7 @@ test("somebody who stands still is lost to it until it catches their scent", () 
   assert.ok(play(1, [running(1, 0)], () => mind("quiet") === 0), "and running is loud");
 });
 
-for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["slam", 6, 1], ["voice", 12, 1], ["keen", 9, 2]])
+for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["slam", 6, 0], ["voice", 12, 0], ["keen", 9, 0]])
   test(`the ${attack} warns, and then hurts whoever stays`, () => {
     lay();
     enter();
@@ -99,6 +98,44 @@ for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["sl
     assert.ok(r.healthOf(r.fighterAt(0)) < before, "it lands");
     if (attack === "slam") assert.equal(cues("grizzlyQuake").length, 1);
   });
+
+test("unhurt, it uses all six of its attacks, and does two others before it repeats one", () => {
+  for (const seed of [5, 6, 7]) {
+    lay({ seed });
+    enter();
+    let t = 0;
+    play(75, [() => { r.Health.left[r.fighterAt(0)] = 100; t++; return { ...r.idle(), x: .5 * Math.cos(t / 90), z: .5 * Math.sin(t / 90) }; }]);
+    // The second swipe of a pair has a warning of its own.
+    const used = cues("grizzlyAttack").filter(cue => cue.args[1] === "windup").map(cue => cue.args[0]).filter((attack, i, all) => attack !== "rake" || all[i - 1] !== "rake");
+    assert.equal(r.grizzlyHealth(), r.grizzlyMaximum());
+    assert.deepEqual([...new Set(used)].sort(), ["bite", "charge", "keen", "rake", "slam", "voice"], used.join());
+    used.forEach((attack, i) => assert.ok(!used.slice(Math.max(0, i - 2), i).includes(attack), used.join()));
+  }
+});
+
+test("in a swipe the claws lead and the elbow trails", () => {
+  for (const lead of [-1, 1]) {
+    lay();
+    enter();
+    provoke("rake", 9);
+    r.GrizzlyMind.lead[r.grizzly] = lead;
+    assert.ok(play(3, [], () => state() === "strike"));
+    const { root, legs } = r.grizzlyRig().parts, { upper, lower, paw } = legs[lead < 0 ? 0 : 1];
+    const at = joint => root.worldToLocal(joint.getWorldPosition(root.position.clone()));
+    let widest = 0, last;
+    while (state() === "strike") {
+      play(1 / 60);
+      const hand = at(paw), elbow = at(lower);
+      widest = Math.max(widest, lead * hand.x);
+      // How far each is still out to the side, seen from the shoulder.
+      const from = at(upper), out = p => Math.atan2(lead * (p.x - from.x), from.z - p.z);
+      assert.ok(out(hand) < out(elbow), `hand ${out(hand)}, elbow ${out(elbow)}`);
+      last = hand;
+    }
+    assert.ok(widest > .9, `it reaches out ${widest}`);
+    assert.ok(lead * last.x < 0, `and crosses to ${last.x}`);
+  }
+});
 
 test("the bite lifts them in its teeth, shakes them and slams them down", () => {
   lay();

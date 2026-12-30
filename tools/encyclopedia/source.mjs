@@ -8,10 +8,8 @@ const root = resolve(import.meta.dirname, "../..");
 // Vite serves it, and copies it into a build. Git leaves it alone.
 export const clipFolder = resolve(root, "public/encyclopedia");
 
-export function sceneIds() {
-  const text = readFileSync(resolve(root, "src/encyclopedia/entries.ts"), "utf8");
-  return [...text.matchAll(/\{ id: "([a-z-]+)", kind:/g)].map(([, id]) => id);
-}
+// Each scene begins with its name, two spaces in.
+export const sceneIds = () => [...readFileSync(resolve(root, "tools/encyclopedia/scenes.ts"), "utf8").matchAll(/^  "?([a-z-]+)"?: \{$/gm)].map(([, id]) => id);
 
 // Everything that a recording could show. The page around it, the words and the
 // music can change without a new take.
@@ -35,5 +33,9 @@ export function staleIds(folder = clipFolder) {
   });
 }
 
-// "node tools/encyclopedia/source.mjs [DIR]" lists them for the workflow.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) console.log(JSON.stringify(staleIds(process.argv[2] && resolve(process.argv[2]))));
+// "node tools/encyclopedia/source.mjs" shares them out between four machines.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const shares = [[], [], [], []];
+  staleIds().forEach((id, i) => shares[i % shares.length].push(id));
+  console.log(JSON.stringify(shares.filter(share => share.length).map(share => share.join(" "))));
+}
