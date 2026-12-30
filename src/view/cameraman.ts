@@ -153,6 +153,7 @@ export class Cameraman implements Eyes {
     const shakeX = Math.sin(clock * 43) * shake, shakeY = Math.cos(clock * 56) * shake;
     if (opponent) {
       this.yaw = this.bossCamera.follow(camera, target, at, opponent, sprint, shakeX, shakeY, dt);
+      this.tremble();
       return;
     }
     const { yaw } = this, cos = Math.cos(yaw), sin = Math.sin(yaw), { height, back, aim, lead } = gameplayFrame;
@@ -176,6 +177,16 @@ export class Cameraman implements Eyes {
       at.z + pair.z - ahead * cos + running * velocity.y);
     target.lerp(desired, -Math.expm1(-dt * aimRate));
     camera.lookAt(target);
+  }
+  // The camera glides over anything as quick as a tremor, so a heavy one turns
+  // it by hand. It is aimed afresh every frame, so nothing adds up.
+  private tremble() {
+    const { camera, quake, clock } = this.stage;
+    if (!quake) return;
+    const much = .025 * quake * quake * (reducedMotion.matches ? .2 : 1);
+    camera.rotateX(much * (Math.sin(clock * 71) + .5 * Math.sin(clock * 113 + 1)));
+    camera.rotateY(.6 * much * (Math.sin(clock * 83 + 2) + .5 * Math.sin(clock * 127)));
+    camera.rotateZ(.5 * much * Math.sin(clock * 59 + 4));
   }
   // Favor the local fighter and back away until the partner fits as well.
   private framePair({ at, partner }: Subject, sin: number, cos: number, dt: number) {

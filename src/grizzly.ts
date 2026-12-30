@@ -60,6 +60,7 @@ export class Grizzly {
         } else {
           hides.push([node, mesh]);
           defines.LIVING_FAT = mostPads;
+          defines.FLAT_DEPTH = 1;
           Object.assign(uniforms, { creaturePlate: plate, furLag: { value: v() }, coatOffset: { value: rest[nodes.length].clone() },
           coatGroom: { value: /upper|lower|paw|fingers/.test(name) ? new T.Vector2(.2, .98) : new T.Vector2(.80, .60) } });
         }

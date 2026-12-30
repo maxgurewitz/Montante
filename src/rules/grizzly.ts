@@ -16,7 +16,7 @@ import { blowIn, strikeHero } from "./hits";
 import { nearest } from "./hunt";
 import { giveLuck, roll } from "./luck";
 import { posed } from "./posing";
-import { arena, BossStory, Drawing, Facing, Gait, grizzly, type grizzlyAttacks, GrizzlyDying, GrizzlyEntrance, GrizzlyLegs, GrizzlyMind,
+import { arena, BossStory, Drawing, Facing, Gait, grizzly, grizzlyAttacks, GrizzlyDying, GrizzlyEntrance, GrizzlyLegs, GrizzlyMind,
   GrizzlyPose, Knocked, Leaping, living, Mauling, Position, Run, Runner, seatOf, Wave, Whirling } from "./schema";
 import { now } from "./time";
 import { finishBossEncounter } from "./waves";
@@ -212,31 +212,31 @@ function listen(dt: number) {
 }
 
 // ---- Deciding
+// Everything it can do, it can do at any time. These only say from where.
+const within: Record<GrizzlyAttack, (distance: number, facing: number) => boolean> = {
+  rake: (distance, facing) => distance < 8 && facing > .72,
+  bite: (distance, facing) => distance < 9.5 && facing > .72 && now - Mind.mauledAt[g] > 12,
+  slam: (distance, facing) => distance < 9.5 && facing > .72,
+  charge: (distance, facing) => distance > 5 && distance < 22 && facing > .95,
+  voice: distance => distance > 4.5 && distance < 20,
+  keen: (distance, facing) => distance < 12 && facing > .8,
+};
+// It never does the same thing twice until two others have come between, and
+// leans towards what it hasn't done for longest.
 function choose(distance: number, facing: number): GrizzlyAttack | undefined {
-  const stage = Mind.stage[g], last = Mind.last.of(g), age = (since: number) => now - since;
-  if (stage === 2 && distance < 13 && facing > .8 && age(Mind.keenedAt[g]) > 13) return "keen";
-  if (stage > 0 && distance > 6 && distance < 20 && age(Mind.voiceAt[g]) > 17) return "voice";
-  if (distance > 11 && distance < 22 && facing > .95 && age(Mind.chargedAt[g]) > 6) return "charge";
-  if (distance > 9.5 || facing < .72) return;
-  const bites = Mind.bites[g] < 2 && age(Mind.mauledAt[g]) > 12;
-  const choices: GrizzlyAttack[] = [...(bites ? ["bite", "bite"] as const : []), ...(distance < 8 ? ["rake"] as const : []),
-    ...(stage > 0 && last !== "slam" ? ["slam"] as const : [])];
-  return choices[Math.floor(roll(g) * choices.length)];
+  const usedAt = (attack: GrizzlyAttack) => Mind.usedAt[g * grizzlyAttacks.length + grizzlyAttacks.indexOf(attack)];
+  const oldest = [...grizzlyAttacks].sort((a, b) => usedAt(a) < usedAt(b) ? -1 : usedAt(a) > usedAt(b) ? 1 : 0);
+  const ready = oldest.filter((attack, i) => within[attack](distance, facing) && (i < 4 || usedAt(attack) === -Infinity));
+  return ready[Math.floor(roll(g) * min(2, ready.length))];
 }
 function commit(attack: GrizzlyAttack) {
   Mind.attack.set(g, attack);
-  Mind.last.set(g, attack);
-  Mind.bites[g] = attack === "bite" ? Mind.bites[g] + 1 : 0;
+  Mind.usedAt[g * grizzlyAttacks.length + grizzlyAttacks.indexOf(attack)] = now;
   Mind.hit[g] = Mind.partnerHit[g] = Mind.again[g] = Mind.warned[g] = 0;
   Mind.lead[g] = attack === "rake" ? -Mind.lead[g] : Mind.lead[g];
   Mind.aim.at(g).copy(Mind.heard.at(g));
   Mind.from.at(g).copy(Position.at(g));
-  if (attack === "charge") Mind.chargedAt[g] = now;
-  if (attack === "keen") Mind.keenedAt[g] = now;
-  if (attack === "voice") {
-    Mind.voiceAt[g] = now;
-    Mind.side[g] = roll(g) < .5 ? -1 : 1;
-  }
+  if (attack === "voice") Mind.side[g] = roll(g) < .5 ? -1 : 1;
   begin("wind");
 }
 
@@ -336,8 +336,9 @@ function wind(dt: number): Posture {
   if (k < aimed) turnTowards(yawTo(aim), 2.4, dt);
   if (t >= seconds) release();
   switch (attack) {
-    case "rake": return between(t, [[0, {}], [.55 * seconds, { crouch: .05, sway: -.05 * lead, chestYaw: -.30 * lead, roll: .08 * lead, neckYaw: .30 * lead, jaw: .30 }, ...raised(lead, .56, .95, -.62)],
-      [seconds, { crouch: .07, surge: .07, sway: -.07 * lead, chestYaw: -.42 * lead, chestPitch: .10, roll: .13 * lead, neckYaw: .36 * lead, jaw: .42 }, ...raised(lead, .66, 1.20, -.52)]], 10);
+    // One arm goes far out and back, and the weight follows it.
+    case "rake": return { ...between(t, [[0, {}], [.5 * seconds, { crouch: .07, sway: .05 * lead, chestYaw: -.34 * lead, roll: -.08 * lead, neckYaw: .34 * lead, jaw: .30, swipe: 1 }],
+      [seconds, { crouch: .10, surge: .08, sway: .09 * lead, chestYaw: -.58 * lead, chestPitch: .08, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .42, swipe: 1 }]], 10), paws: swung(lead, lerp(.9, 1.95, ease(k, .1, .9)), lerp(.55, 1.22, ease(k, 0, .7)), lerp(.66, .84, ease(k, .3, 1))) };
     case "bite": return between(t, [[0, {}], [.5 * seconds, { crouch: .10, surge: .14, neckPitch: .10, headPitch: -.10, jaw: .28 }],
       [seconds, { crouch: .15, surge: .22, pitch: -.05, neckPitch: .34, headPitch: -.16, headRoll: .16 * lead, jaw: .95 }]], 9);
     case "charge": {
@@ -351,7 +352,12 @@ function wind(dt: number): Posture {
     case "keen": return between(t, [[0, {}], [.6, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .04 }], [seconds, { crouch: .03, surge: .10, chestPitch: .12, neckPitch: .58, headPitch: .22, jaw: .35 }]], 7);
   }
 }
-const raised = (lead: number, x: number, y: number, z: number) => lead < 0 ? [v(-x, y, z)] as const : [undefined, v(x, y, z)] as const;
+// A hand at the end of an arm that swings about its shoulder, `out` radians to
+// its own side of straight ahead.
+const swung = (lead: number, out: number, height: number, length: number) => {
+  const hand = v(lead * (.265 + sin(out) * length), height, -.42 - cos(out) * length);
+  return lead < 0 ? [hand] : [undefined, hand];
+};
 
 // It slips round behind its prey while the voice calls from the other side.
 const voiceArc = 2.5;
@@ -386,8 +392,9 @@ function strike(dt: number): Posture {
   switch (attack) {
     case "rake":
       lunge(lungeOf(5, 2.8));
-      posture = between(t, [[0, { chestYaw: -.42 * lead, sway: -.07 * lead, jaw: .5 }, ...raised(lead, .66, 1.20, -.55)], [.5 * seconds, { surge: -.12, chestYaw: .10 * lead, crouch: .06, jaw: .6 }, ...raised(lead, .16, .86, -1.24)],
-        [seconds, { surge: -.18, sway: .06 * lead, chestYaw: .48 * lead, roll: -.10 * lead, crouch: .10, neckYaw: -.2 * lead, jaw: .4 }, ...raised(lead, -.46, .44, -.92)]], 30);
+      // The hand goes round in a wide arc, from behind the shoulder down across the chest.
+      posture = { ...between(t, [[0, { chestYaw: -.58 * lead, sway: .09 * lead, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .5, swipe: 1 }], [.55 * seconds, { surge: -.12, chestYaw: .06 * lead, crouch: .08, jaw: .7, swipe: 1 }],
+        [seconds, { surge: -.18, sway: -.07 * lead, chestYaw: .56 * lead, roll: .12 * lead, crouch: .13, neckYaw: -.3 * lead, jaw: .4, swipe: 1 }]], 30), paws: swung(lead, lerp(1.95, -.72, ease(k, 0, 1)), lerp(1.22, .34, ease(k, 0, .75)), .89) };
       break;
     case "bite":
       lunge(lungeOf(5.8, 3.8));
@@ -461,7 +468,7 @@ function rest(dt: number): Posture {
     case "slam": return between(t, [[0, { crouch: .18, surge: -.08, neckPitch: -.44, jaw: .5 }], [up, { crouch: .15 + heave, neckPitch: -.38, jaw: .42 }], [seconds, {}]], 9);
     case "charge": case "voice": return between(t, [[0, { crouch: .16, pitch: -.12, neckPitch: -.28, jaw: .5 }], [up, { crouch: .10 + heave, neckPitch: -.30, jaw: .45 }], [seconds, {}]], 8);
     case "keen": return between(t, [[0, { neckPitch: .1, jaw: .7 }], [up * .5, { crouch: .15 + heave, neckPitch: -.55, headPitch: -.25, jaw: .35 }], [up, { crouch: .13 + heave, neckPitch: -.5, headPitch: -.2, jaw: .35 }], [seconds, {}]], 6);
-    default: return between(t, [[0, { sway: .06 * lead, chestYaw: .40 * lead, crouch: .10, jaw: .35 }], [up, { crouch: .08 + heave, neckPitch: -.2, chestYaw: .1 * lead, jaw: .4 }], [seconds, {}]], 8);
+    default: return between(t, [[0, { sway: -.06 * lead, chestYaw: .46 * lead, roll: .08 * lead, crouch: .12, jaw: .35, swipe: 1 }, ...swung(lead, -.72, .28, .89)], [.16, { sway: -.05 * lead, chestYaw: .42 * lead, crouch: .12, jaw: .35, swipe: 1 }, ...swung(lead, -.66, .12, .89)], [up, { crouch: .08 + heave, neckPitch: -.2, chestYaw: .1 * lead, jaw: .4 }], [seconds, {}]], 8);
   }
 }
 // Knocked silly, by an oak or by a blow to the throat.
@@ -537,7 +544,6 @@ function bite(f: Entity) {
   strikeHero(f, g, 6 * Mind.strength[g], Position.at(g), Facing.yaw[g], { strength: 1, direction: new Vector2(-sin(Facing.yaw[g]), -cos(Facing.yaw[g])), weight: caughtBy });
   Mauling.add(g, { who: f });
   Mind.mauledAt[g] = now;
-  Mind.bites[g] = 0;
   Mind.pace[g] = 0;
   begin("maul");
   fx.grizzlyMaul(f, "caught", jawPoint());

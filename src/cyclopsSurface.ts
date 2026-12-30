@@ -11,6 +11,10 @@ export const cyclopsFinish = { hide: .92, cloth: .62, horn: .3, bone: .4 } as co
 // The relief of elephant skin, one tile that repeats. Red and green are how it
 // slopes, and blue is how open it lies. tools/bake_cyclops_hide.py makes it.
 let relief: IUniform<Texture> | undefined;
+// Settles once the relief has come, or can't. Without it he is smooth.
+let arrived: () => void;
+export const hideReady = new Promise<void>(done => { arrived = done; });
+export const hideTexture = () => relief?.value;
 export function hideUniforms() {
   if (!relief) {
     const flat = new DataTexture(new Uint8Array([128, 128, 215, 255]), 1, 1);
@@ -22,7 +26,8 @@ export function hideUniforms() {
       full.anisotropy = 8;
       uniform.value = full;
       flat.dispose();
-    });
+      arrived();
+    }, undefined, () => arrived());
   }
   return { hideRelief: relief, hornStudy: enemyAtlas("./chimera-hide.webp") };
 }

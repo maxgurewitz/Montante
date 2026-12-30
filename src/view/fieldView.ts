@@ -72,6 +72,7 @@ export class FieldView {
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
   private spareElder?: Centipede;
+  private standIn?: Giant;
   readonly lionWake = new ChimeraWake();
   private readonly cry = new T.Vector3();
   private readonly point = new T.Vector3();
@@ -88,6 +89,9 @@ export class FieldView {
   get cyclopsRig() { return this.giant?.rig; }
   get boss(): Chimera | Centipede | Giant | Grizzly | undefined { return this.elder?.rig ?? this.giant?.rig ?? this.lion?.rig ?? this.grizzly?.rig; }
   prepareLion() { return this.spareLion ??= new Chimera(); }
+  // Another of him, that is never on the field. It is drawn once while the game
+  // loads, and holds on to every program that he needs.
+  prepareGiant() { return this.standIn ??= new Giant(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
   // ---- Taking poses from the rules
@@ -604,6 +608,8 @@ export class FieldView {
     if (kind === "oak") { sound.wood(at, true); sound.bodyImpact(at, 1); return; }
     if (kind === "skid") { sound.bodyImpact(at, .6); return; }
     dirt.slam(at, kind === "fall" ? 2.4 : 3.2);
+    const near = 1 - .65 * T.MathUtils.smoothstep(at.distanceTo(stage.ears), 5, 26);
+    stage.quakeBy({ landing: 1, fists: .85, fall: .6 }[kind] * near);
     footprints.divot(at, clock, kind === "fists" ? 1.5 : 1.9);
     stage.dent(at, kind === "fall" ? 2 : 1.4, 1);
     stage.press(at, 0, 0, radius * .6, 1.6);

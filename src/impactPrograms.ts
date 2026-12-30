@@ -47,7 +47,7 @@ export class ImpactPrograms {
     const source = surface.material as T.ShaderMaterial, material = source.clone();
     material.uniforms = {...source.uniforms};
     dress(material);
-    const key = JSON.stringify(material.defines);
+    const key = JSON.stringify(material.defines) + material.side;
     if (this.shaders.has(key)) { material.dispose(); return; }
     const mesh = new T.Mesh(surface.geometry,material);
     this.shaders.set(key,mesh);
