@@ -10,7 +10,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false };
+const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false, petted: false };
 function dog() {
   const heard = [], acts = [];
   let seed = 7, time = 0, before;
@@ -73,6 +73,17 @@ test("it shakes itself dry once after a swim, and drops everything to follow", (
   it.live(1, { speed: 2 });
   assert.equal(it.mood.pose.act, undefined);
   assert.equal(it.heard.slice(heard).filter(h => h.noise === "yawn").length, 0);
+});
+
+test("it sits still and happy under a hand, and never lies down on them", () => {
+  const it = dog();
+  it.live(4, {});
+  it.mood.play("yawn");
+  const done = it.acts.length;
+  it.live(20, { state: "pet", petted: true });
+  assert.ok(it.acts.length <= done + 1 && it.mood.pose.act === undefined);
+  assert.ok(it.mood.pose.joy > .9 && it.mood.pose.lie < .1);
+  assert.ok(it.said("talk") + it.said("grumble") + it.said("groan") >= 4);
 });
 
 test("it looks at its collar, holds still for it and only then jumps for joy", () => {

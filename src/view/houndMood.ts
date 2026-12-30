@@ -11,7 +11,9 @@ export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow:
 export type HoundAct = keyof typeof houndActs;
 
 export interface HoundScene {
-  state: "heel" | "hunt" | "leap" | "come" | "leave";
+  state: "heel" | "hunt" | "leap" | "come" | "leave" | "pet";
+  // Its fighter is down beside it with a hand on its head.
+  petted: boolean;
   // Its fighter kneels in front of it with the collar.
   collaring: boolean;
   speed: number;
@@ -74,11 +76,11 @@ export class HoundMood {
   private stop() { this.act = undefined; this.due.length = 0; }
 
   update(dt: number, scene: HoundScene) {
-    const { pose, last, due } = this, { state, speed, danger, downed, over } = scene, still = speed < .5 && (state === "heel" || state === "come");
+    const { pose, last, due } = this, { state, speed, danger, downed, over } = scene, still = speed < .5 && (state === "heel" || state === "come" || state === "pet");
     for (const [what, left] of this.wait) this.wait.set(what, left - dt);
     if (this.act && (pose.age += dt) > houndActs[this.act]) this.act = undefined;
     // Whatever it was up to, it drops when there is somewhere to be.
-    if (this.act && !still) this.stop();
+    if (this.act && (!still || scene.petted)) this.stop();
     for (let i = due.length; i--;) if ((due[i].in -= dt) <= 0) this.say(due[i].noise, due.splice(i, 1)[0].level);
 
     this.rest = still && !danger ? this.rest + dt : 0;
@@ -109,9 +111,9 @@ export class HoundMood {
     pose.weight = ease(pose.weight, this.act ? 1 : 0, 13);
     pose.sad = ease(pose.sad, over || downed ? 1 : scene.health < 25 && !danger ? .5 : 0, 5);
     pose.alert = ease(pose.alert, this.tension > 0 && state !== "leap" ? 1 : 0, 8);
-    pose.lie = ease(pose.lie, !this.act && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
-    pose.pant = ease(pose.pant, this.winded > 1 && !danger && still ? 1 : 0, 6);
-    pose.joy = ease(pose.joy, this.glee > 0 || scene.collaring ? 1 : 0, 6);
+    pose.lie = ease(pose.lie, !this.act && !scene.petted && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
+    pose.pant = ease(pose.pant, (this.winded > 1 || scene.petted) && !danger && still ? 1 : 0, 6);
+    pose.joy = ease(pose.joy, this.glee > 0 || scene.collaring || scene.petted ? 1 : 0, 6);
     if (pose.weight < .02 && !this.act) pose.act = undefined;
   }
   private fret(over: boolean, still: boolean) {
@@ -120,8 +122,13 @@ export class HoundMood {
     if (over && this.often("howl", 7)) this.play("howl");
     else if (this.often("fret", 2.4)) this.say(this.random() < .8 ? "whine" : "talk", 1);
   }
-  private amuse({ apart, gifts, collaring, state }: HoundScene) {
+  private amuse({ apart, gifts, collaring, petted, state }: HoundScene) {
     const { rest } = this;
+    // Nothing is better than this. It says so now and then.
+    if (petted) {
+      if (this.often("enjoy", 3.2)) this.say(this.random() < .5 ? "talk" : this.random() < .6 ? "grumble" : "groan", .75);
+      return;
+    }
     // It holds still for the collar, after a curious look at it.
     if (collaring) {
       if (state === "come" && !this.asked && rest > .25) { this.asked = true; this.play("tilt"); }

@@ -142,3 +142,36 @@ test("it turns no faster than its feet can carry it round, and only runs where i
   });
   assert.ok(turned > 2.4 && near(f) < 2.6);
 });
+
+test("a fighter who stands about between waves pets the dog, and leaves off as soon as they want to", () => {
+  lay({ fixture: "monkey", study: { alone: true } });
+  const f = r.fighterAt(0), state = () => r.Hound.state.of(f), turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  tick(4);
+  assert.equal(state(), "pet");
+  assert.ok(r.Hound.waited[f] > 1 && near(f) > 1.1 && near(f) < 1.6);
+  // They look at each other.
+  const toDog = Math.atan2(-(r.Hound.at.x[f] - r.Position.x[f]), -(r.Hound.at.z[f] - r.Position.z[f]));
+  assert.ok(Math.abs(turnTo(r.Facing.yaw[f], toDog)) < .25 && Math.abs(turnTo(r.Hound.yaw[f], toDog + Math.PI)) < .25);
+
+  // Nothing holds them there. They set off as fast as anybody without a dog.
+  const off = () => {
+    const from = r.Position.at(f).clone();
+    for (let i = 0; i < 20; i++) { r.advance([{ ...r.idle(), x: 1 }]); if (r.Hound.has(f)) assert.notEqual(state(), "pet"); }
+    return r.Position.at(f).distanceTo(from);
+  };
+  const gone = off();
+  tick(4);
+  assert.equal(state(), "pet");
+  lay({ fixture: "monkey", study: { alone: true }, gifts: [] });
+  tick(4);
+  const free = off();
+  assert.ok(gone > .9 * free, `${gone} ${free}`);
+  lay({ fixture: "monkey", study: { alone: true } });
+  tick(4);
+  assert.equal(state(), "pet");
+
+  // Somebody comes into the picture, and there is no more of it while they live.
+  const at = r.Position.at(f), e = r.addEnemy(0, at.x + 2, at.z - 2);
+  r.Health.left[e] = 1e6;
+  tick(1.5, () => { r.Health.left[f] = 100; assert.notEqual(state(), "pet"); });
+});

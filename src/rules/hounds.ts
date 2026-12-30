@@ -2,7 +2,7 @@ import { Plane, Triangle, Vector2, Vector3 } from "three";
 import { bestiary } from "../bestiary";
 import { chimeraSize } from "../chimeraRig";
 import { blastContact } from "../cinderBombs";
-import { liftOpening, liftRadius } from "../keeperVisit";
+import { liftOpening, liftRadius, liftSelectable } from "../keeperVisit";
 import type { Blow } from "../sever";
 import { bodyOf, isPosed, poseEnemy } from "./bodies";
 import { blastCentipede } from "./centipede";
@@ -13,12 +13,14 @@ import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { grizzlyLives } from "./grizzly";
 import { blastGrizzly } from "./grizzlyWounds";
-import { everyFighter, isStanding, liftOf, nextStrike } from "./fighter";
-import { heading, livingBossBody, turnTo } from "./footing";
+import { everyFighter, isOffBalance, isStanding, liftOf, nextStrike } from "./fighter";
+import { face as turnFighter, heading, livingBossBody, turnTo } from "./footing";
+import { sharingGifts } from "./gifts";
 import { strike } from "./hits";
+import { inView } from "./hunting";
 import { viewOf } from "./input";
-import { arena, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, cyclops, Downed, Enemy, GiftWalk, grizzly, GrizzlyEntrance, Health, Hound, Lift, living, openLifts, PartOf,
-  Position, Run, Runner, seatOf, Wounded } from "./schema";
+import { arena, BombCast, CentipedeEntrance, centipede, chimera, ChimeraEntrance, Crawler, cyclops, Downed, Drawing, Enemy, Facing, Gait, GiftWalk, grizzly, GrizzlyEntrance, Health, Held, Hound, Leaping, Lift, living, openLifts, PartOf,
+  Position, Run, Runner, seatOf, Staggered, Swinging, Whirling, Wounded } from "./schema";
 import { now } from "./time";
 import { wood } from "./wood";
 
@@ -115,7 +117,9 @@ export function stepHounds(dt: number) {
     }
     if (Math.hypot(at.x - master.x, at.z - master.z) > lost) comeFromBehind(f);
     const prey = mayBite(f) && now >= Hound.readyAt[f] - eager ? choosePrey(f) : 0;
-    if (!prey) { Hound.state.set(f, "heel"); heel(f, dt); }
+    Hound.idle[f] = !prey && isIdle(f) && isPeaceful(f) ? Hound.idle[f] + dt : 0;
+    if (Hound.idle[f] > petting.after) pet(f, dt);
+    else if (!prey) { Hound.state.set(f, "heel"); heel(f, dt); }
     else hunt(f, prey, dt);
   }
 }
@@ -225,18 +229,19 @@ function steer(f: Entity, yaw: number, dt: number) {
 // In the air it only has to bring its jaws round.
 const face = (f: Entity, yaw: number, quickness: number, dt: number) => { Hound.yaw[f] += turnTo(Hound.yaw[f], yaw) * -Math.expm1(-dt * quickness); };
 
+const tooClose = .8;
+function makeRoom(f: Entity, x: number, z: number, dt: number) {
+  Hound.velocity.at(f).lerp(wish.set(x, z).multiplyScalar(1.7), -Math.expm1(-dt * 9));
+  Hound.turn[f] = 0;
+  coast(f, dt);
+}
+
 // Close by, but out from under their feet. It sits until they walk off.
 function heel(f: Entity, dt: number) {
   const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
   const moving = Hound.velocity.at(f).length() > .4, near = 1.5;
   // Somebody backs into it. It gets out of the way as it stands.
-  if (distance < .8) {
-    wish.set(dx, dz).multiplyScalar(1.7 / distance);
-    Hound.velocity.at(f).lerp(wish, -Math.expm1(-dt * 9));
-    Hound.turn[f] = 0;
-    coast(f, dt);
-    return;
-  }
+  if (distance < tooClose) { makeRoom(f, dx / distance, dz / distance, dt); return; }
   if (distance > (moving ? near + .15 : 2.5)) {
     const pace = Math.max(houndStats.speed, 1.2 * Runner.velocity.at(f).length());
     run(f, master.x + dx / distance * near, master.z + dz / distance * near, distance > 5 ? pace : Math.min(pace, 2.2 + 1.9 * (distance - near)), dt);
@@ -247,6 +252,49 @@ function heel(f: Entity, dt: number) {
   // It turns its head after them, and gets up and comes round when that won't do.
   const toward = heading(-dx, -dz), off = Math.abs(turnTo(Hound.yaw[f], toward));
   if (off > (Hound.turn[f] ? .1 : 1.25)) steer(f, toward, dt); else Hound.turn[f] = 0;
+}
+
+// ---- A quiet moment
+// With the field empty, a fighter who stands about near their dog goes down to
+// pet it. `waited` counts how long they have been at it, for the screen to pose.
+// Whatever they do next, they are free to do it at once.
+export const petting = { after: .35, from: 2.9, reach: 1.34 };
+const isIdle = (f: Entity) => isStanding(f) && Runner.motion.at(f).lengthSq() === 0 && Runner.velocity.at(f).length() < .15 && !isOffBalance(f) &&
+  !Leaping.has(f) && !Swinging.has(f) && !Staggered.has(f) && !Whirling.has(f) && !Drawing.has(f) && !BombCast.has(f) && !Held.has(f) && !GiftWalk.has(f) && !Gait.special.of(f);
+function isPeaceful(f: Entity) {
+  if (Run.stage.of(arena) !== "playing" || everyFighter().some(each => Downed.has(each))) return false;
+  if (chimeraLives() || cyclopsLives() || grizzlyLives() || living.crawlers.count) return false;
+  if (Lift.has(liftOf(f)) && liftSelectable(Lift, liftOf(f))) return false;
+  if (Math.hypot(Hound.at.x[f] - Position.x[f], Hound.at.z[f] - Position.z[f]) > petting.from) return false;
+  // It starts between waves, and lasts until the next one comes into the picture.
+  // While the keeper is here the next one only waits its turn.
+  if (Hound.state.of(f) !== "pet" && living.enemies.count && !sharingGifts()) return false;
+  for (const e of living.enemies) if (inView(seatOf(f), Position.at(e), 1)) return false;
+  return true;
+}
+function pet(f: Entity, dt: number) {
+  const at = Hound.at.at(f), master = Position.at(f), dx = at.x - master.x, dz = at.z - master.z, distance = Math.hypot(dx, dz) || 1;
+  if (Hound.state.of(f) !== "pet") {
+    Hound.state.set(f, "pet");
+    Hound.waited[f] = 0;
+  }
+  if (!Hound.waited[f]) {
+    if (distance < petting.reach - .1) { makeRoom(f, dx / distance, dz / distance, dt); return; }
+    if (distance > petting.reach + .12) {
+      run(f, master.x + dx / distance * petting.reach, master.z + dz / distance * petting.reach, 2.8, dt);
+      return;
+    }
+  }
+  Hound.velocity.at(f).multiplyScalar(Math.exp(-dt * 12));
+  coast(f, dt);
+  const toward = heading(-dx, -dz);
+  steer(f, toward, dt);
+  if (Hound.waited[f] || Math.abs(turnTo(Hound.yaw[f], toward)) < .2 && Math.abs(turnTo(Facing.yaw[f], heading(dx, dz))) < .25) Hound.waited[f] += dt;
+}
+// They come round to face it before they go down.
+export function turnToHound(f: Entity, dt: number) {
+  if (!Hound.has(f) || Hound.state.of(f) !== "pet" || !isIdle(f)) return;
+  turnFighter(f, heading(Hound.at.x[f] - Position.x[f], Hound.at.z[f] - Position.z[f]), -Math.expm1(-dt * 7));
 }
 
 function hunt(f: Entity, prey: Entity, dt: number) {
