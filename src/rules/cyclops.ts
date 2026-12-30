@@ -15,6 +15,7 @@ import { fx } from "./effects";
 import { everyFighter, healthOf, isStanding, nextStrike, setYaw } from "./fighter";
 import { bodyRadius } from "./footing";
 import { drawBlood } from "./gifts";
+import { letFall } from "./harm";
 import { blowIn, Hits, shove, Shoves, strikeHero, trianglesOf, type Wounder } from "./hits";
 import { bossPrey, nearest } from "./hunt";
 import { inputOf } from "./input";
@@ -462,12 +463,15 @@ function hurl() {
   fx.cyclopsThrew(f, Position.at(f));
   fx.cyclopsVoice("effort", mouth());
 }
-// They drop out of his fist.
-function letGo(f: Entity, damage: number) {
+// They drop out of his fist. He can be made to let go at any point of a tick,
+// also after the hits on the fighters have been dealt with, so the fall itself
+// must not be one of those.
+function letGo(f: Entity, damage = 0) {
   Held.remove(f);
-  const yaw = Facing.yaw[c] + .35 * sideOf(Cyclops.arm[c]);
+  const yaw = Facing.yaw[c] + .35 * sideOf(Cyclops.arm[c]), from = handAt(Cyclops.arm[c], palm);
   Runner.invincibleUntil[f] = min(Runner.invincibleUntil[f], now);
-  strikeHero(f, c, damage, handAt(Cyclops.arm[c], palm), yaw - PI, { strength: .8, direction: toward.set(sin(yaw), cos(yaw)), weight: dropped });
+  if (damage) strikeHero(f, c, damage, from, yaw - PI, { strength: .8, direction: toward.set(sin(yaw), cos(yaw)), staggers: false });
+  letFall(f, from, yaw - PI, .8, toward.set(sin(yaw), cos(yaw)), dropped);
 }
 const grip = new Vector3();
 // Whoever he holds hangs from his fist, and faces him.
@@ -1007,7 +1011,7 @@ function stagger(from: Vector3, force: number) {
 }
 function reel() {
   const f = heldBy();
-  if (f) letGo(f, 0);
+  if (f) letGo(f);
   Cyclops.spoiled[c] = Cyclops.pace[c] = 0;
   enter("reel");
   fx.cyclopsVoice("hurt", mouth());
@@ -1120,7 +1124,7 @@ function wound(i: number) {
     // So much blood that an amethyst drinks from it, as it would from a kill.
     drawBlood(by);
     const f = heldBy();
-    if (f) letGo(f, 0);
+    if (f) letGo(f);
     if (!airborne()) {
       Cyclops.leapsAt[c] = 0;
       enter("clutch");
@@ -1144,7 +1148,7 @@ function wound(i: number) {
 }
 function fall() {
   const f = heldBy();
-  if (f) letGo(f, 0);
+  if (f) letGo(f);
   Tremor.remove(c);
   Cyclops.fallenAt.at(c).copy(Position.at(c)).setY(0);
   enter("dying");
