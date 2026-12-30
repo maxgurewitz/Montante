@@ -2388,6 +2388,12 @@ void main() {
       if(coverage<=fract(dot(floor(gl_FragCoord.xy),vec2(.7548777,.5698403))))discard;
     }
     opacity=1.;
+  #elif defined(BEAST_SURFACE) && !defined(GRIZZLY_COAT)
+    // Whatever writes depth hides what is behind it, so it has to be solid. A
+    // soft rim would blend with the sky or a tree that was there first, and
+    // then keep the skin behind it from covering that up.
+    if(opacity<(materialFinish.x==-1. ? .38 : .5))discard;
+    opacity=1.;
   #endif
   #ifdef SWORD_AMETHYST
     if(metal<.1){
