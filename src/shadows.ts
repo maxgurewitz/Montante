@@ -92,7 +92,7 @@ export class FigureShadows {
         const key=JSON.stringify(material.defines);
         if (this.shadowPrograms.has(key)) continue;
         this.shadowPrograms.set(key,material);
-        const proxy=new THREE.Mesh(mesh.userData.shadow ?? mesh.geometry,material);
+        const proxy=new THREE.Mesh(mesh.userData.shadow ?? mesh.geometry.userData.shadow ?? mesh.geometry,material);
         this.unseen.push(proxy);
         group.add(proxy);
       }
@@ -120,7 +120,7 @@ export class FigureShadows {
   private add(fig: Caster) {
     const proxies = fig.bones.map(({node}) => {
       const source = casterMesh(node);
-      const thin = source.userData.shadow as THREE.BufferGeometry | undefined;
+      const thin = (source.userData.shadow ?? source.geometry.userData.shadow) as THREE.BufferGeometry | undefined;
       const lod = source.children.find(c => c instanceof THREE.LOD) as THREE.LOD | undefined;
       const coarse = lod?.levels.at(-1)?.object as THREE.Mesh | undefined;
       const shader = source.material as THREE.ShaderMaterial;

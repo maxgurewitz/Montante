@@ -50,7 +50,7 @@ export const fixtures = [
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
   { id: "answers", label: "Strikes that fit the moment", wave: 3, picks: true },
-  { id: "hair", label: "New hair on the enemies", wave: 3, picks: true, hair: true },
+  { id: "hair", label: "New looks for the enemies", wave: 3, picks: true, hair: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
@@ -58,10 +58,17 @@ export type FixtureId = typeof fixtures[number]["id"];
 // Whom a fight can be picked against. Without a name it is a mix of everyone but
 // the bosses.
 export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
-export const foes = [...bestiary.map(({ species }) => species), ...bossKinds] as const;
+type Species = Exclude<typeof bestiary[number]["species"], `folk-${string}`>;
+export const foes = [...bestiary.map(({ species }) => species).filter((name): name is Species => !name.startsWith("folk-")), ...bossKinds] as const;
 export type Foe = typeof foes[number];
 // Those with a coat, in the order in which they stand for the study of the hair.
 export const furred = ["monkey", "hyena", "wolf", "bull", "goat", "jackal"] as const satisfies readonly Foe[];
+// Those that were drawn anew as something nearly human, in the same study.
+export const redrawn = ["monkey", "hyena", "crocodile", "wolf", "goat"] as const satisfies readonly Foe[];
+export const formOf = (foe: Foe, folk: boolean) => {
+  const anew = folk ? bestiary.findIndex(({ species }) => species === `folk-${foe}`) : -1;
+  return anew < 0 ? bestiary.findIndex(({ species }) => species === foe) : anew;
+};
 export const mostFoes = 9, usualFoes = 3;
 export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
 export const fixtureIds = fixtures.map(f => f.id);

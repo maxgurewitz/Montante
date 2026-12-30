@@ -1,5 +1,5 @@
 import { Vector3 } from "three";
-import { advanceMelee, bestiary, jackalForm, type JackalMove, ramForm, strikeBeat } from "../bestiary";
+import { advanceMelee, bestiary, crocForm, jackalForm, kin, type JackalMove, oddity, ramForm, strikeBeat } from "../bestiary";
 import { type BeastMoment, BeastRig, forgetPose, headCenter, meleePoints, poseBeast, type Recoil } from "../beastPose";
 import { mainBlast } from "../cinderBombs";
 import { heavyAttacks } from "../heavyAttack";
@@ -28,13 +28,17 @@ export function bodyOf(e: Entity) {
   const slot = e - enemies.first, form = Enemy.form[e];
   return rigs[slot][form] ??= new BeastRig(form, Joints, firsts[slot], Position.at(e));
 }
+// Which of the old animals it behaves like.
+export const kindOf = (e: Entity) => kin[Enemy.form[e]];
+// The tail of a crocodile follows its jaws, unless those are stuck in the ground.
+export const sweepsTail = (e: Entity, phase: number) => kindOf(e) === 1 && phase >= .65 && !(Enemy.form[e] === crocForm && Melee.heavy.of(e));
 // Which tick each was posed in. Others may have worn the same rows since.
 const posedIn = table(num(-1), enemies.size, enemies.first);
 export const isPosed = (e: Entity) => posedIn[e] === pass;
 
 // ---- What a body shows
 // Animals of a kind don't breathe together.
-export const poseTime = (e: Entity) => now + Enemy.variant[e] * .7;
+export const poseTime = (e: Entity) => now + oddity(Enemy.variant[e]) * .7;
 export const moveOf = (e: Entity): JackalMove | undefined => Bow.has(e) ? "bow" : Backhand.has(e) ? "backhand" : Stomp.has(e) ? "stomp" : undefined;
 export const isHeavy = (e: Entity) => Spit.has(e) || (Melee.has(e) && Melee.heavy.of(e) !== undefined);
 // The bill follows the spray, off the line of the shoulders.
@@ -61,7 +65,7 @@ export function momentOf(e: Entity): BeastMoment {
   moment.move = moveOf(e);
   moment.aim = Bow.has(e) ? Bow.aim.at(e) : undefined;
   moment.recoil = recoilOf(e);
-  moment.butt = Melee.has(e) && Enemy.form[e] === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
+  moment.butt = Melee.has(e) && kindOf(e) === ramForm ? { distance: Attacking.distance[e], missed: !Attacking.hit[e] } : undefined;
   return moment;
 }
 
@@ -101,8 +105,8 @@ const tips = Array.from({ length: 8 }, () => new Vector3()), up = new Vector3(0,
 function keepTips(e: Entity, rig: BeastRig) {
   let count = 1;
   if (Melee.has(e)) {
-    const form = Enemy.form[e], next = strikeBeat(form, nextMeleeCycle(e, step));
-    count = meleePoints(rig, tips, strikingSide(e, next.beat), form === 1 && next.phase >= .65);
+    const form = kindOf(e), next = strikeBeat(form, nextMeleeCycle(e, step));
+    count = meleePoints(rig, tips, strikingSide(e, next.beat), sweepsTail(e, next.phase));
   } else if (Spit.has(e)) rig.acidMouth!.getWorldPosition(tips[0]);
   else if (Bow.has(e)) rig.bow!.releaseTip.getWorldPosition(tips[0]);
   else if (Backhand.has(e)) rig.bow!.fist.getWorldPosition(tips[0]);
@@ -116,7 +120,7 @@ export const tipOf = (e: Entity, i: number, from: Vector3, out: Vector3) =>
 export const strikingSide = (e: Entity, beat: number) => beat % 2 ? -Enemy.attackSide[e] : Enemy.attackSide[e];
 export const nextMeleeCycle = (e: Entity, dt: number) => {
   const heavy = Melee.heavy.of(e);
-  return advanceMelee(Enemy.form[e], Attacking.cycle[e], dt, heavy && heavyAttacks[heavy].windupExtra);
+  return advanceMelee(kindOf(e), Attacking.cycle[e], dt, heavy && heavyAttacks[heavy].windupExtra);
 };
 
 const skull = new Vector3();

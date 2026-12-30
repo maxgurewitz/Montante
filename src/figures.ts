@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { advanceBeastFeet, type BeastMemory, type BeastMoment, BeastRig, openMouth, poseBeast } from "./beastPose";
 import { BeastHair, hasHair, locksOn, newCoats } from "./beastHair";
-import { bestiary, jackalForm, vultureForm } from "./bestiary";
+import { folkIris, folkPupil, gazeOf } from "./beastfolk";
+import { bestiary, isFolk, jackalForm, kin, ramForm, vultureForm } from "./bestiary";
 import type { BloodSpill } from "./blood";
 import { acquirePart, layoutOf, releasePart, type V } from "./bodyParts";
 import { recallBow } from "./bowPose";
@@ -14,6 +15,8 @@ import { bindSculpt, vultureLip, vultureOrbit } from "./creatureSculpt";
 import { enemyAtlas } from "./enemyAtlases";
 import { throwStoneModel } from "./enemyProjectiles";
 import { beastDimensions } from "./enemySurface";
+import { wearLoose } from "./claySkin";
+import { folkUniforms, studyRow } from "./folkSurface";
 import { EnemyWounds } from "./enemyWounds";
 import { exposedBone } from "./exposedBone";
 import { FighterInjuries } from "./fighterInjuries";
@@ -167,7 +170,7 @@ export class Figure {
     this.handStone = joint("hand-stone");
     if (beast) {
       const jaw = one("jaw").node, skull = this.head.node, bird = form === vultureForm, jackal = form === jackalForm;
-      if (bird || jackal || form === 0) {
+      if (bird || jackal || form === 0 || isFolk(form)) {
         // The skull geometry is shared, but the direction of gaze belongs
         // to this animal. Keep its uniform references when wounds are added.
         const face = skull.children[0] as SplatMesh, shared = face.material, skin = shared.clone();
@@ -175,7 +178,9 @@ export class Figure {
         // Its hair goes with it.
         face.traverse(node => { if ((node as SplatMesh).material === shared) (node as SplatMesh).material = skin; });
         this.ownedMaterials.push(skin);
-        this.gaze = new ChimeraEyes(skull, face, jackal ? jackalOrbit : bird ? vultureOrbit : minotaurOrbit);
+        this.gaze = new ChimeraEyes(skull, face, isFolk(form) ? gazeOf(form) : jackal ? jackalOrbit : bird ? vultureOrbit : minotaurOrbit);
+        const eyes = wearLoose(face);
+        if (eyes) this.ownedMaterials.push(eyes);
       }
       const lip = bird ? v(vultureLip) : jackal ? v([0, .034, -.545]) : form === 1 ? v([0, .075, -1.02]) : form === 0 ? v(minotaurLip) : undefined;
       if (lip) this.roarMouth = new RoarMouth(skull, lip, jaw);
@@ -194,6 +199,12 @@ export class Figure {
       mat.uniforms.humanPlate = enemyAtlas("./creatures/centipede.webp");
       // Project both halves of each joint in the same rest space.
       mat.uniforms.hideOffset = { value: kind === "jaw" || kind === "forearm" ? node.position.clone() : new THREE.Vector3() };
+    }
+    if (isFolk(form)) {
+      mat.defines.BEASTFOLK = 1;
+      if (!mat.uniforms.folkPlate) Object.assign(mat.uniforms, folkUniforms(bestiary[form].species, studyRow(kind)));
+      mat.uniforms.folkIris ??= { value: new THREE.Color(folkIris[form]) };
+      mat.uniforms.folkPupil ??= { value: folkPupil[form] };
     }
     if (jackal && jackalSculpted(kind)) {
       mat.defines.JACKAL_COAT = 1;
@@ -223,7 +234,7 @@ export class Figure {
     wearCoat(surface);
     mat.uniforms.headScale.value.fromArray(beastDimensions("head", form));
     mat.uniforms.faceSpec.value.set(
-      [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][form],
+      [0.355, 0.465, 0.36, 0.43, 0.34, .32, .42, .16][kin[form]],
       form === 0 ? -0.219 : form === 1 ? -0.203 : -0.188,
       form === 0 ? 0.184 : form === 1 ? 0.202 : 0.182,
       form,
@@ -232,7 +243,7 @@ export class Figure {
       (kind === "arm" || kind === "forearm" || kind === "thigh" || kind === "hip" || kind === "neck");
     if (form === vultureForm && (kind === "arm" || kind === "forearm" || kind === "hand" || kind === "tail"))
       this.fur.push(new FurSpring(node, kind === "tail" ? v([0, 0, .72]) : v([0, -.22, .25]), 26));
-    else if (form !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
+    else if (kin[form] !== 1 && (kind === "spine" || kind === "head" || limbCoat)) {
       const probe = kind === "head" ? v([0, .28, jackal ? .15 : -.28]) : kind === "spine" ? v([.13, .63, .21])
         : v(tip).multiplyScalar(.75).add(v([0, 0, .09]));
       this.fur.push(new FurSpring(node, probe, limbCoat ? 23 : kind === "head" ? 16 : 20));
@@ -452,6 +463,7 @@ const segmentMass: Record<string, number> = {
   spine: 25,
   head: 6,
   neck: 3,
+  belly: 9,
   jaw: 1.5,
   ear: .22,
   arm: 4,
@@ -535,7 +547,7 @@ export class DeathFX {
     for (const bone of fig.bones) {
       const mesh = bone.node.children[0] as THREE.Mesh;
       const kind = bone.kind ?? bone.node.name.split("-")[0];
-      const skeleton=fig.form ?? bone.skeleton;
+      const skeleton=fig.form === undefined ? bone.skeleton : kin[fig.form];
       if(skeleton===undefined)throw new Error("Missing skeletal profile for "+kind);
       let faces: ReturnType<typeof store.faces.take> | undefined;
       const split = section(mesh, blow, mesh === finalContact, () => (faces = store.faces.take()).cap);
@@ -576,6 +588,8 @@ export class DeathFX {
           const half = new THREE.Mesh(mesh.geometry, mat);
           if (mat.defines.GRIZZLY_COAT) this.coats.push(addCoatLayer(half).material as THREE.Material);
           else if (mat.defines.BEAST_SURFACE) wearCoat(half);
+          const eyes = wearLoose(half);
+          if (eyes) this.coats.push(eyes);
           const hair = BeastHair.of(mesh);
           if (hair) this.hair.push(hair.half(half, mat.uniforms.cutPlane.value));
           node.add(half, faces!.sides[sign < 0 ? 0 : 1]);

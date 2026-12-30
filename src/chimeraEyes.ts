@@ -189,7 +189,41 @@ vec3 personEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
   return color+eyeLife*(vec3(.80,.85,.92)*glint*(.18+.5*daylight.ambient)+.05*wet*daylight.direct);
 }
 #endif
+#ifdef BEASTFOLK
+uniform vec3 folkIris;
+uniform float folkPupil;
+// The eyes of a person in the head of a beast: a ringed iris of its own colour
+// in the whites that only people show.
+vec3 folkEye(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky){
+  vec3 q=normalize(sphere);
+  float radial=length(q.xy),r=radial/.64,a=atan(q.y,q.x+.00001);
+  float fiber=.5+.5*sin(41.*a+3.*sin(9.*a)+5.*r),fine=.5+.5*sin(97.*a+4.*sin(7.*a));
+  // Some have eyes like beads, dark from corner to corner.
+  float bead=folkPupil==2.?1.:0., slot=folkPupil==1.?1.:0., slit=folkPupil==3.?1.:0.;
+  vec3 iris=folkIris*(.30+.75*fiber+.35*fine);
+  iris=mix(iris,iris*vec3(.75,.42,.30),.55*(1.-smoothstep(.42,.66,r+.07*fiber)));
+  iris*=1.-.93*smoothstep(.78,.95,r);
+  float hole=mix(r,max(abs(q.x)/.42,abs(q.y)/.15)*.45,slot);
+  hole=mix(hole,max(abs(q.x)/.13,abs(q.y)/.50)*.45,slit);
+  iris=mix(vec3(.002),iris,smoothstep(.36,.42,hole));
+  float vein=sin(a*15.+4.*sin(5.*a)+radial*17.);
+  vec3 white=mix(vec3(.66,.60,.50),vec3(.46,.22,.17),smoothstep(.66,1.,radial));
+  white=mix(white,vec3(.50,.10,.08),.42*smoothstep(.88,1.,vein)*smoothstep(.62,.9,radial));
+  white=mix(white,vec3(.010,.006,.005),folkPupil==2.?1.:.12);
+  vec3 pigment=mix(iris,white,q.z<0.?1.:smoothstep(.95,1.04,r));
+  float shade=1.-.60*smoothstep(.10,.58,q.y);
+  vec3 light=daylight.ambient*(.62+.30*sky)+daylight.direct*(.10+.34*max(0.,.35+.65*dot(n,key)));
+  float glint=1.-smoothstep(.03,.085,length(q.xy-vec2(-.17,.19)));
+  glint+=.25*(1.-smoothstep(.02,.06,length(q.xy-vec2(.15,-.17))));
+  float wet=pow(max(0.,dot(n,normalize(viewDir+key))),60.);
+  return pigment*light*shade+pigment*.10*eyeLife
+    +eyeLife*(vec3(.80,.85,.92)*glint*(.18+.5*daylight.ambient)+.05*wet*daylight.direct);
+}
+#endif
 vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
+  #ifdef BEASTFOLK
+  return folkEye(sphere,n,viewDir,key,sky);
+  #endif
   vec3 q=normalize(sphere);
   float radial=length(q.xy),r=radial/.57;
   #ifdef MINOTAUR

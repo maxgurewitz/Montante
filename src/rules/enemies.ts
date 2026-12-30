@@ -10,7 +10,7 @@ import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
-import { furred, bossKinds, isBoss } from "./fixtures";
+import { bossKinds, type Foe, formOf, furred, isBoss, redrawn } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -182,8 +182,9 @@ export function spawnPistolRanks() {
 // Everyone with a coat, in an arc around the fighter, or one kind of them seen
 // from the front, the side and behind.
 export function spawnFurred() {
-  const at = Position.at(fighterAt(0)), asked = furred.find(kind => kind === Study.foe.of(arena));
-  const cast = asked ? [asked, asked, asked] : furred, middle = (cast.length - 1) / 2;
+  const at = Position.at(fighterAt(0)), folk = !!Study.folk[arena];
+  const asked = [...furred, ...redrawn].find(kind => kind === Study.foe.of(arena));
+  const cast: readonly Foe[] = asked ? [asked, asked, asked] : folk ? redrawn : furred, middle = (cast.length - 1) / 2;
   const away = asked ? 5.2 : 6.4, from = at.clone().setY(1);
   const spot = (yaw: number, i: number) => {
     const bearing = yaw - (i - middle) * (asked ? .40 : .30);
@@ -193,7 +194,7 @@ export function spawnFurred() {
   const ahead = viewOf(0).yaw, clear = [0, .4, -.4, .8, -.8, 1.3, -1.3, 2, -2, Math.PI].find(turn =>
     cast.every((_, i) => wood.projectileContact(from, spot(ahead + turn, i), .8) > 1)) ?? 0;
   return cast.filter((kind, i) => {
-    const side = i - middle, { x, z } = spot(ahead + clear, i), e = addEnemy(bestiary.findIndex(({ species }) => species === kind), x, z);
+    const side = i - middle, { x, z } = spot(ahead + clear, i), e = addEnemy(formOf(kind, folk), x, z);
     if (e) Facing.yaw[e] += asked ? [.35, Math.PI / 2, Math.PI - .35][i] : .55 * Math.sign(side);
     return e;
   }).length;

@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { bestiary, jackalForm, monkeyForm, vultureForm } from "./bestiary";
+import { bestiary, isFolk, jackalForm, monkeyForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, sculptJackalExtremity, type JackalExtremity } from "./jackalAnatomy";
 import { jackalSculpted, sculptJackal } from "./jackalSculpt";
 import { sculptSamples, sculptLayout, type SculptLayout } from "./creatureSculpt";
+import { sculptFolk } from "./beastfolk";
 import { sculptVulture } from "./turkeyVulture";
 import { minotaurSculpted, sculptMinotaur } from "./minotaur";
 import type { Splat } from "./splats";
@@ -16,6 +17,7 @@ export type EnemyPart =
   | "head"
   | "ear"
   | "neck"
+  | "belly"
   | "jaw"
   | "arm"
   | "forearm"
@@ -30,7 +32,8 @@ const tau = 2 * Math.PI;
 // Scale each bone in its own rest space. Geometry, sockets and ragdoll
 // endpoints use the same dimensions, without scaling a child hierarchy.
 export function beastDimensions(part: EnemyPart, form: number): V {
-  if (form === vultureForm) return [1,1,1];
+  // Those are modelled at their full size.
+  if (form === vultureForm || isFolk(form)) return [1,1,1];
   const brute = form === 0,
     goat = form === 2;
   if (form === jackalForm) {
@@ -358,6 +361,7 @@ export function buildEnemyPart(
   side = 1,
   layout: SculptLayout | undefined = sculptLayout(form,part,side,beastDimensions(part,form)),
 ): Splat[] {
+  if (isFolk(form)) return sculptFolk(part, form, index, side);
   if(form===0 && minotaurSculpted(part))
     return sculptMinotaur(new Sculpt(new THREE.Vector3(1,1,1)),part,side,new THREE.Vector3(...beastDimensions(part,form)));
   if (layout && form !== vultureForm) return sculptSamples(layout);

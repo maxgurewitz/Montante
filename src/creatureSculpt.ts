@@ -10,7 +10,7 @@ import vulture from "./creatures/vulture.json";
 import jackal from "./creatures/jackal.json";
 import { jackalSculpted } from "./jackalSculpt";
 import { jackalCoatCoverage, jackalCoatFlow } from "./jackalCoat";
-import { jackalForm, vultureForm } from "./bestiary";
+import { isFolk, jackalForm, vultureForm } from "./bestiary";
 import { isJackalExtremity, jackalAnkle, jackalHock } from "./jackalAnatomy";
 import type { EnemyPart } from "./enemySurface";
 import type { Splat } from "./splats";
@@ -82,6 +82,7 @@ export function sculptLayout(
   side: number,
   scale: V,
 ) {
+  if (isFolk(form)) return;
   if (form === vultureForm) return vultureLayout(part, side);
   if (part === "neck" || part === "tail" || (form===jackalForm && (jackalSculpted(part) || isJackalExtremity(part)))) return;
   const bind = beastBind[form];

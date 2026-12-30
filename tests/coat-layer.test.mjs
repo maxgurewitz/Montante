@@ -20,7 +20,9 @@ const drawn = figure => figure.bones.flatMap(({ node }) => {
 const finishes = ({ geometry }) => { const { array } = geometry.getAttribute("finish"); return Array.from({ length: array.length / 2 }, (_, i) => array[2 * i]); };
 
 test("the skin of every animal is solid, and its hair is drawn over it once all skin is there", () => {
+  // The coats of those drawn anew are in beast-hair.test.mjs.
   for (let form = 0; form < bestiary.length; form++) {
+    if (bestiary[form].species.startsWith("folk-")) continue;
     const figure = new Figure(true, form);
     let worn = 0;
     for (const skin of drawn(figure)) {

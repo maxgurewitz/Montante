@@ -1,6 +1,6 @@
 import houndURL from "./hound-voice.mp3?url";
 import houndClips from "./hound-voice.json";
-import { bestiary, enemyWindupScale, greatbow, monkeyForm } from "./bestiary";
+import { bestiary, enemyWindupScale, greatbow, kin, monkeyForm } from "./bestiary";
 import type { GroundMix } from "./groundSurface";
 import clips from "./combat-foley.json";
 import bankURL from "./combat-foley.mp3?url";
@@ -61,7 +61,8 @@ const cinderBlasts = ["cinderBlast0", "cinderBlast1"] as const;
 const acidJets = ["acidJet0", "acidJet1"] as const;
 const acidSplashes = ["acidSplash0", "acidSplash1", "acidSplash2"] as const;
 const centipedeCries = ["centipedeSqueal0","centipedeSqueal1","centipedeSqueal2","centipedeSqueal3"] as const;
-const beastNames=bestiary.map(entry=>entry.species);
+// Those drawn anew have the voices of the animals they take after.
+const beastNames=kin.map(form=>bestiary[form].species);
 const headNames=["lionHead","ramHead","serpentHead"] as const;
 type Voice = typeof beastNames[number] | typeof headNames[number];
 const vultureLevels = { Stalk: .56, Attack: .69, Hurt: .59, Death: .67 };

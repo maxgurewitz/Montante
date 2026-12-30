@@ -99,10 +99,16 @@ function anatomy(form: number | ChimeraPart, kind: string, tip: Point) {
       path(hinge,chin,.038,.021,.86);
       path(chin,[0,tip[1]-.008,tip[2]-.012],.022);
     }
-  } else if (kind==="neck" || kind==="tail") {
-    const r = kind==="neck" ? .046 : .027;
+  } else if (kind==="neck" || kind==="tail" || kind==="belly") {
+    const r = kind==="tail" ? .027 : .046;
     path(origin,tip,r,r*.8,.77);
     for (const t of [.08,.36,.64,.92]) bead([tip[0]*t,tip[1]*t,tip[2]*t],r*1.24);
+    // A back as long as that has ribs all the way down.
+    if (kind==="belly") for (const s of sides) for (const t of [.2,.5,.8]) {
+      const y=tip[1]*t;
+      path([0,y,.02],[s*.115,y-.02,.01],.019,.017);
+      path([s*.115,y-.02,.01],[s*.045,y-.05,-.095],.017,.013);
+    }
   } else if (kind!=="ear") {
     const major = ["arm","thigh","shin","forearm"].includes(kind);
     const r = major ? (kind==="thigh" ? .049 : .035) : .022;

@@ -1,6 +1,6 @@
 import { Group, Mesh, Plane, Scene, Triangle, Vector3 } from "three";
 import { AirWake } from "../airWake";
-import { bestiary } from "../bestiary";
+import { bestiary, isFolk } from "../bestiary";
 import { Centipede } from "../centipede";
 import { Chimera } from "../chimera";
 import { Cyclops } from "../cyclops";
@@ -11,6 +11,7 @@ import { DeathFX, Figure } from "../figures";
 import { creatureSurfaces } from "../impactPrograms";
 import { loadingProgress, paintLoadingProgress } from "../loading";
 import { buildRigs } from "../rules/rigs";
+import { fixture } from "../rules/waves";
 import { PoseHistory } from "../weightedRagdoll";
 import type { Show } from "./show";
 import type { Stage } from "./stage";
@@ -37,6 +38,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
   const skins: Mesh[] = lion.bones.map(({ node }) => node.children[0] as Mesh);
   const surfaces: Mesh[] = [...creatureSurfaces(lion.bones), ...elder.bones.map(({ node }) => node), ...giant.bones.map(({ node }) => node), ...creatureSurfaces(bear.bones)], previews: Figure[] = [];
   for (let form = 0; form < bestiary.length; form++) {
+    // Only the study of the new looks has those, and nobody else should wait.
+    if (isFolk(form) && !fixture().hair) continue;
     const fig = new Figure(true, form);
     previews.push(fig);
     surfaces.push(...creatureSurfaces(fig.bones));

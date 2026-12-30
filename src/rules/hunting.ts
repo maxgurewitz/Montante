@@ -3,7 +3,7 @@ import { bestiary, greatbow, jackalAttack, jackalForm, meleeAttacks, monkeyAttac
   vultureSpit } from "../bestiary";
 import { advanceBeastFeet, stepCount } from "../beastPose";
 import { cutEnd, rhythmOf } from "../motion";
-import { bodyOf, moveOf } from "./bodies";
+import { bodyOf, kindOf, moveOf } from "./bodies";
 import { beginAttack } from "./attacks";
 import { entity, flag, group, maybeName, num, table, vec2 } from "./columns";
 import { destroy, Selection, without, type Entity } from "./ecs";
@@ -84,7 +84,7 @@ export function inView(seat: number, at: Vector3, height: number) {
 // Look the prey over: which attack would reach, and is this the moment?
 export function sizeUp(dt: number) {
   for (const e of hunting) {
-    const prey = Hunt.prey[e], form = Enemy.form[e], distance = Hunt.distance[e];
+    const prey = Hunt.prey[e], form = kindOf(e), distance = Hunt.distance[e];
     if (!isStanding(prey)) continue;
     const bird = form === vultureForm, jackal = form === jackalForm, monkey = form === monkeyForm;
     const choice = bird ? "spit" : jackal ? jackalAttack(distance, Enemy.lastMove.of(e)) : monkey ? monkeyAttack(distance) : undefined;
@@ -137,7 +137,7 @@ export function steer(dt: number) {
       velocity.set(0, 0, 0);
       continue;
     }
-    const at = Position.at(e), form = Enemy.form[e], dx = Hunt.dx[e], dz = Hunt.dz[e], d = Hunt.distance[e], range = Hunt.range[e];
+    const at = Position.at(e), form = kindOf(e), dx = Hunt.dx[e], dz = Hunt.dz[e], d = Hunt.distance[e], range = Hunt.range[e];
     const side = Enemy.attackSide[e], close = Hunt.close[e] === 1, evading = Hunt.evading[e] === 1, jackal = form === jackalForm;
     let vx = dx / d, vz = dz / d;
     if (close) {
@@ -235,7 +235,7 @@ export function moveEnemies(dt: number) {
 }
 // Paws follow the ground that really passed under them.
 export function stepFeet(e: Entity, mx: number, mz: number, distance: number, dt: number) {
-  const form = Enemy.form[e], yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
+  const form = kindOf(e), yaw = Facing.yaw[e], c = Math.cos(yaw), s = Math.sin(yaw), rhythm = rhythmOf(Enemy.variant[e]);
   // The leapers have all four feet off the ground.
   const airborne = Melee.has(e) && (form === 3 || form === monkeyForm);
   const memory = { stride: Beast, archer: Archer, e, move: moveOf(e) }, before = stepCount(memory, rhythm);

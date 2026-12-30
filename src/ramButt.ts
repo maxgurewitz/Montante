@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from "three";
 import type { BeastRig } from "./beastPose";
-import { bestiary, buttDrive, ramForm } from "./bestiary";
+import { bestiary, buttDrive } from "./bestiary";
 import { solveLimb } from "./limbs";
 import { groundY } from "./world";
 
@@ -85,7 +85,7 @@ export function poseButt(rig: BeastRig, cycle: number, side: number, butt: Butt)
   const shake = smoothstep(cycle, .70, .76) * (1 - smoothstep(cycle, .86, .97)) * Math.sin((cycle - .70) * 62);
   const lean = butt.missed ? .30 * smoothstep(cycle, .70, .76) * (1 - smoothstep(cycle, .84, .94)) : 0;
   const mix = (from: number, to: number) => lerp(from, to, weight);
-  hip.position.set(mix(hip.position.x, side * .05 * load), mix(hip.position.y, bestiary[ramForm].hip - at("drop") - .3 * lean),
+  hip.position.set(mix(hip.position.x, side * .05 * load), mix(hip.position.y, bestiary[rig.look].hip - at("drop") - .3 * lean),
     mix(hip.position.z, at("back")));
   hip.rotation.set(0, mix(hip.rotation.y, side * -.16 * load), mix(hip.rotation.z, 0));
   spine.rotation.set(mix(spine.rotation.x, at("spine") - lean), mix(spine.rotation.y, side * -.12 * load), mix(spine.rotation.z, .05 * shake));

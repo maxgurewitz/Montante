@@ -11,6 +11,8 @@ import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { cyclopsLighting, looseFlesh, cyclopsMaterial } from "./cyclopsSurface";
 import { solidSkinShader, solidVaryings } from "./solidSkin";
+import { folkLighting, folkMaterial } from "./folkSurface";
+import { clayShader, clayVaryings } from "./claySkin";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
 import { seasonShader, yearShader } from "./season";
@@ -53,6 +55,10 @@ export type Splat = {
   parentSlope?: [number,number];
   plate?: {bend: [number, number, number]; edge: [number, number, number]};
   hairGuide?: [number, number];
+  // A corner of a closed skin: how open it lies, where it is in the painted
+  // study with how much of that shows, and on the first corner the triangles.
+  // See claySkin.ts.
+  clay?: { open: number; study?: [number, number, number, number]; fan?: Splat[] };
   skin?: "face" | "undercoat" | "scales" | "chin" | "eye" | "orbit" | "mouth" | "plume";
 };
 
@@ -85,7 +91,9 @@ export function setSplatBrazierLights(
 // The quad encloses the perspective projection of the oriented covariance
 // ellipsoid. Its corners are not samples and never define the visible shape.
 export const splatVertexShader = /* glsl */ `
-#ifdef SOLID_SKIN
+#ifdef CLAY_SKIN
+${clayShader}
+#elif defined(SOLID_SKIN)
 ${solidSkinShader}
 #else
 #ifdef LIFT_OCCUPANT
@@ -1044,7 +1052,11 @@ flat varying float cabinLight;
 flat varying vec3 ramSample;
 #endif
 #ifdef SOLID_SKIN
+#ifdef CLAY_SKIN
+${clayVaryings}
+#else
 ${solidVaryings}
+#endif
 vec2 cameraSlope;
 const mat3 inverseAxes=mat3(1.);
 #else
@@ -1237,6 +1249,7 @@ ${fighterLightShader}
 ${fairyLightShader}
 uniform FairyLight companion;
 ${chimeraEyeShader}
+${folkMaterial}
 ${killGrade}
 ${fighterInjuryShader}
 #ifdef FIGHTER_BLOOD
@@ -1959,6 +1972,12 @@ void main() {
     lit=lid*illumination*(1.-.38*crease)*(.5+coarse);
   }else
   #endif
+  #if defined(BEASTFOLK) && defined(CHIMERA_GAZE) && !defined(SOLID_SKIN)
+  if(metal==-6.){
+    if(rr>=1.)discard;
+    lit=eyeball(unitSurface,normalize(transpose(mat3(viewMatrix))*transpose(inverseAxes)*unitSurface),viewDirection,key,sky,emberLight);
+  }else
+  #endif
   #ifdef HOUND_SKIN
   vec3 socketP=orbitSpace(surface);
   if(metal>-1.5 && metal<1. && socketP.z>-.75 && socketP.z<1.9 && length(socketP.xy/vec2(1.0,.60))<1.)discard;
@@ -2253,6 +2272,12 @@ void main() {
   ${cyclopsLighting}
   }
   #endif
+  #if defined(BEASTFOLK) && defined(SOLID_SKIN)
+  vec3 litPigment=baseColor;
+  {
+  ${folkLighting}
+  }
+  #endif
   float accent=0.;
   #ifdef FIGHTER_INJURY
     shadeFighterInjury(surface,normalWorld,viewDirection,key,lit,accent);
@@ -2431,7 +2456,7 @@ void main() {
   #ifdef GRIZZLY_COAT
     diffusePigment=hidePigment;
   #endif
-  #ifdef CYCLOPS_HIDE
+  #if defined(CYCLOPS_HIDE) || (defined(BEASTFOLK) && defined(SOLID_SKIN))
     diffusePigment=litPigment;
   #endif
   #ifdef FIGHTER_BLOOD

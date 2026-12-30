@@ -137,7 +137,38 @@ export const bestiary = [
     mass: .91, releaseAt: .36, contactAt: .53, recoverAt: .76,
     pace: 2.25, stride: .78, hip: .94, pitch: -.66, attackTime: 2.35, lunge: 0,
   },
+  // The old animals drawn anew, as something between a beast and a person. Only
+  // the study of the new looks has them, so no wave ever picks one. Those that
+  // are `like` another fight and sound as it does.
+  {
+    species: "folk-crocodile", like: 1, tailSegments: 8, size: 1, sizeClass: "large", damage: 22, frequency: 0,
+    mass: 2.1, releaseAt: .34, contactAt: .5, recoverAt: .57, pace: 2.3, stride: .74, hip: .58, pitch: -1.02, attackTime: 2.6, lunge: 3.2,
+  },
+  {
+    species: "folk-goat", like: 2, tailSegments: 2, size: 1, sizeClass: "medium", damage: 15, frequency: 0,
+    mass: .96, releaseAt: .43, contactAt: .63, recoverAt: .7, pace: 2.43, stride: 1.06, hip: 1.40, pitch: -.17, attackTime: 1.32, lunge: 3.1,
+  },
+  {
+    species: "folk-wolf", like: 3, tailSegments: 5, size: .97, sizeClass: "small", damage: 12, frequency: 0,
+    mass: .91, releaseAt: .4, contactAt: .61, recoverAt: .68, pace: 3.08, stride: 1.14, hip: 1.29, pitch: -.62, attackTime: 1.36, lunge: 4,
+  },
+  {
+    species: "folk-hyena", like: 4, tailSegments: 3, size: .80, sizeClass: "small", damage: 6, frequency: 0,
+    mass: .59, releaseAt: .43, contactAt: .63, recoverAt: .78, pace: 2.66, stride: .66, hip: .90, pitch: -.62, attackTime: 3.25, lunge: 2,
+  },
+  {
+    species: "folk-monkey", like: 5, liveLimit: 3, tailSegments: 7, size: .70, sizeClass: "small", damage: 9, frequency: 0,
+    mass: .46, releaseAt: .35, contactAt: .59, recoverAt: .69, pace: 2.95, stride: .72, hip: .86, pitch: -.22, attackTime: .95, lunge: 2.55,
+  },
 ] as const;
+
+// Which of the old animals each one takes after.
+export const kin = bestiary.map((entry, form) => "like" in entry ? entry.like : form);
+export const crocForm = bestiary.findIndex(entry => entry.species === "folk-crocodile");
+// Every animal has a number of its own, from which its kind follows and what is
+// odd about it. The later kinds leave the oddities of the first as they were.
+export const oddity = (variant: number) => variant % bestiary.length + crocForm * Math.floor(variant / bestiary.length);
+export const isFolk = (form: number) => form >= crocForm;
 
 // Scale time spent preparing an attack, independently of travel and recovery.
 // The pose timeline and its contact markers stay in their original units.

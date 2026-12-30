@@ -9,7 +9,7 @@ import { stumbleTravel } from "../ramButt";
 import { fighterContact, trackAcid } from "../shotMotion";
 import { groundY } from "../world";
 import { emitDrop, openStream } from "./acid";
-import { bodyOf, isHeavy, nextMeleeCycle, strikingSide, tipOf } from "./bodies";
+import { bodyOf, isHeavy, kindOf, nextMeleeCycle, strikingSide, sweepsTail, tipOf } from "./bodies";
 import { Selection, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter } from "./fighter";
@@ -47,7 +47,7 @@ function advance(e: Entity, cycle: number) {
 // Pick once on commitment. A heavy is always separated from the next by at
 // least one ordinary attack, even if the player interrupts it.
 function isHeavyTurn(e: Entity) {
-  const form = Enemy.form[e];
+  const form = kindOf(e);
   if (form > 1) return false;
   if (Enemy.ordinaryBeforeHeavy[e] > 0) { Enemy.ordinaryBeforeHeavy[e]--; return false; }
   Enemy.ordinaryBeforeHeavy[e] = (form === 0 ? 1 : 2) + Math.floor(roll(e) * 2);
@@ -59,7 +59,7 @@ export function beginAttack(e: Entity, choice: AttackKind, distance: number, pre
   Velocity.at(e).set(0, 0, 0);
   Enemy.pursuit[e] = 0;
   Attacking.add(e, { distance: choice === "backhand" ? clamp(distance - 2.05, -.60, 1.65) : 0 });
-  if (choice === "melee") Melee.add(e, { heavy: !heavy ? undefined : Enemy.form[e] === 0 ? "horn" : "jaws" });
+  if (choice === "melee") Melee.add(e, { heavy: !heavy ? undefined : kindOf(e) === 0 ? "horn" : "jaws" });
   else if (choice === "spit") Spit.add(e, { aim: target, stream: openStream(Enemy.damage[e]) });
   else if (choice === "bow") Bow.add(e, { aim: target });
   else if (choice === "throw") Throw.add(e, { aim: { x: target.x, y: target.y + .95, z: target.z } });
@@ -82,7 +82,7 @@ function finish(e: Entity, rest: number) {
 const origin = new Vector3();
 export function advanceAttacks(dt: number) {
   for (const e of melees) {
-    const form = Enemy.form[e], last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
+    const form = kindOf(e), last = Attacking.cycle[e], cycle = nextMeleeCycle(e, dt);
     aimMelee(e, last < meleeTiming[form].release ? dt : (cycle - last) * bestiary[form].attackTime);
     advance(e, cycle);
     const distance = Attacking.distance[e], stumbles = form === ramForm && !Attacking.hit[e];
@@ -138,7 +138,7 @@ function clout(e: Entity, move: JackalMelee, travel: number, dt: number) {
     : jackalMeleeTravel(move, cycle) - jackalMeleeTravel(move, last)), dt);
 }
 function aimMelee(e: Entity, dt: number) {
-  const form = Enemy.form[e], prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
+  const form = kindOf(e), prey = Enemy.prey[e], species = bestiary[form], observed = Runner.observed.at(prey), cycle = Attacking.cycle[e];
   const beat = strikeBeat(form, cycle), bull = form === 0, steering = beat.phase >= species.releaseAt;
   // Commit to a line as the feet set. A sidestep during the visible
   // windup can evade the rush, even before a leaper leaves the ground.
@@ -163,7 +163,7 @@ const stoodAt = (e: Entity, dt: number) => last.copy(Position.at(e)).addScaledVe
 
 export function releaseAttacks(dt: number) {
   for (const e of melees) {
-    const form = Enemy.form[e], { contactAt } = bestiary[form], at = Position.at(e);
+    const form = kindOf(e), { contactAt } = bestiary[form], at = Position.at(e);
     if (passed(e, meleeTiming[form].release)) fx.enemyStrikes(e, "melee", isHeavy(e));
     if (passed(e, contactAt)) fx.enemyLands(e, at);
     // The bull switches from strides to two posed braking steps.
@@ -209,8 +209,8 @@ export function releaseAttacks(dt: number) {
 
 // The horn, the jaws, the claws: the body carries the blow.
 function sweepClaws(e: Entity, dt: number) {
-  const form = Enemy.form[e], species = bestiary[form], { open, radius, strength } = meleeAttacks[form], yaw = Facing.yaw[e];
-  const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = form === 1 && beat.phase >= .65;
+  const form = kindOf(e), species = bestiary[form], { open, radius, strength } = meleeAttacks[form], yaw = Facing.yaw[e];
+  const beat = strikeBeat(form, Attacking.cycle[e]), previous = strikeBeat(form, Attacking.before[e]), tail = sweepsTail(e, beat.phase);
   if (beat.beat !== previous.beat || (tail && previous.phase < .65)) Attacking.hit[e] = 0;
   if (Attacking.hit[e] || beat.phase < (tail ? .65 : open) || previous.phase >= (tail ? .91 : species.recoverAt + .025)) return;
   const heavy = Melee.heavy.of(e), weight = heavy && !tail ? heavyAttacks[heavy] : undefined, start = stoodAt(e, dt);

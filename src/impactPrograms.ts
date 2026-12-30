@@ -18,7 +18,7 @@ export function creatureSurfaces(bones: readonly { readonly node: T.Object3D }[]
     const surface = node.children[0] as T.Mesh;
     meshes.push(surface);
     // The hair has buffers of its own.
-    surface.traverse(part => { if (part instanceof Coat) meshes.push(part); });
+    surface.traverse(part => { if (part instanceof Coat || part.name === "loose") meshes.push(part as T.Mesh); });
     for (const child of surface.children) {
       if (!(child instanceof T.LOD)) continue;
       for (const { object } of child.levels) {
