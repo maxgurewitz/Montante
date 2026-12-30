@@ -20,7 +20,9 @@
 #encyclopedia .schemes button[aria-pressed="true"] { background:#ab8e69; color:#1d1514; }
 #encyclopedia p { margin:0 0 10px; line-height:1.45; }
 #encyclopedia .how { color:#fff2da; }
-#encyclopedia .how + p { color:#cdbb9d; margin:0; }
+#encyclopedia .how:empty { display:none; }
+#encyclopedia .how + p { margin:0; }
+#encyclopedia .how:not(:empty) + p { color:#cdbb9d; }
 @media (max-width:620px) {
   #encyclopedia { padding:14px; }
   #encyclopedia .pages { grid-template-columns:minmax(0,1fr); gap:12px; }
