@@ -1,10 +1,13 @@
-// The four wave themes of each season, for the fixture that compares them. Only
+// The four wave themes of each season and the themes of the bosses, for the
+// fixtures that compare them. Only
 // the development and QA builds load this. The game plays them through ford.ts.
+import type { BossKind } from "./bestiary";
 import type { SeasonName } from "./season";
 import summer from "./ford/periods.json";
 import others from "./ford/year/periods.json";
+import dances from "./ford/bosses/periods.json";
 
-const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/year/*.mp3"], { eager: true, query: "?url", import: "default" });
+const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/battle.mp3", "./ford/year/*.mp3", "./ford/bosses/*.mp3"], { eager: true, query: "?url", import: "default" });
 export interface Theme { title: string; url: string; period: number }
 interface Next { theme: Theme; placed: boolean }
 const theme = (title: string, file: string): Theme => file in others
@@ -17,6 +20,14 @@ export const themes: Record<SeasonName, readonly Theme[]> = {
   summer: [theme("First Light", "dawn"), theme("The Pursuit", "pursuit"), theme("The Hollow Waltz", "waltz"), theme("The Storm", "storm")],
   autumn: [theme("Dumka", "dumka"), theme("The Hunt", "chase"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
+};
+// The Chimera keeps the battle of the main score. The others are on trial.
+const dance = (title: string, file: keyof typeof dances): Theme => ({ title, url: urls[`./ford/bosses/${file}.mp3`], period: dances[file] });
+export const bossThemes: Record<BossKind, Theme> = {
+  chimera: theme("The Hollow Chimera", "battle"),
+  centipede: dance("A Hundred Feet", "oberek"),
+  cyclops: dance("One-Eyed Polonaise", "polonaise"),
+  grizzly: dance("After You", "goral"),
 };
 class Missing extends Error {}
 const fade = .35;
