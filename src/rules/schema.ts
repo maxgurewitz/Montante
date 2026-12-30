@@ -460,7 +460,7 @@ export const GrizzlyMind = component("GrizzlyMind", group({
   speaksAt: num(), said: fixed(tiny(), moments.length),
   pace: num(), turnRate: num(), reeling: num(), drift: vec3(), warned: flag(),
 }), grizzlies);
-export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag() }), grizzlies);
+export const GrizzlyEntrance = component("GrizzlyEntrance", group({ time: num(), screamed: flag(), walkSeconds: maybe() }), grizzlies);
 // Whoever it has between its teeth.
 export const Mauling = component("Mauling", group({ who: entity(), presses: tiny(), hurt: num(), whips: tiny() }), grizzlies);
 // How it holds itself. The skeleton follows from this, the legs, and where it

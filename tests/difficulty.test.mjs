@@ -8,11 +8,12 @@ before(async () => { r = await openRules(); waves = await r.load("/src/waves.ts"
 after(() => r.close());
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
-const theBoss = () => r.cyclopsLives() ? { strength: r.Cyclops.strength[r.cyclops], maximum: r.cyclopsMaximum(), health: r.cyclopsHealth() }
+const theBoss = () => r.grizzlyLives() ? { strength: r.GrizzlyMind.strength[r.grizzly], maximum: r.grizzlyMaximum(), health: r.grizzlyHealth() }
+  : r.cyclopsLives() ? { strength: r.Cyclops.strength[r.cyclops], maximum: r.cyclopsMaximum(), health: r.cyclopsHealth() }
   : r.chimeraLives() ? { strength: r.Mind.strength[r.chimera], maximum: r.chimeraMaximum(), health: r.chimeraHealth() }
   : { strength: r.Pack.strength[r.centipede], maximum: r.centipedeMaximum(), health: r.centipedeHealth() };
-const order = ["chimera", "centipede", "cyclops"], bossOf = wave => order[(wave / 5 - 1) % 3];
-const present = () => order.filter(kind => ({ chimera: r.chimeraLives, centipede: r.centipedeLives, cyclops: r.cyclopsLives })[kind]());
+const order = ["chimera", "centipede", "cyclops", "grizzly"], bossOf = wave => order[(wave / 5 - 1) % 4];
+const present = () => order.filter(kind => ({ chimera: r.chimeraLives, centipede: r.centipedeLives, cyclops: r.cyclopsLives, grizzly: r.grizzlyLives })[kind]());
 // Begin a run at the start of a wave.
 function reach(wave, fixture) {
   new r.Game().enter();
@@ -53,7 +54,7 @@ test("a wave never has more enemies on their feet than its limit, and loses none
 });
 
 test("bosses gain strength until the fourth, and practice bosses always have all of it", () => {
-  for (const [wave, strength, health] of [[5, .7, 31.36], [10, .8, 34], [15, .9, 40.32], [20, 1, 44.8], [25, 1, 36], [30, 1, 44.8]]) {
+  for (const [wave, strength, health] of [[5, .7, 31.36], [10, .8, 34], [15, .9, 40.32], [20, 1, 48], [25, 1, 44.8], [30, 1, 36], [35, 1, 44.8], [40, 1, 48]]) {
     reach(wave);
     const boss = theBoss();
     assert.deepEqual(present(), [bossOf(wave)], `wave ${wave}`);

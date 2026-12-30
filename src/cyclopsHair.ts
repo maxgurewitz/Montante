@@ -1,12 +1,12 @@
 import * as T from "three";
-import { bindOf, cyclopsFlesh, navelAt, rise as smooth, type Follow } from "./cyclopsBody";
+import { bindOf, cyclopsFlesh, cyclopsLimbs, navelAt, rise as smooth, type Follow } from "./cyclopsBody";
 import { cloudShader, cloudUniforms } from "./cloudLight";
 import { looseFlesh } from "./cyclopsSurface";
 import { dayNight, daylightShader } from "./dayNight";
 
 // The body hair of the Mistaken Cyclops: over his back and shoulders, under his
 // chin, in the pits of his arms, in a line up his stomach, and on the inside of
-// his thighs. Each hair is a ribbon of its own that turns to face the camera and
+// his thighs. His lashes are hairs too, only thicker. Each hair is a ribbon of its own that turns to face the camera and
 // thins to nothing. One that would be thinner than a pixel is drawn a pixel wide
 // and fades instead, so the skin shows through. The hairs blend over the skin
 // and hide nothing, and take the light of the skin that they grow from.
@@ -19,7 +19,7 @@ const segments = 4;
 
 let seed = 1;
 const chance = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = Math.imul(seed ^ seed >>> 15, seed | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-interface Hair { root: T.Vector3; lie: T.Vector3; out: T.Vector3; long: number; lift: number; droop: number; wide: number; at: T.Vector3; follow?: Follow }
+interface Hair { root: T.Vector3; lie: T.Vector3; out: T.Vector3; long: number; lift: number; droop: number; wide: number; at: T.Vector3; follow?: Follow; seed?: number }
 
 // How much grows at a place, and which way it lies while he stands.
 function growth(x: number, y: number, z: number, n: T.Vector3, lie: T.Vector3) {
@@ -83,6 +83,22 @@ function tuft(long: number) {
     const a = i * 2.39996, down = -long * (.48 + .55 * chance()), out = new T.Vector3(cos(a), 0, sin(a));
     hairs.push({ root: new T.Vector3(cos(a) * .030, down, sin(a) * .030), lie: new T.Vector3((chance() - .5) * .3, -1, (chance() - .5) * .3).normalize(), out,
       long: .22 + .24 * chance(), lift: .35 * chance(), droop: .3, wide: 1.5, at: new T.Vector3() });
+  }
+  return hairs;
+}
+// Lashes along the edge of a lid, in the frame of that lid. They grow in small
+// tufts that come together at the tip, longest above and towards the corners,
+// and fan out sideways. They leave the lid straight and then curl away from the eye.
+function lashes(upper: boolean) {
+  const hairs: Hair[] = [], tufts = upper ? 35 : 23, each = upper ? 8 : 5, r = cyclopsLimbs.eye + .046, away = upper ? 1 : -1;
+  for (let i = 0; i < tufts; i++) {
+    const u = (i + .5) / tufts * 2 - 1, long = (upper ? .38 + .10 * u * u : .17 + .05 * u * u) * (1 - .3 * smooth(abs(u), .86, 1)) * (.9 + .2 * chance()), lean = (chance() - .5) * .10;
+    for (let k = 0; k < each; k++) {
+      const spread = (k + .5) / each - .5, a = (u + spread * 1.9 / tufts) * Math.PI * .455, out = new T.Vector3(sin(a), 0, cos(a));
+      const lie = new T.Vector3(.62 * u + lean - spread * .16, upper ? -1.05 : .25, .85).normalize();
+      hairs.push({ root: out.clone().multiplyScalar(r).setY(-away * (.004 + .012 * chance())), lie, out: new T.Vector3(.45 * sin(a), 0, 1).normalize(), long: long * (1 - .5 * abs(spread) * chance()), lift: .60, droop: upper ? -2.5 : 1.0, wide: upper ? 4.8 : 3.2,
+        at: new T.Vector3(0, 1.5, 0), seed: (Math.floor(chance() * 4) + .5 + .16 * (chance() - .5)) / 17.3 });
+    }
   }
   return hairs;
 }
@@ -177,7 +193,7 @@ function shape(part: string, tailLink: number) {
   let geometry = shapes.get(part);
   if (geometry) return geometry;
   seed = 9127 + part.length * 131;
-  const hairs = part === "tuft" ? tuft(tailLink) : hairsOn(part);
+  const hairs = part === "tuft" ? tuft(tailLink) : part.endsWith("Lid") ? lashes(part === "upperLid") : hairsOn(part);
   // In no order, so that the first few are spread as evenly as all of them.
   for (let i = hairs.length - 1; i > 0; i--) { const j = Math.floor(chance() * (i + 1)); [hairs[i], hairs[j]] = [hairs[j], hairs[i]]; }
   geometry = new T.InstancedBufferGeometry();
@@ -188,7 +204,7 @@ function shape(part: string, tailLink: number) {
   geometry.setIndex(index);
   const add = (name: string, size: number, of: (h: Hair) => number[]) => geometry!.setAttribute(name, new T.InstancedBufferAttribute(Float32Array.from(hairs.flatMap(of)), size));
   add("root", 4, h => [...h.root.toArray(), h.long]);
-  add("lie", 4, h => [...h.lie.toArray(), chance()]);
+  add("lie", 4, h => [...h.lie.toArray(), h.seed ?? chance()]);
   add("outward", 3, h => h.out.toArray());
   add("habit", 4, h => [h.lift, h.droop, h.wide, h.follow?.slot ?? 0]);
   add("rest", 4, h => [...h.at.toArray(), h.follow?.weight ?? 0]);
@@ -216,7 +232,7 @@ export class CyclopsHair {
     const viewport = new T.Vector4(), at = new T.Vector3(), eye = new T.Vector3(), { geometry } = this.mesh;
     this.mesh.onBeforeRender = (renderer, _scene, camera) => {
       material.uniforms.viewportHeight.value = renderer.getCurrentViewport(viewport).w;
-      const away = at.setFromMatrixPosition(this.mesh.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = Math.min(1, Math.max(.12, (fullHair / away) ** 1.6));
+      const away = at.setFromMatrixPosition(this.mesh.matrixWorld).distanceTo(eye.setFromMatrixPosition(camera.matrixWorld)), kept = part.endsWith("Lid") ? 1 : Math.min(1, Math.max(.12, (fullHair / away) ** 1.6));
       geometry.instanceCount = Math.ceil(geometry.userData.hairs * kept);
       material.uniforms.thicker.value = 1 / kept;
     };

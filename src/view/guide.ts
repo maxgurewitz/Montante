@@ -1,4 +1,5 @@
 import type { Object3D, Vector3 } from "three";
+import { nextBoss } from "../bestiary";
 import type { Cyclops as Giant } from "../cyclops";
 import { CyclopsSpeech } from "../cyclopsSpeech";
 import { FairyDialogue } from "../fairyDialogue";
@@ -17,9 +18,10 @@ import type { Entity } from "../rules/ecs";
 import { isHere, liftOf } from "../rules/fighter";
 import { reviveReach } from "../rules/harm";
 import { held } from "../rules/presence";
-import { arena, Away, Downed, GiftWalk, Knocked, Leaping, Lift, Position, Run, Runner, Staggered, Wave } from "../rules/schema";
+import { arena, Away, BossStory, Downed, GiftWalk, Knocked, Leaping, Lift, Position, Run, Runner, Staggered, Wave } from "../rules/schema";
 import { now } from "../rules/time";
 import { fixture } from "../rules/waves";
+import { isBossWave } from "../waves";
 import type { FighterView } from "./fighterView";
 import type { LiftView } from "./liftView";
 import type { Stage } from "./stage";
@@ -47,7 +49,7 @@ export class Guide {
   private readonly giant: CyclopsSpeech;
   private readonly tutorial = new FairyTutorial();
   private readonly toggle = el("tutorial-enabled") as HTMLInputElement;
-  constructor(sound: GameSound) {
+  constructor(private readonly sound: GameSound) {
     this.dialogue = new FairyDialogue(el("fairy-speech"), sound);
     this.grizzly = new GrizzlyDialogue(el("grizzly-speech"), sound);
     this.giant = new CyclopsSpeech(el("giant-speech"), sound);
@@ -77,6 +79,8 @@ export class Guide {
   wave(number: number) {
     this.tutorial.enterWave(number, !!fixture().campaign);
     const elder = centipedeLives(), giant = cyclopsLives();
+    // The bear speaks as soon as it comes, so its voice is fetched a wave early.
+    if (isBossWave(number + 1) && nextBoss(BossStory.last.of(arena)) === "grizzly") this.sound.prepareGrizzly();
     if (grizzlyLives()) {
       // It introduces itself, and the fairy lets it finish.
       this.dialogue.clear();
