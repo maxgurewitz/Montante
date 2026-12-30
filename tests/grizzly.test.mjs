@@ -54,6 +54,26 @@ test("it speaks from the reeds, comes in, rears up and screams", () => {
   assert.ok(cues("grizzlyScream")[0].args[0].y > 6, "the scream comes from its full height");
 });
 
+test("in a run it is the fourth boss, and its scream ends on the beat of the music", async () => {
+  const { entranceSeconds } = await r.load("/src/fordTiming.ts");
+  for (const seed of [5, 6, 7, 8]) {
+    lay({ fixture: undefined, seed });
+    r.resume({ version: 1, seed, wave: 20, stage: "fight", health: 100, kills: 0, owned: [], defeated: ["chimera", "centipede", "cyclops"], lastBoss: "cyclops" });
+    assert.ok(r.grizzlyLives() && !r.chimeraLives() && !r.centipedeLives() && !r.cyclopsLives());
+    const f = r.fighterAt(0), away = () => r.Position.at(r.grizzly).distanceTo(r.Position.at(f)), from = away();
+    let t = 0, stood;
+    for (; r.GrizzlyEntrance.has(r.grizzly) && t < 20; t += 1 / 60) {
+      r.advance([r.idle()]);
+      if (stood === undefined && !r.grizzlyWalksIn()) stood = away();
+    }
+    assert.ok(stood < from - 5 && stood > 15 && stood < 19, `seed ${seed}: from ${from} to ${stood} m`);
+    assert.ok(Math.abs(t - entranceSeconds) < .1, `${t} s`);
+    assert.equal(cues("grizzlyVoice")[0].args[0], "arrive");
+    assert.equal(cues("grizzlyScream").length, 1);
+    assert.equal(r.Health.left[f], 100);
+  }
+});
+
 test("it has many ways to beg, and does not repeat itself before it has used them all", () => {
   for (const moment of words.moments) assert.ok(words.grizzlyWords[moment].length >= 2, moment);
   assert.ok(words.grizzlyScript.size >= 45);

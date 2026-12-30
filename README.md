@@ -182,7 +182,7 @@ In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?
 
 His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
 
-Choose **The Hungry Bear** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
+Choose **The Hungry Bear** to face the fourth boss of a run. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
 
 It can use any of its six attacks from the start, and always does two others before it repeats one.
 
