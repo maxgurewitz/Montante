@@ -4,7 +4,7 @@ import * as T from "three";
 // link is pulled there by muscle, which is strong at the root and slack at the
 // tip, and is judged against the link before it, so a turn of his head travels
 // down the trunk and cracks at the end. It keeps its length, and lies on his
-// chest instead of going into it.
+// chest instead of going into it. His tail is one as well, only lighter.
 const v = () => new T.Vector3();
 const { min, max, exp, PI } = Math;
 const down = new T.Vector3(0, -1, 0);
@@ -28,7 +28,10 @@ export class HeavyTrunk {
 
   // `flesh` are the round parts of him that it can lie against.
   constructor(private readonly links: readonly T.Object3D[], private readonly long: number,
-    private readonly flesh: readonly { node: T.Object3D; at: T.Vector3; reach: number }[]) {
+    private readonly flesh: readonly { node: T.Object3D; at: T.Vector3; reach: number }[],
+    // How many times a second the root and the tip swing by themselves, and how
+    // far one link can fold on the next.
+    private readonly swing = { root: 2.6, tip: 1.1, fold: .75 }) {
     this.state = links.map(() => ({ lies: v(), spin: v(), at: v(), speed: v(), posed: v(), before: v(), turn: new T.Quaternion() }));
   }
 
@@ -63,7 +66,7 @@ export class HeavyTrunk {
         // Muscle pulls it to the pose, carried round by the links above. The
         // tip hangs slack and swings slowest. In use it is firm all along.
         aim.lerpVectors(before, posed, n / steps).normalize().applyQuaternion(follow.identity().slerp(bend, .45));
-        const w = 2 * PI * T.MathUtils.lerp(2.6 - 1.5 * t ** .7, 6 - 2 * t, strain);
+        const w = 2 * PI * T.MathUtils.lerp(T.MathUtils.lerp(this.swing.root, this.swing.tip, t ** .7), 6 - 2 * t, strain);
         spin.addScaledVector(off.crossVectors(lies, aim), w * w * h);
         spin.multiplyScalar(exp(-2 * T.MathUtils.lerp(.20, .5, strain) * w * h));
         const angle = spin.length();
@@ -71,7 +74,7 @@ export class HeavyTrunk {
         // No link folds back on the one above.
         if (i) {
           const fold = state[i - 1].lies.angleTo(lies);
-          if (fold > .75) lies.lerp(state[i - 1].lies, 1 - .75 / fold).normalize();
+          if (fold > this.swing.fold) lies.lerp(state[i - 1].lies, 1 - this.swing.fold / fold).normalize();
         }
         for (const { node, at, reach } of flesh) {
           middle.copy(at).applyMatrix4(node.matrixWorld);

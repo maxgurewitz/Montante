@@ -417,6 +417,7 @@ export class Skeleton {
   blown(at: T.Vector3, age: number) {
     return age-windAt-1.62*T.MathUtils.clamp((at.x*wind.x+at.z*wind.y-this.span.x)/this.span.y,0,1);
   }
+  // Its clock. It keeps no other, so whoever laid it out can hold it still.
   set age(age: number) {
     this.bones.material.uniforms.age.value=age;
     this.bones.visible=age>=4.9 && age<bonesGoneAt;
@@ -448,7 +449,7 @@ export class Skeleton {
     this.dust.material.dispose();
   }
 }
-type Skeletons = { take():Skeleton; give(skeleton:Skeleton):void };
+export type Skeletons = { take():Skeleton; give(skeleton:Skeleton):void };
 
 export class CorpseDecay {
   private layers?: Skeleton;

@@ -93,7 +93,7 @@ export class FieldView {
   prepareLion() { return this.spareLion ??= new Chimera(); }
   // Another of each of these two, that is never on the field. It is drawn once
   // while the game loads, and holds on to every program that they need.
-  prepareGiant() { return this.standIn ??= new Giant(); }
+  prepareGiant() { return this.standIn ??= new Giant(this.remains.store.skeletons); }
   prepareBear() { return this.spareBear ??= new Grizzly(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
@@ -165,7 +165,7 @@ export class FieldView {
   private cyclops() {
     if (this.giant?.serial === serial(cyclops)) return this.giant;
     this.dropGiant();
-    const rig = new Giant();
+    const rig = new Giant(this.remains.store.skeletons);
     this.stage.scene.add(rig.root);
     return this.giant = { rig, serial: serial(cyclops), track: new PoseTrack(rig.nodes.length) };
   }
