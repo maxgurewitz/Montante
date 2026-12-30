@@ -10,6 +10,7 @@ import { bodyOf, isPosed, poseEnemies, poseEnemy, spitYawOf } from "./bodies";
 import { push } from "./columns";
 import { destroy, Selection, serial, spawn, type Entity } from "./ecs";
 import { fx } from "./effects";
+import { bossKinds, isBoss } from "./fixtures";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
@@ -19,7 +20,7 @@ import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
 import { giveLuck, roll } from "./luck";
 import { Archer, arena, Attacking, Beast, BossStory, enemies, Enemy, Facing, fighterAt, Health, living, Position, Reeling, Run, seatOf,
-  SpawnBag, Spit, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
+  SpawnBag, Spit, Study, Sword, Velocity, Wave, Wounded, type AttackKind } from "./schema";
 import type { ShotCues, ShotKind } from "./shots";
 import { now } from "./time";
 import { fixture } from "./waves";
@@ -98,11 +99,12 @@ const sizeOf = (e: Entity) => bestiary[Enemy.form[e]].size;
 
 export function spawnEnemy(): boolean {
   const scene = fixture(), dice = () => roll(arena), drill = Wave.number[arena] === scene.wave ? scene.drill : undefined;
+  const foe = scene.picks ? Study.foe.of(arena) : undefined, only = foe && !isBoss(foe) ? bestiary.findIndex(({ species }) => species === foe) : drill;
   const { forms } = SpawnBag, first = arena * forms.room, bag = [...forms.form.subarray(first, first + forms.count[arena])];
   const keepBag = () => { forms.count[arena] = 0; for (const form of bag) push(forms, arena, { form }); };
-  const slot = drill === undefined ? waveSpawnSlot(bag, new Set(BossStory.defeated.list(arena)),
+  const slot = only === undefined ? waveSpawnSlot(bag, new Set(scene.picks ? bossKinds : BossStory.defeated.list(arena)),
     living.enemies.list().map(e => Enemy.form[e]), dice) : -1;
-  const form = drill ?? bag[slot], { size } = bestiary[form];
+  const form = only ?? bag[slot], { size } = bestiary[form];
   keepBag();
   bounds.radius = 3.6 * size;
   // Come for any fighter who can still fight, from outside every view.
@@ -122,7 +124,7 @@ export function spawnEnemy(): boolean {
       if (views.some(view => view.intersectsSphere(bounds))) continue;
       if (living.enemies.list().some(e => Math.hypot(Position.x[e] - x, Position.z[e] - z) < .5 * (size + sizeOf(e)))) continue;
       if (!addEnemy(form, x, z, prey)) return false;
-      if (drill === undefined) {
+      if (only === undefined) {
         bag.splice(slot, 1);
         keepBag();
       }

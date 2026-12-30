@@ -1,4 +1,4 @@
-import { jackalFirstWave, jackalForm, monkeyForm } from "../bestiary";
+import { bestiary, jackalFirstWave, jackalForm, monkeyForm } from "../bestiary";
 import type { GiftId } from "./schema";
 
 // A shortcut to one part of the game, for checking it by hand. Everything
@@ -22,6 +22,9 @@ export interface Fixture {
   answers?: true;
   // The stab and the overhead cut are still tried out on their own.
   straight?: true;
+  // Who comes, and how many of them, is picked beside the picture. The same
+  // fight then comes back each time it is won, without a gift from the keeper.
+  picks?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
   // There it is only for the music that each of them brings.
@@ -47,11 +50,18 @@ export const fixtures = [
   { id: "dog-collar", label: "Dog collar combat", wave: 3, offer: "dog-collar", stand: besideOak },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
-  { id: "answers", label: "Strikes that fit the moment", wave: 3, answers: true, straight: true },
+  { id: "answers", label: "Strikes that fit the moment", wave: 3, answers: true, straight: true, picks: true },
   // Where the recordings of the encyclopedia are made.
   { id: "encyclopedia", label: "Encyclopedia recordings", wave: 1, stand: [9, 9], unlisted: true },
 ] as const satisfies readonly Fixture[];
 export type FixtureId = typeof fixtures[number]["id"];
+// Whom a fight can be picked against. Without a name it is a mix of everyone but
+// the bosses.
+export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
+export const foes = [...bestiary.map(({ species }) => species), ...bossKinds] as const;
+export type Foe = typeof foes[number];
+export const mostFoes = 9, usualFoes = 3;
+export const isBoss = (foe: Foe | undefined): foe is typeof bossKinds[number] => bossKinds.some(kind => kind === foe);
 export const fixtureIds = fixtures.map(f => f.id);
 
 const campaign: Fixture = { id: "", label: "Normal game", wave: 1, campaign: true };

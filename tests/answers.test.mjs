@@ -96,37 +96,42 @@ test("a driving step reaches a foe that the usual cut misses, on planted boots",
 });
 
 // ---- The two that go in a straight line
-const alone = { far: { form: tall, distance: () => 3.9 }, low: { form: small, distance: () => 2.2 } };
-test("someone alone just out of reach gets a stab, someone no taller in reach a cut from overhead", () => {
-  for (const lead of [0, 1]) {
-    assert.deepEqual(names(play({ ...alone.far, lead }).passes), Array(6).fill("stab"));
-    assert.deepEqual(names(play({ ...alone.far, form: small, lead }).passes), Array(6).fill("stab"));
-    for (const form of [2, small]) assert.deepEqual(names(play({ ...alone.low, form, lead }).passes), Array(6).fill("overhead"));
-    assert.deepEqual(names(play({ lead }).passes), Array(6).fill("falling"));
+const alone = { near: { form: small, distance: () => 3.8 }, far: { form: tall, distance: () => 4.6 } };
+test("someone alone a step away gets the overhead cut, further off a stab, and in reach the usual cut", () => {
+  for (const lead of [0, 1]) for (const form of [tall, 2, small]) {
+    assert.deepEqual(names(play({ form, lead }).passes), Array(6).fill("falling"));
+    assert.deepEqual(names(play({ ...alone.near, form, lead }).passes), Array(6).fill("overhead"));
+    assert.deepEqual(names(play({ ...alone.far, form, lead }).passes), Array(6).fill("stab"));
   }
-  assert.deepEqual(names(play({ form: small, strikes: 6, distance: k => k % 2 ? 3.9 : 2.2 }).passes), ["overhead", "stab", "overhead", "stab", "overhead", "stab"]);
+  assert.deepEqual(names(play({ distance: k => [2.2, 3.8, 4.6][k % 3] }).passes), ["falling", "overhead", "stab", "falling", "overhead", "stab"]);
+  assert.equal(play({ ...alone.near, walk: () => -1, strikes: 2 }).passes[1].attack, "highYield".replace("high", "low"), "whoever backs away is not carried forward");
 });
-test("with others beside the target, or off to one side, a wide cut answers", () => {
-  const crowd = [[1.4, 0]];
-  assert.deepEqual(names(play({ ...alone.far, crowd, strikes: 3 }).passes), Array(3).fill("risingDrive"));
-  assert.deepEqual(names(play({ ...alone.low, crowd, strikes: 3 }).passes), Array(3).fill("falling"));
-  assert.equal(play({ ...alone.low, heading: k => k ? .8 : 0, strikes: 2 }).passes[1].attack, "rising");
+test("a wide cut answers when it could meet somebody else", () => {
+  // Beside the target, and then beside the fighter himself.
+  for (const { options, beside } of [{ options: alone.near, beside: [1.4, 0] }, { options: alone.near, beside: [2.2, 3.6] }, { options: alone.far, beside: [-2.2, 4.2] }])
+    for (const a of names(play({ ...options, crowd: [beside], strikes: 3 }).passes)) assert.ok(!["stab", "overhead"].includes(a), a);
+  // Whoever is behind him is out of any cut's way.
+  assert.equal(play({ ...alone.near, crowd: [[0, 6.5]], strikes: 1 }).passes[0].attack, "overhead");
+  assert.equal(play({ ...alone.near, heading: k => k ? .8 : 0, strikes: 2 }).passes[1].attack, "fallingDrive");
 });
 const straightRhythms = { "in rhythm": {}, "pressed early": { press: () => .3 }, "pressed late": { press: () => .9 }, "from the other guard": { lead: 1 },
-  "from far off": { distance: () => 4.7 }, "after other strikes": { strikes: 7, heading: k => [0, 1.3, 1.3, 1.3, 0, 0, -1.3][k], distance: k => k % 3 === 1 ? 3.9 : 2.2 } };
+  "from the far end": { nudge: .4 }, "standing still": { still: true, strikes: 1 },
+  "after other strikes": { strikes: 7, heading: k => [0, 1.3, 1.3, 1.3, 0, 0, -1.3][k], distance: k => [2.2, 3.8, 4.7][k % 3] } };
 for (const [name, options] of Object.entries(alone)) for (const [rhythm, timing] of Object.entries(straightRhythms))
   test(`${name}, alone, ${rhythm}: the blade moves smoothly, clears the body, and the boots hold their ground`, () => {
-    const { passes, ticks } = play({ ...options, ...timing });
+    const { passes, ticks } = play({ ...options, ...timing, ...timing.nudge && { distance: () => options.distance() + timing.nudge } });
+    // A boot stands from the tick after it lands to the one before it leaves.
+    const stands = (k, i) => [k - 2, k - 1, k, k + 1].every(n => ticks[n]?.balls[i].y < .002);
     let last;
-    for (const t of ticks) {
+    for (const [k, t] of ticks.entries()) {
       const where = `${passes[t.pass]?.attack} at ${t.phase.toFixed(2)}`;
       if (t.swinging) {
         assert.ok(t.trunk > .22 && t.head > .15, `${where}: body ${t.trunk.toFixed(2)} head ${t.head.toFixed(2)}`);
         assert.ok(Math.min(...t.arms) > .08, `${where}: arms ${t.arms.map(v => v.toFixed(2))}`);
         assert.ok(Math.max(...t.off) < .02, `${where}: a hand leaves the grip`);
         if (last && ["stab", "overhead"].includes(passes[t.pass].attack) && t.pass === last.pass && t.phase < .9) for (const i of [0, 1])
-          if (t.feet[i].y < .034 && last.feet[i].y < .034)
-            assert.ok(Math.hypot(t.feet[i].x - last.feet[i].x, t.feet[i].z - last.feet[i].z) < .02, `${where}: boot ${i} slides`);
+          if (stands(k, i))
+            assert.ok(Math.hypot(t.balls[i].x - last.balls[i].x, t.balls[i].z - last.balls[i].z) < .02, `${where}: boot ${i} slides`);
       }
       if (last) assert.ok(last.axis.angleTo(t.axis) * 60 < 27, `${where}: the blade jumps at ${(last.axis.angleTo(t.axis) * 60).toFixed(1)} rad/s`);
       last = t;
@@ -134,7 +139,7 @@ for (const [name, options] of Object.entries(alone)) for (const [rhythm, timing]
   });
 test("a lunge brings the point to a foe that the usual cut misses, and keeps the rear boot down until then", () => {
   // The usual cut finds a big foe up to 4.6 m off, and a small one not at all.
-  for (const form of [0, 4]) for (const d of [3.6, 4.2, 4.6, 4.8]) {
+  for (const form of [0, 4]) for (const d of [4.3, 4.6, 4.8, 5.1]) {
     const own = play({ form, strikes: 1, distance: () => d, still: true }), usual = play({ form, strikes: 1, distance: () => d, still: true, answers: false });
     const hit = own.ticks.find(t => t.struck);
     assert.ok(hit && hit.phase >= .39 && hit.phase < .72, `${d} m: ${hit?.phase}`);
@@ -146,10 +151,30 @@ test("a lunge brings the point to a foe that the usual cut misses, and keeps the
     assert.ok(full.feet[1].y < .04 && full.feet[0].y < .12, full.feet.map(p => p.y.toFixed(2)).join());
   }
 });
-test("the overhead cut comes straight down in front of him", () => {
-  const { ticks } = play({ ...alone.low, strikes: 1 }), down = ticks.filter(t => t.swinging && t.phase > .42 && t.phase < .64);
-  for (const t of down) assert.ok(Math.abs(t.tip.x) < .4, `${t.tip.x.toFixed(2)} m aside at ${t.phase.toFixed(2)}`);
-  assert.ok(down[0].tip.y > 3.5 && down.at(-1).tip.y < .7, `${down[0].tip.y} to ${down.at(-1).tip.y}`);
+test("behind the overhead cut he dives past the front boot, and the rear one lands in front of it", () => {
+  for (const lead of [0, 1]) for (const d of [3.5, 3.8, 4.15]) {
+    const { ticks, passes } = play({ form: small, lead, strikes: 1, distance: () => d, still: true }), own = ticks.filter(t => t.swinging);
+    const at = phase => own.find(t => t.phase > phase), front = Number(passes[0].side > 0), rear = 1 - front;
+    const down = own.filter(t => t.phase > .42 && t.phase < .64);
+    for (const t of down) assert.ok(Math.abs(t.tip.x) < .4, `${t.tip.x.toFixed(2)} m aside at ${t.phase.toFixed(2)}`);
+    assert.ok(down[0].tip.y > 3.5 && down.at(-1).tip.y < .7, `${down[0].tip.y} to ${down.at(-1).tip.y}`);
+    // His way goes towards smaller z. The body is past the boot that holds.
+    const cut = at(.56), caught = at(.75);
+    assert.ok(cut.balls[front].z - cut.at.z > .2 && cut.balls[front].y < .005, "the front boot holds the ground behind him");
+    assert.ok(cut.balls[rear].y > .1, "the rear boot is off the ground");
+    assert.ok(caught.balls[front].z - caught.balls[rear].z > .5 && caught.balls[rear].y < .01, "it lands in front");
+    const gone = own[0].at.z - own.at(-1).at.z;
+    assert.ok(gone > .85 && gone < 1.8, `${gone.toFixed(2)} m`);
+    assert.ok(ticks.some(t => t.struck), `no hit from ${d} m`);
+  }
+});
+test("a stab lands sooner than a cut, and takes as long to come back from", () => {
+  for (const lead of [0, 1]) {
+    const [stab, cut] = [play({ ...alone.far, lead, strikes: 1 }), play({ lead, strikes: 1 })].map(({ ticks }) => ticks.filter(t => t.swinging));
+    const out = own => own.findIndex(t => t.phase > .5), back = own => own.length - own.findIndex(t => t.phase > .7);
+    assert.ok(out(stab) <= out(cut) - 5, `${out(stab)} ticks against ${out(cut)}`);
+    assert.ok(Math.abs(back(stab) - back(cut)) <= 5, `${back(stab)} ticks against ${back(cut)}`);
+  }
 });
 
 // ---- Bosses. None of them has rules of its own.
@@ -199,10 +224,63 @@ test("only their own fixture has the straight strikes", () => {
 });
 
 test("a stab keeps its point on the line, and lands from either guard on foes of every size", () => {
-  for (const lead of [0, 1]) for (const form of [0, 1, 2, 3, 4, 5]) for (const d of [3.6, 4.2, 4.8]) {
+  for (const lead of [0, 1]) for (const form of [0, 1, 2, 3, 4, 5]) for (const d of [4.3, 4.7, 5.1]) {
     const { ticks, passes } = play({ lead, form, strikes: 1, distance: () => d, still: true });
     assert.equal(passes[0].attack, "stab");
     assert(ticks.some(t => t.struck), `guard ${lead}, form ${form}, ${d} m: no hit`);
     for (const t of ticks) if (t.swinging && t.phase > .39 && t.phase < .72) assert(Math.abs(t.tip.x) < .25, `guard ${lead} at ${t.phase.toFixed(2)}: ${t.tip.x.toFixed(2)} m off the line`);
+  }
+});
+
+// ---- Picking the fight
+const { pickFight } = await r.load("/src/rules/waves.ts"), { foes, isBoss } = await r.load("/src/rules/fixtures.ts"), { bestiary } = await r.load("/src/bestiary.ts");
+function fight(foe, foeCount = 3) {
+  const game = new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({ seed: 5, players: 1, fixture: "answers", study: { foe, foeCount } });
+  const step = (n, act) => { for (let i = 0; i < n; i++) { game.enter(); r.Health.left[r.fighterAt(0)] = r.Health.most[r.fighterAt(0)]; act?.(); r.advance([{ ...r.idle(), acts: [] }]); } };
+  r.advance([{ ...r.idle(), acts: [{ k: "begin" }] }]);
+  return { step };
+}
+const out = () => ({ chimera: r.chimeraLives(), centipede: r.living.crawlers.count > 0, cyclops: r.cyclopsLives(), grizzly: r.grizzlyLives() });
+const packed = () => r.living.enemies.list().map(e => bestiary[r.Enemy.form[e]].species);
+test("the fight that is picked is the one that comes, and comes again", () => {
+  for (const foe of foes) {
+    const { step } = fight(foe, 2);
+    step(200);
+    if (isBoss(foe)) {
+      assert.deepEqual(Object.entries(out()).filter(([, there]) => there).map(([kind]) => kind), [foe]);
+      assert.equal(r.living.enemies.count, 0);
+      continue;
+    }
+    assert.deepEqual(packed(), [foe, foe]);
+    for (const e of r.living.enemies.list()) r.destroy(e);
+    step(600);
+    assert.deepEqual(packed(), [foe, foe], "the next ones are the same");
+  }
+  const { step } = fight(undefined, 9);
+  step(900);
+  assert.ok(packed().length === 9 && new Set(packed()).size > 2, packed().join());
+});
+test("another fight can be picked at any time, and starts at once", () => {
+  const { step } = fight("wolf", 4), pick = (foe, foeCount) => pickFight(foe, foeCount);
+  step(300);
+  for (const foe of ["chimera", "grizzly", "cyclops", "centipede", "chimera"]) {
+    pick(foe, 4);
+    step(200);
+    assert.ok(out()[foe] && r.living.enemies.count === 0, foe);
+    assert.equal(Object.values(out()).filter(Boolean).length, 1);
+  }
+  pick("goat", 1);
+  step(200);
+  assert.deepEqual(packed(), ["goat"]);
+  assert.ok(!Object.values(out()).some(Boolean));
+  for (const before of ["goat", "chimera"]) {
+    pick(before, 1);
+    step(100);
+    pick(undefined, 9);
+    step(900);
+    assert.ok(!Object.values(out()).some(Boolean));
+    assert.ok(packed().length === 9 && new Set(packed()).size > 2, `a mix after ${before}: ${packed()}`);
   }
 });

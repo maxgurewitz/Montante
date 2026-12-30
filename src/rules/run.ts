@@ -1,7 +1,7 @@
 import type { Checkpoint } from "../checkpoint";
 import type { Landing } from "../worldSeed";
 import { playing } from "./ecs";
-import { type FixtureId, fixtureIds, fixtureOf } from "./fixtures";
+import { type FixtureId, fixtureIds, fixtureOf, type Foe } from "./fixtures";
 import { everyFighter, healthOf, isHere, maxHealth } from "./fighter";
 import { beginReward, grant } from "./gifts";
 import { see, type View, viewFrom } from "./input";
@@ -21,7 +21,7 @@ export interface Plan {
   fixture?: FixtureId;
   gifts?: readonly GiftId[];
   // What a check may change about its fixture.
-  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; gift: GiftId }>;
+  study?: Partial<{ aimLead: number; smallBlast: boolean; wheel: boolean; rearStep: boolean; answers: boolean; straight: boolean; alone: boolean; foe: Foe; foeCount: number; gift: GiftId }>;
   // The last fighter's sword is still where it fell.
   landing?: Landing;
   // Whoever is there from the start stands where the player already sees them.

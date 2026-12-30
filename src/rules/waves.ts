@@ -9,7 +9,7 @@ import { bringCyclops, cyclopsEntryDistance, cyclopsFalling, cyclopsLives, dismi
 import { fx } from "./effects";
 import { spawnEnemy, spawnPistolRanks } from "./enemies";
 import { bossEntrance } from "./entrance";
-import { type FixtureId, fixtureOf } from "./fixtures";
+import { type FixtureId, fixtureOf, type Foe, isBoss } from "./fixtures";
 import { everyFighter, healthOf, isStanding, liftOf, mateOf, maxHealth } from "./fighter";
 import { beginReward, sharingGifts, startRefill } from "./gifts";
 import { dismissGrizzly, grizzlyEntryDistance, grizzlyLives, raiseGrizzly } from "./grizzly";
@@ -21,7 +21,7 @@ import { arena, Away, type BossKind, BossStory, chimera, Downed, Dying, fighterA
 import { welcomeBack } from "./presence";
 import { now } from "./time";
 import { missing } from "./columns";
-import type { Entity } from "./ecs";
+import { destroy, type Entity } from "./ecs";
 import { chimeraSize } from "../chimeraRig";
 
 export interface RunCues {
@@ -35,7 +35,12 @@ export interface RunCues {
 
 const entry = new Vector3(), beyond = new Vector3();
 export const fixture = () => fixtureOf(Study.fixture.of(arena) as FixtureId | undefined);
-const aliveLimit = () => aliveAtOnce(Wave.number[arena], !!fixture().campaign);
+// The boss that was picked, if it was one.
+const pickedBoss = () => {
+  const foe = Study.foe.of(arena);
+  return fixture().picks && isBoss(foe) ? foe : undefined;
+};
+const aliveLimit = () => fixture().picks ? Study.foeCount[arena] : aliveAtOnce(Wave.number[arena], !!fixture().campaign);
 
 // Nobody is left to fight on.
 export function runLost() {
@@ -47,6 +52,15 @@ export function runLost() {
 const save = (stage: Checkpoint["stage"]) => { if (fixture().campaign && living.standing.count) fx.checkpoint(stage); };
 
 // ---- A wave comes
+const pickedBossWave = 5;
+// Clear the field and begin this fight, in full health. Without a foe it is a mix.
+export function pickFight(foe: Foe | undefined, count: number) {
+  Study.foe.set(arena, foe);
+  Study.foeCount[arena] = count;
+  for (const kind of [living.enemies, flying.shots, flying.drops]) for (const e of kind.list()) destroy(e);
+  for (const f of living.standing.list()) { Refill.remove(f); Health.left[f] = maxHealth; }
+  nextWave();
+}
 export function nextWave(staged = false, lead = 0) {
   const scene = fixture();
   Wave.packLead[arena] = lead;
@@ -58,6 +72,8 @@ export function nextWave(staged = false, lead = 0) {
   giveLuck(arena, Run.seed[arena], Wave.number[arena]);
   // The same small encounter again, at the same hour.
   if (scene.repeats) Wave.number[arena] = scene.wave;
+  const picked = pickedBoss();
+  if (scene.picks) Wave.number[arena] = picked ? pickedBossWave : scene.wave;
   Wave.queued[arena] = Wave.size[arena] = 0;
   Wave.intermission[arena] = 0;
   if (!staged) {
@@ -72,13 +88,13 @@ export function nextWave(staged = false, lead = 0) {
     return;
   }
   const drilling = first && scene.drill !== undefined;
-  Wave.queued[arena] = drilling ? 1 : packSize(Wave.number[arena]);
+  Wave.queued[arena] = drilling ? 1 : scene.picks ? Study.foeCount[arena] : packSize(Wave.number[arena]);
   Wave.spawnDelay[arena] = .4;
   const walkIn = scene.campaign ? entranceSeconds : undefined;
   if (isBossWave(Wave.number[arena])) {
     Wave.queued[arena] = 0;
     const strength = bossStrength(Wave.number[arena], !!scene.campaign);
-    const next = first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena));
+    const next = picked ?? (first && (scene.id === "centipede" || scene.id === "grizzly") ? scene.id : nextBoss(BossStory.last.of(arena)));
     if (next === "grizzly") {
       const yaw = bossEntrance(entry, 6.4, grizzlyEntryDistance);
       raiseGrizzly(entry, yaw, strength, walkIn);
@@ -121,6 +137,7 @@ export function finishBossEncounter(kind: BossKind, at: Vector3) {
   fx.bossFell(kind, at);
   // Pick the site now so the camera can settle there before the first tremor.
   save("reward");
+  if (fixture().picks) return;
   for (const f of everyFighter()) {
     // A fallen fighter meets the keeper once their partner has revived them.
     if (Downed.has(f) || Away.has(f)) OwedGift.add(f, { at });
@@ -169,8 +186,8 @@ export function advanceWave(dt: number) {
   // Nobody is left behind. The next pack comes when both are on their feet.
   if (everyFighter().some(f => Downed.has(f) || Away.has(f) || OwedGift.has(f))) return;
   if (living.enemies.count || flying.shots.count || flying.drops.count || chimeraLives() || centipedeLives() || cyclopsLives() || grizzlyLives()) return;
-  if (Wave.intermission[arena] === 0 && !isBossWave(Wave.number[arena]))
-    for (const f of everyFighter()) startRefill(f, "wave", waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
+  if (Wave.intermission[arena] === 0 && (scene.picks || !isBossWave(Wave.number[arena])))
+    for (const f of everyFighter()) startRefill(f, "wave", scene.picks ? maxHealth : waveHealTarget(Wave.number[arena], healthOf(f), maxHealth));
   Wave.intermission[arena] += dt;
   if (Wave.intermission[arena] <= 2.8 || everyFighter().some(f => Refill.has(f))) return;
   // On one machine the music may finish its bar first.

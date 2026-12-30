@@ -5,7 +5,7 @@ import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sp
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
 import { beginWheel, linkWheel, steerWheel, wheelDriving, wheelOverhead, wheelThrusting } from "../wheelingStroke";
-import { bossAimPoint, lungeNeeded, readMoment, stepNeeded } from "./situation";
+import { bossAimPoint, diveNeeded, lungeNeeded, readMoment, stepNeeded } from "./situation";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -190,9 +190,10 @@ export function weighUp(f: Entity, toward: number) {
 // This strike is under way.
 export function committed(f: Entity) {
   const { steps } = Footwork, toward = Wheeling.inputHeading[f];
-  steps.tips[f] = Number(wheelOverhead(Wheeling, f));
+  steps.dives[f] = Number(wheelOverhead(Wheeling, f));
   steps.thrust[f] = Number(wheelThrusting(Wheeling, f));
   if (steps.thrust[f]) steps.lunge[f] = lungeNeeded(f, toward);
+  else if (steps.dives[f]) steps.lunge[f] = diveNeeded(f, toward);
   else if (wheelDriving(Wheeling, f)) steps.lunge[f] = stepNeeded(f, toward);
 }
 function redirectStrike(f: Entity, toward: number | undefined) {

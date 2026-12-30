@@ -448,11 +448,11 @@ function swordsmanPose(
     rig.spine.rotation.x += (.72 * lean * Math.cos(travel) + .23 * drive) * weight
       + .105 * wind - .15 * settle + 1.25 * lift;
     // Sit into the lunge with the back upright. Behind the overhead cut the
-    // whole trunk goes over the front boot, and the hips come up with it.
-    hip.position.y += weight * (.055 * tip - .13 * lunge);
+    // whole body dives past the front boot, and the chest goes first.
+    hip.position.y -= weight * (.10 * tip + .13 * lunge);
     hip.position.z -= weight * (.10 * tip + .09 * lunge);
-    hip.rotation.x -= weight * (.05 * lunge + .16 * tip);
-    rig.spine.rotation.x -= weight * (.14 * lunge + .24 * tip);
+    hip.rotation.x -= weight * (.05 * lunge + .22 * tip);
+    rig.spine.rotation.x -= weight * (.14 * lunge + .34 * tip);
   }
   // Lower the pelvis before the planted-foot solve so the knees flex
   // while the boots stay planted. Keep the gaze up as the trunk folds.
@@ -799,11 +799,13 @@ function swordsmanPose(
     if (slash && !impact)
       placeStep(slash, e, i, rig.root, target, feet[i], soleYaws[i], phase, speed, a, cut, travel, !gait?.plant, wheelWeight, trackYaw);
     if (slash && pivotWeight) target.lerp(slash.pivotFeet.ankles.at(e * 2 + i),pivotWeight);
+    // A lunge and a dive are longer than any other step.
+    const long = !!slash && !!(slash.thrust[e] || slash.dives[e]);
     if (guarded && !gait?.plant) {
       // A contact from before a turn may now be under the other thigh.
       // Guide it around the standing leg before solving knee extension.
       const lane = sign * (target.dot(lateral) - hip.position.dot(lateral));
-      const width = clamp(lane, .055 + .04 * gather, .46 - .055 * sidestep);
+      const width = clamp(lane, long ? -.08 : .055 + .04 * gather, (long ? .70 : .46) - .055 * sidestep);
       target.addScaledVector(lateral, sign * (width - lane));
     }
     const pivot = gait?.plant;
@@ -862,8 +864,9 @@ function swordsmanPose(
     // Pull a trailing leg into its recovery step before a stale contact
     // can force the pelvis down to the level of the knee.
     const span = Math.hypot(x, z);
-    if (guarded && !gait?.plant && span > .54) {
-      const scale = (.54 + .12 * Math.tanh((span - .54) / .12)) / span;
+    const stride = long ? .72 : .54;
+    if (guarded && !gait?.plant && span > stride) {
+      const scale = (stride + .12 * Math.tanh((span - stride) / .12)) / span;
       target.x += x * (scale - 1);
       target.z += z * (scale - 1);
       x *= scale;

@@ -4,10 +4,10 @@ import { measureFrame } from "./frameCost";
 import { dayNight, waveHour } from "./dayNight";
 import { putRow } from "./rules/columns";
 import { destroy } from "./rules/ecs";
-import { fixtureOf, type Fixture, type FixtureId } from "./rules/fixtures";
+import { fixtureOf, type Fixture, type FixtureId, type Foe, foes, isBoss, mostFoes, usualFoes } from "./rules/fixtures";
 import type { Plan } from "./rules/run";
 import { arena, flying, living, Study, Wave } from "./rules/schema";
-import { nextWave } from "./rules/waves";
+import { nextWave, pickFight } from "./rules/waves";
 import { seasonNames, type SeasonName } from "./season";
 import { snowfalls } from "./snow";
 import type { SeasonMusic } from "./seasonMusic";
@@ -19,6 +19,11 @@ const el = (id: string) => document.getElementById(id)!, game = el("game");
 const button = (id: string) => el(id) as HTMLButtonElement, input = (id: string) => el(id) as HTMLInputElement;
 export const devFixtures = import.meta.env.DEV || import.meta.env.MODE === "qa";
 export const query = new URLSearchParams(location.search);
+const foeNames: Record<Foe, string> = {
+  bull: "Minotaur", crocodile: "Crocodile", goat: "Ram", wolf: "Wolf", hyena: "Hyena", monkey: "Macaque", jackal: "Jackal archer",
+  "turkey-vulture": "Turkey vulture", chimera: "The Hollow Chimera", centipede: "The Contankerous Centipede",
+  cyclops: "The Mistaken Cyclops", grizzly: "The Hungry Bear",
+};
 
 // The switches and sliders that come with some of the fixtures. What the rules
 // have to know about them is written in the game's Study row.
@@ -36,6 +41,8 @@ export class StudyTools {
   private music?: SeasonMusic;
   private readonly wheel = input("wheel-enabled");
   private readonly lead = input("jackal-aim-lead");
+  private readonly foe = el("fight-foe") as HTMLSelectElement;
+  private readonly count = el("fight-count") as HTMLSelectElement;
   // How far from its usual hour a fixture plays.
   private hours = 0;
 
@@ -82,6 +89,29 @@ export class StudyTools {
     lead.value = String(greatbow.aimLead);
     lead.oninput = () => { this.showLead(); this.tell(); };
     this.showLead();
+    // Another choice starts another fight, and so does the button.
+    const option = (foe: Foe) => new Option(foeNames[foe], foe), group = (label: string, boss: boolean) => {
+      const node = document.createElement("optgroup");
+      node.label = label;
+      node.append(...foes.filter(foe => isBoss(foe) === boss).map(option));
+      return node;
+    };
+    this.foe.replaceChildren(new Option("A mix of enemies", ""), group("Enemies", false), group("Bosses", true));
+    this.count.replaceChildren(...Array.from({ length: mostFoes }, (_, i) => new Option(String(i + 1))));
+    const asked = foes.find(foe => foe === query.get("foe")), many = Number(query.get("count"));
+    this.foe.value = asked ?? "";
+    this.count.value = String(Number.isInteger(many) && many >= 1 && many <= mostFoes ? many : usualFoes);
+    const fight = () => { this.showFight(); change(() => { const { foe, foeCount } = this.settings(); pickFight(foe, foeCount); }); };
+    for (const choice of [this.foe, this.count]) choice.onchange = () => { choice.blur(); fight(); };
+    on(button("fight-again"), fight);
+    el("fight-tools").onkeydown = e => { if (e.key !== "Escape") e.stopPropagation(); };
+  }
+  // Bosses come alone. The address keeps the choice for a reload.
+  private showFight() {
+    const { foe, count } = this, asks = new URL(location.href);
+    el("fight-many").hidden = isBoss(foe.value as Foe);
+    for (const [key, value] of [["foe", foe.value], ["count", count.value]]) if (this.scene.picks && value) asks.searchParams.set(key, value); else asks.searchParams.delete(key);
+    if (asks.href !== location.href) history.replaceState(history.state, "", asks);
   }
   // A row for the seasons, each of which brings its land along, and a row for
   // the four waves of the season that is chosen.
@@ -153,7 +183,8 @@ export class StudyTools {
 
   // ---- What the rules should know
   private settings() {
-    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked };
+    return { aimLead: this.lead.valueAsNumber, wheel: !this.canCompareStyles || this.wheel.checked, alone: this.studied && !this.enemies.checked,
+      foe: this.foe.value as Foe || undefined, foeCount: Number(this.count.value) };
   }
   private tell() { this.change(() => putRow(Study, arena, this.settings())); }
   plan(fixture: FixtureId | undefined): Partial<Plan> {
@@ -218,6 +249,10 @@ export class StudyTools {
   private applySnow() { this.stage.setSnowfall(this.snowfall.value ? Number(this.snowfall.value) : undefined); }
   // Each fixture's own controls stand beside the picture while it is played.
   open(playing: boolean) {
+    const picks = devFixtures && !!this.scene.picks;
+    el("fight-tools").hidden = !(picks && playing);
+    game.toggleAttribute("data-fight", picks && playing);
+    if (playing) this.showFight();
     el("wheel-setting").hidden = !this.canCompareStyles;
     el("jackal-aim-setting").hidden = !devFixtures || this.id !== "jackal";
     game.toggleAttribute("data-winter", this.studied && playing);
