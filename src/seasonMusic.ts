@@ -1,54 +1,56 @@
-// The first-wave theme of each season, for the fixture that compares them. Only
-// the development and QA builds load this. The game itself plays First Light.
+// The four wave themes of each season, for the fixture that compares them. Only
+// the development and QA builds load this. The game itself plays summer's.
 import type { SeasonName } from "./season";
-import dawn from "./ford/dawn.mp3?url";
-import dumka from "./ford/year/dumka.mp3?url";
-import ice from "./ford/year/ice.mp3?url";
-import thaw from "./ford/year/thaw.mp3?url";
-import periods from "./ford/periods.json";
+import summer from "./ford/periods.json";
+import others from "./ford/year/periods.json";
 
-// A theme begins again after `period` seconds, while its last notes still ring.
-export const themes: Record<SeasonName, { title: string; url: string; period: number }> = {
-  spring: { title: "The Thaw", url: thaw, period: 36.71 },
-  summer: { title: "First Light", url: dawn, period: periods.dawn },
-  autumn: { title: "Dumka", url: dumka, period: 41.09 },
-  winter: { title: "Under Ice", url: ice, period: 38.18 },
+const urls = import.meta.glob<string>(["./ford/{dawn,pursuit,waltz,storm}.mp3", "./ford/year/*.mp3"], { eager: true, query: "?url", import: "default" });
+export interface Theme { title: string; url: string; period: number }
+interface Next { theme: Theme; placed: boolean }
+const theme = (title: string, file: string): Theme => file in others
+  ? { title, url: urls[`./ford/year/${file}.mp3`], period: others[file as keyof typeof others] }
+  : { title, url: urls[`./ford/${file}.mp3`], period: summer[file as keyof typeof summer] };
+// In the order of the waves. A theme begins again after `period` seconds, while
+// its last notes still ring.
+export const themes: Record<SeasonName, readonly Theme[]> = {
+  spring: [theme("The Thaw", "thaw"), theme("Leaping Dance", "skocna"), theme("Village Wedding", "wedding"), theme("The Flood", "flood")],
+  summer: [theme("First Light", "dawn"), theme("The Pursuit", "pursuit"), theme("The Hollow Waltz", "waltz"), theme("The Storm", "storm")],
+  autumn: [theme("Dumka", "dumka"), theme("The Hunt", "hunt"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
+  winter: [theme("Under Ice", "ice"), theme("The Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
 const fade = .35;
 
 export class SeasonMusic {
-  playing?: SeasonName;
+  playing?: Theme;
   loading = false;
+  // What follows the present round. A theme repeats unless this says otherwise.
+  after = (theme: Theme) => theme;
   private context?: AudioContext;
   private output?: GainNode;
-  private readonly buffers = new Map<SeasonName, Promise<AudioBuffer>>();
+  private readonly buffers = new Map<Theme, Promise<AudioBuffer>>();
   private voices: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
   // When the present round began, on the audio clock.
   private began = 0;
-  private buffer?: AudioBuffer;
-  // The next round is already set down.
-  private next = false;
+  // The next round, once it is being fetched and once it is set down.
+  private next?: Next;
 
   // Must follow a click, or the browser keeps it silent.
-  async play(name: SeasonName, at = 0) {
+  async play(theme: Theme, at = 0) {
     const context = this.context ??= new AudioContext();
     if (!this.output) (this.output = context.createGain()).connect(context.destination);
-    this.playing = name;
+    this.playing = theme;
     this.loading = true;
     this.hush();
     void context.resume();
     let buffer: AudioBuffer;
-    try { buffer = await this.load(name, context); }
+    try { buffer = await this.load(theme); }
     catch (error) {
-      this.buffers.delete(name);
-      if (this.playing === name) { this.playing = undefined; this.loading = false; }
+      if (this.playing === theme) { this.playing = undefined; this.loading = false; }
       throw error;
     }
     // Something else was chosen meanwhile.
-    if (this.playing !== name || !this.loading) return;
+    if (this.playing !== theme || !this.loading) return;
     this.loading = false;
-    this.next = false;
-    this.buffer = buffer;
     this.began = context.currentTime + .06 - at;
     this.voice(buffer, this.began + at, at, at ? .05 : 0);
   }
@@ -62,25 +64,38 @@ export class SeasonMusic {
     if (!context || !playing) return;
     this.output!.gain.value = volume;
     if (this.loading) return;
-    const { period } = themes[playing];
-    if (this.next) {
-      if (this.time < period) return;
+    const { period } = playing;
+    if (this.next?.placed && this.time >= period) {
       this.began += period;
-      this.next = false;
-    } else if (this.time >= period - 3) {
-      this.next = true;
-      // After a long stall the round starts late, not in the past.
-      this.began = Math.max(this.began, context.currentTime - period);
-      this.voice(this.buffer!, this.began + period);
+      this.playing = this.next.theme;
+      this.next = undefined;
+    } else if (!this.next && this.time >= period - 6) {
+      const next: Next = this.next = { theme: this.after(playing), placed: false };
+      this.load(next.theme).then(buffer => {
+        // Stopped or moved elsewhere while it loaded.
+        if (this.next !== next) return;
+        // After a long stall the round starts late, not in the past.
+        this.began = Math.max(this.began, context.currentTime - period);
+        this.voice(buffer, this.began + period);
+        next.placed = true;
+      }).catch(error => {
+        console.warn(error);
+        if (this.next === next) this.stop();
+      });
     }
   }
 
-  private load(name: SeasonName, context: AudioContext) {
-    let buffer = this.buffers.get(name);
-    if (!buffer) this.buffers.set(name, buffer = fetch(themes[name].url).then(answer => {
-      if (!answer.ok) throw new Error(`Could not load ${themes[name].title}`);
-      return answer.arrayBuffer();
-    }).then(data => context.decodeAudioData(data)));
+  private load(theme: Theme) {
+    let buffer = this.buffers.get(theme);
+    if (!buffer) {
+      this.buffers.set(theme, buffer = fetch(theme.url).then(answer => {
+        if (!answer.ok) throw new Error(`Could not load ${theme.title}`);
+        return answer.arrayBuffer();
+      }).then(data => this.context!.decodeAudioData(data)));
+      buffer.catch(() => this.buffers.delete(theme));
+      // A decoded theme takes some fifteen megabytes. Keep the last few.
+      if (this.buffers.size > 4) this.buffers.delete(this.buffers.keys().next().value!);
+    }
     return buffer;
   }
   private voice(buffer: AudioBuffer, when: number, offset = 0, attack = 0) {
@@ -93,6 +108,7 @@ export class SeasonMusic {
     this.voices.push(voice);
   }
   private hush() {
+    this.next = undefined;
     if (!this.context) return;
     const now = this.context.currentTime;
     for (const { source, gain } of this.voices) {

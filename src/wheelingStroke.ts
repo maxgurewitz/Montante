@@ -10,12 +10,14 @@ const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 
 type Attack = "rising" | "falling" | "spinning" | "highCross" | "lowCross" | "risingDrive" | "fallingDrive" | "highYield" | "lowYield";
-// What a strike has to answer: a target well off to the side, one just out of
-// reach, or one that the fighter is backing away from. Anything else is plain,
-// and gets the cuts he always had. Each answer has two forms that take turns.
-export const situations = ["plain", "across", "far", "yielding"] as const;
+// What a strike has to answer (src/rules/situation.ts). A plain moment gets the
+// cuts he always had. Where there are two, they are for a high target and a low one.
+export const situations = ["plain", "open", "far", "yielding", "across", "beside", "raised"] as const;
 export type Situation = typeof situations[number];
-const answers = { across: ["highCross", "lowCross"], far: ["risingDrive", "fallingDrive"], yielding: ["highYield", "lowYield"] } as const;
+const answers = {
+  open: ["highCross", "lowCross"], across: ["highCross", "lowCross"], far: ["risingDrive", "fallingDrive"],
+  yielding: ["highYield", "lowYield"], beside: ["highYield", "lowYield"], raised: ["rising", "rising"],
+} as const;
 const risingFrom = MathUtils.degToRad(35);
 const spinningFrom = MathUtils.degToRad(125);
 
@@ -78,7 +80,7 @@ const highYield = {
   pitch: [0, .42, .30, .18, .10, .06, .12, .34],
 };
 const lowYield = {
-  yaw: [0, 2.40, 2.45, 1.80, .72, -.70, -1.55, -1.92],
+  yaw: [0, 2.40, 2.45, 1.88, .84, -.82, -1.60, -1.92],
   pitch: [0, .36, .05, -.25, -.30, -.16, .10, .34],
 };
 const profiles = { rising, falling, spinning, highCross, lowCross, risingDrive, fallingDrive, highYield, lowYield };
@@ -214,7 +216,7 @@ export const wheelingStroke = {
   phase: num(), pass: int(), yawRate: num(), facing: num(), target: num(), lowTarget: num(), flank: sign(),
   clock: num(), spinStart: num(), spinBearing: num(), spinWeight: num(),
   attack: name(...attacks), queued: maybeName(...attacks),
-  situation: name(...situations), variant: flag(),
+  situation: name(...situations), high: flag(),
   inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),
   aimLead: num(), aimLeadRate: num(), lastPoseTime: maybe(), lastGrip: vec3(), lastAxis: vec3(), lastEdge: vec3(),
   roll: num(), rearStep: flag(true),
@@ -230,10 +232,13 @@ export function aimWheelHeight(wheel: WheelingStroke, e: number, depth: number, 
 }
 export function wheelLowCut(wheel: WheelingStroke, e: number) {
   if (!wheel.lowTarget[e]) return 0;
-  const load = MathUtils.smootherstep(wheel.phase[e], .10, .46)
+  // A crossing first has to come down from overhead.
+  const load = (wheelCrossing(wheel, e) ? MathUtils.smootherstep(wheel.phase[e], .44, .56) : MathUtils.smootherstep(wheel.phase[e], .10, .46))
     * (1 - MathUtils.smootherstep(wheel.phase[e], .64, .92));
   // Rising strokes already travel through a low target from below.
-  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : wheelPassing(wheel, e) ? .72 : 1);
+  // The low answers were made for one.
+  const low = wheel.attack.of(e) === "lowCross" || wheel.attack.of(e) === "lowYield";
+  return wheel.lowTarget[e] * load * (wheelRising(wheel, e) ? .16 : low ? .4 : wheelPassing(wheel, e) ? .72 : 1);
 }
 export function wheelSpinning(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "spinning"; }
 export function wheelPassing(wheel: WheelingStroke, e: number) { return wheel.rearStep[e] && wheelSpinning(wheel, e); }
@@ -274,7 +279,7 @@ export function wheelHandWeight(wheel: WheelingStroke, e: number) { return MathU
 // has its own turn whatever else is going on.
 function chooseAttack(wheel: WheelingStroke, e: number, facing: number, heading: number): Attack {
   const usual = directionalAttack(facing, heading), situation = wheel.situation.of(e);
-  return usual === "spinning" || situation === "plain" ? usual : answers[situation][wheel.variant[e]];
+  return usual === "spinning" || situation === "plain" ? usual : answers[situation][wheel.high[e] ? 0 : 1];
 }
 // Look again at a cut that still waits its turn.
 export function reconsiderWheel(wheel: WheelingStroke, e: number) {

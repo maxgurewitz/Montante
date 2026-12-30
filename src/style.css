@@ -637,10 +637,11 @@ small {
 #winter-tools #frame-costs { min-width:0; font-size:.85rem; }
 #winter-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
 #season-music { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:center; gap:.3rem 1rem; padding:.3rem 0; }
-#themes { display:grid; grid-template-columns:repeat(4,1fr); gap:.4rem; }
-#winter-tools #themes button { min-width:0; min-height:44px; padding:.15rem .8rem; line-height:1.2; font-variant:small-caps; text-transform:none; }
-#winter-tools #themes small { display:block; font:italic .85em/1.2 Georgia,serif; letter-spacing:0; text-transform:none; opacity:.85; }
-#winter-tools #themes button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
+#theme-seasons, #theme-waves { flex:1 1 100%; display:grid; grid-template-columns:repeat(4,1fr); gap:.4rem; }
+#winter-tools #season-music button { min-width:0; min-height:40px; padding:.1rem .6rem; line-height:1.2; font-variant:small-caps; text-transform:none; }
+#winter-tools #season-music small { display:block; font:italic .85em/1.2 Georgia,serif; letter-spacing:0; text-transform:none; opacity:.85; }
+#winter-tools #season-music small:empty { display:none; }
+#winter-tools #season-music button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
 #winter-tools #theme-position { width:11rem; }
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
 #game[data-winter] .wave { visibility:hidden; }
@@ -649,7 +650,9 @@ small {
   #winter-tools label:first-child { flex:1 1 100%; }
   #winter-tools input[type=range] { width:4.2rem; }
   #winter-tools #winter-time { flex:1; }
-  #themes { grid-template-columns:repeat(2,1fr); }
+  #theme-waves { grid-template-columns:repeat(2,1fr); }
+  #theme-seasons { gap:.25rem; }
+  #winter-tools #theme-seasons button { padding:.1rem .2rem; }
 }
 
 #record {

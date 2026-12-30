@@ -4,6 +4,7 @@ import { aimWheelHeight, wheelAimHeading, wheelPreparingCut } from "../wheelingS
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
+import { exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
@@ -86,6 +87,7 @@ function play(dt: number) {
     stepGrizzly(dt);
     stepEnemies(dt);
   }
+  exposeBosses(dt);
 
   // What the fighters struck.
   aimWheels(dt);
