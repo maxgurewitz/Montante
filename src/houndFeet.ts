@@ -41,6 +41,19 @@ interface Step extends Foot {
 // How far a foot may trail or lead the place under its joint.
 const reach = .17, stretch = .235, farthest = .30;
 
+// Which footfalls are heard. Two feet that land together make one beat, as one
+// sees it: two to a stride at a trot and at a run, four at a walk.
+export class Patter {
+  private quiet = 1;
+  // The foot that is heard now, if any.
+  beat(dt: number, footfalls: readonly number[]): number | undefined {
+    this.quiet += dt;
+    if (!footfalls.length || this.quiet < .055) return;
+    this.quiet = 0;
+    return Math.min(...footfalls);
+  }
+}
+
 export class HoundFeet {
   readonly feet: Step[] = footings.map(({ x, z }) => ({ x, z, yaw: 0, lift: 0, tip: 0, down: true, u: 0, atX: 0, atZ: 0, atYaw: 0, fromX: 0, fromZ: 0, fromYaw: 0, since: 0 }));
   // The feet that came down just now.

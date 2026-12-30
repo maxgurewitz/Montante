@@ -83,7 +83,20 @@ test("it sits still and happy under a hand, and never lies down on them", () => 
   it.live(20, { state: "pet", petted: true });
   assert.ok(it.acts.length <= done + 1 && it.mood.pose.act === undefined);
   assert.ok(it.mood.pose.joy > .9 && it.mood.pose.lie < .1);
-  assert.ok(it.said("talk") + it.said("grumble") + it.said("groan") >= 4);
+});
+
+test("nobody gets barked at for petting it", () => {
+  for (const act of ["beg", "chase", "bow"]) {
+    const it = dog();
+    it.live(4, {});
+    it.mood.play(act);
+    it.live(.05, {});
+    it.heard.length = 0;
+    it.live(1, { state: "pet", speed: 2 });
+    it.live(60, { state: "pet", petted: true });
+    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["groan", "grumble"], act);
+    assert.ok(it.heard.length >= 10);
+  }
 });
 
 test("it looks at its collar, holds still for it and only then jumps for joy", () => {
@@ -231,4 +244,25 @@ test("it begs from somebody on the move, not from one about to pet it", () => {
   assert.ok(!still.acts.includes("beg"));
   moving.live(4, { gifts: true, pace: 1 });
   assert.ok(moving.acts.includes("beg"));
+});
+
+test("each beat of its feet is heard once: four to a stride at a walk, two at a trot and a run", async () => {
+  const { HoundFeet, Patter } = await server.ssrLoadModule("/src/houndFeet.ts");
+  for (const [speed, beats] of [[.7, 4], [2.6, 2], [6.8, 2]]) {
+    const feet = new HoundFeet(), patter = new Patter(), dt = 1 / 60, gaps = [];
+    let z = 0, heard = 0, from = 0, last = 0;
+    for (let i = 0; i < 600; i++) {
+      feet.update(dt, 0, z -= speed * dt, 0);
+      const beat = patter.beat(dt, feet.footfalls);
+      if (beat !== undefined) assert.ok(feet.feet[beat].down && feet.footfalls.includes(beat));
+      if (i === 120) from = feet.phase;
+      if (i <= 120 || beat === undefined) continue;
+      if (last) gaps.push(i - last);
+      last = i; heard++;
+    }
+    const strides = (feet.phase - from) / (2 * Math.PI);
+    assert.ok(Math.abs(heard / strides - beats) < .15, `${heard / strides} beats at ${speed} m/s`);
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 3, `even: ${gaps}`);
+  }
+  assert.equal(new Patter().beat(1 / 60, []), undefined);
 });

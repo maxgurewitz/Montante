@@ -1,5 +1,5 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from "three";
-import { HoundFeet } from "../houndFeet";
+import { HoundFeet, Patter } from "../houndFeet";
 import { HoundModel } from "../houndModel";
 import type { Bliss } from "../petting";
 import type { Entity } from "../rules/ecs";
@@ -67,6 +67,7 @@ const circling = (t: number) => { const u = MathUtils.clamp(t * 1.04, 0, 1), e =
 export class HoundView {
   readonly model = new HoundModel();
   private readonly gait = new HoundFeet();
+  private readonly patter = new Patter();
   private spin = 0;
   private gaze = 0;
   private readonly friend = new Vector3();
@@ -109,15 +110,16 @@ export class HoundView {
     this.gaze = damp(this.gaze, Math.max(-1.15, Math.min(1.15, turnTo(yaw, heading(master.x - atX, master.z - atZ)))), 5, dt);
     this.model.pose({ gait, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose, spin: this.spin, gaze: this.gaze, petted: this.petted, bliss: this.felt });
     this.model.watch(this.friend.copy(Position.at(f)).setY(Position.y[f] + groundY), dt);
-    // Quick little feet, each heard as it comes down.
+    // Quick little feet, each beat heard as it comes down.
     const pace = Math.max(speed, .5 * Math.abs(gait.turn)), feet = gait.footfalls;
     // Out of a leap it lands on its front feet and then the hind ones.
     if (this.aloft && !leaping) feet.push(0, 1);
     if (this.aloft || leaping) this.hind = .09;
     else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
     this.aloft = leaping;
-    if (!wet) for (const foot of feet) this.stage.sound.paw(root.position, foot < 2, pace);
-    else if (feet.length && (this.wade = (this.wade + 1) % 2)) this.stage.sound.splash(root.position, .10 + .05 * Math.random());
+    const beat = this.patter.beat(dt, feet);
+    if (!wet) { if (beat !== undefined) this.stage.sound.paw(root.position, beat < 2, pace); }
+    else if (beat !== undefined && (this.wade = (this.wade + 1) % 2)) this.stage.sound.splash(root.position, .10 + .05 * Math.random());
     if (!leaping && speed > .5) {
       const { x, y } = Hound.velocity.at(f), { ponds } = this.stage, at = root.position;
       this.stage.press(at, x, y, .55, .9);
