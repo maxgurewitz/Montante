@@ -66,6 +66,8 @@ export class Stage {
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
   shake = 0;
+  // A blow to the ground that the camera itself feels, from 0 to 1.
+  quake = 0;
   flash = 0;
   private pondModule?: PondModule;
   private country?: Country & { cleared: boolean };
@@ -231,6 +233,7 @@ export class Stage {
     this.trees.update(at);
   }
   shakeBy(strength: number) { this.shake = Math.max(this.shake, strength); }
+  quakeBy(strength: number) { this.quake = Math.max(this.quake, strength); }
 
   syncLighting() {
     this.syncLights();

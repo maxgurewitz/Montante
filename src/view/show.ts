@@ -109,7 +109,7 @@ export class Show implements Screen {
     this.vigil.clear();
     this.beacon.clear();
     killFlash.reset();
-    stage.shake = stage.flash = 0;
+    stage.shake = stage.quake = stage.flash = 0;
     lifts.seat(seat, shared);
     this.hud.clear();
     this.guide.reset();
@@ -184,6 +184,7 @@ export class Show implements Screen {
     this.field.draw(moment, !mourning && !this.handsOff);
     stage.flash = Math.max(0, stage.flash - dt * 1.8);
     stage.shake = Math.max(0, stage.shake - dt * .55);
+    stage.quake = Math.max(0, stage.quake - dt * 1.25);
     this.lifts.draw(everyFighter(), moment);
     stage.ears.copy(this.mine.at);
   }

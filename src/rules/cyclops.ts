@@ -66,7 +66,8 @@ export const cyclopsTempo = {
   grab: { windup: 1.25, strike: .35, recover: 1.3 },
   fists: { windup: 1.4, strike: .4, recover: 1.6 },
   // The shadow stops following .45 seconds before he lands.
-  jump: { windup: .8, strike: 1.05, recover: 1.7 },
+  // He gathers himself for a good while before he leaves the ground.
+  jump: { windup: 1.7, strike: 1.05, recover: 1.7 },
   sweep: { windup: .9, strike: .45, recover: .9 },
   stampede: { windup: 1.3, strike: 1.1, recover: 1.2 },
 };
@@ -686,14 +687,16 @@ function attackPosture(p: Posture) {
     case "grab": {
       const far = clamp(hypot(aim.x, aim.z), 1.9, 4), x = clamp(aim.x * side, -.9, 1.4), z = Math.sqrt(max(.5, far * far - x * x));
       if (!hits) {
-        p.hand(arm, [1.95, 1.35 - .35 * w, -.35 - .25 * w], [.35, -.80, .35], [-.62, .05, .78]);
+        // Out wide and low, open, and never behind him.
+        p.hand(arm, [2.0, 1.45 - .35 * w, .55 - .20 * w], [.25, -.80, .45], [-.62, .05, .78]);
         p.hand(1 - arm, [1.55, 2.25, .95], [-.2, -.35, .9], [-.55, -.8, .1]);
         p.set({ twist: side * .72 * w, lean: .34 * w, crouch: .1 + .34 * w, look: -.45 * side * w, lift: .85 * w, curl: .02, tip: .3, [gripName]: .02 });
       } else {
         // Out low from the side, along the grass, and up.
         const back = smooth(r, .72, 1), low = lerp(.62, 1.7, back);
         p.hand(arm, between([1.9, .55, .7], [x + .12, low, lerp(z - .55, .7, back)], smooth(u, 0, .85)), between([.55, -.1, .8], [-.25, -.04, 1], u), [-.35, .85 - .5 * back, .15]);
-        p.hand(1 - arm, [1.7, 2.2, -.4 + back * .8], [0, -1, -.2], atRest);
+        // The other hand is ready at his knee as he stoops.
+        p.hand(1 - arm, between([1.30, 1.45, 1.20], [1.55, 1.9, .45], back), between([-.15, -.75, .60], [-.05, -1, .1], back), [-.60, -.45, -.35]);
         p.set({ twist: side * lerp(.5, -.42 * (1 - back), u), lean: lerp(1.02, .2, back), crouch: lerp(.68, .14, back), nod: .16, look: .2 * side * (1 - back), lift: .4, curl: .02,
           [gripName]: lerp(.05, .62, smooth(u, .7, 1)) });
       }
@@ -718,8 +721,12 @@ function attackPosture(p: Posture) {
     }
     case "jump":
       if (!hits) {
-        hands([1.45, 1.15, -.55], [0, -.8, -.6], atRest);
-        p.set({ crouch: .1 + .82 * smooth(w, 0, .7), lean: .62 * smooth(w, 0, .7), nod: -.30, lift: .3, tail: .7 });
+        // He drops into a squat, then winds himself down further and further,
+        // with his arms drawn back, until all of him shakes with it.
+        const squat = smooth(w, 0, .35), coil = smooth(w, .3, .95), shake = coil * coil * sin(age * 46);
+        hands(between([1.45, 1.35, .15], [1.52, 1.05, -.95], coil), between([0, -1, 0], [.08, -.72, -.70], coil), atRest);
+        p.set({ crouch: .1 + .55 * squat + .33 * coil + .014 * shake, lean: .34 * squat + .36 * coil, nod: -.30 - .10 * coil, aside: .012 * shake, tilt: .010 * shake,
+          ears: .7 - .9 * coil, jaw: .30 * coil, lift: .3 - .2 * coil, curl: .10 * coil, tail: .7 + .4 * coil, grip0: .75 * coil, grip1: .75 * coil });
         quick = 9;
       } else if (u < 1) {
         const falls = smooth(u, .5, .9);
