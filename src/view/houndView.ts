@@ -143,7 +143,7 @@ export class HoundView {
       const { atX, atZ } = gait.feet[foot];
       ponds!.impact(spot.set(atX, root.position.y, atZ), .13 + .27 * effort, .12 + .08 * effort, -s * ahead, -c * ahead);
     }
-    if (beat !== undefined) sound.splash(root.position, .06 + .20 * effort);
+    if (beat !== undefined) sound.paw(root.position, beat < 2, pace, true);
   }
   // Rings run out from its tongue, and drops fly when it shakes itself.
   private dabble(dt: number) {

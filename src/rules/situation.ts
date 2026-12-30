@@ -144,6 +144,21 @@ export function readMoment(f: Entity, facing: number, toward: number): { situati
     : "plain";
   return { situation, high, crowded };
 }
+// Which way the target of a straight strike lies: whoever is closest to the
+// line of the aim, not whoever is nearest.
+export function targetAlong(f: Entity, toward: number, within: number): { x: number; z: number } | undefined {
+  const at = Position.at(f), limit = farthest + extraReach(f);
+  const off = (p: { x: number; z: number }) => Math.abs(turnTo(toward, heading(p.x - at.x, p.z - at.z)));
+  let best = within, found: { x: number; z: number } | undefined;
+  const consider = (p: { x: number; z: number }) => { if (off(p) < best) { best = off(p); found = p; } };
+  for (const e of living.enemies) if (Math.hypot(Position.x[e] - at.x, Position.z[e] - at.z) < limit) consider(Position.at(e));
+  // A boss gives its nearest part, so ask close to the line first.
+  for (const share of [.25, .5, 1]) {
+    const part = bossAimPoint(at, limit, p => off(p) < share * within);
+    if (part) { consider(part); break; }
+  }
+  return found;
+}
 export function stepNeeded(f: Entity, toward: number) {
   const target = targetOf(f, toward);
   return Math.min(longestStep, Math.max(.6, (target ? gapAtContact(f, toward, target.gap) : 0) - extraReach(f) - sureReach + .4));

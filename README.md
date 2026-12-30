@@ -153,6 +153,8 @@ A run and every other fixture use the same strikes. The same moment always gets 
 
 How far to the side the overhead cut and the stab still answer depends on the distance. Within reach any cut gets there, so the aim has to be within 7.5° of straight ahead. From 3.4 m on that widens, to 45° at 4.5 m and 75° at 4.9 m, where no other cut reaches.
 
+The cut from overhead, the stab and the turn about only take who is on their line, so he helps the aim a little sideways, as every cut already does in height. He turns part of the way to whoever is closest to the aim, and ahead of them if they move. An aim more than 12° off gets less of this, and at 25° there is none. It is settled about a quarter of the way into the strike, so a late step aside still gets away. A drag still steers, and wide cuts go exactly where you point.
+
 The Grafted point moves every one of these distances 0.85 m out. The steps stay as long.
 
 The wide answers come in a form for a high target and one for a low target. `src/rules/situation.ts` asks every boss the same questions, so a new one needs no strikes of its own. The wide strikes come from the composed rule of the montante, taken apart. The stab and the overhead cut have motion studies of their own in `tools/studies`, with plots in `docs/motion-studies`. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=answers), or [the Chimera's](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera).
