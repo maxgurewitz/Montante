@@ -685,10 +685,6 @@ small {
 #partner-vitals .bar { width:clamp(88px,12vw,180px); height:7px; margin-top:4px; border-color:color-mix(in srgb,var(--partner) 55%,transparent); }
 #partner-vitals .bar i { background:var(--partner); transform:scaleX(var(--partner-fill,1)); }
 #partner-vitals[data-state="away"] { opacity:.6; }
-#coop-notice {
-  position:absolute; left:50%; top:max(84px,14vh); translate:-50% 0; max-width:min(520px,86vw); padding:7px 16px;
-  text-align:center; pointer-events:none; background:#1c1515c4; color:#eadbc2; font:15px/1.4 Georgia,"Times New Roman",serif;
-}
 #waiting-room {
   position:absolute; left:50%; bottom:max(5vh,env(safe-area-inset-bottom)); translate:-50% 0; width:min(560px,94vw);
   padding:16px 18px; background:#1a1416d9; border:1px solid #a38d6c70; color:#eadbc2; text-align:center;

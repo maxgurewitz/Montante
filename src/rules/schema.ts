@@ -238,6 +238,13 @@ export const OwedGift = component("OwedGift", group({ at: vec3() }), fighters);
 export const Companion = component("Companion", group({
   heading: num(), x: num(), z: num(), flank: sign(), flankFor: num(), rest: num(), judged: entity(), dodges: flag(),
   evading: num(), dawdle: num(),
+  // With gifts in hand. The leap button is held, a crowd has been close for
+  // this long, and this much longer to turn their back leap toward a group.
+  hold: flag(), crowded: num(), bracing: num(),
+  // A leap that is meant to come down on somebody, and the wait for the next.
+  plunging: flag(), plungeIn: num(),
+  // Where the pistol points, how far off their eye is, and the wait to draw again.
+  aim: num(), waver: num(), drawIn: num(),
 }), fighters);
 
 // ---- An enemy

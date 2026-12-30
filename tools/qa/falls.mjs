@@ -6,8 +6,10 @@ import { Game, launch, serve } from "./game.mjs";
 const [what = "both", folder] = process.argv.slice(2);
 const server = await serve(), browser = await launch();
 const shoot = async (game, name) => { if (folder) { await game.draw(true); await game.step(1); await game.shot(`${folder}/${what}-${name}.png`); await game.draw(false); } };
+// Whatever a player has to know, the fairy says.
+const spoken = new Set();
 const until = async (game, why, seconds, test, each) => {
-  for (let t = 0; t < seconds * 15; t++) { const s = await game.state(); if (test(s)) return s; await each?.(s); await game.step(4); }
+  for (let t = 0; t < seconds * 15; t++) { const s = await game.state(); if (s.speech) spoken.add(s.speech); if (test(s)) return s; await each?.(s); await game.step(4); }
   assert.fail("still waiting for " + why + "\n" + JSON.stringify(await game.state()));
 };
 const weak = { you: { health: 1 }, partner: { partner: { health: 1, owned: [] } }, both: { health: 1, partner: { health: 1, owned: [] } } };
@@ -26,14 +28,14 @@ try {
     await until(game, "the companion to come", 40, s => s.me.revival > .5);
     await shoot(game, "reviving");
     s = await until(game, "the companion to help", 8, s => !s.me.downed);
-    console.log("the companion revived you", s.me.health, s.notice); assert.ok(s.me.health <= 40 && s.me.health > 0);
+    console.log("the companion revived you", s.me.health, [...spoken]); assert.ok([...spoken].some(text => /^Hold on! If they reach you/.test(text))); assert.ok(s.me.health <= 40 && s.me.health > 0);
     await game.step(30); await shoot(game, "up");
     await until(game, "the wave to end", 60, s => s.wave > 2 || s.mode !== "playing", play(game));
   } else if (what === "partner") {
     await until(game, "the partner to fall", 40, s => s.partner.downed);
     await game.step(60); await shoot(game, "down");
     s = await until(game, "the partner to get up", 40, s => !s.partner.downed || s.mode !== "playing", play(game));
-    console.log("you revived the companion", s.partner.health); assert.ok(s.partner.health <= 40 && s.partner.health > 0);
+    console.log("you revived the companion", s.partner.health, [...spoken]); assert.ok([...spoken].some(text => /Stand beside them/.test(text))); assert.ok(s.partner.health <= 40 && s.partner.health > 0);
     await shoot(game, "up");
   } else {
     // Nobody lifts a finger. The last picture before the menu is the pack leaving.

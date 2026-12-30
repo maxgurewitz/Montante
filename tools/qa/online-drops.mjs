@@ -5,7 +5,7 @@ import { openPair } from "./online.mjs";
 
 const strong = ["sanguine-amethyst", "cinder-bombs", "gale-gloves"];
 const o = await openPair({ lag: 40, save: { wave: 1, kills: 8, health: 80, owned: strong, partner: { health: 64, owned: ["feather-cloak"] } } });
-const [host, guest] = o.pair, note = g => g.page.textContent("#coop-notice");
+const [host, guest] = o.pair, note = g => g.page.$eval("#fairy-speech", node => node.hidden ? "" : node.textContent);
 const back = room => room.up && room.entered, both = f => Promise.all(o.pair.map(f));
 // The host fights on, alone or not.
 const fight = async (why, seconds, test) => {
@@ -28,10 +28,13 @@ try {
 
   await o.step(6);
   await guest.page.evaluate(() => window.qaLine(false));
-  await o.step(24);
+  const words = new Set();
+  await o.until("both fairies to say what happened", async () => {
+    for (const p of o.pair) words.add(p.name + ": " + await note(p));
+    const said = [...words].join("\n");
+    return /Their connection dropped/.test(said) && /We’ve lost the connection/.test(said);
+  }, 15);
   h = await host.state();
-  assert.match(await note(host), /lost connection/);
-  assert.match(await note(guest), /Reconnecting/);
   assert.equal(h.mode, "playing");
   const { tick, partner: absent } = h;
   await o.step(2);
@@ -43,7 +46,7 @@ try {
   assert.equal(g.me.health, absent.health, "health after a dropped line");
   assert.ok(Math.hypot(g.me.at[0] - absent.at[0], g.me.at[2] - absent.at[2]) < .05, "place after a dropped line");
   assert.deepEqual(g.me.owned, absent.owned);
-  // The host hears of it one trip later.
+  // The host hears of it one trip later, and the fairy lets the matter drop.
   await o.until("the host to hear of it", async () => !/connection/.test(await note(host)), 1);
   say("a dropped line resumes in place");
 
@@ -66,7 +69,7 @@ try {
   await o.until("the guest to be let in", async () => back(await o.room(guest)));
   await o.step(4);
   g = await guest.state();
-  if (g.wave === wave && !g.me.here) assert.match(await note(guest), /next wave/);
+  if (g.wave === wave && !g.me.here) await o.until("the fairy to say when", async () => /next wave/.test(await note(guest)) || (await guest.state()).me.here, 10);
   await fight("the guest to join the next wave", 60, s => s.partner.here && s.wave > wave);
   await fight("them to be seen again", 5, s => s.partnerVisible);
   assert.equal((await guest.state()).me.here, true);
@@ -91,10 +94,9 @@ try {
   await o.step(6);
   assert.ok((await guest.state()).tick > before, "the menu does not stop the fight");
   await guest.page.click("#main-menu");
-  await o.step(10);
+  await o.until("the fairy to say that they left", async () => /They’ve left us/.test(await note(host)), 12);
   assert.equal((await guest.state()).mode, "ready");
   assert.equal(await guest.page.isVisible("#rejoin"), false);
-  assert.match(await note(host), /has left/);
   say("leaving is final, and the partner plays on");
   for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebTransport|ERR_|QUIC/.test(e)), []);
   say(Math.round(host.time) + " s played");
