@@ -105,6 +105,10 @@ export class HoundModel {
   private readonly undo = new T.Matrix4();
   private readonly skull = new T.Object3D();
   private readonly seen = v();
+  readonly nose = new T.Object3D();
+  // Its limbs in outline and their color, for its image in the water.
+  readonly outline: { from: T.Object3D; to: T.Object3D; wide: number }[];
+  tint = 0x17140f;
 
   constructor() {
     this.root.name = "Hound";
@@ -140,6 +144,11 @@ export class HoundModel {
     skull.position.copy(at.head).negate();
     this.joint("head").add(skull);
     this.joint("head").scale.setScalar(1.09);
+    this.nose.position.set(0, .400, -.492).sub(at.head);
+    this.head.add(this.nose);
+    const line = (wide: number, ...names: BoneName[]) => names.slice(1).map((name, i) => ({ from: this.joint(names[i]), to: this.joint(name), wide: wide * houndSize }));
+    this.outline = [...line(.085, "neck", "tail"), ...line(.050, "neck", "head"), { from: this.head, to: this.nose, wide: .036 * houndSize }, ...line(.013, "tail", "tail2", "tail3"),
+      ...(["L", "R"] as const).flatMap(side => [...line(.024, `upper${side}`, `fore${side}`, `paw${side}`), ...line(.024, `thigh${side}`, `shin${side}`, `hock${side}`, `toes${side}`), ...line(.028, `ear${side}`, `earTip${side}`)])];
     this.eyes = new ChimeraEyes(skull, this.mesh, houndEye);
   }
   get head(): T.Object3D { return this.joint("head"); }
@@ -189,7 +198,7 @@ export class HoundModel {
   pose({ gait = standing, leap, sit, crouch, time, mood = calm, spin = 0, gaze = 0, petted = 0, bliss = unmoved }: Stride) {
     const { phase, run, go, bend } = gait;
     const { act, age, sad, alert, joy } = mood, doing = (which: HoundPose["act"]) => act === which ? mood.weight : 0;
-    const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), sniff = doing("sniff"), howl = doing("howl"), tilt = doing("tilt");
+    const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), drink = doing("drink"), sniff = doing("sniff") + drink, howl = doing("howl"), tilt = doing("tilt");
     const shake = doing("shake") * sin(PI * clamp(age / .95, 0, 1)), up = doing("beg"),
       // It gathers itself, heaves its front up over its haunches, sways there and lets itself down again.
       beg = up * smootherstep(age, .22, .84) * (1 - smootherstep(age, 2.35, 2.95)), gather = up * sin(PI * clamp(age / .36, 0, 1)), teeter = beg * sin(age * 5.2),
@@ -270,7 +279,7 @@ export class HoundModel {
     const side = look * gaze * (1 - lie * .5) * (1 - howl) * (1 - scratch) * (1 - sniff);
     // Nose to the ground, or to the sky.
     const nod = .05 * sin(age * 38) * sniff;
-    neck.rotation.set(-.95 * sniff + .55 * howl + .22 * yawn - .34 * sad * (1 - howl) - .24 * alert - .42 * lie - .10 * tilt + .20 * bow -.62 * over - .46 * run * ground - .20 * crouch - .34 * air + go * .035 * sin(2 * phase), .45 * (glance * .4 * (1 - alert) + side) + .9 * bend + .5 * chase - .30 * scratch, roll(.3) * .6);
+    neck.rotation.set(-.95 * sniff - .11 * drink + .55 * howl + .22 * yawn - .34 * sad * (1 - howl) - .24 * alert - .42 * lie - .10 * tilt + .20 * bow -.62 * over - .46 * run * ground - .20 * crouch - .34 * air + go * .035 * sin(2 * phase), .45 * (glance * .4 * (1 - alert) + side) + .9 * bend + .5 * chase - .30 * scratch, roll(.3) * .6);
     head.rotation.set(-.10 * sniff + nod + .50 * howl + .30 * yawn - .22 * sad * (1 - howl) + .20 * alert + .30 * lie + .16 * tilt + .16 * bow + .22 * beg - .38 * over + .40 * run * ground + .24 * crouch + .30 * air + .06 * look + bliss.nod + petted * (.08 + .05 * sin(time * 5.6)) - go * .03 * sin(2 * phase + .5), .45 * (glance * .4 * (1 - alert) + side) + .8 * bend + .6 * chase, cocked * (1 - lie) + roll(0) * 1.5 + bliss.tip + petted * .06 * sin(time * 1.3) + .48 * tilt * smoothstep(sin(age * 3.4 + .4), -.1, .3) - .42 * scratch);
     // The jaws open on the way up, and shut on whoever it went for. At rest it
     // pants for a while after a run.

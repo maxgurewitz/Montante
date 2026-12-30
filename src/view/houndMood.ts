@@ -7,7 +7,7 @@ import type { HoundNoise } from "../gameSound";
 
 const { damp } = MathUtils;
 // How long each of its little scenes takes.
-export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 3.2, howl: 2.5, beg: 3.1, tilt: 1.8 } as const;
+export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, drink: 2.7, bow: 1.5, chase: 3.2, howl: 2.5, beg: 3.1, tilt: 1.8 } as const;
 export type HoundAct = keyof typeof houndActs;
 
 export interface HoundScene {
@@ -34,6 +34,8 @@ export class HoundMood {
   rest = 0;
   private act?: HoundAct;
   private soaked = false;
+  // Water flies off as it shakes.
+  drips = false;
   private winded = 0;
   private met = false;
   private asked = false;
@@ -63,7 +65,7 @@ export class HoundMood {
       case "beg": hear(some(.5) ? "whine" : "talk", .8); hear(some(.6) ? "yap" : "boof", 1.9); return;
       case "tilt": hear(some(.5) ? "whine" : "talk", .3); return;
       // These it does in silence, until there is a recording to go by.
-      case "shake": case "sniff": return;
+      case "shake": case "sniff": case "drink": return;
       default: act satisfies never;
     }
   }
@@ -79,6 +81,9 @@ export class HoundMood {
     const { pose, last, due } = this, { state, speed, danger, downed, over } = scene, still = speed < .5 && (state === "heel" || state === "come" || state === "pet");
     for (const [what, left] of this.wait) this.wait.set(what, left - dt);
     if (this.act && (pose.age += dt) > houndActs[this.act]) this.act = undefined;
+    if (this.act !== "shake") this.drips = false;
+    // If it is called away before it has shaken itself, it does so later.
+    else if (this.drips && pose.age > .5) this.soaked = false;
     // Whatever it was up to, it drops when there is somewhere to be.
     // On its way to a hand it swallows the yap it had coming, too.
     if (state === "pet" || (this.act && !still)) this.stop();
@@ -112,7 +117,7 @@ export class HoundMood {
     pose.weight = ease(pose.weight, this.act ? 1 : 0, 9);
     pose.sad = ease(pose.sad, over || downed ? 1 : scene.health < 25 && !danger ? .5 : 0, 5);
     pose.alert = ease(pose.alert, this.tension > 0 && state !== "leap" ? 1 : 0, 8);
-    pose.lie = ease(pose.lie, !this.act && !scene.petted && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
+    pose.lie = ease(pose.lie, !this.act && !scene.petted && !scene.wet && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
     pose.pant = ease(pose.pant, (this.winded > 1 || scene.petted) && !danger && still ? 1 : 0, 6);
     pose.joy = ease(pose.joy, this.glee > 0 || scene.collaring || scene.petted ? 1 : 0, 6);
     if (pose.weight < .02 && !this.act) pose.act = undefined;
@@ -123,7 +128,7 @@ export class HoundMood {
     if (over && this.often("howl", 7)) this.play("howl");
     else if (this.often("fret", 2.4)) this.say(this.random() < .8 ? "whine" : "talk", 1);
   }
-  private amuse({ apart, pace, gifts, collaring, petted, state }: HoundScene) {
+  private amuse({ apart, pace, gifts, collaring, petted, wet, state }: HoundScene) {
     const { rest } = this;
     // Nothing is better than this. It says so now and then, low and content.
     // Its talk has barks in it.
@@ -139,7 +144,9 @@ export class HoundMood {
       return;
     }
     if (!this.met && apart < 4) { this.met = true; return this.play("bow"); }
-    if (this.soaked) { this.soaked = false; return this.play("shake"); }
+    // It drinks where it stands, and shakes itself once it is out again.
+    if (wet) { if (rest > .7 && this.often("drink", 8)) this.play("drink"); return; }
+    if (this.soaked) { this.drips = true; return this.play("shake"); }
     if (this.glee > 0) {
       this.glee = 0;
       return this.play(this.random() < .6 ? "chase" : "bow");

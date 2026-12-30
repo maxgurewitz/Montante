@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Figure } from "./figures";
 import type { BloodPigment } from "./enemyWounds";
+import type { HoundModel } from "./houndModel";
 import type { FigureShadows } from "./shadows";
 import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
@@ -73,7 +74,15 @@ class Reflections {
       this.limb(.047,0xc4d0d4);
     }
   }
-  draw(renderer:T.WebGLRenderer,camera:T.Camera,hero:Figure,enemies:readonly {fig:Figure}[],layout:PondLayout,surface:number){
+  private hound({root,outline,tint}:HoundModel){
+    root.updateMatrixWorld();
+    for(const {from,to,wide} of outline){
+      this.start.setFromMatrixPosition(from.matrixWorld);
+      this.end.setFromMatrixPosition(to.matrixWorld);
+      this.limb(wide,tint);
+    }
+  }
+  draw(renderer:T.WebGLRenderer,camera:T.Camera,hero:Figure,enemies:readonly {fig:Figure}[],hounds:readonly HoundModel[],layout:PondLayout,surface:number){
     this.mesh.count=0;
     this.mesh.position.y=2*surface;
     const near=(fig:Figure)=>{
@@ -82,6 +91,7 @@ class Reflections {
     };
     near(hero);
     for(const {fig} of enemies)if(hero.root.position.distanceToSquared(fig.root.position)<25**2)near(fig);
+    for(const hound of hounds)if(layout.depth(hound.root.position.x,hound.root.position.z)>-2.5)this.hound(hound);
     if(!this.mesh.count)return false;
     this.mesh.instanceMatrix.needsUpdate=true;
     this.mesh.instanceColor!.needsUpdate=true;
@@ -390,6 +400,8 @@ export class Ponds {
     this.spray.emit(p.x,p.z,force,radius,dx,dz);
     return true;
   }
+  // Drops shaken off, over dry ground as well.
+  fling(p:T.Vector3,force:number,dx:number,dz:number){this.spray.emit(p.x,p.z,force,-.5,dx,dz);}
   sweep(from:T.Vector3,to:T.Vector3){
     const distance=from.distanceTo(to);
     const count=Math.min(12,Math.ceil(distance/.21));
@@ -439,7 +451,7 @@ export class Ponds {
     this.mirrors.rehearse(renderer,camera);
     if(!cracked){cracks.paint(renderer);cracked=true;}
   }
-  draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
+  draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],hounds:readonly HoundModel[],time:number,dt:number,p=hero.root.position){
     const {layout,mesh,pose}=this;
     if(winter.cover.value && !cracked){cracks.paint(renderer);cracked=true;}
     this.field.follow(p.x,p.z);
@@ -470,7 +482,7 @@ export class Ponds {
     this.charts.needsUpdate=true;
     mesh.instanceMatrix.needsUpdate=true;
     mesh.material.uniforms.now.value=time;
-    mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout,this.heightOf(p.x,p.z));
+    mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,hounds,layout,this.heightOf(p.x,p.z));
   }
   dispose(){
     this.spray.dispose();
