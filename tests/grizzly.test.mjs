@@ -99,6 +99,13 @@ for (const [attack, distance, stage] of [["rake", 6, 0], ["charge", 16, 0], ["sl
     if (attack === "slam") assert.equal(cues("grizzlyQuake").length, 1);
   });
 
+test("the slam takes long enough that somebody beside it can run clear of the shock", () => {
+  const { grizzlyProfiles: { slam }, quakeRadius } = r;
+  // Half a second to see it, and then a sprint from its feet.
+  assert.ok((slam.wind - .5) * 7.5 > quakeRadius * 1.8);
+  assert.ok(Object.entries(r.grizzlyProfiles).every(([attack, { wind }]) => attack === "slam" || wind < slam.wind));
+});
+
 test("unhurt, it uses all six of its attacks, and does two others before it repeats one", () => {
   for (const seed of [5, 6, 7]) {
     lay({ seed });

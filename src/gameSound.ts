@@ -622,19 +622,20 @@ export class GameSound {
     this.loadingGrizzly = this.decode(grizzlyBankURL).then(bank => { this.grizzlyBank = bank; })
       .catch(() => {}).finally(() => { this.loadingGrizzly = undefined; });
   }
-  grizzlyLine(text: string, from: Point, mouth?: Object3D) {
+  // If the words have to wait for the recording, `late` says when they begin.
+  grizzlyLine(text: string, from: Point, mouth?: () => Object3D | undefined, late?: (duration: number) => void) {
     this.stopGrizzlyVoice();
     const [offset, duration] = grizzlyCues[text], at = { x: from.x, z: from.z };
     if (!this.active || this.muted) return duration;
     this.prepareGrizzly();
-    const request = this.grizzlyRequest, asked = performance.now();
+    const request = this.grizzlyRequest;
     const speak = () => {
-      // Words that would come too late are left out.
-      if (request !== this.grizzlyRequest || !this.grizzlyBank || !this.active || this.muted || this.context?.state !== "running" || performance.now() - asked > 1500) return;
-      this.grizzlyVoice = this.mixer?.play("threat", this.grizzlyBank, offset, duration, at, 1.25, 1, 0, { follow: mouth, creature: true });
+      if (request !== this.grizzlyRequest || !this.grizzlyBank || !this.active || this.muted || this.context?.state !== "running") return false;
+      this.grizzlyVoice = this.mixer?.play("threat", this.grizzlyBank, offset, duration, at, 1.25, 1, 0, { follow: mouth?.(), creature: true, speech: true });
+      return true;
     };
     if (this.grizzlyBank && this.context?.state === "running") speak();
-    else void Promise.all([this.loadingGrizzly, this.playbackReady]).then(speak);
+    else void Promise.all([this.loadingGrizzly, this.playbackReady]).then(() => { if (speak()) late?.(duration); });
     return duration;
   }
   stopGrizzlyVoice() {

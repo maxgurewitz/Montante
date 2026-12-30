@@ -17,8 +17,11 @@ export class GrizzlyDialogue {
     this.from.copy(from);
     this.speaker = speaker;
     this.bubble.textContent = text;
-    this.bubble.hidden = false;
-    this.remaining = Math.max(1.9, .5 + this.sound.grizzlyLine(text, from, thrown ? undefined : speaker?.()));
+    const show = (duration: number) => {
+      this.bubble.hidden = false;
+      this.remaining = Math.max(1.9, .5 + duration);
+    };
+    show(this.sound.grizzlyLine(text, from, thrown ? undefined : speaker, show));
   }
   clear() {
     this.remaining = 0;

@@ -62,7 +62,7 @@ export const grizzlyProfiles: Record<GrizzlyAttack, Profile> = {
   rake:   { wind: .95, strike: .36, rest: 1.05, damage: 20 },
   bite:   { wind: 1.2, strike: .34, rest: 1.4, damage: 18 },
   charge: { wind: 1.75, strike: 1.2, rest: 1.5, damage: 30 },
-  slam:   { wind: 1.55, strike: .30, rest: 1.8, damage: 28 },
+  slam:   { wind: 3.1, strike: .30, rest: 1.8, damage: 28 },
   voice:  { wind: 3, strike: .70, rest: 1.7, damage: 26 },
   keen:   { wind: 1.3, strike: 1.4, rest: 1.6, damage: 8 },
 };
@@ -315,8 +315,10 @@ function wind(dt: number): Posture {
       return { ...between(t, [[0, {}], [.4, { crouch: .10, neckPitch: -.42, headPitch: .16, jaw: .22 }], [seconds, { crouch: .17, surge: .16, neckPitch: -.52, headPitch: .34, jaw: .45 }]], 8),
         paws: k < .86 ? (lead < 0 ? [paw] : [undefined, paw]) : [] };
     }
-    case "slam": return between(t, [[0, {}], [.35, { crouch: .16, surge: .06, neckPitch: -.22 }], [.95, { rise: .96, neckPitch: .10, jaw: .5 }, v(-.40, 2.05, -.52), v(.40, 2.05, -.52)],
-      [seconds, { rise: 1.05, neckPitch: .24, headPitch: .1, chestPitch: .14, jaw: .85 }, v(-.36, 2.52, -.16), v(.36, 2.52, -.16)]], 8);
+    case "slam": return between(t, [[0, {}], [.7, { crouch: .20, surge: .10, neckPitch: -.34, jaw: .25 }], [.95, { crouch: .20, surge: .10, neckPitch: -.34, jaw: .25 }], [1.75, { rise: .96, neckPitch: .10, jaw: .5 }, v(-.40, 2.05, -.52), v(.40, 2.05, -.52)],
+      // It stands over its prey, and its arms go up and back, shaking.
+      [2.3, { rise: 1, neckPitch: -.06, headPitch: -.10, jaw: .6, sway: .025 * sin(t * 9) }, v(-.44, 2.28, -.36), v(.44, 2.28, -.36)],
+      [seconds, { rise: 1.05, neckPitch: .24, headPitch: .1, chestPitch: .14, jaw: .95, sway: .02 * sin(t * 23) }, v(-.36, 2.54, -.14), v(.36, 2.54, -.14)]], 8);
     case "keen": return between(t, [[0, {}], [.6, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .04 }], [seconds, { crouch: .03, surge: .10, chestPitch: .12, neckPitch: .58, headPitch: .22, jaw: .35 }]], 7);
   }
 }
