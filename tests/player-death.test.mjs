@@ -289,6 +289,45 @@ for(const species of ["chimera","centipede"])test(species+" can retrieve the pla
   }finally{death.dispose();}
 });
 
+test("the Cyclops stoops for a boot, and backs away with it in his fist",async t=>{
+  const {hero,scene,f,player,camera,play}=deathSetup(t);
+  const {raiseCyclops,cyclopsRig,handAt}=await server.ssrLoadModule("/src/rules/cyclops.ts");
+  raiseCyclops(new Vector3(-2,0,-4.5),.4);
+  r.Cyclops.state.set(r.cyclops,"roam");
+  const {nearestAnkle,ankleAt}=falls;
+  const drag=DeathDrag.plan(f,camera);
+  assert.equal(drag.leader.kind,"giant");
+  const death=new DeathScene(hero,scene,undefined,drag), palm=new Vector3(), at=new Vector3(), feet=[new Vector3(),new Vector3()], was=[null,null];
+  let held=0,took=0,slid=0;
+  try {
+    for(let i=1;i<=840 && !death.showReplay;i++){
+      play(death,i);
+      if(!drag.pulling)continue;
+      took||=i/60;
+      if(drag.distance<1)continue;
+      held++;
+      const arm=r.Cyclops.arm[r.cyclops], yaw=r.Facing.yaw[r.cyclops];
+      handAt(arm,palm);
+      assert.ok(palm.distanceTo(ankleAt(r.Knocked,f,nearestAnkle(r.Knocked,f,palm)))<.12,`${palm.toArray()}`);
+      assert.ok(palm.y>.2 && palm.y<.9);
+      // His hand is in front of him, and he looks at what he drags.
+      assert.ok(at.copy(palm).sub(r.Position.at(r.cyclops)).dot({x:Math.sin(yaw),y:0,z:Math.cos(yaw)})>1.6);
+      assert.ok(r.Knocked.points.p.y[f*r.Knocked.points.room+r.Knocked.pelvis[f]]<.6);
+      // A foot that is down stays where it is.
+      for(const n of [0,1]){
+        const planted=r.Cyclops.feet.t[r.cyclops*2+n]>=1;
+        cyclopsRig.parts.feet[n].getWorldPosition(feet[n]);
+        if(planted && was[n])slid=Math.max(slid,feet[n].distanceTo(was[n]));
+        was[n]=planted ? feet[n].clone() : null;
+      }
+    }
+    assert.ok(took>0 && took<6,`${took}`);
+    assert.ok(held>60 && slid<.05,`${held} ${slid}`);
+    assert.ok(death.showReplay && player.length()>5);
+    assert.ok(death.trail.samples>45);
+  }finally{death.dispose();}
+});
+
 test("the restart clock moves forward to the very next sunrise, including after midnight",()=>{
   for(const start of [0,5.8,6.4,7.5,16.9,18.8,23.5]){
     let previous=start;

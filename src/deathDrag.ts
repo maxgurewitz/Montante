@@ -1,4 +1,4 @@
-import { Camera, Frustum, MathUtils, Matrix4, Sphere, Vector3 } from "three";
+import { Camera, Frustum, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from "three";
 import { graspBoot } from "./beastPose";
 import { ringsOf } from "./centipedeRig";
 import { chimeraSize } from "./chimeraRig";
@@ -7,10 +7,11 @@ import { ankleAt, nearestAnkle, pullAnkle } from "./playerKnockdown";
 import { bodyOf, poseEnemy } from "./rules/bodies";
 import { centipedeLives, haulCrawler, hullOf, stepCentipede } from "./rules/centipede";
 import { chimeraLives, dragReach, haulChimera } from "./rules/chimera";
+import { cyclopsHaulReach, cyclopsLives, haulCyclops } from "./rules/cyclops";
 import type { Entity } from "./rules/ecs";
 import { leadEnemy } from "./rules/enemies";
 import { grizzlyDragReach, grizzlyLives, haulGrizzly } from "./rules/grizzly";
-import { Archer, Beast, chimera, Crawler, Facing, grizzly, Knocked, living, Position } from "./rules/schema";
+import { Archer, Beast, chimera, Crawler, cyclops, Facing, grizzly, Knocked, living, Position } from "./rules/schema";
 import { wood } from "./rules/wood";
 import { groundY } from "./world";
 
@@ -21,7 +22,7 @@ const flat=(a:Vector3,b:Vector3)=>hypot(a.x-b.x,a.z-b.z);
 // `pos` is a row of whichever game was entered, so the scene can be planned in
 // the run itself and played out on a copy of it. A crawler goes where its first
 // ring goes.
-type Member={ kind:"beast"|"lion"|"bear"|"crawler"; e:Entity; pos:Vector3; size:number; reach:number };
+type Member={ kind:"beast"|"lion"|"bear"|"crawler"|"giant"; e:Entity; pos:Vector3; size:number; reach:number };
 
 function view(camera:Camera) {
   camera.updateMatrixWorld();
@@ -63,6 +64,10 @@ export class DeathDrag {
       consider({kind:"crawler",e,pos,size,reach:flat(pos,Crawler.mouth.at(e))+.17},
         hullOf(e).some(h=>seen(h.point,.42*size,.68*h.radius*size)));
     }
+    if(cyclopsLives()){
+      const pos=Position.at(cyclops);
+      consider({kind:"giant",e:cyclops,pos,size:2.2,reach:cyclopsHaulReach},seen(pos,1.6,1.7) || seen(pos,4.2,1.3));
+    }
     if(!nearest)return;
     return new DeathDrag(f,camera,nearest,pack.filter(actor=>actor!==nearest));
   }
@@ -74,6 +79,7 @@ export class DeathDrag {
   private readonly motion=v();
   private readonly destination=v();
   private readonly offset=v();
+  private readonly going=new Vector2();
   private readonly screen=new Frustum();
   private readonly projection=new Matrix4();
   private readonly contact=v();
@@ -86,6 +92,8 @@ export class DeathDrag {
   private approachSpeed=0;
   private outFor=0;
   private done=false;
+  // Whether the leader looks at the body yet.
+  private faced=false;
   get started(){return this.elapsed>0;}
   get pulling(){return this.graspTime>=.51;}
   get departed(){return this.outFor>.22;}
@@ -135,12 +143,14 @@ export class DeathDrag {
     this.pack.sort(closest);
     left.sort(closest).forEach((actor,i)=>this.pack.splice(2*i+1,0,actor));
     this.mark.copy(boot).addScaledVector(this.direction,leader.reach).y=0;
-    this.approachSpeed=clamp(flat(leader.pos,this.mark)/1.6,3.6,9);
-    this.exitSpeed=clamp((length+1.6)/3.2,2.75,5.8);
+    // A giant takes his time over it.
+    const giant=leader.kind==="giant";
+    this.approachSpeed=clamp(flat(leader.pos,this.mark)/1.6,giant ? 2.6 : 3.6,giant ? 4.4 : 9);
+    this.exitSpeed=clamp((length+1.6)/3.2,2.75,giant ? 3.3 : 5.8);
   }
 
   private move(actor:Member,to:Vector3,speed:number,dt:number,reach=0,lift=0) {
-    const {kind,e,pos}=actor, crawler=kind==="crawler", body=crawler ? ringsOf(e)[0] : e;
+    const {kind,e,pos}=actor, crawler=kind==="crawler", giant=kind==="giant", body=crawler ? ringsOf(e)[0] : e;
     const before=this.offset.copy(pos);
     const delta=this.motion.subVectors(to,pos).setY(0);
     const d=delta.length(), radius=.46*actor.size;
@@ -153,21 +163,28 @@ export class DeathDrag {
     pos.addScaledVector(delta.normalize(),Math.min(speed*dt,d));
     if(!reach)wood.slide(pos,radius);
     const travel=this.motion.subVectors(pos,before).setY(0), distance=travel.length();
-    // A ring looks along +z, and every other body along -z.
-    const yaw=Facing.yaw[body]+(crawler ? PI : 0);
+    // A ring and the giant look along +z, and every other body along -z.
+    const yaw=Facing.yaw[body]+(crawler || giant ? PI : 0), bear=kind==="bear";
     // The bear is too long to turn round beside the body. It keeps its face to
     // it, and steps back or sideways to where it can take hold.
-    const facing=kind==="bear" && actor===this.leader ? atan2(pos.x-this.boot.x,pos.z-this.boot.z)
+    const facing=bear && actor===this.leader ? atan2(pos.x-this.boot.x,pos.z-this.boot.z)
       : actor===this.leader && (reach || d<.8) ? atan2(this.direction.x,this.direction.z)
       : distance>.001 ? atan2(-travel.x,-travel.z) : yaw;
-    const diff=facing-yaw, turn=dt*(kind=="bear" ? 3.2 : 6);
+    const diff=facing-yaw, turn=dt*(giant ? 2.6 : bear ? 3.2 : 6);
     const turned=yaw+clamp(atan2(sin(diff),cos(diff)),-turn,turn);
-    Facing.yaw[body]=crawler ? turned-PI : turned;
+    if(actor===this.leader)this.faced=Math.abs(sin(diff/2))<.12;
+    Facing.yaw[body]=crawler || giant ? turned-PI : turned;
     if(crawler)haulCrawler(e,dt,travel,reach);
-    else if(kind==="bear"){
+    else if(kind==="lion")this.contact.copy(haulChimera(dt,distance/dt,reach,lift));
+    else if(bear){
       const teeth=haulGrizzly(dt,travel,reach,lift);
       if(actor===this.leader)this.contact.copy(teeth);
-    }else if(kind==="lion")this.contact.copy(haulChimera(dt,distance/dt,reach,lift));
+    }
+    else if(giant){
+      this.contact.copy(this.boot).addScaledVector(this.direction,this.distance).y+=.10+.46*lift+.03*lift*sin(this.distance*3);
+      const hand=haulCyclops(dt,{going:this.going.set(travel.x,travel.z).divideScalar(dt),boot:this.contact,reach});
+      if(actor===this.leader)this.contact.copy(hand);
+    }
     else leadEnemy(e,travel.x,travel.z,dt,reach ? rig=>{
       this.contact.copy(this.boot).addScaledVector(this.direction,this.distance);
       this.contact.y+=lift*actor.size*(.43+.037*sin(this.distance*4));
@@ -181,7 +198,8 @@ export class DeathDrag {
     const {leader,mark,direction,across,destination}=this;
     this.elapsed+=dt;
     // A tree can delay the approach. Never start the grab at a distance.
-    if(this.graspTime || flat(leader.pos,mark)<.065)this.graspTime+=dt;
+    const giant=leader.kind==="giant";
+    if(this.graspTime || flat(leader.pos,mark)<.065 && (!(giant || leader.kind==="bear") || this.faced))this.graspTime+=dt*(giant ? .75 : 1);
     const reach=smooth(this.graspTime,.04,.51);
     const lift=smooth(this.graspTime,.52,1.03);
     const drive=smooth(this.graspTime,.68,1.37);

@@ -166,6 +166,43 @@ export function stepCyclops(dt: number) {
 }
 const airborne = () => Position.y[c] > .05;
 
+// Taking a dead fighter away: he stoops for a boot, closes his fist on it and
+// backs off with it, watching what he drags. This is a scene that plays after
+// the run, on a game set aside for it, and it moves him itself. `going` is his
+// speed over the ground and `boot` is where he should take hold.
+export interface Haul { going: Vector2; boot: Vector3; reach: number }
+export const cyclopsHaulReach = 2.55;
+export function haulCyclops(dt: number, haul: Haul) {
+  if (stateOf() !== "roam") enter("roam");
+  Cyclops.time[c] += dt;
+  Cyclops.age[c] += dt;
+  Cyclops.leapsAt[c] = 0;
+  // He may not have raised a hand yet.
+  if (!parts.hands[Cyclops.arm[c]]) Cyclops.arm[c] = 0;
+  Cyclops.wince[c] = max(0, Cyclops.wince[c] - dt / .45);
+  Cyclops.pace[c] = haul.going.length();
+  Position.y[c] = max(0, Position.y[c] - 9 * dt);
+  for (const f of living.fighters) Held.remove(f);
+  runTremor(dt);
+  stepFeet(dt, haul.going);
+  settle(dt, haul);
+  pose();
+  return handAt(Cyclops.arm[c], palm);
+}
+function haulPosture(p: Posture, { boot, reach }: Haul) {
+  if (!reach) return;
+  const arm = Cyclops.arm[c], side = sideOf(arm), hand = parts.hands[arm];
+  // His palm goes to the boot, and his wrist is as far from there as it was.
+  const { x, y, z } = toLocal(handAt(arm, palm).sub(hand.getWorldPosition(lean)).negate().add(boot)), other = p.hands[1 - arm];
+  const { wrist, fingers } = p.hands[arm], still = other.wrist.clone().multiplyScalar(1 - reach);
+  p.hand(arm, between([wrist.x * side, wrist.y, wrist.z], [x * side, max(.42, y), z], reach), between([fingers.x * side, fingers.y, fingers.z], [-.10, -.52, .85], reach), [-.80, -.42, -.35]);
+  p.hand(1 - arm, [1.62 * reach - still.x * side, 1.75 * reach + still.y, .55 * reach + still.z], [.05, -1, .15], atRest);
+  const aside = p.get("aside"), tilt = p.get("tilt");
+  p.set({ twist: -.40 * side * reach, lean: lerp(p.get("lean"), .92, reach), crouch: lerp(p.get("crouch"), .62, reach), aside: aside * (1 - .4 * reach), tilt: tilt * (1 - .4 * reach),
+    nod: lerp(p.get("nod"), .20, reach), look: lerp(p.get("look"), .26 * side, reach), lift: lerp(p.get("lift"), .42, reach), curl: .03, [arm ? "grip1" : "grip0"]: lerp(.05, .74, smooth(reach, .8, 1)) });
+  quick = 11;
+}
+
 // ---- What he knows of his prey
 // Boots at a run, a leap, a stroke and a shot all carry. A walk does not.
 export function noiseOf(f: Entity) {
@@ -551,7 +588,7 @@ function plantFoot(i: number) {
   feet.t[foot(i)] = 1;
 }
 const home = new Vector3();
-function stepFeet(dt: number) {
+function stepFeet(dt: number, hauled?: Vector2) {
   const { feet, step } = Cyclops, state = stateOf();
   if (airborne()) {
     for (const i of [0, 1]) {
@@ -587,13 +624,13 @@ function stepFeet(dt: number) {
     if (drift > worst) { worst = drift; next = i; }
   }
   if (next < 0 || (rushing && lifted && feet.t[foot(1 - next)] < .5)) return;
-  const k = foot(next), span = rushing ? .24 : lerp(.52, .40, smooth(Cyclops.pace[c], 1, 3.4)), yaw = Facing.yaw[c];
+  const k = foot(next), span = rushing ? .24 : lerp(.52, hauled ? .32 : .40, smooth(Cyclops.pace[c], 1, 3.4)), yaw = Facing.yaw[c];
   const speed = rushing ? stampedeSpeed : state === "roam" ? Cyclops.pace[c] : 0;
   feet.from.at(k).copy(feet.at.at(k));
   feet.fromYaw[k] = feet.yaw[k];
   homeOf(next, home, wide);
-  home.x += sin(yaw) * speed * span * 1.45;
-  home.z += cos(yaw) * speed * span * 1.45;
+  home.x += (hauled ? hauled.x : sin(yaw) * speed) * span * 1.45;
+  home.z += (hauled ? hauled.y : cos(yaw) * speed) * span * 1.45;
   feet.to.at(k).copy(home);
   feet.toYaw[k] = yaw + sideOf(next) * .14;
   feet.t[k] = 0;
@@ -802,8 +839,9 @@ function carried(p: Posture, i: number) {
   for (const part of [wrist, fingers, palm]) part.applyAxisAngle(upright, turn);
 }
 const measured = new Posture();
-function settle(dt: number) {
+function settle(dt: number, haul?: Haul) {
   choosePosture();
+  if (haul) haulPosture(wanted, haul);
   if (stateOf() === "attack" && moveOf() === "sweep") for (const i of [0, 1]) carried(wanted, i);
   if (stateOf() === "attack" && moveOf() === "grab" || stateOf() === "throw" || stateOf() === "hold") carried(wanted, 1 - Cyclops.arm[c]);
   const { value } = Cyclops, count = wanted.value.length, blend = 1 - exp(-quick * dt);
