@@ -6,10 +6,12 @@ import { killFlash, unaccented, killGrade } from "./killFlash";
 import * as THREE from "three";
 import { enemyAtlas } from "./enemyAtlases";
 import { woundShader } from "./woundShader";
+import { sleeveBendShader } from "./sleeveBend";
 import { fighterInjuryShader } from "./fighterInjuries";
 import { elderMaterial, elderLighting } from "./centipedeSurface";
 import { minotaurMaterial } from "./minotaurSurface";
 import { chimeraEyeShader } from "./chimeraEyes";
+import { seasonShader } from "./season";
 import { treeShading } from "./treeSurface";
 import { rewardLampShader } from "./rewardLamp";
 import { liftLighting } from "./liftLighting";
@@ -95,6 +97,9 @@ uniform vec4 cutPlane;
 #ifdef TREE_FLEX
 uniform vec4 treeFlex;
 #endif
+#if defined(TREE_BOTANY) || (defined(PLANAR_SHADOW) && defined(TREE_FLEX))
+${seasonShader}
+#endif
 #ifdef TREE_BOTANY
 #ifdef TREE_TRANSFER
 attribute vec4 skyTransfer;
@@ -102,6 +107,7 @@ flat varying vec4 treeExposure;
 #endif
 attribute vec4 treeSurface;
 flat varying vec4 botany;
+flat varying vec2 treeWinter;   // snow along this limb, and how bare the crown is
 #endif
 #ifdef TREE_SHED
 attribute float leafOrder;
@@ -123,7 +129,7 @@ attribute vec3 radii;
 #ifdef PARENT_HINGE
 attribute vec3 parentBind;
 #endif
-#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN)
+#if defined(PARENT_HINGE) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(PANED_SLEEVE)
 uniform vec4 garmentTurn;
 #endif
 #ifdef FOREARM_SKIN
@@ -171,12 +177,13 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
 }
 #endif
+${sleeveBendShader}
 #ifdef KEEPER_SLEEVE
 uniform vec4 armOrient[3];
 uniform vec3 armStart[3],armLengths;
@@ -307,6 +314,13 @@ void main() {
   #endif
   vec3 posed=center;
   vec3 size=radii;
+  #if defined(PLANAR_SHADOW) && defined(TREE_FLEX)
+    // A bare crown throws the shadow of its twigs only.
+    if(snowCover>0. && finish.x<.8) {
+      float bare=seasonTurn.w==0. ? 1. : winterPart(seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.)),vec2(.4,1.1),vec2(1.9,2.9));
+      size*=mix(vec3(1.),vec3(.20,1.,.20),bare);
+    }
+  #endif
   vec4 posedRotation=rotation;
   #ifdef PARENT_HINGE
     vec4 undo=vec4(-garmentTurn.xyz,garmentTurn.w);
@@ -372,6 +386,15 @@ void main() {
       forearmAxes=mat3(rotateBy(shell,vec3(1.,0.,0.)),rotateBy(shell,vec3(0.,1.,0.)),rotateBy(shell,vec3(0.,0.,1.)));
     }
   #endif
+  #ifdef PANED_SLEEVE
+    SleevePose sleevePose=poseOfSleeve();
+    posed=sleevePoint(center,sleevePose);
+    #define GARMENT_POINT(p) sleevePoint(p,sleevePose)
+  #endif
+  #ifdef PAULDRON
+    posed=pauldronPoint(center);
+    #define GARMENT_POINT(p) pauldronPoint(p)
+  #endif
   #ifdef KEEPER_SLEEVE
     poseSleeve(center,posed,posedRotation);
   #endif
@@ -403,6 +426,46 @@ void main() {
   #endif
   #ifdef TREE_BOTANY
     botany=treeSurface;
+    treeWinter=vec2(0.);
+    if(snowCover>0.) {
+      // A change climbs from the trunk out to the twigs.
+      float age=seasonTurn.w==0. ? 0. : seasonAge(modelMatrix[3].xz)-.16*length(center-vec3(0.,.8,0.));
+      treeWinter=vec2(winterPart(age,vec2(1.,2.),vec2(.1,1.)),winterPart(age,vec2(.4,1.1),vec2(1.9,2.9)));
+      if(botany.w<0.) {
+        // An oak holds on to a few withered sprays all winter, low and close
+        // to the trunk. Everything else has long blown away.
+        float spray=fract(sin(dot(floor(center*1.7),vec3(12.99,78.23,37.72)))*43758.55);
+        float inner=smoothstep(1.2,2.9,length(center-vec3(0.,3.2,0.)));
+        bool clings=spray<=mix(.36,.07,inner);
+        if(clings) botany.x=winterPart(age,vec2(.2,.9),vec2(1.5,2.4));
+        else {
+          float own=fract(sin(dot(center,vec3(127.1,311.7,74.7)))*43758.55), t;
+          bool gone=true;
+          if(seasonTurn.w>0.) {
+            // All of them let go at once, wither in the air and are dust
+            // before they land.
+            t=max(0.,age-.25-.55*own);
+            gone=t>1.5;
+            vec3 away=vec3(.32*center.x,.5,.32*center.z)+vec3(cos(own*40.),.5*own,sin(own*40.));
+            posed+=away*.9*(1.-exp(-2.*t));
+            posed.y=max(.03,posed.y-1.1*t*t);
+            size*=1.-smoothstep(.35,1.5,t);
+            botany.x=smoothstep(0.,.55,t);
+          }else if(seasonTurn.w<0.) {
+            float grown=(age-1.8-.5*own)/.8;
+            if(grown>0.) {
+              // They unfold from the trunk outward, a little too large at
+              // first, and shiver until they are still.
+              float u=min(grown,1.)-1.;
+              size*=1.+2.9*u*u*u+1.9*u*u;
+              posed+=.035*exp(-2.2*grown)*vec3(sin(31.*grown+own*40.),cos(27.*grown+own*70.),sin(29.*grown+own*90.));
+              gone=false;
+            }
+          }
+          if(gone) {gl_Position=vec4(2.,2.,2.,1.);return;}
+        }
+      }else if(botany.w==0.) size.xz+=vec2(.007*treeWinter.x);   // snow along the twigs
+    }
     #ifdef TREE_TRANSFER
       // Tree slots and fallen crowns use uniform scale. Carry the visibility
       // lobe with their rotation, without changing its magnitude.
@@ -583,6 +646,14 @@ void main() {
     axes[1]+=viewShear*rotateBy(rotation,vec3(0.,size.y,0.)).y;
     axes[2]+=viewShear*rotateBy(rotation,vec3(0.,0.,size.z)).y;
   #endif
+  #ifdef GARMENT_POINT
+    // Lay each footprint in the folded surface, so the folds catch the light.
+    vec3 sleeveX=rotateBy(rotation,vec3(1.,0.,0.)),sleeveY=rotateBy(rotation,vec3(0.,1.,0.));
+    vec3 sx=(GARMENT_POINT(center+.002*sleeveX)-posed)*500.;
+    vec3 sy=(GARMENT_POINT(center+.002*sleeveY)-posed)*500.;
+    vec3 sn=cross(sx,sy);
+    axes=modelView*mat3(sx*size.x,sy*size.y,sn*(size.z/max(.0001,length(sn))));
+  #endif
   #ifdef PARENT_HINGE
     if(follow>0. || any(notEqual(parentBind.yz,vec2(0.)))){
       vec3 tx=rotateBy(rotation,vec3(1.,0.,0.)),ty=rotateBy(rotation,vec3(0.,1.,0.));
@@ -652,6 +723,9 @@ void main() {
   clothUVStep=clothFootprint;
   #endif
   splatRadii = radii;
+  #ifdef TREE_BOTANY
+    splatRadii = size;
+  #endif
   splatRotation = rotation;
   #ifdef CHIMERA_GAZE
     if(finish.x == -6.) splatRotation=posedRotation;
@@ -807,7 +881,12 @@ uniform vec3 treeViewer;
 flat varying vec4 treeExposure;
 #endif
 uniform sampler2D barkScan, leafScan;
+uniform float snowPowder;
 flat varying vec4 botany;
+flat varying vec2 treeWinter;
+#ifdef TREE_SHED
+uniform float releasedLeaves;
+#endif
 #endif
 #ifdef TREE_GOUGES
 uniform vec4 woodCuts[3];
@@ -1078,6 +1157,7 @@ void main() {
     // leather. Project in the moving bone's own frame, across patch seams.
     if(metal==0.){
       bool trousers=roughness>.92;
+      bool velvet=roughness>.955,linen=roughness>.985;
       vec2 grain=vec2(surface.x+.71*surface.z,surface.y+.46*surface.z);
       vec2 uv=1.-abs(mod(grain*(trousers ? 5.4 : 5.9),2.)-1.);
       vec2 cell=vec2(trousers ? 0. : 2.,0.);
@@ -1086,7 +1166,18 @@ void main() {
       float grainScale=1.-smoothstep(.003,.016,length(fwidth(surface)));
       float pores=grainScale*(paintField(surface*330.)-.5);
       float marbling=paintField(surface*91.+.57*coarse)-.5;
-      if(trousers){
+      if(linen){
+        // Thin cloth scatters light through its folds, which keeps them pale.
+        vec3 through=mix(illumination,vec3(dot(illumination,vec3(.28,.56,.16))),.35);
+        float weave=grainScale*(paintField(surface*vec3(610.,370.,610.))-.5);
+        lit=baseColor*(.66*through+.12*fillLight)*(1.+.12*weave+.09*marbling);
+      }else if(velvet){
+        // Upright pile is darkest face on and lights up where it turns away.
+        float turned=1.-abs(dot(normalWorld,viewDirection));
+        float pile=turned*turned*(.55+.45*turned);
+        lit=baseColor*illumination*(.62+.35*pores+.25*marbling)
+          +illumination*vec3(.052,.053,.062)*pile*(1.+.8*pores);
+      }else if(trousers){
         float grazing=pow(1.-abs(dot(normalWorld,viewDirection)),3.);
         // Diffuse sky light through warm fibers without losing the tan in shade.
         vec3 fabricLight=mix(illumination,vec3(dot(illumination,vec3(.28,.56,.16))),.56);
@@ -2317,11 +2408,15 @@ export function cloud(
   const splats = metalBrushwork(source);
   const geometry = splatGeometry(splats);
   const mesh = splatMesh(geometry, beast);
-  const material = mesh.material;
   if (!character || geometry.hasAttribute("hairGuide") || splats.length < 160) return mesh;
   const reduced = reduceSurface(splats, beast ? 0.043 : 0.071);
   if (reduced.length > splats.length * 0.87) return mesh;
-  const coarse = splatGeometry(reduced);
+  return withDistant(mesh, splatGeometry(reduced));
+}
+// The same clothes cut twice, near and far.
+export const cloudPair = (near: Splat[], far: Splat[]) => withDistant(cloud(near), splatGeometry(metalBrushwork(far)));
+function withDistant(mesh: THREE.Mesh, coarse: THREE.BufferGeometry) {
+  const { geometry, material } = mesh;
   // The template owns both buffers. Three's native LOD clones only the mesh
   // nodes; each actor can pick its own level while sharing the underlying GPU data.
   const levels = new THREE.LOD();

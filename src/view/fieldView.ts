@@ -259,8 +259,7 @@ export class FieldView {
 
   // ---- What the rules just told
   private stain(blow: Blow, lethal: boolean, pigment?: "red" | "teal") {
-    const { meadow, clock } = this.stage;
-    if (meadow?.root.visible) meadow.grid.stain(blow.point, blow.travel, clock, lethal, pigment);
+    this.stage.spatter(blow.point, blow.travel, lethal, pigment);
   }
   private view(who: Entity) { return this.views[seatOf(who)]; }
   // Whoever carries the amethyst draws the blood of their kills to them. The
@@ -299,6 +298,7 @@ export class FieldView {
     const beast = this.find(e), { sound, ponds, meadow, ears } = this.stage;
     if (!beast) return;
     const { fig, velocity } = beast, size = fig.root.scale.x, d = at.distanceTo(ears);
+    if (d < 15) this.stage.dent(at, .105 * size, .85);
     if (meadow?.root.visible && d < 15) {
       if (ponds?.impact(at, .39 * size, .31 * size, -velocity.x, -velocity.z)) {
         this.dirt.pawContact(at, "step", fig.root.rotation.y, speed);
@@ -309,12 +309,14 @@ export class FieldView {
   }
   enemyBrakes(e: Entity, at: T.Vector3, last: boolean) {
     const beast = this.find(e);
+    if (beast) this.stage.dent(at, .22 * beast.fig.root.scale.x, .8, beast.velocity.x, beast.velocity.z, .14 * Math.hypot(beast.velocity.x, beast.velocity.z));
     if (beast && at.distanceTo(this.stage.ears) < 17) this.stage.sound.bullHoof(beast.fig.root.position, last ? .58 : 1);
   }
   enemyLands(e: Entity, at: T.Vector3) {
     const beast = this.find(e), { ponds, sound } = this.stage;
     if (!beast) return;
     const { size } = bestiary[beast.fig.form];
+    this.stage.dent(at, .34 * size, 1, beast.velocity.x, beast.velocity.z, .10 * Math.hypot(beast.velocity.x, beast.velocity.z));
     if (!ponds?.impact(at, .82 * size, .5 * size)) return;
     this.dirt.pawContact(at, "land", beast.fig.root.rotation.y, 5);
     sound.splash(at, .74 * size);
@@ -322,6 +324,7 @@ export class FieldView {
   enemyStomps(_e: Entity, at: T.Vector3, radius: number) {
     const { ponds, sound } = this.stage;
     sound.stomp(at);
+    this.stage.dent(at, .6, 1);
     if (ponds?.impact(at, 1.4, .94)) sound.splash(at, 1.15);
     this.dirt.slam(at, radius);
   }
@@ -411,17 +414,6 @@ export class FieldView {
     const { rig, pulse = this.flare(by, strike) } = lion;
     return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store),
       this.drinker(by, false));
-  }
-  // The keeper can be visited beside the remains, without a fight first.
-  layRemains(at: T.Vector3) {
-    const { stage, remains } = this, rig = this.prepareLion();
-    this.spareLion = undefined;
-    rig.root.position.copy(at);
-    stage.scene.add(rig.root);
-    rig.root.updateMatrixWorld(true);
-    const point = new T.Vector3(.18, 1.8, 0).add(at), normal = new T.Vector3(.9, .22, .12).normalize();
-    remains.add(rig.createCorpse(stage.scene, { point, plane: new T.Plane().setFromNormalAndCoplanarPoint(normal, point), sweep: [],
-      travel: new T.Vector3(-.92, .16, -.24).normalize(), speed: 8, edgeFraction: .72, edgeSide: 1 }, new T.Vector3(), undefined, undefined, undefined, remains.store));
   }
 
   // The centipede

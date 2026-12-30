@@ -17,7 +17,7 @@ async function save(name,values){
   console.log(name,packed.length,"bytes");
 }
 
-function groundHorizons(texture,channel,period,range,size){
+function groundHorizons(texture,channel,period,range,size,finer=1){
   const {width,data}=texture.image, stride=width/size, mask=width-1;
   const values=new Float32Array(size*size*4);
   const height=(x,y)=>data[4*((y&mask)*width+(x&mask))+channel]*range/255;
@@ -29,7 +29,7 @@ function groundHorizons(texture,channel,period,range,size){
       let slope=0;
       for(let d=1;d<=32;d++) slope=Math.max(slope,(height(x+d*dx,y+d*dy)-start)*width/(period*d));
       // Store angle in quarter turns. Average the source texels before quantization.
-      values[cell+i]+=Math.atan(slope)*(2/Math.PI)/(stride*stride);
+      values[cell+i]+=finer*Math.atan(slope)*(2/Math.PI)/(stride*stride);
     });
   }
   return values;
@@ -175,6 +175,11 @@ try{
   const {bed,shale}=makeDetail();
   for(const [name,texture,channel,period] of [["soil",bed,2,bedPeriod],["turf",bed,3,bedPeriod],["shale",shale,1,shalePeriod]])
     await save(name,groundHorizons(texture,channel,period,heightRange,horizonSize));
+  // The drifts of the snow, at its usual depth. They are so low that their
+  // horizon is stored five times as high.
+  const {driftBytes}=await server.ssrLoadModule("/src/snow.ts"), drifts=driftBytes(), coarse=new Float32Array(4*horizonSize**2);
+  for(let z=0;z<512;z++)for(let x=0;x<512;x++)coarse[4*((z>>2)*horizonSize+(x>>2))]+=drifts[2*(z*512+x)]/16;
+  await save("snow",groundHorizons({image:{width:horizonSize,data:coarse}},0,25.6,.09*.76,horizonSize,5));
   const mud=wetSoil(bed,mudLevel,mudFill,horizonSize);
   await save("mud",groundHorizons(mud.bed,2,bedPeriod,heightRange,horizonSize));
   await save("mud-material",mud.material);

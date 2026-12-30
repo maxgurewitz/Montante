@@ -2,9 +2,10 @@ import * as T from "three";
 import { CinderBombs } from "../cinderBombs";
 import { featherCloak } from "../featherCloak";
 import type { Figure } from "../figures";
-import { berserkerArmband, galeGlove } from "../heroSurface";
+import { galeGlove } from "../heroSurface";
 import { giftIds, type GiftId } from "../keeperVisit";
 import { bleach, type Livery } from "../livery";
+import { sleeveArmband } from "../panedSleeve";
 import type { RewardSlot } from "../bossRewards";
 import { BeltFitting, CloakFitting, PairedFitting, PistolFitting, type RewardFitting } from "../rewardFitting";
 import { moccasin } from "../rewardModels";
@@ -41,11 +42,14 @@ export class Kit {
   }
 
   private armbandPair() {
-    return this.armbands ??= [-1, 1].map(side => {
-      const band = cloud(berserkerArmband(side));
+    if (this.armbands) return this.armbands;
+    this.armbands = [-1, 1].map(side => {
+      const band = cloud(sleeveArmband(side));
       band.name = "Berserker armband";
       return this.hang(band, side < 0 ? "arm-left" : "arm-right");
     });
+    this.figure.outfit?.gird(this.armbands);
+    return this.armbands;
   }
   private glovePair() {
     return this.gloves ??= [-1, 1].map(side => {
@@ -93,7 +97,7 @@ export class Kit {
   private wear(gift: GiftId, on: boolean) {
     switch (gift) {
       case "berserker-armbands": for (const band of this.armbandPair()) band.visible = on; return;
-      case "gale-gloves": for (const glove of this.glovePair()) glove.visible = on; return;
+      case "gale-gloves": this.swap(this.glovePair(), on); return;
       case "wheellock": if (on) this.belted().equip(); else this.pistol?.reset(); return;
       case "cinder-bombs": if (on) this.bombs.belt.equip(); else this.bombs.belt.reset(); return;
       case "grafted-point": this.figure.setSwordPoint(on); return;
@@ -107,11 +111,13 @@ export class Kit {
         this.gem.visible = on;
         this.gemFlash.value = on ? .16 : 0;
         return;
-      case "feathered-moccasins":
-        for (const boot of this.bootPair()) { boot.parent!.children[0].visible = !on; boot.visible = on; }
-        return;
+      case "feathered-moccasins": this.swap(this.bootPair(), on); return;
       default: return gift satisfies never;
     }
+  }
+  // These take the place of what the fighter wore there.
+  private swap(pair: T.Mesh[], on: boolean) {
+    for (const item of pair) { item.parent!.children[0].visible = !on; item.visible = on; }
   }
   // How a gift is put on, for the ones that are worn.
   fitting(slot: RewardSlot): RewardFitting | undefined {

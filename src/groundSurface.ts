@@ -309,7 +309,7 @@ vec3 groundColor() {
   // Under standing blades lies shaded thatch. Where they fade out in the
   // distance, the painted ones take over again.
   float under=1.-smoothstep(${lawnRange.fade.toFixed(1)},${lawnRange.end.toFixed(1)},distance(pos,undergrowth));
-  grass=mix(grass,mix(grass*.34+soil*.30,grass*.62+soil*.40,step(.5,daylight.surfaceBake)),under);
+  grass=mix(grass,grass*.62+soil*.40,under);
   // Pebbles sit in the earth. Fine gravel stains it between the chips.
   vec3 color=mix(mix(soil,gravelBed,gravel*(.32+.50*bed.r)),grass,bladeCover);
   color=mix(color,mix(vec3(.048,.040,.032),vec3(.20,.18,.15),shale.r),rock);
@@ -318,28 +318,25 @@ vec3 groundColor() {
   color+=vec3(.054,.042,.029)*scuff*(rock+.42*gravel*(1.-rock));
 #endif
   vec3 sun=daylight.direction;
-  float openSky=1., localSun=1.;
-  if(daylight.surfaceBake>.5) {
-    vec4 soilSky=mix(textureGrad(soilHorizon,bedUV,uv.bedDx,uv.bedDy),
-                     textureGrad(mudHorizon,bedUV,uv.bedDx,uv.bedDy),damp);
-    vec4 horizon=mix(soilSky,
-                     textureGrad(turfHorizon,bedUV,uv.bedDx,uv.bedDy),turf);
-    vec4 chips=textureGrad(shaleHorizon,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy)*stones;
-    float bedAngle=dot(horizon,horizonWeights(sun.xz));
-    float chipAngle=dot(chips,horizonWeights(shaleTurn*sun.xz));
-    float obstruction=max(bedAngle,chipAngle);
-    float elevation=asin(clamp(sun.y,0.,1.))*.63662;
-    float softness=.035+.10*daylight.diffusion;
-    localSun=mix(.20,1.,smoothstep(-softness,softness,elevation-obstruction));
-    // Preserve integrated crevice shade once individual blades become subpixel.
-    openSky=1.-min(.49,.36*dot(horizon,vec4(1.))+.29*dot(chips,vec4(1.)));
-  }
+  vec4 soilSky=mix(textureGrad(soilHorizon,bedUV,uv.bedDx,uv.bedDy),
+                   textureGrad(mudHorizon,bedUV,uv.bedDx,uv.bedDy),damp);
+  vec4 horizon=mix(soilSky,
+                   textureGrad(turfHorizon,bedUV,uv.bedDx,uv.bedDy),turf);
+  vec4 chips=textureGrad(shaleHorizon,uv.shale+shaleOffset(offset),uv.shaleDx,uv.shaleDy)*stones;
+  float bedAngle=dot(horizon,horizonWeights(sun.xz));
+  float chipAngle=dot(chips,horizonWeights(shaleTurn*sun.xz));
+  float obstruction=max(bedAngle,chipAngle);
+  float elevation=asin(clamp(sun.y,0.,1.))*.63662;
+  float softness=.035+.10*daylight.diffusion;
+  float localSun=mix(.20,1.,smoothstep(-softness,softness,elevation-obstruction));
+  // Preserve integrated crevice shade once individual blades become subpixel.
+  float openSky=1.-min(.49,.36*dot(horizon,vec4(1.))+.29*dot(chips,vec4(1.)));
 #ifdef BOOT_IMPRINT
   openSky/=1.+rimSlope*rimSlope;
   float sunSlope=sun.y/max(.1,length(sun.xz));
   localSun*=1.-.52*smoothstep(sunSlope,sunSlope+.40,rimSlope);
 #endif
-  if(under>0. && daylight.surfaceBake>.5){
+  if(under>0.){
     // What the blades overhead let through, from their own light bake.
     vec2 through=mix(vec2(1.),mix(vec2(.12+.22*daylight.diffusion,.30),vec2(1.),understory),under*turf*leafy);
     localSun*=through.x;openSky*=through.y;
@@ -379,7 +376,7 @@ vec3 groundColor() {
   float fresnel=.012+.18*pow(grazing,5.);
   float highlight=pow(max(0.,dot(normal,halfLight)),mix(26.,63.,mud.g));
   float backlit=daylight.twilight*bladeCover*bladeTone*sunVisibility*(.08+.18*max(0.,ndl));
-  return grass*daylight.direct*backlit+color*light+daylight.direct*(glint*daylight.surfaceBake)
+  return grass*daylight.direct*backlit+color*light+daylight.direct*glint
     + film*(sky*(fresnel*openSky)+daylight.direct*(.11*highlight*direct));
 }
 `;

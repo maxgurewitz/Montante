@@ -450,12 +450,12 @@ test("skid strips grow from the boot, meet at shared edges around bends and stop
   const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
   const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial}=await import("three");
   const boot=new Object3D(), terrain=new MeshBasicMaterial();
-  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain);
+  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain), slide=trail.slide();
   try{
     boot.position.y=.08;
-    trail.beginSkid(boot);
-    for(let i=1;i<=6;i++){boot.position.z=-.1*i;trail.skid(boot,1+i/60,.85);}
-    for(let i=1;i<=6;i++){boot.position.x=.09*i;boot.position.z-=.04;trail.skid(boot,2+i/60,.6);}
+    slide.drag(boot,1,.85);
+    for(let i=1;i<=6;i++){boot.position.z=-.1*i;slide.drag(boot,1+i/60,.85);}
+    for(let i=1;i<=6;i++){boot.position.x=.09*i;boot.position.z-=.04;slide.drag(boot,2+i/60,.6);}
     const count=trail.mesh.count, join=trail.mesh.geometry.getAttribute("skidJoin");
     assert.ok(count>=3 && count<7,"the mark grows by distance rather than one stamp per frame");
     const joint=(i,end,side)=>{
@@ -469,10 +469,37 @@ test("skid strips grow from the boot, meet at shared edges around bends and stop
       assert.ok(joint(i-1,true,side).distanceTo(joint(i,false,side))<1e-5);
     }
     assert.ok(join.getY(0)<0 && join.getW(count-1)<0,"only the ends of the whole slide taper");
-    boot.position.y=1;boot.position.z-=1;trail.skid(boot,3,1);
+    boot.position.y=1;boot.position.z-=1;slide.drag(boot,3,1);
     assert.equal(trail.mesh.count,count);
     trail.update(25);assert.equal(trail.mesh.visible,false);
   } finally {trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
+});
+
+test("two fighters who slide at the same moment leave two furrows, and none from one to the other",async()=>{
+  const {Footprints}=await server.ssrLoadModule("/src/footprints.ts");
+  const {Object3D,Matrix4,Vector3,Vector4,MeshBasicMaterial}=await import("three");
+  const terrain=new MeshBasicMaterial();
+  const trail=new Footprints((x,z,out)=>Object.assign(out,{dirt:1,rock:0,grass:0,damp:0}),new Vector4(),terrain);
+  try{
+    const sliding=[0,12].map(x=>{
+      const boot=new Object3D();boot.position.set(x,.08,0);
+      return {x,boot,slide:trail.slide()};
+    });
+    for(let i=0;i<=20;i++)for(const {boot,slide} of sliding){boot.position.z=-.1*i;slide.drag(boot,1+i/60,.85);}
+    const m=new Matrix4(), at=new Vector3(), scale=new Vector3(), furrows=[0,0];
+    for(let i=0;i<trail.mesh.count;i++){
+      trail.mesh.getMatrixAt(i,m);at.setFromMatrixPosition(m);scale.setFromMatrixScale(m);
+      const length=scale.z*trail.mesh.geometry.parameters.height/1.35, side=sliding.findIndex(({x})=>Math.abs(at.x-x)<.01);
+      assert.ok(side>=0,`a furrow lies between the two, at ${at.x}`);
+      assert.ok(length<.7);
+      furrows[side]+=length;
+    }
+    for(const length of furrows)assert.ok(Math.abs(length-2)<.01,`${length} m of furrow behind a slide of 2 m`);
+    // The other foot starts a furrow of its own as well.
+    const other=new Object3D(), count=trail.mesh.count;other.position.set(3,.08,0);
+    sliding[0].slide.drag(other,2,.85);
+    assert.equal(trail.mesh.count,count);
+  }finally{trail.mesh.geometry.dispose();trail.mesh.material.dispose();terrain.dispose();}
 });
 
 test("reseeded ground keeps only the sword patch, even after streaming away and returning",async()=>{

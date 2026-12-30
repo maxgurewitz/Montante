@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cloud, type Splat } from "./splats";
+import { snowLies } from "./season";
 import { dressTree } from "./treeSurface";
 
 // Allocate an ID to each actual leaf. Successive groups come from different
@@ -73,6 +74,7 @@ export class FallingLeaves {
   private readonly position=new T.Vector3();
   private readonly rotation=new T.Quaternion();
   private readonly turn=new T.Quaternion();
+  private readonly powder:T.IUniform<number>;
 
   constructor(private readonly floor:number) {
     const seed:Splat={p:[0,0,0],s:[.04,.08,.005],c:0xb06e30,rough:.94};
@@ -83,7 +85,11 @@ export class FallingLeaves {
     const surface = new Float32Array(capacity*4);
     for (let i=0;i<capacity;i++) surface[4*i+3]=-1;
     this.geometry.setAttribute("treeSurface",new T.InstancedBufferAttribute(surface,4));
-    dressTree(this.mesh.material as T.ShaderMaterial);
+    const material=this.mesh.material as T.ShaderMaterial;
+    dressTree(material);
+    // Where snow lies these are lumps of it, and none is held back.
+    material.uniforms.snowCover={value:0};
+    this.powder=material.uniforms.snowPowder={value:0};
     for(const name of ["center","radii","pigment","rotation"])
       (this.geometry.getAttribute(name) as T.InstancedBufferAttribute).setUsage(T.DynamicDrawUsage);
     this.reset();
@@ -97,13 +103,16 @@ export class FallingLeaves {
     const tint=new T.Color().setRGB(rgba.getX(index),rgba.getY(index),rgba.getZ(index));
     const rotation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().extractRotation(matrix))
       .multiply(new T.Quaternion(rot.getX(index),rot.getY(index),rot.getZ(index),rot.getW(index)));
+    const snowy=snowLies(matrix.elements[12],matrix.elements[14]);
+    this.powder.value=Number(snowy);
+    if(snowy)size.setScalar(.022+.05*Math.random()**2);
     const a=Math.random()*Math.PI*2, flex=motion.flex.value;
     const kick=new T.Vector3(local.x*.8+4*(flex.x+flex.z),.2+Math.random()*.6,local.z*.8+4*(flex.y+flex.w))
       .applyMatrix3(new T.Matrix3().setFromMatrix4(matrix));
     kick.x+=.65*Math.cos(a); kick.z+=.65*Math.sin(a);
     if(this.leaves.length===capacity)this.leaves.shift();
     this.leaves.push({start,kick,size,tint,rotation,phase:a,frequency:3.4+Math.random()*2.7,
-      yaw:(Math.random()-.5)*4.6,sink:1.35+Math.random()*.75,age:0,landed:-1,rest:new T.Vector3()});
+      yaw:(Math.random()-.5)*4.6,sink:(1.35+Math.random()*.75)*(snowy ? 2.1 : 1),age:0,landed:-1,rest:new T.Vector3()});
   }
 
   update(dt:number) {

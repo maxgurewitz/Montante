@@ -39,6 +39,76 @@ test("the sprint carry keeps the right elbow below the shoulder and both hands o
   } finally {figure.dispose();}
 });
 
+test("both arms go around the chest in either guard, at any pace", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const { cuirassierCut } = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  const figure=new Figure(false,0);
+  t.after(()=>figure.dispose());
+  // How far forward the breastplate stands, sampled over its face.
+  const plate=[];
+  for(const side of [-1,1])for(let u=0;u<=1;u+=.05)for(let h=0;h<=1;h+=.05)plate.push(cuirassierCut.half(side,false,u,h));
+  const chest=figure.bones.find(({node})=>node.name==="spine").node;
+  for(const side of [-1,1])for(const speed of [0,.25,.5,.75,1])for(let i=0;i<4;i++){
+    const phase=i*Math.PI/2;
+    // Give the elbows time to swing around.
+    for(let k=0;k<60;k++)figure.animate(k/60,speed,-1,side,0,{phase,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0});
+    figure.root.updateMatrixWorld(true);
+    for(const j of [0,1]){
+      const at=p=>chest.worldToLocal(p), shoulder=at(figure.arms[j].node.getWorldPosition(new Vector3()));
+      const elbow=at(figure.forearms[j].node.getWorldPosition(new Vector3())), palm=at(figure.palmAt(j,new Vector3()));
+      for(const [from,to,start] of [[shoulder,elbow,.5],[elbow,palm,0]])for(let s=start;s<=1;s+=.125){
+        const p=from.clone().lerp(to,s);
+        const near=plate.reduce((a,b)=>Math.hypot(a.x-p.x,a.y-p.y)<Math.hypot(b.x-p.x,b.y-p.y)?a:b);
+        if(Math.hypot(near.x-p.x,near.y-p.y)<.03)assert.ok(p.z<near.z+.015,`arm ${j} is ${(p.z-near.z).toFixed(2)} m inside the chest, side ${side}, speed ${speed}`);
+      }
+    }
+  }
+});
+
+test("the arms stay untangled and the wrists natural between a cut and the left guard", async t=>{
+  t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
+  const {swingPhase,swingTiming}=await server.ssrLoadModule("/src/motion.ts");
+  const figure=new Figure(false,0), dt=1/60, up=new Vector3(0,1,0);
+  t.after(()=>figure.dispose());
+  const limits={wrist:0,forearms:9,head:9};
+  // A cut from the right ends in the left guard. One from the left starts there.
+  for(const side of [1,-1])for(const speed of [0,.5,1]){
+    const turn=new BladeTurn(), timing=swingTiming(speed,1), slash=new SlashSteps();
+    const gait={phase:0,lean:.42*speed,bank:0,travelAngle:0,carry:speed,brace:0};
+    for(let k=0;k<30;k++)figure.animate(k*dt,speed,-1,side,0,moving(gait));
+    gait.bladeTurn=turn; gait.slash=slash;
+    slash.begin(figure.feet.map(foot=>foot.node),0,speed,side);
+    for(let i=1,rest=0;rest<20;i++){
+      const phase=swingPhase(i*dt,timing);
+      if(phase===1){rest++;delete gait.slash;}
+      figure.bladeHeel.updateWorldMatrix(true,false);
+      turn.begin(figure.bladeHeel.matrixWorld,dt,0);
+      gait.phase+=.2*speed;
+      figure.animate(i*dt,speed,rest?-1:phase,rest?-side:side,0,moving(gait));
+      if(side>0 ? phase<.68 : phase>.32)continue;
+      figure.root.updateMatrixWorld(true);
+      const shaft=up.clone().applyQuaternion(figure.weapon.node.getWorldQuaternion(new Quaternion()));
+      const heel=figure.bladeHeel.getWorldPosition(new Vector3());
+      const skull=figure.head.node.localToWorld(new Vector3(0,.132,-.015));
+      const reach=Math.max(0,skull.clone().sub(heel).dot(shaft));
+      limits.head=Math.min(limits.head,heel.addScaledVector(shaft,reach).distanceTo(skull));
+      const arms=[0,1].map(j=>{
+        const elbow=figure.forearms[j].node.getWorldPosition(new Vector3()), palm=figure.palmAt(j,new Vector3());
+        const bend=Math.asin(Math.abs(palm.clone().sub(elbow).normalize().dot(shaft)))*180/Math.PI;
+        limits.wrist=Math.max(limits.wrist,bend);
+        return [elbow,palm];
+      });
+      // The hands meet on the grip, so compare the sleeves only.
+      for(let m=0;m<=.75;m+=.075)for(let n=0;n<=.75;n+=.075)
+        limits.forearms=Math.min(limits.forearms,arms[0][0].clone().lerp(arms[0][1],m).distanceTo(arms[1][0].clone().lerp(arms[1][1],n)));
+    }
+  }
+  t.diagnostic(JSON.stringify(limits));
+  assert.ok(limits.wrist<54,`a wrist folded ${limits.wrist.toFixed(0)} degrees`);
+  assert.ok(limits.forearms>.065,`the forearms came within ${limits.forearms.toFixed(3)} m`);
+  assert.ok(limits.head>.125,`the blade passed ${limits.head.toFixed(3)} m from the head`);
+});
+
 test("the standing and moving guards bend at the elbows and keep the wrists in line with the grip", async t=>{
   t.mock.method(TextureLoader.prototype,"load",()=>new Texture());
   const figure=new Figure(false,0);
@@ -1909,28 +1979,43 @@ test("a badly judged falling cut still misses a short enemy", async t => {
     assert.equal(cut({ side, graft, distance: 8, afterLock: monkey => { monkey.root.position.z = -2; } }), false, "arrived after the lock");
 });
 
-test("the riding kit fits the moving leg bones and restores the original armor", async t => {
+test("the cuirassier dress fits the moving bones and takes the place of the plain armor", async t => {
   t.mock.method(TextureLoader.prototype, "load", () => new Texture());
   const { RidingOutfit } = await server.ssrLoadModule("/src/ridingOutfit.ts");
   const { humanFit } = await server.ssrLoadModule("/src/humanFit.ts");
   const hero = new Figure(false, 0);
   t.after(() => hero.dispose());
   const stock = hero.bones.map(({ node }) => node.children[0]);
-  const outfit = new RidingOutfit(hero);
-  outfit.show(true);
+  const outfit = hero.outfit = new RidingOutfit(hero);
   const changed = [];
   for (const [i, { node }] of hero.bones.entries()) {
-    const riding = node.children.find(m => m.material?.defines?.RIDING_OUTFIT);
-    if (!riding) continue;
+    const riding = node.children[0];
+    if (!riding.material.defines.RIDING_OUTFIT) { assert.equal(riding, stock[i]); continue; }
     changed.push(node.name);
-    assert.equal(node.children[0], stock[i]);
-    assert.equal(stock[i].visible, false);
-    assert.equal(riding.visible, true);
+    assert.equal(stock[i].parent, null, "the plain surface is gone");
+    assert.equal(riding.parent, node);
+    assert.equal(!!riding.material.defines.FIGHTER_INJURY, /^(arm|forearm|spine)/.test(node.name), "wounds show on what is worn");
     const geo = riding.geometry;
     for (const attribute of Object.values(geo.attributes)) assert.ok(attribute.array.every(Number.isFinite));
+    const { uniforms, defines } = riding.material;
+    if (node.name.startsWith("arm")) {
+      // One sleeve covers the whole arm, and bends with the live elbow.
+      const forearm = hero.forearms[node.name.endsWith("left") ? 0 : 1].node;
+      assert.ok(defines.PANED_SLEEVE);
+      assert.equal(uniforms.garmentTurn.value, node.quaternion);
+      assert.equal(uniforms.elbowTurn.value, forearm.quaternion);
+      assert.equal(uniforms.gripTurn, forearm.children[0].material.uniforms.gripTurn);
+      const heights = geo.getAttribute("center"), ys = Array.from({ length: heights.count }, (_, n) => heights.getY(n));
+      assert.ok(Math.min(...ys) < -humanFit.upperArm - .155, "the sleeve reaches into the gauntlet");
+      assert.ok(Math.max(...ys) > -.05, "the sleeve closes at the shoulder, under the cap");
+    }
+    if (node.name.startsWith("forearm")) {
+      assert.ok(defines.FOREARM_SKIN);
+      for (const name of ["garmentTurn", "elbowRest", "gripTurn", "gripRoll", "gripCenter"])
+        assert.equal(uniforms[name], stock[i].material.uniforms[name], name);
+    }
     if (node.name.startsWith("thigh")) {
-      assert.ok(geo.hasAttribute("parentBind"));
-      assert.equal(riding.material.uniforms.garmentTurn.value, node.quaternion);
+      assert.ok(!geo.hasAttribute("parentBind"), "steel on the leg never flexes");
     }
     if (node.name.startsWith("foot")) {
       const positions = geo.getAttribute("center");
@@ -1942,8 +2027,104 @@ test("the riding kit fits the moving leg bones and restores the original armor",
       assert.ok(points.some(p => p.z < -.23 && p.y > floor + .01), "toe clears ground");
     }
   }
-  assert.deepEqual(changed.sort(), ["foot-left","foot-right","hip","shin-left","shin-right","thigh-left","thigh-right"]);
-  outfit.show(false);
-  for (const mesh of stock) assert.ok(mesh.visible);
-  hero.root.traverse(obj => { if (obj.material?.defines?.RIDING_OUTFIT) assert.equal(obj.visible, false); });
+  assert.deepEqual(changed.sort(), ["arm-left","arm-right","foot-left","foot-right","forearm-left","forearm-right","hip","shin-left","shin-right","spine","thigh-left","thigh-right"]);
+  // The sleeves trail behind a swinging arm and settle once it rests.
+  const sleeve = hero.arms[0].node.children.find(m => m.material?.defines?.PANED_SLEEVE), lag = () => outfit.drift[0].lag.length();
+  hero.root.updateMatrixWorld(true);
+  outfit.update(0);
+  assert.equal(lag(), 0);
+  hero.arms[0].node.rotation.x += .5;
+  hero.root.updateMatrixWorld(true);
+  outfit.update(1 / 60);
+  assert.ok(lag() > .02);
+  for (let i = 2; i < 90; i++) outfit.update(i / 60);
+  assert.ok(lag() < .001);
+  // The shoulder plates lie over the joints, still over a hanging arm, and
+  // learn how far and which way a raised one has swung.
+  const { swingPauldron } = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  assert.equal(outfit.caps.length, 2);
+  for (const [i, { plate, swing }] of outfit.caps.entries()) {
+    const at = plate.geometry.getAttribute("center"), arm = hero.arms[i].node, joint = arm.position;
+    const over = Array.from({ length: at.count }, (_, n) => new Vector3().fromBufferAttribute(at, n))
+      .filter(p => Math.hypot(p.x - joint.x, p.z - joint.z) < .008);
+    assert.ok(over.length > 0, "the plate reaches over the joint");
+    assert.ok(over.every(p => p.y > joint.y - .03), "the plate clears the sleeve");
+    assert.equal(plate.material.uniforms.shoulderSwing.value, swing);
+    arm.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), .8);
+    outfit.update(1.5);
+    assert.ok(swing.distanceTo(new Vector3(.8, 0, 0)) < 1e-6);
+  }
+  assert.equal(swingPauldron(new Quaternion(), new Vector3()).length(), 0);
+  assert.equal(swingPauldron(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1), new Vector3()).length(), 0, "a twist moves nothing");
+  // The skirt and the lames above the thighs are rigid too. A hanging leg's
+  // first lame hinges on the hem; a raised thigh carries every lame along.
+  const cut = await server.ssrLoadModule("/src/cuirassierCut.ts");
+  assert.equal(outfit.plates.length, 2 + 1 + 2 * cut.slidingLames.length);
+  for (const { geometry } of outfit.plates) assert.ok(!geometry.hasAttribute("parentBind"));
+  const joint = name => hero.bones.find(b => b.node.name === name).node, ring = new Object3D(), lame = new Object3D();
+  const spine = joint("spine"), thigh = joint("thigh-right");
+  spine.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), .7);
+  cut.seatSkirt(spine, ring);
+  assert.ok(ring.quaternion.angleTo(new Quaternion()) < 1e-6, "the body twists freely inside the skirt");
+  spine.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -.6);
+  cut.seatSkirt(spine, ring);
+  const hem = cut.lamePivot(1, 0), onHem = hem.clone().add(thigh.position).sub(ring.position).applyQuaternion(ring.quaternion).add(ring.position);
+  thigh.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), -.3);
+  cut.seatLame(0, hem, ring, thigh, lame);
+  assert.ok(hem.clone().applyQuaternion(lame.quaternion).add(lame.position).distanceTo(onHem) < 1e-6);
+  thigh.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), 1.2);
+  for (const index of cut.slidingLames.keys()) {
+    cut.seatLame(index, cut.lamePivot(1, index), ring, thigh, lame);
+    assert.ok(lame.quaternion.angleTo(thigh.quaternion) < 1e-6 && lame.position.distanceTo(thigh.position) < 1e-6);
+  }
+  // Whatever poses the fighter settles the armor too.
+  hero.animate(3, 0, -1, 1, 0);
+  assert.ok(outfit.caps.every(({ swing }) => swing.length() > .1));
+  // Blood lands on the plates without changing how they move.
+  const { FighterBlood } = await server.ssrLoadModule("/src/spatter.ts");
+  const blood = new FighterBlood(hero), plate = outfit.caps[0].plate, clean = plate.material, chest = spine.children[0].material;
+  blood.mark(plate, new Vector3(), .1);
+  blood.mark(spine.children[0], new Vector3(), .1);
+  assert.ok(plate.material.defines.FIGHTER_BLOOD && plate.material.defines.PAULDRON);
+  assert.equal(plate.material.uniforms.shoulderSwing.value, outfit.caps[0].swing);
+  blood.reset();
+  assert.equal(plate.material, clean);
+  assert.equal(spine.children[0].material, chest);
+  // A second fighter shares the shapes, and moves and bleeds alone.
+  const mate = new Figure(false, 0), theirs = new RidingOutfit(mate);
+  t.after(() => mate.dispose());
+  for (const [i, { node }] of mate.bones.entries()) assert.equal(node.children[0].geometry, hero.bones[i].node.children[0].geometry);
+  assert.equal(theirs.caps[0].plate.geometry, plate.geometry);
+  assert.notEqual(theirs.caps[0].plate.material, plate.material);
+  assert.notEqual(theirs.caps[0].swing, outfit.caps[0].swing);
+  // Gale Gloves and moccasins take the place of the gauntlets and the boots,
+  // and give it back. Armbands go over the sleeves.
+  const { Kit } = await server.ssrLoadModule("/src/view/kit.ts");
+  const kit = new Kit(hero, new Object3D(), "midnight", () => {});
+  const under = kind => ["left", "right"].map(side => joint(`${kind}-${side}`).children[0].visible);
+  const own = (...gifts) => { kit.sync({ has: gift => gifts.includes(gift) }); outfit.update(4); };
+  own("gale-gloves", "feathered-moccasins", "berserker-armbands");
+  assert.deepEqual([under("forearm"), under("foot"), under("arm")], [[false, false], [false, false], [true, true]]);
+  // The band draws the puff in, and goes around all of what is left of it.
+  const { armband } = await server.ssrLoadModule("/src/sleeveBend.ts");
+  const squeeze = ["left", "right"].map(side => joint("arm-" + side).children[0].material.uniforms.cinch);
+  assert.deepEqual(squeeze.map(({ value }) => value), [1, 1]);
+  for (const side of ["left", "right"]) {
+    const arm = joint("arm-" + side), at = arm.children[0].geometry.getAttribute("center");
+    const around = arm.getObjectByName("Berserker armband").geometry.getAttribute("center"), reach = new Map();
+    const sector = p => Math.floor((Math.atan2(p.x, p.z) + Math.PI) / (Math.PI / 12));
+    for (let i = 0; i < around.count; i++) {
+      const p = new Vector3().fromBufferAttribute(around, i);
+      assert.ok(-p.y > armband.top - .01 && -p.y < armband.bottom + .01);
+      reach.set(sector(p), Math.max(reach.get(sector(p)) ?? 0, Math.hypot(p.x, p.z)));
+    }
+    assert.ok(reach.size >= 18);
+    for (let i = 0; i < at.count; i++) {
+      const p = new Vector3().fromBufferAttribute(at, i), over = reach.get(sector(p));
+      if (over && -p.y > armband.top && -p.y < armband.bottom) assert.ok(armband.girth * Math.hypot(p.x, p.z) < over, "the sleeve stays under the band");
+    }
+  }
+  own();
+  assert.deepEqual(squeeze.map(({ value }) => value), [0, 0]);
+  assert.deepEqual([under("forearm"), under("foot"), under("arm")], [[true, true], [true, true], [true, true]]);
 });

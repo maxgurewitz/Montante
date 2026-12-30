@@ -10,6 +10,7 @@ import { canvasPressShader } from "./rewardCanvas";
 import type { FigureShadows } from "./shadows";
 import { lawnRange, meadowDensity, noise, turfCover } from "./soil";
 import type { Clearing } from "./worldSeed";
+import { seasonShader, winter } from "./season";
 import { groundY, type createGround } from "./world";
 
 // The short grass, planted the way the tall stands are: tiles of rooted
@@ -67,6 +68,9 @@ class LawnTile {
   readonly blood = new T.InstancedBufferAttribute(new Float32Array(4 * cells), 4).setUsage(T.DynamicDrawUsage);
   readonly geometry = new T.InstancedBufferGeometry();
   mesh?: T.Mesh;
+  // The clumps in the tile. Those that show in winter come first.
+  count = 0;
+  standing = 0;
 
   constructor(model: ReturnType<typeof clump>, public x: number, public z: number) {
     const g = this.geometry;
@@ -92,7 +96,21 @@ class LawnTile {
     return kept;
   }
 
-  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept) {
+  private sort(snow: SnowDepth) {
+    const { plant, count } = this, order = Array.from({ length: count }, (_, k) => k);
+    const up = order.map(k => shows(plant.getX(k), plant.getY(k), plant.getZ(k), plant.getW(k), snow));
+    this.standing = up.filter(Boolean).length;
+    order.sort((a, b) => Number(up[b]) - Number(up[a]));
+    for (const { array, itemSize } of [plant, this.site, this.shelter]) {
+      const was = array.slice(0, itemSize * count);
+      order.forEach((from, to) => array.set(was.subarray(itemSize * from, itemSize * (from + 1)), itemSize * to));
+    }
+    const place = new Int16Array(count);
+    order.forEach((from, to) => { place[from] = to; });
+    this.roots.forEach((k, i) => { if (k >= 0) this.roots[i] = place[k]; });
+  }
+
+  grow(x: number, z: number, seed: number, land: Land, stands: boolean, kept?: Kept, snow?: SnowDepth) {
     this.x = x; this.z = z;
     let state = Math.imul(x, 73856093) ^ Math.imul(z, 19349663) ^ seed ^ 0x51ac3;
     const rand = () => ((state = Math.imul(state, 1664525) + 1013904223 >>> 0) / 4294967296);
@@ -139,12 +157,26 @@ class LawnTile {
       if (old) this.site.set(old.site, 2 * count); else this.site.setXY(count, stand.x, clamp(stand.y + .16 * (tussock - .5), 0, 1));
       count++;
     }
+    this.count = this.standing = count;
+    if (snow) this.sort(snow);
     this.geometry.instanceCount = count;
     this.plant.needsUpdate = this.track.needsUpdate = this.site.needsUpdate = this.blood.needsUpdate = this.shelter.needsUpdate = true;
   }
 }
 
+type SnowDepth = (x: number, z: number) => number;
+// Does any blade of this clump show in the middle of winter? Most lie flat then,
+// and many end below the snow.
+const shows = (x: number, z: number, height: number, phase: number, snow: SnowDepth) =>
+  phase * 7.31 % 1 > .599 && .72 * 1.14 * height > .9 * snow(x, z);
+
 export class LawnGrid {
+  private snow?: SnowDepth;
+  // How deep the snow is laid here in winter, where there is one.
+  bury(snow?: SnowDepth) {
+    this.snow = snow;
+    for (const [name, tile] of this.tiles) this.retire(name, tile);
+  }
   readonly tiles = new Map<number, LawnTile>();
   private readonly spare: LawnTile[] = [];
   private readonly model = clump();
@@ -164,7 +196,7 @@ export class LawnGrid {
   }
   private retire(name: number, tile: LawnTile) {
     this.tiles.delete(name);
-    tile.geometry.instanceCount = 0;
+    tile.count = tile.standing = tile.geometry.instanceCount = 0;
     if (tile.mesh) tile.mesh.visible = false;
     this.spare.push(tile);
   }
@@ -187,17 +219,18 @@ export class LawnGrid {
     for (let j = cz - reach; j <= cz + reach; j++) for (let i = cx - reach; i <= cx + reach; i++) {
       if (this.tiles.has(key(i, j)) || !wanted(i, j)) continue;
       const tile = this.spare.pop() ?? new LawnTile(this.model, i, j);
-      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)));
+      tile.grow(i, j, this.seed, this.land, this.stands, this.kept?.get(key(i, j)), this.snow);
       this.tiles.set(key(i, j), tile);
     }
   }
 
   draw(root: T.Group, material: T.Material, x: number, z: number, view: T.Frustum) {
     for (const tile of this.tiles.values()) {
-      const { geometry } = tile, d = this.distance(tile.x, tile.z, x, z);
-      const seen = geometry.instanceCount > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
+      const { geometry } = tile, wanted = winter.cover.value && !winter.turn.value.w ? tile.standing : tile.count, d = this.distance(tile.x, tile.z, x, z);
+      const seen = wanted > 0 && d < lawnRange.end && view.intersectsBox(this.bounds(tile.x, tile.z, .4));
       if (tile.mesh) tile.mesh.visible = seen;
       if (!seen) continue;
+      geometry.instanceCount = wanted;
       if (!tile.mesh) {
         tile.mesh = new T.Mesh(geometry, material);
         tile.mesh.frustumCulled = false;
@@ -211,7 +244,7 @@ export class LawnGrid {
     for (let b = Math.floor((at.z - radius) / span); b <= Math.floor((at.z + radius) / span); b++)
       for (let a = Math.floor((at.x - radius) / span); a <= Math.floor((at.x + radius) / span); a++) {
         const tile = this.tiles.get(key(a, b));
-        if (!tile?.geometry.instanceCount) continue;
+        if (!tile?.count) continue;
         const u = at.x - a * span, v = at.z - b * span, { roots, plant } = tile;
         const low = (d: number) => Math.max(0, Math.floor((d - radius) / pitch)), high = (d: number) => Math.min(rows - 1, Math.floor((d + radius) / pitch));
         for (let j = low(v); j <= high(v); j++) for (let i = low(u); i <= high(u); i++) {
@@ -266,8 +299,8 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     defines: { OUTER_END: lawnRange.outer.toFixed(1), FADE: lawnRange.fade.toFixed(1), FIELD_END: lawnRange.end.toFixed(1), LAWN_HEIGHT: tallest.toFixed(3), CANOPY_MAX: (canopySize - 1).toFixed(1) },
     fog: true, side: T.DoubleSide,
     uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.fog), ...shadows.receiverUniforms,
-      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, focus: { value: new T.Vector2() } },
-    vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
+      liftOpening: { value: hatch }, canvasClearing: { value: canvasClearing }, fairy: fairyLight, canopyLight: { value: canopyLight }, time: { value: 0 }, stainOpacity: { value: 1 }, snowCover: winter.cover, seasonTurn: winter.turn, focus: { value: new T.Vector2() } },
+    vertexShader: daylightShader + cloudShader + fairyLightShader + horizonShader + seasonShader + grassPigmentShader + gustShader + canvasPressShader + /* glsl */`
     #include <fog_pars_vertex>
     uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
@@ -289,6 +322,16 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Two blades of one clump never match, nor do two clumps.
       float own=fract(sin(phase*37.+shape.x*11.)*43.7);
       float size=plant.z*shape.y*(.78+.36*own);
+      // Under snow most of it lies flat. Dry tips stand out here and there.
+      float season=0., laid=0.;
+      if(snowCover>0.) {
+        season=seasonTurn.w==0. ? 0. : seasonAge(root)-.25*own;
+        laid=winterPart(season,vec2(.5,1.7),vec2(.9,1.6));
+        // LawnGrid knows which, and leaves out the others.
+        size*=mix(1.,.72*step(.60,fract(phase*7.31)),laid);
+        // Blades that the snow lets go spring up past their height and settle.
+        if(seasonTurn.w<0. && season>1.6)size*=1.+.38*sin(9.*(season-1.6))*exp(-3.4*(season-1.6));
+      }
       vec2 outward=vec2(cos(shape.x+phase),sin(shape.x+phase));
       float age=max(0.,time-track.z);
       vec2 pressed=track.xy*(1.-smoothstep(.4,2.1+5.8*length(track.xy),age));
@@ -298,6 +341,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       vec2 gust=gustAt(root,time);
       float flutter=.05*sin(phase+shape.x+5.3*time);
       vec2 breeze=vec2(.17+.30*gust.y,-.10+.07*cos(gust.x))+outward*flutter;
+      if(snowCover>0.)breeze+=seasonGust(root,season);
       // Flattened blades keep some of their own direction, or a footprint would
       // comb whole clumps into a star around it.
       vec2 curve=(outward*shape.z*(.8+.7*own)+breeze)*h*(1.-fold)+pressed*(.52+.40*own)+outward*.46*fold;
@@ -321,22 +365,21 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       // Older outer blades bleach first, above all where the turf is worn.
       vec2 leaf=vec2(site.x-(1.-smoothstep(.26,.80,site.x))*.3*own,site.y);
       vec3 tone=grassPigment(leaf,clamp(.25+.6*own+.3*h,0.,1.))*mix(.34,mix(1.9,.95,fold),h*h);
+      // The colour climbs from the root to the tip, both ways.
+      if(snowCover>0.) tone=mix(tone,vec3(.215,.160,.090)*mix(.55,1.25,own),.86*winterPart(season-.5*h,vec2(0.,.7),vec2(1.3,2.1)));
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);
       float diffuse=.46+.26*abs(dot(tangent,daylight.direction))+.10*gust.y+(.12+.3*back)*h;
       // Crowns sit in their neighbours' shade. A trodden patch lies open.
       float open=mix(mix(.22,1.,h),.62+.2*h,fold);
-      vec2 visibility=vec2(open);
-      if(daylight.surfaceBake>.5){
-        // Baked: how much sun and sky reach this height in a full lawn. Low
-        // light enters from the open side of a patch and rakes its tips.
-        float up=daylight.direction.y;
-        vec2 through=texture2D(canopyLight,(vec2(up,above/LAWN_HEIGHT)*CANOPY_MAX+.5)/(CANOPY_MAX+1.)).rg;
-        float sky=dot(shelter,vec4(.25));
-        float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
-        vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
-        visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
-        visibility*=mix(.62,1.,h);
-      }
+      // Baked: how much sun and sky reach this height in a full lawn. Low
+      // light enters from the open side of a patch and rakes its tips.
+      float up=daylight.direction.y;
+      vec2 through=texture2D(canopyLight,(vec2(up,above/LAWN_HEIGHT)*CANOPY_MAX+.5)/(CANOPY_MAX+1.)).rg;
+      float sky=dot(shelter,vec4(.25));
+      float toward=mix(dot(shelter,horizonWeights(daylight.direction.xz)),sky,up*up);
+      vec2 scatter=vec2(.12+.22*daylight.diffusion,.30);
+      vec2 visibility=mix(vec2(1.),mix(scatter,vec2(1.),through),(1.-.6*fold)*vec2(toward,sky));
+      visibility*=mix(.62,1.,h);
       vec3 irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
         +open*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
         +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y)

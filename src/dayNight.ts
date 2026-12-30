@@ -58,7 +58,7 @@ export class DayNightCycle {
   // limb, a fresh wound and its living actor therefore all see the same sky.
   readonly uniform = { value: {
     direction:new T.Vector3(), solar:new T.Vector3(), lunar:new T.Vector3(), direct:new T.Color(), ambient:new T.Color(),
-    horizon:new T.Color(), zenith:new T.Color(), twilight:0, diffusion:0, shadowStrength:0, fairyGlowScale:1, surfaceBake:1,
+    horizon:new T.Color(), zenith:new T.Color(), twilight:0, diffusion:0, shadowStrength:0, fairyGlowScale:1,
   }};
   readonly fog = new T.FogExp2(0);
   readonly shadowSlope = new T.Vector2();
@@ -107,7 +107,7 @@ export const dayNight = new DayNightCycle();
 export const daylightShader = /* glsl */`
 struct Daylight {
   vec3 direction, solar, lunar, direct, ambient, horizon, zenith;
-  float twilight, diffusion, shadowStrength, fairyGlowScale, surfaceBake;
+  float twilight, diffusion, shadowStrength, fairyGlowScale;
 };
 uniform Daylight daylight;
 float skyDiffuse(float ndl) {

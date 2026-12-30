@@ -24,6 +24,7 @@ import { RoarMouth } from "./heatHaze";
 import { buildSwordPoint } from "./heroSurface";
 import { elbowBind } from "./humanFit";
 import { jackalOrbit, jackalSculpted } from "./jackalSculpt";
+import type { RidingOutfit } from "./ridingOutfit";
 import { killFlash, unaccented } from "./killFlash";
 import { minotaurLip, minotaurOrbit, minotaurSculpted } from "./minotaur";
 import { rhythmOf, type RunPose } from "./motion";
@@ -103,6 +104,7 @@ export class Figure {
   // Animals of a kind breathe and step out of time with each other.
   private readonly rhythm: number;
   cloth?: CapeCloth;
+  outfit?: RidingOutfit;
   private hair?: HairDynamics;
   private hairMaterial?: THREE.ShaderMaterial;
   private readonly head: Bone;
@@ -363,7 +365,10 @@ export class Figure {
     this.animal!.root.rotation.copy(this.root.rotation);
     advanceBeastFeet(this.animal!, { ...this.memory!, move: this.act.move }, distance, dt, lateral, forward);
   }
-  updateHair(time: number) { this.hair?.update(time); }
+  updateHair(time: number) {
+    this.hair?.update(time);
+    this.outfit?.update(time);
+  }
 
   dispose() {
     if (this.gone) return;

@@ -41,12 +41,7 @@ export class Guide {
     return true;
   }
   wave(number: number) {
-    const { campaign, id, wave } = fixture();
-    // Her speech would cover the ram, and its warning is what there is to see.
-    if (id === "ram-headbutt") { this.dialogue.clear(); return; }
-    this.tutorial.enterWave(number, !!campaign);
-    // The wave lesson covers the whole cast in landscape on small screens.
-    if (id === "turkey-vulture" && number === wave) return;
+    this.tutorial.enterWave(number, !!fixture().campaign);
     const elder = centipedeLives();
     if (elder || chimeraLives()) {
       this.dialogue.clear();
@@ -60,9 +55,6 @@ export class Guide {
   chimeraFell() {
     this.tutorial.bossDefeated();
     this.toggle.checked = this.tutorial.enabled;
-    this.chimeraIsDead();
-  }
-  chimeraIsDead() {
     this.dialogue.clear();
     this.dialogue.say(fairyWords.victory);
   }

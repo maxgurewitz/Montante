@@ -84,13 +84,15 @@ export class PairedFitting implements RewardFitting {
     return p;
   }
 
+  // An armband goes over the sleeve. Boots and gloves take the place of others.
+  private get replaces(){return this.pose.kind!=="berserker-armbands";}
   update(t:number,hero:Figure){
-    const {grip,kind}=this.pose;
+    const {grip}=this.pose;
     for(const i of [0,1]){
       const age=t-this.setDown-(i===1 ? 0 : half), cloth=this.slot.model.children[i], item=this.worn[i];
       if(age<.51)continue;
       cloth.visible=false;item.visible=true;
-      if(kind==="feathered-moccasins" && age>=1.15)item.parent!.children[0].visible=false;
+      if(this.replaces && age>=1.15)item.parent!.children[0].visible=false;
       if(age>=fastened){
         item.position.set(0,0,0);item.quaternion.identity();continue;
       }
@@ -111,7 +113,7 @@ export class PairedFitting implements RewardFitting {
   finish(equipped:boolean){
     for(const item of this.worn){
       item.visible=equipped;item.position.set(0,0,0);item.quaternion.identity();
-      if(this.pose.kind==="feathered-moccasins")item.parent!.children[0].visible=!equipped;
+      if(this.replaces)item.parent!.children[0].visible=!equipped;
     }
     this.slot.inHand=false;
     for(const item of this.slot.model.children)item.visible=true;

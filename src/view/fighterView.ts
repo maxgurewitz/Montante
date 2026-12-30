@@ -8,11 +8,13 @@ import type { BloodPigment } from "../enemyWounds";
 import { Fairy } from "../fairy";
 import { FairyHealing } from "../fairyHealing";
 import { fairyLight } from "../fairyLight";
+import type { Slide } from "../footprints";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
 import { dress, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
+import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
 import { liftGuiding } from "../keeperVisit";
@@ -31,6 +33,9 @@ import { fallRollProgress } from "../playerKnockdown";
 import { whirlWeight } from "../whirlwind";
 import { Kit } from "./kit";
 import { StanceTrack } from "./poses";
+import { snowLies } from "../season";
+import { wading } from "../snow";
+import { dragBoots } from "../snowWade";
 import type { Stage } from "./stage";
 
 export interface Moment {
@@ -46,7 +51,7 @@ export interface Moment {
 // What happened by the last tick is shown a little later. Add this to an age.
 export const behind = ({ between }: Moment) => (between - 1) * tickSeconds;
 
-const { damp, smoothstep, smootherstep } = T.MathUtils;
+const { clamp, damp, smoothstep, smootherstep } = T.MathUtils;
 // A slam from the ground hops.
 const rebounds = (f: Entity) => Swinging.has(f) && Swinging.rebound[f] === 1;
 const below = new T.Vector3(0, -1000, 0), stillness = new T.Vector2();
@@ -81,14 +86,17 @@ export class FighterView {
   private readonly healing: FairyHealing;
   private readonly slamWave = new SlamWave();
   private readonly absence = new Absence(() => [this.figure.root, this.fairy.root]);
-  private readonly cape: T.Object3D;
   private handover?: Handover;
   // In the picture, and in this run at all.
   private seen = false;
   present = false;
-  private skidding = false;
+  private readonly slide: Slide;
+  // How far the boots have to be dragged through the snow by now.
+  private deepness = 0;
+  private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
   private nextSplash = 0;
   private nextRustle = 0;
+  private nextSheet = 0;
   private readonly attacker = new T.Object3D();
   private readonly mark = new T.Vector3();
   // Where the tip was a moment ago.
@@ -99,10 +107,11 @@ export class FighterView {
   constructor(private readonly stage: Stage, readonly seat: Seat) {
     const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
     this.livery = seat ? "bone" : "midnight";
+    this.slide = stage.footprints.slide();
+    const { plates } = figure.outfit = new RidingOutfit(figure);
     dress(figure, this.livery);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
-    this.cape = joint("cape");
     this.shoulders = [joint("arm-left"), joint("arm-right")];
     this.wakes = [this.wind, this.gale, this.sprint, this.bootWind];
     // The baked light of the land falls on the fighter as well.
@@ -113,6 +122,7 @@ export class FighterView {
     this.healing = new FairyHealing(this.fairy, figure.root);
     const bind = (mesh: T.Mesh) => this.healing.bind(mesh);
     for (const { node } of figure.bones) bind(node.children[0] as T.Mesh);
+    for (const plate of plates) bind(plate);
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.kit = new Kit(figure, scene, this.livery, bind);
@@ -157,7 +167,6 @@ export class FighterView {
     this.kit.sync({ has: () => false });
     for (const wake of this.wakes) wake.reset();
   }
-  set cloaked(cloaked: boolean) { this.cape.visible = cloaked; }
 
   // ---- The body
   draw(f: Entity, moment: Moment) {
@@ -171,7 +180,7 @@ export class FighterView {
     this.kit.sync({ has: gift => Belongings.gifts.has(f, gift) });
     this.figure.injuries!.setHealth(healthOf(f));
     if (!this.dressing(f, moment)) {
-      this.track.lay(this.figure, between);
+      this.track.lay(this.figure, between, hero => dragBoots(hero, this.deepness));
       if (moment.idle) this.figure.animate(this.clock, 0, -1, 1, 0);
       this.settleCloth(Runner.stride[f], Gait.glide[f], Knocked.has(f) ? fallRollProgress(Knocked, f) : undefined);
     }
@@ -252,16 +261,17 @@ export class FighterView {
   }
   // Grass bends, water parts and the ground tears under them.
   private wade(f: Entity, dt: number) {
-    const { stage, at, dirt, clock } = this, { ponds, footprints, sound } = stage, velocity = Runner.velocity.at(f), leaping = Leaping.has(f);
+    const { stage, at, dirt, clock } = this, { ponds, sound } = stage, velocity = Runner.velocity.at(f), leaping = Leaping.has(f);
     const speed = velocity.length(), effort = Math.min(1, speed / sprintSpeed), aloft = leaping || rebounds(f), skid = Gait.skid[f];
     this.skidStalks = 0;
-    if (Knocked.has(f) || !isHere(f)) { this.endSkid(); return; }
+    this.plough(f, dt, !aloft && !Knocked.has(f) && isHere(f));
+    if (Knocked.has(f) || !isHere(f)) { this.slide.end(); return; }
     if (ponds && !aloft && speed > 2.1 && ponds.wet(at.x, at.z)) ponds.field.disturb(at.x, at.z, .27, Math.min(.32, dt * speed * .72));
     if (!leaping && at.y < .2)
       this.skidStalks = stage.press(at, velocity.x, velocity.y, .60 + .23 * effort + .29 * skid, .75 + .22 * effort + .3 * skid);
-    if (!TurnPlant.has(f) || aloft || Staggered.has(f) || TurnPlant.elapsed[f] >= .96 * TurnPlant.duration[f]) { this.endSkid(); return; }
+    if (!TurnPlant.has(f) || aloft || Staggered.has(f) || TurnPlant.elapsed[f] >= .96 * TurnPlant.duration[f]) { this.slide.end(); return; }
     if (ponds?.wet(at.x, at.z)) {
-      this.endSkid();
+      this.slide.end();
       if (clock < this.nextSplash) return;
       ponds.impact(at, .42 + .5 * effort, .48, velocity.x, velocity.y);
       sound.splash(at, .25 + .36 * effort, true);
@@ -269,18 +279,35 @@ export class FighterView {
       return;
     }
     const boot = dirt.boots[TurnPlant.foot[f]];
-    if (!this.skidding) footprints.beginSkid(boot);
-    this.skidding = true;
-    footprints.skid(boot, clock, skid);
+    this.slide.drag(boot, clock, skid);
   }
-  private endSkid() {
-    if (this.skidding) this.stage.footprints.endSkid();
-    this.skidding = false;
+  // Boots leave a trail between their prints wherever they don't clear the snow.
+  private plough(f: Entity, dt: number, walking: boolean) {
+    const { stage: { snow }, at, dirt, ploughs, mark } = this, velocity = Runner.velocity.at(f), speed = velocity.length();
+    this.deepness = damp(this.deepness, snow && walking ? wading(snow.depthAt(at.x, at.z)) : 0, 9, dt);
+    if (!snow) return;
+    for (const [i, boot] of dirt.boots.entries()) {
+      const last = ploughs[i], sole = boot.localToWorld(mark.set(0, -.07, -.05)), depth = walking && speed > .4 ? snow.depthAt(sole.x, sole.z) : 0;
+      const sunk = depth < .055 ? 0 : clamp((depth - (sole.y - groundY)) / depth, 0, 1);
+      if (sunk < .06) { last.on = false; last.run = 0; continue; }
+      const moved = Math.hypot(sole.x - last.at.x, sole.z - last.at.z);
+      if (last.on && moved < .05) continue;
+      if (last.on && moved < .8) {
+        snow.push(last.at, sole, .055 + .03 * sunk, .16 + .38 * sunk, last.run += moved);
+        if ((last.gone += moved) > .17) {
+          last.gone = 0;
+          dirt.powder(sole.x, sole.z, velocity.x / speed, velocity.y / speed, .45 * wading(depth) * Math.min(1, speed / sprintSpeed), 3);
+        }
+      }
+      last.at.copy(sole);
+      last.on = true;
+    }
   }
   // What only the player who is here hears of their own feet.
   hearFeet(f: Entity, playing: boolean) {
     const { stage: { sound, ponds }, at, dirt } = this, leaping = Leaping.has(f), upright = playing && !Knocked.has(f), { arc } = Leaping;
     const skid = upright && !leaping ? Gait.skid[f] : 0, pace = Runner.velocity.at(f).length() / sprintSpeed;
+    sound.hearIce(ponds?.nearIce(at.x, at.z, this.mark) ? this.mark : undefined, this.clock);
     sound.glide(upright && leaping && arc.glideSeconds[f] && arc.height[f] > 0 ? arc.glide[f] : 0, pace);
     sound.skid(skid && ponds?.wet(at.x, at.z) ? 0 : skid, pace,
       skid > .025 && Gait.plant.on[f] ? dirt.bootContact(Gait.plant.foot[f]) : undefined, this.skidStalks);
@@ -339,7 +366,7 @@ export class FighterView {
     else sound.landed(at, 1);
   }
   blade(heel: T.Vector3, tip: T.Vector3, nextHeel: T.Vector3, nextTip: T.Vector3, spin: number, dt: number) {
-    const { stage: { meadow, ponds, sound }, clock } = this;
+    const { stage: { meadow, ponds, snow, sound }, clock } = this;
     if (meadow?.root.visible) {
       const severed = meadow.grid.cut(heel, tip, nextHeel, nextTip, clock, meadow.chaff);
       if (severed && clock >= this.nextRustle) {
@@ -349,6 +376,13 @@ export class FighterView {
     }
     this.tip.copy(nextTip);
     ponds?.sweep(tip, nextTip);
+    snow?.sweep(tip, nextTip, (at, force) => {
+      const x = nextTip.x - tip.x, z = nextTip.z - tip.z, run = Math.hypot(x, z) || 1;
+      this.dirt.powder(at.x, at.z, x / run, z / run, force, 4 + Math.round(6 * force));
+      if (clock < this.nextSheet) return;
+      sound.sweepSnow(at, force);
+      this.nextSheet = clock + .19;
+    });
     this.dirt.bladeSweep(heel, tip, nextHeel, nextTip, dt, spin);
   }
   slam(at: T.Vector3, tip: T.Vector3, radius: number, reach: number) {
@@ -360,17 +394,19 @@ export class FighterView {
     sound.slam(at, radius);
   }
   hurt(f: Entity, lost: number, from: T.Vector3, travel: T.Vector3) {
-    const { stage: { ponds, meadow, lawn }, at, clock } = this;
+    const { stage, at, clock } = this;
     this.attacker.position.copy(from);
     this.attacker.updateMatrixWorld();
     this.figure.injuries!.setHealth(healthOf(f), this.attacker);
     if (!lost) return;
+    const { ponds, lawn, snow } = stage;
     if (ponds && at.y < .3) ponds.bleed(at, .046, .032);
-    if (meadow?.root.visible) meadow.grid.stain(this.mark.copy(at).setY(at.y + 1), travel, clock, healthOf(f) === 0);
-    // The fighter's own wounds throw no drops that the lawn could catch.
+    stage.spatter(this.mark.copy(at).setY(at.y + 1), travel, healthOf(f) === 0);
+    // The fighter's own wounds throw no drops that the lawn or the snow could catch.
     if (lawn) for (let i = 0; i < 9; i++) {
       const reach = .2 + 1.1 * Math.random(), side = .7 * (Math.random() - .5);
       lawn.grid.bleed(this.mark.set(at.x + travel.x * reach - travel.z * side, 0, at.z + travel.z * reach + travel.x * side), .02 + .02 * Math.random(), 0, clock);
+      if (snow && snowLies(at.x, at.z)) snow.bleed(this.mark, .012 + .016 * Math.random(), 0);
     }
   }
   woke() { this.wokenFor = 0; this.wokenAt.copy(this.at).y = .35; }
@@ -381,6 +417,7 @@ export class FighterView {
     if (ponds?.impact(at, 1.35, 1.05)) sound.splash(at, 1.4);
     this.kit.bombs.explode(slot, at, time);
     this.dirt.bombBurst(at, radius, staggerRadius);
+    this.stage.dent(at, .45 * radius, 1);
     sound.burstBomb(at);
   }
   // Where returning blood flies, and what it does there. The rules count what

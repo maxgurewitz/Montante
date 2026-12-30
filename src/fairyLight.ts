@@ -40,6 +40,7 @@ export type Beckoning = { at: Vector3; amber: boolean; down: boolean; away: bool
 // a band on the ground, at the edge of the picture, that leans toward them.
 export class Beacon {
   private shown = 0;
+  private beat = 0;
   private readonly from = new Vector3();
   private readonly to = new Vector3();
   private readonly p = new Vector3();
@@ -50,8 +51,11 @@ export class Beacon {
     this.shown = MathUtils.damp(this.shown, hidden ? mate.away ? .45 : 1 : 0, hidden ? 3.2 : 4.6, dt);
     if (this.shown < .004) this.shown = 0;
     course.w += dt;
-    // It beats like a heart while they are down.
-    beacon.z = this.shown * (mate?.down ? 1 + .42 * Math.sin(course.w * 5.2) : 1);
+    // It swells and fades, and rolls a little way toward them as it does. The
+    // beat is that of a racing heart while they are down.
+    this.beat = (this.beat + dt / (mate?.down ? .8 : 1.7)) % 1;
+    const swell = (.5 - .5 * Math.cos(2 * Math.PI * this.beat)) ** 1.4;
+    beacon.z = this.shown * (.4 + 1.45 * swell);
     if (!hidden) return;
     this.from.copy(from).setY(0);
     this.to.copy(mate.at).setY(0);
@@ -63,7 +67,7 @@ export class Beacon {
       else far = middle;
     }
     const x = this.to.x - this.from.x, z = this.to.z - this.from.z, distance = Math.max(.001, Math.hypot(x, z));
-    const reach = Math.max(1.5, near * distance);
+    const reach = Math.max(1.5, near * distance) + beacon.w * .16 * (swell - .5);
     course.x = x / distance; course.y = z / distance; course.z = mate.amber ? 1 : 0;
     beacon.x = this.from.x + course.x * reach; beacon.y = this.from.z + course.y * reach;
     // As large on a phone as on a wide screen, however far the camera has backed away.
@@ -74,7 +78,7 @@ export class Beacon {
     const { x, y, z } = p.project(camera);
     return z < 1 && Math.abs(x) < across && y < up && y > -down;
   }
-  clear() { this.shown = fairyLight.value.beacon.z = 0; }
+  clear() { this.shown = this.beat = fairyLight.value.beacon.z = 0; }
 }
 
 const color = (tint: Tint) => `vec3(${tint.map(n => n.toFixed(3)).join(",")})`;

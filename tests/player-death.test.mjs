@@ -121,7 +121,7 @@ function deathSetup(t,aspect=1.4){
   t.mock.method(r.wood,"standing",()=>[]);
   new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({seed:5,players:1,fixture:"footwork"});
+  r.layRun({seed:5,players:1,fixture:"monkey",study:{alone:true}});
   r.setTime(0);
   const f=r.fighterAt(0), player=r.Position.at(f).set(0,0,0), rig=r.rigOf(f);
   r.Facing.yaw[f]=0;
@@ -436,7 +436,7 @@ test("the new dawn terrain keeps the full approach and reward site dry and free 
     hero.root.rotation.y=i*.31;
     const shot=new DawnReturn(hero,16.9,camera,new Vector3(),()=>true);
     const site=returnSite(shot.landing);
-    const layout=new PondLayout(Math.imul(i,0xa7b831d5),false,site);
+    const layout=new PondLayout(Math.imul(i,0xa7b831d5),site);
     const lift=shot.stand.clone().addScaledVector(shot.back,-openingDistance);
     assert.ok(layout.dryClearing(lift,shot.back.clone().negate()));
     for(let step=0;step<=6;step+=.5){

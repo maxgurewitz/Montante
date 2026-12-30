@@ -70,6 +70,7 @@ export class ImpactPrograms {
       }
       stain(surface,{FIGHTER_BLOOD:1,...(blade ? {BLADE_BLOOD:1} : {})});
     }
+    for (const plate of hero.outfit?.plates ?? []) stain(plate,{FIGHTER_BLOOD:1});
     const {geometry, material: timber} = trees.slots[0].model, trunk = new T.Mesh(geometry,timber);
     this.splat(group,trunk,material => { Object.assign(material.defines,struckTreeDefines); });
     // The stump loses its canopy bake when the crown separates.

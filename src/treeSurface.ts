@@ -1,6 +1,7 @@
 import * as T from "three";
 import barkUrl from "./oak-bark.webp?inline";
 import leafUrl from "./broadleaf.webp?inline";
+import { winter } from "./season";
 
 // Inline both compact studies with the tree code so a missing texture request
 // cannot leave a standing tree or a freshly severed crown black on a phone.
@@ -26,6 +27,9 @@ export function dressTree(mat: T.ShaderMaterial) {
   mat.defines.TREE_BOTANY = 1;
   mat.uniforms.barkScan = barkScan;
   mat.uniforms.leafScan = leafScan;
+  mat.uniforms.snowCover = winter.cover;
+  mat.uniforms.seasonTurn = winter.turn;
+  mat.uniforms.snowPowder = { value: 0 };
 }
 
 export const treeShading = /* glsl */ `
@@ -34,10 +38,14 @@ export const treeShading = /* glsl */ `
   #ifdef TREE_TRANSFER
     float openSky=clamp(treeExposure.a+.55*treeExposure.y,0.,1.);
     float visible=clamp(treeExposure.a+dot(treeExposure.xyz,key),0.,1.);
-    treeSun=mix(1.,.12+.88*mix(visible,openSky,.38*daylight.diffusion),daylight.surfaceBake);
-    treeSky=mix(1.,.48+.52*openSky,daylight.surfaceBake);
+    treeSun=.12+.88*mix(visible,openSky,.38*daylight.diffusion);
+    treeSky=.48+.52*openSky;
+    // The bake is of a crown in full leaf. Far more light comes through a bare one.
+    treeSun=mix(treeSun,1.,.62*treeWinter.y);
+    treeSky=mix(treeSky,1.,.70*treeWinter.y);
     lit=baseColor*(treeSky*fillLight+treeSun*sunlight*daylight.direct+emberColor*(.16+fireDiffuse))*mix(.82,1.13,coarse);
   #endif
+  vec3 snowNormal=normalWorld;
   if (botany.w > 0.) {
     // Each limb has its own unwrapped coordinate frame. Continue the scan
     // across every Gaussian on it, even after the crown has fallen.
@@ -52,11 +60,19 @@ export const treeShading = /* glsl */ `
     vec3 face = normalize(cross(fiberX,fiberY));
     vec2 slope = (scan.rg*2.-1.)*.98;
     vec3 barkNormal = normalize(face + fiberX*slope.x + fiberY*slope.y);
+    snowNormal=normalize(face+.35*(barkNormal-face));
     float sun = skyDiffuse(dot(barkNormal,key));
     float skyFill = .5+.5*barkNormal.y;
     vec3 light = daylight.ambient*treeSky*(.80+.41*skyFill)+daylight.direct*cloud*treeSun*.88*sun+emberColor*(.12+max(0.,dot(barkNormal,emberLight.xyz)));
     float ridge = smoothstep(.11,.89,scan.b);
     lit = baseColor*mix(.26,2.22,ridge)*light;
+  } else if (botany.w < 0. && snowPowder > 0.) {
+    // What falls out of the crown in winter: loose lumps of snow.
+    float r2=dot(unitSurface.xy,unitSurface.xy);
+    float wrapped=clamp((dot(normalWorld,key)+.45)/1.45,0.,1.);
+    opacity*=1.-smoothstep(.50,.92,r2+.35*(paintField(surface*31.)-.5));
+    vec3 light=daylight.ambient*(.80+.20*normalWorld.y)*vec3(.96,1.,1.05)+daylight.direct*cloud*wrapped;
+    lit=.94*(1.-exp(-1.18*vec3(.385,.425,.480)*light));
   } else if (botany.w < 0.) {
     float variant = floor(fract(dot(baseColor,vec3(31.2,97.1,13.4)))*4.);
     vec2 tile = vec2(mod(variant,2.),floor(variant*.5));
@@ -67,7 +83,27 @@ export const treeShading = /* glsl */ `
     float facing = dot(normalWorld,key);
     float transmission = .30*max(0.,-facing);
     vec3 light = daylight.ambient*treeSky+daylight.direct*cloud*treeSun*.90*(skyDiffuse(facing)+transmission)+emberColor*(.18+.42*abs(dot(normalWorld,emberLight.xyz)));
-    lit = baseColor*(.28+1.44*leaf.rgb*leaf.rgb)*light;
+    vec3 blade=botany.x>0. ? mix(baseColor,vec3(.150,.082,.042)*(.6+3.*baseColor.g),.85*botany.x) : baseColor;
+    lit = blade*(.28+1.44*leaf.rgb*leaf.rgb)*light;
+  }
+  if (treeWinter.x>0. && botany.w>=0.) {
+    // Snow lies along the top of every limb, and the wind has plastered one
+    // side of the trunk. Up is the tree's own, so a felled crown keeps its load.
+    mat3 treeAxes=transpose(mat3(viewMatrix))*mat3(modelViewMatrix);
+    vec3 above=normalize(treeAxes*vec3(0.,1.,0.));
+    vec3 at=surface;
+    float lumps=.6*paintField(at*5.3)+.4*paintField(at*19.);
+    float lie=dot(snowNormal,above)+.34*max(0.,dot(snowNormal,vec3(-.86,0.,-.51)))*(1.-smoothstep(1.4,3.6,at.y));
+    float held=0.;
+    #ifdef TREE_SHED
+      // A blow shakes it off, first where it lies thinnest.
+      held=.80*smoothstep(0.,150.,releasedLeaves);
+    #endif
+    float snow=smoothstep(.34,.52,lie+.62*(lumps-.5)-held-1.3*(1.-treeWinter.x));
+    float wrapped=clamp((dot(snowNormal,key)+.16)/1.16,0.,1.);
+    vec3 light=daylight.ambient*treeSky*(.76+.24*snowNormal.y)*vec3(.96,1.,1.05)+daylight.direct*cloud*treeSun*wrapped
+      +emberColor*(.12+max(0.,dot(snowNormal,emberLight.xyz)));
+    lit=mix(lit,.94*(1.-exp(-1.18*vec3(.385,.425,.480)*light)),snow);
   }
 #endif
 `;

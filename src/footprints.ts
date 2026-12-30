@@ -1,5 +1,7 @@
 import * as T from "three";
 import type { GroundMix } from "./groundSurface";
+import { snowLies } from "./season";
+import type { Snow } from "./snow";
 import { groundY } from "./world";
 
 const capacity=192;
@@ -9,27 +11,22 @@ const solePadding=1.35, soleWidth=.218, soleLength=.45;
 // Footfalls, dragged soles and sword-tip divots share the terrain lighting and one draw.
 export class Footprints {
   readonly mesh:T.InstancedMesh<T.PlaneGeometry,T.MeshBasicMaterial>;
-  private readonly contact=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
+  readonly contact=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
   // Each end of a skid strip shares its edge with the adjoining strip.
   // Store the edge yaw relative to the strip and its signed half-width (negative at a free end).
-  private readonly skidJoin=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
-  private readonly pose=new T.Object3D();
+  readonly skidJoin=new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
+  readonly pose=new T.Object3D();
   private readonly forward=new T.Vector3();
-  private readonly mix:GroundMix={dirt:0,rock:0,grass:0,damp:0};
-  private readonly dragStart=new T.Vector3();
-  private readonly dragEnd=new T.Vector3();
-  private dragSlot=-1;
-  private dragging=false;
-  private previousStrip=-1;
-  private previousYaw=0;
-  private dragYaw=0;
-  private startWidth=0;
-  private endWidth=0;
+  readonly mix:GroundMix={dirt:0,rock:0,grass:0,damp:0};
+  private readonly slides:Slide[]=[];
+  // While snow lies it takes the marks too, and keeps them. Those in the soil
+  // below show through its gaps.
+  snow?:Snow;
   private readonly time={value:0};
-  private next=0;
+  next=0;
   private expires=0;
 
-  constructor(private sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4, terrain:T.MeshBasicMaterial){
+  constructor(readonly sample:(x:number,z:number,out:GroundMix)=>GroundMix, hatch:T.Vector4, terrain:T.MeshBasicMaterial){
     const geometry=new T.PlaneGeometry(soleWidth*solePadding,soleLength*solePadding).rotateX(-Math.PI/2);
     geometry.setAttribute("contact",this.contact);
     geometry.setAttribute("skidJoin",this.skidJoin);
@@ -86,6 +83,7 @@ export class Footprints {
     // A lifted heel can touch at the toe, and vice versa. A foot still in
     // its flight phase leaves no mark.
     if(center.y-.15*Math.abs(this.forward.y)>groundY+.13)return;
+    if(this.snow && snowLies(center.x,center.z))this.snow.boot(center.x,center.z,Math.atan2(-this.forward.x,-this.forward.z),right,load);
     const {dirt,grass,damp}=this.sample(center.x,center.z,this.mix);
     const pressure=T.MathUtils.clamp(load,.15,1);
     const depth=Math.min(1,.13+.60*dirt+.29*grass+.30*damp)*(.88+.12*pressure);
@@ -104,6 +102,7 @@ export class Footprints {
   }
 
   divot(point:T.Vector3,now:number,radius:number){
+    if(this.snow && snowLies(point.x,point.z))this.snow.round(point.x,point.z,radius,1);
     this.pose.position.copy(point);
     const {dirt,grass,damp}=this.sample(point.x,point.z,this.mix);
     this.pose.rotation.y=0;
@@ -111,59 +110,14 @@ export class Footprints {
     this.stamp(now,18+8*dirt+5*damp,.63+.45*dirt+.33*grass+.09*damp,radius);
   }
 
-  beginSkid(boot:T.Object3D){
-    boot.localToWorld(this.dragStart.set(0,-.07,-.082));
-    this.dragEnd.copy(this.dragStart);
-    this.dragSlot=this.previousStrip=-1;
-    this.dragging=true;
+  // Everyone who slides needs a trail of their own.
+  slide(){
+    const slide=new Slide(this);
+    this.slides.push(slide);
+    return slide;
   }
 
-  endSkid(){ this.dragging=false; this.dragSlot=-1; }
-
-  skid(boot:T.Object3D,now:number,load:number){
-    if(!this.dragging)this.beginSkid(boot);
-    const point=boot.localToWorld(this.pose.position.set(0,-.07,-.082));
-    if(point.y>groundY+.18){this.endSkid();return;}
-    let dx=point.x-this.dragStart.x, dz=point.z-this.dragStart.z;
-    const lastX=this.dragEnd.x-this.dragStart.x, lastZ=this.dragEnd.z-this.dragStart.z;
-    const stepX=point.x-this.dragEnd.x, stepZ=point.z-this.dragEnd.z;
-    const step=Math.hypot(stepX,stepZ), lastLength=Math.hypot(lastX,lastZ);
-    // Extend the live strip all the way to the boot. Start a new strip at
-    // bends, or after a short run, so the trail can follow a curved slide.
-    if(step<.004)return;
-    if(this.dragSlot>=0 && (lastLength>=.48 ||
-        (lastLength>.06 && (stepX*lastX+stepZ*lastZ)<.94*step*lastLength))){
-      this.previousStrip=this.dragSlot;
-      this.previousYaw=this.dragYaw;
-      this.startWidth=this.endWidth;
-      this.dragStart.copy(this.dragEnd);
-      this.dragSlot=-1;
-      dx=stepX;dz=stepZ;
-    }
-    this.dragEnd.copy(point);
-    const length=Math.hypot(dx,dz);
-    if(length<.015)return;
-    point.lerp(this.dragStart,.5);
-    const {dirt,grass,damp}=this.sample(point.x,point.z,this.mix);
-    const pressure=T.MathUtils.clamp(load,0,1);
-    const strength=(.44+.48*dirt+.32*grass+.16*damp)*(.62+.38*pressure);
-    this.endWidth=.105+.06*pressure;
-    this.pose.rotation.y=this.dragYaw=Math.atan2(-dx,-dz);
-    this.pose.scale.set(2*this.endWidth/soleWidth,1,length/soleLength);
-    let startAngle=0;
-    if(this.previousStrip>=0){
-      const turn=this.dragYaw-this.previousYaw;
-      startAngle=-.5*Math.atan2(Math.sin(turn),Math.cos(turn));
-      this.skidJoin.setZ(this.previousStrip,-startAngle);
-      this.skidJoin.setW(this.previousStrip,this.startWidth);
-    }else this.startWidth=this.endWidth;
-    const slot=this.dragSlot<0 ? this.next : this.dragSlot;
-    this.skidJoin.setXYZW(slot,startAngle,this.previousStrip>=0 ? this.startWidth : -this.startWidth,0,-this.endWidth);
-    this.skidJoin.needsUpdate=true;
-    this.dragSlot=this.stamp(now,7+8*dirt+4*grass+6*damp,strength,-length*.5,this.dragSlot);
-  }
-
-  private stamp(now:number,life:number,strength:number,markSize:number,slot=-1){
+  stamp(now:number,life:number,strength:number,markSize:number,slot=-1){
     if(slot<0){
       slot=this.next;
       this.next=(this.next+1)%capacity;
@@ -185,9 +139,84 @@ export class Footprints {
   }
 
   reset(){
-    this.endSkid();
+    for(const slide of this.slides)slide.end();
     this.mesh.count=0;
     this.mesh.visible=false;
     this.next=this.expires=this.time.value=0;
+  }
+}
+
+// The furrow behind one dragged boot. It grows in strips that meet at the bends.
+export class Slide {
+  private boot?:T.Object3D;
+  private readonly from=new T.Vector3();
+  private readonly to=new T.Vector3();
+  private slot=-1;
+  private previousStrip=-1;
+  private previousYaw=0;
+  private yaw=0;
+  private startWidth=0;
+  private endWidth=0;
+  // How far it has pushed the snow along.
+  private pushed=0;
+  constructor(private readonly prints:Footprints){}
+
+  private begin(boot:T.Object3D){
+    boot.localToWorld(this.from.set(0,-.07,-.082));
+    this.to.copy(this.from);
+    this.slot=this.previousStrip=-1;
+    this.boot=boot;
+    this.pushed=0;
+  }
+
+  end(){ this.boot=undefined; }
+
+  drag(boot:T.Object3D,now:number,load:number){
+    if(this.boot!==boot)this.begin(boot);
+    const {prints}=this, {pose,skidJoin,snow}=prints, point=boot.localToWorld(pose.position.set(0,-.07,-.082));
+    if(point.y>groundY+.18){this.end();return;}
+    let dx=point.x-this.from.x, dz=point.z-this.from.z;
+    const lastX=this.to.x-this.from.x, lastZ=this.to.z-this.from.z;
+    const stepX=point.x-this.to.x, stepZ=point.z-this.to.z;
+    const step=Math.hypot(stepX,stepZ), lastLength=Math.hypot(lastX,lastZ);
+    // Extend the live strip all the way to the boot. Start a new strip at
+    // bends, or after a short run, so the trail can follow a curved slide.
+    if(step<.004)return;
+    if(snow && snowLies(point.x,point.z)){
+      this.pushed+=step;
+      snow.push(this.to,point,.11+.07*T.MathUtils.clamp(load,0,1),.9,this.pushed);
+      this.to.copy(point);
+      return;
+    }
+    if(this.slot>=0 && (lastLength>=.48 ||
+        (lastLength>.06 && (stepX*lastX+stepZ*lastZ)<.94*step*lastLength))){
+      this.previousStrip=this.slot;
+      this.previousYaw=this.yaw;
+      this.startWidth=this.endWidth;
+      this.from.copy(this.to);
+      this.slot=-1;
+      dx=stepX;dz=stepZ;
+    }
+    this.to.copy(point);
+    const length=Math.hypot(dx,dz);
+    if(length<.015)return;
+    point.lerp(this.from,.5);
+    const {dirt,grass,damp}=prints.sample(point.x,point.z,prints.mix);
+    const pressure=T.MathUtils.clamp(load,0,1);
+    const strength=(.44+.48*dirt+.32*grass+.16*damp)*(.62+.38*pressure);
+    this.endWidth=.105+.06*pressure;
+    pose.rotation.y=this.yaw=Math.atan2(-dx,-dz);
+    pose.scale.set(2*this.endWidth/soleWidth,1,length/soleLength);
+    let startAngle=0;
+    if(this.previousStrip>=0){
+      const turn=this.yaw-this.previousYaw;
+      startAngle=-.5*Math.atan2(Math.sin(turn),Math.cos(turn));
+      skidJoin.setZ(this.previousStrip,-startAngle);
+      skidJoin.setW(this.previousStrip,this.startWidth);
+    }else this.startWidth=this.endWidth;
+    const slot=this.slot<0 ? prints.next : this.slot;
+    skidJoin.setXYZW(slot,startAngle,this.previousStrip>=0 ? this.startWidth : -this.startWidth,0,-this.endWidth);
+    skidJoin.needsUpdate=true;
+    this.slot=prints.stamp(now,7+8*dirt+4*grass+6*damp,strength,-length*.5,this.slot);
   }
 }

@@ -4,6 +4,7 @@ import { cloudShader, shadowProjection, weather } from "./cloudLight";
 import type { FigureShadows } from "./shadows";
 import fieldURL from "./atmosphere.bin?url";
 import { atmosphereAt, atmosphereCycle, cloudSize, cloudSpan, fighterGrid, minuteStride } from "./atmosphereCycle";
+import { winter } from "./season";
 import { referenceSeed } from "./worldSeed";
 
 async function loadCloudMaps(){
@@ -193,7 +194,6 @@ export class Atmosphere {
       u.dustLight.value=light.dustLight;
       u.moteCount.value=light.count;
       this.motes.geometry.setDrawRange(0,Math.ceil(light.count));
-      this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(light.power);
     }
     // Integrate drift so a change of hour never jumps the cloud bank.
     weather.drift.x+=dt*this.light.wind*.92;
@@ -203,8 +203,12 @@ export class Atmosphere {
     u.seconds.value+=dt;
     u.focus.value.set(player.x,player.z);
     u.pixels.value=height;
-    this.motes.visible=weather.enabled && this.light.count>0 && this.light.dustLight>0;
-    this.composite.shaftsOn.value=weather.enabled && this.light.power>0;
+    // Snow lays the dust, so that no beam of light shows in it.
+    const {cover,turn:{value:turn}}=winter, settling=T.MathUtils.smoothstep(turn.z,.5,4);
+    const dusty=!cover.value ? 1 : turn.w>0 ? 1-settling : turn.w<0 ? settling : 0;
+    this.composite.shaftColor.value.copy(u.hue.value).multiplyScalar(this.light.power*dusty);
+    this.motes.visible=!winter.cover.value && weather.enabled && this.light.count>0 && this.light.dustLight>0;
+    this.composite.shaftsOn.value=weather.enabled && this.light.power*dusty>0;
   }
 
   // The shafts are out at noon and at night. Draw them once anyway.

@@ -13,6 +13,9 @@ import { Lawn } from "../lawn";
 import { Meadow } from "../meadow";
 import { SplatResolve } from "../resolve";
 import { FigureShadows } from "../shadows";
+import type { BloodPigment } from "../enemyWounds";
+import { SeasonTurn, snowLies } from "../season";
+import { Snow } from "../snow";
 import { TreeField } from "../trees";
 import { createGround, groundY } from "../world";
 import type { ReturnSite } from "../worldSeed";
@@ -23,12 +26,13 @@ type PondModule = Awaited<typeof pondAssets>;
 
 export interface Country {
   seed: number;
-  // The first oak and the ponds stand where the seed puts them, not where an
-  // old capture had them.
+  // There are ponds, and the first oak stands where the seed puts it, not where
+  // an old capture had it.
   varied: boolean;
-  watered: boolean;
   // Tall stands of silver grass. Short grass grows on every turf.
   grass: boolean;
+  // It has snowed.
+  winter: boolean;
 }
 
 // The land, the light and the sound, and everything that a boot, a paw or a
@@ -55,6 +59,8 @@ export class Stage {
   ponds?: InstanceType<PondModule["Ponds"]>;
   meadow?: Meadow;
   lawn?: Lawn;
+  snow?: Snow;
+  readonly season = new SeasonTurn();
   // Seconds of drawing. Dust, grass and ripples go by this clock. It never
   // steps back, as the game's own can after a wrong guess.
   clock = 0;
@@ -93,16 +99,19 @@ export class Stage {
   // Lay out a country, or the one that is there with its trees whole again.
   // A dawn return keeps the patch around the fallen sword as it was.
   plant(next: Country, clearing?: ReturnSite) {
-    const { scene, ground, trees, shadows } = this, { seed, varied, watered, grass } = next, now = this.country;
-    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.watered === watered && now.grass === grass;
+    const { scene, ground, trees, shadows } = this, { seed, varied, grass, winter: snowy } = next, now = this.country;
+    const same = !!now && !now.cleared && !clearing && now.seed === seed && now.varied === varied && now.grass === grass && now.winter === snowy;
     this.country = { ...next, cleared: !!clearing };
     if (!same) {
       document.getElementById("game")!.dataset.seed = String(seed);
       ground.setSeed(seed, clearing?.area);
       if (this.ponds) { this.ponds.mesh.removeFromParent(); this.ponds.dispose(); }
-      this.ponds = watered ? new this.pondModule!.Ponds(seed, shadows, !varied, clearing) : undefined;
+      this.ponds = varied ? new this.pondModule!.Ponds(seed, shadows, clearing) : undefined;
       this.sound.setPond(this.ponds ? this.pondModule!.pondFoley : undefined);
-      if (this.ponds) scene.add(this.ponds.mesh);
+      if (this.ponds) {
+        scene.add(this.ponds.mesh);
+        this.ponds.turned = (at, freezes) => this.sound.iceTurns(at, freezes);
+      }
       this.atmosphere.reset(seed);
       ground.setPonds(this.ponds?.layout.depth.bind(this.ponds.layout));
       trees.drySite = this.ponds?.layout.dryTree.bind(this.ponds.layout);
@@ -118,9 +127,37 @@ export class Stage {
         if (this.meadow) scene.add(this.meadow.root);
       }
       this.sound.setMeadow(!!this.meadow);
+      this.snow?.dispose();
+      this.footprints.snow = this.snow = snowy ? new Snow(ground, shadows, seed, this.snowfall, this.ponds?.layout) : undefined;
+      this.ponds?.ice(this.snow?.map);
+      this.bury();
+      if (this.snow) scene.add(this.snow.root, this.snow.shed.mesh);
+      this.sound.setSnow(this.snow?.depthAt.bind(this.snow), this.ponds?.frozen);
     }
     trees.reset(seed, varied);
-    if (!clearing) this.footprints.reset();
+    if (clearing) return;
+    this.footprints.reset();
+    this.snow?.clear();
+    this.season.reset(snowy);
+  }
+
+  // One of `snowfalls` for all of the land, or none to give each its regions.
+  private snowfall?: number;
+  setSnowfall(amount?: number) {
+    if (amount === this.snowfall) return;
+    this.snowfall = amount;
+    this.snow?.lay(amount);
+    this.bury();
+  }
+
+  private bury() { this.lawn?.grid.bury(this.snow?.laidAt.bind(this.snow)); }
+
+  // Send the other season out over the land from here.
+  turnSeason(at: T.Vector3) {
+    if (!this.snow || this.season.running) return;
+    this.season.begin(at.x, at.z);
+    if (this.season.wintry) this.snow.clear();
+    else this.snow.shed.load(this.trees.slots);
   }
 
   // Bring the land around this spot into view.
@@ -143,14 +180,29 @@ export class Stage {
     return this.meadow?.root.visible ? this.meadow.grid.press(at, vx, vz, radius, weight, this.clock) : 0;
   }
   // Blood reaches the ground. True when that is under water.
-  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment) => {
+  readonly bleed: NonNullable<BloodSpill["waterContact"]> = (p, radius, deposit, pigment, speed) => {
     if (this.ponds?.bleed(p, radius, deposit, pigment)) return true;
     this.lawn?.grid.bleed(p, radius, deposit, this.clock, pigment);
+    // It also falls on the soil below, which shows where the snow has gaps.
+    if (this.snow && snowLies(p.x, p.z)) this.snow.bleed(p, radius, deposit, pigment, speed);
     return false;
   };
+  // The spray that a cut throws over whatever stands or lies behind it.
+  spatter(p: T.Vector3, travel: T.Vector3, lethal: boolean, pigment?: BloodPigment) {
+    if (this.meadow?.root.visible) this.meadow.grid.stain(p, travel, this.clock, lethal, pigment);
+    if (this.snow && snowLies(p.x, p.z)) this.snow.spatter(p, travel, lethal, pigment);
+  }
+  // Something heavy comes down.
+  // `run` is how far it pushes the snow along (dx, dz).
+  dent(at: T.Vector3, radius: number, load: number, dx = 0, dz = 0, run = 0) {
+    if (!this.snow || !snowLies(at.x, at.z)) return;
+    this.snow.round(at.x, at.z, radius, load);
+    this.snow.pile(at, dx, dz, radius, run);
+  }
   // A boss puts its weight on the ground. True when that is under water.
   bossFootfall(dirt: GroundDirt, point: T.Vector3, kind: PawContact, yaw: number, pace: number) {
     dirt.pawContact(point, kind, yaw, pace);
+    this.dent(point, kind === "land" ? .5 : .26, 1);
     const force = kind === "land" ? 1.55 : kind === "push" ? 1.1 : .56 + .25 * Math.min(1, pace / 6);
     const wet = !!this.ponds?.impact(point, force, kind === "land" ? .88 : .5, Math.sin(yaw), Math.cos(yaw));
     if (wet) this.sound.splash(point, force);

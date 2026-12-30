@@ -69,9 +69,9 @@ const controls = new Controls(() => mode === "playing" && !dawn, toggle, launch,
   hands.strike, hands.refineAim, hands.leap, hands.trace, hands.press, hands.lift);
 const hud = new Hud(stage), guide = new Guide(sound);
 const show: Show = new Show(stage, guide, hud, hands, controls, { checkpoint, lost });
-const study = new StudyTools(stage, show, cameraman, { restart: () => startRun(fixture), change });
+const study = new StudyTools(stage, show, cameraman, change);
 const pointer = new Pointer(canvas, controls, hands, cameraman, {
-  open: () => mode === "playing" && !dawn && !study.bake,
+  open: () => mode === "playing" && !dawn,
   locked: () => cameraman.locked(subject()),
   at: () => show.mine.at,
   resized: resize,
@@ -93,24 +93,19 @@ function subject(): Subject {
 }
 
 // ---- Setting out a run
-const bareGround: readonly (FixtureId | undefined)[] = ["lighting-study", "footwork", "riding-boots", "vertical-aim", "wheellock"];
 function country(): Country {
-  const varied = !!scene().campaign;
-  return { seed, varied, watered: varied || study.water, grass: !bareGround.includes(fixture) };
+  return { seed, varied: !!(scene().campaign || scene().ponds), grass: fixture !== "wheellock", winter: !!scene().winter };
 }
 // Everyone is in their place, and nobody has begun.
 function lay(plan: Partial<Plan> = {}) {
   const [x, z] = scene().stand ?? [0, 3];
-  if (!plan.landing) cameraman.place(new Vector3(x, 0, z), study.yaw);
+  if (!plan.landing) cameraman.place(new Vector3(x, 0, z));
   home.clear().enter();
   keptAt = 0;
   setInputs([]);
   layRun({ seed, players: 1, view: cameraman.view(), ...study.plan(fixture), ...plan });
   session = new LocalSession(show, home);
   show.begin(0, !plan.landing);
-  study.dress();
-  if (fixture === "boss-reward") show.field.layRemains(Position.at(show.me!).clone().add(new Vector3(3.9, 0, -2.6)));
-  if (study.bake) study.overlook();
 }
 function clearScenes() {
   dawn?.dispose();
@@ -120,7 +115,7 @@ function clearScenes() {
 }
 function reset(newGround = mode !== "ready") {
   clearScenes();
-  if (newGround && fixture !== "vertical-aim") seed = nextWorldSeed(seedOverride, seed);
+  if (newGround) seed = nextWorldSeed(seedOverride, seed);
   study.reset(fixture);
   stage.plant(country());
   lay();
@@ -140,15 +135,23 @@ function startRun(next: FixtureId | undefined) {
   // The title already shows the land of the run that is about to begin.
   const newGround = mode !== "ready" || !!saved, stale = newGround || next !== fixture;
   fixture = menus.scenario = next;
+  if (devFixtures) nameInAddress(next);
   if (!next) forget();
   if (stale) reset(newGround);
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (fixture === "boss-reward") guide.chimeraIsDead();
-    else if (!scene().campaign && fixture !== "wheellock" && fixture !== "vertical-aim" && !study.bake && !study.poses) show.announce();
+    if (!scene().campaign && fixture !== "wheellock") show.announce();
   }
   ui("playing", mode !== "ready");
+}
+// Reloading the page brings the same scenario back.
+function nameInAddress(id: FixtureId | undefined) {
+  const url = new URL(location.href), { searchParams: asks } = url;
+  asks.delete("boss");
+  if (id) asks.set("fixture", id); else asks.delete("fixture");
+  if (id !== "co-op") asks.delete("join");
+  history.replaceState(history.state, "", url);
 }
 function setOut() {
   if (!gathering() || !show.mate) return;
@@ -225,7 +228,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (study.ownHour || fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (fixture === "wheellock" || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
@@ -416,10 +419,9 @@ function nextFrame(at: number) {
   }
   if (!halted) stage.adapt(elapsed);
   redraw = whole = false;
-  const practice = study.poses && mode === "playing";
-  const dt = halted || (practice && study.frozen) ? 0 : Math.min(.2, elapsed) * (practice ? study.pace : 1);
+  const dt = halted ? 0 : Math.min(.2, elapsed);
   advance(dt);
-  draw(dt, practice);
+  draw(dt);
   recorder.render(at);
   whole = true;
   if (mode === "playing" && Clock.tick[arena] - keptAt >= keepEvery) keep();
@@ -433,11 +435,11 @@ function hourNow() {
 function advance(dt: number) {
   stage.clock += dt;
   if (dawn) { dawn.update(dt); return; }
-  if (live() && !study.ownHour) {
+  if (live()) {
     dayNight.approachHour(hourNow(), dt);
     stage.syncLighting();
   }
-  if (!dt || study.bake || !live() && !farewell) return;
+  if (!dt || !live() && !farewell) return;
   const scene = farewell?.session;
   if (!scene || scene === session) { session.frame(dt); return; }
   // The room goes on meanwhile, and says when the next run begins.
@@ -446,9 +448,9 @@ function advance(dt: number) {
 }
 function moment(dt: number): Moment {
   const { between } = farewell?.session ?? session;
-  return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" || study.bake };
+  return { dt, between, now: (Clock.tick[arena] - 1 + between) * step, idle: mode === "ready" };
 }
-function draw(dt: number, practice: boolean) {
+function draw(dt: number) {
   const { camera, target, meadow, lawn, ponds, clock, renderer, shadows, resolve: { heat } } = stage, { mine, lifts, field, remains } = show;
   show.handsOff = !live() || !!dawn;
   if (!dawn) show.draw(moment(dt));
@@ -458,8 +460,7 @@ function draw(dt: number, practice: boolean) {
   else if (farewell) {
     farewell.update(dt);
     if (farewell.over && mode === "dying") ui("dead");
-  } else if (practice) study.frame();
-  else if (!study.bake && dt) cameraman.follow(subject(), dt);
+  } else if (dt) cameraman.follow(subject(), dt);
   const leaving = !!farewell?.leaving, middle = leaving ? target : mine.at;
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
@@ -474,7 +475,7 @@ function draw(dt: number, practice: boolean) {
   lifts.layButtons(mode === "playing" && !dawn);
   hud.draw(me, !dawn && cameraman.locked(subject()));
   hud.drawPartner(me, farewell || dawn ? undefined : show.mate, party.company, waiting);
-  if (live() && !dawn && !study.bake && !practice)
+  if (live() && !dawn)
     guide.draw(me, mine, lifts, stage, dt, !waiting && !Downed.has(me) && !(show.mate && Downed.has(show.mate.f)));
 
   // What is heard.
@@ -488,6 +489,9 @@ function draw(dt: number, practice: boolean) {
   stage.atmosphere.update(moving ? dt : 0, mine.at, canvas.height);
   const { others } = show;
   shadows.update(renderer, mine.figure, others, field.boss, remains.bodies, lifts.keeper?.keeper);
+  stage.season.update(moving ? dt : 0);
+  study.showSeason();
+  stage.snow?.update(renderer, middle, clock, canvas.height);
   ponds?.draw(renderer, camera, mine.figure, others, clock, moving ? dt : 0, middle);
   heat.begin();
   if (mode !== "dying" && mode !== "dead") show.heat(heat);

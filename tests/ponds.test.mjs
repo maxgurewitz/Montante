@@ -45,17 +45,16 @@ test("new openings vary the bank and oak while leaving the whole keeper approach
     scales.add(Math.round(100*oak.scale.x));
     layout.site(8,8);
     assert.deepEqual(layout.site(0,0),pond);
-    assert.deepEqual(new PondLayout(seed,true).site(0,0),new PondLayout(7189,true).site(0,0));
   }
   assert.equal(charts.size,4);
   assert.equal(banks.size,3);
   assert.ok(trunks.size>25 && scales.size>10);
 });
 
-test("the pond under the study's starting pack stays put across streaming and every tree has a dry site",()=>{
-  const layout=new PondLayout(7189,true);
-  const opening=layout.depth(8,1.7);
-  assert.ok(opening>0 && layout.wet(6.75,-5.6) && layout.wet(10.5,-7.8));
+test("the opening pond stays put across streaming and every tree has a dry site",()=>{
+  const layout=new PondLayout(7189);
+  const opening=layout.depth(12.5,1.7);
+  assert.ok(opening>0 && layout.wet(11.25,-5.6) && layout.wet(15,-7.8));
   const charts=new Set(), widths=new Set();
   for(let i=-9;i<=9;i++)for(let j=-9;j<=9;j++){
     const site=layout.site(i,j);
@@ -69,7 +68,7 @@ test("the pond under the study's starting pack stays put across streaming and ev
   }
   assert.equal(charts.size,4);
   assert.ok(widths.size>=5);
-  assert.equal(layout.depth(8,1.7),opening);
+  assert.equal(layout.depth(12.5,1.7),opening);
 });
 
 test("the bank is wet earth, excludes grass and restores the original ground after QA",()=>{

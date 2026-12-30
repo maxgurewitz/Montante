@@ -6,6 +6,9 @@ import { daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { shadowReceiver } from "./shadowReceiver";
 import { groundY } from "./world";
+import { tilePainter } from "./paint";
+import { seasonShader, snowLies, turnArrival, winter } from "./season";
+import { mapSpan, type SnowMap } from "./snow";
 import type { ReturnSite } from "./worldSeed";
 import { pondMaps, PondLayout, RippleField, waterSpan } from "./pondField";
 import { PondSpray } from "./pondSpray";
@@ -14,6 +17,8 @@ import cues from "./pond-foley.json";
 export const pondFoley={url,cues};
 
 const level=groundY+.105;
+// Ice has to carry whoever stood in the water, so it lies at the level of their soles.
+const iceLevel=groundY+.004;
 const up=new T.Vector3(0,1,0);
 const widths:Record<string,number>={head:.138,neck:.103,spine:.232,hip:.174,arm:.081,
   forearm:.072,hand:.069,thigh:.112,shin:.085,foot:.081,jaw:.129,pastern:.072,tail:.055};
@@ -59,7 +64,7 @@ class Reflections {
       this.end.fromArray(tip).applyMatrix4(node.matrixWorld);
       const w=fig.beast ? (part==="head"?2.1:1.45) : 1;
       const tint=fig.beast ? (part==="head"?0x513432:0x372a26)
-        : part==="spine" ? 0x6e6966 : part==="arm" ? 0x895942 : 0x241c1e;
+        : part==="spine" ? 0x453d36 : part==="arm" ? 0x5f5852 : part==="thigh" ? 0x7d6044 : 0x241c1e;
       this.limb(w*r*fig.root.scale.x,tint);
     }
     if(!fig.beast){
@@ -68,8 +73,9 @@ class Reflections {
       this.limb(.047,0xc4d0d4);
     }
   }
-  draw(renderer:T.WebGLRenderer,camera:T.Camera,hero:Figure,enemies:readonly {fig:Figure}[],layout:PondLayout){
+  draw(renderer:T.WebGLRenderer,camera:T.Camera,hero:Figure,enemies:readonly {fig:Figure}[],layout:PondLayout,surface:number){
     this.mesh.count=0;
+    this.mesh.position.y=2*surface;
     const near=(fig:Figure)=>{
       const p=fig.root.position;
       if(layout.depth(p.x,p.z)>-4.5)this.actor(fig);
@@ -120,18 +126,105 @@ void main(){
   gl_Position=screen;
 }`;
 
+// The seams of the ice repeat after this many metres. How far a spot is from
+// the nearest one, and a number for its plate: large plates, then small ones.
+const crackSpan=19.2;
+const crackShader=/* glsl */`
+vec2 iceHash(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.xx+q.yz)*q.zy);
+}
+vec2 cracks(vec2 p,float n){
+  vec2 cell=floor(p),f=p-cell,to=vec2(0.),own=vec2(0.);
+  float nearest=9.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 g=vec2(i,j),r=g+iceHash(mod(cell+g,n))-f;
+    float d=dot(r,r);
+    if(d<nearest){nearest=d;to=r;own=mod(cell+g,n);}
+  }
+  float edge=9.;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+    vec2 g=vec2(i,j),r=g+iceHash(mod(cell+g,n))-f,across=r-to;
+    if(dot(across,across)>.0001)edge=min(edge,dot(.5*(to+r),normalize(across)));
+  }
+  return vec2(sqrt(clamp(edge,0.,1.)),iceHash(own+7.).x);
+}
+void main(){
+  vec2 uv=gl_FragCoord.xy/1024.;
+  gl_FragColor=vec4(cracks(uv*6.,6.),cracks(uv*36.,36.));
+}`;
 const waterFragment=/* glsl */`
 #define FIGURE_MASK
 ${daylightShader}
 ${shadowReceiver}
 ${fairyLightShader}
-uniform sampler2D atlas,eddies,bedRelief,field,reflections;
+${seasonShader}
+uniform sampler2D atlas,eddies,bedRelief,field,reflections,snowMap,iceCracks;
+uniform vec2 mapCenter;
 uniform vec2 center;
 uniform FairyLight fairies;
 uniform float now;
 uniform bool mirror;
 varying vec2 shore;
 varying vec4 screen;
+vec2 iceHash(vec2 p){
+  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  q+=dot(q,q.yzx+33.33);
+  return fract((q.xx+q.yz)*q.zy);
+}
+// How far it is to the nearest crack, and a number for the floe inside it.
+// Ice lies on the water as a clear sheet, and all that is in the water shows
+// through it. How far each spot has come, from open to closed (x) and from a
+// bare skin to thick and cracked (y), and how fresh its crystals are (z).
+vec3 iceGrowth(vec2 p,float depth,vec4 sediment,vec2 wide,vec2 small){
+  if(seasonTurn.w==0.)return vec3(1.,1.,0.);
+  float age=seasonAge(p), seam=wide.x/.31, hair=small.x/1.9;
+  if(seasonTurn.w>0.){
+    // Needles shoot out from the bank, and from the middle of every plate, each
+    // plate along a grain of its own. The plates meet last where the seams stay.
+    float turn=6.283*wide.y, c=cos(turn), s=sin(turn);
+    vec2 grain=vec2(c*p.x+s*p.y,c*p.y-s*p.x), cross60=vec2(.5*grain.x+.866*grain.y,.5*grain.y-.866*grain.x);
+    float needle=max(texture2D(eddies,grain*vec2(.055,.85)).r,texture2D(eddies,cross60*vec2(.07,1.05)+.37).g);
+    float feather=texture2D(eddies,grain*vec2(.5,2.6)).r;
+    float comes=.62+1.05*min(depth,1.)-.42*min(1.,seam*.9)-1.5*(needle-.62)-.30*(feather-.5);
+    comes=clamp(comes,.25,1.75);
+    float since=age-comes;
+    return vec3(smoothstep(0.,.10,since),smoothstep(.25,1.5,since),smoothstep(0.,.05,since)*exp(-2.6*max(0.,since))*(.35+.65*smoothstep(.45,.62,feather)));
+  }
+  // It goes grey and wet, opens along the seams and breaks into floes, which
+  // shrink until the last of them is gone. The middle opens first.
+  float goes=.55+.45*min(1.,seam/.8)+1.0*min(1.,hair/.19)-.30*min(depth,1.)+.5*(sediment.r-.5);
+  return vec3(1.-smoothstep(goes,goes+.07,age),1.-smoothstep(.0,.9,age),.62*smoothstep(.1,.8,age)+.38*smoothstep(goes-.22,goes,age));
+}
+vec4 iceOver(vec4 under,vec2 p,float edge,vec2 wide,vec2 small,vec3 grown,vec3 light){
+  vec2 warp=texture2D(eddies,p/7.3).rg-.5, fine=texture2D(eddies,p/1.9).rg-.5;
+  vec2 q=abs(p-mapCenter);
+  vec4 trace=textureLod(snowMap,p/${mapSpan}.,0.)*(1.-smoothstep(${mapSpan / 2 - 3}.,${mapSpan / 2 - 1}.,max(q.x,q.y)));
+  float seam=wide.x/.31, hair=small.x/1.9, thick=grown.y;
+  // White planes hang down from the cracks into the ice.
+  float veil=.10*exp(-seam*9.)+.03*exp(-hair*28.)*step(.55,small.y);
+  float seen=smoothstep(-.16,.12,warp.y+.5*fine.x);
+  float line=.55*(.2+.8*seen)*(1.-smoothstep(.005,.020,seam))+.24*seen*(1.-smoothstep(.003,.017,hair))*step(.55,small.y);
+  // Air that rose from the bottom froze on its way up.
+  vec2 cell=floor(p*7.), own=iceHash(cell+91.);
+  float bubble=step(.80,own.x)*smoothstep(.52,.72,texture2D(eddies,p/5.1).b+.32*own.y)*
+    (1.-smoothstep(.10,.17,length(fract(p*7.)-.3-.4*own)));
+  float frost=1.-smoothstep(.0,.060,edge+.045*fine.x+.02*warp.y);
+  float rime=.05*smoothstep(.1,.42,warp.x+.6*fine.y);
+  // Soles and steel scuff it. A hard blow shatters it white.
+  float scuff=trace.r*(.30+.5*smoothstep(.55,1.,trace.r)*(1.-smoothstep(.0,.05,hair)));
+  float white=clamp(thick*(veil+line+.18*bubble+.70*frost+rime+scuff)+.42*grown.z,0.,1.);
+  // The sheet itself takes a little of the light, and gives back a cold tint.
+  vec3 color=mix(under.rgb*mix(vec3(1.),vec3(.66,.90,1.02),thick),vec3(.10,.17,.19)*light,.05+.09*thick);
+  color=mix(color,vec3(.27,.325,.375)*light,white);
+  // Blood does not sink in here. It lies on top in a dark, wet film.
+  float red=smoothstep(.10,.55,trace.b), teal=smoothstep(.10,.55,trace.a);
+  color=mix(color,vec3(.11,.004,.006)*(light+.05),.92*red);
+  color=mix(color,vec3(.003,.066,.064)*(light+.05),.92*teal);
+  float solid=max(white,.92*max(red,teal));
+  return vec4(color,smoothstep(-.006,.004,edge)*mix(under.a,1.,solid));
+}
 void main(){
   vec2 p=shadowWorld.xz;
   vec2 basin=texture2D(atlas,shore).rg;
@@ -139,6 +232,20 @@ void main(){
   float edge=basin.r-.5+.023*(sediment.r-.5)+.015*sediment.b;
   if(edge<-.006)discard;
   float depth=basin.g;
+  vec3 grown=vec3(0.);
+  vec2 wide=vec2(0.), small=vec2(0.), tilt=vec2(0.);
+  float open=1.;
+  if(snowCover>0.){
+    vec2 warp=texture2D(eddies,p/7.3).rg-.5, fine=texture2D(eddies,p/1.9).rg-.5;
+    wide=texture2D(iceCracks,(p+1.35*warp+.10*fine)/${crackSpan}).rg;
+    small=texture2D(iceCracks,(p+.27*warp+.12*fine)/${crackSpan}).ba;
+    wide.x*=wide.x; small.x*=small.x;
+    grown=iceGrowth(p,depth,sediment,wide,small);
+    // Every plate froze with a slight tilt of its own.
+    tilt=.05*(vec2(wide.y,fract(wide.y*7.))-.5)+.03*fine;
+    // The water falls still before it freezes, and wakes as the ice breaks up.
+    open=1.-max(grown.x,.8*winterPart(seasonAge(p),vec2(0.,.7),vec2(1.,2.4)));
+  }
   // Wind moves along the same prevailing direction as the tall grass.
   vec2 breeze=vec2(.14,-.08)*now;
   vec2 a=texture2D(atlas,(p-breeze*3.5)/5.3).ba-.5;
@@ -149,7 +256,8 @@ void main(){
   float activeArea=1.-smoothstep(.41,.49,max(abs(uv.x),abs(uv.y)));
   vec4 wake=texture2D(field,uv+.5);
   vec2 ripple=(wake.rg-128./255.)*activeArea;
-  vec2 slope=wind+ripple*.94;
+  ripple*=open;
+  vec2 slope=(wind*open+ripple*.94)+tilt*grown.x;
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
   vec3 eye=normalize(cameraPosition-shadowWorld);
   vec3 ray=reflect(-eye,n);
@@ -161,11 +269,12 @@ void main(){
   // Refract the bottom through local slopes. The silt stays visible even
   // in the centre. Reserve strong sky reflections for glancing angles.
   vec4 curl=texture2D(eddies,(p-breeze*.29)/5.6);
-  vec2 floorPos=p-(.11+.24*depth)*slope;
+  // Under ice the water still moves a little, and the bottom wavers.
+  vec2 floorPos=p-(.11+.24*depth)*(slope+.34*grown.x*(curl.rg-.5));
   vec2 relief=texture2D(bedRelief,floorPos/9.3+.022*(sediment.rg-.5)).rg;
   vec2 detail=clamp((relief*255.-60.)/195.,0.,1.);
   vec2 shade=clamp(relief*4.25,0.,1.);
-  float flicker=texture2D(eddies,(p+wind*.52+breeze*.23)/4.8).a;
+  float flicker=texture2D(eddies,(p+wind*.52*open+breeze*.23)/4.8).a;
   vec3 bed=mix(vec3(.085,.057,.031),vec3(.036,.055,.036),depth);
   bed*=.56+.46*sediment.g+.34*sediment.r;
   bed+=vec3(.08,.068,.045)*sediment.b*smoothstep(.23,.73,curl.g);
@@ -196,18 +305,19 @@ void main(){
   // crest and a shaded trough. Tint both with the current daylight.
   float face=dot(slope,vec2(.68,-.73));
   float chop=dot(ripple,vec2(.68,-.73));
-  color*=clamp(1.+1.75*face+3.2*chop,.44,1.6);
-  float glints=smoothstep(.086,.167,face)*(.22+.78*flicker);
+  color*=clamp(1.+(1.75*face+3.2*chop)*(1.-grown.x),.44,1.6);
+  float glints=smoothstep(.086,.167,face)*(.22+.78*flicker)*open;
   color+=daylight.direct*direct*(gleam+.28*glints);
   color+=fairyIrradiance(fairies.position-shadowWorld,n)*(.046+.24*pow(max(0.,dot(ray,normalize(fairies.position-shadowWorld))),34.));
   // Water scatters part of the halo and flashes where a ripple faces it.
   if(fairies.halo.z>0.)color+=haloIrradiance(fairies.halo,fairies.bend,shadowWorld.xz-fairies.halo.xy,0.)*(.045+.5*max(0.,face));
   if(fairies.beacon.z>0.)color+=beaconIrradiance(fairies.beacon,fairies.course,shadowWorld.xz-fairies.beacon.xy,0.)*(.085+.5*max(0.,face));
   float line=1.-smoothstep(.0004,.006,abs(edge-.005+.004*b.x));
-  float foam=wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
-  color+=light*(.18*foam+.067*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
+  float foam=open*wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
+  color+=light*(.18*foam+.067*open*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
   float bank=smoothstep(-.006,.005,edge+.003*(b.x+b.y));
   gl_FragColor=vec4(color,bank*mix(.33,.85,smoothstep(0.,.76,depth)));
+  if(grown.x>0.)gl_FragColor=mix(gl_FragColor,iceOver(gl_FragColor,p,edge,wide,small,grown,light),grown.x);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -220,6 +330,8 @@ export class Ponds {
   private readonly eddies=new T.DataTexture(pondMaps.currents,128,128);
   private readonly bed=new T.DataTexture(pondMaps.bed,384,384,T.RGFormat);
   private readonly spray=new PondSpray(level);
+  private readonly cracks=tilePainter(1024,crackShader);
+  private cracked=false;
   private bladeDistance=0;
   private readonly charts=new T.InstancedBufferAttribute(new Float32Array(25*2),2);
   private readonly view=new T.Frustum();
@@ -228,12 +340,44 @@ export class Ponds {
   private readonly pose=new T.Object3D();
   readonly mesh:T.InstancedMesh<T.PlaneGeometry,T.ShaderMaterial>;
   readonly bleed=(p:T.Vector3,radius:number,deposit:number,pigment:BloodPigment="red")=>{
-    if(!this.layout.wet(p.x,p.z))return false;
+    if(!this.wet(p.x,p.z))return false;
     const ink=(.27+radius*10+deposit*7)*(pigment==="teal" ? -1 : 1);
     this.field.disturb(p.x,p.z,.16+radius*4,.04+radius*1.5,ink);
     return true;
   };
-  readonly wet=(x:number,z:number)=>this.layout.wet(x,z);
+  // Open water, and ice.
+  readonly wet=(x:number,z:number)=>this.layout.wet(x,z) && !snowLies(x,z);
+  // The middle of the frozen pond that is within earshot.
+  nearIce(x:number,z:number,out:T.Vector3){
+    const site=this.layout.site(this.layout.column(x),this.layout.row(z));
+    out.set(site.x,0,site.z);
+    return snowLies(site.x,site.z) && this.layout.depth(x,z)>-6;
+  }
+  // Tells of every pond in sight as the change of season comes to it.
+  turned?:(at:{x:number;z:number},freezes:boolean)=>void;
+  private readonly told=new Set<object>();
+  private listen(site:{x:number;z:number}){
+    const turn=winter.turn.value;
+    if(!turn.w || turn.z<.3){this.told.clear();return;}
+    const age=turn.z-turnArrival(site.x,site.z);
+    if(this.told.has(site) || age<.5 || age>1.6)return;
+    this.told.add(site);
+    this.turned?.(site,turn.w>0);
+  }
+  readonly frozen=(x:number,z:number)=>snowLies(x,z) && this.layout.wet(x,z);
+  // The marks of the fight lie on the ice as they do in the snow.
+  ice(map?:SnowMap){
+    if(!map)return;
+    const {uniforms}=this.mesh.material;
+    uniforms.snowMap.value=map.target.texture;
+    uniforms.mapCenter.value=map.center;
+  }
+  private heightOf(x:number,z:number){
+    const {cover,turn:{value:turn}}=winter;
+    if(!cover.value)return level;
+    const age=turn.z-turnArrival(x,z), s=T.MathUtils.smoothstep(age,.5,2.2);
+    return T.MathUtils.lerp(level,iceLevel,turn.w ? turn.w>0 ? s : 1-s : 1);
+  }
   impact(p:T.Vector3,force:number,radius:number,dx=0,dz=0){
     if(!this.wet(p.x,p.z))return false;
     this.field.disturb(p.x,p.z,radius,force);
@@ -259,8 +403,8 @@ export class Ponds {
       }
     }
   }
-  constructor(seed:number,shadows:FigureShadows,study=false,clearing?:ReturnSite){
-    this.layout=new PondLayout(seed,study,clearing);
+  constructor(seed:number,shadows:FigureShadows,clearing?:ReturnSite){
+    this.layout=new PondLayout(seed,clearing);
     for(const tex of [this.atlas,this.eddies,this.bed]){
       tex.minFilter=tex.magFilter=T.LinearFilter;
       tex.wrapS=tex.wrapT=T.RepeatWrapping;
@@ -274,7 +418,8 @@ export class Ponds {
       transparent:true, depthWrite:true,
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
         bedRelief:{value:this.bed},fairies:fairyLight,now:{value:0},center:{value:this.field.center},
-        reflections:{value:this.mirrors.target.texture},mirror:{value:false}},
+        reflections:{value:this.mirrors.target.texture},mirror:{value:false},
+        snowCover:winter.cover,seasonTurn:winter.turn,snowMap:{value:null},iceCracks:{value:this.cracks.target.texture},mapCenter:{value:new T.Vector2()}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });
     this.mesh=new T.InstancedMesh(geometry,material,25);
@@ -287,6 +432,7 @@ export class Ponds {
   rehearse(renderer:T.WebGLRenderer,camera:T.Camera){ this.mirrors.rehearse(renderer,camera); }
   draw(renderer:T.WebGLRenderer,camera:T.PerspectiveCamera,hero:Figure,enemies:readonly {fig:Figure}[],time:number,dt:number,p=hero.root.position){
     const {layout,mesh,pose}=this;
+    if(winter.cover.value && !this.cracked){this.cracks.paint(renderer);this.cracked=true;}
     this.field.follow(p.x,p.z);
     this.field.update(dt);
     this.spray.update(dt);
@@ -296,7 +442,8 @@ export class Ponds {
     mesh.count=0;
     for(let i=cx-2;i<=cx+2;i++)for(let j=cz-2;j<=cz+2;j++){
       const site=layout.site(i,j);
-      this.bounds.center.set(site.x,level,site.z);
+      this.listen(site);
+      this.bounds.center.set(site.x,this.heightOf(site.x,site.z),site.z);
       this.bounds.radius=site.rx;
       if(!this.view.intersectsSphere(this.bounds))continue;
       // Chart V increases towards +Z, while plane UV increases upwards.
@@ -312,10 +459,10 @@ export class Ponds {
     this.charts.needsUpdate=true;
     mesh.instanceMatrix.needsUpdate=true;
     mesh.material.uniforms.now.value=time;
-    mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout);
+    mesh.material.uniforms.mirror.value=this.mirrors.draw(renderer,camera,hero,enemies,layout,this.heightOf(p.x,p.z));
   }
   dispose(){
-    this.spray.dispose();
+    this.spray.dispose();this.cracks.dispose();
     this.mesh.removeFromParent();this.mesh.dispose();
     this.mesh.material.dispose();this.mesh.geometry.dispose();
     this.field.texture.dispose();this.atlas.dispose();this.eddies.dispose();this.bed.dispose();this.mirrors.dispose();

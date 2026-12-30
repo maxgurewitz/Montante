@@ -5,7 +5,7 @@ import { copyRow, group, table } from "../rules/columns";
 import type { Entity } from "../rules/ecs";
 import { Facing, Position, Stance } from "../rules/schema";
 import { poseSize, readPose, type Bones } from "../skeleton";
-import { type Stance as OneStance, stance, takeStance } from "../swordsmanPose";
+import { type HeroRig, type Stance as OneStance, stance, takeStance } from "../swordsmanPose";
 
 // The game moves in ticks and the screen in frames. What is drawn lies between
 // the last two ticks, so motion stays smooth at any refresh rate.
@@ -201,7 +201,8 @@ export class StanceTrack extends JointTrack {
     this.read(0, t, root.position, root.quaternion);
     upright(root);
   }
-  lay(figure: Figure, t: number) {
+  // `fit` may still change the pose before the model takes it.
+  lay(figure: Figure, t: number, fit?: (hero: HeroRig) => void) {
     if (!this.posed) return;
     const { last, stance } = this, hero = figure.hero!, shown = hero.stance;
     this.place(figure.root, t);
@@ -209,6 +210,7 @@ export class StanceTrack extends JointTrack {
     if (this.moved) blendGrip(last, stance, t, shown);
     else blendGrip(last, last, 0, shown);
     takeStance(hero);
+    fit?.(hero);
     figure.wear();
   }
 }
