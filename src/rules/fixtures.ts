@@ -31,6 +31,7 @@ export const fixtures = [
   { id: "gale-gloves", label: "Gale gloves combat", wave: 3, gifts: ["gale-gloves"] },
   { id: "grafted-whirlwind", label: "Gale gloves + Grafted point", wave: 3, gifts: ["gale-gloves", "grafted-point"] },
   { id: "berserker-armbands", label: "Berserker armbands combat", wave: 3, gifts: ["berserker-armbands"] },
+  { id: "dog-collar", label: "Dog collar combat", wave: 3, gifts: ["dog-collar"] },
   { id: "monkey", label: "Rock-throwing monkey", wave: 1, drill: monkeyForm },
   { id: "jackal", label: "Jackal greatbow", wave: jackalFirstWave, drill: jackalForm, gifts: ["feather-cloak"] },
 ] as const satisfies readonly Fixture[];

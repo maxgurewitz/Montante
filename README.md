@@ -176,6 +176,8 @@ Choose **Cinder bombs combat** to start on wave three with Cinder bombs equipped
 
 Choose **Gale gloves combat** to start on wave three wearing the gloves. Whirlwind is ready immediately. On mobile, quickly circle the attack stick to activate it. [Open the Gale gloves combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=gale-gloves). To try the longer blade immediately, choose [Gale gloves + Grafted point](https://maxgurewitz.github.io/Montante/qa/?fixture=grafted-whirlwind).
 
+Choose **Dog collar combat** to start on wave three with the black dachshund at your side. It bites a nearby enemy for one hit, then rests for five seconds. Nothing can hurt it, and its kills count as yours. It has moods as well: it growls at a threat, whines when you are hurt, howls when you fall, dances when the wave is cleared, shakes itself dry after a pond, begs at the keeper's cloth, and yawns, sniffs, scratches or lies down when left in peace. [Open the Dog collar combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=dog-collar).
+
 Choose **Berserker armbands combat** to start wave three at full vitality wearing both cuffs. Take successive hits to hear the battle cries and see steam rise as your rage builds. Evade further hits until the rage fades. [Open the combat fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=berserker-armbands).
 
 The Hollow Chimera walks in slowly, stops at a distance to watch you, then roars before choosing its first attack. Striking it during the entrance brings it straight into combat.

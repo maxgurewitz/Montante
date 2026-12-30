@@ -165,6 +165,8 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float radial=length(q.xy),r=radial/.57;
   #ifdef MINOTAUR
     r=radial/.74;
+  #elif defined(HOUND_SKIN)
+    r=radial/.79;
   #endif
   float a=atan(q.y,q.x+.00001);
   float fiber=.5+.5*sin(51.*a+4.1*sin(13.*a)+7.*r);
@@ -201,6 +203,13 @@ vec3 eyeball(vec3 sphere,vec3 n,vec3 viewDir,vec3 key,float sky,vec4 fire){
   float ring=smoothstep(.34,.51,r)*(1.-smoothstep(.76,1.,r))*step(0.,q.z);
   pigment+=vec3(.39,.163,.031)*ring*(.52+.48*fiber)*eyeLife;
   pigment+=vec3(.88,.84,.73)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(-.09,-.16,.02)))),106.);
+  #endif
+  #ifdef HOUND_SKIN
+  // Brown eyes with light in them, ringed darkly, over a sliver of clean white.
+  float bright=smoothstep(.34,.48,r)*(1.-smoothstep(.78,1.02,r))*step(0.,q.z);
+  pigment=mix(pigment*.55,mix(vec3(.62,.57,.50),vec3(.30,.19,.15),smoothstep(.70,.98,radial))*.75,smoothstep(.98,1.08,r));
+  pigment+=vec3(.36,.098,.016)*bright*(.42+.58*fiber)*(.62+.62*smoothstep(.35,-.5,q.y));
+  pigment+=vec3(1.5,1.55,1.6)*eyeLife*pow(max(0.,dot(n,normalize(viewDir+vec3(.12,.55,.10)))),150.);
   #endif
   #ifdef JACKAL_COAT
   float gold=smoothstep(.33,.42,r)*(1.-smoothstep(.64,.87,r))*step(0.,q.z);

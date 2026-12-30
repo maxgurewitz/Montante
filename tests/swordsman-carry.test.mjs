@@ -2100,7 +2100,7 @@ test("the cuirassier dress fits the moving bones and takes the place of the plai
   // Gale Gloves and moccasins take the place of the gauntlets and the boots,
   // and give it back. Armbands go over the sleeves.
   const { Kit } = await server.ssrLoadModule("/src/view/kit.ts");
-  const kit = new Kit(hero, new Object3D(), "midnight", () => {});
+  const kit = new Kit(hero, { scene: new Object3D() }, "midnight", () => {});
   const under = kind => ["left", "right"].map(side => joint(`${kind}-${side}`).children[0].visible);
   const own = (...gifts) => { kit.sync({ has: gift => gifts.includes(gift) }); outfit.update(4); };
   own("gale-gloves", "feathered-moccasins", "berserker-armbands");

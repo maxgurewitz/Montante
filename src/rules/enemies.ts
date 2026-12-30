@@ -39,6 +39,7 @@ export interface Struck {
   // How far the blow follows through.
   carry: number;
   strike: number;
+  // Nothing of it touched the sword.
   ranged: boolean;
 }
 // Who has come, who left, who is loading an attack or reeling: all of that is
@@ -187,7 +188,7 @@ export function woundEnemies() {
 }
 const down = new Vector3(0, -1, 0), away = new Vector2(), outward = new Vector2();
 function wound(e: Entity, i: number) {
-  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast";
+  const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
   const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], ranged, depth, a, b };
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
@@ -199,7 +200,7 @@ function wound(e: Entity, i: number) {
     return;
   }
   fx.enemyHit(e, by, blow, told);
-  fx.shake(by, .095 + .06 * carry);
+  if (source !== "bite") fx.shake(by, .095 + .06 * carry);
   const force = .87 + .48 * carry + .23 * clamp(blow.speed / 30, 0, 1);
   // Use the reaction of a vertical jumping strike for a pistol hit.
   // Preserve the bullet's actual travel for wounds and lethal impacts.

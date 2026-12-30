@@ -8,7 +8,7 @@ import type { Input } from "../rules/input";
 import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { watchPoses } from "../rules/posing";
-import { arena, Away, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { arena, Away, chimera, Downed, fighterAt, Hound, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import type { CueName, Effects } from "../rules/effects";
 import { everyFighter, isHere, recallStance } from "../rules/fighter";
@@ -145,18 +145,18 @@ export class Show implements Screen {
   // ---- What the session asks for
   read(): Input { return this.hands.read(this.controls); }
   turn() {
-    for (const { track } of this.views) track.turn();
+    for (const view of this.views) view.turn();
     this.field.turn();
   }
   again() {
-    for (const { track } of this.views) track.again();
+    for (const view of this.views) view.again();
     this.field.again();
   }
   readonly posed: Screen["posed"] = (e, bones) => this.field.posed(e, bones);
   shown() {
     for (const f of everyFighter()) {
       if (!this.views[seatOf(f)]?.present) this.welcome(f);
-      this.views[seatOf(f)].track.take(f);
+      this.views[seatOf(f)].take(f);
     }
     this.field.shown();
   }
@@ -193,6 +193,8 @@ export class Show implements Screen {
   }
   // Everyone in the picture except the player's own fighter.
   get others() { return [...this.field.figures, ...this.views.filter(view => view !== this.mine && view.visible).map(({ figure }) => ({ fig: figure }))]; }
+  // The dogs, for the shadows.
+  get hounds() { return this.views.flatMap(({ kit: { hound } }) => hound?.root.visible ? [hound.model] : []); }
   heat(heat: HeatHaze) {
     for (const { steam, wokenFor, wokenAt } of this.views) {
       steam.heat(heat, this.stage.clock);
@@ -270,8 +272,14 @@ export class Show implements Screen {
     giftDropped: () => {},
     giftTaken: (who, gift) => {
       if (gift === "wheellock") this.stage.sound.prepareWheellock();
+      if (gift === "dog-collar") this.stage.sound.hound("bark", Hound.at.at(who));
       if (this.isMine(who)) this.lifts.describe(gift);
     },
+
+    // Their dog
+    houndBarks: (_who, at) => { this.stage.sound.hound("bark", at); },
+    houndBites: (_who, at) => { this.stage.sound.houndBite(at); },
+    houndLands: (who, at, speed) => { this.view(who).dirt.pawContact(at, "step", Hound.yaw[who], speed); },
 
     // The wood
     bark: (column, row, blow, outward, push, strength, felled) => {

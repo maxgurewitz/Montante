@@ -21,6 +21,7 @@ export const fittingCues={
   "cinder-bombs":[[.61,"fitPots"],[beltFastened-.22,"fitCord"]],
   "sanguine-amethyst":[[fittingTimes["sanguine-amethyst"].claimAt-.07,"fitGem"]],
   "grafted-point":[[.75,"fitSteelSlide"],[fittingTimes["grafted-point"].claimAt,"fitSteelSeat"]],
+  "dog-collar":[[fittingTimes["dog-collar"].claimAt-.12,"fitClasp"]],
 } as const satisfies Record<RewardId, readonly (readonly [number,string])[]>;
 const identity=new Quaternion();
 
@@ -315,7 +316,7 @@ export class Handover {
       const grip=new Vector3(0,-pointCenter-leadIn,0).applyQuaternion(rotation).add(target);
       return {target,weight:ease(t,0,.72)*(1-ease(t,1.34,2.08)),fitPoint:{grip,rotation}};
     }
-    return {target,weight:ease(t,0,.50)*(1-ease(t,.58,1.07)),fitGem:this.gemTurn(t)};
+    return {target,weight:ease(t,0,.50)*(1-ease(t,.58,1.07)),fitGem:id==="sanguine-amethyst" ? this.gemTurn(t) : undefined};
   }
   private gemTurn(t:number){return ease(t,.58,1.24)*(1-ease(t,1.33,1.65));}
 
@@ -326,6 +327,7 @@ export class Handover {
     if(fitting){fitting.update(t,hero);return;}
     if(t<.50 || owned || slot.id==="grafted-point")return;
     stage.carry(slot,hero.supportPalm(this.palm));
+    if(slot.id!=="sanguine-amethyst")return;
     stage.root.getWorldQuaternion(this.cloth).invert();
     hero.bladeHeel.parent!.getWorldQuaternion(this.turn).premultiply(this.cloth);
     slot.model.children[0].quaternion.copy(amethystOnCloth).slerp(this.turn,this.gemTurn(t));

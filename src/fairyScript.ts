@@ -65,4 +65,5 @@ export const rewardWords = {
   "cinder-bombs": reward("Cinder bombs", "Strike during a backward leap to scatter bombs in front of you."),
   "berserker-armbands": reward("Berserker armbands", "These quicken your swings. As your wounds mount, bursts of rage make you faster still. Stay unhurt a while and the rage fades."),
   "grafted-point": reward("Grafted point", "It lengthens your sword so you can strike from farther away."),
+  "dog-collar": reward("Dog collar", "A faithful dachshund will run at your side and leap at your enemies. Nothing can hurt it."),
 };

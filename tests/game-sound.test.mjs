@@ -335,7 +335,7 @@ test("each fitting plays its material sounds exactly once per contact on the ani
   const expected={
     "feathered-moccasins":["fitMoccasin","fitMoccasin"],"gale-gloves":["fitGlove","fitGlove"],
     "berserker-armbands":["fitCuff","fitCuff"],"feather-cloak":["fitFeathers","fitClasp"],
-    "cinder-bombs":["fitPots","fitCord"],"sanguine-amethyst":["fitGem"],"grafted-point":["fitSteelSlide","fitSteelSeat"],
+    "cinder-bombs":["fitPots","fitCord"],"sanguine-amethyst":["fitGem"],"grafted-point":["fitSteelSlide","fitSteelSeat"],"dog-collar":["fitClasp"],
   };
   for(const [id,clips] of Object.entries(expected))for(const step of [1/120,.2]){
     heard.length=0;

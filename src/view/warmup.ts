@@ -43,7 +43,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
   for (const _ of buildRigs());
   const actors = [lion.root, elder.root, ...previews.map(({ root }) => root)].filter(root => !root.parent), group = new Group().add(...actors);
   programs.push(resolve.prepare(scene, scene, camera), resolve.prepare(group, scene, camera),
-    impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false));
+    impacts.prepareCreatures(surfaces), shadows.prepareCreatures(renderer, surfaces), shadows.prepareCreatures(renderer, lifts.casters, false),
+    shadows.prepareCreatures(renderer, mine.kit.hound ? [mine.kit.hound.model.mesh] : [], false));
   group.remove(...actors);
   let prepared = 0;
   await Promise.all(programs.map(async task => {

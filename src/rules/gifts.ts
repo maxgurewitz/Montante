@@ -11,6 +11,7 @@ import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, healthOf, isHere, isStanding, liftOf, mateOf, maxHealth, owns, rigOf } from "./fighter";
 import { face, heading, turnTo } from "./footing";
+import { callHound } from "./hounds";
 import { cameraOf, inputOf, viewOf } from "./input";
 import { type Country, land } from "./land";
 import { giveLuck, roll } from "./luck";
@@ -43,6 +44,7 @@ export function grant(f: Entity, gift: GiftId) {
   if (gift === "berserker-armbands") Rage.ensure(f);
   else if (gift === "gale-gloves") Gloves.ensure(f);
   else if (gift === "cinder-bombs") BombBelt.ensure(f);
+  else if (gift === "dog-collar") callHound(f);
   else if (gift === "grafted-point") fitSwordPoint(rigOf(f), true);
 }
 

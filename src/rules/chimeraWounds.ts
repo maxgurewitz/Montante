@@ -234,7 +234,7 @@ function react(struck: Joint, at: Vector3, travel: Vector3, strength: number, so
   const region: HitRegion = leg ? leg.rear ? "hindleg" : "foreleg" : part === Serpent ? "serpent" : face >= 0 ? "muzzle" : "barrel";
   const attacking = Mind.state.of(chimera) === "wind" || Mind.state.of(chimera) === "rush";
   const escaping = leaping ? Bounding.kind.of(chimera) === "turnaround" : stalking && needsTurnaround(Tactics, chimera);
-  const recoilOnly = source === "sword" && (attacking || escaping) && !disablingHead;
+  const recoilOnly = (source === "sword" || source === "bite") && (attacking || escaping) && !disablingHead;
   const airborne = inPounce() || (leaping && timer >= boundTakeoff(Bounding, chimera) && timer < boundTouchdown(Bounding, chimera));
   // Blend a stagger out of the captured pose. During a continuing attack
   // layer the local deflection directly onto the moving skeleton.

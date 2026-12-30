@@ -895,7 +895,7 @@ function wound(ring: Entity, i: number) {
   if (killed) fall(body, ring);
   else if (!split) {
     fx.centipedeSound("squeal", blow.point);
-    if (source !== "sword") stagger(body, blow.point);
+    if (source !== "sword" && source !== "bite") stagger(body, blow.point);
     else if (!Lunging.has(body)) Crawler.flinch[body] = .21;
   }
   const over = !living.crawlers.count;
@@ -903,7 +903,7 @@ function wound(ring: Entity, i: number) {
   if (over) Run.kills[arena]++;
   // A blast has no stroke number to shield a body from the next one.
   fx.centipedeStruck(by, { ring, skin, blow, a, b, damage, strike: Hits.strike[i], source }, { severed, split, killed, bodies: everyCrawler.count, over });
-  fx.shake(by, split || killed ? .16 : .069);
+  if (source !== "bite") fx.shake(by, split || killed ? .16 : .069);
 }
 // Take the arm that was struck, or the nearest one that is left.
 function sever(body: Entity, ring: Entity, skin: number, blow: Blow) {

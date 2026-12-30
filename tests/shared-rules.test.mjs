@@ -11,7 +11,7 @@ before(async () => {
 });
 after(() => r.close());
 
-const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point"];
+const everything = ["feathered-moccasins", "feather-cloak", "sanguine-amethyst", "gale-gloves", "wheellock", "cinder-bombs", "berserker-armbands", "grafted-point", "dog-collar"];
 const heard = [];
 function lay(plan) {
   const game = new r.Game().enter();

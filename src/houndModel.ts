@@ -1,0 +1,261 @@
+import * as T from "three";
+import { ChimeraEyes } from "./chimeraEyes";
+import { boneIndex, houndBones, houndEye, sculptHound, type BoneName, type PairedBone } from "./houndSculpt";
+import type { HoundPose } from "./view/houndMood";
+import { cloud, splatMesh, type Splat } from "./splats";
+
+// A black dachshund with a thin white strip down its chest and white paws, and
+// the collar that it answers to. It faces -Z, like everybody else.
+
+const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
+const { smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, PI } = Math, tau = 2 * PI;
+
+class Leather {
+  readonly splats: Splat[] = [];
+  oval(p: T.Vector3, s: T.Vector3, c: T.ColorRepresentation, rough: number, m: number) { this.splats.push({ p: p.toArray(), s: s.toArray(), c, rough, m }); }
+  sheet(point: (u: number, t: number) => T.Vector3, cols: number, rows: number, dye: (p: T.Vector3, u: number, t: number) => T.Color, rough: number, m = 0) {
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const u = (i + .5) / cols, t = (j + .5) / rows, p = point(u, t);
+      const du = point(u + .5 / cols, t).sub(point(u - .5 / cols, t)), dv = point(u, t + .5 / rows).sub(point(u, t - .5 / rows));
+      const w = du.length(), h = dv.length(), n = du.clone().cross(dv);
+      if (n.lengthSq() < 1e-16) continue;
+      du.normalize(); n.normalize();
+      const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(du, n.clone().cross(du), n));
+      this.splats.push({ p: p.toArray(), s: [.92 * w, .92 * h, max(.001, .12 * min(w, h))], q, c: dye(p, u, t).getHex(), rough, m });
+    }
+  }
+  mesh(name: string) { const mesh = cloud(this.splats); mesh.name = name; return mesh; }
+}
+
+// ---- The collar
+function band(radius: number, width: number, depth = 1) {
+  const s = new Leather(), hide = new T.Color(0x8f2a22), edge = new T.Color(0x5a1a17), brass = 0xc79a4b;
+  const ring = (u: number, y: number, out = 0) => v(Math.sin(tau * u) * (radius + out), y, -Math.cos(tau * u) * (radius * depth + out));
+  s.sheet((u, t) => ring(u, (t - .5) * width, .004 * Math.sin(Math.PI * t)), 44, 5, (_p, _u, t) => t < .2 || t > .8 ? edge : hide, .62);
+  s.sheet((u, t) => ring(u, (.5 - t) * width, -.004), 40, 4, () => edge, .8);
+  for (let i = 0; i < 12; i++) if (i) s.oval(ring(i / 12, 0, .007), v(.0055, .0055, .0055), brass, .35, .65);
+  // The name plate hangs from the front.
+  s.sheet((u, t) => ring(0, -.5 * width - .016, .020).add(v(.021 * t * Math.cos(tau * u), .021 * t * Math.sin(tau * u), -.003)), 16, 4, () => new T.Color(0xd8ae5c), .32, .7);
+  s.oval(ring(0, -.5 * width + .004, .013), v(.007, .008, .008), 0xb88a3e, .35, .7);
+  return s;
+}
+export function displayDogCollar() {
+  const group = new T.Group(), mesh = band(.135, .045).mesh("Dog collar");
+  mesh.position.y = -.040;
+  group.add(mesh);
+  return group;
+}
+
+// ---- The dog
+export interface Stride {
+  // How far its feet have run, in radians, how fast it goes, from 0 to 1, and
+  // how far one foot is carried back while it stands on the ground.
+  phase: number;
+  effort: number;
+  reach: number;
+  // How far a leap has come, or -1.
+  leap: number;
+  // How far it has settled on its haunches, and crouched to spring.
+  sit: number;
+  crouch: number;
+  time: number;
+  mood?: HoundPose;
+}
+const calm: HoundPose = { age: 0, weight: 0, sad: 0, alert: 0, lie: 0, pant: 0, joy: 0 };
+const at = Object.fromEntries(houndBones.map(({ name, at: [x, y, z] }) => [name, v(x, y, z)])) as Record<BoneName, T.Vector3>;
+// A limb in profile: its two long bones, the foot below them, and the spot on
+// the ground that it stands on.
+const limb = (upper: BoneName, lower: BoneName, foot: BoneName, ball: T.Vector3, bend: number) => {
+  const thigh = at[lower].clone().sub(at[upper]), shank = at[foot].clone().sub(at[lower]), heel = at[foot].clone().sub(ball);
+  return { root: at[upper], ball, heel, bend, a: hypot(thigh.y, thigh.z), b: hypot(shank.y, shank.z), thigh: atan2(thigh.z, thigh.y), shank: atan2(shank.z, shank.y) };
+};
+const front = limb("upperL", "foreL", "pawL", v(0, .012, -.222), -1), hind = limb("thighL", "shinL", "hockL", v(0, .020, .262), 1);
+const spine = at.chest;
+// Rather bigger than life, so that it can be told from the grass it runs in.
+export const houndSize = 1.45;
+let skin: T.InstancedBufferGeometry | undefined;
+
+export class HoundModel {
+  readonly root = new T.Group();
+  // The skin and the collar, for the shadows.
+  readonly bones: { node: T.Object3D }[] = [];
+  readonly mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
+  private readonly rig = new T.Group();
+  private readonly joints: T.Object3D[] = [];
+  private readonly toRest: T.Matrix4[] = [];
+  private readonly pose4 = houndBones.map(() => new T.Matrix4());
+  private readonly eyes: ChimeraEyes;
+  private readonly undo = new T.Matrix4();
+  private readonly skull = new T.Object3D();
+  private readonly seen = v();
+
+  constructor() {
+    this.root.name = "Hound";
+    this.root.rotation.order = "YXZ";
+    this.root.add(this.rig);
+    this.rig.scale.setScalar(houndSize);
+    const body = new T.Group();
+    this.mesh = splatMesh(skin ??= sculptHound(), true);
+    this.mesh.name = "Hound skin";
+    this.mesh.material.defines.HOUND_SKIN = 1;
+    this.mesh.material.uniforms.houndPose = { value: this.pose4 };
+    body.add(this.mesh);
+    this.rig.add(body);
+    this.bones.push({ node: body });
+    for (const { name, parent, at: place } of houndBones) {
+      const joint = new T.Group(), over = parent === undefined ? undefined : houndBones[boneIndex[parent]].at;
+      joint.name = name;
+      joint.position.set(place[0] - (over?.[0] ?? 0), place[1] - (over?.[1] ?? 0), place[2] - (over?.[2] ?? 0));
+      (parent === undefined ? this.rig : this.joints[boneIndex[parent]]).add(joint);
+      this.joints.push(joint);
+      this.toRest.push(new T.Matrix4().makeTranslation(-place[0], -place[1], -place[2]));
+    }
+    const collar = new T.Group();
+    collar.add(band(.0690, .0215, 1.24).mesh("Hound collar"));
+    collar.position.set(0, .322, -.270).sub(at.neck);
+    collar.rotation.x = -.74;
+    this.joint("neck").add(collar);
+    this.bones.push({ node: collar });
+    // The eyes were set in the skin where it rests.
+    const { skull } = this;
+    skull.position.copy(at.head).negate();
+    this.joint("head").add(skull);
+    this.joint("head").scale.setScalar(1.09);
+    this.eyes = new ChimeraEyes(skull, this.mesh, houndEye);
+  }
+  private joint(name: BoneName) { return this.joints[boneIndex[name]]; }
+
+  // It keeps an eye on somebody.
+  watch(who: T.Vector3, dt: number) {
+    const { skull, seen } = this;
+    skull.worldToLocal(seen.copy(who).setY(who.y + 1.36)).sub(at.head);
+    // Its eyes turn only so far. Whoever is behind it, it just listens for.
+    if (seen.z > -.15) seen.set(0, .3, -2);
+    seen.x = clamp(seen.x, .55 * seen.z, -.55 * seen.z);
+    seen.y = clamp(seen.y, .25 * seen.z, -.60 * seen.z);
+    skull.localToWorld(seen.add(at.head));
+    seen.y -= 1.36;
+    this.eyes.track(seen, dt);
+  }
+
+  // Bend one limb so that its foot stands `ahead` of where it would rest and
+  // `lift` above the ground, tipped forward onto its toes by `tip`.
+  private stand(leg: typeof front, names: readonly [PairedBone, PairedBone, PairedBone], side: number, over: { y: number; z: number; pitch: number }, ahead: number, lift: number, tip: number) {
+    const c = cos(-tip), s = sin(-tip), { heel, ball, root, a, b, bend } = leg;
+    const y = ball.y + lift + heel.y * c - heel.z * s, z = ball.z - ahead + heel.y * s + heel.z * c;
+    const ry = root.y - spine.y, rz = root.z - spine.z, pc = cos(over.pitch), ps = sin(over.pitch);
+    const oy = over.y + ry * pc - rz * ps, oz = over.z + ry * ps + rz * pc;
+    const dy = y - oy, dz = z - oz, d = clamp(hypot(dy, dz), Math.abs(a - b) + .004, a + b - .0005);
+    const toward = atan2(dz, dy), open = Math.acos(clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1)), first = toward + bend * open;
+    const ey = oy + a * cos(first), ez = oz + a * sin(first), second = atan2(oz + d * sin(toward) - ez, oy + d * cos(toward) - ey);
+    const t1 = first - leg.thigh, t2 = second - leg.shank, letter = side < 0 ? "L" : "R";
+    this.joint(`${names[0]}${letter}`).rotation.x = t1 - over.pitch;
+    this.joint(`${names[1]}${letter}`).rotation.x = t2 - t1;
+    this.joint(`${names[2]}${letter}`).rotation.x = -tip - t2;
+  }
+
+  pose({ phase, effort, reach, leap, sit, crouch, time, mood = calm }: Stride) {
+    const { act, age, sad, alert, joy } = mood, doing = (which: HoundPose["act"]) => act === which ? mood.weight : 0;
+    const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), sniff = doing("sniff"), howl = doing("howl"), tilt = doing("tilt");
+    const shake = doing("shake") * sin(PI * clamp(age / .95, 0, 1)), beg = doing("beg"), chase = doing("chase"), lie = mood.lie;
+    // Down in front with its tail in the air, and a hop at each yip.
+    const hop = doing("bow") * max(0, sin(age * 4.2 * PI)) * (age > .45 ? 1 : 0), bow = doing("bow") * (1 - .55 * hop);
+    if (scratch || howl || beg) sit = max(sit, scratch, howl, beg);
+    sit *= (1 - lie) * (1 - bow) * (1 - sniff) * (1 - chase) * (1 - .9 * shake);
+    crouch = max(crouch, .35 * alert * (1 - sit));
+    // Round and round after its own tail.
+    this.rig.rotation.y = chase ? tau * 2 * smoothstep(age, .1, 1.9) * (chase > .5 ? 1 : 0) : 0;
+    if (chase) { effort = max(effort, .55 * chase); phase += age * 24; reach = max(reach, .10 * chase); }
+    const go = smoothstep(effort, .02, .16), run = smoothstep(effort, .34, .62), still = 1 - go;
+    const air = leap < 0 ? 0 : sin(PI * clamp(leap, 0, 1)) ** .7, ground = 1 - air;
+    // At a run the back closes and opens with every bound.
+    const flex = run * ground * sin(phase + .6), breath = still * sin(time * 2.9);
+    let pitch = run * ground * .085 * sin(phase - .9) + .33 * sit - .07 * crouch, height = spine.y;
+    height += go * ground * (.007 * sin(2 * phase + .8) * (1 - run) + run * (.016 * sin(phase + 2.2) - .010)) - .052 * sit - .045 * crouch + .0011 * breath;
+    pitch += .62 * beg - .30 * bow - .03 * alert;
+    height += .135 * beg - .050 * bow + .045 * hop - .118 * lie - .012 * sad * (1 - lie) + .010 * joy * Math.abs(sin(time * 9)) * (1 - sit) * ground;
+    if (leap >= 0) pitch += lerp(.46, -.40, smoothstep(leap, .08, .92));
+    const chestBend = -.17 * flex + .10 * air * (leap < .5 ? 1 : -1) + .004 * breath, pelvisBend = .30 * flex + .10 * sit + .10 * crouch - .16 * air;
+    const chest = this.joint("chest"), pelvis = this.joint("pelvis"), sway = go * (1 - run) * sin(phase);
+    chest.position.y = pelvis.position.y = height;
+    // The shake starts at the ears and runs down the back. A happy tail wags the dog.
+    const roll = (lag: number) => .42 * shake * sin(age * 34 - lag), wiggle = joy * .13 * sin(time * 15);
+    chest.rotation.set(pitch + chestBend, .045 * sway + .42 * chase - wiggle * .5, .030 * sway + roll(.9) + .16 * scratch);
+    pelvis.rotation.set(pitch + pelvisBend, -.045 * sway - .42 * chase + wiggle, -.035 * sway + roll(1.9) + .10 * scratch);
+
+    for (const side of [-1, 1]) for (const rear of [false, true]) {
+      // Diagonal pairs at a trot. At a run first the front feet, one just
+      // after the other, and then the back ones.
+      const trot = rear === side > 0 ? 0 : .5, bound = (rear ? .52 : 0) + (side > 0 ? .11 : 0);
+      const u = (((phase / tau + lerp(trot, bound, run)) % 1) + 1) % 1, stand = lerp(.52, .34, run);
+      let ahead: number, lift = 0, tip = 0;
+      if (u < stand) {
+        ahead = lerp(.5, -.5, u / stand);
+        tip = (rear ? .55 : .40) * smoothstep(u / stand, .62, 1);
+      } else {
+        const s = (u - stand) / (1 - stand), over = s * s * (3 - 2 * s);
+        ahead = lerp(-.5, .5, over);
+        lift = sin(PI * s) * (rear ? .052 : .058);
+        tip = lerp(rear ? .55 : .40, 0, s) + sin(PI * s) * (rear ? .5 : 1.05);
+      }
+      ahead = ahead * reach * go + run * (rear ? .02 : .025);
+      lift *= go; tip *= go;
+      if (rear) {
+        ahead += .115 * sit + .035 * crouch; tip -= 1.22 * sit;
+        lift = lerp(lift, -.004 + .02 * sin(leap * PI), air); ahead = lerp(ahead, -.175, air); tip = lerp(tip, 1.45, air);
+      } else {
+        ahead += .010 * sit + .03 * crouch;
+        const fall = smoothstep(leap, .55, 1);
+        ahead = lerp(ahead, .125, air); lift = lerp(lift, lerp(.125, -.01, fall), air); tip = lerp(tip, lerp(.75, -.15, fall), air);
+      }
+      if (rear) {
+        ahead += .085 * lie + .065 * beg; tip = lerp(tip, -1.25, lie);
+        // The right hind foot goes at the ear.
+        if (side > 0 && scratch) {
+          const busy = scratch * smoothstep(age, .1, .3) * (1 - smoothstep(age, 1.45, 1.65));
+          ahead = lerp(ahead, .285, busy); lift = lerp(lift, .165 + .030 * sin(age * 52), busy); tip = lerp(tip, -.5, busy);
+        }
+      } else {
+        ahead += .115 * lie + .085 * bow; lift = lerp(lift, .003, lie); tip = lerp(tip, 0, max(lie, bow));
+        // Paws up, and a little wave.
+        ahead = lerp(ahead, .062, beg); lift = lerp(lift, .315 + .020 * sin(age * 11 + side), beg); tip = lerp(tip, 1.05, beg);
+      }
+      if (rear) this.stand(hind, ["thigh", "shin", "hock"], side, { y: height, z: 0, pitch: pitch + pelvisBend }, ahead, lift, tip);
+      else this.stand(front, ["upper", "fore", "paw"], side, { y: height, z: 0, pitch: pitch + chestBend }, ahead, lift, tip);
+      // The toes stay flat while the heel comes up, and trail in the air.
+      if (rear) this.joint(side < 0 ? "toesL" : "toesR").rotation.x = u < stand || !go ? tip * ground : tip * .35 * ground;
+    }
+
+    const over = pitch + chestBend, neck = this.joint("neck"), head = this.joint("head"), look = still * (1 - crouch) * ground;
+    // It looks about, cocks its head now and then, and looks up at its fighter.
+    const glance = look * (.34 * sin(time * .37) + .16 * sin(time * .83 + 1)), cocked = look * .30 * (smoothstep(sin(time * .47), .55, .8) - smoothstep(sin(time * .39 + 2), .7, .9));
+    // Nose to the ground, or to the sky.
+    const nod = .05 * sin(age * 38) * sniff;
+    neck.rotation.set(-.95 * sniff + .55 * howl + .22 * yawn - .34 * sad * (1 - howl) - .24 * alert - .42 * lie - .10 * tilt + .20 * bow -.62 * over - .46 * run * ground - .20 * crouch - .34 * air + go * .035 * sin(2 * phase), .45 * glance * (1 - alert) + .5 * chase - .30 * scratch, roll(.3) * .6);
+    head.rotation.set(-.10 * sniff + nod + .50 * howl + .30 * yawn - .22 * sad * (1 - howl) + .20 * alert + .30 * lie + .16 * tilt + .16 * bow + .22 * beg - .38 * over + .40 * run * ground + .24 * crouch + .30 * air + .06 * look - go * .03 * sin(2 * phase + .5), .55 * glance * (1 - alert) + .6 * chase, cocked * (1 - lie) + roll(0) * 1.5 + .48 * tilt * smoothstep(sin(age * 3.4 + .4), -.1, .3) - .42 * scratch);
+    // The jaws open on the way up, and shut on whoever it went for. At rest it
+    // pants for a while after a run.
+    const gape = leap < 0 ? 0 : smoothstep(leap, .10, .34) * (1 - smoothstep(leap, .50, .56)), pant = look * smoothstep(sin(time * .29 + .4), .1, .5);
+    this.joint("jaw").rotation.x = -.62 * gape - .10 * run * ground - max(.35 * pant, mood.pant) * ground * (1 - alert) * (.15 + .06 * sin(time * 17.5)) - .80 * yawn - (.30 + .03 * sin(age * 40)) * howl * smoothstep(age, .2, .45) * (1 - smoothstep(age, 2.1, 2.4))
+      - .16 * hop - .035 * alert * (1 + sin(time * 41));
+
+    const headPitch = over + neck.rotation.x + head.rotation.x;
+    for (const side of [-1, 1]) {
+      const letter = side < 0 ? "L" : "R", flap = run * ground * (.40 + .36 * sin(phase + .5)) + .95 * air + (1 - run) * go * .10 * (1 + sin(2 * phase));
+      this.joint(`ear${letter}`).rotation.set(-.8 * headPitch - .62 * flap + .14 * alert - .30 * sad - .25 * yawn, 0, side * (.62 * flap + 1.15 * shake * max(0, sin(age * 34 * side)) + .10 * alert - .06 * sad) - .75 * cocked - .4 * tilt);
+      this.joint(`earTip${letter}`).rotation.set(-.45 * flap - .10 * run * sin(phase - .4), 0, side * (.30 * run * sin(phase - .5) + .16 * air + .8 * shake * sin(age * 34 * side - .8)));
+    }
+    // Stiff at a threat, tucked in when it frets, and quick with joy.
+    const wag = (.13 + .30 * still + .25 * joy + .25 * bow) * ground * (1 - .85 * alert) * (1 - .9 * sad) * (1 - .8 * lie), beat = time * 14.5;
+    this.joint("tail").rotation.set(-.34 + .30 * sit - .22 * alert - .35 * bow + .95 * sad * (1 - .6 * sit) + .30 * lie - .7 * (pitch + pelvisBend) + .22 * run, wag * sin(beat), 0);
+    this.joint("tail2").rotation.set(-.14 * (1 - sit), 1.05 * wag * sin(beat - .7), 0);
+    this.joint("tail3").rotation.set(-.16, 1.25 * wag * sin(beat - 1.5), 0);
+    this.settle();
+  }
+  // Hand the skeleton to the skin.
+  private settle() {
+    this.root.updateMatrixWorld(true);
+    this.undo.copy(this.rig.matrixWorld).invert();
+    this.joints.forEach((joint, i) => this.pose4[i].multiplyMatrices(this.undo, joint.matrixWorld).multiply(this.toRest[i]));
+  }
+}
