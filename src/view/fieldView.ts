@@ -15,6 +15,7 @@ import { EnemyProjectiles } from "../enemyProjectiles";
 import { DeathFX, Figure } from "../figures";
 import type { GroundDirt, PawContact } from "../groundDirt";
 import type { HeatHaze } from "../heatHaze";
+import type { Wounder } from "../rules/hits";
 import { killFlash, unaccented, type KillPulse } from "../killFlash";
 import { sprintSpeed } from "../motion";
 import { acidViews } from "../rules/acid";
@@ -349,7 +350,8 @@ export class FieldView {
     return this.view(who).receiver(() => Health.has(who) && Health.left[who] > 0, flashes);
   }
   // The whole picture flares for the player's own kills, and never for a partner's.
-  private flare(by: Entity, strike: number) { return this.isMine(by) ? killFlash.trigger(strike, this.stage.clock) : unaccented; }
+  // Not for what their dog does.
+  private flare(by: Entity, strike: number, source?: Wounder) { return this.isMine(by) && source !== "bite" ? killFlash.trigger(strike, this.stage.clock) : unaccented; }
   private find(e: Entity) { return Enemy.has(e) ? this.beasts.get(serial(e)) : undefined; }
 
   enemyWarns(e: Entity, choice: AttackKind, heavy: boolean) {
@@ -426,7 +428,7 @@ export class FieldView {
     return this.remains.spray(blow, false, fig.wounds);
   }
   enemyWounded(e: Entity, by: Entity) { return this.sweeps.begin(e, by); }
-  enemyKilled(e: Entity, number: number, by: Entity, struck: Blow, { ranged, strike }: Struck): Undo | undefined {
+  enemyKilled(e: Entity, number: number, by: Entity, struck: Blow, { ranged, strike, source }: Struck): Undo | undefined {
     const beast = this.beasts.get(number), blow = this.sweeps.finish(e, struck), { stage, remains } = this;
     this.stain(blow, true);
     if (!ranged) this.view(by).stain(blow, true);
@@ -437,7 +439,7 @@ export class FieldView {
     fig.gaze?.stop();
     this.beasts.delete(number);
     this.layBeast(beast, 1, false);
-    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike), remains.fall(fig, by), remains.store);
+    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike, source), remains.fall(fig, by), remains.store);
     return remains.add(body, this.drinker(by, true));
   }
   shotLanded(_shot: Entity, kind: ShotKind, surface: "fighter" | "tree" | "ground", at: T.Vector3, travel: T.Vector3) {
@@ -476,13 +478,13 @@ export class FieldView {
     const head = this.lion?.rig.meshAt(skin);
     if (head) this.stage.sound.chimeraRoar(at, head);
   }
-  chimeraWound(by: Entity, { skin, cut, blow, damage, strike, fallen, dead }: ChimeraWound): Undo | undefined {
+  chimeraWound(by: Entity, { skin, cut, blow, damage, strike, source, fallen, dead }: ChimeraWound): Undo | undefined {
     const { lion, remains } = this, lethal = dead || fallen !== undefined;
     this.stain(blow, lethal);
     if (!lion) return;
     lion.rig.slash(skin, cut, blow, damage);
     if (!dead) return remains.spray(blow, lethal, lion.rig.wounds, lethal ? this.drinker(by, false) : undefined);
-    lion.pulse = this.flare(by, strike);
+    lion.pulse = this.flare(by, strike, source);
     lion.rig.wounds.highlight(lion.pulse);
     return this.sweeps.begin(chimera, by);
   }
@@ -530,13 +532,13 @@ export class FieldView {
     this.stage.sound.wood(at, true);
     this.stage.sound.bump(true, 1, at);
   }
-  grizzlyWound(by: Entity, { skin, cut, blow, damage, strike, dead }: GrizzlyWound): Undo | undefined {
+  grizzlyWound(by: Entity, { skin, cut, blow, damage, strike, source, dead }: GrizzlyWound): Undo | undefined {
     const { grizzly: bear, remains } = this;
     this.stain(blow, dead);
     if (!bear) return;
     bear.rig.slash(skin, cut, blow, damage);
     if (!dead) return remains.spray(blow, false, bear.rig.wounds);
-    bear.pulse = this.flare(by, strike);
+    bear.pulse = this.flare(by, strike, source);
     bear.rig.wounds.highlight(bear.pulse);
     return this.sweeps.begin(grizzly, by);
   }
@@ -584,7 +586,7 @@ export class FieldView {
     const { rig } = elder;
     this.layElder(1);
     rig.mark(wound);
-    if (over) rig.wounds.highlight(this.flare(by, strike ?? 0));
+    if (over) rig.wounds.highlight(this.flare(by, strike ?? 0, source));
     return remains.spray(blow, dismembered, rig.wounds, killed ? this.drinker(by, false) : undefined);
   }
 
@@ -629,7 +631,7 @@ export class FieldView {
     if (!giant) return;
     this.layGiant(1);
     giant.rig.mark(joint, blow, a, b, damage);
-    if (killed) giant.rig.wounds.highlight(this.flare(by, strike));
+    if (killed) giant.rig.wounds.highlight(this.flare(by, strike, source));
     return remains.spray(blow, heavy, giant.rig.wounds, killed ? this.drinker(by, false) : undefined);
   }
 

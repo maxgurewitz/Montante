@@ -114,18 +114,58 @@ test("it never says the same thing twice running, and only a dog brings its soun
   assert.ok(clips.claw.some(([start]) => start === heard[0][0]));
 });
 
-test("every foot is heard once in a stride, whether it trots or runs", async () => {
-  const { HoundModel } = await server.ssrLoadModule("/src/houndModel.ts");
-  const model = new HoundModel(), stride = { reach: .15, leap: -1, sit: 0, crouch: 0, time: 0 };
-  for (const effort of [.3, 1]) {
-    const falls = [];
-    for (let i = 0; i <= 600; i++) {
-      model.pose({ ...stride, phase: i / 60 * 2 * Math.PI, effort });
-      if (i > 60) falls.push(...model.footfalls);
-    }
-    for (const foot of [0, 1, 2, 3]) assert.ok(Math.abs(falls.filter(f => f === foot).length - 9) <= 1);
+// It goes where `path` says, at 60 frames a second, and the skeleton with it.
+async function walk(seconds, path, each) {
+  const { HoundModel } = await server.ssrLoadModule("/src/houndModel.ts"), { HoundFeet, houndSize } = await server.ssrLoadModule("/src/houndFeet.ts");
+  const { houndBones } = await server.ssrLoadModule("/src/houndSculpt.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  const model = new HoundModel(), feet = new HoundFeet(), soles = [["pawL", .012, -.222], ["pawR", .012, -.222], ["hockL", .020, .262], ["hockR", .020, .262]].map(([name, y, z]) => {
+    const i = houndBones.findIndex(bone => bone.name === name), at = houndBones[i].at;
+    return { bone: model.joints[i], sole: new Vector3(0, y - at[1], z - at[2]), height: y * houndSize };
+  });
+  for (let i = 0; i < seconds * 60; i++) {
+    const [x, z, yaw] = path(i / 60);
+    feet.update(1 / 60, x, z, yaw);
+    model.root.position.set(x, 0, z);
+    model.root.rotation.set(0, yaw, 0);
+    model.pose({ gait: feet, leap: -1, sit: 0, crouch: 0, time: i / 60 });
+    model.root.updateMatrixWorld(true);
+    each(feet, soles.map(({ bone, sole, height }) => bone.localToWorld(sole.clone()).setY(bone.localToWorld(sole.clone()).y - height)), i / 60);
   }
-  model.pose({ ...stride, phase: 0, effort: 0 });
-  model.pose({ ...stride, phase: 3, effort: 0 });
-  assert.equal(model.footfalls.length, 0);
+  return feet;
+}
+
+test("it steps round to turn about, and no foot that is down slides or leaves the ground", async () => {
+  const falls = [0, 0, 0, 0], last = [];
+  let least = 4, slid = 0, off = 0, frames = 0;
+  const feet = await walk(3, t => [0, 0, Math.min(Math.PI, 4.6 * Math.max(0, t - .2))], (feet, soles) => {
+    for (const foot of feet.footfalls) falls[foot]++;
+    least = Math.min(least, feet.feet.filter(({ down }) => down).length);
+    feet.feet.forEach(({ down }, i) => {
+      if (down && last[i]) { slid += Math.hypot(soles[i].x - last[i].x, soles[i].z - last[i].z); off = Math.max(off, frames > 60 ? Math.abs(soles[i].y) : 0); }
+      last[i] = down ? soles[i] : undefined;
+    });
+    frames++;
+  });
+  for (const each of falls) assert.ok(each >= 2 && each <= 6, falls.join());
+  assert.ok(least >= 1 && slid < .20 && off < .025, `${least} ${slid} ${off}`);
+  // It ends up standing square.
+  for (const foot of feet.feet) assert.ok(foot.down && Math.abs(foot.yaw) < .23);
+});
+
+test("its feet keep to the ground at a walk and a trot, and each is heard once in a stride", async () => {
+  for (const [pace, most] of [[1, .06], [3, .25]]) {
+    const last = [], falls = [0, 0, 0, 0];
+    let slid = 0, seen = 0;
+    const feet = await walk(4, t => [0, -pace * t, 0], (feet, soles, t) => {
+      if (t < 1) return;
+      for (const foot of feet.footfalls) falls[foot]++;
+      feet.feet.forEach(({ down }, i) => {
+        if (down && last[i]) { slid += Math.hypot(soles[i].x - last[i].x, soles[i].z - last[i].z) * 60; seen++; }
+        last[i] = down ? soles[i] : undefined;
+      });
+    });
+    assert.ok(slid / seen < most * pace, `${pace}: ${slid / seen}`);
+    assert.ok(Math.max(...falls) - Math.min(...falls) <= 1 && falls[0] >= 6, falls.join());
+    assert.ok(feet.speed > .9 * pace);
+  }
 });
