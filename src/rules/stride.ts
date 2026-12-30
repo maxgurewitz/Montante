@@ -18,13 +18,13 @@ import { keepStance, poseSwordsman, supportPalm } from "../swordsmanPose";
 import { inputOf } from "./input";
 import { approachPickup, waitingForLift } from "./gifts";
 import { turnToHound } from "./hounds";
-import { beginBladePass, recoveryExitPhase, slamCutLead, spinLock, startRedirect, stopWhirl, updateAttackTiming } from "./moves";
+import { beginBladePass, duelling, recoveryExitPhase, slamCutLead, spinLock, startRedirect, stopWhirl, updateAttackTiming } from "./moves";
 import { pistolStats } from "../wheellock";
 import { stepsPlanted, stepsTouchdown } from "../stumble";
 import { heavyDistance } from "../heavyAttack";
 import { advanceWhirl, dizzyDistance, whirlFinished, whirlPass, whirlWeight, whirlwindBladeScale } from "../whirlwind";
 import { beatCorrection, beginPivot, beginSteps, passDistance, timeFootfall, updatePivot } from "../slashSteps";
-import { advanceWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled, wheelChained } from "../wheelingStroke";
+import { advanceWheel, chainWheel, wheelHandWeight, wheelPassing, wheelStepHeading, wheelTurnSettled, wheelChained } from "../wheelingStroke";
 import { supportLoad } from "../pivotSteps";
 import { advanceRedirect, catchArc, redirectCanReturn, redirectTurnsBody, strikeTurn } from "../swingRedirect";
 import { advanceArc, arcLandingReach, arcPhase, arcRemaining, steerGlide } from "../leapArc";
@@ -295,6 +295,7 @@ function leaveSlam(f: Entity, attackDt: number) {
 function wheelOn(f: Entity, dt: number, attackDt: number) {
   const { steps } = Footwork, { root, feet } = rigOf(f), speed = Stepping.speed[f], pass = Wheeling.pass[f];
   let previous = Swinging.phase[f];
+  if (Wheeling.queued.of(f) === "chained") chainWheel(Wheeling, f, duelling(f, Wheeling.inputHeading[f]));
   advanceWheel(Wheeling, f, attackDt, Sword.carry[f], Sword.brace[f], steps.pivotWeight[f] * (2 * supportLoad(steps.pivotFeet, f) - 1));
   if (Wheeling.pass[f] !== pass) {
     finishWounds(f, 0, true);

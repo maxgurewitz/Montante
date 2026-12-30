@@ -23,7 +23,7 @@ function gap(a, b, c, d) {
 function play({ fixture = "chained-cuts", cuts = 7, at = () => .5, heading = () => 0, x = 0, z = 0, lead = 0 } = {}) {
   const game = new r.Game().enter();
   r.setInputs([r.idle()]);
-  r.layRun({ seed: 7, players: 1, fixture, study: { alone: true } });
+  r.layRun({ seed: 7, players: 1, fixture, study: { alone: true, ...fixture === "chained-cuts" && { chain: "always" } } });
   const step = (acts = [], moving = false) => { game.enter(); r.advance([{ ...r.idle(), x: moving ? x : 0, z: moving ? z : 0, acts }]); game.enter(); };
   step([{ k: "begin" }]);
   const f = r.fighterAt(0), passes = [], ticks = [];
@@ -95,6 +95,52 @@ test("standing chained cuts walk forward on planted boots", () => {
     last = t;
   }
   assert.ok(crossings >= 6, "one step for each cut");
+});
+
+test("the edge is fastest at the front, and sweeps right across it", () => {
+  const { ticks } = play({ cuts: 7 });
+  for (let pass = 0; pass < 7; pass++) {
+    const own = ticks.filter(t => t.pass === pass && t.swinging), speed = [];
+    for (let i = 1; i < own.length; i++) speed.push([own[i].phase, own[i].tip.distanceTo(own[i - 1].tip) * 60]);
+    const mean = (from, to) => { const v = speed.filter(([p]) => p >= from && p < to).map(([, v]) => v); return v.reduce((a, b) => a + b, 0) / v.length; };
+    assert.ok(mean(.45, .62) > 32, `cut ${pass + 1} hits at ${mean(.45, .62).toFixed(0)} m/s`);
+    assert.ok(mean(.45, .62) > 1.4 * mean(.1, .35), `cut ${pass + 1} builds speed`);
+    const bearings = own.filter(t => t.phase > .4 && t.phase < .8).map(t => Math.atan2(t.tip.x, -t.tip.z));
+    assert.ok(Math.max(...bearings) > .8 && Math.min(...bearings) < -.8, `cut ${pass + 1} crosses the front`);
+  }
+});
+
+// The fixture as it is played, against foes who are held where we put them.
+function duel(foesAt, { cuts = 6, sprint = false } = {}) {
+  const game = new r.Game().enter();
+  r.setInputs([r.idle()]);
+  r.layRun({ seed: 7, players: 1, fixture: "chained-cuts", study: { alone: true } });
+  const f = r.fighterAt(0), attacks = [];
+  let foes = [], pass = -1;
+  const step = (acts = []) => {
+    foes.forEach((e, i) => { const [x, z] = foesAt(attacks.length)[i]; Position.x[e] = Position.x[f] + x; Position.z[e] = Position.z[f] + z; r.Health.left[e] = 900; });
+    game.enter(); r.advance([{ ...r.idle(), z: sprint ? -1 : 0, acts }]); game.enter();
+  };
+  step([{ k: "begin" }]);
+  for (let i = 0; i < 40; i++) step();
+  r.setYaw(f, 0);
+  for (const e of r.living.enemies.list()) r.destroy(e);
+  foes = foesAt(0).map(([x, z]) => r.addEnemy(0, Position.x[f] + x, Position.z[f] + z));
+  step([{ k: "strike", heading: 0 }]);
+  for (let t = 0; t < 700 && Swinging.has(f); t++) {
+    if (Wheeling.pass[f] !== pass) { pass = Wheeling.pass[f]; attacks.push(Wheeling.attack.of(f)); }
+    const press = Swinging.phase[f] > .4 && Wheeling.queued.of(f) === undefined && attacks.length < cuts;
+    step(press ? [{ k: "strike", heading: 0 }] : []);
+  }
+  return attacks.map(a => a === "chained");
+}
+const far = [9, 0];
+test("in play the rule waits for the third cut in a row at a lone enemy in front", () => {
+  assert.deepEqual(duel(() => [[0, -2.4]]), [false, false, true, true, true, true]);
+  assert.ok(!duel(() => [[0, -2.4], [2.4, 0]]).some(Boolean), "not with another at his side");
+  assert.ok(!duel(() => [[0, 2.4]]).some(Boolean), "not with the only one behind him");
+  assert.ok(!duel(() => [far]).some(Boolean), "not at thin air");
+  assert.deepEqual(duel(n => [[0, -2.4], n >= 4 ? [2.4, 0] : far]), [false, false, true, true, false, false], "wide cuts again when another closes in");
 });
 
 test("a strike behind leaves the chain, and other scenes keep their own cuts", () => {
