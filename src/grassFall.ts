@@ -1,10 +1,8 @@
 import { type InstancedBufferAttribute, MathUtils } from "three";
 
-// How blades go down. Without this they are flat in the picture after the one
-// where something touched them. With it each goes from where it is seen to be to
-// its new place. Under something heavy the blades close by go first and the
-// others follow as the shock reaches them, and all go a little too far.
-export const grassFall = { on: false };
+// How blades go down. Each goes from where it is seen to be to its new place.
+// Under something heavy the blades close by go first and the others follow as
+// the shock reaches them, and all go a little too far.
 
 // `rate` is how fast, and `sway` how much they swing about their new place.
 // Long stalks take their time, and short stiff blades snap down.
@@ -27,11 +25,8 @@ export function bentNow(track: InstancedBufferAttribute, fall: InstancedBufferAt
 // Call this before the track is set. `far` is how far it stands from the blow,
 // under which the first of them give way at once.
 export function letFall(track: InstancedBufferAttribute, fall: InstancedBufferAttribute, k: number, now: number, give: Give, shock = 0, far = 0, phase = 0) {
-  if (grassFall.on) {
-    const [x, z] = bentNow(track, fall, k, now, give);
-    fall.setXYZW(k, x, z, now + (shock ? Math.max(0, far - .2) / (4 + 8 * shock) * (1 + .15 * Math.sin(phase)) : 0), shock);
-  } else if (fall.getZ(k)) fall.setXYZW(k, 0, 0, 0, 0);
-  else return;
+  const [x, z] = bentNow(track, fall, k, now, give);
+  fall.setXYZW(k, x, z, now + (shock ? Math.max(0, far - .2) / (4 + 8 * shock) * (1 + .15 * Math.sin(phase)) : 0), shock);
   fall.needsUpdate = true;
 }
 

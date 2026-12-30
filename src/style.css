@@ -644,8 +644,6 @@ small {
 #winter-tools #season-music small:empty { display:none; }
 #winter-tools #season-music button[aria-pressed=true] { background:#8a5f2f; border-color:#ffdea2; }
 #winter-tools #theme-position { width:11rem; }
-#game:not([data-grass]) .for-grass { display:none !important; }
-#game[data-grass] #winter-tools > :is(label:has(#season-moment), #season-turn, #frame-cost, #frame-costs) { display:none; }
 #game[data-music] #winter-tools > :not(#season-music, .for-music) { display:none; }
 #game:is([data-winter], [data-fight]) .wave { visibility:hidden; }
 #fight-tools button { min-width:0; }
