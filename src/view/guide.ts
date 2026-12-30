@@ -109,7 +109,7 @@ export class Guide {
     const listening = !company.gathering && !Downed.has(me) && !(mate && Downed.has(mate.f));
     dialogue.remind(this.company(me, mate?.f, company));
     if (Runner.velocity.at(me).lengthSq() > .5 && !collecting && !Leaping.has(me) && !Staggered.has(me) && !Knocked.has(me)) tutorial.moved();
-    dialogue.setTutorialPrompt(listening && Wave.has(arena) ? tutorial.prompt(touch(), Lift.has(visit) && liftSelectable(Lift, visit)) : undefined);
+    dialogue.setTutorialPrompt(listening && !collecting && Wave.has(arena) ? tutorial.prompt(touch(), Lift.has(visit) && liftSelectable(Lift, visit)) : undefined);
     // The partner's fairy speaks to somebody who has none in the fight.
     dialogue.update(dt, (isHere(me) || !mate ? view : mate.view).fairy.root, camera, canvas.clientWidth, canvas.clientHeight,
       !tutorial.enabled && !!lift.keeper?.fairySpeaking && !collecting);

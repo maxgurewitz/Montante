@@ -219,9 +219,9 @@ export const BombCast = component("BombCast", group({ elapsed: num(), windup: nu
 // The hound that answers to the collar. Nobody can hurt it, so it has no health
 // and is no entity of its own.
 export const Hound = component("Hound", group({
-  at: vec3(), velocity: vec2(), yaw: num(), state: name("heel", "hunt", "leap"),
-  // How far a leap has come, at whom, and whether the jaws have shut.
-  age: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
+  at: vec3(), velocity: vec2(), yaw: num(), state: name("heel", "hunt", "leap", "come", "leave"),
+  // How far a leap has come, or how long it has been on its way or waiting, at whom, and whether the jaws have shut.
+  age: num(), waited: num(), prey: entity(), bitten: flag(), readyAt: num(-Infinity),
 }), fighters);
 // The pistol in the hand, from the press that starts it to the belt again.
 export const Drawing = component("Drawing", group({

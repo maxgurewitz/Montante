@@ -88,6 +88,8 @@ export class HoundModel {
   // The skin and the collar, for the shadows.
   readonly bones: { node: T.Object3D }[] = [];
   readonly mesh: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
+  // Around its neck, once somebody has put it on.
+  readonly collar = new T.Group();
   private readonly rig = new T.Group();
   private readonly joints: T.Object3D[] = [];
   private readonly toRest: T.Matrix4[] = [];
@@ -118,7 +120,7 @@ export class HoundModel {
       this.joints.push(joint);
       this.toRest.push(new T.Matrix4().makeTranslation(-place[0], -place[1], -place[2]));
     }
-    const collar = new T.Group();
+    const { collar } = this;
     collar.add(band(.0690, .0215, 1.24).mesh("Hound collar"));
     collar.position.set(0, .322, -.270).sub(at.neck);
     collar.rotation.x = -.74;
@@ -131,6 +133,7 @@ export class HoundModel {
     this.joint("head").scale.setScalar(1.09);
     this.eyes = new ChimeraEyes(skull, this.mesh, houndEye);
   }
+  get head(): T.Object3D { return this.joint("head"); }
   private joint(name: BoneName) { return this.joints[boneIndex[name]]; }
 
   // It keeps an eye on somebody.

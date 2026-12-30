@@ -4,8 +4,8 @@ import type { Entity } from "../rules/ecs";
 import { houndStats } from "../rules/hounds";
 import { liftSelectable } from "../keeperVisit";
 import { chimeraLives } from "../rules/chimera";
-import { healthOf, liftOf } from "../rules/fighter";
-import { arena, chimera, Downed, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
+import { healthOf, liftOf, owns } from "../rules/fighter";
+import { arena, chimera, Downed, GiftWalk, Hound, Lift, living, PartOf, Position, Run, Runner, Wave } from "../rules/schema";
 import { groundY } from "../world";
 import { behind, type Moment } from "./fighterView";
 import { HoundMood, type HoundScene } from "./houndMood";
@@ -46,7 +46,7 @@ function sceneOf(f: Entity, speed: number, wet: boolean): HoundScene {
   return {
     state: Hound.state.of(f), speed, wet, apart: Math.hypot(master.x - at.x, master.z - at.z), pace: Runner.velocity.at(f).length(),
     health: healthOf(f), downed: Downed.has(f), over: stage === "falling", danger: near && stage === "playing",
-    won: !foes && !Wave.queued[arena], gifts: Lift.has(lift) && liftSelectable(Lift, lift),
+    won: !foes && !Wave.queued[arena], collaring: GiftWalk.has(f) && GiftWalk.gift.of(f) === "dog-collar", gifts: Lift.has(lift) && liftSelectable(Lift, lift),
   };
 }
 
@@ -68,6 +68,7 @@ export class HoundView {
   draw(f: Entity, track: HoundTrack, moment: Moment, time: number) {
     const { root } = this, { dt } = moment, state = Hound.state.of(f);
     if (!track.posed) track.take(f);
+    this.model.collar.visible = owns(f, "dog-collar");
     track.place(root, moment.between);
     const speed = Hound.velocity.at(f).length(), leaping = state === "leap";
     this.effort = damp(this.effort, leaping ? 0 : Math.min(1, speed / houndStats.speed), 12, dt);
@@ -77,9 +78,10 @@ export class HoundView {
     this.phase += dt * steps * 2 * Math.PI;
     this.reach = steps ? Math.min(.215, speed * .5 / steps / houndSize) : 0;
     const { mood } = this, wet = !leaping && !!this.stage.ponds?.wet(root.position.x, root.position.z);
-    if (dt) mood.update(dt, sceneOf(f, speed, wet));
+    const scene = sceneOf(f, speed, wet);
+    if (dt) mood.update(dt, scene);
     if (!mood.rest) mood.roused();
-    this.sit = damp(this.sit, mood.rest > 1.1 ? 1 : 0, mood.rest ? 5 : 14, dt);
+    this.sit = damp(this.sit, mood.rest > (scene.collaring ? .05 : 1.1) ? 1 : 0, mood.rest ? 5 : 14, dt);
     this.crouch = damp(this.crouch, state === "hunt" && speed < 1.2 ? 1 : 0, 14, dt);
     const leap = leaping ? Math.min(1, Math.max(0, Hound.age[f] + behind(moment)) / houndStats.leapSeconds) : -1;
     this.model.pose({ phase: this.phase, effort: this.effort, reach: this.reach, leap, sit: this.sit, crouch: this.crouch, time, mood: mood.pose });

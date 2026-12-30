@@ -76,16 +76,48 @@ test("it bites both bosses once they have made their entrance", () => {
   }
 });
 
-test("its fixture has the keeper offer the collar alone, and the dog comes once it is taken", () => {
+const take = { k: "take", gift: "dog-collar" };
+const act = (...acts) => r.advance([{ ...r.idle(), acts }]);
+function reachForCollar() {
   lay({ fixture: "dog-collar", gifts: undefined });
   const f = r.fighterAt(0), lift = r.liftOf(f);
   assert.ok(r.Lift.has(lift) && !r.Hound.has(f));
   assert.deepEqual([r.Lift.offers.count[lift], r.Lift.offers.gift.of(lift * r.Lift.offers.room)], [1, "dog-collar"]);
-  for (let i = 0; i < 40 * 60 && r.Lift.has(lift); i++)
-    r.advance([{ ...r.idle(), acts: r.liftSelectable?.(r.Lift, lift) ?? i > 600 ? [{ k: "take", gift: "dog-collar" }] : [] }]);
-  assert.ok(r.owns(f, "dog-collar") && r.Hound.has(f));
+  for (let i = 0; i < 30 * 60 && !r.GiftWalk.has(f); i++) act(take);
+  for (let i = 0; i < 10 * 60 && !r.Hound.has(f); i++) act();
+  assert.equal(r.Hound.state.of(f), "come");
+  assert.ok(near(f) > 8 && !r.owns(f, "dog-collar"));
+  return { f, lift };
+}
+
+test("its fixture has the keeper offer the collar, and the dog comes, sits and has it put on", () => {
+  const { f, lift } = reachForCollar();
+  let seated = 0, claimed = 0;
+  for (let i = 0; i < 12 * 60 && r.GiftWalk.has(f); i++) {
+    act();
+    if (r.Hound.waited[f] > .4) seated ||= r.now;
+    if (r.owns(f, "dog-collar")) claimed ||= r.now;
+  }
+  // Nobody fastens a collar on a dog that isn't there yet.
+  assert.ok(seated && claimed > seated + 1);
+  assert.ok(near(f) > .8 && near(f) < 1.4);
+  assert.ok(Math.abs(Math.atan2(r.Hound.at.x[f] - r.Position.x[f], r.Hound.at.z[f] - r.Position.z[f]) - Math.atan2(-Math.sin(r.Facing.yaw[f]), -Math.cos(r.Facing.yaw[f]))) < .25);
+  assert.equal(r.Hound.state.of(f), "heel");
+  tick(12);
   assert.ok(!r.Lift.has(lift));
-  tick(8);
   assert.equal(r.Wave.number[r.arena], 3);
   assert.ok(r.living.enemies.count > 0);
+});
+
+test("the dog runs off again if its fighter turns away with the collar, and comes back for it", () => {
+  const { f } = reachForCollar();
+  tick(1.5);
+  r.cancelPickup(f);
+  tick(.1);
+  assert.equal(r.Hound.state.of(f), "leave");
+  tick(6);
+  assert.ok(!r.Hound.has(f) && !r.owns(f, "dog-collar"));
+  act(take);
+  tick(14);
+  assert.ok(r.owns(f, "dog-collar") && r.Hound.has(f));
 });

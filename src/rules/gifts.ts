@@ -2,7 +2,7 @@ import { Line3, MathUtils, Vector3 } from "three";
 import { vitalityPerKill, vitalityReturned } from "../bloodReturn";
 import { beginRefill, creditRefill, refillLevel, refillPhase } from "../fairyRefill";
 import { pointStandZ } from "../greatsword";
-import { advanceLift, claimGift, drawGifts, fittingTimes, type GiftId, giftMark, giftStand, holdingOpeningShot, layGifts,
+import { advanceLift, claimGift, collaring, drawGifts, fittingTimes, type GiftId, giftMark, giftStand, holdingOpeningShot, layGifts,
   liftFinished, liftOpening, liftRadius, liftSelectable, offerOf, openingDistance } from "../keeperVisit";
 import { sprintSpeed } from "../motion";
 import { Navigation } from "../navigation";
@@ -11,7 +11,7 @@ import type { Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, healthOf, isHere, isStanding, liftOf, mateOf, maxHealth, owns, rigOf } from "./fighter";
 import { face, heading, turnTo } from "./footing";
-import { callHound } from "./hounds";
+import { callHound, collarSpot, fetchHound, houndWaits } from "./hounds";
 import { cameraOf, inputOf, viewOf } from "./input";
 import { type Country, land } from "./land";
 import { giveLuck, roll } from "./luck";
@@ -176,6 +176,7 @@ function wayTo(f: Entity, goal: Vector3) {
   return route.way.direction(Position.x[f], Position.z[f], goal.x, goal.z);
 }
 
+const beside = new Vector3();
 // Walks the fighter up to the cloth and puts the gift on them. The screen poses
 // their hands from the time since they got there.
 export function approachPickup(f: Entity, dt: number) {
@@ -188,10 +189,16 @@ export function approachPickup(f: Entity, dt: number) {
     return;
   }
   motion.set(0, 0);
-  const toward = heading(mark.x - at.x, mark.z - at.z);
-  face(f, toward, 1 - Math.exp(-dt * 14));
+  // The collar isn't for them. They turn to whoever it is for.
+  const forDog = gift === "dog-collar", turned = forDog && GiftWalk.elapsed[f] >= collaring.lifted;
+  if (turned) collarSpot(f, beside); else beside.copy(mark);
+  const toward = heading(beside.x - at.x, beside.z - at.z);
+  face(f, toward, 1 - Math.exp(-dt * (turned ? 6 : 14)));
   if (Math.abs(turnTo(Facing.yaw[f], toward)) > .19) return;
-  GiftWalk.elapsed[f] = Math.max(0, GiftWalk.elapsed[f]) + dt;
+  if (forDog && GiftWalk.elapsed[f] >= collaring.awaited && !houndWaits(f)) return;
+  const before = GiftWalk.elapsed[f];
+  GiftWalk.elapsed[f] = Math.max(0, before) + dt;
+  if (forDog && before < collaring.called && GiftWalk.elapsed[f] >= collaring.called) fetchHound(f);
   const { claimAt, doneAt } = fittingTimes[gift];
   if (!GiftWalk.claimed[f] && GiftWalk.elapsed[f] >= claimAt) {
     if (!claimGift(Lift, lift, gift)) { cancelPickup(f); return; }

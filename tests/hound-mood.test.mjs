@@ -11,7 +11,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false };
+const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false };
 function dog() {
   const heard = [], acts = [];
   let seed = 7, time = 0, before;
@@ -75,6 +75,17 @@ test("it shakes itself dry once, pants after a run, and drops everything to foll
   it.live(1, { speed: 2 });
   assert.equal(it.mood.pose.act, undefined);
   assert.equal(it.heard.slice(heard).filter(h => h.noise === "yawn").length, 0);
+});
+
+test("it looks at its collar, holds still for it and only then jumps for joy", () => {
+  const it = dog();
+  it.live(4, { state: "come", collaring: true });
+  assert.deepEqual(it.acts, ["tilt"]);
+  it.live(1.3, { collaring: true });
+  assert.deepEqual(it.acts, ["tilt"]);
+  assert.ok(it.mood.pose.joy > .9);
+  it.live(1, {});
+  assert.equal(it.acts.at(-1), "bow");
 });
 
 test("every noise is short, clean and as loud as the others", () => {
