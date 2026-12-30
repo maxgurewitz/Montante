@@ -34,6 +34,17 @@ function half(side: number, back: boolean, u: number, v: number) {
   return vector(x, y, -.026 - sideDepth * front - (projection - sideDepth) * crest ** 1.15);
 }
 
+// How far forward the breastplate stands there.
+export function breastAt(x: number, y: number) {
+  let u = .5, v = .7;
+  for (let i = 0; i < 12; i++) {
+    const { x: across, y: up } = half(1, false, u, v);
+    v = clamp(v + (y - up) / .41, .01, 1);
+    u = clamp(u + (Math.abs(x) - across) / .30, 0, 1);
+  }
+  return half(1, false, u, v).z;
+}
+
 // Flares over the hips, dipping to a point between the thighs.
 function hem(angle: number) {
   const sin = Math.sin(angle), cos = Math.cos(angle), crest = 1 - Math.abs(sin);

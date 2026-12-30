@@ -34,11 +34,13 @@ const hair: Dye = (color, metal, rough) => (color.g > color.r ? brown : blond)(c
 const wool: Dye = color => { const shade = light(color); color.setRGB(.37, .335, .27).multiplyScalar(.40 + Math.min(1.05, 11 * shade)); };
 const plate = tone(0x9a6a3c, 2.1), velvet = tone(0x2c5238, 7), cloth = tone(0x3a4a30, 3.2), linen = tone(0xd8bd88, .80);
 const leather = tone(0x5a3f35, .62);
+// The lining of the riding cape is crimson on the first, and amber like the second one's fairy.
+const satin = tone(0xc27a18, 2.3);
 // The outfit tells its materials apart by their finish, and so does this.
 const outfit: Dye = (color, metal, rough) => {
   // The braid stays gold.
   if (metal > .1) { if (rough !== braid.rough) plate(color, metal, rough); return; }
-  (rough > .985 ? linen : rough > .955 ? velvet : rough > .92 ? cloth : leather)(color, metal, rough);
+  (rough > .985 ? linen : rough > .955 ? velvet : rough > .92 ? cloth : rough < .4 ? satin : leather)(color, metal, rough);
 };
 
 const dyes: Record<string, Dye> = {
@@ -84,6 +86,9 @@ export function dress(fighter: Figure, livery: Livery) {
     if (dye) recolor(node.children[0], dye);
   }
   for (const steel of fighter.outfit?.plates ?? []) recolor(steel, outfit);
+}
+export function dressCape(parts: readonly T.Mesh[], livery: Livery) {
+  if (livery === "bone") for (const part of parts) recolor(part, outfit);
 }
 // The Feather cloak hides the woolen one, so it has to be as pale.
 export function bleach(cloak: T.Mesh) { recolor(cloak, wool); }

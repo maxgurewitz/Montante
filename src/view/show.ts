@@ -75,9 +75,12 @@ export class Show implements Screen {
   }
   prepareSecond() {
     if (this.views.length < 2) this.views.push(new FighterView(this.stage, 1));
+    this.ride(this.views[0].riding);
     this.lifts.prepareGhost();
     return this.views[1];
   }
+  // Everyone rides with the short cape, or nobody does.
+  ride(on: boolean) { for (const view of this.views) view.riding = on; }
   // This player's own fighter, once the game has them.
   get me(): Entity | undefined { return this.present(this.seat); }
   get mine() { return this.views[this.seat]; }

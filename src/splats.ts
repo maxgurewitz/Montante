@@ -194,7 +194,7 @@ varying float centerDepth;
 attribute vec2 clothFootprint;
 flat varying vec2 clothUVStep;
 #endif
-#if defined(REWARD_SURFACE) || defined(KEEPER_CLOTH)
+#if defined(REWARD_SURFACE) || defined(KEEPER_CLOTH) || defined(CHARTED_CLOTH)
 attribute vec3 rewardChart;
 #endif
 vec3 rotateBy(vec4 q, vec3 v) {
@@ -287,6 +287,10 @@ mat4 clothFrame(vec3 p){
     const int cols=8, rows=5;
     vec2 chart=clamp(rewardChart.xy,0.,1.);
     float freedom=smoothstep(.02,.30,chart.y);
+  #elif defined(CHARTED_CLOTH)
+    const int cols=5, rows=8;
+    vec2 chart=rewardChart.xy;
+    float freedom=smoothstep(.01,.12,chart.y);
   #else
     const int cols=5, rows=8;
     float t=clamp((.018-p.y)/1.14,0.,1.);
@@ -1270,6 +1274,10 @@ void main() {
       if (rr > 1.06) discard;
       opacity = 1.;
     }
+  #elif defined(CHARTED_CLOTH)
+    // Nor should the hollows of a cape's folds show the ground.
+    if (rr > 1.06) discard;
+    opacity = 1.;
   #endif
 
   float surfaceOffset = sqrt(max(0., 1. - rr) / dd);
@@ -1384,7 +1392,7 @@ void main() {
     // leather. Project in the moving bone's own frame, across patch seams.
     if(metal==0.){
       bool trousers=roughness>.92;
-      bool velvet=roughness>.955,linen=roughness>.985;
+      bool velvet=roughness>.955,linen=roughness>.985,satin=roughness<.4;
       vec2 grain=vec2(surface.x+.71*surface.z,surface.y+.46*surface.z);
       vec2 uv=1.-abs(mod(grain*(trousers ? 5.4 : 5.9),2.)-1.);
       vec2 cell=vec2(trousers ? 0. : 2.,0.);
@@ -1404,6 +1412,12 @@ void main() {
         float pile=turned*turned*(.55+.45*turned);
         lit=baseColor*illumination*(.62+.35*pores+.25*marbling)
           +illumination*vec3(.052,.053,.062)*pile*(1.+.8*pores);
+      }else if(satin){
+        // Long threads lie side by side and throw a broad, soft gleam.
+        vec3 halfway=normalize(viewDirection+key);
+        float gleam=pow(max(0.,abs(dot(normalWorld,halfway))),9.),turned=1.-abs(dot(normalWorld,viewDirection));
+        lit=baseColor*illumination*(.78+.10*marbling+.45*turned)
+          +(baseColor*.75+vec3(.030,.022,.026))*gleam*(.34*fillLight+.55*directLight*cloud);
       }else if(trousers){
         float grazing=pow(1.-abs(dot(normalWorld,viewDirection)),3.);
         // Diffuse sky light through warm fibers without losing the tan in shade.
