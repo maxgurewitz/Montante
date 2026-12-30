@@ -100,7 +100,7 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 
 | Song | Guests |
 | --- | --- |
-| *A Hundred Feet* | Xylophone, wood clicks and a ratchet |
+| *A Hundred Feet* | Xylophone |
 | *The Lone Sleigh* | Real sleigh bells |
 | *Ghost Mazurka* | An upright piano, a little out of tune |
 | *After You* | Tambourine and ratchet |
@@ -111,7 +111,7 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 
 ## Voices
 
-[sung.py](sung.py) gives eight songs voices, on trial with either set of instruments where there are two. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
+[sung.py](sung.py) gives seven songs voices, on trial with either set of instruments where there are two. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
 
 | Song | Who sings | Dialect |
 | --- | --- | --- |
@@ -122,7 +122,8 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 | *Village Wedding* | The women of the village, and men who agree | `village`: bright and open |
 | *The Flood* | Everyone, from the lowest voice up | `water`: nothing that stops the breath |
 | *Dumka* | A few old men, silent during the dance | `steppe`: dark and soft |
-| *A Hundred Feet* | Nobody. Mouths whisper without pitch, one more for each time it divides | *ts*, *k*, *t*, *ch* and *sh* |
+
+The Centipede has neither voices nor clicks in its music, because the boss makes those sounds itself.
 
 [choir.py](choir.py) does the singing, in no language. As with the fairy’s speech, words are invented and keep their pronunciation. A tune needs only notes:
 

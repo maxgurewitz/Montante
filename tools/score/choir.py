@@ -238,23 +238,9 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng, swell=0.
     return lead, y + noise[:, None] * [np.cos(side), np.sin(side)]
 
 
-# The sounds of a whisper: a hard edge, then breath through a half open mouth.
-whispered = {"ts": (4200, 11000, 0.075, 0.0), "t": (3400, 9500, 0.022, 0.04), "k": (1500, 4300, 0.026, 0.06), "sh": (2100, 6200, 0.1, 0.0), "ch": (2300, 6800, 0.055, 0.0)}
-
-
-def hiss(sound, rng):
-    low, high, long, open_ = whispered[sound]
-    t = np.arange(int(0.2 * SR)) / SR - 0.03
-    y = breath(t, (low, high, 1.0), -0.004, long, rng)
-    if open_:
-        for hz, loud in ((rng.uniform(550, 750), 0.12), (rng.uniform(1500, 2100), 0.3), (2700, 0.22)):
-            y += breath(t, (hz * 0.88, hz * 1.13, loud), long * 0.6, long + open_, rng)
-    return y
-
-
 class Choir:
-    def __init__(self, dialect=None, seed=1, level=0, swell=0.12):
-        self.dialect, self.seed, self.level, self.swell, self.verses, self.whispers = dialect, seed, level, swell, [], []
+    def __init__(self, dialect, seed=1, level=0, swell=0.12):
+        self.dialect, self.seed, self.level, self.swell, self.verses = dialect, seed, level, swell, []
 
     # Every part sings the same words at the same time. `unsung` syllables were
     # still to come when something stopped them.
@@ -266,12 +252,6 @@ class Choir:
         assert len(starts) == 1, (bar, starts)
         words = sentence(self.dialect, text, (count := counts.pop()) + unsung)[:count]
         self.verses.append((words, verse))
-        return self
-
-    # Breath alone, from one mouth close by. `hits` are (eighth, sound), and
-    # `side` runs from -1 at the left to 1.
-    def whisper(self, bar, hits, power, side=0):
-        self.whispers.extend((bar * 6 + t, sound, power, side) for t, sound in hits)
         return self
 
     def words(self):
@@ -297,9 +277,4 @@ class Choir:
                         at = int((clock[i] - lead + 0.34) * SR)
                         y = y[: length - at]
                         out[at : at + len(y)] += y * sides * n.power * 10 ** ((db + self.level) / 20) / desks**0.5
-        for i, (at, sound, power, side) in enumerate(self.whispers):
-            y = hiss(sound, seeded(self.seed, "whisper", i)) * power * 10 ** (self.level / 20)
-            start = int((seconds(at) + 0.34 - 0.03) * SR)
-            angle = np.pi / 4 * (1 + side)
-            out[start : start + len(y)] += y[:, None] * [np.cos(angle), np.sin(angle)] * 2**0.5
         return out

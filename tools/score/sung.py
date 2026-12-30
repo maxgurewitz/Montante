@@ -1,4 +1,4 @@
-"""The Ford · voices. Choirs for eight of the songs, on trial with either set of instruments."""
+"""The Ford · voices. Choirs for seven of the songs, on trial with either set of instruments."""
 
 import copy
 import sys
@@ -172,42 +172,9 @@ def dumka(piece):
     return p
 
 
-# No song, only mouths. There is one of them, and then there are more.
-def oberek(piece):
-    p = copy.deepcopy(piece)
-    c = p.choir = Choir(seed=71, level=3)
-    sounds = "ts k t k ts t k ch".split()
-    sides = [-.8, .8, -.4, .5, -.95, .95, .2, -.15]
-
-    def crawl(mouth, bar, power):
-        first = (0, 1, .5, 2, 2.5, 1.5, 0, 1)[mouth]
-        c.whisper(bar, [(t, sounds[(mouth + k) % 8]) for k, t in enumerate(first + 1.5 * k for k in range(4)) if t < 6], power, sides[mouth])
-
-    for bar in (3, 7):
-        c.whisper(bar, [(4, "ts"), (4.5, "k"), (5, "ts"), (5.5, "k")], .9, -.8)
-    for bar in (11, 15):
-        c.whisper(bar, [(4, "ts"), (4.5, "k"), (5, "ts"), (5.5, "k")], .9, .8)
-    for bar in range(16, 24):
-        for mouth in range(bar - 15):
-            crawl(mouth, bar, .6)
-    # One of them talks in its sleep.
-    for bar, side in ((26, -.8), (30, .8), (46, -.8)):
-        c.whisper(bar, [(4, "sh"), (5, "ts"), (5.5, "k")], .4, side)
-    for bar in range(32, 35):
-        for mouth in range(8):
-            crawl(mouth, bar, .6)
-    # They all breathe in.
-    for k, side in enumerate((-.9, .9, -.3, .3)):
-        c.whisper(35, [(t + k * .1, "sh") for t in (0, 1.5, 3, 4.5)], .8, side)
-    for bar in range(36, 43):
-        for mouth in range(4):
-            crawl(mouth, bar, 1)
-    return p
-
-
 pieces = {}
 for name, sing, old, level in (("blizzard", blizzard, winter.blizzard, 1.1), ("polonaise", polonaise, bosses.polonaise, .5), ("mazurka", mazurka, winter.mazurka, 0),
-        ("goral", goral, bosses.goral, 0), ("wedding", wedding, spring.wedding, 0), ("oberek", oberek, bosses.oberek, 0), ("flood", flood, spring.flood, 0), ("dumka", dumka, autumn.dumka, 0)):
+        ("goral", goral, bosses.goral, 0), ("wedding", wedding, spring.wedding, 0), ("flood", flood, spring.flood, 0), ("dumka", dumka, autumn.dumka, 0)):
     # Some have no new instruments, so there is only one version.
     new = dress.pieces.get(name)
     pieces[name] = sing(new or old)

@@ -41,8 +41,6 @@ chairs = {
     "roll": ("VSCO 1 Percussion/varMetal/Cymbals/susp", 0.27, -3),
     # Guests, each for a song or two. See dress.py.
     "xy": ("Percussion/Xylo", 0.3, -2),
-    "wc": ("VSCO 1 Percussion/varWood", -0.35, -3),
-    "rt": ("Percussion", 0.42, -6),
     "rl": ("Percussion", 0.42, -6),
     "sb": ("Percussion", 0.35, -6),
     "tm": ("VSCO 1 Percussion/varWood", -0.4, -4),
@@ -61,7 +59,7 @@ chairs = {
 }
 # Which of the recordings in a folder of many things belong to the instrument.
 takes = {
-    "gd": "BDrumNewhit*.wav", "wc": "wood_click_f*.wav", "rt": "Ratchet1-Crank*.wav", "rl": "Ratchet1-Fast*.wav",
+    "gd": "BDrumNewhit*.wav", "rl": "Ratchet1-Fast*.wav",
     "sb": "Sleighbells_Hit*.wav", "tm": "tambourine_down*.wav", "tg": "Triangle3-Hit_v2*.wav", "go": "gong_hit_ff.wav",
     "sn": "Snare2-HitSN_v[57]_*.wav",
 }
