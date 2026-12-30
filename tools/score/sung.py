@@ -82,15 +82,18 @@ def polonaise(piece):
 # their last words are the ones they came in with.
 def mazurka(piece):
     p = copy.deepcopy(piece)
-    c = p.choir = Choir(hall, seed=47, level=1.5)
-    c.sing(8, "dance", .34, S="A4:2 A4:2 A4:2 | B4:5 - | Bb4:2 Bb4:2 Bb4:2 | C#5:4 -:2", A="F4:2 F4:2 F4:2 | F4:5 - | G4:2 G4:2 G4:2 | G4:4 -:2")
-    c.sing(12, "dance", .345, S="D5:2 D5:2 D5:2 | C#5:5 - | D5:2 A4:2 C#5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | F4:4 -:2")
+    c = p.choir = Choir(hall, seed=47, level=6)
+    c.sing(8, "dance", .44, S="A4:2 A4:2 A4:2 | B4:5 - | Bb4:2 Bb4:2 Bb4:2 | C#5:4 -:2", A="F4:2 F4:2 F4:2 | F4:5 - | G4:2 G4:2 G4:2 | G4:4 -:2")
+    c.sing(12, "dance", .48, S="D5:2 D5:2 D5:2 | C#5:5 - | D5:2 A4:2 C#5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | F4:4 -:2")
     # For eight bars they are alive, and the men are with them.
-    c.sing(16, "lamps", .46, S="D5:2 D5:2 Bb4:2 | C5:4 -:2 | Bb4:2 Bb4:2 Eb5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | F#4:4 -:2 | G4:2 G4:2 G4:2 | F#4:4 -:2",
-        T="D4:2 D4:2 D4:2 | A3:4 -:2 | Bb3:2 Bb3:2 Bb3:2 | A3:4 -:2", B="G3:2 G3:2 G3:2 | F#3:4 -:2 | Eb3:2 Eb3:2 Eb3:2 | D3:4 -:2")
-    c.sing(20, "lamps", .54, S="Eb5:2 Eb5:2 C5:2 | D5:4 -:2 | Bb4:2 C#5:2 Bb4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | F4:4 -:2 | E4:2 G4:2 G4:2 | E4:4 -:2",
-        T="C4:2 C4:2 C4:2 | Bb3:4 -:2 | Bb3:2 E4:2 E4:2 | C#4:4 -:2", B="C3:2 C3:2 C3:2 | Bb2:4 -:2 | E3:2 E3:2 E3:2 | A2:4 -:2")
-    c.sing(24, "dance", .32, S="Bb4:2 Bb4:2 Bb4:2 | A4:5 - | A4:2 A4:2 A4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | D4:4 -:2")
+    c.sing(16, "lamps", .66, S="D5:2 D5:2 Bb4:2 | C5:4 -:2 | Bb4:2 Bb4:2 Eb5:2 | D5:4 -:2", A="G4:2 G4:2 G4:2 | F#4:4 -:2 | G4:2 G4:2 G4:2 | F#4:4 -:2")
+    c.sing(16, "lamps", .52, T="D4:2 D4:2 D4:2 | A3:4 -:2 | Bb3:2 Bb3:2 Bb3:2 | A3:4 -:2", B="G3:2 G3:2 G3:2 | F#3:4 -:2 | Eb3:2 Eb3:2 Eb3:2 | D3:4 -:2")
+    c.sing(20, "lamps", .69, S="Eb5:2 Eb5:2 C5:2 | D5:4 -:2 | Bb4:2 C#5:2 Bb4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | F4:4 -:2 | E4:2 G4:2 G4:2 | E4:4 -:2")
+    c.sing(20, "lamps", .57, T="C4:2 C4:2 C4:2 | Bb3:4 -:2 | Bb3:2 E4:2 E4:2 | C#4:4 -:2", B="C3:2 C3:2 C3:2 | Bb2:4 -:2 | E3:2 E3:2 E3:2 | A2:4 -:2")
+    c.sing(24, "dance", .46, S="Bb4:2 Bb4:2 Bb4:2 | A4:5 - | A4:2 A4:2 A4:2 | A4:4 -:2", A="G4:2 G4:2 G4:2 | E4:5 - | F4:2 F4:2 E4:2 | D4:4 -:2")
+    # The violins shimmer on the very notes the women sing, and would hide them.
+    p.seat(8, 16, vn=-9, solo=-2, fl=-5, hn=-2, ob=-2)
+    p.seat(16, 24, vn=-2, fl=-3, cl=-3, hn=-2, v2=-2)
     return p
 
 
