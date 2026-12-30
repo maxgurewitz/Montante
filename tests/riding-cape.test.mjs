@@ -109,3 +109,59 @@ test("cuts to either side, a run and a sudden stop never throw it over his head 
   assert.ok(last.distanceTo(capeLine(1, 1)) < .35, "front corner is off by " + last.distanceTo(capeLine(1, 1)));
   figure.dispose();
 });
+
+// How many patches of the cloth show their lining where the velvet should be.
+const wrongPatches = (cape, node) => {
+  const rest = [], now = [], P = (list, i, j) => list[j * 5 + i];
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 5; i++) {
+    const p = capeLine(i / 4, j / 7);
+    rest.push(p); now.push(p.clone().applyMatrix4(cape.hang.bones[j * 5 + i]));
+  }
+  const facing = (list, i, j) => {
+    const a = P(list, i, j), b = P(list, i + 1, j), c = P(list, i, j + 1), d = P(list, i + 1, j + 1);
+    return d.clone().sub(a).cross(c.clone().sub(b)).normalize().dot(a.clone().add(b).add(c).add(d).setY(0).normalize());
+  };
+  let wrong = 0;
+  for (let j = 1; j < 7; j++) for (let i = 0; i < 4; i++) if (facing(now, i, j) * Math.sign(facing(rest, i, j)) < -.35) wrong++;
+  return wrong;
+};
+
+test("quick turns with the sword don't leave it inside out or upside down", () => {
+  const { figure, cape, node } = dressed(), at = new Vector3(), hem = new Vector3();
+  let time = 0, longest = 0, inside = 0;
+  for (let turn = 0; turn < 24; turn++) for (let i = 0; i < 24; i++) {
+    time += 1 / 60;
+    const side = turn % 3 ? 1 : -1, angle = [2.6, -3, 1.9, -2.2][turn % 4];
+    if (i < 6) figure.root.rotation.y += angle / 6;
+    figure.root.position.x += Math.sin(turn) * 5 / 60;
+    figure.animate(time, turn % 2, i / 24, side, 0);
+    figure.root.updateMatrixWorld(true);
+    inside = wrongPatches(cape, node) >= 6 ? inside + 1 : 0;
+    longest = Math.max(longest, inside);
+    at.copy(capeLine(.5, 2 / 7)).applyMatrix4(cape.hang.bones[12]);
+    hem.copy(capeLine(.5, 1)).applyMatrix4(cape.hang.bones[37]);
+    assert.ok(hem.y < at.y, "upside down in turn " + turn);
+  }
+  assert.ok(longest <= 8, `inside out for ${longest} frames`);
+  figure.dispose();
+});
+
+test("a cape that has turned inside out comes round again by itself", () => {
+  const { figure, cape, node } = dressed(), p = new Vector3();
+  let time = 0;
+  const frame = () => { time += 1 / 60; figure.animate(time, 0, -1, 1, 0); figure.root.updateMatrixWorld(true); };
+  for (let i = 0; i < 30; i++) frame();
+  // Pull the hem round to his other side, so that the lining is out.
+  const { pos, prev } = cape.hang.grid;
+  for (let j = 1; j < 8; j++) for (let i = 0; i < 5; i++) {
+    p.copy(capeLine((4 - i) / 4, j / 7)).applyMatrix4(node.matrixWorld);
+    pos[j * 5 + i].copy(p); prev[j * 5 + i].copy(p);
+  }
+  let frames = 0;
+  do { frame(); frames++; } while (wrongPatches(cape, node) && frames < 200);
+  assert.ok(frames < 40, `it took ${frames} frames`);
+  // And then it hangs freely again.
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(cape.hang.drawn, 0);
+  figure.dispose();
+});
