@@ -12,7 +12,7 @@ before(async () => {
 });
 after(() => server.close());
 
-const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false, petted: false };
+const peace = { state: "heel", speed: 0, apart: 1.5, pace: 0, health: 100, downed: false, over: false, danger: false, won: true, wet: false, gifts: false, collaring: false, petted: false, bitten: false };
 function dog() {
   const heard = [], acts = [];
   let seed = 7, time = 0, before;
@@ -31,12 +31,12 @@ function dog() {
   return { mood, heard, acts, live, said: noise => heard.filter(h => h.noise === noise).length };
 }
 
-test("it greets its fighter, keeps itself busy and then lies down with a groan", () => {
+test("it greets its fighter, keeps itself busy and then lies down with a grumble", () => {
   const it = dog();
   it.live(40, {});
   assert.equal(it.acts[0], "bow");
   assert.ok(new Set(it.acts).size >= 3, it.acts.join());
-  assert.ok(it.heard.some(h => h.noise === "groan" && h.time > 15 && h.time < 17));
+  assert.ok(it.heard.some(h => h.noise === "grumble" && h.time > 15 && h.time < 17));
   assert.ok(it.mood.pose.lie > .9);
   assert.equal(it.said("growl"), 0);
 });
@@ -96,7 +96,7 @@ test("nobody gets barked at for petting it", () => {
     it.heard.length = 0;
     it.live(1, { state: "pet", speed: 2 });
     it.live(60, { state: "pet", petted: true });
-    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["groan", "grumble"], act);
+    assert.deepEqual([...new Set(it.heard.map(h => h.noise))].sort(), ["grumble"], act);
     assert.ok(it.heard.length >= 10);
   }
 });
@@ -305,14 +305,31 @@ test("the second fighter's dog is blond, with the same white and the same nose",
   assert.ok(coat > 500 && kept > 50);
 });
 
-test("it boofs and grumbles more than it yaps and barks", () => {
+test("it boofs, talks and grumbles more than it yaps and barks", () => {
   const it = dog();
   for (let i = 0; i < 60; i++) {
     it.live(3, { danger: true, won: false });
     it.live(1.2, { state: "hunt", speed: 7, danger: true, won: false });
     if (i % 6 === 5) { it.live(8, {}); it.live(5, { speed: 6, pace: 6 }); }
   }
-  const low = it.said("boof") + it.said("grumble") + it.said("groan"), sharp = it.said("yap") + it.said("bark");
+  const low = it.said("boof") + it.said("grumble") + it.said("talk"), sharp = it.said("yap") + it.said("bark");
   assert.ok(sharp > 5 && low > 2 * sharp, `${low} low, ${sharp} sharp`);
-  assert.ok(it.said("growl") > 5 && it.said("groan") > 0);
+  assert.ok(it.said("growl") > 5 && it.said("talk") > sharp);
+});
+
+test("its tail tells how it feels", () => {
+  const it = dog(), wag = (seconds, scene) => { it.live(seconds, scene); return it.mood.pose.wag; };
+  const watch = { danger: true, won: false };
+  assert.ok(wag(3, watch) < .15, "stiff before a fight");
+  // Proud of a bite for a moment, even with others about.
+  assert.ok(wag(.5, { ...watch, bitten: true }) > .9);
+  assert.ok(wag(6, { ...watch, bitten: true }) < .2);
+  assert.ok(wag(1, { state: "pet", petted: true }) > .95);
+  assert.ok(wag(2, { downed: true }) < .05);
+  assert.ok(wag(1, watch) < .2 && wag(1, {}) > .85, "glad of a won field at once");
+  // At peace it is mostly still, with a short wag now and then.
+  const quiet = dog(), seen = [];
+  quiet.live(12, {});
+  for (let i = 0; i < 100; i++) { quiet.live(.1, {}); seen.push(quiet.mood.pose.wag); }
+  assert.ok(seen.filter(w => w < .2).length > 25 && Math.max(...seen) > .3 && Math.max(...seen) < .9, seen.map(w => w.toFixed(1)).join(" "));
 });

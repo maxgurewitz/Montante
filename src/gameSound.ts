@@ -104,8 +104,8 @@ export type HoundNoise=keyof typeof houndClips;
 // The low ones come often and from few takes, so their pitch wanders more.
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement";sway?:number}>={
   bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat",sway:.08},growl:{gain:1.15,group:"combat"},
-  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat"},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement",sway:.08},
-  groan:{gain:0.72,group:"movement",sway:.08},snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
+  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat",sway:.08},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement",sway:.08},
+ snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
 };
 // Its nails click on rock. Earth takes the edge off them and grass most of the rest.
 const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
