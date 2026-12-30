@@ -228,7 +228,29 @@ polonaise.seat(4, 12, gd=0, bd=-5, cb=-4, hn=2.5, tb=2.5)
 polonaise.seat(16, 18, solo=5, gd=-2, ti=-3, hp=-1, tr=2, hn=1, tb=1)
 polonaise.seat(18, 26, tr=3.5, hn=3, tb=2.5, vn=2, ob=2, gd=-2.5, bd=-7, ti=-5, td=-1, cb=-5, tu=-2, vc=-1)
 # Decibels beside the Chimera's battle.
-oberek.level, polonaise.level, goral.level = .8, .8, .8
+# The kujawiak, the slow sister of the oberek, which the village bands play in
+# turn with it. The centipede lies curled up in the dark, and thinks. Once when it
+# has finished dividing, and once more before it begins again.
+oberek.insert(24, breathe(62, 8, 3, seed=91, holds={3:1.07,6:1.06,7:1.18}), [(0,-3.6),(4,-2.6),(7,-3.4)])
+oberek.insert(44, breathe(62, 6, 3, seed=92, holds={0:1.1,3:1.07,5:1.2}), [(0,-2.8),(2,-2.4),(6,-3.2)])
+p=oberek
+p.line("solo",24,"""
+ A4:2_ D5:1.5 E5:.5 F5:2 | E5:1.5_ F5:.5 E5 D5 A4:2, | Bb4:2_ D5:1.5 F5:.5 G5:2 | F5:1.5_ E5:.5 D5 C#5 E5:2, |
+ A5:3_ G5 F5:2 | F5:1.5_ E5:.5 D5:2 Bb4:2, | G4_ Bb4 E5:2 D5 C#5 | D5:4, -:2""",[.6,.54,.6,.56,.66,.58,.56,.46])
+p.line("cl",24,"-:6 | -:4 F4 E4 | D4:4_ -:2 | -:6 | F4:3_ E4 D4:2 | D4:4_ -:2 | -:6 | -:2 F4_ E4 D4:2,",.24)
+p.line("vc",24,"D3:5_ - | D3:5_ - | G2:5_ - | A2:5_ - | F2:5_ - | Bb2:5_ - | E3:2, A2:3_ - | D3:5_ -",.3)
+p.line("hp",24,"D3:2 A3 D4 F4:2 | D3:2 A3 D4 F4:2 | G2:2 D3 G3 Bb3:2 | A2:2 E3 G3 C#4:2 | F2:2 C3 A3 D4:2 | Bb2:2 F3 Bb3 D4:2 | E3:2 A2 G3 C#4:2 | D3 A3 D4 F4 A4:2",.26)
+p.chords(["va","v2"],24,"A3 F4 | A3 F4 | Bb3 D4 | G3 C#4 | A3 D4 | Bb3 D4 | Bb3 D4 / G3 C#4 | A3 D4",(2,4),1.4,.2,"pizz")
+# One leg after another, it wakes.
+p.line("bn",31,"-:2 A2! Bb2! B2! C#3!",.3); p.line("cb",24,"D2:4_ -:2 | -:6 | G1:4_ -:2 | A1:4_ -:2 | F1:4_ -:2 | Bb1:4_ -:2 | E2:2, A1:2, -:2 | D2:4_ -:2",.22)
+p.line("vc",44,"C4:2_ F4:1.5 G4:.5 A4:2 | G4:1.5_ A4:.5 G4 F4 E4:2, | D4:2_ F4:1.5 G4:.5 Bb4:2 | A4:1.5_ G4:.5 F4 E4 C#4:2, | D4:2_ E4 F4 A4:2 | A4:4, -:2",[.56,.5,.56,.52,.54,.46])
+p.line("cl",44,"-:6 | -:4 Bb4 C5 | D5:4_ -:2 | -:6 | A4:4_ D5:2, | C#5:4_ -:2",.24)
+p.line("hp",44,"F2:2 C3 F3 A3:2 | C3:2 G3 Bb3 E4:2 | Bb2:2 F3 Bb3 D4:2 | A2:2 E3 G3 C#4:2 | D3:2 A3 D4 F4:2 | A2:2 E3 G3 C#4:2",.26)
+p.line("cb",44,"F1:4_ -:2 | C2:4_ -:2 | Bb1:4_ -:2 | A1:4_ -:2 | D2:4_ -:2 | A1:4_ -:2",.22)
+p.chords(["va","v2"],44,"A3 C4 | Bb3 E4 | Bb3 D4 | G3 C#4 | A3 D4 | G3 C#4",(2,4),1.4,.2,"pizz")
+# The whirl again, still half asleep.
+p.line("solo",47,"-:6 | -:6 | A5:.5 G#5:.5 A5:.5 F5:.5 D5, -:3",.4)
+oberek.level, polonaise.level, goral.level = 1.2, .8, .8
 
 pieces = {"oberek": oberek, "polonaise": polonaise, "goral": goral}
 

@@ -20,7 +20,7 @@ from player import SR
 from scipy import signal
 
 samples = Path("samples/choir")
-real = r"(sash|hash|mos|ros|los)es|h[aeiou]t|sh[aeiou]t|vom|du|sun|vuman|naz.*|.*(dik|kok|kunt|fuk|fak|fag|nig|rap|tit|kum).*"
+real = r"(sash|hash|mos|ros|los)es|h[aeiou]t|sh[aeiou]t|vom|du|sun|vuman|you|men|ge?y|gei|gay|yey|yoi|buye|nud.*|naz.*|.*(dik|kok|kunt|fuk|fak|fag|nig|rap|tit|kum).*"
 # Where each part stands, and its decibels.
 seats = {"S": (-0.35, 7.5), "A": (0.3, 7), "T": (-0.12, 7.5), "B": (0.15, 8)}
 # Three desks to a part. Each borrows a recording from a different pitch, and
@@ -42,6 +42,15 @@ storm = Dialect("m n l v r r s sh k d t ny ly v h", "ah ah ah oh oh eh eh oo ah-
 guard = Dialect("b b br g gr gr d h m b k", "oh oh oo ah ah oo oh-oo eh", "m m n - k", 14)
 # A breath on cold glass.
 hall = Dialect("l l sh sh n m v ly h s", "oo oo oo oh ee oo-ee eh ah", "- - - n s", 14)
+
+# Shouted from one mountain to the next.
+mountain = Dialect("h h y y d r b g z k", "ah ah eh oh ah-ee oh-ee oo", "- - - y n", 14)
+# Bright and open, for a wedding.
+village = Dialect("l d n y y r t m v ly b", "ah ah eh eh ee oh ah-ee oo", "- - - - n y", 14)
+# Nothing in it stops the breath.
+water = Dialect("l l v n m sh h y ly s", "ah ah oh oh oo ah-oo eh oh-oo", "- - - - n", 14)
+# Dark and soft, for an old grief.
+steppe = Dialect("d m n ny ly v s t r h", "oh oh oh oo oo ah eh oo-eh", "- - - m n s", 14)
 
 
 class Syllable(NamedTuple):
@@ -88,6 +97,7 @@ def sentence(dialect, text, count):
 
 
 def spell(syllables):
+    # "y" at the end of a word is a glide of its own.
     letters = {"ah": "a", "oh": "o", "eh": "e", "oo": "u", "ee": "i", "": ""}
     return "".join((" " if s.stressed else "") + s.onset + letters[s.vowel] + letters[s.glide] + s.coda for s in syllables).strip()
 
@@ -164,6 +174,7 @@ consonants = {
     "b": Consonant(0.08, ((0, 330, 0.45),), 0.022, (300, 1500, 0.3, 0.72, 1.1)),
     "br": Consonant(0.15, ((0, 1200, 0.55),), 0.03, (300, 1500, 0.3, 0, 0.3), trill=True),
     "gr": Consonant(0.15, ((0, 1200, 0.55),), 0.03, (1200, 3400, 0.3, 0, 0.3), trill=True),
+    "y": Consonant(0.07, ((0, 700, 0.6),), 0.04, via="ee"),
     "": Consonant(0.03, (), 0.05),
 }
 
@@ -181,7 +192,7 @@ def breath(t, band, start, end, rng):
 
 # One syllable of one desk. Its vowel lands at `on`, so its consonant comes
 # earlier. `room` is how much time the note before can give up for that.
-def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
+def utter(part, syllable, pitch, level, on, off, room, last, desk, rng, swell=0.12):
     c = consonants[syllable.onset]
     lead = min(c.seconds, room)
     tail = 0.16 if last else 0.05
@@ -193,9 +204,10 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
         # Through a short "ee", as in "nyet".
         w = ramp(t, 0.02, 0.09)[:, None]
         y = y * np.sqrt(w) + tone(part, c.via, level, pitch, length, desk, rng) * np.sqrt(1 - w)
-    if syllable.glide and held > 0.34:
+    glide = syllable.glide or ("ee" if syllable.coda == "y" else "")
+    if glide and held > 0.34:
         w = ramp(t, held - 0.24, 0.16)[:, None]
-        y = y * np.sqrt(1 - w) + 0.9 * tone(part, syllable.glide, level, pitch, length, desk, rng) * np.sqrt(w)
+        y = y * np.sqrt(1 - w) + 0.9 * tone(part, glide, level, pitch, length, desk, rng) * np.sqrt(w)
     opened = ramp(t, -c.opening * 0.5, c.opening)[:, None]
     closed = through(y, *c.closed) if c.closed else np.zeros_like(y)
     if c.trill:
@@ -212,7 +224,7 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
         end = held - 0.06
     y *= (1 - ramp(t, end - (0.02 if last else 0.04), tail if last else 0.06))[:, None]
     # The first syllable of a word leans forward, and every long one swells a little.
-    y *= (1.1 if syllable.stressed else 0.92) * (1 + 0.12 * np.sin(np.pi * np.clip(t / max(held, 0.1), 0, 1)))[:, None]
+    y *= (1.1 if syllable.stressed else 0.92) * (1 + swell * np.sin(np.pi * np.clip(t / max(held, 0.1), 0, 1)))[:, None]
     noise = np.zeros(len(t))
     if c.breath:
         *band, a, b = c.breath
@@ -226,9 +238,23 @@ def utter(part, syllable, pitch, level, on, off, room, last, desk, rng):
     return lead, y + noise[:, None] * [np.cos(side), np.sin(side)]
 
 
+# The sounds of a whisper: a hard edge, then breath through a half open mouth.
+whispered = {"ts": (4200, 11000, 0.075, 0.0), "t": (3400, 9500, 0.022, 0.04), "k": (1500, 4300, 0.026, 0.06), "sh": (2100, 6200, 0.1, 0.0), "ch": (2300, 6800, 0.055, 0.0)}
+
+
+def hiss(sound, rng):
+    low, high, long, open_ = whispered[sound]
+    t = np.arange(int(0.2 * SR)) / SR - 0.03
+    y = breath(t, (low, high, 1.0), -0.004, long, rng)
+    if open_:
+        for hz, loud in ((rng.uniform(550, 750), 0.12), (rng.uniform(1500, 2100), 0.3), (2700, 0.22)):
+            y += breath(t, (hz * 0.88, hz * 1.13, loud), long * 0.6, long + open_, rng)
+    return y
+
+
 class Choir:
-    def __init__(self, dialect, seed=1, level=0):
-        self.dialect, self.seed, self.level, self.verses = dialect, seed, level, []
+    def __init__(self, dialect=None, seed=1, level=0, swell=0.12):
+        self.dialect, self.seed, self.level, self.swell, self.verses, self.whispers = dialect, seed, level, swell, [], []
 
     # Every part sings the same words at the same time. `unsung` syllables were
     # still to come when something stopped them.
@@ -240,6 +266,12 @@ class Choir:
         assert len(starts) == 1, (bar, starts)
         words = sentence(self.dialect, text, (count := counts.pop()) + unsung)[:count]
         self.verses.append((words, verse))
+        return self
+
+    # Breath alone, from one mouth close by. `hits` are (eighth, sound), and
+    # `side` runs from -1 at the left to 1.
+    def whisper(self, bar, hits, power, side=0):
+        self.whispers.extend((bar * 6 + t, sound, power, side) for t, sound in hits)
         return self
 
     def words(self):
@@ -261,8 +293,13 @@ class Choir:
                         off = max(off, clock[i] + 0.12)
                         room = max(0.03, clock[i] - clock[i - 1] - 0.12) if i else 1
                         level = "p" if n.power < 0.35 else "mf" if n.power < 0.62 else "f"
-                        lead, y = utter(part, word, n.pitch, level, clock[i], off, room, not joined, desk, rng)
+                        lead, y = utter(part, word, n.pitch, level, clock[i], off, room, not joined, desk, rng, self.swell)
                         at = int((clock[i] - lead + 0.34) * SR)
                         y = y[: length - at]
                         out[at : at + len(y)] += y * sides * n.power * 10 ** ((db + self.level) / 20) / desks**0.5
+        for i, (at, sound, power, side) in enumerate(self.whispers):
+            y = hiss(sound, seeded(self.seed, "whisper", i)) * power * 10 ** (self.level / 20)
+            start = int((seconds(at) + 0.34 - 0.03) * SR)
+            angle = np.pi / 4 * (1 + side)
+            out[start : start + len(y)] += y[:, None] * [np.cos(angle), np.sin(angle)] * 2**0.5
         return out

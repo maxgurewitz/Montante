@@ -84,13 +84,15 @@ The instruments use [Versilian Studios Chamber Orchestra 2 Community Edition](ht
 
 | Boss | Theme | Dance |
 | --- | --- | --- |
-| Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. |
+| Centipede | *A Hundred Feet* | An oberek, the fastest of the Polish turning dances. It splits into a round whose voices keep multiplying, as the Centipede does. Two passages of kujawiak, the oberek’s slow sister, let it lie still. |
 | Cyclops | *One-Eyed Polonaise* | A polonaise for an elephant, after Chopin’s in A flat and the double bass of Saint-Saëns’s *L’Éléphant*. The tuba has the tune and the greatest drum has his feet. He trips where a trombone falls off its note, tries a nocturne on tiptoe, and trumpets. |
 | Bear | *After You* | A dance from the Tatra mountains, with the raised fourth and lowered seventh of its fiddlers. A bassoon asks politely, and a krakowiak rhythm takes over when hunger does. Notes go wrong on purpose: a fiddle out of tune, stamps that land a half step off, and flutes that run away in another key. `sour` and `sharpen` place them. |
 
 A `Note` can have a `slide`: how far it climbs into its pitch, sags at the end and shakes, in semitones. The elephant’s calls use it. Fetch the samples again if your cache is from before the tuba.
 
 Run `python bosses.py`, with names to render only some of them. It writes into `ford/bosses`. They have no endings of their own yet.
+
+`Piece.insert` opens a finished piece before a bar and lays new bars in the gap.
 
 ## Guests
 
@@ -109,13 +111,18 @@ Run `python bosses.py`, with names to render only some of them. It writes into `
 
 ## Voices
 
-[sung.py](sung.py) gives three songs a choir, on trial with either set of instruments. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
+[sung.py](sung.py) gives eight songs voices, on trial with either set of instruments where there are two. Run `python sung.py`, with names to render only some of them. It prints the words and writes into `ford/sung`.
 
 | Song | Who sings | Dialect |
 | --- | --- | --- |
 | *The Blizzard* | Everyone, as in a wooden church | `storm`: broad and solemn |
 | *One-Eyed Polonaise* | The Cyclops’s guard of honor, all men, cut off whenever he trips | `guard`: blunt, with rolled *r* |
 | *Ghost Mazurka* | The dancers. Women first, and men only while they are alive | `hall`: *oo*, *l* and *sh* |
+| *After You* | Mountain men. Some miss the note, and in the stampede half of them sing another song | `mountain`: shouted, with *h* and *y* |
+| *Village Wedding* | The women of the village, and men who agree | `village`: bright and open |
+| *The Flood* | Everyone, from the lowest voice up | `water`: nothing that stops the breath |
+| *Dumka* | A few old men, silent during the dance | `steppe`: dark and soft |
+| *A Hundred Feet* | Nobody. Mouths whisper without pitch, one more for each time it divides | *ts*, *k*, *t*, *ch* and *sh* |
 
 [choir.py](choir.py) does the singing, in no language. As with the fairy’s speech, words are invented and keep their pronunciation. A tune needs only notes:
 
