@@ -115,7 +115,7 @@ export class Grizzly {
   emitHeat(haze: HeatHaze) {
     const state = GrizzlyMind.state.of(grizzly), attack = GrizzlyMind.attack.of(grizzly), winding = state === "wind";
     if ((attack !== "keen" && attack !== "charge") || (!winding && state !== "strike")) return;
-    haze.add(this.mouth, 1.9, winding ? Math.min(1, GrizzlyMind.timer[grizzly] / 1.5) : 1, winding ? 0 : Math.min(1, GrizzlyMind.timer[grizzly] / 1.4));
+    haze.add(this.mouth, 1.9, winding ? Math.min(1, GrizzlyMind.timer[grizzly] / 2.1) : 1, winding ? 0 : Math.min(1, GrizzlyMind.timer[grizzly] / 1.4));
   }
   cameraLandmarks(torso: T.Vector3, heads: T.Vector3[]) {
     this.parts.chest.getWorldPosition(torso);

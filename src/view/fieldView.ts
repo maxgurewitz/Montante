@@ -5,6 +5,7 @@ import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
 import { BrokenGround } from "../brokenGround";
+import { ScreamWind } from "../screamWind";
 import { FallingShadow } from "../fallingShadow";
 import { SlamWave } from "../slamWave";
 import { cyclopsShadow, cyclopsWithered, type CyclopsOutcome, type CyclopsVoice, type CyclopsWound } from "../rules/cyclops";
@@ -24,7 +25,7 @@ import { isHeavy, momentOf, poseTime } from "../rules/bodies";
 import type { CentipedeCue, CentipedeOutcome, CentipedeWound } from "../rules/centipede";
 import type { ChimeraAttack } from "../rules/chimera";
 import type { ChimeraWound } from "../rules/chimeraWounds";
-import { type GrizzlyAttack, grizzlySlamGround, type MaulStage } from "../rules/grizzly";
+import { breathSheltered, type GrizzlyAttack, grizzlyBreath, grizzlySlamGround, type MaulStage } from "../rules/grizzly";
 import type { GrizzlyWound } from "../rules/grizzlyWounds";
 import { readRow } from "../rules/columns";
 import { serial, type Entity } from "../rules/ecs";
@@ -72,6 +73,7 @@ export class FieldView {
   private readonly tremor = new SlamWave();
   private readonly shadow = new FallingShadow();
   private readonly broken: BrokenGround;
+  private readonly wind = new ScreamWind();
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
   private spareElder?: Centipede;
@@ -86,7 +88,7 @@ export class FieldView {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
     this.broken = new BrokenGround((x, z) => !!stage.ponds?.wet(x, z));
-    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh);
+    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh, this.wind.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
@@ -208,6 +210,7 @@ export class FieldView {
     this.dropGrizzly();
     this.dropGiant();
     this.broken.reset();
+    this.wind.reset();
     this.shots.clear();
     this.acid.clear();
     this.lionWake.reset();
@@ -234,13 +237,27 @@ export class FieldView {
       rig.dress(dt, watched ? this.views[seatOf(watched)]?.at : undefined);
       this.remains.history.sample(rig, dt);
     }
-    // The ground gives where its hands will come down.
+    // The ground shakes where its hands will come down, and breaks when they do.
     this.broken.show(grizzlySlamGround(), dt, {
       jolt: (x, z, force) => {
         if (stage.ponds?.wet(x, z)) stage.ponds.field.disturb(x, z, .16, .10 * force);
         else dirt.hop(x, z, force);
       },
+      quiver: (x, z, force) => {
+        const way = 2 * Math.PI * Math.random();
+        stage.press(this.point.set(x, 0, z), 4 * Math.cos(way), 4 * Math.sin(way), 1.1, force);
+      },
       fell: (x, z, dx, dz) => { stage.press(this.point.set(x, 0, z), 3 * dx, 3 * dz, .95, 1.1); },
+    });
+    // Whatever is light goes into its mouth, and then flies from it.
+    this.wind.blow(grizzlyBreath(), dt, {
+      wet: (x, z) => !!stage.ponds?.wet(x, z),
+      sheltered: (x, z) => breathSheltered(this.point.set(x, 0, z)),
+      waft: (x, z, vx, vz, force) => {
+        if (stage.ponds?.wet(x, z)) stage.ponds.field.disturb(x, z, .22, .07 * force);
+        else dirt.waft(x, z, vx, vz, force);
+      },
+      bend: (x, z, dx, dz, weight) => { stage.press(this.point.set(x, 0, z), 4 * dx, 4 * dz, .95, weight); },
     });
     if (this.lion) {
       const { rig, track } = this.lion;

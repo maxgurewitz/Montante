@@ -65,10 +65,11 @@ export const grizzlyProfiles: Record<GrizzlyAttack, Profile> = {
   charge: { wind: 1.75, strike: 1.2, rest: 1.5, damage: 30 },
   slam:   { wind: 3.1, strike: .30, rest: 1.8, damage: 28 },
   voice:  { wind: 3, strike: .70, rest: 1.7, damage: 26 },
-  keen:   { wind: 1.3, strike: 1.4, rest: 1.6, damage: 8 },
+  keen:   { wind: 2.1, strike: 1.4, rest: 1.6, damage: 8 },
 };
 export const grizzlyVitality = 48, quakeRadius = 9;
-const stareDistance = 16, screamEnd = 4.4, quakeSpeed = 15;
+export const quakeSpeed = 15;
+const stareDistance = 16, screamEnd = 4.4;
 export const grizzlyEntryDistance = 24;
 // The aim holds still for the last part of every tell.
 const aimed = .8;
@@ -76,6 +77,8 @@ const aimed = .8;
 // height, and the ground there begins to give. Its hands come down this far in
 // front of it.
 const slamSettles = 1.6, slamReach = 3.06;
+// It draws breath, stops turning, and then the scream rolls out from it.
+const keenSettles = .9, breathReach = 13, breathSpeed = 18.5, breathHalf = .36;
 const profileOf = () => grizzlyProfiles[Mind.attack.of(g)];
 const restSeconds = () => profileOf().rest * (Mind.stage[g] === 2 ? 4 / 3 : 1);
 
@@ -97,6 +100,23 @@ export function grizzlySlamGround() {
   if (!grizzlyLives() || !isState("wind", "strike") || Mind.attack.of(g) !== "slam") return;
   const { wind, strike } = grizzlyProfiles.slam, passed = Mind.timer[g] + (isState("strike") ? wind : 0) - slamSettles;
   return passed < 0 ? undefined : { at: Mind.aim.at(g), radius: quakeRadius, share: min(1, passed / (wind + strike - slamSettles)) };
+}
+
+// The breath it draws in and then screams out: a wedge that opens from where it
+// stands. `front` is how far the scream has come, and nothing before it starts.
+// `settled` is how long ago it stopped turning.
+export function grizzlyBreath() {
+  if (!isKeening() || GrizzlyEntrance.has(g)) return;
+  const screaming = isState("strike"), t = Mind.timer[g], { wind } = grizzlyProfiles.keen;
+  return { at: Position.at(g), yaw: Facing.yaw[g], half: breathHalf, reach: breathReach, drawn: screaming ? 1 : min(1, t / wind),
+    settled: t + (screaming ? wind : 0) - keenSettles, front: screaming ? min(breathReach, breathSpeed * t) : undefined };
+}
+// Whoever stands behind a trunk is out of the wind. A trunk at their back is no help.
+export function breathSheltered(at: Vector3) {
+  const from = Position.at(g), way = v(at.x - from.x, 0, at.z - from.z), distance = way.length(), clear = distance - .7 - 1.2;
+  if (clear <= 0) return false;
+  way.divideScalar(distance);
+  return !!wood.firstImpact(from.clone().addScaledVector(way, 1.2).setY(0), way.x * clear, way.z * clear, .15);
 }
 
 const parts = () => grizzlyRig().parts;
@@ -340,7 +360,7 @@ function wind(dt: number): Posture {
   // The tick on which it begins to gather.
   if (!Mind.warned[g]) fx.grizzlyAttack(attack, "windup", jawPoint(), parts().head.index);
   Mind.warned[g] = 1;
-  const settles = attack === "slam" ? slamSettles : aimed * seconds;
+  const settles = attack === "slam" ? slamSettles : attack === "keen" ? keenSettles : aimed * seconds;
   if (t < settles && attack !== "voice") aim.copy(Mind.mark.at(g));
   if (attack === "voice") return prowlRound(t, seconds, dt);
   Mind.pace[g] = damp(Mind.pace[g], 0, 7, dt);
@@ -364,7 +384,10 @@ function wind(dt: number): Posture {
       // It stands over its prey, and its arms go up and back, shaking.
       [2.3, { rise: 1, neckPitch: -.06, headPitch: -.10, jaw: .6, sway: .025 * sin(t * 9) }, v(-.44, 2.28, -.36), v(.44, 2.28, -.36)],
       [seconds, { rise: 1.05, neckPitch: .24, headPitch: .1, chestPitch: .14, jaw: .95, sway: .02 * sin(t * 23) }, v(-.36, 2.54, -.14), v(.36, 2.54, -.14)]], 8);
-    case "keen": return between(t, [[0, {}], [.6, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .04 }], [seconds, { crouch: .03, surge: .10, chestPitch: .12, neckPitch: .58, headPitch: .22, jaw: .35 }]], 7);
+    case "keen": return between(t, [[0, {}], [.35, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .20 }],
+      // Its ribs fill and shudder. Then the breath catches, and it holds it.
+      [keenSettles, { crouch: .05, surge: .06, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .62, sway: .015 * sin(t * 31) }], [1.15, { crouch: .05, surge: .06, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .30 }],
+      [seconds, { crouch: .03, surge: .14, chestPitch: .14, neckPitch: .58, headPitch: .22, jaw: .72, sway: .02 * sin(t * 37) }]], 8);
   }
 }
 // A hand at the end of an arm that swings about its shoulder, `out` radians to
@@ -543,9 +566,8 @@ function land() {
       const paws = legs.slice(0, 2).map(({ paw }) => paw.getWorldPosition(v()));
       if (k > .55 && paws.some(p => flat(p, at) < 2.1 && p.y < 3)) hitWith(f, damage, way, heavyAttacks.pounce);
     } else {
-      // The scream spreads as it goes on.
-      const angle = Math.abs(signedAngle(yawTo(at) - Facing.yaw[g])), distance = flat(at, Position.at(g));
-      if (k > .08 && distance < 13 && angle < .34 + .42 * k) hitWith(f, damage, v().subVectors(at, Position.at(g)), screamStagger);
+      const breath = grizzlyBreath()!, angle = Math.abs(signedAngle(yawTo(at) - breath.yaw)), distance = flat(at, breath.at);
+      if (distance < breath.front! && angle < breath.half && !breathSheltered(at)) hitWith(f, damage, v().subVectors(at, Position.at(g)), screamStagger);
     }
   }
 }
