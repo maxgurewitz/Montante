@@ -2,8 +2,8 @@ import { giftIds, type Seat } from "./rules/schema";
 import type { Act, Input } from "./rules/input";
 
 // What a browser and its room say to each other, byte by byte. The room is
-// written in Rust and reads the same bytes (server/src/wire.rs). Both sides
-// are tested against tests/wire-examples.json.
+// written in Rust and reads the same bytes. It has a repository of its own, and
+// both are tested against tests/wire-examples.json.
 //
 // What a player presses and what counted travels in packets, sixty a second.
 // They may be lost, doubled or late. Everything else goes through one reliable

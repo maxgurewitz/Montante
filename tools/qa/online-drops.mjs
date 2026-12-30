@@ -98,7 +98,7 @@ try {
   assert.equal((await guest.state()).mode, "ready");
   assert.equal(await guest.page.isVisible("#rejoin"), false);
   say("leaving is final, and the partner plays on");
-  for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebTransport|ERR_|QUIC/.test(e)), []);
+  for (const p of o.pair) assert.deepEqual(p.errors.filter(e => !/WebTransport|WebSocket|ERR_|QUIC/.test(e)), []);
   say(Math.round(host.time) + " s played");
 } catch (error) {
   for (const p of o.pair) console.log(p.name, JSON.stringify(await p.state()).slice(0, 700), JSON.stringify(await o.room(p)), await note(p), p.errors.slice(0, 3));

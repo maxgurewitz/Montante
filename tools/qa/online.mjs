@@ -1,18 +1,20 @@
 // Two browsers and a room server on this machine, all on one scripted clock.
-// Build the server first: pnpm build:server
+// ROOMS_SERVER is the server's program, which has a repository of its own.
+// TRANSPORT=websocket has both sides use that instead of WebTransport.
 import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { blind, Game, launch, pairSave, serve } from "./game.mjs";
 
-const root = fileURLToPath(new URL("../../", import.meta.url)), binary = root + "server/target/release/montante-rooms";
+const root = fileURLToPath(new URL("../../", import.meta.url)), binary = process.env.ROOMS_SERVER;
+export const transport = process.env.TRANSPORT || "webtransport";
 
 export async function hostRooms({ lag = 0, loss = 0, env = {}, port = 20000 + Math.floor(Math.random() * 20000) } = {}) {
-  if (!existsSync(binary)) throw Error("Build the room server first: pnpm build:server");
+  if (!binary || !existsSync(binary)) throw Error("Set ROOMS_SERVER to the room server's program, montante-rooms");
   const start = async () => {
     const child = spawn(binary, [], { cwd: root, stdio: ["ignore", "pipe", "inherit"],
-      env: { ...process.env, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, QA_LOSS: loss, ROOMS_KEY: "qa", ...env } });
+      env: { ...process.env, TRANSPORT: transport, PORT: port, HOST: "127.0.0.1", QA_STEPPED: "1", QA_LAG: lag, QA_LOSS: loss, ROOMS_KEY: "qa", ...env } });
     await new Promise((ok, no) => { child.stdout.once("data", ok); child.once("exit", code => no(Error("The room server stopped: " + code))); child.once("error", no); });
     return child;
   };
@@ -74,7 +76,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   window.qaRoom=()=>{const {link,session:s}=party;return {up:!!link?.up,entered:!!s&&!!link?.up&&!s.lost,code:link?.ticket?.code,seat:s?.seat,ahead:s?.ahead,starts,replays,played,longest,
     replayMs:[.5,.95,1].map(q=>+(spent.slice().sort((a,b)=>a-b)[Math.min(spent.length-1,Math.floor(spent.length*q))]??0).toFixed(1))};};
   window.qaLine=on=>party.sleep(!on);
-  const line=()=>{const l=party.link?.line;return l?.transport?.qa?{id:l.transport.qa,...l.tally}:undefined;};
+  const line=()=>{const l=party.link?.line;return l?.way?.qa?{id:l.way.qa,...l.tally}:undefined;};
   window.qaSent=()=>{const l=line();return l?[l.id+":"+l.sent.packets+":"+l.sent.bytes]:[];};
   window.qaHeard=async told=>{
     const until=qaClock()+1000, behind=()=>{const l=line(),want=l&&told[l.id];return !!want&&(l.heard.packets<want[0]||l.heard.bytes<want[1]);};
@@ -86,7 +88,7 @@ export async function openPair({ lag = 40, loss = 0, width = 640, height = 360, 
   // Either ask the server on this computer which certificate to trust, or have
   // the link say so, as it does for a server anywhere else.
   const { host } = new URL(rooms.url), server = linked ? `${host}&cert=${(await fetch(rooms.url + "/rooms.json").then(r => r.json())).hash}` : encodeURIComponent(rooms.url);
-  const at = extra => `${site.url}?fixture=co-op&server=${server}${extra}`;
+  const at = extra => `${site.url}?fixture=co-op&server=${server}&transport=${transport}${extra}`;
   const open = (name, seat, extra = "") => Game.open(browser, at(extra), { name, width, height, scale,
     storage: save ? { "montante-room": JSON.stringify({ server: rooms.url, code, token: tokenFor(code, seat) }), "montante-room-run": JSON.stringify({ room: code, save: pairSave(save) }) } : {} });
   const pair = await Promise.all([open("host", 0), open("guest", 1, "&seed=77")]);

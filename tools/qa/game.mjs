@@ -92,14 +92,15 @@ function controlClock() {
 // Names each line to a room, so steps can wait for all that crossed it. The
 // game counts for itself (see RoomLink).
 function nameLines() {
-  const Real = window.WebTransport;
-  if (Real) window.WebTransport = class extends Real {
+  const named = Real => Real && class extends Real {
     constructor(url, ...rest) {
       const id = Math.random().toString(36).slice(2);
       super(/\/play$/.test(url) ? url + "?qa=" + id : url, ...rest);
       this.qa = id;
     }
   };
+  window.WebTransport = named(window.WebTransport);
+  window.WebSocket = named(window.WebSocket);
   window.qaClock = performance.now.bind(performance);
 }
 

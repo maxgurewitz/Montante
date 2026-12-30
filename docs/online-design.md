@@ -1,6 +1,6 @@
 # Online co-op: design
 
-Status: built. It replaces a server that ran every game itself. [Section 18](#18-numbers) has the measurements, and [section 19](#19-where-the-build-differs-from-the-plan) lists where the build differs from what was planned.
+Status: built. It replaces a server that ran every game itself. [Section 18](#18-numbers) has the measurements, and [section 19](#19-where-the-build-differs-from-the-plan) lists where the build differs from what was planned. The server has since moved to a private repository, and a second transport was added ([section 6](#6-the-connection)).
 
 Sections marked **(detail)** are choices I made while writing this down. They're collected again in [section 16](#16-details-we-havent-discussed).
 
@@ -25,13 +25,13 @@ Both browsers apply the same inputs in the same order to the same rules, so they
 | --- | --- |
 | The server is cheap per game, above all in memory | It holds a room record and two connections. The target was 10 kB per game. It takes 30 kB, almost all of it inside the QUIC library (section 18). |
 | Your own fighter responds at once | Each browser plays ahead and rolls back (as before). |
-| Poor mobile networks are handled well | QUIC packets that don't wait for each other, each repeating the last few ticks. |
+| Poor mobile networks are handled well | QUIC packets that don't wait for each other, each repeating the last few ticks. The WebSocket transport gives this up. |
 | A partner can drop out and come back | Their fighter is made safe. They get the game back from the most current copy that exists. |
 | A run survives a reload | The saved run and a recent backup copy live in the browser's storage. |
 | Sword contact is not degraded | The rules are untouched. Blades still meet the exact meshes. |
 | Single player needs no server | Unchanged. |
 
-Not goals for now: a fallback connection for browsers or networks without QUIC, direct browser-to-browser connections, preventing cheating, more than two players.
+Not goals for now: falling back from one transport to the other during play, direct browser-to-browser connections, preventing cheating, more than two players.
 
 ## 3. Who holds what
 
@@ -92,14 +92,24 @@ Nothing needs merging. An input says "on tick `t` I held the stick this way and 
 
 ## 6. The connection
 
-QUIC, reached from the browser through WebTransport. One connection per player, from browser to server. No fallback for now.
+One connection per player, from browser to server. There are two transports, and each server speaks one of them:
 
-Two kinds of traffic share it:
+| | `webtransport` | `websocket` |
+| --- | --- | --- |
+| Runs over | QUIC, on UDP | TCP |
+| Meant for | The best play on poor networks | Cheap hosts, few of which pass UDP |
+| After a lost packet | Later ones still arrive | Later ones wait for it |
+| Set on the server | `TRANSPORT` at start-up | The same |
+| Set in the page | `VITE_ROOMS_TRANSPORT` when it is built, or `&transport=` in a link | The same |
+
+Everything above the connection is the same for both (`src/roomTransport.ts`). Two kinds of traffic share it. Over WebTransport they are:
 
 | | Used for | Behaviour |
 | --- | --- | --- |
 | Packets (QUIC datagrams) | Inputs up, decided ticks down, 60 times a second | Independent. A lost packet delays nothing else. |
 | The reliable channel (one QUIC stream) | Joining, room news, game copies, hashes | Arrives complete and in order. |
+
+A WebSocket has a single channel, so the first byte of each message says which of the two the rest is. Nothing gets lost on the way, but it can pile up. So a packet that couldn't leave at once is dropped by whoever sends it, on either side, and the next one makes up for it as if it had been lost.
 
 ### Packets, browser to server
 
@@ -135,7 +145,7 @@ About 10 bytes without the camera and 46 with it, against 51 for every input bef
 
 ## 7. The server
 
-Written in Rust. It replaces `server/*.ts`.
+Written in Rust, in a private repository of its own.
 
 ```ts
 // One record per room, in one array. No objects are created per tick.
@@ -163,7 +173,7 @@ What it does:
 - **Ordering.** Section 5, on one 60 Hz clock for all rooms. A room with nobody connected doesn't tick.
 - **Passing a copy along.** On a rejoin it asks one browser for its game and streams it to the other. It never reads or keeps it.
 - **Comparing hashes.** Each browser reports a hash of its verified game every 60 ticks.
-- **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so `pnpm serve` still gives one address to open.
+- **Local play.** It serves the built site over HTTP and its certificate's fingerprint at `/rooms.json`, so one address is all there is to open.
 - **Links to it.** Told its `PUBLIC_ADDRESS`, it prints a link to the published QA page that holds its address and that fingerprint. Only a QA page takes a server from a link, and its waiting room says which one. A seat's token is only ever sent to the server that signed it.
 
 It has no disk. Nothing is lost when it restarts except the rooms' tick counters, which the browsers bring back (section 8).
@@ -178,16 +188,7 @@ token = nonce + sign(serverKey, code + seat + nonce)
 
 `serverKey` comes from `ROOMS_KEY`, or is random at start-up. With a random key, a restart ends every room's tokens.
 
-### Settings
-
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `PORT`, `HOST` | Where to listen: QUIC on UDP, the site on TCP | `8787`, `0.0.0.0` |
-| `SITE_DIR` | The built game to serve | `dist-qa/` |
-| `MAX_ROOMS` | Rooms at once. One core carries about a thousand. | `500` |
-| `ROOMS_KEY` | Signs seat tokens. Set it so rooms survive a restart. | Random |
-| `CERT_FILE`, `KEY_FILE` | A real certificate. Without one, a self-signed certificate is made at start-up, good for 13 days, which only suits local play and links that hold its fingerprint. | None |
-| `PUBLIC_ADDRESS`, `GAME_PAGE` | Where the internet finds the server, and the page to open. With the first, the server prints a link. | None, the QA page |
+The server's settings are listed in its own repository.
 
 ## 8. Joining, rejoining and restarts
 
@@ -287,9 +288,9 @@ There is no referee: the server can't tell which copy was right. In every test s
 | File | Change |
 | --- | --- |
 | `src/wire.ts` | The new messages and packets. |
-| `src/roomLink.ts` | WebTransport in place of WebSocket. Reconnects with the seat token. |
+| `src/roomLink.ts`, `src/roomTransport.ts` | The connection. Reconnects with the seat token. |
 | `src/session.ts` | Takes decided ticks late, twice or out of order. Repeats inputs. Starts from a seed, a checkpoint or a copy. Hands out its verified game on request. |
-| `src/party.ts` | Says what it holds when joining. Stores backup copies and checkpoints. Hides online play when the browser has no WebTransport. |
+| `src/party.ts` | Says what it holds when joining. Stores backup copies and checkpoints. Hides online play when the browser doesn't speak the transport. |
 | `src/rules/input.ts`, `schema.ts` | The camera becomes optional in an input and is kept in the game state. A `join` action. A count of ticks played. |
 | `src/checkpoint.ts` | Carries the count of ticks played. |
 
@@ -300,18 +301,18 @@ The rules for fighting, enemies, bosses, gifts and sword contact are not touched
 - `server/*.ts`, the server build and its Bun dependency.
 - The server's copy of every game, its skeleton warm-up and the 20-room limit.
 - Checkpoint files on the server.
-- The WebSocket connection.
+- The old WebSocket connection and its messages.
 
 ## 14. Accepted limits and risks
 
 | | |
 | --- | --- |
-| Who can't play online yet | iPhones on Safari older than 26.4, and the roughly 3–5% of networks that block QUIC. They see a message saying so. |
+| Who can't play over WebTransport | iPhones on Safari older than 26.4, and the roughly 3–5% of networks that block QUIC. They see a message saying so. |
 | Cheating | A modified browser can cheat in its own game, including against a stranger from "Find a game". |
 | Lost runs | If both players lose their browser storage, the run is gone. The server has no copy. |
 | Young libraries | The Rust layer that browsers connect through is new. I'll confirm Chrome can connect before building the rest. |
-| Hosting | The host must pass UDP to the server and allow a real certificate. |
-| Memory per connection | QUIC keeps its state inside the server process, about 14 kB per player. That is nearly all of a game's memory. |
+| Hosting | For WebTransport, the host must pass UDP to the server and allow a real certificate. Any host that takes WebSockets will do for the other. |
+| Memory per connection | Over WebTransport, QUIC keeps its state inside the server process, about 14 kB per player. That is nearly all of a game's memory. |
 | What I can't test here | Safari, and real mobile networks. |
 
 ## 15. How it will be checked
@@ -389,6 +390,8 @@ What a settled connection holds, 13.3 kB in all:
 | Keys and secrets | 500 |
 
 A room's own record, with its queues, is about 1 kB. Two bare library records already exceed the target of 10 kB per game, so reaching it would take another QUIC library or our own version of this one.
+
+Over WebSockets the server encrypts nothing itself. With 50 games, it took 5.2% of a core against 7.7% for QUIC, and 40 kB for each game against 36 kB. (Fewer games share the fixed costs here than above.)
 
 One game's data is 80,832 bytes, or 7–10 kB compressed. It crosses the server when somebody joins or returns, and is never kept there.
 

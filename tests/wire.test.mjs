@@ -1,5 +1,5 @@
-// What travels between a browser and its room. The Rust half is checked against
-// the same examples (server/tests/wire.rs).
+// What travels between a browser and its room. The Rust half, in the server's
+// own repository, is checked against the same examples.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";

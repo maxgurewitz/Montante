@@ -1,8 +1,9 @@
 import { WaitingRoom } from "./coopView";
 import { edition } from "./gameCopy";
 import { idle } from "./rules/input";
-import { canPlayOnline, type Host, hostNamed, RoomLink, type Ticket, tickets } from "./roomLink";
+import { RoomLink, type Ticket, tickets } from "./roomLink";
 import { type Kept, roomStore } from "./roomStore";
+import { builtFor, type Host, hostNamed, speaks } from "./roomTransport";
 import { Away, type Seat } from "./rules/schema";
 import { runStore } from "./runStore";
 import { layShared, type Screen, SharedSession } from "./session";
@@ -15,21 +16,24 @@ const primaryTouch = matchMedia("(pointer: coarse)");
 // Where rooms live. A page served by the room server names it in a meta tag.
 // Only a test page takes a link's word for it. It could lead to a stranger, so
 // the panel says where it leads.
-const asked = devFixtures ? query.get("server") : null, named = asked ? hostNamed(asked, query.get("cert")) : undefined;
+const asked = devFixtures ? query.get("server") : null, named = asked ? hostNamed(asked, query.get("cert"), query.get("transport")) : undefined;
 const rooms: Host | undefined = (() => {
   if (asked) return named;
-  if (document.querySelector('meta[name="montante-rooms"]')) return { url: location.origin, local: true };
+  if (document.querySelector('meta[name="montante-rooms"]')) return { url: location.origin, local: true, transport: builtFor };
   const url = import.meta.env.VITE_ROOMS_URL as string | undefined;
-  return url ? { url, local: false } : undefined;
+  return url ? { url, local: false, transport: builtFor } : undefined;
 })();
-const host = canPlayOnline ? rooms : undefined;
+const host = rooms && speaks(rooms.transport) ? rooms : undefined;
 const refusals: Record<Refusal, string> = {
   full: "That game already has two players.", unknown: "That game has ended.", busy: "Every room is taken. Try again in a few minutes.",
   version: "The two pages are different editions of the game. Reload both to play together.",
 };
 const tooOld = "This browser can't play online yet. The newest Chrome, Edge, Firefox or Safari can.";
 const garbled = "This link is damaged or incomplete, so it leads to no server. Ask for it again.";
-const unreachable = "The room can't be reached. Some networks block the kind of connection that it needs.";
+const unreachable = host?.transport === "websocket" ? "The room can't be reached. Check your connection and try again."
+  : "The room can't be reached. Some networks block the kind of connection that it needs.";
+// Free hosts, which take only WebSockets, put a server to sleep while nobody plays.
+const waking = "The server may be asleep, as nobody has played for a while. Waking it can take a minute.", wakesWithin = 90;
 // How long to look for somebody before the panel changes its advice.
 const lateAfter = 20;
 
@@ -114,7 +118,11 @@ export class Party {
   }
   // Called each frame while the panel is open.
   wait() {
-    if (this.link && !this.link.up && this.link.tries > 1) this.panel.say(unreachable);
+    if (this.link && !this.link.up && this.link.tries > 0) {
+      const asleep = host?.transport === "websocket" && !host.local && navigator.onLine && performance.now() - this.since < wakesWithin * 1000;
+      if (asleep) this.panel.say(waking);
+      else if (this.link.tries > 1) this.panel.say(unreachable);
+    }
     // The partner comes and goes in the game itself, without a word from the room.
     if (this.news() !== this.told) this.refresh();
   }
@@ -136,7 +144,7 @@ export class Party {
     const url = new URL(location.pathname, location.href);
     url.searchParams.set("fixture", "co-op");
     url.searchParams.set("join", this.link?.ticket?.code ?? "");
-    if (named) for (const key of ["server", "cert"]) if (query.has(key)) url.searchParams.set(key, query.get(key)!);
+    if (named) for (const key of ["server", "transport", "cert"]) if (query.has(key)) url.searchParams.set(key, query.get(key)!);
     try {
       if (primaryTouch.matches && navigator.share) await navigator.share({ title: "Montante", url: url.href });
       else await navigator.clipboard.writeText(url.href);

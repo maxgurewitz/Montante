@@ -20,6 +20,8 @@ const edition = () => {
   for (const name of files) hash.update(name).update(readFileSync(src + name));
   return hash.digest().readUInt32BE();
 };
+const transport = process.env.VITE_ROOMS_TRANSPORT;
+if (transport && !["webtransport", "websocket"].includes(transport)) throw Error(`VITE_ROOMS_TRANSPORT is webtransport or websocket, not ${transport}`);
 export default defineConfig({
   define: { __EDITION__: edition() },
   esbuild: { supported },

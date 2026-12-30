@@ -6,16 +6,12 @@ For whoever works on [the design](online-design.md) next.
 
 | File | What it does |
 | --- | --- |
-| `src/wire.ts`, `server/src/wire.rs` | Every message and packet, once in each language. `tests/wire-examples.json` holds examples that both are tested against. |
+| `src/wire.ts` | Every message and packet. The server has the same in Rust. `tests/wire-examples.json` holds examples that both are tested against. The server's repository keeps a copy, which has to change along with this one. |
 | `src/session.ts` (`SharedSession`) | The verified and the predicted game, replay, pacing, copies. |
-| `src/roomLink.ts` | The WebTransport connection, reconnecting, and the ticket for a seat. |
+| `src/roomTransport.ts` | The two ways to reach a room, and which server a link names. |
+| `src/roomLink.ts` | Reconnecting, and the ticket for a seat. |
 | `src/roomStore.ts` | The copy and the checkpoint in the browser's storage. |
 | `src/party.ts` | The waiting room, joining, rejoining, and what a browser says it holds. |
-| `server/src/room.rs` | Decides what counts in each tick, and says again what got lost. |
-| `server/src/lobby.rs` | Codes, seats, tokens, who starts from whose game. |
-| `server/src/net.rs`, `tls.rs` | QUIC, WebTransport and encryption. One socket, one loop, one array of lines. |
-| `server/src/site.rs`, `main.rs` | The page over HTTP, settings, certificates, the clock, and the checks' stand-in for it. |
-| `server/src/pretend.rs`, `bin/load.rs` | The browser's half in Rust, for tests and for measuring. |
 | `tests/room.support.mjs` | A small stand-in for the room, to test the browser's half without a server. |
 
 ## Traps
@@ -35,14 +31,12 @@ For whoever works on [the design](online-design.md) next.
 
 | | |
 | --- | --- |
-| `pnpm test` | The rules, the session and the messages. |
-| `pnpm test:server` | Ordering, resending, slow and lossy lines, tokens, the lobby, encryption. |
-| `tools/qa/online-*.mjs` | Two real browsers and the real server on a scripted clock. The README lists them. `QA_LAG` and `QA_LOSS` make the line worse. |
-| `montante-load` | Pretend players in real time: memory, processor, traffic. |
+| `pnpm test` | The rules, the session, the messages and the browser's half of a WebSocket. |
+| `tools/qa/online-*.mjs` | Two real browsers and the real server on a scripted clock, over either transport. The README lists them. `QA_LAG` and `QA_LOSS` make the line worse. |
 
 ## Still open
 
 - Real phones, Safari and mobile data. None of them can be tried in the environment this was built in. Firefox is untested as well.
-- A host that passes UDP to the server and allows a real certificate.
-- A fallback for browsers and networks without QUIC.
+- How the WebSocket transport feels on a poor mobile network. TCP holds everything back after a loss, and the checks here only imitate delays and losses above it.
+- A cheap host that passes UDP, for the better transport.
 - The cost of a replay on phones.

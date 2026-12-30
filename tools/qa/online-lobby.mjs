@@ -1,9 +1,11 @@
 // The waiting room online: codes, links, strangers, and starting over together.
 // node tools/qa/online-lobby.mjs
 import assert from "node:assert/strict";
-import { openPair } from "./online.mjs";
+import { openPair, transport } from "./online.mjs";
 
-const o = await openPair({ lag: 40, linked: true });
+// A link leads to a server elsewhere, which WebSockets only reach with a real
+// certificate. There is none here.
+const linked = transport === "webtransport", o = await openPair({ lag: 40, linked });
 const [host, guest] = o.pair, back = r => r.up && r.entered;
 const word = g => g.page.textContent("#waiting-word"), shown = (g, id) => g.page.isVisible(id);
 const ready = async () => !await host.page.isDisabled("#waiting-begin") && !await guest.page.isDisabled("#waiting-begin");
@@ -14,7 +16,7 @@ try {
   await o.step(30);
   assert.equal(await host.page.isDisabled("#waiting-begin"), true);
   await o.step(620);
-  assert.equal(await host.page.textContent("#waiting-server"), "Server: " + new URL(o.rooms.url).host, "the panel says where the link leads");
+  if (linked) assert.equal(await host.page.textContent("#waiting-server"), "Server: " + new URL(o.rooms.url).host, "the panel says where the link leads");
   assert.match(await host.page.textContent("#place-2 span"), /companion/i, "after twenty quiet seconds the companion is suggested");
   assert.equal(await shown(host, "#waiting-companion"), true);
   await guest.page.click("#waiting-find");

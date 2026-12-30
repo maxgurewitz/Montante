@@ -42,55 +42,31 @@ The source and game takes share an opening shoe anchor, a standing-height scale 
 
 `tools/qa/game.mjs` opens the real game in headless Chromium, replaces its clock and plays it with ordinary key presses and mouse clicks. It works without a graphics card. `node tools/qa/checkpoint.mjs` plays into wave two, reloads the page in the middle of the fight and checks that the run goes on from there. `tools/qa/coop.mjs` plays a shared run with the AI companion, `tools/qa/coop.mjs shots 5 5` starts one at a boss, `tools/qa/falls.mjs both` checks falling, reviving and restarting, and `tools/qa/coop-checkpoint.mjs` continues a saved run with the companion. Each takes a folder for screenshots. Set `CHROME_PATH` to choose another Chromium executable.
 
-`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both hold exactly the same game and that no enemy appeared on either screen. The third argument sets the network delay in milliseconds, and the fourth loses one packet in so many. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. Build the room server first. `server/target/release/montante-load <process id of a running server> 200` fills 200 rooms with pretend players in real time and reports what each one costs.
+`tools/qa/online-run.mjs 5 5` starts a room server and lets two browsers fight wave five together, then checks that both hold exactly the same game and that no enemy appeared on either screen. The third argument sets the network delay in milliseconds, and the fourth loses one packet in so many. `tools/qa/online-lobby.mjs` tries codes, links and strangers. `tools/qa/online-drops.mjs` cuts connections, reloads pages and restarts the server. `tools/qa/online-falls.mjs` loses a run and starts another. They need the room server's program, which `ROOMS_SERVER` names, and `TRANSPORT=websocket` runs them over WebSockets.
 
 `tools/qa/render-profile.mjs 6` plays from wave six and lists shaders that are first drawn after loading, and the longest frames. `tools/qa/render-kills.mjs` measures a blow that kills four enemies at once. [docs/rendering-performance.md](docs/rendering-performance.md) explains how to use them to find and remove stutter.
 
 ### Playing online with a friend
 
-Online co-op is hidden behind the co-op QA fixture for now. The published site has no server of its own, so it offers only the AI companion unless a link names a server ([below](#playing-over-the-internet-from-your-own-computer)). The server is written in [Rust](https://rustup.rs). [docs/online-design.md](docs/online-design.md) explains how it all fits together.
+Online co-op is hidden behind the co-op QA fixture for now. Two browsers play through a small room server, which lives in a private repository. [docs/online-design.md](docs/online-design.md) explains how it all fits together. Without a server, the fixture offers only the AI companion.
 
-```sh
-pnpm build:qa && pnpm build:server
-pnpm serve
-```
+Open the QA page with `?fixture=co-op`, press **New game**, then **Invite a friend**. Your friend joins with the five-letter code or the copied link. **Find a game** pairs you with whoever else is waiting. To try both sides alone, use a second browser profile or a private window.
 
-Open `http://localhost:8787/?fixture=co-op`, press **New game**, then **Invite a friend**. Your friend joins with the five-letter code or the copied link. **Find a game** pairs you with whoever else is waiting. To try both sides alone, use a second browser profile or a private window.
+If a connection drops, the fighter stands translucent and safe while the other plays on. Returning within a minute resumes in the same spot. After that, the player rejoins when the next wave begins. **Rejoin** on the main menu returns to an unfinished run. The browsers keep the game, so a run outlives a restart of the server. Online games never pause.
 
-If a connection drops, the fighter stands translucent and safe while the other plays on. Returning within a minute resumes in the same spot. After that, the player rejoins when the next wave begins. **Rejoin** on the main menu returns to an unfinished run. The browsers keep the game, so a run outlives the server if `ROOMS_KEY` is set. Online games never pause.
+Which server the page uses is decided when it is built. On GitHub, the variables `ROOMS_URL` and `ROOMS_TRANSPORT` set both for the published QA page.
 
-The game connects with WebTransport, which needs a recent Chrome, Edge, Firefox or Safari (26.4 on iPhone) and a network that lets UDP through. Others are told that they can't play online. There is no other kind of connection yet.
-
-| Variable | Meaning | Default |
+| Build variable | Meaning | Default |
 | --- | --- | --- |
-| `PORT`, `HOST` | Where to listen: UDP for the games, TCP for the page | `8787`, `0.0.0.0` |
-| `MAX_ROOMS` | Games at once. The server uses one core, which carries about a thousand. Each needs about 30 kB, on top of 4 MB for the server | `500` |
-| `ROOMS_KEY` | Any long secret. It signs the players' places, so that they can return after the server restarts | Random |
-| `CERT_FILE`, `KEY_FILE` | A real certificate, read again every day. Without one the server makes its own, which only works for pages that it serves itself or that open from its link | None |
-| `PUBLIC_ADDRESS` | Where the internet finds the server's UDP port, such as `name.example:41234`. With it, the server prints a link to play at | None |
-| `GAME_PAGE` | The page that the link opens | The published QA page |
-| `SITE_DIR` | The built game to serve | `dist-qa/` |
+| `VITE_ROOMS_URL` | The room server, such as `https://rooms.example` | None, so no online play |
+| `VITE_ROOMS_TRANSPORT` | `webtransport` or `websocket`. The server has to use the same | `webtransport` |
 
-#### Playing over the internet from your own computer
+| Transport | For | Against |
+| --- | --- | --- |
+| `webtransport`, over UDP | A lost packet holds up nothing else, which matters most on mobile networks | Needs a recent Chrome, Edge, Firefox or Safari (26.4 on iPhone), a network that lets UDP through, and a server that takes it |
+| `websocket`, over TCP | Works in every browser, on nearly every network and with cheap hosts | After a lost packet everything waits for it, so a poor connection stutters more |
 
-The published QA page can use a server on your computer, through a tunnel that carries UDP. ngrok doesn't. [playit.gg](https://playit.gg) does. The server runs on a Mac or Linux and needs only [Rust](https://rustup.rs).
-
-1. Install playit from [its downloads](https://playit.gg/download), open it and sign in with the link that it shows.
-2. In playit's dashboard, add a tunnel for other software: protocol UDP, local port `8787`. It gives you an address and a port.
-3. Start the server with them. Any long secret will do for `ROOMS_KEY`, as long as it stays the same:
-
-   ```sh
-   cargo build --release --manifest-path server/Cargo.toml
-   PUBLIC_ADDRESS=name.example:41234 ROOMS_KEY=a-long-secret server/target/release/montante-rooms
-   ```
-
-4. Open the link that it prints on both devices, press **New game**, then **Invite a friend** on one of them. **Copy link** makes a link that also holds the code.
-
-The link holds the fingerprint of the server's certificate, which changes when the server restarts and every 12 days. Use the newly printed link after that. The waiting room shows which server a link leads to. Only open links from people you trust, as whoever runs the server sees your address and could spoil your game. The main game ignores such links.
-
-#### Hosting the rooms for good
-
-To host the game and its rooms separately, build the game with `VITE_ROOMS_URL=https://your-server:8787` and give the server a real certificate. `pnpm test:server` runs the server's own tests.
+A link can lead the QA page to another server: `?fixture=co-op&server=name.example:443&transport=websocket`. For a WebTransport server that signed its own certificate, `&cert=` gives the fingerprint. The waiting room shows which server a link leads to. Only open links from people you trust, as whoever runs the server sees your address and could spoil your game. The main game ignores such links.
 
 ### How the game is put together
 
@@ -115,7 +91,7 @@ on(news)         { advance(verified, news.inputs)                // what the roo
 every(60 ticks)  { send(verified.hash()) }                       // on a mismatch: the host's copy
 every(5 seconds) { storage.keep(verified) }                      // to come back to
 
-// The room (server/src/room.rs). It knows no rules and has no copy of the game
+// The room, on the server. It knows no rules and has no copy of the game
 every(tick)      { send(both, whatever arrived, or the last movement again) }
 ```
 

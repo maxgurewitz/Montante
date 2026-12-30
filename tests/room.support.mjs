@@ -1,6 +1,6 @@
 // A room for tests: it puts two players' inputs in order, as the real one does
-// (server/src/room.rs, which has tests of its own). Lines here are slow or
-// lossy, but nobody hangs up unless a test says so.
+// (which has a repository and tests of its own). Lines here are slow or lossy,
+// but nobody hangs up unless a test says so.
 export function openRoom(wire) {
   const twelve = 12, late = 15;
   return class Room {

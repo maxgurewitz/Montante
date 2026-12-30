@@ -6,19 +6,25 @@ let rules, hostNamed, tickets;
 const shelf = () => { const kept = new Map(); return { getItem: k => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); }, removeItem: k => { kept.delete(k); } }; };
 before(async () => {
   rules = await openRules();
-  ({ hostNamed, tickets } = await rules.load("/src/roomLink.ts"));
+  ({ tickets } = await rules.load("/src/roomLink.ts"));
+  ({ hostNamed } = await rules.load("/src/roomTransport.ts"));
 });
 after(() => rules?.close());
 
 const cert = "aB3-_".repeat(8) + "xyz";
 
 test("a link names a server and the certificate to trust", () => {
-  assert.deepEqual(hostNamed("some-name.example:41234", cert), { url: "https://some-name.example:41234", local: false, cert });
-  assert.deepEqual(hostNamed("203.0.113.7:8787", cert), { url: "https://203.0.113.7:8787", local: false, cert });
+  assert.deepEqual(hostNamed("some-name.example:41234", cert), { url: "https://some-name.example:41234", local: false, transport: "webtransport", cert });
+  assert.deepEqual(hostNamed("203.0.113.7:8787", cert), { url: "https://203.0.113.7:8787", local: false, transport: "webtransport", cert });
   // One with a real certificate needs no introduction.
-  assert.deepEqual(hostNamed("rooms.example:443", null), { url: "https://rooms.example", local: false });
+  assert.deepEqual(hostNamed("rooms.example:443", null), { url: "https://rooms.example", local: false, transport: "webtransport" });
   // One on this computer is asked for its own.
-  assert.deepEqual(hostNamed("http://localhost:8787"), { url: "http://localhost:8787", local: true });
+  assert.deepEqual(hostNamed("http://localhost:8787"), { url: "http://localhost:8787", local: true, transport: "webtransport" });
+});
+test("a link says how to reach its server", () => {
+  assert.deepEqual(hostNamed("rooms.example:443", null, "websocket"), { url: "https://rooms.example", local: false, transport: "websocket" });
+  assert.deepEqual(hostNamed("http://127.0.0.1:8787", null, "websocket"), { url: "http://127.0.0.1:8787", local: true, transport: "websocket" });
+  assert.equal(hostNamed("rooms.example:443", null, "carrier-pigeon"), undefined);
 });
 test("a damaged link leads nowhere", () => {
   for (const server of ["", "rooms.example", "rooms.example:", "rooms.example:99999", "https://rooms.example:1", "http://rooms.example:1",
