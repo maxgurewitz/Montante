@@ -102,9 +102,9 @@ export class VoiceDeck {
 export type HoundNoise=keyof typeof houndClips;
 // The takes are all about as loud. A bark is not a snore, though.
 const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement"}>={
-  bark:{gain:.88,group:"combat"},yap:{gain:.80,group:"combat"},boof:{gain:.75,group:"combat"},growl:{gain:.72,group:"combat"},
-  whine:{gain:.62,group:"combat"},talk:{gain:.66,group:"combat"},yawn:{gain:.62,group:"combat"},grumble:{gain:.55,group:"movement"},
-  groan:{gain:.45,group:"movement"},snore:{gain:.34,group:"movement"},claw:{gain:.42,group:"movement"},
+  bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat"},growl:{gain:1.15,group:"combat"},
+  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat"},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement"},
+  groan:{gain:0.72,group:"movement"},snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
 };
 // Its nails click on rock. Earth takes the edge off them and grass most of the rest.
 const pawGround={rock:{click:1,rate:1},dirt:{click:.52,rate:.82},grass:{click:.26,rate:.74}} as const;
@@ -1019,7 +1019,14 @@ export class GameSound {
     if(ground>.1 && this.mix[under]>.3)this.play("movement",walkClips[under][Math.floor(4*Math.random())],at,(front ? .11 : .07)*weight*ground,1.7+.3*Math.random());
     if(depth)this.crunch("movement",at,Math.min(depth,.09),.075*weight,1.6,0);
   }
-  houndBite(at:Point) {this.play("combat","bite",at,.52,1.32);}
+  // Its jaws clap shut on somebody, and it growls through its teeth.
+  houndBite(at:Point) {
+    this.play("combat","bite",at,.45,1.32);
+    this.lastCut=(this.lastCut+1+Math.floor(Math.random()*2))%3;
+    this.play("combat",cuts[this.lastCut],at,.66,1.45);
+    this.hound("claw",at,1.5,.78);
+    this.hound("growl",at,1,1.12);
+  }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {
     this.beast(monkeyForm,true,at);

@@ -13,7 +13,7 @@ import { fx } from "./effects";
 import { everyFighter } from "./fighter";
 import { heading } from "./footing";
 import { drawBlood } from "./gifts";
-import { blowIn, cutOf, Hits, Shoves, strike, trianglesOf } from "./hits";
+import { blowIn, cutOf, Hits, Shoves, strike, trianglesOf, type Wounder } from "./hits";
 import { chooseTargets, grantAttackSlots, moveEnemies, sizeUp, slideBack, steer, stepFeet } from "./hunting";
 import { nearest } from "./hunt";
 import { cameraOf, viewOf } from "./input";
@@ -39,8 +39,8 @@ export interface Struck {
   // How far the blow follows through.
   carry: number;
   strike: number;
-  // Nothing of it touched the sword.
-  ranged: boolean;
+  // What did it, and whether nothing of it touched the sword.
+  source: Wounder; ranged: boolean;
 }
 // Who has come, who left, who is loading an attack or reeling: all of that is
 // in the rows, and a sound that lasts follows them. These are the moments.
@@ -190,7 +190,7 @@ const down = new Vector3(0, -1, 0), away = new Vector2(), outward = new Vector2(
 function wound(e: Entity, i: number) {
   const by = Hits.by[i], carry = Hits.carry[i], source = Hits.source.of(i), ranged = source === "shot" || source === "blast" || source === "bite";
   const blow = blowIn(Hits, i), [a, b] = Hits.patched[i] ? trianglesOf(i) : [], depth = a && Hits.depth[i];
-  const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], ranged, depth, a, b };
+  const told: Struck = { skin: Hits.joint[i], carry, strike: Hits.strike[i], source, ranged, depth, a, b };
   const left = Health.left[e] = Math.max(0, Health.left[e] - Hits.damage[i]);
   if (left <= 0) {
     Run.kills[arena]++;
