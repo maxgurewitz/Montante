@@ -3,8 +3,8 @@ import type { Figure } from "./figures";
 import { braid } from "./panedSleeve";
 
 // The two fighters are the same man in the same clothes. Only the colors of the
-// second are his own: copper hair, dark skin, an undyed cloak for the midnight
-// blue one, green cloth for black, and bronzed plates.
+// second are his own: light blond hair with brown streaks, fair skin, an undyed
+// cloak for the midnight blue one, green cloth for black, and bronzed plates.
 export type Livery = "midnight" | "bone";
 // Changes a color in place. The finish says what it is painted on.
 type Dye = (color: T.Color, metal: number, rough: number) => void;
@@ -16,9 +16,21 @@ const tone = (hex: number, gain: number): Dye => {
   hue.multiplyScalar(gain / light(hue));
   return color => { const shade = light(color); color.copy(hue).multiplyScalar(shade); };
 };
-const skin: Dye = color => { color.r *= .40; color.g *= .345; color.b *= .34; };
-const dark = new T.Color(0x3a170d), copper = new T.Color(0xa6603b);
-const hair: Dye = color => { color.lerpColors(dark, copper, Math.min(1, Math.sqrt(light(color) / .42))); };
+// Fair skin is more even than tanned skin, so some of the unevenness goes. It
+// stays dark enough here for the sun to leave the features of the face.
+const fair = new T.Color(0xc4a493), even = new T.Color();
+const skin: Dye = color => {
+  even.copy(fair).multiplyScalar(light(color) / .15);
+  color.setRGB(2.4 * color.r, 2.85 * color.g, 3.6 * color.b).lerp(even, .4);
+};
+// From the hollow between two strands to the light along the brightest one.
+const strand = (hollow: number, crest: number, brightest: number): Dye => {
+  const from = new T.Color(hollow), to = new T.Color(crest);
+  return color => { color.lerpColors(from, to, Math.min(1, Math.sqrt(light(color) / brightest))); };
+};
+const blond = strand(0x93805a, 0xdccba4, .075), brown = strand(0x33231a, 0x6f5139, .50);
+// Streaks of brown run where the first fighter goes grey. Grey is the cooler of his two.
+const hair: Dye = (color, metal, rough) => (color.g > color.r ? brown : blond)(color, metal, rough);
 const wool: Dye = color => { const shade = light(color); color.setRGB(.37, .335, .27).multiplyScalar(.40 + Math.min(1.05, 11 * shade)); };
 const plate = tone(0x9a6a3c, 2.1), velvet = tone(0x2c5238, 7), cloth = tone(0x3a4a30, 3.2), linen = tone(0xd8bd88, .80);
 const leather = tone(0x5a3f35, .62);
@@ -33,7 +45,7 @@ const dyes: Record<string, Dye> = {
   cape: wool,
   hair: (color, metal, rough) => (rough > .8 ? hair : skin)(color, metal, rough),
   // The brows are cloth among the skin.
-  head: (color, metal, rough) => (rough > .9 ? hair : skin)(color, metal, rough),
+  head: (color, metal, rough) => (rough > .9 ? brown : skin)(color, metal, rough),
   hip: outfit, spine: outfit, arm: outfit, forearm: outfit, thigh: outfit, shin: outfit, foot: outfit,
 };
 
