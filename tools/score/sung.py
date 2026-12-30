@@ -129,17 +129,18 @@ def goral(piece):
 # The women of the village sing the bride out of the house, and the men agree.
 def wedding(piece):
     p = copy.deepcopy(piece)
-    c = p.choir = Choir(village, seed=59, level=3.5)
+    c = p.choir = Choir(village, seed=59, level=7.5)
     c.sing(8, "bride", .56, S="B4:3 A4 G4:2 | D4:2 B4:2 B4:2 | C5:3 B4 A4:2 | D4:2 A4:2 A4:2", A="G4:3 F#4 D4:2 | B3:2 G4:2 G4:2 | A4:3 G4 F#4:2 | D4:2 F#4:2 F#4:2")
     for bar, T, B in ((9, "-:2 D4:2 B3:2", "-:2 G3:2 G3:2"), (11, "-:2 C4:2 A3:2", "-:2 D3:2 F#3:2")):
         c.sing(bar, "yes", .5, T=T, B=B)
     turn = {"S": "B4:3 A4 B4:2 | D5:2 E5:2 C5:2 | A4:2 C5:2 A4:2 | G4:4 -:2", "A": "G4:3 F#4 G4:2 | G4:2 G4:2 E4:2 | F#4:2 A4:2 F#4:2 | D4:4 -:2"}
     c.sing(12, "village", .6, **turn)
     # Her mother and her aunts, in the doorway.
-    c.sing(16, "door", .36, S="G4:3 F#4 E4:2 | E4:4 -:2 | A4:3 G4 F#4:2 | F#4:4 -:2", A="B3:3 B3 B3:2 | B3:4 -:2 | B3:3 B3 B3:2 | B3:4 -:2")
+    c.sing(16, "door", .46, S="G4:3 F#4 E4:2 | E4:4 -:2 | A4:3 G4 F#4:2 | F#4:4 -:2", A="B3:3 B3 B3:2 | B3:4 -:2 | B3:3 B3 B3:2 | B3:4 -:2")
     c.sing(24, "village", .7, **turn, T="D4:3 D4 D4:2 | D4:2 E4:2 E4:2 | D4:2 C4:2 C4:2 | B3:4 -:2", B="G3:3 D3 G3:2 | G3:2 C3:2 C3:2 | D3:2 D3:2 D3:2 | G3:4 -:2")
-    p.seat(8, 16, v2=-3, hn=-2, vn=-1, cl=-2)
-    p.seat(24, 28, ob=-3, cl=-3)
+    p.seat(8, 16, v2=-5, hn=-3, vn=-2.5, cl=-3, fl=-2)
+    p.seat(16, 20, solo=-1.5)
+    p.seat(24, 28, ob=-5, cl=-5, vn=-1.5, tr=-1.5, hn=-1.5)
     return p
 
 
