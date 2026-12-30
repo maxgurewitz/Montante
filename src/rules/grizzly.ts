@@ -22,7 +22,7 @@ import { now } from "./time";
 import { finishBossEncounter } from "./waves";
 import { wood } from "./wood";
 
-// The Keening Grizzly: a bear with somebody alive inside it. The
+// The Hungry Bear: a bear with somebody alive inside it. The
 // person looks out through its face, never takes their eyes off you, and begs to
 // be fed.
 //

@@ -3,7 +3,7 @@ import { bodyPart, SolidBody } from "./chimeraBody";
 import { grizzlyModel, headSize, jawHinge, knuckles, legLengths } from "./grizzlyModel";
 import { Bones, Skeleton, skinOf, type Joint, type JointShape, type JointTable } from "./skeleton";
 
-// The skeleton of the Keening Grizzly:
+// The skeleton of the Hungry Bear:
 //
 //   root
 //     pelvis

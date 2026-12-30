@@ -136,7 +136,7 @@ Edit the captions in `src/fairyScript.ts`. Register a new spoken line with `line
 
 She says everything the player needs to know during a fight. Never put a message on the screen in any other way. For something that stays true for a while, such as a partner on the ground, add a line to `reminders` and have `Guide.company` return it while it holds. She says it at once, ahead of any lesson, and again about every twelve seconds until it is over.
 
-The Keening Grizzly has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
+The Hungry Bear has its own lines in `src/grizzlyScript.ts`, sorted by the moment they belong to. It politely begs you to let it eat you, and never threatens. Add a string to any list, and the same baker speaks it in the grizzly's far deeper voice. The `starved` and `ravenous` profiles in `tools/fairy_voice.mjs` set its pitch, pace, throat and roughness.
 
 The fairy's syllables use the SLT voice from CMU Flite. To regenerate the source sounds, run `python3 tools/bake_fairy_units.py` with Flite 2.2 installed. Normal game builds use the checked-in syllables.
 
@@ -180,7 +180,7 @@ In QA, choose [The Mistaken Cyclops](https://maxgurewitz.github.io/Montante/qa/?
 
 His eye takes double damage. At half his blood he loses it, and from then on he hunts by sound: he runs at whatever made the last noise.
 
-Choose **The Keening Grizzly** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
+Choose **The Hungry Bear** to face a boss that so far exists only in this fixture. Its human eyes follow you wherever its head is turned. It stays on all fours and rises onto two legs only for certain attacks. It's starving, and begs you to let it eat you. Its fat and hair (`src/grizzlyFlesh.ts`) hang on springs, so they sway, sag and ripple with every step and blow. Its tongue (`src/grizzlyTongue.ts`) rolls around its mouth, and threads of spit (`src/grizzlyDrool.ts`) stretch from its jaws until they part.
 
 It can use any of its six attacks from the start, and always does two others before it repeats one.
 

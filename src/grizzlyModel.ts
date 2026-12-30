@@ -5,7 +5,7 @@ import { keepLionCheek, sculptLionMouth } from "./lionMouth";
 import { splatGeometry, type Splat } from "./splats";
 import study from "./grizzly-study.json";
 
-// The Keening Grizzly, carved piece by piece.
+// The Hungry Bear, carved piece by piece.
 //
 // The body is made of solids, blended from muscles and bones around each joint.
 // Their surface is covered in thin splats that show photographed hides, and
