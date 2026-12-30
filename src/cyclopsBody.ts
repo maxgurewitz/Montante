@@ -309,6 +309,10 @@ export function bindTurn(name: string) {
   return parent ? binds[parent].turn.clone().invert().multiply(turn) : turn.clone();
 }
 
+// How far round the corner of his mouth, from 0 at his lips.
+const cornerAt = (x: number, z: number) => rise(x, .27, .44) + (1 - rise(z, .14, .34));
+// All of his chin goes with his head.
+const headShare = (y: number, z: number) => rise(y + .50 * z + .8 * max(0, z - .15), 4.52, 4.80);
 const pulledByArm = (x: number, y: number, z: number) => y > 2.4 && y < 4.4 ? rise(share(x < 0 ? "upperArm-right" : "upperArm", x, y, z), 0, .12) : 0;
 // How much of a joint's turn the skin here takes, seen from the joint above.
 function share(child: string, x: number, y: number, z: number): number {
@@ -321,10 +325,12 @@ function share(child: string, x: number, y: number, z: number): number {
     case "spine": return max(held, rise(y + .10 * z, 2.24, 2.62), pulledByArm(x, y, z));
     case "chest": return max(held, rise(y, 3.02, 3.46), pulledByArm(x, y, z));
     case "neck": return z > .86 && y > 3.4 ? 1 : rise(y - .16 * z, 4.10, 4.44) * (1 - rise(ax, .48, .80));
-    case "head": return z > .86 && y > 3.4 ? 1 : rise(y + .50 * z, 4.52, 4.80);
+    case "head": return z > .86 && y > 3.4 ? 1 : headShare(y, z);
     case "jaw": {
-      const hx = ax, hy = y - headAt[1], hz = z - headAt[2], lip = mouthLine(hx) - hy, corner = rise(hx, .30, .46) + (1 - rise(hz, .10, .26));
-      return rise(lip, mix(-.004, -.16, min(1, corner)), mix(.004, .16, min(1, corner))) * rise(hz, -.22, .16) * (1 - rise(hz, .64, .72));
+      const hx = ax, hy = y - headAt[1], hz = z - headAt[2], lip = mouthLine(hx) - hy, corner = cornerAt(hx, hz);
+      return rise(lip, mix(-.0004, -.16, min(1, corner)), mix(.0004, .16, min(1, corner))) * rise(hz, -.22, .16) * (1 - rise(hz, .64, .72))
+        // What his neck still pulls on, his jaw leaves alone. Skin can follow only one of them.
+        * rise(headShare(y, z), .82, 1);
     }
     case "upperArm": {
       // The flank below his armpit is near the arm, but stays where it is.
@@ -457,13 +463,11 @@ function skinIn(low: Point, high: Point, cell: number, keep: (part: string) => b
   return { samples: [...samples, ...twins], corners };
 }
 export const cellOf = (part: string) => /^(head|jaw|trunk)/.test(part) ? .029 : /^(hand|knuckles|fingertips|thumb)/.test(part) ? .027 : part.startsWith("foot") ? .036 : .047;
-// His lips part. Nothing joins the upper one to the lower one.
-const jawOf = ({ part, follow }: Sample) => part === "jaw" ? 1 - (follow?.slot === 0 ? follow.weight : 0) : part === "head" && follow?.slot === 1 ? follow.weight : 0;
+// His lips part. Nothing joins the upper one to the lower one, as far as the
+// corners of his mouth. From there on back his cheek stretches.
 function torn(...at: Sample[]) {
-  const [x, y, z] = at[0].at, open = at.map(jawOf);
-  // Past the corners of his mouth, and behind it, his cheek is whole.
-  if (abs(x) > .33 || z < headAt[2] + .2 || abs(y - headAt[1] - mouthLine(abs(x))) > .12) return false;
-  return max(...open) - min(...open) > .55;
+  const above = at.map(({ at: [x, y] }) => y - headAt[1] - mouthLine(abs(x)));
+  return max(...above) >= 0 && min(...above) < 0 && at.every(({ part, at: [x, , z] }) => /^(head|jaw)$/.test(part) && cornerAt(abs(x), z - headAt[2]) < .10);
 }
 let skin: Map<string, Sample[]> | undefined;
 const patches: Patch[] = [];
@@ -476,7 +480,7 @@ export function cyclopsFlesh() {
   add([0, .05, -1.35], [2.95, 4.95, 1.45], .047, part => fine(part) === .047, all);
   add([0, 3.50, -.95], [.95, 6.30, 2.30], .029, part => fine(part) === .029, all);
   add([2.0, .85, -.62], [3.9, 2.55, .60], .027, part => fine(part) === .027, all);
-  add([0, -.03, -.72], [hipX + .62, .50, .82], .036, part => fine(part) === .036, all);
+  add([0, -.210, -.72], [hipX + .62, .50, .82], .036, part => fine(part) === .036, all);
   skin = new Map();
   for (const sample of all) {
     const list = skin.get(sample.part);

@@ -165,6 +165,10 @@ export const cyclopsLighting = /* glsl */`
     float rim=pow(1.-clamp(dot(bumped,viewDirection),0.,1.),4.);
     lit+=skin*rim*.35*fillLight*open3;
     litPigment=skin*open3;
+    #ifdef SOLID_SKIN
+    // The inside of his cheeks, seen through his open mouth.
+    if(!gl_FrontFacing){litPigment=vec3(.030,.010,.009);lit=litPigment*(.9*fillLight+.12*sunny);}
+    #endif
   }else if(roughness>.5){
     // Heavy cotton, folded many times over, and filthy.
     float visible=1.-smoothstep(.002,.012,footprint);

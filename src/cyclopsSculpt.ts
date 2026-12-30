@@ -331,6 +331,7 @@ function template(name:CyclopsPart,side:number) {
     prepareSkinCells(hide);
     node=splatMesh(hide,true);
     const material=node.material as T.ShaderMaterial;
+    if(name==="head"||name==="jaw"||name==="neck")material.side=T.DoubleSide;
     Object.assign(material.defines,{CYCLOPS_HIDE:1,SOLID_SKIN:1,...name.startsWith("trunk") && {CYCLOPS_TRUNK:1}});
     material.transparent=false;
     if(extra)node.add(extra);
