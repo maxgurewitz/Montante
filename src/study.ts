@@ -59,7 +59,7 @@ export class StudyTools {
     // and the button lets it run on.
     on(this.turnSeason, () => {
       const { season } = stage;
-      if (season.held) season.held = false; else this.turn();
+      if (season.held) season.held = false; else this.next();
     });
     const cost = button("frame-cost"), costs = el("frame-costs");
     on(cost, () => {
@@ -116,7 +116,7 @@ export class StudyTools {
     this.showTime();
     const begins = seasonNames.find(name => name === query.get("season")) ?? (query.get("fixture") === "winter" ? "winter" : "spring");
     this.season.value = begins;
-    this.stage.wear(this.dressed, true);
+    this.stage.wear(this.dressed, 0);
     this.applySnow();
     this.stage.syncLighting();
     this.cameraman.range = devFixtures && this.pistol;
@@ -125,15 +125,24 @@ export class StudyTools {
   private get dressed(): SeasonName | undefined { return this.studied && !this.wintry ? this.season.value as SeasonName : undefined; }
   private applySeason() {
     const { stage } = this;
-    if (stage.season.wintry !== this.wintry || stage.season.running) { stage.season.reset(this.wintry); stage.snow.clear(); }
+    if (stage.season.wintry !== this.wintry || stage.season.seconds) { stage.season.reset(this.wintry); stage.snow.clear(); }
+    stage.wear(this.dressed, .8);
+  }
+  // The year goes round in its order.
+  private next() {
+    const { stage, season } = this, now = season.value;
+    if (now === "autumn" || now === "winter") { this.turn(); return; }
+    season.value = now === "spring" ? "summer" : "autumn";
+    // Forget the last thaw, so that the slider cannot call it back.
+    stage.season.reset(false);
     stage.wear(this.dressed);
   }
-  // Winter goes into spring, and comes over whatever is there.
+  // Winter comes after autumn, and goes into spring.
   private turn() {
     const { stage, show } = this;
     stage.turnSeason(show.mine.at);
     this.season.value = stage.season.wintry ? "winter" : "spring";
-    if (stage.season.wintry) stage.season.look(undefined); else stage.wear("spring");
+    stage.wear(this.dressed);
   }
   private showTime() {
     const minutes = this.time.valueAsNumber;
@@ -153,11 +162,13 @@ export class StudyTools {
     el("snow-choice").hidden = !this.wintry;
     const { season, snow } = this.stage, { x, z } = this.show.mine.at, here = snow?.kindAt(x, z).label ?? "";
     if (this.region.textContent !== here) this.region.textContent = here;
-    const seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.wintry ? "End winter" : "Bring winter";
+    const seconds = season.seconds.toFixed(2), label = season.held ? "Play" : season.running ? "Changing…" : season.blending ? "Changing…" : "Next season";
     if (this.moment.value !== String(Number(seconds)) && document.activeElement !== this.moment) this.moment.value = seconds;
     el("season-seconds").textContent = season.seconds.toFixed(1) + " s";
     if (this.turnSeason.textContent !== label) this.turnSeason.textContent = label;
-    this.turnSeason.disabled = season.running && !season.held;
+    this.turnSeason.disabled = (season.running || season.blending) && !season.held;
+    // Only the coming and going of winter can be held at a moment.
+    el("season-hold").hidden = !(this.wintry || this.season.value === "autumn" || season.seconds > 0);
   }
   private applySnow() { this.stage.setSnowfall(this.snowfall.value ? Number(this.snowfall.value) : undefined); }
   // Each fixture's own controls stand beside the picture while it is played.

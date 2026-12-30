@@ -262,7 +262,7 @@ export function meadowMaterial(shadows:FigureShadows,hatch:T.Vector4,canvasClear
         head=mix(head,vec3(.46,.47,.48),.62*rime);
       }
       head=mix(leaf,head,smoothstep(.94,1.26,plant.z));
-      if(spike)head=bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7));
+      if(spike)head=mix(head,bloom.rgb*bloom.rgb*(.78+.40*fract(phase*3.7)),smoothstep(0.,.6,yearLook.x));
       vec3 tone=uv.x>=0.?head:leaf*(.53+.68*uv.y);
       tone*=.81+.19*axis.y+.18*surge;
       float back=pow(max(0.,dot(-eye,daylight.direction)),3.);

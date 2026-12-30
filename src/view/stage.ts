@@ -147,21 +147,27 @@ export class Stage {
   // seasons asks for it as yet.
   private petals?: Petals;
   private worn?: SeasonName;
-  wear(name: SeasonName | undefined, now = false) {
+  wear(name: SeasonName | undefined, seconds?: number) {
+    const { worn } = this;
     this.worn = name;
-    this.season.look(name, now);
-    this.dressGrass();
+    this.season.look(name, seconds);
+    // The grass of both seasons stands while one becomes the other.
+    this.dressGrass(this.season.blending ? worn : name);
     if (name === "spring" && !this.petals) this.scene.add((this.petals = new Petals()).mesh);
-    this.follow(0, now);
+    this.follow(0, true);
   }
-  private dressGrass() {
-    const { worn } = this, flowers = worn === "spring";
-    this.lawn?.grid.wear({ lush: worn === "summer" ? 1 : flowers ? .5 : 0, flowers });
+  private dressGrass(before = this.worn) {
+    const either = (name: SeasonName) => this.worn === name || before === name, flowers = either("spring");
+    this.lawn?.grid.wear({ lush: either("summer") ? 1 : flowers ? .5 : 0, flowers });
     this.meadow?.grid.wear(flowers);
   }
   // The light follows the look while it changes.
   follow(dt: number, now = false) {
-    if (this.season.blend(dt) || now) { dayNight.setHour(dayNight.hour); this.syncLighting(); }
+    if (this.season.blend(dt) || now) {
+      dayNight.setHour(dayNight.hour);
+      this.syncLighting();
+      if (!this.season.blending) this.dressGrass();
+    }
     this.petals?.update(this.clock);
   }
   // Something heavy comes down on flowers and throws their petals up.

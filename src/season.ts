@@ -33,6 +33,8 @@ export const winter = {
 // every ordinary run.
 export const seasonNames = ["spring", "summer", "autumn", "winter"] as const;
 export type SeasonName = typeof seasonNames[number];
+// How long one of these takes to become another, in seconds.
+const lookSeconds = 7;
 export const year = { look: { value: new Vector4(0, 0, 0, 0) } };
 export const yearShader = "\nuniform vec4 yearLook; // spring, summer, autumn\n";
 
@@ -98,17 +100,22 @@ export class SeasonTurn {
 
   // Snow lies over the look of one of the others. It comes on softly, or at once.
   private readonly looks = new Vector4(0, 0, 0, 0);
-  look(name: SeasonName | undefined, now = false) {
+  private readonly was = new Vector4(0, 0, 0, 0);
+  private passed = 0;
+  private takes = 1;
+  get blending() { return !year.look.value.equals(this.looks); }
+  look(name: SeasonName | undefined, seconds = lookSeconds) {
+    this.was.copy(year.look.value);
+    this.passed = 0;
+    this.takes = seconds;
     this.looks.set(Number(name === "spring"), Number(name === "summer"), Number(name === "autumn"), 0);
-    if (now) year.look.value.copy(this.looks);
+    if (!seconds) year.look.value.copy(this.looks);
   }
   // True while it changes.
   blend(dt: number) {
-    const { value } = year.look;
-    if (value.equals(this.looks)) return false;
-    value.lerp(this.looks, 1 - Math.exp(-3 * dt));
-    const { x, y, z } = this.looks;
-    if (Math.max(Math.abs(value.x - x), Math.abs(value.y - y), Math.abs(value.z - z)) < .004) value.copy(this.looks);
+    if (!this.blending) return false;
+    const t = Math.min(1, (this.passed += dt) / this.takes);
+    if (t < 1) year.look.value.lerpVectors(this.was, this.looks, t * t * (3 - 2 * t)); else year.look.value.copy(this.looks);
     return true;
   }
 
