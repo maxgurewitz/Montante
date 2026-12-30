@@ -447,9 +447,8 @@ export const grizzlyAttacks = ["rake", "bite", "charge", "slam", "voice", "keen"
 export const GrizzlyMind = component("GrizzlyMind", group({
   // `strength` is the share of its full health and damage that it came with.
   left: num(), since: num(), strength: num(1), stage: tiny(),
-  // It is blind. This is where it last heard somebody, how long ago, and how
-  // long the one it hunts has been standing still.
-  heard: vec3(), quiet: num(), still: num(), luredUntil: num(-Infinity),
+  // Where the one it hunts is.
+  mark: vec3(),
   state: name("stalk", "wind", "strike", "rest", "reel", "maul"), timer: num(), attack: name(...grizzlyAttacks),
   // The spot that an attack is meant for, which stays put near the end of the
   // tell. `again` is the other paw following the first.

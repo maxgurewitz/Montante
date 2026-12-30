@@ -19,6 +19,7 @@ import { FighterInjuries } from "./fighterInjuries";
 import { FurSpring } from "./fur";
 import { bowModel } from "./greatbow";
 import { bladeLength } from "./greatsword";
+import { addCoatLayer } from "./coatLayer";
 import { HairDynamics } from "./hair";
 import { RoarMouth } from "./heatHaze";
 import { buildSwordPoint } from "./heroSurface";
@@ -443,6 +444,7 @@ export class DeathFX {
   private readonly fur: FurSpring[] = [];
   private readonly caps: ReturnType<CorpseStore["faces"]["take"]>[] = [];
   private readonly skins: THREE.ShaderMaterial[] = [];
+  private readonly coats: THREE.Material[] = [];
   private readonly store: CorpseStore;
   constructor(
     private fig: CorpseRig,
@@ -524,10 +526,9 @@ export class DeathFX {
           mat.uniforms.cutPlane.value.set(...split.plane.normal.toArray(), split.plane.constant).multiplyScalar(sign);
           mat.uniforms.killPulse.value = pulse.value;
           this.skins.push(mat);
-          node.add(
-            new THREE.Mesh(mesh.geometry, mat),
-            faces!.sides[sign < 0 ? 0 : 1],
-          );
+          const half = new THREE.Mesh(mesh.geometry, mat);
+          if (mat.uniforms.coatPass) this.coats.push(addCoatLayer(half).material as THREE.Material);
+          node.add(half, faces!.sides[sign < 0 ? 0 : 1]);
           const exposed = exposedBone(
             kind,
             v(bone.tip),
@@ -706,6 +707,8 @@ export class DeathFX {
     for (const bone of this.fractures) store.giveStump(bone);
     for (const faces of this.caps) store.faces.give(faces);
     for (const node of this.cutNodes) node.removeFromParent();
+    for (const coat of this.coats) coat.dispose();
+    this.coats.length = 0;
     for (const skin of this.skins) store.giveSkin(skin);
     store.blood.give(this.blood);
     // The same body never comes back.

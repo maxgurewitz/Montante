@@ -34,7 +34,6 @@ export const entries: readonly Entry[] = [
   worn("cinder-bombs", "Four clay pots on one cord, still warm from the kiln. They seek out the nearest crowd.",
     { desktop: "Stand still and press Space to leap backward. Left-click before you land to scatter the bombs in front of you.",
       touch: "Stand still and tap Leap to go backward. Flick the right stick before you land to scatter the bombs in front of you." }),
-  worn("berserker-armbands", "The gold is worn smooth on the inside. Whoever had them last did not take them off to sleep."),
   worn("grafted-point", "A second smith’s work, sleeved over the first. The two never met, and the steel can’t tell."),
   worn("dog-collar", "It belongs to Mostaza, a black dachshund who has never lost a fight and sees no reason to start. Nothing can hurt him.",
     "He needs no orders. He leaps at whoever comes too close to you, then rests for a few seconds."),
@@ -89,8 +88,10 @@ export const entries: readonly Entry[] = [
   { id: "cyclops", kind: "enemy", name: "The Mistaken Cyclops",
     about: "Travellers took his trunk for an eye socket and told the story everywhere. He has been trying to correct them ever since. He grabs, hammers the ground, and jumps to land on you. Hurt him badly enough and he goes blind, and charges at whatever he hears." },
   { id: "grizzly", kind: "enemy", name: "The Keening Grizzly",
-    about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. It is blind and hunts by sound. It rakes, charges and bites, and shakes whoever it catches. Stand still and it loses you for a while." },
+    about: "Someone is still alive inside this bear, and still has good manners. They beg your pardon, and ask to be fed. The eyes are theirs, and they never leave you. It rakes, charges and bites, and shakes whoever it catches." },
 ];
 
+// An enemy, or something that only has to be worn, has no controls to show.
+export const hasControls = ({ how }: Entry) => typeof how === "object" && how.desktop !== how.touch;
 export const howTo = ({ how }: Entry, scheme: Scheme) => typeof how === "object" ? how[scheme] : how ?? "";
 export type Scheme = "desktop" | "touch";
