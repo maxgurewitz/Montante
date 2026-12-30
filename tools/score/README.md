@@ -37,7 +37,7 @@ The three interludes last about 5.6 seconds each. The fourth act goes directly i
 
 ## The Year
 
-Three more seasons have four waves each, beside the acts above, which belong to summer. All of them turn the falling F–E–D figure into another scene, and each fourth wave brings the first one back as a storm. They are on trial: they can be heard in the [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture, but the game doesn’t play them yet, and they have no interludes or alternate endings.
+Three more seasons have four waves each, beside the acts above, which belong to summer. All of them turn the falling F–E–D figure into another scene, and each fourth wave brings the first one back as a storm. The world’s season picks the set. The boss, the keeper, the title and the farewell sound the same all year.
 
 | Wave | Spring, [spring.py](spring.py) | Autumn, [autumn.py](autumn.py) | Winter, [winter.py](winter.py) |
 | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Three more seasons have four waves each, beside the acts above, which belong to 
 | 3 | *Village Wedding*: a slow sousedská over a bagpipe drone | *Furiant*: three against two, with a verse for the oboe | *Ghost Mazurka*: a raised fourth, and a painful memory in G minor |
 | 4 | *The Flood*: the tune of The Thaw in the brass, over a river of strings | *Leaf Fall*: the lament in a gale, under falling runs | *The Blizzard*: the frozen tune in the horns, in chromatic snow |
 
-[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings and their `periods.json` into `ford/year`.
+[piece.py](piece.py) holds what they share. `breathe` sets a tempo that gives way a little at the end of each phrase. `two` writes a bar as four eighths. `chords` and `run` lay out accompaniments, and `seat` changes the balance of the desks between two bars, in decibels. Fetch the samples as described below, then run `env/bin/python "$score/year.py"` in the same directory, with the names of single pieces if you like. It writes the recordings, their endings, `periods.json` and `links.json` into `ford/year`. The `exits` of a piece name its endings in [cadences.py](cadences.py), in turn, one for each bar after the first. Three interludes per season join the waves: *Eaves*, *Blossom* and *Freshet*; *Dusk*, *Clearing* and *Embers*; *Rime*, *Lantern* and *Whiteout*. Render a wave again after changing an ending that it uses. The [Music of the seasons](https://maxgurewitz.github.io/Montante/qa/?fixture=season-music) fixture plays every theme by itself.
 
 ## Editing
 

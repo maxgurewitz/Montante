@@ -38,7 +38,7 @@ def encode(path, samples):
     )
 
 
-def render_links(output, name, start, end, track, envelope, trim, clock_at):
+def render_links(output, name, start, end, track, envelope, trim, clock_at, exits=exits):
     # Start with precisely the orchestra that was already playing. Rebuild
     # its last seconds without the next bar, so hall and note releases carry
     # on even if a new part would normally have entered early.

@@ -1,5 +1,5 @@
 // The four wave themes of each season, for the fixture that compares them. Only
-// the development and QA builds load this. The game itself plays summer's.
+// the development and QA builds load this. The game plays them through ford.ts.
 import type { SeasonName } from "./season";
 import summer from "./ford/periods.json";
 import others from "./ford/year/periods.json";
@@ -15,14 +15,17 @@ const theme = (title: string, file: string): Theme => file in others
 export const themes: Record<SeasonName, readonly Theme[]> = {
   spring: [theme("The Thaw", "thaw"), theme("Leaping Dance", "skocna"), theme("Village Wedding", "wedding"), theme("The Flood", "flood")],
   summer: [theme("First Light", "dawn"), theme("The Pursuit", "pursuit"), theme("The Hollow Waltz", "waltz"), theme("The Storm", "storm")],
-  autumn: [theme("Dumka", "dumka"), theme("The Hunt", "hunt"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
+  autumn: [theme("Dumka", "dumka"), theme("The Hunt", "chase"), theme("Furiant", "furiant"), theme("Leaf Fall", "leaves")],
   winter: [theme("Under Ice", "ice"), theme("The Lone Sleigh", "sleigh"), theme("Ghost Mazurka", "mazurka"), theme("The Blizzard", "blizzard")],
 };
+class Missing extends Error {}
 const fade = .35;
 
 export class SeasonMusic {
   playing?: Theme;
   loading = false;
+  // What to tell the listener when a theme won't load, until the next choice.
+  trouble = "";
   // What follows the present round. A theme repeats unless this says otherwise.
   after = (theme: Theme) => theme;
   private context?: AudioContext;
@@ -40,13 +43,15 @@ export class SeasonMusic {
     if (!this.output) (this.output = context.createGain()).connect(context.destination);
     this.playing = theme;
     this.loading = true;
+    this.trouble = "";
     this.hush();
     void context.resume();
     let buffer: AudioBuffer;
     try { buffer = await this.load(theme); }
     catch (error) {
-      if (this.playing === theme) { this.playing = undefined; this.loading = false; }
-      throw error;
+      console.warn(error);
+      if (this.playing === theme) this.fail(error);
+      return;
     }
     // Something else was chosen meanwhile.
     if (this.playing !== theme || !this.loading) return;
@@ -54,7 +59,12 @@ export class SeasonMusic {
     this.began = context.currentTime + .06 - at;
     this.voice(buffer, this.began + at, at, at ? .05 : 0);
   }
-  stop() { this.playing = undefined; this.loading = false; this.hush(); }
+  // A new version of the page replaces the recordings of the old one.
+  private fail(error: unknown) {
+    this.stop();
+    this.trouble = error instanceof Missing ? "Reload the page: the music has changed" : "Could not load the music";
+  }
+  stop() { this.trouble = ""; this.playing = undefined; this.loading = false; this.hush(); }
   pause(on: boolean) { if (this.context) void (on ? this.context.suspend() : this.context.resume()); }
   get time() { return this.playing && !this.loading ? Math.max(0, this.context!.currentTime - this.began) : 0; }
 
@@ -80,7 +90,7 @@ export class SeasonMusic {
         next.placed = true;
       }).catch(error => {
         console.warn(error);
-        if (this.next === next) this.stop();
+        if (this.next === next) this.fail(error);
       });
     }
   }
@@ -89,12 +99,14 @@ export class SeasonMusic {
     let buffer = this.buffers.get(theme);
     if (!buffer) {
       this.buffers.set(theme, buffer = fetch(theme.url).then(answer => {
+        if (answer.status === 404) throw new Missing(theme.title);
         if (!answer.ok) throw new Error(`Could not load ${theme.title}`);
         return answer.arrayBuffer();
       }).then(data => this.context!.decodeAudioData(data)));
       buffer.catch(() => this.buffers.delete(theme));
-      // A decoded theme takes some fifteen megabytes. Keep the last few.
-      if (this.buffers.size > 4) this.buffers.delete(this.buffers.keys().next().value!);
+      // A decoded theme takes some fifteen megabytes, too much for a phone to
+      // keep them all. Two are enough to hand one over to the next.
+      if (this.buffers.size > 2) this.buffers.delete(this.buffers.keys().next().value!);
     }
     return buffer;
   }

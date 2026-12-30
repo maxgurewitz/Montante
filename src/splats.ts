@@ -201,7 +201,7 @@ vec3 rotateBy(vec4 q, vec3 v) {
   return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
 
-#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE)
+#if defined(KEEPER_SLEEVE) || defined(KEEPER_HAND) || defined(SHOULDER_SKIN) || defined(FOREARM_SKIN) || defined(VULTURE_PLUMAGE) || defined(PANED_SLEEVE) || defined(CYCLOPS_HIDE) || defined(GRIZZLY_TONGUE) || defined(BENDING_BACK)
 vec4 followedBy(vec4 first,vec4 second){
   return vec4(second.w*first.xyz+first.w*second.xyz+cross(second.xyz,first.xyz),
               second.w*first.w-dot(second.xyz,first.xyz));
@@ -321,6 +321,14 @@ uniform float tongueCurl;
 uniform vec3 coatOffset,furLoose,fatSag[LIVING_FAT],fatFlow[LIVING_FAT];
 uniform vec4 fatPads[LIVING_FAT];
 uniform int fatCount;
+#endif
+#ifdef BENDING_BACK
+// Where two parts of the back meet their skin turns with both, more with the
+// nearer one. For each joint: its place and half the length that bends, how far
+// it is turned, and how far it has shifted. The last number says which side of
+// the joint this skin is on: 0 behind it, 1 before it.
+uniform vec4 backJoint[2],backShift[2];
+uniform vec3 backTurn[2];
 #endif
 #ifdef VULTURE_PLUMAGE
 attribute vec3 plumeRoot, plumeShaft;
@@ -629,6 +637,16 @@ void main() {
       posed+=near*near*moved;
       fatAxes+=outerProduct(moved,-4.*near*fatPads[i].w*offPad)
         -outerProduct(near*near*4.2*(s1*fatSag[i]+c1*fatFlow[i]),offPad/max(d,.001));
+    }
+  #endif
+  #ifdef BENDING_BACK
+    for(int i=0;i<2;i++){
+      if(backJoint[i].w<=0.)continue;
+      float share=smoothstep(-1.,1.,(backJoint[i].z-center.z)/backJoint[i].w)-backShift[i].w;
+      float angle=length(backTurn[i])*share;
+      vec4 turned=vec4(backTurn[i]/max(1e-5,length(backTurn[i]))*sin(.5*angle),cos(.5*angle));
+      posed=backJoint[i].xyz+rotateBy(turned,posed-backJoint[i].xyz)+backShift[i].xyz*share;
+      posedRotation=followedBy(posedRotation,turned);
     }
   #endif
   #ifdef VULTURE_PLUMAGE

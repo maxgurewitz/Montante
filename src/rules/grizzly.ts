@@ -10,14 +10,15 @@ import { destroy, type Entity } from "./ecs";
 import { fx } from "./effects";
 import { everyFighter, healthOf, isStanding, isUnwinding, mateOf, swingOf } from "./fighter";
 import { drawBlood } from "./gifts";
-import { type Dial, grizzlyRig, holdGrizzly, leapGrizzly, type Posture, poseGrizzly, resting, standGrizzly, walkGrizzly } from "./grizzlyPose";
+import { leapGrizzly, standGrizzly, walkGrizzly } from "./grizzlyGait";
+import { type Dial, dial, grizzlyRig, holdGrizzly, type Posture, poseGrizzly, resting } from "./grizzlyPose";
 import type { GrizzlyWound } from "./grizzlyWounds";
 import { resolveMovingBoss, separateKnocked } from "./harm";
 import { blowIn, strikeHero } from "./hits";
 import { nearest } from "./hunt";
 import { giveLuck, roll } from "./luck";
 import { posed } from "./posing";
-import { arena, BossStory, Drawing, Facing, Gait, grizzly, grizzlyAttacks, GrizzlyDying, GrizzlyEntrance, GrizzlyLegs, GrizzlyMind,
+import { arena, BossStory, Drawing, Facing, Gait, grizzly, grizzlyAttacks, GrizzlyDying, GrizzlyEntrance, GrizzlyGait, GrizzlyLegs, GrizzlyMind,
   GrizzlyPose, Knocked, Leaping, living, Mauling, Position, Run, Runner, seatOf, Wave, Whirling } from "./schema";
 import { now } from "./time";
 import { finishBossEncounter } from "./waves";
@@ -146,7 +147,7 @@ export function raiseGrizzly(at: Vector3, yaw: number, strength = 1, entranceSec
   Position.add(g, at);
   Facing.add(g, { yaw });
   Mind.add(g, { left: strength * grizzlyVitality, since: now, strength, mark: at, state: "stalk" });
-  for (const table of [GrizzlyPose, GrizzlyLegs]) table.add(g);
+  for (const table of [GrizzlyPose, GrizzlyLegs, GrizzlyGait]) table.add(g);
   GrizzlyEntrance.add(g, { walkSeconds: entranceSeconds && entranceSeconds - screamEnd });
   giveLuck(g, Run.seed[arena], Wave.number[arena]);
   standGrizzly();
@@ -179,7 +180,7 @@ export function haulGrizzly(dt: number, travel: Vector3, reach: number, lift: nu
   letGo();
   Position.y[g] = max(0, Position.y[g] - 9 * dt);
   velocity.copy(travel).divideScalar(dt).setY(0);
-  walkGrizzly(velocity, dt);
+  walkGrizzly(velocity, dt, 0);
   const posture: Posture = { rate: reach ? 12 : 7 }, tug = lift * sin(now * 5.2);
   for (const name of ["crouch", "surge", "pitch", "chestPitch", "neckPitch", "headPitch", "jaw"] as const)
     posture[name] = lerp(lerp(sniffs[name] ?? 0, bites[name] ?? 0, reach), pulls[name] ?? 0, lift);
@@ -207,7 +208,7 @@ export function stepGrizzly(dt: number) {
   const posture = act(dt);
   wood.slide(at, 1.9);
   velocity.subVectors(at, before).divideScalar(dt).setY(0);
-  if (at.y > .02) leapGrizzly(); else walkGrizzly(velocity, dt);
+  if (at.y > .02) leapGrizzly(); else walkGrizzly(velocity, dt, dial("rise"));
   holdGrizzly(posture, dt);
   poseGrizzly();
   land();
@@ -331,23 +332,28 @@ function walkIn(dt: number): Posture {
   // It cocks its head at the silence, then rears up and screams.
   return between(time[g], [
     [0, { neckPitch: .02, headYaw: .1 }], [.7, { headYaw: .42, headRoll: .22, neckPitch: .16, jaw: .05 }], [1.3, { headYaw: -.36, headRoll: -.16, neckPitch: .12, jaw: .05 }],
-    [1.6, { crouch: .14, surge: .10, neckPitch: -.24, jaw: .1 }], [2.2, { rise: 1, neckPitch: .12, headPitch: .10, jaw: .80 }, v(-.52, 1.95, -.44), v(.52, 1.95, -.44)],
+    [1.6, { crouch: .10, squat: .16, arch: .16, surge: .10, neckPitch: -.24, jaw: .1 }], [2.2, { rise: 1, neckPitch: .12, headPitch: .10, jaw: .80 }, v(-.52, 1.95, -.44), v(.52, 1.95, -.44)],
     [3.3, { rise: 1, neckPitch: .22, headPitch: .16, headRoll: .1, jaw: .92 }, v(-.62, 2.0, -.34), v(.62, 2.0, -.34)],
-    [3.6, { rise: .92, neckPitch: .1, jaw: .5 }, ...hanging], [4.3, {}],
+    [3.6, { rise: .92, neckPitch: .1, jaw: .5 }, ...hanging], [4.0, { crouch: .12, squat: -.10, arch: .10, neckPitch: -.3, jaw: .3 }], [4.3, {}],
   ], 9);
 }
 const breathing = () => now - Mind.since[g];
 function prowling(low: number): Posture {
   const t = breathing();
-  return { crouch: .02 + low, neckPitch: -.16 - low, headPitch: .02 + low * .6, neckYaw: .10 * sin(1.3 * t), headRoll: .05 * sin(.9 * t), jaw: .16 + .05 * sin(2.3 * t), rate: 6 };
+  // Its head hangs below the hump and swings from side to side for the scent.
+  return { crouch: .01 + low * .6, squat: -.02 - low * .3, arch: .03 + .03 * sin(.6 * t), neckPitch: -.34 - 1.6 * low + .05 * sin(.8 * t), headPitch: .13 + low, neckYaw: .20 * sin(.9 * t) + .06 * sin(2.1 * t),
+    headRoll: .09 * sin(.9 * t - .6), jaw: .16 + .05 * sin(2.3 * t), rate: 6 };
 }
 function stalk(dt: number): Posture {
   const mark = Mind.mark.at(g), distance = flat(mark, Position.at(g)), turn = signedAngle(yawTo(mark) - Facing.yaw[g]);
   if (!isStanding(BossStory.prey[arena])) { Mind.pace[g] = 0; return { neckPitch: -.4, headPitch: -.2, jaw: .1, rate: 3 }; }
   const limp = Mind.stage[g] === 2 ? .72 : 1;
-  const pace = distance < 5.8 ? 0 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
-  turnTowards(yawTo(mark), 2.1, dt);
-  Mind.pace[g] = damp(Mind.pace[g], pace * limp * max(.12, cos(turn)), 4, dt);
+  // Whoever keeps to its flank is not safe there. It gives ground and whips
+  // round, the faster the longer they stay.
+  const pestered = clamp(Mind.timer[g] - .7, 0, 1.2) * (distance < 4.5 ? 1 : 0);
+  const pace = distance < 3.4 && pestered ? -2.6 * limp : distance < 5.8 ? 0 : distance > 20 ? 7.6 : distance > 10 ? 4.8 : 3.2;
+  turnTowards(yawTo(mark), 2.1 + 2.4 * pestered, dt);
+  Mind.pace[g] = damp(Mind.pace[g], pace < 0 ? pace : pace * limp * max(.12, cos(turn)), 4, dt);
   advanceBy(Mind.pace[g] * dt);
   const choice = Mind.timer[g] > (.62 + .3 * (Mind.stage[g] === 2 ? 1 : 0)) / Mind.strength[g] ? choose(distance, cos(turn)) : undefined;
   if (choice) commit(choice);
@@ -370,24 +376,25 @@ function wind(dt: number): Posture {
   if (t >= seconds) release();
   switch (attack) {
     // One arm goes far out and back, and the weight follows it.
-    case "rake": return { ...between(t, [[0, {}], [.5 * seconds, { crouch: .07, sway: .05 * lead, chestYaw: -.34 * lead, roll: -.08 * lead, neckYaw: .34 * lead, jaw: .30, swipe: 1 }],
-      [seconds, { crouch: .10, surge: .08, sway: .09 * lead, chestYaw: -.58 * lead, chestPitch: .08, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .42, swipe: 1 }]], 10), paws: swung(lead, lerp(.9, 1.95, ease(k, .1, .9)), lerp(.55, 1.22, ease(k, 0, .7)), lerp(.66, .84, ease(k, .3, 1))) };
-    case "bite": return between(t, [[0, {}], [.5 * seconds, { crouch: .10, surge: .14, neckPitch: .10, headPitch: -.10, jaw: .28 }],
-      [seconds, { crouch: .15, surge: .22, pitch: -.05, neckPitch: .34, headPitch: -.16, headRoll: .16 * lead, jaw: .95 }]], 9);
+    case "rake": return { ...between(t, [[0, {}], [.5 * seconds, { crouch: .05, squat: .12, arch: .10, sway: -.05 * lead, chestYaw: -.34 * lead, roll: -.08 * lead, neckYaw: .34 * lead, jaw: .30, swipe: 1 }],
+      [seconds, { crouch: .07, squat: .19, arch: .13, surge: .10, sway: -.08 * lead, chestYaw: -.58 * lead, chestPitch: .10, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .42, swipe: 1 }]], 10), paws: swung(lead, lerp(.9, 1.95, ease(k, .1, .9)), lerp(.55, 1.22, ease(k, 0, .7)), lerp(.66, .84, ease(k, .3, 1))) };
+    case "bite": return between(t, [[0, {}], [.5 * seconds, { crouch: .11, squat: .06, arch: .12, surge: .12, neckPitch: -.16, headPitch: .06, jaw: .20 }],
+      [seconds, { crouch: .13, squat: .17, arch: .24, surge: .20, neckPitch: .34, headPitch: -.16, headRoll: .16 * lead, jaw: .95 }]], 9);
     case "charge": {
       // It scrapes the ground with one paw.
       const scrape = max(0, sin(t * PI * 2 / .58)), paw = v(lead * .27, .10 + .12 * scrape, -.62 + .34 * cos(t * PI * 2 / .58));
-      return { ...between(t, [[0, {}], [.4, { crouch: .10, neckPitch: -.42, headPitch: .16, jaw: .22 }], [seconds, { crouch: .17, surge: .16, neckPitch: -.52, headPitch: .34, jaw: .45 }]], 8),
+      return { ...between(t, [[0, {}], [.4, { crouch: .11, squat: -.10, neckPitch: -.42, headPitch: .16, jaw: .22 }], [.55 * seconds, { crouch: .17, squat: -.17, arch: -.04, surge: .07, sway: .05 * lead, neckPitch: -.50, headPitch: .30, jaw: .35 }],
+        [seconds, { crouch: .15, squat: .12, arch: .24, surge: .20, neckPitch: -.46, headPitch: .34, jaw: .45 }]], 8),
         paws: k < .86 ? (lead < 0 ? [paw] : [undefined, paw]) : [] };
     }
-    case "slam": return between(t, [[0, {}], [.7, { crouch: .20, surge: .10, neckPitch: -.34, jaw: .25 }], [.95, { crouch: .20, surge: .10, neckPitch: -.34, jaw: .25 }], [1.75, { rise: .96, neckPitch: .10, jaw: .5 }, v(-.40, 2.05, -.52), v(.40, 2.05, -.52)],
+    case "slam": return between(t, [[0, {}], [.7, { crouch: .15, squat: .12, arch: .24, surge: .12, neckPitch: -.40, jaw: .25 }], [.95, { crouch: .17, squat: .20, arch: .28, surge: .15, neckPitch: -.44, jaw: .25 }], [1.75, { rise: .96, neckPitch: .10, jaw: .5 }, v(-.40, 2.05, -.52), v(.40, 2.05, -.52)],
       // It stands over its prey, and its arms go up and back, shaking.
-      [2.3, { rise: 1, neckPitch: -.06, headPitch: -.10, jaw: .6, sway: .025 * sin(t * 9) }, v(-.44, 2.28, -.36), v(.44, 2.28, -.36)],
-      [seconds, { rise: 1.05, neckPitch: .24, headPitch: .1, chestPitch: .14, jaw: .95, sway: .02 * sin(t * 23) }, v(-.36, 2.54, -.14), v(.36, 2.54, -.14)]], 8);
-    case "keen": return between(t, [[0, {}], [.35, { crouch: .10, neckPitch: -.30, headPitch: -.2, jaw: .20 }],
+      [2.3, { rise: .94, crouch: .11 + .02 * sin(t * 4.6), neckPitch: -.20, headPitch: .04, jaw: .6, chestPitch: -.16 + .05 * sin(t * 4.6), chestYaw: .10 * sin(t * 3.1), sway: .035 * sin(t * 3.1) }, v(-.50, 1.92, -.44), v(.50, 1.92, -.44)],
+      [seconds, { rise: 1.05, crouch: -.03, neckPitch: .24, headPitch: .1, chestPitch: .30, pitch: .06, jaw: .95, sway: .008 * sin(t * 19) }, v(-.36, 2.54, -.14), v(.36, 2.54, -.14)]], 8);
+    case "keen": return between(t, [[0, {}], [.35, { crouch: .11, squat: -.08, arch: .22, neckPitch: -.36, headPitch: -.2, jaw: .20 }],
       // Its ribs fill and shudder. Then the breath catches, and it holds it.
-      [keenSettles, { crouch: .05, surge: .06, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .62, sway: .015 * sin(t * 31) }], [1.15, { crouch: .05, surge: .06, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .30 }],
-      [seconds, { crouch: .03, surge: .14, chestPitch: .14, neckPitch: .58, headPitch: .22, jaw: .72, sway: .02 * sin(t * 37) }]], 8);
+      [keenSettles, { crouch: .03, squat: .10, arch: -.10, surge: .08, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .62, sway: .006 * sin(t * 21) }], [1.15, { crouch: .04, squat: .13, arch: -.08, surge: .09, chestPitch: .07, neckPitch: .20, headPitch: .10, jaw: .30 }],
+      [seconds, { crouch: .03, squat: .22, arch: -.16, surge: .16, chestPitch: .12, neckPitch: .58, headPitch: .22, jaw: .72, sway: .007 * sin(t * 23) }]], 8);
   }
 }
 // A hand at the end of an arm that swings about its shoulder, `out` radians to
@@ -410,8 +417,8 @@ function prowlRound(t: number, seconds: number, dt: number): Posture {
   if (step > 1e-4) at.addScaledVector(goal.normalize(), step);
   turnTowards(t < seconds * .72 && step > .02 ? atan2(-goal.x, -goal.z) : yawTo(aim), 5, dt);
   if (t >= seconds) release();
-  return t < seconds * .8 ? { crouch: .20, neckPitch: -.34, headPitch: .22, jaw: .05, rate: 6 }
-    : { crouch: .26, surge: .24, neckPitch: .06, headPitch: -.04, jaw: .6, rate: 9 };
+  return t < seconds * .8 ? { crouch: .15, squat: -.03, neckPitch: -.40, headPitch: .26, jaw: .05, rate: 6 }
+    : { crouch: .18, squat: .16, arch: .28, surge: .22, neckPitch: .06, headPitch: -.04, jaw: .6, rate: 9 };
 }
 function release() {
   fx.grizzlyAttack(Mind.attack.of(g), "release", jawPoint(), parts().head.index);
@@ -431,29 +438,30 @@ function strike(dt: number): Posture {
     case "rake":
       lunge(lungeOf(5, 2.8));
       // The hand goes round in a wide arc, from behind the shoulder down across the chest.
-      posture = { ...between(t, [[0, { chestYaw: -.58 * lead, sway: .09 * lead, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .5, swipe: 1 }], [.55 * seconds, { surge: -.12, chestYaw: .06 * lead, crouch: .08, jaw: .7, swipe: 1 }],
-        [seconds, { surge: -.18, sway: -.07 * lead, chestYaw: .56 * lead, roll: .12 * lead, crouch: .13, neckYaw: -.3 * lead, jaw: .4, swipe: 1 }]], 30), paws: swung(lead, lerp(1.95, -.72, ease(k, 0, 1)), lerp(1.22, .34, ease(k, 0, .75)), .89) };
+      posture = { ...between(t, [[0, { chestYaw: -.58 * lead, squat: .12, arch: .08, sway: -.06 * lead, roll: -.15 * lead, neckYaw: .50 * lead, jaw: .5, swipe: 1 }], [.55 * seconds, { surge: -.12, squat: -.06, arch: -.08, chestYaw: .06 * lead, crouch: .08, jaw: .7, swipe: 1 }],
+        [seconds, { surge: -.18, squat: -.13, sway: .05 * lead, chestYaw: .56 * lead, roll: .12 * lead, crouch: .12, neckYaw: -.3 * lead, jaw: .4, swipe: 1 }]], 30), paws: swung(lead, lerp(1.95, -.72, ease(k, 0, 1)), lerp(1.22, .34, ease(k, 0, .75)), .89) };
       break;
     case "bite":
       lunge(lungeOf(5.8, 3.8));
-      posture = between(t, [[0, { crouch: .13, surge: .16, neckPitch: .30, jaw: 1 }], [.6 * seconds, { surge: -.24, crouch: .12, neckPitch: -.20, headPitch: .06, jaw: .95 }], [seconds, { surge: -.30, crouch: .16, neckPitch: -.52, headPitch: -.10, jaw: .18 }]], 30);
+      posture = between(t, [[0, { crouch: .13, squat: .10, arch: .16, surge: .16, neckPitch: .30, jaw: 1 }], [.6 * seconds, { surge: -.24, squat: -.10, arch: -.12, crouch: .10, neckPitch: -.20, headPitch: .06, jaw: .95 }], [seconds, { surge: -.30, squat: -.15, crouch: .16, neckPitch: -.52, headPitch: -.10, jaw: .18 }]], 30);
       break;
     case "charge": posture = charge(t, k, dt); break;
     case "slam":
       lunge(lungeOf(slamReach, 1.8));
-      posture = between(t, [[0, { rise: 1.05, neckPitch: .24, jaw: .85 }, v(-.36, 2.52, -.2), v(.36, 2.52, -.2)], [seconds, { rise: 0, crouch: .16, surge: -.10, neckPitch: -.42, jaw: .6 }, v(-.26, .09, -.86), v(.26, .09, -.86)]], 34);
+      posture = between(t, [[0, { rise: 1.05, neckPitch: .24, jaw: .85 }, v(-.36, 2.52, -.2), v(.36, 2.52, -.2)], [.5 * seconds, { rise: .55, chestPitch: -.26, neckPitch: .10, jaw: .8 }, v(-.32, 1.75, -.95), v(.32, 1.75, -.95)],
+        [seconds, { rise: 0, crouch: .16, squat: -.16, arch: .10, surge: -.10, neckPitch: -.42, jaw: .6 }, v(-.26, .09, -.86), v(.26, .09, -.86)]], 34);
       break;
     case "voice": {
       const to = Mind.aim.at(g).clone().addScaledVector(v(-sin(Mind.aimYaw[g]), 0, -cos(Mind.aimYaw[g])), -3.8), from = Mind.from.at(g);
       Position.at(g).lerpVectors(from, to, k).setY(k < 1 ? 2.1 * 4 * k * (1 - k) : 0);
       Facing.yaw[g] = Mind.aimYaw[g];
-      posture = between(t, [[0, { crouch: .2, surge: .2, jaw: .8 }], [.4 * seconds, { pitch: .34, neckPitch: .1, jaw: 1 }, v(-.42, 1.35, -1.05), v(.42, 1.35, -1.05)],
-        [seconds, { pitch: -.26, crouch: .1, neckPitch: -.25, jaw: .7 }, v(-.30, .30, -1.12), v(.30, .30, -1.12)]], 22);
+      posture = between(t, [[0, { crouch: .16, squat: .14, arch: .24, surge: .2, jaw: .8 }], [.4 * seconds, { pitch: .34, arch: -.22, neckPitch: .1, jaw: 1 }, v(-.42, 1.35, -1.05), v(.42, 1.35, -1.05)],
+        [seconds, { pitch: -.26, arch: .12, crouch: .06, neckPitch: -.05, jaw: .7 }, v(-.30, .30, -1.12), v(.30, .30, -1.12)]], 22);
       if (k >= 1) for (const { i, rear, side } of parts().legs) if (!rear || side) fx.grizzlyPaw(GrizzlyLegs.planted.at(g * 4 + i), "land", Facing.yaw[g], 9);
       break;
     }
     case "keen":
-      posture = { crouch: .24, surge: -.10, chestPitch: -.22, neckPitch: -.24 + .05 * sin(t * 41), headPitch: .58 + .04 * sin(t * 57), headYaw: .22 * sin(t * 4.4), headRoll: .06 * sin(t * 33), jaw: 1.12, rate: 20 };
+      posture = { crouch: .19, squat: -.13, arch: -.06, surge: -.12, chestPitch: -.10, neckPitch: -.24 + .025 * sin(t * 27), headPitch: .58 + .03 * sin(t * 8.3), neckYaw: .10 * sin(t * 4.4 + .5), headYaw: .22 * sin(t * 4.4), headRoll: .10 * sin(t * 6.1), jaw: 1.12 - .06 * sin(t * 11), rate: 16 };
   }
   if (t >= seconds && isState("strike")) finish();
   return posture;
@@ -470,8 +478,9 @@ function charge(t: number, k: number, dt: number): Posture {
     stagger(2.6);
   } else advanceBy(step);
   Mind.pace[g] = pace;
-  const beat = sin(t * PI * 2 * 2.1);
-  return { crouch: .10 + .05 * beat, pitch: .10 * beat, chestPitch: -.14 * beat, surge: -.05 * beat, neckPitch: -.40 - .08 * beat, headPitch: .30, jaw: .5, rate: 22 };
+  // The gallop itself is in its paws and its back. At the end it digs in.
+  const brake = ease(k, .80, 1);
+  return { crouch: lerp(.05, .10, brake), squat: .16 * brake, arch: lerp(0, .16, brake), surge: .10 * brake, neckPitch: lerp(-.40, -.14, brake), headPitch: .30, jaw: .5, rate: 14 };
 }
 function finish() {
   const attack = Mind.attack.of(g), prey = BossStory.prey[arena];
@@ -502,11 +511,12 @@ function rest(dt: number): Posture {
   const up = seconds * .72;
   switch (attack) {
     // The teeth are in the dirt.
-    case "bite": return between(t, [[0, { surge: -.26, crouch: .20, neckPitch: -.66, headPitch: -.22, jaw: .12 }], [up * .55, { surge: -.12, crouch: .16, neckPitch: -.62, headPitch: -.30, headYaw: .3 * sin(t * 13), jaw: .10 }],
-      [up, { crouch: .06, neckPitch: -.1, headRoll: .2 * sin(t * 15), jaw: .3 }], [seconds, {}]], 11);
-    case "slam": return between(t, [[0, { crouch: .18, surge: -.08, neckPitch: -.44, jaw: .5 }], [up, { crouch: .15 + heave, neckPitch: -.38, jaw: .42 }], [seconds, {}]], 9);
-    case "charge": case "voice": return between(t, [[0, { crouch: .16, pitch: -.12, neckPitch: -.28, jaw: .5 }], [up, { crouch: .10 + heave, neckPitch: -.30, jaw: .45 }], [seconds, {}]], 8);
-    case "keen": return between(t, [[0, { neckPitch: .1, jaw: .7 }], [up * .5, { crouch: .15 + heave, neckPitch: -.55, headPitch: -.25, jaw: .35 }], [up, { crouch: .13 + heave, neckPitch: -.5, headPitch: -.2, jaw: .35 }], [seconds, {}]], 6);
+    case "bite": return between(t, [[0, { surge: -.26, crouch: .18, squat: -.17, neckPitch: -.66, headPitch: -.22, jaw: .12 }], [up * .55, { surge: -.04, crouch: .14, squat: .05, arch: .10, neckPitch: -.62, headPitch: -.30, headYaw: .3 * sin(t * 13), jaw: .10 }],
+      [up, { crouch: .05, chestYaw: .10 * sin(t * 9 - .7), roll: .05 * sin(t * 9 - 1.4), neckPitch: -.1, headRoll: .28 * sin(t * 9), jaw: .3 }], [seconds, {}]], 11);
+    case "slam": return between(t, [[0, { crouch: .20, squat: -.22, arch: .08, surge: -.08, neckPitch: -.44, jaw: .5 }], [.28, { crouch: .13, squat: -.10, neckPitch: -.30, jaw: .5 }], [.6, { crouch: .15, squat: .10, arch: .16, neckPitch: -.46, jaw: .45 }],
+      [up, { crouch: .13 + heave, squat: .06, arch: .14 - heave, neckPitch: -.38 + heave, jaw: .42 }], [seconds, {}]], 9);
+    case "charge": case "voice": return between(t, [[0, { crouch: .17, squat: -.16, arch: .06, neckPitch: -.28, jaw: .5 }], [.3, { crouch: .12, squat: .17, arch: .20, surge: .08, neckPitch: -.44, jaw: .5 }], [up, { crouch: .09 + heave, squat: .05, arch: .12 - heave, neckPitch: -.30, jaw: .45 }], [seconds, {}]], 8);
+    case "keen": return between(t, [[0, { neckPitch: .1, jaw: .7 }], [up * .5, { crouch: .13 + heave, squat: .08, arch: .20 - heave, neckPitch: -.55, headPitch: -.25, jaw: .35 }], [up, { crouch: .11 + heave, squat: .06, arch: .16 - heave, neckPitch: -.5, headPitch: -.2, jaw: .35 }], [seconds, {}]], 6);
     default: return between(t, [[0, { sway: -.06 * lead, chestYaw: .46 * lead, roll: .08 * lead, crouch: .12, jaw: .35, swipe: 1 }, ...swung(lead, -.72, .28, .89)], [.16, { sway: -.05 * lead, chestYaw: .42 * lead, crouch: .12, jaw: .35, swipe: 1 }, ...swung(lead, -.66, .12, .89)], [up, { crouch: .08 + heave, neckPitch: -.2, chestYaw: .1 * lead, jaw: .4 }], [seconds, {}]], 8);
   }
 }
@@ -533,7 +543,7 @@ function reel(dt: number): Posture {
   Position.at(g).addScaledVector(drift, dt);
   drift.multiplyScalar(Math.exp(-4 * dt));
   if (t >= seconds) { drift.set(0, 0, 0); Mind.reeling[g] = 0; begin("stalk"); }
-  return { crouch: .16 * fade, sway: .10 * sin(t * 4.1) * fade, roll: .12 * sin(t * 4.1 + .6) * fade, neckPitch: -.35 * fade, headRoll: .45 * sin(t * 5.3) * fade, headYaw: .35 * sin(t * 7.1) * fade, jaw: .1 + .35 * fade, rate: 9 };
+  return { crouch: .11 * fade, squat: (.10 + .10 * sin(t * 4.1 + 1.8)) * fade, arch: .10 * sin(t * 3.3) * fade, chestYaw: .16 * sin(t * 4.1 - .8) * fade, sway: .10 * sin(t * 4.1) * fade, roll: .12 * sin(t * 4.1 + .6) * fade, neckPitch: -.35 * fade, headRoll: .45 * sin(t * 5.3) * fade, headYaw: .35 * sin(t * 7.1) * fade, jaw: .1 + .35 * fade, rate: 9 };
 }
 
 // ---- What its attacks hit
@@ -603,11 +613,11 @@ const swayAt = (t: number) => t < whipFrom || t > held ? 0 : sin((t - whipFrom) 
 function maul(): Posture {
   const t = Mind.timer[g], side = Mind.lead[g], sway = swayAt(t) * side;
   if (t > thrownAt) return between(t, [[thrownAt, { rise: .3, chestPitch: -.1, neckPitch: -.3, jaw: .3 }, v(-.32, .7, -.9), v(.32, .7, -.9)],
-    [downAt, { rise: 0, crouch: .15, surge: -.16, neckPitch: -.66, headPitch: -.1, jaw: .75 }, v(-.27, .09, -.80), v(.27, .09, -.80)],
-    [downAt + .5, { crouch: .15, neckPitch: -.5, jaw: .5 }], [maulSeconds, {}]], 26);
-  if (t >= whipFrom && t < held) return { rise: .96, sway: -.07 * sway, roll: .10 * sway, chestYaw: .38 * sway, neckYaw: 1.0 * sway, headRoll: -.55 * sway, neckPitch: .10, headPitch: .06, jaw: .30, rate: 26,
+    [downAt, { rise: 0, crouch: .15, squat: -.18, surge: -.16, neckPitch: -.66, headPitch: -.1, jaw: .75 }, v(-.27, .09, -.80), v(.27, .09, -.80)],
+    [downAt + .5, { crouch: .13, squat: .08, arch: .14, neckPitch: -.5, jaw: .5 }], [maulSeconds, {}]], 26);
+  if (t >= whipFrom && t < held) return { rise: .96, crouch: .07 * Math.abs(sway), sway: -.12 * sway, roll: .15 * sway, chestYaw: .50 * sway, chestPitch: -.12 * Math.abs(sway), neckYaw: .92 * sway, headRoll: -.55 * sway, neckPitch: .10, headPitch: .06, jaw: .30, rate: 26,
     paws: [v(-.44 - .1 * sway, 1.78, -.50), v(.44 - .1 * sway, 1.78, -.50)] };
-  return between(t, [[0, { surge: -.24, crouch: .15, neckPitch: -.30, jaw: .5 }], [.16, { surge: -.12, crouch: .17, neckPitch: -.36, jaw: .30 }], [lifted, { rise: .95, neckPitch: .16, headPitch: .06, jaw: .30 }, ...hanging],
+  return between(t, [[0, { surge: -.24, crouch: .15, neckPitch: -.30, jaw: .5 }], [.16, { surge: -.12, crouch: .15, squat: .16, arch: .20, neckPitch: -.36, jaw: .30 }], [lifted, { rise: .95, neckPitch: .16, headPitch: .06, jaw: .30 }, ...hanging],
     [held, { rise: .98, neckPitch: .06, jaw: .30 }, ...hanging], [held + .16, { rise: 1.06, chestPitch: .16, neckPitch: .52, headPitch: .16, jaw: .30 }, v(-.40, 2.2, -.40), v(.40, 2.2, -.40)],
     [thrownAt, { rise: .3, chestPitch: -.1, neckPitch: -.3, jaw: .30 }, v(-.32, .7, -.9), v(.32, .7, -.9)]], t > held ? 24 : 14);
 }

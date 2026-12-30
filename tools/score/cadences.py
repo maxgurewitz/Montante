@@ -119,6 +119,58 @@ def close(name, bar, clock_at):
             add("cl", "D4:3, -:3", .156)
         return parts, lambda t: t * .206, 4
 
+    if name in ("drip", "bank"):
+        # Spring. No third, as the tune may be in either mode.
+        add("fl", "E5:.5 D5:.5 A4 D5:1.5, -:2.5" if name == "drip" else "A4:2, -:4", .2)
+        add("cl" if name == "drip" else "vn", "A4:2, -:4" if name == "drip" else "E5 D5:2, -:3", .17 if name == "drip" else .3)
+        add("vc", "D3:2.5, -:3.5", .28)
+        add("hp", "D3 A3 D4:2 -:2", .17)
+        return parts, lambda t: t * .27, 3
+
+    if name in ("hop", "heel"):
+        add("vn" if name == "hop" else "cl", "E5! D5! A4! -:3" if name == "hop" else "A4! E4! D4! -:3", .32 if name == "hop" else .26)
+        add("vc", "D3:2 -:4", .36, "pizz")
+        add("va", "- A3 -:4", .22, "pizz")
+        add("bn", "D3! - A2! -:3", .2)
+        return parts, lambda t: t * .22, 3
+
+    if name in ("pipe", "drone"):
+        add("ob" if name == "pipe" else "cl", "E5 D5 A4:2, -:2" if name == "pipe" else "E4 D4 A4:2, -:2", .25)
+        add("vc", "D3:4, -:2", .28)
+        add("hn", "A3:4, -:2", .17)
+        return parts, lambda t: t * .27, 3
+
+    if name in ("lament", "hearth"):
+        # Autumn. A sigh short enough for the slow bars around it.
+        add("vn" if name == "lament" else "cl", "F5 E5 D5:2, -:2" if name == "lament" else "A4 G#4 A4:2, -:2", .32 if name == "lament" else .25)
+        add("vc", "D3:4, -:2", .3)
+        add("va", "A3:3, -:3", .15)
+        add("hp", "D3 A3 D4:2 -:2", .17)
+        return parts, lambda t: t * .27, 3
+
+    if name in ("call", "spur"):
+        # Autumn. The horn has the last word in the hunt.
+        add("hn", "A3= A3= D4:2, -:2" if name == "call" else "D4:3, -:3", .34)
+        add("vn", "D5:2, -:4" if name == "call" else "E5! F5! D5:2, -:2", .3)
+        add("vc", "D3:2 -:4", .36, "pizz")
+        add("bn", "D3! A2! D3! -:3", .22)
+        return parts, lambda t: t * .235, 3
+
+    if name in ("stamp", "bow-out"):
+        add("vn", "E5^ D5:2^ -:3" if name == "stamp" else "F5 E5 D5:2, -:2", .38)
+        add("vc", "A2^ D3:2^ -:3", .4)
+        add("cb", "A1^ D2:2^ -:3", .27)
+        add("va", "G3^ F3:2^ -:3", .27)
+        return parts, lambda t: t * .25, 3
+
+    if name in ("frost", "toll"):
+        # Winter. Everything falls onto the bell.
+        add("solo" if name == "frost" else "cl", "E5 D5:3, -:2" if name == "frost" else "F4:.5 E4:.5 D4:3, -:2", .34 if name == "frost" else .27)
+        add("vc", "D3:3, -:3", .26)
+        add("va", "A3:3, -:3", .16)
+        add("gl", "A5:2 -:4", .085)
+        return parts, lambda t: t * .26, 3
+
     if name in ("low", "shadow"):
         add("cb", "D2:4, -:2", .217)
         add("vc", "D3:3, -:3", .23, "trem")

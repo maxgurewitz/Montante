@@ -92,7 +92,7 @@ export class StudyTools {
     const music = this.music = new SeasonMusic(), through = input("theme-through"), { position } = this;
     let wave = 0;
     const listen = (at = 0) => {
-      music.play(themes[this.picked ?? "spring"][wave], at).catch(error => { console.warn(error); el("theme-seconds").textContent = "Could not load"; });
+      void music.play(themes[this.picked ?? "spring"][wave], at);
     };
     const row = (id: string, labels: readonly string[], act: (i: number) => void) => {
       const buttons = labels.map((label, i) => {
@@ -135,7 +135,7 @@ export class StudyTools {
       position.disabled = !playing || loading;
       if (playing) position.max = String(playing.period);
       if (document.activeElement !== position) position.value = String(time);
-      el("theme-seconds").textContent = loading ? "Loading…" : `${Math.floor(time)} s`;
+      el("theme-seconds").textContent = music.trouble || (loading ? "Loading…" : `${Math.floor(time)} s`);
     };
   }
   private showMusic() {}

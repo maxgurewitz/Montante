@@ -216,4 +216,29 @@ flood.seat(12, 16, vc=-2, cb=-2.5, ti=-2)
 flood.seat(16, 24, tr=.5, ti=-2.5, cb=-1.5, vc=-.5)
 # Decibels beside the four acts of summer.
 skocna.level, wedding.level, flood.level = -1, -1.1, .2
-pieces = {"thaw": thaw, "skocna": skocna, "wedding": wedding, "flood": flood}
+# How to leave a wave at any bar.
+thaw.exits = "drip bank"
+skocna.exits = "hop heel"
+wedding.exits = "pipe drone"
+flood.exits = "shadow low"
+
+# Between the waves. Three bars while the fairy heals, each on its way to the next tune.
+eaves = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=561, level=-7.2)
+p=eaves
+p.line("fl",0,"- A5:.5! D6:1.5_ E6:.5 D6:.5 A5:1.5, -:.5 | F#5:2.5_ G5:.5 A5:1.5, -:1.5 | -:3 F#5:.5 E5:.5 D5! A4!",[.227,.192,.18])
+p.line("cl",0,"-:3 D4:2, - | B3:3_ - D4! F#4! | G4:1.5 A4:.5 B4 A4:2, -",.165)
+p.line("hp",0,"D3:2 D4:.5 F#4:.5 A4 D5:2 | B2:2 F#3 D4:2 - | E3:2 B3 A3:2 -",.188)
+p.line("va",1,"D4:3_ -:3 | B3:2, - C#4:2, -",.126); p.play("gl",0,1.5,2,"D6",.072)
+blossom = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=562, level=-7.2)
+p=blossom
+p.line("ob",0,"D5:2.5_ B4:.5 A4:2, - | G4:1.5 A4:.5 B4 D5:2, - | C5:3_ B4 A4:2,",[.22,.2,.19])
+p.line("cl",0,"-:3 F#4:2, - | E4:2, - G4:2, - | E4:2, - F#4:2, -",.15)
+p.line("hp",0,"D3:2 F#3 A3:2 - | E3:2 G3 B3:2 - | A2:2 E3 D3:2 -",.19)
+p.line("vc",0,"D3:4_ -:2 | E3:3, -:3 | A2:2, - D3:2, -",.16); p.line("hn",2,"-:3 D4:2, -",.13)
+freshet = Piece([(98,73),(84,87),(122,94)], {0:[(1,2.5,1.2)],2:[(4,6,.85)]}, [(0,0),(3,0)], {}, crest=-1, seed=563, level=-7.2)
+p=freshet
+p.line("fl",0,"-:2 G5:.5 A5:.5 B5:2_ D6 | Bb5:2 A5 F5:1.5 D5:.5 Bb4 | A4:2.5, -:3.5",[.21,.185,.145])
+p.line("hp",0,"G2:2 D3 B3:1.5 D4:.5 G4 | Bb2:2 F3 Bb3:2 D4 | A2:2 E3 -:3",.18)
+p.line("hn",0,"-:3 D4:2, - | -:3 D4:3 | E4:3, -:3",.179); p.line("bn",1,"-:3 F3:1.5 E3:.5 D3 | C#3:2.5, -:2.5 A2!",.201)
+p.line("vc",0,"G2:5_ - | Bb2:3_ -:3 | A2:5_ -",.156,"trem"); p.line("va",2,"E3:2, - C#4:2, -",.133); p.play("roll",2,2,3,49,.132)
+pieces = {"thaw": thaw, "eaves": eaves, "skocna": skocna, "blossom": blossom, "wedding": wedding, "freshet": freshet, "flood": flood}

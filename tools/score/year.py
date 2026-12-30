@@ -1,7 +1,7 @@
 """The Ford · the year. Four waves for spring, autumn and winter, beside the four acts of summer.
 
-Each piece takes the tune's falling turn, F–E–D, through another season. Each
-repeats from its last bar, but has no interlude or alternative endings yet.
+Each piece takes the tune's falling turn, F–E–D, through another season. Three
+interludes join the four waves, and every bar of a wave has a way out.
 """
 
 import json
@@ -12,17 +12,30 @@ import autumn
 import numpy as np
 import spring
 import winter
+from player import SR
 
 pieces = spring.pieces | autumn.pieces | winter.pieces
 
 if __name__ == "__main__":
-    from game_cues import encode
+    from game_cues import encode, render_links
 
     output = Path("ford/year")
-    output.mkdir(parents=True, exist_ok=True)
+    (output / "links").mkdir(parents=True, exist_ok=True)
+    for name in sys.argv[1:] or pieces:
+        piece = pieces[name]
+        mix, track, envelope, trim = piece.perform()
+        length = round(piece.grid[-1], 2)
+        print(name, length, "s", len(piece.notes), "notes, rms", round(float(np.sqrt(np.mean(mix**2))), 4))
+        encode(output / f"{name}.mp3", mix)
+        if piece.exits:
+            kinds = piece.exits.split()
+            ways = {name: (1, " ".join(kinds[b % len(kinds)] for b in range(piece.bars - 1)))}
+            start = round(0.16 * SR)
+            rows = render_links(output, name, start, start + round(length * SR), track, envelope, trim, piece.seconds, ways)[name]
+            (output / "links" / f"{name}.json").write_text(json.dumps(rows))
+    # Pieces can be rendered one by one, so gather what there is by now.
     lengths = {name: round(piece.grid[-1], 2) for name, piece in pieces.items()}
     (output / "periods.json").write_text(json.dumps(lengths, indent=2) + "\n")
-    for name in sys.argv[1:] or pieces:
-        mix = pieces[name].render()
-        print(name, round(pieces[name].grid[-1], 2), "s", len(pieces[name].notes), "notes, rms", round(float(np.sqrt(np.mean(mix**2))), 4))
-        encode(output / f"{name}.mp3", mix)
+    found = [(name, output / "links" / f"{name}.json") for name in pieces]
+    rows = [f'  "{name}": [\n    ' + ",\n    ".join(map(json.dumps, json.loads(path.read_text()))) + "\n  ]" for name, path in found if path.exists()]
+    (output / "links.json").write_text("{\n" + ",\n".join(rows) + "\n}\n")

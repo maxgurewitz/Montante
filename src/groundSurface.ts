@@ -7,6 +7,7 @@ import { dayNight, daylightShader } from "./dayNight";
 import { fairyLight, fairyLightShader } from "./fairyLight";
 import { bedPeriod, gravelEdges, heightRange, lawnRange, patchPeriod, patchSize, patchWarp, familyGain, sampleTexel, shaleEdges, shalePeriod,
   slopeRange, soilBytes, SoilField, soilSampler, stoneHeight, texels, turfBoost, turfEdges, turfSpread, vigorBase, vigorGain } from "./soil";
+import { patternSpan } from "./rupturePattern";
 import { rewardLampShader, rewardLampUniforms } from "./rewardLamp";
 
 export { bedPeriod, heightRange, noise, shalePeriod, slopeRange, type GroundMix } from "./soil";
@@ -133,6 +134,38 @@ vec3 patchMix(vec2 pos,vec4 field) {
 }
 `;
 
+// Broken earth is the ground itself, with its own relief on top. In the state
+// are how far the hairlines have run, how far it has broken, how much of that
+// still stands, and how wide the cracks still are.
+export const ruptureShader = /* glsl */`
+uniform sampler2D ruptureMap;
+uniform vec4 ruptureState;
+uniform vec4 rupturePlace; // where, and the cosine and the sine of its turn
+vec2 ruptureLocal(vec2 p) { p-=rupturePlace.xy; return vec2(rupturePlace.z*p.x+rupturePlace.w*p.y,-rupturePlace.w*p.x+rupturePlace.z*p.y); }
+vec2 ruptureTurned(vec2 p) { return vec2(rupturePlace.z*p.x-rupturePlace.w*p.y,rupturePlace.w*p.x+rupturePlace.z*p.y); }
+// How high it stands, how deep the crack is here, how bare the soil, and how far inside a crack.
+vec4 ruptureAt(vec2 p) {
+  vec4 m=texture2D(ruptureMap,p/${patternSpan.toFixed(1)}+.5);
+  float r=length(p);
+  float broke=1.-smoothstep(ruptureState.y-.8,ruptureState.y,r);
+  float hair=(1.-smoothstep(ruptureState.x-1.6,ruptureState.x,r))*step(.004,m.b);
+  float width=m.b*broke*ruptureState.w+hair*(1.-broke*(1.-ruptureState.w))*(.030+.21*m.b)*min(1.,ruptureState.w*4.);
+  float inside=width<.004 ? 0. : 1.-smoothstep(.55*width,width+.012,m.g);
+  float raised=m.r*broke*ruptureState.z;
+  return vec4(raised,inside*(.02+1.7*width),max(m.a*broke*smoothstep(0.,.35,ruptureState.z),inside),inside*min(1.,.60+3.*width));
+}
+float ruptureHeight(vec2 p) { vec4 at=ruptureAt(p); return at.x-min(.22,at.y); }
+float ruptureSun(vec2 p,vec3 sun) {
+  float slope=sun.y/max(.12,length(sun.xz)), here=ruptureAt(p).x, lit=1.;
+  vec2 way=vec2(rupturePlace.z*sun.x+rupturePlace.w*sun.z,-rupturePlace.w*sun.x+rupturePlace.z*sun.z)/max(.12,length(sun.xz));
+  for(int i=1;i<=7;i++) {
+    float along=.05*float(i)*(1.+.45*float(i));
+    lit=min(lit,1.-smoothstep(.004,.05,ruptureAt(p+way*along).x-here-slope*along));
+  }
+  return mix(.12,1.,lit);
+}
+`;
+
 const reliefShader = /* glsl */`
 ${grassPigmentShader}
 ${patchGLSL}
@@ -234,8 +267,20 @@ vec2 reliefGradient(float height,vec2 pos) {
   return clamp(vec2(dy.y*rise.x-dx.y*rise.y,dx.x*rise.y-dy.x*rise.x)/det,-1.6,1.6);
 }
 #endif
+#ifdef RUPTURE
+${ruptureShader}
+#endif
 vec3 groundColor() {
   vec2 pos=terrainWorld.xz;
+#ifdef RUPTURE
+  vec2 torn=ruptureLocal(pos);
+  vec4 broken=ruptureAt(torn);
+  float reach=max(.032,.8*max(length(dFdx(pos)),length(dFdy(pos))));
+  vec2 tilt=vec2(ruptureHeight(torn+vec2(reach,0.))-ruptureHeight(torn-vec2(reach,0.)),
+                 ruptureHeight(torn+vec2(0.,reach))-ruptureHeight(torn-vec2(0.,reach)))/(2.*reach);
+  if(broken.x+broken.y+broken.z<.004 && dot(tilt,tilt)<.0004)discard;
+  tilt=ruptureTurned(clamp(tilt,-1.7,1.7));
+#endif
   yearAt(pos,0.);
   vec4 field=texture2D(groundCover,(pos+.5)/${span}.);
   GroundUV uv;
@@ -287,6 +332,9 @@ vec3 groundColor() {
   // Move the actual grains/blades down the camera ray; the chips stay in place.
   offset+=ray*depression;
 #endif
+#ifdef RUPTURE
+  offset-=ray*min(.30,broken.y);
+#endif
   vec4 bed=bedAt(uv,offset);
   vec4 grad=textureGrad(groundSlopes,uv.bed+offset/bedPeriod,uv.bedDx,uv.bedDy);
   vec2 bedUV=uv.bed+offset/bedPeriod;
@@ -298,6 +346,9 @@ vec3 groundColor() {
 #ifdef BOOT_IMPRINT
   // Compacted grains and bent grass blades present a smoother surface.
   slope=slope*(1.-press*mix(.42,.78,turf))+bootSlope;
+#endif
+#ifdef RUPTURE
+  slope+=tilt;
 #endif
   vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
   vec3 soil=mix(vec3(.021,.009,.005),vec3(.13,.068,.037),bed.r*bed.r*1.65);
@@ -314,6 +365,10 @@ vec3 groundColor() {
   soil*=1.+ridge*(.19+looseSoil*(.34+.55*bed.r))-press*(.025+.045*damp);
   if(markSize!=0.)soil*=1.+.28*ridge-.28*press;
 #endif
+#ifdef RUPTURE
+  // Fresh earth from below the dry skin.
+  soil*=mix(1.,.50+.62*bed.r,broken.z);
+#endif
   vec3 gravelBed=vec3(.059,.051,.040)*(.47+bed.r);
   // The blade channel is zero on bare soil, including gaps inside a grass patch.
   float leafy=smoothstep(.37,.66,stand.x);
@@ -321,6 +376,9 @@ vec3 groundColor() {
 #ifdef BOOT_IMPRINT
   // Parting the thatch exposes small gaps of soil between compressed blades.
   bladeCover*=1.-clamp(press*(markSize!=0. ? .87 : .12+.24*(1.-bladeTone)),0.,1.);
+#endif
+#ifdef RUPTURE
+  bladeCover*=1.-broken.z;
 #endif
   // Under standing blades lies shaded thatch. Where they fade out in the
   // distance, the painted ones take over again.
@@ -351,6 +409,12 @@ vec3 groundColor() {
   openSky/=1.+rimSlope*rimSlope;
   float sunSlope=sun.y/max(.1,length(sun.xz));
   localSun*=1.-.52*smoothstep(sunSlope,sunSlope+.40,rimSlope);
+#endif
+#ifdef RUPTURE
+  under*=1.-broken.z;
+  // Little sky reaches down a crack. Its walls and the raised turf hide the sun.
+  openSky*=mix(1.,.10,broken.w);
+  localSun*=(1.-.94*broken.w)*ruptureSun(torn,sun);
 #endif
   if(under>0.){
     // What the blades overhead let through, from their own light bake.
@@ -392,8 +456,13 @@ vec3 groundColor() {
   float fresnel=.012+.18*pow(grazing,5.);
   float highlight=pow(max(0.,dot(normal,halfLight)),mix(26.,63.,mud.g));
   float backlit=daylight.twilight*bladeCover*bladeTone*sunVisibility*(.08+.18*max(0.,ndl));
-  return grass*daylight.direct*backlit+color*light+daylight.direct*glint
+  vec3 seen=grass*daylight.direct*backlit+color*light+daylight.direct*glint
     + film*(sky*(fresnel*openSky)+daylight.direct*(.11*highlight*direct));
+#ifdef RUPTURE
+  // Whatever light finds its way down a crack does not come back up.
+  seen*=1.-.80*broken.w;
+#endif
+  return seen;
 }
 `;
 
