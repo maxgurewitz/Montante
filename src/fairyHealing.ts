@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Fairy } from "./fairy";
+import { fairyTint } from "./fairyLight";
 import { fairyFlight } from "./fairyRefill";
 
 type GlintAnchor = { joint: T.Object3D; offset: T.Vector3 };
@@ -10,14 +11,17 @@ export class FairyHealing {
   readonly sparks: T.Mesh<T.InstancedBufferGeometry, T.ShaderMaterial>;
   private readonly light = { value: 0 };
   private readonly source: T.IUniform<T.Vector3>;
+  private readonly wash: T.IUniform<T.Vector3>;
   private readonly anchors: GlintAnchor[] = [];
   private readonly centers: T.InstancedBufferAttribute;
   private readonly point = new T.Vector3();
   private readonly shoulders: T.Object3D[];
   private active = false;
 
-  constructor(private fairy: Fairy, fighter: T.Group) {
+  constructor(private readonly fairy: Fairy, fighter: T.Group) {
+    const { wash, glint, core } = fairyTint(fairy.amber);
     this.source = { value: fairy.contactPoint };
+    this.wash = { value: new T.Vector3(...wash) };
     this.shoulders = ["arm-left", "arm-right"].map(name => fighter.getObjectByName(name)!);
     const regions: [string, number, number, number][] = [
       ["head", .11, .12, .12], ["spine", .24, .35, .15], ["hip", .17, .01, .13],
@@ -49,7 +53,7 @@ export class FairyHealing {
     geometry.setAttribute("indexSeed", new T.InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1));
     geometry.instanceCount = count;
     const material = new T.ShaderMaterial({
-      uniforms: { light: this.light, phase: { value: 0 } }, transparent: true, blending: T.AdditiveBlending, depthWrite: false,
+      uniforms: { light: this.light, phase: { value: 0 }, glint: { value: new T.Vector3(...glint) }, core: { value: new T.Vector3(...core) } }, transparent: true, blending: T.AdditiveBlending, depthWrite: false,
       vertexShader: `
         attribute vec3 center;
         attribute float indexSeed;
@@ -67,14 +71,15 @@ export class FairyHealing {
         }`,
       fragmentShader: `
         uniform float light;
+        uniform vec3 glint,core;
         varying vec2 uvStar;
         varying float brightness;
         void main(){
           vec2 p=abs(uvStar);
-          float core=exp(-19.*dot(p,p));
+          float heart=exp(-19.*dot(p,p));
           float rays=exp(-15.*min(p.x,p.y)-3.6*max(p.x,p.y))*(1.-smoothstep(.75,1.,length(p)));
           float haze=exp(-4.8*dot(p,p))*(1.-smoothstep(.75,1.,length(p)));
-          vec3 color=vec3(.13,.53,1.)*(.34*haze+rays)+vec3(.72,.92,1.)*core;
+          vec3 color=glint*(.34*haze+rays)+core*heart;
           gl_FragColor=vec4(color,light*brightness);
         }`,
     });
@@ -90,14 +95,8 @@ export class FairyHealing {
     mat.defines.FAIRY_HEAL = 1;
     mat.uniforms.fairyHealing = this.light;
     mat.uniforms.fairyContact = this.source;
+    mat.uniforms.fairyWash = this.wash;
     mat.needsUpdate = true;
-  }
-
-  // The two fighters can trade fairies when they pick their colors.
-  follow(fairy: Fairy) {
-    this.finish();
-    this.fairy = fairy;
-    this.source.value = fairy.contactPoint;
   }
 
   // Called each frame before she flies. She sets off when a refill begins.

@@ -614,11 +614,6 @@ void main() {
   #endif
   inverseAxes = inverse(axes);
   baseColor = pigment;
-  #ifdef PALE_CLOTH
-    // Bleach the same weave. The folds keep their shading and only the dye changes.
-    float dye=dot(pigment,vec3(.3,.5,.2));
-    baseColor = vec3(.37,.335,.27)*(.40+min(1.05,11.*dye));
-  #endif
   #ifdef CHIMERA_RAM
   ramSample=ramMap;
   #endif
@@ -766,7 +761,7 @@ uniform float amethystPulse;
 #endif
 #ifdef FAIRY_HEAL
 uniform float fairyHealing;
-uniform vec3 fairyContact;
+uniform vec3 fairyContact,fairyWash;
 #endif
 #ifdef LIFT_OCCUPANT
 flat varying float cabinLight;
@@ -918,7 +913,6 @@ ${skyReflectionShader}
 ${cloudShader}
 ${fighterLightShader}
 ${fairyLightShader}
-struct FairyLight { vec3 position,amber; vec4 halo,bend; };
 uniform FairyLight companion;
 ${chimeraEyeShader}
 ${killGrade}
@@ -1937,7 +1931,7 @@ void main() {
       float wrap=.55+.45*dot(normal,toHand*inversesqrt(max(d2,.0001)));
       float rim=1.-clamp(dot(normalWorld,viewDirection),0.,1.);
       float light=(.13+1.35*wrap/(1.+6.*d2))*(.36+.64*rim*rim);
-      lit+=fairyHealing*light*vec3(.095,.45,1.);
+      lit+=fairyHealing*light*fairyWash;
     }
   #endif
   vec3 toCompanion=(viewMatrix*vec4(companion.position,1.)).xyz-depth*vec3(cameraSlope,-1.);
@@ -1951,9 +1945,10 @@ void main() {
   lit+=diffusePigment*fairyIrradiance(toCompanion,normal);
   if(companion.amber.y>-900.)
     lit+=diffusePigment*amberIrradiance((viewMatrix*vec4(companion.amber,1.)).xyz-depth*vec3(cameraSlope,-1.),normal);
-  if(companion.halo.z>0.) {
+  if(companion.halo.z>0. || companion.beacon.z>0.) {
     vec3 beneath=transpose(mat3(viewMatrix))*(depth*vec3(cameraSlope,-1.))+cameraPosition;
-    lit+=diffusePigment*haloIrradiance(companion.halo,companion.bend,beneath.xz-companion.halo.xy,beneath.y);
+    lit+=diffusePigment*(haloIrradiance(companion.halo,companion.bend,beneath.xz-companion.halo.xy,beneath.y)
+      +beaconIrradiance(companion.beacon,companion.course,beneath.xz-companion.beacon.xy,beneath.y));
   }
   float ndcZ = -projectionMatrix[2][2] + projectionMatrix[3][2] / depth;
   if (abs(ndcZ) > 1.) discard;

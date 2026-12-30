@@ -1,4 +1,3 @@
-import * as T from "three";
 import type { Livery } from "./livery";
 
 export const seatColors: Record<Livery, string> = { midnight: "#8fc4f2", bone: "#f0c16f" };
@@ -6,40 +5,20 @@ const el = (id: string) => document.getElementById(id)!;
 
 export type PartnerState = { name: string; health: number; down: boolean; revival: number; away?: boolean; livery: Livery };
 
-// The partner's vitality under the local fighter's bar, and an arrow at the
-// edge of the screen when they are out of view.
-export class PartnerMarker {
+// The partner's vitality, under the local fighter's bar.
+export class PartnerVitals {
   private readonly vitals = el("partner-vitals");
-  private readonly marker = el("partner-marker");
-  private readonly at = new T.Vector3();
   private text = "";
-  update(partner: (PartnerState & { position: T.Vector3 }) | undefined, camera: T.PerspectiveCamera, width: number, height: number) {
-    this.vitals.hidden = !partner;
-    if (!partner) { this.marker.hidden = true; return; }
-    const { health, down, revival, away } = partner;
-    const share = down ? revival : health / 100;
-    for (const node of [this.vitals, this.marker]) {
-      node.dataset.state = away ? "away" : down ? "down" : "up";
-      node.style.setProperty("--partner", seatColors[partner.livery]);
-      node.style.setProperty("--partner-fill", String(share));
-    }
-    const text = partner.name + (away ? " · reconnecting…" : down ? " is down" : "");
-    if (text !== this.text) this.vitals.firstElementChild!.textContent = this.text = text;
-    this.at.copy(partner.position).y += .9;
-    this.at.project(camera);
-    // Behind the lens the projection flips. Point the other way.
-    const behind = this.at.z > 1;
-    let x = this.at.x * (behind ? -1 : 1), y = this.at.y * (behind ? -1 : 1);
-    const outside = behind || Math.abs(x) > .96 || Math.abs(y) > .94;
-    this.marker.hidden = !outside;
-    if (!outside) return;
-    if (behind && Math.max(Math.abs(x), Math.abs(y)) < 1) { const m = 1 / Math.max(.01, Math.hypot(x, y)); x *= m * 2; y *= m * 2; }
-    const px = x * width / 2, py = -y * height / 2;
-    const margin = 46, top = 74, bottom = 92;
-    const fit = Math.min((width / 2 - margin) / Math.max(1, Math.abs(px)), (height / 2 - (py < 0 ? top : bottom)) / Math.max(1, Math.abs(py)));
-    this.marker.style.left = width / 2 + px * fit + "px";
-    this.marker.style.top = height / 2 + py * fit + "px";
-    this.marker.style.setProperty("--bearing", Math.atan2(px, -py) + "rad");
+  update(partner: PartnerState | undefined) {
+    const { vitals } = this;
+    vitals.hidden = !partner;
+    if (!partner) return;
+    const { health, down, revival, away, name, livery } = partner;
+    vitals.dataset.state = away ? "away" : down ? "down" : "up";
+    vitals.style.setProperty("--partner", seatColors[livery]);
+    vitals.style.setProperty("--partner-fill", String(down ? revival : health / 100));
+    const text = name + (away ? " · reconnecting…" : down ? " is down" : "");
+    if (text !== this.text) vitals.firstElementChild!.textContent = this.text = text;
   }
 }
 

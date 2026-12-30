@@ -1,4 +1,4 @@
-import { PartnerMarker } from "../coopView";
+import { PartnerVitals } from "../coopView";
 import { bombCooldown } from "../cinderBombs";
 import { liftSelectable } from "../keeperVisit";
 import { centipedeHealth, centipedeLives, centipedeMaximum } from "../rules/centipede";
@@ -45,7 +45,7 @@ export class Hud {
   private leftUntil = -Infinity;
   private readonly label = el("health");
   private readonly fill = el("fill");
-  private readonly marker = new PartnerMarker();
+  private readonly partner = new PartnerVitals();
   private readonly notice = el("coop-notice");
   private entrance?: Animation;
   constructor(private readonly stage: Stage) {}
@@ -138,10 +138,9 @@ export class Hud {
 
   // ---- The partner
   drawPartner(me: Entity, mate: { f: Entity; view: FighterView } | undefined, company: Company, gathering: boolean) {
-    const { stage: { camera, canvas } } = this, { name } = company, playing = Run.stage.of(arena) === "playing";
-    this.marker.update(!mate || gathering || !playing || !isHere(mate.f) ? undefined : { name, health: healthOf(mate.f), down: Downed.has(mate.f),
-      revival: Downed.has(mate.f) ? Downed.revival[mate.f] : 0, away: Away.has(mate.f), livery: mate.view.livery, position: mate.view.at },
-    camera, canvas.clientWidth, canvas.clientHeight);
+    const { name } = company, playing = Run.stage.of(arena) === "playing";
+    this.partner.update(!mate || gathering || !playing || !isHere(mate.f) ? undefined : { name, health: healthOf(mate.f), down: Downed.has(mate.f),
+      revival: Downed.has(mate.f) ? Downed.revival[mate.f] : 0, away: Away.has(mate.f), livery: mate.view.livery });
     this.say(company.offline ? "Connection lost. Reconnecting…" : playing && !gathering && mate ? this.news(me, mate.f, company) : "");
   }
   private news(me: Entity, mate: Entity, { name }: Company) {
@@ -167,7 +166,7 @@ export class Hud {
     this.health = NaN;
     this.joined = false;
     this.leftUntil = -Infinity;
-    this.marker.update(undefined, this.stage.camera, 1, 1);
+    this.partner.update(undefined);
     this.say("");
     el("impact").style.opacity = "0";
   }

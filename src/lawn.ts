@@ -272,8 +272,7 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
     uniform float time, shadowSpan, stainOpacity;
     uniform vec2 focus, shadowOrigin, shadowSlope;
     uniform sampler2D figureMask, canopyLight;
-    struct Fairy { vec3 position,amber; vec4 halo,bend; };
-    uniform Fairy fairy;
+    uniform FairyLight fairy;
     attribute vec4 shape; // angle, relative height, arch, distance from the crown
     attribute vec4 plant; // world x,z, height, phase
     attribute vec4 track; // horizontal bend, contact time
@@ -340,7 +339,8 @@ function lawnMaterial(shadows: FigureShadows, hatch: T.Vector4, canvasClearing: 
       }
       vec3 irradiance=visibility.y*daylight.ambient+visibility.x*daylight.direct*sun*diffuse
         +open*(fairyIrradiance(fairy.position-p,vec3(0.,1.,0.))+amberIrradiance(fairy.amber-p,vec3(0.,1.,0.))
-        +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y));
+        +haloIrradiance(fairy.halo,fairy.bend,p.xz-fairy.halo.xy,p.y)
+        +beaconIrradiance(fairy.beacon,fairy.course,p.xz-fairy.beacon.xy,p.y));
       light=tone*irradiance;
       // A drop catches some blades of a clump and misses others. More of
       // them are hit, and over more of their length, as the blood builds up.

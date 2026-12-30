@@ -1,6 +1,6 @@
 import { Triangle, type Vector3 } from "three";
 import type { Undo } from "../cueLog";
-import { fairyLight, Vigil } from "../fairyLight";
+import { Beacon, fairyLight, Vigil } from "../fairyLight";
 import type { Hands } from "../hands";
 import type { HeatHaze } from "../heatHaze";
 import { killFlash } from "../killFlash";
@@ -8,7 +8,7 @@ import type { Input } from "../rules/input";
 import { recallCentipede, showCentipede } from "../rules/centipede";
 import { recallChimera, showChimera } from "../rules/chimera";
 import { watchPoses } from "../rules/posing";
-import { arena, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
+import { arena, Away, chimera, Downed, fighterAt, Mind, Position, Runner, seatOf, Wave, type Seat } from "../rules/schema";
 import { now } from "../rules/time";
 import { fixture } from "../rules/waves";
 import type { CueName, Effects } from "../rules/effects";
@@ -58,13 +58,14 @@ export class Show implements Screen {
   private readonly sweeps = new Sweeps((heel, tip, nextHeel, nextTip) =>
     [new Triangle(heel, tip, nextTip), new Triangle(heel, nextTip, nextHeel)]);
   private readonly vigil = new Vigil();
+  private readonly beacon = new Beacon();
 
   constructor(private readonly stage: Stage, private readonly guide: Guide, private readonly hud: Hud, private readonly hands: Hands,
     private readonly controls: Controls, private readonly host: Host) {
     this.views = [new FighterView(stage, 0)];
     const { dirt } = this.views[0];
     this.remains = new Remains(stage, dirt, () => this.mourning);
-    this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps);
+    this.field = new FieldView(stage, this.views, dirt, this.remains, this.sweeps, who => this.isMine(who));
     this.lifts = new LiftView(stage, this.views, guide.dialogue, () => this.me, gift => hands.push({ k: "take", gift }));
   }
   prepareSecond() {
@@ -100,6 +101,7 @@ export class Show implements Screen {
     remains.clear();
     this.sweeps.clear();
     this.vigil.clear();
+    this.beacon.clear();
     killFlash.reset();
     stage.shake = stage.flash = 0;
     lifts.seat(seat, shared);
@@ -182,6 +184,9 @@ export class Show implements Screen {
     for (const [view, f] of this.bodies()) view.fly(f, dt, view === this.mine ? around : undefined);
     const fallen = watch && this.views.length > 1 ? everyFighter().find(f => Downed.has(f) && isHere(f)) : undefined;
     this.vigil.update(dt, !!fallen, fallen ? this.view(fallen).at : this.mine.at, fallen ? Downed.revival[fallen] : 0, !!fallen && seatOf(fallen) === 1);
+    const mate = watch ? this.mate : undefined;
+    this.beacon.update(dt, this.stage.camera, this.mine.at, mate && isHere(mate.f)
+      ? { at: mate.view.at, amber: mate.view.fairy.amber, down: Downed.has(mate.f), away: Away.has(mate.f) } : undefined);
     for (const view of this.views) view.light();
     if (this.views.length < 2) fairyLight.value.amber.set(0, -1000, 0);
   }

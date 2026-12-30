@@ -10,7 +10,7 @@ import { FairyHealing } from "../fairyHealing";
 import { fairyLight } from "../fairyLight";
 import { Figure } from "../figures";
 import { GroundDirt } from "../groundDirt";
-import { Wardrobe, type Livery } from "../livery";
+import { dress, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
 import { Handover } from "../rewardFitting";
@@ -99,6 +99,7 @@ export class FighterView {
   constructor(private readonly stage: Stage, readonly seat: Seat) {
     const { figure } = this, { scene } = stage, joint = (name: string) => figure.root.getObjectByName(name)!;
     this.livery = seat ? "bone" : "midnight";
+    dress(figure, this.livery);
     this.fairy = new Fairy(!!seat);
     this.torso = joint("spine");
     this.cape = joint("cape");
@@ -115,7 +116,6 @@ export class FighterView {
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.kit = new Kit(figure, scene, this.livery, bind);
-    if (seat) new Wardrobe(figure, bind).wear(this.livery);
     scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
   }
   get clock() { return this.stage.clock; }

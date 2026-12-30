@@ -466,7 +466,7 @@ function draw(dt: number, practice: boolean) {
   lawn?.update(middle, clock, camera);
   dawn?.bedBlade();
   stage.footprints.update(clock);
-  show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell });
+  show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell && !dawn });
 
   // The page over the picture.
   const me = show.me!, waiting = gathering();

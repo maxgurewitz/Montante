@@ -1,17 +1,27 @@
-import { Color, MathUtils, Vector3, Vector4 } from "three";
+import { MathUtils, type PerspectiveCamera, Vector3, Vector4 } from "three";
 
 // The shared struct lets cloned splat materials keep tracking the flying companion.
 // amber belongs to the second fighter's fairy, buried while playing alone.
 // halo is a fallen fighter's vigil: center x and z, strength, and how far the light has gathered.
+// beacon shows the way to a partner out of view: x and z, strength and size. course is where it
+// points, whether it is amber, and its own time.
 export const fairyLight = {value:{position:new Vector3(0,-1000,0), amber:new Vector3(0,-1000,0),
-  halo:new Vector4(), bend:new Vector4(1,1,1,0)}};
+  halo:new Vector4(), bend:new Vector4(1,1,1,0), beacon:new Vector4(0,0,0,1), course:new Vector4(1,0,0,0)}};
 export const haloRadius = 1.9;
+
+type Tint = readonly [number, number, number];
+// The two fairies' colors: bent into a halo or a beacon, washing over a fighter
+// she heals, and in the glints that she pours, with their cores.
+const tints = {
+  blue: { bent: [.60, .98, 1.42], wash: [.095, .45, 1], glint: [.13, .53, 1], core: [.72, .92, 1] },
+  amber: { bent: [1.28, 1.00, .62], wash: [1, .50, .12], glint: [1, .57, .15], core: [1, .92, .70] },
+} satisfies Record<string, Record<string, Tint>>;
+export const fairyTint = (amber: boolean) => tints[amber ? "amber" : "blue"];
 
 // A fairy keeping watch over the fallen bends her light into a halo, the way
 // ice crystals ring the moon. A partner inside it feeds the light, which draws
 // in and comes to a focus on the body.
 export class Vigil {
-  private readonly tint = new Color();
   update(dt: number, down: boolean, at: Vector3, revival: number, amber: boolean) {
     const { halo, bend } = fairyLight.value;
     halo.z = MathUtils.damp(halo.z, down ? 1 : 0, down ? 2.6 : 3.4, dt);
@@ -20,13 +30,56 @@ export class Vigil {
     // On waking, the gathered light rushes back out as it fades.
     if (!down) { halo.w = MathUtils.damp(halo.w, 0, 9, dt); return; }
     halo.x = at.x; halo.y = at.z; halo.w = revival;
-    if (amber) this.tint.setRGB(1.28, 1.00, .62); else this.tint.setRGB(.60, .98, 1.42);
-    bend.x = this.tint.r; bend.y = this.tint.g; bend.z = this.tint.b;
+    [bend.x, bend.y, bend.z] = fairyTint(amber).bent;
   }
   clear() { fairyLight.value.halo.set(0, 0, 0, 0); }
 }
 
+export type Beckoning = { at: Vector3; amber: boolean; down: boolean; away: boolean };
+// Out of view, a partner's fairy still throws her light this far. It bows into
+// a band on the ground, at the edge of the picture, that leans toward them.
+export class Beacon {
+  private shown = 0;
+  private readonly from = new Vector3();
+  private readonly to = new Vector3();
+  private readonly p = new Vector3();
+  update(dt: number, camera: PerspectiveCamera, from: Vector3, mate?: Beckoning) {
+    const { beacon, course } = fairyLight.value;
+    camera.updateMatrixWorld();
+    const hidden = !!mate && !this.framed(camera, this.p.copy(mate.at).setY(mate.at.y + .9), .96, .94, .94);
+    this.shown = MathUtils.damp(this.shown, hidden ? mate.away ? .45 : 1 : 0, hidden ? 3.2 : 4.6, dt);
+    if (this.shown < .004) this.shown = 0;
+    course.w += dt;
+    // It beats like a heart while they are down.
+    beacon.z = this.shown * (mate?.down ? 1 + .42 * Math.sin(course.w * 5.2) : 1);
+    if (!hidden) return;
+    this.from.copy(from).setY(0);
+    this.to.copy(mate.at).setY(0);
+    // The last spot on the way to them that is well inside the picture.
+    let near = 0, far = 1;
+    for (let i = 0; i < 14; i++) {
+      const middle = (near + far) / 2;
+      if (this.framed(camera, this.p.lerpVectors(this.from, this.to, middle), .80, .68, .70)) near = middle;
+      else far = middle;
+    }
+    const x = this.to.x - this.from.x, z = this.to.z - this.from.z, distance = Math.max(.001, Math.hypot(x, z));
+    const reach = Math.max(1.5, near * distance);
+    course.x = x / distance; course.y = z / distance; course.z = mate.amber ? 1 : 0;
+    beacon.x = this.from.x + course.x * reach; beacon.y = this.from.z + course.y * reach;
+    // As large on a phone as on a wide screen, however far the camera has backed away.
+    const depth = -this.p.set(beacon.x, 0, beacon.y).applyMatrix4(camera.matrixWorldInverse).z;
+    beacon.w = MathUtils.clamp(.31 * depth * Math.tan(MathUtils.degToRad(camera.fov / 2)) / camera.zoom * Math.min(1, Math.sqrt(camera.aspect)), .5, 4);
+  }
+  private framed(camera: PerspectiveCamera, p: Vector3, across: number, up: number, down: number) {
+    const { x, y, z } = p.project(camera);
+    return z < 1 && Math.abs(x) < across && y < up && y > -down;
+  }
+  clear() { this.shown = fairyLight.value.beacon.z = 0; }
+}
+
+const color = (tint: Tint) => `vec3(${tint.map(n => n.toFixed(3)).join(",")})`;
 export const fairyLightShader = /* glsl */ `
+struct FairyLight { vec3 position,amber; vec4 halo,bend,beacon,course; };
 float fairyDiffuse(vec3 toFairy, vec3 normal) {
   float d2 = dot(toFairy,toFairy);
   float radius = 6. * daylight.fairyGlowScale;
@@ -63,5 +116,27 @@ vec3 haloIrradiance(vec4 halo, vec4 bend, vec2 from, float height) {
   float sun=dot(daylight.direct,vec3(.3,.5,.2));
   vec3 light=rim*(1.75-.25*gather)*(1.+.62*sun)+focus*smoothstep(0.,.08,halo.w)*(1.1+1.9*gather)+pool*(.16+.95*gather*gather);
   return bend.rgb*light*halo.z*(1.-smoothstep(.35,1.7,height));
+}
+// One bowed band, like an arc of ice light around the sun. Its crest leans the
+// way it points, and its two flanks fall back and thin out to nothing. Behind
+// the crest lies the light that didn't bend as far.
+vec3 beaconIrradiance(vec4 beacon, vec4 course, vec2 from, float height) {
+  vec2 q=from/beacon.w;
+  if(beacon.z<=0. || dot(q,q)>5.)return vec3(0.);
+  float t=course.w, across=dot(q,vec2(-course.y,course.x));
+  // Beating wings never hold it perfectly even.
+  float along=dot(q,course.xy)+.020*sin(4.*across+.9*t)+.012*sin(9.*across-1.3*t);
+  float s=sqrt(across*across+.12), lean=1.12*across/s;
+  float bow=(along+1.12*(s-.3464))/sqrt(1.+lean*lean);
+  float shimmer=.86+.11*sin(3.*across-.6*t)+.09*sin(8.*across+1.1*t)*sin(3.*across-.7*t);
+  float taper=1.-smoothstep(.05,1.10,abs(across));
+  vec3 x=bow-vec3(-.036,0.,.044);
+  vec3 width=mix(vec3(.080),vec3(.250),step(0.,x))*(.34+.66*taper);
+  vec3 band=exp(-x*x/(width*width))*taper;
+  float behind=exp(-1.7*dot(q,q))*smoothstep(.10,-.25,bow);
+  // Sunlight would drown a glow that is plain to see at night.
+  float sun=dot(daylight.direct,vec3(.3,.5,.2));
+  vec3 light=(band*shimmer*3.7+.42*behind)*(1.+.85*sun);
+  return mix(${color(tints.blue.bent)},${color(tints.amber.bent)},course.z)*light*beacon.z*(1.-smoothstep(.35,1.7,height));
 }
 `;

@@ -10,7 +10,7 @@ import { EnemyProjectiles } from "../enemyProjectiles";
 import { DeathFX, Figure } from "../figures";
 import type { GroundDirt, PawContact } from "../groundDirt";
 import type { HeatHaze } from "../heatHaze";
-import { killFlash, type KillPulse } from "../killFlash";
+import { killFlash, unaccented, type KillPulse } from "../killFlash";
 import { sprintSpeed } from "../motion";
 import { acidViews } from "../rules/acid";
 import { isHeavy, momentOf, poseTime } from "../rules/bodies";
@@ -60,7 +60,7 @@ export class FieldView {
   private readonly point = new T.Vector3();
 
   constructor(private readonly stage: Stage, private readonly views: readonly FighterView[], private readonly dirt: GroundDirt,
-    private readonly remains: Remains, private readonly sweeps: Sweeps) {
+    private readonly remains: Remains, private readonly sweeps: Sweeps, private readonly isMine: (who: Entity) => boolean) {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first));
     stage.scene.add(this.shots.root, this.acid.mesh);
@@ -269,6 +269,8 @@ export class FieldView {
     if (!owns(who, "sanguine-amethyst")) return;
     return this.view(who).receiver(() => Health.has(who) && Health.left[who] > 0, flashes);
   }
+  // The whole picture flares for the player's own kills, and never for a partner's.
+  private flare(by: Entity, strike: number) { return this.isMine(by) ? killFlash.trigger(strike, this.stage.clock) : unaccented; }
   private find(e: Entity) { return Enemy.has(e) ? this.beasts.get(serial(e)) : undefined; }
 
   enemyWarns(e: Entity, choice: AttackKind, heavy: boolean) {
@@ -352,7 +354,7 @@ export class FieldView {
     fig.gaze?.stop();
     this.beasts.delete(number);
     this.layBeast(beast, 1, false);
-    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, killFlash.trigger(strike, stage.clock), remains.fall(fig, by), remains.store);
+    const body = new DeathFX(fig, stage.scene, blow, velocity, undefined, this.flare(by, strike), remains.fall(fig, by), remains.store);
     return remains.add(body, this.drinker(by, true));
   }
   shotLanded(_shot: Entity, kind: ShotKind, surface: "fighter" | "tree" | "ground", at: T.Vector3, travel: T.Vector3) {
@@ -392,12 +394,12 @@ export class FieldView {
     if (head) this.stage.sound.chimeraRoar(at, head);
   }
   chimeraWound(by: Entity, { skin, cut, blow, damage, strike, fallen, dead }: ChimeraWound): Undo | undefined {
-    const { lion, stage, remains } = this, lethal = dead || fallen !== undefined;
+    const { lion, remains } = this, lethal = dead || fallen !== undefined;
     this.stain(blow, lethal);
     if (!lion) return;
     lion.rig.slash(skin, cut, blow, damage);
     if (!dead) return remains.spray(blow, lethal, lion.rig.wounds, lethal ? this.drinker(by, false) : undefined);
-    lion.pulse = killFlash.trigger(strike, stage.clock);
+    lion.pulse = this.flare(by, strike);
     lion.rig.wounds.highlight(lion.pulse);
     return this.sweeps.begin(chimera, by);
   }
@@ -406,7 +408,7 @@ export class FieldView {
     if (!lion) return;
     this.layLion(1);
     this.lion = undefined;
-    const { rig, pulse = killFlash.trigger(strike, stage.clock) } = lion;
+    const { rig, pulse = this.flare(by, strike) } = lion;
     return remains.add(rig.createCorpse(stage.scene, blow, velocity, rig.meshAt(skin), pulse, remains.fall(rig, by), remains.store),
       this.drinker(by, false));
   }
@@ -457,7 +459,7 @@ export class FieldView {
     const { rig } = elder;
     this.layElder(1);
     rig.mark(wound);
-    if (over) rig.wounds.highlight(killFlash.trigger(strike ?? 0, stage.clock));
+    if (over) rig.wounds.highlight(this.flare(by, strike ?? 0));
     return remains.spray(blow, dismembered, rig.wounds, killed ? this.drinker(by, false) : undefined);
   }
 

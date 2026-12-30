@@ -127,8 +127,7 @@ ${shadowReceiver}
 ${fairyLightShader}
 uniform sampler2D atlas,eddies,bedRelief,field,reflections;
 uniform vec2 center;
-uniform vec3 companion;
-uniform vec4 vigilHalo,vigilBend;
+uniform FairyLight fairies;
 uniform float now;
 uniform bool mirror;
 varying vec2 shore;
@@ -200,9 +199,10 @@ void main(){
   color*=clamp(1.+1.75*face+3.2*chop,.44,1.6);
   float glints=smoothstep(.086,.167,face)*(.22+.78*flicker);
   color+=daylight.direct*direct*(gleam+.28*glints);
-  color+=fairyIrradiance(companion-shadowWorld,n)*(.046+.24*pow(max(0.,dot(ray,normalize(companion-shadowWorld))),34.));
+  color+=fairyIrradiance(fairies.position-shadowWorld,n)*(.046+.24*pow(max(0.,dot(ray,normalize(fairies.position-shadowWorld))),34.));
   // Water scatters part of the halo and flashes where a ripple faces it.
-  if(vigilHalo.z>0.)color+=haloIrradiance(vigilHalo,vigilBend,shadowWorld.xz-vigilHalo.xy,0.)*(.045+.5*max(0.,face));
+  if(fairies.halo.z>0.)color+=haloIrradiance(fairies.halo,fairies.bend,shadowWorld.xz-fairies.halo.xy,0.)*(.045+.5*max(0.,face));
+  if(fairies.beacon.z>0.)color+=beaconIrradiance(fairies.beacon,fairies.course,shadowWorld.xz-fairies.beacon.xy,0.)*(.085+.5*max(0.,face));
   float line=1.-smoothstep(.0004,.006,abs(edge-.005+.004*b.x));
   float foam=wake.a*activeArea*smoothstep(-.35,.29,a.x+b.y);
   color+=light*(.18*foam+.067*line*(sediment.a+.3)+.29*max(0.,chop)+.12*length(ripple));
@@ -273,8 +273,7 @@ export class Ponds {
     const material=new T.ShaderMaterial({
       transparent:true, depthWrite:true,
       uniforms:{...shadows.receiverUniforms,atlas:{value:this.atlas},eddies:{value:this.eddies},field:{value:this.field.texture},
-        bedRelief:{value:this.bed},companion:{value:fairyLight.value.position},
-        vigilHalo:{value:fairyLight.value.halo},vigilBend:{value:fairyLight.value.bend},now:{value:0},center:{value:this.field.center},
+        bedRelief:{value:this.bed},fairies:fairyLight,now:{value:0},center:{value:this.field.center},
         reflections:{value:this.mirrors.target.texture},mirror:{value:false}},
       vertexShader:waterVertex,fragmentShader:waterFragment,
     });

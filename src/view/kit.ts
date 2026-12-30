@@ -65,7 +65,7 @@ export class Kit {
     material.uniforms.capeBones = { value: this.figure.cloth!.bones };
     cloak.frustumCulled = false;
     this.hang(cloak, "cape");
-    bleach(cloak, this.livery === "bone");
+    if (this.livery === "bone") bleach(cloak);
     return cloak;
   }
   private belted() {
