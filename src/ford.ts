@@ -4,11 +4,14 @@ import concertPeriods from "./ford/periods.json";
 import concertLinks from "./ford/links.json";
 import yearPeriods from "./ford/year/periods.json";
 import yearLinks from "./ford/year/links.json";
+import bossPeriods from "./ford/bosses/periods.json";
+import bossLinks from "./ford/bosses/links.json";
+import type { BossKind } from "./bestiary";
 import type { SeasonName } from "./season";
 import { isBossWave } from "./waves";
 
 // Every season has its own four waves and the three interludes between them.
-// The boss, the keeper, the title and the farewell are the same all year.
+// The bosses, the keeper, the title and the farewell are the same all year.
 const year = {
   spring:{acts:["thaw","skocna","wedding","flood"], interludes:["eaves","blossom","freshet"]},
   summer:{acts:["dawn","pursuit","waltz","storm"], interludes:["rill","hush","omen"]},
@@ -16,20 +19,23 @@ const year = {
   winter:{acts:["ice","sleigh","mazurka","blizzard"], interludes:["rime","lantern","whiteout"]},
 } as const satisfies Record<SeasonName,{acts:readonly string[],interludes:readonly string[]}>;
 type SeasonCue = typeof year[SeasonName]["acts" | "interludes"][number];
-const periods={...concertPeriods,...yearPeriods}, links={...concertLinks,...yearLinks};
+// Every boss has a battle of its own.
+export const bossMusic = {chimera:"battle",centipede:"oberek",cyclops:"polonaise",grizzly:"goral"} as const satisfies Record<BossKind,string>;
+type Battle = typeof bossMusic[BossKind];
+const periods={...concertPeriods,...yearPeriods,...bossPeriods}, links={...concertLinks,...yearLinks,...bossLinks};
 
-type Cue = keyof typeof shared | SeasonCue;
+type Cue = keyof typeof shared | SeasonCue | Battle;
 type Bank = Cue | `${Cue}-links`;
 function linkBank(cue:Cue):Bank {return `${cue}-links`;}
 // Keep the earlier concert cues in the score archive, out of the game bundle.
-const urls = import.meta.glob<string>(["./ford/*.mp3","./ford/year/*.mp3","!./ford/{wave,hunt,healing,reprise}*.mp3"],
+const urls = import.meta.glob<string>(["./ford/*.mp3","./ford/year/*.mp3","./ford/bosses/*.mp3","!./ford/{wave,hunt,healing,reprise}*.mp3"],
   {eager:true, import:"default", query:"?url"});
 
 // What to play if the same scene lasts longer than the written music.
 const shared = {
   // Load the overture one phrase ahead, with the keeper ready throughout.
   title:"cello", cello:"strings", strings:"horns", horns:"oboe", oboe:"title",
-  merchant:"merchant", approach:"approach", battle:"battle", victory:"merchant",
+  merchant:"merchant", approach:"approach", victory:"merchant",
   fall:"drag", drag:"return", return:"title",
 } as const;
 const continuation = {...shared} as Record<Cue,Cue>;
@@ -38,8 +44,12 @@ const continuation = {...shared} as Record<Cue,Cue>;
 // entire orchestral recording uncompressed alongside the battlefield.
 const upcoming:Partial<Record<Cue,Cue[]>> = {
   title:["merchant"], cello:["merchant"], strings:["merchant"], horns:["merchant"], oboe:["merchant"],
-  approach:["battle","fall","drag"], battle:["fall","drag","victory"],
+  approach:["fall","drag"],
 };
+for(const battle of Object.values(bossMusic)) {
+  continuation[battle]=battle;
+  upcoming[battle]=["fall","drag","victory"];
+}
 for(const {acts,interludes} of Object.values(year)) {
   for(const [i,act] of acts.entries()) {
     // Keep the character of each act for the duration of a long fight.
@@ -50,7 +60,7 @@ for(const {acts,interludes} of Object.values(year)) {
 }
 
 async function decode(cue:Bank) {
-  const response = await fetch(urls[`./ford/${cue}.mp3`] ?? urls[`./ford/year/${cue}.mp3`]);
+  const response = await fetch(urls[`./ford/${cue}.mp3`] ?? urls[`./ford/year/${cue}.mp3`] ?? urls[`./ford/bosses/${cue}.mp3`]);
   if (!response.ok) throw new Error(`Could not load The Ford – ${cue}`);
   const data = await response.arrayBuffer();
   return new OfflineAudioContext(2,1,32000).decodeAudioData(data);
@@ -89,6 +99,8 @@ export class FordScore {
   private scene?:Cue;
   // The first wave after the keeper’s visit or a fallen boss.
   private opening:Cue="dawn";
+  // The boss that is walking in, or the next one to do so.
+  private battle:Battle="battle";
   private request?:Cue;
   private requestedAt=0;
   private phrase?:Phrase;
@@ -146,16 +158,18 @@ export class FordScore {
 
   private prime(cue:Cue) {
     const next=cue==="merchant" || cue==="victory" ? [this.opening] : upcoming[cue] ?? [];
-    const wanted=new Set<Bank>([cue,continuation[cue],...next]);
+    const foe=cue==="approach" ? [this.battle] : [];
+    const wanted=new Set<Bank>([cue,continuation[cue],...next,...foe]);
     for(const name of [this.phrase?.cue,cue])if(name && endings[name])wanted.add(linkBank(name));
     this.wanted=wanted;
     for(const key of this.buffers.keys())if(!wanted.has(key))this.buffers.delete(key);
     for(const key of wanted)this.prepare(key);
   }
 
-  follow(scene:Cue,restart=false,opening=this.opening) {
-    const turned=opening!==this.opening;
+  follow(scene:Cue,restart=false,opening=this.opening,battle=this.battle) {
+    const turned=opening!==this.opening || battle!==this.battle;
     this.opening=opening;
+    this.battle=battle;
     if(!restart && this.scene===scene) {
       if(turned)this.prime(this.request ?? this.phrase?.cue ?? scene);
       return;

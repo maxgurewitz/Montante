@@ -148,7 +148,7 @@ export class StudyTools {
     if (!this.scene.music || this.musicFor === this.id) return;
     this.musicFor = this.id;
     this.music?.stop();
-    const music = this.music ??= new SeasonMusic(), through = input("theme-through"), dressed = input("theme-dressed"), sung = input("theme-sung"), { position } = this;
+    const music = this.music ??= new SeasonMusic(), through = input("theme-through"), { position } = this;
     const bosses = this.scene.music === "bosses", four = bossOrder.map(kind => bossThemes[kind]);
     const themesNow = () => bosses ? four : themes[this.picked ?? "spring"];
     let wave = 0;
@@ -184,31 +184,16 @@ export class StudyTools {
       return through.checked && i >= 0 ? season[(i + 1) % season.length] : theme;
     };
     through.onchange = () => through.blur();
-    // The other version goes on from the same moment.
-    music.dressed = dressed.checked;
-    dressed.onchange = () => {
-      dressed.blur();
-      music.dressed = dressed.checked;
-      if (music.playing?.dressed) listen(music.time);
-    };
-    el("theme-sung-label").hidden = !themesNow().some(theme => theme.sung);
-    music.sung = sung.checked;
-    sung.onchange = () => {
-      sung.blur();
-      music.sung = sung.checked;
-      if (music.playing?.sung) listen(music.time);
-    };
     position.oninput = () => { if (music.playing) listen(position.valueAsNumber); };
     position.onpointerup = () => position.blur();
     this.showMusic = () => {
       const { volume } = this.stage.sound, name = this.picked ?? "spring", now = themesNow();
-      el("theme-sung-label").hidden = !now.some(theme => theme.sung);
       music.update(volume.music / 100 * volume.game / 100);
       const { playing, loading, time } = music;
       if (playing) wave = Math.max(0, now.indexOf(playing));
       seasons.forEach(({ node }, i) => node.setAttribute("aria-pressed", String(seasonNames[i] === name)));
       waves.forEach(({ node, title }, i) => {
-        const text = now[i].title + (now[i].dressed ? " ✦" : "") + (now[i].sung ? " ♪" : "");
+        const text = now[i].title;
         if (title.textContent !== text) title.textContent = text;
         node.setAttribute("aria-pressed", String(!!playing && i === wave));
       });

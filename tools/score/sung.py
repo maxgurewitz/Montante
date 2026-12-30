@@ -1,7 +1,6 @@
-"""The Ford · voices. Choirs for seven of the songs, on trial with either set of instruments."""
+"""The Ford · voices. Choirs for seven of the songs."""
 
 import copy
-import sys
 
 import autumn
 import bosses
@@ -181,22 +180,6 @@ def dumka(piece):
     return p
 
 
-pieces = {}
-for name, sing, old, level in (("blizzard", blizzard, winter.blizzard, 1.1), ("polonaise", polonaise, bosses.polonaise, .5), ("mazurka", mazurka, winter.mazurka, 0),
-        ("goral", goral, bosses.goral, .9), ("wedding", wedding, spring.wedding, .8), ("flood", flood, spring.flood, 0), ("dumka", dumka, autumn.dumka, 0)):
-    # Some have no new instruments, so there is only one version.
-    new = dress.pieces.get(name)
-    pieces[name] = sing(new or old)
-    pieces[name].exits = ""
-    if not new:
-        continue
-    other = pieces[f"{name}-old"] = sing(old)
-    other.exits = ""
-    other.level += level
-
-if __name__ == "__main__":
-    from year import write
-
-    for name in [n for n in sys.argv[1:] or pieces if not n.endswith("-old")]:
-        print(f"{name}:", *pieces[name].choir.words(), sep="\n  ")
-    write(pieces, "ford/sung", sys.argv[1:])
+pieces = {name: sing(dress.pieces.get(name) or piece) for name, sing, piece in (
+    ("blizzard", blizzard, winter.blizzard), ("polonaise", polonaise, bosses.polonaise), ("mazurka", mazurka, winter.mazurka),
+    ("goral", goral, bosses.goral), ("wedding", wedding, spring.wedding), ("flood", flood, spring.flood), ("dumka", dumka, autumn.dumka))}

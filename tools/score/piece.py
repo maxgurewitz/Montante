@@ -124,6 +124,7 @@ class Piece:
             track.append((at, i, left, right))
             dry[i : i + len(left), 0] += left
             dry[i : i + len(right), 1] += right
+        choir = None
         if self.choir:
             # They stand in front, where the hall blurs their words less.
             choir = self.choir.perform(self.seconds, len(dry))
@@ -136,4 +137,4 @@ class Piece:
         mix = mix[round(0.16 * SR) :]
         mix[-SR:] *= np.linspace(1, 0, SR)[:, None] ** 1.5
         level = 10 ** (self.level / 20)
-        return mix * level, track, envelope, trim * level
+        return mix * level, track, envelope, trim * level, choir

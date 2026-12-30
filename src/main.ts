@@ -2,7 +2,7 @@ import "./rules/stableMath";
 import { Vector3 } from "three";
 import type { Checkpoint } from "./checkpoint";
 import { dayNight } from "./dayNight";
-import { FordScore, fieldMusic } from "./ford";
+import { bossMusic, FordScore, fieldMusic } from "./ford";
 import { Hands } from "./hands";
 import { Controls } from "./input";
 import { killFlash } from "./killFlash";
@@ -22,7 +22,7 @@ import { fixtureOf, type FixtureId } from "./rules/fixtures";
 import { setInputs, settle, viewOf } from "./rules/input";
 import { begin, bringPartner, enlist, knownFixture, layRun, resume, takeCheckpoint, type Plan } from "./rules/run";
 import { isHere, liftOf } from "./rules/fighter";
-import { arena, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
+import { arena, BossStory, Clock, Companion, fighterAt, Lift, living, Position, Run, Wave } from "./rules/schema";
 import { setTime, step, ticksPerSecond } from "./rules/time";
 import { bossFalling } from "./rules/waves";
 import { type RunKind, runStore, type Waiting } from "./runStore";
@@ -37,6 +37,7 @@ import { Show } from "./view/show";
 import { Stage, type Country } from "./view/stage";
 import { prepareShaders, uploadLate } from "./view/warmup";
 import { seasonOf } from "./season";
+import { nextBoss } from "./bestiary";
 import { isBossWave } from "./waves";
 import { type Landing, nextWorldSeed, returnSite } from "./worldSeed";
 
@@ -354,7 +355,7 @@ function ui(next: Mode, restartMusic = false) {
   if (!playing) hud.hush();
   if (playsScore()) {
     sound.score ??= new FordScore();
-    if (mode !== "paused") sound.score.follow(musicScene(), restartMusic, openingMusic());
+    if (mode !== "paused") sound.score.follow(musicScene(), restartMusic, openingMusic(), bossMusic[foe()]);
   } else if (sound.score) {
     sound.score.pause();
     sound.score = undefined;
@@ -382,6 +383,7 @@ function openingMusic() {
   const number = Math.max(1, Wave.number[arena]);
   return field(isBossWave(number) ? number + 1 : number, 0);
 }
+const foe = () => centipedeLives() ? "centipede" : cyclopsLives() ? "cyclops" : grizzlyLives() ? "grizzly" : chimeraLives() ? "chimera" : nextBoss(BossStory.last.of(arena));
 function musicScene() {
   if (mode === "ready" || mode === "menu") return "title";
   if (dawn || gathering()) return "merchant";
@@ -390,10 +392,10 @@ function musicScene() {
   const descending = visiting && liftDescending(Lift, visit);
   if (isBossWave(number)) {
     // Call for the roll as the feet plant, before the roar or jaw clacks.
-    if (centipedeLives()) return walkingIn() ? "approach" : "battle";
-    if (cyclopsLives()) return cyclopsWaking() ? "approach" : "battle";
-    if (chimeraLives()) return chimeraWalksIn() ? "approach" : "battle";
-    if (grizzlyLives()) return grizzlyWalksIn() ? "approach" : "battle";
+    if (centipedeLives()) return walkingIn() ? "approach" : bossMusic.centipede;
+    if (cyclopsLives()) return cyclopsWaking() ? "approach" : bossMusic.cyclops;
+    if (chimeraLives()) return chimeraWalksIn() ? "approach" : bossMusic.chimera;
+    if (grizzlyLives()) return grizzlyWalksIn() ? "approach" : bossMusic.grizzly;
     return descending || (!visiting && !bossFalling()) ? field(number + 1, 0) : "victory";
   }
   if (visiting) return descending ? field(number, 0) : "merchant";
@@ -507,7 +509,7 @@ function draw(dt: number) {
 
   // What is heard.
   mine.hearFeet(me, mode === "playing" && !dawn && dt > 0);
-  if (mode !== "paused") sound.score?.follow(musicScene(), false, openingMusic());
+  if (mode !== "paused") sound.score?.follow(musicScene(), false, openingMusic(), bossMusic[foe()]);
   sound.updateMix();
 
   // The picture.

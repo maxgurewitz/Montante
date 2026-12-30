@@ -1,11 +1,6 @@
-"""The Ford · guests. New instruments for eight of the songs, on trial beside the old versions.
-
-Each function adds to a copy of a finished piece. Bars and tempo stay as they
-are, so a listener can change between the two versions at any moment.
-"""
+"""The Ford · guests. More instruments for eight of the songs, each added to a copy of a finished piece."""
 
 import copy
-import sys
 
 import autumn
 import bosses
@@ -21,7 +16,6 @@ def dress(name, piece, level=0):
         p = copy.deepcopy(piece)
         fn(p)
         p.level += level
-        p.exits = ""
         pieces[name] = p
         return p
     return put_on
@@ -132,9 +126,3 @@ def blizzard(p):
         p.play("og", 16 + b, 0, 6, key(winter.roots[c]) - (12 if key(winter.roots[c]) >= 48 else 0), .37)
     p.play("og", 29, 0, 15, "D2", .22)
     p.play("og2", 29, 0, 15, "A3", .12)
-
-
-if __name__ == "__main__":
-    from year import write
-
-    write(pieces, "ford/trial", sys.argv[1:])

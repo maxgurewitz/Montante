@@ -287,11 +287,21 @@ p.chords(["va","v2"],44,"A3 C4 | Bb3 E4 | Bb3 D4 | G3 C#4 | A3 D4 | G3 C#4",(2,4
 p.line("solo",47,"-:6 | -:6 | A5:.5 G#5:.5 A5:.5 F5:.5 D5, -:3",.4)
 oberek.level, polonaise.level, goral.level = 1.2, .8, .8
 
+# Ways out for when the boss falls, a little over two seconds apart at most, as
+# far as the bars allow. Where only a few are playing, so few finish.
+def leave(p, *gentle):
+    ways, last, loud = [], 0, 0
+    for b in range(1, p.bars):
+        if p.seconds(b * 6 + 6) - p.seconds(last * 6) < 2.4:
+            ways.append(".")
+            continue
+        last = b
+        soft = any(first < b <= end for first, end in gentle)
+        ways.append("open" if soft else ("brass", "dark")[loud % 2])
+        loud += not soft
+    p.exits = " ".join(ways)
+leave(oberek, (24, 32), (44, 50))
+leave(polonaise, (12, 18))
+leave(goral, (0, 4), (20, 24))
+
 pieces = {"oberek": oberek, "polonaise": polonaise, "goral": goral}
-
-if __name__ == "__main__":
-    import sys
-
-    from year import write
-
-    write(pieces, "ford/bosses", sys.argv[1:])
