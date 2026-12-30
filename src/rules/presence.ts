@@ -1,6 +1,5 @@
 import { everyFighter, healthOf, isHere, maxHealth, rigOf, setYaw, steady } from "./fighter";
 import { closeLift } from "./gifts";
-import { revivedHealth } from "./harm";
 import { type Act, viewOf } from "./input";
 import { land } from "./land";
 import { giveLuck } from "./luck";
@@ -81,11 +80,13 @@ export function stepPresence() {
 // Everyone waits while the only ones who could go on are off the line.
 export const held = () => Run.stage.of(arena) === "playing" && !living.standing.count && everyFighter().some(f => Away.has(f));
 
+// The least that somebody has who was gone for a while.
+const returnHealth = 40;
 export function welcomeBack() {
   for (const seat of [0, 1] as const) {
     const f = fighterAt(seat);
     if (!Gone.has(f) || !Gone.returning[f]) continue;
-    const kept = [...Belongings.gifts.list(f)], health = Math.max(healthOf(f), revivedHealth);
+    const kept = [...Belongings.gifts.list(f)], health = Math.max(healthOf(f), returnHealth);
     const [partner] = everyFighter();
     Gone.remove(f);
     stand(seat, 0, 0);

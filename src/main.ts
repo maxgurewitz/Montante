@@ -145,7 +145,7 @@ function startRun(next: FixtureId | undefined) {
   // Two fighters gather in the clearing first.
   if (!coop()) {
     change(begin);
-    if (!scene().campaign && fixture !== "wheellock") show.announce();
+    if (!scene().campaign && !scene().offer) show.announce();
   }
   ui("playing", mode !== "ready");
 }
@@ -233,7 +233,7 @@ function launch() {
     party.playAgain();
     menus.say("Starting again…");
   } else if (mode === "dead" && scene().campaign && farewell) startDawn();
-  else if (mode === "ready" && fixture && requested === fixture && (fixture === "wheellock" || coop())) startRun(fixture);
+  else if (mode === "ready" && fixture && requested === fixture && (scene().offer || coop())) startRun(fixture);
   else if (mode === "ready" && !fixture && saved) resumeRun(saved);
   else if (mode === "ready" || mode === "dead") menus.askForNew();
   else if (mode === "paused" || mode === "menu") ui("playing");
