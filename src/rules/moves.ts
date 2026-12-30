@@ -5,7 +5,7 @@ import { arcRemaining, beginArc, boostArc, featherJump, leapArc, normalLeapCeili
 import { armArc, cutEnd, cutStart, rageAttackRate, slashArc, slashDriveStart, sprintSpeed, swingTiming } from "../motion";
 import { aimBodyHeading, aimRedirect, aimSweepDirection, aimTurning, beginAim, beginRedirect, guideRedirect, redirectAwaitsCatch,
   redirectGuardAt, redirectTurnsBody, steerAim, steerRedirect, strikeTurn, takeAimTurn, turnRedirect } from "../swingRedirect";
-import { beginWheel, linkWheel, steerWheel, wheelChained } from "../wheelingStroke";
+import { beginWheel, chainWheel, linkWheel, steerWheel, wheelChained } from "../wheelingStroke";
 import { beginWhirl, dizzyContacts, dizzyDistance, glovesRemaining, releaseWhirl, sustainWhirl, whirlwindCooldown } from "../whirlwind";
 import { clearBombCast, pistolAiming, pistolBusy, pistolCancel, pistolHold, pistolHurry, pistolLift, pistolPress, pistolRecovering,
   pistolStowed, startBombCast } from "./arsenal";
@@ -185,11 +185,26 @@ export function startRedirect(f: Entity, toward: number, heldTurn = 0) {
   setStrikeHeading(f, toward);
   Sword.spinTravel[f] = 0;
 }
+// The composed rule is for one enemy who stands in front. Wide cuts serve
+// better while more of them are near, on the run, and to open a fight.
+export function duelling(f: Entity, toward: number) {
+  if (Study.chain.of(arena) !== "duel") return Study.chain.of(arena) === "always";
+  if (Wheeling.pass[f] < 1 || Runner.velocity.at(f).length() > 3.2) return false;
+  let near = 0, ahead = false;
+  for (const e of living.enemies) {
+    const x = Position.x[e] - Position.x[f], z = Position.z[e] - Position.z[f];
+    if (Math.hypot(x, z) > 4.2) continue;
+    near++;
+    ahead = Math.abs(turnTo(toward, heading(x, z))) < .9;
+  }
+  return near === 1 && ahead;
+}
 function redirectStrike(f: Entity, toward: number | undefined) {
   const redirect = Redirecting.has(f), swing = swingOf(f);
   if (!Footwork.active[f] || swing < 0 || isUnwinding(f) || Leaping.has(f) || Gait.special.of(f) || isOffBalance(f) || toward === undefined) return false;
   beginAim(Sword.stroke, f, toward);
   if (Wheeling.has(f)) {
+    chainWheel(Wheeling, f, duelling(f, toward));
     linkWheel(Wheeling, f, toward);
     setStrikeHeading(f, toward);
     return true;
@@ -330,7 +345,7 @@ export function strike(f: Entity, toward?: number): boolean {
     // Keep the old orbit only in the dedicated footwork comparison.
     if (Study.wheel[arena]) {
       Wheeling.add(f);
-      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1, Study.chain[arena] === 1);
+      beginWheel(Wheeling, f, Sword.spinStart[f], Sword.aim[f], Sword.side[f], Study.rearStep[arena] === 1, Study.chain.of(arena) === "always");
       Footwork.steps.walking[f] = Number(wheelChained(Wheeling, f));
     }
   }

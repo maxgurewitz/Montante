@@ -95,7 +95,7 @@ export const treeShading = /* glsl */ `
     if(crownYear.x+crownYear.y>0.) {
       // The sprays keep their own light and dark in every season.
       float tone=clamp((dot(baseColor,vec3(.3,.6,.1))-.05)/.42,0.,1.);
-      vec3 lime=mix(vec3(.10,.20,.024),vec3(.44,.58,.11),tone), petal=mix(vec3(.50,.30,.36),vec3(.92,.80,.80),tone);
+      vec3 lime=mix(vec3(.10,.16,.035),vec3(.40,.46,.14),tone), petal=mix(vec3(.50,.30,.36),vec3(.92,.80,.80),tone);
       grown=mix(grown,mix(lime,petal,botany.y),crownYear.x);
       grown=mix(grown,baseColor*vec3(1.10,.80,.52),crownYear.y);
     }

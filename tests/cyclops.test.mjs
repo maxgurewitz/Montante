@@ -200,10 +200,10 @@ test("his trunk covers two hundred degrees at the height of a knee", () => {
   }
 });
 
-function hit(part, damage, source = "sword") {
+function hit(part, damage, source = "sword", from = 0) {
   const joint = [r.cyclopsRig.parts[part]].flat()[0], point = joint.getWorldPosition(new Vector3());
   r.clearHits();
-  const blow = r.blastBlow(point.clone().add(new Vector3(0, 0, 1)), point);
+  const blow = r.blastBlow(point.clone().add(new Vector3(Math.sin(from), 0, Math.cos(from))), point);
   r.strike(r.cyclops, r.fighterAt(0), damage, blow.blow, { source, strike: r.nextStrike(), joint: joint.index, patch: [blow.patch, blow.patch] });
   r.woundCyclops();
   r.clearHits();
@@ -262,6 +262,32 @@ test("a sword moves his whole body and stops nothing, and a leaping slam breaks 
   play(1, undefined, () => state() === "roam");
   assert.equal(state(), "roam");
   assert.equal(lost(f), 0, "his fists never came down");
+});
+
+test("no blow folds an arm behind his back, whatever he is doing", async () => {
+  ({ blastBlow: r.blastBlow } = await r.load("/src/cinderBombs.ts"));
+  const { parts } = r.cyclopsRig, inChest = joint => parts.chest.worldToLocal(joint.getWorldPosition(new Vector3()));
+  const poses = () => [0, 1].map(i => ({ elbow: inChest(parts.forearms[i]), wrist: inChest(parts.hands[i]) }));
+  const film = (move, at, blow) => {
+    lay({ study: { immortal: true } });
+    const f = face(3);
+    if (move) attack(move, f);
+    play(at);
+    blow?.();
+    return Array.from({ length: 36 }, () => { play(1 / 60); return poses(); });
+  };
+  for (const [move, at] of [[undefined, .1], ["grab", .8], ["grab", 1.5], ["fists", .9], ["sweep", .7], ["sweep", 1.1], ["jump", 1.2]]) {
+    const still = film(move, at);
+    for (const part of ["shins", "upperArms", "forearms", "hands", "spine"]) for (const from of [0, 2.1, 4.2]) {
+      const struck = film(move, at, () => { for (let n = 0; n < 2; n++) hit(part, 1, "sword", from + n); });
+      for (const [k, arms] of struck.entries()) for (const i of [0, 1]) for (const joint of ["elbow", "wrist"]) {
+        const now = arms[i][joint], then = still[k][i][joint], where = `${move} ${part} ${from} ${joint} ${i}: ${now.toArray().map(n => n.toFixed(2))} from ${then.toArray().map(n => n.toFixed(2))}`;
+        assert.ok(now.z > Math.min(then.z, 0) - .42 && now.distanceTo(then) < 1.25, where);
+      }
+    }
+  }
+  // Nor does he throw one there as he reels.
+  for (const from of [0, 1.6, 3.1, 4.7]) for (const arms of film("grab", .8, () => hit("shins", 3, "slam", from)).slice(12)) for (const { wrist } of arms) assert.ok(wrist.z > -.25, `reel ${from} ${wrist.toArray()}`);
 });
 
 test("a slam that meets him in the air spoils his landing, and one from a partner opens his fist", async () => {

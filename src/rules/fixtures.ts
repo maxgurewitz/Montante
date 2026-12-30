@@ -22,8 +22,6 @@ export interface Fixture {
   chain?: true;
   // A study of the four seasons, with a switch between them.
   seasons?: true;
-  // The riding cape is looked at from near by, beside the old cloak.
-  cape?: true;
   stand?: readonly [x: number, z: number];
   // Only reached by its address.
   unlisted?: true;
@@ -32,7 +30,6 @@ const besideOak = [7.5, 3] as const;
 export const fixtures = [
   { id: "co-op", label: "Co-op · two fighters", wave: 1, campaign: true },
   { id: "wheellock", label: "Wheellock pistol", wave: 1, offer: "wheellock", repeats: true, stand: besideOak },
-  { id: "riding-cape", label: "Riding cape", wave: 1, repeats: true, cape: true, stand: besideOak },
   { id: "seasons", label: "The four seasons", wave: 2, repeats: true, seasons: true, ponds: true },
   { id: "chimera", label: "Chimera boss", wave: 5 },
   { id: "centipede", label: "The Contankerous Centipede", wave: 5, stand: besideOak },

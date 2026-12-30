@@ -11,7 +11,7 @@ const r = await openRules();
 const { greatsword } = await r.load("/src/greatsword.ts"), { palmAt } = await r.load("/src/swordsmanPose.ts");
 const game = new r.Game().enter();
 r.setInputs([r.idle()]);
-r.layRun({ seed: 7, players: 1, fixture: "chained-cuts", study: { alone: true } });
+r.layRun({ seed: 7, players: 1, fixture: "chained-cuts", study: { alone: true, chain: "always" } });
 const step = (...acts) => { game.enter(); r.advance([{ ...r.idle(), acts }]); game.enter(); };
 step({ k: "begin" });
 const f = r.fighterAt(0), { Position, Wheeling, Swinging, Facing } = r;

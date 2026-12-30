@@ -1,3 +1,4 @@
+import * as T from "three";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { Group } from "three";
@@ -48,4 +49,33 @@ test("his trunk trails a turn of his head, keeps its length, and comes to rest",
   });
   assert.ok(swings[0] > .3 && swings[0] < 1, `${swings[0]} m`);
   assert.ok(Math.abs(swings[0] - swings[1]) < .05, "at any frame rate");
+});
+
+test("his tail flicks to one side and then the other, and the tip comes last", async () => {
+  const { HeavyTrunk } = await server.ssrLoadModule("/src/heavyTrunk.ts"), { Flick } = await server.ssrLoadModule("/src/cyclops.ts");
+  const root = new T.Group(), links = Array.from({ length: 4 }, (_, i) => { const link = new T.Group(); if (i) link.position.y = -.48; return link; });
+  root.add(links[0]);
+  for (let i = 1; i < 4; i++) links[i - 1].add(links[i]);
+  const tail = new HeavyTrunk(links, .48, [], { root: 2.1, tip: 1.05, fold: .85 }), flick = new Flick(), tip = new T.Vector3();
+  const film = [];
+  let flicks = 0, was = Infinity;
+  for (let i = 0; i < 60 * 40; i++) {
+    flick.update(1 / 60, true);
+    if (flick.age < was) flicks++;
+    was = flick.age;
+    [1.3 + flick.lift, -.3, -.4, -.4].forEach((x, k) => links[k].rotation.set(x, 0, k ? 0 : flick.side));
+    root.updateMatrixWorld(true);
+    tail.update(1 / 60, flick.strain);
+    film.push({ base: links[1].getWorldPosition(new T.Vector3()).x, tip: links[3].localToWorld(tip.set(0, -.48, 0)).x });
+  }
+  assert.ok(flicks > 7 && flicks < 24, `${flicks}`);
+  const widest = name => Math.max(...film.map(at => Math.abs(at[name])));
+  assert.ok(widest("base") > .2 && widest("base") < .48, `${widest("base")}`);
+  assert.ok(widest("tip") > .7 && widest("tip") < 1.85, `${widest("tip")}`);
+  assert.ok(film.some(at => at.tip > .5) && film.some(at => at.tip < -.5));
+  const top = name => film.reduce((best, at, i) => Math.abs(at[name]) > Math.abs(film[best][name]) && i < 150 ? i : best, 0);
+  assert.ok(top("tip") > top("base"), `${top("tip")} ${top("base")}`);
+  for (let i = 1; i < film.length; i++) assert.ok(Math.abs(film[i].tip - film[i - 1].tip) < .3);
+  for (let i = 0; i < 300; i++) flick.update(1 / 60, false);
+  assert.equal(Math.abs(flick.side), 0, "and it is still when he is dead");
 });

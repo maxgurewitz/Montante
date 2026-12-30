@@ -3,6 +3,7 @@ import { cyclopsLimbs } from "./cyclopsBody";
 import { HeavyTrunk } from "./heavyTrunk";
 import { type CyclopsHair, hairPlaces } from "./cyclopsHair";
 import { GiantBones } from "./cyclopsBones";
+import type { Skeletons } from "./corpseDecay";
 import { FallingSkull } from "./cyclopsSkull";
 import { cyclopsParts, cyclopsSkeleton } from "./cyclopsRig";
 import { CyclopsSculpt, navelAt, cyclopsHeights, nippleAt } from "./cyclopsSculpt";
@@ -22,8 +23,8 @@ export class Cyclops {
   readonly size = 3.1;
   // In the order of the skeleton.
   readonly nodes: readonly T.Object3D[];
-  bones: readonly { readonly node: T.Mesh }[];
-  private readonly lasting: readonly { readonly node: T.Mesh }[];
+  // This never changes while he is about. The shadows count on it.
+  readonly bones: readonly { readonly node: T.Mesh }[];
   readonly wounds = new EnemyWounds(false, "red");
   private readonly model = new CyclopsSculpt();
   private readonly parts: ReturnType<typeof cyclopsParts<T.Object3D>>;
@@ -32,9 +33,11 @@ export class Cyclops {
   private readonly loose: readonly { readonly node: T.Object3D; readonly sways: readonly T.Vector3[] }[];
   private readonly apron: Heft;
   private readonly trunk: HeavyTrunk;
+  private readonly tail: HeavyTrunk;
+  private readonly flick = new Flick();
   private readonly skull: FallingSkull;
   // The rest of his bones, once he has begun to come apart.
-  private readonly rest = new GiantBones();
+  private readonly rest: GiantBones;
   // How hard his skull hit the ground in this frame, if it did, and where.
   thud = 0;
   get skullAt() { return this.skull.at; }
@@ -55,8 +58,9 @@ export class Cyclops {
   private readonly turn = new T.Quaternion();
   private pupil = .38;
 
-  constructor() {
+  constructor(skeletons: Skeletons) {
     const { model } = this;
+    this.rest = new GiantBones(skeletons);
     this.nodes = cyclopsSkeleton.shapes.map(({ part, side, order, name }) => {
       const node = part ? model.part(part, side) : new T.Group();
       node.name = `cyclops ${name}`;
@@ -68,7 +72,6 @@ export class Cyclops {
     this.root.name = "The Mistaken Cyclops";
     this.bones = model.bones;
     const parts = this.parts = cyclopsParts(this.nodes);
-    this.lasting = model.bones.filter(({ node }) => node === parts.skull || node === parts.tusks);
     this.skull = new FallingSkull(parts.head, [parts.skull, parts.tusks]);
     const [x, h] = nippleAt, { chest, spine, hips } = cyclopsHeights;
     // The belly swings slowest and furthest, then his breasts, his flanks and
@@ -97,6 +100,8 @@ export class Cyclops {
     // It lies against his chest and his belly.
     this.trunk = new HeavyTrunk(parts.trunk, cyclopsLimbs.trunkLink, [
       { node: parts.chest, at: v().set(0, .05, .10), reach: 1.02 }, { node: parts.spine, at: v().set(0, .15, .25), reach: 1.05 }]);
+    // It never swings in through his backside or his belt.
+    this.tail = new HeavyTrunk(parts.tail, cyclopsLimbs.tailLink, [{ node: parts.hips, at: v().set(0, .12, -.05), reach: 1.05 }], { root: 2.1, tip: 1.05, fold: .85 });
     this.tuft = new Heft(parts.tail.at(-1)!, v().set(0, -.6, 0), 1.3, .14, .24);
     this.lashes = [model.hairOn(parts.upperLid as T.Mesh, "upperLid"), model.hairOn(parts.lowerLid as T.Mesh, "lowerLid")];
     this.flutter = new Heft(parts.upperLid, v().set(0, 0, .55), 3.1, .15, .045);
@@ -138,6 +143,10 @@ export class Cyclops {
       node.getWorldQuaternion(this.turn).invert();
       for (const [i, { swung }] of this.fat.entries()) sways[i].copy(swung).applyQuaternion(this.turn);
     }
+    this.flick.update(dt, alive);
+    parts.tail[0].rotation.z += this.flick.side;
+    parts.tail[0].rotation.x += this.flick.lift;
+    this.tail.update(dt, this.flick.strain);
     this.swing(dt);
     this.strain = damp(this.strain, strain, 9, dt);
     this.trunk.update(dt, this.strain);
@@ -165,7 +174,7 @@ export class Cyclops {
     model.decay.value = withered;
     // Only bone still has a shadow once most of him is gone.
     const worn = model.boneDecay.value = this.rest.update(dead, withered > 0, head, parts.neck, this.skull.at, this.root.parent);
-    this.bones = withered < .6 ? model.bones : worn < .5 ? this.lasting : [];
+    for (const { node } of this.bones) node.userData.castsNoShadow = node === parts.skull || node === parts.tusks ? worn >= .5 : withered >= .6;
     parts.skull.visible = withered > 0 && worn < 1;
     parts.tusks.visible = worn < 1;
     this.thud = this.skull.update(dt, withered > .45);
@@ -186,6 +195,7 @@ export class Cyclops {
   mesh(index: number) { return this.nodes[index] as T.Mesh; }
   // A blow runs through the fat around it.
   ripple({ point, travel, speed }: Blow) {
+    this.flick.now();
     for (const heft of this.fat) heft.kick(point, travel, 1.4 + .09 * Math.min(20, speed));
   }
   mark(joint: number, blow: Blow, a: T.Triangle, b: T.Triangle, damage: number) { this.wounds.slash(this.mesh(joint), blow, a, b, damage); }
@@ -194,6 +204,38 @@ export class Cyclops {
     this.wounds.dispose();
     this.rest.dispose();
     this.model.dispose();
+  }
+}
+
+// An elephant swishes its tail at flies: a little way to one side, then hard to
+// the other, once or twice, and then nothing for a while. This only moves the
+// root of it. The rest follows by its own weight, and the tuft comes last.
+export class Flick {
+  side = 0;
+  lift = 0;
+  strain = 0;
+  private wait = 1.6;
+  private age = Infinity;
+  private way = 1;
+  private left = 0;
+  private hard = 1;
+  // He was stung.
+  now() { if (this.age > .5) this.wait = Math.min(this.wait, .12); }
+  update(dt: number, alive: boolean) {
+    this.age += dt;
+    this.wait -= dt;
+    if (alive && this.wait <= 0) {
+      if (!this.left) this.left = Math.random() < .45 ? 2 : 1;
+      this.left--;
+      this.way = -this.way;
+      this.age = 0;
+      this.hard = .8 + .4 * Math.random();
+      this.wait = this.left ? .62 : 2.2 + 3.6 * Math.random();
+    }
+    const { age, hard } = this, back = smooth(age, 0, .16) * (1 - smooth(age, .16, .27)), over = smooth(age, .16, .29) * (1 - smooth(age, .40, .95));
+    this.side = this.way * hard * (.66 * over - .30 * back);
+    this.lift = hard * .20 * over;
+    this.strain = .55 * smooth(age, .10, .18) * (1 - smooth(age, .30, .48));
   }
 }
 

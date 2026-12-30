@@ -921,7 +921,7 @@ function readJolts() {
   const { room, count, age, force, joint, point, direction } = Cyclops.jolts;
   jolt.clear();
   if (!count[c]) return;
-  const { turns, shift, hands, feet } = jolt;
+  const { turns, shift, arms, feet } = jolt;
   for (let at = c * room, end = at + count[c]; at < end; at++) {
     const p = point.at(at), d = direction.at(at), s = force[at], long = joltSeconds(s), struck = bones.joints[joint[at]];
     const pulse = (away: number) => s * heavyPulse(age[at] - .035 * away, long);
@@ -950,11 +950,12 @@ function readJolts() {
         feet[i].y += .13 * max(0, near);
       }
       const arm = [parts.upperArms[i], parts.forearms[i], parts.hands[i], parts.knuckles[i], parts.fingertips[i], parts.thumbs[i]].includes(struck);
-      // An arm that was hit is flung aside. The others swing with his back.
-      const flung = arm ? .62 * near : .16 * pulse(1);
-      hands[i].x += flung * d.x + (arm ? .16 * max(0, near) * side : 0);
-      hands[i].y += flung * .4 * d.y;
-      hands[i].z += flung * d.z;
+      // An arm that was hit is flung aside, and its elbow folds. The others lag
+      // behind his back a little.
+      const flung = arm ? .55 * near : .12 * pulse(1);
+      arms[i].x += flung * d.x * side + (arm ? .18 * max(0, near) : 0);
+      arms[i].z += flung * d.z;
+      arms[i].y += (arm ? .42 : .10) * max(0, near);
     }
     if (parts.trunk.includes(struck)) {
       turns.trunk.x -= .22 * near * d.z;
@@ -962,9 +963,11 @@ function readJolts() {
     }
   }
   // Several at once don't fold him up.
-  for (const turn of Object.values(turns)) turn.clampLength(0, .42);
+  for (const part of joltedParts) turns[part].clampLength(0, .62 * givesBy[part]);
   shift.clampLength(0, .34);
-  for (const each of [...hands, ...feet]) each.clampLength(0, .55);
+  for (const foot of feet) foot.clampLength(0, .55);
+  // An arm has room ahead of him and to the side, and hardly any behind him.
+  for (const arm of arms) arm.set(clamp(arm.x, -.06, .42), clamp(arm.y, 0, .38), clamp(arm.z, -.14, .40));
   return jolt;
 }
 const inward = new Vector3(), pushed = new Vector3();

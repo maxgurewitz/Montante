@@ -1,5 +1,5 @@
 import * as T from "three";
-import { bonesGoneAt, type Laid, type Sample, Skeleton, windAt } from "./corpseDecay";
+import { bonesGoneAt, type Sample, type Skeleton, type Skeletons, windAt } from "./corpseDecay";
 import { cyclopsHeights as h, cyclopsLimbs as l, fingerLength, fingerSpread } from "./cyclopsBody";
 import { groundY } from "./world";
 
@@ -113,19 +113,20 @@ function trace() {
   }
   return samples;
 }
-// The skull has a shape of its own. This only gives the wind something to carry
-// off, well inside of it.
-function grit() {
-  const samples: Sample[] = [];
-  let from = new T.Vector3(.2, .15, -.1);
-  for (let i = 1; i <= 90; i++) {
-    const a = i * .62, to = new T.Vector3(.30 * cos(a), .15 + 1.15 * i / 90, -.13 + .20 * sin(a));
-    samples.push({ a: from, b: to, r0: .012, r1: .012, tint: .5 });
+// The skull has a shape of its own, and comes to rest in front of his neck. This
+// only gives the wind something to carry off, well inside of it.
+function grit(samples: Sample[]) {
+  const [x, z] = skullRests;
+  let from: T.Vector3 | undefined;
+  for (let i = 0; i <= 40; i++) {
+    const a = i * .62, to = new T.Vector3(x + .26 * cos(a), .15 + 1.0 * i / 40, z + .18 * sin(a));
+    if (from) samples.push({ a: from, b: to, r0: .012, r1: .012, tint: .5 });
     from = to;
   }
   return samples;
 }
-let traced: { readonly bones: readonly Sample[]; readonly grit: readonly Sample[] } | undefined;
+const skullRests = [0, h.neck - h.hips + .55] as const;
+let traced: readonly Sample[] | undefined;
 
 // ---- What becomes of it
 // The flesh of anything else goes four seconds after it died. His goes sooner,
@@ -135,46 +136,38 @@ export function boneAge(dead: number) {
   const age = dead + lead;
   return age < still ? age : Math.max(still, age - lingers);
 }
+// His skeleton comes from the same store as those of all the other dead, where
+// it has been drawn once already, and goes back there.
 export class GiantBones {
-  private body?: Skeleton;
-  private grit?: Skeleton;
+  private skeleton?: Skeleton;
   private gone = false;
-  private readonly shape = traced ??= { bones: trace(), grit: grit() };
+  private readonly samples = traced ??= grit(trace());
+  constructor(private readonly store: Skeletons) {}
 
   // The bones lie still from the moment that his flesh begins to go. Says how
   // much of his skull the wind has taken, from 0 to 1.
   update(dead: number, begun: boolean, head: T.Object3D, neck: T.Object3D, skull: T.Vector3 | undefined, scene: T.Object3D | null) {
     if (!begun || !scene) { this.dispose(); return 0; }
     if (this.gone) return 1;
-    if (!this.body) {
+    if (!this.skeleton) {
       const at = neck.getWorldPosition(new T.Vector3()), ahead = new T.Vector3(0, 0, 1).applyQuaternion(head.getWorldQuaternion(new T.Quaternion())).setY(0);
       const turn = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), Math.atan2(ahead.x, ahead.z));
       // His neck ends where his head was.
       at.add(new T.Vector3(0, 0, h.hips - h.neck).applyQuaternion(turn)).setY(groundY);
-      this.body = this.lay(scene, { matrix: new T.Matrix4().compose(at, turn, new T.Vector3(1, 1, 1)), samples: this.shape.bones, span: .12 });
+      this.skeleton = this.store.take();
+      this.skeleton.lay([{ matrix: new T.Matrix4().compose(at, turn, new T.Vector3(1, 1, 1)), samples: this.samples, span: .12 }], groundY);
+      scene.add(this.skeleton.bones, this.skeleton.dust);
     }
-    const age = boneAge(dead);
-    // The wind only comes once the skull has long been at rest.
-    if (skull && age >= still && !this.grit) this.grit = this.lay(scene, { matrix: new T.Matrix4().makeTranslation(skull.x, groundY, skull.z), samples: this.shape.grit, span: .05 });
-    this.body.age = age;
-    if (this.grit) this.grit.age = age;
-    if (age > bonesGoneAt + 2.6) {
-      this.dispose();
-      this.gone = true;
-      return 1;
-    }
-    return this.grit && skull ? clamp(this.grit.blown(skull, age) / 1.1, 0, 1) : 0;
-  }
-  private lay(scene: T.Object3D, laid: Laid) {
-    const skeleton = new Skeleton();
-    skeleton.lay([laid], groundY);
-    scene.add(skeleton.bones, skeleton.dust);
-    return skeleton;
+    const age = this.skeleton.age = boneAge(dead);
+    const taken = skull ? clamp(this.skeleton.blown(skull, age) / 1.1, 0, 1) : 0;
+    if (age <= bonesGoneAt + 2.6) return taken;
+    this.dispose();
+    this.gone = true;
+    return 1;
   }
   dispose() {
-    this.body?.dispose();
-    this.grit?.dispose();
-    this.body = this.grit = undefined;
+    if (this.skeleton) this.store.give(this.skeleton);
+    this.skeleton = undefined;
     this.gone = false;
   }
 }
