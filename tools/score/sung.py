@@ -1,4 +1,4 @@
-"""The Ford · voices. Choirs for eight of the songs, on trial with either set of instruments."""
+"""The Ford · voices. Choirs for seven of the songs, on trial with either set of instruments."""
 
 import copy
 import sys
@@ -99,30 +99,39 @@ def mazurka(piece):
     return p
 
 
-# Men of the mountains. They have manners at first. Then a few of them miss the
-# note, and in the stampede the basses sing the song of its hunger, in the minor
-# and with its own words, straight across the others' dance.
+# Men of the mountains, on their best behavior. When the mask slips, one group is
+# caught holding the wrong note while the rest have already shut their mouths. In
+# the stampede the basses break into the song of its hunger just before that.
 def goral(piece):
     p = copy.deepcopy(piece)
+    p.level -= .5
     c = p.choir = Choir(mountain, seed=53, level=5)
-    p.level += .4
-    c.sing(4, "dance", .66, T="F#4:1.5 F#4:1.5 F#4:1.5 D4:1.5 | E4:1.5 C#4:1.5 D4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4:2.5 -:.5",
-        B="D4:1.5 D4:1.5 D4:1.5 A3:1.5 | B3:1.5 A3:1.5 A3:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3:2.5 -:.5")
-    right = "F#4:1.5 F#4:1.5 F#4:1.5 F#4:1.5 | E4:1.5 E4:1.5 F#4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4:2.5 -:.5"
-    c.sing(8, "dance", .7, T=right, B="D4:1.5 D4:1.5 D4:1.5 D4:1.5 | B3:1.5 B3:1.5 D4:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3:2.5 -:.5")
-    # Some of them are already somewhere else.
-    c.sing(8, "dance", .62, T="F#4:1.5 F#4:1.5 F#4:1.5 F#4:1.5 | E4:1.5 E4:1.5 G4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 F4:1.5 | F#4:1.5 E4:1.5 Eb4:2.5 -:.5")
-    hunger = "D4:3 F4:3 | F4:1.5 E4:1.5 F4:2.5 -:.5 | E4:3 G4:3 | F4:1.5 E4:1.5 F4:2.5 -:.5 | F4:3 F4:3 | G4:1.5 F4:1.5 G4:2.5 -:.5 | E4:3 E4:1.5 C#4:1.5 | D4:1.5 A3:1.5 D4:2.5 -:.5"
-    c.sing(12, "hunger", .74, T=hunger, B="D3:3 D3:3 | D3:1.5 D3:1.5 D3:2.5 -:.5 | C3:3 C3:3 | F3:1.5 C3:1.5 F3:2.5 -:.5 | D3:3 D3:3 | G3:1.5 D3:1.5 G3:2.5 -:.5 | A2:3 A2:1.5 A2:1.5 | D3:1.5 A2:1.5 D3:2.5 -:.5")
+
+    # `caught` is the last note of the few who don't stop in time.
+    def men(bar, text, power, T, B, caught, unsung=0):
+        c.sing(bar, text, power, unsung, T=T + ":1 -:2", B=B + ":1 -:2")
+        c.sing(bar, text, power * .85, unsung, T=T.rsplit(" ", 1)[0] + f" {caught}:1.5 -:1.5")
+
+    first = "F#4:1.5 F#4:1.5 F#4:1.5 D4:1.5 | E4:1.5 C#4:1.5 D4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4"
+    below = "D4:1.5 D4:1.5 D4:1.5 A3:1.5 | B3:1.5 A3:1.5 A3:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3"
+    second = "F#4:1.5 F#4:1.5 F#4:1.5 F#4:1.5 | E4:1.5 E4:1.5 F#4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4"
+    under = "D4:1.5 D4:1.5 D4:1.5 D4:1.5 | B3:1.5 B3:1.5 D4:2.5 -:.5 | B3:1.5 B3:1.5 E4:1.5 B3:1.5 | D4:1.5 B3:1.5 A3"
+    men(4, "dance", .64, first, below, "G#4")
+    men(8, "dance", .68, second, under, "Eb4")
+    men(12, "hunger", .72, "D4:3 F4:3 | F4:1.5 E4:1.5 F4:2.5 -:.5 | E4:3 G4:3 | F4:1.5 E4:1.5 F4", "D3:3 D3:3 | D3:1.5 D3:1.5 D3:2.5 -:.5 | C3:3 C3:3 | F3:1.5 C3:1.5 F3", "F#4")
+    men(16, "hunger", .76, "F4:3 F4:3 | G4:1.5 F4:1.5 G4:2.5 -:.5 | E4:3 E4:3 | D4:1.5 A3:1.5 D4", "D3:3 D3:3 | G3:1.5 D3:1.5 G3:2.5 -:.5 | A2:3 A2:3 | D3:1.5 A2:1.5 D3", "Eb4")
     # Something is coming.
     c.sing(23, "coming", .5, T="A3:1.5 A3:1.5 C#4:1.5 E4:1.5", B="A2:1.5 A2:1.5 A2:1.5 A2:1.5")
-    c.sing(24, "dance", .84, T="F#4:1.5 F#4:1.5 F#4:1.5 D4:1.5 | E4:1.5 C#4:1.5 D4:2.5 -:.5 | E4:1.5 E4:1.5 G#4:1.5 E4:1.5 | F#4:1.5 E4:1.5 D4:2.5 -:.5")
-    c.sing(28, "dance", .84, T=right)
-    c.sing(24, "hunger", .84, B=hunger)
-    c.sing(32, "teeth", .88, T="D4:1.5 D4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4:3 | F#4:1.5 F#4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4:3 | F4:1.5 F4:1.5 F4:3 | G4:1.5 G4:1.5 G4:3 | E4:1.5 E4:1.5 G4:3 | E4:1.5 E4:1.5 E4:1.5 G4:1.5",
-        B="D4:1.5 D4:1.5 D4:3 | B3:1.5 B3:1.5 E4:3 | A3:1.5 A3:1.5 D4:3 | B3:1.5 B3:1.5 B3:3 | D4:1.5 D4:1.5 D4:3 | D4:1.5 D4:1.5 D4:3 | C#4:1.5 C#4:1.5 A3:3 | C#4:1.5 C#4:1.5 C#4:1.5 C#4:1.5")
-    # These can't agree on where the end of a line is.
-    c.sing(32, "tongue", .8, T="D4:1.5 D4:1.5 F#4:3 | E4:1.5 E4:1.5 F4:3 | F#4:1.5 F#4:1.5 F#4:3 | E4:1.5 E4:1.5 G4:3 | F4:1.5 F4:1.5 F4:3 | G4:1.5 G4:1.5 G#4:3 | E4:1.5 E4:1.5 Eb4:3 | E4:1.5 F4:1.5 F#4:1.5 G#4:1.5")
+    for bar, line, low, caught in ((24, first, below, "Eb4"), (28, second, under, "Eb4")):
+        # The first seven syllables are as they should be.
+        c.sing(bar, "dance", .84, T=line + ":1 -:2")
+        c.sing(bar, "dance", .84, 7, B=" | ".join(low.split(" | ")[:2]))
+        c.sing(bar + 2, "maw", .86, B="F4:3 D4:3 | F4:1.5 E4:1.5 F4:1.5 -:1.5")
+        c.sing(bar + 3, "dance", .7, T=f"-:3 {caught}:1.5 -:1.5")
+    men(32, "teeth", .86, "D4:1.5 D4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4:3 | F#4:1.5 F#4:1.5 F#4:3 | E4:1.5 E4:1.5 G#4",
+        "D4:1.5 D4:1.5 D4:3 | B3:1.5 B3:1.5 E4:3 | A3:1.5 A3:1.5 D4:3 | B3:1.5 B3:1.5 B3", "G4")
+    men(36, "teeth", .9, "F4:1.5 F4:1.5 F4:3 | G4:1.5 G4:1.5 G4:3 | E4:1.5 E4:1.5 G4:3 | E4:1.5 E4:1.5 G4",
+        "D4:1.5 D4:1.5 D4:3 | D4:1.5 D4:1.5 D4:3 | C#4:1.5 C#4:1.5 A3:3 | C#4:1.5 C#4:1.5 C#4", "G#4")
     return p
 
 
@@ -172,42 +181,9 @@ def dumka(piece):
     return p
 
 
-# No song, only mouths. There is one of them, and then there are more.
-def oberek(piece):
-    p = copy.deepcopy(piece)
-    c = p.choir = Choir(seed=71, level=3)
-    sounds = "ts k t k ts t k ch".split()
-    sides = [-.8, .8, -.4, .5, -.95, .95, .2, -.15]
-
-    def crawl(mouth, bar, power):
-        first = (0, 1, .5, 2, 2.5, 1.5, 0, 1)[mouth]
-        c.whisper(bar, [(t, sounds[(mouth + k) % 8]) for k, t in enumerate(first + 1.5 * k for k in range(4)) if t < 6], power, sides[mouth])
-
-    for bar in (3, 7):
-        c.whisper(bar, [(4, "ts"), (4.5, "k"), (5, "ts"), (5.5, "k")], .9, -.8)
-    for bar in (11, 15):
-        c.whisper(bar, [(4, "ts"), (4.5, "k"), (5, "ts"), (5.5, "k")], .9, .8)
-    for bar in range(16, 24):
-        for mouth in range(bar - 15):
-            crawl(mouth, bar, .6)
-    # One of them talks in its sleep.
-    for bar, side in ((26, -.8), (30, .8), (46, -.8)):
-        c.whisper(bar, [(4, "sh"), (5, "ts"), (5.5, "k")], .4, side)
-    for bar in range(32, 35):
-        for mouth in range(8):
-            crawl(mouth, bar, .6)
-    # They all breathe in.
-    for k, side in enumerate((-.9, .9, -.3, .3)):
-        c.whisper(35, [(t + k * .1, "sh") for t in (0, 1.5, 3, 4.5)], .8, side)
-    for bar in range(36, 43):
-        for mouth in range(4):
-            crawl(mouth, bar, 1)
-    return p
-
-
 pieces = {}
 for name, sing, old, level in (("blizzard", blizzard, winter.blizzard, 1.1), ("polonaise", polonaise, bosses.polonaise, .5), ("mazurka", mazurka, winter.mazurka, 0),
-        ("goral", goral, bosses.goral, 0), ("wedding", wedding, spring.wedding, 0), ("oberek", oberek, bosses.oberek, 0), ("flood", flood, spring.flood, 0), ("dumka", dumka, autumn.dumka, 0)):
+        ("goral", goral, bosses.goral, .9), ("wedding", wedding, spring.wedding, .8), ("flood", flood, spring.flood, 0), ("dumka", dumka, autumn.dumka, 0)):
     # Some have no new instruments, so there is only one version.
     new = dress.pieces.get(name)
     pieces[name] = sing(new or old)

@@ -100,10 +100,10 @@ def wanted(p):
         return "_v2_rr1" in file
     if folder == "Brass/Tenor Trombone/sus":
         return "_v2_" in file
-    if folder == "Percussion" and file.startswith(("Ratchet1-Crank", "Ratchet1-Fast", "Sleighbells", "Triangle3-Hit_v2", "Snare2-HitSN_v5", "Snare2-HitSN_v7")):
+    if folder == "Percussion" and file.startswith(("Sleighbells", "Triangle3-Hit_v2", "Snare2-HitSN_v5", "Snare2-HitSN_v7")):
         return True
     if folder == "VSCO 1 Percussion/varWood":
-        return file.startswith(("wood_click_f", "tambourine_down"))
+        return file.startswith("tambourine_down")
     if folder == "Percussion/Xylo" or file == "gong_hit_ff.wav" or file.startswith("NT5_Man3Quiet"):
         return True
     if folder == "Keys/Upright Nr1":
