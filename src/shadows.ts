@@ -173,8 +173,8 @@ export class FigureShadows {
     }
     for (const fig of active) {
       let proxies = this.actors.get(fig);
-      // Dressed otherwise since they were made.
-      if (proxies?.some((proxy, i) => proxy.userData.caster !== casterMesh(fig.bones[i].node))) {
+      // Dressed otherwise, or in more or fewer parts, since they were made.
+      if (proxies && (proxies.length !== fig.bones.length || proxies.some((proxy, i) => proxy.userData.caster !== casterMesh(fig.bones[i].node)))) {
         this.casters.remove(...proxies);
         proxies = undefined;
       }
@@ -183,7 +183,7 @@ export class FigureShadows {
       for (let i = 0; i < proxies.length; i++) {
         const node = fig.bones[i].node;
         const proxy = proxies[i];
-        proxy.visible = fig.root.visible && node.visible;
+        proxy.visible = fig.root.visible && node.visible && !node.userData.castsNoShadow;
         const mesh=casterMesh(node);
         if (fig === boss && node.parent === boss?.root.parent) mesh.updateWorldMatrix(true,false);
         proxy.matrix.copy(mesh.matrixWorld);

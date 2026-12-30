@@ -122,15 +122,17 @@ function wristLimits(q: Quaternion, side: number) {
 }
 
 // How blows push him out of his posture. Turns of his back and his head are
-// added to it. His hips, hands and feet move by so many metres, as seen from the ground
+// added to it. His hips and feet move by so many metres, as seen from the ground
 // between his feet, so whichever foot was not struck stays planted.
 export const joltedParts = ["hips", "spine", "chest", "neck", "head", "trunk"] as const;
 export class Jolt {
   readonly turns = Object.fromEntries(joltedParts.map(name => [name, v()])) as Record<typeof joltedParts[number], Vector3>;
   readonly shift = v();
-  readonly hands = [v(), v()] as const;
+  // How far either arm swings out from his side and ahead, and how much more
+  // its elbow folds, in radians.
+  readonly arms = [v(), v()] as const;
   readonly feet = [v(), v()] as const;
-  clear() { for (const each of [...Object.values(this.turns), this.shift, ...this.hands, ...this.feet]) each.set(0, 0, 0); }
+  clear() { for (const each of [...Object.values(this.turns), this.shift, ...this.arms, ...this.feet]) each.set(0, 0, 0); }
 }
 
 export class CyclopsRig {
@@ -168,12 +170,6 @@ export class CyclopsRig {
     // The trunk hangs whichever way his face points, and is never quite still.
     // It lifts through its first three links, so that his lip is not torn.
     const idle = 1 - min(1, p("lift") * .8), hung = -.30 * lean - .5 * nod;
-    if (jolt) {
-      hips.position.add(jolt.shift);
-      for (const [joint, { x, y, z }] of [[hips, jolt.turns.hips], [spine, jolt.turns.spine], [chest, jolt.turns.chest], [neck, jolt.turns.neck], [head, jolt.turns.head]] as const) {
-        joint.rotation.x += x; joint.rotation.y += y; joint.rotation.z += z;
-      }
-    }
     trunk.forEach((link, i) => {
       const t = i / (trunk.length - 1), tip = max(0, (t - .55) / .45);
       const sway = idle * .055 * sin(time * 1.25 - i * .55), drift = idle * .035 * sin(time * .83 - i * .5);
@@ -190,25 +186,10 @@ export class CyclopsRig {
     });
     root.updateMatrixWorld();
 
-    // Legs. A knee bends forwards and a little outwards.
-    for (const i of [0, 1]) {
-      const { at, yaw: turn, pitch } = feet[i], thigh = parts.thighs[i], shin = parts.shins[i], foot = parts.feet[i];
-      const ahead = point.set(sin(turn), 0, cos(turn)), target = reachFoot.copy(at);
-      // The ankle rises as the heel does.
-      target.y += l.ankle + groundY;
-      if (jolt) target.add(knocked.copy(jolt.feet[i]).applyQuaternion(root.quaternion));
-      const knee = kneeWay.set(sin(turn + sideOf(i) * .28), .05, cos(turn + sideOf(i) * .28));
-      const fold = bend(thigh, target, l.thigh, l.shin, knee, .9995);
-      hang(thigh, elbow, knee);
-      shin.rotation.set(fold, 0, 0);
-      shin.updateWorldMatrix(false, false);
-      hang(foot, along.set(0, -1, 0), ahead);
-      foot.quaternion.multiply(turned.setFromAxisAngle(right, pitch));
-    }
     // Arms. An elbow points back and out.
     for (const i of [0, 1]) {
       const { wrist, fingers, palm } = posture.hands[i], side = sideOf(i), upper = parts.upperArms[i], fore = parts.forearms[i], hand = parts.hands[i];
-      const target = root.localToWorld(jolt ? reachHand.copy(wrist).add(jolt.hands[i]) : reachHand.copy(wrist));
+      const target = root.localToWorld(reachHand.copy(wrist));
       // His elbows point back and a little out while his arms hang, down when he
       // reaches ahead, and out to the sides once his hands are over his head.
       chest.getWorldQuaternion(turned);
@@ -227,6 +208,41 @@ export class CyclopsRig {
       parts.fingertips[i].rotation.set(lerp(.02, -1.75, grip), 0, 0);
       parts.thumbs[i].rotation.set(lerp(-.05, -.95, grip), side * lerp(.1, -.7, grip), side * lerp(.70, .05, grip));
     }
+    // A blow comes after that. His arms ride along with his chest, and never
+    // reach for where they would have been.
+    if (jolt) {
+      for (const i of [0, 1]) {
+        const { x, y, z } = jolt.arms[i], side = sideOf(i), upper = parts.upperArms[i], fore = parts.forearms[i];
+        chest.getWorldQuaternion(turned).invert().multiply(root.quaternion);
+        swung.set(-z, 0, x * side).applyQuaternion(turned);
+        // Over his head there is less room for it.
+        const hangs = smooth(-fore.getWorldPosition(shoulder).sub(upper.getWorldPosition(elbow)).y / l.upperArm, -.4, .6);
+        const angle = swung.multiplyScalar(lerp(.3, 1, hangs)).length();
+        if (angle > 1e-5) upper.quaternion.premultiply(turned.setFromAxisAngle(swung.divideScalar(angle), angle));
+        fore.rotation.x = max(-2.3, fore.rotation.x - y);
+      }
+      hips.position.add(jolt.shift);
+      for (const [joint, { x, y, z }] of [[hips, jolt.turns.hips], [spine, jolt.turns.spine], [chest, jolt.turns.chest], [neck, jolt.turns.neck], [head, jolt.turns.head]] as const) {
+        joint.rotation.x += x; joint.rotation.y += y; joint.rotation.z += z;
+      }
+    }
+    root.updateMatrixWorld();
+
+    // Legs. A knee bends forwards and a little outwards.
+    for (const i of [0, 1]) {
+      const { at, yaw: turn, pitch } = feet[i], thigh = parts.thighs[i], shin = parts.shins[i], foot = parts.feet[i];
+      const ahead = point.set(sin(turn), 0, cos(turn)), target = reachFoot.copy(at);
+      // The ankle rises as the heel does.
+      target.y += l.ankle + groundY;
+      if (jolt) target.add(knocked.copy(jolt.feet[i]).applyQuaternion(root.quaternion));
+      const knee = kneeWay.set(sin(turn + sideOf(i) * .28), .05, cos(turn + sideOf(i) * .28));
+      const fold = bend(thigh, target, l.thigh, l.shin, knee, .9995);
+      hang(thigh, elbow, knee);
+      shin.rotation.set(fold, 0, 0);
+      shin.updateWorldMatrix(false, false);
+      hang(foot, along.set(0, -1, 0), ahead);
+      foot.quaternion.multiply(turned.setFromAxisAngle(right, pitch));
+    }
   }
 }
-const knocked = v(), reachFoot = v(), kneeWay = v(), reachHand = v(), elbowWay = v(), creaseWay = v(), right = v(1, 0, 0);
+const knocked = v(), swung = v(), reachFoot = v(), kneeWay = v(), reachHand = v(), elbowWay = v(), creaseWay = v(), right = v(1, 0, 0);

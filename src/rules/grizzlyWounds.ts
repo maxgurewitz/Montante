@@ -7,7 +7,7 @@ import type { BladeVolume } from "../swordHitbox";
 import type { PartHit, SkinCut } from "./chimeraWounds";
 import type { Entity } from "./ecs";
 import { fx } from "./effects";
-import { breakHold, grizzlyLives, isKeening, nextStage, noticeGrizzly, provoke, stagger } from "./grizzly";
+import { breakHold, grizzlyLives, interrupt, isKeening, nextStage, noticeGrizzly, provoke, stagger } from "./grizzly";
 import { grizzlyRig } from "./grizzlyPose";
 import { blowIn, cutOf, Hits, shove, Shoves, trianglesOf, type Wounder } from "./hits";
 import { arena, Facing, grizzly, GrizzlyDying, GrizzlyMind, GrizzlyPose, Position, Run, Sword } from "./schema";
@@ -93,6 +93,8 @@ function wound(i: number) {
   } else {
     if (source === "slam" || source === "blast" || damage >= 4) breakHold(by);
     if (throat) stagger(1.7);
+    // It shrugs off a cut from the ground, but not a jumping slam or a bomb.
+    if (source === "slam" || source === "blast") interrupt(blow.travel, Math.min(1.2, .5 + .16 * damage));
     nextStage();
   }
   fx.grizzlyWound(by, { skin: joint.index, cut, blow, damage, strike, source, dead });

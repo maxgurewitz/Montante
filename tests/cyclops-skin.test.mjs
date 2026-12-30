@@ -107,8 +107,8 @@ test("his skull falls to the ground once nothing holds it up, and stays there", 
 });
 
 test("he leaves a whole skeleton, which lies there for a while and blows away with his skull", async () => {
-  const { GiantBones, boneAge } = await server.ssrLoadModule("/src/cyclopsBones.ts"), { groundY } = await server.ssrLoadModule("/src/world.ts");
-  const scene = new T.Scene(), head = new T.Group(), neck = new T.Group(), bones = new GiantBones(), skull = new T.Vector3(4, .2, 3);
+  const { GiantBones, boneAge } = await server.ssrLoadModule("/src/cyclopsBones.ts"), { Skeleton } = await server.ssrLoadModule("/src/corpseDecay.ts"), { groundY } = await server.ssrLoadModule("/src/world.ts");
+  const scene = new T.Scene(), head = new T.Group(), neck = new T.Group(), skeletons = pool(Skeleton), bones = new GiantBones(skeletons), skull = new T.Vector3(4, .2, 3);
   head.position.set(4, 2, 2.6);
   neck.position.set(4, 2, 2.3);
   scene.add(head, neck);
@@ -117,7 +117,7 @@ test("he leaves a whole skeleton, which lies there for a while and blows away wi
   assert.equal(at(1), 0);
   assert.equal(scene.children.length, 2);
   for (let t = 1.9; t < 10; t += .1) assert.equal(at(t), 0, `the skull is whole after ${t} s`);
-  assert.equal(shown(), 2);
+  assert.equal(shown(), 1);
   const rest = scene.children.find(({ name }) => name === "Settled bones").geometry.getAttribute("rest"), box = new T.Box3().setFromBufferAttribute(rest), size = box.getSize(new T.Vector3());
   assert.ok(box.min.y > groundY - .01 && box.min.y < .12, `${box.min.y}`);
   assert.ok(size.y > 1 && size.y < 1.7 && size.z > 5 && size.x > 3, size.toArray().join());
@@ -135,6 +135,11 @@ test("he leaves a whole skeleton, which lies there for a while and blows away wi
   assert.ok(scene.children.length > 2);
   bones.dispose();
   assert.equal(scene.children.length, 2);
+  assert.equal(skeletons.made, 1, "and it uses the same bones again");
+  // One that was drawn while the game loaded, and never has to grow.
+  assert.equal(rest.count, 1024);
+  assert.equal(rest, skeletons.waiting[0].bones.geometry.getAttribute("rest"));
+  assert.equal(skeletons.waiting.length, 1);
 });
 
 test("his lashes line both lids, longest above and towards the corners, and are all drawn from afar", async () => {
@@ -154,4 +159,30 @@ test("his lashes line both lids, longest above and towards the corners, and are 
   const mean = of => of.reduce((sum, { long }) => sum + long, 0) / of.length;
   assert.ok(upper.length > 200 && mean(upper) > 2 * mean(lower) * .9);
   assert.ok(mean(upper.filter(({ x }) => Math.abs(x) > .2)) > mean(upper.filter(({ x }) => Math.abs(x) < .1)));
+});
+
+// As the store of the dead does it, with room for as many spans.
+function pool(Skeleton) {
+  const waiting = [];
+  return { made: 0, waiting, take() { return waiting.pop() ?? (this.made++, new Skeleton(1024)); }, give(it) { it.detach(); waiting.push(it); } };
+}
+test("from his death until he is dust, whoever casts his shadow finds every part of him", async () => {
+  const { Cyclops } = await server.ssrLoadModule("/src/cyclops.ts"), { Skeleton } = await server.ssrLoadModule("/src/corpseDecay.ts"), skeletons = pool(Skeleton);
+  const rig = new Cyclops(skeletons), scene = new T.Scene().add(rig.root), { bones } = rig, all = [...bones], casting = () => bones.filter(({ node }) => node.visible && !node.userData.castsNoShadow).length;
+  rig.root.position.y = 1;
+  const still = casting();
+  let fewest = still, before = scene.children.length;
+  for (let t = 0; t < 16; t += 1 / 30) {
+    rig.dress(1 / 30, { alive: false, withered: T.MathUtils.smoothstep(t, 1.8, 3.8), dead: t });
+    assert.equal(rig.bones, bones);
+    assert.deepEqual(rig.bones.map(({ node }) => node), all.map(({ node }) => node));
+    fewest = Math.min(fewest, casting());
+    if (t > 5 && t < 8) assert.ok(casting() > 0 && casting() < 4, "only his skull still has one");
+  }
+  assert.equal(fewest, 0);
+  assert.equal(scene.children.length, before);
+  assert.equal(skeletons.made, 1);
+  rig.dress(1 / 30, {});
+  assert.equal(casting() >= still - 2, true, "the next one has all of his");
+  rig.dispose();
 });

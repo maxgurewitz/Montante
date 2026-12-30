@@ -4,6 +4,7 @@ import { bestiary, greatbow, monkeyForm, vultureForm, vultureSpit } from "../bes
 import { forgetPose, poseBeast } from "../beastPose";
 import { Centipede } from "../centipede";
 import { Cyclops as Giant } from "../cyclops";
+import { BrokenGround } from "../brokenGround";
 import { FallingShadow } from "../fallingShadow";
 import { SlamWave } from "../slamWave";
 import { cyclopsShadow, cyclopsWithered, type CyclopsOutcome, type CyclopsVoice, type CyclopsWound } from "../rules/cyclops";
@@ -23,7 +24,7 @@ import { isHeavy, momentOf, poseTime } from "../rules/bodies";
 import type { CentipedeCue, CentipedeOutcome, CentipedeWound } from "../rules/centipede";
 import type { ChimeraAttack } from "../rules/chimera";
 import type { ChimeraWound } from "../rules/chimeraWounds";
-import type { GrizzlyAttack, MaulStage } from "../rules/grizzly";
+import { type GrizzlyAttack, grizzlySlamGround, type MaulStage } from "../rules/grizzly";
 import type { GrizzlyWound } from "../rules/grizzlyWounds";
 import { readRow } from "../rules/columns";
 import { serial, type Entity } from "../rules/ecs";
@@ -70,6 +71,7 @@ export class FieldView {
   private giant?: Actor<Giant>;
   private readonly tremor = new SlamWave();
   private readonly shadow = new FallingShadow();
+  private readonly broken: BrokenGround;
   // Built before they are needed, because each takes a moment.
   private spareLion?: Chimera;
   private spareElder?: Centipede;
@@ -83,7 +85,8 @@ export class FieldView {
     private readonly remains: Remains, private readonly sweeps: Sweeps, private readonly isMine: (who: Entity) => boolean) {
     this.shots = new EnemyProjectiles(dirt);
     this.acid = new VultureAcid((at, first) => stage.sound.acidSplash(at, first), (x, z, radius) => stage.melt(x, z, radius));
-    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh);
+    this.broken = new BrokenGround((x, z) => !!stage.ponds?.wet(x, z));
+    stage.scene.add(this.shots.root, this.acid.mesh, this.tremor.mesh, this.shadow.mesh, this.broken.mesh);
   }
   // Whoever has to be seen by the shadows, the camera and the shader compiler.
   get figures(): readonly { readonly fig: Figure }[] { return [...this.beasts.values()]; }
@@ -93,7 +96,7 @@ export class FieldView {
   prepareLion() { return this.spareLion ??= new Chimera(); }
   // Another of each of these two, that is never on the field. It is drawn once
   // while the game loads, and holds on to every program that they need.
-  prepareGiant() { return this.standIn ??= new Giant(); }
+  prepareGiant() { return this.standIn ??= new Giant(this.remains.store.skeletons); }
   prepareBear() { return this.spareBear ??= new Grizzly(); }
   prepareElder() { return this.spareElder ??= new Centipede(); }
 
@@ -165,7 +168,7 @@ export class FieldView {
   private cyclops() {
     if (this.giant?.serial === serial(cyclops)) return this.giant;
     this.dropGiant();
-    const rig = new Giant();
+    const rig = new Giant(this.remains.store.skeletons);
     this.stage.scene.add(rig.root);
     return this.giant = { rig, serial: serial(cyclops), track: new PoseTrack(rig.nodes.length) };
   }
@@ -204,6 +207,7 @@ export class FieldView {
     this.dropElder();
     this.dropGrizzly();
     this.dropGiant();
+    this.broken.reset();
     this.shots.clear();
     this.acid.clear();
     this.lionWake.reset();
@@ -230,6 +234,14 @@ export class FieldView {
       rig.dress(dt, watched ? this.views[seatOf(watched)]?.at : undefined);
       this.remains.history.sample(rig, dt);
     }
+    // The ground gives where its hands will come down.
+    this.broken.show(grizzlySlamGround(), dt, {
+      jolt: (x, z, force) => {
+        if (stage.ponds?.wet(x, z)) stage.ponds.field.disturb(x, z, .16, .10 * force);
+        else dirt.hop(x, z, force);
+      },
+      fell: (x, z, dx, dz) => { stage.press(this.point.set(x, 0, z), 3 * dx, 3 * dz, .95, 1.1); },
+    });
     if (this.lion) {
       const { rig, track } = this.lion;
       track.update(dt);
@@ -534,6 +546,7 @@ export class FieldView {
   }
   grizzlyQuake(at: T.Vector3, radius: number) {
     const { stage } = this;
+    this.broken.burst();
     stage.press(at, 0, 0, radius, 1.24);
     stage.footprints.slam(at, at, stage.clock, radius);
     if (stage.ponds?.impact(at, 1.9, 1.5)) stage.sound.splash(at, 1.6);

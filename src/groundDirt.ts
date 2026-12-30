@@ -322,6 +322,14 @@ export class GroundDirt {
       );
     }
   }
+  // A tremor throws a few crumbs straight up, and a breath of dust.
+  hop(x: number, z: number, force: number) {
+    for (let i = 0; i < 2; i++) {
+      const dust = i === 0, drift = () => (Math.random() - .5) * .9;
+      this.scatter(x + .2 * drift(), z + .2 * drift(), drift(), (dust ? .7 : 1.9 + 1.3 * Math.random()) * force, drift(),
+        dust ? .06 + .10 * force * Math.random() : .024 + .022 * Math.random(), Math.random(), dust ? 2 : 0);
+    }
+  }
   bombBurst(center: T.Vector3, damageRadius: number, staggerRadius: number) {
     this.waveCrest(center, .4 * damageRadius, damageRadius);
     this.waveCrest(center, staggerRadius, staggerRadius);
