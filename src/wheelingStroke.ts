@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, MathUtils, Quaternion, Vector3 } from "three";
 import { leftBladeGuard } from "./swingRedirect";
-import { type Columns, flag, int, maybe, maybeName, missing, name, num, sign, vec3 } from "./rules/columns";
+import { type Columns, flag, int, maybe, maybeName, missing, name, num, sign, vec2, vec3 } from "./rules/columns";
 import { Joint } from "./skeleton";
 
 const up = new Vector3(0, 1, 0);
@@ -240,13 +240,54 @@ export const wheelingStroke = {
   situation: name(...situations), high: flag(),
   // Whether a strike behind him may be the spin. It is settled at the press.
   spins: flag(true),
+  // How far a straight strike leans from the aim towards its target, how good
+  // that aim was, the bearing of the target and where it stood a tick ago, and how
+  // fast it goes round him.
+  pull: num(), pullTrust: num(), seen: maybe(), seenAt: vec2(), seenRate: num(),
   inputFacing: num(), inputHeading: num(), inputAge: num(), rate: num(), linkWeight: num(),
   aimLead: num(), aimLeadRate: num(), lastPoseTime: maybe(), lastGrip: vec3(), lastAxis: vec3(), lastEdge: vec3(),
   roll: num(), rearStep: flag(true),
 };
 export type WheelingStroke = Columns<typeof wheelingStroke>;
 
-export function wheelAimHeading(wheel: WheelingStroke, e: number) { return wheel.target[e]; }
+// The player's aim is the target. The pull is kept apart from it, so that a
+// drag or another press still steers by the aim alone.
+export function wheelAimHeading(wheel: WheelingStroke, e: number) { return wheel.target[e] + wheel.pull[e]; }
+
+// A wide cut takes whoever is near its line, and these three only who is on it.
+// So they lean part of the way to the target, and ahead of one that moves. An aim
+// that was far off gets less of this, or none. The lean is settled before the
+// strike comes down, so whoever turns aside late is still missed.
+const strokesPerSecond = .85, aimShare = .6, leadShare = .8, mostPull = MathUtils.degToRad(24), pullRate = 1.6, fastest = 14;
+const pullFades = MathUtils.degToRad(12), pullEnds = MathUtils.degToRad(25);
+export function wheelPulls(wheel: WheelingStroke, e: number) { return wheelThrusting(wheel, e) || wheelDownright(wheel, e); }
+// Settled before the front boot goes out, which then has to stand on the line.
+export function wheelPulling(wheel: WheelingStroke, e: number) { return !wheelPulls(wheel, e) || wheel.phase[e] < .28; }
+// Where to look for the target: around the aim at first, and then around where
+// it was a tick ago, so that he stays with the one he picked.
+export function pullSearch(wheel: WheelingStroke, e: number) {
+  return missing(wheel.seen[e]) ? { toward: wheel.target[e], within: pullEnds } : { toward: wheel.seen[e]!, within: .2 };
+}
+export function pullWheel(wheel: WheelingStroke, e: number, from: Vector3, spot: { x: number; z: number } | undefined, dt: number) {
+  const bearingOf = (x: number, z: number) => Math.atan2(from.x - x, from.z - z), was = wheel.seenAt.at(e);
+  const bearing = spot && bearingOf(spot.x, spot.z);
+  let lean = 0;
+  if (bearing !== undefined) {
+    const off = shortest(bearing - wheel.target[e]);
+    if (missing(wheel.seen[e])) wheel.pullTrust[e] = 1 - MathUtils.smoothstep(Math.abs(off), pullFades, pullEnds);
+    // Only what the target does. His own steps move the bearing as well, and
+    // another part of a boss may take over from the one before.
+    else if (Math.hypot(spot!.x - was.x, spot!.z - was.y) < fastest * dt) wheel.seenRate[e] = MathUtils.damp(wheel.seenRate[e], MathUtils.clamp(shortest(bearing - bearingOf(was.x, was.y)) / dt, -3, 3), 20, dt);
+    const left = Math.max(0, wheelContact(wheel, e) - wheel.clock[e]) / strokesPerSecond;
+    was.set(spot!.x, spot!.z);
+    lean = MathUtils.clamp(aimShare * off + leadShare * wheel.seenRate[e] * left, -mostPull, mostPull) * wheel.pullTrust[e]
+      // Whoever is right up against him is hit anyway, and passes too quickly.
+      * MathUtils.smoothstep(Math.hypot(spot!.x - from.x, spot!.z - from.z), .8, 1.8);
+  }
+  wheel.seen[e] = bearing ?? NaN;
+  const change = MathUtils.damp(wheel.pull[e], lean, 16, dt) - wheel.pull[e];
+  wheel.pull[e] += MathUtils.clamp(change, -pullRate * dt, pullRate * dt);
+}
 // Follow the target during preparation, then commit through contact
 // even if the enemy is killed or steps out of the way.
 export function wheelPreparingCut(wheel: WheelingStroke, e: number) { return wheel.phase[e] < .4; }
@@ -277,7 +318,7 @@ export function wheelStepHeading(wheel: WheelingStroke, e: number) { return whee
 // too small to warrant a full spinning step. Ignore the opening windup.
 export function wheelAdjustmentArc(wheel: WheelingStroke, e: number) {
   return !wheelRound(wheel, e) && (wheel.pass[e] > 0 || wheel.phase[e] > .18)
-    ? Math.abs(wheel.target[e] - wheel.facing[e]) : 0;
+    ? Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]) : 0;
 }
 export function wheelRising(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "rising" || wheel.attack.of(e) === "risingDrive"; }
 export function wheelCrossing(wheel: WheelingStroke, e: number) { return wheel.attack.of(e) === "highCross" || wheel.attack.of(e) === "lowCross"; }
@@ -324,6 +365,8 @@ export function beginWheel(wheel: WheelingStroke, e: number, facing: number, hea
   wheel.rearStep[e] = Number(rearStep);
   wheel.facing[e] = wheel.inputFacing[e] = wheel.target[e] = facing;
   wheel.inputHeading[e] = heading;
+  wheel.pull[e] = wheel.seenRate[e] = 0;
+  wheel.seen[e] = NaN;
   wheel.flank[e] = side;
   wheel.attack.set(e, chooseAttack(wheel, e, facing, heading));
   beginWheelPass(wheel, e, heading);
@@ -347,6 +390,7 @@ export function linkWheel(wheel: WheelingStroke, e: number, heading: number) {
   wheel.inputFacing[e] = wheelPassing(wheel, e) ? wheel.spinBearing[e] : wheel.facing[e];
   wheel.inputHeading[e] = heading;
   wheel.inputAge[e] = 0;
+  wheel.seen[e] = NaN;
   wheel.queued.set(e, chooseAttack(wheel, e, wheel.inputFacing[e], heading));
   // Finish the active orbit before starting another. A direct follow-up
   // can steer a direct swing, but must never spend the next spin early.
@@ -356,6 +400,7 @@ export function linkWheel(wheel: WheelingStroke, e: number, heading: number) {
 
 export function steerWheel(wheel: WheelingStroke, e: number, change: number) {
   wheel.inputHeading[e] += change;
+  if (change) wheel.seen[e] = NaN;
   const next = wheel.queued.of(e) !== undefined;
   if (wheel.inputAge[e] < .1) {
     const attack = chooseAttack(wheel, e, wheel.inputFacing[e], wheel.inputHeading[e]);
@@ -398,7 +443,7 @@ function advanceWheelStep(wheel: WheelingStroke, e: number, dt:number) {
   const u=MathUtils.smootherstep(wheel.clock[e],.035,wheelTurningAbout(wheel, e) ? .60 : .76);
   const steerRoom=1-MathUtils.smoothstep(wheel.clock[e],.24,.45);
   const rear=wheel.spinStart[e]+wheel.flank[e]*Math.PI;
-  const bearing=MathUtils.clamp(wheel.target[e],rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
+  const bearing=MathUtils.clamp(wheelAimHeading(wheel, e),rear-(Math.PI-spinningFrom),rear+(Math.PI-spinningFrom));
   const correction=MathUtils.clamp(bearing-wheel.spinBearing[e],-3*dt,3*dt);
   wheel.spinBearing[e] += steerRoom*correction;
   const yaw=MathUtils.lerp(wheel.spinStart[e],wheel.spinBearing[e],u);
@@ -407,7 +452,7 @@ function advanceWheelStep(wheel: WheelingStroke, e: number, dt:number) {
   wheel.spinWeight[e] = MathUtils.smoothstep(Math.abs(wheel.yawRate[e]),.35,5);
 }
 
-export function wheelTurnSettled(wheel: WheelingStroke, e: number) { return wheelSpinning(wheel, e) ? wheel.phase[e] >= .94 : Math.abs(wheel.target[e] - wheel.facing[e]) < .02 && Math.abs(wheel.yawRate[e]) < .24; }
+export function wheelTurnSettled(wheel: WheelingStroke, e: number) { return wheelSpinning(wheel, e) ? wheel.phase[e] >= .94 : Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]) < .02 && Math.abs(wheel.yawRate[e]) < .24; }
 
 export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry: number, brace: number, pivotPush = 0) {
   wheel.inputAge[e] += dt;
@@ -417,10 +462,10 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   // A spin carries its own pivot. Only a direct cut needs to wait for
   // the hips to catch a wide change in bearing.
   const gathering = 1 - MathUtils.smootherstep(wheel.phase[e], .40, .54);
-  const turning = MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .35, 1.9);
+  const turning = MathUtils.smoothstep(Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]), .35, 1.9);
   const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
   // The point goes where he faces, so a stab waits longer for the turn.
-  const waiting = wheelThrusting(wheel, e) ? .80 * MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .25, .95) : .54 * turning;
+  const waiting = wheelThrusting(wheel, e) ? .80 * MathUtils.smoothstep(Math.abs(wheelAimHeading(wheel, e) - wheel.facing[e]), .25, .95) : .54 * turning;
   const cruise = cadence * (wheelRound(wheel, e) ? .86 : 1 - gathering * waiting);
   // A stab is out sooner than any cut, and takes as long to come back from.
   const snap = wheelThrusting(wheel, e) ? 1 + .55 * (1 - MathUtils.smootherstep(wheel.clock[e], .36, .54)) : 1;
@@ -461,7 +506,7 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   const burst = Math.max(0, 1 - (t / .23) ** 2) ** 5;
   wheel.phase[e] = wheel.clock[e] + t * burst * (wheelRising(wheel, e) ? .56 : .90);
 
-  const error = wheel.target[e] - wheel.facing[e];
+  const error = wheelAimHeading(wheel, e) - wheel.facing[e];
   const turnAcceleration = 14 + 4 * pivotPush;
   const pivotLimit = 6.7;
   // Allow half a simulation step for braking before the target.
@@ -475,7 +520,7 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   wheel.yawRate[e] = landed ? 0 : next;
   // Let the upper body steer into a new bearing while the turning foot
   // catches up. Ease out as the hips arrive and the hands settle in guard.
-  const lead = MathUtils.clamp(wheel.target[e] - wheel.facing[e] - .06 * wheel.yawRate[e], -.65, .65);
+  const lead = MathUtils.clamp(wheelAimHeading(wheel, e) - wheel.facing[e] - .06 * wheel.yawRate[e], -.65, .65);
   const rate = MathUtils.clamp(12 * (lead - wheel.aimLead[e]), -4, 4);
   wheel.aimLeadRate[e] = MathUtils.damp(wheel.aimLeadRate[e], rate, 20, dt);
   wheel.aimLead[e] += wheel.aimLeadRate[e] * dt;
