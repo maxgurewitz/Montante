@@ -119,13 +119,14 @@ export function stepHounds(dt: number) {
     if (Math.hypot(at.x - master.x, at.z - master.z) > lost) comeFromBehind(f);
     const prey = mayBite(f) && now >= Hound.readyAt[f] - eager ? choosePrey(f) : 0;
     Hound.idle[f] = !prey && isIdle(f) && isPeaceful(f) ? Hound.idle[f] + dt : 0;
-    if (Hound.idle[f] > petting.after) pet(f, dt);
+    if (Hound.idle[f] > (offered(f) ? petting.begged : petting.after)) pet(f, dt);
     else if (!prey) { Hound.state.set(f, "heel"); heel(f, dt); }
     else hunt(f, prey, dt);
   }
 }
-// It stands guard over a fallen fighter, but starts nothing for one who is away.
-const mayBite = (f: Entity) => Run.stage.of(arena) === "playing" && (isStanding(f) || Downed.has(f));
+// It stands guard over a fallen fighter, but starts nothing for one who is away,
+// and leaves a pack in peace that only waits for the keeper to go.
+const mayBite = (f: Entity) => Run.stage.of(arena) === "playing" && !sharingGifts() && (isStanding(f) || Downed.has(f));
 
 // ---- Whom it goes for
 const spot = new Vector3();
@@ -263,13 +264,14 @@ function heel(f: Entity, dt: number) {
 // With the field empty, a fighter who stands about near their dog goes down to
 // pet it. `waited` counts how long they have been at it, for the screen to pose.
 // Whatever they do next, they are free to do it at once.
-export const petting = { after: .35, from: 2.9, reach: 1.34 };
+// With gifts on the cloth it begs for one first.
+export const petting = { after: .35, begged: 4, from: 2.9, reach: 1.34 };
 const isIdle = (f: Entity) => isStanding(f) && Runner.motion.at(f).lengthSq() === 0 && Runner.velocity.at(f).length() < .15 && !isOffBalance(f) &&
   !Leaping.has(f) && !Swinging.has(f) && !Staggered.has(f) && !Whirling.has(f) && !Drawing.has(f) && !BombCast.has(f) && !Held.has(f) && !GiftWalk.has(f) && !Gait.special.of(f);
+const offered = (f: Entity) => Lift.has(liftOf(f)) && liftSelectable(Lift, liftOf(f));
 function isPeaceful(f: Entity) {
   if (Run.stage.of(arena) !== "playing" || everyFighter().some(each => Downed.has(each))) return false;
   if (chimeraLives() || cyclopsLives() || grizzlyLives() || living.crawlers.count) return false;
-  if (Lift.has(liftOf(f)) && liftSelectable(Lift, liftOf(f))) return false;
   if (Math.hypot(Hound.at.x[f] - Position.x[f], Hound.at.z[f] - Position.z[f]) > petting.from) return false;
   // It starts between waves, and lasts until the next one comes into the picture.
   // While the keeper is here the next one only waits its turn.

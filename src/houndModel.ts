@@ -9,7 +9,7 @@ import { cloud, splatMesh, type Splat } from "./splats";
 // the collar that it answers to. It faces -Z, like everybody else.
 
 const v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
-const { smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, PI } = Math, tau = 2 * PI;
+const { smootherstep, smoothstep, lerp, clamp } = T.MathUtils, { sin, cos, atan2, hypot, max, min, PI } = Math, tau = 2 * PI;
 
 class Leather {
   readonly splats: Splat[] = [];
@@ -187,10 +187,13 @@ export class HoundModel {
     const { phase, run, go, bend } = gait;
     const { act, age, sad, alert, joy } = mood, doing = (which: HoundPose["act"]) => act === which ? mood.weight : 0;
     const yawn = doing("yawn") * sin(PI * clamp(age / 1.35, 0, 1)) ** 1.5, scratch = doing("scratch"), sniff = doing("sniff"), howl = doing("howl"), tilt = doing("tilt");
-    const shake = doing("shake") * sin(PI * clamp(age / .95, 0, 1)), beg = doing("beg"), chase = doing("chase"), lie = mood.lie;
+    const shake = doing("shake") * sin(PI * clamp(age / .95, 0, 1)), up = doing("beg"),
+      // It gathers itself, heaves its front up over its haunches, sways there and lets itself down again.
+      beg = up * smootherstep(age, .22, .84) * (1 - smootherstep(age, 2.35, 2.95)), gather = up * sin(PI * clamp(age / .36, 0, 1)), teeter = beg * sin(age * 5.2),
+      heave = up * sin(PI * clamp((age - .74) / .42, 0, 1)) * (1 - clamp((age - .74) / .42, 0, 1)),  chase = doing("chase"), lie = mood.lie;
     // Down in front with its tail in the air, and a hop at each yip.
     const hop = doing("bow") * max(0, sin(age * 4.2 * PI)) * (age > .45 ? 1 : 0), bow = doing("bow") * (1 - .55 * hop);
-    if (scratch || howl || beg) sit = max(sit, scratch, howl, beg);
+    if (scratch || howl || up) sit = max(sit, scratch, howl, up * smoothstep(age, 0, .3));
     sit *= (1 - lie) * (1 - bow) * (1 - sniff) * (1 - chase) * (1 - .9 * shake);
     crouch = max(crouch, .35 * alert * (1 - sit));
     // Round and round after its own tail.
@@ -201,8 +204,8 @@ export class HoundModel {
     const flex = run * ground * sin(phase + .6), breath = still * sin(time * 2.9);
     let pitch = run * ground * .085 * sin(phase - .9) + .33 * sit - .07 * crouch, height = spine.y;
     height += go * ground * (.007 * sin(2 * phase + .8) * (1 - run) + run * (.016 * sin(phase + 2.2) - .026)) - .052 * sit - .045 * crouch + .0011 * breath;
-    pitch += .62 * beg - .30 * bow - .03 * alert;
-    height += .135 * beg - .050 * bow + .045 * hop - .118 * lie - .012 * sad * (1 - lie) + .010 * joy * Math.abs(sin(time * 9)) * (1 - sit) * ground;
+    pitch += .62 * beg + .10 * heave - .13 * gather + .025 * teeter - .30 * bow - .03 * alert;
+    height += .135 * beg - .016 * gather - .050 * bow + .045 * hop - .118 * lie - .012 * sad * (1 - lie) + .010 * joy * Math.abs(sin(time * 9)) * (1 - sit) * ground;
     if (leap >= 0) pitch += lerp(.46, -.40, smoothstep(leap, .08, .92));
     const chestBend = -.17 * flex + .10 * air * (leap < .5 ? 1 : -1) + .004 * breath, pelvisBend = .30 * flex + .10 * sit + .10 * crouch - .16 * air;
     const chest = this.joint("chest"), pelvis = this.joint("pelvis"), sway = go * (1 - run) * sin(phase);

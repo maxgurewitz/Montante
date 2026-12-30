@@ -7,7 +7,7 @@ import type { HoundNoise } from "../gameSound";
 
 const { damp } = MathUtils;
 // How long each of its little scenes takes.
-export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 3.2, howl: 2.5, beg: 2.6, tilt: 1.8 } as const;
+export const houndActs = { yawn: 1.5, scratch: 1.7, shake: .95, sniff: 1.9, bow: 1.5, chase: 3.2, howl: 2.5, beg: 3.1, tilt: 1.8 } as const;
 export type HoundAct = keyof typeof houndActs;
 
 export interface HoundScene {
@@ -60,7 +60,7 @@ export class HoundMood {
       case "chase": hear("yap", .1, .95, 1.7); hear(some(.5) ? "talk" : "yap", 2.5); return;
       // Head up and mouth open, it cries for them.
       case "howl": hear("whine", .3); hear("yawn", 1.1); return;
-      case "beg": hear(some(.5) ? "whine" : "talk", .45); hear(some(.6) ? "yap" : "boof", 1.8); return;
+      case "beg": hear(some(.5) ? "whine" : "talk", .8); hear(some(.6) ? "yap" : "boof", 1.9); return;
       case "tilt": hear(some(.5) ? "whine" : "talk", .3); return;
       // These it does in silence, until there is a recording to go by.
       case "shake": case "sniff": return;
@@ -104,11 +104,11 @@ export class HoundMood {
         const mind = this.random();
         this.say(mind < .62 ? "growl" : mind < .86 ? "boof" : "grumble", .85);
       }
-    } else if (still && !this.act) this.amuse(scene);
+    } else if (still && !this.act) { if (pose.weight < .05 || scene.petted) this.amuse(scene); }
     else if (!still && state === "heel" && scene.pace > 4 && speed > 4 && this.often("gallop", 9)) this.say("yap", .7);
 
     const ease = (now: number, to: number, quickness: number) => damp(now, to, quickness, dt);
-    pose.weight = ease(pose.weight, this.act ? 1 : 0, 13);
+    pose.weight = ease(pose.weight, this.act ? 1 : 0, 9);
     pose.sad = ease(pose.sad, over || downed ? 1 : scene.health < 25 && !danger ? .5 : 0, 5);
     pose.alert = ease(pose.alert, this.tension > 0 && state !== "leap" ? 1 : 0, 8);
     pose.lie = ease(pose.lie, !this.act && !scene.petted && (this.rest > 15 || (over && this.rest > 4)) ? 1 : 0, 4);
@@ -140,7 +140,7 @@ export class HoundMood {
       this.glee = 0;
       return this.play(this.random() < .6 ? "chase" : "bow");
     }
-    if (gifts && rest > 1 && this.often("beg", 9)) return this.play("beg");
+    if (gifts && rest > .5 && this.often("beg", 9)) return this.play("beg");
     if (rest > 15) { if (!this.settled) { this.settled = true; this.say("groan", .8); this.wait.set("snore", 7); }
       else if (this.often("snore", 3.4)) this.say("snore", .8);
       return;

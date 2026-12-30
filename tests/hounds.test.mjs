@@ -95,6 +95,17 @@ test("it runs out to an archer, but leaves others who are that far away alone", 
   }
 });
 
+test("it is petted in front of the keeper too, once it has begged, and leaves the waiting pack alone", () => {
+  lay({ fixture: "dog-collar" });
+  const f = r.fighterAt(0), lift = r.liftOf(f);
+  for (let i = 0; i < 1200 && !(r.Lift.has(lift) && r.Lift.age[lift] >= 6.9 && r.Hound.has(f)); i++) r.advance([r.idle()]);
+  const pack = [...r.living.enemies], whole = pack.map(e => r.Health.left[e]);
+  let petted = 0;
+  tick(9, () => { petted += r.Hound.state.of(f) === "pet" && r.Hound.waited[f] > 0 ? 1 / 60 : 0; assert.notEqual(r.Hound.state.of(f), "hunt"); });
+  assert.ok(petted > 2, `${petted}`);
+  assert.deepEqual(pack.map(e => r.Health.left[e]), whole);
+});
+
 test("it bites every boss once they have made their entrance", () => {
   for (const fixture of ["chimera", "centipede", "cyclops"]) {
     lay({ fixture });

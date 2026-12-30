@@ -180,3 +180,25 @@ test("its feet keep to the ground at a walk and a trot, and each is heard once i
     assert.ok(feet.speed > .9 * pace);
   }
 });
+
+test("it rears up to beg and comes down again without a jump", async () => {
+  const { HoundModel } = await server.ssrLoadModule("/src/houndModel.ts"), { Vector3 } = await server.ssrLoadModule("three");
+  const model = new HoundModel(), it = dog(), at = new Vector3(), heights = [];
+  const show = seconds => { for (let i = 0; i < seconds * 60; i++) {
+    it.live(1 / 60, {});
+    model.pose({ leap: -1, sit: 1, crouch: 0, time: heights.length / 60, mood: it.mood.pose });
+    model.root.updateMatrixWorld(true);
+    heights.push(model.head.getWorldPosition(at).y);
+  } };
+  it.live(1.9, {});
+  show(.5);
+  it.mood.play("beg");
+  show(houndActs.beg + .6);
+  const low = heights[0], high = Math.max(...heights), rise = high - low;
+  assert.ok(rise > .3, `${rise}`);
+  let most = 0;
+  for (let i = 1; i < heights.length; i++) most = Math.max(most, Math.abs(heights[i] - heights[i - 1]));
+  // Half a second at least, from the ground to its hind legs.
+  assert.ok(most < rise / 12, `${most} of ${rise}`);
+  assert.ok(Math.abs(heights.at(-1) - low) < .12);
+});
