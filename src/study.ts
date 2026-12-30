@@ -154,7 +154,7 @@ export class StudyTools {
     this.cape.ariaPressed = "true";
     this.partner.ariaPressed = this.foes.ariaPressed = "false";
     this.angle.textContent = capeViews[0];
-    this.show.ride(!!scene.cape);
+    this.show.ride(true);
   }
   // The cape is looked at from near by, at the height of the eyes.
   get near() { return !!this.scene.cape && this.angle.textContent !== capeViews[2]; }

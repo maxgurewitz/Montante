@@ -105,8 +105,8 @@ export class FighterView {
   // How far the boots have to be dragged through the snow by now.
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
-  // They would ride with the short cape rather than the cloak.
-  riding = false;
+  // The riding cape is what they wear. The study can put them back in the old cloak.
+  riding = true;
   private cape?: RidingCape;
   private nextSplash = 0;
   private nextRustle = 0;
@@ -140,6 +140,8 @@ export class FighterView {
     this.blood = new FighterBlood(figure);
     this.dirt = new GroundDirt(figure.root);
     this.kit = new Kit(figure, stage, this.livery, bind);
+    // Cut it while the game loads, not in the first picture.
+    this.wearCape(true);
     scene.add(figure.root, this.fairy.root, this.steam.mesh, this.healing.sparks, this.slamWave.mesh, this.dirt.mesh);
   }
   get clock() { return this.stage.clock; }
