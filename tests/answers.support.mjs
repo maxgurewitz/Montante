@@ -18,6 +18,7 @@ function gap(a, b, c, d) {
 // Each strike is aimed at a heading and finds a foe at a distance there, or
 // nobody. The fighter may walk along his aim, or back away from it.
 export async function answerPlayer(r) {
+  const { humanFit: { ankleY } } = await r.load("/src/humanFit.ts");
   const { palmAt } = await r.load("/src/swordsmanPose.ts"), { greatsword } = await r.load("/src/greatsword.ts");
   const { Position, Wheeling, Swinging } = r;
   return function play({ fixture = "answers", answers, straight, crowd = [], strikes = 6, press = () => .5, heading = () => 0, distance = () => 2.2, walk = () => 0, lead = 0, hold = true, still = false, form = 0 } = {}) {
@@ -73,7 +74,9 @@ export async function answerPlayer(r) {
         trunk: gap(guard, tip, hips, neck), head: gap(guard, tip, head, head.clone().add(up)),
         arms: [0, 1].map(i => gap(guard, tip, point(hero.arms[i]), point(hero.forearms[i]))),
         off: [0, 1].map(i => palmAt(hero, i, new Vector3()).sub(pommel).cross(axis).length()),
-        feet: hero.feet.map(foot => point(foot, -.045, -.06)) });
+        feet: hero.feet.map(foot => point(foot, -.045, -.06)),
+        // The part that a boot turns and pushes off on.
+        balls: hero.feet.map(foot => point(foot, -ankleY, -.13)) });
       if (swinging && Swinging.phase[f] >= press(passes.length) && Wheeling.queued.of(f) === undefined && passes.length < strikes) {
         n = passes.length;
         aim = heading(n);

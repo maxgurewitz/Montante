@@ -2,7 +2,7 @@ import { moments } from "../grizzlyScript";
 import { entity, fixed, flag, group, int, list, mat4, maybe, maybeName, members, name, names, num, optional, quat, sign, tiny, vec2,
   vec3, which } from "./columns";
 import { across, component, kind, Link, nth, Selection, without, type Entity } from "./ecs";
-import { fixtureIds } from "./fixtures";
+import { bossKinds, fixtureIds, foes, usualFoes } from "./fixtures";
 import { hangingHead, serpentSpine } from "../chimeraDynamics";
 import { chimeraImpact } from "../chimeraImpact";
 import { lionContact, lionMoves } from "../chimeraSweep";
@@ -80,7 +80,7 @@ export const Luck = component("Luck", group({ state: int() }), across(arenas, ch
 // ---- The arena
 export const Clock = component("Clock", group({ tick: int() }), arenas);
 
-export const bossKinds = ["chimera", "centipede", "cyclops", "grizzly"] as const;
+export { bossKinds };
 export type BossKind = typeof bossKinds[number];
 export const Run = component("Run", group({
   seed: int(), players: tiny(1),
@@ -124,6 +124,8 @@ export const Study = component("Study", group({
   answers: flag(),
   // And two of the answers go in a straight line, a stab and an overhead cut.
   straight: flag(),
+  // Whom to fight and how many of them, where that can be picked.
+  foe: maybeName(...foes), foeCount: tiny(usualFoes),
   // Nobody comes, for as long as this is set.
   alone: flag(),
   // The keeper is sure to bring this one after a boss.

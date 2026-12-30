@@ -26,9 +26,26 @@ function thrustTravel(stroke: number, far: number) {
 }
 function thrustStep(stroke: number, far: number, front: boolean): [gone: number, lift: number] {
   const g = gathered(far);
-  if (front) { const t = MathUtils.smoothstep(stroke, g ? .20 : .22, .55); return [far * t, Math.sin(Math.PI * t)]; }
-  const t = g ? MathUtils.smoothstep(stroke, .03, .25) : 0, last = MathUtils.smoothstep(stroke, .68, .92);
+  if (front) { const t = MathUtils.smoothstep(stroke, g ? .20 : .22, .56); return [far * t, Math.sin(Math.PI * t)]; }
+  const t = g ? MathUtils.smoothstep(stroke, .03, .29) : 0, last = MathUtils.smoothstep(stroke, .68, .92);
   return [g * t + (far - g) * last, Math.sin(Math.PI * t) + Math.sin(Math.PI * last)];
+}
+// The cut from overhead throws the body past the front boot. The rear boot
+// leaves the ground behind it, swings through and catches him well in front.
+// Someone further off first gets a short advance of both boots.
+const past = .42, caught = .50;
+export const shortestDive = past;
+const advanced = (dive: number) => Math.max(0, dive - past);
+const trailing = (dive: number) => Math.max(0, advanced(dive) - .10);
+function diveTravel(stroke: number, dive: number) {
+  return advanced(dive) * MathUtils.smootherstep(stroke, .04, .36) + past * MathUtils.smoothstep(stroke, .28, .62) + caught * MathUtils.smoothstep(stroke, .52, .95);
+}
+function diveStep(stroke: number, dive: number, front: boolean): [gone: number, lift: number] {
+  const a = advanced(dive), whole = a + past + caught;
+  const first = front ? a : trailing(dive);
+  const t = first ? front ? MathUtils.smoothstep(stroke, .03, .28) : MathUtils.smoothstep(stroke, .20, .42) : 0;
+  const last = front ? MathUtils.smoothstep(stroke, .72, .95) : MathUtils.smoothstep(stroke, .49, .72);
+  return [first * t + (whole - first) * last, Math.min(1, first / .3) * Math.sin(Math.PI * t) + Math.sin(Math.PI * last)];
 }
 const up = new Vector3(0,1,0);
 
@@ -42,9 +59,9 @@ export const slashSteps = {
   beatStart: num(), beatEnd: num(), beatOffset: num(), entrySpeed: num(), standingPass: flag(),
   // How far a driving step goes, or none.
   lunge: num(),
-  // A lunge has footwork of its own, and so has a cut from overhead: he tips
-  // over the front boot until the rear heel leaves the ground.
-  thrust: flag(), tips: flag(),
+  // A lunge has footwork of its own, and so has the dive behind a cut from
+  // overhead. Then this is how far the body has gone when the edge arrives.
+  thrust: flag(), dives: flag(),
   pass: optional({ phase: num(), stepHeading: num() }),
   toes: fixed(vec3(), 2), strideToes: fixed(vec3(), 2), planted: fixed(flag(), 2), lastContact: fixed(num(-Infinity), 2),
   time: num(), drift: fixed(vec3(), 2), applied: fixed(vec3(), 2),
@@ -55,7 +72,7 @@ export function beginSteps(steps: SlashSteps, e: number, boots: readonly Joint[]
   steps.entrySpeed[e] = speed;
   steps.standingPass[e] = Number(speed < .025);
   steps.pass.on[e] = 0;
-  steps.lunge[e] = steps.thrust[e] = steps.tips[e] = 0;
+  steps.lunge[e] = steps.thrust[e] = steps.dives[e] = 0;
   if (!continuing) steps.pivotWeight[e] = steps.pivotDirection[e] = 0;
   steps.beatOffset[e] = 0;
   const support = phase % tau < Math.PI ? 0 : 1;
@@ -149,7 +166,8 @@ export function updatePivot(steps: SlashSteps, e: number, root:Joint, dt:number,
   // The stance underneath a fully committed pivot must forget its old
   // world anchors. Reusing a toe from before the turn stretches the knee
   // as the gait regains control of the ankle.
-  if (openStance && steps.pivotWeight[e] > .93) releaseContacts(steps, e);
+  // After a long step the anchor is further off, so more of it has to fade first.
+  if (openStance && steps.pivotWeight[e] > (steps.thrust[e] || steps.dives[e] ? .985 : .93)) releaseContacts(steps, e);
   if (landing && (steps.pivotFeet.landed[e] >= 0 || feetTravelling(steps.pivotFeet, e))) {
     steps.pivotState.set(e, "landed");
     if (feetTravelling(steps.pivotFeet, e)) return;
@@ -179,6 +197,7 @@ export function passDistance(steps: SlashSteps, e: number, speed: number) {
 export function passTravel(steps: SlashSteps, e: number, speed: number, previous: number, next: number) {
   const standing = (cutProgress(next) - cutProgress(previous)) * passDistance(steps, e, speed);
   if (steps.thrust[e]) return thrustTravel(next, steps.lunge[e]) - thrustTravel(previous, steps.lunge[e]);
+  if (steps.dives[e]) return diveTravel(next, steps.lunge[e]) - diveTravel(previous, steps.lunge[e]);
   return steps.lunge[e] ? (lunge(next) - lunge(previous)) * steps.lunge[e] : standing;
 }
 export function timeFootfall(steps: SlashSteps, e: number, phase: number, cadence: number, now: number, untilCut: number) {
@@ -218,10 +237,11 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   const moving = 1 - still;
   const leading = i === steps.lead[e];
   const driving = steps.lunge[e] > 0, far = steps.lunge[e];
-  const [gone, high] = steps.thrust[e] ? thrustStep(stroke, far, leading) : [0, 0];
-  const step = steps.thrust[e] ? gone / far : driving ? MathUtils.smoothstep(stroke, leading ? .12 : .38, leading ? .50 : .72)
+  const own = steps.thrust[e] || steps.dives[e];
+  const [gone, high] = steps.thrust[e] ? thrustStep(stroke, far, leading) : steps.dives[e] ? diveStep(stroke, far, leading) : [0, 0];
+  const step = own ? Math.min(1, gone / far) : driving ? MathUtils.smoothstep(stroke, leading ? .12 : .38, leading ? .50 : .72)
     : MathUtils.smoothstep(stroke, leading ? .15 : .60, leading ? .53 : .95);
-  const lift = steps.thrust[e] ? high : Math.sin(Math.PI * step);
+  const lift = own ? high : Math.sin(Math.PI * step);
   const load = Math.sin(Math.PI * stroke);
   const airborne = Math.max(0, (cycle - stance) / (1 - stance));
   const swingLift = Math.sin(Math.PI * airborne);
@@ -259,17 +279,27 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   // The rear foot pushes from its original spot and gathers on recovery.
   // Moving cancels the forward translation immediately, but the passing
   // foot needs to finish gathering from its current position.
-  if (steps.standingPass[e]) target.z -= still * (steps.thrust[e] ? gone - thrustTravel(stroke, far) : driving ? far * (step - lunge(stroke)) : passLength * (step - cut));
+  if (steps.standingPass[e]) target.z -= still * (own ? gone - (steps.thrust[e] ? thrustTravel(stroke, far) : diveTravel(stroke, far)) : driving ? far * (step - lunge(stroke)) : passLength * (step - cut));
   target.x += sign * (.065 * lift + .18 * openStance * step) * still;
   target.y += (.135 + .035 * Number(leading)) * lift * still;
   foot.pitch += still * lift * (leading ? -.30 : -.42);
-  if (!leading && (steps.thrust[e] || steps.tips[e])) {
-    // The heel peels away while the ball of the boot stays where it is.
-    const peel = .62 * still * MathUtils.smootherstep(stroke, .40, .58) * (1 - MathUtils.smootherstep(stroke, .66, .82));
+  if (leading && own) {
+    // The front boot rolls up onto its ball before it leaves, too.
+    const peel = still * (steps.dives[e] ? .85 * MathUtils.smootherstep(stroke, .46, .68) * (1 - MathUtils.smootherstep(stroke, .76, .92))
+      : .70 * MathUtils.smootherstep(stroke, .06, .18) * (1 - MathUtils.smootherstep(stroke, .24, .42)));
     foot.pitch -= peel;
     target.y += .13 * Math.sin(peel) - humanFit.ankleY * (1 - Math.cos(peel));
   }
-  const grounded = MathUtils.lerp(Number(cycle < stance), Number(steps.thrust[e] ? lift < 1e-6 : step === 0 || step === 1), still) >= .5;
+  if (!leading && own) {
+    // The heel peels away while the ball of the boot stays where it is.
+    // Behind a dive the boot then leaves the ground and trails.
+    const peel = still * (steps.thrust[e] ? .62 * MathUtils.smootherstep(stroke, .40, .58) * (1 - MathUtils.smootherstep(stroke, .66, .82))
+      : .80 * MathUtils.smootherstep(stroke, .42, .54) * (1 - MathUtils.smootherstep(stroke, .58, .72)));
+    if (steps.dives[e]) target.y += .16 * still * MathUtils.smoothstep(stroke, .44, .57) * (1 - MathUtils.smootherstep(stroke, .58, .72));
+    foot.pitch -= peel;
+    target.y += .13 * Math.sin(peel) - humanFit.ankleY * (1 - Math.cos(peel));
+  }
+  const grounded = MathUtils.lerp(Number(cycle < stance), Number(own ? lift < 1e-6 && !(steps.dives[e] && !leading && stroke > .47 && stroke < .72) : step === 0 || step === 1), still) >= .5;
   const toe = point.copy(ball).applyQuaternion(sole.setFromEuler(angles.set(foot.pitch,soleYaw,0)))
     .add(target);
   root.localToWorld(toe);
@@ -289,7 +319,7 @@ export function placeStep(steps: SlashSteps, e: number, i: number, root: Joint, 
   // Ease off its old anchor even if the new stride is already in flight.
   const release = 1 - MathUtils.smoothstep(steps.time[e] - steps.lastContact[e * 2 + i], 0, .10);
   const weight = (1-MathUtils.smootherstep(stroke,.85,1)) *
-    Math.max(release, MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),1-step,still));
+    Math.max(release, MathUtils.lerp(1-MathUtils.smoothstep(airborne,0,.50),steps.dives[e] ? Number(lift < 1e-6) : 1-step,still));
   const correction = steps.applied.at(e * 2 + i).copy(steps.drift.at(e * 2 + i)).clampLength(0,.52).multiplyScalar(weight);
   steps.strideToes.at(e * 2 + i).addVectors(toe, correction);
   const yaw = root.rotation.y;

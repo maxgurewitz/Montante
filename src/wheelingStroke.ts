@@ -12,12 +12,12 @@ const edgeTurn = (angle: number) => .5 * shortest(2 * angle);
 type Attack = "rising" | "falling" | "spinning" | "highCross" | "lowCross" | "risingDrive" | "fallingDrive" | "highYield" | "lowYield" | "stab" | "overhead";
 // What a strike has to answer (src/rules/situation.ts). A plain moment gets the
 // cuts he always had. Where there are two, they are for a high target and a low one.
-export const situations = ["plain", "open", "far", "yielding", "across", "beside", "raised", "lone", "low"] as const;
+export const situations = ["plain", "open", "far", "yielding", "across", "beside", "raised", "near", "lone"] as const;
 export type Situation = typeof situations[number];
 const answers = {
   open: ["highCross", "lowCross"], across: ["highCross", "lowCross"], far: ["risingDrive", "fallingDrive"],
   yielding: ["highYield", "lowYield"], beside: ["highYield", "lowYield"], raised: ["rising", "rising"],
-  lone: ["stab", "stab"], low: ["overhead", "overhead"],
+  lone: ["stab", "stab"], near: ["overhead", "overhead"],
 } as const;
 const risingFrom = MathUtils.degToRad(35);
 const spinningFrom = MathUtils.degToRad(125);
@@ -406,11 +406,13 @@ export function advanceWheel(wheel: WheelingStroke, e: number, dt: number, carry
   const turning = MathUtils.smoothstep(Math.abs(wheel.target[e] - wheel.facing[e]), .35, 1.9);
   const cadence = (1 + .10 * pivotPush) / (1.12 - .17 * carry + .07 * brace);
   const cruise = cadence * (wheelSpinning(wheel, e) ? .86 : 1 - .54 * gathering * turning);
+  // A stab is out sooner than any cut, and takes as long to come back from.
+  const snap = wheelThrusting(wheel, e) ? 1 + .55 * (1 - MathUtils.smootherstep(wheel.clock[e], .36, .54)) : 1;
   const acceleration = 3.6 * cadence * cadence;
   const remaining = 1 - wheel.clock[e];
-  const targetRate = wheel.queued.of(e) ? cruise : Math.min(cruise, Math.sqrt(2 * acceleration * remaining));
+  const targetRate = wheel.queued.of(e) ? cruise * snap : Math.min(cruise * snap, Math.sqrt(2 * acceleration * remaining));
   const oldRate = wheel.rate[e];
-  wheel.rate[e] += MathUtils.clamp(targetRate - oldRate, -acceleration * dt, acceleration * dt);
+  wheel.rate[e] += MathUtils.clamp(targetRate - oldRate, -acceleration * dt, (snap > 1 ? 2.4 : 1) * acceleration * dt);
   wheel.clock[e] += .5 * (oldRate + wheel.rate[e]) * dt;
   if (wheel.clock[e] >= 1) {
     const queued = wheel.queued.of(e);

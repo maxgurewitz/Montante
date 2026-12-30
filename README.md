@@ -136,16 +136,18 @@ In development and QA builds, tap **New game** and choose **Chimera boss** to st
 
 Choose **Co-op · two fighters** to open the waiting room, add an **AI companion** and begin a full run together. The second fighter is the same man in other colors: light blond hair with brown streaks, fair skin, green cloth and a green riding cape lined with amber satin. Their Feather cloak is white instead of raven black. Their fairy is amber, and so is the light that heals them. When the partner is out of view, a band of their fairy's light pulses on the ground and points the way. Only your own kills make the picture flash. Each fighter has their own lift and gifts. The companion uses every gift with the same controls and limits as a player (`src/rules/companionGifts.ts`): it spins the Gale gloves in a crowd, hops back to bomb a group, shoots while nobody is close, comes down on enemies from a Feather cloak leap and keeps its distance with the Grafted point. The partner's lift is a ghost you can't click. A fighter who loses all their vitality goes down inside a halo of their fairy's light. Stand in the halo for four seconds to revive them. Their fairy's light runs round the ring as you do, and closes it when they wake with two thirds of their vitality. The AI companion does the same for you, before anything else. The run ends when both are down. It's saved like a run alone, and a reload opens it where it was. [Open the co-op fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=co-op).
 
-Choose **Strikes that fit the moment** to fight wave three with strikes that answer where the enemy is and which way you are going. The four boss fixtures use all of them but the two straight ones, the stab and the overhead cut. The same moment always gets the same strike, from whichever side the sword is on, and any strike can follow any other. The first of these that holds decides:
+Choose **Strikes that fit the moment** to try strikes that answer where the enemy is and which way you are going. Pick who you fight at the top of the screen: a mix of enemies, one kind of enemy, or a boss, and how many enemies come at once. The same fight then comes again and again, in full health and without the keeper's gifts. Another choice, or **Start over**, begins at once. The address keeps the choice, as in [five wolves](https://maxgurewitz.github.io/Montante/qa/?fixture=answers&foe=wolf&count=5) or [the Chimera](https://maxgurewitz.github.io/Montante/qa/?fixture=answers&foe=chimera).
+
+The four boss fixtures use all of them but the two straight ones, the stab and the overhead cut. The same moment always gets the same strike, from whichever side the sword is on, and any strike can follow any other. The first of these that holds decides:
 
 1. A boss has just finished an attack, or had one broken off: the sword goes once round overhead before it cuts.
 2. You back away: a wide cut at full reach.
-3. The target is just out of reach, straight ahead and with nobody near it: a stab with a lunge.
-4. The target is just out of reach: a step that drives into the cut.
-5. The target is well off to the side: the overhead crossing again.
-6. You stand beside a boss's body: a level cut.
-7. The part of a boss that you aim at is high: a rising cut.
-8. The target is no taller than you, in reach, straight ahead and with nobody near it: a cut straight down from overhead.
+3. The target is a step away, straight ahead, and a wide cut would meet nobody else: a cut straight down from overhead. He dives past his front foot behind it, and the rear foot swings through to catch him.
+4. The same, but further off than a step: a stab with a long lunge, which lands sooner than a cut.
+5. The target is just out of reach: a step that drives into the cut.
+6. The target is well off to the side: the overhead crossing again.
+7. You stand beside a boss's body: a level cut.
+8. The part of a boss that you aim at is high: a rising cut.
 9. Anything else: the usual cuts.
 
 The wide answers come in a form for a high target and one for a low target. `src/rules/situation.ts` asks every boss the same questions, so a new one needs no strikes of its own. The wide strikes come from the composed rule of the montante, taken apart. The stab and the overhead cut have motion studies of their own in `tools/studies`, with plots in `docs/motion-studies`. A run keeps its usual cuts, against bosses as well. [Open the fixture](https://maxgurewitz.github.io/Montante/qa/?fixture=answers), or [the Chimera's](https://maxgurewitz.github.io/Montante/qa/?fixture=chimera).
