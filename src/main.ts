@@ -497,6 +497,7 @@ function draw(dt: number) {
   stage.center(cameraman.easingBack ? target : middle);
   meadow?.update(middle, clock, camera);
   lawn?.update(middle, clock, camera);
+  if (devFixtures) stage.trees.breathe(clock, camera.position);
   dawn?.bedBlade();
   stage.footprints.update(clock);
   show.drawFairies(dt, { around: dawn && !dawn.walking ? dawn.grip : undefined, watch: !farewell && !dawn });
