@@ -14,7 +14,7 @@ import { GroundDirt } from "../groundDirt";
 import { dress, dressCape, type Livery } from "../livery";
 import { sprintSpeed, wingedSprintSpeed } from "../motion";
 import { RageSteam } from "../rageSteam";
-import { type Crest, RidingCape } from "../ridingCape";
+import { RidingCape } from "../ridingCape";
 import { RidingOutfit } from "../ridingOutfit";
 import { Handover } from "../rewardFitting";
 import { refillPhase } from "../fairyRefill";
@@ -106,10 +106,6 @@ export class FighterView {
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
   private cape?: RidingCape;
-  // The crest on the back of it tells the two apart: the sun on black and
-  // crimson, and the moon on green and amber. A fixture can take it off.
-  private get crest(): Crest { return this.livery === "bone" ? "moon" : "sun"; }
-  embroider(on: boolean) { this.cape?.embroider(on ? this.crest : undefined); }
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
@@ -230,7 +226,9 @@ export class FighterView {
       this.cape = new RidingCape(figure);
       const parts = [this.cape.mesh, ...this.cape.trimmings];
       dressCape(parts, this.livery);
-      this.cape.embroider(this.crest);
+      // The crest on the back tells the two apart: the sun on black and
+      // crimson, and the moon on green and amber.
+      this.cape.embroider(this.livery === "bone" ? "moon" : "sun");
       for (const part of parts) healing.bind(part);
     }
     figure.wearCape(on ? this.cape : undefined);

@@ -757,16 +757,3 @@ small {
   #waiting-join, #waiting-word, #waiting-server { margin:0; }
   #waiting-word, #waiting-server { flex:1 0 100%; }
 }
-#cape-tools:not([hidden]) {
-  position:absolute; z-index:4; left:50%; transform:translateX(-50%); top:calc(1rem + env(safe-area-inset-top));
-  display:flex; background:#1a1519c9; border:1px solid #cfbb9870;
-}
-#cape-tools button {
-  width:auto; min-width:0; min-height:36px; margin:0; padding:0 clamp(5px,1.8vw,16px); border:0; background:none;
-  color:#efe1c3; cursor:pointer; font:small-caps clamp(12px,3vw,16px) Georgia,serif; letter-spacing:.04em; white-space:nowrap;
-}
-#cape-tools button + button { border-left:1px solid #cfbb985e; }
-#cape-tools button[aria-pressed="true"] { color:#241b15; background:#dfc396; }
-#cape-tools :focus-visible { outline:2px solid #ffdea2; outline-offset:2px; }
-#game[data-cape] .wave { visibility:hidden; }
-@media (max-width:740px) { #cape-tools:not([hidden]) { top:calc(5.6rem + env(safe-area-inset-top)); } }
