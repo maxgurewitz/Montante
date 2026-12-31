@@ -145,11 +145,11 @@ export const bestiary = [
     mass: 2.6, releaseAt: .34, contactAt: .5, recoverAt: .57, pace: 2.15, stride: .76, hip: .86, pitch: -1.02, attackTime: 2.6, lunge: 4.2,
   },
   {
-    species: "folk-goat", like: 2, tailSegments: 2, size: 1.2, sizeClass: "medium", damage: 15, frequency: 0,
-    mass: 1.1, releaseAt: .43, contactAt: .63, recoverAt: .7, pace: 2.43, stride: .92, hip: 1.40, pitch: -.17, attackTime: 1.32, lunge: 3.1,
+    species: "folk-goat", like: 2, tailSegments: 2, size: 1.08, sizeClass: "medium", damage: 15, frequency: 0,
+    mass: 1.02, releaseAt: .43, contactAt: .63, recoverAt: .7, pace: 2.43, stride: .92, hip: 1.40, pitch: -.17, attackTime: 1.32, lunge: 3.1,
   },
   {
-    species: "folk-wolf", like: 3, tailSegments: 5, size: 1.2, sizeClass: "small", damage: 12, frequency: 0,
+    species: "folk-wolf", like: 3, tailSegments: 5, size: 1.05, sizeClass: "small", damage: 12, frequency: 0,
     mass: .91, releaseAt: .4, contactAt: .61, recoverAt: .68, pace: 3.08, stride: .98, hip: 1.29, pitch: -.62, attackTime: 1.36, lunge: 4,
   },
   {
