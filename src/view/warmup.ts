@@ -23,6 +23,8 @@ export async function prepareShaders(stage: Stage, show: Show) {
   await paintLoadingProgress(60);
   const thaw = stage.rehearseWinter();
   mine.kit.rehearse();
+  // Fill in what stands around here, so that its shapes come along too.
+  stage.wilds?.update(0, stage.clock, camera, [mine.at], []);
   await pace.breathe();
   const wake = new AirWake([0, 1]);
   const programs: Promise<unknown>[] = [

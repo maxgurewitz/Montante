@@ -1,5 +1,6 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, ShaderMaterial } from "three";
 import { baked } from "./baked";
+import { grainOf, hornAttribute, hornVertex } from "./hornSurface";
 import { splatGeometry, splatMesh, type Splat } from "./splats";
 
 // The skin of a body part modelled in clay (carve.ts): one closed surface of
@@ -27,6 +28,7 @@ function clayShape(splats: readonly Splat[]) {
   add("studyAt", 4, s => s.clay!.study ?? [.5, .5, .5, 0]);
   add("open", 1, s => [s.clay!.open]);
   if (skin.some(s => s.parentWeight)) add("parentBind", 3, s => [s.parentWeight ?? 0, ...s.parentSlope ?? [0, 0]]);
+  if (skin.some(s => s.horn)) geometry.setAttribute("hornGrain", new Float32BufferAttribute(grainOf(skin), 4));
   geometry.setIndex(skin.flatMap(s => s.clay!.fan?.map(corner => numbers.get(corner)!) ?? []));
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -47,7 +49,7 @@ export function clayPart(name: string, splats: () => readonly Splat[]) {
 export function wearLoose(skin: Mesh) {
   const { loose } = skin.geometry.userData as { loose?: BufferGeometry };
   if (!loose) return;
-  const { vertexShader, fragmentShader, fog, uniforms, defines: { SOLID_SKIN, CLAY_SKIN, PARENT_HINGE, ...defines } } = skin.material as ShaderMaterial;
+  const { vertexShader, fragmentShader, fog, uniforms, defines: { SOLID_SKIN, CLAY_SKIN, PARENT_HINGE, HORN_GRAIN, ...defines } } = skin.material as ShaderMaterial;
   const material = new ShaderMaterial({ vertexShader, fragmentShader, fog, transparent: true, defines });
   material.uniforms = uniforms;
   const mesh = new Mesh(loose, material);
@@ -73,6 +75,7 @@ uniform vec4 garmentTurn;
 #endif
 uniform vec3 brazierCenters[4];
 ${clayVaryings}
+${hornAttribute}
 varying vec3 baseColor;
 flat varying vec4 emberLight;
 flat varying vec2 materialFinish;
@@ -98,6 +101,7 @@ void main() {
   openSkin=open;
   baseColor=pigment;
   materialFinish=finish;
+  ${hornVertex}
   emberLight=vec4(0.);
   if(max(abs(at.x),abs(at.z))<24.) {
     float nearest=36.;

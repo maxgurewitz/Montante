@@ -188,15 +188,17 @@ export function steer(dt: number) {
     }
     const plan = wits && !evading && !Hunt.choice.of(e) ? planMove(e, prey, range) : undefined;
     if (plan) { vx = plan.x; vz = plan.z; }
+    let crowded = 0;
     for (const other of living.enemies) {
       if (other === e) continue;
       const ax = at.x - Position.x[other], az = at.z - Position.z[other], gap = Math.max(.025, Math.hypot(ax, az));
-      const spacing = (plan ? 1 : .65) * (sizeOf(e) + sizeOf(other));
+      const spacing = (plan ? 1.25 : .65) * (sizeOf(e) + sizeOf(other));
       if (gap >= spacing) continue;
+      crowded = Math.max(crowded, 1 - gap / spacing);
       vx += ax / gap * (spacing - gap) * 2;
       vz += az / gap * (spacing - gap) * 2;
     }
-    const pace = Enemy.pursuit[e] = damp(Enemy.pursuit[e], Enemy.pace[e] * (plan?.pace ?? 1), plan?.quick ?? 4, dt);
+    const pace = Enemy.pursuit[e] = damp(Enemy.pursuit[e], Enemy.pace[e] * (plan ? Math.max(plan.pace, Math.min(1.3, 4 * crowded)) : 1), plan?.quick ?? 4, dt);
     velocity.set(vx, 0, vz).multiplyScalar(pace / Math.max(1, Math.hypot(vx, vz)));
   }
 }

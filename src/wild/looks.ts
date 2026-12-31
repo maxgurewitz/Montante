@@ -9,6 +9,7 @@ import { canvasPressShader } from "../rewardCanvas";
 import { seasonShader, winter, yearUniforms } from "../season";
 import type { FigureShadows } from "../shadows";
 import { type Gore, goreShader } from "./gore";
+import { stoneRoomShader } from "./room";
 import { barkScan } from "../treeSurface";
 import { groundY } from "../world";
 
@@ -447,7 +448,7 @@ export function paintRock(renderer: T.WebGLRenderer) {
   painted = true;
 }
 
-const solidsVertex = lightShader + roomShader + castShader + /* glsl */`
+const solidsVertex = lightShader + roomShader + stoneRoomShader + castShader + /* glsl */`
 #ifndef CAST
 #include <fog_pars_vertex>
 varying vec3 at, facing, local, year3;
@@ -482,7 +483,8 @@ void main(){
   vec3 p=q*scale;
   p.xz=turn*p.xz;
   p+=vec3(root.x,SOIL,root.y);
-  makeRoom(p,p.xz,.12+scale.y);
+  if(sort<.5)p.y-=stoneSunk(root,spot.z)*(1.15*kind.x+.04);
+  else makeRoom(p,p.xz,.12+scale.y);
 #ifdef CAST
   gl_Position=shadowOf(p);
 #else
