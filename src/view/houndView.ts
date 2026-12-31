@@ -83,7 +83,8 @@ export class HoundView {
   private aloft = false;
   private hind = 0;
   private lap = 0;
-  private readonly mood = new HoundMood((noise, level) => this.stage.sound.hound(noise, this.root.position, level));
+  private readonly mood = new HoundMood((noise, level) => this.stage.sound.hound(noise, this.root.position, level, 1, this.master));
+  private master = 0;
   constructor(private readonly stage: Stage, livery: Livery) {
     this.model.root.visible = false;
     dressHound(this.model, livery);
@@ -92,6 +93,8 @@ export class HoundView {
 
   draw(f: Entity, track: HoundTrack, moment: Moment, time: number) {
     const { root } = this, { dt } = moment, state = Hound.state.of(f);
+    this.master = f;
+    this.stage.sound.houndMouths.set(f, this.model.nose);
     if (!track.posed) track.take(f);
     this.model.collar.visible = owns(f, "dog-collar");
     track.place(root, moment.between);
@@ -123,6 +126,10 @@ export class HoundView {
     if (this.aloft || leaping) this.hind = .09;
     else if (this.hind > 0 && (this.hind -= dt) <= 0) feet.push(2, 3);
     this.aloft = leaping;
+    for (const foot of feet) {
+      const { atX, atZ, atYaw } = gait.feet[foot];
+      this.stage.paw(atX, atZ, atYaw, landed ? 1 : (foot < 2 ? .5 : .3) + .3 * Math.min(1, pace / 6));
+    }
     const beat = this.patter.beat(dt, feet);
     if (wet) this.splash(feet, beat, pace, landed);
     else if (beat !== undefined) this.stage.sound.paw(root.position, beat < 2, pace);

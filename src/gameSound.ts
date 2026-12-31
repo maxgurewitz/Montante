@@ -105,11 +105,16 @@ export class VoiceDeck {
 export type HoundNoise=keyof typeof houndClips;
 // The takes are all about as loud. A bark is not a snore, though.
 // The low ones come often and from few takes, so their pitch wanders more.
-const houndLevels:Record<HoundNoise,{gain:number;group:"combat"|"movement";sway?:number}>={
-  bark:{gain:1.41,group:"combat"},yap:{gain:1.28,group:"combat"},boof:{gain:1.2,group:"combat",sway:.08},growl:{gain:1.15,group:"combat"},
-  whine:{gain:0.99,group:"combat"},talk:{gain:1.06,group:"combat",sway:.08},yawn:{gain:0.99,group:"combat"},grumble:{gain:0.88,group:"movement",sway:.08},
- snore:{gain:0.54,group:"movement"},claw:{gain:0.57,group:"movement"},
+// How loud all of the dog is: its voice, its bite and its feet.
+const houndVolume=.5;
+// No kind stands far out from the rest, as they all come from one throat. What
+// is urgent cuts in. The rest waits for the dog to finish.
+const houndLevels:Record<HoundNoise,{gain:number;urgent?:boolean;sway?:number}>={
+  bark:{gain:1.55,urgent:true},yap:{gain:1.37,urgent:true},boof:{gain:1.25,urgent:true,sway:.08},growl:{gain:1.44,urgent:true},
+  whine:{gain:1.40},talk:{gain:1.44,sway:.08},yawn:{gain:1.40},grumble:{gain:1.25,sway:.08},snore:{gain:.66},claw:{gain:.47},
 };
+// For how long one noise runs into the next.
+const houndBlend=.14;
 export class GameSound {
   private context?: AudioContext;
   private master?: GainNode;
@@ -996,21 +1001,34 @@ export class GameSound {
   private loadingHound?:Promise<void>;
   private hasHound=false;
   private readonly houndTake=new Map<HoundNoise,number>();
+  // Where each dog’s voice comes from as it runs, by who has the dog.
+  readonly houndMouths=new Map<number,Emitter>();
+  private readonly houndVoices=new Map<number,{source:AudioBufferSourceNode;until:number}>();
   // Once there is a dog, or one is on offer.
   expectHound(){
     if(this.hasHound)return;
     this.hasHound=true;
     this.prepare();
   }
-  hound(noise:HoundNoise,at:Point,level=1,rate=1) {
+  // `who` has the dog, as each dog has a voice of its own.
+  hound(noise:HoundNoise,at:Point,level=1,rate=1,who=0) {
     this.expectHound();
     if(!this.active || this.muted || !this.houndBank || this.context?.state!=="running")return;
+    const {gain,urgent,sway=.04}=houndLevels[noise], nail=noise==="claw", now=this.context.currentTime;
+    const before=nail ? undefined : this.houndVoices.get(who), left=before ? before.until-now : 0, runsOn=left>.02;
+    // What it had to say is stale by then.
+    if(!urgent && left>.8)return;
     // Never the same take twice running.
     const takes=houndClips[noise], last=this.houndTake.get(noise);
     const take=last===undefined ? Math.floor(Math.random()*takes.length) : (last+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
     this.houndTake.set(noise,take);
-    const [start,duration]=takes[take], {gain,group,sway=.04}=houndLevels[noise];
-    this.mixer?.play(group,this.houndBank,start,duration,at,gain*level,rate*(1-sway+2*sway*Math.random()));
+    const [start,duration]=takes[take], pitch=rate*(1-sway+2*sway*Math.random()), volume=houndVolume*gain*level;
+    if(nail){this.mixer?.play("movement",this.houndBank,start,duration,at,volume,pitch);return;}
+    // It swells out of the last noise while that dies away.
+    if(urgent && runsOn && before?.source)this.mixer?.stop(before.source,houndBlend);
+    const lasts=duration/pitch, after=urgent ? 0 : Math.max(0,left-houndBlend), swell=urgent ? .012 : runsOn ? houndBlend : .05;
+    const source=this.mixer?.play("combat",this.houndBank,start,duration,at,volume,pitch,0,{creature:true,follow:this.houndMouths.get(who),swell,fade:Math.min(.18,.35*lasts),after});
+    if(source)this.houndVoices.set(who,{source,until:now+after+lasts});
   }
   // A small foot comes down, or two at once. The front feet carry more of a dog.
   paw(at:Point,front:boolean,pace:number,wet=false) {
@@ -1021,15 +1039,16 @@ export class GameSound {
     // Never the same step twice running.
     const takes=houndSteps[ground], take=this.lastStep=(this.lastStep+1+Math.floor(Math.random()*(takes.length-1)))%takes.length;
     const [start,duration]=takes[take], weight=(front ? 1 : .86)*(.55+.45*Math.min(1,pace/7))*(.92+.16*Math.random());
-    this.mixer?.play("movement",this.stepBank,start,duration,at,.58*weight,.97+.06*Math.random());
+    this.mixer?.play("movement",this.stepBank,start,duration,at,1.16*houndVolume*weight,.97+.06*Math.random());
   }
   // Its jaws clap shut on somebody, and it growls through its teeth.
-  houndBite(at:Point) {
-    this.play("combat","bite",at,.45,1.32);
+  houndBite(at:Point,who=0) {
+    const follow=this.houndMouths.get(who);
+    this.play("combat","bite",at,.9*houndVolume,1.32,0,{follow});
     this.lastCut=(this.lastCut+1+Math.floor(Math.random()*2))%3;
-    this.play("combat",cuts[this.lastCut],at,.66,1.45);
+    this.play("combat",cuts[this.lastCut],at,1.32*houndVolume,1.45,0,{follow});
     this.hound("claw",at,1.5,.78);
-    this.hound("growl",at,1,1.12);
+    this.hound("growl",at,1,1.12,who);
   }
   stomp(at:Point) {this.play("combat", "groundSlam",at,.58,1.24);this.contact("combat", impacts,at,.72,.86);}
   stoneThrow(at: Point) {

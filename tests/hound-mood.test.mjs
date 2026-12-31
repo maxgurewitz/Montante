@@ -120,7 +120,7 @@ test("it never says the same thing twice running, and only a dog brings its soun
   const at = { x: 0, z: 0 }, heard = [], loaded = [];
   const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 0, grass: 0, rock: 0, [under]: 1 }));
   Object.assign(sound, { scene: "game", muted: false, bank: {}, decode: async url => { loaded.push(url); return {}; }, context: { state: "running", currentTime: 1 } });
-  sound.mixer = { play: (_group, bank, start, length) => bank === sound.houndBank && heard.push([start, length]) };
+  sound.mixer = { play: (_group, bank, start, length) => { if (bank === sound.houndBank) heard.push([start, length]); return {}; }, stop() {} };
   sound.prepare();
   assert.ok(!loaded.some(url => /hound/.test(url)));
   sound.expectHound();
@@ -132,7 +132,7 @@ test("it never says the same thing twice running, and only a dog brings its soun
     assert.ok(takes.length >= 2, noise);
     for (const [start, length] of takes) assert.ok(start > 0 && length > .04 && length < 1.6);
     heard.length = 0;
-    for (let i = 0; i < 60; i++) sound.hound(noise, at);
+    for (let i = 0; i < 60; i++) { sound.context.currentTime += 2; sound.hound(noise, at); }
     assert.equal(heard.length, 60);
     for (let i = 1; i < 60; i++) assert.notEqual(heard[i][0], heard[i - 1][0]);
     assert.equal(new Set(heard.map(([start]) => start)).size, takes.length);
@@ -155,6 +155,40 @@ test("it never says the same thing twice running, and only a dog brings its soun
   treads("snow");
   sound.iceUnder = () => true;
   treads("ice");
+});
+
+test("each of its noises runs into the next, and it never talks over itself", async () => {
+  const { GameSound } = await server.ssrLoadModule("/src/gameSound.ts");
+  const at = { x: 0, z: 0 }, played = [], hushed = [];
+  const sound = new GameSound(at, () => 0, (_x, _z, mix) => Object.assign(mix, { dirt: 1, grass: 0, rock: 0 })), context = { state: "running", currentTime: 1 };
+  Object.assign(sound, { scene: "game", muted: false, bank: {}, houndBank: {}, stepBank: {}, hasHound: true, context });
+  sound.mixer = { stop: (source, seconds) => hushed.push([source, seconds]), play(group, _bank, _start, duration, _at, volume, rate, _pan, ease) {
+    const from = context.currentTime + (ease?.after ?? 0), source = { group, volume, from, until: from + duration / rate, ...ease };
+    played.push(source);
+    return source;
+  } };
+  const nose = { x: 3, z: 1 };
+  sound.houndMouths.set(1, nose);
+  const say = (noise, who = 1) => { const count = played.length; sound.hound(noise, at, 1, 1, who); return played[count]; };
+  const grumble = say("grumble");
+  assert.ok(grumble.swell > .02 && grumble.fade > .1 && !grumble.after);
+  // It is heard across open ground, like the enemies, and from where its snout is.
+  assert.ok(grumble.creature && grumble.follow === nose);
+  // It waits for the end of that, and comes up while that dies away.
+  context.currentTime = grumble.until - .5;
+  const talk = say("talk");
+  assert.ok(talk.from < grumble.until && talk.from > grumble.until - .2 && Math.abs(talk.swell - (grumble.until - talk.from)) < 1e-9);
+  assert.equal(hushed.length, 0);
+  // With so much to say already it lets it be.
+  assert.equal(say("whine"), undefined);
+  // A bark comes at once, and what it breaks off dies away under it.
+  const bark = say("bark");
+  assert.ok(!bark.after && bark.swell < .02);
+  assert.equal(hushed[0][0], talk);
+  assert.ok(hushed[0][1] > .1);
+  // Another dog has a voice of its own.
+  assert.ok(!say("grumble", 2).after);
+  assert.equal(hushed.length, 1);
 });
 
 // It goes where `path` says, at 60 frames a second, and the skeleton with it.

@@ -27,6 +27,15 @@ function setup() {
   return {ctx, listener, view, mixer, play};
 }
 
+test("a sound can wait, swell and die away, and be let go of slowly", () => {
+  const { ctx, mixer } = setup(), events = [], createGain = ctx.createGain;
+  ctx.createGain = () => { const node = createGain(); node.gain.setValueAtTime = (v, at) => events.push(["set", v, at]); node.gain.linearRampToValueAtTime = (v, at) => events.push(["ramp", v, at]); return node; };
+  const source = mixer.play("combat", {}, 0, 1, { x: 1, z: 0 }, 1, 1, 0, { swell: .1, fade: .2, after: .5 });
+  assert.deepEqual(events.map(([kind, v, at]) => [kind, v, +at.toFixed(3)]), [["set", 0, 1.5], ["ramp", 1, 1.6], ["set", 1, 2.3], ["ramp", 0, 2.5]]);
+  mixer.stop(source, .14);
+  assert.ok(Math.abs(source.stopsAt - 1.14) < 1e-9);
+});
+
 test("landings stay in world space while attached voices track their actors, the player and the view", () => {
   const {ctx, listener, view, mixer, play} = setup();
   const scratch = {x:4,z:0}, actor = new Object3D();

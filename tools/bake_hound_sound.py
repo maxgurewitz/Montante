@@ -72,6 +72,14 @@ def make(levels, length, seed):
     return sum_up(bands, length)
 
 
+def loudness(sound):
+    """The loudest tenth of a second. An ear hears less of what is very low, and more above 1.5 kHz."""
+    hz = np.fft.rfftfreq(len(sound), 1/rate)
+    heard = np.fft.irfft(np.fft.rfft(sound)*hz/(hz + 60)*(1 + .58*hz**2/(hz**2 + 1500**2)), len(sound))
+    count = round(.1*rate)
+    return np.sqrt(np.convolve(heard**2, np.ones(count)/count).max())
+
+
 def stretch(levels, pitch, slow):
     at = np.minimum(np.arange(int(len(levels)*slow))/slow, len(levels) - 1.001)
     log = np.log(levels + 1e-7)
@@ -101,9 +109,8 @@ def bake(job):
     ease = min(len(out)//4, 480)
     out[:48] *= np.linspace(0, 1, 48)
     out[-ease:] *= np.linspace(1, 0, ease)
-    # All about as loud as each other. How loud they come out is up to the game.
-    body = out[np.abs(out) > .05*np.max(np.abs(out))]
-    return kind, out*min(.16/np.sqrt(np.mean(body**2)), .85/np.max(np.abs(out)))
+    # One is as loud as another. How loud they come out is up to the game.
+    return kind, out*min(.16/loudness(out), .85/np.max(np.abs(out)))
 
 
 if __name__ == "__main__":

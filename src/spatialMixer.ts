@@ -3,7 +3,9 @@ import type { Object3D } from "three";
 
 export type SoundPoint = { x: number; z: number };
 export type Emitter = SoundPoint | Object3D;
-export interface SoundPlacement { follow?: Emitter; creature?: boolean; speech?: boolean }
+export interface SoundPlacement { follow?: Emitter; creature?: boolean; speech?: boolean;
+  // Seconds in which it swells and dies away, and how long it waits to begin.
+  swell?: number; fade?: number; after?: number }
 export type SoundGroup = "movement" | "combat" | "threat" | "ambient" | "voice";
 
 const groups: readonly SoundGroup[] = ["movement", "combat", "threat", "ambient", "voice"];
@@ -23,6 +25,7 @@ interface Bus {
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
+  ease?: GainNode;
   pan: StereoPannerNode;
   filter: BiquadFilterNode;
   air?: CreatureAir;
@@ -93,19 +96,27 @@ export class SpatialMixer {
     filter.Q.value = Math.SQRT1_2;
     const air = placement?.creature ? new CreatureAir(ctx,source,filter) : undefined;
     if (!air) source.connect(filter);
-    filter.connect(gain).connect(pan).connect(this.input(group));
+    const from = ctx.currentTime + (placement?.after ?? 0), until = from + duration/rate, { swell = 0, fade = 0 } = placement ?? {};
+    let ease: GainNode | undefined;
+    if (swell || fade) {
+      ease = ctx.createGain();
+      ease.gain.setValueAtTime(swell ? 0 : 1, from);
+      if (swell) ease.gain.linearRampToValueAtTime(1, from + swell);
+      if (fade) { ease.gain.setValueAtTime(1, Math.max(from + swell, until - fade)); ease.gain.linearRampToValueAtTime(0, until); }
+      filter.connect(gain).connect(ease).connect(pan).connect(this.input(group));
+    } else filter.connect(gain).connect(pan).connect(this.input(group));
     // Impacts often pass a scratch vector that is overwritten by the next collision.
     const origin = placement?.follow ?? (at === this.listener ? at : { x: at.x, z: at.z });
-    const voice = { source, gain, pan, filter, air, group, origin, speech, volume, panOffset, level,
-      lastPan: 0, lastCutoff: 0, end: ctx.currentTime + duration/rate };
+    const voice = { source, gain, ease, pan, filter, air, group, origin, speech, volume, panOffset, level,
+      lastPan: 0, lastCutoff: 0, end: until };
     const yaw = this.viewYaw();
     this.place(voice, dx, dz, distance, Math.cos(yaw), Math.sin(yaw), true);
     this.voices.set(source, voice);
     source.onended = () => {
       this.voices.delete(source);
-      source.disconnect(); air?.disconnect(); filter.disconnect(); gain.disconnect(); pan.disconnect();
+      source.disconnect(); air?.disconnect(); filter.disconnect(); gain.disconnect(); ease?.disconnect(); pan.disconnect();
     };
-    source.start(0, offset, duration);
+    source.start(placement?.after ? from : 0, offset, duration);
     return source;
   }
 
@@ -201,13 +212,14 @@ export class SpatialMixer {
     bus.target = target;
   }
 
-  stop(source: AudioBufferSourceNode) {
+  // At once, or so slowly that it dies away under whatever comes next.
+  stop(source: AudioBufferSourceNode, seconds = .045) {
     const voice = this.voices.get(source);
     if (!voice) return;
     this.voices.delete(source);
     const now = this.ctx.currentTime;
-    voice.gain.gain.setTargetAtTime(0, now, .009);
-    source.stop(now + .045);
+    voice.gain.gain.setTargetAtTime(0, now, seconds / 5);
+    source.stop(now + seconds);
   }
 
   stopAll() {

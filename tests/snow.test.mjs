@@ -61,6 +61,24 @@ test("a mark on the seam is drawn on both sides, and one out of reach not at all
   map.dispose();
 });
 
+test("a dog leaves the print of each foot where it came down, but none where no snow lies", async () => {
+  const { Stage } = await server.ssrLoadModule("/src/view/stage.ts"), { winter } = await server.ssrLoadModule("/src/season.ts"), { Snow } = await server.ssrLoadModule("/src/snow.ts");
+  const stamped = [], snow = Object.assign(Object.create(Snow.prototype), { map: { stamp: (...mark) => stamped.push(mark) } });
+  const paw = (...at) => Stage.prototype.paw.call({ snow }, ...at), before = winter.cover.value, { value: turn } = winter.turn, { w } = turn;
+  turn.w = 0;
+  winter.cover.value = 0;
+  paw(1, 2, .5, 1);
+  assert.equal(stamped.length, 0);
+  winter.cover.value = 1;
+  paw(1, 2, .5, 1);
+  winter.cover.value = before;
+  turn.w = w;
+  const [[kind, x, z, yaw, width, length]] = stamped;
+  assert.deepEqual([kind, x, z, yaw], ["paw", 1, 2, .5]);
+  // Smaller than a boot.
+  assert.ok(width < .092 && length < .1);
+});
+
 test("the sheets close the ground from the player to the horizon", () => {
   const fine = sheet(0, 10, .1), ring = sheet(9, 32, 1);
   assert.equal(fine.index.count / 3, 2 * 200 * 200);

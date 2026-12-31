@@ -871,7 +871,8 @@ function wound(ring: Entity, i: number) {
   // A player who closes and hits first starts combat immediately.
   CentipedeEntrance.remove(centipede);
   Ring.recoil[ring] = 1;
-  Crawler.impulse.at(body).addScaledVector(blow.travel, Math.min(6, 2 + damage)).y = 0;
+  // It creeps on under the teeth of a hound.
+  if (source !== "bite") Crawler.impulse.at(body).addScaledVector(blow.travel, Math.min(6, 2 + damage)).y = 0;
   // Count each slam strike against the limb budget. If a division
   // happens mid-blow, only the half containing the struck ring takes
   // the remaining cuts. Both halves inherit the same swing ID.
@@ -895,8 +896,8 @@ function wound(ring: Entity, i: number) {
   if (killed) fall(body, ring);
   else if (!split) {
     fx.centipedeSound("squeal", blow.point);
-    if (source !== "sword" && source !== "bite") stagger(body, blow.point);
-    else if (!Lunging.has(body)) Crawler.flinch[body] = .21;
+    if (source === "sword") { if (!Lunging.has(body)) Crawler.flinch[body] = .21; }
+    else if (source !== "bite") stagger(body, blow.point);
   }
   const over = !living.crawlers.count;
   if (killed) drawBlood(by);
