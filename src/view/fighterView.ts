@@ -106,13 +106,10 @@ export class FighterView {
   private deepness = 0;
   private readonly ploughs = [new T.Vector3(), new T.Vector3()].map(at => ({ at, on: false, gone: 0, run: 0 }));
   private cape?: RidingCape;
-  // With a crest on the back of it, which a fixture can try on them: the sun
-  // on black and crimson, and the moon on green and amber.
-  private crest?: Crest;
-  embroider(on: boolean) {
-    this.crest = on ? this.livery === "bone" ? "moon" : "sun" : undefined;
-    this.cape?.embroider(this.crest);
-  }
+  // The crest on the back of it tells the two apart: the sun on black and
+  // crimson, and the moon on green and amber. A fixture can take it off.
+  private get crest(): Crest { return this.livery === "bone" ? "moon" : "sun"; }
+  embroider(on: boolean) { this.cape?.embroider(on ? this.crest : undefined); }
   private nextSplash = 0;
   private nextRustle = 0;
   private nextSheet = 0;
