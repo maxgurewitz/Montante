@@ -1,10 +1,10 @@
 import { rageEffort, takeRageCue } from "../motion";
 import { verticalAim } from "../verticalAim";
-import { aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
+import { aimWheelHeight, pullSearch, pullWheel, wheelAimHeading, wheelDriving, wheelPreparingCut, wheelPulling, wheelPulls } from "../wheelingStroke";
 import { stepAcid } from "./acid";
 import { stepBombs, stepRounds, stepSlamWaves } from "./arsenal";
 import { skullHeight } from "./bodies";
-import { targetAlong, exposeBosses } from "./situation";
+import { longestStep, targetAlong, exposeBosses } from "./situation";
 import { buryCentipede, recallCentipede, showCentipede, stepCentipede, woundCentipede } from "./centipede";
 import { recallChimera, showChimera, stepChimera } from "./chimera";
 import { woundChimera } from "./chimeraWounds";
@@ -154,7 +154,8 @@ function aimWheels(dt: number) {
       pullWheel(Wheeling, f, Position.at(f), wheelPulls(Wheeling, f) ? targetAlong(f, toward, within) : undefined, dt);
     }
     if (!wheelPreparingCut(Wheeling, f)) continue;
-    const reach = rigOf(f).restingBladeLength + 1.35;
+    // A driving cut is for someone out of reach, and its step brings him there.
+    const reach = rigOf(f).restingBladeLength + 1.35 + (wheelDriving(Wheeling, f) ? longestStep : 0);
     aimWheelHeight(Wheeling, f, verticalAim(Position.at(f), wheelAimHeading(Wheeling, f), reach, living.enemies, e => Position.at(e), skullHeight), dt);
   }
 }
